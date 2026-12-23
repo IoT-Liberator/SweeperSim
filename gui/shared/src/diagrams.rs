@@ -87,7 +87,7 @@ impl Ink {
             Dark => ([34, 47, 63], [22, 27, 35]),
             White => ([253, 254, 255], [235, 240, 246]),
             Sea => ([157, 225, 209], [39, 109, 106]),
-            Ray => ([160, 119, 70], [196, 162, 112]),
+            Ray => ([10, 122, 112], [94, 255, 238]),
             Body => ([230, 235, 242], [61, 70, 83]),
             Room(id) => {
                 let i = usize::from(id.max(1) - 1) % ROOMS_LIGHT.len();
@@ -740,7 +740,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
     }
     if f.trail && !f.solid {
         for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {
-            p.line(flat(x, y), flat(u, v), Green, 2.4)
+            p.line(flat(x, y), flat(u, v), Blue, 2.4)
         }
     }
     if let Some(q) = s.plan.dock.as_ref().filter(|v| v.len() >= 2) {

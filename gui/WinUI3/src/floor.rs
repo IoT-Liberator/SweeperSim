@@ -159,7 +159,7 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
     }
     if f.trail {
         for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {
-            m.line([x, y, TRAIL], [u, v, TRAIL], 2.4 * px, Ink::Green)
+            m.line([x, y, TRAIL], [u, v, TRAIL], 2.4 * px, Ink::Blue)
         }
     }
     if let Some(q) = s.plan.dock.as_ref().filter(|v| v.len() >= 2) {
@@ -174,7 +174,7 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
             if length > CLEAR {
                 let k = CLEAR / length;
                 let from = [x + (a - x) * k, y + (b - y) * k, LIDAR];
-                m.line(from, [a, b, LIDAR], 0.7 * px, Ink::Ray);
+                m.line(from, [a, b, LIDAR], 0.8 * px, Ink::Ray);
             }
             if d > 0. {
                 m.disc([a, b, LIDAR], 1.4 * px, Ink::Gold)

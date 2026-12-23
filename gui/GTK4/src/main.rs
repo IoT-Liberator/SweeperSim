@@ -1146,7 +1146,6 @@ fn build(app: &adw::Application, opts: Settings, iso: bool, check: Option<String
             reset.set_visible(!small);
             step.set_visible(!small);
         }
-        hbox.set_visible(overlay.width() > 860 && state.borrow().floor.map == 0);
         let mech = pages.visible_child_name().as_deref() == Some("mechanics");
         dock.set_visible(!mech);
         if !mech {
