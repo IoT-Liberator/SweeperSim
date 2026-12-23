@@ -2,7 +2,7 @@
 //! Device-independent drawings. Coordinates are logical pixels, text uses its top edge.
 use crate::{
     desktop::{Floor, Lane, Projection},
-    geometry::Part,
+    geometry::{Geometry, Part},
     readings::reading,
     reference::Reference,
     Session,
@@ -171,13 +171,27 @@ pub trait Surface {
         }
     }
 }
+/// The height the drawing needs for its labels.
+pub fn twin_height(geometry: &Geometry) -> f64 {
+    let callouts = geometry.callouts();
+    let left = callouts.iter().filter(|c| c.left).count();
+    let rows = left.max(callouts.len() - left);
+    (34. + 36. * rows.saturating_sub(1) as f64).max(217.)
+}
 pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
     if w < 250. || h < 150. {
         return;
     }
     let g = &s.geometry;
-    let (x, y) = (w * 0.5, h * 0.5);
-    let r = ((w - 224.) * 0.45).min(h * 0.37).max(10.);
+    let callouts = g.callouts();
+    // Each column of labels is as wide as its longest name; the robot sits between them.
+    let mut column = |left: bool| {
+        let names = callouts.iter().filter(|c| c.left == left);
+        names.fold(105_f64, |width, c| width.max(p.width(&c.name, 12.) + 4.))
+    };
+    let (west, east) = (column(true), column(false));
+    let (x, y) = ((west + w - east) * 0.5, h * 0.5);
+    let r = ((w - west - east - 14.) * 0.45).min(h * 0.37).max(10.);
     let scale = r / g.radius;
     let at = |u: f64, v: f64| (x - v * scale, y - u * scale);
     let center = (x, y);
@@ -218,7 +232,6 @@ pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
     for receiver in &g.dock_receivers {
         p.disc(at(receiver[0], receiver[1]), 2.6, Dark)
     }
-    let callouts = g.callouts();
     let lefts = callouts.iter().filter(|c| c.left).count();
     for (i, callout) in callouts.iter().enumerate() {
         let left = callout.left;
@@ -227,15 +240,11 @@ pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
         } else {
             (i - lefts, callouts.len() - lefts)
         };
-        let step = (h - 34.) / rows.saturating_sub(1).max(1) as f64;
-        let yy = step * row as f64 + 1.;
-        // Many rows close up; a long name shrinks to its column.
-        let second = (step - 13.).clamp(12., 15.);
-        let size = (12. * 102. / p.width(&callout.name, 12.)).min(12.);
+        let yy = (h - 34.) * row as f64 / rows.saturating_sub(1).max(1) as f64 + 1.;
         let (tx, edge, align) = if left {
-            (105., 109., 1.)
+            (west, west + 4., 1.)
         } else {
-            (w - 105., w - 109., 0.)
+            (w - east, w - east - 4., 0.)
         };
         let value = reading(s.live, callout.part);
         let q = at(callout.at.0, callout.at.1);
@@ -248,9 +257,9 @@ pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
             p.disc(q, 2.4, Body);
         }
         p.disc(q, 1.7, if warn { Red } else { Blue });
-        p.text((tx, yy), &callout.name, size, Text, align);
+        p.text((tx, yy), &callout.name, 12., Text, align);
         p.text(
-            (tx, yy + second),
+            (tx, yy + 15.),
             &value,
             12.,
             if warn {
@@ -897,6 +906,21 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_drawing_is_tall_enough_for_its_labels() {
+        for robot in crate::assets::ROBOTS {
+            let geometry = crate::geometry::read(robot.name).unwrap();
+            let callouts = geometry.callouts();
+            let left = callouts.iter().filter(|c| c.left).count();
+            let rows = left.max(callouts.len() - left) as f64;
+            let step = (twin_height(&geometry) - 34.) / (rows - 1.);
+            assert!(
+                step >= 36.,
+                "{}: {rows} rows {step:.1} px apart",
+                robot.name
+            );
+        }
+    }
     #[test]
     fn data_colors_have_contrast_in_both_themes() {
         fn luminance(c: Rgb) -> f64 {

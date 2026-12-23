@@ -183,6 +183,11 @@ impl Screen {
         self.block("Zoom", &format!("{:.0}%", 100. * self.floor.zoom))?;
         self.block("Sync", &self.sim.sync_line())?;
         if sim {
+            use naui_winui3::Microsoft::UI::Xaml::FrameworkElement;
+            // The sensor drawing grows with the robot's labels.
+            get::<FrameworkElement>(&self.root, "Twin")?.SetHeight(
+                sweepersim_desktop::diagrams::twin_height(&self.sim.geometry).max(218.),
+            )?;
             self.block(
                 "RobotTitle",
                 &format!(

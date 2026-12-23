@@ -187,8 +187,10 @@ struct RobotTwin: View {
       with: .color(Theme.panel))
     g.stroke(Path(ellipseIn: CGRect(x: c.x - r * s, y: c.y - r * s, width: 2 * r * s, height: 2 * r * s)),
       with: .color(line), lineWidth: 1.5)
+    // Above the body and every ray that points forward.
+    let ahead = robot.rangers.filter { !$0.isCliff }.map { $0.position[0] + 0.05 * cos($0.yaw) }
     g.draw(Text(L.front).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary),
-      at: CGPoint(x: c.x, y: c.y - r * s - 10))
+      at: CGPoint(x: c.x, y: c.y - ahead.reduce(r, max) * s - 10))
 
     for w in robot.wheels {
       let centre = lay.point(w.position[0], w.position[1])

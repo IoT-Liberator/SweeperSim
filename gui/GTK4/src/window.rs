@@ -317,6 +317,7 @@ impl Ui {
                 detail.set_label(&secondary);
                 detail.set_tooltip_text(Some(&secondary));
             }
+            twin.set_content_height(sweepersim_desktop::diagrams::twin_height(&e.geometry) as i32);
             twin.update_property(&[gtk::accessible::Property::Label(&e.sensor_summary())]);
             joints.set_label(&e.report(0, s.cursor));
             title.set_label(&format!(
