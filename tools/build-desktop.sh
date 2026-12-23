@@ -85,6 +85,12 @@ mkdir -p "$app/Contents/"{MacOS,Frameworks}
 rm -rf "$app/Contents/Helpers"
 install -m 755 "$executable" "$app/Contents/MacOS/SweeperSim"
 
+# The icon: Assets.car for the current system, an .icns for everything else.
+mkdir -p "$app/Contents/Resources" "$PWD/.work"
+xcrun actool Desktop.SwiftUI/Assets.xcassets --compile "$app/Contents/Resources" --platform macosx \
+  --minimum-deployment-target 26.0 --app-icon AppIcon-macOS \
+  --output-partial-info-plist "$PWD/.work/icon.plist" --errors --warnings >/dev/null
+
 # The interface reads its robot description and analyzer channel list from
 # the specification data, which travels in the bundle.
 mkdir -p "$app/Contents/Resources/robots" "$app/Contents/Resources/scenes/default" \
@@ -129,6 +135,8 @@ put CFBundleName "$name"
 put CFBundleShortVersionString "${SWEEPERSIM_VERSION:-0.1.0}"
 put CFBundleVersion 1
 put CFBundlePackageType APPL
+put CFBundleIconFile AppIcon-macOS
+put CFBundleIconName AppIcon-macOS
 put LSMinimumSystemVersion 26.0
 plutil -insert NSHighResolutionCapable -bool YES "$plist"
 if [ -n "$S50_FIRMWARE" ]; then put FirmwareReference "$S50_FIRMWARE"; fi

@@ -61,6 +61,7 @@ impl Detached {
             None
         };
         win.native_window().SetContent(&root)?;
+        set_icon(&win)?;
         win.show();
         Ok(Self { win, root, plot })
     }

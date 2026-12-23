@@ -10,4 +10,14 @@ fn main() {
         "cargo:rustc-link-arg=/MANIFESTINPUT:{}",
         base.join("app.manifest").display()
     );
+    // Resource 1: Explorer, the task bar and `set_icon` use it.
+    println!("cargo:rerun-if-changed=SweeperSim.ico");
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        winresource::WindowsResource::new()
+            .set_icon("SweeperSim.ico")
+            .set("ProductName", "SweeperSim")
+            .set("FileDescription", "SweeperSim")
+            .compile()
+            .expect("compile the icon resource");
+    }
 }

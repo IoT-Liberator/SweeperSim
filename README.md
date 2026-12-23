@@ -1,3 +1,5 @@
+<p align="center"><img src="Desktop.Shared/icons/sweepersim.svg" width="128" alt="SweeperSim"></p>
+
 ![SweeperSim by IoT Liberator · Real firmware. Simulated house.](docs/images/sweepersim-banner.svg)
 
 [![License · Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-166b61?style=flat-square)](LICENSE)

@@ -10,6 +10,8 @@ targets:
       # The dot makes XcodeGen take the directory for a file without a type.
       - path: Desktop.SwiftUI
         type: group
+        # tools/build-desktop.sh compiles the icon into the bundle.
+        excludes: [Assets.xcassets]
       - Mockups/Chassis.swift
       - Mockups/Graphics.swift
     settings:

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <InstallerPlatform>x64</InstallerPlatform>
     <OutputName>SweeperSim-$(ProductVersion)-win-x64</OutputName>
-    <DefineConstants>ProductVersion=$(ProductVersion);Payload=$(MSBuildProjectDirectory)\payload</DefineConstants>
+    <DefineConstants>ProductVersion=$(ProductVersion);Payload=$(MSBuildProjectDirectory)\payload;Icon=$(MSBuildProjectDirectory)\SweeperSim.ico</DefineConstants>
     <DefaultCompressionLevel>mszip</DefaultCompressionLevel>
     <!-- Validate the final database after normalizing WinUI language metadata. -->
     <SuppressValidation>true</SuppressValidation>

@@ -632,6 +632,7 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         Ok(())
     }))?;
     win.native_window().SetContent(&root)?;
+    set_icon(&win)?;
     let timer = DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
     timer.SetInterval(TimeSpan { Duration: 500000 })?;
     timer.SetIsRepeating(true)?;
@@ -811,6 +812,45 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
     win.show();
     timer.Start()
 }
+/// The program's own icon (resource 1, see build.rs) for a window's title bar
+/// and task bar button; an unpackaged WinUI window has none by itself.
+fn set_icon(win: &Window) -> Result<()> {
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        System::LibraryLoader::GetModuleHandleW,
+        UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
+        UI::WindowsAndMessaging::{
+            LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXICON,
+            SM_CXSMICON, WM_SETICON,
+        },
+    };
+    unsafe {
+        let window = win
+            .native_window()
+            .cast::<naui_winui3::IWindowNative>()?
+            .WindowHandle()?;
+        let module = GetModuleHandleW(None)?;
+        for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+            let size = GetSystemMetricsForDpi(metric, GetDpiForWindow(window));
+            let icon = LoadImageW(
+                Some(module.into()),
+                windows_core::PCWSTR(1 as *const u16),
+                IMAGE_ICON,
+                size,
+                size,
+                LR_DEFAULTCOLOR,
+            )?;
+            SendMessageW(
+                window,
+                WM_SETICON,
+                Some(WPARAM(kind as usize)),
+                Some(LPARAM(icon.0 as isize)),
+            );
+        }
+    }
+    Ok(())
+}
+
 fn main() -> naui_core::Result<()> {
     let test = std::env::args().find_map(|s| match s.as_str() {
         "--self-test" => Some("native"),

@@ -13,7 +13,7 @@
     <Launch Condition="Installed OR (VersionNT64 AND OSBUILD &gt;= 19041)"
             Message="SweeperSim requires 64-bit Windows 10 build 19041 or newer."/>
     <MediaTemplate EmbedCab="yes"/>
-    <Icon Id="SweeperSim.ico" SourceFile="$(var.Payload)\SweeperSim.exe"/>
+    <Icon Id="SweeperSim.ico" SourceFile="$(var.Icon)"/>
     <Property Id="ARPPRODUCTICON" Value="SweeperSim.ico"/>
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="Programs" Name="Programs">
