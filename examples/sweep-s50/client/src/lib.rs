@@ -20,7 +20,7 @@ impl Paths {
     pub fn beside(dir: &Path) -> Self {
         Paths {
             sweepersim: dir.join(format!("sweepersim{EXE_SUFFIX}")),
-            library: dir.join(format!("{DLL_PREFIX}sweep_sil{DLL_SUFFIX}")),
+            library: dir.join(format!("{DLL_PREFIX}sweep_firmware{DLL_SUFFIX}")),
             workspace: dir.join("sweep-demo"),
         }
     }
@@ -28,10 +28,10 @@ impl Paths {
     /// Start the server and register the library, copied into the workspace
     /// because the server reads nothing outside it.
     pub fn server(&self) -> Result<Server> {
-        let name = format!("{DLL_PREFIX}sweep_sil{DLL_SUFFIX}");
+        let name = format!("{DLL_PREFIX}sweep_firmware{DLL_SUFFIX}");
         std::fs::create_dir_all(self.workspace.join("out")).map_err(|e| e.to_string())?;
         std::fs::copy(&self.library, self.workspace.join(&name))
-            .map_err(|e| format!("cannot copy {}: {e} (is sweep-sil built?)", self.library.display()))?;
+            .map_err(|e| format!("cannot copy {}: {e} (is sweep-firmware built?)", self.library.display()))?;
         let mut server = Server::start(&self.sweepersim, &self.workspace)?;
         server.tool("firmware_register", serde_json::json!({"id": "sweep", "kind": "sil_library", "path": name}))?;
         Ok(server)

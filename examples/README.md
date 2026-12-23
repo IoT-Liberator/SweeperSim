@@ -25,6 +25,6 @@ The other folders:
 
 | Folder | What it is |
 |---|---|
-| [`sweep`](sweep) | Cleaning, docking and replay with two processors (software-in-the-loop interface) |
+| [`sweep-s50`](sweep-s50) | A real one: two processors of the S50 that share only bytes; cleaning, docking, replay |
 | [`native-firmware`](native-firmware), [`dock-firmware`](dock-firmware), [`v2-firmware`](v2-firmware) | Libraries of the software-in-the-loop interfaces |
 | [`linux-arm64`](linux-arm64), [`linux-allwinner-r16`](linux-allwinner-r16), [`arm64-bare`](arm64-bare) | Programs for an emulated or virtualised application processor |

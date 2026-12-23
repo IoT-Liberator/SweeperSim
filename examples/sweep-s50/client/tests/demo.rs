@@ -5,13 +5,14 @@
 //!
 //! ```sh
 //! cargo build --release -p sweepersim-engine --bin sweepersim
-//! cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
-//! cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target -- --ignored
+//! cargo build --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
+//! cargo test --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target -- --ignored
 //! ```
 use serde_json::Value;
 use std::path::Path;
 use sweep_client::sim::{Session, Setup};
 use sweep_client::Paths;
+use sweepersim_firmware::recording::Recording;
 
 fn paths(test: &str) -> Paths {
     let mut paths = Paths::beside(Path::new(env!("CARGO_BIN_EXE_sweep-client")).parent().unwrap());
@@ -37,8 +38,13 @@ fn it_cleans_returns_and_charges_and_the_recording_replays() {
     s.close().unwrap();
     drop(server);
     // the same build must answer the recorded inputs bit for bit
-    let compared = sweep_sil::replay::replay(&paths.workspace.join("out/start.rec")).unwrap();
-    assert!(compared > 9000, "{compared}");
+    let recording = Recording::open(paths.workspace.join("out/start.rec")).unwrap();
+    // SAFETY: the table is a static of this program.
+    let table = unsafe { &*sweep_firmware::sweepersim_firmware() };
+    let libraries = vec![Some(table); recording.processors().len()];
+    let replay = recording.replay(&libraries).unwrap();
+    assert_eq!(replay.difference, None);
+    assert!(replay.compared > 9000, "{}", replay.compared);
 }
 
 #[test]

@@ -29,7 +29,7 @@ jobs:
           done
           cargo fmt -p native-firmware-example -p sweepersim-s50-serial-link -p sweepersim-robots -p sweepersim-compare-runs -p sweepersim-licences --check
           cargo fmt -p sweepersim-firmware -p minimal-universal -p sweepersim-sil -p v2-firmware-example -p dock-firmware-example -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
-          cargo fmt --manifest-path examples/sweep/Cargo.toml -p sweep-core -p sweep-sil -p sweep-client --check
+          cargo fmt --manifest-path examples/sweep-s50/Cargo.toml -p sweep-core -p sweep-firmware -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do
             cargo fmt --manifest-path "$manifest/Cargo.toml" --check
           done
@@ -50,7 +50,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: test-${{ matrix.os }}-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'examples/sweep/Cargo.lock') }}
+          key: test-${{ matrix.os }}-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'examples/sweep-s50/Cargo.lock') }}
           restore-keys: test-${{ matrix.os }}-
       # No test here needs a vendor image; those that do are ignored.
       - name: Firmware examples
@@ -89,8 +89,8 @@ jobs:
         shell: bash
         run: |
           cargo build --release --locked -p sweepersim-engine --bin sweepersim
-          cargo build --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target
-          cargo test --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
+          cargo build --release --locked --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
+          cargo test --release --locked --manifest-path examples/sweep-s50/Cargo.toml --target-dir target -- --include-ignored
       - name: Portable desktop checks
         run: cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
       - name: Telemetry and scene tools

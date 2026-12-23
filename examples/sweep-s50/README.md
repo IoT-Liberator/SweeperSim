@@ -1,10 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # sweep: a demo firmware for a two-processor robot vacuum
 
-A small sweeping firmware to read, run and break: software in the loop
-(version 2 of the [firmware interface](../../docs/firmware-interface.md)), a
-strict session, a framed link between the two processors, faults, recording and
-replay.
+A small sweeping firmware to read, run and break: the
+[firmware interface](../../crates/firmware/include/sweepersim_firmware.h), a
+serial port between the two processors, faults, recording and replay.
 
 It runs as the simulator's `roborock_s50`: an application processor (AP) with
 the lidar, and a motor controller (MCU) with everything else.
@@ -17,7 +16,7 @@ takes several minutes). In the root of the clone:
 
 ```sh
 cargo build --release -p sweepersim-engine --bin sweepersim
-cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
+cargo build --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
 target/release/sweep-client quickstart
 ```
 
@@ -51,20 +50,21 @@ Pictures of a run in the default house:
 | `core/src/proto.rs` | the protocol between the two halves |
 | `core/src/nav/` | navigation half: `mod` (state machine), `motion`, `cleaning`, `docking`, `safety`, `recover` |
 | `core/src/{map,plan,slam,dock}.rs` | grid, paths and rooms, scan matching, station infrared |
-| `sil/` | the only code that knows the simulator: one library for both processors |
+| `firmware/` | the only code that knows the simulator: one library for both processors |
 | `client/` | `sweep-client`, a small MCP client |
 
 Read `core/src/io.rs` and `proto.rs` first, then `mcu.rs` (short), then
 `nav/mod.rs`.
 
-**The two halves share only bytes.** The session is strict, so the MCU derives
-wheel speeds from the encoder pulses. The MCU sends a status every 10 ms, the AP a command every 10 ms. Messages have a
+**The two halves share only bytes.** Each gets only what its processor has on
+the board, so the MCU derives wheel speeds from the encoder pulses. The MCU
+sends a status every 10 ms, the AP a command every 10 ms. Messages have a
 sequence number, an acknowledgement and a CRC, and are a byte stream, so the
 same code would work over a UART. They carry counters and states, not events,
 so a lost message needs no retransmission.
 
-**Dimensions come from the simulator**, in the configuration passed at create
-(`sil/src/lib.rs`, `body`). The battery thresholds and the voltage divider in
+**Dimensions come from the simulator**, in the figures and places of the robot
+given at start (`firmware/src/lib.rs`, `body`). The battery thresholds and the voltage divider in
 `mcu.rs` are those of the simulator's S50 model, not measurements of a robot.
 
 ## When it stops
@@ -88,8 +88,8 @@ once.
 Edit, build, run again; the server reads the library anew for every session.
 
 ```sh
-cargo test  --release --manifest-path examples/sweep/Cargo.toml --target-dir target
-cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
+cargo test  --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
+cargo build --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
 target/release/sweep-client run --scene room --for 60
 ```
 
@@ -98,7 +98,7 @@ The unit tests run both halves on the desk, without the simulator
 end-to-end tests (`client/tests/demo.rs`), as CI does:
 
 ```sh
-cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
+cargo test --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target -- --include-ignored
 ```
 
 ## Inject faults
@@ -129,14 +129,13 @@ Feed the recording to the current build, without the simulator:
 
 ```sh
 SWEEP_RECORDING="$PWD/target/release/sweep-demo/out/fail.rec" \
-  cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target \
-  -p sweep-sil --test replay -- --nocapture
+  cargo test --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target \
+  -p sweep-firmware --test replay -- --nocapture
 ```
 
-The test names the first step and processor whose output differs; step through
-`sweep_sil::replay::replay` in a debugger from there. What replay can and cannot
-show is in the
-[firmware interface](../../docs/firmware-interface.md#what-replay-cannot-show).
+The test names the first step, processor and output that differ. The world does
+not react to what a changed build drives, so only the first difference means
+something.
 
 ## What it does not do
 

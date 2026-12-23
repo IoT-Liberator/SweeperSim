@@ -85,7 +85,8 @@ name = "sweep-client"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "sweep-sil",
+ "sweep-firmware",
+ "sweepersim-firmware",
 ]
 
 [[package]]
@@ -96,15 +97,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "sweep-sil"
+name = "sweep-firmware"
 version = "0.1.0"
 dependencies = [
  "sweep-core",
- "sweepersim-sil",
+ "sweepersim-firmware",
 ]
 
 [[package]]
-name = "sweepersim-sil"
+name = "sweepersim-firmware"
 version = "0.1.0"
 
 [[package]]
