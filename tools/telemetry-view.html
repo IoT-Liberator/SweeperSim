@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Telemetry · SweeperSim</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172e3c;--soft:#516676;--line:#d7e1e6;--teal:#086760;--left:246px}
+body{margin:0;color:var(--ink);font:14px/1.45 system-ui,sans-serif;background:#f2f5f7;font-variant-numeric:tabular-nums}
+main,header{max-width:1620px;margin:auto;padding:0 24px}
+header,.bar,.range,nav,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding-top:18px;padding-bottom:16px}
+h1{font-size:20px;letter-spacing:-.4px;margin:0;font-weight:640}
+h1 b{color:var(--teal);font-weight:750}
+h1 span{color:#93a4ae;padding:0 7px;font-weight:400}
+#filename{margin-left:auto;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button,input,select{font:inherit;color:inherit;padding:5px 10px;border:1px solid #c5d2d9;background:white;border-radius:6px;min-height:32px}
+button,select,summary,input[type=checkbox]{cursor:pointer}
+button:hover,select:hover{border-color:var(--teal);color:var(--teal)}
+button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #2981aa}
+button.primary{color:white;background:var(--teal);border-color:var(--teal);font-weight:600}
+button.primary:hover{background:#014842}
+aside{padding:9vh 16px;text-align:center;border:1px dashed #90a7b5;border-radius:10px;background:white}
+h2{font-size:23px;margin:0 0 8px;letter-spacing:-.45px}
+p{margin:5px 0}
+#status{color:#934313;font-weight:570}
+#status:empty{display:none}
+#status,#message{padding:6px 0}
+small,.muted,summary{font-size:12px;color:var(--soft)}
+#info{background:white;border-radius:9px;border:1px solid var(--line);margin-bottom:10px}
+.bar{padding:10px 14px;gap:8px 18px;font-size:13px}
+#overview{color:var(--teal);font-weight:650}
+#overview.warn{color:#97461a}
+#details{margin-left:auto}
+table{width:100%;text-align:right;font-size:13px;padding:4px 12px 9px;border-spacing:0}
+td,th{padding:4px 9px;border-top:1px solid #ecf0f3}
+th{font-size:12px;color:var(--soft);font-weight:560}
+td:first-child,th:first-child{text-align:left}
+#summary p{margin:0 20px 10px}
+nav{padding:9px 0;justify-content:space-between}
+.range, .tools{gap:5px}
+input[type=text]{width:134px;padding:5px 6px}
+#sections{max-width:218px}
+#picker{position:relative}
+#picker summary{font-size:13px}
+#choices{position:absolute;background:white;max-height:58vh;overflow:auto;z-index:3;top:31px;left:-125px;width:318px;border:1px solid var(--line);border-radius:8px;padding:7px;box-shadow:0 5px 22px #19313b25}
+#choices label{display:flex;gap:5px;align-items:center;padding:2px;font:12px ui-monospace,monospace}
+#choices label:hover{background:#eff9f7}
+#choices small{margin-left:auto}
+input[type=checkbox]{min-height:15px;accent-color:var(--teal)}
+#plot{background:white;border-radius:9px;border:1px solid var(--line);overflow:hidden}
+.row{display:grid;grid-template-columns:var(--left) minmax(0,1fr);align-items:center;border-top:1px solid #e6ecef}
+.row:first-child{border-top:none}
+.legend{padding:7px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:1px 5px;border-right:1px solid var(--line);height:100%}
+.name{font:600 12px ui-monospace,monospace;overflow-wrap:anywhere}
+.value{grid-column:span 2;font-size:13px;font-weight:600}
+.hint{grid-column:span 2;font-size:11px;color:var(--soft)}
+canvas{display:block;width:100%;height:84px;cursor:crosshair;touch-action:none}
+#ticks{height:34px;background:#f7fafb}
+#readout{padding-left:12px;font:12px ui-monospace,monospace}
+#graphs{position:relative;user-select:none;touch-action:pan-y}
+#cursor,#selection{position:absolute;top:0;bottom:0;pointer-events:none}
+#cursor{width:1px;background:#263743aa}
+#selection{background:#19898221;border:1px solid #19898267}
+footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 1px 16px;font-size:12px;color:var(--soft)}
+@media(max-width:820px){
+:root{--left:173px}
+main,header{padding-left:9px;padding-right:9px}
+.legend{padding:4px 6px}
+.name{font-size:11px}
+.value,.hint,.legend small{font-size:10px}
+#choices{position:fixed;left:8px;top:20%;width:min(310px,95vw)}
+table{font-size:11px;padding:0}
+td,th{padding:4px}
+}
+</style>
+<header>
+  <h1><b>SweeperSim</b><span>/</span>Telemetry</h1>
+  <span id="filename" class="muted"></span>
+  <button class="primary" id="open">Open .tlm file</button>
+  <input hidden id="file" type="file" accept=".tlm">
+</header>
+<main>
+  <p id="status" role="status"></p>
+  <aside id="welcome">
+    <h2>Drop a telemetry capture here</h2>
+    <p>Inspect wheel motion, inertial readings and switch transitions on one clock.</p>
+    <p class="muted">The capture stays on this device. No upload or server is required.</p>
+  </aside>
+  <section id="workspace" hidden>
+    <div id="info">
+      <div class="bar">
+        <span id="overview"></span><span id="coverage"></span><span id="counts"></span>
+        <button id="details" aria-expanded="false" aria-controls="summary">Stream details</button>
+      </div>
+      <div id="summary" hidden>
+        <table>
+          <thead><tr><th>Stream</th><th>Records</th><th>First (s)</th><th>Last (s)</th><th>Mean / s</th><th>Bytes</th></tr></thead>
+          <tbody id="stats"></tbody>
+        </table>
+        <p class="muted">Mean rate uses intervals between the first and last records of each stream, including idle time.
+          Bytes include record headers. The file also contains framing and may contain an index.</p>
+      </div>
+    </div>
+    <nav>
+      <div class="tools">
+        <select id="group" aria-label="Channel group"></select>
+        <details id="picker"><summary>Channels</summary><div id="choices"></div></details>
+        <select id="sections" aria-label="Epoch or reset interval"></select>
+      </div>
+      <div class="range">
+        <button id="left" title="Pan earlier" aria-label="Pan earlier">←</button>
+        <input id="start" type="text" inputmode="decimal" aria-label="Start in seconds">
+        <span>–</span>
+        <input id="end" type="text" inputmode="decimal" aria-label="Exclusive end in seconds">s
+        <button id="right" title="Pan later" aria-label="Pan later">→</button>
+        <button id="apply">Go</button>
+        <button id="out" title="Zoom out" aria-label="Zoom out">−</button>
+        <button id="in" title="Zoom in" aria-label="Zoom in">+</button>
+        <button id="all">Full run</button>
+      </div>
+    </nav>
+    <div id="plot">
+      <div class="row"><strong id="readout">Simulated seconds</strong><canvas id="ticks"></canvas></div>
+      <div id="graphs"><div id="rows"></div><div hidden id="selection"></div><div hidden id="cursor"></div></div>
+    </div>
+    <footer>
+      <span>Drag to zoom · Double-click for full run · Each trace has its own scale</span>
+      <span>Amber marks an MCU reset · Purple marks an epoch change</span>
+      <span id="message" role="status"></span>
+    </footer>
+  </section>
+</main>
+<script src="telemetry-view.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const {hz, channels} = Telemetry;
+const presets = {
+  "Drive": "live.duty_l live.duty_r physics.rim_l physics.rim_r live.pulses_l live.pulses_r",
+  "Wheel power": "power.pwm_l power.pwm_r power.wheel_l_a power.wheel_r_a power.rail_a power.winding",
+  "Brushes and fan": "power.main_pwm power.main_a power.side_pwm power.side_a power.fan_pwm power.fan_a power.fan_hz",
+  "Battery": "power.pack_v power.cell_a power.soc power.cutoff power.adapter_v power.adapter_a",
+  "Dock supply": "power.seated power.pilot power.detector_v power.rated power.gate power.adapter_v power.adapter_a",
+  "Wheel contact": "physics.load_l physics.load_r physics.slip_l physics.slip_r drop_l drop_r",
+  "IMU · SI": "gx_rad_s gy_rad_s gz_rad_s ax_m_s2 ay_m_s2 az_m_s2",
+  "IMU · raw": "gx gy gz ax ay az",
+  "Compass 0 · µT": "qmc0.x_ut qmc0.y_ut qmc0.z_ut qmc0.valid qmc0.skipped qmc0.address",
+  "Compass 1 · µT": "qmc1.x_ut qmc1.y_ut qmc1.z_ut qmc1.valid qmc1.skipped qmc1.address",
+  "Compass 0 · raw": "qmc0.raw_x qmc0.raw_y qmc0.raw_z qmc0.ready qmc0.overflow qmc0.self_test qmc0.address",
+  "Compass 1 · raw": "qmc1.raw_x qmc1.raw_y qmc1.raw_z qmc1.ready qmc1.overflow qmc1.self_test qmc1.address",
+  "Attitude": "truth.yaw physics.yaw_rate gz_rad_s physics.roll physics.pitch",
+  "Contact": "live.travel_mm bumper_l bumper_r cap bin_out live.wall",
+  "Floor": "cliff_fl cliff_fr cliff_sl cliff_sr live.cliff_fl live.cliff_fr live.cliff_sl live.cliff_sr",
+  "Dock": "ir_l ir_t ir_r seated live.forward live.yaw_rate",
+  "Keys and edges": "key_a key_b key_c encoder_l encoder_r",
+  "Scanner": "truth.head truth.rpm truth.bin live.rays",
+};
+const palette = ["#08756c", "#255ca0", "#9d541b", "#714ead", "#a52e60", "#236677"];
+let log, start, stop, width, tracks, job, drag;
+const time = t => String(Number((t / hz).toFixed(9)));
+const format = v => Number.isInteger(v) ? v.toLocaleString("en-US") : String(+v.toPrecision(5));
+const quantity = (n, label) => format(n) + " " + label + (n === 1 ? "" : "s");
+function element(tag, cls, text) {
+  const item = document.createElement(tag);
+  item.className = cls;
+  item.textContent = text;
+  return item;
+}
+
+for (const name in presets) $("group").add(new Option(name));
+$("group").add(new Option("Custom"));
+const checks = Object.values(channels).map(c => {
+  const item = document.createElement("label");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.value = c.id;
+  box.onchange = () => { $("group").value = "Custom"; draw(); };
+  item.append(box, c.id, element("small", "", c.unit));
+  $("choices").append(item);
+  return box;
+});
+function preset() {
+  const ids = presets[$("group").value];
+  if (ids) checks.forEach(c => c.checked = ids.split(" ").includes(c.value));
+  $("picker").open = false;
+  draw();
+}
+$("group").onchange = preset;
+document.addEventListener("pointerdown", e => {
+  if (!$("picker").contains(e.target)) $("picker").open = false;
+});
+$("details").onclick = () => {
+  $("summary").hidden = !$("summary").hidden;
+  $("details").setAttribute("aria-expanded", String(!$("summary").hidden));
+};
+$("open").onclick = () => $("file").click();
+$("file").onchange = e => { if (e.target.files.length) load(e.target.files[0]); e.target.value = ""; };
+document.ondragover = e => e.preventDefault();
+document.ondrop = e => { e.preventDefault(); if (e.dataTransfer.files.length) load(e.dataTransfer.files[0]); };
+
+function nextJob() {
+  job?.abort();
+  job = new AbortController();
+  return job.signal;
+}
+async function load(file) {
+  const signal = nextJob();
+  log = null;
+  $("workspace").hidden = true;
+  $("welcome").hidden = false;
+  $("filename").textContent = file.name;
+  $("status").textContent = "Reading capture…";
+  try {
+    const data = await Telemetry.scan(file, signal, n => {
+      $("status").textContent = "Reading capture · " + Math.floor(n * 100) + "%";
+    });
+    if (signal.aborted) return;
+    if (data.first === null) throw Error("No complete records in this capture.");
+    log = data;
+    $("status").textContent = "";
+    $("workspace").hidden = false;
+    $("welcome").hidden = true;
+    $("overview").textContent = log.format + " · " + (log.complete ? "Index verified" : "Incomplete · whole records only");
+    $("overview").classList.toggle("warn", !log.complete);
+    $("coverage").textContent = time(log.first) + " – " + time(log.last) + " s   ·   " +
+      (file.size / 1048576).toFixed(2) + " MiB";
+    $("stats").replaceChildren();
+    for (const s of Object.values(log.stats)) {
+      const row = document.createElement("tr");
+      for (const value of [s.name, format(s.count), s.count ? time(s.first) : "—",
+          s.count ? time(s.last) : "—", s.rate === null ? "—" : format(s.rate), format(s.bytes)]) {
+        row.append(element("td", "", value));
+      }
+      $("stats").append(row);
+    }
+    const epochs = new Set(log.sections.map(s => s.epoch)).size;
+    $("counts").textContent = [quantity(log.stats[1].count, "sample"), quantity(epochs, "epoch"),
+                               quantity(log.stats[4].count, "MCU reset")].join(" · ");
+    $("sections").replaceChildren(new Option("All sections", "-1"));
+    const present = id => (log.stats[channels[id].kind]?.count ?? 0) > 0;
+    for (const choice of $("group").options) {
+      choice.hidden = !!presets[choice.value] && !presets[choice.value].split(" ").some(present);
+    }
+    for (const c of checks) {
+      c.parentElement.style.display = present(c.value) ? "" : "none";
+    }
+    log.sections.forEach((s, i) => $("sections").add(new Option(
+      "Epoch " + s.epoch + (s.reset ? " · reset" : "") + " · " + time(s.first) + " s", i)));
+    start = log.first;
+    stop = Math.min(start + 30 * hz, log.last + 1);
+    $("group").value = log.stats[1].count ? "Drive" : log.stats[2].count ? "IMU · raw" :
+      log.stats[3].count ? "Keys and edges" : [...$("group").options].find(o => !o.hidden).value;
+    preset();
+  } catch (e) {
+    if (!signal.aborted) $("status").textContent = e.message;
+  }
+}
+function select(a, b) {
+  if (!log) return;
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a >= b || a > log.last || b <= log.first) {
+    $("status").textContent = "Choose a start and a later end inside the recording.";
+    return;
+  }
+  start = Math.max(log.first, Math.round(a));
+  stop = Math.max(start + 1, Math.min(log.last + 1, Math.round(b)));
+  draw();
+}
+$("sections").onchange = () => {
+  const i = Number($("sections").value), s = log.sections[i];
+  select(s?.first ?? log.first, (s?.last ?? log.last) + 1);
+};
+$("apply").onclick = () => select(parseFloat($("start").value) * hz, parseFloat($("end").value) * hz);
+for (const id of ["start", "end"]) $(id).onkeydown = e => { if (e.key === "Enter") $("apply").click(); };
+$("all").onclick = () => select(log.first, log.last + 1);
+$("in").onclick = () => select(start + (stop-start)/4, stop - (stop-start)/4);
+$("out").onclick = () => select(start - (stop-start)/2, stop + (stop-start)/2);
+function pan(dir) {
+  const span = stop - start;
+  const a = Math.max(log.first, Math.min(log.last + 1 - span, start + dir * span / 2));
+  select(a, a + span);
+}
+$("left").onclick = () => pan(-1);
+$("right").onclick = () => pan(1);
+$("graphs").ondblclick = $("all").onclick;
+
+function x(tick) { return (tick - start) / (stop - start) * width; }
+function tickAt(px) { return start + Math.floor(px / width * (stop - start)); }
+function grid(canvas, axis) {
+  const height = canvas.clientHeight, ratio = window.devicePixelRatio || 1;
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  const columns = Math.max(1, Math.floor(width / 117));
+  ctx.font = "11px ui-monospace, monospace";
+  ctx.fillStyle = "#52677a";
+  ctx.strokeStyle = "#e5ebef";
+  ctx.beginPath();
+  const decimals = Math.max(1, Math.min(9, Math.ceil(-Math.log10((stop-start) / hz / columns)) + 1));
+  for (let i=0; i<=columns; i++) {
+    const px = i / columns * width;
+    if (axis) {
+      ctx.textAlign = i === 0 ? "left" : i === columns ? "right" : "center";
+      ctx.fillText((tickAt(px) / hz).toFixed(decimals), i === 0 ? 6 : i === columns ? width-6 : px, 21);
+    } else {
+      ctx.moveTo(px, 0); ctx.lineTo(px, height);
+    }
+  }
+  ctx.stroke();
+  if (!axis) {
+    for (let i=1; i<log.sections.length; i++) {
+      const s = log.sections[i];
+      if (s.first < start || s.first >= stop) continue;
+      ctx.fillStyle = s.reset ? "#bd630f" : "#79539f";
+      ctx.fillRect(x(s.first), 0, 1.5, height);
+    }
+  }
+  return ctx;
+}
+function paint(t, i) {
+  const row = element("div", "row", "");
+  const label = element("div", "legend", "");
+  const tint = palette[i % palette.length];
+  const title = element("span", "name", t.channel.id);
+  title.style.color = tint;
+  t.value = element("span", "value", "");
+  t.hint = element("span", "hint", "");
+  label.append(title, element("small", "", t.channel.unit), t.value, t.hint);
+  const canvas = document.createElement("canvas");
+  row.append(label, canvas);
+  $("rows").append(row);
+  const ctx = grid(canvas, false);
+  if (!t.bins.length) return;
+  const bit = t.channel.unit === "bit";
+  const extent = bit ? 1 : t.hi - t.lo;
+  const y = v => extent ? 73 - (v - (bit ? 0 : t.lo)) / extent * 62 : 42;
+  ctx.strokeStyle = ctx.fillStyle = tint;
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = "round";
+  let prior;
+  ctx.beginPath();
+  for (const b of t.bins) {
+    const px = b.x + 0.5;
+    if (b.connected) {
+      ctx.moveTo(prior.x + 0.5, y(prior.last));
+      if (t.channel.kind === 3 || bit || t.channel.step) ctx.lineTo(px, y(prior.last));
+      ctx.lineTo(px, y(b.first));
+    } else {
+      ctx.fillRect(px-1, y(b.first)-1, 2, 2);
+    }
+    ctx.moveTo(px, y(b.lo)); ctx.lineTo(px, y(b.hi));
+    if (b.until !== undefined) {
+      ctx.moveTo(px, y(b.last)); ctx.lineTo(x(b.until), y(b.last));
+    }
+    prior = b;
+  }
+  ctx.stroke();
+}
+async function draw() {
+  if (!log) return;
+  const signal = nextJob();
+  $("status").textContent = "";
+  $("start").value = time(start);
+  $("end").value = time(stop);
+  $("sections").value = String(log.sections.findIndex(s => s.first === start && s.last + 1 === stop));
+  const ids = checks.filter(c => c.checked).map(c => c.value);
+  const preset = presets[$("group").value];
+  if (preset) ids.splice(0, ids.length, ...preset.split(" "));
+  width = Math.max(1, $("ticks").clientWidth);
+  tracks = [];
+  clearPointer();
+  $("rows").replaceChildren();
+  grid($("ticks"), true);
+  $("message").textContent = ids.length ? "Reading interval…" : "Select a channel.";
+  if (!ids.length) return;
+  try {
+    const result = await Telemetry.reduce(log, ids, start, stop, width, signal);
+    if (signal.aborted) return;
+    tracks = result;
+    tracks.forEach(paint);
+    clearPointer();
+    $("message").textContent = "Ranges show recorded extrema · Hover for pixel values";
+  } catch (e) {
+    if (!signal.aborted) $("message").textContent = e.message;
+  }
+}
+function span(a, b) { return a === b ? format(a) : format(a) + " … " + format(b); }
+function clearPointer() {
+  drag = null;
+  $("cursor").hidden = $("selection").hidden = true;
+  $("readout").textContent = "Simulated seconds";
+  for (const t of tracks) {
+    t.value.textContent = t.bins.length ? span(t.lo, t.hi) : "No valid readings";
+    t.hint.textContent = t.bins.length ? quantity(t.count, t.channel.kind === 3 ? "update" : "reading") +
+      (t.bins[0].carried ? " · initial state held" : "") : "";
+  }
+}
+function cursor(px) {
+  $("cursor").hidden = false;
+  $("cursor").style.left = $("ticks").offsetLeft - $("graphs").offsetLeft + px + "px";
+  $("readout").textContent = time(tickAt(px)) + " s";
+  for (const t of tracks) {
+    const bins = t.bins;
+    let lo = 0, hi = bins.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (bins[mid].x <= px) lo = mid + 1;
+      else hi = mid;
+    }
+    const b = bins[lo - 1];
+    const held = b && t.channel.kind === 3 && (b.until === undefined || b.until > tickAt(px));
+    const next = bins[lo];
+    if (b && b.x !== px && !held && next?.connected) {
+      // At high zoom a single sample may be many pixels away. Report the
+      // recorded timestamp and value rather than evaluating the drawn line.
+      const prior = t.channel.step || t.channel.unit === "bit" || px - b.x <= next.x - px;
+      const v = prior ? b.last : next.first;
+      t.value.textContent = format(v);
+      t.hint.textContent = "Sample @ " + time(prior ? b.lastTick : next.firstTick) + " s" +
+        (t.channel.scale ? " · raw " + Math.round(v / t.channel.scale) : "");
+      continue;
+    }
+    if (!b || (b.x !== px && !held)) {
+      t.value.textContent = "—";
+      t.hint.textContent = "No reading in pixel";
+      continue;
+    }
+    t.value.textContent = b.x === px ? span(b.lo, b.hi) : format(b.last);
+    const scale = t.channel.scale;
+    t.hint.textContent = (b.x !== px || !b.count ? "Held" : b.count + " @ " + time(b.firstTick) + " s") +
+      (scale ? " · raw " + span(Math.round(b.lo / scale), Math.round(b.hi / scale)) : "");
+  }
+}
+function position(e) {
+  return Math.max(0, Math.min(width-1, Math.floor(e.clientX - $("ticks").getBoundingClientRect().left)));
+}
+$("graphs").onpointerdown = e => {
+  if (e.target.tagName !== "CANVAS") return;
+  drag = position(e);
+  $("graphs").setPointerCapture(e.pointerId);
+  cursor(drag);
+};
+$("graphs").onpointermove = e => {
+  if (drag === null && e.target.tagName !== "CANVAS") return clearPointer();
+  const px = position(e);
+  cursor(px);
+  if (drag !== null) {
+    $("selection").hidden = false;
+    $("selection").style.left = $("ticks").offsetLeft - $("graphs").offsetLeft + Math.min(px, drag) + "px";
+    $("selection").style.width = Math.abs(px - drag) + "px";
+  }
+};
+$("graphs").onpointerup = e => {
+  if (drag === null) return;
+  const a = drag, b = position(e);
+  drag = null;
+  $("selection").hidden = true;
+  if (Math.abs(a - b) >= 3) select(tickAt(Math.min(a,b)), tickAt(Math.max(a,b)+1));
+};
+$("graphs").onpointercancel = clearPointer;
+$("graphs").onpointerleave = () => { if (drag === null) clearPointer(); };
+let resizing;
+window.onresize = () => {
+  clearTimeout(resizing);
+  resizing = setTimeout(draw, 120);
+};
+</script>
+</html>

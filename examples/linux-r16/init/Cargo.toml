@@ -1,0 +1,19 @@
+[package]
+name = "sweepersim-linux-init"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# A workspace of its own: it builds for the guest, not for the host.
+[workspace]
+
+[dependencies]
+sweepersim-fw-ap = { path = "../../../firmware/ap" }
+s50-protocol = { path = "../../../crates/protocol" }
+
+[profile.release]
+panic = "abort"
+lto = true
+opt-level = "s"
+strip = true

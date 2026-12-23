@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: Apache-2.0
+// Build with tools/export-mechanics.sh. This process creates no windows.
+import AppKit
+import SceneKit
+import simd
+
+private typealias V = SIMD3<Float>
+private typealias M = simd_float4x4
+private let x = V(1,0,0), y = V(0,1,0), z = V(0,0,1)
+
+private struct Failure: Error, CustomStringConvertible {
+  var description: String
+  init(_ value: String) { description = value }
+}
+
+private struct Material: Encodable, Hashable {
+  let color: [Float], emission: [Float], metalness: Float, roughness: Float
+  let texture: String?
+
+  // The format requires an explicit null for an untextured surface.
+  enum Keys: CodingKey { case color, emission, metalness, roughness, texture }
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: Keys.self)
+    try c.encode(color, forKey: .color)
+    try c.encode(emission, forKey: .emission)
+    try c.encode(metalness, forKey: .metalness)
+    try c.encode(roughness, forKey: .roughness)
+    try c.encode(texture, forKey: .texture)
+  }
+}
+
+private struct Part: Encodable {
+  let bone: String
+  let material, firstIndex, indexCount: Int
+}
+
+private struct Manifest: Encodable {
+  let version = 1
+  let id: UInt32
+  let vertexCount, indexCount: Int
+  let parts: [Part], materials: [Material], pivots: [String: [Float]]
+}
+
+private struct Vertex {
+  var position, normal: V
+  var uv: SIMD2<Float>
+}
+
+// SceneKit may interleave its position, normal and texture streams.
+private struct Source {
+  let bytes: Data
+  let offset, stride: Int
+  init(_ source: SCNGeometrySource?, _ dimension: Int, _ count: Int) throws {
+    guard let s = source, s.usesFloatComponents, s.bytesPerComponent == 4,
+      s.componentsPerVector == dimension, s.vectorCount == count, count > 0,
+      s.dataOffset + (count - 1) * s.dataStride + 4 * dimension <= s.data.count
+    else { throw Failure("Unexpected SceneKit vertex format") }
+    bytes = s.data
+    offset = s.dataOffset
+    stride = s.dataStride
+  }
+  subscript(_ v: Int, _ c: Int) -> Float {
+    bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset + v * stride + 4 * c, as: Float.self) }
+  }
+  func xyz(_ v: Int) -> V { V(self[v,0], self[v,1], self[v,2]) }
+}
+
+private func rgb(_ color: NSColor) throws -> [Float] {
+  guard let c = color.usingColorSpace(.sRGB) else { throw Failure("Expected an RGB material") }
+  return [c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent].map { Float(min(1, max(0, $0))) }
+}
+
+@MainActor private func draw(_ image: NSImage) throws -> Data {
+  let w = Int(image.size.width), h = Int(image.size.height)
+  guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4 * w,
+    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+  else { throw Failure("Cannot create sRGB canvas") }
+  NSGraphicsContext.saveGraphicsState()
+  defer { NSGraphicsContext.restoreGraphicsState() }
+  NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+  image.draw(in: CGRect(x: 0, y: 0, width: w, height: h), from: .zero, operation: .copy, fraction: 1)
+  guard let bitmap = ctx.makeImage(),
+    let png = NSBitmapImageRep(cgImage: bitmap).representation(using: .png, properties: [:])
+  else { throw Failure("Cannot encode a diffuse texture") }
+  // AppKit can add an EXIF block. Retain pixel data and the sRGB intent only.
+  var clean = Data(png.prefix(8))
+  var offset = 8
+  while offset + 12 <= png.count {
+    let count = png.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: offset, as: UInt32.self).bigEndian) }
+    let next = offset + 12 + count
+    guard next <= png.count else { throw Failure("Truncated PNG chunk") }
+    let kind = String(decoding: png[offset+4..<offset+8], as: UTF8.self)
+    switch kind {
+    case "IHDR", "sRGB", "IDAT", "IEND": clean.append(png[offset..<next])
+    default:
+      if png[offset+4] & 32 == 0 { throw Failure("Unsupported critical PNG chunk") }
+    }
+    if kind == "IEND" { return clean }
+    offset = next
+  }
+  throw Failure("Incomplete PNG")
+}
+
+private struct Group: Hashable {
+  let bone: String
+  let material: Int
+}
+
+@MainActor private final class Export {
+  let rig: MechanicsRig
+  let stage: MechanicsStage
+  var vertices: [Vertex] = []
+  var materials: [Material] = []
+  var textures: [Data] = []
+  var buckets: [Group: [UInt32]] = [:]
+  var pivots = [String: V]()
+  var ranges = [(node: SCNNode, bone: String, start: Int, source: Source, count: Int)]()
+  var texts = 0, shapes = 0, removed = 0
+
+  init(_ input: URL, model: MechanicsModel) throws {
+    rig = try MechanicsRig(url: input, dark: false)
+    guard rig.modelID == model else { throw Failure("Unexpected robot ID") }
+    stage = MechanicsStage(rig: rig, dark: false)
+    // Commit lazy SCNShape/SCNText tessellation and primitive dimensions.
+    SCNTransaction.flush()
+    guard let stand = stage.scene.rootNode.childNode(withName: "dock_stand", recursively: false),
+      let station = stand.childNodes.first else { throw Failure("Missing station") }
+    pivots["Case"] = .zero
+    pivots["Dock"] = .zero
+    try visit(rig.root, parent: "Case")
+    try visit(station, parent: "Dock")
+    guard texts > 0 || model == .mjstg1 else { throw Failure("No text exported") }
+  }
+
+  private func visit(_ node: SCNNode, parent: String) throws {
+    var bone = parent
+    switch node.name {
+    case "front_bumper": bone = "Bumper"
+    case "lds_cap": bone = "Cap"
+    case "turret": bone = "Scanner"
+    case "wheel_left": bone = "Left"
+    case "wheel_right": bone = "Right"
+    case "hub_left": bone = "ArmL"
+    case "hub_right": bone = "ArmR"
+    case "caster_fork": bone = "Fork"
+    case "caster_wheel": bone = "Roller"
+    case "main_brush": bone = "Main"
+    case "side_brush": bone = pivots["SideA"] == nil ? "SideA" : "SideB"
+    case "s50_rating_label": throw Failure("Non-generic rating plate")
+    default: break
+    }
+    if node.isHidden {
+      // The short light stripe is the only normally hidden child of the turret.
+      guard node.parent === rig.scanner, node.geometry is SCNBox else {
+        throw Failure("Unrecognized hidden geometry")
+      }
+      bone = "Beam"
+    }
+    if bone != parent {
+      guard pivots[bone] == nil else { throw Failure("Duplicate bone " + bone) }
+      pivots[bone] = bone == "Beam" ? pivots["Scanner"] : node.simdWorldPosition * 1000
+    }
+    if let g = node.geometry { try add(node, g, bone) }
+    for child in node.childNodes { try visit(child, parent: bone) }
+  }
+
+  private func material(_ m: SCNMaterial) throws -> Int {
+    var texture: String?
+    var color: [Float]
+    if let image = m.diffuse.contents as? NSImage {
+      let png = try draw(image)
+      if !textures.contains(png) { textures.append(png) }
+      texture = "diffuse-\(textures.firstIndex(of: png)!).png"
+      color = [1,1,1,1]
+    } else if let solid = m.diffuse.contents as? NSColor {
+      color = try rgb(solid)
+    } else { throw Failure("Unrecognized diffuse surface") }
+    color[3] *= Float(m.transparency)
+    let glow = try rgb(m.emission.contents as? NSColor ?? .black)
+    // The source is Blinn. A reflective studio map is a lighting effect.
+    let roughness = Float(1 - min(1, max(0, m.shininess)))
+    let entry = Material(color: color, emission: Array(glow.prefix(3)), metalness: 0,
+                         roughness: roughness, texture: texture)
+    if let i = materials.firstIndex(of: entry) { return i }
+    materials.append(entry)
+    return materials.count - 1
+  }
+
+  private func add(_ node: SCNNode, _ g: SCNGeometry, _ bone: String) throws {
+    let count = g.sources(for: .vertex).first?.vectorCount ?? 0
+    let pos = try Source(g.sources(for: .vertex).first, 3, count)
+    let nrm = try Source(g.sources(for: .normal).first, 3, count)
+    let tex = try g.sources(for: .texcoord).first.map { try Source($0, 2, count) }
+    let base = vertices.count
+    let t = node.simdWorldTransform // includes the SCNNode pivot of each glyph
+    let normalMatrix = simd_float3x3([t.columns.0.xyz, t.columns.1.xyz, t.columns.2.xyz]).inverse.transpose
+    for i in 0..<count {
+      let p = (t * SIMD4(pos.xyz(i), 1)).xyz * 1000
+      let n = normalMatrix * nrm.xyz(i)
+      guard simd_length_squared(n) > 0 else { throw Failure("Zero normal on \(bone) \(type(of:g))") }
+      let uv = tex.map { SIMD2($0[i,0], $0[i,1]) } ?? .zero
+      vertices.append(Vertex(position: p, normal: simd_normalize(n), uv: uv))
+    }
+    var kept = 0
+    guard !g.materials.isEmpty else { throw Failure("Missing material") }
+    for (number, element) in g.elements.enumerated() {
+      let width = element.bytesPerIndex
+      guard element.primitiveType == .triangles, width == 2 || width == 4,
+        element.data.count == width * 3 * element.primitiveCount else {
+        throw Failure("Unexpected SceneKit index format")
+      }
+      guard element.primitiveCount > 0 else { continue }
+      let index = try material(g.materials[number % g.materials.count])
+      guard tex != nil || materials[index].texture == nil else { throw Failure("Missing texture coordinates") }
+      let group = Group(bone: bone, material: index)
+      var block = [UInt32]()
+      block.reserveCapacity(element.primitiveCount * 3)
+      try element.data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+        func at(_ i: Int) throws -> Int {
+          let raw = width == 2 ? UInt32(bytes.loadUnaligned(fromByteOffset: i*2, as: UInt16.self))
+                               : bytes.loadUnaligned(fromByteOffset: i*4, as: UInt32.self)
+          guard raw < count else { throw Failure("Index outside vertex stream") }
+          return base + Int(raw)
+        }
+        for i in stride(from: 0, to: element.primitiveCount * 3, by: 3) {
+          let a = try at(i), b = try at(i+1), c = try at(i+2)
+          let p = vertices[a], q = vertices[b], r = vertices[c]
+          let u = SIMD3<Double>(q.position) - SIMD3<Double>(p.position)
+          let v = SIMD3<Double>(r.position) - SIMD3<Double>(p.position)
+          let face = simd_cross(u, v)
+          if simd_length_squared(face) < 1e-16 { removed += 1; continue }
+          let normals = SIMD3<Double>(p.normal) + SIMD3<Double>(q.normal) + SIMD3<Double>(r.normal)
+          let flip = simd_dot(face, normals) < 0
+          block.append(UInt32(a))
+          block.append(UInt32(flip ? c : b))
+          block.append(UInt32(flip ? b : c))
+        }
+      }
+      kept += block.count
+      buckets[group, default: []].append(contentsOf: block)
+    }
+    guard kept > 0 else { throw Failure("Empty \(type(of:g)) on \(bone)") }
+    if g is SCNText { texts += 1 }
+    if g is SCNShape { shapes += 1 }
+    ranges.append((node, bone, base, pos, count))
+  }
+}
+
+private extension SIMD4 where Scalar == Float {
+  var xyz: V { V(x,y,z) }
+}
+
+private extension Export {
+  // Check exported neutral coordinates and pivots against the original hierarchy
+  // under a simultaneous articulation of every joint. The dock stays fixed.
+  func checkPose() throws -> Float {
+    var frame = PhysicsV1()
+    frame.run = 1
+    frame.model = rig.modelID.rawValue
+    frame.flags = rig.scanner == nil ? 32 : 51
+    frame.roll = 0.1
+    frame.pitch = -0.12
+    frame.suspensionL = 0.004
+    frame.suspensionR = -0.003
+    frame.angleL = 1.1
+    frame.angleR = -0.7
+    frame.swivel = -0.35
+    frame.roller = 0.9
+    frame.bumper = -0.005
+    frame.cap = -0.001
+    frame.head = 0.4
+    let time = (main: 0.013, side: 0.065)
+    let oracle = MechanicsOracle(rig)
+    guard oracle.apply(frame, running: true), oracle.setBrushes(time) else {
+      throw Failure("Pose not accepted")
+    }
+    SCNTransaction.flush()
+    let body = simd_quatf(angle: Float(frame.pitch), axis: y) * simd_quatf(angle: Float(frame.roll), axis: x)
+    func moved(_ position: V, _ bone: String) throws -> V {
+      var p = position
+      func spin(_ axis: V, _ angle: Double, around name: String) throws {
+        guard let c = pivots[name] else { throw Failure("Missing pivot " + name) }
+        p = c + simd_quatf(angle: Float(angle), axis: axis).act(p - c)
+      }
+      switch bone {
+      case "Dock": return p
+      case "Case": break
+      case "Bumper": p += x * Float(frame.bumper * 1000)
+      case "Cap": p += z * Float(frame.cap * 1000)
+      case "Scanner", "Beam": try spin(z, frame.head, around: "Scanner")
+      case "Left", "ArmL":
+        if bone == "Left" { try spin(y, frame.angleL, around: bone) }
+        p += z * Float(frame.suspensionL * 1000)
+      case "Right", "ArmR":
+        if bone == "Right" { try spin(y, frame.angleR, around: bone) }
+        p += z * Float(frame.suspensionR * 1000)
+      case "Roller", "Fork":
+        if bone == "Roller" { try spin(y, frame.roller, around: bone) }
+        try spin(z, frame.swivel, around: "Fork")
+      case "Main": try spin(y, time.main * rig.mainRPM * .pi / 30, around: bone)
+      case "SideA", "SideB":
+        let speed = pivots[bone]!.y > 0 ? -rig.sideRPM : rig.sideRPM
+        try spin(z, time.side * speed * .pi / 30, around: bone)
+      default: throw Failure("Unexpected bone " + bone)
+      }
+      return body.act(p)
+    }
+    var worst: Float = 0
+    for range in ranges {
+      let world = range.node.simdWorldTransform
+      for i in 0..<range.count {
+        let expected = (world * SIMD4(range.source.xyz(i), 1)).xyz * 1000
+        let actual = try moved(vertices[range.start + i].position, range.bone)
+        let d = simd_distance(expected, actual)
+        guard d < 0.003 else { throw Failure("Pose deviation \(d) mm on \(range.bone)") }
+        worst = max(worst, d)
+      }
+    }
+    return worst
+  }
+
+  func write(_ output: URL) throws {
+    let deviation = try checkPose()
+    let id = rig.modelID.rawValue
+    let folder = output.appendingPathComponent(String(id))
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    var words = [UInt32]()
+    words.reserveCapacity(vertices.count * 8 + buckets.values.reduce(0) { $0 + $1.count })
+    for v in vertices {
+      for f in [v.position.x, v.position.y, v.position.z, v.normal.x, v.normal.y, v.normal.z, v.uv.x, v.uv.y] {
+        guard f.isFinite else { throw Failure("Invalid vertex") }
+        words.append(f.bitPattern.littleEndian)
+      }
+    }
+    let base = words.count
+    var parts = [Part]()
+    for group in buckets.keys.sorted(by: {
+      if $0.bone != $1.bone { return $0.bone < $1.bone }
+      return $0.material < $1.material
+    }) {
+      let indices = buckets[group]!
+      if indices.isEmpty { continue }
+      parts.append(Part(bone: group.bone, material: group.material,
+                        firstIndex: words.count - base, indexCount: indices.count))
+      words.append(contentsOf: indices.map { $0.littleEndian })
+    }
+    let scene = Manifest(id: id, vertexCount: vertices.count, indexCount: words.count - base,
+                         parts: parts, materials: materials, pivots: pivots.mapValues { [$0.x,$0.y,$0.z] })
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    for (i,png) in textures.enumerated() {
+      try png.write(to: folder.appendingPathComponent("diffuse-\(i).png"), options: .atomic)
+    }
+    try words.withUnsafeBytes { try Data($0).write(to: folder.appendingPathComponent("mesh.bin"), options: .atomic) }
+    try encoder.encode(scene).write(to: folder.appendingPathComponent("scene.json"), options: .atomic)
+    print("\(id) \(rig.modelID.file) vertices=\(scene.vertexCount) triangles=\(scene.indexCount / 3) parts=\(parts.count) materials=\(materials.count) textures=\(textures.count) text=\(texts) shapes=\(shapes) degenerate=\(removed) poseMaxMm=\(deviation)")
+  }
+}
+
+@main @MainActor private enum ExportTool {
+  static func main() {
+    do {
+      guard CommandLine.arguments.count == 3,
+        let path = ProcessInfo.processInfo.environment["S50_LABEL_SVG"],
+        !FileManager.default.fileExists(atPath: path),
+        Bundle.main.object(forInfoDictionaryKey: "WorkspaceRoot") == nil,
+        S50Underside.artwork == nil
+      else { throw Failure("Use tools/export-mechanics.sh for public models only") }
+      NSApplication.shared.setActivationPolicy(.prohibited)
+      let input = URL(fileURLWithPath: CommandLine.arguments[1])
+      let output = URL(fileURLWithPath: CommandLine.arguments[2])
+      for model in MechanicsModel.allCases {
+        try autoreleasepool {
+          let scene = try Export(input.appendingPathComponent(model.file + ".sdf"), model: model)
+          try scene.write(output)
+        }
+      }
+    } catch {
+      FileHandle.standardError.write(Data("Export failed: \(error)\n".utf8))
+      exit(1)
+    }
+  }
+}

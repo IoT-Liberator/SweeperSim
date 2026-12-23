@@ -1,0 +1,22 @@
+[package]
+name = "sweepersim-fw-s50"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# Export the board I/O extension: scanner drive and charging.
+board-io = []
+
+[[bin]]
+name = "sweepersim-controller-s50"
+path = "src/main.rs"
+
+[dependencies]
+sweepersim-fw-ap = { path = "../ap" }
+sweepersim-fw-kernel = { path = "../kernel" }
+s50-protocol = { path = "../../crates/protocol" }

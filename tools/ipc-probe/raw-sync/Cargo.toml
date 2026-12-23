@@ -1,0 +1,15 @@
+# Two-process check of raw_sync 0.1 events over shared_memory 0.12 on macOS,
+# asked for in docs/internal/steer-2026-12-20.md item 1. Not a workspace
+# member: its dependencies stay out of the product's Cargo.lock.
+[package]
+name = "raw-sync-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[workspace]
+
+[dependencies]
+raw_sync = "0.1"
+shared_memory = "0.12"

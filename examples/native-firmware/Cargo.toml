@@ -1,0 +1,15 @@
+[package]
+name = "native-firmware-example"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Example native (SIL) firmware pair for the s50_sil_v1 interface"
+
+# One library serves both processor slots: the runtime calls
+# s50_sil_v1_create with role 1 for the MCU and role 2 for navigation, and
+# each call gets its own state. The rlib only lets other workspace members
+# depend on this package so that Cargo builds the dynamic library first.
+[lib]
+name = "native_firmware_example"
+crate-type = ["cdylib", "rlib"]

@@ -1,0 +1,39 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="SweeperSim" Manufacturer="IoT Liberator" Version="$(var.ProductVersion)"
+           UpgradeCode="F25A5DE5-BD9E-4E04-A005-257CF33759E3"
+           Language="1033" InstallerVersion="500" Scope="perUser" Compressed="yes">
+    <SummaryInformation Description="SweeperSim desktop simulator for Windows x64"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer SweeperSim is already installed."
+                  Schedule="afterInstallInitialize" />
+    <Property Id="OSBUILD">
+      <RegistrySearch Id="CurrentBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentBuildNumber" Type="raw" Bitness="always64"/>
+    </Property>
+    <Launch Condition="Installed OR (VersionNT64 AND OSBUILD &gt;= 19041)"
+            Message="SweeperSim requires 64-bit Windows 10 build 19041 or newer."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Icon Id="SweeperSim.ico" SourceFile="$(var.Payload)\SweeperSim.exe"/>
+    <Property Id="ARPPRODUCTICON" Value="SweeperSim.ico"/>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="SweeperSim"/>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenu" Guid="81AB7B4F-9B33-4CF1-B9B5-75A778B09D49">
+        <RemoveFolder Id="RemoveProgramsIfEmpty" Directory="Programs" On="uninstall"/>
+        <Shortcut Id="LaunchSweeperSim" Name="SweeperSim" Target="[INSTALLFOLDER]SweeperSim.exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="SweeperSim.ico" IconIndex="0"/>
+        <RegistryValue Root="HKCU" Key="Software\IoT Liberator\SweeperSim\Setup" Name="StartMenu"
+                       Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </StandardDirectory>
+    <Feature Id="Desktop" Title="SweeperSim" Level="1">
+      <ComponentRef Id="StartMenu"/>
+      <ComponentGroupRef Id="PayloadFiles"/>
+    </Feature>
+    <ui:WixUI Id="WixUI_Minimal"/>
+    <WixVariable Id="WixUILicenseRtf" Value="Licenses.rtf"/>
+  </Package>
+</Wix>

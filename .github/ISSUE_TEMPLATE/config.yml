@@ -1,0 +1,7 @@
+contact_links:
+  - name: Report a security concern privately
+    url: https://github.com/IoT-Liberator/SweeperSim/security/advisories/new
+    about: Keep security details, firmware and device information out of public issues.
+  - name: Ask the community
+    url: https://github.com/IoT-Liberator/SweeperSim/discussions
+    about: Discuss robots, models, builds and ports of the interface.

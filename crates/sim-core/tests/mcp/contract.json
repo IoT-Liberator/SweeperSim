@@ -1,0 +1,39 @@
+{
+  "transport": "stdio",
+  "modern": {
+    "version": "2026-07-28",
+    "method": "server/discover",
+    "requiredMeta": ["io.modelcontextprotocol/protocolVersion", "io.modelcontextprotocol/clientCapabilities"],
+    "resultType": "complete",
+    "schema": "https://modelcontextprotocol.io/specification/2026-07-28/schema"
+  },
+  "legacy": {
+    "version": "2025-11-25",
+    "method": "initialize",
+    "notification": "notifications/initialized",
+    "schema": "https://modelcontextprotocol.io/specification/2025-11-25/schema"
+  },
+  "methods": ["ping", "tools/list", "tools/call", "resources/list", "resources/templates/list", "resources/read", "prompts/list", "prompts/get"],
+  "errors": {
+    "malformedJson": -32700, "invalidRequest": -32600,
+    "unknownMethod": -32601, "invalidParams": -32602, "unsupportedVersion": -32022
+  },
+  "tools": [
+    "sim_catalog", "session_create", "session_start", "session_status",
+    "sim_step", "sim_run", "sim_pause", "input_send", "mcu_inspect",
+    "robot_state", "session_reset", "session_replay", "session_close",
+    "events_read", "console_read", "telemetry_query", "render",
+    "run_evaluate", "run_compare", "run_export", "batch_run",
+    "firmware_register", "firmware_replay", "firmware_template", "scene_register", "resource_read"
+  ],
+  "test": {
+    "models": ["roborock_s50"],
+    "scene": "room",
+    "before": {"unit":"native_tick","count":200},
+    "press": {"kind":"button","button":"start","hold":"200ms"},
+    "after": {"unit":"native_tick","count":1050},
+    "delivery_ns":"200000000",
+    "release_ns":"400000000",
+    "stop_ns":"1250000000"
+  }
+}

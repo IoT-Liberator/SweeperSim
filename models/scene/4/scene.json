@@ -1,0 +1,718 @@
+{
+  "id" : 4,
+  "indexCount" : 746994,
+  "materials" : [
+    {
+      "color" : [
+        0.14117648,
+        0.14901961,
+        0.16470589,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.2627451,
+        0.29411766,
+        0.32941177,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.6509804,
+        0.6392157,
+        0.6117647,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.19215687,
+        0.20392157,
+        0.22745098,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.7058824,
+        0.7411765,
+        0.77254903,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.92941177,
+        0.9372549,
+        0.9490196,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.19999999,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.9137255,
+        0.92156863,
+        0.93333334,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.64,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.8156863,
+        0.8352941,
+        0.85490197,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.64,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.39215687,
+        0.43137255,
+        0.4745098,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.64,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.0627451,
+        0.05882353,
+        0.08627451,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.19999999,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.6784314,
+        0.70980394,
+        0.7411765,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.64,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.9137255,
+        0.9254902,
+        0.9411765,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.16078432,
+        0.1764706,
+        0.20392157,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.64,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.60784316,
+        0.6156863,
+        0.627451,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.19999999,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.9254902,
+        0.34117648,
+        0.08627451,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.64,
+      "texture" : null
+    },
+    {
+      "color" : [
+        1,
+        1,
+        1,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.64,
+      "texture" : "diffuse-0.png"
+    },
+    {
+      "color" : [
+        0.92156863,
+        0.9098039,
+        0.8745098,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.64,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.95686275,
+        0.4117647,
+        0.13333334,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : null
+    },
+    {
+      "color" : [
+        1,
+        1,
+        1,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.64,
+      "texture" : "diffuse-1.png"
+    }
+  ],
+  "parts" : [
+    {
+      "bone" : "ArmL",
+      "firstIndex" : 0,
+      "indexCount" : 384,
+      "material" : 0
+    },
+    {
+      "bone" : "ArmL",
+      "firstIndex" : 384,
+      "indexCount" : 1044,
+      "material" : 1
+    },
+    {
+      "bone" : "ArmR",
+      "firstIndex" : 1428,
+      "indexCount" : 384,
+      "material" : 0
+    },
+    {
+      "bone" : "ArmR",
+      "firstIndex" : 1812,
+      "indexCount" : 1044,
+      "material" : 1
+    },
+    {
+      "bone" : "Bumper",
+      "firstIndex" : 2856,
+      "indexCount" : 12480,
+      "material" : 5
+    },
+    {
+      "bone" : "Bumper",
+      "firstIndex" : 15336,
+      "indexCount" : 2082,
+      "material" : 6
+    },
+    {
+      "bone" : "Bumper",
+      "firstIndex" : 17418,
+      "indexCount" : 648,
+      "material" : 7
+    },
+    {
+      "bone" : "Bumper",
+      "firstIndex" : 18066,
+      "indexCount" : 1434,
+      "material" : 8
+    },
+    {
+      "bone" : "Bumper",
+      "firstIndex" : 19500,
+      "indexCount" : 1434,
+      "material" : 9
+    },
+    {
+      "bone" : "Bumper",
+      "firstIndex" : 20934,
+      "indexCount" : 1434,
+      "material" : 10
+    },
+    {
+      "bone" : "Case",
+      "firstIndex" : 22368,
+      "indexCount" : 52248,
+      "material" : 5
+    },
+    {
+      "bone" : "Case",
+      "firstIndex" : 74616,
+      "indexCount" : 134568,
+      "material" : 6
+    },
+    {
+      "bone" : "Case",
+      "firstIndex" : 209184,
+      "indexCount" : 83340,
+      "material" : 7
+    },
+    {
+      "bone" : "Case",
+      "firstIndex" : 292524,
+      "indexCount" : 69192,
+      "material" : 8
+    },
+    {
+      "bone" : "Case",
+      "firstIndex" : 361716,
+      "indexCount" : 2592,
+      "material" : 9
+    },
+    {
+      "bone" : "Case",
+      "firstIndex" : 364308,
+      "indexCount" : 65208,
+      "material" : 10
+    },
+    {
+      "bone" : "Case",
+      "firstIndex" : 429516,
+      "indexCount" : 19170,
+      "material" : 12
+    },
+    {
+      "bone" : "Case",
+      "firstIndex" : 448686,
+      "indexCount" : 10944,
+      "material" : 13
+    },
+    {
+      "bone" : "Case",
+      "firstIndex" : 459630,
+      "indexCount" : 648,
+      "material" : 14
+    },
+    {
+      "bone" : "Case",
+      "firstIndex" : 460278,
+      "indexCount" : 150,
+      "material" : 15
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 460428,
+      "indexCount" : 13860,
+      "material" : 5
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 474288,
+      "indexCount" : 56052,
+      "material" : 6
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 530340,
+      "indexCount" : 648,
+      "material" : 8
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 530988,
+      "indexCount" : 13860,
+      "material" : 9
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 544848,
+      "indexCount" : 21648,
+      "material" : 10
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 566496,
+      "indexCount" : 18372,
+      "material" : 12
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 584868,
+      "indexCount" : 648,
+      "material" : 13
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 585516,
+      "indexCount" : 150,
+      "material" : 18
+    },
+    {
+      "bone" : "Fork",
+      "firstIndex" : 585666,
+      "indexCount" : 768,
+      "material" : 2
+    },
+    {
+      "bone" : "Fork",
+      "firstIndex" : 586434,
+      "indexCount" : 2460,
+      "material" : 11
+    },
+    {
+      "bone" : "Left",
+      "firstIndex" : 588894,
+      "indexCount" : 2160,
+      "material" : 0
+    },
+    {
+      "bone" : "Left",
+      "firstIndex" : 591054,
+      "indexCount" : 2208,
+      "material" : 1
+    },
+    {
+      "bone" : "Left",
+      "firstIndex" : 593262,
+      "indexCount" : 768,
+      "material" : 2
+    },
+    {
+      "bone" : "Left",
+      "firstIndex" : 594030,
+      "indexCount" : 15552,
+      "material" : 3
+    },
+    {
+      "bone" : "Left",
+      "firstIndex" : 609582,
+      "indexCount" : 648,
+      "material" : 4
+    },
+    {
+      "bone" : "Main",
+      "firstIndex" : 610230,
+      "indexCount" : 384,
+      "material" : 0
+    },
+    {
+      "bone" : "Main",
+      "firstIndex" : 610614,
+      "indexCount" : 3456,
+      "material" : 3
+    },
+    {
+      "bone" : "Main",
+      "firstIndex" : 614070,
+      "indexCount" : 3456,
+      "material" : 17
+    },
+    {
+      "bone" : "Right",
+      "firstIndex" : 617526,
+      "indexCount" : 2160,
+      "material" : 0
+    },
+    {
+      "bone" : "Right",
+      "firstIndex" : 619686,
+      "indexCount" : 2208,
+      "material" : 1
+    },
+    {
+      "bone" : "Right",
+      "firstIndex" : 621894,
+      "indexCount" : 768,
+      "material" : 2
+    },
+    {
+      "bone" : "Right",
+      "firstIndex" : 622662,
+      "indexCount" : 15552,
+      "material" : 3
+    },
+    {
+      "bone" : "Right",
+      "firstIndex" : 638214,
+      "indexCount" : 648,
+      "material" : 4
+    },
+    {
+      "bone" : "Roller",
+      "firstIndex" : 638862,
+      "indexCount" : 384,
+      "material" : 0
+    },
+    {
+      "bone" : "Roller",
+      "firstIndex" : 639246,
+      "indexCount" : 708,
+      "material" : 1
+    },
+    {
+      "bone" : "SideA",
+      "firstIndex" : 639954,
+      "indexCount" : 26004,
+      "material" : 6
+    },
+    {
+      "bone" : "SideA",
+      "firstIndex" : 665958,
+      "indexCount" : 972,
+      "material" : 7
+    },
+    {
+      "bone" : "SideA",
+      "firstIndex" : 666930,
+      "indexCount" : 13044,
+      "material" : 8
+    },
+    {
+      "bone" : "SideA",
+      "firstIndex" : 679974,
+      "indexCount" : 72,
+      "material" : 12
+    },
+    {
+      "bone" : "SideA",
+      "firstIndex" : 680046,
+      "indexCount" : 6516,
+      "material" : 13
+    },
+    {
+      "bone" : "SideA",
+      "firstIndex" : 686562,
+      "indexCount" : 6912,
+      "material" : 16
+    },
+    {
+      "bone" : "SideB",
+      "firstIndex" : 693474,
+      "indexCount" : 26004,
+      "material" : 6
+    },
+    {
+      "bone" : "SideB",
+      "firstIndex" : 719478,
+      "indexCount" : 972,
+      "material" : 7
+    },
+    {
+      "bone" : "SideB",
+      "firstIndex" : 720450,
+      "indexCount" : 13044,
+      "material" : 8
+    },
+    {
+      "bone" : "SideB",
+      "firstIndex" : 733494,
+      "indexCount" : 72,
+      "material" : 12
+    },
+    {
+      "bone" : "SideB",
+      "firstIndex" : 733566,
+      "indexCount" : 6516,
+      "material" : 13
+    },
+    {
+      "bone" : "SideB",
+      "firstIndex" : 740082,
+      "indexCount" : 6912,
+      "material" : 16
+    }
+  ],
+  "pivots" : {
+    "ArmL" : [
+      0,
+      121,
+      33
+    ],
+    "ArmR" : [
+      0,
+      -121,
+      33
+    ],
+    "Bumper" : [
+      0,
+      0,
+      0
+    ],
+    "Case" : [
+      0,
+      0,
+      0
+    ],
+    "Dock" : [
+      0,
+      0,
+      0
+    ],
+    "Fork" : [
+      118,
+      0,
+      24
+    ],
+    "Left" : [
+      0,
+      121,
+      33
+    ],
+    "Main" : [
+      35,
+      0,
+      11.000001
+    ],
+    "Right" : [
+      0,
+      -121,
+      33
+    ],
+    "Roller" : [
+      109.5,
+      0,
+      12
+    ],
+    "SideA" : [
+      94.00001,
+      108,
+      8
+    ],
+    "SideB" : [
+      94.00001,
+      -108,
+      8
+    ]
+  },
+  "version" : 1,
+  "vertexCount" : 209838
+}

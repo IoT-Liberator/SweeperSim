@@ -1,0 +1,14 @@
+[package]
+name = "sim-ipc-proto"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "Shared-memory layout, rings, wake-up and protocol between the simulator host and its emulator worker processes"
+
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Security", "Win32_System_Memory", "Win32_System_Threading"
+] }

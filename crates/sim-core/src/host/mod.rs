@@ -1,0 +1,773 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Engine host: the session registry and the adapters that run today's
+//! backends behind the `session` contract, shared by the headless runner and,
+//! later, the app and the MCP server.
+//!
+//! Each session owns its backend on one owner thread (`sweepersim-native` or
+//! `sweepersim-emulated`) behind a mailbox; client calls are validated against
+//! the published state and capabilities. Several sessions can exist in one
+//! process, with the process-wide limits listed in
+//! `docs/internal/session-contract.md` (robot model, map dump directory).
+
+mod handle;
+pub mod json;
+/// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
+pub use crate::r16::ApSpeed;
+pub use crate::scene::MagneticField;
+pub(crate) mod lines;
+mod native;
+mod store;
+mod emulated;
+
+use crate::session::*;
+use crate::sil_contract::Topology;
+use handle::{Handle, HandleParts};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Write,
+    num::NonZeroU64,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+const MS: u64 = 1_000_000;
+
+/// Resources of this host that sessions do not choose: where the emulated
+/// backend finds its ARM emulator. Absent settings make that backend
+/// unavailable, which `create` reports.
+#[derive(Clone, Debug, Default)]
+pub struct HostSettings {
+    pub unicorn_library: Option<PathBuf>,
+    pub shim_dir: Option<PathBuf>,
+    /// The `unicorn-worker` executable that runs the emulated AP. When
+    /// absent, `S50_UNICORN_WORKER`, then the file beside the running
+    /// executable. Looked for only when an emulated session is created.
+    pub unicorn_worker: Option<PathBuf>,
+}
+
+/// Adapter-only options outside the contract.
+#[derive(Default)]
+pub struct CreateOptions {
+    /// Receives the legacy text projection of the run: the lines the v1
+    /// entry points print, minus the replies to the adapter's own pause and
+    /// trace commands. A migration aid for parity checks.
+    pub legacy_text: Option<Box<dyn Write + Send>>,
+    /// Emulated sessions only: how much guest code a 0.5 ms slice of AP time
+    /// buys, as a multiple of the original model's (see `ApSpeed`; the default
+    /// is 4, a native session refuses any other value).
+    pub ap_speed: ApSpeed,
+    /// Emulated sessions only: the phone app's "Map saving" on the robot's
+    /// fresh data partition. Off by default.
+    pub map_saving: bool,
+    /// Optional headless override of the scene's field in microtesla.
+    pub magnetic_field_ut: Option<MagneticField>,
+    /// The pack's state of charge at time zero, 0..1; none is the model's.
+    pub battery_soc: Option<f64>,
+    /// Native sessions of a two-processor robot: the processor link instead
+    /// of same-step delivery.
+    pub link: Option<LinkConfig>,
+    /// Native sessions: record what each library is given and returns.
+    pub record: Option<RecordInputs>,
+    /// Native sessions: each processor gets only what it has on the real
+    /// board, and the simulator's own truths are withheld.
+    pub strict: bool,
+    /// Native sessions: the directory where the slots' persistent storage is
+    /// read from and written back to.
+    pub storage: Option<PathBuf>,
+    /// Emulated sessions only, for a test bench: publish the board's sensor
+    /// view as `sense.*` signals, and allow any virtual time as a `run_until`
+    /// deadline (the board pauses at the first AP slice at or after it).
+    pub board_access: bool,
+}
+
+pub use crate::sil_link::{LinkConfig, LinkFaultKind, LinkFaultRule};
+pub use crate::sil::native::replay::{replay, Difference as ReplayDifference, Report as ReplayReport};
+
+/// A recording of the libraries' inputs and outputs (`sil_tape`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordInputs {
+    pub path: PathBuf,
+    /// First step (1 ms) recorded. A replay starts its libraries fresh, so
+    /// only a recording from 0 reproduces a stateful firmware.
+    pub from_ms: u64,
+    /// First step not recorded.
+    pub to_ms: Option<u64>,
+    /// Recording ends at the first step boundary past this size.
+    pub max_bytes: u64,
+    /// Only the steps of one slot, 0 AP or 1 MCU.
+    pub slot: Option<u8>,
+}
+
+/// The fault and disturbance kinds, each with its targets and numeric
+/// parameters, for `Input::Fault` with a `FaultTarget::ModelPart`.
+pub fn fault_kinds() -> &'static [(&'static str, &'static [&'static str], &'static [&'static str])] {
+    crate::disturb::KINDS
+}
+
+fn all_faults() -> BTreeSet<String> {
+    fault_kinds().iter().map(|k| k.0.to_string()).collect()
+}
+
+#[derive(Default)]
+struct Registry {
+    next: u64,
+    sessions: BTreeMap<u64, Arc<Handle>>,
+    application: Option<u64>,
+}
+
+pub struct EngineHost {
+    settings: HostSettings,
+    registry: Mutex<Registry>,
+}
+
+fn invalid<T>(detail: impl Into<String>) -> SessionResult<T> {
+    Err(SessionError::InvalidArgument { detail: detail.into() })
+}
+
+fn unsupported<T>(operation: &'static str, detail: impl Into<String>) -> SessionResult<T> {
+    Err(SessionError::Unsupported { operation, detail: detail.into() })
+}
+
+fn channel(id: &str, slot: Option<&str>, kind: ChannelKind, can_inject: bool) -> ChannelDescriptor {
+    ChannelDescriptor {
+        id: ChannelId(id.into()),
+        aliases: Vec::new(),
+        domain: slot.map_or(Domain::World, |s| Domain::Slot(SlotId(s.into()))),
+        kind,
+        can_inject,
+    }
+}
+
+fn signal(id: &str, layer: SignalLayer, unit: &str) -> SignalDescriptor {
+    SignalDescriptor { id: SignalId(id.into()), layer, unit: unit.into() }
+}
+
+fn buttons() -> BTreeSet<String> {
+    ["start", "dock", "spot"].into_iter().map(String::from).collect()
+}
+
+fn slots(execution: Execution) -> BTreeMap<SlotId, SlotCapabilities> {
+    ["ap", "mcu"]
+        .into_iter()
+        .map(|slot| {
+            let caps = SlotCapabilities {
+                execution,
+                instruction_step: StepSupport::Unsupported,
+                operations: BTreeSet::new(),
+            };
+            (SlotId(slot.into()), caps)
+        })
+        .collect()
+}
+
+/// What the native adapter implements.
+pub fn native_capabilities() -> Capabilities {
+    native_for(crate::robot::selected().robot.topology())
+}
+
+fn native_for(topology: Topology) -> Capabilities {
+    use SessionOperation::*;
+    Capabilities {
+        operations: [Start, RunUntil, Resume, Pause, Stop, Reset, SetPace, Step, Observation, Metrics, Events, ConfigureTrace, Inject]
+            .into_iter()
+            .collect(),
+        deadlines: DeadlineSupport::Any { resolution: VirtualDuration(MS) },
+        input_landing: LandingSupport::Any { resolution: VirtualDuration(MS) },
+        pace_while_running: true,
+        pace_factors: true,
+        event_timing: StampTiming::Exact,
+        slots: slots(Execution::Native).into_iter().filter(|(id, _)| topology.slots().contains(&id.0.as_str())).collect(),
+        channels: ["start", "dock", "spot"]
+            .iter()
+            .map(|key| channel(&format!("panel.key.{key}"), None, ChannelKind::DigitalLine, false))
+            .collect(),
+        signals: vec![
+            signal("motor.left.duty", SignalLayer::Actuator, "1"),
+            signal("motor.right.duty", SignalLayer::Actuator, "1"),
+            signal("navigation.request.linear", SignalLayer::Actuator, "m/s"),
+            signal("navigation.request.angular", SignalLayer::Actuator, "rad/s"),
+        ],
+        focus_mcu: (topology == Topology::Distributed).then(|| SlotId("mcu".into())),
+        peripheral_step: false,
+        // A control tick contains four physics integrations.
+        world_step: false,
+        sync_step: true,
+        native_tick: true,
+        replay: false,
+        snapshots: BTreeSet::new(),
+        pins_drivable: BTreeSet::new(),
+        // The turret cap's switch is an input of software in the loop only.
+        buttons: buttons().into_iter().chain(["lds_bumper".into()]).collect(),
+        world_edit: false,
+        fault_kinds: all_faults(),
+        conditions: BTreeSet::new(),
+        matchers: BTreeSet::new(),
+    }
+}
+
+/// What the emulated adapter implements on top of today's board loop.
+pub fn emulated_capabilities() -> Capabilities {
+    use SessionOperation::*;
+    let tx = ChannelKind::ByteStream(Direction::Tx);
+    let rx = ChannelKind::ByteStream(Direction::Rx);
+    Capabilities {
+        operations: [Start, RunUntil, Resume, Pause, Stop, SetPace, Observation, Metrics, Events, ConfigureTrace, Inject]
+            .into_iter()
+            .collect(),
+        deadlines: DeadlineSupport::ConfiguredEnd,
+        input_landing: LandingSupport::NextBoundary { preloaded: vec![VirtualTime(120_000 * MS)] },
+        pace_while_running: false,
+        pace_factors: false,
+        event_timing: StampTiming::NotBefore,
+        slots: slots(Execution::Emulated),
+        channels: vec![
+            channel("ap.uart0.tx", Some("ap"), tx, false),
+            channel("ap.uart0.rx", Some("ap"), rx, true),
+            channel("mcu.usart1.tx", Some("mcu"), tx, false),
+            channel("mcu.usart2.tx", Some("mcu"), tx, false),
+            channel("mcu.usart2.rx", Some("mcu"), rx, false),
+            channel("mcu.spi2", Some("mcu"), ChannelKind::SpiExchange, false),
+            channel("mcu.imu.drdy", Some("mcu"), ChannelKind::DigitalLine, false),
+            channel("mcu.encoder.left", Some("mcu"), ChannelKind::Encoder, false),
+            channel("mcu.encoder.right", Some("mcu"), ChannelKind::Encoder, false),
+        ],
+        signals: vec![
+            signal("lidar.rays", SignalLayer::Sensor, "rays"),
+            signal("lidar.data", SignalLayer::Sensor, "on"),
+            signal("lidar.sent", SignalLayer::Sensor, "frames"),
+            signal("lidar.skipped", SignalLayer::Sensor, "frames"),
+            signal("lidar.motor", SignalLayer::Actuator, "on"),
+            signal("lidar.drive", SignalLayer::Actuator, "1"),
+            signal("lidar.rpm", SignalLayer::GroundTruth, "rpm"),
+            signal("mcu.led.pwm_pct", SignalLayer::Actuator, "%"),
+        ],
+        focus_mcu: Some(SlotId("mcu".into())),
+        peripheral_step: false,
+        world_step: false,
+        sync_step: false,
+        native_tick: false,
+        replay: false,
+        snapshots: BTreeSet::new(),
+        pins_drivable: BTreeSet::new(),
+        buttons: buttons(),
+        world_edit: false,
+        // The processor link and halts are software-in-the-loop models.
+        fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
+        conditions: BTreeSet::new(),
+        matchers: BTreeSet::new(),
+    }
+}
+
+/// Check a scene's generated geometry as a session would load it: the mesh
+/// against its grid, the surface file's regions against the mesh's floor and
+/// the robot's surfaces, and the soft bodies.
+pub fn check_scene_geometry(
+    (width, height, cell, grid): (usize, usize, f64, &str),
+    start: [f64; 3],
+    mesh: Option<&str>,
+    surface: Option<&str>,
+    soft: Option<&str>,
+) -> Result<(), String> {
+    let mesh = mesh.map(|text| crate::mesh_scene::MeshScene::parse(text, width, height, cell, grid)).transpose()?;
+    if let Some(text) = surface {
+        let surface = crate::surface::Surface::parse(text, width, height, cell, grid, start)?;
+        let mesh = mesh.as_ref().ok_or("floor regions need a mesh")?;
+        let table = crate::robot::resolve_value("roborock_s50")?.robot.model.floor_friction.clone();
+        crate::ground::Ground::resolve_regions(mesh, &surface.regions, &table)?;
+    }
+    if let Some(text) = soft {
+        for (i, body) in crate::soft::parse(text)?.iter().enumerate() {
+            if let Some(mesh) = &mesh {
+                body.check_mesh(mesh).map_err(|e| format!("soft body {} {e}", i + 1))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The one-line rule for a `--robot` value, for help texts.
+pub const ROBOT_RULE: &str = crate::robot::RULE;
+
+/// What a test bench states about a robot model it was given.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RobotFacts {
+    pub id: String,
+    /// One application processor drives the wheels.
+    pub direct: bool,
+    /// Radius of the shell with its bumper released, m.
+    pub radius_m: f64,
+    /// Bins per turn, maximum range (m) and turns per second.
+    pub lidar: Option<(u64, f64, f64)>,
+    pub floor_sensors: usize,
+    pub charging: bool,
+    pub bin_switch: bool,
+    pub cap_switch: bool,
+    pub wheel_currents: bool,
+    pub fan_tach: bool,
+}
+
+/// Read a `--robot` value without making it this process's model.
+pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
+    let choice = crate::robot::resolve_value(value)?;
+    let robot = &choice.robot;
+    Ok(RobotFacts {
+        id: choice.id().to_string(),
+        direct: robot.topology() == Topology::Direct,
+        radius_m: robot.radius,
+        lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),
+        floor_sensors: robot.cliff.len(),
+        charging: robot.charging.is_some(),
+        bin_switch: robot.switches.is_some(),
+        cap_switch: robot.model.lds_cap_trigger.is_some(),
+        wheel_currents: robot.model.wheel_motor.is_some(),
+        fan_tach: robot.motor_feedback.is_some(),
+    })
+}
+
+/// The robot model this process simulates: `id` is the SDF model name,
+/// `sdf` is `builtin:<id>` for an embedded model or the file as named.
+pub fn robot_model() -> RobotModel {
+    model_of(crate::robot::selected())
+}
+
+fn model_of(selected: &crate::robot::Selected) -> RobotModel {
+    RobotModel { id: selected.id().to_string(), sdf: PathBuf::from(&selected.source), model_config: None }
+}
+
+/// Choose the process model from a `--robot` value (a configuration file)
+/// before anything uses it, or confirm it is the one already in use.
+pub fn select_robot(value: &str) -> Result<RobotModel, String> {
+    let choice = crate::robot::resolve_value(value)?;
+    crate::robot::activate(choice).map(model_of)
+}
+
+/// The native choice belongs to the requesting session. Keep the explicit
+/// source even when the file is byte-identical to an embedded model.
+pub fn native_model(value: Option<&str>) -> Result<RobotModel, String> {
+    let selected = match value {
+        Some(value) => crate::robot::resolve_value(value)?,
+        None => crate::robot::resolve(&std::env::args_os().collect::<Vec<_>>(), std::env::var_os("S50_ROBOT").as_deref())?,
+    };
+    Ok(model_of(&selected))
+}
+
+/// Emulated sessions still use the board configured for this process.
+fn check_robot(asked: &RobotModel) -> Result<(), String> {
+    use crate::robot::{refusal, resolve_value, selected};
+    let active = selected();
+    let source = asked.sdf.to_string_lossy();
+    let wanted = match resolve_value(source.strip_prefix("builtin:").unwrap_or(&source)) {
+        Ok(wanted) if wanted.id() == asked.id => wanted,
+        Ok(wanted) => return Err(format!("robot id {} does not match its SDF {} ({})", asked.id, source, wanted.id())),
+        Err(e) => return Err(e),
+    };
+    if active.same_model(&wanted) {
+        Ok(())
+    } else {
+        Err(refusal(&wanted, active))
+    }
+}
+
+/// The `lidar ...` command for a scene file: the JSON scene format, or a
+/// file that already holds the command; the geometry it names comes with it
+/// (see `ground`).
+fn scene_command(asset: &Path, start: &StartPose) -> SessionResult<String> {
+    let command =
+        crate::native_bridge::scene_file(asset).map_err(|detail| SessionError::InvalidArgument { detail })?;
+    let StartPose::World(pose) = start else { return Ok(command) };
+    if pose.position_m[2] != 0.0 || pose.rpy_rad[0] != 0.0 || pose.rpy_rad[1] != 0.0 {
+        return unsupported("create", "the planar drive model starts on the floor, level");
+    }
+    let mut words: Vec<String> = command.split_ascii_whitespace().map(String::from).collect();
+    if words.len() < 8 {
+        return invalid("short scene command");
+    }
+    words[4] = pose.position_m[0].to_string();
+    words[5] = pose.position_m[1].to_string();
+    words[6] = pose.rpy_rad[2].to_string();
+    Ok(words.join(" "))
+}
+
+fn existing(path: &Path, what: &str) -> SessionResult<()> {
+    if path.exists() {
+        Ok(())
+    } else {
+        invalid(format!("{what} {} does not exist", path.display()))
+    }
+}
+
+struct Built {
+    mode: RunMode,
+    topology: Topology,
+    plan: Box<dyn handle::Plan>,
+    capabilities: Capabilities,
+    start: Pose,
+}
+
+impl EngineHost {
+    pub fn new(settings: HostSettings) -> Self {
+        Self { settings, registry: Mutex::new(Registry { next: 1, ..Registry::default() }) }
+    }
+
+    fn registry(&self) -> std::sync::MutexGuard<'_, Registry> {
+        self.registry.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn build(&self, config: &SessionConfig, options: &CreateOptions) -> SessionResult<Built> {
+        if options.battery_soc.is_some_and(|soc| !(0.0..=1.0).contains(&soc)) {
+            return invalid("the battery's state of charge lies in 0..1");
+        }
+        let mode = config.mode().ok_or(SessionError::Unsupported {
+            operation: "create",
+            detail: "aggregate SIL libraries cannot be mixed with board slots".into(),
+        })?;
+        if mode == RunMode::ProcessorGraph && config.robot.id != "roborock_s50" {
+            return unsupported("create", "this processor wiring is for roborock_s50");
+        }
+        // A native session's model belongs to it: read it once.
+        let native = if mode == RunMode::Native {
+            let source = config.robot.sdf.to_string_lossy();
+            let choice = crate::robot::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source))
+                .map_err(|detail| SessionError::InvalidArgument { detail })?;
+            if choice.id() != config.robot.id {
+                return unsupported("create", format!("robot id {} does not match its SDF {}", config.robot.id, source));
+            }
+            Some(choice)
+        } else {
+            None
+        };
+        if native.is_none()
+            && (options.link.is_some() || options.record.is_some() || options.strict || options.storage.is_some())
+        {
+            return unsupported("create", "link, strict, storage and recordings belong to software-in-the-loop sessions");
+        }
+        let topology = if let Some(choice) = &native {
+            choice.robot.topology()
+        } else {
+            check_robot(&config.robot).map_err(|detail| SessionError::Unsupported { operation: "create", detail })?;
+            Topology::Distributed
+        };
+        let names: Vec<_> = config.slots.keys().map(|s| s.0.as_str()).collect();
+        if names != topology.slots() {
+            return invalid(format!("{} expects slots {:?}, got {names:?}", config.robot.id, topology.slots()));
+        }
+        if let Some(end) = config.end {
+            if end.0 == 0 || end.0 > 86_400 * 1000 * MS {
+                return invalid("the end of the timeline must lie in (0, 86400 s]");
+            }
+        }
+        existing(&config.scene.asset, "scene")?;
+        let command = scene_command(&config.scene.asset, &config.scene.start)?;
+        let spec = crate::sil::native::SceneSpec::parse(&command)
+            .map_err(|detail| SessionError::InvalidArgument { detail })?;
+        let start = Pose { position_m: [spec.start[0], spec.start[1], 0.0], rpy_rad: [0.0, 0.0, spec.start[2]] };
+        let scene_state = Arc::new(SceneState { revision: 0, config: config.scene.clone(), objects: Vec::new() });
+        let slot = |name: &str| &config.slots[&SlotId(name.into())];
+        match mode {
+            RunMode::Native => {
+                let library = |name: &str| -> SessionResult<PathBuf> {
+                    let SlotImage::NativeLibrary { path, abi_version } = slot(name) else { unreachable!() };
+                    if *abi_version != 1 {
+                        return unsupported("create", format!("native ABI v{abi_version}; this host speaks v1"));
+                    }
+                    existing(path, &format!("{name} library"))?;
+                    Ok(path.clone())
+                };
+                let sample_ms = match config.recording.signal_interval {
+                    None => 200,
+                    Some(interval) if interval.0 >= MS && interval.0 % MS == 0 => interval.0 / MS,
+                    Some(_) => return invalid("native samples are whole milliseconds"),
+                };
+                if options.magnetic_field_ut.is_some() {
+                    return invalid("the magnetic field override requires an emulated AP");
+                }
+                if !options.ap_speed.is_default() {
+                    return invalid("the AP speed applies to an emulated AP; a native session has none");
+                }
+                if options.map_saving {
+                    return invalid("Map saving applies to an emulated AP; a native session has none");
+                }
+                let choice = native.expect("native");
+                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::sil_tape::fnv1a64(bytes));
+                let scene_bytes = std::fs::read(&config.scene.asset)
+                    .map_err(|e| SessionError::InvalidArgument { detail: format!("scene: {e}") })?;
+                let identity = vec![
+                    ("robot_sdf", hash(choice.text().as_bytes())),
+                    ("scene", hash(&scene_bytes)),
+                    ("start", format!("{:?},{:?},{:?}", spec.start[0], spec.start[1], spec.start[2])),
+                    ("seed", config.seed.to_string()),
+                ];
+                let selected = Arc::new(choice.robot);
+                let mcu = (topology == Topology::Distributed).then(|| library("mcu")).transpose()?;
+                let mut graph = crate::sil::native::Graph::new(selected, mcu, library("ap")?)
+                    .map_err(|detail| SessionError::InvalidArgument { detail })?;
+                if let Some(link) = &options.link {
+                    link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
+                    if topology == Topology::Direct {
+                        return unsupported("create", "a direct-AP robot has one processor and no processor link");
+                    }
+                }
+                graph.link = options.link.clone();
+                // Two strict processors have only the link between them.
+                if options.strict && topology != Topology::Direct && graph.link.is_none() {
+                    graph.link = Some(LinkConfig::default());
+                }
+                graph.strict = options.strict;
+                graph.storage = options.storage.clone();
+                graph.seed = config.seed;
+                graph.record = options.record.clone();
+                graph.identity = identity;
+                let plan = native::NativePlan {
+                    graph,
+                    scene: spec,
+                    sample_ms,
+                    end: config.end,
+                    scene_state,
+                    battery_soc: options.battery_soc,
+                };
+                Ok(Built { mode, topology, plan: Box::new(plan), capabilities: native_for(topology), start })
+            }
+            RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
+                self.build_emulated(config, mode, command, start, scene_state, options)
+            }
+        }
+    }
+
+    fn build_emulated(
+        &self,
+        config: &SessionConfig,
+        mode: RunMode,
+        scene: String,
+        start: Pose,
+        scene_state: Arc<SceneState>,
+        options: &CreateOptions,
+    ) -> SessionResult<Built> {
+        use crate::nodes::{Selection, NODE_ABI};
+        let mut capabilities = emulated_capabilities();
+        if options.board_access {
+            capabilities.deadlines = DeadlineSupport::Any { resolution: VirtualDuration(500_000) };
+        }
+        // Only an image its owner calls their own can be read back.
+        if matches!(config.slots.get(&SlotId("mcu".into())), Some(SlotImage::Custom { .. })) {
+            let operations = &mut capabilities.slots.get_mut(&SlotId("mcu".into())).unwrap().operations;
+            operations.extend([SlotOperation::Registers, SlotOperation::ReadPhysicalMemory]);
+        }
+        let mut node = |name: &str| -> SessionResult<Option<PathBuf>> {
+            let id = SlotId(name.into());
+            let SlotImage::ProcessorLibrary { path, abi_version } = &config.slots[&id] else {
+                return Ok(None);
+            };
+            if *abi_version != NODE_ABI {
+                return unsupported("create", format!("{name} processor ABI v{abi_version}"));
+            }
+            existing(path, &format!("{name} processor library"))?;
+            capabilities.slots.get_mut(&id).unwrap().execution = Execution::Native;
+            Ok(Some(path.clone()))
+        };
+        let ap = node("ap")?;
+        let custom_serial = ap.is_some() && matches!(config.slots[&SlotId("mcu".into())], SlotImage::Custom { .. });
+        let nodes = Selection { ap, mcu: node("mcu")?, custom_serial };
+        let artifacts = |name: &str| match &config.slots[&SlotId(name.into())] {
+            SlotImage::Vendor { artifacts } | SlotImage::Custom { artifacts } => artifacts,
+            _ => unreachable!("a processor slot has no boot image"),
+        };
+        let firmware = if nodes.mcu.is_some() {
+            PathBuf::new()
+        } else {
+            let ImageArtifacts::Raw(firmware) = artifacts("mcu") else {
+                return unsupported("create", "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet");
+            };
+            existing(firmware, "MCU image")?;
+            firmware.clone()
+        };
+        // Never locate a worker, Linux directory or shared emulator for a
+        // local AP. Empty legacy config fields are completely unused there.
+        let (root, kernel, unicorn, shim, worker) = if nodes.ap.is_some() {
+            capabilities.input_landing = LandingSupport::NextBoundary { preloaded: vec![] };
+            if options.ap_speed != ApSpeed::default() {
+                return unsupported("create", "AP speed budgets apply only to emulation");
+            }
+            if options.map_saving {
+                return unsupported("create", "Map saving applies only to an emulated Linux");
+            }
+            Default::default()
+        } else {
+            let ImageArtifacts::BootDirectory { root, kernel } = artifacts("ap") else {
+                return unsupported("create", "the emulated AP boots from a boot directory today");
+            };
+            existing(root, "AP boot directory")?;
+            if let Some(kernel) = kernel { existing(kernel, "kernel image")?; }
+            let (Some(unicorn), Some(shim)) = (&self.settings.unicorn_library, &self.settings.shim_dir) else {
+                return invalid("emulated sessions need this host's Unicorn library and shim directory");
+            };
+            let worker = match crate::r16_worker::locate(self.settings.unicorn_worker.as_deref()) {
+                Ok(worker) => worker,
+                Err(error) => return invalid(error),
+            };
+            (root.clone(), kernel.clone(), unicorn.clone(), shim.clone(), worker)
+        };
+        if let Pace::Factor(_) = config.pace {
+            return unsupported("create", "the board paces at 1x or not at all");
+        }
+        let plan = emulated::EmulatedPlan {
+            nodes,
+            root,
+            kernel,
+            firmware,
+            scene,
+            unicorn,
+            shim,
+            worker,
+            end: config.end,
+            parallel: config.coupling == Coupling::Parallel,
+            scene_state,
+            start,
+            ap_speed: options.ap_speed,
+            map_saving: options.map_saving,
+            magnetic_field_ut: options.magnetic_field_ut,
+            battery_soc: options.battery_soc,
+            board_access: options.board_access,
+        };
+        Ok(Built { mode, topology: Topology::Distributed, plan: Box::new(plan), capabilities, start })
+    }
+
+    /// `create` with adapter-only options.
+    pub fn create_with(
+        &self,
+        role: SessionRole,
+        request: CreateSession,
+        options: CreateOptions,
+    ) -> SessionResult<Arc<dyn Session>> {
+        let CreateSession::Config(config) = request else {
+            return unsupported("create", "replay needs the run record (migration step 6)");
+        };
+        let built = self.build(&config, &options)?;
+        let mut registry = self.registry();
+        if role == SessionRole::Application && registry.application.is_some() {
+            return Err(SessionError::InvalidState {
+                state: None,
+                detail: "the application session exists; replace it through its owner".into(),
+            });
+        }
+        let serial = registry.next;
+        let id = SessionId::from_serial(serial).ok_or(SessionError::InvalidState {
+            state: None,
+            detail: "session identifiers exhausted".into(),
+        })?;
+        registry.next = serial.checked_add(1).ok_or(SessionError::InvalidState {
+            state: None,
+            detail: "session identifiers exhausted".into(),
+        })?;
+        let initial = match built.mode {
+            RunMode::Native => native::graph_clock(0, built.topology),
+            _ => Clock {
+                committed: VirtualTime(0),
+                frontier: Frontier::Coherent,
+                slots: BTreeMap::new(),
+                physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(400).unwrap() },
+            },
+        };
+        let handle = Arc::new(Handle::new(HandleParts {
+            id,
+            role,
+            mode: built.mode,
+            config,
+            capabilities: built.capabilities,
+            plan: built.plan,
+            initial,
+            start: built.start,
+            legacy: options.legacy_text,
+        }));
+        registry.sessions.insert(serial, handle.clone());
+        if role == SessionRole::Application {
+            registry.application = Some(serial);
+        }
+        Ok(handle)
+    }
+}
+
+impl SessionHost for EngineHost {
+    fn catalog(&self) -> SessionResult<Vec<RobotDescriptor>> {
+        let model = robot_model();
+        let topology = crate::robot::selected().robot.topology();
+        let mut native = native_for(topology);
+        if topology == Topology::Distributed {
+            native.channels.extend(emulated_capabilities().channels);
+            native.signals.extend(emulated_capabilities().signals);
+        }
+        Ok(vec![RobotDescriptor {
+            model,
+            slots: topology.slots().iter().map(|&id| {
+                let role = if id == "mcu" { SlotRole::Microcontroller } else { SlotRole::ApplicationProcessor };
+                (SlotId(id.into()), role)
+            }).collect(),
+            focus_mcu: native.focus_mcu,
+            channels: native.channels,
+            scenes: Vec::new(),
+            signals: native.signals,
+        }])
+    }
+
+    fn create(&self, role: SessionRole, request: CreateSession) -> SessionResult<Arc<dyn Session>> {
+        self.create_with(role, request, CreateOptions::default())
+    }
+
+    fn list(&self) -> SessionResult<Vec<SessionInfo>> {
+        let sessions: Vec<Arc<Handle>> = self.registry().sessions.values().cloned().collect();
+        sessions.iter().map(|s| s.info()).collect()
+    }
+
+    fn session(&self, id: SessionId) -> SessionResult<Arc<dyn Session>> {
+        match self.registry().sessions.get(&id.serial()) {
+            Some(handle) => Ok(handle.clone()),
+            None => invalid("no such session"),
+        }
+    }
+
+    fn application_session(&self) -> SessionResult<Option<Arc<dyn Session>>> {
+        let registry = self.registry();
+        Ok(registry
+            .application
+            .and_then(|serial| registry.sessions.get(&serial))
+            .map(|handle| handle.clone() as Arc<dyn Session>))
+    }
+
+    fn destroy(&self, key: SessionKey) -> SessionResult<()> {
+        let handle = {
+            let mut registry = self.registry();
+            let Some(handle) = registry.sessions.get(&key.id.serial()) else {
+                return invalid("no such session");
+            };
+            let current = handle.info()?.key;
+            if current != key {
+                return Err(SessionError::InvalidState { state: None, detail: "stale session key".into() });
+            }
+            if registry.application == Some(key.id.serial()) {
+                registry.application = None;
+            }
+            registry.sessions.remove(&key.id.serial()).unwrap()
+        };
+        debug_assert_eq!(handle.id(), key.id);
+        handle.destroy();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+#[test]
+fn compass_field_preserves_dock_approach_and_explicit_start_override() {
+    let path = std::env::temp_dir().join(format!("sweepersim-field-start-{}.json", std::process::id()));
+    std::fs::write(&path, r#"{"width":1,"height":1,"cell":4,"grid":".",
+        "start":[3,3,3],"dockApproach":[1,2,0.5],"dockFile":"dock.sdf",
+        "dock":[0,1.5,0],"magneticFieldUt":[12.5,0,-42]}"#).unwrap();
+    let approach = scene_command(&path, &StartPose::Dock).unwrap();
+    let at = Pose { position_m: [2., 1., 0.], rpy_rad: [0., 0., -0.5] };
+    let world = scene_command(&path, &StartPose::World(at)).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert!(approach.starts_with("lidar 1 1 4 1 2 0.5 . "));
+    assert!(approach.contains("dock=0,1.5,0,"));
+    assert!(approach.contains("magneticFieldUt=12.5,0,-42"));
+    assert_eq!(world, approach.replacen(" 1 2 0.5 ", " 2 1 -0.5 ", 1));
+}

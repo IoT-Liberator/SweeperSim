@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: Apache-2.0
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The engine crates are not rustfmt clean yet; these are, and stay so.
+      - name: Check formatting
+        run: |
+          for package in sweepersim-fw-ap sweepersim-fw-kernel sweepersim-fw-s50 sweepersim-node-s50-ap verify-sweepersim-fw; do
+            cargo fmt --manifest-path firmware/Cargo.toml -p "$package" --check
+          done
+          cargo fmt -p native-firmware-example -p s50-protocol --check
+          cargo fmt --manifest-path examples/sweep/Cargo.toml -p sweep-core -p sweep-sil -p sweep-client --check
+          for manifest in Desktop.Shared Desktop.Gtk Desktop.WinUI; do
+            cargo fmt --manifest-path "$manifest/Cargo.toml" --check
+          done
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: test-${{ matrix.os }}-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'examples/sweep/Cargo.lock') }}
+          restore-keys: test-${{ matrix.os }}-
+      - name: Install system libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
+      # No test here needs a vendor image; those that do are ignored.
+      - name: Firmware examples
+        shell: bash
+        run: |
+          cargo build --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
+          cargo test --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
+      - name: Rust workspace
+        run: cargo test --release --locked --workspace
+      # The MCP tests load the libraries beside the binary.
+      - name: MCP server
+        shell: bash
+        run: |
+          cargo build --release --locked -p native-firmware-example
+          cargo test --release --locked -p sim-core --features mcp --test mcp --test mcp_bench --test mcp_dream --test mcp_faults --test mcp_world --test sil_interface
+      - name: Sweep demo firmware
+        shell: bash
+        run: |
+          cargo build --release --locked -p sim-core --bin sweepersim --features mcp
+          cargo build --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target
+          cargo test --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
+      - name: Portable desktop checks
+        run: cargo run --release --locked --manifest-path Desktop.Shared/Cargo.toml --bin scene-check
+      - name: Telemetry and scene tools
+        if: runner.os != 'Windows'
+        run: |
+          python3 -B tools/test_telemetry.py
+          node --test tools/test_telemetry_view.js
+          python3 -B tools/test_mechanics_scene.py
+          cd tools/validate && python3 -B test_truth_slice.py && python3 -B test_slam_matcher_eval.py
+
+  packages:
+    uses: ./.github/workflows/package.yml
+    with:
+      version: "0.1.5"

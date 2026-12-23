@@ -1,0 +1,34 @@
+{
+  "_note": "Geometry and sensors of the Roborock S50 (roborock_s50), from the real SDF. Coordinate system: x forward, y to the left, metres, origin at the centre of the wheel axle. The live values (mm, %, rad/s) are NOT in the SDF: they come from the simulation. The physical buttons and the STM32 MCU are not in the SDF; the buttons come from the product owner.",
+  "body": { "radius_m": 0.1765 },
+  "wheels": [
+    { "id": "wheel_left", "label": "Left wheel", "x": 0.0, "y": 0.1195, "encoder_ticks_per_rev": 262, "encoder_rate_hz": 50 },
+    { "id": "wheel_right", "label": "Right wheel", "x": 0.0, "y": -0.1195, "encoder_ticks_per_rev": 262, "encoder_rate_hz": 50 }
+  ],
+  "cliff_sensors": [
+    { "id": "cliff_lf", "label": "Cliff front-left", "short": "LF", "x": 0.155, "y": 0.047, "trigger_mm": 35, "mounted": "under" },
+    { "id": "cliff_rf", "label": "Cliff front-right", "short": "RF", "x": 0.155, "y": -0.047, "trigger_mm": 35, "mounted": "under" },
+    { "id": "cliff_lb", "label": "Cliff side-left", "short": "LB", "x": 0.061, "y": 0.15, "trigger_mm": 35, "mounted": "under" },
+    { "id": "cliff_rb", "label": "Cliff side-right", "short": "RB", "x": 0.061, "y": -0.15, "trigger_mm": 35, "mounted": "under" }
+  ],
+  "wall_follow": { "id": "wall_follow", "label": "Wall follow", "x": 0.039, "y": -0.16, "yaw_deg": -64, "mounted": "under" },
+  "lidar": { "id": "lds", "label": "LiDAR", "x": 0.031, "y": 0.0, "turret_radius_m": 0.044, "z_m": 0.088, "uart_domain": "linux" },
+  "imu": { "id": "imu", "label": "IMU BMI160", "x": 0.01, "y": 0.0, "bus": "SPI2", "drdy_channel": "IMU · DRDY" },
+  "bumper": { "id": "bumper", "label": "Bumper", "coverage_deg": 180, "switches": ["left", "right"], "trigger_mm": 4.5, "note": "front arc; the contact zone is coloured with --danger and gets the text label" },
+  "dock_ir_receivers": [
+    { "x": 0.174, "y": 0.0 },
+    { "x": 0.152, "y": 0.085 },
+    { "x": 0.152, "y": -0.085 }
+  ],
+  "dock_ir_top_beacon": true,
+  "physical_buttons": [
+    { "id": "btn_a", "label": "Start / Clean", "key": "A", "domain": "mcu" },
+    { "id": "btn_b", "label": "Dock / Home", "key": "B", "domain": "mcu" },
+    { "id": "btn_c", "label": "Spot", "key": "C", "domain": "mcu" }
+  ],
+  "twin_callouts": {
+    "left": ["Cliff front-left", "Dock IR ×3", "Bumper", "Cliff side-left", "IMU BMI160", "Left wheel"],
+    "right": ["Cliff front-right", "Cliff side-right", "Wall follow", "LiDAR", "Right wheel"],
+    "rule": "the labels are ordered along the x axis of the sensor position; each has a name + live value (monospace); a guide line to the physical position; the sensors underneath have a dotted ring"
+  }
+}

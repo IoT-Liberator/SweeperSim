@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Fedora Linux x86_64. Run from a Linux filesystem, including WSL2 ext4.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# A single rustc at a time also works on memory-constrained WSL hosts.
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
+export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
+cargo_args=(--release --locked)
+build_board=1
+run=0
+test_ui=0
+offline=0
+while (($#)); do
+    case "$1" in
+        --native-only) build_board=0 ;;
+        --offline) offline=1; cargo_args+=(--offline) ;;
+        --test) test_ui=1 ;;
+        --run) run=1; shift; break ;;
+        *) echo "Unknown option $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+pkgs=(-p sim-core -p native-firmware-example)
+if ((build_board)); then pkgs+=(-p unicorn-worker); fi
+cargo build "${cargo_args[@]}" "${pkgs[@]}"
+cargo build "${cargo_args[@]}" --workspace --manifest-path firmware/Cargo.toml --target-dir target
+if ((build_board)); then
+    bash tools/build-unicorn-linux.sh "$offline"
+fi
+cargo build "${cargo_args[@]}" --manifest-path Desktop.Gtk/Cargo.toml
+install -m 755 Desktop.Gtk/target/release/sweepersim-gtk target/release/sweepersim-gtk
+if ((test_ui)); then
+    cargo run "${cargo_args[@]}" --manifest-path Desktop.Shared/Cargo.toml --bin scene-check
+    cargo test "${cargo_args[@]}" -p sim-ipc-proto
+    if ((build_board)); then
+        S50_UNICORN_DIR="$PWD/.work/r16/linux" cargo test "${cargo_args[@]}" -p unicorn-worker -- --include-ignored --test-threads=1
+    fi
+    cargo test "${cargo_args[@]}" -p sim-core --test view_rig --test view_trace --test view_stream
+    cargo test "${cargo_args[@]}" -p sim-core --bin s50 default_scene
+    LIBRARY_PATH="$PWD/target/release:${LIBRARY_PATH:-}" LD_LIBRARY_PATH="$PWD/target/release:${LD_LIBRARY_PATH:-}" \
+        cargo test "${cargo_args[@]}" --manifest-path Desktop.Shared/Cargo.toml --lib
+    gcc -std=c11 -Wall -Wextra -Werror tools/test-view.c -Ltarget/release -ls50_runtime -lm \
+        -Wl,-rpath,'$ORIGIN' -o target/release/test-view
+    target/release/test-view tools/view-slice.mesh
+    target/release/verify-sweepersim-fw
+    target/release/sweepersim-gtk --self-test native
+    target/release/sweepersim-gtk --self-test bench
+    if ((build_board)); then target/release/sweepersim-gtk --self-test echo; fi
+fi
+if ((run)); then exec target/release/sweepersim-gtk "$@"; fi

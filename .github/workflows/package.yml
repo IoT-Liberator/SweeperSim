@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: Apache-2.0
+# Builds every desktop package and uploads it. Called by CI and by releases.
+name: Packages
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: MAJOR.MINOR.PATCH
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  SWEEPERSIM_VERSION: ${{ inputs.version }}
+
+jobs:
+  macos:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .work/cargo/registry
+            .work/r16
+            target
+          key: package-macos-${{ hashFiles('**/Cargo.lock', 'tools/r16/*', 'tools/build-unicorn.sh') }}
+          restore-keys: package-macos-
+      - run: brew install xcodegen ninja pkg-config
+      - name: Build the app
+        run: bash tools/build-desktop.sh --no-bench
+      - name: Run the image-free checks
+        run: bash tools/test-desktop.sh
+      - name: Verify the bundle and make the disk image
+        run: |
+          codesign --verify --deep --strict --verbose=2 dist/SweeperSim.app
+          cmp scenes/default/house.mesh dist/SweeperSim.app/Contents/Resources/scenes/default/house.mesh
+          test -s dist/SweeperSim.app/Contents/Resources/Licenses/worker-source.tar.gz
+          mkdir -p target/dist target/dmg
+          ditto dist/SweeperSim.app target/dmg/SweeperSim.app
+          ln -s /Applications target/dmg/Applications
+          hdiutil create -volname SweeperSim -srcfolder target/dmg -ov -format UDZO \
+            "target/dist/SweeperSim-${SWEEPERSIM_VERSION}-macos-arm64.dmg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-macos
+          path: target/dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.nuget/packages
+            .work/r16
+          key: package-windows-${{ hashFiles('**/Cargo.lock', 'tools/r16/*', 'tools/build-unicorn.ps1') }}
+          restore-keys: package-windows-
+      - name: Build WinUI and the MSI
+        shell: pwsh
+        run: ./tools/build-windows.ps1 -Package -PackageVersion $env:SWEEPERSIM_VERSION
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-windows
+          path: target/dist/rust/*.msi
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    steps:
+      - name: Install build dependencies
+        run: |
+          dnf -y install git gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel pkgconf-pkg-config \
+            mesa-dri-drivers adwaita-icon-theme adwaita-sans-fonts adwaita-mono-fonts rust cargo gcc gcc-c++ \
+            make patch ninja-build cmake tar gzip curl openssl-devel flatpak binutils file glib2-devel gdk-pixbuf2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            .work/r16
+            target
+          key: package-linux-${{ hashFiles('**/Cargo.lock', 'tools/r16/*', 'tools/build-unicorn-linux.sh') }}
+          restore-keys: package-linux-
+      - name: Build GTK4
+        run: bash tools/build-gtk.sh
+      - name: Run the image-free checks
+        run: |
+          cargo run --release --locked --manifest-path Desktop.Shared/Cargo.toml --bin scene-check
+          cargo test --release --locked -p sim-core --test view_rig --test view_trace --test view_stream
+          LIBRARY_PATH="$PWD/target/release" LD_LIBRARY_PATH="$PWD/target/release" \
+            cargo test --release --locked --manifest-path Desktop.Shared/Cargo.toml --lib
+      - name: Build the Flatpak
+        run: bash tools/build-flatpak.sh "$SWEEPERSIM_VERSION"
+      - name: Fetch the pinned AppImage tools
+        run: |
+          mkdir -p target/tools
+          curl -fsSL -o target/tools/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSL -o target/tools/runtime-x86_64 \
+            https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          sha256sum --check <<'SUMS'
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  target/tools/appimagetool
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  target/tools/runtime-x86_64
+          SUMS
+          chmod +x target/tools/appimagetool
+      - name: Build the AppImage
+        run: |
+          APPIMAGETOOL="$PWD/target/tools/appimagetool" APPIMAGE_RUNTIME="$PWD/target/tools/runtime-x86_64" \
+            bash tools/build-appimage.sh "$SWEEPERSIM_VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-linux
+          path: |
+            target/dist/*.flatpak
+            target/dist/*.AppImage
+          if-no-files-found: error

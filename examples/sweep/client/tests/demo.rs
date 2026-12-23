@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The demo against the real server. It needs `sweepersim` (built with the
+//! `mcp` feature) and this example's library in one target directory, so it is
+//! ignored by a plain `cargo test`:
+//!
+//! ```sh
+//! cargo build --release -p sim-core --bin sweepersim --features mcp
+//! cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
+//! cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target -- --ignored
+//! ```
+use serde_json::Value;
+use sweep_client::sim::{Session, Setup};
+use sweep_client::Paths;
+
+fn paths(test: &str) -> Paths {
+    // this program is in target/release/deps
+    let exe = std::env::current_exe().unwrap();
+    let mut paths = Paths::beside(exe.parent().unwrap().parent().unwrap());
+    paths.workspace = paths.workspace.join(test);
+    paths
+}
+
+#[test]
+#[ignore = "needs the sweepersim server built into the same target directory"]
+fn it_cleans_returns_and_charges_and_the_recording_replays() {
+    let paths = paths("clean");
+    let mut server = paths.server().unwrap();
+    let mut setup = Setup::scene("dock_room");
+    setup.record = Some(("out/start.rec".into(), 5_000));
+    let mut s = Session::create(&mut server, &setup).unwrap();
+    s.press("start").unwrap();
+    s.run(20_000).unwrap();
+    s.press("dock").unwrap();
+    assert!(s.run_until_charging(150_000).unwrap(), "{:?}", s.console("ev "));
+    let m = s.metrics().unwrap();
+    assert!(m["battery"]["docked"] == true && m["coverage"]["fraction"].as_f64().unwrap() > 0.03, "{m}");
+    assert_eq!(m["cliff_events"], 0);
+    s.close().unwrap();
+    drop(server);
+    // the same build must answer the recorded inputs bit for bit
+    let compared = sweep_sil::replay::replay(&paths.workspace.join("out/start.rec")).unwrap();
+    assert!(compared > 9000, "{compared}");
+}
+
+#[test]
+#[ignore = "needs the sweepersim server built into the same target directory"]
+fn a_lost_link_and_a_halted_processor_stop_the_robot() {
+    let mut server = paths("faults").server().unwrap();
+    let mut s = Session::create(&mut server, &Setup::scene("room")).unwrap();
+    s.press("start").unwrap();
+    s.run(8_000).unwrap();
+    assert!(!s.stays_put(1_000).unwrap(), "not driving before the fault");
+
+    s.fault("link_silence", "link_both", Some(4_000), Value::Null).unwrap();
+    s.run(1_000).unwrap();
+    assert!(s.stays_put(2_000).unwrap(), "moving without a link");
+    assert!(!s.console("link_lost").unwrap().is_empty());
+    s.run(3_000).unwrap();
+    assert!(!s.stays_put(2_000).unwrap(), "did not go on with the link back");
+
+    for half in ["mcu", "ap"] {
+        s.fault("processor_halt", half, Some(3_000), Value::Null).unwrap();
+        s.run(500).unwrap();
+        assert!(s.stays_put(2_000).unwrap(), "moving with the {half} halted");
+        s.run(3_000).unwrap();
+    }
+    s.close().unwrap();
+}

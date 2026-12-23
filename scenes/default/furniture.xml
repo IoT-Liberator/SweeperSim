@@ -1,0 +1,7 @@
+<soft>
+  <!-- Sofa and beanbag of the living room. Places and sizes follow the
+       house model. Every material value is an unmeasured estimate (the
+       engine's defaults, see docs/soft.md). Map metres. -->
+  <sack center="9.30 6.172 0.265" size="1.06 1.023 0.654" floor="0.007" yaw="0"/>
+  <upholstery center="7.675 6.175 0.192" size="2.05 1.05 0.37" yaw="0" thickness="0.022"/>
+</soft>

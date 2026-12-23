@@ -1,0 +1,678 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Xiaomi Mijia G1 (MJSTG1). This file is the source of truth for the model.
+     Source labels used in the comments:
+       [official]  manual or mi.com: the height, the 17 mm threshold, the battery, the 200 ml tank, the 3-level pump,
+                   the 4 modes, 2200 Pa, two side brushes, no LiDAR
+       [drawing]   scaled from the underside drawing in the manual, +/-10 mm
+       [estimate]  no source; to be measured on a robot
+     Anything without a label is unverified and must be measured on the robot. -->
+<!-- Frame: REP-103, +X forward, +Y left, +Z up. The model origin is the geometric centre of the shell, at floor level. SI units. The sim: elements hold data that SDF has no place for. -->
+<sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
+  <model name="xiaomi_mijia_g1_mjstg1">
+    <self_collide>false</self_collide>
+    <link name="chassis">
+      <!-- Chassis without wheels, bumper and front caster. Total robot mass 2.8 kg (from one review, tank state unknown; to be weighed), including wheels and bumper. Centre of mass of the whole robot [x, y, z]: 0.015 0 0.038 [estimate: ahead of the axle, the robot rests on the front caster]. The chassis mass, centre and inertia are derived so that the assembly reproduces them: the other parts are subtracted from the whole-robot values, each with its own inertia and the parallel-axis term about the common centre of mass. Products of inertia are neglected. -->
+      <inertial>
+        <pose>0.009803 0 0.03817 0 0 0</pose>
+        <mass>2.35</mass>
+        <!-- Inertia tensor of the whole robot about its centre of mass: 0.023 0.023 0.043 [kg*m^2, estimate: uniform cylinder]; to be measured by torsional oscillation -->
+        <inertia>
+          <ixx>0.016318</ixx>
+          <iyy>0.020622</iyy>
+          <izz>0.034163</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <!-- Rigid shell: cylinder of radius R - travel/2, shifted back by travel/2, so that the rear is at -R and the front at R - travel. Diameter 0.35 m [official; includes the uncompressed front bumper]. Ground clearance 0.014 m, body height 0.082 m. -->
+      <collision name="body">
+        <pose>-0.00425 0 0.048 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.17075</radius>
+            <length>0.068</length>
+          </cylinder>
+        </geometry>
+      </collision>
+      <sensor name="imu" type="imu">
+        <pose>0.005 0 0.032 0 0 0</pose> <!-- Critical sensor on the MJSTG1: the only heading reference. The chip is unknown; official sources mention only "gyroscope". [x, y, z] -->
+        <always_on>true</always_on>
+        <update_rate>100</update_rate>
+        <imu>
+          <sim:noise_enabled>false</sim:noise_enabled> <!-- true: the Gaussian noise and bias below are applied to the readings (deterministic, from the tick); false: ideal sensor -->
+          <!-- stddev = density x sqrt(rate/2). Density: 0.00015 rad/s/sqrt(Hz). Bias instability: 0.00004 rad/s. -->
+          <angular_velocity>
+            <x>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.001061</stddev>
+                <bias_stddev>0.00004</bias_stddev>
+              </noise>
+            </x>
+            <y>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.001061</stddev>
+                <bias_stddev>0.00004</bias_stddev>
+              </noise>
+            </y>
+            <z>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.001061</stddev>
+                <bias_stddev>0.00004</bias_stddev>
+              </noise>
+            </z>
+          </angular_velocity>
+          <!-- stddev = density x sqrt(rate/2). Density: 0.0018 m/s^2/sqrt(Hz). Bias instability: 0.0005 m/s^2. -->
+          <linear_acceleration>
+            <x>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.012728</stddev>
+                <bias_stddev>0.0005</bias_stddev>
+              </noise>
+            </x>
+            <y>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.012728</stddev>
+                <bias_stddev>0.0005</bias_stddev>
+              </noise>
+            </y>
+            <z>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.012728</stddev>
+                <bias_stddev>0.0005</bias_stddev>
+              </noise>
+            </z>
+          </linear_acceleration>
+        </imu>
+        <!-- Accelerometer vibration tied to actuator activity (currently: a wheel commanded or moving). ASSUMED values: in simulation 40 mg RMS was not enough for the firmware and 100 mg was (one run each); NOT measured on a robot. Disabled by default. active_rms and rest_rms are RMS per axis, m/s^2: 0.980665 = 100 mg, 0.0196133 = 2 mg. -->
+        <sim:vibration>
+          <sim:enabled>false</sim:enabled>
+          <sim:active_rms>0.980665</sim:active_rms>
+          <sim:rest_rms>0.0196133</sim:rest_rms>
+        </sim:vibration>
+      </sensor>
+      <!-- No LiDAR [official]. Navigates with gyroscope and odometry only; no laser and no camera -->
+      <!-- Cliff sensors: rays pointing down (sensor X axis towards -Z). They trigger beyond 0.035 m from the floor. -->
+      <!-- [x, y, z] [drawing], on either side of the caster -->
+      <sensor name="cliff_front_left" type="lidar">
+        <pose>0.145 0.046 0.014 0 1.570796 0</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.005</min>
+            <max>0.1</max>
+          </range>
+        </lidar>
+        <sim:threshold_trigger>0.035</sim:threshold_trigger>
+      </sensor>
+      <!-- [x, y, z] -->
+      <sensor name="cliff_front_right" type="lidar">
+        <pose>0.145 -0.046 0.014 0 1.570796 0</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.005</min>
+            <max>0.1</max>
+          </range>
+        </lidar>
+        <sim:threshold_trigger>0.035</sim:threshold_trigger>
+      </sensor>
+      <!-- [x, y, z] [drawing], ahead of the drive wheels -->
+      <sensor name="cliff_side_left" type="lidar">
+        <pose>0.061 0.15 0.014 0 1.570796 0</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.005</min>
+            <max>0.1</max>
+          </range>
+        </lidar>
+        <sim:threshold_trigger>0.035</sim:threshold_trigger>
+      </sensor>
+      <!-- [x, y, z] -->
+      <sensor name="cliff_side_right" type="lidar">
+        <pose>0.061 -0.15 0.014 0 1.570796 0</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.005</min>
+            <max>0.1</max>
+          </range>
+        </lidar>
+        <sim:threshold_trigger>0.035</sim:threshold_trigger>
+      </sensor>
+      <sensor name="proximity_front_center" type="lidar">
+        <pose>0.172 0 0.045 0 0 0</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.02</min>
+            <max>0.25</max>
+          </range>
+        </lidar>
+        <sim:fov_rad>0.349066</sim:fov_rad> <!-- about 20 degrees -->
+      </sensor>
+      <sensor name="proximity_front_left" type="lidar">
+        <pose>0.155 0.075 0.045 0 0 0.45</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.02</min>
+            <max>0.25</max>
+          </range>
+        </lidar>
+        <sim:fov_rad>0.349066</sim:fov_rad> <!-- about 20 degrees -->
+      </sensor>
+      <sensor name="proximity_front_right" type="lidar">
+        <pose>0.155 -0.075 0.045 0 0 -0.45</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.02</min>
+            <max>0.25</max>
+          </range>
+        </lidar>
+        <sim:fov_rad>0.349066</sim:fov_rad> <!-- about 20 degrees -->
+      </sensor>
+      <sensor name="proximity_side_right_wall" type="lidar">
+        <pose>0.105 -0.135 0.042 0 0 -1.570796</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.02</min>
+            <max>0.25</max>
+          </range>
+        </lidar>
+        <sim:fov_rad>0.349066</sim:fov_rad> <!-- about 20 degrees -->
+      </sensor>
+    </link>
+    <!-- Wheel module without its rotating part: motor, gearbox and arm. Module mass 0.14 kg [estimate; the complete module on the arm, only the wheel rotates]; the 2/3 - 1/3 split is an estimate. -->
+    <link name="hub_left">
+      <pose>0 0.121 0.033 0 0 0</pose> <!-- [x, y, z] [drawing]: the wheels are on the lateral diameter -->
+      <inertial>
+        <mass>0.0933</mass>
+        <inertia>
+          <ixx>0.000015</ixx>
+          <iyy>0.000015</iyy>
+          <izz>0.000015</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+    </link>
+    <link name="wheel_left">
+      <pose>0 0.121 0.033 0 0 0</pose>
+      <inertial>
+        <mass>0.0467</mass>
+        <!-- iyy is the wheel alone, without the motor rotor: 0.000076. The rotor seen through the gearbox is sim:rotor_inertia on the drive joint. -->
+        <inertia>
+          <ixx>0.000041</ixx>
+          <iyy>0.000076</iyy>
+          <izz>0.000041</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <!-- Radius 0.033 m (diameter about 66 mm). Width 0.015 m. -->
+      <collision name="tyre">
+        <pose>0 0 0 1.570796 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.033</radius>
+            <length>0.015</length>
+          </cylinder>
+        </geometry>
+        <!-- The tyre does not limit grip: the effective coefficient is that of the floor (Min rule). See sim:floor_friction. -->
+        <surface>
+          <friction>
+            <ode>
+              <mu>1</mu>
+              <mu2>1</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+    </link>
+    <!-- Vertical suspension. Position 0 is the ride height; positive means the wheel has moved into the shell. Real type: pivoting swingarm, pivot at 0.05 0 0.01 from the wheel axle. Total travel 0.022 m. -->
+    <joint name="suspension_left" type="prismatic">
+      <parent>chassis</parent>
+      <child>hub_left</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-0.012</lower>
+          <upper>0.01</upper>
+        </limit>
+        <!-- Stiffness in N/m per wheel, derived from static equilibrium: 12.0 N per wheel at ride height, of which the spring carries 10.6 N; the remaining 1.4 N is the weight of the wheel module (0.14 kg), which hangs below the spring. Preload 3.8 N at full extension [estimate]. spring_reference is chosen so that the force at full extension is the preload. -->
+        <dynamics>
+          <spring_stiffness>570</spring_stiffness>
+          <spring_reference>-0.018667</spring_reference>
+          <damping>18</damping>
+        </dynamics>
+      </axis>
+      <sim:wheel_drop_switch_trigger>-0.01</sim:wheel_drop_switch_trigger> <!-- m (lift detection exists: error 12; the mechanism and threshold are unverified) -->
+    </joint>
+    <!-- Geared DC motor. The input is the signed duty cycle d: torque = d x effort - damping x speed. No-load speed 0.35 m/s at the wheel: with the wheels in the air at 100% duty (unverified; to be measured) -->
+    <joint name="drive_left" type="revolute">
+      <parent>hub_left</parent>
+      <child>wheel_left</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit>
+          <lower>-10000000000000000</lower>
+          <upper>10000000000000000</upper>
+          <effort>0.55</effort> <!-- Nm per wheel (unverified; 0.4-0.6 plausible) -->
+          <velocity>10.6061</velocity> <!-- rad/s, no load -->
+        </limit>
+        <dynamics>
+          <damping>0.051857</damping> <!-- stall torque / no-load speed -->
+          <friction>0.08</friction> <!-- Nm at the wheel, dry friction in the gearbox [estimate] -->
+        </dynamics>
+      </axis>
+      <sim:rotor_inertia>0.000424</sim:rotor_inertia> <!-- kg*m^2 at the wheel axle: the rotor seen through the gearbox; with the wheel alone the inertia seen at the axle is 0.0005 [estimate] -->
+      <sim:encoder>
+        <sim:type>magnetic_hall_quadrature</sim:type> <!-- unverified, probably invented -->
+        <sim:ticks_per_wheel_revolution>1800</sim:ticks_per_wheel_revolution> <!-- unverified; a few hundred expected, possibly a single channel -->
+        <sim:sample_rate_hz>50</sim:sample_rate_hz>
+      </sim:encoder>
+    </joint>
+    <!-- Wheel module without its rotating part: motor, gearbox and arm. Module mass 0.14 kg [estimate; the complete module on the arm, only the wheel rotates]; the 2/3 - 1/3 split is an estimate. -->
+    <link name="hub_right">
+      <pose>0 -0.121 0.033 0 0 0</pose>
+      <inertial>
+        <mass>0.0933</mass>
+        <inertia>
+          <ixx>0.000015</ixx>
+          <iyy>0.000015</iyy>
+          <izz>0.000015</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+    </link>
+    <link name="wheel_right">
+      <pose>0 -0.121 0.033 0 0 0</pose>
+      <inertial>
+        <mass>0.0467</mass>
+        <!-- iyy is the wheel alone, without the motor rotor: 0.000076. The rotor seen through the gearbox is sim:rotor_inertia on the drive joint. -->
+        <inertia>
+          <ixx>0.000041</ixx>
+          <iyy>0.000076</iyy>
+          <izz>0.000041</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <!-- Radius 0.033 m (diameter about 66 mm). Width 0.015 m. -->
+      <collision name="tyre">
+        <pose>0 0 0 1.570796 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.033</radius>
+            <length>0.015</length>
+          </cylinder>
+        </geometry>
+        <!-- The tyre does not limit grip: the effective coefficient is that of the floor (Min rule). See sim:floor_friction. -->
+        <surface>
+          <friction>
+            <ode>
+              <mu>1</mu>
+              <mu2>1</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+    </link>
+    <!-- Vertical suspension. Position 0 is the ride height; positive means the wheel has moved into the shell. Real type: pivoting swingarm, pivot at 0.05 0 0.01 from the wheel axle. Total travel 0.022 m. -->
+    <joint name="suspension_right" type="prismatic">
+      <parent>chassis</parent>
+      <child>hub_right</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-0.012</lower>
+          <upper>0.01</upper>
+        </limit>
+        <!-- Stiffness in N/m per wheel, derived from static equilibrium: 12.0 N per wheel at ride height, of which the spring carries 10.6 N; the remaining 1.4 N is the weight of the wheel module (0.14 kg), which hangs below the spring. Preload 3.8 N at full extension [estimate]. spring_reference is chosen so that the force at full extension is the preload. -->
+        <dynamics>
+          <spring_stiffness>570</spring_stiffness>
+          <spring_reference>-0.018667</spring_reference>
+          <damping>18</damping>
+        </dynamics>
+      </axis>
+      <sim:wheel_drop_switch_trigger>-0.01</sim:wheel_drop_switch_trigger> <!-- m (lift detection exists: error 12; the mechanism and threshold are unverified) -->
+    </joint>
+    <!-- Geared DC motor. The input is the signed duty cycle d: torque = d x effort - damping x speed. No-load speed 0.35 m/s at the wheel: with the wheels in the air at 100% duty (unverified; to be measured) -->
+    <joint name="drive_right" type="revolute">
+      <parent>hub_right</parent>
+      <child>wheel_right</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit>
+          <lower>-10000000000000000</lower>
+          <upper>10000000000000000</upper>
+          <effort>0.55</effort> <!-- Nm per wheel (unverified; 0.4-0.6 plausible) -->
+          <velocity>10.6061</velocity> <!-- rad/s, no load -->
+        </limit>
+        <dynamics>
+          <damping>0.051857</damping> <!-- stall torque / no-load speed -->
+          <friction>0.08</friction> <!-- Nm at the wheel, dry friction in the gearbox [estimate] -->
+        </dynamics>
+      </axis>
+      <sim:rotor_inertia>0.000424</sim:rotor_inertia> <!-- kg*m^2 at the wheel axle: the rotor seen through the gearbox; with the wheel alone the inertia seen at the axle is 0.0005 [estimate] -->
+      <sim:encoder>
+        <sim:type>magnetic_hall_quadrature</sim:type> <!-- unverified, probably invented -->
+        <sim:ticks_per_wheel_revolution>1800</sim:ticks_per_wheel_revolution> <!-- unverified; a few hundred expected, possibly a single channel -->
+        <sim:sample_rate_hz>50</sim:sample_rate_hz>
+      </sim:encoder>
+    </joint>
+    <!-- Front half of the shell, which moves back on contact. The collision is a full cylinder of radius R: at the rear it coincides with the shell, and the joint does not let it move forward. The simulation moves only the front arc, sim:angular_coverage_rad wide, with the bumper; the rest of the circle stays fixed to the chassis. -->
+    <link name="front_bumper">
+      <inertial>
+        <pose>0.111408 0 0.0455 0 0 0</pose> <!-- centre of a half-circle of radius R -->
+        <mass>0.16</mass> <!-- kg -->
+        <inertia>
+          <ixx>0.00245</ixx>
+          <iyy>0.000464</iyy>
+          <izz>0.002914</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <collision name="shell">
+        <pose>0 0 0.0455 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.175</radius>
+            <length>0.065</length>
+          </cylinder>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="front_bumper_slide" type="prismatic">
+      <parent>chassis</parent>
+      <child>front_bumper</child>
+      <axis>
+        <xyz>1 0 0</xyz>
+        <limit>
+          <lower>-0.0085</lower> <!-- m (about 8.5 mm total travel) -->
+          <upper>0</upper>
+        </limit>
+        <!-- Preload 0.4 N forwards, through spring_reference. -->
+        <dynamics>
+          <spring_stiffness>400</spring_stiffness>
+          <spring_reference>0.001</spring_reference>
+          <damping>10</damping>
+        </dynamics>
+      </axis>
+      <sim:trigger_displacement>0.004</sim:trigger_displacement> <!-- m (triggers at about 4 mm) -->
+      <sim:angular_coverage_rad>3.141593</sim:angular_coverage_rad>
+      <sim:left_switch_angle_range>0 1.570796</sim:left_switch_angle_range>
+      <sim:right_switch_angle_range>-1.570796 0</sim:right_switch_angle_range>
+    </joint>
+    <!-- The MJSTG1 has no LiDAR turret -->
+    <!-- Front swivel caster: the fork turns freely about the vertical axis, without a stop, and the roller turns on the fork's axle. The swivel axis is at x = 0.118 m [drawing]. The roller centre trails the axis by the trail distance, so the caster turns through 180 degrees when the robot reverses. The real type is unverified, an omnidirectional ball is also possible (a 12 mm roller alone does not climb the official 17 mm threshold). -->
+    <link name="caster_fork">
+      <pose>0.118 0 0.024 0 0 0</pose> <!-- [x, y, z] on the swivel axis, at the height of the top of the roller -->
+      <inertial>
+        <mass>0.005</mass> <!-- kg [estimate] -->
+        <inertia> <!-- kg*m^2 [estimate: plastic bracket of about 20 mm] -->
+          <ixx>0.0000003</ixx>
+          <iyy>0.0000003</iyy>
+          <izz>0.0000003</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+    </link>
+    <joint name="caster_swivel" type="revolute">
+      <parent>chassis</parent>
+      <child>caster_fork</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-10000000000000000</lower>
+          <upper>10000000000000000</upper>
+        </limit>
+        <dynamics>
+          <damping>0.0001</damping> <!-- N*m*s/rad, friction in the fork bearing [estimate] -->
+        </dynamics>
+      </axis>
+    </joint>
+    <link name="caster_wheel">
+      <pose>0.1095 0 0.012 0 0 0</pose> <!-- [x, y, z] trail 0.0085 m behind the swivel axis [estimate, about 70% of the roller radius] -->
+      <inertial>
+        <mass>0.005</mass> <!-- kg [estimate] -->
+        <!-- Solid cylinder with the radius and width of the roller. -->
+        <inertia>
+          <ixx>0.000000222</ixx>
+          <iyy>0.00000036</iyy>
+          <izz>0.000000222</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <!-- Radius 0.012 m [drawing]. Width 0.01 m [estimate]. -->
+      <collision name="roller">
+        <pose>0 0 0 1.570796 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.012</radius>
+            <length>0.01</length>
+          </cylinder>
+        </geometry>
+        <!-- Hard plastic roller [estimate]. With the Min rule, the floor decides on more slippery floors. -->
+        <surface>
+          <friction>
+            <ode>
+              <mu>0.5</mu>
+              <mu2>0.5</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+    </link>
+    <joint name="caster_axle" type="revolute">
+      <parent>caster_fork</parent>
+      <child>caster_wheel</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit>
+          <lower>-10000000000000000</lower>
+          <upper>10000000000000000</upper>
+        </limit>
+      </axis>
+    </joint>
+    <!-- Tyre friction on each floor type, static and kinetic. Generic values, unverified. The world gives the floor mu_static; mu_kinetic is kept for a slip model. -->
+    <sim:floor_friction>
+      <sim:laminate_wood>
+        <sim:mu_static>0.68</sim:mu_static>
+        <sim:mu_kinetic>0.58</sim:mu_kinetic>
+      </sim:laminate_wood>
+      <sim:dry_tile>
+        <sim:mu_static>0.78</sim:mu_static>
+        <sim:mu_kinetic>0.64</sim:mu_kinetic>
+      </sim:dry_tile>
+      <sim:wet_tile_mop>
+        <sim:mu_static>0.28</sim:mu_static>
+        <sim:mu_kinetic>0.23</sim:mu_kinetic>
+      </sim:wet_tile_mop>
+      <sim:low_pile_carpet>
+        <sim:mu_static>0.85</sim:mu_static>
+        <sim:mu_kinetic>0.75</sim:mu_kinetic>
+      </sim:low_pile_carpet>
+      <sim:caster_and_brushes>
+        <sim:mu_static>0.05</sim:mu_static>
+        <sim:mu_kinetic>0.03</sim:mu_kinetic>
+      </sim:caster_and_brushes>
+      <sim:wet_mop_cloth>
+        <sim:mu_static>0.26</sim:mu_static>
+        <sim:mu_kinetic>0.2</sim:mu_kinetic>
+      </sim:wet_mop_cloth>
+      <!-- Smooth metal: anodised aluminium (the threshold strip between two floorings). Common friction tables give 0.5-0.8 static and 0.4-0.7 kinetic for rubber and soft elastomers on clean dry metal; chosen towards the low end because the surface is smooth and hard. Generic values, unverified. -->
+      <sim:metal>
+        <sim:mu_static>0.6</sim:mu_static>
+        <sim:mu_kinetic>0.5</sim:mu_kinetic>
+      </sim:metal>
+      <!-- Smooth indoor concrete (garage, basement stairs). Common friction tables give 0.6-0.85 static for rubber on dry concrete; kinetic 0.1-0.2 lower. Chosen mid-range for smooth dusty concrete. Generic values, unverified. -->
+      <sim:concrete>
+        <sim:mu_static>0.75</sim:mu_static>
+        <sim:mu_kinetic>0.6</sim:mu_kinetic>
+      </sim:concrete>
+    </sim:floor_friction>
+    <sim:track_width>0.242</sim:track_width> <!-- m [drawing: about 0.244] -->
+    <!-- No rear support pad: the mop holder is there. -->
+    <sim:actuators_and_dynamics>
+      <sim:nominal_voltage>14.4</sim:nominal_voltage> <!-- V -->
+      <sim:max_linear_velocity_firmware>0.28</sim:max_linear_velocity_firmware> <!-- m/s (slightly slower than the S50, for gyroscope accuracy) -->
+      <sim:max_angular_velocity>1.4</sim:max_angular_velocity> <!-- rad/s (about 80 deg/s) -->
+      <sim:max_climbable_step>0.017</sim:max_climbable_step> <!-- m [official] -->
+    </sim:actuators_and_dynamics>
+    <sim:cleaning_mechanisms>
+      <sim:main_brush>
+        <sim:position>0.035 0 0.011</sim:position> <!-- [x, y, z] [drawing] -->
+        <sim:width>0.16</sim:width> <!-- m [drawing] -->
+        <sim:diameter>0.04</sim:diameter> <!-- m -->
+        <sim:rpm>1250</sim:rpm> <!-- rpm -->
+        <sim:floating_deck_travel>0.007</sim:floating_deck_travel> <!-- m -->
+      </sim:main_brush>
+      <sim:side_brushes>
+        <sim:sweep_radius>0.072</sim:sweep_radius> <!-- The MJSTG1 has TWO symmetric side brushes (left and right) [official]. m -->
+        <sim:rpm_normal>130</sim:rpm_normal> <!-- rpm -->
+        <sim:rpm_wall_follow>280</sim:rpm_wall_follow> <!-- rpm -->
+        <sim:left_position>0.094 0.108 0.008</sim:left_position> <!-- [x, y, z] [drawing] -->
+        <sim:right_position>0.094 -0.108 0.008</sim:right_position> <!-- [x, y, z] -->
+      </sim:side_brushes>
+      <sim:mop_module>
+        <sim:attached>false</sim:attached> <!-- Internal 2-in-1 tank (600 ml dust + 200 ml water) with electric pump + removable mop holder -->
+        <sim:position>-0.095 0 0.0025</sim:position> <!-- [x, y, z] -->
+        <sim:tray_and_cloth_mass>0.07</sim:tray_and_cloth_mass> <!-- kg -->
+        <sim:water_capacity_max>0.2</sim:water_capacity_max> <!-- kg (200 ml of water) -->
+        <sim:pump_flow_levels_ml_per_min>0 1.2 2 2.8</sim:pump_flow_levels_ml_per_min> <!-- Off, Low, Medium, High -->
+        <sim:contact_width>0.235</sim:contact_width> <!-- m -->
+        <sim:contact_length>0.09</sim:contact_length> <!-- m -->
+        <sim:normal_downforce>2</sim:normal_downforce> <!-- N -->
+      </sim:mop_module>
+    </sim:cleaning_mechanisms>
+    <sim:sensors>
+      <sim:charging_contacts>
+        <sim:count>2</sim:count> <!-- Two contacts on the underside, on either side of the front caster [drawing]. Positions not measured. -->
+      </sim:charging_contacts>
+      <sim:docking_ir_system>
+        <sim:max_detection_range>3</sim:max_detection_range> <!-- IR receivers in the front bar (arrangement unverified). The robot docks front first. m -->
+        <sim:receivers>
+          <sim:front_center>
+            <sim:position>0.173 0 0.055</sim:position> <!-- [x, y, z] -->
+            <sim:yaw_rad>0</sim:yaw_rad>
+            <sim:fov_rad>1.047198</sim:fov_rad>
+          </sim:front_center>
+          <sim:front_left>
+            <sim:position>0.15 0.085 0.055</sim:position> <!-- [x, y, z] -->
+            <sim:yaw_rad>0.523599</sim:yaw_rad>
+            <sim:fov_rad>1.047198</sim:fov_rad>
+          </sim:front_left>
+          <sim:front_right>
+            <sim:position>0.15 -0.085 0.055</sim:position> <!-- [x, y, z] -->
+            <sim:yaw_rad>-0.523599</sim:yaw_rad>
+            <sim:fov_rad>1.047198</sim:fov_rad>
+          </sim:front_right>
+        </sim:receivers>
+      </sim:docking_ir_system>
+    </sim:sensors>
+    <sim:power_and_battery>
+      <sim:chemistry>Li-Ion_4S1P_18650</sim:chemistry>
+      <sim:capacity_mah>2500</sim:capacity_mah> <!-- standard version (3200 mAh aftermarket batteries also exist) -->
+      <sim:capacity_wh>36</sim:capacity_wh>
+      <sim:voltage_nominal>14.4</sim:voltage_nominal> <!-- V -->
+      <sim:voltage_full>16.8</sim:voltage_full> <!-- V -->
+      <sim:voltage_cutoff>12.8</sim:voltage_cutoff> <!-- V -->
+      <sim:return_to_dock_soc_threshold>0.2</sim:return_to_dock_soc_threshold>
+      <!-- [official] runtime about 90 min in standard mode, so about 19-24 W on average. The per-mode values below are unverified; only 25 W (label) and 2200 Pa (maximum) are official. -->
+      <sim:power_consumption_watts>
+        <sim:idle_standby>2</sim:idle_standby> <!-- W -->
+        <sim:driving_only_no_suction>10.5</sim:driving_only_no_suction> <!-- W -->
+        <sim:mode_quiet>18</sim:mode_quiet> <!-- W (about 600 Pa) -->
+        <sim:mode_standard>25</sim:mode_standard> <!-- W (about 1000 Pa - the rated power on the label) -->
+        <sim:mode_medium>32</sim:mode_medium> <!-- W (about 1500 Pa) -->
+        <sim:mode_turbo>42</sim:mode_turbo> <!-- W (2200 Pa) -->
+      </sim:power_consumption_watts>
+    </sim:power_and_battery>
+  </model>
+</sdf>

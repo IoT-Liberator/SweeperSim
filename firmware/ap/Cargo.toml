@@ -1,0 +1,10 @@
+[package]
+name = "sweepersim-fw-ap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sweepersim-fw-kernel = { path = "../kernel" }
+s50-protocol = { path = "../../crates/protocol" }

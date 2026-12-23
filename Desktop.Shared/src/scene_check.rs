@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Offline cross-platform check. Uses the production asset reader without loading the engine.
+#[allow(dead_code)]
+mod assets;
+use assets::{Model, BONES, FILES};
+use glam::DVec3;
+use roxmltree::Node;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+fn pose(n: Node<'_, '_>, key: &str) -> DVec3 {
+    let Some(s) = n.children().find(|c| c.tag_name().name() == key) else {
+        return DVec3::ZERO;
+    };
+    let mut it = s.text().unwrap().split_ascii_whitespace();
+    DVec3::from_array(std::array::from_fn(|_| {
+        it.next().unwrap().parse::<f64>().unwrap() * 1000.
+    }))
+}
+fn pivots(file: &Path) -> BTreeMap<&'static str, DVec3> {
+    let s = fs::read_to_string(file).unwrap();
+    let doc = roxmltree::Document::parse(&s).unwrap();
+    let m = doc.descendants().find(|q| q.has_tag_name("model")).unwrap();
+    let mut out = BTreeMap::from([("Case", DVec3::ZERO), ("Dock", DVec3::ZERO)]);
+    for (name, bone) in [
+        ("wheel_left", "Left"),
+        ("wheel_right", "Right"),
+        ("caster_fork", "Fork"),
+        ("caster_wheel", "Roller"),
+        ("hub_left", "ArmL"),
+        ("hub_right", "ArmR"),
+        ("front_bumper", "Bumper"),
+        ("lds_cap", "Cap"),
+    ] {
+        if let Some(link) = m
+            .children()
+            .find(|n| n.has_tag_name("link") && n.attribute("name") == Some(name))
+        {
+            out.insert(bone, pose(link, "pose"));
+        }
+    }
+    if let Some(scanner) = m
+        .descendants()
+        .find(|n| n.has_tag_name("collision") && n.attribute("name") == Some("turret"))
+    {
+        for k in ["Scanner", "Beam"] {
+            out.insert(k, pose(scanner, "pose"));
+        }
+    }
+    let tools = m
+        .children()
+        .find(|n| n.tag_name().name() == "cleaning_mechanisms")
+        .unwrap();
+    let find = |tag: &str| tools.children().find(|n| n.tag_name().name() == tag);
+    out.insert("Main", pose(find("main_brush").unwrap(), "position"));
+    if let Some(b) = find("side_brushes") {
+        out.insert("SideA", pose(b, "left_position"));
+        out.insert("SideB", pose(b, "right_position"));
+    } else {
+        out.insert("SideA", pose(find("side_brush").unwrap(), "position"));
+    }
+    out
+}
+fn png(path: &Path, (w, h): (u32, u32)) {
+    let buf = fs::read(path).unwrap();
+    assert_eq!(&buf[..8], b"\x89PNG\r\n\x1a\n");
+    let mut rest = &buf[8..];
+    let mut srgb = false;
+    let mut start = true;
+    let mut data = false;
+    loop {
+        let n = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
+        let key = &rest[4..8];
+        let body = &rest[8..8 + n];
+        assert_eq!(
+            &rest[8 + n..12 + n],
+            crc32fast::hash(&rest[4..8 + n]).to_be_bytes()
+        );
+        rest = &rest[n + 12..];
+        if start {
+            assert_eq!(key, b"IHDR");
+        }
+        match key {
+            b"IHDR" => {
+                assert!(start);
+                assert_eq!(&body[..4], w.to_be_bytes());
+                assert_eq!(&body[4..8], h.to_be_bytes());
+                assert_eq!(&body[8..], [8, 6, 0, 0, 0]);
+            }
+            b"sRGB" => {
+                assert!(!data && !srgb && body.len() == 1 && body[0] <= 3);
+                srgb = true;
+            }
+            b"IDAT" => data = true,
+            b"IEND" => {
+                assert!(body.is_empty() && srgb && data && rest.is_empty());
+                break;
+            }
+            _ => panic!("Unexpected chunk in {}", path.display()),
+        }
+        start = false;
+    }
+}
+fn check(folder: &Path, robots: &Path, id: u32, name: &str, sizes: &[(u32, u32)]) {
+    let bins = assets::lidar_samples(&robots.join(format!("{name}.sdf"))).unwrap();
+    if id == 3 {
+        assert_eq!(bins, 400);
+        for n in 0..400 {
+            assert_eq!(assets::ray_index(Some(n), bins), Some(n as usize));
+        }
+    }
+    assert_eq!(assets::ray_index(Some(bins as u64), bins), None);
+    assert_eq!(assets::ray_index(None, bins), None);
+    let scene: serde_json::Value =
+        serde_json::from_slice(&fs::read(folder.join("scene.json")).unwrap()).unwrap();
+    let model = Model::read(folder, robots, id).unwrap();
+    let expected = pivots(&robots.join(format!("{name}.sdf")));
+    let pivots = scene["pivots"].as_object().unwrap();
+    assert_eq!(pivots.len(), expected.len());
+    assert_eq!(
+        expected.keys().copied().collect::<BTreeSet<_>>(),
+        model.parts.iter().map(|p| p.bone.as_str()).collect()
+    );
+    for (bone, p) in &expected {
+        let at = BONES.iter().position(|k| k == bone).unwrap();
+        assert!(
+            pivots.contains_key(*bone)
+                && DVec3::from_array(model.pivots[at].map(f64::from)).distance(*p) < 0.001,
+            "{name} / {bone} pivot"
+        );
+    }
+    let mut files = BTreeSet::from(["scene.json".to_string(), "mesh.bin".to_string()]);
+    let mut tex = BTreeSet::new();
+    for (i, &size) in sizes.iter().enumerate() {
+        let file = format!("diffuse-{i}.png");
+        png(&folder.join(&file), size);
+        files.insert(file.clone());
+        tex.insert(file);
+    }
+    assert_eq!(
+        files,
+        fs::read_dir(folder)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect()
+    );
+    let mut seen = BTreeSet::new();
+    for (i, m) in model.materials.iter().enumerate() {
+        assert_eq!(scene["materials"][i].as_object().unwrap().len(), 5);
+        assert!(m
+            .color
+            .into_iter()
+            .chain(m.emission)
+            .chain([m.roughness, m.metalness])
+            .all(|v| (0.0..=1.0).contains(&v)));
+        if let Some(path) = &m.texture {
+            let image = &model.images[&i];
+            assert_eq!(
+                image.pixels.len(),
+                image.width as usize * image.height as usize * 4
+            );
+            assert!(image.pixels.iter().any(|&v| v != 0));
+            seen.insert(path.clone());
+        }
+    }
+    assert_eq!(tex, seen);
+    let verts: Vec<_> = model
+        .vertices
+        .chunks_exact(32)
+        .map(|p| {
+            let v: [f64; 8] = std::array::from_fn(|i| {
+                f32::from_le_bytes(p[i * 4..i * 4 + 4].try_into().unwrap()) as f64
+            });
+            let normal = DVec3::from_slice(&v[3..]);
+            assert!((normal.length_squared() - 1.).abs() < 1e-5);
+            (DVec3::from_slice(&v), normal, [v[6], v[7]])
+        })
+        .collect();
+    let mut used = BTreeSet::new();
+    for part in &model.parts {
+        let mut lo = [f64::INFINITY; 2];
+        let mut hi = [f64::NEG_INFINITY; 2];
+        used.insert(part.material);
+        let start = part.first_index * 4;
+        for (i, t) in model.indices[start..start + part.index_count * 4]
+            .chunks_exact(12)
+            .enumerate()
+        {
+            let [a, b, c] = [0, 4, 8]
+                .map(|off| verts[u32::from_le_bytes(t[off..off + 4].try_into().unwrap()) as usize]);
+            let cross = (b.0 - a.0).cross(c.0 - a.0);
+            assert!(
+                cross.length_squared() > 0. && cross.dot(a.1 + b.1 + c.1) >= 0.,
+                "{name} triangle {}",
+                part.first_index / 3 + i
+            );
+            for v in [a.2, b.2, c.2] {
+                for j in 0..2 {
+                    lo[j] = lo[j].min(v[j]);
+                    hi[j] = hi[j].max(v[j]);
+                }
+            }
+        }
+        if model.materials[part.material].texture.is_some() {
+            for j in 0..2 {
+                assert!(lo[j] > -0.01 && lo[j] <= 0. && hi[j] >= 1. && hi[j] < 1.01);
+            }
+        }
+    }
+    assert_eq!(used.len(), model.materials.len());
+    println!(
+        "PASS {name}  {} vertices, {} triangles, {} pivots, {} materials, {} textures",
+        verts.len(),
+        model.indices.len() / 12,
+        expected.len(),
+        used.len(),
+        seen.len()
+    );
+}
+fn main() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let scene = std::env::args_os()
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| base.join("models/scene"));
+    let sizes: [&[(u32, u32)]; 4] = [
+        &[(768, 768), (768, 192)],
+        &[(936, 261), (1170, 378), (768, 192)],
+        &[],
+        &[(720, 240), (720, 240)],
+    ];
+    for (i, name) in FILES
+        .into_iter()
+        .enumerate()
+        .filter(|(_, name)| !name.is_empty())
+    {
+        check(
+            &scene.join((i + 1).to_string()),
+            &base.join("robots"),
+            i as u32 + 1,
+            name,
+            sizes[i],
+        );
+    }
+}

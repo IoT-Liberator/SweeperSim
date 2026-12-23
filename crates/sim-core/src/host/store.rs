@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Retained events of one generation, bounded by bytes, read by cursor.
+
+use crate::session::{
+    ChannelId, Cursor, CursorPosition, Domain, Event, EventEntry, EventFilter, EventPage,
+    EventQuery, LocalTicks, LossCounts, SessionError, SessionKey, SessionResult, SlotId, Stamp,
+    StampTiming, VirtualTime,
+};
+use std::collections::VecDeque;
+
+pub(crate) struct EventStore {
+    key: SessionKey,
+    entries: VecDeque<(EventEntry, usize)>,
+    /// Sequence number of the oldest retained entry.
+    oldest: u64,
+    bytes: usize,
+    limit: usize,
+    losses: LossCounts,
+    /// Events ever appended in this generation.
+    appended: u64,
+}
+
+/// Rough retained size: the entry plus its heap payload.
+fn weight(entry: &EventEntry) -> usize {
+    let payload = match &entry.event {
+        Event::Channel { id, value } => {
+            id.0.len()
+                + match value {
+                    crate::session::ChannelValue::Bytes(bytes) => bytes.len(),
+                    _ => 0,
+                }
+        }
+        Event::ConsoleLine { channel, bytes } => channel.0.len() + bytes.len(),
+        Event::Signal { id, .. } => id.0.len(),
+        Event::Truth(truth) => truth.wheels.len() * 48 + truth.contacts.len() * 96,
+        Event::Sensor(sensor) => {
+            sensor.sensor.0.len()
+                + match &sensor.value {
+                    Some(crate::session::SensorValue::LidarFrame { frame, rays }) => {
+                        frame.len() + rays.len() * std::mem::size_of::<crate::session::LidarRay>()
+                    }
+                    _ => 0,
+                }
+        }
+        Event::Estimate(estimate) => estimate.frame.len() + estimate.raw.len() * 128,
+        Event::Fault { detail, .. } => detail.len(),
+        Event::Log(text) => text.len(),
+        Event::Contact(_) | Event::InjectionApplied(_) | Event::State(_) | Event::Loss { .. } => 0,
+    };
+    std::mem::size_of::<EventEntry>() + payload
+}
+
+/// Slot a canonical channel ID belongs to: the part before the first dot.
+fn channel_domain(id: &ChannelId) -> Domain {
+    match id.0.split_once('.') {
+        Some((slot @ ("ap" | "mcu"), _)) => Domain::Slot(SlotId(slot.into())),
+        _ => Domain::World,
+    }
+}
+
+pub(crate) fn event_domain(event: &Event) -> Domain {
+    match event {
+        Event::Channel { id, .. } => channel_domain(id),
+        Event::ConsoleLine { channel, .. } => channel_domain(channel),
+        Event::Signal { id, .. } => match id.0.split_once('.') {
+            Some((slot @ ("ap" | "mcu"), _)) => Domain::Slot(SlotId(slot.into())),
+            _ => Domain::World,
+        },
+        Event::Contact(_) | Event::Truth(_) | Event::Sensor(_) => Domain::World,
+        Event::Estimate(_) => Domain::Slot(SlotId("ap".into())),
+        Event::Fault { slot: Some(slot), .. } => Domain::Slot(slot.clone()),
+        Event::Fault { slot: None, .. }
+        | Event::Log(_)
+        | Event::InjectionApplied(_)
+        | Event::State(_)
+        | Event::Loss { .. } => Domain::Engine,
+    }
+}
+
+fn matches(filter: &EventFilter, event: &Event) -> bool {
+    if !filter.domains.is_empty() && !filter.domains.contains(&event_domain(event)) {
+        return false;
+    }
+    if filter.channels.is_empty() && filter.signals.is_empty() {
+        return true;
+    }
+    let channel = match event {
+        Event::Channel { id, .. } => Some(id),
+        Event::ConsoleLine { channel, .. } => Some(channel),
+        _ => None,
+    };
+    let signal = match event {
+        Event::Signal { id, .. } => Some(id),
+        _ => None,
+    };
+    channel.is_some_and(|id| filter.channels.contains(id))
+        || signal.is_some_and(|id| filter.signals.contains(id))
+}
+
+impl EventStore {
+    pub(crate) fn new(key: SessionKey, limit: usize) -> Self {
+        Self {
+            key,
+            entries: VecDeque::new(),
+            oldest: 0,
+            bytes: 0,
+            limit,
+            losses: LossCounts::default(),
+            appended: 0,
+        }
+    }
+
+    pub(crate) fn appended(&self) -> u64 {
+        self.appended
+    }
+
+    pub(crate) fn losses(&self) -> LossCounts {
+        self.losses
+    }
+
+    pub(crate) fn push(
+        &mut self,
+        time: VirtualTime,
+        timing: StampTiming,
+        local: Option<LocalTicks>,
+        event: Event,
+    ) {
+        let sequence = self.appended;
+        let entry = EventEntry {
+            cursor: Cursor { session: self.key, next: sequence },
+            // Equal times keep their order of publication.
+            stamp: Stamp { time, order: sequence },
+            timing,
+            local,
+            event,
+        };
+        let size = weight(&entry);
+        self.entries.push_back((entry, size));
+        self.bytes += size;
+        self.appended += 1;
+        while self.bytes > self.limit && self.entries.len() > 1 {
+            let (_, size) = self.entries.pop_front().unwrap();
+            self.bytes -= size;
+            self.oldest += 1;
+            self.losses.recorder += 1;
+        }
+    }
+
+    fn cursor(&self, next: u64) -> Cursor {
+        Cursor { session: self.key, next }
+    }
+
+    pub(crate) fn query(&self, query: &EventQuery) -> SessionResult<EventPage> {
+        if query.around.is_some() {
+            return Err(SessionError::Unsupported {
+                operation: "events",
+                detail: "anchored look-behind queries are not implemented yet".into(),
+            });
+        }
+        let oldest = self.cursor(self.oldest);
+        let tail = self.cursor(self.appended);
+        let mut skipped = 0;
+        let mut position = match query.since {
+            None => self.oldest,
+            Some(since) => match since.position(oldest, tail) {
+                CursorPosition::Ready => since.next,
+                CursorPosition::Evicted { resume, skipped: lost } => {
+                    skipped = lost;
+                    resume.next
+                }
+                CursorPosition::WrongTimeline => {
+                    return Err(SessionError::InvalidArgument {
+                        detail: "cursor belongs to another session or generation".into(),
+                    })
+                }
+                CursorPosition::Ahead => {
+                    return Err(SessionError::InvalidArgument {
+                        detail: "cursor is beyond the end of the stream".into(),
+                    })
+                }
+            },
+        };
+        let mut items = Vec::new();
+        let mut bytes = 0usize;
+        let mut more = false;
+        while position < self.appended {
+            let (entry, size) = &self.entries[(position - self.oldest) as usize];
+            let time = entry.stamp.time;
+            let in_window = query.from.is_none_or(|from| time >= from)
+                && query.before.is_none_or(|before| time < before);
+            if in_window && matches(&query.filter, &entry.event) {
+                if items.len() == query.limit.get() {
+                    more = true;
+                    break;
+                }
+                if bytes + size > query.max_bytes.get() {
+                    if items.is_empty() {
+                        return Err(SessionError::InvalidArgument {
+                            detail: format!("event {position} needs a byte budget of {size}"),
+                        });
+                    }
+                    more = true;
+                    break;
+                }
+                bytes += size;
+                items.push(entry.clone());
+            }
+            position += 1;
+        }
+        Ok(EventPage {
+            items,
+            next: self.cursor(position),
+            oldest,
+            tail,
+            more,
+            skipped,
+            losses: self.losses,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::{Generation, SessionId};
+    use std::num::NonZeroUsize;
+
+    fn key() -> SessionKey {
+        SessionKey { id: SessionId::from_serial(1).unwrap(), generation: Generation(0) }
+    }
+
+    fn query(since: Option<Cursor>, limit: usize) -> EventQuery {
+        EventQuery {
+            since,
+            from: None,
+            before: None,
+            around: None,
+            filter: EventFilter::default(),
+            limit: NonZeroUsize::new(limit).unwrap(),
+            max_bytes: NonZeroUsize::new(1 << 20).unwrap(),
+        }
+    }
+
+    #[test]
+    fn pages_resume_from_their_cursor_and_report_eviction() {
+        let one = std::mem::size_of::<EventEntry>() + 1;
+        let mut store = EventStore::new(key(), 3 * one);
+        for i in 0..5u64 {
+            store.push(VirtualTime(i), StampTiming::Exact, None, Event::Log(i.to_string()));
+        }
+        assert_eq!(store.losses().recorder, 2);
+        let page = store.query(&query(None, 2)).unwrap();
+        assert_eq!(page.items.len(), 2);
+        assert!(page.more);
+        assert_eq!(page.items[0].event, Event::Log("2".into()));
+        let rest = store.query(&query(Some(page.next), 10)).unwrap();
+        assert_eq!(rest.items.len(), 1);
+        assert_eq!(rest.next, rest.tail);
+        let early = store.query(&query(Some(Cursor { session: key(), next: 0 }), 10)).unwrap();
+        assert_eq!(early.skipped, 2);
+        assert_eq!(early.items.len(), 3);
+        let other = SessionKey { generation: Generation(1), ..key() };
+        assert!(store.query(&query(Some(Cursor { session: other, next: 3 }), 1)).is_err());
+    }
+
+    #[test]
+    fn filters_by_channel_signal_and_time() {
+        let mut store = EventStore::new(key(), 1 << 20);
+        let uart = ChannelId("ap.uart0.tx".into());
+        store.push(
+            VirtualTime(5),
+            StampTiming::Exact,
+            None,
+            Event::ConsoleLine { channel: uart.clone(), bytes: b"boot".to_vec() },
+        );
+        store.push(VirtualTime(9), StampTiming::Exact, None, Event::Log("x".into()));
+        let mut q = query(None, 10);
+        q.filter.channels.push(uart);
+        assert_eq!(store.query(&q).unwrap().items.len(), 1);
+        let mut q = query(None, 10);
+        q.from = Some(VirtualTime(6));
+        assert_eq!(store.query(&q).unwrap().items[0].event, Event::Log("x".into()));
+        let mut q = query(None, 10);
+        q.filter.domains.push(Domain::Engine);
+        assert_eq!(store.query(&q).unwrap().items.len(), 1);
+    }
+}

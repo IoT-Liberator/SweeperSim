@@ -1,0 +1,981 @@
+// SPDX-License-Identifier: Apache-2.0
+//! One session: the lifecycle state machine every adapter shares, the state
+//! its backend owner publishes, and the mailbox to that owner.
+//!
+//! Client calls validate against the published state and the capabilities,
+//! then hand work to the owner thread through the mailbox. The owner alone
+//! touches the backend; it publishes clock, state, events and observations
+//! into [`Shared`] at its barriers. Lock order: `Handle::control`, then
+//! `Shared::status`, then `Shared::store`. The owner never takes `control`.
+
+use super::store::EventStore;
+use crate::session::*;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    io::Write,
+    num::{NonZeroU32, NonZeroU64},
+    sync::{mpsc, Arc, Condvar, Mutex, MutexGuard},
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+/// Work for the owner thread. The handle has already validated it against
+/// the state it saw; the owner re-checks what only it can know.
+pub(crate) enum Command {
+    Run { deadline: Option<VirtualTime> },
+    Pause(PauseCause),
+    Stop,
+    Step { count: NonZeroU32 },
+    Inject { id: u64, injection: Injection },
+    SetPace(Pace),
+    Trace(bool),
+    /// Read an emulated processor while it is paused: `regs`, or
+    /// `mem ADDRESS BYTES`. The reply is the board's text.
+    Inspect { query: String, reply: mpsc::Sender<Result<String, String>> },
+}
+
+/// What a backend needs to begin: choices made before `start`.
+pub(crate) struct Launch {
+    pub pace: Pace,
+    pub trace: bool,
+    /// Inputs admitted before `start`, in admission order.
+    pub injections: Vec<(u64, Injection)>,
+    pub legacy: Option<Box<dyn Write + Send>>,
+}
+
+/// A backend's plan: validated configuration, ready to load on `start`.
+pub(crate) trait Plan: Send + Sync {
+    fn launch(
+        &self,
+        shared: Arc<Shared>,
+        mailbox: mpsc::Receiver<Command>,
+        launch: Launch,
+    ) -> std::io::Result<JoinHandle<()>>;
+}
+
+/// Run-rate bookkeeping. Wall quantities are diagnostics only.
+#[derive(Default)]
+pub(crate) struct Metrics {
+    active: Duration,
+    running_since: Option<Instant>,
+    pub pace_wait: Duration,
+    /// (virtual ns, active wall ns) samples, oldest first.
+    samples: VecDeque<(u64, u64)>,
+    pub counters: Vec<(String, u64)>,
+}
+
+impl Metrics {
+    fn active_ns(&self) -> u64 {
+        let running = self.running_since.map_or(Duration::ZERO, |since| since.elapsed());
+        (self.active + running).as_nanos() as u64
+    }
+
+    pub(crate) fn running(&mut self, on: bool) {
+        match (on, self.running_since) {
+            (true, None) => self.running_since = Some(Instant::now()),
+            (false, Some(since)) => {
+                self.active += since.elapsed();
+                self.running_since = None;
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn sample(&mut self, virtual_ns: u64) {
+        let wall = self.active_ns();
+        if self.samples.back().is_some_and(|(v, _)| *v > virtual_ns) {
+            return;
+        }
+        self.samples.push_back((virtual_ns, wall));
+        if self.samples.len() > 4096 {
+            self.samples.pop_front();
+        }
+    }
+}
+
+pub(crate) struct Status {
+    pub key: SessionKey,
+    pub state: SessionState,
+    pub clock: Clock,
+    pub last_stop: Option<StopReport>,
+    pub run: Option<u64>,
+    runs: VecDeque<(u64, StopReport)>,
+    next_run: u64,
+    pub injections: BTreeMap<u64, InjectionStatus>,
+    next_injection: u64,
+    pub observation: Arc<Observation>,
+    pub metrics: Metrics,
+    pub pace: Pace,
+    pub trace: bool,
+    /// The owner has finished; nothing more will be published.
+    pub finished: bool,
+    /// Destroyed by its host: every handle is invalid.
+    pub destroyed: bool,
+}
+
+pub(crate) struct Shared {
+    pub status: Mutex<Status>,
+    pub changed: Condvar,
+    pub store: Mutex<EventStore>,
+}
+
+/// Wall span of `MetricsQuery::Latest`.
+const LATEST_WALL_NS: u64 = 1_000_000_000;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn stop_report(reason: StopReason, clock: Clock) -> StopReport {
+    StopReport {
+        reason,
+        clock,
+        matched: None,
+        evidence: None,
+        completed_steps: 0,
+        perturbed: false,
+    }
+}
+
+impl Shared {
+    pub(crate) fn status(&self) -> MutexGuard<'_, Status> {
+        lock(&self.status)
+    }
+
+    pub(crate) fn store(&self) -> MutexGuard<'_, EventStore> {
+        lock(&self.store)
+    }
+
+    pub(crate) fn emit(&self, time: VirtualTime, timing: StampTiming, local: Option<LocalTicks>, event: Event) {
+        self.store().push(time, timing, local, event);
+    }
+
+    /// The backend loaded and holds at time zero.
+    pub(crate) fn loaded(&self, clock: Clock) {
+        let mut status = self.status();
+        status.state = SessionState::Paused;
+        status.clock = clock.clone();
+        status.metrics.sample(clock.committed.0);
+        drop(status);
+        self.emit(clock.committed, StampTiming::Exact, None, Event::State(SessionState::Paused));
+        self.changed.notify_all();
+    }
+
+    pub(crate) fn set_clock(&self, clock: Clock) {
+        let mut status = self.status();
+        status.metrics.sample(clock.committed.0);
+        status.clock = clock;
+    }
+
+    pub(crate) fn publish(&self, observation: Observation) {
+        self.status().observation = Arc::new(observation);
+    }
+
+    /// End the active run, or record a terminal state, and wake waiters.
+    pub(crate) fn land(&self, state: SessionState, report: StopReport, timing: StampTiming) {
+        let mut status = self.status();
+        status.clock = report.clock.clone();
+        status.metrics.running(false);
+        status.metrics.sample(report.clock.committed.0);
+        if let Some(serial) = status.run.take() {
+            status.runs.push_back((serial, report.clone()));
+            if status.runs.len() > 64 {
+                status.runs.pop_front();
+            }
+        }
+        let changed = status.state != state;
+        status.state = state;
+        if matches!(state, SessionState::Stopped | SessionState::Failed) {
+            for outcome in status.injections.values_mut() {
+                if *outcome == InjectionStatus::Pending {
+                    *outcome = InjectionStatus::Cancelled { at: report.clock.committed };
+                }
+            }
+        }
+        let at = report.clock.committed;
+        status.last_stop = Some(report);
+        drop(status);
+        if changed {
+            self.emit(at, timing, None, Event::State(state));
+        }
+        self.changed.notify_all();
+    }
+
+    pub(crate) fn fail(&self, backend: &str, detail: String, clock: Clock) {
+        let error = SessionError::BackendFailure { backend: backend.into(), detail: detail.clone() };
+        self.emit(clock.committed, StampTiming::Exact, None, Event::Log(format!("{backend} failed: {detail}")));
+        self.land(SessionState::Failed, stop_report(StopReason::Failed(error), clock), StampTiming::Exact);
+    }
+
+    pub(crate) fn injection(&self, id: u64, outcome: InjectionStatus) {
+        lock(&self.status).injections.insert(id, outcome);
+        self.changed.notify_all();
+    }
+
+    /// The owner thread is gone, whatever the reason.
+    pub(crate) fn finished(&self) {
+        let mut status = self.status();
+        status.finished = true;
+        status.metrics.running(false);
+        drop(status);
+        self.changed.notify_all();
+    }
+
+    pub(crate) fn set_counters(&self, counters: Vec<(String, u64)>) {
+        self.status().metrics.counters = counters;
+    }
+
+    pub(crate) fn add_pace_wait(&self, wait: Duration) {
+        self.status().metrics.pace_wait += wait;
+    }
+}
+
+/// Marks the end of an owner thread on every path, a panic included, so
+/// that no caller waits for an owner that is gone.
+pub(crate) struct OwnerExit<'a> {
+    pub shared: &'a Shared,
+    pub backend: &'static str,
+}
+
+impl Drop for OwnerExit<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let clock = self.shared.status().clock.clone();
+            self.shared.fail(self.backend, "the backend owner panicked".into(), clock);
+        }
+        self.shared.finished();
+    }
+}
+
+struct Control {
+    mailbox: Option<mpsc::Sender<Command>>,
+    owner: Option<JoinHandle<()>>,
+    /// Inputs admitted before `start`.
+    early: Vec<(u64, Injection)>,
+    legacy: Option<Box<dyn Write + Send>>,
+}
+
+pub(crate) struct Handle {
+    id: SessionId,
+    role: SessionRole,
+    mode: RunMode,
+    config: Arc<SessionConfig>,
+    capabilities: Arc<Capabilities>,
+    plan: Box<dyn Plan>,
+    shared: Arc<Shared>,
+    control: Mutex<Control>,
+    initial: Clock,
+    start: Pose,
+    scene: Arc<SceneState>,
+}
+
+pub(crate) fn initial_observation(clock: Clock, scene: Arc<SceneState>, start: Pose) -> Observation {
+    Observation {
+        clock,
+        scene,
+        truth: GroundTruth {
+            at: VirtualTime(0),
+            pose: start,
+            linear_velocity_m_s: None,
+            angular_velocity_rad_s: None,
+            wheels: Vec::new(),
+            contacts: Vec::new(),
+        },
+        sensors: Vec::new(),
+        actuators: Vec::new(),
+        estimate: EstimateState::Unavailable { detail: "no firmware output yet".into() },
+    }
+}
+
+fn unsupported<T>(operation: &'static str, detail: impl Into<String>) -> SessionResult<T> {
+    Err(SessionError::Unsupported { operation, detail: detail.into() })
+}
+
+fn invalid_state<T>(state: SessionState, detail: impl Into<String>) -> SessionResult<T> {
+    Err(SessionError::InvalidState { state: Some(state), detail: detail.into() })
+}
+
+fn invalid<T>(detail: impl Into<String>) -> SessionResult<T> {
+    Err(SessionError::InvalidArgument { detail: detail.into() })
+}
+
+pub(crate) struct HandleParts {
+    pub id: SessionId,
+    pub role: SessionRole,
+    pub mode: RunMode,
+    pub config: SessionConfig,
+    pub capabilities: Capabilities,
+    pub plan: Box<dyn Plan>,
+    pub initial: Clock,
+    pub start: Pose,
+    pub legacy: Option<Box<dyn Write + Send>>,
+}
+
+impl Handle {
+    pub(crate) fn new(parts: HandleParts) -> Self {
+        let key = SessionKey { id: parts.id, generation: Generation(0) };
+        let limit = usize::try_from(parts.config.recording.max_trace_bytes.get()).unwrap_or(usize::MAX);
+        let scene = Arc::new(SceneState {
+            revision: 0,
+            config: parts.config.scene.clone(),
+            objects: Vec::new(),
+        });
+        let observation = Arc::new(initial_observation(parts.initial.clone(), scene.clone(), parts.start));
+        let shared = Arc::new(Shared {
+            status: Mutex::new(Status {
+                key,
+                state: SessionState::Created,
+                clock: parts.initial.clone(),
+                last_stop: None,
+                run: None,
+                runs: VecDeque::new(),
+                next_run: 1,
+                injections: BTreeMap::new(),
+                next_injection: 1,
+                observation,
+                metrics: Metrics::default(),
+                pace: parts.config.pace,
+                trace: false,
+                finished: false,
+                destroyed: false,
+            }),
+            changed: Condvar::new(),
+            store: Mutex::new(EventStore::new(key, limit)),
+        });
+        Self {
+            id: parts.id,
+            role: parts.role,
+            mode: parts.mode,
+            capabilities: Arc::new(parts.capabilities),
+            config: Arc::new(parts.config),
+            plan: parts.plan,
+            shared,
+            control: Mutex::new(Control { mailbox: None, owner: None, early: Vec::new(), legacy: parts.legacy }),
+            initial: parts.initial,
+            start: parts.start,
+            scene,
+        }
+    }
+
+    pub(crate) fn id(&self) -> SessionId {
+        self.id
+    }
+
+    fn inspect(
+        &self, key: SessionKey, slot: &SlotId, operation: SlotOperation, name: &'static str, query: String,
+    ) -> SessionResult<String> {
+        let control = lock(&self.control);
+        let status = self.check(key)?;
+        if !self.capabilities.supports_slot(slot, operation) {
+            return unsupported(
+                name,
+                "only an emulated processor running the owner's own image can be read; vendor images are refused",
+            );
+        }
+        if status.state != SessionState::Paused {
+            return invalid_state(status.state, "inspection needs a paused session");
+        }
+        drop(status);
+        let (reply, answer) = mpsc::channel();
+        self.send(&control, Command::Inspect { query, reply })?;
+        drop(control);
+        match answer.recv_timeout(Duration::from_secs(10)) {
+            Ok(Ok(text)) => Ok(text),
+            Ok(Err(detail)) => invalid(detail),
+            Err(_) => Err(SessionError::BackendFailure { backend: "emulated".into(), detail: "the board did not answer".into() }),
+        }
+    }
+
+    fn supports(&self, operation: SessionOperation, name: &'static str) -> SessionResult<()> {
+        if self.capabilities.operations.contains(&operation) {
+            Ok(())
+        } else {
+            unsupported(name, format!("not implemented by the {:?} adapter", self.mode))
+        }
+    }
+
+    /// Validate a caller's key against the current generation.
+    fn check<'a>(&'a self, key: SessionKey) -> SessionResult<MutexGuard<'a, Status>> {
+        if key.id != self.id {
+            return invalid("key names another session");
+        }
+        let status = self.shared.status();
+        if status.destroyed {
+            return Err(SessionError::InvalidState { state: Some(status.state), detail: "destroyed".into() });
+        }
+        if status.key.generation != key.generation {
+            return Err(SessionError::InvalidState {
+                state: Some(status.state),
+                detail: format!("stale generation {}; current is {}", key.generation.0, status.key.generation.0),
+            });
+        }
+        Ok(status)
+    }
+
+    fn send(&self, control: &Control, command: Command) -> SessionResult<()> {
+        let mailbox = control.mailbox.as_ref().ok_or(SessionError::InvalidState {
+            state: None,
+            detail: "the backend is not running".into(),
+        })?;
+        mailbox.send(command).map_err(|_| SessionError::BackendFailure {
+            backend: format!("{:?}", self.mode),
+            detail: "the backend owner exited".into(),
+        })
+    }
+
+    /// Wait until `done` holds or the owner has finished.
+    fn wait<'a>(
+        &'a self,
+        mut status: MutexGuard<'a, Status>,
+        mut done: impl FnMut(&Status) -> bool,
+    ) -> MutexGuard<'a, Status> {
+        while !done(&status) && !status.finished {
+            status = self.shared.changed.wait(status).unwrap_or_else(|e| e.into_inner());
+        }
+        status
+    }
+
+    fn info_locked(&self, status: &Status) -> SessionInfo {
+        SessionInfo {
+            key: status.key,
+            role: self.role,
+            state: status.state,
+            mode: self.mode,
+            config: self.config.clone(),
+            clock: status.clock.clone(),
+            capabilities: self.capabilities.clone(),
+            last_stop: status.last_stop.clone(),
+        }
+    }
+
+    fn admit_run(&self, key: SessionKey, deadline: Option<VirtualTime>) -> SessionResult<RunTicket> {
+        let control = lock(&self.control);
+        let mut status = self.check(key)?;
+        if status.state != SessionState::Paused {
+            return invalid_state(status.state, "a run needs a paused session");
+        }
+        let committed = status.clock.committed;
+        let end = self.config.end;
+        if let Some(deadline) = deadline {
+            if deadline < committed {
+                return invalid(format!("deadline {} ns is in the past ({} ns)", deadline.0, committed.0));
+            }
+            if end.is_some_and(|end| deadline > end) {
+                return invalid("deadline lies beyond the configured end of the timeline");
+            }
+            match &self.capabilities.deadlines {
+                DeadlineSupport::Any { .. } => {}
+                DeadlineSupport::ConfiguredEnd if Some(deadline) == end => {}
+                DeadlineSupport::ConfiguredEnd => {
+                    return unsupported(
+                        "run_until",
+                        "this backend fixes its horizon when it loads: only the configured end can be a deadline",
+                    )
+                }
+                DeadlineSupport::None => return unsupported("run_until", "no deadlines on this backend"),
+            }
+        }
+        let serial = status.next_run;
+        status.next_run += 1;
+        let ticket = RunTicket { session: status.key, serial: NonZeroU64::new(serial).unwrap() };
+        if deadline == Some(committed) {
+            // Nothing to execute: complete at the current frontier.
+            let report = stop_report(StopReason::Deadline, status.clock.clone());
+            status.runs.push_back((serial, report.clone()));
+            status.last_stop = Some(report);
+            return Ok(ticket);
+        }
+        status.run = Some(serial);
+        status.state = SessionState::Running;
+        status.metrics.running(true);
+        drop(status);
+        self.shared.emit(committed, self.capabilities.event_timing, None, Event::State(SessionState::Running));
+        self.send(&control, Command::Run { deadline })?;
+        Ok(ticket)
+    }
+
+    /// Stop the owner and wait for it, whatever its state.
+    fn shut_down(&self, control: &mut Control) {
+        if let Some(mailbox) = control.mailbox.take() {
+            let _ = mailbox.send(Command::Stop);
+        }
+        if let Some(owner) = control.owner.take() {
+            let _ = owner.join();
+        }
+    }
+
+    pub(crate) fn destroy(&self) {
+        let mut control = lock(&self.control);
+        self.shut_down(&mut control);
+        let mut status = self.shared.status();
+        if !matches!(status.state, SessionState::Stopped | SessionState::Failed) {
+            status.state = SessionState::Stopped;
+        }
+        status.finished = true;
+        status.destroyed = true;
+        drop(status);
+        self.shared.changed.notify_all();
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.destroy();
+    }
+}
+
+impl Session for Handle {
+    fn info(&self) -> SessionResult<SessionInfo> {
+        Ok(self.info_locked(&self.shared.status()))
+    }
+
+    fn start(&self, key: SessionKey) -> SessionResult<SessionInfo> {
+        self.supports(SessionOperation::Start, "start")?;
+        let mut control = lock(&self.control);
+        let status = self.check(key)?;
+        if status.state != SessionState::Created {
+            return invalid_state(status.state, "start loads a created session once");
+        }
+        let launch = Launch {
+            pace: status.pace,
+            trace: status.trace,
+            injections: std::mem::take(&mut control.early),
+            legacy: control.legacy.take(),
+        };
+        drop(status);
+        let (mailbox, inbox) = mpsc::channel();
+        let owner = match self.plan.launch(self.shared.clone(), inbox, launch) {
+            Ok(owner) => owner,
+            Err(e) => {
+                let detail = format!("cannot start the owner thread: {e}");
+                self.shared.fail(&format!("{:?}", self.mode), detail.clone(), self.initial.clone());
+                return Err(SessionError::BackendFailure { backend: format!("{:?}", self.mode), detail });
+            }
+        };
+        control.mailbox = Some(mailbox);
+        control.owner = Some(owner);
+        let status = self.wait(self.shared.status(), |s| s.state != SessionState::Created);
+        if let Some(StopReport { reason: StopReason::Failed(error), .. }) = &status.last_stop {
+            if status.state == SessionState::Failed {
+                return Err(error.clone());
+            }
+        }
+        Ok(self.info_locked(&status))
+    }
+
+    fn run_until(&self, key: SessionKey, request: RunUntil) -> SessionResult<RunTicket> {
+        self.supports(SessionOperation::RunUntil, "run_until")?;
+        if !request.conditions.is_empty() || !request.stop_on_faults.is_empty() {
+            return unsupported("run_until", "stop conditions need the condition engine (migration step 3)");
+        }
+        self.admit_run(key, request.deadline)
+    }
+
+    fn poll_run(&self, ticket: RunTicket) -> SessionResult<RunProgress> {
+        let status = self.check(ticket.session)?;
+        let serial = ticket.serial.get();
+        if status.run == Some(serial) {
+            return Ok(RunProgress::Running(status.clock.clone()));
+        }
+        status
+            .runs
+            .iter()
+            .find(|(s, _)| *s == serial)
+            .map(|(_, report)| RunProgress::Complete(report.clone()))
+            .ok_or(SessionError::InvalidArgument { detail: "unknown or expired run ticket".into() })
+    }
+
+    fn pause(&self, key: SessionKey, cause: PauseCause) -> SessionResult<StopReport> {
+        self.supports(SessionOperation::Pause, "pause")?;
+        let control = lock(&self.control);
+        let status = self.check(key)?;
+        match status.state {
+            SessionState::Paused => Ok(stop_report(StopReason::Paused(cause), status.clock.clone())),
+            SessionState::Running => {
+                let serial = status.run;
+                drop(status);
+                // A failed send means the owner just finished the run and is
+                // exiting; its report, published before it is gone, answers.
+                let _ = self.send(&control, Command::Pause(cause));
+                let status = self.wait(self.shared.status(), |s| s.run != serial);
+                let serial = serial.unwrap_or_default();
+                status
+                    .runs
+                    .iter()
+                    .rev()
+                    .find(|(s, _)| *s == serial)
+                    .map(|(_, report)| report.clone())
+                    .or_else(|| status.last_stop.clone())
+                    .ok_or(SessionError::InvalidState {
+                        state: Some(status.state),
+                        detail: "the run ended without a report".into(),
+                    })
+            }
+            state => invalid_state(state, "nothing to pause"),
+        }
+    }
+
+    fn resume(&self, key: SessionKey) -> SessionResult<RunTicket> {
+        self.supports(SessionOperation::Resume, "resume")?;
+        self.admit_run(key, None)
+    }
+
+    fn stop(&self, key: SessionKey) -> SessionResult<StopReport> {
+        self.supports(SessionOperation::Stop, "stop")?;
+        let mut control = lock(&self.control);
+        let mut status = self.check(key)?;
+        match status.state {
+            SessionState::Created => {
+                let report = stop_report(StopReason::Stopped, status.clock.clone());
+                control.early.clear();
+                status.state = SessionState::Stopped;
+                status.last_stop = Some(report.clone());
+                for outcome in status.injections.values_mut() {
+                    *outcome = InjectionStatus::Cancelled { at: VirtualTime(0) };
+                }
+                Ok(report)
+            }
+            SessionState::Running | SessionState::Paused => {
+                drop(status);
+                let _ = self.send(&control, Command::Stop);
+                let status = self.wait(self.shared.status(), |s| {
+                    matches!(s.state, SessionState::Stopped | SessionState::Failed)
+                });
+                status.last_stop.clone().ok_or(SessionError::InvalidState {
+                    state: Some(status.state),
+                    detail: "stopped without a report".into(),
+                })
+            }
+            SessionState::Stopped | SessionState::Failed => status
+                .last_stop
+                .clone()
+                .ok_or(SessionError::InvalidState { state: Some(status.state), detail: "no stop report".into() }),
+        }
+    }
+
+    fn reset(&self, key: SessionKey, replacement: Option<SessionConfig>) -> SessionResult<SessionInfo> {
+        self.supports(SessionOperation::Reset, "reset")?;
+        if replacement.is_some() {
+            return unsupported("reset", "replacement configuration needs a new session for now");
+        }
+        let mut control = lock(&self.control);
+        let status = self.check(key)?;
+        let started = match status.state {
+            SessionState::Created => false,
+            SessionState::Paused | SessionState::Stopped | SessionState::Failed => true,
+            SessionState::Running => return invalid_state(status.state, "pause before reset"),
+        };
+        drop(status);
+        self.shut_down(&mut control);
+        control.early.clear();
+        let mut status = self.shared.status();
+        let key = SessionKey { id: self.id, generation: Generation(status.key.generation.0 + 1) };
+        status.key = key;
+        status.state = SessionState::Created;
+        status.clock = self.initial.clone();
+        status.last_stop = None;
+        status.run = None;
+        status.runs.clear();
+        status.injections.clear();
+        status.metrics = Metrics::default();
+        status.finished = false;
+        let first = initial_observation(self.initial.clone(), self.scene.clone(), self.start);
+        status.observation = Arc::new(first);
+        let limit = usize::try_from(self.config.recording.max_trace_bytes.get()).unwrap_or(usize::MAX);
+        *self.shared.store() = EventStore::new(key, limit);
+        drop(status);
+        drop(control);
+        if started {
+            self.start(key)
+        } else {
+            self.info()
+        }
+    }
+
+    fn set_pace(&self, key: SessionKey, pace: Pace) -> SessionResult<()> {
+        self.supports(SessionOperation::SetPace, "set_pace")?;
+        if let (Pace::Factor(_), false) = (pace, self.capabilities.pace_factors) {
+            return unsupported("set_pace", "this backend paces at real time or not at all");
+        }
+        let control = lock(&self.control);
+        let mut status = self.check(key)?;
+        match status.state {
+            SessionState::Created => {
+                status.pace = pace;
+                Ok(())
+            }
+            SessionState::Paused | SessionState::Running if self.capabilities.pace_while_running => {
+                status.pace = pace;
+                drop(status);
+                self.send(&control, Command::SetPace(pace))
+            }
+            SessionState::Paused | SessionState::Running => {
+                unsupported("set_pace", "this backend fixes its pace when it loads")
+            }
+            state => invalid_state(state, "the session no longer runs"),
+        }
+    }
+
+    fn step(&self, key: SessionKey, unit: StepUnit, count: NonZeroU32) -> SessionResult<StopReport> {
+        self.supports(SessionOperation::Step, "step")?;
+        if self.capabilities.step_support(&unit) == StepSupport::Unsupported {
+            return unsupported("step", format!("{unit:?} is not a step unit of this backend"));
+        }
+        let control = lock(&self.control);
+        let mut status = self.check(key)?;
+        if status.state != SessionState::Paused {
+            return invalid_state(status.state, "steps start from a paused session");
+        }
+        let serial = status.next_run;
+        status.next_run += 1;
+        status.run = Some(serial);
+        status.state = SessionState::Running;
+        status.metrics.running(true);
+        drop(status);
+        self.send(&control, Command::Step { count })?;
+        drop(control);
+        let status = self.wait(self.shared.status(), |s| s.run != Some(serial));
+        status
+            .runs
+            .iter()
+            .rev()
+            .find(|(s, _)| *s == serial)
+            .map(|(_, report)| report.clone())
+            .ok_or(SessionError::InvalidState { state: Some(status.state), detail: "step ended without a report".into() })
+    }
+
+    fn observation(&self, key: SessionKey, _request: ObservationRequest) -> SessionResult<Arc<Observation>> {
+        self.supports(SessionOperation::Observation, "observation")?;
+        Ok(self.check(key)?.observation.clone())
+    }
+
+    fn metrics(&self, key: SessionKey, query: MetricsQuery) -> SessionResult<MetricsInterval> {
+        self.supports(SessionOperation::Metrics, "metrics")?;
+        let status = self.check(key)?;
+        let now = (status.clock.committed.0, status.metrics.active_ns());
+        let samples = &status.metrics.samples;
+        let from = match query {
+            MetricsQuery::Run => (0, 0),
+            // The last second of active wall time.
+            MetricsQuery::Latest => samples
+                .iter()
+                .rev()
+                .find(|(v, w)| *v < now.0 && *w + LATEST_WALL_NS <= now.1)
+                .copied()
+                .unwrap_or((0, 0)),
+            MetricsQuery::Trailing(span) => {
+                let floor = now.0.saturating_sub(span.0);
+                samples.iter().find(|(v, _)| *v >= floor).copied().unwrap_or((0, 0))
+            }
+        };
+        let wall_ns = now.1.saturating_sub(from.1);
+        let virtual_ns = now.0.saturating_sub(from.0);
+        let store = self.shared.store();
+        Ok(MetricsInterval {
+            from: VirtualTime(from.0),
+            to: VirtualTime(now.0),
+            wall_ns,
+            pace_wait_ns: status.metrics.pace_wait.as_nanos() as u64,
+            real_time_ratio: (wall_ns > 0).then(|| virtual_ns as f64 / wall_ns as f64),
+            domains: Vec::new(),
+            event_count: store.appended(),
+            drops: store.losses(),
+            channel_counts: Vec::new(),
+            counters: status.metrics.counters.clone(),
+        })
+    }
+
+    fn events(&self, key: SessionKey, query: EventQuery) -> SessionResult<EventPage> {
+        self.supports(SessionOperation::Events, "events")?;
+        drop(self.check(key)?);
+        self.shared.store().query(&query)
+    }
+
+    fn configure_trace(&self, key: SessionKey, config: TraceConfig) -> SessionResult<()> {
+        self.supports(SessionOperation::ConfigureTrace, "configure_trace")?;
+        if config.filter != EventFilter::default() {
+            return unsupported("configure_trace", "trace switches all optional producers together for now");
+        }
+        let control = lock(&self.control);
+        let mut status = self.check(key)?;
+        match status.state {
+            SessionState::Created => {
+                status.trace = config.enabled;
+                Ok(())
+            }
+            SessionState::Paused | SessionState::Running => {
+                status.trace = config.enabled;
+                drop(status);
+                self.send(&control, Command::Trace(config.enabled))
+            }
+            state => invalid_state(state, "the session no longer runs"),
+        }
+    }
+
+    fn inject(&self, key: SessionKey, request: Injection) -> SessionResult<InjectionTicket> {
+        self.supports(SessionOperation::Inject, "inject")?;
+        for target in request.input.targets() {
+            if !self.capabilities.supports_input(&target) {
+                return unsupported("inject", format!("{target:?} is not an input of this backend"));
+            }
+        }
+        if let Input::Fault(spec) = &request.input {
+            if let Err(detail) = crate::disturb::Disturbance::from_spec(spec, false) {
+                return invalid(detail);
+            }
+        }
+        if let Input::Button { id, .. } = &request.input {
+            if !self.capabilities.buttons.contains(id) {
+                return invalid(format!("no button named {id}"));
+            }
+        }
+        let mut control = lock(&self.control);
+        let mut status = self.check(key)?;
+        let at = match request.when {
+            Landing::NextBoundary => None,
+            Landing::At(time) => Some(time),
+        };
+        if let Some(time) = at {
+            if time < status.clock.committed {
+                return invalid("the requested landing is in the past");
+            }
+            if self.config.end.is_some_and(|end| time >= end) {
+                return invalid("the requested landing is not before the end of the timeline");
+            }
+        }
+        match (&self.capabilities.input_landing, at, status.state) {
+            (LandingSupport::Any { .. }, _, _) => {}
+            (LandingSupport::NextBoundary { .. }, None, SessionState::Paused | SessionState::Running) => {}
+            // A board schedules faults itself, at any virtual time.
+            (LandingSupport::NextBoundary { .. }, Some(_), _) if matches!(request.input, Input::Fault(_)) => {}
+            (LandingSupport::NextBoundary { preloaded }, Some(time), SessionState::Created)
+                if preloaded.contains(&time) => {}
+            (LandingSupport::NextBoundary { preloaded }, _, _) => {
+                return unsupported(
+                    "inject",
+                    format!(
+                        "this backend lands inputs at its next boundary, or at {:?} ns if requested before start",
+                        preloaded.iter().map(|t| t.0).collect::<Vec<_>>()
+                    ),
+                )
+            }
+            (LandingSupport::None, _, _) => return unsupported("inject", "no timed inputs"),
+        }
+        if !matches!(status.state, SessionState::Created | SessionState::Paused | SessionState::Running) {
+            return invalid_state(status.state, "the session no longer runs");
+        }
+        let id = status.next_injection;
+        status.next_injection += 1;
+        status.injections.insert(id, InjectionStatus::Pending);
+        let ticket = InjectionTicket { session: status.key, id: InjectionId(NonZeroU64::new(id).unwrap()) };
+        let created = status.state == SessionState::Created;
+        drop(status);
+        if created {
+            control.early.push((id, request));
+        } else {
+            self.send(&control, Command::Inject { id, injection: request })?;
+        }
+        Ok(ticket)
+    }
+
+    fn poll_injection(&self, ticket: InjectionTicket) -> SessionResult<InjectionStatus> {
+        let status = self.check(ticket.session)?;
+        status
+            .injections
+            .get(&ticket.id.0.get())
+            .cloned()
+            .ok_or(SessionError::InvalidArgument { detail: "unknown injection".into() })
+    }
+
+    fn faults(&self, key: SessionKey) -> SessionResult<Vec<FaultInstance>> {
+        drop(self.check(key)?);
+        // No backend accepts fault injection yet, so none is active.
+        Ok(Vec::new())
+    }
+
+    fn pins(&self, _key: SessionKey, _ids: &[ChannelId]) -> SessionResult<Vec<PinState>> {
+        unsupported("pins", "pin state is not published by today's backends")
+    }
+
+    fn stop_points(&self, _key: SessionKey) -> SessionResult<Vec<StopPoint>> {
+        unsupported("stop_points", "stop points need the condition engine")
+    }
+
+    fn edit_stop_points(&self, _key: SessionKey, _edits: &[StopPointEdit]) -> SessionResult<Vec<StopPoint>> {
+        unsupported("edit_stop_points", "stop points need the condition engine")
+    }
+
+    fn cpu_state(&self, key: SessionKey, slot: &SlotId) -> SessionResult<CpuState> {
+        let text = self.inspect(key, slot, SlotOperation::Registers, "cpu_state", "regs".into())?;
+        let registers = text
+            .split(',')
+            .filter_map(|word| {
+                let (name, value) = word.split_once('=')?;
+                Some(Register { name: name.into(), bits: 32, value: value.parse().ok()? })
+            })
+            .collect();
+        let at = self.check(key)?.clock.committed;
+        return Ok(CpuState { at, registers, halted: false, instructions: None, fault: None, exceptions: Vec::new(), clocks_hz: Vec::new() });
+        #[allow(unreachable_code)]
+        unsupported("cpu_state", "processor inspection is not routed to the live owner yet")
+    }
+
+    fn read_memory(&self, key: SessionKey, slot: &SlotId, range: MemoryRange) -> SessionResult<Vec<u8>> {
+        if range.address.space != AddressSpace::Physical || range.address.value > u64::from(u32::MAX) || range.bytes.get() > 4096 {
+            return invalid("read at most 4096 bytes of the 32-bit physical space");
+        }
+        let query = format!("mem {} {}", range.address.value, range.bytes);
+        let text = self.inspect(key, slot, SlotOperation::ReadPhysicalMemory, "read_memory", query)?;
+        let digit = |b: u8| (b as char).to_digit(16).unwrap_or(0) as u8;
+        return Ok(text.as_bytes().chunks(2).map(|p| digit(p[0]) << 4 | digit(*p.last().unwrap_or(&b'0'))).collect());
+        #[allow(unreachable_code)]
+        unsupported("read_memory", "processor inspection is not routed to the live owner yet")
+    }
+
+    fn peripherals(&self, _key: SessionKey, _slot: &SlotId) -> SessionResult<Vec<PeripheralDescriptor>> {
+        unsupported("peripherals", "processor inspection is not routed to the live owner yet")
+    }
+
+    fn read_peripheral(&self, _key: SessionKey, _slot: &SlotId, _id: &str) -> SessionResult<PeripheralState> {
+        unsupported("read_peripheral", "processor inspection is not routed to the live owner yet")
+    }
+
+    fn disassemble(
+        &self,
+        _key: SessionKey,
+        _slot: &SlotId,
+        _at: Option<Address>,
+        _before: u32,
+        _count: NonZeroU32,
+    ) -> SessionResult<Vec<Instruction>> {
+        unsupported("disassemble", "no decoder is attached")
+    }
+
+    fn symbols(&self, _key: SessionKey, _slot: &SlotId, _query: SymbolQuery, _limit: NonZeroU32) -> SessionResult<Vec<Symbol>> {
+        unsupported("symbols", "no symbol tables are loaded")
+    }
+
+    fn snapshots(&self, _key: SessionKey) -> SessionResult<Vec<SnapshotInfo>> {
+        unsupported("snapshots", "no snapshot method yet")
+    }
+
+    fn save_snapshot(&self, _key: SessionKey, _request: SnapshotRequest) -> SessionResult<SnapshotInfo> {
+        unsupported("save_snapshot", "no snapshot method yet")
+    }
+
+    fn restore_snapshot(&self, _key: SessionKey, _id: SnapshotId) -> SessionResult<SessionInfo> {
+        unsupported("restore_snapshot", "no snapshot method yet")
+    }
+
+    fn delete_snapshot(&self, _key: SessionKey, _id: SnapshotId) -> SessionResult<()> {
+        unsupported("delete_snapshot", "no snapshot method yet")
+    }
+
+    fn record_header(&self, _key: SessionKey) -> SessionResult<RecordHeader> {
+        unsupported("record_header", "the run record and its input digests are not written yet")
+    }
+
+    fn export(&self, _key: SessionKey, _kind: ExportKind, _writer: &mut dyn Write) -> SessionResult<ExportReport> {
+        unsupported("export", "use events with a cursor; bounded exports are not written yet")
+    }
+}

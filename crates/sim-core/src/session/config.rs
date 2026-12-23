@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::{ChannelDescriptor, Pose, VirtualDuration, VirtualTime};
+use std::{collections::BTreeMap, num::NonZeroU64, path::PathBuf};
+
+/// Stable key in the selected robot model (for example `ap` or `mcu`).
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct SlotId(pub String);
+
+/// Functional role of an installed slot. A model designates its focus MCU.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SlotRole {
+    ApplicationProcessor,
+    Microcontroller,
+    Other,
+}
+
+/// Fully resolved local artifact selection. OEM alias resolution and builds
+/// happen in the caller's adapter, before submitting the configuration.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SlotImage {
+    Vendor { artifacts: ImageArtifacts },
+    Custom { artifacts: ImageArtifacts },
+    NativeLibrary { path: PathBuf, abi_version: u32 },
+    /// A CPU replacement using its board bus, distinct from aggregate SIL.
+    ProcessorLibrary { path: PathBuf, abi_version: u32 },
+}
+
+/// Emulated input with an explicit kind. A boot manifest names all assets and
+/// boot settings, including any external files to hash for replay.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ImageArtifacts {
+    Raw(PathBuf),
+    Elf(PathBuf),
+    IntelHex(PathBuf),
+    BootManifest(PathBuf),
+    /// Today's Linux boot set: a directory with `Image`, `diag.Image`,
+    /// `params`, `fex.bin`, `flat.cpio` and `app/start`, optionally booting
+    /// another raw kernel image with the same files.
+    BootDirectory {
+        root: PathBuf,
+        kernel: Option<PathBuf>,
+    },
+}
+
+/// Robot assets and backend-independent identity.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RobotModel {
+    pub id: String,
+    pub sdf: PathBuf,
+    /// Companion configuration; `None` while the SDF carries everything.
+    pub model_config: Option<PathBuf>,
+}
+
+/// Catalog entry for a model, including its active MCU and instrument wiring.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RobotDescriptor {
+    pub model: RobotModel,
+    pub slots: BTreeMap<SlotId, SlotRole>,
+    pub focus_mcu: Option<SlotId>,
+    pub channels: Vec<ChannelDescriptor>,
+    pub scenes: Vec<SceneConfig>,
+    pub signals: Vec<super::SignalDescriptor>,
+}
+
+/// Resolved scene asset and initial placement.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneConfig {
+    pub asset: PathBuf,
+    pub start: StartPose,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum StartPose {
+    Dock,
+    World(Pose),
+}
+
+/// Host pacing as a cap. Factor is thousandths of real time (1500 = 1.5×).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Pace {
+    RealTime,
+    Factor(NonZeroU64),
+    Maximum,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Coupling {
+    Serial,
+    Parallel,
+}
+
+/// Memory budget includes retained event payloads and indexing overhead.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RecordingConfig {
+    pub max_trace_bytes: NonZeroU64,
+    pub signal_interval: Option<VirtualDuration>,
+}
+
+/// All resolved choices used to build a session. The model selects hardware
+/// profiles; the contract does not expose backend IPC or library internals.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionConfig {
+    pub robot: RobotModel,
+    pub scene: SceneConfig,
+    pub slots: BTreeMap<SlotId, SlotImage>,
+    pub seed: u64,
+    pub pace: Pace,
+    pub coupling: Coupling,
+    pub recording: RecordingConfig,
+    /// End of the timeline. Execution stops there (state Stopped, reason
+    /// `End`) and no deadline may lie beyond it. Backends that fix their
+    /// horizon when they load need it to land a deadline exactly; `None`
+    /// leaves the timeline open.
+    pub end: Option<VirtualTime>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RunMode {
+    VendorEmulated,
+    CustomEmulated,
+    Native,
+    ProcessorGraph,
+}
+
+impl SessionConfig {
+    /// Classify the supported image combinations. The host still
+    /// validates slot completeness, formats, and actual backend availability.
+    pub fn mode(&self) -> Option<RunMode> {
+        classify_images(self.slots.values())
+    }
+}
+
+fn classify_images<'a>(images: impl IntoIterator<Item = &'a SlotImage>) -> Option<RunMode> {
+    let mut processor = false;
+    let mut native = false;
+    let mut vendor = false;
+    let mut custom = false;
+    for image in images {
+        match image {
+            SlotImage::NativeLibrary { .. } => native = true,
+            SlotImage::ProcessorLibrary { .. } => processor = true,
+            SlotImage::Vendor { .. } => vendor = true,
+            SlotImage::Custom { .. } => custom = true,
+        }
+    }
+    if processor { return (!native).then_some(RunMode::ProcessorGraph); }
+    match (native, vendor, custom) {
+        (true, false, false) => Some(RunMode::Native),
+        (false, _, true) => Some(RunMode::CustomEmulated),
+        (false, true, false) => Some(RunMode::VendorEmulated),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vendor_and_own_images_share_emulated_mode_family() {
+        let vendor = SlotImage::Vendor {
+            artifacts: ImageArtifacts::Raw("oem.bin".into()),
+        };
+        let custom = SlotImage::Custom {
+            artifacts: ImageArtifacts::Elf("own.elf".into()),
+        };
+        let native = SlotImage::NativeLibrary {
+            path: "control.dylib".into(),
+            abi_version: 1,
+        };
+        assert_eq!(classify_images([&vendor]), Some(RunMode::VendorEmulated));
+        assert_eq!(
+            classify_images([&vendor, &custom]),
+            Some(RunMode::CustomEmulated)
+        );
+        assert_eq!(classify_images([&native]), Some(RunMode::Native));
+        assert_eq!(classify_images([&custom, &native]), None);
+        assert_eq!(classify_images([]), None);
+    }
+}

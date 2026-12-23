@@ -1,0 +1,532 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Optional wheel-scale relief, and floor regions with a surface of their
+//! own (their friction, see `ground`). SI units in the same frame as the
+//! lidar grid. See `docs/surface.md`.
+use std::{f64::consts::TAU, path::Path};
+
+/// Distance from the robot within which the floor colliders track the upper
+/// bound of the relief, m. See [`Surface::envelope`].
+pub const ENVELOPE_RADIUS: f64 = 0.20;
+/// Least vertical component of a floor face that the relief applies to:
+/// within about 2.6° of level.
+pub const LEVEL: f64 = 0.999;
+
+struct Tile {
+    origin: [f64; 2],
+    dx: f64,
+    dy: f64,
+    stagger: f64,
+    depth: f64,
+    span: f64,
+}
+
+impl Tile {
+    fn depression(&self, x: f64, y: f64) -> f64 {
+        // Effective tread response across a joint, including the contact patch.
+        let seam = |v: f64, p: f64| {
+            let d = (v - p * (v / p).round()).abs();
+            if d >= self.span / 2. {
+                0.
+            } else {
+                0.5 + 0.5 * (TAU * d / self.span).cos()
+            }
+        };
+        let row = (y - self.origin[1]) / self.dy;
+        let shift = row.floor().rem_euclid(2.) * self.dx * self.stagger;
+        let a = seam(x - self.origin[0] - shift, self.dx);
+        let b = seam(y - self.origin[1], self.dy);
+        self.depth * (a + b - a * b)
+    }
+}
+
+struct Rug {
+    origin: [f64; 2],
+    width: f64,
+    height: f64,
+    rise: f64,
+    edge: f64,
+    texture: f64,
+}
+impl Rug {
+    fn inside(&self, x: f64, y: f64) -> f64 {
+        let u = x - self.origin[0];
+        let v = y - self.origin[1];
+        u.min(v).min(self.width - u).min(self.height - v)
+    }
+    fn height(&self, x: f64, y: f64) -> f64 {
+        let t = (self.inside(x, y) / self.edge).clamp(0., 1.);
+        // Spatial wavelengths, independent of clock, seed and travel direction.
+        let pile = ((TAU * (11. * x + 7. * y)).sin()
+            + 0.6 * (TAU * (5. * x - 16. * y)).sin()
+            + 0.4 * (TAU * (21. * x + 13. * y)).sin())
+            / 2.;
+        t * t * (3. - 2. * t) * (self.rise + self.texture * pile)
+    }
+}
+
+struct Platform {
+    min: [f64; 2],
+    max: [f64; 2],
+    rise: f64,
+}
+
+/// How far outside its outline a floor triangle's corner may lie and still
+/// belong to a [`Region`], m: the outline drawn on a slab's edge takes the
+/// slab's risers.
+pub const REGION_TOLERANCE: f64 = 0.001;
+
+/// A region of the floor with a surface of its own: the name of an entry
+/// of the robot model's `sim:floor_friction` table, and its outline in
+/// plan, map metres (a rectangle is stored as its four corners). See
+/// `ground` for the triangles it takes and `docs/surface.md`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Region {
+    pub surface: String,
+    pub outline: Vec<[f64; 2]>,
+}
+
+impl Region {
+    /// Whether the plan point `p` lies inside the outline or within
+    /// `tolerance` of its boundary.
+    pub fn covers(&self, p: [f64; 2], tolerance: f64) -> bool {
+        let n = self.outline.len();
+        let mut inside = false;
+        for i in 0..n {
+            let (a, b) = (self.outline[i], self.outline[(i + 1) % n]);
+            // Crossings of a ray towards +X.
+            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                inside = !inside;
+            }
+            // Distance to the edge a-b.
+            let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+            let t = (((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
+            if (a[0] + t * ex - p[0]).hypot(a[1] + t * ey - p[1]) <= tolerance {
+                return true;
+            }
+        }
+        inside
+    }
+
+    fn parse(n: roxmltree::Node, finite: impl Fn(&str) -> Result<f64, String>) -> Result<Self, String> {
+        let surface = n.attribute("surface").filter(|s| !s.trim().is_empty()).ok_or("region needs a surface name")?;
+        let outline: Vec<[f64; 2]> = match n.attribute("polygon") {
+            Some(text) => {
+                let p = text.split_whitespace().map(&finite).collect::<Result<Vec<_>, _>>()?;
+                if p.len() < 6 || p.len() % 2 != 0 {
+                    return Err("region polygon needs at least three x y pairs".into());
+                }
+                p.chunks(2).map(|c| [c[0], c[1]]).collect()
+            }
+            None => {
+                let get = |k: &str| finite(n.attribute(k).ok_or_else(|| format!("region needs a polygon or {k}"))?);
+                let [x, y, w, h] = [get("x")?, get("y")?, get("width")?, get("height")?];
+                if w <= 0. || h <= 0. {
+                    return Err("region needs a positive width and height".into());
+                }
+                vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+            }
+        };
+        let area: f64 = (0..outline.len())
+            .map(|i| {
+                let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum();
+        if area == 0. {
+            return Err("region outline encloses no area".into());
+        }
+        Ok(Self { surface: surface.trim().to_string(), outline })
+    }
+}
+
+pub struct Surface {
+    platforms: Vec<Platform>,
+    start: [f64; 3],
+    sin: f64,
+    cos: f64,
+    grid: Vec<u8>,
+    width: usize,
+    cell: f64,
+    tiles: [Option<Tile>; 10],
+    // Each plane is zero on one side of the convex perimeter and -drop at the drain.
+    planes: Vec<[f64; 3]>,
+    /// Bounding box of the drain perimeter, map frame.
+    drain_bounds: Option<[[f64; 2]; 2]>,
+    rug: Option<Rug>,
+    pub thresholds: Vec<(crate::dynamics::Block, f64, bool)>,
+    pub fixtures: Vec<crate::dynamics::Block>,
+    /// Floor regions with a surface of their own, in file order. They are
+    /// not relief: `ground` takes them out of the surface.
+    pub regions: Vec<Region>,
+}
+
+impl Surface {
+    /// Read a surface file for this grid, the world origin at the map pose
+    /// `start`.
+    pub fn load(
+        path: &Path,
+        w: usize,
+        h: usize,
+        cell: f64,
+        grid: &str,
+        start: [f64; 3],
+    ) -> Result<Self, String> {
+        let xml = std::fs::read_to_string(path).map_err(|e| format!("surface {}: {e}", path.display()))?;
+        Self::parse(&xml, w, h, cell, grid, start).map_err(|e| format!("surface {}: {e}", path.display()))
+    }
+
+    /// Map-space extents of the platform solids, for furniture placement.
+    pub(crate) fn platform_bounds(&self) -> impl Iterator<Item = ([f64; 2], [f64; 2], f64)> + '_ {
+        self.platforms.iter().map(|p| (p.min, p.max, p.rise))
+    }
+
+    /// Whether the file brings anything besides floor regions: relief of
+    /// the floor (tiles, drain, rug) or solids (platforms, thresholds,
+    /// skirting).
+    pub fn has_relief(&self) -> bool {
+        self.tiles.iter().any(Option::is_some)
+            || !self.planes.is_empty()
+            || self.rug.is_some()
+            || !self.platforms.is_empty()
+            || !self.thresholds.is_empty()
+            || !self.fixtures.is_empty()
+    }
+
+    /// The elements present that are contact geometry of their own rather
+    /// than relief of the floor beneath: platforms, thresholds and skirting.
+    pub fn solids(&self) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        if !self.platforms.is_empty() {
+            names.push("platform");
+        }
+        if !self.thresholds.is_empty() {
+            names.push("threshold");
+        }
+        if !self.fixtures.is_empty() {
+            names.push("skirting");
+        }
+        names
+    }
+
+    /// Map-frame rectangles `[[x0, y0], [x1, y1]]`, each named, outside
+    /// which [`Self::envelope`] is zero for a robot centre farther than
+    /// `reach` from them: the rug and the drain perimeter, grown by
+    /// [`ENVELOPE_RADIUS`] and `reach`. Platforms are left out. Tiles only
+    /// lower the floor and never move the envelope.
+    pub fn shift_regions(&self, reach: f64) -> Vec<(&'static str, [[f64; 2]; 2])> {
+        let grow = ENVELOPE_RADIUS + reach;
+        let mut out = Vec::new();
+        if let Some(rug) = &self.rug {
+            let [x, y] = rug.origin;
+            out.push(("rug", [[x - grow, y - grow], [x + rug.width + grow, y + rug.height + grow]]));
+        }
+        if let Some(bounds) = &self.drain_bounds {
+            let [[x0, y0], [x1, y1]] = *bounds;
+            out.push(("drain", [[x0 - grow, y0 - grow], [x1 + grow, y1 + grow]]));
+        }
+        out
+    }
+
+    pub fn parse(
+        xml: &str,
+        w: usize,
+        h: usize,
+        cell: f64,
+        grid: &str,
+        start: [f64; 3],
+    ) -> Result<Self, String> {
+        let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
+        let root = doc.root_element();
+        let finite = |s: &str| {
+            s.parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| format!("invalid surface number {s}"))
+        };
+        let num = |n: roxmltree::Node, key: &str| {
+            finite(n.attribute(key).ok_or_else(|| format!("missing {key}"))?)
+        };
+        if !root.has_tag_name("surface")
+            || num(root, "width")? != w as f64
+            || num(root, "height")? != h as f64
+            || num(root, "cell")? != cell
+        {
+            return Err("surface does not match lidar grid".into());
+        }
+        let (sin, cos) = start[2].sin_cos();
+        let mut s = Self {
+            start,
+            sin,
+            cos,
+            grid: grid.as_bytes().to_vec(),
+            width: w,
+            cell,
+            tiles: Default::default(),
+            planes: vec![],
+            drain_bounds: None,
+            rug: None,
+            platforms: vec![],
+            thresholds: vec![],
+            fixtures: vec![],
+            regions: vec![],
+        };
+        for n in root.children().filter(|n| n.is_element()) {
+            if n.has_tag_name("region") {
+                s.regions.push(Region::parse(n, finite)?);
+                continue;
+            }
+            let a = |k| num(n, k);
+            let pos = |k| {
+                a(k).and_then(|v| {
+                    if v > 0. {
+                        Ok(v)
+                    } else {
+                        Err(format!("nonpositive {k}"))
+                    }
+                })
+            };
+            let origin = [a("x")?, a("y")?];
+            match n.tag_name().name() {
+                "platform" => s.platforms.push(Platform {
+                    min: origin,
+                    max: [origin[0] + pos("width")?, origin[1] + pos("height")?],
+                    rise: pos("rise")?,
+                }),
+                "skirting" | "threshold" => {
+                    // Low solid strips, specified by their centreline endpoints.
+                    // Keep the scanner grid unchanged at the LDS plane.
+                    let dx = a("x2")? - origin[0];
+                    let dy = a("y2")? - origin[1];
+                    let len = dx.hypot(dy);
+                    let height = pos("height")?;
+                    if len == 0. {
+                        return Err("zero length strip".into());
+                    }
+                    let x = origin[0] + dx / 2. - start[0];
+                    let y = origin[1] + dy / 2. - start[1];
+                    let strip = crate::dynamics::Block {
+                        center: [cos * x + sin * y, cos * y - sin * x, height / 2.],
+                        half: [len / 2., pos("width")? / 2., height / 2.],
+                        yaw: dy.atan2(dx) - start[2],
+                        friction: pos("friction")?,
+                    };
+                    if n.has_tag_name("threshold") {
+                        let run = pos("bevel")?;
+                        if run >= strip.half[1] {
+                            return Err("threshold needs a flat crown".into());
+                        }
+                        let right = match n.attribute("high") {
+                            Some("right") => true,
+                            None => false,
+                            _ => return Err("orient strip with high side on right".into()),
+                        };
+                        s.thresholds.push((strip, run, right));
+                    } else {
+                        s.fixtures.push(strip);
+                    }
+                }
+                "tiles" => {
+                    for zone in n.attribute("zones").ok_or("missing zones")?.bytes() {
+                        if !(b'A'..=b'J').contains(&zone) {
+                            return Err("unknown tile zone".into());
+                        }
+                        s.tiles[(zone - b'A') as usize] = Some(Tile {
+                            origin,
+                            dx: pos("dx")?,
+                            dy: pos("dy")?,
+                            depth: pos("depth")?,
+                            span: pos("span")?,
+                            stagger: a("stagger")?,
+                        });
+                    }
+                }
+                "rug" => {
+                    s.rug = Some(Rug {
+                        origin,
+                        width: pos("width")?,
+                        height: pos("height")?,
+                        rise: pos("rise")?,
+                        edge: pos("edge")?,
+                        texture: a("texture")?,
+                    })
+                }
+                "drain" => {
+                    let p = n
+                        .attribute("polygon")
+                        .ok_or("missing perimeter")?
+                        .split_whitespace()
+                        .map(finite)
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if p.len() < 6 || p.len() % 2 != 0 || !s.planes.is_empty() {
+                        return Err("expected one polygon".into());
+                    }
+                    let (xs, ys) = (p.iter().step_by(2), p.iter().skip(1).step_by(2));
+                    s.drain_bounds = Some([
+                        [xs.clone().copied().fold(f64::INFINITY, f64::min), ys.clone().copied().fold(f64::INFINITY, f64::min)],
+                        [xs.copied().fold(f64::NEG_INFINITY, f64::max), ys.copied().fold(f64::NEG_INFINITY, f64::max)],
+                    ]);
+                    for i in (0..p.len()).step_by(2) {
+                        let nx = p[(i + 3) % p.len()] - p[i + 1];
+                        let ny = p[i] - p[(i + 2) % p.len()];
+                        let c = nx * p[i] + ny * p[i + 1];
+                        let d = c - nx * origin[0] - ny * origin[1];
+                        if d <= 0. {
+                            return Err("expected CCW polygon around drain".into());
+                        }
+                        let scale = pos("drop")? / d;
+                        s.planes.push([nx * scale, ny * scale, -c * scale]);
+                    }
+                }
+                _ => return Err("unknown surface element".into()),
+            }
+        }
+        // Seat the trim on its own finished floor, independent of XML order.
+        for i in 0..s.fixtures.len() {
+            let [u, v, _] = s.fixtures[i].center;
+            let (x, y) = s.map(u, v);
+            s.fixtures[i].center[2] += s.level(x, y, 0.);
+        }
+        Ok(s)
+    }
+
+    fn map(&self, u: f64, v: f64) -> (f64, f64) {
+        (
+            self.start[0] + self.cos * u - self.sin * v,
+            self.start[1] + self.sin * u + self.cos * v,
+        )
+    }
+    fn level(&self, x: f64, y: f64, r: f64) -> f64 {
+        self.platforms
+            .iter()
+            .filter(|p| {
+                x + r >= p.min[0] && y + r >= p.min[1] && x - r <= p.max[0] && y - r <= p.max[1]
+            })
+            .map(|p| p.rise)
+            .fold(0., f64::max)
+    }
+
+    fn grade(&self, x: f64, y: f64, radius: f64) -> [f64; 3] {
+        let mut top = [f64::NEG_INFINITY, 0., 0.];
+        for &[a, b, c] in &self.planes {
+            let z = a * x + b * y + c + radius * a.hypot(b);
+            if z > top[0] {
+                top = [z, a, b]
+            }
+        }
+        if top[0] >= 0. || self.planes.is_empty() {
+            [0.; 3]
+        } else {
+            top
+        }
+    }
+
+    // Broad phase only: upper envelope within the shell footprint. The actual
+    // support height is evaluated separately at each solver contact.
+    pub fn envelope(&self, u: f64, v: f64) -> f64 {
+        let (x, y) = self.map(u, v);
+        let r = ENVELOPE_RADIUS;
+        let level = self.level(x, y, r);
+        if let Some(rug) = &self.rug {
+            if rug.inside(x, y) >= -r {
+                return level + rug.rise + rug.texture.abs();
+            }
+        }
+        level + self.grade(x, y, r)[0]
+    }
+
+    pub fn profile(&self, u: f64, v: f64) -> [f64; 3] {
+        let (x, y) = self.map(u, v);
+        let [mut z, a, b] = self.grade(x, y, 0.);
+        z += self.level(x, y, 0.);
+        let i = (x / self.cell).floor() as usize;
+        let j = (y / self.cell).floor() as usize;
+        if x >= 0. && y >= 0. && i < self.width && j < self.grid.len() / self.width {
+            let zone = self.grid[j * self.width + i];
+            if let Some(Some(t)) = self.tiles.get(zone.wrapping_sub(b'A') as usize) {
+                z -= t.depression(x, y)
+            }
+        }
+        if let Some(rug) = &self.rug {
+            z += rug.height(x, y)
+        }
+        // Only the macroscopic grade tilts the normal. Tread-filtered relief
+        // changes compression, without a rigid lip catching a wheel.
+        [z, self.cos * a + self.sin * b, -self.sin * a + self.cos * b]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn surface_grade_and_tile_phase_follow_the_rotated_map() {
+        let s = Surface::parse(
+            r#"<surface width="4" height="4" cell="1">
+          <tiles zones="A" x="0" y="0" dx="1" dy="1" stagger=".5" depth=".00006" span=".018"/>
+          <drain x="2" y="2" drop=".030" polygon="1 1 3 1 3 3 1 3"/>
+        </surface>"#,
+            4,
+            4,
+            1.,
+            "AAAABBBBBBBBBBBB",
+            [2., 2., TAU / 4.],
+        )
+        .unwrap();
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-10, "{a} vs {b}");
+        close(s.profile(0., 0.)[0], -0.030);
+        close(s.profile(0.5, 0.)[0], -0.015);
+        close(s.profile(0.5, 0.)[1], 0.030);
+        close(s.profile(1., 0.)[0], 0.);
+        close(s.profile(-1.5, 0.)[0], -0.00006);
+        close(s.profile(-1.5, 0.01)[0], 0.);
+        close(s.profile(1.5, 0.)[0], 0.);
+    }
+}
+#[cfg(test)]
+mod contact_tests {
+    use super::*;
+    #[test]
+    fn surface_stagger_and_rug_are_fixed_in_space() {
+        let s = Surface::parse(
+            r#"<surface width="2" height="2" cell="1">
+          <tiles zones="A" x="0" y="0" dx=".4" dy=".2" stagger=".5" depth=".00006" span=".018"/>
+          <rug x=".5" y="1" width="1" height=".8" rise=".007" edge=".025" texture=".0014"/>
+        </surface>"#,
+            2,
+            2,
+            1.,
+            "AABB",
+            [0.; 3],
+        )
+        .unwrap();
+        assert_eq!(s.profile(0.4, 0.1)[0], -0.00006);
+        assert_eq!(s.profile(0.4, 0.3)[0], 0.);
+        assert_eq!(s.profile(0.6, 0.3)[0], -0.00006);
+        assert_eq!(s.profile(0.5, 1.4)[0], 0.);
+        let z = s.profile(0.9, 1.4)[0];
+        assert!((0.0056..=0.0084).contains(&z));
+        assert_ne!(s.profile(0.91, 1.4)[0], z);
+        assert_eq!(s.profile(0.9, 1.4)[0], z);
+    }
+}
+
+#[cfg(test)]
+mod platform_tests {
+    use super::*;
+    #[test]
+    fn raised_floor_supports_both_rooms_trim_and_rug() {
+        let xml = r#"<surface width="4" height="1" cell="1">
+            <skirting x="1.2" y="0" x2="2.8" y2="0" width=".012" height=".06" friction=".4"/>
+            <rug x="2.2" y=".1" width=".6" height=".8" rise=".007" edge=".02" texture="0"/>
+            <platform x="1" y="0" width="3" height="1" rise=".01"/>
+        </surface>"#;
+        let s = Surface::parse(xml, 4, 1, 1., "CBDD", [0.; 3]).unwrap();
+        assert_eq!(s.profile(0.9, 0.5)[0], 0.);
+        for x in [1.1, 1.99, 2.01, 3.8] {
+            assert_eq!(s.profile(x, 0.5)[0], 0.010)
+        }
+        assert_eq!(s.profile(2.5, 0.5)[0], 0.017);
+        assert_eq!(s.envelope(2.5, 0.5), 0.017);
+        assert_eq!(s.fixtures[0].center[2], 0.040);
+    }
+}

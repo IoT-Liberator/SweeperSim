@@ -1,0 +1,46 @@
+[package]
+name = "sim-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Synchronous Rust emulation engine for the robot processors and sensors"
+
+[[bin]]
+name = "s50"
+path = "src/main.rs"
+
+# Headless runner on the Session contract.
+[[bin]]
+name = "sweepersim"
+path = "src/sweepersim/main.rs"
+
+[lib]
+name = "s50_runtime"
+crate-type = ["cdylib", "rlib"]
+test = false
+doctest = false
+
+[dependencies]
+serde_json = { version = "1.0.157", optional = true }
+r16-soc = { path = "../r16-soc" }
+s50-stm32 = { package = "cortexsim-core", path = "../cortexsim-core" }
+s50-protocol = { path = "../protocol" }
+sim-ipc-proto = { path = "../sim-ipc-proto" }
+roxmltree = "0.14"
+rapier3d-f64 = "0.36.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+libloading = "0.8"
+
+[dev-dependencies]
+# Built before the integration tests, which load its dynamic library.
+native-firmware-example = { path = "../../examples/native-firmware" }
+
+[[bin]]
+name = "slam-replay"
+path = "src/bin/slam-replay.rs"
+
+[features]
+mcp = ["dep:serde_json"]

@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `sweepersim run`: one independent session through the Session contract,
+//! from creation to destruction, with its events written as they publish.
+
+use super::options::{Origin, RunSpec};
+use super::{exit, Exit};
+use s50_runtime::host::{json, native_model, robot_model, select_robot, CreateOptions, EngineHost, HostSettings};
+use s50_runtime::session::*;
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{self, BufWriter, Write},
+    num::{NonZeroU64, NonZeroUsize},
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+const DEFAULT_TRACE_BYTES: u64 = 256 << 20;
+const POLL: Duration = Duration::from_millis(2);
+
+fn config_error(message: impl std::fmt::Display) -> Exit {
+    exit(2, format!("configuration error: {message}"))
+}
+
+/// Errors of `create` and admission: the caller's configuration or the
+/// backend's capabilities, not the run.
+fn admission(error: SessionError) -> Exit {
+    match error {
+        SessionError::BackendFailure { .. } => exit(3, format!("run failure: {error}")),
+        _ => config_error(error),
+    }
+}
+
+pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
+    let scene = spec.scene.clone().ok_or_else(|| config_error("--scene FILE is required"))?;
+    let mut slots = BTreeMap::new();
+    let native = spec.mcu_library.is_some() || spec.navigation_library.is_some();
+    let emulated = spec.ap_node.is_some() || spec.mcu_node.is_some() || spec.root.is_some() || spec.firmware.is_some() || spec.linux_image.is_some();
+    match (native, emulated) {
+        (true, true) => return Err(config_error("choose native libraries or emulated images, not both (processor nodes use the board path)")),
+        (false, false) => {
+            return Err(config_error(
+                "no processors: give native controller libraries, or --root and --firmware",
+            ))
+        }
+        (true, false) => {
+            let ap = spec.navigation_library.clone().ok_or_else(|| config_error("--navigation-library FILE is required"))?;
+            if let Some(mcu) = spec.mcu_library.clone() {
+                slots.insert(SlotId("mcu".into()), SlotImage::NativeLibrary { path: mcu, abi_version: 1 });
+            }
+            slots.insert(SlotId("ap".into()), SlotImage::NativeLibrary { path: ap, abi_version: 1 });
+        }
+        (false, true) => {
+            let node = |path| SlotImage::ProcessorLibrary { path, abi_version: 1 };
+            let ap = match (&spec.ap_node, &spec.root) {
+                (Some(path), None) if spec.linux_image.is_none() => node(path.clone()),
+                (Some(_), _) => return Err(config_error("choose --ap-node or a boot directory")),
+                (None, Some((root, origin))) => {
+                    let kernel = spec.linux_image.clone();
+                    let artifacts = ImageArtifacts::BootDirectory { root: root.clone(), kernel: kernel.clone() };
+                    match (origin, kernel) {
+                        (Origin::Vendor, None) => SlotImage::Vendor { artifacts },
+                        _ => SlotImage::Custom { artifacts },
+                    }
+                }
+                (None, None) => return Err(config_error("--root DIR or --ap-node FILE is required")),
+            };
+            let mcu = match (&spec.mcu_node, &spec.firmware) {
+                (Some(path), None) => node(path.clone()),
+                (Some(_), Some(_)) => return Err(config_error("choose --mcu-node or an MCU flash image")),
+                (None, Some((path, origin))) => {
+                    let artifacts = ImageArtifacts::Raw(path.clone());
+                    match origin {
+                        Origin::Vendor => SlotImage::Vendor { artifacts },
+                        Origin::Custom => SlotImage::Custom { artifacts },
+                    }
+                }
+                (None, None) => return Err(config_error("--firmware FILE or --mcu-node FILE is required")),
+            };
+            slots.insert(SlotId("ap".into()), ap);
+            slots.insert(SlotId("mcu".into()), mcu);
+        }
+    }
+    let robot = match &spec.robot {
+        value if native => native_model(value.as_deref()).map_err(config_error)?,
+        Some(value) => select_robot(value).map_err(config_error)?,
+        None => robot_model(),
+    };
+    let start = match spec.start {
+        None => StartPose::Dock,
+        Some([x, y, yaw]) => StartPose::World(Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] }),
+    };
+    let trace_bytes = spec.max_trace_bytes.unwrap_or(DEFAULT_TRACE_BYTES);
+    Ok(SessionConfig {
+        robot,
+        scene: SceneConfig { asset: scene, start },
+        slots,
+        seed: spec.seed,
+        pace: spec.pace.unwrap_or(Pace::Maximum),
+        coupling: if spec.serial { Coupling::Serial } else { Coupling::Parallel },
+        recording: RecordingConfig {
+            max_trace_bytes: NonZeroU64::new(trace_bytes).ok_or_else(|| config_error("max_trace_bytes must be positive"))?,
+            signal_interval: spec.sample_interval,
+        },
+        end: match spec.duration {
+            Some(VirtualDuration(0)) => return Err(config_error("--for must be positive")),
+            Some(duration) => Some(VirtualTime(duration.0)),
+            None => None,
+        },
+    })
+}
+
+fn create_file(path: &PathBuf) -> Result<BufWriter<File>, Exit> {
+    File::create(path)
+        .map(BufWriter::new)
+        .map_err(|e| config_error(format!("{}: {e}", path.display())))
+}
+
+struct Output {
+    out: Box<dyn Write>,
+    cursor: Option<Cursor>,
+    written: u64,
+    skipped: u64,
+}
+
+impl Output {
+    fn line(&mut self, text: &str) -> Result<(), Exit> {
+        writeln!(self.out, "{text}").map_err(|e| exit(3, format!("run failure: writing events: {e}")))
+    }
+
+    /// Write every event published since the last call.
+    fn drain(&mut self, session: &dyn Session, key: SessionKey) -> Result<(), Exit> {
+        loop {
+            let query = EventQuery {
+                since: self.cursor,
+                from: None,
+                before: None,
+                around: None,
+                filter: EventFilter::default(),
+                limit: NonZeroUsize::new(4096).unwrap(),
+                max_bytes: NonZeroUsize::new(64 << 20).unwrap(),
+            };
+            let page = session.events(key, query).map_err(|e| exit(3, format!("run failure: reading events: {e}")))?;
+            self.skipped += page.skipped;
+            for entry in &page.items {
+                self.line(&json::event(entry))?;
+                self.written += 1;
+            }
+            self.cursor = Some(page.next);
+            if !page.more {
+                return Ok(());
+            }
+        }
+    }
+}
+
+fn stop_summary(report: &StopReport) -> String {
+    let seconds = report.clock.committed.0 as f64 / 1e9;
+    format!("{} at {seconds:.3} s", json::stop_reason(&report.reason))
+}
+
+pub fn run(spec: RunSpec) -> Exit {
+    match run_inner(spec) {
+        Ok(code) | Err(code) => code,
+    }
+}
+
+fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
+    let config = session_config(&spec)?;
+    let out: Box<dyn Write> = match spec.output.as_ref().filter(|p| p.as_os_str() != "-") {
+        Some(path) => Box::new(create_file(path)?),
+        None => Box::new(BufWriter::new(io::stdout())),
+    };
+    let legacy = match &spec.legacy_text {
+        Some(path) => Some(Box::new(create_file(path)?) as Box<dyn Write + Send>),
+        None => None,
+    };
+    let host = EngineHost::new(HostSettings {
+        unicorn_library: spec.unicorn_library.clone(),
+        shim_dir: spec.shim_dir.clone(),
+        unicorn_worker: spec.unicorn_worker.clone(),
+    });
+    let end = config.end;
+    let link = spec.link_config().map_err(config_error)?;
+    let record = spec.recording().map_err(config_error)?;
+    if let Some(dir) = &spec.storage {
+        std::fs::create_dir_all(dir).map_err(|e| config_error(format!("{}: {e}", dir.display())))?;
+    }
+    let session: Arc<dyn Session> = host
+        .create_with(SessionRole::Independent, CreateSession::Config(config.clone()), CreateOptions {
+            legacy_text: legacy, ap_speed: spec.ap_speed, map_saving: spec.map_saving,
+            magnetic_field_ut: spec.magnetic_field_ut,
+            battery_soc: None,
+            board_access: false,
+            link,
+            record,
+            strict: spec.strict,
+            storage: spec.storage.clone(),
+        })
+        .map_err(admission)?;
+    let info = session.info().map_err(admission)?;
+    let key = info.key;
+    let mut output = Output { out, cursor: None, written: 0, skipped: 0 };
+    let header = json::Object::new()
+        .str("record", "session")
+        .int("id", key.id.serial())
+        .int("generation", key.generation.0)
+        .str("mode", json::mode(info.mode))
+        .str("robot", &config.robot.id)
+        .str("scene", &config.scene.asset.to_string_lossy())
+        .opt("end_ns", end.map(|t| t.0.to_string()))
+        .raw("pace", &json::pace(config.pace))
+        .str("coupling", if config.coupling == Coupling::Serial { "serial" } else { "parallel" })
+        .int("seed", config.seed)
+        .raw("capabilities", &json::capabilities(&info.capabilities))
+        .finish();
+    output.line(&header)?;
+
+    let result = drive(&spec, session.as_ref(), key, end, &mut output);
+    // Whatever happened, publish what was recorded and close the session.
+    let drained = output.drain(session.as_ref(), key);
+    let final_info = session.info().ok();
+    let whole = session.metrics(key, MetricsQuery::Run).ok();
+    let last = session.metrics(key, MetricsQuery::Latest).ok();
+    let _ = host.destroy(key);
+    let (code, message, report) = match (result, drained) {
+        (Err(exit), _) | (Ok(_), Err(exit)) => (exit.code, exit.message, None),
+        (Ok(report), Ok(())) => classify(&report, end, output.skipped),
+    };
+    let wall = whole.as_ref().map_or(0.0, |m| m.wall_ns as f64 / 1e9);
+    let virtual_s = final_info.as_ref().map_or(0.0, |i| i.clock.committed.0 as f64 / 1e9);
+    let ratio = whole.as_ref().and_then(|m| m.real_time_ratio);
+    let summary = json::Object::new()
+        .str("record", "summary")
+        .int("id", key.id.serial())
+        .str("state", final_info.as_ref().map_or("unknown", |i| json::state(i.state)))
+        .opt("stop", report.as_ref().map(json::stop))
+        .num("virtual_s", virtual_s)
+        .num("wall_s", wall)
+        .opt("real_time_ratio", ratio.map(json::number))
+        .opt("run", whole.as_ref().map(json::metrics))
+        .opt("last_interval", last.as_ref().map(json::metrics))
+        .int("events_written", output.written)
+        .int("events_skipped", output.skipped)
+        .int("exit_code", code)
+        .str("exit", &message)
+        .finish();
+    let _ = output.line(&summary);
+    let _ = output.out.flush();
+    let rate = ratio.map_or("n/a".into(), |r| format!("{r:.2}x"));
+    eprintln!(
+        "sweepersim: {} session {}: {}; {virtual_s:.3} s virtual in {wall:.3} s wall ({rate}); {} events; exit {code}: {message}",
+        final_info.as_ref().map_or("?", |i| json::mode(i.mode)),
+        key.id.serial(),
+        report.as_ref().map_or_else(|| "no stop report".into(), stop_summary),
+        output.written,
+    );
+    Ok(Exit { code, message })
+}
+
+fn classify(report: &StopReport, end: Option<VirtualTime>, skipped: u64) -> (i32, String, Option<StopReport>) {
+    let reached = matches!(report.reason, StopReason::End | StopReason::Deadline)
+        && end.is_none_or(|end| report.clock.committed >= end);
+    let (code, message) = match &report.reason {
+        StopReason::Failed(error) => (3, format!("run failure: {error}")),
+        _ if skipped > 0 => (3, format!("run failure: {skipped} events were evicted before they were written")),
+        _ if reached => (0, "success".into()),
+        reason => (1, format!("deadline not reached: {}", json::stop_reason(reason))),
+    };
+    (code, message, Some(report.clone()))
+}
+
+/// Start, run to the deadline, and return the final stop report.
+fn drive(
+    spec: &RunSpec,
+    session: &dyn Session,
+    key: SessionKey,
+    end: Option<VirtualTime>,
+    output: &mut Output,
+) -> Result<StopReport, Exit> {
+    if spec.trace {
+        let trace = TraceConfig { filter: EventFilter::default(), enabled: true };
+        session.configure_trace(key, trace).map_err(admission)?;
+    }
+    let press = spec.press_start_at.map(|at| {
+        let hold = spec.press_hold.unwrap_or(VirtualDuration(250_000_000));
+        Injection { when: Landing::At(at), input: Input::Button { id: "start".into(), hold } }
+    });
+    let mut pending_press = None;
+    if let Some(press) = press.clone() {
+        pending_press = Some(session.inject(key, press).map_err(admission)?);
+    }
+    let started = session.start(key).map_err(|e| exit(3, format!("run failure: the backend did not load: {e}")))?;
+    debug_assert_eq!(started.state, SessionState::Paused);
+    let request = RunUntil { deadline: end, ..RunUntil::default() };
+    let mut ticket = session.run_until(key, request.clone()).map_err(admission)?;
+    let began = Instant::now();
+    let mut paused_once = false;
+    loop {
+        output.drain(session, key)?;
+        let progress = session.poll_run(ticket).map_err(|e| exit(3, format!("run failure: {e}")))?;
+        let clock = match progress {
+            RunProgress::Complete(report) => {
+                if let Some(ticket) = pending_press {
+                    let status = session.poll_injection(ticket).map_err(admission)?;
+                    if let InjectionStatus::Rejected(error) = status {
+                        return Err(config_error(format!("the Start/Clean press was rejected: {error}")));
+                    }
+                }
+                return Ok(report);
+            }
+            RunProgress::Running(clock) => clock,
+        };
+        if spec.wall_limit.is_some_and(|limit| began.elapsed() >= limit) {
+            let report = session.pause(key, PauseCause::WallLimit).map_err(|e| exit(3, format!("run failure: {e}")))?;
+            return Ok(report);
+        }
+        // Diagnostic: pause once at a virtual time, hold, and carry on. The
+        // run's results must not change.
+        if let (Some(at), false) = (spec.pause_at, paused_once) {
+            if clock.committed >= at {
+                paused_once = true;
+                let report = session.pause(key, PauseCause::Requested).map_err(|e| exit(3, format!("run failure: {e}")))?;
+                if !matches!(report.reason, StopReason::Paused(_)) {
+                    return Ok(report);
+                }
+                eprintln!("sweepersim: paused at {:.3} s virtual (lower bound), holding", report.clock.committed.0 as f64 / 1e9);
+                std::thread::sleep(spec.pause_hold.unwrap_or(Duration::from_secs(2)));
+                output.drain(session, key)?;
+                ticket = session.run_until(key, request.clone()).map_err(admission)?;
+                continue;
+            }
+        }
+        if let Some(ticket) = pending_press {
+            if let InjectionStatus::Rejected(error) = session.poll_injection(ticket).map_err(admission)? {
+                let _ = session.stop(key);
+                return Err(config_error(format!("the Start/Clean press was rejected: {error}")));
+            }
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::options::RunSpec;
+
+    fn spec(robot: Option<&str>) -> RunSpec {
+        RunSpec {
+            robot: robot.map(String::from),
+            scene: Some("scene.json".into()),
+            mcu_library: Some("mcu.dylib".into()),
+            navigation_library: Some("nav.dylib".into()),
+            ..RunSpec::default()
+        }
+    }
+
+    const S50_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/roborock-s50.sdf");
+
+    #[test]
+    fn native_model_and_explicit_sdf_belong_to_each_session() {
+        for name in [None, Some("roborock-s50"), Some("ROBOROCK_S50")] {
+            let config = session_config(&spec(name)).map_err(|e| e.message).unwrap();
+            assert_eq!(config.robot.id, "roborock_s50");
+            assert_eq!(config.robot.sdf.to_str(), Some("builtin:roborock_s50"));
+            assert_eq!(config.slots.len(), 2);
+        }
+        let file = session_config(&spec(Some(S50_FILE))).map_err(|e| e.message).unwrap();
+        assert_eq!(file.robot.sdf.to_str(), Some(S50_FILE));
+        assert_eq!(robot_model().id, "roborock_s50");
+    }
+
+    #[test]
+    fn native_model_errors_are_reported() {
+        let e = session_config(&spec(Some("nonsense"))).unwrap_err();
+        assert!(e.message.contains("not a built-in model") && e.message.contains("not an existing file"), "{}", e.message);
+    }
+
+    #[test]
+    fn the_usage_states_the_rule_of_the_option() {
+        let words = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(words(crate::USAGE).contains(&words(s50_runtime::host::ROBOT_RULE)));
+    }
+}

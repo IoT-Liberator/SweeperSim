@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#ifndef SWEEPERSIM_NATIVE_OPTIONS_V1_H
+#define SWEEPERSIM_NATIVE_OPTIONS_V1_H
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Optional, per s50_native_create_v1 session, before the synchronous run.
+   power: 0 = board TLM1, 1 = board TLM2 with power, 2 = inherit the launch
+   setting S50_TELEMETRY_POWER (enabled iff "1"). SIL remains TLM1.
+   worker_utf8: optional NUL-terminated UTF-8 executable path, copied on
+   success. NULL retains default lookup via S50_UNICORN_WORKER or sibling.
+   Resolution and opening happen only when the board runs.
+   The last successful call replaces both choices. With no call, both are
+   inherited. This neither opens a recording nor changes its destination.
+   Continue to pass the already-open file to s50_native_record_v1 (Unix)
+   or s50_native_record_handle_v1 (Windows).
+   Status: 0 success, 1 invalid argument, 2 already started, 3 closed,
+   -1 panic. Failure does not alter the previous options. */
+int32_t s50_native_run_options_v1(void *ctx,uint32_t power,const char *worker_utf8);
+
+/* Optional S50 board override per processor before s50_native_run_oem_v1.
+   role 1 = STM32F103, 2 = R16. kind 0 and NULL reset that role to inherited
+   run arguments. kind 1 = custom flash image or Linux kernel. kind 2 =
+   trusted local MMIO library (node.h), not a SIL navigation library.
+   For kinds 1 and 2, path_utf8 is NUL terminated and copied. Like run_options
+   this setter never opens files. Status codes are the same as above.
+   A replaced MCU ignores firmware. A replaced AP ignores kernel. An AP
+   library also ignores root, unicorn_lib, shim_dir and worker and requires
+   auto_clean = 0. Ignored run arguments may be NULL. A custom kernel still
+   needs root and emulator dependencies. Set each role independently.
+   Explicit overrides are incompatible with run_sil and run_bench. */
+int32_t s50_native_processor_v1(void *ctx,uint32_t role,uint32_t kind,const char *path_utf8);
+
+/* Explicit board SDF, per session. A NUL-terminated UTF-8 robot ID or SDF
+   path is resolved immediately. NULL restores the process launch choice.
+   The R16 board accepts S50 only. A custom SDF keeps its own parameters.
+   Selection does not mutate process defaults, other sessions or SIL. */
+int32_t s50_native_board_robot_v1(void *ctx,const char *model_utf8);
+
+/* "Map saving" for this session's s50_native_run_oem_v1: 0 off (default),
+   1 on. On places the phone app's one-digit setting file on the emulated data
+   partition before the robot's services start. A local AP library ignores it. */
+int32_t s50_native_board_map_saving_v1(void *ctx,uint32_t on);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

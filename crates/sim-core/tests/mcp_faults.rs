@@ -1,0 +1,322 @@
+#![cfg(all(feature = "mcp", any(target_os = "macos", target_os = "linux")))]
+//! The board view, faults and world changes through MCP, on software in the
+//! loop and on a board with native processor nodes, and who may read back an
+//! emulated processor. Build the firmware artifacts first (docs/mcp.md).
+
+#[path = "mcp_bench/client.rs"]
+mod client;
+
+use client::{library, with, Client, Scratch};
+use serde_json::{json, Value};
+use std::path::Path;
+use std::process::Command;
+
+fn probe(dir: &Path) {
+    let name = format!("libprobe{}", std::env::consts::DLL_SUFFIX);
+    let status = Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
+        .args(["--edition", "2021", "--crate-type", "cdylib", "-C", "opt-level=2", "-o"])
+        .arg(dir.join(&name))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mcp_faults/probe.rs"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "probe build");
+}
+
+fn server(ws: &Scratch, extra: &[&str]) -> Client {
+    probe(&ws.0);
+    let mut args = vec!["--workspace", ws.0.to_str().unwrap(), "--allow-code"];
+    args.extend_from_slice(extra);
+    let mut c = Client::new(&args);
+    let path = format!("libprobe{}", std::env::consts::DLL_SUFFIX);
+    c.ok("firmware_register", json!({"id":"probe","kind":"sil_library","path":path}));
+    c
+}
+
+struct Bench<'a> {
+    c: &'a mut Client,
+    key: Value,
+}
+
+impl Bench<'_> {
+    fn open<'a>(c: &'a mut Client, scene: &str, more: Value) -> Bench<'a> {
+        let made = c.ok("session_create", with(&json!({"model":"roborock_s50","scene":scene,"slots":{"ap":"probe","mcu":"probe"}}), more));
+        let key = json!({"session":made["session"],"generation":made["generation"]});
+        Bench { c, key }
+    }
+
+    fn press(&mut self, button: &str) {
+        self.c.ok("input_send", with(&self.key, json!({"kind":"button","button":button,"hold":"20ms"})));
+    }
+
+    fn run(&mut self, ms: u64) {
+        self.c.ok("sim_run", with(&self.key, json!({"for_ms":ms})));
+    }
+
+    fn fault(&mut self, fault: &str, target: &str, more: Value) {
+        self.c.ok("input_send", with(&self.key, with(&json!({"kind":"fault","fault":fault,"target":target}), more)));
+    }
+
+    fn state(&mut self) -> Value {
+        self.c.ok("robot_state", json!({"session":self.key["session"]}))
+    }
+
+    fn board(&mut self, name: &str) -> f64 {
+        let state = self.state();
+        state["board"][name].as_f64().unwrap_or_else(|| panic!("no board value {name}: {state}"))
+    }
+
+    fn position(&mut self) -> [f64; 2] {
+        let p = self.state()["truth"]["position_m"].clone();
+        [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]
+    }
+
+    fn close(self) -> String {
+        self.c.ok("session_close", self.key)["run"].as_str().unwrap().to_owned()
+    }
+}
+
+fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+#[test]
+fn actuators_and_faults_reach_the_pins() {
+    let ws = Scratch::new("faults");
+    let mut c = server(&ws, &[]);
+    let mut b = Bench::open(&mut c, "room", json!({}));
+    b.press("start");
+    b.run(1500);
+    assert_eq!(b.board("drive.fan"), 0.6);
+    assert_eq!(b.board("led.1"), 0.5);
+    assert!(b.board("fan.tach") > 100.0);
+    let running = b.board("wheel.left.current").abs();
+    assert!(running > 0.0);
+    assert!(b.state()["sensors"]["lidar"]["rays_angle_rad_range_m"].as_array().unwrap().len() > 10);
+
+    // A stalled wheel draws more; an open winding draws nothing.
+    b.fault("wheel_stall", "wheel_left", json!({"for_ms":300}));
+    b.fault("wheel_free", "wheel_right", json!({"for_ms":300}));
+    b.run(200);
+    assert!(b.board("wheel.left.current").abs() > 2.0 * running, "stall");
+    assert_eq!(b.board("wheel.right.current"), 0.0);
+    b.run(400);
+
+    // A disconnected encoder: the wheel turns, no pulses arrive.
+    b.fault("encoder_disconnected", "wheel_left", json!({}));
+    b.run(20);
+    let before = b.state()["sensors"]["encoder.left"].clone();
+    b.run(300);
+    let after = b.state()["sensors"]["encoder.left"].clone();
+    assert_eq!(before["pulses"], after["pulses"]);
+    assert_eq!(after["rim_speed_m_s"], 0.0);
+    b.fault("encoder_disconnected", "wheel_left", json!({"active":false}));
+    b.press("dock"); // stop
+    b.run(500);
+
+    // Floor, wall, bumper, IMU, scanner.
+    let floor = b.board("cliff.0.adc");
+    b.fault("sensor_dark", "cliff_0", json!({}));
+    b.fault("sensor_blocked", "wall", json!({}));
+    b.fault("bumper_stuck", "bumper_right", json!({}));
+    b.fault("imu_bias", "imu", json!({"values":{"gyro_z":0.5}}));
+    b.fault("sensor_dark", "lidar", json!({}));
+    b.run(300);
+    assert!(b.board("cliff.0.adc") < floor);
+    assert!(b.board("wall.adc") > 3000.0);
+    let state = b.state();
+    assert_eq!(state["sensors"]["bumper.right"]["pressed"], true);
+    assert_eq!(state["sensors"]["cliff.0"]["no_floor"], true);
+    assert!((state["sensors"]["imu"]["gyro_rad_s"][2].as_f64().unwrap() - 0.5).abs() < 0.05);
+    let rays = state["sensors"]["lidar"]["rays_angle_rad_range_m"].as_array().unwrap().clone();
+    assert!(!rays.is_empty() && rays.iter().all(|r| r[1] == 0.0), "{rays:?}");
+    for (fault, target) in [("sensor_dark", "cliff_0"), ("sensor_blocked", "wall"), ("bumper_stuck", "bumper_right"),
+        ("imu_bias", "imu"), ("sensor_dark", "lidar")]
+    {
+        b.fault(fault, target, json!({"active":false}));
+    }
+    b.fault("imu_noise", "imu", json!({"values":{"gyro_rms":0.2,"seed":7},"for_ms":200}));
+    b.run(100);
+    assert!(b.state()["sensors"]["imu"]["gyro_rad_s"][2].as_f64().unwrap().abs() > 1e-3);
+
+    // Bin and cap.
+    b.run(300);
+    b.fault("bin_removed", "bin", json!({}));
+    b.fault("cap_pressed", "lidar_cap", json!({"for_ms":100}));
+    b.run(20);
+    assert_eq!(b.board("bin.removed"), 1.0);
+    assert_eq!(b.board("cap.pressed"), 1.0);
+    b.fault("bin_removed", "bin", json!({"active":false}));
+    b.run(300);
+    assert_eq!(b.board("bin.removed"), 0.0);
+    assert_eq!(b.board("cap.pressed"), 0.0);
+
+    // Push a standing robot.
+    let at = b.position();
+    b.fault("push", "robot", json!({"values":{"force_x":30},"for_ms":500}));
+    b.run(1000);
+    assert!(b.position()[0] - at[0] > 0.02, "{at:?} {:?}", b.position());
+
+    // Lift it: the wheels hang, no floor is seen; put it down elsewhere.
+    b.fault("lift", "robot", json!({}));
+    b.run(1000);
+    assert_eq!(b.board("wheel_drop.left"), 1.0);
+    assert_eq!(b.board("wheel_drop.right"), 1.0);
+    assert_eq!(b.state()["sensors"]["cliff.3"]["no_floor"], true);
+    let to = [1.0, 2.0];
+    b.fault("place", "robot", json!({"values":{"x":to[0],"y":to[1],"yaw":1.0}}));
+    b.run(1000);
+    assert!(apart(b.position(), to) < 0.03, "{:?}", b.position());
+    assert_eq!(b.board("wheel_drop.left"), 0.0);
+    assert_eq!(b.state()["sensors"]["cliff.3"]["no_floor"], false);
+
+    // A place inside a wall is refused.
+    let refused = b.c.call("input_send", with(&b.key, json!({"kind":"fault","fault":"place","target":"robot","values":{"x":0,"y":0,"yaw":0}})));
+    assert_eq!(refused["error"]["code"], "invalid_argument", "{refused}");
+
+    // Everything is in the record, at its virtual time.
+    let events = b.c.ok("events_read", json!({"session":b.key["session"],"kinds":["disturbance","board"],"limit":500}));
+    let text = events["events"].to_string();
+    for word in ["wheel_stall", "lift", "place", "push", "bin.removed", "wheel_drop.left"] {
+        assert!(text.contains(word), "{word}: {text}");
+    }
+    let session = b.key["session"].clone();
+    let digest = b.c.ok("session_status", json!({"session":session}))["digest"].clone();
+    let run = b.close();
+    let again = c.ok("session_replay", json!({"run":run}));
+    assert_eq!(again["identical_to_source"], true, "{again}");
+    assert_eq!(again["digest"], digest);
+    c.ok("session_close", json!({"session":again["session"]}));
+}
+
+#[test]
+fn a_seated_robot_charges_when_enabled_and_discharges_otherwise() {
+    let ws = Scratch::new("charge");
+    let mut c = server(&ws, &[]);
+    // dock_room starts seated on the station.
+    let mut b = Bench::open(&mut c, "dock_room", json!({"battery_soc":0.3}));
+    b.run(1000);
+    assert_eq!(b.board("dock.present"), 1.0);
+    assert_eq!(b.board("charge.enabled"), 0.0);
+    assert!(b.board("battery.current") < 0.0);
+    let soc = b.board("battery.soc");
+    assert!((soc - 0.3).abs() < 1e-3);
+    b.press("spot");
+    b.run(60_000);
+    assert_eq!(b.board("charge.charging"), 1.0);
+    assert!((b.board("battery.current") - 1.472).abs() < 1e-9);
+    assert!(b.board("battery.soc") > soc + 0.003);
+    // A dark receiver hears nothing while the others do.
+    b.fault("sensor_dark", "dock_ir_left", json!({}));
+    b.run(100);
+    let (left, top) = (b.board("dock_ir.left.pulses"), b.board("dock_ir.top.pulses"));
+    b.run(500);
+    assert_eq!(b.board("dock_ir.left.pulses"), left);
+    assert!(b.board("dock_ir.top.pulses") > top);
+    // Lifted off the pads it discharges although charging stays enabled.
+    b.fault("lift", "robot", json!({}));
+    b.run(1000);
+    assert_eq!(b.board("dock.present"), 0.0);
+    assert!(b.board("battery.current") < 0.0);
+    b.close();
+    // The same conditions give the same bytes.
+    let mut digests = Vec::new();
+    for _ in 0..2 {
+        let mut b = Bench::open(&mut c, "dock_room", json!({"battery_soc":0.3}));
+        b.press("spot");
+        b.run(2000);
+        let soc = b.board("battery.soc");
+        let session = b.key["session"].clone();
+        digests.push((b.c.ok("session_status", json!({"session":session}))["digest"].clone(), soc.to_bits()));
+        b.close();
+    }
+    assert_eq!(digests[0], digests[1]);
+}
+
+#[test]
+fn boards_take_the_same_faults_and_show_their_pins() {
+    let ws = Scratch::new("boardfaults");
+    library("sweepersim_node_s50_ap");
+    let mut c = server(&ws, &[]);
+    let mut digests = Vec::new();
+    for split in [false, true] {
+        let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"dock_room","duration_ms":3000,"sync":"serial",
+            "battery_soc":0.4,"slots":{"ap":"sweepersim_node_s50_ap","mcu":"sweepersim_fw_s50_node"}}));
+        let key = json!({"session":made["session"],"generation":made["generation"]});
+        c.ok("input_send", with(&key, json!({"kind":"fault","fault":"bin_removed","target":"bin","at_ms":500})));
+        c.ok("input_send", with(&key, json!({"kind":"fault","fault":"lift","target":"robot","at_ms":1000,"for_ms":1000})));
+        c.ok("sim_run", with(&key, json!({"for_ms":800})));
+        let state = c.ok("robot_state", json!({"session":key["session"],"layers":["board"]}));
+        assert_eq!(state["board"]["bin.removed"], 1.0, "{state}");
+        assert!((state["board"]["battery.soc"].as_f64().unwrap() - 0.4).abs() < 1e-3, "{state}");
+        assert_eq!(state["board"]["wheel_drop.left"], 0.0);
+        c.ok("sim_run", with(&key, json!({"for_ms":1000})));
+        let state = c.ok("robot_state", json!({"session":key["session"],"layers":["board"]}));
+        assert_eq!(state["board"]["wheel_drop.left"], 1.0, "{state}");
+        assert_eq!(state["board"]["dock.present"], 0.0, "{state}");
+        // Where and how often the run is paused changes nothing.
+        if split {
+            for _ in 0..3 {
+                c.ok("sim_run", with(&key, json!({"for_ms":137})));
+            }
+        }
+        c.ok("sim_run", key.clone());
+        let events = c.ok("events_read", json!({"session":key["session"],"kinds":["disturbance","board","uart","bus","console"],"limit":500}));
+        let mut events = events["events"].clone();
+        for event in events.as_array_mut().unwrap() {
+            event.as_object_mut().unwrap().remove("seq");
+        }
+        let text = events.to_string();
+        assert!(text.contains("lift"), "{text}");
+        let truth = c.ok("robot_state", json!({"session":key["session"],"layers":["truth","board"]}));
+        digests.push((text, truth["truth"].to_string(), truth["board"].to_string()));
+        c.ok("session_close", json!({"session":key["session"]}));
+    }
+    assert_eq!(digests[0], digests[1]);
+}
+
+/// Enable USART2 and echo every byte back.
+fn echo() -> Vec<u8> {
+    let mut image = 0x2001_0000u32.to_le_bytes().to_vec();
+    image.extend(0x0800_0009u32.to_le_bytes());
+    for op in [0x4806u16, 0x4907, 0x6001, 0x4807, 0x2107, 0x6081, 0x4906, 0x60c1, 0x6801, 0x0689, 0xd5fc, 0x6841, 0x6041, 0xe7f9] {
+        image.extend(op.to_le_bytes());
+    }
+    for word in [0x4002_101cu32, 1 << 17, 0x4000_4400, 0x200c] {
+        image.extend(word.to_le_bytes());
+    }
+    image
+}
+
+#[test]
+fn only_an_image_the_owner_declared_can_be_read_back() {
+    let ws = Scratch::new("inspect");
+    library("sweepersim_node_s50_ap");
+    std::fs::write(ws.0.join("mine.bin"), echo()).unwrap();
+    std::fs::write(ws.0.join("other.bin"), echo()).unwrap();
+    let own = ws.0.join("mine.bin");
+    let mut c = server(&ws, &["--own-mcu-image", own.to_str().unwrap()]);
+    c.ok("firmware_register", json!({"id":"other","kind":"mcu_image","path":"other.bin"}));
+    for (mcu, allowed) in [("owner_mcu_image", true), ("other", false)] {
+        let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","duration_ms":1000,"sync":"serial",
+            "slots":{"ap":"sweepersim_node_s50_ap","mcu":mcu}}));
+        let key = json!({"session":made["session"],"generation":made["generation"]});
+        c.ok("sim_run", with(&key, json!({"for_ms":100})));
+        let registers = with(&key, json!({"what":"registers"}));
+        if !allowed {
+            c.fails("mcu_inspect", registers, "permission_denied");
+            c.ok("session_close", json!({"session":key["session"]}));
+            continue;
+        }
+        let read = c.ok("mcu_inspect", registers);
+        let pc = read["registers"]["pc"].as_str().unwrap();
+        let pc = u32::from_str_radix(pc.trim_start_matches("0x"), 16).unwrap();
+        assert!((0x0800_0000..0x0800_0100).contains(&pc), "{read}");
+        let flash = c.ok("mcu_inspect", with(&key, json!({"what":"memory","address":0x0800_0000u32,"bytes":8})));
+        assert_eq!(flash["hex"], "0000012009000008", "{flash}");
+        // USART2's baud rate divider, as the image set it.
+        let brr = c.ok("mcu_inspect", with(&key, json!({"what":"memory","address":0x4000_4408u32,"bytes":4})));
+        assert_eq!(brr["hex"], "07000000", "{brr}");
+        c.fails("mcu_inspect", with(&key, json!({"what":"memory","address":0x1fff_f000u32,"bytes":4})), "invalid_argument");
+        c.ok("session_close", json!({"session":key["session"]}));
+    }
+}

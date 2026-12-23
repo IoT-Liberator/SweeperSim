@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Derived indicators for a single RobotLiveV1 sample. No new sensor reads.
+use crate::{imu, robot_live::*};
+use std::mem::size_of;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Signals {
+    abi: u32,
+    size: u32,
+    sil: u32,
+    lidar: u32,
+    rays: u64,
+    imu: u32,
+    imu_hz: u32,
+    gyro: [f64; 3],
+    accel: [f64; 3],
+    wall: u32,
+    wall_selected: u32,
+    cliff_adc: u32,
+    cliff: [u32; 4],
+    bumper: [u32; 2],
+    wheel: [u32; 2],
+    ir: u32,
+    masks: [u32; 3],
+    sectors: [[u32; 4]; 3],
+    dock: [u32; 4],
+}
+
+impl From<&RobotLiveV1> for Signals {
+    fn from(row: &RobotLiveV1) -> Self {
+        let has = |mask| row.flags & mask != 0;
+        let sil = has(SIL);
+        let mut out = Self {
+            abi: 1,
+            size: size_of::<Self>() as u32,
+            sil: sil.into(),
+            wall_selected: has(WALL_SELECTED).into(),
+            cliff_adc: has(CLIFF_ADC).into(),
+            cliff: std::array::from_fn(|i| {
+                if !has(FIRST_CLIFF << i) {
+                    0
+                } else if !has(CLIFF_ADC) && !sil {
+                    1
+                } else {
+                    2 + ((row.cliff >> i) & 1)
+                }
+            }),
+            bumper: [row.bumper & 1, (row.bumper >> 1) & 1],
+            wheel: row.rim.map(|r| {
+                if r > 0. {
+                    1
+                } else if r < 0. {
+                    2
+                } else {
+                    0
+                }
+            }),
+            ..Self::default()
+        };
+        if has(1) {
+            out.lidar = 1 + u32::from(has(2));
+            out.rays = row.rays;
+        }
+        if has(HAS_WALL) && !sil {
+            out.wall = 1 + u32::from(has(WALL_VALID));
+        }
+        if has(IMU_VALID) {
+            out.imu = 1;
+            out.imu_hz = row.imu_hz;
+            out.gyro = row.raw_gyro.map(|v| f64::from(v) * imu::GYRO_PER_COUNT);
+            out.accel = row.raw_accel.map(|v| f64::from(v) * imu::ACCEL_PER_COUNT);
+        }
+        if has(HAS_DOCK_IR) {
+            out.ir = 1;
+            out.masks = [16, 20, 24].map(|shift| (row.flags >> shift) & 15);
+            out.sectors = out
+                .masks
+                .map(|mask| std::array::from_fn(|i| (mask >> i) & 1));
+        }
+        if has(HAS_DOCK_POWER) {
+            out.dock = [DOCK_SEATED, DOCK_PILOT, DOCK_RATED, CELL_CHARGING]
+                .map(|mask| 1 + u32::from(has(mask)));
+        }
+        out
+    }
+}
+
+/// # Safety
+/// Caller provides aligned, valid, disjoint buffers as specified in view-signals.h.
+#[no_mangle]
+pub unsafe extern "C" fn s50_native_view_signals_v1(
+    row: *const RobotLiveV1,
+    out: *mut Signals,
+) -> i32 {
+    if row.is_null()
+        || out.is_null()
+        || unsafe {
+            (*row).abi != 1 || (*row).size != SIZE || (*out).size != size_of::<Signals>() as u32
+        }
+    {
+        return -1;
+    }
+    unsafe { out.write(Signals::from(&*row)) };
+    0
+}

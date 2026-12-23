@@ -1,0 +1,18 @@
+name: SweeperSim
+options:
+  deploymentTarget:
+    macOS: "26.0"
+targets:
+  SweeperSim:
+    type: tool
+    platform: macOS
+    sources:
+      - Desktop
+      - Mockups/Chassis.swift
+      - Mockups/Graphics.swift
+    settings:
+      base:
+        PRODUCT_NAME: SweeperSim
+        ARCHS: arm64
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: NO

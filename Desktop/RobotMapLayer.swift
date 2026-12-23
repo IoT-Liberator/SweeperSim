@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+import SceneKit
+import simd
+
+/// The registered SLAM layer, in house metres. The meshes stay in the house
+/// frame while the one scene camera follows the robot. Changing the view or
+/// the sweep height only moves a few nodes along the sight line or in Z.
+@MainActor final class RobotMapLayer {
+  struct Input {
+    let model: RobotMapModel
+    let revision: Int
+  }
+
+  let root = SCNNode()
+  let walls = SCNNode(), other = SCNNode(), path = SCNNode(), pose = SCNNode()
+  /// The floor of the robot's rooms, one node per tint.
+  let tints = RobotRoomTint.light.map { _ in SCNNode() }
+  private var darkTints: Bool?
+  private var revision: Int?
+  private var colour: Int?
+  private var overhead: Bool?
+
+  /// A small diamond spans nearly one cell. Its tips leave gaps between
+  /// adjacent cells and distinguish the map from the square lidar echoes.
+  /// Leave 4 mm per side so even a biased tip cannot pass through a
+  /// 5 cm wall in any of the four isometric views.
+  static let radius = RobotMapGrid.cellMM / 2000 - 0.004
+
+  init() {
+    root.isHidden = true
+    for node in [walls, other, path, pose] {
+      node.renderingOrder = 6
+      root.addChildNode(node)
+    }
+    for node in tints {
+      node.renderingOrder = 5
+      root.addChildNode(node)
+    }
+  }
+
+  func update(_ input: Input?, depth: LidarDepth, colour: Int, dark: Bool = false) {
+    guard let input, let fit = input.model.fit else {
+      if !root.isHidden { root.isHidden = true }
+      return
+    }
+    if root.isHidden { root.isHidden = false }
+    let changed = revision != input.revision
+    if changed {
+      rebuild(input.model, fit)
+      revision = input.revision
+    }
+    if changed || darkTints != dark || overhead != depth.overhead {
+      for (i, node) in tints.enumerated() {
+        let material = surface(RobotRoomTint.colour(i + 1, dark: dark), RobotRoomTint.inScene)
+        material.readsFromDepthBuffer = depth.testsPoints
+        material.writesToDepthBuffer = false
+        node.geometry?.materials = [material]
+      }
+      darkTints = dark
+    }
+    if changed || self.colour != colour || overhead != depth.overhead {
+      for node in [walls, other, path, pose] {
+        let material = surface(colour, node === other ? 0.6 : 1)
+        material.readsFromDepthBuffer = depth.testsPoints
+        material.writesToDepthBuffer = false
+        node.geometry?.materials = [material]
+      }
+      self.colour = colour
+      overhead = depth.overhead
+    }
+    root.simdPosition = SIMD3(0, 0, Float(depth.height))
+    let point = depth.lift(LidarDepth.pointBias(radius: Self.radius))
+    walls.simdPosition = SIMD3<Float>(point)
+    other.simdPosition = walls.simdPosition
+    pose.simdPosition = SIMD3<Float>(depth.lift(LidarDepth.pointBias(radius: 0.1)))
+    path.simdPosition = SIMD3<Float>(depth.lift(LidarDepth.lineBias))
+  }
+
+  private func rebuild(_ map: RobotMapModel, _ fit: RobotMapFit) {
+    typealias XY = SIMD2<Double>
+    func vertex(_ xy: XY) -> Vec { Vec(Float(xy.x), Float(xy.y), 0) }
+    let forward = XY(cos(fit.rotation), sin(fit.rotation))
+    let left = XY(-forward.y, forward.x)
+    var solid = Mesh(), faint = Mesh(), line = Mesh(), arrow = Mesh()
+    var floors = tints.map { _ in Mesh() }
+    if let rooms = map.rooms {
+      // One quad per run of a room's cells along a row, not one per cell.
+      let half = RobotMapGrid.cellMM / 2000
+      let across = forward * half, up = left * half
+      for row in 0..<rooms.height {
+        var start = 0
+        while start < rooms.width {
+          let room = Int(rooms.cells[row * rooms.width + start])
+          var end = start + 1
+          while end < rooms.width, Int(rooms.cells[row * rooms.width + end]) == room { end += 1 }
+          if room > 0 {
+            func centre(_ column: Int) -> XY {
+              fit.scene(rooms.centreMM(.init(id: room, column: column, row: row, cells: 0)))
+            }
+            let a = centre(start) - across, b = centre(end - 1) + across
+            floors[RobotRoomTint.index(room)].quad(vertex(a - up), vertex(b - up), vertex(b + up), vertex(a + up))
+          }
+          start = end
+        }
+      }
+    }
+    for (node, floor) in zip(tints, floors) { node.geometry = floor.geometry() }
+    if let grid = map.grid {
+      let x = forward * Self.radius, y = left * Self.radius
+      func mark(_ mesh: inout Mesh, _ centre: XY) {
+        mesh.quad(vertex(centre + x), vertex(centre + y), vertex(centre - x), vertex(centre - y))
+      }
+      for (i, kind) in grid.cells.enumerated() {
+        guard kind == RobotMapGrid.wall || kind == RobotMapGrid.other else { continue }
+        let centre = fit.scene(grid.centreMM(i % grid.width, i / grid.width))
+        if kind == RobotMapGrid.wall { mark(&solid, centre) } else { mark(&faint, centre) }
+      }
+    }
+    if let first = map.path.first {
+      var a = fit.scene(first)
+      for mm in map.path.dropFirst() {
+        let b = fit.scene(mm)
+        line.stroke(a.x, a.y, b.x, b.y, 0.024, 0)
+        a = b
+      }
+    }
+    if let p = map.pose, p.valid {
+      let centre = fit.scene(XY(p.x, p.y))
+      let yaw = p.yaw + fit.rotation
+      let d = XY(cos(yaw), sin(yaw)) * 0.1
+      let side = XY(-d.y, d.x)
+      arrow.quad(
+        vertex(centre + d * 1.6), vertex(centre - d + side),
+        vertex(centre - d * 0.4), vertex(centre - d - side))
+    }
+    walls.geometry = solid.geometry()
+    other.geometry = faint.geometry()
+    path.geometry = line.geometry()
+    pose.geometry = arrow.geometry()
+  }
+}

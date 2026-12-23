@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 236" width="1040" height="236" role="img" aria-labelledby="name description">
+  <title id="name">IoT Liberator · SweeperSim</title>
+  <desc id="description">Run a robot vacuum's real firmware against a simulated house.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="0.45">
+      <stop stop-color="#081d30"/><stop offset="1" stop-color="#10384a"/>
+    </linearGradient>
+    <pattern id="grid" width="19" height="19" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1.25" fill="#6acad0" opacity=".23"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1040" height="236" rx="18"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1040" height="236" fill="url(#sky)"/>
+    <path d="M470 0h570v236H415z" fill="url(#grid)"/>
+    <g fill="none" stroke="#286071" stroke-width="2.3" stroke-linejoin="round">
+      <path d="M640 40h300v156H640z"/>
+      <path d="M640 118h110m40 0h150M790 40v50m0 60v46"/>
+    </g>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M690 160q40-90 100-40t90-60" fill="none" stroke="#68efca" stroke-width="3" stroke-dasharray="2 9"/>
+      <circle cx="690" cy="160" r="26" fill="#123d4c" stroke="#68efca" stroke-width="3"/>
+      <circle cx="690" cy="160" r="8" fill="#ffcc72"/>
+      <path d="M690 160l60-34M690 160l70 6M690 160l50 44" stroke="#ffcc72" stroke-width="1.5" opacity=".55"/>
+    </g>
+    <g font-family="Verdana, DejaVu Sans, sans-serif">
+      <text x="48" y="52" font-weight="bold" font-size="21" fill="#f3fbff">IoT <tspan fill="#68efca">Liberator</tspan></text>
+      <text x="43" y="139" font-size="77" letter-spacing="-4" font-weight="bold" fill="#f3fbff"><tspan fill="#68efca">Sweeper</tspan>Sim</text>
+      <text x="48" y="190" font-size="27" fill="#cee4ea">Real firmware. Simulated house.</text>
+    </g>
+  </g>
+</svg>

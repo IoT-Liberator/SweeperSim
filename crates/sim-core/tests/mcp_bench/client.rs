@@ -1,0 +1,169 @@
+//! A small MCP client over the server's standard input and output, shared by
+//! the bench tests. It checks every reply against the published schemas.
+#![allow(dead_code)]
+
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+pub struct Scratch(pub PathBuf);
+
+impl Scratch {
+    pub fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("sweepersim bench {} {name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path.canonicalize().unwrap())
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn library(name: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_BIN_EXE_sweepersim"))
+        .parent()
+        .unwrap()
+        .join(format!("{}{name}{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX));
+    assert!(path.is_file(), "build the firmware artifacts first (docs/mcp.md, Tests): {name}");
+    path
+}
+
+pub struct Client {
+    proc: Child,
+    stdin: Option<ChildStdin>,
+    reader: BufReader<ChildStdout>,
+    pub tools: Vec<Value>,
+    seq: u64,
+    /// Every line received, for determinism checks and transcripts.
+    pub received: Vec<String>,
+    pub sent: Vec<String>,
+    /// Text that must never appear in a reply.
+    pub forbidden: Vec<String>,
+}
+
+impl Client {
+    pub fn new(args: &[&str]) -> Self {
+        let mut proc = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
+            .args(["mcp", "--robot", "roborock_s50"])
+            .args(args)
+            .env_remove("S50_MAP_DUMP")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let reader = BufReader::new(proc.stdout.take().unwrap());
+        let stdin = proc.stdin.take();
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/nonexistent-home".into());
+        let mut client = Self {
+            proc,
+            stdin,
+            reader,
+            tools: Vec::new(),
+            seq: 0,
+            received: Vec::new(),
+            sent: Vec::new(),
+            forbidden: vec![home, "sweepersim-mcp-".into(), "S50_".into()],
+        };
+        let init = client.rpc(
+            "initialize",
+            json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"bench","version":"1"}}),
+        );
+        assert!(init["result"]["capabilities"]["resources"].is_object(), "{init}");
+        client.send(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+        client.tools = client.rpc("tools/list", json!({}))["result"]["tools"].as_array().unwrap().clone();
+        client
+    }
+
+    pub fn send(&mut self, message: &Value) {
+        let line = message.to_string();
+        writeln!(self.stdin.as_mut().unwrap(), "{line}").unwrap();
+        self.sent.push(line);
+    }
+
+    pub fn receive(&mut self) -> Value {
+        let mut raw = String::new();
+        assert_ne!(self.reader.read_line(&mut raw).unwrap(), 0, "the server ended");
+        for text in &self.forbidden {
+            // The documents are public files that name library suffixes and
+            // options; only run output is held to the rule.
+            assert!(!raw.contains(text.as_str()) || raw.contains("\"contents\""), "leaked {text}: {}", &raw[..raw.len().min(600)]);
+        }
+        let value = serde_json::from_str(&raw).unwrap();
+        self.received.push(raw);
+        value
+    }
+
+    pub fn rpc(&mut self, method: &str, params: Value) -> Value {
+        self.seq += 1;
+        let id = self.seq;
+        self.send(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+        loop {
+            let reply = self.receive();
+            if reply["id"] == id {
+                return reply;
+            }
+        }
+    }
+
+    /// The structured content of a tool call, or the protocol error.
+    pub fn call(&mut self, name: &str, args: Value) -> Value {
+        let reply = self.rpc("tools/call", json!({"name":name,"arguments":args}));
+        if reply["error"].is_object() {
+            return json!({"rpc_error":reply["error"]["code"],"rpc_message":reply["error"]["message"]});
+        }
+        let result = &reply["result"];
+        let data = result["structuredContent"].clone();
+        assert_eq!(serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap(), data);
+        assert_eq!(result["isError"], data["error"].is_object());
+        let tool = self.tools.iter().find(|t| t["name"] == name).unwrap();
+        for key in data.as_object().unwrap().keys() {
+            assert!(tool["outputSchema"]["properties"].get(key).is_some(), "{name} returned undeclared member {key}");
+        }
+        data
+    }
+
+    /// A call that must succeed.
+    pub fn ok(&mut self, name: &str, args: Value) -> Value {
+        let data = self.call(name, args.clone());
+        assert!(data.get("error").is_none() && data.get("rpc_error").is_none(), "{name} {args}: {data}");
+        data
+    }
+
+    /// A call that must fail with this code.
+    pub fn fails(&mut self, name: &str, args: Value, code: &str) -> Value {
+        let data = self.call(name, args.clone());
+        assert_eq!(data["error"]["code"], code, "{name} {args}: {data}");
+        data["error"].clone()
+    }
+
+    pub fn session(&mut self, scene: &str, ap: &str, mcu: &str) -> Value {
+        let reply = self.ok("session_create", json!({"model":"roborock_s50","scene":scene,"slots":{"ap":ap,"mcu":mcu}}));
+        json!({"session":reply["session"],"generation":reply["generation"]})
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        drop(self.stdin.take());
+        let status = self.proc.wait().unwrap();
+        if !std::thread::panicking() {
+            assert!(status.success());
+        }
+    }
+}
+
+/// `key` plus further arguments.
+pub fn with(key: &Value, more: Value) -> Value {
+    let mut all = key.clone();
+    all.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    all
+}
+
+pub fn press(client: &mut Client, key: &Value) {
+    client.ok("input_send", with(key, json!({"kind":"button","button":"start","hold":"200ms"})));
+}

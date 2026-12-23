@@ -1,0 +1,82 @@
+<?xml version="1.0"?>
+<sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
+  <!-- Source labels: [official] manual; [analysis] interoperability analysis: established by
+       analysing how the S50's firmware and chassis configuration use the hardware.
+       Anything else is as each comment says. -->
+  <!-- CDZ02RR/CDZ06RR. [official] envelope 151 wide x 130 deep x 98 mm.
+       Origin on floor at centre of rear edge. +X into room. All subdivision,
+       contact centres, dimensions and vertical compliance are unmeasured. -->
+  <model name="roborock_s50_dock">
+    <static>true</static>
+    <link name="base">
+      <collision name="upright">
+        <pose>0.026 0 0.049 0 0 0</pose>
+        <geometry><box><size>0.052 0.151 0.098</size></box></geometry>
+      </collision>
+      <collision name="plate">
+        <pose>0.091 0 0.0005 0 0 0</pose>
+        <geometry><box><size>0.078 0.151 0.001</size></box></geometry>
+      </collision>
+    </link>
+    <!-- Mate with robot left and right respectively. Unmeasured spring
+         positions at free height, maximum stroke and minimum compression
+         in metres. Require a quarter of each spring face in contact (m²). -->
+    <sim:contacts>
+      <sim:left>0.096 -0.040 0.005</sim:left>
+      <sim:right>0.096 0.040 0.005</sim:right>
+      <sim:size>0.012 0.012</sim:size>
+      <sim:travel>0.006</sim:travel>
+      <sim:min_compression>0.001</sim:min_compression>
+      <sim:min_overlap_m2>0.000036</sim:min_overlap_m2>
+    </sim:contacts>
+    <sim:supply>20 1.8</sim:supply> <!-- [official] manual rating in V and A -->
+    <!-- Estimated pilot voltage (V) and startup time (ms) after both
+         contacts close. The S50 senses the pilot before drawing power. -->
+    <sim:pilot>4.2 150</sim:pilot>
+    <!-- Unmeasured four-sector approximation based on CN108879809B.
+         Left/right as seen from an approaching robot. Inner beams point
+         straight out. Their estimated virtual origins sit behind the
+         front face to retain paired visibility near the pads. Baffle
+         overlap gives a side cue before both eyes cross the centre line.
+         Positions, range and overlap in metres. Full angles in radians.
+         Code values are those the MCU accepts [analysis], sector assignments inferred.
+         Synthetic, demodulated timing in us: cell, zero low, one low,
+         interval between successive emitter starts. Carrier unknown. -->
+    <sim:beacon>
+      <sim:timing_us>4000 1000 2500 40000</sim:timing_us>
+      <sim:centre_overlap>0.024</sim:centre_overlap>
+      <sim:inner_left>
+        <sim:code>129</sim:code>
+        <sim:position>0.018 -0.020 0.052</sim:position>
+        <sim:yaw_rad>0</sim:yaw_rad>
+        <sim:fov_rad>0.523599</sim:fov_rad>
+        <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
+        <sim:range>3.5</sim:range>
+      </sim:inner_left>
+      <sim:inner_right>
+        <sim:code>130</sim:code>
+        <sim:position>0.018 0.020 0.052</sim:position>
+        <sim:yaw_rad>0</sim:yaw_rad>
+        <sim:fov_rad>0.523599</sim:fov_rad>
+        <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
+        <sim:range>3.5</sim:range>
+      </sim:inner_right>
+      <sim:outer_left>
+        <sim:code>132</sim:code>
+        <sim:position>0.052 -0.031 0.052</sim:position>
+        <sim:yaw_rad>-0.872665</sim:yaw_rad>
+        <sim:fov_rad>1.396263</sim:fov_rad>
+        <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
+        <sim:range>3.5</sim:range>
+      </sim:outer_left>
+      <sim:outer_right>
+        <sim:code>136</sim:code>
+        <sim:position>0.052 0.031 0.052</sim:position>
+        <sim:yaw_rad>0.872665</sim:yaw_rad>
+        <sim:fov_rad>1.396263</sim:fov_rad>
+        <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
+        <sim:range>3.5</sim:range>
+      </sim:outer_right>
+    </sim:beacon>
+  </model>
+</sdf>

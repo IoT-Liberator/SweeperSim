@@ -1,0 +1,14 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <OutputName>SweeperSim-$(ProductVersion)-win-x64</OutputName>
+    <DefineConstants>ProductVersion=$(ProductVersion);Payload=$(MSBuildProjectDirectory)\payload</DefineConstants>
+    <DefaultCompressionLevel>mszip</DefaultCompressionLevel>
+    <!-- Validate the final database after normalizing WinUI language metadata. -->
+    <SuppressValidation>true</SuppressValidation>
+    <Cultures>en-US</Cultures>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,12 @@
+[package]
+name = "sweepersim-sil"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Types, recording reader and link helper for firmware under software in the loop; no dependencies"
+
+[dependencies]
+
+# Stands alone: a firmware project depends on it by path.
+[workspace]

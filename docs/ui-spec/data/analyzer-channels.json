@@ -1,0 +1,27 @@
+{
+  "_note": "Logic analyzer channels for the Roborock S50. The domain decides which group the channel appears in and which toggle shows it. A different robot model = a different list (e.g. the LiDAR may be on the MCU). The colours are for visual identification; identification does NOT rely on colour alone: each row also has a text name.",
+  "domains": [
+    { "id": "linux", "label": "LINUX · R16", "soc": "Allwinner R16", "toggle_label": "Linux" },
+    { "id": "mcu", "label": "MCU · STM32", "soc": "STM32F103 (Cortex-M3)", "toggle_label": "MCU" }
+  ],
+  "channels": [
+    { "id": "u0", "domain": "linux", "name": "UART0 TX/RX", "kind": "uart-bytes", "sample_value": "—" },
+    { "id": "lds", "domain": "linux", "name": "LiDAR · UART", "kind": "uart-bytes", "sample_value": "FA" },
+    { "id": "u1", "domain": "mcu", "name": "USART1 TX", "kind": "uart-bytes", "note": "MCU console; it also has its own panel" },
+    { "id": "u2r", "domain": "mcu", "name": "USART2 RX", "kind": "uart-bytes", "note": "link to Linux (DMA)" },
+    { "id": "u2t", "domain": "mcu", "name": "USART2 TX", "kind": "uart-bytes" },
+    { "id": "mosi", "domain": "mcu", "name": "SPI2 MOSI", "kind": "spi-bytes" },
+    { "id": "miso", "domain": "mcu", "name": "SPI2 MISO", "kind": "spi-bytes" },
+    { "id": "drdy", "domain": "mcu", "name": "IMU · DRDY", "kind": "digital" },
+    { "id": "pe9", "domain": "mcu", "name": "PE9 · Left", "kind": "digital", "note": "left wheel encoder" },
+    { "id": "pe11", "domain": "mcu", "name": "PE11 · Right", "kind": "digital", "note": "right wheel encoder" },
+    { "id": "btn", "domain": "mcu", "name": "Buttons A·B·C", "kind": "digital-group", "note": "Start/Clean, Dock/Home, Spot" }
+  ],
+  "layout": {
+    "row_height_px": 15,
+    "name_column_px": 132,
+    "group_header_rows": true,
+    "default_window_ms": 20,
+    "domain_toggles": "two toggles (MCU, Linux), both active by default; turning one off hides the whole group (header + channels); the state is visible through fill + icon + aria-pressed"
+  }
+}

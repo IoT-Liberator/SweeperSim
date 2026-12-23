@@ -1,0 +1,16 @@
+/target/
+/Desktop.Windows/bin/
+/Desktop.Windows/obj/
+/.work/
+/corpus/private/
+.DS_Store
+/.claude/
+__pycache__/
+*.pyc
+/dist/
+/SweeperSim.xcodeproj/
+/Desktop.Gtk/target/
+/Desktop.WinUI/target/
+/Desktop.Shared/target/
+/firmware/target/
+/examples/sweep/target/

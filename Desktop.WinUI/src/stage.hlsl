@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: Apache-2.0
+cbuffer Scene : register(b0) {
+  row_major float4x4 vp;
+  row_major float4x4 bone[32];
+  float4 eye;
+  float4 background;
+};
+cbuffer Group : register(b1) {
+  uint start, lengthOfPart, link;
+  int image;
+  float4 paint;
+  float3 glow;
+  float metal;
+  float rough;
+  float3 pad;
+};
+Texture2D decal : register(t0);
+SamplerState filtered : register(s0);
+struct Vertex {
+  float3 position : POSITION;
+  float3 normal : NORMAL;
+  float4 color : COLOR0;
+  uint joint : BLENDINDICES0;
+  float2 uv : TEXCOORD0;
+};
+struct Fragment {
+  float4 pos : SV_POSITION;
+  float3 normal : NORMAL;
+  float4 color : COLOR0;
+  float2 uv : TEXCOORD0;
+};
+Fragment vs(Vertex v) {
+  Fragment o;
+  uint slot=lengthOfPart>0 ? link : v.joint;
+  float4 w=mul(float4(v.position,1),bone[slot]);
+  o.pos=mul(w,vp);
+  o.uv=v.uv;
+  o.color=lengthOfPart>0 ? paint : v.color;
+  o.normal=o.color.w < -1 ? v.normal : mul(float4(v.normal,0),bone[slot]).xyz;
+  return o;
+}
+float4 ps(Fragment input) : SV_TARGET {
+  float3 base=input.color.rgb;
+  if (input.color.a < -1) {
+    float a=saturate(1-dot(input.normal.xy,input.normal.xy));
+    clip(a-.008);
+    return float4(background.rgb*(1-.32*a*a),1);
+  }
+  if (input.color.a < 0) return float4(base,1);
+  float opacity=lengthOfPart>0 ? input.color.a : 1;
+  if (image>=0) {
+    float4 sampleColor=decal.Sample(filtered,input.uv);
+    base*=sampleColor.rgb;
+    opacity*=sampleColor.a;
+    clip(opacity-.01);
+  }
+  float3 n=normalize(input.normal);
+  float3 v=normalize(eye.xyz);
+  if(dot(n,v)<0) n=-n;
+  float3 key=normalize(float3(.45,-.58,.95)+.35*v);
+  float3 fill=normalize(float3(-.84,.55,.44));
+  float light=.56+.28*saturate(dot(n,key))+.13*saturate(dot(n,fill))+.15*saturate(dot(n,v));
+  // A low softbox lets the tread and the bottom plate read from below.
+  light+=.17*saturate(-v.z)*saturate(-n.z);
+  float rim=pow(1-saturate(dot(n,v)),3);
+  float gloss=lengthOfPart>0 ? 1-rough : input.color.a;
+  float spec=pow(saturate(dot(normalize(key+v),n)),32+gloss*76);
+  float3 reflection=reflect(-v,n);
+  float strip=smoothstep(.78,.93,abs(reflection.y))*.22;
+  float3 c=base*light+lerp(float3(.84,.91,1),base,metal)*((.038+.28*gloss)*spec+rim*(.065+.075*gloss)+strip*gloss);
+  c+=float3(.012,.017,.024)*saturate(n.z);
+  float night=1-smoothstep(.15,.55,background.g);
+  float graphite=1-smoothstep(.06,.48,max(base.r,max(base.g,base.b)));
+  float sheen=pow(saturate(dot(normalize(float3(-.25,.42,.27)+v),n)),9);
+  c+=night*graphite*float3(.84,.9,1)*(.076+.12*rim+.075*sheen+.09*gloss);
+  return float4(saturate(c+glow),opacity);
+}

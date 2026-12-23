@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `sweepersim`: the headless command line of the simulator.
+//!
+//! CLI runs and the optional local stdio demo both use EngineHost and the
+//! Session contract. The `test` subcommand remains reserved.
+//!
+//! Exit codes: 0 success, 1 the run ended before its deadline (wall limit,
+//! stop), 2 configuration error, 3 run failure (backend failure, lost
+//! output). The proposal's 4 (nondeterminism) and 5 (firmware build) are
+//! reserved for `test`.
+
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod options;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod run;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod replay;
+#[cfg(all(feature = "mcp", any(target_os = "macos", target_os = "linux", windows)))]
+mod mcp;
+
+use std::process::ExitCode;
+
+pub struct Exit {
+    pub code: i32,
+    pub message: String,
+}
+
+pub fn exit(code: i32, message: impl Into<String>) -> Exit {
+    Exit { code, message: message.into() }
+}
+
+const USAGE: &str = "\
+sweepersim run [--config FILE.toml|FILE.json] [options]
+  Run one independent session headless to a virtual deadline and write its
+  typed events as newline-delimited JSON, then a summary record.
+  --scene FILE               scene JSON, or a file with the `lidar ...` command
+  --start X,Y,YAW            start pose in scene metres/radians (default: the scene's)
+  native mode:
+    --navigation-library FILE  SIL v1 navigation
+    --mcu-library FILE         SIL v1 motor controller
+  board mode (S50 processor slots can be replaced independently):
+    --ap-node FILE            local R16 processor library instead of --root and --linux-image
+    --mcu-node FILE           local F103 processor library instead of --firmware
+  emulated mode:
+    --root DIR               Linux boot directory (Image, params, fex.bin, flat.cpio, app/start)
+    --linux-image FILE       boot another raw kernel from the same directory (own image)
+    --firmware FILE          vendor MCU flash image (or --custom-firmware FILE)
+    --unicorn-library FILE --shim-dir DIR          this host's ARM emulator
+    --unicorn-worker FILE    the process that runs it (default: beside sweepersim)
+    --magnetic-field-ut X,Y,Z  override the scene field in microtesla (+Z up)
+    --map-saving             emulated: turn the robot's \"Map saving\" setting on
+    --ap-speed N             N x the original model's guest code per 0.5 ms AP slice
+                             (N > 0, at most three decimals, at most 64; default 4;
+                             1 is the original timebase)
+    --sync serial|parallel   AP/MCU coupling (default parallel)
+  --for DURATION             virtual end of the run, e.g. 600s, 250ms, 10m
+  --pace realtime|max|N      host pacing (default max); emulated: realtime or max
+  --press-start-at TIME      press Start/Clean at a virtual time (emulated: 120s only)
+  --press-hold DURATION      how long the button is held (default 250ms)
+  --trace                    optional producers: MCU bus events (emulated), lidar frames (native)
+  --sample-interval DURATION ground-truth sample interval in native mode (default 200ms)
+  --output FILE              events and summary (default stdout)
+  --legacy-text FILE         the text the v1 entry points would print
+  --wall-limit DURATION      pause and give up after this much wall time (exit 1)
+  --pause-at TIME --pause-hold DURATION   diagnostic: pause once, wait, resume
+  software in the loop (docs/firmware-interface.md):
+    --link on|baud=N,latency=D,jitter=D,seed=N   AP and MCU talk over a framed serial link
+    --link-fault KIND[,dir=ap_to_mcu|mcu_to_ap][,p=P][,from=D][,to=D][,delay=D]  repeatable;
+                             KIND is drop, duplicate, reorder, corrupt, delay or silence
+    --strict                 each processor gets only what it has on the real board (implies the link)
+    --storage DIR            persistent storage of the libraries, kept between runs
+    --record-inputs FILE     record what each library is given and returns
+    --record-from D --record-to D --record-max-mb N   bounds (default: all, at most 256 MiB)
+  --robot ID|FILE            robot model, also S50_ROBOT (the option wins; default roborock_s50).
+                             ID is roborock_s50, roborock_s6_pure or xiaomi_mijia_g1_mjstg1
+                             (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file
+  --seed N --max-trace-bytes N
+sweepersim replay RECORDING --navigation-library FILE [--mcu-library FILE] [--json]
+  Feed a recording to new builds and report the first step and field whose output differs
+  (exit 0 same, 1 differs, 3 it cannot be replayed).
+sweepersim capabilities [--json]
+  What each backend's adapter supports.
+sweepersim mcp --robot roborock_s50|FILE.sdf [--robot FILE.sdf]... [--workspace DIR [--allow-code]] [--navigation-library FILE --mcu-library FILE]
+  Firmware test bench for MCP clients over local stdio (--features mcp), see docs/mcp.md.
+  --workspace DIR names the only directory clients may read and write; --allow-code lets
+  them run their own builds from it, with the owner's rights. --unicorn-library, --shim-dir,
+  --unicorn-worker enable emulated Linux; --hang-timeout-s N bounds a silent firmware.
+sweepersim test
+  Reserved, not implemented in this build.
+Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure.";
+
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+fn capabilities(args: &[String]) -> Exit {
+    use s50_runtime::host::{emulated_capabilities, json, native_capabilities};
+    use s50_runtime::session::{Capabilities, SessionOperation};
+    let json_output = match args {
+        [] => false,
+        [flag] if flag == "--json" => true,
+        _ => return exit(2, "usage: sweepersim capabilities [--json]"),
+    };
+    let backends: [(&str, Capabilities); 2] =
+        [("native", native_capabilities()), ("emulated", emulated_capabilities())];
+    if json_output {
+        for (name, caps) in &backends {
+            let record = json::Object::new()
+                .str("record", "capabilities")
+                .str("backend", name)
+                .raw("capabilities", &json::capabilities(caps))
+                .finish();
+            println!("{record}");
+        }
+        return exit(0, "success");
+    }
+    use SessionOperation::*;
+    let all = [
+        Start, RunUntil, Resume, Pause, Stop, Reset, SetPace, Step, Observation, Metrics, Events,
+        ConfigureTrace, Inject, StopPoints, Inspect, Snapshots, RecordHeader, Export,
+    ];
+    for (name, caps) in &backends {
+        let names = |ops: &mut dyn Iterator<Item = &SessionOperation>| {
+            ops.map(|op| format!("{op:?}")).collect::<Vec<_>>().join(", ")
+        };
+        println!("{name}:");
+        println!("  supported:   {}", names(&mut caps.operations.iter()));
+        println!("  unsupported: {}", names(&mut all.iter().filter(|op| !caps.operations.contains(op))));
+        println!("  deadlines:   {:?}", caps.deadlines);
+        println!("  inputs:      {:?}; buttons {:?}", caps.input_landing, caps.buttons);
+        let injectable: Vec<&str> =
+            caps.channels.iter().filter(|c| c.can_inject).map(|c| c.id.0.as_str()).collect();
+        println!("  bus inputs:  {injectable:?}");
+        let steps = [
+            ("sync_boundary", caps.sync_step),
+            ("native_tick", caps.native_tick),
+            ("world", caps.world_step),
+            ("peripheral_event", caps.peripheral_step),
+        ];
+        let steps: Vec<&str> = steps.iter().filter(|(_, on)| *on).map(|(n, _)| *n).collect();
+        println!("  steps:       {steps:?}; instruction steps on no slot");
+        println!("  pace:        factors: {}; changes while running: {}", caps.pace_factors, caps.pace_while_running);
+        println!("  event times: {:?}", caps.event_timing);
+        let channels: Vec<&str> = caps.channels.iter().map(|c| c.id.0.as_str()).collect();
+        println!("  channels:    {}", channels.join(", "));
+        let signals: Vec<&str> = caps.signals.iter().map(|s| s.id.0.as_str()).collect();
+        println!("  signals:     {}", signals.join(", "));
+    }
+    exit(0, "success")
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+fn dispatch(args: &[String]) -> Exit {
+    match args.first().map(String::as_str) {
+        Some("run") => match options::parse(&args[1..]) {
+            Ok(spec) => run::run(spec),
+            Err(message) => exit(2, format!("configuration error: {message}")),
+        },
+        Some("capabilities") => capabilities(&args[1..]),
+        Some("replay") => replay::run(&args[1..]),
+        #[cfg(feature = "mcp")]
+        Some("mcp") => mcp::serve(&args[1..]),
+        // Started by `mcp` only: one session in its own process.
+        #[cfg(feature = "mcp")]
+        Some("mcp-worker") => {
+            std::process::exit(if mcp::worker::serve() == ExitCode::SUCCESS { 0 } else { 3 })
+        }
+        Some(command) if matches!(command, "test" | "mcp") => exit(
+            2,
+            format!(
+                "sweepersim {command} is reserved (scenarios with assertions and JUnit output, or the MCP server; \
+                 docs/mcp.md) and not implemented in this build"
+            ),
+        ),
+        Some("--help" | "-h" | "help") => {
+            println!("{USAGE}");
+            exit(0, "success")
+        }
+        _ => exit(2, USAGE),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn dispatch(_args: &[String]) -> Exit {
+    exit(2, "sweepersim runs on macOS, Linux and Windows")
+}
+
+fn main() -> ExitCode {
+    let Ok(args) = std::env::args_os().skip(1).map(|arg| arg.into_string()).collect::<Result<Vec<_>, _>>() else {
+        eprintln!("sweepersim: options must be UTF-8");
+        return ExitCode::from(2);
+    };
+    let outcome = dispatch(&args);
+    if outcome.code != 0 {
+        eprintln!("sweepersim: {}", outcome.message);
+    }
+    ExitCode::from(outcome.code.clamp(0, 255) as u8)
+}

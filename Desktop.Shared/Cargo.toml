@@ -1,0 +1,20 @@
+[package]
+name = "sweepersim-desktop"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+serde_json = "1"
+serde = {version = "1", features = ["derive"]}
+glam = "0.30"
+roxmltree = "0.14"
+png = "0.17"
+crc32fast = "1"
+
+[[bin]]
+name = "scene-check"
+path = "src/scene_check.rs"
