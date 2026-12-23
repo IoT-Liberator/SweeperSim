@@ -9,7 +9,7 @@
 //! adds the few figures the rest of the engine reads directly, expressed
 //! relative to the drive axle.
 //!
-//! All four models of `robots/` are built in; the Roborock S50 is the
+//! All models in `robots/` are built in; the Roborock S50 is the
 //! default. `--robot ID|FILE` or `S50_ROBOT` (same syntax, the command line
 //! wins) selects the model for the whole process; see [`resolve_value`].
 

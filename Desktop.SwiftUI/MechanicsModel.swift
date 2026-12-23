@@ -29,7 +29,7 @@ private func transform(_ offset: V, _ turn: simd_quatf = simd_quatf(angle: 0, ax
 
 /// The SDF subset used by the bundled robots. Link poses are in model
 /// space, collision and sensor poses in their link, joint poses in the
-/// child. All four models give joint axes in the joint frame.
+/// child. All models give joint axes in the joint frame.
 private extension XMLElement {
   func part(_ tag: String) throws -> XMLElement {
     guard let child = elements(forName: tag).first else { throw CocoaError(.fileReadCorruptFile) }
