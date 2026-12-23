@@ -105,14 +105,23 @@ guest for a number of 24 MHz ticks. Nothing runs between requests.
 the GIC-400 at `0xff58_1000` and the peripherals of `crates/rockchip-rk3308`
 (MIT or Apache-2.0) at their real addresses: clock unit, pin multiplexing and
 chip id of the RK3308B, five GPIO banks, five UARTs, twelve PWM channels,
-SARADC, four I2C and three SPI masters and the timer. The caller wires pins,
-serial bytes, voltages and bus devices to the chip; a device's own delays end in
-the guest's virtual time.
+SARADC, four I2C and three SPI masters, the timer, two PL330 DMA controllers
+and the NAND flash controller. The caller wires pins, serial bytes, voltages and
+bus devices to the chip; a device's own delays end in the guest's virtual time.
+The chip's bus masters reach guest RAM through `Rk3308::transfer`, which the
+run loop calls after each register access and on each step of time. USB, SD/MMC,
+the audio blocks, TSADC, OTP and two register files are not modelled: they read
+zero, and the machine says so once for each.
+
+The flash chip (256 MiB, 2 KiB pages with 64 spare bytes) is a file of
+276,824,064 bytes, the pages in order, each data then spare. It is opened for
+reading and writing as it is, so give the machine a copy. The controller makes
+no ECC bytes and reports no errors.
 
 `linux::load_with_tree` loads an arm64 `Image`, the caller's device tree and an
 optional initramfs; it rewrites only the command line, the initramfs addresses
-and the memory node. It is a library only: no DMA controller, second CPU or
-flash controller, and no simulator session uses it.
+and the memory node. It is a library only: no second CPU, and no simulator
+session uses it.
 
 `tests/rk3308.rs` runs a bare guest on the board. `tests/rk3308_linux.rs` boots
 a stock kernel and has its own drivers use the chip:
@@ -126,7 +135,7 @@ cargo --config "target.aarch64-apple-darwin.runner=['$PWD/crates/virt-worker/sig
 
 ## Limits
 
-One vCPU. No disk, network, GPIO or other SoC peripherals: a real SoC (such as
-an RK3308) needs its own device models. Device accesses must be single loads
+One vCPU. The plain machine has no disk, network, GPIO or other SoC peripherals: a
+real SoC needs its own device models, as the RK3308 machine has. Device accesses must be single loads
 and stores, as Linux's accessors are. System registers the framework traps
 read as zero. No debugger, snapshot or register trace.

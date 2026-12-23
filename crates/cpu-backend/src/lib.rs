@@ -33,6 +33,9 @@ pub trait Bus {
     }
     /// The guest's counter has reached `now`: do what fell due.
     fn advance(&mut self, _now: u64) {}
+    /// Let the devices that master the bus move what they were told to: `ram`
+    /// is the guest's memory at `base`. Called after writes and `advance`.
+    fn transfer(&mut self, _base: u64, _ram: &mut [u8]) {}
     /// The counter value at which a device next changes something by itself.
     fn next_event(&self) -> Option<u64> {
         None

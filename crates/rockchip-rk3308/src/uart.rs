@@ -20,6 +20,9 @@ pub struct Uart {
     divisor: [u32; 2],
     ier: u32,
     fifo: bool,
+    /// Bytes from which on received data is announced; below it, a character
+    /// timeout is, at once.
+    trigger: usize,
     lcr: u32,
     mcr: u32,
     scratch: u32,
@@ -51,7 +54,11 @@ impl Uart {
     /// The interrupt identification: the highest pending cause, 1 for none.
     fn cause(&self) -> u32 {
         if self.ier & INT_RX != 0 && !self.rx.is_empty() {
-            0x04
+            if self.fifo && self.rx.len() < self.trigger {
+                0x0c
+            } else {
+                0x04
+            }
         } else if self.ier & INT_TX_EMPTY != 0 && self.tx_empty {
             0x02
         } else {
@@ -120,6 +127,8 @@ impl Uart {
             }
             0x08 => {
                 self.fifo = value & 1 != 0;
+                // One byte, a quarter, a half, or all but two of 64.
+                self.trigger = [1, 16, 32, 62][(value >> 6 & 3) as usize];
                 if value & 2 != 0 {
                     self.rx.clear();
                 }

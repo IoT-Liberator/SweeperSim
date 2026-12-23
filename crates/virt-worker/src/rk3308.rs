@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The virtualised machine with a Rockchip RK3308's peripherals at their real
-//! addresses: DRAM at 0 and the GIC-400 where `rk3308.dtsi` has it. One CPU,
-//! no device tree and no kernel loading yet, and no flash controller.
+//! addresses: DRAM at 0 and the GIC-400 where `rk3308.dtsi` has it, and the
+//! chip's bus masters reaching that RAM. One CPU.
 
 use crate::machine::{Machine, Map};
 use cpu_backend::vcpu::Vcpu;
@@ -36,6 +36,12 @@ impl Board {
         (u128::from(ticks) * NS / u128::from(self.hz)) as u64
     }
 
+    fn report(chip: &mut Rk3308) {
+        for name in chip.take_stubbed() {
+            eprintln!("rk3308: no model of {name}; it reads zero");
+        }
+    }
+
     fn at(&self, now: u64) -> MutexGuard<'_, Rk3308> {
         let ns = self.ns(now);
         let mut chip = self.chip();
@@ -46,15 +52,25 @@ impl Board {
 
 impl Bus for Board {
     fn read(&mut self, address: u64, size: u8, now: u64) -> Option<u64> {
-        self.at(now).read(address, size).map(u64::from)
+        let mut chip = self.at(now);
+        let value = chip.read(address, size).map(u64::from);
+        Self::report(&mut chip);
+        value
     }
 
     fn write(&mut self, address: u64, size: u8, value: u64, now: u64) -> bool {
-        self.at(now).write(address, size, value as u32)
+        let mut chip = self.at(now);
+        let answered = chip.write(address, size, value as u32);
+        Self::report(&mut chip);
+        answered
     }
 
     fn advance(&mut self, now: u64) {
         drop(self.at(now));
+    }
+
+    fn transfer(&mut self, base: u64, ram: &mut [u8]) {
+        self.chip().transfer(base, ram);
     }
 
     fn next_event(&self) -> Option<u64> {

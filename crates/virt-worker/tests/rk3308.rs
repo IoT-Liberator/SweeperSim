@@ -11,8 +11,10 @@
     all(target_os = "linux", target_arch = "aarch64")
 ))]
 
-use rockchip_rk3308::{I2cDevice, Pin, Pwm};
+use rockchip_rk3308::{I2cDevice, Nand, Pin, Pwm};
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{Seek, SeekFrom, Write};
 use std::sync::{Arc, Mutex};
 use virt_worker::machine::{Machine, Stop};
 use virt_worker::{linux, rk3308, Native};
@@ -89,6 +91,25 @@ fn result(machine: &mut Machine<Native>, index: usize) -> u64 {
     u64::from_le_bytes(machine.ram()[at..at + 8].try_into().unwrap())
 }
 
+/// A chip whose first page holds `data` and `spare` where the driver keeps its
+/// own bytes; the rest of the file is a hole.
+fn flash(data: &[u8], spare: &[u8]) -> Nand {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest.nand");
+    let mut file = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)
+        .unwrap();
+    file.set_len(2048 * 64 * (2048 + 64)).unwrap();
+    file.write_all(data).unwrap();
+    file.seek(SeekFrom::Start(2048 + 2)).unwrap();
+    file.write_all(spare).unwrap();
+    std::fs::remove_file(path).unwrap();
+    Nand::new(file).unwrap()
+}
+
 #[test]
 #[ignore = "creates a VM: run through sign-run.sh"]
 fn a_guest_uses_gpio_pwm_adc_i2c_and_a_uart_at_their_real_addresses() {
@@ -105,6 +126,7 @@ fn a_guest_uses_gpio_pwm_adc_i2c_and_a_uart_at_their_real_addresses() {
         let mut chip = chip.lock().unwrap();
         chip.attach_i2c(0, 0x68, Box::new(sensor));
         chip.set_adc(3, 900);
+        chip.attach_nand(flash(b"page", b"meta"));
         chip.drive(input, Some(false));
     }
     machine.load(ENTRY, image()).unwrap();
@@ -135,6 +157,14 @@ fn a_guest_uses_gpio_pwm_adc_i2c_and_a_uart_at_their_real_addresses() {
         "I2C write acknowledged"
     );
     assert_eq!(registers.lock().unwrap().get(&0x20), Some(&0x5a));
+    assert_eq!(
+        result(&mut machine, 5),
+        u64::from(u32::from_le_bytes(*b"page"))
+    );
+    assert_eq!(
+        result(&mut machine, 6),
+        u64::from(u32::from_le_bytes(*b"meta"))
+    );
     assert_eq!(
         chip.lock().unwrap().pwm(5),
         Pwm {

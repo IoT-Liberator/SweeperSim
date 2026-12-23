@@ -2,7 +2,8 @@
 //! The Rockchip RK3308B's peripherals, seen through register addresses and
 //! time. Pins, bytes and bus transactions cross the chip's edge as plain
 //! values; what is wired to them is the caller's business, and so are the CPU,
-//! the interrupt controller and RAM.
+//! the interrupt controller and RAM, which the DMA and flash controllers reach
+//! through [`Rk3308::transfer`].
 //!
 //! The address map and interrupt numbers are those of the mainline device
 //! tree, `arch/arm64/boot/dts/rockchip/rk3308.dtsi`. Each module names the
@@ -13,9 +14,12 @@
 //! outside the modelled blocks answers nothing, so the caller can name it.
 
 mod cru;
+mod dma;
 mod gpio;
 mod grf;
 mod i2c;
+mod nand;
+mod nandc;
 mod pwm;
 mod saradc;
 mod spi;
@@ -23,13 +27,16 @@ mod timer;
 mod uart;
 
 pub use i2c::I2cDevice;
+pub use nand::Nand;
 pub use pwm::Pwm;
 pub use spi::SpiDevice;
 
 use cru::Cru;
+use dma::Dmac;
 use gpio::Gpio;
 use grf::Grf;
 use i2c::I2c;
+use nandc::Nandc;
 use saradc::Saradc;
 use spi::Spi;
 use timer::Timer;
@@ -56,9 +63,10 @@ impl Pin {
 }
 
 /// The shared peripheral interrupts the chip raises, as the device tree
-/// numbers them: I2C0-3, SPI0-2, UART0-4, the timer, SARADC, GPIO0-4.
-pub const INTERRUPTS: [u32; 19] = [
-    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 37, 40, 41, 42, 43, 44,
+/// numbers them: each DMA controller's events and aborts, I2C0-3, SPI0-2,
+/// UART0-4, the timer, SARADC, GPIO0-4. The flash controller's is never raised.
+pub const INTERRUPTS: [u32; 23] = [
+    0, 1, 2, 3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 37, 40, 41, 42, 43, 44,
 ];
 
 #[derive(Clone, Copy)]
@@ -71,9 +79,26 @@ enum Block {
     Pwm(usize),
     Timer,
     Saradc,
+    Nandc,
+    Dmac(usize),
+    /// An entry of [`STUBS`].
+    Stub(usize),
     Gpio(usize),
     Cru,
 }
+
+/// Blocks no robot here needs, by first address, size and name: registers
+/// read zero and writes are dropped.
+const STUBS: [(u64, u64, &str); 8] = [
+    (0xff00_8000, 0x3000, "USB PHY GRF"),
+    (0xff00_b000, 0x1000, "detect GRF"),
+    (0xff1f_0000, 0x100, "TSADC"),
+    (0xff21_0000, 0x4000, "OTP"),
+    (0xff40_0000, 0x40000, "USB"),
+    (0xff4a_0000, 0x4000, "SD/MMC"),
+    (0xff30_0000, 0xd0000, "audio interfaces"),
+    (0xff56_0000, 0x10000, "audio codec"),
+];
 
 /// The block at `address` and the offset in it.
 fn decode(address: u64) -> Option<(Block, u32)> {
@@ -82,6 +107,12 @@ fn decode(address: u64) -> Option<(Block, u32)> {
         let n = address.checked_sub(base)? >> 16;
         (n < count).then_some(n as usize)
     };
+    if let Some(n) = STUBS
+        .iter()
+        .position(|&(base, size, _)| address >= base && address - base < size)
+    {
+        return Some((Block::Stub(n), 0));
+    }
     let low = (address & 0xffff) as u32;
     let (block, offset, size) = if let Some(n) = nth(0xff04_0000, 4) {
         (Block::I2c(n), low, 0x1000)
@@ -92,6 +123,11 @@ fn decode(address: u64) -> Option<(Block, u32)> {
     } else if let Some(n) = nth(0xff16_0000, 3) {
         // PWM8-11 come first in the address space, PWM0-3 last.
         (Block::Pwm((2 - n) * 4), low, 0x40)
+    } else if let Some(n) = nth(0xff2c_0000, 2) {
+        // 4 KiB of registers, repeated through the block.
+        (Block::Dmac(n), low & 0xfff, 0x1000)
+    } else if nth(0xff4b_0000, 1).is_some() {
+        (Block::Nandc, low, 0x4000)
     } else if nth(0xff1a_0000, 1).is_some() {
         (Block::Timer, low, 0x20)
     } else if nth(0xff1e_0000, 1).is_some() {
@@ -115,6 +151,65 @@ fn masked(old: u32, value: u32) -> u32 {
     old & !mask | value & mask
 }
 
+/// What a DMA controller reaches: RAM, the chip's own FIFOs and the request
+/// lines of the peripherals wired to it (`rk3308.dtsi`, `dmas`): 0..4 are SPI0
+/// and SPI1 transmit and receive, 4..12 UART0-3, and the second controller's,
+/// from 16, SPI2 and UART4.
+struct Master<'a> {
+    chip: &'a mut Rk3308,
+    base: u64,
+    ram: &'a mut [u8],
+    second: bool,
+}
+
+impl Master<'_> {
+    fn ram(&mut self, address: u32, length: usize) -> Option<&mut [u8]> {
+        let at = usize::try_from(u64::from(address).checked_sub(self.base)?).ok()?;
+        self.ram.get_mut(at..at.checked_add(length)?)
+    }
+}
+
+impl dma::Port for Master<'_> {
+    fn ready(&mut self, request: u8, bytes: usize) -> bool {
+        // What the second controller numbers below 16 are the audio interfaces.
+        if self.second != (request >= 16) {
+            return false;
+        }
+        // Transmitters are even. A UART's takes any amount at once.
+        let receive = request & 1 != 0;
+        match request {
+            0..=3 => self.chip.spi[usize::from(request / 2)].request(receive, bytes),
+            4..=11 => !receive || self.chip.uart[usize::from(request - 4) / 2].waiting() >= bytes,
+            16 | 17 => self.chip.spi[2].request(receive, bytes),
+            18 | 19 => !receive || self.chip.uart[4].waiting() >= bytes,
+            _ => false,
+        }
+    }
+
+    fn read(&mut self, address: u32, into: &mut [u8]) -> bool {
+        if let Some(bytes) = self.ram(address, into.len()) {
+            into.copy_from_slice(bytes);
+            return true;
+        }
+        let value = self.chip.read(address.into(), into.len().min(4) as u8);
+        let bytes = value.unwrap_or(0).to_le_bytes();
+        into.iter_mut().zip(bytes).for_each(|(to, from)| *to = from);
+        value.is_some()
+    }
+
+    fn write(&mut self, address: u32, from: &[u8]) -> bool {
+        if let Some(bytes) = self.ram(address, from.len()) {
+            bytes.copy_from_slice(from);
+            return true;
+        }
+        let mut word = [0; 4];
+        word.iter_mut().zip(from).for_each(|(to, &from)| *to = from);
+        let size = from.len().min(4) as u8;
+        self.chip
+            .write(address.into(), size, u32::from_le_bytes(word))
+    }
+}
+
 pub struct Rk3308 {
     now: u64,
     cru: Cru,
@@ -126,6 +221,11 @@ pub struct Rk3308 {
     timer: Timer,
     i2c: [I2c; 4],
     spi: [Spi; 3],
+    nandc: Nandc,
+    dmac: [Dmac; 2],
+    /// The stubs touched, one bit each, and those not yet taken.
+    stubbed: u32,
+    newly_stubbed: Vec<&'static str>,
     /// Per bank, the pads driven as outputs and their levels, and each change
     /// of them not yet taken.
     outputs: [(u32, u32); 5],
@@ -152,6 +252,10 @@ impl Rk3308 {
             timer: Timer::default(),
             i2c: Default::default(),
             spi: Default::default(),
+            nandc: Nandc::default(),
+            dmac: Default::default(),
+            stubbed: 0,
+            newly_stubbed: Vec::new(),
             outputs: Default::default(),
             changes: Vec::new(),
         }
@@ -170,6 +274,8 @@ impl Rk3308 {
         self.uart.iter_mut().for_each(Uart::reset);
         self.i2c.iter_mut().for_each(I2c::reset);
         self.spi.iter_mut().for_each(Spi::reset);
+        self.nandc.reset();
+        self.dmac = Default::default();
         (0..self.gpio.len()).for_each(|bank| self.settle(bank));
     }
 
@@ -193,6 +299,12 @@ impl Rk3308 {
             Block::Timer => self.timer.read(offset, self.now),
             Block::I2c(n) => self.i2c[n].read(offset),
             Block::Spi(n) => self.spi[n].read(offset, self.now),
+            Block::Nandc => self.nandc.read(offset),
+            Block::Dmac(n) => self.dmac[n].read(offset),
+            Block::Stub(n) => {
+                self.stub(n);
+                0
+            }
         };
         Some(value & (u32::MAX >> (32 - 8 * u32::from(size.max(1)))))
     }
@@ -229,8 +341,47 @@ impl Rk3308 {
                 self.i2c[n].write(offset, value, now, clock);
             }
             Block::Spi(n) => self.spi[n].write(offset, value, now),
+            Block::Nandc => self.nandc.write(offset, value),
+            Block::Dmac(n) => self.dmac[n].write(offset, value),
+            Block::Stub(n) => self.stub(n),
         }
         true
+    }
+
+    fn stub(&mut self, n: usize) {
+        if self.stubbed & 1 << n == 0 {
+            self.stubbed |= 1 << n;
+            self.newly_stubbed.push(STUBS[n].2);
+        }
+    }
+
+    /// The blocks without a model touched for the first time since the last
+    /// call, to be reported.
+    pub fn take_stubbed(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.newly_stubbed)
+    }
+
+    /// Put a chip on the flash controller's first select.
+    pub fn attach_nand(&mut self, chip: Nand) {
+        self.nandc.attach(chip);
+    }
+
+    /// Do the transfers the chip's bus masters were told to: `ram` is the
+    /// guest's memory at `base`. To be called after a write and after
+    /// [`Rk3308::advance`].
+    pub fn transfer(&mut self, base: u64, ram: &mut [u8]) {
+        self.nandc.transfer(base, ram);
+        // What one controller moves may be what the other waits for.
+        for n in [0, 1, 0] {
+            let mut dmac = std::mem::take(&mut self.dmac[n]);
+            dmac.run(&mut Master {
+                chip: self,
+                base,
+                ram,
+                second: n == 1,
+            });
+            self.dmac[n] = dmac;
+        }
     }
 
     /// Move time forward to `now` and do what fell due.
@@ -250,6 +401,8 @@ impl Rk3308 {
     /// The level of shared peripheral interrupt `spi`, one of [`INTERRUPTS`].
     pub fn irq(&self, spi: u32) -> bool {
         match spi {
+            0 | 2 => self.dmac[spi as usize / 2].irq(),
+            1 | 3 => self.dmac[spi as usize / 2].abort(),
             11..=14 => self.i2c[spi as usize - 11].irq(),
             15..=17 => self.spi[spi as usize - 15].irq(),
             18..=22 => self.uart[spi as usize - 18].irq(),

@@ -188,6 +188,14 @@ impl<V: Vcpu> Machine<V> {
         self.cpu.counter_hz()
     }
 
+    /// Let the further devices reach RAM.
+    fn transfer(&mut self) {
+        if let Some(mut bus) = self.extra.take() {
+            bus.transfer(self.map.ram, self.ram());
+            self.extra = Some(bus);
+        }
+    }
+
     /// Recompute the interrupt lines. Returns the timer's compare value and
     /// whether the controller has something for the CPU.
     fn lines(&mut self) -> Result<(Option<u64>, bool), String> {
@@ -197,6 +205,9 @@ impl<V: Vcpu> Machine<V> {
         let mut extra = false;
         if let Some(bus) = self.extra.as_mut() {
             bus.advance(self.cpu.counter());
+        }
+        self.transfer();
+        if let Some(bus) = self.extra.as_mut() {
             extra = bus.irq();
             let gic = &mut self.gic;
             bus.shared_lines(&mut |spi, level| gic.line(FIRST_SHARED + spi as usize, level));
@@ -242,6 +253,7 @@ impl<V: Vcpu> Machine<V> {
                 }
             }
         };
+        self.transfer();
         if access == Access::Read {
             self.cpu.complete_read(value)?;
         }

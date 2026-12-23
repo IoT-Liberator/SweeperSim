@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! SPI master as `drivers/spi/spi-rockchip.c` uses it without DMA: 64-word
+//! SPI master as `drivers/spi/spi-rockchip.c` uses it, by PIO or DMA: 64-word
 //! FIFOs, full duplex and receive-only transfers, the receive threshold
 //! interrupt. Words move at once; the baud divisor is only stored.
 
@@ -27,6 +27,9 @@ const STATUS: u32 = 0x24;
 const INTERRUPT_MASK: u32 = 0x2c;
 const INTERRUPT_STATUS: u32 = 0x30;
 const RAW_STATUS: u32 = 0x34;
+const DMA_CONTROL: u32 = 0x3c;
+const TX_DMA_LEVEL: u32 = 0x40;
+const RX_DMA_LEVEL: u32 = 0x44;
 const VERSION: u32 = 0x48;
 const TX_DATA: u32 = 0x400;
 const RX_DATA: u32 = 0x800;
@@ -48,6 +51,8 @@ pub struct Spi {
     tx_threshold: u32,
     rx_threshold: u32,
     mask: u32,
+    dma_control: u32,
+    dma_levels: [u32; 2],
     tx: VecDeque<u16>,
     rx: VecDeque<u16>,
     /// Words a receive-only transfer has still to clock in.
@@ -108,6 +113,17 @@ impl Spi {
         }
     }
 
+    /// Whether the DMA request of one direction is up for a burst of `bytes`.
+    pub fn request(&self, receive: bool, bytes: usize) -> bool {
+        // Frames of one or two bytes, CTRLR0 bits 1:0.
+        let words = bytes.div_ceil(1 + usize::from(self.control0 & 3 == 1));
+        if receive {
+            self.dma_control & 1 != 0 && self.rx.len() >= words
+        } else {
+            self.dma_control & 2 != 0 && self.enabled && self.tx.len() + words <= FIFO
+        }
+    }
+
     pub fn read(&mut self, offset: u32, now: u64) -> u32 {
         match offset {
             CONTROL0 => self.control0,
@@ -130,6 +146,9 @@ impl Spi {
             INTERRUPT_STATUS => self.raw() & self.mask,
             RAW_STATUS => self.raw(),
             VERSION => 0x0011_0002,
+            DMA_CONTROL => self.dma_control,
+            TX_DMA_LEVEL => self.dma_levels[0],
+            RX_DMA_LEVEL => self.dma_levels[1],
             RX_DATA => {
                 let word = self.rx.pop_front().unwrap_or(0);
                 self.pump(now);
@@ -173,6 +192,9 @@ impl Spi {
             TX_THRESHOLD if value < FIFO as u32 => self.tx_threshold = value,
             RX_THRESHOLD if value < FIFO as u32 => self.rx_threshold = value,
             INTERRUPT_MASK => self.mask = value,
+            DMA_CONTROL => self.dma_control = value,
+            TX_DMA_LEVEL => self.dma_levels[0] = value,
+            RX_DMA_LEVEL => self.dma_levels[1] = value,
             TX_DATA if self.tx.len() < FIFO => self.tx.push_back(value as u16),
             _ => {}
         }

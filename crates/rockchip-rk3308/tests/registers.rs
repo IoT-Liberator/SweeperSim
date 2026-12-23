@@ -45,7 +45,7 @@ fn plls_lock_and_registers_take_only_masked_bits() {
     masked(c, CRU + 0x100, 0x00ff, 0x0012);
     masked(c, CRU + 0x100, 0x000f, 0x0005);
     assert_eq!(get(c, CRU + 0x100), 0x0015);
-    assert_eq!(c.read(0xff30_0000, 4), None, "an unmodelled block is named");
+    assert_eq!(c.read(0xff2f_0000, 4), None, "an unmodelled block is named");
 }
 
 #[test]
@@ -573,4 +573,52 @@ fn the_boot_loader_leaves_the_32_khz_clock_running() {
     // divider: CLKSEL_CON2 bits 9:8 select it, CON3 holds 64/46875.
     assert_eq!(get(c, CRU + 0x108) >> 8 & 3, 2);
     assert_eq!(get(c, CRU + 0x10c), 64 << 16 | 46875);
+}
+
+#[test]
+fn blocks_nothing_needs_read_zero_and_are_named_once() {
+    let c = &mut Rk3308::new();
+    for at in [
+        0xff00_8000, // USB PHY GRF
+        0xff00_b000, // detect GRF
+        0xff1f_0000, // TSADC
+        0xff21_0000, // OTP
+        0xff40_0000, // USB
+        0xff4a_0000, // SD/MMC
+        0xff32_0000, // an I2S
+        0xff56_0000, // audio codec
+    ] {
+        set(c, at + 0x10, 0x1234);
+        assert_eq!(get(c, at + 0x10), 0, "{at:#x}");
+    }
+    assert_eq!(
+        c.take_stubbed(),
+        [
+            "USB PHY GRF",
+            "detect GRF",
+            "TSADC",
+            "OTP",
+            "USB",
+            "SD/MMC",
+            "audio interfaces",
+            "audio codec"
+        ]
+    );
+    get(c, 0xff1f_0000);
+    assert!(c.take_stubbed().is_empty(), "each only once");
+    assert_eq!(c.read(0xff77_0000, 4), None);
+}
+
+#[test]
+fn a_uart_below_its_trigger_level_reports_a_character_timeout() {
+    let c = &mut Rk3308::new();
+    let reg = |n: u64| UART2 + n * 4;
+    // FIFOs on, trigger at half of 64 bytes.
+    set(c, reg(2), 0x81);
+    set(c, reg(1), 0x01);
+    c.uart_receive(2, &[b'a'; 31]);
+    assert_eq!(get(c, reg(2)) & 0x0f, 0x0c, "nothing more is coming");
+    assert!(c.irq(20));
+    c.uart_receive(2, b"b");
+    assert_eq!(get(c, reg(2)) & 0x0f, 0x04);
 }

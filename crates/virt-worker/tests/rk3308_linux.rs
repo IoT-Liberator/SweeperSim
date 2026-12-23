@@ -20,7 +20,8 @@ use virt_worker::machine::{Machine, Stop};
 use virt_worker::{linux, rk3308, Native};
 
 /// In the order their symbols need.
-const MODULES: [&str; 10] = [
+const MODULES: [&str; 11] = [
+    "pl330",
     "fixed",
     "industrialio",
     "kfifo_buf",
@@ -43,12 +44,16 @@ const PULL_NONE: u32 = 5;
 const I2C0_PINS: u32 = 6;
 const PWM5_PIN: u32 = 7;
 const VREF: u32 = 8;
+const DMAC0: u32 = 9;
 // `include/dt-bindings/clock/rk3308-cru.h`.
+const SCLK_UART1: u32 = 18;
 const SCLK_UART2: u32 = 19;
 const SCLK_I2C0: u32 = 22;
 const SCLK_SPI0: u32 = 27;
 const SCLK_SARADC: u32 = 37;
 const SCLK_PWM1: u32 = 120;
+const ACLK_DMAC0: u32 = 138;
+const PCLK_UART1: u32 = 198;
 const PCLK_UART2: u32 = 199;
 const PCLK_I2C0: u32 = 202;
 const PCLK_SPI0: u32 = 207;
@@ -89,6 +94,7 @@ fn tree() -> Vec<u8> {
         .cells("interrupt-parent", &[GIC]);
     let aliases = root.child("aliases");
     aliases
+        .text("serial1", &["/serial@ff0b0000"])
         .text("serial2", &["/serial@ff0c0000"])
         .text("i2c0", &["/i2c@ff040000"])
         .text("spi0", &["/spi@ff120000"]);
@@ -203,6 +209,34 @@ fn tree() -> Vec<u8> {
     clocked(uart, [SCLK_UART2, PCLK_UART2], ["baudclk", "apb_pclk"])
         .cells("reg-shift", &[2])
         .cells("reg-io-width", &[4]);
+    // A second port, whose driver gets DMA channels once PL330 is loaded.
+    let uart = device(
+        &mut root,
+        "serial",
+        &["rockchip,rk3308-uart", "snps,dw-apb-uart"],
+        0xff0b_0000,
+        0x100,
+        Some(19),
+    );
+    clocked(uart, [SCLK_UART1, PCLK_UART1], ["baudclk", "apb_pclk"])
+        .cells("reg-shift", &[2])
+        .cells("reg-io-width", &[4])
+        .cells("dmas", &[DMAC0, 6, DMAC0, 7])
+        .text("dma-names", &["tx", "rx"]);
+    let dmac = device(
+        &mut root,
+        "dma-controller",
+        &["arm,pl330", "arm,primecell"],
+        0xff2c_0000,
+        0x4000,
+        None,
+    );
+    dmac.cells("interrupts", &[0, 0, 4, 0, 1, 4])
+        .cells("clocks", &[CRU, ACLK_DMAC0])
+        .text("clock-names", &["apb_pclk"])
+        .cells("arm,pl330-periph-burst", &[])
+        .cells("#dma-cells", &[1])
+        .cells("phandle", &[DMAC0]);
     let i2c = device(
         &mut root,
         "i2c",
@@ -225,6 +259,8 @@ fn tree() -> Vec<u8> {
         Some(15),
     );
     clocked(spi, [SCLK_SPI0, PCLK_SPI0], ["spiclk", "apb_pclk"])
+        .cells("dmas", &[DMAC0, 0, DMAC0, 1])
+        .text("dma-names", &["tx", "rx"])
         .cells("#address-cells", &[1])
         .cells("#size-cells", &[0]);
     // A name `spidev` binds to.
@@ -356,6 +392,20 @@ impl Run {
     }
 }
 
+impl Run {
+    /// How often the DMA controller has interrupted.
+    fn dma_interrupts(&mut self) -> u64 {
+        let listing = self.command("cat /proc/interrupts");
+        let words: Vec<&str> = listing.split_whitespace().collect();
+        // A line ends: count, controller, number, trigger, name.
+        words
+            .windows(5)
+            .filter(|line| line[4] == "ff2c0000.dma-controller")
+            .map(|line| line[0].parse::<u64>().expect("a count"))
+            .sum()
+    }
+}
+
 fn file(path: &str) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
@@ -481,6 +531,25 @@ fn stock_linux_drivers_use_the_chip() {
     );
     assert_eq!(run.command("i2c /dev/i2c-0 68 75"), "0x71");
     assert_eq!(run.command("exchange /dev/spidev0.0 robot"), "726f626f74");
+
+    // Nothing has needed the DMA controller so far.
+    assert_eq!(run.dma_interrupts(), 0);
+    // More than the FIFOs hold: by DMA.
+    let long = "0123456789".repeat(20);
+    let echoed: String = long.bytes().map(|b| format!("{b:02x}")).collect();
+    let answer = run.command(&format!("exchange /dev/spidev0.0 {long}"));
+    assert_eq!(answer, echoed);
+    let after_spi = run.dma_interrupts();
+    assert!(after_spi > 0, "SPI went without DMA\n{}", run.console);
+    run.command(&format!("put /dev/ttyS1 {long}"));
+    let sent = chip.lock().unwrap().uart_take(1);
+    let sent: Vec<u8> = sent.iter().map(|&(_, byte)| byte).collect();
+    assert_eq!(String::from_utf8_lossy(&sent), long);
+    assert!(
+        run.dma_interrupts() > after_spi,
+        "the port went without DMA\n{}",
+        run.console
+    );
 
     chip.lock().unwrap().uart_receive(2, b"poweroff\n");
     while run.slice() != Stop::PowerOff {

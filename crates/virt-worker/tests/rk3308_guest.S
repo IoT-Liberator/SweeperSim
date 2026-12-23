@@ -5,7 +5,8 @@
 //
 // Results are 64-bit words at 0x10000:
 //   +0 GPIO read-backs  +8 ADC  +16 ADC again  +24 I2C register
-//   +32 I2C status after a write  +56 an unexpected interrupt's number
+//   +32 I2C status after a write  +40 a flash page's first word
+//   +48 the first word of its spare bytes  +56 an unexpected interrupt's number
 
 .equ RESULTS, 0x10000
 .equ GICD,    0xff581000
@@ -17,6 +18,9 @@
 .equ PWM5,    0xff170010
 .equ SARADC,  0xff1e0000
 .equ GPIO0,   0xff220000
+.equ NANDC,   0xff4b0000
+.equ PAGE_DATA,  0x11000
+.equ PAGE_SPARE, 0x11800
 
 // Interrupt numbers: 32 + the device tree's.
 .equ IRQ_I2C0,   43
@@ -131,6 +135,25 @@
     str     w1, [x21, #0x1c]
     str     w0, [x20, #0x10]
     bl      Li2c_stop
+
+    // The first page of the flash, through the controller's own DMA.
+    ldr     x1, =NANDC
+    str     wzr, [x1, #0x808]           // read
+    .rept 5
+    str     wzr, [x1, #0x804]
+    .endr
+    put     x1, 0x808, 0x30
+    put     x1, 0x14, PAGE_DATA
+    put     x1, 0x18, PAGE_SPARE
+    put     x1, 0x08, (2 << 22) | (1 << 3)
+    put     x1, 0x08, (2 << 22) | (1 << 3) | (1 << 2)
+1:  ldr     w2, [x1, #0x08]
+    tbz     w2, #20, 1b
+    ldr     x2, =PAGE_DATA
+    ldr     w1, [x2]
+    str     x1, [x19, #40]
+    ldr     w1, [x2, #(PAGE_SPARE - PAGE_DATA)]
+    str     x1, [x19, #48]
 
     // UART2 as the console: 8N1, FIFOs, then receive interrupts.
     ldr     x21, =UART2
