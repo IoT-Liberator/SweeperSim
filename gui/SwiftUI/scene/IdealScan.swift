@@ -58,18 +58,18 @@ struct IdealScan: Sendable {
 /// cut. Reopening it, or changing the map or appearance, reuses the result.
 actor ComparisonScan {
   nonisolated let id = UUID()
-  private var job: (model: URL, scan: Task<IdealScan, Error>)?
+  private var job: (height: Double, scan: Task<IdealScan, Error>)?
 
-  func load(plan: FloorPlan, model: URL?, library: URL? = ViewRuntime.bundled) async throws -> IdealScan {
-    guard let mesh = plan.mesh, let model else { throw CocoaError(.fileNoSuchFile) }
-    if let job, job.model == model { return try await job.scan.value }
+  func load(plan: FloorPlan, scannerHeight: Double?, library: URL? = ViewRuntime.bundled) async throws -> IdealScan {
+    guard let mesh = plan.mesh, let scannerHeight else { throw CocoaError(.fileNoSuchFile) }
+    if let job, job.height == scannerHeight { return try await job.scan.value }
     guard let library else { throw CocoaError(.executableLoad) }
     let job = Task.detached(priority: .userInitiated) { [width = plan.width, height = plan.height, cell = plan.cell, grid = plan.grid] in
       try IdealScan.read(
         mesh: mesh, width: width, height: height, cell: cell, grid: grid,
-        scannerHeight: Self.scannerHeight(in: model), library: library)
+        scannerHeight: scannerHeight, library: library)
     }
-    self.job = (model, job)
+    self.job = (scannerHeight, job)
     return try await job.value
   }
 
@@ -93,24 +93,5 @@ actor ComparisonScan {
       if id == name { return robots.appendingPathComponent(model.file + "/robot.sdf") }
     }
     return URL(fileURLWithPath: choice)
-  }
-
-  /// The scanner's nominal plane, as in truth_slice.py scanner_z. The model
-  /// frame has its origin at the axle. Only row Z of Rz Ry Rx contributes.
-  static func scannerHeight(in model: URL) throws -> Double {
-    func pose(_ element: XMLElement) throws -> [Double] {
-      guard let text = element.elements(forName: "pose").first?.stringValue else {
-        return Array(repeating: 0, count: 6)
-      }
-      let values = text.split(whereSeparator: \.isWhitespace).prefix(6).compactMap { Double($0) }
-      guard values.count == 6, values.allSatisfy(\.isFinite) else { throw CocoaError(.fileReadCorruptFile) }
-      return values
-    }
-    let sdf = try XMLDocument(contentsOf: model)
-    guard let sensor = try sdf.nodes(forXPath: "//link/sensor[@name='lds']").first as? XMLElement,
-      let link = sensor.parent as? XMLElement else { throw CocoaError(.fileReadCorruptFile) }
-    let p = try pose(link), s = try pose(sensor)
-    let z = -sin(p[4]) * s[0] + cos(p[4]) * sin(p[3]) * s[1] + cos(p[4]) * cos(p[3]) * s[2]
-    return p[2] + z
   }
 }

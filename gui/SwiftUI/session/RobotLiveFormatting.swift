@@ -82,10 +82,9 @@ struct RobotReadings {
   private func benchReading(_ callout: TwinCallout, _ state: Snapshot) -> TwinReading {
     switch callout.kind {
     case .lidar: return lidar
-    case .dock, .wall: return .notModelled
-    case .cliff(let id):
-      let order = ["cliff_lf", "cliff_rf", "cliff_lb", "cliff_rb"]
-      guard let i = order.firstIndex(of: id), let io = state.sensors else { return .notModelled }
+    case .dock, .wall, .proximity: return .notModelled
+    case .cliff(let i):
+      guard i < 4, let io = state.sensors else { return .notModelled }
       let drop = io.cliff >> i & 1 != 0
       return TwinReading(drop ? String(localized: "drop") : String(localized: "floor"), drop ? .alert : .normal)
     case .bumper:
@@ -94,9 +93,8 @@ struct RobotReadings {
       let left = io.bumper & 1 == 0 ? open : closed
       let right = io.bumper & 2 == 0 ? open : closed
       return TwinReading("L \(left) R \(right)", io.bumper != 0 ? .alert : .normal)
-    case .wheel(let id):
-      let i = id == "wheel_left" ? 0 : id == "wheel_right" ? 1 : 2
-      guard i < 2, let m = state.motion else { return .notModelled }
+    case .wheel(let i):
+      guard let m = state.motion else { return .notModelled }
       let direction: UInt32 = m.wheels[i] > 0 ? 1 : m.wheels[i] < 0 ? 2 : 0
       return wheel(direction, m.wheels[i], m.duty[i], m.pulses[i])
     case .imu:
@@ -141,15 +139,9 @@ struct RobotReadings {
       let source = String(localized: "Pad contact: \(state(sig.seated)). Pilot: \(state(sig.pilot)).")
       let battery = String(localized: "Rated voltage: \(state(sig.rated)). Battery charging: \(state(sig.charging)).")
       return TwinReading(text, detail: [ir, source, battery].joined(separator: " "))
-    case .cliff(let id):
-      let (i, code): (Int, UInt16)
-      switch id {
-      case "cliff_lf": (i, code) = (0, row.cliffFL)
-      case "cliff_rf": (i, code) = (1, row.cliffFR)
-      case "cliff_lb": (i, code) = (2, row.cliffSL)
-      case "cliff_rb": (i, code) = (3, row.cliffSR)
-      default: return .notModelled
-      }
+    case .cliff(let i):
+      guard i < 4 else { return .notModelled }
+      let code = [row.cliffFL, row.cliffFR, row.cliffSL, row.cliffSR][i]
       let reading = sig.cliff[i]
       guard reading != 0 else { return .notModelled }
       guard reading != 1 else { return .none }
@@ -171,13 +163,11 @@ struct RobotReadings {
       return TwinReading(
         "L \(left) R \(right)\n\(travel)", sig.bumperL != 0 || sig.bumperR != 0 ? .alert : .normal,
         detail: String(localized: "Left \(left), right \(right), shell travel \(travel)"))
-    case .wheel(let id):
-      switch id {
-      case "wheel_left": return wheel(sig.wheelL, row.rimL, row.dutyL, row.pulsesL)
-      case "wheel_right": return wheel(sig.wheelR, row.rimR, row.dutyR, row.pulsesR)
-      default: return .notModelled
-      }
+    case .wheel(let i):
+      return i == 0 ? wheel(sig.wheelL, row.rimL, row.dutyL, row.pulsesL)
+        : wheel(sig.wheelR, row.rimR, row.dutyR, row.pulsesR)
     case .imu: return imu
+    case .proximity: return .notModelled
     }
   }
 

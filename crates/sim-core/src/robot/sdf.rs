@@ -372,6 +372,14 @@ fn processors(model: &Element) -> Result<(Vec<ProcessorSpec>, Option<bool>), Str
     Ok((all, tightly_coupled))
 }
 
+/// The `sim:position` of every `sim:docking_ir_system` receiver; none without one.
+fn dock_receivers(model: &Element) -> Result<Vec<[f64; 3]>, String> {
+    let Ok(list) = model.sim("sensors").and_then(|s| s.sim("docking_ir_system")).and_then(|s| s.sim("receivers")) else {
+        return Ok(Vec::new());
+    };
+    list.elements().map(|receiver| receiver.sim("position")?.numbers()).collect()
+}
+
 /// `sim:floor_friction`: named surfaces with static and kinetic friction.
 pub(super) fn floor_friction(model: &Element) -> Result<Vec<(String, [f64; 2])>, String> {
     let mut surfaces = Vec::new();
@@ -491,11 +499,13 @@ impl Model {
         }
         let mut wheel_drop_trigger = [0.0; 2];
         let mut encoder_ticks = [0.0; 2];
+        let mut encoder_rate = [None; 2];
         for (i, side) in ["left", "right"].into_iter().enumerate() {
             let (suspension, _) = joint(&format!("suspension_{side}"), JointKind::Prismatic)?;
             wheel_drop_trigger[i] = suspension.sim_num("wheel_drop_switch_trigger")?;
             let (drive, motor) = joint(&format!("drive_{side}"), JointKind::Revolute)?;
             encoder_ticks[i] = drive.sim("encoder")?.sim_num("ticks_per_wheel_revolution")?;
+            encoder_rate[i] = drive.sim("encoder")?.sim("sample_rate_hz").ok().map(|e| e.number()).transpose()?;
             drive.sim("rotor_inertia")?;
             if !(motor.effort > Some(0.0) && motor.damping > 0.0) {
                 return Err(format!("{}: a drive needs a positive effort and damping", drive.path));
@@ -529,6 +539,8 @@ impl Model {
             wheel_drop_trigger,
             wheel_motor: model.sim("wheel_motor").ok().map(WheelMotor::parse).transpose()?,
             encoder_ticks,
+            encoder_rate,
+            dock_receivers: dock_receivers(&model)?,
             lds_cap_trigger,
             floor_friction: floor_friction(&model)?,
         })

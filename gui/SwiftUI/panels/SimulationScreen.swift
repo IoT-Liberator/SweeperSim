@@ -155,8 +155,7 @@ struct ScenePane: View {
             emitted: history.last?.tick ?? 0,
             showRays: ui.showLidar, showHits: ui.showLidar, showTrail: ui.showTrail,
             active: ui.screen == .simulation, source: source,
-            softReader: run.physicsReader, lensHeight: (try? ui.robot.get())?.lidar.zM,
-            robotModel: run.robot.drawing,
+            softReader: run.physicsReader, geometry: try? ui.geometry.get(),
             robotMap: ui.showRobotMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
             brushes: run.brushes, showMainBrush: ui.showMainBrush, showSideBrush: ui.showSideBrush
           )

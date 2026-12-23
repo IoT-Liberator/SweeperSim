@@ -19,6 +19,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::sync::OnceLock;
 
+mod geometry;
 mod selection;
 mod sdf;
 pub use selection::*;
@@ -249,6 +250,10 @@ pub struct Model {
     pub wheel_motor: Option<WheelMotor>,
     /// Encoder pulses per revolution of the left and right wheel.
     pub encoder_ticks: [f64; 2],
+    /// Odometry update rate of the left and right wheel encoder, Hz.
+    pub encoder_rate: [Option<f64>; 2],
+    /// Positions of the dock infrared receivers (`sim:receivers`).
+    pub dock_receivers: Vec<[f64; 3]>,
     /// Cap displacement that closes the LDS cap switch, m. Absent on robots
     /// without a laser turret cap.
     pub lds_cap_trigger: Option<f64>,

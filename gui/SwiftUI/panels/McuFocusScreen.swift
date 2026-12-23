@@ -285,14 +285,15 @@ private struct McuBench: View {
     let traced = run.running || run.mcuTransfers > 0
     let rec = run.mcuRecording
     let led = run.liveLedPwmPct.map { String(format: "%.1f %%", $0) }
-    var encoders = "262 pulses/rev · 50 Hz"
-    var encoderName = "Encoders, 262 pulses per revolution, 50 Hz"
-    if case .success(let robot) = ui.robot, let w = robot.wheels.first {
-      encoders = "\(w.encoderTicksPerRev) pulses/rev · \(Int(w.encoderRateHz)) Hz"
-      encoderName = "Encoders, \(w.encoderTicksPerRev) pulses per revolution, \(Int(w.encoderRateHz)) Hz"
+    var encoders = Strings.noSignal, encoderName = "Encoders", bumper = "GPIO"
+    if case .success(let robot) = ui.geometry {
+      let w = robot.wheels[0]
+      let ticks = String(format: "%.0f", w.ticksPerRev)
+      let rate = w.sampleHz.map { String(format: "%.0f Hz", $0) }
+      encoders = ["\(ticks) pulses/rev", rate].compactMap { $0 }.joined(separator: " · ")
+      encoderName = ["Encoders, \(ticks) pulses per revolution", rate].compactMap { $0 }.joined(separator: ", ")
+      bumper = String(format: "GPIO · threshold %g mm", robot.bumperTrigger * 1000)
     }
-    var bumper = "GPIO · threshold 4.5 mm"
-    if case .success(let robot) = ui.robot { bumper = "GPIO · threshold \(robot.bumper.triggerMm) mm" }
     let rx = traced ? bytes(rec.count(.rx)) + " ↓ " : nil
     let tx = traced ? bytes(rec.count(.tx)) + " ↑" : nil
     let uart2 = (rx != nil && tx != nil) ? rx! + tx! : nil
@@ -575,13 +576,14 @@ private struct PhysicalContext: View {
             let m = map(beam.x, beam.y)
             g.fill(Path(ellipseIn: CGRect(x: m.x - 1.5, y: m.y - 1.5, width: 3, height: 3)), with: .color(Theme.linuxDomain))
           }
-          let r = 0.1765 * s
-          g.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(Theme.panel))
-          g.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(.primary), lineWidth: 1.5)
-          var heading = Path()
-          heading.move(to: c)
-          heading.addLine(to: CGPoint(x: c.x + cos(pose.yaw) * r * 1.6, y: c.y - sin(pose.yaw) * r * 1.6))
-          g.stroke(heading, with: .color(.primary), lineWidth: 2)
+          if let r = (try? RobotCatalog.geometry(of: run.modelName).get()).map({ $0.radius * s }) {
+            g.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(Theme.panel))
+            g.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(.primary), lineWidth: 1.5)
+            var heading = Path()
+            heading.move(to: c)
+            heading.addLine(to: CGPoint(x: c.x + cos(pose.yaw) * r * 1.6, y: c.y - sin(pose.yaw) * r * 1.6))
+            g.stroke(heading, with: .color(.primary), lineWidth: 2)
+          }
         }
       } else {
         VStack(spacing: 4) {

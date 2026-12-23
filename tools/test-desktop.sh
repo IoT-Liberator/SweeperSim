@@ -25,12 +25,12 @@ for file in gui/SwiftUI/mechanics/*.swift; do
   case $file in */MechanicsScreen.swift) ;; *) drawings+=("$file") ;; esac
 done
 swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" \
-  gui/SwiftUI/session/{Transport,Recording,NativeRuntime,NativeView,LinuxPanel,SessionSetup,PoseSource,RobotData,RobotLive,RobotLiveFormatting,PhysicsHistory}.swift \
+  gui/SwiftUI/session/{Transport,Recording,NativeRuntime,NativeView,LinuxPanel,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,RobotLiveFormatting,PhysicsHistory}.swift \
   gui/SwiftUI/scene/{Scan,LidarDepth,HouseScene,SoftSkin,IdealScan,SceneFollow,BrushModel,BrushPath,BrushFloor,BrushLayer}.swift \
   gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome}.swift \
   "${drawings[@]}" \
   gui/SwiftUI/map/{RobotMapLayer,RobotMapView}.swift gui/SwiftUI/app/Strings.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
-  tools/check/{Brush,Map,Mechanics,IdealScan}Oracle.swift tools/check/{Session,SoftSkin,RobotLive,RobotLiveFormatting,PhysicsHistory,PhysicsPanel,Mechanics,SceneFollow,RobotMapView,IdealScan,Brush,UIFix,SessionSetup}Checks.swift -o .work/session-checks
+  tools/check/{Brush,Map,Mechanics,IdealScan}Oracle.swift tools/check/{Session,SoftSkin,RobotLive,RobotLiveFormatting,PhysicsHistory,PhysicsPanel,Mechanics,SceneFollow,RobotMapView,IdealScan,Brush,UIFix,SessionSetup,RobotGeometry}Checks.swift -o .work/session-checks
 if [ "$compile_only" = 1 ]; then exit 0; fi
 set -o pipefail
 contents="$app/Contents"

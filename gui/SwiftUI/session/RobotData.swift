@@ -1,70 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// Geometry and sensors of one robot, as `gui/shared/data/robot-s50.json`
-/// gives them (metres, x forward, y to the left, origin at the wheel axle).
-struct RobotDescription: Decodable {
-  struct Body: Decodable { let radiusM: Double }
-  struct Wheel: Decodable {
-    let id, label: String
-    let x, y: Double
-    let encoderTicksPerRev: Int
-    let encoderRateHz: Double
-  }
-  struct Cliff: Decodable {
-    let id, label, short: String
-    let x, y, triggerMm: Double
-    let mounted: String
-  }
-  struct WallFollow: Decodable {
-    let id, label: String
-    let x, y, yawDeg: Double
-    let mounted: String
-  }
-  struct Lidar: Decodable {
-    let id, label: String
-    let x, y, turretRadiusM: Double
-    /// Height of the scanner's optical plane above the floor, from the robot model.
-    let zM: Double?
-    let uartDomain: String
-  }
-  struct IMU: Decodable {
-    let id, label: String
-    let x, y: Double
-    let bus, drdyChannel: String
-  }
-  struct Bumper: Decodable {
-    let id, label: String
-    let coverageDeg: Double
-    let switches: [String]
-    let triggerMm: Double
-  }
-  struct Point: Decodable { let x, y: Double }
+/// The panel keys of the S50, which its description does not have
+/// (`gui/shared/data/robot-s50.json`).
+struct RobotPanel: Decodable {
   struct PhysicalButton: Decodable {
     let id, label, key, domain: String
   }
-  struct Callouts: Decodable { let left, right: [String] }
-
-  let body: Body
-  let wheels: [Wheel]
-  let cliffSensors: [Cliff]
-  let wallFollow: WallFollow
-  let lidar: Lidar
-  let imu: IMU
-  let bumper: Bumper
-  let dockIrReceivers: [Point]
-  let dockIrTopBeacon: Bool
   let physicalButtons: [PhysicalButton]
-  let twinCallouts: Callouts
-
-  static let dockIRLabel = "Dock IR ×3"
 }
 
 /// One label of the robot twin with the point it guides to.
 struct TwinCallout: Identifiable {
-  // Bind sensor channels by model ID. Display labels and the side of the
-  // drawing can change independently of the ADC ranks and wheel order.
-  enum Kind { case cliff(String), dock, bumper, imu, wheel(String), wall, lidar }
+  /// The sensor channels are bound by the order of the description: floor
+  /// sensors left front, right front, left side, right side; wheels left, right.
+  enum Kind { case cliff(Int), dock, bumper, imu, wheel(Int), wall, proximity, lidar }
   enum Side { case left, right }
   let name: String
   let kind: Kind
@@ -77,54 +27,52 @@ struct TwinCallout: Identifiable {
   var id: String { name }
 }
 
-extension RobotDescription {
-  /// The callouts in the order the description lists them, left column then right.
+extension RobotGeometry {
+  /// One callout per part the robot has: left column, then right, each from the
+  /// front to the back.
   func callouts() -> [TwinCallout] {
-    func make(_ name: String, _ side: TwinCallout.Side) -> TwinCallout? {
-      if let c = cliffSensors.first(where: { $0.label == name }) {
-        return TwinCallout(
-          name: name, kind: .cliff(c.id), side: side, target: CGPoint(x: c.x, y: c.y), underneath: true,
-          detail: "\(c.id) · \(c.mounted) · trigger \(Int(c.triggerMm)) mm")
-      }
-      if name == Self.dockIRLabel {
-        // The label stands for three receivers: the guide goes to the one on its own side.
-        let r = dockIrReceivers.first { side == .left ? $0.y > 0.01 : $0.y < -0.01 }
-          ?? dockIrReceivers.first ?? Point(x: 0.17, y: 0)
-        return TwinCallout(
-          name: name, kind: .dock, side: side, target: CGPoint(x: r.x, y: r.y), underneath: false,
-          detail: "dock IR receivers ×\(dockIrReceivers.count)")
-      }
-      if name == bumper.label {
-        let a = (side == .left ? 1.0 : -1.0) * 50 * Double.pi / 180
-        return TwinCallout(
-          name: name, kind: .bumper, side: side,
-          target: CGPoint(x: body.radiusM * cos(a), y: body.radiusM * sin(a)), underneath: false,
-          detail: "\(bumper.id) · \(Int(bumper.coverageDeg))° · trigger \(bumper.triggerMm) mm")
-      }
-      if name == imu.label {
-        return TwinCallout(
-          name: name, kind: .imu, side: side, target: CGPoint(x: imu.x, y: imu.y), underneath: false,
-          detail: "\(imu.id) · \(imu.bus)")
-      }
-      if let w = wheels.first(where: { $0.label == name }) {
-        return TwinCallout(
-          name: name, kind: .wheel(w.id), side: side, target: CGPoint(x: w.x, y: w.y), underneath: false,
-          detail: "\(w.id) · \(w.encoderTicksPerRev) pulses/rev")
-      }
-      if name == wallFollow.label {
-        return TwinCallout(
-          name: name, kind: .wall, side: side, target: CGPoint(x: wallFollow.x, y: wallFollow.y),
-          underneath: true, detail: wallFollow.id)
-      }
-      if name == lidar.label {
-        return TwinCallout(
-          name: name, kind: .lidar, side: side, target: CGPoint(x: lidar.x, y: lidar.y),
-          underneath: false, detail: lidar.id)
-      }
-      return nil
+    var all = [TwinCallout]()
+    // A part on the centre line goes left, the scanner right.
+    func add(_ name: String, _ kind: TwinCallout.Kind, _ x: Double, _ y: Double,
+             underneath: Bool = false, _ detail: String) {
+      var side = y < 0 ? TwinCallout.Side.right : .left
+      if y == 0, case .lidar = kind { side = .right }
+      all.append(TwinCallout(
+        name: name, kind: kind, side: side, target: CGPoint(x: x, y: y), underneath: underneath,
+        detail: detail))
     }
-    return twinCallouts.left.compactMap { make($0, .left) }
-      + twinCallouts.right.compactMap { make($0, .right) }
+    var cliffs = 0
+    for sensor in rangers {
+      // "cliff_front_left" reads "Cliff front-left".
+      let words = sensor.name.split(separator: "_").map(String.init)
+      let name = sensor.name == "wall_follow" ? "Wall follow"
+        : words[0].capitalized + " " + words.dropFirst().joined(separator: "-")
+      let trigger = sensor.trigger.map { String(format: " · trigger %g mm", $0 * 1000) } ?? ""
+      let kind: TwinCallout.Kind
+      if sensor.isCliff {
+        kind = .cliff(cliffs)
+        cliffs += 1
+      } else {
+        kind = sensor.name == "wall_follow" ? .wall : .proximity
+      }
+      add(name, kind, sensor.position[0], sensor.position[1], underneath: true, sensor.name + trigger)
+    }
+    // One label stands for all the receivers: its guide goes to the leftmost.
+    if let receiver = dockReceivers.max(by: { $0[1] < $1[1] }) {
+      add("Dock IR ×\(dockReceivers.count)", .dock, receiver[0], receiver[1],
+          "dock IR receivers ×\(dockReceivers.count)")
+    }
+    let angle = 50 * Double.pi / 180
+    add("Bumper", .bumper, radius * cos(angle), radius * sin(angle),
+        String(format: "bumper · %.0f° · trigger %g mm", bumperCoverage * 180 / .pi, bumperTrigger * 1000))
+    if let imu { add("IMU", .imu, imu[0], imu[1], "imu") }
+    for (i, wheel) in wheels.enumerated() {
+      add(i == 0 ? "Left wheel" : "Right wheel", .wheel(i), wheel.position[0], wheel.position[1],
+          String(format: "%.0f pulses/rev", wheel.ticksPerRev))
+    }
+    if let lidar { add("LiDAR", .lidar, lidar.position[0], lidar.position[1], "lds") }
+    let front = all.sorted { $0.target.x > $1.target.x }
+    return front.filter { $0.side == .left } + front.filter { $0.side == .right }
   }
 }
 

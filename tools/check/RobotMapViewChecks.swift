@@ -194,9 +194,7 @@ extension SessionChecks {
   static func checkComparisonScan(runtime: URL) async throws {
     let mesh = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: mesh) }
-    let robots = URL(fileURLWithPath: "robots", isDirectory: true)
-    let sdf = ComparisonScan.modelURL(arguments: [], environment: nil, robots: robots)!
-    let height = try ComparisonScan.scannerHeight(in: sdf)
+    let height = try RobotCatalog.read(library: runtime)[0].geometry.lidar!.position[2]
     precondition(height == 0.088)
     let data = """
       mesh1 2 1 0.05 .#
@@ -216,14 +214,14 @@ extension SessionChecks {
         mesh: mesh, viewFile: nil, meshView: nil, meshViewProblem: nil)
     }
     let house = plan()
-    let first = try await house.comparison.load(plan: house, model: sdf, library: runtime)
+    let first = try await house.comparison.load(plan: house, scannerHeight: height, library: runtime)
     precondition(first.cells == [RobotMapGrid.wall, RobotMapGrid.free])
-    let restored = try await house.comparison.load(plan: house, model: sdf, library: runtime)
+    let restored = try await house.comparison.load(plan: house, scannerHeight: height, library: runtime)
     precondition(restored.scannerHeight == height && restored.cells == first.cells)
     try Data(data.replacingOccurrences(of: "0.02", with: "0.08").utf8).write(to: mesh)
-    let again = try await house.comparison.load(plan: house, model: sdf, library: runtime)
+    let again = try await house.comparison.load(plan: house, scannerHeight: height, library: runtime)
     let reload = plan()
-    let second = try await reload.comparison.load(plan: reload, model: sdf, library: runtime)
+    let second = try await reload.comparison.load(plan: reload, scannerHeight: height, library: runtime)
     precondition(again.cells == first.cells && second.cells == [RobotMapGrid.free, RobotMapGrid.wall])
     precondition(house.comparison.id != reload.comparison.id)
     print("COMPARISON_SCAN_OK S50 88 mm, mesh replaces grid, one cut per loaded scene, reload")

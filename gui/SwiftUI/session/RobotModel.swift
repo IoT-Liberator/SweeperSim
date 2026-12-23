@@ -77,7 +77,10 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published private(set) var planProblem: String?
   private var sceneWatch: AnyCancellable?
 
-  let robot: Result<RobotDescription, Error>
+  private let panel: Result<RobotPanel, Error>
+  var panelButtons: [RobotPanel.PhysicalButton] { (try? panel.get().physicalButtons) ?? [] }
+  /// The drawn figures of the chosen robot.
+  var geometry: Result<RobotGeometry, Error> { RobotCatalog.geometry(of: run.modelName) }
   var brushControls: BrushControls? { run.brushes.controls }
   let channelList: Result<AnalyzerChannelList, Error>
   let lens = SceneCamera()
@@ -92,7 +95,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     let scenes = scenes ?? .shared
     self.run = run
     self.scenes = scenes
-    robot = SpecData.load("robot-s50")
+    panel = SpecData.load("robot-s50")
     run.brushes.controls = run.modelURL.flatMap { try? BrushControls(url: $0) }
     channelList = SpecData.load("analyzer-channels")
     let stored = UserDefaults.standard.double(forKey: Self.dockHeightKey)

@@ -21,7 +21,7 @@ crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
-serde_json = { version = "1.0.157", optional = true }
+serde_json = "1.0.157"
 allwinner-r16 = { path = "../allwinner-r16" }
 s50-stm32 = { package = "cortexsim-core", path = "../cortexsim-core" }
 s50-protocol = { path = "../protocol" }
@@ -44,4 +44,4 @@ name = "slam-replay"
 path = "src/bin/slam-replay.rs"
 
 [features]
-mcp = ["dep:serde_json"]
+mcp = []

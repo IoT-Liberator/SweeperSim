@@ -53,6 +53,50 @@ pub struct RobotModel {
     pub model_config: Option<PathBuf>,
 }
 
+/// What a drawing of a robot needs, as its description gives it: metres and
+/// radians in the model frame (origin at the centre of the shell, +X forward,
+/// +Y left, +Z up).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Geometry {
+    /// Radius of the shell with its bumper released.
+    pub radius: f64,
+    /// Width of the front arc that moves with the bumper.
+    pub bumper_coverage: f64,
+    /// Shell travel that closes a bumper switch.
+    pub bumper_trigger: f64,
+    /// Left and right drive wheel.
+    pub wheels: [Wheel; 2],
+    /// Single-ray sensors (floor, wall, proximity), in the description's order.
+    pub rangers: Vec<Ranger>,
+    pub lidar: Option<Lidar>,
+    pub imu: Option<[f64; 3]>,
+    pub dock_receivers: Vec<[f64; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wheel {
+    pub position: [f64; 3],
+    pub radius: f64,
+    pub width: f64,
+    pub ticks_per_rev: f64,
+    pub sample_hz: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ranger {
+    pub name: String,
+    pub position: [f64; 3],
+    pub yaw: f64,
+    /// Range below which a floor sensor sees floor.
+    pub trigger: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lidar {
+    pub position: [f64; 3],
+    pub turret_radius: Option<f64>,
+}
+
 /// Catalog entry for a model, including its active MCU and instrument wiring.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RobotDescriptor {
@@ -62,6 +106,7 @@ pub struct RobotDescriptor {
     pub channels: Vec<ChannelDescriptor>,
     pub scenes: Vec<SceneConfig>,
     pub signals: Vec<super::SignalDescriptor>,
+    pub geometry: Geometry,
 }
 
 /// Resolved scene asset and initial placement.

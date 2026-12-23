@@ -3,12 +3,8 @@ import Foundation
 
 /// Exercise the actual S50 description, including the different left and
 /// right label orders. A floor with a low ADC value is a valid dark phase.
-func checkRobotLiveFormatting(api: TraceLibrary) throws {
-  let decoder = JSONDecoder()
-  decoder.keyDecodingStrategy = .convertFromSnakeCase
-  let url = URL(fileURLWithPath: "gui/shared/data/robot-s50.json")
-  let robot = try decoder.decode(RobotDescription.self, from: Data(contentsOf: url))
-  let callouts = robot.callouts()
+func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
+  let callouts = try RobotCatalog.read(library: runtime)[0].geometry.callouts()
   precondition(callouts.count == 11)
   func values(_ readings: RobotReadings) -> [String: TwinReading] {
     Dictionary(uniqueKeysWithValues: callouts.map { ($0.name, readings.reading($0)) })
@@ -81,7 +77,7 @@ func checkRobotLiveFormatting(api: TraceLibrary) throws {
   dock.flags = 0x0FA4_1000
   precondition(values(RobotReadings(api: api, running: true, sample: dock))["Dock IR ×3"]?.text == "L 4 · T A · R F")
   precondition(values(RobotReadings(api: api, running: false, sample: dock))["Dock IR ×3"] == TwinReading.none)
-  let imu = byName["IMU BMI160"]!
+  let imu = byName["IMU"]!
   precondition(imu.text == "ω 1.09 -0.55 -1.09\na -1.23 0.61 9.81" && imu.rate == "100 Hz")
   precondition(imu.detail.contains("rad/s") && imu.detail.contains("m/s²"))
   precondition(byName["LiDAR"]?.text == "5.0 Hz · active")
@@ -124,7 +120,7 @@ func checkRobotLiveFormatting(api: TraceLibrary) throws {
   let early = values(headless)
   precondition(early["LiDAR"] == TwinReading.notModelled)
   precondition(headless.tiles.last?.value == nil && headless.tiles.last?.unavailable == Strings.notModelled)
-  precondition(early["IMU BMI160"] == TwinReading.none && early["Wall follow"] == TwinReading.none)
+  precondition(early["IMU"] == TwinReading.none && early["Wall follow"] == TwinReading.none)
   precondition(early["Bumper"]?.state == .normal)
   s.flags = 0xB00 | 128
   let sil = values(RobotReadings(api: api, running: true, sample: s))

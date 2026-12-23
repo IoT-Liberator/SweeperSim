@@ -49,7 +49,8 @@ pub enum CreateSession {
 /// Registry and ownership boundary within one simulator host. Application
 /// creation is reserved for its owner; attach is lookup only.
 pub trait SessionHost: Send + Sync {
-    fn catalog(&self) -> SessionResult<Vec<RobotDescriptor>>;
+    /// Every built-in robot, then those of the caller's own description files.
+    fn catalog(&self, extra: &[std::path::PathBuf]) -> SessionResult<Vec<RobotDescriptor>>;
     /// Reserve an empty application designation atomically with creation.
     fn create(&self, role: SessionRole, request: CreateSession) -> SessionResult<Arc<dyn Session>>;
     fn list(&self) -> SessionResult<Vec<SessionInfo>>;

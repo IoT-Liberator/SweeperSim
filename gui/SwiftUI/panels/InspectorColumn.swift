@@ -31,7 +31,7 @@ struct InspectorColumn: View {
       bench: run.isBench ? run.bench : nil)
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
-        if run.robot.isS50 { RobotTwinSection(robot: ui.robot, readings: readings) }
+        RobotTwinSection(robot: ui.geometry, readings: readings)
         // The bench has no panel keys to press; it has the drive setpoints.
         if run.isBench {
           BenchDrive(run: run)
@@ -50,8 +50,8 @@ struct PhysicalButtons: View {
   @ObservedObject var run: LinuxRun
 
   private var enabled: Bool { run.running && !run.paused }
-  private var buttons: [RobotDescription.PhysicalButton] {
-    if run.robot.isS50 { return (try? ui.robot.get().physicalButtons) ?? [] }
+  private var buttons: [RobotPanel.PhysicalButton] {
+    if run.robot.isS50 { return ui.panelButtons }
     // The SIL keys are logical inputs. No S50 switch or pin mapping applies.
     return [("A", "Start"), ("B", "Dock"), ("C", "Spot")].map {
       .init(id: $0.0, label: $0.1, key: $0.0, domain: "sil")

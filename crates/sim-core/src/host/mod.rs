@@ -738,12 +738,19 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
         channels: native.channels,
         scenes: Vec::new(),
         signals: native.signals,
+        geometry: robot.geometry(),
     }
 }
 
 impl SessionHost for EngineHost {
-    fn catalog(&self) -> SessionResult<Vec<RobotDescriptor>> {
-        Ok(vec![describe(robot_model(), &crate::robot::selected().robot)])
+    fn catalog(&self, extra: &[PathBuf]) -> SessionResult<Vec<RobotDescriptor>> {
+        let extra = extra.iter().map(|path| path.to_string_lossy());
+        crate::robot::builtin_model_ids().iter().map(|id| (*id).into()).chain(extra).map(|value| {
+            match crate::robot::resolve_value(&value) {
+                Ok(found) => Ok(describe(model_of(&found), &found.robot)),
+                Err(message) => invalid(message),
+            }
+        }).collect()
     }
 
     fn create(&self, role: SessionRole, request: CreateSession) -> SessionResult<Arc<dyn Session>> {

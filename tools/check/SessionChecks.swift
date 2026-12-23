@@ -1224,7 +1224,8 @@ struct SessionChecks {
     if let viewLibrary {
       guard let trace = TraceLibrary.load(viewLibrary) else { throw CocoaError(.executableLink) }
       checkRobotLive(api: trace)
-      try checkRobotLiveFormatting(api: trace)
+      try checkRobotLiveFormatting(api: trace, runtime: viewLibrary)
+      try checkDrawnSensors(runtime: viewLibrary)
       try checkLinuxOutput(api: trace)
       try checkLinuxEvents(api: trace)
       try checkTraceRetention(api: trace)

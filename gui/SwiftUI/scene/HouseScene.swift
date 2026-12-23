@@ -314,7 +314,7 @@ private func dockNode(_ dock: [Double]) -> SCNNode {
   return root
 }
 
-private func robot(_ model: MechanicsModel) -> SCNNode {
+private func robot(_ geometry: RobotGeometry?) -> SCNNode {
   let root = SCNNode()
   func disk(_ radius: Double, _ height: Double, _ z: Double, _ color: Int, _ x: Double = 0) {
     let body = SCNCylinder(radius: radius, height: height)
@@ -325,12 +325,17 @@ private func robot(_ model: MechanicsModel) -> SCNNode {
     node.simdPosition = v(x, 0, z)
     root.addChildNode(node)
   }
-  let radius = 0.1765
-  disk(radius, 0.064, 0.036, 0x162b42)
-  disk(radius - 0.0015, 0.019, 0.058, 0xd4e1f1)
-  disk(radius - 0.0075, 0.009, 0.072, 0xffffff)
-  disk(0.052, 0.014, 0.083, 0x284464, 0.031)
-  disk(0.041, 0.0065, 0.09325, 0xff754b, 0.031)
+  // Without a readable description only the heading arrow is drawn.
+  let radius = geometry?.radius ?? 0
+  if geometry != nil {
+    disk(radius, 0.064, 0.036, 0x162b42)
+    disk(radius - 0.0015, 0.019, 0.058, 0xd4e1f1)
+    disk(radius - 0.0075, 0.009, 0.072, 0xffffff)
+  }
+  if let lidar = geometry?.lidar, let turret = lidar.turretRadius {
+    disk(turret + 0.008, 0.014, 0.083, 0x284464, lidar.position[0])
+    disk(turret, 0.0065, 0.09325, 0xff754b, lidar.position[0])
+  }
   var arrow = Mesh()
   arrow.quad(v(0.31, 0, 0.10), v(0.202, 0.061, 0.10), v(0.221, 0, 0.10), v(0.202, -0.061, 0.10))
   arrow.add(to: root, 0xffbd59)
@@ -541,8 +546,8 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   private var onScreen = true
   private var watch: Timer?
 
-  init(plan: FloorPlan, theme: SceneTheme, model: MechanicsModel) {
-    chassis = robot(model)
+  init(plan: FloorPlan, theme: SceneTheme, geometry: RobotGeometry?) {
+    chassis = robot(geometry)
     self.plan = plan
     self.theme = theme
     materials = Self.layerMaterials(theme, mesh: plan.meshView != nil)
@@ -741,7 +746,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     // towards the camera (see LidarDepth).
     let m = cam.matrix
     let depth = LidarDepth(
-      height: LidarDepth.height(measured: shown?.lensZ, described: view.lensHeight),
+      height: LidarDepth.height(measured: shown?.lensZ, described: view.geometry?.lidar?.position[2]),
       toCamera: SIMD3(Double(m.columns.2.x), Double(m.columns.2.y), Double(m.columns.2.z)),
       overhead: LidarDepth.isOverhead(elevation: cam.elevation))
     let lift = depth.lift(LidarDepth.lineBias)
@@ -851,10 +856,9 @@ struct HouseScene: NSViewRepresentable {
   /// the display's rate. Without one the scene draws the sample it is given.
   var source: PoseSource?
   var softReader: PhysicsReader?
-  /// The scanner's height above the floor from the robot's description, for
-  /// a run that has no measured one.
-  var lensHeight: Double?
-  var robotModel = MechanicsModel.s50
+  /// The drawn figures of the robot. Its scanner height stands in for a run
+  /// that has no measured one.
+  var geometry: RobotGeometry?
   var robotMap: RobotMapLayer.Input?
   var brushes: BrushLayer?
   var showMainBrush = false, showSideBrush = false
@@ -867,7 +871,7 @@ struct HouseScene: NSViewRepresentable {
   private var theme: SceneTheme {
     colorScheme == .light ? .day : .night
   }
-  func makeNSView(context: Context) -> SCNView { MapRenderer(plan: plan, theme: theme, model: robotModel) }
+  func makeNSView(context: Context) -> SCNView { MapRenderer(plan: plan, theme: theme, geometry: geometry) }
   func updateNSView(_ nsView: SCNView, context: Context) {
     guard let renderer = nsView as? MapRenderer else { return }
     renderer.show(onScreen: active)

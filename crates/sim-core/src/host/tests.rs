@@ -336,7 +336,7 @@ fn configuration_is_validated_before_anything_loads() {
     assert_eq!(info.capabilities.deadlines, DeadlineSupport::Any { resolution: VirtualDuration(MS) });
 
     let mut wrong_robot = native_config(&scene, &library);
-    wrong_robot.robot.id = "xiaomi_mjstg1".into();
+    wrong_robot.robot.id = "xiaomi_mijia_g1_mjstg1".into();
     expect_error(&host, wrong_robot, true);
     let mut extra_slot = native_config(&scene, &library);
     extra_slot.slots.insert(SlotId("wifi".into()), SlotImage::NativeLibrary { path: library.clone(), abi_version: 1 });
@@ -449,7 +449,7 @@ fn the_registry_mints_fresh_ids_and_destroy_invalidates_handles() {
     let third = create(SessionRole::Application).unwrap();
     assert!(third.info().unwrap().key.id.serial() > b.id.serial());
     assert!(matches!(host.create(SessionRole::Independent, CreateSession::Replay(ReplayRequest { record: "r".into(), until: None })), Err(SessionError::Unsupported { .. })));
-    assert_eq!(host.catalog().unwrap()[0].model.id, robot_model().id);
+    assert_eq!(host.catalog(&[]).unwrap()[0].model.id, robot_model().id);
     let _ = std::fs::remove_file(scene);
 }
 
@@ -552,4 +552,20 @@ fn a_state_is_not_read_before_its_event_is_written() {
         landing.join().unwrap();
         assert_eq!(shared.status().state, state);
     }
+}
+
+#[test]
+fn the_catalog_lists_every_robot_with_its_geometry() {
+    let file = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/robot.sdf"));
+    let listed = EngineHost::new(HostSettings::default()).catalog(std::slice::from_ref(&file)).unwrap();
+    let ids: Vec<&str> = listed.iter().map(|r| r.model.id.as_str()).collect();
+    assert_eq!(ids, ["roborock_s50", "roborock_s6_pure", "xiaomi_mijia_g1_mjstg1", "roborock_s50"]);
+    assert_eq!(listed[3].model.sdf, file);
+    let s50 = &listed[0].geometry;
+    assert_eq!(s50.imu, Some([0.11, 0.0, 0.077]));
+    assert_eq!((s50.radius, s50.wheels[0].position, s50.wheels[0].ticks_per_rev), (0.1765, [0.0, 0.1195, 0.035], 262.0));
+    assert_eq!(s50.rangers.last().map(|r| (r.name.as_str(), r.yaw)), Some(("wall_follow", -1.117011)));
+    assert_eq!(s50.lidar.map(|l| (l.position, l.turret_radius)), Some(([0.031, 0.0, 0.088], Some(0.044))));
+    assert_eq!(s50.dock_receivers.len(), 3);
+    assert_eq!(listed[2].geometry.lidar, None);
 }

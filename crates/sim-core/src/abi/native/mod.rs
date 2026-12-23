@@ -22,6 +22,7 @@ use std::{
 
 mod session;
 mod arguments;
+mod catalog;
 mod lifecycle;
 mod run;
 mod readers;

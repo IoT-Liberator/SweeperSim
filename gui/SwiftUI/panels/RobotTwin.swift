@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// The robot seen from above, drawn from the description of the robot
-/// (`robot-s50.json`): body, wheels, bumper arc, LiDAR turret, IMU, cliff and
+/// : body, wheels, bumper arc, LiDAR turret, IMU, cliff and
 /// wall-follow sensors, dock IR receivers, and one callout per sensor with its
 /// guide line and current value. Missing models and silent channels have
 /// separate muted readings.
@@ -20,7 +20,7 @@ private enum L {
 }
 
 struct RobotTwinSection: View {
-  let robot: Result<RobotDescription, Error>
+  let robot: Result<RobotGeometry, Error>
   let readings: RobotReadings
 
   var body: some View {
@@ -40,7 +40,7 @@ struct RobotTwinSection: View {
 }
 
 struct RobotTwin: View {
-  let robot: RobotDescription
+  let robot: RobotGeometry
   let reading: (TwinCallout) -> TwinReading
   /// Closed switches, bit 0 left and bit 1 right. Nil until the first sample.
   let bumperContact: UInt32?
@@ -48,7 +48,7 @@ struct RobotTwin: View {
   private let rowHeight = 42.0
   private let callouts: [TwinCallout]
 
-  init(robot: RobotDescription, reading: @escaping (TwinCallout) -> TwinReading, bumperContact: UInt32?) {
+  init(robot: RobotGeometry, reading: @escaping (TwinCallout) -> TwinReading, bumperContact: UInt32?) {
     self.robot = robot
     self.reading = reading
     self.bumperContact = bumperContact
@@ -74,7 +74,7 @@ struct RobotTwin: View {
     return Layout(
       size: size, labelWidth: labelWidth,
       centre: CGPoint(x: size.width / 2, y: 20 + (size.height - 20) / 2 - 10),
-      scale: max(40, radius) / robot.body.radiusM)
+      scale: max(40, radius) / robot.radius)
   }
 
   /// The y of row `index` of `count` on one side.
@@ -83,7 +83,10 @@ struct RobotTwin: View {
     return 3 + step * (Double(index) + 0.5)
   }
 
-  private var height: Double { rowHeight * Double(max(robot.twinCallouts.left.count, robot.twinCallouts.right.count)) + 28 }
+  private var height: Double {
+    let left = callouts.filter { $0.side == .left }.count
+    return rowHeight * Double(max(left, callouts.count - left)) + 28
+  }
 
   var body: some View {
     VStack(spacing: 6) {
@@ -175,7 +178,7 @@ struct RobotTwin: View {
   private func draw(_ g: inout GraphicsContext, _ lay: Layout) {
     let line = Color.primary.opacity(0.55)
     let faint = Color.secondary
-    let r = robot.body.radiusM
+    let r = robot.radius
     let c = lay.centre
     let s = lay.scale
 
@@ -187,15 +190,15 @@ struct RobotTwin: View {
     g.draw(Text(L.front).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary),
       at: CGPoint(x: c.x, y: c.y - r * s - 10))
 
-    // Wheels: 22 × 70 mm.
     for w in robot.wheels {
-      let centre = lay.point(w.x, w.y)
-      let rect = CGRect(x: centre.x - 0.011 * s, y: centre.y - 0.035 * s, width: 0.022 * s, height: 0.07 * s)
+      let centre = lay.point(w.position[0], w.position[1])
+      let rect = CGRect(x: centre.x - w.width / 2 * s, y: centre.y - w.radius * s,
+                        width: w.width * s, height: 2 * w.radius * s)
       g.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(line))
     }
 
     // Bumper: the front arc; the part in contact is thick, red and labelled.
-    let half = robot.bumper.coverageDeg / 2 * Double.pi / 180
+    let half = robot.bumperCoverage / 2
     func arc(_ from: Double, _ to: Double) -> Path {
       var path = Path()
       let steps = 36
@@ -216,40 +219,43 @@ struct RobotTwin: View {
     }
 
     // LiDAR turret with its dotted ring.
-    let turret = lay.point(robot.lidar.x, robot.lidar.y)
-    let tr = robot.lidar.turretRadiusM * s
-    g.fill(Path(ellipseIn: CGRect(x: turret.x - tr, y: turret.y - tr, width: 2 * tr, height: 2 * tr)),
-      with: .color(Theme.window))
-    g.stroke(Path(ellipseIn: CGRect(x: turret.x - tr, y: turret.y - tr, width: 2 * tr, height: 2 * tr)),
-      with: .color(line), lineWidth: 1.5)
-    let ring = tr * 1.3
-    g.stroke(Path(ellipseIn: CGRect(x: turret.x - ring, y: turret.y - ring, width: 2 * ring, height: 2 * ring)),
-      with: .color(faint), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-
-    // IMU, inside.
-    let imu = lay.point(robot.imu.x, robot.imu.y)
-    g.fill(Path(CGRect(x: imu.x - 4, y: imu.y - 4, width: 8, height: 8)), with: .color(line))
-
-    // Cliff sensors: under the robot, so a dotted ring.
-    for cliff in robot.cliffSensors {
-      let q = lay.point(cliff.x, cliff.y)
-      g.stroke(Path(ellipseIn: CGRect(x: q.x - 6, y: q.y - 6, width: 12, height: 12)),
-        with: .color(faint), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-      g.fill(Path(ellipseIn: CGRect(x: q.x - 2, y: q.y - 2, width: 4, height: 4)), with: .color(faint))
+    if let lidar = robot.lidar, let turretRadius = lidar.turretRadius {
+      let turret = lay.point(lidar.position[0], lidar.position[1])
+      let tr = turretRadius * s
+      g.fill(Path(ellipseIn: CGRect(x: turret.x - tr, y: turret.y - tr, width: 2 * tr, height: 2 * tr)),
+        with: .color(Theme.window))
+      g.stroke(Path(ellipseIn: CGRect(x: turret.x - tr, y: turret.y - tr, width: 2 * tr, height: 2 * tr)),
+        with: .color(line), lineWidth: 1.5)
+      let ring = tr * 1.3
+      g.stroke(Path(ellipseIn: CGRect(x: turret.x - ring, y: turret.y - ring, width: 2 * ring, height: 2 * ring)),
+        with: .color(faint), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
     }
 
-    // Wall follow: a short dotted radius at its yaw.
-    let wall = lay.point(robot.wallFollow.x, robot.wallFollow.y)
-    let yaw = robot.wallFollow.yawDeg * Double.pi / 180
-    let tip = lay.point(robot.wallFollow.x + 0.05 * cos(yaw), robot.wallFollow.y + 0.05 * sin(yaw))
-    var wallPath = Path()
-    wallPath.move(to: wall)
-    wallPath.addLine(to: tip)
-    g.stroke(wallPath, with: .color(faint), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+    // IMU, inside.
+    if let at = robot.imu {
+      let imu = lay.point(at[0], at[1])
+      g.fill(Path(CGRect(x: imu.x - 4, y: imu.y - 4, width: 8, height: 8)), with: .color(line))
+    }
+
+    for sensor in robot.rangers {
+      let q = lay.point(sensor.position[0], sensor.position[1])
+      if sensor.isCliff {
+        // Under the robot, so a dotted ring.
+        g.stroke(Path(ellipseIn: CGRect(x: q.x - 6, y: q.y - 6, width: 12, height: 12)),
+          with: .color(faint), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+        g.fill(Path(ellipseIn: CGRect(x: q.x - 2, y: q.y - 2, width: 4, height: 4)), with: .color(faint))
+      } else {
+        // A short dotted radius at its yaw.
+        var ray = Path()
+        ray.move(to: q)
+        ray.addLine(to: lay.point(sensor.position[0] + 0.05 * cos(sensor.yaw), sensor.position[1] + 0.05 * sin(sensor.yaw)))
+        g.stroke(ray, with: .color(faint), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+      }
+    }
 
     // Dock IR receivers: small squares on the edge.
-    for receiver in robot.dockIrReceivers {
-      let q = lay.point(receiver.x, receiver.y)
+    for receiver in robot.dockReceivers {
+      let q = lay.point(receiver[0], receiver[1])
       g.fill(Path(CGRect(x: q.x - 3, y: q.y - 3, width: 6, height: 6)), with: .color(line))
     }
 
