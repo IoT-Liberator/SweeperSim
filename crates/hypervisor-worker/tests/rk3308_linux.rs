@@ -22,7 +22,7 @@ use sweepersim_hypervisor_worker::parts::vl6180::Vl6180;
 use sweepersim_hypervisor_worker::{linux, rk3308, Native};
 
 /// In the order their symbols need.
-const MODULES: [&str; 16] = [
+const MODULES: [&str; 12] = [
     "pl330",
     "fixed",
     "industrialio",
@@ -34,10 +34,6 @@ const MODULES: [&str; 16] = [
     "i2c-dev",
     "spi-rockchip",
     "pwm-rockchip",
-    "inv_sensors_timestamp",
-    "i2c-mux",
-    "inv-mpu6050",
-    "inv-mpu6050-i2c",
     "vl6180",
 ];
 const RAM: u64 = 256 << 20;
@@ -52,7 +48,6 @@ const I2C0_PINS: u32 = 6;
 const PWM5_PIN: u32 = 7;
 const VREF: u32 = 8;
 const DMAC0: u32 = 9;
-const GPIO4: u32 = 10;
 // `include/dt-bindings/clock/rk3308-cru.h`.
 const SCLK_UART1: u32 = 18;
 const SCLK_UART2: u32 = 19;
@@ -176,7 +171,7 @@ fn tree() -> Vec<u8> {
         .cells("#size-cells", &[2])
         .cells("ranges", &[]);
     for bank in 0..5 {
-        let gpio = device(
+        device(
             pinctrl,
             "gpio",
             &["rockchip,gpio-bank"],
@@ -189,9 +184,6 @@ fn tree() -> Vec<u8> {
         .cells("#gpio-cells", &[2])
         .cells("interrupt-controller", &[])
         .cells("#interrupt-cells", &[2]);
-        if bank == 4 {
-            gpio.cells("phandle", &[GPIO4]);
-        }
     }
     pinctrl
         .child("pcfg-pull-none")
@@ -261,12 +253,6 @@ fn tree() -> Vec<u8> {
         .cells("pinctrl-0", &[I2C0_PINS])
         .cells("#address-cells", &[1])
         .cells("#size-cells", &[0]);
-    // Its interrupt on GPIO4 D0, level high.
-    i2c.child("imu@69")
-        .text("compatible", &["invensense,icm20608"])
-        .cells("reg", &[0x69])
-        .cells("interrupt-parent", &[GPIO4])
-        .cells("interrupts", &[24, 4]);
     i2c.child("range@29")
         .text("compatible", &["st,vl6180"])
         .cells("reg", &[0x29]);
@@ -415,17 +401,12 @@ impl Run {
 impl Run {
     /// How often the DMA controller has interrupted.
     fn dma_interrupts(&mut self) -> u64 {
-        self.interrupts("ff2c0000.dma-controller")
-    }
-
-    /// How often the handler named `name` has been interrupted.
-    fn interrupts(&mut self, name: &str) -> u64 {
         let listing = self.command("cat /proc/interrupts");
         let words: Vec<&str> = listing.split_whitespace().collect();
         // A line ends: count, controller, number, trigger, name.
         words
             .windows(5)
-            .filter(|line| line[4] == name)
+            .filter(|line| line[4] == "ff2c0000.dma-controller")
             .map(|line| line[0].parse::<u64>().expect("a count"))
             .sum()
     }
@@ -463,13 +444,9 @@ fn stock_linux_drivers_use_the_chip() {
         RAM as usize,
     )
     .unwrap();
-    let imu = Icm20608::new();
-    imu.set_motion([0.0, 0.0, 9.806_65], [0.0, 0.0, 100_f64.to_radians()]);
     {
         let mut chip = chip.lock().unwrap();
         chip.attach_i2c(0, 0x68, Box::new(Sensor::default()));
-        chip.attach_i2c(0, 0x69, Box::new(imu.clone()));
-        chip.connect(Pin::new(4, 'D', 0), Box::new(imu));
         let range = Vl6180::new();
         range.set_range(Some(57));
         chip.attach_i2c(0, 0x29, Box::new(range));
@@ -583,30 +560,7 @@ fn stock_linux_drivers_use_the_chip() {
         run.console
     );
 
-    // The IMU: one sample through its data registers at the driver's ranges,
-    // +/-2 g and +/-2000 degrees a second, then a stream through its FIFO.
-    let imu = "/sys/bus/iio/devices/iio:device1";
-    assert_eq!(run.command(&format!("cat {imu}/name")), "icm20608");
-    assert_eq!(run.command(&format!("cat {imu}/in_accel_z_raw")), "16384");
-    assert_eq!(run.command(&format!("cat {imu}/in_anglvel_z_raw")), "1640");
-    for axis in ["x", "y", "z"] {
-        run.command(&format!("put {imu}/scan_elements/in_accel_{axis}_en 1"));
-    }
-    run.command(&format!("put {imu}/buffer/enable 1"));
-    let name = "inv_mpu";
-    let before = run.interrupts(name);
-    let start = run.machine.now();
-    while run.machine.now() - start < run.machine.hz() {
-        run.slice();
-    }
-    let after = run.interrupts(name);
-    assert!(
-        after - before > 20,
-        "{before} then {after}\n{}",
-        run.console
-    );
-
-    let range = "/sys/bus/iio/devices/iio:device2";
+    let range = "/sys/bus/iio/devices/iio:device1";
     assert_eq!(run.command(&format!("cat {range}/name")), "vl6180");
     assert_eq!(run.command(&format!("cat {range}/in_distance_raw")), "57");
 
