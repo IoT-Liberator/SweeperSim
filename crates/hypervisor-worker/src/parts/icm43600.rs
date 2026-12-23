@@ -252,7 +252,9 @@ impl Icm43600 {
     }
 
     /// Specific force in m/s^2 (+g upward at rest) and angular rate in rad/s,
-    /// from the time of the last [`Signal::advance`] on.
+    /// from the time of the last [`Signal::advance`] on. A real part's
+    /// readings never stand still and firmware may wait until they move: the
+    /// noise is the caller's to give.
     pub fn set_motion(&self, accel: [f64; 3], gyro: [f64; 3]) {
         let mut state = self.state();
         state.accel = accel;
