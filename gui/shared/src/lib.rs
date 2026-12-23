@@ -112,7 +112,12 @@ pub struct Settings {
 pub const ROBOTS: [(u32, &str, &str, &str); 3] = [
     (1, "roborock_s50", "s50", "Roborock S50"),
     (2, "roborock_s6_pure", "s6-pure", "Roborock S6 Pure"),
-    (4, "xiaomi_mijia_g1_mjstg1", "mjstg1", "Xiaomi Mijia G1 (MJSTG1)"),
+    (
+        4,
+        "xiaomi_mijia_g1_mjstg1",
+        "mjstg1",
+        "Xiaomi Mijia G1 (MJSTG1)",
+    ),
 ];
 /// The houses that ship with the simulator.
 pub fn houses() -> [(&'static str, PathBuf); 2] {

@@ -261,10 +261,8 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     let house = gtk::DropDown::from_strings(&[houses[0].0, houses[1].0, "Other scene file"]);
     let names: Vec<_> = sweepersim_desktop::ROBOTS.iter().map(|r| r.3).collect();
     let robot = gtk::DropDown::from_strings(&names);
-    let mcu_kind = gtk::DropDown::from_strings(&[
-        "Native library",
-        "Emulated Cortex-M3, from a flash image",
-    ]);
+    let mcu_kind =
+        gtk::DropDown::from_strings(&["Native library", "Emulated Cortex-M3, from a flash image"]);
     let ap_kind = gtk::DropDown::from_strings(&[
         "Native navigation library",
         "Emulated Cortex-A7, from a Linux boot directory",
@@ -397,7 +395,9 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
         });
         let (house, paths) = (house.clone(), houses.clone());
         fields[0].1.connect_changed(move |scene| {
-            let found = paths.iter().position(|h| h.1 == PathBuf::from(scene.text().as_str()));
+            let found = paths
+                .iter()
+                .position(|h| h.1 == PathBuf::from(scene.text().as_str()));
             house.set_selected(found.unwrap_or(paths.len()) as u32);
         });
     }

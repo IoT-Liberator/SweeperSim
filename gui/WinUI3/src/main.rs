@@ -164,9 +164,10 @@ impl Screen {
             "TurnLeft" => self.floor.angle += std::f64::consts::FRAC_PI_2,
             "TurnRight" => self.floor.angle -= std::f64::consts::FRAC_PI_2,
             "Options" | "CloseOptions" => {
-                let open = get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Extras")?
-                    .Visibility()?
-                    == naui_winui3::Microsoft::UI::Xaml::Visibility::Visible;
+                let open =
+                    get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Extras")?
+                        .Visibility()?
+                        == naui_winui3::Microsoft::UI::Xaml::Visibility::Visible;
                 self.show("Extras", !open)?;
             }
             "CompareOpen" | "CompareClose" => {
@@ -220,8 +221,7 @@ impl Screen {
             return;
         }
         let ink = self.ink();
-        self.house
-            .paint(p, s, self.floor, ink, density(&self.root));
+        self.house.paint(p, s, self.floor, ink, density(&self.root));
         self.frames += 1;
     }
     fn update(&mut self) -> Result<bool> {

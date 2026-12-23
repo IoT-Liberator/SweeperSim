@@ -64,7 +64,9 @@ impl Marks {
     fn coloured(&mut self, points: [[f64; 3]; 3], rgb: [u8; 3]) {
         let [r, g, b] = rgb.map(|v| f32::from(v) / 255.);
         for [x, y, z] in points {
-            let v = [x as f32, y as f32, z as f32, 0., 0., 1., r, g, b, -1., 0., 0., 0.];
+            let v = [
+                x as f32, y as f32, z as f32, 0., 0., 1., r, g, b, -1., 0., 0., 0.,
+            ];
             for f in v {
                 self.bytes.extend_from_slice(&f.to_le_bytes());
             }
@@ -134,7 +136,9 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
         ];
         // The light (-0.4, -0.65, 1), normalised.
         let slope = (-0.318 * n[0] - 0.517 * n[1] + 0.795 * n[2]).abs()
-            / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(f64::MIN_POSITIVE);
+            / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+                .sqrt()
+                .max(f64::MIN_POSITIVE);
         let shade = 0.62 + 0.38 * slope;
         m.coloured(tri, cloth.map(|v| (f64::from(v) * shade) as u8));
     }
@@ -188,7 +192,8 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
     let map = s.view.map;
     if f.robot && f.iso && map.flags & 4 != 0 && map.width != 0 {
         let (sn, cs) = map.angle.sin_cos();
-        let place = |x: f64, y: f64, z: f64| [cs * x - sn * y + map.tx, sn * x + cs * y + map.ty, z];
+        let place =
+            |x: f64, y: f64, z: f64| [cs * x - sn * y + map.tx, sn * x + cs * y + map.ty, z];
         let cell = |v: u32| (f64::from(v) - 512.) / 20.;
         for (i, _) in s.view.grid.iter().enumerate().filter(|(_, v)| **v == 1) {
             let (x, y) = (
@@ -284,16 +289,10 @@ impl House {
             key.push(u8::from(dark));
             key.extend_from_slice(&overlay);
             if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
-                match self.stage.room(
-                    &self.mesh,
-                    mat,
-                    eye,
-                    x,
-                    y,
-                    dark,
-                    Some(&placed),
-                    &overlay,
-                ) {
+                match self
+                    .stage
+                    .room(&self.mesh, mat, eye, x, y, dark, Some(&placed), &overlay)
+                {
                     Ok(bitmap) => self.cache = Some((key, bitmap)),
                     Err(e) => self.error = e,
                 }
