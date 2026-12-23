@@ -8,10 +8,10 @@
 | Windows on ARM64 (the R16 worker runs as x64, under emulation) | `-win-arm64.msi` |
 | Linux x86_64 and aarch64, GNOME Platform 51 | `.flatpak` |
 | Linux x86_64 with a recent glibc (built on Fedora) | `.AppImage` |
-| Linux x86_64, aarch64, i386 and armv7 with Debian 13's libraries or newer | `.tar.gz` |
+| Linux x86_64 and aarch64 with Debian 13's libraries or newer | `.tar.gz` |
 
-The 32-bit Linux builds come as archives only: GNOME's Flatpak runtime has no
-32-bit build.
+There are no 32-bit Linux packages. On i386 or armv7, build from source;
+`tools/package/build-tar.sh` does it in a Debian 13 container.
 
 `SHA256SUMS` lists the checksum of each file.
 

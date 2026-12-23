@@ -9,10 +9,6 @@ on:
         description: MAJOR.MINOR.PATCH
         required: true
         type: string
-      emulated:
-        description: Also build the armv7 archive, under QEMU (slow)
-        default: true
-        type: boolean
 
 permissions:
   contents: read
@@ -128,7 +124,7 @@ jobs:
           if-no-files-found: error
 
   # The Flatpak (and, on x86_64, the AppImage). GNOME's runtime has no 32-bit
-  # build; linux-tar covers those architectures.
+  # build.
   linux:
     strategy:
       fail-fast: false
@@ -197,7 +193,7 @@ jobs:
           if-no-files-found: error
 
   # A .tar.gz per architecture, built on Debian 13 for an older glibc than
-  # Fedora's and for the 32-bit architectures.
+  # Fedora's. 32-bit users build from source: tools/package/build-tar.sh.
   linux-tar:
     strategy:
       fail-fast: false
@@ -206,32 +202,20 @@ jobs:
           - runner: ubuntu-24.04
             arch: x86_64
             platform: linux/amd64
-          - runner: ubuntu-24.04
-            arch: i386
-            platform: linux/386
           - runner: ubuntu-24.04-arm
             arch: aarch64
             platform: linux/arm64
-          # The arm64 runners cannot execute 32-bit ARM code, hence QEMU.
-          - runner: ubuntu-24.04
-            arch: armv7
-            platform: linux/arm/v7
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up QEMU
-        if: matrix.arch == 'armv7' && inputs.emulated
-        run: sudo apt-get update && sudo apt-get install -y qemu-user-static binfmt-support
       - name: Build the archive
-        if: matrix.arch != 'armv7' || inputs.emulated
         run: |
           docker run --rm --platform "${{ matrix.platform }}" -e SWEEPERSIM_VERSION \
             -v "$PWD:/src" -w /src debian:trixie \
             bash tools/package/build-tar.sh "$SWEEPERSIM_VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.arch != 'armv7' || inputs.emulated
         with:
           name: package-tar-${{ matrix.arch }}
           path: target/dist/*.tar.gz
