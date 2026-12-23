@@ -2,7 +2,7 @@
 //! unicorn-worker: runs the Allwinner R16 of the simulator on Unicorn 2.1.4,
 //! one quantum at a time, for the host process that started it.
 //!
-//! Copyright (C) 2026 IoT Liberator. This program is free software; you can
+//! Copyright (C) 2026 Răzvan-Corneliu VILT. This program is free software; you can
 //! redistribute it and/or modify it under the terms of the GNU General Public
 //! License, version 2 only, as published by the Free Software Foundation
 //! (see LICENSE). It loads Unicorn 2.1.4 built with

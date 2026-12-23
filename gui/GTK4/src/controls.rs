@@ -256,14 +256,29 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
         "STM32 + R16 board",
         "STM32 bench",
     ]);
-    let presets = bx(H, 8);
-    let preset = gtk::DropDown::from_strings(&["S50 · Default map", "Saved board paths"]);
-    preset.set_hexpand(true);
-    presets.append(&preset);
-    form.append(&label("Load a preset", "heading"));
-    form.append(&presets);
-    form.append(&label("Simulation mode", "heading"));
-    form.append(&mode);
+    // `mode` is not shown: the two processor choices drive it.
+    let houses = sweepersim_desktop::houses();
+    let house = gtk::DropDown::from_strings(&[houses[0].0, houses[1].0, "Other scene file"]);
+    let names: Vec<_> = sweepersim_desktop::ROBOTS.iter().map(|r| r.3).collect();
+    let robot = gtk::DropDown::from_strings(&names);
+    let mcu_kind = gtk::DropDown::from_strings(&[
+        "Native library",
+        "Emulated Cortex-M3, from a flash image",
+    ]);
+    let ap_kind = gtk::DropDown::from_strings(&[
+        "Native navigation library",
+        "Emulated Cortex-A7, from a Linux boot directory",
+        "Not simulated (MCU bench)",
+    ]);
+    for (title, choice) in [
+        ("1 · House", &house),
+        ("2 · Robot", &robot),
+        ("3 · MCU · STM32F103 (Cortex-M3)", &mcu_kind),
+        ("Linux processor · Allwinner R16 (Cortex-A7)", &ap_kind),
+    ] {
+        form.append(&label(title, "heading"));
+        form.append(choice);
+    }
     let save_row = adw::ActionRow::builder()
         .title("Board paths")
         .subtitle("Save these inputs for this account")
@@ -344,11 +359,64 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     };
     update(&mode);
     mode.connect_selected_notify(update);
+    // Libraries run both processors; emulation needs an emulated MCU.
+    {
+        let (ap, m) = (ap_kind.clone(), mode.clone());
+        mcu_kind.connect_selected_notify(move |mcu| {
+            if mcu.selected() == 0 {
+                ap.set_selected(0);
+            } else if ap.selected() == 0 {
+                ap.set_selected(1);
+            }
+            m.set_selected(match ap.selected() {
+                0 => 0,
+                n => n,
+            });
+        });
+        let (mcu, m) = (mcu_kind.clone(), mode.clone());
+        ap_kind.connect_selected_notify(move |ap| {
+            mcu.set_selected(u32::from(ap.selected() != 0));
+            m.set_selected(ap.selected());
+        });
+        let (mcu, ap) = (mcu_kind.clone(), ap_kind.clone());
+        robot.connect_selected_notify(move |robot| {
+            let emulation = robot.selected() == 0;
+            if !emulation {
+                mcu.set_selected(0);
+                ap.set_selected(0);
+            }
+            mcu.set_sensitive(emulation);
+            ap.set_sensitive(emulation);
+        });
+        let scene = fields[0].1.clone();
+        let paths = houses.clone();
+        house.connect_selected_notify(move |house| {
+            if let Some((_, path)) = paths.get(house.selected() as usize) {
+                scene.set_text(&path.to_string_lossy());
+            }
+        });
+        let (house, paths) = (house.clone(), houses.clone());
+        fields[0].1.connect_changed(move |scene| {
+            let found = paths.iter().position(|h| h.1 == PathBuf::from(scene.text().as_str()));
+            house.set_selected(found.unwrap_or(paths.len()) as u32);
+        });
+    }
     let fill = {
         let f = fields.clone();
         let m = mode.clone();
         let p = power.clone();
+        let (robot, mcu, ap) = (robot.clone(), mcu_kind.clone(), ap_kind.clone());
         Rc::new(move |opts: &Settings| {
+            robot.set_selected(opts.robot_index() as u32);
+            let (a, b) = if opts.board() {
+                (1, 1)
+            } else if opts.bench() {
+                (1, 2)
+            } else {
+                (0, 0)
+            };
+            mcu.set_selected(a);
+            ap.set_selected(b);
             m.set_selected(if opts.board() {
                 1
             } else if opts.bench() {
@@ -373,6 +441,7 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     fill(&st.borrow().settings);
     let get = {
         let mode = mode.clone();
+        let robot = robot.clone();
         // Not a field of this form: keep what the command line asked for.
         let map_saving = st.borrow().settings.map_saving;
         Rc::new(move || {
@@ -394,6 +463,7 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
                 power: mode.selected() == 1 && power.is_active(),
                 start_at: None,
                 map_saving,
+                robot: sweepersim_desktop::ROBOTS[robot.selected() as usize].0,
             };
             if mode.selected() == 1 {
                 cfg.validate_board()?;
@@ -416,22 +486,16 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     form.append(&saved_group);
     saved_group.set_visible(profile().is_file());
     let note = hint.clone();
-    let last = preset.clone();
-    let load = button("Load", move || {
-        let result = match last.selected() {
-            0 => Ok(Settings::default_scene()),
-            _ => Settings::load(&profile()),
-        };
-        match result {
-            Ok(cfg) => {
-                fill(&cfg);
-                note.set_label("Preset loaded. Review the paths before starting.");
-            }
-            Err(e) => note.set_label(&e),
+    let load = button("Load", move || match Settings::load(&profile()) {
+        Ok(cfg) => {
+            fill(&cfg);
+            note.set_label("Saved paths loaded. Review them before starting.");
         }
+        Err(e) => note.set_label(&e),
     });
+    load.set_valign(gtk::Align::Center);
     load.remove_css_class("flat");
-    presets.append(&load);
+    saved.add_suffix(&load);
     let cfg = get.clone();
     let note = hint.clone();
     let present = saved_group.downgrade();
@@ -696,6 +760,9 @@ pub fn menu(
                 adw::AboutDialog::builder()
                     .application_name("SweeperSim")
                     .developer_name("IoT Liberator")
+                    .version(env!("CARGO_PKG_VERSION"))
+                    .copyright("Copyright © 2026 Răzvan-Corneliu VILT")
+                    .license_type(gtk::License::Apache20)
                     .application_icon("org.iotliberator.SweeperSim")
                     .build()
                     .present(Some(&w))

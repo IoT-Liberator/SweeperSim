@@ -26,6 +26,7 @@ try {
         Invoke-BuildStep 'cargo.exe' (@('build','--workspace','--manifest-path','firmware/Cargo.toml','--target-dir','target')+$flags)
         & "$PSScriptRoot\build-unicorn.ps1" -Offline:$Offline
     }
+    $env:SWEEPERSIM_VERSION=$PackageVersion
     Invoke-BuildStep 'cargo.exe' (@('build','--manifest-path','gui/WinUI3/Cargo.toml')+$flags)
     $target="$root\target\winui"
     & "$PSScriptRoot\package\installer\Stage-Rust.ps1" -Destination $target

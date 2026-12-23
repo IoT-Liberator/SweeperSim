@@ -98,25 +98,6 @@ impl Session {
         }
         parts.join("   ")
     }
-    pub fn hud(&self) -> String {
-        let r = self.live;
-        let name = self.plan.name.as_deref().unwrap_or("Scene");
-        let zones = self
-            .plan
-            .segments
-            .as_ref()
-            .map_or(String::new(), |v| format!("{} zones   ·   ", v.len()));
-        format!(
-            "{}   ·   {}\nX {:.2}    Y {:.2} m    Yaw {:.1}°\nGround truth   ·   {}{:.1} cm grid",
-            name,
-            self.phase(),
-            r.x,
-            r.y,
-            r.yaw.to_degrees(),
-            zones,
-            self.plan.cell * 100.
-        )
-    }
     pub fn tiles(&self) -> [(String, String); 6] {
         let r = self.live;
         if r.sequence == 0 {
