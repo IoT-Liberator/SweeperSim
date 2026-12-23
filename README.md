@@ -1,10 +1,8 @@
-<p align="center"><img src="gui/shared/icons/sweepersim.svg" width="128" alt="SweeperSim"></p>
-
 ![SweeperSim by IoT Liberator · Real firmware. Simulated house.](docs/images/sweepersim-banner.svg)
 
-[![License · Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-166b61?style=flat-square)](LICENSE)
-[![Sponsor d3vi1](https://img.shields.io/badge/%E2%99%A5_Sponsor-d3vi1-b32368?style=flat-square)](https://github.com/sponsors/d3vi1)
-[![Discussions](https://img.shields.io/badge/Ask_a_question-Discussions-215577?style=flat-square)](https://github.com/IoT-Liberator/SweeperSim/discussions)
+[![License · Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-5B3560?style=flat-square)](LICENSE)
+[![Sponsor d3vi1](https://img.shields.io/badge/%E2%99%A5_Sponsor-d3vi1-D8452F?style=flat-square)](https://github.com/sponsors/d3vi1)
+[![Discussions](https://img.shields.io/badge/Ask_a_question-Discussions-7A2450?style=flat-square)](https://github.com/IoT-Liberator/SweeperSim/discussions)
 
 **Develop, observe and test robot-vacuum firmware without a robot on the floor.** SweeperSim runs a robot vacuum's MCU firmware, and with a prepared image its Linux system, in step against a simulated house with physics, a lidar and the robot's sensors. It is for firmware developers, reverse engineers and anyone who wants to test changes to a robot before they reach the hardware.
 
