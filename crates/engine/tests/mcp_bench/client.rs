@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 #[path = "../common/files.rs"]
+#[allow(dead_code)] // not every test uses every helper
 mod files;
 
 pub struct Scratch(pub PathBuf);
