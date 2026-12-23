@@ -17,7 +17,6 @@ use std::time::Instant;
 use sweepersim_chip_rockchip_rk3308::{I2cDevice, Pin, Pwm, SpiDevice};
 use sweepersim_hypervisor_worker::fdt::{Node, Tree};
 use sweepersim_hypervisor_worker::machine::{Machine, Stop};
-use sweepersim_hypervisor_worker::parts::icm20608::Icm20608;
 use sweepersim_hypervisor_worker::parts::vl6180::Vl6180;
 use sweepersim_hypervisor_worker::{linux, rk3308, Native};
 
