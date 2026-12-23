@@ -48,7 +48,7 @@ fn one_library_drives_every_robot() {
 fn run_whole(name: &str, time: &str) -> (std::process::Output, String) {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&directory).unwrap();
-    let file = library(&directory, &format!("sim-core/tests/firmware/{name}.c"));
+    let file = library(&directory, &format!("engine/tests/firmware/{name}.c"));
     let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-firmware/scenes/room.json");
     let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
         .args(["run", "--for", time, "--pace", "max", "--trace", "--scene"])

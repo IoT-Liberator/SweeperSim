@@ -816,6 +816,7 @@ named_slot = { args = { processor = "str", slot = "str" }, text = "the {processo
 unnamed = { args = { slot = "str" }, text = "processor {slot}", comment = "A processor whose chip nobody has identified" }
 slot_idle = { args = { slot = "str" }, text = "Nothing runs on processor {slot} yet: leave it empty." }
 slot_unknown = { args = { slot = "str", slots = "str" }, text = "The robot has no processor {slot}. Its processors: {slots}." }
+all_alone = "\"all\" is the whole robot: give nothing else beside it."
 missing = { args = { processor = "str" }, text = "Nothing is given for {processor}." }
 chip_not_emulated = { args = { processor = "str", chip = "str" }, text = "{processor} cannot be emulated here (chip {chip}): give it a processor library." }
 board_not_emulated = "This robot's board cannot be emulated: it runs firmware libraries only."

@@ -1,6 +1,6 @@
 # Names in the firmware interface
 
-This page is written from the engine's table (`crates/sim-core/src/sil/names.rs`); a test compares them.
+This page is written from the engine's table (`crates/engine/src/sil/names.rs`); a test compares them.
 A published name never changes meaning.
 
 A processor has only what it has on the real board: the motion processor everything but the lidar,

@@ -444,7 +444,7 @@ fn page() -> String {
     use std::fmt::Write as _;
     let mut page = String::from(
         "# Names in the firmware interface\n\n\
-         This page is written from the engine's table (`crates/sim-core/src/sil/names.rs`); a test compares them.\n\
+         This page is written from the engine's table (`crates/engine/src/sil/names.rs`); a test compares them.\n\
          A published name never changes meaning.\n\n\
          A processor has only what it has on the real board: the motion processor everything but the lidar,\n\
          the navigating one the lidar and its motor; one processor for both, and `all`, everything. A robot\n\
