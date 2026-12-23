@@ -24,9 +24,9 @@ pub struct Pwm {
 }
 
 /// The pad and multiplexer value of a channel (`*-pinctrl` nodes of
-/// `rk3308.dtsi`). PWM11's value does not fit its pad's field on this chip.
+/// `rk3308.dtsi`). PWM11's value needs the three-bit field of the B variant.
 pub fn pad(channel: usize) -> Option<(Pin, u8)> {
-    const PADS: [(u8, char, u8, u8); 11] = [
+    const PADS: [(u8, char, u8, u8); 12] = [
         (0, 'B', 5, 1),
         (0, 'B', 6, 1),
         (0, 'B', 7, 1),
@@ -38,6 +38,7 @@ pub fn pad(channel: usize) -> Option<(Pin, u8)> {
         (2, 'B', 2, 2),
         (2, 'B', 3, 2),
         (2, 'B', 4, 2),
+        (2, 'C', 0, 4),
     ];
     let &(bank, group, index, function) = PADS.get(channel)?;
     Some((Pin::new(bank, group, index), function))

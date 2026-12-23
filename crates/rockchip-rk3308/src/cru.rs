@@ -12,6 +12,11 @@ const DPLL: u32 = 0x20;
 const VPLL0: u32 = 0x40;
 const LOCKED: u32 = 1 << 10;
 const POWER_DOWN: u32 = 1 << 13;
+/// CLKSEL_CON registers holding a fractional divider: numerator and
+/// denominator fill the word, so there is no mask half.
+const FRACTIONS: [u32; 20] = [
+    3, 9, 12, 15, 18, 21, 24, 47, 49, 51, 53, 55, 57, 59, 61, 63, 65, 67, 69, 71,
+];
 
 pub struct Cru {
     registers: BTreeMap<u32, u32>,
@@ -27,6 +32,11 @@ impl Default for Cru {
             registers.insert(pll + 4, refdiv | 1 << 6 | 1 << 12);
         }
         registers.insert(MODE, 0x55);
+        // And the 32 kHz clock: the crystal times 64/46875, as vendor U-Boot
+        // (`drivers/clk/rockchip/clk_rk3308.c`) sets it. Its other parents
+        // are not there, and 4.4 gives nobody an orphan clock.
+        registers.insert(0x100 + 2 * 4, 2 << 8);
+        registers.insert(0x100 + 3 * 4, 64 << 16 | 46875);
         Self { registers }
     }
 }
@@ -34,6 +44,13 @@ impl Default for Cru {
 impl Cru {
     fn get(&self, offset: u32) -> u32 {
         self.registers.get(&offset).copied().unwrap_or(0)
+    }
+
+    /// One bit per PLL that has locked: APLL, DPLL, VPLL0, VPLL1.
+    pub fn locks(&self) -> u32 {
+        (0..4)
+            .filter(|n| self.get(n * 0x20 + 4) & POWER_DOWN == 0)
+            .fold(0, |all, n| all | 1 << n)
     }
 
     pub fn read(&self, offset: u32) -> u32 {
@@ -46,8 +63,11 @@ impl Cru {
     }
 
     pub fn write(&mut self, offset: u32, value: u32) {
-        // The third word of each PLL (the fraction) has no mask half.
-        let value = if matches!(offset, 0x08 | 0x28 | 0x48 | 0x68) {
+        // Fractions have no mask half: the third word of each PLL, and the
+        // fractional dividers.
+        let fraction = matches!(offset, 0x08 | 0x28 | 0x48 | 0x68)
+            || FRACTIONS.iter().any(|n| offset == 0x100 + n * 4);
+        let value = if fraction {
             value
         } else {
             crate::masked(self.get(offset), value)

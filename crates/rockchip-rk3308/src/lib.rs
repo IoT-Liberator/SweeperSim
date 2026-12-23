@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The Rockchip RK3308's peripherals, seen through register addresses and
+//! The Rockchip RK3308B's peripherals, seen through register addresses and
 //! time. Pins, bytes and bus transactions cross the chip's edge as plain
 //! values; what is wired to them is the caller's business, and so are the CPU,
 //! the interrupt controller and RAM.
@@ -19,6 +19,7 @@ mod i2c;
 mod pwm;
 mod saradc;
 mod spi;
+mod timer;
 mod uart;
 
 pub use i2c::I2cDevice;
@@ -31,6 +32,7 @@ use grf::Grf;
 use i2c::I2c;
 use saradc::Saradc;
 use spi::Spi;
+use timer::Timer;
 use uart::Uart;
 
 /// One pad: GPIO bank 0..5, group `A`..`D`, 0..8.
@@ -54,9 +56,9 @@ impl Pin {
 }
 
 /// The shared peripheral interrupts the chip raises, as the device tree
-/// numbers them: I2C0-3, SPI0-2, UART0-4, SARADC, GPIO0-4.
-pub const INTERRUPTS: [u32; 18] = [
-    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 37, 40, 41, 42, 43, 44,
+/// numbers them: I2C0-3, SPI0-2, UART0-4, the timer, SARADC, GPIO0-4.
+pub const INTERRUPTS: [u32; 19] = [
+    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 37, 40, 41, 42, 43, 44,
 ];
 
 #[derive(Clone, Copy)]
@@ -67,6 +69,7 @@ enum Block {
     Spi(usize),
     /// The first channel of a block of four.
     Pwm(usize),
+    Timer,
     Saradc,
     Gpio(usize),
     Cru,
@@ -89,6 +92,8 @@ fn decode(address: u64) -> Option<(Block, u32)> {
     } else if let Some(n) = nth(0xff16_0000, 3) {
         // PWM8-11 come first in the address space, PWM0-3 last.
         (Block::Pwm((2 - n) * 4), low, 0x40)
+    } else if nth(0xff1a_0000, 1).is_some() {
+        (Block::Timer, low, 0x20)
     } else if nth(0xff1e_0000, 1).is_some() {
         (Block::Saradc, low, 0x100)
     } else if let Some(n) = nth(0xff22_0000, 5) {
@@ -118,8 +123,13 @@ pub struct Rk3308 {
     uart: [Uart; 5],
     pwm: [pwm::Channel; 12],
     saradc: Saradc,
+    timer: Timer,
     i2c: [I2c; 4],
     spi: [Spi; 3],
+    /// Per bank, the pads driven as outputs and their levels, and each change
+    /// of them not yet taken.
+    outputs: [(u32, u32); 5],
+    changes: Vec<(u64, Pin, Option<bool>)>,
 }
 
 impl Default for Rk3308 {
@@ -139,9 +149,28 @@ impl Rk3308 {
             uart: Default::default(),
             pwm: Default::default(),
             saradc: Saradc::default(),
+            timer: Timer::default(),
             i2c: Default::default(),
             spi: Default::default(),
+            outputs: Default::default(),
+            changes: Vec::new(),
         }
+    }
+
+    /// Back to how [`Rk3308::new`] leaves the chip, at the same time and with
+    /// what is wired to it: bus devices, pads driven from outside, voltages.
+    /// Bytes already sent and pin changes not yet taken stay.
+    pub fn reset(&mut self) {
+        self.cru = Cru::default();
+        self.grf = Grf::default();
+        self.pwm = Default::default();
+        self.saradc.reset();
+        self.timer = Timer::default();
+        self.gpio.iter_mut().for_each(Gpio::reset);
+        self.uart.iter_mut().for_each(Uart::reset);
+        self.i2c.iter_mut().for_each(I2c::reset);
+        self.spi.iter_mut().for_each(Spi::reset);
+        (0..self.gpio.len()).for_each(|bank| self.settle(bank));
     }
 
     /// `None`: no modelled register block answers. Registers are 32 bits wide
@@ -153,12 +182,15 @@ impl Rk3308 {
         }
         let (block, offset) = decode(address)?;
         let value = match block {
+            // SOC_STATUS0 mirrors the clock unit's PLLs.
+            Block::Grf if offset == 0x380 => self.cru.locks(),
             Block::Grf => self.grf.read(offset),
             Block::Cru => self.cru.read(offset),
             Block::Gpio(n) => self.gpio[n].read(offset),
             Block::Uart(n) => self.uart[n].read(offset),
             Block::Pwm(first) => self.pwm[first + (offset / 16) as usize].read(offset % 16),
             Block::Saradc => self.saradc.read(offset),
+            Block::Timer => self.timer.read(offset, self.now),
             Block::I2c(n) => self.i2c[n].read(offset),
             Block::Spi(n) => self.spi[n].read(offset, self.now),
         };
@@ -191,6 +223,7 @@ impl Rk3308 {
                 let clock = self.cru.saradc_hz();
                 self.saradc.write(offset, value, now, clock);
             }
+            Block::Timer => self.timer.write(offset, value, now),
             Block::I2c(n) => {
                 let clock = self.cru.i2c_hz(n);
                 self.i2c[n].write(offset, value, now, clock);
@@ -204,13 +237,14 @@ impl Rk3308 {
     pub fn advance(&mut self, now: u64) {
         self.now = self.now.max(now);
         self.saradc.advance(self.now);
+        self.timer.advance(self.now);
         self.i2c.iter_mut().for_each(|bus| bus.advance(self.now));
     }
 
     /// When the chip changes something by itself next.
     pub fn next_event(&self) -> Option<u64> {
         let i2c = self.i2c.iter().filter_map(I2c::due);
-        i2c.chain(self.saradc.due()).min()
+        i2c.chain(self.saradc.due()).chain(self.timer.due()).min()
     }
 
     /// The level of shared peripheral interrupt `spi`, one of [`INTERRUPTS`].
@@ -219,6 +253,7 @@ impl Rk3308 {
             11..=14 => self.i2c[spi as usize - 11].irq(),
             15..=17 => self.spi[spi as usize - 15].irq(),
             18..=22 => self.uart[spi as usize - 18].irq(),
+            25 => self.timer.irq(),
             37 => self.saradc.irq(),
             40..=44 => self.gpio[spi as usize - 40].irq(),
             _ => false,
@@ -239,6 +274,28 @@ impl Rk3308 {
             all | u32::from(self.level(Pin((bank * 32 + index) as u8))) << index
         });
         self.gpio[bank].pads(levels);
+        self.record(bank);
+    }
+
+    /// Note what changed among the pads the chip drives.
+    fn record(&mut self, bank: usize) {
+        let pin = |index: u32| Pin((bank as u32 * 32 + index) as u8);
+        let now = (0..32).fold((0, 0), |(driven, high), index| match self.pin(pin(index)) {
+            Some(level) => (driven | 1 << index, high | u32::from(level) << index),
+            None => (driven, high),
+        });
+        let before = std::mem::replace(&mut self.outputs[bank], now);
+        let changed = (before.0 ^ now.0) | (before.1 ^ now.1);
+        for index in (0..32).filter(|i| changed >> i & 1 != 0) {
+            self.changes
+                .push((self.now, pin(index), self.pin(pin(index))));
+        }
+    }
+
+    /// Every change of a pad the chip drives as a GPIO output since the last
+    /// call, with its time: `None` where it stopped driving.
+    pub fn take_pin_changes(&mut self) -> Vec<(u64, Pin, Option<bool>)> {
+        std::mem::take(&mut self.changes)
     }
 
     /// Drive a pad from outside, or let it go.
@@ -283,6 +340,11 @@ impl Rk3308 {
     /// Bytes UART 0..5 has sent since the last call, each with its time.
     pub fn uart_take(&mut self, port: usize) -> Vec<(u64, u8)> {
         std::mem::take(&mut self.uart[port].tx)
+    }
+
+    /// Bytes UART 0..5 has received and the guest has not read.
+    pub fn uart_waiting(&self, port: usize) -> usize {
+        self.uart[port].waiting()
     }
 
     /// The guest asked for receive interrupts: what is sent now reaches it,

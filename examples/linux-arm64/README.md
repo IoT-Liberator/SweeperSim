@@ -14,3 +14,7 @@ examples/linux-arm64/build-kernel.sh /path/to/work     # on a Linux host
 init=$(examples/linux-arm64/build-init.sh)             # on any host
 virt-worker boot --kernel /path/to/work/Image --init "$init"
 ```
+
+The init also answers commands typed on the console that load a module, read and
+write files and talk to I2C and SPI device nodes; the RK3308 test uses them
+(see `init/src/main.rs`).

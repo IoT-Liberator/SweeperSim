@@ -7,6 +7,7 @@ use crate::machine::{GIC_BASE, RAM_BASE, UART_BASE, UART_SPI};
 const BEGIN: u32 = 1;
 const END_NODE: u32 = 2;
 const PROP: u32 = 3;
+const NOP: u32 = 4;
 const END: u32 = 9;
 
 #[derive(Default)]
@@ -70,12 +71,16 @@ impl Writer {
         self.raw(name, &bytes);
     }
 
-    fn finish(mut self) -> Vec<u8> {
+    fn finish(mut self, reserve: &[(u64, u64)]) -> Vec<u8> {
         self.word(END);
         const HEADER: u32 = 40;
-        // One empty entry ends the memory reservation map.
-        const RESERVE: u32 = 16;
-        let structure = HEADER + RESERVE;
+        // An empty entry ends the memory reservation map.
+        let map: Vec<u8> = reserve
+            .iter()
+            .chain(&[(0, 0)])
+            .flat_map(|&(at, size)| [at.to_be_bytes(), size.to_be_bytes()].concat())
+            .collect();
+        let structure = HEADER + map.len() as u32;
         let strings = structure + self.body.len() as u32;
         let total = strings + self.strings.len() as u32;
         let header = [
@@ -91,10 +96,152 @@ impl Writer {
             self.body.len() as u32,
         ];
         let mut blob: Vec<u8> = header.iter().flat_map(|w| w.to_be_bytes()).collect();
-        blob.resize(structure as usize, 0);
+        blob.extend_from_slice(&map);
         blob.extend_from_slice(&self.body);
         blob.extend_from_slice(&self.strings);
         blob
+    }
+}
+
+/// A tree someone else built, to be changed and written out again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tree {
+    /// Memory reservations, address and size.
+    pub reserve: Vec<(u64, u64)>,
+    pub root: Node,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Node {
+    pub name: String,
+    pub properties: Vec<(String, Vec<u8>)>,
+    pub children: Vec<Node>,
+}
+
+impl Node {
+    pub fn get(&self, name: &str) -> Option<&[u8]> {
+        let found = self.properties.iter().find(|p| p.0 == name);
+        found.map(|p| p.1.as_slice())
+    }
+
+    /// Add or replace a property.
+    pub fn set(&mut self, name: &str, value: Vec<u8>) -> &mut Self {
+        match self.properties.iter_mut().find(|p| p.0 == name) {
+            Some(property) => property.1 = value,
+            None => self.properties.push((name.into(), value)),
+        }
+        self
+    }
+
+    pub fn cells(&mut self, name: &str, cells: &[u32]) -> &mut Self {
+        self.set(name, cells.iter().flat_map(|c| c.to_be_bytes()).collect())
+    }
+
+    pub fn text(&mut self, name: &str, values: &[&str]) -> &mut Self {
+        let bytes = values.iter().flat_map(|v| v.bytes().chain([0]));
+        self.set(name, bytes.collect())
+    }
+
+    /// The child of that name, made if there is none.
+    pub fn child(&mut self, name: &str) -> &mut Node {
+        let at = match self.children.iter().position(|c| c.name == name) {
+            Some(at) => at,
+            None => {
+                self.children.push(Node {
+                    name: name.into(),
+                    ..Node::default()
+                });
+                self.children.len() - 1
+            }
+        };
+        &mut self.children[at]
+    }
+
+    fn write(&self, to: &mut Writer) {
+        to.begin(&self.name);
+        for (name, value) in &self.properties {
+            to.raw(name, value);
+        }
+        self.children.iter().for_each(|child| child.write(to));
+        to.end();
+    }
+}
+
+impl Tree {
+    /// Read a flattened device tree.
+    pub fn parse(blob: &[u8]) -> Result<Self, String> {
+        let short = || String::from("the device tree is cut short");
+        let word = |at: usize| -> Result<u32, String> {
+            let bytes = blob.get(at..at + 4).ok_or_else(short)?;
+            Ok(u32::from_be_bytes(bytes.try_into().map_err(|_| short())?))
+        };
+        if word(0)? != 0xd00d_feed || word(4)? as usize > blob.len() {
+            return Err("not a whole flattened device tree".into());
+        }
+        let text = |at: usize| -> Result<(String, usize), String> {
+            let rest = blob.get(at..).ok_or_else(short)?;
+            let length = rest.iter().position(|&b| b == 0).ok_or_else(short)?;
+            let text = String::from_utf8_lossy(&rest[..length]).into_owned();
+            Ok((text, length + 1))
+        };
+        let (mut at, strings) = (word(8)? as usize, word(12)? as usize);
+        let mut reserve = Vec::new();
+        let mut entry = word(16)? as usize;
+        loop {
+            let pair =
+                |at: usize| Ok::<_, String>(u64::from(word(at)?) << 32 | u64::from(word(at + 4)?));
+            let range = (pair(entry)?, pair(entry + 8)?);
+            if range == (0, 0) {
+                break;
+            }
+            reserve.push(range);
+            entry += 16;
+        }
+        // The nodes still open, outermost first.
+        let mut open: Vec<Node> = Vec::new();
+        let mut root = None;
+        loop {
+            let token = word(at)?;
+            at += 4;
+            match token {
+                BEGIN => {
+                    let (name, length) = text(at)?;
+                    at = (at + length).next_multiple_of(4);
+                    open.push(Node {
+                        name,
+                        ..Node::default()
+                    });
+                }
+                PROP => {
+                    let (length, name) = (word(at)? as usize, word(at + 4)? as usize);
+                    let value = blob.get(at + 8..at + 8 + length).ok_or_else(short)?;
+                    let (name, _) = text(strings + name)?;
+                    let node = open.last_mut().ok_or("a property outside any node")?;
+                    node.properties.push((name, value.to_vec()));
+                    at = (at + 8 + length).next_multiple_of(4);
+                }
+                END_NODE => {
+                    let node = open.pop().ok_or("a node ends that never began")?;
+                    match open.last_mut() {
+                        Some(parent) => parent.children.push(node),
+                        None => root = Some(node),
+                    }
+                }
+                NOP => {}
+                END => break,
+                _ => return Err(format!("unknown device tree token {token:#x}")),
+            }
+        }
+        match root {
+            Some(root) if open.is_empty() => Ok(Self { reserve, root }),
+            _ => Err("the device tree has no complete root".into()),
+        }
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut writer = Writer::default();
+        self.root.write(&mut writer);
+        writer.finish(&self.reserve)
     }
 }
 
@@ -183,7 +330,7 @@ pub fn build(ram_size: u64, bootargs: &str, initrd: Option<(u64, u64)>) -> Vec<u
     t.end();
 
     t.end();
-    t.finish()
+    t.finish(&[])
 }
 
 #[cfg(test)]
@@ -204,5 +351,27 @@ mod tests {
         assert_eq!(word(8) + word(36), word(12));
         assert_eq!(word(12) + word(32), blob.len());
         assert_eq!(word(word(8) + word(36) - 4), END as usize);
+    }
+}
+
+#[cfg(test)]
+mod tree_tests {
+    use super::*;
+
+    #[test]
+    fn a_tree_reads_back_what_it_wrote() {
+        let blob = build(64 << 20, "console=ttyAMA0", None);
+        let mut tree = Tree::parse(&blob).unwrap();
+        assert_eq!(tree.to_bytes(), blob);
+
+        tree.reserve.push((0x1000, 0x2000));
+        tree.root
+            .child("chosen")
+            .text("bootargs", &["a much longer command line than before"])
+            .cells("linux,initrd-start", &[1, 2]);
+        let again = Tree::parse(&tree.to_bytes()).unwrap();
+        assert_eq!(again, tree);
+        assert!(Tree::parse(&blob[..blob.len() - 1]).is_err());
+        assert!(Tree::parse(b"not a device tree").is_err());
     }
 }

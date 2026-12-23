@@ -28,6 +28,14 @@ impl Saradc {
         self.inputs[channel] = millivolts;
     }
 
+    /// Back to power-on, the voltages still applied.
+    pub fn reset(&mut self) {
+        *self = Self {
+            inputs: self.inputs,
+            ..Self::default()
+        };
+    }
+
     pub fn due(&self) -> Option<u64> {
         self.due
     }

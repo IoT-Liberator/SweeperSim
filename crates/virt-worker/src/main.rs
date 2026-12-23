@@ -78,7 +78,7 @@ fn boot(args: &[String]) -> Result<(), String> {
         Selected::Hvf | Selected::Kvm => {}
     }
     let kernel = kernel.ok_or("--kernel Image required")?;
-    let initrd = initrd.or_else(|| init.map(|init: Vec<u8>| linux::initramfs(&init)));
+    let initrd = initrd.or_else(|| init.map(|init: Vec<u8>| linux::initramfs(&init, &[])));
     let mut machine = Machine::new(Native::new()?, ram_mib << 20)?;
     linux::load(&mut machine, &kernel, initrd.as_deref(), &bootargs)?;
 

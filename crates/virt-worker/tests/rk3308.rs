@@ -3,8 +3,8 @@
 //! real addresses, on the real hypervisor. Ignored by default like `bare.rs`:
 //! run through `sign-run.sh`.
 //!
-//! Nothing here depends on host speed: the guest sleeps in WFI between steps,
-//! so each run ends idle at its guest-time deadline however loaded the host is.
+//! The guest sleeps in WFI between steps, where its time jumps to the deadline.
+//! While it executes its counter follows host time, so the deadlines are far.
 
 #![cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
@@ -110,7 +110,9 @@ fn a_guest_uses_gpio_pwm_adc_i2c_and_a_uart_at_their_real_addresses() {
     machine.load(ENTRY, image()).unwrap();
     linux::start(&mut machine, ENTRY, 0).unwrap();
 
-    let slice = machine.hz() / 100;
+    // Guest time to reach the next WFI in. It costs no host time once there,
+    // and a host that takes the CPU away for a while only uses some of it.
+    let slice = machine.hz() * 10;
     let settle = |machine: &mut Machine<Native>| {
         let stop = machine.run_for(slice).unwrap();
         let fault = result(machine, 7);

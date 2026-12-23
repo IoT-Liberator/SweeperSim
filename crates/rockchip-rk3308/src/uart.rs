@@ -32,6 +32,18 @@ impl Uart {
         self.rx.extend(bytes);
     }
 
+    pub fn waiting(&self) -> usize {
+        self.rx.len()
+    }
+
+    /// Back to power-on. What was sent is already on the wire.
+    pub fn reset(&mut self) {
+        *self = Self {
+            tx: std::mem::take(&mut self.tx),
+            ..Self::default()
+        };
+    }
+
     pub fn listening(&self) -> bool {
         self.ier & INT_RX != 0
     }

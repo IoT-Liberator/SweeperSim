@@ -103,12 +103,26 @@ guest for a number of 24 MHz ticks. Nothing runs between requests.
 
 `virt_worker::rk3308::machine` is a second board on the same run loop: RAM at 0,
 the GIC-400 at `0xff58_1000` and the peripherals of `crates/rockchip-rk3308`
-(MIT or Apache-2.0) at their real addresses: clock unit, pin multiplexing, five
-GPIO banks, five UARTs, twelve PWM channels, SARADC, four I2C and three SPI
-masters. The caller wires pins, serial bytes, voltages and bus devices to the
-chip; a device's own delays end in the guest's virtual time. It is a library
-only: no kernel loading, device tree, second CPU or flash controller, and no
-simulator session uses it. `tests/rk3308.rs` runs a bare guest on it.
+(MIT or Apache-2.0) at their real addresses: clock unit, pin multiplexing and
+chip id of the RK3308B, five GPIO banks, five UARTs, twelve PWM channels,
+SARADC, four I2C and three SPI masters and the timer. The caller wires pins,
+serial bytes, voltages and bus devices to the chip; a device's own delays end in
+the guest's virtual time.
+
+`linux::load_with_tree` loads an arm64 `Image`, the caller's device tree and an
+optional initramfs; it rewrites only the command line, the initramfs addresses
+and the memory node. It is a library only: no DMA controller, second CPU or
+flash controller, and no simulator session uses it.
+
+`tests/rk3308.rs` runs a bare guest on the board. `tests/rk3308_linux.rs` boots
+a stock kernel and has its own drivers use the chip:
+
+```sh
+VIRT_LINUX_IMAGE=/path/to/Image VIRT_LINUX_INIT=/path/to/init \
+VIRT_RK3308_MODULES=/path/to/ko \
+cargo --config "target.aarch64-apple-darwin.runner=['$PWD/crates/virt-worker/sign-run.sh']" \
+    test --release -p virt-worker --test rk3308_linux -- --include-ignored
+```
 
 ## Limits
 

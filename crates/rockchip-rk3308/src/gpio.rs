@@ -38,6 +38,15 @@ impl Gpio {
         self.outside = self.outside & !bit | if level == Some(true) { bit } else { 0 };
     }
 
+    /// Back to power-on, the pads still driven from outside.
+    pub fn reset(&mut self) {
+        *self = Self {
+            driven: self.driven,
+            outside: self.outside,
+            ..Self::default()
+        };
+    }
+
     pub fn external(&self, pin: u32) -> Option<bool> {
         (self.driven >> pin & 1 != 0).then_some(self.outside >> pin & 1 != 0)
     }

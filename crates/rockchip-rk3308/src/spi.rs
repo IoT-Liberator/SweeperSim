@@ -32,6 +32,7 @@ const TX_DATA: u32 = 0x400;
 const RX_DATA: u32 = 0x800;
 
 const FIFO: usize = 64;
+const TRANSMIT_ONLY: u32 = 1;
 const RECEIVE_ONLY: u32 = 2;
 const TX_EMPTY: u32 = 1;
 const RX_FULL: u32 = 1 << 4;
@@ -58,6 +59,15 @@ impl Spi {
         self.devices[select] = Some(device);
     }
 
+    /// Back to power-on, the devices still wired.
+    pub fn reset(&mut self) {
+        self.write(SELECT, 0, 0);
+        *self = Self {
+            devices: std::mem::take(&mut self.devices),
+            ..Self::default()
+        };
+    }
+
     fn raw(&self) -> u32 {
         let full = self.rx.len() > self.rx_threshold as usize;
         (TX_EMPTY * u32::from(self.tx.is_empty())) | (RX_FULL * u32::from(full))
@@ -77,7 +87,9 @@ impl Spi {
             _ => 0xffff,
         };
         let device = &mut self.devices[usize::from(self.select & 1 == 0)];
-        while self.rx.len() < FIFO {
+        // Nothing is kept of what comes in while only transmitting.
+        let keep = self.control0 >> 18 & 3 != TRANSMIT_ONLY;
+        while !keep || self.rx.len() < FIFO {
             let word = if let Some(word) = self.tx.pop_front() {
                 word
             } else if self.to_receive > 0 {
@@ -90,7 +102,9 @@ impl Spi {
             let got = device
                 .as_mut()
                 .map_or(0xffff, |d| d.transfer(word & width, now));
-            self.rx.push_back(got & width);
+            if keep {
+                self.rx.push_back(got & width);
+            }
         }
     }
 

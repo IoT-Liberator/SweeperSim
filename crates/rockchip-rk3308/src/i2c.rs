@@ -72,6 +72,17 @@ impl I2c {
         self.devices.insert(address, device);
     }
 
+    /// Back to power-on, the devices still wired.
+    pub fn reset(&mut self) {
+        if let Some(device) = self.device() {
+            device.stop();
+        }
+        *self = Self {
+            devices: std::mem::take(&mut self.devices),
+            ..Self::default()
+        };
+    }
+
     pub fn due(&self) -> Option<u64> {
         self.due.map(|(at, _)| at)
     }

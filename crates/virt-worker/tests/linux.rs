@@ -37,7 +37,7 @@ impl Run {
         linux::load(
             &mut machine,
             &file("VIRT_LINUX_IMAGE"),
-            Some(&linux::initramfs(&init)),
+            Some(&linux::initramfs(&init, &[])),
             "console=ttyAMA0 rdinit=/init",
         )
         .unwrap();

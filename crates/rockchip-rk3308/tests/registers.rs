@@ -348,3 +348,229 @@ fn spi_exchanges_words_and_interrupts_at_the_threshold() {
     }
     assert_eq!(got, 100);
 }
+
+#[derive(Clone, Default)]
+struct Sink(Arc<Mutex<Vec<u16>>>, Arc<Mutex<Vec<bool>>>);
+
+impl SpiDevice for Sink {
+    fn select(&mut self, selected: bool) {
+        self.1.lock().unwrap().push(selected);
+    }
+    fn transfer(&mut self, word: u16, _now: u64) -> u16 {
+        self.0.lock().unwrap().push(word);
+        0
+    }
+}
+
+#[test]
+fn spi_transmit_only_keeps_nothing_it_receives() {
+    let c = &mut Rk3308::new();
+    let sink = Sink::default();
+    c.attach_spi(0, 0, Box::new(sink.clone()));
+    set(c, 0xff12_0000, 0x0001 | 1 << 18);
+    set(c, 0xff12_0000 + 0x0c, 1);
+    set(c, 0xff12_0000 + 0x08, 1);
+    // The 4.4 driver writes while the FIFO has room and reads nothing back.
+    for word in 0..200 {
+        assert!(get(c, 0xff12_0000 + 0x1c) < 64, "stuck at word {word}");
+        set(c, 0xff12_0000 + 0x400, word);
+    }
+    assert_eq!(sink.0.lock().unwrap().len(), 200);
+    assert_eq!(get(c, 0xff12_0000 + 0x20), 0);
+}
+
+#[test]
+fn the_grf_is_the_rk3308b_s() {
+    let c = &mut Rk3308::new();
+    assert_eq!(get(c, GRF + 0x800), 0x3308, "chip id");
+    set(c, GRF + 0x800, 0);
+    assert_eq!(get(c, GRF + 0x800), 0x3308);
+    masked(c, GRF + 0x608, 1 << 7, 1 << 7);
+    masked(c, GRF + 0x608, 1 << 1, 1 << 1);
+    assert_eq!(get(c, GRF + 0x608), 0x82);
+
+    // GPIO2A2: the old field until its select bit, then three bits.
+    let pin = Pin::new(2, 'A', 2);
+    masked(c, GRF + 0x40, 3 << 4, 2 << 4);
+    masked(c, GRF + 0x608, 7, 5);
+    assert_eq!(c.pin_function(pin), 2);
+    masked(c, GRF + 0x608, 1 << 3, 1 << 3);
+    assert_eq!(c.pin_function(pin), 5);
+}
+
+#[test]
+fn pwm11_reaches_gpio2c0_through_the_three_bit_field() {
+    let c = &mut Rk3308::new();
+    let pwm11 = 0xff16_0000 + 0x30;
+    set(c, pwm11 + 0x04, 100);
+    set(c, pwm11 + 0x0c, 0x0b);
+    assert!(!c.pwm(11).enabled);
+    // SOC_CON15: select the field, function 4.
+    masked(c, GRF + 0x610, 1 << 11 | 7 << 8, 1 << 11 | 4 << 8);
+    assert_eq!(c.pin_function(Pin::new(2, 'C', 0)), 4);
+    assert!(c.pwm(11).enabled);
+}
+
+#[test]
+fn fraction_registers_are_whole_words() {
+    let c = &mut Rk3308::new();
+    // CLKSEL_CON18, UART2: 48/625.
+    for select in [3, 9, 12, 18, 24, 47, 71] {
+        let at = CRU + 0x100 + select * 4;
+        set(c, at, 0x0030_0271);
+        assert_eq!(get(c, at), 0x0030_0271, "CLKSEL_CON{select}");
+    }
+}
+
+#[test]
+fn waiting_bytes_are_counted() {
+    let c = &mut Rk3308::new();
+    c.uart_receive(1, b"abc");
+    assert_eq!(c.uart_waiting(1), 3);
+    get(c, 0xff0b_0000);
+    assert_eq!(c.uart_waiting(1), 2);
+}
+
+#[test]
+fn a_reset_keeps_what_is_wired_to_the_chip() {
+    let c = &mut Rk3308::new();
+    let sink = Sink::default();
+    c.attach_spi(0, 0, Box::new(sink.clone()));
+    c.attach_i2c(0, 0x68, Box::new(Sensor::default()));
+    let input = Pin::new(0, 'A', 2);
+    c.drive(input, Some(true));
+    c.set_adc(0, 1800);
+    c.advance(500);
+    set(c, GPIO0 + 0x04, 1 << 5);
+    set(c, 0xff12_0000 + 0x0c, 1);
+    set(c, UART2, u32::from(b'x'));
+    c.uart_receive(2, b"old");
+    c.take_pin_changes();
+    c.reset();
+    assert_eq!(c.pin(Pin::new(0, 'A', 5)), None);
+    assert_eq!(c.take_pin_changes(), [(500, Pin::new(0, 'A', 5), None)]);
+    assert_eq!(*sink.1.lock().unwrap(), [true, false], "select released");
+    assert_eq!(c.uart_waiting(2), 0);
+    assert_eq!(c.uart_take(2), [(500, b'x')], "already on the wire");
+    assert_ne!(get(c, GPIO0 + 0x50) & 1 << 2, 0, "still driven outside");
+    set(c, 0xff12_0000 + 0x08, 1);
+    set(c, 0xff12_0000 + 0x0c, 1);
+    set(c, 0xff12_0000 + 0x400, 7);
+    assert_eq!(sink.0.lock().unwrap().len(), 1, "the device is still there");
+    i2c_start(c, 0);
+    set(c, I2C0 + 0x100, 0xd0);
+    set(c, I2C0 + 0x10, 1);
+    run_to_next(c);
+    assert_eq!(get(c, I2C0 + 0x1c) & 0x44, 0x04);
+}
+
+#[test]
+fn output_changes_carry_their_time() {
+    let c = &mut Rk3308::new();
+    let pin = Pin::new(0, 'A', 5);
+    c.advance(10);
+    set(c, GPIO0 + 0x04, 1 << 5);
+    c.advance(20);
+    set(c, GPIO0, 1 << 5);
+    set(c, GPIO0, 1 << 5);
+    c.advance(30);
+    set(c, GPIO0, 0);
+    // Given to another function, the pad is no longer driven as GPIO.
+    c.advance(40);
+    masked(c, GRF, 3 << 10, 1 << 10);
+    assert_eq!(
+        c.take_pin_changes(),
+        [
+            (10, pin, Some(false)),
+            (20, pin, Some(true)),
+            (30, pin, Some(false)),
+            (40, pin, None)
+        ]
+    );
+    assert!(c.take_pin_changes().is_empty());
+}
+
+#[test]
+fn an_i2c_read_over_32_bytes_continues() {
+    let c = &mut Rk3308::new();
+    let mut sensor = Sensor::default();
+    for register in 0..40 {
+        sensor.registers.insert(register, register + 1);
+    }
+    c.attach_i2c(0, 0x68, Box::new(sensor));
+    set(c, I2C0 + 0x08, 0x0100_00d0);
+    set(c, I2C0 + 0x0c, 0x0100_0000);
+    i2c_start(c, 1);
+    set(c, I2C0 + 0x14, 32);
+    run_to_next(c);
+    assert_eq!(get(c, I2C0 + 0x200 + 28), 0x201f_1e1d);
+    set(c, I2C0 + 0x1c, 1 << 3);
+    // The driver goes to receive mode for the rest.
+    set(c, I2C0, 1 | 2 << 1 | 1 << 5);
+    set(c, I2C0 + 0x14, 8);
+    run_to_next(c);
+    assert_eq!(get(c, I2C0 + 0x200), 0x2423_2221);
+}
+
+#[test]
+fn a_fractional_pll_sets_the_clock_it_feeds() {
+    let c = &mut Rk3308::new();
+    // DPLL: 24 MHz * (50 + 1/2) / 1 / (1 * 1), clocking PWM0 undivided.
+    masked(c, CRU + 0x20, 0xffff, 50 | 1 << 12);
+    masked(c, CRU + 0x24, 0x31ff, 1 | 1 << 6);
+    set(c, CRU + 0x28, 1 << 23);
+    set(c, 0xff18_0000 + 0x04, 1212);
+    assert_eq!(c.pwm(0).period_ns, 1_000);
+}
+
+#[test]
+fn the_timer_counts_down_once_or_periodically() {
+    const TIMER: u64 = 0xff1a_0000;
+    let c = &mut Rk3308::new();
+    // As `timer-rockchip.c` sets the next event: 1 ms of 24 MHz cycles.
+    set(c, TIMER + 0x10, 0);
+    set(c, TIMER, 24_000 - 1);
+    set(c, TIMER + 0x04, 0);
+    set(c, TIMER + 0x10, 1 | 1 << 1 | 1 << 2);
+    assert_eq!(c.next_event(), Some(1_000_000));
+    c.advance(250_000);
+    assert_eq!(get(c, TIMER + 0x08), 18_000 - 1);
+    assert!(!c.irq(25));
+    run_to_next(c);
+    assert!(c.irq(25));
+    assert_eq!(c.next_event(), None, "one shot");
+    set(c, TIMER + 0x18, 1);
+    assert!(!c.irq(25));
+    // Periodic, masked and then not: it reloads without drifting.
+    set(c, TIMER + 0x10, 1);
+    run_to_next(c);
+    assert!(!c.irq(25));
+    assert_eq!(get(c, TIMER + 0x18), 1);
+    set(c, TIMER + 0x10, 1 | 1 << 2);
+    assert!(c.irq(25));
+    assert_eq!(c.next_event(), Some(3_000_000));
+    c.advance(10_500_000);
+    assert_eq!(c.next_event(), Some(11_000_000));
+    c.reset();
+    assert!(!c.irq(25));
+    assert_eq!(c.next_event(), None);
+}
+
+#[test]
+fn the_grf_reports_which_plls_are_locked() {
+    let c = &mut Rk3308::new();
+    // SOC_STATUS0, which `clk-pll.c` of 4.4 polls: one bit per PLL.
+    assert_eq!(get(c, GRF + 0x380), 0xf);
+    set(c, GRF + 0x380, 0);
+    masked(c, CRU + 0x24, 1 << 13, 1 << 13);
+    assert_eq!(get(c, GRF + 0x380), 0xd, "DPLL powered down");
+}
+
+#[test]
+fn the_boot_loader_leaves_the_32_khz_clock_running() {
+    let c = &mut Rk3308::new();
+    // Vendor U-Boot sets SCLK_RTC32K from the crystal through its fractional
+    // divider: CLKSEL_CON2 bits 9:8 select it, CON3 holds 64/46875.
+    assert_eq!(get(c, CRU + 0x108) >> 8 & 3, 2);
+    assert_eq!(get(c, CRU + 0x10c), 64 << 16 | 46875);
+}
