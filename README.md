@@ -40,7 +40,7 @@ tools/build-macos.sh
 open dist/SweeperSim.app
 ```
 
-Press **A · Start / Clean**.
+Choose **Run**, then press **A · Start / Clean**.
 
 To run the same demo without the window:
 
@@ -58,49 +58,45 @@ The last line of `demo.ndjson` is the run's summary.
 
 ### Windows x64
 
-Install the prerequisites in the [Windows build guide](docs/winui-rust.md), then in PowerShell run `./tools/build-windows.ps1 -Run` and press **A · Start / Clean**.
+Follow [Build on Windows](docs/build-windows.md). A session is running when the app opens: press **A · Start / Clean**.
 
 ### Fedora x86_64
 
-Install the packages in the [GTK4 guide](docs/gtk.md), then run `bash tools/build-linux.sh --native-only --run`.
+Follow [Build on Fedora](docs/build-fedora.md). The [user guide](docs/user-guide.md) describes all three apps.
 
 ## Use your own firmware
 
-Dump images only from a device you own, and keep them outside the checkout. None are included, and none may be added.
-
-- **STM32F103 flash image of an S50.** In the macOS app, open **Session settings** (the robot name in the window title), set **MCU · STM32F103 (Cortex-M3)** to **Emulated Cortex-M3, from a flash image** and browse to your image. Set **Linux processor · Allwinner R16 (Cortex-A7)** to **Native navigation library**, which keeps the bundled Allwinner R16 example, or to **Not simulated (MCU bench)**. Then choose **Start session**. With the last choice the window runs the STM32 alone and opens **MCU Focus**: registers, peripherals, Step, Reset, Next reply and Next IMU; the drive setpoints and the starting pose are in the inspector on the Simulation page. Without the window, `sweepersim-bench --firmware FILE` runs it on the MCU bench (`cargo run --release -p sim-core --bin sweepersim-bench -- --help`).
-- **Linux on the Allwinner R16 too.** Set `SWEEPERSIM_FIRMWARE` to your MCU image and `SWEEPERSIM_LINUX_DIR` to a prepared directory that holds `Image`, `params`, `fex.bin`, `flat.cpio` and `app/start`, then build. The paths are recorded in your local app bundle. The tool that prepares this directory is not part of this release.
-- **Your own controller.** A native library that implements the [firmware interface](docs/firmware-interface.md) replaces the demo. Start from [`examples/sweep`](examples/sweep/) or the minimal [`examples/v2-firmware`](examples/v2-firmware/).
-- **Your own Linux.** [`examples/linux-allwinner-r16`](examples/linux-allwinner-r16/) builds a mainline kernel and a one-program user space for the emulated Allwinner R16. SweeperSim ships neither.
+Dump images only from a device you own, and keep them outside the checkout. None are included, and none may be added. The [user guide](docs/user-guide.md#use-your-own-firmware-and-images) says how to give the apps your STM32 image, a prepared Linux directory or your own controller library.
 
 ## Supported robots
 
-| Robot | MCU | Application processor | Status |
+| Robot | Native firmware libraries | Emulated MCU | Emulated Linux |
 | --- | --- | --- | --- |
-| Roborock S50 | STM32F103 (Cortex-M3) | Allwinner R16 (Linux) | Emulated and demo |
-| Roborock S6 Pure | STM32F103 | Allwinner R16 | Model and mesh only |
-| Xiaomi Mi Robot Vacuum-Mop Essential | ESP32 | AM308S | Model and mesh only; planned |
+| Roborock S50 | Yes | Yes | Yes |
+| Roborock S6 Pure | Yes | No | No |
+| Xiaomi Mijia G1 | Yes | No | No |
 
-Each robot has its own directory in [`robots/`](robots/README.md): the SDF description, the meshes and, for the S50, the dock description. See [Adding a robot](CONTRIBUTING.md#adding-a-robot).
+Each robot has its own directory in [`robots/`](robots/README.md): description, meshes, processors and how to add one.
 
 ## How it works
 
-The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with libadwaita on Fedora. The engine is written in Rust. [CortexSim](docs/cortexsim.md) runs the S50's Cortex-M3. Linux runs in the Unicorn ARM emulator, in a separate process. Rapier simulates the physics. The emulators and the physics advance on one virtual clock, so the same inputs give the same run on the same build and platform. Floating-point results can differ between platforms.
+The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with libadwaita on Fedora. The engine is written in Rust. [CortexSim](crates/cortexsim-core/UPSTREAM.md) runs the S50's Cortex-M3. Linux runs in the Unicorn ARM emulator, in a separate process. Rapier simulates the physics. The emulators and the physics advance on one virtual clock, so the same inputs give the same run on the same build and platform. Floating-point results can differ between platforms.
 
-The interface is specified in [`docs/ui-spec/`](docs/ui-spec/README.md).
+## Documentation
 
-More detail: the [module map](docs/architecture.md), [brush and fan dynamics](docs/cleaning-drives.md), [the S50 panel and diagnostic input](docs/panel-service.md) and [the common Mechanics pose](docs/shared-mechanics.md).
+| To | Read |
+| --- | --- |
+| Use the apps | [User guide](docs/user-guide.md) |
+| Write firmware | [Firmware interface](docs/firmware-interface.md), [examples](examples/sweep/), [firmware builds](firmware/README.md) |
+| Test with an MCP client | [MCP server](docs/mcp.md) |
+| Boot your own Linux | [Linux boot](docs/linux-boot.md) |
+| Describe a house or a robot | [Scene format](docs/scene-format.md), [physics models](docs/physics-models.md), [robots](robots/README.md) |
+| Read recordings | [Telemetry](docs/telemetry.md) |
+| Change the code | [Contributing](CONTRIBUTING.md), [module map](docs/architecture.md), [design](docs/design.md), [interface guidelines](docs/interface-guidelines.md) |
 
 ## Licensing
 
-| Part | Licence |
-| --- | --- |
-| Application, engine, example firmware, models and scenes | Apache-2.0 ([LICENSE](LICENSE)) |
-| `crates/cortexsim-core` (MCU emulator, derived from work by `danish9661`) | MIT |
-| `crates/sim-ipc-proto`, `crates/allwinner-r16`, `crates/rockchip-rk3308` | MIT OR Apache-2.0 |
-| Unicorn 2.1.4, `unicorn-worker` and its shims in `tools/unicorn/shims` | GPL-2.0-only |
-
-The GPL code runs only in the separate worker process, which the application talks to over shared memory and pipes. See [NOTICE](NOTICE) and [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+The application, engine, example firmware, models and scenes are Apache-2.0 ([LICENSE](LICENSE)). Some crates have other licences, and Unicorn with its worker process is GPL-2.0-only: it runs only as a separate process. [NOTICE](NOTICE) lists each part; see also [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 Roborock, Xiaomi, Allwinner, STM32 and other names are trademarks of their owners and are used only to describe hardware. SweeperSim is not affiliated with or endorsed by these companies.
 

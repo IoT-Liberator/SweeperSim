@@ -8,14 +8,9 @@
 
 ## Build and test
 
-For Fedora x86_64, see [GTK4 setup and verification](docs/gtk.md).
+See [Build on Windows](docs/build-windows.md) and [Build on Fedora](docs/build-fedora.md). Where things are: [module map](docs/architecture.md). Rules for the apps: [interface guidelines](docs/interface-guidelines.md).
 
-The steps below cover macOS 26 or later. To build on a Mac, you also need the following.
-
-- a stable Rust toolchain (`cargo`, `rustc`);
-- Xcode and XcodeGen (`xcodebuild`, `xcodegen`, `clang`, `codesign`, `install_name_tool`, `plutil`);
-- `pkg-config`, `cmake` and `patch`, with optional `ninja`;
-- network access once for the Cargo crates and for [the Unicorn build](tools/unicorn/build.sh) to download and verify the Unicorn 2.1.4 source archive. Offline builds can reuse the extracted source or the verified archive at `.work/unicorn/unicorn-2.1.4.tar.gz`.
+On a Mac (macOS 26 or later) install what the [README](README.md#quick-start) lists; `ninja` is optional, `patch` is needed. The first build needs the network for Cargo crates and the Unicorn 2.1.4 source archive; offline builds reuse the source or the archive in `.work/allwinner-r16/`.
 
 `env.sh` puts the Cargo cache and scratch files under `.work/` and build outputs under `target/` in the checkout, and names the variables for your own images. The demo needs no images. The app records runs in its Application Support folder; see [telemetry](docs/telemetry.md) to record elsewhere.
 
@@ -72,33 +67,11 @@ CI does this on every pull request. If a change is meant to alter recordings, sa
 
 ## Licence of contributions
 
-| Part | Licence of your contribution |
-| --- | --- |
-| Application (SwiftUI and WinUI 3) and engine (Rust) | Apache-2.0 |
-| `unicorn-worker` and `tools/unicorn/shims/` | GPL-2.0-only |
-| `crates/cortexsim-core` | MIT, as derived from the work of `danish9661` (see `crates/cortexsim-core/LICENSE`) |
-| `crates/sim-ipc-proto`, `crates/allwinner-r16`, `crates/rockchip-rk3308` | `MIT OR Apache-2.0` |
-
-By opening a pull request you agree that your contribution is released under the licence of the part it changes. Do not copy GPL code into the application or the engine. If you are unsure where a change belongs, ask in a discussion first. See [NOTICE](NOTICE).
+By opening a pull request you agree that your contribution is released under the licence of the part it changes, as [NOTICE](NOTICE) lists them: Apache-2.0 unless it says otherwise. Do not copy GPL code into the application or the engine. If you are unsure where a change belongs, ask in a discussion first.
 
 ## Adding a robot
 
-A robot is a directory under `robots/` with an SDF 1.9 file, `robot.sdf`, plus a model configuration for what SDF has no place for (for example the physical buttons and the MCU). The SDF file is the source of truth for links, inertia, joints, motor limits and sensors. The `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. [`robots/README.md`](robots/README.md) lists what the directory holds and how a robot is added. Use `robots/s50/robot.sdf` as the template and see `crates/sim-core/src/robot/mod.rs` for what is read.
-
-- Cite where each value comes from, and mark what is estimated or unverified.
-- Use SI units and the REP-103 frame: +X forward, +Y left, +Z up.
-- Add the file to the model tests in `robot/mod.rs`.
-- Build the model from public information and your own measurements. Do not include firmware, or material copied from vendor firmware or documents that you may not share.
-
-## Porting the UI to Windows or GNOME
-
-SweeperSim uses SwiftUI on macOS, WinUI 3 on Windows and GTK4 with libadwaita on Fedora. See the [Windows x64](docs/windows.md) and [Fedora x86_64](docs/gtk.md) guides for build instructions, checks and current limitations.
-
-1. Read [`docs/ui-spec/README.md`](docs/ui-spec/README.md) first. It gives the reading order, the precedence rules and the open questions.
-2. Read the file for your platform: [`06-windows.md`](docs/ui-spec/06-windows.md) or [`07-gnome.md`](docs/ui-spec/07-gnome.md).
-3. Finish with [`10-acceptance-checklist.md`](docs/ui-spec/10-acceptance-checklist.md). Tick every item in both light and dark mode before you call the port done, and include the result in the pull request.
-
-The contract between the interface and the engine is not final. Open a discussion before you start, so that it can be agreed with you.
+See [robots/README.md](robots/README.md#adding-a-robot).
 
 ## Describe your change
 

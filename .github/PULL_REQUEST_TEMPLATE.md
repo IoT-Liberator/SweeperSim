@@ -4,11 +4,11 @@ Describe the user-visible difference and link any related issue.
 
 ### Scope and licence
 
-Which parts change (application, engine, `crates/cortexsim-core`, worker, `robots/`, `docs/ui-spec/`)? Contributions to the application and engine are Apache-2.0. Anything in the worker is GPL-2.0-only.
+Which parts change (application, engine, `crates/cortexsim-core`, worker, `robots/`, documents)? Each part keeps its licence, see `NOTICE`.
 
 ### Evidence
 
-List the commands you ran and their results. Say which tests need firmware images and whether you ran them. Describe any gaps. For a UI port, attach the completed `docs/ui-spec/10-acceptance-checklist.md`.
+List the commands you ran and their results. Say which tests need firmware images and whether you ran them. Describe any gaps. For a UI change, go through the check list in `docs/interface-guidelines.md`.
 
 - [ ] This pull request contains no vendor firmware, dumps, keys, serial numbers, tokens or maps of a private home.
 

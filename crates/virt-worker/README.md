@@ -15,8 +15,7 @@ devices and the clock.
 | Allwinner R16 (32-bit Cortex-A7) on a Mac | Impossible: Apple Silicon has no AArch32. Emulated by `unicorn-worker` |
 | Cortex-M | Cannot be virtualised on any of these hosts |
 
-The simulator has no robot that runs on an AArch64 processor yet, so its
-sessions do not use `virt-worker`.
+No simulator session uses `virt-worker`.
 
 ## Parts
 
@@ -54,14 +53,6 @@ host's rate.
 `auto`, `emulate` or `virtualize` (`virt-worker boot --cpu`). An impossible
 request fails with the reason. There is no AArch64 emulator here (Unicorn is
 built for arm only), so an AArch64 guest is virtualised or not run.
-
-## Speed
-
-On an Apple M2 Max, heavily loaded: guest code ran as fast as the same loop
-natively. A device access that leaves the guest costs about 5 µs, against about
-20 ns in Unicorn, so a guest that does little but access devices may be faster
-emulated. An interrupt controller and a serial port served in user space add
-such exits.
 
 ## Running it
 
@@ -122,8 +113,7 @@ real chip does not fit: make the file from a logical image with `nand-image`.
 
 `linux::load_with_tree` loads an arm64 `Image`, the caller's device tree and an
 optional initramfs; it rewrites only the command line, the initramfs addresses
-and the memory node. It is a library only: no second CPU, and no simulator
-session uses it.
+and the memory node. It is a library only.
 
 `tests/rk3308.rs` runs a bare guest on the board. `tests/rk3308_linux.rs` boots
 a stock kernel and has its own drivers use the chip:

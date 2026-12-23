@@ -10,7 +10,7 @@ Describe a concrete use case and where the current workflow gets in the way.
 
 ### Which part would change?
 
-Name the engine, the application, a robot model, the UI specification or a tool. For a new robot, name the model only. Do not attach firmware or dumps.
+Name the engine, the application, a robot model, a document or a tool. For a new robot, name the model only. Do not attach firmware or dumps.
 
 ### How would you know it worked?
 

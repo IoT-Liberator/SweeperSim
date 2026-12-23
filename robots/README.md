@@ -12,11 +12,11 @@ robots/NAME/
 
 | Directory | ID | Built-in name | Model |
 | --- | ---: | --- | --- |
-| `sweepersim-bench` | 1 | `roborock_s50` | Roborock S50 |
+| `s50` | 1 | `roborock_s50` | Roborock S50 |
 | `s6-pure` | 2 | `roborock_s6_pure` | Roborock S6 Pure |
 | `mjstg1` | 4 | `xiaomi_mijia_g1_mjstg1` | Xiaomi Mijia G1 (MJSTG1) |
 
-The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is reserved in the code for a robot that has no directory here.
+The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is taken: never reuse it.
 
 The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations.
 
@@ -40,20 +40,36 @@ Three `sim:` elements inside `<model>` say what the robot is made of:
 
 An attribute or child element that these three do not define, or one of them given twice, is an error. A value that is not confirmed is `unknown`, or marked in a comment.
 
+## Processors by model
+
+| Model | Processors | Basis |
+| --- | --- | --- |
+| Roborock S50 | STM32F103 (motion), Allwinner R16 running Linux (navigation) | emulated by this simulator |
+| Roborock S6 Pure | STM32F103VCT6, Allwinner R16 (quad-core Cortex-A7) | draft, see its SDF |
+| Xiaomi Mijia G1, also sold as Mi Robot Vacuum-Mop Essential | AM308S and ESP-WROOM-32D | reported, not confirmed; the SDF says `unknown` |
+
+## S50 MCU pins without a settled meaning
+
+The four panel lamp outputs are PB10 (TIM2 CH3), PB3 (TIM2 CH2), PC7 (TIM8 CH2) and PB11 (TIM2 CH4). The MCU bench reports the share of a period each is commanded high (`panelHighPct`), which is not a light measurement; lamp colour, position and active polarity are unverified. PC8 is an output that has been observed high and PE13 a floating input; what they connect to is unknown.
+
+In `sweepersim-bench --live`, `service-rx HEX` queues bytes on USART1 at the programmed baud rate (8N1).
+
 ## The list
 
 [`registry.tsv`](registry.tsv) names the built-in robots, one line each: the ID, the directory, the short name, the title and the title in the Mac app, separated by tabs. The first line is the default robot. The engine, the MCP server, the GTK4 and WinUI 3 apps, the Mac app, the mesh checks and the packages all take the list from there. The model name, the number of side brushes and the presence of a LiDAR turret are read from the robot's description.
 
 ## Adding a robot
 
+Take `s50/robot.sdf` as the template. The SDF file is the source of truth for links, inertia, joints, motor limits and sensors; the `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. Use SI units and the REP-103 frame (+X forward, +Y left, +Z up). Cite where each value comes from and mark what is estimated or unverified. Use public information and your own measurements, no firmware or material you may not share. Add the file to the model tests in `crates/sim-core/src/robot/mod.rs`.
+
 `NAME` is the directory, `name` the SDF model name.
 
 1. `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf` already loads it, without any code change. See `crates/sim-core/src/robot/mod.rs` for what is read.
 2. One line in `registry.tsv`, with an ID that was never used (1, 2, 3 and 4 are taken) and the same number as `sim:profile`. The robot is now built in: `--robot name`, the MCP server and its resources.
-3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler then names the three places that need the case: `install` in `MechanicsModel.swift`, the station in `MechanicsStage.swift` and the brush colour in `S50Underside.swift`.
-4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `robots/test_meshes.py`.
+3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler names the places that need the case.
+4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `tools/check/test_mechanics_scene.py`.
 
-What stays specific, and only needs work if the new robot should have it: the sizes and figures the checks expect (`gui/SwiftUI/Tests/MechanicsChecks.swift`, the texture sizes in `robots/test_meshes.py` and `gui/shared/src/scene_check.rs`), the robot table in `README.md`, the built-in names in `docs/mcp.md` and `docs/firmware-interface.md`, and the table above. The Mac run window simulates only the S50 (`RobotProfile` in `gui/SwiftUI/session/LinuxPanel.swift`); a second simulated robot there is more than a list entry.
+What stays specific, and only needs work if the new robot should have it: the sizes and figures the checks expect (`tools/check/MechanicsChecks.swift`, the texture sizes in `tools/check/test_mechanics_scene.py` and `gui/shared/src/scene_check.rs`), the robot table in `README.md`, the built-in names in `docs/mcp.md` and `docs/firmware-interface.md`, and the table above. The Mac app offers emulated processors for the S50 only (`isS50` in `gui/SwiftUI/session/SessionSetup.swift`).
 
 ## Meshes, version 1
 
