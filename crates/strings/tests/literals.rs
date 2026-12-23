@@ -46,7 +46,8 @@ fn reads_as_text(literal: &str) -> bool {
     });
     // Identifiers, paths and keys have no spaces but dots, underscores or slashes.
     let name = words.len() == 1 && literal.contains(['.', '_', '/']);
-    let shader = literal.contains("void main") || literal.starts_with("#version");
+    // OpenGL and style sheet sources.
+    let shader = literal.contains("void main") || literal.starts_with("#version") || literal.starts_with('.');
     !name && !shader && (sentence || titled)
 }
 
@@ -87,7 +88,10 @@ fn check(paths: &[&str], extensions: &[&str]) {
             let line = lines[literal.line - 1];
             // An entry of allowed.txt holds everywhere, or in one file: `file|literal`.
             let file_name = file.file_name().unwrap().to_string_lossy();
-            let id = name.starts_with("gui/WinUI3") && !literal.markup && ids.contains(&literal.text);
+            // Code also builds a name from a part of it, such as `{key}Path`.
+            let part = literal.text.trim();
+            let id = name.starts_with("gui/WinUI3") && !literal.markup && !part.contains(' ')
+                && ids.iter().any(|id| id.starts_with(part) || id.ends_with(part));
             let scoped = format!("{file_name}|{}", literal.text);
             if id || allowed.contains(literal.text.as_str()) || allowed.contains(scoped.as_str()) || LOGS.iter().any(|l| line.contains(l)) {
                 continue;
@@ -125,4 +129,58 @@ fn linux_app() {
 #[test]
 fn windows_app() {
     check(&["gui/WinUI3/src"], &[".rs", ".xaml"]);
+}
+
+/// `menu.open_scene` as the accessors of Swift, Rust and the engine name it.
+fn accessors(key: &str) -> [String; 3] {
+    let words: Vec<&str> = key.split(['.', '_']).collect();
+    let capital = |w: &&str| w[..1].to_ascii_uppercase() + &w[1..];
+    let camel = words[0].to_string() + &words[1..].iter().map(capital).collect::<String>();
+    let variant = words[1..].iter().map(capital).collect::<String>();
+    [format!("L.{camel}"), format!("s::{}", key.replace('.', "_")), format!("Message::{variant}")]
+}
+
+#[test]
+fn every_key_is_used() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut sources = Vec::new();
+    for path in ["gui/SwiftUI", "gui/shared/src", "gui/GTK4/src", "gui/WinUI3/src", "crates/sim-core/src"] {
+        files(&root.join(path), &[".swift", ".rs", ".xaml"], &mut sources);
+    }
+    let all: String = sources.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
+    // Whether `name` appears as a whole word.
+    let used = |name: &str| {
+        all.match_indices(name).any(|(at, _)| {
+            !all[at + name.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+        })
+    };
+    let table = std::fs::read_to_string(root.join("gui/strings/en.toml")).unwrap();
+    let mut section = "";
+    let mut unused = Vec::new();
+    for line in table.lines() {
+        if let Some(name) = line.strip_prefix('[') {
+            section = name.trim_end_matches(']');
+        } else if let Some((name, _)) = line.split_once(" = ") {
+            let key = format!("{section}.{name}");
+            let [swift, rust, engine] = accessors(&key);
+            let markup = format!("$({key})");
+            let engine = key.starts_with("engine.").then_some(engine);
+            let term = key.strip_prefix("term.").map(|t| format!("Term::{}", accessors(&format!("x.{t}"))[2].trim_start_matches("Message::")));
+            let names = [Some(swift), Some(rust), engine, term];
+            if !all.contains(&markup) && !names.iter().flatten().any(|n| used(n)) {
+                unused.push(key);
+            }
+        }
+    }
+    assert!(unused.is_empty(), "{} keys nobody uses:\n{}", unused.len(), unused.join("\n"));
+}
+
+#[test]
+fn markup_names_keys_of_the_table() {
+    let gui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gui");
+    let table = sweepersim_strings::Table::load(&gui.join("strings")).unwrap();
+    for file in ["shell.xaml", "inspector.xaml", "scope.xaml"] {
+        let markup = std::fs::read_to_string(gui.join("WinUI3/src").join(file)).unwrap();
+        table.check_references(file, &markup).unwrap();
+    }
 }

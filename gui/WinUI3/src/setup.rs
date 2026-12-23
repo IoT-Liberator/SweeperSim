@@ -104,7 +104,7 @@ impl Screen {
     }
     /// Keep the house list and the scene path consistent.
     fn scene_choice(&self) -> Result<()> {
-        let houses = sweepersim_gui_shared::houses();
+        let houses = sweepersim_gui_shared::scenes();
         let path = self.path("Scene")?;
         let now = self.pick("House")?;
         if now != self.setup_house.get() && now < houses.len() {
@@ -235,7 +235,7 @@ impl Screen {
     }
     fn populate(&self, cfg: &Settings) -> Result<()> {
         *self.setup.borrow_mut() = Some(Setup::new(cfg).map_err(fail)?);
-        let houses = sweepersim_gui_shared::houses();
+        let houses = sweepersim_gui_shared::scenes();
         let house = houses.iter().position(|h| h.1 == cfg.scene);
         let house = house.unwrap_or(houses.len());
         self.select("House", house)?;
@@ -293,18 +293,18 @@ impl Screen {
                 let data = self.sim.csv(cmd == "ExportScan", mcu, linux, end);
                 self.problem = std::fs::write(path, data)
                     .err()
-                    .map(|e| format!("CSV export failed · {e}"))
+                    .map(|e| s::error_csv(&e.to_string()))
                     .unwrap_or_default();
             }
             return Ok(());
         }
         let hint = get::<TextBlock>(&self.root, "Hint")?;
-        let result = (|| -> Result<&str> {
+        let result = (|| -> Result<String> {
             match cmd {
                 "Settings" => {
                     self.populate(&self.sim.config.repeat())?;
                     self.settings_page(true)?;
-                    return Ok("The current simulation continues until you start a new session.");
+                    return Ok(s::settings_goes_on());
                 }
                 "Cancel" | "Back" => self.settings_page(false)?,
                 "Example" => self.populate(&Settings::default_scene())?,
@@ -312,7 +312,7 @@ impl Screen {
                     self.read_settings()?.save(&profile()).map_err(fail)?;
                     self.show("SavedRow", true)?;
                     self.show("ConfirmRemoval", false)?;
-                    return Ok("Board paths saved for this account.");
+                    return Ok(s::settings_paths_saved());
                 }
                 "LoadBoard" => self.populate(&Settings::load(&profile()).map_err(fail)?)?,
                 "Forget" => {
@@ -328,7 +328,7 @@ impl Screen {
                     if profile().is_file() {
                         std::fs::remove_file(profile()).map_err(fail)?;
                     }
-                    return Ok("Board preset removed.");
+                    return Ok(s::settings_paths_removed());
                 }
                 "Apply" => {
                     let cfg = self.read_settings()?;
@@ -349,12 +349,10 @@ impl Screen {
                     }
                 }
             }
-            Ok("Choose a new file to record, or leave it blank.")
+            Ok(s::settings_record_hint())
         })();
         hint.SetText(&HSTRING::from(
-            result
-                .map(str::to_string)
-                .unwrap_or_else(|e| e.message().to_string()),
+            result.unwrap_or_else(|e| e.message().to_string()),
         ))
     }
 }

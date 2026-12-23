@@ -97,12 +97,7 @@ impl Session {
                     ),
                 ];
                 format!(
-                    "T+{:.4} s  ·  {}   {}
-
-{}
-
-{:14}{:>7}{:>10}
-{}",
+                    "T+{:.4} s  ·  {}   {}\n\n{}\n\n{:14}{:>7}{:>10}\n{}",
                     p.ticks as f64 / HZ,
                     s::physics_samples(self.view.stats.count.into()),
                     s::physics_samples_lost(self.view.stats.dropped.into()),
@@ -151,8 +146,7 @@ impl Session {
                 (s::inspector_label_lidar(), format!("{:.1} rpm", r.rpm)),
             ]),
             2 => format!(
-                "IMU {} Hz
-{}",
+                "IMU {} Hz\n{}",
                 r.imu_hz,
                 rows(&[
                     (

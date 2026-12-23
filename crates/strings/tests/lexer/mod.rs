@@ -103,6 +103,9 @@ fn string(chars: &[char], at: &mut usize, swift: bool, out: &mut Vec<Literal>) {
                 *at += 1;
             }
             text.push(' ');
+            if chars.get(*at) == Some(&'}') {
+                *at += 1;
+            }
             continue;
         } else {
             text.push(c);
@@ -126,8 +129,15 @@ pub fn markup(source: &str) -> Vec<Literal> {
                     let end = rest[at..].find(')').map_or(rest.len(), |e| at + e + 1);
                     rest.replace_range(at..end, "");
                 }
-                // Markup extensions and glyphs are not text.
-                if !rest.starts_with('{') && !rest.starts_with("&#") && rest.chars().filter(|c| c.is_alphabetic()).count() > 1 {
+                // Key names and file types in parentheses are not translated.
+                for start in ["(Ctrl+", "(Alt+", "(F", "(Space)", "(Esc)", "(.dll)"] {
+                    if let Some(at) = rest.find(start) {
+                        let end = rest[at..].find(')').map_or(rest.len(), |e| at + e + 1);
+                        rest.replace_range(at..end, "");
+                    }
+                }
+                // Markup extensions, glyphs and units are not text.
+                if !rest.starts_with('{') && !rest.starts_with("&#") && rest.chars().filter(|c| c.is_alphabetic()).count() > 2 {
                     out.push(Literal { line: index + 1, text: text.into(), before: String::new(), markup: true });
                 }
             }

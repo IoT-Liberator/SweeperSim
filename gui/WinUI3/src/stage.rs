@@ -2,6 +2,7 @@
 //! WinUI rendering adapter. Geometry, camera framing and joint poses come from gui/shared.
 use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
+use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
     model::{Camera, Mat4, Model, Vec3, MAX_ID},
     Result, Session,
@@ -29,7 +30,7 @@ pub(crate) struct Scene {
 }
 const _: () = assert!(std::mem::size_of::<Group>() == 64 && std::mem::size_of::<Scene>() == 2144);
 fn dx(e: windows_core::Error) -> String {
-    format!("Direct3D 11 · {e}")
+    s::error_graphics(&e.to_string())
 }
 #[derive(Default)]
 pub struct Stage {
@@ -223,7 +224,7 @@ impl Stage {
     ) -> Result<Bitmap> {
         if self.gpu.is_none() {
             if geometry.is_empty() || geometry.len() > 5_100_000 {
-                return Err("Invalid floor geometry".into());
+                return Err(s::fault_invalid_floor_geometry());
             }
             let mut vertex = Vec::with_capacity(geometry.len() * 52);
             for v in geometry {

@@ -11,21 +11,21 @@ impl Detached {
     fn open(ui: &Ui, scope: bool) -> Result<Self> {
         let (title, w, h, markup) = if scope {
             (
-                "Signal analyzer · SweeperSim",
+                s::status_window(&s::analyzer_window_title()),
                 820.,
                 534.,
                 include_str!("scope.xaml"),
             )
         } else {
             (
-                "Robot inspector · SweeperSim",
+                s::status_window(&s::inspector_title()),
                 440.,
                 640.,
                 include_str!("inspector.xaml"),
             )
         };
-        let root: Grid = XamlReader::Load(&HSTRING::from(markup))?.cast()?;
-        let win = ui.window(title, w, h).map_err(fail)?;
+        let root: Grid = XamlReader::Load(&HSTRING::from(s::xaml(markup)))?.cast()?;
+        let win = ui.window(&title, w, h).map_err(fail)?;
         let plot = if scope {
             let plot = ui.canvas().map_err(fail)?;
             get::<Grid>(&root, "Plot")?

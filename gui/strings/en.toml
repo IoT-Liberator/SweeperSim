@@ -16,6 +16,11 @@ name = { text = "SweeperSim", comment = "Never translated" }
 item = { args = { app = "str" }, text = "About {app}" }
 family = { args = { app = "str" }, text = "{app} is part of the IoT-Liberator family." }
 copyright = { args = { year = "str" }, text = "Copyright © {year} Răzvan-Corneliu VILT", comment = "The name is not translated" }
+title = "About SweeperSim"
+copyright_line = "Copyright © 2026 Răzvan-Corneliu VILT"
+license = "Licensed under the Apache License 2.0. The separate sweepersim-unicorn-worker process and its shims are GPL-2.0-only."
+family_short = "Part of the IoT-Liberator family"
+repository = "SweeperSim on GitHub"
 
 [screen]
 simulation = "Simulation"
@@ -37,6 +42,7 @@ speed_max = "Maximum"
 tip = { args = { action = "str", shortcut = "str" }, text = "{action} ({shortcut})" }
 run_pause_tip = { args = { shortcut = "str" }, text = "Run or pause ({shortcut})" }
 run_or_pause = "Run or pause"
+speed_long = "Simulation speed"
 
 [menu]
 show_inspector = { text = "Show inspector", title = "Show Inspector" }
@@ -61,6 +67,7 @@ show_robot = "Show or hide robot"
 stop_session = "Stop session"
 main_tip = { args = { shortcut = "str" }, text = "Main menu · {shortcut}" }
 inspect = "Inspect"
+scan_csv = "Scan CSV"
 
 [shortcut]
 switch_view = { text = "Switch view", title = "Switch View" }
@@ -87,6 +94,8 @@ use_bundled = { text = "Use bundled", title = "Use Bundled" }
 use_default = { text = "Use default", title = "Use Default" }
 clear = "Clear"
 browse_short = "Browse"
+return_without = "Return without applying"
+expand = "Expand"
 
 [phase]
 ready = "Ready"
@@ -111,6 +120,7 @@ resize = "Resize the dock"
 dock = { text = "Dock", comment = "Accessibility name of the console and analyzer picker" }
 points = { args = { n = "int" }, plural = "n", one = "{n} point", other = "{n} points" }
 analyzer = { text = "Analyzer", comment = "Short name on the panel switch" }
+hide = "Hide panels"
 
 [console]
 command = "Command"
@@ -135,6 +145,7 @@ no_scene = "No scene"
 tick = "tick"
 mode_board = "Linux CPU + MCU"
 sync_ok = "Simulation stays in sync"
+window = { args = { window = "str" }, text = "{window} · SweeperSim" }
 
 [status.sync]
 in_sync = "in sync"
@@ -198,6 +209,7 @@ reset_camera = "Reset camera"
 fit_short = "Fit"
 hint_fit = "Drag to orbit · scroll to zoom · Home to fit"
 options = "Scene options and scopes"
+more = "More scene controls"
 
 [scene]
 name = { args = { view = "str", pose = "str" }, text = "Scene, {view} view. Robot: {pose}.", comment = "Accessibility description of the 3D view" }
@@ -262,6 +274,8 @@ scene_and_slam = "Scene and SLAM"
 registered = { text = "Registered map", title = "Registered Map" }
 window = { text = "Map window", title = "Map Window" }
 scope = { text = "LiDAR scope", title = "LiDAR Scope" }
+floor = "Floor view"
+reference = "LiDAR reference"
 
 [robot]
 sensors_from = "Sensors from the robot description"
@@ -272,6 +286,7 @@ top = "top"
 underneath = "underneath"
 contact = "contact"
 title = "Robot"
+sensors = "Robot sensors"
 
 [sensor]
 wall_follow = "Wall follow"
@@ -358,6 +373,7 @@ forward_unit = "Forward · mm/s"
 turn_unit = "Turn · rad/s"
 place_title = "Place on the floor"
 paused = "The bench stays paused."
+place_hint = "Place on the floor · bench paused"
 
 [mcu]
 emulated_core = { args = { core = "str" }, text = "Emulated {core}" }
@@ -386,6 +402,7 @@ in_step = "in step with the Linux CPU"
 tick = "Tick"
 clock = "Clock"
 room_context = "Room context"
+peripheral = "Peripheral"
 
 [mcu.node]
 console = { args = { port = "str" }, text = "{port} console" }
@@ -421,18 +438,12 @@ received = "Received"
 
 [mcu.latest]
 title = { text = "Latest transfers", title = "Latest Transfers" }
-none = "No transfers yet"
 waiting = "Waiting for transfers"
-no_position = "No position yet"
-events = { args = { n = "int" }, plural = "n", one = "{n} event", other = "{n} events" }
-export = "Export CSV…"
 
 [bus]
 left = "Left"
 right = "Right"
 buttons = "Buttons"
-bumper = "Bumper"
-lidar = "LiDAR"
 
 [analyzer]
 title = "Logic analyzer"
@@ -462,27 +473,31 @@ toggle_linux = "Show or hide the Linux CPU channels"
 on = "on"
 off = "off"
 no_channels = "No channels in this selection"
+separate = "Separate analyzer"
+channel_bytes = "Channel bytes"
+history = "Signal history"
+return_latest = "Return to the latest transfer"
+export_tip = "Export selected channels up to the cursor"
+filter = "Channel filter"
+all_channels = "All channels"
+history_tab = "History"
+window_title = "Signal analyzer"
 
 [inspector]
 title = { text = "Robot inspector", title = "Robot Inspector" }
 full = { text = "Full inspector", title = "Full Inspector" }
-mechanics = "Mechanics"
 motion = "Motion"
 lidar_imu = "LiDAR and IMU"
 sensors = "Sensors"
-processors = "Processors"
 electrical = "Electrical"
 new_recording = "Choose a new recording with electrical channels in Session settings."
 no_counters = "No Linux CPU counters yet"
-rpm = { args = { rpm = "str" }, text = "{rpm} rpm" }
 current_rays = { args = { n = "int" }, plural = "n", one = "{n} ray", other = "{n} rays" }
 scans = { args = { n = "int" }, plural = "n", one = "{n} scan", other = "{n} scans" }
 short = "Inspector"
 toggle = "Show or hide the inspector"
 
 [inspector.label]
-samples = "samples"
-lost = "lost"
 pitch = "Pitch"
 roll = "Roll"
 yaw_rate = "Yaw rate"
@@ -504,7 +519,6 @@ wheel_pwm = "Wheel PWM"
 rims = "Rims"
 encoders = "Encoders"
 travel = "Travel"
-imu = "IMU"
 gyroscope = "Gyroscope"
 acceleration = "Acceleration"
 body = "Body"
@@ -560,13 +574,10 @@ load = { args = { side = "str" }, text = "Load {side} N" }
 slip = { args = { side = "str" }, text = "Slip {side}" }
 castor = "Castor °"
 bumper = "Bumper mm"
-rapier = { text = "Rapier · 400 Hz", comment = "Name of the physics engine" }
 wheel_speed = "Wheel speed · rad/s"
 suspension = "Suspension · mm"
 wheel_load = "Wheel load · N"
 attitude = "Body roll and pitch · °"
-position = "Position"
-plot = "Plot"
 
 [mech]
 preview = "Model preview"
@@ -595,10 +606,10 @@ right_suspension = "Right suspension"
 castor_swivel = "Castor swivel"
 castor_roller = "Castor roller"
 scanner_cap = "Scanner cap"
-lidar = "LiDAR"
 side = "Side"
 follow = { text = "Follow simulation" }
-charging_dock = { args = { robot = "str" }, text = "{robot} charging dock" }
+view = "Mechanics view"
+model = "3D model"
 
 [settings]
 title = "Session settings"
@@ -608,7 +619,6 @@ scene_default = "Default scene"
 scene_room = "Small room (example)"
 scene_other = "Other scene file"
 scene_file = "Scene file"
-no_scene = "No scene"
 robot_heading = "2 · Robot"
 robot_model = "Robot model"
 processors_heading = "3 · Processors"
@@ -636,6 +646,9 @@ mcu_flash = "MCU flash image"
 linux_flash = "Linux flash image"
 linux_library = "Linux library"
 scene_path = "Scene file"
+recording = "Recording"
+detail = "Telemetry detail"
+detail_standard = "Standard telemetry"
 
 [settings.paths]
 title = "Saved board paths"
@@ -651,6 +664,7 @@ removed = "Saved paths removed."
 remove_preset = "Remove preset"
 row = "Board paths"
 removing = "Removing the saved paths keeps your files on disk."
+remove_preset_menu = "Remove preset…"
 
 [error]
 no_scene = "No scene is configured. Choose a scene file with Open Scene…."
@@ -678,7 +692,6 @@ data = { args = { name = "str" }, text = "A data file is missing or damaged: {na
 unknown_model = "Unknown model"
 csv = { args = { detail = "str" }, text = "The CSV export failed: {detail}" }
 graphics = { args = { detail = "str" }, text = "The 3D view cannot start: {detail}" }
-internal = { args = { detail = "str" }, text = "Something went wrong inside the program: {detail}" }
 incomplete_app = "The app is incomplete. Install it again."
 robot_description = "The robot description could not be read."
 grid_size = { args = { file = "str" }, text = "{file}: the grid does not match its size." }
@@ -706,9 +719,8 @@ no_lidar = "This model has no LiDAR."
 options_rejected = { args = { status = "str" }, text = "The engine rejected the session options (code {status})." }
 missing_part = { args = { name = "str" }, text = "A mesh is missing a part: {name}." }
 mesh_unavailable = "The 3D mesh cannot be shown; the floor plan is drawn instead."
-
-[soft]
-preview = { args = { name = "str" }, text = "Soft preview: {name}" }
+place_missing = "Set X, Y and heading before placing the robot."
+choose_preset = "Choose a local board preset."
 
 [speed]
 awake_reason = { text = "A simulation is running", comment = "Why macOS is kept awake" }
@@ -785,6 +797,8 @@ invalid_cleaning_command = "Invalid cleaning command"
 incomplete_power_stream = "Incomplete power stream"
 missing_electrical_channels = "Missing electrical channels"
 invalid_tlm2_stream = "Invalid TLM2 stream"
+missing_house_mesh = "Missing house mesh"
+invalid_floor_geometry = "Invalid floor geometry"
 
 [inspector.page]
 chassis = "Chassis and joints"
@@ -793,6 +807,7 @@ imu = "IMU and LiDAR"
 sensors = "Sensors and contacts"
 processors = "Linux CPU and MCU"
 power = "Power and compasses"
+timing = "MCU and timing"
 
 # The engine's sentences. crates/engine generates them at build, so the English
 # is written only here.

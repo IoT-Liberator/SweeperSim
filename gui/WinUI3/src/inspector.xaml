@@ -3,10 +3,10 @@
     <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
     </Grid.RowDefinitions>
-    <ComboBox x:Name="Inspector" AutomationProperties.Name="Robot inspector" SelectedIndex="1" HorizontalAlignment="Stretch">
-        <ComboBoxItem Content="Mechanics"/><ComboBoxItem Content="Motion"/><ComboBoxItem Content="LiDAR and IMU"/><ComboBoxItem Content="Sensors"/><ComboBoxItem Content="MCU and timing"/><ComboBoxItem Content="Electrical"/>
+    <ComboBox x:Name="Inspector" AutomationProperties.Name="$(inspector.title)" SelectedIndex="1" HorizontalAlignment="Stretch">
+        <ComboBoxItem Content="$(screen.mechanics)"/><ComboBoxItem Content="$(inspector.motion)"/><ComboBoxItem Content="$(inspector.lidar_imu)"/><ComboBoxItem Content="$(inspector.sensors)"/><ComboBoxItem Content="$(inspector.page.timing)"/><ComboBoxItem Content="$(inspector.electrical)"/>
       </ComboBox>
-    <Slider Grid.Row="1" x:Name="Seek" Maximum="1000" Value="1000" Header="Physics history"/>
+    <Slider Grid.Row="1" x:Name="Seek" Maximum="1000" Value="1000" Header="$(physics.history)"/>
     <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto">
         <TextBlock x:Name="Details" FontFamily="Cascadia Mono, Consolas" FontSize="14" IsTextSelectionEnabled="True"/>
     </ScrollViewer>

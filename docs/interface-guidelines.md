@@ -39,7 +39,7 @@ Every app has **Simulation**, **MCU Focus** and **Mechanics**, and session setti
 
 ## Text
 
-The interface is English. macOS passes strings through `String(localized:)`, with no string catalog yet. Windows and Fedora use literal strings.
+The interface is English. Every text of the three apps, and of the engine's refusals, is in `gui/strings/en.toml`; `tools/strings` turns it into each platform's form, and its tests fail on text written in the code.
 
 ## Accessibility that exists
 

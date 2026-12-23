@@ -79,10 +79,10 @@ Ctrl+R
 # The licence holder.
 IoT Liberator
 # Errors of the GTK command line (terminal output).
-main.rs|Missing value for  }
+main.rs|Missing value for  
 main.rs|Expected time in seconds
 main.rs|Invalid time
-main.rs|Unknown option  }
+main.rs|Unknown option  
 main.rs|Use native, bench, echo or board with a valid board configuration.
 # OpenGL.
 render.rs|GL program link error
@@ -91,4 +91,25 @@ render.rs|vp camera transform eye paint emission metal rough textured decal
  <Alt> }
 <Control> }
 <Alt> }
- } · Alt+ }
+  · Alt+ 
+# Buses and file formats in XAML.
+$(sensor.imu) · SPI2
+USART1 · $(mcu.node.readonly)
+CSV
+# Markup the code builds or fills.
+# Messages of the self-test of the Windows app.
+main.rs|PASS Rust WinUI 3, STM32 bench 1 ms + 1 µs, pose, drive, brake, shutdown
+main.rs|Unicorn loaded in UI process
+main.rs|Incorrect combo box selection
+main.rs|Detached windows did not open
+main.rs|Dock did not collapse to pages
+main.rs|Missing settings
+main.rs|Example
+main.rs|start WinUI
+setup.rs|Example
+stage.rs|Direct3D floor probe did not reproduce the test triangle
+main.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
+main.rs|<ComboBoxItem Content=" "/>
+# Units beside values.
+readings.rs|XYZ          µT
+readings.rs|IMU   Hz  

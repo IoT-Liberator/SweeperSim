@@ -286,11 +286,11 @@ impl Screen {
                 .SetIsEnabled(enabled)?;
         }
         let title = if !running {
-            "Run"
+            s::cmd_run()
         } else if self.sim.paused {
-            "Resume"
+            s::cmd_resume()
         } else {
-            "Pause"
+            s::cmd_pause()
         };
         use naui_winui3::Microsoft::UI::Xaml::Controls::FontIcon;
         get::<FontIcon>(&self.root, "PlayIcon")?.SetGlyph(&HSTRING::from(

@@ -5,14 +5,14 @@
         <RowDefinition Height="Auto"/><RowDefinition Height="0.62*"/>
     </Grid.RowDefinitions>
     <StackPanel Orientation="Horizontal" Spacing="8">
-        <ComboBox x:Name="Channels" AutomationProperties.Name="Channel filter" SelectedIndex="0"><ComboBoxItem Content="All channels"/><ComboBoxItem Content="MCU"/><ComboBoxItem Content="Linux"/></ComboBox>
-        <ComboBox x:Name="Span" AutomationProperties.Name="Time span" SelectedIndex="2"><ComboBoxItem Content="1 ms"/><ComboBoxItem Content="10 ms"/><ComboBoxItem Content="100 ms"/><ComboBoxItem Content="1 s"/><ComboBoxItem Content="10 s"/></ComboBox>
+        <ComboBox x:Name="Channels" AutomationProperties.Name="$(analyzer.filter)" SelectedIndex="0"><ComboBoxItem Content="$(analyzer.all_channels)"/><ComboBoxItem Content="$(term.mcu)"/><ComboBoxItem Content="$(term.linux_cpu)"/></ComboBox>
+        <ComboBox x:Name="Span" AutomationProperties.Name="$(analyzer.time_span)" SelectedIndex="2"><ComboBoxItem Content="1 ms"/><ComboBoxItem Content="10 ms"/><ComboBoxItem Content="100 ms"/><ComboBoxItem Content="1 s"/><ComboBoxItem Content="10 s"/></ComboBox>
     </StackPanel>
     <Grid Grid.Row="1" x:Name="Plot" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" Padding="8"/>
     <Grid Grid.Row="2" ColumnSpacing="10">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Slider x:Name="Review" Maximum="1000" Value="1000" AutomationProperties.Name="History"/>
-        <Button Grid.Column="1" x:Name="Now" Content="Live"/>
+        <Slider x:Name="Review" Maximum="1000" Value="1000" AutomationProperties.Name="$(analyzer.history_tab)"/>
+        <Button Grid.Column="1" x:Name="Now" Content="$(mech.live)"/>
     </Grid>
     <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Auto">
         <TextBlock x:Name="Details" FontFamily="Cascadia Mono, Consolas" FontSize="13" IsTextSelectionEnabled="True"/>

@@ -18,6 +18,7 @@ use naui_winui3::Microsoft::UI::{
     },
 };
 use std::{cell::RefCell, time::Instant};
+use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{Session, Settings, HZ};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows_core::{IInspectable, Interface, Result, HSTRING};
@@ -35,7 +36,7 @@ fn shell_markup() -> String {
             format!("<ComboBoxItem Content=\"{title}\"/>")
         })
         .collect();
-    include_str!("shell.xaml").replace(
+    s::xaml(include_str!("shell.xaml")).replace(
         "<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->",
         &items,
     )
@@ -149,7 +150,7 @@ impl Screen {
                     self.show("Placement", false)?;
                     self.problem.clear();
                 } else {
-                    self.problem = "Set X, Y and heading before placing the robot".into();
+                    self.problem = s::error_place_missing();
                 }
             }
             "DismissPose" => {
@@ -365,7 +366,7 @@ impl Screen {
         match step {
             0 if seconds >= 15. => {
                 if !self.house.loaded() {
-                    return Err(fail("Missing house mesh"));
+                    return Err(fail(&s::fault_missing_house_mesh()));
                 }
                 get::<ComboBox>(&self.root, "MapMode")?.SetSelectedIndex(3)?;
             }
@@ -935,10 +936,10 @@ fn session_settings(test: Option<&str>) -> Result<Settings> {
     Ok(match test {
         Some("board") => {
             let location = std::env::var_os("SWEEPERSIM_BOARD_TEST_PROFILE")
-                .ok_or_else(|| fail("Choose a local board preset"))?;
+                .ok_or_else(|| fail(&s::error_choose_preset()))?;
             let mut cfg = Settings::load(std::path::Path::new(&location)).map_err(fail)?;
             cfg.record = std::env::var_os("SWEEPERSIM_BOARD_TEST_OUTPUT")
-                .ok_or_else(|| fail("Choose a new recording"))?
+                .ok_or_else(|| fail(&s::error_new_recording()))?
                 .into();
             cfg.power = true;
             cfg
