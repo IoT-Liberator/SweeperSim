@@ -77,9 +77,8 @@ struct RobotCommands: Commands {
 
 /// File ▸ Open Scene… (⌘O) and File ▸ Scene, the list of scenes with the one
 /// in use checked: those configured into the bundle and those opened before.
-/// The specification has no scene choice; this is the smallest addition,
-/// where macOS opens documents. The scene stays fixed while a robot run uses
-/// it.
+/// They sit where macOS opens documents. The scene stays fixed while a robot
+/// run uses it.
 struct SceneCommands: Commands {
   @ObservedObject var scenes: SceneLibrary
   @ObservedObject var run: LinuxRun

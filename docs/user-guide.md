@@ -1,0 +1,172 @@
+# User guide
+
+SweeperSim has three desktop apps: SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with libadwaita on Fedora. They drive the same engine. This guide says what is on screen and where the apps differ.
+
+To build them: macOS in the [README](../README.md), [Windows](build-windows.md), [Fedora](build-fedora.md). Keyboard shortcuts: [interface guidelines](interface-guidelines.md#keyboard-shortcuts).
+
+## First run
+
+| | macOS | Windows and Fedora |
+| --- | --- | --- |
+| At launch | Nothing runs. Choose **Run**. | A session is already running. |
+| Default session | The bundled S50 example libraries, or the emulated board if the app was built with your images | The small native example libraries |
+| House | Default House | Default House |
+
+Then press **A · Start / Clean**. The physical keys work only while a session runs.
+
+## Screens
+
+- **Simulation.** The house, the robot and the scanner. Below: the Linux UART0 console, the STM32 USART1 console (read-only) and the logic analyzer. At the side: the robot's sensors, its keys and six telemetry tiles.
+- **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when native libraries run on the software-in-the-loop interface.
+- **Mechanics.** The 3D robot and dock: orbit, zoom, top, underside and label views, brush preview. Robots and their models are listed in [`robots/`](../robots/README.md).
+
+Physics history (wheel speed, suspension, wheel load, roll and pitch, sampled at 400 Hz) is the **Physics** tab of the analyzer on macOS and a view on the Mechanics screen on Windows and Fedora.
+
+### Scene controls
+
+Drag to pan. Zoom with the buttons, with a pinch on macOS or with the scroll wheel on Windows and Fedora. You can switch between top and isometric views, follow the robot and rotate the view.
+
+Layers differ:
+
+| App | Layers |
+| --- | --- |
+| macOS | Trail, main brush, side brush, lidar, robot map. **Contacts** and **Zones** are listed but disabled. |
+| Windows | Trail, LiDAR rays, contacts, zones, brush coverage, robot map |
+| Fedora | Robot trail, LiDAR rays, contacts, zones, brush coverage |
+
+The robot map is the map the robot's own Linux application builds, so it needs the emulated R16. macOS and Windows can show it over the house and compare the two side by side. Fedora opens it in a separate **Map window** and also has a **LiDAR scope** window.
+
+### Separate windows and exports
+
+| | macOS | Windows | Fedora |
+| --- | --- | --- | --- |
+| Robot inspector window | No | Yes | Yes |
+| Analyzer window | No | Yes (**Expand**) | No |
+| CSV export (transfers, lidar scan) | MCU bench only | Yes | Yes, main menu |
+
+## Session settings
+
+Open them from the robot's name (macOS, Windows), the **Simulation** menu (macOS) or the main menu (Fedora). Nothing changes until **Start session**.
+
+1. **House:** Default House, Small room (example) or another scene file ([scene format](scene-format.md)).
+2. **Robot:** a built-in model. Only the Roborock S50 has emulated processors; the others run native libraries.
+3. **Processors:**
+   - STM32F103: a native library, or an emulated Cortex-M3 running your flash image.
+   - Allwinner R16: a native navigation library, an emulated Cortex-A7 booting your Linux directory, or not simulated (**MCU bench**).
+
+| Choice | macOS | Windows and Fedora |
+| --- | --- | --- |
+| Native library for one processor, emulation for the other | Yes | No: both are libraries, or the STM32 is emulated and the R16 is emulated or absent |
+| Run two libraries through the emulated S50 board | **Connect the libraries through the emulated board** | No |
+| **Map saving** on the emulated R16 (the robot keeps its map) | Yes | Fedora: `--map-saving` only. Windows: no |
+| Record to a chosen file | No, runs are recorded automatically | Yes |
+
+macOS also has **File > Open Scene…** and a list of opened scenes. The scene cannot be changed while a session runs.
+
+### Saved paths
+
+Windows and Fedora can save one preset: the scene, STM32 image, Linux boot directory and kernel of an emulated board. **Load** puts the paths back into the form for you to check; removing the preset keeps your files.
+
+- Fedora: `~/.config/sweepersim/board.json`, readable by you only.
+- Windows: `%LOCALAPPDATA%\SweeperSim\board.json`.
+
+macOS has no presets. It takes default images from the build (below) and remembers the opened scenes and the height of the console area.
+
+## Use your own firmware and images
+
+Dump images only from a device you own, and keep them outside the checkout. None are included, and none may be added.
+
+- **STM32F103 flash image.** Choose the emulated Cortex-M3 and browse to the image.
+- **Linux on the R16.** Choose the emulated Cortex-A7 and a prepared directory that holds `Image`, `params`, `fex.bin`, `flat.cpio` and `app/start`. A kernel file overrides `Image`. The tool that prepares a vendor system is not part of this repository.
+- **Your own controller.** Build a native library that implements the [firmware interface](firmware-interface.md) (`.dylib`, `.so` or `.dll`) and choose it as the MCU and navigation library. Start from [`examples/sweep`](../examples/sweep/) or [`examples/v2-firmware`](../examples/v2-firmware/).
+- **Your own Linux.** See [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/) and [Linux boot](linux-boot.md).
+
+On macOS you can also set these when you build. The paths are written into the local app bundle, and the app then starts with the emulated board:
+
+| Variable at build time | Meaning |
+| --- | --- |
+| `SWEEPERSIM_FIRMWARE` | STM32 flash image |
+| `SWEEPERSIM_LINUX_DIR` | Prepared Linux directory; default: two levels above the image file |
+| `SWEEPERSIM_V6_SCENE` | Default scene |
+| `SWEEPERSIM_RECORDINGS_DIR` | Where this build records |
+
+## Run controls
+
+| Control | macOS | Windows and Fedora |
+| --- | --- | --- |
+| Run, pause, stop | All sessions | All sessions |
+| Step | MCU bench only | MCU bench and native libraries |
+| Reset or restart | **Reset**: cold start of the MCU bench only | Restarts any session |
+| Speed ¼× to 4× | MCU bench only; other runs are 1× | MCU bench and native libraries |
+| UART0 command | Running session on the emulated board | Running session with the emulated R16 |
+
+A value the engine does not report is shown as "no signal", "not modelled" or "—".
+
+### MCU bench
+
+The STM32 runs alone, without Linux. Step by one instruction up to 200 ms, run to the next reply or the next IMU read, read all registers, drive the robot with forward and turn setpoints, and set its starting pose. Without a window, the same bench is a command:
+
+```sh
+cargo run --release -p sim-core --bin sweepersim-bench -- --help
+```
+
+## Recording
+
+macOS records every board and native-library run to its Application Support folder. Windows and Fedora record only when you choose a new file in session settings; the MCU bench cannot record there. Existing files are never overwritten. Electrical channels, file locations, the viewer and CSV tools are in [telemetry](telemetry.md). Fedora opens the viewer from **Recording viewer…** in the main menu.
+
+Recordings can contain data from your firmware and your home. Keep them private.
+
+## Command-line options
+
+The headless tools are separate: `sweepersim --help`, [MCP](mcp.md) and the [firmware interface](firmware-interface.md).
+
+### macOS
+
+| Option or variable | Meaning |
+| --- | --- |
+| `--robot ID\|FILE`, `SWEEPERSIM_ROBOT` | Built-in robot id, or an SDF description of your own; the option wins |
+| `SWEEPERSIM_V6_SCENE` | Scene to offer first, if the build recorded no other |
+| `SWEEPERSIM_RECORDINGS_DIR` | Recording folder |
+| `SWEEPERSIM_TELEMETRY_POWER=1` | Add electrical channels to board recordings |
+| `SWEEPERSIM_LABEL_SVG` | Your own artwork for the S50's label plate; without it there is no **Label** button |
+
+Start the executable inside the bundle to pass these:
+
+```sh
+dist/SweeperSim.app/Contents/MacOS/SweeperSim --robot s6-pure
+```
+
+### Fedora (`sweepersim-gtk`)
+
+| Option | Meaning |
+| --- | --- |
+| `--scene FILE` | Scene |
+| `--mcu FILE`, `--nav FILE` | Native libraries |
+| `--s50` | Start from the S50 example libraries and the default house |
+| `--flash FILE` (`--firmware`) | STM32 image; alone it starts the MCU bench |
+| `--boot DIR` (`--linux-root`) | Linux directory; with `--flash`, the emulated board |
+| `--kernel FILE` | Kernel instead of the directory's `Image` |
+| `--map-saving` | Turn the robot's Map saving on |
+| `--last-board` | Load the saved preset |
+| `--record FILE`, `--power` | New recording; add electrical channels (emulated board) |
+| `--start-at SECONDS` | Press Start at this simulated time |
+| `--isometric` | Start in the isometric view |
+| `--self-test NAME` | [Test probes](build-fedora.md#test) |
+
+`--s50` and `--last-board` replace the whole session, so put them first.
+
+```sh
+target/release/sweepersim-gtk --scene ROOM.json --flash STM32.bin --boot BOOT_DIR
+```
+
+### Windows (`SweeperSim.exe`)
+
+| Option | Meaning |
+| --- | --- |
+| `--profile FILE` | Start with a saved preset file |
+| `--preview` | Start the default session and press **A**. Light theme; add `--dark` for dark, `--settings` or `--focus` to open that screen |
+| `--self-test`, `--bench-test`, `--echo-test`, `--board-test` | [Test probes](build-windows.md#test) |
+
+## Appearance
+
+All apps follow the system's light or dark setting. Fedora's main menu can force light or dark.

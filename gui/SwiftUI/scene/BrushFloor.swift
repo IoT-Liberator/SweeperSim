@@ -197,10 +197,9 @@ final class BrushFloor {
   struct Look: Equatable {
     let dark, overhead: Bool
 
-    /// The macOS tokens have no separate brush opacity. Use the active
-    /// control's translucent wash as the amount of floor left visible,
-    /// plus a second wash on the first pass.
-    var wash: Double { dark ? 0.18 : 0.12 }  // tokens.json mac.btnon
+    /// The translucent wash of an active control is the amount of floor left
+    /// visible, plus a second wash on the first pass.
+    var wash: Double { dark ? 0.18 : 0.12 }
     func opacity(side: Bool, level: Int) -> Double {
       if side { return Double(level) / 255 * (1 - wash) }
       let extra = dark ? 0.10 : wash  // mac.dark.btn, mac.light.btnon

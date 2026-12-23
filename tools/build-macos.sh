@@ -82,7 +82,7 @@ xcrun actool gui/SwiftUI/Assets.xcassets --compile "$app/Contents/Resources" --p
   --output-partial-info-plist "$PWD/.work/icon.plist" --errors --warnings >/dev/null
 
 # The interface reads its robot description and analyzer channel list from
-# the specification data, which travels in the bundle.
+# gui/shared/data, which travels in the bundle (see below).
 mkdir -p "$app/Contents/Resources/scenes/default"
 install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,furniture.xml} \
   "$app/Contents/Resources/scenes/default/"

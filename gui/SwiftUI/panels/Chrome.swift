@@ -4,7 +4,7 @@ import SwiftUI
 /// Colours that have a meaning of their own. Everything else in the window
 /// uses the system's colours (labels, backgrounds, the accent the user chose).
 enum Theme {
-  /// Success: the light value is the corrected green of the design tokens.
+  /// Success.
   static let ok = adaptive(0x0E7A35, 0x32D74B)
   /// Alert text and marks; the system red is too light for small text on white.
   static let danger = adaptive(0xC0243C, 0xFF6B6B)
