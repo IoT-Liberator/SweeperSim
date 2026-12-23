@@ -38,7 +38,7 @@ Two physics fixture tests (the committed duty trace and the IMU sequence) were r
 `cargo fmt --manifest-path firmware/Cargo.toml --all --check` checks the firmware examples; CI requires it. After a dependency change, run `python3 tools/third-party-notices.py`.
 
 Where tests go in `sim-core`: unit tests are in `<module>/tests.rs`, declared `#[cfg(test)] mod tests;` (a block under 100 lines may stay at the end of its module).
-Firmware benches are `<module>/firmware_tests*`; probes that write result files are under `<module>/tests/probes/`. None of these goes in a product file.
+Firmware benches are `<module>/firmware_tests*`, never in a product file.
 
 ## Licence of contributions
 

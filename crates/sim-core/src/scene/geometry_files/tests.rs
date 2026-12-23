@@ -102,7 +102,7 @@ fn slabbed() -> (MeshScene, std::ops::Range<u32>) {
         [3., 0., 0.01, 4., 4., 0.01, 3., 4., 0.01],
     ]);
     let first = rows.len() as u32;
-    crate::physics::dynamics::rug_rig::prism(&mut rows, [1., 1.5], 0., &crate::physics::dynamics::rug_rig::rug_profile(0.007, 1., 0.), [-0.5, 0.5]);
+    crate::physics::dynamics::rug_edge::prism(&mut rows, [1., 1.5], 0., &crate::physics::dynamics::rug_edge::rug_profile(0.007, 1., 0.), [-0.5, 0.5]);
     let end = rows.len() as u32;
     (MeshScene::new(patch(&rows), None, None), first..end)
 }

@@ -1223,8 +1223,6 @@ struct Sample {
 }
 
 struct Rig {
-    /// Spans between two IMU samples.
-    sample_stride: u64,
     w: Worker,
     k: u64,
     integ: [f64; 2],
@@ -1244,7 +1242,7 @@ impl Rig {
         let m = &robot::active().model;
         let y = |n: &str| m.joints.iter().find(|j| j.name == n).unwrap().origin[1];
         let half_track = (y("drive_left") - y("drive_right")).abs() / 2.0;
-        Self { sample_stride: 4, w, k: 0, integ: [0.0; 2], half_track, samples: Vec::new(), speed: Vec::new(), busy: false }
+        Self { w, k: 0, integ: [0.0; 2], half_track, samples: Vec::new(), speed: Vec::new(), busy: false }
     }
 
     fn rim(&self) -> [f64; 2] {
@@ -1275,7 +1273,8 @@ impl Rig {
 
     fn span(&mut self, duty: [f64; 2]) {
         self.w.step(self.k * SPAN, duty);
-        if self.k % self.sample_stride == 1 {
+        // An IMU sample every fourth span.
+        if self.k % 4 == 1 {
             let Reply::Imu { raw, accel, gyro } = self.w.handle(Request::Imu) else { panic!() };
             self.samples.push(Sample { raw, accel, gyro });
             if self.busy {
@@ -1541,7 +1540,7 @@ const RUG: [f64; 4] = [1.2, 1.0, 2.2, 3.0];
 /// +X, and a surface file of the elements `regions`, loaded as a scene
 /// loads it.
 fn slab_room(slabs: &[[f64; 4]], regions: &str) -> lidar::Lidar {
-    use crate::physics::dynamics::rug_rig::{prism, rug_profile};
+    use crate::physics::dynamics::rug_edge::{prism, rug_profile};
     let grid = room(80, 80);
     let start = [1.0, 2.0, 0.0];
     let mut floor = crate::scene::mesh::tests::square(4.0, 0.0).to_vec();
@@ -1686,72 +1685,8 @@ fn standing_still_the_imu_words_hold_on_the_default_and_a_mesh_floor() {
 
 #[path = "tests/default_scene.rs"]
 mod default_scene;
-#[path = "tests/probes/mesh_probe.rs"]
-mod mesh_probe;
-
-#[path = "tests/probes/step_probe.rs"]
-mod step_probe;
-
-#[path = "tests/probes/wheel_probe.rs"]
-mod wheel_probe;
-
-#[test]
-#[ignore = "reads a local surface probe description"]
-fn surface_probe() {
-    // `SWEEPERSIM_PROBE` names a directory with `grid` (raw, no newline),
-    // `surface.xml` and `routes`: NAME W H CELL X Y YAW SECONDS AX AY BX
-    // BY per line. Paired CSV files, without and with the surface, go
-    // to the same directory.
-    let path = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_PROBE").unwrap());
-    let grid = std::fs::read_to_string(path.join("grid")).unwrap();
-    let routes = std::fs::read_to_string(path.join("routes")).unwrap();
-    for row in routes.lines() {
-        let (name, spec) = row.split_once(' ').unwrap();
-        let v: Vec<f64> = spec.split_whitespace().map(|s| s.parse().unwrap()).collect();
-        for active in [false, true] {
-            let mut r = Rig::new();
-            r.sample_stride = 8;
-            r.w.noise = imu_noise(false, false);
-            let mut scan =
-                lidar::Lidar::new(v[0] as usize, v[1] as usize, v[2], &grid, [v[3], v[4], v[5]], 0, [0.; 3]).unwrap();
-            if active {
-                let ground = crate::scene::geometry_files::GroundSpec { surface: Some(path.join("surface.xml")), ..Default::default() };
-                scan = scan.with_ground(&ground).unwrap();
-            }
-            r.w.handle(Request::LoadLidar(Box::new(scan)));
-            r.w.handle(Request::SetEdge(Some([v[7], v[8], v[9], v[10]])));
-            r.run_duty(0.5, [0.; 2]);
-            let mut csv = String::from("time,x,y,z,az,gx,gy,raw_z,cliff,contact,rim_l,rim_r,slip_l,slip_r,bumper,yaw\n");
-            for i in 0..(v[6] * 50.) as usize {
-                r.run_pi(0.02, 0.305, 0.);
-                let s = r.w.dynamics.state();
-                let a = r.samples.last().unwrap();
-                let (sn, cs) = v[5].sin_cos();
-                let [u, b, z] = s.axle;
-                csv.push_str(&format!(
-                    "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
-                    i as f64 / 50.,
-                    v[3] + cs * u - sn * b,
-                    v[4] + sn * u + cs * b,
-                    z,
-                    a.accel[2],
-                    a.gyro[0],
-                    a.gyro[1],
-                    a.raw.1[2],
-                    r.w.missing,
-                    s.touching,
-                    r.rim()[0],
-                    r.rim()[1],
-                    s.wheels[0].slipping,
-                    s.wheels[1].slipping,
-                    -s.bumper,
-                    s.attitude[2] + v[5]
-                ));
-            }
-            std::fs::write(path.join(format!("{name}-{active}.csv")), csv).unwrap();
-        }
-    }
-}
+#[path = "tests/mats.rs"]
+mod mats;
 
 /// FNV-1a over the bits of every sample.
 fn fingerprint(samples: &[Sample]) -> u64 {

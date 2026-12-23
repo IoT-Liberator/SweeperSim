@@ -137,27 +137,6 @@ impl MeshScene {
         })
     }
 
-    /// The least distance from the cylinder [`Self::clear`] tests to each
-    /// layer, m (zero where they touch or overlap).
-    #[cfg(test)]
-    // Read by the macOS-only mesh probe.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn clearance(&self, x: f64, y: f64, radius: f64, band: [f64; 2]) -> Vec<(Layer, f64)> {
-        let z = self.floor_height(x, y).unwrap_or(f64::NAN);
-        let half = (band[1] - band[0]) / 2.0;
-        let shape = SharedShape::cylinder(half, radius);
-        let pose = Pose::from_parts(
-            Vector::new(x, y, z + band[0] + half),
-            Rotation::from_rotation_x(std::f64::consts::FRAC_PI_2),
-        );
-        self.layers()
-            .map(|(layer, s)| {
-                let d = rapier3d_f64::parry::query::distance(&Pose::IDENTITY, &**s, &pose, &*shape).map_or(f64::NAN, |d| d.distance);
-                (layer, d)
-            })
-            .collect()
-    }
-
     /// Distance along a ray to the first surface of any layer within `max`,
     /// map frame. `dir` is a unit vector: distances count in its length.
     pub fn ray(&self, origin: [f64; 3], dir: [f64; 3], max: f64) -> Option<f64> {

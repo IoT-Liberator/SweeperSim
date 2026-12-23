@@ -6,18 +6,18 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicU32, Ordering},
 };
 
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
+        // The tests run side by side in one process, so a clock is not enough.
+        static NEXT: AtomicU32 = AtomicU32::new(0);
         let path = env::temp_dir().join(format!(
             "sweepersim-nodes-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&path).unwrap();
         Self(path)

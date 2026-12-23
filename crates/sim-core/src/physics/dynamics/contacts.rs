@@ -4,68 +4,6 @@
 use super::*;
 
 impl Dynamics {
-    /// The links that touched a mesh's trim layer in the last step, with a
-    /// positive normal impulse.
-    #[cfg(test)]
-    // Read by the macOS-only mesh probe.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn trim_contacts(&self) -> Vec<usize> {
-        let Some(trim) = self.mesh_trim else {
-            return Vec::new();
-        };
-        self.parts
-            .iter()
-            .enumerate()
-            .filter_map(|(i, parts)| {
-                (0..parts.len())
-                    .any(|j| {
-                        self.manifolds(i, j)
-                            .iter()
-                            .any(|m| m.other == trim && m.points.iter().any(|p| p.2 > 0.))
-                    })
-                    .then_some(i)
-            })
-            .collect()
-    }
-
-    /// Every contact point of the robot's colliders with the scene in the
-    /// last step that the solver sees (see [`Coverage`] and [`SIDE`]), in
-    /// the world frame; for the step probe.
-    #[cfg(test)]
-    pub fn contact_points(&self) -> Vec<ContactPoint> {
-        let mut out = Vec::new();
-        for (link, parts) in self.parts.iter().enumerate() {
-            for &collider in parts {
-                let pose = *self.colliders[collider].position();
-                let tread = self.hooks.treads.contains(&collider);
-                for pair in self.narrow_phase.contact_pairs_with(collider) {
-                    let first = pair.collider1 == collider;
-                    let other = if first { pair.collider2 } else { pair.collider1 };
-                    for manifold in pair.manifolds() {
-                        let normal = if first { -manifold.data.normal } else { manifold.data.normal };
-                        if !(normal.length_squared() > 0.5) || (tread && manifold.data.solver_contacts.is_empty()) {
-                            continue;
-                        }
-                        for point in &manifold.points {
-                            let local = if first { point.local_p1 } else { point.local_p2 };
-                            if !self.hooks.coverage.keeps(collider, local) {
-                                continue;
-                            }
-                            out.push(ContactPoint {
-                                link,
-                                at: array(pose.transform_point(local)),
-                                normal: array(normal),
-                                force: point.data.impulse / DT,
-                                trim: self.mesh_trim == Some(other),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        out
-    }
-
     /// The contact manifolds of a robot part, `parts[link][part]`, with the
     /// scene as the narrow phase found them at the start of the last step:
     /// the unit normal pointing into the robot, world frame, and the points,

@@ -223,7 +223,7 @@ fn default_scene_keeps_its_door_profiles() {
 /// Drives from `start` until the axle has gone `distance` along `heading`,
 /// forward or in reverse. Returns how far it got and whether the bumper
 /// shell was pushed.
-fn travel(run: &mut wheel_probe::Run, start: [f64; 3], heading: f64, speed: f64, distance: f64) -> (f64, bool) {
+fn travel(run: &mut mats::Run, start: [f64; 3], heading: f64, speed: f64, distance: f64) -> (f64, bool) {
     let from = run.pose(start);
     let (mut gone, mut pressed) = (0.0, false);
     for _ in 0..((distance / speed.abs() + 1.5) * 10.0) as u32 {
@@ -261,7 +261,7 @@ fn default_scene_door_profiles_are_crossed_both_ways() {
                     for back in [0.03, castor, 0.2] {
                         let yaw = if speed > 0.0 { way } else { way + PI };
                         let start = [x - back * way.cos(), line - back * way.sin(), yaw];
-                        let mut run = wheel_probe::Run::new(&spec, &ground, start);
+                        let mut run = mats::Run::new(&spec, &ground, start);
                         // Past the profile with the whole robot's footprint.
                         let (gone, pressed) = travel(&mut run, start, way, speed, back + 0.16);
                         if gone < back + 0.16 || pressed {
@@ -276,7 +276,7 @@ fn default_scene_door_profiles_are_crossed_both_ways() {
         for yaw in [0.0, FRAC_PI_2, PI / 4.0] {
             let start = [x, line, yaw];
             for speed in [0.2, -0.2] {
-                let mut run = wheel_probe::Run::new(&spec, &ground, start);
+                let mut run = mats::Run::new(&spec, &ground, start);
                 let way = if speed > 0.0 { yaw } else { yaw + PI };
                 // Lengthwise the run is along the doorway, between its jambs.
                 let distance = 0.1;
@@ -285,7 +285,7 @@ fn default_scene_door_profiles_are_crossed_both_ways() {
                     failed.push(format!("{room} stopped at {yaw:.2}, speed {speed}: {gone:.3} m"));
                 }
             }
-            let mut run = wheel_probe::Run::new(&spec, &ground, start);
+            let mut run = mats::Run::new(&spec, &ground, start);
             run.drive(1.0, -0.15, 0.15);
             let turned = (run.pose(start)[2] - yaw).abs();
             if turned < 0.5 {
@@ -310,7 +310,7 @@ fn default_scene_bathroom_floor_beside_the_door_is_left_in_reverse() {
     let spec = spec();
     let north = std::f64::consts::FRAC_PI_2;
     let start = [1.45, 9.20, north];
-    let mut run = wheel_probe::Run::new(&spec, &ground(&spec), start);
+    let mut run = mats::Run::new(&spec, &ground(&spec), start);
     run.drive(1.0, 0.2, 0.2);
     let (gone, _) = travel(&mut run, start, -north, -0.2, 0.12);
     assert!(gone >= 0.12, "{gone} m back");

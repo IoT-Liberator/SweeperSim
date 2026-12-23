@@ -199,21 +199,6 @@ pub struct State {
     pub caster_load: f64,
 }
 
-/// One contact point of a robot part with the scene. See
-/// [`Dynamics::contact_points`].
-#[cfg(test)]
-pub struct ContactPoint {
-    pub link: usize,
-    /// World frame.
-    pub at: [f64; 3],
-    /// Unit normal, world frame, from the scene towards the robot part.
-    pub normal: [f64; 3],
-    /// Normal force over the last step, N.
-    pub force: f64,
-    /// The scene part is a mesh's trim layer.
-    pub trim: bool,
-}
-
 struct Wheel {
     joint: MultibodyJointHandle,
     /// Index of the wheel link, whose colliders are its tyre's: the tread
@@ -245,8 +230,8 @@ struct Preload {
 
 mod compliant;
 #[cfg(test)]
-#[path = "tests/probes/soft_rig.rs"]
-mod soft_rig;
+#[path = "tests/soft_contact.rs"]
+mod soft_contact;
 
 pub struct Dynamics {
     pub(crate) furnishings: Vec<crate::physics::soft::Body>,
@@ -558,8 +543,8 @@ impl Dynamics {
 }
 
 #[cfg(test)]
-#[path = "tests/probes/rug_rig.rs"]
-pub(crate) mod rug_rig;
+#[path = "tests/rug_edge.rs"]
+pub(crate) mod rug_edge;
 
 #[cfg(test)]
 mod tests;

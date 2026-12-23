@@ -316,25 +316,4 @@ impl Dynamics {
     pub(crate) fn soft_stats(&self, i: usize) -> crate::physics::soft::Stats {
         self.furnishings[i].measured()
     }
-
-    #[cfg(test)]
-    pub(crate) fn soft_triangles(&self, i: usize) -> Vec<[[f64; 3]; 3]> {
-        self.furnishings[i].skin.triangles().map(|t| t.map(array)).collect()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn relax_soft(&mut self) {
-        for i in 0..self.furnishings.len() {
-            let b = &mut self.furnishings[i];
-            b.stats = crate::physics::soft::Stats {
-                work: b.stats.work,
-                ..Default::default()
-            };
-            b.relax();
-            if let Material::Sack { mass, pull, .. } = b.spec.material {
-                b.velocity = b.velocity.normalize_or_zero() * (b.velocity.length() - pull * DT / mass).max(0.);
-                self.slide(i);
-            }
-        }
-    }
 }
