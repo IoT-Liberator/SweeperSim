@@ -18,7 +18,7 @@ pub(crate) struct Switched {
 pub(crate) fn view(
     mcu: &Mcu,
     tick: u64,
-    power: Option<&crate::dock::Board>,
+    power: Option<&crate::s50_wiring::power::Power>,
     wall: Option<u16>,
     switched: Switched,
     wheel_current_a: [f64; 2],
@@ -42,31 +42,27 @@ pub(crate) fn view(
         | set(io::WHEEL_DROP_LEFT, switched.wheel_drop[0])
         | set(io::WHEEL_DROP_RIGHT, switched.wheel_drop[1]);
     let Some(board) = power else { return view };
-    let battery = &board.battery;
-    let c = &battery.cfg;
-    let [port, pin] = c.contact;
-    let [gate_port, gate_pin] = c.gate;
-    let present = mcu.gpio_read_input(port as _, pin as _);
+    let battery = &board.charging.battery;
+    let present = board.contact(mcu);
     view.flags |= io::BATTERY
         | set(io::DOCK_PRESENT, present)
-        | set(io::DOCK_PILOT, board.pilot_active)
-        | set(io::CHARGE_GATE, mcu.gpio_read_output(gate_port as _, gate_pin as _))
+        | set(io::DOCK_PILOT, board.charging.pilot_active)
+        | set(io::CHARGE_GATE, board.supply_on(mcu))
         | set(io::CHARGING, battery.cell_a > 0.0)
         | set(io::BATTERY_CUT, battery.cut);
     view.ir_levels = board
+        .pins
         .ir
-        .pins()
         .iter()
         .enumerate()
         .fold(0, |mask, (i, &[port, pin])| mask | (u32::from(mcu.gpio_read_input(port as _, pin as _)) << i));
-    let analog = |[port, pin]: [u32; 2]| adc((port, pin));
-    view.battery_adc = [analog(c.voltage_pin), analog(c.current_pin), analog(c.temperature_pin)];
+    view.battery_adc = board.pack_levels(mcu);
     view.battery_v = battery.terminal_v;
     view.battery_a = battery.cell_a;
     view.battery_c = battery.temp_c;
     view.battery_soc = battery.soc;
     // The detector sees the station's pilot before the power path closes.
-    view.adapter_v = if board.seated { battery.detector_v.unwrap_or(battery.input_v) } else { 0.0 };
+    view.adapter_v = if board.charging.seated { battery.detector_v.unwrap_or(battery.input_v) } else { 0.0 };
     view.adapter_a = battery.input_a;
     view
 }

@@ -29,7 +29,7 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
     b.attach_scene((60, 60, 0.05), &".".repeat(3600),
         [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
     b.advance_motion(true);
-    assert!(b.power.as_ref().unwrap().seated);
+    assert!(b.power.as_ref().unwrap().charging.seated);
     let mcu = &b.mcu;
     b.motion.as_mut().unwrap().wall.set(2759);
     b.motion.as_mut().unwrap().wall.update(mcu, b.power.as_ref());
@@ -90,11 +90,11 @@ fn a_scene_changes_the_supply_but_never_reseeds_the_pack_or_the_clock() {
         b.deliver(b.ticks);
         assert_eq!(b.mcu.periph_read(0x4000_6c04, 2), 0x4321);
         assert_eq!(b.mcu.periph_read(0x4000_281c, 2), 0x2468);
-        assert_eq!(b.power.as_ref().unwrap().seated, spec.dock.is_some());
+        assert_eq!(b.power.as_ref().unwrap().charging.seated, spec.dock.is_some());
         assert!(!b.mcu.gpio_read_input(4, 3)); // fresh pilot or no station
         if spec.dock.is_none() {
             assert_eq!(adc(&b), drained);
-            assert!(b.power.as_ref().unwrap().ir.next.is_none());
+            assert!(b.power.as_ref().unwrap().charging.ir.next.is_none());
             for [p, n] in [[2, 6], [4, 0], [1, 5]] {
                 assert!(b.mcu.gpio_read_input(p, n));
             }

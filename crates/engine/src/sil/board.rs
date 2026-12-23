@@ -31,7 +31,7 @@ fn set(mcu: &Mcu, port: u32, pin: u32, high: bool) {
 
 pub(crate) struct SilBoard {
     mcu: Mcu,
-    power: Option<dock::Board>,
+    power: Option<s50_wiring::power::Power>,
     feedback: motors::Feedback,
     floor: Floor,
     /// Station events the physics has computed ahead.
@@ -67,11 +67,11 @@ impl SilBoard {
         }
         let feedback = s50_wiring::motors::connect(&mcu, 0, robot.clone());
         let power = robot.charging.as_ref().map(|side| {
-            let mut board = dock::Board::with_pins(side.power.clone(), side.receivers.pins);
+            let mut board = s50_wiring::power::Power::new(side.power.clone(), side.pins.clone());
             if let Some(soc) = soc {
-                board.battery.soc = soc;
+                board.charging.battery.soc = soc;
             }
-            let [port, pin] = board.battery.cfg.gate;
+            let [port, pin] = board.pins.gate;
             output(&mcu, [GPIOA, GPIOA + 0x400, GPIOC, GPIOD, GPIOE][port as usize % 5], pin);
             board.connect(&mcu, 0);
             board.place(&mcu, station);
@@ -113,7 +113,7 @@ impl SilBoard {
     /// The motor rail at this instant, V; a robot without a pack has its
     /// reference supply.
     pub(crate) fn supply_v(&self, motor: Option<robot::WheelMotor>) -> Option<f64> {
-        motor.map(|m| self.power.as_ref().map_or(m.reference_v, |b| b.battery.terminal_v))
+        motor.map(|m| self.power.as_ref().map_or(m.reference_v, |b| b.charging.battery.terminal_v))
     }
 
     /// Drive the pins as the microcontroller would, from tick `now` on.
@@ -131,7 +131,7 @@ impl SilBoard {
         self.mcu.periph_write(TIM5 + 0x38, 4, counts(out.fan));
         if let Some(board) = &mut self.power {
             let enable = out.flags & io::CHARGE_ENABLE != 0;
-            let [port, pin] = board.battery.cfg.gate;
+            let [port, pin] = board.pins.gate;
             set(&self.mcu, [GPIOA, GPIOA + 0x400, GPIOC, GPIOD, GPIOE][port as usize % 5], pin, enable);
             board.program(&self.mcu, now, if enable { out.charge_current_a } else { 0.0 });
         }
@@ -148,7 +148,7 @@ impl SilBoard {
 
     /// Take what the step at `now` computed.
     pub(crate) fn after_step(&mut self, now: u64, duty: [f64; 2], reply: &physics::BoardStep) {
-        let pack_v = self.power.as_ref().map(|b| b.battery.terminal_v);
+        let pack_v = self.power.as_ref().map(|b| b.charging.battery.terminal_v);
         if let Some(winding) = reply.winding_a {
             self.winding_a = winding;
         }
@@ -172,23 +172,23 @@ impl SilBoard {
     pub(crate) fn advance(&mut self, now: u64) {
         loop {
             let event = self.queue.front().map(|e| e.tick).filter(|&t| t <= now);
-            let pulse = self.power.as_ref().and_then(|b| b.ir.next).filter(|&t| t <= now);
+            let pulse = self.power.as_ref().and_then(|b| b.charging.ir.next).filter(|&t| t <= now);
             let Some(at) = event.into_iter().chain(pulse).min() else { break };
             if event == Some(at) {
                 let signal = self.queue.pop_front().expect("peeked").signal;
                 match (signal, &mut self.power) {
                     (physics::Signal::Dock { seated, masks }, Some(board)) => {
-                        board.seated = seated;
-                        board.ir.receive(masks);
+                        board.charging.seated = seated;
+                        board.charging.ir.receive(masks);
                         board.sample(&self.mcu, at, self.feedback.load_ma);
                     }
-                    (physics::Signal::DockIr { masks }, Some(board)) => board.ir.receive(masks),
+                    (physics::Signal::DockIr { masks }, Some(board)) => board.charging.ir.receive(masks),
                     (physics::Signal::Cap { pressed }, _) => self.cap_physical = pressed,
                     _ => {}
                 }
             }
             if let Some(board) = &mut self.power {
-                board.ir.drive(&self.mcu, at);
+                board.drive_receivers(&self.mcu, at);
                 self.note_edges(at);
             }
             s50_wiring::motors::tach(&self.mcu, &mut self.feedback, at);
@@ -198,7 +198,7 @@ impl SilBoard {
 
     fn note_edges(&mut self, tick: u64) {
         let Some(board) = &self.power else { return };
-        for (i, [port, pin]) in board.ir.pins().into_iter().enumerate() {
+        for (i, [port, pin]) in board.pins.ir.into_iter().enumerate() {
             let level = self.mcu.gpio_read_input(port as _, pin as _);
             if level != self.ir_levels[i] {
                 self.ir_levels[i] = level;
@@ -245,7 +245,7 @@ impl SilBoard {
     }
 
     pub(crate) fn signals(&self, now: u64) -> Vec<(&'static str, &'static str, f64)> {
-        let pulses = self.power.as_ref().map_or([0; 3], |b| b.ir.falls);
+        let pulses = self.power.as_ref().map_or([0; 3], |b| b.charging.ir.falls);
         board_pins::signals(&self.view(now), self.feedback.auxiliary, self.applied.led, pulses)
     }
 }

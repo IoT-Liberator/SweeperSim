@@ -8,7 +8,6 @@ use std::f64::consts::{PI, TAU};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Receivers {
-    pub(crate) pins: [[u32; 2]; 3],
     eyes: [Optic; 3],
 }
 
@@ -81,14 +80,8 @@ impl Receivers {
         let rx = child(ir, "electrical_channels")?;
         let [l, t, r] = ["front_left", "top", "front_right"].map(|name| child(rx, name));
         let nodes = [l?, t?, r?];
-        let [l, t, r] = nodes.map(|n| integers(n, "gpio"));
-        let pins = [l?, t?, r?];
-        if pins.iter().any(|&[port, pin]| port > 6 || pin > 15) {
-            return Err("dock IR: invalid GPIO".into());
-        }
         let [l, t, r] = nodes.map(Optic::parse);
         Ok(Self {
-            pins,
             eyes: [l?, t?, r?],
         })
     }

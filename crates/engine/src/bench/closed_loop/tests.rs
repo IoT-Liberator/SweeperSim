@@ -47,7 +47,7 @@ fn robot_live_dock_contact_pilot_and_current_are_independent() {
     let sample = |b: &mut Bench, ms: u64| {
         run(b, ms * PER_MS);
         let row = b.take_robot_live().unwrap();
-        let battery = &b.power.as_ref().unwrap().battery;
+        let battery = &b.power.as_ref().unwrap().charging.battery;
         let fields = row.flags & 0x3000_e000;
         let ir = row.flags & 0x0fff_1000;
         eprintln!("t={ms} ms dock={fields:08x} ir={ir:08x} A={:.6} SOC={:.10}", battery.cell_a, battery.soc);
@@ -169,7 +169,7 @@ fn adc3_motor_currents_follow_the_powered_bridges() {
     for (i, code) in [1300, 672, 196].into_iter().enumerate() {
         assert!(cold[i + 2] > Some(code));
     }
-    let v = b.power.as_ref().unwrap().battery.terminal_v;
+    let v = b.power.as_ref().unwrap().charging.battery.terminal_v;
     let startup = sample(&mut b);
     for i in 2..5 {
         assert!(startup[i] > Some(0) && startup[i] < cold[i]);

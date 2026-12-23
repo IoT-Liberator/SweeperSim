@@ -12,11 +12,11 @@ impl Bench {
         crate::s50_wiring::motors::connect(&self.mcu, self.ticks, self.robot.clone());
         if let Some(side) = &self.robot.charging {
             let board = self.power.get_or_insert_with(||
-                crate::dock::Board::with_pins(side.power.clone(), side.receivers.pins));
+                crate::s50_wiring::power::Power::new(side.power.clone(), side.pins.clone()));
             board.connect(&self.mcu, self.ticks);
             Wall::for_robot(&self.robot).update(&self.mcu, Some(board));
         } else {
-            crate::sensors::battery::init(&self.mcu);
+            crate::s50_wiring::power::connect_without_pack(&self.mcu);
         }
     }
 }
@@ -58,7 +58,7 @@ impl Bench {
     /// The pack's charge now, as if it had been fitted so.
     pub(crate) fn set_battery_soc(&mut self, soc: f64) {
         if let Some(board) = &mut self.power {
-            board.battery.soc = soc;
+            board.charging.battery.soc = soc;
             board.sample(&self.mcu, self.ticks, 0.0);
         }
     }

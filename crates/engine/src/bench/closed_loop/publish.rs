@@ -17,7 +17,7 @@ impl Bench {
             m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
         );
         let led = crate::sensors::panel_leds::high_pct(&self.mcu).map(|p| p.unwrap_or(0.0) / 100.0);
-        let pulses = self.power.as_ref().map_or([0; 3], |b| b.ir.falls);
+        let pulses = self.power.as_ref().map_or([0; 3], |b| b.charging.ir.falls);
         crate::sensors::board_pins::signals(&view, m.feedback.auxiliary, led, pulses)
     }
 
@@ -38,13 +38,11 @@ impl Bench {
             row.cliff_adc = [lf, rf, lb, rb];
             row.flags |= latest_io::CLIFF_ADC;
         }
-        if let Some(board) = self.power.as_ref().filter(|b| b.ir.active()) {
-            row.flags |= latest_io::dock_flags(board.ir.masks);
+        if let Some(board) = self.power.as_ref().filter(|b| b.charging.ir.active()) {
+            row.flags |= latest_io::dock_flags(board.charging.ir.masks);
             // active() tracks a configured station even with all beams dark.
-            let [port, pin] = board.battery.cfg.contact;
-            row.flags |= latest_io::dock_power_flags(
-                board.seated, board.pilot_active, self.mcu.gpio_read_input(port, pin), board.battery.cell_a,
-            );
+            let c = &board.charging;
+            row.flags |= latest_io::dock_power_flags(c.seated, c.pilot_active, board.contact(&self.mcu), c.battery.cell_a);
         }
         if m.wall.response.is_some() {
             row.flags |= latest_io::HAS_WALL;
@@ -53,7 +51,7 @@ impl Bench {
                 row.flags |= latest_io::WALL_VALID;
             }
             if m.wall.code.is_some() && gpio.analog_mux.as_ref().is_some_and(|mux| {
-                let phase = self.power.as_ref().map(|b| b.battery.cfg.phases[0])
+                let phase = self.power.as_ref().map(|b| b.pins.phases[0])
                     .unwrap_or_else(|| m.wall.response.as_ref().unwrap().select);
                 mux.select.map(|p| gpio.output_level(p)) == phase.map(Some)
             }) {

@@ -9,9 +9,9 @@ use roxmltree::Node;
 use std::path::PathBuf;
 
 mod contacts;
-mod charger;
+mod charging;
 mod infrared;
-pub(crate) use charger::*;
+pub(crate) use charging::*;
 pub(crate) use infrared::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -23,6 +23,7 @@ pub struct Placement {
 #[derive(Clone, Debug)]
 pub(crate) struct RobotSide {
     pub power: battery::Config,
+    pub pins: crate::s50_wiring::power::PowerPins,
     pub receivers: crate::dock::ir_paths::Receivers,
     pub pads: [[f64; 3]; 2],
     pub pad_size: [f64; 2],
@@ -204,11 +205,6 @@ pub(crate) fn fixture(at: [f64; 3]) -> GroundSpec {
 
 #[cfg(test)]
 mod tests;
-
-use s50_stm32::ext_devices::bq24773::Charger;
-use s50_stm32::peripherals::rtc::BackupDomain;
-use s50_stm32::{ext_devices::I2cDeviceEntry, Mcu};
-use std::{cell::RefCell, rc::Rc};
 
 #[cfg(test)]
 mod firmware_tests;

@@ -17,12 +17,12 @@ pub mod commands;
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use crate::{
     sensors::button,
-    dock,
     sensors::lidar,
     physics,
     robot,
     observe::latest_io,
     observe::telemetry,
+    s50_wiring,
     tick,
 };
 #[cfg(any(unix, windows))]
@@ -72,7 +72,7 @@ pub(crate) struct Bench {
     pub(crate) next_panel: u64,
     pub(crate) rx: std::collections::VecDeque<u8>,
     pub(crate) motion: Option<closed_loop::Motion>,
-    pub(crate) power: Option<dock::Board>,
+    pub(crate) power: Option<s50_wiring::power::Power>,
     /// Whether the motion this bench starts traces the duty of each span.
     pub(crate) trace_duty: bool,
     pub(crate) lidar: Option<lidar::Lidar>,
@@ -287,7 +287,7 @@ impl Bench {
         if self.motion.is_some() {
             self.advance_motion(opts.external);
         } else if let Some(board) = &mut self.power {
-            if self.ticks >= board.next_sample() {
+            if self.ticks >= board.charging.next_sample() {
                 board.sample(&self.mcu, self.ticks, 0.);
                 closed_loop::Wall::for_robot(&self.robot).update(&self.mcu, Some(board));
             }
@@ -351,8 +351,8 @@ impl Bench {
                 bits |= u32::from(self.button.lifted[side]) << (7 + side);
             }
             if let Some(board) = &self.power {
-                bits |= u32::from(board.seated) << 11;
-                bits |= latest_io::dock_flags(board.ir.masks) & 0x0fff_0000;
+                bits |= u32::from(board.charging.seated) << 11;
+                bits |= latest_io::dock_flags(board.charging.ir.masks) & 0x0fff_0000;
             }
             rec.digital(self.ticks, bits);
         }
@@ -467,8 +467,8 @@ impl Bench {
             .chain(self.service.deadline())
             .chain(self.button.release_at)
             .chain(self.motion.as_ref().and_then(|m| m.next))
-            .chain(self.power.as_ref().and_then(|b| b.ir.next))
-            .chain(self.power.as_ref().filter(|_| self.motion.is_none()).map(dock::Board::next_sample))
+            .chain(self.power.as_ref().and_then(|b| b.charging.ir.next))
+            .chain(self.power.as_ref().filter(|_| self.motion.is_none()).map(|b| b.charging.next_sample()))
             .chain(self.motion.as_ref().and_then(|m| m.pending.front().map(|e| e.tick)))
             .fold(end, u64::min)
     }

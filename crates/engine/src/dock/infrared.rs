@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The station's infrared emitters as the receiver pins see them.
+//! The station's infrared emitters as the left, top and right receiver put them out.
 
 use super::*;
 
 /// Demodulated envelopes. Each emitter owns one slot in a repeating
 /// cycle. Keep the oscillator in absolute MCU time, even while occluded.
 pub(crate) struct Infrared {
-    pub(super) pins: [[u32; 2]; 3],
     pub(super) codes: [u8; 4],
     pub(super) timing: Option<[u64; 4]>,
     pub masks: [u8; 3],
@@ -17,14 +16,8 @@ pub(crate) struct Infrared {
 }
 
 impl Infrared {
-    #[cfg(test)]
-    pub(super) fn unlit() -> Self {
-        Self::with_pins(robot::s50().charging.as_ref().unwrap().receivers.pins)
-    }
-
-    pub(super) fn with_pins(pins: [[u32; 2]; 3]) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
-            pins,
             codes: [0; 4],
             timing: None,
             masks: [0; 3],
@@ -35,19 +28,14 @@ impl Infrared {
     }
 
     #[cfg(test)]
-    pub(super) fn new(station: &Dock) -> Self {
-        let mut ir = Self::unlit();
+    pub(super) fn lit_by(station: &Dock) -> Self {
+        let mut ir = Self::new();
         ir.configure(station);
         ir
     }
 
     pub fn active(&self) -> bool {
         self.timing.is_some()
-    }
-
-    /// GPIO port and pin of the left, top and right receiver.
-    pub(crate) fn pins(&self) -> [[u32; 2]; 3] {
-        self.pins
     }
 
     pub(super) fn configure(&mut self, station: &Dock) {
@@ -60,10 +48,8 @@ impl Infrared {
         }
     }
 
-    pub(super) fn idle(&mut self, mcu: &Mcu) {
-        for [port, pin] in self.pins {
-            mcu.gpio_set_input(port, pin, true);
-        }
+    /// The receivers at rest, their outputs high.
+    pub(crate) fn idle(&mut self) {
         self.high = [true; 3];
         self.next = None;
     }
@@ -74,12 +60,13 @@ impl Infrared {
         self.masks = masks;
     }
 
-    pub fn drive(&mut self, mcu: &Mcu, now: u64) {
+    /// Run to `now`: the new level of each output that changed.
+    pub fn drive(&mut self, now: u64) -> [Option<bool>; 3] {
         let Some(timing @ [cell, zero, one, slot]) = self.timing else {
-            return;
+            return [None; 3];
         };
         if self.next.is_some_and(|t| t > now) {
-            return;
+            return [None; 3];
         }
         let emitter = ((now / slot) % 4) as usize;
         let phase = now % slot;
@@ -92,12 +79,11 @@ impl Infrared {
             let long = self.codes[emitter] & (0x80 >> bit) != 0;
             now + if long { one } else { zero }
         });
-        for (i, [port, pin]) in self.pins.into_iter().enumerate() {
-            if self.high[i] != levels[i] {
-                mcu.gpio_set_input(port, pin, levels[i]);
-                self.falls[i] += u64::from(!levels[i]);
-            }
+        let changed = std::array::from_fn(|i| (self.high[i] != levels[i]).then_some(levels[i]));
+        for (falls, level) in self.falls.iter_mut().zip(changed) {
+            *falls += u64::from(level == Some(false));
         }
         self.high = levels;
+        changed
     }
 }

@@ -5,3 +5,4 @@
 pub(crate) mod encoders;
 pub(crate) mod floor;
 pub(crate) mod motors;
+pub(crate) mod power;

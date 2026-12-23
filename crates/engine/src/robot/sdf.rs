@@ -260,6 +260,7 @@ impl Robot {
                 let pads = model.sim("sensors")?.sim("charging_contacts")?;
                 Ok::<_, String>(crate::dock::RobotSide {
                     power,
+                    pins: crate::s50_wiring::power::PowerPins::parse(model.node)?,
                     receivers: crate::dock::ir_paths::Receivers::parse(model.node)?,
                     pads: [pads.sim("left")?.numbers()?, pads.sim("right")?.numbers()?],
                     pad_size: pads.sim("size")?.numbers()?,

@@ -166,21 +166,21 @@ impl Bench {
                 physics::Signal::Wall { code } => m.wall.set(code),
                 physics::Signal::Dock { seated, masks } => {
                     if let Some(board) = &mut self.power {
-                        board.seated = seated;
-                        board.ir.receive(masks);
+                        board.charging.seated = seated;
+                        board.charging.ir.receive(masks);
                         board.sample(&self.mcu, now, m.feedback.load_ma);
                         m.wall.dirty = true;
                     }
                 }
                 physics::Signal::DockIr { masks } => {
-                    if let Some(board) = &mut self.power { board.ir.receive(masks); }
+                    if let Some(board) = &mut self.power { board.charging.ir.receive(masks); }
                 }
             }
         }
         if m.wall.dirty { m.wall.update(&self.mcu, self.power.as_ref()); }
         if let Some(board) = &mut self.power {
             // At a span boundary Step may still supply visibility for this tick.
-            if m.next.is_some_and(|t| t > now) { board.ir.drive(&self.mcu, now); }
+            if m.next.is_some_and(|t| t > now) { board.drive_receivers(&self.mcu, now); }
         }
         if m.inputs.bumper() != bumper {
             let mask = m.inputs.bumper();
@@ -267,7 +267,7 @@ impl Bench {
             if duty == [0.; 2] && !s50_wiring::motors::bridge_enabled(&self.mcu) {
                 0.
             } else {
-                self.power.as_ref().map_or(motor.reference_v, |b| b.battery.terminal_v)
+                self.power.as_ref().map_or(motor.reference_v, |b| b.charging.battery.terminal_v)
             }
         });
         match phy.send(physics::Request::Step {
@@ -278,7 +278,7 @@ impl Bench {
         }) {
             physics::Reply::Step(stimuli) => {
                 m.duty = duty;
-                let pack_v = self.power.as_ref().map(|b| b.battery.terminal_v);
+                let pack_v = self.power.as_ref().map(|b| b.charging.battery.terminal_v);
                 let load = motors::Load { winding_a: stimuli.winding_a, pack_v, brush_contact: stimuli.brush_contact };
                 s50_wiring::motors::sample(&self.mcu, &mut m.feedback, duty, load);
                 if let Some(board) = &mut self.power {
