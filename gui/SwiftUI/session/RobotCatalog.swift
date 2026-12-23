@@ -58,13 +58,21 @@ enum RobotCatalog {
     case processorLibrary = "processor_library"
     case firmwareLibrary = "firmware_library"
   }
+  /// One form of an emulated processor's image.
+  struct Form: Decodable, Hashable {
+    /// The files it takes, the first of them needed.
+    let files: [SetupFile]
+    /// What to show for a chosen file.
+    let warning: String?
+    let mapSaving: Bool
+  }
   struct Processor: Decodable {
     /// `linux` or `mcu`: the navigating processor, or the one that only drives.
     let role, slot, chip: String
     /// `Linux CPU` or `MCU`, where the engine can tell.
     let word: String?
-    /// Present when the processor boots from a flash image: what to show for one.
-    let flashWarning: String?
+    /// The forms its image comes in; none where it cannot be emulated.
+    let images: [Form]
   }
   struct Robot: Decodable {
     let name, sdf: String

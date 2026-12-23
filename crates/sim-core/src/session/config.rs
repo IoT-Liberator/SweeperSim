@@ -138,9 +138,19 @@ pub struct ProcessorInfo {
     pub word: Option<&'static str>,
     /// The chip with its core; empty when the description does not know it.
     pub chip: String,
-    /// The sentence to show for a flash image chosen for this processor;
-    /// none when it does not boot from one.
-    pub flash_warning: Option<String>,
+    /// The forms its image comes in; none where it cannot be emulated.
+    pub images: Vec<ImageForm>,
+}
+
+/// One form of an emulated processor's image.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImageForm {
+    /// `flash`, or `boot_directory` with its optional `kernel`, or `flash_image`.
+    pub files: &'static [&'static str],
+    /// The sentence to show for a chosen file.
+    pub warning: Option<&'static str>,
+    /// Whether "Map saving" goes with it.
+    pub map_saving: bool,
 }
 
 /// Resolved scene asset and initial placement.

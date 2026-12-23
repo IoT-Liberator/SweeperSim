@@ -50,7 +50,8 @@ fn robot(r: &RobotDescriptor) -> Value {
     };
     let processors: Vec<Value> = r.processors.iter()
         .map(|p| json!({"role": role(&p.slot), "slot": p.slot.0, "word": p.word, "chip": p.chip,
-            "flash_warning": p.flash_warning}))
+            "images": p.images.iter().map(|i| json!({"files": i.files, "warning": i.warning,
+                "map_saving": i.map_saving})).collect::<Vec<_>>()}))
         .collect();
     let choices: Vec<serde_json::Map<String, Value>> = r.choices.iter().map(|set| {
         set.iter().map(|(slot, kind)| {

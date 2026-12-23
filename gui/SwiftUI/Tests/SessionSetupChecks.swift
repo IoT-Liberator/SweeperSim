@@ -186,17 +186,27 @@ extension SessionChecks {
     coupled.choose(mcu: .emulated)
     precondition(coupled.effectiveAP == .emulated)
 
-    // A flash image boots in place of the directory, with the engine's warning.
+    // Each form of an emulated processor takes its own files, as the engine says.
     var flashed = SessionSetup(robot: s50, bundled: full)
-    precondition(flashed.flashWarning == nil)
+    precondition(flashed.apOptions.count == 3 + 1)  // library, two images, bench
+    precondition(flashed.linuxFiles == [.bootDirectory, .kernel] && flashed.offersMapSaving)
+    precondition(flashed.mcuFiles == [.flash])
+    flashed[chosen: .kernel] = kernel
+    flashed.mapSaving = true
+    flashed.choose(flashed.apOptions.first { $0.files == [.flashImage] }!)
+    precondition(flashed.linuxFiles == [.flashImage] && !flashed.offersMapSaving)
+    precondition(flashed.flashWarning == nil && flashed.refusal(full)!.contains("flash image"))
     let disk = scratch.appendingPathComponent("my disk.img")
     flashed[chosen: .flashImage] = disk
     precondition(
       flashed.flashWarning
         == "The robot probably changes this file. Keep a backup of the original image.")
     b = try board(flashed, full)
-    precondition(b.flashImage == disk.path && b.root == "" && b.ap == nil)
-    precondition(RobotChoice.all[1].linux?.flashWarning == nil)
+    precondition(b.flashImage == disk.path && b.root == "" && b.ap == nil && !b.mapSaving)
+    flashed.choose(flashed.apOptions.first { $0.files.contains(.bootDirectory) }!)
+    b = try board(flashed, full)
+    precondition(b.flashImage == nil && b.ap == .image(kernel) && b.mapSaving)
+    precondition(RobotChoice.all[1].linux?.images.isEmpty == true)
 
     // The run takes the choices between runs and shows them.
     let run = LinuxRun(bundled: full)

@@ -55,6 +55,7 @@ struct SessionSetupSheet: View {
     static let browse = String(localized: "Browse…")
     static let useBundled = String(localized: "Use Bundled")
     static let useDefault = String(localized: "Use Default")
+    static let clear = String(localized: "Clear")
     static func bundled(_ name: String) -> String { String(localized: "Bundled: \(name)") }
     static func example(_ name: String) -> String { String(localized: "Bundled example: \(name)") }
     static let mapSaving = String(localized: "Map saving")
@@ -146,31 +147,22 @@ struct SessionSetupSheet: View {
         ForEach(draft.mcuOptions, id: \.self) { Text($0.title).tag($0) }
       }
       .disabled(draft.mcuOptions.count < 2)
-      fileRow(draft.effectiveMCU == .library ? .mcuLibrary : .flash)
+      ForEach(draft.mcuFiles, id: \.self) { fileRow($0) }
     }
     if let linux = draft.robot.linux {
-      Picker(L.processor(linux), selection: Binding(get: { draft.effectiveAP }, set: { draft.choose(ap: $0) })) {
-        ForEach(draft.apOptions, id: \.self) {
-          Text($0.title(flashImage: draft[chosen: .flashImage] != nil)).tag($0)
-        }
+      Picker(L.processor(linux), selection: Binding(get: { draft.linuxOption }, set: { draft.choose($0) })) {
+        ForEach(draft.apOptions, id: \.self) { Text($0.source.title($0.files)).tag($0) }
       }
       .disabled(draft.apOptions.count < 2)
     }
-    switch draft.effectiveAP {
-    case .library: fileRow(.navigationLibrary)
-    case .emulated:
-      // A chosen flash image boots instead of the directory.
-      fileRow(.bootDirectory)
-        .disabled(draft[chosen: .flashImage] != nil)
-      if draft.robot.linux?.flashWarning != nil {
-        fileRow(.flashImage)
-      }
-      fileRow(.kernel)
+    if draft.effectiveAP != .none {
+      ForEach(draft.linuxFiles, id: \.self) { fileRow($0) }
+    }
+    if draft.offersMapSaving {
       Toggle(isOn: $draft.mapSaving) {
         Text(L.mapSaving)
         Text(L.mapSavingNote)
       }
-    case .none: EmptyView()
     }
     if draft.robot.boardLibraries && draft.bothLibraries {
       Toggle(isOn: $draft.libraryBoard) {
@@ -200,8 +192,10 @@ struct SessionSetupSheet: View {
     let warning = slot == .flashImage ? draft.flashWarning : nil
     return row(title, shown, help: (chosen ?? bundled)?.path, warning: warning) {
       if chosen != nil {
-        Button(bundled == nil ? L.useDefault : L.useBundled) { draft[chosen: slot] = nil }
-          .accessibilityLabel(Text("\(bundled == nil ? L.useDefault : L.useBundled): \(title)"))
+        // The kernel alone has a default that is not a bundled file.
+        let reset = bundled != nil ? L.useBundled : slot == .kernel ? L.useDefault : L.clear
+        Button(reset) { draft[chosen: slot] = nil }
+          .accessibilityLabel(Text("\(reset): \(title)"))
       }
       Button(L.browse) {
         browse(

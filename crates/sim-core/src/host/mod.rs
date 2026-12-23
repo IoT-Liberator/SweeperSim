@@ -725,7 +725,7 @@ fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
             slot: SlotId(p.name.clone()),
             word: crate::robot::word(p),
             chip: crate::robot::chip_label(&p.chip),
-            flash_warning: crate::robot::flash_warning(&p.chip).filter(|_| wired).map(str::to_owned),
+            images: if wired { crate::robot::image_forms(&p.chip) } else { Vec::new() },
         })
         .collect()
 }

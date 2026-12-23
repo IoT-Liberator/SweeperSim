@@ -109,11 +109,11 @@ enum McuSource: CaseIterable {
 
 enum ApSource: CaseIterable {
   case library, emulated, none
-  func title(flashImage: Bool) -> String {
+  func title(_ files: [SetupFile]) -> String {
     switch self {
     case .library: String(localized: "Native navigation library")
     case .emulated:
-      flashImage
+      files.contains(.flashImage)
         ? String(localized: "Emulated Cortex-A7, from a flash image")
         : String(localized: "Emulated Cortex-A7, from a Linux boot directory")
     case .none: String(localized: "Not simulated (MCU bench)")
@@ -149,8 +149,10 @@ struct BundledImages: Equatable {
 }
 
 /// A file the session needs.
-enum SetupFile: CaseIterable {
-  case mcuLibrary, navigationLibrary, flash, bootDirectory, flashImage, kernel
+enum SetupFile: String, CaseIterable, Decodable {
+  case mcuLibrary, navigationLibrary, flash, kernel
+  case bootDirectory = "boot_directory"
+  case flashImage = "flash_image"
 
   /// The firmware profile `exampleLibrary` is built for.
   static let exampleProfile: UInt32 = 1
@@ -158,6 +160,13 @@ enum SetupFile: CaseIterable {
   static let exampleBoardAP = "libsweepersim_node_s50_ap.dylib"
   /// The SIL example without a firmware profile.
   static let exampleAnyRobot = "libnative_firmware_example.dylib"
+}
+
+/// A line of the Linux processor's picker: an image comes in one of its forms.
+struct LinuxOption: Hashable {
+  let source: ApSource
+  var form: RobotCatalog.Form?
+  var files: [SetupFile] { form?.files ?? [] }
 }
 
 struct SessionSetup: Equatable {
@@ -177,6 +186,8 @@ struct SessionSetup: Equatable {
   private var bootDirectory: URL?
   private var kernel: URL?
   private var flashImage: URL?
+  /// The form of the Linux image chosen; nil takes the engine's first.
+  private var linuxForm: RobotCatalog.Form?
   /// Board processor libraries (node.h).
   private var mcuNode: URL?
   private var apNode: URL?
@@ -209,8 +220,33 @@ struct SessionSetup: Equatable {
   var mcuOptions: [McuSource] {
     McuSource.allCases.filter { source in robot.offered.contains { $0.mcu == source } }
   }
-  var apOptions: [ApSource] {
-    ApSource.allCases.filter { source in robot.offered.contains { $0.ap == source } }
+  var apOptions: [LinuxOption] {
+    let offered = robot.offered
+    return ApSource.allCases.filter { source in offered.contains { $0.ap == source } }
+      .flatMap { source in
+        source == .emulated
+          ? (robot.linux?.images ?? []).map { LinuxOption(source: source, form: $0) }
+          : [LinuxOption(source: source)]
+      }
+  }
+  private var linuxImage: RobotCatalog.Form? {
+    guard effectiveAP == .emulated, let images = robot.linux?.images else { return nil }
+    return images.first { $0 == linuxForm } ?? images.first
+  }
+  var linuxOption: LinuxOption { LinuxOption(source: effectiveAP, form: linuxImage) }
+
+  /// The files the chosen forms take.
+  var mcuFiles: [SetupFile] {
+    effectiveMCU == .library ? [.mcuLibrary] : robot.motion?.images.first?.files ?? []
+  }
+  var linuxFiles: [SetupFile] {
+    effectiveAP == .library ? [.navigationLibrary] : linuxImage?.files ?? []
+  }
+  var offersMapSaving: Bool { linuxImage?.mapSaving == true }
+
+  mutating func choose(_ option: LinuxOption) {
+    linuxForm = option.form
+    choose(ap: option.source)
   }
 
   /// Choose the Linux processor; the MCU follows where the two must match.
@@ -231,9 +267,9 @@ struct SessionSetup: Equatable {
     }
   }
 
-  /// What the screen says about a flash image chosen for the Linux processor.
+  /// What the screen says about the image chosen for the Linux processor.
   var flashWarning: String? {
-    effectiveAP == .emulated && flashImage != nil ? robot.linux?.flashWarning : nil
+    linuxFiles.first.flatMap { self[chosen: $0] } != nil ? linuxImage?.warning : nil
   }
 
   /// The user's own file for `slot`, nil while the bundle's is used.
@@ -318,14 +354,14 @@ struct SessionSetup: Equatable {
     var image: String?
     if effectiveAP == .library {
       apSlot = .library(try need(.navigationLibrary, noNavigation))
-    } else if robot.linux?.flashWarning != nil, let flashImage {
-      // It replaces the boot directory and its kernel.
-      image = flashImage.path
-      root = ""
-      apSlot = self[chosen: .kernel].map { .image($0) }
     } else {
-      root = try need(.bootDirectory, String(localized: "Choose a Linux boot directory.")).path
-      apSlot = self[chosen: .kernel].map { .image($0) }
+      if linuxFiles.contains(.flashImage) {
+        image = try need(.flashImage, String(localized: "Choose a flash image.")).path
+        root = ""
+      } else {
+        root = try need(.bootDirectory, String(localized: "Choose a Linux boot directory.")).path
+      }
+      if linuxFiles.contains(.kernel) { apSlot = self[chosen: .kernel].map { .image($0) } }
     }
     var mcuSlot: NativeRuntime.Processor?
     if effectiveMCU == .library {
@@ -339,7 +375,7 @@ struct SessionSetup: Equatable {
       root: root, kernel: nil, firmware: bundled.firmware ?? "", sceneCommand: scene,
       unicornLibrary: frameworks.appendingPathComponent("libunicorn.2.dylib").path,
       shimDirectory: frameworks.path, ap: apSlot, mcu: mcuSlot, robot: robot.value,
-      mapSaving: mapSaving && effectiveAP == .emulated, flashImage: image))
+      mapSaving: mapSaving && offersMapSaving, flashImage: image))
   }
 
   /// Why a session cannot start, nil when it can.

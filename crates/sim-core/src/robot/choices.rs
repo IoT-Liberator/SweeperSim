@@ -4,6 +4,7 @@
 //! coupled; a refused set gets one sentence and a code that does not change.
 
 use super::{ProcessorSpec, Robot, Role};
+use crate::session::ImageForm;
 use std::collections::BTreeMap;
 
 /// The kind of what fills a processor slot, without its path.
@@ -42,9 +43,21 @@ pub(crate) fn chip_label(chip: &str) -> String {
     }
 }
 
-/// What to show for the image of a chip that boots from a flash image.
-pub(crate) fn flash_warning(chip: &str) -> Option<&'static str> {
-    (chip == "Allwinner R16").then_some("The robot probably changes this file. Keep a backup of the original image.")
+/// The forms of the image an emulated chip runs.
+pub(crate) fn image_forms(chip: &str) -> Vec<ImageForm> {
+    let form = |files, warning, map_saving| ImageForm { files, warning, map_saving };
+    match chip {
+        "STM32F103" => vec![form(&["flash"], None, false)],
+        "Allwinner R16" => vec![
+            form(&["boot_directory", "kernel"], None, true),
+            form(
+                &["flash_image"],
+                Some("The robot probably changes this file. Keep a backup of the original image."),
+                false,
+            ),
+        ],
+        _ => Vec::new(),
+    }
 }
 
 /// Whether any set of this robot's processors runs on an emulated board.
