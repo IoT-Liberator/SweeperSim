@@ -7,7 +7,9 @@ targets:
     type: tool
     platform: macOS
     sources:
-      - Desktop
+      # The dot makes XcodeGen take the directory for a file without a type.
+      - path: Desktop.SwiftUI
+        type: group
       - Mockups/Chassis.swift
       - Mockups/Graphics.swift
     settings:

@@ -19,7 +19,7 @@ struct SessionChecks {
     try fm.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: directory) }
     let source = directory.appendingPathComponent("source")
-    let desktop = directory.appendingPathComponent("Desktop")
+    let desktop = directory.appendingPathComponent("Desktop.SwiftUI")
     try fm.createDirectory(at: desktop, withIntermediateDirectories: false)
     try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
     let rawArchive = try TraceArchive(api: api, recordings: directory.appendingPathComponent("recordings"))
@@ -913,7 +913,7 @@ struct SessionChecks {
     // Exercise both public S50 execution modes in independent sessions.
     guard let dir = ProcessInfo.processInfo.environment["S50_NODE_EXAMPLE_DIR"] else { return }
     let libraries = URL(fileURLWithPath: dir)
-    let desktop = scratch.appendingPathComponent("Desktop")
+    let desktop = scratch.appendingPathComponent("Desktop.SwiftUI")
     try fm.createDirectory(at: desktop, withIntermediateDirectories: false)
     try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
     let profile = RobotProfile.s50

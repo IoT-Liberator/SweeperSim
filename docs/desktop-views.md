@@ -1,6 +1,6 @@
 # Rust desktop views
 
-The Windows and GNOME clients use the same Rust presentation code. The original SwiftUI client is a separate consumer of the runtime and canonical assets. The MSI ships the Rust WinUI 3 front end. The Flatpak ships the Rust GTK4 front end. Both offer a Layers menu with independent checkboxes and keep the session actions separate from preset management.
+The Windows and GNOME clients use the same Rust presentation code. The original SwiftUI client, `Desktop.SwiftUI`, is a separate consumer of the runtime and canonical assets. The MSI ships the Rust WinUI 3 front end. The Flatpak ships the Rust GTK4 front end. Both offer a Layers menu with independent checkboxes and keep the session actions separate from preset management.
 
 ## Ownership
 

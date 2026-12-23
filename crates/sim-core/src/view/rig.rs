@@ -5,7 +5,7 @@ use crate::physics_history::{PhysicsV1, SIZE};
 use rapier3d_f64::glamx::{DMat4 as Mat, DVec3 as Vec3};
 use std::f64::consts::PI;
 
-// Public order shared with Desktop.Windows/Rig.Bone and the Swift binder.
+// Public order shared with the Swift binder.
 #[derive(Clone, Copy)]
 #[repr(usize)]
 enum Bone {
