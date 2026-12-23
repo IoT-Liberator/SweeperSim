@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Hypervisor.framework on Apple Silicon: one VM, one vCPU, AArch64 guests.
+//! Declarations follow the SDK's `hv_vm.h`, `hv_vcpu.h` and `hv_vcpu_types.h`.
+//!
+//! The framework's GIC is not used: with it the kernel side serves WFI and the
+//! timer, and the simulator would not own the clock. Interrupts come from the
+//! machine's own controller through the vCPU's IRQ input.
+
+use crate::watchdog::Watchdog;
+use cpu_backend::vcpu::{Access, Exit, Kick, Reg, Vcpu};
+use std::cell::Cell;
+use std::ffi::c_void;
+use std::marker::PhantomData;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+type HvReturn = i32;
+type HvVcpu = u64;
+
+#[repr(C)]
+struct ExitException {
+    syndrome: u64,
+    virtual_address: u64,
+    physical_address: u64,
+}
+
+#[repr(C)]
+struct ExitInfo {
+    reason: u32,
+    exception: ExitException,
+}
+
+const REASON_CANCELED: u32 = 0;
+const REASON_EXCEPTION: u32 = 1;
+const REASON_VTIMER: u32 = 2;
+
+const HV_REG_X0: u32 = 0;
+const HV_REG_PC: u32 = 31;
+const HV_REG_CPSR: u32 = 34;
+const SYS_MPIDR_EL1: u16 = 0xc005;
+const SYS_CNTV_CTL: u16 = 0xdf19;
+const SYS_CNTV_CVAL: u16 = 0xdf1a;
+const MEMORY_RWX: u64 = 1 | 2 | 4;
+const INTERRUPT_IRQ: u32 = 0;
+
+fn ticks_to_ns(ticks: u64, hz: u64) -> u64 {
+    (u128::from(ticks) * 1_000_000_000 / u128::from(hz)).min(u128::from(u64::MAX)) as u64
+}
+
+#[link(name = "Hypervisor", kind = "framework")]
+unsafe extern "C" {
+    fn hv_vm_create(config: *mut c_void) -> HvReturn;
+    fn hv_vm_destroy() -> HvReturn;
+    fn hv_vm_map(addr: *mut c_void, ipa: u64, size: usize, flags: u64) -> HvReturn;
+    fn hv_vcpu_create(vcpu: *mut HvVcpu, exit: *mut *const ExitInfo, config: *mut c_void) -> HvReturn;
+    fn hv_vcpu_destroy(vcpu: HvVcpu) -> HvReturn;
+    fn hv_vcpu_run(vcpu: HvVcpu) -> HvReturn;
+    fn hv_vcpu_get_exec_time(vcpu: HvVcpu, time: *mut u64) -> HvReturn;
+    fn hv_vcpus_exit(vcpus: *mut HvVcpu, count: u32) -> HvReturn;
+    fn hv_vcpu_get_reg(vcpu: HvVcpu, reg: u32, value: *mut u64) -> HvReturn;
+    fn hv_vcpu_set_reg(vcpu: HvVcpu, reg: u32, value: u64) -> HvReturn;
+    fn hv_vcpu_get_sys_reg(vcpu: HvVcpu, reg: u16, value: *mut u64) -> HvReturn;
+    fn hv_vcpu_set_sys_reg(vcpu: HvVcpu, reg: u16, value: u64) -> HvReturn;
+    fn hv_vcpu_set_pending_interrupt(vcpu: HvVcpu, kind: u32, pending: bool) -> HvReturn;
+    fn hv_vcpu_set_vtimer_mask(vcpu: HvVcpu, masked: bool) -> HvReturn;
+    fn hv_vcpu_set_vtimer_offset(vcpu: HvVcpu, offset: u64) -> HvReturn;
+}
+
+#[repr(C)]
+struct Timebase {
+    numer: u32,
+    denom: u32,
+}
+
+unsafe extern "C" {
+    fn mach_absolute_time() -> u64;
+    fn mach_timebase_info(info: *mut Timebase) -> i32;
+    fn pthread_set_qos_class_self_np(qos: u32, relative: i32) -> i32;
+}
+
+/// QOS_CLASS_USER_INTERACTIVE for the deadline thread.
+pub(crate) fn watchdog_priority() {
+    unsafe { pthread_set_qos_class_self_np(0x21, 0) };
+}
+
+fn check(what: &str, code: HvReturn) -> Result<(), String> {
+    let name = match code as u32 {
+        0 => return Ok(()),
+        0xfae9_4001 => "HV_ERROR",
+        0xfae9_4002 => "HV_BUSY",
+        0xfae9_4003 => "HV_BAD_ARGUMENT",
+        0xfae9_4005 => "HV_NO_RESOURCES",
+        0xfae9_4006 => "HV_NO_DEVICE",
+        0xfae9_4007 => "HV_DENIED (is the program signed with com.apple.security.hypervisor?)",
+        0xfae9_4008 => "HV_FAULT",
+        0xfae9_400f => "HV_UNSUPPORTED",
+        _ => "unknown",
+    };
+    Err(format!("{what}: {name} ({:#010x})", code as u32))
+}
+
+/// The framework allows one VM per process.
+static VM: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    /// This thread holds `VM`: waiting for it again would never end.
+    static HOLDS_VM: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether this process may create a VM now. Blocks while another is alive.
+pub fn available() -> bool {
+    if HOLDS_VM.get() {
+        return true;
+    }
+    let _one = VM.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: created and destroyed under the lock, with no vCPU.
+    unsafe {
+        if hv_vm_create(std::ptr::null_mut()) != 0 {
+            return false;
+        }
+        hv_vm_destroy();
+    }
+    true
+}
+
+pub struct Hvf {
+    vcpu: HvVcpu,
+    exit: *const ExitInfo,
+    watchdog: Option<Watchdog>,
+    hz: u64,
+    /// The guest counter while the guest is not running.
+    counter: u64,
+    irq: bool,
+    /// Register and syndrome of the read being served.
+    pending_read: Option<(u8, bool, bool, u8)>,
+    /// Trapped system register accesses answered with zero / ignored.
+    pub trapped_sys: u64,
+    _one: MutexGuard<'static, ()>,
+    /// A vCPU belongs to the thread that created it.
+    _thread_bound: PhantomData<*const ()>,
+}
+
+impl Hvf {
+    /// Waits while another thread of the process has a VM.
+    pub fn new() -> Result<Self, String> {
+        if HOLDS_VM.get() {
+            return Err("this thread already has a VM, and a process can have only one".into());
+        }
+        let one = VM.lock().unwrap_or_else(|e| e.into_inner());
+        let mut timebase = Timebase { numer: 0, denom: 0 };
+        unsafe { mach_timebase_info(&mut timebase) };
+        if timebase.numer == 0 {
+            return Err("mach_timebase_info failed".into());
+        }
+        let hz = 1_000_000_000u64 * u64::from(timebase.denom) / u64::from(timebase.numer);
+        // SAFETY: the only VM of the process, guarded by `VM`.
+        check("hv_vm_create", unsafe { hv_vm_create(std::ptr::null_mut()) })?;
+        let mut vcpu = 0;
+        let mut exit = std::ptr::null();
+        let made = check("hv_vcpu_create", unsafe { hv_vcpu_create(&mut vcpu, &mut exit, std::ptr::null_mut()) })
+            .and_then(|()| {
+                check("set MPIDR_EL1", unsafe { hv_vcpu_set_sys_reg(vcpu, SYS_MPIDR_EL1, 0x8000_0000) })
+            });
+        if let Err(e) = made {
+            unsafe { hv_vm_destroy() };
+            return Err(e);
+        }
+        let watchdog = Watchdog::new(move || {
+            let mut id = vcpu;
+            // SAFETY: the watchdog is dropped before the vCPU.
+            unsafe { hv_vcpus_exit(&mut id, 1) };
+        });
+        let watchdog = match watchdog {
+            Ok(watchdog) => watchdog,
+            Err(e) => {
+                unsafe {
+                    hv_vcpu_destroy(vcpu);
+                    hv_vm_destroy();
+                }
+                return Err(e);
+            }
+        };
+        // QOS_CLASS_USER_INITIATED for the vCPU thread.
+        unsafe { pthread_set_qos_class_self_np(0x19, 0) };
+        HOLDS_VM.set(true);
+        Ok(Self {
+            vcpu,
+            exit,
+            watchdog: Some(watchdog),
+            hz,
+            counter: 0,
+            irq: false,
+            pending_read: None,
+            trapped_sys: 0,
+            _one: one,
+            _thread_bound: PhantomData,
+        })
+    }
+
+    /// CPU time the vCPU has executed.
+    pub fn exec_time_ns(&self) -> Result<u64, String> {
+        let mut ticks = 0;
+        check("hv_vcpu_get_exec_time", unsafe { hv_vcpu_get_exec_time(self.vcpu, &mut ticks) })?;
+        Ok((u128::from(ticks) * 1_000_000_000 / u128::from(self.hz)) as u64)
+    }
+
+    fn sys(&self, reg: u16) -> Result<u64, String> {
+        let mut value = 0;
+        check("hv_vcpu_get_sys_reg", unsafe { hv_vcpu_get_sys_reg(self.vcpu, reg, &mut value) })?;
+        Ok(value)
+    }
+
+    fn gpr(&self, n: u8) -> Result<u64, String> {
+        if n == 31 {
+            return Ok(0); // XZR as a source.
+        }
+        self.reg(Reg::X(n))
+    }
+
+    fn advance(&mut self, by: u64) -> Result<(), String> {
+        let pc = self.reg(Reg::Pc)?;
+        self.set_reg(Reg::Pc, pc + by)
+    }
+
+    fn exception(&mut self) -> Result<Exit, String> {
+        // SAFETY: the framework wrote the exit record before `run` returned.
+        let (syndrome, address, far) = unsafe {
+            let e = &(*self.exit).exception;
+            (e.syndrome, e.physical_address, e.virtual_address)
+        };
+        let class = (syndrome >> 26) & 0x3f;
+        let length = if syndrome & (1 << 25) != 0 { 4 } else { 2 };
+        match class {
+            // WFI / WFE.
+            0x01 => {
+                self.advance(length)?;
+                Ok(Exit::Wfi)
+            }
+            // HVC: PC is already past it. SMC: it is not.
+            0x16 => Ok(Exit::Call),
+            0x17 => {
+                self.advance(4)?;
+                Ok(Exit::Call)
+            }
+            // MSR, MRS or system instruction the framework leaves to us:
+            // read as zero, write ignored, except the physical counter.
+            0x18 => {
+                let rt = ((syndrome >> 5) & 31) as u8;
+                if syndrome & 1 != 0 && rt != 31 {
+                    let encoding = syndrome & 0x3f_fc1e;
+                    // op0=3 op1=3 CRn=14 CRm=0 op2=1: CNTPCT_EL0.
+                    let physical_counter = (3 << 20) | (1 << 17) | (3 << 14) | (14 << 10);
+                    let value = if encoding == physical_counter { self.counter } else { 0 };
+                    self.set_reg(Reg::X(rt), value)?;
+                }
+                self.trapped_sys += 1;
+                self.advance(4)?;
+                // Nothing for the machine to do; it enters again.
+                Ok(Exit::Interrupted)
+            }
+            // Data abort from a lower level: a device access.
+            0x24 => {
+                let pc = self.reg(Reg::Pc)?;
+                if syndrome & (1 << 7) != 0 {
+                    return Ok(Exit::Fault(format!("page-table walk into {address:#x}, pc {pc:#x}")));
+                }
+                if syndrome & (1 << 24) == 0 {
+                    return Ok(Exit::Fault(format!(
+                        "access to {address:#x} (va {far:#x}) by an instruction the CPU does not describe \
+                         (pair or writeback load/store on a device or unmapped address), pc {pc:#x}"
+                    )));
+                }
+                let size = 1u8 << ((syndrome >> 22) & 3);
+                let rt = ((syndrome >> 16) & 31) as u8;
+                let access = if syndrome & (1 << 6) != 0 {
+                    let mask = if size == 8 { u64::MAX } else { (1u64 << (8 * size)) - 1 };
+                    Access::Write(self.gpr(rt)? & mask)
+                } else {
+                    let signed = syndrome & (1 << 21) != 0;
+                    let wide = syndrome & (1 << 15) != 0;
+                    self.pending_read = Some((rt, signed, wide, size));
+                    Access::Read
+                };
+                self.advance(length)?;
+                Ok(Exit::Mmio { address, size, access })
+            }
+            0x20 => {
+                let pc = self.reg(Reg::Pc)?;
+                Ok(Exit::Fault(format!("instruction fetch from unmapped {address:#x}, pc {pc:#x}")))
+            }
+            _ => {
+                let pc = self.reg(Reg::Pc)?;
+                Ok(Exit::Fault(format!("exception class {class:#x}, syndrome {syndrome:#x}, pc {pc:#x}")))
+            }
+        }
+    }
+}
+
+impl Vcpu for Hvf {
+    unsafe fn map(&mut self, guest: u64, host: *mut u8, len: usize) -> Result<(), String> {
+        check("hv_vm_map", unsafe { hv_vm_map(host.cast(), guest, len, MEMORY_RWX) })
+    }
+
+    fn reg(&self, reg: Reg) -> Result<u64, String> {
+        let mut value = 0;
+        let id = hv_reg(reg)?;
+        check("hv_vcpu_get_reg", unsafe { hv_vcpu_get_reg(self.vcpu, id, &mut value) })?;
+        Ok(value)
+    }
+
+    fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), String> {
+        let id = hv_reg(reg)?;
+        check("hv_vcpu_set_reg", unsafe { hv_vcpu_set_reg(self.vcpu, id, value) })
+    }
+
+    fn counter_hz(&self) -> u64 {
+        self.hz
+    }
+
+    fn counter(&self) -> u64 {
+        self.counter
+    }
+
+    fn set_counter(&mut self, value: u64) {
+        self.counter = value;
+    }
+
+    fn timer(&self) -> Result<Option<u64>, String> {
+        // ENABLE set, IMASK clear.
+        if self.sys(SYS_CNTV_CTL)? & 3 != 1 {
+            return Ok(None);
+        }
+        Ok(Some(self.sys(SYS_CNTV_CVAL)?))
+    }
+
+    fn set_irq(&mut self, level: bool) -> Result<(), String> {
+        self.irq = level;
+        Ok(())
+    }
+
+    fn run(&mut self, deadline: u64) -> Result<Exit, String> {
+        // While the timer's condition holds, the machine has it pending in
+        // its controller; the framework must not report it again.
+        let fired = self.timer()?.is_some_and(|at| self.counter >= at);
+        check("hv_vcpu_set_vtimer_mask", unsafe { hv_vcpu_set_vtimer_mask(self.vcpu, fired) })?;
+        // Pending interrupts are cleared by every return from run.
+        check("hv_vcpu_set_pending_interrupt", unsafe {
+            hv_vcpu_set_pending_interrupt(self.vcpu, INTERRUPT_IRQ, self.irq)
+        })?;
+        // CNTVCT = mach_absolute_time - offset: resume where the guest left.
+        let now = unsafe { mach_absolute_time() };
+        let offset = now.wrapping_sub(self.counter);
+        check("hv_vcpu_set_vtimer_offset", unsafe { hv_vcpu_set_vtimer_offset(self.vcpu, offset) })?;
+        let watchdog = self.watchdog.as_ref().ok_or("the vCPU is gone")?;
+        match deadline {
+            u64::MAX => watchdog.disarm(),
+            at => watchdog.arm(ticks_to_ns(at.saturating_sub(self.counter), self.hz)),
+        }
+        let ran = unsafe { hv_vcpu_run(self.vcpu) };
+        self.counter = unsafe { mach_absolute_time() }.wrapping_sub(offset);
+        watchdog.disarm();
+        check("hv_vcpu_run", ran)?;
+        match unsafe { (*self.exit).reason } {
+            REASON_CANCELED => Ok(Exit::Interrupted),
+            REASON_VTIMER => Ok(Exit::Timer),
+            REASON_EXCEPTION => self.exception(),
+            other => Ok(Exit::Fault(format!("unknown exit reason {other}"))),
+        }
+    }
+
+    fn complete_read(&mut self, value: u64) -> Result<(), String> {
+        let (rt, signed, wide, size) = self.pending_read.take().ok_or("no read to complete")?;
+        if rt == 31 {
+            return Ok(());
+        }
+        let shift = 64 - 8 * u32::from(size);
+        let mut value = if signed {
+            (((value << shift) as i64) >> shift) as u64
+        } else {
+            (value << shift) >> shift
+        };
+        if !wide {
+            value &= 0xffff_ffff;
+        }
+        self.set_reg(Reg::X(rt), value)
+    }
+
+    fn kicker(&self) -> Arc<dyn Kick> {
+        match &self.watchdog {
+            Some(watchdog) => Arc::new(watchdog.trigger()),
+            None => unreachable!("taken only by drop"),
+        }
+    }
+}
+
+fn hv_reg(reg: Reg) -> Result<u32, String> {
+    match reg {
+        Reg::X(n @ 0..=30) => Ok(HV_REG_X0 + u32::from(n)),
+        Reg::X(n) => Err(format!("no register X{n}")),
+        Reg::Pc => Ok(HV_REG_PC),
+        Reg::Pstate => Ok(HV_REG_CPSR),
+    }
+}
+
+impl Drop for Hvf {
+    fn drop(&mut self) {
+        drop(self.watchdog.take());
+        unsafe {
+            hv_vcpu_destroy(self.vcpu);
+            hv_vm_destroy();
+        }
+        HOLDS_VM.set(false);
+    }
+}

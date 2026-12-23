@@ -14,7 +14,7 @@ rm -rf "$out"
 mkdir -p "$out"
 install -m 644 LICENSE NOTICE THIRD-PARTY-NOTICES.txt "$out/"
 install -m 644 crates/cortexsim-core/NOTICE "$out/cortexsim-core-NOTICE"
-for crate in cortexsim-core unicorn-worker sim-ipc-proto r16-soc; do
+for crate in cortexsim-core unicorn-worker sim-ipc-proto r16-soc cpu-backend; do
   for file in crates/"$crate"/LICENSE*; do install -m 644 "$file" "$out/$crate-${file##*/}"; done
 done
 
@@ -28,8 +28,8 @@ install -m 644 tools/build-unicorn.sh "$src/tools/"
 # The subset workspace needs a smaller lock file, so no --locked here.
 sed 's/ --locked//' tools/build-r16.sh > "$src/tools/build-r16.sh"
 install -m 644 tools/r16/{prepare-unicorn.sh,arm_dispatch.c,quantum.c,timer.rs,unicorn-2.1.4-speed.patch} "$src/tools/r16/"
-printf '[workspace]\nmembers = ["crates/sim-ipc-proto","crates/r16-soc","crates/unicorn-worker"]\nresolver = "2"\n[profile.release]\ndebug = 1\n' > "$src/Cargo.toml"
-for crate in sim-ipc-proto r16-soc unicorn-worker; do
+printf '[workspace]\nmembers = ["crates/sim-ipc-proto","crates/r16-soc","crates/cpu-backend","crates/unicorn-worker"]\nresolver = "2"\n[profile.release]\ndebug = 1\n' > "$src/Cargo.toml"
+for crate in sim-ipc-proto r16-soc cpu-backend unicorn-worker; do
   mkdir -p "$src/crates/$crate"
   cp -R crates/"$crate"/{Cargo.toml,LICENSE*,src} "$src/crates/$crate/"
 done

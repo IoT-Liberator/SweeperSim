@@ -11,6 +11,7 @@ name = "unicorn-worker"
 path = "src/main.rs"
 
 [dependencies]
+cpu-backend = { path = "../cpu-backend" }
 sim-ipc-proto = { path = "../sim-ipc-proto" }
 r16-soc = { path = "../r16-soc" }
 

@@ -4,6 +4,7 @@
 //! Guest RAM is not ours: it is the shared-memory region the host mapped,
 //! handed to Unicorn with `uc_mem_map_ptr`, so the host reads it with no copy.
 
+use cpu_backend::{CpuBackend, Limit};
 use r16_soc::arisc::LOW_SIZE;
 use sim_ipc_proto::shm::Mapping;
 use std::ffi::{c_char, c_int, c_void, CStr};
@@ -452,6 +453,56 @@ impl Engine {
     pub fn ram_at(&self, offset: usize, len: usize) -> &[u8] {
         assert!(offset <= self.ram.size && len <= self.ram.size - offset);
         unsafe { slice::from_raw_parts(self.ram.host.add(offset), len) }
+    }
+}
+
+/// Unicorn behind the board's CPU boundary. MMIO reaches the board through
+/// the callbacks of `install_io`, during `run`.
+impl CpuBackend for Engine {
+    type Reg = c_int;
+
+    fn reg(&self, reg: c_int) -> Result<u64, String> {
+        Engine::reg(self, reg).map(u64::from)
+    }
+
+    fn set_reg(&mut self, reg: c_int, value: u64) -> Result<(), String> {
+        let value = u32::try_from(value).map_err(|_| format!("{value:#x} does not fit an AArch32 register"))?;
+        Engine::set_reg(self, reg, value)
+    }
+
+    fn ticks(&self) -> u64 {
+        self.timer().value
+    }
+
+    fn set_ticks(&mut self, ticks: u64) {
+        Engine::set_ticks(self, ticks);
+    }
+
+    fn run(&mut self, limit: Limit) -> Result<(), String> {
+        let Limit::CodeBytes(budget) = limit else {
+            return Err("the emulator runs to a code budget, not to a counter deadline".into());
+        };
+        let pc = Engine::reg(self, PC)?;
+        let thumb = (Engine::reg(self, CPSR)? >> 5) & 1;
+        self.execute(pc | thumb, budget)
+    }
+
+    fn code_left(&self) -> i64 {
+        self.budget_left()
+    }
+
+    /// IRQ entry through the high vector, unless the guest has IRQs masked.
+    fn interrupt(&mut self) -> Result<bool, String> {
+        let cpsr = Engine::reg(self, CPSR)?;
+        if cpsr & 0x80 != 0 {
+            return Ok(false);
+        }
+        let pc = Engine::reg(self, PC)?;
+        Engine::set_reg(self, CPSR, (cpsr & !0x0700_fc3f) | 0x12 | 0x80)?;
+        Engine::set_reg(self, SPSR, cpsr)?;
+        Engine::set_reg(self, LR, pc.wrapping_add(4))?;
+        Engine::set_reg(self, PC, 0xffff_0018)?;
+        Ok(true)
     }
 }
 

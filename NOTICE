@@ -18,6 +18,11 @@ crates/sim-ipc-proto (the shared-memory protocol) and crates/r16-soc (models
 of the Allwinner R16's internal peripherals) are licensed under the MIT
 License or the Apache License 2.0, at your option.
 
+crates/cpu-backend (the boundary between a board and its CPU) is licensed
+under the MIT License or the Apache License 2.0, at your option.
+crates/virt-worker (virtualised guests, a separate program) is licensed under
+the Apache License 2.0; it contains no Unicorn and no GPL code.
+
 crates/unicorn-worker and the shims it loads (tools/r16/) are licensed under
 the GNU General Public License, version 2 only (GPL-2.0-only). The licence
 text is in crates/unicorn-worker/LICENSE.

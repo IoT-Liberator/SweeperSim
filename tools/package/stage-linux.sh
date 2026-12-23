@@ -44,7 +44,7 @@ install -m 644 examples/native-firmware/scenes/room.json "$bin/examples/native-f
 install -m 644 tools/telemetry/telemetry-view.{html,js} "$bin/tools/telemetry/"
 install -m 644 LICENSE NOTICE THIRD-PARTY-NOTICES.txt "$licenses/"
 install -m 644 crates/cortexsim-core/NOTICE "$licenses/cortexsim-core-NOTICE"
-for name in cortexsim-core unicorn-worker sim-ipc-proto r16-soc;do
+for name in cortexsim-core unicorn-worker sim-ipc-proto r16-soc cpu-backend;do
  for f in crates/"$name"/LICENSE*;do install -m 644 "$f" "$licenses/$name-${f##*/}";done
 done
 # Corresponding rebuild inputs for the private worker libraries and process.
@@ -53,8 +53,8 @@ install -m 644 .work/r16/unicorn-2.1.4.tar.gz "$src/.work/r16/"
 install -m 644 tools/build-unicorn-linux.sh "$src/tools/"
 install -m 644 tools/r16/{arm_dispatch.c,quantum.c,timer.rs,unicorn-2.1.4-speed.patch} "$src/tools/r16/"
 install -m 644 Cargo.lock NOTICE "$src/"
-printf '[workspace]\nmembers = ["crates/sim-ipc-proto","crates/r16-soc","crates/unicorn-worker"]\nresolver = "2"\n[profile.release]\ndebug = 1\n' >"$src/Cargo.toml"
-for name in sim-ipc-proto r16-soc unicorn-worker; do
+printf '[workspace]\nmembers = ["crates/sim-ipc-proto","crates/r16-soc","crates/cpu-backend","crates/unicorn-worker"]\nresolver = "2"\n[profile.release]\ndebug = 1\n' >"$src/Cargo.toml"
+for name in sim-ipc-proto r16-soc cpu-backend unicorn-worker; do
  mkdir -p "$src/crates/$name/src"
  install -m 644 crates/"$name"/{Cargo.toml,LICENSE*} "$src/crates/$name/"
  (cd "crates/$name" && find src -type f -name '*.rs' -exec cp --parents '{}' "$src/crates/$name/" \; )

@@ -15,7 +15,7 @@ if (!(Test-Path -LiteralPath $archive)) {
 if ((Get-FileHash $archive).Hash -ne '00567a70e323f749b419cd86bee4f9115beab7ebba32194581c090cbb7c59cff') {
     throw 'Unexpected Unicorn source archive'
 }
-foreach ($name in 'unicorn-worker','sim-ipc-proto','r16-soc') {
+foreach ($name in 'unicorn-worker','sim-ipc-proto','r16-soc','cpu-backend') {
     $from = "$root\crates\$name"
     $to = "$source\crates\$name"
     $null = [IO.Directory]::CreateDirectory("$to\src")
@@ -35,7 +35,7 @@ foreach ($item in 'arm_dispatch.c','windows_shims.c','timer.rs','unicorn-2.1.4-s
     Copy-Item -LiteralPath "$root\tools\r16\$item" -Destination "$source\tools\r16"
 }
 Copy-Item -LiteralPath "$root\Cargo.lock","$root\NOTICE" -Destination $source
-$manifest = (Get-Content "$root\Cargo.toml" -Raw) -replace '(?m)^members = .*','members = ["crates/sim-ipc-proto","crates/r16-soc","crates/unicorn-worker"]'
+$manifest = (Get-Content "$root\Cargo.toml" -Raw) -replace '(?m)^members = .*','members = ["crates/sim-ipc-proto","crates/r16-soc","crates/cpu-backend","crates/unicorn-worker"]'
 $manifest = $manifest -replace '(?m)^\[profile\.dev\.package\.cortexsim-core\]\r?\nopt-level = 2\r?\n?', ''
 [IO.File]::WriteAllText("$source\Cargo.toml",$manifest)
 $homeDir = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }

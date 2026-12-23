@@ -77,6 +77,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpu-backend"
+version = "0.1.0"
+
+[[package]]
 name = "downcast-rs"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -712,10 +716,20 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 name = "unicorn-worker"
 version = "0.1.0"
 dependencies = [
+ "cpu-backend",
  "libloading",
  "r16-soc",
  "sim-ipc-proto",
  "windows-sys",
+]
+
+[[package]]
+name = "virt-worker"
+version = "0.1.0"
+dependencies = [
+ "cpu-backend",
+ "r16-soc",
+ "sim-ipc-proto",
 ]
 
 [[package]]
