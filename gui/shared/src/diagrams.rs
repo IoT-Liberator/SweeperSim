@@ -805,8 +805,21 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
             p.panel(left, top, width, height, Edge);
             p.label(left + 12., top + 8., "Robot map", Text);
             p.label(left + width - 45., top + 8., "SLAM", Muted);
-            p.line((left + 1., top + 31.), (left + width - 2., top + 31.), Grid, 1.);
-            map(p, s, None, (left + 1., top + 32.), width - 2., height - 34., false);
+            p.line(
+                (left + 1., top + 31.),
+                (left + width - 2., top + 31.),
+                Grid,
+                1.,
+            );
+            map(
+                p,
+                s,
+                None,
+                (left + 1., top + 32.),
+                width - 2.,
+                height - 34.,
+                false,
+            );
         }
     }
 }

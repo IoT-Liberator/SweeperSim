@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::IWindowNative;
+use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use std::path::PathBuf;
 use windows::Win32::{
     System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},

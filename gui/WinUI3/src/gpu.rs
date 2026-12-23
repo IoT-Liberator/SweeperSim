@@ -440,7 +440,14 @@ impl Renderer {
             c.OMSetBlendState(&self.blend, None, u32::MAX);
             self.pass(mesh);
             if let Some((joints, mesh)) = robot {
-                c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(joints).cast(), 0, 0);
+                c.UpdateSubresource(
+                    &self.scene,
+                    0,
+                    None,
+                    std::ptr::from_ref(joints).cast(),
+                    0,
+                    0,
+                );
                 self.pass(mesh);
             }
             if let Some(mesh) = &extra {
@@ -485,14 +492,7 @@ impl Renderer {
         if let Some(index) = &mesh.index {
             c.IASetIndexBuffer(index, DXGI_FORMAT_R32_UINT, 0);
             for part in &mesh.groups {
-                c.UpdateSubresource(
-                    &self.group,
-                    0,
-                    None,
-                    std::ptr::from_ref(part).cast(),
-                    0,
-                    0,
-                );
+                c.UpdateSubresource(&self.group, 0, None, std::ptr::from_ref(part).cast(), 0, 0);
                 let image = mesh.textures.get(part.texture as usize).cloned();
                 c.PSSetShaderResources(0, Some(&[image]));
                 c.DrawIndexed(part.count, part.start, 0);
