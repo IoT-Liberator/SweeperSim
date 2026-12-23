@@ -66,7 +66,9 @@ cargo build "${cargo_args[@]}" -p sim-core --bin sweepersim-bench --lib
 # Trusted public examples. SIL libraries and board nodes are separate interfaces.
 cargo build "${cargo_args[@]}" --manifest-path firmware/Cargo.toml --lib \
   -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
-examples=(libsweepersim_fw_s50 libsweepersim_node_s50_ap)
+# The SIL example without a firmware profile, for the robots that are not the S50.
+cargo build "${cargo_args[@]}" -p native-firmware-example
+examples=(libsweepersim_fw_s50 libsweepersim_node_s50_ap libnative_firmware_example)
 if [ -n "$work" ]; then
   # The worker only; Unicorn and its shims are the workspace's.
   cargo build "${cargo_args[@]}" -p unicorn-worker
@@ -96,6 +98,9 @@ xcrun actool gui/SwiftUI/Assets.xcassets --compile "$app/Contents/Resources" --p
 mkdir -p "$app/Contents/Resources/scenes/default"
 install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,furniture.xml} \
   "$app/Contents/Resources/scenes/default/"
+# "Small room (example)" of the session screen.
+mkdir -p "$app/Contents/Resources/scenes/example"
+install -m 644 examples/native-firmware/scenes/room.json "$app/Contents/Resources/scenes/example/"
 # The robot descriptions keep their places under robots/: the default scene
 # names its station as ../../robots/s50/dock.sdf. Left-overs of an older
 # layout in a reused bundle go first. The app draws its own meshes.

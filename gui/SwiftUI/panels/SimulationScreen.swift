@@ -138,7 +138,7 @@ struct ScenePane: View {
     if let plan = ui.plan {
       GeometryReader { proxy in
         let _ = source.attach(run.truth)
-        let _ = source.push(pose, scene: "\(plan.source) \(run.robot.rawValue)")
+        let _ = source.push(pose, scene: "\(plan.source) \(run.robot.value)")
         let at = pose ?? plan.start
         let camera = MapCamera(
           plan: plan, size: proxy.size, pose: at, quarter: lens.quarter, overhead: lens.overhead,
@@ -155,7 +155,7 @@ struct ScenePane: View {
             showRays: ui.showLidar, showHits: ui.showLidar, showTrail: ui.showTrail,
             followsAppearance: true, active: ui.screen == .simulation, source: source,
             softReader: run.physicsReader, lensHeight: (try? ui.robot.get())?.lidar.zM,
-            robotModel: run.robot.model,
+            robotModel: run.robot.drawing,
             robotMap: ui.showRobotMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
             brushes: run.brushes, showMainBrush: ui.showMainBrush, showSideBrush: ui.showSideBrush
           )

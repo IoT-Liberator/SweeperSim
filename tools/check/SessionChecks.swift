@@ -878,83 +878,81 @@ struct SessionChecks {
     let scratch = fm.temporaryDirectory.appendingPathComponent("profile \(UUID().uuidString)")
     try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: scratch) }
-    let run = LinuxRun()
-    run.selectRobot(.s50)
-    let edge = String(repeating: "#", count: 40)
-    let inside = "#" + String(repeating: ".", count: 38) + "#"
-    let scene = "lidar 40 40 0.1 2 2 0 " + edge + String(repeating: inside, count: 38) + edge
-    let ap = scratch.appendingPathComponent("my AP.dylib")
-    let stm = scratch.appendingPathComponent("my MCU.dylib")
-    let nav = scratch.appendingPathComponent("my SIL.dylib")
-    func board() throws -> NativeRuntime.Board {
-      guard case .board(let b) = try run.job(scene: scene, frameworks: scratch, root: "root", firmware: "flash")
-      else { preconditionFailure("wrong launch mode") }
-      return b
-    }
-
-    run.executionMode = .custom
-    run.apChoice = .library(ap)
-    let a = try board()
-    precondition(a.ap == .library(ap) && a.mcu == nil && a.firmware == "flash" && !run.hasLinux)
-    run.apChoice = nil
-    run.mcuChoice = .library(stm)
-    let b = try board()
-    precondition(b.ap == nil && b.root == "root" && b.mcu == .library(stm) && run.hasLinux)
-    run.apChoice = .image(ap)
-    run.navigationLibrary = nav
-    run.mcuLibrary = stm
-    let c = try board()
-    precondition(c.ap == .image(ap) && c.mcu == .library(stm))
-    precondition(run.navigationLibrary == nav && run.mcuLibrary == stm)
-    run.executionMode = .oem
-    let d = try board()
-    precondition(d.ap == nil && d.mcu == nil && d.firmware == "flash" && d.kernel == nil)
-
     // Exercise both public S50 execution modes in independent sessions.
     guard let dir = ProcessInfo.processInfo.environment["SWEEPERSIM_NODE_EXAMPLE_DIR"] else { return }
     let libraries = URL(fileURLWithPath: dir)
+    let edge = String(repeating: "#", count: 40)
+    let inside = "#" + String(repeating: ".", count: 38) + "#"
+    let scene = "lidar 40 40 0.1 2 2 0 " + edge + String(repeating: inside, count: 38) + edge
     let desktop = scratch.appendingPathComponent("gui/SwiftUI")
     try fm.createDirectory(at: desktop, withIntermediateDirectories: true)
     try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
-    let profile = RobotProfile.s50
-    for mode in [RobotExecutionMode.sil, .custom] {
-      let run = LinuxRun()
+    let bundled = BundledImages(firmware: nil, linuxRoot: nil, frameworks: libraries)
+    for board in [false, true] {
+      let run = LinuxRun(bundled: bundled)
       precondition(run.physics.latest == nil && run.scanBeams.isEmpty)
-      run.executionMode = mode
-      run.navigationLibrary = nil
-      run.mcuLibrary = nil
-      if mode == .custom {
-        run.apChoice = .library(libraries.appendingPathComponent("libsweepersim_node_s50_ap.dylib"))
-        run.mcuChoice = .library(libraries.appendingPathComponent(profile.library))
-      }
+      var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: bundled)
+      setup.libraryBoard = board
+      run.apply(setup)
+      let profile = run.robot
       let job: NativeRuntime.Job
-      switch try run.job(scene: scene, frameworks: libraries, root: nil, firmware: nil) {
+      switch try run.setup.job(scene: scene, bundled: bundled) {
       case .plugins(let m, let n, let command, _, let r):
-        precondition(m != nil)
+        precondition(m != nil && !board)
         job = .plugins(mcu: m, navigation: n, sceneCommand: command, seconds: 0.6, robot: r)
-      case .board(var board):
-        board.seconds = 0.7
-        job = .board(board)
+      case .board(var chosen):
+        precondition(board)
+        chosen.seconds = 0.7
+        job = .board(chosen)
       case .bench: preconditionFailure("unexpected bench")
       }
       run.launch(job, library: runtime, recordings: scratch.appendingPathComponent("recordings"))
       precondition(run.running, run.failure ?? run.phase)
       precondition(run.robot == profile)
-      if mode == .sil { run.sendRobotKey("A") }
+      // A running session keeps its own choices.
+      var other = setup
+      other.libraryBoard.toggle()
+      run.apply(other)
+      precondition(run.setup == setup)
+      if !board { run.sendRobotKey("A") }
       while run.running { try await Task.sleep(nanoseconds: 10_000_000) }
       precondition(run.failure == nil && run.phase == "Test finished", run.failure ?? run.phase)
-      if mode == .sil {
+      if !board {
         let upper = 359
         precondition(run.scanBeams.count == upper + 1 && run.scanBeams.last?.bin == upper)
         let missing = run.scanBeams.filter { $0.distance == 0 }
         precondition(missing.allSatisfy { $0.x == $0.ox && $0.y == $0.oy })
         precondition(run.scanBeams.allSatisfy { $0.distance == 0 || $0.distance > 1 })
         precondition(missing.map(\.bin) == Array(99...105) + Array(223...230) + Array(350...355))
-        print("LIDAR_COVER_OK", profile.rawValue, missing.count, run.scanBeams.count)
+        print("LIDAR_COVER_OK", profile.value, missing.count, run.scanBeams.count)
       } else {
         precondition(run.log.contains { $0.contains("UART2 AP_TX=28 MCU_TX=7") })
       }
-      print("PROFILE_DEMO_OK", profile.rawValue, mode.rawValue, run.scanBeams.count)
+      print("PROFILE_DEMO_OK", profile.value, board ? "board" : "sil", run.scanBeams.count)
+    }
+    // Every robot of the list drives on the example without a firmware profile.
+    let anyRobot = libraries.appendingPathComponent(SetupFile.exampleAnyRobot)
+    for robot in RobotChoice.all {
+      let run = LinuxRun(bundled: bundled)
+      var setup = SessionSetup(robot: robot, bundled: bundled)
+      setup[chosen: .mcuLibrary] = anyRobot
+      setup[chosen: .navigationLibrary] = anyRobot
+      run.apply(setup)
+      guard case .plugins(let m, let n, let command, _, let r) =
+        try run.setup.job(scene: scene, bundled: bundled)
+      else { preconditionFailure("not a SIL job") }
+      run.launch(
+        .plugins(mcu: m, navigation: n, sceneCommand: command, seconds: 3, robot: r),
+        library: runtime, recordings: scratch.appendingPathComponent("recordings"))
+      run.sendRobotKey("A")
+      while run.running { try await Task.sleep(nanoseconds: 10_000_000) }
+      precondition(run.failure == nil && run.phase == "Test finished", run.failure ?? run.phase)
+      let moved = run.livePose.map { hypot($0.x - 2, $0.y - 2) } ?? 0
+      let hits = run.scanBeams.filter { $0.distance > 0 }.count
+      print(String(
+        format: "ROBOT_DEMO %@ moved %.3f m, rays %d, beams %d, hits %d, scanner %@", robot.value, moved,
+        run.livePose?.rays ?? 0, run.scanBeams.count, hits, String(describing: run.scanner)))
+      precondition(moved > 0.05, "\(robot.value) does not drive")
     }
   }
 
@@ -994,6 +992,7 @@ struct SessionChecks {
     if args.count >= 2 { try checkTruth(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkSoftSkin(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkScenes(runtime: URL(fileURLWithPath: args[1])) }
+    try checkSessionSetup()
     if let viewLibrary { try await checkProcessorSelection(runtime: viewLibrary) }
     // With the runtime library alone, only the checks that need no firmware.
     guard args.count >= 3 else { return }

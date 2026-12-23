@@ -18,6 +18,7 @@ enum Strings {
   static let linux = String(localized: "Linux")
   static let rapier = String(localized: "Rapier")
   static let chooseRobot = String(localized: "Choose robot")
+  static let sessionSettings = String(localized: "Session settings")
 
   /// The analyzer's and the status bar's name for the two domains.
   static let linuxGroup = String(localized: "LINUX · R16")

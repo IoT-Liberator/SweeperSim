@@ -53,7 +53,8 @@ struct SweeperSimApp: App {
     Window("S50 MCU bench", id: "bench") {
       BenchScreen(s: ui.session)
         .frame(minWidth: 1080, minHeight: 705)
-        .onDisappear { shutDown() }
+        // Opened from the session screen, closing it ends the bench alone.
+        .onDisappear { if benchLayout { shutDown() } else { ui.session.closeBench() } }
         .onReceive(
           NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
         ) { _ in shutDown() }

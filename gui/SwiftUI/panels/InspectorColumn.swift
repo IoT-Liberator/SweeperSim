@@ -30,7 +30,7 @@ struct InspectorColumn: View {
       drdy: run.traceGaps.isEmpty ? run.mcuRecording.count(.drdy) : 0)
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
-        if run.robot == .s50 { RobotTwinSection(robot: ui.robot, readings: readings) }
+        if run.robot.isS50 { RobotTwinSection(robot: ui.robot, readings: readings) }
         PhysicalButtons(ui: ui, run: run)
         Telemetry(tiles: readings.tiles)
       }
@@ -45,7 +45,7 @@ struct PhysicalButtons: View {
 
   private var enabled: Bool { run.running && !run.paused }
   private var buttons: [RobotDescription.PhysicalButton] {
-    if run.robot == .s50 { return (try? ui.robot.get().physicalButtons) ?? [] }
+    if run.robot.isS50 { return (try? ui.robot.get().physicalButtons) ?? [] }
     // The SIL keys are logical inputs. No S50 switch or pin mapping applies.
     return [("A", "Start"), ("B", "Dock"), ("C", "Spot")].map {
       .init(id: $0.0, label: $0.1, key: $0.0, domain: "sil")

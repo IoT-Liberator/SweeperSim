@@ -26,7 +26,7 @@ struct DockView: View {
         if compact {
           VStack(spacing: 0) {
             Picker("Dock", selection: $tab) {
-              ForEach(Tab.allCases.filter { $0 != .mcu || run.robot == .s50 }) { t in Text(t.title(run)).tag(t) }
+              ForEach(Tab.allCases) { t in Text(t.title(run)).tag(t) }
             }
             .pickerStyle(.segmented).labelsHidden().padding(6)
             switch tab {
@@ -40,10 +40,8 @@ struct DockView: View {
           HStack(spacing: 0) {
             LinuxConsolePanel(run: run).frame(width: console)
             Divider()
-            if run.robot == .s50 {
-              McuConsolePanel(run: run).frame(width: console)
-              Divider()
-            }
+            McuConsolePanel(run: run).frame(width: console)
+            Divider()
             AnalyzerPanel(ui: ui, run: run, state: ui.analyzer)
           }
         }

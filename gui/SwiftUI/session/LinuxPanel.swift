@@ -1,105 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
-
-enum RobotExecutionMode: String, CaseIterable, Identifiable {
-  case oem, custom, sil
-  var id: String { rawValue }
-  var title: String {
-    switch self {
-    case .oem: "Built-in OEM"
-    case .custom: "Custom"
-    case .sil: "SIL"
-    }
-  }
-}
-
-/// Simulation profiles. The mechanical preview has its own wider catalog.
-/// These are SDF identifiers, never CPU role or processor ABI numbers.
-enum RobotProfile: String, CaseIterable {
-  case s50 = "roborock_s50"
-  var title: String { Strings.robotName }
-  var model: MechanicsModel { .s50 }
-  var library: String { "libsweepersim_fw_s50.dylib" }
-}
-
-struct RobotImageFields: View {
-  @ObservedObject var run: LinuxRun
-  private func choose(_ title: String, library: Bool, use: (URL) -> Void) {
-    let panel = NSOpenPanel()
-    panel.title = title
-    panel.allowsMultipleSelection = false
-    panel.canChooseFiles = true
-    panel.canChooseDirectories = false
-    if library, let type = UTType(filenameExtension: "dylib") { panel.allowedContentTypes = [type] }
-    if panel.runModal() == .OK, let url = panel.url, !run.running {
-      use(url)
-    }
-  }
-
-  /// The menu makes the ABI explicit. A file may export more than one.
-  private func processor(_ ap: Bool, slot: Binding<NativeRuntime.Processor?>) -> some View {
-    let processor = ap ? "R16" : "STM32F103"
-    let image = ap ? "Linux kernel" : "MCU firmware"
-    let demo = ap ? "libsweepersim_node_s50_ap.dylib" : RobotProfile.s50.library
-    return Group {
-      Menu("Choose \(processor)…") {
-        Button("Built-in OEM") { slot.wrappedValue = nil }
-        Button("Choose \(image)…") {
-          choose(image, library: false) { slot.wrappedValue = .image($0) }
-        }
-        Button("Choose processor library…") {
-          choose("Choose \(processor) library", library: true) { slot.wrappedValue = .library($0) }
-        }
-        if let file = run.example(demo) {
-          Button("Rust demo · MMIO") { slot.wrappedValue = .library(file) }
-        }
-      }.fixedSize()
-      if let selected = slot.wrappedValue {
-        Text("\(selected.local ? "MMIO" : image) · \(selected.file.path)").lineLimit(1).truncationMode(.middle)
-      } else {
-        Text("Built-in OEM · \(image)")
-      }
-    }
-  }
-
-  private func sil(_ navigation: Bool) -> some View {
-    let name = navigation ? "Navigation" : "MCU"
-    let selection = navigation ? run.navigationLibrary : run.mcuLibrary
-    return Group {
-      HStack {
-        Button("Choose \(name) Library…") {
-          choose("Choose \(name) Library", library: true) { url in
-            if navigation { run.navigationLibrary = url } else { run.mcuLibrary = url }
-          }
-        }
-        if selection != nil {
-          Button("Clear") {
-            if navigation { run.navigationLibrary = nil } else { run.mcuLibrary = nil }
-          }
-        }
-      }
-      Text(selection?.path ?? (run.example(run.robot.library) == nil ? "No library selected" : "Rust demo · \(run.robot.library)"))
-        .lineLimit(1).truncationMode(.middle)
-    }
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      switch run.executionMode {
-      case .oem:
-        Text("The OEM images from the app bundle are used.")
-      case .custom:
-        processor(true, slot: $run.apChoice)
-        processor(false, slot: $run.mcuChoice)
-      case .sil:
-        sil(true)
-        if run.robot == .s50 { sil(false) }
-      }
-    }
-  }
-}
 
 enum LinuxProfile: String, CaseIterable {
   case services, boot, isolated, explore
@@ -522,53 +423,32 @@ final class LinuxOutput: @unchecked Sendable {
 
 @MainActor
 final class LinuxRun: ObservableObject {
-  @Published private(set) var robot: RobotProfile = .s50
-  @Published private var s50Mode: RobotExecutionMode = Bundle.main.object(forInfoDictionaryKey: "FirmwareReference") == nil || Bundle.main.object(forInfoDictionaryKey: "AllwinnerR16LinuxRoot") == nil ? .sil : .oem
-  @Published var apChoice: NativeRuntime.Processor?
-  @Published var mcuChoice: NativeRuntime.Processor?
-  @Published private var navigation = [RobotProfile: URL]()
-  @Published var mcuLibrary: URL?
-  private var startupChoice: String?
-  var executionMode: RobotExecutionMode {
-    get { robot == .s50 ? s50Mode : .sil }
-    set { if robot == .s50 && !running { s50Mode = newValue } }
-  }
-  var navigationLibrary: URL? {
-    get { navigation[robot] }
-    set { navigation[robot] = newValue }
-  }
-  var hasBoard: Bool { robot == .s50 && executionMode != .sil }
-  var hasLinux: Bool { hasBoard && !(executionMode == .custom && apChoice?.local == true) }
-  var localMCU: Bool { executionMode == .custom && mcuChoice?.local == true }
+  /// The robot and its processors, as the session screen left them.
+  @Published private(set) var setup: SessionSetup
+  let bundled: BundledImages
+  var robot: RobotChoice { setup.robot }
+  var hasBoard: Bool { !setup.usesSIL }
+  var hasLinux: Bool { hasBoard && setup.effectiveAP != .library }
+  var localMCU: Bool { hasBoard && setup.effectiveMCU == .library }
   var mcuFile: String? {
-    if executionMode == .custom, let mcuChoice { return mcuChoice.file.lastPathComponent }
     guard hasBoard else { return nil }
-    return (Bundle.main.object(forInfoDictionaryKey: "FirmwareReference") as? String).map { URL(fileURLWithPath: $0).lastPathComponent }
+    return setup.file(localMCU ? .mcuLibrary : .flash, bundled)?.lastPathComponent
   }
-  var modelName: String {
-    if let startupChoice { return startupChoice }
-    return robot.rawValue
-  }
+  var modelName: String { robot.value }
   var modelURL: URL? {
     Bundle.main.resourceURL.flatMap {
       ComparisonScan.modelURL(arguments: ["--robot", modelName], environment: nil,
         robots: $0.appendingPathComponent("robots"))
     }
   }
-  func selectRobot(_ next: RobotProfile) {
-    guard !running, robot != next else { return }
-    clear()
-    robot = next
-    brushes.controls = modelURL.flatMap { try? BrushControls(url: $0) }
+  /// Take the choices for the next session. A running one keeps its own.
+  func apply(_ next: SessionSetup) {
+    guard !running, setup != next else { return }
+    let robotChanged = robot != next.robot
+    if robotChanged { clear() }
+    setup = next
+    if robotChanged { brushes.controls = modelURL.flatMap { try? BrushControls(url: $0) } }
   }
-  func example(_ name: String, in frameworks: URL? = Bundle.main.privateFrameworksURL) -> URL? {
-    guard let file = frameworks?.appendingPathComponent(name),
-      FileManager.default.isReadableFile(atPath: file.path) else { return nil }
-    return file
-  }
-  /// The robot's "Map saving" for the next emulated run, as the phone app's
-  /// setting would leave it on the data partition. Off unless the owner asks.
-  @Published var mapSaving = false
   @Published var profile = LinuxProfile.services
   @Published var continuous = false
   @Published private(set) var log = [String]()
@@ -624,11 +504,13 @@ final class LinuxRun: ObservableObject {
   private var mcuNow: UInt64 { max(physics.latest?.ticks ?? 0, mcuRecording.all.last?.tick ?? 0) }
   /// The traced transfers of this run, newest two million at most.
   private(set) var mcuRecording: Recording
-  init(trace: TraceLibrary? = TraceLibrary.bundled) {
+  init(trace: TraceLibrary? = TraceLibrary.bundled, bundled: BundledImages = BundledImages(bundle: .main)) {
     mcuRecording = LinuxRun.emptyRecording(trace)
+    self.bundled = bundled
     let process = ProcessInfo.processInfo
-    startupChoice = ComparisonScan.modelChoice(arguments: process.arguments, environment: process.environment["SWEEPERSIM_ROBOT"])
-
+    let choice = ComparisonScan.modelChoice(
+      arguments: process.arguments, environment: process.environment["SWEEPERSIM_ROBOT"])
+    setup = SessionSetup(robot: .resolve(choice), bundled: bundled)
   }
   /// Transfers received so far; changes whenever `mcuRecording` grew.
   @Published private(set) var mcuTransfers = 0
@@ -709,41 +591,17 @@ final class LinuxRun: ObservableObject {
   }
 
   /// Describe the selected run: the scene chosen in the app (see
-  /// `SceneLibrary`), as the engine reads it, and the images the app bundle
-  /// recorded at build time.
-  private func job(_ meta: Bundle, frameworks: URL) throws -> NativeRuntime.Job {
+  /// `SceneLibrary`), as the engine reads it, and the chosen processors. The
+  /// bench's Linux console runs the board with the Linux processor emulated.
+  private func job(frameworks: URL) throws -> NativeRuntime.Job {
     guard let sceneFile = SceneLibrary.shared.current else {
       throw SetupError(errorDescription: "No scene is configured. Choose one with File ▸ Open Scene….")
     }
     let scene = try NativeRuntime.sceneCommand(
       library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"), scene: sceneFile)
-    return try job(
-      scene: scene, frameworks: frameworks,
-      root: meta.object(forInfoDictionaryKey: "AllwinnerR16LinuxRoot") as? String,
-      firmware: meta.object(forInfoDictionaryKey: "FirmwareReference") as? String)
-  }
-
-  func job(scene: String, frameworks: URL, root: String?, firmware: String?) throws -> NativeRuntime.Job {
-    switch executionMode {
-    case .oem, .custom:
-      let ap = executionMode == .custom ? apChoice : nil
-      let mcu = executionMode == .custom ? mcuChoice : nil
-      guard ap?.local == true || root?.isEmpty == false,
-        mcu != nil || firmware?.isEmpty == false
-      else { throw SetupError(errorDescription: "The selected board requires an OEM image path missing from the app bundle.") }
-      return .board(NativeRuntime.Board(
-        root: root ?? "", kernel: nil, firmware: firmware ?? "", sceneCommand: scene,
-        unicornLibrary: frameworks.appendingPathComponent("libunicorn.2.dylib").path,
-        shimDirectory: frameworks.path, ap: ap, mcu: mcu, robot: modelName,
-        mapSaving: mapSaving && hasLinux))
-    case .sil:
-      let demo = example(robot.library, in: frameworks)
-      let mcu = robot == .s50 ? (mcuLibrary ?? demo) : nil
-      guard let nav = navigationLibrary ?? demo, nav.isFileURL,
-        robot != .s50 || mcu?.isFileURL == true
-      else { throw SetupError(errorDescription: "Choose a navigation library and, for the S50, an MCU library.") }
-      return .plugins(mcu: mcu?.path, navigation: nav.path, sceneCommand: scene, seconds: 0, robot: modelName)
-    }
+    var choices = setup
+    if choices.isBench { choices.choose(ap: .emulated) }
+    return try choices.job(scene: scene, bundled: bundled)
   }
 
   func start() {
@@ -757,7 +615,7 @@ final class LinuxRun: ObservableObject {
     do {
       let recordings = try Recordings.directory()
       launch(
-        try job(meta, frameworks: frameworks),
+        try job(frameworks: frameworks),
         library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"),
         recordings: recordings)
     } catch {

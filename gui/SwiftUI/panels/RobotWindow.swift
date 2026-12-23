@@ -47,6 +47,8 @@ struct RobotWindow: View {
   @ObservedObject var ui: RobotUI
   @ObservedObject var run: LinuxRun
   @ObservedObject var analyzer: AnalyzerState
+  @Environment(\.openWindow) private var openWindow
+  @Environment(\.dismissWindow) private var dismissWindow
 
   init(ui: RobotUI) {
     self.ui = ui
@@ -91,7 +93,9 @@ struct RobotWindow: View {
     // After the inspector, so that the minimum counts the inspector as well:
     // the window never needs to be wider than 1100 points.
     .frame(minWidth: 1100, minHeight: 700)
-    .sheet(isPresented: $ui.showSettings) { RobotSettingsSheet(run: run) }
+    .sheet(isPresented: $ui.showSettings) { SessionSetupSheet(ui: ui, run: run, scenes: ui.scenes) }
+    .onChange(of: ui.benchOpenRequests) { openWindow(id: "bench") }
+    .onChange(of: ui.benchCloseRequests) { dismissWindow(id: "bench") }
     // The engine's reason when it refuses or ends a run (a start inside an
     // obstacle of the scene's mesh, a scene file it cannot read).
     .alert(
@@ -122,7 +126,6 @@ struct RobotWindow: View {
 
 private enum L {
   static let robot = String(localized: "Robot")
-  static let imageAndFirmware = String(localized: "Image and Firmware…")
   static let runFailed = String(localized: "The simulation stopped")
   static let ok = String(localized: "OK")
 }
@@ -146,22 +149,19 @@ struct RobotToolbar: ToolbarContent {
 
   var body: some ToolbarContent {
     ToolbarItem(placement: .navigation) {
-      // The standard title is removed. Attach its menu to the visible title.
-      Menu {
-        Picker(L.robot, selection: Binding(get: { run.robot }, set: run.selectRobot)) {
-          ForEach(RobotProfile.allCases, id: \.self) { robot in Text(robot.title).tag(robot) }
-        }
-        .pickerStyle(.inline).disabled(run.running)
-        Divider()
-        Button(L.imageAndFirmware) { ui.showSettings = true }
+      // The standard title is removed. The visible title opens the session screen.
+      Button {
+        ui.showSettings = true
       } label: {
         VStack(alignment: .leading, spacing: 0) {
           Text(run.robot.title).font(.headline)
           Text(Strings.sceneStatus(ui.plan?.name, run.phase)).font(.caption).foregroundStyle(.secondary)
         }
       }
-      .menuStyle(.borderlessButton).menuIndicator(.hidden)
+      .buttonStyle(.borderless)
+      .help(Strings.sessionSettings)
       .accessibilityLabel(Text("\(L.robot) · \(run.robot.title)"))
+      .accessibilityHint(Text(Strings.sessionSettings))
     }
     .sharedBackgroundVisibility(.hidden)
 
@@ -265,7 +265,7 @@ struct SyncChip: View {
   var body: some View {
     HStack(spacing: 8) {
       element(Strings.rapier, nil)
-      if run.robot == .s50 { element(Strings.mcu, verdict) }
+      element(Strings.mcu, verdict)
       element(run.hasLinux ? Strings.linux : "AP", verdict)
       if verdict == .lagging { Text(String(localized: "Out of sync")).foregroundStyle(Theme.danger) }
       if run.running {
