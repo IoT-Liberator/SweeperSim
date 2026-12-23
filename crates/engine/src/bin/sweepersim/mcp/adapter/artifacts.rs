@@ -37,7 +37,7 @@ impl Adapter {
         if let Some(exe) = std::env::current_exe().ok().and_then(|e| e.parent().map(path_text)) {
             list.push((exe, "<server>"));
         }
-        if let Ok(home) = std::env::var("HOME") {
+        if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
             list.push((home, "<home>"));
         }
         Scrub(list)

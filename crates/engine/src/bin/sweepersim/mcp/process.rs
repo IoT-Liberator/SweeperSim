@@ -21,10 +21,12 @@ impl Scrub {
     pub fn known(&self, text: &str) -> String {
         // An absolute panic location is a path of the machine that built the
         // code (it may hold spaces): keep the file's name only.
-        if let Some(at) = text.find("panicked at /") {
-            let (head, location) = text.split_at(at + "panicked at ".len());
-            let name = location.rsplit('/').next().unwrap_or("");
-            return format!("{}<path>/{name}", self.replace(head));
+        if let Some((head, location)) = text.split_once("panicked at ") {
+            if rooted(location) {
+                let (path, rest) = location.split_at(location.find('\n').unwrap_or(location.len()));
+                let name = path.rsplit(['/', '\\']).next().unwrap_or("");
+                return format!("{}panicked at <path>/{name}{}", self.replace(head), self.replace(rest));
+            }
         }
         self.replace(text)
     }
@@ -32,8 +34,13 @@ impl Scrub {
     fn replace(&self, text: &str) -> String {
         let mut out = text.to_owned();
         for (from, to) in &self.0 {
-            if from.len() > 1 {
-                out = out.replace(from.as_str(), to);
+            // Windows resolves a path to its `\\?\` form and also accepts
+            // forward slashes; a message may hold either.
+            let plain = from.strip_prefix(r"\\?\").unwrap_or(from);
+            for spelling in [from.as_str(), plain, &plain.replace('\\', "/")] {
+                if spelling.len() > 1 {
+                    out = out.replace(spelling, to);
+                }
             }
         }
         out
@@ -48,26 +55,38 @@ impl Scrub {
             text = format!("{}the dynamic loader rejected the file: {reason}", &text[..at]);
         }
         let mut out = String::new();
-        let mut rest = text.as_str();
-        while let Some(at) = rest.find('/') {
-            let starts = rest[..at].chars().last().is_none_or(|c| c.is_whitespace() || "'\"(=:`".contains(c));
-            let end = rest[at..].find(|c: char| c.is_whitespace() || "'\"),`".contains(c)).map_or(rest.len(), |n| at + n);
-            let token = &rest[at..end];
-            out.push_str(&rest[..at]);
-            if starts && token.matches('/').count() > 1 {
-                out.push_str("<path>");
-                if token.ends_with(':') {
-                    out.push(':');
+        let (mut done, mut before) = (0, None);
+        for (at, c) in text.char_indices() {
+            if at >= done {
+                if before.is_none_or(|b: char| b.is_whitespace() || "'\"(=:`".contains(b)) {
+                    let rest = &text[at..];
+                    let end = rest.find(|c: char| c.is_whitespace() || "'\"),`".contains(c));
+                    let token = &rest[..end.unwrap_or(rest.len())];
+                    // A lone `/name` is a device or a unit, not a file of this computer.
+                    if rooted(token) && (!token.starts_with('/') || token.matches('/').count() > 1) {
+                        out.push_str("<path>");
+                        if token.ends_with(':') {
+                            out.push(':');
+                        }
+                        done = at + token.len();
+                    }
                 }
-            } else {
-                out.push_str(token);
+                if at >= done {
+                    out.push(c);
+                }
             }
-            rest = &rest[end..];
+            before = Some(c);
         }
-        out.push_str(rest);
         out.truncate(floor(&out, 2000));
         out
     }
+}
+
+/// Whether `text` starts like an absolute path: `/`, a drive, or a share.
+fn rooted(text: &str) -> bool {
+    let drive = matches!(text.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+    let share = text.strip_prefix(r"\\").is_some_and(|share| share.contains('\\'));
+    text.starts_with('/') || drive || share
 }
 
 fn floor(s: &str, mut n: usize) -> usize {
@@ -296,4 +315,37 @@ impl Drop for Process {
 
 pub fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_of_this_computer_does_not_reach_a_client() {
+        let scrub = Scrub::default();
+        for (said, told) in [
+            ("cannot read /home/a/fw.so: gone", "cannot read <path>: gone"),
+            (r"cannot read C:\Users\a\fw.dll: gone", "cannot read <path>: gone"),
+            ("cannot read c:/Users/a/fw.dll", "cannot read <path>"),
+            (r"open '\\server\share\fw.dll'", "open '<path>'"),
+            (r"open (\\?\D:\a\fw.dll)", "open (<path>)"),
+            (r"file=C:\a/b\fw.rs:12:5:", "file=<path>:"),
+            // Not paths.
+            ("1 m/s at /dev, a\\b, e:g, see sweepersim:x", "1 m/s at /dev, a\\b, e:g, see sweepersim:x"),
+        ] {
+            assert_eq!(scrub.error(said), told);
+        }
+        for location in ["/home/a b/src/fw.rs", r"C:\a b\src/fw.rs", r"\\?\C:\a\fw.rs"] {
+            assert_eq!(
+                scrub.known(&format!("panicked at {location}:7:3:\nplanned / panic")),
+                "panicked at <path>/fw.rs:7:3:\nplanned / panic"
+            );
+        }
+        // A known directory, however the firmware or the system spells it.
+        let scrub = Scrub(vec![(r"\\?\C:\work dir".into(), "<workspace>")]);
+        for said in [r"\\?\C:\work dir", r"C:\work dir", "C:/work dir"] {
+            assert_eq!(scrub.known(&format!("{said}: full")), "<workspace>: full");
+        }
+    }
 }
