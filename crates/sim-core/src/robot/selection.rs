@@ -115,9 +115,9 @@ pub fn resolve(args: &[OsString], env: Option<&OsStr>) -> Result<Selected, Strin
     }
 }
 
-/// What a caller that names no robot gets: the first of the registry.
+/// What a caller that names no robot gets.
 pub(crate) fn default_id() -> &'static str {
-    BUILT_IN_IDS[0]
+    sweepersim_robots::default_robot().name
 }
 
 pub(crate) fn first() -> Result<std::sync::Arc<Robot>, String> {

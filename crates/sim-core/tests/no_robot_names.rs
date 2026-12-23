@@ -9,7 +9,7 @@ use std::{fs, path::Path};
 /// The places that name the default robot, the first of the list, for a
 /// caller that names none: one in the engine, one in the Mac app.
 const ALLOWED: [(&str, &str); 2] = [
-    ("robot/selection.rs", "BUILT_IN_IDS[0]"),
+    ("robots/src/lib.rs", "&ROBOTS[0]"),
     ("mechanics/MechanicsModel.swift", "RobotRecord.all[0]"),
 ];
 /// The Mac's hand-written drawings, one for each built-in robot, until the

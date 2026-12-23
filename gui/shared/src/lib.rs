@@ -113,7 +113,7 @@ pub struct Settings {
     pub power: bool,
     #[serde(skip)]
     pub start_at: Option<f64>,
-    /// What `--robot` takes; empty means the first of the registry.
+    /// What `--robot` takes; empty means the default robot.
     pub robot: String,
 }
 /// The houses that ship with the simulator.
@@ -127,7 +127,7 @@ impl Settings {
     /// What the engine is given for the chosen robot.
     pub fn robot_value(&self) -> &str {
         if self.robot.is_empty() {
-            assets::ROBOTS[0].name
+            sweepersim_robots::default_robot().name
         } else {
             &self.robot
         }

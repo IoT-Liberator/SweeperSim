@@ -28,6 +28,12 @@ pub struct Entry {
 
 include!(concat!(env!("OUT_DIR"), "/robots.rs"));
 
+/// The robot a user gets who chooses none: the first line of
+/// `robots/registry.tsv`.
+pub fn default_robot() -> &'static Entry {
+    &ROBOTS[0]
+}
+
 /// The robot with this id.
 pub fn by_id(id: u32) -> Option<&'static Entry> {
     ROBOTS.iter().find(|r| r.id == id)
