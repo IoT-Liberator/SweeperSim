@@ -27,6 +27,9 @@ impl Settings {
         }
     }
     pub fn check(&self) -> Result<()> {
+        if self.robot_index() != 0 && (self.board() || self.bench()) {
+            return Err("Emulated processors are available for the Roborock S50 only".into());
+        }
         if self.board() {
             self.validate_board()?;
         }

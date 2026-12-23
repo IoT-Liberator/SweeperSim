@@ -45,6 +45,8 @@ struct Screen {
     bus: usize,
     lanes: Vec<sweepersim_desktop::desktop::Lane>,
     setup_mode: std::cell::Cell<Option<usize>>,
+    /// The house and processor choices last seen on the settings page.
+    setup_choices: std::cell::Cell<[usize; 3]>,
     chart: bool,
     history: u64,
     floor: sweepersim_desktop::desktop::Floor,
@@ -488,7 +490,7 @@ impl Screen {
                     }
                     self.arrange(false, false)?;
                     self.click("Settings")?;
-                    self.click("LoadPreset")?;
+                    self.click("Example")?;
                     if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Setup")?
                         .Visibility()?
                         != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible
@@ -681,7 +683,7 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
     for name in [
         "Settings",
         "Cancel",
-        "LoadPreset",
+        "LoadBoard",
         "Back",
         "Keep",
         "RemovePreset",
@@ -816,6 +818,7 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         bus: 2,
         lanes: Vec::new(),
         setup_mode: std::cell::Cell::new(None),
+        setup_choices: Default::default(),
         chart: false,
         history: u64::MAX,
         floor: Default::default(),

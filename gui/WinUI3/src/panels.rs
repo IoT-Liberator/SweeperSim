@@ -21,7 +21,7 @@ impl Screen {
     pub fn domains(&self) -> Result<(bool, bool)> {
         Ok((self.checked("McuDomain")?, self.checked("LinuxDomain")?))
     }
-    fn block(&self, key: &str, text: &str) -> Result<()> {
+    pub fn block(&self, key: &str, text: &str) -> Result<()> {
         let target = get::<TextBlock>(&self.root, key)?;
         let v = HSTRING::from(text);
         if target.Text()? != v {

@@ -278,27 +278,31 @@
     </Grid>
     <ScrollViewer Grid.Row="1" x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
       <StackPanel MaxWidth="784" Padding="24,0,24,16" Spacing="12">
-       <Grid Padding="16,12" ColumnSpacing="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <ComboBox x:Name="Preset" Header="Load a preset" HorizontalAlignment="Stretch" SelectedIndex="0">
-          <ComboBoxItem Content="S50 · Default map"/><ComboBoxItem Content="Saved board paths"/>
-        </ComboBox>
-        <Button Grid.Column="1" x:Name="LoadPreset" VerticalAlignment="Bottom" MinWidth="96" Content="Load"/>
-       </Grid>
        <StackPanel Padding="16" Spacing="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-        <TextBlock Text="Simulation mode" FontWeight="SemiBold"/>
-        <ComboBox x:Name="RunMode" AutomationProperties.Name="Session mode" SelectedIndex="0" HorizontalAlignment="Stretch">
-          <ComboBoxItem Content="S50 · native MCU + navigation"/><ComboBoxItem Content="STM32 + R16 board"/><ComboBoxItem Content="STM32 bench"/>
+        <TextBlock Text="1 · House" FontWeight="SemiBold"/>
+        <ComboBox x:Name="House" AutomationProperties.Name="House" HorizontalAlignment="Stretch" SelectedIndex="0">
+          <ComboBoxItem Content="Default House"/><ComboBoxItem Content="Small room (example)"/><ComboBoxItem Content="Other scene file"/>
         </ComboBox>
-        <TextBlock Text="Inputs" Margin="0,10,0,0" FontWeight="SemiBold"/>
  <Grid x:Name="SceneRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="Scene file" x:Name="ScenePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickScene" Content="Browse…"/></Grid>
+          <TextBox AutomationProperties.Name="Scene file" x:Name="ScenePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickScene" Content="Browse…"/></Grid>
+        <TextBlock Text="2 · Robot" Margin="0,10,0,0" FontWeight="SemiBold"/>
+        <ComboBox x:Name="Robot" AutomationProperties.Name="Robot model" HorizontalAlignment="Stretch" SelectedIndex="0">
+          <ComboBoxItem Content="Roborock S50"/><ComboBoxItem Content="Roborock S6 Pure"/><ComboBoxItem Content="Xiaomi Mijia G1 (MJSTG1)"/>
+        </ComboBox>
+        <TextBlock Text="3 · Processors" Margin="0,10,0,0" FontWeight="SemiBold"/>
+        <TextBlock x:Name="ProcessorNote" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        <ComboBox x:Name="McuKind" Header="MCU · STM32F103 (Cortex-M3)" HorizontalAlignment="Stretch" SelectedIndex="0">
+          <ComboBoxItem Content="Native library"/><ComboBoxItem x:Name="McuEmulated" Content="Emulated Cortex-M3, from a flash image"/>
+        </ComboBox>
         <Grid x:Name="McuRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="MCU library" x:Name="McuPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickMcu" Content="Browse…"/></Grid>
-        <Grid x:Name="NavRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="Navigation library" x:Name="NavPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickNav" Content="Browse…"/></Grid>
+          <TextBox Header="MCU library (.dll)" x:Name="McuPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickMcu" Content="Browse…"/></Grid>
         <Grid x:Name="FlashRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="STM32 image" x:Name="FlashPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickFlash" Content="Browse…"/></Grid>
+          <TextBox Header="STM32 flash image" x:Name="FlashPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickFlash" Content="Browse…"/></Grid>
+        <ComboBox x:Name="ApKind" Header="Linux processor · Allwinner R16 (Cortex-A7)" Margin="0,6,0,0" HorizontalAlignment="Stretch" SelectedIndex="0">
+          <ComboBoxItem Content="Native navigation library"/><ComboBoxItem x:Name="ApEmulated" Content="Emulated Cortex-A7, from a Linux boot directory"/><ComboBoxItem x:Name="ApNone" Content="Not simulated (MCU bench)"/>
+        </ComboBox>
+        <Grid x:Name="NavRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBox Header="Navigation library (.dll)" x:Name="NavPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickNav" Content="Browse…"/></Grid>
         <Grid x:Name="BootRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBox Header="Linux boot directory" x:Name="BootPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickBoot" Content="Browse…"/></Grid>
         <Grid x:Name="KernelRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -320,7 +324,7 @@
          <TextBlock Text="Saved board paths" FontWeight="SemiBold"/>
          <TextBlock Text="Removing the preset keeps your files on disk." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
         </StackPanel>
-        <Button x:Name="Forget" Grid.Column="1" Content="Remove preset…"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Button x:Name="LoadBoard" Content="Load"/><Button x:Name="Forget" Content="Remove preset…"/></StackPanel>
        </Grid>
        <StackPanel x:Name="ConfirmRemoval" Visibility="Collapsed" Padding="16" Spacing="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
         <TextBlock Text="Remove the saved paths from this account?" TextWrapping="Wrap"/>
