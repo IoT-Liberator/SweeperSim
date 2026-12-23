@@ -194,10 +194,12 @@ impl Shared {
         }
         let at = report.clock.committed;
         status.last_stop = Some(report);
-        drop(status);
+        // Written before the state can be read, or a reader that sees it and
+        // drains the events misses this one. Lock order: status, store.
         if changed {
             self.emit(at, timing, None, Event::State(state));
         }
+        drop(status);
         self.changed.notify_all();
     }
 
@@ -360,6 +362,11 @@ impl Handle {
 
     pub(crate) fn id(&self) -> SessionId {
         self.id
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shared(&self) -> &Arc<Shared> {
+        &self.shared
     }
 
     fn inspect(

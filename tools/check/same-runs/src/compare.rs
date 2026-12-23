@@ -5,8 +5,7 @@ use std::{fs, path::Path};
 
 /// The status lines that carry host times beside what must be the same.
 const STATUS: [&str; 3] = ["CPU ", "IPC ", "SYNC "];
-/// With the event counts, which the race below changes by one.
-const HOST: [&str; 9] = [
+const HOST: [&str; 8] = [
     "wall",
     "host",
     "worker",
@@ -15,7 +14,6 @@ const HOST: [&str; 9] = [
     "pace_wait",
     "real_time_ratio",
     "_busy",
-    "\"events",
 ];
 
 fn whole(run: &Run, ext: &str, bytes: &[u8]) -> bool {
@@ -38,9 +36,8 @@ fn kept(ext: &str, line: &[u8]) -> Option<Vec<u8>> {
     if ext == "err" {
         return (!starts("sweepersim:")).then(|| line.to_vec());
     }
-    // Board text prints the first two by wall clock. Whether the last state
-    // event reaches `sweepersim run` before it ends is a race in the engine.
-    if starts("CORE ") || starts("CLOCK ") || has(r#""type":"state","state":"stopped""#) {
+    // Board text prints these by wall clock.
+    if starts("CORE ") || starts("CLOCK ") {
         return None;
     }
     let mut line = line.to_vec();

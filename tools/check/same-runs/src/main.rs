@@ -162,13 +162,6 @@ mod tests {
         let file = |dir: &Scratch| dir.0.join(format!("{}.out", run.name));
         let good = fs::read_to_string(file(&b)).unwrap();
         assert_eq!(compare(&run, &a.0, &b.0), Ok(None));
-        // The last state event races the end of the run, in either build.
-        let raced = good
-            .lines()
-            .filter(|l| !l.contains(r#""type":"state","state":"stopped""#));
-        let raced = raced.map(|l| l.replace("\"events_written\":", "\"events_written\":1") + "\n");
-        fs::write(file(&b), raced.collect::<String>()).unwrap();
-        assert_eq!(compare(&run, &a.0, &b.0), Ok(None));
         // One event, far from the start.
         let at = good.lines().count() - 3;
         let line = good.lines().nth(at).unwrap();

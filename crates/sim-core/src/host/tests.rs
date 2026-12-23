@@ -522,3 +522,34 @@ fn a_catalog_lists_only_the_channels_of_slots_the_robot_has() {
         .chain(listed.signals.iter().map(|s| s.id.0.as_str())).collect();
     assert!(!ids.iter().any(|id| id.starts_with("ap.") || id.starts_with("mcu.")), "{ids:?}");
 }
+
+#[test]
+fn a_state_is_not_read_before_its_event_is_written() {
+    for state in [SessionState::Paused, SessionState::Stopped, SessionState::Failed] {
+        let session = handle(native_capabilities(), Some(1000), false);
+        let shared = session.shared().clone();
+        // While the test holds the store, no event can be written.
+        let store = shared.store();
+        let owner = shared.clone();
+        let landing = std::thread::spawn(move || {
+            owner.land(state, stop_report(StopReason::Stopped, native::clock(0)), StampTiming::Exact);
+        });
+        // Until the owner is seen to stop at the store with the status locked.
+        let mut locked_since = None;
+        while locked_since.is_none_or(|since: Instant| since.elapsed() < Duration::from_millis(100)) {
+            match shared.status.try_lock() {
+                Ok(status) => {
+                    assert_ne!(status.state, state, "read before its event was written");
+                    locked_since = None;
+                }
+                Err(_) => {
+                    locked_since.get_or_insert_with(Instant::now);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        drop(store);
+        landing.join().unwrap();
+        assert_eq!(shared.status().state, state);
+    }
+}
