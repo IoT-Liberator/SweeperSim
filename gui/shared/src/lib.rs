@@ -110,7 +110,8 @@ pub struct Settings {
 }
 /// Whether the board of this robot can be emulated: the engine's answer.
 pub fn emulates(robot: &str) -> bool {
-    std::ffi::CString::new(robot).is_ok_and(|name| unsafe { ffi::board_emulated(name.as_ptr()) } == 1)
+    std::ffi::CString::new(robot)
+        .is_ok_and(|name| unsafe { ffi::board_emulated(name.as_ptr()) } == 1)
 }
 
 /// The houses that ship with the simulator.

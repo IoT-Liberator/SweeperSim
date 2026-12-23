@@ -93,7 +93,11 @@ pub fn read(value: &str) -> Result<Geometry> {
         return Err(String::from_utf8_lossy(&reply).into_owned());
     }
     let mut catalog: Catalog = serde_json::from_slice(&reply).map_err(|e| e.to_string())?;
-    Ok(catalog.robots.pop().ok_or("The engine lists no robot.")?.geometry)
+    Ok(catalog
+        .robots
+        .pop()
+        .ok_or("The engine lists no robot.")?
+        .geometry)
 }
 
 impl Geometry {
