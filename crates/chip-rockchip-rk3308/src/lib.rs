@@ -31,7 +31,7 @@ pub use i2c::I2cDevice;
 pub use nand::Nand;
 pub use pwm::Pwm;
 use signal::Connection;
-pub use signal::Signal;
+pub use signal::{Analog, Signal};
 pub use spi::SpiDevice;
 
 use cru::Cru;
@@ -185,9 +185,9 @@ impl dma::Port for Master<'_> {
         let receive = request & 1 != 0;
         match request {
             0..=3 => self.chip.spi[usize::from(request / 2)].request(receive, bytes),
-            4..=11 => !receive || self.chip.uart[usize::from(request - 4) / 2].waiting() >= bytes,
+            4..=11 => !receive || self.chip.uart[usize::from(request - 4) / 2].burst(bytes),
             16 | 17 => self.chip.spi[2].request(receive, bytes),
-            18 | 19 => !receive || self.chip.uart[4].waiting() >= bytes,
+            18 | 19 => !receive || self.chip.uart[4].burst(bytes),
             _ => false,
         }
     }
@@ -230,6 +230,7 @@ pub struct Rk3308 {
     nandc: Nandc,
     dmac: [Dmac; 2],
     signals: Vec<Connection>,
+    analogs: Vec<(usize, Box<dyn Analog>)>,
     /// The stubs touched, one bit each, and those not yet taken.
     stubbed: u32,
     newly_stubbed: Vec<&'static str>,
@@ -258,13 +259,14 @@ impl Rk3308 {
             nandc: Nandc::default(),
             dmac: Default::default(),
             signals: Vec::new(),
+            analogs: Vec::new(),
             stubbed: 0,
             newly_stubbed: Vec::new(),
         }
     }
 
     /// Back to how [`Rk3308::new`] leaves the chip, at the same time and with
-    /// what is wired to it: bus devices, signals, pads
+    /// what is wired to it: bus devices, signals and analog sources, pads
     /// driven from outside, voltages.
     /// Bytes already sent stay.
     pub fn reset(&mut self) {
@@ -380,7 +382,14 @@ impl Rk3308 {
         self.follow_signals();
     }
 
-    /// Put what the signals say now on their pads.
+    /// Wire `source` to SARADC input 0..8.
+    pub fn connect_analog(&mut self, channel: usize, source: Box<dyn Analog>) {
+        self.analogs.push((channel, source));
+        self.follow_signals();
+    }
+
+    /// Put what the signals say now on their pads, and what that leaves the
+    /// analog sources giving on their inputs.
     fn follow_signals(&mut self) {
         for n in 0..self.signals.len() {
             let connection = &mut self.signals[n];
@@ -391,6 +400,12 @@ impl Rk3308 {
                 self.drive(pin, level);
             }
         }
+        let analogs = std::mem::take(&mut self.analogs);
+        for (channel, source) in &analogs {
+            let millivolts = source.millivolts(&|pin| self.level(pin));
+            self.saradc.set_input(*channel, millivolts);
+        }
+        self.analogs = analogs;
     }
 
     /// Put a chip on the flash controller's first select.

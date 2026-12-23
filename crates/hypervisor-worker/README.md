@@ -113,10 +113,13 @@ real chip does not fit: make the file from a logical image with `nand-image`.
 
 ## Parts
 
-`virt_worker::parts` holds models of what boards wire to such a chip, for now the
-ICM-20608 IMU. A part goes on a bus with `attach_i2c`; its interrupt pin is
-wired with `Rk3308::connect`, so that the pad follows the part at once and a
-sleeping guest wakes when the part next changes it.
+`virt_worker::parts` holds models of what boards wire to such a chip: the
+ICM-20608 IMU, the VL6180 range sensor, the SGM48752 analog switch, an infrared
+reflection sensor and the packets of a Camsense X2 scanner. An I2C part goes on
+a bus with `attach_i2c`. What a part drives by itself is wired with
+`Rk3308::connect` (a pad, such as an interrupt line) or `connect_analog` (a
+converter input that follows pads), so that the chip sees it at once and a
+sleeping guest wakes when the part next changes a pad.
 
 `linux::load_with_tree` loads an arm64 `Image`, the caller's device tree and an
 optional initramfs; it rewrites only the command line, the initramfs addresses

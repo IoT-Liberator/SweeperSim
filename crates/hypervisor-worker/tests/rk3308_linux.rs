@@ -18,11 +18,11 @@ use sweepersim_chip_rockchip_rk3308::{I2cDevice, Pin, Pwm, SpiDevice};
 use sweepersim_hypervisor_worker::fdt::{Node, Tree};
 use sweepersim_hypervisor_worker::machine::{Machine, Stop};
 use sweepersim_hypervisor_worker::parts::icm20608::Icm20608;
-use sweepersim_hypervisor_worker::{linux, rk3308, Native};
+use sweepersim_hypervisor_worker::parts::vl6180::Vl6180;
 use sweepersim_hypervisor_worker::{linux, rk3308, Native};
 
 /// In the order their symbols need.
-const MODULES: [&str; 15] = [
+const MODULES: [&str; 16] = [
     "pl330",
     "fixed",
     "industrialio",
@@ -38,6 +38,7 @@ const MODULES: [&str; 15] = [
     "i2c-mux",
     "inv-mpu6050",
     "inv-mpu6050-i2c",
+    "vl6180",
 ];
 const RAM: u64 = 256 << 20;
 
@@ -266,6 +267,9 @@ fn tree() -> Vec<u8> {
         .cells("reg", &[0x69])
         .cells("interrupt-parent", &[GPIO4])
         .cells("interrupts", &[24, 4]);
+    i2c.child("range@29")
+        .text("compatible", &["st,vl6180"])
+        .cells("reg", &[0x29]);
     let spi = device(
         &mut root,
         "spi",
@@ -466,6 +470,9 @@ fn stock_linux_drivers_use_the_chip() {
         chip.attach_i2c(0, 0x68, Box::new(Sensor::default()));
         chip.attach_i2c(0, 0x69, Box::new(imu.clone()));
         chip.connect(Pin::new(4, 'D', 0), Box::new(imu));
+        let range = Vl6180::new();
+        range.set_range(Some(57));
+        chip.attach_i2c(0, 0x29, Box::new(range));
         chip.attach_spi(0, 0, Box::new(Store::default()));
         chip.set_adc(3, 900);
     }
@@ -598,6 +605,10 @@ fn stock_linux_drivers_use_the_chip() {
         "{before} then {after}\n{}",
         run.console
     );
+
+    let range = "/sys/bus/iio/devices/iio:device2";
+    assert_eq!(run.command(&format!("cat {range}/name")), "vl6180");
+    assert_eq!(run.command(&format!("cat {range}/in_distance_raw")), "57");
 
     chip.lock().unwrap().uart_receive(2, b"poweroff\n");
     while run.slice() != Stop::PowerOff {

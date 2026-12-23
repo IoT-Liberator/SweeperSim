@@ -17,3 +17,10 @@ pub struct Connection {
     pub signal: Box<dyn Signal>,
     pub level: Option<bool>,
 }
+
+/// A voltage at a converter input which follows what the pads do, such as an
+/// analog switch's output.
+pub trait Analog: Send {
+    /// `high` gives the level of a pad.
+    fn millivolts(&self, high: &dyn Fn(crate::Pin) -> bool) -> u32;
+}
