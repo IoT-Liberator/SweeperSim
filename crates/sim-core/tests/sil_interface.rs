@@ -387,3 +387,51 @@ fn the_command_line_takes_the_robot_file_the_link_and_a_recording() {
     let bad = run(&["--mcu-library", library.to_str().unwrap(), "--link-fault", "drop"]);
     assert_eq!(bad.status.code(), Some(2));
 }
+
+/// The S50 with other slot names, and a robot like the K10+: one processor
+/// `linux` that navigates and drives, and a radio that may be left out.
+fn other_slot_names(dir: &Path) -> [PathBuf; 2] {
+    let s50 = include_str!("../../../robots/s50/robot.sdf")
+        .replace("<model name=\"roborock_s50\">", "<model name=\"synthetic_renamed\">")
+        .replace("sim:processor name=\"ap\"", "sim:processor name=\"linux\"")
+        .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"");
+    let k10 = std::fs::read_to_string(fixture()).unwrap();
+    let from = k10.find("<sim:processor ").unwrap();
+    let to = from + k10[from..].find("/>").unwrap() + 2;
+    let k10 = k10.replace(
+        &k10[from..to],
+        r#"<sim:processor name="linux" chip="RK3308" role="both"/><sim:processor name="radio" chip="RTL8762C" role="neither" optional="true"/>"#,
+    );
+    [("renamed.sdf", s50), ("k10.sdf", k10)].map(|(name, text)| {
+        let file = dir.join(name);
+        std::fs::write(&file, text).unwrap();
+        file
+    })
+}
+
+#[test]
+fn a_robot_starts_whatever_its_slots_are_called() {
+    let ws = Scratch::new("slots");
+    compile(&ws.0, "fw", None);
+    let [renamed, k10] = other_slot_names(&ws.0);
+    let mut c = Client::new(&[
+        "--robot", renamed.to_str().unwrap(), "--robot", k10.to_str().unwrap(),
+        "--workspace", ws.0.to_str().unwrap(), "--allow-code",
+    ]);
+    let path = format!("libfw{}", std::env::consts::DLL_SUFFIX);
+    c.ok("firmware_register", json!({"id":"fw","kind":"sil_library","path":path}));
+    for (model, slots) in [
+        ("synthetic_renamed", json!({"linux":"fw","motors":"fw"})),
+        (DIRECT, json!({"linux":"fw"})),
+    ] {
+        let catalog = c.ok("sim_catalog", json!({"model":model}));
+        let names = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(names(&catalog["slot_roles"]), names(&slots), "{catalog}");
+        let key = create(&mut c, json!({"model":model,"scene":"room","slots":slots}));
+        press(&mut c, &key);
+        run(&mut c, &key, 200);
+        c.ok("session_close", with(&key, json!({})));
+    }
+    let radio = c.fails("session_create", json!({"model":DIRECT,"scene":"room","slots":{"linux":"fw","radio":"fw"}}), "processor_slots");
+    assert!(radio["message"].as_str().unwrap().contains("leave it empty"), "{radio}");
+}

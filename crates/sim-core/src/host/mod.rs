@@ -148,16 +148,31 @@ fn buttons() -> BTreeSet<String> {
     ["start", "dock", "spot"].into_iter().map(String::from).collect()
 }
 
-fn slots(execution: Execution) -> BTreeMap<SlotId, SlotCapabilities> {
-    ["ap", "mcu"]
+/// The emulated board's channels and signals are named after its Linux
+/// processor (`ap.`) and its MCU (`mcu.`): the same ids after the slot names
+/// the description gives them, navigating one first.
+pub(crate) fn on_slots(id: &str, slots: &[String; 2]) -> String {
+    [("ap.", &slots[0]), ("mcu.", &slots[1])]
         .into_iter()
+        .find_map(|(wire, slot)| Some(format!("{slot}.{}", id.strip_prefix(wire)?)))
+        .unwrap_or_else(|| id.into())
+}
+
+/// The emulated board's two slots; its own names for a robot without them.
+pub(crate) fn board_slots(robot: &Robot) -> [String; 2] {
+    <[String; 2]>::try_from(crate::robot::lanes(&robot.processors)).unwrap_or_else(|_| ["ap".into(), "mcu".into()])
+}
+
+fn slots(execution: Execution, names: &[String; 2]) -> BTreeMap<SlotId, SlotCapabilities> {
+    names
+        .iter()
         .map(|slot| {
             let caps = SlotCapabilities {
                 execution,
                 instruction_step: StepSupport::Unsupported,
                 operations: BTreeSet::new(),
             };
-            (SlotId(slot.into()), caps)
+            (SlotId(slot.clone()), caps)
         })
         .collect()
 }
@@ -213,8 +228,12 @@ fn native_for(robot: &Robot) -> Capabilities {
     }
 }
 
-/// What the emulated adapter implements on top of today's board loop.
-pub fn emulated_capabilities() -> Capabilities {
+/// What the emulated adapter implements for the robot `value` names.
+pub fn emulated_capabilities(value: Option<&str>) -> Result<Capabilities, String> {
+    Ok(emulated_for(&board_slots(&chosen(value)?.robot)))
+}
+
+fn emulated_for(names: &[String; 2]) -> Capabilities {
     use SessionOperation::*;
     let tx = ChannelKind::ByteStream(Direction::Tx);
     let rx = ChannelKind::ByteStream(Direction::Rx);
@@ -227,17 +246,17 @@ pub fn emulated_capabilities() -> Capabilities {
         pace_while_running: false,
         pace_factors: false,
         event_timing: StampTiming::NotBefore,
-        slots: slots(Execution::Emulated),
+        slots: slots(Execution::Emulated, names),
         channels: vec![
-            channel("ap.uart0.tx", Some("ap"), tx, false),
-            channel("ap.uart0.rx", Some("ap"), rx, true),
-            channel("mcu.usart1.tx", Some("mcu"), tx, false),
-            channel("mcu.usart2.tx", Some("mcu"), tx, false),
-            channel("mcu.usart2.rx", Some("mcu"), rx, false),
-            channel("mcu.spi2", Some("mcu"), ChannelKind::SpiExchange, false),
-            channel("mcu.imu.drdy", Some("mcu"), ChannelKind::DigitalLine, false),
-            channel("mcu.encoder.left", Some("mcu"), ChannelKind::Encoder, false),
-            channel("mcu.encoder.right", Some("mcu"), ChannelKind::Encoder, false),
+            channel(&on_slots("ap.uart0.tx", names), Some(&names[0]), tx, false),
+            channel(&on_slots("ap.uart0.rx", names), Some(&names[0]), rx, true),
+            channel(&on_slots("mcu.usart1.tx", names), Some(&names[1]), tx, false),
+            channel(&on_slots("mcu.usart2.tx", names), Some(&names[1]), tx, false),
+            channel(&on_slots("mcu.usart2.rx", names), Some(&names[1]), rx, false),
+            channel(&on_slots("mcu.spi2", names), Some(&names[1]), ChannelKind::SpiExchange, false),
+            channel(&on_slots("mcu.imu.drdy", names), Some(&names[1]), ChannelKind::DigitalLine, false),
+            channel(&on_slots("mcu.encoder.left", names), Some(&names[1]), ChannelKind::Encoder, false),
+            channel(&on_slots("mcu.encoder.right", names), Some(&names[1]), ChannelKind::Encoder, false),
         ],
         signals: vec![
             signal("lidar.rays", SignalLayer::Sensor, "rays"),
@@ -247,9 +266,9 @@ pub fn emulated_capabilities() -> Capabilities {
             signal("lidar.motor", SignalLayer::Actuator, "on"),
             signal("lidar.drive", SignalLayer::Actuator, "1"),
             signal("lidar.rpm", SignalLayer::GroundTruth, "rpm"),
-            signal("mcu.led.pwm_pct", SignalLayer::Actuator, "%"),
+            signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%"),
         ],
-        focus_mcu: Some(SlotId("mcu".into())),
+        focus_mcu: Some(SlotId(names[1].clone())),
         peripheral_step: false,
         world_step: false,
         sync_step: false,
@@ -521,13 +540,15 @@ impl EngineHost {
         processors: Vec<ProcessorSpec>,
     ) -> SessionResult<Built> {
         use crate::sil::processor_nodes::{Selection, NODE_ABI};
-        let mut capabilities = emulated_capabilities();
+        let names = board_slots(&robot);
+        let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];
+        let mut capabilities = emulated_for(&names);
         if options.board_access {
             capabilities.deadlines = DeadlineSupport::Any { resolution: VirtualDuration(500_000) };
         }
         // Only an image its owner calls their own can be read back.
-        if matches!(config.slots.get(&SlotId("mcu".into())), Some(SlotImage::Custom { .. })) {
-            let operations = &mut capabilities.slots.get_mut(&SlotId("mcu".into())).unwrap().operations;
+        if matches!(config.slots.get(&SlotId(mcu_slot.into())), Some(SlotImage::Custom { .. })) {
+            let operations = &mut capabilities.slots.get_mut(&SlotId(mcu_slot.into())).unwrap().operations;
             operations.extend([SlotOperation::Registers, SlotOperation::ReadPhysicalMemory]);
         }
         let mut node = |name: &str| -> SessionResult<Option<PathBuf>> {
@@ -542,9 +563,9 @@ impl EngineHost {
             capabilities.slots.get_mut(&id).unwrap().execution = Execution::Native;
             Ok(Some(path.clone()))
         };
-        let ap = node("ap")?;
-        let custom_serial = ap.is_some() && matches!(config.slots[&SlotId("mcu".into())], SlotImage::Custom { .. });
-        let nodes = Selection { ap, mcu: node("mcu")?, custom_serial };
+        let ap = node(ap_slot)?;
+        let custom_serial = ap.is_some() && matches!(config.slots[&SlotId(mcu_slot.into())], SlotImage::Custom { .. });
+        let nodes = Selection { ap, mcu: node(mcu_slot)?, custom_serial };
         let artifacts = |name: &str| match &config.slots[&SlotId(name.into())] {
             SlotImage::Vendor { artifacts } | SlotImage::Custom { artifacts } => artifacts,
             _ => unreachable!("a processor slot has no boot image"),
@@ -552,7 +573,7 @@ impl EngineHost {
         let firmware = if nodes.mcu.is_some() {
             PathBuf::new()
         } else {
-            let ImageArtifacts::Raw(firmware) = artifacts("mcu") else {
+            let ImageArtifacts::Raw(firmware) = artifacts(mcu_slot) else {
                 return unsupported("create", "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet");
             };
             existing(firmware, "MCU image")?;
@@ -573,7 +594,7 @@ impl EngineHost {
             (none, None, PathBuf::new(), PathBuf::new(), PathBuf::new())
         } else {
             use crate::allwinner_r16::BootSource;
-            let (boot, kernel) = match artifacts("ap") {
+            let (boot, kernel) = match artifacts(ap_slot) {
                 ImageArtifacts::BootDirectory { root, kernel } => {
                     existing(root, "AP boot directory")?;
                     if let Some(kernel) = kernel { existing(kernel, "kernel image")?; }
@@ -698,8 +719,9 @@ pub fn check(value: &str, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<(
 fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
     let mut native = native_for(robot);
     if crate::robot::board_wired(robot) {
-        native.channels.extend(emulated_capabilities().channels);
-        native.signals.extend(emulated_capabilities().signals);
+        let emulated = emulated_for(&board_slots(robot));
+        native.channels.extend(emulated.channels);
+        native.signals.extend(emulated.signals);
     }
     RobotDescriptor {
         model,

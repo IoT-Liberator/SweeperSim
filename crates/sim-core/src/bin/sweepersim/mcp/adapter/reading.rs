@@ -23,7 +23,7 @@ impl Adapter {
                 "ms_per_session":MAX_SESSION_MS,"condition_resolution_ms":CHUNK_MS,"runs_kept":MAX_RUNS,
                 "hang_timeout_s":self.options.hang,"batch_scenarios":MAX_SCENARIOS},
             "robots":self.models.iter().map(describe).collect::<Vec<_>>(),
-            "slot_roles":{"ap":"application processor: navigation (SIL role 2)","mcu":"microcontroller: motors and sensors (SIL role 1)"},
+            "slot_roles":roles(&model.facts.slots, ["application processor: navigation (SIL role 2)", "microcontroller: motors and sensors (SIL role 1)"]),
             "docks":["sweepersim://dock/roborock_s50.sdf"],
             "sensors":["encoder pulses and rim speeds","IMU (gyro, accelerometer)","bumper left/right","4 floor (cliff) sensors","lidar rays","panel keys","lidar turret cap",
                 "with the board I/O extension: dock infrared, wall-follow and cliff ADC codes, dock contact and pilot, battery and adapter, wheel currents, wheel drop, dust bin, fan tachometer"],
@@ -41,7 +41,7 @@ impl Adapter {
             "next":"Read resource sweepersim://guide, sweepersim://firmware-interface and sweepersim://robot/roborock_s50/io (resource_read works too). firmware_template writes a starter crate; build it, firmware_register it, session_create, input_send start, sim_run, run_evaluate."
         });
         if model.facts.direct {
-            reply["slot_roles"] = json!({"ap":"the one processor, SIL role 3: it commands the wheel duties itself"});
+            reply["slot_roles"] = roles(&model.facts.slots, ["the one processor, SIL role 3: it commands the wheel duties itself", ""]);
             reply["sensors"] = json!(["encoder pulses and rim speeds","IMU (gyro, accelerometer)","bumper left/right",
                 format!("{} floor (cliff) sensors", model.facts.floor_sensors),"lidar rays, if the robot has a scanner","panel keys","lidar turret cap",
                 "with the board I/O extension: wheel drop and the turret cap switch; everything else is flagged not modelled"]);
@@ -49,7 +49,7 @@ impl Adapter {
             reply["not_modeled"] = json!(not_modelled(&model.facts));
             reply["link"] = json!({"modes":[]});
             reply["docks"] = json!([]);
-            reply["next"] = json!("Read sweepersim://guide and sweepersim://firmware-interface. Your library must accept role 3 (direct AP); register it and session_create with slots {\"ap\": id}.");
+            reply["next"] = json!("Read sweepersim://guide and sweepersim://firmware-interface. Your library must accept role 3 (direct AP); register it and session_create with its id in the slot of slot_roles.");
         }
         Ok(reply)
     }
@@ -87,11 +87,12 @@ impl Adapter {
             only_without(args, &["address", "bytes"], "registers are read whole")?;
         }
         let own = self.options.own_mcu_images.clone();
+        let motion = self.processor_slots().get(1).cloned();
         let live = self.idle(args)?;
         if !live.board {
             return Err(Fail::new("unsupported", "No processor is emulated in software in the loop."));
         }
-        let image = live.recipe.slots.get("mcu").cloned().unwrap_or_default();
+        let image = motion.and_then(|slot| live.recipe.slots.get(&slot)).cloned().unwrap_or_default();
         let owned = self.artifacts.get(&image).is_some_and(|a| a.kind == "mcu_image" && own.contains(&a.path));
         if !owned {
             return Err(Fail::new("permission_denied", "This image may not be read back.").hint(
@@ -309,4 +310,9 @@ impl Adapter {
         std::fs::write(target, &out).map_err(|_| Fail::new("io_error", "Cannot write the file."))?;
         Ok(json!({"saved":name,"bytes":out.len(),"lines":out.lines().count()}))
     }
+}
+
+/// What each slot of a robot is, in the order of its slots.
+fn roles(slots: &[String], texts: [&str; 2]) -> Value {
+    Value::Object(slots.iter().zip(texts).map(|(slot, text)| (slot.clone(), json!(text))).collect())
 }

@@ -113,8 +113,11 @@ fn capabilities(args: &[String]) -> Exit {
         Ok(native) => native,
         Err(e) => return exit(2, format!("configuration error: {e}")),
     };
-    let backends: [(&str, Capabilities); 2] =
-        [("native", native), ("emulated", emulated_capabilities())];
+    let emulated = match emulated_capabilities(environment_robot().as_deref()) {
+        Ok(emulated) => emulated,
+        Err(e) => return exit(2, format!("configuration error: {e}")),
+    };
+    let backends: [(&str, Capabilities); 2] = [("native", native), ("emulated", emulated)];
     if json_output {
         for (name, caps) in &backends {
             let record = json::Object::new()

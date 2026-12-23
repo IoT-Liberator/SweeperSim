@@ -257,12 +257,12 @@ fn a_panicking_backend_fails_the_session_instead_of_hanging_it() {
 
 #[test]
 fn emulated_admission_matches_what_the_board_can_do() {
-    let session = handle(emulated_capabilities(), Some(60_000), false);
+    let session = handle(emulated_capabilities(None).unwrap(), Some(60_000), false);
     let k = key(0);
     let press = |when| Injection { when, input: Input::Button { id: "start".into(), hold: VirtualDuration(250 * MS) } };
     // Before load: only the board's own scheduled press.
     assert!(session.inject(k, press(Landing::At(VirtualTime(120_000 * MS)))).is_err(), "past the end");
-    let session = handle(emulated_capabilities(), Some(300_000), false);
+    let session = handle(emulated_capabilities(None).unwrap(), Some(300_000), false);
     assert!(session.inject(k, press(Landing::At(VirtualTime(120_000 * MS)))).is_ok());
     assert!(matches!(session.inject(k, press(Landing::At(VirtualTime(30_000 * MS)))), Err(SessionError::Unsupported { .. })));
     assert!(matches!(session.inject(k, press(Landing::NextBoundary)), Err(SessionError::Unsupported { .. })));

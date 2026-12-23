@@ -32,7 +32,8 @@ fn can_emulate(chip: &str) -> bool {
 /// Whether the engine has the wiring of this robot's board.
 pub(crate) fn board_wired(robot: &Robot) -> bool {
     robot.board.as_deref() == Some("s50_mainboard")
-        && [robot.slot(Role::Navigation), robot.slot(Role::Motion)] == [Some("ap"), Some("mcu")]
+        && robot.slot(Role::Navigation).is_some()
+        && robot.slot(Role::Motion).is_some()
 }
 
 /// The names of the processor slots: the navigating one, then the motion one.

@@ -19,7 +19,8 @@ impl Adapter {
             }
             let (spec, digest) = artifact.snapshot(&dir.0, slot)?;
             if let Some(path) = spec["path"].as_str() {
-                copies.push((PathBuf::from(path), if slot == "ap" { "<ap artifact>" } else { "<mcu artifact>" }));
+                let motion = self.model(&json!(recipe.model))?.facts.slots.get(1) == Some(slot);
+                copies.push((PathBuf::from(path), if motion { "<mcu artifact>" } else { "<ap artifact>" }));
             }
             kinds.push((slot.as_str(), artifact.kind));
             described.insert(slot.clone(), json!({"id":id,"kind":artifact.kind,"digest":digest}));
@@ -47,7 +48,7 @@ impl Adapter {
             other => invalid(other.to_string()),
         })?;
         if kinds.iter().any(misplaced) {
-            return Err(invalid("linux_boot fills the Linux CPU's slot and mcu_image the MCU's."));
+            return Err(invalid("linux_boot fills the navigation processor's slot and mcu_image the motion processor's."));
         }
         let board = kinds.iter().all(|(_, kind)| *kind != "sil_library");
         if !board && recipe.serial {
@@ -271,6 +272,10 @@ impl Adapter {
                 if to.is_some_and(|to| to <= from) {
                     return Err(invalid("record_inputs: to_ms must be after from_ms."));
                 }
+                let names = &self.model(&args["model"])?.facts.slots;
+                if spec["slot"].as_str().is_some_and(|slot| !names.iter().any(|name| name == slot)) {
+                    return Err(invalid(format!("record_inputs: slot is one of {}.", names.join(", "))));
+                }
                 let mut record = spec.clone();
                 record["path"] = json!(path);
                 Some(record)
@@ -286,11 +291,10 @@ impl Adapter {
             invalid("No such scene.").hint(format!("Scenes: {}. Add one with scene_register.", known.join(", ")))
         })?;
         let mut slots = BTreeMap::new();
-        for slot in ["ap", "mcu"] {
-            if let Some(id) = args["slots"][slot].as_str() {
-                self.artifact(id)?;
-                slots.insert(slot.to_owned(), id.to_owned());
-            }
+        for (slot, id) in args["slots"].as_object().into_iter().flatten() {
+            let id = id.as_str().ok_or_else(|| invalid("slots takes an artifact id for each processor slot."))?;
+            self.artifact(id)?;
+            slots.insert(slot.clone(), id.to_owned());
         }
         if args.get("sync").is_some()
             && slots.values().all(|id| self.artifacts.get(id).is_some_and(|a| a.kind == "sil_library"))

@@ -119,6 +119,8 @@ struct Adapter<'a> {
     shared: &'a Shared,
     mailbox: mpsc::Receiver<Command>,
     parser: LineParser,
+    /// The board's processors: the Linux one, then the MCU.
+    slots: [String; 2],
     legacy: Option<Box<dyn Write + Send>>,
     partial: Vec<u8>,
     queue: VecDeque<String>,
@@ -159,8 +161,8 @@ impl Adapter<'_> {
             committed,
             frontier: Frontier::Unpublished,
             slots: [
-                (SlotId("ap".into()), domain(committed.0 * 24 / 1000, AP_HZ)),
-                (SlotId("mcu".into()), domain(mcu_ticks, 72_000_000)),
+                (SlotId(self.slots[0].clone()), domain(committed.0 * 24 / 1000, AP_HZ)),
+                (SlotId(self.slots[1].clone()), domain(mcu_ticks, 72_000_000)),
             ]
             .into_iter()
             .collect(),
@@ -177,7 +179,7 @@ impl Adapter<'_> {
             sensors: Vec::new(),
             actuators: self
                 .led
-                .map(|pct| ActuatorState { channel: ChannelId("mcu.tim2.ch3".into()), duty: pct / 100.0 })
+                .map(|pct| ActuatorState { channel: ChannelId(super::on_slots("mcu.tim2.ch3", &self.slots)), duty: pct / 100.0 })
                 .into_iter()
                 .collect(),
             estimate: match &self.estimate {
@@ -297,7 +299,7 @@ impl Adapter<'_> {
             match &typed.event {
                 Event::Truth(truth) => self.truth = truth.clone(),
                 Event::Estimate(estimate) => self.estimate = Some(estimate.clone()),
-                Event::Signal { id, value } if id.0 == "mcu.led.pwm_pct" => self.led = Some(*value),
+                Event::Signal { id, value } if id.0.ends_with(".led.pwm_pct") => self.led = Some(*value),
                 _ => {}
             }
             self.emit(typed);
@@ -424,6 +426,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
             }
         }
     }
+    let slots = super::board_slots(&plan.robot);
     let config = allwinner_r16::Config {
         robot: plan.robot,
         nodes: plan.nodes,
@@ -448,7 +451,8 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
     let adapter = RefCell::new(Adapter {
         shared,
         mailbox,
-        parser: LineParser::new(map_dir),
+        parser: LineParser::new(map_dir, slots.clone()),
+        slots,
         legacy: launch.legacy,
         partial: Vec::new(),
         // Hold at time zero once loaded.

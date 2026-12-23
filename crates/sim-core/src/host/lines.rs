@@ -96,6 +96,8 @@ pub(crate) struct LineParser {
     mcu_ticks: u64,
     committed_mcu: Option<u64>,
     map_dir: Option<PathBuf>,
+    /// The slot names of the board's two processors.
+    slots: [String; 2],
 }
 
 fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
@@ -114,17 +116,17 @@ fn printed(text: &str, decimals: u32) -> Option<u64> {
     seconds(text).map(|ns| ns.saturating_sub(half))
 }
 
-fn channel(id: &str) -> ChannelId {
-    ChannelId(id.into())
-}
-
-fn mcu_local(ticks: u64) -> Option<LocalTicks> {
-    Some(LocalTicks { domain: Domain::Slot(SlotId("mcu".into())), ticks, ticks_per_second: MCU_HZ })
-}
-
 impl LineParser {
-    pub(crate) fn new(map_dir: Option<PathBuf>) -> Self {
-        Self { floor: 0, latest: 0, poses: 0, mcu_ticks: 0, committed_mcu: None, map_dir }
+    fn channel(&self, id: &str) -> ChannelId {
+        ChannelId(super::on_slots(id, &self.slots))
+    }
+
+    fn mcu_local(&self, ticks: u64) -> Option<LocalTicks> {
+        Some(LocalTicks { domain: Domain::Slot(SlotId(self.slots[1].clone())), ticks, ticks_per_second: MCU_HZ })
+    }
+
+    pub(crate) fn new(map_dir: Option<PathBuf>, slots: [String; 2]) -> Self {
+        Self { floor: 0, latest: 0, poses: 0, mcu_ticks: 0, committed_mcu: None, map_dir, slots }
     }
 
     /// Deterministic lower bound of the board's virtual time.
@@ -157,7 +159,7 @@ impl LineParser {
     }
 
     fn signal(&self, id: &str, value: f64) -> Typed {
-        self.event(Event::Signal { id: SignalId(id.into()), value })
+        self.event(Event::Signal { id: SignalId(super::on_slots(id, &self.slots)), value })
     }
 
     pub(crate) fn parse(&mut self, line: &str) -> Outcome {
@@ -255,15 +257,15 @@ impl LineParser {
             "UART0" => {
                 if rest.contains("Kernel panic") || rest.contains("Oops:") {
                     out.events.push(self.event(Event::Fault {
-                        slot: Some(SlotId("ap".into())),
+                        slot: Some(SlotId(self.slots[0].clone())),
                         kind: FaultKind::KernelPanic,
                         detail: rest.into(),
                     }));
                 }
-                out.events.push(self.event(Event::ConsoleLine { channel: channel("ap.uart0.tx"), bytes: rest.as_bytes().to_vec() }));
+                out.events.push(self.event(Event::ConsoleLine { channel: self.channel("ap.uart0.tx"), bytes: rest.as_bytes().to_vec() }));
             }
             "STM32" => {
-                out.events.push(self.event(Event::ConsoleLine { channel: channel("mcu.usart1.tx"), bytes: rest.as_bytes().to_vec() }));
+                out.events.push(self.event(Event::ConsoleLine { channel: self.channel("mcu.usart1.tx"), bytes: rest.as_bytes().to_vec() }));
             }
             "POSE" => {
                 // The n-th pose line belongs to the n-th or a later period.
@@ -307,7 +309,7 @@ impl LineParser {
                 }
                 if let Some(pct) = field(line, "tim2_ch3_pct").and_then(|v| v.parse::<f64>().ok()) {
                     let mut typed = self.signal("mcu.led.pwm_pct", pct);
-                    typed.local = ticks.and_then(mcu_local);
+                    typed.local = ticks.and_then(|ticks| self.mcu_local(ticks));
                     out.events.push(typed);
                 }
             }
@@ -315,8 +317,8 @@ impl LineParser {
             "MCU_RESET" => {
                 let source = rest.split_ascii_whitespace().next().unwrap_or("");
                 let kind = if matches!(source, "IWDG" | "WWDG") { FaultKind::WatchdogReset } else { FaultKind::ProcessorReset };
-                let mut typed = self.event(Event::Fault { slot: Some(SlotId("mcu".into())), kind, detail: line.into() });
-                typed.local = field(line, "t_mcu").and_then(seconds).map(|ns| ns * 72 / 1000).and_then(mcu_local);
+                let mut typed = self.event(Event::Fault { slot: Some(SlotId(self.slots[1].clone())), kind, detail: line.into() });
+                typed.local = field(line, "t_mcu").and_then(seconds).map(|ns| ns * 72 / 1000).and_then(|ticks| self.mcu_local(ticks));
                 out.events.push(typed);
             }
             "MAP" => out.events.extend(self.map(line)),
@@ -394,8 +396,8 @@ impl LineParser {
                 _ => continue,
             };
             self.mcu_ticks = self.mcu_ticks.max(tick);
-            let mut event = self.event(Event::Channel { id: channel(id), value });
-            event.local = mcu_local(tick);
+            let mut event = self.event(Event::Channel { id: self.channel(id), value });
+            event.local = self.mcu_local(tick);
             typed.push(event);
         }
         typed
@@ -440,7 +442,7 @@ mod tests {
 
     #[test]
     fn control_replies_are_acknowledged_and_kept_out_of_the_projection() {
-        let mut p = LineParser::new(None);
+        let mut p = LineParser::new(None, ["ap".into(), "mcu".into()]);
         let paused = p.parse("CONTROL_PAUSE on");
         assert_eq!((paused.ack, paused.project), (Some(Ack::Paused), false));
         assert_eq!(p.parse("CONTROL_PAUSE off").ack, Some(Ack::Resumed));
@@ -452,7 +454,7 @@ mod tests {
 
     #[test]
     fn terminal_mcu_ticks_do_not_retime_observations() {
-        let mut p = LineParser::new(None);
+        let mut p = LineParser::new(None, ["ap".into(), "mcu".into()]);
         let before = p.parse("MCU_EVENTS [[266472000,6,1,0]]");
         assert_eq!(p.terminal_mcu_ticks(), 266472000);
         let at = p.latest();
@@ -470,7 +472,7 @@ mod tests {
 
     #[test]
     fn the_worker_boundary_reaches_the_counters() {
-        let mut p = LineParser::new(None);
+        let mut p = LineParser::new(None, ["ap".into(), "mcu".into()]);
         let core = p.parse("CORE pc=C0011950 virtual=59.382 wall=38.99 irq=27725 svc=107567 tx=28654 mcu=44315 tlv7=203 sync_gap_us=1045.958 sync_peak_us=99500.250 idle=27.447 busy=7.659 ipc_quanta=61813 ipc_wait=12.507 ipc_worker=11.567 ipc_saturated=0");
         let counters = core.progress.unwrap().counters;
         for expected in [
@@ -485,7 +487,7 @@ mod tests {
 
     #[test]
     fn stamps_come_only_from_lines_placed_by_virtual_time() {
-        let mut p = LineParser::new(None);
+        let mut p = LineParser::new(None, ["ap".into(), "mcu".into()]);
         let core = p.parse("CORE pc=C0011950 virtual=59.382 wall=38.99 irq=27725 svc=107567 tx=28654 mcu=44315 tlv7=203 sync_gap_us=1045.958 sync_peak_us=99500.250 idle=27.447 busy=7.659");
         assert!(core.events.is_empty());
         assert_eq!(core.progress.unwrap().counters[0], ("ap.irq".into(), 27725));
@@ -516,7 +518,7 @@ mod tests {
 
     #[test]
     fn mcu_trace_and_maps_become_channel_events_and_raw_estimates() {
-        let mut p = LineParser::new(Some("/dumps".into()));
+        let mut p = LineParser::new(Some("/dumps".into()), ["ap".into(), "mcu".into()]);
         let trace = p.parse("MCU_EVENTS [[180036000,2,170,0],[180036100,4,1,255],[180040000,7,1,0]]");
         assert_eq!(trace.events.len(), 3);
         assert_eq!(trace.events[1].event, Event::Channel {

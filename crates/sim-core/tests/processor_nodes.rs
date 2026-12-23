@@ -387,12 +387,8 @@ fn a_robot_nobody_named() {
     let (library, ap) = (plugin("sweepersim_fw_s50"), plugin("sweepersim_node_s50_ap"));
     let sdf = include_str!("../../../robots/s50/robot.sdf")
         .replace("<model name=\"roborock_s50\">", "<model name=\"nobody\">");
-    let run = |coupling: &str, slots: [(&str, &Path); 2]| {
-        let robot = temp.0.join(format!("{coupling}.sdf"));
-        let text = sdf.replace(
-            "tightly_coupled=\"false\"",
-            &format!("tightly_coupled=\"{coupling}\""),
-        );
+    let run_text = |name: &str, text: &str, slots: [(&str, &Path); 2]| {
+        let robot = temp.0.join(format!("{name}.sdf"));
         fs::write(&robot, text).unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_sweepersim"));
         command.args(["run", "--for", "100ms", "--robot"]).arg(&robot);
@@ -405,6 +401,13 @@ fn a_robot_nobody_named() {
         }
         let out = command.output().unwrap();
         (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let run = |coupling: &str, slots: [(&str, &Path); 2]| {
+        let text = sdf.replace(
+            "tightly_coupled=\"false\"",
+            &format!("tightly_coupled=\"{coupling}\""),
+        );
+        run_text(coupling, &text, slots)
     };
     let libraries = [("--navigation-library", &*library), ("--mcu-library", &*library)];
     let nodes = [("--ap-node", &*ap), ("--mcu-node", &*library)];
@@ -422,6 +425,15 @@ fn a_robot_nobody_named() {
         assert_eq!(code, Some(2), "{said}");
         assert!(said.contains("[tightly_coupled]"), "{said}");
     }
+    // The slot names are the description's, on the emulated board too.
+    for slots in [nodes, mixed] {
+        let renamed = sdf
+            .replace("sim:processor name=\"ap\"", "sim:processor name=\"linux\"")
+            .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"");
+        let (code, said) = run_text("renamed", &renamed, slots);
+        assert_eq!(code, Some(0), "{said}");
+    }
+
     // What is missing, and the options that give it.
     let (code, said) = run("false", [("--ap-node", &*ap), ("--max-trace-bytes", Path::new("1000000"))]);
     assert_eq!(code, Some(2), "{said}");

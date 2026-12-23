@@ -12,7 +12,7 @@
 use super::super::{options::RunSpec, run::session_config};
 use sweepersim_engine::{
     host::{
-        json as host_json, CreateOptions, EngineHost, HostSettings, LinkConfig, LinkFaultKind,
+        json as host_json, robot_facts, CreateOptions, EngineHost, HostSettings, LinkConfig, LinkFaultKind,
         LinkFaultRule, RecordInputs,
     },
     session::*,
@@ -100,6 +100,8 @@ struct Worker {
     session: Arc<dyn Session>,
     key: SessionKey,
     board: bool,
+    /// The processor slots, the navigating one first.
+    slots: [String; 2],
     end: Option<VirtualTime>,
     cursor: Option<Cursor>,
     tickets: Vec<(String, InjectionTicket)>,
@@ -563,7 +565,7 @@ impl Worker {
     }
 
     fn inspect(&mut self, command: &Value) {
-        let slot = SlotId("mcu".into());
+        let slot = SlotId(self.slots[1].clone());
         let result = if command["what"] == "registers" {
             self.session.cpu_state(self.key, &slot).map(|state| {
                 let registers: serde_json::Map<String, Value> =
@@ -588,7 +590,7 @@ impl Worker {
     fn input(&mut self, command: &Value) {
         let input = match command["bytes"].as_array() {
             Some(bytes) => Input::Bus {
-                channel: ChannelId("ap.uart0.rx".into()),
+                channel: ChannelId(format!("{}.uart0.rx", self.slots[0])),
                 bytes: bytes.iter().filter_map(Value::as_u64).map(|b| b as u8).collect(),
                 spacing: None,
             },
@@ -649,17 +651,13 @@ fn link_of(v: &Value) -> Option<LinkConfig> {
     })
 }
 
-fn record_of(v: &Value) -> Option<RecordInputs> {
+fn record_of(v: &Value, slots: &[String; 2]) -> Option<RecordInputs> {
     Some(RecordInputs {
         path: path(&v["path"])?,
         from_ms: v["from_ms"].as_u64().unwrap_or(0),
         to_ms: v["to_ms"].as_u64(),
         max_bytes: v["max_mb"].as_u64().unwrap_or(256) << 20,
-        slot: match v["slot"].as_str() {
-            Some("ap") => Some(0),
-            Some("mcu") => Some(1),
-            _ => None,
-        },
+        slot: v["slot"].as_str().and_then(|given| slots.iter().position(|slot| slot == given)).map(|i| i as u8),
     })
 }
 
@@ -684,13 +682,22 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
         }),
         ..Default::default()
     };
-    for slot in ["ap", "mcu"] {
-        let item = &init["slots"][slot];
+    // The robot's processor slots, the navigating one first.
+    let slots = match robot_facts(spec.robot.as_deref().unwrap_or_default()) {
+        Ok(facts) => <[String; 2]>::try_from(facts.slots.clone())
+            .unwrap_or_else(|_| [facts.slots.first().cloned().unwrap_or_default(), String::new()]),
+        Err(message) => {
+            report(json!({"code":"invalid_argument","message":message}));
+            return Err(());
+        }
+    };
+    for (index, slot) in slots.iter().enumerate() {
+        let item = &init["slots"][slot.as_str()];
         let file = path(&item["path"]);
-        match (item["kind"].as_str(), slot) {
-            (Some("sil_library"), "ap") => spec.navigation_library = file,
+        match (item["kind"].as_str(), index) {
+            (Some("sil_library"), 0) => spec.navigation_library = file,
             (Some("sil_library"), _) => spec.mcu_library = file,
-            (Some("node_library"), "ap") => spec.ap_node = file,
+            (Some("node_library"), 0) => spec.ap_node = file,
             (Some("node_library"), _) => spec.mcu_node = file,
             (Some("mcu_image"), _) => spec.firmware = file.map(|f| (f, super::super::options::Origin::Custom)),
             (Some("linux_boot"), _) if item["kernel"].is_null() => {
@@ -725,7 +732,7 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
                 battery_soc: init["battery_soc"].as_f64(),
                 board_access: true,
                 link: link_of(&init["link"]),
-                record: record_of(&init["record"]),
+                record: record_of(&init["record"], &slots),
                 strict: init["strict"] == true,
                 storage: path(&init["storage"]),
                 ..CreateOptions::default()
@@ -740,6 +747,7 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             session,
             key: info.key,
             board,
+            slots,
             end,
             cursor: None,
             tickets: Vec::new(),

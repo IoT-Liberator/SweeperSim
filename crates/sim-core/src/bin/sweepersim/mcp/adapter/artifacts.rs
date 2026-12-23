@@ -2,6 +2,7 @@
 //! Models, firmware artifacts, templates and scenes of this server.
 
 use super::*;
+use sweepersim_engine::sil_tape::Reader;
 
 impl Adapter {
     pub(super) fn model(&self, id: &Value) -> Answer<&Model> {
@@ -14,12 +15,11 @@ impl Adapter {
     pub(super) fn default_slots(&self, model: &Model) -> Value {
         // The demo and owner libraries are the S50's.
         if model.facts.direct {
-            json!({})
-        } else if self.artifacts.contains_key("owner_ap") {
-            json!({"ap":"owner_ap","mcu":"owner_mcu"})
-        } else {
-            json!({"ap":DEMO,"mcu":DEMO})
+            return json!({});
         }
+        let owner = self.artifacts.contains_key("owner_ap");
+        let ids = if owner { ["owner_ap", "owner_mcu"] } else { [DEMO, DEMO] };
+        Value::Object(model.facts.slots.iter().zip(ids).map(|(slot, id)| (slot.clone(), json!(id))).collect())
     }
 
     pub(super) fn scrub(&self, dir: &std::path::Path, copies: &[(PathBuf, &'static str)]) -> Scrub {
@@ -118,7 +118,19 @@ impl Adapter {
         );
         command.arg("replay").arg(&recording).arg("--json");
         let mut copies = vec![(recording.clone(), "<recording>")];
-        for (slot, flag) in [("ap", "--navigation-library"), ("mcu", "--mcu-library")] {
+        // The recording names the slots, the navigating processor first.
+        let names = std::fs::File::open(&recording)
+            .ok()
+            .and_then(|file| Reader::new(std::io::BufReader::new(file)).ok())
+            .and_then(|reader| reader.get("slots").map(str::to_owned))
+            .ok_or_else(|| invalid("This is not a recording."))?;
+        let names: Vec<&str> = names.split(',').filter_map(|slot| slot.split(':').next()).collect();
+        // A library too many for the recording is the replay's to refuse.
+        let known = [names.first().copied().unwrap_or("ap"), names.get(1).copied().unwrap_or("mcu")];
+        if args["slots"].as_object().into_iter().flatten().any(|(slot, _)| !known.contains(&slot.as_str())) {
+            return Err(invalid(format!("The recording's slots are {}.", names.join(", "))));
+        }
+        for (slot, flag) in known.into_iter().zip(["--navigation-library", "--mcu-library"]) {
             let Some(id) = args["slots"][slot].as_str() else { continue };
             let artifact = self.artifact(id)?;
             if artifact.kind != "sil_library" {
@@ -166,7 +178,7 @@ impl Adapter {
         Ok(json!({"files":written,
             "build":format!("cargo build --release   (in {dir}; no dependencies outside the directory)"),
             "register":{"id":"mine","kind":"sil_library","path":format!("{dir}/target/release/{file}")},
-            "note":"One library serves both slots: slots {\"ap\":\"mine\",\"mcu\":\"mine\"}."}))
+            "note":"One library serves both processors: give its id for each slot."}))
     }
 
     pub(super) fn register_scene(&mut self, args: &Value) -> Answer<Value> {
