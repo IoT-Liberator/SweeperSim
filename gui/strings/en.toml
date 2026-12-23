@@ -1,0 +1,702 @@
+# SPDX-License-Identifier: Apache-2.0
+# The UI strings of the macOS, Linux and Windows apps, and the engine's messages.
+# A value is the text, or a table: text, comment, args ("str", "int" or "term"),
+# plural (the counted argument, with one/other), title (title case for macOS and
+# GNOME) and macos, windows or linux where a platform needs its own words.
+# Every other language file translates every key.
+
+[term]
+linux_cpu = { text = "Linux CPU", comment = "The processor that runs Linux, in a sentence or a narrow label" }
+mcu = { text = "MCU", comment = "The microcontroller, in a sentence or a narrow label" }
+
+[app]
+name = { text = "SweeperSim", comment = "Never translated" }
+
+[about]
+item = { text = "About SweeperSim", title = "About SweeperSim" }
+family = "Part of the IoT-Liberator family."
+license = "Licensed under the Apache License 2.0. The separate unicorn-worker process and its shims are GPL-2.0-only."
+copyright = { args = { year = "str" }, text = "Copyright © {year} Răzvan-Corneliu VILT", comment = "The name is not translated" }
+repository = "SweeperSim on GitHub"
+
+[screen]
+simulation = "Simulation"
+mcu_focus = { text = "MCU focus", title = "MCU Focus" }
+mechanics = "Mechanics"
+physics = { text = "Physics", comment = "Analyzer tab and chart view" }
+tip = { args = { screen = "str", shortcut = "str" }, text = "{screen} ({shortcut})" }
+picker = { text = "Screen", comment = "Accessibility name of the screen picker" }
+
+[cmd]
+run = "Run"
+pause = "Pause"
+resume = "Resume"
+run_pause_tip = { args = { shortcut = "str" }, text = "Run or pause ({shortcut})" }
+stop = "Stop"
+stop_tip = { args = { shortcut = "str" }, text = "Stop ({shortcut})" }
+reset = "Reset"
+reset_tip = { args = { shortcut = "str" }, text = "Reset · {shortcut}" }
+step = "Step"
+step_tip = { args = { shortcut = "str" }, text = "Step ({shortcut})" }
+step_one = { text = "Step 1 instruction", comment = "One instruction of the emulated MCU" }
+speed = "Speed"
+speed_value = { args = { factor = "str" }, text = "{factor}×" }
+speed_max = "Maximum"
+
+[menu]
+show_inspector = { text = "Show inspector", title = "Show Inspector" }
+hide_inspector = { text = "Hide inspector", title = "Hide Inspector" }
+show_mcu_channels = { text = "Show MCU channels", title = "Show MCU Channels" }
+show_cpu_channels = { text = "Show Linux CPU channels", title = "Show Linux CPU Channels" }
+session_settings = { text = "Session settings…", title = "Session Settings…" }
+open_scene = { text = "Open scene…", title = "Open Scene…" }
+scene = "Scene"
+remove_from_list = { text = "Remove from list", title = "Remove from List" }
+viewer = { text = "Recording viewer…", title = "Recording Viewer…" }
+export_lidar = { text = "Export LiDAR CSV…", title = "Export LiDAR CSV…" }
+export_transfers = { text = "Export transfers CSV…", title = "Export Transfers CSV…" }
+inspector_window = { text = "Robot inspector…", title = "Robot Inspector…" }
+follow_system = "Follow system"
+light = "Light"
+dark = "Dark"
+quit = "Quit"
+main = "Main menu"
+shortcuts = { text = "Keyboard shortcuts", title = "Keyboard Shortcuts" }
+
+[shortcut]
+switch_view = { text = "Switch view", title = "Switch View" }
+robot_sidebar = { text = "Robot sidebar", title = "Robot Sidebar" }
+physical_keys = { text = "Physical keys", title = "Physical Keys" }
+
+[open_panel]
+title = { text = "Open scene", title = "Open Scene" }
+message = "Choose a scene file (JSON). Its mesh is loaded with it."
+open = "Open"
+
+[btn]
+close = "Close"
+cancel = "Cancel"
+ok = "OK"
+done = "Done"
+back = { text = "Back to simulation", title = "Back to Simulation" }
+start_session = { text = "Start session", title = "Start Session" }
+browse = "Browse…"
+browse_for = { args = { field = "str" }, text = "Browse for {field}", comment = "Accessibility name" }
+load = "Load"
+use_bundled = { text = "Use bundled", title = "Use Bundled" }
+use_default = { text = "Use default", title = "Use Default" }
+
+[phase]
+ready = "Ready"
+loading = "Loading"
+running = "Running"
+exploring = "Exploring"
+waiting_for_start = "Waiting for start"
+paused = "Paused"
+stopping = "Stopping"
+stopped = "Stopped"
+finished = "Finished"
+error = "Error"
+
+[panel]
+linux_console = { text = "Linux console", title = "Linux Console" }
+mcu_console = { text = "MCU console", title = "MCU Console" }
+analyzer = { text = "Analyzer", comment = "Short name on the panel switch" }
+panels = { text = "Panels", comment = "Accessibility name of the bottom panel group" }
+hide = { text = "Hide panels", title = "Hide Panels" }
+readonly = { args = { port = "str" }, text = "{port} · read-only" }
+console_count = { args = { n = "int" }, plural = "n", one = "{n} line", other = "{n} lines" }
+resize = { text = "Resize panels", title = "Resize Panels" }
+
+[console]
+command = "Command"
+send = "Send"
+empty = "No output yet. Run the simulation."
+starting = "Starting Linux…"
+waiting = "Waiting for MCU output…"
+linux_inactive = "Linux is not running."
+no_mcu_console = "This firmware has no MCU console."
+follow = { text = "Follow output", title = "Follow Output" }
+show_log = { text = "Show the full log in Finder", title = "Show the Full Log in Finder" }
+cannot_send = "Commands work while Linux is running."
+
+[status]
+mode_board = "Linux CPU + MCU"
+mode_bench = "MCU bench"
+modelled_time = { args = { clock = "str" }, text = "Modelled time · {clock} MHz" }
+sync_ok = "The Linux CPU and MCU stay in sync"
+line = { args = { phase = "str", time = "str", tick = "str" }, text = "{phase} · T+{time} · tick {tick}" }
+scene = { args = { scene = "str", phase = "str" }, text = "{scene} · {phase}" }
+window = { args = { window = "str" }, text = "{window} · SweeperSim" }
+clock = { args = { time = "str" }, text = "T+{time}" }
+
+[status.sync]
+in_sync = "in sync"
+out_of_sync = "out of sync"
+lagging = "lagging"
+simulation_out_of_sync = "Simulation out of sync"
+rapier = { text = "Rapier", comment = "Name of the physics engine, not translated" }
+run_speed = { args = { factor = "str" }, text = "Run speed · {factor}×" }
+clock_gap = { args = { ms = "str" }, text = "Clock gap · {ms} ms" }
+help = "Synchronisation of the simulated parts. The engine reports one offset for the MCU and Linux; Rapier has no signal yet."
+summary = { args = { state = "str" }, text = "Synchronisation: MCU and Linux {state}, Rapier no signal" }
+
+[telemetry]
+title = "Telemetry"
+velocity = "Velocity"
+wheel_pwm = "Wheel PWM"
+lidar = "LiDAR"
+lidar_active = { args = { hz = "str" }, text = "{hz} Hz · active" }
+lidar_stopped = { args = { hz = "str" }, text = "{hz} Hz · stopped" }
+pulses = "Pulses · left / right"
+position = "Position"
+encoders = "Encoders"
+imu = { args = { bus = "str" }, text = "IMU · {bus}" }
+yaw = { args = { deg = "str" }, text = "Yaw {deg}°" }
+left_right = "left / right"
+rays = { args = { n = "int" }, plural = "n", one = "{n} ray", other = "{n} rays" }
+hz = { args = { hz = "str" }, text = "{hz} Hz" }
+drdy = { args = { n = "int" }, text = "{n} DRDY" }
+no_scene = "no scene"
+no_value = { text = "no signal", comment = "Detail under a dash" }
+physics_truth = "True values from the physics: forward speed and turn rate."
+
+[layer]
+group = "Layers"
+lidar = "LiDAR rays"
+trail = "Trail"
+brush = "Brush coverage"
+main_brush = { text = "Main brush", comment = "macOS has two brush layers" }
+side_brush = "Side brush"
+contacts = "Contacts"
+zones = "Zones"
+
+[view]
+label = "View"
+iso = "Isometric"
+top = "Top"
+follow = { text = "Follow robot", title = "Follow Robot" }
+unfollow = { text = "Stop following the robot", title = "Stop Following the Robot" }
+fit = { text = "Show the whole scene", title = "Show the Whole Scene" }
+options = { text = "Scene options", title = "Scene Options" }
+zoom_in = { text = "Zoom in", title = "Zoom In" }
+zoom_out = { text = "Zoom out", title = "Zoom Out" }
+zoom_value = { args = { percent = "int" }, text = "{percent}%" }
+zoom_spoken = { args = { percent = "int" }, text = "{percent} percent" }
+rotate_left = { text = "Rotate left", title = "Rotate Left" }
+rotate_right = { text = "Rotate right", title = "Rotate Right" }
+tilt_up = { text = "Tilt up", title = "Tilt Up" }
+tilt_down = { text = "Tilt down", title = "Tilt Down" }
+reset_camera = { text = "Reset camera", title = "Reset Camera" }
+hint = { text = "Drag to orbit, scroll to zoom", macos = "Drag to orbit, scroll or pinch to zoom" }
+
+[scene]
+name = { args = { view = "str", pose = "str" }, text = "Scene, {view} view. Robot: {pose}.", comment = "Accessibility description of the 3D view" }
+loading = "Loading the scene…"
+pose = { args = { x = "str", y = "str", deg = "str" }, text = "X {x} m · Y {y} m · yaw {deg}°" }
+no_contacts = "The engine does not report contacts yet."
+no_zones = "The engine does not report cleaned zones yet."
+metres = { args = { m = "str" }, text = "{m} m", comment = "Scale bar" }
+bump = { args = { seconds = "str" }, text = "Bumper · {seconds} s" }
+choose_robot = { text = "Choose robot", title = "Choose Robot" }
+
+[brush]
+estimates = "Brush estimates: cleaning commands and movement"
+arcs = "Side arcs: one point per brush at nominal speed"
+estimated = "The engine reports no brush signals, so the marks are estimates."
+band = "The green band shows the main brush."
+arc_help = "Each arc follows one point of a side brush. Direction and speed are estimated."
+no_main = "This model has no main brush data."
+no_side = "This model has no side brush data."
+
+[map]
+title = { text = "Robot map", title = "Robot Map" }
+slam = { text = "SLAM", comment = "Not translated" }
+scene_and_slam = "Scene and SLAM"
+registered = { text = "Registered map", title = "Registered Map" }
+reference = { text = "LiDAR reference", title = "LiDAR Reference" }
+floor = { text = "Floor view", title = "Floor View" }
+waiting = "Waiting for the robot's map…"
+not_created = "The robot has not made a map yet"
+no_linux = "This run has no Linux CPU, so there is no robot map."
+poses_wanted = { args = { n = "int", m = "int" }, plural = "m", one = "Waiting for alignment: {n} of {m} pose", other = "Waiting for alignment: {n} of {m} poses" }
+move_further = "Waiting for alignment: move the robot further"
+aligned = { args = { n = "int", rms = "str", peak = "str", deg = "str" }, plural = "n", one = "Aligned from {n} pose · error {rms} cm RMS, {peak} cm peak · rotation {deg}°", other = "Aligned from {n} poses · error {rms} cm RMS, {peak} cm peak · rotation {deg}°" }
+computing = "Computing the ideal scan…"
+ideal_failed = "The ideal scan cannot be computed for this scene and robot."
+ideal_legend = "Ideal scan, 5 cm cells. Free: floor at the cell centre, nothing at scanner height."
+cannot_read = { args = { reason = "str" }, text = "The map cannot be read right now: {reason}" }
+compare = { text = "Compare with the scene", title = "Compare with the Scene" }
+compare_title = "Robot map and the scene"
+pane_true = "Scene and true path"
+pane_believed = "Robot map and believed path"
+pane_over = "Robot map over the scene"
+compare_legend = "Green: true path. Blue: the robot's walls and believed path."
+not_turned = "The middle map is not turned until aligned."
+turned = { args = { deg = "str" }, text = "The middle map is turned by {deg}°." }
+true_path = "True path"
+believed_path = "Believed path"
+rooms = "Robot's rooms"
+walls = "Robot's walls"
+free_space = "Robot's free space"
+incomplete = "path incomplete"
+wall_cells = { args = { n = "int" }, plural = "n", one = "{n} wall cell", other = "{n} wall cells" }
+room_count = { args = { n = "int" }, plural = "n", one = "{n} room", other = "{n} rooms" }
+path_points = { args = { n = "int" }, plural = "n", one = "{n} path point", other = "{n} path points" }
+mapped = { args = { title = "str", width = "str", height = "str", x = "str", y = "str" }, text = "{title}: {width} by {height} m mapped, believed position X {x} m, Y {y} m in its own frame", comment = "Accessibility description" }
+size = { args = { width = "str", height = "str", n = "int" }, plural = "n", one = "{width} × {height} · {n} pose", other = "{width} × {height} · {n} poses" }
+show = { text = "Show robot map", title = "Show Robot Map" }
+hide = { text = "Hide robot map", title = "Hide Robot Map" }
+help = "The map the robot builds (SLAM), read from its memory every 2 s of simulated time."
+window = { text = "Map window", title = "Map Window" }
+scope = { text = "LiDAR scope", title = "LiDAR Scope" }
+room = { args = { id = "str" }, text = "Room {id}" }
+
+[robot]
+title = "Robot"
+sensors_from = "Sensors from the robot description"
+sensor_area = "Robot sensors, seen from above"
+front = "FRONT"
+legend = "top / underneath · contact"
+
+[sensor]
+cliff_front_left = "Cliff front-left"
+cliff_front_right = "Cliff front-right"
+cliff_side_left = "Cliff side-left"
+cliff_side_right = "Cliff side-right"
+wall_follow = "Wall follow"
+dock_ir = "Dock IR ×3"
+bumper = "Bumper"
+imu = { args = { chip = "str" }, text = "IMU {chip}" }
+lidar = "LiDAR"
+left_wheel = "Left wheel"
+right_wheel = "Right wheel"
+reading = { args = { name = "str", value = "str" }, text = "{name} {value}" }
+
+[sensor.value]
+floor = "floor"
+drop = "drop"
+adc = { args = { code = "str" }, text = "ADC {code}" }
+bit = { args = { bit = "str" }, text = "bit {bit}" }
+contact = "contact"
+clear = "clear"
+no_signal = "no signal"
+not_fitted = "not fitted"
+pa0_selected = { args = { code = "str" }, text = "ADC {code}; PA0 is selected" }
+pa0_not_selected = { args = { code = "str" }, text = "ADC {code}; PA0 is not selected" }
+inner_left = "inner left"
+inner_right = "inner right"
+outer_left = "outer left"
+outer_right = "outer right"
+dark = "dark"
+yes = "yes"
+no = "no"
+unknown = "unknown"
+forward = "forward"
+reverse = "reverse"
+stopped = "stopped"
+speed = { args = { rad = "str", rpm = "str" }, text = "{rad} rad/s · {rpm} rpm" }
+rim_speed = { args = { speed = "str" }, text = "Rim speed {speed}" }
+duty = { args = { duty = "str" }, text = "commanded duty {duty}" }
+pulses = { args = { n = "int" }, plural = "n", one = "{n} pulse", other = "{n} pulses" }
+gyro = { args = { gyro = "str", accel = "str" }, text = "Gyro X Y Z {gyro} rad/s, acceleration X Y Z {accel} m/s²" }
+edges = { args = { n = "int" }, plural = "n", one = "{n} DRDY edge", other = "{n} DRDY edges" }
+pilot = { args = { state = "str" }, text = "Pilot: {state}." }
+pad_contact = { args = { state = "str" }, text = "Pad contact: {state}." }
+rated_voltage = { args = { state = "str" }, text = "Rated voltage: {state}." }
+charging = { args = { state = "str" }, text = "Battery charging: {state}." }
+visible_ir = "Visible IR sectors (hex masks)"
+
+[sensor.detail]
+trigger = { args = { id = "str", distance = "str" }, text = "{id} · trigger {distance} mm" }
+receivers = { args = { n = "int" }, plural = "n", one = "{n} dock IR receiver", other = "{n} dock IR receivers" }
+pulses_per_turn = { args = { id = "str", n = "int" }, plural = "n", one = "{id} · {n} pulse per turn", other = "{id} · {n} pulses per turn" }
+
+[keys]
+title = { text = "Physical buttons", title = "Physical Buttons" }
+software = { text = "Software keys", title = "Software Keys" }
+start = "Start / Clean"
+dock = "Dock / Home"
+spot = "Spot"
+help = "Buttons work while the simulation runs."
+button = { args = { label = "str", key = "str" }, text = "{label}, button {key}" }
+tip = { args = { label = "str", key = "str" }, text = "{label} (Alt+{key})" }
+
+[bench]
+title = { text = "MCU bench", title = "MCU Bench" }
+forward = "Forward"
+forward_unit = "Forward · mm/s"
+turn = "Turn"
+turn_unit = "Turn · rad/s"
+drive = "Drive"
+brake = "Brake"
+pose = { text = "Starting pose…", title = "Starting Pose…" }
+place_title = "Place on the floor. The bench stays paused."
+place = "Place"
+x = "X · m"
+y = "Y · m"
+heading = "Heading · °"
+place_missing = "Enter X, Y and heading."
+step_size = { text = "Step size", title = "Step Size" }
+one_instruction = { text = "1 instruction", comment = "Smallest step size" }
+until_reply = { text = "Run to next reply", title = "Run to Next Reply" }
+until_reply_tip = "Run until the MCU sends its next reply, then pause"
+until_imu = { text = "Run to next IMU read", title = "Run to Next IMU Read" }
+until_imu_tip = "Run until the MCU reads the IMU again, then pause"
+step_tip = { args = { shortcut = "str" }, text = "Step the MCU ({shortcut}); hold to choose the size" }
+
+[mcu]
+emulated_core = { args = { core = "str" }, text = "Emulated {core}" }
+engine = "Engine"
+clock = "Clock"
+tick = "Tick"
+flash = "Flash"
+ram = "RAM"
+firmware = "Firmware"
+registers = "Registers"
+all_registers = { text = "All CPU registers", title = "All CPU Registers" }
+core_registers = "All core and serial registers"
+no_registers = "Registers are not available for this run yet."
+peripherals = "Peripherals"
+physical_context = { text = "Physical context", title = "Physical Context" }
+open_scene = { text = "Open scene", title = "Open Scene" }
+back = { text = "Back to Simulation", comment = "Names the Simulation screen" }
+runs_with_linux = "The Linux CPU and MCU keep running in sync."
+runs_alone = "The MCU runs alone."
+not_simulated_cpu = "No Linux CPU in the MCU bench."
+standing_still = "The robot stands still until you drive it from the inspector."
+unconfirmed = "not confirmed on hardware"
+
+[mcu.node]
+console = "Console"
+readonly = "read-only"
+buttons = "Buttons A · B · C"
+led = "LED"
+imu = "IMU"
+left_motor = "Left motor"
+right_motor = "Right motor"
+encoders = "Encoders"
+bumper = "Bumper"
+linux_cpu = { args = { port = "str" }, text = "Linux CPU · {port}" }
+link = { args = { port = "str" }, text = "{port} link" }
+data_ready = "data ready"
+threshold = { args = { distance = "str" }, text = "threshold {distance} mm" }
+encoder_rate = { args = { pulses = "int", hz = "str" }, plural = "pulses", one = "{pulses} pulse per turn · {hz} Hz", other = "{pulses} pulses per turn · {hz} Hz" }
+left_closed = "left closed"
+right_closed = "right closed"
+both_closed = "both closed"
+open = "open"
+signal_paths = "MCU signal paths"
+spoken = { args = { node = "str", detail = "str" }, text = "{node}, {detail}" }
+
+[mcu.report]
+version = "Version"
+received = "Received"
+pending = "Pending"
+replies = "Replies"
+requests = "Request"
+tick = "MCU tick"
+imu_rate = "IMU rate"
+imu_bytes = "IMU bytes"
+transfers = "Transfers"
+edges = "Edges"
+
+[mcu.latest]
+title = { text = "Latest transfers", title = "Latest Transfers" }
+none = "No transfers yet"
+waiting = "Waiting for transfers"
+no_position = "No position yet"
+events = { args = { n = "int" }, plural = "n", one = "{n} event", other = "{n} events" }
+export = "Export CSV…"
+
+[bus]
+left = "Left"
+right = "Right"
+buttons = "Buttons"
+bumper = "Bumper"
+lidar = "LiDAR"
+
+[analyzer]
+title = { text = "Logic analyzer", title = "Logic Analyzer" }
+group_linux = "Linux CPU"
+group_mcu = "MCU"
+filter_linux = "Linux CPU"
+filter_mcu = "MCU"
+latest = "Latest"
+new_window = { text = "Open in new window", title = "Open in New Window" }
+bytes = "Bytes"
+view = { text = "Analyzer view", comment = "Accessibility name" }
+time_span = "Time span"
+channels = "Channels"
+all_channels = { text = "All channels", title = "All Channels" }
+history = "History"
+previous = "Previous"
+next = "Next"
+position = "Position in time"
+empty = "No transfers yet."
+starts = "Recording starts with the simulation."
+choose = "Choose a channel."
+turn_on = "Turn on MCU or Linux CPU."
+not_recorded = "Not recorded"
+not_recorded_range = { args = { from = "str", to = "str" }, text = "Not recorded from {from} to {to} ms" }
+stopped_at = { args = { time = "str" }, text = "Recording stopped at {time} ms" }
+started = "Recording started"
+time_column = "Time (ms)"
+data = "Data"
+mosi = "MOSI"
+miso = "MISO"
+direction = "Direction"
+ascii = "ASCII"
+count = { args = { n = "str" }, text = "{n} B" }
+count_of = { args = { shown = "str", total = "str" }, text = "{shown} / {total}" }
+timing_note = "Marks show transfers, not electrical signals. Their times are approximate."
+on = "on"
+off = "off"
+
+[inspector]
+title = { text = "Robot inspector", title = "Robot Inspector" }
+full = { text = "Full inspector", title = "Full Inspector" }
+mechanics = "Mechanics"
+motion = "Motion"
+lidar_imu = "LiDAR and IMU"
+sensors = "Sensors"
+processors = "Processors"
+electrical = "Electrical"
+new_recording = "Choose a new recording with electrical channels in Session settings."
+no_counters = "No Linux CPU counters yet"
+rpm = { args = { rpm = "str" }, text = "{rpm} rpm" }
+current_rays = { args = { n = "int" }, plural = "n", one = "{n} ray", other = "{n} rays" }
+scans = { args = { n = "int" }, plural = "n", one = "{n} scan", other = "{n} scans" }
+
+[inspector.label]
+samples = "samples"
+lost = "lost"
+pitch = "Pitch"
+roll = "Roll"
+yaw_rate = "Yaw rate"
+bumper = "Bumper"
+scanner_cap = "Scanner cap"
+castor = "Castor"
+roller = "Roller"
+lidar = "LiDAR"
+left = "Left"
+right = "Right"
+angle = "Angle"
+speed = "Speed"
+load = "Load"
+springs = "Springs"
+position = "Position"
+heading = "Heading"
+velocity = "Velocity"
+wheel_pwm = "Wheel PWM"
+rims = "Rims"
+encoders = "Encoders"
+travel = "Travel"
+imu = "IMU"
+gyroscope = "Gyroscope"
+acceleration = "Acceleration"
+body = "Body"
+scan_batches = "Scan batches"
+bearing = "Bearing"
+plane = "Plane"
+bin = "Bin"
+
+[inspector.power]
+epoch = "Epoch"
+fan = "Fan"
+motor_load = "Motor load"
+battery = "Battery"
+dock_input = "Dock input"
+seated = "Seated"
+rated = "Rated"
+gate = "Gate"
+pilot = "Pilot"
+cut = "Cut"
+on = "on"
+off = "off"
+detector = "Detector"
+no_reads = "No reads"
+self_test = "Self-test"
+overflow = "Overflow"
+no_fresh_field = "No fresh field"
+raw = "Raw"
+
+[physics]
+empty = "No physics samples yet."
+empty_window = "No samples in this window."
+history_from = { args = { time = "str" }, text = "History starts at {time} ms." }
+samples = { args = { n = "int" }, plural = "n", one = "{n} sample", other = "{n} samples" }
+samples_lost = { args = { n = "int" }, plural = "n", one = "{n} sample lost", other = "{n} samples lost" }
+at_cursor = "At cursor"
+latest = "Latest"
+live = "Live"
+yes = "yes"
+no = "no"
+legend = "Body +X forward, +Y left, +Z up · +g at rest · Spring + compressed · Bumper + inward"
+help = "Positive: turning left, wheels forward, spring compressed. Left and right share a scale."
+keys = "Arrows move one step. Return pins the cursor. Escape leaves."
+
+[physics.lane]
+roll = "Roll °"
+pitch = "Pitch °"
+acceleration = { args = { axis = "str" }, text = "Accel {axis} m/s²" }
+yaw_rate = "Yaw °/s"
+spring = { args = { side = "str" }, text = "Spring {side} mm" }
+wheel_rpm = { args = { side = "str" }, text = "Wheel {side} rpm" }
+rim = { args = { side = "str" }, text = "Rim {side} m/s" }
+load = { args = { side = "str" }, text = "Load {side} N" }
+slip = { args = { side = "str" }, text = "Slip {side}" }
+castor = "Castor °"
+bumper = "Bumper mm"
+rapier = { text = "Rapier · 400 Hz", comment = "Name of the physics engine" }
+wheel_speed = "Wheel speed · rad/s"
+suspension = "Suspension · mm"
+wheel_load = "Wheel load · N"
+attitude = "Body roll and pitch · °"
+position = "Position"
+plot = "Plot"
+
+[mech]
+preview = { text = "Model preview", title = "Model Preview" }
+follow = { text = "Follow simulation", title = "Follow Simulation" }
+model = { text = "3D model", title = "3D Model" }
+subject = "Show in Mechanics"
+robot = "Robot"
+robot_and_dock = { text = "Robot and dock", title = "Robot and Dock" }
+dock = "Dock"
+neutral = { text = "Neutral pose", title = "Neutral Pose" }
+live = "Live"
+paused = "Paused"
+last = { text = "Last pose", title = "Last Pose" }
+top = "Top"
+underside = "Underside"
+label = "Label"
+dock_preview = "Charging dock preview"
+view_3d = "3D robot mechanics"
+view = "Mechanics view"
+main_brush = "Main brush"
+side_brush = "Side brush"
+side_brushes = "Side brushes"
+slow_motion = "Slow motion · 0.1×"
+estimated_motion = "Estimated motion"
+rpm = { args = { rpm = "str" }, text = "{rpm} rpm" }
+joints = { text = "Joint positions", title = "Joint Positions" }
+left_wheel = "Left wheel"
+right_wheel = "Right wheel"
+left_suspension = "Left suspension"
+right_suspension = "Right suspension"
+castor_swivel = "Castor swivel"
+castor_roller = "Castor roller"
+bumper = "Bumper"
+scanner_cap = "Scanner cap"
+lidar = "LiDAR"
+charging_dock = { args = { robot = "str" }, text = "{robot} charging dock" }
+
+[settings]
+title = { text = "Session settings", title = "Session Settings" }
+scene_heading = "1 · Scene"
+scene = "Scene"
+scene_default = "Default scene"
+scene_room = "Small room (example)"
+scene_other = "Other scene file"
+scene_file = { text = "Scene file", title = "Scene File" }
+no_scene = "No scene"
+robot_heading = "2 · Robot"
+robot_model = "Robot model"
+processors_heading = "3 · Processors"
+cpu_row = { args = { chip = "str", core = "str" }, text = "Linux CPU · {chip} ({core})", comment = "A chip nobody has identified shows term.linux_cpu alone" }
+mcu_row = { args = { chip = "str", core = "str" }, text = "MCU · {chip} ({core})", comment = "A chip nobody has identified shows term.mcu alone" }
+emulated_cpu = "Emulated, from a boot directory"
+emulated_mcu = "Emulated, from a flash image"
+native_library = "Native library"
+not_simulated = "Not simulated (MCU bench)"
+library_board = "Connect the libraries through the emulated board"
+library_board_note = "Off: the libraries use the SIL interface. On: each replaces its processor on the emulated board."
+mcu_library = { text = "MCU library", title = "MCU Library" }
+nav_library = { text = "Navigation library", title = "Navigation Library" }
+kernel = "Kernel (optional)"
+kernel_default = "From the boot directory"
+flash = { text = "Flash image", title = "Flash Image" }
+flash_warning = { text = "The robot probably changes this file. Keep a backup of the original image.", comment = "Shown when a flash image is chosen" }
+boot_directory = { text = "Boot directory", title = "Boot Directory" }
+none_selected = "None selected"
+bundled = { args = { name = "str" }, text = "Built in: {name}" }
+bundled_example = { args = { name = "str" }, text = "Built-in example: {name}" }
+map_saving = { text = "Map saving", title = "Map Saving" }
+map_saving_note = "The robot keeps its map and divides it into rooms after a full cleaning that ends on the dock."
+goes_on = "The current simulation continues until you start a new session."
+new_recording = "New recording (optional)"
+record_hint = "Choose a new file, or leave it empty. Recordings are never overwritten."
+record_power = "Record electrical channels"
+
+[settings.paths]
+title = "Saved board paths"
+save = { text = "Save paths", title = "Save Paths" }
+save_tip = "Save these file paths for this account."
+saved = "Paths saved."
+loaded = "Paths loaded. Check them before you start."
+remove = "Remove…"
+keep = "Keep"
+confirm = "Remove the saved paths?"
+keeps_files = "Your files stay on disk."
+removed = "Saved paths removed."
+
+[error]
+no_scene = "Choose a scene file."
+no_flash = "Choose an MCU flash image."
+no_mcu_library = "Choose an MCU library."
+no_nav_library = "Choose a navigation library."
+no_boot = "Choose a boot directory."
+new_recording = "Choose a new recording file."
+power_needs_record = "Electrical channels need an emulated run and a recording."
+bench_no_record = "The MCU bench cannot record."
+cannot_start = "The simulation cannot be started."
+run_failed = "The simulation stopped"
+engine_stopped = { args = { status = "str" }, text = "The engine stopped (status {status})." }
+command_rejected = { args = { status = "str" }, text = "The engine rejected the command (code {status})." }
+output = { args = { detail = "str" }, text = "The run's output cannot be read: {detail}" }
+emulator_start = "The emulator did not start."
+emulator_stopped = "The emulator is not running."
+emulator_closed = "The emulator has closed."
+registers_incomplete = "The register set is incomplete."
+library = { args = { detail = "str" }, text = "The library cannot be loaded: {detail}" }
+engine_old = "The engine library is out of date. Build it again."
+recording = { args = { status = "str" }, text = "The recording cannot be opened (status {status})." }
+soft_bodies = { args = { status = "str" }, text = "The soft bodies cannot be shown ({status})." }
+mesh = { args = { file = "str" }, text = "The 3D mesh of {file} cannot be used; the floor plan is drawn instead." }
+data = { args = { name = "str" }, text = "A data file is missing or damaged: {name}." }
+model = "The robot model cannot be read."
+unknown_model = "Unknown model"
+csv = { args = { detail = "str" }, text = "The CSV export failed: {detail}" }
+graphics = { args = { detail = "str" }, text = "The 3D view cannot start: {detail}" }
+internal = { args = { detail = "str" }, text = "Something went wrong inside the program: {detail}" }
+incomplete_app = "The app is incomplete. Install it again."
+
+[soft]
+preview = { args = { name = "str" }, text = "Soft preview: {name}" }
+
+[speed]
+awake_reason = { text = "A simulation is running", comment = "Why macOS is kept awake" }
+
+# Messages the engine sends as a code with values. The key after "engine." is the
+# code. The engine's build generates them, so the English is written only here.
+[engine.processor]
+coupled = "This robot's Linux CPU and MCU run together: both emulated or both as libraries."
+no_emulator = { args = { processor = "term", chip = "str" }, text = "The {processor} ({chip}) cannot be emulated yet." }
+no_emulator_unidentified = { args = { processor = "term" }, text = "The {processor} cannot be emulated yet." }
+bench_needs_emulated_mcu = "The MCU bench needs the emulated MCU."
+
+[engine.run]
+no_step = "This run cannot be stepped yet."
+no_reset = "This run cannot be reset. Stop it and run it again."
+fixed_speed = "This run plays at 1× only."
+flash_too_large = { args = { size = "int" }, text = "The image is larger than the MCU flash ({size} KiB)." }
+scene_unreadable = { args = { file = "str" }, text = "The scene {file} cannot be read." }
+
+[engine.map]
+kernel = "unrecognised Linux kernel"
+ambiguous = "more than one map found"
+busy = "the map is being written"
+swapped = "the map is swapped out"
+corrupt = "inconsistent kernel data"
+size = "unexpected map size"
