@@ -28,7 +28,7 @@ fn it_cleans_returns_and_charges_and_the_recording_replays() {
     setup.record = Some(("out/start.rec".into(), 5_000));
     let mut s = Session::create(&mut server, &setup).unwrap();
     s.press("start").unwrap();
-    s.run(20_000).unwrap();
+    s.run(40_000).unwrap();
     s.press("dock").unwrap();
     assert!(s.run_until_charging(150_000).unwrap(), "{:?}", s.console("ev "));
     let m = s.metrics().unwrap();

@@ -339,6 +339,12 @@ mod tests {
                 let mut n = 1;
                 while !stop.load(Ordering::Relaxed) {
                     assert!(slot.publish(&of(n)));
+                    // Gaps of varying length, far shorter than the physics
+                    // leaves: without any, readers on a machine with few
+                    // cores may never find the slot at rest.
+                    for _ in 0..n % 256 {
+                        std::hint::spin_loop();
+                    }
                     n += 1;
                 }
                 n - 1
