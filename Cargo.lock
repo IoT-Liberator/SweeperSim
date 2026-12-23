@@ -661,6 +661,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sweepersim-firmware"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+]
+
+[[package]]
 name = "sweepersim-robots"
 version = "0.1.0"
 dependencies = [

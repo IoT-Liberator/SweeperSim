@@ -1,0 +1,13 @@
+[package]
+name = "sweepersim-firmware"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Write firmware for a SweeperSim robot: the C headers, their types and a safe Rust layer; no dependencies"
+
+# A firmware project depends on it by path, from anywhere.
+[dependencies]
+
+[dev-dependencies]
+libloading = "0.8" # to run the C firmware of the tests
