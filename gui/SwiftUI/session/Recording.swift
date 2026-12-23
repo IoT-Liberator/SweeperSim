@@ -205,8 +205,6 @@ final class Recording {
   }
   deinit { if let trace { api?.free(trace) } }
 
-  var sensorEvents = [SensorState.Event]()
-  var driveSamples = [(tick: UInt64, duty: Double, speed: Double)]()
   let scan: ScanHistory
   private(set) var reports = [MotionReport]()
   private(set) var path = [CGPoint]()

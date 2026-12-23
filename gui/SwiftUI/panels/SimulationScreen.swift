@@ -95,6 +95,7 @@ private enum SceneText {
   static let collapse = String(localized: "Hide the robot map")
   static let expand = String(localized: "Show the robot map")
   static let dock = String(localized: "Dock")
+  static let bench = String(localized: "MCU bench: Linux is not simulated. The robot stands still in its house until you drive it from the inspector.")
 }
 
 struct ScenePane: View {
@@ -153,7 +154,7 @@ struct ScenePane: View {
             plan: plan, camera: camera, pose: at, history: history,
             emitted: history.last?.tick ?? 0,
             showRays: ui.showLidar, showHits: ui.showLidar, showTrail: ui.showTrail,
-            followsAppearance: true, active: ui.screen == .simulation, source: source,
+            active: ui.screen == .simulation, source: source,
             softReader: run.physicsReader, lensHeight: (try? ui.robot.get())?.lidar.zM,
             robotModel: run.robot.drawing,
             robotMap: ui.showRobotMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
@@ -242,6 +243,13 @@ struct ScenePane: View {
       HStack(alignment: .top, spacing: 12) {
         VStack(alignment: .leading, spacing: 8) {
           layerChips
+          if run.isBench {
+            Label(SceneText.bench, systemImage: "cpu")
+              .font(.caption).foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+              .padding(.horizontal, 8).padding(.vertical, 4)
+              .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10))
+          }
           if ui.showMainBrush || ui.showSideBrush { brushLegend }
           if ui.showRobotMap && run.robotMap.fit == nil {
             Label(RobotMapText.alignment(run.robotMap), systemImage: "map")
@@ -314,7 +322,8 @@ struct ScenePane: View {
 
   private var mapLayer: some View {
     Toggle(RobotMapText.robotMap, isOn: $ui.showRobotMap)
-      .help("\(RobotMapText.overlayTip)\n\(RobotMapText.alignment(run.robotMap))")
+      .disabled(run.isBench)
+      .help(run.isBench ? Strings.notSimulated : "\(RobotMapText.overlayTip)\n\(RobotMapText.alignment(run.robotMap))")
   }
 
   @ViewBuilder private var otherLayerChips: some View {
@@ -436,6 +445,7 @@ struct RobotMapInset: View {
         .buttonStyle(.plain)
         .help(RobotMapText.compare)
         .accessibilityLabel(Text(RobotMapText.compare))
+        .disabled(run.isBench)
         Button {
           ui.mapInsetExpanded.toggle()
         } label: {
@@ -448,7 +458,7 @@ struct RobotMapInset: View {
       }
       if ui.mapInsetExpanded {
         let map = run.robotMap
-        if let state = RobotMapText.state(map, running: run.running) {
+        if let state = run.isBench ? Strings.notSimulated : RobotMapText.state(map, running: run.running) {
           HStack(spacing: 6) {
             Image(systemName: "map")
             Text(state).fixedSize(horizontal: false, vertical: true)

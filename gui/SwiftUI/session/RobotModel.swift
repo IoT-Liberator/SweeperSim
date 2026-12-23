@@ -50,15 +50,15 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
 
 /// Everything the window remembers apart from the run itself.
 @MainActor final class RobotUI: ObservableObject {
-  let session: Session
-  var run: LinuxRun { session.linux }
+  let run: LinuxRun
+  /// The scenes the app offers and the one in use.
+  let scenes: SceneLibrary
 
   @Published var screen = RobotScreen.simulation
   @Published var inspectorShown = true
   @Published var showSettings = false
-  /// The window opens or closes the MCU bench when these change.
-  @Published private(set) var benchOpenRequests = 0
-  @Published private(set) var benchCloseRequests = 0
+  /// What the Step control advances the MCU bench by, in 72 MHz ticks.
+  @Published var benchStepTicks: UInt64 = 1
   private var starting: Task<Void, Never>?
   /// Set by the dock while the analyzer is on screen.
   @Published var analyzerVisible = false
@@ -75,8 +75,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   }
   @Published private(set) var plan: FloorPlan?
   @Published private(set) var planProblem: String?
-  /// The scenes the app offers and the one in use; the bench shares it.
-  var scenes: SceneLibrary { session.scenes }
   private var sceneWatch: AnyCancellable?
 
   let robot: Result<RobotDescription, Error>
@@ -88,17 +86,21 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   static let defaultDockHeight = 282.0
   private static let dockHeightKey = "dockHeight"
 
-  init(session: Session) {
-    self.session = session
+  /// `scenes` defaults to the app's list (`SceneLibrary.shared`).
+  init(run: LinuxRun? = nil, scenes: SceneLibrary? = nil) {
+    let run = run ?? LinuxRun()
+    let scenes = scenes ?? .shared
+    self.run = run
+    self.scenes = scenes
     robot = SpecData.load("robot-s50")
-    session.linux.brushes.controls = session.linux.modelURL.flatMap { try? BrushControls(url: $0) }
+    run.brushes.controls = run.modelURL.flatMap { try? BrushControls(url: $0) }
     channelList = SpecData.load("analyzer-channels")
     let stored = UserDefaults.standard.double(forKey: Self.dockHeightKey)
     dockHeight = stored > 0 ? stored : Self.defaultDockHeight
     // The scene opens from above and does not chase the robot until asked.
     lens.overhead = true
     lens.follow = false
-    sceneWatch = session.scenes.$current.dropFirst().removeDuplicates().sink { [weak self] _ in
+    sceneWatch = scenes.$current.dropFirst().removeDuplicates().sink { [weak self] _ in
       // Published before it is set: load once the new scene is in place.
       Task { @MainActor in self?.loadPlan() }
     }
@@ -144,26 +146,17 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   }
 
   private func startRun() {
-    if run.setup.isBench {
-      startBench()
-    } else {
-      benchCloseRequests += 1
-      run.profile = .explore
-      run.continuous = true
-      run.start()
-    }
+    run.profile = .explore
+    run.continuous = true
+    run.start()
+    // The bench has nothing else to show than the MCU.
+    if run.isBench && run.running { screen = .mcuFocus }
   }
 
-  /// The MCU bench is its own window, with the STM32 alone.
-  private func startBench() {
-    if let reason = run.setup.refusal(run.bundled) {
-      run.failure = reason
-      return
-    }
-    guard let image = run.setup.file(.flash, run.bundled) else { return }
-    session.reset(file: image)
-    benchOpenRequests += 1
-  }
+  func stepBench() { run.stepBench(benchStepTicks) }
+  var canStepBench: Bool { run.isBench && run.running && run.paused && !run.benchBusy }
+  /// Reset is a cold start of the bench; a robot run has none.
+  var canResetBench: Bool { run.isBench && (run.running || run.bench != nil) }
 
   /// The session screen's "Start session": end what runs, then start anew with
   /// these choices and, if one was picked, this scene.
@@ -181,8 +174,19 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   }
   func stop() { run.stop() }
 
-  var pauseTitle: String { !run.running ? Strings.run : run.paused ? Strings.resume : Strings.pause }
+  var pauseTitle: String {
+    // A bench waits at reset: it has not run yet, so nothing resumes.
+    if !run.running || (run.paused && run.isBench && run.bench?.ticks == 0) { return Strings.run }
+    return run.paused ? Strings.resume : Strings.pause
+  }
   var pauseSymbol: String { run.running && !run.paused ? "pause.fill" : "play.fill" }
+
+  /// The step sizes of the MCU bench, in 72 MHz ticks.
+  static let benchSteps: [(ticks: UInt64, title: String)] = [
+    (1, String(localized: "1 instruction")), (72, "1 µs"), (7_200, "100 µs"),
+    (72_000, "1 ms"), (720_000, "10 ms"), (14_400_000, "200 ms"),
+  ]
+  static let benchSpeeds = [0.25, 0.5, 1, 2, 4.0]
 
   /// The names of the commands the engine cannot carry out for a robot run yet.
   static let stepUnavailable = String(

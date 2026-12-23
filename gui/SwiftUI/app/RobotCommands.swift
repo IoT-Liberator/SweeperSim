@@ -22,7 +22,7 @@ struct RobotCommands: Commands {
 
   init(ui: RobotUI) {
     self.ui = ui
-    run = ui.session.linux
+    run = ui.run
     analyzer = ui.analyzer
   }
 
@@ -41,13 +41,14 @@ struct RobotCommands: Commands {
       Button(Strings.stop, action: ui.stop)
         .keyboardShortcut(".", modifiers: .command)
         .disabled(!run.running)
-      Button(Strings.step1Instruction) {}
+      Button(run.isBench ? Strings.step : Strings.step1Instruction, action: ui.stepBench)
         .keyboardShortcut(.rightArrow, modifiers: .command)
-        .disabled(true)
-      Button(Strings.reset) {}
+        .disabled(!ui.canStepBench)
+      if run.isBench { BenchStepMenuItems(ui: ui) }
+      Button(Strings.reset, action: run.resetBench)
         .keyboardShortcut("r", modifiers: .command)
-        .disabled(true)
-      Menu(Strings.speed) { SpeedMenuItems() }
+        .disabled(!ui.canResetBench)
+      Menu(Strings.speed) { SpeedMenuItems(run: run) }
       Divider()
       Button("\(Strings.sessionSettings)…") { ui.showSettings = true }
     }

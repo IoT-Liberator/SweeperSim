@@ -18,6 +18,7 @@ private enum L {
   static let followOutput = String(localized: "Follow output")
   static let archive = String(localized: "Show the complete stdout/stderr archive in Finder")
   static let cannotSend = String(localized: "The command field works while a Linux run is going and not paused.")
+  static let noLinux = String(localized: "Not simulated: the MCU bench runs without Linux.")
   static func lines(_ prefix: String, _ n: Int) -> String {
     String(localized: "\(prefix) · \(n) lines")
   }
@@ -111,7 +112,11 @@ struct LinuxConsolePanel: View {
   @State private var input = ""
   @FocusState private var typing: Bool
 
-  private var canSend: Bool { run.hasBoard && run.running && !run.paused }
+  private var canSend: Bool { run.hasBoard && !run.isBench && run.running && !run.paused }
+  /// The bench has a Linux console in the layout, and nothing behind it.
+  private var title: String {
+    run.hasLinux || run.isBench ? L.linuxTitle : (run.hasBoard ? "AP UART0" : "SIL")
+  }
 
   private func send() {
     guard canSend, !input.isEmpty else { return }
@@ -121,7 +126,7 @@ struct LinuxConsolePanel: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      PanelHeader(title: run.hasLinux ? L.linuxTitle : (run.hasBoard ? "AP UART0" : "SIL"), symbol: "terminal", symbolTint: Theme.linuxDomain) {
+      PanelHeader(title: title, symbol: "terminal", symbolTint: Theme.linuxDomain) {
         HStack(spacing: 8) {
           if let url = run.rawOutputURL {
             Button {
@@ -132,13 +137,17 @@ struct LinuxConsolePanel: View {
             .buttonStyle(.borderless).help("\(L.archive)\n\(url.path)")
             .accessibilityLabel(Text(L.archive))
           }
-          Text(L.lines(run.hasBoard ? "R16" : "AP", run.logRevision))
+          if run.isBench {
+            Text(Strings.notSimulated)
+          } else {
+            Text(L.lines(run.hasBoard ? "R16" : "AP", run.logRevision))
+          }
         }
       }
       .padding(.horizontal, 10).frame(height: 30)
       ConsoleLog(
         lines: run.log, revision: run.logRevision,
-        placeholder: run.hasLinux ? (run.running ? L.linuxWaiting : L.linuxEmpty) : Strings.noSignal, color: LineColors.linux)
+        placeholder: run.isBench ? L.noLinux : run.hasLinux ? (run.running ? L.linuxWaiting : L.linuxEmpty) : Strings.noSignal, color: LineColors.linux)
       HStack(spacing: 8) {
         TextField(L.command, text: $input)
           .textFieldStyle(.roundedBorder).focused($typing)
@@ -146,7 +155,7 @@ struct LinuxConsolePanel: View {
         Button(L.send, action: send).disabled(input.isEmpty)
       }
       .padding(8).disabled(!canSend)
-      .help(canSend ? "" : L.cannotSend)
+      .help(canSend ? "" : run.isBench ? L.noLinux : L.cannotSend)
     }
     .focusedSceneValue(\.textEntryActive, typing)
   }

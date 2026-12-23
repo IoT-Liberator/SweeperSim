@@ -851,11 +851,7 @@ struct HouseScene: NSViewRepresentable {
   let history: ScanHistory
   let emitted: UInt64  // Drives redraws even when the chassis is stationary.
   let showRays, showHits: Bool
-  /// The trail layer; the banc's scenes always draw it.
-  var showTrail = true
-  /// The robot window's scene takes the window's light or dark appearance.
-  /// The banc's scenes stay as they were.
-  var followsAppearance = false
+  let showTrail: Bool
   /// A scene that is not on screen skips its frames.
   var active = true
   /// Where the robot, the follow camera and the scanner's beam come from at
@@ -876,7 +872,7 @@ struct HouseScene: NSViewRepresentable {
   @Environment(\.colorScheme) private var colorScheme
 
   private var theme: SceneTheme {
-    followsAppearance && colorScheme == .light ? .day : .night
+    colorScheme == .light ? .day : .night
   }
   func makeNSView(context: Context) -> SCNView { MapRenderer(plan: plan, theme: theme, model: robotModel) }
   func updateNSView(_ nsView: SCNView, context: Context) {

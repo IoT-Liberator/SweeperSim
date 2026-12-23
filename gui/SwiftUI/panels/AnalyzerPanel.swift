@@ -2,6 +2,25 @@
 import AppKit
 import SwiftUI
 
+extension Channel {
+  var tint: Color {
+    switch self {
+    case .console: return adaptive(0x546a88, 0x9fb3cc)
+    case .rx: return blue
+    case .tx: return orange
+    case .spi: return turquoise
+    case .drdy: return violet
+    case .left: return adaptive(0x3563ac, 0x7fa8f0)
+    case .right: return adaptive(0x0d8872, 0x4fd6b8)
+    case .keys, .bumper: return violet
+    case .uart0Tx: return orange
+    case .uart0Rx: return blue
+    case .scanner: return turquoise
+    }
+  }
+}
+
+
 private enum L {
   static let logic = String(localized: "Logic analyzer")
   static let bytes = String(localized: "Bytes")
@@ -101,10 +120,15 @@ struct AnalyzerPanel: View {
       result.append(
         Lane(
           id: "domain-" + domain.id, kind: .header,
-          title: domain.id == "linux" && !run.hasLinux ? "AP" : domain.label, domain: domain.id,
+          title: domain.id != "linux" || run.hasLinux ? domain.label
+            : run.isBench ? "\(Strings.linux) · \(Strings.notSimulated)" : "AP",
+          domain: domain.id,
           color: domainColor(domain.id), source: nil, kindName: ""))
+      if domain.id == "linux" && run.isBench { continue }
       for channel in list.channels where channel.domain == domain.id {
         let src = source(for: channel.id)
+        // The bench records fewer channels; the others would read as silent.
+        if run.isBench, let src, !src.channel.onBench { continue }
         let color: Color
         if let src {
           color = src.miso ? adaptive(0x087887, 0x55d3e2) : src.channel.tint
@@ -195,7 +219,7 @@ struct AnalyzerPanel: View {
               .help(L.mcuToggleTip)
             Toggle(isOn: $state.showLinux) { Text(run.hasLinux ? Strings.linux : "AP") }
               .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain, symbol: "terminal"))
-              .help(L.linuxToggleTip)
+              .help(L.linuxToggleTip).disabled(run.isBench)
           }.fixedSize()
           Menu {
             Toggle(Strings.mcu, isOn: $state.showMCU).help(L.mcuToggleTip)

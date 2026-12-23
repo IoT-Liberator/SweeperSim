@@ -33,8 +33,8 @@ import SwiftUI
 //     gap_us=<n>`; and a physics state (scene name, step count).
 //  9. MCU registers (PC, SP, LR, xPSR, IPSR, PRIMASK, VTOR), TIM2/TIM3 and
 //     EXTI/GPIO counters, and USART2 protocol facts (version response, TLV
-//     count, last request) from the MCU that runs with Linux. The bench's
-//     separate MCU in `Session` is not a source for the robot run.
+//     count, last request) from the MCU that runs with Linux. The MCU bench
+//     answers with all of them (`LinuxRun.bench`); a robot run does not.
 //
 // Item 7, the robot's own map (SLAM), is delivered: the board prints the OEM
 // application's grid, believed pose and path every 2 s of virtual time as
@@ -47,12 +47,10 @@ struct RobotWindow: View {
   @ObservedObject var ui: RobotUI
   @ObservedObject var run: LinuxRun
   @ObservedObject var analyzer: AnalyzerState
-  @Environment(\.openWindow) private var openWindow
-  @Environment(\.dismissWindow) private var dismissWindow
 
   init(ui: RobotUI) {
     self.ui = ui
-    self.run = ui.session.linux
+    self.run = ui.run
     self.analyzer = ui.analyzer
   }
 
@@ -94,8 +92,6 @@ struct RobotWindow: View {
     // the window never needs to be wider than 1100 points.
     .frame(minWidth: 1100, minHeight: 700)
     .sheet(isPresented: $ui.showSettings) { SessionSetupSheet(ui: ui, run: run, scenes: ui.scenes) }
-    .onChange(of: ui.benchOpenRequests) { openWindow(id: "bench") }
-    .onChange(of: ui.benchCloseRequests) { dismissWindow(id: "bench") }
     // The engine's reason when it refuses or ends a run (a start inside an
     // obstacle of the scene's mesh, a scene file it cannot read).
     .alert(
@@ -142,6 +138,7 @@ struct RobotToolbar: ToolbarContent {
     static let stopTip = String(localized: "Stop the simulation (⌘.)")
     static let stepTip = String(localized: "Step 1 instruction (⌘→)")
     static let resetTip = String(localized: "Reset (⌘R)")
+    static let benchStepTip = String(localized: "Step the MCU (⌘→); hold to choose the step size")
     static let speedTip = String(localized: "Speed")
     static let inspectorTip = String(localized: "Show or hide the inspector (⌥⌘0)")
     static let inspector = String(localized: "Inspector")
@@ -174,23 +171,38 @@ struct RobotToolbar: ToolbarContent {
         Label(Strings.stop, systemImage: "stop.fill")
       }
       .disabled(!run.running).help(T.stopTip)
-      Button {
-      } label: {
-        Label(Strings.step1Instruction, systemImage: "forward.frame.fill")
+      if run.isBench {
+        Menu {
+          BenchStepMenuItems(ui: ui)
+        } label: {
+          Label(Strings.step1Instruction, systemImage: "forward.frame.fill")
+        } primaryAction: {
+          ui.stepBench()
+        }
+        .disabled(!ui.canStepBench).help(T.benchStepTip)
+        Button(action: run.resetBench) {
+          Label(Strings.reset, systemImage: "arrow.counterclockwise")
+        }
+        .disabled(!ui.canResetBench).help(T.resetTip)
+      } else {
+        Button {
+        } label: {
+          Label(Strings.step1Instruction, systemImage: "forward.frame.fill")
+        }
+        .disabled(true).help("\(T.stepTip)\n\(RobotUI.stepUnavailable)")
+        Button {
+        } label: {
+          Label(Strings.reset, systemImage: "arrow.counterclockwise")
+        }
+        .disabled(true).help("\(T.resetTip)\n\(RobotUI.resetUnavailable)")
       }
-      .disabled(true).help("\(T.stepTip)\n\(RobotUI.stepUnavailable)")
-      Button {
-      } label: {
-        Label(Strings.reset, systemImage: "arrow.counterclockwise")
-      }
-      .disabled(true).help("\(T.resetTip)\n\(RobotUI.resetUnavailable)")
       Menu {
-        SpeedMenuItems()
+        SpeedMenuItems(run: run)
       } label: {
-        Text("1×")
+        Text(run.isBench ? speedTitle(run.benchSpeed) : "1×")
       }
       .menuIndicator(.visible)
-      .help("\(T.speedTip)\n\(RobotUI.speedUnavailable)")
+      .help(run.isBench ? T.speedTip : "\(T.speedTip)\n\(RobotUI.speedUnavailable)")
       .accessibilityLabel(Text(Strings.speed))
     }
     .sharedBackgroundVisibility(.hidden)
@@ -220,16 +232,38 @@ struct RobotToolbar: ToolbarContent {
   }
 }
 
-/// Speed choices. The engine runs in real time only, so the rest are listed
-/// but unavailable, with the reason as a disabled line.
+private func speedTitle(_ speed: Double) -> String { String(format: "%g×", speed) }
+
+/// Speed choices. A robot run goes in real time only, so the rest are listed
+/// but unavailable, with the reason as a disabled line. The bench takes any.
 struct SpeedMenuItems: View {
+  @ObservedObject var run: LinuxRun
+
   var body: some View {
-    Toggle("1×", isOn: .constant(true))
-    Toggle("0.5×", isOn: .constant(false)).disabled(true)
-    Toggle("2×", isOn: .constant(false)).disabled(true)
-    Toggle(String(localized: "Maximum"), isOn: .constant(false)).disabled(true)
-    Divider()
-    Text(RobotUI.speedUnavailable)
+    if run.isBench {
+      Picker(Strings.speed, selection: $run.benchSpeed) {
+        ForEach(RobotUI.benchSpeeds, id: \.self) { Text(speedTitle($0)).tag($0) }
+      }
+      .pickerStyle(.inline).labelsHidden()
+    } else {
+      Toggle("1×", isOn: .constant(true))
+      Toggle("0.5×", isOn: .constant(false)).disabled(true)
+      Toggle("2×", isOn: .constant(false)).disabled(true)
+      Toggle(String(localized: "Maximum"), isOn: .constant(false)).disabled(true)
+      Divider()
+      Text(RobotUI.speedUnavailable)
+    }
+  }
+}
+
+struct BenchStepMenuItems: View {
+  @ObservedObject var ui: RobotUI
+
+  var body: some View {
+    Picker(String(localized: "Step size"), selection: $ui.benchStepTicks) {
+      ForEach(RobotUI.benchSteps, id: \.ticks) { Text($0.title).tag($0.ticks) }
+    }
+    .pickerStyle(.inline)
   }
 }
 
@@ -263,6 +297,26 @@ struct SyncChip: View {
   }
 
   var body: some View {
+    if run.isBench {
+      // The MCU alone: nothing to be in step with.
+      HStack(spacing: 8) {
+        element(Strings.mcu, run.running ? .ok : .idle)
+        element(Strings.linux, nil)
+        Text(Strings.notSimulated).foregroundStyle(.secondary)
+        if run.running, let speed = run.effectiveSpeed {
+          Text(String(format: "%.2f×", speed)).monospacedDigit().bold()
+        }
+      }
+      .font(.caption).lineLimit(1).fixedSize()
+      .padding(.horizontal, 6)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(String(localized: "STM32 bench. Linux is not simulated.")))
+    } else {
+      robotRun
+    }
+  }
+
+  private var robotRun: some View {
     HStack(spacing: 8) {
       element(Strings.rapier, nil)
       element(Strings.mcu, verdict)
@@ -328,7 +382,7 @@ struct StatusBar: View {
       HStack(spacing: 4) {
         Text(String(localized: "Local MCU"))
         Text("· tick")
-        NoSignal()
+        if let ticks = run.bench?.ticks { Text(String(ticks)).monospacedDigit() } else { NoSignal() }
       }
       Spacer()
       Text(String(localized: "Modelled time · 72 MHz"))

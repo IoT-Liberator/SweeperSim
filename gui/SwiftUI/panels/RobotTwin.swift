@@ -28,7 +28,7 @@ struct RobotTwinSection: View {
       PanelHeader(title: L.title) { Text(L.source) }
       switch robot {
       case .success(let description):
-        RobotTwin(robot: description, reading: readings.reading, bumperContact: readings.sample?.bumper)
+        RobotTwin(robot: description, reading: readings.reading, bumperContact: readings.bumperContact)
       case .failure(let error):
         VStack(alignment: .leading, spacing: 4) {
           Label(L.missing, systemImage: "exclamationmark.triangle")

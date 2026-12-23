@@ -33,7 +33,7 @@ jobs:
           restore-keys: package-macos-
       - run: brew install xcodegen ninja pkg-config
       - name: Build the app
-        run: bash tools/build-desktop.sh --no-bench
+        run: bash tools/build-desktop.sh
       - name: Run the image-free checks
         run: bash tools/test-desktop.sh
       - name: Verify the bundle and make the disk image

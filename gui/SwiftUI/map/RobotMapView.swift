@@ -156,7 +156,7 @@ struct RobotMapPalette {
 
 /// What is really behind the drawings the scene lays over the house: the
 /// robot's map, the trail and the brushes. A scene made from a grid takes the
-/// scene theme (night or day, `followsAppearance`). A scene with a mesh draws
+/// scene theme (night or day). A scene with a mesh draws
 /// the mesh's own surfaces, light in both appearances, whatever the theme.
 struct SceneBackdrop {
   let theme: SceneTheme

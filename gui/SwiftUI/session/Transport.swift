@@ -58,6 +58,15 @@ enum BenchError: LocalizedError {
   }
 }
 
+/// What "run until" waits for on the bench.
+enum BenchGoal { case reply, imu }
+
+/// The views of one bench's thread, made before the run starts.
+struct BenchReaders: @unchecked Sendable {
+  let physics: PhysicsReader?
+  let truth: TruthReader?
+}
+
 /// Replies of one in-process bench, one line per command.
 private final class BenchReplies: @unchecked Sendable {
   private let ready = NSCondition()
@@ -101,12 +110,13 @@ private final class BenchReplies: @unchecked Sendable {
 /// One MCU bench on its own thread inside the app.
 private struct BenchRun {
   let runtime: NativeRuntime
-  let physics: PhysicsReader?
+  let readers: BenchReaders
   let replies = BenchReplies()
 
   init(library: URL, image: Data, ram: Int) throws {
     runtime = try NativeRuntime.open(library: library)
-    physics = runtime.physicsReader(bench: true)
+    readers = BenchReaders(
+      physics: runtime.physicsReader(bench: true), truth: runtime.truthReader())
     let replies = replies
     let started = runtime.start(
       .bench(image: image, ramKiB: ram),
@@ -136,7 +146,7 @@ private struct BenchRun {
 /// process with an MCU of its own.
 actor Engine {
   private var run: BenchRun?
-  var physicsReader: PhysicsReader? { run?.physics }
+  var readers: BenchReaders? { run?.readers }
   private let library: URL
   /// Pass the app bundle's `Frameworks/libsweepersim_engine.dylib`.
   init(_ library: URL) { self.library = library }

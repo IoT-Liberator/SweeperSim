@@ -11,7 +11,7 @@ struct DockView: View {
     var id: String { rawValue }
     @MainActor func title(_ run: LinuxRun) -> String {
       switch self {
-      case .linux: run.hasLinux ? String(localized: "Linux UART0") : (run.hasBoard ? "AP UART0" : "SIL")
+      case .linux: run.hasLinux || run.isBench ? String(localized: "Linux UART0") : (run.hasBoard ? "AP UART0" : "SIL")
       case .mcu: run.hasBoard ? String(localized: "STM32 USART1") : Strings.mcu
       case .analyzer: String(localized: "Logic analyzer")
       }

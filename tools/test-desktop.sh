@@ -25,7 +25,7 @@ for file in gui/SwiftUI/mechanics/*.swift; do
   case $file in */MechanicsScreen.swift) ;; *) drawings+=("$file") ;; esac
 done
 swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" \
-  gui/SwiftUI/session/{Transport,Recording,Session,NativeRuntime,NativeView,LinuxPanel,SessionSetup,PoseSource,RobotData,RobotLive,RobotLiveFormatting,PhysicsHistory}.swift \
+  gui/SwiftUI/session/{Transport,Recording,NativeRuntime,NativeView,LinuxPanel,SessionSetup,PoseSource,RobotData,RobotLive,RobotLiveFormatting,PhysicsHistory}.swift \
   gui/SwiftUI/scene/{Scan,LidarDepth,HouseScene,SoftSkin,IdealScan,SceneFollow,BrushModel,BrushPath,BrushFloor,BrushLayer}.swift \
   gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome}.swift \
   "${drawings[@]}" \

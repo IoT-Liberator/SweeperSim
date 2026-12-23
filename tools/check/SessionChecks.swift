@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import AppKit
+import Combine
 import Foundation
 import simd
 
@@ -956,6 +957,270 @@ struct SessionChecks {
     }
   }
 
+  // MARK: The MCU bench
+
+  @MainActor static func benchIdle(_ run: LinuxRun) async throws {
+    // Loading, a step or a run in flight; a failed bench is not running.
+    while run.running && (run.bench == nil || run.benchBusy) {
+      try await Task.sleep(nanoseconds: 5_000_000)
+    }
+  }
+
+  @MainActor static func until(line: UInt = #line, _ condition: () -> Bool) async throws {
+    let start = ProcessInfo.processInfo.systemUptime
+    while !condition() {
+      precondition(ProcessInfo.processInfo.systemUptime - start < 30, "timed out, line \(line)")
+      try await Task.sleep(nanoseconds: 5_000_000)
+    }
+  }
+
+  /// The bench as the window drives it, on a few bytes of Thumb written here:
+  /// vectors, `adds r0, #1` and a branch back.
+  @MainActor static func checkBench(runtime: URL) async throws {
+    var image = Data()
+    for word: UInt32 in [0x2001_0000, 0x0800_0009] {
+      withUnsafeBytes(of: word.littleEndian) { image.append(contentsOf: $0) }
+    }
+    image.append(contentsOf: [0x01, 0x30, 0xfd, 0xe7])
+    let house = URL(fileURLWithPath: "scenes/default/house.json").standardizedFileURL
+    let scene = try NativeRuntime.sceneCommand(library: runtime, scene: house)
+    // Where the engine's command puts the robot: the house's own start.
+    let start = scene.split(separator: " ")[4..<6].map { Double($0)! }
+
+    var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: BundledImages(bundle: .main))
+    setup.choose(ap: .none)
+    let run = LinuxRun()
+    run.apply(setup)
+    precondition(run.isBench && run.hasBoard && !run.hasLinux)
+    run.launchBench(image: image, library: runtime, scene: scene)
+    try await benchIdle(run)
+    precondition(run.running && run.paused && run.failure == nil, run.failure ?? "bench")
+    precondition(run.bench!.ticks == 0 && run.bench!.regs[15] == 0x0800_0008)
+    precondition(run.bench!.regs[13] == 0x2001_0000 && run.benchCanPlace)
+    precondition(run.scanBeams.count == 360 && run.livePose != nil)
+    precondition(abs(run.livePose!.x - start[0]) < 1e-8 && abs(run.livePose!.y - start[1]) < 1e-8)
+
+    run.stepBench(1)
+    try await benchIdle(run)
+    precondition(run.bench!.ticks == 1 && run.bench!.regs[15] == 0x0800_000a && run.bench!.regs[0] == 1)
+    run.stepBench(72_000)
+    try await benchIdle(run)
+    precondition(run.bench!.ticks == 72_001 && run.paused)
+
+    run.benchSpeed = 4
+    run.togglePause()
+    precondition(!run.paused && run.phase == "Running")
+    try await until { (run.bench?.ticks ?? 0) > 20_000_000 }
+    run.togglePause()
+    precondition(run.paused && run.phase == "Paused")
+    try await benchIdle(run)
+    let frozen = run.bench!.ticks
+    try await Task.sleep(nanoseconds: 100_000_000)
+    precondition(run.bench!.ticks == frozen)
+
+    // A drive command starts a paused bench; the brake does not.
+    run.driveBench(0.18, 0)
+    try await until { (run.bench?.ticks ?? 0) > frozen + 10_000_000 }
+    precondition(run.bench?.motion?.command == [0.18, 0])
+    run.togglePause()
+    try await benchIdle(run)
+    run.driveBench(0, 0)
+    try await until { run.bench?.motion?.command == [0, 0] }
+    precondition(run.paused)
+    // No live sample from a standalone bench: the inspector reads its reply.
+    let readings = RobotReadings(
+      running: true, sample: nil, pose: run.livePose, scanner: run.scanner,
+      rays: run.scanBeams.count, bench: run.bench)
+    precondition(readings.tiles.allSatisfy { $0.value != nil })
+    precondition(readings.bumperContact == 0)
+
+    // A blocked spot is refused with a reason and the bench goes on; the
+    // middle of the floor the scene shows is free.
+    run.placeBench(at: [start[0] + 0.1, start[1], 0])
+    try await until { run.failure != nil }
+    precondition(run.running && run.paused && abs(run.livePose!.x - start[0]) < 1e-6)
+    run.failure = nil
+    let free = try FloorPlan.read(from: house, runtime: runtime).start
+    run.placeBench(at: free)
+    try await until { abs((run.livePose?.x ?? 0) - free[0]) < 1e-3 && abs(run.livePose!.y - free[1]) < 1e-3 }
+    precondition(run.failure == nil && run.paused)
+
+    // Nothing answers a version request here, so this run is paused by hand.
+    run.runBench(until: .reply)
+    precondition(run.benchUntil == .reply && !run.paused)
+    try await Task.sleep(nanoseconds: 60_000_000)
+    run.togglePause()
+    try await benchIdle(run)
+    precondition(run.benchUntil == nil && run.paused)
+
+    let events = run.mcuRecording.all
+    let transfers = try run.mcuRecording.api!.transfersCSV(events)
+    precondition(transfers.split(separator: "\n").count == events.count + 1)
+    let scanRows = try run.mcuRecording.scan.csv().split(separator: "\n").count
+    precondition(scanRows > 1)
+
+    run.resetBench()
+    try await benchIdle(run)
+    precondition(run.running && run.paused && run.bench!.ticks == 0)
+    precondition(abs(run.livePose!.x - start[0]) < 1e-8)
+    run.stop()
+    precondition(!run.running && run.phase == "Stopped" && run.bench != nil)
+    run.resetBench()
+    try await benchIdle(run)
+    precondition(run.running && run.bench!.ticks == 0)
+    run.stop()
+
+    // Without a house, and with no flash image at all.
+    run.launchBench(image: image, library: runtime, scene: nil)
+    try await benchIdle(run)
+    precondition(run.running && !run.benchCanPlace && run.scanBeams.isEmpty)
+    run.stop()
+    run.launchBench(image: Data(), library: runtime, scene: nil)
+    try await benchIdle(run)
+    precondition(!run.running && run.phase == "Error" && run.failure != nil)
+    print(
+      "BENCH_OK synthetic image: step, run, pause, drive, brake, place, reset, stop, "
+        + "\(events.count) transfers, \(scanRows - 1) scan rows, inspector readings")
+  }
+
+  /// The same, on the vendor's firmware from your own dump.
+  @MainActor static func checkBenchFirmware(runtime: URL, image file: URL, house: URL) async throws {
+    let image = try Data(contentsOf: file)
+    let scene = try NativeRuntime.sceneCommand(library: runtime, scene: house)
+    let plan = try FloorPlan.read(from: house, runtime: runtime)
+    var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: BundledImages(bundle: .main))
+    setup.choose(ap: .none)
+    let run = LinuxRun()
+    run.apply(setup)
+    func start(ram: Int = 64, scene: String? = nil) async throws {
+      run.stop()
+      run.launchBench(image: image, ramKiB: ram, library: runtime, scene: scene)
+      try await benchIdle(run)
+    }
+    func step(_ ticks: UInt64) async throws {
+      run.stepBench(ticks)
+      try await benchIdle(run)
+    }
+    func goal(_ goal: BenchGoal) async throws {
+      run.runBench(until: goal)
+      try await benchIdle(run)
+    }
+    func drive(_ speed: Double, _ turn: Double) async throws {
+      run.driveBench(speed, turn, resume: false)
+      try await until { run.bench?.motion?.command == [speed, turn] }
+    }
+    var state: Snapshot { run.bench! }
+
+    try await start()
+    precondition(run.paused && state.ticks == 0 && state.regs[15] == 0x0800_3954)
+    try await step(1)
+    precondition(state.ticks == 1 && state.regs[15] == 0x0800_3956)
+    try await step(72_000)
+    precondition(state.ticks == 72_001)
+    print("RESET_STEP_OK PC 0x08003954 -> 0x08003956, +1 tick, +72000 ticks")
+    try await start()
+    try await goal(.reply)
+    precondition(run.paused && state.version && state.ready)
+    precondition(state.vtor == 0x0800_8800 && state.hclk == 72_000_000)
+    precondition(run.mcuRecording.consoleLines.contains { $0.contains("Full RAM Test OK") })
+    let registers = state.peripherals
+    precondition(registers.count == 13 && registers.allSatisfy { $0 != nil })
+    precondition([2, 7, 11].allSatisfy { registers[$0] != 0 })
+    print("INSPECTOR_OK 23 core registers, VTOR, 13 serial registers")
+    let request: [UInt8] = [0xaa, 0x02, 0x01, 0x80, 0x00, 0x2f]
+    precondition(
+      run.mcuRecording.channels[.rx]?.map(\.a) == Array(repeating: request, count: 4).flatMap { $0 })
+    precondition(run.mcuRecording.count(.tx) > 0 && state.replies > 0)
+    let before = state.replies
+    print("OEM_UART_OK \(run.mcuRecording.count(.rx)) B RX, \(run.mcuRecording.count(.tx)) B TX, replies=\(before)")
+    try await goal(.reply)
+    precondition(state.replies > before && run.mcuRecording.count(.rx) == 48)
+    let previousData = state.dataBytes
+    try await goal(.imu)
+    precondition(state.dataBytes > previousData)
+    precondition(run.mcuRecording.channels[.spi]!.contains { $0.b == 0xd1 })
+    precondition(run.mcuRecording.count(.drdy) > 0)
+    print("OEM_SPI_OK \(run.mcuRecording.count(.spi)) MOSI/MISO pairs, \(state.dataBytes) B IMU")
+    let events = run.mcuRecording.all
+    precondition(zip(events, events.dropFirst()).allSatisfy { $0.tick <= $1.tick })
+    let transferCSV = try run.mcuRecording.api!.transfersCSV(events)
+    precondition(transferCSV.split(separator: "\n").count == events.count + 1)
+
+    try await start(ram: 48)
+    run.runBench()
+    try await until { !run.running }
+    precondition(run.failure == "RAM Test Failure" && state.ticks > 0)
+    try await start()
+    precondition(run.running && state.ticks == 0 && run.failure == nil)
+    print("ERROR_RECOVERY_OK 48 KiB, 64 KiB restart")
+
+    try await drive(0.18, 0)
+    try await step(72_000_000 * 5)
+    let straight = run.mcuRecording.reports.last!
+    precondition(straight.wheels.allSatisfy { $0 > 0 })
+    precondition(run.mcuRecording.count(.left) > 0 && run.mcuRecording.count(.right) > 0)
+    try await drive(0, 0.7)
+    try await step(2 * 72_000_000)
+    let turning = run.mcuRecording.reports.last!
+    precondition(turning.wheels[0] < straight.wheels[0] && turning.wheels[1] > straight.wheels[1])
+    precondition(turning.values[5]! > 0)
+    try await drive(0, 0)
+    try await step(72_000_000)
+    let end = state.motion!
+    precondition(end.received == run.mcuRecording.reports.count && end.wheels.allSatisfy { abs($0) < 0.001 })
+    print("MOTION_OK TLV7=\(end.received), pulses=\(end.pulses), stop")
+
+    try await start(scene: scene)
+    let history = run.mcuRecording.scan
+    precondition(state.lidar?.total == 0 && history.beams.count == 360)
+    try await step(40_000)
+    try await step(14_400_000)
+    precondition(history.beams.count == 360 && state.lidar!.total > 0)
+    print("LIDAR_OK \(state.lidar!.total) acquired, hits=\(history.hits)")
+
+    run.benchSpeed = 0
+    for (name, probe) in [("wall", plan.wall), ("stairs", plan.stairs)] {
+      guard let at = probe else {
+        print("SENSOR_SKIPPED \(name): the scene has no such pose")
+        continue
+      }
+      var closed: UInt64?
+      var drive = [(tick: UInt64, duty: Double, speed: Double)]()
+      var brake = false
+      try await start(scene: NativeRuntime.placing(scene, at: at))
+      let watch = run.$bench.sink { next in
+        guard let next else { return }
+        for event in next.sensors?.changes ?? [] {
+          if closed == nil && event.text.contains("Bumper On") { closed = event.tick }
+          if event.text.contains("NEED BRAKE") { brake = true }
+        }
+        if let sample = run.mcuRecording.scan.drive(next) { drive.append(sample) }
+      }
+      run.driveBench(0.18, 0)
+      try await until { !run.running || (run.bench?.ticks ?? 0) >= 432_000_000 }
+      run.togglePause()
+      try await benchIdle(run)
+      watch.cancel()
+      let io = state.sensors!
+      let m = state.motion!
+      precondition(m.command == [0.18, 0] && run.paused)
+      if name == "wall" {
+        precondition(io.bumper == 3 && io.cliff == 0 && io.tlv[0] == [1, 1])
+        // The firmware answers the closed switches by cutting the drive: 100 ms
+        // after they closed the duty is zero and the wheels stand still.
+        precondition(drive.contains { $0.tick < closed! && $0.duty > 0.3 })
+        let settled = drive.filter { $0.tick > closed! + 7_200_000 }
+        precondition(!settled.isEmpty && settled.allSatisfy { $0.duty == 0 && abs($0.speed) < 0.001 })
+        precondition(m.duty == [0, 0])
+      } else {
+        precondition(io.bumper == 0 && io.cliff == 3 && io.tlv[1] == [0, 17])
+        precondition(m.duty == [0, 0] && brake)
+      }
+      print("SENSOR_OK \(name) PD8/10=\(io.bumper) missing=\(io.cliff) PWM=\(m.duty)")
+    }
+    run.stop()
+  }
+
   @MainActor static func main() async throws {
     signal(SIGPIPE, SIG_IGN)
     let viewLibrary = CommandLine.arguments.dropFirst().first.map { URL(fileURLWithPath: $0) }
@@ -994,6 +1259,7 @@ struct SessionChecks {
     if args.count >= 2 { try checkScenes(runtime: URL(fileURLWithPath: args[1])) }
     try checkSessionSetup()
     if let viewLibrary { try await checkProcessorSelection(runtime: viewLibrary) }
+    if let viewLibrary { try await checkBench(runtime: viewLibrary) }
     // With the runtime library alone, only the checks that need no firmware.
     guard args.count >= 3 else { return }
     if args.count == 7 {
@@ -1001,211 +1267,8 @@ struct SessionChecks {
         frameworks: URL(fileURLWithPath: args[3]), root: args[4], firmware: args[2],
         scene: URL(fileURLWithPath: args[5]), recordings: URL(fileURLWithPath: args[6]))
     }
-    let image = URL(fileURLWithPath: args[2])
-    let s = Session(runtime: URL(fileURLWithPath: args[1]), firmware: image)
-    func waitForIdle() async throws {
-      while s.phase != .stopped && !s.canStep { try await Task.sleep(nanoseconds: 5_000_000) }
-    }
-    s.reset()
-    try await waitForIdle()
-    precondition(s.canStep && s.ticks == 0 && s.snapshot?.regs[15] == 0x0800_3954)
-    s.step()
-    try await waitForIdle()
-    precondition(s.ticks == 1 && s.snapshot?.regs[15] == 0x0800_3956 && s.changed.contains(15))
-    s.step(72_000)
-    try await waitForIdle()
-    precondition(s.ticks == 72_001)
-    print("RESET_STEP_OK PC 0x08003954 -> 0x08003956, +1 tick, +72000 ticks")
-    s.run()
-    try await Task.sleep(nanoseconds: 55_000_000)
-    s.reset()
-    try await waitForIdle()
-    precondition(s.canStep && s.ticks == 0 && s.recording.all.isEmpty)
-    s.run(until: .version)
-    try await waitForIdle()
-    precondition(s.canStep && s.snapshot?.version == true && s.snapshot?.ready == true)
-    precondition(s.snapshot?.vtor == 0x0800_8800 && s.snapshot?.hclk == 72_000_000)
-    precondition(s.recording.consoleLines.contains { $0.contains("Full RAM Test OK") })
-    let registers = s.snapshot!.peripherals
-    precondition(registers.count == 13 && registers.allSatisfy { $0 != nil })
-    precondition([2, 7, 11].allSatisfy { registers[$0] != 0 })
-    print("INSPECTOR_OK 23 core registers, VTOR, 13 serial registers")
-    let request: [UInt8] = [0xaa, 0x02, 0x01, 0x80, 0x00, 0x2f]
-    precondition(
-      s.recording.channels[.rx]?.map(\.a) == Array(repeating: request, count: 4).flatMap { $0 })
-    precondition(s.recording.count(.tx) > 0 && s.snapshot!.replies > 0)
-    let before = s.snapshot!.replies
-    print(
-      "OEM_UART_OK \(s.recording.count(.rx)) B RX, \(s.recording.count(.tx)) B TX, replies=\(before), tick=\(s.ticks)"
-    )
-    s.run(until: .version)
-    try await waitForIdle()
-    precondition(s.canStep && s.snapshot!.replies > before && s.recording.count(.rx) == 48)
-    let previousData = s.snapshot!.dataBytes
-    s.run(until: .imu)
-    try await waitForIdle()
-    precondition(s.canStep && s.snapshot!.dataBytes > previousData)
-    precondition(s.recording.channels[.spi]!.contains { $0.b == 0xd1 })
-    precondition(s.recording.count(.drdy) > 0)
-    print("OEM_SPI_OK \(s.recording.count(.spi)) MOSI/MISO pairs, \(s.snapshot!.dataBytes) B IMU")
-    s.toggle()
-    try await Task.sleep(nanoseconds: 120_000_000)
-    s.toggle()
-    try await waitForIdle()
-    let tick = s.ticks
-    let regs = s.snapshot!.regs
-    let total = s.recording.all.count
-    try await Task.sleep(nanoseconds: 100_000_000)
-    precondition(
-      s.canStep && tick == s.ticks && regs == s.snapshot!.regs && total == s.recording.all.count)
-    precondition(
-      zip(s.recording.all, s.recording.all.dropFirst()).allSatisfy { $0.tick <= $1.tick })
-    let transferCSV = try s.recording.api!.transfersCSV(s.recording.all)
-    precondition(transferCSV.split(separator: "\n").count == total + 1)
-    s.step()
-    try await waitForIdle()
-    precondition(s.ticks == tick + 1 && s.canStep)
-    print("PAUSE_STEP_CSV_OK frozen=\(tick) events=\(total), next=\(s.ticks)")
-    s.reset(profile: 48)
-    try await waitForIdle()
-    s.run()
-    try await waitForIdle()
-    precondition(
-      s.phase == .stopped && s.issue == "RAM Test Failure" && s.ticks > 0 && s.snapshot != nil)
-    s.reset(profile: 64)
-    try await waitForIdle()
-    precondition(s.ticks == 0 && s.canStep && s.issue == nil)
-    s.reset(file: image.appendingPathComponent("does-not-exist"))
-    try await waitForIdle()
-    precondition(s.phase == .stopped && s.issue != nil)
-    s.reset(file: image)
-    try await waitForIdle()
-    precondition(s.canStep && s.ticks == 0 && s.recording.all.isEmpty)
-    print("ERROR_RECOVERY_OK 48 KiB, missing image, 64 KiB reset")
-    s.openMotion()
-    try await waitForIdle()
-    precondition(s.snapshot?.motion != nil && s.ticks == 0)
-    s.drive(0.18, 0, start: false)
-    try await waitForIdle()
-    s.step(72_000_000 * 5)
-    try await waitForIdle()
-    let straight = s.recording.reports.last!
-    precondition(straight.wheels.allSatisfy { $0 > 0 })
-    precondition(s.recording.count(.left) > 0 && s.recording.count(.right) > 0)
-    let beforePivot = s.ticks
-    s.drive(0, 0.7, start: false)
-    try await waitForIdle()
-    precondition(s.ticks == beforePivot)
-    s.step(2 * 72_000_000)
-    try await waitForIdle()
-    let turning = s.recording.reports.last!
-    precondition(turning.wheels[0] < straight.wheels[0] && turning.wheels[1] > straight.wheels[1])
-    precondition(turning.values[5]! > 0)
-    s.drive(0, 0, start: false)
-    try await waitForIdle()
-    s.step(72_000_000)
-    try await waitForIdle()
-    let end = s.snapshot!.motion!
-    precondition(end.received == s.recording.reports.count)
-    let packets = s.recording.reports
-    precondition(end.received == 272 && s.ticks - packets.last!.tick < 20 * ticksPerMS)
-    precondition(zip(packets, packets.dropFirst()).allSatisfy { $0.ms + 20 == $1.ms })
-    let motionCSV = try s.recording.api!.motionCSV(s.recording.reports)
-    precondition(motionCSV.split(separator: "\n").count == s.recording.reports.count + 1)
-    precondition(end.wheels.allSatisfy { abs($0) < 0.001 })
-    print(
-      "MOTION_OK TLV7=\(end.received), pulses=\(end.pulses), forward=\(straight.wheels), pivot=\(turning.wheels), stop"
-    )
-    s.reset()
-    try await waitForIdle()
-    precondition(
-      s.snapshot?.motion?.command == [0, 0] && s.recording.reports.isEmpty && s.ticks == 0)
-    s.filter = .left
-    s.motionView = false
-    s.reset()
-    try await waitForIdle()
-    precondition(s.filter == nil && s.snapshot?.motion == nil)
-    s.step(4 * 72_000_000)
-    try await waitForIdle()
-    let warm = s.ticks
-    precondition(s.snapshot?.ready == true)
-    s.openMotion()
-    try await waitForIdle()
-    s.drive(0.14, -0.55, start: false)
-    try await waitForIdle()
-    s.motionView = false
-    s.openMotion()
-    precondition(s.ticks == warm && s.speedMM == 140 && s.turnRate == -0.55)
-    s.step(3 * 72_000_000)
-    try await waitForIdle()
-    let arc = s.recording.reports.last!
-    print("MOTION_WARM TLV7=\(s.recording.reports.count) wheels=\(arc.wheels) gz=\(arc.values[5]!)")
-    precondition(arc.wheels[0] > arc.wheels[1] && arc.wheels[1] > 0 && arc.values[5]! < 0)
-    precondition(s.ticks - arc.tick < 20 * ticksPerMS)
-    let prevTick = s.ticks
-    s.openLidar()
-    try await waitForIdle()
-    let history = s.recording.scan
-    precondition(s.ticks == prevTick && s.snapshot?.lidar?.total == 0)
-    precondition(history.beams.count == 360 && history.last == nil)
-    precondition(abs(s.snapshot!.lidar!.pose[0] - s.plan!.start[0]) < 1e-8)
-    s.step(40_000)
-    try await waitForIdle()
-    precondition(history.beams.count == 1 && history.last?.tick == prevTick + 40_000)
-    s.step(14_400_000)
-    try await waitForIdle()
-    precondition(history.beams.count == 360 && history.last?.bin == 0)
-    let scanCSV = try history.csv()
-    precondition(
-      s.snapshot?.lidar?.total == 361 && scanCSV.split(separator: "\n").count == 361)
-    precondition(history.last!.x != history.beams[1].x && history.trail.count > 1)
-    let rows = scanCSV.split(separator: "\n").dropFirst()
-    let first = rows.first!.split(separator: ",")
-    let last = rows.last!.split(separator: ",")
-    precondition(first[2] == "1" && last[2] == "0")
-    precondition(UInt64(last[1])! - UInt64(first[1])! == 359 * 40_000)
-    print(
-      "LIDAR_WARM_OK 360 preview, 361 acquired, latest=\(history.beams.count), hits=\(history.hits)"
-    )
-    let oldTick = s.ticks
-    s.openLidar(at: [s.plan!.start[0] + 0.1, s.plan!.start[1], 0])
-    try await waitForIdle()
-    precondition(s.ticks == oldTick && history.last == nil && history.trail.count == 1)
-    s.reset()
-    try await waitForIdle()
-    precondition(
-      s.ticks == 0 && s.recording.scan.beams.count == 360 && s.snapshot?.lidar?.total == 0)
-    print("LIDAR_RESET_OK re-anchor and cold reset")
-    s.rate = 0
-    for (name, at) in [("wall", s.plan!.wall!), ("stairs", s.plan!.stairs!)] {
-      s.reset(approach: at)
-      while s.phase != .stopped && s.ticks < 432_000_000 {
-        try await Task.sleep(nanoseconds: 5_000_000)
-      }
-      s.pause()
-      try await waitForIdle()
-      let io = s.snapshot!.sensors!
-      let m = s.snapshot!.motion!
-      precondition(m.command == [0.18, 0] && s.canStep)
-      if name == "wall" {
-        precondition(io.bumper == 3 && io.cliff == 0 && io.tlv[0] == [1, 1])
-        // The firmware answers the closed switches by cutting the drive. The
-        // wall stops the wheels, so nothing runs on and no reverse duty is
-        // needed: 100 ms after the switches closed the duty is zero and the
-        // wheels stand still.
-        let closed = s.recording.sensorEvents.first { $0.text.contains("Bumper On") }!.tick
-        let drive = s.recording.driveSamples
-        precondition(drive.contains { $0.tick < closed && $0.duty > 0.3 })
-        let settled = drive.filter { $0.tick > closed + 7_200_000 }
-        precondition(!settled.isEmpty && settled.allSatisfy { $0.duty == 0 && abs($0.speed) < 0.001 })
-        precondition(m.duty == [0, 0])
-      } else {
-        precondition(io.bumper == 0 && io.cliff == 3 && io.tlv[1] == [0, 17])
-        precondition(
-          m.duty == [0, 0] && s.recording.sensorEvents.contains { $0.text.contains("NEED BRAKE") })
-      }
-      print("SENSOR_OK \(name) PD8/10=\(io.bumper) missing=\(io.cliff) PWM=\(m.duty)")
-    }
-    s.shutdown()
+    try await checkBenchFirmware(
+      runtime: URL(fileURLWithPath: args[1]), image: URL(fileURLWithPath: args[2]),
+      house: URL(fileURLWithPath: ProcessInfo.processInfo.environment["SWEEPERSIM_V6_SCENE"]!))
   }
 }

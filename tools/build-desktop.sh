@@ -1,10 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Build SweeperSim and its MCU bench. The default scene travels in the bundle.
-#   --app PATH.app       build this bundle instead; the bench copy goes beside
-#                        it as "NAME MCU Bench.app" unless --no-bench
-#   --bundle-id ID       its CFBundleIdentifier (default org.iotliberator.sweepersim;
-#                        the bench copy adds .banc)
+# Build SweeperSim. The default scene travels in the bundle.
+#   --app PATH.app       build this bundle instead
+#   --bundle-id ID       its CFBundleIdentifier (default org.iotliberator.sweepersim)
 #   --name NAME          its CFBundleName (default SweeperSim)
 #   --scene FILE         the default scene (V6SceneReference; default
 #                        $SWEEPERSIM_V6_SCENE). A build never writes a scene file.
@@ -13,7 +11,6 @@
 #   --work DIR           a build from a working copy: take the Cargo home, the
 #                        temporary directory and the prebuilt Unicorn library
 #                        and shims (DIR/.work/allwinner-r16/fast) from the workspace DIR
-#   --no-bench           no bench copy
 #
 # Scene paths are recorded in the built bundle's Info.plist only.
 set -eu
@@ -26,22 +23,19 @@ source ./env.sh
 absolute() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$caller" "$1" ;; esac; }
 need() { [ $# -ge 2 ] && [ -n "$2" ] || { echo "$1 needs a value" >&2; exit 2; }; }
 app="$PWD/dist/SweeperSim.app"
-bench="$PWD/dist/S50 MCU Bench.app"
 bundle_id=org.iotliberator.sweepersim
 name=SweeperSim
 scene=""
 extras=()
 work=""
-with_bench=1
 while [ $# -gt 0 ]; do
   case "$1" in
-    --app) need "$@"; app=$(absolute "$2"); bench="$(dirname "$app")/$(basename "$app" .app) MCU Bench.app"; shift 2 ;;
+    --app) need "$@"; app=$(absolute "$2"); shift 2 ;;
     --bundle-id) need "$@"; bundle_id=$2; shift 2 ;;
     --name) need "$@"; name=$2; shift 2 ;;
     --scene) need "$@"; scene=$(absolute "$2"); shift 2 ;;
     --extra-scene) need "$@"; extras+=("$(absolute "$2")"); shift 2 ;;
     --work) need "$@"; work=$(absolute "$2"); shift 2 ;;
-    --no-bench) with_bench=0; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -174,15 +168,3 @@ done
 codesign --force --sign - "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 printf 'Built %s\n' "$app"
-
-[ "$with_bench" = 1 ] || exit 0
-# The same build opened on the MCU bench: pins, registers and the chassis
-# drawing instead of the robot window.
-rm -rf "$bench"
-cp -R "$app" "$bench"
-plutil -replace CFBundleIdentifier -string "$bundle_id.banc" "$bench/Contents/Info.plist"
-plutil -replace CFBundleName -string "S50 MCU Bench" "$bench/Contents/Info.plist"
-plutil -insert LSEnvironment -json '{"SWEEPERSIM_LAYOUT":"banc"}' "$bench/Contents/Info.plist"
-codesign --force --sign - "$bench"
-codesign --verify --deep --strict "$bench"
-printf 'Built %s\n' "$bench"

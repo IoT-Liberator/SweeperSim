@@ -14,6 +14,7 @@ enum Strings {
   static let physics = String(localized: "Physics")
   static let noSignal = String(localized: "no signal")
   static let notModelled = String(localized: "not modelled")
+  static let notSimulated = String(localized: "Not simulated")
   static let mcu = String(localized: "MCU")
   static let linux = String(localized: "Linux")
   static let rapier = String(localized: "Rapier")

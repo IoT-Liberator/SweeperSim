@@ -428,7 +428,9 @@ final class LinuxRun: ObservableObject {
   let bundled: BundledImages
   var robot: RobotChoice { setup.robot }
   var hasBoard: Bool { !setup.usesSIL }
-  var hasLinux: Bool { hasBoard && setup.effectiveAP != .library }
+  var hasLinux: Bool { hasBoard && setup.effectiveAP == .emulated }
+  /// The STM32 alone, driven one command at a time.
+  var isBench: Bool { setup.isBench }
   var localMCU: Bool { hasBoard && setup.effectiveMCU == .library }
   var mcuFile: String? {
     guard hasBoard else { return nil }
@@ -445,7 +447,8 @@ final class LinuxRun: ObservableObject {
   func apply(_ next: SessionSetup) {
     guard !running, setup != next else { return }
     let robotChanged = robot != next.robot
-    if robotChanged { clear() }
+    // A stopped bench's last state belongs to the choices it ran with.
+    if robotChanged || bench != nil { clear() }
     setup = next
     if robotChanged { brushes.controls = modelURL.flatMap { try? BrushControls(url: $0) } }
   }
@@ -541,7 +544,7 @@ final class LinuxRun: ObservableObject {
   }
 
   /// Most-recent TIM2 CH3 LED PWM percentage reported by this run's MCU.
-  /// Nil until the first LED_PWM line is received. NEVER sourced from Session.snapshot.
+  /// Nil until the first LED_PWM line is received. On the bench it is the MCU's own register.
   @Published private(set) var liveLedPwmPct: Double?
 
   private var stopping = false
@@ -584,6 +587,251 @@ final class LinuxRun: ObservableObject {
     brushes.clear()
     liveLedPwmPct = nil
     robotMap = RobotMapModel()
+    bench = nil
+    benchInputs = nil
+    benchLines = 0
+  }
+
+  // MARK: MCU bench
+
+  /// The MCU's whole state as the bench last answered; it stays after Stop.
+  @Published private(set) var bench: Snapshot?
+  /// What a running bench is waiting for, if it runs until something.
+  @Published private(set) var benchUntil: BenchGoal?
+  /// A run or a step is in flight.
+  @Published private(set) var benchBusy = false
+  /// Emulated time per real time of a running bench, as far as the Mac keeps up.
+  @Published var benchSpeed = 1.0
+  private struct BenchInputs {
+    let image: Data
+    let ramKiB: Int
+    let library: URL
+    let scene: String?
+  }
+  private var benchInputs: BenchInputs?
+  private var benchEngine: Engine?
+  private var benchLoop: Task<Void, Never>?
+  private var benchClosing: Task<Void, Never>?
+  private var benchEpoch = 0
+  private var benchMark: UInt64 = 0
+  private var benchLines = 0
+  private var benchHouse = false
+  private let awake = Awake()
+
+  /// Start the bench on one flash image, paused at reset. `scene` is the
+  /// engine's command for the house the robot stands in.
+  func launchBench(image: Data, ramKiB: Int = 64, library: URL, scene: String?) {
+    guard !running else { return }
+    clear()
+    guard let trace = TraceLibrary.load(library) else {
+      phase = "Error"
+      failure = CocoaError(.executableLink).localizedDescription
+      return
+    }
+    mcuRecording = LinuxRun.emptyRecording(trace)
+    benchInputs = BenchInputs(image: image, ramKiB: ramKiB, library: library, scene: scene)
+    benchEpoch += 1
+    let epoch = benchEpoch
+    let engine = Engine(library)
+    benchEngine = engine
+    physics.attach(library: library)
+    boardRun = false
+    benchHouse = false
+    running = true
+    paused = true
+    phase = "Loading"
+    benchBusy = true
+    let closing = benchClosing
+    benchLoop = Task {
+      await closing?.value
+      do {
+        guard epoch == benchEpoch else { return }
+        var state = try await engine.start(image: image, ram: ramKiB)
+        let readers = await engine.readers
+        guard epoch == benchEpoch else { return }
+        truth = readers?.truth
+        physicsReader = readers?.physics
+        if state.error == nil, let scene {
+          let placed = try await engine.request(scene)
+          guard epoch == benchEpoch else { return }
+          // A refused start leaves the bench without a house, and says why.
+          if let refusal = placed.error { failure = refusal } else {
+            state = placed
+            benchHouse = true
+          }
+        }
+        phase = "Paused"
+        benchBusy = false
+        receiveBench(state)
+      } catch { if epoch == benchEpoch { failBench(error.localizedDescription) } }
+    }
+  }
+
+  /// Cold start: the same image, from reset.
+  func resetBench() {
+    guard isBench, let inputs = benchInputs else { return }
+    if benchEngine != nil { endBench("Stopped") }
+    launchBench(image: inputs.image, ramKiB: inputs.ramKiB, library: inputs.library, scene: inputs.scene)
+  }
+
+  /// Run, or run until the next reply or IMU read. The bench pauses there.
+  func runBench(until goal: BenchGoal? = nil) {
+    // A paused bench with a step or its last run still in flight takes no run.
+    guard let engine = benchEngine, let state = bench, running, !(paused && benchBusy) else { return }
+    var askVersion = false
+    if let goal {
+      benchUntil = goal
+      benchMark = goal == .reply ? state.replies : state.dataBytes
+      // Once the version has arrived, only a new request brings a reply.
+      askVersion = goal == .reply && state.version
+    }
+    guard paused else {
+      if askVersion { commandBench("version") }
+      return
+    }
+    paused = false
+    phase = "Running"
+    benchBusy = true
+    awake.hold(true)
+    let epoch = benchEpoch
+    let rate = benchSpeed
+    benchLoop = Task {
+      var start = ProcessInfo.processInfo.systemUptime
+      var startTick = state.ticks
+      do {
+        try await engine.play(rate: rate, requestVersion: askVersion) { [self] state in
+          guard epoch == benchEpoch else { return nil }
+          receiveBench(state)
+          guard running, !paused else { return nil }
+          if benchUntil == .imu && state.dataBytes > benchMark { return nil }
+          if benchUntil == .reply && state.version && state.replies > benchMark { return nil }
+          let now = ProcessInfo.processInfo.systemUptime
+          if now - start >= 0.35 {
+            effectiveSpeed = Double(state.ticks - startTick) / 72e6 / (now - start)
+            start = now
+            startTick = state.ticks
+          }
+          return benchSpeed
+        }
+      } catch { if epoch == benchEpoch { failBench(error.localizedDescription) } }
+      guard epoch == benchEpoch, running else { return }
+      paused = true
+      phase = "Paused"
+      benchUntil = nil
+      benchBusy = false
+      awake.hold(false)
+    }
+  }
+
+  private func pauseBench() {
+    paused = true
+    phase = "Paused"
+    benchUntil = nil
+    // The quantum in flight is still delivered before the loop ends.
+    benchLoop?.cancel()
+  }
+
+  func stepBench(_ ticks: UInt64) {
+    guard running, paused, !benchBusy, bench != nil else { return }
+    benchBusy = true
+    commandBench("step \(ticks)") { [self] in benchBusy = false }
+  }
+
+  /// The setpoints go to the MCU as the application processor would send
+  /// them. A paused bench starts, since nothing moves otherwise.
+  func driveBench(_ speed: Double, _ turn: Double, resume: Bool = true) {
+    commandBench("drive \(speed) \(turn)") { [self] in
+      if resume && paused && (speed != 0 || turn != 0) { runBench() }
+    }
+  }
+
+  /// Whether the bench's robot stands in a house, where it can be placed.
+  var benchCanPlace: Bool { running && benchHouse }
+
+  /// Put the robot at `pose` (metres and radians) in the house, paused.
+  func placeBench(at pose: [Double]) {
+    guard benchCanPlace, let engine = benchEngine, let scene = benchInputs?.scene else { return }
+    if !paused { pauseBench() }
+    let epoch = benchEpoch
+    Task {
+      do {
+        let reply = try await engine.request(NativeRuntime.placing(scene, at: pose))
+        guard epoch == benchEpoch else { return }
+        if let refusal = reply.error {
+          failure = refusal
+          return
+        }
+        poseTrail = []
+        receiveBench(reply)
+      } catch { if epoch == benchEpoch { failBench(error.localizedDescription) } }
+    }
+  }
+
+  private func commandBench(_ command: String, then: (() -> Void)? = nil) {
+    guard let engine = benchEngine, running, bench != nil else { return }
+    let epoch = benchEpoch
+    Task {
+      do {
+        let reply = try await engine.request(command)
+        guard epoch == benchEpoch else { return }
+        // A command receipt never replaces a newer state of a running bench.
+        if reply.ticks >= (bench?.ticks ?? 0) { receiveBench(reply) }
+        then?()
+      } catch { if epoch == benchEpoch { failBench(error.localizedDescription) } }
+    }
+  }
+
+  private func receiveBench(_ state: Snapshot) {
+    if state.motion != nil { physics.drain(physicsReader) }
+    mcuRecording.append(state.events)
+    if mcuTransfers != mcuRecording.total { mcuTransfers = mcuRecording.total }
+    if let motion = state.motion { mcuRecording.appendMotion(motion) }
+    let lines = mcuRecording.consoleLines
+    if lines.count > benchLines {
+      appendConsole([], mcu: Array(lines.suffix(lines.count - benchLines)))
+      benchLines = lines.count
+    }
+    if let scan = state.lidar {
+      mcuRecording.scan.append(scan)
+      scanBeams = mcuRecording.scan.beams
+      let next: ScannerState = scan.hz > 0 ? .turning(rpm: Double(scan.hz) * 60) : .stopped
+      if scanner != next { scanner = next }
+    }
+    if liveLedPwmPct != state.ledPwmPct { liveLedPwmPct = state.ledPwmPct }
+    // In a house the pose is the room's; the odometry frame is another.
+    let pose = benchHouse ? state.lidar?.pose : state.motion?.pose
+    if let pose, pose.count == 3 {
+      livePose = (pose[0], pose[1], pose[2], scanBeams.count)
+      let point = CGPoint(x: pose[0], y: pose[1])
+      if poseTrail.last.map({ hypot($0.x - point.x, $0.y - point.y) >= 0.01 }) ?? true {
+        poseTrail.append(point)
+        if poseTrail.count > LinuxTrail.limit { poseTrail.removeFirst(poseTrail.count - LinuxTrail.limit) }
+      }
+    }
+    counters["virtual"] = String(Double(state.ticks) / 72e6)
+    bench = state
+    if let error = state.error { failBench(error) }
+  }
+
+  private func failBench(_ message: String) {
+    failure = message
+    endBench("Error")
+  }
+
+  private func endBench(_ final: String) {
+    benchEpoch += 1
+    benchLoop?.cancel()
+    if let engine = benchEngine { benchClosing = Task { await engine.close() } }
+    benchEngine = nil
+    benchUntil = nil
+    benchBusy = false
+    truth = nil
+    physicsReader = nil
+    awake.hold(false)
+    paused = false
+    running = false
+    effectiveSpeed = nil
+    phase = final
   }
 
   private struct SetupError: LocalizedError {
@@ -591,17 +839,14 @@ final class LinuxRun: ObservableObject {
   }
 
   /// Describe the selected run: the scene chosen in the app (see
-  /// `SceneLibrary`), as the engine reads it, and the chosen processors. The
-  /// bench's Linux console runs the board with the Linux processor emulated.
-  private func job(frameworks: URL) throws -> NativeRuntime.Job {
+  /// `SceneLibrary`), as the engine reads it, and the chosen processors.
+  private func job(frameworks: URL) throws -> (job: NativeRuntime.Job, scene: String) {
     guard let sceneFile = SceneLibrary.shared.current else {
       throw SetupError(errorDescription: "No scene is configured. Choose one with File ▸ Open Scene….")
     }
     let scene = try NativeRuntime.sceneCommand(
       library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"), scene: sceneFile)
-    var choices = setup
-    if choices.isBench { choices.choose(ap: .emulated) }
-    return try choices.job(scene: scene, bundled: bundled)
+    return (try setup.job(scene: scene, bundled: bundled), scene)
   }
 
   func start() {
@@ -612,12 +857,14 @@ final class LinuxRun: ObservableObject {
       phase = "Bundle paths missing"
       return
     }
+    let library = frameworks.appendingPathComponent("libsweepersim_engine.dylib")
     do {
-      let recordings = try Recordings.directory()
-      launch(
-        try job(frameworks: frameworks),
-        library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"),
-        recordings: recordings)
+      let (job, scene) = try job(frameworks: frameworks)
+      if case .bench(let image, let ramKiB) = job {
+        launchBench(image: image, ramKiB: ramKiB, library: library, scene: scene)
+      } else {
+        launch(job, library: library, recordings: try Recordings.directory())
+      }
     } catch {
       clear()
       phase = "Error"
@@ -781,6 +1028,10 @@ final class LinuxRun: ObservableObject {
   }
 
   func togglePause() {
+    if benchEngine != nil {
+      if paused { runBench() } else { pauseBench() }
+      return
+    }
     guard let native, !stopping, nativeStatus == nil,
       native.send(paused ? "resume" : "pause")
     else { return }
@@ -789,6 +1040,10 @@ final class LinuxRun: ObservableObject {
   }
 
   func stop() {
+    if benchEngine != nil {
+      endBench("Stopped")
+      return
+    }
     guard native != nil, !stopping, nativeStatus == nil else { return }
     stopping = true
     phase = "Stopping"
@@ -818,153 +1073,6 @@ final class LinuxRun: ObservableObject {
     }
   }
 }
-
-// MARK: - Paired consoles pane (Linux UART0 + STM32 USART1 side by side)
-
-/// Embedded paired console pane — both log views share the same LinuxRun instance
-/// so they follow the same live run, not an unrelated standalone session.
-struct PairedConsolePane: View {
-  @ObservedObject var run: LinuxRun
-  @State private var input = ""
-
-  private var canSend: Bool {
-    run.hasBoard && run.running && !run.paused
-  }
-
-  private func sendInput() {
-    guard canSend, !input.isEmpty else { return }
-    run.sendUART0(input)
-    input = ""
-  }
-
-  private func linuxLineColor(_ line: String) -> Color {
-    if line.localizedCaseInsensitiveContains("fail") || line.contains("R16_ERROR")
-      || line.hasPrefix("MCU_RESET")
-    { return .orange }
-    if line.hasPrefix("R16_OK") || line.hasPrefix("MCU_VERSION_OK")
-      || line.contains("RoboController started")
-    { return Color(red: 0.43, green: 0.91, blue: 0.72) }
-    if line.hasPrefix("UART2") || line.hasPrefix("LDS_") { return .cyan }
-    return .white.opacity(0.9)
-  }
-
-  private func mcuLineColor(_ line: String) -> Color {
-    if line.localizedCaseInsensitiveContains("error") || line.localizedCaseInsensitiveContains("fail")
-    { return .orange }
-    if line.hasPrefix("OK") || line.hasPrefix("VERSION") { return Color(red: 0.43, green: 0.91, blue: 0.72) }
-    if line.hasPrefix("LED_PWM") { return Color(red: 0.9, green: 0.85, blue: 0.5) }
-    return Color(red: 0.55, green: 0.85, blue: 1.0)
-  }
-
-  var body: some View {
-    HStack(spacing: 0) {
-      // Left: Linux UART0
-      VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 6) {
-          Image(systemName: "terminal").foregroundStyle(Color(red: 0.43, green: 0.91, blue: 0.72))
-          Text("Linux UART0").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-          Spacer()
-          if let url = run.rawOutputURL {
-            Button {
-              NSWorkspace.shared.activateFileViewerSelecting([url])
-            } label: {
-              Image(systemName: "doc.text")
-            }
-            .buttonStyle(.plain)
-            .help("Full stdout/stderr archive: \(url.path)")
-          }
-          Text("R16 · \(run.log.count) lines").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
-        }.padding(.horizontal, 10).frame(height: 30)
-          .background(Color(red: 0.07, green: 0.11, blue: 0.17))
-        ScrollViewReader { reader in
-          ScrollView {
-            LazyVStack(alignment: .leading, spacing: 4) {
-              if run.log.isEmpty {
-                Text(run.running ? "Initializing Linux…" : "UART0 · Linux stdout")
-                  .foregroundStyle(.white.opacity(0.45))
-              }
-              let lines = run.log
-              let first = run.logRevision - lines.count
-              ForEach(first..<run.logRevision, id: \.self) { i in
-                let line = lines[i - first]
-                Text(verbatim: line)
-                  .foregroundStyle(linuxLineColor(line)).id(i)
-              }
-            }
-            .textSelection(.enabled)
-            .font(.system(size: 11, design: .monospaced))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-          }
-          .background(Color(red: 0.055, green: 0.085, blue: 0.14))
-          .onChange(of: run.logRevision) { _, revision in
-            if revision > 0 { reader.scrollTo(revision - 1, anchor: .bottom) }
-          }
-        }
-        HStack(spacing: 8) {
-          TextField("UART0 command", text: $input)
-            .textFieldStyle(.roundedBorder)
-            .onSubmit { sendInput() }
-          Button("Send") { sendInput() }
-            .disabled(input.isEmpty)
-        }
-        .padding(10)
-        .disabled(!canSend)
-      }
-      Divider()
-      // Right: STM32 USART1
-      VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 6) {
-          Image(systemName: "cpu").foregroundStyle(Color(red: 0.55, green: 0.85, blue: 1.0))
-          Text("STM32 USART1").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-          Spacer()
-          if run.traceMCU {
-            // Transfers of the robot's own MCU, per channel, as they arrive.
-            let _ = run.mcuTransfers
-            let shown: [(Channel, String)] = [
-              (.tx, "TX"), (.rx, "RX"), (.spi, "SPI"), (.drdy, "DRDY"), (.left, "PE9"),
-              (.right, "PE11"),
-            ]
-            Text(shown.map { "\($1) \(run.mcuRecording.count($0))" }.joined(separator: " · "))
-              .font(.system(size: 10, design: .monospaced)).foregroundStyle(.white.opacity(0.7))
-              .lineLimit(1).help("Transfers recorded on USART2, SPI2, DRDY and encoders")
-          }
-          Toggle("MCU pins", isOn: $run.recordMCU).toggleStyle(.switch).controlSize(.mini)
-            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
-            .help("Record USART, SPI2, DRDY and encoders of the MCU running with Linux")
-          Text("MCU · \(run.mcuLog.count) lines").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
-        }.padding(.horizontal, 10).frame(height: 30)
-          .background(Color(red: 0.07, green: 0.10, blue: 0.19))
-        ScrollViewReader { reader in
-          ScrollView {
-            LazyVStack(alignment: .leading, spacing: 4) {
-              if run.mcuLog.isEmpty {
-                Text(run.running ? "Waiting for MCU USART1 data…" : "USART1 · MCU stdout")
-                  .foregroundStyle(.white.opacity(0.45))
-              }
-              let lines = run.mcuLog
-              let first = run.mcuLogRevision - lines.count
-              ForEach(first..<run.mcuLogRevision, id: \.self) { i in
-                let line = lines[i - first]
-                Text(verbatim: line)
-                  .foregroundStyle(mcuLineColor(line)).id(i)
-              }
-            }
-            .textSelection(.enabled)
-            .font(.system(size: 11, design: .monospaced))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-          }
-          .background(Color(red: 0.04, green: 0.07, blue: 0.16))
-          .onChange(of: run.mcuLogRevision) { _, revision in
-            if revision > 0 { reader.scrollTo(revision - 1, anchor: .bottom) }
-          }
-        }
-      }
-    }
-  }
-}
-
 
 /// The native clock reconstructs AP time from POSE and its surrounding events.
 /// The fitter owns the lag correction. MCU ticks are only used by coverage.
