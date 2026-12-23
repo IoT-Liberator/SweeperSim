@@ -6,6 +6,10 @@ extension SessionChecks {
   /// No window or renderer. Check the actual SceneKit hierarchy, with
   /// deliberately different travel and opposite angles on the two sides.
   @MainActor static func checkMechanics() throws {
+    let commented = #"<sdf xmlns:sim="urn:iot-liberator:sim"><!-- <model name="old"> --><model name="one_brush">"#
+      + #"<sim:cleaning_mechanisms><!-- <sim:side_brushes/> --></sim:cleaning_mechanisms></model></sdf>"#
+    let facts = RobotRecord.facts(Data(commented.utf8))
+    precondition(facts?.name == "one_brush" && facts?.sideBrushes == 1, "a_commented_tag_is_not_a_part: \(String(describing: facts))")
     typealias V = SIMD3<Float>
     let x = V(1, 0, 0), y = V(0, 1, 0), z = V(0, 0, 1)
     func close(_ a: V, _ b: V) {

@@ -3,9 +3,13 @@
 
 use std::{env, fmt::Write, fs, path::PathBuf};
 
+#[path = "src/facts.rs"]
+mod facts;
+
 fn main() {
     let robots = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../robots");
     let list = robots.join("registry.tsv");
+    println!("cargo:rerun-if-changed=src/facts.rs");
     println!("cargo:rerun-if-changed={}", list.display());
     let text = fs::read_to_string(&list).expect("robots/registry.tsv");
     let (mut entries, mut names, mut max_id) = (String::new(), Vec::new(), 0);
@@ -21,17 +25,7 @@ fn main() {
         let file = robots.join(dir).join("robot.sdf");
         println!("cargo:rerun-if-changed={}", file.display());
         let sdf = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        let name = sdf
-            .split_once("<model name=\"")
-            .and_then(|(_, rest)| rest.split_once('"'))
-            .unwrap_or_else(|| panic!("{}: no model name", file.display()))
-            .0;
-        let side_brushes = if sdf.contains("<sim:side_brushes") {
-            2
-        } else {
-            1
-        };
-        let turret = sdf.contains("name=\"turret\"");
+        let (name, side_brushes, turret) = facts::read(&sdf);
         max_id = max_id.max(id);
         writeln!(
             entries,
@@ -43,7 +37,7 @@ fn main() {
             resource = format!("{short} model"),
         )
         .unwrap();
-        names.push(name.to_owned());
+        names.push(name);
     }
     let (last, rest) = names
         .split_last()

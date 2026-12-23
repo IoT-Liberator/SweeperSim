@@ -659,6 +659,9 @@ dependencies = [
 [[package]]
 name = "sweepersim-robots"
 version = "0.1.0"
+dependencies = [
+ "roxmltree",
+]
 
 [[package]]
 name = "sweepersim-sil"

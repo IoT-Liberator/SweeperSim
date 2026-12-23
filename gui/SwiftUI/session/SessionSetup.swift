@@ -27,9 +27,8 @@ struct RobotChoice: Hashable {
   /// A description of the user's own.
   private init(file value: String) {
     self.value = value
-    let text = (try? String(contentsOfFile: value, encoding: .utf8)) ?? ""
-    model = text.components(separatedBy: "<model name=\"").dropFirst().first
-      .map { String($0.prefix { $0 != "\"" }) } ?? value
+    let sdf = try? Data(contentsOf: URL(fileURLWithPath: value))
+    model = sdf.flatMap(RobotRecord.facts)?.name ?? value
     let name = model
     drawing = MechanicsModel.allCases.first { $0.record.name == name } ?? .s50
     title = URL(fileURLWithPath: value).lastPathComponent

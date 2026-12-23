@@ -10,3 +10,9 @@ description = "The list of built-in robots, generated from robots/registry.tsv"
 doctest = false
 
 [dependencies]
+
+[build-dependencies]
+roxmltree = "0.14"
+
+[dev-dependencies]
+roxmltree = "0.14"

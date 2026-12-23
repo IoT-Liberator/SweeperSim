@@ -478,7 +478,7 @@ fn walls(plan: Plan, grid: &[u8], soft: &[Soft], layer: &mut Layer) {
 
 /// Turn the features of `doc` over the wall grid `base` into scene members.
 /// `meshed` is false for a scene the grid holds by itself.
-pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option<[f64; 3]>) -> Answer<Built> {
+pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option<[f64; 3]>, robot: &str) -> Answer<Built> {
     let f = parse(plan, doc)?;
     let meshed = MESHED.iter().any(|k| doc.get(*k).is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty())));
     if meshed && doc.get("drop").is_some() {
@@ -624,6 +624,7 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
         let file = |name: &str| out.files.iter().find(|f| f.0 == name).map(|f| f.1.as_str());
         let grid = std::str::from_utf8(&out.grid).expect("ascii");
         sweepersim_engine::host::check_scene_geometry(
+            robot,
             (plan.width, plan.height, plan.cell, grid),
             start,
             file("scene.mesh"),

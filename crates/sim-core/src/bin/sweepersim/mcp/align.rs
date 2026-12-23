@@ -202,6 +202,7 @@ mod tests {
         let scene = Scene::client(
             "t",
             &json!({"width_m":4,"height_m":3,"walls":[[1.0,1.0,1.6,1.3]],"start_pose":[2.5,1.5,0]}),
+            "roborock_s50",
         )
         .unwrap_or_else(|_| panic!("scene"));
         let walls = Walls::new(&scene);

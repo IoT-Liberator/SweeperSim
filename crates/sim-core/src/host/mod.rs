@@ -267,8 +267,9 @@ pub fn emulated_capabilities() -> Capabilities {
 
 /// Check a scene's generated geometry as a session would load it: the mesh
 /// against its grid, the surface file's regions against the mesh's floor and
-/// the robot's surfaces, and the soft bodies.
+/// the surfaces of `robot` (a `--robot` value), and the soft bodies.
 pub fn check_scene_geometry(
+    robot: &str,
     (width, height, cell, grid): (usize, usize, f64, &str),
     start: [f64; 3],
     mesh: Option<&str>,
@@ -279,7 +280,7 @@ pub fn check_scene_geometry(
     if let Some(text) = surface {
         let surface = crate::scene::floor_relief::Surface::parse(text, width, height, cell, grid, start)?;
         let mesh = mesh.as_ref().ok_or("floor regions need a mesh")?;
-        let table = crate::robot::resolve_value("roborock_s50")?.robot.model.floor_friction.clone();
+        let table = crate::robot::resolve_value(robot)?.robot.model.floor_friction;
         crate::scene::geometry_files::Ground::resolve_regions(mesh, &surface.regions, &table)?;
     }
     if let Some(text) = soft {

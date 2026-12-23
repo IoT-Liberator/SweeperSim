@@ -49,3 +49,6 @@ pub fn by_name(name: &str) -> Option<&'static Entry> {
 pub fn title(id: u32) -> &'static str {
     by_id(id).map_or("Reserved", |r| r.title)
 }
+
+#[cfg(test)]
+mod facts;
