@@ -75,7 +75,7 @@ CI does this on every pull request. If a change is meant to alter recordings, sa
 | Application (SwiftUI and WinUI 3) and engine (Rust) | Apache-2.0 |
 | `unicorn-worker` and `tools/allwinner-r16/` | GPL-2.0-only |
 | `crates/cortexsim-core` | MIT, as derived from the work of `danish9661` (see `crates/cortexsim-core/LICENSE`) |
-| `crates/sim-ipc-proto`, `crates/allwinner-r16` | `MIT OR Apache-2.0` |
+| `crates/sim-ipc-proto`, `crates/allwinner-r16`, `crates/rockchip-rk3308` | `MIT OR Apache-2.0` |
 
 By opening a pull request you agree that your contribution is released under the licence of the part it changes. Do not copy GPL code into the application or the engine. If you are unsure where a change belongs, ask in a discussion first. See [NOTICE](NOTICE).
 

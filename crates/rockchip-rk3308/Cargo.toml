@@ -1,0 +1,9 @@
+[package]
+name = "rockchip-rk3308"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "Models of the Rockchip RK3308 peripherals: clocks, pins, GPIO, UARTs, PWM, SARADC, I2C and SPI"
+
+[dependencies]

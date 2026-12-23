@@ -31,6 +31,15 @@ pub trait Bus {
     fn irq(&self) -> bool {
         false
     }
+    /// The guest's counter has reached `now`: do what fell due.
+    fn advance(&mut self, _now: u64) {}
+    /// The counter value at which a device next changes something by itself.
+    fn next_event(&self) -> Option<u64> {
+        None
+    }
+    /// Report the level of each shared interrupt line the devices own, by
+    /// its number among the shared interrupts.
+    fn shared_lines(&self, _line: &mut dyn FnMut(u32, bool)) {}
 }
 
 /// A CPU as a board drives it: between two calls to `run` the board owns it

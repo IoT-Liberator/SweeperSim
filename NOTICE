@@ -20,6 +20,8 @@ License or the Apache License 2.0, at your option.
 
 crates/cpu-backend (the boundary between a board and its CPU) is licensed
 under the MIT License or the Apache License 2.0, at your option.
+crates/rockchip-rk3308 (models of the Rockchip RK3308's peripherals) is licensed
+under the MIT License or the Apache License 2.0, at your option.
 crates/virt-worker (virtualised guests, a separate program) is licensed under
 the Apache License 2.0; it contains no Unicorn and no GPL code.
 

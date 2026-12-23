@@ -97,7 +97,7 @@ More detail: the [module map](docs/architecture.md), [brush and fan dynamics](do
 | --- | --- |
 | Application, engine, example firmware, models and scenes | Apache-2.0 ([LICENSE](LICENSE)) |
 | `crates/cortexsim-core` (MCU emulator, derived from work by `danish9661`) | MIT |
-| `crates/sim-ipc-proto`, `crates/allwinner-r16` | MIT OR Apache-2.0 |
+| `crates/sim-ipc-proto`, `crates/allwinner-r16`, `crates/rockchip-rk3308` | MIT OR Apache-2.0 |
 | Unicorn 2.1.4, `unicorn-worker` and its shims in `tools/allwinner-r16` | GPL-2.0-only |
 
 The GPL code runs only in the separate worker process, which the application talks to over shared memory and pipes. See [NOTICE](NOTICE) and [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

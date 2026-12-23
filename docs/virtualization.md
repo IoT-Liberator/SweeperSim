@@ -15,7 +15,7 @@ devices and the clock.
 | Allwinner R16 (32-bit Cortex-A7) on a Mac | Impossible: Apple Silicon has no AArch32. Emulated by `unicorn-worker` |
 | Cortex-M | Cannot be virtualised on any of these hosts |
 
-The simulator itself has no robot with an AArch64 processor yet, so its
+The simulator has no robot that runs on an AArch64 processor yet, so its
 sessions do not use `virt-worker`.
 
 ## Parts
@@ -98,6 +98,17 @@ On Linux the same tests need only access to `/dev/kvm`
 `sim-ipc-proto` with the profile `a64-virt`: the host loads RAM, `INIT` gives
 the entry point and the device tree address, and each `RUN_QUANTUM` runs the
 guest for a number of 24 MHz ticks. Nothing runs between requests.
+
+## RK3308 machine
+
+`virt_worker::rk3308::machine` is a second board on the same run loop: RAM at 0,
+the GIC-400 at `0xff58_1000` and the peripherals of `crates/rockchip-rk3308`
+(MIT or Apache-2.0) at their real addresses: clock unit, pin multiplexing, five
+GPIO banks, five UARTs, twelve PWM channels, SARADC, four I2C and three SPI
+masters. The caller wires pins, serial bytes, voltages and bus devices to the
+chip; a device's own delays end in the guest's virtual time. It is a library
+only: no kernel loading, device tree, second CPU or flash controller, and no
+simulator session uses it. `tests/rk3308.rs` runs a bare guest on it.
 
 ## Limits
 

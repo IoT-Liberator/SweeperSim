@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The virtualised board over any [`Vcpu`]: RAM, a GICv2, a PL011, the guest's
-//! virtual timer, the PSCI calls that end a run, and the run loop that keeps
-//! the guest's counter as the only clock.
+//! The virtualised board over any [`Vcpu`]: RAM, a GICv2, the guest's virtual
+//! timer, the PSCI calls that end a run, further devices on a [`Bus`], and the
+//! run loop that keeps the guest's counter as the only clock. The [`Map`] says
+//! where these sit; the simulator's own board also has a PL011.
 
 use crate::devices::Pl011;
 use allwinner_r16::Gic;
@@ -14,10 +15,27 @@ use std::sync::Arc;
 pub const RAM_BASE: u64 = 0x4000_0000;
 /// Distributor at +0, CPU interface at +0x1000.
 pub const GIC_BASE: u64 = 0x0800_0000;
-const GIC_END: u64 = GIC_BASE + 0x3000;
+const GIC_SIZE: u64 = 0x3000;
 pub const UART_BASE: u64 = 0x0900_0000;
 pub const UART_SPI: u32 = 1;
 const UART_IRQ: usize = 32 + UART_SPI as usize;
+const FIRST_SHARED: usize = 32;
+
+/// Where the machine's own parts are in guest physical memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Map {
+    pub ram: u64,
+    /// Distributor at +0, CPU interface at +0x1000.
+    pub gic: u64,
+    pub pl011: Option<u64>,
+}
+
+/// The simulator's own board, the one [`crate::fdt`] describes.
+pub const VIRT: Map = Map {
+    ram: RAM_BASE,
+    gic: GIC_BASE,
+    pl011: Some(UART_BASE),
+};
 /// PPI 11, the virtual timer.
 const TIMER_IRQ: usize = 27;
 const SPURIOUS: usize = 1023;
@@ -68,6 +86,7 @@ enum Ram {
 pub struct Machine<V: Vcpu> {
     // Declared first: the guest goes before the memory it was given.
     pub cpu: V,
+    map: Map,
     ram: Ram,
     pub uart: Pl011,
     gic: Gic,
@@ -78,12 +97,17 @@ pub struct Machine<V: Vcpu> {
 }
 
 impl<V: Vcpu> Machine<V> {
-    /// With RAM of its own.
+    /// The simulator's own board, with RAM of its own.
     pub fn new(cpu: V, ram_size: usize) -> Result<Self, String> {
+        Self::with_map(cpu, ram_size, VIRT)
+    }
+
+    /// A board laid out as `layout`, with RAM of its own.
+    pub fn with_map(cpu: V, ram_size: usize, layout: Map) -> Result<Self, String> {
         let map = Mapping::anonymous(ram_size).map_err(|e| format!("allocate guest RAM: {e}"))?;
         let (host, len) = (map.as_ptr(), map.len());
         // SAFETY: the mapping lives in the machine, after the vCPU.
-        unsafe { Self::build(cpu, Ram::Own(map), host, len) }
+        unsafe { Self::build(cpu, layout, Ram::Own(map), host, len) }
     }
 
     /// Over memory the caller owns.
@@ -92,13 +116,20 @@ impl<V: Vcpu> Machine<V> {
     /// `host` must stay valid for `len` bytes until the machine is dropped,
     /// and be written by others only while the machine is not running.
     pub unsafe fn over(cpu: V, host: *mut u8, len: usize) -> Result<Self, String> {
-        unsafe { Self::build(cpu, Ram::Shared(host, len), host, len) }
+        unsafe { Self::build(cpu, VIRT, Ram::Shared(host, len), host, len) }
     }
 
-    unsafe fn build(mut cpu: V, ram: Ram, host: *mut u8, len: usize) -> Result<Self, String> {
-        unsafe { cpu.map(RAM_BASE, host, len)? };
+    unsafe fn build(
+        mut cpu: V,
+        map: Map,
+        ram: Ram,
+        host: *mut u8,
+        len: usize,
+    ) -> Result<Self, String> {
+        unsafe { cpu.map(map.ram, host, len)? };
         Ok(Self {
             cpu,
+            map,
             ram,
             uart: Pl011::default(),
             gic: Gic::default(),
@@ -125,9 +156,10 @@ impl<V: Vcpu> Machine<V> {
 
     /// Copy into guest physical memory.
     pub fn load(&mut self, address: u64, bytes: &[u8]) -> Result<(), String> {
+        let base = self.map.ram;
         let ram = self.ram();
         let at = address
-            .checked_sub(RAM_BASE)
+            .checked_sub(base)
             .and_then(|a| usize::try_from(a).ok());
         match at.and_then(|at| ram.get_mut(at..at.checked_add(bytes.len())?)) {
             Some(room) => {
@@ -162,15 +194,24 @@ impl<V: Vcpu> Machine<V> {
         let timer = self.cpu.timer()?;
         self.gic
             .line(TIMER_IRQ, timer.is_some_and(|at| self.cpu.counter() >= at));
-        let extra = self.extra.as_ref().is_some_and(|bus| bus.irq());
-        self.gic.line(UART_IRQ, self.uart.irq() || extra);
+        let mut extra = false;
+        if let Some(bus) = self.extra.as_mut() {
+            bus.advance(self.cpu.counter());
+            extra = bus.irq();
+            let gic = &mut self.gic;
+            bus.shared_lines(&mut |spi, level| gic.line(FIRST_SHARED + spi as usize, level));
+        }
+        if self.map.pl011.is_some() {
+            self.gic.line(UART_IRQ, self.uart.irq() || extra);
+        }
         Ok((timer, self.gic.best() != SPURIOUS))
     }
 
     fn device(&mut self, address: u64, size: u8, access: Access) -> Result<(), String> {
         let now = self.cpu.counter();
-        let value = if (GIC_BASE..GIC_END).contains(&address) {
-            let offset = (address - GIC_BASE) as u32;
+        let within = |base: u64, size: u64| (base..base + size).contains(&address);
+        let value = if within(self.map.gic, GIC_SIZE) {
+            let offset = (address - self.map.gic) as u32;
             match access {
                 Access::Read => u64::from(self.gic.read(offset)),
                 Access::Write(value) => {
@@ -178,11 +219,11 @@ impl<V: Vcpu> Machine<V> {
                     0
                 }
             }
-        } else if (UART_BASE..UART_BASE + 0x1000).contains(&address) {
+        } else if let Some(base) = self.map.pl011.filter(|&base| within(base, 0x1000)) {
             match access {
-                Access::Read => self.uart.read(address - UART_BASE),
+                Access::Read => self.uart.read(address - base),
                 Access::Write(value) => {
-                    self.uart.write(address - UART_BASE, value, now);
+                    self.uart.write(address - base, value, now);
                     0
                 }
             }
@@ -237,10 +278,13 @@ impl<V: Vcpu> Machine<V> {
                     Stop::Deadline
                 });
             }
+            // The guest is not left running past a device's own next change.
+            let device = self.extra.as_ref().and_then(|bus| bus.next_event());
+            let until = device.map_or(deadline, |at| at.min(deadline));
             if self.halted && !pending {
                 // Nothing to run: jump to whatever can happen next. An input
                 // can only arrive between calls.
-                let next = timer.map_or(deadline, |at| at.min(deadline)).max(now);
+                let next = timer.map_or(until, |at| at.min(until)).max(now);
                 if next == u64::MAX {
                     return Err("the guest waits for an interrupt that nothing will raise".into());
                 }
@@ -250,7 +294,7 @@ impl<V: Vcpu> Machine<V> {
             }
             self.halted = false;
             self.cpu.set_irq(pending)?;
-            match self.cpu.run(deadline)? {
+            match self.cpu.run(until)? {
                 Exit::Mmio {
                     address,
                     size,

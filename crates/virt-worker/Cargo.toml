@@ -9,4 +9,5 @@ description = "Runs an ARM guest on the host's hypervisor (Hypervisor.framework,
 [dependencies]
 cpu-backend = { path = "../cpu-backend" }
 allwinner-r16 = { path = "../allwinner-r16" }
+rockchip-rk3308 = { path = "../rockchip-rk3308" }
 sim-ipc-proto = { path = "../sim-ipc-proto" }

@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The Rockchip RK3308's peripherals, seen through register addresses and
+//! time. Pins, bytes and bus transactions cross the chip's edge as plain
+//! values; what is wired to them is the caller's business, and so are the CPU,
+//! the interrupt controller and RAM.
+//!
+//! The address map and interrupt numbers are those of the mainline device
+//! tree, `arch/arm64/boot/dts/rockchip/rk3308.dtsi`. Each module names the
+//! driver whose use of its registers it answers. Time is in nanoseconds and
+//! moves only through [`Rk3308::advance`].
+//!
+//! A register the drivers do not use reads zero and ignores writes; an address
+//! outside the modelled blocks answers nothing, so the caller can name it.
+
+mod cru;
+mod gpio;
+mod grf;
+mod i2c;
+mod pwm;
+mod saradc;
+mod spi;
+mod uart;
+
+pub use i2c::I2cDevice;
+pub use pwm::Pwm;
+pub use spi::SpiDevice;
+
+use cru::Cru;
+use gpio::Gpio;
+use grf::Grf;
+use i2c::I2c;
+use saradc::Saradc;
+use spi::Spi;
+use uart::Uart;
+
+/// One pad: GPIO bank 0..5, group `A`..`D`, 0..8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pin(u8);
+
+impl Pin {
+    pub const fn new(bank: u8, group: char, index: u8) -> Self {
+        assert!(bank < 5 && group as u32 >= 'A' as u32 && group as u32 <= 'D' as u32 && index < 8);
+        Self(bank * 32 + (group as u8 - b'A') * 8 + index)
+    }
+
+    fn bank(self) -> usize {
+        usize::from(self.0 / 32)
+    }
+
+    /// 0..32 within the bank.
+    fn index(self) -> u32 {
+        u32::from(self.0 % 32)
+    }
+}
+
+/// The shared peripheral interrupts the chip raises, as the device tree
+/// numbers them: I2C0-3, SPI0-2, UART0-4, SARADC, GPIO0-4.
+pub const INTERRUPTS: [u32; 18] = [
+    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 37, 40, 41, 42, 43, 44,
+];
+
+#[derive(Clone, Copy)]
+enum Block {
+    Grf,
+    I2c(usize),
+    Uart(usize),
+    Spi(usize),
+    /// The first channel of a block of four.
+    Pwm(usize),
+    Saradc,
+    Gpio(usize),
+    Cru,
+}
+
+/// The block at `address` and the offset in it.
+fn decode(address: u64) -> Option<(Block, u32)> {
+    // Instances of one kind sit 64 KiB apart.
+    let nth = |base: u64, count: u64| {
+        let n = address.checked_sub(base)? >> 16;
+        (n < count).then_some(n as usize)
+    };
+    let low = (address & 0xffff) as u32;
+    let (block, offset, size) = if let Some(n) = nth(0xff04_0000, 4) {
+        (Block::I2c(n), low, 0x1000)
+    } else if let Some(n) = nth(0xff0a_0000, 5) {
+        (Block::Uart(n), low, 0x100)
+    } else if let Some(n) = nth(0xff12_0000, 3) {
+        (Block::Spi(n), low, 0x1000)
+    } else if let Some(n) = nth(0xff16_0000, 3) {
+        // PWM8-11 come first in the address space, PWM0-3 last.
+        (Block::Pwm((2 - n) * 4), low, 0x40)
+    } else if nth(0xff1e_0000, 1).is_some() {
+        (Block::Saradc, low, 0x100)
+    } else if let Some(n) = nth(0xff22_0000, 5) {
+        (Block::Gpio(n), low, 0x100)
+    } else if nth(0xff00_0000, 1).is_some() {
+        (Block::Grf, low, 0x8000)
+    } else if nth(0xff50_0000, 1).is_some() {
+        (Block::Cru, low, 0x1000)
+    } else {
+        return None;
+    };
+    (offset < size).then_some((block, offset))
+}
+
+/// A register of the GRF or CRU whose upper half says which lower bits a write
+/// changes.
+fn masked(old: u32, value: u32) -> u32 {
+    let mask = value >> 16;
+    old & !mask | value & mask
+}
+
+pub struct Rk3308 {
+    now: u64,
+    cru: Cru,
+    grf: Grf,
+    gpio: [Gpio; 5],
+    uart: [Uart; 5],
+    pwm: [pwm::Channel; 12],
+    saradc: Saradc,
+    i2c: [I2c; 4],
+    spi: [Spi; 3],
+}
+
+impl Default for Rk3308 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Rk3308 {
+    /// As a boot loader hands the chip to a kernel: PLLs locked and selected.
+    pub fn new() -> Self {
+        Self {
+            now: 0,
+            cru: Cru::default(),
+            grf: Grf::default(),
+            gpio: Default::default(),
+            uart: Default::default(),
+            pwm: Default::default(),
+            saradc: Saradc::default(),
+            i2c: Default::default(),
+            spi: Default::default(),
+        }
+    }
+
+    /// `None`: no modelled register block answers. Registers are 32 bits wide
+    /// at addresses that are multiples of four; narrower accesses see the low
+    /// bytes.
+    pub fn read(&mut self, address: u64, size: u8) -> Option<u32> {
+        if size > 4 || !address.is_multiple_of(4) {
+            return None;
+        }
+        let (block, offset) = decode(address)?;
+        let value = match block {
+            Block::Grf => self.grf.read(offset),
+            Block::Cru => self.cru.read(offset),
+            Block::Gpio(n) => self.gpio[n].read(offset),
+            Block::Uart(n) => self.uart[n].read(offset),
+            Block::Pwm(first) => self.pwm[first + (offset / 16) as usize].read(offset % 16),
+            Block::Saradc => self.saradc.read(offset),
+            Block::I2c(n) => self.i2c[n].read(offset),
+            Block::Spi(n) => self.spi[n].read(offset, self.now),
+        };
+        Some(value & (u32::MAX >> (32 - 8 * u32::from(size.max(1)))))
+    }
+
+    /// `false`: no modelled register block answers.
+    pub fn write(&mut self, address: u64, size: u8, value: u32) -> bool {
+        if size > 4 || !address.is_multiple_of(4) {
+            return false;
+        }
+        let Some((block, offset)) = decode(address) else {
+            return false;
+        };
+        let now = self.now;
+        match block {
+            Block::Grf => {
+                self.grf.write(offset, value);
+                // Pulls and multiplexing move pad levels.
+                (0..self.gpio.len()).for_each(|bank| self.settle(bank));
+            }
+            Block::Cru => self.cru.write(offset, value),
+            Block::Gpio(n) => {
+                self.gpio[n].write(offset, value);
+                self.settle(n);
+            }
+            Block::Uart(n) => self.uart[n].write(offset, value, now),
+            Block::Pwm(first) => self.pwm[first + (offset / 16) as usize].write(offset % 16, value),
+            Block::Saradc => {
+                let clock = self.cru.saradc_hz();
+                self.saradc.write(offset, value, now, clock);
+            }
+            Block::I2c(n) => {
+                let clock = self.cru.i2c_hz(n);
+                self.i2c[n].write(offset, value, now, clock);
+            }
+            Block::Spi(n) => self.spi[n].write(offset, value, now),
+        }
+        true
+    }
+
+    /// Move time forward to `now` and do what fell due.
+    pub fn advance(&mut self, now: u64) {
+        self.now = self.now.max(now);
+        self.saradc.advance(self.now);
+        self.i2c.iter_mut().for_each(|bus| bus.advance(self.now));
+    }
+
+    /// When the chip changes something by itself next.
+    pub fn next_event(&self) -> Option<u64> {
+        let i2c = self.i2c.iter().filter_map(I2c::due);
+        i2c.chain(self.saradc.due()).min()
+    }
+
+    /// The level of shared peripheral interrupt `spi`, one of [`INTERRUPTS`].
+    pub fn irq(&self, spi: u32) -> bool {
+        match spi {
+            11..=14 => self.i2c[spi as usize - 11].irq(),
+            15..=17 => self.spi[spi as usize - 15].irq(),
+            18..=22 => self.uart[spi as usize - 18].irq(),
+            37 => self.saradc.irq(),
+            40..=44 => self.gpio[spi as usize - 40].irq(),
+            _ => false,
+        }
+    }
+
+    /// The level on the pad: what the chip drives, else what drives it from
+    /// outside, else its pull.
+    fn level(&self, pin: Pin) -> bool {
+        let gpio = &self.gpio[pin.bank()];
+        self.pin(pin)
+            .or_else(|| gpio.external(pin.index()))
+            .unwrap_or_else(|| self.grf.pull(pin) == Some(true))
+    }
+
+    fn settle(&mut self, bank: usize) {
+        let levels = (0..32).fold(0u32, |all, index| {
+            all | u32::from(self.level(Pin((bank * 32 + index) as u8))) << index
+        });
+        self.gpio[bank].pads(levels);
+    }
+
+    /// Drive a pad from outside, or let it go.
+    pub fn drive(&mut self, pin: Pin, level: Option<bool>) {
+        self.gpio[pin.bank()].drive(pin.index(), level);
+        self.settle(pin.bank());
+    }
+
+    /// What the chip drives on a pad as a GPIO output. `None` for an input and
+    /// for a pad given to another function.
+    pub fn pin(&self, pin: Pin) -> Option<bool> {
+        if self.grf.function(pin) != 0 {
+            return None;
+        }
+        self.gpio[pin.bank()].output(pin.index())
+    }
+
+    /// The pad's multiplexer: 0 is GPIO.
+    pub fn pin_function(&self, pin: Pin) -> u8 {
+        self.grf.function(pin)
+    }
+
+    /// The waveform of channel 0..12. It is enabled only while the channel is
+    /// also multiplexed to its pad.
+    pub fn pwm(&self, channel: usize) -> Pwm {
+        let routed = pwm::pad(channel).is_some_and(|(pin, f)| self.grf.function(pin) == f);
+        let mut out = self.pwm[channel].waveform(self.cru.pwm_hz(channel / 4));
+        out.enabled &= routed;
+        out
+    }
+
+    /// The voltage at SARADC input 0..8. The reference is 1.8 V.
+    pub fn set_adc(&mut self, channel: usize, millivolts: u32) {
+        self.saradc.set_input(channel, millivolts);
+    }
+
+    /// Bytes arriving at UART 0..5.
+    pub fn uart_receive(&mut self, port: usize, bytes: &[u8]) {
+        self.uart[port].receive(bytes);
+    }
+
+    /// Bytes UART 0..5 has sent since the last call, each with its time.
+    pub fn uart_take(&mut self, port: usize) -> Vec<(u64, u8)> {
+        std::mem::take(&mut self.uart[port].tx)
+    }
+
+    /// The guest asked for receive interrupts: what is sent now reaches it,
+    /// not a driver that empties the FIFO while it starts.
+    pub fn uart_listening(&self, port: usize) -> bool {
+        self.uart[port].listening()
+    }
+
+    /// Put a device at a 7-bit address of I2C bus 0..4.
+    pub fn attach_i2c(&mut self, bus: usize, address: u8, device: Box<dyn I2cDevice>) {
+        self.i2c[bus].attach(address, device);
+    }
+
+    /// Put a device on chip select 0..2 of SPI 0..3. A board whose chip
+    /// select is a GPIO uses 0.
+    pub fn attach_spi(&mut self, bus: usize, select: usize, device: Box<dyn SpiDevice>) {
+        self.spi[bus].attach(select, device);
+    }
+}

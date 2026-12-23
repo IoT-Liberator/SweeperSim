@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/sim-core", "crates/cortexsim-core", "crates/protocol", "crates/sweepersim-sil", "examples/native-firmware", "examples/dock-firmware", "examples/v2-firmware", "crates/sim-ipc-proto", "crates/allwinner-r16", "crates/unicorn-worker", "crates/cpu-backend", "crates/virt-worker", "crates/robots", "tools/check/same-runs"]
+members = ["crates/sim-core", "crates/cortexsim-core", "crates/protocol", "crates/sweepersim-sil", "examples/native-firmware", "examples/dock-firmware", "examples/v2-firmware", "crates/sim-ipc-proto", "crates/allwinner-r16", "crates/rockchip-rk3308", "crates/unicorn-worker", "crates/cpu-backend", "crates/virt-worker", "crates/robots", "tools/check/same-runs"]
 exclude = ["firmware"]
 resolver = "2"
 [profile.release]
