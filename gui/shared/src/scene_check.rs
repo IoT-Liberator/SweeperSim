@@ -2,6 +2,7 @@
 //! Offline cross-platform check. Uses the production asset reader without loading the engine.
 #[allow(dead_code, unused_imports)]
 mod assets;
+mod strings;
 use assets::{Model, BONES, ROBOTS};
 use glam::DVec3;
 use roxmltree::Node;
@@ -10,7 +11,6 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use sweepersim_gui_shared::strings;
 
 fn pose(n: Node<'_, '_>, key: &str) -> DVec3 {
     let Some(s) = n.children().find(|c| c.tag_name().name() == key) else {

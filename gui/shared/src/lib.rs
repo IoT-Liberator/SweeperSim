@@ -46,11 +46,7 @@ pub fn channel_name(channel: usize) -> String {
         _ => String::new(),
     }
 }
-/// The texts of `gui/strings`.
-#[allow(dead_code, clippy::all)]
-pub mod strings {
-    include!(concat!(env!("OUT_DIR"), "/strings.rs"));
-}
+pub mod strings;
 use strings as s;
 pub type Result<T> = std::result::Result<T, String>;
 pub fn root() -> PathBuf {
