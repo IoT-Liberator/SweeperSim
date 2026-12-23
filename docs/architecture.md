@@ -11,6 +11,7 @@ This is what is there today. [How a robot is put together](design.md) is the des
 | `crates/cortexsim-core` | Vendored Cortex-M emulator (STM32F103). Changed upstream, not here. |
 | `crates/allwinner-r16` | The application processor's peripherals. |
 | `crates/rockchip-rk3308` | The peripherals of another application processor, for virtualised guests. |
+| `crates/rockchip-ftl` | Raw NAND images of a logical disk, as the RK3308's flash translation layer keeps them (`nand-image`). |
 | `crates/unicorn-worker` | The process that runs the ARM Linux guest on Unicorn. GPL-2.0-only; a separate program on purpose. |
 | `crates/sim-ipc-proto` | The messages between the engine and that process. |
 | `crates/robots` | The list of built-in robots, generated from `robots/registry.tsv`. |
