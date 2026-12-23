@@ -115,12 +115,28 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
     let px = 1. / pr.z;
     for v in &s.view.soft[..s.view.triangles] {
         let tri = [1, 4, 7].map(|i| [v[i] as f64, v[i + 1] as f64, v[i + 2] as f64]);
-        let cloth = if v[0] == 1. {
-            [196, 128, 63]
-        } else {
-            [60, 120, 178]
+        // The macOS skin: brown sack or grey upholstery, shaded flat per facet.
+        let cloth: [u8; 3] = match (v[0] == 1., dark) {
+            (true, false) => [162, 132, 94],
+            (true, true) => [172, 142, 104],
+            (false, false) => [142, 142, 147],
+            (false, true) => [152, 152, 157],
         };
-        m.coloured(tri, cloth);
+        let [a, b, c] = tri;
+        let (u, w): ([f64; 3], [f64; 3]) = (
+            std::array::from_fn(|i| b[i] - a[i]),
+            std::array::from_fn(|i| c[i] - a[i]),
+        );
+        let n = [
+            u[1] * w[2] - u[2] * w[1],
+            u[2] * w[0] - u[0] * w[2],
+            u[0] * w[1] - u[1] * w[0],
+        ];
+        // The light (-0.4, -0.65, 1), normalised.
+        let slope = (-0.318 * n[0] - 0.517 * n[1] + 0.795 * n[2]).abs()
+            / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(f64::MIN_POSITIVE);
+        let shade = 0.62 + 0.38 * slope;
+        m.coloured(tri, cloth.map(|v| (f64::from(v) * shade) as u8));
     }
     if f.coverage {
         let at = |q: [f32; 3]| [q[0] as f64, q[1] as f64, q[2] as f64 + 0.002];
