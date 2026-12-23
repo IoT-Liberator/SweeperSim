@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sweepersim_sil_v2_destroy(ctx: *mut c_void) {
 
 (A real MCU also stops when the last command is too old.) Build it with
 `cargo build --release` inside a workspace directory. Build the server with
-`cargo build --release -p sim-core --bin sweepersim` and start it
+`cargo build --release -p sweepersim-engine --bin sweepersim` and start it
 with `sweepersim mcp --robot roborock_s50 --workspace DIR --allow-code`. Then
 call `firmware_register {"id":"mine","kind":"sil_library",
 "path":"target/release/libmy_firmware.dylib"}` (`.so` on Linux, `.dll` without

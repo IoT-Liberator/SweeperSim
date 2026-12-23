@@ -30,7 +30,7 @@ pub enum Event {
 /// call [`Driver::cycle`]; send what it returns to the MCU.
 pub struct Driver {
     controller: Controller,
-    mcu: s50_protocol::Decoder,
+    mcu: sweepersim_s50_serial_link::Decoder,
     scanner: lds::Parser,
     sensors: Sensors,
     command: (f64, f64),
@@ -127,7 +127,7 @@ fn ahead(angle: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s50_protocol::encode;
+    use sweepersim_s50_serial_link::encode;
 
     fn panel(driver: &mut Driver, keys: u8, bumpers: u8) -> Option<Event> {
         encode(&[link::PANEL, 2, keys, bumpers])

@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Build the patched Unicorn (ARM only) and the three shims that unicorn-worker
+# Build the patched Unicorn (ARM only) and the three shims that sweepersim-unicorn-worker
 # loads, on macOS and Linux (build.ps1 on Windows).
 #   tools/unicorn/build.sh
 # Output: .work/unicorn/macos or .work/unicorn/linux. The release in

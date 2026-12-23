@@ -15,7 +15,7 @@ vendor software builds. They need your own firmware and Linux images
 | `vary_robot.py` | A copy of a robot description with another noise seed |
 | `summarize_run.py RUN_DIR` | Figures of one run, as JSON and Markdown |
 | `mcu_events.py LOG` | Bumper, key, encoder and link events of a run made with `--trace-mcu` |
-| `score_slam.py` | Pose error of a matcher, from the output of `slam-replay` |
+| `score_slam.py` | Pose error of a matcher, from the output of `sweepersim-slam-replay` |
 | `true_map.py` | The scene's true map at the height of the laser scanner |
 | `run_log.py`, `map_fit.py` | Read by the scripts above: the run log, and fitting a map to the scene |
 

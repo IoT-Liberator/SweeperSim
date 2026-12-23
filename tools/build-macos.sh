@@ -56,7 +56,7 @@ if [ -n "$work" ]; then
 else
   unicorn="$PWD/.work/unicorn/macos"
 fi
-cargo build "${cargo_args[@]}" -p sim-core --bin sweepersim-bench --lib
+cargo build "${cargo_args[@]}" -p sweepersim-engine --bin sweepersim-bench --lib
 # Trusted public examples. SIL libraries and board nodes are separate interfaces.
 cargo build "${cargo_args[@]}" --manifest-path firmware/Cargo.toml --lib \
   -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
@@ -65,7 +65,7 @@ cargo build "${cargo_args[@]}" -p native-firmware-example
 examples=(libsweepersim_fw_s50 libsweepersim_node_s50_ap libnative_firmware_example)
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
-cargo build "${cargo_args[@]}" -p unicorn-worker
+cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker
 xcodegen generate --spec project.yml
 xcodebuild -project SweeperSim.xcodeproj -scheme SweeperSim -configuration Release \
   -derivedDataPath "$PWD/.work/xcode" -destination 'generic/platform=macOS' build
@@ -101,7 +101,7 @@ for sdf in robots/*/*.sdf; do
 done
 source tools/unicorn/version.env
 rm -rf "$app/Contents/Resources/Licenses"
-cargo run "${cargo_args[@]}" -p package-licences -- "$app/Contents/Resources/Licenses" \
+cargo run "${cargo_args[@]}" -p sweepersim-licences -- "$app/Contents/Resources/Licenses" \
   --unicorn-archive "${work:-$PWD}/.work/unicorn/unicorn-$UNICORN_VERSION.tar.gz"
 install -m 644 gui/shared/data/robot-s50.json gui/shared/data/analyzer-channels.json \
   "$app/Contents/Resources/"
@@ -120,8 +120,8 @@ for shim in quantum dispatch timer; do
 done
 # Unicorn runs in this GPL-2.0-only helper process,
 # never in the app. The runtime looks for it beside the app's executable.
-install -m 755 "${CARGO_TARGET_DIR:-target}/release/unicorn-worker" "$app/Contents/MacOS/unicorn-worker"
-codesign --force --sign - "$app/Contents/MacOS/unicorn-worker"
+install -m 755 "${CARGO_TARGET_DIR:-target}/release/sweepersim-unicorn-worker" "$app/Contents/MacOS/sweepersim-unicorn-worker"
+codesign --force --sign - "$app/Contents/MacOS/sweepersim-unicorn-worker"
 
 # Finder launches do not inherit the checkout's environment, so the locations
 # of the user's own images are recorded at build time.

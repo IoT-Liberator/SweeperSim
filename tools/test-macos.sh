@@ -37,7 +37,7 @@ contents="$app/Contents"
 runtime="$contents/Frameworks/libsweepersim_engine.dylib"
 [ -f "$runtime" ] || { echo "Build the app first: tools/build-macos.sh (missing $runtime)" >&2; exit 1; }
 # The checks are not the app's executable, so name the bundle's R16 worker.
-export SWEEPERSIM_UNICORN_WORKER="$contents/MacOS/unicorn-worker"
+export SWEEPERSIM_UNICORN_WORKER="$contents/MacOS/sweepersim-unicorn-worker"
 if [ -z "${SWEEPERSIM_FIRMWARE:-}" ]; then
   # The bundle's runtime library only: nothing here needs a vendor image.
   .work/session-checks "$runtime" | tee "$out/session.log"

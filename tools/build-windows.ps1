@@ -23,7 +23,7 @@ try {
     $flags=@('--release','--locked','-j','1')
     if($Offline){ $flags+='--offline';$env:CARGO_NET_OFFLINE='true' }
     if(!$UiOnly){
-        Invoke-BuildStep 'cargo.exe' (@('build','-p','sim-core','-p','native-firmware-example','-p','unicorn-worker')+$flags)
+        Invoke-BuildStep 'cargo.exe' (@('build','-p','sweepersim-engine','-p','native-firmware-example','-p','sweepersim-unicorn-worker')+$flags)
         Invoke-BuildStep 'cargo.exe' (@('build','--workspace','--manifest-path','firmware/Cargo.toml','--target-dir','target')+$flags)
         & "$PSScriptRoot\unicorn\build.ps1" -Offline:$Offline
     }
@@ -40,9 +40,9 @@ try {
             if ($Extended) {
                 Invoke-BuildStep 'cargo.exe' (@('test','--workspace','--no-fail-fast') + $flags + @('--','--test-threads=2'))
             } else {
-                Invoke-BuildStep 'cargo.exe' (@('test','-p','sim-ipc-proto','-p','unicorn-worker') + $flags)
+                Invoke-BuildStep 'cargo.exe' (@('test','-p','sweepersim-worker-link','-p','sweepersim-unicorn-worker') + $flags)
             }
-            Invoke-BuildStep 'cargo.exe' (@('test','-p','unicorn-worker') + $flags + @('--','--ignored','--test-threads=1'))
+            Invoke-BuildStep 'cargo.exe' (@('test','-p','sweepersim-unicorn-worker') + $flags + @('--','--ignored','--test-threads=1'))
             $lib = "$root\target\winui\native_firmware_example.dll"
             Invoke-BuildStep "$root\target\release\sweepersim.exe" @('run','--scene','examples/native-firmware/scenes/room.json',
                 '--mcu-library',$lib,'--navigation-library',$lib,'--for','3s','--press-start-at','1s','--pace','max','--output',"$root\target\windows-smoke.ndjson")

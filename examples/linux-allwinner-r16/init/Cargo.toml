@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 sweepersim-fw-ap = { path = "../../../firmware/ap" }
-s50-protocol = { path = "../../../crates/protocol" }
+sweepersim-s50-serial-link = { path = "../../../crates/s50-serial-link" }
 
 [profile.release]
 panic = "abort"

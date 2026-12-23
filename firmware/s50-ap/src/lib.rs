@@ -2,8 +2,8 @@
 //! Minimal polling AP example. No map, pose, wheel commands or navigation
 //! logic from the host. A framed response triggers one short bench exercise.
 use core::ffi::c_void;
-use s50_protocol::{Decoder, VERSION_REQUEST};
 use sweepersim_fw_ap::{lds, link};
+use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use sweepersim_sil::node_contract as wire;
 use wire::{NodeBusV1, AP, NODE_ABI, READY, S50};
 

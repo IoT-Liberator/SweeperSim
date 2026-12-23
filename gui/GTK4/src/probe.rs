@@ -179,7 +179,7 @@ impl Probe {
                     if s.borrow().run.as_ref().unwrap().plan.mesh.is_some() {
                         let st = s.borrow();
                         match &st.run.as_ref().unwrap().reference {
-                            sweepersim_desktop::reference::Reference::Ready(m) => {
+                            sweepersim_gui_shared::reference::Reference::Ready(m) => {
                                 assert!(m.cells.contains(&1) && m.cells.contains(&2))
                             }
                             _ => panic!("Incomplete LiDAR reference"),
@@ -347,16 +347,16 @@ fn capture(st: &Shared, win: &adw::ApplicationWindow, name: &str) {
     // Screenshots are strictly limited to the built-in public example.
     let s = st.borrow();
     let cfg = &s.settings;
-    if cfg.scene != sweepersim_desktop::example()
+    if cfg.scene != sweepersim_gui_shared::example()
         || cfg.board()
         || cfg.bench()
-        || cfg.mcu != sweepersim_desktop::library()
-        || cfg.nav != sweepersim_desktop::library()
+        || cfg.mcu != sweepersim_gui_shared::library()
+        || cfg.nav != sweepersim_gui_shared::library()
     {
         return;
     }
     drop(s);
-    let output = sweepersim_desktop::check_output().join("gtk-checks");
+    let output = sweepersim_gui_shared::check_output().join("gtk-checks");
     if std::fs::create_dir_all(&output).is_err() {
         return;
     }
@@ -384,4 +384,4 @@ fn capture(st: &Shared, win: &adw::ApplicationWindow, name: &str) {
     win.queue_draw();
 }
 
-pub use sweepersim_desktop::desktop::fixture;
+pub use sweepersim_gui_shared::desktop::fixture;

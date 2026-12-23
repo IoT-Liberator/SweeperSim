@@ -7,7 +7,7 @@
 #   build-kernel.sh WORKDIR
 #
 # WORKDIR receives Image and config. The kernel is GPL-2.0 software from
-# kernel.org; SweeperSim does not ship it. No device tree: virt-worker builds
+# kernel.org; SweeperSim does not ship it. No device tree: sweepersim-hypervisor-worker builds
 # its own.
 set -eu
 version=6.18.70

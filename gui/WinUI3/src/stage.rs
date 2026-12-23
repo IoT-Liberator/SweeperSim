@@ -2,7 +2,7 @@
 //! WinUI rendering adapter. Geometry, camera framing and joint poses come from gui/shared.
 use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
-use sweepersim_desktop::{
+use sweepersim_gui_shared::{
     model::{Camera, Mat4, Model, Vec3, MAX_ID},
     Result, Session,
 };
@@ -96,7 +96,7 @@ impl Stage {
         &mut self,
         p: &mut Painter,
         s: &Session,
-        preview: sweepersim_desktop::model::Preview,
+        preview: sweepersim_gui_shared::model::Preview,
         dark: bool,
         density: f64,
     ) -> Result<()> {
@@ -163,7 +163,7 @@ impl Stage {
 }
 /// The robot to stand in the room: its pose on the floor, metres and radians.
 pub struct Placed<'a> {
-    pub physics: &'a sweepersim_desktop::Physics,
+    pub physics: &'a sweepersim_gui_shared::Physics,
     pub live: bool,
     pub seconds: [f64; 2],
     pub at: (f64, f64, f64),

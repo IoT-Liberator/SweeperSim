@@ -823,9 +823,9 @@ impl RunCapture {
             .board()
             .then(|| {
                 cpath(&output().join(if cfg!(windows) {
-                    "unicorn-worker.exe"
+                    "sweepersim-unicorn-worker.exe"
                 } else {
-                    "unicorn-worker"
+                    "sweepersim-unicorn-worker"
                 }))
             })
             .transpose()?;

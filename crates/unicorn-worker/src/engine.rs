@@ -4,9 +4,9 @@
 //! Guest RAM is not ours: it is the shared-memory region the host mapped,
 //! handed to Unicorn with `uc_mem_map_ptr`, so the host reads it with no copy.
 
-use cpu_backend::{CpuBackend, Limit};
-use allwinner_r16::arisc::LOW_SIZE;
-use sim_ipc_proto::shm::Mapping;
+use sweepersim_cpu::{CpuBackend, Limit};
+use sweepersim_chip_allwinner_r16::arisc::LOW_SIZE;
+use sweepersim_worker_link::shm::Mapping;
 use std::ffi::{c_char, c_int, c_void, CStr};
 #[cfg(unix)]
 use std::{ffi::CString, os::unix::ffi::OsStrExt};

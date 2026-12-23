@@ -51,7 +51,7 @@ To run the same demo without the window:
 
 ```sh
 source ./env.sh
-cargo build --release --locked -p sim-core --lib --bin sweepersim
+cargo build --release --locked -p sweepersim-engine --lib --bin sweepersim
 cargo build --release --locked --manifest-path firmware/Cargo.toml -p sweepersim-fw-s50 --lib
 fw=target/release/libsweepersim_fw_s50.dylib
 target/release/sweepersim run --scene scenes/default/house.json \

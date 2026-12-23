@@ -95,9 +95,9 @@ occupied second, the pair count (u64) and `RSimIDX1`: about 56 KiB per simulated
 hour.
 
 **Sample.** Units and flags are in
-[`physics_history.rs`](../crates/sim-core/src/observe/physics_history.rs),
-[`true_pose.rs`](../crates/sim-core/src/observe/true_pose.rs) and
-[`latest_io.rs`](../crates/sim-core/src/observe/latest_io.rs). A sample is taken
+[`physics_history.rs`](../crates/engine/src/observe/physics_history.rs),
+[`true_pose.rs`](../crates/engine/src/observe/true_pose.rs) and
+[`latest_io.rs`](../crates/engine/src/observe/latest_io.rs). A sample is taken
 at the first physics boundary on or after each 60 Hz target, so spacing
 alternates between 17.5 and 15 ms: use the ticks. With native plugins the live
 row can be up to 0.5 ms later than the physics. Heading is the physical pose;
@@ -105,7 +105,7 @@ wheel load is in newtons.
 
 **IMU.** `--imu-si` and the viewer's SI group multiply gyro words by
 0.00106591091 rad/s and accelerometer words by 9.80665 / 16384 m/s², as in
-[`imu.rs`](../crates/sim-core/src/sensors/imu.rs). Axes are forward, left, up;
+[`imu.rs`](../crates/engine/src/sensors/imu.rs). Axes are forward, left, up;
 acceleration includes gravity. Bias and clipping remain.
 
 **Digital.** Bits 0 to 15: keys A, B, C, bumpers L and R, encoders L and R,

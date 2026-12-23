@@ -72,11 +72,11 @@ In `sweepersim-bench --live`, `service-rx HEX` queues bytes on USART1 at the pro
 
 ## Adding a robot
 
-Take `s50/robot.sdf` as the template. The SDF file is the source of truth for links, inertia, joints, motor limits and sensors; the `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. Use SI units and the REP-103 frame (+X forward, +Y left, +Z up). Cite where each value comes from and mark what is estimated or unverified. Use public information and your own measurements, no firmware or material you may not share. Add the file to the model tests in `crates/sim-core/src/robot/mod.rs`.
+Take `s50/robot.sdf` as the template. The SDF file is the source of truth for links, inertia, joints, motor limits and sensors; the `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. Use SI units and the REP-103 frame (+X forward, +Y left, +Z up). Cite where each value comes from and mark what is estimated or unverified. Use public information and your own measurements, no firmware or material you may not share. Add the file to the model tests in `crates/engine/src/robot/mod.rs`.
 
 `NAME` is the directory, `name` the SDF model name.
 
-1. `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf` already loads it, without any code change. See `crates/sim-core/src/robot/mod.rs` for what is read.
+1. `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf` already loads it, without any code change. See `crates/engine/src/robot/mod.rs` for what is read.
 2. One line in `registry.tsv`, with an ID that was never used (1, 2, 3 and 4 are taken) and the same number as `sim:profile`. The robot is now built in: `--robot name`, the MCP server and its resources.
 3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler names the places that need the case.
 4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `robots/test_meshes.py`.

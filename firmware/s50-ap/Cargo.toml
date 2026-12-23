@@ -11,4 +11,4 @@ crate-type = ["cdylib"]
 [dependencies]
 sweepersim-sil = { path = "../../crates/sweepersim-sil", default-features = false }
 sweepersim-fw-ap = { path = "../ap" }
-s50-protocol = { path = "../../crates/protocol" }
+sweepersim-s50-serial-link = { path = "../../crates/s50-serial-link" }

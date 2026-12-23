@@ -1,7 +1,7 @@
 # Linux on the virtualised ARM64 board
 
 An unpatched mainline kernel and one static program as PID 1, run by
-`virt-worker` on the hypervisor of an ARM64 macOS or Linux host.
+`sweepersim-hypervisor-worker` on the hypervisor of an ARM64 macOS or Linux host.
 
 The kernel is GPL-2.0 software that you fetch and build yourself; SweeperSim
 ships no kernel and no binaries.
@@ -9,12 +9,12 @@ ships no kernel and no binaries.
 ```sh
 examples/linux-arm64/build-kernel.sh /path/to/work     # on a Linux host
 init=$(examples/linux-arm64/build-init.sh)             # on any host
-cargo build --release -p virt-worker
-target/release/virt-worker boot --kernel /path/to/work/Image --init "$init"
+cargo build --release -p sweepersim-hypervisor-worker
+target/release/sweepersim-hypervisor-worker boot --kernel /path/to/work/Image --init "$init"
 ```
 
 On macOS the program needs the hypervisor entitlement: run it through
-`crates/virt-worker/sign-run.sh target/release/virt-worker boot ...`.
+`crates/hypervisor-worker/sign-run.sh target/release/sweepersim-hypervisor-worker boot ...`.
 
 Known limit: `build-kernel.sh` with `kernel.config` is untested; the guest has
 been booted with a distribution's ARM64 kernel (Debian 13, 6.12).

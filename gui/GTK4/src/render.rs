@@ -6,7 +6,7 @@ use std::{
     ffi::{c_void, CString},
     ptr,
 };
-use sweepersim_desktop::{
+use sweepersim_gui_shared::{
     model::{triangle, Mat4, Model, MAX_ID},
     Physics, Result,
 };
@@ -15,7 +15,7 @@ unsafe extern "C" {
     fn glXGetProcAddress(name: *const u8) -> *const c_void;
 }
 
-pub use sweepersim_desktop::model::Camera;
+pub use sweepersim_gui_shared::model::Camera;
 const HOUSE_V: &str = r#"layout(location=0) in vec3 point;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 color;

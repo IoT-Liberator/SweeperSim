@@ -1,5 +1,5 @@
 [package]
-name = "unicorn-worker"
+name = "sweepersim-unicorn-worker"
 version = "0.1.0"
 edition = "2021"
 publish = false
@@ -7,13 +7,13 @@ license = "GPL-2.0-only"
 description = "Worker process that runs the Allwinner R16 on Unicorn 2.1.4 for the simulator, over shared memory"
 
 [[bin]]
-name = "unicorn-worker"
+name = "sweepersim-unicorn-worker"
 path = "src/main.rs"
 
 [dependencies]
-cpu-backend = { path = "../cpu-backend" }
-sim-ipc-proto = { path = "../sim-ipc-proto" }
-allwinner-r16 = { path = "../allwinner-r16" }
+sweepersim-cpu = { path = "../cpu" }
+sweepersim-worker-link = { path = "../worker-link" }
+sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }

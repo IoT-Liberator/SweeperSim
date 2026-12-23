@@ -4,7 +4,7 @@ use naui_winui3::IWindowNative;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
 use std::path::PathBuf;
-use sweepersim_desktop::setup::{Change, File, Setup};
+use sweepersim_gui_shared::setup::{Change, File, Setup};
 use windows::Foundation::{IReference, PropertyValue};
 use windows::Win32::{
     System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
@@ -104,7 +104,7 @@ impl Screen {
     }
     /// Keep the house list and the scene path consistent.
     fn scene_choice(&self) -> Result<()> {
-        let houses = sweepersim_desktop::houses();
+        let houses = sweepersim_gui_shared::houses();
         let path = self.path("Scene")?;
         let now = self.pick("House")?;
         if now != self.setup_house.get() && now < houses.len() {
@@ -235,7 +235,7 @@ impl Screen {
     }
     fn populate(&self, cfg: &Settings) -> Result<()> {
         *self.setup.borrow_mut() = Some(Setup::new(cfg).map_err(fail)?);
-        let houses = sweepersim_desktop::houses();
+        let houses = sweepersim_gui_shared::houses();
         let house = houses.iter().position(|h| h.1 == cfg.scene);
         let house = house.unwrap_or(houses.len());
         self.select("House", house)?;

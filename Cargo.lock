@@ -18,10 +18,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
-name = "allwinner-r16"
-version = "0.1.0"
-
-[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -79,10 +75,6 @@ dependencies = [
  "log",
  "svd-parser",
 ]
-
-[[package]]
-name = "cpu-backend"
-version = "0.1.0"
 
 [[package]]
 name = "dock-firmware-example"
@@ -356,10 +348,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "package-licences"
-version = "0.1.0"
-
-[[package]]
 name = "parry3d-f64"
 version = "0.31.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -486,14 +474,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e27ee8bb91ca0adcf0ecb116293afa12d393f9c2b9b9cd54d33e8078fe19839"
 
 [[package]]
-name = "rockchip-ftl"
-version = "0.1.0"
-
-[[package]]
-name = "rockchip-rk3308"
-version = "0.1.0"
-
-[[package]]
 name = "roxmltree"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -512,14 +492,6 @@ dependencies = [
  "num-traits",
  "smallvec",
 ]
-
-[[package]]
-name = "s50-protocol"
-version = "0.1.0"
-
-[[package]]
-name = "same-runs"
-version = "0.1.0"
 
 [[package]]
 name = "serde"
@@ -562,31 +534,6 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
-]
-
-[[package]]
-name = "sim-core"
-version = "0.1.0"
-dependencies = [
- "allwinner-r16",
- "cortexsim-core",
- "libloading",
- "native-firmware-example",
- "rapier3d-f64",
- "roxmltree",
- "s50-protocol",
- "serde_json",
- "sim-ipc-proto",
- "sweepersim-robots",
- "sweepersim-sil",
- "windows-sys",
-]
-
-[[package]]
-name = "sim-ipc-proto"
-version = "0.1.0"
-dependencies = [
- "windows-sys",
 ]
 
 [[package]]
@@ -661,11 +608,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "sweepersim-chip-allwinner-r16"
+version = "0.1.0"
+
+[[package]]
+name = "sweepersim-chip-rockchip-rk3308"
+version = "0.1.0"
+
+[[package]]
+name = "sweepersim-compare-runs"
+version = "0.1.0"
+
+[[package]]
+name = "sweepersim-cpu"
+version = "0.1.0"
+
+[[package]]
+name = "sweepersim-engine"
+version = "0.1.0"
+dependencies = [
+ "cortexsim-core",
+ "libloading",
+ "native-firmware-example",
+ "rapier3d-f64",
+ "roxmltree",
+ "serde_json",
+ "sweepersim-chip-allwinner-r16",
+ "sweepersim-robots",
+ "sweepersim-s50-serial-link",
+ "sweepersim-sil",
+ "sweepersim-worker-link",
+ "windows-sys",
+]
+
+[[package]]
 name = "sweepersim-firmware"
 version = "0.1.0"
 dependencies = [
  "libloading",
 ]
+
+[[package]]
+name = "sweepersim-hypervisor-worker"
+version = "0.1.0"
+dependencies = [
+ "sweepersim-chip-allwinner-r16",
+ "sweepersim-chip-rockchip-rk3308",
+ "sweepersim-cpu",
+ "sweepersim-worker-link",
+]
+
+[[package]]
+name = "sweepersim-licences"
+version = "0.1.0"
 
 [[package]]
 name = "sweepersim-robots"
@@ -675,8 +670,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "sweepersim-rockchip-nand"
+version = "0.1.0"
+
+[[package]]
+name = "sweepersim-s50-serial-link"
+version = "0.1.0"
+
+[[package]]
 name = "sweepersim-sil"
 version = "0.1.0"
+
+[[package]]
+name = "sweepersim-unicorn-worker"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "sweepersim-chip-allwinner-r16",
+ "sweepersim-cpu",
+ "sweepersim-worker-link",
+ "windows-sys",
+]
+
+[[package]]
+name = "sweepersim-worker-link"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
+]
 
 [[package]]
 name = "syn"
@@ -753,31 +774,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
-name = "unicorn-worker"
-version = "0.1.0"
-dependencies = [
- "allwinner-r16",
- "cpu-backend",
- "libloading",
- "sim-ipc-proto",
- "windows-sys",
-]
-
-[[package]]
 name = "v2-firmware-example"
 version = "0.1.0"
 dependencies = [
  "sweepersim-sil",
-]
-
-[[package]]
-name = "virt-worker"
-version = "0.1.0"
-dependencies = [
- "allwinner-r16",
- "cpu-backend",
- "rockchip-rk3308",
- "sim-ipc-proto",
 ]
 
 [[package]]

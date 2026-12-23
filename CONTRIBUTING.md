@@ -22,7 +22,7 @@ On a Mac (macOS 26 or later) install what the [README](README.md#quick-start) li
 | `tools/build-windows.ps1` | Builds the WinUI 3 app and what it runs; `-Package` makes the MSI | [the Windows guide](docs/build-windows.md) |
 | `tools/unicorn/build.sh`, `build.ps1` | Builds the patched Unicorn and the worker's shims (the app builds call them) | CMake |
 | `tools/evaluate/` | [Scores the vendor's map](tools/evaluate/README.md) over many emulated S50 runs (macOS) | Your own images, Python 3 |
-| `same-runs` | Compares what two builds record on the reference runs ([below](#same-recordings-before-and-after)) | Two release builds |
+| `sweepersim-compare-runs` | Compares what two builds record on the reference runs ([below](#same-recordings-before-and-after)) | Two release builds |
 
 The tests that need no image, as CI runs them:
 
@@ -39,20 +39,20 @@ Two physics fixture tests (the committed duty trace and the IMU sequence) were r
 
 CI checks the formatting of the firmware examples, the sweep demo, the app crates and several workspace crates; the `format` job in [`ci.yml`](.github/workflows/ci.yml) has the commands. After a dependency change, run `python3 tools/third-party-notices.py`.
 
-Where tests go in `sim-core`: unit tests are in `<module>/tests.rs`, declared `#[cfg(test)] mod tests;` (a block under 100 lines may stay at the end of its module).
+Where tests go in `sweepersim-engine`: unit tests are in `<module>/tests.rs`, declared `#[cfg(test)] mod tests;` (a block under 100 lines may stay at the end of its module).
 Firmware benches are `<module>/firmware_tests*`, never in a product file.
 
 ## Same recordings before and after
 
-A change must not alter what the simulator records unless it says so. `same-runs` runs the same configurations with two release builds and shows the first difference. Build the base, only its engine, and then your change:
+A change must not alter what the simulator records unless it says so. `sweepersim-compare-runs` runs the same configurations with two release builds and shows the first difference. Build the base, only its engine, and then your change:
 
 ```sh
 source ./env.sh
 git worktree add ../base "$(git merge-base origin/main HEAD)"
-(cd ../base && cargo build --release --locked --target-dir "$OLDPWD/target/base" -p sim-core --bins --example same-call)
-cargo build --release --locked -p sim-core --lib --bins --example same-call -p native-firmware-example -p dock-firmware-example
+(cd ../base && cargo build --release --locked --target-dir "$OLDPWD/target/base" -p sweepersim-engine --bins --example same-call)
+cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p native-firmware-example -p dock-firmware-example
 cargo build --release --locked --manifest-path firmware/Cargo.toml -p sweepersim-fw-s50 -p sweepersim-node-s50-ap --target-dir target
-cargo run --release --locked -p same-runs -- target/base/release target/release
+cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release
 ```
 
 Both engines load the example libraries of your change.

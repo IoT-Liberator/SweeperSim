@@ -13,7 +13,7 @@ Over MCP this page is resource `sweepersim://guide`.
 ## Start the server (the owner's part)
 
 ```sh
-cargo build --locked --release -p sim-core --bin sweepersim
+cargo build --locked --release -p sweepersim-engine --bin sweepersim
 cargo build --locked --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
 cargo build --locked --release -p native-firmware-example
 target/release/sweepersim mcp --robot roborock_s50 --workspace /path/to/firmware-project --allow-code
@@ -333,14 +333,14 @@ times.
 ## Protocol
 
 One UTF-8 JSON-RPC message per line. Two revisions are supported, with
-[offline fixtures](../crates/sim-core/tests/mcp/contract.json):
+[offline fixtures](../crates/engine/tests/mcp/contract.json):
 
 - [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning):
   send the metadata of the
-  [discovery request](../crates/sim-core/tests/mcp/2026-07-28/discover.json)
+  [discovery request](../crates/engine/tests/mcp/2026-07-28/discover.json)
   in every request.
 - [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle):
-  send [initialize](../crates/sim-core/tests/mcp/2025-11-25/initialize.json),
+  send [initialize](../crates/engine/tests/mcp/2025-11-25/initialize.json),
   then `notifications/initialized`.
 
 Methods: `ping`, `server/discover`, `tools/list`, `tools/call`,
@@ -352,7 +352,7 @@ standard input ends the server and its session.
 ## Tests
 
 ```sh
-cargo test --locked --release -p sim-core --test mcp --test mcp_bench --test mcp_firmware_job --test mcp_faults --test mcp_world --test sil_interface
+cargo test --locked --release -p sweepersim-engine --test mcp --test mcp_bench --test mcp_firmware_job --test mcp_faults --test mcp_world --test sil_interface
 ```
 
 Build the demo libraries above first, into the same target directory.

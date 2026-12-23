@@ -1,0 +1,10 @@
+[package]
+name = "sweepersim-cpu"
+version = "0.1.0"
+edition = "2021"
+publish = false
+# Not Apache-only: the GPL-2.0-only sweepersim-unicorn-worker links this crate.
+license = "MIT OR Apache-2.0"
+description = "The boundary between a board and whatever executes its CPU, and the choice between emulation and virtualisation"
+
+[dependencies]

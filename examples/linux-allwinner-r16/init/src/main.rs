@@ -7,7 +7,7 @@
 mod sys;
 
 use sweepersim_fw_ap::{Driver, Event};
-use s50_protocol::VERSION_REQUEST;
+use sweepersim_s50_serial_link::VERSION_REQUEST;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;

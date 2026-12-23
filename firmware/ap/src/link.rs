@@ -3,7 +3,7 @@
 //! format. These messages belong to the demo firmware: they are not the
 //! vendor's device protocol.
 
-use s50_protocol::{encode, Frame};
+use sweepersim_s50_serial_link::{encode, Frame};
 
 /// Report of the demo MCU: two bytes, the panel keys (bit 0 Start) and the
 /// bumper switches (bit 0 left, bit 1 right), set while pressed. Sent when

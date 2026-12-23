@@ -40,7 +40,7 @@ bundle_libraries() {
   done
 }
 bin=$usr/lib/sweepersim
-bundle_libraries "$bin/sweepersim-gtk" "$bin/unicorn-worker" "$bin"/*.so "$bin"/worker/*.so "$usr"/lib/pixbuf-loaders/*.so
+bundle_libraries "$bin/sweepersim-gtk" "$bin/sweepersim-unicorn-worker" "$bin"/*.so "$bin"/worker/*.so "$usr"/lib/pixbuf-loaders/*.so
 
 mkdir -p "$usr/share/glib-2.0/schemas" "$usr/share/icons"
 cp -a /usr/share/glib-2.0/schemas/org.gtk.gtk4.*.xml /usr/share/glib-2.0/schemas/org.gnome.desktop.*.xml \

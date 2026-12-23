@@ -22,8 +22,8 @@ while (($#)); do
     esac
     shift
 done
-pkgs=(-p sim-core -p native-firmware-example)
-if ((build_board)); then pkgs+=(-p unicorn-worker); fi
+pkgs=(-p sweepersim-engine -p native-firmware-example)
+if ((build_board)); then pkgs+=(-p sweepersim-unicorn-worker); fi
 cargo build "${cargo_args[@]}" "${pkgs[@]}"
 cargo build "${cargo_args[@]}" --workspace --manifest-path firmware/Cargo.toml --target-dir target
 if ((build_board)); then
@@ -33,17 +33,17 @@ cargo build "${cargo_args[@]}" --manifest-path gui/GTK4/Cargo.toml
 install -m 755 gui/GTK4/target/release/sweepersim-gtk target/release/sweepersim-gtk
 if ((test_ui)); then
     cargo run "${cargo_args[@]}" --manifest-path gui/shared/Cargo.toml --bin scene-check
-    cargo test "${cargo_args[@]}" -p sim-ipc-proto
+    cargo test "${cargo_args[@]}" -p sweepersim-worker-link
     if ((build_board)); then
-        SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/linux" cargo test "${cargo_args[@]}" -p unicorn-worker -- --include-ignored --test-threads=1
+        SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/linux" cargo test "${cargo_args[@]}" -p sweepersim-unicorn-worker -- --include-ignored --test-threads=1
     fi
-    cargo test "${cargo_args[@]}" -p sim-core --test view_rig --test view_trace --test view_stream
-    cargo test "${cargo_args[@]}" -p sim-core --lib default_scene
+    cargo test "${cargo_args[@]}" -p sweepersim-engine --test view_rig --test view_trace --test view_stream
+    cargo test "${cargo_args[@]}" -p sweepersim-engine --lib default_scene
     LIBRARY_PATH="$PWD/target/release:${LIBRARY_PATH:-}" LD_LIBRARY_PATH="$PWD/target/release:${LD_LIBRARY_PATH:-}" \
         cargo test "${cargo_args[@]}" --manifest-path gui/shared/Cargo.toml --lib
-    gcc -std=c11 -Wall -Wextra -Werror crates/sim-core/tests/view_abi.c -Ltarget/release -lsweepersim_engine -lm \
+    gcc -std=c11 -Wall -Wextra -Werror crates/engine/tests/view_abi.c -Ltarget/release -lsweepersim_engine -lm \
         -Wl,-rpath,'$ORIGIN' -o target/release/test-view
-    target/release/test-view crates/sim-core/tests/view-slice.mesh
+    target/release/test-view crates/engine/tests/view-slice.mesh
     target/release/verify-sweepersim-fw
     target/release/sweepersim-gtk --self-test native
     target/release/sweepersim-gtk --self-test bench

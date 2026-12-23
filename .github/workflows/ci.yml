@@ -27,8 +27,8 @@ jobs:
           for package in sweepersim-fw-ap sweepersim-fw-kernel sweepersim-fw-s50 sweepersim-node-s50-ap verify-sweepersim-fw; do
             cargo fmt --manifest-path firmware/Cargo.toml -p "$package" --check
           done
-          cargo fmt -p native-firmware-example -p s50-protocol -p sweepersim-robots -p same-runs -p package-licences --check
-          cargo fmt -p sweepersim-firmware -p sweepersim-sil -p v2-firmware-example -p dock-firmware-example -p cpu-backend -p rockchip-rk3308 -p virt-worker --check
+          cargo fmt -p native-firmware-example -p sweepersim-s50-serial-link -p sweepersim-robots -p sweepersim-compare-runs -p sweepersim-licences --check
+          cargo fmt -p sweepersim-firmware -p sweepersim-sil -p v2-firmware-example -p dock-firmware-example -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
           cargo fmt --manifest-path examples/sweep/Cargo.toml -p sweep-core -p sweep-sil -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do
             cargo fmt --manifest-path "$manifest/Cargo.toml" --check
@@ -67,7 +67,7 @@ jobs:
         run: cargo test --release --locked --workspace
       # Ignored by default because they need the example libraries built above.
       - name: Processor slots
-        run: cargo test --release --locked -p sim-core --test processor_nodes -- --ignored
+        run: cargo test --release --locked -p sweepersim-engine --test processor_nodes -- --ignored
       # A change records what origin/main records on the reference runs, unless
       # a commit of it says `Recordings-change: ROWS (why)` (CONTRIBUTING.md).
       - name: Same recordings as main
@@ -77,21 +77,21 @@ jobs:
           git worktree add "$RUNNER_TEMP/base" "$base"
           # A base from before the caller existed gets this one.
           for file in examples/same-call.rs tests/common/abi.rs; do
-            [ -f "$RUNNER_TEMP/base/crates/sim-core/$file" ] || install -D "crates/sim-core/$file" "$RUNNER_TEMP/base/crates/sim-core/$file"
+            [ -f "$RUNNER_TEMP/base/crates/engine/$file" ] || install -D "crates/engine/$file" "$RUNNER_TEMP/base/crates/engine/$file"
           done
           (cd "$RUNNER_TEMP/base" &&
-            cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sim-core --bins --example same-call)
-          cargo build --release --locked -p sim-core --lib --bins --example same-call -p native-firmware-example -p dock-firmware-example
-          cargo test --release --locked -p same-runs -- --include-ignored
+            cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-engine --bins --example same-call)
+          cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p native-firmware-example -p dock-firmware-example
+          cargo test --release --locked -p sweepersim-compare-runs -- --include-ignored
           status=0
-          cargo run --release --locked -p same-runs -- target/base/release target/release || status=$?
+          cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release || status=$?
           declared=$(git log --format='%(trailers:key=Recordings-change,valueonly)' "$base"..HEAD)
           if [ "$status" = 1 ] && [ -n "$declared" ]; then echo "Declared: $declared"; status=0; fi
           exit "$status"
       - name: Sweep demo firmware
         shell: bash
         run: |
-          cargo build --release --locked -p sim-core --bin sweepersim
+          cargo build --release --locked -p sweepersim-engine --bin sweepersim
           cargo build --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target
           cargo test --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
       - name: Portable desktop checks

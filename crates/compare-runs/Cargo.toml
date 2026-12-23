@@ -1,0 +1,10 @@
+[package]
+name = "sweepersim-compare-runs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Compares two builds of the simulator on the reference runs"
+
+# No dependency on the engine: it loads each build's own.
+[dependencies]

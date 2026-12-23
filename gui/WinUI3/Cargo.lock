@@ -335,7 +335,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
-name = "sweepersim-desktop"
+name = "sweepersim-gui-shared"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
@@ -362,7 +362,7 @@ dependencies = [
  "naui-core",
  "naui-windows",
  "naui-winui3",
- "sweepersim-desktop",
+ "sweepersim-gui-shared",
  "windows",
  "windows-core",
  "winresource",

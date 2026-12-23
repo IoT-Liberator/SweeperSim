@@ -8,7 +8,7 @@ publish = false
 [workspace]
 
 [dependencies]
-sweepersim-desktop = {path="../shared"}
+sweepersim-gui-shared = {path="../shared"}
 naui-winui3 = {version="=0.21.0",features=["self-contained"]}
 naui-windows = {version="=0.21.0",features=["self-contained"]}
 naui-core = "=0.21.0"

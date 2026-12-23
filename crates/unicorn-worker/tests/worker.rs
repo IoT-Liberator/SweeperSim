@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The real worker with real Unicorn, on small hand-assembled ARM programs
 //! instead of the OEM image. Needs the patched Unicorn and its three shims:
-//! `SWEEPERSIM_UNICORN_DIR=.work/unicorn/macos cargo test -p unicorn-worker -- --ignored`.
+//! `SWEEPERSIM_UNICORN_DIR=.work/unicorn/macos cargo test -p sweepersim-unicorn-worker -- --ignored`.
 
-use sim_ipc_proto::endpoint::SpawnOptions;
-use sim_ipc_proto::proto::{
+use sweepersim_worker_link::endpoint::SpawnOptions;
+use sweepersim_worker_link::proto::{
     op, path, status, stop, BoardStatus, DrainReply, InitRequest, QuantumReply, QuantumRequest, Regs,
 };
-use sim_ipc_proto::{Event, Host, IpcError, Profile};
+use sweepersim_worker_link::{Event, Host, IpcError, Profile};
 use std::path::PathBuf;
 
 const RAM: u32 = 0x4000_0000;
@@ -22,8 +22,8 @@ fn spawn(capacity: u32) -> Host {
 
 fn spawn_with(capacity: u32, more: &[std::ffi::OsString]) -> Host {
     let dir = unicorn_dir();
-    let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_unicorn-worker").into(), Profile::allwinner_r16());
-    opts.required_caps = sim_ipc_proto::proto::caps::ALLWINNER_R16_REQUIRED;
+    let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_sweepersim-unicorn-worker").into(), Profile::allwinner_r16());
+    opts.required_caps = sweepersim_worker_link::proto::caps::ALLWINNER_R16_REQUIRED;
     opts.tx_capacity = capacity;
     opts.rx_capacity = capacity;
     opts.args = vec![
@@ -189,7 +189,7 @@ fn a_guest_fault_is_reported_with_the_in_process_wording() {
 #[test]
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_wrong_library_path_is_an_engine_error_not_a_crash() {
-    let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_unicorn-worker").into(), Profile::allwinner_r16());
+    let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_sweepersim-unicorn-worker").into(), Profile::allwinner_r16());
     opts.args = vec!["--unicorn-library".into(), "/nonexistent/libunicorn.2.dylib".into(), "--shim-dir".into(), "/nonexistent".into()];
     let mut host = Host::spawn(&opts).unwrap();
     host.set_generation(1);
@@ -206,7 +206,7 @@ fn a_profile_with_the_allwinner_r16_id_but_other_geometry_is_refused_before_read
     let bad_ram = Profile { ram_base: 0, ..Profile::allwinner_r16() };
     let bad_mmio = Profile { mmio_size: 0x1000, ..Profile::allwinner_r16() };
     for (profile, what) in [(bad_ram, "RAM 0x0+"), (bad_mmio, "MMIO 0x1000000+0x1000")] {
-        let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_unicorn-worker").into(), profile);
+        let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_sweepersim-unicorn-worker").into(), profile);
         opts.args = vec!["--unicorn-library".into(), "/unused".into(), "--shim-dir".into(), "/unused".into()];
         match Host::spawn(&opts) {
             Err(IpcError::Refused(why)) => assert!(why.contains("geometry") && why.contains(what), "{why}"),
@@ -220,7 +220,7 @@ fn a_profile_with_the_allwinner_r16_id_but_other_geometry_is_refused_before_read
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_slice_spends_the_code_budget_the_host_set() {
     let mut host = spawn(1 << 10);
-    assert_ne!(host.worker_caps() & sim_ipc_proto::proto::caps::SLICE_BUDGET, 0);
+    assert_ne!(host.worker_caps() & sweepersim_worker_link::proto::caps::SLICE_BUDGET, 0);
     load(&mut host, &[HANG]);
     // The default, then four times it: the same 12,000 ticks buy four times
     // the code; the clock does not move with the budget.
@@ -315,8 +315,8 @@ fn soc_millisecond_timer_reaches_the_guest_as_interrupt_51() {
 #[test]
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
-    use sim_ipc_proto::proto::{caps, CompassParams, TRACE_POWER_BUS};
-    use sim_ipc_proto::ring::{ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, TWI_ACK};
+    use sweepersim_worker_link::proto::{caps, CompassParams, TRACE_POWER_BUS};
+    use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, TWI_ACK};
 
     const BOX: u32 = 0x01c1_7000;
     const OFFSET: u32 = 0x13000;
@@ -623,7 +623,7 @@ fn code_written_by_the_emmc_dma_replaces_its_translation() {
     let movt = |rd: u32, value: u32| movw(rd, value >> 16) | 0x0040_0000;
     let routine = |value| [movw(0, value), 0xE12F_FF1E]; // movw r0, #value; bx lr
 
-    let image = std::env::temp_dir().join(format!("unicorn-worker-emmc-{}", std::process::id()));
+    let image = std::env::temp_dir().join(format!("sweepersim-unicorn-worker-emmc-{}", std::process::id()));
     let mut sector: Vec<u8> = routine(2).iter().flat_map(|w| w.to_le_bytes()).collect();
     sector.resize(512, 0);
     std::fs::write(&image, &sector).unwrap();

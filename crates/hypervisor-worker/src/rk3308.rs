@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The virtualised machine with a Rockchip RK3308's peripherals at their real
+//! addresses: DRAM at 0 and the GIC-400 where `rk3308.dtsi` has it, and the
+//! chip's bus masters reaching that RAM. One CPU.
+
+use crate::machine::{Machine, Map};
+use std::sync::{Arc, Mutex, MutexGuard};
+use sweepersim_chip_rockchip_rk3308::{Rk3308, INTERRUPTS};
+use sweepersim_cpu::vcpu::Vcpu;
+use sweepersim_cpu::Bus;
+
+pub const RAM_BASE: u64 = 0;
+pub const MAP: Map = Map {
+    ram: RAM_BASE,
+    gic: 0xff58_1000,
+    pl011: None,
+};
+const NS: u128 = 1_000_000_000;
+
+/// The chip, shared so that what is wired to its pins can reach it between
+/// runs.
+pub type Chip = Arc<Mutex<Rk3308>>;
+
+/// The chip on the machine's bus, in the machine's counter ticks.
+struct Board {
+    chip: Chip,
+    hz: u64,
+}
+
+impl Board {
+    fn chip(&self) -> MutexGuard<'_, Rk3308> {
+        self.chip.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn ns(&self, ticks: u64) -> u64 {
+        (u128::from(ticks) * NS / u128::from(self.hz)) as u64
+    }
+
+    fn report(chip: &mut Rk3308) {
+        for name in chip.take_stubbed() {
+            eprintln!("rk3308: no model of {name}; it reads zero");
+        }
+    }
+
+    fn at(&self, now: u64) -> MutexGuard<'_, Rk3308> {
+        let ns = self.ns(now);
+        let mut chip = self.chip();
+        chip.advance(ns);
+        chip
+    }
+}
+
+impl Bus for Board {
+    fn read(&mut self, address: u64, size: u8, now: u64) -> Option<u64> {
+        let mut chip = self.at(now);
+        let value = chip.read(address, size).map(u64::from);
+        Self::report(&mut chip);
+        value
+    }
+
+    fn write(&mut self, address: u64, size: u8, value: u64, now: u64) -> bool {
+        let mut chip = self.at(now);
+        let answered = chip.write(address, size, value as u32);
+        Self::report(&mut chip);
+        answered
+    }
+
+    fn advance(&mut self, now: u64) {
+        drop(self.at(now));
+    }
+
+    fn transfer(&mut self, base: u64, ram: &mut [u8]) {
+        self.chip().transfer(base, ram);
+    }
+
+    fn next_event(&self) -> Option<u64> {
+        let at = self.chip().next_event()?;
+        Some((u128::from(at) * u128::from(self.hz)).div_ceil(NS) as u64)
+    }
+
+    fn shared_lines(&self, line: &mut dyn FnMut(u32, bool)) {
+        let chip = self.chip();
+        INTERRUPTS.iter().for_each(|&spi| line(spi, chip.irq(spi)));
+    }
+}
+
+/// What the boot loader has done before the kernel starts, beyond the PLLs the
+/// chip comes with: the 32 kHz clock is the crystal times 64/46875, as vendor
+/// U-Boot (`drivers/clk/rockchip/clk_rk3308.c`) sets it. Without it that clock
+/// has no parent.
+pub fn boot_loader(chip: &mut Rk3308) {
+    const CRU: u64 = 0xff50_0000;
+    chip.write(CRU + 0x108, 4, 0x0300_0200);
+    chip.write(CRU + 0x10c, 4, 64 << 16 | 46875);
+}
+
+pub fn machine<V: Vcpu>(cpu: V, ram_size: usize) -> Result<(Machine<V>, Chip), String> {
+    let mut machine = Machine::with_map(cpu, ram_size, MAP)?;
+    let chip = Chip::default();
+    boot_loader(&mut chip.lock().unwrap_or_else(|e| e.into_inner()));
+    let hz = machine.hz();
+    machine.attach(Box::new(Board {
+        chip: chip.clone(),
+        hz,
+    }));
+    Ok((machine, chip))
+}

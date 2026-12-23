@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Client of sim-core's view-trace.h. The engine selects rows, maintains totals
+//! Client of sweepersim-engine's view-trace.h. The engine selects rows, maintains totals
 //! and assembles USART1 text. The display cache owns no borrowed pointers.
 use crate::{bounded, Event, Result};
 use std::{collections::VecDeque, ffi::c_void, ptr::NonNull};

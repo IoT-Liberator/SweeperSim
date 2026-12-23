@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Windows x64, MSVC. Only unicorn-worker.exe loads these libraries.
+# Windows x64, MSVC. Only sweepersim-unicorn-worker.exe loads these libraries.
 param([string]$Destination = "$PSScriptRoot\..\..\.work\unicorn\win-x64", [switch]$Offline)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path

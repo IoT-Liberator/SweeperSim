@@ -1,0 +1,13 @@
+[package]
+name = "sweepersim-hypervisor-worker"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Runs an ARM guest on the host's hypervisor (Hypervisor.framework, KVM) with the simulator's own devices and clock"
+
+[dependencies]
+sweepersim-cpu = { path = "../cpu" }
+sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
+sweepersim-chip-rockchip-rk3308 = { path = "../chip-rockchip-rk3308" }
+sweepersim-worker-link = { path = "../worker-link" }

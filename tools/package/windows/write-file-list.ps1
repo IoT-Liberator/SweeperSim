@@ -28,7 +28,7 @@ Add-Line '<ComponentGroup Id="PayloadFiles">'
 foreach ($file in $files) {
     $name = $file.FullName.Substring($Payload.Length+1)
     $allowed = $name -match '^[^\\]+\.(dll|winmd|pri|xbf)$' -or
-        $name -match '^(SweeperSim|unicorn-worker|RestartAgent|createdump)\.exe$' -or
+        $name -match '^(SweeperSim|sweepersim-unicorn-worker|RestartAgent|createdump)\.exe$' -or
         $name -match '^(SweeperSim\.(deps|runtimeconfig)|workloads(\.[\w-]+)?)\.json$' -or
         $name -match '^[\w-]+\\[^\\]+\.mui$' -or
         $name -match '^Microsoft\.UI\.Xaml\\Assets\\(NoiseAsset_256x256_PNG\.png|map\.html)$' -or

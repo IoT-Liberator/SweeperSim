@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 use gtk::cairo::Context;
 use std::f64::consts::TAU;
-pub use sweepersim_desktop::desktop::{Floor, Projection};
-use sweepersim_desktop::{
+pub use sweepersim_gui_shared::desktop::{Floor, Projection};
+use sweepersim_gui_shared::{
     diagrams::{self, Ink, Surface, P},
     Session,
 };

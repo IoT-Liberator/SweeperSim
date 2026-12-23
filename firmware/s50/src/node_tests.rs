@@ -105,7 +105,7 @@ fn separate_decoders_and_synthetic_uart_reply() {
     let mut b = Fixture::default();
     let x = sweepersim_node_v1_create(S50, MCU);
     let y = sweepersim_node_v1_create(S50, MCU);
-    let (begin, end) = s50_protocol::VERSION_REQUEST.split_at(3);
+    let (begin, end) = sweepersim_s50_serial_link::VERSION_REQUEST.split_at(3);
     a.send(x, begin);
     b.send(y, end);
     assert!(a.tx.is_empty() && b.tx.is_empty());

@@ -5,7 +5,7 @@ use naui_winui3::Microsoft::UI::Xaml::{
     Controls::{AppBarButton, ListView, NavigationView, Primitives::ToggleButton, ScrollViewer},
 };
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, UIElement, Visibility};
-use sweepersim_desktop::diagrams;
+use sweepersim_gui_shared::diagrams;
 use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 3] = ["Sim", "Focus", "Mech"];
 const BLUE: Color = Color::rgb(32, 134, 226);
@@ -164,7 +164,7 @@ impl Screen {
             let c = self.stage.camera;
             self.show(
                 "BrushPreview",
-                sweepersim_desktop::model::Preview::active(c, &self.sim)
+                sweepersim_gui_shared::model::Preview::active(c, &self.sim)
                     && c.subject != 2
                     && !self.chart,
             )?;
@@ -186,18 +186,18 @@ impl Screen {
             use naui_winui3::Microsoft::UI::Xaml::FrameworkElement;
             // The sensor drawing grows with the robot's labels.
             get::<FrameworkElement>(&self.root, "Twin")?.SetHeight(
-                sweepersim_desktop::diagrams::twin_height(&self.sim.geometry).max(218.),
+                sweepersim_gui_shared::diagrams::twin_height(&self.sim.geometry).max(218.),
             )?;
             self.block(
                 "RobotTitle",
                 &format!(
                     "{}  ·  {}",
-                    sweepersim_desktop::model::title(
+                    sweepersim_gui_shared::model::title(
                         self.sim
                             .view
                             .motion
                             .model
-                            .clamp(1, sweepersim_desktop::model::MAX_ID)
+                            .clamp(1, sweepersim_gui_shared::model::MAX_ID)
                     ),
                     self.sim.phase()
                 ),
@@ -269,8 +269,8 @@ impl Screen {
             .view
             .motion
             .model
-            .clamp(1, sweepersim_desktop::model::MAX_ID);
-        let name = sweepersim_desktop::model::title(model);
+            .clamp(1, sweepersim_gui_shared::model::MAX_ID);
+        let name = sweepersim_gui_shared::model::title(model);
         get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
         for (name, enabled) in [
             ("Step", !board && running),
@@ -329,7 +329,7 @@ impl Screen {
             if bytes {
                 self.text("Bytes", self.sim.byte_rows(review, mcu, linux))?;
             } else {
-                let span = sweepersim_desktop::dashboard::SPANS[self.pick("Span")?];
+                let span = sweepersim_gui_shared::dashboard::SPANS[self.pick("Span")?];
                 self.scale = (self.sim.timeline_end(review), span);
                 self.lanes = self.sim.lanes(review, span, mcu, linux);
             }
@@ -382,7 +382,7 @@ impl Screen {
     pub fn draw_lanes(
         &self,
         p: &mut Painter,
-        lanes: &[sweepersim_desktop::desktop::Lane],
+        lanes: &[sweepersim_gui_shared::desktop::Lane],
         (end, span): (f64, f64),
     ) {
         let (w, h) = (p.width(), p.height());

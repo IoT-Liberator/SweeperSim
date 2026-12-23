@@ -127,7 +127,7 @@ kernel elsewhere runs but its idle time is executed, which is slow.
 | PWM0 | `0x01c21400` | Duty of the turntable motor: it turns above 25 %, about 300 rpm at 70 % |
 | CCU | `0x01c20000` | PLLs report lock at once; no clock tree |
 | TWI1 | `0x01c2b000`, SPI 7 | Controller with the two magnetometers, which stay unpowered unless the AR100 mailbox protocol switches their supply on |
-| AR100 mailbox | `0x01c17000`, SPI 49 | The vendor's power-controller protocol only (see `crates/allwinner-r16/src/arisc.rs`) |
+| AR100 mailbox | `0x01c17000`, SPI 49 | The vendor's power-controller protocol only (see `crates/chip-allwinner-r16/src/arisc.rs`) |
 
 Apart from the eMMC of a flash image (above), there is **no** storage, network,
 USB, watchdog, RTC, general DMA, display, random number device or power-off (a

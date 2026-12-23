@@ -54,7 +54,7 @@ extension SessionChecks {
     }
 
     // The same mesh and expected order are checked by the portable C client.
-    let fixture = URL(fileURLWithPath: "crates/sim-core/tests/view-slice.mesh")
+    let fixture = URL(fileURLWithPath: "crates/engine/tests/view-slice.mesh")
     let reference = try IdealScan.reference(
       mesh: fixture, width: 4, height: 2, cell: 0.05, grid: "........", scannerHeight: 0.097)
     precondition(reference.cells == [2, 1, 2, 1, 2, 1, 2, 0])

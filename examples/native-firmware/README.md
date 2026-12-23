@@ -16,7 +16,7 @@ Run ten virtual minutes as fast as the host allows, pressing Start/Clean at one
 second (`.so` on Linux):
 
 ```sh
-cargo build --release -p native-firmware-example -p sim-core
+cargo build --release -p native-firmware-example -p sweepersim-engine
 L=target/release/libnative_firmware_example.dylib
 target/release/sweepersim run --scene examples/native-firmware/scenes/room.json \
   --mcu-library $L --navigation-library $L --for 600s --pace max \

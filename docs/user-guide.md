@@ -109,7 +109,7 @@ A value the engine does not report is shown as "no signal", "not modelled" or "â
 The STM32 runs alone, without Linux. Step by one instruction up to 200 ms, run to the next reply or the next IMU read, read all registers, drive the robot with forward and turn setpoints, and set its starting pose. Without a window, the same bench is a command:
 
 ```sh
-cargo run --release -p sim-core --bin sweepersim-bench -- --help
+cargo run --release -p sweepersim-engine --bin sweepersim-bench -- --help
 ```
 
 ## Recording

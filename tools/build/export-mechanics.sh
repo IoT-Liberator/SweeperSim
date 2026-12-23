@@ -8,7 +8,7 @@ mkdir -p "$root/.work" "$destination"
 # The list of robots comes from the engine; SWEEPERSIM_ENGINE names a built one.
 engine=${SWEEPERSIM_ENGINE:-}
 if [ -z "$engine" ]; then
-    (cd "$root" && source ./env.sh && cargo build --release --locked -p sim-core --lib)
+    (cd "$root" && source ./env.sh && cargo build --release --locked -p sweepersim-engine --lib)
     engine="$root/target/release/libsweepersim_engine.dylib"
 fi
 export SWEEPERSIM_ENGINE="$engine"

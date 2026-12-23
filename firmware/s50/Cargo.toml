@@ -20,4 +20,4 @@ path = "src/main.rs"
 sweepersim-sil = { path = "../../crates/sweepersim-sil", default-features = false }
 sweepersim-fw-ap = { path = "../ap" }
 sweepersim-fw-kernel = { path = "../kernel" }
-s50-protocol = { path = "../../crates/protocol" }
+sweepersim-s50-serial-link = { path = "../../crates/s50-serial-link" }

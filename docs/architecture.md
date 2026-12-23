@@ -6,22 +6,22 @@
 
 | Crate | What it is |
 | --- | --- |
-| `crates/sim-core` | The engine: library `sweepersim_engine` and the programs `sweepersim-bench`, `sweepersim` (command line and MCP) and `slam-replay`. |
+| `crates/engine` | The engine: library `sweepersim_engine` and the programs `sweepersim-bench`, `sweepersim` (command line and MCP) and `sweepersim-slam-replay`. |
 | `crates/sweepersim-sil` | The firmware interface: C headers, `repr(C)` types, processor node bus, recording reader. The engine and firmware are both built against it. |
 | `crates/cortexsim-core` | Vendored Cortex-M emulator (STM32F103), changed [upstream](../crates/cortexsim-core/UPSTREAM.md). |
-| `crates/allwinner-r16` | The application processor's peripherals. |
-| `crates/rockchip-rk3308` | The peripherals of another application processor, for virtualised guests. |
-| `crates/rockchip-ftl` | Raw NAND images of a logical disk, as the RK3308's flash translation layer keeps them (`nand-image`). |
+| `crates/chip-allwinner-r16` | The application processor's peripherals. |
+| `crates/chip-rockchip-rk3308` | The peripherals of another application processor, for virtualised guests. |
+| `crates/rockchip-nand` | Raw NAND images of a logical disk, as the RK3308's flash translation layer keeps them (`nand-image`). |
 | `crates/unicorn-worker` | The process that runs the ARM Linux guest on Unicorn. GPL-2.0-only; a separate program on purpose. |
-| `crates/sim-ipc-proto` | The messages between the engine and that process. |
-| `crates/cpu-backend` | What a board needs from its CPU, and the choice between emulation and virtualisation. |
-| `crates/virt-worker` | Runs an ARM guest on the host's hypervisor ([README](../crates/virt-worker/README.md)). No session uses it. |
+| `crates/worker-link` | The messages between the engine and that process. |
+| `crates/cpu` | What a board needs from its CPU, and the choice between emulation and virtualisation. |
+| `crates/hypervisor-worker` | Runs an ARM guest on the host's hypervisor ([README](../crates/hypervisor-worker/README.md)). No session uses it. |
 | `crates/robots` | The list of built-in robots, generated from `robots/registry.tsv`. |
-| `crates/protocol` | `s50-protocol`: the serial protocol between the two processors. |
+| `crates/s50-serial-link` | `sweepersim-s50-serial-link`: the serial protocol between the two processors. |
 
-Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware for the interface), `gui/` (the desktop apps), `tools/same-runs` (the program that compares two builds on the reference runs, see [CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)).
+Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware for the interface), `gui/` (the desktop apps), `crates/compare-runs` (the program that compares two builds on the reference runs, see [CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)).
 
-## Folders of `crates/sim-core/src`
+## Folders of `crates/engine/src`
 
 | Folder | Contents |
 | --- | --- |
@@ -43,7 +43,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware 
 
 Virtual time is the only clock. The world advances in the same way for every kind of processor:
 
-1. The processor side runs up to the next step boundary: the emulated MCU (`bench`, clocked by `cortexsim-core`), the two boards (`allwinner_r16` and `unicorn-worker`, which drive the MCU bench), or one 1 ms call into each firmware library (`sil`).
+1. The processor side runs up to the next step boundary: the emulated MCU (`bench`, clocked by `cortexsim-core`), the two boards (`allwinner_r16` and `sweepersim-unicorn-worker`, which drive the MCU bench), or one 1 ms call into each firmware library (`sil`).
 2. It sends the physics thread the time and the wheel duties (`physics::PhysicsHandle`) and waits.
 3. The physics thread applies the drive motors, steps the rigid and soft bodies against the `scene` and the `dock`, and samples the scanner and IMU (`physics`, `sensors`).
 4. The reply carries plain data: encoder edges, scanner returns, IMU samples, bumper, cliff and dock state.

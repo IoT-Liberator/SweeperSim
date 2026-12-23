@@ -57,9 +57,9 @@ Build the simulator, the emulator (macOS paths shown) and the MCU library, and
 copy `Image` into the repository root:
 
 ```sh
-cargo build --release -p sim-core --bin sweepersim
+cargo build --release -p sweepersim-engine --bin sweepersim
 tools/unicorn/build.sh
-cargo build --release -p unicorn-worker
+cargo build --release -p sweepersim-unicorn-worker
 cargo build --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50
 cp /path/to/work/Image .
 target/release/sweepersim mcp --robot roborock_s50 --workspace . --allow-code \
@@ -80,4 +80,4 @@ input_send        {..., "kind":"uart","text":"poweroff\n"}
 
 The shims must be built from this tree (`tools/unicorn/build.sh`): an older
 `dispatch` shim has no generic timer and the run stops with a message saying so.
-The same flow is the ignored test `crates/sim-core/tests/linux_boot.rs`.
+The same flow is the ignored test `crates/engine/tests/linux_boot.rs`.

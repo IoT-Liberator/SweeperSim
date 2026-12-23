@@ -13,7 +13,7 @@ bin=$files/lib/sweepersim
 licenses=$files/share/licenses/$app
 mkdir -p "$files/bin" "$files/share/applications" "$files/share/icons" \
  "$bin"/{worker,robots,examples/native-firmware/scenes,tools/telemetry} "$licenses"
-install -m 755 target/release/{sweepersim-gtk,unicorn-worker,libsweepersim_engine.so,libnative_firmware_example.so,libsweepersim_fw_s50.so} "$bin/"
+install -m 755 target/release/{sweepersim-gtk,sweepersim-unicorn-worker,libsweepersim_engine.so,libnative_firmware_example.so,libsweepersim_fw_s50.so} "$bin/"
 # GNOME 51 supplies OpenSSL 3. Fedora 45 links the simulation library to
 # OpenSSL 4. Ship that SONAME separately and leave the platform ABI alone.
 if readelf -d "$bin/libsweepersim_engine.so" | grep -F '[libcrypto.so.4]' >/dev/null; then
@@ -27,7 +27,7 @@ install -m 755 .work/unicorn/linux/{libunicorn.so.2,timer.so,dispatch.so,quantum
 for name in timer dispatch quantum; do ln -s "$name.so" "$bin/worker/$name.dylib"; done
 ln -s libunicorn.so.2 "$bin/worker/libunicorn.so"
 ln -s libunicorn.so.2 "$bin/worker/libunicorn.2.dylib"
-strip --strip-debug "$bin"/{sweepersim-gtk,unicorn-worker,*.so} "$bin"/worker/{libunicorn.so.2,dispatch.so,quantum.so,timer.so}
+strip --strip-debug "$bin"/{sweepersim-gtk,sweepersim-unicorn-worker,*.so} "$bin"/worker/{libunicorn.so.2,dispatch.so,quantum.so,timer.so}
 shopt -s nullglob
 # Each robot's directory as in the checkout: descriptions and meshes.
 for robot in $(awk -F'\t' '!/^#/ && NF {print $2}' robots/registry.tsv); do
@@ -40,4 +40,4 @@ mkdir -p "$bin/scenes/default"
 install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,furniture.xml} "$bin/scenes/default/"
 install -m 644 examples/native-firmware/scenes/room.json "$bin/examples/native-firmware/scenes/"
 install -m 644 tools/telemetry/telemetry-view.{html,js} "$bin/tools/telemetry/"
-cargo run --release --locked -p package-licences -- "$licenses"
+cargo run --release --locked -p sweepersim-licences -- "$licenses"

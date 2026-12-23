@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A small replacement for one F103 core, using only the host's MMIO callbacks.
 use super::wire::{NodeBusV1, MCU, NODE_ABI, READY, S50};
-use s50_protocol::{encode, Decoder};
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use sweepersim_fw_ap::link;
+use sweepersim_s50_serial_link::{encode, Decoder};
 
 const RCC: u32 = 0x4002_1000;
 const PA: u32 = 0x4001_0800;

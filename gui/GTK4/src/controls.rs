@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 use std::cell::{Cell, RefCell};
-use sweepersim_desktop::setup::{Change, File, Setup};
+use sweepersim_gui_shared::setup::{Change, File, Setup};
 
 // Keep selectors on the same GTK surface as the 3D viewport. No transient
 // grab can be stranded when WSLg restores focus to a GLArea.
@@ -140,7 +140,7 @@ pub fn bench(state: &Shared, win: &adw::ApplicationWindow) -> gtk::Box {
         state,
         &["1 tick", "1 µs", "100 µs", "1 ms", "10 ms", "200 ms"],
         3,
-        |s, i| s.step = sweepersim_desktop::desktop::STEPS[i as usize],
+        |s, i| s.step = sweepersim_gui_shared::desktop::STEPS[i as usize],
     ));
     r.append(&action(state, "Step", State::advance));
     b.append(&r);
@@ -556,7 +556,7 @@ fn saved_paths(
 
 /// The house's picker.
 fn house_picker(form: &gtk::Box) -> gtk::DropDown {
-    let houses = sweepersim_desktop::houses();
+    let houses = sweepersim_gui_shared::houses();
     let house = gtk::DropDown::from_strings(&[houses[0].0, houses[1].0, "Other scene file"]);
     form.append(&label("1 · House", "heading"));
     form.append(&house);
@@ -565,7 +565,7 @@ fn house_picker(form: &gtk::Box) -> gtk::DropDown {
 
 /// Keeps the house list and the scene path consistent.
 fn link_house(house: &gtk::DropDown, scene: &adw::EntryRow) {
-    let houses = sweepersim_desktop::houses();
+    let houses = sweepersim_gui_shared::houses();
     let entry = scene.clone();
     let paths = houses.clone();
     house.connect_selected_notify(move |house| {
@@ -890,7 +890,7 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 let uri = gio::File::for_path(
-                    sweepersim_desktop::root().join("tools/telemetry/telemetry-view.html"),
+                    sweepersim_gui_shared::root().join("tools/telemetry/telemetry-view.html"),
                 )
                 .uri();
                 gtk::UriLauncher::new(&uri).launch(Some(&w), gio::Cancellable::NONE, |_| {});

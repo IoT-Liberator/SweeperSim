@@ -24,5 +24,5 @@ checksum matches.
 ## Firmware and licences
 
 No vendor firmware is included. SweeperSim is Apache-2.0; the separate
-`unicorn-worker` process and Unicorn are GPL-2.0-only, and each package carries
+`sweepersim-unicorn-worker` process and Unicorn are GPL-2.0-only, and each package carries
 their sources. Not affiliated with any robot or chip maker.

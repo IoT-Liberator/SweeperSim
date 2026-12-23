@@ -48,7 +48,7 @@ try {
     $crt = "$VisualStudio\VC\Redist\MSVC\$vc\x64\Microsoft.VC143.CRT"
     if (!(Test-Path "$crt\vcruntime140.dll")) { throw 'VS 2022 x64 redistributable CRT not installed' }
     Copy-Item -Path "$crt\*.dll" -Destination $payload
-    & cargo.exe run --release --locked -p package-licences -- $licenses
+    & cargo.exe run --release --locked -p sweepersim-licences -- $licenses
     if ($LASTEXITCODE) { throw 'Unable to write the licence folder' }
 
     # Use the actual project and worker licences in the standard WiX dialog.
@@ -59,7 +59,7 @@ try {
     $required = @('SweeperSim.exe','sweepersim_engine.dll','native_firmware_example.dll',
             'sweepersim_fw_s50.dll',
             'Microsoft.ui.xaml.dll','resources.pri','naui-winappsdk.manifest',
-            'unicorn-worker.exe','worker\unicorn.dll','worker\timer.dll','vcruntime140.dll',
+            'sweepersim-unicorn-worker.exe','worker\unicorn.dll','worker\timer.dll','vcruntime140.dll',
             'Viewer\telemetry-view.html','Viewer\telemetry-view.js','examples\native-firmware\scenes\room.json',
             'robots\s50\robot.sdf','scenes\default\house.json','scenes\default\house.mesh','scenes\default\house.view','scenes\default\surfaces.xml','scenes\default\furniture.xml','robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Licenses\WindowsAppSDK-LICENSE.txt')
     foreach ($old in 'RobotStage.dll','SweeperSim.dll','SweeperSim.runtimeconfig.json','MainWindow.xbf') {

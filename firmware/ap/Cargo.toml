@@ -7,4 +7,4 @@ publish.workspace = true
 
 [dependencies]
 sweepersim-fw-kernel = { path = "../kernel" }
-s50-protocol = { path = "../../crates/protocol" }
+sweepersim-s50-serial-link = { path = "../../crates/s50-serial-link" }

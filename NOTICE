@@ -14,15 +14,15 @@ License. It derives from STM32F1-emulator and STM32-emulator by danish9661,
 with changes by IoT Liberator. See crates/cortexsim-core/LICENSE and
 crates/cortexsim-core/NOTICE.
 
-crates/sim-ipc-proto (the shared-memory protocol) and crates/allwinner-r16 (models
+crates/worker-link (the shared-memory protocol) and crates/chip-allwinner-r16 (models
 of the Allwinner R16's internal peripherals) are licensed under the MIT
 License or the Apache License 2.0, at your option.
 
-crates/cpu-backend (the boundary between a board and its CPU) is licensed
+crates/cpu (the boundary between a board and its CPU) is licensed
 under the MIT License or the Apache License 2.0, at your option.
-crates/rockchip-rk3308 (models of the Rockchip RK3308's peripherals) is licensed
+crates/chip-rockchip-rk3308 (models of the Rockchip RK3308's peripherals) is licensed
 under the MIT License or the Apache License 2.0, at your option.
-crates/virt-worker (virtualised guests, a separate program) is licensed under
+crates/hypervisor-worker (virtualised guests, a separate program) is licensed under
 the Apache License 2.0; it contains no Unicorn and no GPL code.
 
 crates/unicorn-worker, the shims it loads (tools/unicorn/shims/), the patch to
@@ -34,7 +34,7 @@ text is in crates/unicorn-worker/LICENSE.
 THE GPL BOUNDARY
 
 The ARM emulator is Unicorn 2.1.4 (https://www.unicorn-engine.org), which is
-GPL-2.0-only. Only the separate worker process, unicorn-worker, loads Unicorn
+GPL-2.0-only. Only the separate worker process, sweepersim-unicorn-worker, loads Unicorn
 and its shims. The application and the engine start the worker and talk to it
 over shared memory and pipes; no Unicorn code is linked into them. Unicorn is
 built from the source archive of release 2.1.4 with the patch in

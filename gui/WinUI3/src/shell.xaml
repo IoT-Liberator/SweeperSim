@@ -337,7 +337,7 @@
          <StackPanel Spacing="4">
           <TextBlock x:Name="AboutName" Text="SweeperSim" FontWeight="SemiBold"/>
           <TextBlock Text="Copyright © 2026 Răzvan-Corneliu VILT"/>
-          <TextBlock MaxWidth="560" TextWrapping="Wrap" Text="Licensed under the Apache License 2.0. The separate unicorn-worker process and its shims are GPL-2.0-only."/>
+          <TextBlock MaxWidth="560" TextWrapping="Wrap" Text="Licensed under the Apache License 2.0. The separate sweepersim-unicorn-worker process and its shims are GPL-2.0-only."/>
           <TextBlock Text="Part of the IoT-Liberator family"/>
           <HyperlinkButton Padding="0" Content="SweeperSim on GitHub" NavigateUri="https://github.com/IoT-Liberator/SweeperSim"/>
          </StackPanel>

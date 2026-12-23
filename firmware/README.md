@@ -21,7 +21,7 @@ STM32 build. There is no flash, OTA or hardware access here.
 From the repository root. Both builds use the same target directory. The
 firmware workspace has no third-party dependencies.
 
-    cargo build --release --locked -p sim-core --lib --bin sweepersim
+    cargo build --release --locked -p sweepersim-engine --lib --bin sweepersim
     cargo build --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
     cargo test --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
     target/release/verify-sweepersim-fw
@@ -125,10 +125,10 @@ and after 400 ms raises PG13 to ask the MCU to idle.
 Build both and run them without a boot directory, kernel or worker (on Linux
 `.so`; on Windows without the `lib` prefix, `.dll`):
 
-    cargo build --release --locked -p sim-core --bin sweepersim
+    cargo build --release --locked -p sweepersim-engine --bin sweepersim
     cargo build --release --locked --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-node-s50-ap -p sweepersim-fw-s50
     target/release/sweepersim run --robot roborock_s50 --scene examples/native-firmware/scenes/room.json --ap-node target/release/libsweepersim_node_s50_ap.dylib --mcu-node target/release/libsweepersim_fw_s50.dylib --for 1250ms --sync serial --trace --output demo.ndjson
-    cargo test --release --locked -p sim-core --test processor_nodes -- --include-ignored --test-threads=1
+    cargo test --release --locked -p sweepersim-engine --test processor_nodes -- --include-ignored --test-threads=1
     cargo test --release --locked --manifest-path firmware/Cargo.toml -p sweepersim-fw-s50 --lib node::tests
 
 The integration test also runs a small Thumb echo image in the emulated F103;

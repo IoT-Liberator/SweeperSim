@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! unicorn-worker: runs the Allwinner R16 of the simulator on Unicorn 2.1.4,
+//! sweepersim-unicorn-worker: runs the Allwinner R16 of the simulator on Unicorn 2.1.4,
 //! one quantum at a time, for the host process that started it.
 //!
 //! Copyright (C) 2026 Răzvan-Corneliu VILT. This program is free software; you can
@@ -8,7 +8,7 @@
 //! (see LICENSE). It loads Unicorn 2.1.4 built with
 //! `tools/unicorn/speed.patch`.
 //!
-//! `unicorn-worker --shm NAME --session HEX [--wake pipe|address]
+//! `sweepersim-unicorn-worker --shm NAME --session HEX [--wake pipe|address]
 //! [--spin-us N] --unicorn-library FILE --shim-dir DIR`
 //!
 //! The worker never writes to stdout: with the `pipe` channel stdout carries
@@ -17,13 +17,13 @@
 mod board;
 mod engine;
 
-use allwinner_r16::disk::Disk;
+use sweepersim_chip_allwinner_r16::disk::Disk;
 use board::{Board, Decide};
 use engine::Ram;
-use sim_ipc_proto::endpoint::{Decider, WorkerArgs};
-use sim_ipc_proto::layout::{Profile, PROFILE_ALLWINNER_R16};
-use sim_ipc_proto::proto::{caps, op, status, DrainReply, InitRequest, QuantumRequest, NOTIFY_DECISION};
-use sim_ipc_proto::{IpcError, Worker};
+use sweepersim_worker_link::endpoint::{Decider, WorkerArgs};
+use sweepersim_worker_link::layout::{Profile, PROFILE_ALLWINNER_R16};
+use sweepersim_worker_link::proto::{caps, op, status, DrainReply, InitRequest, QuantumRequest, NOTIFY_DECISION};
+use sweepersim_worker_link::{IpcError, Worker};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -103,7 +103,7 @@ fn stay_awake() {
         if qos_class_self() < QOS_CLASS_USER_INITIATED
             && pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0) != 0
         {
-            eprintln!("unicorn-worker: cannot raise the thread's quality of service");
+            eprintln!("sweepersim-unicorn-worker: cannot raise the thread's quality of service");
         }
         type Id = *mut c_void;
         let send0: unsafe extern "C" fn(Id, Id) -> Id = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
@@ -123,7 +123,7 @@ fn stay_awake() {
             begin(info, sel_registerName(c"beginActivityWithOptions:reason:".as_ptr()), OPTIONS, reason)
         };
         if activity.is_null() {
-            eprintln!("unicorn-worker: no process activity; App Nap may throttle the worker");
+            eprintln!("sweepersim-unicorn-worker: no process activity; App Nap may throttle the worker");
         } else {
             // Held for the life of the process.
             send0(activity, sel_registerName(c"retain".as_ptr()));
@@ -158,34 +158,34 @@ fn main() -> ExitCode {
     let args = match WorkerArgs::parse(std::env::args().skip(1)) {
         Ok(args) => args,
         Err(e) => {
-            eprintln!("unicorn-worker: {e}");
+            eprintln!("sweepersim-unicorn-worker: {e}");
             return ExitCode::from(2);
         }
     };
     let opts = match options(&args.rest) {
         Ok(opts) => opts,
         Err(e) => {
-            eprintln!("unicorn-worker: {e}");
+            eprintln!("sweepersim-unicorn-worker: {e}");
             return ExitCode::from(2);
         }
     };
     // The host's death, or its close of our stdin, ends us even while the
     // main thread is inside the engine.
-    if let Err(e) = sim_ipc_proto::lifetime::exit_when_stdin_closes(args.wake) {
-        eprintln!("unicorn-worker: no stdin watcher ({e}); the end of stdin is noticed between commands");
+    if let Err(e) = sweepersim_worker_link::lifetime::exit_when_stdin_closes(args.wake) {
+        eprintln!("sweepersim-unicorn-worker: no stdin watcher ({e}); the end of stdin is noticed between commands");
     }
     stay_awake();
     let mut worker = match Worker::attach(&args, CAPS, accept_profile) {
         Ok(worker) => worker,
         Err(e) => {
-            eprintln!("unicorn-worker: {e}");
+            eprintln!("sweepersim-unicorn-worker: {e}");
             return ExitCode::from(2);
         }
     };
     match serve(&mut worker, &opts) {
         Ok(()) | Err(IpcError::HostGone) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("unicorn-worker: {e}");
+            eprintln!("sweepersim-unicorn-worker: {e}");
             ExitCode::from(3)
         }
     }

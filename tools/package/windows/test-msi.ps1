@@ -25,7 +25,7 @@ function Invoke-Installer([string]$Action, [string]$Path, [string]$Step, [int]$E
     if ($p.ExitCode -ne $Expected) { throw "Unexpected Windows Installer result. See $logs\$Step.log" }
 }
 Test-EmptyProfile
-if (Get-Process -Name SweeperSim,unicorn-worker -ErrorAction SilentlyContinue) { throw 'Close SweeperSim and the worker before testing.' }
+if (Get-Process -Name SweeperSim,sweepersim-unicorn-worker -ErrorAction SilentlyContinue) { throw 'Close SweeperSim and the worker before testing.' }
 $Msi = Get-TestPackage $Msi
 if ($PreviousMsi) { $PreviousMsi = Get-TestPackage $PreviousMsi }
 $null = [IO.Directory]::CreateDirectory($logs)
@@ -44,7 +44,7 @@ try {
             throw 'Windows Installer did not report the expected downgrade block'
         }
     }
-    foreach ($file in 'SweeperSim.exe','sweepersim_engine.dll','unicorn-worker.exe','worker\unicorn.dll',
+    foreach ($file in 'SweeperSim.exe','sweepersim_engine.dll','sweepersim-unicorn-worker.exe','worker\unicorn.dll',
         'worker\timer.dll','naui-winappsdk.manifest','sweepersim_fw_s50.dll', 'scenes\default\house.json', 'scenes\default\house.mesh', 'scenes\default\house.view', 'scenes\default\surfaces.xml', 'scenes\default\furniture.xml', 'robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Viewer\telemetry-view.js') {
         if (!(Test-Path -LiteralPath "$appDir\$file")) { throw "Missing $file" }
     }

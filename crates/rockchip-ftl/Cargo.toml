@@ -1,9 +1,0 @@
-[package]
-name = "rockchip-ftl"
-version = "0.1.0"
-edition = "2021"
-publish = false
-license = "Apache-2.0"
-description = "Raw NAND images with Rockchip's flash translation layer, as the RK3308 reads them"
-
-[dependencies]

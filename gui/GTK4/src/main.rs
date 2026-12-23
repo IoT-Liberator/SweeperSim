@@ -18,7 +18,7 @@ use std::{
     rc::Rc,
     time::Instant,
 };
-use sweepersim_desktop::{
+use sweepersim_gui_shared::{
     model::{self, MAX_ID, ROBOTS},
     Session, Settings, CHANNELS, HZ,
 };
@@ -64,7 +64,7 @@ impl State {
             version: 0,
             geometry: vec![],
             preview: Default::default(),
-            step: sweepersim_desktop::desktop::STEPS[3],
+            step: sweepersim_gui_shared::desktop::STEPS[3],
             cursor: u64::MAX,
             plot_span: 5 * HZ as u64,
             review: u64::MAX,

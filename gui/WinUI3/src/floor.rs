@@ -2,7 +2,7 @@
 use super::*;
 use naui_core::Bitmap;
 use std::f64::consts::{FRAC_PI_2, TAU};
-use sweepersim_desktop::{
+use sweepersim_gui_shared::{
     desktop::{Floor, Projection},
     diagrams::{self, Ink, Surface, P},
     model,

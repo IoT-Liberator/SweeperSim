@@ -317,7 +317,9 @@ impl Ui {
                 detail.set_label(&secondary);
                 detail.set_tooltip_text(Some(&secondary));
             }
-            twin.set_content_height(sweepersim_desktop::diagrams::twin_height(&e.geometry) as i32);
+            twin.set_content_height(
+                sweepersim_gui_shared::diagrams::twin_height(&e.geometry) as i32
+            );
             twin.update_property(&[gtk::accessible::Property::Label(&e.sensor_summary())]);
             joints.set_label(&e.report(0, s.cursor));
             title.set_label(&format!(
@@ -717,7 +719,10 @@ fn telemetry_card(
         .build();
     pad(&grid, 6);
     let mut values = Vec::new();
-    for (i, key) in sweepersim_desktop::dashboard::TILES.into_iter().enumerate() {
+    for (i, key) in sweepersim_gui_shared::dashboard::TILES
+        .into_iter()
+        .enumerate()
+    {
         let cell = bx(V, 0);
         cell.add_css_class("tile");
         let value = label("—", "monospace");
@@ -1120,7 +1125,7 @@ fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Analyzer {
         state,
         &["1 ms", "5 ms", "20 ms", "100 ms", "1 s", "10 s"],
         2,
-        |s, i| s.span = sweepersim_desktop::dashboard::SPANS[i as usize],
+        |s, i| s.span = sweepersim_gui_shared::dashboard::SPANS[i as usize],
     ));
     logic.append(&horizontal(&logic_header));
 

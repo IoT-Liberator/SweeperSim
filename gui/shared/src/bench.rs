@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Typed bench events to sim-core's view-bench.h. The handle owns the sweep,
+//! Typed bench events to sweepersim-engine's view-bench.h. The handle owns the sweep,
 //! preview state and last paired drive tick for one session.
 use crate::{assets, stream::Beam, Live, Ray, Result};
 use serde_json::Value;
