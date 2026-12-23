@@ -25,7 +25,7 @@ impl Bench {
         self.motion.as_mut().unwrap().command = [v, w];
     }
 
-    /// Attach a V6 floor plan to the current chassis frame, also when the
+    /// Attach a floor plan to the current chassis frame, also when the
     /// robot has already driven on the empty plane: the scene's `at` is
     /// where the robot stands now. Starts motion when there is none.
     /// `ground` is the geometry the scene names beside the grid.

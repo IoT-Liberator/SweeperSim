@@ -3,6 +3,7 @@
 # Source before calling Cargo by hand: everything it writes stays in the checkout.
 here=$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)
 export TMPDIR="$here/.work/tmp"
+mkdir -p "$TMPDIR"
 export CARGO_HOME="$here/.work/cargo"
 export CARGO_TARGET_DIR="$here/target"
 # Your own MCU image, for the builds and tests that take one.

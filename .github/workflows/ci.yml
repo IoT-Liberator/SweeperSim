@@ -62,6 +62,7 @@ jobs:
           cargo build --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
           cargo test --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
           cargo build --release --locked -p native-firmware-example
+      # The MCP tests load the example libraries beside the binary.
       - name: Rust workspace
         run: cargo test --release --locked --workspace
       # Ignored by default because they need the example libraries built above.
@@ -87,15 +88,10 @@ jobs:
           declared=$(git log --format='%(trailers:key=Recordings-change,valueonly)' "$base"..HEAD)
           if [ "$status" = 1 ] && [ -n "$declared" ]; then echo "Declared: $declared"; status=0; fi
           exit "$status"
-      # The MCP tests load the libraries beside the binary.
-      - name: MCP server
-        shell: bash
-        run: |
-          cargo test --release --locked -p sim-core --features mcp --test mcp --test mcp_bench --test mcp_dream --test mcp_faults --test mcp_world --test sil_interface
       - name: Sweep demo firmware
         shell: bash
         run: |
-          cargo build --release --locked -p sim-core --bin sweepersim --features mcp
+          cargo build --release --locked -p sim-core --bin sweepersim
           cargo build --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target
           cargo test --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
       - name: Portable desktop checks

@@ -57,7 +57,7 @@ Build the simulator, the emulator (macOS paths shown) and the MCU library, and
 copy `Image` into the repository root:
 
 ```sh
-cargo build --release -p sim-core --bin sweepersim --features mcp
+cargo build --release -p sim-core --bin sweepersim
 tools/unicorn/build.sh
 cargo build --release -p unicorn-worker
 cargo build --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50

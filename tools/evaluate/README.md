@@ -3,7 +3,8 @@
 Scripts that run the emulated S50 many times and score the map and the pose its
 vendor software builds. They need your own firmware and Linux images
 (`SWEEPERSIM_FIRMWARE`), Python 3 and a release build of `sweepersim-bench` with
-`tools/unicorn/build.sh` done. A run is 15 virtual minutes; results go to
+`tools/unicorn/build.sh` done. They run on macOS only. The Linux directory is
+`SWEEPERSIM_LINUX_DIR`, by default two levels above the firmware image. A run is 15 virtual minutes; results go to
 `target/validate/` (`SWEEPERSIM_RUN_ROOT`).
 
 | Script | What it does |

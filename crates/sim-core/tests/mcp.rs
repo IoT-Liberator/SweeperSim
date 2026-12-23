@@ -1,7 +1,4 @@
-#![cfg(all(
-    feature = "mcp",
-    any(target_os = "macos", target_os = "linux", windows)
-))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 //! Start one local stdio process at a time. Use only the companion demo libraries.
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};

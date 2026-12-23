@@ -7,7 +7,7 @@ use super::*;
 /// in the emulation, and at N = 1 it is starved: in a 900 s cleaning run the
 /// believed position was metres off within a minute of driving and the
 /// firmware gave up, while at N = 4 it stayed within about 0.2 m for the whole
-/// run. Measured 2026-12-21, one run per value. The real R16 has four
+/// run (one run measured per value). The real R16 has four
 /// Cortex-A7 cores at 1.2 GHz; the AP is still 99-100 % busy at N = 4 in
 /// navigation, so 4 is "enough not to lose the map", not a measured demand.
 /// `--ap-speed 1` is the original timebase and reproduces the runs made

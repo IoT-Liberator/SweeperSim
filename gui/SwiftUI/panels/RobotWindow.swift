@@ -2,46 +2,8 @@
 import AppKit
 import SwiftUI
 
-// SweeperSim main window: the shell (title, toolbar, inspector, status bar) and
-// the Simulation, MCU Focus and Mechanics screens.
-//
-// DATA GAPS and delivered channels. The inspector uses "no signal" without
-// a run or reading and "not modelled" for an absent input during a run.
-// Unavailable controls are disabled with a tooltip. The remaining proposals
-// follow the existing POSE, CORE and MCU_EVENTS output formats.
-//
-//  1. Commands: `step <ticks>`, `reset`, `speed <factor>` on the control
-//     channel. Until then Step and Reset are disabled and the speed menu
-//     offers 1× only.
-//  2. MCU clock: `tick=<u64>` (72 MHz) in the CORE line, for the status bar and
-//     the MCU Focus chip.
-//  3. (Delivered.) Robot sensors and actuators via sweepersim_native_robot_live_v1,
-//     sampled at 30 Hz by the inspector. Dock IR requires an equipped scene
-//     and robot. SIL has digital cliff bits and no wall input. Gaps are
-//     labelled "not modelled" when the corresponding model is absent.
-//  4. Contacts: `CONTACT t=<s> x=<m> y=<m> side=<front-left|…>` per event, for
-//     the scene marker, its label and the analyzer marker. Cleaned zones:
-//     `ZONE id=<n> state=<cleaning|done> poly=<x,y;…>` or a cell mask.
-//  5. (Delivered.) Linux-domain analyzer channels: `LINUX_EVENTS
-//     [[tick,channel,a,b],…]` after `trace on`, on the MCU's tick clock:
-//     10 UART0 TX byte, 11 UART0 RX byte, 12 scanner UART burst (`a` first
-//     byte, `b` count).
-//  6. (Delivered.) The buttons channel (A·B·C): the existing `MCU_EVENTS`
-//     channel 8, the button mask as a level change.
-//  8. Rapier and per-element synchronisation: today only one `sync_gap_us`
-//     exists. Wanted: `SYNC rapier=<ok|lag> mcu=<ok|lag> linux=<ok|lag>
-//     gap_us=<n>`; and a physics state (scene name, step count).
-//  9. MCU registers (PC, SP, LR, xPSR, IPSR, PRIMASK, VTOR), TIM2/TIM3 and
-//     EXTI/GPIO counters, and USART2 protocol facts (version response, TLV
-//     count, last request) from the MCU that runs with Linux. The MCU bench
-//     answers with all of them (`LinuxRun.bench`); a robot run does not.
-//
-// Item 7, the robot's own map (SLAM), is delivered: the board prints the OEM
-// application's grid, believed pose and path every 2 s of virtual time as
-// `ROBOT_MAP_STATUS/GRID/POSE/PATH` lines (`RobotMap` in
-// crates/sim-core/src/allwinner_r16/map_publish.rs, asked for with the `robot-map` command);
-// `RobotMapModel` in LinuxPanel.swift reads them. RobotMapLayer.swift draws
-// them in the scene and RobotMapView.swift draws the inset and comparison.
+// The main window: title, toolbar, inspector and status bar around the
+// Simulation, MCU Focus and Mechanics screens.
 
 struct RobotWindow: View {
   @ObservedObject var ui: RobotUI

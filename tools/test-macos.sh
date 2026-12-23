@@ -18,7 +18,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 out="$PWD/target/checks"
-mkdir -p .work/{swift,tmp} "$out"
+mkdir -p .work/swift "$out"
 # Every drawing: all of mechanics/ but the screen.
 drawings=()
 for file in gui/SwiftUI/mechanics/*.swift; do

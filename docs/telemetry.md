@@ -163,7 +163,7 @@ does not mean the simulation succeeded.
 
 ```sh
 python3 -B tools/telemetry/test_telemetry.py
-node --test tools/telemetry/test_telemetry_view.js
+node --test tools/telemetry/test_telemetry_view.js   # Node.js 20 or later
 node tools/telemetry/test_telemetry_view.js --fixture synthetic.tlm
 ```
 

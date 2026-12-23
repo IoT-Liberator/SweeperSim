@@ -1,4 +1,4 @@
-#![cfg(all(feature = "mcp", any(target_os = "macos", target_os = "linux")))]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 //! The firmware interface of software in the loop: a direct-AP robot given by
 //! file, the processor link and its faults, and recording and replay.
 

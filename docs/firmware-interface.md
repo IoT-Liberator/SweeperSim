@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sweepersim_sil_v2_destroy(ctx: *mut c_void) {
 
 (A real MCU also stops when the last command is too old.) Build it with
 `cargo build --release` inside a workspace directory. Build the server with
-`cargo build --release -p sim-core --bin sweepersim --features mcp` and start it
+`cargo build --release -p sim-core --bin sweepersim` and start it
 with `sweepersim mcp --robot roborock_s50 --workspace DIR --allow-code`. Then
 call `firmware_register {"id":"mine","kind":"sil_library",
 "path":"target/release/libmy_firmware.dylib"}` (`.so` on Linux, `.dll` without
@@ -297,7 +297,7 @@ board):
 | `main_brush`, `side_brush` | −1..1, acts in steps of 0.001 | `mcu` |
 | `fan` | 0..1, acts in steps of 0.001 | `mcu` |
 | `scanner` | 0..1 | `ap`. **A v2 AP, or one with the I/O extension, must drive it or the lidar stands still** (about 300 rpm at 0.70, turns above 0.25, takes a second or two to spin up; the motor figures are estimates). A plain v1 AP leaves it spinning |
-| `flags` 1, `charge_current_a` | 0..8 A | `mcu`: close the charge gate and set the charger |
+| `flags` 1, `charge_current_a` | 0..8 A | `mcu`: close the charge gate and set the charger. The charger stops if not programmed for 175 s; the simulator programs it while the flag is set |
 | `led[4]` | 0..1 | recorded only |
 
 ## Strict sessions

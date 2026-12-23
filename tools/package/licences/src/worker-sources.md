@@ -6,10 +6,13 @@ source archive (.work/unicorn), the patch, the shims and the build scripts
 (tools/unicorn) and, in dependencies, any crates from crates.io that the worker
 is built from on this platform.
 
+The files in dependencies are there to read: Cargo downloads those crates again
+when you build.
+
 You need stable Rust and CMake. From the top of this tree:
 
 On macOS (Apple silicon, with the Xcode command line tools) and Linux (x86_64,
-with GCC, Ninja and patch):
+with GCC, Ninja and patch, in a path without spaces or colons):
 
     bash tools/unicorn/build.sh
     cargo build --release -p unicorn-worker

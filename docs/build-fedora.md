@@ -11,7 +11,7 @@ sudo dnf install gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel \
   tar gzip curl openssl-devel
 ```
 
-Use a graphical Fedora session, or Fedora under WSL2 with WSLg. Keep the checkout on a Linux filesystem. The first build downloads Cargo crates and the Unicorn 2.1.4 source.
+Use a graphical Fedora session, or Fedora under WSL2 with WSLg. Keep the checkout on a Linux filesystem, in a path without spaces or colons: Unicorn's configure step stops otherwise. The first build downloads Cargo crates and the Unicorn 2.1.4 source.
 
 ## Build
 
@@ -50,7 +50,7 @@ The bundle uses the GNOME Platform 51 runtime from Flathub. It has Wayland or X1
 
 ### AppImage
 
-Set `APPIMAGETOOL` to an appimagetool binary and `APPIMAGE_RUNTIME` to a type 2 runtime file. The image needs a glibc at least as new as the build machine's.
+Set `APPIMAGETOOL` to an appimagetool binary and `APPIMAGE_RUNTIME` to a type 2 runtime file. The image needs a glibc at least as new as the build machine's. It also needs the `file` package. CI takes both tools from the AppImage project; [`package.yml`](../.github/workflows/package.yml) has their addresses and checksums.
 
 ```sh
 bash tools/build-appimage.sh

@@ -13,9 +13,9 @@ Over MCP this page is resource `sweepersim://guide`.
 ## Start the server (the owner's part)
 
 ```sh
-cargo build --locked --offline --release -p sim-core --bin sweepersim --features mcp
-cargo build --locked --offline --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
-cargo build --locked --offline --release -p native-firmware-example
+cargo build --locked --release -p sim-core --bin sweepersim
+cargo build --locked --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
+cargo build --locked --release -p native-firmware-example
 target/release/sweepersim mcp --robot roborock_s50 --workspace /path/to/firmware-project --allow-code
 ```
 
@@ -351,7 +351,7 @@ standard input ends the server and its session.
 ## Tests
 
 ```sh
-cargo test --locked --offline --release -p sim-core --features mcp --test mcp --test mcp_bench --test mcp_dream --test mcp_faults --test mcp_world --test sil_interface
+cargo test --locked --release -p sim-core --test mcp --test mcp_bench --test mcp_firmware_job --test mcp_faults --test mcp_world --test sil_interface
 ```
 
 Build the demo libraries above first, into the same target directory.

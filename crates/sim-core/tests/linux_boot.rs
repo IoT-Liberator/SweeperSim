@@ -8,12 +8,9 @@
 //! SWEEPERSIM_LINUX_KERNEL=Image         # or zImage, from build-kernel.sh
 //! SWEEPERSIM_MCU_NODE=libsweepersim_fw_s50.dylib
 //! SWEEPERSIM_UNICORN_DIR=.work/unicorn/macos      # Unicorn and shims
-//! cargo test --release -p sim-core --features mcp --test linux_boot -- --ignored --nocapture
+//! cargo test --release -p sim-core --test linux_boot -- --ignored --nocapture
 //! ```
-#![cfg(all(
-    feature = "mcp",
-    any(target_os = "macos", target_os = "linux", windows)
-))]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};

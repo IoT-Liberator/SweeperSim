@@ -43,12 +43,12 @@ fn parse_options() -> Result<Option<Options>, String> {
                 println!(
                     "sweepersim-bench [--live] [--firmware FILE] [--robot ID|FILE] [--sram 48|64] [--imu] [--ticks N] [--trace]\n\
                     --robot ID|FILE: robot model, also SWEEPERSIM_ROBOT (the option wins). Default: the built-in Roborock S50. {}\n\
-                    --live: state, step N, version, drive MPS RAD_S, lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH] [surface=PATH], lds-bumper MS, bin in|out, quit. Bosch is enabled.\n\
+                    --live: state, step N, version, drive MPS RAD_S, lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH] [surface=PATH], lds-bumper MS, bin in|out, quit. The BMI160 IMU is modelled.\n\
                     lds-bumper MS: assert PD0 (spring-suspended LDS top-turret contact, active-low) for MS virtual ms; firmware emits TLV 0x25.\n\
                     --live --firmware -: stdin starts with a u32 LE length and the firmware bytes.\n\
                     --live --external: use rx HEX for AP bytes instead of the synthetic controller.\n\
                     64 KiB: boot and request MCU version, optionally exercise SPI2 via PA15.\n\
-                    48 KiB: negative control, expects OEM RAM Test Failure.\n\
+                    48 KiB: negative control, the vendor firmware's RAM test must fail.\n\
                     FILE defaults to SWEEPERSIM_FIRMWARE. No Linux guest or device access.",
                     ROBOT_RULE
                 );

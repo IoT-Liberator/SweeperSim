@@ -48,6 +48,18 @@ An attribute or child element that these three do not define, or one of them giv
 | Roborock S6 Pure | STM32F103VCT6, Allwinner R16 (quad-core Cortex-A7) | draft, see its SDF |
 | Xiaomi Mijia G1, also sold as Mi Robot Vacuum-Mop Essential | AM308S and ESP-WROOM-32D | reported, not confirmed; the SDF says `unknown` |
 
+## S50 brush and fan pins
+
+The names come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
+
+| Part | Drive | Direction (low is positive) | Current sense |
+| --- | --- | --- | --- |
+| Main brush | TIM4 CH2 | PA8 | PC3 |
+| Side brush | TIM4 CH3 | PC12 | PA3 |
+| Fan | TIM5 CH2, on while PE2 is high | | PC0 |
+
+PA11 enables the brush and wheel motor rail. The fan's tachometer is PC9 (TIM8 CH4).
+
 ## S50 MCU pins without a settled meaning
 
 The four panel lamp outputs are PB10 (TIM2 CH3), PB3 (TIM2 CH2), PC7 (TIM8 CH2) and PB11 (TIM2 CH4). The MCU bench reports the share of a period each is commanded high (`panelHighPct`), which is not a light measurement; lamp colour, position and active polarity are unverified. PC8 is an output that has been observed high and PE13 a floating input; what they connect to is unknown.

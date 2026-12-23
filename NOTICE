@@ -25,8 +25,9 @@ under the MIT License or the Apache License 2.0, at your option.
 crates/virt-worker (virtualised guests, a separate program) is licensed under
 the Apache License 2.0; it contains no Unicorn and no GPL code.
 
-crates/unicorn-worker, the shims it loads (tools/unicorn/shims/) and the script that
-builds them with Unicorn on macOS and Linux (tools/unicorn/build.sh) are licensed under
+crates/unicorn-worker, the shims it loads (tools/unicorn/shims/), the patch to
+Unicorn (tools/unicorn/speed.patch) and the script that builds them on macOS and
+Linux (tools/unicorn/build.sh) are licensed under
 the GNU General Public License, version 2 only (GPL-2.0-only). The licence
 text is in crates/unicorn-worker/LICENSE.
 

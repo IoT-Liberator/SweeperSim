@@ -21,19 +21,23 @@ On a Mac (macOS 26 or later) install what the [README](README.md#quick-start) li
 | `tools/build-linux.sh` | Builds the GTK4 app and what it runs | Fedora packages in [the Fedora guide](docs/build-fedora.md) |
 | `tools/build-windows.ps1` | Builds the WinUI 3 app and what it runs; `-Package` makes the MSI | [the Windows guide](docs/build-windows.md) |
 | `tools/unicorn/build.sh`, `build.ps1` | Builds the patched Unicorn and the worker's shims (the app builds call them) | CMake |
+| `tools/evaluate/` | [Scores the vendor's map](tools/evaluate/README.md) over many emulated S50 runs (macOS) | Your own images, Python 3 |
 | `same-runs` | Compares what two builds record on the reference runs ([below](#same-recordings-before-and-after)) | Two release builds |
 
 The tests that need no image, as CI runs them:
 
 ```sh
 source ./env.sh
+# The MCP tests of the workspace load these example libraries.
+cargo build --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
+cargo build --release --locked -p native-firmware-example
 cargo test --release --locked --workspace
 cargo test --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
 ```
 
 Two physics fixture tests (the committed duty trace and the IMU sequence) were recorded with the release profile and are skipped in debug builds. The ignored tests need images that you dumped from your own robot, or a built Unicorn. They are never in the repository, and CI cannot supply them. In a pull request, say which tests you ran and which you could not.
 
-`cargo fmt --manifest-path firmware/Cargo.toml --all --check` checks the firmware examples; CI requires it. After a dependency change, run `python3 tools/third-party-notices.py`.
+CI checks the formatting of the firmware examples, the sweep demo, the app crates and several workspace crates; the `format` job in [`ci.yml`](.github/workflows/ci.yml) has the commands. After a dependency change, run `python3 tools/third-party-notices.py`.
 
 Where tests go in `sim-core`: unit tests are in `<module>/tests.rs`, declared `#[cfg(test)] mod tests;` (a block under 100 lines may stay at the end of its module).
 Firmware benches are `<module>/firmware_tests*`, never in a product file.

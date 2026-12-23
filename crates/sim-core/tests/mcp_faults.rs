@@ -1,4 +1,4 @@
-#![cfg(all(feature = "mcp", any(target_os = "macos", target_os = "linux")))]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 //! The board view, faults and world changes through MCP, on software in the
 //! loop and on a board with native processor nodes, and who may read back an
 //! emulated processor. Build the firmware artifacts first (docs/mcp.md).

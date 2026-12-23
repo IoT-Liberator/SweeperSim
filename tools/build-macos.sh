@@ -51,10 +51,10 @@ if [ -n "$work" ]; then
   if [ "${CARGO_NET_OFFLINE:-}" = true ]; then cargo_args+=(--offline); fi
   export CARGO_TARGET_DIR="${work_target:-$CARGO_TARGET_DIR}"
   export CARGO_HOME="$work/.work/cargo" TMPDIR="$work/.work/tmp"
+  mkdir -p "$TMPDIR"
   unicorn="$work/.work/unicorn/macos"
 else
   unicorn="$PWD/.work/unicorn/macos"
-  mkdir -p .work/{cargo,tmp}
 fi
 cargo build "${cargo_args[@]}" -p sim-core --bin sweepersim-bench --lib
 # Trusted public examples. SIL libraries and board nodes are separate interfaces.

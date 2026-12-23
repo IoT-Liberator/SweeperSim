@@ -21,9 +21,9 @@ STM32 build. There is no flash, OTA or hardware access here.
 From the repository root. Both builds use the same target directory. The
 firmware workspace has no third-party dependencies.
 
-    cargo build --release --offline --locked -p sim-core --lib --bin sweepersim
-    cargo build --release --offline --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
-    cargo test --release --offline --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
+    cargo build --release --locked -p sim-core --lib --bin sweepersim
+    cargo build --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
+    cargo test --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
     target/release/verify-sweepersim-fw
 
 The verifier (`verify-sweepersim-fw.exe` on Windows) loads the libraries from
@@ -47,7 +47,7 @@ To build it with the board I/O extension (it then drives the scanner and charges
 when seated, but does not look for the station), use a target directory of its
 own, because the file name is the same:
 
-    cargo build --release --offline --locked --manifest-path firmware/Cargo.toml --target-dir target/board-io -p sweepersim-fw-s50 --features board-io
+    cargo build --release --locked --manifest-path firmware/Cargo.toml --target-dir target/board-io -p sweepersim-fw-s50 --features board-io
 
 [`examples/dock-firmware`](../examples/dock-firmware/src/lib.rs) does find the
 station.
@@ -57,7 +57,7 @@ station.
 A single process with a binary protocol on stdin and stdout. It can be built
 static, for a Linux kernel with no distribution, shell or dynamic loader:
 
-    cargo build --release --offline --locked --manifest-path firmware/Cargo.toml --target-dir target --target armv7-unknown-linux-musleabihf -p sweepersim-fw-s50 --bin sweepersim-controller-s50
+    cargo build --release --locked --manifest-path firmware/Cargo.toml --target-dir target --target armv7-unknown-linux-musleabihf -p sweepersim-fw-s50 --bin sweepersim-controller-s50
 
 This needs that target's standard library and a linker. Check the result with
 `readelf -l` and `readelf -d`: no interpreter and no `NEEDED` entries. It runs
@@ -125,11 +125,11 @@ and after 400 ms raises PG13 to ask the MCU to idle.
 Build both and run them without a boot directory, kernel or worker (on Linux
 `.so`; on Windows without the `lib` prefix, `.dll`):
 
-    cargo build --release --offline --locked -p sim-core --bin sweepersim
-    cargo build --release --offline --locked --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-node-s50-ap -p sweepersim-fw-s50
+    cargo build --release --locked -p sim-core --bin sweepersim
+    cargo build --release --locked --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-node-s50-ap -p sweepersim-fw-s50
     target/release/sweepersim run --robot roborock_s50 --scene examples/native-firmware/scenes/room.json --ap-node target/release/libsweepersim_node_s50_ap.dylib --mcu-node target/release/libsweepersim_fw_s50.dylib --for 1250ms --sync serial --trace --output demo.ndjson
-    cargo test --release --offline --locked -p sim-core --test processor_nodes -- --include-ignored --test-threads=1
-    cargo test --release --offline --locked --manifest-path firmware/Cargo.toml -p sweepersim-fw-s50 --lib node::tests
+    cargo test --release --locked -p sim-core --test processor_nodes -- --include-ignored --test-threads=1
+    cargo test --release --locked --manifest-path firmware/Cargo.toml -p sweepersim-fw-s50 --lib node::tests
 
 The integration test also runs a small Thumb echo image in the emulated F103;
 `SWEEPERSIM_NODE_EXAMPLE_DIR` points it at the two libraries.

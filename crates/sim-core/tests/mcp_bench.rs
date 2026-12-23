@@ -1,4 +1,4 @@
-#![cfg(all(feature = "mcp", any(target_os = "macos", target_os = "linux")))]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 //! Every tool of `sweepersim mcp` through the protocol, its limits, crash
 //! containment and determinism. Build the public firmware artifacts into the
 //! same target directory first (docs/mcp.md, Tests).

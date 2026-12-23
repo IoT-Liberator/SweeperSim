@@ -29,6 +29,11 @@
 
 ## Quick start
 
+```sh
+git clone https://github.com/IoT-Liberator/SweeperSim.git
+cd SweeperSim
+```
+
 The demo uses the default house in [`scenes/default`](scenes/default/) and the example controllers in [`firmware/`](firmware/). It needs no image from any robot. The first build downloads Rust crates and the Unicorn source archive and takes several minutes.
 
 ### macOS (Apple silicon, macOS 26 or later)
@@ -54,7 +59,7 @@ target/release/sweepersim run --scene scenes/default/house.json \
   --for 20s --press-start-at 200ms --pace max --output demo.ndjson
 ```
 
-The last line of `demo.ndjson` is the run's summary.
+The last line of `demo.ndjson` is the run's summary. The same run works on Linux with `libsweepersim_fw_s50.so` and on Windows with `target\release\sweepersim.exe` and `sweepersim_fw_s50.dll`.
 
 ### Windows x64
 
@@ -67,6 +72,17 @@ Follow [Build on Fedora](docs/build-fedora.md). The [user guide](docs/user-guide
 ## Use your own firmware
 
 Dump images only from a device you own, and keep them outside the checkout. None are included, and none may be added. The [user guide](docs/user-guide.md#use-your-own-firmware-and-images) says how to give the apps your STM32 image, a prepared Linux directory or your own controller library.
+
+To write a controller, start from one of these:
+
+| Start from | For |
+| --- | --- |
+| [`examples/sweep`](examples/sweep/) | A complete cleaning robot on interface version 2, with tests |
+| [`examples/v2-firmware`](examples/v2-firmware/src/lib.rs) | The smallest version 2 library for both processors |
+| [`examples/native-firmware`](examples/native-firmware/) | Version 1: wall following with the lidar |
+| [`examples/dock-firmware`](examples/dock-firmware/src/lib.rs) | Finding the station and charging |
+| [`firmware/`](firmware/README.md) | S50 controllers for the processor slots and for a real Linux |
+| `firmware_template` in [MCP](docs/mcp.md) | A new crate of your own, written for you |
 
 ## Supported robots
 
@@ -92,7 +108,7 @@ The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with liba
 | Boot your own Linux | [Linux boot](docs/linux-boot.md) |
 | Describe a house or a robot | [Scene format](docs/scene-format.md), [physics models](docs/physics-models.md), [robots](robots/README.md) |
 | Read recordings | [Telemetry](docs/telemetry.md) |
-| Change the code | [Contributing](CONTRIBUTING.md), [module map](docs/architecture.md), [design](docs/design.md), [interface guidelines](docs/interface-guidelines.md) |
+| Change the code | [Contributing](CONTRIBUTING.md), [module map](docs/architecture.md), [planned design](docs/design.md), [interface guidelines](docs/interface-guidelines.md) |
 
 ## Licensing
 

@@ -18,6 +18,9 @@ Run from the checkout in PowerShell:
 .\tools\build-windows.ps1 -Run
 ```
 
+If Windows refuses to run local scripts, start it as
+`powershell -ExecutionPolicy Bypass -File .\tools\build-windows.ps1 -Run`.
+
 | Switch | Effect |
 | --- | --- |
 | `-Run` | Start the app after the build |

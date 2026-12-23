@@ -42,6 +42,3 @@ native-firmware-example = { path = "../../examples/native-firmware" }
 [[bin]]
 name = "slam-replay"
 path = "src/bin/slam-replay.rs"
-
-[features]
-mcp = []

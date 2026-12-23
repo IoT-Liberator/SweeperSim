@@ -1,4 +1,4 @@
-#![cfg(all(feature = "mcp", any(target_os = "macos", target_os = "linux")))]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 //! World authoring and reading, assertions, map error in metres, parallel
 //! batches, the version 2 template, docking figures and the rejection of
 //! arguments nothing uses. Build the public firmware artifacts into the same

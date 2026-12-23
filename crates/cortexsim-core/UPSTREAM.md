@@ -25,5 +25,5 @@ behaviour, not documented by the chip vendor. Carry it over until upstream has
 it.
 
 ```sh
-cargo test --offline --locked --release -p cortexsim-core --lib
+cargo test --locked --release -p cortexsim-core --lib
 ```

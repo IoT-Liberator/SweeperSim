@@ -13,7 +13,7 @@ mkdir "$out/maps"
 cd "$project"
 SWEEPERSIM_FIRMWARE=$( . ./env.sh >/dev/null 2>&1; printf %s "$SWEEPERSIM_FIRMWARE" )
 SWEEPERSIM_SCENE=$( . ./env.sh >/dev/null 2>&1; printf %s "$SWEEPERSIM_SCENE" )
-root=$(dirname "$(dirname "$SWEEPERSIM_FIRMWARE")")
+root=${SWEEPERSIM_LINUX_DIR:-$(dirname "$(dirname "$SWEEPERSIM_FIRMWARE")")}
 export SWEEPERSIM_MAP_DUMP="$out/maps" SWEEPERSIM_MAP_EVERY=30
 printf '%s\n' "$SWEEPERSIM_SCENE" > "$out/scene.path"
 printf 'SWEEPERSIM_MAP_DUMP=%q SWEEPERSIM_MAP_EVERY=30 ' "$SWEEPERSIM_MAP_DUMP" > "$out/command.sh"

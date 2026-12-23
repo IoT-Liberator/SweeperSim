@@ -16,7 +16,7 @@ You need a Rust toolchain and what the simulator itself needs to build (see the
 takes several minutes). In the root of the clone:
 
 ```sh
-cargo build --release -p sim-core --bin sweepersim --features mcp
+cargo build --release -p sim-core --bin sweepersim
 cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
 target/release/sweep-client quickstart
 ```

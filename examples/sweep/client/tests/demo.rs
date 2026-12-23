@@ -4,7 +4,7 @@
 //! ignored by a plain `cargo test`:
 //!
 //! ```sh
-//! cargo build --release -p sim-core --bin sweepersim --features mcp
+//! cargo build --release -p sim-core --bin sweepersim
 //! cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
 //! cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target -- --ignored
 //! ```

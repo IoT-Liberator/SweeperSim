@@ -74,6 +74,7 @@ if [ "$(uname -s)" = Darwin ]; then
   timer -C link-arg="$out/libunicorn.2.dylib" -C link-arg="-Wl,-rpath,@loader_path" -o "$out/timer.dylib"
   compile_shim "$out/src" "$out/build" aarch64 clang -dynamiclib "${link[@]}" -o "$out/dispatch.dylib"
 else
+  case $PWD in *[\ :]*) echo "Unicorn cannot be configured in a path with spaces or colons: $PWD" >&2; exit 1 ;; esac
   out=$work/linux
   key=$(cat "$here/speed.patch" "$here/build.sh" | sha256sum | cut -c1-16)
   base=$work/linux-$key

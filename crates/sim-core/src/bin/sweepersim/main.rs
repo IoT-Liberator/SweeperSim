@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `sweepersim`: the headless command line of the simulator.
 //!
-//! CLI runs and the optional local stdio demo both use EngineHost and the
+//! CLI runs and the MCP server over local stdio both use EngineHost and the
 //! Session contract. The `test` subcommand remains reserved.
 //!
 //! Exit codes: 0 success, 1 the run ended before its deadline (wall limit,
 //! stop), 2 configuration error, 3 run failure (backend failure, lost
-//! output). The proposal's 4 (nondeterminism) and 5 (firmware build) are
-//! reserved for `test`.
+//! output); 4 (nondeterminism) and 5 (firmware build) are reserved for `test`.
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod options;
@@ -15,7 +14,7 @@ mod options;
 mod run;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod replay;
-#[cfg(all(feature = "mcp", any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod mcp;
 
 use std::process::ExitCode;
@@ -86,7 +85,7 @@ sweepersim replay RECORDING --navigation-library FILE [--mcu-library FILE] [--js
 sweepersim capabilities [--json]
   What each backend's adapter supports.
 sweepersim mcp --robot roborock_s50|FILE.sdf [--robot FILE.sdf]... [--workspace DIR [--allow-code]] [--navigation-library FILE --mcu-library FILE]
-  Firmware test bench for MCP clients over local stdio (--features mcp), see docs/mcp.md.
+  Firmware test bench for MCP clients over local stdio, see docs/mcp.md.
   --workspace DIR names the only directory clients may read and write; --allow-code lets
   them run their own builds from it, with the owner's rights. --unicorn-library, --shim-dir,
   --unicorn-worker enable emulated Linux; --hang-timeout-s N bounds a silent firmware.
@@ -161,19 +160,14 @@ fn dispatch(args: &[String]) -> Exit {
         },
         Some("capabilities") => capabilities(&args[1..]),
         Some("replay") => replay::run(&args[1..]),
-        #[cfg(feature = "mcp")]
         Some("mcp") => mcp::serve(&args[1..]),
         // Started by `mcp` only: one session in its own process.
-        #[cfg(feature = "mcp")]
         Some("mcp-worker") => {
             std::process::exit(if mcp::worker::serve() == ExitCode::SUCCESS { 0 } else { 3 })
         }
-        Some(command) if matches!(command, "test" | "mcp") => exit(
+        Some("test") => exit(
             2,
-            format!(
-                "sweepersim {command} is reserved (scenarios with assertions and JUnit output, or the MCP server; \
-                 docs/mcp.md) and not implemented in this build"
-            ),
+            "sweepersim test is reserved (scenarios with assertions and JUnit output) and not implemented in this build",
         ),
         Some("--help" | "-h" | "help") => {
             println!("{USAGE}");
