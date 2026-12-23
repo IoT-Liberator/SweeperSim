@@ -152,7 +152,7 @@ pub struct ImageForm {
     /// `flash`, or `boot_directory` with its optional `kernel`, or `flash_image`.
     pub files: &'static [&'static str],
     /// The sentence to show for a chosen file.
-    pub warning: Option<&'static str>,
+    pub warning: Option<crate::messages::Message<'static>>,
     /// Whether "Map saving" goes with it.
     pub map_saving: bool,
 }

@@ -30,6 +30,9 @@ sweepersim-robots = { path = "../robots" }
 roxmltree = "0.14"
 rapier3d-f64 = "0.36.1"
 
+[build-dependencies]
+sweepersim-strings = { path = "../strings" }
+
 [target.'cfg(windows)'.dependencies]
 libloading = "0.8"
 

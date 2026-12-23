@@ -44,7 +44,7 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(extra_json: *const c_char, out: O
 fn robot(r: &RobotDescriptor) -> Value {
     let processors: Vec<Value> = r.processors.iter()
         .map(|p| json!({"slot": p.slot.0, "role": p.role, "chip": p.chip, "core": p.core, "linux": p.linux,
-            "images": p.images.iter().map(|i| json!({"files": i.files, "warning": i.warning,
+            "images": p.images.iter().map(|i| json!({"files": i.files, "warning": i.warning.as_ref().map(|w| w.text()),
                 "map_saving": i.map_saving})).collect::<Vec<_>>()}))
         .collect();
     let choices: Vec<serde_json::Map<String, Value>> = r.choices.iter().map(|set| {

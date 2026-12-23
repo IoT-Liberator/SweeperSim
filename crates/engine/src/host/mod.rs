@@ -760,7 +760,7 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
             .into_iter()
             .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())
             .collect(),
-        libraries_only: (!crate::robot::emulated(robot)).then(|| crate::robot::BOARD_REFUSAL.into()),
+        libraries_only: (!crate::robot::emulated(robot)).then(crate::robot::board_refusal),
         mcu_bench: crate::robot::bench(robot).is_ok(),
     }
 }

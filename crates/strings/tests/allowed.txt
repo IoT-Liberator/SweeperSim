@@ -1,0 +1,6 @@
+# Literals that may stay in code, one on each line.
+# The chip table's data.
+Cortex-M3
+Cortex-A7
+Cortex-A35
+Allwinner R16

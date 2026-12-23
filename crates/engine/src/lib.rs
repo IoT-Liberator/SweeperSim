@@ -10,6 +10,11 @@ compile_error!("the simulator runs on macOS, Linux and Windows");
 mod abi;
 mod bench;
 mod dock;
+/// The engine's sentences, generated from `gui/strings`.
+#[allow(dead_code)]
+mod messages {
+    include!(concat!(env!("OUT_DIR"), "/messages.rs"));
+}
 // Sessions behind the shared contract.
 pub mod host;
 mod observe;

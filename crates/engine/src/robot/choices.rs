@@ -4,6 +4,7 @@
 //! coupled; a refused set gets one sentence and a code that does not change.
 
 use super::{ProcessorSpec, Robot, Role};
+use crate::messages::{Message, Term};
 use crate::session::ImageForm;
 use std::collections::BTreeMap;
 
@@ -26,7 +27,9 @@ pub struct Refusal {
 }
 
 /// Why a robot whose board has no wiring here takes firmware libraries only.
-pub(crate) const BOARD_REFUSAL: &str = "This robot's board cannot be emulated: it runs firmware libraries only.";
+pub(crate) fn board_refusal() -> String {
+    Message::ProcessorBoardNotEmulated.text()
+}
 
 /// What is known of a chip: the one table that names chips.
 struct Chip {
@@ -39,11 +42,7 @@ struct Chip {
 const MCU_IMAGES: &[ImageForm] = &[ImageForm { files: &["flash"], warning: None, map_saving: false }];
 const R16_IMAGES: &[ImageForm] = &[
     ImageForm { files: &["boot_directory", "kernel"], warning: None, map_saving: true },
-    ImageForm {
-        files: &["flash_image"],
-        warning: Some("The robot probably changes this file. Keep a backup of the original image."),
-        map_saving: false,
-    },
+    ImageForm { files: &["flash_image"], warning: Some(Message::ImageChanges), map_saving: false },
 ];
 
 fn known(chip: &str) -> Option<Chip> {
@@ -75,7 +74,7 @@ pub(crate) fn runs_linux(processor: &ProcessorSpec) -> Option<bool> {
 pub(crate) fn bench(robot: &Robot) -> Result<(), Refusal> {
     let motion = slots(&robot.processors).into_iter().find(|p| p.role == Role::Motion);
     let Some(motion) = motion.filter(|_| board_wired(robot)) else {
-        return refuse("board_not_emulated", BOARD_REFUSAL);
+        return refuse("board_not_emulated", board_refusal());
     };
     can_emulate(motion)
 }
@@ -84,11 +83,9 @@ fn can_emulate(processor: &ProcessorSpec) -> Result<(), Refusal> {
     if !image_forms(&processor.chip).is_empty() {
         return Ok(());
     }
-    let chip = &processor.chip;
-    refuse(
-        "chip_not_emulated",
-        sentence(format!("{} cannot be emulated here (chip {chip}): give it a processor library.", the(processor))),
-    )
+    let processor_name = sentence(the(processor));
+    let message = Message::ProcessorChipNotEmulated { processor: &processor_name, chip: &processor.chip };
+    refuse("chip_not_emulated", message.text())
 }
 
 /// Whether any set of this robot's processors runs on an emulated board.
@@ -117,18 +114,23 @@ fn slots(processors: &[ProcessorSpec]) -> Vec<&ProcessorSpec> {
 
 /// What a processor is called: never after its role.
 fn word(processor: &ProcessorSpec) -> Option<&'static str> {
-    runs_linux(processor).map(|linux| if linux { "Linux CPU" } else { "MCU" })
+    runs_linux(processor).map(|linux| if linux { Term::LinuxCpu } else { Term::Mcu }.text())
 }
 
 /// The processor in a sentence.
 fn the(processor: &ProcessorSpec) -> String {
-    word(processor).map_or_else(|| format!("processor {}", processor.name), |word| format!("the {word}"))
+    match word(processor) {
+        Some(word) => Message::ProcessorNamed { processor: word }.text(),
+        None => Message::ProcessorUnnamed { slot: &processor.name }.text(),
+    }
 }
 
 /// The processor with its slot.
 fn with_slot(processor: &ProcessorSpec) -> String {
-    let slot = word(processor).map(|_| format!(" (slot {})", processor.name));
-    the(processor) + &slot.unwrap_or_default()
+    match word(processor) {
+        Some(word) => Message::ProcessorNamedSlot { processor: word, slot: &processor.name }.text(),
+        None => the(processor),
+    }
 }
 
 fn sentence(mut text: String) -> String {
@@ -144,29 +146,26 @@ fn refuse(code: &'static str, detail: impl Into<String>) -> Result<(), Refusal> 
 pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Refusal> {
     let slots = slots(&robot.processors);
     if let Some(name) = filled.keys().find(|name| !slots.iter().any(|p| p.name == **name)) {
-        let detail = if robot.processors.iter().any(|p| p.name == *name) {
-            format!("Nothing runs on processor {name} yet: leave it empty.")
+        let message = if robot.processors.iter().any(|p| p.name == *name) {
+            Message::ProcessorSlotIdle { slot: name }.text()
         } else {
             let names: Vec<_> = slots.iter().map(|p| p.name.as_str()).collect();
-            format!("The robot has no processor {name}. Its processors: {}.", names.join(", "))
+            Message::ProcessorSlotUnknown { slot: name, slots: &names.join(", ") }.text()
         };
-        return refuse("processor_slots", detail);
+        return refuse("processor_slots", message);
     }
     if let Some(missing) = slots.iter().find(|p| !filled.contains_key(p.name.as_str())) {
-        return refuse("processor_missing", format!("Nothing is given for {}.", with_slot(missing)));
+        return refuse("processor_missing", Message::ProcessorMissing { processor: &with_slot(missing) }.text());
     }
     let libraries = filled.values().filter(|k| **k == ImageKind::FirmwareLibrary).count();
     if libraries == filled.len() {
         return Ok(());
     }
     if libraries != 0 {
-        return refuse(
-            "mixed_firmware_library",
-            "Firmware libraries cannot be combined with emulated processors or processor libraries: use them for every processor or for none.",
-        );
+        return refuse("mixed_firmware_library", Message::ProcessorMixedFirmwareLibrary.text());
     }
     if !board_wired(robot) {
-        return refuse("board_not_emulated", BOARD_REFUSAL);
+        return refuse("board_not_emulated", board_refusal());
     }
     for processor in &slots {
         if filled.get(processor.name.as_str()) == Some(&ImageKind::Image) {
@@ -178,15 +177,13 @@ pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Re
     if !mixed || robot.tightly_coupled == Some(false) {
         return Ok(());
     }
-    let pair = slots.iter().map(|p| the(p)).collect::<Vec<_>>().join(" and ");
-    let same = "emulate both or give both a processor library.";
-    refuse(
-        "tightly_coupled",
-        match robot.tightly_coupled {
-            Some(_) => sentence(format!("{pair} of this robot must run the same way, because they are tightly coupled: {same}")),
-            None => format!("It is not known how tightly {pair} of this robot are coupled, so they must run the same way: {same}"),
-        },
-    )
+    // Mixed kinds need two processors.
+    let (first, second) = (the(slots[0]), the(slots[1]));
+    let message = match robot.tightly_coupled {
+        Some(_) => Message::ProcessorCoupled { first: &sentence(first), second: &second }.text(),
+        None => Message::ProcessorCouplingUnknown { first: &first, second: &second }.text(),
+    };
+    refuse("tightly_coupled", message)
 }
 
 /// Every set that [`check`] accepts.

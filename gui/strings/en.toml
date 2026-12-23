@@ -617,7 +617,6 @@ nav_library = { text = "Navigation library", title = "Navigation Library" }
 kernel = "Kernel (optional)"
 kernel_default = "From the boot directory"
 flash = { text = "Flash image", title = "Flash Image" }
-flash_warning = { text = "The robot probably changes this file. Keep a backup of the original image.", comment = "Shown when a flash image is chosen" }
 boot_directory = { text = "Boot directory", title = "Boot Directory" }
 none_selected = "None selected"
 bundled = { args = { name = "str" }, text = "Built in: {name}" }
@@ -678,25 +677,20 @@ preview = { args = { name = "str" }, text = "Soft preview: {name}" }
 [speed]
 awake_reason = { text = "A simulation is running", comment = "Why macOS is kept awake" }
 
-# Messages the engine sends as a code with values. The key after "engine." is the
-# code. The engine's build generates them, so the English is written only here.
+# The engine's sentences. crates/engine generates them at build, so the English
+# is written only here.
 [engine.processor]
-coupled = "This robot's Linux CPU and MCU run together: both emulated or both as libraries."
-no_emulator = { args = { processor = "term", chip = "str" }, text = "The {processor} ({chip}) cannot be emulated yet." }
-no_emulator_unidentified = { args = { processor = "term" }, text = "The {processor} cannot be emulated yet." }
-bench_needs_emulated_mcu = "The MCU bench needs the emulated MCU."
+named = { args = { processor = "str" }, text = "the {processor}", comment = "processor is term.linux_cpu or term.mcu" }
+named_slot = { args = { processor = "str", slot = "str" }, text = "the {processor} (slot {slot})" }
+unnamed = { args = { slot = "str" }, text = "processor {slot}", comment = "A processor whose chip nobody has identified" }
+slot_idle = { args = { slot = "str" }, text = "Nothing runs on processor {slot} yet: leave it empty." }
+slot_unknown = { args = { slot = "str", slots = "str" }, text = "The robot has no processor {slot}. Its processors: {slots}." }
+missing = { args = { processor = "str" }, text = "Nothing is given for {processor}." }
+chip_not_emulated = { args = { processor = "str", chip = "str" }, text = "{processor} cannot be emulated here (chip {chip}): give it a processor library." }
+board_not_emulated = "This robot's board cannot be emulated: it runs firmware libraries only."
+mixed_firmware_library = "Firmware libraries cannot be combined with emulated processors or processor libraries: use them for every processor or for none."
+coupled = { args = { first = "str", second = "str" }, text = "{first} and {second} of this robot must run the same way, because they are tightly coupled: emulate both or give both a processor library." }
+coupling_unknown = { args = { first = "str", second = "str" }, text = "It is not known how tightly {first} and {second} of this robot are coupled, so they must run the same way: emulate both or give both a processor library." }
 
-[engine.run]
-no_step = "This run cannot be stepped yet."
-no_reset = "This run cannot be reset. Stop it and run it again."
-fixed_speed = "This run plays at 1× only."
-flash_too_large = { args = { size = "int" }, text = "The image is larger than the MCU flash ({size} KiB)." }
-scene_unreadable = { args = { file = "str" }, text = "The scene {file} cannot be read." }
-
-[engine.map]
-kernel = "unrecognised Linux kernel"
-ambiguous = "more than one map found"
-busy = "the map is being written"
-swapped = "the map is swapped out"
-corrupt = "inconsistent kernel data"
-size = "unexpected map size"
+[engine.image]
+changes = { text = "The robot probably changes this file. Keep a backup of the original image.", comment = "Shown when a flash image the robot writes to is chosen" }

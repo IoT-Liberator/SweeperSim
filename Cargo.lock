@@ -656,6 +656,7 @@ dependencies = [
  "sweepersim-robots",
  "sweepersim-s50-serial-link",
  "sweepersim-sil",
+ "sweepersim-strings",
  "sweepersim-worker-link",
 ]
 
