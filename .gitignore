@@ -1,6 +1,4 @@
 /target/
-/Desktop.Windows/bin/
-/Desktop.Windows/obj/
 /.work/
 /corpus/private/
 .DS_Store

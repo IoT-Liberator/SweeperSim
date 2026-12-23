@@ -9,13 +9,12 @@
 //! cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target -- --ignored
 //! ```
 use serde_json::Value;
+use std::path::Path;
 use sweep_client::sim::{Session, Setup};
 use sweep_client::Paths;
 
 fn paths(test: &str) -> Paths {
-    // this program is in target/release/deps
-    let exe = std::env::current_exe().unwrap();
-    let mut paths = Paths::beside(exe.parent().unwrap().parent().unwrap());
+    let mut paths = Paths::beside(Path::new(env!("CARGO_BIN_EXE_sweep-client")).parent().unwrap());
     paths.workspace = paths.workspace.join(test);
     paths
 }

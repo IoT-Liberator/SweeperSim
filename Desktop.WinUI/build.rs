@@ -8,6 +8,6 @@ fn main() {
     println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
     println!(
         "cargo:rustc-link-arg=/MANIFESTINPUT:{}",
-        base.join("../Desktop.Windows/app.manifest").display()
+        base.join("app.manifest").display()
     );
 }
