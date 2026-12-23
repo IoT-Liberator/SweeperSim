@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Derived presentation data. OS front ends own widgets, never the wire format or telemetry history.
-use crate::{
-    desktop::Floor,
-    readings::{readings, SENSORS},
-    Session, CHANNELS, HZ,
-};
+use crate::{desktop::Floor, geometry::Part, readings::reading, Session, CHANNELS, HZ};
 pub const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
 pub const SPANS: [f64; 6] = [0.001, 0.005, 0.02, 0.1, 1., 10.];
 pub const TILES: [&str; 6] = [
@@ -118,7 +114,7 @@ impl Session {
             ),
             (format!("{} / {}", r.left, r.right), "Pulses".into()),
             (
-                readings(r)[4].clone(),
+                reading(r, Part::Imu),
                 self.bench["edges"]
                     .as_u64()
                     // A count is only true if the run was recorded throughout.
@@ -136,10 +132,10 @@ impl Session {
         ]
     }
     pub fn sensor_summary(&self) -> String {
-        SENSORS
+        self.geometry
+            .callouts()
             .iter()
-            .zip(readings(self.live))
-            .map(|(n, v)| format!("{n} {v}"))
+            .map(|c| format!("{} {}", c.name, reading(self.live, c.part)))
             .collect::<Vec<_>>()
             .join(", ")
     }

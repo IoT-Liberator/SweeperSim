@@ -9,7 +9,7 @@ The application is a demonstration of correctly applying each platform's interfa
 ## Invariants (not negotiable)
 
 1. **Synchronous running.** Rapier + the MCU emulator + the Linux emulator run together. There is no "MCU only" mode and the UI must not suggest one. "MCU Focus" only changes what is displayed; the simulation continues.
-2. **The robot comes from the SDF.** Sensor positions, wheels, bumper and the LiDAR turret are drawn from the SDF of the chosen model (see `../../gui/shared/data/robot-s50.json`). Nothing is marked "approximate" any more. What is not in the SDF (physical buttons, MCU) comes from the model's configuration.
+2. **The robot comes from the SDF.** Sensor positions, wheels, bumper and the LiDAR turret are drawn from the SDF of the chosen model, as the engine's `sweepersim_catalog` lists it. Nothing is marked "approximate" any more. What is not in the SDF (physical buttons, MCU) comes from the model's configuration.
 3. **The analyzer separates the domains.** Each channel belongs either to the MCU or to the Linux processor, depending on the model. On the S50: the LiDAR goes to Linux; the buttons and the rest go to the MCU. The user can show/hide each domain.
 4. **The USART1 console has its own panel.** It is strictly STM32 USART1 (read-only); it is not an analyzer tab. The Linux console is UART0 (with a command field).
 5. **The robot's physical buttons** (Start/Clean, Dock/Home, Spot) are both MCU channels in the analyzer and inputs that can be actuated from the UI.

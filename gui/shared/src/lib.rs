@@ -6,6 +6,7 @@ pub mod dashboard;
 pub mod desktop;
 pub mod diagrams;
 mod ffi;
+pub mod geometry;
 pub mod model;
 pub mod readings;
 pub mod reference;
@@ -261,6 +262,7 @@ pub struct Session {
     before: u32,
     pub config: Settings,
     capture: RunCapture,
+    pub geometry: geometry::Geometry,
     pub plan: Plan,
     pub reference: reference::Reference,
     pub scene_command: String,
@@ -341,6 +343,7 @@ impl Session {
         config.check()?;
         let plan = Plan::read(&config.scene)?;
         let entry = &assets::ROBOTS[config.robot_index()];
+        let geometry = geometry::read(entry.name)?;
         let robot = CString::new(entry.name).map_err(err)?;
         let bins = assets::lidar_samples(&root().join("robots").join(entry.dir).join("robot.sdf"))?;
         let mut bytes = Vec::<u8>::new();
@@ -408,6 +411,7 @@ impl Session {
             reference: reference::Reference::default(),
             config,
             capture,
+            geometry,
             scene_command: command.clone(),
             live: Live::default(),
             linux: Default::default(),

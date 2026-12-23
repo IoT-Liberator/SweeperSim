@@ -2,7 +2,8 @@
 //! Device-independent drawings. Coordinates are logical pixels, text uses its top edge.
 use crate::{
     desktop::{Floor, Lane, Projection},
-    readings::{readings, SENSORS},
+    geometry::Part,
+    readings::reading,
     reference::Reference,
     Session,
 };
@@ -174,71 +175,87 @@ pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
     if w < 250. || h < 150. {
         return;
     }
+    let g = &s.geometry;
     let (x, y) = (w * 0.5, h * 0.5);
     let r = ((w - 224.) * 0.45).min(h * 0.37).max(10.);
-    let at = |u: f64, v: f64| (x - v * r / 0.1765, y - u * r / 0.1765);
+    let scale = r / g.radius;
+    let at = |u: f64, v: f64| (x - v * scale, y - u * scale);
     let center = (x, y);
     p.disc((x, y + 2.), r + 1., Edge);
     p.disc(center, r, Card);
     p.disc(center, r - 3., Body);
-    p.arc(center, r - 2., -PI, 0., Muted, 4., false);
+    let front = (
+        -PI / 2. - g.bumper_coverage / 2.,
+        -PI / 2. + g.bumper_coverage / 2.,
+    );
+    p.arc(center, r - 2., front.0, front.1, Muted, 4., false);
     p.arc(center, r - 8., 0., TAU, Edge, 1., true);
     if s.live.bumper != 0 {
-        p.arc(center, r - 2., -PI, 0., Red, 7., false)
+        p.arc(center, r - 2., front.0, front.1, Red, 7., false)
     }
     p.center(x, y - r - 23., "FRONT", Muted);
-    for v in [0.1195, -0.1195] {
-        let (a, b) = at(0., v);
-        p.rounded((a - r * 0.064, b - r * 0.21), r * 0.128, r * 0.42, Dark);
+    for wheel in &g.wheels {
+        let (a, b) = at(wheel.position[0], wheel.position[1]);
+        let (half_w, half_l) = (wheel.width / 2. * scale, wheel.radius * scale);
+        p.rounded((a - half_w, b - half_l), 2. * half_w, 2. * half_l, Dark);
         for i in -2..=2 {
-            let y = b + i as f64 * r * 0.065;
-            p.line((a - r * 0.034, y), (a + r * 0.034, y), Edge, 1.);
+            let y = b + i as f64 * half_l * 0.31;
+            p.line((a - half_w * 0.53, y), (a + half_w * 0.53, y), Edge, 1.);
         }
     }
-    let turret = at(0.031, 0.);
-    for (radius, c) in [
-        (0.335, Green),
-        (0.321, Body),
-        (0.264, Edge),
-        (0.249, Card),
-        (0.158, Dark),
-    ] {
-        p.disc(turret, r * radius, c);
+    if let Some((lidar, turret)) = g.lidar.as_ref().and_then(|l| Some((l, l.turret_radius?))) {
+        let center = at(lidar.position[0], lidar.position[1]);
+        for (ring, c) in [
+            (1.345, Green),
+            (1.29, Body),
+            (1.06, Edge),
+            (1., Card),
+            (0.635, Dark),
+        ] {
+            p.disc(center, turret * scale * ring, c);
+        }
     }
-    for (u, v) in [(0.174, 0.), (0.152, 0.085), (0.152, -0.085)] {
-        p.disc(at(u, v), 2.6, Dark)
+    for receiver in &g.dock_receivers {
+        p.disc(at(receiver[0], receiver[1]), 2.6, Dark)
     }
-    let values = readings(s.live);
-    for (i, (u, v)) in sensor_locations().into_iter().enumerate() {
-        let left = i < 6;
-        let yy = if left {
-            (h - 34.) * i as f64 / 5.
+    let callouts = g.callouts();
+    let lefts = callouts.iter().filter(|c| c.left).count();
+    for (i, callout) in callouts.iter().enumerate() {
+        let left = callout.left;
+        let (row, rows) = if left {
+            (i, lefts)
         } else {
-            (h - 34.) * (i - 6) as f64 / 4.
-        } + 1.;
+            (i - lefts, callouts.len() - lefts)
+        };
+        let step = (h - 34.) / rows.saturating_sub(1).max(1) as f64;
+        let yy = step * row as f64 + 1.;
+        // Many rows close up; a long name shrinks to its column.
+        let second = (step - 13.).clamp(12., 15.);
+        let size = (12. * 102. / p.width(&callout.name, 12.)).min(12.);
         let (tx, edge, align) = if left {
             (105., 109., 1.)
         } else {
             (w - 105., w - 109., 0.)
         };
-        let q = at(u, v);
+        let value = reading(s.live, callout.part);
+        let q = at(callout.at.0, callout.at.1);
         let joint = (if left { x - r * 0.88 } else { x + r * 0.88 }, yy + 9.);
         p.line((edge, yy + 9.), joint, Edge, 1.);
         p.line(joint, q, Edge, 1.);
-        let warn = values[i] == "Drop" || values[i] == "Contact";
-        if matches!(i, 0 | 3 | 6 | 7 | 8) {
+        let warn = value == "Drop" || value == "Contact";
+        if matches!(callout.part, Part::Cliff(_) | Part::Wall | Part::Proximity) {
             p.disc(q, 4., Muted);
             p.disc(q, 2.4, Body);
         }
         p.disc(q, 1.7, if warn { Red } else { Blue });
-        p.text((tx, yy), SENSORS[i], 12., Text, align);
+        p.text((tx, yy), &callout.name, size, Text, align);
         p.text(
-            (tx, yy + 15.),
-            &values[i],
+            (tx, yy + second),
+            &value,
             12.,
             if warn {
                 Red
-            } else if values[i] == "No signal" || values[i] == "Not fitted" {
+            } else if value.starts_with("No") {
                 Muted
             } else {
                 Blue
@@ -247,22 +264,6 @@ pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
         );
     }
     p.center(x, h - 19., "— Top     ··· Under", Muted);
-}
-// The SDF uses +x forward and +y to the left. Keep the order in readings::SENSORS.
-fn sensor_locations() -> [P; 11] {
-    [
-        (0.155, 0.047),
-        (0.152, 0.085),
-        (0.1248, 0.1248),
-        (0.061, 0.15),
-        (0.01, 0.),
-        (0., 0.1195),
-        (0.155, -0.047),
-        (0.061, -0.15),
-        (0.039, -0.16),
-        (0.031, 0.),
-        (0., -0.1195),
-    ]
 }
 pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
     if w < 300. || h < 160. {
@@ -301,6 +302,15 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
     p.center(x, y + 43., &format!("Tick {}", s.live.ticks), Text);
     p.center(x, y + 65., s.phase(), Green);
     let duty = |v: f64| format!("{:.1} %", v * 100.);
+    let wheel = &s.geometry.wheels[0];
+    let mut encoders = format!("{:.0} ppr", wheel.ticks_per_rev);
+    if let Some(hz) = wheel.sample_hz {
+        encoders += &format!(" · {hz:.0} Hz");
+    }
+    let bumper = format!(
+        "GPIO · {} mm",
+        (s.geometry.bumper_trigger * 1e4).round() / 10.
+    );
     let events = |i: usize| s.counts[i].to_string();
     let rows = [
         (
@@ -352,16 +362,16 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
         ),
         (
             "Encoders",
-            "262 ppr · 50 Hz",
+            encoders.as_str(),
             "EXTI",
             format!("{} / {}", s.live.left, s.live.right),
             matches!(bus, 6 | 7),
         ),
         (
             "Bumper",
-            "GPIO · 4.5 mm",
+            bumper.as_str(),
             "GPIO",
-            readings(s.live)[2].clone(),
+            reading(s.live, Part::Bumper),
             bus == 9,
         ),
     ];
@@ -754,7 +764,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
     }
     let r = s.live;
     let (x, y) = flat(r.x, r.y);
-    let radius = (0.1765 * pr.z).max(6.);
+    let radius = (s.geometry.radius * pr.z).max(6.);
     let a = -r.yaw - pr.angle;
     let at = |q: f64, t: f64| (x + radius * q * t.cos(), y + radius * pr.tilt * q * t.sin());
     let ring: [P; 48] = std::array::from_fn(|i| at(1., i as f64 * TAU / 48.));
@@ -763,7 +773,15 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         for i in 0..48 {
             p.line(ring[i], ring[(i + 1) % 48], Blue, 1.7)
         }
-        p.disc(at(0.17, a), radius * 0.27, Dark);
+        if let Some((lidar, turret)) = s
+            .geometry
+            .lidar
+            .as_ref()
+            .and_then(|l| Some((l, l.turret_radius?)))
+        {
+            let ahead = lidar.position[0] / s.geometry.radius;
+            p.disc(at(ahead, a), radius * turret / s.geometry.radius, Dark);
+        }
         for b in [-0.38, 0.38] {
             p.line(at(0.6, a + b), at(0.86, a), Blue, 2.)
         }
@@ -919,38 +937,6 @@ mod tests {
             assert!(rooms >= 4.5, "dark={dark} rooms {rooms:.2}");
             println!("dark={dark} text={text:.2} graphic={graphics:.2} rooms={rooms:.2}");
             assert!(text >= 4.5 && graphics >= 3.);
-        }
-    }
-    #[test]
-    fn callouts_follow_sdf() {
-        let data: serde_json::Value =
-            serde_json::from_str(include_str!("../data/robot-s50.json")).unwrap();
-        let sensors = sensor_locations();
-        let mut names = data["twin_callouts"]["left"].as_array().unwrap().clone();
-        names.extend(
-            data["twin_callouts"]["right"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .cloned(),
-        );
-        assert_eq!(names, SENSORS);
-        for (i, v) in [
-            (0, &data["cliff_sensors"][0]),
-            (1, &data["dock_ir_receivers"][1]),
-            (3, &data["cliff_sensors"][2]),
-            (4, &data["imu"]),
-            (5, &data["wheels"][0]),
-            (6, &data["cliff_sensors"][1]),
-            (7, &data["cliff_sensors"][3]),
-            (8, &data["wall_follow"]),
-            (9, &data["lidar"]),
-            (10, &data["wheels"][1]),
-        ] {
-            assert_eq!(
-                sensors[i],
-                (v["x"].as_f64().unwrap(), v["y"].as_f64().unwrap())
-            );
         }
     }
 }

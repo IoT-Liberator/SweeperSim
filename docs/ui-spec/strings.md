@@ -79,17 +79,17 @@ Numeric values inside strings (times, counts, thresholds) are mock-up placeholde
 | Senzori și geometrie din SDF | Sensors and geometry from SDF | twin panel header, right side (`01`) |
 | FAȚĂ | FRONT | mark at the top of the twin (`04`) |
 | sus / dedesubt | top / underneath | twin legend (`04`) |
-| Gol față-st. | Cliff front-left | twin callout; `robot-s50.json` (`04`) |
-| Gol față-dr. | Cliff front-right | twin callout; `robot-s50.json` |
-| Gol lateral-st. | Cliff side-left | twin callout; `robot-s50.json` |
-| Gol lateral-dr. | Cliff side-right | twin callout; `robot-s50.json` |
-| Urmărire perete | Wall follow | twin callout; `robot-s50.json` |
-| IR stație ×3 | Dock IR ×3 | twin callout; `robot-s50.json` |
-| Roată stângă | Left wheel | twin callout; `robot-s50.json` |
-| Roată dreaptă | Right wheel | twin callout; `robot-s50.json` |
-| IMU BMI160 | IMU BMI160 | twin callout; `robot-s50.json` |
-| Bumper | Bumper | twin callout; `robot-s50.json` |
-| LiDAR | LiDAR | twin callout; `robot-s50.json` |
+| Gol față-st. | Cliff front-left | twin callout (`04`) |
+| Gol față-dr. | Cliff front-right | twin callout |
+| Gol lateral-st. | Cliff side-left | twin callout |
+| Gol lateral-dr. | Cliff side-right | twin callout |
+| Urmărire perete | Wall follow | twin callout |
+| IR stație ×3 | Dock IR ×3 | twin callout |
+| Roată stângă | Left wheel | twin callout |
+| Roată dreaptă | Right wheel | twin callout |
+| IMU BMI160 | IMU | twin callout |
+| Bumper | Bumper | twin callout |
+| LiDAR | LiDAR | twin callout |
 | contact | contact | text beside the bumper arc when a switch is closed (`01`, `04`, `08`) |
 | liber | clear | original mock-up (`04`). The live inspector shows the wall ADC code and bumper switch levels. |
 | activ | active | part of the LiDAR value "5 Hz · activ" → "5 Hz · active" (`04`) |

@@ -30,7 +30,7 @@ Reading order: `00` → `01` → `04` → the file for your platform (`05`, `06`
 | `10-acceptance-checklist.md` | Checks to tick before declaring a platform done |
 | `strings.md` | UI strings: Romanian string in the mock-up, English string, where it appears |
 | `data/tokens.json` | Colour/font/radius values from the mock-up, per platform and mode |
-| `../../gui/shared/data/robot-s50.json` | S50 geometry and sensors from the SDF |
+| `../../gui/shared/data/robot-s50.json` | The S50's panel keys |
 | `../../gui/shared/data/analyzer-channels.json` | Analyzer channels, by domain |
 
 ## Precedence rules

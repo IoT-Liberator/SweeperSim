@@ -1,63 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{Live, Session, HZ};
-pub const SENSORS: [&str; 11] = [
-    "Cliff front-left",
-    "Dock IR ×3",
-    "Bumper",
-    "Cliff side-left",
-    "IMU BMI160",
-    "Left wheel",
-    "Cliff front-right",
-    "Cliff side-right",
-    "Wall follow",
-    "LiDAR",
-    "Right wheel",
-];
-pub fn readings(r: Live) -> [String; 11] {
+use crate::{geometry::Part, Live, Session, HZ};
+/// The value drawn beside one part of the robot.
+pub fn reading(r: Live, part: Part) -> String {
     let Some(s) = r.signals() else {
-        return std::array::from_fn(|_| "No signal".into());
+        return "No signal".into();
     };
-    let cliff = |i: usize| match s.cliff[i] {
-        0 => "Not fitted".into(),
-        1 => "No signal".into(),
-        3 => "Drop".into(),
-        _ if s.cliff_adc != 0 => format!("ADC {}", [r.fl, r.fr, r.sl, r.sr][i]),
-        _ => "Floor".into(),
-    };
-    let [left, top, right] = s.masks;
-    [
-        cliff(0),
-        if s.ir != 0 {
+    match part {
+        Part::Cliff(i @ 0..4) => match s.cliff[i] {
+            0 => "Not fitted".into(),
+            1 => "No signal".into(),
+            3 => "Drop".into(),
+            _ if s.cliff_adc != 0 => format!("ADC {}", [r.fl, r.fr, r.sl, r.sr][i]),
+            _ => "Floor".into(),
+        },
+        Part::Dock if s.ir != 0 => {
+            let [left, top, right] = s.masks;
             format!("{left:X} · {top:X} · {right:X}")
-        } else {
-            "No signal".into()
-        },
-        if s.bumper != [0, 0] {
-            "Contact".into()
-        } else {
-            "Clear".into()
-        },
-        cliff(2),
-        if s.imu != 0 {
-            format!("{:.2} rad/s", s.gyro[2])
-        } else {
-            "No signal".into()
-        },
-        format!("{:.1} %", 100. * r.duty_l),
-        cliff(1),
-        cliff(3),
-        match s.wall {
+        }
+        Part::Dock => "No signal".into(),
+        Part::Bumper if s.bumper != [0, 0] => "Contact".into(),
+        Part::Bumper => "Clear".into(),
+        Part::Imu if s.imu != 0 => format!("{:.2} rad/s", s.gyro[2]),
+        Part::Imu => "No signal".into(),
+        Part::Wheel(i) => format!("{:.1} %", 100. * [r.duty_l, r.duty_r][i]),
+        Part::Wall => match s.wall {
             0 => "Not fitted".into(),
             2 => format!("ADC {}", r.wall),
             _ => "No signal".into(),
         },
-        if s.lidar != 0 {
-            format!("{:.0} rpm", r.rpm)
-        } else {
-            "No signal".into()
-        },
-        format!("{:.1} %", 100. * r.duty_r),
-    ]
+        Part::Lidar if s.lidar != 0 => format!("{:.0} rpm", r.rpm),
+        Part::Lidar => "No signal".into(),
+        Part::Cliff(_) | Part::Proximity => "Not modelled".into(),
+    }
 }
 impl Session {
     pub fn report(&self, tab: u32, tick: u64) -> String {
@@ -69,7 +43,7 @@ impl Session {
         p.ticks as f64/HZ,self.view.stats.count,self.view.stats.dropped,p.pitch.to_degrees(),p.roll.to_degrees(),p.yaw_rate,p.bumper*1e3,p.cap*1e3,p.swivel.to_degrees(),p.roller.to_degrees(),p.rpm,p.angle_l.to_degrees()%360.,p.angle_r.to_degrees()%360.,p.speed_l,p.speed_r,p.load_l,p.load_r,p.spring_l*1e3,p.spring_r*1e3),
         1=>format!("Position   {:.3}   {:.3} m\nHeading    {:.2}°\nVelocity   {:.1} mm/s\nYaw rate   {:.3} rad/s\nWheel PWM  {:.1} / {:.1} %\nRims       {:.3} / {:.3} m/s\nEncoders   {} / {}\nTravel     {:.3} m\nLiDAR      {:.1} rpm",r.x,r.y,r.yaw.to_degrees(),r.velocity*1000.,r.angular,r.duty_l*100.,r.duty_r*100.,r.rim_l,r.rim_r,r.left,r.right,r.travel,r.rpm),
         2=>format!("IMU {} Hz\nGyroscope   {} {} {}\nAcceleration {} {} {}\nBody        {:.2} {:.2} {:.2} m/s²\nLiDAR       {:.1} rpm · {} rays\nScan batches {}\nBearing     {:.2}°\nPlane       {:.4} m\nBin         {:.1} / {}",r.imu_hz,r.gx,r.gy,r.gz,r.ax,r.ay,r.az,p.ax,p.ay,p.az,r.rpm,r.rays,self.scans,(t.head+t.yaw).to_degrees(),t.scanner_z,t.bin,t.bins),
-        3=>SENSORS.iter().zip(readings(r)).map(|(k,v)|format!("{k:20}  {v}\n")).collect(),
+        3=>self.geometry.callouts().iter().map(|c|format!("{:20}  {}\n",c.name,reading(r,c.part))).collect(),
         4=>if self.config.bench(){self.register_dump()}else if self.core.is_empty(){"No R16 counters yet".into()}else{self.core.iter().map(|(k,v)|format!("{k:20}  {v}\n")).collect()},
         _=>{
           if !self.capture.power{return "Select a new recording and enable TLM2 in Session settings.".into()}
@@ -185,18 +159,18 @@ mod tests {
             flags: 1 << 8,
             ..Live::default()
         };
-        assert_eq!(readings(row)[0], "No signal");
-        assert_eq!(readings(row)[6], "Not fitted");
+        assert_eq!(reading(row, Part::Cliff(0)), "No signal");
+        assert_eq!(reading(row, Part::Cliff(1)), "Not fitted");
         assert_eq!(row.signals().unwrap().dock, [0; 4]);
         row.flags |= 1 << 6 | 1 << 4 | 1 << 13 | 1 << 14 | 1 << 29 | 1 << 12 | 5 << 16;
         row.fl = 318;
         row.gz = 500;
         assert_eq!(row.signals().unwrap().dock, [2, 1, 1, 2]);
-        assert_eq!(readings(row)[0], "ADC 318");
-        assert_eq!(readings(row)[1], "5 · 0 · 0");
-        assert!(readings(row)[4].ends_with("rad/s"));
+        assert_eq!(reading(row, Part::Cliff(0)), "ADC 318");
+        assert_eq!(reading(row, Part::Dock), "5 · 0 · 0");
+        assert!(reading(row, Part::Imu).ends_with("rad/s"));
         row.cliff = 1;
-        assert_eq!(readings(row)[0], "Drop");
+        assert_eq!(reading(row, Part::Cliff(0)), "Drop");
         row.size = 0;
         assert!(row.signals().is_none());
     }

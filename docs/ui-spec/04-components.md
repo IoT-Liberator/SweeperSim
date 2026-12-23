@@ -10,16 +10,16 @@ Convention: **[mock-up]** = behaviour present in the mock-up; **[proposed]** = r
 
 Purpose: the robot seen from above, with each sensor at its physical position from the SDF and with its current value.
 
-**Drawing** (from `../../gui/shared/data/robot-s50.json`):
+**Drawing** (every figure from the robot's SDF, through `sweepersim_catalog`; the values below are the S50's):
 - Circular body, radius 0.1765 m. Display scale: 1 m = 450 px in the mock-up; at implementation, scale with the window, keeping the proportions.
 - Wheels as rectangles at y = ±0.1195 m (22 × 70 mm at scale).
 - LiDAR turret at (0.031; 0) m, radius 0.044 m, with a dotted ring.
 - Bumper: 180° front arc; the segment in contact is coloured `danger` (thick arc) and the text label "contact" appears.
 - Cliff sensors (4): dotted ring at the position under the robot; Wall follow: short dotted radius, oriented at yaw −64°.
 - Dock IR receivers (3): small squares on the edge; "Dock IR ×3" is a single label.
-- IMU: inside, at (0.01; 0). "FRONT" mark at the top. Legend "top / underneath" (solid line = mounted on top, dotted = underneath).
+- IMU: inside, at (0.11; 0). "FRONT" mark at the top. Legend "top / underneath" (solid line = mounted on top, dotted = underneath).
 
-**Labels (callouts)**: 6 on the left, 5 on the right (list in the JSON). Each = name (semibold) + coloured monospace value (`val` = normal, `danger` = alert, `muted` = no signal). A guide line from the label to the sensor position, with a dot at the end. The vertical order of the labels follows the sensor position on the x axis (front on top, rear at the bottom).
+**Labels (callouts)**: one per part the robot has, left of the centre line on the left (on the S50: 6 left, 5 right). Each = name (semibold) + coloured monospace value (`val` = normal, `danger` = alert, `muted` = no signal). A guide line from the label to the sensor position, with a dot at the end. The vertical order of the labels follows the sensor position on the x axis (front on top, rear at the bottom).
 
 **Values** (placeholders in the mock-up): cliff = distance in mm, IMU = angular velocity rad/s, wheels = PWM command %, LiDAR = "5 Hz · active", wall = "clear"/distance, bumper = "contact"/"clear".
 

@@ -11,7 +11,7 @@ Tick for each platform, **in both modes** (light and dark), at the standard and 
 - [ ] Text contrast ≥ 4.5:1 and graphical elements ≥ 3:1 in both modes (measured, not estimated).
 - [ ] No state is conveyed by colour alone: synchronisation, layers, analyzer domains, bump, sensors with no signal.
 - [ ] Synchronous running: pause stops Rapier + MCU + Linux together; switching Simulation ↔ MCU Focus stops nothing.
-- [ ] The robot twin is drawn from the SDF: all 11 labels, the positions match `robot-s50.json`; the bumper in contact has arc + text + marker in the scene.
+- [ ] The robot twin is drawn from the SDF: one label per part of the chosen robot (11 on the S50), the positions match its SDF; the bumper in contact has arc + text + marker in the scene.
 - [ ] The analyzer: groups LINUX · R16 / MCU · STM32; each domain toggle hides/shows the whole group; both active by default; the remaining rows recompose.
 - [ ] The USART1 console is read-only, in its own panel; the Linux UART0 console has a command field.
 - [ ] The physical buttons A·B·C can be actuated and produce events on the MCU channel.
