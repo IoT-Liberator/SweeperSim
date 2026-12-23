@@ -2,10 +2,11 @@
 use super::*;
 use naui_winui3::Microsoft::UI::Xaml::{
     Automation::AutomationProperties,
-    Controls::{AppBarButton, ListView, NavigationView, Primitives::ToggleButton},
+    Controls::{AppBarButton, ListView, NavigationView, Primitives::ToggleButton, ScrollViewer},
 };
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, UIElement, Visibility};
 use sweepersim_desktop::diagrams;
+use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 3] = ["Sim", "Focus", "Mech"];
 const BLUE: Color = Color::rgb(32, 134, 226);
 const GOLD: Color = Color::rgb(223, 138, 39);
@@ -57,6 +58,35 @@ impl Screen {
         };
         if v.Visibility()? != state {
             v.SetVisibility(state)?;
+        }
+        Ok(())
+    }
+    /// A console follows its newest line until the reader scrolls away from it,
+    /// and follows again once scrolled back to the end.
+    fn console(&mut self, index: usize, key: &str, value: String) -> Result<()> {
+        let view = get::<ScrollViewer>(&self.root, &format!("{key}Scroll"))?;
+        let (offset, end) = (view.VerticalOffset()?, view.ScrollableHeight()?);
+        let follow = offset >= self.console_end[index] - 24.;
+        let target = get::<TextBlock>(&self.root, key)?;
+        let value = HSTRING::from(value);
+        let changed = target.Text()? != value;
+        if changed {
+            target.SetText(&value)?;
+            view.UpdateLayout()?;
+        }
+        if follow {
+            let end = view.ScrollableHeight()?;
+            if offset < end - 0.5 {
+                view.ChangeViewWithOptionalAnimation(
+                    None::<&IReference<f64>>,
+                    &PropertyValue::CreateDouble(end)?.cast::<IReference<f64>>()?,
+                    None::<&IReference<f32>>,
+                    true,
+                )?;
+            }
+            self.console_end[index] = end;
+        } else {
+            self.console_end[index] = end.max(self.console_end[index]);
         }
         Ok(())
     }
@@ -142,7 +172,9 @@ impl Screen {
         self.show("Activity", focus)?;
         self.show("BenchStep", self.sim.config.bench())?;
         let scene_width = get::<Grid>(&self.root, "Surface")?.ActualWidth()?;
-        self.show("InfoBox", scene_width >= 865. && self.floor.map == 0)?;
+        self.show("Overlays", self.floor.map != 1)?;
+        self.show("InfoBox", scene_width >= 700. && self.floor.map == 0)?;
+        self.place_compare(sim)?;
         if !sim {
             self.show("Extras", false)?
         }
@@ -213,6 +245,7 @@ impl Screen {
         self.floor.contacts = self.checked("Contacts")?;
         self.floor.follow = self.checked("Follow")?;
         self.floor.segments = self.checked("Zones")?;
+        self.floor.robot = self.checked("RobotLayer")?;
         self.sim.refresh_floor(self.floor, u64::MAX);
         self.sim.set_speed(self.pick("Speed")?);
         let running = self.sim.running();
@@ -267,8 +300,8 @@ impl Screen {
         if self.view != 2 {
             self.block("LinuxCount", &self.sim.console_count(true))?;
             self.block("StmCount", &self.sim.console_count(false))?;
-            self.text("Linux", self.sim.console(true))?;
-            self.text("Stm", self.sim.console(false))?;
+            self.console(0, "Linux", self.sim.console(true))?;
+            self.console(1, "Stm", self.sim.console(false))?;
             let review = self
                 .sim
                 .review_tick(get::<Slider>(&self.root, "Review")?.Value()? / 1000.);
@@ -286,6 +319,30 @@ impl Screen {
             }
         }
         Ok(())
+    }
+    /// The button that opens the comparison sits in the robot map's title bar.
+    fn place_compare(&self, sim: bool) -> Result<()> {
+        use naui_winui3::Microsoft::UI::Xaml::{FrameworkElement, Thickness};
+        let surface = get::<Grid>(&self.root, "Surface")?;
+        let open = self.comparing()?;
+        let inset = diagrams::inset(&self.sim, surface.ActualWidth()?, surface.ActualHeight()?)
+            .filter(|_| sim && self.floor.map == 0 && !open);
+        if let Some((left, top, width, _)) = inset {
+            get::<FrameworkElement>(&self.root, "CompareOpen")?.SetMargin(Thickness {
+                Left: left + width - 84.,
+                Top: top + 3.,
+                Right: 0.,
+                Bottom: 0.,
+            })?;
+        }
+        self.show("CompareOpen", inset.is_some())?;
+        if !sim {
+            self.show("Compare", false)?;
+        }
+        Ok(())
+    }
+    pub fn comparing(&self) -> Result<bool> {
+        Ok(get::<UIElement>(&self.root, "Compare")?.Visibility()? == Visibility::Visible)
     }
     pub fn ink(&self) -> Color {
         if self

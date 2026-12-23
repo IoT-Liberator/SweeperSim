@@ -43,7 +43,7 @@ struct Cairo<'a>(&'a Context, bool);
 impl Cairo<'_> {
     fn color(&self, c: Ink) {
         let [r, g, b] = c.rgb(self.1).map(|n| n as f64 / 255.);
-        self.0.set_source_rgb(r, g, b)
+        self.0.set_source_rgba(r, g, b, c.alpha())
     }
 }
 impl Surface for Cairo<'_> {
@@ -70,6 +70,10 @@ impl Surface for Cairo<'_> {
         }
         self.0.close_path();
         let _ = self.0.fill();
+    }
+    fn width(&mut self, s: &str, size: f64) -> f64 {
+        self.0.set_font_size(size);
+        self.0.text_extents(s).map_or(0., |m| m.x_advance())
     }
     fn text(&mut self, (x, y): P, s: &str, size: f64, c: Ink, align: f64) {
         self.color(c);

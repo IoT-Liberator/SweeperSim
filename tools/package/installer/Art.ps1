@@ -39,6 +39,10 @@ $panel = [Drawing.Rectangle]::new(0, 0, 328, 624)
 $fill = [Drawing.Drawing2D.LinearGradientBrush]::new($panel,
     [Drawing.ColorTranslator]::FromHtml('#2A1140'), [Drawing.ColorTranslator]::FromHtml('#7A2450'), 90.0)
 $g.FillRectangle($fill, $panel)
+# The rest takes the dialog's own face colour: an MSI check box is opaque in that
+# colour, and on a white background it stood in a grey strip.
+$face = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(240, 240, 240))
+$g.FillRectangle($face, 328, 0, 658, 624)
 $g.DrawImage($image, 64, 72, 200, 200)
 $name = [Drawing.Font]::new('Segoe UI Semibold', 40, [Drawing.GraphicsUnit]::Pixel)
 $maker = [Drawing.Font]::new('Segoe UI', 24, [Drawing.GraphicsUnit]::Pixel)

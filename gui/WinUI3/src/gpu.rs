@@ -30,6 +30,7 @@ pub struct Renderer {
     scene: ID3D11Buffer,
     group: ID3D11Buffer,
     mesh: Option<Mesh>,
+    robot: Option<Mesh>,
     target: Option<Target>,
     samples: u32,
 }
@@ -203,6 +204,7 @@ impl Renderer {
                 device,
                 samples,
                 mesh: None,
+                robot: None,
                 target: None,
             })
         }
@@ -258,6 +260,27 @@ impl Renderer {
         groups: Vec<Group>,
         files: &[PathBuf],
     ) -> Result<()> {
+        self.mesh = Some(self.build(data, indices, groups, files)?);
+        Ok(())
+    }
+    /// The articulated robot drawn into the room scene.
+    pub fn upload_robot(
+        &mut self,
+        data: &[u8],
+        indices: &[u8],
+        groups: Vec<Group>,
+        files: &[PathBuf],
+    ) -> Result<()> {
+        self.robot = Some(self.build(data, indices, groups, files)?);
+        Ok(())
+    }
+    fn build(
+        &self,
+        data: &[u8],
+        indices: &[u8],
+        groups: Vec<Group>,
+        files: &[PathBuf],
+    ) -> Result<Mesh> {
         let count = data.len() / STRIDE as usize;
         let n = indices.len() / 4;
         if count == 0
@@ -300,14 +323,13 @@ impl Renderer {
             .iter()
             .map(|path| self.image(path))
             .collect::<Result<Vec<_>>>()?;
-        self.mesh = Some(Mesh {
+        Ok(Mesh {
             vertex,
             index,
             textures,
             groups,
             count: count as u32,
-        });
-        Ok(())
+        })
     }
 
     fn resize(&mut self, w: u32, h: u32) -> Result<()> {
@@ -363,6 +385,21 @@ impl Renderer {
     }
 
     pub fn draw(&mut self, w: u32, h: u32, scene: &Scene, pixels: &mut [u8]) -> Result<()> {
+        self.render(w, h, scene, None, &[], pixels)
+    }
+
+    /// Draw the main mesh, then the robot with its own joints, then loose
+    /// triangles (`overlay`, vertices in the space of `scene`), all sharing one
+    /// depth buffer so that each hides what lies behind it.
+    pub fn render(
+        &mut self,
+        w: u32,
+        h: u32,
+        scene: &Scene,
+        robot: Option<&Scene>,
+        overlay: &[u8],
+        pixels: &mut [u8],
+    ) -> Result<()> {
         if w == 0 || h == 0 || w > 4096 || h > 4096 || pixels.len() != (w * h * 4) as usize {
             return Err(E_INVALIDARG.into());
         }
@@ -372,6 +409,12 @@ impl Renderer {
             .mesh
             .as_ref()
             .ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
+        let extra = if overlay.is_empty() {
+            None
+        } else {
+            Some(self.build(overlay, &[], Vec::new(), &[])?)
+        };
+        let robot = robot.zip(self.robot.as_ref());
         let c = &self.context;
         // The sizes of both constant buffers are checked against the shader layout in stage.rs.
         unsafe {
@@ -387,13 +430,6 @@ impl Renderer {
             }]));
             c.RSSetState(&self.raster);
             c.IASetInputLayout(&self.layout);
-            c.IASetVertexBuffers(
-                0,
-                1,
-                Some(&Some(mesh.vertex.clone())),
-                Some(&STRIDE),
-                Some(&0),
-            );
             c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             c.VSSetShader(&self.vertex, None);
             c.PSSetShader(&self.pixel, None);
@@ -402,35 +438,14 @@ impl Renderer {
             c.PSSetConstantBuffers(0, Some(&buffers));
             c.PSSetSamplers(0, Some(&[Some(self.filter.clone())]));
             c.OMSetBlendState(&self.blend, None, u32::MAX);
-            if let Some(index) = &mesh.index {
-                c.IASetIndexBuffer(index, DXGI_FORMAT_R32_UINT, 0);
-                for part in &mesh.groups {
-                    c.UpdateSubresource(
-                        &self.group,
-                        0,
-                        None,
-                        std::ptr::from_ref(part).cast(),
-                        0,
-                        0,
-                    );
-                    let image = mesh.textures.get(part.texture as usize).cloned();
-                    c.PSSetShaderResources(0, Some(&[image]));
-                    c.DrawIndexed(part.count, part.start, 0);
-                }
-            } else {
-                let plain = Group {
-                    texture: -1,
-                    ..Default::default()
-                };
-                c.UpdateSubresource(
-                    &self.group,
-                    0,
-                    None,
-                    std::ptr::from_ref(&plain).cast(),
-                    0,
-                    0,
-                );
-                c.Draw(mesh.count, 0);
+            self.pass(mesh);
+            if let Some((joints, mesh)) = robot {
+                c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(joints).cast(), 0, 0);
+                self.pass(mesh);
+            }
+            if let Some(mesh) = &extra {
+                c.UpdateSubresource(&self.scene, 0, None, std::ptr::from_ref(scene).cast(), 0, 0);
+                self.pass(mesh);
             }
             if let Some(resolved) = &target.resolved {
                 c.ResolveSubresource(resolved, 0, &target.color, 0, COLOR);
@@ -454,5 +469,48 @@ impl Renderer {
             c.Unmap(&target.staging, 0);
         }
         Ok(())
+    }
+
+    /// # Safety
+    /// The pipeline state of `render` must be bound.
+    unsafe fn pass(&self, mesh: &Mesh) {
+        let c = &self.context;
+        c.IASetVertexBuffers(
+            0,
+            1,
+            Some(&Some(mesh.vertex.clone())),
+            Some(&STRIDE),
+            Some(&0),
+        );
+        if let Some(index) = &mesh.index {
+            c.IASetIndexBuffer(index, DXGI_FORMAT_R32_UINT, 0);
+            for part in &mesh.groups {
+                c.UpdateSubresource(
+                    &self.group,
+                    0,
+                    None,
+                    std::ptr::from_ref(part).cast(),
+                    0,
+                    0,
+                );
+                let image = mesh.textures.get(part.texture as usize).cloned();
+                c.PSSetShaderResources(0, Some(&[image]));
+                c.DrawIndexed(part.count, part.start, 0);
+            }
+        } else {
+            let plain = Group {
+                texture: -1,
+                ..Default::default()
+            };
+            c.UpdateSubresource(
+                &self.group,
+                0,
+                None,
+                std::ptr::from_ref(&plain).cast(),
+                0,
+                0,
+            );
+            c.Draw(mesh.count, 0);
+        }
     }
 }
