@@ -5,7 +5,9 @@ use crate::{bounded, Event, Result};
 use std::{collections::VecDeque, ffi::c_void, ptr::NonNull};
 type Row = [u64; 4];
 const CHANNEL_MASK: u32 = 0x1ffe;
-const HISTORY: u64 = 65_536;
+// Rows retained for the analyzer, as many as the macOS app keeps: a busy board
+// produces tens of thousands a second.
+const HISTORY: u64 = 2_000_000;
 #[repr(C)]
 struct Span {
     abi: u32,

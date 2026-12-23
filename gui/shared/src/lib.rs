@@ -103,8 +103,25 @@ pub struct Settings {
     pub power: bool,
     #[serde(skip)]
     pub start_at: Option<f64>,
+    /// ID of a built-in robot; 0 means the default, the first of the registry.
+    #[serde(skip)]
+    pub robot: u32,
+}
+/// The houses that ship with the simulator.
+pub fn houses() -> [(&'static str, PathBuf); 2] {
+    [
+        ("Default House", root().join("scenes/default/house.json")),
+        ("Small room (example)", example()),
+    ]
 }
 impl Settings {
+    /// Position of the chosen robot in [`ROBOTS`](assets::ROBOTS).
+    pub fn robot_index(&self) -> usize {
+        assets::ROBOTS
+            .iter()
+            .position(|r| r.id == self.robot)
+            .unwrap_or(0)
+    }
     pub fn native_library() -> PathBuf {
         output().join(format!(
             "{}sweepersim_fw_s50{}",
@@ -324,7 +341,9 @@ impl Session {
         let bench = config.bench();
         config.check()?;
         let plan = Plan::read(&config.scene)?;
-        let bins = assets::lidar_samples(&root().join("robots/s50/robot.sdf"))?;
+        let entry = &assets::ROBOTS[config.robot_index()];
+        let robot = CString::new(entry.name).map_err(err)?;
+        let bins = assets::lidar_samples(&root().join("robots").join(entry.dir).join("robot.sdf"))?;
         let mut bytes = Vec::<u8>::new();
         if unsafe {
             ffi::scene_command(
@@ -370,7 +389,7 @@ impl Session {
         }
         let guard = Context(ctx);
         if !board && !bench {
-            if unsafe { ffi::sil_robot(ctx, c"roborock_s50".as_ptr()) } != 0 {
+            if unsafe { ffi::sil_robot(ctx, robot.as_ptr()) } != 0 {
                 return Err("Runtime rejected the native robot profile".into());
             }
         }

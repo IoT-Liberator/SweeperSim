@@ -14,6 +14,10 @@ pub enum Ink {
     Text,
     Muted,
     Card,
+    /// Translucent panel over the scene.
+    Overlay,
+    /// Translucent plate behind a label.
+    Veil,
     Tile,
     Edge,
     Blue,
@@ -55,11 +59,21 @@ const ROOMS_DARK: [Rgb; 8] = [
     [69, 74, 30],
 ];
 impl Ink {
+    /// Opacity of a fill: panels and label plates let the scene show through.
+    pub fn alpha(self) -> f64 {
+        match self {
+            Overlay => 0.88,
+            Veil => 0.72,
+            _ => 1.,
+        }
+    }
     pub fn rgb(self, dark: bool) -> Rgb {
         let (l, d) = match self {
             Text => ([28, 33, 40], [244, 246, 250]),
             Muted => ([77, 86, 98], [189, 198, 210]),
             Card => ([255, 255, 255], [43, 43, 45]),
+            Overlay => ([255, 255, 255], [43, 43, 45]),
+            Veil => ([255, 255, 255], [0, 0, 0]),
             Tile => ([246, 247, 249], [54, 55, 58]),
             Edge => ([118, 130, 144], [151, 163, 177]),
             Blue => ([0, 94, 156], [122, 209, 255]),
@@ -73,7 +87,7 @@ impl Ink {
             Dark => ([34, 47, 63], [22, 27, 35]),
             White => ([253, 254, 255], [235, 240, 246]),
             Sea => ([157, 225, 209], [39, 109, 106]),
-            Ray => ([160, 119, 70], [196, 162, 112]),
+            Ray => ([10, 122, 112], [68, 196, 182]),
             Body => ([230, 235, 242], [61, 70, 83]),
             Room(id) => {
                 let i = usize::from(id.max(1) - 1) % ROOMS_LIGHT.len();
@@ -93,6 +107,37 @@ pub trait Surface {
     fn disc(&mut self, a: P, r: f64, c: Ink);
     fn polygon(&mut self, v: &[P], c: Ink);
     fn text(&mut self, a: P, s: &str, size: f64, c: Ink, align: f64);
+    /// Advance width of a line of text, to size the plate behind it.
+    fn width(&mut self, s: &str, size: f64) -> f64;
+    /// One rounded polygon, so that a translucent fill is painted only once.
+    fn plate(&mut self, (x, y): P, w: f64, h: f64, c: Ink) {
+        let r = (w.min(h) * 0.45).clamp(0., 8.);
+        let corners = [
+            (x + w - r, y + r, -0.25),
+            (x + w - r, y + h - r, 0.),
+            (x + r, y + h - r, 0.25),
+            (x + r, y + r, 0.5),
+        ];
+        let outline: Vec<P> = corners
+            .iter()
+            .flat_map(|&(cx, cy, from)| {
+                (0..=5).map(move |i| {
+                    let a = TAU * (from + 0.05 * i as f64);
+                    (cx + r * a.cos(), cy + r * a.sin())
+                })
+            })
+            .collect();
+        self.polygon(&outline, c)
+    }
+    /// A translucent card with a hairline edge, for panels over the scene.
+    fn panel(&mut self, x: f64, y: f64, w: f64, h: f64, outline: Ink) {
+        self.plate((x, y), w, h, Overlay);
+        let r = 8_f64.min(w.min(h) * 0.45);
+        self.line((x + r, y), (x + w - r, y), outline, 1.);
+        self.line((x + r, y + h), (x + w - r, y + h), outline, 1.);
+        self.line((x, y + r), (x, y + h - r), outline, 1.);
+        self.line((x + w, y + r), (x + w, y + h - r), outline, 1.);
+    }
     fn label(&mut self, x: f64, y: f64, s: &str, c: Ink) {
         self.text((x, y), s, 12., c, 0.)
     }
@@ -530,6 +575,7 @@ fn map(
     (left, top): P,
     w: f64,
     h: f64,
+    walls_only: bool,
 ) {
     let m = s.view.map;
     if m.width == 0 || m.height == 0 || s.view.grid.is_empty() {
@@ -575,9 +621,9 @@ fn map(
         m.width as usize,
         |x, y| at((x + m.x as f64 - 512.) / 20., (y + m.y as f64 - 512.) / 20.),
         |v| match v {
-            1 => Some(Text),
-            2 => Some(Sea),
-            8.. => Some(Room(v - 7)),
+            1 => Some(if walls_only { Blue } else { Text }),
+            2 if !walls_only => Some(Sea),
+            8.. if !walls_only => Some(Room(v - 7)),
             _ => None,
         },
     );
@@ -609,7 +655,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
     let flat = |x, y| pr.at(x, y, 0.);
     if f.map == 1 {
         p.rect((0., 0.), w, h, Tile);
-        return map(p, s, None, (0., 0.), w, h);
+        return map(p, s, None, (0., 0.), w, h, false);
     }
     if !mesh || f.map == 3 {
         p.rect((0., 0.), w, h, Backdrop);
@@ -652,17 +698,23 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
     }
     if f.map >= 2 {
         if s.view.map.flags & 4 != 0 {
-            map(p, s, Some(&pr), (0., 0.), w, h)
+            map(p, s, Some(&pr), (0., 0.), w, h, false)
         } else {
             p.label(14., h - 26., "Waiting for aligned SLAM poses", Muted)
         }
+    } else if f.robot && s.view.map.flags & 4 != 0 && !(f.solid && f.iso) {
+        map(p, s, Some(&pr), (0., 0.), w, h, true)
     }
     if f.segments {
         for zone in s.plan.segments.iter().flatten() {
-            p.text(flat(zone.x, zone.y), &zone.name, 12., Text, 0.5)
+            let (x, y) = flat(zone.x, zone.y);
+            let width = p.width(&zone.name, 12.) + 14.;
+            p.plate((x - width / 2., y - 3.), width, 21., Veil);
+            p.text((x, y), &zone.name, 12., Text, 0.5)
         }
     }
-    if f.coverage {
+    // A solid renderer drew the trail, the rays and the robot with depth.
+    if f.coverage && !f.solid {
         let at = |q: [f32; 3]| pr.at(q[0] as f64, q[1] as f64, q[2] as f64);
         for (i, marks) in s.view.marks.iter().enumerate() {
             for (a, b) in marks
@@ -677,7 +729,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
             }
         }
     }
-    if f.rays {
+    if f.rays && !f.solid {
         for ray in s.active_rays() {
             let [x, y, a, b, d] = ray.points;
             p.line(flat(x, y), flat(a, b), Ray, 0.55);
@@ -686,14 +738,18 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
             }
         }
     }
-    if f.trail {
+    if f.trail && !f.solid {
         for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {
-            p.line(flat(x, y), flat(u, v), Green, 2.4)
+            p.line(flat(x, y), flat(u, v), Blue, 2.4)
         }
     }
     if let Some(q) = s.plan.dock.as_ref().filter(|v| v.len() >= 2) {
         let c = flat(q[0], q[1]);
-        p.disc(c, (pr.z * 0.08).max(3.), Green);
+        if !f.solid {
+            p.disc(c, (pr.z * 0.08).max(3.), Green);
+        }
+        let width = p.width("Dock", 12.) + 10.;
+        p.plate((c.0 + 4., c.1 - 23.), width, 19., Veil);
         p.label(c.0 + 9., c.1 - 20., "Dock", Green)
     }
     let r = s.live;
@@ -702,26 +758,30 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
     let a = -r.yaw - pr.angle;
     let at = |q: f64, t: f64| (x + radius * q * t.cos(), y + radius * pr.tilt * q * t.sin());
     let ring: [P; 48] = std::array::from_fn(|i| at(1., i as f64 * TAU / 48.));
-    p.polygon(&ring, White);
-    for i in 0..48 {
-        p.line(ring[i], ring[(i + 1) % 48], Blue, 1.7)
-    }
-    p.disc(at(0.17, a), radius * 0.27, Dark);
-    for b in [-0.38, 0.38] {
-        p.line(at(0.6, a + b), at(0.86, a), Blue, 2.)
+    if !f.solid {
+        p.polygon(&ring, White);
+        for i in 0..48 {
+            p.line(ring[i], ring[(i + 1) % 48], Blue, 1.7)
+        }
+        p.disc(at(0.17, a), radius * 0.27, Dark);
+        for b in [-0.38, 0.38] {
+            p.line(at(0.6, a + b), at(0.86, a), Blue, 2.)
+        }
     }
     if f.contacts && r.bumper != 0 {
         for i in -12..12 {
-            p.line(
-                at(1., a + PI * i as f64 / 24.),
-                at(1., a + PI * (i + 1) as f64 / 24.),
-                Red,
-                4.,
-            )
+            if !f.solid {
+                p.line(
+                    at(1., a + PI * i as f64 / 24.),
+                    at(1., a + PI * (i + 1) as f64 / 24.),
+                    Red,
+                    4.,
+                )
+            }
         }
         let px = (x + radius + 7.).clamp(4., (w - 120.).max(4.));
         let py = (y + radius).clamp(4., (h - 34.).max(4.));
-        p.card(px, py, 112., 26., Red, Card);
+        p.panel(px, py, 112., 26., Red);
         p.label(
             px + 7.,
             py + 5.,
@@ -734,25 +794,86 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         .find(|q| q * pr.z < w * 0.18)
         .unwrap_or(0.05);
     let origin = w - 57. - scale * pr.z;
-    p.rounded((origin - 7., h - 32.), w - origin - 1., 25., Card);
+    p.plate((origin - 7., h - 32.), w - origin - 1., 25., Overlay);
     p.line((origin, h - 19.), (w - 57., h - 19.), Text, 1.5);
     for x in [origin, w - 57.] {
         p.line((x, h - 23.), (x, h - 15.), Text, 1.)
     }
     p.label(w - 51., h - 27., &format!("{scale} m"), Text);
-    if f.map == 0 && w > 535. && h > 310. {
+    if f.map == 0 {
+        if let Some((left, top, width, height)) = inset(s, w, h) {
+            p.panel(left, top, width, height, Edge);
+            p.label(left + 12., top + 8., "Robot map", Text);
+            p.label(left + width - 45., top + 8., "SLAM", Muted);
+            p.line(
+                (left + 1., top + 31.),
+                (left + width - 2., top + 31.),
+                Grid,
+                1.,
+            );
+            map(
+                p,
+                s,
+                None,
+                (left + 1., top + 32.),
+                width - 2.,
+                height - 34.,
+                false,
+            );
+        }
+    }
+}
+/// Where the robot map inset lies in a scene of this size.
+pub fn inset(s: &Session, w: f64, h: f64) -> Option<(f64, f64, f64, f64)> {
+    (w > 535. && h > 310.).then(|| {
         let width = (w * 0.29).clamp(190., 268.);
         let height = if s.view.grid.is_empty() {
             79.
         } else {
             (h * 0.42).min(225.)
         };
-        let top = h - height - 14.;
-        p.card(14., top, width, height, Edge, Card);
-        p.label(26., top + 8., "Robot map", Text);
-        p.label(width - 31., top + 8., "SLAM", Muted);
-        p.line((15., top + 31.), (width + 12., top + 31.), Grid, 1.);
-        map(p, s, None, (15., top + 32.), width - 2., height - 34.);
+        (14., h - height - 14., width, height)
+    })
+}
+/// The three maps side by side, as on macOS: 0 the house taken from the scene
+/// geometry with the true path, 1 the robot's own map, 2 its walls and path
+/// laid over the house.
+pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
+    if h < 40. || w < 40. {
+        return;
+    }
+    p.rect((0., 0.), w, h, Backdrop);
+    if pane == 1 {
+        return map(p, s, None, (0., 0.), w, h, false);
+    }
+    let f = Floor {
+        map: 1,
+        ..Default::default()
+    };
+    let pr = Projection::new(s, f, w, h);
+    let flat = |x, y| pr.at(x, y, 0.);
+    let (a, b) = s.plan.extent();
+    p.polygon(
+        &[flat(0., 0.), flat(a, 0.), flat(a, b), flat(0., b)],
+        Ground,
+    );
+    let wall = if pane == 0 { Text } else { Edge };
+    cells(
+        p,
+        s.plan.grid.as_bytes(),
+        s.plan.width,
+        |x, y| flat(x * s.plan.cell, y * s.plan.cell),
+        |v| (v == b'#').then_some(wall),
+    );
+    for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {
+        p.line(flat(x, y), flat(u, v), Green, 2.)
+    }
+    if pane == 0 {
+        p.disc(flat(s.live.x, s.live.y), 4., Green)
+    } else if s.view.map.flags & 4 != 0 {
+        map(p, s, Some(&pr), (0., 0.), w, h, true)
+    } else {
+        p.center(w / 2., h / 2. - 8., "Waiting for aligned SLAM poses", Muted)
     }
 }
 #[cfg(test)]

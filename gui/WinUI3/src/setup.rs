@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 use naui_winui3::IWindowNative;
+use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use std::path::PathBuf;
 use windows::Win32::{
     System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
@@ -59,8 +60,67 @@ impl Screen {
     fn path(&self, key: &str) -> Result<TextBox> {
         get(&self.root, &format!("{key}Path"))
     }
+    /// The session kind the processor choices stand for: 0 native libraries,
+    /// 1 emulated board, 2 MCU bench.
+    fn mode(&self) -> Result<usize> {
+        Ok(match (self.pick("McuKind")?, self.pick("ApKind")?) {
+            (0, _) => 0,
+            (_, 1) => 1,
+            _ => 2,
+        })
+    }
+    fn select(&self, name: &str, index: usize) -> Result<()> {
+        if self.pick(name)? != index {
+            get::<ComboBox>(&self.root, name)?.SetSelectedIndex(index as i32)?;
+        }
+        Ok(())
+    }
+    /// Keep the house list, the scene path and the two processors consistent.
+    fn choices(&self) -> Result<()> {
+        let [house, mcu, ap] = self.setup_choices.get();
+        let houses = sweepersim_desktop::houses();
+        let path = self.path("Scene")?;
+        let now = self.pick("House")?;
+        if now != house && now < houses.len() {
+            path.SetText(&HSTRING::from(houses[now].1.as_os_str()))?;
+        } else {
+            let text = PathBuf::from(path.Text()?.to_string());
+            let found = houses.iter().position(|h| h.1 == text);
+            // "Other scene file" stays chosen until a path is typed or browsed.
+            self.select("House", found.unwrap_or(houses.len()))?;
+        }
+        let emulation = sweepersim_desktop::model::ROBOTS
+            .get(self.pick("Robot")?)
+            .is_some_and(|r| r.emulated_processors());
+        for name in ["McuEmulated", "ApEmulated", "ApNone"] {
+            get::<Control>(&self.root, name)?.SetIsEnabled(emulation)?;
+        }
+        if !emulation {
+            self.select("McuKind", 0)?;
+            self.select("ApKind", 0)?;
+        } else if self.pick("ApKind")? != ap {
+            // Libraries run both processors; emulation needs an emulated MCU.
+            self.select("McuKind", usize::from(self.pick("ApKind")? != 0))?;
+        } else if self.pick("McuKind")? != mcu {
+            self.select("ApKind", usize::from(self.pick("McuKind")? != 0))?;
+        }
+        self.setup_choices.set([
+            self.pick("House")?,
+            self.pick("McuKind")?,
+            self.pick("ApKind")?,
+        ]);
+        self.block(
+            "ProcessorNote",
+            if emulation {
+                "Libraries stand in for both processors. An emulated R16 needs the emulated STM32."
+            } else {
+                "This robot runs native libraries only; emulated processors exist for the Roborock S50."
+            },
+        )
+    }
     pub fn fields(&self) -> Result<()> {
-        let mode = self.pick("RunMode")?;
+        self.choices()?;
+        let mode = self.mode()?;
         for (name, show) in [
             ("Mcu", mode == 0),
             ("Nav", mode == 0),
@@ -89,13 +149,21 @@ impl Screen {
         self.show("Power", mode == 1)
     }
     fn populate(&self, cfg: &Settings) -> Result<()> {
-        get::<ComboBox>(&self.root, "RunMode")?.SetSelectedIndex(if cfg.board() {
-            1
+        let (mcu, ap) = if cfg.board() {
+            (1, 1)
         } else if cfg.bench() {
-            2
+            (1, 2)
         } else {
-            0
-        })?;
+            (0, 0)
+        };
+        self.select("Robot", cfg.robot_index())?;
+        self.select("McuKind", mcu)?;
+        self.select("ApKind", ap)?;
+        let houses = sweepersim_desktop::houses();
+        let house = houses.iter().position(|h| h.1 == cfg.scene);
+        let house = house.unwrap_or(houses.len());
+        self.select("House", house)?;
+        self.setup_choices.set([house, mcu, ap]);
         for (name, path) in [
             ("Scene", &cfg.scene),
             ("Mcu", &cfg.mcu),
@@ -117,9 +185,10 @@ impl Screen {
         let mut cfg = Settings {
             scene: path("Scene")?,
             record: path("Record")?,
+            robot: sweepersim_desktop::model::ROBOTS[self.pick("Robot")?].id,
             ..Default::default()
         };
-        match self.pick("RunMode")? {
+        match self.mode()? {
             0 => {
                 cfg.mcu = path("Mcu")?;
                 cfg.nav = path("Nav")?;
@@ -148,8 +217,8 @@ impl Screen {
         self.show("ConfirmRemoval", false)?;
         self.show("SavedRow", active && profile().is_file())?;
         if active {
-            use naui_winui3::Microsoft::UI::Xaml::{Controls::Control, FocusState};
-            let _ = get::<Control>(&self.root, "RunMode")?.Focus(FocusState::Programmatic);
+            use naui_winui3::Microsoft::UI::Xaml::FocusState;
+            let _ = get::<Control>(&self.root, "House")?.Focus(FocusState::Programmatic);
         }
         Ok(())
     }
@@ -168,11 +237,6 @@ impl Screen {
             }
             return Ok(());
         }
-        let cmd = if cmd == "LoadPreset" {
-            ["Example", "LoadBoard"][self.pick("Preset")?.min(1)]
-        } else {
-            cmd
-        };
         let hint = get::<TextBlock>(&self.root, "Hint")?;
         let result = (|| -> Result<&str> {
             match cmd {

@@ -12,7 +12,8 @@ pub struct Entry {
     /// The SDF model name, which `--robot` takes.
     pub name: &'static str,
     pub title: &'static str,
-    /// The title the Mac app shows.
+    /// The title with the model code, which the Mac app and the settings
+    /// pages show.
     pub app_title: &'static str,
     /// The text of `robot.sdf`.
     pub sdf: &'static str,
@@ -26,6 +27,13 @@ pub struct Entry {
 }
 
 include!(concat!(env!("OUT_DIR"), "/robots.rs"));
+
+impl Entry {
+    /// Whether emulated processors exist for this robot: only the S50's do.
+    pub fn emulated_processors(&self) -> bool {
+        self.name == "roborock_s50"
+    }
+}
 
 /// The robot with this id.
 pub fn by_id(id: u32) -> Option<&'static Entry> {

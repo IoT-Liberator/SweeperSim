@@ -91,10 +91,9 @@ fn unknown_values_name_both_readings() {
     let e = resolve_value("nonsense").unwrap_err();
     assert_eq!(
         e,
-        concat!(
-            "robot model nonsense: not a built-in model (",
-            sweepersim_robots::id_list!(),
-            ") and not an existing file"
+        format!(
+            "robot model nonsense: not a built-in model ({}) and not an existing file",
+            sweepersim_robots::ROBOTS.map(|r| r.name).join(", ")
         )
     );
     assert!(resolve_value("no/such/file.sdf").unwrap_err().contains("not an existing file"));

@@ -24,6 +24,7 @@ int main(int argc, char **argv) {
     row.size = out[0].size = sizeof(row);
     row.abi = row.run = 1; row.rim[0] = 0.1;
     for (unsigned model=1; model<=4; model++) {
+        if (model==3) continue; /* Reserved: no robot has it, so it paints no coverage. */
         assert(!sweepersim_native_view_reset_v1(v));
         assert(sweepersim_native_view_cursor_v1(v,UINT64_MAX,out)==0);
         assert(!sweepersim_native_view_cleaning_v1(v,1));

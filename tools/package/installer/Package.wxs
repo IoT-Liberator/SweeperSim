@@ -35,5 +35,7 @@
     </Feature>
     <ui:WixUI Id="WixUI_Minimal"/>
     <WixVariable Id="WixUILicenseRtf" Value="Licenses.rtf"/>
+    <WixVariable Id="WixUIDialogBmp" Value="Dialog.bmp"/>
+    <WixVariable Id="WixUIBannerBmp" Value="Banner.bmp"/>
   </Package>
 </Wix>

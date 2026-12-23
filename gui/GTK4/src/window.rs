@@ -131,7 +131,7 @@ impl Ui {
                 stamp = None;
                 self.new_session(&state);
             }
-            self.arrange(&win, &state, &compact);
+            self.arrange(&win, &compact);
             {
                 let mut s = state.borrow_mut();
                 s.poll((now - last).as_secs_f64().min(0.1));
@@ -188,7 +188,7 @@ impl Ui {
     }
 
     /// Wide or narrow layout, and what the visible page needs.
-    fn arrange(&self, win: &adw::ApplicationWindow, state: &Shared, compact: &Cell<Option<bool>>) {
+    fn arrange(&self, win: &adw::ApplicationWindow, compact: &Cell<Option<bool>>) {
         let Shell {
             pages,
             sync,
@@ -197,7 +197,6 @@ impl Ui {
             step,
             ..
         } = &self.shell;
-        let SceneView { overlay, hbox, .. } = &self.view;
         let (models, subjects) = (&self.mech.models.button, &self.mech.subjects.button);
         let diagram = &self.focus.diagram;
         let Dock {
@@ -228,7 +227,6 @@ impl Ui {
             reset.set_visible(!small);
             step.set_visible(!small);
         }
-        hbox.set_visible(overlay.width() > 860 && state.borrow().floor.map == 0);
         let mech = pages.visible_child_name().as_deref() == Some("mechanics");
         dock.set_visible(!mech);
         if !mech {
@@ -272,7 +270,7 @@ impl Ui {
             sync,
             ..
         } = &self.shell;
-        let SceneView { hud, percent, .. } = &self.view;
+        let SceneView { percent, .. } = &self.view;
         let RobotCard { twin, title, .. } = &self.card;
         let values = &self.telemetry.values;
         let Focus {
@@ -312,8 +310,6 @@ impl Ui {
                 e.plan.name.as_deref().unwrap_or("Scene")
             ));
             sync.set_label(&e.sync_line());
-            hud.set_label(&e.hud());
-            hud.set_tooltip_text(Some(&e.hud()));
             percent.set_label(&format!("{:.0}%", s.floor.zoom * 100.));
             for ((value, detail), (primary, secondary)) in values.iter().zip(e.tiles()) {
                 value.set_label(&primary);
@@ -507,9 +503,6 @@ fn page(pages: &adw::ViewStack, id: &str, title: &str) -> gtk::Box {
 struct SceneView {
     page: gtk::Box,
     house: gtk::GLArea,
-    overlay: gtk::Overlay,
-    hbox: gtk::Box,
-    hud: gtk::Label,
     scene: gtk::Box,
     extra: gtk::Box,
     percent: gtk::Label,
@@ -539,20 +532,6 @@ fn scene_view(
         .build();
     overlay.add_overlay(&canvas);
     overlay.set_measure_overlay(&canvas, true);
-    let hud = label("", "caption");
-    hud.set_margin_start(10);
-    hud.set_margin_end(10);
-    hud.set_margin_top(7);
-    hud.set_margin_bottom(7);
-    hud.set_max_width_chars(32);
-    hud.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    let hbox = bx(V, 0);
-    hbox.add_css_class("card");
-    hbox.append(&hud);
-    hbox.set_valign(gtk::Align::Start);
-    hbox.set_halign(gtk::Align::Start);
-    pad(&hbox, 13);
-    overlay.add_overlay(&hbox);
     let scene = bx(V, 0);
     scene.add_css_class("card");
     scene.set_overflow(gtk::Overflow::Hidden);
@@ -646,9 +625,6 @@ fn scene_view(
     SceneView {
         page,
         house,
-        overlay,
-        hbox,
-        hud,
         scene,
         extra,
         percent,

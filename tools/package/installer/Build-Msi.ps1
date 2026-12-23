@@ -58,11 +58,9 @@ try {
     & "$PSScriptRoot\Worker-Sources.ps1" -OutputDirectory $licenses -Work $job -Offline:$Offline
 
     # Use the actual project and worker licences in the standard WiX dialog.
-    $text = (@('NOTICE','LICENSE','cortexsim-core-NOTICE.txt','cortexsim-core-LICENSE.txt','unicorn-worker-LICENSE.txt') | ForEach-Object {
-        [IO.File]::ReadAllText("$licenses\$_")
-    }) -join [Environment]::NewLine
-    $text = $text.Replace('\','\\').Replace('{','\{').Replace('}','\}') -replace '\r?\n','\par '
-    Write-Text "$job\Licenses.rtf" ('{\rtf1\ansi{\fonttbl{\f0 Segoe UI;}}\f0\fs18 ' + $text + '}')
+    $texts = 'NOTICE','LICENSE','cortexsim-core-NOTICE.txt','cortexsim-core-LICENSE.txt','unicorn-worker-LICENSE.txt' | ForEach-Object { "$licenses\$_" }
+    & "$PSScriptRoot\License-Rtf.ps1" -Files $texts -Output "$job\Licenses.rtf"
+    & "$PSScriptRoot\Art.ps1" -Icon "$job\SweeperSim.ico" -OutputDirectory $job
 
     $required = @('SweeperSim.exe','sweepersim_engine.dll','native_firmware_example.dll',
             'sweepersim_fw_s50.dll',

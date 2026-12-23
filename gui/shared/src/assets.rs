@@ -6,7 +6,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-pub use sweepersim_robots::{by_id, title, MAX_ID, ROBOTS};
+pub use sweepersim_robots::{by_id, title, Entry, MAX_ID, ROBOTS};
 type Result<T> = std::result::Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
