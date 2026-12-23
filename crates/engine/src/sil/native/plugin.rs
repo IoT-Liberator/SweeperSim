@@ -132,6 +132,11 @@ impl Drop for Plugin {
 
 /// What surrounds the calls of one step.
 pub(super) struct Wires<'a> {
+    pub(super) robot: &'a crate::robot::Robot,
+    /// What firmware is given beside the sensors: the rays of the last step and
+    /// the receivers' edges.
+    pub(super) rays: &'a [sweepersim_firmware::c::Ray],
+    pub(super) edges: &'a [io_abi::IrEdge],
     pub(super) link: Option<&'a mut Link>,
     pub(super) tape: Option<&'a mut Tape>,
     pub(super) tick: u64,

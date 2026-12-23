@@ -653,6 +653,7 @@ dependencies = [
  "roxmltree",
  "serde_json",
  "sweepersim-chip-allwinner-r16",
+ "sweepersim-firmware",
  "sweepersim-robots",
  "sweepersim-s50-serial-link",
  "sweepersim-sil",

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The simulated wire between the two libraries of a session in link mode:
+//! The simulated wire between the two libraries of a session: what one of them
+//! sends at once travels as one burst, with
 //! serial transmission time, latency, seeded jitter and injected faults, all
 //! in 72 MHz board ticks. Nothing here reads a clock or draws an unseeded
 //! value.
@@ -95,9 +96,15 @@ impl LinkConfig {
 }
 
 struct Queued {
+    /// When the last byte has arrived.
     arrival: u64,
     order: u64,
-    frame: Frame,
+    /// The sender's number of a frame.
+    seq: u32,
+    sent: u64,
+    data: Vec<u8>,
+    /// Bytes the receiver already has.
+    taken: usize,
 }
 
 #[derive(Default)]
@@ -131,6 +138,21 @@ fn splitmix(state: &mut u64) -> u64 {
 
 fn chance(draw: u64, probability: f64) -> bool {
     ((draw >> 11) as f64) < probability * (1u64 << 53) as f64
+}
+
+/// The time `bytes` take on the wire.
+fn wire_ticks(bytes: usize, baud: u64) -> u64 {
+    (bytes.max(1) as u64 * BITS_PER_BYTE * HZ).div_ceil(baud)
+}
+
+impl Lane {
+    /// Takes the first transmission, which has arrived.
+    fn arrived(&mut self) -> Queued {
+        let q = self.queue.pop_front().expect("the caller looked");
+        self.stats[2] += 1;
+        self.stats[10] = self.stats[10].max(ns(q.arrival - q.sent) / 1000);
+        q
+    }
 }
 
 fn ns(tick: u64) -> u64 {
@@ -176,12 +198,11 @@ impl Link {
         into.tx_free = IN_FLIGHT_MAX.saturating_sub(self.lanes[back].queue.len()) as u32;
         let lane = &mut self.lanes[direction];
         while (into.rx_count as usize) < into.rx.len() && lane.queue.front().is_some_and(|q| q.arrival <= tick) {
-            let q = lane.queue.pop_front().expect("peeked");
-            into.rx[into.rx_count as usize] = q.frame;
+            let q = lane.arrived();
+            let frame = &mut into.rx[into.rx_count as usize];
+            *frame = Frame { seq: q.seq, len: q.data.len() as u16, sent_tick: q.sent, ..Frame::default() };
+            frame.data[..q.data.len()].copy_from_slice(&q.data);
             into.rx_count += 1;
-            lane.stats[2] += 1;
-            let latency = ns(q.arrival - q.frame.sent_tick) / 1000;
-            lane.stats[10] = lane.stats[10].max(latency);
         }
         into.rx_waiting = lane.queue.iter().take_while(|q| q.arrival <= tick).count() as u32;
     }
@@ -195,19 +216,61 @@ impl Link {
         }
     }
 
+    /// The bytes of `direction` that have arrived by `tick`, one burst after
+    /// the other, each byte at its own instant.
+    pub fn receive_bytes(&mut self, direction: usize, tick: u64) -> Vec<u8> {
+        let baud = u64::from(self.config.baud);
+        let lane = &mut self.lanes[direction];
+        let mut bytes = Vec::new();
+        while let Some(q) = lane.queue.front_mut() {
+            // The last byte arrives at `arrival`, each one before it a byte's
+            // time earlier.
+            let wire = wire_ticks(q.data.len(), baud);
+            let start = q.arrival - wire;
+            let here = (u128::from(tick.saturating_sub(start)) * u128::from(baud) / u128::from(BITS_PER_BYTE * HZ)) as usize;
+            let here = if q.arrival <= tick { q.data.len() } else { here.min(q.data.len() - 1) };
+            bytes.extend_from_slice(&q.data[q.taken..here.max(q.taken)]);
+            q.taken = here.max(q.taken);
+            if here < q.data.len() {
+                break;
+            }
+            lane.arrived();
+        }
+        bytes
+    }
+
+    /// Nobody is there to take the bytes that have arrived: they are lost.
+    pub fn miss_bytes(&mut self, direction: usize, tick: u64) {
+        let lost = self.receive_bytes(direction, tick).len();
+        self.lanes[direction].stats[11] += u64::from(lost > 0);
+    }
+
+    /// Bytes of `direction` that have been sent and not yet taken.
+    pub fn on_the_way(&self, direction: usize) -> usize {
+        self.lanes[direction].queue.iter().map(|q| q.data.len() - q.taken).sum()
+    }
+
     /// Put the frames a sender handed over at `tick` on the wire.
     pub fn send(&mut self, direction: usize, tick: u64, frames: &[Frame]) {
         for frame in frames {
-            self.one(direction, tick, frame.seq, &frame.data[..usize::from(frame.len)]);
+            self.one(direction, tick, frame.seq, &frame.data[..usize::from(frame.len)], IN_FLIGHT_MAX);
         }
     }
 
-    fn one(&mut self, direction: usize, tick: u64, sender_seq: u32, payload: &[u8]) {
+    /// Put one burst on the wire. The sender keeps to the room there is.
+    pub fn send_bytes(&mut self, direction: usize, tick: u64, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.one(direction, tick, bytes.len() as u32, bytes, usize::MAX);
+        }
+    }
+
+    /// `most` is the number of transmissions the wire holds.
+    fn one(&mut self, direction: usize, tick: u64, sender_seq: u32, payload: &[u8], most: usize) {
         use LinkFaultKind::*;
         let faults = LinkFaultKind::ALL.map(|kind| self.fault(direction, kind, tick));
         let latency = self.config.latency_us * (HZ / 1_000_000);
         let jitter = self.config.jitter_us * (HZ / 1_000_000);
-        let wire = (payload.len().max(1) as u64 * BITS_PER_BYTE * HZ).div_ceil(u64::from(self.config.baud));
+        let wire = wire_ticks(payload.len(), u64::from(self.config.baud));
         let lane = &mut self.lanes[direction];
         lane.seq = lane.seq.wrapping_add(1);
         lane.stats[0] += 1;
@@ -217,11 +280,10 @@ impl Link {
         let draws: [u64; 8] = std::array::from_fn(|_| splitmix(&mut lane.random));
         let fires = |kind: LinkFaultKind| chance(draws[1 + kind as usize], faults[kind as usize].0);
         let hold = |kind: LinkFaultKind| (faults[kind as usize].1 * (HZ / 1000) as f64).round() as u64;
-        let mut frame = Frame { seq: sender_seq, len: payload.len() as u16, sent_tick: tick, ..Frame::default() };
-        frame.data[..payload.len()].copy_from_slice(payload);
+        let mut data = payload.to_vec();
         let (mut outcome, mut arrival) = ("queued", None);
         let (mut corrupted, mut duplicated, mut reordered, mut delayed) = (false, false, false, false);
-        if lane.queue.len() >= IN_FLIGHT_MAX {
+        if lane.queue.len() >= most {
             outcome = "overflow";
             lane.stats[9] += 1;
         } else {
@@ -252,12 +314,12 @@ impl Link {
                 }
                 if fires(Corrupt) && !payload.is_empty() {
                     let bit = draws[7] % (payload.len() as u64 * 8);
-                    frame.data[(bit / 8) as usize] ^= 1 << (bit % 8);
+                    data[(bit / 8) as usize] ^= 1 << (bit % 8);
                     corrupted = true;
                     lane.stats[5] += 1;
                 }
                 arrival = Some(at);
-                let copies = if fires(Duplicate) && lane.queue.len() + 2 <= IN_FLIGHT_MAX {
+                let copies = if fires(Duplicate) && lane.queue.len().saturating_add(2) <= most {
                     duplicated = true;
                     lane.stats[6] += 1;
                     2
@@ -267,7 +329,7 @@ impl Link {
                 for copy in 0..copies {
                     let at = at + copy * wire;
                     lane.order += 1;
-                    let queued = Queued { arrival: at, order: lane.order, frame };
+                    let queued = Queued { arrival: at, order: lane.order, seq: sender_seq, sent: tick, data: data.clone(), taken: 0 };
                     let index = lane.queue.partition_point(|q| (q.arrival, q.order) <= (at, lane.order));
                     lane.queue.insert(index, queued);
                 }
@@ -367,5 +429,72 @@ mod tests {
         link.miss(0, u64::MAX);
         let stats: std::collections::BTreeMap<_, _> = link.stats().collect();
         assert_eq!(stats["link.ap_to_mcu.missed"], 64);
+    }
+}
+#[cfg(test)]
+mod port_tests {
+    use super::*;
+
+    const STEP: u64 = HZ / 1000;
+
+    fn link(baud: u32, faults: Vec<LinkFaultRule>) -> Link {
+        Link::new(LinkConfig { baud, faults, ..LinkConfig::default() })
+    }
+
+    /// (step, bytes) of every step that brought something.
+    fn arrivals(link: &mut Link, steps: u64) -> Vec<(u64, Vec<u8>)> {
+        (0..steps)
+            .filter_map(|step| Some((step, link.receive_bytes(0, step * STEP))).filter(|a| !a.1.is_empty()))
+            .collect()
+    }
+
+    fn all(link: &mut Link, steps: u64) -> Vec<u8> {
+        arrivals(link, steps).into_iter().flat_map(|a| a.1).collect()
+    }
+
+    #[test]
+    fn bytes_arrive_as_on_a_serial_line() {
+        let mut link = link(115_200, Vec::new());
+        let burst: Vec<u8> = (0..300).map(|i| i as u8).collect();
+        link.send_bytes(0, 0, &burst);
+        assert_eq!(link.on_the_way(0), 300);
+        let got = arrivals(&mut link, 40);
+        // 11 or 12 bytes a step, the last in the 27th.
+        assert_eq!((got.len(), got[0].0, got.last().unwrap().0), (27, 1, 27));
+        assert!(got.iter().all(|(_, bytes)| bytes.len() <= 12));
+        assert_eq!(got.into_iter().flat_map(|a| a.1).collect::<Vec<_>>(), burst);
+        assert_eq!(link.on_the_way(0), 0);
+    }
+
+    #[test]
+    fn a_fault_takes_a_whole_burst_and_bursts_never_mix() {
+        use LinkFaultKind::*;
+        let through = |kind| {
+            let mut rule = LinkFaultRule::new(kind);
+            rule.to_ms = Some(1);
+            rule.delay_ms = 20.0;
+            let mut link = link(115_200, vec![rule]);
+            link.send_bytes(0, 0, &[1; 30]);
+            link.send_bytes(0, STEP, &[2; 30]);
+            all(&mut link, 100)
+        };
+        let (one, two) = (vec![1; 30], vec![2; 30]);
+        let both = [one.clone(), two.clone()].concat();
+        assert_eq!(through(Drop), two);
+        assert_eq!(through(Silence), two);
+        assert_eq!(through(Duplicate), [one.clone(), both.clone()].concat());
+        assert_eq!(through(Delay), both);
+        assert_eq!(through(Reorder), [two, one].concat());
+        let corrupt = through(Corrupt);
+        assert_eq!(corrupt.iter().zip(&both).map(|(a, b)| (a ^ b).count_ones()).sum::<u32>(), 1);
+    }
+
+    #[test]
+    fn a_receiver_that_is_not_there_loses_what_arrived() {
+        let mut link = link(115_200, Vec::new());
+        link.send_bytes(0, 0, &[1; 30]);
+        // Two steps of bytes are gone; the rest is still coming.
+        link.miss_bytes(0, 2 * STEP);
+        assert_eq!(all(&mut link, 10).len(), 30 - 23);
     }
 }

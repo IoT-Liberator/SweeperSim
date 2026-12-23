@@ -203,6 +203,10 @@ fn native_for(robot: &Robot) -> Capabilities {
         channels: ["start", "dock", "spot"]
             .iter()
             .map(|key| channel(&format!("panel.key.{key}"), None, ChannelKind::DigitalLine, false))
+            // What a firmware library prints.
+            .chain(crate::robot::lanes(&robot.processors).iter().map(String::as_str).chain([crate::robot::ALL]).map(
+                |slot| channel(&format!("{slot}.console"), None, ChannelKind::ByteStream(Direction::Tx), false),
+            ))
             .collect(),
         signals: vec![
             signal("wheel.left.duty", SignalLayer::Actuator, "1"),
@@ -490,12 +494,16 @@ impl EngineHost {
                     ("seed", config.seed.to_string()),
                 ];
                 let selected = Arc::new(choice.robot);
-                let mcu = selected.slot(Role::Motion).map(&library).transpose()?;
-                let navigation = processors.iter().find(|p| p.navigates()).expect("checked by Robot::parse");
-                let navigation = library(&navigation.name)?;
                 let capabilities = native_for(&selected);
-                let mut graph = crate::sil::native::Graph::new(selected, mcu, navigation)
-                    .map_err(|detail| SessionError::InvalidArgument { detail })?;
+                let mut graph = if config.slots.contains_key(&SlotId(crate::robot::ALL.into())) {
+                    crate::sil::native::Graph::whole(selected, library(crate::robot::ALL)?)
+                } else {
+                    let mcu = selected.slot(Role::Motion).map(&library).transpose()?;
+                    let navigation = processors.iter().find(|p| p.navigates()).expect("checked by Robot::parse");
+                    let navigation = library(&navigation.name)?;
+                    crate::sil::native::Graph::new(selected, mcu, navigation)
+                        .map_err(|detail| SessionError::InvalidArgument { detail })?
+                };
                 if let Some(link) = &options.link {
                     link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
                     if topology == Topology::Direct {

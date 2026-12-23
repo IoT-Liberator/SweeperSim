@@ -25,6 +25,7 @@ sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
 s50-stm32 = { package = "cortexsim-core", path = "../cortexsim-core" }
 sweepersim-s50-serial-link = { path = "../s50-serial-link" }
 sweepersim-worker-link = { path = "../worker-link" }
+sweepersim-firmware = { path = "../firmware" }
 sweepersim-sil = { path = "../sweepersim-sil" }
 sweepersim-robots = { path = "../robots" }
 roxmltree = "0.14"

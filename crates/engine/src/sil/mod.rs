@@ -56,6 +56,8 @@
 
 pub(crate) mod board;
 pub(crate) mod codec;
+#[cfg(any(unix, windows))]
+pub(crate) mod firmware;
 pub(crate) mod link;
 pub mod names;
 pub mod processor_nodes;
@@ -118,6 +120,8 @@ pub(crate) mod native {
         pub topology: Topology,
         mcu: Option<PathBuf>,
         navigation: PathBuf,
+        /// `navigation` is one firmware library that is the whole robot.
+        whole: bool,
         /// The processor link instead of same-step delivery.
         pub link: Option<LinkConfig>,
         /// Record what each library is given and returns.
@@ -148,7 +152,42 @@ pub(crate) mod native {
                 (Topology::Direct, true) => return Err("direct AP owns traction, omit --mcu-library".into()),
                 _ => {}
             }
-            Ok(Self { robot, topology, mcu, navigation, link: None, record: None, identity: Vec::new(), strict: false, storage: None, seed: 0 })
+            Ok(Self { whole: false, robot, topology, mcu, navigation, link: None, record: None, identity: Vec::new(), strict: false, storage: None, seed: 0 })
+        }
+    }
+
+    impl Graph {
+        /// One firmware library as the whole robot.
+        pub(crate) fn whole(robot: Arc<crate::robot::Robot>, library: PathBuf) -> Self {
+            let topology = robot.topology();
+            Self { whole: true, robot, topology, mcu: None, navigation: library, link: None, record: None, identity: Vec::new(), strict: false, storage: None, seed: 0 }
+        }
+
+        /// Each processor that runs a library of the firmware interface, the
+        /// navigating one first: its name, its role and the file. `None` for
+        /// libraries of the software-in-the-loop interfaces.
+        fn firmware(&self) -> Result<Option<Vec<(String, Role, &Path)>>, String> {
+            if self.whole {
+                return Ok(Some(vec![(crate::robot::ALL.into(), Role::Both, self.navigation.as_path())]));
+            }
+            let speaks = firmware::exported(&self.navigation);
+            if self.mcu.as_deref().is_some_and(|mcu| firmware::exported(mcu) != speaks) {
+                return Err("both processors' libraries must be built for the same interface".into());
+            }
+            if !speaks {
+                return Ok(None);
+            }
+            let files = std::iter::once(&self.navigation).chain(&self.mcu);
+            let named = crate::robot::lanes(&self.robot.processors).into_iter().zip(files);
+            Ok(Some(
+                named
+                    .map(|(name, file)| {
+                        let of_name = self.robot.processors.iter().find(|p| p.name == name);
+                        let role = of_name.map_or(Role::Neither, |p| p.role);
+                        (name, role, file.as_path())
+                    })
+                    .collect(),
+            ))
         }
     }
 
@@ -228,6 +267,8 @@ pub(crate) mod native {
 
     mod plugin;
     use plugin::*;
+    use crate::robot::Role;
+    use crate::sil::{firmware::{self, Firmware, PORT_BYTES}, names::Sink};
 
     fn number<T: std::str::FromStr>(s: Option<&str>) -> Result<T, String> {
         s.and_then(|s| s.parse().ok()).ok_or_else(|| "missing or invalid command argument".into())
@@ -358,6 +399,8 @@ pub(crate) mod native {
     /// A graph has exactly one traction owner. The distributed AP publishes a
     /// request to the MCU in the same 1 ms cycle. The direct AP owns its PWM.
     enum Controllers {
+        /// Libraries of the firmware interface, the navigating one first.
+        Firmware(Vec<Firmware>),
         Distributed { navigation: Plugin, mcu: Plugin },
         Direct(Plugin),
         Stream(Box<Transport>),
@@ -372,12 +415,34 @@ pub(crate) mod native {
         scanner: Option<f64>,
     }
 
+    /// What the outputs of the firmware drive; a sink nobody has stays at 0.
+    fn commands(processors: &[Firmware]) -> Decided {
+        let of = |sink| processors.iter().find_map(|p| p.output(sink));
+        let drive = |sink| of(sink).unwrap_or(0.0);
+        let motors = Actuation {
+            flags: 1,
+            duty: [drive(Sink::WheelDuty(0)), drive(Sink::WheelDuty(1))],
+            ..Actuation::default()
+        };
+        let board = io_abi::Outputs {
+            flags: if drive(Sink::ChargerGate) >= 0.5 { io_abi::CHARGE_ENABLE } else { 0 },
+            main_brush: drive(Sink::MainBrush),
+            side_brush: drive(Sink::SideBrush),
+            fan: drive(Sink::Fan),
+            charge_current_a: drive(Sink::ChargerCurrent),
+            led: std::array::from_fn(|i| drive(Sink::Led(i))),
+            ..io_abi::Outputs::default()
+        };
+        Decided { navigation: Actuation::default(), motors, board: Some(board), scanner: of(Sink::Lidar) }
+    }
+
     impl Controllers {
         fn extended(&self) -> bool {
             match self {
                 Self::Distributed { navigation, mcu } => navigation.has_board() || mcu.has_board(),
                 Self::Direct(ap) => ap.has_board(),
                 Self::Stream(_) => false,
+                Self::Firmware(_) => true,
             }
         }
 
@@ -386,6 +451,32 @@ pub(crate) mod native {
         ) -> Result<Decided, String> {
             let none = io_abi::Outputs::default();
             let direct = match self {
+                Self::Firmware(processors) => {
+                    let (robot, view) = (wires.robot, board.expect("firmware always has a board"));
+                    let mut link = wires.link.as_deref_mut();
+                    for (slot, firmware) in processors.iter_mut().enumerate() {
+                        // A halted processor is not called.
+                        firmware.halted = wires.halted[slot];
+                        // The wire's directions are named after its sender: the
+                        // navigating processor, slot 0, receives direction 1.
+                        let toward = 1 - slot;
+                        if firmware.halted {
+                            if let Some(link) = &mut link {
+                                link.miss_bytes(toward, wires.tick);
+                            }
+                            continue;
+                        }
+                        let received = link.as_mut().map_or_else(Vec::new, |l| l.receive_bytes(toward, wires.tick));
+                        let room = link.as_ref().map_or(0, |l| PORT_BYTES.saturating_sub(l.on_the_way(slot)));
+                        let wire = firmware::Wire { received: &received, room };
+                        let time_ns = wires.tick / TICK * 1_000_000;
+                        firmware.step(robot, time_ns, sensors, view, wires.rays, wires.edges, wire)?;
+                        if let Some(link) = &mut link {
+                            link.send_bytes(slot, wires.tick, firmware.sent());
+                        }
+                    }
+                    return Ok(commands(processors));
+                }
                 Self::Distributed { navigation, mcu } => {
                     let (nav, ap) = navigation
                         .call(0, abi::NAVIGATION, wires, sensors, board, request, &none)
@@ -495,6 +586,8 @@ pub(crate) mod native {
         releases: [u64; 4],
         ms: u64,
         rays: Vec<lidar::Ray>,
+        /// The same rays as firmware is given them.
+        beams: Vec<sweepersim_firmware::c::Ray>,
         pose: [f64; 3],
         z_roll_pitch: [f64; 3],
         profile: Profile,
@@ -544,6 +637,9 @@ pub(crate) mod native {
             let model = graph.robot.model.profile;
             let two = graph.mcu.is_some();
             let flags = u32::from(graph.strict) * v2::STRICT + u32::from(graph.link.is_some()) * v2::LINK;
+            if let Some(processors) = graph.firmware()? {
+                return Self::load_firmware(graph, scene, recorder, soc, processors);
+            }
             let configs = [
                 config(&graph.robot, graph.topology.ap_role(), flags, graph.link.as_ref(), graph.seed),
                 config(&graph.robot, abi::MCU, flags, graph.link.as_ref(), graph.seed),
@@ -598,6 +694,49 @@ pub(crate) mod native {
             Ok(engine)
         }
 
+        fn load_firmware(
+            graph: &Graph,
+            scene: &SceneSpec,
+            recorder: Option<crate::observe::telemetry::Recorder>,
+            soc: Option<f64>,
+            processors: Vec<(String, Role, &Path)>,
+        ) -> Result<Self, String> {
+            if graph.record.is_some() {
+                return Err("a firmware library has no input recording yet".into());
+            }
+            // Two processors are wired to each other; one has nobody to talk to.
+            let link = match processors.len() {
+                2 => Some(graph.link.clone().unwrap_or_default()),
+                _ if graph.link.is_some() => return Err("one processor has no processor link".into()),
+                _ => None,
+            };
+            let names: Vec<String> = processors.iter().map(|p| p.0.clone()).collect();
+            let mut loaded = Vec::new();
+            for (slot, (processor, role, file)) in processors.into_iter().enumerate() {
+                let kept = graph.storage.as_ref().map(|dir| dir.join(format!("{processor}.bin")));
+                let initial = match &kept {
+                    Some(kept) if kept.is_file() => std::fs::read(kept).map_err(|e| format!("persistent storage: {e}"))?,
+                    _ => Vec::new(),
+                };
+                let seat = firmware::Seat {
+                    robot: &graph.robot,
+                    processor: &processor,
+                    role,
+                    seed: graph.seed,
+                    step_ns: 1_000_000,
+                    storage: &initial,
+                    peer: link.as_ref().map(|link| (names[1 - slot].as_str(), link.baud)),
+                };
+                loaded.push(Firmware::start(file, &seat, kept)?);
+            }
+            let mut engine = Self::world(&graph.robot, scene, recorder, Controllers::Firmware(loaded), soc)?;
+            engine.link = link.map(Link::new);
+            if graph.seed != 0 {
+                engine.physics.send(Request::Reseed(graph.seed));
+            }
+            Ok(engine)
+        }
+
         fn world(
             robot: &Arc<crate::robot::Robot>, scene: &SceneSpec, recorder: Option<crate::observe::telemetry::Recorder>,
             controllers: Controllers, soc: Option<f64>,
@@ -628,6 +767,7 @@ pub(crate) mod native {
                 releases: [0; 4],
                 ms: 0,
                 rays: Vec::new(),
+                beams: Vec::new(),
                 pose: scene.start,
                 z_roll_pitch: [0.0; 3],
                 profile: Profile::default(),
@@ -756,6 +896,18 @@ pub(crate) mod native {
             Ok(())
         }
 
+        /// The lines firmware printed since the last call, with the processor.
+        pub(crate) fn take_console(&mut self) -> Vec<(String, Vec<u8>)> {
+            let Controllers::Firmware(processors) = &mut self.controllers else { return Vec::new() };
+            processors
+                .iter_mut()
+                .flat_map(|p| {
+                    let name = p.processor().to_string();
+                    p.take_lines().into_iter().map(move |line| (name.clone(), line))
+                })
+                .collect()
+        }
+
         /// Frames sent since the last call, as JSON lines.
         pub(crate) fn take_link_log(&mut self) -> Vec<String> {
             self.link.as_mut().map_or_else(Vec::new, Link::take_log)
@@ -843,8 +995,15 @@ pub(crate) mod native {
             if let Some(tape) = &mut self.tape {
                 tape.begin(ms)?;
             }
+            self.beams.clear();
+            if matches!(self.controllers, Controllers::Firmware(_)) {
+                beams(&self.rays, self.scanner, self.spindle.rpm, &mut self.beams)?;
+            }
             let mut wires = Wires {
                 link: self.link.as_mut(), tape: self.tape.as_mut(), tick, strict: self.strict, halted: self.halted,
+                robot: &self.robot,
+                rays: &self.beams,
+                edges: self.board.as_ref().map_or(&[], |b| &b.taken),
             };
             let Decided { navigation: nav, motors: output, board: outputs, scanner } =
                 self.controllers.cycle(&mut wires, sensors, view.as_ref(), &self.request)?;
@@ -915,6 +1074,30 @@ pub(crate) mod native {
                 angle: -98.4_f64.to_radians() - std::f64::consts::TAU * ray.bin as f64 / scanner.bins as f64,
             };
             sensors.ray_count += 1;
+        }
+        Ok(())
+    }
+
+    /// The rays as firmware is given them: from the lens, with the beam's real
+    /// direction in the body frame at the turret's speed.
+    fn beams(
+        rays: &[lidar::Ray],
+        scanner: lidar::Sensor,
+        rpm: f64,
+        out: &mut Vec<sweepersim_firmware::c::Ray>,
+    ) -> Result<(), String> {
+        let spin = rpm.max(0.0) * std::f64::consts::TAU / 60.0;
+        for ray in rays {
+            if ray.bin >= scanner.bins || !(0.0..=scanner.range).contains(&ray.distance) {
+                return Err("invalid lidar measurement".into());
+            }
+            out.push(sweepersim_firmware::c::Ray {
+                time_ns: (u128::from(ray.tick) * 125 / 9) as u64,
+                bin: ray.bin as u32,
+                scanner: 0,
+                metres: ray.distance,
+                angle: scanner.beam_angle(ray.bin, spin),
+            });
         }
         Ok(())
     }

@@ -91,6 +91,11 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
     } else if let Some((path, origin)) = &spec.firmware {
         slots.insert(mcu, image(ImageArtifacts::Raw(path.clone()), origin));
     }
+    for (slot, path) in &spec.processors {
+        if slots.insert(SlotId(slot.clone()), library(path)).is_some() {
+            return Err(config_error(format!("processor {slot} is given twice")));
+        }
+    }
     let start = match spec.start {
         None => StartPose::Dock,
         Some([x, y, yaw]) => StartPose::World(Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] }),

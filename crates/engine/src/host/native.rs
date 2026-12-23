@@ -426,6 +426,10 @@ impl Owner<'_> {
         self.duty = report.duty;
         self.publisher.after_tick(self.shared, &report)?;
         let (sent, ms_done) = (VirtualTime(report.ms * MS), report.ms + 1);
+        for (processor, line) in self.engine.take_console() {
+            let channel = ChannelId(format!("{processor}.console"));
+            self.shared.emit(sent, StampTiming::Exact, None, Event::ConsoleLine { channel, bytes: line });
+        }
         for line in self.engine.take_link_log() {
             self.shared.emit(sent, StampTiming::Exact, None, Event::Log(format!("LINK {line}")));
         }

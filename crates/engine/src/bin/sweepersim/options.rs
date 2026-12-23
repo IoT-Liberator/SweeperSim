@@ -76,6 +76,8 @@ pub struct RunSpec {
     pub magnetic_field_ut: Option<sweepersim_engine::host::MagneticField>,
     pub mcu_node: Option<PathBuf>,
     pub ap_node: Option<PathBuf>,
+    /// `--processor SLOT=library:FILE`, by slot.
+    pub processors: BTreeMap<String, PathBuf>,
     pub mcu_library: Option<PathBuf>,
     pub navigation_library: Option<PathBuf>,
     pub root: Option<(PathBuf, Origin)>,
@@ -278,6 +280,15 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
         }
         "mcu_node" | "processors.mcu.node" => spec.mcu_node = Some(path(&value)?),
         "ap_node" | "processors.ap.node" => spec.ap_node = Some(path(&value)?),
+        "processor" => {
+            let given = text(&value)?;
+            let (slot, file) = given
+                .split_once("=library:")
+                .ok_or_else(|| format!("processor SLOT=library:FILE, not {given}"))?;
+            if spec.processors.insert(slot.into(), path(&Value::Text(file.into()))?).is_some() {
+                return Err(format!("processor {slot} is given twice"));
+            }
+        }
         "mcu_library" | "processors.mcu.native" => spec.mcu_library = Some(path(&value)?),
         "navigation_library" | "processors.ap.native" => spec.navigation_library = Some(path(&value)?),
         "root" | "processors.ap.vendor" => spec.root = Some((path(&value)?, Origin::Vendor)),

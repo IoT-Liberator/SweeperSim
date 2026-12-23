@@ -42,6 +42,8 @@ pub(crate) struct SilBoard {
     /// The physical cap, apart from the panel's switch input.
     cap_physical: bool,
     edges: Vec<IrEdge>,
+    /// Every edge the last sample took, for firmware, which has no limit.
+    pub taken: Vec<IrEdge>,
     ir_levels: [bool; 3],
     winding_a: [f64; 2],
     applied: Outputs,
@@ -106,6 +108,7 @@ impl SilBoard {
             switched: Default::default(),
             cap_physical: false,
             edges: Vec::new(),
+            taken: Vec::new(),
             ir_levels: [true; 3],
             winding_a: [0.0; 2],
             applied: Outputs::default(),
@@ -216,8 +219,10 @@ impl SilBoard {
         self.switched.cap = cap || self.cap_physical;
         let mut view = self.view(now);
         // Keep the newest edges if a step ever holds more than fit.
-        let skip = self.edges.len().saturating_sub(view.ir_edges.len());
-        for (slot, edge) in view.ir_edges.iter_mut().zip(self.edges.drain(..).skip(skip)) {
+        self.taken.clear();
+        self.taken.append(&mut self.edges);
+        let skip = self.taken.len().saturating_sub(view.ir_edges.len());
+        for (slot, edge) in view.ir_edges.iter_mut().zip(self.taken.iter().copied().skip(skip)) {
             *slot = edge;
             view.edge_count += 1;
         }

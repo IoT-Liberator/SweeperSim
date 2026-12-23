@@ -165,3 +165,73 @@ fn rays_reach_the_libraries_as_local_bearings() {
     ray_row(&ray(3, 0.25), &mut row);
     assert_eq!(row, "[160000,3,0.00000000,0.00000000,1.00000000,0.00000000,0.25]");
 }
+
+/// The engine with one library of `tests/firmware` as the whole S50, in a
+/// walled 4 x 3 m room, at its middle and turned by 0.3 rad.
+fn firmware_engine(name: &str) -> (Engine, Arc<crate::robot::Robot>) {
+    let robot = crate::robot::s50().clone();
+    let library = crate::sil::firmware::test_library(name);
+    let wall = "#".repeat(80);
+    let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
+    let spec = SceneSpec::parse(&format!("lidar 80 60 0.05 2 1.5 0.3 {grid}")).unwrap();
+    let engine = Engine::open(&Graph::whole(robot.clone(), library.clone()), &spec, None).unwrap();
+    std::fs::remove_file(library).unwrap();
+    (engine, robot)
+}
+
+/// The header's formula, with the robot's figures, puts every return on a wall.
+#[test]
+fn a_ray_ends_on_the_wall() {
+    let (mut engine, robot) = firmware_engine("scan");
+    let figures = crate::sil::names::figures(&robot, Role::Both, &[]);
+    let figure = |name: &str| figures.iter().find(|f| f.0 == name).unwrap().2;
+    let (mut hits, mut worst) = (0, 0.0_f64);
+    for _ in 0..1500 {
+        engine.tick().unwrap();
+        let [x0, y0, turn] = engine.pose();
+        for ray in engine.beams.iter().filter(|ray| ray.metres > 0.0) {
+            let a = figure("lidar.yaw") + ray.angle;
+            let lens = a + figure("lidar.lens_angle");
+            let x = figure("lidar.x") - figure("lidar.lens_offset") * lens.cos() + ray.metres * a.cos();
+            let y = figure("lidar.y") - figure("lidar.lens_offset") * lens.sin() + ray.metres * a.sin();
+            let (x, y) = (x0 + x * turn.cos() - y * turn.sin(), y0 + x * turn.sin() + y * turn.cos());
+            // The inner faces of the walls.
+            let off = (x - 0.05).abs().min((x - 3.95).abs()).min((y - 0.05).abs()).min((y - 2.95).abs());
+            (hits, worst) = (hits + 1, worst.max(off));
+        }
+    }
+    assert!(hits > 1000 && worst < 0.001, "{hits} returns, {worst} m off a wall");
+}
+
+/// Outputs hold until changed; a halt drives nothing and then they are back.
+#[test]
+fn a_halted_processor_drives_nothing_then_goes_on() {
+    use crate::physics::disturbances::Disturbance::Halt;
+    let (mut engine, _) = firmware_engine("set_once");
+    let duty = |engine: &mut Engine| {
+        (0..5).map(|_| engine.tick().unwrap().duty).last().unwrap()
+    };
+    assert_eq!(duty(&mut engine), [0.3, 0.3]);
+    engine.disturb(Halt { slot: 0, on: true }).unwrap();
+    assert_eq!(duty(&mut engine), [0.0, 0.0]);
+    engine.disturb(Halt { slot: 0, on: false }).unwrap();
+    assert_eq!(duty(&mut engine), [0.3, 0.3]);
+}
+
+/// One file in both slots: the navigating one prints what the motion one sends,
+/// byte by byte as the wire brings it.
+#[test]
+fn two_libraries_talk_through_their_ports() {
+    let robot = crate::robot::s50().clone();
+    let library = crate::sil::firmware::test_library("talk");
+    let graph = Graph::new(robot, Some(library.clone()), library.clone()).unwrap();
+    let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None).unwrap();
+    std::fs::remove_file(library).unwrap();
+    let mut printed = Vec::new();
+    for ms in 0..60 {
+        engine.tick().unwrap();
+        printed.extend(engine.take_console().into_iter().map(|(who, line)| (ms, who, String::from_utf8(line).unwrap())));
+    }
+    // 300 bytes at 115200 baud take 26.04 ms.
+    assert_eq!(printed, [(27, "ap".to_string(), "@phase 300 bytes from mcu".to_string())]);
+}

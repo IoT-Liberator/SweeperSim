@@ -10,13 +10,14 @@ fn a_renamed_copy_has_the_same_sets_and_coupling_takes_the_mixed_ones() {
     use ImageKind::{FirmwareLibrary as L, Image as I, ProcessorLibrary as P};
     let pair = |ap, mcu| vec![("ap", ap), ("mcu", mcu)];
     let mut robot = (**crate::robot::s50()).clone();
-    let all = [pair(I, I), pair(I, P), pair(P, I), pair(P, P), pair(L, L)];
+    let whole = vec![(ALL, L)];
+    let all = [pair(I, I), pair(I, P), pair(P, I), pair(P, P), pair(L, L), whole.clone()];
     assert_eq!(sets(&robot), all);
     robot.name = "nobody".into();
     assert_eq!(sets(&robot), all);
     for coupling in [Some(true), None] {
         robot.tightly_coupled = coupling;
-        assert_eq!(sets(&robot), [pair(I, I), pair(P, P), pair(L, L)]);
+        assert_eq!(sets(&robot), [pair(I, I), pair(P, P), pair(L, L), whole.clone()]);
     }
 }
 

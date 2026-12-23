@@ -142,9 +142,15 @@ fn refuse(code: &'static str, detail: impl Into<String>) -> Result<(), Refusal> 
     Err(Refusal { code, detail: detail.into() })
 }
 
+/// In place of the slots: one firmware library that is the whole robot.
+pub const ALL: &str = "all";
+
 /// Whether `robot` may run with `filled`, a kind for each filled slot.
 pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Refusal> {
     let slots = slots(&robot.processors);
+    if filled.len() == 1 && filled.get(ALL) == Some(&ImageKind::FirmwareLibrary) {
+        return Ok(());
+    }
     if let Some(name) = filled.keys().find(|name| !slots.iter().any(|p| p.name == **name)) {
         let message = if robot.processors.iter().any(|p| p.name == *name) {
             Message::ProcessorSlotIdle { slot: name }.text()
@@ -203,6 +209,10 @@ pub fn choices(robot: &Robot) -> Vec<BTreeMap<&str, ImageKind>> {
             .collect();
     }
     sets.retain(|set| check(robot, set).is_ok());
+    // With one processor, "all" is that one.
+    if slots(&robot.processors).len() > 1 {
+        sets.push(BTreeMap::from([(ALL, FirmwareLibrary)]));
+    }
     sets
 }
 
