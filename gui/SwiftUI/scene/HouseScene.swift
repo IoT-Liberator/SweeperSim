@@ -54,13 +54,6 @@ struct MapCamera {
       x: size.width / 2 + px * (cos(a) * dx + sin(a) * dy),
       y: size.height / 2 - px * ((-sin(a) * dx + cos(a) * dy) * sin(e) + cos(e) * z))
   }
-  func floorPoint(_ screen: CGPoint) -> CGPoint {
-    let u = (screen.x - size.width / 2) / px
-    let v = (size.height / 2 - screen.y) / px / sin(elevation)
-    return CGPoint(
-      x: center.x + u * cos(azimuth) - v * sin(azimuth),
-      y: center.y + u * sin(azimuth) + v * cos(azimuth))
-  }
   var matrix: simd_float4x4 {
     let a = Float(azimuth)
     let e = Float(elevation)

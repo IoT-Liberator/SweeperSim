@@ -63,6 +63,9 @@ jobs:
           cargo build --release --locked -p native-firmware-example
       - name: Rust workspace
         run: cargo test --release --locked --workspace
+      # Ignored by default because they need the example libraries built above.
+      - name: Processor slots
+        run: cargo test --release --locked -p sim-core --test processor_nodes -- --ignored
       # The MCP tests load the libraries beside the binary.
       - name: MCP server
         shell: bash

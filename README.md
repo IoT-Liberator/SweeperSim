@@ -89,6 +89,8 @@ The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with liba
 
 The interface is specified in [`docs/ui-spec/`](docs/ui-spec/README.md).
 
+More detail: the [module map](docs/architecture.md), [brush and fan dynamics](docs/cleaning-drives.md), [the S50 panel and diagnostic input](docs/panel-service.md) and [the common Mechanics pose](docs/shared-mechanics.md).
+
 ## Licensing
 
 | Part | Licence |

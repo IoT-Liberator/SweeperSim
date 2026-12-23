@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! "slam-record v1": what the robot's Linux board receives (LDS packets and
-//! the MCU's reports), with the true pose beside it for evaluation. The
-//! format is documented in `docs/internal/slam-record-format.md`.
+//! the MCU's reports), with the true pose beside it for evaluation. The writers
+//! and the parser in this module define the format.
 //!
 //! [`Recorder`] is fed by the board loop (`allwinner_r16/board_loop.rs`) and only formats and
 //! writes; it never feeds anything back into the run. [`read`] parses a

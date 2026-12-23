@@ -162,11 +162,6 @@ impl Bell {
             }
         }
     }
-
-    /// Sleepers currently parked on this bell (diagnostic).
-    pub fn sleepers(&self) -> u32 {
-        self.sleepers.load(SeqCst)
-    }
 }
 
 #[cfg(target_os = "macos")]

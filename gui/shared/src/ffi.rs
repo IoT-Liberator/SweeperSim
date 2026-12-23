@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Bindings to the native runtime and shared view. No UI toolkit dependency.
-#![allow(dead_code)]
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct Live {
@@ -241,8 +240,10 @@ unsafe extern "C" {
     pub(crate) fn free(arg0: usize) -> ();
     #[link_name = "sweepersim_native_run_options_v1"]
     pub(crate) fn run_options(ctx: usize, power: u32, worker: *const std::ffi::c_char) -> i32;
+    #[cfg(unix)]
     #[link_name = "sweepersim_native_record_v1"]
     pub(crate) fn record(arg0: usize, arg1: i32) -> i32;
+    #[cfg(windows)]
     #[link_name = "sweepersim_native_record_handle_v1"]
     pub(crate) fn record_handle(arg0: usize, arg1: usize) -> i32;
     #[link_name = "sweepersim_native_send_v1"]
@@ -322,8 +323,6 @@ unsafe extern "C" {
     pub(crate) fn view_clean_command(view: usize, code: u32) -> i32;
     #[link_name = "sweepersim_native_view_signals_v1"]
     pub(crate) fn view_signals(input: *const Live, out: *mut Signals) -> i32;
-    #[link_name = "sweepersim_native_view_cleaning_v1"]
-    pub(crate) fn view_cleaning(arg0: usize, arg1: u32) -> i32;
     #[link_name = "sweepersim_native_view_history_v1"]
     pub(crate) fn view_history(
         arg0: usize,

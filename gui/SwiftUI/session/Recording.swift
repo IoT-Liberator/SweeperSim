@@ -46,12 +46,6 @@ struct Transfer: Identifiable {
 
 let hexByte = (0...255).map { String(format: "%02X", $0) }
 func hex32(_ n: UInt32) -> String { String(format: "0x%08X", n) }
-func ms(_ tick: UInt64) -> String { String(format: "%.6f", Double(tick) / Double(ticksPerMS)) }
-func clockText(_ tick: UInt64) -> String {
-  let us = tick / 72
-  return String(
-    format: "%02llu:%02llu.%06llu", us / 60_000_000, us / 1_000_000 % 60, us % 1_000_000)
-}
 
 extension Array where Element == Transfer {
   func insertionIndex(for tick: UInt64) -> Int {
@@ -153,17 +147,6 @@ final class TraceLibrary: @unchecked Sendable {
     }
   }
 
-  private struct Motion {
-    var tick, ms: UInt64
-    var left, right: Int32
-    var values: (Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double)
-    init(_ r: MotionReport) {
-      tick = r.tick; ms = r.ms
-      left = r.wheels[0]; right = r.wheels[1]
-      func value(_ i: Int) -> Double { r.values[i] ?? .nan }
-      values = (value(0),value(1),value(2),value(3),value(4),value(5),value(6),value(7),value(8),value(9),value(10))
-    }
-  }
   private func render(_ publish: (Write, UnsafeMutableRawPointer) -> Int32) throws -> String {
     var text = ""
     let status = withUnsafeMutablePointer(to: &text) { destination in
@@ -187,9 +170,6 @@ final class TraceLibrary: @unchecked Sendable {
   }
   func transfersCSV(_ rows: [Transfer]) throws -> String {
     try export(0,rows.map { Row(tick: $0.tick, channel: UInt64($0.channel.rawValue), a: UInt64($0.a), b: UInt64($0.b)) })
-  }
-  func motionCSV(_ rows: [MotionReport]) throws -> String {
-    try export(2, rows.map(Motion.init))
   }
 }
 

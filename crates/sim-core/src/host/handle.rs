@@ -915,9 +915,7 @@ impl Session for Handle {
             })
             .collect();
         let at = self.check(key)?.clock.committed;
-        return Ok(CpuState { at, registers, halted: false, instructions: None, fault: None, exceptions: Vec::new(), clocks_hz: Vec::new() });
-        #[allow(unreachable_code)]
-        unsupported("cpu_state", "processor inspection is not routed to the live owner yet")
+        Ok(CpuState { at, registers, halted: false, instructions: None, fault: None, exceptions: Vec::new(), clocks_hz: Vec::new() })
     }
 
     fn read_memory(&self, key: SessionKey, slot: &SlotId, range: MemoryRange) -> SessionResult<Vec<u8>> {
@@ -927,9 +925,7 @@ impl Session for Handle {
         let query = format!("mem {} {}", range.address.value, range.bytes);
         let text = self.inspect(key, slot, SlotOperation::ReadPhysicalMemory, "read_memory", query)?;
         let digit = |b: u8| (b as char).to_digit(16).unwrap_or(0) as u8;
-        return Ok(text.as_bytes().chunks(2).map(|p| digit(p[0]) << 4 | digit(*p.last().unwrap_or(&b'0'))).collect());
-        #[allow(unreachable_code)]
-        unsupported("read_memory", "processor inspection is not routed to the live owner yet")
+        Ok(text.as_bytes().chunks(2).map(|p| digit(p[0]) << 4 | digit(*p.last().unwrap_or(&b'0'))).collect())
     }
 
     fn peripherals(&self, _key: SessionKey, _slot: &SlotId) -> SessionResult<Vec<PeripheralDescriptor>> {

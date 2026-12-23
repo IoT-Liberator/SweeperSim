@@ -428,11 +428,6 @@ impl Host {
         self.generation
     }
 
-    /// How long the host spins before it sleeps while waiting for a reply.
-    pub fn set_spin(&mut self, spin: Duration) {
-        self.spin = spin;
-    }
-
     /// Make the next command's sequence `last + 1` (skipping 0): for tests
     /// that bring the 32-bit sequence round its wrap.
     #[doc(hidden)]
@@ -797,10 +792,6 @@ impl Worker {
         self.region.header().profile
     }
 
-    pub fn channel_name(&self) -> &'static str {
-        self.channel.name()
-    }
-
     /// First byte of guest RAM, and its length. The worker may touch it only
     /// while handling a command.
     pub fn ram(&self) -> (*mut u8, usize) {
@@ -859,11 +850,6 @@ impl Worker {
                 Wait::PeerGone => return Err(IpcError::HostGone),
             }
         }
-    }
-
-    /// The command being handled.
-    pub fn command(&self) -> &Envelope {
-        &self.command
     }
 
     /// Publish the decision of the current quantum and go on without waiting.

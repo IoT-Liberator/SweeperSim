@@ -4,27 +4,6 @@ import SwiftUI
 
 enum LinuxProfile: String, CaseIterable {
   case services, boot, isolated, explore
-
-  var title: String {
-    switch self {
-    case .services: "OEM services"
-    case .boot: "Boot and UART"
-    case .isolated: "Isolated Linux"
-    case .explore: "Exploration, 15 min"
-    }
-  }
-
-  var detail: String {
-    switch self {
-    case .services:
-      "RoboController and a separate STM32 instance on UART2. The V6 map is not installed in Linux."
-    case .boot:
-      "BusyBox, two synthetic V6 scans on UART1 and version requests to the STM32 on UART2."
-    case .isolated: "Kernel, BusyBox and init. The UART1 and UART2 inputs stay disconnected."
-    case .explore:
-      "Simulated autonomous exploration, 900 s. Starts automatically after 120 s. POSE positions come from stdout."
-    }
-  }
 }
 
 /// What the board last said about the scanner's turntable.

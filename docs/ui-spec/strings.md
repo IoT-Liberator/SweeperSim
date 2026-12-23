@@ -1,6 +1,6 @@
 # UI strings
 
-English is the base and only required UI language; these strings are kept as localisable resources (see `README.md`, "Language"). The first column is the Romanian string as it appears in the mock-up and in the screenshots in `assets/`; the second is the English string to use in the application; the third says where it appears. Strings that are identical in both languages (technical names, units, symbols) are listed only where they are part of a longer string or where a document gives them as a label.
+English is the base and only required UI language; these strings are kept as localisable resources (see `README.md`, "Language"). The first column is the Romanian string as it appears in the mock-up; the second is the English string to use in the application; the third says where it appears. Strings that are identical in both languages (technical names, units, symbols) are listed only where they are part of a longer string or where a document gives them as a label.
 
 Numeric values inside strings (times, counts, thresholds) are mock-up placeholders; see "Precedence rules" in `README.md`.
 

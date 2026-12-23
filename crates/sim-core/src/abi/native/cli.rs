@@ -40,14 +40,6 @@ pub(super) fn config_from(
                 let value = args.next().and_then(|v| v.into_string().ok()).filter(|v| !v.is_empty());
                 crate::robot::resolve_value(&value.ok_or("--robot ID|FILE")?)?;
             }
-            // The legacy runner accepts a worker executable. The native peer
-            // is in-process, so accept the compatibility argument but never
-            // execute it. Also accept --worker as a standalone mode switch.
-            "--worker" => {
-                if args.peek().is_some_and(|v| !v.to_string_lossy().starts_with("--")) {
-                    args.next();
-                }
-            }
             "--auto-clean" => auto_clean = true,
             "--magnetic-field-ut" => {
                 let value = args.next().and_then(|v| v.into_string().ok())

@@ -396,7 +396,6 @@ private extension Export {
       guard CommandLine.arguments.count == 3,
         let path = ProcessInfo.processInfo.environment["SWEEPERSIM_LABEL_SVG"],
         !FileManager.default.fileExists(atPath: path),
-        Bundle.main.object(forInfoDictionaryKey: "WorkspaceRoot") == nil,
         S50Underside.artwork == nil
       else { throw Failure("Use tools/build/export-mechanics.sh for public models only") }
       NSApplication.shared.setActivationPolicy(.prohibited)

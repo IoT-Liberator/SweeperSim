@@ -21,10 +21,6 @@ enum Strings {
   static let chooseRobot = String(localized: "Choose robot")
   static let sessionSettings = String(localized: "Session settings")
 
-  /// The analyzer's and the status bar's name for the two domains.
-  static let linuxGroup = String(localized: "LINUX · R16")
-  static let mcuGroup = String(localized: "MCU · STM32")
-
   // Commands (toolbar, menu, tooltips).
   static let run = String(localized: "Run")
   static let pause = String(localized: "Pause")

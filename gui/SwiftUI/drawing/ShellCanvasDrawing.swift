@@ -8,11 +8,6 @@ func p(_ x: Double, _ y: Double) -> Pt { .init(x: x, y: y) }
 func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Box {
   .init(x: x, y: y, width: w, height: h)
 }
-func ink(_ v: Int, _ alpha: Double = 1) -> Color {
-  Color(
-    .sRGB, red: Double(v >> 16) / 255, green: Double((v >> 8) & 255) / 255,
-    blue: Double(v & 255) / 255, opacity: alpha)
-}
 /// A colour that takes its light or dark form from the window it is drawn in.
 func adaptive(_ light: Int, _ dark: Int, _ alpha: Double = 1) -> Color {
   Color(

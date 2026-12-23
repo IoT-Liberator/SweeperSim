@@ -11,7 +11,6 @@ pub struct Slice {
     pub width: usize,
     pub cells: Vec<u8>,
     pub cell: f64,
-    pub scanner: f64,
 }
 #[derive(Default)]
 pub enum Reference {
@@ -119,7 +118,6 @@ impl Session {
                     Ok(Slice {
                         width: spec.width as usize,
                         cell: spec.cell,
-                        scanner: z,
                         cells,
                     })
                 };

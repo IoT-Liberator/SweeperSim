@@ -6,7 +6,7 @@
 //! redistribute it and/or modify it under the terms of the GNU General Public
 //! License, version 2 only, as published by the Free Software Foundation
 //! (see LICENSE). It loads Unicorn 2.1.4 built with
-//! `unicorn-2.1.4-speed.patch` from this directory.
+//! `tools/allwinner-r16/unicorn-2.1.4-speed.patch`.
 //!
 //! `unicorn-worker --shm NAME --session HEX [--wake pipe|address]
 //! [--spin-us N] --unicorn-library FILE --shim-dir DIR`

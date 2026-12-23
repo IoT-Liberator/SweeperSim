@@ -6,8 +6,8 @@
 //! Each session owns its backend on one owner thread (`sweepersim-native` or
 //! `sweepersim-emulated`) behind a mailbox; client calls are validated against
 //! the published state and capabilities. Several sessions can exist in one
-//! process, with the process-wide limits listed in
-//! `docs/internal/session-contract.md` (robot model, map dump directory).
+//! process, with process-wide limits on the robot model and the map dump
+//! directory.
 
 mod handle;
 pub mod json;

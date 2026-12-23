@@ -76,9 +76,6 @@ executable="$PWD/.work/xcode/Build/Products/Release/SweeperSim"
 
 frameworks="$app/Contents/Frameworks"
 mkdir -p "$app/Contents/"{MacOS,Frameworks}
-# Everything runs inside the app now. An older bundle may still hold the
-# helper that the MCU inspector used to launch.
-rm -rf "$app/Contents/Helpers"
 install -m 755 "$executable" "$app/Contents/MacOS/SweeperSim"
 
 # The icon: Assets.car for the current system, an .icns for everything else.
@@ -96,9 +93,9 @@ install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,fur
 mkdir -p "$app/Contents/Resources/scenes/example"
 install -m 644 examples/native-firmware/scenes/room.json "$app/Contents/Resources/scenes/example/"
 # The robot descriptions keep their places under robots/: the default scene
-# names its station as ../../robots/s50/dock.sdf. Left-overs of an older
-# layout in a reused bundle go first. The app draws its own meshes.
-rm -rf "$app/Contents/Resources/robots" "$app/Contents/Resources/docks"
+# names its station as ../../robots/s50/dock.sdf. A reused bundle is emptied
+# of them first. The app draws its own meshes.
+rm -rf "$app/Contents/Resources/robots"
 mkdir -p "$app/Contents/Resources/robots"
 install -m 644 robots/registry.tsv "$app/Contents/Resources/robots/"
 for sdf in robots/*/*.sdf; do

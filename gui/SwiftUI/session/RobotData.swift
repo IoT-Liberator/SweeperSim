@@ -156,15 +156,8 @@ enum SpecData {
     }
   }
 
-  /// The bundle's Resources first; a bare binary run from the checkout reads
-  /// the same files through the build's recorded workspace root.
   static func url(_ name: String) -> URL? {
-    if let url = Bundle.main.url(forResource: name, withExtension: "json") { return url }
-    guard let root = Bundle.main.object(forInfoDictionaryKey: "WorkspaceRoot") as? String else {
-      return nil
-    }
-    let url = URL(fileURLWithPath: root).appendingPathComponent("gui/shared/data/\(name).json")
-    return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    Bundle.main.url(forResource: name, withExtension: "json")
   }
 
   static func load<T: Decodable>(_ name: String, as type: T.Type = T.self) -> Result<T, Error> {

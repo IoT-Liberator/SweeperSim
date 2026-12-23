@@ -201,8 +201,4 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
 extension LinuxRun {
   /// Simulated seconds, from the CORE counters.
   var virtualSeconds: Double? { counters["virtual"].flatMap(Double.init) }
-  var scannerHz: Double? {
-    if case .turning(let rpm) = scanner { return rpm / 60 }
-    return nil
-  }
 }

@@ -220,7 +220,6 @@ pub struct Plan {
     pub view: Option<String>,
     pub dock: Option<Vec<f64>>,
     pub segments: Option<Vec<Room>>,
-    pub drop: Option<Vec<f64>>,
 }
 #[derive(serde::Deserialize)]
 pub struct Room {

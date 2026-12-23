@@ -219,10 +219,7 @@ struct SessionChecks {
     last.limit = 1
     last.append([[100,2,1,0], [100,4,0,1]])
     precondition(last.total == 2 && last.all.count == last.channels.values.reduce(0) { $0 + $1.count })
-    let report = MotionReport(tick: 72_000, ms: 1, wheels: [-2,3], values: [nil,2.0,-0.5,1e-5,1e16,0,0,0,0,1,nil])
-    let csv = try api.motionCSV([report])
-    precondition(csv.hasSuffix("72000,1,-2,3,,2.0,-0.5,1e-05,1e+16,0.0,0.0,0.0,0.0,1.0,\n"))
-    print("TRACE_RETENTION_OK same-tick 2/2, stable IDs, bumper, console and motion CSV")
+    print("TRACE_RETENTION_OK same-tick 2/2, stable IDs, bumper and console")
   }
 
   /// Follow mode, frame by frame: who writes the camera, and from what. The

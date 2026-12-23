@@ -21,12 +21,6 @@ struct FloorPlan: Sendable {
     let id: Int
     let name: String
     let x, y: Double
-    var title: String {
-      [
-        16: "Bedroom", 17: "Office", 18: "Entrance", 19: "Living room", 20: "Kitchen", 21: "Bathroom",
-        22: "Sauna", 24: "Garage", 25: "Stairs",
-      ][id] ?? name
-    }
   }
   /// The members as a scene file has them. Only the grid is required.
   private struct File: Decodable {
@@ -123,33 +117,6 @@ struct FloorPlan: Sendable {
       dock: pose(file.dock), dockApproach: pose(file.dockApproach),
       mesh: mesh, viewFile: viewFile, meshView: view, meshViewProblem: problem,
       softPreview: try file.soft.map { try NativeRuntime.SoftPreview(library: runtime, file: named($0)) })
-  }
-
-  func room(at p: [Double]) -> Room? {
-    let x = Int(floor(p[0] / cell))
-    let y = Int(floor(p[1] / cell))
-    guard x >= 0, x < width, y >= 0, y < height else { return nil }
-    let bytes = grid.utf8
-    let id = Int(bytes[bytes.index(bytes.startIndex, offsetBy: y * width + x)]) - 65 + 16
-    return segments.first { $0.id == id }
-  }
-  /// The app's own check of a start point against the grid. A scene with a
-  /// mesh has no app-side check: the engine checks the body against the mesh
-  /// and gives its reason when it refuses.
-  func fits(at p: CGPoint) -> Bool {
-    let r = 0.1765
-    let bytes = grid.utf8
-    for j in Int(floor((p.y - r) / cell))...Int(floor((p.y + r) / cell)) {
-      for i in Int(floor((p.x - r) / cell))...Int(floor((p.x + r) / cell)) {
-        guard i >= 0, j >= 0, i < width, j < height else { return false }
-        let tile = bytes[bytes.index(bytes.startIndex, offsetBy: j * width + i)]
-        if tile != 35 && tile != 63 { continue }
-        let dx = max(0, abs(p.x - (Double(i) + 0.5) * cell) - cell / 2)
-        let dy = max(0, abs(p.y - (Double(j) + 0.5) * cell) - cell / 2)
-        if hypot(dx, dy) < r { return false }
-      }
-    }
-    return true
   }
 }
 

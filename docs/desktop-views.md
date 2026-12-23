@@ -17,7 +17,7 @@ Both clients load the simulator in process. Only the Allwinner R16 worker loads 
 
 ## Visual review
 
-Compare the Simulation and MCU Focus windows in the two themes against the Windows and GNOME boards in `docs/ui-spec/assets`. The two workspaces keep the session running when switched. Mechanics remains available as a third page for the three robot and dock models and the history plots. Native widgets determine chrome and font metrics.
+Compare the Simulation and MCU Focus windows in the two themes against the Windows and GNOME screens described in [the UI specification](ui-spec/README.md). The two workspaces keep the session running when switched. Mechanics remains available as a third page for the three robot and dock models and the history plots. Native widgets determine chrome and font metrics.
 
 The public native example has a small room and no R16 firmware map, console or traffic. Its empty states and reduced channel list are intentional. The UART echo test uses a separate synthetic board session. The inspector only shows registers or peripheral values supplied by the active mode.
 

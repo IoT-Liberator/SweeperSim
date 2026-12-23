@@ -2,7 +2,7 @@
 //! The worker's half of one board-loop iteration: receive FIFOs, interrupt
 //! lines, IRQ entry, the WFI idle jump and the execution of a slice. The
 //! steps and their order are those of the in-process loop the OEM image was
-//! validated against (`docs/internal/worker-design.md`, section 3).
+//! validated against.
 
 use crate::engine::{Dispatch, Engine, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
 use cpu_backend::{CpuBackend, Limit};

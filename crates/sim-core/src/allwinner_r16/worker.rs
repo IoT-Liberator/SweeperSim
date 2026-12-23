@@ -96,7 +96,7 @@ impl Soc {
         }
         // Tuning knobs for measurements; the defaults (20 µs spins, then
         // sleep) are the product's. Spinning longer trades a core for a few
-        // per cent of speed; see docs/internal/worker-design.md, section 12.
+        // per cent of speed.
         if let Some(wake) = knob("SWEEPERSIM_WORKER_WAKE") {
             opts.wake = WakeKind::parse(&wake).ok_or("SWEEPERSIM_WORKER_WAKE must be pipe or address")?;
         }

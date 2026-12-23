@@ -17,7 +17,7 @@
 //! The AP's CPU and its peripherals (GIC, timer, UARTs, ARISC and TWI) run in the
 //! `unicorn-worker` process, one quantum per request (`allwinner_r16::worker`). Guest
 //! RAM is shared memory, read here with no copy. Everything else, and every
-//! decision this loop makes, is here; see `docs/internal/worker-design.md`.
+//! decision this loop makes, is here.
 
 pub(crate) mod maps;
 pub(crate) mod peer;

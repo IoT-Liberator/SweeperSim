@@ -10,7 +10,7 @@
 //! through raw pointers by the side that owns them at that moment.
 //!
 //! A full ring never drops or overwrites anything: `push` hands the event back
-//! and the caller decides (see `docs/internal/worker-design.md`, saturation).
+//! and the caller decides.
 
 use std::cell::UnsafeCell;
 use std::fmt;
@@ -182,20 +182,6 @@ impl RingPtr {
         unsafe { UnsafeCell::raw_get(self.slots.add((index & (self.capacity - 1)) as usize)) }
     }
 
-    pub fn capacity(&self) -> usize {
-        self.capacity as usize
-    }
-
-    /// Events published and not yet consumed, as either side can see them.
-    pub fn len(&self) -> u64 {
-        let header = self.header();
-        header.head.load(Acquire).wrapping_sub(header.tail.load(Acquire))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// Claim the producing end.
     ///
     /// # Safety
@@ -292,10 +278,6 @@ impl Producer<'_> {
     pub fn pushed(&self) -> u64 {
         self.head
     }
-
-    pub fn capacity(&self) -> usize {
-        self.ring.capacity()
-    }
 }
 
 impl Drop for Producer<'_> {
@@ -365,20 +347,12 @@ impl Pusher<'_> {
     pub fn push(&mut self, event: Event) -> Result<(), PushError> {
         self.0.push(event)
     }
-
-    pub fn free(&mut self) -> usize {
-        self.0.free()
-    }
 }
 
 /// The consuming end as its owner lends it.
 pub struct Drainer<'a>(pub(crate) &'a mut Consumer<'static>);
 
 impl Drainer<'_> {
-    pub fn pop(&mut self) -> Result<Option<Event>, RingError> {
-        self.0.pop()
-    }
-
     pub fn drain(&mut self, each: impl FnMut(Event)) -> Result<usize, RingError> {
         self.0.drain(each)
     }

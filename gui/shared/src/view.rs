@@ -64,11 +64,6 @@ impl View {
             _ => Err("Invalid cleaning command".into()),
         }
     }
-    pub fn cleaning(&self, active: bool) {
-        unsafe {
-            view_cleaning(self.ptr, active as u32);
-        }
-    }
     pub fn cursor(&self, tick: u64) -> Physics {
         let mut p = Physics {
             size: 232,

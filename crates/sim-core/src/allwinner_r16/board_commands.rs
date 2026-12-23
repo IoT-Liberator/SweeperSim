@@ -100,7 +100,7 @@ impl Board {
             _ => say(
                 out,
                 "CONTROL_ERROR expected key A/B/C, uart0 HEXBYTES, trace on/off, robot-map SECONDS|off, \
-                 pause, resume or quit",
+                 fault ID AT_NS|- DUR_NS|- KIND TARGET on|off [NAME=N], pause, pause-at NS, inspect QUERY, resume or quit",
             )?,
         }
         Ok(())

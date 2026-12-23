@@ -4,7 +4,7 @@
 //! The host creates one shared-memory object per worker. It holds a header
 //! that declares the ABI version, the hardware profile and the layout, a
 //! mailbox for one command and its reply, two single-producer rings of
-//! timestamped events and the guest RAM. See `docs/internal/worker-design.md`.
+//! timestamped events and the guest RAM.
 //!
 //! Everything here is `MIT OR Apache-2.0`, so both the Apache-2.0 host and the
 //! GPL-2.0-only worker may link it.

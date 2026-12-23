@@ -3,8 +3,7 @@
 //!
 //! The traits define a public Rust surface without exposing backend objects,
 //! the worker transport, or the Swift ABI. Implementations serialize requests
-//! on an engine owner. See `docs/internal/session-contract.md` for lifecycle,
-//! stop barriers, threading, and migration rules.
+//! on an engine owner.
 
 mod capabilities;
 mod config;
