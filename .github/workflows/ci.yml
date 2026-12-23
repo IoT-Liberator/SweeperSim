@@ -59,13 +59,13 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
           cargo test --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
+          cargo build --release --locked -p native-firmware-example
       - name: Rust workspace
         run: cargo test --release --locked --workspace
       # The MCP tests load the libraries beside the binary.
       - name: MCP server
         shell: bash
         run: |
-          cargo build --release --locked -p native-firmware-example
           cargo test --release --locked -p sim-core --features mcp --test mcp --test mcp_bench --test mcp_dream --test mcp_faults --test mcp_world --test sil_interface
       - name: Sweep demo firmware
         shell: bash

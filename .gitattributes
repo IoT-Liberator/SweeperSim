@@ -1,0 +1,3 @@
+# The bytes in the repository are the bytes in every checkout: patches, meshes,
+# scenes and test fixtures break when line endings change.
+* -text

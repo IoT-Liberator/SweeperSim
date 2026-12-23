@@ -81,7 +81,10 @@ jobs:
 
   linux:
     runs-on: ubuntu-24.04
-    container: fedora:45
+    # Flatpak checks the icon in a bubblewrap sandbox, which needs namespaces.
+    container:
+      image: fedora:45
+      options: --privileged
     steps:
       - name: Install build dependencies
         run: |
