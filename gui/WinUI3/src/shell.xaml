@@ -289,22 +289,23 @@
         </ComboBox>
         <TextBlock Text="3 · Processors" Margin="0,10,0,0" FontWeight="SemiBold"/>
         <TextBlock x:Name="ProcessorNote" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-        <ComboBox x:Name="McuKind" Header="MCU · STM32F103 (Cortex-M3)" HorizontalAlignment="Stretch" SelectedIndex="0">
-          <ComboBoxItem Content="Native library"/><ComboBoxItem x:Name="McuEmulated" Content="Emulated Cortex-M3, from a flash image"/>
-        </ComboBox>
+        <ComboBox x:Name="McuKind" HorizontalAlignment="Stretch"/>
         <Grid x:Name="McuRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBox Header="MCU library (.dll)" x:Name="McuPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickMcu" Content="Browse…"/></Grid>
         <Grid x:Name="FlashRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="STM32 flash image" x:Name="FlashPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickFlash" Content="Browse…"/></Grid>
-        <ComboBox x:Name="ApKind" Header="Linux processor · Allwinner R16 (Cortex-A7)" Margin="0,6,0,0" HorizontalAlignment="Stretch" SelectedIndex="0">
-          <ComboBoxItem Content="Native navigation library"/><ComboBoxItem x:Name="ApEmulated" Content="Emulated Cortex-A7, from a Linux boot directory"/><ComboBoxItem x:Name="ApNone" Content="Not simulated (MCU bench)"/>
-        </ComboBox>
+          <TextBox Header="MCU flash image" x:Name="FlashPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickFlash" Content="Browse…"/></Grid>
+        <ComboBox x:Name="ApKind" Margin="0,6,0,0" HorizontalAlignment="Stretch"/>
         <Grid x:Name="NavRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBox Header="Navigation library (.dll)" x:Name="NavPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickNav" Content="Browse…"/></Grid>
         <Grid x:Name="BootRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBox Header="Linux boot directory" x:Name="BootPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickBoot" Content="Browse…"/></Grid>
         <Grid x:Name="KernelRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="Kernel override" x:Name="KernelPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickKernel" Content="Browse…"/></Grid>
+          <TextBox Header="Linux kernel (optional)" x:Name="KernelPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickKernel" Content="Browse…"/></Grid>
+        <Grid x:Name="LinuxImageRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBox Header="Flash image" x:Name="LinuxImagePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickLinuxImage" Content="Browse…"/></Grid>
+        <TextBlock x:Name="FileWarning" TextWrapping="Wrap" FontSize="12"/>
+        <CheckBox x:Name="MapSaving" Content="Map saving"/>
+        <CheckBox x:Name="LibraryBoard" Content="Connect the libraries through the emulated board"/>
         <Grid x:Name="BoardActions" ColumnSpacing="10">
 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 <TextBlock Text="Save the input paths for this account." VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

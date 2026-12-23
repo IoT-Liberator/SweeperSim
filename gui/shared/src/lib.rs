@@ -2,6 +2,7 @@
 //! Portable desktop session and view adapters for Rust frontends.
 mod assets;
 mod bench;
+pub mod catalog;
 pub mod dashboard;
 pub mod desktop;
 pub mod diagrams;
@@ -10,6 +11,7 @@ pub mod geometry;
 pub mod model;
 pub mod readings;
 pub mod reference;
+pub mod setup;
 mod stream;
 mod trace;
 pub mod view;
@@ -90,6 +92,12 @@ pub struct Settings {
     pub flash: PathBuf,
     pub boot: PathBuf,
     pub kernel: PathBuf,
+    /// A flash image the emulated Linux boots in place of its boot directory.
+    pub linux_image: PathBuf,
+    /// The navigation library takes the Linux processor's place on the
+    /// emulated board.
+    #[serde(skip)]
+    pub linux_library: bool,
     /// The robot's "Map saving" setting on its fresh data partition; off
     /// unless asked for.
     #[serde(skip)]
@@ -108,12 +116,6 @@ pub struct Settings {
     #[serde(skip)]
     pub robot: u32,
 }
-/// Whether the board of this robot can be emulated: the engine's answer.
-pub fn emulates(robot: &str) -> bool {
-    std::ffi::CString::new(robot)
-        .is_ok_and(|name| unsafe { ffi::board_emulated(name.as_ptr()) } == 1)
-}
-
 /// The houses that ship with the simulator.
 pub fn houses() -> [(&'static str, PathBuf); 2] {
     [
@@ -167,21 +169,34 @@ impl Settings {
             ..Self::default()
         }
     }
+    /// Linux is emulated, from a boot directory or a flash image.
+    fn emulated_linux(&self) -> bool {
+        !self.boot.as_os_str().is_empty() || !self.linux_image.as_os_str().is_empty()
+    }
     pub fn board(&self) -> bool {
-        !self.boot.as_os_str().is_empty()
+        self.emulated_linux() || self.linux_library
     }
     pub fn bench(&self) -> bool {
         !self.board() && !self.flash.as_os_str().is_empty()
     }
+    /// The files of a board: what boots Linux or stands in for it, and the
+    /// MCU's image or library.
     pub fn validate_board(&self) -> Result<()> {
-        if !self.scene.is_file()
-            || !self.boot.is_dir()
-            || !self.flash.is_file()
-            || (!self.kernel.as_os_str().is_empty() && !self.kernel.is_file())
-        {
-            return Err(
-                "Select the scene, STM32 image, boot directory and a valid optional kernel".into(),
-            );
+        let linux = if self.linux_library {
+            self.nav.is_file()
+        } else if self.linux_image.as_os_str().is_empty() {
+            self.boot.is_dir()
+        } else {
+            self.linux_image.is_file()
+        };
+        let mcu = if self.flash.as_os_str().is_empty() {
+            self.mcu.is_file()
+        } else {
+            self.flash.is_file()
+        };
+        let kernel = self.kernel.as_os_str().is_empty() || self.kernel.is_file();
+        if !self.scene.is_file() || !linux || !mcu || !kernel {
+            return Err("Select the scene and the files of both processors".into());
         }
         Ok(())
     }
@@ -342,6 +357,27 @@ impl Drop for Context {
         unsafe { ffi::free(self.0) }
     }
 }
+/// What the board takes besides the boot directory and the MCU's image.
+fn select_board_files(ctx: usize, config: &Settings) -> Result<()> {
+    // Roles and kinds of `sweepersim_native_processor_v1` (native-options.h).
+    const MCU: u32 = 1;
+    const LINUX: u32 = 2;
+    const LIBRARY: u32 = 2;
+    let mut status = 0;
+    if config.linux_library {
+        status |= unsafe { ffi::processor(ctx, LINUX, LIBRARY, cpath(&config.nav)?.as_ptr()) };
+    }
+    if config.flash.as_os_str().is_empty() {
+        status |= unsafe { ffi::processor(ctx, MCU, LIBRARY, cpath(&config.mcu)?.as_ptr()) };
+    }
+    if !config.linux_image.as_os_str().is_empty() {
+        status |= unsafe { ffi::board_flash(ctx, cpath(&config.linux_image)?.as_ptr()) };
+    }
+    if status != 0 {
+        return Err("Runtime rejected the processor files".into());
+    }
+    Ok(())
+}
 impl Session {
     pub fn start(config: Settings) -> Result<Self> {
         let board = config.board();
@@ -402,6 +438,9 @@ impl Session {
             }
         } else if unsafe { ffi::sil_robot(ctx, robot.as_ptr()) } != 0 {
             return Err("Runtime rejected the native robot profile".into());
+        }
+        if board {
+            select_board_files(ctx, &config)?;
         }
         if board && config.map_saving && unsafe { ffi::board_map_saving(ctx, 1) } != 0 {
             return Err("Runtime rejected the Map saving setting".into());

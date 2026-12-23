@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use std::cell::{Cell, RefCell};
+use sweepersim_desktop::setup::{File, Setup};
 
 // Keep selectors on the same GTK surface as the 3D viewport. No transient
 // grab can be stranded when WSLg restores focus to a GLArea.
@@ -241,83 +243,228 @@ fn choose(
         dlg.open(Some(win), gio::Cancellable::NONE, done)
     }
 }
-/// One row per path of a session, each with a file chooser.
-fn path_rows(win: &adw::ApplicationWindow, form: &gtk::Box) -> Vec<(gtk::ListBox, adw::EntryRow)> {
-    let mut fields = Vec::new();
-    for (i, key) in [
-        "Scene JSON",
-        "MCU library",
-        "Navigation library",
-        "STM32 flash",
-        "Linux boot directory",
-        "Kernel image",
-        "New recording (optional)",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let entry = adw::EntryRow::builder().title(*key).build();
-        let w = win.downgrade();
-        let dst = entry.downgrade();
-        let title = *key;
-        let browse = button("Browse", move || {
-            if let (Some(win), Some(e)) = (w.upgrade(), dst.upgrade()) {
-                choose(&win, title, i == 4, i == 6, move |path| {
-                    e.set_text(&path.to_string_lossy())
-                })
-            }
-        });
-        entry.add_suffix(&browse);
-        let list = gtk::ListBox::new();
-        list.add_css_class("boxed-list");
-        list.set_selection_mode(gtk::SelectionMode::None);
-        list.append(&entry);
-        form.append(&list);
-        fields.push((list, entry));
-    }
-    fields
+/// A path the session needs, with its file chooser.
+fn path_row(
+    win: &adw::ApplicationWindow,
+    form: &gtk::Box,
+    title: &'static str,
+    folder: bool,
+    save: bool,
+) -> (gtk::ListBox, adw::EntryRow) {
+    let entry = adw::EntryRow::builder().title(title).build();
+    let w = win.downgrade();
+    let dst = entry.downgrade();
+    let browse = button("Browse", move || {
+        if let (Some(win), Some(e)) = (w.upgrade(), dst.upgrade()) {
+            choose(&win, title, folder, save, move |path| {
+                e.set_text(&path.to_string_lossy())
+            })
+        }
+    });
+    entry.add_suffix(&browse);
+    let list = gtk::ListBox::new();
+    list.add_css_class("boxed-list");
+    list.set_selection_mode(gtk::SelectionMode::None);
+    list.append(&entry);
+    form.append(&list);
+    (list, entry)
 }
 
-/// Shows the rows the selected mode uses.
-fn show_mode_rows(
-    mode: &gtk::DropDown,
-    fields: &Rc<Vec<(gtk::ListBox, adw::EntryRow)>>,
-    power: &gtk::CheckButton,
-    save_group: &gtk::ListBox,
-) {
-    let visibility = fields.clone();
-    let p = power.clone();
-    let save_visible = save_group.clone();
-    let update = move |mode: &gtk::DropDown| {
-        let m = mode.selected();
-        for (i, (w, _)) in visibility.iter().enumerate() {
-            w.set_visible(
-                i == 0
-                    || match m {
-                        0 => matches!(i, 1 | 2 | 6),
-                        1 => i >= 3,
-                        _ => i == 3,
-                    },
-            );
-        }
-        p.set_visible(m == 1);
-        save_visible.set_visible(m == 1);
-        if m == 0 {
-            let current = PathBuf::from(visibility[2].1.text().as_str());
-            let selected = Settings::suggested_nav(&current);
-            if selected != current {
-                visibility[2].1.set_text(&selected.to_string_lossy());
+/// The processors' rows of the session form: one picker for each slot of the
+/// chosen robot and the files its choice takes, as `setup` says.
+#[derive(Clone)]
+struct Processors {
+    setup: Rc<RefCell<Option<Setup>>>,
+    /// Set while the widgets follow the setup, whose signals mean nothing then.
+    updating: Rc<Cell<bool>>,
+    note: gtk::Label,
+    pickers: [(gtk::Label, gtk::DropDown); 2],
+    options: Rc<RefCell<[Vec<String>; 2]>>,
+    files: Rc<Vec<(File, gtk::ListBox, adw::EntryRow)>>,
+    warning: gtk::Label,
+    map_saving: gtk::CheckButton,
+    library_board: gtk::CheckButton,
+    /// What only a board has.
+    board_only: Vec<gtk::Widget>,
+}
+
+impl Processors {
+    fn new(win: &adw::ApplicationWindow, form: &gtk::Box, board_only: Vec<gtk::Widget>) -> Self {
+        let note = label("", "caption");
+        note.set_wrap(true);
+        form.append(&note);
+        let pickers =
+            std::array::from_fn(|_| (label("", "heading"), gtk::DropDown::from_strings(&[])));
+        let mut files = Vec::new();
+        for (i, (title, picker)) in pickers.iter().enumerate() {
+            form.append(title);
+            form.append(picker);
+            let slot: &[File] = if i == 0 {
+                &[File::McuLibrary, File::McuImage]
+            } else {
+                &[
+                    File::NavigationLibrary,
+                    File::BootDirectory,
+                    File::Kernel,
+                    File::LinuxImage,
+                ]
+            };
+            for &file in slot {
+                let folder = file == File::BootDirectory;
+                let (list, entry) = path_row(win, form, file.title(), folder, false);
+                files.push((file, list, entry));
             }
-            if m == 0 && selected == Settings::native_library() {
-                let mcu = PathBuf::from(visibility[1].1.text().as_str());
-                if mcu.as_os_str().is_empty() || mcu == sweepersim_desktop::library() {
-                    visibility[1].1.set_text(&selected.to_string_lossy());
-                }
+        }
+        let warning = label("", "warning");
+        warning.set_wrap(true);
+        form.append(&warning);
+        let map_saving = gtk::CheckButton::with_label("Map saving");
+        form.append(&map_saving);
+        let library_board =
+            gtk::CheckButton::with_label("Connect the libraries through the emulated board");
+        form.append(&library_board);
+        let this = Self {
+            setup: Default::default(),
+            updating: Default::default(),
+            note,
+            pickers,
+            options: Default::default(),
+            files: Rc::new(files),
+            warning,
+            map_saving,
+            library_board,
+            board_only,
+        };
+        for (row, (_, picker)) in this.pickers.iter().enumerate() {
+            let p = this.clone();
+            picker.connect_selected_notify(move |picker| {
+                let option = picker.selected() as usize;
+                p.change(|setup| setup.choose(row, option));
+            });
+        }
+        let p = this.clone();
+        this.map_saving.connect_toggled(move |check| {
+            let on = check.is_active();
+            p.change(|setup| setup.map_saving = on);
+        });
+        let p = this.clone();
+        this.library_board.connect_toggled(move |check| {
+            let on = check.is_active();
+            p.change(|setup| setup.library_board = on);
+        });
+        for (_, _, entry) in this.files.iter() {
+            let p = this.clone();
+            entry.connect_changed(move |_| p.change(|_| {}));
+        }
+        this
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Setup)) {
+        if self.updating.get() {
+            return;
+        }
+        if let Some(setup) = self.setup.borrow_mut().as_mut() {
+            change(setup);
+        }
+        self.show();
+    }
+
+    /// Show the robot at `index` of the list as `cfg` asks for it.
+    fn load(&self, index: usize, cfg: &Settings) -> Result<(), String> {
+        let robot = sweepersim_desktop::catalog::robot(ROBOTS[index].name)?;
+        *self.setup.borrow_mut() = Some(Setup::new(robot, cfg));
+        self.updating.set(true);
+        for (file, _, entry) in self.files.iter() {
+            entry.set_text(&file.of_settings(cfg).to_string_lossy());
+        }
+        self.updating.set(false);
+        self.show();
+        Ok(())
+    }
+
+    fn path(&self, file: File) -> PathBuf {
+        let found = self.files.iter().find(|f| f.0 == file);
+        found.map_or_else(PathBuf::new, |f| PathBuf::from(f.2.text().trim()))
+    }
+
+    /// Put the rows into `cfg`.
+    fn apply(&self, cfg: &mut Settings) {
+        if let Some(setup) = self.setup.borrow().as_ref() {
+            setup.apply(cfg, |file| self.path(file));
+        }
+    }
+
+    fn show(&self) {
+        let setup = self.setup.borrow();
+        let Some(setup) = setup.as_ref() else { return };
+        self.updating.set(true);
+        let rows = setup.rows();
+        self.note.set_label(setup.libraries_only().unwrap_or(""));
+        self.note.set_visible(setup.libraries_only().is_some());
+        for (i, (title, picker)) in self.pickers.iter().enumerate() {
+            let row = rows.get(i);
+            title.set_visible(row.is_some());
+            picker.set_visible(row.is_some());
+            let Some(row) = row else { continue };
+            title.set_label(&row.title);
+            // A new model only when the lines change, not under a selection.
+            if self.options.borrow()[i] != row.options {
+                let lines: Vec<&str> = row.options.iter().map(String::as_str).collect();
+                picker.set_model(Some(&gtk::StringList::new(&lines)));
+                self.options.borrow_mut()[i] = row.options.clone();
+            }
+            picker.set_selected(row.selected as u32);
+            picker.set_sensitive(row.options.len() > 1);
+        }
+        let mut warning = None;
+        for (file, list, entry) in self.files.iter() {
+            let shown = rows.iter().any(|row| row.files.contains(file));
+            list.set_visible(shown);
+            if shown && !entry.text().is_empty() {
+                warning = warning.or(setup.warning(*file));
             }
         }
-    };
-    update(&mode);
-    mode.connect_selected_notify(update);
+        self.warning.set_label(warning.unwrap_or(""));
+        self.warning.set_visible(warning.is_some());
+        self.map_saving.set_visible(setup.offers_map_saving());
+        self.map_saving.set_active(setup.map_saving);
+        self.library_board.set_visible(setup.offers_library_board());
+        self.library_board.set_active(setup.library_board);
+        let mut cfg = Settings::default();
+        setup.apply(&mut cfg, |file| PathBuf::from(file.title()));
+        for widget in &self.board_only {
+            widget.set_visible(cfg.board());
+        }
+        // Two libraries without the board: suggest the examples.
+        let libraries = rows.iter().all(|row| {
+            row.files
+                .iter()
+                .all(|f| matches!(f, File::McuLibrary | File::NavigationLibrary))
+        });
+        if libraries && !cfg.board() && rows.len() == 2 {
+            self.suggest();
+        }
+        self.updating.set(false);
+    }
+
+    fn suggest(&self) {
+        let entry = |file| self.files.iter().find(|f| f.0 == file).map(|f| &f.2);
+        let (Some(mcu), Some(nav)) = (entry(File::McuLibrary), entry(File::NavigationLibrary))
+        else {
+            return;
+        };
+        let current = self.path(File::NavigationLibrary);
+        let selected = Settings::suggested_nav(&current);
+        if selected != current {
+            nav.set_text(&selected.to_string_lossy());
+        }
+        if selected == Settings::native_library() {
+            let mcu_path = self.path(File::McuLibrary);
+            if mcu_path.as_os_str().is_empty() || mcu_path == sweepersim_desktop::library() {
+                mcu.set_text(&selected.to_string_lossy());
+            }
+        }
+    }
 }
 
 /// The saved board paths: the row that says so, and the buttons that save and
@@ -380,82 +527,21 @@ fn saved_paths(
     saved.add_suffix(&forget);
 }
 
-/// The three choices of a session: the house, the robot and what runs on each
-/// of its two processors.
-#[derive(Clone)]
-struct Choices {
-    house: gtk::DropDown,
-    robot: gtk::DropDown,
-    mcu: gtk::DropDown,
-    ap: gtk::DropDown,
-}
-
-fn three_choices(form: &gtk::Box) -> Choices {
+/// The house and the robot; returns their pickers.
+fn house_and_robot(form: &gtk::Box) -> (gtk::DropDown, gtk::DropDown) {
     let houses = sweepersim_desktop::houses();
     let names: Vec<_> = ROBOTS.iter().map(|r| r.app_title).collect();
-    let choices = Choices {
-        house: gtk::DropDown::from_strings(&[houses[0].0, houses[1].0, "Other scene file"]),
-        robot: gtk::DropDown::from_strings(&names),
-        mcu: gtk::DropDown::from_strings(&[
-            "Native library",
-            "Emulated Cortex-M3, from a flash image",
-        ]),
-        ap: gtk::DropDown::from_strings(&[
-            "Native navigation library",
-            "Emulated Cortex-A7, from a Linux boot directory",
-            "Not simulated (MCU bench)",
-        ]),
-    };
-    for (title, choice) in [
-        ("1 · House", &choices.house),
-        ("2 · Robot", &choices.robot),
-        ("3 · MCU · STM32F103 (Cortex-M3)", &choices.mcu),
-        ("Linux processor · Allwinner R16 (Cortex-A7)", &choices.ap),
-    ] {
+    let house = gtk::DropDown::from_strings(&[houses[0].0, houses[1].0, "Other scene file"]);
+    let robot = gtk::DropDown::from_strings(&names);
+    for (title, choice) in [("1 · House", &house), ("2 · Robot", &robot)] {
         form.append(&label(title, "heading"));
         form.append(choice);
     }
-    choices
+    (house, robot)
 }
 
-/// Keeps the choices, the session mode and the scene path consistent.
-fn link_choices(choices: &Choices, mode: &gtk::DropDown, scene: &adw::EntryRow) {
-    let Choices {
-        house,
-        robot,
-        mcu: mcu_kind,
-        ap: ap_kind,
-    } = choices;
-    // Libraries run both processors; emulation needs an emulated MCU.
-    let (ap, m) = (ap_kind.clone(), mode.clone());
-    mcu_kind.connect_selected_notify(move |mcu| {
-        if mcu.selected() == 0 {
-            ap.set_selected(0);
-        } else if ap.selected() == 0 {
-            ap.set_selected(1);
-        }
-        m.set_selected(match ap.selected() {
-            0 => 0,
-            n => n,
-        });
-    });
-    let (mcu, m) = (mcu_kind.clone(), mode.clone());
-    ap_kind.connect_selected_notify(move |ap| {
-        mcu.set_selected(u32::from(ap.selected() != 0));
-        m.set_selected(ap.selected());
-    });
-    let (mcu, ap) = (mcu_kind.clone(), ap_kind.clone());
-    robot.connect_selected_notify(move |robot| {
-        let emulation = ROBOTS
-            .get(robot.selected() as usize)
-            .is_some_and(|r| sweepersim_desktop::emulates(r.name));
-        if !emulation {
-            mcu.set_selected(0);
-            ap.set_selected(0);
-        }
-        mcu.set_sensitive(emulation);
-        ap.set_sensitive(emulation);
-    });
+/// Keeps the house list and the scene path consistent.
+fn link_house(house: &gtk::DropDown, scene: &adw::EntryRow) {
     let houses = sweepersim_desktop::houses();
     let entry = scene.clone();
     let paths = houses.clone();
@@ -484,13 +570,9 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     toolbar.add_top_bar(&bar);
     let form = bx(V, 10);
     pad(&form, 18);
-    let mode = gtk::DropDown::from_strings(&[
-        "S50 · native MCU + navigation",
-        "STM32 + R16 board",
-        "STM32 bench",
-    ]);
-    // `mode` is not shown: the two processor choices drive it.
-    let choices = three_choices(&form);
+    let (house, robot) = house_and_robot(&form);
+    let (_, scene) = path_row(win, &form, "Scene JSON", false, false);
+    link_house(&house, &scene);
     let save_row = adw::ActionRow::builder()
         .title("Board paths")
         .subtitle("Save these inputs for this account")
@@ -499,86 +581,58 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     save_group.set_selection_mode(gtk::SelectionMode::None);
     save_group.add_css_class("boxed-list");
     save_group.append(&save_row);
-    let fields = path_rows(win, &form);
     let power = gtk::CheckButton::with_label("Record power and both compasses · TLM2");
+    form.append(&label("3 · Processors", "heading"));
+    let processors = Processors::new(
+        win,
+        &form,
+        vec![power.clone().upcast(), save_group.clone().upcast()],
+    );
+    let (_, record) = path_row(win, &form, "New recording (optional)", false, true);
     form.append(&power);
     form.append(&save_group);
     let hint = label("New recordings never overwrite existing files.", "caption");
     hint.set_wrap(true);
     form.append(&hint);
-    let fields = Rc::new(fields);
-    show_mode_rows(&mode, &fields, &power, &save_group);
-    link_choices(&choices, &mode, &fields[0].1);
     let fill = {
-        let f = fields.clone();
-        let m = mode.clone();
-        let p = power.clone();
-        let Choices { robot, mcu, ap, .. } = choices.clone();
+        let (p, robot, scene, record, power, hint) = (
+            processors.clone(),
+            robot.clone(),
+            scene.clone(),
+            record.clone(),
+            power.clone(),
+            hint.clone(),
+        );
         Rc::new(move |opts: &Settings| {
             robot.set_selected(opts.robot_index() as u32);
-            let (a, b) = if opts.board() {
-                (1, 1)
-            } else if opts.bench() {
-                (1, 2)
-            } else {
-                (0, 0)
-            };
-            mcu.set_selected(a);
-            ap.set_selected(b);
-            m.set_selected(if opts.board() {
-                1
-            } else if opts.bench() {
-                2
-            } else {
-                0
-            });
-            p.set_active(opts.power);
-            for ((_, e), path) in f.iter().zip([
-                &opts.scene,
-                &opts.mcu,
-                &opts.nav,
-                &opts.flash,
-                &opts.boot,
-                &opts.kernel,
-                &opts.record,
-            ]) {
-                e.set_text(&path.to_string_lossy());
+            scene.set_text(&opts.scene.to_string_lossy());
+            record.set_text(&opts.record.to_string_lossy());
+            power.set_active(opts.power);
+            if let Err(e) = p.load(opts.robot_index(), opts) {
+                hint.set_label(&e);
             }
         })
     };
     fill(&st.borrow().settings);
+    let (p, note) = (processors.clone(), hint.clone());
+    robot.connect_selected_notify(move |robot| {
+        let mut cfg = Settings::default();
+        p.apply(&mut cfg);
+        if let Err(e) = p.load(robot.selected() as usize, &cfg) {
+            note.set_label(&e);
+        }
+    });
     let get = {
-        let mode = mode.clone();
-        let robot = choices.robot.clone();
-        // Not a field of this form: keep what the command line asked for.
-        let map_saving = st.borrow().settings.map_saving;
+        let robot = robot.clone();
         Rc::new(move || {
-            let path = |i: usize| {
-                if fields[i].0.is_visible() {
-                    PathBuf::from(fields[i].1.text().trim())
-                } else {
-                    PathBuf::new()
-                }
-            };
-            let cfg = Settings {
-                scene: path(0),
-                mcu: path(1),
-                nav: path(2),
-                flash: path(3),
-                boot: path(4),
-                kernel: path(5),
-                record: path(6),
-                power: mode.selected() == 1 && power.is_active(),
-                start_at: None,
-                map_saving,
+            let mut cfg = Settings {
+                scene: PathBuf::from(scene.text().trim()),
+                record: PathBuf::from(record.text().trim()),
                 robot: ROBOTS[robot.selected() as usize].id,
+                ..Settings::default()
             };
-            if mode.selected() == 1 {
-                cfg.validate_board()?;
-            }
-            if mode.selected() == 2 && !cfg.flash.is_file() {
-                return Err("Select an STM32 image.".to_owned());
-            }
+            processors.apply(&mut cfg);
+            cfg.power = cfg.board() && power.is_active();
             cfg.check()?;
             Ok(cfg)
         })

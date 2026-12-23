@@ -27,9 +27,11 @@ impl Settings {
         }
     }
     pub fn check(&self) -> Result<()> {
-        let robot = &crate::assets::ROBOTS[self.robot_index()];
-        if !crate::emulates(robot.name) && (self.board() || self.bench()) {
-            return Err("Emulated processors are available for the Roborock S50 only".into());
+        let robot = crate::catalog::robot(crate::assets::ROBOTS[self.robot_index()].name)?;
+        if self.board() || self.bench() {
+            if let Some(why) = robot.libraries_only {
+                return Err(why);
+            }
         }
         if self.board() {
             self.validate_board()?;
@@ -40,7 +42,9 @@ impl Settings {
         if self.bench() && !self.flash.is_file() {
             return Err("Choose an STM32 image".into());
         }
-        if !self.bench() && !self.board() && (!self.nav.is_file() || !self.mcu.is_file()) {
+        let motion = robot.processors.iter().any(|p| p.role == "motion");
+        if !self.bench() && !self.board() && (!self.nav.is_file() || motion && !self.mcu.is_file())
+        {
             return Err("Choose native firmware libraries".into());
         }
         if self.power && (!self.board() || self.record.as_os_str().is_empty()) {

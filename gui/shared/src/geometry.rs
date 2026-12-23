@@ -2,9 +2,9 @@
 //! What a drawing of a robot takes from its description, as the engine's
 //! catalog gives it: metres and radians, +X forward, +Y left, origin at the
 //! centre of the shell at floor level.
-use crate::{collect, ffi, Result};
+use crate::Result;
 use serde::Deserialize;
-use std::{f64::consts::FRAC_PI_4, ffi::CString};
+use std::f64::consts::FRAC_PI_4;
 
 #[derive(Clone, Deserialize)]
 pub struct Geometry {
@@ -69,35 +69,9 @@ pub struct Callout {
     pub left: bool,
 }
 
-#[derive(Deserialize)]
-struct Catalog {
-    robots: Vec<Robot>,
-}
-#[derive(Deserialize)]
-struct Robot {
-    geometry: Geometry,
-}
-
 /// The geometry of the robot that `--robot value` selects.
 pub fn read(value: &str) -> Result<Geometry> {
-    let extra = CString::new(serde_json::json!([value]).to_string()).map_err(|e| e.to_string())?;
-    let mut reply = Vec::<u8>::new();
-    if unsafe {
-        ffi::catalog(
-            extra.as_ptr(),
-            collect,
-            (&mut reply as *mut Vec<u8>) as usize,
-        )
-    } != 0
-    {
-        return Err(String::from_utf8_lossy(&reply).into_owned());
-    }
-    let mut catalog: Catalog = serde_json::from_slice(&reply).map_err(|e| e.to_string())?;
-    Ok(catalog
-        .robots
-        .pop()
-        .ok_or("The engine lists no robot.")?
-        .geometry)
+    Ok(crate::catalog::robot(value)?.geometry)
 }
 
 impl Geometry {

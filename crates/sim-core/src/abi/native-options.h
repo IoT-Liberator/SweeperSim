@@ -54,8 +54,6 @@ int32_t sweepersim_catalog_v1(const char *extra_json,
 /* A flash image that the emulated Linux boots in place of its boot directory,
    opened read-write as it is. NULL restores the directory. */
 int32_t sweepersim_native_board_flash_v1(void *ctx,const char *image_utf8);
-/* 1 when this robot's board can be emulated, 0 when not, -1 for no robot. */
-int32_t sweepersim_native_board_emulated_v1(const char *model_utf8);
 
 /* "Map saving" for this session's sweepersim_native_run_oem_v1: 0 off (default),
    1 on. On places the phone app's one-digit setting file on the emulated data

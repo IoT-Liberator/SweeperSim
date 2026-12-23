@@ -2,7 +2,10 @@
 use super::*;
 use naui_winui3::IWindowNative;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
+use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
 use std::path::PathBuf;
+use sweepersim_desktop::setup::{File, Setup};
+use windows::Foundation::{IReference, PropertyValue};
 use windows::Win32::{
     System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
     UI::Shell::{
@@ -11,6 +14,25 @@ use windows::Win32::{
     },
 };
 
+/// The page's name for a file's text box, row and button.
+fn element(file: File) -> &'static str {
+    match file {
+        File::McuLibrary => "Mcu",
+        File::NavigationLibrary => "Nav",
+        File::McuImage => "Flash",
+        File::BootDirectory => "Boot",
+        File::Kernel => "Kernel",
+        File::LinuxImage => "LinuxImage",
+    }
+}
+/// The picker of row `row`: a robot with one processor has the Linux one only.
+fn combo(row: usize, rows: usize) -> &'static str {
+    if row == 0 && rows == 2 {
+        "McuKind"
+    } else {
+        "ApKind"
+    }
+}
 fn profile() -> PathBuf {
     PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
         .join("SweeperSim/board.json")
@@ -60,28 +82,32 @@ impl Screen {
     fn path(&self, key: &str) -> Result<TextBox> {
         get(&self.root, &format!("{key}Path"))
     }
-    /// The session kind the processor choices stand for: 0 native libraries,
-    /// 1 emulated board, 2 MCU bench.
-    fn mode(&self) -> Result<usize> {
-        Ok(match (self.pick("McuKind")?, self.pick("ApKind")?) {
-            (0, _) => 0,
-            (_, 1) => 1,
-            _ => 2,
-        })
-    }
     fn select(&self, name: &str, index: usize) -> Result<()> {
         if self.pick(name)? != index {
             get::<ComboBox>(&self.root, name)?.SetSelectedIndex(index as i32)?;
         }
         Ok(())
     }
-    /// Keep the house list, the scene path and the two processors consistent.
-    fn choices(&self) -> Result<()> {
-        let [house, mcu, ap] = self.setup_choices.get();
+    fn set_checked(&self, key: &str, on: bool) -> Result<()> {
+        if self.checked(key)? == on {
+            return Ok(());
+        }
+        let value = PropertyValue::CreateBoolean(on)?.cast::<IReference<bool>>()?;
+        get::<ToggleButton>(&self.root, key)?.SetIsChecked(&value)
+    }
+    fn path_text(&self, file: File) -> PathBuf {
+        let text = self.path(element(file)).and_then(|b| b.Text());
+        PathBuf::from(
+            text.map_or_else(|_| String::new(), |t| t.to_string())
+                .trim(),
+        )
+    }
+    /// Keep the house list and the scene path consistent.
+    fn scene_choice(&self) -> Result<()> {
         let houses = sweepersim_desktop::houses();
         let path = self.path("Scene")?;
         let now = self.pick("House")?;
-        if now != house && now < houses.len() {
+        if now != self.setup_house.get() && now < houses.len() {
             path.SetText(&HSTRING::from(houses[now].1.as_os_str()))?;
         } else {
             let text = PathBuf::from(path.Text()?.to_string());
@@ -89,94 +115,143 @@ impl Screen {
             // "Other scene file" stays chosen until a path is typed or browsed.
             self.select("House", found.unwrap_or(houses.len()))?;
         }
-        let emulation = sweepersim_desktop::model::ROBOTS
-            .get(self.pick("Robot")?)
-            .is_some_and(|r| sweepersim_desktop::emulates(r.name));
-        for name in ["McuEmulated", "ApEmulated", "ApNone"] {
-            get::<Control>(&self.root, name)?.SetIsEnabled(emulation)?;
+        self.setup_house.set(self.pick("House")?);
+        Ok(())
+    }
+    /// The processors of the chosen robot, as `cfg` asks for them.
+    fn load_setup(&self, robot: usize, cfg: &Settings) -> Result<()> {
+        let entry = &sweepersim_desktop::model::ROBOTS[robot];
+        let listed = sweepersim_desktop::catalog::robot(entry.name).map_err(fail)?;
+        *self.setup.borrow_mut() = Some(Setup::new(listed, cfg));
+        self.setup_robot.set(robot);
+        Ok(())
+    }
+    /// Take what the reader changed on the page into the setup.
+    fn take_choices(&self) -> Result<()> {
+        let robot = self.pick("Robot")?;
+        if robot != self.setup_robot.get() {
+            let mut cfg = Settings::default();
+            if let Some(setup) = self.setup.borrow().as_ref() {
+                setup.apply(&mut cfg, |file| self.path_text(file));
+            }
+            return self.load_setup(robot, &cfg);
         }
-        if !emulation {
-            self.select("McuKind", 0)?;
-            self.select("ApKind", 0)?;
-        } else if self.pick("ApKind")? != ap {
-            // Libraries run both processors; emulation needs an emulated MCU.
-            self.select("McuKind", usize::from(self.pick("ApKind")? != 0))?;
-        } else if self.pick("McuKind")? != mcu {
-            self.select("ApKind", usize::from(self.pick("McuKind")? != 0))?;
+        let mut setup = self.setup.borrow_mut();
+        let Some(setup) = setup.as_mut() else {
+            return Ok(());
+        };
+        let rows = setup.rows();
+        for (i, row) in rows.iter().enumerate() {
+            let picked = self.pick(combo(i, rows.len()))?;
+            if picked != row.selected {
+                setup.choose(i, picked);
+                break;
+            }
         }
-        self.setup_choices.set([
-            self.pick("House")?,
-            self.pick("McuKind")?,
-            self.pick("ApKind")?,
-        ]);
-        self.block(
-            "ProcessorNote",
-            if emulation {
-                "Libraries stand in for both processors. An emulated R16 needs the emulated STM32."
-            } else {
-                "This robot runs native libraries only; emulated processors exist for the Roborock S50."
-            },
-        )
+        setup.map_saving = self.checked("MapSaving")?;
+        setup.library_board = self.checked("LibraryBoard")?;
+        Ok(())
+    }
+    /// Draw the setup: a picker for each slot and the files its choice takes.
+    fn show_setup(&self) -> Result<()> {
+        let setup = self.setup.borrow();
+        let Some(setup) = setup.as_ref() else {
+            return Ok(());
+        };
+        let rows = setup.rows();
+        for name in ["McuKind", "ApKind"] {
+            self.show(name, false)?;
+        }
+        for (i, row) in rows.iter().enumerate() {
+            let name = combo(i, rows.len());
+            let picker = get::<ComboBox>(&self.root, name)?;
+            self.show(name, true)?;
+            let slot = usize::from(name == "ApKind");
+            // New items only when the lines change, not under a selection.
+            if self.setup_options.borrow()[slot] != (row.title.clone(), row.options.clone()) {
+                picker.SetHeader(&PropertyValue::CreateString(&HSTRING::from(&row.title))?)?;
+                let items = picker.Items()?;
+                items.Clear()?;
+                for option in &row.options {
+                    items.Append(&PropertyValue::CreateString(&HSTRING::from(option))?)?;
+                }
+                self.setup_options.borrow_mut()[slot] = (row.title.clone(), row.options.clone());
+            }
+            self.select(name, row.selected)?;
+            get::<Control>(&self.root, name)?.SetIsEnabled(row.options.len() > 1)?;
+        }
+        let mut warning = None;
+        for file in File::ALL {
+            let shown = rows.iter().any(|row| row.files.contains(&file));
+            self.show(&format!("{}Row", element(file)), shown)?;
+            if shown && !self.path_text(file).as_os_str().is_empty() {
+                warning = warning.or(setup.warning(file));
+            }
+        }
+        self.block("FileWarning", warning.unwrap_or(""))?;
+        self.show("FileWarning", warning.is_some())?;
+        self.block("ProcessorNote", setup.libraries_only().unwrap_or(""))?;
+        self.show("ProcessorNote", setup.libraries_only().is_some())?;
+        self.show("MapSaving", setup.offers_map_saving())?;
+        self.set_checked("MapSaving", setup.map_saving)?;
+        self.show("LibraryBoard", setup.offers_library_board())?;
+        self.set_checked("LibraryBoard", setup.library_board)?;
+        let mut cfg = Settings::default();
+        setup.apply(&mut cfg, |file| PathBuf::from(file.title()));
+        self.show("BoardActions", cfg.board())?;
+        self.show("Power", cfg.board())?;
+        let libraries = !cfg.board()
+            && rows.len() == 2
+            && rows.iter().all(|row| {
+                row.files
+                    .iter()
+                    .all(|f| matches!(f, File::McuLibrary | File::NavigationLibrary))
+            });
+        if libraries {
+            self.suggest_libraries()?;
+        }
+        Ok(())
+    }
+    fn suggest_libraries(&self) -> Result<()> {
+        let nav = self.path("Nav")?;
+        let current = PathBuf::from(nav.Text()?.to_string());
+        let suggested = Settings::suggested_nav(&current);
+        if current != suggested {
+            nav.SetText(&HSTRING::from(suggested.as_os_str()))?;
+        }
+        if suggested == Settings::native_library() {
+            let mcu = self.path("Mcu")?;
+            let value = PathBuf::from(mcu.Text()?.to_string());
+            if value.as_os_str().is_empty() || value == sweepersim_desktop::library() {
+                mcu.SetText(&HSTRING::from(suggested.as_os_str()))?;
+            }
+        }
+        Ok(())
     }
     pub fn fields(&self) -> Result<()> {
-        self.choices()?;
-        let mode = self.mode()?;
-        for (name, show) in [
-            ("Mcu", mode == 0),
-            ("Nav", mode == 0),
-            ("Flash", matches!(mode, 1 | 2)),
-            ("Boot", mode == 1),
-            ("Kernel", mode == 1),
-        ] {
-            self.show(&format!("{name}Row"), show)?;
-        }
-        if self.setup_mode.replace(Some(mode)) != Some(mode) && mode == 0 {
-            let nav = self.path("Nav")?;
-            let current = PathBuf::from(nav.Text()?.to_string());
-            let suggested = Settings::suggested_nav(&current);
-            if current != suggested {
-                nav.SetText(&HSTRING::from(suggested.as_os_str()))?;
-            }
-            if mode == 0 && suggested == Settings::native_library() {
-                let mcu = self.path("Mcu")?;
-                let value = PathBuf::from(mcu.Text()?.to_string());
-                if value.as_os_str().is_empty() || value == sweepersim_desktop::library() {
-                    mcu.SetText(&HSTRING::from(suggested.as_os_str()))?;
-                }
-            }
-        }
-        self.show("BoardActions", mode == 1)?;
-        self.show("Power", mode == 1)
+        self.scene_choice()?;
+        self.take_choices()?;
+        self.show_setup()
     }
     fn populate(&self, cfg: &Settings) -> Result<()> {
-        let (mcu, ap) = if cfg.board() {
-            (1, 1)
-        } else if cfg.bench() {
-            (1, 2)
-        } else {
-            (0, 0)
-        };
         self.select("Robot", cfg.robot_index())?;
-        self.select("McuKind", mcu)?;
-        self.select("ApKind", ap)?;
         let houses = sweepersim_desktop::houses();
         let house = houses.iter().position(|h| h.1 == cfg.scene);
         let house = house.unwrap_or(houses.len());
         self.select("House", house)?;
-        self.setup_choices.set([house, mcu, ap]);
-        for (name, path) in [
-            ("Scene", &cfg.scene),
-            ("Mcu", &cfg.mcu),
-            ("Nav", &cfg.nav),
-            ("Flash", &cfg.flash),
-            ("Boot", &cfg.boot),
-            ("Kernel", &cfg.kernel),
-            ("Record", &cfg.record),
-        ] {
-            self.path(name)?.SetText(&HSTRING::from(path.as_os_str()))?;
+        self.setup_house.set(house);
+        self.path("Scene")?
+            .SetText(&HSTRING::from(cfg.scene.as_os_str()))?;
+        self.path("Record")?
+            .SetText(&HSTRING::from(cfg.record.as_os_str()))?;
+        for file in File::ALL {
+            let path = file.of_settings(cfg);
+            self.path(element(file))?
+                .SetText(&HSTRING::from(path.as_os_str()))?;
         }
         get::<ComboBox>(&self.root, "Power")?.SetSelectedIndex(cfg.power as i32)?;
-        self.fields()
+        self.load_setup(cfg.robot_index(), cfg)?;
+        self.show_setup()
     }
     fn read_settings(&self) -> Result<Settings> {
         let path = |key: &str| -> Result<PathBuf> {
@@ -188,24 +263,10 @@ impl Screen {
             robot: sweepersim_desktop::model::ROBOTS[self.pick("Robot")?].id,
             ..Default::default()
         };
-        match self.mode()? {
-            0 => {
-                cfg.mcu = path("Mcu")?;
-                cfg.nav = path("Nav")?;
-            }
-            mode => {
-                cfg.flash = path("Flash")?;
-                if !cfg.flash.is_file() {
-                    return Err(fail("Choose an STM32 image"));
-                }
-                if mode == 1 {
-                    cfg.boot = path("Boot")?;
-                    cfg.kernel = path("Kernel")?;
-                    cfg.power = self.pick("Power")? == 1;
-                    cfg.validate_board().map_err(fail)?;
-                }
-            }
+        if let Some(setup) = self.setup.borrow().as_ref() {
+            setup.apply(&mut cfg, |file| self.path_text(file));
         }
+        cfg.power = cfg.board() && self.pick("Power")? == 1;
         cfg.check().map_err(fail)?;
         Ok(cfg)
     }

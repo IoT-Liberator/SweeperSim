@@ -11,7 +11,7 @@ pub const VIEWS: [&str; 3] = ["Sim", "Focus", "Mech"];
 const BLUE: Color = Color::rgb(32, 134, 226);
 const GOLD: Color = Color::rgb(223, 138, 39);
 impl Screen {
-    fn checked(&self, key: &str) -> Result<bool> {
+    pub(crate) fn checked(&self, key: &str) -> Result<bool> {
         get::<ToggleButton>(&self.root, key)?.IsChecked()?.Value()
     }
     pub fn stop_following(&self) -> Result<()> {

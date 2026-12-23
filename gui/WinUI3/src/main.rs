@@ -69,9 +69,13 @@ struct Screen {
     scale: (f64, f64),
     bus: usize,
     lanes: Vec<sweepersim_desktop::desktop::Lane>,
-    setup_mode: std::cell::Cell<Option<usize>>,
-    /// The house and processor choices last seen on the settings page.
-    setup_choices: std::cell::Cell<[usize; 3]>,
+    /// The settings page's processors, the robot they belong to and the
+    /// picker lines last drawn.
+    setup: RefCell<Option<sweepersim_desktop::setup::Setup>>,
+    setup_robot: std::cell::Cell<usize>,
+    setup_options: RefCell<[(String, Vec<String>); 2]>,
+    /// The house last seen on the settings page.
+    setup_house: std::cell::Cell<usize>,
     chart: bool,
     history: u64,
     floor: sweepersim_desktop::desktop::Floor,
@@ -663,8 +667,10 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         scale: (0., 0.02),
         bus: 2,
         lanes: Vec::new(),
-        setup_mode: std::cell::Cell::new(None),
-        setup_choices: Default::default(),
+        setup: Default::default(),
+        setup_robot: Default::default(),
+        setup_options: Default::default(),
+        setup_house: Default::default(),
         chart: false,
         history: u64::MAX,
         floor: Default::default(),
@@ -850,6 +856,7 @@ fn connect_buttons(root: &Grid) -> Result<()> {
         "PickFlash",
         "PickBoot",
         "PickKernel",
+        "PickLinuxImage",
         "PickRecord",
         "ExportScan",
         "ExportEvents",
