@@ -17,6 +17,10 @@ fn unicorn_dir() -> PathBuf {
 }
 
 fn spawn(capacity: u32) -> Host {
+    spawn_with(capacity, &[])
+}
+
+fn spawn_with(capacity: u32, more: &[std::ffi::OsString]) -> Host {
     let dir = unicorn_dir();
     let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_unicorn-worker").into(), Profile::allwinner_r16());
     opts.required_caps = sim_ipc_proto::proto::caps::ALLWINNER_R16_REQUIRED;
@@ -28,6 +32,7 @@ fn spawn(capacity: u32) -> Host {
         "--shim-dir".into(),
         dir.into(),
     ];
+    opts.args.extend_from_slice(more);
     Host::spawn(&opts).expect("worker starts")
 }
 
@@ -605,4 +610,70 @@ fn a_masked_idle_loop_takes_the_virtual_timer_interrupt() {
     assert!(fault.contains("0xffff0018"), "{fault}");
     assert_eq!(irq, 1);
     assert!((48_000..=96_000).contains(&ticks), "{ticks}");
+}
+
+/// The eMMC's DMA writes RAM from outside the CPU: code it overwrites must
+/// not run from its old translation.
+#[test]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
+fn code_written_by_the_emmc_dma_replaces_its_translation() {
+    const ROUTINE: u32 = RAM + 0x1_0000;
+    const TABLE: u32 = RAM + 0x2_0000;
+    let movw = |rd: u32, value: u32| 0xE300_0000 | (value & 0xf000) << 4 | rd << 12 | value & 0xfff;
+    let movt = |rd: u32, value: u32| movw(rd, value >> 16) | 0x0040_0000;
+    let routine = |value| [movw(0, value), 0xE12F_FF1E]; // movw r0, #value; bx lr
+
+    let image = std::env::temp_dir().join(format!("unicorn-worker-emmc-{}", std::process::id()));
+    let mut sector: Vec<u8> = routine(2).iter().flat_map(|w| w.to_le_bytes()).collect();
+    sector.resize(512, 0);
+    std::fs::write(&image, &sector).unwrap();
+    let mut host = spawn_with(64, &["--flash".into(), image.clone().into()]);
+
+    // r1 = UART0, r4 = controller 2, r6 = the routine.
+    let mut code = vec![UART0_LO, UART0_HI];
+    code.extend([movw(4, 0x1000), movt(4, 0x01c1_0000), movw(6, ROUTINE), movt(6, ROUTINE)]);
+    let call = [0xE12F_FF36, 0xE581_0000]; // blx r6; str r0, [r1]
+    code.extend(call);
+    let mut store = |offset: u32, value: u32| {
+        code.extend([movw(5, value), movt(5, value), 0xE584_5000 | offset]); // str r5, [r4, #offset]
+    };
+    const START: u32 = 1 << 31;
+    const RESPONSE: u32 = 1 << 6;
+    for (command, argument) in [(0, 0), (RESPONSE | 1, 0x4000_0000), (RESPONSE | 2, 0), (RESPONSE | 3, 1 << 16), (RESPONSE | 7, 1 << 16)] {
+        store(0x1c, argument);
+        store(0x18, START | command);
+    }
+    for (offset, value) in [(0x00, 0x30), (0x10, 512), (0x14, 512), (0x84, TABLE), (0x1c, 0)] {
+        store(offset, value);
+    }
+    store(0x18, START | 1 << 9 | RESPONSE | 17); // one block, with data
+    code.extend(call);
+    code.push(HANG);
+    load(&mut host, &code);
+    let mut place = |at: u32, words: &[u32]| {
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let at = (at - RAM) as usize;
+        host.ram_mut()[at..at + bytes.len()].copy_from_slice(&bytes);
+    };
+    place(ROUTINE, &routine(1));
+    place(TABLE, &[1 << 31 | 1 << 3 | 1 << 2, 512, ROUTINE, 0]);
+    init(&mut host, 1);
+
+    let (_, sent, _) = quantum(&mut host, 0);
+    let bytes: Vec<u32> = sent.iter().map(|event| event.value).collect();
+    drop(host);
+    std::fs::remove_file(&image).unwrap();
+    assert_eq!(bytes, [1, 2]);
+}
+
+/// On one core the YIELD and WFE hints carry on, as they do on the SoC.
+#[test]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
+fn the_yield_and_wfe_hints_carry_on() {
+    let mut host = spawn(64);
+    // yield; wfe; mov r0, #7; str r0, [r1]
+    load(&mut host, &[UART0_LO, UART0_HI, 0xE320_F001, 0xE320_F002, 0xE3A0_0007, 0xE581_0000, HANG]);
+    init(&mut host, 1);
+    let (_, sent, _) = quantum(&mut host, 0);
+    assert_eq!(sent.iter().map(|event| event.value).collect::<Vec<_>>(), [7]);
 }

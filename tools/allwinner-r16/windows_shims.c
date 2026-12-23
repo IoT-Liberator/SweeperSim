@@ -5,6 +5,7 @@
 __declspec(dllexport) int dispatch_current(uc_engine *, int);
 struct generic_timer;
 __declspec(dllexport) int install_generic_timer(uc_engine *, struct generic_timer *, uint32_t);
+__declspec(dllexport) void invalidate_code(uc_engine *, uint64_t, uint64_t);
 #include "arm_dispatch.c"
 
 typedef struct clock_budget {

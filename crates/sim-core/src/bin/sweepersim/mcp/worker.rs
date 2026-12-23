@@ -691,6 +691,9 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             (Some("node_library"), "ap") => spec.ap_node = file,
             (Some("node_library"), _) => spec.mcu_node = file,
             (Some("mcu_image"), _) => spec.firmware = file.map(|f| (f, super::super::options::Origin::Custom)),
+            (Some("linux_boot"), _) if item["kernel"].is_null() => {
+                spec.flash = file.map(|f| (f, super::super::options::Origin::Custom));
+            }
             (Some("linux_boot"), _) => {
                 spec.root = file.map(|f| (f, super::super::options::Origin::Custom));
                 spec.linux_image = path(&item["kernel"]);
@@ -698,7 +701,7 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             _ => {}
         }
     }
-    let board = spec.ap_node.is_some() || spec.root.is_some();
+    let board = spec.ap_node.is_some() || spec.root.is_some() || spec.flash.is_some();
     if let Some(robot) = &spec.robot {
         if board {
             if let Err(message) = select_robot(robot) {

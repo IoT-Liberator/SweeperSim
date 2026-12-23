@@ -6,12 +6,31 @@
 #include "sysemu/tcg.h"
 #include "cpu.h"
 #include "uc_priv.h"
+#include "exec/memory.h"
+#include "exec/ram_addr.h"
 
 int dispatch_current(uc_engine *uc, int exception) {
     CPUState *cs = uc->cpu;
+    /* YIELD and WFE leave the translator as their own exception, which
+     * Unicorn offers to the invalid instruction hook. The PC is already past
+     * the hint, and with one core there is nothing to wait for. */
+    if (exception == EXCP_UDEF && cs->exception_index == EXCP_YIELD) return 1;
     if (cs->exception_index != exception) return 0;
     arm_cpu_do_interrupt(cs);
     return 1;
+}
+
+/*
+ * A device that writes guest RAM from the host, such as the eMMC DMA, goes
+ * past the softmmu that retires translated code. Retire the translations of
+ * the physical range it wrote.
+ */
+void invalidate_code(uc_engine *uc, uint64_t address, uint64_t size) {
+    MemoryRegion *mr = uc->memory_mapping(uc, address);
+    if (mr && size) {
+        ram_addr_t start = memory_region_get_ram_addr(mr) + (address - mr->addr);
+        tb_invalidate_phys_range(uc, start, start + size);
+    }
 }
 
 /*

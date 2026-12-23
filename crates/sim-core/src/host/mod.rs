@@ -601,7 +601,7 @@ impl EngineHost {
         };
         // Never locate a worker, Linux directory or shared emulator for a
         // local AP. Empty legacy config fields are completely unused there.
-        let (root, kernel, unicorn, shim, worker) = if nodes.ap.is_some() {
+        let (boot, kernel, unicorn, shim, worker) = if nodes.ap.is_some() {
             capabilities.input_landing = LandingSupport::NextBoundary { preloaded: vec![] };
             if options.ap_speed != ApSpeed::default() {
                 return unsupported("create", "AP speed budgets apply only to emulation");
@@ -609,13 +609,23 @@ impl EngineHost {
             if options.map_saving {
                 return unsupported("create", "Map saving applies only to an emulated Linux");
             }
-            Default::default()
+            // Never read: a local AP boots nothing.
+            let none = crate::allwinner_r16::BootSource::Directory(PathBuf::new());
+            (none, None, PathBuf::new(), PathBuf::new(), PathBuf::new())
         } else {
-            let ImageArtifacts::BootDirectory { root, kernel } = artifacts("ap") else {
-                return unsupported("create", "the emulated AP boots from a boot directory today");
+            use crate::allwinner_r16::BootSource;
+            let (boot, kernel) = match artifacts("ap") {
+                ImageArtifacts::BootDirectory { root, kernel } => {
+                    existing(root, "AP boot directory")?;
+                    if let Some(kernel) = kernel { existing(kernel, "kernel image")?; }
+                    (BootSource::Directory(root.clone()), kernel.clone())
+                }
+                ImageArtifacts::FlashImage(image) => {
+                    existing(image, "flash image")?;
+                    (BootSource::Flash(image.clone()), None)
+                }
+                _ => return unsupported("create", "the emulated AP boots from a boot directory or a flash image"),
             };
-            existing(root, "AP boot directory")?;
-            if let Some(kernel) = kernel { existing(kernel, "kernel image")?; }
             let (Some(unicorn), Some(shim)) = (&self.settings.unicorn_library, &self.settings.shim_dir) else {
                 return invalid("emulated sessions need this host's Unicorn library and shim directory");
             };
@@ -623,14 +633,14 @@ impl EngineHost {
                 Ok(worker) => worker,
                 Err(error) => return invalid(error),
             };
-            (root.clone(), kernel.clone(), unicorn.clone(), shim.clone(), worker)
+            (boot, kernel, unicorn.clone(), shim.clone(), worker)
         };
         if let Pace::Factor(_) = config.pace {
             return unsupported("create", "the board paces at 1x or not at all");
         }
         let plan = emulated::EmulatedPlan {
             nodes,
-            root,
+            boot,
             kernel,
             firmware,
             scene,

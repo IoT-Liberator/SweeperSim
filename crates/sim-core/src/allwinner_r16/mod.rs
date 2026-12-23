@@ -41,6 +41,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod ap_speed;
+mod boot_flash;
 mod boot_image;
 mod console;
 mod lds;
@@ -90,12 +91,21 @@ const LOWMEM: u32 = 0xc000_0000;
 const WFI: [u8; 4] = [0x03, 0xf0, 0x20, 0xe3];
 const KEY_MS: u32 = 250;
 
+/// What the AP's Linux starts from.
+#[derive(Clone, Debug)]
+pub(super) enum BootSource {
+    /// A directory holding Image, params, fex.bin, flat.cpio and app/start.
+    Directory(PathBuf),
+    /// A whole-disk flash image, which the robot reads and writes.
+    Flash(PathBuf),
+}
+
 pub(super) struct Config {
     pub robot: crate::robot::BoardRobot,
     pub nodes: crate::sil::processor_nodes::Selection,
-    /// Directory holding Image, diag.Image, params, fex.bin, flat.cpio and app/start.
-    pub root: PathBuf,
-    /// Raw ARM Image linked for this board, used as supplied.
+    pub boot: BootSource,
+    /// Raw ARM Image linked for this board, used as supplied, with a boot
+    /// directory only.
     pub kernel: Option<PathBuf>,
     pub firmware: PathBuf,
     /// The complete lidar command, including optional scene members.
@@ -133,9 +143,12 @@ fn say(out: &mut dyn Write, text: impl Into<String>) -> Result<(), String> {
     out.write_all(line.as_bytes()).map_err(|e| e.to_string())
 }
 
-fn input_banner(out: &mut dyn Write, digest: &str, custom: bool, world: compass::WorldField) -> Result<(), String> {
+fn input_banner(out: &mut dyn Write, digest: &str, custom: bool, boot: &BootSource, world: compass::WorldField) -> Result<(), String> {
     let source = if custom { "option" } else { "default" };
-    say(out, format!("Raw Image sha256={digest} source={source} · FEX · ATAGS · initramfs"))?;
+    say(out, match boot {
+        BootSource::Directory(_) => format!("Raw Image sha256={digest} source={source} · FEX · ATAGS · initramfs"),
+        BootSource::Flash(_) => format!("Kernel sha256={digest} source=flash image"),
+    })?;
     say(out, world.banner())
 }
 
@@ -198,7 +211,7 @@ pub(super) fn run_publishing(
     } else {
         let speed = format!(" · AP speed {}x", config.ap_speed);
         say(emit, format!("UNICORN 2.1.4 ARMv7-A Cortex-A7 · sun8i · 512 MiB · explore{speed} · unicorn-worker"))?;
-        input_banner(emit, &board.image_sha256, config.kernel.is_some(), board.compass.world)?;
+        input_banner(emit, &board.image_sha256, config.kernel.is_some(), &config.boot, board.compass.world)?;
     }
     if config.nodes.mcu.is_some() { say(emit, "PROCESSOR mcu=native-f103")?; }
     let result = board.explore(emit, control);

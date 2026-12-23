@@ -13,7 +13,12 @@ use std::collections::{HashMap, VecDeque};
 
 pub mod arisc;
 pub mod axp;
+pub mod disk;
+pub mod image;
+pub mod mmc;
 pub mod qmc;
+#[cfg(test)]
+mod testing;
 pub mod timer;
 pub mod twi;
 
@@ -197,6 +202,9 @@ pub struct DeviceIo {
     pub uart0_drained: bool,
     reg: HashMap<u32, u32>,
     sid: Option<[u32; 4]>,
+    /// Controller 2 with its card; without one its registers are plain
+    /// storage, like those of the other two controllers.
+    emmc: Option<Box<mmc::Mmc>>,
 }
 
 impl DeviceIo {
@@ -319,6 +327,23 @@ impl DeviceIo {
         self.sid
     }
 
+    pub fn attach_emmc(&mut self, disk: disk::Disk) {
+        self.emmc = Some(Box::new(mmc::Mmc::new(disk)));
+    }
+
+    /// Whether a store to `address` belongs to [`Self::write_emmc`].
+    pub fn emmc_handles(&self, address: u32) -> bool {
+        self.emmc.is_some() && mmc::Mmc::handles(address)
+    }
+
+    /// A store to the card's controller, whose DMA reaches guest memory.
+    pub fn write_emmc(&mut self, address: u32, value: u32, memory: &mut dyn mmc::GuestMemory) {
+        if let Some(emmc) = self.emmc.as_mut() {
+            emmc.write(address, value, memory);
+            self.gic.line(mmc::IRQ, emmc.irq());
+        }
+    }
+
     fn stored(&self, addr: u32) -> u32 {
         self.reg.get(&addr).copied().unwrap_or_else(|| match addr {
             // Assumed bootloader state: CPU on PLL1 at 600 MHz, AXI / 2.
@@ -368,6 +393,9 @@ impl DeviceIo {
         }
         if (TWI1..TWI1 + 0x400).contains(&addr) {
             return self.twi.read(addr - TWI1);
+        }
+        if let Some(emmc) = self.emmc.as_mut().filter(|_| mmc::Mmc::handles(addr)) {
+            return emmc.read(addr);
         }
         if timer::Timers::handles(addr) {
             return self.timers.read(addr, self.tick);
@@ -476,6 +504,7 @@ impl DeviceIo {
             if addr == GIC_BASE + 0x1010 {
                 match (value & 1023) as usize {
                     TWI_IRQ => self.gic.line(TWI_IRQ, self.twi.irq()),
+                    mmc::IRQ => self.gic.line(mmc::IRQ, self.emmc.as_ref().is_some_and(|m| m.irq())),
                     arisc::IRQ => self.gic.line(arisc::IRQ, self.arisc.irq()),
                     irq if (timer::IRQ..timer::IRQ + 2).contains(&irq) => self.update_timer_irqs(),
                     irq if (UART_IRQ..UART_IRQ + UART_PORTS).contains(&irq) => {

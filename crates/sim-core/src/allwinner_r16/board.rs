@@ -19,6 +19,47 @@ pub(super) fn check_scanner(sensor: &crate::sensors::lidar::Sensor, model: &str)
 
 pub(super) type Slam = Recorder<std::io::BufWriter<std::fs::File>>;
 
+/// What a boot loader would have put into RAM, and the register that
+/// points the kernel at its board description.
+pub(super) struct BootImage {
+    pub(super) kernel_offset: usize,
+    pub(super) kernel: Vec<u8>,
+    /// `(RAM offset, bytes)` of everything else.
+    pub(super) loads: Vec<(usize, Vec<u8>)>,
+    pub(super) r2: u32,
+}
+
+fn prepare_directory(config: &Config, root: &Path) -> Result<BootImage, String> {
+    let image = kernel(config)?;
+    let mut params = asset(root, "params")?;
+    if !(52..0x7f00).contains(&params.len()) {
+        return Err("invalid boot parameter block".into());
+    }
+    let fex = asset(root, "fex.bin")?;
+    if fex.len() > 0x0800_0000 - 0x0300_0000 {
+        return Err("invalid FEX length".into());
+    }
+    let mut script = asset(root, "app/start")?;
+    if config.map_saving {
+        script = seed_map_saving(&script)?;
+    }
+    let initrd = initramfs(&asset(root, "flat.cpio")?, &script)?;
+    if initrd.len() > RAM_SIZE - 0x0800_0000 {
+        return Err("initramfs does not fit in RAM".into());
+    }
+    if params.starts_with(&DTB_MAGIC) {
+        set_initrd_range(&mut params, RAM + 0x0800_0000, initrd.len() as u32)?;
+    } else {
+        params[48..52].copy_from_slice(&(initrd.len() as u32).to_le_bytes());
+    }
+    Ok(BootImage {
+        kernel_offset: 0x8000,
+        kernel: image,
+        loads: vec![(0x100, params), (0x0300_0000, fex), (0x0800_0000, initrd)],
+        r2: RAM + 0x100,
+    })
+}
+
 pub(super) struct Board {
     pub(super) image_sha256: String,
     /// The AP: CPU, timer and SoC peripherals in the worker process.
@@ -62,6 +103,9 @@ pub(super) struct Board {
     pub(super) lines: Vec<u8>,
     pub(super) milestones: u16,
     pub(super) services: bool,
+    /// The boot script of a boot directory reports services and milestones;
+    /// the system on an flash image is the vendor's own and reports neither.
+    pub(super) scripted: bool,
     /// Outcome of the automatic Start/Clean press, once it has happened.
     pub(super) clean: Option<bool>,
     pub(super) clean_error: Option<String>,
@@ -119,29 +163,21 @@ impl Board {
         config: &Config, recorder: &mut Option<crate::observe::telemetry::Recorder>,
         world: compass::WorldField, trace_qmc: bool,
     ) -> Result<(Processor, compass::Compass, String), String> {
-        let image = kernel(config)?;
-        let image_sha256 = image_sha256(&image)?;
-        let mut params = asset(&config.root, "params")?;
-        if !(52..0x7f00).contains(&params.len()) {
-            return Err("invalid boot parameter block".into());
-        }
-        let fex = asset(&config.root, "fex.bin")?;
-        if fex.len() > 0x0800_0000 - 0x0300_0000 {
-            return Err("invalid FEX length".into());
-        }
-        let mut script = asset(&config.root, "app/start")?;
-        if config.map_saving {
-            script = seed_map_saving(&script)?;
-        }
-        let initrd = initramfs(&asset(&config.root, "flat.cpio")?, &script)?;
-        if initrd.len() > RAM_SIZE - 0x0800_0000 {
-            return Err("initramfs does not fit in RAM".into());
-        }
-        if params.starts_with(&DTB_MAGIC) {
-            set_initrd_range(&mut params, RAM + 0x0800_0000, initrd.len() as u32)?;
-        } else {
-            params[48..52].copy_from_slice(&(initrd.len() as u32).to_le_bytes());
-        }
+        // Identity stays beside what boots, as the worker reads it.
+        let (boot, beside, flash) = match &config.boot {
+            BootSource::Directory(root) => (prepare_directory(config, root)?, root.clone(), None),
+            BootSource::Flash(image) => {
+                if config.kernel.is_some() {
+                    return Err("another kernel goes with a boot directory, not with a flash image".into());
+                }
+                if config.map_saving {
+                    return Err("Map saving goes with a boot directory, not with a flash image".into());
+                }
+                let beside = image.parent().map(Path::to_path_buf).unwrap_or_default();
+                (boot_flash::prepare(image)?, beside, Some(image.clone()))
+            }
+        };
+        let image_sha256 = image_sha256(&boot.kernel)?;
 
         // Guest RAM is the worker's shared memory: load it directly.
         let program = crate::allwinner_r16::worker::locate(config.worker.as_deref())?;
@@ -150,19 +186,20 @@ impl Board {
             program,
             unicorn_lib: config.unicorn_lib.clone(),
             shim_dir: config.shim_dir.clone(),
-            sid_file: config.root.join("sid16.bin").is_file().then(|| config.root.join("sid16.bin")),
+            sid_file: beside.join("sid16.bin").is_file().then(|| beside.join("sid16.bin")),
+            flash,
         })?;
-        soc.load_ram(0x8000, &image)?;
-        soc.load_ram(0x100, &params)?;
-        soc.load_ram(0x0300_0000, &fex)?;
-        soc.load_ram(0x0800_0000, &initrd)?;
+        soc.load_ram(boot.kernel_offset, &boot.kernel)?;
+        for (offset, bytes) in &boot.loads {
+            soc.load_ram(*offset, bytes)?;
+        }
         let mut init = InitRequest {
-            kernel_offset: 0x8000,
-            kernel_len: image.len() as u64,
+            kernel_offset: boot.kernel_offset as u64,
+            kernel_len: boot.kernel.len() as u64,
             cpsr: 0x1d3,
             r1: 0x1029,
-            r2: RAM + 0x100,
-            pc: RAM + 0x8000,
+            r2: boot.r2,
+            pc: RAM + boot.kernel_offset as u32,
             slice_budget: config.ap_speed.slice_bytes() as u64,
             ..InitRequest::default()
         };
@@ -211,7 +248,8 @@ impl Board {
             echo: Vec::new(),
             lines: Vec::new(),
             milestones: 0,
-            services: false,
+            services: matches!(config.boot, BootSource::Flash(_)),
+            scripted: matches!(config.boot, BootSource::Directory(_)),
             clean: None,
             clean_error: None,
             stop: None,

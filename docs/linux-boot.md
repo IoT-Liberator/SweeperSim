@@ -33,11 +33,45 @@ because only it knows the archive's length once `init` has been replaced.
 Nothing else in the blob is changed. A kernel with a 128 KiB page table below
 the image needs the blob to stay under 16 KiB.
 
+## Booting from a flash image
+
+Instead of a directory, one file holding the whole disk: `--flash FILE` on
+`sweepersim-bench` and `sweepersim`, or a `linux_boot` artifact that is a
+file. The robot probably changes this file. Keep a backup of the original image.
+
+There is no Boot ROM and no U-Boot: the loader reads from the image, by its
+structure, what they would have handed over.
+
+- **Partitions:** MBR with its extended chain.
+- **Environment:** the U-Boot environment (the `env` partition of a sunxi
+  table, else the start of a partition), with its CRC.
+- **Boot command:** `bootcmd` is followed through `run`, `setenv`,
+  `ext4load mmc` or `load mmc`, and `bootz ADDRESS [- TREE]`. Any other
+  command is refused by name. `ADDRESS` is `0x40008000`.
+- **Board description:** the device tree `bootz` names, or else the board
+  script of the sunxi U-Boot in the image, passed with ATAGs.
+
+Files are read without replaying the file system's journal: a kernel replaced
+just before a run was cut off may be read in its old state.
+
+The command line is the image's `bootargs` (written into `/chosen` of a
+device tree); ATAG guests get `maxcpus=1` added, there being one core. The
+kernel runs as it is, decompressing itself.
+
+A `sid16.bin` beside the image is used by `sweepersim-bench` and `sweepersim`,
+not accepted from an MCP client. There is no network. Two runs must not use one
+image at the same time; nothing prevents it.
+
+The card is SD/MMC controller 2 (`0x01c11000`, SPI 62) with its DMA: eMMC
+identification, `EXT_CSD`, single and multiple block reads and writes, two
+empty boot partitions. Transfers take no virtual time. No erase or trim.
+
 ## Entry state
 
 One Cortex-A7 core (Unicorn 2.1.4), ARM state, supervisor mode (secure), IRQ
 and FIQ masked (`CPSR=0x1d3`), MMU and caches off. `r1 = 0x1029`,
-`r2 = 0x40000100`, `pc = 0x40008000`. No boot loader, secure monitor, PSCI or
+`r2 = 0x40000100` (a directory; from a flash image it is where the tree or the
+ATAGs were loaded), `pc = 0x40008000`. No boot loader, secure monitor, PSCI or
 second core. Do not put a `psci` node in the tree.
 
 ## Memory map
@@ -91,8 +125,8 @@ kernel elsewhere runs but its idle time is executed, which is slow.
 | TWI1 | `0x01c2b000`, SPI 7 | Controller with the two magnetometers, which stay unpowered unless the AR100 mailbox protocol switches their supply on |
 | AR100 mailbox | `0x01c17000`, SPI 49 | The vendor's power-controller protocol only (see `crates/allwinner-r16/src/arisc.rs`) |
 
-There is **no** storage, network, USB, watchdog, RTC, DMA, display or random
-number device, and no power-off: from the kernel's source,
+Apart from the eMMC of a flash image (above), there is **no** storage, network, USB,
+watchdog, RTC, DMA, display or random number device, and no power-off: from the kernel's source,
 `reboot(RB_POWER_OFF)` halts with `reboot: Power off not available: System
 halted instead` and spins until the run ends (not yet run on the emulator). A system therefore
 lives entirely in the initramfs and talks through the serial ports. Leave out

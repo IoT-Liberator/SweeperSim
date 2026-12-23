@@ -65,9 +65,18 @@ impl Adapter {
         let kind = KINDS.into_iter().find(|k| args["kind"] == *k).expect("schema enum");
         let path = self.workspace.existing(args["path"].as_str().unwrap_or(""))?;
         let mut kernel = None;
-        if kind == "linux_boot" {
+        let disk_image = kind == "linux_boot" && path.is_file();
+        if disk_image {
+            if args.get("kernel").is_some() {
+                return Err(invalid("A flash image holds its own kernel; kernel goes with a boot directory."));
+            }
+            let beside = path.parent().map(|dir| dir.join("sid16.bin"));
+            if beside.is_some_and(|file| std::fs::symlink_metadata(file).is_ok()) {
+                return Err(Fail::new("permission_denied", "Device identity files are not accepted; remove sid16.bin."));
+            }
+        } else if kind == "linux_boot" {
             if !path.is_dir() {
-                return Err(invalid("A linux_boot artifact is a directory with params, fex.bin, flat.cpio and app/start."));
+                return Err(invalid("A linux_boot artifact is a flash image file, or a directory with params, fex.bin, flat.cpio and app/start."));
             }
             let root = self.workspace.root()?;
             for name in ["params", "fex.bin", "flat.cpio", "app/start"] {

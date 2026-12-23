@@ -33,13 +33,15 @@ pub enum ImageArtifacts {
     Elf(PathBuf),
     IntelHex(PathBuf),
     BootManifest(PathBuf),
-    /// Today's Linux boot set: a directory with `Image`, `diag.Image`,
+    /// Today's Linux boot set: a directory with `Image`,
     /// `params`, `fex.bin`, `flat.cpio` and `app/start`, optionally booting
     /// another raw kernel image with the same files.
     BootDirectory {
         root: PathBuf,
         kernel: Option<PathBuf>,
     },
+    /// A whole-disk flash image the Linux board boots from, reads and writes.
+    FlashImage(PathBuf),
 }
 
 /// Robot assets and backend-independent identity.

@@ -150,7 +150,7 @@ if [ ${#extras[@]} -gt 0 ]; then
   plutil -insert SceneReferences -array "$plist"
   for file in "${extras[@]}"; do plutil -insert SceneReferences -string "$file" -append "$plist"; done
 fi
-# Image, diag.Image, params, fex.bin, flat.cpio and app/start.
+# Image, params, fex.bin, flat.cpio and app/start.
 linux_root=${SWEEPERSIM_LINUX_DIR:-}
 if [ -z "$linux_root" ] && [ -n "$SWEEPERSIM_FIRMWARE" ]; then
   linux_root=$(dirname "$(dirname "$SWEEPERSIM_FIRMWARE")")

@@ -226,7 +226,8 @@ impl Board {
             let error = self.clean_error.as_deref().map_or("None".into(), |e| format!("'{e}'"));
             return say(out, format!("R16_UNRESOLVED explore btn_error={error}"));
         }
-        if let Some(missing) = (0..MILESTONES.len()).find(|i| self.milestones & (1 << i) == 0) {
+        let missing = (0..MILESTONES.len()).find(|i| self.milestones & (1 << i) == 0);
+        if let Some(missing) = missing.filter(|_| self.scripted) {
             return Err(format!("Missing milestone {}", MILESTONES[missing]));
         }
         say(out, "R16_OK explore")

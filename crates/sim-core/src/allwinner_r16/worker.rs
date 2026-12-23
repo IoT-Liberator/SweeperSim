@@ -44,6 +44,8 @@ pub(crate) struct WorkerConfig {
     pub unicorn_lib: PathBuf,
     pub shim_dir: PathBuf,
     pub sid_file: Option<PathBuf>,
+    /// The flash image the eMMC reads and writes.
+    pub flash: Option<PathBuf>,
 }
 
 /// Host time spent on the worker, for the `CORE` line. Diagnostic only.
@@ -87,6 +89,9 @@ impl Soc {
         ];
         if let Some(path) = &config.sid_file {
             opts.args.extend(["--sid-file".into(), path.clone().into()]);
+        }
+        if let Some(image) = &config.flash {
+            opts.args.extend(["--flash".into(), image.clone().into()]);
         }
         // The worker is built with the host; one that cannot take the slice
         // budget would silently run every speed at 1x.

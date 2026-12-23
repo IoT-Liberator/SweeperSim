@@ -613,6 +613,21 @@ pub fn digest(bytes: &[u8]) -> String {
     format!("fnv1a64:{hash:016x}")
 }
 
+/// [`digest`] of a file too large to hold in memory.
+fn file_digest(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut block = vec![0u8; 1 << 20];
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    loop {
+        let n = file.read(&mut block)?;
+        if n == 0 {
+            return Ok(format!("fnv1a64:{hash:016x}"));
+        }
+        hash = block[..n].iter().fold(hash, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
+    }
+}
+
 pub const KINDS: [&str; 4] = ["sil_library", "node_library", "mcu_image", "linux_boot"];
 
 #[derive(Clone)]
@@ -625,11 +640,20 @@ pub struct Artifact {
 }
 
 impl Artifact {
+    /// A `linux_boot` artifact that is one file: a flash image. It is never
+    /// copied: the robot reads and writes the registered file.
+    fn is_flash_image(&self) -> bool {
+        self.kind == "linux_boot" && self.kernel.is_none()
+    }
+
     /// This artifact with its files copied under `dir`, so that a rebuild
-    /// cannot change what a batch runs.
+    /// cannot change what a batch runs. A flash image stays where it is.
     pub fn pin(&self, dir: &Path, id: &str) -> Answer<Artifact> {
         let unreadable = || Fail::new("not_found", format!("The registered artifact {id} can no longer be read.")).hint("Rebuild it at the registered path, or register it again.");
         let mut pinned = self.clone();
+        if self.is_flash_image() {
+            return Ok(pinned);
+        }
         if self.kind == "linux_boot" {
             let kernel = self.kernel.as_ref().ok_or_else(unreadable)?;
             pinned.path = dir.join(id);
@@ -649,6 +673,15 @@ impl Artifact {
     /// rebuild cannot change a running session, and describe it.
     pub fn snapshot(&self, dir: &Path, slot: &str) -> Answer<(Value, String)> {
         let unreadable = || Fail::new("not_found", format!("The registered {slot} artifact can no longer be read.")).hint("Rebuild it at the registered path, or register it again.");
+        if self.is_flash_image() {
+            // The board reads a sid16.bin beside the image; a client's is
+            // refused also when it appears after registration.
+            if self.origin == "client" && self.path.with_file_name("sid16.bin").symlink_metadata().is_ok() {
+                return Err(Fail::new("permission_denied", "Device identity files are not accepted; remove sid16.bin."));
+            }
+            let digest = file_digest(&self.path).map_err(|_| unreadable())?;
+            return Ok((json!({"kind":self.kind,"path":self.path}), digest));
+        }
         if self.kind == "linux_boot" {
             let kernel = self.kernel.as_ref().ok_or_else(unreadable)?;
             let digest = digest(&std::fs::read(kernel).map_err(|_| unreadable())?);

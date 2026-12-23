@@ -4,9 +4,9 @@
 //! steps and their order are those of the in-process loop the OEM image was
 //! validated against.
 
-use crate::engine::{Dispatch, Engine, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
+use crate::engine::{Dispatch, Engine, InvalidateCode, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
 use cpu_backend::{CpuBackend, Limit};
-use allwinner_r16::{arisc::Arisc, BoardOutput, DeviceIo};
+use allwinner_r16::{arisc::Arisc, disk::Disk, mmc::GuestMemory, BoardOutput, DeviceIo};
 use sim_ipc_proto::proto::{path, stop, BoardStatus, InitRequest, Payload, QuantumReply, QuantumRequest, Regs, TRACE_POWER_BUS, TRACE_QMC_READ};
 use sim_ipc_proto::ring::{Drainer, PushError, Pusher, ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, TWI_ACK, UART_RX};
 use sim_ipc_proto::Event;
@@ -45,6 +45,11 @@ const SPURIOUS: usize = 1023;
 // Its SID initialization routine is not run by this direct-kernel boot.
 const CPUINFO_SHOW: u64 = 0xc001_31c0;
 const CHIPID_RAM_OFFSET: usize = 0x0080_1250;
+/// An ARM zImage carries this word at offset 0x24.
+const ZIMAGE_MAGIC: [u8; 4] = [0x18, 0x28, 0x6f, 0x01];
+/// How far past the load address an unpacked vendor kernel is searched for
+/// timer instructions: up to the place of the board description.
+const UNPACKED_WINDOW: usize = 0x0300_0000 - 0x8000;
 
 /// Callback context. It lives in its own allocation so that no Rust borrow of
 /// it is held while the engine runs and calls back into it.
@@ -66,6 +71,57 @@ struct Hooks {
     timer: *const TimerState,
     /// UART bytes and GPIO edges from this execution, in store order.
     sent: Vec<Event>,
+    /// Guest RAM and the retiring of its translated code, for the eMMC's DMA.
+    ram: Ram,
+    invalidate: Option<InvalidateCode>,
+    /// Entries of the kernel's load address so far; a compressed vendor
+    /// kernel enters it twice, the second time unpacked.
+    entries: u32,
+    unpacked: bool,
+}
+
+/// The controller's view of guest memory: physical addresses in RAM.
+struct Dma {
+    uc: Uc,
+    ram: Ram,
+    invalidate: InvalidateCode,
+}
+
+impl Dma {
+    fn offset(&self, address: u32, len: usize) -> Option<usize> {
+        let at = usize::try_from(u64::from(address).checked_sub(self.ram.base)?).ok()?;
+        (at <= self.ram.size && len <= self.ram.size - at).then_some(at)
+    }
+}
+
+impl GuestMemory for Dma {
+    fn read(&mut self, address: u32, into: &mut [u8]) -> bool {
+        let Some(at) = self.offset(address, into.len()) else { return false };
+        // SAFETY: inside the mapping; the CPU is stopped in this store.
+        unsafe { std::ptr::copy_nonoverlapping(self.ram.host.add(at), into.as_mut_ptr(), into.len()) };
+        true
+    }
+
+    fn write(&mut self, address: u32, from: &[u8]) -> bool {
+        let Some(at) = self.offset(address, from.len()) else { return false };
+        // SAFETY: as for `read`.
+        unsafe {
+            std::ptr::copy_nonoverlapping(from.as_ptr(), self.ram.host.add(at), from.len());
+            (self.invalidate)(self.uc, address.into(), from.len() as u64);
+        }
+        true
+    }
+}
+
+unsafe extern "C" fn kernel_entry(uc: Uc, _pc: u64, _size: u32, context: *mut c_void) {
+    let hooks = unsafe { &mut *context.cast::<Hooks>() };
+    hooks.entries += 1;
+    if hooks.entries == 2 {
+        // Hooks are added between executions.
+        hooks.unpacked = true;
+        let stop = hooks.stop;
+        unsafe { stop(uc) };
+    }
 }
 
 unsafe extern "C" fn seed_chipid(_uc: Uc, _pc: u64, _size: u32, context: *mut c_void) {
@@ -106,7 +162,11 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, _size: u32, value: u64, conte
     let hooks = unsafe { &mut *context.cast::<Hooks>() };
     let address = (hooks.mmio_base + offset) as u32;
     let tick = unsafe { std::ptr::addr_of!((*hooks.timer).value).read() };
-    if Arisc::handles(address) {
+    if hooks.io.emmc_handles(address) {
+        let invalidate = hooks.invalidate.expect("checked when the card was attached");
+        let mut memory = Dma { uc, ram: hooks.ram, invalidate };
+        hooks.io.write_emmc(address, value as u32, &mut memory);
+    } else if Arisc::handles(address) {
         let old = hooks.trace_power_bus.then(|| hooks.io.dldo_outputs_mv());
         // The worker is single-threaded. Unicorn is inside this callback
         // and cannot access SRAM while the message is being processed.
@@ -214,6 +274,9 @@ pub struct Board {
     /// interrupt delivery as soon as it unmasks IRQs. The vendor kernel boots
     /// with ATAGs and keeps the board loop it was validated against.
     generic: bool,
+    /// Load offset of a compressed vendor kernel whose timer instructions are
+    /// still to be found.
+    packed: Option<usize>,
 }
 
 /// Publishes the decision of a quantum to the host before it executes.
@@ -228,6 +291,7 @@ impl Board {
         unicorn_lib: &Path,
         shim_dir: &Path,
         sid_file: Option<&Path>,
+        flash: Option<Disk>,
         ram: Ram,
         mmio: (u64, u64),
         init: &InitRequest,
@@ -243,7 +307,12 @@ impl Board {
             at <= ram.size.saturating_sub(4)
                 && unsafe { std::slice::from_raw_parts(ram.host.add(at), 4) } == DTB_MAGIC
         });
-        let mut engine = unsafe { Engine::open(unicorn_lib, shim_dir, ram, offset, len, generic)? };
+        // A compressed kernel shows nothing to scan until it has unpacked.
+        let packed = !generic
+            && offset.checked_add(0x28).is_some_and(|end| end <= ram.size)
+            && unsafe { std::slice::from_raw_parts(ram.host.add(offset + 0x24), 4) } == ZIMAGE_MAGIC;
+        let scan = if packed { 0 } else { len };
+        let mut engine = unsafe { Engine::open(unicorn_lib, shim_dir, ram, offset, scan, generic)? };
         engine.set_reg(CPSR, init.cpsr)?;
         engine.set_reg(R1, init.r1)?;
         engine.set_reg(R2, init.r2)?;
@@ -271,6 +340,13 @@ impl Board {
             }
         }
         io.install_compasses(init.compass_addr, init.compass_seed, init.compass_trim, parts);
+        let invalidate = match flash {
+            Some(disk) => {
+                io.attach_emmc(disk);
+                Some(engine.invalidator()?)
+            }
+            None => None,
+        };
         let hooks = Box::new(UnsafeCell::new(Hooks {
             io,
             low: engine.low_ptr(),
@@ -286,6 +362,10 @@ impl Board {
             mmio_base: mmio.0,
             timer: engine.timer_ptr(),
             sent: Vec::with_capacity(4096),
+            ram,
+            invalidate,
+            entries: 0,
+            unpacked: false,
         }));
         // The box keeps its address when the board moves.
         unsafe {
@@ -301,8 +381,12 @@ impl Board {
             if sid_enabled {
                 engine.trace_pc(CPUINFO_SHOW, seed_chipid, hooks.get().cast())?;
             }
+            if packed {
+                engine.trace_pc(ram.base + offset as u64, kernel_entry, hooks.get().cast())?;
+            }
         }
-        Ok(Self { engine, hooks, irq: 0, idle: 0, executed: 0, slice_bytes, overflow: VecDeque::new(), generic })
+        let packed = packed.then_some(offset);
+        Ok(Self { engine, hooks, irq: 0, idle: 0, executed: 0, slice_bytes, overflow: VecDeque::new(), generic, packed })
     }
 
     fn io(&mut self) -> &mut DeviceIo {
@@ -489,8 +573,19 @@ impl Board {
     }
 
     fn execute(&mut self, budget: i64, reply: &mut QuantumReply) {
-        let run = self.engine.run(Limit::CodeBytes(budget));
-        let left = self.engine.code_left();
+        let mut run = self.engine.run(Limit::CodeBytes(budget));
+        let mut left = self.engine.code_left();
+        if run.is_ok() && self.packed.is_some() && std::mem::take(&mut self.hooks.get_mut().unpacked) {
+            let offset = self.packed.take().expect("just checked");
+            let window = UNPACKED_WINDOW.min(self.hooks.get_mut().ram.size - offset);
+            run = self.engine.arm_timer(offset, window);
+            if run.is_ok() && left > 0 {
+                // The rest of this slice runs the unpacked kernel.
+                let rest = left;
+                run = self.engine.run(Limit::CodeBytes(rest));
+                left = self.engine.code_left();
+            }
+        }
         let consumed = (budget - left).max(0) as u64;
         // Steps before this one in the same quantum are already counted.
         reply.consumed = consumed;

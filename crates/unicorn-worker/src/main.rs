@@ -17,6 +17,7 @@
 mod board;
 mod engine;
 
+use allwinner_r16::disk::Disk;
 use board::{Board, Decide};
 use engine::Ram;
 use sim_ipc_proto::endpoint::{Decider, WorkerArgs};
@@ -50,16 +51,20 @@ struct Options {
     unicorn_lib: PathBuf,
     shim_dir: PathBuf,
     sid_file: Option<PathBuf>,
+    /// The flash image behind the eMMC, read and written in place.
+    flash: Option<PathBuf>,
 }
 
 fn options(rest: &[String]) -> Result<Options, String> {
     let mut args = rest.iter();
     let (mut unicorn_lib, mut shim_dir, mut sid_file) = (None, None, None);
+    let mut flash = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--unicorn-library" => unicorn_lib = args.next().map(PathBuf::from),
             "--shim-dir" => shim_dir = args.next().map(PathBuf::from),
             "--sid-file" => sid_file = args.next().map(PathBuf::from),
+            "--flash" => flash = args.next().map(PathBuf::from),
             _ => return Err(format!("unknown option {arg}")),
         }
     }
@@ -67,6 +72,7 @@ fn options(rest: &[String]) -> Result<Options, String> {
         unicorn_lib: unicorn_lib.ok_or("--unicorn-library FILE required")?,
         shim_dir: shim_dir.ok_or("--shim-dir DIR required")?,
         sid_file,
+        flash,
     })
 }
 
@@ -212,7 +218,15 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
                 // The old engine closes before the new one maps the same RAM.
                 drop(board.take());
                 let init: InitRequest = command.get();
-                match unsafe { Board::open(&opts.unicorn_lib, &opts.shim_dir, opts.sid_file.as_deref(), ram, mmio, &init) } {
+                let opened = opts
+                    .flash
+                    .as_deref()
+                    .map(|image| Disk::open(image, true))
+                    .transpose()
+                    .and_then(|disk| unsafe {
+                        Board::open(&opts.unicorn_lib, &opts.shim_dir, opts.sid_file.as_deref(), disk, ram, mmio, &init)
+                    });
+                match opened {
                     Ok(mut opened) => {
                         let status = opened.status(false);
                         board = Some(opened);

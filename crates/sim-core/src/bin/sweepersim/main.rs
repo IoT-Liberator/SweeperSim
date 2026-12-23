@@ -45,6 +45,9 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
   emulated mode:
     --root DIR               Linux boot directory (Image, params, fex.bin, flat.cpio, app/start)
     --linux-image FILE       boot another raw kernel from the same directory (own image)
+    --flash FILE             instead of --root: boot from a whole-disk flash image.
+                             The robot probably changes this file.
+                             Keep a backup of the original image.
     --firmware FILE          vendor MCU flash image (or --custom-firmware FILE)
     --unicorn-library FILE --shim-dir DIR          this host's ARM emulator
     --unicorn-worker FILE    the process that runs it (default: beside sweepersim)

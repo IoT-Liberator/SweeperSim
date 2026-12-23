@@ -371,6 +371,18 @@ fn workspace_limits_and_scenes() {
     c.ok("firmware_register", json!({"id":"linux","kind":"linux_boot","path":"boot","kernel":"boot/Image"}));
     let refused = c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"linux","mcu":"sweepersim_fw_s50_node"}}), "unsupported");
     assert!(refused["hint"].as_str().unwrap().contains("--unicorn-library"));
+    // A linux_boot artifact that is a file is a flash image.
+    std::fs::create_dir_all(ws.0.join("disk")).unwrap();
+    std::fs::write(ws.0.join("disk/emmc.img"), [0; 4096]).unwrap();
+    c.fails("firmware_register", json!({"id":"disk","kind":"linux_boot","path":"disk/emmc.img","kernel":"boot/Image"}), "invalid_argument");
+    std::fs::write(ws.0.join("disk/sid16.bin"), b"").unwrap();
+    c.fails("firmware_register", json!({"id":"disk","kind":"linux_boot","path":"disk/emmc.img"}), "permission_denied");
+    std::fs::remove_file(ws.0.join("disk/sid16.bin")).unwrap();
+    c.ok("firmware_register", json!({"id":"disk","kind":"linux_boot","path":"disk/emmc.img"}));
+    // An identity file put beside it later is refused when a session starts.
+    std::fs::write(ws.0.join("disk/sid16.bin"), b"").unwrap();
+    c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"disk","mcu":"sweepersim_fw_s50_node"}}), "permission_denied");
+    std::fs::remove_file(ws.0.join("disk/sid16.bin")).unwrap();
 
     let scene = c.ok("scene_register", json!({"id":"corridor","scene":{"width_m":3,"height_m":1,"walls":[[1.4,0,1.6,0.3]],
         "start_pose":[0.5,0.5,0],"dock":[0.1,0.5,0]}}));

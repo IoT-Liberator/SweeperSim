@@ -36,7 +36,7 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
     let scene = spec.scene.clone().ok_or_else(|| config_error("--scene FILE is required"))?;
     let mut slots = BTreeMap::new();
     let native = spec.mcu_library.is_some() || spec.navigation_library.is_some();
-    let emulated = spec.ap_node.is_some() || spec.mcu_node.is_some() || spec.root.is_some() || spec.firmware.is_some() || spec.linux_image.is_some();
+    let emulated = spec.ap_node.is_some() || spec.mcu_node.is_some() || spec.root.is_some() || spec.flash.is_some() || spec.firmware.is_some() || spec.linux_image.is_some();
     match (native, emulated) {
         (true, true) => return Err(config_error("choose native libraries or emulated images, not both (processor nodes use the board path)")),
         (false, false) => {
@@ -53,6 +53,9 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
         }
         (false, true) => {
             let node = |path| SlotImage::ProcessorLibrary { path, abi_version: 1 };
+            if spec.flash.is_some() && (spec.root.is_some() || spec.linux_image.is_some() || spec.ap_node.is_some()) {
+                return Err(config_error("--flash replaces --root, --linux-image and --ap-node"));
+            }
             let ap = match (&spec.ap_node, &spec.root) {
                 (Some(path), None) if spec.linux_image.is_none() => node(path.clone()),
                 (Some(_), _) => return Err(config_error("choose --ap-node or a boot directory")),
@@ -64,7 +67,16 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
                         _ => SlotImage::Custom { artifacts },
                     }
                 }
-                (None, None) => return Err(config_error("--root DIR or --ap-node FILE is required")),
+                (None, None) => match &spec.flash {
+                    Some((image, origin)) => {
+                        let artifacts = ImageArtifacts::FlashImage(image.clone());
+                        match origin {
+                            Origin::Vendor => SlotImage::Vendor { artifacts },
+                            Origin::Custom => SlotImage::Custom { artifacts },
+                        }
+                    }
+                    None => return Err(config_error("--root DIR, --flash FILE or --ap-node FILE is required")),
+                },
             };
             let mcu = match (&spec.mcu_node, &spec.firmware) {
                 (Some(path), None) => node(path.clone()),

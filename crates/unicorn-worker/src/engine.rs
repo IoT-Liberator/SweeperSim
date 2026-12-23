@@ -49,6 +49,7 @@ type HookAdd = unsafe extern "C" fn(
 type MmioMap = unsafe extern "C" fn(
     Uc, u64, usize, MmioRead, *mut c_void, MmioWrite, *mut c_void,
 ) -> c_int;
+pub type InvalidateCode = unsafe extern "C" fn(Uc, u64, u64);
 type InstallGenericTimer = unsafe extern "C" fn(Uc, *mut TimerState, u32) -> c_int;
 type InstallTimer = unsafe extern "C" fn(
     Uc, *mut TimerState, *const u8, usize, c_int, c_int, c_int, *mut *mut c_void,
@@ -226,6 +227,9 @@ pub struct Engine {
     strerror: unsafe extern "C" fn(c_int) -> *const c_char,
     mmio_map: MmioMap,
     hook_add: HookAdd,
+    /// Absent from shims built before the eMMC.
+    invalidate: Option<InvalidateCode>,
+    install_timer: InstallTimer,
     free_timer: unsafe extern "C" fn(*mut c_void),
     // Fields drop in declaration order, after close and free_timer: the
     // libraries, then the memory the hooks wrote.
@@ -305,6 +309,8 @@ impl Engine {
                 strerror: lib.symbol("uc_strerror")?,
                 mmio_map: lib.symbol("uc_mmio_map")?,
                 hook_add: lib.symbol("uc_hook_add")?,
+                invalidate: dispatch.symbol("invalidate_code").ok(),
+                install_timer,
                 free_timer: timer.symbol("free_timer")?,
                 #[cfg(unix)]
                 _libs: [timer, dispatch, quantum, lib],
@@ -329,16 +335,33 @@ impl Engine {
                 if missing != 0 {
                     return Err(format!("Unicorn lacks generic timer register {}", missing - 1));
                 }
-            } else {
-                let image = ram.host.add(image_offset);
-                let err = install_timer(
-                    uc, engine.timer.ptr(), image, image_len, HOOK_CODE, R0, PC,
-                    &mut engine.timer_hooks,
-                );
-                engine.check("install_timer", err)?;
+            } else if image_len != 0 {
+                engine.arm_timer(image_offset, image_len)?;
             }
             Ok(engine)
         }
+    }
+
+    /// Hook the vendor kernel's timer instructions, found by scanning `len`
+    /// bytes of RAM at `offset`, which holds the kernel linked at
+    /// 0xc0008000. A compressed kernel is scanned once it has unpacked.
+    pub fn arm_timer(&mut self, offset: usize, len: usize) -> Result<(), String> {
+        if offset > self.ram.size || len > self.ram.size - offset {
+            return Err(format!("kernel image out of RAM at {offset:#x}"));
+        }
+        // SAFETY: the range is inside RAM, and the hooks do not exist yet.
+        let err = unsafe {
+            (self.install_timer)(
+                self.uc, self.timer.ptr(), self.ram.host.add(offset), len, HOOK_CODE, R0, PC,
+                &mut self.timer_hooks,
+            )
+        };
+        self.check("install_timer", err)
+    }
+
+    /// The shim entry that retires translated code after a host write to RAM.
+    pub fn invalidator(&self) -> Result<InvalidateCode, String> {
+        self.invalidate.ok_or_else(|| "the eMMC needs a newer dispatch shim; rebuild the shims".into())
     }
 
     fn check(&self, operation: &str, err: c_int) -> Result<(), String> {

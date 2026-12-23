@@ -7,21 +7,17 @@ pub(super) fn asset(root: &Path, name: &str) -> Result<Vec<u8>, String> {
     std::fs::read(root.join(name)).map_err(|e| format!("cannot read {name}: {e}"))
 }
 
-// The old host's own two-instruction diagnostic stub. Never write it into
-// guest memory. The diagnostic copy must have it and the boot image must not.
+// The old host's own two-instruction diagnostic stub, which skips the power
+// coprocessor's initialisation. Never boot an Image that carries it.
 pub(super) const PROBE: usize = 0xc076_c614 - 0xc000_8000;
 
 pub(super) const DIAGNOSTIC_STUB: [u8; 8] = 0xe12f_ff1e_e3e0_0012u64.to_le_bytes();
 
-pub(super) fn check_stock_image(image: &[u8], diagnostic: &[u8]) -> Result<(), String> {
-    let end = PROBE + DIAGNOSTIC_STUB.len();
-    if image.len() < end || diagnostic.len() != image.len()
-        || diagnostic[PROBE..end] != DIAGNOSTIC_STUB
-        || image[..PROBE] != diagnostic[..PROBE] || image[end..] != diagnostic[end..]
-    {
-        return Err("kernel Image does not match the offline sun8i diagnostic build".into());
-    }
-    if image[PROBE..end] == DIAGNOSTIC_STUB {
+pub(super) fn check_stock_image(image: &[u8]) -> Result<(), String> {
+    let Some(slot) = image.get(PROBE..PROBE + DIAGNOSTIC_STUB.len()) else {
+        return Err("kernel Image is too short to be the sun8i build".into());
+    };
+    if slot == DIAGNOSTIC_STUB {
         return Err("kernel Image contains the ARISC diagnostic stub; supply the original Image".into());
     }
     Ok(())
@@ -69,11 +65,14 @@ pub(super) fn image_sha256(image: &[u8]) -> Result<String, String> {
 }
 
 pub(super) fn kernel(config: &Config) -> Result<Vec<u8>, String> {
+    let BootSource::Directory(root) = &config.boot else {
+        return Err("the kernel of an flash image is read from it".into());
+    };
     let image = match &config.kernel {
         Some(path) => std::fs::read(path).map_err(|e| format!("cannot read the Linux image: {e}"))?,
         None => {
-            let image = asset(&config.root, "Image")?;
-            check_stock_image(&image, &asset(&config.root, "diag.Image")?)?;
+            let image = asset(root, "Image")?;
+            check_stock_image(&image)?;
             image
         }
     };

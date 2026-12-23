@@ -12,6 +12,7 @@ pub(super) fn config_from(
 ) -> Result<(allwinner_r16::Config, allwinner_r16::Publish), String> {
     let mut args = args.peekable();
     let mut root = None;
+    let mut flash = None;
     let mut kernel = None;
     let mut firmware = None;
     let mut scene_file = None;
@@ -89,7 +90,7 @@ pub(super) fn config_from(
                 let n = value.to_str().and_then(|s| s.parse::<f64>().ok()).ok_or("--seconds N")?;
                 seconds = duration(n)?;
             }
-            "--root" | "--linux-image" | "--firmware" | "--scene" | "--scene-command"
+            "--root" | "--flash" | "--linux-image" | "--firmware" | "--scene" | "--scene-command"
             | "--unicorn-library" | "--shim-dir" | "--unicorn-worker" => {
                 let value = args.next().ok_or_else(|| format!("{flag} requires a path"))?;
                 if value.is_empty() || value.to_string_lossy().starts_with("--") {
@@ -97,6 +98,8 @@ pub(super) fn config_from(
                 }
                 let slot = match flag {
                     "--root" => &mut root,
+                    // A whole-disk image in place of --root, read and written.
+                    "--flash" => &mut flash,
                     "--linux-image" => &mut kernel,
                     "--firmware" => &mut firmware,
                     "--scene" => &mut scene_json,
@@ -123,7 +126,11 @@ pub(super) fn config_from(
     let config = allwinner_r16::Config {
         robot: Default::default(),
         nodes: Default::default(),
-        root: root.ok_or("--root DIR required")?,
+        boot: match (root, flash) {
+            (Some(root), None) => allwinner_r16::BootSource::Directory(root),
+            (None, Some(image)) => allwinner_r16::BootSource::Flash(image),
+            _ => return Err("one of --root DIR or --flash FILE is required".into()),
+        },
         kernel,
         firmware: firmware.ok_or("--firmware FILE required")?,
         scene,

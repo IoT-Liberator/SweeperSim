@@ -51,7 +51,12 @@ fn check(result: c_int) -> io::Result<c_int> {
 
 pub fn mount_on(kind: &CStr, target: &CStr) -> io::Result<()> {
     let _ = std::fs::create_dir(target.to_str().expect("ASCII path"));
-    check(unsafe { mount(kind.as_ptr(), target.as_ptr(), kind.as_ptr(), 0, std::ptr::null()) }).map(drop)
+    const EBUSY: i32 = 16;
+    match check(unsafe { mount(kind.as_ptr(), target.as_ptr(), kind.as_ptr(), 0, std::ptr::null()) }) {
+        // A kernel that mounted a root from disk has mounted devtmpfs itself.
+        Err(error) if error.raw_os_error() != Some(EBUSY) => Err(error),
+        _ => Ok(()),
+    }
 }
 
 pub fn wait(fds: &mut [PollFd], timeout_ms: c_int) -> io::Result<()> {

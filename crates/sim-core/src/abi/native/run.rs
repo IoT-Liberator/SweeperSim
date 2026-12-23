@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
             Processor::Inherit => unsafe { path(firmware, "firmware")? },
         };
         let config = allwinner_r16::Config {
-            robot, nodes, root, kernel, firmware, unicorn_lib, shim_dir, worker,
+            robot, nodes, boot: allwinner_r16::BootSource::Directory(root), kernel, firmware, unicorn_lib, shim_dir, worker,
             scene: scene_command(unsafe { text(scene_command_ptr, "sceneCommand", MAX_SCENE)? })?,
             magnetic_field_ut: None,
             seconds: duration(seconds)?,

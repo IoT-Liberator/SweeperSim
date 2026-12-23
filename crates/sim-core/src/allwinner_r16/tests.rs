@@ -9,7 +9,7 @@ fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
     let config = Config {
         robot: Default::default(),
         nodes: Default::default(),
-        root: root.clone(), kernel: Some(file.clone()), firmware: PathBuf::new(), scene: String::new(),
+        boot: BootSource::Directory(root.clone()), kernel: Some(file.clone()), firmware: PathBuf::new(), scene: String::new(),
         magnetic_field_ut: None, unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(),
         worker: None, seconds: None, auto_clean: false, realtime: false, parallel: true,
         trace: false, trace_duty: false, ap_speed: ApSpeed::default(), map_saving: false,
@@ -69,7 +69,7 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
     let config = Config {
         robot: Default::default(),
         nodes: Default::default(),
-        root: root.clone(), kernel: None, firmware: PathBuf::new(), scene: String::new(), magnetic_field_ut: None,
+        boot: BootSource::Directory(root.clone()), kernel: None, firmware: PathBuf::new(), scene: String::new(), magnetic_field_ut: None,
         unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(), worker: None, seconds: None,
         auto_clean: false, realtime: false, parallel: true, trace: false, trace_duty: false,
         ap_speed: ApSpeed::default(),
@@ -79,7 +79,6 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
     let mut diagnostic = vec![0x5a; at + 16];
     diagnostic[at..at + 4].copy_from_slice(&0xe3e0_0012u32.to_le_bytes());
     diagnostic[at + 4..at + 8].copy_from_slice(&0xe12f_ff1eu32.to_le_bytes());
-    std::fs::write(root.join("diag.Image"), &diagnostic).unwrap();
     std::fs::write(root.join("Image"), &diagnostic).unwrap();
     let refused = kernel(&config).err().unwrap();
     let mut original = diagnostic.clone();
@@ -90,13 +89,7 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
     assert!(refused.contains("diagnostic stub"));
     assert_eq!(loaded, original);
     assert_ne!(image_sha256(&loaded).unwrap(), image_sha256(&diagnostic).unwrap());
-    assert!(check_stock_image(&loaded[..at], &diagnostic[..at]).is_err());
-    assert!(check_stock_image(&loaded, &original).is_err());
-    for index in [at - 1, at + 8] {
-        original[index] ^= 1;
-        assert!(check_stock_image(&original, &diagnostic).is_err());
-        original[index] ^= 1;
-    }
+    assert!(check_stock_image(&loaded[..at]).unwrap_err().contains("too short"));
 }
 
 #[test]
@@ -105,7 +98,7 @@ fn banner_digest_is_sha256_of_the_complete_buffer() {
     let field = compass::WorldField::resolve("lidar 1 1 1 0 0 0 . magneticFieldUt=1,2,-3", None).unwrap();
     for (custom, source) in [(false, "default"), (true, "option")] {
         let mut out = Vec::new();
-        input_banner(&mut out, &image_sha256(b"abc").unwrap(), custom, field).unwrap();
+        input_banner(&mut out, &image_sha256(b"abc").unwrap(), custom, &BootSource::Directory("boot".into()), field).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), format!(
             "Raw Image sha256={expected} source={source} · FEX · ATAGS · initramfs\nMAGNETIC_FIELD_UT 1,2,-3 source=scene\n"
         ));
