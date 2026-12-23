@@ -6,24 +6,45 @@
 
 use std::{fs, path::Path};
 
-/// The one place that names the default robot: the first of the list, for a
-/// caller that names none.
-const ALLOWED: (&str, &str) = ("robot/selection.rs", "BUILT_IN_IDS[0]");
+/// The places that name the default robot, the first of the list, for a
+/// caller that names none: one in the engine, one in the Mac app.
+const ALLOWED: [(&str, &str); 2] = [
+    ("robot/selection.rs", "BUILT_IN_IDS[0]"),
+    ("mechanics/MechanicsModel.swift", "RobotRecord.all[0]"),
+];
+/// The Mac's hand-written drawings, one for each built-in robot, until the
+/// meshes replace them.
+const DRAWINGS: &str = "gui/SwiftUI/mechanics/";
 
 fn decides(line: &str) -> bool {
     // A whole name anywhere; the start of one where the line compares.
-    let compares = ["==", "!=", "starts_with", "hasPrefix", "contains"].iter().any(|what| line.contains(what));
+    let compares = ["==", "!=", "starts_with", "ends_with", "hasPrefix", "hasSuffix", "contains"]
+        .iter()
+        .any(|what| line.contains(what));
+    // A name or title; where the line compares, a telling part of one too.
     let literal_name = line.split('"').skip(1).step_by(2).any(|literal| {
-        literal.len() >= 5
-            && sweepersim_robots::ROBOTS.iter().any(|r| r.name == literal || compares && r.name.starts_with(literal))
+        let part = literal.trim_matches(['_', ' ']);
+        let telling = part.len() >= 6 || part.len() >= 3 && part.contains(|c: char| c.is_ascii_digit());
+        sweepersim_robots::ROBOTS.iter().any(|r| {
+            r.name == literal
+                || r.title == literal
+                || compares && telling && (r.name.contains(part) || r.title.contains(part))
+        })
     });
-    let by_place = ["ROBOTS[", "ROBOTS.first()", "BUILT_IN_IDS[", "builtin_model_ids()["]
+    // A drawing or a record stands for a robot too.
+    let by_drawing = ["== .s50", "!= .s50", "== .s6Pure", "!= .s6Pure", "== .mjstg1", "!= .mjstg1", "S50_ID"]
+        .iter()
+        .any(|what| compares && line.contains(what));
+    let by_place = ["ROBOTS[", "ROBOTS.first()", "BUILT_IN_IDS[", "builtin_model_ids()[", "RobotRecord.all["]
         .iter()
         .any(|list| {
             line.split_once(list)
                 .is_some_and(|(_, rest)| list.ends_with(')') || rest.starts_with(|c: char| c.is_ascii_digit()))
         });
-    let compared = ["profile", "robot.name", "model.name"].iter().any(|what| {
+    let matched = line.split("matches!(").skip(1).any(|rest| {
+        rest.split_once("profile,").is_some_and(|(_, value)| value.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+    });
+    let compared = ["profile", "robot.name", "model.name", "record.id", "model.id"].iter().any(|what| {
         line.split(what).skip(1).any(|rest| {
             let rest = rest.trim_start();
             let value = rest.strip_prefix("==").or_else(|| rest.strip_prefix("!="));
@@ -31,7 +52,7 @@ fn decides(line: &str) -> bool {
                 || rest.starts_with(".starts_with(\"")
         })
     });
-    literal_name || by_place || compared
+    literal_name || by_drawing || by_place || matched || compared
 }
 
 /// The lines of `text` that decide by a robot, with their numbers. Inline test
@@ -67,7 +88,8 @@ fn visit(dir: &Path, found: &mut Vec<String>) {
         } else if [".rs", ".swift", ".cs"].iter().any(|kind| name.ends_with(kind)) && !name.ends_with("tests.rs") {
             let file = path.to_string_lossy().replace('\\', "/");
             for (number, code) in found_in(&fs::read_to_string(&path).unwrap()) {
-                if !(file.ends_with(ALLOWED.0) && code.contains(ALLOWED.1)) {
+                let drawing = file.contains(DRAWINGS) && !code.contains("RobotRecord.all[");
+                if !drawing && !ALLOWED.iter().any(|(at, what)| file.ends_with(at) && code.contains(what)) {
                     found.push(format!("{file}:{number}: {code}"));
                 }
             }
@@ -97,6 +119,15 @@ fn the_check_reads_past_a_test_module_and_knows_the_ways_back() {
         "if facts.profile == 1 {",
         "if f.profile == sweepersim_robots::ROBOTS[0].id {",
         r#"if robot.name != "mine" {"#,
+        "if robot.drawing == .s50 {",
+        r#"if title == "Roborock S50" {"#,
+        r#"if title.contains("S50") {"#,
+        "if record.id == 1 {",
+        "if robot == RobotRecord.all[0] {",
+        "if robot.profile == S50_ID {",
+        "if matches!(profile, 1) {",
+        r#"if name.ends_with("_s50") {"#,
+        "if model.id == 1 {",
     ] {
         let file = format!("#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod inline {{\n    fn t() {{}}\n}}\n{line}\n");
         assert_eq!(found_in(&file), [(7, line.to_owned())], "{line}");

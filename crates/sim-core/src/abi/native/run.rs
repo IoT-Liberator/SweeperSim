@@ -303,6 +303,7 @@ pub unsafe extern "C" fn sweepersim_native_run_bench_v1(
             Some(robot) => robot,
             None => crate::robot::first()?,
         };
+        crate::robot::bench(&robot).map_err(|refused| format!("{} [{}]", refused.detail, refused.code))?;
         if image.is_null() || !(8..=FLASH_SIZE as usize).contains(&len) {
             return Err("expected STM32 flash image with reset vectors (8..=262144 bytes)".into());
         }

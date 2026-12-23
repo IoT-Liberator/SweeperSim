@@ -15,6 +15,9 @@ struct RobotRecord {
 
   /// The app carries a copy of the list in `Resources/robots`; the build
   /// tools and the checks run from the project root.
+  /// What a caller that names no robot gets.
+  static var first: RobotRecord { all[0] }
+
   static let all: [RobotRecord] = {
     var robots = URL(fileURLWithPath: "robots", isDirectory: true)
     if let bundled = Bundle.main.resourceURL?.appendingPathComponent("robots", isDirectory: true),

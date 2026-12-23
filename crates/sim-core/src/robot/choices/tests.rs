@@ -37,17 +37,16 @@ fn only_a_wired_board_with_a_known_chip_is_emulated() {
 /// As the K10+: one processor that navigates and drives, and a radio.
 fn k10() -> Robot {
     let mut robot = (**crate::robot::s50()).clone();
-    let processor = |name: &str, chip: &str, role, optional| ProcessorSpec {
+    let processor = |name: &str, chip: &str, role| ProcessorSpec {
         name: name.into(),
         chip: chip.into(),
         role,
-        optional,
         linux: false,
     };
     robot.board = None;
     robot.processors = vec![
-        processor("linux", "RK3308", Role::Both, false),
-        processor("radio", "RTL8762C", Role::Neither, true),
+        processor("linux", "RK3308", Role::Both),
+        processor("radio", "RTL8762C", Role::Neither),
     ];
     robot
 }
@@ -71,6 +70,8 @@ fn a_refusal_says_what_is_missing_or_unknown() {
     use ImageKind::{FirmwareLibrary as L, Image as I, ProcessorLibrary as P};
     let mut robot = (**crate::robot::s50()).clone();
     assert_eq!(said(&robot, &[("ap", I)]), "Nothing is given for the MCU (slot mcu).");
+    let code = |filled: &[(&str, ImageKind)]| check(&robot, &filled.iter().copied().collect()).unwrap_err().code;
+    assert_eq!(code(&[("ap", I)]), "processor_missing");
     assert_eq!(said(&robot, &[("ap", I), ("mcu", I), ("wifi", I)]), "The robot has no processor wifi. Its processors: ap, mcu.");
     assert_eq!(
         said(&robot, &[("ap", I), ("mcu", L)]),

@@ -389,7 +389,7 @@ fn the_command_line_takes_the_robot_file_the_link_and_a_recording() {
 }
 
 /// The S50 with other slot names, and a robot like the K10+: one processor
-/// `linux` that navigates and drives, and a radio that may be left out.
+/// `linux` that navigates and drives, and a radio that is left empty.
 fn other_slot_names(dir: &Path) -> [PathBuf; 2] {
     let s50 = include_str!("../../../robots/s50/robot.sdf")
         .replace("<model name=\"roborock_s50\">", "<model name=\"synthetic_renamed\">")
@@ -400,7 +400,7 @@ fn other_slot_names(dir: &Path) -> [PathBuf; 2] {
     let to = from + k10[from..].find("/>").unwrap() + 2;
     let k10 = k10.replace(
         &k10[from..to],
-        r#"<sim:processor name="linux" chip="RK3308" role="both"/><sim:processor name="radio" chip="RTL8762C" role="neither" optional="true"/>"#,
+        r#"<sim:processor name="linux" chip="RK3308" role="both"/><sim:processor name="radio" chip="RTL8762C" role="neither"/>"#,
     );
     [("renamed.sdf", s50), ("k10.sdf", k10)].map(|(name, text)| {
         let file = dir.join(name);

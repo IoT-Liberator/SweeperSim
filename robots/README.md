@@ -33,7 +33,7 @@ Three `sim:` elements inside `<model>` say what the robot is made of:
 </sim:processors>
 ```
 
-- `sim:processors` is required. `name` is the slot: what sessions and events call the processor, unique, made of `a-z`, `0-9`, `_` and `-`, and none of the engine's own names (`motor`, `navigation`, `panel`, `lidar`, `sense`, `link`, `world`, `engine`). `chip` is the part, or `unknown`. `role` is `motion`, `navigation`, `both` or `neither`; a robot has one navigation and one motion processor, or one with `both`. `optional="true"` marks a processor with role `neither` that may be left out. `linux="true"` says that a processor runs Linux, where its chip does not tell.
+- `sim:processors` is required. `name` is the slot: what sessions and events call the processor, unique, made of `a-z`, `0-9`, `_` and `-`, and none of the engine's own names (`motor`, `navigation`, `panel`, `lidar`, `sense`, `link`, `world`, `engine`). `chip` is the part, or `unknown`. `role` is `motion`, `navigation`, `both` or `neither`; a robot has one navigation and one motion processor, or one with `both`. `linux="true"` says that a processor runs Linux, where its chip does not tell.
 - `tightly_coupled` is `true` when emulated and library processors may never be mixed, else `false`, or `unknown`.
 - `sim:board` names the board, not the robot, and with it the built-in class the wiring fits. Leave it out when none does.
 - `sim:profile` is the number firmware libraries report in `sweepersim_fw_profile_v1`, and what recordings and the physics history carry. Without it the number is 0, and a library that reports a profile is refused. A copy of a robot keeps its profile.
@@ -81,7 +81,7 @@ Take `s50/robot.sdf` as the template. The SDF file is the source of truth for li
 3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler names the places that need the case.
 4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `robots/test_meshes.py`.
 
-What stays specific, and only needs work if the new robot should have it: the sizes and figures the checks expect (`gui/SwiftUI/Tests/MechanicsChecks.swift`, the texture sizes in `robots/test_meshes.py` and `gui/shared/src/scene_check.rs`), the robot table in `README.md`, the built-in names in `docs/mcp.md` and `docs/firmware-interface.md`, and the table above. The Mac app offers emulated processors for the S50 only (`isS50` in `gui/SwiftUI/session/SessionSetup.swift`).
+What stays specific, and only needs work if the new robot should have it: the sizes and figures the checks expect (`gui/SwiftUI/Tests/MechanicsChecks.swift`, the texture sizes in `robots/test_meshes.py` and `gui/shared/src/scene_check.rs`), the robot table in `README.md`, the built-in names in `docs/mcp.md` and `docs/firmware-interface.md`, and the table above.
 
 ## Meshes, version 1
 

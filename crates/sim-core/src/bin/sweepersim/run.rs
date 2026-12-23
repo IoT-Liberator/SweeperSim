@@ -41,6 +41,14 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
     let names = robot_facts(value.as_deref().unwrap_or(&robot.id)).map_err(config_error)?.slots;
     let ap = SlotId(names.first().map_or("ap", String::as_str).into());
     let mcu = SlotId(names.get(1).map_or("mcu", String::as_str).into());
+    let driving = [
+        ("--mcu-library", spec.mcu_library.is_some()),
+        ("--mcu-node", spec.mcu_node.is_some()),
+        ("--firmware", spec.firmware.is_some()),
+    ];
+    if let Some((option, _)) = driving.iter().find(|(_, given)| *given && names.len() == 1) {
+        return Err(config_error(format!("{option} fills a processor that only drives, and this robot has none")));
+    }
     let library = |path: &PathBuf| SlotImage::NativeLibrary { path: path.clone(), abi_version: 1 };
     let node = |path: &PathBuf| SlotImage::ProcessorLibrary { path: path.clone(), abi_version: 1 };
     let image = |artifacts, origin: &Origin| match origin {
@@ -244,13 +252,15 @@ fn open_session(
             strict: spec.strict,
             storage: spec.storage.clone(),
         })
-        .map_err(|error| with_options(admission(error), spec))?;
+        .map_err(|error| with_options(error, spec))?;
     Ok((host, session))
 }
 
 /// A refusal for an empty slot, with the options that fill it.
-fn with_options(mut refused: Exit, spec: &RunSpec) -> Exit {
-    if refused.message.contains("Nothing is given for") {
+fn with_options(error: SessionError, spec: &RunSpec) -> Exit {
+    let missing = matches!(error, SessionError::Refused { code: "processor_missing", .. });
+    let mut refused = admission(error);
+    if missing {
         let linux = spec.navigation_library.is_none() && spec.ap_node.is_none() && spec.root.is_none() && spec.flash.is_none();
         refused.message += if linux {
             "; give --navigation-library, --ap-node, --root or --flash"

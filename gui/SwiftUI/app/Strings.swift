@@ -7,7 +7,6 @@ import Foundation
 /// later without touching the views.
 enum Strings {
   static let appName = "SweeperSim"
-  static let robotName = String(localized: "Roborock S50")
   static let simulation = String(localized: "Simulation")
   static let mcuFocus = String(localized: "MCU Focus")
   static let mechanics = String(localized: "Mechanics")

@@ -413,7 +413,7 @@ final class LinuxRun: ObservableObject {
   var localMCU: Bool { hasBoard && setup.effectiveMCU == .library }
   var mcuFile: String? {
     guard hasBoard else { return nil }
-    return setup.file(localMCU ? .mcuLibrary : .flash, bundled)?.lastPathComponent
+    return setup.file(localMCU ? .mcuLibrary : .mcuImage, bundled)?.lastPathComponent
   }
   var modelName: String { robot.value }
   var modelURL: URL? {

@@ -53,7 +53,7 @@ final class NativeRuntime: @unchecked Sendable {
     /// The robot's "Map saving" setting on its fresh data partition.
     var mapSaving = false
     /// Boots the Linux processor in place of the boot directory.
-    var flashImage: String?
+    var linuxImage: String?
   }
 
   enum Job: Sendable {
@@ -84,7 +84,7 @@ final class NativeRuntime: @unchecked Sendable {
     UnsafePointer<CChar>, UnsafePointer<CChar>, UnsafePointer<CChar>,
     Double, Int32, OutputCallback, UnsafeMutableRawPointer?
   ) -> Int32
-  private typealias SelectRobot = @convention(c) (OpaquePointer, UnsafePointer<CChar>?) -> Int32
+  private typealias SetText = @convention(c) (OpaquePointer, UnsafePointer<CChar>?) -> Int32
   private typealias SelectMapSaving = @convention(c) (OpaquePointer, UInt32) -> Int32
   private typealias SelectProcessor = @convention(c) (
     OpaquePointer, UInt32, UInt32, UnsafePointer<CChar>
@@ -417,9 +417,12 @@ final class NativeRuntime: @unchecked Sendable {
       output.deliver(Data("\(error) This runtime lacks board model selection.\n".utf8))
       return -1
     }
-    let select = unsafeBitCast(address, to: SelectRobot.self)
+    let select = unsafeBitCast(address, to: SetText.self)
     let rc = robot.withCString { select(context, $0) }
-    if rc != 0 { output.deliver(Data("\(error) This robot's board cannot be emulated.\n".utf8)) }
+    if rc != 0 {
+      let why = rc == 1 ? "This robot's board cannot be emulated." : "The runtime did not take this robot."
+      output.deliver(Data("\(error) \(why)\n".utf8))
+    }
     return rc
   }
 
@@ -440,12 +443,12 @@ final class NativeRuntime: @unchecked Sendable {
           let rc = selectBoardRobot(robot, context: context, output: output, error: "R16_NATIVE_ERROR")
           guard rc == 0 else { return rc }
         }
-        if let image = board.flashImage {
+        if let image = board.linuxImage {
           guard let address = dlsym(library, "sweepersim_native_board_flash_v1") else {
             output.deliver(Data("R16_NATIVE_ERROR This runtime cannot boot a flash image.\n".utf8))
             return Int32(-1)
           }
-          let select = unsafeBitCast(address, to: SelectRobot.self)
+          let select = unsafeBitCast(address, to: SetText.self)
           let rc = image.withCString { select(context, $0) }
           guard rc == 0 else { return rc }
         }
@@ -485,7 +488,7 @@ final class NativeRuntime: @unchecked Sendable {
       case .plugins(let mcu, let navigation, let sceneCommand, let seconds, let robot):
         if let robot {
           guard let address = dlsym(library, "sweepersim_native_sil_robot_v1") else { return Int32(-1) }
-          let select = unsafeBitCast(address, to: SelectRobot.self)
+          let select = unsafeBitCast(address, to: SetText.self)
           let rc = robot.withCString { select(context, $0) }
           guard rc == 0 else { return rc }
         }

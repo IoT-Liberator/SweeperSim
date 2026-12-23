@@ -28,36 +28,67 @@ pub struct Refusal {
 /// Why a robot whose board has no wiring here takes firmware libraries only.
 pub(crate) const BOARD_REFUSAL: &str = "This robot's board cannot be emulated: it runs firmware libraries only.";
 
-/// The chips this computer can emulate: the one place that says so.
-fn can_emulate(chip: &str) -> bool {
-    matches!(chip, "STM32F103" | "Allwinner R16")
+/// What is known of a chip: the one table that names chips.
+struct Chip {
+    core: Option<&'static str>,
+    linux: bool,
+    /// The forms of its image; none where it cannot be emulated here.
+    images: &'static [ImageForm],
 }
 
-/// The chip with its core, as an app shows it.
-pub(crate) fn chip_label(chip: &str) -> String {
-    match chip {
-        "STM32F103" => "STM32F103 (Cortex-M3)".into(),
-        "Allwinner R16" => "Allwinner R16 (Cortex-A7)".into(),
-        "unknown" => String::new(),
-        other => other.into(),
-    }
+const MCU_IMAGES: &[ImageForm] = &[ImageForm { files: &["flash"], warning: None, map_saving: false }];
+const R16_IMAGES: &[ImageForm] = &[
+    ImageForm { files: &["boot_directory", "kernel"], warning: None, map_saving: true },
+    ImageForm {
+        files: &["flash_image"],
+        warning: Some("The robot probably changes this file. Keep a backup of the original image."),
+        map_saving: false,
+    },
+];
+
+fn known(chip: &str) -> Option<Chip> {
+    let (core, linux, images): (_, _, &[ImageForm]) = match chip {
+        "STM32F103" => (Some("Cortex-M3"), false, MCU_IMAGES),
+        "Allwinner R16" => (Some("Cortex-A7"), true, R16_IMAGES),
+        "RK3308" => (Some("Cortex-A35"), true, &[]),
+        other if other.starts_with("STM32") => (None, false, &[]),
+        _ => return None,
+    };
+    Some(Chip { core, linux, images })
+}
+
+pub(crate) fn core(chip: &str) -> Option<&'static str> {
+    known(chip).and_then(|c| c.core)
 }
 
 /// The forms of the image an emulated chip runs.
-pub(crate) fn image_forms(chip: &str) -> Vec<ImageForm> {
-    let form = |files, warning, map_saving| ImageForm { files, warning, map_saving };
-    match chip {
-        "STM32F103" => vec![form(&["flash"], None, false)],
-        "Allwinner R16" => vec![
-            form(&["boot_directory", "kernel"], None, true),
-            form(
-                &["flash_image"],
-                Some("The robot probably changes this file. Keep a backup of the original image."),
-                false,
-            ),
-        ],
-        _ => Vec::new(),
+pub(crate) fn image_forms(chip: &str) -> &'static [ImageForm] {
+    known(chip).map_or(&[], |c| c.images)
+}
+
+/// Whether the processor runs Linux, where the description or the chip tells.
+pub(crate) fn runs_linux(processor: &ProcessorSpec) -> Option<bool> {
+    processor.linux.then_some(true).or_else(|| known(&processor.chip).map(|c| c.linux))
+}
+
+/// Whether the motion processor also runs alone on the emulated board.
+pub(crate) fn bench(robot: &Robot) -> Result<(), Refusal> {
+    let motion = slots(&robot.processors).into_iter().find(|p| p.role == Role::Motion);
+    let Some(motion) = motion.filter(|_| board_wired(robot)) else {
+        return refuse("board_not_emulated", BOARD_REFUSAL);
+    };
+    can_emulate(motion)
+}
+
+fn can_emulate(processor: &ProcessorSpec) -> Result<(), Refusal> {
+    if !image_forms(&processor.chip).is_empty() {
+        return Ok(());
     }
+    let chip = &processor.chip;
+    refuse(
+        "chip_not_emulated",
+        sentence(format!("{} cannot be emulated here (chip {chip}): give it a processor library.", the(processor))),
+    )
 }
 
 /// Whether any set of this robot's processors runs on an emulated board.
@@ -84,14 +115,9 @@ fn slots(processors: &[ProcessorSpec]) -> Vec<&ProcessorSpec> {
     slots
 }
 
-/// What a processor is, as far as the description and its chip tell; never
-/// guessed from its role.
-pub(crate) fn word(processor: &ProcessorSpec) -> Option<&'static str> {
-    if processor.linux || matches!(processor.chip.as_str(), "Allwinner R16" | "RK3308") {
-        Some("Linux CPU")
-    } else {
-        processor.chip.starts_with("STM32").then_some("MCU")
-    }
+/// What a processor is called: never after its role.
+fn word(processor: &ProcessorSpec) -> Option<&'static str> {
+    runs_linux(processor).map(|linux| if linux { "Linux CPU" } else { "MCU" })
 }
 
 /// The processor in a sentence.
@@ -127,7 +153,7 @@ pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Re
         return refuse("processor_slots", detail);
     }
     if let Some(missing) = slots.iter().find(|p| !filled.contains_key(p.name.as_str())) {
-        return refuse("processor_slots", format!("Nothing is given for {}.", with_slot(missing)));
+        return refuse("processor_missing", format!("Nothing is given for {}.", with_slot(missing)));
     }
     let libraries = filled.values().filter(|k| **k == ImageKind::FirmwareLibrary).count();
     if libraries == filled.len() {
@@ -143,12 +169,8 @@ pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Re
         return refuse("board_not_emulated", BOARD_REFUSAL);
     }
     for processor in &slots {
-        if filled.get(processor.name.as_str()) == Some(&ImageKind::Image) && !can_emulate(&processor.chip) {
-            let chip = &processor.chip;
-            return refuse(
-                "chip_not_emulated",
-                sentence(format!("{} cannot be emulated here (chip {chip}): give it a processor library.", the(processor))),
-            );
+        if filled.get(processor.name.as_str()) == Some(&ImageKind::Image) {
+            can_emulate(processor)?;
         }
     }
     let mixed = filled.values().any(|k| *k == ImageKind::Image)

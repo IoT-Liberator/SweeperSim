@@ -34,19 +34,20 @@ struct SessionSetupSheet: View {
     /// The title of a processor's picker, from what the engine tells of it.
     static func processor(_ p: RobotCatalog.Processor) -> String {
       let name =
-        switch p.word {
-        case "Linux CPU": String(localized: "Linux processor")
-        case "MCU": String(localized: "MCU")
-        default: String(localized: "Processor \(p.slot)")
+        switch p.linux {
+        case true?: String(localized: "Linux processor")
+        case false?: String(localized: "MCU")
+        case nil: String(localized: "Processor \(p.slot)")
         }
-      return p.chip.isEmpty ? name : "\(name) · \(p.chip)"
+      let chip = [p.chip, p.core.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
+      return chip.isEmpty ? name : "\(name) · \(chip)"
     }
     static let libraryBoard = String(localized: "Connect the libraries through the emulated board")
     static let libraryBoardNote = String(
       localized: "Off: the libraries use the SIL interface. On: each takes its processor's place on the emulated board.")
     static let mcuLibrary = String(localized: "MCU library")
     static let navigationLibrary = String(localized: "Navigation library")
-    static let flash = String(localized: "STM32 flash image")
+    static let flash = String(localized: "MCU flash image")
     static let boot = String(localized: "Linux boot directory")
     static let flashImage = String(localized: "Flash image")
     static let kernel = String(localized: "Linux kernel (optional)")
@@ -177,9 +178,9 @@ struct SessionSetupSheet: View {
       switch slot {
       case .mcuLibrary: L.mcuLibrary
       case .navigationLibrary: L.navigationLibrary
-      case .flash: L.flash
+      case .mcuImage: L.flash
       case .bootDirectory: L.boot
-      case .flashImage: L.flashImage
+      case .linuxImage: L.flashImage
       case .kernel: L.kernel
       }
     let library = slot == .mcuLibrary || slot == .navigationLibrary
@@ -189,7 +190,7 @@ struct SessionSetupSheet: View {
       chosen?.path
       ?? bundled.map { library ? L.example($0.lastPathComponent) : L.bundled($0.lastPathComponent) }
       ?? (slot == .kernel ? L.kernelDefault : L.none)
-    let warning = slot == .flashImage ? draft.flashWarning : nil
+    let warning = slot == .linuxImage ? draft.flashWarning : nil
     return row(title, shown, help: (chosen ?? bundled)?.path, warning: warning) {
       if chosen != nil {
         // The kernel alone has a default that is not a bundled file.

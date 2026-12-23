@@ -50,7 +50,7 @@ enum ViewRuntime {
   }
 }
 
-/// The engine's list of robots (`sweepersim_catalog`).
+/// The engine's list of robots (`sweepersim_catalog_v1`).
 enum RobotCatalog {
   /// What may fill a processor slot.
   enum Kind: String, Decodable {
@@ -66,11 +66,14 @@ enum RobotCatalog {
     let warning: String?
     let mapSaving: Bool
   }
+  /// The description's words: `both` navigates and drives.
+  enum Role: String, Decodable { case navigation, motion, both }
   struct Processor: Decodable {
-    /// `linux` or `mcu`: the navigating processor, or the one that only drives.
-    let role, slot, chip: String
-    /// `Linux CPU` or `MCU`, where the engine can tell.
-    let word: String?
+    let slot: String
+    let role: Role
+    /// Each nil where the engine does not know it.
+    let chip, core: String?
+    let linux: Bool?
     /// The forms its image comes in; none where it cannot be emulated.
     let images: [Form]
   }
@@ -79,7 +82,7 @@ enum RobotCatalog {
     let geometry: RobotGeometry
     let profile: UInt32
     let processors: [Processor]
-    /// Every set of processors a session may fill, by role.
+    /// Every set of processors a session may fill, by slot.
     let choices: [[String: Kind]]
     let librariesOnly: String?
     let mcuBench: Bool
@@ -95,7 +98,7 @@ enum RobotCatalog {
   /// Every built-in robot, then those `extra` names.
   static func read(library: URL, extra: [String] = []) throws -> [Robot] {
     guard let handle = dlopen(library.path, RTLD_NOW | RTLD_LOCAL),
-      let address = dlsym(handle, "sweepersim_catalog")
+      let address = dlsym(handle, "sweepersim_catalog_v1")
     else { throw Failure(errorDescription: dlerror().map { String(cString: $0) } ?? library.path) }
     let call = unsafeBitCast(address, to: Call.self)
     var reply = Data()
@@ -111,7 +114,15 @@ enum RobotCatalog {
     guard status == 0 else { throw Failure(errorDescription: String(decoding: reply, as: UTF8.self)) }
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    return try decoder.decode([Robot].self, from: reply)
+    struct Catalog: Decodable {
+      let version: Int
+      let robots: [Robot]
+    }
+    let catalog = try decoder.decode(Catalog.self, from: reply)
+    guard catalog.version == 1 else {
+      throw Failure(errorDescription: String(localized: "The engine lists its robots in another format."))
+    }
+    return catalog.robots
   }
 
   /// The engine that lists the robots: the app's own; checks and tools name theirs.

@@ -17,7 +17,7 @@ struct SweeperSimApp: App {
   }
 
   var body: some Scene {
-    Window(Strings.robotName, id: "robot") {
+    Window(Strings.appName, id: "robot") {
       RobotWindow(ui: ui)
         .onDisappear { shutDown() }
         .onReceive(

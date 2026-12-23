@@ -236,14 +236,14 @@ impl LineParser {
                     let mut counters = Vec::new();
                     for key in ["irq", "svc", "tx", "mcu", "tlv7"] {
                         if let Some(value) = field(line, key).and_then(|v| v.parse().ok()) {
-                            counters.push((format!("ap.{key}"), value));
+                            counters.push((super::on_slots(&format!("ap.{key}"), &self.slots), value));
                         }
                     }
                     // The unicorn-worker boundary: quanta and full-ring round
                     // trips follow virtual time; the waits are host time.
                     for (key, name) in [("ipc_quanta", "ap.worker.quanta"), ("ipc_saturated", "ap.worker.saturated")] {
                         if let Some(value) = field(line, key).and_then(|v| v.parse().ok()) {
-                            counters.push((name.into(), value));
+                            counters.push((super::on_slots(name, &self.slots), value));
                         }
                     }
                     for (key, name) in [("ipc_wait", "host_ns.ap.worker_wait"), ("ipc_worker", "host_ns.ap.worker_busy")] {

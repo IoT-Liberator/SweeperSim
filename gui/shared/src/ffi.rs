@@ -234,7 +234,7 @@ type Output = unsafe extern "C" fn(usize, *const u8, usize);
 #[cfg_attr(unix, link(name = "sweepersim_engine"))]
 #[cfg_attr(windows, link(name = "sweepersim_engine.dll"))]
 unsafe extern "C" {
-    #[link_name = "sweepersim_catalog"]
+    #[link_name = "sweepersim_catalog_v1"]
     pub fn catalog(extra_json: *const std::ffi::c_char, out: Output, user: usize) -> i32;
     #[link_name = "sweepersim_native_create_v1"]
     pub(crate) fn create() -> usize;

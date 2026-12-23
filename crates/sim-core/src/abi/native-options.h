@@ -20,8 +20,8 @@ extern "C" {
    -1 panic. Failure does not alter the previous options. */
 int32_t sweepersim_native_run_options_v1(void *ctx,uint32_t power,const char *worker_utf8);
 
-/* Optional S50 board override per processor before sweepersim_native_run_oem_v1.
-   role 1 = STM32F103, 2 = R16. kind 0 and NULL reset that role to inherited
+/* Optional Emulated board override per processor before sweepersim_native_run_oem_v1.
+   role 1 = the MCU, 2 = the Linux processor. kind 0 and NULL reset that role to inherited
    run arguments. kind 1 = custom flash image or Linux kernel. kind 2 =
    trusted local MMIO library (node.h), not a SIL navigation library.
    For kinds 1 and 2, path_utf8 is NUL terminated and copied. Like run_options
@@ -39,6 +39,18 @@ int32_t sweepersim_native_processor_v1(void *ctx,uint32_t role,uint32_t kind,con
    its own parameters.
    Selection does not mutate other sessions or SIL. */
 int32_t sweepersim_native_board_robot_v1(void *ctx,const char *model_utf8);
+/* The robots: every built-in one, then those of extra_json (a JSON array of
+   description paths, or NULL). out receives {"version":1,"robots":[...]} once.
+   A robot: name, sdf, geometry, profile, libraries_only (why it takes no
+   emulated processor, or null), mcu_bench, processors and choices.
+   A processor slot: slot, role (navigation, motion or both), chip, core and
+   linux (each null where unknown), and images: the forms its image comes in,
+   each with files (flash, boot_directory, kernel, flash_image; the first is
+   needed), warning (or null) and map_saving. A choice is one permitted set:
+   an object from slot to image, processor_library or firmware_library.
+   Returns 0, or 1 with the reason passed to out. */
+int32_t sweepersim_catalog_v1(const char *extra_json,
+    void (*out)(void *user, const uint8_t *bytes, size_t len), void *user);
 /* A flash image that the emulated Linux boots in place of its boot directory,
    opened read-write as it is. NULL restores the directory. */
 int32_t sweepersim_native_board_flash_v1(void *ctx,const char *image_utf8);

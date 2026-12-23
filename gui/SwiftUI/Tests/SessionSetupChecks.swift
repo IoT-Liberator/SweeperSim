@@ -13,8 +13,9 @@ extension SessionChecks {
     for name in [SetupFile.exampleLibrary, SetupFile.exampleBoardAP, SetupFile.exampleAnyRobot] {
       try Data().write(to: scratch.appendingPathComponent(name))
     }
-    let full = BundledImages(firmware: "/images/flash", linuxRoot: "/images/linux", frameworks: scratch)
-    let bare = BundledImages(firmware: nil, linuxRoot: "", frameworks: scratch)
+    let full = BundledImages(
+      firmware: "/images/flash", linuxRoot: "/images/linux", frameworks: scratch, exampleProfile: 1)
+    let bare = BundledImages(firmware: nil, linuxRoot: "", frameworks: scratch, exampleProfile: 1)
     let empty = BundledImages(firmware: nil, linuxRoot: nil, frameworks: scratch.appendingPathComponent("none"))
     let demo = scratch.appendingPathComponent(SetupFile.exampleLibrary)
     let demoAP = scratch.appendingPathComponent(SetupFile.exampleBoardAP)
@@ -25,10 +26,10 @@ extension SessionChecks {
     // Preselection: the emulated board needs both bundled images.
     var oem = SessionSetup(robot: s50, bundled: full)
     precondition(oem.mcu == .emulated && oem.ap == .emulated && !oem.usesSIL)
-    precondition(oem.file(.flash, full)?.path == "/images/flash" && oem[chosen: .flash] == nil)
+    precondition(oem.file(.mcuImage, full)?.path == "/images/flash" && oem[chosen: .mcuImage] == nil)
     precondition(oem.file(.bootDirectory, full)?.path == "/images/linux" && oem.file(.kernel, full) == nil)
-    for images in [bare, BundledImages(firmware: "/images/flash", linuxRoot: nil, frameworks: scratch),
-                   BundledImages(firmware: nil, linuxRoot: "/images/linux", frameworks: scratch)] {
+    for images in [bare, BundledImages(firmware: "/images/flash", linuxRoot: nil, frameworks: scratch, exampleProfile: 1),
+                   BundledImages(firmware: nil, linuxRoot: "/images/linux", frameworks: scratch, exampleProfile: 1)] {
       let native = SessionSetup(robot: s50, bundled: images)
       precondition(native.usesSIL && native.file(.mcuLibrary, images) == demo)
       precondition(native.file(.navigationLibrary, images) == demo)
@@ -58,7 +59,7 @@ extension SessionChecks {
     var b = try board(oem, full)
     precondition(b.ap == nil && b.mcu == nil && b.firmware == "/images/flash" && b.root == "/images/linux")
     oem[chosen: .kernel] = kernel
-    oem[chosen: .flash] = flash
+    oem[chosen: .mcuImage] = flash
     oem[chosen: .bootDirectory] = linux
     oem.mapSaving = true
     b = try board(oem, full)
@@ -130,7 +131,7 @@ extension SessionChecks {
     // A robot change: libraries only, and the S50 finds its choices again.
     precondition(RobotChoice.all.map(\.title) == RobotRecord.all.map(\.title) && RobotChoice.all.count >= 3)
     var changed = SessionSetup(robot: s50, bundled: full)
-    changed[chosen: .flash] = flash
+    changed[chosen: .mcuImage] = flash
     for other in RobotChoice.all where !other.emulatedBoard {
       changed.robot = other
       precondition(changed.usesSIL && !changed.isBench && changed.effectiveAP == .library)
@@ -155,7 +156,7 @@ extension SessionChecks {
     changed.robot = pure
     precondition(changed[chosen: .navigationLibrary] == ap)
     changed.robot = s50
-    precondition(changed.mcu == .emulated && changed.ap == .emulated && changed[chosen: .flash] == flash)
+    precondition(changed.mcu == .emulated && changed.ap == .emulated && changed[chosen: .mcuImage] == flash)
 
     // The command line's robot: a registry name in any spelling, or a file.
     precondition(RobotChoice.resolve("roborock-s6-pure") == pure)
@@ -190,23 +191,42 @@ extension SessionChecks {
     var flashed = SessionSetup(robot: s50, bundled: full)
     precondition(flashed.apOptions.count == 3 + 1)  // library, two images, bench
     precondition(flashed.linuxFiles == [.bootDirectory, .kernel] && flashed.offersMapSaving)
-    precondition(flashed.mcuFiles == [.flash])
+    precondition(flashed.mcuFiles == [.mcuImage])
     flashed[chosen: .kernel] = kernel
     flashed.mapSaving = true
-    flashed.choose(flashed.apOptions.first { $0.files == [.flashImage] }!)
-    precondition(flashed.linuxFiles == [.flashImage] && !flashed.offersMapSaving)
+    flashed.choose(flashed.apOptions.first { $0.files == [.linuxImage] }!)
+    precondition(flashed.linuxFiles == [.linuxImage] && !flashed.offersMapSaving)
     precondition(flashed.flashWarning == nil && flashed.refusal(full)!.contains("flash image"))
     let disk = scratch.appendingPathComponent("my disk.img")
-    flashed[chosen: .flashImage] = disk
+    flashed[chosen: .linuxImage] = disk
     precondition(
       flashed.flashWarning
         == "The robot probably changes this file. Keep a backup of the original image.")
     b = try board(flashed, full)
-    precondition(b.flashImage == disk.path && b.root == "" && b.ap == nil && !b.mapSaving)
+    precondition(b.linuxImage == disk.path && b.root == "" && b.ap == nil && !b.mapSaving)
     flashed.choose(flashed.apOptions.first { $0.files.contains(.bootDirectory) }!)
     b = try board(flashed, full)
-    precondition(b.flashImage == nil && b.ap == .image(kernel) && b.mapSaving)
+    precondition(b.linuxImage == nil && b.ap == .image(kernel) && b.mapSaving)
     precondition(RobotChoice.all[1].linux?.images.isEmpty == true)
+
+    // One processor that navigates and drives: no MCU to fill, and the
+    // bundled example does not take its role.
+    var k10 = try String(contentsOf: URL(fileURLWithPath: "robots/s50/robot.sdf"), encoding: .utf8)
+    let from = k10.range(of: "<sim:processors")!.lowerBound
+    let to = k10.range(of: "</sim:processors>")!.upperBound
+    k10.replaceSubrange(from..<to, with: """
+      <sim:processors tightly_coupled="false">
+        <sim:processor name="linux" chip="RK3308" role="both"/>
+      </sim:processors>
+      """)
+    k10 = k10.replacingOccurrences(of: "<sim:board>s50_mainboard</sim:board>", with: "")
+    let single = scratch.appendingPathComponent("single.sdf")
+    try k10.write(to: single, atomically: true, encoding: .utf8)
+    var one = SessionSetup(robot: .resolve(single.path), bundled: full)
+    precondition(one.refusal(full) == "Choose a navigation library.", one.refusal(full) ?? "starts")
+    one[chosen: .navigationLibrary] = ap
+    let single_job = try plugins(one, full)
+    precondition(single_job.0 == nil && single_job.1 == ap.path)
 
     // The run takes the choices between runs and shows them.
     let run = LinuxRun(bundled: full)

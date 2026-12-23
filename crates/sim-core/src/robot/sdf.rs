@@ -321,7 +321,7 @@ fn declaration<'a, 'input>(
 
 /// `sim:processors`: the processors and whether they are tightly coupled.
 fn processors(model: &Element) -> Result<(Vec<ProcessorSpec>, Option<bool>), String> {
-    let processor: (&str, &[&str]) = ("processor", &["name", "chip", "role", "optional", "linux"]);
+    let processor: (&str, &[&str]) = ("processor", &["name", "chip", "role", "linux"]);
     let list = declaration(model, "processors", &["tightly_coupled"], Some(processor))?
         .ok_or(ADD_PROCESSORS)?;
     let flag = |e: &Element, name: &str, value: Option<&str>| match value {
@@ -359,19 +359,11 @@ fn processors(model: &Element) -> Result<(Vec<ProcessorSpec>, Option<bool>), Str
                 "neither" => Role::Neither,
                 _ => return Err(format!("{}: role must be motion, navigation, both or neither", item.path)),
             },
-            optional: match item.node.attribute("optional") {
-                None => false,
-                value => flag(&item, "optional", value)?,
-            },
             linux: match item.node.attribute("linux") {
                 None => false,
                 value => flag(&item, "linux", value)?,
             },
         });
-    }
-    // Nothing runs without a processor that navigates or drives.
-    if let Some(p) = all.iter().find(|p| p.optional && p.role != Role::Neither) {
-        return Err(format!("{}: {:?}: only a processor with role neither may be optional", list.path, p.name));
     }
     let count = |role| all.iter().filter(|p| p.role == role).count();
     if !matches!([count(Role::Navigation), count(Role::Motion), count(Role::Both)], [1, 1, 0] | [0, 0, 1]) {

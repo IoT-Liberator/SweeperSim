@@ -723,9 +723,15 @@ fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
         .filter_map(|name| robot.processors.iter().find(|p| p.name == name))
         .map(|p| ProcessorInfo {
             slot: SlotId(p.name.clone()),
-            word: crate::robot::word(p),
-            chip: crate::robot::chip_label(&p.chip),
-            images: if wired { crate::robot::image_forms(&p.chip) } else { Vec::new() },
+            role: match p.role {
+                Role::Motion => "motion",
+                Role::Both => "both",
+                Role::Navigation | Role::Neither => "navigation",
+            },
+            chip: (p.chip != "unknown").then(|| p.chip.clone()),
+            core: crate::robot::core(&p.chip),
+            linux: crate::robot::runs_linux(p),
+            images: if wired { crate::robot::image_forms(&p.chip) } else { &[] },
         })
         .collect()
 }
@@ -755,7 +761,7 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
             .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())
             .collect(),
         libraries_only: (!crate::robot::emulated(robot)).then(|| crate::robot::BOARD_REFUSAL.into()),
-        mcu_bench: crate::robot::board_wired(robot),
+        mcu_bench: crate::robot::bench(robot).is_ok(),
     }
 }
 

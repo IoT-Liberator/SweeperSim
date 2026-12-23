@@ -134,12 +134,16 @@ pub struct RobotDescriptor {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProcessorInfo {
     pub slot: SlotId,
-    /// `Linux CPU` or `MCU`, where the description or the chip tells.
-    pub word: Option<&'static str>,
-    /// The chip with its core; empty when the description does not know it.
-    pub chip: String,
+    /// The description's role: `navigation`, `motion` or `both`.
+    pub role: &'static str,
+    /// None where the description does not know it.
+    pub chip: Option<String>,
+    pub core: Option<&'static str>,
+    /// Whether it runs Linux; none where neither the description nor the
+    /// chip tells.
+    pub linux: Option<bool>,
     /// The forms its image comes in; none where it cannot be emulated.
-    pub images: Vec<ImageForm>,
+    pub images: &'static [ImageForm],
 }
 
 /// One form of an emulated processor's image.

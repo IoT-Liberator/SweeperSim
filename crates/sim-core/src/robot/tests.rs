@@ -644,7 +644,7 @@ fn processors_must_make_a_wiring_the_engine_knows() {
         (mcu.replace("motion", "driving"), "role must be"),
         (mcu.replace("\"mcu\"", "\"ap\""), "must be unique"),
         (mcu.replace("chip=\"STM32F103\" ", ""), "needs chip"),
-        (format!("{mcu} optional=\"maybe\""), "optional must be true or false"),
+        (format!("{mcu} linux=\"maybe\""), "linux must be true or false"),
     ] {
         let sdf = BUILT_IN.replace(mcu, &wrong);
         assert_ne!(sdf, BUILT_IN);
@@ -696,20 +696,4 @@ fn a_misspelling_in_the_declarations_is_refused() {
 fn an_unconfirmed_pairing_is_not_stated_as_fact() {
     let g1 = resolve_value("xiaomi_mijia_g1_mjstg1").unwrap().robot;
     assert!(g1.processors.iter().all(|p| p.chip == "unknown"), "{:?}", g1.processors);
-}
-
-#[test]
-fn only_a_processor_that_does_not_drive_or_navigate_may_be_optional() {
-    for role in ["motion", "navigation"] {
-        let line = format!("role=\"{role}\"");
-        let text = BUILT_IN.replace(&line, &format!("{line} optional=\"true\""));
-        assert_ne!(text, BUILT_IN);
-        let error = Robot::parse(&text).unwrap_err();
-        assert!(error.contains("only a processor with role neither may be optional"), "{error}");
-    }
-    let radio = BUILT_IN.replace(
-        "</sim:processors>",
-        r#"<sim:processor name="radio" chip="RTL8762C" role="neither" optional="true"/></sim:processors>"#,
-    );
-    assert_eq!(Robot::parse(&radio).unwrap().processors.len(), 3);
 }

@@ -70,8 +70,6 @@ pub struct ProcessorSpec {
     pub name: String,
     pub chip: String,
     pub role: Role,
-    /// A session may leave it out.
-    pub optional: bool,
     /// The description says that it runs Linux.
     pub linux: bool,
 }
