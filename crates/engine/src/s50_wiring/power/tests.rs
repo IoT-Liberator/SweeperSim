@@ -7,8 +7,12 @@ fn side() -> &'static RobotSide {
     robot::s50().charging.as_ref().unwrap()
 }
 
+fn pinout() -> Pinout {
+    Pinout::resolve(robot::s50()).unwrap()
+}
+
 fn power() -> Power {
-    Power::new(side().power.clone(), side().pins.clone())
+    Power::new(side().power.clone(), side().pins.clone(), &pinout())
 }
 
 fn parse(xml: &str) -> Result<PowerPins, String> {
@@ -20,11 +24,12 @@ fn parse(xml: &str) -> Result<PowerPins, String> {
 fn board_profile_controls_pins_and_phases() {
     const S50: &str = include_str!("../../../../../robots/s50/robot.sdf");
     let xml = S50
-        .replace("<sim:voltage_pin>0 6", "<sim:voltage_pin>0 1")
+        .replace("\"pack_voltage\">mcu:PA6<", "\"pack_voltage\">mcu:PA1<")
         .replace("<sim:id_phase>0 1", "<sim:id_phase>1 0");
     assert!(parse(&xml).is_err(), "two sources in one phase");
     let xml = xml.replace("<sim:current_phase>1 0", "<sim:current_phase>0 1");
-    let mut board = Power::new(side().power.clone(), parse(&xml).unwrap());
+    let moved = Pinout::resolve(&robot::Robot::parse(&xml).unwrap()).unwrap();
+    let mut board = Power::new(side().power.clone(), parse(&xml).unwrap(), &moved);
     assert_eq!(board.switched([false, true], false), Some(0));
     assert!(board.switched([true, false], false).unwrap() > 0);
     let mut mcu = Mcu::default();
@@ -156,7 +161,7 @@ fn backup_calendar_runs_at_virtual_seconds_and_survives_reset() {
 fn a_robot_without_a_pack_model_stands_off_the_dock() {
     let mut mcu = Mcu::default();
     mcu.init();
-    connect_without_pack(&mcu);
+    connect_without_pack(&mcu, &pinout());
     let gpio = mcu.sys().p.gpio.borrow();
     assert_eq!([2, 5, 6].map(|pin| gpio.analog_pin_value(0, pin).unwrap()), [2070, 106, 3608]);
 }

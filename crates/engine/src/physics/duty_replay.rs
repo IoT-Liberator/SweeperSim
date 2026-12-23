@@ -73,7 +73,7 @@ pub(crate) fn replay(
     robot: std::sync::Arc<crate::robot::Robot>,
 ) -> Result<Report, String> {
     let (first, printed) = lines(trace)?;
-    let mut bench = Bench::for_robot(robot);
+    let mut bench = Bench::for_robot(robot)?;
     bench.mcu.init();
     bench.drive(0.0, 0.0);
     if let Some(line) = scene {

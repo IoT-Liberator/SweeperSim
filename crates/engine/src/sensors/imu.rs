@@ -181,7 +181,8 @@ impl Bench {
     fn imu_pin(&mut self, live: bool, level: bool) {
         if self.imu_level == level { return; }
         self.imu_level = level;
-        self.mcu.gpio_set_input(0, 15, level);
+        let ready = self.pinout.imu_ready;
+        self.mcu.gpio_set_input(ready.port, ready.pin, level);
         if live { self.events.push([self.ticks, 5, level.into(), 0]); }
     }
 

@@ -32,8 +32,11 @@ pub fn built_library(name: &str) -> PathBuf {
     let deps = exe.parent().unwrap();
     // Cargo puts test executables in deps/ or build/<crate>/<hash>/out/.
     // Use the example from this profile only, never a library from PATH.
-    let profile = deps.ancestors().find(|p| p.ends_with("build") || p.ends_with("deps"))
-        .and_then(Path::parent).unwrap_or(deps);
+    let profile = deps
+        .ancestors()
+        .find(|p| p.ends_with("build") || p.ends_with("deps"))
+        .and_then(Path::parent)
+        .unwrap_or(deps);
     [library(deps, name), library(profile, name)]
         .into_iter()
         .find(|p| p.exists())

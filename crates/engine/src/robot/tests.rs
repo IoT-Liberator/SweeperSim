@@ -624,7 +624,10 @@ fn processors_must_make_a_wiring_the_engine_knows() {
 
 #[test]
 fn a_slot_name_cannot_take_the_engines_signals() {
-    let named = |name: &str| Robot::parse(&BUILT_IN.replace("name=\"mcu\"", &format!("name=\"{name}\"")));
+    let named = |name: &str| {
+        let renamed = BUILT_IN.replace("name=\"mcu\"", &format!("name=\"{name}\""));
+        Robot::parse(&renamed.replace(">mcu:", &format!(">{name}:")))
+    };
     for name in ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine"] {
         let error = named(name).err().unwrap_or_else(|| panic!("{name} loads"));
         assert!(error.contains("the engine's"), "{name}: {error}");

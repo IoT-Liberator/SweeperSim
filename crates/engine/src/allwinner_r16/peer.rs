@@ -98,7 +98,8 @@ impl ApInputs {
                 }
                 if event.kind == ring::MCU_IDLE {
                     bench.ap_idle = Some(event.value != 0);
-                    bench.mcu.gpio_set_input(0, 12, event.value != 0);
+                    let idle = bench.pinout.application_idle;
+                    bench.mcu.gpio_set_input(idle.port, idle.pin, event.value != 0);
                 } else {
                     free = free.max(bench.ticks);
                     bench.enqueue(free, [event.value as u8]);
@@ -362,7 +363,7 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
     let scene = Scene::parse(line).ok_or("expected lidar W H CELL X Y YAW GRID [X1 Y1 X2 Y2] [mesh=PATH] [surface=PATH]")?;
     let mut bench = if let Some(path) = processor {
         use crate::sil::processor_nodes::{Node, MCU, S50};
-        let mut b = Bench::for_robot(robot);
+        let mut b = Bench::for_robot(robot)?;
         b.trace_duty = opts.trace_duty;
         // Trusted native code selected by this slot, no image or CPU.
         b.processor = Some(unsafe { Node::load(path, S50, MCU)? });
@@ -454,16 +455,12 @@ fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame,
     let Reply::Observation { pose, z_roll_pitch, rays } = phy.send(Request::Observe(bench.ticks)) else {
         return Err("unexpected physics observation reply".into());
     };
-    let arr = bench.mcu.periph_peek(0x4000_002c).unwrap_or(0);
-    let led_pwm_pct = (arr > 0).then(|| {
-        let ccr3 = bench.mcu.periph_peek(0x4000_003c).unwrap_or(0);
-        (f64::from(ccr3) / (f64::from(arr) + 1.0) * 100.0).clamp(0.0, 100.0)
-    });
+    let led_pwm_pct = crate::s50_wiring::lamps::first_compare_pct(&bench.mcu, &bench.pinout);
     // Sample at an existing batch boundary. This observer is independent
     // of TIM2 initialization, so GPIO use in the loader remains visible.
     let panel_pct = (bench.ticks >= bench.next_panel).then(|| {
         bench.next_panel = bench.ticks.saturating_add(100 * crate::tick::PER_MS);
-        crate::s50_wiring::lamps::high_pct(&bench.mcu)
+        crate::s50_wiring::lamps::high_pct(&bench.mcu, &bench.pinout)
     });
     Ok(Frame {
         ticks: bench.ticks,

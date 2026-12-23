@@ -7,14 +7,14 @@ impl Bench {
     pub fn drive(&mut self, v: f32, w: f32) {
         if self.motion.is_none() {
             if self.power.is_none() { self.connect_power(); }
-            s50_wiring::encoders::init(&self.mcu);
-            s50_wiring::switches::restore(&self.mcu, &self.button);
+            s50_wiring::encoders::init(&self.mcu, &self.pinout);
+            s50_wiring::switches::restore(&self.mcu, &self.pinout, &self.button);
             if self.physics.is_none() {
                 self.physics = Some(physics::PhysicsHandle::with_robot(self.robot.clone(), self.standalone_bench));
             }
             self.motion = Some(Motion::new(
                 self.trace_duty.then(DutyTrace::default),
-                s50_wiring::motors::connect(&self.mcu, self.ticks, self.robot.clone()),
+                s50_wiring::motors::connect(&self.mcu, &self.pinout, self.ticks, self.robot.clone()),
                 Wall::for_robot(&self.robot),
             ));
         }
@@ -140,25 +140,25 @@ impl Bench {
                     if m.levels[wheel] != high {
                         m.levels[wheel] = high;
                         m.pulses[wheel] += u64::from(high);
-                        s50_wiring::encoders::set_level(&self.mcu, wheel, high);
+                        s50_wiring::encoders::set_level(&self.mcu, &self.pinout, wheel, high);
                         self.events.push([now, 6 + wheel as u64, high.into(), 0]);
                     }
                 }
                 physics::Signal::Drop { side, lifted } => {
-                    s50_wiring::switches::apply(&self.mcu, &self.robot, self.button.wheel(side, lifted));
+                    s50_wiring::switches::apply(&self.mcu, &self.pinout, &self.robot, self.button.wheel(side, lifted));
                     m.inputs.changes.push((now, format!("wheel {side} lifted {lifted}")));
                 }
                 physics::Signal::Cap { pressed } => {
-                    s50_wiring::switches::apply(&self.mcu, &self.robot, [self.button.compression(pressed)]);
+                    s50_wiring::switches::apply(&self.mcu, &self.pinout, &self.robot, [self.button.compression(pressed)]);
                     m.inputs.changes.push((now, format!("cap compressed {pressed}")));
                 }
                 physics::Signal::Bin { removed } => {
-                    s50_wiring::switches::apply(&self.mcu, &self.robot, self.button.bin(removed));
+                    s50_wiring::switches::apply(&self.mcu, &self.pinout, &self.robot, self.button.bin(removed));
                     m.inputs.changes.push((now, format!("bin removed {removed}")));
                 }
                 physics::Signal::Bumper { side, closed } => {
                     m.inputs.set_bumper(side, closed);
-                    s50_wiring::switches::set_bumper(&self.mcu, side, closed);
+                    s50_wiring::switches::set_bumper(&self.mcu, &self.pinout, side, closed);
                 }
                 physics::Signal::Floor { sensor, missing } => {
                     m.inputs.set_cliff(sensor, missing);
@@ -189,7 +189,7 @@ impl Bench {
                 .push((now, format!("PD8/10  {} {}", mask & 1, mask >> 1)));
         }
         if m.inputs.cliff() != cliff {
-            s50_wiring::floor::update(&self.mcu, &mut m.floor, m.inputs.ground());
+            s50_wiring::floor::update(&self.mcu, &self.pinout, &mut m.floor, m.inputs.ground());
             let missing = m.inputs.cliff();
             m.inputs.changes.push((
                 now,
@@ -212,12 +212,12 @@ impl Bench {
         self.deliver(now);
         let ready = self.ready.is_some();
         let Some(m) = &mut self.motion else { return };
-        s50_wiring::floor::update(&self.mcu, &mut m.floor, m.inputs.ground());
+        s50_wiring::floor::update(&self.mcu, &self.pinout, &mut m.floor, m.inputs.ground());
         // The drive outputs have no write hook: look at them at every stop
         // of the bench, for the mean over the span.
-        let sampled = s50_wiring::motors::read_drive(&self.mcu);
+        let sampled = s50_wiring::motors::read_drive(&self.mcu, &self.pinout);
         m.mean.sample(now, sampled);
-        s50_wiring::motors::tach(&self.mcu, &mut m.feedback, now);
+        s50_wiring::motors::tach(&self.mcu, &self.pinout, &mut m.feedback, now);
         let start = *m.started.get_or_insert(now);
         if m.next.is_some_and(|t| t > now) {
             return;
@@ -259,12 +259,12 @@ impl Bench {
             trace.first(now);
             trace.close(window.changes, duty);
         }
-        let illuminated = self.mcu.periph_peek(0x4001_140c).unwrap_or_default() & (1 << 15) != 0;
+        let illuminated = self.pinout.floor_emitter.0.output(&self.mcu);
         let phy = self.physics.as_ref().expect("physics worker");
         // Preserve a pulse that just ended at a grid boundary. With no
         // applied pulse, PA11 distinguishes open circuit from braking.
         let supply_v = self.robot.model.wheel_motor.map(|motor| {
-            if duty == [0.; 2] && !s50_wiring::motors::bridge_enabled(&self.mcu) {
+            if duty == [0.; 2] && !s50_wiring::motors::bridge_enabled(&self.mcu, &self.pinout) {
                 0.
             } else {
                 self.power.as_ref().map_or(motor.reference_v, |b| b.charging.battery.terminal_v)
@@ -280,7 +280,7 @@ impl Bench {
                 m.duty = duty;
                 let pack_v = self.power.as_ref().map(|b| b.charging.battery.terminal_v);
                 let load = motors::Load { winding_a: stimuli.winding_a, pack_v, brush_contact: stimuli.brush_contact };
-                s50_wiring::motors::sample(&self.mcu, &mut m.feedback, duty, load);
+                s50_wiring::motors::sample(&self.mcu, &self.pinout, &mut m.feedback, duty, load);
                 if let Some(board) = &mut self.power {
                     // New loads cause immediate sag, without integrating time twice.
                     board.sample(&self.mcu, now, m.feedback.load_ma);

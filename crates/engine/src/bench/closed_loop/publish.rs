@@ -13,10 +13,10 @@ impl Bench {
             wheel_drop: self.button.lifted,
         };
         let view = crate::s50_wiring::view::view(
-            &self.mcu, self.ticks, self.power.as_ref(), m.wall.code, switched,
+            &self.mcu, &self.pinout, self.ticks, self.power.as_ref(), m.wall.code, switched,
             m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
         );
-        let led = crate::s50_wiring::lamps::high_pct(&self.mcu).map(|p| p.unwrap_or(0.0) / 100.0);
+        let led = crate::s50_wiring::lamps::high_pct(&self.mcu, &self.pinout).map(|p| p.unwrap_or(0.0) / 100.0);
         let pulses = self.power.as_ref().map_or([0; 3], |b| b.charging.ir.falls);
         crate::sensors::board_view::signals(&view, m.feedback.auxiliary, led, pulses)
     }
@@ -32,7 +32,7 @@ impl Bench {
         // The analog source array is passive. Reading an ADC register
         // instead could acknowledge a conversion. Rank order LF RF LB RB.
         let gpio = self.mcu.sys().p.gpio.borrow();
-        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = crate::s50_wiring::floor::readings(&self.mcu) {
+        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = crate::s50_wiring::floor::readings(&self.mcu, &self.pinout) {
             row.cliff_adc = [lf, rf, lb, rb];
             row.flags |= latest_io::CLIFF_ADC;
         }

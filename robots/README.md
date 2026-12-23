@@ -40,6 +40,20 @@ Three `sim:` elements inside `<model>` say what the robot is made of:
 
 An attribute or child element that these three do not define, or one of them given twice, is an error. A value that is not confirmed is `unknown`, or marked in a comment.
 
+## Wires
+
+`sim:wires` says where each signal of the board meets a processor, one `sim:wire` each:
+
+```xml
+<sim:wires>
+  <sim:wire signal="encoder_left">mcu:PE9</sim:wire>
+  <sim:wire signal="wheel_left_direction" active="high">mcu:PE7</sim:wire>
+  <sim:wire signal="wheel_left_pwm">mcu:TIM3_CH4</sim:wire>
+</sim:wires>
+```
+
+The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM3_CH4`), both for a pin that a timer also drives (`PB10/TIM2_CH3`), or a serial port (`USART2`). On a direction signal, `active` is the level that runs the motor forward. A description with the S50's board needs every signal of [`s50/robot.sdf`](s50/robot.sdf), where the list is; `cap_contact` is read only by a description without `sim:switches`. The names of the brush outputs come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
+
 ## Processors by model
 
 | Model | Processors | Basis |
@@ -48,21 +62,9 @@ An attribute or child element that these three do not define, or one of them giv
 | Roborock S6 Pure | STM32F103VCT6, Allwinner R16 (quad-core Cortex-A7) | draft, see its SDF |
 | Xiaomi Mijia G1, also sold as Mi Robot Vacuum-Mop Essential | AM308S and ESP-WROOM-32D | reported, not confirmed; the SDF says `unknown` |
 
-## S50 brush and fan pins
-
-The names come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
-
-| Part | Drive | Direction (low is positive) | Current sense |
-| --- | --- | --- | --- |
-| Main brush | TIM4 CH2 | PA8 | PC3 |
-| Side brush | TIM4 CH3 | PC12 | PA3 |
-| Fan | TIM5 CH2, on while PE2 is high | | PC0 |
-
-PA11 enables the brush and wheel motor rail. The fan's tachometer is PC9 (TIM8 CH4).
-
 ## S50 MCU pins without a settled meaning
 
-The four panel lamp outputs are PB10 (TIM2 CH3), PB3 (TIM2 CH2), PC7 (TIM8 CH2) and PB11 (TIM2 CH4). The MCU bench reports the share of a period each is commanded high (`panelHighPct`), which is not a light measurement; lamp colour, position and active polarity are unverified. PC8 is an output that has been observed high and PE13 a floating input; what they connect to is unknown.
+Of the four panel lamp outputs, `lamp_0` to `lamp_3`, the MCU bench reports the share of a period each is commanded high (`panelHighPct`), which is not a light measurement; lamp colour, position and active polarity are unverified. PC8 is an output that has been observed high and PE13 a floating input; what they connect to is unknown.
 
 In `sweepersim-bench --live`, `service-rx HEX` queues bytes on USART1 at the programmed baud rate (8N1).
 

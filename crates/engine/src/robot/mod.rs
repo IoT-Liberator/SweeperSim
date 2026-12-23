@@ -56,11 +56,22 @@ pub struct Robot {
     pub board: Option<String>,
     /// `sim:processors`, in the file's order.
     pub processors: Vec<ProcessorSpec>,
+    /// `sim:wires`: where each signal of the board meets a processor.
+    pub wires: std::collections::BTreeMap<String, Wire>,
     /// Whether emulated and library processors may never be mixed; `None`
     /// when the file says it is unknown.
     pub tightly_coupled: Option<bool>,
     /// The full mechanical model.
     pub model: Model,
+}
+
+/// One `sim:wire`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wire {
+    /// `processor:place`.
+    pub at: String,
+    /// Which level means the signal's sense, where it has one.
+    pub active_high: Option<bool>,
 }
 
 /// One `sim:processor`.

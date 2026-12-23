@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 
+const TIM4: u32 = 0x4000_0800;
+const TIM5: u32 = 0x4000_0c00;
+const PE_ODR: u32 = 0x4001_180c;
+
 /// The fan and both brushes at 60 %, powered.
 fn cleaning_mcu() -> Mcu {
     let mut m = Mcu::default();
@@ -22,7 +26,8 @@ fn cleaning_mcu() -> Mcu {
 #[test]
 fn the_pins_gate_and_sign_the_cleaning_motors() {
     let m = cleaning_mcu();
-    let read = || drive(&m, [0.; 2]);
+    let pinout = Pinout::resolve(crate::robot::s50()).unwrap();
+    let read = || drive(&m, &pinout, [0.; 2]);
     assert_eq!((read().cleaning, read().fan_powered), ([0.6; 3], true));
     m.periph_write(0x4001_080c, 4, (1 << 11) | (1 << 8));
     m.periph_write(0x4001_100c, 4, 1 << 12);

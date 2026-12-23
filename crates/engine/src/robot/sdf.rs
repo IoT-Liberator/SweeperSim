@@ -244,7 +244,8 @@ impl Robot {
                 .ok_or_else(|| format!("{}: empty", e.path))
         }).transpose()?;
         let mechanical = Model::parse(text)?;
-        Ok(Self {
+        let robot = Self {
+            wires: wires(&model)?,
             name,
             pitch: std::f64::consts::TAU * wheel / ticks,
             radius,
@@ -271,8 +272,33 @@ impl Robot {
             tightly_coupled,
             track: 2.0 * left_y,
             model: mechanical,
-        })
+        };
+        if super::board_wired(&robot) {
+            crate::s50_wiring::pinout::Pinout::resolve(&robot)?;
+        }
+        Ok(robot)
     }
+}
+
+/// `sim:wires`: one `sim:wire` for each signal.
+fn wires(model: &Element) -> Result<std::collections::BTreeMap<String, Wire>, String> {
+    let wire: (&str, &[&str]) = ("wire", &["signal", "active"]);
+    let mut all = std::collections::BTreeMap::new();
+    let Some(list) = declaration(model, "wires", &[], Some(wire))? else { return Ok(all) };
+    for item in list.elements() {
+        let signal = item.node.attribute("signal").ok_or_else(|| format!("{}: needs signal", item.path))?;
+        let at = item.node.text().unwrap_or_default().trim().to_string();
+        let active_high = match item.node.attribute("active") {
+            None => None,
+            Some("high") => Some(true),
+            Some("low") => Some(false),
+            _ => return Err(format!("{}: expected active high or low", item.path)),
+        };
+        if all.insert(signal.to_string(), Wire { at, active_high }).is_some() {
+            return Err(format!("{}: {signal} is wired twice", item.path));
+        }
+    }
+    Ok(all)
 }
 
 /// What a description without `sim:processors` is told to add.

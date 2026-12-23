@@ -48,16 +48,16 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     b.restart_motion();
     assert_eq!(pins(&b), [true, true, false, true]);
     assert_eq!(b.deadline(3 * PER_MS), b.ticks); // physical snapshot is due immediately
-    crate::s50_wiring::switches::apply(&b.mcu, &b.robot, b.button.advance(at + 1 + PER_MS));
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, &b.robot, b.button.advance(at + 1 + PER_MS));
     assert!(!b.button.pressed && b.button.cap());
     assert!(!b.mcu.gpio_read_input(3, 0));
-    crate::s50_wiring::switches::apply(&b.mcu, &b.robot, [b.button.compression(false)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, &b.robot, [b.button.compression(false)]);
     assert!(b.mcu.gpio_read_input(3, 0));
     b.press_cap(1);
-    crate::s50_wiring::switches::apply(&b.mcu, &b.robot, [b.button.compression(true)]);
-    crate::s50_wiring::switches::apply(&b.mcu, &b.robot, [b.button.compression(false)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, &b.robot, [b.button.compression(true)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, &b.robot, [b.button.compression(false)]);
     assert!(!b.mcu.gpio_read_input(3, 0));
-    crate::s50_wiring::switches::apply(&b.mcu, &b.robot, b.button.advance(b.ticks + PER_MS));
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, &b.robot, b.button.advance(b.ticks + PER_MS));
     assert!(b.mcu.gpio_read_input(3, 0));
 }
 
@@ -111,7 +111,7 @@ fn real_mcu_switches_and_protection() {
             levels = pins(&b);
             eprintln!("{} ms drop L/R, cap and bin GPIO={levels:?}", ms + 1);
         }
-        let drive = crate::s50_wiring::motors::read_drive(&b.mcu);
+        let drive = crate::s50_wiring::motors::read_drive(&b.mcu, &b.pinout);
         for (i, start) in [5000, 7000].into_iter().enumerate() {
             if (start - 100..start).contains(&ms) && drive.iter().all(|v| v.abs() > 0.) {
                 moving[i] = true;

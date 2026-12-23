@@ -2,7 +2,7 @@
 //! The board view as an emulated run has it: read from the peripheral block
 //! that the firmware drives.
 use crate::{
-    s50_wiring::{floor, power::Power},
+    s50_wiring::{floor, pinout::Pinout, power::Power},
     sensors::board_view::{self, Readings, Station, Switched},
 };
 use s50_stm32::Mcu;
@@ -10,6 +10,7 @@ use sweepersim_sil::io::Board;
 
 pub(crate) fn view(
     mcu: &Mcu,
+    pinout: &Pinout,
     tick: u64,
     power: Option<&Power>,
     wall: Option<u16>,
@@ -19,7 +20,7 @@ pub(crate) fn view(
 ) -> Board {
     board_view::view(Readings {
         tick,
-        cliff_adc: floor::readings(mcu).map(|code| code.unwrap_or(0)),
+        cliff_adc: floor::readings(mcu, pinout).map(|code| code.unwrap_or(0)),
         wall_adc: wall.unwrap_or(0),
         wheel_current_a,
         fan_tach_hz,

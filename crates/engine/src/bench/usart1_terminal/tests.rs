@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::*;
 use crate::{Bench, Options, CHAR_TICKS, USART2};
+
+const USART1: u32 = 0x4001_3800;
 
 fn setup() -> (Bench, Options) {
     let mut bench = Bench::default();
@@ -36,10 +37,10 @@ fn command_silence_and_separate_receive_deadlines() {
     for port in [USART1, USART2] {
         assert_eq!(b.mcu.uart_rx_pending(port), 0);
     }
-    assert!(b.service.enqueue(&b.mcu, tick, vec![1]).is_err());
+    assert!(b.service.enqueue(&b.mcu, b.pinout.service_console, tick, vec![1]).is_err());
     b.mcu.periph_write(USART1 + 8, 4, 78);
-    b.service.enqueue(&b.mcu, tick, vec![11]).unwrap();
-    b.service.enqueue(&b.mcu, tick, vec![22]).unwrap();
+    b.service.enqueue(&b.mcu, b.pinout.service_console, tick, vec![11]).unwrap();
+    b.service.enqueue(&b.mcu, b.pinout.service_console, tick, vec![22]).unwrap();
     b.enqueue(tick, [33, 44]);
     b.inject(&opts).unwrap();
     assert_eq!(b.mcu.periph_read(USART2 + 4, 4), 33);
@@ -63,7 +64,7 @@ fn command_divisor_and_disabled_receivers_do_not_replay_stale_bytes() {
     let (mut b, opts) = setup();
     b.mcu.periph_write(0x4002_1004, 4, 4 << 11); // APB2 prescaler /2
     b.mcu.periph_write(USART1 + 8, 4, 625);
-    b.service.enqueue(&b.mcu, 0, vec![1]).unwrap();
+    b.service.enqueue(&b.mcu, b.pinout.service_console, 0, vec![1]).unwrap();
     assert_eq!(b.service.deadline(), Some(12_500));
     b.enqueue(12_500, [2]);
     b.ticks = 12_500;
@@ -85,7 +86,7 @@ fn stopped_usarts_cannot_replay_bytes_from_the_sleep_interval() {
     let (mut b, opts) = setup();
     b.mcu.periph_write(USART1 + 8, 4, 78);
     // Keep one byte already received, then send through STOP and wake.
-    b.service.enqueue(&b.mcu, 0, vec![1, 2, 3]).unwrap();
+    b.service.enqueue(&b.mcu, b.pinout.service_console, 0, vec![1, 2, 3]).unwrap();
     b.enqueue(CHAR_TICKS, [4, 5, 6]);
     for (i, (sleeping, deep)) in [(false, true), (true, true), (true, false)]
         .into_iter().enumerate()
@@ -113,7 +114,7 @@ fn stopped_usarts_cannot_replay_bytes_from_the_sleep_interval() {
 fn both_receive_buffers_hold_sixteen_then_overrun_without_host_retries() {
     let (mut b, opts) = setup();
     b.mcu.periph_write(USART1 + 8, 4, 78);
-    b.service.enqueue(&b.mcu, 0, (0..17).collect()).unwrap();
+    b.service.enqueue(&b.mcu, b.pinout.service_console, 0, (0..17).collect()).unwrap();
     b.enqueue(0, 0..17);
     while b.next_rx.is_some() || b.service.deadline().is_some() {
         b.ticks = b.deadline(u64::MAX);

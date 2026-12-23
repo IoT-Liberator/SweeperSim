@@ -6,6 +6,7 @@
 use crate::{
     dock::{self, Dock},
     sensors::battery::{self, ChargeLimits},
+    s50_wiring::pinout::{Pin, Pinout},
     tick,
 };
 use roxmltree::Node;
@@ -24,9 +25,6 @@ pub(crate) struct PowerPins {
     pub selects: [[u32; 2]; 2],
     /// In order: wall, pack ID, adapter current and adapter voltage.
     pub phases: [[bool; 2]; 4],
-    temperature_pin: [u32; 2],
-    current_pin: [u32; 2],
-    voltage_pin: [u32; 2],
     /// Left, top and right dock receiver.
     pub ir: [[u32; 2]; 3],
     bus: u32,
@@ -71,9 +69,6 @@ impl PowerPins {
         let receiver = |name| gpio(under(receivers, name)?, "gpio");
         let pins = Self {
             rtc_marker: integer("rtc_marker")?.try_into().map_err(|_| "invalid rtc_marker")?,
-            temperature_pin: pin("temperature_pin")?,
-            current_pin: pin("current_pin")?,
-            voltage_pin: pin("voltage_pin")?,
             contact: pin("contact_pin")?,
             gate: pin("supply_gate")?,
             mux_pin: pin("mux_pin")?,
@@ -100,12 +95,12 @@ impl PowerPins {
 /// Present the idle shunt, voltage and temperature of a robot without a pack
 /// model: one off-dock triplet from the pilot UART2 log, which stays as the
 /// simulated wheels turn.
-pub(crate) fn connect_without_pack(mcu: &Mcu) {
+pub(crate) fn connect_without_pack(mcu: &Mcu, pinout: &Pinout) {
     settle_adc(mcu);
-    const PORT_A: u32 = 0;
-    mcu.gpio_set_analog(PORT_A, 5, 106); // ADC1 rank 5, pack current
-    mcu.gpio_set_analog(PORT_A, 6, 3608); // ADC1 rank 6, pack voltage
-    mcu.gpio_set_analog(PORT_A, 2, 2070); // ADC3 rank 7, thermistor
+    // ADC1 ranks 6 and 5, ADC3 rank 7.
+    for (at, code) in pinout.pack.into_iter().zip([3608, 106, 2070]) {
+        mcu.gpio_set_analog(at.port, at.pin, code);
+    }
 }
 
 /// Call after board reset, before the MCU starts its ADC scan.
@@ -127,17 +122,20 @@ pub(crate) fn limits(charger: &Charger, now: u64) -> ChargeLimits {
 pub(crate) struct Power {
     pub(crate) charging: dock::Charging,
     pub(crate) pins: PowerPins,
+    /// Voltage, current and temperature sense lines.
+    sense: [Pin; 3],
     charger: Rc<RefCell<Charger>>,
     backup: BackupDomain,
 }
 
 impl Power {
-    pub(crate) fn new(cfg: battery::Config, pins: PowerPins) -> Self {
+    pub(crate) fn new(cfg: battery::Config, pins: PowerPins, pinout: &Pinout) -> Self {
         Self {
             charging: dock::Charging::new(cfg),
             charger: Rc::new(RefCell::new(Charger::new(tick::PER_SECOND))),
             backup: BackupDomain::powered(pins.rtc_epoch, pins.rtc_marker, pins.rtc_hz),
             pins,
+            sense: pinout.pack,
         }
     }
 
@@ -185,13 +183,9 @@ impl Power {
         let sample = self.charging.sample(now, motors_ma, limits, self.supply_on(mcu));
         let [port, pin] = self.pins.contact;
         mcu.gpio_set_input(port, pin, sample.contact);
-        let p = &self.pins;
-        for ([port, pin], level) in [
-            (p.temperature_pin, sample.sensed.temperature),
-            (p.current_pin, sample.sensed.current),
-            (p.voltage_pin, sample.sensed.voltage),
-        ] {
-            mcu.gpio_set_analog(port, pin, level.into());
+        let levels = [sample.sensed.voltage, sample.sensed.current, sample.sensed.temperature];
+        for (at, level) in self.sense.into_iter().zip(levels) {
+            mcu.gpio_set_analog(at.port, at.pin, level.into());
         }
     }
 
@@ -223,8 +217,7 @@ impl Power {
     /// The pack's sense lines as they stand: voltage, current, temperature.
     pub(crate) fn pack_levels(&self, mcu: &Mcu) -> [u16; 3] {
         let gpio = mcu.sys().p.gpio.borrow();
-        [self.pins.voltage_pin, self.pins.current_pin, self.pins.temperature_pin]
-            .map(|[port, pin]| gpio.analog_pin_value(port as _, pin as _).unwrap_or(0))
+        self.sense.map(|at| gpio.analog_pin_value(at.port as _, at.pin as _).unwrap_or(0))
     }
 
     /// What the analog switch passes on in one select phase other than the

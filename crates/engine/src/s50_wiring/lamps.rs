@@ -1,48 +1,55 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The panel lamps: electrical high fractions of the four observed outputs.
 //! Never read an advancing timer or infer LED colour or optical brightness.
+use crate::s50_wiring::pinout::Pinout;
 use s50_stm32::Mcu;
 
-const TIM2: u32 = 0x4000_0000;
-const TIM8: u32 = 0x4001_3400;
-const PB: u32 = 0x4001_0c00;
-const PC: u32 = 0x4001_1000;
 const APB2: u32 = 0x4002_1018;
 const APB1: u32 = APB2 + 4;
 
-pub(crate) fn high_pct(m: &Mcu) -> [Option<f64>; 4] {
+pub(crate) fn high_pct(m: &Mcu, pinout: &Pinout) -> [Option<f64>; 4] {
     let apb2 = m.periph_peek(APB2).unwrap_or_default();
     let apb1 = m.periph_peek(APB1).unwrap_or_default();
-    // Slot order. Timer channels are zero-based in tim_chan_pin.
-    [(0x1a, 2), (0x13, 1), (0x27, 1), (0x1b, 3)].map(|(pin, ch)| {
-        let (port, gpio_clock, timer, number, enabled) = if pin == 0x27 {
-            (PC, 1 << 4, TIM8, 8, apb2 & (1 << 13) != 0)
-        } else {
-            (PB, 1 << 3, TIM2, 2, apb1 & 1 != 0)
-        };
-        if apb2 & gpio_clock == 0 || (pin == 0x13 && !matches!(m.sys().p.afio_swj_cfg(), 2 | 4)) {
+    pinout.lamps.map(|(at, out)| {
+        // TIM8 is the advanced timer of APB2; the others are on APB1.
+        let advanced = out.timer == 8;
+        let enabled = if advanced { apb2 & (1 << 13) != 0 } else { apb1 & (1 << (out.timer - 2)) != 0 };
+        // PB3 is a JTAG pin until the debug port is remapped.
+        let jtag = (at.port, at.pin) == (1, 3);
+        if apb2 & (1 << (2 + at.port)) == 0 || (jtag && !matches!(m.sys().p.afio_swj_cfg(), 2 | 4)) {
             return None;
         }
-        let bit = pin as u32 & 15;
-        let config = (m.periph_peek(port + 4 * (bit / 8))? >> (4 * (bit % 8))) & 15;
+        let bit = at.pin;
+        let config = (m.periph_peek(at.register(4 * (bit / 8)))? >> (4 * (bit % 8))) & 15;
         if config & 3 == 0 {
             return None; // input
         }
         if config >> 2 == 0 {
-            // Includes the loader's PB10 blink and a forced GPIO state.
-            return Some(if m.periph_peek(port + 12)? & (1 << bit) != 0 {
+            // Includes the loader's blink and a forced GPIO state.
+            return Some(if m.periph_peek(at.register(0x0c))? & (1 << bit) != 0 {
                 100.
             } else {
                 0.
             });
         }
-        if config >> 2 != 2 || !enabled || m.tim_chan_pin(number, ch) != pin {
+        let channel = out.channel - 1;
+        if config >> 2 != 2 || !enabled || m.tim_chan_pin(out.timer, channel as u8) != (at.port << 4 | at.pin) as i32 {
             return None;
         }
-        if timer == TIM8 && m.periph_peek(TIM8 + 0x44)? & (1 << 15) == 0 {
+        if advanced && m.periph_peek(out.base + 0x44)? & (1 << 15) == 0 {
             return None; // main output gate
         }
-        pwm(m, timer, u32::from(ch))
+        pwm(m, out.base, channel)
+    })
+}
+
+/// The compare fraction of the first lamp's timer output, whatever its pin does.
+pub(crate) fn first_compare_pct(m: &Mcu, pinout: &Pinout) -> Option<f64> {
+    let out = pinout.lamps[0].1;
+    let arr = m.periph_peek(out.base + 0x2c).unwrap_or(0);
+    (arr > 0).then(|| {
+        let ccr = m.periph_peek(out.base + 0x30 + 4 * out.channel).unwrap_or(0);
+        (f64::from(ccr) / (f64::from(arr) + 1.0) * 100.0).clamp(0.0, 100.0)
     })
 }
 
@@ -80,8 +87,14 @@ fn pwm(m: &Mcu, base: u32, ch: u32) -> Option<f64> {
 mod tests {
     use super::*;
 
+    const TIM2: u32 = 0x4000_0000;
+    const TIM8: u32 = 0x4001_3400;
+    const PB: u32 = 0x4001_0c00;
+    const PC: u32 = 0x4001_1000;
+
     #[test]
     fn panel_observation_respects_mux_polarity_and_output_gates() {
+        let pinout = Pinout::resolve(crate::robot::s50()).unwrap();
         let mut m = Mcu::default();
         m.init();
         let set = |a, v| m.periph_write(a, 4, v);
@@ -107,18 +120,18 @@ mod tests {
         let counts = || [TIM2, TIM8].map(|t| m.periph_peek(t + 0x24));
         let before = counts();
         for _ in 0..50 {
-            assert_eq!(high_pct(&m), want);
+            assert_eq!(high_pct(&m, &pinout), want);
         }
         assert_eq!(counts(), before);
         set(TIM8 + 0x44, 0);
         set(TIM2 + 0x20, 0x0130);
-        assert_eq!(high_pct(&m), [Some(50.), Some(75.), None, None]);
+        assert_eq!(high_pct(&m, &pinout), [Some(50.), Some(75.), None, None]);
         set(0x4001_0004, (2 << 24) | (1 << 8));
-        assert_eq!(high_pct(&m), [None, Some(75.), None, None]);
+        assert_eq!(high_pct(&m, &pinout), [None, Some(75.), None, None]);
         set(0x4001_0004, 3 << 8);
         set(TIM2 + 0x1c, 0x4040);
-        assert_eq!(high_pct(&m), [Some(0.), None, None, None]);
+        assert_eq!(high_pct(&m, &pinout), [Some(0.), None, None, None]);
         set(TIM2, 0);
-        assert_eq!(high_pct(&m), [None; 4]);
+        assert_eq!(high_pct(&m, &pinout), [None; 4]);
     }
 }

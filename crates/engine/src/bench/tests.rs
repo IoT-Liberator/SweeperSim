@@ -96,7 +96,7 @@ fn pin_events(bench: &Bench, channel: u64) -> Vec<[u64; 4]> {
 fn panel_keys_trace_as_a_mask_of_the_pressed_keys() {
     let mut bench = bench();
     bench.ready = Some(1);
-    crate::s50_wiring::switches::idle_keys(&bench.mcu);
+    crate::s50_wiring::switches::idle_keys(&bench.mcu, &bench.pinout);
     bench.ticks = 10;
     bench.watch_pins();
     assert!(pin_events(&bench, 8).is_empty(), "idle keys are not pressed");
@@ -110,11 +110,11 @@ fn panel_keys_trace_as_a_mask_of_the_pressed_keys() {
     bench.watch_pins();
     bench.ticks = 20 + 250 * PER_MS;
     let due = bench.button.advance(bench.ticks);
-    crate::s50_wiring::switches::apply(&bench.mcu, &bench.robot, due);
+    crate::s50_wiring::switches::apply(&bench.mcu, &bench.pinout, &bench.robot, due);
     bench.watch_pins();
     bench.ticks += 2 * PER_MS;
     let due = bench.button.advance(bench.ticks);
-    crate::s50_wiring::switches::apply(&bench.mcu, &bench.robot, due);
+    crate::s50_wiring::switches::apply(&bench.mcu, &bench.pinout, &bench.robot, due);
     bench.watch_pins();
     assert_eq!(
         pin_events(&bench, 8),

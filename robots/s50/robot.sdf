@@ -18,6 +18,54 @@
       <sim:processor name="ap" chip="Allwinner R16" role="navigation"/> <!-- Linux -->
       <sim:processor name="mcu" chip="STM32F103" role="motion"/>
     </sim:processors>
+    <!-- Where each signal of the board meets the motor MCU [analysis]. On a
+         direction output, active is the level that runs the motor forward.
+         The charger, the dock receivers, the switches and the wall sensor
+         name their pins where they are described. -->
+    <sim:wires>
+      <sim:wire signal="encoder_left">mcu:PE9</sim:wire>
+      <sim:wire signal="encoder_right">mcu:PE11</sim:wire>
+      <sim:wire signal="wheel_left_pwm">mcu:TIM3_CH4</sim:wire>
+      <sim:wire signal="wheel_right_pwm">mcu:TIM3_CH3</sim:wire>
+      <sim:wire signal="wheel_left_direction" active="high">mcu:PE7</sim:wire>
+      <sim:wire signal="wheel_right_direction" active="low">mcu:PE4</sim:wire>
+      <sim:wire signal="motor_power">mcu:PA11</sim:wire>
+      <sim:wire signal="fan_power">mcu:PE2</sim:wire>
+      <sim:wire signal="fan_pwm">mcu:TIM5_CH2</sim:wire>
+      <sim:wire signal="main_brush_pwm">mcu:TIM4_CH2</sim:wire>
+      <sim:wire signal="side_brush_pwm">mcu:TIM4_CH3</sim:wire>
+      <sim:wire signal="main_brush_direction" active="low">mcu:PA8</sim:wire>
+      <sim:wire signal="side_brush_direction" active="low">mcu:PC12</sim:wire>
+      <sim:wire signal="fan_tach">mcu:PC9</sim:wire>
+      <sim:wire signal="wheel_left_current">mcu:PC1</sim:wire>
+      <sim:wire signal="wheel_right_current">mcu:PC2</sim:wire>
+      <sim:wire signal="fan_current">mcu:PC0</sim:wire>
+      <sim:wire signal="main_brush_current">mcu:PC3</sim:wire>
+      <sim:wire signal="side_brush_current">mcu:PA3</sim:wire>
+      <sim:wire signal="pack_voltage">mcu:PA6</sim:wire>
+      <sim:wire signal="pack_current">mcu:PA5</sim:wire>
+      <sim:wire signal="pack_temperature">mcu:PA2</sim:wire>
+      <sim:wire signal="cliff_left_front">mcu:PC5</sim:wire>
+      <sim:wire signal="cliff_right_front">mcu:PA4</sim:wire>
+      <sim:wire signal="cliff_left_side">mcu:PC4</sim:wire>
+      <sim:wire signal="cliff_right_side">mcu:PA7</sim:wire>
+      <sim:wire signal="floor_emitter">mcu:PD15/TIM4_CH4</sim:wire>
+      <sim:wire signal="bumper_left">mcu:PD8</sim:wire>
+      <sim:wire signal="bumper_right">mcu:PD10</sim:wire>
+      <sim:wire signal="board_revision_0">mcu:PC10</sim:wire>
+      <sim:wire signal="board_revision_1">mcu:PC11</sim:wire>
+      <sim:wire signal="key_start">mcu:PD7</sim:wire>
+      <sim:wire signal="key_home">mcu:PB4</sim:wire>
+      <sim:wire signal="key_spot">mcu:PE14</sim:wire>
+      <sim:wire signal="lamp_0">mcu:PB10/TIM2_CH3</sim:wire>
+      <sim:wire signal="lamp_1">mcu:PB3/TIM2_CH2</sim:wire>
+      <sim:wire signal="lamp_2">mcu:PC7/TIM8_CH2</sim:wire>
+      <sim:wire signal="lamp_3">mcu:PB11/TIM2_CH4</sim:wire>
+      <sim:wire signal="imu_ready">mcu:PA15</sim:wire>
+      <sim:wire signal="application_idle">mcu:PA12</sim:wire>
+      <sim:wire signal="application_link">mcu:USART2</sim:wire>
+      <sim:wire signal="service_console">mcu:USART1</sim:wire>
+    </sim:wires>
     <self_collide>false</self_collide>
     <link name="chassis">
       <!-- Chassis without wheels, bumper, turret cap and front caster. Total robot mass 3.5 kg [official, measured by weighing], including wheels and bumper. Centre of mass of the whole robot [x, y, z]: 0.02 0 0.045 [estimate: ahead of the axle, the robot rests on the front caster]. The chassis mass, centre and inertia are derived so that the assembly reproduces them: the other parts are subtracted from the whole-robot values, each with its own inertia and the parallel-axis term about the common centre of mass. Products of inertia are neglected. -->
@@ -879,9 +927,6 @@
         <!-- GPIO pairs are port (A=0), pin. Multiplexer levels below are
              in selector_0, selector_1 order. The switched sense circuit is
              inferred. Charger interface matches TI bq24773 (10 mΩ assumed). -->
-        <sim:temperature_pin>0 2</sim:temperature_pin>
-        <sim:current_pin>0 5</sim:current_pin>
-        <sim:voltage_pin>0 6</sim:voltage_pin>
         <sim:contact_pin>4 3</sim:contact_pin>
         <sim:supply_gate>4 12</sim:supply_gate>
         <sim:mux_pin>0 0</sim:mux_pin>

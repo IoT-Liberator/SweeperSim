@@ -61,8 +61,8 @@ fn snapshot(
     out.push_str("],\"peripherals\":[");
     let mut first = true;
     for (port, offsets) in [
-        (0x4001_3800, &[0, 8, 12, 16, 20][..]),
-        (0x4000_4400, &[0, 8, 12, 16, 20][..]),
+        (bench.pinout.service_console.base, &[0, 8, 12, 16, 20][..]),
+        (bench.pinout.application_link.base, &[0, 8, 12, 16, 20][..]),
         (0x4000_3800, &[8, 0, 4][..]),
     ] {
         for &offset in offsets {
@@ -77,26 +77,15 @@ fn snapshot(
             }
         }
     }
-    // TIM2 CH3 LED PWM: non-consuming peek of CCR3 (0x3C) and ARR (0x2C).
-    // TIM2 base = 0x4000_0000. Only valid when board is loaded; no pin attribution.
-    let led_pwm_pct: Option<f64> = if loaded {
-        let arr = bench.mcu.periph_peek(0x4000_002c).unwrap_or(0);
-        let ccr3 = bench.mcu.periph_peek(0x4000_003c).unwrap_or(0);
-        if arr > 0 {
-            Some((f64::from(ccr3) / f64::from(arr + 1) * 100.0).clamp(0.0, 100.0))
-        } else {
-            None
-        }
-    } else {
-        None
-    };
+    // The first lamp's compare value. Only valid when the board is loaded.
+    let led_pwm_pct = loaded.then(|| crate::s50_wiring::lamps::first_compare_pct(&bench.mcu, &bench.pinout)).flatten();
     write!(out, "],\"vtor\":{vtor},\"hclk\":{hclk},\"ready\":{},\"version\":{},\"replies\":{},\"dataBytes\":{data},\"edges\":{},",
         bench.ready.is_some(), bench.version, bench.replies, bench.edges).unwrap();
     match led_pwm_pct {
         Some(pct) => write!(out, "\"ledPwmPct\":{pct:.1},").unwrap(),
         None => out.push_str("\"ledPwmPct\":null,"),
     }
-    let panel = if loaded { crate::s50_wiring::lamps::high_pct(&bench.mcu) } else { [None; 4] };
+    let panel = if loaded { crate::s50_wiring::lamps::high_pct(&bench.mcu, &bench.pinout) } else { [None; 4] };
     out.push_str("\"panelHighPct\":[");
     for (i, pct) in panel.into_iter().enumerate() {
         if i > 0 { out.push(','); }
@@ -341,7 +330,7 @@ pub(crate) fn serve_stream(
     };
     let (mut bench, mut halted) = match boot {
         Ok(bench) => (bench, None),
-        Err(e) => (Bench::for_robot(robot), Some(e)),
+        Err(e) => (Bench::for_robot(robot).map_err(io::Error::other)?, Some(e)),
     };
     bench.standalone_bench = true;
     let loaded = halted.is_none();
@@ -370,7 +359,7 @@ pub(crate) fn serve_stream(
                 Some(Command::Drive(v, w)) if !opts.external => bench.drive(v, w),
                 Some(Command::Rx(bytes)) if opts.external => bench.enqueue(bench.ticks,bytes),
                 Some(Command::ServiceRx(bytes)) => {
-                    command_error = bench.service.enqueue(&bench.mcu, bench.ticks, bytes).err();
+                    command_error = bench.service.enqueue(&bench.mcu, bench.pinout.service_console, bench.ticks, bytes).err();
                 }
                 Some(Command::Lidar(w,h,cell,at,grid,edge,ground)) => {
                     // The scene's placement is where the chassis stands now,
