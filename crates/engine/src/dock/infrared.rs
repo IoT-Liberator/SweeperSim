@@ -34,6 +34,11 @@ impl Infrared {
         ir
     }
 
+    /// The present level of the left, top and right output; high is idle.
+    pub fn levels(&self) -> [bool; 3] {
+        self.high
+    }
+
     pub fn active(&self) -> bool {
         self.timing.is_some()
     }

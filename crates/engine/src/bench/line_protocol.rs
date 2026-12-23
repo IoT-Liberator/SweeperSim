@@ -96,7 +96,7 @@ fn snapshot(
         Some(pct) => write!(out, "\"ledPwmPct\":{pct:.1},").unwrap(),
         None => out.push_str("\"ledPwmPct\":null,"),
     }
-    let panel = if loaded { crate::sensors::panel_leds::high_pct(&bench.mcu) } else { [None; 4] };
+    let panel = if loaded { crate::s50_wiring::lamps::high_pct(&bench.mcu) } else { [None; 4] };
     out.push_str("\"panelHighPct\":[");
     for (i, pct) in panel.into_iter().enumerate() {
         if i > 0 { out.push(','); }
@@ -387,9 +387,9 @@ pub(crate) fn serve_stream(
                         command_error = Some("robot has no bin switch".into());
                     }
                 }
-                Some(Command::LdsBumper(ms)) => bench.button.press(&bench.mcu, bench.ticks, ms),
-                Some(Command::Button(ms)) => bench.button.press_key(&bench.mcu, 0, bench.ticks, ms),
-                Some(Command::Key(idx, ms)) => bench.button.press_key(&bench.mcu, idx, bench.ticks, ms),
+                Some(Command::LdsBumper(ms)) => bench.press_cap(ms),
+                Some(Command::Button(ms)) => bench.press_key(0, ms),
+                Some(Command::Key(idx, ms)) => bench.press_key(idx, ms),
                 Some(Command::Version) if !opts.external => bench.queue_version(bench.ticks),
                 Some(Command::TimedStep(step)) if opts.external => {
                     if let Some(end) = bench.ticks.checked_add(step.ticks) {

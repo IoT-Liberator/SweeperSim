@@ -43,21 +43,21 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     b.ticks += 1;
     b.advance_motion(true);
     assert_eq!(pins(&b), [true, true, false, true]);
-    b.button.press(&b.mcu, b.ticks, 1);
+    b.press_cap(1);
     b.mcu.init();
     b.restart_motion();
     assert_eq!(pins(&b), [true, true, false, true]);
     assert_eq!(b.deadline(3 * PER_MS), b.ticks); // physical snapshot is due immediately
-    b.button.advance(&b.mcu, at + 1 + PER_MS);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.robot, b.button.advance(at + 1 + PER_MS));
     assert!(!b.button.pressed && b.button.cap());
     assert!(!b.mcu.gpio_read_input(3, 0));
-    b.button.compression(&b.mcu, false);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.robot, [b.button.compression(false)]);
     assert!(b.mcu.gpio_read_input(3, 0));
-    b.button.press(&b.mcu, b.ticks, 1);
-    b.button.compression(&b.mcu, true);
-    b.button.compression(&b.mcu, false);
+    b.press_cap(1);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.robot, [b.button.compression(true)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.robot, [b.button.compression(false)]);
     assert!(!b.mcu.gpio_read_input(3, 0));
-    b.button.advance(&b.mcu, b.ticks + PER_MS);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.robot, b.button.advance(b.ticks + PER_MS));
     assert!(b.mcu.gpio_read_input(3, 0));
 }
 
@@ -86,14 +86,14 @@ fn real_mcu_switches_and_protection() {
     for ms in 0..opts.end / PER_MS {
         let rig = |req| assert!(matches!(b.physics.as_ref().unwrap().send(req), Reply::Ok));
         match ms {
-            4000 => b.button.press(&b.mcu, b.ticks, 5), // shorter than debounce
+            4000 => b.press_cap(5), // shorter than debounce
             4200 => b.set_bin_removed(true),
             4250 => b.set_bin_removed(false),
             5000 => rig(Request::Lift([true, false])),
             6000 | 8000 | 13400 => rig(Request::Lift([false; 2])),
             7000 => rig(Request::Lift([false, true])),
             9000 => rig(Request::PressCap(true)),
-            9200 => b.button.press(&b.mcu, b.ticks, 300),
+            9200 => b.press_cap(300),
             9400 => rig(Request::PressCap(false)),
             10000 => b.set_bin_removed(true),
             10800 => b.set_bin_removed(false),

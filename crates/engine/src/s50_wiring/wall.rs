@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The wall-follow receiver on its analog pin.
 
-use super::*;
+use crate::robot;
+use s50_stm32::Mcu;
 
 /// A single analog switch serves the wall receiver and the battery board.
 /// Changes to physical sources update its table. GPIO writes select the
 /// live cell directly, including writes between two CPU batch boundaries.
 pub struct Wall {
-    pub(super) response: Option<robot::WallResponse>,
-    pub(super) code: Option<u16>,
-    pub(super) dirty: bool,
+    pub(crate) response: Option<robot::WallResponse>,
+    pub(crate) code: Option<u16>,
+    pub(crate) dirty: bool,
 }
 
 impl Default for Wall {

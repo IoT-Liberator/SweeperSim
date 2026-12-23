@@ -54,7 +54,7 @@
 //! passed to plugins. Sensors are from the end of the previous interval; both
 //! plugins see the identical measurement batch.
 
-pub(crate) mod board;
+pub(crate) mod io_board;
 pub(crate) mod codec;
 pub(crate) mod link;
 pub mod processor_nodes;
@@ -476,7 +476,7 @@ pub(crate) mod native {
         controllers: Controllers,
         physics: PhysicsHandle,
         /// Present when a library asked for the board I/O extension.
-        board: Option<crate::sil::board::SilBoard>,
+        board: Option<crate::sil::io_board::IoBoard>,
         link: Option<Link>,
         tape: Option<Tape>,
         strict: bool,
@@ -603,7 +603,7 @@ pub(crate) mod native {
         ) -> Result<Self, String> {
             let (physics, initial, station) = open_world(robot, scene, recorder.is_some())?;
             let board = controllers.extended().then(|| {
-                let mut board = crate::sil::board::SilBoard::new(robot.clone(), station.as_ref(), soc);
+                let mut board = crate::sil::io_board::IoBoard::new(robot.clone(), station.as_ref(), soc);
                 board.queue(&initial);
                 board.advance(0);
                 board

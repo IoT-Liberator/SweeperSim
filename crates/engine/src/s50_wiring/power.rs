@@ -10,7 +10,7 @@ use crate::{
 };
 use roxmltree::Node;
 use s50_stm32::{
-    ext_devices::{bq24773::Charger, ExtDevice, I2cDeviceEntry},
+    ext_devices::{bq24773::Charger, I2cDeviceEntry},
     peripherals::rtc::BackupDomain,
     Mcu,
 };
@@ -116,6 +116,12 @@ fn settle_adc(mcu: &Mcu) {
     mcu.adc_set_rc_tau(4);
 }
 
+/// What the charger's registers allow at `now`.
+pub(crate) fn limits(charger: &Charger, now: u64) -> ChargeLimits {
+    let limits = charger.limits(now);
+    ChargeLimits { charge_a: limits.charge_a, voltage_v: limits.voltage_v, input_a: limits.input_a }
+}
+
 /// The charger chip and the backup domain around the robot's charging side.
 /// The MCU may also set the clock.
 pub(crate) struct Power {
@@ -173,24 +179,9 @@ impl Power {
         self.sample(mcu, now, 0.);
     }
 
-    /// Program the charger's set points through its register interface, as
-    /// the microcontroller does over I²C. 0 A inhibits charging. Writing
-    /// refreshes the charger's watchdog.
-    pub(crate) fn program(&mut self, mcu: &Mcu, now: u64, charge_a: f64) {
-        let current = ((charge_a.clamp(0., 8.128) * 1000.) as u16) & 0x1fc0;
-        let voltage = ((self.charging.battery.cfg.charged_v * 1000.) as u16) & 0x7ff0;
-        let mut charger = self.charger.borrow_mut();
-        charger.rebase(now, mcu.sys().instruction_count());
-        charger.write(mcu.sys(), (), 10);
-        for byte in current.to_le_bytes().into_iter().chain(voltage.to_le_bytes()) {
-            charger.write(mcu.sys(), (), byte);
-        }
-    }
-
     /// Integrate the pack to `now` and put what it shows at the pins.
     pub(crate) fn sample(&mut self, mcu: &Mcu, now: u64, motors_ma: f64) {
-        let limits = self.charger.borrow().limits(now);
-        let limits = ChargeLimits { charge_a: limits.charge_a, voltage_v: limits.voltage_v, input_a: limits.input_a };
+        let limits = limits(&self.charger.borrow(), now);
         let sample = self.charging.sample(now, motors_ma, limits, self.supply_on(mcu));
         let [port, pin] = self.pins.contact;
         mcu.gpio_set_input(port, pin, sample.contact);
@@ -211,6 +202,11 @@ impl Power {
                 mcu.gpio_set_input(port, pin, high);
             }
         }
+    }
+
+    /// The dock receivers' levels as the board sees them.
+    pub(crate) fn receivers(&self, mcu: &Mcu) -> [bool; 3] {
+        self.pins.ir.map(|[port, pin]| mcu.gpio_read_input(port, pin))
     }
 
     /// Rated voltage at the contacts, as the board sees it.

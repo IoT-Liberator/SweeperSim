@@ -39,7 +39,7 @@ fn pilot_divider_is_optional_and_cannot_amplify() {
 
 #[test]
 fn feedback_is_optional_and_uses_the_model() {
-    let mut s;
+    let s;
     assert_eq!(
         parse(include_str!("../../../../../robots/s6-pure/robot.sdf")),
         Ok(None)
@@ -96,10 +96,10 @@ fn dock_supply_obeys_charge_inhibit_current_voltage_and_power() {
         },
     );
     assert!(pins(s)[1] < cc && pins(s)[1] > 0);
-    s = b.sample(0., Some([20., 0.3]), 0., CHARGE);
+    b.sample(0., Some([20., 0.3]), 0., CHARGE);
     assert!((b.input_a - 0.3).abs() < 1e-10);
     let before = b.soc;
-    s = b.sample(1., None, 0., CHARGE);
+    b.sample(1., None, 0., CHARGE);
     assert!(b.soc < before);
 }
 
@@ -130,11 +130,11 @@ fn zero_charge_disconnects_once_and_a_powered_dock_can_recover() {
         assert_eq!(b.terminal_v, 0.);
         assert_eq!(pins(s)[1..], [0, 0]);
     }
-    s = b.sample(60., Some([20., 1.8]), 0., CHARGE);
+    b.sample(60., Some([20., 1.8]), 0., CHARGE);
     assert!(!b.cut && b.soc > 0. && b.terminal_v > b.cfg.cutoff_v);
-    s = b.sample(1., None, 2000., CHARGE);
+    b.sample(1., None, 2000., CHARGE);
     assert!(b.cut && b.soc > 0.); // sag reaches cutoff before exhausted
-    s = b.sample(1., None, 0., CHARGE);
+    b.sample(1., None, 0., CHARGE);
     assert!(b.cut);
 }
 

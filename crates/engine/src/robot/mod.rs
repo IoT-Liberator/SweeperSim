@@ -95,13 +95,6 @@ pub struct Switch {
     pub active_high: bool,
 }
 
-impl Switch {
-    pub fn drive(self, mcu: &s50_stm32::Mcu, asserted: bool) {
-        let [port, pin] = self.pin;
-        mcu.gpio_set_input(port, pin, asserted == self.active_high);
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Switches {
     pub wheel_drop: [Switch; 2],
@@ -109,16 +102,6 @@ pub struct Switches {
     pub bin_out: Switch,
     /// Optional PC11:PC10 input straps, sampled before board-ready.
     pub revision: Option<u8>,
-}
-
-impl Switches {
-    pub fn drive_revision(&self, mcu: &s50_stm32::Mcu) {
-        if let Some(code) = self.revision {
-            mcu.gpio_set_input(2, 10, code & 1 != 0);
-            mcu.gpio_set_input(2, 11, code & 2 != 0);
-        }
-    }
-
 }
 
 /// Effective DC motor and reduction gear, with angular velocity and torque

@@ -4,5 +4,9 @@
 
 pub(crate) mod encoders;
 pub(crate) mod floor;
+pub(crate) mod lamps;
 pub(crate) mod motors;
 pub(crate) mod power;
+pub(crate) mod switches;
+pub(crate) mod view;
+pub mod wall;

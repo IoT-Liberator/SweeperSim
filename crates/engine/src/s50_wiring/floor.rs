@@ -23,6 +23,11 @@ fn lit(mcu: &Mcu) -> bool {
     (tim4(0x24) < tim4(0x40)) ^ (enable & 2 != 0)
 }
 
+/// What stands at the receivers' pins, where anything has been put there.
+pub(crate) fn readings(mcu: &Mcu) -> [Option<u16>; 4] {
+    RECEIVERS.map(|(port, pin)| mcu.sys().p.gpio.borrow().analog_pin_value(port as _, pin as _))
+}
+
 /// Put what the receivers read at their pins. Once per batch of the bench.
 pub(crate) fn update(mcu: &Mcu, floor: &mut Floor, ground: [bool; 4]) {
     let Some(codes) = floor.sample(ground, lit(mcu)) else { return };

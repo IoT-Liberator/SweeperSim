@@ -24,12 +24,10 @@ use crate::{
     sensors::motors,
     s50_wiring,
     physics,
-    robot,
     observe::latest_io,
     Bench,
     tick::PER_MS,
 };
-use s50_stm32::Mcu;
 use sweepersim_s50_serial_link::Tlv7;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -40,12 +38,11 @@ mod wall_tests;
 
 mod duty_trace;
 mod speed_command;
-mod wall;
 mod drive;
 mod interventions;
 mod publish;
 pub(crate) use duty_trace::*;
-pub use wall::*;
+pub use crate::s50_wiring::wall::Wall;
 
 pub struct Motion {
     pub command: [f32; 2],

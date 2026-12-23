@@ -32,8 +32,18 @@ impl Bench {
             }]);
             self.deliver(self.ticks);
         } else {
-            self.button.bin(&self.mcu, removed);
+            crate::s50_wiring::switches::apply(&self.mcu, &self.robot, self.button.bin(removed));
         }
+    }
+
+    pub(crate) fn press_cap(&mut self, ms: u64) {
+        let change = self.button.press(self.ticks, ms);
+        crate::s50_wiring::switches::apply(&self.mcu, &self.robot, change);
+    }
+
+    pub(crate) fn press_key(&mut self, index: usize, ms: u64) {
+        let change = self.button.press_key(index, self.ticks, ms);
+        crate::s50_wiring::switches::apply(&self.mcu, &self.robot, change);
     }
 
     /// A change to the world or a fault. Switches the board owns are set
@@ -42,10 +52,10 @@ impl Bench {
         use crate::physics::disturbances::Disturbance::{Bin, Cap};
         match d {
             Bin { removed } => self.set_bin_removed(removed),
-            Cap { pressed: true } => self.button.press(&self.mcu, self.ticks, u32::MAX.into()),
+            Cap { pressed: true } => self.press_cap(u32::MAX.into()),
             Cap { pressed: false } => {
                 self.button.release_at = Some(self.ticks);
-                self.button.advance(&self.mcu, self.ticks);
+                crate::s50_wiring::switches::apply(&self.mcu, &self.robot, self.button.advance(self.ticks));
             }
             other => {
                 if let Some(phy) = &self.physics {

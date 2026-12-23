@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::robot;
+use s50_stm32::Mcu;
 
 const GPIOD_CRH: u32 = 0x4001_1404;
 const GPIOD_BSRR: u32 = 0x4001_1410;

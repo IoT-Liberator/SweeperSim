@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Electrical high fractions of the four observed S50 panel outputs.
+//! The panel lamps: electrical high fractions of the four observed outputs.
 //! Never read an advancing timer or infer LED colour or optical brightness.
 use s50_stm32::Mcu;
 

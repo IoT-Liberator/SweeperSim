@@ -16,22 +16,6 @@ fn sdf(name: &str) -> String {
 }
 
 #[test]
-fn revision_strap_drives_both_levels_and_leaves_an_unwired_profile_alone() {
-    let mut mcu = s50_stm32::Mcu::default();
-    mcu.init();
-    let tag = "<sim:revision>0</sim:revision>";
-    let levels = || u8::from(mcu.gpio_read_input(2, 10)) | (u8::from(mcu.gpio_read_input(2, 11)) << 1);
-    for code in [3, 0, 1, 2] {
-        let model = BUILT_IN.replace(tag, &format!("<sim:revision>{code}</sim:revision>"));
-        Robot::parse(&model).unwrap().switches.unwrap().drive_revision(&mcu);
-        assert_eq!(levels(), code);
-    }
-    let legacy = Robot::parse(&BUILT_IN.replace(tag, "")).unwrap();
-    legacy.switches.unwrap().drive_revision(&mcu);
-    assert_eq!(levels(), 2);
-}
-
-#[test]
 fn revision_strap_must_fit_the_two_pins() {
     let wrong = BUILT_IN.replace("<sim:revision>0", "<sim:revision>4");
     assert!(Robot::parse(&wrong).is_err());
@@ -239,21 +223,6 @@ fn cleaning_parameters_are_optional_and_reject_invalid_loads() {
 
 #[test]
 fn switch_contacts_follow_the_board_description_and_joint_travel() {
-    let robot = Robot::parse(BUILT_IN).unwrap();
-    let wired = robot.switches.unwrap();
-    let mut mcu = s50_stm32::Mcu::default();
-    mcu.init();
-    for (switch, port, pin, high) in [
-        (wired.wheel_drop[0], 3, 2, true),
-        (wired.wheel_drop[1], 3, 1, true),
-        (wired.cap, 3, 0, false),
-        (wired.bin_out, 2, 13, true),
-    ] {
-        for pressed in [false, true, false] {
-            switch.drive(&mcu, pressed);
-            assert_eq!(mcu.gpio_read_input(port, pin), pressed == high);
-        }
-    }
     let custom = BUILT_IN.replace("PD2", "PB6")
         .replace("PD0\" active=\"low", "PD0\" active=\"high")
         .replace(">-0.012</sim:wheel_drop_switch_trigger>", ">-0.010</sim:wheel_drop_switch_trigger>")

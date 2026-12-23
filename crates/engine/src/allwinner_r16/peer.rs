@@ -444,7 +444,7 @@ fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame,
             rx.advance(bench, opts, ticks)?;
         }
         Command::Button { index, ms } => {
-            bench.button.press_key(&bench.mcu, index, bench.ticks, u64::from(ms));
+            bench.press_key(index, u64::from(ms));
         }
     }
 
@@ -463,7 +463,7 @@ fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame,
     // of TIM2 initialization, so GPIO use in the loader remains visible.
     let panel_pct = (bench.ticks >= bench.next_panel).then(|| {
         bench.next_panel = bench.ticks.saturating_add(100 * crate::tick::PER_MS);
-        crate::sensors::panel_leds::high_pct(&bench.mcu)
+        crate::s50_wiring::lamps::high_pct(&bench.mcu)
     });
     Ok(Frame {
         ticks: bench.ticks,

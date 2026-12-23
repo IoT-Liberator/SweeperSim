@@ -7,18 +7,18 @@ impl Bench {
     /// What stands at the board's pins, for a viewer.
     pub(crate) fn board_signals(&self) -> Vec<(&'static str, &'static str, f64)> {
         let Some(m) = &self.motion else { return Vec::new() };
-        let switched = crate::sensors::board_pins::Switched {
+        let switched = crate::sensors::board_view::Switched {
             bin_removed: self.button.bin_removed,
             cap: self.button.cap(),
             wheel_drop: self.button.lifted,
         };
-        let view = crate::sensors::board_pins::view(
+        let view = crate::s50_wiring::view::view(
             &self.mcu, self.ticks, self.power.as_ref(), m.wall.code, switched,
             m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
         );
-        let led = crate::sensors::panel_leds::high_pct(&self.mcu).map(|p| p.unwrap_or(0.0) / 100.0);
+        let led = crate::s50_wiring::lamps::high_pct(&self.mcu).map(|p| p.unwrap_or(0.0) / 100.0);
         let pulses = self.power.as_ref().map_or([0; 3], |b| b.charging.ir.falls);
-        crate::sensors::board_pins::signals(&view, m.feedback.auxiliary, led, pulses)
+        crate::sensors::board_view::signals(&view, m.feedback.auxiliary, led, pulses)
     }
 
     /// At most one frame per physics boundary. Read the levels already
@@ -32,9 +32,7 @@ impl Bench {
         // The analog source array is passive. Reading an ADC register
         // instead could acknowledge a conversion. Rank order LF RF LB RB.
         let gpio = self.mcu.sys().p.gpio.borrow();
-        let pins = [(2, 5), (0, 4), (2, 4), (0, 7)];
-        let adc = pins.map(|(port, pin)| gpio.analog_pin_value(port, pin));
-        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = adc {
+        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = crate::s50_wiring::floor::readings(&self.mcu) {
             row.cliff_adc = [lf, rf, lb, rb];
             row.flags |= latest_io::CLIFF_ADC;
         }

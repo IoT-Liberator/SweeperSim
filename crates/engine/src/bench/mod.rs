@@ -215,7 +215,7 @@ impl Bench {
             mcu.rustcpu_load(bytes, FLASH); // boot alias shares the main array
         }
         mcu.set_dbg_idcode(0x1001_6414); // synthetic F103 high-density (256 KiB)
-        self.button.restore(mcu);
+        s50_wiring::switches::restore(mcu, &self.button);
         if let Some(level) = self.ap_idle {
             mcu.gpio_set_input(0, 12, level);
         }
@@ -289,11 +289,11 @@ impl Bench {
         } else if let Some(board) = &mut self.power {
             if self.ticks >= board.charging.next_sample() {
                 board.sample(&self.mcu, self.ticks, 0.);
-                closed_loop::Wall::for_robot(&self.robot).update(&self.mcu, Some(board));
+                s50_wiring::wall::Wall::for_robot(&self.robot).update(&self.mcu, Some(board));
             }
         }
         // Apply any physical cap edge before expiring a coincident press.
-        self.button.advance(&self.mcu, self.ticks);
+        s50_wiring::switches::apply(&self.mcu, &self.robot, self.button.advance(self.ticks));
         self.service.inject(&mut self.mcu, self.ticks)?;
         if self.next_rx.is_some_and(|at| self.ticks >= at) {
             let b = self.rx.pop_front().unwrap();
@@ -328,18 +328,8 @@ impl Bench {
     /// the bench drives its pin high.
     pub(crate) fn watch_pins(&mut self) {
         let mcu = &self.mcu;
-        let keys = if self.ready.is_some() {
-            button::KEY_PINS
-                .iter()
-                .enumerate()
-                .fold(0u8, |m, (i, &(port, pin))| m | u8::from(!mcu.gpio_read_input(port, pin)) << i)
-        } else {
-            0
-        };
-        let bumpers = [8, 10]
-            .iter()
-            .enumerate()
-            .fold(0u8, |m, (i, &pin)| m | u8::from(mcu.gpio_read_input(3, pin)) << i);
+        let keys = if self.ready.is_some() { s50_wiring::switches::pressed_keys(mcu) } else { 0 };
+        let bumpers = s50_wiring::switches::bumpers(mcu);
         if let (Some(rec), Some(m)) = (&mut self.recording, &self.motion) {
             // Use applied levels only, including encoder transitions between
             // two physics boundaries. Several edges can share the same tick.
@@ -391,7 +381,7 @@ impl Bench {
             }
             if self.console.ends_with(READY) && self.ready.is_none() {
                 self.ready = Some(self.ticks);
-        button::Button::idle_keys(&self.mcu);
+        s50_wiring::switches::idle_keys(&self.mcu);
                 if !opts.live {
                     println!(
                         "VTOR={:#010x} HCLK={} Hz",
@@ -482,7 +472,7 @@ impl Bench {
 
     pub(crate) fn processor_ready(&mut self, opts: &Options) {
         self.ready = Some(self.ticks);
-        button::Button::idle_keys(&self.mcu);
+        s50_wiring::switches::idle_keys(&self.mcu);
         if opts.imu { self.next_sample = Some(self.ticks + 6 * tick::PER_MS); }
     }
 

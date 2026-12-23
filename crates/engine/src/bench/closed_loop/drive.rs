@@ -8,7 +8,7 @@ impl Bench {
         if self.motion.is_none() {
             if self.power.is_none() { self.connect_power(); }
             s50_wiring::encoders::init(&self.mcu);
-            self.button.restore(&self.mcu);
+            s50_wiring::switches::restore(&self.mcu, &self.button);
             if self.physics.is_none() {
                 self.physics = Some(physics::PhysicsHandle::with_robot(self.robot.clone(), self.standalone_bench));
             }
@@ -145,20 +145,20 @@ impl Bench {
                     }
                 }
                 physics::Signal::Drop { side, lifted } => {
-                    self.button.wheel(&self.mcu, side, lifted);
+                    s50_wiring::switches::apply(&self.mcu, &self.robot, self.button.wheel(side, lifted));
                     m.inputs.changes.push((now, format!("wheel {side} lifted {lifted}")));
                 }
                 physics::Signal::Cap { pressed } => {
-                    self.button.compression(&self.mcu, pressed);
+                    s50_wiring::switches::apply(&self.mcu, &self.robot, [self.button.compression(pressed)]);
                     m.inputs.changes.push((now, format!("cap compressed {pressed}")));
                 }
                 physics::Signal::Bin { removed } => {
-                    self.button.bin(&self.mcu, removed);
+                    s50_wiring::switches::apply(&self.mcu, &self.robot, self.button.bin(removed));
                     m.inputs.changes.push((now, format!("bin removed {removed}")));
                 }
                 physics::Signal::Bumper { side, closed } => {
                     m.inputs.set_bumper(side, closed);
-                    self.mcu.gpio_set_input(3, [8, 10][side], closed);
+                    s50_wiring::switches::set_bumper(&self.mcu, side, closed);
                 }
                 physics::Signal::Floor { sensor, missing } => {
                     m.inputs.set_cliff(sensor, missing);
