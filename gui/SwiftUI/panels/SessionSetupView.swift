@@ -8,7 +8,10 @@ import UniformTypeIdentifiers
 /// Nothing changes until "Start session".
 struct SessionSetupSheet: View {
   let ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  /// Not observed: a run publishes many times a second, and a redraw each time
+  /// would disturb an open menu.
+  let run: LinuxRun
+  @State private var running: Bool
   @ObservedObject var scenes: SceneLibrary
   @Environment(\.dismiss) private var dismiss
   @State private var draft: SessionSetup
@@ -58,6 +61,7 @@ struct SessionSetupSheet: View {
     self.run = run
     self.scenes = scenes
     _draft = State(initialValue: run.setup)
+    _running = State(initialValue: run.running)
   }
 
   private var chosenScene: URL? { scene ?? scenes.current }
@@ -109,7 +113,7 @@ struct SessionSetupSheet: View {
       .formStyle(.grouped)
       Divider()
       HStack(spacing: 12) {
-        Text(refusal ?? (run.running ? L.goesOn : ""))
+        Text(refusal ?? (running ? L.goesOn : ""))
           .font(.caption).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -124,6 +128,7 @@ struct SessionSetupSheet: View {
       .padding(.horizontal, 20).padding(.vertical, 14)
     }
     .frame(width: 700, height: 660)
+    .onReceive(run.$running.removeDuplicates()) { running = $0 }
   }
 
   @ViewBuilder private var processors: some View {
