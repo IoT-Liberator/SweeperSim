@@ -144,10 +144,10 @@ struct SessionSetupSheet: View {
     let title =
       switch slot {
       case .mcuLibrary: L.settingsMcuLibrary
-      case .navigationLibrary: L.settingsNavLibrary
-      case .mcuImage: L.settingsFlash
+      case .navigationLibrary: L.settingsLinuxLibrary
+      case .mcuImage: L.settingsMcuFlash
       case .bootDirectory: L.settingsBootDirectory
-      case .linuxImage: L.settingsFlash
+      case .linuxImage: L.settingsLinuxFlash
       case .kernel: L.settingsKernel
       }
     let library = slot == .mcuLibrary || slot == .navigationLibrary

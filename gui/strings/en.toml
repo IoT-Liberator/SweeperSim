@@ -572,11 +572,9 @@ not_simulated = "Not simulated (MCU bench)"
 library_board = "Connect the libraries through the emulated board"
 library_board_note = "Off: the libraries use the SIL interface. On: each takes its processor's place on the emulated board."
 mcu_library = "MCU library"
-nav_library = "Navigation library"
-kernel = "Kernel (optional)"
+kernel = "Linux kernel (optional)"
 kernel_default = "From the boot directory"
-flash = "Flash image"
-boot_directory = "Boot directory"
+boot_directory = "Linux boot directory"
 none_selected = "None selected"
 bundled = { args = { name = "str" }, text = "Built in: {name}" }
 bundled_example = { args = { name = "str" }, text = "Built-in example: {name}" }
@@ -587,6 +585,9 @@ new_recording = "New recording (optional)"
 record_hint = "Choose a new file, or leave it empty. Recordings are never overwritten."
 record_power = "Record electrical channels"
 processor = { args = { slot = "str" }, text = "Processor {slot}", comment = "A processor nobody has identified" }
+mcu_flash = "MCU flash image"
+linux_flash = "Linux flash image"
+linux_library = "Linux library"
 
 [settings.paths]
 title = "Saved board paths"
@@ -604,7 +605,7 @@ removed = "Saved paths removed."
 no_scene = "No scene is configured. Choose a scene file with Open Scene…."
 no_flash = "Choose an MCU flash image."
 no_mcu_library = "Choose an MCU library."
-no_nav_library = "Choose a navigation library."
+no_nav_library = "Choose a Linux library."
 no_boot = "Choose a boot directory."
 new_recording = "Choose a new recording file."
 power_needs_record = "Electrical channels need an emulated run and a recording."
@@ -634,7 +635,7 @@ view_grid = { args = { file = "str" }, text = "{file} was made for another grid;
 view_triangle = { args = { file = "str" }, text = "{file} has an incomplete triangle; the grid is drawn instead." }
 view_unreadable = { args = { file = "str", detail = "str" }, text = "{file} cannot be read ({detail}); the grid is drawn instead." }
 catalog_format = "The engine lists its robots in another format."
-no_linux_image = "Choose a flash image."
+no_linux_image = "Choose a Linux flash image."
 flash_too_large = { args = { size = "int" }, text = "The image is larger than the MCU flash ({size} KiB)." }
 library_path = "The native library path is invalid."
 scene_unreadable = { args = { file = "str" }, text = "The scene {file} cannot be read." }

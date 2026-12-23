@@ -223,7 +223,7 @@ extension SessionChecks {
     let single = scratch.appendingPathComponent("single.sdf")
     try k10.write(to: single, atomically: true, encoding: .utf8)
     var one = SessionSetup(robot: .resolve(single.path), bundled: full)
-    precondition(one.refusal(full) == "Choose a navigation library.", one.refusal(full) ?? "starts")
+    precondition(one.refusal(full) == L.errorNoNavLibrary, one.refusal(full) ?? "starts")
     one[chosen: .navigationLibrary] = ap
     let single_job = try plugins(one, full)
     precondition(single_job.0 == nil && single_job.1 == ap.path)
