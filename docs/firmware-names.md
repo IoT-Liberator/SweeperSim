@@ -55,7 +55,6 @@ Codes are 12-bit converter codes, 0 to 4095. `sweepersim_read` gives the unit sh
 | `body.radius` | m | outline with the bumper released |
 | `body.x` | m | the outline's centre ahead of the axle |
 | `lidar.{x,y}` | m | turret axis in the body frame |
-| `lidar.yaw` | rad | zero direction of a ray's angle in the body frame |
 | `lidar.lens_offset` | m | from the turret axis to the lens; used as in the header's formula |
 | `lidar.lens_angle` | rad | used as in the header's formula |
 | `lidar.range_min` | m | what lies nearer gives `metres` 0 |

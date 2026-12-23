@@ -4,6 +4,7 @@
 
 use super::native::Library;
 use super::names::{self, Sink, Source};
+use super::recording::Tape;
 use crate::robot::{Robot, Role};
 use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
@@ -122,55 +123,16 @@ pub(crate) struct Wire<'a> {
     pub room: usize,
 }
 
-/// One library running as one processor.
-pub(crate) struct Firmware {
-    processor: String,
-    inputs: Vec<names::Input>,
-    pub(crate) outputs: Vec<names::Output>,
-    table: c::Firmware,
-    state: *mut c_void,
-    told: Box<Told>,
-    values: Vec<f64>,
-    /// The outputs as the firmware left them: they hold until it changes them.
-    pub(crate) held: Vec<f64>,
-    /// A fault holds the processor: it is not called and drives nothing.
-    pub(crate) halted: bool,
-    changes: Vec<c::Change>,
-    ports: Ports,
-    role: Role,
-    keep: Option<PathBuf>,
-    // Declared last: unloaded before its file is removed.
+/// A library of the firmware interface, loaded from a copy of its own.
+pub(crate) struct Loaded {
+    pub(crate) table: c::Firmware,
+    // Declared in this order: unloaded before its file is removed.
     _library: Library,
     _copy: PrivateCopy,
 }
 
-// SAFETY: created, stepped and stopped by the one thread that owns the engine at
-// a time; the interface promises serial calls, not a fixed thread.
-unsafe impl Send for Firmware {}
-
-/// The sentence in an error buffer.
-fn sentence(error: &[u8; c::ERROR_BYTES]) -> String {
-    let end = error.iter().position(|&b| b == 0).unwrap_or(error.len());
-    String::from_utf8_lossy(&error[..end]).into_owned()
-}
-
-/// A string of the library's; `None` for a null pointer.
-///
-/// # Safety
-/// `text` is null or ends in a zero byte.
-unsafe fn read(text: *const c_char) -> Option<String> {
-    (!text.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy().into_owned())
-}
-
-/// Whether the library at `path` speaks the firmware interface.
-pub(crate) fn exported(path: &Path) -> bool {
-    Library::open(path).is_ok_and(|library| library.symbol(EXPORT).is_ok())
-}
-
-impl Firmware {
-    /// Loads a private copy of `path`, checks that it is for this robot and
-    /// processor, and powers it up. `keep` receives the flash at the end.
-    pub(crate) fn start(path: &Path, seat: &Seat, keep_in: Option<PathBuf>) -> Result<Self, String> {
+impl Loaded {
+    pub(crate) fn open(path: &Path) -> Result<Self, String> {
         let file = path.display();
         let copy = PrivateCopy::of(path)?;
         let library = Library::open(&copy.0).map_err(|why| {
@@ -201,6 +163,60 @@ impl Firmware {
             }
             table.read()
         };
+        Ok(Self { table, _library: library, _copy: copy })
+    }
+}
+
+/// One library running as one processor.
+pub(crate) struct Firmware {
+    processor: String,
+    inputs: Vec<names::Input>,
+    pub(crate) outputs: Vec<names::Output>,
+    state: *mut c_void,
+    told: Box<Told>,
+    values: Vec<f64>,
+    /// The outputs as the firmware left them: they hold until it changes them.
+    pub(crate) held: Vec<f64>,
+    /// A fault holds the processor: it is not called and drives nothing.
+    pub(crate) halted: bool,
+    changes: Vec<c::Change>,
+    ports: Ports,
+    role: Role,
+    keep: Option<PathBuf>,
+    // Declared last: stop runs before the library goes.
+    library: Loaded,
+}
+
+// SAFETY: created, stepped and stopped by the one thread that owns the engine at
+// a time; the interface promises serial calls, not a fixed thread.
+unsafe impl Send for Firmware {}
+
+/// The sentence in an error buffer.
+fn sentence(error: &[u8; c::ERROR_BYTES]) -> String {
+    let end = error.iter().position(|&b| b == 0).unwrap_or(error.len());
+    String::from_utf8_lossy(&error[..end]).into_owned()
+}
+
+/// A string of the library's; `None` for a null pointer.
+///
+/// # Safety
+/// `text` is null or ends in a zero byte.
+unsafe fn read(text: *const c_char) -> Option<String> {
+    (!text.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy().into_owned())
+}
+
+/// Whether the library at `path` speaks the firmware interface.
+pub(crate) fn exported(path: &Path) -> bool {
+    Library::open(path).is_ok_and(|library| library.symbol(EXPORT).is_ok())
+}
+
+impl Firmware {
+    /// Loads a private copy of `path`, checks that it is for this robot and
+    /// processor, and powers it up. `keep` receives the flash at the end.
+    pub(crate) fn start(path: &Path, seat: &Seat, keep_in: Option<PathBuf>) -> Result<Self, String> {
+        let file = path.display();
+        let loaded = Loaded::open(path)?;
+        let table = loaded.table;
         // SAFETY: the strings of the table live while the library is loaded.
         let (name, boards, processors) = unsafe { (read(table.name), read(table.boards), read(table.processors)) };
         let name = name.unwrap_or_else(|| file.to_string());
@@ -238,12 +254,10 @@ impl Firmware {
             role: seat.role,
             inputs,
             outputs,
-            table,
             state,
             told,
             keep: None,
-            _library: library,
-            _copy: copy,
+            library: loaded,
         };
         if state.is_null() || !said.is_empty() {
             let why = if said.is_empty() { "the firmware did not start" } else { &said };
@@ -263,6 +277,7 @@ impl Firmware {
         rays: &[c::Ray],
         edges: &[IrEdge],
         wire: Wire,
+        mut record: Option<(&mut Tape, u8)>,
     ) -> Result<(), String> {
         // The lidar is wired to the navigating processor.
         let rays = if self.role == Role::Motion { &[] } else { rays };
@@ -307,9 +322,19 @@ impl Firmware {
             send: send.as_mut_ptr(),
         };
         let mut error = [0; c::ERROR_BYTES];
-        let step = self.table.step.expect("checked at start");
-        // SAFETY: the arrays have the lengths the library was told at start.
-        let code = unsafe { step(self.state, &input, &mut output, &mut error) };
+        let step = self.library.table.step.expect("checked at start");
+        // SAFETY: the arrays have the lengths the library was told at start,
+        // and are those of the step around which the recording is written.
+        let code = unsafe {
+            if let Some((tape, slot)) = &mut record {
+                tape.input(*slot, &input, send.as_ptr())?;
+            }
+            let code = step(self.state, &input, &mut output, &mut error);
+            if let Some((tape, slot)) = &mut record {
+                tape.output(*slot, &output, code, &error)?;
+            }
+            code
+        };
         let processor = &self.processor;
         let [console, to_wire] = [0, 1].map(|port| send[port].count);
         // What it printed before an error is part of the story.
@@ -335,13 +360,27 @@ impl Firmware {
         Ok(())
     }
 
+    /// What the library's `start` was given.
+    pub(crate) fn told(&self) -> &c::Robot {
+        &self.told.robot
+    }
+
+    /// The processor's flash.
+    pub(crate) fn storage(&self) -> &[u8] {
+        &self.told.storage
+    }
+
     /// What the last step sent to the wire.
     pub(crate) fn sent(&self) -> &[u8] {
         &self.ports.sent
     }
 
-    /// The console's lines since the last call.
-    pub(crate) fn take_lines(&mut self) -> Vec<Vec<u8>> {
+    /// The console's lines since the last call; at the end of a run also the
+    /// text whose line never ended.
+    pub(crate) fn take_lines(&mut self, end: bool) -> Vec<Vec<u8>> {
+        if end && !self.ports.partial.is_empty() {
+            self.ports.lines.push(std::mem::take(&mut self.ports.partial));
+        }
         std::mem::take(&mut self.ports.lines)
     }
 
@@ -359,7 +398,7 @@ impl Firmware {
 impl Drop for Firmware {
     fn drop(&mut self) {
         // Stop is owed for every start that returned a state.
-        if let (false, Some(stop)) = (self.state.is_null(), self.table.stop) {
+        if let (false, Some(stop)) = (self.state.is_null(), self.library.table.stop) {
             // SAFETY: the state is from start, and this is its only stop.
             unsafe { stop(self.state) };
         }

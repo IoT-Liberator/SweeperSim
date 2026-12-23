@@ -2,7 +2,7 @@
 //! Models, firmware artifacts, templates and scenes of this server.
 
 use super::*;
-use sweepersim_engine::sil_tape::Reader;
+use sweepersim_engine::host::recorded_processors;
 
 impl Adapter {
     pub(super) fn model(&self, id: &Value) -> Answer<&Model> {
@@ -119,14 +119,9 @@ impl Adapter {
         command.arg("replay").arg(&recording).arg("--json");
         let mut copies = vec![(recording.clone(), "<recording>")];
         // The recording names the slots, the navigating processor first.
-        let names = std::fs::File::open(&recording)
-            .ok()
-            .and_then(|file| Reader::new(std::io::BufReader::new(file)).ok())
-            .and_then(|reader| reader.get("slots").map(str::to_owned))
-            .ok_or_else(|| invalid("This is not a recording."))?;
-        let names: Vec<&str> = names.split(',').filter_map(|slot| slot.split(':').next()).collect();
+        let names = recorded_processors(&recording).ok_or_else(|| invalid("This is not a recording."))?;
         // A library too many for the recording is the replay's to refuse.
-        let known = [names.first().copied().unwrap_or("ap"), names.get(1).copied().unwrap_or("mcu")];
+        let known = [names.first().map_or("ap", String::as_str), names.get(1).map_or("mcu", String::as_str)];
         if args["slots"].as_object().into_iter().flatten().any(|(slot, _)| !known.contains(&slot.as_str())) {
             return Err(invalid(format!("The recording's slots are {}.", names.join(", "))));
         }

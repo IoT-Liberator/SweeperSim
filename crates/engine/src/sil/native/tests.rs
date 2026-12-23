@@ -190,7 +190,7 @@ fn a_ray_ends_on_the_wall() {
         engine.tick().unwrap();
         let [x0, y0, turn] = engine.pose();
         for ray in engine.beams.iter().filter(|ray| ray.metres > 0.0) {
-            let a = figure("lidar.yaw") + ray.angle;
+            let a = ray.angle;
             let lens = a + figure("lidar.lens_angle");
             let x = figure("lidar.x") - figure("lidar.lens_offset") * lens.cos() + ray.metres * a.cos();
             let y = figure("lidar.y") - figure("lidar.lens_offset") * lens.sin() + ray.metres * a.sin();
@@ -230,8 +230,29 @@ fn two_libraries_talk_through_their_ports() {
     let mut printed = Vec::new();
     for ms in 0..60 {
         engine.tick().unwrap();
-        printed.extend(engine.take_console().into_iter().map(|(who, line)| (ms, who, String::from_utf8(line).unwrap())));
+        printed.extend(engine.take_console(false).into_iter().map(|(who, line)| (ms, who, String::from_utf8(line).unwrap())));
     }
     // 300 bytes at 115200 baud take 26.04 ms.
     assert_eq!(printed, [(27, "ap".to_string(), "@phase 300 bytes from mcu".to_string())]);
+}
+
+/// What two libraries were given and answered replays into them, byte for byte.
+#[test]
+fn a_recording_of_firmware_replays() {
+    let robot = crate::robot::s50().clone();
+    let library = crate::sil::firmware::test_library("talk");
+    let file = library.with_extension("rec");
+    let mut graph = Graph::new(robot, Some(library.clone()), library.clone()).unwrap();
+    graph.record =
+        Some(crate::host::RecordInputs { path: file.clone(), from_ms: 0, to_ms: None, max_bytes: 1 << 20, slot: None });
+    let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None).unwrap();
+    for _ in 0..60 {
+        engine.tick().unwrap();
+    }
+    drop(engine);
+    let report = replay::replay(&file, &library, Some(&library)).unwrap();
+    assert_eq!((report.steps, report.compared, report.first, report.warnings), (60, 120, None, Vec::new()));
+    assert!(report.header.iter().any(|(key, value)| key == "slots" && value == "ap:2,mcu:1"));
+    std::fs::remove_file(library).unwrap();
+    std::fs::remove_file(file).unwrap();
 }

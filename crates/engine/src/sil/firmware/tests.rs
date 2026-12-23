@@ -16,7 +16,7 @@ fn two_processors_share_no_static() {
     let starts = |processor, role| {
         let mut firmware = Firmware::start(&file, &seat(&robot, processor, role), None).unwrap();
         let (sensors, view) = (Sensors::default(), Board::default());
-        firmware.step(&robot, 0, &sensors, &view, &[], &[], Wire::default()).unwrap();
+        firmware.step(&robot, 0, &sensors, &view, &[], &[], Wire::default(), None).unwrap();
         // The library drives its first output with a tenth of its count.
         (firmware.held[0], firmware)
     };
@@ -41,7 +41,7 @@ fn a_library_that_cannot_run_is_refused_with_a_sentence() {
     let mut far = Firmware::start(&file, &seat(&robot, "mcu", Role::Motion), None).unwrap();
     // The eleventh step drives past the output's range.
     let (sensors, view) = (Sensors::default(), Board::default());
-    let said = (0..11).find_map(|ms| far.step(&robot, ms * 1_000_000, &sensors, &view, &[], &[], Wire::default()).err()).unwrap();
+    let said = (0..11).find_map(|ms| far.step(&robot, ms * 1_000_000, &sensors, &view, &[], &[], Wire::default(), None).err()).unwrap();
     assert_eq!(said, "mcu: wheel.left.duty is 1.1; it takes -1 to 1.");
     std::fs::remove_file(file).unwrap();
     std::fs::remove_file(other).unwrap();

@@ -83,7 +83,7 @@ pub struct CreateOptions {
 }
 
 pub use crate::sil::link::{LinkConfig, LinkFaultKind, LinkFaultRule};
-pub use crate::sil::native::replay::{replay, Difference as ReplayDifference, Report as ReplayReport};
+pub use crate::sil::native::replay::{recorded_processors, replay, Difference as ReplayDifference, Report as ReplayReport};
 
 /// A recording of the libraries' inputs and outputs (`sil_tape`).
 #[derive(Clone, Debug, PartialEq, Eq)]

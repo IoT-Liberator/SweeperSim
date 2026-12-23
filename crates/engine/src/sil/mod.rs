@@ -470,7 +470,8 @@ pub(crate) mod native {
                         let room = link.as_ref().map_or(0, |l| PORT_BYTES.saturating_sub(l.on_the_way(slot)));
                         let wire = firmware::Wire { received: &received, room };
                         let time_ns = wires.tick / TICK * 1_000_000;
-                        firmware.step(robot, time_ns, sensors, view, wires.rays, wires.edges, wire)?;
+                        let record = wires.tape.as_deref_mut().map(|tape| (tape, slot as u8));
+                        firmware.step(robot, time_ns, sensors, view, wires.rays, wires.edges, wire, record)?;
                         if let Some(link) = &mut link {
                             link.send_bytes(slot, wires.tick, firmware.sent());
                         }
@@ -701,9 +702,6 @@ pub(crate) mod native {
             soc: Option<f64>,
             processors: Vec<(String, Role, &Path)>,
         ) -> Result<Self, String> {
-            if graph.record.is_some() {
-                return Err("a firmware library has no input recording yet".into());
-            }
             // Two processors are wired to each other; one has nobody to talk to.
             let link = match processors.len() {
                 2 => Some(graph.link.clone().unwrap_or_default()),
@@ -729,7 +727,21 @@ pub(crate) mod native {
                 };
                 loaded.push(Firmware::start(file, &seat, kept)?);
             }
+            let mut tape = None;
+            if let Some(spec) = &graph.record {
+                let robots: Vec<_> = loaded.iter().map(Firmware::told).collect();
+                let mut header = header(graph, spec, soc)?;
+                // What only the software-in-the-loop interfaces have.
+                header.retain(|(key, _)| {
+                    !["contract", "ticks_per_step", "strict"].contains(&key.as_str()) && !key.ends_with("_bytes")
+                });
+                let written = tape.insert(Tape::firmware(spec, &header, &robots)?);
+                for (slot, firmware) in loaded.iter().enumerate() {
+                    written.storage(slot as u8, firmware.storage())?;
+                }
+            }
             let mut engine = Self::world(&graph.robot, scene, recorder, Controllers::Firmware(loaded), soc)?;
+            engine.tape = tape;
             engine.link = link.map(Link::new);
             if graph.seed != 0 {
                 engine.physics.send(Request::Reseed(graph.seed));
@@ -896,14 +908,15 @@ pub(crate) mod native {
             Ok(())
         }
 
-        /// The lines firmware printed since the last call, with the processor.
-        pub(crate) fn take_console(&mut self) -> Vec<(String, Vec<u8>)> {
+        /// The lines firmware printed since the last call, with the processor;
+        /// `end` says that the run is over.
+        pub(crate) fn take_console(&mut self, end: bool) -> Vec<(String, Vec<u8>)> {
             let Controllers::Firmware(processors) = &mut self.controllers else { return Vec::new() };
             processors
                 .iter_mut()
                 .flat_map(|p| {
                     let name = p.processor().to_string();
-                    p.take_lines().into_iter().map(move |line| (name.clone(), line))
+                    p.take_lines(end).into_iter().map(move |line| (name.clone(), line))
                 })
                 .collect()
         }

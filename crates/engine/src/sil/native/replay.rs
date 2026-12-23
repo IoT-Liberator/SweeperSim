@@ -3,6 +3,8 @@
 // order, and find the first output that differs. Open loop: the world does
 // not react to what the new build commands.
 use super::Plugin;
+use crate::sil::firmware::Loaded;
+use sweepersim_firmware::recording::{self as firmware_recording, Recording};
 use crate::sil::codec::{show, Fields, Type};
 use sweepersim_sil::{self as abi, io as io_abi, v2};
 use sweepersim_sil::tape::{self, Block, Reader};
@@ -80,6 +82,11 @@ impl Slot {
 /// difference is a result, not an error.
 pub fn replay(recording: &Path, ap: &Path, mcu: Option<&Path>) -> Result<Report, String> {
     let shown = |e: std::io::Error| format!("{}: {e}", recording.display());
+    let mut start = [0; 8];
+    std::io::Read::read_exact(&mut File::open(recording).map_err(shown)?, &mut start).map_err(shown)?;
+    if &start == firmware_recording::MAGIC {
+        return replay_firmware(recording, ap, mcu);
+    }
     let file = File::open(recording).map_err(shown)?;
     let mut reader = Reader::new(BufReader::new(file)).map_err(shown)?;
     let header = |key: &str| reader.get(key).map(str::to_owned).ok_or_else(|| format!("the recording's header lacks {key}"));
@@ -157,4 +164,46 @@ pub fn replay(recording: &Path, ap: &Path, mcu: Option<&Path>) -> Result<Report,
         Some(false) => {}
     }
     Ok(report)
+}
+
+/// A recording of firmware: the libraries go to its processors in the order
+/// the recording names them, the navigating one first.
+fn replay_firmware(path: &Path, ap: &Path, mcu: Option<&Path>) -> Result<Report, String> {
+    let recording = Recording::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let processors: Vec<String> = recording.processors().into_iter().map(String::from).collect();
+    if processors.len() != 1 + usize::from(mcu.is_some()) {
+        return Err(format!("this recording has {} processor(s); give one library for each", processors.len()));
+    }
+    let libraries = std::iter::once(ap).chain(mcu).map(Loaded::open).collect::<Result<Vec<_>, _>>()?;
+    let tables: Vec<_> = libraries.iter().map(|library| Some(&library.table)).collect();
+    let header = recording.header().to_vec();
+    let mut warnings = Vec::new();
+    if recording.get("from_step").is_some_and(|step| step != "0") {
+        warnings.push("the recording starts mid-run: the libraries start fresh, so a stateful core will differ".into());
+    }
+    let replay = recording.replay(&tables)?;
+    match replay.truncated {
+        Some(true) => warnings.push("the recording was cut short by its size limit".into()),
+        None if replay.difference.is_none() => {
+            warnings.push("the recording has no end record: its run did not close".into())
+        }
+        _ => {}
+    }
+    let first = replay.difference.map(|d| Difference {
+        step: d.step,
+        slot: d.processor,
+        field: d.what,
+        recorded: d.recorded,
+        replayed: d.replayed,
+    });
+    Ok(Report { steps: replay.steps, compared: replay.compared, first, header, warnings })
+}
+
+/// The processors a recording of either format names, the navigating one first.
+pub fn recorded_processors(path: &Path) -> Option<Vec<String>> {
+    if let Ok(recording) = Recording::open(path) {
+        return Some(recording.processors().into_iter().map(String::from).collect());
+    }
+    let reader = Reader::new(BufReader::new(File::open(path).ok()?)).ok()?;
+    Some(reader.get("slots")?.split(',').filter_map(|slot| slot.split(':').next().map(String::from)).collect())
 }

@@ -45,6 +45,7 @@ macro_rules! structs {
 }
 
 pub mod c;
+pub mod recording;
 pub mod registers;
 
 pub use c::{Change, Ray};

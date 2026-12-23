@@ -300,6 +300,13 @@ impl Owner<'_> {
         ]
     }
 
+    fn publish_console(&mut self, at: VirtualTime, end: bool) {
+        for (processor, line) in self.engine.take_console(end) {
+            let channel = ChannelId(format!("{processor}.console"));
+            self.shared.emit(at, StampTiming::Exact, None, Event::ConsoleLine { channel, bytes: line });
+        }
+    }
+
     /// The board view's values that changed, stamped with the committed time.
     fn publish_sense(&mut self) {
         let at = VirtualTime(self.engine.ms() * MS);
@@ -336,6 +343,9 @@ impl Owner<'_> {
     fn land(&mut self, state: SessionState, reason: StopReason, steps: u32) {
         self.running = false;
         self.target = None;
+        if state == SessionState::Stopped {
+            self.publish_console(VirtualTime(self.engine.ms() * MS), true);
+        }
         self.publish();
         let mut report = stop_report(reason, graph_clock(self.engine.ms(), &self.publisher.processors));
         report.completed_steps = steps;
@@ -426,10 +436,7 @@ impl Owner<'_> {
         self.duty = report.duty;
         self.publisher.after_tick(self.shared, &report)?;
         let (sent, ms_done) = (VirtualTime(report.ms * MS), report.ms + 1);
-        for (processor, line) in self.engine.take_console() {
-            let channel = ChannelId(format!("{processor}.console"));
-            self.shared.emit(sent, StampTiming::Exact, None, Event::ConsoleLine { channel, bytes: line });
-        }
+        self.publish_console(sent, false);
         for line in self.engine.take_link_log() {
             self.shared.emit(sent, StampTiming::Exact, None, Event::Log(format!("LINK {line}")));
         }
@@ -520,6 +527,7 @@ impl Owner<'_> {
 
     fn fail(&mut self, error: String) {
         self.running = false;
+        self.publish_console(VirtualTime(self.engine.ms() * MS), true);
         self.shared.set_counters(self.counters());
         self.shared.fail("native", error, graph_clock(self.engine.ms(), &self.publisher.processors));
     }
