@@ -7,7 +7,7 @@ CELL_MM = 50         # 20 cells per metre
 UNKNOWN, WALL, FREE = 0, 1, 255
 
 
-POSE_PERIOD = 0.2    # r16.rs POSE_PERIOD: 4,800,000 ticks of 24 MHz
+POSE_PERIOD = 0.2    # r16/mod.rs POSE_PERIOD: 4,800,000 ticks of 24 MHz
 _TIMED = re.compile(rb'^(?:CORE .*? virtual=|LDS_\w+ \w+ t=|MAP t=)(\d+\.\d+)')
 _POSE = re.compile(rb'^POSE x=(\S+) y=(\S+) yaw=(\S+)')
 
@@ -17,7 +17,7 @@ def poses(log, check=True):
 
     POSE lines carry no time. The emulator writes one at the first step at or
     after each multiple of 0.2 virtual seconds, once the MCU link has opened
-    (r16.rs, Board::observe), so the n-th line belongs to grid point g0 + 0.2 n.
+    (r16/board_mcu.rs, Board::observe), so the n-th line belongs to grid point g0 + 0.2 n.
     g0 is not 0.2: the first line appears only after the link opens (1.6 s in
     the runs so far). It is found from the lines that do carry the virtual time
     (CORE virtual=, LDS_* t=, MAP t=): a POSE line for grid point g is written

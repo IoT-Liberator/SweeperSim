@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Robot models. One SDF 1.9 file per robot in `robots/` is the source of
+//! truth: links with their inertia, joints with their springs and motor
+//! limits, sensors, and `sim:` elements for what SDF has no place for. The
+//! model frame is the geometric centre of the shell at floor level, +X
+//! forward, +Y left, +Z up.
+//!
+//! [`Model`] keeps the full description for the 3D dynamics. [`Robot`]
+//! adds the few figures the rest of the engine reads directly, expressed
+//! relative to the drive axle.
+//!
+//! All models in `robots/` are built in; the Roborock S50 is the
+//! default. `--robot ID|FILE` or `S50_ROBOT` (same syntax, the command line
+//! wins) selects the model for the whole process; see [`resolve_value`].
+
+use crate::sensors::lidar;
+use roxmltree::{Document, Node};
+use std::ffi::{OsStr, OsString};
+use std::path::Path;
+use std::sync::OnceLock;
+
+mod selection;
+mod sdf;
+pub use selection::*;
+
+const BUILT_IN: &str = include_str!("../../../../robots/s50/robot.sdf");
+
+
+
+#[derive(Clone, Debug)]
+pub struct Robot {
+    pub name: String,
+    /// Rim travel per encoder pulse of the left drive wheel, m: the unit of
+    /// the firmware's speed command.
+    pub pitch: f64,
+    /// Radius of the circular shell with its bumper released, m, and its
+    /// centre ahead of the axle midpoint.
+    pub radius: f64,
+    pub shell_x: f64,
+    /// Distance between the two tyre planes, m.
+    pub track: f64,
+    /// Floor sensor centres relative to the axle, in model order.
+    pub cliff: Vec<[f64; 2]>,
+    /// Absent on robots without a laser turret.
+    pub lidar: Option<lidar::Sensor>,
+    /// Opaque supports fixed to the chassis, independent of scanner spin.
+    pub(crate) cap: lidar::Cover,
+    /// Current sense and fan tachometer, only on boards that specify them.
+    pub motor_feedback: Option<MotorFeedback>,
+    /// Board contacts for the two suspension joints, scanner cap and bin.
+    pub switches: Option<Switches>,
+    pub(crate) charging: Option<crate::dock::RobotSide>,
+    /// `sim:controller_topology` when the file gives one.
+    topology: Option<sweepersim_sil::Topology>,
+    /// The full mechanical model.
+    pub model: Model,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switch {
+    pub pin: [u32; 2],
+    pub active_high: bool,
+}
+
+impl Switch {
+    pub fn drive(self, mcu: &s50_stm32::Mcu, asserted: bool) {
+        let [port, pin] = self.pin;
+        mcu.gpio_set_input(port, pin, asserted == self.active_high);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switches {
+    pub wheel_drop: [Switch; 2],
+    pub cap: Switch,
+    pub bin_out: Switch,
+    /// Optional PC11:PC10 input straps, sampled before board-ready.
+    pub revision: Option<u8>,
+}
+
+impl Switches {
+    pub fn drive_revision(&self, mcu: &s50_stm32::Mcu) {
+        if let Some(code) = self.revision {
+            mcu.gpio_set_input(2, 10, code & 1 != 0);
+            mcu.gpio_set_input(2, 11, code & 2 != 0);
+        }
+    }
+
+}
+
+/// Effective DC motor and reduction gear, with angular velocity and torque
+/// at the wheel axle. Both wheels share constants but rotate independently.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelMotor {
+    pub resistance_ohm: f64,
+    pub back_emf_v_per_rad_s: f64,
+    pub torque_nm_per_a: f64,
+    pub reference_v: f64,
+}
+
+impl WheelMotor {
+
+
+    /// Signed winding current at the average bridge voltage, in amperes.
+    pub fn current(self, duty: f64, supply_v: f64, speed: f64) -> f64 {
+        (duty.clamp(-1., 1.) * supply_v - self.back_emf_v_per_rad_s * speed) / self.resistance_ohm
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MotorFeedback {
+    /// Duty curves in ADC3 order for the fan, main brush and side brush.
+    pub counts: [[f64; 2]; 3],
+    /// Legacy board descriptions without a wheel motor model.
+    pub wheel_counts: Option<[f64; 2]>,
+    pub fan_tach_hz: f64,
+    pub current_ma: Option<[f64; 5]>,
+    pub cleaning: Option<CleaningDrives>,
+}
+
+/// Optional board-specific model. Axle references are the cleaning shafts,
+/// so motor inertia and constants include any gearing. All values use SI.
+#[derive(Clone, Copy, Debug)]
+pub struct CleaningDrives {
+    pub reference_v: f64,
+    pub inertia: [f64; 3],
+    pub stall_a: [f64; 3],
+    pub speed: [f64; 3],
+    pub pulses_per_turn: f64,
+    pub restriction: f64,
+    pub drag: [f64; 2],
+    pub position: [[f64; 3]; 2],
+    pub half_width: f64,
+    pub roller_radius: f64,
+    pub travel: f64,
+    pub sweep: f64,
+}
+
+impl Robot {
+
+
+    /// Who drives the wheels: as the file says, else by the model's name.
+    pub fn topology(&self) -> sweepersim_sil::Topology {
+        self.topology.unwrap_or_else(|| sweepersim_sil::Topology::for_model(&self.name))
+    }
+
+    /// Pose of the shell centre for a given axle pose.
+    pub fn shell(&self, [x, y, yaw]: [f64; 3]) -> [f64; 3] {
+        let (s, c) = yaw.sin_cos();
+        [x + self.shell_x * c, y + self.shell_x * s, yaw]
+    }
+
+    /// The scanner fitted to this robot. A robot without one still uses the
+    /// scene as its floor plan, but takes no measurements.
+    pub fn scanner(&self) -> lidar::Sensor {
+        self.lidar.unwrap_or(lidar::Sensor {
+            enabled: false,
+            ..lidar::Sensor::REFERENCE
+        })
+    }
+}
+
+// ── Frames ──────────────────────────────────────────────────────────
+
+/// Rotation matrix of a pose's roll, pitch and yaw about the fixed X, Y and
+/// Z axes in that order: Rz(yaw) · Ry(pitch) · Rx(roll).
+pub(crate) fn rotation([_, _, _, roll, pitch, yaw]: [f64; 6]) -> [[f64; 3]; 3] {
+    let (sr, cr) = roll.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    let (sy, cy) = yaw.sin_cos();
+    [
+        [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+        [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+        [-sp, cp * sr, cp * cr],
+    ]
+}
+
+fn rotate(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2])
+}
+
+// ── Full model ──────────────────────────────────────────────────────
+// Some values are read only by tests until the engine models what they
+// describe (switch ranges, proximity cones, sensor noise).
+
+/// The mechanical description of a robot as its SDF file gives it. Poses
+/// are `[x, y, z, roll, pitch, yaw]`.
+#[derive(Clone, Debug)]
+pub struct Model {
+    pub name: String,
+    /// The first link is the root of the kinematic tree, the chassis.
+    pub links: Vec<Link>,
+    pub joints: Vec<Joint>,
+    pub sensors: Vec<Sensor>,
+    /// Bumper shell displacement that closes its switches, m.
+    pub bumper_trigger: f64,
+    /// `sim:angular_coverage_rad`: width of the front arc of the shell that
+    /// moves with the bumper, centred on +X, rad.
+    pub bumper_coverage: f64,
+    /// Bearings in the body frame covered by the left and right bumper
+    /// switches, rad, about the shell's axis.
+    pub bumper_switches: [[f64; 2]; 2],
+    /// Suspension displacement at which the left and right wheel-drop
+    /// switches close, m (negative: wheel extended).
+    pub wheel_drop_trigger: [f64; 2],
+    /// Electrical drive model when supplied. Other robots retain joint effort and damping.
+    pub wheel_motor: Option<WheelMotor>,
+    /// Encoder pulses per revolution of the left and right wheel.
+    pub encoder_ticks: [f64; 2],
+    /// Cap displacement that closes the LDS cap switch, m. Absent on robots
+    /// without a laser turret cap.
+    pub lds_cap_trigger: Option<f64>,
+    /// Named floor surfaces with static and kinetic tyre friction.
+    pub floor_friction: Vec<(String, [f64; 2])>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Link {
+    pub name: String,
+    /// Link frame in the model frame.
+    pub pose: [f64; 6],
+    pub mass: f64,
+    /// Centre of mass and principal axes of inertia in the link frame.
+    pub inertial: [f64; 6],
+    /// Principal moments of inertia about the centre of mass, kg·m².
+    pub inertia: [f64; 3],
+    pub collisions: Vec<Collision>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Collision {
+    pub name: String,
+    /// Shape frame in the link frame. A cylinder's axis is the frame's Z.
+    pub pose: [f64; 6],
+    pub shape: Shape,
+    /// Coulomb friction coefficient, 1 when the file gives none.
+    pub mu: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    Cylinder { radius: f64, length: f64 },
+    Sphere { radius: f64 },
+    Box { size: [f64; 3] },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JointKind {
+    Revolute,
+    Prismatic,
+    Fixed,
+}
+
+#[derive(Clone, Debug)]
+pub struct Joint {
+    pub name: String,
+    pub kind: JointKind,
+    /// Indices into [`Model::links`].
+    pub parent: usize,
+    pub child: usize,
+    /// Joint origin in the model frame.
+    pub origin: [f64; 3],
+    /// Unit axis of motion in the model frame; positive motion moves the
+    /// child along or about it.
+    pub axis: [f64; 3],
+    /// Range of motion; absent when a revolute joint turns freely.
+    pub limits: Option<[f64; 2]>,
+    /// Stall torque or force of a motor, absent on passive joints.
+    pub effort: Option<f64>,
+    /// No-load speed of a motor.
+    pub velocity: Option<f64>,
+    /// Viscous coefficient: torque or force per unit of joint speed.
+    pub damping: f64,
+    /// Dry friction torque or force.
+    pub friction: f64,
+    /// Spring force `-spring_stiffness × (q - spring_reference)`.
+    pub spring_stiffness: f64,
+    pub spring_reference: f64,
+    /// `sim:rotor_inertia`: inertia of the motor's rotor as seen through
+    /// the gearbox, on the joint's own coordinate, kg·m² (zero when
+    /// absent). It resists only the joint's relative motion; the child
+    /// link's tensor is its own, without it.
+    pub rotor_inertia: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Sensor {
+    pub name: String,
+    /// The SDF sensor type, such as `imu` or `lidar`.
+    pub kind: String,
+    /// Index into [`Model::links`] of the link carrying the sensor.
+    pub link: usize,
+    /// Sensor frame in the link frame. A ray sensor looks along its X axis.
+    pub pose: [f64; 6],
+    pub update_rate: Option<f64>,
+    pub lidar: Option<LidarScan>,
+    pub imu: Option<ImuNoise>,
+    /// QMC electronics. The sensor pose describes the mounting.
+    pub qmc: Option<Qmc>,
+    /// `sim:threshold_trigger`: range below which a floor sensor sees floor, m.
+    pub threshold: Option<f64>,
+    /// `sim:fov_rad`: cone of a proximity sensor, rad.
+    pub fov: Option<f64>,
+    /// `sim:adc_response`: how a wall-follow receiver reaches the MCU.
+    pub wall: Option<WallResponse>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Qmc {
+    pub address: u8,
+    pub trim: [i8; 3],
+    pub seed: u64,
+    pub noise_rms_ut: [f64; 3],
+    pub offset_limit_ut: f64,
+    pub counts_per_ut: [f64; 4],
+    pub self_test_ut: [f64; 3],
+    pub trim_step: f64,
+    pub self_test_us: u32,
+    pub min_mv: u32,
+}
+
+/// `sim:adc_response` of a wall-follow sensor: the pin its receiver is
+/// wired to, the levels of the select lines while the MCU samples it, and
+/// the conversion curve from ray length to ADC counts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WallResponse {
+    /// GPIO port (0 = A) and pin of the analog input.
+    pub pin: [u32; 2],
+    /// Legacy wall-only descriptions identify their lines in the select tags.
+    pub selects: [[u32; 2]; 2],
+    /// Levels of PD9 and PD11 during which the MCU samples the input.
+    pub select: [bool; 2],
+    /// ADC counts at 0, `spacing` mm, 2 `spacing` mm, ... along the ray.
+    pub counts: [f64; 12],
+    /// Distance between two knots of the curve, mm.
+    pub spacing: f64,
+    /// Counts for no return within the curve (miss or too far), and for a
+    /// return nearer than the first knot after zero.
+    pub miss: u16,
+    pub near: u16,
+    /// `sim:edge_radius`, m: the navigation software's robot radius, from
+    /// interoperability analysis. The
+    /// reported distance is the ray length minus the beam's path inside this
+    /// circle about the robot centre; none means the ray length itself.
+    pub edge_radius: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LidarScan {
+    pub samples: u32,
+    /// First and last bearing of a scan, rad.
+    pub angles: [f64; 2],
+    /// Shortest and longest measurable range, m.
+    pub range: [f64; 2],
+    /// Gaussian range noise, m.
+    pub noise: Option<f64>,
+}
+
+/// Gaussian noise per sensor axis X, Y, Z.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImuNoise {
+    pub gyro_stddev: [f64; 3],
+    pub gyro_bias_stddev: [f64; 3],
+    pub accel_stddev: [f64; 3],
+    pub accel_bias_stddev: [f64; 3],
+    /// `sim:noise_enabled`: whether the figures above are applied to the
+    /// readings. Absent means off: an ideal sensor.
+    pub noise_enabled: bool,
+    pub vibration: Vibration,
+    /// `sim:noise_seed`: the seed of every random value the IMU draws
+    /// (noise, bias, vibration). A parameter of the simulation, not of the
+    /// robot. Absent means [`IMU_SEED`].
+    pub seed: u64,
+}
+
+/// The IMU seed of a model without `sim:noise_seed`.
+pub const IMU_SEED: u64 = 0x5EED;
+
+/// `sim:vibration` of an IMU sensor: accelerometer vibration tied to what
+/// runs in the robot. Absent means off.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vibration {
+    pub enabled: bool,
+    /// RMS per accelerometer axis while an actuator runs, m/s².
+    pub active_rms: f64,
+    /// RMS per axis at rest, m/s².
+    pub rest_rms: f64,
+}
+
+#[cfg(test)]
+mod tests;

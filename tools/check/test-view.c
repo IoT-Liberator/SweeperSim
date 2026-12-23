@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Public, synthetic test for the shared presentation API. Link with s50_runtime. */
-#include "../../crates/sim-core/src/view/view.h"
+#include "../../crates/sim-core/src/abi/view/view.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

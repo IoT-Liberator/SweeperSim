@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::*;
+
+#[test]
+fn durations_and_paces() {
+    assert_eq!(duration_ns("600s"), Ok(600_000_000_000));
+    assert_eq!(duration_ns("250ms"), Ok(250_000_000));
+    assert_eq!(duration_ns("1.5s"), Ok(1_500_000_000));
+    assert_eq!(duration_ns("10m"), Ok(600_000_000_000));
+    assert_eq!(duration_ns("0"), Ok(0));
+    assert!(duration_ns("60").is_err());
+    assert!(duration_ns("-1s").is_err());
+    assert!(duration_ns("3 parsecs").is_err());
+    assert_eq!(pace("max"), Ok(Pace::Maximum));
+    assert_eq!(pace("realtime"), Ok(Pace::RealTime));
+    assert_eq!(pace("2.5x"), Ok(Pace::Factor(NonZeroU64::new(2500).unwrap())));
+    assert!(pace("0").is_err());
+}
+
+#[test]
+fn magnetic_field_option_overrides_config_and_rejects_nonfinite_components() {
+    let mut spec = RunSpec::default();
+    let values = [20., 0., -44.].map(Value::Number);
+    set(&mut spec, "scene.magnetic_field_ut", Value::List(values.into()), Path::new("")).unwrap();
+    assert_eq!(spec.magnetic_field_ut.unwrap().to_string(), "20,0,-44");
+    set(&mut spec, "magnetic-field-ut", Value::Text("10,-3,1".into()), Path::new("")).unwrap();
+    assert_eq!(spec.magnetic_field_ut.unwrap().to_string(), "10,-3,1");
+    assert_eq!(parse(&["--magnetic-field-ut=10,-3,1".into()]).unwrap().magnetic_field_ut, spec.magnetic_field_ut);
+    for bad in ["0,1", "0,NaN,0", "1,2,3,4"] {
+        assert!(parse(&["--magnetic-field-ut".into(), bad.into()]).is_err());
+    }
+}
+
+#[test]
+fn map_saving_is_off_unless_asked_for() {
+    assert!(!parse(&[]).unwrap().map_saving);
+    assert!(parse(&["--map-saving".to_string()]).unwrap().map_saving);
+    assert!(!parse(&["--map-saving=false".to_string()]).unwrap().map_saving);
+}
+
+#[test]
+fn the_ap_speed_comes_from_the_flag_or_the_file() {
+    let flag = parse(&["--ap-speed".to_string(), "2.5".to_string()]).unwrap();
+    assert_eq!(flag.ap_speed.to_string(), "2.5");
+    assert!(parse(&[]).unwrap().ap_speed.is_default());
+    assert_eq!(parse(&[]).unwrap().ap_speed.to_string(), "4");
+    assert!(!parse(&["--ap-speed".to_string(), "1".to_string()]).unwrap().ap_speed.is_default());
+    assert!(parse(&["--ap-speed".to_string(), "0".to_string()]).is_err());
+    let dir = std::env::temp_dir().join(format!("sweepersim-ap-speed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("speed.toml");
+    std::fs::write(&file, "[processors.ap]\nspeed = 2\n").unwrap();
+    let from_file = parse(&["--config".to_string(), file.display().to_string()]).unwrap();
+    assert_eq!(from_file.ap_speed.slice_bytes(), 800_000);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn toml_and_json_files_flatten_to_the_same_settings() {
+    let toml_text = r#"
+            robot = "roborock_s50"   # the model
+            seed = 7
+            [scene]
+            file = "scenes/room.json"
+            start = [0.8, 1.2, 0.0]
+            [processors.mcu]
+            native = "lib # not a comment.dylib"
+            [run]
+            for = "600s"
+            trace = true
+        "#;
+    let json_text = r#"{"robot": "roborock_s50", "seed": 7,
+            "scene": {"file": "scenes/room.json", "start": [0.8, 1.2, 0.0]},
+            "processors": {"mcu": {"native": "lib # not a comment.dylib"}},
+            "run": {"for": "600s", "trace": true}}"#;
+    let a = toml(toml_text).unwrap();
+    assert_eq!(a, json(json_text).unwrap());
+    assert_eq!(a[4], ("processors.mcu.native".into(), Value::Text("lib # not a comment.dylib".into())));
+    let mut spec = RunSpec::default();
+    for (key, value) in a {
+        set(&mut spec, &key, value, Path::new("/cfg")).unwrap();
+    }
+    assert_eq!(spec.scene, Some(PathBuf::from("/cfg/scenes/room.json")));
+    assert_eq!(spec.start, Some([0.8, 1.2, 0.0]));
+    assert_eq!(spec.duration, Some(VirtualDuration(600_000_000_000)));
+    assert!(spec.trace);
+    assert!(toml("[run\nx = 1").is_err());
+    assert!(toml("key = ").is_err());
+    assert!(json(r#"{"a": 1, "a": 2}"#).is_err());
+}
+
+#[test]
+fn flags_override_the_file_and_reject_unknown_names() {
+    let args: Vec<String> = ["--pace", "realtime", "--trace", "--for=60s", "--start", "1,2,0.5"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let spec = parse(&args).unwrap();
+    assert_eq!(spec.pace, Some(Pace::RealTime));
+    assert!(spec.trace);
+    assert_eq!(spec.duration, Some(VirtualDuration(60_000_000_000)));
+    assert_eq!(spec.start, Some([1.0, 2.0, 0.5]));
+    assert!(parse(&["--warp".to_string(), "9".to_string()]).is_err());
+    assert!(parse(&["--for".to_string()]).is_err());
+}

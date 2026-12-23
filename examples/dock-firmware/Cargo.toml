@@ -1,0 +1,13 @@
+[package]
+name = "dock-firmware-example"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Example: find the dock, seat and charge, over the s50_sil_v1 board I/O extension"
+
+[lib]
+name = "dock_firmware_example"
+crate-type = ["cdylib"]
+
+[dependencies]

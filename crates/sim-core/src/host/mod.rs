@@ -13,14 +13,14 @@ mod handle;
 pub mod json;
 /// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
 pub use crate::r16::ApSpeed;
-pub use crate::scene::MagneticField;
+pub use crate::scene::grid_boxes::MagneticField;
 pub(crate) mod lines;
 mod native;
 mod store;
 mod emulated;
 
 use crate::session::*;
-use crate::sil_contract::Topology;
+use sweepersim_sil::Topology;
 use handle::{Handle, HandleParts};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -80,7 +80,7 @@ pub struct CreateOptions {
     pub board_access: bool,
 }
 
-pub use crate::sil_link::{LinkConfig, LinkFaultKind, LinkFaultRule};
+pub use crate::sil::link::{LinkConfig, LinkFaultKind, LinkFaultRule};
 pub use crate::sil::native::replay::{replay, Difference as ReplayDifference, Report as ReplayReport};
 
 /// A recording of the libraries' inputs and outputs (`sil_tape`).
@@ -101,7 +101,7 @@ pub struct RecordInputs {
 /// The fault and disturbance kinds, each with its targets and numeric
 /// parameters, for `Input::Fault` with a `FaultTarget::ModelPart`.
 pub fn fault_kinds() -> &'static [(&'static str, &'static [&'static str], &'static [&'static str])] {
-    crate::disturb::KINDS
+    crate::physics::disturbances::KINDS
 }
 
 fn all_faults() -> BTreeSet<String> {
@@ -268,15 +268,15 @@ pub fn check_scene_geometry(
     surface: Option<&str>,
     soft: Option<&str>,
 ) -> Result<(), String> {
-    let mesh = mesh.map(|text| crate::mesh_scene::MeshScene::parse(text, width, height, cell, grid)).transpose()?;
+    let mesh = mesh.map(|text| crate::scene::mesh::MeshScene::parse(text, width, height, cell, grid)).transpose()?;
     if let Some(text) = surface {
-        let surface = crate::surface::Surface::parse(text, width, height, cell, grid, start)?;
+        let surface = crate::scene::floor_relief::Surface::parse(text, width, height, cell, grid, start)?;
         let mesh = mesh.as_ref().ok_or("floor regions need a mesh")?;
         let table = crate::robot::resolve_value("roborock_s50")?.robot.model.floor_friction.clone();
-        crate::ground::Ground::resolve_regions(mesh, &surface.regions, &table)?;
+        crate::scene::geometry_files::Ground::resolve_regions(mesh, &surface.regions, &table)?;
     }
     if let Some(text) = soft {
-        for (i, body) in crate::soft::parse(text)?.iter().enumerate() {
+        for (i, body) in crate::physics::soft::parse(text)?.iter().enumerate() {
             if let Some(mesh) = &mesh {
                 body.check_mesh(mesh).map_err(|e| format!("soft body {} {e}", i + 1))?;
             }
@@ -373,7 +373,7 @@ fn check_robot(asked: &RobotModel) -> Result<(), String> {
 /// (see `ground`).
 fn scene_command(asset: &Path, start: &StartPose) -> SessionResult<String> {
     let command =
-        crate::native_bridge::scene_file(asset).map_err(|detail| SessionError::InvalidArgument { detail })?;
+        crate::scene::json::scene_file(asset).map_err(|detail| SessionError::InvalidArgument { detail })?;
     let StartPose::World(pose) = start else { return Ok(command) };
     if pose.position_m[2] != 0.0 || pose.rpy_rad[0] != 0.0 || pose.rpy_rad[1] != 0.0 {
         return unsupported("create", "the planar drive model starts on the floor, level");
@@ -488,7 +488,7 @@ impl EngineHost {
                     return invalid("Map saving applies to an emulated AP; a native session has none");
                 }
                 let choice = native.expect("native");
-                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::sil_tape::fnv1a64(bytes));
+                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", sweepersim_sil::tape::fnv1a64(bytes));
                 let scene_bytes = std::fs::read(&config.scene.asset)
                     .map_err(|e| SessionError::InvalidArgument { detail: format!("scene: {e}") })?;
                 let identity = vec![
@@ -542,7 +542,7 @@ impl EngineHost {
         scene_state: Arc<SceneState>,
         options: &CreateOptions,
     ) -> SessionResult<Built> {
-        use crate::nodes::{Selection, NODE_ABI};
+        use crate::sil::processor_nodes::{Selection, NODE_ABI};
         let mut capabilities = emulated_capabilities();
         if options.board_access {
             capabilities.deadlines = DeadlineSupport::Any { resolution: VirtualDuration(500_000) };
@@ -600,7 +600,7 @@ impl EngineHost {
             let (Some(unicorn), Some(shim)) = (&self.settings.unicorn_library, &self.settings.shim_dir) else {
                 return invalid("emulated sessions need this host's Unicorn library and shim directory");
             };
-            let worker = match crate::r16_worker::locate(self.settings.unicorn_worker.as_deref()) {
+            let worker = match crate::r16::worker::locate(self.settings.unicorn_worker.as_deref()) {
                 Ok(worker) => worker,
                 Err(error) => return invalid(error),
             };

@@ -6,7 +6,7 @@
 #[path = "mcp_bench/client.rs"]
 mod client;
 
-use client::{library, with, Client, Scratch};
+use client::{library, sil_rlib, with, Client, Scratch};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
@@ -16,6 +16,8 @@ fn probe(dir: &Path) {
     let status = Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
         .args(["--edition", "2021", "--crate-type", "cdylib", "-C", "opt-level=2", "-o"])
         .arg(dir.join(&name))
+        .arg("--extern")
+        .arg(format!("sweepersim_sil={}", sil_rlib(dir, "probe").display()))
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mcp_faults/probe.rs"))
         .status()
         .unwrap();

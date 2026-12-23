@@ -19,13 +19,13 @@ FOOTER = struct.Struct("<Q8s")
 HZ = 72_000_000
 STREAMS = {1: "sample", 2: "imu", 3: "digital", 4: "reset", 5: "power", 6: "qmc0", 7: "qmc1"}
 QMC = struct.Struct("<Q3hBBd")
-# C layouts from physics_history.rs, truth.rs and robot_live.rs. Keep the
+# C layouts from physics_history.rs, observe/true_pose.rs and observe/latest_io.rs. Keep the
 # underlying flags and distinct timestamps; in SIL live.ticks can differ.
 FORMATS = {1: struct.Struct("<4I2Q24d2I4I2Q13d2I4I2Q6d2Q5d4I4H6hIQ"),
            2: struct.Struct("<6h"), 3: struct.Struct("<II"), 4: struct.Struct("<"),
            5: struct.Struct("<I18f"), 6: QMC, 7: QMC, 255: struct.Struct("<")}
 IMU = "gx gy gz ax ay az".split()
-# crates/sim-core/src/imu.rs, conversion of signed register words only.
+# crates/sim-core/src/sensors/imu.rs, conversion of signed register words only.
 IMU_SI = {name: ("rad_s", 0.00106591091) if name[0] == "g" else ("m_s2", 9.80665 / 16384)
           for name in IMU}
 META = "abi size run epoch sequence ticks "

@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Apache-2.0
+//! What a step shows to observers: truth, snapshot and view rows.
+
+use super::*;
+
+impl Worker {
+    /// Publish the robot and the turntable at `now`, the start of the span
+    /// about to be integrated, for a viewer in another thread.
+    pub(super) fn publish_truth(&mut self, now: u64, body: &Body) {
+        if self.truth.is_idle() {
+            return;
+        }
+        let frame = match &self.lidar {
+            Some(scan) => {
+                let pose = scan.to_scene(body.pose);
+                let at = scan.to_scene(body.scanner);
+                true_pose::Frame {
+                    ticks: now,
+                    pose,
+                    z: body.z,
+                    roll: body.roll,
+                    pitch: body.pitch,
+                    floor_z: scan.floor_z(),
+                    scanner: scan.head().map(|h| true_pose::Scanner {
+                        at: [at[0], at[1]],
+                        head: h.angle,
+                        rpm: h.rpm,
+                        spinning: h.spinning,
+                        bin: h.bin,
+                        bins: h.bins as u32,
+                        z: scan.floor_z() + body.scanner_z,
+                    }),
+                }
+            }
+            None => true_pose::Frame {
+                ticks: now,
+                pose: body.pose,
+                z: body.z,
+                roll: body.roll,
+                pitch: body.pitch,
+                floor_z: 0.0,
+                scanner: None,
+            },
+        };
+        let published = self.truth.publish(&frame);
+
+        // Independent of the latest-only slot: the desktop's standalone
+        // bench may start while Linux or the example firmware is running.
+        let Some(viewer) = &mut self.viewer else { return };
+        let s = self.dynamics.state();
+        let roller = self.dynamics.roller_angle();
+        let turn = body.rotation();
+        let mut force = match viewer.velocity.replace(s.velocity) {
+            Some(before) => std::array::from_fn(|i| (s.velocity[i] - before[i]) / dynamics::DT),
+            None => [0.0; 3],
+        };
+        force[2] += imu::GRAVITY;
+        let (run, epoch) = self.truth.identity();
+        // Latest-only surface snapshots at 50 Hz of virtual time.
+        if viewer.sequence % 8 == 0 {
+            let skins = self.lidar.as_ref().map_or(&[][..], |scan| scan.skins.as_slice());
+            viewer.skins.publish(run, epoch, skins);
+        }
+        viewer.sequence += 1;
+        let row = history::PhysicsV1 {
+            abi: 1,
+            size: history::SIZE,
+            run,
+            epoch,
+            sequence: viewer.sequence,
+            ticks: now,
+            roll: body.roll,
+            pitch: body.pitch,
+            accel: unapply(&turn, force),
+            yaw_rate: unapply(&turn, s.angular_velocity)[2],
+            suspension: s.suspension,
+            compression: std::array::from_fn(|i| s.suspension[i] - self.fit.spring_reference[i]),
+            angle: s.wheels.map(|w| w.angle),
+            speed: s.wheels.map(|w| w.speed),
+            rim: std::array::from_fn(|i| s.wheels[i].speed * self.fit.wheel[i]),
+            load: s.wheels.map(|w| w.load),
+            swivel: s.swivel,
+            roller: roller.unwrap_or_default(),
+            bumper: s.bumper,
+            cap: s.lds_cap.unwrap_or_default(),
+            head: frame.scanner.map_or(0.0, |h| h.head),
+            rpm: frame.scanner.map_or(0.0, |h| h.rpm),
+            flags: u32::from(frame.scanner.is_some()) * true_pose::FLAG_HEAD
+                | u32::from(frame.scanner.is_some_and(|h| h.spinning)) * true_pose::FLAG_SPINNING
+                | u32::from(s.wheels[0].slipping) << 2
+                | u32::from(s.wheels[1].slipping) << 3
+                | u32::from(s.lds_cap.is_some()) << 4
+                | u32::from(roller.is_some()) << 5
+                | u32::from(viewer.inspector.is_none()) * history::BENCH,
+            model: self.fit.model,
+        };
+        viewer.history.publish(row);
+        if viewer.inspector.is_some() {
+            let live = latest_io::RobotLiveV1 {
+                abi: 1,
+                size: latest_io::SIZE,
+                run,
+                epoch,
+                sequence: row.sequence,
+                ticks: now,
+                velocity: [unapply(&turn, s.velocity)[0], row.yaw_rate],
+                rim: row.rim,
+                travel_mm: (-s.bumper).max(0.0) * 1000.0,
+                pose: frame.pose,
+                rpm: row.rpm,
+                // Sequential bins wrap once per turn, so the latest sweep
+                // fills one bearing per sample until all have been seen.
+                rays: match (&self.lidar, frame.scanner) {
+                    (Some(scan), Some(head)) if head.spinning => {
+                        scan.sample_count().saturating_sub(viewer.sweep_start).min(u64::from(head.bins))
+                    }
+                    _ => 0,
+                },
+                flags: (row.flags & (true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING))
+                    | (((1 << self.fit.floor.len()) - 1) * latest_io::FIRST_CLIFF),
+                ..Default::default()
+            };
+            viewer.boundary = Some(live);
+            if viewer.recording && record_step(row.sequence) {
+                viewer.captured = Some(Box::new(Captured { physics: row, truth: published, live }));
+            }
+        }
+    }
+
+    pub(super) fn snapshot(&self) -> Snapshot {
+        self.view(true)
+    }
+
+    /// The state at the latest instant named; `describe` renders the LiDAR
+    /// JSON, which is most of the cost.
+    pub(super) fn view(&self, describe: bool) -> Snapshot {
+        let tick = self.clock;
+        let body = self.path().at(tick);
+        let (pulses, bumper, cliff, touch) = self.inputs_at(tick);
+        // Shell displacement at this instant, seen by the switches on the
+        // side of the contact.
+        let b1 = self.reading.bumper;
+        let b0 = self.span.as_ref().map_or(b1, |sp| sp.reading.bumper);
+        let f = self.span.as_ref().map_or(1.0, |sp| {
+            (tick.saturating_sub(sp.path.start) as f64 / SPAN as f64).min(1.0)
+        });
+        let shell = (b0 + f * (b1 - b0)).max(0.0) * 1000.0;
+        let compression = match self.reading.side {
+            Some(y) => [
+                if y >= -CENTRE_BAND { shell } else { 0.0 },
+                if y <= CENTRE_BAND { shell } else { 0.0 },
+            ],
+            None => [0.0; 2],
+        };
+        let mut lidar_json = String::new();
+        if let Some(scan) = self.lidar.as_ref().filter(|_| describe) {
+            scan.describe(&mut lidar_json);
+        }
+        Snapshot {
+            pose: body.pose,
+            z: body.z,
+            roll: body.roll,
+            pitch: body.pitch,
+            duty: self.span.as_ref().map_or([0.0; 2], |sp| sp.duty),
+            wheels: self.span.as_ref().map_or([0.0; 2], |sp| sp.wheels),
+            pulses,
+            contact: touch.contact,
+            bumper,
+            cliff,
+            compression,
+            returns: std::array::from_fn(|i| cliff & (1 << i) == 0 && self.illuminated),
+            wheel_drop: touch.wheel_drop,
+            lds_cap: touch.lds_cap,
+            pending: self
+                .span
+                .as_ref()
+                .map(|sp| sp.events.iter().filter(|e| e.tick >= tick).copied().collect())
+                .unwrap_or_default(),
+            lidar_json,
+        }
+    }
+}

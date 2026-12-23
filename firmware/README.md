@@ -47,7 +47,7 @@ readelf -d. A self-contained target has no interpreter or NEEDED libraries.
 
 ### Board I/O extension
 
-[`sil.h`](../crates/sim-core/src/sil.h) has an optional fourth export,
+[`sil.h`](../crates/sweepersim-sil/include/sil.h) has an optional fourth export,
 `s50_sil_io_v1_step`, which carries the MCU's pins: dock infrared, floor and
 wall codes, dock contact, battery, motor currents, wheel drop, dust bin and
 the brush, fan, scanner, LED and charger outputs. The Rust types are
@@ -57,7 +57,7 @@ target directory of its own, since the file name is the same):
     cargo build --release --offline --locked --manifest-path firmware/Cargo.toml --target-dir target/board-io -p sweepersim-fw-s50 --features board-io
 
 It drives the scanner and charges when seated; it does not look for the
-station. [`examples/dock-firmware`](../examples/dock-firmware/lib.rs) does.
+station. [`examples/dock-firmware`](../examples/dock-firmware/src/lib.rs) does.
 
 ## Board profiles and commands
 
@@ -117,7 +117,7 @@ The request at input offset 400 and the reply at output offset 0 both use
 four u32 words (ABI 1, size 48, flags, reserved), followed by four f64 values
 (left duty, right duty, linear m/s, angular rad/s). Bit 0 marks valid duty,
 bit 1 marks valid velocity. The exact codec is shared in
-'crates/sim-core/src/sil_contract/stream.rs'. See 'firmware/verify/src/main.rs'
+'crates/sweepersim-sil/src/sil_contract/stream.rs'. See 'firmware/verify/src/main.rs'
 for independent input vectors.
 
 The Rust host adapter 's50_runtime::sil_stream::run_direct' runs a direct AP
@@ -136,7 +136,7 @@ None sends no key. The 1.25 s timing check uses an empty 40 × 40 grid of
 ## S50 processor plugin example
 
 The S50 library also exports the four entry points in
-[`node.h`](../crates/sim-core/src/node.h). The [Rust example](s50/src/node.rs)
+[`node.h`](../crates/sweepersim-sil/include/node.h). The [Rust example](s50/src/node.rs)
 implements the MCU role only. Every create call allocates its own `F103`
 object. Its `step` method borrows the host's register bus for one call.
 The host owns the clock, serial link, GPIO, timers and mechanics.
@@ -162,8 +162,8 @@ Run the callback tests from the project root without launching a robot.
 ### Replacing a single S50 processor
 
 One SweeperSim session contains one robot. Each board slot has one owner.
-Use the C declarations in [node.h](../crates/sim-core/src/node.h) or
-include [node_contract.rs](../crates/sim-core/src/node_contract.rs) for Rust.
+Use the C declarations in [node.h](../crates/sweepersim-sil/include/node.h) or
+include [node_contract.rs](../crates/sweepersim-sil/src/node_contract.rs) for Rust.
 The host loads trusted native code into its process. A faulty plugin can
 stop that process. The library must export the four named functions, return
 1 from supports for the requested profile and role, own a separate context

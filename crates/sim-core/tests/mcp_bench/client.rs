@@ -24,6 +24,20 @@ impl Drop for Scratch {
     }
 }
 
+/// The types crate as an rlib in `dir`, for test firmware built with rustc.
+pub fn sil_rlib(dir: &Path, name: &str) -> PathBuf {
+    let file = dir.join(format!("libsweepersim_sil_{name}.rlib"));
+    let status = Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
+        .args(["--edition", "2021", "--crate-type", "rlib", "--crate-name", "sweepersim_sil"])
+        .args(["--cfg", "feature=\"std\"", "-C", "opt-level=2", "-o"])
+        .arg(&file)
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../sweepersim-sil/src/lib.rs"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    file
+}
+
 pub fn library(name: &str) -> PathBuf {
     let path = Path::new(env!("CARGO_BIN_EXE_sweepersim"))
         .parent()

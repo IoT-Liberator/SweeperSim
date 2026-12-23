@@ -44,7 +44,7 @@ at repeated ticks, use the raw CSV.
 
 **IMU · raw** shows signed words. **IMU · SI** multiplies gyro words by
 0.00106591091 rad/s and accelerometer words by 9.80665 / 16384 m/s² per
-count, matching `crates/sim-core/src/imu.rs`. Body axes are forward, left
+count, matching `crates/sim-core/src/sensors/imu.rs`. Body axes are forward, left
 and up in the simulation. Acceleration includes gravity. These conversions
 do not remove bias or recover clipped values. Heading comes from the
 recorded physical pose. Wheel support load is in newtons.
@@ -220,7 +220,7 @@ The first 16 bytes are `RSimTLM1` or `RSimTLM2`, tick frequency and target frequ
 (two u32). Each little-endian record begins with kind u16 (1 sample,
 2 IMU, 3 digital, 4 reset, 5 power and 6–7 QMC in v2, 255 end), payload length u16, world epoch u32
 and tick u64. The sample contains 232, 144 and 184 bytes respectively.
-See `crates/sim-core/src/{physics_history,truth,robot_live}.rs` for units and
+See `crates/sim-core/src/observe/{physics_history,true_pose,latest_io}.rs` for units and
 flags. The end record is followed by u64 pairs of first tick and byte
 offset per occupied second, u64 pair count and `RSimIDX1`. The index grows
 by about 56 KiB per simulated hour. The totals above exclude index,

@@ -37,6 +37,9 @@ Two physics fixture tests (the committed duty trace and the IMU sequence) were r
 
 `cargo fmt --manifest-path firmware/Cargo.toml --all --check` checks the firmware examples; CI requires it. After a dependency change, run `python3 tools/third-party-notices.py`.
 
+Where tests go in `sim-core`: unit tests are in `<module>/tests.rs`, declared `#[cfg(test)] mod tests;` (a block under 100 lines may stay at the end of its module).
+Firmware benches are `<module>/firmware_tests*`; probes that write result files are under `<module>/tests/probes/`. None of these goes in a product file.
+
 ## Licence of contributions
 
 | Part | Licence of your contribution |
@@ -50,11 +53,11 @@ By opening a pull request you agree that your contribution is released under the
 
 ## Adding a robot
 
-A robot is a directory under `robots/` with an SDF 1.9 file, `robot.sdf`, plus a model configuration for what SDF has no place for (for example the physical buttons and the MCU). The SDF file is the source of truth for links, inertia, joints, motor limits and sensors. The `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. [`robots/README.md`](robots/README.md) lists what the directory holds and every other place that names a robot. Use `robots/s50/robot.sdf` as the template and see `crates/sim-core/src/robot.rs` for what is read.
+A robot is a directory under `robots/` with an SDF 1.9 file, `robot.sdf`, plus a model configuration for what SDF has no place for (for example the physical buttons and the MCU). The SDF file is the source of truth for links, inertia, joints, motor limits and sensors. The `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. [`robots/README.md`](robots/README.md) lists what the directory holds and every other place that names a robot. Use `robots/s50/robot.sdf` as the template and see `crates/sim-core/src/robot/mod.rs` for what is read.
 
 - Cite where each value comes from, and mark what is estimated or unverified.
 - Use SI units and the REP-103 frame: +X forward, +Y left, +Z up.
-- Add the file to the model tests in `robot.rs`.
+- Add the file to the model tests in `robot/mod.rs`.
 - Build the model from public information and your own measurements. Do not include firmware, or material copied from vendor firmware or documents that you may not share.
 
 ## Porting the UI to Windows or GNOME

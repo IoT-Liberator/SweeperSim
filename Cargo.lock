@@ -77,6 +77,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dock-firmware-example"
+version = "0.1.0"
+
+[[package]]
 name = "downcast-rs"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -553,6 +557,7 @@ dependencies = [
  "s50-protocol",
  "serde_json",
  "sim-ipc-proto",
+ "sweepersim-sil",
  "windows-sys",
 ]
 
@@ -633,6 +638,10 @@ dependencies = [
  "regex",
  "thiserror 1.0.69",
 ]
+
+[[package]]
+name = "sweepersim-sil"
+version = "0.1.0"
 
 [[package]]
 name = "syn"
@@ -716,6 +725,13 @@ dependencies = [
  "r16-soc",
  "sim-ipc-proto",
  "windows-sys",
+]
+
+[[package]]
+name = "v2-firmware-example"
+version = "0.1.0"
+dependencies = [
+ "sweepersim-sil",
 ]
 
 [[package]]

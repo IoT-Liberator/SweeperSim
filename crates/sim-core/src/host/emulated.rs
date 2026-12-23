@@ -31,7 +31,7 @@ pub(crate) const SCHEDULED_PRESS: VirtualTime = VirtualTime(120_000_000_000);
 const AP_HZ: u64 = 24_000_000;
 
 pub(crate) struct EmulatedPlan {
-    pub nodes: crate::nodes::Selection,
+    pub nodes: crate::sil::processor_nodes::Selection,
     pub root: PathBuf,
     pub kernel: Option<PathBuf>,
     pub firmware: PathBuf,
@@ -48,7 +48,7 @@ pub(crate) struct EmulatedPlan {
     pub ap_speed: crate::r16::ApSpeed,
     /// `CreateOptions::map_saving`.
     pub map_saving: bool,
-    pub magnetic_field_ut: Option<crate::scene::MagneticField>,
+    pub magnetic_field_ut: Option<crate::scene::grid_boxes::MagneticField>,
     pub battery_soc: Option<f64>,
     pub board_access: bool,
 }

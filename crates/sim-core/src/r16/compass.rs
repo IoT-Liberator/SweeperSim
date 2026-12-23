@@ -4,7 +4,7 @@
 //! The field is uniform, so a sensor's translation cancels out.
 
 use crate::robot::{rotation, Model};
-use crate::scene::MagneticField;
+use crate::scene::grid_boxes::MagneticField;
 use sim_ipc_proto::proto::InitRequest;
 
 type Matrix = [[f64; 3]; 3];
@@ -19,7 +19,7 @@ pub(super) struct WorldField {
 
 impl WorldField {
     pub fn resolve(scene: &str, option: Option<MagneticField>) -> Result<Self, String> {
-        let (_, extras) = crate::ground::SceneExtras::split(scene)?;
+        let (_, extras) = crate::scene::geometry_files::SceneExtras::split(scene)?;
         Ok(if let Some(value) = option {
             Self {
                 value,
@@ -176,8 +176,8 @@ mod tests {
             "MAGNETIC_FIELD_UT 1.0000000000000002,-0,-3 source=option"
         );
         for field in [default, scene, option] {
-            let text = crate::slam_record::format_header(&[field.header()]);
-            let header = crate::slam_record::read(&text).unwrap().header;
+            let text = crate::slam::record::format_header(&[field.header()]);
+            let header = crate::slam::record::read(&text).unwrap().header;
             let xyz: MagneticField = header["magnetic_field_ut"].parse().unwrap();
             assert_eq!(xyz.0.map(f64::to_bits), field.value.0.map(f64::to_bits));
             assert_eq!(header["magnetic_field_source"], field.source);

@@ -17,7 +17,7 @@
 //! keys and the lidar rays acquired during the tick. No map, pose or other
 //! ground truth is passed in.
 //!
-//! The interface is `s50_sil_v1` (see `crates/sim-core/src/sil.rs` for the
+//! The interface is `s50_sil_v1` (see `crates/sweepersim-sil/include/sil.h` for the
 //! authoritative description). Rules a library must follow:
 //!
 //! * export `s50_sil_v1_create`, `s50_sil_v1_step` and `s50_sil_v1_destroy`

@@ -3,8 +3,7 @@
 //! wheels, and Spot enables charging.
 #![allow(dead_code)]
 
-#[path = "../../src/sil_contract.rs"]
-mod abi;
+use sweepersim_sil as abi;
 
 use abi::io::{Board, Outputs, CHARGE_ENABLE};
 use abi::{Actuation, Sensors, DUTY};

@@ -80,7 +80,7 @@ const Telemetry = (() => {
   sample("live.imu_hz", 548, "Hz", "Uint32", flag(512, 16));
   for (const [i, name] of ["gx", "gy", "gz", "ax", "ay", "az"].entries()) {
     const raw = (v, p) => v.getInt16(p + 2 * i, true);
-    const scale = i < 3 ? 0.00106591091 : 9.80665 / 16384; // imu.rs
+    const scale = i < 3 ? 0.00106591091 : 9.80665 / 16384; // sensors/imu.rs
     add(name, 2, "counts", raw);
     add(name + (i < 3 ? "_rad_s" : "_m_s2"), 2, i < 3 ? "rad/s" : "m/s²",
         (v, p) => raw(v, p) * scale, {scale});

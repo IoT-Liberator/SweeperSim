@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The emulated board: its state, and how it is opened.
+
+use super::*;
+
+/// The LDS wire format of this board addresses 360 samples per turn (90
+/// slots of four, see `encode_lds`). A scanner with another count would fold
+/// onto the same slots, so the board refuses such a model before it starts.
+/// A model without a scanner has the reference 360 bins and passes.
+pub(super) fn check_scanner(sensor: &crate::sensors::lidar::Sensor, model: &str) -> Result<(), String> {
+    if sensor.bins == 360 {
+        return Ok(());
+    }
+    Err(format!(
+        "the R16 board's LDS wire format addresses 360 samples per turn; model {model} has {}",
+        sensor.bins
+    ))
+}
+
+pub(super) type Slam = Recorder<std::io::BufWriter<std::fs::File>>;
+
+pub(super) struct Board {
+    pub(super) image_sha256: String,
+    /// The AP: CPU, timer and SoC peripherals in the worker process.
+    pub(super) soc: Processor,
+    /// Code budget of a slice (`--ap-speed`); converts executed code to AP time.
+    pub(super) slice_bytes: i64,
+    /// AP counter, as committed by this loop and returned by the worker.
+    pub(super) ticks: u64,
+    /// Every byte the guest transmitted on UART2 and the MCU has not seen yet.
+    pub(super) ap_link: ApInputs,
+    /// UART0 bytes the guest transmitted in the last quantum.
+    pub(super) console_out: VecDeque<u8>,
+    /// Where the guest kernel keeps the application's shared maps.
+    pub(super) page_cache: PageCache,
+    /// The guest helper's table, if the image runs `/mapx`.
+    pub(super) maps: Option<GuestMaps>,
+    pub(super) map_dump: Option<MapDump>,
+    pub(super) klog: Option<KlogGrep>,
+    pub(super) robot_map: Option<RobotMap>,
+    pub(super) robot_map_cost: PublishCost,
+    /// Changes scheduled in AP ticks.
+    pub(super) faults: Vec<Fault>,
+    /// Pause at the first slice at or after this AP tick.
+    pub(super) pause_at: Option<u64>,
+    /// The board view's values as last printed.
+    pub(super) sensed: BTreeMap<&'static str, f64>,
+    pub(super) peer: Peer,
+    pub(super) link: Link,
+    pub(super) scene: Scene,
+    pub(super) compass: compass::Compass,
+    pub(super) trace_qmc: bool,
+    pub(super) auto_clean: bool,
+    pub(super) realtime: bool,
+    pub(super) target: Option<u64>,
+    pub(super) seconds: Option<f64>,
+    /// Last 512 bytes the guest wrote to UART0.
+    pub(super) tail: VecDeque<u8>,
+    /// Current UART0 line for the observer's console.
+    pub(super) echo: Vec<u8>,
+    /// UART0 bytes the milestone scan has not seen yet.
+    pub(super) lines: Vec<u8>,
+    pub(super) milestones: u16,
+    pub(super) services: bool,
+    /// Outcome of the automatic Start/Clean press, once it has happened.
+    pub(super) clean: Option<bool>,
+    pub(super) clean_error: Option<String>,
+    pub(super) stop: Option<String>,
+    pub(super) quit: bool,
+    pub(super) paused: Option<Instant>,
+    pub(super) tap: Tap,
+    pub(super) linux_tap: LinuxTap,
+    pub(super) slam: Option<Slam>,
+    pub(super) start: Instant,
+    pub(super) pace_ticks: u64,
+    pub(super) pace_wall: Instant,
+    pub(super) sleep_gap_peak_us: f64,
+    pub(super) parallel: bool,
+    /// The MCU is running an interval whose reply has not been collected.
+    pub(super) flying: bool,
+    /// Intervals started beside an AP slice, and how many carried AP bytes.
+    pub(super) launched: u64,
+    pub(super) fed: u64,
+    /// Intervals the AP waited for after it had skipped idle time.
+    pub(super) caught_up: u64,
+    /// Host time the AP thread spent waiting for the MCU, and the host time
+    /// the MCU worked. Diagnostic only.
+    pub(super) waited: Duration,
+    pub(super) mcu_host: Duration,
+}
+
+impl Board {
+    pub(super) fn open(config: &Config, mut recorder: Option<crate::observe::telemetry::Recorder>) -> Result<Self, String> {
+        check_scanner(&config.robot.scanner(), &config.robot.name)?;
+        let target = match config.seconds {
+            Some(s) if !s.is_finite() || s < 0.0 || s > 1e9 => {
+                return Err("invalid virtual duration".into());
+            }
+            Some(s) => Some((s * HZ as f64) as u64),
+            None => None,
+        };
+        let world = compass::WorldField::resolve(&config.scene, config.magnetic_field_ut)?;
+        let trace_qmc = recorder.as_ref().is_some_and(|r| r.extended());
+        let (soc, compass, image_sha256) = if let Some(path) = config.nodes.ap.as_deref() {
+            if config.auto_clean { return Err("a local AP has no OEM service schedule".into()); }
+            let mut init = InitRequest::default();
+            let compass = compass::Compass::new(&config.robot.model, &mut init, world)?;
+            if let Some(recorder) = &mut recorder { recorder.qmc_sources(&init); }
+            (Processor::local(path, &init)?, compass, String::new())
+        } else {
+            Self::open_linux(config, &mut recorder, world, trace_qmc)?
+        };
+        let peer = Peer::open_processor(&config.firmware, &config.nodes, config.robot.clone(),
+            &config.scene, config.trace_duty, recorder)?;
+        Self::with_processors(config, soc, peer, compass, image_sha256, target, trace_qmc)
+    }
+
+    pub(super) fn open_linux(
+        config: &Config, recorder: &mut Option<crate::observe::telemetry::Recorder>,
+        world: compass::WorldField, trace_qmc: bool,
+    ) -> Result<(Processor, compass::Compass, String), String> {
+        let image = kernel(config)?;
+        let image_sha256 = image_sha256(&image)?;
+        let mut params = asset(&config.root, "params")?;
+        if !(52..0x7f00).contains(&params.len()) {
+            return Err("invalid boot parameter block".into());
+        }
+        let fex = asset(&config.root, "fex.bin")?;
+        if fex.len() > 0x0800_0000 - 0x0300_0000 {
+            return Err("invalid FEX length".into());
+        }
+        let mut script = asset(&config.root, "app/start")?;
+        if config.map_saving {
+            script = seed_map_saving(&script)?;
+        }
+        let initrd = initramfs(&asset(&config.root, "flat.cpio")?, &script)?;
+        if initrd.len() > RAM_SIZE - 0x0800_0000 {
+            return Err("initramfs does not fit in RAM".into());
+        }
+        if params.starts_with(&DTB_MAGIC) {
+            set_initrd_range(&mut params, RAM + 0x0800_0000, initrd.len() as u32)?;
+        } else {
+            params[48..52].copy_from_slice(&(initrd.len() as u32).to_le_bytes());
+        }
+
+        // Guest RAM is the worker's shared memory: load it directly.
+        let program = crate::r16::worker::locate(config.worker.as_deref())?;
+        let mut soc = Soc::start(&WorkerConfig {
+            trace_qmc,
+            program,
+            unicorn_lib: config.unicorn_lib.clone(),
+            shim_dir: config.shim_dir.clone(),
+            sid_file: config.root.join("sid16.bin").is_file().then(|| config.root.join("sid16.bin")),
+        })?;
+        soc.load_ram(0x8000, &image)?;
+        soc.load_ram(0x100, &params)?;
+        soc.load_ram(0x0300_0000, &fex)?;
+        soc.load_ram(0x0800_0000, &initrd)?;
+        let mut init = InitRequest {
+            kernel_offset: 0x8000,
+            kernel_len: image.len() as u64,
+            cpsr: 0x1d3,
+            r1: 0x1029,
+            r2: RAM + 0x100,
+            pc: RAM + 0x8000,
+            slice_budget: config.ap_speed.slice_bytes() as u64,
+            ..InitRequest::default()
+        };
+        let compass = compass::Compass::new(&config.robot.model, &mut init, world)?;
+        if let Some(recorder) = recorder {
+            recorder.qmc_sources(&init);
+        }
+        soc.init(&init)?;
+        Ok((Processor::Linux(Box::new(soc)), compass, image_sha256))
+    }
+
+    pub(super) fn with_processors(
+        config: &Config, soc: Processor, peer: Peer, compass: compass::Compass,
+        image_sha256: String, target: Option<u64>, trace_qmc: bool,
+    ) -> Result<Self, String> {
+        let now = Instant::now();
+        Ok(Self {
+            image_sha256,
+            ticks: soc.status().ticks,
+            slice_bytes: config.ap_speed.slice_bytes(),
+            soc,
+            ap_link: ApInputs::default(),
+            console_out: VecDeque::new(),
+            page_cache: PageCache::default(),
+            maps: None,
+            map_dump: if config.nodes.ap.is_none() { MapDump::from_env() } else { None },
+            klog: if config.nodes.ap.is_none() { KlogGrep::from_env() } else { None },
+            robot_map: None,
+            robot_map_cost: PublishCost::default(),
+            faults: Vec::new(),
+            pause_at: None,
+            sensed: BTreeMap::new(),
+            peer,
+            link: Link {
+                wire: (config.nodes.ap.is_some() || config.nodes.mcu.is_some()).then_some(0),
+                ..Link::default()
+            },
+            scene: Scene::new(),
+            compass,
+            trace_qmc,
+            auto_clean: config.auto_clean,
+            realtime: config.realtime,
+            target,
+            seconds: config.seconds,
+            tail: VecDeque::with_capacity(512),
+            echo: Vec::new(),
+            lines: Vec::new(),
+            milestones: 0,
+            services: false,
+            clean: None,
+            clean_error: None,
+            stop: None,
+            quit: false,
+            paused: None,
+            tap: Tap { on: config.trace, ..Tap::default() },
+            linux_tap: LinuxTap::default(),
+            slam: None,
+            start: now,
+            pace_ticks: 0,
+            pace_wall: now,
+            sleep_gap_peak_us: 0.0,
+            parallel: config.parallel,
+            flying: false,
+            launched: 0,
+            fed: 0,
+            caught_up: 0,
+            waited: Duration::ZERO,
+            mcu_host: Duration::ZERO,
+        })
+    }
+
+    pub(super) fn ticks(&self) -> u64 {
+        self.ticks
+    }
+
+    pub(super) fn seconds_now(&self) -> f64 {
+        self.ticks() as f64 / HZ as f64
+    }
+}

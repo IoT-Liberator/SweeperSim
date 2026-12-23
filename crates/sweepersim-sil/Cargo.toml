@@ -6,7 +6,10 @@ publish = false
 license = "Apache-2.0"
 description = "Types, recording reader and link helper for firmware under software in the loop; no dependencies"
 
-[dependencies]
+# A firmware project depends on it by path, from anywhere.
+[features]
+default = ["std"]
+# The recording reader and writer.
+std = []
 
-# Stands alone: a firmware project depends on it by path.
-[workspace]
+[dependencies]

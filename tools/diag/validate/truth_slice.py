@@ -9,11 +9,11 @@ floor under each place, and gives a grid of the scene's own size in which a
 cell is '#' when something is there at that height, '.' when not.
 
 Scanner height: the engine places the scanner at the model-frame pose of the
-sensor named "lds" (crates/sim-core/src/physics.rs, Fit::new, `place`: the
+sensor named "lds" (crates/sim-core/src/physics/world.rs, Fit::new, `place`: the
 sensor's link pose plus the sensor pose, minus the axle, whose model-frame z
 is 0 = floor), carries it with the body (`Body::scanner_z`, the axle's height
 plus that z) and casts the ray from `scanner_z + ground_z`
-(crates/sim-core/src/lidar.rs, ray_3d), ground_z being the mesh's floor under
+(crates/sim-core/src/sensors/lidar.rs, ray_3d), ground_z being the mesh's floor under
 the robot. `scanner_z()` reads the same number from the same file, the
 robot model robots/s50/robot.sdf.
 
@@ -60,7 +60,7 @@ def _pose(element):
 def scanner_z(model=ROBOT_MODEL, sensor='lds'):
     """Height of the scanner above the floor in the robot model, m.
 
-    As physics.rs `place` does it: link pose + link rotation applied to the
+    As physics/world.rs `place` does it: link pose + link rotation applied to the
     sensor's own pose, minus the axle (model-frame z 0).
     """
     root = ET.parse(model).getroot()

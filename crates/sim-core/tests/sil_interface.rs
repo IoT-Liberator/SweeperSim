@@ -5,7 +5,7 @@
 #[path = "mcp_bench/client.rs"]
 mod client;
 
-use client::{with, Client, Scratch};
+use client::{sil_rlib, with, Client, Scratch};
 use s50_runtime::sil_tape::{self as tape, Reader};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -22,6 +22,7 @@ fn compile(dir: &Path, name: &str, cfg: Option<&str>) -> PathBuf {
     if let Some(cfg) = cfg {
         rustc.args(["--cfg", cfg]);
     }
+    rustc.arg("--extern").arg(format!("sweepersim_sil={}", sil_rlib(dir, name).display()));
     let status = rustc.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sil_interface/plugin.rs")).status().unwrap();
     assert!(status.success());
     file
@@ -289,7 +290,7 @@ fn a_recording_replays_bit_for_bit_and_finds_the_first_difference() {
     std::fs::write(
         &source,
         format!(
-            "#include \"{0}/../sweepersim-sil/include/sweepersim_tape.h\"\n#include \"{0}/src/sil.h\"\n\
+            "#include \"{0}/../sweepersim-sil/include/sweepersim_tape.h\"\n#include \"{0}/../sweepersim-sil/include/sil.h\"\n\
              int main(int argc, char **argv) {{ SweeperSimTape t; SweeperSimBlock b; long n = 0, bad = 0; int r;\n\
              if (argc != 2 || sweepersim_tape_open(&t, argv[1])) return 2;\n\
              while ((r = sweepersim_tape_next(&t, &b)) == 1) {{ if (b.kind == SWEEPERSIM_TAPE_INPUT) {{ SweeperSimSilInput in;\n\

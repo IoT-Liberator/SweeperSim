@@ -1,13 +1,13 @@
 # Common Mechanics pose
 
 The runtime computes robot articulation in
-[rig.rs](../crates/sim-core/src/view/rig.rs). Platform presenters still own
+[rig.rs](../crates/sim-core/src/abi/view/rig.rs). Platform presenters still own
 the camera, model selection, dock placement, visibility, materials and
 lighting. No board, worker or simulation handle is required for this call.
 
-Include [view.h](../crates/sim-core/src/view/view.h) for the existing
+Include [view.h](../crates/sim-core/src/abi/view/view.h) for the existing
 232-byte physics row and the additive pose declaration in
-[view-rig.h](../crates/sim-core/src/view/view-rig.h). Use the portable
+[view-rig.h](../crates/sim-core/src/abi/view/view-rig.h). Use the portable
 [mesh description](../robots/README.md) for neutral vertices and
 pivots. Swift reads equivalent neutral coordinates from its SceneKit nodes.
 

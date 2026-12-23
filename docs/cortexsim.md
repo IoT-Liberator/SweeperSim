@@ -40,7 +40,7 @@ Carry the change over when refreshing, until upstream has it.
 ```sh
 cargo build --offline --locked --release -p sim-core --lib
 cargo test --offline --locked --release -p cortexsim-core --lib
-cargo test --offline --locked --release -p sim-core --bin s50
+cargo test --offline --locked --release -p sim-core --lib
 ```
 
 The core also models chips that no robot in SweeperSim uses yet. They are part of

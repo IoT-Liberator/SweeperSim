@@ -220,7 +220,7 @@ aligned Float32 buffer. A negative result invalidates the entire copy.
 −2 means insufficient space or a capacity above 32,768 triangles.
 −1 indicates an unavailable frame, null or misaligned output, file
 error or panic. The preview reports file errors through an optional
-UTF-8 callback. See `native_bridge.rs` for the ABI.
+UTF-8 callback. See `abi/native/` for the ABI.
 
 At 50 virtual Hz the writer stores a complete frame in an atomic slot
 per source, also replacing the snapshot on a scene change. Readers

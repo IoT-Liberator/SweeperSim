@@ -4,7 +4,7 @@ import QuartzCore
 import simd
 
 /// The simulation's true state as the engine publishes it (`S50TruthV1` in
-/// `crates/sim-core/src/truth.rs`): one snapshot per 2.5 ms of virtual time,
+/// `crates/sim-core/src/observe/true_pose.rs`): one snapshot per 2.5 ms of virtual time,
 /// readable from any thread. The layout is the C struct's; `MemoryLayout`
 /// is checked against its 144 bytes in the session checks.
 struct TruthV1 {

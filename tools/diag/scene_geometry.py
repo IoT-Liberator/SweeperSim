@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The geometry words of a scene's `lidar` command, as the engine writes them
-(crates/sim-core/src/ground.rs, docs/surface.md): `mesh=PATH`,
+(crates/sim-core/src/scene/geometry_files.rs, docs/surface.md): `mesh=PATH`,
 `surface=PATH`, `soft=PATH` and `dock=X,Y,YAW,PATH` after everything else, each PATH resolved against the scene
 file's directory and percent-encoded (every byte outside A-Z a-z 0-9 - . _ ~ /
 : @ + , written %XX), so that a path with spaces stays one word.

@@ -26,16 +26,16 @@ The robot lists are repeated in several places. To add one, go through all of th
 
 The directory:
 
-1. `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf` already loads it, without any code change. See `crates/sim-core/src/robot.rs` for what is read.
+1. `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf` already loads it, without any code change. See `crates/sim-core/src/robot/mod.rs` for what is read.
 
 Engine (`crates/sim-core/src`), to make it built in:
 
-2. `robot.rs`: the `BUILT_INS` table and its length, the `RULE` text, and in the tests `MODELS`, `BUILT_INS.len()` and the expected error message.
-3. `sil_contract.rs`: a new number in `model_id`. Never reuse one. Record it in the comment of `physics_history.rs` and in `docs/firmware-interface.md`.
-4. `view/mod.rs`: the `brush` table, its index and the `matches!(model, 1 | 2 | 4)` guard beside it.
-5. `view/rig.rs`: the accepted ID range and the lamp that model 4 does not have.
-6. `sweepersim/mcp/adapter.rs`: `MODELS`. `sweepersim/mcp/library.rs`: a `resource!` entry in `RESOURCES`. `sweepersim/main.rs`: the help text.
-7. Tests that embed every description: `MODELS` in `dynamics.rs` and `imu.rs`, the lists in `default_scene.rs` and `host/tests.rs`.
+2. `robot/selection.rs`: the `BUILT_INS` table and its length, the `RULE` text, and in the tests `MODELS`, `BUILT_INS.len()` and the expected error message.
+3. `crates/sweepersim-sil/src/sil_contract.rs`: a new number in `model_id`. Never reuse one. Record it in the comment of `observe/physics_history.rs` and in `docs/firmware-interface.md`.
+4. `abi/view/mod.rs`: the `brush` table, its index and the `matches!(model, 1 | 2 | 4)` guard beside it.
+5. `abi/view/rig.rs`: the accepted ID range and the lamp that model 4 does not have.
+6. `bin/sweepersim/mcp/adapter.rs`: `MODELS`. `bin/sweepersim/mcp/library.rs`: a `resource!` entry in `RESOURCES`. `bin/sweepersim/main.rs`: the help text.
+7. Tests that embed every description: `MODELS` in `physics/dynamics/tests.rs` and `sensors/imu/tests.rs`, the lists in `physics/tests/default_scene.rs` and `host/tests.rs`.
 
 Mac app (`gui/SwiftUI`):
 

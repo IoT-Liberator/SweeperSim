@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::{
-    lidar::{Lidar, Placement, Table},
-    robot, slam_record,
-};
+use crate::{sensors::lidar::{Lidar, Placement, Table}, robot, slam::record};
 use std::collections::BTreeMap;
 
 const START: u64 = 120 * MS;
@@ -316,7 +313,7 @@ fn model_capabilities_and_ap_only_types() {
         ("xiaomi_mijia_g1_mjstg1", State::Unavailable),
     ] {
         let model = robot::resolve_value(id).unwrap();
-        let header: BTreeMap<_, _> = slam_record::header_for(&model.robot, id, "synthetic")
+        let header: BTreeMap<_, _> = record::header_for(&model.robot, id, "synthetic")
             .into_iter()
             .flatten()
             .collect();

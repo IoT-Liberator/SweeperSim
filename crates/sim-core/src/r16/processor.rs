@@ -2,10 +2,7 @@
 //! Two CPU backends for the same AP scheduling boundary. The local backend
 //! owns only peripheral state, no guest memory, OS, or emulator process.
 use super::{path, InitRequest, QuantumReply, QuantumRequest, Soc, HZ, TRACE_QMC_READ};
-use crate::{
-    nodes::{Node, PeripheralBus, AP, S50},
-    r16_worker::IpcStats,
-};
+use crate::{sil::processor_nodes::{Node, PeripheralBus, AP, S50}, r16::worker::IpcStats};
 use r16_soc::{BoardOutput, DeviceIo};
 use sim_ipc_proto::{proto::BoardStatus, Event};
 use std::path::Path;

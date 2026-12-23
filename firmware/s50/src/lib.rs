@@ -5,6 +5,4 @@ include!("../../shared/plugin.rs");
 
 // Separate entry points for the processor-bus demo.
 mod node;
-#[allow(dead_code)]
-#[path = "../../../crates/sim-core/src/node_contract.rs"]
-mod wire;
+use sweepersim_sil::node_contract as wire;

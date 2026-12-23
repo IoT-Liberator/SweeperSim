@@ -6,8 +6,7 @@
 //! "a new build" whose left duty differs from step 1500 on.
 #![allow(dead_code, unexpected_cfgs)]
 
-#[path = "../../../sweepersim-sil/src/lib.rs"]
-mod sil;
+use sweepersim_sil as sil;
 
 use sil::io::{Board, Outputs};
 use sil::{link, v2, Actuation, Sensors, DIRECT, DUTY, MCU, NAVIGATION, TICKS_PER_MS, VELOCITY};

@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Charger connection, bin, battery and scheduled disturbances.
+
+use super::*;
+
+impl Bench {
+    /// Real boots start here before the first instruction. Synthetic
+    /// benches that create an MCU by hand also enter on their first drive.
+    pub(crate) fn connect_power(&mut self) {
+        // A standalone bench can run conversions before drive() sets up
+        // motion. Present the idle shunts and tach level from power-on.
+        motor_readback::Feedback::for_robot(&self.mcu, self.ticks, self.robot.clone());
+        if let Some(side) = &self.robot.charging {
+            let board = self.power.get_or_insert_with(||
+                crate::dock::Board::with_pins(side.power.clone(), side.receivers.pins));
+            board.connect(&self.mcu, self.ticks);
+            Wall::for_robot(&self.robot).update(&self.mcu, Some(board));
+        } else {
+            crate::sensors::battery::init(&self.mcu);
+        }
+    }
+}
+
+impl Bench {
+    /// A bin command is a mechanical change at this exact board tick.
+    /// A stationary standalone bench may not have started physics yet.
+    pub(crate) fn set_bin_removed(&mut self, removed: bool) {
+        if let Some(m) = &mut self.motion {
+            m.queue([physics::Event {
+                tick: self.ticks,
+                signal: physics::Signal::Bin { removed },
+            }]);
+            self.deliver(self.ticks);
+        } else {
+            self.button.bin(&self.mcu, removed);
+        }
+    }
+
+    /// A change to the world or a fault. Switches the board owns are set
+    /// here, everything physical goes to the physics worker.
+    pub(crate) fn disturb(&mut self, d: crate::physics::disturbances::Disturbance) {
+        use crate::physics::disturbances::Disturbance::{Bin, Cap};
+        match d {
+            Bin { removed } => self.set_bin_removed(removed),
+            Cap { pressed: true } => self.button.press(&self.mcu, self.ticks, u32::MAX.into()),
+            Cap { pressed: false } => {
+                self.button.release_at = Some(self.ticks);
+                self.button.advance(&self.mcu, self.ticks);
+            }
+            other => {
+                if let Some(phy) = &self.physics {
+                    phy.send(physics::Request::Disturb(other));
+                }
+            }
+        }
+    }
+
+    /// The pack's charge now, as if it had been fitted so.
+    pub(crate) fn set_battery_soc(&mut self, soc: f64) {
+        if let Some(board) = &mut self.power {
+            board.battery.soc = soc;
+            board.sample(&self.mcu, self.ticks, 0.0);
+        }
+    }
+}

@@ -364,7 +364,7 @@ rim speeds of each wheel per segment. Such a route also writes
 the level floor (force, normal and point in the map).
 
 ```sh
-S50_PROBE=/path/to/probe cargo test --release -p sim-core --bin s50 mesh_probe -- --ignored --nocapture
+S50_PROBE=/path/to/probe cargo test --release -p sim-core --lib mesh_probe -- --ignored --nocapture
 ```
 
 `surface_probe` reads `grid` (raw, no newline), `surface.xml` and `routes`

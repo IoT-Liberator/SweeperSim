@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Verify TIM2 CH3 LED PWM telemetry via live.rs --live --external stepping.
+"""Verify TIM2 CH3 LED PWM telemetry via bench/line_protocol.rs --live --external stepping.
 Sends state queries and 5-second equivalent steps, collects ledPwmPct values,
 prints only aggregate duty counts. No commands to robot or network.
 """

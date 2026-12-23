@@ -3,8 +3,7 @@
 //! Only the SIL boundary sees native platform layout. No wall clock, shared
 //! mutable state, OS services or heap allocation in this crate.
 #![no_std]
-#[path = "../../../crates/sim-core/src/sil_contract.rs"]
-pub mod abi;
+pub use sweepersim_sil as abi;
 mod motion;
 pub use abi::stream;
 use abi::{Actuation, Sensors, Topology, ABI, DIRECT, DUTY, MCU, NAVIGATION, VELOCITY};

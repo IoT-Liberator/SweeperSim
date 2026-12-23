@@ -8,17 +8,16 @@ description = "Synchronous Rust emulation engine for the robot processors and se
 
 [[bin]]
 name = "s50"
-path = "src/main.rs"
+path = "src/bin/s50/main.rs"
 
 # Headless runner on the Session contract.
 [[bin]]
 name = "sweepersim"
-path = "src/sweepersim/main.rs"
+path = "src/bin/sweepersim/main.rs"
 
 [lib]
 name = "s50_runtime"
 crate-type = ["cdylib", "rlib"]
-test = false
 doctest = false
 
 [dependencies]
@@ -27,6 +26,7 @@ r16-soc = { path = "../r16-soc" }
 s50-stm32 = { package = "cortexsim-core", path = "../cortexsim-core" }
 s50-protocol = { path = "../protocol" }
 sim-ipc-proto = { path = "../sim-ipc-proto" }
+sweepersim-sil = { path = "../sweepersim-sil" }
 roxmltree = "0.14"
 rapier3d-f64 = "0.36.1"
 

@@ -3,7 +3,7 @@
 Firmware for the simulator's native (software-in-the-loop) mode: no emulated
 processor, one host library per processor slot, called once per 1 ms control
 tick. This library implements both slots of the Roborock S50 model through
-the `s50_sil_v1` interface (`crates/sim-core/src/sil.rs` describes it):
+the `s50_sil_v1` interface (`crates/sweepersim-sil/include/sil.h` describes it):
 
 - `src/navigation.rs` (role 2, the application processor's job): waits for
   Start/Clean, then drives ahead, follows a wall on its right with the lidar,

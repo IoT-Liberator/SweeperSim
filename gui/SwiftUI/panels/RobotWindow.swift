@@ -39,7 +39,7 @@ import SwiftUI
 // Item 7, the robot's own map (SLAM), is delivered: the board prints the OEM
 // application's grid, believed pose and path every 2 s of virtual time as
 // `ROBOT_MAP_STATUS/GRID/POSE/PATH` lines (`RobotMap` in
-// crates/sim-core/src/r16.rs, asked for with the `robot-map` command);
+// crates/sim-core/src/r16/map_publish.rs, asked for with the `robot-map` command);
 // `RobotMapModel` in LinuxPanel.swift reads them. RobotMapLayer.swift draws
 // them in the scene and RobotMapView.swift draws the inset and comparison.
 

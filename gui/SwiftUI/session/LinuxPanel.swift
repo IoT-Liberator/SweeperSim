@@ -172,7 +172,7 @@ struct LiveRay {
 // MARK: - The robot's own map
 
 // The engine prints the OEM application's map as `ROBOT_MAP_*` lines; their
-// exact format is documented at `RobotMap` in crates/sim-core/src/r16.rs.
+// exact format is documented at `RobotMap` in crates/sim-core/src/r16/map_publish.rs.
 
 /// The robot's occupancy grid, cropped to the box of its known cells.
 struct RobotMapGrid: Equatable, Sendable {

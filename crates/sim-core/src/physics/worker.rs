@@ -1,0 +1,642 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The worker: one robot, its scene and one span of integration.
+
+use super::*;
+
+/// The current span: its motion and what it produced.
+pub(super) struct Span {
+    pub(super) path: Path,
+    pub(super) duty: [f64; 2],
+    /// Rim speeds during the span, m/s.
+    pub(super) wheels: [f64; 2],
+    /// The IMU point's velocity and the body's angular velocity during the
+    /// span, world frame.
+    pub(super) velocity: [f64; 3],
+    pub(super) spin: [f64; 3],
+    pub(super) events: Vec<Event>,
+    /// Sensor readings and contacts at the start, rising edges and input
+    /// levels before the span.
+    pub(super) reading: Reading,
+    pub(super) touch: Touch,
+    pub(super) pulses: [u64; 2],
+    pub(super) inputs: (u8, u8),
+    /// The wall-follow code the MCU had before the span.
+    pub(super) wall: Option<u16>,
+}
+
+// ── worker state (lives on the physics thread) ─────────────────────
+
+/// Kept private to this worker until the controller supplies matching inputs.
+/// The board and plugin paths complete the live row at different instants.
+#[derive(Debug)]
+pub struct Captured {
+    pub physics: history::PhysicsV1,
+    pub truth: true_pose::TruthV1,
+    pub live: latest_io::RobotLiveV1,
+}
+
+// First boundary on or after each 1/60 s target. In 50 ms there are
+// exactly 20 boundaries and three targets. No floating point drift.
+pub(super) fn record_step(sequence: u64) -> bool {
+    matches!((sequence - 1) % 20, 0 | 7 | 14)
+}
+
+/// The viewer's own differentiation state. Sampling must never touch the
+/// IMU's sample clock, noise, or previous measurement.
+pub(super) struct Viewer {
+    pub(super) recording: bool,
+    pub(super) captured: Option<Box<Captured>>,
+    pub(super) history: &'static history::History,
+    pub(super) skins: &'static crate::observe::soft_skin::Slot,
+    pub(super) sequence: u64,
+    pub(super) velocity: Option<[f64; 3]>,
+    /// Only robot workers have an inspector. A standalone MCU bench can
+    /// take the process-wide truth slot without taking these readings.
+    pub(super) inspector: Option<&'static latest_io::Slot>,
+    pub(super) boundary: Option<latest_io::RobotLiveV1>,
+    /// Acquisition counter at the last stop, independent of the ray stream.
+    pub(super) sweep_start: u64,
+}
+
+impl Viewer {
+    pub(super) fn new(
+        history: &'static history::History,
+        skins: &'static crate::observe::soft_skin::Slot,
+        run: u32,
+        inspector: Option<&'static latest_io::Slot>,
+    ) -> Self {
+        history.begin(run);
+        skins.begin(run);
+        if let Some(slot) = inspector {
+            slot.begin(run);
+        }
+        Self {
+            history,
+            skins,
+            sequence: 0,
+            velocity: None,
+            inspector,
+            boundary: None,
+            recording: false,
+            captured: None,
+            sweep_start: 0,
+        }
+    }
+}
+
+pub(super) struct Worker {
+    pub(super) cleaning: Option<robot::CleaningDrives>,
+    pub(super) fit: Fit,
+    pub(super) dynamics: dynamics::Dynamics,
+    pub(super) lidar: Option<lidar::Lidar>,
+    pub(super) edge: Option<[f64; 4]>,
+    pub(super) span: Option<Span>,
+    /// The latest instant a request named.
+    pub(super) clock: u64,
+    /// Sensor readings and contacts at the end of the integrated time.
+    pub(super) reading: Reading,
+    pub(super) touch: Touch,
+    /// The new board starts with released switch levels.
+    pub(super) reassert_travel: bool,
+    /// Accumulated rim travel of each wheel, either direction, m, and the
+    /// half pitches it has passed.
+    pub(super) odometer: [f64; 2],
+    pub(super) halves: [u64; 2],
+    pub(super) pulses: [u64; 2],
+    /// Bumper and floor levels the MCU has once it applied the events so
+    /// far.
+    pub(super) switches: u8,
+    pub(super) missing: u8,
+    /// The wall-follow code the MCU has once it applied the events so far;
+    /// none before the first one.
+    pub(super) wall: Option<u16>,
+    /// The scene's walls and unknown cells, which the wall-follow ray meets:
+    /// the same boxes as the dynamics' obstacles.
+    pub(super) walls: Vec<dynamics::Block>,
+    /// In a scene with a mesh, the mesh, which the wall-follow ray meets
+    /// instead, and the pose that carries the world frame into its map
+    /// frame.
+    pub(super) mesh: Option<(std::sync::Arc<crate::scene::mesh::MeshScene>, rapier3d_f64::prelude::Pose)>,
+    pub(super) illuminated: bool,
+    /// The previous IMU sample's span, IMU point velocity and attitude,
+    /// and its specific force.
+    pub(super) imu: Option<(u64, [f64; 3], [f64; 3], [f64; 3])>,
+    pub(super) noise: imu::Noise,
+    /// Zero without a session seed: the model's own noise sequence.
+    pub(super) seed_mix: u64,
+    pub(super) faults: crate::physics::disturbances::Physical,
+    pub(super) supply_v: Option<f64>,
+    pub(super) board_step: BoardStep,
+    /// Publishes the true state for a viewer; reads nothing back.
+    pub(super) truth: true_pose::Writer,
+    pub(super) viewer: Option<Viewer>,
+}
+
+impl Worker {
+    pub(super) fn new() -> Self {
+        Self::with_model(&robot::active().model)
+    }
+
+    pub(super) fn with_model(model: &robot::Model) -> Self {
+        let fit = Fit::new(model);
+        let mut dynamics = dynamics::Dynamics::new(model, fit.floor_friction);
+        for _ in 0..SETTLE {
+            dynamics.step([0.0; 2]);
+        }
+        // Settled; put the axle back on the origin, heading along +X.
+        let axle = dynamics.state().axle;
+        let origin = dynamics.state().origin;
+        dynamics.place(origin[0] - axle[0], origin[1] - axle[1], 0.0);
+        let mut worker = Self {
+            cleaning: None,
+            fit,
+            dynamics,
+            lidar: None,
+            edge: None,
+            span: None,
+            clock: 0,
+            reading: Reading::default(),
+            touch: Touch::default(),
+            reassert_travel: true,
+            odometer: [0.0; 2],
+            halves: [1; 2],
+            pulses: [0; 2],
+            switches: 0,
+            missing: 0,
+            wall: None,
+            walls: Vec::new(),
+            mesh: None,
+            illuminated: false,
+            imu: None,
+            noise: imu::Noise::new(
+                model.sensors.iter().find_map(|s| s.imu),
+                model.sensors.iter().find_map(|s| s.imu).map_or(robot::IMU_SEED, |f| f.seed),
+            ),
+            seed_mix: 0,
+            faults: Default::default(),
+            supply_v: None,
+            board_step: Default::default(),
+            truth: true_pose::Writer::idle(),
+            viewer: None,
+        };
+        worker.reading = worker.read();
+        worker.touch = worker.touch();
+        worker
+    }
+
+    pub(super) fn touch(&self) -> Touch {
+        let s = self.dynamics.state();
+        Touch {
+            contact: s.touching,
+            wheel_drop: std::array::from_fn(|i| s.suspension[i] <= self.fit.wheel_drop[i]),
+            lds_cap: self.fit.lds_cap.zip(s.lds_cap).map(|(trigger, q)| -q >= trigger),
+        }
+    }
+
+    /// The robot as the dynamics has it now, at the end of the integrated
+    /// time.
+    pub(super) fn body(&self) -> Body {
+        let s = self.dynamics.state();
+        let [roll, pitch, yaw] = s.attitude;
+        let turn = rotation(roll, pitch, yaw);
+        let scanner = apply(&turn, self.fit.scanner);
+        Body {
+            pose: [s.axle[0], s.axle[1], yaw],
+            z: s.axle[2],
+            roll,
+            pitch,
+            scanner: [s.axle[0] + scanner[0], s.axle[1] + scanner[1], yaw],
+            scanner_z: s.axle[2] + scanner[2],
+        }
+    }
+
+    pub(super) fn path(&self) -> Path {
+        self.span.as_ref().map_or_else(|| Path::still(self.body()), |s| s.path)
+    }
+
+    /// Approximate bristle engagement from the physical floor under the
+    /// roller and rotating sweep. Independent of cliff inputs and commands.
+    pub(super) fn brush_contact(&self, spec: &robot::CleaningDrives) -> [f64; 2] {
+        let body = self.body();
+        let turn = body.rotation();
+        let axle = [body.pose[0], body.pose[1], body.z];
+        let down = apply(&turn, [0., 0., -1.]);
+        let engagement = |at: [f64; 3], x, y, travel: f64| {
+            let local = [at[0] + x, at[1] + y, at[2]];
+            let offset = apply(&turn, std::array::from_fn(|i| local[i] - self.fit.axle[i]));
+            let origin = std::array::from_fn(|k| axle[k] + offset[k]);
+            self.dynamics.floor_ray(origin, down, at[2] + travel)
+                .map_or(0., |gap| (1. + (at[2] - gap) / travel).clamp(0., 2.))
+        };
+        let [main, side] = spec.position;
+        let travel = spec.travel.min(spec.roller_radius - main[2]);
+        let roller = [-spec.half_width, 0., spec.half_width]
+            .map(|y| engagement(main, 0., y, travel)).iter().sum::<f64>() / 3.;
+        let r = spec.sweep;
+        let sweep = [(r, 0.), (-r, 0.), (0., r), (0., -r)]
+            .map(|(x, y)| engagement(side, x, y, side[2])).iter().sum::<f64>() / 4.;
+        [roller, sweep]
+    }
+
+    /// Wheel angles, shell and floor sensors at the end of the integrated
+    /// time.
+    pub(super) fn read(&self) -> Reading {
+        let s = self.dynamics.state();
+        let body = self.body();
+        let turn = body.rotation();
+        let axle = [body.pose[0], body.pose[1], body.z];
+        let mut floor = [0.0; 4];
+        for (i, (at, look, range, _)) in self.fit.floor.iter().enumerate() {
+            let offset = apply(&turn, *at);
+            let origin = std::array::from_fn(|k| axle[k] + offset[k]);
+            floor[i] = self
+                .dynamics
+                .floor_ray(origin, apply(&turn, *look), *range)
+                .unwrap_or(*range);
+        }
+        for (value, (sight, (_, _, range, _))) in floor.iter_mut().zip(self.faults.cliff.iter().zip(&self.fit.floor)) {
+            match sight {
+                crate::physics::disturbances::Sight::Clear => {}
+                crate::physics::disturbances::Sight::Dark => *value = *range,
+                crate::physics::disturbances::Sight::Blocked => *value = 0.0,
+            }
+        }
+        let wall = self.fit.wall.as_ref().and_then(|w| {
+            let offset = apply(&turn, w.position);
+            let origin = std::array::from_fn(|k| axle[k] + offset[k]);
+            let ray = match &self.mesh {
+                None => wall_ray(&self.walls, origin, apply(&turn, w.look), w.range),
+                Some((mesh, to_map)) => {
+                    use rapier3d_f64::prelude::Vector;
+                    let at = *to_map * Vector::from(origin);
+                    let look = to_map.rotation * Vector::from(apply(&turn, w.look)).try_normalize()?;
+                    mesh.ray([at.x, at.y, at.z], [look.x, look.y, look.z], w.range)
+                }
+            };
+            let ray = self.lidar.as_ref().and_then(|scan|
+                scan.dock_ray(origin, apply(&turn, w.look), ray.unwrap_or(w.range))
+            ).or(ray);
+            let soft = self.dynamics.furnishings.iter().filter_map(|b|
+                b.skin.ray(origin.into(), apply(&turn, w.look).into(), ray.unwrap_or(w.range))
+            ).reduce(f64::min);
+            soft.or(ray).map(|ray| (ray - w.edge).max(0.0))
+        });
+        let wall = match self.faults.wall {
+            crate::physics::disturbances::Sight::Clear => wall,
+            crate::physics::disturbances::Sight::Dark => None,
+            crate::physics::disturbances::Sight::Blocked => Some(0.0),
+        };
+        Reading {
+            angle: [s.wheels[0].angle, s.wheels[1].angle],
+            suspension: s.suspension,
+            cap: s.lds_cap,
+            bumper: -s.bumper,
+            // A shell pushed in without a contact (springing back) keeps
+            // the side of the contact that pushed it.
+            side: s.bumper_contact.or(if -s.bumper > 0.0 { self.reading.side } else { None }),
+            floor,
+            wall,
+        }
+    }
+
+    pub(super) fn dock_input(&self, now: u64, body: &Body) -> Option<Signal> {
+        let scan = self.lidar.as_ref()?;
+        let dock = scan.dock.as_ref()?;
+        let rx = &dock.board.as_ref()?.receivers;
+        Some(Signal::Dock {
+            seated: dock.seated(body),
+            masks: self.faults.ir(dock.beacon.visible(now, rx, body, scan)),
+        })
+    }
+
+    /// Re-evaluate the optical paths at actual bit starts. A start on the
+    /// span boundary uses Dock itself. The MCU side times each trailing edge.
+    pub(super) fn dock_pulses(&self, path: Path, now: u64, events: &mut Vec<Event>) {
+        let Some(scan) = &self.lidar else { return };
+        let Some(dock) = &scan.dock else { return };
+        let Some(board) = &dock.board else { return };
+        let timing = dock.beacon.timing_ticks();
+        let mut tick = crate::dock::ir_paths::next_pulse(now, timing);
+        while tick < path.start + SPAN {
+            let masks = self.faults.ir(dock.beacon.visible(tick, &board.receivers, &path.at(tick), scan));
+            events.push(Event {
+                tick,
+                signal: Signal::DockIr { masks },
+            });
+            tick = crate::dock::ir_paths::next_pulse(tick, timing);
+        }
+    }
+
+    #[cfg(test)]
+    /// Integrate one span from `now` and stamp its input changes.
+    pub(super) fn step(&mut self, now: u64, duty: [f64; 2]) -> Vec<Event> {
+        self.integrate(now, duty, None).0
+    }
+
+    pub(super) fn integrate(&mut self, now: u64, duty: [f64; 2], supply_v: Option<f64>)
+        -> (Vec<Event>, Option<[f64; 2]>)
+    {
+        if let Some(span) = &self.span {
+            assert_eq!(now, span.path.start + SPAN, "physics step off its 2.5 ms schedule");
+        }
+        self.flush(now);
+        let from = self.body();
+        let dock = self.dock_input(now, &from);
+        self.publish_truth(now, &from);
+        let before = self.reading;
+        let (pulses, inputs, wall) = (self.pulses, (self.switches, self.missing), self.wall);
+        let winding_a = if let Some(v) = supply_v {
+            Some(self.dynamics.step_powered(duty, v))
+        } else {
+            self.dynamics.step(duty);
+            None
+        };
+        if !self.dynamics.furnishings.is_empty() {
+            self.update_skins(Some(now));
+        }
+        let after = self.read();
+        let mut events = Vec::new();
+
+        for i in 0..2 {
+            let (kept, counted, odometer, halves) = (events.len(), self.pulses[i], self.odometer[i], self.halves[i]);
+            if winding_a.is_some() {
+                let pitches = self.fit.wheel[i] / self.fit.pitch[i];
+                self.pulses[i] += encoder_slots(
+                    i, now, before.angle[i] * pitches, after.angle[i] * pitches, &mut events,
+                );
+                if self.faults.encoder_cut[i] {
+                    events.truncate(kept);
+                    self.pulses[i] = counted;
+                }
+                continue;
+            }
+            // Native and legacy mechanical traces keep their original
+            // accumulated-rim-travel convention in both directions.
+            let travel = (after.angle[i] - before.angle[i]).abs() * self.fit.wheel[i];
+            // A solver that blew up must not count edges for ever.
+            let travel = if travel.is_finite() && travel < 1.0 { travel } else { 0.0 };
+            let (start, half) = (self.odometer[i], self.fit.pitch[i] / 2.0);
+            let end = start + travel;
+            loop {
+                let at = (self.halves[i] + 1) as f64 * half;
+                if at >= end {
+                    break;
+                }
+                self.halves[i] += 1;
+                let high = self.halves[i] % 2 == 0;
+                let f = (at - start) / travel;
+                let tick = now + ((f * SPAN as f64) as u64).min(SPAN - 1);
+                events.push(Event {
+                    tick,
+                    signal: Signal::Encoder { wheel: i, high },
+                });
+                self.pulses[i] += u64::from(high);
+            }
+            self.odometer[i] = end;
+            // A disconnected encoder: the disc turns, nothing arrives.
+            if self.faults.encoder_cut[i] {
+                events.truncate(kept);
+                (self.pulses[i], self.odometer[i], self.halves[i]) = (counted, odometer, halves);
+            }
+        }
+
+        // Switches and floor sensors: a level the MCU does not have yet at
+        // the start is reported at the start; a change during the span at
+        // the instant its quantity crosses the threshold.
+        let (s0, m0) = levels(&self.fit, &before);
+        let (s1, m1) = levels(&self.fit, &after);
+        let (s0, s1) = (self.faults.switches(s0), self.faults.switches(s1));
+        for side in 0..2 {
+            let bit = 1 << side;
+            let mut level = self.switches & bit;
+            for (tick, want) in [(now, s0 & bit), (crossing(now, before.bumper, after.bumper, self.fit.bumper_trigger), s1 & bit)] {
+                if want != level {
+                    level = want;
+                    events.push(Event {
+                        tick,
+                        signal: Signal::Bumper { side, closed: want != 0 },
+                    });
+                }
+            }
+            self.switches = (self.switches & !bit) | level;
+        }
+        travel_events(&self.fit, now, &before, &after, self.reassert_travel.then_some(now), &mut events);
+        self.reassert_travel = false;
+        for (sensor, (.., threshold)) in self.fit.floor.iter().enumerate() {
+            let bit = 1 << sensor;
+            let mut level = self.missing & bit;
+            let mid = crossing(now, before.floor[sensor], after.floor[sensor], *threshold);
+            for (tick, want) in [(now, m0 & bit), (mid, m1 & bit)] {
+                if want != level {
+                    level = want;
+                    events.push(Event {
+                        tick,
+                        signal: Signal::Floor { sensor, missing: want != 0 },
+                    });
+                }
+            }
+            self.missing = (self.missing & !bit) | level;
+        }
+
+        // The wall-follow code is sampled once per step, at its start: the
+        // robot as the MCU thread knows it at `now`, nothing from the span
+        // that is still to be integrated. A code the MCU does not have yet
+        // is reported at the start.
+        if let Some(w) = &self.fit.wall {
+            let code = wall_code(&w.response, before.wall);
+            if self.wall != Some(code) {
+                self.wall = Some(code);
+                events.push(Event {
+                    tick: now,
+                    signal: Signal::Wall { code },
+                });
+            }
+        }
+        let path = Path { start: now, from, to: self.body() };
+        if let Some(signal) = dock {
+            events.push(Event { tick: now, signal });
+            self.dock_pulses(path, now, &mut events);
+        }
+        events.sort_by_key(|e| e.tick);
+
+        let s = self.dynamics.state();
+        self.span = Some(Span {
+            path,
+            duty,
+            wheels: std::array::from_fn(|i| s.wheels[i].speed * self.fit.wheel[i]),
+            velocity: self.dynamics.point(self.imu_point()).1,
+            spin: s.angular_velocity,
+            events: events.clone(),
+            reading: before,
+            touch: self.touch,
+            pulses,
+            inputs,
+            wall,
+        });
+        self.reading = after;
+        self.touch = self.touch();
+        self.clock = now;
+        (events, winding_a)
+    }
+
+    /// The IMU position in the model frame.
+    pub(super) fn imu_point(&self) -> [f64; 3] {
+        std::array::from_fn(|i| self.fit.imu[i] + self.fit.axle[i])
+    }
+
+    /// Advance the scanner through `now` along the current span.
+    pub(super) fn flush(&mut self, now: u64) {
+        let path = self.path();
+        if let Some(scan) = &mut self.lidar {
+            scan.advance(now, |t| path.at(t).placement());
+        }
+        self.clock = self.clock.max(now);
+    }
+
+    /// One IMU sample from the current span: the IMU point's acceleration
+    /// as the change of its velocity since the previous sample's span,
+    /// gravity through roll and pitch, and the body's angular velocity.
+    pub(super) fn imu(&mut self) -> ([f64; 3], [f64; 3]) {
+        let (start, velocity, spin, mid, activity) = match &self.span {
+            Some(s) => (
+                s.path.start,
+                s.velocity,
+                s.spin,
+                s.path.at(s.path.start + SPAN / 2),
+                imu::Activity::of_drive(s.duty, s.wheels),
+            ),
+            None => {
+                let s = self.dynamics.state();
+                (
+                    self.clock,
+                    self.dynamics.point(self.imu_point()).1,
+                    s.angular_velocity,
+                    self.body(),
+                    imu::Activity::default(),
+                )
+            }
+        };
+        let attitude = [mid.roll, mid.pitch, mid.pose[2]];
+        let now = mid.rotation();
+        let kinematic = match self.imu {
+            // Two samples in the same span see the same motion.
+            Some((last, _, _, accel)) if last == start => accel,
+            Some((last, before, previous, _)) if last < start => {
+                let dt = (start - last) as f64 / 72e6;
+                let accel = std::array::from_fn(|i| (velocity[i] - before[i]) / dt);
+                // Rotated with the attitude halfway between the samples.
+                let mean: [f64; 3] = std::array::from_fn(|i| (attitude[i] + previous[i]) / 2.0);
+                unapply(&rotation(mean[0], mean[1], mean[2]), accel)
+            }
+            _ => [0.0; 3],
+        };
+        self.imu = Some((start, velocity, attitude, kinematic));
+        let up = unapply(&now, [0.0, 0.0, imu::GRAVITY]);
+        let accel = std::array::from_fn(|i| kinematic[i] + up[i]);
+        let gyro = unapply(&now, spin);
+        // Noise and vibration are a function of the sample's tick.
+        let (mut accel, mut gyro) = self.noise.apply(start, activity, accel, gyro);
+        if let Some((gyro_rms, accel_rms, seed)) = self.faults.imu_noise {
+            (accel, gyro) = imu::Noise::white(gyro_rms, accel_rms, seed ^ self.seed_mix).apply(start, activity, accel, gyro);
+        }
+        for i in 0..3 {
+            gyro[i] += self.faults.imu_bias[0][i];
+            accel[i] += self.faults.imu_bias[1][i];
+        }
+        (accel, gyro)
+    }
+
+    pub(super) fn disturb(&mut self, d: crate::physics::disturbances::Disturbance) {
+        use crate::physics::disturbances::Disturbance::*;
+        match d {
+            WheelStall { side, on } => self.dynamics.block_wheel(side, on),
+            WheelFree { side, on } => self.dynamics.open_wheel(side, on),
+            EncoderCut { side, on } => self.faults.encoder_cut[side] = on,
+            Bumper { side, stuck } => self.faults.bumper[side] = stuck,
+            Cliff { index, sight } => self.faults.cliff[index] = sight,
+            Wall(sight) => self.faults.wall = sight,
+            DockIr { receiver, on } => self.faults.dock_ir_dark[receiver] = on,
+            Lidar { dark } => {
+                if let Some(scan) = &mut self.lidar {
+                    scan.dark = dark;
+                }
+            }
+            ImuBias { gyro, accel } => self.faults.imu_bias = [gyro, accel],
+            ImuNoise { gyro_rms, accel_rms, seed } => {
+                self.faults.imu_noise = (gyro_rms != 0. || accel_rms != 0.).then_some((gyro_rms, accel_rms, seed));
+            }
+            Lift(on) => match (on, self.faults.held) {
+                (true, None) => {
+                    let [x, y, yaw] = self.body().pose;
+                    let z = self.dynamics.height();
+                    self.faults.held = Some((z, [x, y, yaw]));
+                    let [fx, fy] = self.frame_of([x, y, yaw]);
+                    self.dynamics.hand(Some([fx, fy, yaw, z + LIFT_HEIGHT]));
+                }
+                (false, Some((z, pose))) => {
+                    self.faults.held = None;
+                    self.dynamics.hand(None);
+                    self.set_down(pose, z);
+                }
+                _ => {}
+            },
+            Place(at) => {
+                let pose = self.lidar.as_ref().map_or(at, |scan| scan.to_world(at));
+                let z = self.faults.held.take().map_or_else(|| self.dynamics.height(), |held| held.0);
+                self.dynamics.hand(None);
+                self.set_down(pose, z);
+            }
+            Push(force) => {
+                // The force is named in the scene; the world is turned by its start.
+                let turn = self.lidar.as_ref().map_or(0., |scan| scan.to_scene([0.; 3])[2]);
+                let (s, c) = turn.sin_cos();
+                self.dynamics.push([c * force[0] + s * force[1], -s * force[0] + c * force[1]]);
+            }
+            // Switches the board owns; see the board models.
+            Bin { .. } | Cap { .. } => {}
+            // Only a software-in-the-loop session has the link.
+            Link { .. } | Halt { .. } => {}
+        }
+    }
+
+    /// Input levels before `tick`: those before the span and its events
+    /// before `tick`.
+    pub(super) fn inputs_at(&self, tick: u64) -> ([u64; 2], u8, u8, Touch) {
+        let Some(span) = &self.span else {
+            return (self.pulses, self.switches, self.missing, self.touch);
+        };
+        let mut touch = span.touch;
+        if tick >= span.path.start + SPAN {
+            touch.contact = self.touch.contact;
+        }
+        let (mut pulses, (mut switches, mut missing)) = (span.pulses, span.inputs);
+        for e in span.events.iter().take_while(|e| e.tick < tick) {
+            match e.signal {
+                Signal::Encoder { wheel, high } => pulses[wheel] += u64::from(high),
+                Signal::Bumper { side, closed } => {
+                    switches = (switches & !(1 << side)) | (u8::from(closed) << side)
+                }
+                Signal::Floor { sensor, missing: m } => {
+                    missing = (missing & !(1 << sensor)) | (u8::from(m) << sensor)
+                }
+                Signal::Drop { side, lifted } => touch.wheel_drop[side] = lifted,
+                Signal::Cap { pressed } => touch.lds_cap = Some(pressed),
+                Signal::Bin { .. } | Signal::Wall { .. } | Signal::Dock { .. } | Signal::DockIr { .. } => {}
+            }
+        }
+        (pulses, switches, missing, touch)
+    }
+
+    /// The wall-follow code before `tick`, as [`Self::inputs_at`] has the
+    /// other levels.
+    pub(super) fn wall_at(&self, tick: u64) -> Option<u16> {
+        let Some(span) = &self.span else { return self.wall };
+        span.events
+            .iter()
+            .take_while(|e| e.tick < tick)
+            .fold(span.wall, |code, e| match e.signal {
+                Signal::Wall { code } => Some(code),
+                _ => code,
+            })
+    }
+}

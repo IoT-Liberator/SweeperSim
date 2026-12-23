@@ -6,7 +6,7 @@
 
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use crate::session::*;
-use crate::sil_contract::Topology;
+use sweepersim_sil::Topology;
 use crate::sil::native::{Engine, Graph, LegacyText, SceneSpec, TickReport, POSE_MS, SCAN_MS};
 use std::{
     io::Write,
@@ -399,7 +399,7 @@ impl Owner<'_> {
     fn fault(&mut self, now: u64, id: Option<u64>, spec: FaultSpec) {
         let ending = id.is_none();
         let at = VirtualTime(now * MS);
-        let applied = crate::disturb::Disturbance::from_spec(&spec, ending).and_then(|d| self.engine.disturb(d));
+        let applied = crate::physics::disturbances::Disturbance::from_spec(&spec, ending).and_then(|d| self.engine.disturb(d));
         if let Err(detail) = applied {
             if let Some(id) = id {
                 let error = SessionError::Unsupported { operation: "inject", detail };
@@ -407,7 +407,7 @@ impl Owner<'_> {
             }
             return;
         }
-        self.shared.emit(at, StampTiming::Exact, None, Event::Log(crate::disturb::record(&spec, ending)));
+        self.shared.emit(at, StampTiming::Exact, None, Event::Log(crate::physics::disturbances::record(&spec, ending)));
         let Some(id) = id else { return };
         let mut effects = Vec::new();
         if let Some(duration) = spec.duration {

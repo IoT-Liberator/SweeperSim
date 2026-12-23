@@ -820,7 +820,7 @@ impl Session for Handle {
             }
         }
         if let Input::Fault(spec) = &request.input {
-            if let Err(detail) = crate::disturb::Disturbance::from_spec(spec, false) {
+            if let Err(detail) = crate::physics::disturbances::Disturbance::from_spec(spec, false) {
                 return invalid(detail);
             }
         }

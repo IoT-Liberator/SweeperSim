@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Minimal polling AP example. No map, pose, wheel commands or navigation
 //! logic from the host. A framed response triggers one short bench exercise.
-#[allow(dead_code)]
-#[path = "../../../crates/sim-core/src/node_contract.rs"]
-mod wire;
 use core::ffi::c_void;
 use s50_protocol::{Decoder, VERSION_REQUEST};
 use sweepersim_fw_ap::{lds, link};
+use sweepersim_sil::node_contract as wire;
 use wire::{NodeBusV1, AP, NODE_ABI, READY, S50};
 
 const UART1: u32 = 0x01c2_8400;

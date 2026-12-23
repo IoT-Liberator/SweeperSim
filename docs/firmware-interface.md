@@ -1,11 +1,12 @@
 # Firmware interface: software in the loop
 
 The contract between a firmware built as a host library and the simulator
-(SweeperSim). C: [sil.h](../crates/sim-core/src/sil.h). Rust: the crate
-[sweepersim-sil](../crates/sweepersim-sil), which has no dependencies; depend
-on it instead of copying structs. Board sessions, where processors or their
+(SweeperSim). C: [sil.h](../crates/sweepersim-sil/include/sil.h). Rust: the crate
+[sweepersim-sil](../crates/sweepersim-sil), which has no dependencies, holds
+the headers too and is what the engine itself is built against; depend on it
+instead of copying structs (`default-features = false` for a `no_std` build). Board sessions, where processors or their
 registers are emulated, are a different interface
-([node.h](../crates/sim-core/src/node.h), [mcp.md](mcp.md)).
+([node.h](../crates/sweepersim-sil/include/node.h), [mcp.md](mcp.md)).
 
 Over MCP this page is `sweepersim://firmware-interface`.
 
@@ -452,7 +453,7 @@ replayable.
 
 ### Format, version 1
 
-Readers: [sil_tape.rs](../crates/sim-core/src/sil_tape.rs) (`sweepersim_sil::tape`,
+Readers: [sil_tape.rs](../crates/sweepersim-sil/src/sil_tape.rs) (`sweepersim_sil::tape`,
 standard library only) and
 [sweepersim_tape.h](../crates/sweepersim-sil/include/sweepersim_tape.h) (C).
 
