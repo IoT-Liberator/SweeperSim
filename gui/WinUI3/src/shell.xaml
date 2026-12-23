@@ -89,9 +89,6 @@
    <Grid Grid.Row="1" x:Name="Surface" AutomationProperties.Name="Scene"/>
    <Grid Grid.Row="1" x:Name="FloorBar" VerticalAlignment="Top" Padding="12,10">
     <StackPanel x:Name="Overlays" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Top">
-     <Border x:Name="InfoBox" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="12,8" HorizontalAlignment="Left">
-      <TextBlock x:Name="Hud" MaxWidth="260" FontSize="12" TextWrapping="Wrap"/>
-     </Border>
      <Border Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
       <StackPanel Orientation="Horizontal" Spacing="3"><ToggleButton x:Name="Trail" Content="Trail" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="LiDAR" Content="LiDAR rays" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Contacts" Content="Contacts" IsChecked="True" FontSize="12" Padding="10,4"/></StackPanel>
      </Border>
@@ -100,17 +97,18 @@
      </Border>
     </StackPanel>
     <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Spacing="6">
-     <StackPanel Orientation="Horizontal" Spacing="5" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="4,2">
+     <StackPanel Orientation="Horizontal" Spacing="5" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="4,0" Height="36">
       <RadioButton x:Name="Iso" GroupName="Viewpoint" Content="Isometric" MinWidth="0" FontSize="12"/>
       <RadioButton x:Name="Overhead" GroupName="Viewpoint" Content="Top" MinWidth="0" FontSize="12" IsChecked="True"/>
      </StackPanel>
-     <StackPanel Orientation="Horizontal" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="2" VerticalAlignment="Top">
-      <Button x:Name="Minus" Content="−" ToolTipService.ToolTip="Zoom out"/>
-      <TextBlock x:Name="Zoom" FontFamily="Cascadia Mono, Consolas" FontSize="12" Margin="6,0" VerticalAlignment="Center" Text="100%"/>
-      <Button x:Name="Plus" Content="+" ToolTipService.ToolTip="Zoom in"/>
-      <Button x:Name="FitScene" ToolTipService.ToolTip="Fit scene" AutomationProperties.Name="Fit scene"><FontIcon Glyph="&#xE9A6;" FontSize="14"/></Button>
+     <StackPanel Orientation="Horizontal" Spacing="2" Height="36" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3,0">
+      <Button x:Name="Minus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Zoom out" AutomationProperties.Name="Zoom out"><FontIcon Glyph="&#xE738;" FontSize="12"/></Button>
+      <Button x:Name="FitScene" Height="28" Width="52" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Show the whole house" AutomationProperties.Name="Show the whole house"><TextBlock x:Name="Zoom" FontFamily="Cascadia Mono, Consolas" FontSize="12" Text="100%"/></Button>
+      <Button x:Name="Plus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Zoom in" AutomationProperties.Name="Zoom in"><FontIcon Glyph="&#xE710;" FontSize="12"/></Button>
+      <Border Width="1" Height="16" Background="{ThemeResource OverlayEdge}" Margin="2,0"/>
+      <ToggleButton x:Name="Follow" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Centre on robot" AutomationProperties.Name="Centre on robot"><FontIcon Glyph="&#xE81D;" FontSize="14"/></ToggleButton>
      </StackPanel>
-     <Button x:Name="Options" Content="•••" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" VerticalAlignment="Top" AutomationProperties.Name="Scene options" ToolTipService.ToolTip="More scene controls"/>
+     <Button x:Name="Options" Content="•••" Height="36" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" VerticalAlignment="Top" AutomationProperties.Name="Scene options" ToolTipService.ToolTip="More scene controls"/>
     </StackPanel>
    </Grid>
    <Button Grid.Row="1" x:Name="CompareOpen" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Padding="6,4" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Compare with the house" AutomationProperties.Name="Compare with the house"><FontIcon Glyph="&#xE8A9;" FontSize="14"/></Button>
@@ -129,7 +127,7 @@
    </Grid>
    <StackPanel Grid.Row="1" x:Name="Extras" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,56,12,0" Spacing="6" Padding="10" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
     <ComboBox x:Name="MapMode" AutomationProperties.Name="Floor view" SelectedIndex="0"><ComboBoxItem Content="Scene and SLAM"/><ComboBoxItem Content="Robot map"/><ComboBoxItem Content="Registered map"/><ComboBoxItem Content="LiDAR reference"/></ComboBox>
-    <StackPanel Orientation="Horizontal" Spacing="6"><CheckBox x:Name="Follow" Content="Follow robot" IsChecked="False"/><Button x:Name="ExportScan" Content="Scan CSV"/></StackPanel>
+    <StackPanel Orientation="Horizontal" Spacing="6"><Button x:Name="ExportScan" Content="Scan CSV"/></StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="4"><Button x:Name="TurnLeft" Content="↶" ToolTipService.ToolTip="Rotate left"/><Button x:Name="TurnRight" Content="↷" ToolTipService.ToolTip="Rotate right"/><Button x:Name="CloseOptions" Content="Close"/></StackPanel>
    </StackPanel>
  </Grid>
@@ -331,7 +329,7 @@
          <Button x:Name="RemovePreset" Content="Remove preset"/>
         </StackPanel>
        </StackPanel>
-       <Expander Header="About SweeperSim" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+       <Expander Header="About SweeperSim" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
         <StackPanel Orientation="Horizontal" Spacing="16">
          <Image x:Name="AboutIcon" Width="64" Height="64" VerticalAlignment="Top"/>
          <StackPanel Spacing="4">

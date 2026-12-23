@@ -538,20 +538,6 @@ fn build(app: &adw::Application, opts: Settings, iso: bool, check: Option<String
         .build();
     overlay.add_overlay(&canvas);
     overlay.set_measure_overlay(&canvas, true);
-    let hud = label("", "caption");
-    hud.set_margin_start(10);
-    hud.set_margin_end(10);
-    hud.set_margin_top(7);
-    hud.set_margin_bottom(7);
-    hud.set_max_width_chars(32);
-    hud.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    let hbox = bx(V, 0);
-    hbox.add_css_class("card");
-    hbox.append(&hud);
-    hbox.set_valign(gtk::Align::Start);
-    hbox.set_halign(gtk::Align::Start);
-    pad(&hbox, 13);
-    overlay.add_overlay(&hbox);
     let scene = bx(V, 0);
     scene.add_css_class("card");
     scene.set_overflow(gtk::Overflow::Hidden);
@@ -1243,8 +1229,6 @@ fn build(app: &adw::Application, opts: Settings, iso: bool, check: Option<String
                         e.plan.name.as_deref().unwrap_or("Scene")
                     ));
                     sync.set_label(&e.sync_line());
-                    hud.set_label(&e.hud());
-                    hud.set_tooltip_text(Some(&e.hud()));
                     percent.set_label(&format!("{:.0}%", s.floor.zoom * 100.));
                     for ((value, detail), (primary, secondary)) in values.iter().zip(e.tiles()) {
                         value.set_label(&primary);

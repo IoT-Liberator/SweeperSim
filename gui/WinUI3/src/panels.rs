@@ -14,6 +14,10 @@ impl Screen {
     fn checked(&self, key: &str) -> Result<bool> {
         get::<ToggleButton>(&self.root, key)?.IsChecked()?.Value()
     }
+    pub fn stop_following(&self) -> Result<()> {
+        let off = PropertyValue::CreateBoolean(false)?.cast::<IReference<bool>>()?;
+        get::<ToggleButton>(&self.root, "Follow")?.SetIsChecked(&off)
+    }
     pub fn domains(&self) -> Result<(bool, bool)> {
         Ok((self.checked("McuDomain")?, self.checked("LinuxDomain")?))
     }
@@ -171,9 +175,7 @@ impl Screen {
         self.show("Telemetry", sim)?;
         self.show("Activity", focus)?;
         self.show("BenchStep", self.sim.config.bench())?;
-        let scene_width = get::<Grid>(&self.root, "Surface")?.ActualWidth()?;
         self.show("Overlays", self.floor.map != 1)?;
-        self.show("InfoBox", scene_width >= 700. && self.floor.map == 0)?;
         self.place_compare(sim)?;
         if !sim {
             self.show("Extras", false)?
@@ -181,7 +183,6 @@ impl Screen {
         self.block("Zoom", &format!("{:.0}%", 100. * self.floor.zoom))?;
         self.block("Sync", &self.sim.sync_line())?;
         if sim {
-            self.block("Hud", &self.sim.hud())?;
             self.block(
                 "RobotTitle",
                 &format!(

@@ -171,7 +171,10 @@ impl Screen {
                 self.show("Compare", cmd == "CompareOpen")?;
                 self.show("CompareOpen", cmd != "CompareOpen")?;
             }
-            "FitScene" => self.floor.reset(),
+            "FitScene" => {
+                self.floor.reset();
+                self.stop_following()?;
+            }
             "Top" => self.stage.camera.preset(1),
             "Under" => self.stage.camera.preset(2),
             "Label" => {
