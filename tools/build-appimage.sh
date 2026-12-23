@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Package the release produced by tools/build-gtk.sh as an AppImage on x86_64
+# Package the release produced by tools/build-linux.sh as an AppImage on x86_64
 # Linux. The image needs a glibc at least as new as the build host's.
-#   tools/build-appimage.sh VERSION
+#   tools/build-appimage.sh
 # APPIMAGETOOL names appimagetool, APPIMAGE_RUNTIME the type 2 runtime file.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app=org.iotliberator.SweeperSim
-version=${1:-0.1.5}
+version=$(cat VERSION)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $(uname -m) == x86_64 ]] || exit 2
 : "${APPIMAGETOOL:?set APPIMAGETOOL}" "${APPIMAGE_RUNTIME:?set APPIMAGE_RUNTIME}"
 out=$PWD/target/dist
@@ -15,7 +15,7 @@ mkdir -p "$out" target/appimage
 job=$(mktemp -d "$PWD/target/appimage/package.XXXXXXXX")
 root=$job/SweeperSim.AppDir
 usr=$root/usr
-bash tools/package/stage-linux.sh "$usr" "$job"
+bash tools/package/linux/stage-linux.sh "$usr"
 licenses=$usr/share/licenses/$app
 mkdir -p "$usr/lib" "$licenses/system"
 
@@ -64,7 +64,7 @@ RUN
 chmod 755 "$root/AppRun"
 query=$(command -v gdk-pixbuf-query-loaders-64 || command -v gdk-pixbuf-query-loaders || true)
 if [ -n "$query" ]; then install -m 755 "$query" "$usr/lib/gdk-pixbuf-query-loaders"; fi
-cp "tools/package/flatpak/$app.desktop" "gui/GTK4/icons/hicolor/scalable/apps/$app.svg" "$root/"
+cp "tools/package/linux/$app.desktop" "gui/GTK4/icons/hicolor/scalable/apps/$app.svg" "$root/"
 
 image="SweeperSim-$version-linux-x86_64.AppImage"
 ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --runtime-file "$APPIMAGE_RUNTIME" "$root" "$out/$image"

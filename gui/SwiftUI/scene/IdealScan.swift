@@ -3,7 +3,7 @@ import Foundation
 import simd
 
 /// The mesh in the house frame, in robot-map cells, from the bottom row up.
-/// See tools/diag/validate/truth_slice.py. Only an actual floor under a cell's
+/// See tools/evaluate/true_map.py. Only an actual floor under a cell's
 /// centre makes it free. An inferred floor can locate a wall in a void but
 /// leaves the rest of the void unknown.
 struct IdealScan: Sendable {

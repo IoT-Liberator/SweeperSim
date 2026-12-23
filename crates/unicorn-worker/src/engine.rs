@@ -58,8 +58,8 @@ type InstallTimer = unsafe extern "C" fn(
 /// Frequency of the board's counter.
 const COUNTER_HZ: u32 = 24_000_000;
 
-/// Shared with `tools/allwinner-r16/timer.rs`, which keeps the layout of the first four
-/// fields, and with `tools/allwinner-r16/arm_dispatch.c`, which uses all of them.
+/// Shared with `tools/unicorn/shims/timer.rs`, which keeps the layout of the first four
+/// fields, and with `tools/unicorn/shims/arm_dispatch.c`, which uses all of them.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct TimerState {

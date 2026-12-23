@@ -4,17 +4,8 @@ name: Packages
 
 on:
   workflow_call:
-    inputs:
-      version:
-        description: MAJOR.MINOR.PATCH
-        required: true
-        type: string
-
 permissions:
   contents: read
-
-env:
-  SWEEPERSIM_VERSION: ${{ inputs.version }}
 
 jobs:
   macos:
@@ -27,18 +18,18 @@ jobs:
         with:
           path: |
             .work/cargo/registry
-            .work/allwinner-r16
+            .work/unicorn
             target
-          key: package-macos-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/allwinner-r16/*', 'tools/build-unicorn.sh') }}
+          key: package-macos-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
           restore-keys: package-macos-
       - run: brew install xcodegen ninja pkg-config
       - name: Build the app
-        run: bash tools/build-desktop.sh
+        run: bash tools/build-macos.sh
       - name: Run the image-free checks
-        run: bash tools/test-desktop.sh
+        run: bash tools/test-macos.sh
       - name: Test the worker on the built Unicorn
         run: |
-          SWEEPERSIM_UNICORN_DIR="$PWD/.work/allwinner-r16/fast" \
+          SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/macos" \
             cargo test --release --locked -p unicorn-worker -- --ignored --test-threads=1
       - name: Verify the bundle and make the disk image
         run: |
@@ -49,7 +40,7 @@ jobs:
           ditto dist/SweeperSim.app target/dmg/SweeperSim.app
           ln -s /Applications target/dmg/Applications
           hdiutil create -volname SweeperSim -srcfolder target/dmg -ov -format UDZO \
-            "target/dist/SweeperSim-${SWEEPERSIM_VERSION}-macos-arm64.dmg"
+            "target/dist/SweeperSim-$(cat VERSION)-macos-arm64.dmg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-macos
@@ -71,12 +62,12 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.nuget/packages
-            .work/allwinner-r16
-          key: package-windows-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/allwinner-r16/*', 'tools/build-unicorn.ps1') }}
+            .work/unicorn
+          key: package-windows-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
           restore-keys: package-windows-
       - name: Build WinUI and the MSI
         shell: pwsh
-        run: ./tools/build-windows.ps1 -Package -PackageVersion $env:SWEEPERSIM_VERSION
+        run: ./tools/build-windows.ps1 -Package
       - name: Test the worker on the built Unicorn
         shell: pwsh
         run: |
@@ -107,12 +98,12 @@ jobs:
         with:
           path: |
             ~/.cargo/registry
-            .work/allwinner-r16
+            .work/unicorn
             target
-          key: package-linux-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/allwinner-r16/*', 'tools/build-unicorn-linux.sh') }}
+          key: package-linux-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
           restore-keys: package-linux-
-      - name: Build GTK4
-        run: bash tools/build-gtk.sh
+      - name: Build the GTK4 app
+        run: bash tools/build-linux.sh
       - name: Run the image-free checks
         run: |
           cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
@@ -121,10 +112,10 @@ jobs:
             cargo test --release --locked --manifest-path gui/shared/Cargo.toml --lib
       - name: Test the worker on the built Unicorn
         run: |
-          SWEEPERSIM_UNICORN_DIR="$PWD/.work/allwinner-r16/linux" \
+          SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/linux" \
             cargo test --release --locked -p unicorn-worker -- --ignored --test-threads=1
       - name: Build the Flatpak
-        run: bash tools/build-flatpak.sh "$SWEEPERSIM_VERSION"
+        run: bash tools/build-flatpak.sh
       - name: Fetch the pinned AppImage tools
         run: |
           mkdir -p target/tools
@@ -140,7 +131,7 @@ jobs:
       - name: Build the AppImage
         run: |
           APPIMAGETOOL="$PWD/target/tools/appimagetool" APPIMAGE_RUNTIME="$PWD/target/tools/runtime-x86_64" \
-            bash tools/build-appimage.sh "$SWEEPERSIM_VERSION"
+            bash tools/build-appimage.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The real worker with real Unicorn, on small hand-assembled ARM programs
 //! instead of the OEM image. Needs the patched Unicorn and its three shims:
-//! `SWEEPERSIM_UNICORN_DIR=.work/allwinner-r16/fast cargo test -p unicorn-worker -- --ignored`.
+//! `SWEEPERSIM_UNICORN_DIR=.work/unicorn/macos cargo test -p unicorn-worker -- --ignored`.
 
 use sim_ipc_proto::endpoint::SpawnOptions;
 use sim_ipc_proto::proto::{

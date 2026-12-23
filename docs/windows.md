@@ -8,7 +8,7 @@ independent ARM worker and scene assets. Use PowerShell from the checkout:
 
 ```powershell
 .\tools\build-windows.ps1 -Run
-.\tools\build-windows.ps1 -Package -PackageVersion 0.1.5
+.\tools\build-windows.ps1 -Package
 ```
 
 The MSI and its SHA-256 file land in `target/dist/rust`. The package
@@ -16,7 +16,7 @@ installs the desktop application, public default house, demo firmware and
 worker. Installers built locally are unsigned.
 
 For an interactive installer check, pass the MSI to
-`tools/package/installer/Test-Msi.ps1 -Msi <path-to-msi>`.
+`tools/package/windows/test-msi.ps1 -Msi <path-to-msi>`.
 
 ## Headless example
 

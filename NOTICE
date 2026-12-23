@@ -25,7 +25,8 @@ under the MIT License or the Apache License 2.0, at your option.
 crates/virt-worker (virtualised guests, a separate program) is licensed under
 the Apache License 2.0; it contains no Unicorn and no GPL code.
 
-crates/unicorn-worker and the shims it loads (tools/allwinner-r16/) are licensed under
+crates/unicorn-worker, the shims it loads (tools/unicorn/shims/) and the script that
+builds them with Unicorn on macOS and Linux (tools/unicorn/build.sh) are licensed under
 the GNU General Public License, version 2 only (GPL-2.0-only). The licence
 text is in crates/unicorn-worker/LICENSE.
 
@@ -36,9 +37,8 @@ GPL-2.0-only. Only the separate worker process, unicorn-worker, loads Unicorn
 and its shims. The application and the engine start the worker and talk to it
 over shared memory and pipes; no Unicorn code is linked into them. Unicorn is
 built from the source archive of release 2.1.4 with the patch in
-tools/allwinner-r16/unicorn-2.1.4-speed.patch. Packages that carry the worker also
-carry its sources (worker-source.tar.gz or Worker-source.zip in the licences
-folder).
+tools/unicorn/speed.patch. Packages that carry the worker also
+carry its sources (worker-source.tar.gz in the licences folder).
 
 THIRD-PARTY SOFTWARE
 

@@ -39,7 +39,7 @@ foreach ($file in $files) {
         $name -match '^examples\\native-firmware\\scenes\\room\.json$' -or
         $name -match '^Viewer\\telemetry-view\.(html|js)$' -or
         $name -match '^worker\\(unicorn|timer)\.dll$' -or
-        $name -match '^Licenses\\(LICENSE|NOTICE|Worker-source\.zip|[\w.-]+\.txt)$'
+        $name -match '^Licenses\\(LICENSE|NOTICE|worker-source\.tar\.gz|[\w.-]+\.txt)$'
     if (!$allowed -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw "Unrecognised publish item $name. Check it before adding to the install manifest."
     }

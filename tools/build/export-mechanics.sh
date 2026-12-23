@@ -26,7 +26,7 @@ done
 xcrun swiftc -parse-as-library -O -module-cache-path "$work/modules" \
     "${drawings[@]}" \
     "$root/gui/SwiftUI/session/RobotCatalog.swift" \
-    "$work/Frame.swift" "$root/tools/check/MechanicsOracle.swift" "$root/tools/build/ExportMechanics.swift" -o "$work/export"
+    "$work/Frame.swift" "$root/gui/SwiftUI/Tests/MechanicsReference.swift" "$root/tools/build/ExportMechanics.swift" -o "$work/export"
 # The exporter reads robots/registry.tsv from the project root.
 cd "$root"
 "$work/export" "$root/robots" "$destination"

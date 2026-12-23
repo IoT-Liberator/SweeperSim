@@ -27,7 +27,7 @@ jobs:
           for package in sweepersim-fw-ap sweepersim-fw-kernel sweepersim-fw-s50 sweepersim-node-s50-ap verify-sweepersim-fw; do
             cargo fmt --manifest-path firmware/Cargo.toml -p "$package" --check
           done
-          cargo fmt -p native-firmware-example -p s50-protocol -p sweepersim-robots -p same-runs --check
+          cargo fmt -p native-firmware-example -p s50-protocol -p sweepersim-robots -p same-runs -p package-licences --check
           cargo fmt -p sweepersim-sil -p v2-firmware-example -p dock-firmware-example -p cpu-backend -p rockchip-rk3308 -p virt-worker --check
           cargo fmt --manifest-path examples/sweep/Cargo.toml -p sweep-core -p sweep-sil -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do
@@ -105,10 +105,8 @@ jobs:
         run: |
           python3 -B tools/telemetry/test_telemetry.py
           node --test tools/telemetry/test_telemetry_view.js
-          python3 -B tools/check/test_mechanics_scene.py
-          cd tools/diag/validate && python3 -B test_truth_slice.py && python3 -B test_slam_matcher_eval.py
+          python3 -B robots/test_meshes.py
+          cd tools/evaluate && python3 -B test_true_map.py && python3 -B test_score_slam.py
 
   packages:
     uses: ./.github/workflows/package.yml
-    with:
-      version: "0.1.5"

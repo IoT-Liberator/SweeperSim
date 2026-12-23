@@ -180,7 +180,7 @@ private func meshHouse(_ view: MeshView) -> SCNNode {
   return root
 }
 
-/// Static cutaway mesh: V6 gives occupancy only. All displayed elevations,
+/// Static cutaway mesh: a grid scene gives occupancy only. All displayed elevations,
 /// finishes and the floor grid are presentation choices, separate from sensing.
 /// A scene whose mesh has a display file matching its grid shows that mesh
 /// instead.

@@ -121,10 +121,10 @@ struct FloorPlan: Sendable {
 }
 
 /// The scenes the app offers and the one in use. Configured into the bundle
-/// at build time: `V6SceneReference` (the default) and the optional
+/// at build time: `DefaultScene` (the default) and the optional
 /// `SceneReferences` list. Added at run time with Open Scene…, remembered
 /// between launches in the app's defaults, as is the choice. A copy of the
-/// app run outside a bundle (the command-line checks) takes `SWEEPERSIM_V6_SCENE`
+/// app run outside a bundle (the command-line checks) takes `SWEEPERSIM_SCENE`
 /// as its default scene.
 @MainActor final class SceneLibrary: ObservableObject {
   struct Entry: Identifiable, Hashable {
@@ -166,10 +166,10 @@ struct FloorPlan: Sendable {
       let url = URL(fileURLWithPath: path).standardizedFileURL
       if !list.contains(url) { list.append(url) }
     }
-    if let path = bundle.object(forInfoDictionaryKey: "V6SceneReference") as? String, !path.isEmpty {
+    if let path = bundle.object(forInfoDictionaryKey: "DefaultScene") as? String, !path.isEmpty {
       add(path)
     } else {
-      add(environment["SWEEPERSIM_V6_SCENE"])
+      add(environment["SWEEPERSIM_SCENE"])
       add(bundle.url(forResource: "house", withExtension: "json", subdirectory: "scenes/default")?.path)
     }
     for path in bundle.object(forInfoDictionaryKey: "SceneReferences") as? [String] ?? [] { add(path) }

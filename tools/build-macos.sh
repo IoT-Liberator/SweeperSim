@@ -1,16 +1,16 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Build SweeperSim. The default scene travels in the bundle.
+# Build the macOS app, SweeperSim.app. The default scene travels in the bundle.
 #   --app PATH.app       build this bundle instead
 #   --bundle-id ID       its CFBundleIdentifier (default org.iotliberator.sweepersim)
 #   --name NAME          its CFBundleName (default SweeperSim)
-#   --scene FILE         the default scene (V6SceneReference; default
-#                        $SWEEPERSIM_V6_SCENE). A build never writes a scene file.
+#   --scene FILE         the default scene (DefaultScene; default
+#                        $SWEEPERSIM_SCENE). A build never writes a scene file.
 #   --extra-scene FILE   a further scene the app offers in File > Scene
 #                        (SceneReferences); repeat for more
 #   --work DIR           a build from a working copy: take the Cargo home, the
 #                        temporary directory and the prebuilt Unicorn library
-#                        and shims (DIR/.work/allwinner-r16/fast) from the workspace DIR
+#                        and shims (DIR/.work/unicorn/macos) from the workspace DIR
 #
 # Scene paths are recorded in the built bundle's Info.plist only.
 set -eu
@@ -41,7 +41,7 @@ while [ $# -gt 0 ]; do
 done
 case "$app" in *.app) ;; *) echo "--app must name a .app bundle" >&2; exit 2 ;; esac
 packaged_scene="$PWD/scenes/default/house.json"
-scene=${scene:-$SWEEPERSIM_V6_SCENE}
+scene=${scene:-$SWEEPERSIM_SCENE}
 for file in "$scene" ${extras[@]+"${extras[@]}"}; do
   [ -f "$file" ] || { echo "scene $file does not exist" >&2; exit 2; }
 done
@@ -51,9 +51,9 @@ if [ -n "$work" ]; then
   if [ "${CARGO_NET_OFFLINE:-}" = true ]; then cargo_args+=(--offline); fi
   export CARGO_TARGET_DIR="${work_target:-$CARGO_TARGET_DIR}"
   export CARGO_HOME="$work/.work/cargo" TMPDIR="$work/.work/tmp"
-  unicorn="$work/.work/allwinner-r16/fast"
+  unicorn="$work/.work/unicorn/macos"
 else
-  unicorn="$PWD/.work/allwinner-r16/fast"
+  unicorn="$PWD/.work/unicorn/macos"
   mkdir -p .work/{cargo,tmp}
 fi
 cargo build "${cargo_args[@]}" -p sim-core --bin sweepersim-bench --lib
@@ -63,12 +63,9 @@ cargo build "${cargo_args[@]}" --manifest-path firmware/Cargo.toml --lib \
 # The SIL example without a firmware profile, for the robots that are not the S50.
 cargo build "${cargo_args[@]}" -p native-firmware-example
 examples=(libsweepersim_fw_s50 libsweepersim_node_s50_ap libnative_firmware_example)
-if [ -n "$work" ]; then
-  # The worker only; Unicorn and its shims are the workspace's.
-  cargo build "${cargo_args[@]}" -p unicorn-worker
-else
-  bash tools/build-allwinner-r16.sh
-fi
+# With --work, Unicorn and its shims are the workspace's.
+if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
+cargo build "${cargo_args[@]}" -p unicorn-worker
 xcodegen generate --spec project.yml
 xcodebuild -project SweeperSim.xcodeproj -scheme SweeperSim -configuration Release \
   -derivedDataPath "$PWD/.work/xcode" -destination 'generic/platform=macOS' build
@@ -102,8 +99,10 @@ for sdf in robots/*/*.sdf; do
   mkdir -p "$app/Contents/Resources/$(dirname "$sdf")"
   install -m 644 "$sdf" "$app/Contents/Resources/$sdf"
 done
-if [ -n "$work" ]; then mkdir -p .work/allwinner-r16 && cp "$work/.work/allwinner-r16/unicorn-2.1.4.tar.gz" .work/allwinner-r16/; fi
-bash tools/package/bundle-licences.sh "$app"
+source tools/unicorn/version.env
+rm -rf "$app/Contents/Resources/Licenses"
+cargo run "${cargo_args[@]}" -p package-licences -- "$app/Contents/Resources/Licenses" \
+  --unicorn-archive "${work:-$PWD}/.work/unicorn/unicorn-$UNICORN_VERSION.tar.gz"
 install -m 644 gui/shared/data/robot-s50.json gui/shared/data/analyzer-channels.json \
   "$app/Contents/Resources/"
 
@@ -119,11 +118,10 @@ for shim in quantum dispatch timer; do
   install_name_tool -change @rpath/libunicorn.2.dylib @loader_path/libunicorn.2.dylib \
     "$frameworks/$shim.dylib"
 done
-# >>> engine/unicorn-worker: Unicorn runs in this GPL-2.0-only helper process,
+# Unicorn runs in this GPL-2.0-only helper process,
 # never in the app. The runtime looks for it beside the app's executable.
 install -m 755 "${CARGO_TARGET_DIR:-target}/release/unicorn-worker" "$app/Contents/MacOS/unicorn-worker"
 codesign --force --sign - "$app/Contents/MacOS/unicorn-worker"
-# <<< engine/unicorn-worker
 
 # Finder launches do not inherit the checkout's environment, so the locations
 # of the user's own images are recorded at build time.
@@ -134,7 +132,7 @@ put() { plutil -insert "$1" -string "$2" "$plist"; }
 put CFBundleExecutable SweeperSim
 put CFBundleIdentifier "$bundle_id"
 put CFBundleName "$name"
-put CFBundleShortVersionString "${SWEEPERSIM_VERSION:-0.1.0}"
+put CFBundleShortVersionString "$(cat VERSION)"
 put CFBundleVersion 1
 put CFBundlePackageType APPL
 put CFBundleIconFile AppIcon-macOS
@@ -144,7 +142,7 @@ plutil -insert NSHighResolutionCapable -bool YES "$plist"
 if [ -n "$SWEEPERSIM_FIRMWARE" ]; then put FirmwareReference "$SWEEPERSIM_FIRMWARE"; fi
 # Where this build records runs, instead of the application data directory.
 if [ -n "${SWEEPERSIM_RECORDINGS_DIR:-}" ]; then put RecordingsDirectory "$(absolute "$SWEEPERSIM_RECORDINGS_DIR")"; fi
-if [ "$scene" != "$packaged_scene" ]; then put V6SceneReference "$scene"; fi
+if [ "$scene" != "$packaged_scene" ]; then put DefaultScene "$scene"; fi
 # Further scenes for File > Scene, after the default.
 if [ ${#extras[@]} -gt 0 ]; then
   plutil -insert SceneReferences -array "$plist"

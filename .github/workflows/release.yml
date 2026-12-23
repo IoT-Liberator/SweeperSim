@@ -17,21 +17,18 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-24.04
-    outputs:
-      number: ${{ steps.tag.outputs.number }}
     steps:
-      - id: tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag names the version in VERSION
         env:
           TAG: ${{ github.ref_name }}
-        run: |
-          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "number=${TAG#v}" >> "$GITHUB_OUTPUT"
+        run: test "$TAG" = "v$(cat VERSION)"
 
   packages:
     needs: version
     uses: ./.github/workflows/package.yml
-    with:
-      version: ${{ needs.version.outputs.number }}
 
   draft:
     needs: packages

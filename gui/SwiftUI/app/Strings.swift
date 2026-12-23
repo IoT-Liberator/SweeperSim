@@ -31,7 +31,7 @@ enum Strings {
   static let reset = String(localized: "Reset")
   static let speed = String(localized: "Speed")
 
-  /// "Exploration V6 · running": the run's phase in lower case after the scene name.
+  /// "Exploration My house · running": the run's phase in lower case after the scene name.
   static func sceneStatus(_ scene: String?, _ phase: String) -> String {
     guard let scene, !scene.isEmpty else { return String(localized: "Exploration · \(phase.lowercased())") }
     return String(localized: "Exploration \(scene) · \(phase.lowercased())")

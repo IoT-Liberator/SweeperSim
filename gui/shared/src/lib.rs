@@ -377,7 +377,7 @@ impl Session {
         let dir = if cfg!(windows) || output().join("worker").is_dir() {
             output().join("worker")
         } else {
-            root().join(".work/allwinner-r16/linux")
+            root().join(".work/unicorn/linux")
         };
         let lib = cpath(&dir.join(if cfg!(windows) {
             "unicorn.dll"

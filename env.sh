@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-# Source from the root of the checkout before Cargo invocations.
-export TMPDIR="$PWD/.work/tmp"
-export CARGO_HOME="$PWD/.work/cargo"
-export CARGO_TARGET_DIR="$PWD/target"
+# shellcheck shell=bash
+# Source before calling Cargo by hand: everything it writes stays in the checkout.
+here=$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)
+export TMPDIR="$here/.work/tmp"
+export CARGO_HOME="$here/.work/cargo"
+export CARGO_TARGET_DIR="$here/target"
+# Your own MCU image, for the builds and tests that take one.
 export SWEEPERSIM_FIRMWARE="${SWEEPERSIM_FIRMWARE:-}"
-export SWEEPERSIM_TIMING_ROOT="${SWEEPERSIM_TIMING_ROOT:-}"
-export S50_STM32_FIXTURES="${S50_STM32_FIXTURES:-$PWD/.work/upstream-fixtures}"
-export SWEEPERSIM_V6_SCENE="${SWEEPERSIM_V6_SCENE:-$PWD/scenes/default/house.json}"
+# The default scene.
+export SWEEPERSIM_SCENE="${SWEEPERSIM_SCENE:-$here/scenes/default/house.json}"
+unset here

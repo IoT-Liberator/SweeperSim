@@ -15,16 +15,18 @@ The steps below cover macOS 26 or later. To build on a Mac, you also need the fo
 - a stable Rust toolchain (`cargo`, `rustc`);
 - Xcode and XcodeGen (`xcodebuild`, `xcodegen`, `clang`, `codesign`, `install_name_tool`, `plutil`);
 - `pkg-config`, `cmake` and `patch`, with optional `ninja`;
-- network access once for the Cargo crates and for [the native header generator](tools/allwinner-r16/prepare-unicorn.sh) to download and verify the Unicorn 2.1.4 source archive. Offline builds can reuse the extracted source or the verified archive at `.work/allwinner-r16/unicorn-2.1.4.tar.gz`.
+- network access once for the Cargo crates and for [the Unicorn build](tools/unicorn/build.sh) to download and verify the Unicorn 2.1.4 source archive. Offline builds can reuse the extracted source or the verified archive at `.work/unicorn/unicorn-2.1.4.tar.gz`.
 
 `env.sh` puts the Cargo cache and scratch files under `.work/` and build outputs under `target/` in the checkout, and names the variables for your own images. The demo needs no images. The app records runs in its Application Support folder; see [telemetry](docs/telemetry.md) to record elsewhere.
 
 | Script | What it does | What it needs |
 | --- | --- | --- |
-| `tools/build-desktop.sh` | Builds the engine, the patched Unicorn and its shims and the SwiftUI app, then signs the bundle ad hoc under `dist/` | Xcode, XcodeGen, CMake |
-| `tools/test-desktop.sh` | Compiles the app's Swift checks and runs them against the built bundle | The bundle. With `SWEEPERSIM_FIRMWARE` and your Linux directory it also runs the board checks |
+| `tools/build-macos.sh` | Builds the engine, the patched Unicorn and its shims and the SwiftUI app, then signs the bundle ad hoc under `dist/` | Xcode, XcodeGen, CMake |
+| `tools/test-macos.sh` | Compiles the app's Swift checks and runs them against the built bundle | The bundle. With `SWEEPERSIM_FIRMWARE` and your Linux directory it also runs the board checks |
+| `tools/build-linux.sh` | Builds the GTK4 app and what it runs | Fedora packages in [the GTK4 guide](docs/gtk.md) |
+| `tools/build-windows.ps1` | Builds the WinUI 3 app and what it runs; `-Package` makes the MSI | [the Windows guide](docs/winui-rust.md) |
+| `tools/unicorn/build.sh`, `build.ps1` | Builds the patched Unicorn and the worker's shims (the app builds call them) | CMake |
 | `same-runs` | Compares what two builds record on the reference runs ([below](#same-recordings-before-and-after)) | Two release builds |
-| `tools/verify.sh` | Runs the local integration checks and the whole Rust test suite, including ignored tests | Your own images |
 
 The tests that need no image, as CI runs them:
 
@@ -73,7 +75,7 @@ CI does this on every pull request. If a change is meant to alter recordings, sa
 | Part | Licence of your contribution |
 | --- | --- |
 | Application (SwiftUI and WinUI 3) and engine (Rust) | Apache-2.0 |
-| `unicorn-worker` and `tools/allwinner-r16/` | GPL-2.0-only |
+| `unicorn-worker` and `tools/unicorn/shims/` | GPL-2.0-only |
 | `crates/cortexsim-core` | MIT, as derived from the work of `danish9661` (see `crates/cortexsim-core/LICENSE`) |
 | `crates/sim-ipc-proto`, `crates/allwinner-r16`, `crates/rockchip-rk3308` | `MIT OR Apache-2.0` |
 

@@ -55,7 +55,7 @@ and must never exit.
 
 ```sh
 target/release/sweepersim mcp --robot roborock_s50 --workspace . --allow-code \
-    --unicorn-library .work/allwinner-r16/fast/libunicorn.2.dylib --shim-dir .work/allwinner-r16/fast
+    --unicorn-library .work/unicorn/macos/libunicorn.2.dylib --shim-dir .work/unicorn/macos
 ```
 
 ```
@@ -72,6 +72,6 @@ The MCU node is `cargo build --release --manifest-path firmware/Cargo.toml -p
 sweepersim-fw-s50`. The same flow is the ignored test
 `crates/sim-core/tests/linux_boot.rs`.
 
-The `.work/allwinner-r16/fast` shims must be built from this tree
-(`tools/build-allwinner-r16.sh`): an older `dispatch` shim has no generic timer and the
+The `.work/unicorn/macos` shims must be built from this tree
+(`tools/unicorn/build.sh`): an older `dispatch` shim has no generic timer and the
 run stops with a message saying so.

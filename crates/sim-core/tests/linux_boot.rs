@@ -7,7 +7,7 @@
 //! SWEEPERSIM_LINUX_BOOT=boot            # directory made by package.sh
 //! SWEEPERSIM_LINUX_KERNEL=Image         # or zImage, from build-kernel.sh
 //! SWEEPERSIM_MCU_NODE=libsweepersim_fw_s50.dylib
-//! SWEEPERSIM_UNICORN_DIR=.work/allwinner-r16/fast      # Unicorn and shims
+//! SWEEPERSIM_UNICORN_DIR=.work/unicorn/macos      # Unicorn and shims
 //! cargo test --release -p sim-core --features mcp --test linux_boot -- --ignored --nocapture
 //! ```
 #![cfg(all(

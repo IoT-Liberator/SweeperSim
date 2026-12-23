@@ -273,7 +273,7 @@ private extension Export {
     frame.cap = -0.001
     frame.head = 0.4
     let time = (main: 0.013, side: 0.065)
-    let oracle = MechanicsOracle(rig)
+    let oracle = MechanicsReference(rig)
     guard oracle.apply(frame, running: true), oracle.setBrushes(time) else {
       throw Failure("Pose not accepted")
     }

@@ -25,18 +25,18 @@ components. Allow enough memory for one Rust compiler. The script runs a
 single Cargo job. Keep a second toolchain or emulator idle on small hosts.
 
 ```powershell
-.\tools\build-winui-rust.ps1 -Test
-.\tools\build-winui-rust.ps1 -Offline -UiOnly -Run
-.\tools\build-winui-rust.ps1 -Offline -Test -Package -PackageVersion 0.1.5
+.\tools\build-windows.ps1 -Test
+.\tools\build-windows.ps1 -Offline -UiOnly -Run
+.\tools\build-windows.ps1 -Offline -Test -Package
 ```
 
 `-UiOnly` reuses a matching runtime, example firmware and worker in
 `target/release`, and the private worker libraries
-in `.work/allwinner-r16/win-x64`. Rebuild them after changing the ABI. Source-tree runs
+in `.work/unicorn/win-x64`. Rebuild them after changing the ABI. Source-tree runs
 use `target/winui/SweeperSim.exe`. The MSI is staged separately under
 `target/dist/rust` and includes the public example, canonical scene assets,
 the SDK runtime, worker libraries and notices. Local paths, profiles, test
-recordings and firmware images are excluded. `tools/build-windows.ps1` calls the same Rust build. The installer retains
+recordings and firmware images are excluded. The installer retains
 the product family for upgrades from previous versions. Use `-Extended` for
 workspace tests in addition to the desktop probes.
 

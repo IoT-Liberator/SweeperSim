@@ -7,8 +7,8 @@
 //!
 //! ```text
 //! cargo build --release -p unicorn-worker
-//! SWEEPERSIM_FIRMWARE=.../mcu/full.bin SWEEPERSIM_V6_SCENE=.../scene.json \
-//! SWEEPERSIM_UNICORN_DIR=.../.work/allwinner-r16/fast SWEEPERSIM_REF_60_LOG=.../.work/ref/main-60.log \
+//! SWEEPERSIM_FIRMWARE=.../mcu/full.bin SWEEPERSIM_SCENE=.../scene.json \
+//! SWEEPERSIM_UNICORN_DIR=.../.work/unicorn/macos SWEEPERSIM_REF_60_LOG=.../.work/ref/main-60.log \
 //! cargo test --release -p sim-core --test headless -- --ignored --test-threads 1
 //! ```
 //!
@@ -532,7 +532,7 @@ fn private() -> Private {
     Private {
         root: firmware.parent().unwrap().parent().unwrap().to_path_buf(),
         firmware,
-        scene: var("SWEEPERSIM_V6_SCENE"),
+        scene: var("SWEEPERSIM_SCENE"),
         unicorn: var("SWEEPERSIM_UNICORN_DIR"),
         worker: std::env::var_os("SWEEPERSIM_UNICORN_WORKER").map(PathBuf::from).unwrap_or_else(sibling_worker),
     }

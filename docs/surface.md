@@ -44,7 +44,7 @@ and members a reader does not know are ignored.
 
 Paths (`dockFile`, `mesh`, `surface`, `soft`, `view`) are relative to the scene file's directory
 or absolute. A copy of a scene written elsewhere must re-express its relative
-paths (tools/diag/validate/perturb-scene.py does).
+paths (tools/evaluate/vary_scene.py does).
 
 ## Naming geometry in a scene
 

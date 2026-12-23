@@ -24,13 +24,13 @@ sudo dnf install gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel \
   pkgconf-pkg-config mesa-dri-drivers adwaita-icon-theme adwaita-sans-fonts \
   adwaita-mono-fonts rust cargo gcc gcc-c++ make patch ninja-build cmake \
   tar gzip curl openssl-devel
-CARGO_BUILD_JOBS=1 CMAKE_BUILD_PARALLEL_LEVEL=1 bash tools/build-gtk.sh --test
+CARGO_BUILD_JOBS=1 CMAKE_BUILD_PARALLEL_LEVEL=1 bash tools/build-linux.sh --test
 target/release/sweepersim-gtk
 ```
 
 Fedora's curl-minimal also works. GTK 4.12 and libadwaita 1.6 or later are
 required. The first build fetches Cargo dependencies and the pinned Unicorn
-2.1.4 source archive. Repeat from cache with `bash tools/build-gtk.sh --offline --test`.
+2.1.4 source archive. Repeat from cache with `bash tools/build-linux.sh --offline --test`.
 Use `--native-only` to skip the R16 worker. Keep the executable beside
 `libsweepersim_engine.so` in the tree. The runtime search path includes `$ORIGIN`.
 Cargo lockfiles for the front end and validator are independent of the simulator
@@ -141,17 +141,3 @@ target/release/sweepersim-gtk --last-board --isometric --record NEW_FILE.tlm --p
 ## Native drive profiles
 
 Use `--s50` for the two-role S50 Rust library. An explicit `--nav`, `--mcu` or `--scene` after the profile overrides that field. The independent firmware verifier uses the built artifacts.
-
-### Optional pointer regression
-
-Use a fresh virtual X11 display with Xvfb and libXtst. The driver
-receives the screen coordinates of each button from the public probe,
-clicks ten times to open the model list and ten times to select a row,
-then verifies the result. Run this from the source root after building.
-
-```sh
-rustc --edition 2021 tools/diag/gtk-pointer.rs -o target/gtk-pointer
-SWEEPERSIM_XVFB_POINTER=1 GDK_BACKEND=x11 GTK_A11Y=none xvfb-run -n 98 \
-  -s '-screen 0 1700x1060x24' bash -o pipefail -c \
-  'target/release/sweepersim-gtk --self-test native | target/gtk-pointer'
-```
