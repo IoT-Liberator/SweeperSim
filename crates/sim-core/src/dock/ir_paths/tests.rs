@@ -6,7 +6,7 @@ fn optics(base: Pose) -> (Beacon, Receivers) {
     let rx = Document::parse(include_str!("../../../../../robots/s50/robot.sdf")).unwrap();
     let tx = Document::parse(include_str!("../../../../../robots/s50/dock.sdf")).unwrap();
     (
-        Beacon::parse(tx.root_element().first_element_child().unwrap(), base, crate::robot::active().shell_x).unwrap(),
+        Beacon::parse(tx.root_element().first_element_child().unwrap(), base, crate::robot::s50().shell_x).unwrap(),
         Receivers::parse(rx.root_element().first_element_child().unwrap()).unwrap(),
     )
 }

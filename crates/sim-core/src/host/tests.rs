@@ -92,7 +92,7 @@ impl Plan for Fake {
 
 fn config(end: Option<u64>) -> SessionConfig {
     SessionConfig {
-        robot: robot_model(),
+        robot: robot_model(None).unwrap(),
         scene: SceneConfig { asset: "unused".into(), start: StartPose::Dock },
         slots: BTreeMap::new(),
         seed: 0,
@@ -145,7 +145,7 @@ fn until(ms: u64) -> RunUntil {
 
 #[test]
 fn lifecycle_follows_the_contract() {
-    let session = handle(native_capabilities(), Some(1000), false);
+    let session = handle(native_capabilities(None).unwrap(), Some(1000), false);
     let k = key(0);
     assert_eq!(session.info().unwrap().state, SessionState::Created);
     assert!(matches!(session.run_until(k, until(5)), Err(SessionError::InvalidState { .. })));
@@ -185,7 +185,7 @@ fn lifecycle_follows_the_contract() {
 
 #[test]
 fn reset_starts_a_new_generation_and_retires_old_keys() {
-    let session = handle(native_capabilities(), None, false);
+    let session = handle(native_capabilities(None).unwrap(), None, false);
     session.start(key(0)).unwrap();
     let ticket = session.run_until(key(0), until(3)).unwrap();
     finish(&session, ticket);
@@ -214,7 +214,7 @@ fn reset_starts_a_new_generation_and_retires_old_keys() {
 
 #[test]
 fn inputs_admitted_before_a_reset_do_not_reach_the_new_generation() {
-    let session = handle(native_capabilities(), None, false);
+    let session = handle(native_capabilities(None).unwrap(), None, false);
     let press = Injection { when: Landing::At(VirtualTime(5 * MS)), input: Input::Button { id: "start".into(), hold: VirtualDuration(MS) } };
     let old = session.inject(key(0), press.clone()).unwrap();
     session.reset(key(0), None).unwrap();
@@ -223,7 +223,7 @@ fn inputs_admitted_before_a_reset_do_not_reach_the_new_generation() {
     let leaked = InjectionTicket { session: key(1), id: old.id };
     assert!(matches!(session.poll_injection(leaked), Err(SessionError::InvalidArgument { .. })));
     // A stopped, never started session cancels its inputs for good too.
-    let session = handle(native_capabilities(), None, false);
+    let session = handle(native_capabilities(None).unwrap(), None, false);
     let ticket = session.inject(key(0), press).unwrap();
     session.stop(key(0)).unwrap();
     assert!(matches!(session.poll_injection(ticket).unwrap(), InjectionStatus::Cancelled { .. }));
@@ -235,7 +235,7 @@ fn inputs_admitted_before_a_reset_do_not_reach_the_new_generation() {
 
 #[test]
 fn a_backend_that_cannot_load_fails_the_start() {
-    let session = handle(native_capabilities(), None, true);
+    let session = handle(native_capabilities(None).unwrap(), None, true);
     match session.start(key(0)) {
         Err(SessionError::BackendFailure { backend, .. }) => assert_eq!(backend, "fake"),
         other => panic!("expected a backend failure, got {other:?}"),
@@ -245,7 +245,7 @@ fn a_backend_that_cannot_load_fails_the_start() {
 
 #[test]
 fn a_panicking_backend_fails_the_session_instead_of_hanging_it() {
-    let session = handle_with(native_capabilities(), None, Fake { fail: false, panic: true });
+    let session = handle_with(native_capabilities(None).unwrap(), None, Fake { fail: false, panic: true });
     session.start(key(0)).unwrap();
     let ticket = session.run_until(key(0), until(5)).unwrap();
     let report = finish(&session, ticket);
@@ -449,67 +449,17 @@ fn the_registry_mints_fresh_ids_and_destroy_invalidates_handles() {
     let third = create(SessionRole::Application).unwrap();
     assert!(third.info().unwrap().key.id.serial() > b.id.serial());
     assert!(matches!(host.create(SessionRole::Independent, CreateSession::Replay(ReplayRequest { record: "r".into(), until: None })), Err(SessionError::Unsupported { .. })));
-    assert_eq!(host.catalog(&[]).unwrap()[0].model.id, robot_model().id);
+    assert_eq!(host.catalog(&[]).unwrap()[0].model.id, robot_model(None).unwrap().id);
     let _ = std::fs::remove_file(scene);
 }
 
 #[test]
-fn the_process_model_reports_its_canonical_id_and_source() {
-    let model = robot_model();
+fn a_model_reports_its_canonical_id_and_source() {
+    let model = robot_model(None).unwrap();
     assert_eq!((model.id.as_str(), model.sdf.to_str()), ("roborock_s50", Some("builtin:roborock_s50")));
-    // An id in another spelling, and the same model as a file, name the process model.
-    for (id, sdf) in [
-        ("roborock_s50", "builtin:roborock_s50"),
-        ("roborock_s50", concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/robot.sdf")),
-    ] {
-        let asked = RobotModel { id: id.into(), sdf: sdf.into(), model_config: None };
-        assert_eq!(check_robot(&asked), Ok(()), "{sdf}");
-    }
-    assert_eq!(select_robot("Roborock-S50").unwrap(), model);
-    assert_eq!(select_robot(concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/robot.sdf")).unwrap(), model);
-}
-
-#[test]
-fn a_session_for_another_model_is_refused_naming_both() {
-    for (id, sdf) in [
-        ("roborock_s6_pure", "builtin:roborock_s6_pure"),
-        ("roborock_s6_pure", concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s6-pure/robot.sdf")),
-    ] {
-        let e = check_robot(&RobotModel { id: id.into(), sdf: sdf.into(), model_config: None }).unwrap_err();
-        assert!(e.contains("roborock_s50") && e.contains("roborock_s6_pure") && e.contains("one robot model per process"), "{e}");
-    }
-    let e = select_robot("xiaomi-mijia-g1-mjstg1").unwrap_err();
-    assert!(e.contains("roborock_s50") && e.contains("xiaomi_mijia_g1_mjstg1"), "{e}");
-    // An id that does not belong to its file is not accepted either.
-    let mixed = RobotModel { id: "roborock_s50".into(), sdf: "builtin:xiaomi_mijia_g1_mjstg1".into(), model_config: None };
-    assert!(check_robot(&mixed).is_err());
-    assert_eq!(robot_model().id, "roborock_s50");
-}
-
-/// The model of a process started with `SWEEPERSIM_ROBOT`: this test re-runs
-/// itself as a child with the variable set (the variable is read once).
-#[test]
-fn the_environment_selects_the_process_model() {
-    if let Ok(expect) = std::env::var("SWEEPERSIM_ROBOT_PROBE") {
-        let (id, sdf) = expect.split_once('|').unwrap();
-        let model = robot_model();
-        assert_eq!((model.id.as_str(), model.sdf.to_str().unwrap()), (id, sdf));
-        return;
-    }
-    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s6-pure/robot.sdf");
-    for (value, expect) in [
-        ("xiaomi-mijia-g1-mjstg1", "xiaomi_mijia_g1_mjstg1|builtin:xiaomi_mijia_g1_mjstg1".to_string()),
-        (file, format!("roborock_s6_pure|{file}")),
-    ] {
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "host::tests::the_environment_selects_the_process_model", "--test-threads=1"])
-            .env("SWEEPERSIM_ROBOT", value)
-            .env("SWEEPERSIM_ROBOT_PROBE", &expect)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{value}: {}", String::from_utf8_lossy(&out.stdout));
-        assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "{value}");
-    }
+    assert_eq!(robot_model(Some("Roborock-S50")).unwrap(), model);
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/robot.sdf");
+    assert_eq!(robot_model(Some(file)).unwrap().sdf.to_str(), Some(file));
 }
 
 #[test]
@@ -517,7 +467,7 @@ fn a_catalog_lists_only_the_channels_of_slots_the_robot_has() {
     let mut robot = crate::robot::resolve_value("roborock_s50").unwrap().robot;
     robot.processors[0].name = "linux".into();
     robot.processors[1].name = "motion".into();
-    let listed = describe(robot_model(), &robot);
+    let listed = describe(robot_model(None).unwrap(), &robot);
     let ids: Vec<&str> = listed.channels.iter().map(|c| c.id.0.as_str())
         .chain(listed.signals.iter().map(|s| s.id.0.as_str())).collect();
     assert!(!ids.iter().any(|id| id.starts_with("ap.") || id.starts_with("mcu.")), "{ids:?}");
@@ -526,7 +476,7 @@ fn a_catalog_lists_only_the_channels_of_slots_the_robot_has() {
 #[test]
 fn a_state_is_not_read_before_its_event_is_written() {
     for state in [SessionState::Paused, SessionState::Stopped, SessionState::Failed] {
-        let session = handle(native_capabilities(), Some(1000), false);
+        let session = handle(native_capabilities(None).unwrap(), Some(1000), false);
         let shared = session.shared().clone();
         // While the test holds the store, no event can be written.
         let store = shared.store();

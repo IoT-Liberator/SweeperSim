@@ -19,7 +19,7 @@ pub(crate) struct Infrared {
 impl Infrared {
     #[cfg(test)]
     pub(super) fn unlit() -> Self {
-        Self::with_pins(robot::active().charging.as_ref().unwrap().receivers.pins)
+        Self::with_pins(robot::s50().charging.as_ref().unwrap().receivers.pins)
     }
 
     pub(super) fn with_pins(pins: [[u32; 2]; 3]) -> Self {

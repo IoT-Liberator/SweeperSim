@@ -94,6 +94,12 @@ sweepersim test
 Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure."
 );
 
+/// `SWEEPERSIM_ROBOT`, the robot of a command that names none.
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+fn environment_robot() -> Option<String> {
+    std::env::var("SWEEPERSIM_ROBOT").ok().filter(|value| !value.is_empty())
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn capabilities(args: &[String]) -> Exit {
     use sweepersim_engine::host::{emulated_capabilities, json, native_capabilities};
@@ -103,8 +109,12 @@ fn capabilities(args: &[String]) -> Exit {
         [flag] if flag == "--json" => true,
         _ => return exit(2, "usage: sweepersim capabilities [--json]"),
     };
+    let native = match native_capabilities(environment_robot().as_deref()) {
+        Ok(native) => native,
+        Err(e) => return exit(2, format!("configuration error: {e}")),
+    };
     let backends: [(&str, Capabilities); 2] =
-        [("native", native_capabilities()), ("emulated", emulated_capabilities())];
+        [("native", native), ("emulated", emulated_capabilities())];
     if json_output {
         for (name, caps) in &backends {
             let record = json::Object::new()

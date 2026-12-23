@@ -67,8 +67,8 @@ fn a_file_path_loads_that_file() {
     assert_eq!((chosen.id(), chosen.source.as_str()), ("roborock_s6_pure", path.as_str()));
     // The file of an embedded model is that model.
     let same = resolve_value(&sdf("s50/robot.sdf")).unwrap();
-    assert!(same.same_model(&resolve_value("roborock-s50").unwrap()));
-    assert!(!same.same_model(&chosen));
+    assert_eq!(same.text(), resolve_value("roborock-s50").unwrap().text());
+    assert_ne!(same.text(), chosen.text());
 }
 
 #[test]

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Which robot: built-in ids, `--robot` and `SWEEPERSIM_ROBOT`, the model in use.
+//! Which robot: built-in ids, and what `--robot` and `SWEEPERSIM_ROBOT` name.
+//! The programs read their arguments and environment; the engine never does.
 
 use super::*;
 
@@ -62,12 +63,6 @@ impl Selected {
     pub fn text(&self) -> &str {
         &self.text
     }
-
-    /// Same model: same id and the same SDF text (so the file of an
-    /// embedded model is that model).
-    pub fn same_model(&self, other: &Selected) -> bool {
-        self.id() == other.id() && self.text == other.text
-    }
 }
 
 pub(super) fn key(id: &str) -> String {
@@ -107,7 +102,7 @@ pub fn resolve_value(value: &str) -> Result<Selected, String> {
     })
 }
 
-/// The model a process selects: `--robot VALUE` in `args` (the first one),
+/// The model a program selects: `--robot VALUE` in `args` (the first one),
 /// else `env` (`SWEEPERSIM_ROBOT`, empty counts as unset), else the Roborock S50.
 pub fn resolve(args: &[OsString], env: Option<&OsStr>) -> Result<Selected, String> {
     let value = match args.iter().position(|a| a == "--robot") {
@@ -120,37 +115,7 @@ pub fn resolve(args: &[OsString], env: Option<&OsStr>) -> Result<Selected, Strin
     }
 }
 
-pub(super) static ACTIVE: OnceLock<Selected> = OnceLock::new();
-
-/// The model chosen for this process, from its arguments and `SWEEPERSIM_ROBOT`,
-/// made once. An error ends the process with status 2.
-pub fn selected() -> &'static Selected {
-    ACTIVE.get_or_init(|| {
-        let args: Vec<OsString> = std::env::args_os().collect();
-        resolve(&args, std::env::var_os("SWEEPERSIM_ROBOT").as_deref()).unwrap_or_else(|e| {
-            eprintln!("error: {e}");
-            std::process::exit(2);
-        })
-    })
-}
-
-/// [`selected`] for a host that must report a bad `--robot` or `SWEEPERSIM_ROBOT`
-/// to its caller instead of ending the process.
-pub fn try_selected() -> Result<&'static Selected, String> {
-    if let Some(selected) = ACTIVE.get() {
-        return Ok(selected);
-    }
-    let args: Vec<OsString> = std::env::args_os().collect();
-    let choice = resolve(&args, std::env::var_os("SWEEPERSIM_ROBOT").as_deref())?;
-    Ok(ACTIVE.get_or_init(|| choice))
-}
-
-/// The robot simulated by this process.
-pub fn active() -> &'static Robot {
-    &selected().robot
-}
-
-/// The first robot of the registry: what a C caller that names none gets.
+/// The first robot of the registry: what a caller that names none gets.
 pub(crate) fn first() -> Result<std::sync::Arc<Robot>, String> {
     resolve_value(BUILT_IN_IDS[0]).map(|selected| std::sync::Arc::new(selected.robot))
 }
@@ -160,31 +125,4 @@ pub(crate) fn first() -> Result<std::sync::Arc<Robot>, String> {
 pub(crate) fn s50() -> &'static std::sync::Arc<Robot> {
     static S50: OnceLock<std::sync::Arc<Robot>> = OnceLock::new();
     S50.get_or_init(|| first().expect("the built-in S50"))
-}
-
-/// Choose the process model explicitly (a configuration file). If the
-/// process already has a model, it must be the same one.
-pub fn activate(choice: Selected) -> Result<&'static Selected, String> {
-    let active = match ACTIVE.set(choice) {
-        Ok(()) => ACTIVE.get().unwrap(),
-        Err(choice) => {
-            let active = selected();
-            if !active.same_model(&choice) {
-                return Err(refusal(&choice, active));
-            }
-            active
-        }
-    };
-    Ok(active)
-}
-
-/// The error for a request that differs from the process model.
-pub fn refusal(wanted: &Selected, active: &Selected) -> String {
-    format!(
-        "this process simulates {} ({}); {} ({}) was requested; one robot model per process",
-        active.id(),
-        active.source,
-        wanted.id(),
-        wanted.source
-    )
 }

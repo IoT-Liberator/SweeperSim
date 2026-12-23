@@ -61,13 +61,14 @@ pub(crate) mod link;
 #[cfg(any(unix, windows))]
 pub mod processor_nodes;
 pub(crate) mod recording;
-pub fn run() -> Result<(), String> {
+pub fn run(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(), String> {
     #[cfg(any(unix, windows))]
     {
-        native::run()
+        native::run(robot)
     }
     #[cfg(not(any(unix, windows)))]
     {
+        let _ = robot;
         Err("native SIL requires a supported dynamic loader".into())
     }
 }
@@ -95,6 +96,7 @@ pub(super) fn run_in_process(
     #[cfg(not(any(unix, windows)))]
     {
         let _ = (graph, scene, seconds, recorder, out, control);
+        let _ = robot;
         Err("native SIL requires a supported dynamic loader".into())
     }
 }
@@ -151,13 +153,8 @@ pub(crate) mod native {
 
     impl Graph {
         pub(crate) fn resolve(name: Option<&str>) -> Result<Arc<crate::robot::Robot>, String> {
-            let model = match name {
-                Some(name) => crate::robot::resolve_value(name)?,
-                None => crate::robot::resolve(
-                    &std::env::args_os().collect::<Vec<_>>(),
-                    std::env::var_os("SWEEPERSIM_ROBOT").as_deref(),
-                )?,
-            };
+            let name = name.unwrap_or(crate::robot::builtin_model_ids()[0]);
+            let model = crate::robot::resolve_value(name)?;
             Ok(Arc::new(model.robot))
         }
 
@@ -979,7 +976,7 @@ pub(crate) mod native {
         }
     }
 
-    pub fn run() -> Result<(), String> {
+    pub fn run(robot: Arc<crate::robot::Robot>) -> Result<(), String> {
         let mut args = std::env::args().skip(1);
         let (mut mcu_path, mut nav_path) = (None, None);
         let mut seconds = 900.0;
@@ -997,7 +994,7 @@ pub(crate) mod native {
         }
         if !(0.0..=86400.0).contains(&seconds) { return Err("--seconds must be in 0..86400".into()); }
         let nav_path = nav_path.ok_or("--navigation-library FILE required")?;
-        let graph = Graph::new(Graph::resolve(None)?, mcu_path, nav_path)?;
+        let graph = Graph::new(robot, mcu_path, nav_path)?;
         let mut input = BufReader::new(io::stdin());
         let mut line = String::new();
         input.read_line(&mut line).map_err(|e| e.to_string())?;

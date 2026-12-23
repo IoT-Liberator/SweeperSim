@@ -21,7 +21,7 @@ pub(crate) struct Board {
 impl Board {
     #[cfg(test)]
     pub fn new(cfg: battery::Config) -> Self {
-        Self::with_pins(cfg, robot::active().charging.as_ref().unwrap().receivers.pins)
+        Self::with_pins(cfg, robot::s50().charging.as_ref().unwrap().receivers.pins)
     }
 
     pub fn with_pins(cfg: battery::Config, pins: [[u32; 2]; 3]) -> Self {

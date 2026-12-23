@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
         // A bad default is this caller's error, not the host process's end.
         let robot = match robot {
             Some(robot) => robot,
-            None => std::sync::Arc::new(crate::robot::try_selected()?.robot.clone()),
+            None => crate::robot::first()?,
         };
         let power = options.board_power();
         let nodes = processors.nodes();
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sweepersim_native_board_robot_v1(ctx: *mut c_void, name
 }
 
 /// Select the SDF for this native firmware session, before starting it.
-/// A NULL name restores --robot / SWEEPERSIM_ROBOT / S50 precedence for this context.
+/// A NULL name restores the first robot of the registry for this context.
 /// The chosen SDF is resolved and owned by the session before this returns.
 ///
 /// # Safety

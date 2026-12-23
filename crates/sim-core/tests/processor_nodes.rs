@@ -196,8 +196,8 @@ fn board_abi_inherits_each_unused_argument_independently() {
     let image = cpath(&image);
     let foreign_default = env::var_os("SWEEPERSIM_TEST_FOREIGN_DEFAULT").is_some();
     if !foreign_default {
-        // A separate process exercises the launcher default without mutating
-        // env in this test process. There is only one running board at a time.
+        // A separate process shows that the environment does not reach the
+        // engine. There is only one running board at a time.
         let output = Command::new(env::current_exe().unwrap())
             .args([
                 "--ignored",
@@ -273,12 +273,6 @@ fn board_abi_inherits_each_unused_argument_independently() {
                 (&mut bytes as *mut Vec<u8>).cast(),
             );
             let text = String::from_utf8(bytes).unwrap();
-            if foreign_default && !explicit {
-                assert_eq!(status, 1);
-                assert!(text.contains("not a built-in model"), "{text}");
-                sweepersim_native_free_v1(session);
-                continue;
-            }
             assert_eq!(status, 0, "{text}");
             assert!(
                 text.contains(if kind == 2 {
@@ -343,4 +337,43 @@ fn a_bench_uses_the_robot_it_was_given() {
     }
     let text = String::from_utf8(bytes).unwrap();
     assert!(text.contains("robot has no bin switch"), "{text}");
+}
+
+#[test]
+#[ignore = "build the firmware workspace examples"]
+fn two_robots_in_turn() {
+    use sweepersim_engine::{host::EngineHost, session::*};
+    let temp = Scratch::new();
+    let edited = temp.0.join("edited.sdf");
+    let sdf = include_str!("../../../robots/s50/robot.sdf");
+    fs::write(&edited, sdf.replace("</sdf>", "<!-- edited -->\n</sdf>")).unwrap();
+    let slot = |name: &str| SlotImage::ProcessorLibrary { path: plugin(name), abi_version: 1 };
+    let host = EngineHost::new(Default::default());
+    for sdf in [PathBuf::from("builtin:roborock_s50"), edited] {
+        let config = SessionConfig {
+            robot: RobotModel { id: "roborock_s50".into(), sdf, model_config: None },
+            scene: SceneConfig {
+                asset: Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../examples/native-firmware/scenes/room.json"),
+                start: StartPose::Dock,
+            },
+            slots: [("ap", "sweepersim_node_s50_ap"), ("mcu", "sweepersim_fw_s50")]
+                .map(|(id, name)| (SlotId(id.into()), slot(name)))
+                .into(),
+            seed: 0,
+            pace: Pace::Maximum,
+            coupling: Coupling::Parallel,
+            recording: RecordingConfig {
+                max_trace_bytes: std::num::NonZeroU64::new(1 << 20).unwrap(),
+                signal_interval: None,
+            },
+            end: Some(VirtualTime(200_000_000)),
+        };
+        let session = host
+            .create(SessionRole::Independent, CreateSession::Config(config))
+            .unwrap();
+        let key = session.info().unwrap().key;
+        session.start(key).unwrap();
+        host.destroy(key).unwrap();
+    }
 }

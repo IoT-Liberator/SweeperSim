@@ -146,8 +146,7 @@ fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option
 
 /// `sweepersim-bench --replay-duty TRACE [--scene SCENE.json]`: true when every pose
 /// matched.
-pub(crate) fn cli() -> Result<bool, String> {
-    use std::sync::Arc;
+pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<bool, String> {
     let mut args = std::env::args_os().skip(1);
     let (mut trace, mut scene) = (None, None);
     while let Some(arg) = args.next() {
@@ -163,7 +162,7 @@ pub(crate) fn cli() -> Result<bool, String> {
         Some(path) => Some(crate::scene::json::scene_file(std::path::Path::new(&path))?),
         None => None,
     };
-    let report = replay(&text, scene.as_deref(), Arc::new(crate::robot::selected().robot.clone()))?;
+    let report = replay(&text, scene.as_deref(), robot)?;
     for pose in &report.poses {
         println!("POSE {pose:?}");
     }

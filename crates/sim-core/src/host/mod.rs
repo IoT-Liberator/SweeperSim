@@ -6,7 +6,7 @@
 //! Each session owns its backend on one owner thread (`sweepersim-native` or
 //! `sweepersim-emulated`) behind a mailbox; client calls are validated against
 //! the published state and capabilities. Several sessions can exist in one
-//! process, with process-wide limits on the robot model and the map dump
+//! process, each with its own robot, with a process-wide limit on the map dump
 //! directory.
 
 mod handle;
@@ -161,9 +161,9 @@ fn slots(execution: Execution) -> BTreeMap<SlotId, SlotCapabilities> {
         .collect()
 }
 
-/// What the native adapter implements.
-pub fn native_capabilities() -> Capabilities {
-    native_for(&crate::robot::selected().robot)
+/// What the native adapter implements for the robot `value` names.
+pub fn native_capabilities(value: Option<&str>) -> Result<Capabilities, String> {
+    Ok(native_for(&chosen(value)?.robot))
 }
 
 fn native_for(robot: &Robot) -> Capabilities {
@@ -333,48 +333,19 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
     })
 }
 
-/// The robot model this process simulates: `id` is the SDF model name,
-/// `sdf` is `builtin:<id>` for an embedded model or the file as named.
-pub fn robot_model() -> RobotModel {
-    model_of(crate::robot::selected())
+/// The robot `value` names, else the first of the registry.
+fn chosen(value: Option<&str>) -> Result<crate::robot::Selected, String> {
+    crate::robot::resolve_value(value.unwrap_or(crate::robot::builtin_model_ids()[0]))
+}
+
+/// The model a session configuration carries for a `--robot` value: its id
+/// and the source, kept even when the file is byte-identical to a built-in.
+pub fn robot_model(value: Option<&str>) -> Result<RobotModel, String> {
+    chosen(value).map(|selected| model_of(&selected))
 }
 
 fn model_of(selected: &crate::robot::Selected) -> RobotModel {
     RobotModel { id: selected.id().to_string(), sdf: PathBuf::from(&selected.source), model_config: None }
-}
-
-/// Choose the process model from a `--robot` value (a configuration file)
-/// before anything uses it, or confirm it is the one already in use.
-pub fn select_robot(value: &str) -> Result<RobotModel, String> {
-    let choice = crate::robot::resolve_value(value)?;
-    crate::robot::activate(choice).map(model_of)
-}
-
-/// The native choice belongs to the requesting session. Keep the explicit
-/// source even when the file is byte-identical to an embedded model.
-pub fn native_model(value: Option<&str>) -> Result<RobotModel, String> {
-    let selected = match value {
-        Some(value) => crate::robot::resolve_value(value)?,
-        None => crate::robot::resolve(&std::env::args_os().collect::<Vec<_>>(), std::env::var_os("SWEEPERSIM_ROBOT").as_deref())?,
-    };
-    Ok(model_of(&selected))
-}
-
-/// Emulated sessions still use the board configured for this process.
-fn check_robot(asked: &RobotModel) -> Result<(), String> {
-    use crate::robot::{refusal, resolve_value, selected};
-    let active = selected();
-    let source = asked.sdf.to_string_lossy();
-    let wanted = match resolve_value(source.strip_prefix("builtin:").unwrap_or(&source)) {
-        Ok(wanted) if wanted.id() == asked.id => wanted,
-        Ok(wanted) => return Err(format!("robot id {} does not match its SDF {} ({})", asked.id, source, wanted.id())),
-        Err(e) => return Err(e),
-    };
-    if active.same_model(&wanted) {
-        Ok(())
-    } else {
-        Err(refusal(&wanted, active))
-    }
 }
 
 /// The `lidar ...` command for a scene file: the JSON scene format, or a
@@ -433,33 +404,22 @@ impl EngineHost {
         if mode == RunMode::ProcessorGraph && config.robot.id != "roborock_s50" {
             return unsupported("create", "this processor wiring is for roborock_s50");
         }
-        // A native session's model belongs to it: read it once.
-        let native = if mode == RunMode::Native {
-            let source = config.robot.sdf.to_string_lossy();
-            let choice = crate::robot::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source))
-                .map_err(|detail| SessionError::InvalidArgument { detail })?;
-            if choice.id() != config.robot.id {
-                return unsupported("create", format!("robot id {} does not match its SDF {}", config.robot.id, source));
-            }
-            Some(choice)
-        } else {
-            None
-        };
-        if native.is_none()
+        // A session's model belongs to it: read it once.
+        let source = config.robot.sdf.to_string_lossy();
+        let choice = crate::robot::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source))
+            .map_err(|detail| SessionError::InvalidArgument { detail })?;
+        if choice.id() != config.robot.id {
+            return unsupported("create", format!("robot id {} does not match its SDF {}", config.robot.id, source));
+        }
+        if mode != RunMode::Native
             && (options.link.is_some() || options.record.is_some() || options.strict || options.storage.is_some())
         {
             return unsupported("create", "link, strict, storage and recordings belong to software-in-the-loop sessions");
         }
-        let robot = if let Some(choice) = &native {
-            &choice.robot
-        } else {
-            check_robot(&config.robot).map_err(|detail| SessionError::Unsupported { operation: "create", detail })?;
-            let robot = &crate::robot::selected().robot;
-            if !has_board_slots(robot) {
-                return unsupported("create", "the emulated board's processors are ap (navigation) and mcu (motion)");
-            }
-            robot
-        };
+        let robot = &choice.robot;
+        if mode != RunMode::Native && !has_board_slots(robot) {
+            return unsupported("create", "the emulated board's processors are ap (navigation) and mcu (motion)");
+        }
         let topology = robot.topology();
         let processors = robot.processors.clone();
         let mut expected: Vec<_> = processors.iter().filter(|p| p.role != Role::Neither).map(|p| p.name.as_str()).collect();
@@ -504,7 +464,6 @@ impl EngineHost {
                 if options.map_saving {
                     return invalid("Map saving applies to an emulated AP; a native session has none");
                 }
-                let choice = native.expect("native");
                 let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", sweepersim_sil::tape::fnv1a64(bytes));
                 let scene_bytes = std::fs::read(&config.scene.asset)
                     .map_err(|e| SessionError::InvalidArgument { detail: format!("scene: {e}") })?;
@@ -548,7 +507,7 @@ impl EngineHost {
                 Ok(Built { mode, processors, plan: Box::new(plan), capabilities, start })
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
-                self.build_emulated(config, mode, command, start, scene_state, options, processors)
+                self.build_emulated(config, Arc::new(choice.robot), mode, command, start, scene_state, options, processors)
             }
         }
     }
@@ -556,6 +515,7 @@ impl EngineHost {
     fn build_emulated(
         &self,
         config: &SessionConfig,
+        robot: Arc<Robot>,
         mode: RunMode,
         scene: String,
         start: Pose,
@@ -641,7 +601,7 @@ impl EngineHost {
             return unsupported("create", "the board paces at 1x or not at all");
         }
         let plan = emulated::EmulatedPlan {
-            robot: Arc::new(crate::robot::selected().robot.clone()),
+            robot,
             nodes,
             boot,
             kernel,

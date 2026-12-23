@@ -153,7 +153,7 @@ fn pilot_requires_unbroken_contact_and_gate_for_load() {
     let dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY).unwrap().unwrap();
     let mut mcu = Mcu::default();
     mcu.init();
-    let mut b = Board::new(robot::active().charging.as_ref().unwrap().power.clone());
+    let mut b = Board::new(robot::s50().charging.as_ref().unwrap().power.clone());
     b.connect(&mcu, 0);
     b.place(&mcu, Some(&dock));
     let voltage = [true, true];
@@ -183,7 +183,7 @@ fn mcu_reset_preserves_elapsed_time_on_the_external_dock() {
     let dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY).unwrap().unwrap();
     let mut mcu = Mcu::default();
     mcu.init();
-    let mut b = Board::new(robot::active().charging.as_ref().unwrap().power.clone());
+    let mut b = Board::new(robot::s50().charging.as_ref().unwrap().power.clone());
     b.connect(&mcu, 0);
     b.place(&mcu, Some(&dock));
     b.seated = true;
@@ -204,7 +204,7 @@ fn no_pilot_or_no_divider_preserves_direct_supply() {
     let mut mcu = Mcu::default();
     mcu.init();
     for legacy_dock in [false, true] {
-        let mut cfg = robot::active().charging.as_ref().unwrap().power.clone();
+        let mut cfg = robot::s50().charging.as_ref().unwrap().power.clone();
         if legacy_dock {
             dock.pilot = None;
         } else {
@@ -235,7 +235,7 @@ fn pilot_is_optional_and_below_the_rated_supply() {
 
 #[test]
 fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
-    let cfg = robot::active().charging.as_ref().unwrap().power.clone();
+    let cfg = robot::s50().charging.as_ref().unwrap().power.clone();
     let initial = cfg.rtc_epoch;
     let mut board = Board::new(cfg.clone());
     let mut mcu = Mcu::default();
@@ -269,7 +269,7 @@ fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
 fn backup_tests_watchdog_uses_virtual_seconds_even_on_hsi() {
     let mut mcu = Mcu::default();
     mcu.init();
-    Board::new(robot::active().charging.as_ref().unwrap().power.clone()).connect(&mcu, 0);
+    Board::new(robot::s50().charging.as_ref().unwrap().power.clone()).connect(&mcu, 0);
     let kr = 0x4000_3000;
     mcu.periph_write(kr, 2, 0x5555);
     mcu.periph_write(kr + 4, 2, 6);
@@ -284,7 +284,7 @@ fn backup_calendar_runs_at_virtual_seconds_and_survives_reset() {
     let dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY)
         .unwrap()
         .unwrap();
-    let mut board = Board::new(robot::active().charging.as_ref().unwrap().power.clone());
+    let mut board = Board::new(robot::s50().charging.as_ref().unwrap().power.clone());
     let mut mcu = Mcu::default();
     mcu.init();
     board.connect(&mcu, 0);

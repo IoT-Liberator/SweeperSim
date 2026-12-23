@@ -5,7 +5,7 @@ const GPIOD_CRH: u32 = 0x4001_1404;
 const GPIOD_BSRR: u32 = 0x4001_1410;
 
 fn response() -> robot::WallResponse {
-    robot::active().model.sensors.iter().find_map(|s| s.wall.clone()).unwrap()
+    robot::s50().model.sensors.iter().find_map(|s| s.wall.clone()).unwrap()
 }
 
 /// What PA0 carries: the analog source, none when unwired.

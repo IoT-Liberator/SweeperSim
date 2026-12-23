@@ -260,7 +260,7 @@ fn native_config(end_s: u64) -> SessionConfig {
         .map(|slot| (SlotId(slot.into()), SlotImage::NativeLibrary { path: library.clone(), abi_version: 1 }))
         .collect();
     SessionConfig {
-        robot: robot_model(),
+        robot: robot_model(None).unwrap(),
         scene: SceneConfig { asset: room(), start: StartPose::Dock },
         slots,
         seed: 0,

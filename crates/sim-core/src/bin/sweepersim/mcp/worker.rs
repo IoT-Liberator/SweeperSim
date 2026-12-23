@@ -12,7 +12,7 @@
 use super::super::{options::RunSpec, run::session_config};
 use sweepersim_engine::{
     host::{
-        json as host_json, select_robot, CreateOptions, EngineHost, HostSettings, LinkConfig, LinkFaultKind,
+        json as host_json, CreateOptions, EngineHost, HostSettings, LinkConfig, LinkFaultKind,
         LinkFaultRule, RecordInputs,
     },
     session::*,
@@ -702,14 +702,6 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
         }
     }
     let board = spec.ap_node.is_some() || spec.root.is_some() || spec.flash.is_some();
-    if let Some(robot) = &spec.robot {
-        if board {
-            if let Err(message) = select_robot(robot) {
-                report(json!({"code":"invalid_argument","message":message}));
-                return Err(());
-            }
-        }
-    }
     let config = match session_config(&spec) {
         Ok(config) => config,
         Err(e) => {

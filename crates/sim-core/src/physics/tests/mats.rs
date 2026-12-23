@@ -34,7 +34,7 @@ impl Run {
         relief: Option<Arc<Surface>>,
         regions: &[(u32, f64)],
     ) -> Self {
-        let model = &robot::active().model;
+        let model = &robot::s50().model;
         let fit = Fit::new(model);
         let mut dynamics = crate::physics::dynamics::Dynamics::new(model, fit.floor_friction);
         for _ in 0..SETTLE {
@@ -136,7 +136,7 @@ fn the_default_scene_bath_mat_is_crossed() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default/house.json");
     let command = crate::scene::json::scene_file(&path).unwrap();
     let spec = crate::sil::native::SceneSpec::parse(&command).unwrap();
-    let ground = Ground::load_for(&spec.ground, spec.width, spec.height, spec.cell, &spec.grid, spec.start, robot::active())
+    let ground = Ground::load_for(&spec.ground, spec.width, spec.height, spec.cell, &spec.grid, spec.start, robot::s50())
         .unwrap()
         .expect("a scene with ground");
     let start = [1.6953, 11.5049, 3.162];

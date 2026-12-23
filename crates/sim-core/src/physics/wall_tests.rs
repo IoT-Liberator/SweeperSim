@@ -7,7 +7,7 @@ const TABLE: [f64; 12] = [
 ];
 
 fn response() -> robot::WallResponse {
-    robot::active().model.sensors.iter().find_map(|s| s.wall.clone()).expect("the S50 model has a wall response")
+    robot::s50().model.sensors.iter().find_map(|s| s.wall.clone()).expect("the S50 model has a wall response")
 }
 
 /// The firmware's own conversion of a 20 ms mean, established by
@@ -34,7 +34,7 @@ fn in_room(at: [f64; 3]) -> Worker {
     let mut w = Worker::new();
     let scan = lidar::Lidar::new(80, 80, 0.05, &room, at, 0, [0.0; 3])
         .unwrap()
-        .with_sensor(robot::active().scanner());
+        .with_sensor(robot::s50().scanner());
     w.handle(Request::LoadLidar(Box::new(scan)));
     // What the bench's ContactUpdate does after a scene is attached.
     w.reading = w.read();
@@ -267,7 +267,7 @@ fn a_robot_at_rest_reports_its_code_once_and_the_queue_is_state() {
     assert!(walls(&events).is_empty());
     // A wall that appears after the robot stood still is reported.
     w.handle(Request::LoadLidar(Box::new(
-        lidar::Lidar::new(1, 1, 1.0, ".", [0.5, 0.5, 0.0], 0, [0.0; 3]).unwrap().with_sensor(robot::active().scanner()),
+        lidar::Lidar::new(1, 1, 1.0, ".", [0.5, 0.5, 0.0], 0, [0.0; 3]).unwrap().with_sensor(robot::s50().scanner()),
     )));
     let Reply::ContactUpdate(events) = w.handle(Request::ContactUpdate(7 * SPAN)) else { panic!() };
     assert_eq!(walls(&events), [(7 * SPAN, 1023)]);

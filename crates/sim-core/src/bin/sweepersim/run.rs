@@ -4,7 +4,7 @@
 
 use super::options::{Origin, RunSpec};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, native_model, robot_model, select_robot, CreateOptions, EngineHost, HostSettings};
+use sweepersim_engine::host::{json, robot_model, CreateOptions, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
@@ -94,11 +94,7 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
             slots.insert(SlotId("mcu".into()), mcu);
         }
     }
-    let robot = match &spec.robot {
-        value if native => native_model(value.as_deref()).map_err(config_error)?,
-        Some(value) => select_robot(value).map_err(config_error)?,
-        None => robot_model(),
-    };
+    let robot = robot_model(spec.robot.clone().or_else(super::environment_robot).as_deref()).map_err(config_error)?;
     let start = match spec.start {
         None => StartPose::Dock,
         Some([x, y, yaw]) => StartPose::World(Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] }),
@@ -427,7 +423,7 @@ mod tests {
         }
         let file = session_config(&spec(Some(S50_FILE))).map_err(|e| e.message).unwrap();
         assert_eq!(file.robot.sdf.to_str(), Some(S50_FILE));
-        assert_eq!(robot_model().id, "roborock_s50");
+        assert_eq!(robot_model(None).unwrap().id, "roborock_s50");
     }
 
     #[test]

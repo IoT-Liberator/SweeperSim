@@ -76,23 +76,18 @@ fn physics_history_rejects_bad_buffers_and_sources() {
 
 fn native_args(extra: &[&str]) -> Result<(), String> {
     let base = ["--allwinner-r16-native", "--root", "r", "--firmware", "f", "--scene-command", "s", "--unicorn-library", "u", "--shim-dir", "d"];
-    config_from(base.iter().chain(extra).map(std::ffi::OsString::from)).map(drop)
+    config_from(base.iter().chain(extra).map(std::ffi::OsString::from), crate::robot::s50().clone()).map(drop)
 }
 
 #[test]
-fn the_native_parser_accepts_robot_by_id_or_file_and_rejects_bad_values() {
+fn the_native_parser_leaves_the_robot_to_the_program() {
     // The scene file does not exist, so a parse that gets through the
     // options stops with that error, never with an option error.
     let scene_error = native_args(&[]).unwrap_err();
     let missing = std::fs::read_to_string("s").unwrap_err();
     assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
     assert_eq!(scene_error, format!("s: {missing}"));
-    let file = format!("{}/../../robots/s6-pure/robot.sdf", env!("CARGO_MANIFEST_DIR"));
-    for value in ["roborock-s6-pure", "ROBOROCK_S50", file.as_str()] {
-        assert_eq!(native_args(&["--robot", value]).unwrap_err(), scene_error, "{value}");
-    }
-    let e = native_args(&["--robot", "nonsense"]).unwrap_err();
-    assert!(e.contains("not a built-in model") && e.contains("not an existing file"), "{e}");
+    assert_eq!(native_args(&["--robot", "roborock-s6-pure"]).unwrap_err(), scene_error);
     assert_eq!(native_args(&["--robot"]).unwrap_err(), "--robot ID|FILE");
     assert_eq!(native_args(&["--robot", "roborock-s50", "--bogus"]).unwrap_err(), "unknown native option --bogus");
 }
@@ -330,7 +325,7 @@ fn supplied_dock_scene_starts_seated_with_both_inner_beams() {
     let (grid, spec) = crate::scene::geometry_files::GroundSpec::split(&command).unwrap();
     let words: Vec<_> = grid.split_ascii_whitespace().collect();
     let at = [4, 5, 6].map(|i| words[i].parse().unwrap());
-    let robot = crate::robot::active();
+    let robot = crate::robot::s50();
     let scan = crate::sensors::lidar::Lidar::new(
         words[1].parse().unwrap(), words[2].parse().unwrap(), words[3].parse().unwrap(),
         words[7], at, 0, [0.; 3],
@@ -363,7 +358,7 @@ fn magnetic_command_round_trips_with_all_geometry_and_accepts_a_headless_overrid
     std::fs::write(&file, "lidar 1 1 1 0 0 0 . mesh=m magneticFieldUt=1.0000000000000002,-0,-3 soft=b surface=s\n").unwrap();
     let args = ["--root", "r", "--firmware", "f", "--unicorn-library", "u", "--shim-dir", "d", "--scene-command"];
     let parse = |extra: Vec<OsString>| config_from(args.iter().map(OsString::from)
-        .chain([file.clone().into_os_string()]).chain(extra)).map(|(config, _)| config);
+        .chain([file.clone().into_os_string()]).chain(extra), crate::robot::s50().clone()).map(|(config, _)| config);
     let scene = parse(vec![]).unwrap();
     assert!(scene.magnetic_field_ut.is_none());
     let (grid, extras) = crate::scene::geometry_files::SceneExtras::split(&scene.scene).unwrap();

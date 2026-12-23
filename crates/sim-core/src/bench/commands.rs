@@ -3,19 +3,25 @@
 //! dispatches to.
 
 pub use super::Options;
-pub use crate::robot::{resolve_value as select_robot, RULE as ROBOT_RULE};
+pub use crate::robot::{Robot, RULE as ROBOT_RULE};
 use crate::{bench::line_protocol, Bench};
+use std::{
+    ffi::{OsStr, OsString},
+    sync::Arc,
+};
 
-fn process_robot() -> std::sync::Arc<crate::robot::Robot> {
-    std::sync::Arc::new(crate::robot::selected().robot.clone())
+/// The robot `--robot` in `args` names, else `env` (`SWEEPERSIM_ROBOT`),
+/// else the first of the registry.
+pub fn robot(args: &[OsString], env: Option<&OsStr>) -> Result<Arc<Robot>, String> {
+    crate::robot::resolve(args, env).map(|selected| Arc::new(selected.robot))
 }
 
 /// The bench probe, or with `--live` the line protocol, on the calling thread.
-pub fn probe(opts: &Options) -> Result<(), String> {
+pub fn probe(opts: &Options, robot: Arc<Robot>) -> Result<(), String> {
     if opts.live {
-        return line_protocol::serve(opts, process_robot()).map_err(|e| e.to_string());
+        return line_protocol::serve(opts, robot).map_err(|e| e.to_string());
     }
-    let mut bench = Bench::load(opts, process_robot())?;
+    let mut bench = Bench::load(opts, robot)?;
     if let Err(e) = bench.run(opts) {
         if opts.trace {
             eprintln!("registers={:x?}", bench.mcu.rustcpu_regs());
@@ -34,17 +40,17 @@ pub fn probe(opts: &Options) -> Result<(), String> {
 
 /// `sweepersim-bench --allwinner-r16-native`.
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-pub fn allwinner_r16_native() -> Result<(), String> {
-    crate::abi::native::cli()
+pub fn allwinner_r16_native(robot: Arc<Robot>) -> Result<(), String> {
+    crate::abi::native::cli(robot)
 }
 
 /// `sweepersim-bench --replay-duty`: false when the replay differs from the trace.
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-pub fn duty_replay() -> Result<bool, String> {
-    crate::physics::duty_replay::cli()
+pub fn duty_replay(robot: Arc<Robot>) -> Result<bool, String> {
+    crate::physics::duty_replay::cli(robot)
 }
 
 /// `sweepersim-bench --sil`.
-pub fn sil() -> Result<(), String> {
-    crate::sil::run()
+pub fn sil(robot: Arc<Robot>) -> Result<(), String> {
+    crate::sil::run(robot)
 }

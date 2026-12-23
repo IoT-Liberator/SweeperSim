@@ -195,7 +195,7 @@ mod tests {
         let mut b = crate::Bench::default();
         b.mcu.init();
         b.button.compression(&b.mcu, true);
-        let wired = crate::robot::active().switches.is_some();
+        let wired = crate::robot::s50().switches.is_some();
         assert_eq!(!b.mcu.gpio_read_input(LDS_PORT, LDS_PIN), wired);
         assert_eq!(b.button.cap(), wired);
         b.button.press(&b.mcu, 0, 100);

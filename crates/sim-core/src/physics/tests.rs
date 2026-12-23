@@ -7,7 +7,7 @@ const DEG: f64 = PI / 180.0;
 #[test]
 fn cleaning_load_tracks_floor_below_each_sweep() {
     let mut w = Worker::new();
-    let model = robot::active().motor_feedback.as_ref().unwrap().cleaning.unwrap();
+    let model = robot::s50().motor_feedback.as_ref().unwrap().cleaning.unwrap();
     let flat = w.brush_contact(&model);
     assert!(flat.iter().all(|n| (0.5..1.5).contains(n)), "{flat:?}");
     w.dynamics.set_floor(Some(&[]));
@@ -29,7 +29,7 @@ fn in_room(at: [f64; 3]) -> Worker {
     let mut w = Worker::new();
     let scan = lidar::Lidar::new(80, 80, 0.05, &room(80, 80), at, 0, [0.0; 3])
         .unwrap()
-        .with_sensor(robot::active().scanner());
+        .with_sensor(robot::s50().scanner());
     w.handle(Request::LoadLidar(Box::new(scan)));
     w
 }
@@ -869,7 +869,7 @@ fn the_solvers_walls_lie_on_the_cells_the_lidar_reads() {
     let text = String::from_utf8(grid.clone()).unwrap();
     let scan = lidar::Lidar::new(pw, ph, cell, &text, transform, now, pose)
         .unwrap()
-        .with_sensor(robot::active().scanner());
+        .with_sensor(robot::s50().scanner());
     w.handle(Request::LoadLidar(Box::new(scan)));
     let world = |[x, y]: [f64; 2]| {
         let (dx, dy) = (x - transform[0], y - transform[1]);
@@ -1239,7 +1239,7 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let w = Worker::new();
-        let m = &robot::active().model;
+        let m = &robot::s50().model;
         let y = |n: &str| m.joints.iter().find(|j| j.name == n).unwrap().origin[1];
         let half_track = (y("drive_left") - y("drive_right")).abs() / 2.0;
         Self { w, k: 0, integ: [0.0; 2], half_track, samples: Vec::new(), speed: Vec::new(), busy: false }
@@ -1460,7 +1460,7 @@ fn a_mesh_scene_replaces_the_grids_floor_walls_and_stair_edge() {
     let wall = [[1.6, 0.0, 0.0, 1.6, 4.0, 1.0, 1.6, 4.0, 0.0], [1.6, 0.0, 0.0, 1.6, 0.0, 1.0, 1.6, 4.0, 1.0]];
     let scan = lidar::Lidar::new(80, 80, 0.05, &grid, start, 0, [0.0; 3])
         .unwrap()
-        .with_sensor(robot::active().scanner());
+        .with_sensor(robot::s50().scanner());
     let mut w = Worker::new();
     w.handle(Request::SetEdge(Some([1.5, 0.5, 1.5, 3.5])));
     w.handle(Request::LoadLidar(Box::new(with_mesh(scan, &floor, &wall, &[]))));
@@ -1551,9 +1551,9 @@ fn slab_room(slabs: &[[f64; 4]], regions: &str) -> lidar::Lidar {
     let mesh = MeshScene::new(patch(&floor), None, None);
     let xml = format!(r#"<surface width="80" height="80" cell=".05">{regions}</surface>"#);
     let surface = Surface::parse(&xml, 80, 80, 0.05, &grid, start).unwrap();
-    let regions = Ground::resolve_regions(&mesh, &surface.regions, &robot::active().model.floor_friction).unwrap();
+    let regions = Ground::resolve_regions(&mesh, &surface.regions, &robot::s50().model.floor_friction).unwrap();
     let ground = Ground { mesh: Some(Arc::new(mesh)), relief: None, regions };
-    let scan = lidar::Lidar::new(80, 80, 0.05, &grid, start, 0, [0.0; 3]).unwrap().with_sensor(robot::active().scanner());
+    let scan = lidar::Lidar::new(80, 80, 0.05, &grid, start, 0, [0.0; 3]).unwrap().with_sensor(robot::s50().scanner());
     scan.attach_ground(Some(Arc::new(ground))).unwrap()
 }
 
@@ -1716,7 +1716,7 @@ fn drive(rig: &mut Rig) {
 /// The S50's IMU figures with noise and vibration switched on or off, as
 /// a copy of the model file with the two flags edited would have them.
 fn imu_noise(noise: bool, vibration: bool) -> imu::Noise {
-    let mut figures = robot::active().model.sensors.iter().find_map(|s| s.imu).unwrap();
+    let mut figures = robot::s50().model.sensors.iter().find_map(|s| s.imu).unwrap();
     figures.noise_enabled = noise;
     figures.vibration.enabled = vibration;
     imu::Noise::new(Some(figures), 0x5EED)
@@ -1965,7 +1965,7 @@ fn tick_cost() {
     let scan = || {
         lidar::Lidar::new(80, 80, 0.05, &room(80, 80), start, 0, [0.0; 3])
             .unwrap()
-            .with_sensor(robot::active().scanner())
+            .with_sensor(robot::s50().scanner())
     };
     // Six requests: step at a boundary, flush, observe, IMU, snapshot, clear.
     let separate = |send: &mut dyn FnMut(Request) -> Reply| {

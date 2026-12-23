@@ -2,7 +2,8 @@
 //! `sweepersim-bench`: the command line of the MCU bench, the live line protocol and the
 //! modes the desktop apps and tools start.
 
-use sweepersim_engine::commands::{self, select_robot, Options, ROBOT_RULE};
+use sweepersim_engine::commands::{self, Options, Robot, ROBOT_RULE};
+use std::sync::Arc;
 use std::{env, process::ExitCode};
 
 fn parse_options() -> Result<Option<Options>, String> {
@@ -34,10 +35,9 @@ fn parse_options() -> Result<Option<Options>, String> {
             "--imu" => imu = true,
             "--live" => live = true,
             "--external" => external = true,
-            // The model is chosen once per process by robot::active().
+            // `main` resolved it.
             "--robot" => {
-                let value = args.next().ok_or("--robot ID|FILE")?;
-                select_robot(&value)?;
+                args.next().ok_or("--robot ID|FILE")?;
             }
             "--help" | "-h" => {
                 println!(
@@ -76,9 +76,9 @@ fn parse_options() -> Result<Option<Options>, String> {
     }))
 }
 
-fn run_mcu() -> ExitCode {
+fn run_mcu(robot: Arc<Robot>) -> ExitCode {
     let run = || match parse_options()? {
-        Some(opts) => commands::probe(&opts),
+        Some(opts) => commands::probe(&opts, robot),
         None => Ok(()),
     };
     match run() {
@@ -91,9 +91,17 @@ fn run_mcu() -> ExitCode {
 }
 
 fn main() -> std::process::ExitCode {
+    let args: Vec<_> = std::env::args_os().collect();
+    let robot = match commands::robot(&args, std::env::var_os("SWEEPERSIM_ROBOT").as_deref()) {
+        Ok(robot) => robot,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return std::process::ExitCode::from(2);
+        }
+    };
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     if std::env::args_os().any(|arg| arg == "--allwinner-r16-native") {
-        return match commands::allwinner_r16_native() {
+        return match commands::allwinner_r16_native(robot) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("R16_NATIVE_ERROR {err}");
@@ -103,7 +111,7 @@ fn main() -> std::process::ExitCode {
     }
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     if std::env::args_os().any(|arg| arg == "--replay-duty") {
-        return match commands::duty_replay() {
+        return match commands::duty_replay(robot) {
             Ok(true) => ExitCode::SUCCESS,
             Ok(false) => ExitCode::FAILURE,
             Err(err) => {
@@ -113,7 +121,7 @@ fn main() -> std::process::ExitCode {
         };
     }
     if std::env::args_os().any(|arg| arg == "--sil") {
-        return match commands::sil() {
+        return match commands::sil(robot) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("SIL_ERROR {err}");
@@ -123,7 +131,7 @@ fn main() -> std::process::ExitCode {
     }
     let handle = match std::thread::Builder::new()
         .name("sweepersim-stm32".to_string())
-        .spawn(run_mcu)
+        .spawn(move || run_mcu(robot))
     {
         Ok(handle) => handle,
         Err(err) => {

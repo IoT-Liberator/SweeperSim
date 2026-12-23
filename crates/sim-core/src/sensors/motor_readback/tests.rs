@@ -56,7 +56,7 @@ fn brush_reversal_draws_more_than_steady_running() {
 fn shaft_energy_obeys_voltage_under_load_and_when_disabled() {
     let m = cleaning_mcu();
     let mut f = Feedback::default();
-    let c = crate::robot::active().motor_feedback.as_ref().unwrap().cleaning.unwrap();
+    let c = crate::robot::s50().motor_feedback.as_ref().unwrap().cleaning.unwrap();
     let energy = |speed: [f64; 3]| (0..3).map(|i| 0.5 * c.inertia[i] * speed[i].powi(2)).sum::<f64>();
     let mut trial = |v, contact| {
         for _ in 0..500 {
@@ -87,7 +87,7 @@ fn shaft_energy_obeys_voltage_under_load_and_when_disabled() {
 
 #[test]
 fn shaft_stall_recovery_and_fan_airflow_use_separate_loads() {
-    let model = crate::robot::active().motor_feedback.as_ref().unwrap();
+    let model = crate::robot::s50().motor_feedback.as_ref().unwrap();
     let mut c = model.cleaning.unwrap();
     for i in 0..3 {
         let rated = model.counts[i].map(|n| n * model.current_ma.unwrap()[i+2] / 4096. / 1000.);

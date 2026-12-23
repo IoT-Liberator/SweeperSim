@@ -3,12 +3,13 @@
 
 use super::*;
 
-pub(super) fn cli_config() -> Result<(allwinner_r16::Config, allwinner_r16::Publish), String> {
-    config_from(std::env::args_os().skip(1))
+pub(super) fn cli_config(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(allwinner_r16::Config, allwinner_r16::Publish), String> {
+    config_from(std::env::args_os().skip(1), robot)
 }
 
 pub(super) fn config_from(
     args: impl Iterator<Item = std::ffi::OsString>,
+    robot: std::sync::Arc<crate::robot::Robot>,
 ) -> Result<(allwinner_r16::Config, allwinner_r16::Publish), String> {
     let mut args = args.peekable();
     let mut root = None;
@@ -35,11 +36,9 @@ pub(super) fn config_from(
         let flag = arg.to_str().ok_or("invalid option encoding")?;
         match flag {
             "--allwinner-r16-native" => {}
-            // The model is chosen once per process by robot::active(); check
-            // the value here so a bad one fails before the worker starts.
+            // The program resolved it into `robot`.
             "--robot" => {
-                let value = args.next().and_then(|v| v.into_string().ok()).filter(|v| !v.is_empty());
-                crate::robot::resolve_value(&value.ok_or("--robot ID|FILE")?)?;
+                args.next().ok_or("--robot ID|FILE")?;
             }
             "--auto-clean" => auto_clean = true,
             "--magnetic-field-ut" => {
@@ -124,7 +123,7 @@ pub(super) fn config_from(
         _ => return Err("--scene SCENE.json or --scene-command FILE required".into()),
     };
     let config = allwinner_r16::Config {
-        robot: std::sync::Arc::new(crate::robot::try_selected()?.robot.clone()),
+        robot,
         nodes: Default::default(),
         boot: match (root, flash) {
             (Some(root), None) => allwinner_r16::BootSource::Directory(root),
@@ -150,8 +149,8 @@ pub(super) fn config_from(
     Ok((config, publish))
 }
 
-pub(crate) fn cli() -> Result<(), String> {
-    let (config, publish) = cli_config()?;
+pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(), String> {
+    let (config, publish) = cli_config(robot)?;
     let (tx, rx) = mpsc::sync_channel(QUEUE_CAPACITY);
     std::thread::Builder::new()
         .name("sweepersim-allwinner-r16-input".into())

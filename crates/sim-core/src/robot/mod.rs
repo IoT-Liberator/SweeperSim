@@ -10,13 +10,13 @@
 //! relative to the drive axle.
 //!
 //! All models in `robots/` are built in; the Roborock S50 is the
-//! default. `--robot ID|FILE` or `SWEEPERSIM_ROBOT` (same syntax, the command line
-//! wins) selects the model for the whole process; see [`resolve_value`].
+//! default. Every session and bench has its own model; see [`resolve_value`].
 
 use crate::sensors::lidar;
 use roxmltree::{Document, Node};
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
+#[cfg(test)]
 use std::sync::OnceLock;
 
 mod geometry;
