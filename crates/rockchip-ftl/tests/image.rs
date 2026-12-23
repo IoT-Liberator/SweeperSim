@@ -14,7 +14,7 @@ const SMALL: Geometry = Geometry {
     superblocks: 40,
     reserve: 8,
 };
-const RAW_PAGE: usize = 2048 + 128;
+const RAW_PAGE: usize = 2048 + 64;
 
 /// Bytes that differ from page to page, with every seventh page all zero.
 fn content(geometry: Geometry) -> Vec<u8> {
@@ -193,7 +193,7 @@ fn the_real_chip_holds_447488_sectors_where_the_format_says() {
     assert_eq!(report.extended, [(0, 0x4654_4c53), (8, 0x4254_4345)]);
 
     let raw = std::fs::read(&file.0).unwrap();
-    assert_eq!(raw.len(), 285_212_672);
+    assert_eq!(raw.len(), 276_824_064);
     // The boot area and the two open superblocks are erased.
     let ftl_block = 2 * 64 * RAW_PAGE;
     assert!(raw[..6 * 2 * ftl_block].iter().all(|&b| b == 0xff));

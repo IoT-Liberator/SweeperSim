@@ -68,11 +68,11 @@ impl<R: Read + Seek> Chip<R> {
         let mut erased = true;
         for half in 0..2 {
             let row = u64::from((2 * block + half) * self.pages + page);
-            let mut bytes = [0; 2176];
+            let mut bytes = [0; 2112];
             // Following pages need no seek, which would drop a buffer.
             let at = self.raw.stream_position()?;
             self.raw
-                .seek(SeekFrom::Current((row * 2176) as i64 - at as i64))?;
+                .seek(SeekFrom::Current((row * 2112) as i64 - at as i64))?;
             self.raw.read_exact(&mut bytes)?;
             erased &= bytes.iter().all(|&b| b == 0xff);
             data.extend_from_slice(&bytes[..2048]);

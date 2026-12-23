@@ -216,7 +216,7 @@ pub fn write(geometry: Geometry, mut logical: impl Read, mut raw: impl Write) ->
             // Two physical blocks, each holding one half of every page.
             for half in 0..2 {
                 for page in &pages {
-                    let mut bytes = [0xff; 2048 + 128];
+                    let mut bytes = [0xff; 2048 + 64];
                     if let Some(page) = page {
                         put(&mut bytes, 0, &page.data[half * 2048..][..2048]);
                         // Past the bad block mark, four bytes for each KiB.

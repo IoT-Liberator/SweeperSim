@@ -43,6 +43,6 @@ impl Geometry {
     }
 
     pub fn raw_bytes(self) -> u64 {
-        u64::from(self.superblocks) * 4 * u64::from(self.pages) * (2048 + 128)
+        u64::from(self.superblocks) * 4 * u64::from(self.pages) * (2048 + 64)
     }
 }
