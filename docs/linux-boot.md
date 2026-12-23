@@ -30,8 +30,9 @@ accepted from a client.
 In a device tree, `/chosen` must have `linux,initrd-start` and
 `linux,initrd-end` (one or two cells, any value): the runner writes both,
 because only it knows the archive's length once `init` has been replaced.
-Nothing else in the blob is changed. A kernel with a 128 KiB page table below
-the image needs the blob to stay under 16 KiB.
+Nothing else in the blob of a directory is changed. ARM Linux builds its first
+page table at `0x40004000`, below the image, so keep the blob under 16128
+bytes.
 
 ## Booting from a flash image
 
@@ -86,7 +87,9 @@ An access anywhere else ends the run with `UNMAPPED`.
 
 ## Timer
 
-The only clock is the ARM generic timer at **24 MHz**. With a device tree:
+Time comes from the ARM generic timer at **24 MHz**. The SoC timers TMR0 and
+TMR1 (`0x01c20c00`, SPI 18 and 19) count the same clock; the watchdog and AVS
+counters of that block are not modelled. With a device tree:
 
 - the physical and virtual counters and timers, `CVAL`, `TVAL` and `CTL`,
   with any core registers, in any code (compressed images, modules,
@@ -116,6 +119,7 @@ kernel elsewhere runs but its idle time is executed, which is slow.
 | Device | Address, interrupt | Model and Linux driver |
 | --- | --- | --- |
 | Interrupt controller | distributor `0x01c81000`, CPU interface `0x01c82000` | GICv2 |
+| Timers TMR0, TMR1 | `0x01c20c00`, SPI 18, 19 | Down counters with reload |
 | UART0, console | `0x01c28000`, SPI 0 | 16550-like, `reg-shift = 2`, 24 MHz; transmit drains at once. Use `ns16550a` (`console=ttyS0,115200`): the port is not probed, and the model lacks the loopback the 8250 autoprobe tests |
 | UART1, laser scanner | `0x01c28400`, SPI 1 | Receives the scanner's 22-byte packets while the turntable turns |
 | UART2, motor MCU | `0x01c28800`, SPI 2 | The link to the STM32 or to your MCU node |
@@ -125,13 +129,11 @@ kernel elsewhere runs but its idle time is executed, which is slow.
 | TWI1 | `0x01c2b000`, SPI 7 | Controller with the two magnetometers, which stay unpowered unless the AR100 mailbox protocol switches their supply on |
 | AR100 mailbox | `0x01c17000`, SPI 49 | The vendor's power-controller protocol only (see `crates/allwinner-r16/src/arisc.rs`) |
 
-Apart from the eMMC of a flash image (above), there is **no** storage, network, USB,
-watchdog, RTC, DMA, display or random number device, and no power-off: from the kernel's source,
-`reboot(RB_POWER_OFF)` halts with `reboot: Power off not available: System
-halted instead` and spins until the run ends (not yet run on the emulator). A system therefore
-lives entirely in the initramfs and talks through the serial ports. Leave out
-drivers for what is absent; a driver that waits for a status bit of unmodelled
-hardware hangs.
+Apart from the eMMC of a flash image (above), there is **no** storage, network,
+USB, watchdog, RTC, general DMA, display, random number device or power-off (a
+guest that halts spins until the run ends). A system from a directory lives in
+the initramfs and talks through the serial ports. Leave out drivers for what is
+absent; a driver that waits for a status bit of unmodelled hardware hangs.
 
 ## ATAG guests
 
@@ -149,7 +151,6 @@ Without a device tree the runner keeps the model the vendor kernel needs:
 
 ## Trying it
 
-Start the server with `--workspace`, `--allow-code`, `--unicorn-library` and
-`--shim-dir`, then follow [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md#running-it).
+Follow [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md#running-it).
 Console output arrives only once UART0 transmits. If nothing appears, add
 `earlycon=uart8250,mmio32,0x01c28000 keep_bootcon` to the tree's `bootargs`.

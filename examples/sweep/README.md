@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # sweep: a demo firmware for a two-processor robot vacuum
 
-A small sweeping firmware to read, run and break. It shows how a firmware
-author uses the simulator: software in the loop (interface version 2), a strict
-session, a framed link between the two processors, faults, recording and
-replay. It is an example to start from, not a product.
+A small sweeping firmware to read, run and break: software in the loop
+(version 2 of the [firmware interface](../../docs/firmware-interface.md)), a
+strict session, a framed link between the two processors, faults, recording and
+replay.
 
 It runs as the simulator's `roborock_s50`: an application processor (AP) with
 the lidar, and a motor controller (MCU) with everything else.
@@ -36,7 +36,7 @@ and the firmware library beside itself (`--server`, `--library` and
 `--workspace` say otherwise). The server is started with `--allow-code`: it
 runs your library with your rights.
 
-A run in the default house (900 virtual seconds, Dock pressed at 660):
+Pictures of a run in the default house:
 
 | Where it went | What it mapped |
 |---|---|
@@ -57,10 +57,8 @@ A run in the default house (900 virtual seconds, Dock pressed at 660):
 Read `core/src/io.rs` and `proto.rs` first, then `mcu.rs` (short), then
 `nav/mod.rs`.
 
-**The two halves share only bytes.** The session is *strict*: the AP gets the
-time, the lidar and the link; the MCU gets everything else and no ground truth
-(not even signed wheel speeds: it derives them from the encoder pulses). The
-MCU sends a status every 10 ms, the AP a command every 10 ms. Messages have a
+**The two halves share only bytes.** The session is strict, so the MCU derives
+wheel speeds from the encoder pulses. The MCU sends a status every 10 ms, the AP a command every 10 ms. Messages have a
 sequence number, an acknowledgement and a CRC, and are a byte stream, so the
 same code would work over a UART. They carry counters and states, not events,
 so a lost message needs no retransmission.
@@ -76,13 +74,13 @@ so a lost message needs no retransmission.
 | Open motor winding | MCU: driven, no pulses, no current | stops | Start |
 | Lost encoder or clamped wheel | MCU: driven, no pulses, current | backs off twice, then stops | Start |
 | Lidar returns nothing | AP | stops | it sees again, or Start |
-| Bumper closed for 4 s | AP | stops, never drives on without a bumper | it opens, or Start |
+| Bumper closed for 4 s while moving | AP | stops, never drives on without a bumper | it opens, or Start |
 | Commands stop for 100 ms | MCU | motors, brushes and fan off | commands return |
 | Status or acknowledgements stop for 200-300 ms | AP | commands "stand still" | the link returns |
 | Cliff or bumper | MCU | no forward motion | it clears |
 
 It goes home when nothing is left to clean, on the Dock key, or when the
-battery is low (about 30 %). After a low-battery return it charges and resumes
+battery is low (below 13.5 V). After a low-battery return it charges and resumes
 once.
 
 ## Change the core
@@ -114,8 +112,8 @@ target/release/sweep-client run --scene room --for 60 --fault 15,link_silence,li
 target/release/sweep-client run --scene room --for 60 --fault 15,processor_halt,mcu,5
 ```
 
-The names are those of the server's `input_send` (see [MCP](../../docs/mcp.md)
-and the [firmware interface](../../docs/firmware-interface.md)). Faults with
+The names are those of the server's `input_send` (see
+[MCP](../../docs/mcp.md)). Faults with
 values, such as `link_drop` with a `probability`, are in `tour`
 (`client/src/demos.rs`).
 
@@ -135,11 +133,10 @@ SWEEP_RECORDING="$PWD/target/release/sweep-demo/out/fail.rec" \
   -p sweep-sil --test replay -- --nocapture
 ```
 
-An unchanged build answers bit for bit. After a change the test names the first
-step and processor whose output differs; step through `sweep_sil::replay::replay`
-in a debugger from there. Replay is open loop: the world does not react, so only
-the first difference means anything, and a change for the better differs too.
-Recordings take roughly 0.2 MB per virtual second.
+The test names the first step and processor whose output differs; step through
+`sweep_sil::replay::replay` in a debugger from there. What replay can and cannot
+show is in the
+[firmware interface](../../docs/firmware-interface.md#what-replay-cannot-show).
 
 ## What it does not do
 

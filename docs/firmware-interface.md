@@ -89,10 +89,13 @@ pub unsafe extern "C" fn sweepersim_sil_v2_destroy(ctx: *mut c_void) {
 }
 ```
 
-(A real MCU also stops when the last command is too old.) Then
-`cargo build --release`, start the server with `--workspace` and
-`--allow-code`, `firmware_register {"id":"mine","kind":"sil_library",
-"path":"target/release/libmy_firmware.dylib"}` and `session_create
+(A real MCU also stops when the last command is too old.) Build it with
+`cargo build --release` inside a workspace directory. Build the server with
+`cargo build --release -p sim-core --bin sweepersim --features mcp` and start it
+with `sweepersim mcp --robot roborock_s50 --workspace DIR --allow-code`. Then
+call `firmware_register {"id":"mine","kind":"sil_library",
+"path":"target/release/libmy_firmware.dylib"}` (`.so` on Linux, `.dll` without
+`lib` on Windows) and `session_create
 {"model":"roborock_s50","scene":"room","slots":{"ap":"mine","mcu":"mine"}}`.
 
 ## Lifecycle
@@ -115,8 +118,9 @@ storage.
 
 Either may export `uint32_t sweepersim_fw_profile_v1(void)`, the robot the
 library was built for (1 `roborock_s50`, 2 `roborock_s6_pure`,
-3 `switchbot_k10_plus`, 4 `xiaomi_mijia_g1_mjstg1`); if exported it must
-equal the `sim:profile` of the session's robot.
+4 `xiaomi_mijia_g1_mjstg1`; 3 is reserved for the SwitchBot K10+, which has no
+built-in model); if exported it must equal the `sim:profile` of the session's
+robot.
 
 For each session, reset or replay:
 
@@ -126,13 +130,14 @@ For each session, reset or replay:
 3. One or more steps.
 4. `destroy` once per successful `create`, then the library is unloaded.
 
-The same file may serve both slots. It is then loaded once: its static
-variables are shared by both, so keep state in the context.
+The same file may serve both slots, so keep state in the context. Do not rely
+on static variables: `sweepersim run` loads such a file once and both slots see
+them, the MCP server loads a separate copy for each slot.
 
-A step that returns non-zero or writes an invalid output ends the run
-(`firmware_error`). A crash kills the session's process, and a call that does
-not return is killed by the MCP server's watchdog (`--hang-timeout-s`).
-Unwinding across the boundary is not allowed.
+A step that returns non-zero or writes an invalid output ends the run (MCP code
+`firmware_error`). A crash kills the run's process, and a call that does not
+return is killed by the MCP server's watchdog (`--hang-timeout-s`). Unwinding
+across the boundary is not allowed.
 
 ### `SweeperSimSilConfig` (400 bytes)
 
@@ -147,7 +152,7 @@ robot file; they are the model's, not measurements of your unit.
 | `track_m`, `wheel_radius_m` | between the wheels; effective tyre radius |
 | `body_radius_m`, `shell_x_m` | shell radius (bumper released) and its centre ahead of the axle |
 | `pulses_per_turn` | encoder pulses per wheel turn |
-| `lidar_pose`, `lidar_bins`, `lidar_range_m`, `lidar_turns_per_s` | x, y, yaw of the turret axis; all 0 without a scanner |
+| `lidar_pose`, `lidar_bins`, `lidar_range_m`, `lidar_turns_per_s` | turret axis x (y and yaw are 0), bins per turn, range, turn rate; all 0 without a scanner |
 | `lidar_lens_offset_m`, `lidar_lens_angle_rad` | the optical centre's offset from the axis; the angle is measured from the direction opposite to the beam |
 | `cliff_count`, `cliff_pose[8]` | floor sensors, x, y, 0, in the order of the `cliff` bits |
 | `max_rays`, `payload_max`, `frames_per_step`, `link_baud` | 8, 240, 4, the link's baud (0 without) |
@@ -208,8 +213,8 @@ same structs as arguments.
 | --- | --- | --- |
 | `abi`, `size` | 1, 400 | |
 | `tick`, `dt` | see above | |
-| `pulses[2]` | cumulative encoder pulses; unsigned, they do not tell direction. One pulse is one encoder pitch of rim travel (wheel circumference / `pulses_per_turn`). Where the library gets the board and the robot has a motor model (S50) they are counted from the motor disc | unchanged while still, or with the fault `encoder_disconnected` |
-| `wheels[2]` | **signed** rim speed, m/s, negative backwards. It is the simulator's wheel speed, not derived from the pulses: it still moves with `encoder_disconnected` | 0; always 0 in a strict session |
+| `pulses[2]` | cumulative encoder pulses; unsigned, they do not tell direction. One pulse is one encoder pitch of rim travel (wheel circumference / `pulses_per_turn`). With the board (below) on a robot with a motor model they are counted from the motor's slot disc | unchanged while still, or with the fault `encoder_disconnected` |
+| `wheels[2]` | **signed** rim speed, m/s, negative backwards. It is the simulator's wheel speed, not derived from the pulses | 0; for a wheel with the fault `encoder_disconnected`; always 0 in a strict session |
 | `accel[3]` | specific force, m/s²; about +9.81 on z at rest | |
 | `gyro[3]` | rad/s; `[2]` is yaw rate | 0 at rest |
 | `raw_gyro[3]`, `raw_accel[3]` | the same as signed 16-bit words with the S50's IMU scales (accel 16384 LSB per 9.80665 m/s², gyro 0.00106591091 rad/s per LSB), for every robot | |
@@ -244,31 +249,31 @@ v1 library never gets it.
 | Field | Meaning |
 | --- | --- |
 | `flags` | 1 battery fitted, 2 dock supply present, 4 dock pilot, 8 charge gate closed, 16 charging, 32 battery cut off, 64 dust bin removed, 128 turret cap pressed, 256/512 left/right wheel hanging; bits 16 and up: see below |
-| `ir_levels`, `edge_count`, `ir_edges[8]` | dock infrared receivers (0 front left, 1 top, 2 front right): level now (1 idle) and the newest edges since the last step, 0 while the carrier is received |
+| `ir_levels`, `edge_count`, `ir_edges[8]` | dock infrared receivers (0 front left, 1 top, 2 front right): level now and the newest edges since the last step; 1 is idle, 0 while the carrier is received |
 | `cliff_adc[4]` | floor receivers: left front, right front, left side, right side; about 2300 over floor, 300 over none |
-| `wall_adc` | wall-follow receiver, 12 bit: 1023 nothing near, higher is closer |
+| `wall_adc` | wall-follow receiver ADC code: 1023 when nothing is within 55 mm of the shell, higher is closer (the S50's curve is from analysis, not measured) |
 | `battery_adc[3]`, `battery_v`, `battery_a` (positive: charging), `battery_c` | pack voltage, current, temperature |
 | `battery_soc` | 0..1, the simulator's own figure; no pin carries it |
-| `adapter_v`, `adapter_a` | the station's supply as the board sees it |
+| `adapter_v`, `adapter_a` | the station's supply as the board sees it. On contact the S50's station shows its pilot first (about 4 V, `flags` 4), then its supply (`flags` 2); charging starts when the gate is closed |
 | `wheel_current_a[2]`, `fan_tach_hz` | motor currents, fan tachometer |
 
-The pack disconnects (`flags` 32, voltage 0) when its loaded voltage would
-fall to the robot file's cut-off (S50: 12.8 V), which under load can happen
-near 20 % charge; the console says `BATTERY_CUTOFF`. It reconnects when a
-supply can carry the load. The simulated processors keep running.
+The pack disconnects (`flags` 32, voltage 0) when it cannot hold the load or
+its loaded voltage would fall to the robot file's cut-off (S50: 12.8 V); the
+console says `BATTERY_CUTOFF`. It reconnects when a supply can carry the load.
+The simulated processors keep running.
 
 Without a battery model (`flags` bit 1 clear) the battery, adapter and
 infrared fields are 0 and `ir_levels` is 7. The electrical figures are the
 model's, not measurements of a robot.
 
-**Direct-AP robots** have no modelled microcontroller board. The host sets
+**Direct-AP robots** have no S50 electronics. The host sets
 `SWEEPERSIM_SIL_NO_*` bits (`1<<16` cliff ADC, `17` wall ADC, `18` dock IR,
 `19` wheel currents, `20` fan tachometer, `21` bin switch, `22` cap switch,
 `23` scanner motor) for what the robot does not provide. A value behind a set
 bit is zero and means nothing. Cliffs are in `Sensors.cliff`; wheel drop and,
-where the robot has one, the cap switch are in `flags`. Their
-`Outputs` are accepted and have no physical effect; the scanner turns at the
-rate of the robot file.
+where the robot has one, the cap switch are in `flags`. Their brush, fan and
+`scanner` outputs move nothing; the scanner turns at the rate of the robot
+file.
 
 ## Outputs
 
@@ -289,9 +294,9 @@ board):
 
 | Field | Range | Taken from |
 | --- | --- | --- |
-| `main_brush`, `side_brush` | −1..1 | `mcu` |
-| `fan` | 0..1 | `mcu` |
-| `scanner` | 0..1 | `ap`. **A v2 AP, or one with the I/O extension, must drive it or the lidar stands still** (about 300 rpm at 0.70, turns above 0.25, takes a second or two to spin up). A plain v1 AP leaves it spinning |
+| `main_brush`, `side_brush` | −1..1, acts in steps of 0.001 | `mcu` |
+| `fan` | 0..1, acts in steps of 0.001 | `mcu` |
+| `scanner` | 0..1 | `ap`. **A v2 AP, or one with the I/O extension, must drive it or the lidar stands still** (about 300 rpm at 0.70, turns above 0.25, takes a second or two to spin up; the motor figures are estimates). A plain v1 AP leaves it spinning |
 | `flags` 1, `charge_current_a` | 0..8 A | `mcu`: close the charge gate and set the charger |
 | `led[4]` | 0..1 | recorded only |
 
@@ -368,7 +373,7 @@ Declare them with the link (`faults`: `kind`, `direction` `ap_to_mcu` or
 `delay_ms`; CLI `--link-fault drop,dir=ap_to_mcu,p=0.1,from=1s,to=2s,delay=5ms`),
 or switch them while running: `input_send` or a batch fault `link_<kind>`,
 target `link_ap_to_mcu`, `link_mcu_to_ap` or `link_both`, values
-`probability`, `delay_ms`, with `at_ms` and `for_ms`. Where several apply, the
+`probability`, `delay_ms` (`delay` and `reorder` only), with `at_ms` and `for_ms`. Where several apply, the
 highest probability and delay count. Draws come from the link's `seed`, a
 fixed number per frame, so turning one fault on does not change the others.
 
@@ -380,8 +385,9 @@ without the link.
 
 Every frame sent is an event of kind `link` (`events_read`; in `sweepersim run`
 a `LINK {...}` log line): direction, your `seq`, `n` (the host's count per
-direction, from 1), length, send and arrival time, outcome, what was done to
-it, and the first 32 payload bytes. Counters per direction (`sent`,
+direction, from 1), length, send and arrival time, outcome (`queued`,
+`dropped`, `silenced` or `overflow`), what was done to it, and the first 32
+payload bytes. Counters per direction (`sent`,
 `payload_bytes`, `delivered`, `dropped`, `silenced`, `corrupted`,
 `duplicated`, `reordered`, `delayed`, `overflow`, `latency_max_us`, send to
 arrival, `missed`) are in `robot_state` layer `link`, in `run_evaluate`
@@ -389,39 +395,37 @@ metrics `link` and as `link.*` signals.
 
 ### The link and a real UART
 
-A board session has no link mode: the processors' own UART drivers talk
-through the emulated peripherals, byte by byte, and none of the faults above
-exist there. To keep one firmware code base for both, keep framing, checksum
-and sequence numbers in your own protocol and give them a byte transport:
+A board session has no link mode: the processors' own UART drivers talk through
+the emulated peripherals and none of the faults above exist there. To keep one
+code base, keep framing, checksum and sequence numbers in your own protocol and
+give it a byte transport: a UART, or frame payloads (split above 240 bytes). Do
+not build on `sent_tick` or frame boundaries: a UART has neither.
 
-* on a UART, write the bytes and feed what arrives to your deframer;
-* in software in the loop, put the same bytes into frame payloads (split if
-  longer than 240) and feed received payloads to the same deframer.
+## Server inputs, seeds and the console
 
-Do not build on `sent_tick` or frame boundaries: a UART has neither. A lost
-or corrupted frame stands for a lost or damaged run of bytes; your checks must
-catch it.
+`input_send` takes `at_ms` for every kind (`button`, `fault`; `uart` on board
+sessions only) and answers with the `at_ms` it will act at; a time in the past
+or an argument that the kind does not take is an error.
 
-## Inputs from the server, seeds and the console
-
-`input_send` takes `at_ms` for every kind (button, uart, fault) and answers
-with the `at_ms` it will act at; a time in the past or an argument that the
-kind does not take is an error.
-
-Seeds. The engine draws nothing at random except: the link (its own `seed`),
-IMU noise (fault `imu_noise` with `values.seed`, and the noise of a robot file
-that enables it; a non-zero session `seed` re-draws both) and nothing else.
-The shipped robots have IMU noise off, and the lidar has no noise model.
-Your `Config.seed` is the session's.
+The only random values are the link's (its own `seed`) and the IMU's noise and
+vibration (robot file, off in the shipped robots; fault `imu_noise` with
+`values.seed`). A non-zero session `seed` re-draws the IMU's. The lidar has no
+noise model. `Config.seed` is the session's.
 
 Console: standard error. `console_read` returns up to 16000 characters of a
 line and marks a longer one `[cut: N more characters]`.
 
-`@pose X Y YAW`, `@map W H CELL X0 Y0 CELLS` and `@phase NAME` lines feed the
-evaluation (`sweepersim://robot/roborock_s50/io`).
+The evaluation reads these console lines. All are optional. Coordinates are in
+your own odometry frame: origin at the start pose, x forward, y left, radians
+counterclockwise. Print them a few times a second at most.
 
-Scenes: the border walls of `room` and of a scene registered by size are one
-grid cell thick **inside** the nominal size (0.05 m by default).
+- `@pose X Y YAW`: your pose estimate; its error is reported.
+- `@map WIDTH HEIGHT CELL_M X0 Y0 CELLS`: your map; the last one counts.
+  `CELLS` holds WIDTH×HEIGHT characters, rows from y = Y0 upwards: `#`
+  occupied, `.` free, `?` unknown. (X0, Y0) is the corner of the first cell;
+  the cell size is 0.005..1 m.
+- `@phase NAME`: a phase of your behaviour begins; time and distance are
+  reported per phase.
 
 ## Recording and replay
 
@@ -431,12 +435,12 @@ by call, whatever interface it uses. Make one with `session_create`
 (a workspace path), with `sweepersim run --record-inputs run.rec
 [--record-from D] [--record-to D] [--record-max-mb N]`, or afterwards from a
 kept run: `run_export {"run":"run3","what":"steps","path":"run3.rec",
-"slot":"ap","to_ms":45000}` (the run is made again and must come out the
-same). Inputs are written before the call, so the step that crashed a
+"slot":"ap","to_ms":45000}` (with no session open: the run is made again and
+must come out the same). Inputs are written before the call, so the step that crashed a
 firmware is in the file. `session_reset` overwrites a session's recording;
 `session_replay` and `batch_run` do not record. Recording stops at the first
-step boundary past the size limit (default and at most as given, 256 MiB by
-default) and the end record says so. Expect on the order of 0.1 to 0.4 MB per
+step boundary past the size limit (`max_mb`, default 256 MiB, at most 4096) and
+the end record says so. Expect on the order of 0.1 to 0.4 MB per
 virtual second.
 
 Replay into new builds:
@@ -477,7 +481,8 @@ stopped with its process.
 
 Header keys: `contract` (`sil=1 io=1 v2=2`), `engine`, `step_ns`,
 `ticks_per_step`, `config_bytes`, `input_bytes`, `output_bytes`, `robot`,
-`robot_id`, `slots` (`ap:2,mcu:1`, role per slot), `strict`, `link`,
+`robot_id` (the profile number), `slots` (`ap:2,mcu:1`, role per slot),
+`strict`, `link` (`off` or its baud, latency, jitter and seed; not its faults),
 `from_step`, `library.ap`, `library.mcu`, `robot_sdf`, `scene` (the scene
 file; files it points to are not hashed), `start`, `seed`, `battery_soc` (when
 set). Hashes are FNV-1a 64: identities, not security.

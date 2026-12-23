@@ -1,8 +1,8 @@
 # Linux on the emulated Allwinner R16
 
-A small distroless system for SweeperSim's emulated Allwinner R16: an
-unpatched long-term mainline kernel, the board's device tree and one static
-program as PID 1. This page is the packaging; what the board offers is in
+A small system for SweeperSim's emulated Allwinner R16: an unpatched
+long-term mainline kernel, the board's device tree and one static program as
+PID 1. What the board offers is in
 [docs/linux-boot.md](../../docs/linux-boot.md).
 
 The kernel is GPL-2.0 software that you fetch from kernel.org and build
@@ -36,12 +36,12 @@ examples/linux-allwinner-r16/package.sh "$init" /path/to/work/board.dtb boot
 or, without it, builds the standard library from the toolchain's sources and
 links with `zig cc`.
 
-## Known problem
+## Known limit
 
-Booting, the serial ports, the scanner, the MCU link and driving have been run
-on the emulator. Stopping has not: in the one run that got there, PID 1 died
-with an illegal instruction about 70 ms after the second press of Start, and
-the kernel panicked. The cause is not known, so `poweroff` is untested.
+`poweroff` is untested. Booting, the serial ports, the scanner, the MCU link and
+driving have been run on the emulator; the one run that reached stopping ended
+with PID 1 taking an illegal instruction and a kernel panic. The cause is not
+known.
 
 ## Your own program
 
@@ -53,14 +53,23 @@ and must never exit.
 
 ## Running it
 
+Build the simulator, the emulator (macOS paths shown) and the MCU library, and
+copy `Image` into the repository root:
+
 ```sh
+cargo build --release -p sim-core --bin sweepersim --features mcp
+tools/build-allwinner-r16.sh
+cargo build --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50
+cp /path/to/work/Image .
 target/release/sweepersim mcp --robot roborock_s50 --workspace . --allow-code \
     --unicorn-library .work/unicorn/macos/libunicorn.2.dylib --shim-dir .work/unicorn/macos
 ```
 
+Then over MCP:
+
 ```
 firmware_register {"id":"linux","kind":"linux_boot","path":"boot","kernel":"Image"}
-firmware_register {"id":"mcu","kind":"node_library","path":"libsweepersim_fw_s50.dylib"}
+firmware_register {"id":"mcu","kind":"node_library","path":"target/release/libsweepersim_fw_s50.dylib"}
 session_create    {"model":"roborock_s50","scene":"house","slots":{"ap":"linux","mcu":"mcu"},"duration_ms":60000}
 sim_run           {..., "until":[{"type":"console","text":"init: ready, press Start"}]}
 input_send        {..., "kind":"button","button":"start","hold":"250ms"}
@@ -68,10 +77,6 @@ sim_run           {..., "for_ms":8000}
 input_send        {..., "kind":"uart","text":"poweroff\n"}
 ```
 
-The MCU node is `cargo build --release --manifest-path firmware/Cargo.toml -p
-sweepersim-fw-s50`. The same flow is the ignored test
-`crates/sim-core/tests/linux_boot.rs`.
-
-The `.work/unicorn/macos` shims must be built from this tree
-(`tools/unicorn/build.sh`): an older `dispatch` shim has no generic timer and the
-run stops with a message saying so.
+The shims must be built from this tree (`tools/unicorn/build.sh`): an older
+`dispatch` shim has no generic timer and the run stops with a message saying so.
+The same flow is the ignored test `crates/sim-core/tests/linux_boot.rs`.
