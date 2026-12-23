@@ -3,11 +3,11 @@ import AppKit
 import SwiftUI
 
 /// The MCU bench with pins, registers and the chassis drawing. The robot
-/// window is the default; `--banc`, or `S50_LAYOUT=banc` in the bundle's
+/// window is the default; `--banc`, or `SWEEPERSIM_LAYOUT=banc` in the bundle's
 /// environment, opens the bench instead.
 let benchLayout =
   CommandLine.arguments.contains("--banc")
-  || ProcessInfo.processInfo.environment["S50_LAYOUT"] == "banc"
+  || ProcessInfo.processInfo.environment["SWEEPERSIM_LAYOUT"] == "banc"
 
 @main
 struct SweeperSimApp: App {
@@ -17,7 +17,7 @@ struct SweeperSimApp: App {
   init() {
     signal(SIGPIPE, SIG_IGN)
     let runtime = Bundle.main.bundleURL.appendingPathComponent(
-      "Contents/Frameworks/libs50_runtime.dylib")
+      "Contents/Frameworks/libsweepersim_engine.dylib")
     let firmware = URL(fileURLWithPath: Bundle.main.object(forInfoDictionaryKey: "FirmwareReference") as? String ?? "")
     let session = Session(runtime: runtime, firmware: firmware)
     _ui = StateObject(wrappedValue: RobotUI(session: session))

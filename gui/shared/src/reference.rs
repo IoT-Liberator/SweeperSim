@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! On-demand reference scan. Session ownership prevents results crossing restarts.
-use crate::{cpath, err, ffi, model::FILES, root, Result, Session};
+use crate::{cpath, err, ffi, model::by_id, root, Result, Session};
 use std::{
     ffi::CString,
     fs,
@@ -23,9 +23,7 @@ pub enum Reference {
 }
 
 fn scanner(model: u32) -> Result<f64> {
-    let name = FILES
-        .get(model.saturating_sub(1) as usize)
-        .ok_or("Unknown robot")?;
+    let name = by_id(model).ok_or("Unknown robot")?.dir;
     let xml =
         fs::read_to_string(root().join("robots").join(name).join("robot.sdf")).map_err(err)?;
     let doc = roxmltree::Document::parse(&xml).map_err(err)?;

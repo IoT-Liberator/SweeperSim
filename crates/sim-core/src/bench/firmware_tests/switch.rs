@@ -62,7 +62,7 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
 }
 
 #[test]
-#[ignore = "requires S50_FIRMWARE"]
+#[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_switches_and_protection() {
     let opts = Options {
         live: true,
@@ -70,7 +70,7 @@ fn real_mcu_switches_and_protection() {
         imu: true,
         trace: false,
         trace_duty: false,
-        image: std::env::var_os("S50_FIRMWARE").unwrap().into(),
+        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
         end: 15_000 * MS,
     };

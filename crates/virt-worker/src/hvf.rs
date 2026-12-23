@@ -51,7 +51,11 @@ unsafe extern "C" {
     fn hv_vm_create(config: *mut c_void) -> HvReturn;
     fn hv_vm_destroy() -> HvReturn;
     fn hv_vm_map(addr: *mut c_void, ipa: u64, size: usize, flags: u64) -> HvReturn;
-    fn hv_vcpu_create(vcpu: *mut HvVcpu, exit: *mut *const ExitInfo, config: *mut c_void) -> HvReturn;
+    fn hv_vcpu_create(
+        vcpu: *mut HvVcpu,
+        exit: *mut *const ExitInfo,
+        config: *mut c_void,
+    ) -> HvReturn;
     fn hv_vcpu_destroy(vcpu: HvVcpu) -> HvReturn;
     fn hv_vcpu_run(vcpu: HvVcpu) -> HvReturn;
     fn hv_vcpu_get_exec_time(vcpu: HvVcpu, time: *mut u64) -> HvReturn;
@@ -153,13 +157,19 @@ impl Hvf {
         }
         let hz = 1_000_000_000u64 * u64::from(timebase.denom) / u64::from(timebase.numer);
         // SAFETY: the only VM of the process, guarded by `VM`.
-        check("hv_vm_create", unsafe { hv_vm_create(std::ptr::null_mut()) })?;
+        check("hv_vm_create", unsafe {
+            hv_vm_create(std::ptr::null_mut())
+        })?;
         let mut vcpu = 0;
         let mut exit = std::ptr::null();
-        let made = check("hv_vcpu_create", unsafe { hv_vcpu_create(&mut vcpu, &mut exit, std::ptr::null_mut()) })
-            .and_then(|()| {
-                check("set MPIDR_EL1", unsafe { hv_vcpu_set_sys_reg(vcpu, SYS_MPIDR_EL1, 0x8000_0000) })
-            });
+        let made = check("hv_vcpu_create", unsafe {
+            hv_vcpu_create(&mut vcpu, &mut exit, std::ptr::null_mut())
+        })
+        .and_then(|()| {
+            check("set MPIDR_EL1", unsafe {
+                hv_vcpu_set_sys_reg(vcpu, SYS_MPIDR_EL1, 0x8000_0000)
+            })
+        });
         if let Err(e) = made {
             unsafe { hv_vm_destroy() };
             return Err(e);
@@ -199,13 +209,17 @@ impl Hvf {
     /// CPU time the vCPU has executed.
     pub fn exec_time_ns(&self) -> Result<u64, String> {
         let mut ticks = 0;
-        check("hv_vcpu_get_exec_time", unsafe { hv_vcpu_get_exec_time(self.vcpu, &mut ticks) })?;
+        check("hv_vcpu_get_exec_time", unsafe {
+            hv_vcpu_get_exec_time(self.vcpu, &mut ticks)
+        })?;
         Ok((u128::from(ticks) * 1_000_000_000 / u128::from(self.hz)) as u64)
     }
 
     fn sys(&self, reg: u16) -> Result<u64, String> {
         let mut value = 0;
-        check("hv_vcpu_get_sys_reg", unsafe { hv_vcpu_get_sys_reg(self.vcpu, reg, &mut value) })?;
+        check("hv_vcpu_get_sys_reg", unsafe {
+            hv_vcpu_get_sys_reg(self.vcpu, reg, &mut value)
+        })?;
         Ok(value)
     }
 
@@ -249,7 +263,11 @@ impl Hvf {
                     let encoding = syndrome & 0x3f_fc1e;
                     // op0=3 op1=3 CRn=14 CRm=0 op2=1: CNTPCT_EL0.
                     let physical_counter = (3 << 20) | (1 << 17) | (3 << 14) | (14 << 10);
-                    let value = if encoding == physical_counter { self.counter } else { 0 };
+                    let value = if encoding == physical_counter {
+                        self.counter
+                    } else {
+                        0
+                    };
                     self.set_reg(Reg::X(rt), value)?;
                 }
                 self.trapped_sys += 1;
@@ -261,7 +279,9 @@ impl Hvf {
             0x24 => {
                 let pc = self.reg(Reg::Pc)?;
                 if syndrome & (1 << 7) != 0 {
-                    return Ok(Exit::Fault(format!("page-table walk into {address:#x}, pc {pc:#x}")));
+                    return Ok(Exit::Fault(format!(
+                        "page-table walk into {address:#x}, pc {pc:#x}"
+                    )));
                 }
                 if syndrome & (1 << 24) == 0 {
                     return Ok(Exit::Fault(format!(
@@ -272,7 +292,11 @@ impl Hvf {
                 let size = 1u8 << ((syndrome >> 22) & 3);
                 let rt = ((syndrome >> 16) & 31) as u8;
                 let access = if syndrome & (1 << 6) != 0 {
-                    let mask = if size == 8 { u64::MAX } else { (1u64 << (8 * size)) - 1 };
+                    let mask = if size == 8 {
+                        u64::MAX
+                    } else {
+                        (1u64 << (8 * size)) - 1
+                    };
                     Access::Write(self.gpr(rt)? & mask)
                 } else {
                     let signed = syndrome & (1 << 21) != 0;
@@ -281,15 +305,23 @@ impl Hvf {
                     Access::Read
                 };
                 self.advance(length)?;
-                Ok(Exit::Mmio { address, size, access })
+                Ok(Exit::Mmio {
+                    address,
+                    size,
+                    access,
+                })
             }
             0x20 => {
                 let pc = self.reg(Reg::Pc)?;
-                Ok(Exit::Fault(format!("instruction fetch from unmapped {address:#x}, pc {pc:#x}")))
+                Ok(Exit::Fault(format!(
+                    "instruction fetch from unmapped {address:#x}, pc {pc:#x}"
+                )))
             }
             _ => {
                 let pc = self.reg(Reg::Pc)?;
-                Ok(Exit::Fault(format!("exception class {class:#x}, syndrome {syndrome:#x}, pc {pc:#x}")))
+                Ok(Exit::Fault(format!(
+                    "exception class {class:#x}, syndrome {syndrome:#x}, pc {pc:#x}"
+                )))
             }
         }
     }
@@ -297,19 +329,25 @@ impl Hvf {
 
 impl Vcpu for Hvf {
     unsafe fn map(&mut self, guest: u64, host: *mut u8, len: usize) -> Result<(), String> {
-        check("hv_vm_map", unsafe { hv_vm_map(host.cast(), guest, len, MEMORY_RWX) })
+        check("hv_vm_map", unsafe {
+            hv_vm_map(host.cast(), guest, len, MEMORY_RWX)
+        })
     }
 
     fn reg(&self, reg: Reg) -> Result<u64, String> {
         let mut value = 0;
         let id = hv_reg(reg)?;
-        check("hv_vcpu_get_reg", unsafe { hv_vcpu_get_reg(self.vcpu, id, &mut value) })?;
+        check("hv_vcpu_get_reg", unsafe {
+            hv_vcpu_get_reg(self.vcpu, id, &mut value)
+        })?;
         Ok(value)
     }
 
     fn set_reg(&mut self, reg: Reg, value: u64) -> Result<(), String> {
         let id = hv_reg(reg)?;
-        check("hv_vcpu_set_reg", unsafe { hv_vcpu_set_reg(self.vcpu, id, value) })
+        check("hv_vcpu_set_reg", unsafe {
+            hv_vcpu_set_reg(self.vcpu, id, value)
+        })
     }
 
     fn counter_hz(&self) -> u64 {
@@ -341,7 +379,9 @@ impl Vcpu for Hvf {
         // While the timer's condition holds, the machine has it pending in
         // its controller; the framework must not report it again.
         let fired = self.timer()?.is_some_and(|at| self.counter >= at);
-        check("hv_vcpu_set_vtimer_mask", unsafe { hv_vcpu_set_vtimer_mask(self.vcpu, fired) })?;
+        check("hv_vcpu_set_vtimer_mask", unsafe {
+            hv_vcpu_set_vtimer_mask(self.vcpu, fired)
+        })?;
         // Pending interrupts are cleared by every return from run.
         check("hv_vcpu_set_pending_interrupt", unsafe {
             hv_vcpu_set_pending_interrupt(self.vcpu, INTERRUPT_IRQ, self.irq)
@@ -349,7 +389,9 @@ impl Vcpu for Hvf {
         // CNTVCT = mach_absolute_time - offset: resume where the guest left.
         let now = unsafe { mach_absolute_time() };
         let offset = now.wrapping_sub(self.counter);
-        check("hv_vcpu_set_vtimer_offset", unsafe { hv_vcpu_set_vtimer_offset(self.vcpu, offset) })?;
+        check("hv_vcpu_set_vtimer_offset", unsafe {
+            hv_vcpu_set_vtimer_offset(self.vcpu, offset)
+        })?;
         let watchdog = self.watchdog.as_ref().ok_or("the vCPU is gone")?;
         match deadline {
             u64::MAX => watchdog.disarm(),

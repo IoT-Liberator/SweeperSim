@@ -170,7 +170,10 @@ impl Controller {
             return;
         }
         let heard = |i: usize| {
-            self.receivers.iter().filter(|r| r.heard[i].is_some_and(|t| s.tick - t < 400 * MS)).count() as f64
+            self.receivers
+                .iter()
+                .filter(|r| r.heard[i].is_some_and(|t| s.tick - t < 400 * MS))
+                .count() as f64
         };
         let [left, right, far_left, far_right] = [heard(0), heard(1), heard(2), heard(3)];
         if left + right > 0.0 {
@@ -186,7 +189,14 @@ impl Controller {
     }
 
     /// The microcontroller's job: wheels and charger.
-    fn drive(&mut self, s: &Sensors, board: &Board, request: &Actuation, out: &mut Actuation, pins: &mut Outputs) {
+    fn drive(
+        &mut self,
+        s: &Sensors,
+        board: &Board,
+        request: &Actuation,
+        out: &mut Actuation,
+        pins: &mut Outputs,
+    ) {
         out.flags = DUTY;
         let docked = board.flags & (DOCK_PRESENT | DOCK_PILOT) != 0;
         if docked {
@@ -194,13 +204,17 @@ impl Controller {
             pins.charge_current_a = CHARGE_A;
         } else if request.flags & VELOCITY != 0 {
             let half = TRACK / 2.0;
-            let target = [request.linear - request.angular * half, request.linear + request.angular * half];
+            let target = [
+                request.linear - request.angular * half,
+                request.linear + request.angular * half,
+            ];
             for i in 0..2 {
                 // Feed forward with a PI correction: at these low speeds the
                 // feed forward alone does not overcome the gear friction.
                 let error = target[i] - s.wheels[i];
                 self.integral[i] = (self.integral[i] + error * s.dt).clamp(-0.08, 0.08);
-                out.duty[i] = (target[i] / 0.4 + 2.0 * error + 8.0 * self.integral[i]).clamp(-1.0, 1.0);
+                out.duty[i] =
+                    (target[i] / 0.4 + 2.0 * error + 8.0 * self.integral[i]).clamp(-1.0, 1.0);
             }
         }
         let charging = board.flags & CHARGING != 0;
@@ -224,7 +238,13 @@ pub extern "C" fn s50_sil_v1_create(abi: u32, role: u32) -> *mut c_void {
     if abi != 1 || !(role == 1 || role == 2) {
         return std::ptr::null_mut();
     }
-    let controller = Controller { role, receivers: [Receiver::default(); 3], reverse_until: 0, integral: [0.0; 2], reported: None };
+    let controller = Controller {
+        role,
+        receivers: [Receiver::default(); 3],
+        reverse_until: 0,
+        integral: [0.0; 2],
+        reported: None,
+    };
     Box::into_raw(Box::new(controller)).cast()
 }
 
@@ -234,7 +254,12 @@ pub extern "C" fn s50_sil_v1_create(abi: u32, role: u32) -> *mut c_void {
 /// # Safety
 /// The host passes valid pointers.
 #[no_mangle]
-pub unsafe extern "C" fn s50_sil_v1_step(_: *mut c_void, _: *const Sensors, _: *const Actuation, _: *mut Actuation) -> i32 {
+pub unsafe extern "C" fn s50_sil_v1_step(
+    _: *mut c_void,
+    _: *const Sensors,
+    _: *const Actuation,
+    _: *mut Actuation,
+) -> i32 {
     0
 }
 

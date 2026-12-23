@@ -17,16 +17,16 @@ struct Span {
 }
 unsafe extern "C" {
     #[cfg(test)]
-    fn s50_native_view_events_v1(
+    fn sweepersim_native_view_events_v1(
         line: *const u8,
         bytes: u32,
         kind: u32,
         out: *mut Row,
         capacity: u32,
     ) -> i32;
-    fn s50_native_view_trace_create_v1() -> *mut c_void;
-    fn s50_native_view_trace_free_v1(trace: *mut c_void);
-    fn s50_native_view_trace_push_v1(
+    fn sweepersim_native_view_trace_create_v1() -> *mut c_void;
+    fn sweepersim_native_view_trace_free_v1(trace: *mut c_void);
+    fn sweepersim_native_view_trace_push_v1(
         trace: *mut c_void,
         rows: *mut Row,
         count: u32,
@@ -35,8 +35,8 @@ unsafe extern "C" {
         keep: u64,
         span: *mut Span,
     ) -> i32;
-    fn s50_native_view_trace_counts_v1(trace: *const c_void, totals: *mut u64) -> i32;
-    fn s50_native_view_trace_csv_v1(
+    fn sweepersim_native_view_trace_counts_v1(trace: *const c_void, totals: *mut u64) -> i32;
+    fn sweepersim_native_view_trace_csv_v1(
         format: u32,
         rows: *const c_void,
         count: u32,
@@ -52,12 +52,12 @@ pub struct Trace {
 }
 impl Drop for Trace {
     fn drop(&mut self) {
-        unsafe { s50_native_view_trace_free_v1(self.handle.as_ptr()) }
+        unsafe { sweepersim_native_view_trace_free_v1(self.handle.as_ptr()) }
     }
 }
 impl Trace {
     pub fn new() -> Result<Self> {
-        let handle = NonNull::new(unsafe { s50_native_view_trace_create_v1() })
+        let handle = NonNull::new(unsafe { sweepersim_native_view_trace_create_v1() })
             .ok_or("Trace creation failed")?;
         Ok(Self {
             handle,
@@ -71,7 +71,7 @@ impl Trace {
         self.scratch.resize(self.scratch.len().max(64), [0; 4]);
         loop {
             let count = unsafe {
-                s50_native_view_events_v1(
+                sweepersim_native_view_events_v1(
                     line.as_ptr(),
                     bytes,
                     0,
@@ -111,7 +111,7 @@ impl Trace {
         };
         let count = u32::try_from(self.scratch.len()).map_err(|_| "Trace batch too large")?;
         let n = unsafe {
-            s50_native_view_trace_push_v1(
+            sweepersim_native_view_trace_push_v1(
                 self.handle.as_ptr(),
                 self.scratch.as_mut_ptr(),
                 count,
@@ -128,8 +128,9 @@ impl Trace {
             || span.size != size
             || span.first > span.end
             || span.end - span.first > HISTORY
-            || unsafe { s50_native_view_trace_counts_v1(self.handle.as_ptr(), all.as_mut_ptr()) }
-                != 0
+            || unsafe {
+                sweepersim_native_view_trace_counts_v1(self.handle.as_ptr(), all.as_mut_ptr())
+            } != 0
         {
             return Err("Trace ABI mismatch".into());
         }
@@ -172,7 +173,7 @@ pub fn csv<'a>(events: impl Iterator<Item = &'a Event>) -> String {
     let rows: Vec<Row> = events.map(|e| [e.0, e.1 as u64, e.2, e.3]).collect();
     let mut output = Vec::new();
     let status = unsafe {
-        s50_native_view_trace_csv_v1(
+        sweepersim_native_view_trace_csv_v1(
             1,
             rows.as_ptr().cast(),
             rows.len() as u32,

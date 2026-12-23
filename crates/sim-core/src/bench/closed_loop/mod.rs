@@ -4,7 +4,7 @@
 //! the firmware UART, and are decoded after wire framing and CRC validation.
 //!
 //! Physics computation (dynamics, contact, encoder edges, IMU sampling,
-//! LiDAR ray-casting) runs on the persistent `s50-physics` worker thread.
+//! LiDAR ray-casting) runs on the persistent `sweepersim-physics` worker thread.
 //! This module keeps the MCU-side bookkeeping: sequence numbers, TLV
 //! reports, and the queue of input changes the worker has computed ahead.
 //! All `s50_stm32` peripheral writes happen here on the MCU thread, never

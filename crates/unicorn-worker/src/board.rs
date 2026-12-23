@@ -6,7 +6,7 @@
 
 use crate::engine::{Dispatch, Engine, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
 use cpu_backend::{CpuBackend, Limit};
-use r16_soc::{arisc::Arisc, BoardOutput, DeviceIo};
+use allwinner_r16::{arisc::Arisc, BoardOutput, DeviceIo};
 use sim_ipc_proto::proto::{path, stop, BoardStatus, InitRequest, Payload, QuantumReply, QuantumRequest, Regs, TRACE_POWER_BUS, TRACE_QMC_READ};
 use sim_ipc_proto::ring::{Drainer, PushError, Pusher, ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, TWI_ACK, UART_RX};
 use sim_ipc_proto::Event;
@@ -254,7 +254,7 @@ impl Board {
         };
         let sid_enabled = io.sid_words().is_some();
         let mut io = io;
-        let parts = init.compass_params.map(|p| r16_soc::qmc::Characteristics {
+        let parts = init.compass_params.map(|p| allwinner_r16::qmc::Characteristics {
             noise_rms_ut: p.noise_ut_bits.map(f64::from_bits),
             offset_limit_ut: f64::from_bits(p.offset_ut_bits),
             counts_per_ut: p.gains_bits.map(f64::from_bits),

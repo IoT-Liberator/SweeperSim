@@ -32,9 +32,9 @@ struct Drive {
     speed: f64,
 }
 unsafe extern "C" {
-    fn s50_native_view_bench_create_v1() -> *mut c_void;
-    fn s50_native_view_bench_free_v1(handle: *mut c_void);
-    fn s50_native_view_bench_scan_v1(
+    fn sweepersim_native_view_bench_create_v1() -> *mut c_void;
+    fn sweepersim_native_view_bench_free_v1(handle: *mut c_void);
+    fn sweepersim_native_view_bench_scan_v1(
         handle: *mut c_void,
         mode: u32,
         x: f64,
@@ -43,7 +43,7 @@ unsafe extern "C" {
         count: u32,
         out: *mut Scan,
     ) -> i32;
-    fn s50_native_view_bench_drive_v1(
+    fn sweepersim_native_view_bench_drive_v1(
         handle: *mut c_void,
         tick: u64,
         present: u32,
@@ -53,7 +53,7 @@ unsafe extern "C" {
         vr: f64,
         out: *mut Drive,
     ) -> i32;
-    fn s50_native_view_bench_csv_v1(
+    fn sweepersim_native_view_bench_csv_v1(
         handle: *const c_void,
         format: u32,
         write: unsafe extern "C" fn(*mut c_void, *const u8, u32),
@@ -64,12 +64,12 @@ unsafe extern "C" {
 pub struct Bench(NonNull<c_void>);
 impl Drop for Bench {
     fn drop(&mut self) {
-        unsafe { s50_native_view_bench_free_v1(self.0.as_ptr()) }
+        unsafe { sweepersim_native_view_bench_free_v1(self.0.as_ptr()) }
     }
 }
 impl Bench {
     pub fn new() -> Result<Self> {
-        NonNull::new(unsafe { s50_native_view_bench_create_v1() })
+        NonNull::new(unsafe { sweepersim_native_view_bench_create_v1() })
             .map(Self)
             .ok_or_else(|| "Cannot create bench view".into())
     }
@@ -114,7 +114,7 @@ impl Bench {
                 ..Scan::default()
             };
             let status = unsafe {
-                s50_native_view_bench_scan_v1(
+                sweepersim_native_view_bench_scan_v1(
                     self.0.as_ptr(),
                     mode,
                     live.x,
@@ -187,7 +187,7 @@ impl Bench {
             ..Drive::default()
         };
         match unsafe {
-            s50_native_view_bench_drive_v1(
+            sweepersim_native_view_bench_drive_v1(
                 self.0.as_ptr(),
                 live.ticks,
                 present,
@@ -214,7 +214,7 @@ impl Bench {
     pub fn csv(&self) -> String {
         let mut output = Vec::new();
         let rc = unsafe {
-            s50_native_view_bench_csv_v1(
+            sweepersim_native_view_bench_csv_v1(
                 self.0.as_ptr(),
                 1,
                 crate::trace::append,

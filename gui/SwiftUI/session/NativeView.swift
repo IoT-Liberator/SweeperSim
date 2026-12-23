@@ -7,7 +7,7 @@ import Foundation
 enum ViewRuntime {
   static var bundled: URL? {
     guard Bundle.main.bundleURL.pathExtension == "app" else { return nil }
-    return Bundle.main.privateFrameworksURL?.appendingPathComponent("libs50_runtime.dylib")
+    return Bundle.main.privateFrameworksURL?.appendingPathComponent("libsweepersim_engine.dylib")
   }
 }
 
@@ -78,7 +78,7 @@ enum ViewRuntime {
     var power: [Float] { withUnsafeBytes(of: values) { Array($0.bindMemory(to: Float.self)) } }
   }
 
-  /// `S50ViewRoomsV1` and `S50ViewRoomLabelV1` (view.h).
+  /// `SweeperSimViewRoomsV1` and `SweeperSimViewRoomLabelV1` (view.h).
   struct Rooms {
     var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride)
     var x: UInt32 = 0, y: UInt32 = 0, width: UInt32 = 0, height: UInt32 = 0, count: UInt32 = 0, reserved: UInt32 = 0
@@ -115,7 +115,7 @@ enum ViewRuntime {
     let url = packaged ?? engine
     guard url.isFileURL, let lib = dlopen(url.path, RTLD_LOCAL | RTLD_NOW) else { return nil }
     func symbol<T>(_ name: String, _ type: T.Type) -> T? {
-      dlsym(lib, "s50_native_view_" + name + "_v1").map { unsafeBitCast($0, to: T.self) }
+      dlsym(lib, "sweepersim_native_view_" + name + "_v1").map { unsafeBitCast($0, to: T.self) }
     }
     guard let create = symbol("create", Create.self), let free = symbol("free", Free.self),
           let reset = symbol("reset", Command.self), let push = symbol("push", Push.self),

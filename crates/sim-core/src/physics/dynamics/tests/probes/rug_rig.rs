@@ -364,9 +364,9 @@ pub(crate) fn s50_parts() -> (Part, Part) {
 }
 
 #[test]
-#[ignore = "rug experiment: writes the cases to the directory named by S50_RUG_PROBE"]
+#[ignore = "rug experiment: writes the cases to the directory named by SWEEPERSIM_RUG_PROBE"]
 fn wheel_rig() {
-    let dir = std::path::PathBuf::from(std::env::var_os("S50_RUG_PROBE").expect("S50_RUG_PROBE"));
+    let dir = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_RUG_PROBE").expect("SWEEPERSIM_RUG_PROBE"));
     std::fs::create_dir_all(dir.join("wheel")).unwrap();
     let (roller, tyre) = s50_parts();
     let mut summary = format!(
@@ -475,11 +475,11 @@ fn held_contacts() {
 }
 
 #[test]
-#[ignore = "rug experiment: writes the cases to the directory named by S50_RUG_PROBE"]
+#[ignore = "rug experiment: writes the cases to the directory named by SWEEPERSIM_RUG_PROBE"]
 fn friction_rig() {
     // The drive wheel at 0.06 m/s against a solid step on a floor of 0.70,
     // the step (top and riser) of its own friction.
-    let dir = std::path::PathBuf::from(std::env::var_os("S50_RUG_PROBE").expect("S50_RUG_PROBE"));
+    let dir = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_RUG_PROBE").expect("SWEEPERSIM_RUG_PROBE"));
     std::fs::create_dir_all(dir.join("friction")).unwrap();
     let (_, tyre) = s50_parts();
     let mut cases = Vec::new();

@@ -15,7 +15,7 @@
 //! finished first, so a parallel run is as reproducible as a serial one.
 //!
 //! The AP's CPU and its peripherals (GIC, timer, UARTs, ARISC and TWI) run in the
-//! `unicorn-worker` process, one quantum per request (`r16_worker`). Guest
+//! `unicorn-worker` process, one quantum per request (`allwinner_r16::worker`). Guest
 //! RAM is shared memory, read here with no copy. Everything else, and every
 //! decision this loop makes, is here; see `docs/internal/worker-design.md`.
 
@@ -26,10 +26,10 @@ mod compass;
 mod processor;
 use processor::Processor;
 
-use crate::r16::maps::{GuestMaps, Miss, PageCache, NAMES};
+use crate::allwinner_r16::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
-use crate::r16::peer::{ApInputs, Frame, Peer, RaySample};
-use crate::r16::worker::{Soc, WorkerConfig};
+use crate::allwinner_r16::peer::{ApInputs, Frame, Peer, RaySample};
+use crate::allwinner_r16::worker::{Soc, WorkerConfig};
 use crate::slam::record::{self as slam_record, Epochs, Recorder};
 use sim_ipc_proto::proto::{path, InitRequest, QuantumReply, QuantumRequest, NOTIFY_DECISION, TRACE_POWER_BUS, TRACE_QMC_READ};
 use sim_ipc_proto::ring::{ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, MCU_IDLE, QMC_READ, TWI_ACK, UART_TX};
@@ -191,7 +191,7 @@ pub(super) fn run_publishing(
         board.slam = Some(Recorder::new(std::io::BufWriter::new(file), &header)?);
         board.scene.keep_ticks = true;
     }
-    // The host field stays last, where tools/check/same-r16-run.sh expects it.
+    // The host field stays last, where tools/check/same-allwinner-r16-run.sh expects it.
     // The speed is always stated, so a log says which speed made it.
     if config.nodes.ap.is_some() {
         say(emit, "PROCESSOR ap=native-r16")?;

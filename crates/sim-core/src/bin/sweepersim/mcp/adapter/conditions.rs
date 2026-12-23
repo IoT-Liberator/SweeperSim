@@ -105,7 +105,7 @@ pub(super) fn check_conditions(until: &[Value], board: bool) -> Answer<()> {
 pub(super) fn fault_input(args: &Value, scene: &Scene, radius: f64) -> Answer<Value> {
     let fault = args["fault"].as_str().ok_or_else(|| invalid("A fault input needs fault and target; sim_catalog lists them."))?;
     let target = args["target"].as_str().ok_or_else(|| invalid("A fault input needs target."))?;
-    let kinds = s50_runtime::host::fault_kinds();
+    let kinds = sweepersim_engine::host::fault_kinds();
     let (_, targets, names) = kinds.iter().find(|k| k.0 == fault).ok_or_else(|| {
         let known: Vec<&str> = kinds.iter().map(|k| k.0).collect();
         invalid("Unknown fault.").hint(format!("Faults: {}.", known.join(", ")))

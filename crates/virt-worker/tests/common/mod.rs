@@ -37,4 +37,3 @@ pub fn image() -> &'static [u8] {
         std::slice::from_raw_parts(start, end as usize - start as usize)
     }
 }
-

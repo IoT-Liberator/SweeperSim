@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
 fn session(args: &[&str], commands: &[&str]) -> Vec<String> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_s50"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sweepersim-bench"))
         .arg("--live")
         .args(args)
         .stdin(Stdio::piped())
@@ -15,7 +15,7 @@ fn session(args: &[&str], commands: &[&str]) -> Vec<String> {
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
     if args.starts_with(&["--firmware", "-"]) {
-        let image = std::fs::read(std::env::var_os("S50_FIRMWARE").unwrap()).unwrap();
+        let image = std::fs::read(std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap()).unwrap();
         input
             .write_all(&(image.len() as u32).to_le_bytes())
             .unwrap();
@@ -94,7 +94,7 @@ fn missing_image_is_a_single_escaped_reply_per_command() {
 }
 
 #[test]
-#[ignore = "requires a private M4.0.0 image at S50_FIRMWARE"]
+#[ignore = "requires a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn state_step_pause_and_invalid_command() {
     let output = session(
         &[],
@@ -109,7 +109,7 @@ fn state_step_pause_and_invalid_command() {
 }
 
 #[test]
-#[ignore = "requires a private M4.0.0 image at S50_FIRMWARE"]
+#[ignore = "requires a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn live_continues_after_version_and_reports_only_new_traffic() {
     let output = session(
         &["--sram", "64"],
@@ -162,7 +162,7 @@ fn live_continues_after_version_and_reports_only_new_traffic() {
 }
 
 #[test]
-#[ignore = "requires a private M4.0.0 image at S50_FIRMWARE"]
+#[ignore = "requires a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn memory_failure_preserves_the_final_register_snapshot() {
     let output = session(&["--sram", "48"], &["step 10000000", "state", "step 1"]);
     assert!(output[0].contains("\"error\":\"RAM Test Failure\""));
@@ -173,7 +173,7 @@ fn memory_failure_preserves_the_final_register_snapshot() {
 }
 
 #[test]
-#[ignore = "requires a private M4.0.0 image at S50_FIRMWARE"]
+#[ignore = "requires a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn private_stdin_image_matches_read_only_file_boot() {
     let cmds = ["state", "step 1", "step 177120000", "state"];
     let file = session(&[], &cmds);

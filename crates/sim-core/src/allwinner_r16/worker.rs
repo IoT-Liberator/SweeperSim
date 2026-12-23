@@ -15,14 +15,14 @@ use std::time::{Duration, Instant};
 const NAME: &str = if cfg!(windows) { "unicorn-worker.exe" } else { "unicorn-worker" };
 
 /// Where the worker binary is: `explicit` (`--unicorn-worker`), then
-/// `S50_UNICORN_WORKER`, then next to the running executable (beside `s50`
+/// `SWEEPERSIM_UNICORN_WORKER`, then next to the running executable (beside `sweepersim-bench`
 /// in `target/release`; `Contents/MacOS/unicorn-worker` in the app bundle).
 /// Called only when an emulated Linux board is actually opened.
 pub(crate) fn locate(explicit: Option<&Path>) -> Result<PathBuf, String> {
     let (path, source) = if let Some(path) = explicit {
         (path.to_owned(), "--unicorn-worker")
-    } else if let Some(path) = std::env::var_os("S50_UNICORN_WORKER") {
-        (PathBuf::from(path), "S50_UNICORN_WORKER")
+    } else if let Some(path) = std::env::var_os("SWEEPERSIM_UNICORN_WORKER") {
+        (PathBuf::from(path), "SWEEPERSIM_UNICORN_WORKER")
     } else {
         let exe = std::env::current_exe().map_err(|e| format!("cannot locate {NAME}: {e}"))?;
         let dir = exe.parent().ok_or_else(|| format!("cannot locate {NAME} next to {}", exe.display()))?;
@@ -78,7 +78,7 @@ fn knob(name: &str) -> Option<String> {
 impl Soc {
     /// Start the worker for the R16 profile and wait until it has attached.
     pub fn start(config: &WorkerConfig) -> Result<Self, String> {
-        let mut opts = SpawnOptions::new(config.program.clone(), Profile::r16());
+        let mut opts = SpawnOptions::new(config.program.clone(), Profile::allwinner_r16());
         opts.args = vec![
             "--unicorn-library".into(),
             config.unicorn_lib.clone().into(),
@@ -90,21 +90,21 @@ impl Soc {
         }
         // The worker is built with the host; one that cannot take the slice
         // budget would silently run every speed at 1x.
-        opts.required_caps = caps::R16_REQUIRED;
+        opts.required_caps = caps::ALLWINNER_R16_REQUIRED;
         if config.trace_qmc {
             opts.required_caps |= caps::QMC_READ;
         }
         // Tuning knobs for measurements; the defaults (20 µs spins, then
         // sleep) are the product's. Spinning longer trades a core for a few
         // per cent of speed; see docs/internal/worker-design.md, section 12.
-        if let Some(wake) = knob("S50_WORKER_WAKE") {
-            opts.wake = WakeKind::parse(&wake).ok_or("S50_WORKER_WAKE must be pipe or address")?;
+        if let Some(wake) = knob("SWEEPERSIM_WORKER_WAKE") {
+            opts.wake = WakeKind::parse(&wake).ok_or("SWEEPERSIM_WORKER_WAKE must be pipe or address")?;
         }
-        if let Some(spin) = knob("S50_WORKER_SPIN_US") {
-            opts.worker_spin = Duration::from_micros(spin.parse().map_err(|_| "S50_WORKER_SPIN_US must be a number")?);
+        if let Some(spin) = knob("SWEEPERSIM_WORKER_SPIN_US") {
+            opts.worker_spin = Duration::from_micros(spin.parse().map_err(|_| "SWEEPERSIM_WORKER_SPIN_US must be a number")?);
         }
-        if let Some(spin) = knob("S50_HOST_SPIN_US") {
-            opts.spin = Duration::from_micros(spin.parse().map_err(|_| "S50_HOST_SPIN_US must be a number")?);
+        if let Some(spin) = knob("SWEEPERSIM_HOST_SPIN_US") {
+            opts.spin = Duration::from_micros(spin.parse().map_err(|_| "SWEEPERSIM_HOST_SPIN_US must be a number")?);
         }
         let host = Host::spawn(&opts).map_err(|e| format!("{}: {e}", config.program.display()))?;
         Ok(Self {

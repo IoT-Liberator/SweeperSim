@@ -26,13 +26,19 @@ pub unsafe extern "C" fn sweepersim_sil_v2_create(config: *const v2::Config) -> 
     if config.abi != v2::ABI || config.size as usize != std::mem::size_of::<v2::Config>() {
         return std::ptr::null_mut();
     }
-    let state = State { role: config.role, track_m: config.track_m, ..State::default() };
+    let state = State {
+        role: config.role,
+        track_m: config.track_m,
+        ..State::default()
+    };
     Box::into_raw(Box::new(state)).cast()
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_sil_v2_step(
-    ctx: *mut c_void, input: *const v2::Input, output: *mut v2::Output,
+    ctx: *mut c_void,
+    input: *const v2::Input,
+    output: *mut v2::Output,
 ) -> i32 {
     let (state, input, output) = unsafe { (&mut *ctx.cast::<State>(), &*input, &mut *output) };
     let sensors = &input.sensors;
@@ -68,16 +74,22 @@ pub unsafe extern "C" fn sweepersim_sil_v2_step(
         MCU => {
             for frame in link::received(input) {
                 if let Ok(payload) = <[u8; 16]>::try_from(frame.payload()) {
-                    let value = |at: usize| f64::from_le_bytes(payload[at..at + 8].try_into().expect("8 bytes"));
+                    let value = |at: usize| {
+                        f64::from_le_bytes(payload[at..at + 8].try_into().expect("8 bytes"))
+                    };
                     state.wanted = [value(0), value(8)];
                 }
             }
-            let [linear, angular] = if linked { state.wanted } else { [input.request.linear, input.request.angular] };
+            let [linear, angular] = if linked {
+                state.wanted
+            } else {
+                [input.request.linear, input.request.angular]
+            };
             let half = state.track_m / 2.0;
             // About 3 duty per m/s of rim speed.
             output.result.flags = DUTY;
-            output.result.duty =
-                [linear - angular * half, linear + angular * half].map(|speed| (speed * 3.0).clamp(-1.0, 1.0));
+            output.result.duty = [linear - angular * half, linear + angular * half]
+                .map(|speed| (speed * 3.0).clamp(-1.0, 1.0));
         }
         _ => {}
     }

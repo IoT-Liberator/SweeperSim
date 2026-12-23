@@ -13,7 +13,7 @@ The Windows and GNOME clients use the same Rust presentation code. The original 
 | gui/shared/src/model.rs | Canonical indexed models, framing, articulated rig and independent preview controls |
 | gui/GTK4 and gui/WinUI3 | Native windows, navigation, controls, gestures, accessibility properties and drawing adapters for Cairo/OpenGL and WinUI/Direct3D |
 
-Both clients load the simulator in process. Only the R16 worker loads Unicorn. The two clients use the same command methods and never write protocol strings to the engine. A preview of a different model has its own brush controls. A live model gets brush time from the runtime.
+Both clients load the simulator in process. Only the Allwinner R16 worker loads Unicorn. The two clients use the same command methods and never write protocol strings to the engine. A preview of a different model has its own brush controls. A live model gets brush time from the runtime.
 
 ## Visual review
 

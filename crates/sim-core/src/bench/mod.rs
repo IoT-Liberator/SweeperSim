@@ -107,7 +107,7 @@ pub(crate) struct Bench {
 impl Bench {
     pub(crate) fn load(opts: &Options) -> Result<Self, String> {
         if opts.image.as_os_str().is_empty() {
-            return Err("Set S50_FIRMWARE or pass --firmware FILE".into());
+            return Err("Set SWEEPERSIM_FIRMWARE or pass --firmware FILE".into());
         }
         let bytes = if opts.live && opts.image.as_os_str() == "-" {
             // The desktop app owns access to its selected file. Read exactly
@@ -521,7 +521,7 @@ impl Bench {
                 let pendsv_pending = icsr.map(|v| v & (1 << 28) != 0);
                 let _ = writeln!(
                     std::io::stderr().lock(),
-                    "S50_IWDG_DIAG {expiry} bench_tick={} pc={:#010x} lr={lr:#010x} \
+                    "SWEEPERSIM_IWDG_DIAG {expiry} bench_tick={} pc={:#010x} lr={lr:#010x} \
                      xpsr={xpsr:#010x} exception={ipsr} ipsr={ipsr} primask={primask:#x} \
                      basepri={basepri:#x} systick_pending={systick_pending:?} \
                      pendsv_pending={pendsv_pending:?} bench_hclk_hz={} \

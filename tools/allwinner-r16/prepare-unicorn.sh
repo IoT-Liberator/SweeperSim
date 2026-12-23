@@ -3,7 +3,7 @@
 # Native macOS build. Use the same pinned source release as the Linux build.
 set -eu
 cd "$(dirname "$0")/../.."
-work=.work/r16
+work=.work/allwinner-r16
 release=unicorn-2.1.4
 archive="$work/$release.tar.gz"
 hash=00567a70e323f749b419cd86bee4f9115beab7ebba32194581c090cbb7c59cff

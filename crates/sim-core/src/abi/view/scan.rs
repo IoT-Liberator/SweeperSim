@@ -166,7 +166,7 @@ fn project(mesh: &MeshScene, w: usize, h: usize, scanner: f64) -> Option<Vec<u8>
 /// Caller provides NUL-terminated UTF-8 strings and disjoint, aligned outputs.
 /// A null cell buffer and zero capacity query dimensions without file I/O.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_scan_v1(
+pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
     path: *const c_char,
     width: u32,
     height: u32,

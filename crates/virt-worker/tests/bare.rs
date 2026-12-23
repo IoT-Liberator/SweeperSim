@@ -51,7 +51,11 @@ impl Bus for TestDevice {
 }
 
 fn boot(mode: u64, count: u64) -> (Machine<Native>, Arc<Seen>) {
-    let mut machine = Machine::new(Native::new().expect("a VM (run through sign-run.sh)"), 2 << 20).unwrap();
+    let mut machine = Machine::new(
+        Native::new().expect("a VM (run through sign-run.sh)"),
+        2 << 20,
+    )
+    .unwrap();
     let seen = Arc::new(Seen::default());
     machine.attach(Box::new(TestDevice(seen.clone())));
     machine.load(RAM_BASE, image()).unwrap();
@@ -81,19 +85,41 @@ fn mmio_timer_interrupt_wfi_and_power_off() {
     let (mut machine, seen) = boot(0, 0);
     let hz = machine.hz();
     let stop = machine.run_until(hz).unwrap();
-    assert_eq!(stop, Stop::PowerOff, "guest fault syndrome {:#x}", seen.fault.load(SeqCst));
+    assert_eq!(
+        stop,
+        Stop::PowerOff,
+        "guest fault syndrome {:#x}",
+        seen.fault.load(SeqCst)
+    );
     let out: Vec<u8> = machine.uart.tx.iter().map(|&(_, b)| b).collect();
-    assert_eq!(String::from_utf8_lossy(&out), "hello from EL1\nthree timer interrupts\n");
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        "hello from EL1\nthree timer interrupts\n"
+    );
     assert_eq!(seen.wrote.load(SeqCst), 42);
     assert_eq!(result(&mut machine, 6), 41);
     assert_eq!(result(&mut machine, 3), 3, "interrupts");
-    assert_eq!(result(&mut machine, 0), hz, "the guest's CNTFRQ is the machine's counter");
-    let (start, physical, end) = (result(&mut machine, 1), result(&mut machine, 2), result(&mut machine, 5));
+    assert_eq!(
+        result(&mut machine, 0),
+        hz,
+        "the guest's CNTFRQ is the machine's counter"
+    );
+    let (start, physical, end) = (
+        result(&mut machine, 1),
+        result(&mut machine, 2),
+        result(&mut machine, 5),
+    );
     let ms = hz / 1024;
-    println!("guest counter: start {start}, end {end} ({} us); CNTPCT at start {physical}", end * 1_000_000 / hz);
+    println!(
+        "guest counter: start {start}, end {end} ({} us); CNTPCT at start {physical}",
+        end * 1_000_000 / hz
+    );
     println!("stats {:?}", machine.stats);
     assert!(start < hz / 100, "the counter starts near zero: {start}");
-    assert!(end >= 3 * ms && end < 4 * ms, "three periods of guest time: {end}");
+    assert!(
+        end >= 3 * ms && end < 4 * ms,
+        "three periods of guest time: {end}"
+    );
     assert!(machine.stats.wfi >= 3 && machine.stats.idle_ticks > 2 * ms);
 }
 
@@ -110,7 +136,10 @@ fn a_busy_guest_stops_at_the_deadline_and_time_stands_while_paused() {
         late.push((machine.now() - deadline) * 1_000_000_000 / hz);
     }
     late.sort_unstable();
-    println!("500 us slices, overshoot ns: median {} p99 {} max {}", late[500], late[990], late[999]);
+    println!(
+        "500 us slices, overshoot ns: median {} p99 {} max {}",
+        late[500], late[990], late[999]
+    );
     assert!(late[500] < 100_000, "median overshoot {} ns", late[500]);
 
     // Paused: the host sleeps, the guest's counter does not move.
@@ -154,13 +183,22 @@ fn an_idle_guest_jumps_from_event_to_event_and_two_runs_agree() {
         let hz = machine.hz();
         let began = Instant::now();
         assert_eq!(machine.run_until(10 * hz).unwrap(), Stop::Idle);
-        (result(&mut machine, 3), machine.stats.wfi, machine.now() / hz, began.elapsed())
+        (
+            result(&mut machine, 3),
+            machine.stats.wfi,
+            machine.now() / hz,
+            began.elapsed(),
+        )
     };
     let (first, second) = (run(), run());
     println!("10 s of guest time, 1 ms tick: {first:?} and {second:?} (interrupts, WFIs, seconds, host time)");
     assert_eq!((first.0, first.2), (second.0, second.2));
     assert!(first.0 >= 10_239 && first.0 <= 10_240, "{}", first.0);
-    assert!(first.3 < Duration::from_secs(10), "idle time was spent: {:?}", first.3);
+    assert!(
+        first.3 < Duration::from_secs(10),
+        "idle time was spent: {:?}",
+        first.3
+    );
 }
 
 #[test]
@@ -233,7 +271,9 @@ fn measure() {
         println!(
             "MMIO {round}: {} ns per read (exit, decode, device, entry); guest saw {} ns per read",
             host.as_nanos() / u128::from(reads),
-            (result(&mut machine, 5) - result(&mut machine, 1)) * 1_000_000_000 / machine.hz() / reads
+            (result(&mut machine, 5) - result(&mut machine, 1)) * 1_000_000_000
+                / machine.hz()
+                / reads
         );
     }
 }

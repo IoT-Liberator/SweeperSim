@@ -257,11 +257,11 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
 /// The stock controller drives the wheels. Add the three cleaning commands
 /// on the same UART and check actual CRC-validated replies from the MCU.
 #[test]
-#[ignore = "20 virtual minutes with a private M4.0.0 image at S50_FIRMWARE"]
+#[ignore = "20 virtual minutes with a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn cleaning_at_a_close_wall_has_no_motor_errors() {
     let opts = crate::Options {
         live: true, external: false, imu: true, trace: false, trace_duty: false,
-        image: std::env::var_os("S50_FIRMWARE").unwrap().into(), ram_kib: 64,
+        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
         end: 1_210_000 * MS,
     };
     let mut b = Bench::load(&opts).unwrap();
@@ -648,12 +648,12 @@ fn scenario() -> (Vec<(u64, u32, u32)>, u64) {
     (writes, 340 * span)
 }
 
-/// The fixture: `S50_WRITE_DUTY_FIXTURE=FILE cargo test ... -- --ignored`
+/// The fixture: `SWEEPERSIM_WRITE_DUTY_FIXTURE=FILE cargo test ... -- --ignored`
 /// records the scenario into FILE; the committed one has no private data.
 #[test]
 #[ignore]
 fn write_the_duty_trace_fixture() {
-    let path = std::env::var("S50_WRITE_DUTY_FIXTURE").expect("S50_WRITE_DUTY_FIXTURE=FILE");
+    let path = std::env::var("SWEEPERSIM_WRITE_DUTY_FIXTURE").expect("SWEEPERSIM_WRITE_DUTY_FIXTURE=FILE");
     let (writes, end) = scenario();
     std::fs::write(path, recorded(&writes, end)).unwrap();
 }
@@ -933,7 +933,7 @@ fn attach_clearance_uses_the_board_profiles_collision_height() {
 
 #[test]
 fn a_scene_with_a_mesh_is_refused_where_the_body_has_no_room() {
-    let dir = std::env::temp_dir().join(format!("s50 attach mesh {}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sweepersim attach mesh {}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let grid = ".".repeat(40 * 40);
     // A 2 m floor and a box 0.5 m wide, 0.2 m high, from x = 1.25 m.

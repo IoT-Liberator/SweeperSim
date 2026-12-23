@@ -4,12 +4,13 @@
 
 | Crate | What it is |
 | --- | --- |
-| `crates/sim-core` | The engine: library `s50_runtime` and the programs `s50`, `sweepersim` (command line and MCP) and `slam-replay`. |
+| `crates/sim-core` | The engine: library `sweepersim_engine` and the programs `sweepersim-bench`, `sweepersim` (command line and MCP) and `slam-replay`. |
 | `crates/sweepersim-sil` | The firmware interface: C headers, `repr(C)` types, processor node bus, recording reader. The engine and firmware are both built against it. |
 | `crates/cortexsim-core` | Vendored Cortex-M emulator (STM32F103). Changed upstream, not here. |
-| `crates/r16-soc` | The application processor's peripherals. |
+| `crates/allwinner-r16` | The application processor's peripherals. |
 | `crates/unicorn-worker` | The process that runs the ARM Linux guest on Unicorn. GPL-2.0-only; a separate program on purpose. |
 | `crates/sim-ipc-proto` | The messages between the engine and that process. |
+| `crates/robots` | The list of built-in robots, generated from `robots/registry.tsv`. |
 | `crates/protocol` | `s50-protocol`: the serial protocol between the two processors. |
 
 Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware for the interface), `gui/` (the desktop apps).
@@ -24,7 +25,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware 
 | `host/` | Sessions on the `session` contract, run on their own threads. |
 | `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history, telemetry. |
 | `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. |
-| `r16/` | The emulated R16 board: boot image, scanner stream, console, maps, board loop, the link to the MCU. |
+| `allwinner_r16/` | The emulated Allwinner R16 board: boot image, scanner stream, console, maps, board loop, the link to the MCU. |
 | `robot/` | Robot models read from SDF, and which one is selected. |
 | `scene/` | The static world: grid walls, meshes, floor relief, scene files. |
 | `sensors/` | What the board senses at its pins: scanner, IMU, encoders, buttons, battery, motor read-back. |
@@ -36,7 +37,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware 
 
 Virtual time is the only clock. The world advances in the same way for every kind of processor:
 
-1. The processor side runs up to the next step boundary: the emulated MCU (`bench`, clocked by `cortexsim-core`), the two boards (`r16` and `unicorn-worker`, which drive the MCU bench), or one 1 ms call into each firmware library (`sil`).
+1. The processor side runs up to the next step boundary: the emulated MCU (`bench`, clocked by `cortexsim-core`), the two boards (`allwinner_r16` and `unicorn-worker`, which drive the MCU bench), or one 1 ms call into each firmware library (`sil`).
 2. It sends the physics thread the time and the wheel duties (`physics::PhysicsHandle`) and waits.
 3. The physics thread applies the drive motors, steps the rigid and soft bodies against the `scene` and the `dock`, and samples the scanner and IMU (`physics`, `sensors`).
 4. The reply carries plain data: encoder edges, scanner returns, IMU samples, bumper, cliff and dock state.

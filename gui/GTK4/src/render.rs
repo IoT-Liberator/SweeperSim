@@ -7,7 +7,7 @@ use std::{
     ptr,
 };
 use sweepersim_desktop::{
-    model::{triangle, Mat4, Model},
+    model::{triangle, Mat4, Model, MAX_ID},
     Physics, Result,
 };
 #[link(name = "GL")]
@@ -211,7 +211,7 @@ impl Renderer {
         let id = if c.model != 0 {
             c.model
         } else {
-            p.model.clamp(1, 4)
+            p.model.clamp(1, MAX_ID)
         };
         let updated = self.model.as_ref().is_none_or(|m| m.id != id);
         if updated {

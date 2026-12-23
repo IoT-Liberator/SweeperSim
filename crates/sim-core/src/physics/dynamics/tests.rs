@@ -1678,11 +1678,15 @@ fn four_thousand_steps_time_measurement() {
     assert!(best < 0.5, "{times:?}");
 }
 
-const MODELS: [&str; 3] = [
-    S50,
-    include_str!("../../../../../robots/s6-pure/robot.sdf"),
-    include_str!("../../../../../robots/mjstg1/robot.sdf"),
-];
+const MODELS: [&str; sweepersim_robots::ROBOTS.len()] = {
+    let mut all = [""; sweepersim_robots::ROBOTS.len()];
+    let mut i = 0;
+    while i < all.len() {
+        all[i] = sweepersim_robots::ROBOTS[i].sdf;
+        i += 1;
+    }
+    all
+};
 
 /// A closed box of a mesh layer, twelve triangles wound outwards, in a
 /// frame turned by `yaw` about +Z through `c`: `u` along the turned X

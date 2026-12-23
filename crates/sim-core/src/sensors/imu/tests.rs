@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 
-const MODELS: [&str; 3] = [
-    include_str!("../../../../../robots/s50/robot.sdf"),
-    include_str!("../../../../../robots/s6-pure/robot.sdf"),
-    include_str!("../../../../../robots/mjstg1/robot.sdf"),
-];
+const MODELS: [&str; sweepersim_robots::ROBOTS.len()] = {
+    let mut all = [""; sweepersim_robots::ROBOTS.len()];
+    let mut i = 0;
+    while i < all.len() {
+        all[i] = sweepersim_robots::ROBOTS[i].sdf;
+        i += 1;
+    }
+    all
+};
 
 fn figures_of(text: &str) -> crate::robot::ImuNoise {
     let model = crate::robot::Model::parse(text).unwrap();

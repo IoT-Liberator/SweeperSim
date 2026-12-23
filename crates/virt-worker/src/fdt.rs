@@ -102,7 +102,10 @@ impl Writer {
 pub fn build(ram_size: u64, bootargs: &str, initrd: Option<(u64, u64)>) -> Vec<u8> {
     let pair = |v: u64| [(v >> 32) as u32, v as u32];
     let reg = |ranges: &[(u64, u64)]| -> Vec<u32> {
-        ranges.iter().flat_map(|&(a, s)| pair(a).into_iter().chain(pair(s))).collect()
+        ranges
+            .iter()
+            .flat_map(|&(a, s)| pair(a).into_iter().chain(pair(s)))
+            .collect()
     };
     const GIC: u32 = 1;
     const CLOCK: u32 = 2;
@@ -147,7 +150,10 @@ pub fn build(ram_size: u64, bootargs: &str, initrd: Option<(u64, u64)>) -> Vec<u
     t.begin("timer");
     t.text("compatible", &["arm,armv8-timer"]);
     // Secure physical, physical, virtual, hypervisor PPIs; level, low.
-    t.cells("interrupts", &[1, 13, 0x108, 1, 14, 0x108, 1, 11, 0x108, 1, 10, 0x108]);
+    t.cells(
+        "interrupts",
+        &[1, 13, 0x108, 1, 14, 0x108, 1, 11, 0x108, 1, 10, 0x108],
+    );
     t.end();
 
     t.begin("clock-24m");
@@ -161,7 +167,10 @@ pub fn build(ram_size: u64, bootargs: &str, initrd: Option<(u64, u64)>) -> Vec<u
     t.text("compatible", &["arm,cortex-a15-gic"]);
     t.cells("interrupt-controller", &[]);
     t.cells("#interrupt-cells", &[3]);
-    t.cells("reg", &reg(&[(GIC_BASE, 0x1000), (GIC_BASE + 0x1000, 0x2000)]));
+    t.cells(
+        "reg",
+        &reg(&[(GIC_BASE, 0x1000), (GIC_BASE + 0x1000, 0x2000)]),
+    );
     t.cells("phandle", &[GIC]);
     t.end();
 
@@ -183,7 +192,11 @@ mod tests {
 
     #[test]
     fn the_header_describes_the_blob() {
-        let blob = build(64 << 20, "console=ttyAMA0", Some((0x4800_0000, 0x4810_0000)));
+        let blob = build(
+            64 << 20,
+            "console=ttyAMA0",
+            Some((0x4800_0000, 0x4810_0000)),
+        );
         let word = |at: usize| u32::from_be_bytes(blob[at..at + 4].try_into().unwrap()) as usize;
         assert_eq!(word(0), 0xd00d_feed);
         assert_eq!(word(4), blob.len());

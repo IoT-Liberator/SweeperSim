@@ -11,8 +11,8 @@ pub(super) struct MapDump {
 
 impl MapDump {
     pub(super) fn from_env() -> Option<Self> {
-        let dir = PathBuf::from(std::env::var_os("S50_MAP_DUMP")?);
-        let seconds = std::env::var("S50_MAP_EVERY").ok().and_then(|s| s.parse::<f64>().ok());
+        let dir = PathBuf::from(std::env::var_os("SWEEPERSIM_MAP_DUMP")?);
+        let seconds = std::env::var("SWEEPERSIM_MAP_EVERY").ok().and_then(|s| s.parse::<f64>().ok());
         let every = (seconds.filter(|s| *s >= 0.001).unwrap_or(30.0) * HZ as f64) as u64;
         Some(Self { dir, every, next: every })
     }

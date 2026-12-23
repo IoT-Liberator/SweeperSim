@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Persistent `s50-physics` worker thread. Owns the robot's 3D rigid-body
+//! Persistent `sweepersim-physics` worker thread. Owns the robot's 3D rigid-body
 //! dynamics ([`dynamics::Dynamics`], Rapier), the static scene built from
 //! the floor plan, and optionally the LiDAR's optical model
 //! ([`lidar::Lidar`]). It never calls `s50_stm32`: everything the MCU should
@@ -93,7 +93,7 @@ impl PhysicsHandle {
         let (rep_tx, rep_rx) = mpsc::sync_channel::<Reply>(0);
 
         let join = thread::Builder::new()
-            .name("s50-physics".into())
+            .name("sweepersim-physics".into())
             .spawn(move || {
                 let mut worker = Worker::with_model(&robot.model);
                 worker.cleaning = robot.motor_feedback.as_ref().and_then(|m| m.cleaning);
@@ -112,7 +112,7 @@ impl PhysicsHandle {
                     }
                 }
             })
-            .expect("failed to spawn s50-physics thread");
+            .expect("failed to spawn sweepersim-physics thread");
 
         Self {
             tx: req_tx,
@@ -123,8 +123,8 @@ impl PhysicsHandle {
 
     /// Send a request and block until the worker replies.
     pub fn send(&self, req: Request) -> Reply {
-        self.tx.send(req).expect("s50-physics worker gone");
-        self.rx.recv().expect("s50-physics worker gone")
+        self.tx.send(req).expect("sweepersim-physics worker gone");
+        self.rx.recv().expect("sweepersim-physics worker gone")
     }
 
     /// Deterministic shutdown: waits for the worker to exit.

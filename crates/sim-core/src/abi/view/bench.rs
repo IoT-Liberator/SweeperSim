@@ -42,18 +42,18 @@ pub struct Drive {
 }
 
 #[no_mangle]
-pub extern "C" fn s50_native_view_bench_create_v1() -> *mut Bench {
+pub extern "C" fn sweepersim_native_view_bench_create_v1() -> *mut Bench {
     Box::into_raw(Box::new(Bench::default()))
 }
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_bench_free_v1(handle: *mut Bench) {
+pub unsafe extern "C" fn sweepersim_native_view_bench_free_v1(handle: *mut Bench) {
     if !handle.is_null() {
         drop(Box::from_raw(handle));
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_bench_scan_v1(
+pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
     handle: *mut Bench,
     mode: u32,
     x: f64,
@@ -137,7 +137,7 @@ pub unsafe extern "C" fn s50_native_view_bench_scan_v1(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_bench_drive_v1(
+pub unsafe extern "C" fn sweepersim_native_view_bench_drive_v1(
     handle: *mut Bench,
     tick: u64,
     present: u32,
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn s50_native_view_bench_drive_v1(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_bench_csv_v1(
+pub unsafe extern "C" fn sweepersim_native_view_bench_csv_v1(
     handle: *const Bench,
     format: u32,
     write: Option<WriteChunk>,

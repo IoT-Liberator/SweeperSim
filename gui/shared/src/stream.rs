@@ -63,14 +63,14 @@ struct Raw {
     points: *const [f64; 2],
 }
 unsafe extern "C" {
-    fn s50_native_view_stream_create_v1(bins: u32) -> *mut c_void;
-    fn s50_native_view_stream_line_v1(
+    fn sweepersim_native_view_stream_create_v1(bins: u32) -> *mut c_void;
+    fn sweepersim_native_view_stream_line_v1(
         stream: *mut c_void,
         line: *const u8,
         bytes: u32,
         out: *mut Raw,
     ) -> i32;
-    fn s50_native_view_stream_free_v1(stream: *mut c_void);
+    fn sweepersim_native_view_stream_free_v1(stream: *mut c_void);
 }
 pub struct Stream(NonNull<c_void>);
 pub struct Packet<'a> {
@@ -80,7 +80,7 @@ pub struct Packet<'a> {
 impl Stream {
     pub fn new(bins: usize) -> Result<Self> {
         let bins = u32::try_from(bins).map_err(|_| "Invalid LiDAR bin count")?;
-        NonNull::new(unsafe { s50_native_view_stream_create_v1(bins) })
+        NonNull::new(unsafe { sweepersim_native_view_stream_create_v1(bins) })
             .map(Self)
             .ok_or("Stream creation failed".into())
     }
@@ -92,7 +92,7 @@ impl Stream {
             ..Default::default()
         };
         if unsafe {
-            s50_native_view_stream_line_v1(self.0.as_ptr(), line.as_ptr(), bytes, &mut raw)
+            sweepersim_native_view_stream_line_v1(self.0.as_ptr(), line.as_ptr(), bytes, &mut raw)
         } != 0
             || raw.abi != 1
             || raw.size != size
@@ -107,7 +107,7 @@ impl Stream {
 }
 impl Drop for Stream {
     fn drop(&mut self) {
-        unsafe { s50_native_view_stream_free_v1(self.0.as_ptr()) }
+        unsafe { sweepersim_native_view_stream_free_v1(self.0.as_ptr()) }
     }
 }
 impl Packet<'_> {

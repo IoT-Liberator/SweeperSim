@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The real worker with real Unicorn, on small hand-assembled ARM programs
 //! instead of the OEM image. Needs the patched Unicorn and its three shims:
-//! `S50_UNICORN_DIR=.work/r16/fast cargo test -p unicorn-worker -- --ignored`.
+//! `SWEEPERSIM_UNICORN_DIR=.work/allwinner-r16/fast cargo test -p unicorn-worker -- --ignored`.
 
 use sim_ipc_proto::endpoint::SpawnOptions;
 use sim_ipc_proto::proto::{
@@ -13,13 +13,13 @@ use std::path::PathBuf;
 const RAM: u32 = 0x4000_0000;
 
 fn unicorn_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("S50_UNICORN_DIR").expect("set S50_UNICORN_DIR to the patched Unicorn and shims"))
+    PathBuf::from(std::env::var_os("SWEEPERSIM_UNICORN_DIR").expect("set SWEEPERSIM_UNICORN_DIR to the patched Unicorn and shims"))
 }
 
 fn spawn(capacity: u32) -> Host {
     let dir = unicorn_dir();
-    let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_unicorn-worker").into(), Profile::r16());
-    opts.required_caps = sim_ipc_proto::proto::caps::R16_REQUIRED;
+    let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_unicorn-worker").into(), Profile::allwinner_r16());
+    opts.required_caps = sim_ipc_proto::proto::caps::ALLWINNER_R16_REQUIRED;
     opts.tx_capacity = capacity;
     opts.rx_capacity = capacity;
     opts.args = vec![
@@ -87,7 +87,7 @@ const UART0_HI: u32 = 0xE340_11C2; // movt r1, #0x01c2: r1 = UART0
 const HANG: u32 = 0xEAFF_FFFE; // b .
 
 #[test]
-#[ignore = "needs S50_UNICORN_DIR with the patched Unicorn and its shims"]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_slice_transmits_in_order_through_a_full_ring() {
     let mut host = spawn(64);
     load(&mut host, &[
@@ -127,7 +127,7 @@ fn a_slice_transmits_in_order_through_a_full_ring() {
 }
 
 #[test]
-#[ignore = "needs S50_UNICORN_DIR with the patched Unicorn and its shims"]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn received_bytes_reach_the_guest_and_a_new_generation_starts_clean() {
     let mut host = spawn(64);
     load(&mut host, &[HANG]);
@@ -164,7 +164,7 @@ fn received_bytes_reach_the_guest_and_a_new_generation_starts_clean() {
 }
 
 #[test]
-#[ignore = "needs S50_UNICORN_DIR with the patched Unicorn and its shims"]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_guest_fault_is_reported_with_the_in_process_wording() {
     let mut host = spawn(1 << 10);
     load(&mut host, &[
@@ -182,9 +182,9 @@ fn a_guest_fault_is_reported_with_the_in_process_wording() {
 }
 
 #[test]
-#[ignore = "needs S50_UNICORN_DIR with the patched Unicorn and its shims"]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_wrong_library_path_is_an_engine_error_not_a_crash() {
-    let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_unicorn-worker").into(), Profile::r16());
+    let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_unicorn-worker").into(), Profile::allwinner_r16());
     opts.args = vec!["--unicorn-library".into(), "/nonexistent/libunicorn.2.dylib".into(), "--shim-dir".into(), "/nonexistent".into()];
     let mut host = Host::spawn(&opts).unwrap();
     host.set_generation(1);
@@ -197,9 +197,9 @@ fn a_wrong_library_path_is_an_engine_error_not_a_crash() {
 /// Refused at attach, so no Unicorn is needed: a header with the R16 id but
 /// other geometry, which INIT would have mapped over address zero.
 #[test]
-fn a_profile_with_the_r16_id_but_other_geometry_is_refused_before_ready() {
-    let bad_ram = Profile { ram_base: 0, ..Profile::r16() };
-    let bad_mmio = Profile { mmio_size: 0x1000, ..Profile::r16() };
+fn a_profile_with_the_allwinner_r16_id_but_other_geometry_is_refused_before_ready() {
+    let bad_ram = Profile { ram_base: 0, ..Profile::allwinner_r16() };
+    let bad_mmio = Profile { mmio_size: 0x1000, ..Profile::allwinner_r16() };
     for (profile, what) in [(bad_ram, "RAM 0x0+"), (bad_mmio, "MMIO 0x1000000+0x1000")] {
         let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_unicorn-worker").into(), profile);
         opts.args = vec!["--unicorn-library".into(), "/unused".into(), "--shim-dir".into(), "/unused".into()];
@@ -212,7 +212,7 @@ fn a_profile_with_the_r16_id_but_other_geometry_is_refused_before_ready() {
 }
 
 #[test]
-#[ignore = "needs S50_UNICORN_DIR with the patched Unicorn and its shims"]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_slice_spends_the_code_budget_the_host_set() {
     let mut host = spawn(1 << 10);
     assert_ne!(host.worker_caps() & sim_ipc_proto::proto::caps::SLICE_BUDGET, 0);
@@ -234,7 +234,7 @@ fn a_slice_spends_the_code_budget_the_host_set() {
 }
 
 #[test]
-#[ignore = "needs S50_UNICORN_DIR with the patched Unicorn and its shims"]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn pg13_edges_and_uart2_keep_order_across_a_full_ring() {
     // All writes have the same emulated timer value. The final GPIO level
     // alone cannot distinguish this sequence from a single rising edge.
@@ -266,7 +266,7 @@ fn pg13_edges_and_uart2_keep_order_across_a_full_ring() {
 /// The S50 kernel's millisecond timer (TMR1, GIC 51) wakes the reader of the
 /// MCU port. The guest starts it as that kernel does and polls the GIC.
 #[test]
-#[ignore = "needs S50_UNICORN_DIR with the patched Unicorn and its shims"]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn soc_millisecond_timer_reaches_the_guest_as_interrupt_51() {
     const GIC: u32 = 0x01c8_1000;
     const TMR: u32 = 0x01c2_0c00;
@@ -308,7 +308,7 @@ fn soc_millisecond_timer_reaches_the_guest_as_interrupt_51() {
 /// Synthetic ARM guest. R0 and R1 are scratch. Leave readbacks in R2..R8
 /// for READ_REGS, independent of the worker's event reporting.
 #[test]
-#[ignore = "needs S50_UNICORN_DIR with the patched Unicorn and its shims"]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
     use sim_ipc_proto::proto::{caps, CompassParams, TRACE_POWER_BUS};
     use sim_ipc_proto::ring::{ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, TWI_ACK};
@@ -507,7 +507,7 @@ const fn movt(rd: u32, value: u32) -> u32 {
 }
 
 #[test]
-#[ignore = "needs S50_UNICORN_DIR with the patched Unicorn and its shims"]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn every_generic_timer_encoding_works_with_any_register_and_in_generated_code() {
     // CNTP is (c14, c2), CNTV is (c14, c3). Each block leaves its readbacks
     // in r4..r12 and the next one stores them out of the way.
@@ -571,7 +571,7 @@ fn every_generic_timer_encoding_works_with_any_register_and_in_generated_code() 
 }
 
 #[test]
-#[ignore = "needs S50_UNICORN_DIR with the patched Unicorn and its shims"]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_masked_idle_loop_takes_the_virtual_timer_interrupt() {
     // As an idle loop does: IRQs off, WFI, on for one instruction, off again.
     let mut code = Vec::new();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Emulated backend: today's board loop, `r16::run_publishing`, on the session's owner
+//! Emulated backend: today's board loop, `allwinner_r16::run_publishing`, on the session's owner
 //! thread, driven only through its existing control commands and read only
 //! through its text lines.
 //!
@@ -13,7 +13,7 @@
 
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use super::lines::{Ack, LineParser, Typed};
-use crate::r16;
+use crate::allwinner_r16;
 use crate::session::*;
 use std::{
     cell::RefCell,
@@ -45,7 +45,7 @@ pub(crate) struct EmulatedPlan {
     pub scene_state: Arc<SceneState>,
     pub start: Pose,
     /// Guest code per slice (`CreateOptions::ap_speed`; default N = 4).
-    pub ap_speed: crate::r16::ApSpeed,
+    pub ap_speed: crate::allwinner_r16::ApSpeed,
     /// `CreateOptions::map_saving`.
     pub map_saving: bool,
     pub magnetic_field_ut: Option<crate::scene::grid_boxes::MagneticField>,
@@ -90,7 +90,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The board's control line for a fault (see `r16::Fault`).
+/// The board's control line for a fault (see `allwinner_r16::Fault`).
 fn fault_line(id: u64, at: Option<VirtualTime>, spec: &FaultSpec) -> String {
     let number = |v: Option<u64>| v.map_or_else(|| "-".to_string(), |v| v.to_string());
     let target = match &spec.target {
@@ -181,7 +181,7 @@ impl Adapter<'_> {
             estimate: match &self.estimate {
                 Some(estimate) => EstimateState::Available(estimate.clone()),
                 None => EstimateState::Unavailable {
-                    detail: "no map published (map dumps need S50_MAP_DUMP)".into(),
+                    detail: "no map published (map dumps need SWEEPERSIM_MAP_DUMP)".into(),
                 },
             },
         }
@@ -422,7 +422,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
             }
         }
     }
-    let config = r16::Config {
+    let config = allwinner_r16::Config {
         robot: Default::default(),
         nodes: plan.nodes,
         root: plan.root,
@@ -442,7 +442,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
         map_saving: plan.map_saving,
         magnetic_field_ut: plan.magnetic_field_ut,
     };
-    let map_dir = std::env::var_os("S50_MAP_DUMP").map(PathBuf::from);
+    let map_dir = std::env::var_os("SWEEPERSIM_MAP_DUMP").map(PathBuf::from);
     let adapter = RefCell::new(Adapter {
         shared,
         mailbox,
@@ -476,8 +476,8 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
     let result = {
         let mut sink = Sink(&adapter);
         let mut control = || adapter.borrow_mut().next_control();
-        let publish = r16::Publish { board_view: plan.board_access, battery_soc: plan.battery_soc, ..Default::default() };
-        r16::run_publishing(config, publish, None, &mut sink, &mut control)
+        let publish = allwinner_r16::Publish { board_view: plan.board_access, battery_soc: plan.battery_soc, ..Default::default() };
+        allwinner_r16::run_publishing(config, publish, None, &mut sink, &mut control)
     };
     let mut adapter = adapter.into_inner();
     if let Some(legacy) = &mut adapter.legacy {

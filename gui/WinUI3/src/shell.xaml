@@ -64,9 +64,7 @@
     <StackPanel x:Name="MechanicsBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="6">
         <ComboBox x:Name="Models" AutomationProperties.Name="Preview model" Width="220" SelectedIndex="0">
           <ComboBoxItem Content="Follow simulation"/>
-          <ComboBoxItem Content="Roborock S50"/>
-          <ComboBoxItem Content="Roborock S6 Pure"/>
-          <ComboBoxItem Content="Xiaomi Mijia G1"/>
+          <!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
         </ComboBox>
         <ComboBox x:Name="Subject" AutomationProperties.Name="Preview subject" Width="164" SelectedIndex="1">
           <ComboBoxItem Content="Robot"/><ComboBoxItem Content="Robot + dock"/><ComboBoxItem Content="Dock"/>

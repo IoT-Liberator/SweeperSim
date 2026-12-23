@@ -3,7 +3,7 @@
 use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
 use sweepersim_desktop::{
-    model::{Camera, Model},
+    model::{Camera, Model, MAX_ID},
     Result, Session,
 };
 
@@ -109,7 +109,7 @@ impl Stage {
         let id = if c.model != 0 {
             c.model
         } else {
-            m.model.clamp(1, 4)
+            m.model.clamp(1, MAX_ID)
         };
         if self.model.as_ref().is_none_or(|a| a.id != id) {
             self.upload(id)?;

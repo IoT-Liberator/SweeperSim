@@ -356,7 +356,7 @@ impl Session {
         let dir = if cfg!(windows) || output().join("worker").is_dir() {
             output().join("worker")
         } else {
-            root().join(".work/r16/linux")
+            root().join(".work/allwinner-r16/linux")
         };
         let lib = cpath(&dir.join(if cfg!(windows) {
             "unicorn.dll"
@@ -814,7 +814,8 @@ mod recording_tests {
 
     #[test]
     fn concurrent_captures_keep_start_options() {
-        let env = || ["S50_TELEMETRY_POWER", "S50_UNICORN_WORKER"].map(std::env::var_os);
+        let env =
+            || ["SWEEPERSIM_TELEMETRY_POWER", "SWEEPERSIM_UNICORN_WORKER"].map(std::env::var_os);
         let before = env();
         let both = std::sync::Barrier::new(2);
         let run = |power| {

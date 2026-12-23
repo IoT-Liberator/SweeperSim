@@ -12,7 +12,7 @@ robots/NAME/
 
 | Directory | ID | Built-in name | Model |
 | --- | ---: | --- | --- |
-| `s50` | 1 | `roborock_s50` | Roborock S50 |
+| `sweepersim-bench` | 1 | `roborock_s50` | Roborock S50 |
 | `s6-pure` | 2 | `roborock_s6_pure` | Roborock S6 Pure |
 | `mjstg1` | 4 | `xiaomi_mijia_g1_mjstg1` | Xiaomi Mijia G1 (MJSTG1) |
 
@@ -20,43 +20,20 @@ The directory name is only a path. `--robot`, the C interfaces, recordings and t
 
 The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations.
 
+## The list
+
+[`registry.tsv`](registry.tsv) names the built-in robots, one line each: the ID, the directory, the short name, the title and the title in the Mac app, separated by tabs. The first line is the default robot. The engine, the MCP server, the GTK4 and WinUI 3 apps, the Mac app, the mesh checks and the packages all take the list from there. The model name, the number of side brushes and the presence of a LiDAR turret are read from the robot's description.
+
 ## Adding a robot
 
-The robot lists are repeated in several places. To add one, go through all of them. `NAME` is the directory, `name` the SDF model name.
-
-The directory:
+`NAME` is the directory, `name` the SDF model name.
 
 1. `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf` already loads it, without any code change. See `crates/sim-core/src/robot/mod.rs` for what is read.
+2. One line in `registry.tsv`, with an ID that was never used (1, 2, 3 and 4 are taken). The robot is now built in: `--robot name`, the MCP server and its resources, the recorded model number.
+3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler then names the three places that need the case: `install` in `MechanicsModel.swift`, the station in `MechanicsStage.swift` and the brush colour in `S50Underside.swift`.
+4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `tools/check/test_mechanics_scene.py`.
 
-Engine (`crates/sim-core/src`), to make it built in:
-
-2. `robot/selection.rs`: the `BUILT_INS` table and its length, the `RULE` text, and in the tests `MODELS`, `BUILT_INS.len()` and the expected error message.
-3. `crates/sweepersim-sil/src/sil_contract.rs`: a new number in `model_id`. Never reuse one. Record it in the comment of `observe/physics_history.rs` and in `docs/firmware-interface.md`.
-4. `abi/view/mod.rs`: the `brush` table, its index and the `matches!(model, 1 | 2 | 4)` guard beside it.
-5. `abi/view/rig.rs`: the accepted ID range and the lamp that model 4 does not have.
-6. `bin/sweepersim/mcp/adapter.rs`: `MODELS`. `bin/sweepersim/mcp/library.rs`: a `resource!` entry in `RESOURCES`. `bin/sweepersim/main.rs`: the help text.
-7. Tests that embed every description: `MODELS` in `physics/dynamics/tests.rs` and `sensors/imu/tests.rs`, the lists in `physics/tests/default_scene.rs` and `host/tests.rs`.
-
-Mac app (`gui/SwiftUI`):
-
-8. `mechanics/MechanicsModel.swift`: the case, its directory in `file`, the SDF name in `MechanicsRig` and the `install` switch.
-9. A new `mechanics/NAMEModel.swift` with the robot's shape and its station.
-10. `mechanics/MechanicsStage.swift`: the station switch and the framing. `mechanics/MechanicsScreen.swift`: the title and the brush labels.
-11. `scene/IdealScan.swift`: the name in `modelURL`. `scene/BrushLayer.swift`: the number of side brushes.
-
-GTK4 and WinUI 3:
-
-12. `gui/shared/src/assets.rs`: `NAMES`, `FILES` (indexed by ID), the accepted IDs in `Model::read` and the side-brush element name. `model.rs`: camera framing. `scene_check.rs`: texture sizes.
-13. `gui/GTK4/src/main.rs`: the model choice (and the row limit in `probe.rs`). `gui/GTK4/src/render.rs` and `gui/WinUI3/src/stage.rs`, `panels.rs`: the ID range. `gui/WinUI3/src/shell.xaml`: the combo box item, and the probe in `main.rs`.
-
-Meshes, checks and packages:
-
-14. `tools/build/export-mechanics.sh`: the new Swift file. Then export, as described below.
-15. `tools/test-desktop.sh`: the new Swift file. `tools/check/MechanicsChecks.swift`: the robot's figures. `tools/check/test_mechanics_scene.py`: `MODELS`.
-16. `tools/package/stage-linux.sh` and `tools/package/installer/Stage-Rust.ps1` and `Build-Msi.ps1`: their robot lists. `tools/build-desktop.sh` takes every `robots/*/*.sdf` by itself.
-17. `README.md`: the robot table. `docs/mcp.md` and `docs/firmware-interface.md`: the built-in names. This table.
-
-The Mac run window simulates only the S50 (`RobotProfile` in `gui/SwiftUI/session/LinuxPanel.swift`); a second simulated robot there is more than an entry in a list.
+What stays specific, and only needs work if the new robot should have it: the sizes and figures the checks expect (`tools/check/MechanicsChecks.swift`, the texture sizes in `tools/check/test_mechanics_scene.py` and `gui/shared/src/scene_check.rs`), the robot table in `README.md`, the built-in names in `docs/mcp.md` and `docs/firmware-interface.md`, and the table above. The Mac run window simulates only the S50 (`RobotProfile` in `gui/SwiftUI/session/LinuxPanel.swift`); a second simulated robot there is more than a list entry.
 
 ## Meshes, version 1
 
@@ -111,4 +88,4 @@ Use right-handed coordinates in millimetres, with +X forward, +Y left and +Z up.
 | Scanner, Beam | Rotate around +Z at Scanner. Show Beam only in the live spinning state |
 | Dock | Independent station frame, apply only the renderer's station placement |
 
-The robot body rolls around X, then pitches around Y, then takes its display position. Multiply travel in metres by 1000 once. Brush angles are motor-on seconds times RPM times π/30 radians, using the respective SDF speeds. SideB exists only for model 4, whose SideA is on the left. Cap, Scanner and Beam exist only for models 1–3. Dock geometry already includes the local centring of the Mac stage, including the S50's 13 mm offset. Apply the display yaw and paired layout once.
+The robot body rolls around X, then pitches around Y, then takes its display position. Multiply travel in metres by 1000 once. Brush angles are motor-on seconds times RPM times π/30 radians, using the respective SDF speeds. SideB exists only for a robot with two side brushes (model 4), whose SideA is on the left. Cap, Scanner and Beam exist only for models 1–3. Dock geometry already includes the local centring of the Mac stage, including the S50's 13 mm offset. Apply the display yaw and paired layout once.

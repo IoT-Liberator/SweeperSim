@@ -5,7 +5,7 @@
 //! handed to Unicorn with `uc_mem_map_ptr`, so the host reads it with no copy.
 
 use cpu_backend::{CpuBackend, Limit};
-use r16_soc::arisc::LOW_SIZE;
+use allwinner_r16::arisc::LOW_SIZE;
 use sim_ipc_proto::shm::Mapping;
 use std::ffi::{c_char, c_int, c_void, CStr};
 #[cfg(unix)]
@@ -57,8 +57,8 @@ type InstallTimer = unsafe extern "C" fn(
 /// Frequency of the board's counter.
 const COUNTER_HZ: u32 = 24_000_000;
 
-/// Shared with `tools/r16/timer.rs`, which keeps the layout of the first four
-/// fields, and with `tools/r16/arm_dispatch.c`, which uses all of them.
+/// Shared with `tools/allwinner-r16/timer.rs`, which keeps the layout of the first four
+/// fields, and with `tools/allwinner-r16/arm_dispatch.c`, which uses all of them.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct TimerState {

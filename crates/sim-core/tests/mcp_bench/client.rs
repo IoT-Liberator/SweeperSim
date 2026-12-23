@@ -65,7 +65,7 @@ impl Client {
         let mut proc = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
             .args(["mcp", "--robot", "roborock_s50"])
             .args(args)
-            .env_remove("S50_MAP_DUMP")
+            .env_remove("SWEEPERSIM_MAP_DUMP")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -81,7 +81,7 @@ impl Client {
             seq: 0,
             received: Vec::new(),
             sent: Vec::new(),
-            forbidden: vec![home, "sweepersim-mcp-".into(), "S50_".into()],
+            forbidden: vec![home, "sweepersim-mcp-".into(), "SWEEPERSIM_FIRMWARE".into(), "SWEEPERSIM_UNICORN".into()],
         };
         let init = client.rpc(
             "initialize",

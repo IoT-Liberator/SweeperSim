@@ -178,7 +178,7 @@ final class NativeRuntime: @unchecked Sendable {
 
       static func image(_ handle: UnsafeMutableRawPointer) -> Self? {
         var info = Dl_info()
-        guard let symbol = dlsym(handle, "s50_native_soft_preview_v1"),
+        guard let symbol = dlsym(handle, "sweepersim_native_soft_preview_v1"),
           dladdr(symbol, &info) != 0, let path = info.dli_fname else { return nil }
         return Self(path)
       }
@@ -208,8 +208,8 @@ final class NativeRuntime: @unchecked Sendable {
   /// No session or worker. The same Rust loader reports XML errors in the
   /// scene picker and in the simulation. A soft scene needs both symbols.
   private static func preview(in handle: UnsafeMutableRawPointer, file: URL) throws -> [Float] {
-    guard let address = dlsym(handle, "s50_native_soft_preview_v1"),
-      dlsym(handle, "s50_native_soft_v1") != nil
+    guard let address = dlsym(handle, "sweepersim_native_soft_preview_v1"),
+      dlsym(handle, "sweepersim_native_soft_v1") != nil
     else { throw RuntimeError(message: "\(file.path): the runtime cannot display soft bodies.") }
     let call = unsafeBitCast(address, to: Preview.self)
     let collected = Collected()
@@ -237,7 +237,7 @@ final class NativeRuntime: @unchecked Sendable {
   }
 
   /// The `lidar …` command the engine builds for a scene file, with the
-  /// geometry the file names (`s50_native_scene_command_v1` in the runtime
+  /// geometry the file names (`sweepersim_native_scene_command_v1` in the runtime
   /// library). The app never composes the command itself; for a start pose of
   /// its own it replaces the pose words, see `placing(_:at:)`.
   static func sceneCommand(library: URL, scene: URL) throws -> String {
@@ -247,9 +247,9 @@ final class NativeRuntime: @unchecked Sendable {
     }
     defer { dlclose(handle) }
     _ = dlerror()
-    guard let address = dlsym(handle, "s50_native_scene_command_v1") else {
+    guard let address = dlsym(handle, "sweepersim_native_scene_command_v1") else {
       throw RuntimeError(
-        message: "The native library cannot read scene files (no s50_native_scene_command_v1); rebuild it.")
+        message: "The native library cannot read scene files (no sweepersim_native_scene_command_v1); rebuild it.")
     }
     let build = unsafeBitCast(address, to: SceneCommand.self)
     let collected = Collected()
@@ -276,7 +276,7 @@ final class NativeRuntime: @unchecked Sendable {
     return words.joined(separator: " ")
   }
 
-  /// Pass the app bundle's `Frameworks/libs50_runtime.dylib`.
+  /// Pass the app bundle's `Frameworks/libsweepersim_engine.dylib`.
   static func open(library: URL) throws -> NativeRuntime {
     guard library.isFileURL else {
       throw RuntimeError(message: "The native library path is invalid.")
@@ -296,12 +296,12 @@ final class NativeRuntime: @unchecked Sendable {
     }
 
     do {
-      let create = try symbol("s50_native_create_v1", as: Create.self)
-      let send = try symbol("s50_native_send_v1", as: Send.self)
-      let board = try symbol("s50_native_run_oem_v1", as: RunBoard.self)
-      let plugins = try symbol("s50_native_run_sil_v1", as: RunPlugins.self)
-      let bench = try symbol("s50_native_run_bench_v1", as: RunBench.self)
-      let free = try symbol("s50_native_free_v1", as: Free.self)
+      let create = try symbol("sweepersim_native_create_v1", as: Create.self)
+      let send = try symbol("sweepersim_native_send_v1", as: Send.self)
+      let board = try symbol("sweepersim_native_run_oem_v1", as: RunBoard.self)
+      let plugins = try symbol("sweepersim_native_run_sil_v1", as: RunPlugins.self)
+      let bench = try symbol("sweepersim_native_run_bench_v1", as: RunBench.self)
+      let free = try symbol("sweepersim_native_free_v1", as: Free.self)
       guard let context = create() else {
         throw RuntimeError(message: "The native instance cannot be created.")
       }
@@ -321,19 +321,19 @@ final class NativeRuntime: @unchecked Sendable {
     dlclose(library)
   }
 
-  /// The reader of the engine's true-state snapshot (`s50_native_truth_v1`),
+  /// The reader of the engine's true-state snapshot (`sweepersim_native_truth_v1`),
   /// which describes the newest simulation in this library. nil when the
   /// library predates it; the scene then uses the POSE samples.
   func truthReader() -> TruthReader? {
     _ = dlerror()
-    guard let address = dlsym(library, "s50_native_truth_v1") else { return nil }
+    guard let address = dlsym(library, "sweepersim_native_truth_v1") else { return nil }
     return TruthReader(keepAlive: self, call: unsafeBitCast(address, to: TruthReader.Call.self))
   }
 
   /// Optional on older libraries. Capture the previous run before start().
   func robotLiveReader() -> RobotLiveReader? {
     _ = dlerror()
-    guard let address = dlsym(library, "s50_native_robot_live_v1") else { return nil }
+    guard let address = dlsym(library, "sweepersim_native_robot_live_v1") else { return nil }
     return RobotLiveReader(keepAlive: self, call: unsafeBitCast(address, to: RobotLiveReader.Call.self))
   }
 
@@ -341,17 +341,17 @@ final class NativeRuntime: @unchecked Sendable {
   /// belongs to the preceding run. Older libraries offer neither view.
   func physicsReader(bench: Bool = false) -> PhysicsReader? {
     _ = dlerror()
-    guard let address = dlsym(library, "s50_native_physics_v1") else { return nil }
-    let soft = dlsym(library, "s50_native_soft_v1").map { unsafeBitCast($0, to: PhysicsReader.SoftCall.self) }
+    guard let address = dlsym(library, "sweepersim_native_physics_v1") else { return nil }
+    let soft = dlsym(library, "sweepersim_native_soft_v1").map { unsafeBitCast($0, to: PhysicsReader.SoftCall.self) }
     return PhysicsReader(
       keepAlive: self, call: unsafeBitCast(address, to: PhysicsReader.Call.self), bench: bench, soft: soft)
   }
 
   /// Older runtimes continue with just the text archive. A recorder borrows
   /// this descriptor for the call, then owns its duplicate until shutdown.
-  var canRecordTelemetry: Bool { dlsym(library, "s50_native_record_v1") != nil }
+  var canRecordTelemetry: Bool { dlsym(library, "sweepersim_native_record_v1") != nil }
   func recordTelemetry(descriptor: Int32) throws {
-    guard let address = dlsym(library, "s50_native_record_v1") else { throw CocoaError(.executableLink) }
+    guard let address = dlsym(library, "sweepersim_native_record_v1") else { throw CocoaError(.executableLink) }
     let record = unsafeBitCast(address, to: Record.self)
     lock.lock()
     defer { lock.unlock() }
@@ -396,9 +396,9 @@ final class NativeRuntime: @unchecked Sendable {
       onExit(status)
     }
     switch job {
-    case .board: thread.name = "s50-r16"
-    case .plugins: thread.name = "s50-sil"
-    case .bench: thread.name = "s50-bench"
+    case .board: thread.name = "sweepersim-allwinner-r16"
+    case .plugins: thread.name = "sweepersim-sil"
+    case .bench: thread.name = "sweepersim-bench"
     }
     thread.qualityOfService = .userInitiated
     // The guest kernel and the MCU boot run deep in generated code.
@@ -421,7 +421,7 @@ final class NativeRuntime: @unchecked Sendable {
       switch job {
       case .board(let board):
         if let robot = board.robot {
-          guard let address = dlsym(library, "s50_native_board_robot_v1") else {
+          guard let address = dlsym(library, "sweepersim_native_board_robot_v1") else {
             output.deliver(Data("R16_NATIVE_ERROR This runtime lacks board model selection.\n".utf8))
             return Int32(-1)
           }
@@ -433,7 +433,7 @@ final class NativeRuntime: @unchecked Sendable {
           }
         }
         if board.mapSaving {
-          guard let address = dlsym(library, "s50_native_board_map_saving_v1") else {
+          guard let address = dlsym(library, "sweepersim_native_board_map_saving_v1") else {
             output.deliver(Data("R16_NATIVE_ERROR This runtime lacks the Map saving setting.\n".utf8))
             return Int32(-1)
           }
@@ -442,7 +442,7 @@ final class NativeRuntime: @unchecked Sendable {
         }
         for (role, slot) in [(UInt32(1), board.mcu), (UInt32(2), board.ap)] {
           guard let slot else { continue }
-          guard let address = dlsym(library, "s50_native_processor_v1") else {
+          guard let address = dlsym(library, "sweepersim_native_processor_v1") else {
             output.deliver(Data("R16_NATIVE_ERROR This runtime lacks per-processor selection.\n".utf8))
             return Int32(-1)
           }
@@ -467,7 +467,7 @@ final class NativeRuntime: @unchecked Sendable {
         }
       case .plugins(let mcu, let navigation, let sceneCommand, let seconds, let robot):
         if let robot {
-          guard let address = dlsym(library, "s50_native_sil_robot_v1") else { return Int32(-1) }
+          guard let address = dlsym(library, "sweepersim_native_sil_robot_v1") else { return Int32(-1) }
           let select = unsafeBitCast(address, to: SelectRobot.self)
           let rc = robot.withCString { select(context, $0) }
           guard rc == 0 else { return rc }

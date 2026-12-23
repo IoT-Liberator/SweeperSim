@@ -157,7 +157,7 @@ impl View {
         if self.last_time.is_some_and(|last| last >= t) {
             return;
         }
-        if !matches!(model, 1 | 2 | 4) || !self.active[i] {
+        if sweepersim_robots::by_id(model).is_none() || !self.active[i] {
             self.last_time = None;
             return;
         }
@@ -235,15 +235,12 @@ struct Brush {
     rpm: f64,
 }
 fn brush(model: u32) -> &'static Brush {
-    static DATA: [std::sync::OnceLock<Brush>; 3] = [const { std::sync::OnceLock::new() }; 3];
-    const XML: [&str; 3] = [
-        include_str!("../../../../../robots/s50/robot.sdf"),
-        include_str!("../../../../../robots/s6-pure/robot.sdf"),
-        include_str!("../../../../../robots/mjstg1/robot.sdf"),
-    ];
-    let i = if model == 4 { 2 } else { model as usize - 1 };
+    use sweepersim_robots::ROBOTS;
+    static DATA: [std::sync::OnceLock<Brush>; ROBOTS.len()] = [const { std::sync::OnceLock::new() }; ROBOTS.len()];
+    let i = ROBOTS.iter().position(|r| r.id == model).expect("a built-in robot");
+    let twin = ROBOTS[i].side_brushes == 2;
     DATA[i].get_or_init(|| {
-        let d = roxmltree::Document::parse(XML[i]).unwrap();
+        let d = roxmltree::Document::parse(ROBOTS[i].sdf).unwrap();
         let get = |group: &str, name: &str, i: usize| -> f64 {
             d.descendants()
                 .find(|n| n.tag_name().name() == group)
@@ -260,7 +257,7 @@ fn brush(model: u32) -> &'static Brush {
                 .unwrap()
         };
         let main = "main_brush";
-        let side = if model == 4 {
+        let side = if twin {
             "side_brushes"
         } else {
             "side_brush"
@@ -270,12 +267,12 @@ fn brush(model: u32) -> &'static Brush {
             x: get(main, "position", 0),
             y: get(main, "position", 1),
             half: get(main, "width", 0) / 2.,
-            hub: hub(if model == 4 {
+            hub: hub(if twin {
                 "left_position"
             } else {
                 "position"
             }),
-            other: (model == 4).then(|| hub("right_position")),
+            other: twin.then(|| hub("right_position")),
             radius: get(side, "sweep_radius", 0),
             rpm: get(side, "rpm_normal", 0),
         }
@@ -283,14 +280,14 @@ fn brush(model: u32) -> &'static Brush {
 }
 
 #[no_mangle]
-pub extern "C" fn s50_native_view_create_v1() -> *mut View {
+pub extern "C" fn sweepersim_native_view_create_v1() -> *mut View {
     Box::into_raw(Box::default())
 }
 
 /// # Safety
 /// Pass null or one live, exclusively owned handle returned by create, exactly once.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_free_v1(v: *mut View) {
+pub unsafe extern "C" fn sweepersim_native_view_free_v1(v: *mut View) {
     if !v.is_null() {
         unsafe { drop(Box::from_raw(v)) }
     }
@@ -312,13 +309,13 @@ macro_rules! api {
         }
     }
 }
-api!(s50_native_view_reset_v1(v){let revision=v.revision.wrapping_add(1);*v=View{revision,..Default::default()};0});
-api!(s50_native_view_cleaning_v1(v,active:u32){
+api!(sweepersim_native_view_reset_v1(v){let revision=v.revision.wrapping_add(1);*v=View{revision,..Default::default()};0});
+api!(sweepersim_native_view_cleaning_v1(v,active:u32){
     if active>1{return -1}
     v.request_cleaning(active!=0);
     0
 });
-api!(s50_native_view_clean_command_v1(v,command:u32){
+api!(sweepersim_native_view_clean_command_v1(v,command:u32){
     match command {
         0 => (),
         1 => v.request_cleaning(!v.clean),
@@ -328,8 +325,8 @@ api!(s50_native_view_clean_command_v1(v,command:u32){
     }
     i32::from(v.clean)
 });
-api!(s50_native_view_clear_coverage_v1(v){v.clear_coverage();0});
-api!(s50_native_view_push_v1(v,rows:*const PhysicsV1,count:u32,dropped:u64){
+api!(sweepersim_native_view_clear_coverage_v1(v){v.clear_coverage();0});
+api!(sweepersim_native_view_push_v1(v,rows:*const PhysicsV1,count:u32,dropped:u64){
     if count==0{return 0}
     if rows.is_null() || count as usize>LIMIT{return -1}
     let rows=unsafe{std::slice::from_raw_parts(rows,count as usize)};
@@ -338,7 +335,7 @@ api!(s50_native_view_push_v1(v,rows:*const PhysicsV1,count:u32,dropped:u64){
     v.dropped=v.dropped.saturating_add(dropped);
     0
 });
-api!(s50_native_view_history_v1(v,start:u64,end:u64,out:*mut PhysicsV1,capacity:u32){
+api!(sweepersim_native_view_history_v1(v,start:u64,end:u64,out:*mut PhysicsV1,capacity:u32){
     if out.is_null() || capacity==0 || unsafe{(*out).size}!=SIZE || start>end{return -1}
     let lo=v.rows.partition_point(|p|p.ticks<start);
     let hi=v.rows.partition_point(|p|p.ticks<=end);
@@ -349,14 +346,14 @@ api!(s50_native_view_history_v1(v,start:u64,end:u64,out:*mut PhysicsV1,capacity:
     }
     n as i32
 });
-api!(s50_native_view_cursor_v1(v,tick:u64,out:*mut PhysicsV1){
+api!(sweepersim_native_view_cursor_v1(v,tick:u64,out:*mut PhysicsV1){
     if out.is_null() || unsafe{(*out).size}!=SIZE{return -1}
     if v.rows.is_empty(){return 0}
     let n=v.rows.partition_point(|p|p.ticks<=tick);
     unsafe{out.write(v.rows[n.saturating_sub(1)])}
     1
 });
-api!(s50_native_view_stats_v1(v,out:*mut Stats){
+api!(sweepersim_native_view_stats_v1(v,out:*mut Stats){
     let size=size_of::<Stats>() as u32;
     if out.is_null() || unsafe{(*out).size}!=size{return -1}
     let last=v.rows.back().copied().unwrap_or_default();
@@ -366,23 +363,23 @@ api!(s50_native_view_stats_v1(v,out:*mut Stats){
     unsafe{out.write(data)}
     0
 });
-api!(s50_native_view_observe_v1(v,t:f64,x:f64,y:f64,yaw:f64){
+api!(sweepersim_native_view_observe_v1(v,t:f64,x:f64,y:f64,yaw:f64){
     if ![t,x,y,yaw].iter().all(|n|n.is_finite()){return -1}
     v.map.remember(t,x,y);
     v.observe(t,x,y,yaw,[0.;3]);
     0
 });
-api!(s50_native_view_map_line_v1(v,data:*const u8,len:u32){
+api!(sweepersim_native_view_map_line_v1(v,data:*const u8,len:u32){
     if data.is_null() || len>4*1024*1024{return -1}
     let Ok(line)=std::str::from_utf8(unsafe{std::slice::from_raw_parts(data,len as usize)}) else{return -1};
     if v.map.parse(line).is_some(){0}else{-1}
 });
-api!(s50_native_view_map_v1(v,out:*mut MapInfo){
+api!(sweepersim_native_view_map_v1(v,out:*mut MapInfo){
     if out.is_null() || unsafe{(*out).size}!=size_of::<MapInfo>() as u32{return -1}
     unsafe{out.write(v.map.info())}
     0
 });
-api!(s50_native_view_cells_v1(v,out:*mut u8,cap:u32){
+api!(sweepersim_native_view_cells_v1(v,out:*mut u8,cap:u32){
     let cells=&v.map.cells;
     if out.is_null()||cells.len()>cap as usize{return -1}
     unsafe{std::ptr::copy_nonoverlapping(cells.as_ptr(),out,cells.len())}
@@ -390,7 +387,7 @@ api!(s50_native_view_cells_v1(v,out:*mut u8,cap:u32){
 });
 // The room plane: `out` says its box; the cells and the labels are copied
 // only if their capacity holds them all (`w * h` cells, `count` labels).
-api!(s50_native_view_map_rooms_v1(v,out:*mut RoomsInfo,cells:*mut u8,cap:u32,labels:*mut RoomLabel,label_cap:u32){
+api!(sweepersim_native_view_map_rooms_v1(v,out:*mut RoomsInfo,cells:*mut u8,cap:u32,labels:*mut RoomLabel,label_cap:u32){
     if out.is_null() || unsafe{(*out).size}!=size_of::<RoomsInfo>() as u32{return -1}
     unsafe{out.write(v.map.rooms())}
     let (rooms,found)=(&v.map.room_cells,&v.map.labels);
@@ -398,7 +395,7 @@ api!(s50_native_view_map_rooms_v1(v,out:*mut RoomsInfo,cells:*mut u8,cap:u32,lab
     if !labels.is_null() && found.len()<=label_cap as usize {unsafe{std::ptr::copy_nonoverlapping(found.as_ptr(),labels,found.len())}}
     0
 });
-api!(s50_native_view_route_v1(v,out:*mut f32,cap:u32){
+api!(sweepersim_native_view_route_v1(v,out:*mut f32,cap:u32){
     let route=&v.map.route;
     if out.is_null()||route.len()>cap as usize{return -1}
     unsafe{std::ptr::copy_nonoverlapping(route.as_ptr().cast::<f32>(),out,route.len()*2)}
@@ -423,30 +420,30 @@ fn marks(v: &View, tick: u64, side: u32, out: *mut Sweep, cap: u32) -> i32 {
     }
     (end - start) as i32
 }
-api!(s50_native_view_coverage_v1(v,out:*mut Sweep,cap:u32){marks(v,u64::MAX,0,out,cap)});
-api!(s50_native_view_coverage_at_v1(v,tick:u64,side:u32,out:*mut Sweep,cap:u32){marks(v,tick,side,out,cap)});
-api!(s50_native_view_brush_time_v1(v,tick:u64,out:*mut f64){
+api!(sweepersim_native_view_coverage_v1(v,out:*mut Sweep,cap:u32){marks(v,u64::MAX,0,out,cap)});
+api!(sweepersim_native_view_coverage_at_v1(v,tick:u64,side:u32,out:*mut Sweep,cap:u32){marks(v,tick,side,out,cap)});
+api!(sweepersim_native_view_brush_time_v1(v,tick:u64,out:*mut f64){
     if out.is_null(){return -1}
     if v.rows.is_empty(){return 0}
     let n=v.rows.partition_point(|p|p.ticks<=tick);
     unsafe{out.write(v.times[n.saturating_sub(1)])}
     1
 });
-api!(s50_native_view_telemetry_v1(v,data:*const u8,len:u32){
+api!(sweepersim_native_view_telemetry_v1(v,data:*const u8,len:u32){
     if data.is_null()||len>4*1024*1024{return -1}
     if v.stream.feed(unsafe{std::slice::from_raw_parts(data,len as usize)}).is_some(){0}else{-1}
 });
-api!(s50_native_view_electrical_v1(v,out:*mut Electrical){
+api!(sweepersim_native_view_electrical_v1(v,out:*mut Electrical){
     if out.is_null()||unsafe{(*out).size}!=size_of::<Electrical>() as u32{return -1}
     unsafe{out.write(v.stream.latest())}
     0
 });
-api!(s50_native_view_observe_3d_v1(v,t:f64,x:f64,y:f64,yaw:f64,z:f64,roll:f64,pitch:f64){
+api!(sweepersim_native_view_observe_3d_v1(v,t:f64,x:f64,y:f64,yaw:f64,z:f64,roll:f64,pitch:f64){
     if ![t,x,y,yaw,z,roll,pitch].iter().all(|n|n.is_finite()){return -1}
     v.observe(t,x,y,yaw,[z,roll,pitch]);
     0
 });
-api!(s50_native_view_sweeps_v1(v,tick:u64,side:u32,offset:u64,out:*mut Sweep3,cap:u32,info:*mut Range){
+api!(sweepersim_native_view_sweeps_v1(v,tick:u64,side:u32,offset:u64,out:*mut Sweep3,cap:u32,info:*mut Range){
     if side>1||info.is_null()||unsafe{(*info).size}!=size_of::<Range>() as u32||
         (cap!=0&&(out.is_null()||unsafe{(*out).size}!=size_of::<Sweep3>() as u32)){return -1}
     let end=if side==1&&v.sweeps.back().is_some_and(|p|p.2.is_none()){0}
@@ -460,12 +457,12 @@ api!(s50_native_view_sweeps_v1(v,tick:u64,side:u32,offset:u64,out:*mut Sweep3,ca
     }
     n as i32
 });
-api!(s50_native_view_observe_map_v1(v,ap_seconds:f64,x:f64,y:f64,yaw:f64){
+api!(sweepersim_native_view_observe_map_v1(v,ap_seconds:f64,x:f64,y:f64,yaw:f64){
     if ![ap_seconds,x,y,yaw].iter().all(|n|n.is_finite()){return -1}
     v.map.remember(ap_seconds,x,y);
     0
 });
-api!(s50_native_view_clock_line_v1(v,data:*const u8,len:u32){
+api!(sweepersim_native_view_clock_line_v1(v,data:*const u8,len:u32){
     if data.is_null() || len>4*1024*1024{return -1}
     let Ok(line)=std::str::from_utf8(unsafe{std::slice::from_raw_parts(data,len as usize)}) else{return -1};
     if v.clock.consume(line,&mut v.map).is_some(){0}else{-1}

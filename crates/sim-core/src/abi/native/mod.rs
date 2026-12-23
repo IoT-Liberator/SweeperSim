@@ -8,7 +8,7 @@
 //!
 //! Status: 0 = success, 1 = invalid input or runtime error, 2 = busy/full
 //! (retry send without discarding the command), 3 = closed, -1 = panic.
-use crate::{bench::line_protocol, r16, sil, Options, FLASH_SIZE};
+use crate::{allwinner_r16, bench::line_protocol, sil, Options, FLASH_SIZE};
 use std::{
     collections::VecDeque,
     ffi::{c_char, c_int, c_void, CStr},

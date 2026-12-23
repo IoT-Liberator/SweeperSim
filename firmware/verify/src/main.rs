@@ -147,21 +147,21 @@ unsafe extern "C" fn collect(user: Ctx, data: *const u8, n: usize) {
 }
 
 fn run(dir: &Path, name: &str, robot: &str, barrier: Option<&Barrier>) -> String {
-    let lib = Library::open(&library(dir, "s50_runtime"));
-    let create = symbol!(lib, c"s50_native_create_v1", extern "C" fn() -> Ctx);
+    let lib = Library::open(&library(dir, "sweepersim_engine"));
+    let create = symbol!(lib, c"sweepersim_native_create_v1", extern "C" fn() -> Ctx);
     let choose = symbol!(
         lib,
-        c"s50_native_sil_robot_v1",
+        c"sweepersim_native_sil_robot_v1",
         unsafe extern "C" fn(Ctx, *const c_char) -> i32
     );
     let send = symbol!(
         lib,
-        c"s50_native_send_v1",
+        c"sweepersim_native_send_v1",
         unsafe extern "C" fn(Ctx, *const u8, usize) -> i32
     );
     let go = symbol!(
         lib,
-        c"s50_native_run_sil_v1",
+        c"sweepersim_native_run_sil_v1",
         unsafe extern "C" fn(
             Ctx,
             *const c_char,
@@ -172,7 +172,7 @@ fn run(dir: &Path, name: &str, robot: &str, barrier: Option<&Barrier>) -> String
             Ctx,
         ) -> i32
     );
-    let free = symbol!(lib, c"s50_native_free_v1", unsafe extern "C" fn(Ctx));
+    let free = symbol!(lib, c"sweepersim_native_free_v1", unsafe extern "C" fn(Ctx));
     let ctx = create();
     assert!(!ctx.is_null());
     let model = CString::new(robot).unwrap();

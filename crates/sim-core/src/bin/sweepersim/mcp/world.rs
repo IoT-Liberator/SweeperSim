@@ -623,7 +623,7 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
     if !out.files.is_empty() {
         let file = |name: &str| out.files.iter().find(|f| f.0 == name).map(|f| f.1.as_str());
         let grid = std::str::from_utf8(&out.grid).expect("ascii");
-        s50_runtime::host::check_scene_geometry(
+        sweepersim_engine::host::check_scene_geometry(
             (plan.width, plan.height, plan.cell, grid),
             start,
             file("scene.mesh"),
@@ -802,7 +802,7 @@ pub fn describe(plan: Plan, grid: &[u8], start: [f64; 3], dock: Option<[f64; 3]>
                 vec![bounds]
             } else {
                 // Other outlines, to the grid's cells.
-                let region = s50_outline(&outline);
+                let region = inside_outline(&outline);
                 let inside = (0..plan.width * plan.height).map(|i| region(plan.centre(i))).collect();
                 let edge = |i: usize| mm(i as f64 * plan.cell);
                 cover(plan, inside).into_iter().map(|[i0, j0, i1, j1]| [edge(i0), edge(j0), edge(i1 + 1), edge(j1 + 1)]).collect()
@@ -881,7 +881,7 @@ pub fn describe(plan: Plan, grid: &[u8], start: [f64; 3], dock: Option<[f64; 3]>
 }
 
 /// Whether a point lies inside a polygon.
-fn s50_outline(outline: &[[f64; 2]]) -> impl Fn([f64; 2]) -> bool + '_ {
+fn inside_outline(outline: &[[f64; 2]]) -> impl Fn([f64; 2]) -> bool + '_ {
     move |p| {
         let n = outline.len();
         (0..n).fold(false, |inside, i| {

@@ -115,7 +115,7 @@ import SceneKit
   }
 
   func collect(_ layer: BrushLayer, through frame: PhysicsV1) {
-    for side in 0..<(frame.model == 4 ? 2 : 1) {
+    for side in 0..<(MechanicsModel(rawValue: frame.model)?.record.sideBrushes ?? 1) {
       var range = NativeView.SweepRange()
       while true {
         let n = view.readSweeps(through: frame.ticks, side: side, after: offset[side],

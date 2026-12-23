@@ -14,7 +14,10 @@ fn main() -> ExitCode {
     let run = match args.first().map(String::as_str) {
         Some("boot") => boot(&args[1..]),
         Some("--shm") => serve(args),
-        _ => Err("usage: virt-worker boot --kernel Image [--init FILE] | virt-worker --shm NAME ...".into()),
+        _ => Err(
+            "usage: virt-worker boot --kernel Image [--init FILE] | virt-worker --shm NAME ..."
+                .into(),
+        ),
     };
     match run {
         Ok(()) => ExitCode::SUCCESS,
@@ -96,9 +99,14 @@ fn boot(args: &[String]) -> Result<(), String> {
         }
         let stop = machine.run_for(slice)?;
         let bytes: Vec<u8> = machine.uart.tx.drain(..).map(|(_, b)| b).collect();
-        out.write_all(&bytes).and_then(|()| out.flush()).map_err(|e| e.to_string())?;
+        out.write_all(&bytes)
+            .and_then(|()| out.flush())
+            .map_err(|e| e.to_string())?;
         if matches!(stop, Stop::PowerOff | Stop::Reset) || machine.now() >= end {
-            eprintln!("virt-worker: {stop:?} at {:.3} s of guest time", machine.now() as f64 / machine.hz() as f64);
+            eprintln!(
+                "virt-worker: {stop:?} at {:.3} s of guest time",
+                machine.now() as f64 / machine.hz() as f64
+            );
             return Ok(());
         }
         // An idle guest's time jumps: keep it at most real time here, where
@@ -123,5 +131,9 @@ fn serve(args: Vec<String>) -> Result<(), String> {
 )))]
 fn boot(_: &[String]) -> Result<(), String> {
     use cpu_backend::{select, Choice, Guest};
-    Err(select(Choice::Virtualize, Guest::Aarch64, virt_worker::host()).err().unwrap_or_default())
+    Err(
+        select(Choice::Virtualize, Guest::Aarch64, virt_worker::host())
+            .err()
+            .unwrap_or_default(),
+    )
 }

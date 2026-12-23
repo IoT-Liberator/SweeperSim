@@ -19,7 +19,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from s50map import GRID, CELL_MM, FREE, WALL, scene
+from map_log import GRID, CELL_MM, FREE, WALL, scene
 from slam_series import analyze, register
 
 HZ = 24_000_000

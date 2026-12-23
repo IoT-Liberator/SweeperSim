@@ -46,13 +46,7 @@ private enum L {
 }
 
 private extension MechanicsModel {
-  var title: String {
-    switch self {
-    case .s50: Strings.robotName
-    case .s6Pure: String(localized: "Roborock S6 Pure")
-    case .mjstg1: String(localized: "Xiaomi Mijia G1 (MJSTG1)")
-    }
-  }
+  var title: String { String(localized: String.LocalizationValue(record.title)) }
 }
 
 struct MechanicsScreen: View {
@@ -158,7 +152,7 @@ struct MechanicsScreen: View {
           }
           if brushPreview, let rig, !camera.label {
             brushControl(L.main, $spinning.main, rig.mainRPM)
-            brushControl(model == .mjstg1 ? L.sides : L.side, $spinning.side, rig.sideRPM)
+            brushControl(model?.record.sideBrushes == 2 ? L.sides : L.side, $spinning.side, rig.sideRPM)
             Toggle(L.slow, isOn: $slow).toggleStyle(ChipToggleStyle(symbol: "tortoise"))
           } else if subject != .dock, run.running, !run.paused, let sample,
             run.brushes.moving(at: sample) {

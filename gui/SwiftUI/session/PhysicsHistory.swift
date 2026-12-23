@@ -2,7 +2,7 @@
 import Combine
 import Foundation
 
-/// The C layout of s50_native_physics_v1, sampled at the beginning of each
+/// The C layout of sweepersim_native_physics_v1, sampled at the beginning of each
 /// physics step. All left/right pairs follow the model's +Y / −Y convention.
 struct PhysicsV1: Sendable, Equatable {
   static let size: UInt32 = 232

@@ -4,8 +4,8 @@
 
 use super::options::{Origin, RunSpec};
 use super::{exit, Exit};
-use s50_runtime::host::{json, native_model, robot_model, select_robot, CreateOptions, EngineHost, HostSettings};
-use s50_runtime::session::*;
+use sweepersim_engine::host::{json, native_model, robot_model, select_robot, CreateOptions, EngineHost, HostSettings};
+use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
     fs::File,
@@ -176,12 +176,62 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
         Some(path) => Some(Box::new(create_file(path)?) as Box<dyn Write + Send>),
         None => None,
     };
+    let end = config.end;
+    let (host, session) = open_session(&spec, &config, legacy)?;
+    let info = session.info().map_err(admission)?;
+    let key = info.key;
+    let mut output = Output { out, cursor: None, written: 0, skipped: 0 };
+    let header = header_line(&config, &info, end);
+    output.line(&header)?;
+
+    let result = drive(&spec, session.as_ref(), key, end, &mut output);
+    // Whatever happened, publish what was recorded and close the session.
+    let drained = output.drain(session.as_ref(), key);
+    let final_info = session.info().ok();
+    let whole = session.metrics(key, MetricsQuery::Run).ok();
+    let last = session.metrics(key, MetricsQuery::Latest).ok();
+    let _ = host.destroy(key);
+    let (code, message, report) = match (result, drained) {
+        (Err(exit), _) | (Ok(_), Err(exit)) => (exit.code, exit.message, None),
+        (Ok(report), Ok(())) => classify(&report, end, output.skipped),
+    };
+    let wall = whole.as_ref().map_or(0.0, |m| m.wall_ns as f64 / 1e9);
+    let virtual_s = final_info.as_ref().map_or(0.0, |i| i.clock.committed.0 as f64 / 1e9);
+    let ratio = whole.as_ref().and_then(|m| m.real_time_ratio);
+    let summary = summary_line(&Ended {
+        key,
+        info: final_info.as_ref(),
+        report: report.as_ref(),
+        whole: whole.as_ref(),
+        last: last.as_ref(),
+        output: &output,
+        code,
+        message: &message,
+    });
+    let _ = output.line(&summary);
+    let _ = output.out.flush();
+    let rate = ratio.map_or("n/a".into(), |r| format!("{r:.2}x"));
+    eprintln!(
+        "sweepersim: {} session {}: {}; {virtual_s:.3} s virtual in {wall:.3} s wall ({rate}); {} events; exit {code}: {message}",
+        final_info.as_ref().map_or("?", |i| json::mode(i.mode)),
+        key.id.serial(),
+        report.as_ref().map_or_else(|| "no stop report".into(), stop_summary),
+        output.written,
+    );
+    Ok(Exit { code, message })
+}
+
+/// The engine host and its one session, as the run specification asks.
+fn open_session(
+    spec: &RunSpec,
+    config: &SessionConfig,
+    legacy: Option<Box<dyn Write + Send>>,
+) -> Result<(EngineHost, Arc<dyn Session>), Exit> {
     let host = EngineHost::new(HostSettings {
         unicorn_library: spec.unicorn_library.clone(),
         shim_dir: spec.shim_dir.clone(),
         unicorn_worker: spec.unicorn_worker.clone(),
     });
-    let end = config.end;
     let link = spec.link_config().map_err(config_error)?;
     let record = spec.recording().map_err(config_error)?;
     if let Some(dir) = &spec.storage {
@@ -199,10 +249,13 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
             storage: spec.storage.clone(),
         })
         .map_err(admission)?;
-    let info = session.info().map_err(admission)?;
+    Ok((host, session))
+}
+
+/// The first output record: what the session is.
+fn header_line(config: &SessionConfig, info: &SessionInfo, end: Option<VirtualTime>) -> String {
     let key = info.key;
-    let mut output = Output { out, cursor: None, written: 0, skipped: 0 };
-    let header = json::Object::new()
+    json::Object::new()
         .str("record", "session")
         .int("id", key.id.serial())
         .int("generation", key.generation.0)
@@ -214,49 +267,42 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
         .str("coupling", if config.coupling == Coupling::Serial { "serial" } else { "parallel" })
         .int("seed", config.seed)
         .raw("capabilities", &json::capabilities(&info.capabilities))
-        .finish();
-    output.line(&header)?;
+        .finish()
+}
 
-    let result = drive(&spec, session.as_ref(), key, end, &mut output);
-    // Whatever happened, publish what was recorded and close the session.
-    let drained = output.drain(session.as_ref(), key);
-    let final_info = session.info().ok();
-    let whole = session.metrics(key, MetricsQuery::Run).ok();
-    let last = session.metrics(key, MetricsQuery::Latest).ok();
-    let _ = host.destroy(key);
-    let (code, message, report) = match (result, drained) {
-        (Err(exit), _) | (Ok(_), Err(exit)) => (exit.code, exit.message, None),
-        (Ok(report), Ok(())) => classify(&report, end, output.skipped),
-    };
-    let wall = whole.as_ref().map_or(0.0, |m| m.wall_ns as f64 / 1e9);
-    let virtual_s = final_info.as_ref().map_or(0.0, |i| i.clock.committed.0 as f64 / 1e9);
-    let ratio = whole.as_ref().and_then(|m| m.real_time_ratio);
-    let summary = json::Object::new()
+/// What a finished run left for its last record.
+struct Ended<'a> {
+    key: SessionKey,
+    info: Option<&'a SessionInfo>,
+    report: Option<&'a StopReport>,
+    whole: Option<&'a MetricsInterval>,
+    last: Option<&'a MetricsInterval>,
+    output: &'a Output,
+    code: i32,
+    message: &'a str,
+}
+
+/// The last output record.
+fn summary_line(ended: &Ended) -> String {
+    let &Ended { key, info: final_info, report, whole, last, output, code, message } = ended;
+    let wall = whole.map_or(0.0, |m| m.wall_ns as f64 / 1e9);
+    let virtual_s = final_info.map_or(0.0, |i| i.clock.committed.0 as f64 / 1e9);
+    let ratio = whole.and_then(|m| m.real_time_ratio);
+    json::Object::new()
         .str("record", "summary")
         .int("id", key.id.serial())
-        .str("state", final_info.as_ref().map_or("unknown", |i| json::state(i.state)))
-        .opt("stop", report.as_ref().map(json::stop))
+        .str("state", final_info.map_or("unknown", |i| json::state(i.state)))
+        .opt("stop", report.map(json::stop))
         .num("virtual_s", virtual_s)
         .num("wall_s", wall)
         .opt("real_time_ratio", ratio.map(json::number))
-        .opt("run", whole.as_ref().map(json::metrics))
-        .opt("last_interval", last.as_ref().map(json::metrics))
+        .opt("run", whole.map(json::metrics))
+        .opt("last_interval", last.map(json::metrics))
         .int("events_written", output.written)
         .int("events_skipped", output.skipped)
         .int("exit_code", code)
-        .str("exit", &message)
-        .finish();
-    let _ = output.line(&summary);
-    let _ = output.out.flush();
-    let rate = ratio.map_or("n/a".into(), |r| format!("{r:.2}x"));
-    eprintln!(
-        "sweepersim: {} session {}: {}; {virtual_s:.3} s virtual in {wall:.3} s wall ({rate}); {} events; exit {code}: {message}",
-        final_info.as_ref().map_or("?", |i| json::mode(i.mode)),
-        key.id.serial(),
-        report.as_ref().map_or_else(|| "no stop report".into(), stop_summary),
-        output.written,
-    );
-    Ok(Exit { code, message })
+        .str("exit", message)
+        .finish()
 }
 
 fn classify(report: &StopReport, end: Option<VirtualTime>, skipped: u64) -> (i32, String, Option<StopReport>) {
@@ -381,6 +427,6 @@ mod tests {
     #[test]
     fn the_usage_states_the_rule_of_the_option() {
         let words = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(words(crate::USAGE).contains(&words(s50_runtime::host::ROBOT_RULE)));
+        assert!(words(crate::USAGE).contains(&words(sweepersim_engine::host::ROBOT_RULE)));
     }
 }

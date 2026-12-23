@@ -54,7 +54,7 @@ fn built_in_ids_are_the_sdf_model_names_in_any_spelling() {
 
 #[test]
 fn all_embedded_models_parse_through_the_resolver() {
-    assert_eq!(BUILT_INS.len(), 3);
+    assert_eq!(BUILT_INS.len(), sweepersim_robots::ROBOTS.len());
     for (id, _) in BUILT_INS {
         assert_eq!(resolve(&args(&["s50", "--robot", id]), None).unwrap().id(), id);
     }
@@ -91,8 +91,11 @@ fn unknown_values_name_both_readings() {
     let e = resolve_value("nonsense").unwrap_err();
     assert_eq!(
         e,
-        "robot model nonsense: not a built-in model (roborock_s50, roborock_s6_pure, \
-         xiaomi_mijia_g1_mjstg1) and not an existing file"
+        concat!(
+            "robot model nonsense: not a built-in model (",
+            sweepersim_robots::id_list!(),
+            ") and not an existing file"
+        )
     );
     assert!(resolve_value("no/such/file.sdf").unwrap_err().contains("not an existing file"));
 }
@@ -133,7 +136,8 @@ fn the_help_rule_names_every_built_in() {
 
 #[test]
 fn builtin_model_ids_list_the_built_ins_default_first() {
-    assert_eq!(builtin_model_ids(), ["roborock_s50", "roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"]);
+    assert!(builtin_model_ids().starts_with(&["roborock_s50", "roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"]));
+    assert_eq!(builtin_model_ids().len(), sweepersim_robots::ROBOTS.len());
     for id in builtin_model_ids() {
         assert_eq!(resolve_value(id).unwrap().id(), *id);
     }

@@ -3,6 +3,7 @@ use super::*;
 
 // Keep selectors on the same GTK surface as the 3D viewport. No transient
 // grab can be stranded when WSLg restores focus to a GLArea.
+#[derive(Clone)]
 pub struct Choice {
     pub button: gtk::ToggleButton,
     pub panel: gtk::Box,
@@ -240,39 +241,8 @@ fn choose(
         dlg.open(Some(win), gio::Cancellable::NONE, done)
     }
 }
-fn settings(st: &Shared, win: &adw::ApplicationWindow) {
-    let dialog = adw::Dialog::builder()
-        .title("Session settings")
-        .content_height(650)
-        .content_width(660)
-        .build();
-    let toolbar = adw::ToolbarView::new();
-    let bar = adw::HeaderBar::new();
-    toolbar.add_top_bar(&bar);
-    let form = bx(V, 10);
-    pad(&form, 18);
-    let mode = gtk::DropDown::from_strings(&[
-        "S50 · native MCU + navigation",
-        "STM32 + R16 board",
-        "STM32 bench",
-    ]);
-    let presets = bx(H, 8);
-    let preset = gtk::DropDown::from_strings(&["S50 · Default map", "Saved board paths"]);
-    preset.set_hexpand(true);
-    presets.append(&preset);
-    form.append(&label("Load a preset", "heading"));
-    form.append(&presets);
-    form.append(&label("Simulation mode", "heading"));
-    form.append(&mode);
-    let save_row = adw::ActionRow::builder()
-        .title("Board paths")
-        .subtitle("Save these inputs for this account")
-        .build();
-    let save_group = gtk::ListBox::new();
-    save_group.set_selection_mode(gtk::SelectionMode::None);
-    save_group.add_css_class("boxed-list");
-    save_group.append(&save_row);
-    let save_visible = save_group.clone();
+/// One row per path of a session, each with a file chooser.
+fn path_rows(win: &adw::ApplicationWindow, form: &gtk::Box) -> Vec<(gtk::ListBox, adw::EntryRow)> {
     let mut fields = Vec::new();
     for (i, key) in [
         "Scene JSON",
@@ -305,15 +275,19 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
         form.append(&list);
         fields.push((list, entry));
     }
-    let power = gtk::CheckButton::with_label("Record power and both compasses · TLM2");
-    form.append(&power);
-    form.append(&save_group);
-    let hint = label("New recordings never overwrite existing files.", "caption");
-    hint.set_wrap(true);
-    form.append(&hint);
-    let fields = Rc::new(fields);
+    fields
+}
+
+/// Shows the rows the selected mode uses.
+fn show_mode_rows(
+    mode: &gtk::DropDown,
+    fields: &Rc<Vec<(gtk::ListBox, adw::EntryRow)>>,
+    power: &gtk::CheckButton,
+    save_group: &gtk::ListBox,
+) {
     let visibility = fields.clone();
     let p = power.clone();
+    let save_visible = save_group.clone();
     let update = move |mode: &gtk::DropDown| {
         let m = mode.selected();
         for (i, (w, _)) in visibility.iter().enumerate() {
@@ -344,6 +318,109 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     };
     update(&mode);
     mode.connect_selected_notify(update);
+}
+
+/// The saved board paths: the row that says so, and the buttons that save and
+/// remove them.
+fn saved_paths(
+    win: &adw::ApplicationWindow,
+    save_row: &adw::ActionRow,
+    hint: &gtk::Label,
+    saved: &adw::ActionRow,
+    saved_group: &gtk::ListBox,
+    cfg: Rc<impl Fn() -> Result<Settings, String> + 'static>,
+) {
+    let note = hint.clone();
+    let present = saved_group.downgrade();
+    let save = button("Save paths", move || {
+        match cfg().and_then(|cfg| cfg.save(&profile())) {
+            Ok(()) => {
+                note.set_label("Board paths saved.");
+                if let Some(row) = present.upgrade() {
+                    row.set_visible(true)
+                }
+            }
+            Err(e) => note.set_label(&e),
+        }
+    });
+    save.set_valign(gtk::Align::Center);
+    save.remove_css_class("flat");
+    save_row.add_suffix(&save);
+    let note = hint.clone();
+    let present = saved_group.downgrade();
+    let window = win.downgrade();
+    let forget = button("Remove…", move || {
+        let Some(win) = window.upgrade() else { return };
+        let question = adw::AlertDialog::builder()
+            .heading("Remove saved board paths?")
+            .body("The board files will stay on disk.")
+            .build();
+        question.add_response("keep", "Keep preset");
+        question.add_response("remove", "Remove preset");
+        question.set_default_response(Some("keep"));
+        question.set_close_response("keep");
+        question.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+        let note = note.clone();
+        let present = present.clone();
+        question.connect_response(Some("remove"), move |_, _| {
+            match std::fs::remove_file(profile()) {
+                Ok(()) => {
+                    note.set_label("Saved paths removed.");
+                    if let Some(row) = present.upgrade() {
+                        row.set_visible(false)
+                    }
+                }
+                Err(e) => note.set_label(&e.to_string()),
+            }
+        });
+        question.present(Some(&win));
+    });
+    forget.set_valign(gtk::Align::Center);
+    forget.add_css_class("destructive-action");
+    saved.add_suffix(&forget);
+}
+
+fn settings(st: &Shared, win: &adw::ApplicationWindow) {
+    let dialog = adw::Dialog::builder()
+        .title("Session settings")
+        .content_height(650)
+        .content_width(660)
+        .build();
+    let toolbar = adw::ToolbarView::new();
+    let bar = adw::HeaderBar::new();
+    toolbar.add_top_bar(&bar);
+    let form = bx(V, 10);
+    pad(&form, 18);
+    let mode = gtk::DropDown::from_strings(&[
+        "S50 · native MCU + navigation",
+        "STM32 + R16 board",
+        "STM32 bench",
+    ]);
+    let presets = bx(H, 8);
+    let preset = gtk::DropDown::from_strings(&["S50 · Default map", "Saved board paths"]);
+    preset.set_hexpand(true);
+    presets.append(&preset);
+    form.append(&label("Load a preset", "heading"));
+    form.append(&presets);
+    form.append(&label("Simulation mode", "heading"));
+    form.append(&mode);
+    let save_row = adw::ActionRow::builder()
+        .title("Board paths")
+        .subtitle("Save these inputs for this account")
+        .build();
+    let save_group = gtk::ListBox::new();
+    save_group.set_selection_mode(gtk::SelectionMode::None);
+    save_group.add_css_class("boxed-list");
+    save_group.append(&save_row);
+    let fields = path_rows(win, &form);
+    let power = gtk::CheckButton::with_label("Record power and both compasses · TLM2");
+    form.append(&power);
+    form.append(&save_group);
+    let hint = label("New recordings never overwrite existing files.", "caption");
+    hint.set_wrap(true);
+    form.append(&hint);
+    let fields = Rc::new(fields);
+    show_mode_rows(&mode, &fields, &power, &save_group);
     let fill = {
         let f = fields.clone();
         let m = mode.clone();
@@ -432,55 +509,7 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     });
     load.remove_css_class("flat");
     presets.append(&load);
-    let cfg = get.clone();
-    let note = hint.clone();
-    let present = saved_group.downgrade();
-    let save = button("Save paths", move || {
-        match cfg().and_then(|cfg| cfg.save(&profile())) {
-            Ok(()) => {
-                note.set_label("Board paths saved.");
-                if let Some(row) = present.upgrade() {
-                    row.set_visible(true)
-                }
-            }
-            Err(e) => note.set_label(&e),
-        }
-    });
-    save.set_valign(gtk::Align::Center);
-    save.remove_css_class("flat");
-    save_row.add_suffix(&save);
-    let note = hint.clone();
-    let present = saved_group.downgrade();
-    let window = win.downgrade();
-    let forget = button("Remove…", move || {
-        let Some(win) = window.upgrade() else { return };
-        let question = adw::AlertDialog::builder()
-            .heading("Remove saved board paths?")
-            .body("The board files will stay on disk.")
-            .build();
-        question.add_response("keep", "Keep preset");
-        question.add_response("remove", "Remove preset");
-        question.set_default_response(Some("keep"));
-        question.set_close_response("keep");
-        question.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-        let note = note.clone();
-        let present = present.clone();
-        question.connect_response(Some("remove"), move |_, _| {
-            match std::fs::remove_file(profile()) {
-                Ok(()) => {
-                    note.set_label("Saved paths removed.");
-                    if let Some(row) = present.upgrade() {
-                        row.set_visible(false)
-                    }
-                }
-                Err(e) => note.set_label(&e.to_string()),
-            }
-        });
-        question.present(Some(&win));
-    });
-    forget.set_valign(gtk::Align::Center);
-    forget.add_css_class("destructive-action");
-    saved.add_suffix(&forget);
+    saved_paths(win, &save_row, &hint, &saved, &saved_group, get.clone());
     let close = dialog.downgrade();
     bar.pack_start(&button("Cancel", move || {
         if let Some(d) = close.upgrade() {
@@ -519,7 +548,23 @@ pub fn menu(
         .tooltip_text("Main menu · F10")
         .menu_model(&menu)
         .build();
-    let add = |name: &str, title: &str, key: &str, f: Box<dyn Fn()>| {
+    let actions = Actions { app, win, menu };
+    session_actions(&actions, st, pages, side);
+    export_actions(&actions, st);
+    app_actions(&actions, &main);
+    main
+}
+
+/// The window's actions, their shortcuts and their menu entries.
+struct Actions<'a> {
+    app: &'a adw::Application,
+    win: &'a adw::ApplicationWindow,
+    menu: gio::Menu,
+}
+
+impl Actions<'_> {
+    fn add(&self, name: &str, title: &str, key: &str, f: Box<dyn Fn()>) {
+        let Actions { app, win, menu } = self;
         let action = gio::SimpleAction::new(name, None);
         action.connect_activate(move |_, _| f());
         win.add_action(&action);
@@ -530,11 +575,21 @@ pub fn menu(
         if !title.is_empty() {
             menu.append(Some(title), Some(&id));
         }
-    };
+    }
+}
+
+/// Views, physical keys, the session and its run.
+fn session_actions(
+    actions: &Actions,
+    st: &Shared,
+    pages: &adw::ViewStack,
+    side: &adw::OverlaySplitView,
+) {
+    let win = actions.win;
     for (i, name) in ["sim", "focus", "mechanics"].iter().enumerate() {
         let p = pages.clone();
         let n = *name;
-        add(
+        actions.add(
             name,
             "",
             &format!("<Control>{}", i + 1),
@@ -543,7 +598,7 @@ pub fn menu(
     }
     for ch in ['A', 'B', 'C'] {
         let s = st.clone();
-        add(
+        actions.add(
             &format!("key-{ch}"),
             "",
             &format!("<Alt>{ch}"),
@@ -552,7 +607,7 @@ pub fn menu(
     }
     let s = st.clone();
     let w = win.downgrade();
-    add(
+    actions.add(
         "open",
         "Open scene…",
         "<Control>o",
@@ -570,7 +625,7 @@ pub fn menu(
     );
     let s = st.clone();
     let w = win.downgrade();
-    add(
+    actions.add(
         "settings",
         "Session settings…",
         "<Control>comma",
@@ -581,14 +636,14 @@ pub fn menu(
         }),
     );
     let b = side.clone();
-    add(
+    actions.add(
         "sidebar",
         "Show or hide robot",
         "<Control>i",
         Box::new(move || b.set_show_sidebar(!b.shows_sidebar())),
     );
     let inspector = inspector_action(st, win);
-    add(
+    actions.add(
         "inspect",
         "Robot inspector…",
         "<Control><Shift>i",
@@ -596,7 +651,7 @@ pub fn menu(
     );
     let s = st.clone();
     let w = win.downgrade();
-    add(
+    actions.add(
         "play",
         "",
         "space",
@@ -611,9 +666,9 @@ pub fn menu(
         }),
     );
     let s = st.clone();
-    add("step", "", "F8", Box::new(move || s.borrow_mut().advance()));
+    actions.add("step", "", "F8", Box::new(move || s.borrow_mut().advance()));
     let s = st.clone();
-    add(
+    actions.add(
         "restart",
         "",
         "<Control>r",
@@ -624,19 +679,24 @@ pub fn menu(
         }),
     );
     let s = st.clone();
-    add(
+    actions.add(
         "stop",
         "Stop session",
         "<Control>period",
         Box::new(move || s.borrow_mut().stop()),
     );
+}
+
+/// The CSV exports.
+fn export_actions(actions: &Actions, st: &Shared) {
+    let win = actions.win;
     for (name, title, rays) in [
         ("rays", "Export LiDAR CSV…", true),
         ("transfers", "Export transfers CSV…", false),
     ] {
         let state = st.clone();
         let w = win.downgrade();
-        add(
+        actions.add(
             name,
             title,
             "",
@@ -659,8 +719,13 @@ pub fn menu(
             }),
         );
     }
+}
+
+/// The recording viewer, appearance, about, quit, the menu and its shortcuts.
+fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
+    let win = actions.win;
     let w = win.downgrade();
-    add(
+    actions.add(
         "viewer",
         "Recording viewer…",
         "",
@@ -679,7 +744,7 @@ pub fn menu(
         ("light", "Light", adw::ColorScheme::ForceLight),
         ("dark", "Dark", adw::ColorScheme::ForceDark),
     ] {
-        add(
+        actions.add(
             name,
             title,
             "",
@@ -687,7 +752,7 @@ pub fn menu(
         );
     }
     let w = win.downgrade();
-    add(
+    actions.add(
         "about",
         "About SweeperSim",
         "",
@@ -703,7 +768,7 @@ pub fn menu(
         }),
     );
     let w = win.downgrade();
-    add(
+    actions.add(
         "quit",
         "Quit",
         "<Control>q",
@@ -713,33 +778,30 @@ pub fn menu(
             }
         }),
     );
-    {
-        let m = main.downgrade();
-        add(
-            "menu",
-            "",
-            "F10",
-            Box::new(move || {
-                if let Some(b) = m.upgrade() {
-                    b.popup()
-                }
-            }),
-        );
-        let w = win.downgrade();
-        add(
-            "shortcuts",
-            "Keyboard shortcuts",
-            "<Control>question",
-            Box::new(move || {
-                if let Some(w) = w.upgrade() {
-                    let dialog=adw::AlertDialog::builder().heading("Keyboard shortcuts").body("Space    Run or pause\nF8    Single step\nCtrl + R    Restart\nCtrl + .    Stop\nCtrl + 1 / 2 / 3    Switch view\nCtrl + I    Robot sidebar\nCtrl + Shift + I    Inspector\nAlt + A / B / C    Physical keys\nCtrl + O    Open scene\nCtrl + ,    Session settings\nF10    Main menu").build();
-                    dialog.add_response("ok", "Close");
-                    dialog.present(Some(&w))
-                }
-            }),
-        );
-        main
-    }
+    let m = main.downgrade();
+    actions.add(
+        "menu",
+        "",
+        "F10",
+        Box::new(move || {
+            if let Some(b) = m.upgrade() {
+                b.popup()
+            }
+        }),
+    );
+    let w = win.downgrade();
+    actions.add(
+        "shortcuts",
+        "Keyboard shortcuts",
+        "<Control>question",
+        Box::new(move || {
+            if let Some(w) = w.upgrade() {
+                let dialog=adw::AlertDialog::builder().heading("Keyboard shortcuts").body("Space    Run or pause\nF8    Single step\nCtrl + R    Restart\nCtrl + .    Stop\nCtrl + 1 / 2 / 3    Switch view\nCtrl + I    Robot sidebar\nCtrl + Shift + I    Inspector\nAlt + A / B / C    Physical keys\nCtrl + O    Open scene\nCtrl + ,    Session settings\nF10    Main menu").build();
+                dialog.add_response("ok", "Close");
+                dialog.present(Some(&w))
+            }
+        }),
+    );
 }
 pub fn scope_button(
     st: &Shared,

@@ -2,7 +2,7 @@
 import Combine
 import Foundation
 
-/// C layout of s50_native_robot_live_v1. One robot-run sample, independent
+/// C layout of sweepersim_native_robot_live_v1. One robot-run sample, independent
 /// of the bench, the pin trace and the rate at which stdout is collected.
 struct RobotLiveV1: Sendable, Equatable {
   static let size: UInt32 = 184
@@ -20,7 +20,7 @@ struct RobotLiveV1: Sendable, Equatable {
   var rays: UInt64 = 0  // bearings measured in this sweep, cleared on stop
 }
 
-/// C layout of S50ViewSignalsV1. The runtime projects a complete live
+/// C layout of SweeperSimViewSignalsV1. The runtime projects a complete live
 /// sample into this snapshot without reading or mutating the simulator.
 struct SignalInfo: Sendable {
   var abi: UInt32 = 0, size = UInt32(MemoryLayout<Self>.stride)

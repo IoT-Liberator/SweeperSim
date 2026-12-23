@@ -15,7 +15,7 @@
 - Drives a robot through a simulated house: physics, bumper, cliff sensors, wheel encoders, IMU and lidar come from the robot's model.
 - Runs open example firmware natively, with no emulator and no vendor image.
 - Includes [a complete demo firmware](examples/sweep/) that maps, cleans room by room, returns to its dock and charges, with its own test client.
-- Boots [a stock Linux kernel](examples/linux-r16/) on the emulated Allwinner R16.
+- Boots [a stock Linux kernel](examples/linux-allwinner-r16/) on the emulated Allwinner R16.
 - Gives firmware developers and agents a test bench over [MCP](docs/mcp.md) and [a software-in-the-loop interface](docs/firmware-interface.md).
 - Runs your own STM32F103 firmware on an emulated Cortex-M3, and with a prepared Linux directory the Allwinner R16 beside it.
 - Shows the MCU's UART, SPI and GPIO traffic, lets you press the robot's buttons, pause and step.
@@ -24,7 +24,7 @@
 ## What it does not do
 
 - It contains no vendor firmware and no tool to dump it from a robot.
-- It does not include the tool that prepares a vendor Linux system for emulation. Without your own prepared directory, the R16 is not emulated.
+- It does not include the tool that prepares a vendor Linux system for emulation. Without your own prepared directory, the Allwinner R16 is not emulated.
 - It does not connect to, flash or control a real robot.
 - It is not a calibrated model. Many physical values in `robots/` are estimates and are marked as such in the files.
 - It is not a sandbox for untrusted firmware or plugins. See [SECURITY.md](SECURITY.md).
@@ -70,10 +70,10 @@ Install the packages in the [GTK4 guide](docs/gtk.md), then run `bash tools/buil
 
 Dump images only from a device you own, and keep them outside the checkout. None are included, and none may be added.
 
-- **STM32F103 flash image of an S50.** In the macOS app, choose **Image and Firmware**, set **Execution** to **Custom**, keep the **Rust demo** for the R16 and choose your MCU firmware for the STM32F103. Without the window, `s50 --firmware FILE` runs it on the MCU bench (`cargo run --release -p sim-core --bin s50 -- --help`).
-- **Linux on the R16 too.** Set `S50_FIRMWARE` to your MCU image and `S50_LINUX_DIR` to a prepared directory that holds `Image`, `diag.Image`, `params`, `fex.bin`, `flat.cpio` and `app/start`, then build. The paths are recorded in your local app bundle. The tool that prepares this directory is not part of this release.
+- **STM32F103 flash image of an S50.** In the macOS app, choose **Image and Firmware**, set **Execution** to **Custom**, keep the **Rust demo** for the Allwinner R16 and choose your MCU firmware for the STM32F103. Without the window, `sweepersim-bench --firmware FILE` runs it on the MCU bench (`cargo run --release -p sim-core --bin sweepersim-bench -- --help`).
+- **Linux on the Allwinner R16 too.** Set `SWEEPERSIM_FIRMWARE` to your MCU image and `SWEEPERSIM_LINUX_DIR` to a prepared directory that holds `Image`, `diag.Image`, `params`, `fex.bin`, `flat.cpio` and `app/start`, then build. The paths are recorded in your local app bundle. The tool that prepares this directory is not part of this release.
 - **Your own controller.** A native library that implements the [firmware interface](docs/firmware-interface.md) replaces the demo. Start from [`examples/sweep`](examples/sweep/) or the minimal [`examples/v2-firmware`](examples/v2-firmware/).
-- **Your own Linux.** [`examples/linux-r16`](examples/linux-r16/) builds a mainline kernel and a one-program user space for the emulated R16. SweeperSim ships neither.
+- **Your own Linux.** [`examples/linux-allwinner-r16`](examples/linux-allwinner-r16/) builds a mainline kernel and a one-program user space for the emulated Allwinner R16. SweeperSim ships neither.
 
 ## Supported robots
 
@@ -97,8 +97,8 @@ The interface is specified in [`docs/ui-spec/`](docs/ui-spec/README.md).
 | --- | --- |
 | Application, engine, example firmware, models and scenes | Apache-2.0 ([LICENSE](LICENSE)) |
 | `crates/cortexsim-core` (MCU emulator, derived from work by `danish9661`) | MIT |
-| `crates/sim-ipc-proto`, `crates/r16-soc` | MIT OR Apache-2.0 |
-| Unicorn 2.1.4, `unicorn-worker` and its shims in `tools/r16` | GPL-2.0-only |
+| `crates/sim-ipc-proto`, `crates/allwinner-r16` | MIT OR Apache-2.0 |
+| Unicorn 2.1.4, `unicorn-worker` and its shims in `tools/allwinner-r16` | GPL-2.0-only |
 
 The GPL code runs only in the separate worker process, which the application talks to over shared memory and pipes. See [NOTICE](NOTICE) and [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 

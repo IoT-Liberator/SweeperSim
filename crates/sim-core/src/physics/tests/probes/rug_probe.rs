@@ -3,10 +3,10 @@
 // robot at a rigid rug's edge on synthetic mesh floors, the bench's PI on
 // each rim speed separately, no firmware; the rug of the floor's friction
 // or of its own (a floor region, `Dynamics::set_floor_regions`). Ignored
-// test `rug_probe` writes to `S50_RUG_PROBE`: `robot-summary.csv` and
+// test `rug_probe` writes to `SWEEPERSIM_RUG_PROBE`: `robot-summary.csv` and
 // `robot/*.csv` (100 Hz: pose, attitude, IMU at its place, the feature
 // contacts of each part).
-// `S50_RUG_ONLY` runs the cases whose label contains one of its
+// `SWEEPERSIM_RUG_ONLY` runs the cases whose label contains one of its
 // comma-separated parts.
 use super::*;
 use crate::physics::dynamics::rug_rig::{prism, rug_profile};
@@ -334,12 +334,12 @@ fn rug_cases() -> Vec<RugCase> {
 }
 
 #[test]
-#[ignore = "rug experiment: writes the cases to the directory named by S50_RUG_PROBE"]
+#[ignore = "rug experiment: writes the cases to the directory named by SWEEPERSIM_RUG_PROBE"]
 fn rug_probe() {
-    let dir = std::path::PathBuf::from(std::env::var_os("S50_RUG_PROBE").expect("S50_RUG_PROBE"));
+    let dir = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_RUG_PROBE").expect("SWEEPERSIM_RUG_PROBE"));
     std::fs::create_dir_all(dir.join("robot")).unwrap();
-    let threads: usize = std::env::var("S50_STEP_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
-    let only: Option<Vec<String>> = std::env::var("S50_RUG_ONLY").ok().map(|s| s.split(',').map(String::from).collect());
+    let threads: usize = std::env::var("SWEEPERSIM_STEP_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
+    let only: Option<Vec<String>> = std::env::var("SWEEPERSIM_RUG_ONLY").ok().map(|s| s.split(',').map(String::from).collect());
     let cases: Vec<RugCase> = rug_cases()
         .into_iter()
         .filter(|c| only.as_ref().is_none_or(|parts| parts.iter().any(|p| c.label.contains(p.as_str()))))

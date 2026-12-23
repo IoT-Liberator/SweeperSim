@@ -19,8 +19,8 @@ typedef struct {
     uint32_t bumper[2],wheel[2];  /* closed switches, wheel 0 still 1 forward 2 reverse */
     uint32_t ir,masks[3],sectors[3][4]; /* L/T/R, each inner L/R then outer L/R */
     uint32_t seated,pilot,rated,charging; /* each 0 unknown, 1 no, 2 yes */
-} S50ViewSignalsV1;
-int32_t s50_native_view_signals_v1(const void *robotLiveV1,S50ViewSignalsV1 *out);
+} SweeperSimViewSignalsV1;
+int32_t sweepersim_native_view_signals_v1(const void *robotLiveV1,SweeperSimViewSignalsV1 *out);
 
 /* New live flags use only spare bits. If bit 13 is clear all four dock
    observations are unknown. Otherwise bit 14 = both pad contacts,
@@ -34,7 +34,7 @@ int32_t s50_native_view_signals_v1(const void *robotLiveV1,S50ViewSignalsV1 *out
    code. For SIL pass the corresponding code after a successful enqueue.
    Returns 0 or 1 for the request state, negative error. This state is an
    estimate for rendering, never an assertion that the motor is energized. */
-int32_t s50_native_view_clean_command_v1(void *view,uint32_t command);
+int32_t sweepersim_native_view_clean_command_v1(void *view,uint32_t command);
 
 #ifdef __cplusplus
 }

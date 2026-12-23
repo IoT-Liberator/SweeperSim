@@ -485,11 +485,11 @@ fn a_session_for_another_model_is_refused_naming_both() {
     assert_eq!(robot_model().id, "roborock_s50");
 }
 
-/// The model of a process started with `S50_ROBOT`: this test re-runs
+/// The model of a process started with `SWEEPERSIM_ROBOT`: this test re-runs
 /// itself as a child with the variable set (the variable is read once).
 #[test]
 fn the_environment_selects_the_process_model() {
-    if let Ok(expect) = std::env::var("S50_ROBOT_PROBE") {
+    if let Ok(expect) = std::env::var("SWEEPERSIM_ROBOT_PROBE") {
         let (id, sdf) = expect.split_once('|').unwrap();
         let model = robot_model();
         assert_eq!((model.id.as_str(), model.sdf.to_str().unwrap()), (id, sdf));
@@ -502,8 +502,8 @@ fn the_environment_selects_the_process_model() {
     ] {
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "host::tests::the_environment_selects_the_process_model", "--test-threads=1"])
-            .env("S50_ROBOT", value)
-            .env("S50_ROBOT_PROBE", &expect)
+            .env("SWEEPERSIM_ROBOT", value)
+            .env("SWEEPERSIM_ROBOT_PROBE", &expect)
             .output()
             .unwrap();
         assert!(out.status.success(), "{value}: {}", String::from_utf8_lossy(&out.stdout));

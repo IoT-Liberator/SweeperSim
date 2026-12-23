@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compare physical changes against raw MCU wire traffic, without Linux.
 python3 tools/diag/check-contact.py [ENGINE] [--scene FILE] [--out DIR]: the scene
-defaults to $S50_V6_SCENE and must carry the wall and stairs probe poses and
+defaults to $SWEEPERSIM_V6_SCENE and must carry the wall and stairs probe poses and
 the step edge; the impact CSVs go to DIR, by default target/checks next to
 tools/. The scene runs as the engine reads it, its mesh included: the
 checks are of physical outcomes (the bumper at the wall, the stop before the
@@ -15,13 +15,13 @@ src = Path(__file__).resolve().parent
 decoder = runpy.run_path(str(src / "check-motion.py"))["UART2"]
 geometry = runpy.run_path(str(src / "scene_geometry.py"))["words"]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("engine", nargs="?", default="target/release/s50")
-parser.add_argument("--scene", type=Path, default=os.environ.get("S50_V6_SCENE"))
+parser.add_argument("engine", nargs="?", default="target/release/sweepersim-bench")
+parser.add_argument("--scene", type=Path, default=os.environ.get("SWEEPERSIM_V6_SCENE"))
 parser.add_argument("--out", type=Path, default=src.parents[1] / "target/checks")
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 if args.scene is None:
-    parser.error("give --scene or set S50_V6_SCENE")
+    parser.error("give --scene or set SWEEPERSIM_V6_SCENE")
 scene = json.loads(args.scene.read_text())
 engine = args.engine
 

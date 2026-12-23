@@ -3,7 +3,7 @@
 //! the MCU's reports), with the true pose beside it for evaluation. The
 //! format is documented in `docs/internal/slam-record-format.md`.
 //!
-//! [`Recorder`] is fed by the board loop (`r16/board_loop.rs`) and only formats and
+//! [`Recorder`] is fed by the board loop (`allwinner_r16/board_loop.rs`) and only formats and
 //! writes; it never feeds anything back into the run. [`read`] parses a
 //! recording into typed records.
 
@@ -114,7 +114,7 @@ impl Dataset {
     }
 }
 
-// ── Packet codec (the wire layout of `r16::encode_lds`) ──────────
+// ── Packet codec (the wire layout of `allwinner_r16::encode_lds`) ──────────
 
 /// Decode a 22-byte packet's fields. Does not check the checksum.
 pub fn decode_packet(raw: &[u8; PACKET], tick: u64, sim: [i64; 4]) -> Result<LdsPacket, String> {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Firmware in the loop for the wall-follow distance sensor, without Linux.
-Source ./env.sh first (S50_FIRMWARE), then run
+Source ./env.sh first (SWEEPERSIM_FIRMWARE), then run
 python3 tools/diag/check-wall.py [--engine PATH] [--out DIR].
 
 The robot stands or drives beside the south wall of a small room, wall on its
@@ -160,10 +160,10 @@ def report(name, rows, kinds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--engine", type=Path, default=src.parents[1] / "target/release/s50")
+    parser.add_argument("--engine", type=Path, default=src.parents[1] / "target/release/sweepersim-bench")
     parser.add_argument("--out", type=Path, help="write the reports of each case to CSV files here")
     args = parser.parse_args()
-    require(os.getenv("S50_FIRMWARE"), "source ./env.sh or set S50_FIRMWARE first")
+    require(os.getenv("SWEEPERSIM_FIRMWARE"), "source ./env.sh or set SWEEPERSIM_FIRMWARE first")
     cases = [
         # name, gap mm, yaw, speed, seconds, wall present
         ("beside-5mm", 0.005, 0.0, 0.10, 3.0, True),

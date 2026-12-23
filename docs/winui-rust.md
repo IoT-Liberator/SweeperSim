@@ -32,7 +32,7 @@ single Cargo job. Keep a second toolchain or emulator idle on small hosts.
 
 `-UiOnly` reuses a matching runtime, example firmware and worker in
 `target/release`, and the private worker libraries
-in `.work/r16/win-x64`. Rebuild them after changing the ABI. Source-tree runs
+in `.work/allwinner-r16/win-x64`. Rebuild them after changing the ABI. Source-tree runs
 use `target/winui/SweeperSim.exe`. The MSI is staged separately under
 `target/dist/rust` and includes the public example, canonical scene assets,
 the SDK runtime, worker libraries and notices. Local paths, profiles, test

@@ -1,8 +1,8 @@
-# Booting your own Linux on the emulated R16
+# Booting your own Linux on the emulated Allwinner R16
 
 What a `linux_boot` artifact must contain and what the kernel may rely on.
 A working system with its build scripts is in
-[`examples/linux-r16`](../examples/linux-r16/README.md): Linux 6.18.70 from
+[`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md): Linux 6.18.70 from
 kernel.org, unpatched, with our device tree and a static Rust program as
 PID 1.
 
@@ -89,7 +89,7 @@ kernel elsewhere runs but its idle time is executed, which is slow.
 | PWM0 | `0x01c21400` | Duty of the turntable motor: it turns above 25 %, about 300 rpm at 70 % |
 | CCU | `0x01c20000` | PLLs report lock at once; no clock tree |
 | TWI1 | `0x01c2b000`, SPI 7 | Controller with the two magnetometers, which stay unpowered unless the AR100 mailbox protocol switches their supply on |
-| AR100 mailbox | `0x01c17000`, SPI 49 | The vendor's power-controller protocol only (see `crates/r16-soc/src/arisc.rs`) |
+| AR100 mailbox | `0x01c17000`, SPI 49 | The vendor's power-controller protocol only (see `crates/allwinner-r16/src/arisc.rs`) |
 
 There is **no** storage, network, USB, watchdog, RTC, DMA, display or random
 number device, and no power-off: from the kernel's source,
@@ -116,6 +116,6 @@ Without a device tree the runner keeps the model the vendor kernel needs:
 ## Trying it
 
 Start the server with `--workspace`, `--allow-code`, `--unicorn-library` and
-`--shim-dir`, then follow [`examples/linux-r16`](../examples/linux-r16/README.md#running-it).
+`--shim-dir`, then follow [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md#running-it).
 Console output arrives only once UART0 transmits. If nothing appears, add
 `earlycon=uart8250,mmio32,0x01c28000 keep_bootcon` to the tree's `bootargs`.

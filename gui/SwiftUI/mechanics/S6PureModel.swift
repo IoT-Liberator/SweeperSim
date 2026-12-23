@@ -43,7 +43,7 @@ import simd
       blue: CGFloat(rgb & 255) / 255, alpha: 1)
     m.specular.contents = NSColor(white: sheen, alpha: 1)
     m.shininess = 0.46
-    if reflection > 0 { S50Finish.softboxes(m, amount: reflection) }
+    if reflection > 0 { StudioFinish.softboxes(m, amount: reflection) }
     return m
   }
 

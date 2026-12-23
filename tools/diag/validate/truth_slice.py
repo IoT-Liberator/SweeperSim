@@ -229,14 +229,14 @@ def scene_truth(sc, scene_path, cache_dir=None, model=ROBOT_MODEL, band=BAND):
     """The truth grid of a scene: the slice when it names a mesh, else its own grid.
 
     Returns {'kind', 'grid' (string, '#' occupied), 'info' (what to print)}.
-    cache_dir (or $S50_TRUTH_CACHE) keeps a slice between runs, keyed by the
+    cache_dir (or $SWEEPERSIM_TRUTH_CACHE) keeps a slice between runs, keyed by the
     mesh bytes, the robot model's scanner height and the band.
     """
     if not sc.get('mesh'):
         return {'kind': 'scene grid', 'grid': sc['grid'], 'info': {'truth': 'scene grid (no mesh)'}}
     mesh_path = (Path(scene_path).resolve().parent / sc['mesh']).resolve()
     z_scan = scanner_z(model)
-    cache_dir = cache_dir or os.environ.get('S50_TRUTH_CACHE')
+    cache_dir = cache_dir or os.environ.get('SWEEPERSIM_TRUTH_CACHE')
     key = hashlib.sha256(mesh_path.read_bytes() + repr((z_scan, band, STEEP, sc['width'], sc['height'], sc['cell'])).encode()).hexdigest()[:24]
     cache = Path(cache_dir)/f'truth-slice-{key}.json' if cache_dir else None
     if cache and cache.exists():

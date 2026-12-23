@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 tools/diag/check-threads.py
-Launches target/release/s50 --live as a child process, sends drive/step
+Launches target/release/sweepersim-bench --live as a child process, sends drive/step
 commands, then uses read-only libproc proc_pidinfo to verify that both
-s50-stm32 and s50-physics named threads exist and have consumed OS CPU time.
+sweepersim-stm32 and sweepersim-physics named threads exist and have consumed OS CPU time.
 
 Requirements:
-  - Both s50-stm32 AND s50-physics named threads must exist.
+  - Both sweepersim-stm32 AND sweepersim-physics named threads must exist.
   - After a 'drive' command followed by >5 s virtual time (step 432000000 =
     6 s @ 72 MHz), both threads must show a positive CPU-time delta (actual
     motion work was done by both threads).
-  - s50-physics quiescent (zero delta) is a FAIL — it must have done real work
+  - sweepersim-physics quiescent (zero delta) is a FAIL — it must have done real work
     during the 6 s motion step.
 
 No debugging tools, no raw memory, no network, no other processes touched.
@@ -100,7 +100,7 @@ def main():
 
     libproc = load_libproc()
 
-    exe = os.path.join("target", "release", "s50")
+    exe = os.path.join("target", "release", "sweepersim-bench")
     if not os.path.exists(exe):
         eprint("missing executable:", exe)
         return 1
@@ -115,7 +115,7 @@ def main():
     )
 
     try:
-        # Send 'drive 200 200' to engage wheel motors — this causes s50-physics
+        # Send 'drive 200 200' to engage wheel motors — this causes sweepersim-physics
         # to actively simulate robot motion during subsequent step commands.
         send_line(proc, "drive 200 200")
         resp = read_json_line(proc)
@@ -138,7 +138,7 @@ def main():
                 found[info["name"]] = tid
                 start_cpu[tid] = (info["user"], info["system"])
 
-        required = {"s50-stm32", "s50-physics"}
+        required = {"sweepersim-stm32", "sweepersim-physics"}
         missing  = required - set(found.keys())
         if missing:
             eprint("named threads not found:", missing)
@@ -146,7 +146,7 @@ def main():
             return 1
 
         # --- advance 6 s of virtual time (432 000 000 ticks @ 72 MHz) ---
-        # 6 s > 5 s minimum; with drive 200 200 active, s50-physics must work.
+        # 6 s > 5 s minimum; with drive 200 200 active, sweepersim-physics must work.
         send_line(proc, "step 432000000")
         resp = read_json_line(proc)
         if not isinstance(resp, dict) or resp.get("error") is not None:
@@ -179,19 +179,19 @@ def main():
             delta = (info["user"] - u0) + (info["system"] - s0)
             deltas[name] = delta
 
-        stm32_delta   = deltas.get("s50-stm32", 0)
-        physics_delta = deltas.get("s50-physics", 0)
+        stm32_delta   = deltas.get("sweepersim-stm32", 0)
+        physics_delta = deltas.get("sweepersim-physics", 0)
 
         # Both threads must show positive CPU-time delta across the 6 s motion step.
-        # s50-stm32: drives virtual MCU ticks.
-        # s50-physics: must actively simulate robot dynamics with drive 200 200 set.
+        # sweepersim-stm32: drives virtual MCU ticks.
+        # sweepersim-physics: must actively simulate robot dynamics with drive 200 200 set.
         if stm32_delta <= 0:
-            eprint("FAIL: s50-stm32 shows no CPU progress during 6s motion step")
+            eprint("FAIL: sweepersim-stm32 shows no CPU progress during 6s motion step")
             eprint("deltas:", deltas)
             return 1
 
         if physics_delta <= 0:
-            eprint("FAIL: s50-physics shows no CPU progress during 6s motion step "
+            eprint("FAIL: sweepersim-physics shows no CPU progress during 6s motion step "
                    "(thread quiescent — physics simulation did not run)")
             eprint("deltas:", deltas)
             return 1
@@ -209,8 +209,8 @@ def main():
         print("pass")
         print("ticks:", last_ticks)
         print("threads:", ",".join(sorted(required)))
-        print("s50-stm32 step_cpu_delta_ns:", stm32_delta)
-        print("s50-physics step_cpu_delta_ns:", physics_delta)
+        print("sweepersim-stm32 step_cpu_delta_ns:", stm32_delta)
+        print("sweepersim-physics step_cpu_delta_ns:", physics_delta)
         return 0
 
     finally:

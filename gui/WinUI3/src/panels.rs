@@ -154,8 +154,13 @@ impl Screen {
                 "RobotTitle",
                 &format!(
                     "{}  ·  {}",
-                    sweepersim_desktop::model::NAMES
-                        [(self.sim.view.motion.model.clamp(1, 4) - 1) as usize],
+                    sweepersim_desktop::model::title(
+                        self.sim
+                            .view
+                            .motion
+                            .model
+                            .clamp(1, sweepersim_desktop::model::MAX_ID)
+                    ),
                     self.sim.phase()
                 ),
             )?;
@@ -220,8 +225,13 @@ impl Screen {
         let bench = self.sim.config.bench();
         self.show("Bench", bench && running)?;
         self.show("RobotKeys", !bench)?;
-        let model = self.sim.view.motion.model.clamp(1, 4) as usize;
-        let name = sweepersim_desktop::model::NAMES[model - 1];
+        let model = self
+            .sim
+            .view
+            .motion
+            .model
+            .clamp(1, sweepersim_desktop::model::MAX_ID);
+        let name = sweepersim_desktop::model::title(model);
         get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
         for (name, enabled) in [
             ("Step", !board && running),

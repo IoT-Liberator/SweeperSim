@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Mechanical probes of scenes with geometry, a child module of `physics::tests`.
-// Ignored: they read local files. `S50_PROBE` names a directory holding a
+// Ignored: they read local files. `SWEEPERSIM_PROBE` names a directory holding a
 // `ground-probe` file:
 //
 //     routes ROUTES
@@ -24,9 +24,9 @@ use super::*;
 
 #[cfg(target_os = "macos")]
 #[test]
-#[ignore = "reads the local probe directory named by S50_PROBE"]
+#[ignore = "reads the local probe directory named by SWEEPERSIM_PROBE"]
 fn mesh_probe() {
-    let dir = std::path::PathBuf::from(std::env::var_os("S50_PROBE").expect("S50_PROBE"));
+    let dir = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_PROBE").expect("SWEEPERSIM_PROBE"));
     let manifest = std::fs::read_to_string(dir.join("ground-probe")).expect("ground-probe");
     let mut routes = None;
     let mut scenes = Vec::new();

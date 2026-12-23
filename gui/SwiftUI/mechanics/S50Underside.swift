@@ -199,10 +199,10 @@ import simd
   }
 
   // The repository has no label artwork. A user can show their own plate:
-  // `S50_LABEL_SVG` or the `LabelSVG` user default names the SVG file.
+  // `SWEEPERSIM_LABEL_SVG` or the `LabelSVG` user default names the SVG file.
   static let plateCentre = SIMD3<Float>(-0.0845, 0, 0.0145)
   static let artwork: NSImage? = {
-    guard let file = ProcessInfo.processInfo.environment["S50_LABEL_SVG"]
+    guard let file = ProcessInfo.processInfo.environment["SWEEPERSIM_LABEL_SVG"]
       ?? UserDefaults.standard.string(forKey: "LabelSVG"), !file.isEmpty
     else { return nil }
     let source = URL(fileURLWithPath: file)

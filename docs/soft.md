@@ -213,8 +213,8 @@ The app reads the rest shape before a run. On attachment it reuses that
 preview if the XML and runtime files still have the same identities and
 modification times. Otherwise the session's runtime reloads the preview.
 The app then uses the latest live copy.
-The versioned functions `s50_native_soft_preview_v1` and
-`s50_native_soft_v1` return ten Float32 values per triangle, kind (1 sack,
+The versioned functions `sweepersim_native_soft_preview_v1` and
+`sweepersim_native_soft_v1` return ten Float32 values per triangle, kind (1 sack,
 2 upholstery) followed by three XYZ points in map metres. Supply an
 aligned Float32 buffer. A negative result invalidates the entire copy.
 −2 means insufficient space or a capacity above 32,768 triangles.

@@ -14,7 +14,7 @@ fn run(locked: bool, target: f32) {
         imu: true,
         trace: false,
         trace_duty: false,
-        image: std::env::var_os("S50_FIRMWARE").unwrap().into(),
+        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
         // Include the complete cumulative protection window for a
         // physical jam. The disconnected control only needs the short window.
@@ -127,13 +127,13 @@ fn run(locked: bool, target: f32) {
 }
 
 #[test]
-#[ignore = "requires S50_FIRMWARE"]
+#[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_blocked_wheel() {
     run(true, 0.2);
 }
 
 #[test]
-#[ignore = "requires S50_FIRMWARE"]
+#[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_disconnected_encoder() {
     run(false, 0.2);
 }
@@ -141,7 +141,7 @@ fn real_mcu_disconnected_encoder() {
 /// A horizontal, frictionless contact transmits normal force but no
 /// traction. There is no wheel lift or obstacle input to trigger a stop.
 #[test]
-#[ignore = "requires S50_FIRMWARE"]
+#[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_no_translation_with_spinning_tyres() {
     let opts = Options {
         live: true,
@@ -149,7 +149,7 @@ fn real_mcu_no_translation_with_spinning_tyres() {
         imu: true,
         trace: false,
         trace_duty: false,
-        image: std::env::var_os("S50_FIRMWARE").unwrap().into(),
+        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
         end: 24_000 * MS,
     };

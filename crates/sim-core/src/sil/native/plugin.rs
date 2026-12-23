@@ -1,6 +1,8 @@
-// Included inside `sil::native`: one loaded library and one call of it. The
-// engine and the replay use the same code, so that what is recorded is what
-// is replayed.
+// SPDX-License-Identifier: Apache-2.0
+//! One loaded library and one call of it. The engine and the replay use the
+//! same code, so that what is recorded is what is replayed.
+
+use super::*;
 
 type Step = unsafe extern "C" fn(*mut c_void, *const Sensors, *const Actuation, *mut Actuation) -> i32;
 type Destroy = unsafe extern "C" fn(*mut c_void);
@@ -13,21 +15,21 @@ type StepV2 = unsafe extern "C" fn(*mut c_void, *const v2::Input, *mut v2::Outpu
 type StorageV2 = unsafe extern "C" fn(*mut c_void, *mut u8, u32) -> i32;
 
 #[derive(Clone, Copy)]
-enum Entry {
+pub(super) enum Entry {
     /// v1, with the board I/O extension when the library exports it.
     V1 { step: Step, io: Option<IoStep> },
     V2 { step: StepV2, storage: Option<StorageV2> },
 }
 
-struct Plugin {
-    _library: Library,
-    ctx: *mut c_void,
-    entry: Entry,
-    destroy: Destroy,
+pub(super) struct Plugin {
+    pub(super) _library: Library,
+    pub(super) ctx: *mut c_void,
+    pub(super) entry: Entry,
+    pub(super) destroy: Destroy,
     /// The slot's persistent storage, at a fixed address while the context
     /// lives, and the file it is kept in.
-    storage: Option<Box<[u8]>>,
-    keep: Option<PathBuf>,
+    pub(super) storage: Option<Box<[u8]>>,
+    pub(super) keep: Option<PathBuf>,
 }
 
 // The plugin is created, stepped and destroyed by whichever single thread
@@ -35,7 +37,7 @@ struct Plugin {
 unsafe impl Send for Plugin {}
 
 impl Plugin {
-    fn load(path: &Path, config: &v2::Config, model: u32) -> Result<Self, String> {
+    pub(super) fn load(path: &Path, config: &v2::Config, model: u32) -> Result<Self, String> {
         let library = Library::open(path)?;
         // SAFETY: the symbols have the types the contract gives them.
         unsafe {
@@ -68,18 +70,18 @@ impl Plugin {
     }
 
     /// Takes the frames of the link and persistent storage.
-    fn is_v2(&self) -> bool {
+    pub(super) fn is_v2(&self) -> bool {
         matches!(self.entry, Entry::V2 { .. })
     }
 
     /// Is given the board and may drive its outputs.
-    fn has_board(&self) -> bool {
+    pub(super) fn has_board(&self) -> bool {
         !matches!(self.entry, Entry::V1 { io: None, .. })
     }
 
     /// Hand a v2 library its storage, filled with `initial` (zeros beyond).
     /// Returns the bytes given, none when the library takes no storage.
-    fn open_storage(&mut self, initial: &[u8], keep: Option<PathBuf>) -> Result<Option<&[u8]>, String> {
+    pub(super) fn open_storage(&mut self, initial: &[u8], keep: Option<PathBuf>) -> Result<Option<&[u8]>, String> {
         let Entry::V2 { storage: Some(storage), .. } = self.entry else { return Ok(None) };
         let mut bytes = vec![0u8; v2::STORAGE_BYTES].into_boxed_slice();
         let used = initial.len().min(bytes.len());
@@ -96,7 +98,7 @@ impl Plugin {
 
     /// One step. `input.flags` carries `v2::BOARD` when this library is given
     /// the board.
-    fn invoke(&self, input: &v2::Input) -> Result<v2::Output, String> {
+    pub(super) fn invoke(&self, input: &v2::Input) -> Result<v2::Output, String> {
         let mut out = v2::Output::default();
         let status = match self.entry {
             Entry::V2 { step, .. } => unsafe { step(self.ctx, input, &mut out) },
@@ -129,19 +131,19 @@ impl Drop for Plugin {
 }
 
 /// What surrounds the calls of one step.
-struct Wires<'a> {
-    link: Option<&'a mut Link>,
-    tape: Option<&'a mut Tape>,
-    tick: u64,
-    strict: bool,
+pub(super) struct Wires<'a> {
+    pub(super) link: Option<&'a mut Link>,
+    pub(super) tape: Option<&'a mut Tape>,
+    pub(super) tick: u64,
+    pub(super) strict: bool,
     /// Processors held still by `processor_halt`: AP, MCU.
-    halted: [bool; 2],
+    pub(super) halted: [bool; 2],
 }
 
 /// Leave a processor only what it has on the real board: the AP the laser
 /// (and its scanner motor), the MCU the rest. The simulator's own truths are
 /// withheld from both.
-fn withhold(input: &mut v2::Input, role: u32) {
+pub(super) fn withhold(input: &mut v2::Input, role: u32) {
     let sensors = input.sensors;
     let board = input.board;
     if role == abi::NAVIGATION {
@@ -173,7 +175,7 @@ impl Plugin {
     /// is recorded and put on the link. The outputs are `None` for a library
     /// that is not given the board.
     #[allow(clippy::too_many_arguments)]
-    fn call(
+    pub(super) fn call(
         &self, slot: u8, role: u32, wires: &mut Wires, sensors: &Sensors, board: Option<&io_abi::Board>,
         request: &Actuation, requested: &io_abi::Outputs,
     ) -> Result<(Actuation, Option<io_abi::Outputs>), String> {
@@ -218,7 +220,7 @@ impl Plugin {
 }
 
 /// What a library is told about the robot and the session.
-fn config(robot: &crate::robot::Robot, role: u32, flags: u32, link: Option<&LinkConfig>, seed: u64) -> v2::Config {
+pub(super) fn config(robot: &crate::robot::Robot, role: u32, flags: u32, link: Option<&LinkConfig>, seed: u64) -> v2::Config {
     let mut config = v2::Config { role, flags, seed, ..v2::Config::default() };
     let used = robot.name.len().min(config.model.len() - 1);
     config.model[..used].copy_from_slice(&robot.name.as_bytes()[..used]);

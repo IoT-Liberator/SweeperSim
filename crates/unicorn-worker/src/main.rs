@@ -20,7 +20,7 @@ mod engine;
 use board::{Board, Decide};
 use engine::Ram;
 use sim_ipc_proto::endpoint::{Decider, WorkerArgs};
-use sim_ipc_proto::layout::{Profile, PROFILE_R16};
+use sim_ipc_proto::layout::{Profile, PROFILE_ALLWINNER_R16};
 use sim_ipc_proto::proto::{caps, op, status, DrainReply, InitRequest, QuantumRequest, NOTIFY_DECISION};
 use sim_ipc_proto::{IpcError, Worker};
 use std::path::PathBuf;
@@ -38,7 +38,7 @@ const CAPS: u64 = caps::QUANTUM
     | caps::QMC_READ
     | caps::MCU_IDLE;
 
-const _: () = assert!(CAPS & caps::R16_REQUIRED == caps::R16_REQUIRED);
+const _: () = assert!(CAPS & caps::ALLWINNER_R16_REQUIRED == caps::ALLWINNER_R16_REQUIRED);
 
 impl Decide for Decider<'_> {
     fn decide(&self, kind: u32) {
@@ -133,8 +133,8 @@ fn stay_awake() {}
 /// the MMIO window where the profile says, so a header with the right id but
 /// another base or size must be refused before READY, not met at INIT.
 fn accept_profile(profile: &Profile) -> Result<(), String> {
-    let r16 = Profile::r16();
-    if profile.id != PROFILE_R16 {
+    let r16 = Profile::allwinner_r16();
+    if profile.id != PROFILE_ALLWINNER_R16 {
         return Err("this worker emulates only the Allwinner R16 profile".into());
     }
     let geometry = |p: &Profile| (p.ram_base, p.ram_size, p.mmio_base, p.mmio_size);

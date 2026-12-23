@@ -52,7 +52,7 @@ impl Client {
             }
         }
         let mut proc = command
-            .env_remove("S50_MAP_DUMP")
+            .env_remove("SWEEPERSIM_MAP_DUMP")
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -81,7 +81,9 @@ impl Client {
             ".dll",
             ".so\"",
             "file://",
-            "S50_",
+            "SWEEPERSIM_ALLWINNER_R16",
+            "SWEEPERSIM_FIRMWARE",
+            "SWEEPERSIM_UNICORN",
         ] {
             assert!(!raw.contains(forbidden));
         }

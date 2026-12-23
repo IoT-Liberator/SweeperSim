@@ -2,7 +2,7 @@
 //! The S50 application processor's side of the demo, independent of how its
 //! bytes travel. The same code runs as a native node in process
 //! (`firmware/s50-ap`) and as PID 1 of a Linux system on the emulated R16
-//! (`examples/linux-r16/init`).
+//! (`examples/linux-allwinner-r16/init`).
 //!
 //! It parses the laser scanner's packets, speaks to the demo MCU over the
 //! S50 frame format and drives through the same navigation policy as the

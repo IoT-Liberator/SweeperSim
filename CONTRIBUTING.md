@@ -15,14 +15,14 @@ The steps below cover macOS 26 or later. To build on a Mac, you also need the fo
 - a stable Rust toolchain (`cargo`, `rustc`);
 - Xcode and XcodeGen (`xcodebuild`, `xcodegen`, `clang`, `codesign`, `install_name_tool`, `plutil`);
 - `pkg-config`, `cmake` and `patch`, with optional `ninja`;
-- network access once for the Cargo crates and for [the native header generator](tools/r16/prepare-unicorn.sh) to download and verify the Unicorn 2.1.4 source archive. Offline builds can reuse the extracted source or the verified archive at `.work/r16/unicorn-2.1.4.tar.gz`.
+- network access once for the Cargo crates and for [the native header generator](tools/allwinner-r16/prepare-unicorn.sh) to download and verify the Unicorn 2.1.4 source archive. Offline builds can reuse the extracted source or the verified archive at `.work/allwinner-r16/unicorn-2.1.4.tar.gz`.
 
 `env.sh` puts the Cargo cache and scratch files under `.work/` and build outputs under `target/` in the checkout, and names the variables for your own images. The demo needs no images. The app records runs in its Application Support folder; see [telemetry](docs/telemetry.md) to record elsewhere.
 
 | Script | What it does | What it needs |
 | --- | --- | --- |
 | `tools/build-desktop.sh` | Builds the engine, the patched Unicorn and its shims and the SwiftUI app, then signs the bundle ad hoc under `dist/` | Xcode, XcodeGen, CMake |
-| `tools/test-desktop.sh` | Compiles the app's Swift checks and runs them against the built bundle | The bundle. With `S50_FIRMWARE` and your Linux directory it also runs the board checks |
+| `tools/test-desktop.sh` | Compiles the app's Swift checks and runs them against the built bundle | The bundle. With `SWEEPERSIM_FIRMWARE` and your Linux directory it also runs the board checks |
 | `tools/verify.sh` | Runs the local integration checks and the whole Rust test suite, including ignored tests | Your own images |
 
 The tests that need no image, as CI runs them:
@@ -45,15 +45,15 @@ Firmware benches are `<module>/firmware_tests*`; probes that write result files 
 | Part | Licence of your contribution |
 | --- | --- |
 | Application (SwiftUI and WinUI 3) and engine (Rust) | Apache-2.0 |
-| `unicorn-worker` and `tools/r16/` | GPL-2.0-only |
+| `unicorn-worker` and `tools/allwinner-r16/` | GPL-2.0-only |
 | `crates/cortexsim-core` | MIT, as derived from the work of `danish9661` (see `crates/cortexsim-core/LICENSE`) |
-| `crates/sim-ipc-proto`, `crates/r16-soc` | `MIT OR Apache-2.0` |
+| `crates/sim-ipc-proto`, `crates/allwinner-r16` | `MIT OR Apache-2.0` |
 
 By opening a pull request you agree that your contribution is released under the licence of the part it changes. Do not copy GPL code into the application or the engine. If you are unsure where a change belongs, ask in a discussion first. See [NOTICE](NOTICE).
 
 ## Adding a robot
 
-A robot is a directory under `robots/` with an SDF 1.9 file, `robot.sdf`, plus a model configuration for what SDF has no place for (for example the physical buttons and the MCU). The SDF file is the source of truth for links, inertia, joints, motor limits and sensors. The `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. [`robots/README.md`](robots/README.md) lists what the directory holds and every other place that names a robot. Use `robots/s50/robot.sdf` as the template and see `crates/sim-core/src/robot/mod.rs` for what is read.
+A robot is a directory under `robots/` with an SDF 1.9 file, `robot.sdf`, plus a model configuration for what SDF has no place for (for example the physical buttons and the MCU). The SDF file is the source of truth for links, inertia, joints, motor limits and sensors. The `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. [`robots/README.md`](robots/README.md) lists what the directory holds and how a robot is added. Use `robots/s50/robot.sdf` as the template and see `crates/sim-core/src/robot/mod.rs` for what is read.
 
 - Cite where each value comes from, and mark what is estimated or unverified.
 - Use SI units and the REP-103 frame: +X forward, +Y left, +Z up.

@@ -9,7 +9,7 @@
 //! A trace leaves out the spans with duty 0 0, no change inside and a pose
 //! equal to the last printed one; they are replayed as zero-duty spans from
 //! the gaps between ticks, and must leave the pose where it was.
-use crate::{bench::closed_loop, physics, r16::peer, Bench};
+use crate::{bench::closed_loop, physics, allwinner_r16::peer, Bench};
 
 /// What a replay found.
 #[derive(Debug, Default, PartialEq)]
@@ -137,7 +137,7 @@ fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option
     }
 }
 
-/// `s50 --replay-duty TRACE [--scene SCENE.json]`: true when every pose
+/// `sweepersim-bench --replay-duty TRACE [--scene SCENE.json]`: true when every pose
 /// matched.
 pub(crate) fn cli() -> Result<bool, String> {
     let mut args = std::env::args_os().skip(1);

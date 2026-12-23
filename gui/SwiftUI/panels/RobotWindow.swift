@@ -15,7 +15,7 @@ import SwiftUI
 //     offers 1× only.
 //  2. MCU clock: `tick=<u64>` (72 MHz) in the CORE line, for the status bar and
 //     the MCU Focus chip.
-//  3. (Delivered.) Robot sensors and actuators via s50_native_robot_live_v1,
+//  3. (Delivered.) Robot sensors and actuators via sweepersim_native_robot_live_v1,
 //     sampled at 30 Hz by the inspector. Dock IR requires an equipped scene
 //     and robot. SIL has digital cliff bits and no wall input. Gaps are
 //     labelled "not modelled" when the corresponding model is absent.
@@ -39,7 +39,7 @@ import SwiftUI
 // Item 7, the robot's own map (SLAM), is delivered: the board prints the OEM
 // application's grid, believed pose and path every 2 s of virtual time as
 // `ROBOT_MAP_STATUS/GRID/POSE/PATH` lines (`RobotMap` in
-// crates/sim-core/src/r16/map_publish.rs, asked for with the `robot-map` command);
+// crates/sim-core/src/allwinner_r16/map_publish.rs, asked for with the `robot-map` command);
 // `RobotMapModel` in LinuxPanel.swift reads them. RobotMapLayer.swift draws
 // them in the scene and RobotMapView.swift draws the inset and comparison.
 

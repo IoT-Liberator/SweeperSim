@@ -20,7 +20,9 @@ impl FromStr for Choice {
             "auto" => Ok(Self::Auto),
             "emulate" => Ok(Self::Emulate),
             "virtualize" => Ok(Self::Virtualize),
-            _ => Err(format!("unknown CPU backend {text:?}: use auto, emulate or virtualize")),
+            _ => Err(format!(
+                "unknown CPU backend {text:?}: use auto, emulate or virtualize"
+            )),
         }
     }
 }
@@ -61,23 +63,35 @@ pub enum Selected {
 
 fn virtualised(guest: Guest, host: Host) -> Result<Selected, String> {
     if guest == Guest::CortexM {
-        return Err("a Cortex-M guest cannot be virtualised: the profile differs from any host's".into());
+        return Err(
+            "a Cortex-M guest cannot be virtualised: the profile differs from any host's".into(),
+        );
     }
     let kind = match host.kind {
-        HostKind::Other => return Err("this host's processor is not ARM64: no ARM guest can be virtualised".into()),
-        HostKind::WindowsAarch64 => return Err("virtualisation on Windows (WHP) is not written".into()),
+        HostKind::Other => {
+            return Err(
+                "this host's processor is not ARM64: no ARM guest can be virtualised".into(),
+            )
+        }
+        HostKind::WindowsAarch64 => {
+            return Err("virtualisation on Windows (WHP) is not written".into())
+        }
         HostKind::MacAarch64 if guest == Guest::Aarch32 => {
-            return Err("Apple Silicon executes no AArch32 code at any level: a 32-bit ARM guest \
+            return Err(
+                "Apple Silicon executes no AArch32 code at any level: a 32-bit ARM guest \
                         can only be emulated"
-                .into())
+                    .into(),
+            )
         }
         HostKind::MacAarch64 => Selected::Hvf,
         HostKind::LinuxAarch64 => Selected::Kvm,
     };
     if !host.hypervisor {
         return Err(match kind {
-            Selected::Hvf => "Hypervisor.framework refused: the machine lacks support or the program is not \
-                              signed with com.apple.security.hypervisor",
+            Selected::Hvf => {
+                "Hypervisor.framework refused: the machine lacks support or the program is not \
+                              signed with com.apple.security.hypervisor"
+            }
             _ => "/dev/kvm cannot be opened",
         }
         .into());
@@ -91,7 +105,9 @@ fn virtualised(guest: Guest, host: Host) -> Result<Selected, String> {
 fn emulated(guest: Guest) -> Result<Selected, String> {
     match guest {
         Guest::CortexM | Guest::Aarch32 => Ok(Selected::Emulation),
-        Guest::Aarch64 => Err("no AArch64 emulator is built: the Unicorn shipped here is built for arm only".into()),
+        Guest::Aarch64 => Err(
+            "no AArch64 emulator is built: the Unicorn shipped here is built for arm only".into(),
+        ),
     }
 }
 
@@ -100,7 +116,8 @@ pub fn select(choice: Choice, guest: Guest, host: Host) -> Result<Selected, Stri
     match choice {
         Choice::Emulate => emulated(guest),
         Choice::Virtualize => virtualised(guest, host),
-        Choice::Auto => virtualised(guest, host).or_else(|why| emulated(guest).map_err(|other| format!("{why}; {other}"))),
+        Choice::Auto => virtualised(guest, host)
+            .or_else(|why| emulated(guest).map_err(|other| format!("{why}; {other}"))),
     }
 }
 
@@ -116,7 +133,11 @@ pub fn probe_host(hypervisor: bool, el1_32: bool) -> Host {
     } else {
         HostKind::Other
     };
-    Host { kind, hypervisor, el1_32 }
+    Host {
+        kind,
+        hypervisor,
+        el1_32,
+    }
 }
 
 #[cfg(test)]
@@ -124,7 +145,11 @@ mod tests {
     use super::*;
 
     fn host(kind: HostKind, hypervisor: bool, el1_32: bool) -> Host {
-        Host { kind, hypervisor, el1_32 }
+        Host {
+            kind,
+            hypervisor,
+            el1_32,
+        }
     }
 
     #[test]
@@ -141,21 +166,36 @@ mod tests {
             assert!(select(Virtualize, CortexM, h).is_err());
         }
         assert_eq!(select(Auto, Aarch32, mac), Ok(Selected::Emulation));
-        assert!(select(Virtualize, Aarch32, mac).unwrap_err().contains("no AArch32"));
+        assert!(select(Virtualize, Aarch32, mac)
+            .unwrap_err()
+            .contains("no AArch32"));
         assert_eq!(select(Auto, Aarch64, mac), Ok(Selected::Hvf));
-        assert!(select(Emulate, Aarch64, mac).unwrap_err().contains("built for arm only"));
+        assert!(select(Emulate, Aarch64, mac)
+            .unwrap_err()
+            .contains("built for arm only"));
         assert_eq!(select(Auto, Aarch32, a72), Ok(Selected::Kvm));
         assert_eq!(select(Emulate, Aarch32, a72), Ok(Selected::Emulation));
         assert_eq!(select(Auto, Aarch32, no32), Ok(Selected::Emulation));
-        assert!(select(Virtualize, Aarch32, no32).unwrap_err().contains("AArch32 at EL1"));
+        assert!(select(Virtualize, Aarch32, no32)
+            .unwrap_err()
+            .contains("AArch32 at EL1"));
         assert_eq!(select(Auto, Aarch32, x86), Ok(Selected::Emulation));
-        assert!(select(Auto, Aarch64, x86).unwrap_err().contains("not ARM64"));
+        assert!(select(Auto, Aarch64, x86)
+            .unwrap_err()
+            .contains("not ARM64"));
     }
 
     #[test]
     fn an_unsigned_program_is_told_why() {
-        let why = select(Choice::Virtualize, Guest::Aarch64, host(HostKind::MacAarch64, false, false)).unwrap_err();
+        let why = select(
+            Choice::Virtualize,
+            Guest::Aarch64,
+            host(HostKind::MacAarch64, false, false),
+        )
+        .unwrap_err();
         assert!(why.contains("com.apple.security.hypervisor"));
-        assert!("emulate".parse::<Choice>() == Ok(Choice::Emulate) && "fast".parse::<Choice>().is_err());
+        assert!(
+            "emulate".parse::<Choice>() == Ok(Choice::Emulate) && "fast".parse::<Choice>().is_err()
+        );
     }
 }

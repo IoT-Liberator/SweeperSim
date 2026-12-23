@@ -6,7 +6,7 @@
 mod client;
 
 use client::{sil_rlib, with, Client, Scratch};
-use s50_runtime::sil_tape::{self as tape, Reader};
+use sweepersim_engine::sil_tape::{self as tape, Reader};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;

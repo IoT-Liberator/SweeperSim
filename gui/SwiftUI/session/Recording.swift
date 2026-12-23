@@ -110,7 +110,7 @@ final class TraceLibrary: @unchecked Sendable {
   private init?(_ url: URL) {
     guard let handle = dlopen(url.path, RTLD_LOCAL | RTLD_NOW) else { return nil }
     func symbol<T>(_ name: String) throws -> T {
-      guard let p = dlsym(handle, "s50_native_view_\(name)_v1") else { throw CocoaError(.executableLink) }
+      guard let p = dlsym(handle, "sweepersim_native_view_\(name)_v1") else { throw CocoaError(.executableLink) }
       return unsafeBitCast(p, to: T.self)
     }
     do {

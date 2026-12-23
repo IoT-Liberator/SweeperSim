@@ -45,7 +45,7 @@ pub(super) struct RunOptions {
 
 impl RunOptions {
     pub(super) fn board_power(&self) -> bool {
-        self.power.unwrap_or_else(|| std::env::var_os("S50_TELEMETRY_POWER").is_some_and(|v| v == "1"))
+        self.power.unwrap_or_else(|| std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1"))
     }
 }
 

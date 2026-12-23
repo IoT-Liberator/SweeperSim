@@ -394,7 +394,7 @@ private extension Export {
   static func main() {
     do {
       guard CommandLine.arguments.count == 3,
-        let path = ProcessInfo.processInfo.environment["S50_LABEL_SVG"],
+        let path = ProcessInfo.processInfo.environment["SWEEPERSIM_LABEL_SVG"],
         !FileManager.default.fileExists(atPath: path),
         Bundle.main.object(forInfoDictionaryKey: "WorkspaceRoot") == nil,
         S50Underside.artwork == nil

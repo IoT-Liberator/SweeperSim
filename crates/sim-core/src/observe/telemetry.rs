@@ -62,7 +62,7 @@ pub(crate) struct Writer(JoinHandle<io::Result<()>>);
 pub(crate) fn start(file: File, power: bool) -> Result<(Recorder, Writer), String> {
     let (tx, rx) = mpsc::sync_channel(16);
     let handle = thread::Builder::new()
-        .name("s50-telemetry".into())
+        .name("sweepersim-telemetry".into())
         .spawn(move || write_stream(file, rx, power))
         .map_err(|e| format!("Could not start telemetry writer: {e}"))?;
     Ok((Recorder::new(tx, power), Writer(handle)))

@@ -1,5 +1,5 @@
 SPDX-License-Identifier: GPL-2.0-only
-Speed patch for Unicorn 2.1.4 as used by the S50 simulator (apply with -p1
+Speed patch for Unicorn 2.1.4 as used by SweeperSim (apply with -p1
 inside the sdist's src/ directory; tools/build-unicorn.sh does it).
 
 1. Stores to RAM pages that hold no translated code take the fast path even

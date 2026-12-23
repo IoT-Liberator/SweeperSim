@@ -6,18 +6,11 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+pub use sweepersim_robots::{by_id, title, MAX_ID, ROBOTS};
 type Result<T> = std::result::Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
-pub const NAMES: [&str; 4] = [
-    "Roborock S50",
-    "Roborock S6 Pure",
-    "Reserved",
-    "Xiaomi Mijia G1",
-];
-/// The directory under `robots/` of each model id.
-pub(crate) const FILES: [&str; 4] = ["s50", "s6-pure", "", "mjstg1"];
 pub const BONES: [&str; 18] = [
     "Case",
     "Bumper",
@@ -224,9 +217,7 @@ impl Model {
     /// Read a robot's directory: `robot.sdf`, the mesh in `robot/` and, where
     /// there is one, the station's mesh in `dock/`.
     pub fn read(folder: &Path, id: u32) -> Result<Self> {
-        if !matches!(id, 1 | 2 | 4) {
-            return Err("Unsupported model".into());
-        }
+        let robot = by_id(id).ok_or("Unsupported model")?;
         let mut meta = mesh(&folder.join("robot"), id)?;
         let dock = folder.join("dock");
         if dock.is_dir() {
@@ -250,7 +241,7 @@ impl Model {
         let rpm = [
             get("main_brush", "", "rpm", 0)?,
             get(
-                if id == 4 {
+                if robot.side_brushes == 2 {
                     "side_brushes"
                 } else {
                     "side_brush"

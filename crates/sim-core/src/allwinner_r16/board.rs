@@ -144,7 +144,7 @@ impl Board {
         }
 
         // Guest RAM is the worker's shared memory: load it directly.
-        let program = crate::r16::worker::locate(config.worker.as_deref())?;
+        let program = crate::allwinner_r16::worker::locate(config.worker.as_deref())?;
         let mut soc = Soc::start(&WorkerConfig {
             trace_qmc,
             program,

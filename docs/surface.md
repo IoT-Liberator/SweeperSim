@@ -29,7 +29,7 @@ and members a reader does not know are ignored.
 | Member | Meaning | Read by |
 |---|---|---|
 | `width`, `height`, `cell`, `grid` | the occupancy grid: cells across and up, cell size in metres, one character per cell, rows bottom-up (`#` wall, `?` unknown, `.` floor, `A`–`J` floor of a segment) | engine, app, tools |
-| `dockApproach` | `[x, y, yaw]`, the start of a run (sweepersim, s50, the app's robot runs); `[0, 0, 0]` without it | engine, app |
+| `dockApproach` | `[x, y, yaw]`, the start of a run (sweepersim, sweepersim-bench, the app's robot runs); `[0, 0, 0]` without it | engine, app |
 | `start` | `[x, y, yaw]`, where the app's bench places the robot; the dock approach without it | app, tools |
 | `dock` | `[x, y, yaw]`, the charger marker and optional station origin | engine, app |
 | `dockFile` | path to the charging dock description. Requires `dock` | engine |
@@ -111,7 +111,7 @@ character is its bytes). The scene JSON's paths are resolved before they
 become words, so the command carries absolute paths. In a command file
 (`--scene-command`, or a `--scene` file that starts with `lidar `) relative
 words resolve against that file's directory; in a command typed or sent
-directly (the `s50 --live` bench, `s50 --sil`'s first line, the C ABI's
+directly (the `sweepersim-bench --live` bench, `sweepersim-bench --sil`'s first line, the C ABI's
 `sceneCommand`), against the process's working directory.
 
 Every way a scene reaches the engine carries the words:
@@ -119,12 +119,12 @@ Every way a scene reaches the engine carries the words:
 | Entry | How the scene arrives |
 |---|---|
 | `sweepersim run --scene FILE` | scene JSON or command file |
-| `s50 --r16-native --scene FILE` / `--scene-command FILE` | scene JSON or command file (emulated board) |
-| `s50 --replay-duty TRACE --scene FILE` | scene JSON or command file |
-| `s50 --sil`, first stdin line | the command |
-| `s50 --live`, `lidar …` line | the command, also to replace the scene |
-| C ABI `s50_native_run_oem_v1`, `s50_native_run_sil_v1`, `s50_native_send_v1` | the command string |
-| C ABI `s50_native_scene_command_v1(path, output, user)` | builds the command from a scene file, as `sweepersim` does |
+| `sweepersim-bench --allwinner-r16-native --scene FILE` / `--scene-command FILE` | scene JSON or command file (emulated board) |
+| `sweepersim-bench --replay-duty TRACE --scene FILE` | scene JSON or command file |
+| `sweepersim-bench --sil`, first stdin line | the command |
+| `sweepersim-bench --live`, `lidar …` line | the command, also to replace the scene |
+| C ABI `sweepersim_native_run_oem_v1`, `sweepersim_native_run_sil_v1`, `sweepersim_native_send_v1` | the command string |
+| C ABI `sweepersim_native_scene_command_v1(path, output, user)` | builds the command from a scene file, as `sweepersim` does |
 
 The files are read when the backend attaches the scene: for a native
 session that is when it loads (a bad mesh is a run failure, as a start pose
@@ -222,7 +222,7 @@ the trim layer.
   robot's radius, between the lowest and the highest point of the chassis
   link's collision shapes above that floor, clear of all three layers. Every
   path checks it when it attaches a scene with a mesh: a native session's
-  start, the emulated board's scene, the `s50 --live` bench's `lidar` line
+  start, the emulated board's scene, the `sweepersim-bench --live` bench's `lidar` line
   (a refused line leaves the bench's scene as it was). The engine's reason,
   "scene start overlaps obstacle or boundary", is what the desktop app shows.
   The bench also checks placement on a grid with soft bodies. A bare grid
@@ -337,7 +337,7 @@ map metres; only their outline in plan matters, not any height:
 
 Two ignored tests drive the robot with the bench's PI rim-speed controller
 after 0.5 s at rest, noise and motor vibration off, and write CSV files.
-`S50_PROBE` names the directory they read; nothing else in the engine reads
+`SWEEPERSIM_PROBE` names the directory they read; nothing else in the engine reads
 an environment variable for geometry.
 
 `mesh_probe` reads `ground-probe` in that directory:
@@ -364,7 +364,7 @@ rim speeds of each wheel per segment. Such a route also writes
 the level floor (force, normal and point in the map).
 
 ```sh
-S50_PROBE=/path/to/probe cargo test --release -p sim-core --lib mesh_probe -- --ignored --nocapture
+SWEEPERSIM_PROBE=/path/to/probe cargo test --release -p sim-core --lib mesh_probe -- --ignored --nocapture
 ```
 
 `surface_probe` reads `grid` (raw, no newline), `surface.xml` and `routes`

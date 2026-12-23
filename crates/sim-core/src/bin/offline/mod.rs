@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use s50_runtime::{
+use sweepersim_engine::{
     slam::{self, Config, Estimate, GridView, Input, Matcher, Motion, AP_HZ, SIZE},
     slam_record::{self, Record},
 };

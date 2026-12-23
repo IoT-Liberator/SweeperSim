@@ -45,16 +45,16 @@ pub struct Profile {
 }
 
 /// Allwinner R16 (sun8i) of the Roborock S50: one Cortex-A7 core, 512 MiB.
-pub const PROFILE_R16: u32 = 1;
+pub const PROFILE_ALLWINNER_R16: u32 = 1;
 /// A virtualised ARM64 board (virt-worker): one core, devices served by exits.
 pub const PROFILE_A64_VIRT: u32 = 2;
 
 impl Profile {
-    pub fn r16() -> Self {
+    pub fn allwinner_r16() -> Self {
         let mut name = [0u8; 32];
         name[..13].copy_from_slice(b"allwinner-r16");
         Self {
-            id: PROFILE_R16,
+            id: PROFILE_ALLWINNER_R16,
             _reserved: 0,
             name,
             ram_base: 0x4000_0000,
@@ -425,7 +425,7 @@ mod tests {
             session_id: 0x1234,
             host_pid: 1,
             host_caps: 0,
-            profile: Profile { ram_size: ram, ..Profile::r16() },
+            profile: Profile { ram_size: ram, ..Profile::allwinner_r16() },
             layout,
         };
         let region = unsafe { Region::initialize(map.as_ptr(), map.len(), &init) }.unwrap();
@@ -433,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn plan_for_the_r16_profile() {
+    fn plan_for_the_allwinner_r16_profile() {
         let layout = Layout::plan(512 << 20, 1 << 17, 1 << 14).unwrap();
         assert_eq!(layout.mailbox.offset, 4096);
         assert_eq!(layout.command.offset, 4096 + 256);

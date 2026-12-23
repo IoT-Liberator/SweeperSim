@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `s50 --r16-native`: the same run from a command line.
+//! `sweepersim-bench --allwinner-r16-native`: the same run from a command line.
 
 use super::*;
 
-pub(super) fn cli_config() -> Result<(r16::Config, r16::Publish), String> {
+pub(super) fn cli_config() -> Result<(allwinner_r16::Config, allwinner_r16::Publish), String> {
     config_from(std::env::args_os().skip(1))
 }
 
 pub(super) fn config_from(
     args: impl Iterator<Item = std::ffi::OsString>,
-) -> Result<(r16::Config, r16::Publish), String> {
+) -> Result<(allwinner_r16::Config, allwinner_r16::Publish), String> {
     let mut args = args.peekable();
     let mut root = None;
     let mut kernel = None;
@@ -27,13 +27,13 @@ pub(super) fn config_from(
     let mut trace = false;
     let mut trace_duty = false;
     let mut record_slam: Option<PathBuf> = None;
-    let mut ap_speed = r16::ApSpeed::default();
+    let mut ap_speed = allwinner_r16::ApSpeed::default();
     let mut map_saving = false;
-    let mut publish = r16::Publish::default();
+    let mut publish = allwinner_r16::Publish::default();
     while let Some(arg) = args.next() {
         let flag = arg.to_str().ok_or("invalid option encoding")?;
         match flag {
-            "--r16-native" => {}
+            "--allwinner-r16-native" => {}
             // The model is chosen once per process by robot::active(); check
             // the value here so a bad one fails before the worker starts.
             "--robot" => {
@@ -64,10 +64,10 @@ pub(super) fn config_from(
             // Per physics span: the duty applied, the pose after it, and
             // whether the duty changed inside it, on stderr (see bench/closed_loop).
             "--trace-duty" => trace_duty = true,
-            // The robot's own map every SECONDS of virtual time (r16::RobotMap).
+            // The robot's own map every SECONDS of virtual time (allwinner_r16::RobotMap).
             "--robot-map" => {
                 let value = args.next().and_then(|v| v.into_string().ok()).unwrap_or_default();
-                publish.robot_map = r16::robot_map_period(&value).map_err(|e| format!("--{e}"))?;
+                publish.robot_map = allwinner_r16::robot_map_period(&value).map_err(|e| format!("--{e}"))?;
             }
             // Unattended runs go as fast as the host allows unless asked.
             "--pace" => {
@@ -90,7 +90,7 @@ pub(super) fn config_from(
             // model's 400,000 bytes.
             "--ap-speed" => {
                 let value = args.next().and_then(|v| v.into_string().ok()).ok_or("--ap-speed N")?;
-                ap_speed = r16::ApSpeed::parse(&value)?;
+                ap_speed = allwinner_r16::ApSpeed::parse(&value)?;
             }
             "--seconds" => {
                 let value = args.next().ok_or("--seconds N")?;
@@ -110,7 +110,7 @@ pub(super) fn config_from(
                     "--scene" => &mut scene_json,
                     "--scene-command" => &mut scene_file,
                     "--unicorn-library" => &mut unicorn_lib,
-                    // The worker executable; by default the one beside s50.
+                    // The worker executable; by default the one beside sweepersim-bench.
                     "--unicorn-worker" => &mut worker,
                     _ => &mut shim_dir,
                 };
@@ -128,7 +128,7 @@ pub(super) fn config_from(
         (Some(file), None) | (None, Some(file)) => self::scene_file(&file)?,
         _ => return Err("--scene SCENE.json or --scene-command FILE required".into()),
     };
-    let config = r16::Config {
+    let config = allwinner_r16::Config {
         robot: Default::default(),
         nodes: Default::default(),
         root: root.ok_or("--root DIR required")?,
@@ -155,7 +155,7 @@ pub(crate) fn cli() -> Result<(), String> {
     let (config, publish) = cli_config()?;
     let (tx, rx) = mpsc::sync_channel(QUEUE_CAPACITY);
     std::thread::Builder::new()
-        .name("s50-r16-input".into())
+        .name("sweepersim-allwinner-r16-input".into())
         .spawn(move || {
             let mut input = io::stdin().lock();
             loop {
@@ -187,6 +187,6 @@ pub(crate) fn cli() -> Result<(), String> {
     // EOF is not quit: unattended boot tests commonly use /dev/null.
     let mut next = || rx.try_recv().ok();
     let mut stdout = io::stdout().lock();
-    r16::run_publishing(config, publish, None, &mut stdout, &mut next).map_err(|e| e.to_string())?;
+    allwinner_r16::run_publishing(config, publish, None, &mut stdout, &mut next).map_err(|e| e.to_string())?;
     stdout.flush().map_err(|e| e.to_string())
 }

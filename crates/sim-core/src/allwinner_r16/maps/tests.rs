@@ -289,12 +289,12 @@ fn page_cache_walk_refuses_what_it_cannot_trust() {
     assert_eq!(fresh().walk(&fake.ram, "GridMap"), Err(Miss::Kernel));
 }
 
-/// On a full RAM dump of a run with the helper (`S50_RAM_DUMP_FILE`, 512
+/// On a full RAM dump of a run with the helper (`SWEEPERSIM_RAM_DUMP_FILE`, 512
 /// MiB): the walk must give the helper's frames for every map.
 #[test]
 #[ignore = "needs a guest RAM dump"]
 fn page_cache_walk_matches_the_helper_on_a_ram_dump() {
-    let path = std::env::var_os("S50_RAM_DUMP_FILE").expect("S50_RAM_DUMP_FILE");
+    let path = std::env::var_os("SWEEPERSIM_RAM_DUMP_FILE").expect("SWEEPERSIM_RAM_DUMP_FILE");
     let ram = std::fs::read(path).unwrap();
     let table = GuestMaps::locate(&ram).expect("helper table");
     let mut cache = PageCache::default();

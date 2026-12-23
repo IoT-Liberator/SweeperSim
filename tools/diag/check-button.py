@@ -25,8 +25,8 @@ import sys
 MS   = 72_000       # ticks per virtual millisecond at 72 MHz
 STEP = 1_440_000    # 20 ms per step (72 000 * 20)
 
-engine = sys.argv[1] if len(sys.argv) > 1 else "target/release/s50"
-firmware = os.environ.get("S50_FIRMWARE", "")
+engine = sys.argv[1] if len(sys.argv) > 1 else "target/release/sweepersim-bench"
+firmware = os.environ.get("SWEEPERSIM_FIRMWARE", "")
 
 
 # ---------------------------------------------------------------------------
@@ -231,7 +231,7 @@ def test_protocol_state_key():
 # ---------------------------------------------------------------------------
 def test_firmware_positive():
     if not firmware:
-        print("[SKIP] S50_FIRMWARE not set – skipping firmware LDS bumper test")
+        print("[SKIP] SWEEPERSIM_FIRMWARE not set – skipping firmware LDS bumper test")
         return
 
     # 5 s boot wait, assert bumper for 250 ms, 500 ms post window.
@@ -287,7 +287,7 @@ def test_firmware_positive():
 # ---------------------------------------------------------------------------
 def test_firmware_negative():
     if not firmware:
-        print("[SKIP] S50_FIRMWARE not set – skipping firmware negative control")
+        print("[SKIP] SWEEPERSIM_FIRMWARE not set – skipping firmware negative control")
         return
 
     # Same timing window, but NO lds-bumper command.

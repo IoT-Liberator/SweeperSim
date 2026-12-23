@@ -248,7 +248,7 @@ pub enum Request {
 pub struct TickReply {
     pub captured: Option<Box<Captured>>,
     // `stimuli` exists only in test builds and `pose` is read only by this
-    // module's tests (the `s50` binary takes events and pose from other
+    // module's tests (the `sweepersim-bench` binary takes events and pose from other
     // replies), `contact` and
     // `compression` by no consumer yet: native mode adopts them with the rest
     // of the reply.

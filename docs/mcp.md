@@ -124,7 +124,7 @@ evaluation (see `sweepersim://robot/roborock_s50/io`).
 
 | Slot | Kinds |
 | --- | --- |
-| `ap` | `node_library` (native code on the R16 register bus), `linux_boot` (your Linux on the emulated R16) |
+| `ap` | `node_library` (native code on the Allwinner R16 register bus), `linux_boot` (your Linux on the emulated R16) |
 | `mcu` | `node_library` (on the F103 register bus), `mcu_image` (raw flash image, emulated Cortex-M3) |
 
 A board session is created with `duration_ms` (default 60000). `sim_run`
@@ -145,7 +145,7 @@ instruction steps.
 **Linux** (`linux_boot`): a workspace directory holding `params`, `fex.bin`,
 `flat.cpio` (the initramfs, your root file system) and `app/start`, plus
 `kernel`, your ARM `zImage` or `Image`. With a device tree as `params` a stock
-mainline kernel runs; [`examples/linux-r16`](../examples/linux-r16/README.md)
+mainline kernel runs; [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md)
 builds one with a static PID 1. Only your own images are
 accepted: no vendor boot directory, and no `sid16.bin`. It needs the
 emulation options at launch. One emulated Linux runs at a time.

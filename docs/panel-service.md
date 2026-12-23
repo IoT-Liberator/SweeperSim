@@ -20,7 +20,7 @@ PWM and forced levels. It returns null for inputs, disabled or unknown
 outputs and pads reserved by the debug interface. The original raw
 `ledPwmPct` and `LED_PWM` still show TIM2 compare duty independently.
 
-With MCU tracing on, the R16 serial log adds `PANEL_HIGH_PCT` at existing
+With MCU tracing on, the Allwinner R16 serial log adds `PANEL_HIGH_PCT` at existing
 frame boundaries at most ten times per simulated second. The fields
 use the pad names above and a dash for unavailable values. Short pulses
 can fall between observations. Lamp colour, optical intensity, panel

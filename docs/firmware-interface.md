@@ -232,7 +232,7 @@ apply to the true beam. The turret axis is at `lidar_pose`, not on the wheel
 axle. The lidar has no noise model.
 
 `request` (`Actuation`): for the AP it is zero (flags 0), except when the
-`s50 --sil` runner's `drive` command sets a velocity request. For the MCU it
+`sweepersim-bench --sil` runner's `drive` command sets a velocity request. For the MCU it
 is the AP's whole result of this step (direct mode) or zero (link mode).
 
 ### `SweeperSimSilBoard` (240 bytes, I/O extension)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A mainline kernel with the example user space (`examples/linux-r16`),
+//! A mainline kernel with the example user space (`examples/linux-allwinner-r16`),
 //! booted on the emulated R16 through the MCP server and driven by its panel.
 //! The kernel is not part of the repository, so the test takes what you built:
 //!
@@ -7,7 +7,7 @@
 //! SWEEPERSIM_LINUX_BOOT=boot            # directory made by package.sh
 //! SWEEPERSIM_LINUX_KERNEL=Image         # or zImage, from build-kernel.sh
 //! SWEEPERSIM_MCU_NODE=libsweepersim_fw_s50.dylib
-//! S50_UNICORN_DIR=.work/r16/fast      # Unicorn and shims
+//! SWEEPERSIM_UNICORN_DIR=.work/allwinner-r16/fast      # Unicorn and shims
 //! cargo test --release -p sim-core --features mcp --test linux_boot -- --ignored --nocapture
 //! ```
 #![cfg(all(
@@ -101,10 +101,10 @@ fn console(server: &mut Server) -> String {
 }
 
 #[test]
-#[ignore = "needs a built kernel and boot directory, the MCU node and S50_UNICORN_DIR"]
+#[ignore = "needs a built kernel and boot directory, the MCU node and SWEEPERSIM_UNICORN_DIR"]
 fn a_mainline_kernel_boots_drives_and_powers_off() {
     let (boot, kernel) = (needed("SWEEPERSIM_LINUX_BOOT"), needed("SWEEPERSIM_LINUX_KERNEL"));
-    let (node, unicorn) = (needed("SWEEPERSIM_MCU_NODE"), needed("S50_UNICORN_DIR"));
+    let (node, unicorn) = (needed("SWEEPERSIM_MCU_NODE"), needed("SWEEPERSIM_UNICORN_DIR"));
     let workspace = std::env::temp_dir().join(format!("sweepersim-linux-{}", std::process::id()));
     std::fs::create_dir_all(workspace.join("boot/app")).unwrap();
     for name in ["params", "fex.bin", "flat.cpio", "app/start"] {

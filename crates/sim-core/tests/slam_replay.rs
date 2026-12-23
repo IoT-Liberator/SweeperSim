@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
-use s50_runtime::slam_record;
+use sweepersim_engine::slam_record;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -245,7 +245,7 @@ fn invalid_wire_checksum_is_counted_without_aborting_replay() {
 
 #[test]
 fn invented_room_replay_tracks_several_turns_deterministically() {
-    use s50_runtime::slam::{recorded_geometry, AP_HZ};
+    use sweepersim_engine::slam::{recorded_geometry, AP_HZ};
     let template = slam_record::read(FIXTURE).unwrap();
     let sensor = recorded_geometry(&template.header).unwrap().sensor;
     let mut rows = Vec::new();

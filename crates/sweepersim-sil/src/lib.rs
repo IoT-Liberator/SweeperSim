@@ -70,7 +70,8 @@ pub mod link {
         /// the wire has no room (`tx_free`) or the payload is too long.
         pub fn send(&mut self, input: &Input, output: &mut Output, payload: &[u8]) -> bool {
             let at = output.tx_count as usize;
-            if at >= FRAMES_PER_STEP || at >= input.tx_free as usize || payload.len() > PAYLOAD_MAX {
+            if at >= FRAMES_PER_STEP || at >= input.tx_free as usize || payload.len() > PAYLOAD_MAX
+            {
                 return false;
             }
             let mut frame = Frame::default();

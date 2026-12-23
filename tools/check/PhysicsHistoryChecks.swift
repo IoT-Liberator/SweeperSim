@@ -56,7 +56,7 @@ extension SessionChecks {
     precondition(history.shared != nil)
     for bench in [false, true] {
       guard let reader = runtime.physicsReader(bench: bench) else {
-        preconditionFailure("no s50_native_physics_v1")
+        preconditionFailure("no sweepersim_native_physics_v1")
       }
       history.drain(reader)
       precondition(reader.read() == nil && history.count == 0)

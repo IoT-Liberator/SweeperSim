@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Typed reading of the emulated board's text stream (`r16::run_publishing` output).
+//! Typed reading of the emulated board's text stream (`allwinner_r16::run_publishing` output).
 //!
 //! The board does not stamp most of its lines with virtual time, so the
 //! parser keeps two clocks. `floor` is a lower bound of the board's time

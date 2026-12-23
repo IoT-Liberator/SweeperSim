@@ -45,7 +45,9 @@ pub struct Block {
 
 /// FNV-1a 64, the identity of files named in a header. Not a security hash.
 pub fn fnv1a64(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 fn put_varint(out: &mut Vec<u8>, mut value: u64) {
@@ -74,13 +76,23 @@ pub struct Writer<W: Write> {
 
 impl<W: Write> Writer<W> {
     pub fn new(mut out: W, header: &[(&str, String)]) -> io::Result<Self> {
-        let text: String = header.iter().map(|(k, v)| format!("{k}={}\n", v.replace(['\n', '\r'], " "))).collect();
+        let text: String = header
+            .iter()
+            .map(|(k, v)| format!("{k}={}\n", v.replace(['\n', '\r'], " ")))
+            .collect();
         let mut start = MAGIC.to_vec();
         start.extend_from_slice(&VERSION.to_le_bytes());
         start.extend_from_slice(&(text.len() as u32).to_le_bytes());
         start.extend_from_slice(text.as_bytes());
         out.write_all(&start)?;
-        Ok(Self { out, previous: std::array::from_fn(|_| Vec::new()), scratch: Vec::new(), step: None, steps: 0, written: start.len() as u64 })
+        Ok(Self {
+            out,
+            previous: std::array::from_fn(|_| Vec::new()),
+            scratch: Vec::new(),
+            step: None,
+            steps: 0,
+            written: start.len() as u64,
+        })
     }
 
     /// Append one block; the step marker is written when the step changes.
@@ -104,7 +116,9 @@ impl<W: Write> Writer<W> {
             at += zeros;
             // A run of literals ends at two zeros in a row.
             let mut end = at;
-            while end < previous.len() && !(previous[end] == 0 && previous.get(end + 1).is_none_or(|b| *b == 0)) {
+            while end < previous.len()
+                && !(previous[end] == 0 && previous.get(end + 1).is_none_or(|b| *b == 0))
+            {
                 end += 1;
             }
             put_varint(&mut encoded, zeros as u64);
@@ -162,11 +176,20 @@ impl<R: Read> Reader<R> {
             .lines()
             .filter_map(|l| l.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
             .collect();
-        Ok(Self { input, header, previous: std::array::from_fn(|_| Vec::new()), step: 0, ended: None })
+        Ok(Self {
+            input,
+            header,
+            previous: std::array::from_fn(|_| Vec::new()),
+            step: 0,
+            ended: None,
+        })
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.header.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+        self.header
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
     }
 
     fn byte(&mut self) -> io::Result<Option<u8>> {
@@ -209,13 +232,20 @@ impl<R: Read> Reader<R> {
                     let slot = self.byte()?.ok_or_else(|| bad("recording cut off"))?;
                     let kind = self.byte()?.ok_or_else(|| bad("recording cut off"))?;
                     let (length, encoded) = (self.varint()?, self.varint()?);
-                    if usize::from(kind) >= KINDS || slot > 1 || length > LONGEST || encoded > 2 * LONGEST {
+                    if usize::from(kind) >= KINDS
+                        || slot > 1
+                        || length > LONGEST
+                        || encoded > 2 * LONGEST
+                    {
                         return Err(bad("invalid block"));
                     }
                     let mut packed = vec![0; encoded as usize];
                     self.input.read_exact(&mut packed)?;
                     let mut rest = Reader {
-                        input: packed.as_slice(), header: Vec::new(), previous: std::array::from_fn(|_| Vec::new()), step: 0,
+                        input: packed.as_slice(),
+                        header: Vec::new(),
+                        previous: std::array::from_fn(|_| Vec::new()),
+                        step: 0,
                         ended: None,
                     };
                     let block = &mut self.previous[usize::from(kind) * 2 + usize::from(slot)];
@@ -225,13 +255,21 @@ impl<R: Read> Reader<R> {
                         let zeros = rest.varint()? as usize;
                         let count = rest.varint()? as usize;
                         at = at.checked_add(zeros).ok_or_else(|| bad("invalid block"))?;
-                        let end = at.checked_add(count).filter(|e| *e <= block.len()).ok_or_else(|| bad("invalid block"))?;
+                        let end = at
+                            .checked_add(count)
+                            .filter(|e| *e <= block.len())
+                            .ok_or_else(|| bad("invalid block"))?;
                         for b in &mut block[at..end] {
                             *b ^= rest.byte()?.ok_or_else(|| bad("recording cut off"))?;
                         }
                         at = end;
                     }
-                    return Ok(Some(Block { step: self.step, slot, kind, bytes: block.clone() }));
+                    return Ok(Some(Block {
+                        step: self.step,
+                        slot,
+                        kind,
+                        bytes: block.clone(),
+                    }));
                 }
                 Some(_) => return Err(bad("unknown record")),
             }
@@ -247,19 +285,28 @@ mod tests {
     fn blocks_come_back_byte_for_byte() {
         let mut file = Vec::new();
         let blocks: Vec<Vec<u8>> = (0..50u32)
-            .map(|i| (0..400u32).map(|j| if j % 37 < i % 7 { (i * j) as u8 } else { 0 }).collect())
+            .map(|i| {
+                (0..400u32)
+                    .map(|j| if j % 37 < i % 7 { (i * j) as u8 } else { 0 })
+                    .collect()
+            })
             .collect();
         let mut writer = Writer::new(&mut file, &[("seed", "4".into())]).unwrap();
         for (i, bytes) in blocks.iter().enumerate() {
             // Lengths may change from block to block.
-            writer.block(i as u64 / 2, 1, INPUT, &bytes[..bytes.len() - i]).unwrap();
+            writer
+                .block(i as u64 / 2, 1, INPUT, &bytes[..bytes.len() - i])
+                .unwrap();
         }
         writer.finish(true).unwrap();
         let mut reader = Reader::new(file.as_slice()).unwrap();
         assert_eq!(reader.get("seed"), Some("4"));
         for (i, bytes) in blocks.iter().enumerate() {
             let block = reader.next().unwrap().unwrap();
-            assert_eq!((block.step, block.slot, block.kind), (i as u64 / 2, 1, INPUT));
+            assert_eq!(
+                (block.step, block.slot, block.kind),
+                (i as u64 / 2, 1, INPUT)
+            );
             assert_eq!(block.bytes, &bytes[..bytes.len() - i]);
         }
         assert_eq!(reader.next().unwrap(), None);

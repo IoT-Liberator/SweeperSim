@@ -3,7 +3,7 @@
 //! same Session contract as `sweepersim run`.
 
 use super::super::options::duration_ns;
-use s50_runtime::host::{robot_facts, RobotFacts};
+use sweepersim_engine::host::{robot_facts, RobotFacts};
 use super::library::{
     invalid, valid_id, Answer, Artifact, Fail, Scene, TempDir, Workspace, DOCK_TEMPLATE, KINDS, RESOURCES, TEMPLATE, V2_TEMPLATE,
 };
@@ -29,9 +29,8 @@ use replay_child::*;
 
 const MODEL: &str = "roborock_s50";
 const LAYERS: [&str; 5] = ["truth", "sensors", "actuators", "board", "link"];
-/// Public built-in models software in the loop can drive. Boards, the demo
-/// libraries and the dock belong to the S50.
-const MODELS: [&str; 3] = [MODEL, "roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"];
+/// Boards, the demo libraries and the dock belong to the S50; software in the
+/// loop drives every built-in model.
 const DEMO: &str = "sweepersim_fw_s50";
 const MAX_INPUTS: usize = 64;
 /// Characters of one console line a reply carries.
@@ -204,8 +203,9 @@ impl Adapter {
         let mut models: Vec<Model> = Vec::new();
         for value in robots {
             let new: Vec<Model> = if value == MODEL {
-                MODELS
-                    .into_iter()
+                sweepersim_robots::ROBOTS
+                    .iter()
+                    .map(|r| r.name)
                     .map(|id| Ok(Model { facts: robot_facts(id)?, source: id.into(), builtin: true }))
                     .collect::<Result<_, String>>()
                     .map_err(|_| "a built-in robot failed to load")?
@@ -217,7 +217,7 @@ impl Adapter {
                     .ok_or("--robot takes roborock_s50 or a robot description file")?;
                 let source = path_text(&path);
                 let facts = robot_facts(&source).map_err(|_| "the robot description file does not load")?;
-                if MODELS.contains(&facts.id.as_str()) {
+                if sweepersim_robots::by_name(&facts.id).is_some() {
                     return Err("a robot file must not carry the name of a built-in model");
                 }
                 vec![Model { facts, source, builtin: false }]
@@ -283,119 +283,14 @@ impl Adapter {
             "sim_catalog" => self.catalog(args),
             "session_create" => self.create(args),
             "session_status" => self.status(args),
-            "session_start" => {
-                let live = self.idle(args)?;
-                if live.state != "created" {
-                    return Err(Fail::new("invalid_state", "Operation is unavailable in this state.").hint("The session has already started."));
-                }
-                self.exchange(json!({"op":"start"}), tick)?;
-                Ok(envelope(self.current.as_ref().expect("open")))
-            }
-            "sim_step" => {
-                self.idle(args)?;
-                let count = args["count"].as_u64().unwrap_or(1);
-                let began = std::time::Instant::now();
-                self.advance(Some(count), Vec::new(), tick)?;
-                let spent = wall_ms(began);
-                let mut reply = envelope(self.current.as_ref().expect("open"));
-                reply["completed_steps"] = json!(count);
-                stamp(&mut reply, spent, count);
-                Ok(reply)
-            }
+            "session_start" => self.session_start(args, tick),
+            "sim_step" => self.sim_step(args, tick),
             "sim_run" => self.sim_run(args, tick),
-            "sim_pause" => {
-                let live = self.live(args)?;
-                if let (Some(_), Some(process)) = (live.running_from, live.process.as_mut()) {
-                    process.send(&json!({"op":"pause"}));
-                    let done = process.wait(&mut live.record, &mut |_| false);
-                    let from = live.running_from.take().unwrap_or(0);
-                    match done {
-                        Ok(done) => {
-                            live.last_stop = stop_of(&done, &[]);
-                            let outcome = Self::landed(live, done);
-                            let advanced = (live.record.t_ns - from) / 1_000_000;
-                            live.journal.push(json!({"op":"run","ms":advanced}));
-                            live.last_wall = live.started.take().map(|began| (wall_ms(began), advanced));
-                            outcome?;
-                        }
-                        Err(fail) => {
-                            live.state = "failed";
-                            live.process = None;
-                            live.last_error = Some(fail.json());
-                            return Err(fail);
-                        }
-                    }
-                }
-                let mut reply = envelope(live);
-                reply["stop"] = live.last_stop.clone();
-                if let Some((spent, advanced)) = live.last_wall {
-                    stamp(&mut reply, spent, advanced);
-                }
-                Ok(reply)
-            }
-            "input_send" => {
-                let live = self.idle(args)?;
-                let (board, scene) = (live.board, live.recipe.scene.clone());
-                let radius = self.clearance();
-                let now = self.current.as_ref().map_or(0, |l| l.record.t_ns / 1_000_000);
-                let at = args["at_ms"].as_u64();
-                if at.is_some_and(|at| at < now) {
-                    return Err(invalid(format!("at_ms is in the past: virtual time is {now} ms.")));
-                }
-                let input = build_input(args, &["session", "generation", "kind"], board, &scene, radius)?;
-                let ticket = self.send_input(input)?;
-                let mut reply = envelope(self.current.as_ref().expect("open"));
-                reply["ticket"] = json!(ticket);
-                // When it will act: the start of that step.
-                reply["at_ms"] = json!(at.unwrap_or(now));
-                Ok(reply)
-            }
-            "robot_state" => {
-                let live = self.live(args)?;
-                if live.state == "created" {
-                    return Err(Fail::new("invalid_state", "Operation is unavailable in this state.").hint("Call session_start first."));
-                }
-                let mut reply = envelope(live);
-                let truth = &live.record.observation["truth"];
-                let pose = [truth["position_m"][0].as_f64(), truth["position_m"][1].as_f64(), truth["rpy_rad"][2].as_f64()];
-                if let [Some(x), Some(y), Some(yaw)] = pose {
-                    let asked = args["layers"].as_array().is_none_or(|l| l.iter().any(|v| v == "truth"));
-                    if let Some(dock) = live.record.dock_error([x, y, yaw]).filter(|_| asked) {
-                        reply["dock"] = dock;
-                    }
-                }
-                for layer in LAYERS {
-                    let wanted = args["layers"].as_array().is_none_or(|l| l.iter().any(|v| v == layer));
-                    // Only a session with a link has that layer at all.
-                    if wanted && (layer != "link" || !live.record.observation[layer].is_null()) {
-                        reply[layer] = live.record.observation[layer].clone();
-                    }
-                }
-                Ok(reply)
-            }
-            "session_reset" => {
-                let live = self.live(args)?;
-                let (token, generation, recipe, started) = (live.token.clone(), live.generation + 1, live.recipe.clone(), live.state != "created");
-                let mut recipe = recipe;
-                let previous = self.retire().map(|(old, id)| {
-                    // Flash survives a reset; a session that crashed keeps what it began with.
-                    recipe.storage.extend(old.stored);
-                    id
-                });
-                self.open(recipe, started, generation, token)?;
-                let live = self.current.as_ref().expect("open");
-                let mut reply = envelope(live);
-                reply["artifacts"] = live.record.artifacts.clone();
-                reply["previous_run"] = json!(previous);
-                Ok(reply)
-            }
-            "session_close" => {
-                self.live(args)?;
-                let (live, run) = self.retire().expect("checked");
-                let mut reply = envelope(&live);
-                reply["run"] = json!(run);
-                Ok(reply)
-            }
+            "sim_pause" => self.sim_pause(args),
+            "input_send" => self.input_send(args),
+            "robot_state" => self.robot_state(args),
+            "session_reset" => self.session_reset(args),
+            "session_close" => self.session_close(args),
             "session_replay" => self.replay(args, tick),
             "batch_run" => self.batch(args, tick),
             "events_read" => self.events(args),
@@ -411,21 +306,142 @@ impl Adapter {
             "mcu_inspect" => self.inspect(args, tick),
             "firmware_template" => self.template(args),
             "scene_register" => self.register_scene(args),
-            "resource_read" => {
-                let (mime, text) = self.resource(args["uri"].as_str().unwrap_or(""))?;
-                let offset = args["offset"].as_u64().unwrap_or(0) as usize;
-                let limit = args["limit"].as_u64().unwrap_or(24_000) as usize;
-                let part: String = text.chars().skip(offset).take(limit).collect();
-                let total = text.chars().count();
-                let next = offset + part.chars().count();
-                let mut reply = json!({"uri":args["uri"],"mime":mime,"text":part,"total_chars":total});
-                if next < total {
-                    reply["next_offset"] = json!(next);
-                }
-                Ok(reply)
-            }
+            "resource_read" => self.resource_read(args),
             _ => Err(Fail::new("unsupported", "Operation is unsupported by this profile.")),
         }
+    }
+
+    fn session_start(&mut self, args: &Value, tick: &mut Tick) -> Answer<Value> {
+        let live = self.idle(args)?;
+        if live.state != "created" {
+            return Err(Fail::new("invalid_state", "Operation is unavailable in this state.").hint("The session has already started."));
+        }
+        self.exchange(json!({"op":"start"}), tick)?;
+        Ok(envelope(self.current.as_ref().expect("open")))
+    }
+
+    fn sim_step(&mut self, args: &Value, tick: &mut Tick) -> Answer<Value> {
+        self.idle(args)?;
+        let count = args["count"].as_u64().unwrap_or(1);
+        let began = std::time::Instant::now();
+        self.advance(Some(count), Vec::new(), tick)?;
+        let spent = wall_ms(began);
+        let mut reply = envelope(self.current.as_ref().expect("open"));
+        reply["completed_steps"] = json!(count);
+        stamp(&mut reply, spent, count);
+        Ok(reply)
+    }
+
+    fn sim_pause(&mut self, args: &Value) -> Answer<Value> {
+        let live = self.live(args)?;
+        if let (Some(_), Some(process)) = (live.running_from, live.process.as_mut()) {
+            process.send(&json!({"op":"pause"}));
+            let done = process.wait(&mut live.record, &mut |_| false);
+            let from = live.running_from.take().unwrap_or(0);
+            match done {
+                Ok(done) => {
+                    live.last_stop = stop_of(&done, &[]);
+                    let outcome = Self::landed(live, done);
+                    let advanced = (live.record.t_ns - from) / 1_000_000;
+                    live.journal.push(json!({"op":"run","ms":advanced}));
+                    live.last_wall = live.started.take().map(|began| (wall_ms(began), advanced));
+                    outcome?;
+                }
+                Err(fail) => {
+                    live.state = "failed";
+                    live.process = None;
+                    live.last_error = Some(fail.json());
+                    return Err(fail);
+                }
+            }
+        }
+        let mut reply = envelope(live);
+        reply["stop"] = live.last_stop.clone();
+        if let Some((spent, advanced)) = live.last_wall {
+            stamp(&mut reply, spent, advanced);
+        }
+        Ok(reply)
+    }
+
+    fn input_send(&mut self, args: &Value) -> Answer<Value> {
+        let live = self.idle(args)?;
+        let (board, scene) = (live.board, live.recipe.scene.clone());
+        let radius = self.clearance();
+        let now = self.current.as_ref().map_or(0, |l| l.record.t_ns / 1_000_000);
+        let at = args["at_ms"].as_u64();
+        if at.is_some_and(|at| at < now) {
+            return Err(invalid(format!("at_ms is in the past: virtual time is {now} ms.")));
+        }
+        let input = build_input(args, &["session", "generation", "kind"], board, &scene, radius)?;
+        let ticket = self.send_input(input)?;
+        let mut reply = envelope(self.current.as_ref().expect("open"));
+        reply["ticket"] = json!(ticket);
+        // When it will act: the start of that step.
+        reply["at_ms"] = json!(at.unwrap_or(now));
+        Ok(reply)
+    }
+
+    fn robot_state(&mut self, args: &Value) -> Answer<Value> {
+        let live = self.live(args)?;
+        if live.state == "created" {
+            return Err(Fail::new("invalid_state", "Operation is unavailable in this state.").hint("Call session_start first."));
+        }
+        let mut reply = envelope(live);
+        let truth = &live.record.observation["truth"];
+        let pose = [truth["position_m"][0].as_f64(), truth["position_m"][1].as_f64(), truth["rpy_rad"][2].as_f64()];
+        if let [Some(x), Some(y), Some(yaw)] = pose {
+            let asked = args["layers"].as_array().is_none_or(|l| l.iter().any(|v| v == "truth"));
+            if let Some(dock) = live.record.dock_error([x, y, yaw]).filter(|_| asked) {
+                reply["dock"] = dock;
+            }
+        }
+        for layer in LAYERS {
+            let wanted = args["layers"].as_array().is_none_or(|l| l.iter().any(|v| v == layer));
+            // Only a session with a link has that layer at all.
+            if wanted && (layer != "link" || !live.record.observation[layer].is_null()) {
+                reply[layer] = live.record.observation[layer].clone();
+            }
+        }
+        Ok(reply)
+    }
+
+    fn session_reset(&mut self, args: &Value) -> Answer<Value> {
+        let live = self.live(args)?;
+        let (token, generation, recipe, started) = (live.token.clone(), live.generation + 1, live.recipe.clone(), live.state != "created");
+        let mut recipe = recipe;
+        let previous = self.retire().map(|(old, id)| {
+            // Flash survives a reset; a session that crashed keeps what it began with.
+            recipe.storage.extend(old.stored);
+            id
+        });
+        self.open(recipe, started, generation, token)?;
+        let live = self.current.as_ref().expect("open");
+        let mut reply = envelope(live);
+        reply["artifacts"] = live.record.artifacts.clone();
+        reply["previous_run"] = json!(previous);
+        Ok(reply)
+    }
+
+    fn session_close(&mut self, args: &Value) -> Answer<Value> {
+        self.live(args)?;
+        let (live, run) = self.retire().expect("checked");
+        let mut reply = envelope(&live);
+        reply["run"] = json!(run);
+        Ok(reply)
+    }
+
+    fn resource_read(&mut self, args: &Value) -> Answer<Value> {
+        let (mime, text) = self.resource(args["uri"].as_str().unwrap_or(""))?;
+        let offset = args["offset"].as_u64().unwrap_or(0) as usize;
+        let limit = args["limit"].as_u64().unwrap_or(24_000) as usize;
+        let part: String = text.chars().skip(offset).take(limit).collect();
+        let total = text.chars().count();
+        let next = offset + part.chars().count();
+        let mut reply = json!({"uri":args["uri"],"mime":mime,"text":part,"total_chars":total});
+        if next < total {
+            reply["next_offset"] = json!(next);
+        }
+        Ok(reply)
     }
 }
 

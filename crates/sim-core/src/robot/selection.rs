@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Which robot: built-in ids, `--robot` and `S50_ROBOT`, the model in use.
+//! Which robot: built-in ids, `--robot` and `SWEEPERSIM_ROBOT`, the model in use.
 
 use super::*;
 
 /// The robot models embedded in the executable: canonical id (the SDF model
-/// name) and text. Selected by id, ignoring case and hyphen/underscore.
-pub(super) const BUILT_INS: [(&str, &str); 3] = [
-    ("roborock_s50", BUILT_IN),
-    ("roborock_s6_pure", include_str!("../../../../robots/s6-pure/robot.sdf")),
-    ("xiaomi_mijia_g1_mjstg1", include_str!("../../../../robots/mjstg1/robot.sdf")),
-];
+/// name) and text, in the order of `robots/registry.tsv`. Selected by id,
+/// ignoring case and hyphen/underscore.
+pub(super) const BUILT_INS: [(&str, &str); sweepersim_robots::ROBOTS.len()] = built_ins();
+
+const fn built_ins() -> [(&'static str, &'static str); sweepersim_robots::ROBOTS.len()] {
+    let mut all = [("", ""); sweepersim_robots::ROBOTS.len()];
+    let mut i = 0;
+    while i < all.len() {
+        all[i] = (sweepersim_robots::ROBOTS[i].name, sweepersim_robots::ROBOTS[i].sdf);
+        i += 1;
+    }
+    all
+}
 
 pub(super) const fn built_in_ids() -> [&'static str; BUILT_INS.len()] {
     let mut ids = [""; BUILT_INS.len()];
@@ -30,10 +37,13 @@ pub fn builtin_model_ids() -> &'static [&'static str] {
 }
 
 /// One-line rule of the option, for the help texts.
-pub const RULE: &str = "ID is roborock_s50, roborock_s6_pure or xiaomi_mijia_g1_mjstg1 \
-(case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file";
+pub const RULE: &str = concat!(
+    "ID is ",
+    sweepersim_robots::id_list!(),
+    " (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file"
+);
 
-/// A resolved model: what `--robot` / `S50_ROBOT` named.
+/// A resolved model: what `--robot` / `SWEEPERSIM_ROBOT` named.
 #[derive(Debug)]
 pub struct Selected {
     pub robot: Robot,
@@ -98,7 +108,7 @@ pub fn resolve_value(value: &str) -> Result<Selected, String> {
 }
 
 /// The model a process selects: `--robot VALUE` in `args` (the first one),
-/// else `env` (`S50_ROBOT`, empty counts as unset), else the Roborock S50.
+/// else `env` (`SWEEPERSIM_ROBOT`, empty counts as unset), else the Roborock S50.
 pub fn resolve(args: &[OsString], env: Option<&OsStr>) -> Result<Selected, String> {
     let value = match args.iter().position(|a| a == "--robot") {
         Some(i) => Some(args.get(i + 1).ok_or("--robot needs a value (ID or FILE)")?.as_os_str()),
@@ -106,32 +116,32 @@ pub fn resolve(args: &[OsString], env: Option<&OsStr>) -> Result<Selected, Strin
     };
     match value {
         Some(v) => resolve_value(v.to_str().ok_or("robot model: the value is not valid UTF-8")?),
-        None => resolve_value("roborock_s50"),
+        None => resolve_value(BUILT_IN_IDS[0]),
     }
 }
 
 pub(super) static ACTIVE: OnceLock<Selected> = OnceLock::new();
 
-/// The model chosen for this process, from its arguments and `S50_ROBOT`,
+/// The model chosen for this process, from its arguments and `SWEEPERSIM_ROBOT`,
 /// made once. An error ends the process with status 2.
 pub fn selected() -> &'static Selected {
     ACTIVE.get_or_init(|| {
         let args: Vec<OsString> = std::env::args_os().collect();
-        resolve(&args, std::env::var_os("S50_ROBOT").as_deref()).unwrap_or_else(|e| {
+        resolve(&args, std::env::var_os("SWEEPERSIM_ROBOT").as_deref()).unwrap_or_else(|e| {
             eprintln!("error: {e}");
             std::process::exit(2);
         })
     })
 }
 
-/// [`selected`] for a host that must report a bad `--robot` or `S50_ROBOT`
+/// [`selected`] for a host that must report a bad `--robot` or `SWEEPERSIM_ROBOT`
 /// to its caller instead of ending the process.
 pub fn try_selected() -> Result<&'static Selected, String> {
     if let Some(selected) = ACTIVE.get() {
         return Ok(selected);
     }
     let args: Vec<OsString> = std::env::args_os().collect();
-    let choice = resolve(&args, std::env::var_os("S50_ROBOT").as_deref())?;
+    let choice = resolve(&args, std::env::var_os("SWEEPERSIM_ROBOT").as_deref())?;
     Ok(ACTIVE.get_or_init(|| choice))
 }
 

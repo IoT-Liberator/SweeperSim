@@ -30,7 +30,7 @@ process, then runs the two native sessions separately and concurrently.
 It compares complete observer output, including the last LiDAR bin. No Linux
 guest is started.
 
-Select a board with '--robot' or 'S50_ROBOT'. An explicit SDF path retains
+Select a board with '--robot' or 'SWEEPERSIM_ROBOT'. An explicit SDF path retains
 the file's geometry and sensor description. Use the firmware matching its
 model ID. The following commands show Linux names. Substitute '.dylib' on
 Mac. On Windows use 'sweepersim_fw_s50.dll'. The stream executable is 'sweepersim-controller-s50'.
@@ -88,8 +88,8 @@ The optional 'uint32_t sweepersim_fw_profile_v1(void)' identifies a plugin.
 Unmarked existing libraries may still serve their original slots.
 
 In process, select a model with
-'int32_t s50_native_sil_robot_v1(void *ctx, const char *robot_utf8)' after
-creation and before 's50_native_run_sil_v1'. An ID or SDF path is resolved
+'int32_t sweepersim_native_sil_robot_v1(void *ctx, const char *robot_utf8)' after
+creation and before 'sweepersim_native_run_sil_v1'. An ID or SDF path is resolved
 before the selector returns. NULL restores the launch default. Status values
 are 0 success, 1 invalid, 2 started, 3 closed. A direct AP uses a NULL or
 empty MCU path. The default S50 still requires both libraries. Legacy
@@ -120,7 +120,7 @@ bit 1 marks valid velocity. The exact codec is shared in
 'crates/sweepersim-sil/src/sil_contract/stream.rs'. See 'firmware/verify/src/main.rs'
 for independent input vectors.
 
-The Rust host adapter 's50_runtime::sil_stream::run_direct' runs a direct AP
+The Rust host adapter 'sweepersim_engine::sil_stream::run_direct' runs a direct AP
 using a supplied transport callback. Call 'encode_frame', write all 448
 bytes, read exactly 48, then call 'decode_command'. Return a transport error
 on EOF or invalid output. It stops before integrating a stale command.
@@ -173,7 +173,7 @@ Register transactions execute in call order. The plugin cannot advance time.
 
 | S50 slot | Emulated input | Local library | Role |
 |---|---|---|---|
-| Application processor | --root DIR with the existing R16 emulator options | --ap-node FILE | 2 |
+| Application processor | --root DIR with the existing Allwinner R16 emulator options | --ap-node FILE | 2 |
 | Drive microcontroller | --firmware FILE or --custom-firmware FILE | --mcu-node FILE | 1 |
 
 Select exactly one input per row. The same choices are available through
@@ -193,7 +193,7 @@ The local AP path requires no boot bundle, kernel or Unicorn worker.
     cargo test --release --offline --locked -p sim-core --test processor_nodes -- --include-ignored --test-threads=1
 
 The integration test also builds a tiny polling Thumb echo image in memory
-and runs it through the emulated F103. S50_NODE_EXAMPLE_DIR can point the
+and runs it through the emulated F103. SWEEPERSIM_NODE_EXAMPLE_DIR can point the
 test to the directory of the two libraries. With an emulated AP, the normal
 Linux boot artifacts and worker are still required. A transport test does
 not establish that a replacement implements the protocol or behavior of
@@ -203,7 +203,7 @@ boot services in a specific image.
 
 | Path | Inputs and outputs | Scope |
 |---|---|---|
-| R16 local, 24 MHz | CCU 0x01c20000, PIO 0x01c20800, PWM0 0x01c21400, UART0/1/2 0x01c28000 + port × 0x400, TWI1 0x01c2b000 | DeviceIo register model, including serial FIFOs and PH0 spindle duty. Aligned 32-bit requests. UARTs also accept 8- and 16-bit requests at the register base. |
+| Allwinner R16 local, 24 MHz | CCU 0x01c20000, PIO 0x01c20800, PWM0 0x01c21400, UART0/1/2 0x01c28000 + port × 0x400, TWI1 0x01c2b000 | DeviceIo register model, including serial FIFOs and PH0 spindle duty. Aligned 32-bit requests. UARTs also accept 8- and 16-bit requests at the register base. |
 | F103 local, 72 MHz | APB1/2 0x40000000–0x4001ffff and RCC 0x40021000–0x400213ff | The same peripheral bus used by the emulated core. GPIO levels include keys, bumpers and encoders. Timers, ADC, SPI2 and I²C require the same peripheral setup. Access widths are in bytes. |
 | AP → MCU | UART2 writes and PG13 | UART characters reach USART2 at 625 board ticks per character. PG13 drives PA12. The serial and parallel scheduler policies are unchanged. |
 | MCU → AP | USART2 data register writes and UART2 FIFO | Trace channel 2 records the writes themselves. In a processor graph, each byte spends 625 board ticks on the return wire before it can enter the AP FIFO. The earlier paired emulator keeps its established schedule. |
@@ -231,4 +231,4 @@ local AP these same register conditions establish link readiness without
 requiring any console text. The MCU must be ready at link opening after
 the 2.5 s boot interval. Vendor-image startup keeps its existing checks.
 A custom image that deliberately omits USART2 can instead run on the
-standalone STM32 bench via s50 --live or s50_native_run_bench_v1.
+standalone STM32 bench via sweepersim-bench --live or sweepersim_native_run_bench_v1.

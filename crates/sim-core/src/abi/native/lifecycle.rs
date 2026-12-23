@@ -6,7 +6,7 @@ use super::*;
 /// Set a single board processor before starting its session. An image or
 /// trusted library path is copied on success. See native-options.h.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_processor_v1(
+pub unsafe extern "C" fn sweepersim_native_processor_v1(
     ctx: *mut c_void, role: u32, kind: u32, value: *const c_char,
 ) -> c_int {
     let Some(session) = (unsafe { ctx.cast::<Session>().as_ref() }) else { return ERROR };
@@ -34,7 +34,7 @@ pub unsafe extern "C" fn s50_native_processor_v1(
 /// Configure one live, unstarted session. See native-options.h. A non-null
 /// worker is a readable, NUL-terminated UTF-8 path for the duration of this call.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_run_options_v1(
+pub unsafe extern "C" fn sweepersim_native_run_options_v1(
     ctx: *mut c_void, power: u32, worker: *const c_char,
 ) -> c_int {
     let Some(session) = (unsafe { ctx.cast::<Session>().as_ref() }) else { return ERROR };
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn s50_native_run_options_v1(
 }
 
 #[no_mangle]
-pub extern "C" fn s50_native_create_v1() -> *mut c_void {
+pub extern "C" fn sweepersim_native_create_v1() -> *mut c_void {
     catch_unwind(|| Box::into_raw(Box::new(Session::default())).cast::<c_void>())
         .unwrap_or(ptr::null_mut())
 }
@@ -69,7 +69,7 @@ pub extern "C" fn s50_native_create_v1() -> *mut c_void {
 /// The caller keeps its descriptor. It must remain valid during this call.
 #[cfg(unix)]
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_record_v1(ctx: *mut c_void, fd: c_int) -> c_int {
+pub unsafe extern "C" fn sweepersim_native_record_v1(ctx: *mut c_void, fd: c_int) -> c_int {
     use std::os::fd::BorrowedFd;
     let Some(session) = (unsafe { ctx.cast::<Session>().as_ref() }) else { return ERROR };
     if fd < 0 { return ERROR; }
@@ -85,7 +85,7 @@ pub unsafe extern "C" fn s50_native_record_v1(ctx: *mut c_void, fd: c_int) -> c_
 /// before returning so callers may immediately close their copy.
 #[cfg(windows)]
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_record_handle_v1(ctx: *mut c_void, handle: *mut c_void) -> c_int {
+pub unsafe extern "C" fn sweepersim_native_record_handle_v1(ctx: *mut c_void, handle: *mut c_void) -> c_int {
     use std::os::windows::io::BorrowedHandle;
     let Some(session) = (unsafe { ctx.cast::<Session>().as_ref() }) else { return ERROR };
     if handle.is_null() || handle as isize == -1 { return ERROR; }
@@ -102,7 +102,7 @@ pub unsafe extern "C" fn s50_native_record_handle_v1(ctx: *mut c_void, handle: *
 /// Commands are at most 4096 bytes, except a `lidar` scene command, which
 /// may be as long as a scene.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_send_v1(
+pub unsafe extern "C" fn sweepersim_native_send_v1(
     ctx: *mut c_void,
     bytes: *const u8,
     len: usize,
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn s50_native_send_v1(
 /// The consumer must join run and finish all sends before this call. No
 /// further calls using this handle are allowed. A null handle is a no-op.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_free_v1(ctx: *mut c_void) {
+pub unsafe extern "C" fn sweepersim_native_free_v1(ctx: *mut c_void) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if !ctx.is_null() {
             unsafe { drop(Box::from_raw(ctx.cast::<Session>())) };
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn s50_native_free_v1(ctx: *mut c_void) {
 /// itself, so that a scene's geometry reaches the engine as it does from
 /// the command line.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_scene_command_v1(
+pub unsafe extern "C" fn sweepersim_native_scene_command_v1(
     path: *const c_char,
     output: Option<OutputFn>,
     user: *mut c_void,

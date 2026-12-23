@@ -1,9 +1,9 @@
 # CortexSim in SweeperSim
 
-The S50 runtime uses one Rust MCU library. Cargo resolves the existing
+The engine uses one Rust MCU library. Cargo resolves the existing
 `s50_stm32` imports to the local package `cortexsim-core`. The built-in
 F103 map, event timing contract and S50 wiring remain in the S50 path.
-The thread named `s50-stm32` keeps its name.
+The thread that runs it is named `sweepersim-stm32`.
 
 ## Source and licence
 

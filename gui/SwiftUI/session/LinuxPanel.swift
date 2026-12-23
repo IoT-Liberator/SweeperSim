@@ -172,7 +172,7 @@ struct LiveRay {
 // MARK: - The robot's own map
 
 // The engine prints the OEM application's map as `ROBOT_MAP_*` lines; their
-// exact format is documented at `RobotMap` in crates/sim-core/src/r16/map_publish.rs.
+// exact format is documented at `RobotMap` in crates/sim-core/src/allwinner_r16/map_publish.rs.
 
 /// The robot's occupancy grid, cropped to the box of its known cells.
 struct RobotMapGrid: Equatable, Sendable {
@@ -523,7 +523,7 @@ final class LinuxOutput: @unchecked Sendable {
 @MainActor
 final class LinuxRun: ObservableObject {
   @Published private(set) var robot: RobotProfile = .s50
-  @Published private var s50Mode: RobotExecutionMode = Bundle.main.object(forInfoDictionaryKey: "FirmwareReference") == nil || Bundle.main.object(forInfoDictionaryKey: "R16LinuxRoot") == nil ? .sil : .oem
+  @Published private var s50Mode: RobotExecutionMode = Bundle.main.object(forInfoDictionaryKey: "FirmwareReference") == nil || Bundle.main.object(forInfoDictionaryKey: "AllwinnerR16LinuxRoot") == nil ? .sil : .oem
   @Published var apChoice: NativeRuntime.Processor?
   @Published var mcuChoice: NativeRuntime.Processor?
   @Published private var navigation = [RobotProfile: URL]()
@@ -627,7 +627,7 @@ final class LinuxRun: ObservableObject {
   init(trace: TraceLibrary? = TraceLibrary.bundled) {
     mcuRecording = LinuxRun.emptyRecording(trace)
     let process = ProcessInfo.processInfo
-    startupChoice = ComparisonScan.modelChoice(arguments: process.arguments, environment: process.environment["S50_ROBOT"])
+    startupChoice = ComparisonScan.modelChoice(arguments: process.arguments, environment: process.environment["SWEEPERSIM_ROBOT"])
 
   }
   /// Transfers received so far; changes whenever `mcuRecording` grew.
@@ -716,10 +716,10 @@ final class LinuxRun: ObservableObject {
       throw SetupError(errorDescription: "No scene is configured. Choose one with File ▸ Open Scene….")
     }
     let scene = try NativeRuntime.sceneCommand(
-      library: frameworks.appendingPathComponent("libs50_runtime.dylib"), scene: sceneFile)
+      library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"), scene: sceneFile)
     return try job(
       scene: scene, frameworks: frameworks,
-      root: meta.object(forInfoDictionaryKey: "R16LinuxRoot") as? String,
+      root: meta.object(forInfoDictionaryKey: "AllwinnerR16LinuxRoot") as? String,
       firmware: meta.object(forInfoDictionaryKey: "FirmwareReference") as? String)
   }
 
@@ -758,7 +758,7 @@ final class LinuxRun: ObservableObject {
       let recordings = try Recordings.directory()
       launch(
         try job(meta, frameworks: frameworks),
-        library: frameworks.appendingPathComponent("libs50_runtime.dylib"),
+        library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"),
         recordings: recordings)
     } catch {
       clear()

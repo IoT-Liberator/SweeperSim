@@ -10,9 +10,9 @@ devices and the clock.
 | --- | --- |
 | AArch64 guest on Apple Silicon (Hypervisor.framework) | Runs: our bare-metal guest and a Linux guest |
 | AArch64 guest on ARM64 Linux (KVM) | Written, compiled and linked for aarch64-linux; **never run** |
-| 32-bit ARM guest on ARM64 Linux with AArch32 at EL1 (KVM) | vCPU setup written, never run; the R16 board is not ported |
+| 32-bit ARM guest on ARM64 Linux with AArch32 at EL1 (KVM) | vCPU setup written, never run; the Allwinner R16 board is not ported |
 | ARM64 Windows (WHP) | Not written |
-| R16 (32-bit Cortex-A7) on a Mac | Impossible: Apple Silicon has no AArch32. Emulated by `unicorn-worker` |
+| Allwinner R16 (32-bit Cortex-A7) on a Mac | Impossible: Apple Silicon has no AArch32. Emulated by `unicorn-worker` |
 | Cortex-M | Cannot be virtualised on any of these hosts |
 
 The simulator itself has no robot with an AArch64 processor yet, so its
@@ -27,7 +27,7 @@ sessions do not use `virt-worker`.
   and virtualisation and says why something is impossible.
 - `crates/virt-worker` (Apache-2.0): a separate program with no Unicorn and no
   GPL code. One vCPU, RAM at `0x4000_0000`, a GICv2 at `0x0800_0000` (the
-  model of `r16-soc`), a PL011 at `0x0900_0000` (SPI 1), the virtual timer, the
+  model of `allwinner-r16`), a PL011 at `0x0900_0000` (SPI 1), the virtual timer, the
   PSCI calls a single-CPU Linux makes, and a device tree it builds itself.
 
 ## Time

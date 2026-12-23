@@ -393,21 +393,21 @@ impl Stream {
 }
 
 #[no_mangle]
-pub extern "C" fn s50_native_view_stream_create_v1(bins: u32) -> *mut Stream {
+pub extern "C" fn sweepersim_native_view_stream_create_v1(bins: u32) -> *mut Stream {
     Box::into_raw(Box::new(Stream {
         bins,
         ..Stream::default()
     }))
 }
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_stream_free_v1(stream: *mut Stream) {
+pub unsafe extern "C" fn sweepersim_native_view_stream_free_v1(stream: *mut Stream) {
     if !stream.is_null() {
         drop(Box::from_raw(stream));
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_stream_line_v1(
+pub unsafe extern "C" fn sweepersim_native_view_stream_line_v1(
     stream: *mut Stream,
     line: *const u8,
     bytes: u32,

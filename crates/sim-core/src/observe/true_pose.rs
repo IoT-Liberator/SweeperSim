@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A read-only window on the simulation's true state, for a viewer.
 //!
-//! The physics worker (`s50-physics`) integrates the robot in steps of 2.5 ms
+//! The physics worker (`sweepersim-physics`) integrates the robot in steps of 2.5 ms
 //! of virtual time. At the start of each step it publishes where the robot
 //! is at that instant and where the scanner's turntable points, into one
 //! process-wide slot. Any thread may read the latest snapshot at any time.
@@ -27,9 +27,9 @@
 
 use std::sync::atomic::{fence, AtomicU32, AtomicU64, Ordering};
 
-/// The snapshot as the C ABI has it (`s50_native_truth_v1`). Plain data:
+/// The snapshot as the C ABI has it (`sweepersim_native_truth_v1`). Plain data:
 /// fixed layout, no pointers, no padding. A reader sets `size` to
-/// `sizeof(S50TruthV1)` (144) before the call.
+/// `sizeof(SweeperSimTruthV1)` (144) before the call.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TruthV1 {

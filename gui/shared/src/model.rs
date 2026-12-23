@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Renderer-neutral scene assets and the runtime's articulated rig.
-pub(crate) use crate::assets::FILES;
 pub use crate::assets::*;
 use crate::{err, ffi::*, root, Plan, Result};
 pub use glam::{Mat4, Vec3};
@@ -8,10 +7,8 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, fs, path::Path};
 impl Model {
     pub fn load(id: u32) -> Result<Self> {
-        let name = FILES
-            .get(id.wrapping_sub(1) as usize)
-            .ok_or("Unsupported model")?;
-        Self::read(&root().join("robots").join(name), id)
+        let robot = by_id(id).ok_or("Unsupported model")?;
+        Self::read(&root().join("robots").join(robot.dir), id)
     }
     pub fn pose(
         &self,

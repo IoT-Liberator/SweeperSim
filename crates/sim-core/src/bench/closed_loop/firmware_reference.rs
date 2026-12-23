@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 #[test]
-#[ignore = "requires S50_FIRMWARE"]
+#[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn off_dock_source_and_pack_first_minute() {
     let opts = crate::Options {
         live: true, external: false, imu: true, trace: false, trace_duty: false,
-        image: std::env::var_os("S50_FIRMWARE").unwrap().into(), ram_kib: 64,
+        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
         end: 60_000 * MS,
     };
     let mut b = Bench::load(&opts).unwrap();

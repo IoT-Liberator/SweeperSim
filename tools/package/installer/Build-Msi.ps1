@@ -50,7 +50,7 @@ try {
     $null = New-Item -ItemType Directory -Force -Path $licenses
     Copy-Item -LiteralPath "$root\LICENSE","$root\NOTICE","$root\THIRD-PARTY-NOTICES.txt" -Destination $licenses
     Copy-Item -LiteralPath "$root\crates\cortexsim-core\NOTICE" -Destination "$licenses\cortexsim-core-NOTICE.txt"
-    foreach ($crate in 'unicorn-worker','sim-ipc-proto','r16-soc','cpu-backend','cortexsim-core') {
+    foreach ($crate in 'unicorn-worker','sim-ipc-proto','allwinner-r16','cpu-backend','cortexsim-core') {
         foreach ($file in Get-ChildItem -Path "$root\crates\$crate\LICENSE*" -File) {
             Copy-Item -LiteralPath $file.FullName -Destination "$licenses\$crate-$($file.Name).txt"
         }
@@ -64,7 +64,7 @@ try {
     $text = $text.Replace('\','\\').Replace('{','\{').Replace('}','\}') -replace '\r?\n','\par '
     Write-Text "$job\Licenses.rtf" ('{\rtf1\ansi{\fonttbl{\f0 Segoe UI;}}\f0\fs18 ' + $text + '}')
 
-    $required = @('SweeperSim.exe','s50_runtime.dll','native_firmware_example.dll',
+    $required = @('SweeperSim.exe','sweepersim_engine.dll','native_firmware_example.dll',
             'sweepersim_fw_s50.dll',
             'Microsoft.ui.xaml.dll','resources.pri','naui-winappsdk.manifest',
             'unicorn-worker.exe','worker\unicorn.dll','worker\timer.dll','vcruntime140.dll',
@@ -79,7 +79,7 @@ try {
     # The program must carry its icon: the task bar and Explorer read it from there.
     $shell = Add-Type -Name IconCount -Namespace Setup -PassThru -MemberDefinition '[DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern uint ExtractIconExW(string file, int index, IntPtr large, IntPtr small, uint count);'
     if ($shell::ExtractIconExW("$payload\SweeperSim.exe", -1, [IntPtr]::Zero, [IntPtr]::Zero, 0) -lt 1) { throw 'SweeperSim.exe has no icon' }
-    $modelDirs = @('s50','s6-pure','mjstg1' | ForEach-Object { "$root\robots\$_" })
+    $modelDirs = @(Get-Content -LiteralPath "$root\robots\registry.tsv" | Where-Object { $_ -and $_ -notmatch '^#' } | ForEach-Object { "$root\robots\$(($_ -split "`t")[1])" })
     foreach ($file in Get-ChildItem -LiteralPath $modelDirs -Recurse -File -Include scene.json,mesh.bin,diffuse-*.png) {
         $local = $file.FullName.Substring($root.Length+1)
         if ((Get-FileHash "$payload\$local").Hash -ne (Get-FileHash $file.FullName).Hash) { throw "Mismatched model asset $local" }

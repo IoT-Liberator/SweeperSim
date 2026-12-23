@@ -4,7 +4,7 @@
 
 python3 tools/diag/replay-duty.py TRACE [--scene SCENE.json] [--engine PATH]
 
-TRACE is what `s50 --r16-native ... --trace-duty` wrote to stderr (the lines
+TRACE is what `sweepersim-bench --allwinner-r16-native ... --trace-duty` wrote to stderr (the lines
 DUTY_TRACE, DUTY_FIRST and S ...; other lines are ignored). The engine builds
 the same scene and start state, feeds the applied duty of every span to the
 physics (no MCU, no AP; spans the trace left out are zero-duty spans from the
@@ -23,7 +23,7 @@ root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("trace", type=Path)
 parser.add_argument("--scene", type=Path)
-parser.add_argument("--engine", type=Path, default=root / "target/release/s50")
+parser.add_argument("--engine", type=Path, default=root / "target/release/sweepersim-bench")
 args = parser.parse_args()
 command = [str(args.engine), "--replay-duty", str(args.trace)]
 if args.scene:

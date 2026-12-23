@@ -4,7 +4,7 @@
 # the guest can influence. Only host-time lines may differ, and the last
 # field of the banner, which names how the AP is hosted (in-process before
 # the worker split, unicorn-worker after it); IPC lines describe the worker.
-# Usage: tools/check/same-r16-run.sh FIRST.log SECOND.log
+# Usage: tools/check/same-allwinner-r16-run.sh FIRST.log SECOND.log
 set -eu
 [ $# -eq 2 ] || { echo "usage: $0 FIRST.log SECOND.log" >&2; exit 2; }
 # The MAP line of a map dump ends with the host time the dump took.

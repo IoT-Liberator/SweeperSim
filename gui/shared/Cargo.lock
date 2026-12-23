@@ -186,7 +186,12 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "sweepersim-robots",
 ]
+
+[[package]]
+name = "sweepersim-robots"
+version = "0.1.0"
 
 [[package]]
 name = "syn"

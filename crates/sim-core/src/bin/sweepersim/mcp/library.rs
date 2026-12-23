@@ -53,6 +53,7 @@ macro_rules! text {
     };
 }
 
+#[derive(Clone, Copy)]
 pub struct Resource {
     pub uri: &'static str,
     pub name: &'static str,
@@ -67,7 +68,10 @@ macro_rules! resource {
     };
 }
 
-pub const RESOURCES: &[Resource] = &[
+pub const RESOURCES: &[Resource] = &all_resources();
+
+/// Everything but the robot descriptions and the dock.
+const COMMON: &[Resource] = &[
     resource!("sweepersim://guide", "User guide", "text/markdown", "Start here: workflow, every tool, limits and errors.", text!("docs/mcp.md")),
     resource!("sweepersim://robot/roborock_s50/io", "S50 sensors and actuators", "text/markdown", "What a software-in-the-loop library receives each 1 ms and what it may command.", include_str!("io.md")),
     resource!("sweepersim://linux-boot", "Booting your own Linux", "text/markdown", "Boot directory, entry state, memory map, timer and devices of the emulated R16; what a kernel must satisfy.", text!("docs/linux-boot.md")),
@@ -86,11 +90,35 @@ pub const RESOURCES: &[Resource] = &[
     resource!("sweepersim://example/src/navigation.rs", "Example firmware: navigation", "text/x-rust", "Navigation of the example (role 2).", text!("examples/native-firmware/src/navigation.rs")),
     resource!("sweepersim://example/dock/lib.rs", "Example firmware: docking and charging", "text/x-rust", "Board I/O extension: dock infrared, seating, charging (template variant dock).", text!("examples/dock-firmware/src/lib.rs")),
     resource!("sweepersim://firmware/README.md", "Firmware builds and boards", "text/markdown", "Processor node example, stream format and CPU boundary signals.", text!("firmware/README.md")),
-    resource!("sweepersim://robot/roborock_s50.sdf", "S50 model", "application/xml", "Geometry, dynamics, sensor placement and board wiring.", text!("robots/s50/robot.sdf")),
-    resource!("sweepersim://robot/roborock_s6_pure.sdf", "S6 Pure model", "application/xml", "Software in the loop only.", text!("robots/s6-pure/robot.sdf")),
-    resource!("sweepersim://robot/xiaomi_mijia_g1_mjstg1.sdf", "Mijia G1 model", "application/xml", "Software in the loop only.", text!("robots/mjstg1/robot.sdf")),
-    resource!("sweepersim://dock/roborock_s50.sdf", "S50 dock model", "application/xml", "Geometry of the charging dock.", DOCK),
 ];
+
+const DOCK_RESOURCE: Resource = resource!("sweepersim://dock/roborock_s50.sdf", "S50 dock model", "application/xml", "Geometry of the charging dock.", DOCK);
+
+const COUNT: usize = COMMON.len() + sweepersim_robots::ROBOTS.len() + 1;
+
+/// [`COMMON`], one description per robot, the dock.
+const fn all_resources() -> [Resource; COUNT] {
+    let mut all = [DOCK_RESOURCE; COUNT];
+    let mut i = 0;
+    while i < COMMON.len() {
+        all[i] = COMMON[i];
+        i += 1;
+    }
+    let mut r = 0;
+    while r < sweepersim_robots::ROBOTS.len() {
+        let robot = &sweepersim_robots::ROBOTS[r];
+        all[i + r] = Resource {
+            uri: robot.resource_uri,
+            name: robot.resource_name,
+            mime: "application/xml",
+            // Only the default robot has boards.
+            description: if r == 0 { "Geometry, dynamics, sensor placement and board wiring." } else { "Software in the loop only." },
+            text: robot.sdf,
+        };
+        r += 1;
+    }
+    all
+}
 
 pub const DOCK: &str = text!("robots/s50/dock.sdf");
 

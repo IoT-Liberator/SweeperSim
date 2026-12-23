@@ -2,8 +2,8 @@
 //! Two CPU backends for the same AP scheduling boundary. The local backend
 //! owns only peripheral state, no guest memory, OS, or emulator process.
 use super::{path, InitRequest, QuantumReply, QuantumRequest, Soc, HZ, TRACE_QMC_READ};
-use crate::{sil::processor_nodes::{Node, PeripheralBus, AP, S50}, r16::worker::IpcStats};
-use r16_soc::{BoardOutput, DeviceIo};
+use crate::{sil::processor_nodes::{Node, PeripheralBus, AP, S50}, allwinner_r16::worker::IpcStats};
+use ::allwinner_r16::{BoardOutput, DeviceIo};
 use sim_ipc_proto::{proto::BoardStatus, Event};
 use std::path::Path;
 
@@ -123,7 +123,7 @@ impl Processor {
     pub fn local(path: &Path, init: &InitRequest) -> Result<Self, String> {
         let node = unsafe { Node::load(path, S50, AP)? };
         let mut io = DeviceIo::new();
-        let parts = init.compass_params.map(|p| r16_soc::qmc::Characteristics {
+        let parts = init.compass_params.map(|p| ::allwinner_r16::qmc::Characteristics {
             noise_rms_ut: p.noise_ut_bits.map(f64::from_bits),
             offset_limit_ut: f64::from_bits(p.offset_ut_bits),
             counts_per_ut: p.gains_bits.map(f64::from_bits),

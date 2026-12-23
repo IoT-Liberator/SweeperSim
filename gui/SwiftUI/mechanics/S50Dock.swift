@@ -163,10 +163,10 @@ import simd
     material.specular.contents = NSColor(white: reflection == 0 ? 0.23 : 0.48, alpha: 1)
     material.shininess = reflection == 0 ? 0.38 : 0.85
     if reflection > 0 {
-      material.reflective.contents = S50Finish.studio
+      material.reflective.contents = StudioFinish.studio
       material.reflective.intensity = reflection
     }
-    S50Finish.softboxes(material, amount: reflection > 0 ? 0.095 : 0.06)
+    StudioFinish.softboxes(material, amount: reflection > 0 ? 0.095 : 0.06)
     return material
   }
 

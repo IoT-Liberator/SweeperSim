@@ -5,7 +5,7 @@ use super::*;
 
 /// The simulation's true state, as the physics worker last published it
 /// (see `observe/true_pose.rs`): a read-only side channel that nothing in the simulation
-/// waits for or depends on. `out` points to an `S50TruthV1` whose `size`
+/// waits for or depends on. `out` points to an `SweeperSimTruthV1` whose `size`
 /// field the caller has set to its `sizeof` (144). Returns 0 with the
 /// snapshot stored; `NO_SNAPSHOT` (4), storing nothing, when the newest run
 /// has not published yet or the call lost a race with the writer (ask again);
@@ -13,7 +13,7 @@ use super::*;
 /// no session handle: the snapshot is the newest physics worker's, so one run
 /// at a time is meaningful. Callable from any thread at any rate.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_truth_v1(out: *mut crate::observe::true_pose::TruthV1) -> c_int {
+pub unsafe extern "C" fn sweepersim_native_truth_v1(out: *mut crate::observe::true_pose::TruthV1) -> c_int {
     catch_unwind(|| {
         let Some(out) = (unsafe { out.as_mut() }) else { return ERROR };
         if out.size != crate::observe::true_pose::SIZE {
@@ -37,7 +37,7 @@ pub unsafe extern "C" fn s50_native_truth_v1(out: *mut crate::observe::true_pose
 /// A non-null, aligned out must point to a writable RobotLiveV1 buffer
 /// with its size field initialized, exclusively held for this call.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_robot_live_v1(out: *mut crate::observe::latest_io::RobotLiveV1) -> c_int {
+pub unsafe extern "C" fn sweepersim_native_robot_live_v1(out: *mut crate::observe::latest_io::RobotLiveV1) -> c_int {
     use crate::observe::latest_io::{ROBOT, SIZE};
     catch_unwind(|| {
         if out.is_null() || !out.is_aligned() || unsafe { ptr::addr_of!((*out).size).read() } != SIZE {
@@ -78,12 +78,12 @@ pub(super) unsafe fn soft_output(out: *mut f32, capacity: u32, write: impl FnOnc
 /// Supply separate, aligned, initialized and exclusively writable storage
 /// for capacity * 10 floats. Capacity is in triangles.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_soft_v1(run: u32, epoch: u32, out: *mut f32, capacity: u32) -> c_int {
+pub unsafe extern "C" fn sweepersim_native_soft_v1(run: u32, epoch: u32, out: *mut f32, capacity: u32) -> c_int {
     unsafe { soft_output(out, capacity, |dst| crate::observe::soft_skin::read(run, epoch, dst)) }
 }
 
 /// Undeformed geometry of a soft XML file before a run. Same format and
-/// result as s50_native_soft_v1. Path and load errors return -1 and send
+/// result as sweepersim_native_soft_v1. Path and load errors return -1 and send
 /// the reason once as UTF-8 to the optional error callback.
 /// Does not start a worker, change the scene, or access the live slot.
 ///
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn s50_native_soft_v1(run: u32, epoch: u32, out: *mut f32,
 /// As above. path is a separate, readable NUL-terminated UTF-8 string.
 /// The callback and user pointer obey the module's output rules.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_soft_preview_v1(
+pub unsafe extern "C" fn sweepersim_native_soft_preview_v1(
     path: *const c_char,
     out: *mut f32,
     capacity: u32,
@@ -116,7 +116,7 @@ pub unsafe extern "C" fn s50_native_soft_preview_v1(
     unsafe { soft_output(out, capacity, preview) }
 }
 
-/// Read-only physics history, one S50PhysicsV1 (physics_history.rs) per
+/// Read-only physics history, one SweeperSimPhysicsV1 (physics_history.rs) per
 /// 2.5 ms of virtual time. Source 0 is the robot run (Linux or native), 1
 /// the standalone MCU bench. Each retains 8192 steps (20.48 s) independently.
 /// Pass (run, after) = (0, 0) initially, then the last returned run and
@@ -131,9 +131,9 @@ pub unsafe extern "C" fn s50_native_soft_preview_v1(
 ///
 /// # Safety
 /// Supply separate, aligned, writable storage for *dropped and capacity
-/// rows, with out[0].size initialized to sizeof(S50PhysicsV1) (232).
+/// rows, with out[0].size initialized to sizeof(SweeperSimPhysicsV1) (232).
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_physics_v1(
+pub unsafe extern "C" fn sweepersim_native_physics_v1(
     source: u32,
     run: u32,
     after: u64,

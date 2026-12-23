@@ -29,7 +29,8 @@ pub fn exit(code: i32, message: impl Into<String>) -> Exit {
     Exit { code, message: message.into() }
 }
 
-const USAGE: &str = "\
+const USAGE: &str = concat!(
+    "\
 sweepersim run [--config FILE.toml|FILE.json] [options]
   Run one independent session headless to a virtual deadline and write its
   typed events as newline-delimited JSON, then a summary record.
@@ -71,9 +72,10 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
     --storage DIR            persistent storage of the libraries, kept between runs
     --record-inputs FILE     record what each library is given and returns
     --record-from D --record-to D --record-max-mb N   bounds (default: all, at most 256 MiB)
-  --robot ID|FILE            robot model, also S50_ROBOT (the option wins; default roborock_s50).
-                             ID is roborock_s50, roborock_s6_pure or xiaomi_mijia_g1_mjstg1
-                             (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file
+  --robot ID|FILE            robot model, also SWEEPERSIM_ROBOT (the option wins; default roborock_s50).
+                             ID is ",
+    sweepersim_robots::id_list!(),
+    "\n                             (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file
   --seed N --max-trace-bytes N
 sweepersim replay RECORDING --navigation-library FILE [--mcu-library FILE] [--json]
   Feed a recording to new builds and report the first step and field whose output differs
@@ -87,12 +89,13 @@ sweepersim mcp --robot roborock_s50|FILE.sdf [--robot FILE.sdf]... [--workspace 
   --unicorn-worker enable emulated Linux; --hang-timeout-s N bounds a silent firmware.
 sweepersim test
   Reserved, not implemented in this build.
-Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure.";
+Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure."
+);
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn capabilities(args: &[String]) -> Exit {
-    use s50_runtime::host::{emulated_capabilities, json, native_capabilities};
-    use s50_runtime::session::{Capabilities, SessionOperation};
+    use sweepersim_engine::host::{emulated_capabilities, json, native_capabilities};
+    use sweepersim_engine::session::{Capabilities, SessionOperation};
     let json_output = match args {
         [] => false,
         [flag] if flag == "--json" => true,

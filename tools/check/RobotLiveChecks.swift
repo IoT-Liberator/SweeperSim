@@ -83,7 +83,7 @@ extension SessionChecks {
 
   @MainActor static func checkRobotLiveSymbol(runtime url: URL) throws {
     let runtime = try NativeRuntime.open(library: url)
-    guard let reader = runtime.robotLiveReader() else { preconditionFailure("no s50_native_robot_live_v1") }
+    guard let reader = runtime.robotLiveReader() else { preconditionFailure("no sweepersim_native_robot_live_v1") }
     precondition(reader.read() == nil)
     print("ROBOT_LIVE_SYMBOL_OK idle runtime")
   }

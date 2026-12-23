@@ -44,7 +44,7 @@ try {
             throw 'Windows Installer did not report the expected downgrade block'
         }
     }
-    foreach ($file in 'SweeperSim.exe','s50_runtime.dll','unicorn-worker.exe','worker\unicorn.dll',
+    foreach ($file in 'SweeperSim.exe','sweepersim_engine.dll','unicorn-worker.exe','worker\unicorn.dll',
         'worker\timer.dll','naui-winappsdk.manifest','sweepersim_fw_s50.dll', 'scenes\default\house.json', 'scenes\default\house.mesh', 'scenes\default\house.view', 'scenes\default\surfaces.xml', 'scenes\default\furniture.xml', 'robots\s50\dock.sdf','Licenses\Worker-source.zip','Viewer\telemetry-view.js') {
         if (!(Test-Path -LiteralPath "$appDir\$file")) { throw "Missing $file" }
     }

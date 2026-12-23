@@ -8,7 +8,7 @@ fn options(ms: u64) -> Options {
         imu: true,
         trace: false,
         trace_duty: false,
-        image: std::env::var_os("S50_FIRMWARE").unwrap().into(),
+        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
         end: ms * MS,
     }
@@ -17,7 +17,7 @@ fn options(ms: u64) -> Options {
 /// Keep a single running board while moving the scene under it.
 /// This isolates disconnection, reacquisition and the optical path.
 #[test]
-#[ignore = "requires S50_FIRMWARE"]
+#[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_reseat_and_sectors() {
     let opts = options(13_000);
     let mut b = Bench::load(&opts).unwrap();
@@ -82,7 +82,7 @@ fn real_mcu_reseat_and_sectors() {
 /// Back away and return on encoder-controlled wheel drive alone.
 /// No reposition, contact switch override or pose correction.
 #[test]
-#[ignore = "requires S50_FIRMWARE"]
+#[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_drive_off_and_back() {
     let opts = options(14_000);
     let mut b = Bench::load(&opts).unwrap();
@@ -138,7 +138,7 @@ fn real_mcu_drive_off_and_back() {
 /// Only normal UART speed and status requests. The MCU chooses
 /// when to enable charging and programs the controller itself.
 #[test]
-#[ignore = "requires S50_FIRMWARE"]
+#[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_dock() {
     for (x, approach) in [(0.232, false), (0.60, false), (0.35, true)] {
         let opts = options(if x == 0.232 { 180_000 } else { 10_000 });

@@ -164,7 +164,7 @@ impl Peer {
         let (replies, rx) = mpsc::sync_channel(1);
         let (startup, started) = mpsc::sync_channel(0);
         let join = thread::Builder::new()
-            .name("s50-stm32".into())
+            .name("sweepersim-stm32".into())
             .spawn(move || {
                 let mut bench = match initialize(&opts, processor.as_deref(), &scene, robot) {
                     Ok(bench) => bench,
@@ -219,7 +219,7 @@ impl Peer {
                     }
                 }
             })
-            .map_err(|e| format!("failed to spawn s50-stm32: {e}"))?;
+            .map_err(|e| format!("failed to spawn sweepersim-stm32: {e}"))?;
         // Establish ownership before waiting so initialization failures also join.
         let peer = Self {
             tx: Some(tx),
@@ -228,7 +228,7 @@ impl Peer {
         };
         started
             .recv()
-            .map_err(|_| "s50-stm32 stopped during initialization".to_string())??;
+            .map_err(|_| "sweepersim-stm32 stopped during initialization".to_string())??;
         Ok(peer)
     }
 
@@ -260,7 +260,7 @@ impl Peer {
     pub fn finish(&mut self) -> Result<Frame, String> {
         self.rx
             .recv()
-            .map_err(|_| "s50-stm32 stopped before replying".to_string())?
+            .map_err(|_| "sweepersim-stm32 stopped before replying".to_string())?
     }
 
     /// A one-way record on the same ordered channel. It advances neither
@@ -285,9 +285,9 @@ impl Peer {
     fn dispatch(&mut self, message: Message) -> Result<(), String> {
         self.tx
             .as_ref()
-            .ok_or("s50-stm32 closed")?
+            .ok_or("sweepersim-stm32 closed")?
             .send(message)
-            .map_err(|_| "s50-stm32 stopped".to_string())
+            .map_err(|_| "sweepersim-stm32 stopped".to_string())
     }
 
     fn request(&mut self, command: Command) -> Result<Frame, String> {

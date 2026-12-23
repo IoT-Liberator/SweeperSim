@@ -89,7 +89,7 @@ impl From<&RobotLiveV1> for Signals {
 /// # Safety
 /// Caller provides aligned, valid, disjoint buffers as specified in view-signals.h.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_signals_v1(
+pub unsafe extern "C" fn sweepersim_native_view_signals_v1(
     row: *const RobotLiveV1,
     out: *mut Signals,
 ) -> i32 {

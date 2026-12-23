@@ -1,5 +1,5 @@
 //! ABI checks for the robot's room plane. Synthetic lines only.
-extern crate s50_runtime;
+extern crate sweepersim_engine;
 use std::{ffi::c_void, mem::size_of};
 
 #[repr(C)]
@@ -24,10 +24,10 @@ struct Label {
     cells: u32,
 }
 extern "C" {
-    fn s50_native_view_create_v1() -> *mut c_void;
-    fn s50_native_view_free_v1(view: *mut c_void);
-    fn s50_native_view_map_line_v1(view: *mut c_void, data: *const u8, len: u32) -> i32;
-    fn s50_native_view_map_rooms_v1(
+    fn sweepersim_native_view_create_v1() -> *mut c_void;
+    fn sweepersim_native_view_free_v1(view: *mut c_void);
+    fn sweepersim_native_view_map_line_v1(view: *mut c_void, data: *const u8, len: u32) -> i32;
+    fn sweepersim_native_view_map_rooms_v1(
         view: *mut c_void,
         info: *mut Rooms,
         cells: *mut u8,
@@ -40,13 +40,13 @@ extern "C" {
 struct View(*mut c_void);
 impl View {
     fn line(&self, line: &str) -> bool {
-        unsafe { s50_native_view_map_line_v1(self.0, line.as_ptr(), line.len() as u32) == 0 }
+        unsafe { sweepersim_native_view_map_line_v1(self.0, line.as_ptr(), line.len() as u32) == 0 }
     }
     fn rooms(&self) -> (Rooms, Vec<u8>, Vec<Label>) {
         let mut info = Rooms { size: size_of::<Rooms>() as u32, ..Rooms::default() };
         let mut cells = vec![0u8; 64];
         let mut labels = vec![Label::default(); 31];
-        let rc = unsafe { s50_native_view_map_rooms_v1(self.0, &mut info, cells.as_mut_ptr(), 64, labels.as_mut_ptr(), 31) };
+        let rc = unsafe { sweepersim_native_view_map_rooms_v1(self.0, &mut info, cells.as_mut_ptr(), 64, labels.as_mut_ptr(), 31) };
         assert_eq!(rc, 0);
         cells.truncate((info.w * info.h) as usize);
         labels.truncate(info.count as usize);
@@ -68,7 +68,7 @@ fn base64(bytes: &[u8]) -> String {
 
 #[test]
 fn rooms_are_read_labelled_inside_and_cleared() {
-    let view = View(unsafe { s50_native_view_create_v1() });
+    let view = View(unsafe { sweepersim_native_view_create_v1() });
     // An L-shaped room 1 around room 2, 3 x 3, rows from the bottom up:
     //   1 2 2
     //   1 2 2
@@ -96,5 +96,5 @@ fn rooms_are_read_labelled_inside_and_cleared() {
     assert!(view.line(&line));
     assert!(view.line("ROBOT_MAP_STATUS t=3 state=none"));
     assert_eq!(view.rooms().0.count, 0);
-    unsafe { s50_native_view_free_v1(view.0) };
+    unsafe { sweepersim_native_view_free_v1(view.0) };
 }

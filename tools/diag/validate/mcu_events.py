@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Summarise the MCU_EVENTS lines of an `s50 --r16-native --trace-mcu` run log.
+"""Summarise the MCU_EVENTS lines of a `sweepersim-bench --allwinner-r16-native --trace-mcu` run log.
 
     mcu_events.py LOG [--json FILE]
 

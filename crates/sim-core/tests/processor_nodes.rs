@@ -59,7 +59,7 @@ fn echo() -> Vec<u8> {
 }
 
 fn plugin(name: &str) -> PathBuf {
-    let dir = env::var_os("S50_NODE_EXAMPLE_DIR")
+    let dir = env::var_os("SWEEPERSIM_NODE_EXAMPLE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             Path::new(env!("CARGO_BIN_EXE_sweepersim"))
@@ -83,7 +83,7 @@ fn command() -> Command {
                 .join("../../examples/native-firmware/scenes/room.json"),
         )
         .args(["--trace", "--for", "1250ms"])
-        .env("S50_UNICORN_WORKER", "no-worker-needed");
+        .env("SWEEPERSIM_UNICORN_WORKER", "no-worker-needed");
     c
 }
 
@@ -234,17 +234,17 @@ fn board_abi_inherits_each_unused_argument_independently() {
         ptr::null,
     };
     extern "C" {
-        fn s50_native_create_v1() -> *mut c_void;
-        fn s50_native_free_v1(ctx: *mut c_void);
-        fn s50_native_board_robot_v1(ctx: *mut c_void, name: *const c_char) -> i32;
-        fn s50_native_processor_v1(
+        fn sweepersim_native_create_v1() -> *mut c_void;
+        fn sweepersim_native_free_v1(ctx: *mut c_void);
+        fn sweepersim_native_board_robot_v1(ctx: *mut c_void, name: *const c_char) -> i32;
+        fn sweepersim_native_processor_v1(
             ctx: *mut c_void,
             role: u32,
             kind: u32,
             path: *const c_char,
         ) -> i32;
-        fn s50_native_run_options_v1(ctx: *mut c_void, power: u32, worker: *const c_char) -> i32;
-        fn s50_native_run_oem_v1(
+        fn sweepersim_native_run_options_v1(ctx: *mut c_void, power: u32, worker: *const c_char) -> i32;
+        fn sweepersim_native_run_oem_v1(
             ctx: *mut c_void,
             root: *const c_char,
             kernel: *const c_char,
@@ -269,7 +269,7 @@ fn board_abi_inherits_each_unused_argument_independently() {
     fs::write(&image, echo()).unwrap();
     let cpath = |p: &Path| CString::new(p.to_str().unwrap()).unwrap();
     let image = cpath(&image);
-    let foreign_default = env::var_os("ROBOSIM_TEST_FOREIGN_DEFAULT").is_some();
+    let foreign_default = env::var_os("SWEEPERSIM_TEST_FOREIGN_DEFAULT").is_some();
     if !foreign_default {
         // A separate process exercises the launcher default without mutating
         // env in this test process. There is only one running board at a time.
@@ -279,8 +279,8 @@ fn board_abi_inherits_each_unused_argument_independently() {
                 "--exact",
                 "board_abi_inherits_each_unused_argument_independently",
             ])
-            .env("ROBOSIM_TEST_FOREIGN_DEFAULT", "1")
-            .env("S50_ROBOT", "switchbot_k10_plus")
+            .env("SWEEPERSIM_TEST_FOREIGN_DEFAULT", "1")
+            .env("SWEEPERSIM_ROBOT", "switchbot_k10_plus")
             .output()
             .unwrap();
         assert!(
@@ -298,23 +298,23 @@ fn board_abi_inherits_each_unused_argument_independently() {
     for &(kind, explicit) in cases {
         let mut bytes = Vec::new();
         unsafe {
-            let session = s50_native_create_v1();
+            let session = sweepersim_native_create_v1();
             if explicit {
                 let model = if kind == 2 {
                     cpath(&sdf)
                 } else {
                     CString::new("roborock_s50").unwrap()
                 };
-                assert_eq!(s50_native_board_robot_v1(session, model.as_ptr()), 0);
+                assert_eq!(sweepersim_native_board_robot_v1(session, model.as_ptr()), 0);
                 assert_eq!(
-                    s50_native_board_robot_v1(session, c"switchbot_k10_plus".as_ptr()),
+                    sweepersim_native_board_robot_v1(session, c"switchbot_k10_plus".as_ptr()),
                     1
                 );
             }
-            let ap = s50_runtime::nodes::AP;
-            let mcu = s50_runtime::nodes::MCU;
+            let ap = sweepersim_engine::nodes::AP;
+            let mcu = sweepersim_engine::nodes::MCU;
             assert_eq!(
-                s50_native_processor_v1(
+                sweepersim_native_processor_v1(
                     session,
                     ap,
                     2,
@@ -328,13 +328,13 @@ fn board_abi_inherits_each_unused_argument_independently() {
                 image.clone()
             };
             assert_eq!(
-                s50_native_processor_v1(session, mcu, kind, path.as_ptr()),
+                sweepersim_native_processor_v1(session, mcu, kind, path.as_ptr()),
                 0
             );
             drop(path);
-            assert_eq!(s50_native_run_options_v1(session, 0, null()), 0);
-            assert_eq!(s50_native_processor_v1(session, mcu, 7, image.as_ptr()), 1);
-            let status = s50_native_run_oem_v1(
+            assert_eq!(sweepersim_native_run_options_v1(session, 0, null()), 0);
+            assert_eq!(sweepersim_native_processor_v1(session, mcu, 7, image.as_ptr()), 1);
+            let status = sweepersim_native_run_oem_v1(
                 session,
                 null(),
                 null(),
@@ -351,7 +351,7 @@ fn board_abi_inherits_each_unused_argument_independently() {
             if foreign_default && !explicit {
                 assert_eq!(status, 1);
                 assert!(text.contains("not a built-in model"), "{text}");
-                s50_native_free_v1(session);
+                sweepersim_native_free_v1(session);
                 continue;
             }
             assert_eq!(status, 0, "{text}");
@@ -363,9 +363,9 @@ fn board_abi_inherits_each_unused_argument_independently() {
                 }),
                 "{text}"
             );
-            assert_eq!(s50_native_processor_v1(session, mcu, 0, null()), 3);
-            assert_eq!(s50_native_board_robot_v1(session, null()), 3);
-            s50_native_free_v1(session);
+            assert_eq!(sweepersim_native_processor_v1(session, mcu, 0, null()), 3);
+            assert_eq!(sweepersim_native_board_robot_v1(session, null()), 3);
+            sweepersim_native_free_v1(session);
         }
     }
 }

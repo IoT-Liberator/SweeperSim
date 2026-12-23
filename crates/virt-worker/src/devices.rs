@@ -25,7 +25,11 @@ pub struct Pl011 {
 
 impl Pl011 {
     fn raw(&self) -> u32 {
-        let rx = if self.rx.is_empty() { 0 } else { RX | RX_TIMEOUT };
+        let rx = if self.rx.is_empty() {
+            0
+        } else {
+            RX | RX_TIMEOUT
+        };
         rx | if self.tx_raw { TX } else { 0 }
     }
 

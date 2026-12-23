@@ -13,7 +13,7 @@ path = "src/main.rs"
 [dependencies]
 cpu-backend = { path = "../cpu-backend" }
 sim-ipc-proto = { path = "../sim-ipc-proto" }
-r16-soc = { path = "../r16-soc" }
+allwinner-r16 = { path = "../allwinner-r16" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }

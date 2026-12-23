@@ -46,7 +46,7 @@ No further brush spin, wheel rotation or chassis tilt should be applied.
 ## App and engine versions
 
 The Mac app always loads the view functions from its packaged
-`Frameworks/libs50_runtime.dylib`. A session may use an older engine for
+`Frameworks/libsweepersim_engine.dylib`. A session may use an older engine for
 its existing physics and truth readers. The app forwards those samples to
 one native view per session, including for the standalone bench. The
 session's engine continues to provide live deformable-body triangles and
@@ -67,10 +67,10 @@ a runtime is reserved for the exporter and offscreen comparisons.
 
 ## Static LiDAR comparison
 
-Call `s50_native_view_scan_v1` on a background thread with the plan's
+Call `sweepersim_native_view_scan_v1` on a background thread with the plan's
 `mesh1` file, original grid and nominal scanner height in metres from the
 robot SDF. No session or mutable view handle is needed. Initialize
-`S50ViewScanV1.size` first. A null buffer and zero capacity return the cell
+`SweeperSimViewScanV1.size` first. A null buffer and zero capacity return the cell
 count and dimensions without reading the file. Allocate that many bytes
 and make the second call to project the geometry once. A negative result
 indicates failure.

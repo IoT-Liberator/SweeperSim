@@ -16,7 +16,7 @@ pub struct Events {
 impl Events {
     pub fn pair(session: u64, host: bool) -> io::Result<Self> {
         fn event(session: u64, side: &str) -> io::Result<OwnedHandle> {
-            let name: Vec<_> = format!("Local\\s50w.{session:016x}.{side}\0").encode_utf16().collect();
+            let name: Vec<_> = format!("Local\\swsw.{session:016x}.{side}\0").encode_utf16().collect();
             // The first endpoint creates the pair. Both endpoints retain it.
             unsafe {
                 let handle = CreateEventW(std::ptr::null(), 0, 0, name.as_ptr());

@@ -427,9 +427,10 @@ fn physics_history_follows_the_actual_joints_and_springs_of_each_model() {
         let selected = robot::resolve_value(id).unwrap();
         let model = &selected.robot.model;
         let mut w = Worker::with_model(model);
-        let code = sweepersim_sil::model_id(&model.name);
+        let code = robot::model_id(&model.name);
         // Separate static storage for each private worker in this test.
-        static RINGS: [history::History; 4] = [const { history::History::new() }; 4];
+        static RINGS: [history::History; sweepersim_robots::ROBOTS.len()] =
+            [const { history::History::new() }; sweepersim_robots::ROBOTS.len()];
         let h = &RINGS[index];
         start_viewer(&mut w, h, true);
         let mut previous = None;
@@ -1697,11 +1698,11 @@ mod wheel_probe;
 #[test]
 #[ignore = "reads a local surface probe description"]
 fn surface_probe() {
-    // `S50_PROBE` names a directory with `grid` (raw, no newline),
+    // `SWEEPERSIM_PROBE` names a directory with `grid` (raw, no newline),
     // `surface.xml` and `routes`: NAME W H CELL X Y YAW SECONDS AX AY BX
     // BY per line. Paired CSV files, without and with the surface, go
     // to the same directory.
-    let path = std::path::PathBuf::from(std::env::var_os("S50_PROBE").unwrap());
+    let path = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_PROBE").unwrap());
     let grid = std::fs::read_to_string(path.join("grid")).unwrap();
     let routes = std::fs::read_to_string(path.join("routes")).unwrap();
     for row in routes.lines() {

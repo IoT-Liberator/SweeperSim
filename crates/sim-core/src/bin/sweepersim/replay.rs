@@ -2,14 +2,14 @@
 //! `sweepersim replay`: feed a recording to new builds of the libraries. Also
 //! what the MCP tool `firmware_replay` starts, with `--json`.
 use super::{exit, Exit};
-use s50_runtime::host::{replay, ReplayReport};
+use sweepersim_engine::host::{replay, ReplayReport};
 use std::path::PathBuf;
 
 const USAGE: &str = "replay RECORDING --navigation-library FILE [--mcu-library FILE] [--json]";
 
 /// The report as one line of JSON, the last line this command prints.
 fn json(report: &ReplayReport) -> String {
-    use s50_runtime::host::json::Object;
+    use sweepersim_engine::host::json::Object;
     let list = |items: Vec<String>| format!("[{}]", items.join(","));
     let header = report.header.iter().fold(Object::new(), |o, (k, v)| o.str(k, v)).finish();
     let warnings = list(report.warnings.iter().map(|w| Object::new().str("text", w).finish()).collect());

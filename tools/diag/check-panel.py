@@ -5,7 +5,7 @@ prints only aggregate duty counts. No commands to robot or network.
 """
 import subprocess, json, sys, collections
 
-bin_path = "target/release/s50"
+bin_path = "target/release/sweepersim-bench"
 proc = subprocess.Popen(
     [bin_path, "--live", "--external"],
     stdin=subprocess.PIPE,

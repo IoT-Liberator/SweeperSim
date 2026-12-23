@@ -134,16 +134,15 @@ fn candidates(window: Window) -> impl Iterator<Item = Offset> {
     })
 }
 
-pub(super) fn find(
+/// The best distinct offsets of the coarse lattice, at most four.
+fn coarse_seeds(
     field: &Field,
     pose: Pose,
     rays: &[Ray],
+    [x, y]: [f64; 2],
     window: Window,
-    reject_degenerate: bool,
-) -> Match {
+) -> Vec<Offset> {
     let coarse_points = select(rays, 48);
-    let fine_points = select(rays, 96);
-    let [x, y] = field.point(pose.x, pose.y);
     let mut coarse = Vec::new();
     let mut yaw = i32::MIN;
     let mut points = Vec::new();
@@ -169,6 +168,22 @@ pub(super) fn find(
             }
         }
     }
+    seeds
+}
+
+/// What the fine search and the test for rivals look at: the field, the fine
+/// endpoints, the pose searched around and its place in the field.
+#[derive(Clone, Copy)]
+struct Fine<'a> {
+    field: &'a Field,
+    points: &'a [[f64; 2]],
+    pose: Pose,
+    at: [f64; 2],
+}
+
+/// Every fine offset around the seeds and the pose itself, scored.
+fn fine_peaks(search: Fine, seeds: Vec<Offset>, window: Window) -> Vec<Peak> {
+    let Fine { field, points: fine_points, pose, at: [x, y] } = search;
     let mut offsets = BTreeSet::from([Offset::default()]);
     for seed in seeds {
         for yaw in seed.yaw - 3..=seed.yaw + 3 {
@@ -192,13 +207,70 @@ pub(super) fn find(
         let [dx, dy, da] = o.values();
         let endpoints = rotations
             .entry(o.yaw)
-            .or_insert_with(|| rotate(&fine_points, pose.yaw + da));
+            .or_insert_with(|| rotate(fine_points, pose.yaw + da));
         fine.push(Peak {
             o,
             score: score(field, [x + dx / CELL, y + dy / CELL], endpoints),
             prior: window.prior(o),
         });
     }
+    fine
+}
+
+/// The score of the best offset that is another place than `best`.
+fn rival_score(
+    search: Fine,
+    fine: &[Peak],
+    best: Peak,
+    weak_axis: Option<[f64; 2]>,
+    reject_degenerate: bool,
+) -> Option<i32> {
+    let Fine { field, points: fine_points, pose, at: [x, y] } = search;
+    let [dx, dy, da] = best.o.values();
+    let rival = fine
+        .iter()
+        .filter(|p| best.o.distinct(p.o))
+        .filter(|p| {
+            if reject_degenerate {
+                return true;
+            }
+            let [rx, ry, ra] = p.o.values();
+            let delta = [rx - dx, ry - dy, ra - da];
+            let aligned_ridge = weak_axis.is_some_and(|[a, b]| {
+                (delta[0] * b - delta[1] * a).abs() <= 0.02
+                    && delta[2].abs() <= 0.75_f64.to_radians()
+            });
+            if !aligned_ridge {
+                return true;
+            }
+            // A broad corridor can contain many separated lattice samples on the
+            // same ridge. Keep real rivals, including repeats separated by a dip.
+            let steps = ((delta[0].hypot(delta[1]) / 0.025).ceil() as i32).max(2);
+            let floor = best.score.raw.min(p.score.raw) - 3 * 256;
+            !(1..steps).all(|i| {
+                let f = f64::from(i) / f64::from(steps);
+                let d = [dx + f * delta[0], dy + f * delta[1], da + f * delta[2]];
+                let rays = rotate(fine_points, pose.yaw + d[2]);
+                score(field, [x + d[0] / CELL, y + d[1] / CELL], &rays).raw >= floor
+            })
+        })
+        .map(|p| p.score.raw)
+        .max();
+    rival
+}
+
+pub(super) fn find(
+    field: &Field,
+    pose: Pose,
+    rays: &[Ray],
+    window: Window,
+    reject_degenerate: bool,
+) -> Match {
+    let fine_points = select(rays, 96);
+    let [x, y] = field.point(pose.x, pose.y);
+    let seeds = coarse_seeds(field, pose, rays, [x, y], window);
+    let search = Fine { field, points: &fine_points, pose, at: [x, y] };
+    let fine = fine_peaks(search, seeds, window);
     let best = fine
         .iter()
         .min_by_key(|p| p.rank())
@@ -283,35 +355,7 @@ pub(super) fn find(
         }
         (false, false) => (0.0, 0.0, None),
     };
-    let rival = fine
-        .iter()
-        .filter(|p| best.o.distinct(p.o))
-        .filter(|p| {
-            if reject_degenerate {
-                return true;
-            }
-            let [rx, ry, ra] = p.o.values();
-            let delta = [rx - dx, ry - dy, ra - da];
-            let aligned_ridge = weak_axis.is_some_and(|[a, b]| {
-                (delta[0] * b - delta[1] * a).abs() <= 0.02
-                    && delta[2].abs() <= 0.75_f64.to_radians()
-            });
-            if !aligned_ridge {
-                return true;
-            }
-            // A broad corridor can contain many separated lattice samples on the
-            // same ridge. Keep real rivals, including repeats separated by a dip.
-            let steps = ((delta[0].hypot(delta[1]) / 0.025).ceil() as i32).max(2);
-            let floor = best.score.raw.min(p.score.raw) - 3 * 256;
-            !(1..steps).all(|i| {
-                let f = f64::from(i) / f64::from(steps);
-                let d = [dx + f * delta[0], dy + f * delta[1], da + f * delta[2]];
-                let rays = rotate(&fine_points, pose.yaw + d[2]);
-                score(field, [x + d[0] / CELL, y + d[1] / CELL], &rays).raw >= floor
-            })
-        })
-        .map(|p| p.score.raw)
-        .max();
+    let rival = rival_score(search, &fine, best, weak_axis, reject_degenerate);
     q.rival_lead = rival.map(|r| f64::from(best.score.raw - r) / 256.0);
     if rival.is_some_and(|r| best.score.raw - r < 5 * 256) {
         return failed(q, "rival");

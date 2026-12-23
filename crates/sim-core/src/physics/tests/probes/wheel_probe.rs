@@ -1,14 +1,14 @@
 // Wheel probe, a child module of `physics::tests`: where does a powered wheel
 // stall, slip or hang? Ignored: it reads a local scene and writes text.
 //
-// `S50_WHEEL_SCENE` names the scene JSON. Either `S50_WHEEL_ROUTES` names a
+// `SWEEPERSIM_WHEEL_SCENE` names the scene JSON. Either `SWEEPERSIM_WHEEL_ROUTES` names a
 // file of lines `NAME X Y YAW [SECONDS LEFT RIGHT]...` (start axle pose in
 // map metres and radians, then rim speeds in m/s), printed with a trace and
-// the final contacts, or `S50_WHEEL_SWEEP` is `X0 Y0 X1 Y1 STEP HEADINGS`:
+// the final contacts, or `SWEEPERSIM_WHEEL_SWEEP` is `X0 Y0 X1 Y1 STEP HEADINGS`:
 // from every placeable grid pose drive 1 s forward, 1.5 s back, turn each
 // way and report the segments in which the robot is held.
-// `S50_WHEEL_RELIEF`, if set, keeps only poses over an uneven floor.
-// `S50_WHEEL_THREADS` (default 3) sweeps that many cases at once.
+// `SWEEPERSIM_WHEEL_RELIEF`, if set, keeps only poses over an uneven floor.
+// `SWEEPERSIM_WHEEL_THREADS` (default 3) sweeps that many cases at once.
 // Some of the probes run on macOS only; their helpers are unused elsewhere.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 use super::*;
@@ -237,16 +237,16 @@ fn uneven(mesh: &MeshScene, [x, y]: [f64; 2]) -> bool {
 
 #[cfg(target_os = "macos")]
 #[test]
-#[ignore = "reads the local scene named by S50_WHEEL_SCENE"]
+#[ignore = "reads the local scene named by SWEEPERSIM_WHEEL_SCENE"]
 fn wheel_probe() {
-    let path = std::path::PathBuf::from(std::env::var_os("S50_WHEEL_SCENE").expect("S50_WHEEL_SCENE"));
+    let path = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_WHEEL_SCENE").expect("SWEEPERSIM_WHEEL_SCENE"));
     let command = crate::scene::json::scene_file(&path).unwrap();
     let spec = crate::sil::native::SceneSpec::parse(&command).unwrap();
     let robot = robot::active();
     let ground = Ground::load_for(&spec.ground, spec.width, spec.height, spec.cell, &spec.grid, spec.start, robot)
         .unwrap()
         .expect("a scene with ground");
-    if let Ok(routes) = std::env::var("S50_WHEEL_ROUTES") {
+    if let Ok(routes) = std::env::var("SWEEPERSIM_WHEEL_ROUTES") {
         for row in std::fs::read_to_string(routes).unwrap().lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
             let (name, rest) = row.split_once(' ').unwrap();
             let v: Vec<f64> = rest.split_whitespace().map(|s| s.parse().unwrap()).collect();
@@ -263,13 +263,13 @@ fn wheel_probe() {
             }
         }
     }
-    if let Ok(sweep) = std::env::var("S50_WHEEL_SWEEP") {
+    if let Ok(sweep) = std::env::var("SWEEPERSIM_WHEEL_SWEEP") {
         let v: Vec<f64> = sweep.split_whitespace().map(|s| s.parse().unwrap()).collect();
-        let [x0, y0, x1, y1, step, headings] = v[..] else { panic!("S50_WHEEL_SWEEP") };
+        let [x0, y0, x1, y1, step, headings] = v[..] else { panic!("SWEEPERSIM_WHEEL_SWEEP") };
         let band = lidar::body_band(&robot.model);
         let shell = robot.shell([0.0; 3]);
         let mesh = ground.mesh.as_ref().expect("a mesh");
-        let relief_only = std::env::var_os("S50_WHEEL_RELIEF").is_some();
+        let relief_only = std::env::var_os("SWEEPERSIM_WHEEL_RELIEF").is_some();
         let mut cases = Vec::new();
         let mut rejected = 0;
         for j in 0..=((y1 - y0) / step) as usize {
@@ -292,7 +292,7 @@ fn wheel_probe() {
             }
         }
         println!("sweep: {} cases, {rejected} poses rejected", cases.len());
-        let threads = std::env::var("S50_WHEEL_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(3usize);
+        let threads = std::env::var("SWEEPERSIM_WHEEL_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(3usize);
         let next = std::sync::atomic::AtomicUsize::new(0);
         let found = std::sync::Mutex::new(Vec::new());
         std::thread::scope(|scope| {

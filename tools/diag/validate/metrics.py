@@ -6,7 +6,7 @@ cumulative guest accounting, not host CPU. Missing data remains unavailable.
 """
 import argparse, bisect, json, math, re, statistics, sys
 from pathlib import Path
-from s50map import poses
+from map_log import poses
 from slam_series import analyze
 
 def fields(line):

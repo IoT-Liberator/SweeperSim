@@ -1,4 +1,4 @@
-# Linux on the emulated R16
+# Linux on the emulated Allwinner R16
 
 A small distroless system for SweeperSim's emulated Allwinner R16: an
 unpatched long-term mainline kernel, the board's device tree and one static
@@ -22,13 +22,13 @@ yourself. SweeperSim ships no kernel and no binaries.
 ```sh
 # 1. The kernel, on a Linux host with gcc-arm-linux-gnueabihf, make, flex,
 #    bison, bc, xz and curl.
-examples/linux-r16/build-kernel.sh /path/to/work
+examples/linux-allwinner-r16/build-kernel.sh /path/to/work
 
 # 2. PID 1, on any host.
-init=$(examples/linux-r16/build-init.sh)
+init=$(examples/linux-allwinner-r16/build-init.sh)
 
 # 3. The boot directory.
-examples/linux-r16/package.sh "$init" /path/to/work/board.dtb boot
+examples/linux-allwinner-r16/package.sh "$init" /path/to/work/board.dtb boot
 ```
 
 `build-init.sh` uses the installed target
@@ -55,7 +55,7 @@ and must never exit.
 
 ```sh
 target/release/sweepersim mcp --robot roborock_s50 --workspace . --allow-code \
-    --unicorn-library .work/r16/fast/libunicorn.2.dylib --shim-dir .work/r16/fast
+    --unicorn-library .work/allwinner-r16/fast/libunicorn.2.dylib --shim-dir .work/allwinner-r16/fast
 ```
 
 ```
@@ -72,6 +72,6 @@ The MCU node is `cargo build --release --manifest-path firmware/Cargo.toml -p
 sweepersim-fw-s50`. The same flow is the ignored test
 `crates/sim-core/tests/linux_boot.rs`.
 
-The `.work/r16/fast` shims must be built from this tree
-(`tools/build-r16.sh`): an older `dispatch` shim has no generic timer and the
+The `.work/allwinner-r16/fast` shims must be built from this tree
+(`tools/build-allwinner-r16.sh`): an older `dispatch` shim has no generic timer and the
 run stops with a message saying so.

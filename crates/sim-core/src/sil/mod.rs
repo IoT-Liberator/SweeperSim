@@ -155,7 +155,7 @@ pub(crate) mod native {
                 Some(name) => crate::robot::resolve_value(name)?,
                 None => crate::robot::resolve(
                     &std::env::args_os().collect::<Vec<_>>(),
-                    std::env::var_os("S50_ROBOT").as_deref(),
+                    std::env::var_os("SWEEPERSIM_ROBOT").as_deref(),
                 )?,
             };
             Ok(Arc::new(model.robot))
@@ -248,7 +248,8 @@ pub(crate) mod native {
         }
     }
 
-    include!("plugin.rs");
+    mod plugin;
+    use plugin::*;
 
     fn number<T: std::str::FromStr>(s: Option<&str>) -> Result<T, String> {
         s.and_then(|s| s.parse().ok()).ok_or_else(|| "missing or invalid command argument".into())
@@ -316,7 +317,7 @@ pub(crate) mod native {
             ("input_bytes", std::mem::size_of::<v2::Input>().to_string()),
             ("output_bytes", std::mem::size_of::<v2::Output>().to_string()),
             ("robot", graph.robot.name.clone()),
-            ("robot_id", abi::model_id(&graph.robot.name).to_string()),
+            ("robot_id", crate::robot::model_id(&graph.robot.name).to_string()),
             ("slots", slots),
             ("strict", graph.strict.to_string()),
             ("link", link),
@@ -467,9 +468,7 @@ pub(crate) mod native {
         run_stream(&robot, scene, ticks, press, step)
     }
 
-    pub(crate) mod replay {
-        include!("replay.rs");
-    }
+    pub(crate) mod replay;
 
     fn run_stream(
         robot: &Arc<crate::robot::Robot>,
@@ -504,7 +503,7 @@ pub(crate) mod native {
         strict: bool,
         halted: [bool; 2],
         robot: Arc<crate::robot::Robot>,
-        spindle: crate::r16::Spindle,
+        spindle: crate::allwinner_r16::Spindle,
         /// The wheels' drop switches, wall code and floor bits at the end of
         /// the last tick, for the board view.
         drops: [bool; 2],
@@ -562,7 +561,7 @@ pub(crate) mod native {
             recorder: Option<crate::observe::telemetry::Recorder>,
             soc: Option<f64>,
         ) -> Result<Self, String> {
-            let model = abi::model_id(&graph.robot.name);
+            let model = crate::robot::model_id(&graph.robot.name);
             let two = graph.mcu.is_some();
             let flags = u32::from(graph.strict) * v2::STRICT + u32::from(graph.link.is_some()) * v2::LINK;
             let configs = [
@@ -641,7 +640,7 @@ pub(crate) mod native {
                 strict: false,
                 halted: [false; 2],
                 robot: robot.clone(),
-                spindle: crate::r16::Spindle::new(),
+                spindle: crate::allwinner_r16::Spindle::new(),
                 drops: [false; 2],
                 wall: None,
                 request: Actuation::default(),
@@ -1004,7 +1003,7 @@ pub(crate) mod native {
         input.read_line(&mut line).map_err(|e| e.to_string())?;
 
         let (tx, rx) = mpsc::channel();
-        std::thread::Builder::new().name("s50-sil-input".into()).spawn(move || {
+        std::thread::Builder::new().name("sweepersim-sil-input".into()).spawn(move || {
             for line in input.lines() {
                 if tx.send(Some(line.map_err(|e| e.to_string()))).is_err() { return; }
             }

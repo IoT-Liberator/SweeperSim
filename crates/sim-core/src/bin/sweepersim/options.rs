@@ -34,8 +34,8 @@
 //!
 //! Relative paths in a file are relative to the file. Flags override it.
 
-use s50_runtime::host::{LinkConfig, LinkFaultKind, LinkFaultRule, RecordInputs};
-use s50_runtime::session::*;
+use sweepersim_engine::host::{LinkConfig, LinkFaultKind, LinkFaultRule, RecordInputs};
+use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
     num::NonZeroU64,
@@ -73,7 +73,7 @@ pub struct RunSpec {
     pub seed: u64,
     pub scene: Option<PathBuf>,
     pub start: Option<[f64; 3]>,
-    pub magnetic_field_ut: Option<s50_runtime::host::MagneticField>,
+    pub magnetic_field_ut: Option<sweepersim_engine::host::MagneticField>,
     pub mcu_node: Option<PathBuf>,
     pub ap_node: Option<PathBuf>,
     pub mcu_library: Option<PathBuf>,
@@ -84,7 +84,7 @@ pub struct RunSpec {
     pub unicorn_library: Option<PathBuf>,
     pub shim_dir: Option<PathBuf>,
     pub unicorn_worker: Option<PathBuf>,
-    pub ap_speed: s50_runtime::host::ApSpeed,
+    pub ap_speed: sweepersim_engine::host::ApSpeed,
     pub map_saving: bool,
     pub serial: bool,
     pub pace: Option<Pace>,
@@ -287,7 +287,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
         "unicorn_library" | "host.unicorn_library" => spec.unicorn_library = Some(path(&value)?),
         "shim_dir" | "host.shim_dir" => spec.shim_dir = Some(path(&value)?),
         "unicorn_worker" | "host.unicorn_worker" => spec.unicorn_worker = Some(path(&value)?),
-        "ap_speed" | "processors.ap.speed" => spec.ap_speed = s50_runtime::host::ApSpeed::parse(&text(&value)?)?,
+        "ap_speed" | "processors.ap.speed" => spec.ap_speed = sweepersim_engine::host::ApSpeed::parse(&text(&value)?)?,
         "map_saving" | "processors.ap.map_saving" => spec.map_saving = flag(&value)?,
         "sync" | "run.sync" => {
             spec.serial = match text(&value)?.as_str() {

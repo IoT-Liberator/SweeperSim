@@ -22,6 +22,24 @@ use sweepersim_desktop::{Session, Settings, HZ};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows_core::{IInspectable, Interface, Result, HSTRING};
 
+/// The window's markup with the robots of the registry in the model list.
+fn shell_markup() -> String {
+    let items: String = sweepersim_desktop::model::ROBOTS
+        .iter()
+        .map(|r| {
+            let title = r
+                .title
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('"', "&quot;");
+            format!("<ComboBoxItem Content=\"{title}\"/>")
+        })
+        .collect();
+    include_str!("shell.xaml").replace(
+        "<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->",
+        &items,
+    )
+}
 fn get<T: Interface>(root: &Grid, name: &str) -> Result<T> {
     root.FindName(&HSTRING::from(name))?.cast()
 }
@@ -214,282 +232,319 @@ impl Screen {
         let delta = self.last.elapsed().as_secs_f64().min(0.1);
         self.last = Instant::now();
         if self.view == 2 {
-            let choice = get::<ComboBox>(&self.root, "Models")?
-                .SelectedIndex()?
-                .clamp(0, 3) as usize;
-            let idx = [0, 1, 2, 4][choice];
-            let subject = get::<ComboBox>(&self.root, "Subject")?
-                .SelectedIndex()?
-                .clamp(0, 2) as usize;
-            if self.stage.camera.model != idx {
-                self.stage.camera.model = idx;
-                self.stage.camera.preset(0);
-                self.preview.reset();
-            }
-            if self.stage.camera.subject != subject {
-                self.stage.camera.subject = subject;
-                self.stage.camera.preset(0);
-            }
-            self.preview.advance(self.stage.camera, &self.sim, delta);
+            self.update_preview(delta)?;
         }
         if self.closing && !self.sim.running() {
             return Ok(true);
         }
         if !self.sim.running() {
-            if let Some(cfg) = self.pending.take() {
-                self.problem.clear();
-                match Session::start(cfg) {
-                    Ok(session) => {
-                        self.sim = session;
-                        self.show("Placement", false)?;
-                        for id in ["Velocity", "Turn"] {
-                            get::<Slider>(&self.root, id)?.SetValue2(0.)?;
-                        }
-                        self.floor = Default::default();
-                        self.house.load(&self.sim);
-                        if self.sim.config.bench() {
-                            self.click("Focus")?;
-                        }
-                    }
-                    Err(e) => self.problem = e,
-                }
-            }
+            self.start_pending()?;
         }
         if self.refresh.elapsed().as_millis() > 145 {
             self.refresh = Instant::now();
             self.update_panels()?;
             self.refresh_panels()?;
         }
-        let s = &self.sim;
         if self.refresh.elapsed().as_millis() < 35 {
-            let warning = if self.problem.is_empty() {
-                &s.error
-            } else {
-                &self.problem
-            };
-            self.win.set_title(&format!(
-                "SweeperSim   ·   {}    {}",
-                s.status_line(),
-                warning
-            ));
+            self.show_title();
         }
         if let Some(step) = self.test {
-            if self.begin.elapsed().as_secs() > (if self.board_probe { 3600 } else { 55 })
-                || !s.error.is_empty()
-                || !self.problem.is_empty()
-            {
-                eprintln!("WinUI test failed at {step} {}", self.problem);
-                std::process::exit(2);
-            }
-            if self.board_probe {
-                let r = s.live;
-                let seconds = r.ticks as f64 / HZ;
-                if seconds >= self.milestone as f64 {
-                    println!("Board T+{} s", self.milestone);
-                    self.milestone += 30;
-                }
-                if let Some((x, y, a)) = self.origin {
-                    self.motion[0] |= (r.x - x).hypot(r.y - y) > 0.05;
-                    self.motion[1] |= (r.yaw - a).abs() > 0.05;
-                }
-                match step {
-                    0 if seconds >= 15. => {
-                        if !self.house.loaded() {
-                            return Err(fail("Missing house mesh"));
-                        }
-                        get::<ComboBox>(&self.root, "MapMode")?.SetSelectedIndex(3)?;
-                    }
-                    1 if seconds >= 30.
-                        && matches!(
-                            s.reference,
-                            sweepersim_desktop::reference::Reference::Ready(_)
-                        ) =>
-                    {
-                        get::<ComboBox>(&self.root, "MapMode")?.SetSelectedIndex(0)?;
-                        self.floor.coverage = true;
-                    }
-                    2 if seconds >= 120. => {
-                        self.origin = Some((r.x, r.y, r.yaw));
-                        self.click("Start")?;
-                    }
-                    3 if seconds >= 155.
-                        && self.motion == [true, true]
-                        && r.left > 0
-                        && r.right > 0
-                        && r.imu_hz > 0
-                        && s.scans > 0
-                        && !s.view.grid.is_empty()
-                        && !s.linux.is_empty()
-                        && !s.stm.is_empty() =>
-                    {
-                        self.click("Mech")?;
-                    }
-                    4 if self.stage.drawn == 1
-                        && self.stage.frames >= 2
-                        && self.stage.variation > 500 =>
-                    {
-                        self.click("Play")?
-                    }
-                    5 if s.paused => self.held = r.ticks,
-                    6 if s.paused && r.ticks == self.held => self.click("Play")?,
-                    7 if !s.paused && r.ticks > self.held => self.click("Stop")?,
-                    8 if !s.running() => {
-                        self.sim.verify_recording(true).map_err(fail)?;
-                        println!("PASS WinUI board, 3D room and robot, reference, movement, encoders, SLAM, IMU, UART, pause, resume, TLM2, power, both compasses");
-                        return Ok(true);
-                    }
-                    _ => return Ok(false),
-                }
-                self.test = Some(step + 1);
-                return Ok(false);
-            }
-            if s.config.bench() {
-                match step {
-                    0 if s.has_registers() => self.click("Step")?,
-                    1 if s.live.ticks == 72000 => {
-                        get::<ComboBox>(&self.root, "Duration")?.SetSelectedIndex(1)?;
-                        self.click("Step")?;
-                    }
-                    2 if s.live.ticks == 72072 => {
-                        self.click("Pose")?;
-                        for (id, value) in [("PosX", 1.), ("PosY", 1.2), ("Heading", 0.)] {
-                            get::<NumberBox>(&self.root, id)?.SetValue2(value)?;
-                        }
-                        self.click("Place")?;
-                    }
-                    3 if s.paused && (s.live.x - 1.).abs() < 0.001 => {
-                        get::<Slider>(&self.root, "Velocity")?.SetValue2(150.)?;
-                        self.click("Drive")?;
-                    }
-                    4 if s.live.ticks > 72072 && s.drive_confirmed(150., 0.) => {
-                        self.click("Brake")?
-                    }
-                    5 if s.drive_confirmed(0., 0.)
-                        && get::<Slider>(&self.root, "Velocity")?.Value()? == 0. =>
-                    {
-                        self.click("Stop")?
-                    }
-                    6 if !s.running() => {
-                        println!("PASS Rust WinUI 3, STM32 bench 1 ms + 1 µs, pose, drive, brake, shutdown");
-                        return Ok(true);
-                    }
-                    _ => return Ok(false),
-                }
-                self.test = Some(step + 1);
-                return Ok(false);
-            }
-            if s.config.board() {
-                match step {
-                    0 if !s.stm.is_empty() && s.live.sequence != 0 => {
-                        get::<TextBox>(&self.root, "Input")?
-                            .SetText(&HSTRING::from("SweeperSim"))?;
-                        self.click("Send")?;
-                    }
-                    1 if s.linux.iter().any(|l| l.contains("SweeperSim"))
-                        && s.counts[10] >= 8
-                        && s.counts[11] >= 8 =>
-                    {
-                        if unsafe {
-                            windows::Win32::System::LibraryLoader::GetModuleHandleW(
-                                windows_core::w!("unicorn.dll"),
-                            )
-                        }
-                        .is_ok()
-                        {
-                            return Err(fail("Unicorn loaded in UI process"));
-                        }
-                        self.click("Play")?;
-                    }
-                    2 if s.paused => self.held = s.live.ticks,
-                    3 if s.paused && s.live.ticks == self.held => self.click("Play")?,
-                    4 if !s.paused && s.live.ticks > self.held => self.click("Stop")?,
-                    5 if !s.running() => {
-                        self.sim.verify_recording(false).map_err(fail)?;
-                        println!("PASS Rust WinUI 3, external Unicorn worker, UART0 echo, USART1, pause, resume, TLM2, shutdown");
-                        return Ok(true);
-                    }
-                    _ => return Ok(false),
-                }
-                self.test = Some(step + 1);
-                return Ok(false);
-            }
-            let pick = get::<ComboBox>(&self.root, "Models")?;
-            match step {
-                0 if self.frames > 1 && s.scans > 0 => self.click("Start")?,
-                1 if s.live.left > 0 => self.click("Play")?,
-                2..=11 if s.paused => {
-                    if self.view != 2 {
-                        self.click("Mech")?;
-                    }
-                    let picks: [i32; 10] = [4, 2, 4, 1, 1, 0, 2, 4, 2, 1];
-                    if step > 2 {
-                        let expect = picks[(step - 3) as usize].max(1);
-                        if self.stage.drawn != expect as u32
-                            || self.stage.frames <= self.shown
-                            || self.stage.variation < 500
-                        {
-                            return Ok(false);
-                        }
-                    }
-                    self.shown = self.stage.frames;
-                    let id = picks[(step - 2) as usize].min(3);
-                    pick.SetSelectedIndex(id)?;
-                    if pick.SelectedIndex()? != id {
-                        return Err(fail("Incorrect combo box selection"));
-                    }
-                }
-                12 if s.paused
-                    && self.stage.drawn == 1
-                    && self.stage.frames > self.shown
-                    && self.stage.variation > 500 =>
-                {
-                    self.click("InspectWindow")?;
-                    self.click("ScopeWindow")?;
-                    self.click("Label")?;
-                    self.shown = self.stage.frames;
-                }
-                13 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
-                    get::<ComboBox>(&self.root, "Subject")?.SetSelectedIndex(2)?;
-                    self.shown = self.stage.frames;
-                }
-                14 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
-                    self.click("Play")?
-                }
-                15 if !s.paused => {
-                    if self.detached_plot().is_none() || self.inspector.is_none() {
-                        return Err(fail("Detached windows did not open"));
-                    }
-                    self.close_panels();
-                    self.click("Focus")?;
-                    self.click("Stop")?;
-                }
-                16 if !s.running() => {
-                    self.sim.verify_recording(false).map_err(fail)?;
-                    stage::Stage::check_room().map_err(fail)?;
-                    self.arrange(true, true)?;
-                    if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "DockPage")?
-                        .Visibility()?
-                        != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible
-                    {
-                        return Err(fail("Dock did not collapse to pages"));
-                    }
-                    self.arrange(false, false)?;
-                    self.click("Settings")?;
-                    self.click("LoadPreset")?;
-                    if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Setup")?
-                        .Visibility()?
-                        != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible
-                    {
-                        return Err(fail("Missing settings"));
-                    }
-                    self.click("Cancel")?;
-                    println!("PASS Rust WinUI 3, TLM1, settings, detached inspector and analyzer, 10 selections, D3D11 room resize and three models, label, dock, native session, scans, motion, pause, resume, stop, {} 3D frames",self.stage.frames);
-                    return Ok(true);
-                }
-                _ => return Ok(false),
-            }
-            self.test = Some(step + 1);
+            return self.test_step(step);
         }
+        Ok(false)
+    }
+    /// The Mechanics page's choices and the preview's motion.
+    fn update_preview(&mut self, delta: f64) -> Result<()> {
+        let choice = get::<ComboBox>(&self.root, "Models")?
+            .SelectedIndex()?
+            .max(0) as usize;
+        let idx = std::iter::once(0)
+            .chain(sweepersim_desktop::model::ROBOTS.iter().map(|r| r.id))
+            .nth(choice)
+            .unwrap_or(sweepersim_desktop::model::MAX_ID);
+        let subject = get::<ComboBox>(&self.root, "Subject")?
+            .SelectedIndex()?
+            .clamp(0, 2) as usize;
+        if self.stage.camera.model != idx {
+            self.stage.camera.model = idx;
+            self.stage.camera.preset(0);
+            self.preview.reset();
+        }
+        if self.stage.camera.subject != subject {
+            self.stage.camera.subject = subject;
+            self.stage.camera.preset(0);
+        }
+        self.preview.advance(self.stage.camera, &self.sim, delta);
+        Ok(())
+    }
+    /// Starts the session that waits for the stopped one.
+    fn start_pending(&mut self) -> Result<()> {
+        if let Some(cfg) = self.pending.take() {
+            self.problem.clear();
+            match Session::start(cfg) {
+                Ok(session) => {
+                    self.sim = session;
+                    self.show("Placement", false)?;
+                    for id in ["Velocity", "Turn"] {
+                        get::<Slider>(&self.root, id)?.SetValue2(0.)?;
+                    }
+                    self.floor = Default::default();
+                    self.house.load(&self.sim);
+                    if self.sim.config.bench() {
+                        self.click("Focus")?;
+                    }
+                }
+                Err(e) => self.problem = e,
+            }
+        }
+        Ok(())
+    }
+    fn show_title(&self) {
+        let s = &self.sim;
+        let warning = if self.problem.is_empty() {
+            &s.error
+        } else {
+            &self.problem
+        };
+        self.win.set_title(&format!(
+            "SweeperSim   ·   {}    {}",
+            s.status_line(),
+            warning
+        ));
+    }
+    /// One tick of the self-test the command line asked for.
+    fn test_step(&mut self, step: u32) -> Result<bool> {
+        let s = &self.sim;
+        if self.begin.elapsed().as_secs() > (if self.board_probe { 3600 } else { 55 })
+            || !s.error.is_empty()
+            || !self.problem.is_empty()
+        {
+            eprintln!("WinUI test failed at {step} {}", self.problem);
+            std::process::exit(2);
+        }
+        if self.board_probe {
+            self.probe_step(step)
+        } else if s.config.bench() {
+            self.bench_step(step)
+        } else if s.config.board() {
+            self.board_step(step)
+        } else {
+            self.native_step(step)
+        }
+    }
+    /// The long test of a prepared board.
+    fn probe_step(&mut self, step: u32) -> Result<bool> {
+        let s = &self.sim;
+        let r = s.live;
+        let seconds = r.ticks as f64 / HZ;
+        if seconds >= self.milestone as f64 {
+            println!("Board T+{} s", self.milestone);
+            self.milestone += 30;
+        }
+        if let Some((x, y, a)) = self.origin {
+            self.motion[0] |= (r.x - x).hypot(r.y - y) > 0.05;
+            self.motion[1] |= (r.yaw - a).abs() > 0.05;
+        }
+        match step {
+            0 if seconds >= 15. => {
+                if !self.house.loaded() {
+                    return Err(fail("Missing house mesh"));
+                }
+                get::<ComboBox>(&self.root, "MapMode")?.SetSelectedIndex(3)?;
+            }
+            1 if seconds >= 30.
+                && matches!(
+                    s.reference,
+                    sweepersim_desktop::reference::Reference::Ready(_)
+                ) =>
+            {
+                get::<ComboBox>(&self.root, "MapMode")?.SetSelectedIndex(0)?;
+                self.floor.coverage = true;
+            }
+            2 if seconds >= 120. => {
+                self.origin = Some((r.x, r.y, r.yaw));
+                self.click("Start")?;
+            }
+            3 if seconds >= 155.
+                && self.motion == [true, true]
+                && r.left > 0
+                && r.right > 0
+                && r.imu_hz > 0
+                && s.scans > 0
+                && !s.view.grid.is_empty()
+                && !s.linux.is_empty()
+                && !s.stm.is_empty() =>
+            {
+                self.click("Mech")?;
+            }
+            4 if self.stage.drawn == 1 && self.stage.frames >= 2 && self.stage.variation > 500 => {
+                self.click("Play")?
+            }
+            5 if s.paused => self.held = r.ticks,
+            6 if s.paused && r.ticks == self.held => self.click("Play")?,
+            7 if !s.paused && r.ticks > self.held => self.click("Stop")?,
+            8 if !s.running() => {
+                self.sim.verify_recording(true).map_err(fail)?;
+                println!("PASS WinUI board, 3D room and robot, reference, movement, encoders, SLAM, IMU, UART, pause, resume, TLM2, power, both compasses");
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        }
+        self.test = Some(step + 1);
+        Ok(false)
+    }
+    /// The test of the MCU bench.
+    fn bench_step(&mut self, step: u32) -> Result<bool> {
+        let s = &self.sim;
+        match step {
+            0 if s.has_registers() => self.click("Step")?,
+            1 if s.live.ticks == 72000 => {
+                get::<ComboBox>(&self.root, "Duration")?.SetSelectedIndex(1)?;
+                self.click("Step")?;
+            }
+            2 if s.live.ticks == 72072 => {
+                self.click("Pose")?;
+                for (id, value) in [("PosX", 1.), ("PosY", 1.2), ("Heading", 0.)] {
+                    get::<NumberBox>(&self.root, id)?.SetValue2(value)?;
+                }
+                self.click("Place")?;
+            }
+            3 if s.paused && (s.live.x - 1.).abs() < 0.001 => {
+                get::<Slider>(&self.root, "Velocity")?.SetValue2(150.)?;
+                self.click("Drive")?;
+            }
+            4 if s.live.ticks > 72072 && s.drive_confirmed(150., 0.) => self.click("Brake")?,
+            5 if s.drive_confirmed(0., 0.)
+                && get::<Slider>(&self.root, "Velocity")?.Value()? == 0. =>
+            {
+                self.click("Stop")?
+            }
+            6 if !s.running() => {
+                println!(
+                    "PASS Rust WinUI 3, STM32 bench 1 ms + 1 µs, pose, drive, brake, shutdown"
+                );
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        }
+        self.test = Some(step + 1);
+        Ok(false)
+    }
+    /// The test of a board with the external worker.
+    fn board_step(&mut self, step: u32) -> Result<bool> {
+        let s = &self.sim;
+        match step {
+            0 if !s.stm.is_empty() && s.live.sequence != 0 => {
+                get::<TextBox>(&self.root, "Input")?.SetText(&HSTRING::from("SweeperSim"))?;
+                self.click("Send")?;
+            }
+            1 if s.linux.iter().any(|l| l.contains("SweeperSim"))
+                && s.counts[10] >= 8
+                && s.counts[11] >= 8 =>
+            {
+                if unsafe {
+                    windows::Win32::System::LibraryLoader::GetModuleHandleW(windows_core::w!(
+                        "unicorn.dll"
+                    ))
+                }
+                .is_ok()
+                {
+                    return Err(fail("Unicorn loaded in UI process"));
+                }
+                self.click("Play")?;
+            }
+            2 if s.paused => self.held = s.live.ticks,
+            3 if s.paused && s.live.ticks == self.held => self.click("Play")?,
+            4 if !s.paused && s.live.ticks > self.held => self.click("Stop")?,
+            5 if !s.running() => {
+                self.sim.verify_recording(false).map_err(fail)?;
+                println!("PASS Rust WinUI 3, external Unicorn worker, UART0 echo, USART1, pause, resume, TLM2, shutdown");
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        }
+        self.test = Some(step + 1);
+        Ok(false)
+    }
+    /// The test of the default, native session.
+    fn native_step(&mut self, step: u32) -> Result<bool> {
+        let s = &self.sim;
+        let pick = get::<ComboBox>(&self.root, "Models")?;
+        match step {
+            0 if self.frames > 1 && s.scans > 0 => self.click("Start")?,
+            1 if s.live.left > 0 => self.click("Play")?,
+            2..=11 if s.paused => {
+                if self.view != 2 {
+                    self.click("Mech")?;
+                }
+                let picks: [i32; 10] = [4, 2, 4, 1, 1, 0, 2, 4, 2, 1];
+                if step > 2 {
+                    let expect = picks[(step - 3) as usize].max(1);
+                    if self.stage.drawn != expect as u32
+                        || self.stage.frames <= self.shown
+                        || self.stage.variation < 500
+                    {
+                        return Ok(false);
+                    }
+                }
+                self.shown = self.stage.frames;
+                let id = picks[(step - 2) as usize].min(3);
+                pick.SetSelectedIndex(id)?;
+                if pick.SelectedIndex()? != id {
+                    return Err(fail("Incorrect combo box selection"));
+                }
+            }
+            12 if s.paused
+                && self.stage.drawn == 1
+                && self.stage.frames > self.shown
+                && self.stage.variation > 500 =>
+            {
+                self.click("InspectWindow")?;
+                self.click("ScopeWindow")?;
+                self.click("Label")?;
+                self.shown = self.stage.frames;
+            }
+            13 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
+                get::<ComboBox>(&self.root, "Subject")?.SetSelectedIndex(2)?;
+                self.shown = self.stage.frames;
+            }
+            14 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
+                self.click("Play")?
+            }
+            15 if !s.paused => {
+                if self.detached_plot().is_none() || self.inspector.is_none() {
+                    return Err(fail("Detached windows did not open"));
+                }
+                self.close_panels();
+                self.click("Focus")?;
+                self.click("Stop")?;
+            }
+            16 if !s.running() => {
+                self.sim.verify_recording(false).map_err(fail)?;
+                stage::Stage::check_room().map_err(fail)?;
+                self.arrange(true, true)?;
+                if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "DockPage")?
+                    .Visibility()?
+                    != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible
+                {
+                    return Err(fail("Dock did not collapse to pages"));
+                }
+                self.arrange(false, false)?;
+                self.click("Settings")?;
+                self.click("LoadPreset")?;
+                if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Setup")?
+                    .Visibility()?
+                    != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible
+                {
+                    return Err(fail("Missing settings"));
+                }
+                self.click("Cancel")?;
+                println!("PASS Rust WinUI 3, TLM1, settings, detached inspector and analyzer, 10 selections, D3D11 room resize and three models, label, dock, native session, scans, motion, pause, resume, stop, {} 3D frames",self.stage.frames);
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        }
+        self.test = Some(step + 1);
         Ok(false)
     }
 }
@@ -529,10 +584,8 @@ fn tick() -> Result<()> {
     Ok(())
 }
 fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()> {
-    let root: Grid = XamlReader::Load(&HSTRING::from(include_str!("shell.xaml")))?.cast()?;
-    use naui_winui3::Microsoft::UI::Xaml::{
-        Controls::Primitives::ButtonBase, ElementTheme, Media::MicaBackdrop,
-    };
+    let root: Grid = XamlReader::Load(&HSTRING::from(shell_markup()))?.cast()?;
+    use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, Media::MicaBackdrop};
     if let Ok(backdrop) = MicaBackdrop::new() {
         let _ = win.native_window().SetSystemBackdrop(&backdrop);
     }
@@ -544,193 +597,16 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
             ElementTheme::Light
         })?;
     }
-    let detail = ui.canvas().map_err(fail)?;
-    get::<Grid>(&root, "Twin")?
-        .Children()?
-        .Append(&detail.native_grid())?;
-    detail.on_draw(|p| {
-        let _ = access(|s| {
-            let (w, h) = (p.width(), p.height());
-            if s.view == 0 {
-                sweepersim_desktop::diagrams::twin(&mut floor::Fluent(p, s.dark()), &s.sim, w, h)
-            } else if s.view == 1 {
-                sweepersim_desktop::diagrams::scene(
-                    &mut floor::Fluent(p, s.dark()),
-                    &s.sim,
-                    Default::default(),
-                    w,
-                    h,
-                    false,
-                )
-            }
-            Ok(())
-        });
-    });
-    get::<Grid>(&root, "Surface")?
-        .Children()?
-        .Append(&canvas.native_grid())?;
-    let signals = ui.canvas().map_err(fail)?;
-    get::<Grid>(&root, "Signals")?
-        .Children()?
-        .Append(&signals.native_grid())?;
-    signals.on_draw(|p| {
-        let _ = access(|s| {
-            s.scope(p);
-            Ok(())
-        });
-    });
-    use naui_winui3::Microsoft::UI::Xaml::{Input::KeyEventHandler, UIElement, Visibility};
-    // A bubbled key leaves text fields and focused controls in charge of their input.
-    get::<TextBox>(&root, "Input")?.KeyDown(&KeyEventHandler::new(|_, args| {
-        if let Some(key) = args.as_ref() {
-            if key.Key()?.0 == 13 && !key.KeyStatus()?.WasKeyDown {
-                access(|s| s.click("Send"))?;
-                key.SetHandled(true)?;
-            }
-        }
-        Ok(())
-    }))?;
-    root.KeyDown(&KeyEventHandler::new(|_, args| {
-        let Some(key) = args.as_ref() else {
-            return Ok(());
-        };
-        use windows::Win32::UI::Input::KeyboardAndMouse::{
-            GetKeyState, VK_CONTROL, VK_OEM_PERIOD, VK_SPACE,
-        };
-        let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
-        let vk = key.Key()?.0 as u16;
-        if vk == 27 && !key.Handled()? && !key.KeyStatus()?.WasKeyDown {
-            access(|s| {
-                if get::<UIElement>(&s.root, "Setup")?.Visibility()? == Visibility::Visible {
-                    let confirmation = get::<UIElement>(&s.root, "ConfirmRemoval")?.Visibility()?
-                        == Visibility::Visible;
-                    s.click(if confirmation { "Keep" } else { "Cancel" })?;
-                    key.SetHandled(true)?;
-                }
-                Ok(())
-            })?;
-            return Ok(());
-        }
-        let command = if ctrl && (49..=51).contains(&vk) {
-            panels::VIEWS[(vk - 49) as usize]
-        } else if vk == VK_SPACE.0 && !ctrl {
-            "Play"
-        } else if vk == VK_OEM_PERIOD.0 && ctrl {
-            "Stop"
-        } else {
-            return Ok(());
-        };
-        if !key.Handled()? && !key.KeyStatus()?.WasKeyDown {
-            access(|s| {
-                if get::<UIElement>(&s.root, "Setup")?.Visibility()? != Visibility::Visible {
-                    s.click(command)?;
-                    key.SetHandled(true)?;
-                }
-                Ok(())
-            })?;
-        }
-        Ok(())
-    }))?;
+    let (detail, signals) = canvases(ui, &root, &canvas)?;
+    connect_keys(&root)?;
     win.native_window().SetContent(&root)?;
     set_icon(&win)?;
     let timer = DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
     timer.SetInterval(TimeSpan { Duration: 500000 })?;
     timer.SetIsRepeating(true)?;
     timer.Tick(&TypedEventHandler::<DispatcherQueueTimer, IInspectable>::new(|_, _| tick()))?;
-    for name in [
-        "Settings",
-        "Cancel",
-        "LoadPreset",
-        "Back",
-        "Keep",
-        "RemovePreset",
-        "SaveBoard",
-        "Forget",
-        "Apply",
-        "InspectWindow",
-        "ScopeWindow",
-        "PickScene",
-        "PickMcu",
-        "PickNav",
-        "PickFlash",
-        "PickBoot",
-        "PickKernel",
-        "PickRecord",
-        "ExportScan",
-        "ExportEvents",
-        "Minus",
-        "Plus",
-        "Options",
-        "CloseOptions",
-        "TurnLeft",
-        "TurnRight",
-        "OpenScene",
-        "FullCpu",
-        "MechInspector",
-        "FitScene",
-        "Send",
-        "Live",
-        "Drive",
-        "Brake",
-        "Pose",
-        "Place",
-        "DismissPose",
-        "UntilReply",
-        "UntilImu",
-        "Play",
-        "Stop",
-        "Restart",
-        "Step",
-        "Start",
-        "Home",
-        "Spot",
-        "Top",
-        "Under",
-        "Fit",
-        "Label",
-    ] {
-        get::<ButtonBase>(&root, name)?.Click(&RoutedEventHandler::new(move |_, _| {
-            access(|s| s.click(name))
-        }))?;
-    }
-    canvas.on_draw(|p| {
-        let _ = access(|s| {
-            s.draw(p);
-            Ok(())
-        });
-    });
-    canvas.on_pointer(|e| {
-        use naui_core::PointerPhase;
-        let _ = access(|s| {
-            match e.phase {
-                PointerPhase::Down => s.drag = Some(e.point),
-                PointerPhase::Move if s.drag.is_some() => {
-                    let old = s.drag.replace(e.point).unwrap();
-                    if s.view == 2 {
-                        s.stage.camera.orbit(e.point.x - old.x, e.point.y - old.y);
-                    } else if s.view == 0 {
-                        s.floor.pan.0 += e.point.x - old.x;
-                        s.floor.pan.1 += e.point.y - old.y;
-                    }
-                }
-                _ => s.drag = None,
-            }
-            Ok(())
-        });
-    });
-    canvas.on_wheel(|e| {
-        let _ = access(|s| {
-            let scale = if e.wheel_y < 0. { 1.12 } else { 1. / 1.12 };
-            if s.view == 2 {
-                s.stage.camera.scale(scale);
-            } else if s.view == 0 {
-                s.floor.zoom = (s.floor.zoom * scale).clamp(0.25, 24.);
-            }
-            Ok(())
-        });
-        naui_core::EventResponse::Handled
-    });
-
+    connect_buttons(&root)?;
+    connect_pointer(&canvas);
     win.on_close_request(|| {
         let _ = access(|s| {
             s.closing = true;
@@ -739,20 +615,7 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         });
         naui_core::CloseResponse::KeepOpen
     });
-    let cfg = match test {
-        Some("board") => {
-            let location = std::env::var_os("SWEEPERSIM_BOARD_TEST_PROFILE")
-                .ok_or_else(|| fail("Choose a local board preset"))?;
-            let mut cfg = Settings::load(std::path::Path::new(&location)).map_err(fail)?;
-            cfg.record = std::env::var_os("SWEEPERSIM_BOARD_TEST_OUTPUT")
-                .ok_or_else(|| fail("Choose a new recording"))?
-                .into();
-            cfg.power = true;
-            cfg
-        }
-        Some(mode) => sweepersim_desktop::desktop::fixture(mode).map_err(fail)?,
-        None => Settings::default_scene(),
-    };
+    let cfg = session_settings(test)?;
     let mut screen = Screen {
         ui: ui.clone(),
         inspector: None,
@@ -811,6 +674,220 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
     SCREEN.with(|slot| slot.replace(Some(screen)));
     win.show();
     timer.Start()
+}
+/// The drawing surfaces in their places: the sidebar's detail, the scene and
+/// the signals. Returns the detail's and the signals' canvas.
+fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
+    let detail = ui.canvas().map_err(fail)?;
+    get::<Grid>(root, "Twin")?
+        .Children()?
+        .Append(&detail.native_grid())?;
+    detail.on_draw(|p| {
+        let _ = access(|s| {
+            let (w, h) = (p.width(), p.height());
+            if s.view == 0 {
+                sweepersim_desktop::diagrams::twin(&mut floor::Fluent(p, s.dark()), &s.sim, w, h)
+            } else if s.view == 1 {
+                sweepersim_desktop::diagrams::scene(
+                    &mut floor::Fluent(p, s.dark()),
+                    &s.sim,
+                    Default::default(),
+                    w,
+                    h,
+                    false,
+                )
+            }
+            Ok(())
+        });
+    });
+    get::<Grid>(root, "Surface")?
+        .Children()?
+        .Append(&canvas.native_grid())?;
+    let signals = ui.canvas().map_err(fail)?;
+    get::<Grid>(root, "Signals")?
+        .Children()?
+        .Append(&signals.native_grid())?;
+    signals.on_draw(|p| {
+        let _ = access(|s| {
+            s.scope(p);
+            Ok(())
+        });
+    });
+    Ok((detail, signals))
+}
+/// The keyboard: the UART0 field and the window's shortcuts.
+fn connect_keys(root: &Grid) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::{Input::KeyEventHandler, UIElement, Visibility};
+    // A bubbled key leaves text fields and focused controls in charge of their input.
+    get::<TextBox>(root, "Input")?.KeyDown(&KeyEventHandler::new(|_, args| {
+        if let Some(key) = args.as_ref() {
+            if key.Key()?.0 == 13 && !key.KeyStatus()?.WasKeyDown {
+                access(|s| s.click("Send"))?;
+                key.SetHandled(true)?;
+            }
+        }
+        Ok(())
+    }))?;
+    root.KeyDown(&KeyEventHandler::new(|_, args| {
+        let Some(key) = args.as_ref() else {
+            return Ok(());
+        };
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            GetKeyState, VK_CONTROL, VK_OEM_PERIOD, VK_SPACE,
+        };
+        let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+        let vk = key.Key()?.0 as u16;
+        if vk == 27 && !key.Handled()? && !key.KeyStatus()?.WasKeyDown {
+            access(|s| {
+                if get::<UIElement>(&s.root, "Setup")?.Visibility()? == Visibility::Visible {
+                    let confirmation = get::<UIElement>(&s.root, "ConfirmRemoval")?.Visibility()?
+                        == Visibility::Visible;
+                    s.click(if confirmation { "Keep" } else { "Cancel" })?;
+                    key.SetHandled(true)?;
+                }
+                Ok(())
+            })?;
+            return Ok(());
+        }
+        let command = if ctrl && (49..=51).contains(&vk) {
+            panels::VIEWS[(vk - 49) as usize]
+        } else if vk == VK_SPACE.0 && !ctrl {
+            "Play"
+        } else if vk == VK_OEM_PERIOD.0 && ctrl {
+            "Stop"
+        } else {
+            return Ok(());
+        };
+        if !key.Handled()? && !key.KeyStatus()?.WasKeyDown {
+            access(|s| {
+                if get::<UIElement>(&s.root, "Setup")?.Visibility()? != Visibility::Visible {
+                    s.click(command)?;
+                    key.SetHandled(true)?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }))?;
+    Ok(())
+}
+/// Every button sends its name to the screen.
+fn connect_buttons(root: &Grid) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ButtonBase;
+    for name in [
+        "Settings",
+        "Cancel",
+        "LoadPreset",
+        "Back",
+        "Keep",
+        "RemovePreset",
+        "SaveBoard",
+        "Forget",
+        "Apply",
+        "InspectWindow",
+        "ScopeWindow",
+        "PickScene",
+        "PickMcu",
+        "PickNav",
+        "PickFlash",
+        "PickBoot",
+        "PickKernel",
+        "PickRecord",
+        "ExportScan",
+        "ExportEvents",
+        "Minus",
+        "Plus",
+        "Options",
+        "CloseOptions",
+        "TurnLeft",
+        "TurnRight",
+        "OpenScene",
+        "FullCpu",
+        "MechInspector",
+        "FitScene",
+        "Send",
+        "Live",
+        "Drive",
+        "Brake",
+        "Pose",
+        "Place",
+        "DismissPose",
+        "UntilReply",
+        "UntilImu",
+        "Play",
+        "Stop",
+        "Restart",
+        "Step",
+        "Start",
+        "Home",
+        "Spot",
+        "Top",
+        "Under",
+        "Fit",
+        "Label",
+    ] {
+        get::<ButtonBase>(root, name)?.Click(&RoutedEventHandler::new(move |_, _| {
+            access(|s| s.click(name))
+        }))?;
+    }
+    Ok(())
+}
+/// Drawing, dragging and the wheel on the main canvas.
+fn connect_pointer(canvas: &Canvas) {
+    canvas.on_draw(|p| {
+        let _ = access(|s| {
+            s.draw(p);
+            Ok(())
+        });
+    });
+    canvas.on_pointer(|e| {
+        use naui_core::PointerPhase;
+        let _ = access(|s| {
+            match e.phase {
+                PointerPhase::Down => s.drag = Some(e.point),
+                PointerPhase::Move if s.drag.is_some() => {
+                    let old = s.drag.replace(e.point).unwrap();
+                    if s.view == 2 {
+                        s.stage.camera.orbit(e.point.x - old.x, e.point.y - old.y);
+                    } else if s.view == 0 {
+                        s.floor.pan.0 += e.point.x - old.x;
+                        s.floor.pan.1 += e.point.y - old.y;
+                    }
+                }
+                _ => s.drag = None,
+            }
+            Ok(())
+        });
+    });
+    canvas.on_wheel(|e| {
+        let _ = access(|s| {
+            let scale = if e.wheel_y < 0. { 1.12 } else { 1. / 1.12 };
+            if s.view == 2 {
+                s.stage.camera.scale(scale);
+            } else if s.view == 0 {
+                s.floor.zoom = (s.floor.zoom * scale).clamp(0.25, 24.);
+            }
+            Ok(())
+        });
+        naui_core::EventResponse::Handled
+    });
+}
+/// The session the window opens with.
+fn session_settings(test: Option<&str>) -> Result<Settings> {
+    Ok(match test {
+        Some("board") => {
+            let location = std::env::var_os("SWEEPERSIM_BOARD_TEST_PROFILE")
+                .ok_or_else(|| fail("Choose a local board preset"))?;
+            let mut cfg = Settings::load(std::path::Path::new(&location)).map_err(fail)?;
+            cfg.record = std::env::var_os("SWEEPERSIM_BOARD_TEST_OUTPUT")
+                .ok_or_else(|| fail("Choose a new recording"))?
+                .into();
+            cfg.power = true;
+            cfg
+        }
+        Some(mode) => sweepersim_desktop::desktop::fixture(mode).map_err(fail)?,
+        None => Settings::default_scene(),
+    })
 }
 /// The program's own icon (resource 1, see build.rs) for a window's title bar
 /// and task bar button; an unpackaged WinUI window has none by itself.

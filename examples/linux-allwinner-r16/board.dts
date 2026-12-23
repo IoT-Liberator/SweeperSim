@@ -4,7 +4,7 @@
 
 / {
 	model = "SweeperSim emulated R16 board";
-	compatible = "sweepersim,r16-board", "allwinner,sun8i-r16";
+	compatible = "sweepersim,allwinner-r16-board", "allwinner,sun8i-r16";
 	#address-cells = <1>;
 	#size-cells = <1>;
 	interrupt-parent = <&gic>;

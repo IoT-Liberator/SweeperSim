@@ -168,7 +168,7 @@ private struct McuBench: View {
     let tx = traced ? bytes(rec.count(.tx)) + " ↑" : nil
     let uart2 = (rx != nil && tx != nil) ? rx! + tx! : nil
     return [
-      BenchNode(id: "r16", side: .left, title: "Allwinner R16", subtitle: run.hasLinux ? "Linux · UART0" : "MMIO · UART0",
+      BenchNode(id: "allwinner-r16", side: .left, title: "Allwinner R16", subtitle: run.hasLinux ? "Linux · UART0" : "MMIO · UART0",
         link: run.localMCU ? "USART2" : "USART2 · DMA", value: uart2, peripheral: .usart2,
         accessibleName: "Allwinner R16, USART2 link"),
       BenchNode(id: "usart1", side: .left, title: String(localized: "USART1 console"),

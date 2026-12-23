@@ -441,12 +441,12 @@ struct SessionChecks {
   /// and a wrong `size` is refused.
   @MainActor static func checkTruth(runtime: URL) throws {
     let runtime = try NativeRuntime.open(library: runtime)
-    guard let reader = runtime.truthReader() else { preconditionFailure("no s50_native_truth_v1") }
+    guard let reader = runtime.truthReader() else { preconditionFailure("no sweepersim_native_truth_v1") }
     precondition(reader.read() == nil)
     print("TRUTH_OK symbol found, no snapshot before a run")
   }
 
-  /// The robot's map lines (`ROBOT_MAP_*`, r16/map_publish.rs `RobotMap`) become the
+  /// The robot's map lines (`ROBOT_MAP_*`, allwinner_r16/map_publish.rs `RobotMap`) become the
   /// model the inset and the overlay draw: the grid, the believed pose with
   /// its true pose 0.7 s earlier, the path, the status and the fit.
   @MainActor static func checkRobotMap(runtime: URL? = nil) throws {
@@ -698,7 +698,7 @@ struct SessionChecks {
     ).write(to: empty.appendingPathComponent("Contents/Info.plist"))
     let fallback = SceneLibrary(
       bundle: Bundle(url: empty)!, defaults: UserDefaults(suiteName: suite + ".empty")!,
-      environment: ["S50_V6_SCENE": meshScene.path])
+      environment: ["SWEEPERSIM_V6_SCENE": meshScene.path])
     defer { UserDefaults.standard.removePersistentDomain(forName: suite + ".empty") }
     precondition(paths(fallback) == [meshScene.path] && fallback.current?.path == meshScene.path)
     // The engine's refusal reaches the window instead of a silent stop.
@@ -799,14 +799,14 @@ struct SessionChecks {
     let board = NativeRuntime.Board(
       root: root, kernel: nil, firmware: firmware,
       sceneCommand: try NativeRuntime.sceneCommand(
-        library: frameworks.appendingPathComponent("libs50_runtime.dylib"), scene: scene),
+        library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"), scene: scene),
       unicornLibrary: frameworks.appendingPathComponent("libunicorn.2.dylib").path,
       shimDirectory: frameworks.path, seconds: 6)
     let run = LinuxRun()
     // The robot's own MCU reports its pins from the reset on.
     run.traceMCU = true
     run.launch(
-      .board(board), library: frameworks.appendingPathComponent("libs50_runtime.dylib"),
+      .board(board), library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"),
       recordings: recordings)
     precondition(run.running, run.log.joined(separator: "\n"))
     func virtual() -> Double { run.counters["virtual"].flatMap(Double.init) ?? 0 }
@@ -911,7 +911,7 @@ struct SessionChecks {
     precondition(d.ap == nil && d.mcu == nil && d.firmware == "flash" && d.kernel == nil)
 
     // Exercise both public S50 execution modes in independent sessions.
-    guard let dir = ProcessInfo.processInfo.environment["S50_NODE_EXAMPLE_DIR"] else { return }
+    guard let dir = ProcessInfo.processInfo.environment["SWEEPERSIM_NODE_EXAMPLE_DIR"] else { return }
     let libraries = URL(fileURLWithPath: dir)
     let desktop = scratch.appendingPathComponent("gui/SwiftUI")
     try fm.createDirectory(at: desktop, withIntermediateDirectories: true)

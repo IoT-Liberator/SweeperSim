@@ -22,7 +22,14 @@ use std::sync::Arc;
 
 unsafe extern "C" {
     fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
-    fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, offset: i64) -> *mut c_void;
+    fn mmap(
+        addr: *mut c_void,
+        len: usize,
+        prot: c_int,
+        flags: c_int,
+        fd: c_int,
+        offset: i64,
+    ) -> *mut c_void;
     fn munmap(addr: *mut c_void, len: usize) -> c_int;
     fn pthread_self() -> usize;
     fn pthread_kill(thread: usize, signal: c_int) -> c_int;
@@ -113,7 +120,14 @@ const REG_CORE: u64 = 0x0010 << 16;
 const REG_SYSREG: u64 = 0x0013 << 16;
 
 const fn sysreg(op0: u64, op1: u64, crn: u64, crm: u64, op2: u64) -> u64 {
-    REG_ARM64 | REG_SIZE_U64 | REG_SYSREG | (op0 << 14) | (op1 << 11) | (crn << 7) | (crm << 3) | op2
+    REG_ARM64
+        | REG_SIZE_U64
+        | REG_SYSREG
+        | (op0 << 14)
+        | (op1 << 11)
+        | (crn << 7)
+        | (crm << 3)
+        | op2
 }
 // As the UAPI has them: CVAL and CNT carry each other's encodings.
 const TIMER_CTL: u64 = sysreg(3, 3, 14, 3, 1);
@@ -145,8 +159,14 @@ fn check(what: &str, result: c_int) -> Result<c_int, String> {
 }
 
 fn open() -> Result<File, String> {
-    let kvm = File::options().read(true).write(true).open("/dev/kvm").map_err(|e| format!("/dev/kvm: {e}"))?;
-    let version = check("KVM_GET_API_VERSION", unsafe { ioctl(kvm.as_raw_fd(), GET_API_VERSION, 0u64) })?;
+    let kvm = File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/kvm")
+        .map_err(|e| format!("/dev/kvm: {e}"))?;
+    let version = check("KVM_GET_API_VERSION", unsafe {
+        ioctl(kvm.as_raw_fd(), GET_API_VERSION, 0u64)
+    })?;
     if version != 12 {
         return Err(format!("KVM API version {version}, not 12"));
     }
@@ -205,9 +225,10 @@ impl Kvm {
     fn create(aarch32: bool) -> Result<Self, String> {
         let kvm = open()?;
         let fd = kvm.as_raw_fd();
-        for (capability, name) in
-            [(CAP_ARM_USER_IRQ, "KVM_CAP_ARM_USER_IRQ"), (CAP_IMMEDIATE_EXIT, "KVM_CAP_IMMEDIATE_EXIT")]
-        {
+        for (capability, name) in [
+            (CAP_ARM_USER_IRQ, "KVM_CAP_ARM_USER_IRQ"),
+            (CAP_IMMEDIATE_EXIT, "KVM_CAP_IMMEDIATE_EXIT"),
+        ] {
             if !extension(fd, capability) {
                 return Err(format!("this kernel lacks {name}"));
             }
@@ -218,17 +239,25 @@ impl Kvm {
         let vm = check("KVM_CREATE_VM", unsafe { ioctl(fd, CREATE_VM, 0u64) })?;
         // SAFETY: a new descriptor that is ours.
         let vm = unsafe { OwnedFd::from_raw_fd(vm) };
-        let vcpu = check("KVM_CREATE_VCPU", unsafe { ioctl(vm.as_raw_fd(), CREATE_VCPU, 0u64) })?;
+        let vcpu = check("KVM_CREATE_VCPU", unsafe {
+            ioctl(vm.as_raw_fd(), CREATE_VCPU, 0u64)
+        })?;
         // SAFETY: as above.
         let vcpu = unsafe { OwnedFd::from_raw_fd(vcpu) };
         let mut init = VcpuInit::default();
-        check("KVM_ARM_PREFERRED_TARGET", unsafe { ioctl(vm.as_raw_fd(), ARM_PREFERRED_TARGET, &mut init) })?;
+        check("KVM_ARM_PREFERRED_TARGET", unsafe {
+            ioctl(vm.as_raw_fd(), ARM_PREFERRED_TARGET, &mut init)
+        })?;
         init.features[0] |= 1 << FEATURE_PSCI_0_2;
         if aarch32 {
             init.features[0] |= 1 << FEATURE_EL1_32BIT;
         }
-        check("KVM_ARM_VCPU_INIT", unsafe { ioctl(vcpu.as_raw_fd(), ARM_VCPU_INIT, &init) })?;
-        let size = check("KVM_GET_VCPU_MMAP_SIZE", unsafe { ioctl(fd, GET_VCPU_MMAP_SIZE, 0u64) })?;
+        check("KVM_ARM_VCPU_INIT", unsafe {
+            ioctl(vcpu.as_raw_fd(), ARM_VCPU_INIT, &init)
+        })?;
+        let size = check("KVM_GET_VCPU_MMAP_SIZE", unsafe {
+            ioctl(fd, GET_VCPU_MMAP_SIZE, 0u64)
+        })?;
         let run_len = size as usize;
         // PROT_READ | PROT_WRITE, MAP_SHARED.
         let run = unsafe { mmap(std::ptr::null_mut(), run_len, 3, 1, vcpu.as_raw_fd(), 0) };
@@ -272,14 +301,24 @@ impl Kvm {
 
     fn get(&self, id: u64) -> Result<u64, String> {
         let mut value = 0u64;
-        let reg = OneReg { id, addr: std::ptr::addr_of_mut!(value) as u64 };
-        check("KVM_GET_ONE_REG", unsafe { ioctl(self.vcpu.as_raw_fd(), GET_ONE_REG, &reg) })?;
+        let reg = OneReg {
+            id,
+            addr: std::ptr::addr_of_mut!(value) as u64,
+        };
+        check("KVM_GET_ONE_REG", unsafe {
+            ioctl(self.vcpu.as_raw_fd(), GET_ONE_REG, &reg)
+        })?;
         Ok(value)
     }
 
     fn put(&mut self, id: u64, value: u64) -> Result<(), String> {
-        let reg = OneReg { id, addr: std::ptr::addr_of!(value) as u64 };
-        check("KVM_SET_ONE_REG", unsafe { ioctl(self.vcpu.as_raw_fd(), SET_ONE_REG, &reg) })?;
+        let reg = OneReg {
+            id,
+            addr: std::ptr::addr_of!(value) as u64,
+        };
+        check("KVM_SET_ONE_REG", unsafe {
+            ioctl(self.vcpu.as_raw_fd(), SET_ONE_REG, &reg)
+        })?;
         Ok(())
     }
 
@@ -302,7 +341,11 @@ impl Kvm {
                     self.pending_read = true;
                     Access::Read
                 };
-                Exit::Mmio { address, size, access }
+                Exit::Mmio {
+                    address,
+                    size,
+                    access,
+                }
             }
             // The level of the guest's timer changed.
             EXIT_INTR => Exit::Timer,
@@ -312,12 +355,14 @@ impl Kvm {
                 other => Exit::Fault(format!("system event {other}")),
             },
             EXIT_SHUTDOWN => Exit::End { reset: false },
-            EXIT_FAIL_ENTRY => {
-                Exit::Fault(format!("KVM could not enter the guest: {:#x}", self.field::<u64>(RUN_UNION)))
-            }
-            EXIT_INTERNAL_ERROR => {
-                Exit::Fault(format!("KVM internal error {}", self.field::<u32>(RUN_UNION)))
-            }
+            EXIT_FAIL_ENTRY => Exit::Fault(format!(
+                "KVM could not enter the guest: {:#x}",
+                self.field::<u64>(RUN_UNION)
+            )),
+            EXIT_INTERNAL_ERROR => Exit::Fault(format!(
+                "KVM internal error {}",
+                self.field::<u32>(RUN_UNION)
+            )),
             other => Exit::Fault(format!("unexpected KVM exit {other}")),
         }
     }
@@ -369,8 +414,13 @@ impl Vcpu for Kvm {
     fn set_irq(&mut self, level: bool) -> Result<(), String> {
         if level != self.irq {
             // KVM_ARM_IRQ_TYPE_CPU, vCPU 0, KVM_ARM_IRQ_CPU_IRQ.
-            let line = IrqLevel { irq: 0, level: level.into() };
-            check("KVM_IRQ_LINE", unsafe { ioctl(self.vm.as_raw_fd(), IRQ_LINE, &line) })?;
+            let line = IrqLevel {
+                irq: 0,
+                level: level.into(),
+            };
+            check("KVM_IRQ_LINE", unsafe {
+                ioctl(self.vm.as_raw_fd(), IRQ_LINE, &line)
+            })?;
             self.irq = level;
         }
         Ok(())
@@ -406,7 +456,12 @@ impl Vcpu for Kvm {
             return Err("no read to complete".into());
         }
         // SAFETY: inside the mapping; the next KVM_RUN takes the bytes.
-        unsafe { self.run.add(MMIO_DATA).cast::<[u8; 8]>().write_volatile(value.to_le_bytes()) };
+        unsafe {
+            self.run
+                .add(MMIO_DATA)
+                .cast::<[u8; 8]>()
+                .write_volatile(value.to_le_bytes())
+        };
         Ok(())
     }
 

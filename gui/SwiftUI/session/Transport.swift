@@ -138,7 +138,7 @@ actor Engine {
   private var run: BenchRun?
   var physicsReader: PhysicsReader? { run?.physics }
   private let library: URL
-  /// Pass the app bundle's `Frameworks/libs50_runtime.dylib`.
+  /// Pass the app bundle's `Frameworks/libsweepersim_engine.dylib`.
   init(_ library: URL) { self.library = library }
 
   func close() {

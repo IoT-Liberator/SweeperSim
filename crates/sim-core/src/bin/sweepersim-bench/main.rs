@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `s50`: the command line of the MCU bench, the live line protocol and the
+//! `sweepersim-bench`: the command line of the MCU bench, the live line protocol and the
 //! modes the desktop apps and tools start.
 
-use s50_runtime::commands::{self, select_robot, Options, ROBOT_RULE};
+use sweepersim_engine::commands::{self, select_robot, Options, ROBOT_RULE};
 use std::{env, process::ExitCode};
 
 fn parse_options() -> Result<Option<Options>, String> {
     let mut args = env::args().skip(1);
     let mut ram_kib = 64;
     let mut end = 180_000_000;
-    let mut image = env::var_os("S50_FIRMWARE");
+    let mut image = env::var_os("SWEEPERSIM_FIRMWARE");
     let mut trace = false;
     let mut imu = false;
     let mut live = false;
@@ -41,15 +41,15 @@ fn parse_options() -> Result<Option<Options>, String> {
             }
             "--help" | "-h" => {
                 println!(
-                    "s50 [--live] [--firmware FILE] [--robot ID|FILE] [--sram 48|64] [--imu] [--ticks N] [--trace]\n\
-                    --robot ID|FILE: robot model, also S50_ROBOT (the option wins). Default: the built-in Roborock S50. {}\n\
+                    "sweepersim-bench [--live] [--firmware FILE] [--robot ID|FILE] [--sram 48|64] [--imu] [--ticks N] [--trace]\n\
+                    --robot ID|FILE: robot model, also SWEEPERSIM_ROBOT (the option wins). Default: the built-in Roborock S50. {}\n\
                     --live: state, step N, version, drive MPS RAD_S, lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH] [surface=PATH], lds-bumper MS, bin in|out, quit. Bosch is enabled.\n\
                     lds-bumper MS: assert PD0 (spring-suspended LDS top-turret contact, active-low) for MS virtual ms; firmware emits TLV 0x25.\n\
                     --live --firmware -: stdin starts with a u32 LE length and the firmware bytes.\n\
                     --live --external: use rx HEX for AP bytes instead of the synthetic controller.\n\
                     64 KiB: boot and request MCU version, optionally exercise SPI2 via PA15.\n\
                     48 KiB: negative control, expects OEM RAM Test Failure.\n\
-                    FILE defaults to S50_FIRMWARE. No Linux guest or device access.",
+                    FILE defaults to SWEEPERSIM_FIRMWARE. No Linux guest or device access.",
                     ROBOT_RULE
                 );
                 return Ok(None);
@@ -62,7 +62,7 @@ fn parse_options() -> Result<Option<Options>, String> {
     }
     let image = image
         .or_else(|| live.then(Default::default))
-        .ok_or("Set S50_FIRMWARE or pass --firmware FILE")?
+        .ok_or("Set SWEEPERSIM_FIRMWARE or pass --firmware FILE")?
         .into();
     Ok(Some(Options {
         external,
@@ -92,8 +92,8 @@ fn run_mcu() -> ExitCode {
 
 fn main() -> std::process::ExitCode {
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-    if std::env::args_os().any(|arg| arg == "--r16-native") {
-        return match commands::r16_native() {
+    if std::env::args_os().any(|arg| arg == "--allwinner-r16-native") {
+        return match commands::allwinner_r16_native() {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("R16_NATIVE_ERROR {err}");
@@ -122,12 +122,12 @@ fn main() -> std::process::ExitCode {
         };
     }
     let handle = match std::thread::Builder::new()
-        .name("s50-stm32".to_string())
+        .name("sweepersim-stm32".to_string())
         .spawn(run_mcu)
     {
         Ok(handle) => handle,
         Err(err) => {
-            eprintln!("error: failed to spawn s50-stm32 thread: {err}");
+            eprintln!("error: failed to spawn sweepersim-stm32 thread: {err}");
             return std::process::ExitCode::FAILURE;
         }
     };
@@ -135,7 +135,7 @@ fn main() -> std::process::ExitCode {
     match handle.join() {
         Ok(code) => code,
         Err(_) => {
-            eprintln!("error: s50-stm32 thread panicked");
+            eprintln!("error: sweepersim-stm32 thread panicked");
             std::process::ExitCode::FAILURE
         }
     }

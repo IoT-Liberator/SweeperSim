@@ -11,11 +11,17 @@ import xml.etree.ElementTree as ET
 import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
-# Robot directory, then the texture sizes of its mesh and of its station's.
+# The texture sizes of each robot's mesh and of its station's, where known.
+SIZES = {
+    "s50": ([(768, 768)], [(768, 192)]),
+    "s6-pure": ([(936, 261), (1170, 378)], [(768, 192)]),
+    "mjstg1": ([(720, 240)], [(720, 240)]),
+}
+# Robot directory and sizes by id, from the registry.
 MODELS = {
-    1: ("s50", [(768, 768)], [(768, 192)]),
-    2: ("s6-pure", [(936, 261), (1170, 378)], [(768, 192)]),
-    4: ("mjstg1", [(720, 240)], [(720, 240)]),
+    int(fields[0]): (fields[1], *SIZES.get(fields[1], (None, None)))
+    for fields in (line.split("\t") for line in (ROOT / "robots/registry.tsv").read_text().splitlines())
+    if fields[0] and not fields[0].startswith("#")
 }
 
 
@@ -76,9 +82,12 @@ def check_mesh(folder, number, name, sizes):
     assert scene["version"] == 1 and scene["id"] == number
     assert scene["pivots"].keys() == {p["bone"] for p in scene["parts"]}
 
-    textures = {f"diffuse-{i}.png": size for i, size in enumerate(sizes)}
+    if sizes is None:
+        textures = {p.name for p in folder.glob("diffuse-*.png")}
+    else:
+        textures = {f"diffuse-{i}.png": size for i, size in enumerate(sizes)}
     assert {p.name for p in folder.iterdir()} == set(textures) | {"mesh.bin", "scene.json"}
-    for filename, size in textures.items():
+    for filename, size in ({} if sizes is None else textures).items():
         check_png(folder / filename, size)
     materials = scene["materials"]
     for mat in materials:

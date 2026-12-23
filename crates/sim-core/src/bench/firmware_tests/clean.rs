@@ -5,7 +5,7 @@ use crate::{Bench, Options, MS};
 use s50_protocol::{Decoder, Tlv7};
 
 #[test]
-#[ignore = "30 virtual minutes with the private image at S50_FIRMWARE"]
+#[ignore = "30 virtual minutes with the private image at SWEEPERSIM_FIRMWARE"]
 fn flat_cleaning_for_thirty_minutes() {
     // Include startup and brush ramp before counting 30 minutes at work.
     const CHECKPOINT: u64 = 5 * 60_000;
@@ -16,7 +16,7 @@ fn flat_cleaning_for_thirty_minutes() {
         imu: true,
         trace: false,
         trace_duty: false,
-        image: std::env::var_os("S50_FIRMWARE").unwrap().into(),
+        image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
         end: 1_810_000 * MS,
     };

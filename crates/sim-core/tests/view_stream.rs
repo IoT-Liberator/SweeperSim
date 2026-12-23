@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Test against the exported ABI with temporary, immediately released input.
-extern crate s50_runtime;
+extern crate sweepersim_engine;
 use std::{ffi::c_void, mem, ptr, slice, str};
 
 #[repr(C)]
@@ -57,9 +57,9 @@ struct Line {
     points: *const [f64; 2],
 }
 extern "C" {
-    fn s50_native_view_stream_create_v1(bins: u32) -> *mut c_void;
-    fn s50_native_view_stream_free_v1(s: *mut c_void);
-    fn s50_native_view_stream_line_v1(
+    fn sweepersim_native_view_stream_create_v1(bins: u32) -> *mut c_void;
+    fn sweepersim_native_view_stream_free_v1(s: *mut c_void);
+    fn sweepersim_native_view_stream_line_v1(
         s: *mut c_void,
         data: *const u8,
         n: u32,
@@ -69,7 +69,7 @@ extern "C" {
 struct Session(*mut c_void);
 impl Session {
     fn new(bins: u32) -> Self {
-        Self(unsafe { s50_native_view_stream_create_v1(bins) })
+        Self(unsafe { sweepersim_native_view_stream_create_v1(bins) })
     }
     fn feed(&mut self, line: &str) -> Line {
         let mut out = Line {
@@ -79,7 +79,7 @@ impl Session {
         let mut input = line.as_bytes().to_vec();
         assert_eq!(
             unsafe {
-                s50_native_view_stream_line_v1(self.0, input.as_ptr(), input.len() as u32, &mut out)
+                sweepersim_native_view_stream_line_v1(self.0, input.as_ptr(), input.len() as u32, &mut out)
             },
             0
         );
@@ -90,7 +90,7 @@ impl Session {
 }
 impl Drop for Session {
     fn drop(&mut self) {
-        unsafe { s50_native_view_stream_free_v1(self.0) }
+        unsafe { sweepersim_native_view_stream_free_v1(self.0) }
     }
 }
 
@@ -101,7 +101,7 @@ fn headers_and_exact_input_ownership() {
         kind: 42,
         ..Line::default()
     };
-    assert!(unsafe { s50_native_view_stream_line_v1(s.0, ptr::null(), 0, &mut invalid) } < 0);
+    assert!(unsafe { sweepersim_native_view_stream_line_v1(s.0, ptr::null(), 0, &mut invalid) } < 0);
     assert_eq!(invalid.kind, 42);
     let uart = s.feed("UART0 text with spaces");
     assert_eq!(uart.kind, 1);

@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn named_object_is_shared_between_two_mappings_and_survives_unlink() {
-        let name = CString::new(format!("/s50t.{}.shm", std::process::id())).unwrap();
+        let name = CString::new(format!("/swst.{}.shm", std::process::id())).unwrap();
         let _ = unlink(&name);
         let first = Mapping::create(&name, 3 * 4096).unwrap();
         assert!(Mapping::create(&name, 4096).is_err(), "O_EXCL must refuse an existing name");

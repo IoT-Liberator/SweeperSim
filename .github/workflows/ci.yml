@@ -21,13 +21,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The engine crates are not rustfmt clean yet; these are, and stay so.
+      # Not every engine crate is rustfmt clean yet; these are, and stay so.
       - name: Check formatting
         run: |
           for package in sweepersim-fw-ap sweepersim-fw-kernel sweepersim-fw-s50 sweepersim-node-s50-ap verify-sweepersim-fw; do
             cargo fmt --manifest-path firmware/Cargo.toml -p "$package" --check
           done
-          cargo fmt -p native-firmware-example -p s50-protocol --check
+          cargo fmt -p native-firmware-example -p s50-protocol -p sweepersim-robots --check
+          cargo fmt -p sweepersim-sil -p v2-firmware-example -p dock-firmware-example -p cpu-backend -p virt-worker --check
           cargo fmt --manifest-path examples/sweep/Cargo.toml -p sweep-core -p sweep-sil -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do
             cargo fmt --manifest-path "$manifest/Cargo.toml" --check

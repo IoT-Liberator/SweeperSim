@@ -26,8 +26,8 @@ mod worker {
     use sim_ipc_proto::endpoint::WorkerArgs;
     use sim_ipc_proto::layout::{Profile, PROFILE_A64_VIRT};
     use sim_ipc_proto::proto::{
-        caps, op, path, status, stop, BoardStatus, DrainReply, InitRequest, QuantumReply, QuantumRequest, Regs,
-        NOTIFY_DECISION,
+        caps, op, path, status, stop, BoardStatus, DrainReply, InitRequest, QuantumReply,
+        QuantumRequest, Regs, NOTIFY_DECISION,
     };
     use sim_ipc_proto::ring::{PushError, GUEST_POWER, UART_RX};
     use sim_ipc_proto::{Event, IpcError, Payload, Worker};
@@ -60,7 +60,10 @@ mod worker {
         }
 
         fn status(&mut self) -> Result<BoardStatus, String> {
-            let mut s = BoardStatus { ticks: self.ticks(self.machine.now()), ..Default::default() };
+            let mut s = BoardStatus {
+                ticks: self.ticks(self.machine.now()),
+                ..Default::default()
+            };
             s.idle = self.ticks(self.machine.stats.idle_ticks);
             // The low words only: this status was made for the 32-bit board.
             s.pc = self.machine.cpu.reg(Reg::Pc)? as u32;
@@ -73,7 +76,8 @@ mod worker {
         fn flush(&mut self, worker: &mut Worker) -> Result<u64, String> {
             let hz = self.machine.hz();
             let sent = self.machine.uart.tx.drain(..);
-            self.waiting.extend(sent.map(|(at, byte)| Event::uart_tx(scale(at, hz, TICK_HZ), 0, byte)));
+            self.waiting
+                .extend(sent.map(|(at, byte)| Event::uart_tx(scale(at, hz, TICK_HZ), 0, byte)));
             while let Some(&event) = self.waiting.front() {
                 match worker.tx().push(event) {
                     Ok(()) => {
@@ -102,7 +106,11 @@ mod worker {
             }
         }
 
-        fn quantum(&mut self, request: &QuantumRequest, worker: &mut Worker) -> Result<QuantumReply, String> {
+        fn quantum(
+            &mut self,
+            request: &QuantumRequest,
+            worker: &mut Worker,
+        ) -> Result<QuantumReply, String> {
             let mut reply = QuantumReply::zeroed();
             reply.path = path::SLICE;
             self.deliver(worker)?;
@@ -126,7 +134,13 @@ mod worker {
                         self.ended = Some(end);
                         let tick = self.ticks(self.machine.now());
                         let value = u32::from(end == Stop::Reset);
-                        self.waiting.push_back(Event { tick, kind: GUEST_POWER, port: 0, _pad: 0, value });
+                        self.waiting.push_back(Event {
+                            tick,
+                            kind: GUEST_POWER,
+                            port: 0,
+                            _pad: 0,
+                            value,
+                        });
                     }
                     Err(fault) => {
                         reply.stop = stop::FAULT;
@@ -169,7 +183,11 @@ mod worker {
         // before the worker; the host writes RAM only between commands.
         let mut machine = unsafe { Machine::over(Native::new()?, host, len)? };
         linux::start(&mut machine, u64::from(init.pc), u64::from(init.r2))?;
-        Ok(Guest { machine, waiting: VecDeque::new(), ended: None })
+        Ok(Guest {
+            machine,
+            waiting: VecDeque::new(),
+            ended: None,
+        })
     }
 
     /// Serve the host until it sends `SHUTDOWN` or goes away.
@@ -179,7 +197,9 @@ mod worker {
         loop {
             let command = *worker.next()?;
             let opcode = command.opcode;
-            if !matches!(opcode, op::INIT | op::SHUTDOWN) && command.generation != worker.generation() {
+            if !matches!(opcode, op::INIT | op::SHUTDOWN)
+                && command.generation != worker.generation()
+            {
                 worker.reply_text(status::STALE_GENERATION, "stale generation")?;
                 continue;
             }

@@ -95,7 +95,7 @@ fn pose(f: &PhysicsV1, pivots: &Pivots, main: f64, side: f64) -> Output {
 /// frame). Output must be writable for capacity matrices of 16 float32 each.
 /// All buffers are borrowed for this call only and must not overlap.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_rig_v1(
+pub unsafe extern "C" fn sweepersim_native_view_rig_v1(
     model: u32,
     frame: *const PhysicsV1,
     live: u32,
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn s50_native_view_rig_v1(
     out: *mut f32,
     capacity: u32,
 ) -> i32 {
-    if !(1..=4).contains(&model)
+    if !(1..=sweepersim_robots::MAX_ID).contains(&model)
         || live > 1
         || pivots.is_null()
         || out.is_null()
@@ -138,7 +138,9 @@ pub unsafe extern "C" fn s50_native_view_rig_v1(
         }
         if f.model == model {
             matrices = pose(&f, &p, main, side);
-            light = live == 1 && model != 4 && f.flags & 3 == 3;
+            // The lamp is on the LiDAR turret.
+            let lamp = sweepersim_robots::by_id(model).is_none_or(|r| r.turret);
+            light = live == 1 && lamp && f.flags & 3 == 3;
         }
     }
     if matrices.iter().flatten().any(|v| !v.is_finite()) {

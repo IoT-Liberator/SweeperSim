@@ -3,19 +3,52 @@ import AppKit
 import SceneKit
 import simd
 
-/// Built-in IDs in the physics snapshot. A preview never selects a different
-/// robot for the engine, whose model is fixed for the life of the process.
+/// One line of `robots/registry.tsv`, completed from the robot's description.
+struct RobotRecord {
+  let id: UInt32
+  /// The directory under `robots/`.
+  let directory: String
+  let title: String
+  /// The SDF model name.
+  let name: String
+  let sideBrushes: Int
+
+  /// The app carries a copy of the list in `Resources/robots`; the build
+  /// tools and the checks run from the project root.
+  static let all: [RobotRecord] = {
+    var robots = URL(fileURLWithPath: "robots", isDirectory: true)
+    if let bundled = Bundle.main.resourceURL?.appendingPathComponent("robots", isDirectory: true),
+      FileManager.default.fileExists(atPath: bundled.appendingPathComponent("registry.tsv").path) {
+      robots = bundled
+    }
+    guard let list = try? String(contentsOf: robots.appendingPathComponent("registry.tsv"), encoding: .utf8)
+    else { fatalError("Missing robots/registry.tsv") }
+    return list.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }.map { line in
+      let fields = line.split(separator: "\t").map(String.init)
+      guard fields.count == 5, let id = UInt32(fields[0]),
+        let sdf = try? String(contentsOf: robots.appendingPathComponent(fields[1] + "/robot.sdf"), encoding: .utf8),
+        let name = sdf.components(separatedBy: "<model name=\"").dropFirst().first?.prefix(while: { $0 != "\"" })
+      else { fatalError("Bad robot list entry: \(line)") }
+      return RobotRecord(id: id, directory: fields[1], title: fields[4], name: String(name),
+        sideBrushes: sdf.contains("<sim:side_brushes") ? 2 : 1)
+    }
+  }()
+}
+
+/// The robots this app has a drawing for, by their ID in the registry. A
+/// preview never selects a different robot for the engine, whose model is
+/// fixed for the life of the process.
 enum MechanicsModel: UInt32, CaseIterable {
   case s50 = 1, s6Pure, mjstg1 = 4
 
-  /// The robot's directory under `robots/`.
-  var file: String {
-    switch self {
-    case .s50: "s50"
-    case .s6Pure: "s6-pure"
-    case .mjstg1: "mjstg1"
-    }
+  var record: RobotRecord {
+    guard let record = RobotRecord.all.first(where: { $0.id == rawValue })
+    else { fatalError("Robot \(rawValue) is not in robots/registry.tsv") }
+    return record
   }
+
+  /// The robot's directory under `robots/`.
+  var file: String { record.directory }
 }
 
 private typealias V = SIMD3<Float>
@@ -93,12 +126,10 @@ private extension XMLElement {
 
     let document = try XMLDocument(contentsOf: url, options: .nodeLoadExternalEntitiesNever)
     guard let model = try document.rootElement()?.part("model") else { throw CocoaError(.fileReadCorruptFile) }
-    switch try model.field("name") {
-    case "roborock_s50": modelID = .s50
-    case "roborock_s6_pure": modelID = .s6Pure
-    case "xiaomi_mijia_g1_mjstg1": modelID = .mjstg1
-    default: throw CocoaError(.fileReadCorruptFile)
-    }
+    let name = try model.field("name")
+    guard let record = RobotRecord.all.first(where: { $0.name == name }),
+      let drawing = MechanicsModel(rawValue: record.id) else { throw CocoaError(.fileReadCorruptFile) }
+    modelID = drawing
     let links = model.elements(forName: "link")
     var nodes = [String: SCNNode]()
     var poses = [String: simd_float4x4]()
@@ -250,7 +281,7 @@ private final class RigFunction {
 
   init?(_ url: URL) {
     guard url.isFileURL, let handle = dlopen(url.path, RTLD_LOCAL | RTLD_NOW) else { return nil }
-    guard let address = dlsym(handle, "s50_native_view_rig_v1") else {
+    guard let address = dlsym(handle, "sweepersim_native_view_rig_v1") else {
       dlclose(handle)
       return nil
     }

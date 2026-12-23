@@ -2,9 +2,9 @@
 // Step probe, a child module of `physics::tests`: how high a small step the
 // robot drives over, and what stops it. Synthetic mesh floors only, the
 // rig's commanded PI drive, no firmware. Ignored: it runs some 1040 cases
-// and writes files. `S50_STEP_PROBE` names the output directory
-// (`step-probe.csv`, `contacts-end.csv`, `traces/`); `S50_STEP_THREADS`
-// (default 3) the number of cases run at once; `S50_STEP_ONLY`, if set,
+// and writes files. `SWEEPERSIM_STEP_PROBE` names the output directory
+// (`step-probe.csv`, `contacts-end.csv`, `traces/`); `SWEEPERSIM_STEP_THREADS`
+// (default 3) the number of cases run at once; `SWEEPERSIM_STEP_ONLY`, if set,
 // runs only the cases whose label contains one of its comma-separated
 // parts. Every case has its own worker, so the output does not depend on
 // the thread count.
@@ -616,15 +616,15 @@ fn cases() -> Vec<Case> {
 const HEADER: &str = "label,feature,size_mm,angle_deg,speed,start,roller_factor,passed,axle_u_max_mm,axle_u_end_mm,t_pass_s,t_end_s,stop,nose_up_max_deg,nose_down_max_deg,slip_ratio_max,slip_share,v_final,rim_final,yaw_change_deg,swivel_max_deg,v_at_contact,floor_nz_min,castor_t,castor_peak_N,castor_side_N,wheel_l_t,wheel_l_peak_N,wheel_l_side_N,wheel_r_t,wheel_r_peak_N,wheel_r_side_N,bumper_t,bumper_peak_N,bumper_side_N,chassis_t,chassis_peak_N,chassis_side_N,order";
 
 #[test]
-#[ignore = "runs about 1040 cases and writes the files named by S50_STEP_PROBE"]
+#[ignore = "runs about 1040 cases and writes the files named by SWEEPERSIM_STEP_PROBE"]
 fn step_probe() {
-    let dir = std::path::PathBuf::from(std::env::var_os("S50_STEP_PROBE").expect("S50_STEP_PROBE"));
+    let dir = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_STEP_PROBE").expect("SWEEPERSIM_STEP_PROBE"));
     std::fs::create_dir_all(dir.join("traces")).unwrap();
-    let threads: usize = std::env::var("S50_STEP_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
-    // `S50_STEP_ONLY`: run only the cases whose label contains one of
+    let threads: usize = std::env::var("SWEEPERSIM_STEP_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
+    // `SWEEPERSIM_STEP_ONLY`: run only the cases whose label contains one of
     // these comma-separated parts.
     let only: Option<Vec<String>> =
-        std::env::var("S50_STEP_ONLY").ok().map(|s| s.split(',').map(String::from).collect());
+        std::env::var("SWEEPERSIM_STEP_ONLY").ok().map(|s| s.split(',').map(String::from).collect());
     let cases: Vec<Case> = cases()
         .into_iter()
         .filter(|c| only.as_ref().is_none_or(|parts| parts.iter().any(|p| label(c).contains(p.as_str()))))

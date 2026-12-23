@@ -1,31 +1,31 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Run independent, deterministic scene perturbations. Existing seed folders are never overwritten.
-# S50_ENSEMBLE_ROBOT copies the model per seed with noise_seed = 24301 + seed.
-# S50_ENSEMBLE_VIBRATION=1 and S50_ENSEMBLE_NOISE=1 enable those model features.
+# SWEEPERSIM_ENSEMBLE_ROBOT copies the model per seed with noise_seed = 24301 + seed.
+# SWEEPERSIM_ENSEMBLE_VIBRATION=1 and SWEEPERSIM_ENSEMBLE_NOISE=1 enable those model features.
 set -u
 [ "$#" -ge 3 ] || { echo 'usage: run-ensemble.sh NAME BINARY COUNT [simulator options]' >&2; exit 2; }
 name=$1; binary=$2; count=$3; shift 3
 case $count in ''|*[!0-9]*) echo 'COUNT must be a nonnegative integer' >&2; exit 2;; esac
-jobs=${S50_ENSEMBLE_JOBS:-2}
-case $jobs in ''|*[!0-9]*|0) echo 'S50_ENSEMBLE_JOBS must be a positive integer' >&2; exit 2;; esac
+jobs=${SWEEPERSIM_ENSEMBLE_JOBS:-2}
+case $jobs in ''|*[!0-9]*|0) echo 'SWEEPERSIM_ENSEMBLE_JOBS must be a positive integer' >&2; exit 2;; esac
 case $name in ''|.|..|*/*) echo 'NAME must be a single directory name' >&2; exit 2;; esac
 script_dir=$(cd "$(dirname "$0")" && pwd)
-project=${S50_PROJECT_ROOT:-$(cd "$script_dir/../../.." && pwd)}
-run_root=${S50_RUN_ROOT:-"$project/target/validate"}
-robot=${S50_ENSEMBLE_ROBOT:-}
-vibration=${S50_ENSEMBLE_VIBRATION:-0}; noise=${S50_ENSEMBLE_NOISE:-0}
+project=${SWEEPERSIM_PROJECT_ROOT:-$(cd "$script_dir/../../.." && pwd)}
+run_root=${SWEEPERSIM_RUN_ROOT:-"$project/target/validate"}
+robot=${SWEEPERSIM_ENSEMBLE_ROBOT:-}
+vibration=${SWEEPERSIM_ENSEMBLE_VIBRATION:-0}; noise=${SWEEPERSIM_ENSEMBLE_NOISE:-0}
 if [ -n "$robot" ]; then
   for arg in "$@"; do
-    case $arg in --robot|--robot=*) echo 'S50_ENSEMBLE_ROBOT cannot be combined with --robot' >&2; exit 2;; esac
+    case $arg in --robot|--robot=*) echo 'SWEEPERSIM_ENSEMBLE_ROBOT cannot be combined with --robot' >&2; exit 2;; esac
   done
   python3 "$script_dir/ensemble-robot.py" "$robot" - 0 "$vibration" "$noise" || exit 1
 fi
 mkdir -p "$run_root/$name" || exit 1
 run_root=$(cd "$run_root" && pwd)
 out=$run_root/$name
-scene=$(cd "$project" && . ./env.sh >/dev/null 2>&1 && printf '%s' "$S50_V6_SCENE") || exit 1
-scene=${S50_SCENE_FILE:-$scene}
+scene=$(cd "$project" && . ./env.sh >/dev/null 2>&1 && printf '%s' "$SWEEPERSIM_V6_SCENE") || exit 1
+scene=${SWEEPERSIM_SCENE_FILE:-$scene}
 trace=0
 for arg in "$@"; do [ "$arg" != '--trace-mcu' ] || trace=1; done
 # Preserve the exact argument vector for the manifest, including whitespace.
@@ -49,12 +49,12 @@ run_one() {
     fi
     return 0
   fi
-  python3 "$script_dir/perturb-scene.py" "$scene" "$dir/scene.json" --seed "$seed" --xy-mm "${S50_ENSEMBLE_XY_MM:-2}" --yaw-deg "${S50_ENSEMBLE_YAW_DEG:-0.2}" > "$dir/offsets.json" || return 1
+  python3 "$script_dir/perturb-scene.py" "$scene" "$dir/scene.json" --seed "$seed" --xy-mm "${SWEEPERSIM_ENSEMBLE_XY_MM:-2}" --yaw-deg "${SWEEPERSIM_ENSEMBLE_YAW_DEG:-0.2}" > "$dir/offsets.json" || return 1
   if [ -n "$robot" ]; then
     python3 "$script_dir/ensemble-robot.py" "$robot" "$dir/robot.sdf" "$seed" "$vibration" "$noise" || return 1
     set -- "$@" --robot "$dir/robot.sdf"
   fi
-  S50_PROJECT_ROOT="$project" S50_RUN_ROOT="$out" S50_SCENE_FILE="$dir/scene.json" "$script_dir/run-config.sh" "seed-$seed" "$binary" "$@"
+  SWEEPERSIM_PROJECT_ROOT="$project" SWEEPERSIM_RUN_ROOT="$out" SWEEPERSIM_SCENE_FILE="$dir/scene.json" "$script_dir/run-config.sh" "seed-$seed" "$binary" "$@"
   status=$?
   python3 "$script_dir/metrics.py" "$dir" || return 1
   if [ "$trace" -eq 1 ]; then
@@ -63,7 +63,7 @@ run_one() {
   return "$status"
 }
 first=1
-[ "${S50_ENSEMBLE_BASE:-0}" != 1 ] || first=0
+[ "${SWEEPERSIM_ENSEMBLE_BASE:-0}" != 1 ] || first=0
 pids=(); failed=0
 for (( seed=first; seed<=count; seed++ )); do
   run_one "$seed" "$@" & pids+=("$!")

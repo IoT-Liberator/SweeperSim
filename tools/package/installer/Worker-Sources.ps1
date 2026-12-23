@@ -4,9 +4,9 @@ param([string]$OutputDirectory, [string]$Work, [switch]$Offline)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 $source = "$Work\worker-source"
-$archive = "$root\.work\r16\unicorn-2.1.4.tar.gz"
+$archive = "$root\.work\allwinner-r16\unicorn-2.1.4.tar.gz"
 if (!(Test-Path -LiteralPath $archive)) {
-    if ($Offline) { throw 'Copy the pinned Unicorn archive to .work\r16 before packaging offline' }
+    if ($Offline) { throw 'Copy the pinned Unicorn archive to .work\allwinner-r16 before packaging offline' }
     $release = Invoke-RestMethod https://pypi.org/pypi/unicorn/2.1.4/json
     $url = ($release.urls | Where-Object packagetype -eq sdist).url
     & curl.exe --fail --location --retry 3 $url -o $archive
@@ -15,7 +15,7 @@ if (!(Test-Path -LiteralPath $archive)) {
 if ((Get-FileHash $archive).Hash -ne '00567a70e323f749b419cd86bee4f9115beab7ebba32194581c090cbb7c59cff') {
     throw 'Unexpected Unicorn source archive'
 }
-foreach ($name in 'unicorn-worker','sim-ipc-proto','r16-soc','cpu-backend') {
+foreach ($name in 'unicorn-worker','sim-ipc-proto','allwinner-r16','cpu-backend') {
     $from = "$root\crates\$name"
     $to = "$source\crates\$name"
     $null = [IO.Directory]::CreateDirectory("$to\src")
@@ -26,16 +26,16 @@ foreach ($name in 'unicorn-worker','sim-ipc-proto','r16-soc','cpu-backend') {
         Copy-Item -LiteralPath $f.FullName -Destination $dest
     }
 }
-$null = [IO.Directory]::CreateDirectory("$source\tools\r16")
-$null = [IO.Directory]::CreateDirectory("$source\.work\r16")
+$null = [IO.Directory]::CreateDirectory("$source\tools\allwinner-r16")
+$null = [IO.Directory]::CreateDirectory("$source\.work\allwinner-r16")
 $null = [IO.Directory]::CreateDirectory("$source\dependencies")
-Copy-Item -LiteralPath $archive -Destination "$source\.work\r16"
+Copy-Item -LiteralPath $archive -Destination "$source\.work\allwinner-r16"
 Copy-Item -LiteralPath "$root\tools\build-unicorn.ps1" -Destination "$source\tools"
 foreach ($item in 'arm_dispatch.c','windows_shims.c','timer.rs','unicorn-2.1.4-speed.patch') {
-    Copy-Item -LiteralPath "$root\tools\r16\$item" -Destination "$source\tools\r16"
+    Copy-Item -LiteralPath "$root\tools\allwinner-r16\$item" -Destination "$source\tools\allwinner-r16"
 }
 Copy-Item -LiteralPath "$root\Cargo.lock","$root\NOTICE" -Destination $source
-$manifest = (Get-Content "$root\Cargo.toml" -Raw) -replace '(?m)^members = .*','members = ["crates/sim-ipc-proto","crates/r16-soc","crates/cpu-backend","crates/unicorn-worker"]'
+$manifest = (Get-Content "$root\Cargo.toml" -Raw) -replace '(?m)^members = .*','members = ["crates/sim-ipc-proto","crates/allwinner-r16","crates/cpu-backend","crates/unicorn-worker"]'
 $manifest = $manifest -replace '(?m)^\[profile\.dev\.package\.cortexsim-core\]\r?\nopt-level = 2\r?\n?', ''
 [IO.File]::WriteAllText("$source\Cargo.toml",$manifest)
 $homeDir = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }

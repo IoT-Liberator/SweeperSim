@@ -1,32 +1,32 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Run one headless configuration: LABEL BINARY [simulator options].
-# S50_RUN_ROOT selects the output parent; S50_PROJECT_ROOT selects the project.
+# SWEEPERSIM_RUN_ROOT selects the output parent; SWEEPERSIM_PROJECT_ROOT selects the project.
 set -eu
 [ "$#" -ge 2 ] || { echo 'usage: run-config.sh LABEL BINARY [extra options]' >&2; exit 2; }
 label=$1; binary=$2; shift 2
-project=${S50_PROJECT_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
-out=${S50_RUN_ROOT:-"$project/target/validate"}/$label
+project=${SWEEPERSIM_PROJECT_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
+out=${SWEEPERSIM_RUN_ROOT:-"$project/target/validate"}/$label
 mkdir -p "$(dirname "$out")"
-if [ -n "${S50_SCENE_FILE:-}" ] && [ -d "$out" ]; then
+if [ -n "${SWEEPERSIM_SCENE_FILE:-}" ] && [ -d "$out" ]; then
   : # ensemble prepared the scene in this directory
 else
   mkdir "$out"
 fi
 mkdir "$out/maps"
 cd "$project"
-S50_FIRMWARE=$( . ./env.sh >/dev/null 2>&1; printf %s "$S50_FIRMWARE" )
-S50_V6_SCENE=$( . ./env.sh >/dev/null 2>&1; printf %s "$S50_V6_SCENE" )
-S50_V6_SCENE=${S50_SCENE_FILE:-$S50_V6_SCENE}
-root=$(dirname "$(dirname "$S50_FIRMWARE")")
-export S50_MAP_DUMP="$out/maps" S50_MAP_EVERY=30
-printf '%s\n' "$S50_V6_SCENE" > "$out/scene.path"
-printf 'S50_MAP_DUMP=%q S50_MAP_EVERY=30 ' "$S50_MAP_DUMP" > "$out/command.sh"
-printf '%q ' "$binary" --r16-native --root "$root" --firmware "$S50_FIRMWARE" --scene "$S50_V6_SCENE" --unicorn-library "$project/.work/r16/fast/libunicorn.2.dylib" --shim-dir "$project/.work/r16/fast" --seconds 900 --auto-clean "$@" >> "$out/command.sh"
+SWEEPERSIM_FIRMWARE=$( . ./env.sh >/dev/null 2>&1; printf %s "$SWEEPERSIM_FIRMWARE" )
+SWEEPERSIM_V6_SCENE=$( . ./env.sh >/dev/null 2>&1; printf %s "$SWEEPERSIM_V6_SCENE" )
+SWEEPERSIM_V6_SCENE=${SWEEPERSIM_SCENE_FILE:-$SWEEPERSIM_V6_SCENE}
+root=$(dirname "$(dirname "$SWEEPERSIM_FIRMWARE")")
+export SWEEPERSIM_MAP_DUMP="$out/maps" SWEEPERSIM_MAP_EVERY=30
+printf '%s\n' "$SWEEPERSIM_V6_SCENE" > "$out/scene.path"
+printf 'SWEEPERSIM_MAP_DUMP=%q SWEEPERSIM_MAP_EVERY=30 ' "$SWEEPERSIM_MAP_DUMP" > "$out/command.sh"
+printf '%q ' "$binary" --allwinner-r16-native --root "$root" --firmware "$SWEEPERSIM_FIRMWARE" --scene "$SWEEPERSIM_V6_SCENE" --unicorn-library "$project/.work/allwinner-r16/fast/libunicorn.2.dylib" --shim-dir "$project/.work/allwinner-r16/fast" --seconds 900 --auto-clean "$@" >> "$out/command.sh"
 printf '< /dev/null > %q 2> %q\n' "$out/run.log" "$out/run.err" >> "$out/command.sh"
 date -u '+%Y-%m-%dT%H:%M:%SZ' > "$out/uptime-start.txt"
 uptime >> "$out/uptime-start.txt"
-"$binary" --r16-native --root "$root" --firmware "$S50_FIRMWARE" --scene "$S50_V6_SCENE" --unicorn-library "$project/.work/r16/fast/libunicorn.2.dylib" --shim-dir "$project/.work/r16/fast" --seconds 900 --auto-clean "$@" < /dev/null > "$out/run.log" 2> "$out/run.err" &
+"$binary" --allwinner-r16-native --root "$root" --firmware "$SWEEPERSIM_FIRMWARE" --scene "$SWEEPERSIM_V6_SCENE" --unicorn-library "$project/.work/allwinner-r16/fast/libunicorn.2.dylib" --shim-dir "$project/.work/allwinner-r16/fast" --seconds 900 --auto-clean "$@" < /dev/null > "$out/run.log" 2> "$out/run.err" &
 pid=$!
 printf 'unix_time cpu_percent rss_kib\n' > "$out/process.csv"
 while kill -0 "$pid" 2>/dev/null; do

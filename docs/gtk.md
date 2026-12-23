@@ -10,7 +10,7 @@ counts, console assembly and event CSV. The stream decoder in `view-stream.h`
 provides the current LiDAR turn and samples the displayed trail from POSE.
 Each flagged line reaches the clock before the map. A decoded batch is
 passed to the trace once. A session retains
-up to 65,536 display events. Only the separate R16 worker loads Unicorn. It communicates with
+up to 65,536 display events. Only the separate Allwinner R16 worker loads Unicorn. It communicates with
 the runtime through shared memory and two pipes.
 
 ## Build and launch
@@ -32,7 +32,7 @@ Fedora's curl-minimal also works. GTK 4.12 and libadwaita 1.6 or later are
 required. The first build fetches Cargo dependencies and the pinned Unicorn
 2.1.4 source archive. Repeat from cache with `bash tools/build-gtk.sh --offline --test`.
 Use `--native-only` to skip the R16 worker. Keep the executable beside
-`libs50_runtime.so` in the tree. The runtime search path includes `$ORIGIN`.
+`libsweepersim_engine.so` in the tree. The runtime search path includes `$ORIGIN`.
 Cargo lockfiles for the front end and validator are independent of the simulator
 workspace.
 

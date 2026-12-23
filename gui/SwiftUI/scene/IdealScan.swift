@@ -30,7 +30,7 @@ struct IdealScan: Sendable {
     guard library.isFileURL, let lib = dlopen(library.path, RTLD_LOCAL | RTLD_NOW)
     else { throw CocoaError(.executableLoad) }
     defer { dlclose(lib) }
-    guard let address = dlsym(lib, "s50_native_view_scan_v1") else { throw CocoaError(.executableLoad) }
+    guard let address = dlsym(lib, "sweepersim_native_view_scan_v1") else { throw CocoaError(.executableLoad) }
     let scan = unsafeBitCast(address, to: Scan.self)
     return try mesh.path.withCString { path in
       try grid.withCString { text in
@@ -89,11 +89,7 @@ actor ComparisonScan {
     let choice = selected ?? "roborock_s50"
     let id = choice.lowercased().replacingOccurrences(of: "_", with: "-")
     for model in MechanicsModel.allCases {
-      let name = switch model {
-      case .s50: "roborock-s50"
-      case .s6Pure: "roborock-s6-pure"
-      case .mjstg1: "xiaomi-mijia-g1-mjstg1"
-      }
+      let name = model.record.name.replacingOccurrences(of: "_", with: "-")
       if id == name { return robots.appendingPathComponent(model.file + "/robot.sdf") }
     }
     return URL(fileURLWithPath: choice)

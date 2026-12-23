@@ -219,7 +219,7 @@ def check_arc(rows, motion, ticks, ready_tick):
 
 
 def run(engine, profile, csv_path=None):
-    require(os.getenv("S50_FIRMWARE"), "source ./env.sh or set S50_FIRMWARE first")
+    require(os.getenv("SWEEPERSIM_FIRMWARE"), "source ./env.sh or set SWEEPERSIM_FIRMWARE first")
     commands = "".join(f"drive {args}\n" + f"step {STEP}\n" * count
                        for _, args, count in profile) + "quit\n"
     child = subprocess.run([str(engine), "--live"], input=commands, capture_output=True, text=True)
@@ -282,7 +282,7 @@ def run(engine, profile, csv_path=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", type=Path,
-                        default=Path(__file__).resolve().parents[2] / "target/release/s50")
+                        default=Path(__file__).resolve().parents[2] / "target/release/sweepersim-bench")
     parser.add_argument("--csv", type=Path, help="write one row per TLV7 to a new local file")
     args = parser.parse_args()
     try:

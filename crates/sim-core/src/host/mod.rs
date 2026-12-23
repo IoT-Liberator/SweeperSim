@@ -12,7 +12,7 @@
 mod handle;
 pub mod json;
 /// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
-pub use crate::r16::ApSpeed;
+pub use crate::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub(crate) mod lines;
 mod native;
@@ -40,7 +40,7 @@ pub struct HostSettings {
     pub unicorn_library: Option<PathBuf>,
     pub shim_dir: Option<PathBuf>,
     /// The `unicorn-worker` executable that runs the emulated AP. When
-    /// absent, `S50_UNICORN_WORKER`, then the file beside the running
+    /// absent, `SWEEPERSIM_UNICORN_WORKER`, then the file beside the running
     /// executable. Looked for only when an emulated session is created.
     pub unicorn_worker: Option<PathBuf>,
 }
@@ -346,7 +346,7 @@ pub fn select_robot(value: &str) -> Result<RobotModel, String> {
 pub fn native_model(value: Option<&str>) -> Result<RobotModel, String> {
     let selected = match value {
         Some(value) => crate::robot::resolve_value(value)?,
-        None => crate::robot::resolve(&std::env::args_os().collect::<Vec<_>>(), std::env::var_os("S50_ROBOT").as_deref())?,
+        None => crate::robot::resolve(&std::env::args_os().collect::<Vec<_>>(), std::env::var_os("SWEEPERSIM_ROBOT").as_deref())?,
     };
     Ok(model_of(&selected))
 }
@@ -600,7 +600,7 @@ impl EngineHost {
             let (Some(unicorn), Some(shim)) = (&self.settings.unicorn_library, &self.settings.shim_dir) else {
                 return invalid("emulated sessions need this host's Unicorn library and shim directory");
             };
-            let worker = match crate::r16::worker::locate(self.settings.unicorn_worker.as_deref()) {
+            let worker = match crate::allwinner_r16::worker::locate(self.settings.unicorn_worker.as_deref()) {
                 Ok(worker) => worker,
                 Err(error) => return invalid(error),
             };

@@ -7,12 +7,12 @@
 #                        the bench copy adds .banc)
 #   --name NAME          its CFBundleName (default SweeperSim)
 #   --scene FILE         the default scene (V6SceneReference; default
-#                        $S50_V6_SCENE). A build never writes a scene file.
+#                        $SWEEPERSIM_V6_SCENE). A build never writes a scene file.
 #   --extra-scene FILE   a further scene the app offers in File > Scene
 #                        (SceneReferences); repeat for more
 #   --work DIR           a build from a working copy: take the Cargo home, the
 #                        temporary directory and the prebuilt Unicorn library
-#                        and shims (DIR/.work/r16/fast) from the workspace DIR
+#                        and shims (DIR/.work/allwinner-r16/fast) from the workspace DIR
 #   --no-bench           no bench copy
 #
 # Scene paths are recorded in the built bundle's Info.plist only.
@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
 done
 case "$app" in *.app) ;; *) echo "--app must name a .app bundle" >&2; exit 2 ;; esac
 packaged_scene="$PWD/scenes/default/house.json"
-scene=${scene:-$S50_V6_SCENE}
+scene=${scene:-$SWEEPERSIM_V6_SCENE}
 for file in "$scene" ${extras[@]+"${extras[@]}"}; do
   [ -f "$file" ] || { echo "scene $file does not exist" >&2; exit 2; }
 done
@@ -57,12 +57,12 @@ if [ -n "$work" ]; then
   if [ "${CARGO_NET_OFFLINE:-}" = true ]; then cargo_args+=(--offline); fi
   export CARGO_TARGET_DIR="${work_target:-$CARGO_TARGET_DIR}"
   export CARGO_HOME="$work/.work/cargo" TMPDIR="$work/.work/tmp"
-  unicorn="$work/.work/r16/fast"
+  unicorn="$work/.work/allwinner-r16/fast"
 else
-  unicorn="$PWD/.work/r16/fast"
+  unicorn="$PWD/.work/allwinner-r16/fast"
   mkdir -p .work/{cargo,tmp}
 fi
-cargo build "${cargo_args[@]}" -p sim-core --bin s50 --lib
+cargo build "${cargo_args[@]}" -p sim-core --bin sweepersim-bench --lib
 # Trusted public examples. SIL libraries and board nodes are separate interfaces.
 cargo build "${cargo_args[@]}" --manifest-path firmware/Cargo.toml --lib \
   -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
@@ -71,7 +71,7 @@ if [ -n "$work" ]; then
   # The worker only; Unicorn and its shims are the workspace's.
   cargo build "${cargo_args[@]}" -p unicorn-worker
 else
-  bash tools/build-r16.sh
+  bash tools/build-allwinner-r16.sh
 fi
 xcodegen generate --spec project.yml
 xcodebuild -project SweeperSim.xcodeproj -scheme SweeperSim -configuration Release \
@@ -100,18 +100,20 @@ install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,fur
 # names its station as ../../robots/s50/dock.sdf. Left-overs of an older
 # layout in a reused bundle go first. The app draws its own meshes.
 rm -rf "$app/Contents/Resources/robots" "$app/Contents/Resources/docks"
+mkdir -p "$app/Contents/Resources/robots"
+install -m 644 robots/registry.tsv "$app/Contents/Resources/robots/"
 for sdf in robots/*/*.sdf; do
   mkdir -p "$app/Contents/Resources/$(dirname "$sdf")"
   install -m 644 "$sdf" "$app/Contents/Resources/$sdf"
 done
-if [ -n "$work" ]; then mkdir -p .work/r16 && cp "$work/.work/r16/unicorn-2.1.4.tar.gz" .work/r16/; fi
+if [ -n "$work" ]; then mkdir -p .work/allwinner-r16 && cp "$work/.work/allwinner-r16/unicorn-2.1.4.tar.gz" .work/allwinner-r16/; fi
 bash tools/package/bundle-licences.sh "$app"
 install -m 644 gui/shared/data/robot-s50.json gui/shared/data/analyzer-channels.json \
   "$app/Contents/Resources/"
 
 # The Linux board runs inside the app. Unicorn and its three shims travel in
 # the bundle and resolve each other there, not through the checkout.
-install -m 755 "$CARGO_TARGET_DIR/release/libs50_runtime.dylib" "$frameworks/libs50_runtime.dylib"
+install -m 755 "$CARGO_TARGET_DIR/release/libsweepersim_engine.dylib" "$frameworks/libsweepersim_engine.dylib"
 for library in "${examples[@]}"; do
   install -m 755 "$CARGO_TARGET_DIR/release/$library.dylib" "$frameworks/$library.dylib"
 done
@@ -143,7 +145,7 @@ put CFBundleIconFile AppIcon-macOS
 put CFBundleIconName AppIcon-macOS
 put LSMinimumSystemVersion 26.0
 plutil -insert NSHighResolutionCapable -bool YES "$plist"
-if [ -n "$S50_FIRMWARE" ]; then put FirmwareReference "$S50_FIRMWARE"; fi
+if [ -n "$SWEEPERSIM_FIRMWARE" ]; then put FirmwareReference "$SWEEPERSIM_FIRMWARE"; fi
 # Where this build records runs, instead of the application data directory.
 if [ -n "${SWEEPERSIM_RECORDINGS_DIR:-}" ]; then put RecordingsDirectory "$(absolute "$SWEEPERSIM_RECORDINGS_DIR")"; fi
 if [ "$scene" != "$packaged_scene" ]; then put V6SceneReference "$scene"; fi
@@ -153,13 +155,13 @@ if [ ${#extras[@]} -gt 0 ]; then
   for file in "${extras[@]}"; do plutil -insert SceneReferences -string "$file" -append "$plist"; done
 fi
 # Image, diag.Image, params, fex.bin, flat.cpio and app/start.
-linux_root=${S50_LINUX_DIR:-}
-if [ -z "$linux_root" ] && [ -n "$S50_FIRMWARE" ]; then
-  linux_root=$(dirname "$(dirname "$S50_FIRMWARE")")
+linux_root=${SWEEPERSIM_LINUX_DIR:-}
+if [ -z "$linux_root" ] && [ -n "$SWEEPERSIM_FIRMWARE" ]; then
+  linux_root=$(dirname "$(dirname "$SWEEPERSIM_FIRMWARE")")
 fi
-if [ -n "$linux_root" ]; then put R16LinuxRoot "$linux_root"; fi
+if [ -n "$linux_root" ]; then put AllwinnerR16LinuxRoot "$linux_root"; fi
 
-for library in libunicorn.2 quantum dispatch timer libs50_runtime "${examples[@]}"; do
+for library in libunicorn.2 quantum dispatch timer libsweepersim_engine "${examples[@]}"; do
   # The build directory does not belong in a shipped library's own name.
   install_name_tool -id "@rpath/$library.dylib" "$frameworks/$library.dylib" 2>/dev/null
   codesign --force --sign - "$frameworks/$library.dylib"
@@ -175,7 +177,7 @@ rm -rf "$bench"
 cp -R "$app" "$bench"
 plutil -replace CFBundleIdentifier -string "$bundle_id.banc" "$bench/Contents/Info.plist"
 plutil -replace CFBundleName -string "S50 MCU Bench" "$bench/Contents/Info.plist"
-plutil -insert LSEnvironment -json '{"S50_LAYOUT":"banc"}' "$bench/Contents/Info.plist"
+plutil -insert LSEnvironment -json '{"SWEEPERSIM_LAYOUT":"banc"}' "$bench/Contents/Info.plist"
 codesign --force --sign - "$bench"
 codesign --verify --deep --strict "$bench"
 printf 'Built %s\n' "$bench"

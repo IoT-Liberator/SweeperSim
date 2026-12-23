@@ -115,8 +115,8 @@ func parseRobotMap(_ line: String) -> RobotMapLine? {
 /// the lines that do carry the time: a POSE line written for grid point g at
 /// a time `now` with g <= now < g + 0.2 says, about every timed line before
 /// it, g > t - 0.2, and about every timed line after it, g <= t. The bounds
-/// narrow as lines arrive until one grid point is left; tools/r16/map/
-/// s50map.py `poses` does the same over a whole log.
+/// narrow as lines arrive until one grid point is left; tools/allwinner-r16/map/
+/// map_log.py `poses` does the same over a whole log.
 struct PoseClock {
   static let period = 0.2
   /// Times in the log have three decimals.

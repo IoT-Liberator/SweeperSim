@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exercise the public bench projection from the C side without an emulator.
-extern crate s50_runtime;
+extern crate sweepersim_engine;
 use std::{ffi::c_void, mem, ptr, slice};
 
 type Handle = *mut c_void;
@@ -43,9 +43,9 @@ struct Drive {
     speed: f64,
 }
 extern "C" {
-    fn s50_native_view_bench_create_v1() -> Handle;
-    fn s50_native_view_bench_free_v1(s: Handle);
-    fn s50_native_view_bench_scan_v1(
+    fn sweepersim_native_view_bench_create_v1() -> Handle;
+    fn sweepersim_native_view_bench_free_v1(s: Handle);
+    fn sweepersim_native_view_bench_scan_v1(
         s: Handle,
         mode: u32,
         x: f64,
@@ -54,13 +54,13 @@ extern "C" {
         count: u32,
         out: *mut Scan,
     ) -> i32;
-    fn s50_native_view_bench_csv_v1(
+    fn sweepersim_native_view_bench_csv_v1(
         s: Handle,
         format: u32,
         write: unsafe extern "C" fn(Handle, *const u8, u32),
         ctx: Handle,
     ) -> i32;
-    fn s50_native_view_bench_drive_v1(
+    fn sweepersim_native_view_bench_drive_v1(
         s: Handle,
         tick: u64,
         present: u32,
@@ -74,7 +74,7 @@ extern "C" {
 struct Bench(Handle);
 impl Bench {
     fn new() -> Self {
-        Self(unsafe { s50_native_view_bench_create_v1() })
+        Self(unsafe { sweepersim_native_view_bench_create_v1() })
     }
     fn update(&self, mode: u32, x: f64, rays: &[Ray]) -> Scan {
         let mut scan = Scan {
@@ -83,7 +83,7 @@ impl Bench {
         };
         assert_eq!(
             unsafe {
-                s50_native_view_bench_scan_v1(
+                sweepersim_native_view_bench_scan_v1(
                     self.0,
                     mode,
                     x,
@@ -105,7 +105,7 @@ impl Bench {
         let mut text = Vec::<u8>::new();
         assert_eq!(
             unsafe {
-                s50_native_view_bench_csv_v1(
+                sweepersim_native_view_bench_csv_v1(
                     self.0,
                     format,
                     collect,
@@ -119,7 +119,7 @@ impl Bench {
 }
 impl Drop for Bench {
     fn drop(&mut self) {
-        unsafe { s50_native_view_bench_free_v1(self.0) }
+        unsafe { sweepersim_native_view_bench_free_v1(self.0) }
     }
 }
 #[test]
@@ -171,7 +171,7 @@ fn rendered_sweep_snapshot_never_mix_or_retain_deleted_bins() {
         size: mem::size_of::<Scan>() as u32,
         ..Scan::default()
     };
-    assert!(unsafe { s50_native_view_bench_scan_v1(b.0, 1, 0., 0., &bad, 1, &mut out) } < 0);
+    assert!(unsafe { sweepersim_native_view_bench_scan_v1(b.0, 1, 0., 0., &bad, 1, &mut out) } < 0);
     assert_eq!(b.update(0, 0., &[]).count, 1);
     assert_eq!(b.update(2, 0., &[]).flags, 0);
 }
@@ -184,7 +184,7 @@ fn one_drive_sample_per_complete_tick_per_handle() {
         ..Drive::default()
     };
     let mut feed = |h, tick, bits| unsafe {
-        s50_native_view_bench_drive_v1(h, tick, bits, 0.25, 0.75, -1., 2., &mut v)
+        sweepersim_native_view_bench_drive_v1(h, tick, bits, 0.25, 0.75, -1., 2., &mut v)
     };
     for bits in 0..7 {
         assert_eq!(feed(a.0, 7, bits), 0);

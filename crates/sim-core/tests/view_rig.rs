@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exercise the real exported function with the public PhysicsV1 layout.
-use s50_runtime::physics_history::{PhysicsV1, SIZE};
+use sweepersim_engine::physics_history::{PhysicsV1, SIZE};
 use std::ptr;
 
 type Link = [f32; 16];
@@ -11,7 +11,7 @@ const ID: Link = [
 ];
 
 extern "C" {
-    fn s50_native_view_rig_v1(
+    fn sweepersim_native_view_rig_v1(
         model: u32,
         frame: *const PhysicsV1,
         live: u32,
@@ -28,7 +28,7 @@ extern "C" {
 fn apply(model: u32, f: &PhysicsV1, p: &Pivots, live: bool) -> (i32, Rig) {
     let mut out = [[-3.; 16]; 18];
     let rc = unsafe {
-        s50_native_view_rig_v1(
+        sweepersim_native_view_rig_v1(
             model,
             f,
             live.into(),
@@ -71,7 +71,7 @@ fn invalid_arguments_preserve_entire_output() {
     let mut f = row(1);
     let bad = |model, frame, live, pivots, a, b, t, u, output, n| unsafe {
         assert_eq!(
-            s50_native_view_rig_v1(model, frame, live, pivots, a, b, t, u, output, n),
+            sweepersim_native_view_rig_v1(model, frame, live, pivots, a, b, t, u, output, n),
             -1
         )
     };
@@ -130,7 +130,7 @@ fn missing_or_foreign_sample_resets_every_bone_even_if_brush_time_is_nonzero() {
     assert_eq!(apply(1, &f, &p, true), (0, [ID; 18]));
     let mut dst = [[-3f32; 16]; 19];
     let rc = unsafe {
-        s50_native_view_rig_v1(
+        sweepersim_native_view_rig_v1(
             2,
             ptr::null(),
             1,

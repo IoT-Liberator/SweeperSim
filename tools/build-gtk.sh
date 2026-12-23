@@ -34,13 +34,13 @@ if ((test_ui)); then
     cargo run "${cargo_args[@]}" --manifest-path gui/shared/Cargo.toml --bin scene-check
     cargo test "${cargo_args[@]}" -p sim-ipc-proto
     if ((build_board)); then
-        S50_UNICORN_DIR="$PWD/.work/r16/linux" cargo test "${cargo_args[@]}" -p unicorn-worker -- --include-ignored --test-threads=1
+        SWEEPERSIM_UNICORN_DIR="$PWD/.work/allwinner-r16/linux" cargo test "${cargo_args[@]}" -p unicorn-worker -- --include-ignored --test-threads=1
     fi
     cargo test "${cargo_args[@]}" -p sim-core --test view_rig --test view_trace --test view_stream
     cargo test "${cargo_args[@]}" -p sim-core --lib default_scene
     LIBRARY_PATH="$PWD/target/release:${LIBRARY_PATH:-}" LD_LIBRARY_PATH="$PWD/target/release:${LD_LIBRARY_PATH:-}" \
         cargo test "${cargo_args[@]}" --manifest-path gui/shared/Cargo.toml --lib
-    gcc -std=c11 -Wall -Wextra -Werror tools/check/test-view.c -Ltarget/release -ls50_runtime -lm \
+    gcc -std=c11 -Wall -Wextra -Werror tools/check/test-view.c -Ltarget/release -lsweepersim_engine -lm \
         -Wl,-rpath,'$ORIGIN' -o target/release/test-view
     target/release/test-view tools/check/view-slice.mesh
     target/release/verify-sweepersim-fw

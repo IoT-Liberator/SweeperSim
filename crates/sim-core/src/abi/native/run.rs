@@ -54,7 +54,7 @@ pub(super) fn run_session(
 /// value of zero means no time limit. The user pointer is opaque and may be
 /// null. The callback and its user storage must survive the entire run.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_run_oem_v1(
+pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
     ctx: *mut c_void,
     root: *const c_char,
     kernel: *const c_char,
@@ -99,7 +99,7 @@ pub unsafe extern "C" fn s50_native_run_oem_v1(
             Processor::Image(image) => image,
             Processor::Inherit => unsafe { path(firmware, "firmware")? },
         };
-        let config = r16::Config {
+        let config = allwinner_r16::Config {
             robot, nodes, root, kernel, firmware, unicorn_lib, shim_dir, worker,
             scene: scene_command(unsafe { text(scene_command_ptr, "sceneCommand", MAX_SCENE)? })?,
             magnetic_field_ut: None,
@@ -113,19 +113,19 @@ pub unsafe extern "C" fn s50_native_run_oem_v1(
             trace: false,
             trace_duty: false,
             // The C ABI v1 has no such parameter: the default speed (N = 4).
-            ap_speed: r16::ApSpeed::default(),
+            ap_speed: allwinner_r16::ApSpeed::default(),
             map_saving,
         };
         let mut next = || session.next();
-        session.record(power, |recorder| r16::run_publishing(config, r16::Publish::default(), recorder, out, &mut next))
+        session.record(power, |recorder| allwinner_r16::run_publishing(config, allwinner_r16::Publish::default(), recorder, out, &mut next))
     })
 }
 
 /// "Map saving" for this session's board run: 0 off (the default), 1 on. Same
-/// lifetime and status conventions as s50_native_processor_v1.
+/// lifetime and status conventions as sweepersim_native_processor_v1.
 /// See native-options.h.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_board_map_saving_v1(ctx: *mut c_void, on: u32) -> c_int {
+pub unsafe extern "C" fn sweepersim_native_board_map_saving_v1(ctx: *mut c_void, on: u32) -> c_int {
     let Some(session) = (unsafe { ctx.cast::<Session>().as_ref() }) else { return ERROR };
     catch_unwind(AssertUnwindSafe(|| {
         if on > 1 {
@@ -144,9 +144,9 @@ pub unsafe extern "C" fn s50_native_board_map_saving_v1(ctx: *mut c_void, on: u3
 }
 
 /// Select the SDF for this S50 board launch only. Same lifetime and status
-/// conventions as s50_native_processor_v1. See native-options.h.
+/// conventions as sweepersim_native_processor_v1. See native-options.h.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_board_robot_v1(ctx: *mut c_void, name: *const c_char) -> c_int {
+pub unsafe extern "C" fn sweepersim_native_board_robot_v1(ctx: *mut c_void, name: *const c_char) -> c_int {
     let Some(session) = (unsafe { ctx.cast::<Session>().as_ref() }) else { return ERROR };
     catch_unwind(AssertUnwindSafe(|| {
         let mut inbox = session.lock();
@@ -166,14 +166,14 @@ pub unsafe extern "C" fn s50_native_board_robot_v1(ctx: *mut c_void, name: *cons
 }
 
 /// Select the SDF for this native firmware session, before starting it.
-/// A NULL name restores --robot / S50_ROBOT / S50 precedence for this context.
+/// A NULL name restores --robot / SWEEPERSIM_ROBOT / S50 precedence for this context.
 /// The chosen SDF is resolved and owned by the session before this returns.
 ///
 /// # Safety
 /// ctx must be a live create result. A non-null name is a NUL-terminated
 /// UTF-8 robot ID or SDF file path borrowed for this call.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_sil_robot_v1(ctx: *mut c_void, name: *const c_char) -> c_int {
+pub unsafe extern "C" fn sweepersim_native_sil_robot_v1(ctx: *mut c_void, name: *const c_char) -> c_int {
     let Some(session) = (unsafe { ctx.cast::<Session>().as_ref() }) else { return ERROR };
     catch_unwind(AssertUnwindSafe(|| {
         let mut inbox = session.lock();
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn s50_native_sil_robot_v1(ctx: *mut c_void, name: *const 
 /// MCU path. All other paths and the lidar command are NUL-terminated UTF-8.
 /// Zero seconds runs continuously until quit. The caller owns all pointers.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_run_sil_v1(
+pub unsafe extern "C" fn sweepersim_native_run_sil_v1(
     ctx: *mut c_void,
     mcu: *const c_char,
     nav: *const c_char,
@@ -230,7 +230,7 @@ pub unsafe extern "C" fn s50_native_run_sil_v1(
 /// STM32 image readable for `len` bytes (8..=256 KiB) and 48 or 64 KiB SRAM.
 /// Firmware is copied before boot; no caller-owned storage is retained.
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_run_bench_v1(
+pub unsafe extern "C" fn sweepersim_native_run_bench_v1(
     ctx: *mut c_void,
     image: *const u8,
     len: usize,

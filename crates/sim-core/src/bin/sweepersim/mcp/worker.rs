@@ -10,7 +10,7 @@
 //! to the console file the server passed as standard error.
 
 use super::super::{options::RunSpec, run::session_config};
-use s50_runtime::{
+use sweepersim_engine::{
     host::{
         json as host_json, select_robot, CreateOptions, EngineHost, HostSettings, LinkConfig, LinkFaultKind,
         LinkFaultRule, RecordInputs,

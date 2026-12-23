@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A physical S50, no firmware. The short regression runs normally. To
-//! measure, run the ignored survey with S50_SOFT_RIG set to an output
-//! directory. S50_SOFT_THREADS selects concurrent independent cases.
-//! S50_SOFT_ONLY selects comma-separated synthetic case names.
+//! measure, run the ignored survey with SWEEPERSIM_SOFT_RIG set to an output
+//! directory. SWEEPERSIM_SOFT_THREADS selects concurrent independent cases.
+//! SWEEPERSIM_SOFT_ONLY selects comma-separated synthetic case names.
 use super::*;
 use crate::physics::soft;
 use std::io::{BufWriter, Write};
@@ -621,7 +621,7 @@ fn run(t: &Trial, out: &Path) {
 #[test]
 #[ignore = "writes 400 Hz force, motion, energy and section measurements"]
 fn soft_mechanical_survey() {
-    let out = std::path::PathBuf::from(std::env::var_os("S50_SOFT_RIG").unwrap());
+    let out = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_SOFT_RIG").unwrap());
     std::fs::create_dir_all(&out).unwrap();
     let mut trials = Vec::new();
     for name in [
@@ -640,10 +640,10 @@ fn soft_mechanical_survey() {
             trials.push(synthetic(name, speed));
         }
     }
-    if let Ok(only) = std::env::var("S50_SOFT_ONLY") {
+    if let Ok(only) = std::env::var("SWEEPERSIM_SOFT_ONLY") {
         trials.retain(|t| only.split(',').any(|name| t.name == name));
     }
-    let threads = std::env::var("S50_SOFT_THREADS").ok().map_or(1, |s| s.parse().unwrap());
+    let threads = std::env::var("SWEEPERSIM_SOFT_THREADS").ok().map_or(1, |s| s.parse().unwrap());
     std::thread::scope(|scope| {
         for i in 0..threads {
             let (trials, out) = (&trials, &out);

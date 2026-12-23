@@ -213,7 +213,7 @@ pub mod caps {
     pub const MCU_IDLE: u64 = 1 << 10;
     /// Required for the paired R16 board. Other users of the IPC may
     /// request a smaller subset, e.g. a synthetic IPC test.
-    pub const R16_REQUIRED: u64 = QUANTUM | DECISION_NOTIFY | RX_DELIVER_TX_DRAIN | SLICE_BUDGET
+    pub const ALLWINNER_R16_REQUIRED: u64 = QUANTUM | DECISION_NOTIFY | RX_DELIVER_TX_DRAIN | SLICE_BUDGET
         | COMPASS | COMPASS_PARAMS | POWER_EVENTS | MCU_IDLE;
     // Reserved for debug operations; no worker sets them yet.
     pub const DEBUG_REGS_ALL: u64 = 1 << 16;

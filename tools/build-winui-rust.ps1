@@ -31,9 +31,9 @@ try {
     & "$PSScriptRoot\package\installer\Stage-Rust.ps1" -Destination $target
     $app="$target\SweeperSim.exe"
     if($Test -or $Extended){
-        $oldWorkerDir=$env:S50_UNICORN_DIR
+        $oldWorkerDir=$env:SWEEPERSIM_UNICORN_DIR
         try {
-            $env:S50_UNICORN_DIR="$target\worker"
+            $env:SWEEPERSIM_UNICORN_DIR="$target\worker"
             if ($Extended) {
                 Invoke-BuildStep 'cargo.exe' (@('test','--workspace','--no-fail-fast') + $flags + @('--','--test-threads=2'))
             } else {
@@ -46,7 +46,7 @@ try {
             $summary = Get-Content "$root\target\windows-smoke.ndjson" -Tail 1 | ConvertFrom-Json
             if ($summary.record -ne 'summary' -or $summary.virtual_s -ne 3 -or $summary.exit_code -ne 0 -or
                     $summary.events_skipped -ne 0 -or $summary.events_written -le 0) { throw 'Incomplete headless run' }
-        } finally { $env:S50_UNICORN_DIR=$oldWorkerDir }
+        } finally { $env:SWEEPERSIM_UNICORN_DIR=$oldWorkerDir }
         $oldLib=$env:LIB
         $probePath=$env:PATH
         try {

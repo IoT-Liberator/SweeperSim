@@ -139,9 +139,9 @@ private struct Surface {
     m.specular.contents = NSColor(white: shine, alpha: 1)
     m.shininess = 0.52
     if reflection > 0 {
-      m.reflective.contents = S50Finish.studio
+      m.reflective.contents = StudioFinish.studio
       m.reflective.intensity = reflection
-      S50Finish.softboxes(m, amount: reflection > 0.3 ? 0.38 : 0.12)
+      StudioFinish.softboxes(m, amount: reflection > 0.3 ? 0.38 : 0.12)
     }
     return m
   }
@@ -367,7 +367,7 @@ private struct Surface {
 
 /// Broad studio panels reflected in the enamel, spun trim and dark optical
 /// glass. Evaluate per fragment so highlights travel as the viewer orbits.
-@MainActor enum S50Finish {
+@MainActor enum StudioFinish {
   /// Panoramic strip lights move across the glass and metal as the view orbits.
   static let studio = NSImage(size: NSSize(width: 256, height: 128), flipped: false) { rect in
     let levels: [CGFloat] = [0.09, 0.16, 0.92, 0.1, 0.55, 0.1, 0.8, 0.15, 0.88, 0.15, 0.85, 0.12, 0.09]

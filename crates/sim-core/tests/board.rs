@@ -3,7 +3,7 @@
 use std::process::Command;
 
 fn probe(args: &[&str]) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_s50"))
+    let output = Command::new(env!("CARGO_BIN_EXE_sweepersim-bench"))
         .args(args)
         .output()
         .unwrap();
@@ -17,7 +17,7 @@ fn probe(args: &[&str]) -> String {
 }
 
 #[test]
-#[ignore = "requires a private M4.0.0 image at S50_FIRMWARE"]
+#[ignore = "requires a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn original_mcu_64k_version_and_reproducibility() {
     let run = probe(&[]);
     for milestone in [
@@ -35,7 +35,7 @@ fn original_mcu_64k_version_and_reproducibility() {
 }
 
 #[test]
-#[ignore = "requires a private M4.0.0 image at S50_FIRMWARE"]
+#[ignore = "requires a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn original_mcu_48k_fails_its_own_sram_test() {
     let run = probe(&["--sram", "48"]);
     assert!(run.contains("Start-up FLASH 32-bit CRC OK"));
@@ -45,7 +45,7 @@ fn original_mcu_48k_fails_its_own_sram_test() {
 }
 
 #[test]
-#[ignore = "requires a private M4.0.0 image at S50_FIRMWARE"]
+#[ignore = "requires a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn original_mcu_reads_bosch_on_two_real_gpio_edges() {
     let run = probe(&["--imu"]);
     assert!(run.contains("EXTI15=2 data_bytes=[0, 12, 24]"));
@@ -55,5 +55,5 @@ fn original_mcu_reads_bosch_on_two_real_gpio_edges() {
 
 #[test]
 fn usage_does_not_need_an_image() {
-    assert!(probe(&["--help"]).contains("S50_FIRMWARE"));
+    assert!(probe(&["--help"]).contains("SWEEPERSIM_FIRMWARE"));
 }

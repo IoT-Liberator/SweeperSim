@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 check-keys.py — verify KeyA/KeyB/KeyC (Start/Home/Spot) panel button simulation
-via the s50 worker.
+via the sweepersim-bench worker.
 
 Usage: python3 -B tools/diag/check-keys.py
 
@@ -29,8 +29,8 @@ Fails:
 """
 import os, sys, json, subprocess, struct
 
-BINARY = os.path.join("target", "release", "s50")
-FIRMWARE = os.environ.get("S50_FIRMWARE", "")
+BINARY = os.path.join("target", "release", "sweepersim-bench")
+FIRMWARE = os.environ.get("SWEEPERSIM_FIRMWARE", "")
 MS = 72_000  # ticks per ms at 72 MHz
 
 # Key indices match button.rs KEY_PINS order: KeyA=Start/PD7, KeyB=Home/PB4, KeyC=Spot/PE14
@@ -190,7 +190,7 @@ def decode_special_log_labels(raw):
 
 def run_test():
     if not FIRMWARE:
-        print("SKIP: S50_FIRMWARE not set", flush=True)
+        print("SKIP: SWEEPERSIM_FIRMWARE not set", flush=True)
         return 0
 
     BOOT_TICKS   = 5 * 72_000_000   # 5 s at 72 MHz — must be >= 5 s virtual

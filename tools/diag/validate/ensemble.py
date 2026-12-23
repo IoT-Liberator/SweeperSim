@@ -64,8 +64,8 @@ def analyze(directory, times):
                             'stopped_runs': sum((row.get('wall_agreement_percent') is not None or (row.get('best_transform') or {}).get('wall_agreement_percent') is not None) and r['stopped_at_s'] is not None and r['stopped_at_s'] <= t for r, row in zip(records, rows)),
                             'held_fit': stats([row.get('wall_agreement_percent') for row in rows]),
                             'best_transform': stats([(row.get('best_transform') or {}).get('wall_agreement_percent') for row in rows])}
-    return {'directory': str(directory), 'runs': len(runs), 'r16_ok': sum(r['ok'] is True for r in records),
-            'r16_outcome_known': sum(r['ok'] is not None for r in records),
+    return {'directory': str(directory), 'runs': len(runs), 'allwinner_r16_ok': sum(r['ok'] is True for r in records),
+            'allwinner_r16_outcome_known': sum(r['ok'] is not None for r in records),
             'stopped_runs': [{'seed':r['seed'], 'stopped_at_s':r['stopped_at_s']} for r in records if r['stopped_at_s'] is not None],
             'rms_m': stats([r['rms'] for r in records]), 'distance_m': stats([r['distance'] for r in records]),
             'bumper_presses': stats([r['presses'] for r in records]),
@@ -89,7 +89,7 @@ def main():
     print('# Ensemble validation\n')
     print('Values are min / median / max; n counts available values. Times require an exact map dump. A bumper episode involving both switches counts for each switch.\n')
     for result in results:
-        print(f"## {result['directory']}\n\nRuns: {result['runs']}; R16_OK: {result['r16_ok']} (known outcomes: {result['r16_outcome_known']}).\n")
+        print(f"## {result['directory']}\n\nRuns: {result['runs']}; R16_OK: {result['allwinner_r16_ok']} (known outcomes: {result['allwinner_r16_outcome_known']}).\n")
         print(f"Stopped runs: {len(result['stopped_runs'])}; {result['stopped_runs']}\n")
         for key, title in [('rms_m', 'Fit RMS residual (m)'), ('bumper_presses', 'Bumper episodes'), ('bumper_left', 'Left switch episodes'), ('bumper_right', 'Right switch episodes'), ('distance_m', 'Distance (m)')]:
             print(f"- {title}: {describe(result[key])}")

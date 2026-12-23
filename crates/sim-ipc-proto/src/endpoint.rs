@@ -218,7 +218,7 @@ impl Host {
         let layout = Layout::plan(opts.profile.ram_size, opts.tx_capacity, opts.rx_capacity)?;
         let pid = std::process::id();
         let session_id = random_u64(u64::from(pid)) | 1;
-        let name = format!("/s50w.{pid}.{:08x}", random_u64(session_id) as u32);
+        let name = format!("/swsw.{pid}.{:08x}", random_u64(session_id) as u32);
         let cname = CString::new(name.clone()).map_err(|e| IpcError::Io(e.to_string()))?;
         let map = Mapping::create(&cname, layout.total_size as usize)
             .map_err(|e| IpcError::Io(format!("shm_open {name}: {e}")))?;
@@ -930,7 +930,7 @@ mod tests {
 
     #[test]
     fn qmc_read_is_required_only_for_the_extended_recorder() {
-        let board = caps::R16_REQUIRED;
+        let board = caps::ALLWINNER_R16_REQUIRED;
         require_capabilities(board, board).unwrap();
         let extended = board | caps::QMC_READ;
         let why = require_capabilities(board, extended).unwrap_err().to_string();
@@ -942,7 +942,7 @@ mod tests {
     #[test]
     fn pre_gpio_compass_worker_reports_only_missing_idle_line() {
         let compass_worker = 0x1ff;
-        let paired = caps::R16_REQUIRED;
+        let paired = caps::ALLWINNER_R16_REQUIRED;
         let why = require_capabilities(compass_worker, paired).unwrap_err().to_string();
         assert!(why.contains("MCU_IDLE"), "{why}");
         assert!(!why.contains("COMPASS"), "{why}");
@@ -951,10 +951,10 @@ mod tests {
 
     /// A named segment as `Host::spawn` makes it, without a child process.
     pub(super) fn segment(tag: &str) -> (Mapping, Region, WorkerArgs) {
-        let name = format!("/s50t.{}.{tag}", std::process::id());
+        let name = format!("/swst.{}.{tag}", std::process::id());
         let cname = CString::new(name.clone()).unwrap();
         let _ = shm::unlink(&cname);
-        let mut profile = Profile::r16();
+        let mut profile = Profile::allwinner_r16();
         profile.ram_size = 1 << 20;
         let layout = Layout::plan(profile.ram_size, 64, 64).unwrap();
         let map = Mapping::create(&cname, layout.total_size as usize).unwrap();
@@ -1018,11 +1018,11 @@ mod tests {
     #[test]
     fn worker_arguments() {
         let args = WorkerArgs::parse(
-            ["--shm", "/s50w.1.2", "--unicorn-library", "x", "--session", "00ff", "--wake", "address", "--spin-us", "7"]
+            ["--shm", "/swsw.1.2", "--unicorn-library", "x", "--session", "00ff", "--wake", "address", "--spin-us", "7"]
                 .map(String::from),
         )
         .unwrap();
-        assert_eq!(args.shm, "/s50w.1.2");
+        assert_eq!(args.shm, "/swsw.1.2");
         assert_eq!(args.session, 0xff);
         assert_eq!(args.wake, WakeKind::Address);
         assert_eq!(args.spin, Duration::from_micros(7));

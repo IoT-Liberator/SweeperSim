@@ -6,7 +6,7 @@ import json
 import math
 import sys
 from pathlib import Path
-from s50map import GRID, CELL_MM, WALL, poses, pose_at, shared_map_info, scene
+from map_log import GRID, CELL_MM, WALL, poses, pose_at, shared_map_info, scene
 from truth_slice import scene_truth
 
 

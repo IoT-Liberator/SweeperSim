@@ -17,10 +17,10 @@ use std::sync::atomic::{fence, AtomicU32, AtomicU64, Ordering};
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PhysicsV1 {
-    /// Layout version 1 and sizeof(S50PhysicsV1), 232 bytes.
+    /// Layout version 1 and sizeof(SweeperSimPhysicsV1), 232 bytes.
     pub abi: u32,
     pub size: u32,
-    /// Worker identity and world reset count, as in S50TruthV1.
+    /// Worker identity and world reset count, as in SweeperSimTruthV1.
     pub run: u32,
     pub epoch: u32,
     /// From 1, continuous across resets. Time in 72 MHz MCU ticks.

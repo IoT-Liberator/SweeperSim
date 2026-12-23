@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
-    let root = std::env::temp_dir().join(format!("s50-custom-kernel-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("sweepersim-custom-kernel-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let file = root.join("custom");
     let config = Config {
@@ -64,7 +64,7 @@ fn a_device_tree_gets_the_initramfs_range_and_nothing_else_changes() {
 
 #[test]
 fn diagnostic_copy_in_the_stock_slot_is_refused() {
-    let root = std::env::temp_dir().join(format!("s50-synthetic-kernel-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("sweepersim-synthetic-kernel-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let config = Config {
         robot: Default::default(),

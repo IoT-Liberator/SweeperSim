@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Offline cross-platform check. Uses the production asset reader without loading the engine.
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 mod assets;
-use assets::{Model, BONES, FILES};
+use assets::{Model, BONES, ROBOTS};
 use glam::DVec3;
 use roxmltree::Node;
 use std::{
@@ -132,7 +132,7 @@ fn files(folder: &Path, sizes: &[(u32, u32)]) {
     }
     assert_eq!(tex, named);
 }
-fn check(folder: &Path, id: u32, name: &str, sizes: [&[(u32, u32)]; 2]) {
+fn check(folder: &Path, id: u32, name: &str, sizes: Option<[&[(u32, u32)]; 2]>) {
     let sdf = folder.join("robot.sdf");
     let bins = assets::lidar_samples(&sdf).unwrap();
     if id == 3 {
@@ -144,9 +144,11 @@ fn check(folder: &Path, id: u32, name: &str, sizes: [&[(u32, u32)]; 2]) {
     assert_eq!(assets::ray_index(Some(bins as u64), bins), None);
     assert_eq!(assets::ray_index(None, bins), None);
     let mut pivots_in_files = BTreeSet::new();
-    for (part, sizes) in ["robot", "dock"].into_iter().zip(sizes) {
+    for (i, part) in ["robot", "dock"].into_iter().enumerate() {
         let mesh = folder.join(part);
-        files(&mesh, sizes);
+        if let Some(sizes) = sizes {
+            files(&mesh, sizes[i]);
+        }
         let scene: serde_json::Value =
             serde_json::from_slice(&fs::read(mesh.join("scene.json")).unwrap()).unwrap();
         for key in scene["pivots"].as_object().unwrap().keys() {
@@ -188,7 +190,9 @@ fn check(folder: &Path, id: u32, name: &str, sizes: [&[(u32, u32)]; 2]) {
             seen.insert(image.path.clone());
         }
     }
-    assert_eq!(seen.len(), sizes.iter().map(|s| s.len()).sum::<usize>());
+    if let Some(sizes) = sizes {
+        assert_eq!(seen.len(), sizes.iter().map(|s| s.len()).sum::<usize>());
+    }
     let verts: Vec<_> = model
         .vertices
         .chunks_exact(32)
@@ -252,18 +256,21 @@ fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|| base.join("robots"));
     // Texture sizes of the robot's mesh and of the station's.
+    // Texture sizes of the robot's mesh and of the station's, for the meshes
+    // whose sizes are known here.
     type Sizes = [&'static [(u32, u32)]; 2];
-    let sizes: [Sizes; 4] = [
-        [&[(768, 768)], &[(768, 192)]],
-        [&[(936, 261), (1170, 378)], &[(768, 192)]],
-        [&[], &[]],
-        [&[(720, 240)], &[(720, 240)]],
+    let sizes: [(&str, Sizes); 3] = [
+        ("s50", [&[(768, 768)], &[(768, 192)]]),
+        ("s6-pure", [&[(936, 261), (1170, 378)], &[(768, 192)]]),
+        ("mjstg1", [&[(720, 240)], &[(720, 240)]]),
     ];
-    for (i, name) in FILES
-        .into_iter()
-        .enumerate()
-        .filter(|(_, name)| !name.is_empty())
-    {
-        check(&robots.join(name), i as u32 + 1, name, sizes[i]);
+    for robot in &ROBOTS {
+        let known = sizes.iter().find(|(dir, _)| *dir == robot.dir);
+        check(
+            &robots.join(robot.dir),
+            robot.id,
+            robot.dir,
+            known.map(|k| k.1),
+        );
     }
 }

@@ -10,7 +10,7 @@
 //! relative to the drive axle.
 //!
 //! All models in `robots/` are built in; the Roborock S50 is the
-//! default. `--robot ID|FILE` or `S50_ROBOT` (same syntax, the command line
+//! default. `--robot ID|FILE` or `SWEEPERSIM_ROBOT` (same syntax, the command line
 //! wins) selects the model for the whole process; see [`resolve_value`].
 
 use crate::sensors::lidar;
@@ -23,7 +23,16 @@ mod selection;
 mod sdf;
 pub use selection::*;
 
+#[cfg(test)]
 const BUILT_IN: &str = include_str!("../../../../robots/s50/robot.sdf");
+
+/// The number recordings, the physics history and the interfaces carry for a
+/// model: the registry's for a built-in name, else the firmware interface's
+/// table, which also holds the reserved numbers.
+pub(crate) fn model_id(name: &str) -> u32 {
+    sweepersim_robots::by_name(name).map_or_else(|| sweepersim_sil::model_id(name), |r| r.id)
+}
+
 
 
 

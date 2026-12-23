@@ -9,8 +9,8 @@ fn soft_exports_reject_invalid_buffers_before_writing() {
     let excess = crate::physics::soft::MAX_TRIANGLES as u32 + 1;
     for (out, capacity, result) in [(ptr::null_mut(), 1, -1), (misaligned, 1, -1), (aligned, excess, -2)] {
         unsafe {
-            assert_eq!(s50_native_soft_v1(0, 0, out, capacity), result);
-            assert_eq!(s50_native_soft_preview_v1(ptr::null(), out, capacity, None, ptr::null_mut()), result);
+            assert_eq!(sweepersim_native_soft_v1(0, 0, out, capacity), result);
+            assert_eq!(sweepersim_native_soft_preview_v1(ptr::null(), out, capacity, None, ptr::null_mut()), result);
         }
     }
     assert_eq!(storage, [17.; 11]);
@@ -28,7 +28,7 @@ fn soft_preview_reports_oversize_file_and_short_buffer() {
     let mut out = vec![0.; crate::physics::soft::MAX_TRIANGLES * crate::observe::soft_skin::STRIDE];
     let mut message = Vec::<u8>::new();
     let mut preview = |capacity| unsafe {
-        s50_native_soft_preview_v1(
+        sweepersim_native_soft_preview_v1(
             path.as_ptr(), out.as_mut_ptr(), capacity, Some(collect), (&mut message as *mut Vec<u8>).cast(),
         )
     };
@@ -51,9 +51,9 @@ fn robot_live_rejects_bad_buffers_without_writing() {
     let mut row = RobotLiveV1 { size: 144, sequence: 17, ..Default::default() };
     let original = row;
     unsafe {
-        assert_eq!(s50_native_robot_live_v1(ptr::null_mut()), ERROR);
-        assert_eq!(s50_native_robot_live_v1(&mut row), ERROR);
-        assert_eq!(s50_native_robot_live_v1(ptr::addr_of_mut!(row).byte_add(1)), ERROR);
+        assert_eq!(sweepersim_native_robot_live_v1(ptr::null_mut()), ERROR);
+        assert_eq!(sweepersim_native_robot_live_v1(&mut row), ERROR);
+        assert_eq!(sweepersim_native_robot_live_v1(ptr::addr_of_mut!(row).byte_add(1)), ERROR);
     }
     assert_eq!(row, original);
 }
@@ -64,18 +64,18 @@ fn physics_history_rejects_bad_buffers_and_sources() {
     let mut row = PhysicsV1::default();
     let mut dropped = 99;
     unsafe {
-        assert_eq!(s50_native_physics_v1(0, 0, 0, &mut row, 1, &mut dropped), -1);
+        assert_eq!(sweepersim_native_physics_v1(0, 0, 0, &mut row, 1, &mut dropped), -1);
         row.size = SIZE;
-        assert_eq!(s50_native_physics_v1(0, 0, 0, ptr::null_mut(), 1, &mut dropped), -1);
-        assert_eq!(s50_native_physics_v1(0, 0, 0, &mut row, 0, &mut dropped), -1);
-        assert_eq!(s50_native_physics_v1(0, 0, 0, &mut row, 1, ptr::null_mut()), -1);
-        assert_eq!(s50_native_physics_v1(2, 0, 0, &mut row, 1, &mut dropped), -1);
+        assert_eq!(sweepersim_native_physics_v1(0, 0, 0, ptr::null_mut(), 1, &mut dropped), -1);
+        assert_eq!(sweepersim_native_physics_v1(0, 0, 0, &mut row, 0, &mut dropped), -1);
+        assert_eq!(sweepersim_native_physics_v1(0, 0, 0, &mut row, 1, ptr::null_mut()), -1);
+        assert_eq!(sweepersim_native_physics_v1(2, 0, 0, &mut row, 1, &mut dropped), -1);
         assert_eq!(dropped, 99);
     }
 }
 
 fn native_args(extra: &[&str]) -> Result<(), String> {
-    let base = ["--r16-native", "--root", "r", "--firmware", "f", "--scene-command", "s", "--unicorn-library", "u", "--shim-dir", "d"];
+    let base = ["--allwinner-r16-native", "--root", "r", "--firmware", "f", "--scene-command", "s", "--unicorn-library", "u", "--shim-dir", "d"];
     config_from(base.iter().chain(extra).map(std::ffi::OsString::from)).map(drop)
 }
 
@@ -106,8 +106,8 @@ fn the_native_parser_takes_a_robot_map_period() {
     for bad in [&["--robot-map", "0"][..], &["--robot-map", "0.05"], &["--robot-map", "nan"], &["--robot-map"]] {
         assert_eq!(native_args(bad).unwrap_err(), "--robot-map SECONDS (0.1 to 3600) or off", "{bad:?}");
     }
-    assert_eq!(r16::robot_map_period("2.5"), Ok(Some(2.5)));
-    assert_eq!(r16::robot_map_period("off"), Ok(None));
+    assert_eq!(allwinner_r16::robot_map_period("2.5"), Ok(Some(2.5)));
+    assert_eq!(allwinner_r16::robot_map_period("off"), Ok(None));
 }
 
 #[test]
@@ -152,8 +152,8 @@ fn telemetry_closes_the_descriptor_before_returning_even_on_panic() {
         let ctx = std::ptr::from_ref(&session).cast_mut().cast();
         let (mut reader, writer) = UnixStream::pair().unwrap();
         unsafe {
-            assert_eq!(s50_native_record_v1(ctx, writer.as_raw_fd()), OK);
-            assert_eq!(s50_native_record_v1(ctx, writer.as_raw_fd()), BUSY);
+            assert_eq!(sweepersim_native_record_v1(ctx, writer.as_raw_fd()), OK);
+            assert_eq!(sweepersim_native_record_v1(ctx, writer.as_raw_fd()), BUSY);
         }
         drop(writer);
         let result = catch_unwind(AssertUnwindSafe(|| {
@@ -176,7 +176,7 @@ fn telemetry_closes_the_descriptor_before_returning_even_on_panic() {
 
 #[test]
 fn processor_choices_are_per_role_atomic_and_prestart_only() {
-    use super::{Processor, s50_native_processor_v1 as select};
+    use super::{Processor, sweepersim_native_processor_v1 as select};
     use crate::sil::processor_nodes::{AP, MCU};
     use std::{ffi::CString, ptr::null};
     let s = Session::default();
@@ -209,31 +209,31 @@ fn processor_choices_are_per_role_atomic_and_prestart_only() {
 
 #[test]
 fn run_options_are_atomic_owned_and_prestart_only() {
-    let ctx = s50_native_create_v1();
+    let ctx = sweepersim_native_create_v1();
     assert!(!ctx.is_null());
     unsafe {
         let session = &*ctx.cast::<Session>();
         assert_eq!(session.lock().options.power, None);
-        assert_eq!(s50_native_run_options_v1(ptr::null_mut(), 0, ptr::null()), ERROR);
+        assert_eq!(sweepersim_native_run_options_v1(ptr::null_mut(), 0, ptr::null()), ERROR);
         let mut worker = b"example/worker\0".to_vec();
-        assert_eq!(s50_native_run_options_v1(ctx, 1, worker.as_ptr().cast()), OK);
+        assert_eq!(sweepersim_native_run_options_v1(ctx, 1, worker.as_ptr().cast()), OK);
         worker.fill(0);
-        assert_eq!(s50_native_run_options_v1(ctx, 3, ptr::null()), ERROR);
-        assert_eq!(s50_native_run_options_v1(ctx, 0, c"".as_ptr()), ERROR);
-        assert_eq!(s50_native_run_options_v1(ctx, 0, c"\xff".as_ptr()), ERROR);
+        assert_eq!(sweepersim_native_run_options_v1(ctx, 3, ptr::null()), ERROR);
+        assert_eq!(sweepersim_native_run_options_v1(ctx, 0, c"".as_ptr()), ERROR);
+        assert_eq!(sweepersim_native_run_options_v1(ctx, 0, c"\xff".as_ptr()), ERROR);
         let options = session.lock().options.clone();
         assert_eq!(options.power, Some(true));
         assert_eq!(options.worker, Some(PathBuf::from("example/worker")));
-        assert_eq!(s50_native_run_options_v1(ctx, 2, ptr::null()), OK);
+        assert_eq!(sweepersim_native_run_options_v1(ctx, 2, ptr::null()), OK);
         let options = session.lock().options.clone();
         assert_eq!(options.power, None);
         assert!(options.worker.is_none());
-        assert_eq!(options.board_power(), std::env::var_os("S50_TELEMETRY_POWER").is_some_and(|v| v == "1"));
+        assert_eq!(options.board_power(), std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1"));
         session.lock().started = true;
-        assert_eq!(s50_native_run_options_v1(ctx, 0, ptr::null()), BUSY);
+        assert_eq!(sweepersim_native_run_options_v1(ctx, 0, ptr::null()), BUSY);
         session.lock().closed = true;
-        assert_eq!(s50_native_run_options_v1(ctx, 0, ptr::null()), CLOSED);
-        s50_native_free_v1(ctx);
+        assert_eq!(sweepersim_native_run_options_v1(ctx, 0, ptr::null()), CLOSED);
+        sweepersim_native_free_v1(ctx);
     }
 }
 
@@ -248,17 +248,17 @@ fn run_options_separate_simultaneous_recorders_and_worker_paths() {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         let file = std::fs::OpenOptions::new().create_new(true).write(true).open(&path).unwrap();
-        let ctx = s50_native_create_v1();
+        let ctx = sweepersim_native_create_v1();
         let worker = if extended { c"custom-worker" } else { c"other-worker" };
         unsafe {
-            assert_eq!(s50_native_run_options_v1(ctx, extended.into(), worker.as_ptr()), OK);
+            assert_eq!(sweepersim_native_run_options_v1(ctx, extended.into(), worker.as_ptr()), OK);
             #[cfg(unix)] {
                 use std::os::fd::AsRawFd;
-                assert_eq!(s50_native_record_v1(ctx, file.as_raw_fd()), OK);
+                assert_eq!(sweepersim_native_record_v1(ctx, file.as_raw_fd()), OK);
             }
             #[cfg(windows)] {
                 use std::os::windows::io::AsRawHandle;
-                assert_eq!(s50_native_record_handle_v1(ctx, file.as_raw_handle()), OK);
+                assert_eq!(sweepersim_native_record_handle_v1(ctx, file.as_raw_handle()), OK);
             }
         }
         drop(file);
@@ -277,7 +277,7 @@ fn run_options_separate_simultaneous_recorders_and_worker_paths() {
             r.power(0, [0.; 2], &crate::sensors::motor_readback::Feedback::default(), None, &bench.mcu);
             Ok(())
         }).unwrap();
-        unsafe { s50_native_free_v1(ctx) };
+        unsafe { sweepersim_native_free_v1(ctx) };
         let data = std::fs::read(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         assert_eq!(&data[..8], if extended { b"RSimTLM2" } else { b"RSimTLM1" });
@@ -295,17 +295,17 @@ fn run_options_separate_simultaneous_recorders_and_worker_paths() {
 
 #[test]
 fn rejects_invalid_abi_shapes() {
-    let ctx = s50_native_create_v1();
+    let ctx = sweepersim_native_create_v1();
     assert!(!ctx.is_null());
     unsafe {
-        assert_eq!(s50_native_send_v1(ctx, ptr::null(), 1), ERROR);
-        assert_eq!(s50_native_send_v1(ctx, b"x".as_ptr(), usize::MAX), ERROR);
-        assert_eq!(s50_native_send_v1(ctx, b"x".as_ptr(), 0), ERROR);
-        assert_eq!(s50_native_send_v1(ctx, b"\xff".as_ptr(), 1), ERROR);
-        assert_eq!(s50_native_send_v1(ctx, b"a\nb".as_ptr(), 3), ERROR);
-        assert_eq!(s50_native_send_v1(ctx, b"quit\n".as_ptr(), 5), OK);
-        s50_native_free_v1(ctx);
-        s50_native_free_v1(ptr::null_mut());
+        assert_eq!(sweepersim_native_send_v1(ctx, ptr::null(), 1), ERROR);
+        assert_eq!(sweepersim_native_send_v1(ctx, b"x".as_ptr(), usize::MAX), ERROR);
+        assert_eq!(sweepersim_native_send_v1(ctx, b"x".as_ptr(), 0), ERROR);
+        assert_eq!(sweepersim_native_send_v1(ctx, b"\xff".as_ptr(), 1), ERROR);
+        assert_eq!(sweepersim_native_send_v1(ctx, b"a\nb".as_ptr(), 3), ERROR);
+        assert_eq!(sweepersim_native_send_v1(ctx, b"quit\n".as_ptr(), 5), OK);
+        sweepersim_native_free_v1(ctx);
+        sweepersim_native_free_v1(ptr::null_mut());
     }
 }
 
@@ -411,7 +411,7 @@ fn scene_file_becomes_the_lidar_command() {
 
 #[test]
 fn a_scene_file_names_its_geometry_relative_to_itself() {
-    let dir = std::env::temp_dir().join(format!("s50 scene geometry {}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sweepersim scene geometry {}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let json = dir.join("scene.json");
     std::fs::write(&json, r#"{"width":1,"height":1,"cell":1,"grid":".","mesh":"../m\u00e9sh/room.mesh","surface":"\/abs\/s.xml"}"#).unwrap();
@@ -452,18 +452,18 @@ fn a_scene_file_names_its_geometry_relative_to_itself() {
     ] {
         std::fs::write(&json, format!(r#"{{"width":1,"height":1,"cell":1,"grid":".","mesh":"h.mesh"{member}}}"#)).unwrap();
         let mut out = Vec::new();
-        let status = unsafe { s50_native_scene_command_v1(path.as_ptr(), Some(collect), (&mut out as *mut Vec<u8>).cast()) };
+        let status = unsafe { sweepersim_native_scene_command_v1(path.as_ptr(), Some(collect), (&mut out as *mut Vec<u8>).cast()) };
         assert_eq!((status, String::from_utf8(out).unwrap()), (OK, format!("lidar 1 1 1 0 0 0 . 0 0 0 0 mesh={base}h.mesh{suffix}")));
     }
     let missing = std::ffi::CString::new(dir.join("none.json").to_str().unwrap()).unwrap();
     let mut out = Vec::new();
-    let status = unsafe { s50_native_scene_command_v1(missing.as_ptr(), Some(collect), (&mut out as *mut Vec<u8>).cast()) };
+    let status = unsafe { sweepersim_native_scene_command_v1(missing.as_ptr(), Some(collect), (&mut out as *mut Vec<u8>).cast()) };
     assert_eq!(status, ERROR);
     assert!(String::from_utf8(out).unwrap().contains("none.json"));
     let mut out = Vec::new();
-    let status = unsafe { s50_native_scene_command_v1(ptr::null(), Some(collect), (&mut out as *mut Vec<u8>).cast()) };
+    let status = unsafe { sweepersim_native_scene_command_v1(ptr::null(), Some(collect), (&mut out as *mut Vec<u8>).cast()) };
     assert_eq!((status, String::from_utf8(out).unwrap()), (ERROR, "missing scenePath".to_string()));
-    assert_eq!(unsafe { s50_native_scene_command_v1(path.as_ptr(), None, ptr::null_mut()) }, ERROR);
+    assert_eq!(unsafe { sweepersim_native_scene_command_v1(path.as_ptr(), None, ptr::null_mut()) }, ERROR);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

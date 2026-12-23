@@ -7,21 +7,21 @@
 //!
 //! ```text
 //! cargo build --release -p unicorn-worker
-//! S50_FIRMWARE=.../mcu/full.bin S50_V6_SCENE=.../scene.json \
-//! S50_UNICORN_DIR=.../.work/r16/fast S50_REF_60_LOG=.../.work/ref/main-60.log \
+//! SWEEPERSIM_FIRMWARE=.../mcu/full.bin SWEEPERSIM_V6_SCENE=.../scene.json \
+//! SWEEPERSIM_UNICORN_DIR=.../.work/allwinner-r16/fast SWEEPERSIM_REF_60_LOG=.../.work/ref/main-60.log \
 //! cargo test --release -p sim-core --test headless -- --ignored --test-threads 1
 //! ```
 //!
-//! where the boot directory is two levels above `S50_FIRMWARE`, the Unicorn
+//! where the boot directory is two levels above `SWEEPERSIM_FIRMWARE`, the Unicorn
 //! directory holds `libunicorn.2.dylib` and its shims, and the reference log
-//! is a 60 s `s50 --r16-native` run of the same images and the same scene
+//! is a 60 s `sweepersim-bench --allwinner-r16-native` run of the same images and the same scene
 //! (parallel, unpaced): a scene with a mesh gives other runs than its grid.
-//! The worker is taken from `S50_UNICORN_WORKER`, else from beside `sweepersim`
+//! The worker is taken from `SWEEPERSIM_UNICORN_WORKER`, else from beside `sweepersim`
 //! in the same target directory.
 #![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
-use s50_runtime::host::{robot_model, CreateOptions, EngineHost, HostSettings};
-use s50_runtime::session::*;
+use sweepersim_engine::host::{robot_model, CreateOptions, EngineHost, HostSettings};
+use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
@@ -34,7 +34,7 @@ use std::{
 const MS: u64 = 1_000_000;
 const S: u64 = 1_000_000_000;
 
-/// The true-state slot (`s50_runtime::truth`) belongs to the newest physics
+/// The true-state slot (`sweepersim_engine::truth`) belongs to the newest physics
 /// run of the process: a run that starts silences the one before it. So a
 /// test that follows the slot through a whole run cannot share the process
 /// with another test that starts a run, and no per-run bookkeeping can save
@@ -449,7 +449,7 @@ fn a_reader_polling_the_true_state_changes_nothing_a_session_publishes() {
             }
             let mut runs = std::collections::HashMap::<u32, Run>::new();
             while !stop.load(Ordering::Relaxed) {
-                if let Some(t) = s50_runtime::truth::latest() {
+                if let Some(t) = sweepersim_engine::truth::latest() {
                     assert_eq!((t.abi, t.size), (1, 144));
                     let key = (t.sequence, t.ticks);
                     assert!(t.pose.iter().all(|v| v.is_finite()));
@@ -528,19 +528,19 @@ fn sibling_worker_name_matches_the_platform() {
 
 fn private() -> Private {
     let var = |name: &str| PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("set {name}; see the module documentation")));
-    let firmware = var("S50_FIRMWARE");
+    let firmware = var("SWEEPERSIM_FIRMWARE");
     Private {
         root: firmware.parent().unwrap().parent().unwrap().to_path_buf(),
         firmware,
-        scene: var("S50_V6_SCENE"),
-        unicorn: var("S50_UNICORN_DIR"),
-        worker: std::env::var_os("S50_UNICORN_WORKER").map(PathBuf::from).unwrap_or_else(sibling_worker),
+        scene: var("SWEEPERSIM_V6_SCENE"),
+        unicorn: var("SWEEPERSIM_UNICORN_DIR"),
+        worker: std::env::var_os("SWEEPERSIM_UNICORN_WORKER").map(PathBuf::from).unwrap_or_else(sibling_worker),
     }
 }
 
 /// Lines a run of the same inputs must reproduce: host-time lines and the
 /// worker's IPC line removed, the banner's last field (how the AP is
-/// hosted) dropped, as `tools/check/same-r16-run.sh` does.
+/// hosted) dropped, as `tools/check/same-allwinner-r16-run.sh` does.
 fn guest_lines(text: &str) -> Vec<String> {
     text.lines()
         .filter(|l| !["CORE ", "CPU ", "SYNC ", "IPC "].iter().any(|prefix| l.starts_with(prefix)))
@@ -555,7 +555,7 @@ fn guest_lines(text: &str) -> Vec<String> {
 #[ignore = "needs the private OEM images; see the module documentation"]
 fn vendor_images_through_sweepersim_match_the_reference_run() {
     let p = private();
-    let reference = std::fs::read_to_string(std::env::var_os("S50_REF_60_LOG").expect("set S50_REF_60_LOG")).unwrap();
+    let reference = std::fs::read_to_string(std::env::var_os("SWEEPERSIM_REF_60_LOG").expect("set SWEEPERSIM_REF_60_LOG")).unwrap();
     let (events, text) = (scratch("vendor.ndjson"), scratch("vendor.log"));
     let unicorn = p.unicorn.join(if cfg!(windows) { "unicorn.dll" } else { "libunicorn.2.dylib" });
     let args = [
@@ -575,7 +575,7 @@ fn vendor_images_through_sweepersim_match_the_reference_run() {
 fn a_native_session_beside_an_emulated_one_matches_its_solo_run() {
     let _runs = runs_shared();
     let p = private();
-    let reference = std::fs::read_to_string(std::env::var_os("S50_REF_60_LOG").expect("set S50_REF_60_LOG")).unwrap();
+    let reference = std::fs::read_to_string(std::env::var_os("SWEEPERSIM_REF_60_LOG").expect("set SWEEPERSIM_REF_60_LOG")).unwrap();
     let host = Arc::new(EngineHost::new(HostSettings {
         unicorn_library: Some(p.unicorn.join(if cfg!(windows) { "unicorn.dll" } else { "libunicorn.2.dylib" })),
         shim_dir: Some(p.unicorn.clone()),
@@ -614,9 +614,9 @@ fn a_native_session_beside_an_emulated_one_matches_its_solo_run() {
 fn two_emulated_sessions_at_once_each_match_their_solo_run() {
     let _runs = runs_shared();
     // Both boards would write the same map file names into one directory.
-    assert!(std::env::var_os("S50_MAP_DUMP").is_none(), "unset S50_MAP_DUMP for this test");
+    assert!(std::env::var_os("SWEEPERSIM_MAP_DUMP").is_none(), "unset SWEEPERSIM_MAP_DUMP for this test");
     let p = private();
-    let reference = std::fs::read_to_string(std::env::var_os("S50_REF_60_LOG").expect("set S50_REF_60_LOG")).unwrap();
+    let reference = std::fs::read_to_string(std::env::var_os("SWEEPERSIM_REF_60_LOG").expect("set SWEEPERSIM_REF_60_LOG")).unwrap();
     let host = Arc::new(EngineHost::new(HostSettings {
         unicorn_library: Some(p.unicorn.join(if cfg!(windows) { "unicorn.dll" } else { "libunicorn.2.dylib" })),
         shim_dir: Some(p.unicorn.clone()),

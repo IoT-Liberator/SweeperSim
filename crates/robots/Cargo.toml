@@ -1,0 +1,12 @@
+[package]
+name = "sweepersim-robots"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The list of built-in robots, generated from robots/registry.tsv"
+
+[lib]
+doctest = false
+
+[dependencies]

@@ -4,9 +4,9 @@
 //! the guest's counter as the only clock.
 
 use crate::devices::Pl011;
+use allwinner_r16::Gic;
 use cpu_backend::vcpu::{Access, Exit, Kick, Reg, Vcpu};
 use cpu_backend::{Bus, CpuBackend, Limit};
-use r16_soc::Gic;
 use sim_ipc_proto::shm::Mapping;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Arc;
@@ -126,18 +126,26 @@ impl<V: Vcpu> Machine<V> {
     /// Copy into guest physical memory.
     pub fn load(&mut self, address: u64, bytes: &[u8]) -> Result<(), String> {
         let ram = self.ram();
-        let at = address.checked_sub(RAM_BASE).and_then(|a| usize::try_from(a).ok());
+        let at = address
+            .checked_sub(RAM_BASE)
+            .and_then(|a| usize::try_from(a).ok());
         match at.and_then(|at| ram.get_mut(at..at.checked_add(bytes.len())?)) {
             Some(room) => {
                 room.copy_from_slice(bytes);
                 Ok(())
             }
-            None => Err(format!("{} bytes at {address:#x} do not fit in RAM", bytes.len())),
+            None => Err(format!(
+                "{} bytes at {address:#x} do not fit in RAM",
+                bytes.len()
+            )),
         }
     }
 
     pub fn stopper(&self) -> Stopper {
-        Stopper { flag: self.stop.clone(), kick: self.cpu.kicker() }
+        Stopper {
+            flag: self.stop.clone(),
+            kick: self.cpu.kicker(),
+        }
     }
 
     pub fn now(&self) -> u64 {
@@ -152,7 +160,8 @@ impl<V: Vcpu> Machine<V> {
     /// whether the controller has something for the CPU.
     fn lines(&mut self) -> Result<(Option<u64>, bool), String> {
         let timer = self.cpu.timer()?;
-        self.gic.line(TIMER_IRQ, timer.is_some_and(|at| self.cpu.counter() >= at));
+        self.gic
+            .line(TIMER_IRQ, timer.is_some_and(|at| self.cpu.counter() >= at));
         let extra = self.extra.as_ref().is_some_and(|bus| bus.irq());
         self.gic.line(UART_IRQ, self.uart.irq() || extra);
         Ok((timer, self.gic.best() != SPURIOUS))
@@ -179,7 +188,8 @@ impl<V: Vcpu> Machine<V> {
             }
         } else {
             let pc = self.cpu.reg(Reg::Pc)?;
-            let unmapped = || format!("unmapped access at {address:#x}, size {size}, next pc {pc:#x}");
+            let unmapped =
+                || format!("unmapped access at {address:#x}, size {size}, next pc {pc:#x}");
             let bus = self.extra.as_mut().ok_or_else(unmapped)?;
             match access {
                 Access::Read => bus.read(address, size, now).ok_or_else(unmapped)?,
@@ -221,7 +231,11 @@ impl<V: Vcpu> Machine<V> {
             let (timer, pending) = self.lines()?;
             let now = self.cpu.counter();
             if now >= deadline {
-                return Ok(if self.halted && !pending { Stop::Idle } else { Stop::Deadline });
+                return Ok(if self.halted && !pending {
+                    Stop::Idle
+                } else {
+                    Stop::Deadline
+                });
             }
             if self.halted && !pending {
                 // Nothing to run: jump to whatever can happen next. An input
@@ -237,7 +251,11 @@ impl<V: Vcpu> Machine<V> {
             self.halted = false;
             self.cpu.set_irq(pending)?;
             match self.cpu.run(deadline)? {
-                Exit::Mmio { address, size, access } => {
+                Exit::Mmio {
+                    address,
+                    size,
+                    access,
+                } => {
                     self.stats.mmio += 1;
                     self.device(address, size, access)?;
                 }
@@ -286,7 +304,9 @@ impl<V: Vcpu> CpuBackend for Machine<V> {
     fn run(&mut self, limit: Limit) -> Result<(), String> {
         match limit {
             Limit::Deadline(at) => self.run_until(at).map(drop),
-            Limit::CodeBytes(_) => Err("a virtualised CPU counts no code: give it a deadline".into()),
+            Limit::CodeBytes(_) => {
+                Err("a virtualised CPU counts no code: give it a deadline".into())
+            }
         }
     }
 

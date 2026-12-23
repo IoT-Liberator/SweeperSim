@@ -122,10 +122,11 @@ fn counts_non_monotonic_and_missing_source_ticks() {
 }
 
 #[test]
-#[ignore = "requires external S50_TIMING_ROOT with pilot and validation captures"]
+#[ignore = "requires external SWEEPERSIM_TIMING_ROOT with pilot and validation captures"]
 fn private_rx_replay() {
-    let root =
-        std::path::PathBuf::from(std::env::var_os("S50_TIMING_ROOT").expect("S50_TIMING_ROOT"));
+    let root = std::path::PathBuf::from(
+        std::env::var_os("SWEEPERSIM_TIMING_ROOT").expect("SWEEPERSIM_TIMING_ROOT"),
+    );
     for (run, normal_frames, special_frames, tlv7_reports) in [
         ("pilot", 90_128, 297_259, 49_000),
         ("validation", 59_306, 188_775, 34_317),

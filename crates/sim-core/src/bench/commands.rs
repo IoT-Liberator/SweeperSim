@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the `s50` program calls: its bench probe and the other modes it
+//! What the `sweepersim-bench` program calls: its bench probe and the other modes it
 //! dispatches to.
 
 pub use super::Options;
@@ -28,19 +28,19 @@ pub fn probe(opts: &Options) -> Result<(), String> {
     Ok(())
 }
 
-/// `s50 --r16-native`.
+/// `sweepersim-bench --allwinner-r16-native`.
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-pub fn r16_native() -> Result<(), String> {
+pub fn allwinner_r16_native() -> Result<(), String> {
     crate::abi::native::cli()
 }
 
-/// `s50 --replay-duty`: false when the replay differs from the trace.
+/// `sweepersim-bench --replay-duty`: false when the replay differs from the trace.
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub fn duty_replay() -> Result<bool, String> {
     crate::physics::duty_replay::cli()
 }
 
-/// `s50 --sil`.
+/// `sweepersim-bench --sil`.
 pub fn sil() -> Result<(), String> {
     crate::sil::run()
 }

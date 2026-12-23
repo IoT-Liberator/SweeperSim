@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The simulation engine: the MCU bench, the R16 board, software in the loop,
-//! physics and the C interface of the desktop apps. The programs `s50`,
+//! physics and the C interface of the desktop apps. The programs `sweepersim-bench`,
 //! `sweepersim` and `slam-replay` are thin callers of this library.
 
 // The desktop apps' C interface.
@@ -15,7 +15,7 @@ mod observe;
 mod physics;
 // The emulated R16 board.
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-mod r16;
+mod allwinner_r16;
 mod robot;
 mod scene;
 mod sensors;

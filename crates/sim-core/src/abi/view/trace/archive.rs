@@ -74,7 +74,7 @@ fn open(recordings: &Path, stem: &str, telemetry: bool) -> io::Result<Archive> {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_archive_open_v1(
+pub unsafe extern "C" fn sweepersim_native_view_archive_open_v1(
     recordings: *const c_char,
     stem: *const c_char,
     telemetry: u32,
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn s50_native_view_archive_open_v1(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_archive_handle_v1(archive: *const Archive) -> isize {
+pub unsafe extern "C" fn sweepersim_native_view_archive_handle_v1(archive: *const Archive) -> isize {
     let Some(file) = archive.as_ref().and_then(|a| a.tlm.as_ref()) else {
         return -1;
     };
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn s50_native_view_archive_handle_v1(archive: *const Archi
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_archive_write_v1(
+pub unsafe extern "C" fn sweepersim_native_view_archive_write_v1(
     archive: *mut Archive,
     data: *const u8,
     bytes: u32,
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn s50_native_view_archive_write_v1(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_archive_close_v1(
+pub unsafe extern "C" fn sweepersim_native_view_archive_close_v1(
     archive: *mut Archive,
     discard: u32,
 ) -> i32 {

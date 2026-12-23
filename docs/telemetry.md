@@ -10,7 +10,7 @@ On Windows,
 select a new `.tlm` destination in Settings before the run. Keep captures and
 their exports private. There is no automatic deletion. The bench keeps its
 own recording path. A desktop paired with a runtime predating
-`s50_native_record_v1` can still save text alone.
+`sweepersim_native_record_v1` can still save text alone.
 
 The simulation produces the records. Window layout, redraw rate and the
 optional MCU bus analyzer do not select samples. The existing rolling
@@ -53,7 +53,7 @@ The v1 file carries no pack voltage, motor current or magnetometer field.
 ## Optional board power and compass recording
 
 The default remains `RSimTLM1`. For an upcoming OEM board run, launch
-the app with `S50_TELEMETRY_POWER=1` in its environment. This opts new
+the app with `SWEEPERSIM_TELEMETRY_POWER=1` in its environment. This opts new
 board recordings into `RSimTLM2`. It keeps the same session ABI, index
 and original record types. Use the updated tools to read extended files.
 The plugin backend continues to emit v1. Older TLM2 power captures
@@ -63,16 +63,16 @@ On macOS, launch from the project root using the executable inside the
 built app. Start the next run from that instance.
 
 ```sh
-S50_TELEMETRY_POWER=1 dist/SweeperSim.app/Contents/MacOS/SweeperSim
+SWEEPERSIM_TELEMETRY_POWER=1 dist/SweeperSim.app/Contents/MacOS/SweeperSim
 ```
 
 In PowerShell, start the built Windows app and use **Settings → Record
 telemetry to a new file**. The process inherits the variable at launch.
 
 ```powershell
-$env:S50_TELEMETRY_POWER = '1'
+$env:SWEEPERSIM_TELEMETRY_POWER = '1'
 Start-Process '.\target\windows\SweeperSim.exe'
-Remove-Item Env:S50_TELEMETRY_POWER
+Remove-Item Env:SWEEPERSIM_TELEMETRY_POWER
 ```
 
 Choose **Wheel power**, **Brushes and fan**, **Battery** or **Dock supply**
@@ -109,7 +109,7 @@ CSV and gaps on charts. A valid zero remains visible. In particular,
 the pilot may be present while PE3 is low. PE3 can then be high before
 the gate allows current to flow.
 
-### R16 compass reads
+### Allwinner R16 compass reads
 
 The same TLM2 option requests QMC recording on the R16 backend. Use the
 matching worker with the `QMC_READ` capability. Each complete guest read

@@ -37,7 +37,10 @@ pub fn load<V: Vcpu>(
     let initrd_at = dtb + (2 << 20);
     let end = initrd_at + initrd.map_or(0, |i| i.len() as u64);
     if end > RAM_BASE + ram_size {
-        return Err(format!("kernel and RAM disk need {} MiB of RAM", (end - RAM_BASE) >> 20));
+        return Err(format!(
+            "kernel and RAM disk need {} MiB of RAM",
+            (end - RAM_BASE) >> 20
+        ));
     }
     let tree = fdt::build(ram_size, bootargs, initrd.map(|_| (initrd_at, end)));
     machine.load(entry, image)?;
@@ -61,7 +64,11 @@ pub fn start<V: Vcpu>(machine: &mut Machine<V>, entry: u64, x0: u64) -> Result<(
 
 /// The same for a 32-bit ARM kernel on an AArch32 vCPU (KVM only): R0 = 0,
 /// R1 = no machine number, R2 = the device tree, SVC mode, interrupts masked.
-pub fn start_aarch32<V: Vcpu>(machine: &mut Machine<V>, entry: u64, dtb: u64) -> Result<(), String> {
+pub fn start_aarch32<V: Vcpu>(
+    machine: &mut Machine<V>,
+    entry: u64,
+    dtb: u64,
+) -> Result<(), String> {
     machine.cpu.set_reg(Reg::X(0), 0)?;
     machine.cpu.set_reg(Reg::X(1), 0xffff_ffff)?;
     machine.cpu.set_reg(Reg::X(2), dtb)?;
@@ -76,7 +83,19 @@ pub fn initramfs(init: &[u8]) -> Vec<u8> {
     let mut member = |name: &str, mode: u32, major: u32, minor: u32, content: &[u8]| {
         inode += 1;
         let fields = [
-            inode, mode, 0, 0, 1, 0, content.len() as u32, 0, 0, major, minor, name.len() as u32 + 1, 0,
+            inode,
+            mode,
+            0,
+            0,
+            1,
+            0,
+            content.len() as u32,
+            0,
+            0,
+            major,
+            minor,
+            name.len() as u32 + 1,
+            0,
         ];
         out.extend_from_slice(b"070701");
         for field in fields {

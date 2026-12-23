@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exercise the C interface with synthetic rows, without a board worker.
-use s50_runtime::robot_live::{RobotLiveV1, SIZE};
+use sweepersim_engine::robot_live::{RobotLiveV1, SIZE};
 use std::ffi::c_void;
 use std::mem::size_of;
 
@@ -29,12 +29,12 @@ struct Signals {
 }
 
 unsafe extern "C" {
-    fn s50_native_view_signals_v1(row: *const RobotLiveV1, out: *mut Signals) -> i32;
-    fn s50_native_view_create_v1() -> *mut c_void;
-    fn s50_native_view_reset_v1(v: *mut c_void) -> i32;
-    fn s50_native_view_free_v1(v: *mut c_void);
-    fn s50_native_view_cleaning_v1(v: *mut c_void, active: u32) -> i32;
-    fn s50_native_view_clean_command_v1(v: *mut c_void, key: u32) -> i32;
+    fn sweepersim_native_view_signals_v1(row: *const RobotLiveV1, out: *mut Signals) -> i32;
+    fn sweepersim_native_view_create_v1() -> *mut c_void;
+    fn sweepersim_native_view_reset_v1(v: *mut c_void) -> i32;
+    fn sweepersim_native_view_free_v1(v: *mut c_void);
+    fn sweepersim_native_view_cleaning_v1(v: *mut c_void, active: u32) -> i32;
+    fn sweepersim_native_view_clean_command_v1(v: *mut c_void, key: u32) -> i32;
 }
 
 fn signals(row: &RobotLiveV1) -> Signals {
@@ -42,7 +42,7 @@ fn signals(row: &RobotLiveV1) -> Signals {
         size: size_of::<Signals>() as u32,
         ..Default::default()
     };
-    assert_eq!(unsafe { s50_native_view_signals_v1(row, &mut out) }, 0);
+    assert_eq!(unsafe { sweepersim_native_view_signals_v1(row, &mut out) }, 0);
     assert_eq!(out.abi, 1);
     out
 }
@@ -107,37 +107,37 @@ fn signals_require_complete_structures_and_support_negative_axes() {
     assert_eq!(signals(&row).cliff, [2, 0, 0, 0]);
     let saved = out;
     row.abi = 2;
-    assert_eq!(unsafe { s50_native_view_signals_v1(&row, &mut out) }, -1);
+    assert_eq!(unsafe { sweepersim_native_view_signals_v1(&row, &mut out) }, -1);
     assert_eq!(out, saved);
     row.abi = 1;
     row.size -= 1;
-    assert_eq!(unsafe { s50_native_view_signals_v1(&row, &mut out) }, -1);
+    assert_eq!(unsafe { sweepersim_native_view_signals_v1(&row, &mut out) }, -1);
     assert_eq!(out, saved);
     row.size = SIZE;
     out.size -= 1;
     let short = out;
-    assert_eq!(unsafe { s50_native_view_signals_v1(&row, &mut out) }, -1);
+    assert_eq!(unsafe { sweepersim_native_view_signals_v1(&row, &mut out) }, -1);
     assert_eq!(out, short);
 }
 
 #[test]
 fn commands_are_per_view_readable_resettable_and_share_the_previous_api() {
     unsafe {
-        let a = s50_native_view_create_v1();
-        let b = s50_native_view_create_v1();
-        let apply = |key| s50_native_view_clean_command_v1(a, key);
+        let a = sweepersim_native_view_create_v1();
+        let b = sweepersim_native_view_create_v1();
+        let apply = |key| sweepersim_native_view_clean_command_v1(a, key);
         assert_eq!(
             [0, 1, 0, 1, 3, 2, 4, 0].map(apply),
             [0, 1, 1, 0, 1, 0, 1, 1]
         );
-        assert_eq!(s50_native_view_clean_command_v1(b, 0), 0);
+        assert_eq!(sweepersim_native_view_clean_command_v1(b, 0), 0);
         assert_eq!(apply(5), -1);
         assert_eq!(apply(0), 1);
-        assert_eq!(s50_native_view_reset_v1(a), 0);
+        assert_eq!(sweepersim_native_view_reset_v1(a), 0);
         assert_eq!(apply(0), 0);
-        assert_eq!(s50_native_view_cleaning_v1(a, 1), 0);
+        assert_eq!(sweepersim_native_view_cleaning_v1(a, 1), 0);
         assert_eq!(apply(0), 1);
-        s50_native_view_free_v1(a);
-        s50_native_view_free_v1(b);
+        sweepersim_native_view_free_v1(a);
+        sweepersim_native_view_free_v1(b);
     }
 }

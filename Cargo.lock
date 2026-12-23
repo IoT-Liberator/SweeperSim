@@ -18,6 +18,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "allwinner-r16"
+version = "0.1.0"
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -416,10 +420,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "r16-soc"
-version = "0.1.0"
-
-[[package]]
 name = "rapier3d-f64"
 version = "0.36.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -552,15 +552,16 @@ dependencies = [
 name = "sim-core"
 version = "0.1.0"
 dependencies = [
+ "allwinner-r16",
  "cortexsim-core",
  "libloading",
  "native-firmware-example",
- "r16-soc",
  "rapier3d-f64",
  "roxmltree",
  "s50-protocol",
  "serde_json",
  "sim-ipc-proto",
+ "sweepersim-robots",
  "sweepersim-sil",
  "windows-sys",
 ]
@@ -644,6 +645,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sweepersim-robots"
+version = "0.1.0"
+
+[[package]]
 name = "sweepersim-sil"
 version = "0.1.0"
 
@@ -725,9 +730,9 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 name = "unicorn-worker"
 version = "0.1.0"
 dependencies = [
+ "allwinner-r16",
  "cpu-backend",
  "libloading",
- "r16-soc",
  "sim-ipc-proto",
  "windows-sys",
 ]
@@ -743,8 +748,8 @@ dependencies = [
 name = "virt-worker"
 version = "0.1.0"
 dependencies = [
+ "allwinner-r16",
  "cpu-backend",
- "r16-soc",
  "sim-ipc-proto",
 ]
 

@@ -29,10 +29,23 @@ struct Run {
 impl Run {
     fn boot() -> Self {
         let init = file("VIRT_LINUX_INIT");
-        let mut machine = Machine::new(Native::new().expect("a VM (run through sign-run.sh)"), 256 << 20).unwrap();
-        linux::load(&mut machine, &file("VIRT_LINUX_IMAGE"), Some(&linux::initramfs(&init)), "console=ttyAMA0 rdinit=/init")
-            .unwrap();
-        Self { machine, console: String::new(), began: Instant::now() }
+        let mut machine = Machine::new(
+            Native::new().expect("a VM (run through sign-run.sh)"),
+            256 << 20,
+        )
+        .unwrap();
+        linux::load(
+            &mut machine,
+            &file("VIRT_LINUX_IMAGE"),
+            Some(&linux::initramfs(&init)),
+            "console=ttyAMA0 rdinit=/init",
+        )
+        .unwrap();
+        Self {
+            machine,
+            console: String::new(),
+            began: Instant::now(),
+        }
     }
 
     fn seconds(&self) -> f64 {
@@ -40,7 +53,10 @@ impl Run {
     }
 
     fn slice(&mut self) -> Stop {
-        let stop = self.machine.run_for(self.machine.hz() / 100).unwrap_or_else(|e| panic!("{e}\n{}", self.console));
+        let stop = self
+            .machine
+            .run_for(self.machine.hz() / 100)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.console));
         let bytes: Vec<u8> = self.machine.uart.tx.drain(..).map(|(_, b)| b).collect();
         self.console.push_str(&String::from_utf8_lossy(&bytes));
         stop
@@ -57,7 +73,9 @@ impl Run {
             }
             let stop = self.slice();
             assert!(
-                matches!(stop, Stop::Deadline | Stop::Idle) && self.seconds() < 120.0 && self.began.elapsed().as_secs() < 600,
+                matches!(stop, Stop::Deadline | Stop::Idle)
+                    && self.seconds() < 120.0
+                    && self.began.elapsed().as_secs() < 600,
                 "no {text:?} ({stop:?}, guest {:.1} s):\n{}",
                 self.seconds(),
                 self.console
@@ -77,7 +95,11 @@ impl Run {
 fn linux_boots_answers_sleeps_in_guest_time_and_powers_off() {
     let mut run = Run::boot();
     let ready = run.until(0, "init: ready, ");
-    println!("ready: {ready}; guest {:.3} s, host {:.3} s", run.seconds(), run.began.elapsed().as_secs_f64());
+    println!(
+        "ready: {ready}; guest {:.3} s, host {:.3} s",
+        run.seconds(),
+        run.began.elapsed().as_secs_f64()
+    );
 
     let parse = |text: &str| text.parse::<f64>().unwrap_or_else(|_| panic!("{text:?}"));
     let before = parse(&run.command("uptime", "init: uptime "));

@@ -51,7 +51,11 @@ impl Shared {
             let now = self.now();
             if at > now.saturating_add(SPIN_NS) {
                 let sleep = Duration::from_nanos((at - now - SPIN_NS).min(1_000_000_000));
-                held = self.wake.wait_timeout(held, sleep).unwrap_or_else(|e| e.into_inner()).0;
+                held = self
+                    .wake
+                    .wait_timeout(held, sleep)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
                 continue;
             }
             while self.now() < at && self.at.load(SeqCst) == at {
@@ -100,7 +104,10 @@ impl Watchdog {
             .name("vcpu-deadline".into())
             .spawn(move || served.serve())
             .map_err(|e| format!("start the deadline thread: {e}"))?;
-        Ok(Self { shared, thread: Some(thread) })
+        Ok(Self {
+            shared,
+            thread: Some(thread),
+        })
     }
 
     /// Fire `ns` from now, replacing any earlier arrangement.

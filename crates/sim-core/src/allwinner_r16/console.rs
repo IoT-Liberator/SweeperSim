@@ -111,10 +111,10 @@ pub(super) fn python_bool(value: bool) -> &'static str {
     }
 }
 
-/// `S50_MAP_DUMP=DIR` writes the application's shared maps to DIR every
-/// `S50_MAP_EVERY` (default 30) virtual seconds. For checking the map
+/// `SWEEPERSIM_MAP_DUMP=DIR` writes the application's shared maps to DIR every
+/// `SWEEPERSIM_MAP_EVERY` (default 30) virtual seconds. For checking the map
 /// channel; the run itself does not depend on it.
-/// `S50_KLOG_GREP=TEXT` prints, once the AP clock reaches `S50_KLOG_AT`
+/// `SWEEPERSIM_KLOG_GREP=TEXT` prints, once the AP clock reaches `SWEEPERSIM_KLOG_AT`
 /// seconds (default 2), every line of guest RAM that contains TEXT as a
 /// `KLOG` line: a way to read kernel messages the console's log level hides,
 /// such as the delay-loop calibration, from the kernel's log buffer. Format
@@ -127,8 +127,8 @@ pub(super) struct KlogGrep {
 
 impl KlogGrep {
     pub(super) fn from_env() -> Option<Self> {
-        let pattern = std::env::var("S50_KLOG_GREP").ok().filter(|p| !p.is_empty())?.into_bytes();
-        let seconds = std::env::var("S50_KLOG_AT").ok().and_then(|s| s.parse::<f64>().ok()).unwrap_or(2.0);
+        let pattern = std::env::var("SWEEPERSIM_KLOG_GREP").ok().filter(|p| !p.is_empty())?.into_bytes();
+        let seconds = std::env::var("SWEEPERSIM_KLOG_AT").ok().and_then(|s| s.parse::<f64>().ok()).unwrap_or(2.0);
         Some(Self { pattern, at: (seconds.max(0.0) * HZ as f64) as u64 })
     }
 

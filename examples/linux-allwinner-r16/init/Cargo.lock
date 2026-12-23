@@ -17,6 +17,9 @@ dependencies = [
 [[package]]
 name = "sweepersim-fw-kernel"
 version = "0.1.0"
+dependencies = [
+ "sweepersim-sil",
+]
 
 [[package]]
 name = "sweepersim-linux-init"
@@ -25,3 +28,7 @@ dependencies = [
  "s50-protocol",
  "sweepersim-fw-ap",
 ]
+
+[[package]]
+name = "sweepersim-sil"
+version = "0.1.0"

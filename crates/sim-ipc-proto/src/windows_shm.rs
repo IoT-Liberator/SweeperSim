@@ -93,7 +93,7 @@ pub fn unlink(_: &CStr) -> io::Result<()> { Ok(()) }
 
 #[test]
 fn section_lives_until_last_view_closes() {
-    let name = std::ffi::CString::new(format!("/s50-test.{}", std::process::id())).unwrap();
+    let name = std::ffi::CString::new(format!("/sws-test.{}", std::process::id())).unwrap();
     let a = Mapping::create(&name, 8192).unwrap();
     assert!(Mapping::create(&name, 4096).is_err());
     let b = Mapping::open(&name).unwrap();

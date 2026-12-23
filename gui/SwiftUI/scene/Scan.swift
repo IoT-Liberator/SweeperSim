@@ -84,7 +84,7 @@ struct FloorPlan: Sendable {
   /// Members the app does not use (`surface`, `origin`, …) are left to the
   /// engine.
   static func read(
-    from url: URL, runtime: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Frameworks/libs50_runtime.dylib")
+    from url: URL, runtime: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Frameworks/libsweepersim_engine.dylib")
   ) throws -> Self {
     let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
     guard file.width > 0, file.height > 0, file.width * file.height == file.grid.utf8.count, file.cell > 0
@@ -157,7 +157,7 @@ struct FloorPlan: Sendable {
 /// at build time: `V6SceneReference` (the default) and the optional
 /// `SceneReferences` list. Added at run time with Open Scene…, remembered
 /// between launches in the app's defaults, as is the choice. A copy of the
-/// app run outside a bundle (the command-line checks) takes `S50_V6_SCENE`
+/// app run outside a bundle (the command-line checks) takes `SWEEPERSIM_V6_SCENE`
 /// as its default scene.
 @MainActor final class SceneLibrary: ObservableObject {
   struct Entry: Identifiable, Hashable {
@@ -202,7 +202,7 @@ struct FloorPlan: Sendable {
     if let path = bundle.object(forInfoDictionaryKey: "V6SceneReference") as? String, !path.isEmpty {
       add(path)
     } else {
-      add(environment["S50_V6_SCENE"])
+      add(environment["SWEEPERSIM_V6_SCENE"])
       add(bundle.url(forResource: "house", withExtension: "json", subdirectory: "scenes/default")?.path)
     }
     for path in bundle.object(forInfoDictionaryKey: "SceneReferences") as? [String] ?? [] { add(path) }

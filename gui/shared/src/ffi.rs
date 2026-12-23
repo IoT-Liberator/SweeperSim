@@ -169,7 +169,7 @@ pub struct Map {
     pub peak: f64,
 }
 
-/// `S50ViewRoomsV1` (view.h).
+/// `SweeperSimViewRoomsV1` (view.h).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct Rooms {
@@ -184,7 +184,7 @@ pub struct Rooms {
     pub revision: u64,
 }
 
-/// `S50ViewRoomLabelV1` (view.h).
+/// `SweeperSimViewRoomLabelV1` (view.h).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug, PartialEq)]
 pub struct RoomLabel {
@@ -232,26 +232,26 @@ pub struct Scan {
     pub scanner: f64,
 }
 type Output = unsafe extern "C" fn(usize, *const u8, usize);
-#[cfg_attr(unix, link(name = "s50_runtime"))]
-#[cfg_attr(windows, link(name = "s50_runtime.dll"))]
+#[cfg_attr(unix, link(name = "sweepersim_engine"))]
+#[cfg_attr(windows, link(name = "sweepersim_engine.dll"))]
 unsafe extern "C" {
-    #[link_name = "s50_native_create_v1"]
+    #[link_name = "sweepersim_native_create_v1"]
     pub(crate) fn create() -> usize;
-    #[link_name = "s50_native_free_v1"]
+    #[link_name = "sweepersim_native_free_v1"]
     pub(crate) fn free(arg0: usize) -> ();
-    #[link_name = "s50_native_run_options_v1"]
+    #[link_name = "sweepersim_native_run_options_v1"]
     pub(crate) fn run_options(ctx: usize, power: u32, worker: *const std::ffi::c_char) -> i32;
-    #[link_name = "s50_native_record_v1"]
+    #[link_name = "sweepersim_native_record_v1"]
     pub(crate) fn record(arg0: usize, arg1: i32) -> i32;
-    #[link_name = "s50_native_record_handle_v1"]
+    #[link_name = "sweepersim_native_record_handle_v1"]
     pub(crate) fn record_handle(arg0: usize, arg1: usize) -> i32;
-    #[link_name = "s50_native_send_v1"]
+    #[link_name = "sweepersim_native_send_v1"]
     pub(crate) fn send(arg0: usize, arg1: *const u8, arg2: usize) -> i32;
-    #[link_name = "s50_native_scene_command_v1"]
+    #[link_name = "sweepersim_native_scene_command_v1"]
     pub(crate) fn scene_command(arg0: *const i8, arg1: Output, arg2: usize) -> i32;
-    #[link_name = "s50_native_board_map_saving_v1"]
+    #[link_name = "sweepersim_native_board_map_saving_v1"]
     pub(crate) fn board_map_saving(ctx: usize, on: u32) -> i32;
-    #[link_name = "s50_native_view_map_rooms_v1"]
+    #[link_name = "sweepersim_native_view_map_rooms_v1"]
     pub(crate) fn view_map_rooms(
         view: usize,
         info: *mut Rooms,
@@ -260,7 +260,7 @@ unsafe extern "C" {
         labels: *mut RoomLabel,
         label_capacity: u32,
     ) -> i32;
-    #[link_name = "s50_native_run_oem_v1"]
+    #[link_name = "sweepersim_native_run_oem_v1"]
     pub(crate) fn run_oem(
         arg0: usize,
         arg1: *const i8,
@@ -274,9 +274,9 @@ unsafe extern "C" {
         arg9: Output,
         arg10: usize,
     ) -> i32;
-    #[link_name = "s50_native_sil_robot_v1"]
+    #[link_name = "sweepersim_native_sil_robot_v1"]
     pub(crate) fn sil_robot(ctx: usize, robot: *const i8) -> i32;
-    #[link_name = "s50_native_run_sil_v1"]
+    #[link_name = "sweepersim_native_run_sil_v1"]
     pub(crate) fn run_sil(
         arg0: usize,
         arg1: *const i8,
@@ -286,7 +286,7 @@ unsafe extern "C" {
         arg5: Output,
         arg6: usize,
     ) -> i32;
-    #[link_name = "s50_native_run_bench_v1"]
+    #[link_name = "sweepersim_native_run_bench_v1"]
     pub(crate) fn run_bench(
         arg0: usize,
         arg1: *const u8,
@@ -295,11 +295,11 @@ unsafe extern "C" {
         arg4: Output,
         arg5: usize,
     ) -> i32;
-    #[link_name = "s50_native_robot_live_v1"]
+    #[link_name = "sweepersim_native_robot_live_v1"]
     pub(crate) fn robot_live(arg0: *mut Live) -> i32;
-    #[link_name = "s50_native_truth_v1"]
+    #[link_name = "sweepersim_native_truth_v1"]
     pub(crate) fn truth(arg0: *mut Truth) -> i32;
-    #[link_name = "s50_native_physics_v1"]
+    #[link_name = "sweepersim_native_physics_v1"]
     pub(crate) fn physics(
         arg0: u32,
         arg1: u32,
@@ -308,23 +308,23 @@ unsafe extern "C" {
         arg4: u32,
         arg5: *mut u64,
     ) -> i32;
-    #[link_name = "s50_native_soft_v1"]
+    #[link_name = "sweepersim_native_soft_v1"]
     pub(crate) fn soft(arg0: u32, arg1: u32, arg2: *mut f32, arg3: u32) -> i32;
-    #[link_name = "s50_native_view_create_v1"]
+    #[link_name = "sweepersim_native_view_create_v1"]
     pub(crate) fn view_create() -> usize;
-    #[link_name = "s50_native_view_free_v1"]
+    #[link_name = "sweepersim_native_view_free_v1"]
     pub(crate) fn view_free(arg0: usize) -> ();
-    #[link_name = "s50_native_view_push_v1"]
+    #[link_name = "sweepersim_native_view_push_v1"]
     pub(crate) fn view_push(arg0: usize, arg1: *const Physics, arg2: u32, arg3: u64) -> i32;
-    #[link_name = "s50_native_view_stats_v1"]
+    #[link_name = "sweepersim_native_view_stats_v1"]
     pub(crate) fn view_stats(arg0: usize, arg1: *mut Stats) -> i32;
-    #[link_name = "s50_native_view_clean_command_v1"]
+    #[link_name = "sweepersim_native_view_clean_command_v1"]
     pub(crate) fn view_clean_command(view: usize, code: u32) -> i32;
-    #[link_name = "s50_native_view_signals_v1"]
+    #[link_name = "sweepersim_native_view_signals_v1"]
     pub(crate) fn view_signals(input: *const Live, out: *mut Signals) -> i32;
-    #[link_name = "s50_native_view_cleaning_v1"]
+    #[link_name = "sweepersim_native_view_cleaning_v1"]
     pub(crate) fn view_cleaning(arg0: usize, arg1: u32) -> i32;
-    #[link_name = "s50_native_view_history_v1"]
+    #[link_name = "sweepersim_native_view_history_v1"]
     pub(crate) fn view_history(
         arg0: usize,
         arg1: u64,
@@ -332,9 +332,9 @@ unsafe extern "C" {
         arg3: *mut Physics,
         arg4: u32,
     ) -> i32;
-    #[link_name = "s50_native_view_cursor_v1"]
+    #[link_name = "sweepersim_native_view_cursor_v1"]
     pub(crate) fn view_cursor(arg0: usize, arg1: u64, arg2: *mut Physics) -> i32;
-    #[link_name = "s50_native_view_observe_3d_v1"]
+    #[link_name = "sweepersim_native_view_observe_3d_v1"]
     pub(crate) fn view_observe_3d(
         arg0: usize,
         arg1: f64,
@@ -345,7 +345,7 @@ unsafe extern "C" {
         arg6: f64,
         arg7: f64,
     ) -> i32;
-    #[link_name = "s50_native_view_sweeps_v1"]
+    #[link_name = "sweepersim_native_view_sweeps_v1"]
     pub(crate) fn view_sweeps(
         arg0: usize,
         arg1: u64,
@@ -355,17 +355,17 @@ unsafe extern "C" {
         arg5: u32,
         arg6: *mut Span,
     ) -> i32;
-    #[link_name = "s50_native_view_clear_coverage_v1"]
+    #[link_name = "sweepersim_native_view_clear_coverage_v1"]
     pub(crate) fn view_clear_coverage(arg0: usize) -> i32;
-    #[link_name = "s50_native_view_clock_line_v1"]
+    #[link_name = "sweepersim_native_view_clock_line_v1"]
     pub(crate) fn view_clock_line(arg0: usize, arg1: *const u8, arg2: u32) -> i32;
-    #[link_name = "s50_native_view_map_line_v1"]
+    #[link_name = "sweepersim_native_view_map_line_v1"]
     pub(crate) fn view_map_line(arg0: usize, arg1: *const u8, arg2: u32) -> i32;
-    #[link_name = "s50_native_view_map_v1"]
+    #[link_name = "sweepersim_native_view_map_v1"]
     pub(crate) fn view_map(arg0: usize, arg1: *mut Map) -> i32;
-    #[link_name = "s50_native_view_cells_v1"]
+    #[link_name = "sweepersim_native_view_cells_v1"]
     pub(crate) fn view_cells(arg0: usize, arg1: *mut u8, arg2: u32) -> i32;
-    #[link_name = "s50_native_view_scan_v1"]
+    #[link_name = "sweepersim_native_view_scan_v1"]
     pub fn scan(
         path: *const i8,
         w: u32,
@@ -377,13 +377,13 @@ unsafe extern "C" {
         data: *mut u8,
         len: u32,
     ) -> i32;
-    #[link_name = "s50_native_view_route_v1"]
+    #[link_name = "sweepersim_native_view_route_v1"]
     pub(crate) fn view_route(arg0: usize, arg1: *mut f32, arg2: u32) -> i32;
-    #[link_name = "s50_native_view_telemetry_v1"]
+    #[link_name = "sweepersim_native_view_telemetry_v1"]
     pub(crate) fn view_telemetry(arg0: usize, arg1: *const u8, arg2: u32) -> i32;
-    #[link_name = "s50_native_view_electrical_v1"]
+    #[link_name = "sweepersim_native_view_electrical_v1"]
     pub(crate) fn view_electrical(arg0: usize, arg1: *mut Electrical) -> i32;
-    #[link_name = "s50_native_view_rig_v1"]
+    #[link_name = "sweepersim_native_view_rig_v1"]
     pub(crate) fn view_rig(
         arg0: u32,
         arg1: *const Physics,

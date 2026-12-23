@@ -7,8 +7,8 @@ license = "Apache-2.0"
 description = "Synchronous Rust emulation engine for the robot processors and sensors"
 
 [[bin]]
-name = "s50"
-path = "src/bin/s50/main.rs"
+name = "sweepersim-bench"
+path = "src/bin/sweepersim-bench/main.rs"
 
 # Headless runner on the Session contract.
 [[bin]]
@@ -16,17 +16,18 @@ name = "sweepersim"
 path = "src/bin/sweepersim/main.rs"
 
 [lib]
-name = "s50_runtime"
+name = "sweepersim_engine"
 crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
 serde_json = { version = "1.0.157", optional = true }
-r16-soc = { path = "../r16-soc" }
+allwinner-r16 = { path = "../allwinner-r16" }
 s50-stm32 = { package = "cortexsim-core", path = "../cortexsim-core" }
 s50-protocol = { path = "../protocol" }
 sim-ipc-proto = { path = "../sim-ipc-proto" }
 sweepersim-sil = { path = "../sweepersim-sil" }
+sweepersim-robots = { path = "../robots" }
 roxmltree = "0.14"
 rapier3d-f64 = "0.36.1"
 

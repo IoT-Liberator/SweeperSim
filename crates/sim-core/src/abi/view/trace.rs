@@ -39,7 +39,7 @@ struct Motion {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_events_v1(
+pub unsafe extern "C" fn sweepersim_native_view_events_v1(
     line: *const u8,
     bytes: u32,
     kind: u32,
@@ -69,19 +69,19 @@ pub unsafe extern "C" fn s50_native_view_events_v1(
 }
 
 #[no_mangle]
-pub extern "C" fn s50_native_view_trace_create_v1() -> *mut Trace {
+pub extern "C" fn sweepersim_native_view_trace_create_v1() -> *mut Trace {
     Box::into_raw(Box::new(Trace::default()))
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_trace_free_v1(trace: *mut Trace) {
+pub unsafe extern "C" fn sweepersim_native_view_trace_free_v1(trace: *mut Trace) {
     if !trace.is_null() {
         drop(Box::from_raw(trace));
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_trace_push_v1(
+pub unsafe extern "C" fn sweepersim_native_view_trace_push_v1(
     trace: *mut Trace,
     rows: *mut Event,
     count: u32,
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn s50_native_view_trace_push_v1(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_trace_counts_v1(
+pub unsafe extern "C" fn sweepersim_native_view_trace_counts_v1(
     trace: *const Trace,
     totals: *mut u64,
 ) -> i32 {
@@ -162,7 +162,7 @@ pub unsafe extern "C" fn s50_native_view_trace_counts_v1(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_trace_pose_v1(trace: *mut Trace, x: f64, y: f64) -> i32 {
+pub unsafe extern "C" fn sweepersim_native_view_trace_pose_v1(trace: *mut Trace, x: f64, y: f64) -> i32 {
     let Some(t) = trace.as_mut() else { return -1 };
     if !x.is_finite() || !y.is_finite() {
         return -1;
@@ -212,7 +212,7 @@ pub(super) fn decimal(text: &mut String, v: f64) {
 pub(super) type WriteChunk = unsafe extern "C" fn(*mut c_void, *const u8, u32);
 
 #[no_mangle]
-pub unsafe extern "C" fn s50_native_view_trace_csv_v1(
+pub unsafe extern "C" fn sweepersim_native_view_trace_csv_v1(
     format: u32,
     rows: *const c_void,
     count: u32,

@@ -25,7 +25,11 @@ pub enum Access {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Exit {
     /// A device access. A read is completed with [`Vcpu::complete_read`].
-    Mmio { address: u64, size: u8, access: Access },
+    Mmio {
+        address: u64,
+        size: u8,
+        access: Access,
+    },
     /// The guest waits for an interrupt. Its PC is already past the WFI.
     /// A backend whose kernel waits inside the guest never reports this.
     Wfi,
