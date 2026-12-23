@@ -989,7 +989,7 @@ struct SessionChecks {
     let run = LinuxRun()
     run.apply(setup)
     precondition(run.isBench && run.hasBoard && !run.hasLinux)
-    run.launchBench(image: image, library: runtime, scene: scene)
+    run.launchBench(image: image, robot: nil, library: runtime, scene: scene)
     try await benchIdle(run)
     precondition(run.running && run.paused && run.failure == nil, run.failure ?? "bench")
     precondition(run.bench!.ticks == 0 && run.bench!.regs[15] == 0x0800_0008)
@@ -1068,11 +1068,11 @@ struct SessionChecks {
     run.stop()
 
     // Without a house, and with no flash image at all.
-    run.launchBench(image: image, library: runtime, scene: nil)
+    run.launchBench(image: image, robot: nil, library: runtime, scene: nil)
     try await benchIdle(run)
     precondition(run.running && !run.benchCanPlace && run.scanBeams.isEmpty)
     run.stop()
-    run.launchBench(image: Data(), library: runtime, scene: nil)
+    run.launchBench(image: Data(), robot: nil, library: runtime, scene: nil)
     try await benchIdle(run)
     precondition(!run.running && run.phase == "Error" && run.failure != nil)
     print(
@@ -1091,7 +1091,7 @@ struct SessionChecks {
     run.apply(setup)
     func start(ram: Int = 64, scene: String? = nil) async throws {
       run.stop()
-      run.launchBench(image: image, ramKiB: ram, library: runtime, scene: scene)
+      run.launchBench(image: image, ramKiB: ram, robot: nil, library: runtime, scene: scene)
       try await benchIdle(run)
     }
     func step(_ ticks: UInt64) async throws {

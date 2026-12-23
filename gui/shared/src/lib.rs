@@ -108,12 +108,12 @@ pub struct Settings {
     #[serde(skip)]
     pub robot: u32,
 }
-/// The houses that ship with the simulator.
 /// Whether the board of this robot can be emulated: the engine's answer.
 pub fn emulates(robot: &str) -> bool {
     std::ffi::CString::new(robot).is_ok_and(|name| unsafe { ffi::board_emulated(name.as_ptr()) } == 1)
 }
 
+/// The houses that ship with the simulator.
 pub fn houses() -> [(&'static str, PathBuf); 2] {
     [
         ("Default House", root().join("scenes/default/house.json")),

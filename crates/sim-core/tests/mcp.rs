@@ -163,6 +163,7 @@ fn stdio_both_revisions_of_the_native_s50() {
             }
             let catalog = c.call("sim_catalog", json!({}));
             assert_eq!(&catalog["model"], model);
+            assert_eq!(catalog["robots"].as_array().unwrap().len(), 1, "a name means that robot");
             let slots = &catalog["slots"];
             assert_eq!(slots["mcu"].is_string(), model == "roborock_s50");
             if alias.is_some() {

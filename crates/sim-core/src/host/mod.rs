@@ -349,7 +349,7 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         id: choice.id().to_string(),
         profile: robot.model.profile,
         slots: crate::robot::lanes(&robot.processors),
-        board: crate::robot::choices(robot).iter().any(|set| set.values().any(|k| *k != ImageKind::FirmwareLibrary)),
+        board: crate::robot::emulated(robot),
         direct: robot.topology() == Topology::Direct,
         radius_m: robot.radius,
         lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),

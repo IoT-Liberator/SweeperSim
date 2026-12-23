@@ -156,7 +156,7 @@ actor Engine {
     run = nil
   }
 
-  func start(image: Data, ram: Int, robot: String? = nil) throws -> Snapshot {
+  func start(image: Data, ram: Int, robot: String?) throws -> Snapshot {
     close()
     guard image.count <= 256 * 1024 else {
       throw BenchError.message("The image exceeds the 256 KiB of flash.")

@@ -613,7 +613,7 @@ final class LinuxRun: ObservableObject {
   /// Start the bench on one flash image, paused at reset. `scene` is the
   /// engine's command for the house the robot stands in.
   func launchBench(
-    image: Data, ramKiB: Int = 64, robot: String? = nil, library: URL, scene: String?
+    image: Data, ramKiB: Int = 64, robot: String?, library: URL, scene: String?
   ) {
     guard !running else { return }
     clear()

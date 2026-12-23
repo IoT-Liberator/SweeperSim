@@ -76,7 +76,7 @@ func checkDrawnSensors(runtime: URL) throws {
   }
   edited = edited.replacingOccurrences(of: "<sim:main_brush>", with: "<!-- <sim:side_brushes/> --><sim:main_brush>")
   try Data(edited.utf8).write(to: file)
-  run.launchBench(image: Data(), library: runtime, scene: nil)
+  run.launchBench(image: Data(), robot: nil, library: runtime, scene: nil)
   let robot = try run.geometry.get()
   precondition(robot.radius == 0.18, "an edited robot is still drawn with radius \(robot.radius)")
   precondition(robot.sideBrushes == 1, "a commented-out side brush counts")

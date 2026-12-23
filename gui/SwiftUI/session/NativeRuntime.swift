@@ -57,10 +57,10 @@ final class NativeRuntime: @unchecked Sendable {
   enum Job: Sendable {
     case board(Board)
     /// One navigation library and, on distributed boards, a separate MCU role.
-    case plugins(mcu: String?, navigation: String, sceneCommand: String, seconds: Double, robot: String? = nil)
+    case plugins(mcu: String?, navigation: String, sceneCommand: String, seconds: Double, robot: String?)
     /// The MCU alone, driven one command at a time: each command sent is
     /// answered by one line of JSON state.
-    case bench(image: Data, ramKiB: Int, robot: String? = nil)
+    case bench(image: Data, ramKiB: Int, robot: String?)
   }
 
   private struct RuntimeError: LocalizedError {

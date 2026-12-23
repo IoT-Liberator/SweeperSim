@@ -24,7 +24,7 @@ the server finds beside its executable.
 
 | Option | Effect |
 | --- | --- |
-| `--robot roborock_s50` or `--robot FILE.sdf` | At least one; repeatable. `roborock_s50` stands for all built-in models. A file is your own robot, offered under its model name. |
+| `--robot ID` or `--robot FILE.sdf` | At least one; repeatable. `ID` is one built-in robot (`roborock_s50`, `roborock_s6_pure`, `xiaomi_mijia_g1_mjstg1`). A file is your own robot, offered under its model name. |
 | `--workspace DIR` | The only directory a client can read or write. Paths in tool calls are relative to it. |
 | `--allow-code` | With a workspace: the client may register and run its own builds. |
 | `--navigation-library F --mcu-library F` | The owner's S50 libraries, both or neither, offered as `owner_ap` and `owner_mcu`. |

@@ -18,7 +18,7 @@ Over MCP this page is `sweepersim://firmware-interface`.
 | a robot whose one application processor drives the wheels ("direct AP") | one | `ap`: 3 |
 
 The owner names the robots at launch: `sweepersim mcp --robot roborock_s50`
-(the built-in models) and `--robot FILE.sdf` (repeatable) for their own. A
+(one built-in robot) and `--robot FILE.sdf` (repeatable) for their own. A
 file states its processors in `sim:processors`; it is direct-AP when its one
 processor has `role="both"`. A file without `sim:processors` is refused, with
 the lines to add. The server does not hand out an owner's file;

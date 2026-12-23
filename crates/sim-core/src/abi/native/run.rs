@@ -76,8 +76,7 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
             let inbox = session.lock();
             (inbox.options.clone(), inbox.processors.clone(), inbox.board_robot.clone(), inbox.map_saving)
         };
-        // A board without its own selection takes the launcher's default.
-        // A bad default is this caller's error, not the host process's end.
+        // A board without its own selection takes the first of the registry.
         let robot = match robot {
             Some(robot) => robot,
             None => crate::robot::first()?,
@@ -155,7 +154,7 @@ pub unsafe extern "C" fn sweepersim_native_board_emulated_v1(name: *const c_char
         if name.is_null() { return -1; }
         let Ok(name) = (unsafe { text(name, "robot", MAX_PATH) }) else { return -1 };
         let Ok(robot) = sil::native::Graph::resolve(Some(name)) else { return -1 };
-        c_int::from(crate::robot::board_wired(&robot))
+        c_int::from(crate::robot::emulated(&robot))
     })).unwrap_or(-1)
 }
 

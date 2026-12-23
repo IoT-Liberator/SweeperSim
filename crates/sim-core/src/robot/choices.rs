@@ -29,6 +29,11 @@ fn can_emulate(chip: &str) -> bool {
     matches!(chip, "STM32F103" | "Allwinner R16")
 }
 
+/// Whether any set of this robot's processors runs on an emulated board.
+pub(crate) fn emulated(robot: &Robot) -> bool {
+    choices(robot).iter().any(|set| set.values().any(|kind| *kind != ImageKind::FirmwareLibrary))
+}
+
 /// Whether the engine has the wiring of this robot's board.
 pub(crate) fn board_wired(robot: &Robot) -> bool {
     robot.board.as_deref() == Some("s50_mainboard")

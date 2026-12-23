@@ -84,7 +84,7 @@ sweepersim replay RECORDING --navigation-library FILE [--mcu-library FILE] [--js
   (exit 0 same, 1 differs, 3 it cannot be replayed).
 sweepersim capabilities [--json]
   What each backend's adapter supports.
-sweepersim mcp --robot roborock_s50|FILE.sdf [--robot FILE.sdf]... [--workspace DIR [--allow-code]] [--navigation-library FILE --mcu-library FILE]
+sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--allow-code]] [--navigation-library FILE --mcu-library FILE]
   Firmware test bench for MCP clients over local stdio, see docs/mcp.md.
   --workspace DIR names the only directory clients may read and write; --allow-code lets
   them run their own builds from it, with the owner's rights. --unicorn-library, --shim-dir,
@@ -102,7 +102,7 @@ fn environment_robot() -> Option<String> {
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn capabilities(args: &[String]) -> Exit {
-    use sweepersim_engine::host::{emulated_capabilities, json, native_capabilities};
+    use sweepersim_engine::host::{emulated_capabilities, json, native_capabilities, robot_model};
     use sweepersim_engine::session::{Capabilities, SessionOperation};
     let json_output = match args {
         [] => false,
@@ -117,12 +117,17 @@ fn capabilities(args: &[String]) -> Exit {
         Ok(emulated) => emulated,
         Err(e) => return exit(2, format!("configuration error: {e}")),
     };
+    let robot = match robot_model(environment_robot().as_deref()) {
+        Ok(model) => model.id,
+        Err(e) => return exit(2, format!("configuration error: {e}")),
+    };
     let backends: [(&str, Capabilities); 2] = [("native", native), ("emulated", emulated)];
     if json_output {
         for (name, caps) in &backends {
             let record = json::Object::new()
                 .str("record", "capabilities")
                 .str("backend", name)
+                .str("robot", &robot)
                 .raw("capabilities", &json::capabilities(caps))
                 .finish();
             println!("{record}");
@@ -134,6 +139,7 @@ fn capabilities(args: &[String]) -> Exit {
         Start, RunUntil, Resume, Pause, Stop, Reset, SetPace, Step, Observation, Metrics, Events,
         ConfigureTrace, Inject, StopPoints, Inspect, Snapshots, RecordHeader, Export,
     ];
+    println!("robot: {robot} (SWEEPERSIM_ROBOT names another)");
     for (name, caps) in &backends {
         let names = |ops: &mut dyn Iterator<Item = &SessionOperation>| {
             ops.map(|op| format!("{op:?}")).collect::<Vec<_>>().join(", ")
