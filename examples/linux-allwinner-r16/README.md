@@ -58,7 +58,8 @@ copy `Image` into the repository root:
 
 ```sh
 cargo build --release -p sim-core --bin sweepersim --features mcp
-tools/build-allwinner-r16.sh
+tools/unicorn/build.sh
+cargo build --release -p unicorn-worker
 cargo build --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50
 cp /path/to/work/Image .
 target/release/sweepersim mcp --robot roborock_s50 --workspace . --allow-code \

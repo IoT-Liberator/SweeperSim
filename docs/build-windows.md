@@ -24,15 +24,14 @@ Run from the checkout in PowerShell:
 | `-Test` | Run the checks below |
 | `-Extended` | Like `-Test`, with the tests of the whole Rust workspace |
 | `-Package` | Build the MSI |
-| `-PackageVersion X.Y.Z` | Version of the app and MSI (default 0.1.5) |
 | `-Offline` | Use only what an earlier build downloaded |
-| `-UiOnly` | Rebuild only the app; reuses the engine, firmware examples and worker in `target\release` and the Unicorn libraries in `.work\allwinner-r16\win-x64` |
+| `-UiOnly` | Rebuild only the app; reuses the engine, firmware examples and worker in `target\release` and the Unicorn libraries in `.work\unicorn\win-x64` |
 
 The app is `target\winui\SweeperSim.exe`. The build uses one Cargo job. `-UiOnly` after an engine interface change gives a mismatched app: build without it.
 
 ## Package
 
-`-Package` writes `SweeperSim-X.Y.Z-win-x64.msi` and its `.sha256` to `target\dist\rust`. The MSI:
+`-Package` writes `SweeperSim-X.Y.Z-win-x64.msi` (the version in [`VERSION`](../VERSION)) and its `.sha256` to `target\dist\rust`. The MSI:
 
 - installs for the current user in `%LOCALAPPDATA%\Programs\SweeperSim`;
 - requires 64-bit Windows 10 build 19041 or newer;
@@ -52,7 +51,7 @@ The app is `target\winui\SweeperSim.exe`. The build uses one Cargo job. `-UiOnly
 To check an installer on an account with no SweeperSim installed (it installs, runs the three probes and uninstalls; `-PreviousMsi` also tests the upgrade):
 
 ```powershell
-.\tools\package\installer\Test-Msi.ps1 -Msi target\dist\rust\SweeperSim-0.1.5-win-x64.msi
+.\tools\package\windows\test-msi.ps1 -Msi "target\dist\rust\SweeperSim-$(Get-Content VERSION)-win-x64.msi"
 ```
 
 The `--board-test` probe needs your own images. Set `SWEEPERSIM_BOARD_TEST_PROFILE` to a saved preset file and `SWEEPERSIM_BOARD_TEST_OUTPUT` to a new recording path.

@@ -87,7 +87,7 @@ On macOS you can also set these when you build. The paths are written into the l
 | --- | --- |
 | `SWEEPERSIM_FIRMWARE` | STM32 flash image |
 | `SWEEPERSIM_LINUX_DIR` | Prepared Linux directory; default: two levels above the image file |
-| `SWEEPERSIM_V6_SCENE` | Default scene |
+| `SWEEPERSIM_SCENE` | Default scene |
 | `SWEEPERSIM_RECORDINGS_DIR` | Where this build records |
 
 ## Run controls
@@ -125,7 +125,7 @@ The headless tools are separate: `sweepersim --help`, [MCP](mcp.md) and the [fir
 | Option or variable | Meaning |
 | --- | --- |
 | `--robot ID\|FILE`, `SWEEPERSIM_ROBOT` | Built-in robot id, or an SDF description of your own; the option wins |
-| `SWEEPERSIM_V6_SCENE` | Scene to offer first, if the build recorded no other |
+| `SWEEPERSIM_SCENE` | Scene to offer first, if the build recorded no other |
 | `SWEEPERSIM_RECORDINGS_DIR` | Recording folder |
 | `SWEEPERSIM_TELEMETRY_POWER=1` | Add electrical channels to board recordings |
 | `SWEEPERSIM_LABEL_SVG` | Your own artwork for the S50's label plate; without it there is no **Label** button |

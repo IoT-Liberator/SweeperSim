@@ -67,9 +67,9 @@ Take `s50/robot.sdf` as the template. The SDF file is the source of truth for li
 1. `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf` already loads it, without any code change. See `crates/sim-core/src/robot/mod.rs` for what is read.
 2. One line in `registry.tsv`, with an ID that was never used (1, 2, 3 and 4 are taken) and the same number as `sim:profile`. The robot is now built in: `--robot name`, the MCP server and its resources.
 3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler names the places that need the case.
-4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `tools/check/test_mechanics_scene.py`.
+4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `robots/test_meshes.py`.
 
-What stays specific, and only needs work if the new robot should have it: the sizes and figures the checks expect (`tools/check/MechanicsChecks.swift`, the texture sizes in `tools/check/test_mechanics_scene.py` and `gui/shared/src/scene_check.rs`), the robot table in `README.md`, the built-in names in `docs/mcp.md` and `docs/firmware-interface.md`, and the table above. The Mac app offers emulated processors for the S50 only (`isS50` in `gui/SwiftUI/session/SessionSetup.swift`).
+What stays specific, and only needs work if the new robot should have it: the sizes and figures the checks expect (`gui/SwiftUI/Tests/MechanicsChecks.swift`, the texture sizes in `robots/test_meshes.py` and `gui/shared/src/scene_check.rs`), the robot table in `README.md`, the built-in names in `docs/mcp.md` and `docs/firmware-interface.md`, and the table above. The Mac app offers emulated processors for the S50 only (`isS50` in `gui/SwiftUI/session/SessionSetup.swift`).
 
 ## Meshes, version 1
 

@@ -16,7 +16,7 @@ Use a graphical Fedora session, or Fedora under WSL2 with WSLg. Keep the checkou
 ## Build
 
 ```sh
-bash tools/build-gtk.sh
+bash tools/build-linux.sh
 target/release/sweepersim-gtk
 ```
 
@@ -31,17 +31,18 @@ The build uses one Cargo job unless you set `CARGO_BUILD_JOBS`. Keep the app bes
 
 ## Package
 
-Both packages need a full build (without `--native-only`). The version is the argument.
+Both packages need a full build (without `--native-only`). The version is the one in [`VERSION`](../VERSION).
 
 ### Flatpak
 
 Needs `flatpak` and `binutils`.
 
 ```sh
-bash tools/build-flatpak.sh 0.1.5
+bash tools/build-flatpak.sh
+bundle=SweeperSim-$(cat VERSION)-linux-x86_64.flatpak
 cd target/dist
-sha256sum --check SweeperSim-0.1.5-linux-x86_64.flatpak.sha256
-flatpak install --user ./SweeperSim-0.1.5-linux-x86_64.flatpak
+sha256sum --check "$bundle.sha256"
+flatpak install --user "./$bundle"
 flatpak run org.iotliberator.SweeperSim
 ```
 
@@ -52,7 +53,7 @@ The bundle uses the GNOME Platform 51 runtime from Flathub. It has Wayland or X1
 Set `APPIMAGETOOL` to an appimagetool binary and `APPIMAGE_RUNTIME` to a type 2 runtime file. The image needs a glibc at least as new as the build machine's.
 
 ```sh
-bash tools/build-appimage.sh 0.1.5
+bash tools/build-appimage.sh
 ```
 
 ## Test
@@ -71,15 +72,4 @@ The board probe needs your own images and a saved preset. It presses Start at 12
 
 ```sh
 target/release/sweepersim-gtk --last-board --isometric --record NEW_FILE.tlm --power --self-test board
-```
-
-### Pointer check
-
-Clicks the model list of the Mechanics screen with real X11 events. Needs Xvfb and libXtst.
-
-```sh
-rustc --edition 2021 tools/diag/gtk-pointer.rs -o target/gtk-pointer
-SWEEPERSIM_XVFB_POINTER=1 GDK_BACKEND=x11 GTK_A11Y=none xvfb-run -n 98 \
-  -s '-screen 0 1700x1060x24' bash -o pipefail -c \
-  'target/release/sweepersim-gtk --self-test native | target/gtk-pointer'
 ```

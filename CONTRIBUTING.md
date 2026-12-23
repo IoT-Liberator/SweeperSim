@@ -10,7 +10,7 @@
 
 See [Build on Windows](docs/build-windows.md) and [Build on Fedora](docs/build-fedora.md). Where things are: [module map](docs/architecture.md). Rules for the apps: [interface guidelines](docs/interface-guidelines.md).
 
-On a Mac (macOS 26 or later) install what the [README](README.md#quick-start) lists; `ninja` is optional, `patch` is needed. The first build needs the network for Cargo crates and the Unicorn 2.1.4 source archive; offline builds reuse the source or the archive in `.work/allwinner-r16/`.
+On a Mac (macOS 26 or later) install what the [README](README.md#quick-start) lists; `ninja` is optional, `patch` is needed. The first build needs the network for Cargo crates and the Unicorn 2.1.4 source archive; offline builds reuse the source or the archive in `.work/unicorn/`.
 
 `env.sh` puts the Cargo cache and scratch files under `.work/` and build outputs under `target/` in the checkout, and names the variables for your own images. The demo needs no images. The app records runs in its Application Support folder; see [telemetry](docs/telemetry.md) to record elsewhere.
 
@@ -18,8 +18,8 @@ On a Mac (macOS 26 or later) install what the [README](README.md#quick-start) li
 | --- | --- | --- |
 | `tools/build-macos.sh` | Builds the engine, the patched Unicorn and its shims and the SwiftUI app, then signs the bundle ad hoc under `dist/` | Xcode, XcodeGen, CMake |
 | `tools/test-macos.sh` | Compiles the app's Swift checks and runs them against the built bundle | The bundle. With `SWEEPERSIM_FIRMWARE` and your Linux directory it also runs the board checks |
-| `tools/build-linux.sh` | Builds the GTK4 app and what it runs | Fedora packages in [the GTK4 guide](docs/gtk.md) |
-| `tools/build-windows.ps1` | Builds the WinUI 3 app and what it runs; `-Package` makes the MSI | [the Windows guide](docs/winui-rust.md) |
+| `tools/build-linux.sh` | Builds the GTK4 app and what it runs | Fedora packages in [the Fedora guide](docs/build-fedora.md) |
+| `tools/build-windows.ps1` | Builds the WinUI 3 app and what it runs; `-Package` makes the MSI | [the Windows guide](docs/build-windows.md) |
 | `tools/unicorn/build.sh`, `build.ps1` | Builds the patched Unicorn and the worker's shims (the app builds call them) | CMake |
 | `same-runs` | Compares what two builds record on the reference runs ([below](#same-recordings-before-and-after)) | Two release builds |
 
