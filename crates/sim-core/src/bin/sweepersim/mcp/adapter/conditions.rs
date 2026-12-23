@@ -35,7 +35,14 @@ pub(super) fn only_without(args: &Value, names: &[&str], why: &str) -> Answer<()
 
 /// The worker's form of an input, from `input_send` arguments or a batch
 /// scenario's input. `common` names the members every kind shares.
-pub(super) fn build_input(args: &Value, common: &[&str], board: bool, scene: &Scene, radius: f64) -> Answer<Value> {
+pub(super) fn build_input(
+    args: &Value,
+    common: &[&str],
+    board: bool,
+    scene: &Scene,
+    radius: f64,
+    slots: &[String],
+) -> Answer<Value> {
     // No argument is dropped without a word.
     let takes: &[&str] = match args["kind"].as_str() {
         Some("fault") => &["fault", "target", "values", "active", "at_ms", "for_ms"],
@@ -49,7 +56,7 @@ pub(super) fn build_input(args: &Value, common: &[&str], board: bool, scene: &Sc
             .hint(format!("It takes: {}.", takes.join(", "))));
     }
     let mut input = if args["kind"] == "fault" {
-        fault_input(args, scene, radius)?
+        fault_input(args, scene, radius, slots)?
     } else if args["kind"] == "uart" {
         if !board {
             return Err(Fail::new("unsupported", "Software-in-the-loop libraries have no UART input.")
@@ -102,7 +109,7 @@ pub(super) fn check_conditions(until: &[Value], board: bool) -> Answer<()> {
 }
 
 /// The worker's form of a fault input, checked against the floor plan.
-pub(super) fn fault_input(args: &Value, scene: &Scene, radius: f64) -> Answer<Value> {
+pub(super) fn fault_input(args: &Value, scene: &Scene, radius: f64, slots: &[String]) -> Answer<Value> {
     let fault = args["fault"].as_str().ok_or_else(|| invalid("A fault input needs fault and target; sim_catalog lists them."))?;
     let target = args["target"].as_str().ok_or_else(|| invalid("A fault input needs target."))?;
     let kinds = sweepersim_engine::host::fault_kinds();
@@ -110,6 +117,12 @@ pub(super) fn fault_input(args: &Value, scene: &Scene, radius: f64) -> Answer<Va
         let known: Vec<&str> = kinds.iter().map(|k| k.0).collect();
         invalid("Unknown fault.").hint(format!("Faults: {}.", known.join(", ")))
     })?;
+    // A halt names one of the robot's processors.
+    let targets: Vec<&str> = if fault == "processor_halt" {
+        slots.iter().map(String::as_str).collect()
+    } else {
+        targets.to_vec()
+    };
     if !targets.contains(&target) {
         return Err(invalid("This fault has no such target.").hint(format!("Targets: {}.", targets.join(", "))));
     }

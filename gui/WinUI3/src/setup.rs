@@ -91,7 +91,7 @@ impl Screen {
         }
         let emulation = sweepersim_desktop::model::ROBOTS
             .get(self.pick("Robot")?)
-            .is_some_and(|r| r.emulated_processors());
+            .is_some_and(|r| sweepersim_desktop::emulates(r.name));
         for name in ["McuEmulated", "ApEmulated", "ApNone"] {
             get::<Control>(&self.root, name)?.SetIsEnabled(emulation)?;
         }

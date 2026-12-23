@@ -3,7 +3,7 @@
 //! same Session contract as `sweepersim run`.
 
 use super::super::options::duration_ns;
-use sweepersim_engine::host::{robot_facts, RobotFacts};
+use sweepersim_engine::host::{check, robot_facts, ImageKind, RobotFacts};
 use super::library::{
     invalid, valid_id, Answer, Artifact, Fail, Scene, TempDir, Workspace, DOCK_TEMPLATE, KINDS, RESOURCES, TEMPLATE, V2_TEMPLATE,
 };
@@ -27,10 +27,8 @@ mod replay_child;
 use conditions::*;
 use replay_child::*;
 
-const MODEL: &str = "roborock_s50";
 const LAYERS: [&str; 5] = ["truth", "sensors", "actuators", "board", "link"];
-/// Boards, the demo libraries and the dock belong to the S50; software in the
-/// loop drives every built-in model.
+/// The demo libraries are built for the first robot of the registry.
 const DEMO: &str = "sweepersim_fw_s50";
 const MAX_INPUTS: usize = 64;
 /// Characters of one console line a reply carries.
@@ -106,8 +104,12 @@ struct Run {
     journal: Vec<Value>,
 }
 
-type Stored = BTreeMap<&'static str, Arc<Vec<u8>>>;
-const STORED: [(&str, &str); 2] = [("ap", "ap.bin"), ("mcu", "mcu.bin")];
+type Stored = BTreeMap<String, Arc<Vec<u8>>>;
+
+/// The file the engine keeps a slot's persistent storage in.
+fn stored_file(slot: &str) -> String {
+    format!("{slot}.bin")
+}
 
 /// A robot the owner allowed at launch.
 #[derive(Clone)]
@@ -195,14 +197,14 @@ impl Adapter {
             }
         }
         // The owner names the robots; a bare `sweepersim mcp` stays an error.
-        // `roborock_s50` stands for the public built-ins; any other robot is a
-        // description file of the owner's.
+        // A built-in id stands for all the public built-ins; any other robot
+        // is a description file of the owner's.
         if robots.is_empty() {
             return Err(USAGE);
         }
         let mut models: Vec<Model> = Vec::new();
         for value in robots {
-            let new: Vec<Model> = if value == MODEL {
+            let new: Vec<Model> = if sweepersim_robots::by_name(&value).is_some() {
                 sweepersim_robots::ROBOTS
                     .iter()
                     .map(|r| r.name)
@@ -367,12 +369,13 @@ impl Adapter {
         let live = self.idle(args)?;
         let (board, scene) = (live.board, live.recipe.scene.clone());
         let radius = self.clearance();
+        let slots = self.processor_slots();
         let now = self.current.as_ref().map_or(0, |l| l.record.t_ns / 1_000_000);
         let at = args["at_ms"].as_u64();
         if at.is_some_and(|at| at < now) {
             return Err(invalid(format!("at_ms is in the past: virtual time is {now} ms.")));
         }
-        let input = build_input(args, &["session", "generation", "kind"], board, &scene, radius)?;
+        let input = build_input(args, &["session", "generation", "kind"], board, &scene, radius, &slots)?;
         let ticket = self.send_input(input)?;
         let mut reply = envelope(self.current.as_ref().expect("open"));
         reply["ticket"] = json!(ticket);
@@ -450,8 +453,8 @@ impl Adapter {
 fn describe(model: &Model) -> Value {
     let f = &model.facts;
     let lidar = f.lidar.map(|(bins, range, hz)| json!({"bins":bins,"range_m":range,"turns_per_s":hz}));
-    let mut entry = json!({"id":f.id,"software_in_the_loop":true,"board_sessions":f.id == MODEL,
-        "builtin_demo_libraries":f.id == MODEL,"processors":if f.direct { 1 } else { 2 },
+    let mut entry = json!({"id":f.id,"software_in_the_loop":true,"board_sessions":f.board,
+        "builtin_demo_libraries":f.profile == sweepersim_robots::ROBOTS[0].id,"processors":if f.direct { 1 } else { 2 },
         "body_radius_m":f.radius_m,"lidar":lidar,"floor_sensors":f.floor_sensors,"charging":f.charging});
     if model.builtin {
         entry["model"] = json!(format!("sweepersim://robot/{}.sdf", f.id));

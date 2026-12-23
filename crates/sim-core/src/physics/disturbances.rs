@@ -68,7 +68,8 @@ pub(crate) const KINDS: &[(&str, &[&str], &[&str])] = &[
     ("push", &["robot"], &["force_x", "force_y"]),
     ("bin_removed", &["bin"], &[]),
     ("cap_pressed", &["lidar_cap"], &[]),
-    ("processor_halt", &["ap", "mcu"], &[]),
+    // The targets are the robot's processor slots.
+    ("processor_halt", &[], &[]),
     ("link_drop", &["link_ap_to_mcu", "link_mcu_to_ap", "link_both"], &["probability"]),
     ("link_duplicate", &["link_ap_to_mcu", "link_mcu_to_ap", "link_both"], &["probability"]),
     ("link_reorder", &["link_ap_to_mcu", "link_mcu_to_ap", "link_both"], &["probability", "delay_ms"]),
@@ -79,10 +80,15 @@ pub(crate) const KINDS: &[(&str, &[&str], &[&str])] = &[
 
 impl Disturbance {
     /// `active` false ends what the same kind and target began.
-    pub(crate) fn new(kind: &str, target: &str, active: bool, values: &[(&str, f64)]) -> Result<Self, String> {
+    pub(crate) fn new(kind: &str, target: &str, active: bool, values: &[(&str, f64)], slots: &[String]) -> Result<Self, String> {
         let (_, targets, names) = KINDS.iter().find(|k| k.0 == kind).ok_or_else(|| {
             format!("unknown fault kind {kind}; kinds: {}", KINDS.map_names())
         })?;
+        let targets: Vec<&str> = if kind == "processor_halt" {
+            slots.iter().map(String::as_str).collect()
+        } else {
+            targets.to_vec()
+        };
         let index = targets.iter().position(|t| *t == target).ok_or_else(|| format!("{kind} takes one of: {}", targets.join(", ")))?;
         if let Some((name, _)) = values.iter().find(|(n, v)| !names.contains(n) || !v.is_finite()) {
             return Err(format!("{kind} does not take the value {name}; it takes: {}", names.join(", ")));
@@ -153,7 +159,7 @@ impl Disturbance {
 
     /// The session contract's form: a model part as the target, numbers and
     /// an optional boolean `active` as parameters. `ending` reverses it.
-    pub(crate) fn from_spec(spec: &FaultSpec, ending: bool) -> Result<Self, String> {
+    pub(crate) fn from_spec(spec: &FaultSpec, ending: bool, slots: &[String]) -> Result<Self, String> {
         let FaultTarget::ModelPart(target) = &spec.target else {
             return Err("a fault targets a model part".into());
         };
@@ -169,7 +175,7 @@ impl Disturbance {
         if spec.duration.is_some() && !Self::ends(&spec.kind) {
             return Err(format!("{} has no duration", spec.kind));
         }
-        Self::new(&spec.kind, target, active, &values)
+        Self::new(&spec.kind, target, active, &values, slots)
     }
 
     /// Whether a later `active: false` of the same kind means anything.

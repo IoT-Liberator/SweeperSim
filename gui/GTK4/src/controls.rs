@@ -448,7 +448,7 @@ fn link_choices(choices: &Choices, mode: &gtk::DropDown, scene: &adw::EntryRow) 
     robot.connect_selected_notify(move |robot| {
         let emulation = ROBOTS
             .get(robot.selected() as usize)
-            .is_some_and(|r| r.emulated_processors());
+            .is_some_and(|r| sweepersim_desktop::emulates(r.name));
         if !emulation {
             mcu.set_selected(0);
             ap.set_selected(0);

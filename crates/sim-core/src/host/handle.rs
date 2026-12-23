@@ -269,6 +269,8 @@ pub(crate) struct Handle {
     initial: Clock,
     start: Pose,
     scene: Arc<SceneState>,
+    /// The processor slots, the navigating one first.
+    lanes: Vec<String>,
 }
 
 pub(crate) fn initial_observation(clock: Clock, scene: Arc<SceneState>, start: Pose) -> Observation {
@@ -346,6 +348,7 @@ impl Handle {
             store: Mutex::new(EventStore::new(key, limit, &parts.processors)),
         });
         Self {
+            lanes: crate::robot::lanes(&parts.processors),
             id: parts.id,
             role: parts.role,
             mode: parts.mode,
@@ -830,7 +833,7 @@ impl Session for Handle {
             }
         }
         if let Input::Fault(spec) = &request.input {
-            if let Err(detail) = crate::physics::disturbances::Disturbance::from_spec(spec, false) {
+            if let Err(detail) = crate::physics::disturbances::Disturbance::from_spec(spec, false, &self.lanes) {
                 return invalid(detail);
             }
         }

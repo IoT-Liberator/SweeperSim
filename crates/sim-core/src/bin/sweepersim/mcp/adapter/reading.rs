@@ -28,7 +28,10 @@ impl Adapter {
             "sensors":["encoder pulses and rim speeds","IMU (gyro, accelerometer)","bumper left/right","4 floor (cliff) sensors","lidar rays","panel keys","lidar turret cap",
                 "with the board I/O extension: dock infrared, wall-follow and cliff ADC codes, dock contact and pilot, battery and adapter, wheel currents, wheel drop, dust bin, fan tachometer"],
             "actuators":["left and right wheel duty","with the board I/O extension: main brush, side brush, fan, scanner motor, charging, 4 panel LEDs"],
-            "faults":sweepersim_engine::host::fault_kinds().iter().map(|(kind, targets, values)| json!({"fault":kind,"targets":targets,"values":values})).collect::<Vec<_>>(),
+            "faults":sweepersim_engine::host::fault_kinds().iter().map(|(kind, targets, values)| {
+                let targets = if *kind == "processor_halt" { json!(model.facts.slots) } else { json!(targets) };
+                json!({"fault":kind,"targets":targets,"values":values})
+            }).collect::<Vec<_>>(),
             "not_modeled":["magnetometer in software in the loop","breakpoints","dust collection","communication faults between emulated processors on a board"],
             "link":{"modes":["direct (default)","framed serial link with faults, two-processor software-in-the-loop, v2 libraries"],"payload_max_bytes":240},
             "interfaces":{"v1":"s50_sil_v1_* and s50_sil_io_v1_step","v2":"sweepersim_sil_v2_*: robot config at create, link, storage","strict":"session_create strict: each processor gets only what it has on the real board"},

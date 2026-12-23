@@ -27,22 +27,29 @@ impl Adapter {
         }
         let model = self.model(&json!(recipe.model))?;
         let direct = model.facts.direct;
-        let sil = kinds.iter().filter(|(_, k)| *k == "sil_library").count();
-        let fits = |slot: &str, kind: &str| match slot {
-            "ap" => matches!(kind, "sil_library" | "node_library" | "linux_boot"),
-            _ => matches!(kind, "sil_library" | "node_library" | "mcu_image"),
+        let names = &model.facts.slots;
+        // Each kind of image suits one processor only.
+        let misplaced = |(slot, kind): &(&str, &str)| match *kind {
+            "linux_boot" => names.first().is_none_or(|name| name != slot),
+            "mcu_image" => names.get(1).is_none_or(|name| name != slot),
+            _ => false,
         };
-        if direct {
-            if recipe.slots.len() != 1 || !recipe.slots.contains_key("ap") || sil != 1 {
-                return Err(invalid("This robot has one processor.")
-                    .hint("Give slots {\"ap\": <sil_library>}; there is no mcu slot, board session or link."));
-            }
-        } else if kinds.len() != 2 || !kinds.iter().all(|(s, k)| fits(s, k)) || sil == 1 {
-            return Err(invalid("These artifacts cannot share a robot.").hint(
-                "Give both slots. Either two sil_library artifacts (the same one may serve both), or a board: ap = node_library or linux_boot, mcu = node_library or mcu_image.",
-            ));
+        let filled = kinds.iter().map(|(slot, kind)| {
+            let kind = match *kind {
+                "sil_library" => ImageKind::FirmwareLibrary,
+                "node_library" => ImageKind::ProcessorLibrary,
+                _ => ImageKind::Image,
+            };
+            (*slot, kind)
+        });
+        check(&model.source, &filled.collect()).map_err(|e| match e {
+            sweepersim_engine::session::SessionError::Refused { code, detail } => Fail::new(code, detail),
+            other => invalid(other.to_string()),
+        })?;
+        if kinds.iter().any(misplaced) {
+            return Err(invalid("linux_boot fills the Linux CPU's slot and mcu_image the MCU's."));
         }
-        let board = sil == 0;
+        let board = kinds.iter().all(|(_, kind)| *kind != "sil_library");
         if !board && recipe.serial {
             return Err(invalid("sync belongs to board sessions; software-in-the-loop sessions run step by step."));
         }
@@ -52,9 +59,6 @@ impl Adapter {
         }
         if recipe.link.is_some() && direct {
             return Err(Fail::new("unsupported", "A one-processor robot has no processor link."));
-        }
-        if board && recipe.model != MODEL {
-            return Err(Fail::new("unsupported", "Board sessions are wired for roborock_s50 only."));
         }
         let linux = kinds.iter().any(|(_, k)| *k == "linux_boot");
         if linux && (self.options.unicorn.is_none() || self.options.shim.is_none()) {
@@ -67,11 +71,9 @@ impl Adapter {
         let duration_ns = board.then(|| recipe.duration_ms.unwrap_or(60_000) * 1_000_000);
         let storage = dir.0.join("storage");
         std::fs::create_dir(&storage).map_err(|_| Fail::new("backend_failure", "Cannot create the session directory."))?;
-        for (slot, file) in STORED {
-            if let Some(bytes) = recipe.storage.get(slot) {
-                std::fs::write(storage.join(file), bytes.as_slice())
-                    .map_err(|_| Fail::new("backend_failure", "Cannot write the persistent storage."))?;
-            }
+        for (slot, bytes) in &recipe.storage {
+            std::fs::write(storage.join(stored_file(slot)), bytes.as_slice())
+                .map_err(|_| Fail::new("backend_failure", "Cannot write the persistent storage."))?;
         }
         if board && recipe.strict {
             return Err(Fail::new("unsupported", "strict belongs to software-in-the-loop sessions; a board already is."));
@@ -246,9 +248,9 @@ impl Adapter {
                 }
             }
             // Closing unloaded the libraries, which wrote their storage back.
-            for (slot, file) in STORED {
-                if let Ok(bytes) = std::fs::read(process.dir().join("storage").join(file)) {
-                    live.stored.insert(slot, Arc::new(bytes));
+            for slot in live.recipe.slots.keys() {
+                if let Ok(bytes) = std::fs::read(process.dir().join("storage").join(stored_file(slot))) {
+                    live.stored.insert(slot.clone(), Arc::new(bytes));
                 }
             }
         }

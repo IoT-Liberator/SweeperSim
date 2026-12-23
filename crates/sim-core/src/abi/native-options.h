@@ -35,9 +35,12 @@ int32_t sweepersim_native_processor_v1(void *ctx,uint32_t role,uint32_t kind,con
 
 /* Explicit SDF of the emulated board and of the MCU bench, per session. A NUL-terminated UTF-8 robot ID or SDF
    path is resolved immediately. NULL restores the first robot of the registry.
-   The R16 board accepts S50 only. A custom SDF keeps its own parameters.
+   Only a robot whose board is emulated is accepted, else 1. A custom SDF keeps
+   its own parameters.
    Selection does not mutate other sessions or SIL. */
 int32_t sweepersim_native_board_robot_v1(void *ctx,const char *model_utf8);
+/* 1 when this robot's board can be emulated, 0 when not, -1 for no robot. */
+int32_t sweepersim_native_board_emulated_v1(const char *model_utf8);
 
 /* "Map saving" for this session's sweepersim_native_run_oem_v1: 0 off (default),
    1 on. On places the phone app's one-digit setting file on the emulated data

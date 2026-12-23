@@ -177,7 +177,7 @@ impl Fault {
             parameters,
             duration: optional(duration)?.map(VirtualDuration),
         };
-        crate::physics::disturbances::Disturbance::from_spec(&spec, false).ok()?;
+        crate::physics::disturbances::Disturbance::from_spec(&spec, false, &[]).ok()?;
         Some(Self { id: Some(id.parse().ok()?), at: optional(at)?.map_or(0, |ns| (u128::from(ns) * 3 / 125) as u64), spec })
     }
 }

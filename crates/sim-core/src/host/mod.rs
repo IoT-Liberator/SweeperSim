@@ -14,6 +14,7 @@ pub mod json;
 /// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
 pub use crate::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
+pub use crate::robot::ImageKind;
 pub(crate) mod lines;
 mod native;
 mod store;
@@ -301,6 +302,12 @@ pub const ROBOT_RULE: &str = crate::robot::RULE;
 #[derive(Clone, Debug, PartialEq)]
 pub struct RobotFacts {
     pub id: String,
+    /// The number firmware libraries are told.
+    pub profile: u32,
+    /// The processor slots: the navigating one, then the motion one.
+    pub slots: Vec<String>,
+    /// The robot's board can be emulated.
+    pub board: bool,
     /// One application processor drives the wheels.
     pub direct: bool,
     /// Radius of the shell with its bumper released, m.
@@ -315,12 +322,15 @@ pub struct RobotFacts {
     pub fan_tach: bool,
 }
 
-/// Read a `--robot` value without making it this process's model.
+/// What the description `value` names says, for a test bench.
 pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
     let choice = crate::robot::resolve_value(value)?;
     let robot = &choice.robot;
     Ok(RobotFacts {
         id: choice.id().to_string(),
+        profile: robot.model.profile,
+        slots: crate::robot::lanes(&robot.processors),
+        board: crate::robot::choices(robot).iter().any(|set| set.values().any(|k| *k != ImageKind::FirmwareLibrary)),
         direct: robot.topology() == Topology::Direct,
         radius_m: robot.radius,
         lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),
@@ -397,13 +407,6 @@ impl EngineHost {
         if options.battery_soc.is_some_and(|soc| !(0.0..=1.0).contains(&soc)) {
             return invalid("the battery's state of charge lies in 0..1");
         }
-        let mode = config.mode().ok_or(SessionError::Unsupported {
-            operation: "create",
-            detail: "aggregate SIL libraries cannot be mixed with board slots".into(),
-        })?;
-        if mode == RunMode::ProcessorGraph && config.robot.id != "roborock_s50" {
-            return unsupported("create", "this processor wiring is for roborock_s50");
-        }
         // A session's model belongs to it: read it once.
         let source = config.robot.sdf.to_string_lossy();
         let choice = crate::robot::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source))
@@ -411,23 +414,17 @@ impl EngineHost {
         if choice.id() != config.robot.id {
             return unsupported("create", format!("robot id {} does not match its SDF {}", config.robot.id, source));
         }
+        let filled = config.slots.iter().map(|(slot, image)| (slot.0.as_str(), kind_of(image))).collect();
+        check_set(&choice.robot, &filled)?;
+        let Some(mode) = config.mode() else { return invalid("no processor slot is filled") };
         if mode != RunMode::Native
             && (options.link.is_some() || options.record.is_some() || options.strict || options.storage.is_some())
         {
             return unsupported("create", "link, strict, storage and recordings belong to software-in-the-loop sessions");
         }
         let robot = &choice.robot;
-        if mode != RunMode::Native && !has_board_slots(robot) {
-            return unsupported("create", "the emulated board's processors are ap (navigation) and mcu (motion)");
-        }
         let topology = robot.topology();
         let processors = robot.processors.clone();
-        let mut expected: Vec<_> = processors.iter().filter(|p| p.role != Role::Neither).map(|p| p.name.as_str()).collect();
-        expected.sort_unstable();
-        let names: Vec<_> = config.slots.keys().map(|s| s.0.as_str()).collect();
-        if names != expected {
-            return invalid(format!("{} expects slots {expected:?}, got {names:?}", config.robot.id));
-        }
         if let Some(end) = config.end {
             if end.0 == 0 || end.0 > 86_400 * 1000 * MS {
                 return invalid("the end of the timeline must lie in (0, 86400 s]");
@@ -474,7 +471,8 @@ impl EngineHost {
                     ("seed", config.seed.to_string()),
                 ];
                 let selected = Arc::new(choice.robot);
-                let mcu = selected.slot(Role::Motion).map(&library).transpose()?;
+                let motion = selected.slot(Role::Motion).filter(|name| config.slots.contains_key(&SlotId((*name).into())));
+                let mcu = motion.map(&library).transpose()?;
                 let navigation = processors.iter().find(|p| p.navigates()).expect("checked by Robot::parse");
                 let navigation = library(&navigation.name)?;
                 let capabilities = native_for(&selected);
@@ -679,15 +677,28 @@ impl EngineHost {
     }
 }
 
-/// Whether the robot's slots are those of the emulated board, whose channels
-/// and wiring name them.
-fn has_board_slots(robot: &Robot) -> bool {
-    [robot.slot(Role::Navigation), robot.slot(Role::Motion)] == [Some("ap"), Some("mcu")]
+fn kind_of(image: &SlotImage) -> ImageKind {
+    match image {
+        SlotImage::Vendor { .. } | SlotImage::Custom { .. } => ImageKind::Image,
+        SlotImage::ProcessorLibrary { .. } => ImageKind::ProcessorLibrary,
+        SlotImage::NativeLibrary { .. } => ImageKind::FirmwareLibrary,
+    }
+}
+
+fn check_set(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<()> {
+    crate::robot::check(robot, filled).map_err(|r| SessionError::Refused { code: r.code, detail: r.detail })
+}
+
+/// Whether the robot `value` names may run with `filled`, a kind for each
+/// filled slot.
+pub fn check(value: &str, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<()> {
+    let robot = chosen(Some(value)).map_err(|detail| SessionError::InvalidArgument { detail })?.robot;
+    check_set(&robot, filled)
 }
 
 fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
     let mut native = native_for(robot);
-    if has_board_slots(robot) {
+    if crate::robot::board_wired(robot) {
         native.channels.extend(emulated_capabilities().channels);
         native.signals.extend(emulated_capabilities().signals);
     }

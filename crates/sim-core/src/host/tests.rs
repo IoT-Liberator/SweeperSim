@@ -324,6 +324,13 @@ fn expect_error(host: &EngineHost, config: SessionConfig, unsupported: bool) {
     }
 }
 
+fn expect_refusal(host: &EngineHost, config: SessionConfig, expected: &str) {
+    match host.create(SessionRole::Independent, CreateSession::Config(config)) {
+        Err(SessionError::Refused { code, .. }) => assert_eq!(code, expected),
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+}
+
 #[test]
 fn configuration_is_validated_before_anything_loads() {
     let scene = scene_file("config");
@@ -340,10 +347,10 @@ fn configuration_is_validated_before_anything_loads() {
     expect_error(&host, wrong_robot, true);
     let mut extra_slot = native_config(&scene, &library);
     extra_slot.slots.insert(SlotId("wifi".into()), SlotImage::NativeLibrary { path: library.clone(), abi_version: 1 });
-    expect_error(&host, extra_slot, false);
+    expect_refusal(&host, extra_slot, "processor_slots");
     let mut mixed = native_config(&scene, &library);
     mixed.slots.insert(SlotId("ap".into()), SlotImage::Vendor { artifacts: ImageArtifacts::Raw(library.clone()) });
-    expect_error(&host, mixed, true);
+    expect_refusal(&host, mixed, "mixed_firmware_library");
     let mut abi = native_config(&scene, &library);
     abi.slots.insert(SlotId("mcu".into()), SlotImage::NativeLibrary { path: library.clone(), abi_version: 2 });
     expect_error(&host, abi, true);
@@ -410,7 +417,7 @@ fn configuration_is_validated_before_anything_loads() {
     }
     let mut aggregate = native_config(&scene, &library);
     aggregate.slots.insert(SlotId("mcu".into()), node);
-    expect_error(&host, aggregate, true);
+    expect_refusal(&host, aggregate, "mixed_firmware_library");
     let mut powered = emulated.clone();
     powered.slots.insert(SlotId("ap".into()), SlotImage::ProcessorLibrary { path: library.clone(), abi_version: 2 });
     expect_error(&host, powered, true);

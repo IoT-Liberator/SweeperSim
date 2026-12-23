@@ -19,9 +19,11 @@ use std::path::Path;
 #[cfg(test)]
 use std::sync::OnceLock;
 
+mod choices;
 mod geometry;
 mod selection;
 mod sdf;
+pub use choices::*;
 pub use selection::*;
 
 #[cfg(test)]

@@ -270,7 +270,7 @@ impl Board {
                 self.advance_peer(true, out)?;
             }
             let ending = fault.id.is_none();
-            let d = crate::physics::disturbances::Disturbance::from_spec(&fault.spec, ending)?;
+            let d = crate::physics::disturbances::Disturbance::from_spec(&fault.spec, ending, &[])?;
             self.peer.disturb(d)?;
             let ns = (u128::from(self.ticks()) * 125 / 3) as u64;
             say(out, format!("{} at_ns={ns}", crate::physics::disturbances::record(&fault.spec, ending)))?;

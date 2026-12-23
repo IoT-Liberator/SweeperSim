@@ -28,13 +28,6 @@ pub struct Entry {
 
 include!(concat!(env!("OUT_DIR"), "/robots.rs"));
 
-impl Entry {
-    /// Whether emulated processors exist for this robot: only the S50's do.
-    pub fn emulated_processors(&self) -> bool {
-        self.name == "roborock_s50"
-    }
-}
-
 /// The robot with this id.
 pub fn by_id(id: u32) -> Option<&'static Entry> {
     ROBOTS.iter().find(|r| r.id == id)

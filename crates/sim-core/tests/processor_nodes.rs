@@ -377,3 +377,49 @@ fn two_robots_in_turn() {
         host.destroy(key).unwrap();
     }
 }
+
+#[test]
+#[ignore = "build the firmware workspace examples"]
+fn a_robot_nobody_named() {
+    let temp = Scratch::new();
+    let image = temp.0.join("echo.bin");
+    fs::write(&image, echo()).unwrap();
+    let (library, ap) = (plugin("sweepersim_fw_s50"), plugin("sweepersim_node_s50_ap"));
+    let sdf = include_str!("../../../robots/s50/robot.sdf")
+        .replace("<model name=\"roborock_s50\">", "<model name=\"nobody\">");
+    let run = |coupling: &str, slots: [(&str, &Path); 2]| {
+        let robot = temp.0.join(format!("{coupling}.sdf"));
+        let text = sdf.replace(
+            "tightly_coupled=\"false\"",
+            &format!("tightly_coupled=\"{coupling}\""),
+        );
+        fs::write(&robot, text).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sweepersim"));
+        command.args(["run", "--for", "100ms", "--robot"]).arg(&robot);
+        command.arg("--scene").arg(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/native-firmware/scenes/room.json"),
+        );
+        for (flag, path) in slots {
+            command.arg(flag).arg(path);
+        }
+        let out = command.output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let libraries = [("--navigation-library", &*library), ("--mcu-library", &*library)];
+    let nodes = [("--ap-node", &*ap), ("--mcu-node", &*library)];
+    let mixed = [("--ap-node", &*ap), ("--custom-firmware", &*image)];
+    for coupling in ["false", "true", "unknown"] {
+        for slots in [libraries, nodes] {
+            let (code, said) = run(coupling, slots);
+            assert_eq!(code, Some(0), "{coupling}: {said}");
+        }
+    }
+    let (code, said) = run("false", mixed);
+    assert_eq!(code, Some(0), "{said}");
+    for coupling in ["true", "unknown"] {
+        let (code, said) = run(coupling, mixed);
+        assert_eq!(code, Some(2), "{said}");
+        assert!(said.contains("[tightly_coupled]"), "{said}");
+    }
+}

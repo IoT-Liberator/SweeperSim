@@ -62,6 +62,12 @@ pub enum SessionError {
     InvalidArgument {
         detail: String,
     },
+    /// A set of processors the robot may not run with; `code` does not
+    /// change, `detail` is the sentence to show.
+    Refused {
+        code: &'static str,
+        detail: String,
+    },
     BackendFailure {
         backend: String,
         detail: String,
@@ -76,6 +82,7 @@ impl fmt::Display for SessionError {
             }
             Self::InvalidState { state, detail } => write!(f, "invalid state {state:?}: {detail}"),
             Self::InvalidArgument { detail } => write!(f, "invalid argument: {detail}"),
+            Self::Refused { code, detail } => write!(f, "{detail} [{code}]"),
             Self::BackendFailure { backend, detail } => write!(f, "{backend}: {detail}"),
         }
     }

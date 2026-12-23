@@ -293,19 +293,20 @@ pub(crate) mod native {
 
     /// The header of a recording: what a replay must know and what identifies
     /// the run.
-    fn header(graph: &Graph, spec: &crate::host::RecordInputs, soc: Option<f64>) -> Result<Vec<(&'static str, String)>, String> {
+    fn header(graph: &Graph, spec: &crate::host::RecordInputs, soc: Option<f64>) -> Result<Vec<(String, String)>, String> {
         let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", tape::fnv1a64(bytes));
         let library = |path: &Path| -> Result<String, String> {
             std::fs::read(path).map(|b| hash(&b)).map_err(|e| format!("{}: {e}", path.display()))
         };
+        let names = crate::robot::lanes(&graph.robot.processors);
         let slots = match &graph.mcu {
-            Some(_) => format!("ap:{},mcu:{}", graph.topology.ap_role(), abi::MCU),
-            None => format!("ap:{}", graph.topology.ap_role()),
+            Some(_) => format!("{}:{},{}:{}", names[0], graph.topology.ap_role(), names[1], abi::MCU),
+            None => format!("{}:{}", names[0], graph.topology.ap_role()),
         };
         let link = graph.link.as_ref().map_or_else(|| "off".into(), |l| {
             format!("baud={},latency_us={},jitter_us={},seed={}", l.baud, l.latency_us, l.jitter_us, l.seed)
         });
-        let mut header = vec![
+        let fixed = [
             ("contract", format!("sil={} io={} v2={}", abi::ABI, io_abi::ABI, v2::ABI)),
             ("engine", env!("CARGO_PKG_VERSION").to_string()),
             ("step_ns", "1000000".into()),
@@ -319,15 +320,16 @@ pub(crate) mod native {
             ("strict", graph.strict.to_string()),
             ("link", link),
             ("from_step", spec.from_ms.to_string()),
-            ("library.ap", library(&graph.navigation)?),
         ];
+        let mut header: Vec<(String, String)> = fixed.into_iter().map(|(key, value)| (key.into(), value)).collect();
+        header.push((format!("library.{}", names[0]), library(&graph.navigation)?));
         if let Some(mcu) = &graph.mcu {
-            header.push(("library.mcu", library(mcu)?));
+            header.push((format!("library.{}", names[1]), library(mcu)?));
         }
         if let Some(soc) = soc {
-            header.push(("battery_soc", soc.to_string()));
+            header.push(("battery_soc".into(), soc.to_string()));
         }
-        header.extend(graph.identity.iter().cloned());
+        header.extend(graph.identity.iter().map(|(key, value)| (key.to_string(), value.clone())));
         Ok(header)
     }
 
@@ -587,7 +589,8 @@ pub(crate) mod native {
             }
             for (slot, plugin) in [Some(&mut ap), mcu.as_mut()].into_iter().enumerate() {
                 let Some(plugin) = plugin else { continue };
-                let file = graph.storage.as_ref().map(|dir| dir.join(["ap.bin", "mcu.bin"][slot]));
+                let name = &crate::robot::lanes(&graph.robot.processors)[slot];
+                let file = graph.storage.as_ref().map(|dir| dir.join(format!("{name}.bin")));
                 let initial = match &file {
                     Some(file) if file.is_file() => {
                         std::fs::read(file).map_err(|e| format!("persistent storage: {e}"))?
@@ -730,6 +733,11 @@ pub(crate) mod native {
                 self.pose = pose;
             }
             self.z_roll_pitch = [reply.z, reply.roll, reply.pitch];
+        }
+
+        /// The robot's processor slots, the navigating one first.
+        pub(crate) fn lanes(&self) -> Vec<String> {
+            crate::robot::lanes(&self.robot.processors)
         }
 
         /// A change to the world or a fault, from this instant on.

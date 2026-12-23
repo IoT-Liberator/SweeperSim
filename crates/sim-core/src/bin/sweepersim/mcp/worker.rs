@@ -123,6 +123,7 @@ fn reason_text(e: &SessionError) -> String {
     match e {
         SessionError::InvalidState { detail, .. } => detail.clone(),
         SessionError::InvalidArgument { detail } => detail.clone(),
+        SessionError::Refused { detail, .. } => detail.clone(),
         SessionError::Unsupported { detail, .. } => detail.clone(),
         SessionError::BackendFailure { detail, .. } => detail.clone(),
     }
@@ -132,6 +133,7 @@ fn code_of(e: &SessionError) -> &'static str {
     match e {
         SessionError::InvalidState { .. } => "invalid_state",
         SessionError::InvalidArgument { .. } => "invalid_argument",
+        SessionError::Refused { code, .. } => code,
         SessionError::Unsupported { .. } => "unsupported",
         SessionError::BackendFailure { .. } => "firmware_error",
     }

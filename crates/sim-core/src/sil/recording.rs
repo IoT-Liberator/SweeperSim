@@ -19,11 +19,12 @@ pub(crate) struct Tape {
 }
 
 impl Tape {
-    pub fn open(spec: &RecordInputs, header: &[(&str, String)]) -> Result<Self, String> {
+    pub fn open(spec: &RecordInputs, header: &[(String, String)]) -> Result<Self, String> {
         let fail = |e: std::io::Error| format!("recording {}: {e}", spec.path.display());
         let file = File::create(&spec.path).map_err(fail)?;
+        let header: Vec<(&str, String)> = header.iter().map(|(key, value)| (key.as_str(), value.clone())).collect();
         Ok(Self {
-            writer: Writer::new(file, header).map_err(fail)?,
+            writer: Writer::new(file, &header).map_err(fail)?,
             from: spec.from_ms,
             to: spec.to_ms.unwrap_or(u64::MAX),
             max_bytes: spec.max_bytes,

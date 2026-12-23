@@ -54,7 +54,7 @@ impl Plan for NativePlan {
 
 #[cfg(test)]
 pub(crate) fn clock(ms: u64) -> Clock {
-    graph_clock(ms, &crate::robot::resolve_value("roborock_s50").unwrap().robot.processors)
+    graph_clock(ms, &crate::robot::s50().processors)
 }
 
 pub(crate) fn graph_clock(ms: u64, processors: &[ProcessorSpec]) -> Clock {
@@ -399,7 +399,7 @@ impl Owner<'_> {
     fn fault(&mut self, now: u64, id: Option<u64>, spec: FaultSpec) {
         let ending = id.is_none();
         let at = VirtualTime(now * MS);
-        let applied = crate::physics::disturbances::Disturbance::from_spec(&spec, ending).and_then(|d| self.engine.disturb(d));
+        let applied = crate::physics::disturbances::Disturbance::from_spec(&spec, ending, &self.engine.lanes()).and_then(|d| self.engine.disturb(d));
         if let Err(detail) = applied {
             if let Some(id) = id {
                 let error = SessionError::Unsupported { operation: "inject", detail };

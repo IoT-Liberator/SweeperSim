@@ -409,7 +409,7 @@ fn workspace_limits_and_scenes() {
     c.fails("batch_run", json!({"slots":{"ap":"sweepersim_fw_s50","mcu":"sweepersim_fw_s50"},
         "scenarios":(0..5).map(|_| json!({"scene":"room","duration_ms":3600000})).collect::<Vec<_>>()}), "limit_exceeded");
     c.fails("session_create", json!({"model":"roborock_s50","scene":"nowhere","slots":{"ap":"sweepersim_fw_s50","mcu":"sweepersim_fw_s50"}}), "invalid_argument");
-    c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"sweepersim_fw_s50"}}), "invalid_argument");
+    c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"sweepersim_fw_s50"}}), "processor_slots");
 
     // A created session starts on request; the dock scenes load.
     for scene in ["dock_room", "house_dock", "house"] {

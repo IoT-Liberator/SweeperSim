@@ -105,6 +105,7 @@ failed operation returns `isError` with
 | `invalid_argument` | A value names nothing or is out of range; the hint lists what exists. |
 | `invalid_state` | Not possible now (not started, run in progress, failed session). |
 | `unsupported` | This kind of session, robot or server cannot do it. |
+| `processor_slots`, `mixed_firmware_library`, `board_not_emulated`, `chip_not_emulated`, `tightly_coupled` | The robot does not run with this set of processors; the message says why. |
 | `limit_exceeded` | See [limits](#limits). |
 | `permission_denied` | Needs a launch option, or a path leaves the workspace. |
 | `unknown_session`, `unknown_ticket`, `unknown_run`, `stale`, `not_found` | The handle is gone or wrong. |

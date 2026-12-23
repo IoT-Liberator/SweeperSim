@@ -16,7 +16,7 @@ use std::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct Difference {
     pub step: u64,
-    pub slot: &'static str,
+    pub slot: String,
     pub field: String,
     pub recorded: String,
     pub replayed: String,
@@ -44,7 +44,7 @@ fn plain<T: Copy>(block: &Block) -> Result<T, String> {
     Ok(unsafe { std::ptr::read_unaligned(block.bytes.as_ptr().cast::<T>()) })
 }
 
-fn differ(step: u64, slot: usize, recorded: &[u8], fields: &Fields) -> Option<Difference> {
+fn differ(step: u64, slot: &str, recorded: &[u8], fields: &Fields) -> Option<Difference> {
     let offset = (0..recorded.len().max(fields.bytes.len())).find(|&i| recorded.get(i) != fields.bytes.get(i))?;
     let (name, at, length, kind) = fields
         .names
@@ -55,7 +55,7 @@ fn differ(step: u64, slot: usize, recorded: &[u8], fields: &Fields) -> Option<Di
     let part = |bytes: &[u8]| bytes.get(at..at + length).map_or_else(|| "none".into(), |b| show(b, kind));
     Some(Difference {
         step,
-        slot: ["ap", "mcu"][slot],
+        slot: slot.into(),
         field: name,
         recorded: part(recorded),
         replayed: part(&fields.bytes),
@@ -89,7 +89,10 @@ pub fn replay(recording: &Path, ap: &Path, mcu: Option<&Path>) -> Result<Report,
         return Err(format!("the recording's contract is {contract}, this build speaks {want}"));
     }
     let model: u32 = header("robot_id")?.parse().map_err(|_| "bad robot_id")?;
-    let processors = header("slots")?.split(',').count();
+    let slots_header = header("slots")?;
+    // `name:role` of each processor, in the order of the recording's blocks.
+    let names: Vec<&str> = slots_header.split(',').filter_map(|slot| slot.split(':').next()).collect();
+    let processors = names.len();
     if processors != 1 + usize::from(mcu.is_some()) {
         return Err(format!("this recording has {processors} processor(s); give one library for each"));
     }
@@ -106,7 +109,8 @@ pub fn replay(recording: &Path, ap: &Path, mcu: Option<&Path>) -> Result<Report,
     while let Some(block) = reader.next().map_err(shown)? {
         let index = usize::from(block.slot);
         let slot = slots.get_mut(index).ok_or("a block for a processor the header does not name")?;
-        let fail = |e: String| format!("{} at step {}: {e}", ["ap", "mcu"][index], block.step);
+        let name = names[index];
+        let fail = |e: String| format!("{name} at step {}: {e}", block.step);
         match block.kind {
             tape::CONFIG => {
                 let config: v2::Config = plain(&block)?;
@@ -139,7 +143,7 @@ pub fn replay(recording: &Path, ap: &Path, mcu: Option<&Path>) -> Result<Report,
                 let mut fields = Fields::named();
                 fields.output(&out);
                 report.compared += 1;
-                if let Some(first) = differ(block.step, index, &block.bytes, &fields) {
+                if let Some(first) = differ(block.step, name, &block.bytes, &fields) {
                     report.first = Some(first);
                     return Ok(report);
                 }

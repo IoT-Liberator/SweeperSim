@@ -28,7 +28,7 @@ impl Settings {
     }
     pub fn check(&self) -> Result<()> {
         let robot = &crate::assets::ROBOTS[self.robot_index()];
-        if !robot.emulated_processors() && (self.board() || self.bench()) {
+        if !crate::emulates(robot.name) && (self.board() || self.bench()) {
             return Err("Emulated processors are available for the Roborock S50 only".into());
         }
         if self.board() {

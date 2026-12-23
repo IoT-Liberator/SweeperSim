@@ -94,7 +94,7 @@ fn a_direct_ap_robot_from_a_file_has_the_same_tools_and_says_what_is_not_modelle
     assert!(!catalog.to_string().contains("synthetic-direct-ap.sdf"));
 
     let both = c.call("session_create", json!({"model":DIRECT,"scene":"room","slots":{"ap":"fw","mcu":"fw"}}));
-    assert_eq!(both["error"]["code"], "invalid_argument", "{both}");
+    assert_eq!(both["error"]["code"], "processor_slots", "{both}");
     c.fails("session_create", json!({"model":DIRECT,"scene":"room","slots":{"ap":"fw"},"link":{}}), "unsupported");
     let key = create(&mut c, json!({"model":DIRECT,"scene":"room","slots":{"ap":"fw"}}));
     press(&mut c, &key);

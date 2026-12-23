@@ -144,7 +144,22 @@ pub unsafe extern "C" fn sweepersim_native_board_map_saving_v1(ctx: *mut c_void,
     })).unwrap_or(PANIC)
 }
 
-/// Select the SDF for this S50 board or bench launch only. Same lifetime and status
+/// 1 when the board of the robot `name` (an ID or SDF path) can be emulated,
+/// 0 when it cannot, -1 when there is no such robot.
+///
+/// # Safety
+/// A non-null name is a NUL-terminated UTF-8 string borrowed for this call.
+#[no_mangle]
+pub unsafe extern "C" fn sweepersim_native_board_emulated_v1(name: *const c_char) -> c_int {
+    catch_unwind(AssertUnwindSafe(|| {
+        if name.is_null() { return -1; }
+        let Ok(name) = (unsafe { text(name, "robot", MAX_PATH) }) else { return -1 };
+        let Ok(robot) = sil::native::Graph::resolve(Some(name)) else { return -1 };
+        c_int::from(crate::robot::board_wired(&robot))
+    })).unwrap_or(-1)
+}
+
+/// Select the SDF for this board or bench launch only. Same lifetime and status
 /// conventions as sweepersim_native_processor_v1. See native-options.h.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_board_robot_v1(ctx: *mut c_void, name: *const c_char) -> c_int {
@@ -158,7 +173,7 @@ pub unsafe extern "C" fn sweepersim_native_board_robot_v1(ctx: *mut c_void, name
         } else {
             let Ok(name) = (unsafe { text(name, "robot", MAX_PATH) }) else { return ERROR };
             let Ok(robot) = sil::native::Graph::resolve(Some(name)) else { return ERROR };
-            if robot.name != "roborock_s50" { return ERROR; }
+            if !crate::robot::board_wired(&robot) { return ERROR; }
             Some(robot)
         };
         inbox.board_robot = choice;

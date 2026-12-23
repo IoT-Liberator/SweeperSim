@@ -16,7 +16,7 @@ fn json(report: &ReplayReport) -> String {
     let first = report.first.as_ref().map(|d| {
         Object::new()
             .int("step", d.step)
-            .str("slot", d.slot)
+            .str("slot", &d.slot)
             .str("field", &d.field)
             .str("recorded", &d.recorded)
             .str("replayed", &d.replayed)

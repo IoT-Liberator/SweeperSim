@@ -4,7 +4,7 @@
 
 use super::options::{Origin, RunSpec};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, robot_model, CreateOptions, EngineHost, HostSettings};
+use sweepersim_engine::host::{json, robot_facts, robot_model, CreateOptions, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
@@ -34,67 +34,55 @@ fn admission(error: SessionError) -> Exit {
 
 pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
     let scene = spec.scene.clone().ok_or_else(|| config_error("--scene FILE is required"))?;
-    let mut slots = BTreeMap::new();
-    let native = spec.mcu_library.is_some() || spec.navigation_library.is_some();
-    let emulated = spec.ap_node.is_some() || spec.mcu_node.is_some() || spec.root.is_some() || spec.flash.is_some() || spec.firmware.is_some() || spec.linux_image.is_some();
-    match (native, emulated) {
-        (true, true) => return Err(config_error("choose native libraries or emulated images, not both (processor nodes use the board path)")),
-        (false, false) => {
-            return Err(config_error(
-                "no processors: give native controller libraries, or --root and --firmware",
-            ))
-        }
-        (true, false) => {
-            let ap = spec.navigation_library.clone().ok_or_else(|| config_error("--navigation-library FILE is required"))?;
-            if let Some(mcu) = spec.mcu_library.clone() {
-                slots.insert(SlotId("mcu".into()), SlotImage::NativeLibrary { path: mcu, abi_version: 1 });
-            }
-            slots.insert(SlotId("ap".into()), SlotImage::NativeLibrary { path: ap, abi_version: 1 });
-        }
-        (false, true) => {
-            let node = |path| SlotImage::ProcessorLibrary { path, abi_version: 1 };
-            if spec.flash.is_some() && (spec.root.is_some() || spec.linux_image.is_some() || spec.ap_node.is_some()) {
-                return Err(config_error("--flash replaces --root, --linux-image and --ap-node"));
-            }
-            let ap = match (&spec.ap_node, &spec.root) {
-                (Some(path), None) if spec.linux_image.is_none() => node(path.clone()),
-                (Some(_), _) => return Err(config_error("choose --ap-node or a boot directory")),
-                (None, Some((root, origin))) => {
-                    let kernel = spec.linux_image.clone();
-                    let artifacts = ImageArtifacts::BootDirectory { root: root.clone(), kernel: kernel.clone() };
-                    match (origin, kernel) {
-                        (Origin::Vendor, None) => SlotImage::Vendor { artifacts },
-                        _ => SlotImage::Custom { artifacts },
-                    }
-                }
-                (None, None) => match &spec.flash {
-                    Some((image, origin)) => {
-                        let artifacts = ImageArtifacts::FlashImage(image.clone());
-                        match origin {
-                            Origin::Vendor => SlotImage::Vendor { artifacts },
-                            Origin::Custom => SlotImage::Custom { artifacts },
-                        }
-                    }
-                    None => return Err(config_error("--root DIR, --flash FILE or --ap-node FILE is required")),
-                },
-            };
-            let mcu = match (&spec.mcu_node, &spec.firmware) {
-                (Some(path), None) => node(path.clone()),
-                (Some(_), Some(_)) => return Err(config_error("choose --mcu-node or an MCU flash image")),
-                (None, Some((path, origin))) => {
-                    let artifacts = ImageArtifacts::Raw(path.clone());
-                    match origin {
-                        Origin::Vendor => SlotImage::Vendor { artifacts },
-                        Origin::Custom => SlotImage::Custom { artifacts },
-                    }
-                }
-                (None, None) => return Err(config_error("--firmware FILE or --mcu-node FILE is required")),
-            };
-            slots.insert(SlotId("ap".into()), ap);
-            slots.insert(SlotId("mcu".into()), mcu);
-        }
+    let value = spec.robot.clone().or_else(super::environment_robot);
+    let robot = robot_model(value.as_deref()).map_err(config_error)?;
+    // The robot's own slot names; a slot it lacks keeps the usual one, and
+    // the engine refuses it.
+    let names = robot_facts(value.as_deref().unwrap_or(&robot.id)).map_err(config_error)?.slots;
+    let ap = SlotId(names.first().map_or("ap", String::as_str).into());
+    let mcu = SlotId(names.get(1).map_or("mcu", String::as_str).into());
+    let library = |path: &PathBuf| SlotImage::NativeLibrary { path: path.clone(), abi_version: 1 };
+    let node = |path: &PathBuf| SlotImage::ProcessorLibrary { path: path.clone(), abi_version: 1 };
+    let image = |artifacts, origin: &Origin| match origin {
+        Origin::Vendor => SlotImage::Vendor { artifacts },
+        Origin::Custom => SlotImage::Custom { artifacts },
+    };
+    let linux = spec.root.is_some() || spec.flash.is_some() || spec.linux_image.is_some();
+    if spec.flash.is_some() && (spec.root.is_some() || spec.linux_image.is_some() || spec.ap_node.is_some()) {
+        return Err(config_error("--flash replaces --root, --linux-image and --ap-node"));
     }
-    let robot = robot_model(spec.robot.clone().or_else(super::environment_robot).as_deref()).map_err(config_error)?;
+    if spec.ap_node.is_some() && linux {
+        return Err(config_error("choose --ap-node or a boot directory"));
+    }
+    if spec.navigation_library.is_some() && (spec.ap_node.is_some() || linux) {
+        return Err(config_error("choose --navigation-library, --ap-node, a boot directory or a flash image"));
+    }
+    if spec.linux_image.is_some() && spec.root.is_none() {
+        return Err(config_error("--linux-image needs --root DIR"));
+    }
+    if [spec.mcu_library.is_some(), spec.mcu_node.is_some(), spec.firmware.is_some()].iter().filter(|f| **f).count() > 1 {
+        return Err(config_error("choose one of --mcu-library, --mcu-node and --firmware"));
+    }
+    let mut slots = BTreeMap::new();
+    if let Some(path) = &spec.navigation_library {
+        slots.insert(ap, library(path));
+    } else if let Some(path) = &spec.ap_node {
+        slots.insert(ap, node(path));
+    } else if let Some((root, origin)) = &spec.root {
+        let kernel = spec.linux_image.clone();
+        // A replaced kernel makes the system the owner's own.
+        let origin = if kernel.is_some() { &Origin::Custom } else { origin };
+        slots.insert(ap, image(ImageArtifacts::BootDirectory { root: root.clone(), kernel }, origin));
+    } else if let Some((flash, origin)) = &spec.flash {
+        slots.insert(ap, image(ImageArtifacts::FlashImage(flash.clone()), origin));
+    }
+    if let Some(path) = &spec.mcu_library {
+        slots.insert(mcu, library(path));
+    } else if let Some(path) = &spec.mcu_node {
+        slots.insert(mcu, node(path));
+    } else if let Some((path, origin)) = &spec.firmware {
+        slots.insert(mcu, image(ImageArtifacts::Raw(path.clone()), origin));
+    }
     let start = match spec.start {
         None => StartPose::Dock,
         Some([x, y, yaw]) => StartPose::World(Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] }),

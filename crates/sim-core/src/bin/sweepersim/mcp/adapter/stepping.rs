@@ -31,6 +31,12 @@ impl Adapter {
         model.filter(|m| !m.builtin).map_or(0.17, |m| m.facts.radius_m)
     }
 
+    /// The processor slots of the open session's robot.
+    pub(super) fn processor_slots(&self) -> Vec<String> {
+        let model = self.current.as_ref().and_then(|l| self.models.iter().find(|m| m.facts.id == l.recipe.model));
+        model.map_or_else(Vec::new, |m| m.facts.slots.clone())
+    }
+
     pub(super) fn send_input(&mut self, input: Value) -> Answer<String> {
         let live = self.current.as_mut().expect("checked by the caller");
         if live.tickets.len() >= MAX_INPUTS {
@@ -38,11 +44,6 @@ impl Adapter {
         }
         let linked = live.recipe.link.is_some()
             || (live.recipe.strict && self.models.iter().any(|m| m.facts.id == live.recipe.model && !m.facts.direct));
-        if input["fault"] == "processor_halt" && input["target"] == "mcu"
-            && self.models.iter().any(|m| m.facts.id == live.recipe.model && m.facts.direct)
-        {
-            return Err(invalid("This robot has one processor: halt target ap."));
-        }
         if input["fault"].as_str().is_some_and(|f| f.starts_with("link_")) && !linked {
             return Err(Fail::new("unsupported", "This session has no processor link.")
                 .hint("Create it with a link argument (two processors, software in the loop)."));
