@@ -28,10 +28,10 @@ cargo build "${cargo_args[@]}" --workspace --manifest-path firmware/Cargo.toml -
 if ((build_board)); then
     bash tools/build-unicorn-linux.sh "$offline"
 fi
-cargo build "${cargo_args[@]}" --manifest-path Desktop.Gtk/Cargo.toml
-install -m 755 Desktop.Gtk/target/release/sweepersim-gtk target/release/sweepersim-gtk
+cargo build "${cargo_args[@]}" --manifest-path gui/GTK4/Cargo.toml
+install -m 755 gui/GTK4/target/release/sweepersim-gtk target/release/sweepersim-gtk
 if ((test_ui)); then
-    cargo run "${cargo_args[@]}" --manifest-path Desktop.Shared/Cargo.toml --bin scene-check
+    cargo run "${cargo_args[@]}" --manifest-path gui/shared/Cargo.toml --bin scene-check
     cargo test "${cargo_args[@]}" -p sim-ipc-proto
     if ((build_board)); then
         S50_UNICORN_DIR="$PWD/.work/r16/linux" cargo test "${cargo_args[@]}" -p unicorn-worker -- --include-ignored --test-threads=1
@@ -39,10 +39,10 @@ if ((test_ui)); then
     cargo test "${cargo_args[@]}" -p sim-core --test view_rig --test view_trace --test view_stream
     cargo test "${cargo_args[@]}" -p sim-core --bin s50 default_scene
     LIBRARY_PATH="$PWD/target/release:${LIBRARY_PATH:-}" LD_LIBRARY_PATH="$PWD/target/release:${LD_LIBRARY_PATH:-}" \
-        cargo test "${cargo_args[@]}" --manifest-path Desktop.Shared/Cargo.toml --lib
-    gcc -std=c11 -Wall -Wextra -Werror tools/test-view.c -Ltarget/release -ls50_runtime -lm \
+        cargo test "${cargo_args[@]}" --manifest-path gui/shared/Cargo.toml --lib
+    gcc -std=c11 -Wall -Wextra -Werror tools/check/test-view.c -Ltarget/release -ls50_runtime -lm \
         -Wl,-rpath,'$ORIGIN' -o target/release/test-view
-    target/release/test-view tools/view-slice.mesh
+    target/release/test-view tools/check/view-slice.mesh
     target/release/verify-sweepersim-fw
     target/release/sweepersim-gtk --self-test native
     target/release/sweepersim-gtk --self-test bench

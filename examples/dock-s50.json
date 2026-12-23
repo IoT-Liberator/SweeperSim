@@ -13,7 +13,7 @@
     2.5,
     3.141592653589793
   ],
-  "dockFile": "../docks/roborock-s50.sdf",
+  "dockFile": "../robots/s50/dock.sdf",
   "start": [
     0.332,
     2.5,

@@ -10,7 +10,7 @@ Convention: **[mock-up]** = behaviour present in the mock-up; **[proposed]** = r
 
 Purpose: the robot seen from above, with each sensor at its physical position from the SDF and with its current value.
 
-**Drawing** (from `data/robot-s50.json`):
+**Drawing** (from `../../gui/shared/data/robot-s50.json`):
 - Circular body, radius 0.1765 m. Display scale: 1 m = 450 px in the mock-up; at implementation, scale with the window, keeping the proportions.
 - Wheels as rectangles at y = ±0.1195 m (22 × 70 mm at scale).
 - LiDAR turret at (0.031; 0) m, radius 0.044 m, with a dotted ring.
@@ -58,7 +58,7 @@ Six tiles (3 × 2 grid): small title, large monospace value with tabular figures
 
 ## 7. Logic analyzer
 
-Data: `data/analyzer-channels.json`.
+Data: `../../gui/shared/data/analyzer-channels.json`.
 
 - **Name column** (132 px): rows of 15 px, grouped under domain headers "LINUX · R16" (amber) and "MCU · STM32" (blue). Each row: short coloured bar (3 × 10 px) + name + current value (monospace).
 - **Timeline**: on each row, byte blocks (labelled with the value: "FA A0", "APP_DONE", "18 B") for the serial channels and pulses/level for the digital channels (DRDY, PE9, PE11, buttons). Time axis above (ms), default window 20 ms.

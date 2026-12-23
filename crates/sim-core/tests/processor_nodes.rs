@@ -289,7 +289,7 @@ fn board_abi_inherits_each_unused_argument_independently() {
             String::from_utf8_lossy(&output.stdout)
         );
     }
-    let sdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/roborock-s50.sdf");
+    let sdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/s50/robot.sdf");
     let cases: &[(u32, bool)] = if foreign_default {
         &[(2, false), (2, true), (1, true), (2, false)]
     } else {

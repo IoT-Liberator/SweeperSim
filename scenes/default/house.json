@@ -65,6 +65,6 @@
   "mesh": "house.mesh",
   "view": "house.view",
   "surface": "surfaces.xml",
-  "dockFile": "../../docks/roborock-s50.sdf",
+  "dockFile": "../../robots/s50/dock.sdf",
   "soft": "furniture.xml"
 }

@@ -17,10 +17,10 @@ target/release/s50 --sram 64 > "$out/version.log"
 target/release/s50 --imu > "$out/bosch.log"
 cat "$out/negative.log" "$out/version.log" "$out/bosch.log"
 if [ -d .work/unicorn ]; then
-  python3 -B tools/compare_cores.py > "$out/unicorn.log"
+  python3 -B tools/check/compare_cores.py > "$out/unicorn.log"
   cat "$out/unicorn.log"
 else
-  echo "Skipped: tools/compare_cores.py (no .work/unicorn)"
+  echo "Skipped: tools/check/compare_cores.py (no .work/unicorn)"
 fi
 export FUZZ_CASES="$PWD/.work/cpu-cases" FUZZ_OUT="$PWD/.work/cpu-results"
 cargo test --release --workspace --locked -- --include-ignored --nocapture > "$out/workspace.log" 2>&1 || { tail -32 "$out/workspace.log"; exit 1; }

@@ -738,7 +738,7 @@ mod wall_tests {
 
     #[test]
     fn a_model_without_the_response_produces_no_wall_events() {
-        let s6 = robot::Robot::parse(include_str!("../../../robots/roborock-s6-pure.sdf")).unwrap();
+        let s6 = robot::Robot::parse(include_str!("../../../robots/s6-pure/robot.sdf")).unwrap();
         assert!(s6.model.sensors.iter().all(|s| s.wall.is_none()));
         let mut w = Worker::with_model(&s6.model);
         assert!(w.fit.wall.is_none());

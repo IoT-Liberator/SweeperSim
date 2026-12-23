@@ -16,7 +16,7 @@ installs the desktop application, public default house, demo firmware and
 worker. Installers built locally are unsigned.
 
 For an interactive installer check, pass the MSI to
-`tools/installer/Test-Msi.ps1 -Msi <path-to-msi>`.
+`tools/package/installer/Test-Msi.ps1 -Msi <path-to-msi>`.
 
 ## Headless example
 

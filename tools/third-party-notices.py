@@ -14,8 +14,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFESTS = ("Cargo.toml", "firmware/Cargo.toml", "Desktop.Shared/Cargo.toml",
-             "Desktop.Gtk/Cargo.toml", "Desktop.WinUI/Cargo.toml")
+MANIFESTS = ("Cargo.toml", "firmware/Cargo.toml", "gui/shared/Cargo.toml",
+             "gui/GTK4/Cargo.toml", "gui/WinUI3/Cargo.toml")
 PREFIXES = ("license", "licence", "copying", "notice", "unlicense", "copyright")
 
 

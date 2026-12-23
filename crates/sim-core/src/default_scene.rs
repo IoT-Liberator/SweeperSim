@@ -79,8 +79,8 @@ fn default_scene_keeps_its_station_soft_furniture_surfaces_and_rooms() {
     let folder = folder();
     let scene = std::fs::read_to_string(folder.join("house.json")).unwrap();
     // Relative, so the same file works in the tree and in every package,
-    // where docks/ lies beside scenes/.
-    assert!(scene.contains(r#""dockFile": "../../docks/roborock-s50.sdf""#));
+    // where robots/ lies beside scenes/.
+    assert!(scene.contains(r#""dockFile": "../../robots/s50/dock.sdf""#));
     for (id, room) in (16..).zip(["Bedroom", "Office", "Entrance", "Living Room", "Kitchen", "Bathroom"]) {
         let entry = format!("\"id\": {id},\n      \"name\": \"{room}\"");
         assert!(scene.contains(&entry), "room {id} {room}");
@@ -117,8 +117,8 @@ fn default_scene_keeps_its_station_soft_furniture_surfaces_and_rooms() {
 fn default_scene_loads_for_every_public_robot() {
     let spec = spec();
     for sdf in [
-        include_str!("../../../robots/roborock-s6-pure.sdf"),
-        include_str!("../../../robots/xiaomi-mjstg1.sdf"),
+        include_str!("../../../robots/s6-pure/robot.sdf"),
+        include_str!("../../../robots/mjstg1/robot.sdf"),
     ] {
         let robot = robot::Robot::parse(sdf).unwrap();
         for at in [[6.775, 4.775, 0.0], spec.start] {

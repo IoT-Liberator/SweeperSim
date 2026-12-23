@@ -86,13 +86,13 @@ pub const RESOURCES: &[Resource] = &[
     resource!("sweepersim://example/src/navigation.rs", "Example firmware: navigation", "text/x-rust", "Navigation of the example (role 2).", text!("examples/native-firmware/src/navigation.rs")),
     resource!("sweepersim://example/dock/lib.rs", "Example firmware: docking and charging", "text/x-rust", "Board I/O extension: dock infrared, seating, charging (template variant dock).", text!("examples/dock-firmware/lib.rs")),
     resource!("sweepersim://firmware/README.md", "Firmware builds and boards", "text/markdown", "Processor node example, stream format and CPU boundary signals.", text!("firmware/README.md")),
-    resource!("sweepersim://robot/roborock_s50.sdf", "S50 model", "application/xml", "Geometry, dynamics, sensor placement and board wiring.", text!("robots/roborock-s50.sdf")),
-    resource!("sweepersim://robot/roborock_s6_pure.sdf", "S6 Pure model", "application/xml", "Software in the loop only.", text!("robots/roborock-s6-pure.sdf")),
-    resource!("sweepersim://robot/xiaomi_mijia_g1_mjstg1.sdf", "Mijia G1 model", "application/xml", "Software in the loop only.", text!("robots/xiaomi-mjstg1.sdf")),
+    resource!("sweepersim://robot/roborock_s50.sdf", "S50 model", "application/xml", "Geometry, dynamics, sensor placement and board wiring.", text!("robots/s50/robot.sdf")),
+    resource!("sweepersim://robot/roborock_s6_pure.sdf", "S6 Pure model", "application/xml", "Software in the loop only.", text!("robots/s6-pure/robot.sdf")),
+    resource!("sweepersim://robot/xiaomi_mijia_g1_mjstg1.sdf", "Mijia G1 model", "application/xml", "Software in the loop only.", text!("robots/mjstg1/robot.sdf")),
     resource!("sweepersim://dock/roborock_s50.sdf", "S50 dock model", "application/xml", "Geometry of the charging dock.", DOCK),
 ];
 
-pub const DOCK: &str = text!("docks/roborock-s50.sdf");
+pub const DOCK: &str = text!("robots/s50/dock.sdf");
 
 const TEMPLATE_CARGO: &str = r#"[package]
 name = "my-firmware"

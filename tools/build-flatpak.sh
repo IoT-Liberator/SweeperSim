@@ -13,7 +13,7 @@ tree=$job/app
 files=$tree/files
 mkdir -p "$tree/var"
 printf '[Application]\nname=%s\nruntime=org.gnome.Platform/x86_64/51\nsdk=org.gnome.Sdk/x86_64/51\n' "$app" >"$tree/metadata"
-bash tools/stage-linux.sh "$files" "$job"
+bash tools/package/stage-linux.sh "$files" "$job"
 flatpak build-finish --command=sweepersim-gtk --socket=wayland --socket=fallback-x11 --device=dri "$tree"
 flatpak build-export "$job/repo" "$tree" stable
 bundle="SweeperSim-$version-linux-x86_64.flatpak"

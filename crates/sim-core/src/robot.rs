@@ -19,7 +19,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::sync::OnceLock;
 
-const BUILT_IN: &str = include_str!("../../../robots/roborock-s50.sdf");
+const BUILT_IN: &str = include_str!("../../../robots/s50/robot.sdf");
 const SIM: &str = "urn:iot-liberator:sim";
 /// A joint limit at least this large stands for no limit: SDF writes an
 /// unlimited axis as ±1e16.
@@ -255,8 +255,8 @@ impl MotorFeedback {
 /// name) and text. Selected by id, ignoring case and hyphen/underscore.
 const BUILT_INS: [(&str, &str); 3] = [
     ("roborock_s50", BUILT_IN),
-    ("roborock_s6_pure", include_str!("../../../robots/roborock-s6-pure.sdf")),
-    ("xiaomi_mijia_g1_mjstg1", include_str!("../../../robots/xiaomi-mjstg1.sdf")),
+    ("roborock_s6_pure", include_str!("../../../robots/s6-pure/robot.sdf")),
+    ("xiaomi_mijia_g1_mjstg1", include_str!("../../../robots/mjstg1/robot.sdf")),
 ];
 
 const fn built_in_ids() -> [&'static str; BUILT_INS.len()] {
@@ -1470,8 +1470,8 @@ mod tests {
 
     const MODELS: [&str; 3] = [
         BUILT_IN,
-        include_str!("../../../robots/xiaomi-mjstg1.sdf"),
-        include_str!("../../../robots/roborock-s6-pure.sdf"),
+        include_str!("../../../robots/mjstg1/robot.sdf"),
+        include_str!("../../../robots/s6-pure/robot.sdf"),
     ];
 
     fn args(list: &[&str]) -> Vec<OsString> {
@@ -1529,11 +1529,11 @@ mod tests {
 
     #[test]
     fn a_file_path_loads_that_file() {
-        let path = sdf("roborock-s6-pure.sdf");
+        let path = sdf("s6-pure/robot.sdf");
         let chosen = resolve_value(&path).unwrap();
         assert_eq!((chosen.id(), chosen.source.as_str()), ("roborock_s6_pure", path.as_str()));
         // The file of an embedded model is that model.
-        let same = resolve_value(&sdf("roborock-s50.sdf")).unwrap();
+        let same = resolve_value(&sdf("s50/robot.sdf")).unwrap();
         assert!(same.same_model(&resolve_value("roborock-s50").unwrap()));
         assert!(!same.same_model(&chosen));
     }
@@ -1543,7 +1543,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("robot-resolve-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("roborock_s50.sdf");
-        std::fs::write(&file, include_str!("../../../robots/xiaomi-mjstg1.sdf")).unwrap();
+        std::fs::write(&file, include_str!("../../../robots/mjstg1/robot.sdf")).unwrap();
         let path = file.to_str().unwrap();
         assert_eq!(resolve_value(path).unwrap().id(), "xiaomi_mijia_g1_mjstg1");
         // Without separator or suffix, ids come first even if a file would match.

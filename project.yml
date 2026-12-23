@@ -7,11 +7,8 @@ targets:
     type: tool
     platform: macOS
     sources:
-      # The dot makes XcodeGen take the directory for a file without a type.
-      - path: Desktop.SwiftUI
+      - path: gui/SwiftUI
         type: group
-      - Mockups/Chassis.swift
-      - Mockups/Graphics.swift
     settings:
       base:
         PRODUCT_NAME: SweeperSim

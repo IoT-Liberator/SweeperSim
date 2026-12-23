@@ -320,7 +320,7 @@ pub(crate) fn wheel(part: Part, angle: f64, profile: &[[f64; 2]], floor_mu: f64,
 /// The S50's castor roller and drive wheel as the model gives them, and the
 /// loads they carry standing on a flat floor (read from a settled robot).
 pub(crate) fn s50_parts() -> (Part, Part) {
-    let model = Model::parse(include_str!("../../../robots/roborock-s50.sdf")).unwrap();
+    let model = Model::parse(include_str!("../../../robots/s50/robot.sdf")).unwrap();
     let mut d = Dynamics::new(&model, 0.70);
     for _ in 0..800 {
         d.step([0.0; 2]);
@@ -536,7 +536,7 @@ fn climbs(rug: Option<f64>) -> bool {
 /// The S50 model's first named floor surface's static coefficient, the
 /// floor's everywhere outside regions.
 fn first_surface() -> f64 {
-    let model = Model::parse(include_str!("../../../robots/roborock-s50.sdf")).unwrap();
+    let model = Model::parse(include_str!("../../../robots/s50/robot.sdf")).unwrap();
     model.floor_friction[0].1[0]
 }
 
@@ -544,7 +544,7 @@ fn first_surface() -> f64 {
 fn a_drive_wheel_held_at_a_rug_edge_climbs_when_the_rug_is_carpet() {
     // A 35 mm tyre on a 7 mm corner needs μ ≥ 0.75 to climb slowly; the
     // floor's laminate gives 0.70 and the model's low-pile carpet 0.88.
-    let model = Model::parse(include_str!("../../../robots/roborock-s50.sdf")).unwrap();
+    let model = Model::parse(include_str!("../../../robots/s50/robot.sdf")).unwrap();
     let carpet = model.floor_friction.iter().find(|(name, _)| name == "low_pile_carpet").expect("the model lists carpet").1[0];
     assert!(first_surface() < 0.75 && carpet > 0.75, "{} {carpet}", first_surface());
     assert!(!climbs(None), "held on the floor's own friction");

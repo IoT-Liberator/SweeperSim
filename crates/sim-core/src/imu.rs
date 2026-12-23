@@ -264,9 +264,9 @@ mod tests {
     use super::*;
 
     const MODELS: [&str; 3] = [
-        include_str!("../../../robots/roborock-s50.sdf"),
-        include_str!("../../../robots/roborock-s6-pure.sdf"),
-        include_str!("../../../robots/xiaomi-mjstg1.sdf"),
+        include_str!("../../../robots/s50/robot.sdf"),
+        include_str!("../../../robots/s6-pure/robot.sdf"),
+        include_str!("../../../robots/mjstg1/robot.sdf"),
     ];
 
     fn figures_of(text: &str) -> crate::robot::ImuNoise {

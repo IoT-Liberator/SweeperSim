@@ -7,8 +7,8 @@ __pycache__/
 *.pyc
 /dist/
 /SweeperSim.xcodeproj/
-/Desktop.Gtk/target/
-/Desktop.WinUI/target/
-/Desktop.Shared/target/
+/gui/GTK4/target/
+/gui/WinUI3/target/
+/gui/shared/target/
 /firmware/target/
 /examples/sweep/target/

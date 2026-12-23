@@ -222,7 +222,7 @@ fn with_roller(factor: f64, wide: Wide) -> Option<robot::Model> {
     if factor == 1.0 && wide == Wide::No {
         return None;
     }
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/roborock-s50.sdf");
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/s50/robot.sdf");
     let text = std::fs::read_to_string(src).unwrap();
     let r = 0.0125 * factor;
     let swap = |text: String, from: &str, to: String| {

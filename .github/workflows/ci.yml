@@ -29,7 +29,7 @@ jobs:
           done
           cargo fmt -p native-firmware-example -p s50-protocol --check
           cargo fmt --manifest-path examples/sweep/Cargo.toml -p sweep-core -p sweep-sil -p sweep-client --check
-          for manifest in Desktop.Shared Desktop.Gtk Desktop.WinUI; do
+          for manifest in gui/shared gui/GTK4 gui/WinUI3; do
             cargo fmt --manifest-path "$manifest/Cargo.toml" --check
           done
 
@@ -74,14 +74,14 @@ jobs:
           cargo build --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target
           cargo test --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
       - name: Portable desktop checks
-        run: cargo run --release --locked --manifest-path Desktop.Shared/Cargo.toml --bin scene-check
+        run: cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
       - name: Telemetry and scene tools
         if: runner.os != 'Windows'
         run: |
-          python3 -B tools/test_telemetry.py
-          node --test tools/test_telemetry_view.js
-          python3 -B tools/test_mechanics_scene.py
-          cd tools/validate && python3 -B test_truth_slice.py && python3 -B test_slam_matcher_eval.py
+          python3 -B tools/telemetry/test_telemetry.py
+          node --test tools/telemetry/test_telemetry_view.js
+          python3 -B tools/check/test_mechanics_scene.py
+          cd tools/diag/validate && python3 -B test_truth_slice.py && python3 -B test_slam_matcher_eval.py
 
   packages:
     uses: ./.github/workflows/package.yml

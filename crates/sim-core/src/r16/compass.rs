@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn compass_mounts_rotate_with_all_three_physics_angles() {
-        let mut model = Model::parse(include_str!("../../../../robots/roborock-s50.sdf")).unwrap();
+        let mut model = Model::parse(include_str!("../../../../robots/s50/robot.sdf")).unwrap();
         let mut sensors = model.sensors.iter_mut().filter(|s| s.qmc.is_some());
         assert!(sensors.next().unwrap().pose[1] < 0.0);
         let left = sensors.next().unwrap();

@@ -26,9 +26,9 @@ try {
         Invoke-BuildStep 'cargo.exe' (@('build','--workspace','--manifest-path','firmware/Cargo.toml','--target-dir','target')+$flags)
         & "$PSScriptRoot\build-unicorn.ps1" -Offline:$Offline
     }
-    Invoke-BuildStep 'cargo.exe' (@('build','--manifest-path','Desktop.WinUI/Cargo.toml')+$flags)
+    Invoke-BuildStep 'cargo.exe' (@('build','--manifest-path','gui/WinUI3/Cargo.toml')+$flags)
     $target="$root\target\winui"
-    & "$PSScriptRoot\installer\Stage-Rust.ps1" -Destination $target
+    & "$PSScriptRoot\package\installer\Stage-Rust.ps1" -Destination $target
     $app="$target\SweeperSim.exe"
     if($Test -or $Extended){
         $oldWorkerDir=$env:S50_UNICORN_DIR
@@ -52,7 +52,7 @@ try {
         try {
             $env:LIB="$root\target\release;$oldLib"
             $env:PATH="$root\target\release;$probePath"
-            Invoke-BuildStep 'cargo.exe' (@('test','--manifest-path','Desktop.Shared/Cargo.toml','--lib')+$flags)
+            Invoke-BuildStep 'cargo.exe' (@('test','--manifest-path','gui/shared/Cargo.toml','--lib')+$flags)
         } finally {
             $env:LIB=$oldLib
             $env:PATH=$probePath
@@ -69,7 +69,7 @@ try {
         }
     }
     if($Package){
-        & "$PSScriptRoot\installer\Build-Msi.ps1" -VisualStudio $vs -ProductVersion $PackageVersion -Offline:$Offline
+        & "$PSScriptRoot\package\installer\Build-Msi.ps1" -VisualStudio $vs -ProductVersion $PackageVersion -Offline:$Offline
     }
     if($Run){ & $app }
 } finally {

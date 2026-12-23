@@ -459,20 +459,20 @@ fn the_process_model_reports_its_canonical_id_and_source() {
     // An id in another spelling, and the same model as a file, name the process model.
     for (id, sdf) in [
         ("roborock_s50", "builtin:roborock_s50"),
-        ("roborock_s50", concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/roborock-s50.sdf")),
+        ("roborock_s50", concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/robot.sdf")),
     ] {
         let asked = RobotModel { id: id.into(), sdf: sdf.into(), model_config: None };
         assert_eq!(check_robot(&asked), Ok(()), "{sdf}");
     }
     assert_eq!(select_robot("Roborock-S50").unwrap(), model);
-    assert_eq!(select_robot(concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/roborock-s50.sdf")).unwrap(), model);
+    assert_eq!(select_robot(concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/robot.sdf")).unwrap(), model);
 }
 
 #[test]
 fn a_session_for_another_model_is_refused_naming_both() {
     for (id, sdf) in [
         ("roborock_s6_pure", "builtin:roborock_s6_pure"),
-        ("roborock_s6_pure", concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/roborock-s6-pure.sdf")),
+        ("roborock_s6_pure", concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s6-pure/robot.sdf")),
     ] {
         let e = check_robot(&RobotModel { id: id.into(), sdf: sdf.into(), model_config: None }).unwrap_err();
         assert!(e.contains("roborock_s50") && e.contains("roborock_s6_pure") && e.contains("one robot model per process"), "{e}");
@@ -495,7 +495,7 @@ fn the_environment_selects_the_process_model() {
         assert_eq!((model.id.as_str(), model.sdf.to_str().unwrap()), (id, sdf));
         return;
     }
-    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/roborock-s6-pure.sdf");
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s6-pure/robot.sdf");
     for (value, expect) in [
         ("xiaomi-mijia-g1-mjstg1", "xiaomi_mijia_g1_mjstg1|builtin:xiaomi_mijia_g1_mjstg1".to_string()),
         (file, format!("roborock_s6_pure|{file}")),

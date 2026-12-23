@@ -2002,7 +2002,7 @@ pub(crate) mod rug_rig {
 mod tests {
     use super::*;
 
-    const S50: &str = include_str!("../../../robots/roborock-s50.sdf");
+    const S50: &str = include_str!("../../../robots/s50/robot.sdf");
 
     fn s50() -> Model {
         Model::parse(S50).unwrap()
@@ -2173,8 +2173,8 @@ mod tests {
     fn every_model_stands_level_on_the_floor() {
         let models = [
             S50,
-            include_str!("../../../robots/roborock-s6-pure.sdf"),
-            include_str!("../../../robots/xiaomi-mjstg1.sdf"),
+            include_str!("../../../robots/s6-pure/robot.sdf"),
+            include_str!("../../../robots/mjstg1/robot.sdf"),
         ];
         for text in models {
             let model = Model::parse(text).unwrap();
@@ -3681,8 +3681,8 @@ mod tests {
 
     const MODELS: [&str; 3] = [
         S50,
-        include_str!("../../../robots/roborock-s6-pure.sdf"),
-        include_str!("../../../robots/xiaomi-mjstg1.sdf"),
+        include_str!("../../../robots/s6-pure/robot.sdf"),
+        include_str!("../../../robots/mjstg1/robot.sdf"),
     ];
 
     /// A closed box of a mesh layer, twelve triangles wound outwards, in a

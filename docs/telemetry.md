@@ -18,7 +18,7 @@ physics history remains at 400 Hz. A pause advances no simulated time.
 
 ## Inspect locally
 
-Open `tools/telemetry-view.html` in a current desktop browser on macOS
+Open `tools/telemetry/telemetry-view.html` in a current desktop browser on macOS
 or Windows. Keep `telemetry-view.js` beside it. Choose a local `.tlm`
 or drop it on the page. No server, upload, build step or installation is
 needed. Use a completed capture or a stable copy of an interrupted one.
@@ -79,7 +79,7 @@ Choose **Wheel power**, **Brushes and fan**, **Battery** or **Dock supply**
 in the viewer. For CSV, use the field names without the `power.` prefix.
 
 ```sh
-python3 tools/telemetry.py "$run.tlm" --start 0 --end 30 --stream power \
+python3 tools/telemetry/telemetry.py "$run.tlm" --start 0 --end 30 --stream power \
   --channels seated,pilot,rated,gate,detector_v,adapter_v,adapter_a,pack_v,cell_a,soc
 ```
 
@@ -122,7 +122,7 @@ CSV records the actual 7-bit address in decimal. Other profiles may
 wire different addresses or have no chip.
 
 ```sh
-python3 tools/telemetry.py "$run.tlm" --stream qmc0 \
+python3 tools/telemetry/telemetry.py "$run.tlm" --stream qmc0 \
   --channels ap_tick,address,status,mode,raw_x,raw_y,raw_z,valid,x_ut,y_ut,z_ut
 ```
 
@@ -154,19 +154,19 @@ an interval, reduce it to extrema for plotting or show the dock signals.
 
 ```sh
 run="$HOME/Library/Application Support/org.iotliberator.sweepersim/recordings/linux-UUID"
-python3 tools/telemetry.py "$run.tlm"
-python3 tools/telemetry.py --list-channels
-python3 tools/telemetry.py "$run.tlm" --start 5 --end 25 --stream sample \
+python3 tools/telemetry/telemetry.py "$run.tlm"
+python3 tools/telemetry/telemetry.py --list-channels
+python3 tools/telemetry/telemetry.py "$run.tlm" --start 5 --end 25 --stream sample \
   --channels truth.x,truth.y,truth.yaw,live.duty_l,physics.load_r --output "$run.motion.csv"
-python3 tools/telemetry.py "$run.tlm" --start 5 --end 25 --stream imu \
+python3 tools/telemetry/telemetry.py "$run.tlm" --start 5 --end 25 --stream imu \
   --channels gz,ax,ay --pixels 600 --output "$run.imu.csv"
-python3 tools/telemetry.py "$run.tlm" --stream imu --imu-si --channels gz,az \
+python3 tools/telemetry/telemetry.py "$run.tlm" --stream imu --imu-si --channels gz,az \
   --output "$run.imu-si.csv"
-python3 tools/telemetry.py "$run.tlm" --stream digital \
+python3 tools/telemetry/telemetry.py "$run.tlm" --stream digital \
   --channels ir_l,ir_t,ir_r,seated --output "$run.dock.csv"
 ```
 
-In PowerShell use `py -3 tools/telemetry.py "$run.tlm"` after setting
+In PowerShell use `py -3 tools/telemetry/telemetry.py "$run.tlm"` after setting
 `$run = 'C:\path\to\recording'`. Write each command on
 one line. The default JSON includes file size, per-stream bytes and
 coverage, and counts per contiguous section. The mean rate is the number
@@ -236,9 +236,9 @@ file structure and does not establish that the simulation succeeded.
 
 ## Synthetic checks
 
-Run `python3 -B tools/test_telemetry.py` and, with Node.js 20+ available,
-`node --test tools/test_telemetry_view.js`. For an interactive smoke test,
-`node tools/test_telemetry_view.js --fixture synthetic.tlm` creates a new
+Run `python3 -B tools/telemetry/test_telemetry.py` and, with Node.js 20+ available,
+`node --test tools/telemetry/test_telemetry_view.js`. For an interactive smoke test,
+`node tools/telemetry/test_telemetry_view.js --fixture synthetic.tlm` creates a new
 synthetic 20-second file. It has a gyro spike at 5 s, a brief bumper
 transition, an MCU restart at 8 s and an epoch change at 14 s. Node is
 only used for these tests.

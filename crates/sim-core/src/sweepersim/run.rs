@@ -357,7 +357,7 @@ mod tests {
         }
     }
 
-    const S50_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/roborock-s50.sdf");
+    const S50_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/robot.sdf");
 
     #[test]
     fn native_model_and_explicit_sdf_belong_to_each_session() {

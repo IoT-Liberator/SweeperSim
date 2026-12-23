@@ -116,7 +116,7 @@ fn drive(s: &State, (v, w): (f64, f64), integral: &mut [f64; 2]) -> [f64; 2] {
 }
 
 fn model() -> Model {
-    Model::parse(include_str!("../../../../robots/roborock-s50.sdf")).unwrap()
+    Model::parse(include_str!("../../../../robots/s50/robot.sdf")).unwrap()
 }
 
 #[test]

@@ -90,7 +90,7 @@ fn stay_awake() {
     }
     const QOS_CLASS_USER_INITIATED: u32 = 0x19;
     // NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical,
-    // as Desktop.SwiftUI/NativeRuntime.swift asks for the app.
+    // as gui/SwiftUI/session/NativeRuntime.swift asks for the app.
     const OPTIONS: u64 = (0x00FF_FFFF & !(1 << 20)) | 0xFF_0000_0000;
     unsafe {
         // QoS classes order by value: interactive 0x21 > initiated 0x19 > ...

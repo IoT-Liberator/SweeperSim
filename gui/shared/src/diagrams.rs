@@ -1,0 +1,835 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Device-independent drawings. Coordinates are logical pixels, text uses its top edge.
+use crate::{
+    desktop::{Floor, Lane, Projection},
+    readings::{readings, SENSORS},
+    reference::Reference,
+    Session,
+};
+use std::f64::consts::{PI, TAU};
+pub type P = (f64, f64);
+pub type Rgb = [u8; 3];
+#[derive(Clone, Copy)]
+pub enum Ink {
+    Text,
+    Muted,
+    Card,
+    Tile,
+    Edge,
+    Blue,
+    Green,
+    Gold,
+    Red,
+    Ground,
+    Wall,
+    Backdrop,
+    Grid,
+    Dark,
+    White,
+    Sea,
+    Ray,
+    Body,
+    /// The tint of the robot's room of this number (from 1).
+    Room(u8),
+}
+use Ink::*;
+/// Room tints, by room number: the Mac app's (`RobotRoomTint`).
+const ROOMS_LIGHT: [Rgb; 8] = [
+    [255, 214, 214],
+    [255, 233, 176],
+    [214, 240, 194],
+    [197, 236, 240],
+    [213, 221, 255],
+    [238, 213, 251],
+    [255, 217, 236],
+    [226, 230, 196],
+];
+const ROOMS_DARK: [Rgb; 8] = [
+    [92, 43, 51],
+    [90, 67, 22],
+    [44, 77, 38],
+    [23, 74, 82],
+    [44, 58, 112],
+    [74, 45, 104],
+    [101, 41, 74],
+    [69, 74, 30],
+];
+impl Ink {
+    pub fn rgb(self, dark: bool) -> Rgb {
+        let (l, d) = match self {
+            Text => ([28, 33, 40], [244, 246, 250]),
+            Muted => ([77, 86, 98], [189, 198, 210]),
+            Card => ([255, 255, 255], [43, 43, 45]),
+            Tile => ([246, 247, 249], [54, 55, 58]),
+            Edge => ([118, 130, 144], [151, 163, 177]),
+            Blue => ([0, 94, 156], [122, 209, 255]),
+            Green => ([8, 110, 91], [98, 221, 194]),
+            Gold => ([146, 78, 9], [255, 197, 110]),
+            Red => ([180, 22, 57], [255, 181, 193]),
+            Ground => ([227, 235, 244], [62, 84, 108]),
+            Wall => ([113, 134, 158], [192, 208, 225]),
+            Backdrop => ([234, 234, 232], [25, 26, 28]),
+            Grid => ([218, 218, 216], [39, 40, 43]),
+            Dark => ([34, 47, 63], [22, 27, 35]),
+            White => ([253, 254, 255], [235, 240, 246]),
+            Sea => ([157, 225, 209], [39, 109, 106]),
+            Ray => ([160, 119, 70], [196, 162, 112]),
+            Body => ([230, 235, 242], [61, 70, 83]),
+            Room(id) => {
+                let i = usize::from(id.max(1) - 1) % ROOMS_LIGHT.len();
+                (ROOMS_LIGHT[i], ROOMS_DARK[i])
+            }
+        };
+        if dark {
+            d
+        } else {
+            l
+        }
+    }
+}
+pub trait Surface {
+    fn line(&mut self, a: P, b: P, c: Ink, t: f64);
+    fn rect(&mut self, a: P, w: f64, h: f64, c: Ink);
+    fn disc(&mut self, a: P, r: f64, c: Ink);
+    fn polygon(&mut self, v: &[P], c: Ink);
+    fn text(&mut self, a: P, s: &str, size: f64, c: Ink, align: f64);
+    fn label(&mut self, x: f64, y: f64, s: &str, c: Ink) {
+        self.text((x, y), s, 12., c, 0.)
+    }
+    fn center(&mut self, x: f64, y: f64, s: &str, c: Ink) {
+        self.text((x, y), s, 12., c, 0.5)
+    }
+    fn rounded(&mut self, (x, y): P, w: f64, h: f64, c: Ink) {
+        let r = (w.min(h) * 0.45).clamp(0., 8.);
+        self.rect((x + r, y), w - 2. * r, h, c);
+        self.rect((x, y + r), w, h - 2. * r, c);
+        for x in [x + r, x + w - r] {
+            for y in [y + r, y + h - r] {
+                self.disc((x, y), r, c)
+            }
+        }
+    }
+    fn card(&mut self, x: f64, y: f64, w: f64, h: f64, outline: Ink, body: Ink) {
+        self.rounded((x, y), w, h, outline);
+        self.rounded((x + 1., y + 1.), w - 2., h - 2., body)
+    }
+    fn arc(&mut self, (x, y): P, r: f64, start: f64, end: f64, c: Ink, t: f64, dashed: bool) {
+        let p = |i: f64| {
+            let a = start + (end - start) * i / 72.;
+            (x + r * a.cos(), y + r * a.sin())
+        };
+        for i in 0..72 {
+            if !dashed || i % 2 == 0 {
+                self.line(p(i as f64), p(i as f64 + 1.), c, t)
+            }
+        }
+    }
+}
+pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
+    if w < 250. || h < 150. {
+        return;
+    }
+    let (x, y) = (w * 0.5, h * 0.5);
+    let r = ((w - 224.) * 0.45).min(h * 0.37).max(10.);
+    let at = |u: f64, v: f64| (x - v * r / 0.1765, y - u * r / 0.1765);
+    let center = (x, y);
+    p.disc((x, y + 2.), r + 1., Edge);
+    p.disc(center, r, Card);
+    p.disc(center, r - 3., Body);
+    p.arc(center, r - 2., -PI, 0., Muted, 4., false);
+    p.arc(center, r - 8., 0., TAU, Edge, 1., true);
+    if s.live.bumper != 0 {
+        p.arc(center, r - 2., -PI, 0., Red, 7., false)
+    }
+    p.center(x, y - r - 23., "FRONT", Muted);
+    for v in [0.1195, -0.1195] {
+        let (a, b) = at(0., v);
+        p.rounded((a - r * 0.064, b - r * 0.21), r * 0.128, r * 0.42, Dark);
+        for i in -2..=2 {
+            let y = b + i as f64 * r * 0.065;
+            p.line((a - r * 0.034, y), (a + r * 0.034, y), Edge, 1.);
+        }
+    }
+    let turret = at(0.031, 0.);
+    for (radius, c) in [
+        (0.335, Green),
+        (0.321, Body),
+        (0.264, Edge),
+        (0.249, Card),
+        (0.158, Dark),
+    ] {
+        p.disc(turret, r * radius, c);
+    }
+    for (u, v) in [(0.174, 0.), (0.152, 0.085), (0.152, -0.085)] {
+        p.disc(at(u, v), 2.6, Dark)
+    }
+    let values = readings(s.live);
+    for (i, (u, v)) in sensor_locations().into_iter().enumerate() {
+        let left = i < 6;
+        let yy = if left {
+            (h - 34.) * i as f64 / 5.
+        } else {
+            (h - 34.) * (i - 6) as f64 / 4.
+        } + 1.;
+        let (tx, edge, align) = if left {
+            (105., 109., 1.)
+        } else {
+            (w - 105., w - 109., 0.)
+        };
+        let q = at(u, v);
+        let joint = (if left { x - r * 0.88 } else { x + r * 0.88 }, yy + 9.);
+        p.line((edge, yy + 9.), joint, Edge, 1.);
+        p.line(joint, q, Edge, 1.);
+        let warn = values[i] == "Drop" || values[i] == "Contact";
+        if matches!(i, 0 | 3 | 6 | 7 | 8) {
+            p.disc(q, 4., Muted);
+            p.disc(q, 2.4, Body);
+        }
+        p.disc(q, 1.7, if warn { Red } else { Blue });
+        p.text((tx, yy), SENSORS[i], 12., Text, align);
+        p.text(
+            (tx, yy + 15.),
+            &values[i],
+            12.,
+            if warn {
+                Red
+            } else if values[i] == "No signal" || values[i] == "Not fitted" {
+                Muted
+            } else {
+                Blue
+            },
+            align,
+        );
+    }
+    p.center(x, h - 19., "— Top     ··· Under", Muted);
+}
+// The SDF uses +x forward and +y to the left. Keep the order in readings::SENSORS.
+fn sensor_locations() -> [P; 11] {
+    [
+        (0.155, 0.047),
+        (0.152, 0.085),
+        (0.1248, 0.1248),
+        (0.061, 0.15),
+        (0.01, 0.),
+        (0., 0.1195),
+        (0.155, -0.047),
+        (0.061, -0.15),
+        (0.039, -0.16),
+        (0.031, 0.),
+        (0., -0.1195),
+    ]
+}
+pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
+    if w < 300. || h < 160. {
+        return;
+    }
+    let (x, y) = (w * 0.5, h * 0.5);
+    let chip = (w * 0.29).clamp(106., 204.);
+    let side = (w * 0.22).clamp(86., 155.);
+    let gap = (w - chip) * 0.5 - side - 10.;
+    let outer = x - chip / 2.;
+    p.card(outer, 10., chip, h - 20., Edge, Tile);
+    p.text(
+        (x, y - 65.),
+        "STM32F103",
+        if chip > 130. { 16. } else { 14. },
+        Text,
+        0.5,
+    );
+    p.center(
+        x,
+        y - 38.,
+        if s.config.board() || s.config.bench() {
+            "Cortex-M3"
+        } else {
+            "Native"
+        },
+        Muted,
+    );
+    p.center(x, y - 19., "72 MHz", Muted);
+    for (i, key) in ["PC", "SP"].iter().enumerate() {
+        let v = s.register([15, 13][i]);
+        if v != "—" {
+            p.center(x, y + 7. + 17. * i as f64, &format!("{key} {v}"), Text)
+        }
+    }
+    p.center(x, y + 43., &format!("Tick {}", s.live.ticks), Text);
+    p.center(x, y + 65., s.phase(), Green);
+    let duty = |v: f64| format!("{:.1} %", v * 100.);
+    let events = |i: usize| s.counts[i].to_string();
+    let rows = [
+        (
+            "Allwinner R16",
+            "Linux · UART0",
+            "USART2",
+            format!("{} / {}", s.counts[2], s.counts[3]),
+            matches!(bus, 2 | 3 | 10 | 11 | 12),
+        ),
+        ("Console", "Read-only", "USART1", events(1), bus == 1),
+        (
+            "Keys A · B · C",
+            "Start / Home / Spot",
+            "GPIO",
+            events(8),
+            bus == 8,
+        ),
+        (
+            "LED",
+            "TIM2 · unconfirmed",
+            "PWM",
+            s.bench["ledPwmPct"]
+                .as_f64()
+                .map(|n| format!("{n:.1} %"))
+                .or_else(|| s.core.get("LED PWM").cloned())
+                .unwrap_or_else(|| "—".into()),
+            false,
+        ),
+        (
+            "Bosch IMU",
+            "SPI2 · DRDY",
+            "SPI2",
+            events(4),
+            matches!(bus, 4 | 5),
+        ),
+        (
+            "Left motor",
+            "TIM3 · PWM",
+            "PWM",
+            duty(s.live.duty_l),
+            bus == 6,
+        ),
+        (
+            "Right motor",
+            "TIM3 · PWM",
+            "PWM",
+            duty(s.live.duty_r),
+            bus == 7,
+        ),
+        (
+            "Encoders",
+            "262 ppr · 50 Hz",
+            "EXTI",
+            format!("{} / {}", s.live.left, s.live.right),
+            matches!(bus, 6 | 7),
+        ),
+        (
+            "Bumper",
+            "GPIO · 4.5 mm",
+            "GPIO",
+            readings(s.live)[2].clone(),
+            bus == 9,
+        ),
+    ];
+    for (i, (name, desc, kind, value, active)) in rows.into_iter().enumerate() {
+        let left = i < 4;
+        let dy = (h - 24.) / if left { 4. } else { 5. };
+        let yy = 12. + (if left { i } else { i - 4 } as usize) as f64 * dy + dy * 0.5;
+        let hh = (dy * 0.77).min(76.);
+        let (a, b, z) = if left {
+            (10., 10. + side, outer)
+        } else {
+            (w - side - 10., w - side - 10., w - outer)
+        };
+        let color = if i == 8 && s.live.bumper != 0 {
+            Red
+        } else if active {
+            Blue
+        } else {
+            Muted
+        };
+        if i == 3 {
+            for j in 0..10 {
+                let x = b + (z - b) * j as f64 / 10.;
+                p.line((x, yy), (x + (z - b) / 20., yy), color, 1.);
+            }
+        } else {
+            p.line((b, yy), (z, yy), color, if active { 3.8 } else { 1.6 });
+        }
+        if gap >= 62. {
+            p.center((b + z) * 0.5, yy - 32., kind, color);
+            if value.chars().count() as f64 * 7. < gap {
+                p.center((b + z) * 0.5, yy - 17., &value, color)
+            }
+        }
+        p.card(
+            a,
+            yy - hh * 0.5,
+            side,
+            hh,
+            if active { color } else { Edge },
+            if active { Body } else { Card },
+        );
+        p.label(a + 9., yy - 15., name, if active { color } else { Text });
+        if hh >= 32. {
+            p.label(
+                a + 9.,
+                yy + 2.,
+                if side < 127. && i == 3 {
+                    "TIM2 · ?"
+                } else if side < 119. && i == 2 {
+                    "A · B · C"
+                } else {
+                    desc
+                },
+                Muted,
+            )
+        }
+    }
+}
+pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, span: f64) {
+    if w < 170. || h < 50. {
+        return;
+    }
+    let x = 132.;
+    let len = w - x - 8.;
+    let step = ((h - 18.) / (lanes.len() + 2) as f64).clamp(13., 20.);
+    for i in 0..=4 {
+        let frac = i as f64 / 4.;
+        let a = x + len * frac;
+        p.line((a, 17.), (a, h), Grid, 1.);
+        if i % 2 == 0 || len > 340. {
+            p.text(
+                (a, 0.),
+                &format!("{:.1} ms", 1000. * ((end - span).max(0.) + frac * span)),
+                12.,
+                Muted,
+                if i == 0 {
+                    0.
+                } else if i == 4 {
+                    1.
+                } else {
+                    0.5
+                },
+            )
+        }
+    }
+    let mut y = 18.;
+    // Spans that were not recorded, the same in every lane: shade them under
+    // the names and say so, so that they do not read as silence.
+    for &(a, b) in lanes.first().map_or(&[][..], |lane| &lane.gaps) {
+        let (left, right) = (x + len * a, x + len * b);
+        p.rect((left, 17.), (right - left).max(1.), h - 17., Body);
+        p.line((left, 17.), (left, h), Muted, 1.);
+        p.line((right, 17.), (right, h), Muted, 1.);
+        if right - left > 80. {
+            p.center((left + right) / 2., h - 16., "Not recorded", Text)
+        }
+    }
+    for linux in [true, false] {
+        let mut rows = lanes.iter().filter(|l| l.linux == linux).peekable();
+        if rows.peek().is_none() {
+            continue;
+        }
+        p.rect((0., y), w, step, Tile);
+        p.label(
+            8.,
+            y,
+            if linux {
+                "LINUX  ·  R16"
+            } else {
+                "MCU  ·  STM32"
+            },
+            if linux { Gold } else { Blue },
+        );
+        y += step;
+        for (i, lane) in rows.enumerate() {
+            let color = [Blue, Gold, Green, Red, Muted][i % 5];
+            p.rect((7., y + 2.), 3., step - 4., color);
+            p.label(
+                14.,
+                y,
+                if lane.channel == 4 {
+                    "SPI2 MOSI/IO"
+                } else {
+                    lane.name
+                },
+                Text,
+            );
+            if let Some(value) = lane.value {
+                p.text((x - 5., y), &format!("{value:02X}"), 12., Muted, 1.)
+            }
+            let b = y + step - 2.;
+            p.line((x, b), (w - 8., b), Edge, 0.8);
+            let mut prev = w;
+            for &(m, value) in &lane.markers {
+                let a = x + len * m;
+                if prev - a < 1. {
+                    continue;
+                }
+                if matches!(lane.channel,1..=4|10..=12) {
+                    let width = (prev - a).min(30.);
+                    p.rect((a, y + 1.), width, step - 2., Body);
+                    p.rect((a, y + 1.), 1.8, step - 2., color);
+                    if width > 21. {
+                        p.label(a + 3., y, &format!("{value:02X}"), Text)
+                    }
+                    prev = a;
+                    continue;
+                }
+                if matches!(lane.channel, 8 | 9) && value != 0 {
+                    p.line((a, 18.), (a, h), color, 0.8);
+                    if lane.channel == 8 && prev - a > 17. {
+                        p.label(
+                            a + 4.,
+                            y,
+                            match value {
+                                1 => "A",
+                                2 => "B",
+                                4 => "C",
+                                _ => "•",
+                            },
+                            color,
+                        );
+                    }
+                }
+                let e = (a + 4.).min(prev);
+                p.line((a, b), (a, y + 4.), color, 1.3);
+                p.line((a, y + 4.), (e, y + 4.), color, 1.3);
+                p.line((e, y + 4.), (e, b), color, 1.3);
+                prev = a;
+            }
+            y += step;
+        }
+    }
+    if lanes.is_empty() {
+        p.center(w / 2., h * 0.5, "No channels in this selection", Muted)
+    }
+}
+
+fn cells(
+    p: &mut impl Surface,
+    grid: &[u8],
+    width: usize,
+    at: impl Fn(f64, f64) -> P,
+    col: impl Fn(u8) -> Option<Ink>,
+) {
+    if width == 0 {
+        return;
+    }
+    for (j, row) in grid.chunks(width).enumerate() {
+        let mut i = 0;
+        while i < row.len() {
+            let v = row[i];
+            let a = i;
+            while i < row.len() && row[i] == v {
+                i += 1
+            }
+            if let Some(ink) = col(v) {
+                p.polygon(
+                    &[(a, j), (i, j), (i, j + 1), (a, j + 1)].map(|(x, y)| at(x as f64, y as f64)),
+                    ink,
+                )
+            }
+        }
+    }
+}
+fn map(
+    p: &mut impl Surface,
+    s: &Session,
+    projection: Option<&Projection>,
+    (left, top): P,
+    w: f64,
+    h: f64,
+) {
+    let m = s.view.map;
+    if m.width == 0 || m.height == 0 || s.view.grid.is_empty() {
+        p.center(
+            left + w / 2.,
+            top + h / 2. - 8.,
+            if s.config.board() {
+                "Waiting for SLAM map"
+            } else {
+                "No Linux map in this mode"
+            },
+            Muted,
+        );
+        return;
+    }
+    let z = ((w - 16.) / m.width as f64).min((h - 16.) / m.height as f64);
+    let (sn, cs) = m.angle.sin_cos();
+    let at = |x: f64, y: f64| {
+        if let Some(pr) = projection {
+            pr.at(cs * x - sn * y + m.tx, sn * x + cs * y + m.ty, 0.)
+        } else {
+            (
+                left + w / 2. + (512. + x * 20. - m.x as f64 - m.width as f64 / 2.) * z,
+                top + h / 2. - (512. + y * 20. - m.y as f64 - m.height as f64 / 2.) * z,
+            )
+        }
+    };
+    // Floor cells of a room are coded from 8 up.
+    let mut grid = s.view.grid.clone();
+    for (i, v) in grid.iter_mut().enumerate() {
+        if *v >= 2 {
+            let room = s
+                .view
+                .room(m.x + i as u32 % m.width, m.y + i as u32 / m.width);
+            if room != 0 {
+                *v = 7 + room;
+            }
+        }
+    }
+    cells(
+        p,
+        &grid,
+        m.width as usize,
+        |x, y| at((x + m.x as f64 - 512.) / 20., (y + m.y as f64 - 512.) / 20.),
+        |v| match v {
+            1 => Some(Text),
+            2 => Some(Sea),
+            8.. => Some(Room(v - 7)),
+            _ => None,
+        },
+    );
+    for pair in s.view.route.windows(2) {
+        let pos = |n: usize| at(pair[n][0] as f64 / 1000., pair[n][1] as f64 / 1000.);
+        p.line(pos(0), pos(1), Blue, 1.7)
+    }
+    let r = s.view.rooms;
+    for label in &s.view.room_labels {
+        let (x, y) = at(
+            (f64::from(r.x + label.column) + 0.5 - 512.) / 20.,
+            (f64::from(r.y + label.row) + 0.5 - 512.) / 20.,
+        );
+        p.rounded((x - 8., y - 8.), 16., 16., Card);
+        p.text((x, y - 7.), &label.id.to_string(), 11., Text, 0.5);
+    }
+    if m.flags & 1 != 0 {
+        p.disc(at(m.x_mm / 1000., m.y_mm / 1000.), 4., Gold)
+    }
+    if w > 400. {
+        p.label(16., h - 24., &s.scope_summary(false), Text)
+    }
+}
+pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: bool) {
+    if h < 40. || w < 40. {
+        return;
+    }
+    let pr = Projection::new(s, f, w, h);
+    let flat = |x, y| pr.at(x, y, 0.);
+    if f.map == 1 {
+        p.rect((0., 0.), w, h, Tile);
+        return map(p, s, None, (0., 0.), w, h);
+    }
+    if !mesh || f.map == 3 {
+        p.rect((0., 0.), w, h, Backdrop);
+        for x in (0..w as usize).step_by(40) {
+            p.line((x as f64, 0.), (x as f64, h), Grid, 0.8)
+        }
+        for y in (0..h as usize).step_by(40) {
+            p.line((0., y as f64), (w, y as f64), Grid, 0.8)
+        }
+        let (a, b) = s.plan.extent();
+        p.polygon(
+            &[flat(0., 0.), flat(a, 0.), flat(a, b), flat(0., b)],
+            Ground,
+        );
+        if f.map == 3 {
+            match &s.reference {
+                Reference::Ready(slice) => cells(
+                    p,
+                    &slice.cells,
+                    slice.width,
+                    |x, y| flat(x * slice.cell, y * slice.cell),
+                    |v| match v {
+                        1 => Some(Gold),
+                        2 => Some(Body),
+                        _ => None,
+                    },
+                ),
+                Reference::Unavailable(e) => p.label(14., 100., e, Red),
+                _ => p.label(14., 100., "Computing reference…", Muted),
+            }
+        } else {
+            cells(
+                p,
+                s.plan.grid.as_bytes(),
+                s.plan.width,
+                |x, y| flat(x * s.plan.cell, y * s.plan.cell),
+                |v| (v == b'#').then_some(Wall),
+            );
+        }
+    }
+    if f.map >= 2 {
+        if s.view.map.flags & 4 != 0 {
+            map(p, s, Some(&pr), (0., 0.), w, h)
+        } else {
+            p.label(14., h - 26., "Waiting for aligned SLAM poses", Muted)
+        }
+    }
+    if f.segments {
+        for zone in s.plan.segments.iter().flatten() {
+            p.text(flat(zone.x, zone.y), &zone.name, 12., Text, 0.5)
+        }
+    }
+    if f.coverage {
+        let at = |q: [f32; 3]| pr.at(q[0] as f64, q[1] as f64, q[2] as f64);
+        for (i, marks) in s.view.marks.iter().enumerate() {
+            for (a, b) in marks
+                .iter()
+                .zip(marks.iter().skip(1))
+                .filter(|(_, b)| b.join != 0)
+            {
+                if i == 0 {
+                    p.polygon(&[at(a.a), at(a.b), at(b.b), at(b.a)], Sea)
+                }
+                p.line(at(a.tip), at(b.tip), Gold, 1.);
+            }
+        }
+    }
+    if f.rays {
+        for ray in s.active_rays() {
+            let [x, y, a, b, d] = ray.points;
+            p.line(flat(x, y), flat(a, b), Ray, 0.55);
+            if d > 0. {
+                p.disc(flat(a, b), 1.2, Gold)
+            }
+        }
+    }
+    if f.trail {
+        for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {
+            p.line(flat(x, y), flat(u, v), Green, 2.4)
+        }
+    }
+    if let Some(q) = s.plan.dock.as_ref().filter(|v| v.len() >= 2) {
+        let c = flat(q[0], q[1]);
+        p.disc(c, (pr.z * 0.08).max(3.), Green);
+        p.label(c.0 + 9., c.1 - 20., "Dock", Green)
+    }
+    let r = s.live;
+    let (x, y) = flat(r.x, r.y);
+    let radius = (0.1765 * pr.z).max(6.);
+    let a = -r.yaw - pr.angle;
+    let at = |q: f64, t: f64| (x + radius * q * t.cos(), y + radius * pr.tilt * q * t.sin());
+    let ring: [P; 48] = std::array::from_fn(|i| at(1., i as f64 * TAU / 48.));
+    p.polygon(&ring, White);
+    for i in 0..48 {
+        p.line(ring[i], ring[(i + 1) % 48], Blue, 1.7)
+    }
+    p.disc(at(0.17, a), radius * 0.27, Dark);
+    for b in [-0.38, 0.38] {
+        p.line(at(0.6, a + b), at(0.86, a), Blue, 2.)
+    }
+    if f.contacts && r.bumper != 0 {
+        for i in -12..12 {
+            p.line(
+                at(1., a + PI * i as f64 / 24.),
+                at(1., a + PI * (i + 1) as f64 / 24.),
+                Red,
+                4.,
+            )
+        }
+        let px = (x + radius + 7.).clamp(4., (w - 120.).max(4.));
+        let py = (y + radius).clamp(4., (h - 34.).max(4.));
+        p.card(px, py, 112., 26., Red, Card);
+        p.label(
+            px + 7.,
+            py + 5.,
+            &format!("BUMP · {:.2} s", r.ticks as f64 / crate::HZ),
+            Red,
+        )
+    }
+    let scale = [2., 1., 0.5, 0.25, 0.1, 0.05]
+        .into_iter()
+        .find(|q| q * pr.z < w * 0.18)
+        .unwrap_or(0.05);
+    let origin = w - 57. - scale * pr.z;
+    p.rounded((origin - 7., h - 32.), w - origin - 1., 25., Card);
+    p.line((origin, h - 19.), (w - 57., h - 19.), Text, 1.5);
+    for x in [origin, w - 57.] {
+        p.line((x, h - 23.), (x, h - 15.), Text, 1.)
+    }
+    p.label(w - 51., h - 27., &format!("{scale} m"), Text);
+    if f.map == 0 && w > 535. && h > 310. {
+        let width = (w * 0.29).clamp(190., 268.);
+        let height = if s.view.grid.is_empty() {
+            79.
+        } else {
+            (h * 0.42).min(225.)
+        };
+        let top = h - height - 14.;
+        p.card(14., top, width, height, Edge, Card);
+        p.label(26., top + 8., "Robot map", Text);
+        p.label(width - 31., top + 8., "SLAM", Muted);
+        p.line((15., top + 31.), (width + 12., top + 31.), Grid, 1.);
+        map(p, s, None, (15., top + 32.), width - 2., height - 34.);
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn data_colors_have_contrast_in_both_themes() {
+        fn luminance(c: Rgb) -> f64 {
+            let [r, g, b] = c.map(|x| {
+                let v = x as f64 / 255.;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        }
+        for dark in [false, true] {
+            let mut text: f64 = 100.;
+            let mut graphics: f64 = 100.;
+            for bg in [Card, Tile, Body, Ground] {
+                let contrast = |c: Ink| {
+                    let r = luminance(c.rgb(dark)) / luminance(bg.rgb(dark));
+                    r.max(1. / r)
+                };
+                for fg in [Text, Muted, Blue, Green, Gold, Red] {
+                    text = text.min(contrast(fg));
+                }
+                for fg in [Edge, Wall, Ray] {
+                    graphics = graphics.min(contrast(fg));
+                }
+            }
+            // What is drawn over the robot's rooms: walls and numbers (Text),
+            // the path (Blue) and the pose (Gold).
+            let mut rooms: f64 = 100.;
+            for id in 1..=8 {
+                for fg in [Text, Blue, Gold] {
+                    let r = luminance(fg.rgb(dark)) / luminance(Room(id).rgb(dark));
+                    rooms = rooms.min(r.max(1. / r));
+                }
+            }
+            assert!(rooms >= 4.5, "dark={dark} rooms {rooms:.2}");
+            println!("dark={dark} text={text:.2} graphic={graphics:.2} rooms={rooms:.2}");
+            assert!(text >= 4.5 && graphics >= 3.);
+        }
+    }
+    #[test]
+    fn callouts_follow_sdf() {
+        let data: serde_json::Value =
+            serde_json::from_str(include_str!("../data/robot-s50.json")).unwrap();
+        let sensors = sensor_locations();
+        let mut names = data["twin_callouts"]["left"].as_array().unwrap().clone();
+        names.extend(
+            data["twin_callouts"]["right"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .cloned(),
+        );
+        assert_eq!(names, SENSORS);
+        for (i, v) in [
+            (0, &data["cliff_sensors"][0]),
+            (1, &data["dock_ir_receivers"][1]),
+            (3, &data["cliff_sensors"][2]),
+            (4, &data["imu"]),
+            (5, &data["wheels"][0]),
+            (6, &data["cliff_sensors"][1]),
+            (7, &data["cliff_sensors"][3]),
+            (8, &data["wall_follow"]),
+            (9, &data["lidar"]),
+            (10, &data["wheels"][1]),
+        ] {
+            assert_eq!(
+                sensors[i],
+                (v["x"].as_f64().unwrap(), v["y"].as_f64().unwrap())
+            );
+        }
+    }
+}

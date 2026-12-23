@@ -44,7 +44,7 @@ and members a reader does not know are ignored.
 
 Paths (`dockFile`, `mesh`, `surface`, `soft`, `view`) are relative to the scene file's directory
 or absolute. A copy of a scene written elsewhere must re-express its relative
-paths (tools/validate/perturb-scene.py does).
+paths (tools/diag/validate/perturb-scene.py does).
 
 ## Naming geometry in a scene
 
@@ -52,7 +52,7 @@ The scene JSON accepts four optional paths for physics geometry.
 
 ### Charging dock
 
-[The S50 example](../examples/dock-s50.json) uses [this dock](../docks/roborock-s50.sdf).
+[The S50 example](../examples/dock-s50.json) uses [this dock](../robots/s50/dock.sdf).
 Its origin is the centre of the back edge at floor level. Yaw points into
 the room. Place it on the same level as the starting floor. With the supplied
 geometry the robot seats 0.232 m along that direction, facing back toward the

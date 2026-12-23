@@ -81,7 +81,7 @@ Dump images only from a device you own, and keep them outside the checkout. None
 | Roborock S6 Pure | STM32F103 | Allwinner R16 | Model and mesh only |
 | Xiaomi Mi Robot Vacuum-Mop Essential | ESP32 | AM308S | Model and mesh only; planned |
 
-Each robot is described by an SDF file in [`robots/`](robots/). See [Adding a robot](CONTRIBUTING.md#adding-a-robot).
+Each robot has its own directory in [`robots/`](robots/README.md): the SDF description, the meshes and, for the S50, the dock description. See [Adding a robot](CONTRIBUTING.md#adding-a-robot).
 
 ## How it works
 

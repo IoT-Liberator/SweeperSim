@@ -1,4 +1,4 @@
-> The x64 implementation lives in `Desktop.WinUI`. See [setup, tests and deviations](../windows.md).
+> The x64 implementation lives in `gui/WinUI3`. See [setup, tests and deviations](../windows.md).
 
 # 06 · Windows 10/11 (WinUI 3, Windows App SDK)
 

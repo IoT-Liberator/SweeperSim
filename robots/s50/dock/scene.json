@@ -1,0 +1,149 @@
+{
+  "id" : 1,
+  "indexCount" : 113826,
+  "materials" : [
+    {
+      "color" : [
+        0.9137255,
+        0.9254902,
+        0.9411765,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.043137256,
+        0.05490196,
+        0.07450981,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.14999998,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.67058825,
+        0.7019608,
+        0.74509805,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.14509805,
+        0.15294118,
+        0.1882353,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.44313726,
+        0.44705883,
+        0.47843137,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.14999998,
+      "texture" : null
+    },
+    {
+      "color" : [
+        1,
+        1,
+        1,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.62,
+      "texture" : "diffuse-0.png"
+    }
+  ],
+  "parts" : [
+    {
+      "bone" : "Dock",
+      "firstIndex" : 0,
+      "indexCount" : 65280,
+      "material" : 0
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 65280,
+      "indexCount" : 4032,
+      "material" : 1
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 69312,
+      "indexCount" : 15708,
+      "material" : 2
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 85020,
+      "indexCount" : 21072,
+      "material" : 3
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 106092,
+      "indexCount" : 7728,
+      "material" : 4
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 113820,
+      "indexCount" : 6,
+      "material" : 5
+    }
+  ],
+  "pivots" : {
+    "Dock" : [
+      0,
+      0,
+      0
+    ]
+  },
+  "version" : 1,
+  "vertexCount" : 24564
+}

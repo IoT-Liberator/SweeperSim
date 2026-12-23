@@ -358,7 +358,7 @@ impl Battery {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const S50: &str = include_str!("../../../robots/roborock-s50.sdf");
+    const S50: &str = include_str!("../../../robots/s50/robot.sdf");
 
     fn parse(xml: &str) -> Result<Option<Config>, String> {
         let doc = roxmltree::Document::parse(xml).unwrap();
@@ -405,7 +405,7 @@ mod tests {
     #[test]
     fn feedback_is_optional_and_uses_the_model() {
         assert_eq!(
-            parse(include_str!("../../../robots/roborock-s6-pure.sdf")),
+            parse(include_str!("../../../robots/s6-pure/robot.sdf")),
             Ok(None)
         );
         assert!(parse(&S50.replace("<sim:knee_v>15.665", "<sim:knee_v>13")).is_err());

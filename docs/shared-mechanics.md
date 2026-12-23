@@ -8,7 +8,7 @@ lighting. No board, worker or simulation handle is required for this call.
 Include [view.h](../crates/sim-core/src/view/view.h) for the existing
 232-byte physics row and the additive pose declaration in
 [view-rig.h](../crates/sim-core/src/view/view-rig.h). Use the portable
-[mesh description](../models/scene/README.md) for neutral vertices and
+[mesh description](../robots/README.md) for neutral vertices and
 pivots. Swift reads equivalent neutral coordinates from its SceneKit nodes.
 
 ## Calling the function
@@ -61,7 +61,7 @@ Feed `observe_3d` with MCU timestamps in seconds. The two clocks can have
 different epochs.
 
 Only the test and export targets compile the independent Swift reference
-calculations in `tools/*Oracle.swift`. The app has no Swift implementation
+calculations in `tools/check/*Oracle.swift`. The app has no Swift implementation
 to substitute for missing native view symbols. A static hierarchy without
 a runtime is reserved for the exporter and offscreen comparisons.
 

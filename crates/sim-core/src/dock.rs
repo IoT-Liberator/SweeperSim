@@ -240,7 +240,7 @@ impl Dock {
 #[cfg(test)]
 pub(crate) fn fixture(at: [f64; 3]) -> GroundSpec {
     let file =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docks/roborock-s50.sdf");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/s50/dock.sdf");
     GroundSpec {
         dock: Some(Placement { at, file }),
         ..Default::default()
@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn a_station_is_only_a_body_for_a_robot_without_charging() {
         let robot =
-            robot::Robot::parse(include_str!("../../../robots/roborock-s6-pure.sdf")).unwrap();
+            robot::Robot::parse(include_str!("../../../robots/s6-pure/robot.sdf")).unwrap();
         let station = Dock::load_for(&fixture([0.; 3]), Pose::IDENTITY, &robot)
             .unwrap()
             .unwrap();

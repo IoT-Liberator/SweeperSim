@@ -87,16 +87,20 @@ install -m 755 "$executable" "$app/Contents/MacOS/SweeperSim"
 
 # The interface reads its robot description and analyzer channel list from
 # the specification data, which travels in the bundle.
-mkdir -p "$app/Contents/Resources/robots" "$app/Contents/Resources/scenes/default" \
-  "$app/Contents/Resources/docks"
+mkdir -p "$app/Contents/Resources/scenes/default"
 install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,furniture.xml} \
   "$app/Contents/Resources/scenes/default/"
-# The default scene names its station as ../../docks/...
-install -m 644 docks/roborock-s50.sdf "$app/Contents/Resources/docks/"
-install -m 644 robots/*.sdf "$app/Contents/Resources/robots/"
+# The robot descriptions keep their places under robots/: the default scene
+# names its station as ../../robots/s50/dock.sdf. Left-overs of an older
+# layout in a reused bundle go first. The app draws its own meshes.
+rm -rf "$app/Contents/Resources/robots" "$app/Contents/Resources/docks"
+for sdf in robots/*/*.sdf; do
+  mkdir -p "$app/Contents/Resources/$(dirname "$sdf")"
+  install -m 644 "$sdf" "$app/Contents/Resources/$sdf"
+done
 if [ -n "$work" ]; then mkdir -p .work/r16 && cp "$work/.work/r16/unicorn-2.1.4.tar.gz" .work/r16/; fi
-bash tools/bundle-licences.sh "$app"
-install -m 644 docs/ui-spec/data/robot-s50.json docs/ui-spec/data/analyzer-channels.json \
+bash tools/package/bundle-licences.sh "$app"
+install -m 644 gui/shared/data/robot-s50.json gui/shared/data/analyzer-channels.json \
   "$app/Contents/Resources/"
 
 # The Linux board runs inside the app. Unicorn and its three shims travel in

@@ -1288,7 +1288,7 @@ mod tests {
         let missing = std::fs::read_to_string("s").unwrap_err();
         assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
         assert_eq!(scene_error, format!("s: {missing}"));
-        let file = format!("{}/../../robots/roborock-s6-pure.sdf", env!("CARGO_MANIFEST_DIR"));
+        let file = format!("{}/../../robots/s6-pure/robot.sdf", env!("CARGO_MANIFEST_DIR"));
         for value in ["roborock-s6-pure", "ROBOROCK_S50", file.as_str()] {
             assert_eq!(native_args(&["--robot", value]).unwrap_err(), scene_error, "{value}");
         }

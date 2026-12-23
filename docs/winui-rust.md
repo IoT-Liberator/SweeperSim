@@ -1,14 +1,14 @@
 # Rust desktop for Windows x64
 
-The native implementation lives in `Desktop.WinUI`. It loads WinUI 3 XAML
+The native implementation lives in `gui/WinUI3`. It loads WinUI 3 XAML
 from an embedded resource. Rust uses Windows Runtime bindings from
 `windows` and `naui-winui3`. The latter projects the Windows App SDK types.
 `naui-windows` provides application startup, window management and the
 drawing surface. The in-process Direct3D 11 renderer in
-`Desktop.WinUI/src/gpu.rs` uses windows-rs and the embedded `stage.hlsl`
+`gui/WinUI3/src/gpu.rs` uses windows-rs and the embedded `stage.hlsl`
 shader. It uses hardware when available and WARP as a fallback.
 
-`Desktop.Shared` handles session lifecycle, recordings, model assets, command
+`gui/shared` handles session lifecycle, recordings, model assets, command
 and channel state, camera framing and presentation data for both Rust clients.
 The shared runtime decodes the live stream, processes event history and CSV,
 and supplies the POSE trail. Both clients use the same event mask.

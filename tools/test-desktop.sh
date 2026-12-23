@@ -20,11 +20,13 @@ done
 out="$PWD/target/checks"
 mkdir -p .work/{swift,tmp} "$out"
 swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" \
-  Desktop.SwiftUI/{Transport,Recording,Session,Scan,NativeRuntime,NativeView,LinuxPanel,PoseSource,RobotData,RobotLive,RobotLiveFormatting,LidarDepth,FrameLayout,PhysicsHistory,PhysicsPanelData,MechanicsModel,MechanicsKit,MechanicsStage,S50Housing,S50Dock,S50Underside}.swift \
-  Desktop.SwiftUI/{Chrome,HouseScene,SoftSkin,IdealScan,RobotMapLayer,RobotMapView,SceneFollow,Strings}.swift Mockups/Graphics.swift \
-  Desktop.SwiftUI/{S6Pure,MJSTG1}*.swift \
-  Desktop.SwiftUI/{BrushModel,BrushPath,BrushFloor,BrushLayer}.swift \
-  tools/{Brush,Map,Mechanics,IdealScan}Oracle.swift tools/{Session,SoftSkin,RobotLive,RobotLiveFormatting,PhysicsHistory,PhysicsPanel,Mechanics,SceneFollow,RobotMapView,IdealScan,Brush,UIFix}Checks.swift -o .work/session-checks
+  gui/SwiftUI/session/{Transport,Recording,Session,NativeRuntime,NativeView,LinuxPanel,PoseSource,RobotData,RobotLive,RobotLiveFormatting,PhysicsHistory}.swift \
+  gui/SwiftUI/scene/{Scan,LidarDepth,HouseScene,SoftSkin,IdealScan,SceneFollow,BrushModel,BrushPath,BrushFloor,BrushLayer}.swift \
+  gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome}.swift \
+  gui/SwiftUI/mechanics/{MechanicsModel,MechanicsKit,MechanicsStage,S50Housing,S50Dock,S50Underside}.swift \
+  gui/SwiftUI/mechanics/{S6Pure,MJSTG1}*.swift \
+  gui/SwiftUI/map/{RobotMapLayer,RobotMapView}.swift gui/SwiftUI/app/Strings.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
+  tools/check/{Brush,Map,Mechanics,IdealScan}Oracle.swift tools/check/{Session,SoftSkin,RobotLive,RobotLiveFormatting,PhysicsHistory,PhysicsPanel,Mechanics,SceneFollow,RobotMapView,IdealScan,Brush,UIFix}Checks.swift -o .work/session-checks
 if [ "$compile_only" = 1 ]; then exit 0; fi
 set -o pipefail
 contents="$app/Contents"

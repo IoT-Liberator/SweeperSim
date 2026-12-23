@@ -1,8 +1,8 @@
 # SweeperSim Desktop for Fedora x86_64
 
 The native Rust client uses GTK4, libadwaita, Cairo and GtkGLArea.
-`Desktop.Gtk` owns the windows, controls, gestures and drawing.
-`Desktop.Shared` owns the portable Rust session, firmware inputs, scene reader
+`gui/GTK4` owns the windows, controls, gestures and drawing.
+`gui/shared` owns the portable Rust session, firmware inputs, scene reader
 and bindings to the simulator. The Rust runtime supplies physics, soft surfaces,
 history, articulated poses, brush paths, scan projection, aligned SLAM and TLM2
 readings. The runtime's `view-trace.h` supplies event parsing, filtering,
@@ -106,7 +106,7 @@ For the dark native screenshot probe set `SWEEPERSIM_TEST_DARK=1`.
   slider. **Last transfer** returns to the latest data. UART0 accepts input and STM32
   USART1 is read-only.
 - **Mechanics** reads the same three indexed meshes, station geometry, materials
-  and decals under `models/scene` as the other desktop renderers. Preview
+  and decals under `robots/` as the other desktop renderers. Preview
   selection is independent of the active robot. Drag to orbit and scroll to zoom.
   The live pose comes from the common rig and the Physics view uses its history.
 - Use Space to run or pause, F8 to step, Ctrl+R to restart and Ctrl+. to stop.
@@ -120,7 +120,7 @@ For the dark native screenshot probe set `SWEEPERSIM_TEST_DARK=1`.
 Run the portable mesh and SDF validator independently on Windows, Linux or macOS.
 
 ```sh
-cargo run --release --locked --manifest-path Desktop.Shared/Cargo.toml --bin scene-check
+cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
 ```
 
 The build script's `--test` runs the validator, IPC and rig tests, the C ABI
@@ -150,7 +150,7 @@ clicks ten times to open the model list and ten times to select a row,
 then verifies the result. Run this from the source root after building.
 
 ```sh
-rustc --edition 2021 tools/gtk-pointer.rs -o target/gtk-pointer
+rustc --edition 2021 tools/diag/gtk-pointer.rs -o target/gtk-pointer
 SWEEPERSIM_XVFB_POINTER=1 GDK_BACKEND=x11 GTK_A11Y=none xvfb-run -n 98 \
   -s '-screen 0 1700x1060x24' bash -o pipefail -c \
   'target/release/sweepersim-gtk --self-test native | target/gtk-pointer'

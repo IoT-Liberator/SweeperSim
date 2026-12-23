@@ -50,7 +50,7 @@ By opening a pull request you agree that your contribution is released under the
 
 ## Adding a robot
 
-A robot is an SDF 1.9 file in `robots/`, plus a model configuration for what SDF has no place for (for example the physical buttons and the MCU). The SDF file is the source of truth for links, inertia, joints, motor limits and sensors. The `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. Use `robots/roborock-s50.sdf` as the template and see `crates/sim-core/src/robot.rs` for what is read.
+A robot is a directory under `robots/` with an SDF 1.9 file, `robot.sdf`, plus a model configuration for what SDF has no place for (for example the physical buttons and the MCU). The SDF file is the source of truth for links, inertia, joints, motor limits and sensors. The `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. [`robots/README.md`](robots/README.md) lists what the directory holds and every other place that names a robot. Use `robots/s50/robot.sdf` as the template and see `crates/sim-core/src/robot.rs` for what is read.
 
 - Cite where each value comes from, and mark what is estimated or unverified.
 - Use SI units and the REP-103 frame: +X forward, +Y left, +Z up.
