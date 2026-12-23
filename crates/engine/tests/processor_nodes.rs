@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! End-to-end processor slot checks. Build the public demos first as described
 //! in firmware/README.md. No Linux, worker, device or vendor files are used.
-#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[path = "common/abi.rs"]
 mod abi;
 #[path = "common/echo.rs"]

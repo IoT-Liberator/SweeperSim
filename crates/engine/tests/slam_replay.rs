@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 use sweepersim_engine::slam_record;
 use std::{

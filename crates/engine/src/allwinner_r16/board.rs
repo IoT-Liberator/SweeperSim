@@ -177,7 +177,7 @@ impl Board {
                 (boot_flash::prepare(image)?, beside, Some(image.clone()))
             }
         };
-        let image_sha256 = image_sha256(&boot.kernel)?;
+        let image_sha256 = image_sha256(&boot.kernel);
 
         // Guest RAM is the worker's shared memory: load it directly.
         let program = crate::allwinner_r16::worker::locate(config.worker.as_deref())?;

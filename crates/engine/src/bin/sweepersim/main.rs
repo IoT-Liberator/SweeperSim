@@ -8,13 +8,9 @@
 //! stop), 2 configuration error, 3 run failure (backend failure, lost
 //! output); 4 (nondeterminism) and 5 (firmware build) are reserved for `test`.
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod options;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod run;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod replay;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod mcp;
 
 use std::process::ExitCode;
@@ -95,12 +91,10 @@ Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run fail
 );
 
 /// `SWEEPERSIM_ROBOT`, the robot of a command that names none.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn environment_robot() -> Option<String> {
     std::env::var("SWEEPERSIM_ROBOT").ok().filter(|value| !value.is_empty())
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn capabilities(args: &[String]) -> Exit {
     use sweepersim_engine::host::{emulated_capabilities, json, native_capabilities, robot_model};
     use sweepersim_engine::session::{Capabilities, SessionOperation};
@@ -170,7 +164,6 @@ fn capabilities(args: &[String]) -> Exit {
     exit(0, "success")
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn dispatch(args: &[String]) -> Exit {
     match args.first().map(String::as_str) {
         Some("run") => match options::parse(&args[1..]) {
@@ -194,11 +187,6 @@ fn dispatch(args: &[String]) -> Exit {
         }
         _ => exit(2, USAGE),
     }
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-fn dispatch(_args: &[String]) -> Exit {
-    exit(2, "sweepersim runs on macOS, Linux and Windows")
 }
 
 fn main() -> ExitCode {

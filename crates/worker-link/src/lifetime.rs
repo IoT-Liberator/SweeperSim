@@ -127,10 +127,3 @@ mod hangup {
         Ok(())
     }
 }
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-mod hangup {
-    pub fn watch() -> std::io::Result<()> {
-        Ok(())
-    }
-}

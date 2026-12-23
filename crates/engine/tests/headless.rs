@@ -18,7 +18,6 @@
 //! (parallel, unpaced): a scene with a mesh gives other runs than its grid.
 //! The worker is taken from `SWEEPERSIM_UNICORN_WORKER`, else from beside `sweepersim`
 //! in the same target directory.
-#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 use sweepersim_engine::host::{robot_model, CreateOptions, EngineHost, HostSettings};
 use sweepersim_engine::session::*;

@@ -54,23 +54,13 @@
 //! passed to plugins. Sensors are from the end of the previous interval; both
 //! plugins see the identical measurement batch.
 
-#[cfg(any(unix, windows))]
 pub(crate) mod board;
 pub(crate) mod codec;
 pub(crate) mod link;
-#[cfg(any(unix, windows))]
 pub mod processor_nodes;
 pub(crate) mod recording;
 pub fn run(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(), String> {
-    #[cfg(any(unix, windows))]
-    {
-        native::run(robot)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = robot;
-        Err("native SIL requires a supported dynamic loader".into())
-    }
+    native::run(robot)
 }
 
 /// Run SIL on the calling thread. `control` polls for the next command;
@@ -83,25 +73,15 @@ pub(super) fn run_in_process(
     out: &mut dyn std::io::Write,
     control: &mut dyn FnMut() -> Option<String>,
 ) -> Result<(), String> {
-    #[cfg(any(unix, windows))]
-    {
-        native::worker(graph, scene, seconds, recorder, out, &mut |paused| {
-            let command = control();
-            if paused && command.is_none() {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            Ok(command)
-        })
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (graph, scene, seconds, recorder, out, control);
-        let _ = robot;
-        Err("native SIL requires a supported dynamic loader".into())
-    }
+    native::worker(graph, scene, seconds, recorder, out, &mut |paused| {
+        let command = control();
+        if paused && command.is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        Ok(command)
+    })
 }
 
-#[cfg(any(unix, windows))]
 pub(crate) mod native {
     use crate::{
     sensors::lidar::{self, Lidar},

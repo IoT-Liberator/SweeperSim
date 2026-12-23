@@ -27,10 +27,7 @@ pub(crate) struct Report {
     /// replay got.
     pub first: Option<(u64, String, String)>,
     // Regression fingerprint over every printed pose, including elided spans.
-    #[cfg(all(test, target_arch = "x86_64", any(
-        all(target_os = "windows", target_env = "msvc"),
-        all(target_os = "linux", target_env = "gnu")
-    )))]
+    #[cfg(test)]
     pub printed_poses: u64,
 }
 
@@ -92,10 +89,7 @@ pub(crate) fn replay(
     let compare = |report: &mut Report, start: u64, want: &str, want_pose: Option<[f64; 3]>, got: [f64; 3]| {
         let got_text = closed_loop::pose_text(got);
         report.poses.push(got);
-        #[cfg(all(test, target_arch = "x86_64", any(
-            all(target_os = "windows", target_env = "msvc"),
-            all(target_os = "linux", target_env = "gnu")
-        )))]
+        #[cfg(test)]
         {
             let hash = if report.spans == 0 { 0xcbf2_9ce4_8422_2325 } else { report.printed_poses };
             report.printed_poses = got_text.bytes().chain([b'\n']).fold(hash, |h, b|

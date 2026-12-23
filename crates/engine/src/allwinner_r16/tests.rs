@@ -88,8 +88,24 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
     std::fs::remove_dir_all(&root).unwrap();
     assert!(refused.contains("diagnostic stub"));
     assert_eq!(loaded, original);
-    assert_ne!(image_sha256(&loaded).unwrap(), image_sha256(&diagnostic).unwrap());
+    assert_ne!(image_sha256(&loaded), image_sha256(&diagnostic));
     assert!(check_stock_image(&loaded[..at]).unwrap_err().contains("too short"));
+}
+
+#[test]
+fn sha256_matches_the_published_vectors() {
+    // FIPS 180-2, appendix B, and the digest of nothing.
+    for (data, digest) in [
+        (vec![], "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        (b"abc".to_vec(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+        (
+            b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".to_vec(),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+        ),
+        (vec![b'a'; 1_000_000], "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"),
+    ] {
+        assert_eq!(image_sha256(&data), digest, "{} bytes", data.len());
+    }
 }
 
 #[test]
@@ -98,7 +114,7 @@ fn banner_digest_is_sha256_of_the_complete_buffer() {
     let field = compass::WorldField::resolve("lidar 1 1 1 0 0 0 . magneticFieldUt=1,2,-3", None).unwrap();
     for (custom, source) in [(false, "default"), (true, "option")] {
         let mut out = Vec::new();
-        input_banner(&mut out, &image_sha256(b"abc").unwrap(), custom, &BootSource::Directory("boot".into()), field).unwrap();
+        input_banner(&mut out, &image_sha256(b"abc"), custom, &BootSource::Directory("boot".into()), field).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), format!(
             "Raw Image sha256={expected} source={source} · FEX · ATAGS · initramfs\nMAGNETIC_FIELD_UT 1,2,-3 source=scene\n"
         ));

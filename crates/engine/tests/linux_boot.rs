@@ -10,7 +10,6 @@
 //! SWEEPERSIM_UNICORN_DIR=.work/unicorn/macos      # Unicorn and shims
 //! cargo test --release -p sweepersim-engine --test linux_boot -- --ignored --nocapture
 //! ```
-#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};

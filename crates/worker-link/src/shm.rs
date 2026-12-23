@@ -151,42 +151,6 @@ mod sys {
     }
 }
 
-#[cfg(not(unix))]
-mod sys {
-    use super::*;
-    pub const O_RDWR: c_int = 0;
-    pub const O_CREAT: c_int = 0;
-    pub const O_EXCL: c_int = 0;
-    pub const PROT_READ: c_int = 0;
-    pub const PROT_WRITE: c_int = 0;
-    pub const MAP_SHARED: c_int = 0;
-    pub const MAP_ANON: c_int = 0;
-    fn unsupported() -> io::Error {
-        io::Error::new(io::ErrorKind::Unsupported, "shared memory is implemented for macOS and Linux only")
-    }
-    pub unsafe fn shm_open(_: *const c_char, _: c_int, _: u32) -> c_int {
-        -1
-    }
-    pub unsafe fn shm_unlink(_: *const c_char) -> c_int {
-        -1
-    }
-    pub unsafe fn ftruncate(_: c_int, _: i64) -> c_int {
-        -1
-    }
-    pub unsafe fn close(_: c_int) -> c_int {
-        0
-    }
-    pub unsafe fn mmap(_: *mut c_void, _: usize, _: c_int, _: c_int, _: c_int, _: i64) -> *mut c_void {
-        usize::MAX as *mut c_void
-    }
-    pub unsafe fn munmap(_: *mut c_void, _: usize) -> c_int {
-        0
-    }
-    pub fn object_size(_: c_int) -> io::Result<usize> {
-        Err(unsupported())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -99,7 +99,6 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::from(2);
         }
     };
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     if std::env::args_os().any(|arg| arg == "--allwinner-r16-native") {
         return match commands::allwinner_r16_native(robot) {
             Ok(()) => ExitCode::SUCCESS,
@@ -109,7 +108,6 @@ fn main() -> std::process::ExitCode {
             }
         };
     }
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     if std::env::args_os().any(|arg| arg == "--replay-duty") {
         return match commands::duty_replay(robot) {
             Ok(true) => ExitCode::SUCCESS,

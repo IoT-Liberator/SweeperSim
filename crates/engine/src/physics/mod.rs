@@ -26,7 +26,6 @@
 //! of the span the worker has already computed.
 
 pub(crate) mod disturbances;
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub(crate) mod duty_replay;
 pub(crate) mod dynamics;
 pub(crate) mod soft;

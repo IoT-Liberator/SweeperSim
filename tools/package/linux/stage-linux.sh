@@ -14,12 +14,6 @@ licenses=$files/share/licenses/$app
 mkdir -p "$files/bin" "$files/share/applications" "$files/share/icons" \
  "$bin"/{worker,robots,examples/native-firmware/scenes,tools/telemetry} "$licenses"
 install -m 755 target/release/{sweepersim-gtk,sweepersim-unicorn-worker,libsweepersim_engine.so,libnative_firmware_example.so,libsweepersim_fw_s50.so} "$bin/"
-# GNOME 51 supplies OpenSSL 3. Fedora 45 links the simulation library to
-# OpenSSL 4. Ship that SONAME separately and leave the platform ABI alone.
-if readelf -d "$bin/libsweepersim_engine.so" | grep -F '[libcrypto.so.4]' >/dev/null; then
- install -m 755 /usr/lib64/libcrypto.so.4 "$files/lib/libcrypto.so.4"
- install -m 644 /usr/share/licenses/openssl-libs/LICENSE.txt "$licenses/OpenSSL-LICENSE.txt"
-fi
 ln -s ../lib/sweepersim/sweepersim-gtk "$files/bin/sweepersim-gtk"
 install -m 644 "tools/package/linux/$app.desktop" "$files/share/applications/"
 cp -R gui/GTK4/icons/hicolor "$files/share/icons/"

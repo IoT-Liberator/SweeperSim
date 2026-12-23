@@ -31,7 +31,6 @@ roxmltree = "0.14"
 rapier3d-f64 = "0.36.1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 libloading = "0.8"
 
 [dev-dependencies]

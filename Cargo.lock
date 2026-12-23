@@ -638,7 +638,6 @@ dependencies = [
  "sweepersim-s50-serial-link",
  "sweepersim-sil",
  "sweepersim-worker-link",
- "windows-sys",
 ]
 
 [[package]]

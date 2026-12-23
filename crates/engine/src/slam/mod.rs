@@ -4,7 +4,6 @@
 //! The event consumer uses completed AP ticks. At each tick callers push
 //! events in delivery order, then call `advance_to` with that tick.
 
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod record;
 mod grid;
 mod motion;
@@ -963,7 +962,6 @@ impl Matcher {
 
 /// Resolve a built-in model and validate the recorded public calibration.
 /// Early v1 writers omitted the sector constant; the built-in model supplies it.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub fn recorded_geometry(
     header: &std::collections::BTreeMap<String, String>,
 ) -> Result<Geometry, String> {
@@ -1022,5 +1020,5 @@ pub fn recorded_geometry(
     })
 }
 
-#[cfg(all(test, any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(test)]
 mod tests;

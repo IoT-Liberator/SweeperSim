@@ -8,7 +8,7 @@ The app is in `gui/GTK4` (Rust, GTK4, libadwaita, Cairo and OpenGL). It needs GT
 sudo dnf install gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel \
   pkgconf-pkg-config mesa-dri-drivers adwaita-icon-theme adwaita-sans-fonts \
   adwaita-mono-fonts rust cargo gcc gcc-c++ make patch ninja-build cmake \
-  tar gzip curl openssl-devel
+  tar gzip curl
 ```
 
 Use a graphical Fedora session, or Fedora under WSL2 with WSLg. Keep the checkout on a Linux filesystem, in a path without spaces or colons: Unicorn's configure step stops otherwise. The first build downloads Cargo crates and the Unicorn 2.1.4 source.
