@@ -13,7 +13,7 @@ fn minimal(directory: &Path) -> std::path::PathBuf {
     if cfg!(unix) {
         compiler.arg("-fPIC");
     }
-    compiler.arg("-o").arg(&out).arg(crates.join("firmware/tests/minimal/minimal.c"));
+    compiler.arg("-o").arg(&out).arg(crates.join("../examples/minimal-universal/minimal.c"));
     assert!(compiler.status().unwrap().success());
     out
 }

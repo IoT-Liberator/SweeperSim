@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The smallest useful firmware: drive ahead, and back off in a curve for a
-// second after a bump. It runs as a whole robot. minimal.rs is the same in Rust.
+// second after a bump. It runs as a whole robot. src/lib.rs is the same in Rust.
 #include <stdlib.h>
 #include "sweepersim_firmware.h"
 

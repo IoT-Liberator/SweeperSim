@@ -1,0 +1,14 @@
+[package]
+name = "minimal-universal"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The smallest useful firmware: one library that is the whole robot, for any robot"
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+
+[dependencies]
+sweepersim-firmware = { path = "../../crates/firmware" }

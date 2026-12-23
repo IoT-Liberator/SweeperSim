@@ -28,7 +28,7 @@ jobs:
             cargo fmt --manifest-path firmware/Cargo.toml -p "$package" --check
           done
           cargo fmt -p native-firmware-example -p sweepersim-s50-serial-link -p sweepersim-robots -p sweepersim-compare-runs -p sweepersim-licences --check
-          cargo fmt -p sweepersim-firmware -p sweepersim-sil -p v2-firmware-example -p dock-firmware-example -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
+          cargo fmt -p sweepersim-firmware -p minimal-universal -p sweepersim-sil -p v2-firmware-example -p dock-firmware-example -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
           cargo fmt --manifest-path examples/sweep/Cargo.toml -p sweep-core -p sweep-sil -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do
             cargo fmt --manifest-path "$manifest/Cargo.toml" --check

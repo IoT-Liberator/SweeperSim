@@ -6,7 +6,7 @@
 //! every millisecond of simulated time. Implement [`Firmware`] and export it
 //! with [`firmware!`]: names of sensors and motors are looked up once, in
 //! [`start`](Firmware::start), and used in every [`step`](Firmware::step).
-//! `tests/minimal/minimal.rs` is a complete one.
+//! `examples/minimal-universal` is a complete one.
 //!
 //! Time stands still inside a step, so never wait there: return, and look again
 //! in the next step. Threads of your own may run only during a step and must

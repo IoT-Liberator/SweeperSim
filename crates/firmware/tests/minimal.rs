@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The firmware in `minimal/`, in Rust and in C, does the same.
+//! The example `minimal-universal`, in Rust and in C, does the same.
 
 mod compiler;
-#[path = "minimal/minimal.rs"]
+#[path = "../../../examples/minimal-universal/src/lib.rs"]
 mod minimal;
 mod robot;
 
@@ -51,7 +51,8 @@ fn minimal_in_rust() {
 #[test]
 fn minimal_in_c() {
     let file = scratch("minimal").join(format!("minimal{}", std::env::consts::DLL_SUFFIX));
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/minimal/minimal.c");
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/minimal-universal/minimal.c");
     let mut arguments = vec!["-shared", "-o", file.to_str().unwrap()];
     if cfg!(unix) {
         arguments.push("-fPIC");
