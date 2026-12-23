@@ -7,6 +7,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+#[path = "../common/files.rs"]
+mod files;
+
 pub struct Scratch(pub PathBuf);
 
 impl Scratch {
@@ -40,7 +43,7 @@ pub fn sil_rlib(dir: &Path, name: &str) -> PathBuf {
 
 pub fn library(name: &str) -> PathBuf {
     let build = Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap();
-    let path = crate::files::library(build, name);
+    let path = files::library(build, name);
     assert!(path.is_file(), "build the firmware artifacts first (docs/mcp.md, Tests): {name}");
     path
 }

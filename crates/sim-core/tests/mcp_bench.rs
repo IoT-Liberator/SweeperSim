@@ -7,9 +7,6 @@
 mod client;
 #[path = "common/echo.rs"]
 mod echo_image;
-#[path = "common/files.rs"]
-#[allow(dead_code)] // the scratch directories here are named
-mod files;
 
 use client::{library, press, with, Client, Scratch};
 use serde_json::{json, Value};
