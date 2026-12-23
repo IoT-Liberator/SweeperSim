@@ -136,7 +136,7 @@ fn dock_contact_pilot_rated_and_gated_input_are_distinct() {
     let (tx, _rx) = mpsc::sync_channel(1);
     let mut r = Recorder::new(tx, true);
     let mut at = |ms| {
-        let tick = ms * crate::MS;
+        let tick = ms * crate::tick::PER_MS;
         board.sample(&b.mcu, tick, 0.);
         let pos = r.bytes.len();
         r.power(tick, [0.; 2], &feedback, Some(board), &b.mcu);

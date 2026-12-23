@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::sensors::button;
+use crate::{sensors::button, tick::PER_MS};
 
 fn bench() -> Bench {
     let mut bench = Bench::default();
@@ -108,15 +108,15 @@ fn panel_keys_trace_as_a_mask_of_the_pressed_keys() {
     bench.ticks = 21;
     bench.button.press_key(&bench.mcu, 2, 21, 250);
     bench.watch_pins();
-    bench.ticks = 20 + 250 * MS;
+    bench.ticks = 20 + 250 * PER_MS;
     bench.button.advance(&bench.mcu, bench.ticks);
     bench.watch_pins();
-    bench.ticks += 2 * MS;
+    bench.ticks += 2 * PER_MS;
     bench.button.advance(&bench.mcu, bench.ticks);
     bench.watch_pins();
     assert_eq!(
         pin_events(&bench, 8),
-        [[20, 8, 1, 0], [21, 8, 5, 0], [20 + 250 * MS, 8, 4, 0], [20 + 252 * MS, 8, 0, 0]]
+        [[20, 8, 1, 0], [21, 8, 5, 0], [20 + 250 * PER_MS, 8, 4, 0], [20 + 252 * PER_MS, 8, 0, 0]]
     );
 }
 

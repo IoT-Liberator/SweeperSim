@@ -13,7 +13,7 @@
 //! releases high.  "button 250" presses KeyA; "key A|B|C 250" is explicit.
 use s50_stm32::Mcu;
 
-use crate::MS;
+use crate::tick::PER_MS;
 
 /// Port D = 3.  Pin 0.
 const LDS_PORT: u32 = 3;
@@ -83,7 +83,7 @@ impl Button {
             self.drive_cap(mcu);
             self.count += 1;
         }
-        let until = now.saturating_add(ms.saturating_mul(MS));
+        let until = now.saturating_add(ms.saturating_mul(PER_MS));
         self.release_at = Some(self.release_at.unwrap_or(now).max(until));
     }
 
@@ -99,7 +99,7 @@ impl Button {
             self.key_count += 1;
             self.last_key = Some(KEY_NAMES[idx]);
         }
-        k.release_at = Some(now + ms * MS);
+        k.release_at = Some(now + ms * PER_MS);
     }
 
     /// Call on every bench advance; releases LDS contact and panel keys when virtual time arrives.
@@ -202,7 +202,7 @@ mod tests {
         b.button.compression(&b.mcu, false);
         assert!(!b.mcu.gpio_read_input(LDS_PORT, LDS_PIN));
         assert!(b.button.cap());
-        b.button.advance(&b.mcu, 100 * MS);
+        b.button.advance(&b.mcu, 100 * PER_MS);
         assert!(b.mcu.gpio_read_input(LDS_PORT, LDS_PIN));
         assert!(!b.button.cap());
     }
@@ -219,12 +219,12 @@ mod tests {
         btn.press(&b.mcu, 0, 250);
         assert!(btn.pressed);
         assert_eq!(btn.count, 1);
-        assert_eq!(btn.release_at, Some(250 * MS));
+        assert_eq!(btn.release_at, Some(250 * PER_MS));
 
-        assert!(!btn.advance(&b.mcu, 249 * MS));
+        assert!(!btn.advance(&b.mcu, 249 * PER_MS));
         assert!(btn.pressed);
 
-        assert!(btn.advance(&b.mcu, 250 * MS));
+        assert!(btn.advance(&b.mcu, 250 * PER_MS));
         assert!(!btn.pressed);
         assert!(btn.release_at.is_none());
     }
@@ -236,12 +236,12 @@ mod tests {
         let btn = &mut b.button;
         btn.press(&b.mcu, 0, 100);
         assert_eq!(btn.count, 1);
-        btn.press(&b.mcu, 50 * MS, 200);
-        btn.press(&b.mcu, 60 * MS, 1); // A shorter overlapping press must not release the first.
+        btn.press(&b.mcu, 50 * PER_MS, 200);
+        btn.press(&b.mcu, 60 * PER_MS, 1); // A shorter overlapping press must not release the first.
         assert_eq!(btn.count, 1); // count stays 1 (already asserted)
-        // New deadline = 50*MS + 200*MS = 250*MS; not yet released at 249*MS.
-        assert!(!btn.advance(&b.mcu, 249 * MS));
-        assert!(btn.advance(&b.mcu, 250 * MS));
+        // New deadline = 50*PER_MS + 200*PER_MS = 250*PER_MS; not yet released at 249*PER_MS.
+        assert!(!btn.advance(&b.mcu, 249 * PER_MS));
+        assert!(btn.advance(&b.mcu, 250 * PER_MS));
     }
 
     #[test]
@@ -252,12 +252,12 @@ mod tests {
         // First contact event
         btn.press(&b.mcu, 0, 50);
         assert_eq!(btn.count, 1);
-        btn.advance(&b.mcu, 50 * MS);
+        btn.advance(&b.mcu, 50 * PER_MS);
         assert!(!btn.pressed);
         // Second contact event
-        btn.press(&b.mcu, 100 * MS, 50);
+        btn.press(&b.mcu, 100 * PER_MS, 50);
         assert_eq!(btn.count, 2);
-        btn.advance(&b.mcu, 150 * MS);
+        btn.advance(&b.mcu, 150 * PER_MS);
         assert!(!btn.pressed);
     }
 }

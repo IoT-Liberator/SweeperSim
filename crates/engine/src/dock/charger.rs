@@ -2,6 +2,7 @@
 //! The charger board: supply, pilot and pack while docked.
 
 use super::*;
+use crate::tick;
 
 /// Belongs to the powered robot. Only the optics and the external supply
 /// depend on which scene is attached. The MCU may also set the clock.
@@ -27,7 +28,7 @@ impl Board {
     pub fn with_pins(cfg: battery::Config, pins: [[u32; 2]; 3]) -> Self {
         Self {
             ir: Infrared::with_pins(pins),
-            charger: Rc::new(RefCell::new(Charger::new(1000 * crate::MS))),
+            charger: Rc::new(RefCell::new(Charger::new(tick::PER_SECOND))),
             backup: BackupDomain::powered(cfg.rtc_epoch, cfg.rtc_marker, cfg.rtc_hz),
             battery: battery::Battery::new(cfg),
             supply: [0.; 2],
@@ -66,7 +67,7 @@ impl Board {
         self.ir.idle(mcu);
         battery::init_adc(mcu);
         let c = &self.battery.cfg;
-        mcu.sys().p.board_clock((crate::MS * 1000) as u32);
+        mcu.sys().p.board_clock(tick::PER_SECOND as u32);
         mcu.sys().p.restore_backup(mcu.sys(), self.backup.clone());
         self.charger.borrow_mut().rebase(now, mcu.sys().instruction_count());
         mcu.sys().p.i2c_device(
@@ -101,7 +102,7 @@ impl Board {
     }
 
     pub fn sample(&mut self, mcu: &Mcu, now: u64, motors_ma: f64) {
-        let dt = now.saturating_sub(self.last) as f64 / (crate::MS * 1000) as f64;
+        let dt = now.saturating_sub(self.last) as f64 / tick::PER_SECOND as f64;
         self.last = self.last.max(now);
         let limits = self.charger.borrow().limits(now);
         let [port, pin] = self.battery.cfg.contact;

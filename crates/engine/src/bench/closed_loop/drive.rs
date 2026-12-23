@@ -236,14 +236,14 @@ impl Bench {
         if !external && ready {
             let t = now - *m.controller.get_or_insert(now);
             match t {
-                n if n == 50 * MS => request = Some(m.message(0xb0, b"sys_md\0\0")),
-                n if n == 100 * MS => request = Some(m.message(0xb1, &[255; 4])),
-                n if n == 700 * MS => request = Some(m.message(0x82, &[])),
-                n if n >= 1100 * MS && n % (20 * MS) == 0 => {
+                n if n == 50 * PER_MS => request = Some(m.message(0xb0, b"sys_md\0\0")),
+                n if n == 100 * PER_MS => request = Some(m.message(0xb1, &[255; 4])),
+                n if n == 700 * PER_MS => request = Some(m.message(0x82, &[])),
+                n if n >= 1100 * PER_MS && n % (20 * PER_MS) == 0 => {
                     let [v, w] = m.command;
                     request = Some(motor_readback::command(m.seq(), v, w, self.robot.pitch));
                 }
-                n if n % (100 * MS) == 75 * MS => {
+                n if n % (100 * PER_MS) == 75 * PER_MS => {
                     request = Some(m.message(0xd3, &[0; 4]));
                 }
                 _ => {}

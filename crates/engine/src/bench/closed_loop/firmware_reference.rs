@@ -6,7 +6,7 @@ fn off_dock_source_and_pack_first_minute() {
     let opts = crate::Options {
         live: true, external: false, imu: true, trace: false, trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
-        end: 60_000 * MS,
+        end: 60_000 * PER_MS,
     };
     let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0., 0.);
@@ -20,8 +20,8 @@ fn off_dock_source_and_pack_first_minute() {
             let bytes = b.motion.as_mut().unwrap().message(0x82, &[]);
             b.enqueue(b.ticks, bytes);
         }
-        while b.ticks < (ms + 20) * MS {
-            b.advance_batch(&opts, (ms + 20) * MS).unwrap();
+        while b.ticks < (ms + 20) * PER_MS {
+            b.advance_batch(&opts, (ms + 20) * PER_MS).unwrap();
         }
         for [tick, channel, byte, _] in b.events.drain(..) {
             if channel != 2 { continue; }

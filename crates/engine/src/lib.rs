@@ -27,9 +27,10 @@ mod sensors;
 pub mod session;
 mod sil;
 pub mod slam;
+mod tick;
 
 pub use bench::commands;
-pub(crate) use bench::{Bench, Options, CHAR_TICKS, FLASH_SIZE, MS};
+pub(crate) use bench::{Bench, Options, CHAR_TICKS, FLASH_SIZE};
 #[cfg(test)]
 pub(crate) use bench::{FLASH, USART2};
 

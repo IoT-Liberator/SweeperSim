@@ -84,6 +84,8 @@ pub(super) fn run_in_process(
 
 pub(crate) mod native {
     use crate::{
+    slam::AP_CLOCK,
+    tick,
     sensors::lidar::{self, Lidar},
     physics::{PhysicsHandle, Reply, Request, TickReply, SPAN},
 };
@@ -96,8 +98,6 @@ pub(crate) mod native {
         time::{Duration, Instant},
     };
 
-    /// Board ticks (72 MHz) per control tick of 1 ms.
-    pub(crate) const TICK: u64 = sweepersim_sil::TICKS_PER_MS;
     /// Observer cadence of the legacy text: rays every 40 ms, pose every 200 ms.
     pub(crate) const SCAN_MS: u64 = 40;
     pub(crate) const POSE_MS: u64 = 200;
@@ -290,7 +290,7 @@ pub(crate) mod native {
             ("contract", format!("sil={} io={} v2={}", abi::ABI, io_abi::ABI, v2::ABI)),
             ("engine", env!("CARGO_PKG_VERSION").to_string()),
             ("step_ns", "1000000".into()),
-            ("ticks_per_step", TICK.to_string()),
+            ("ticks_per_step", tick::PER_MS.to_string()),
             ("config_bytes", std::mem::size_of::<v2::Config>().to_string()),
             ("input_bytes", std::mem::size_of::<v2::Input>().to_string()),
             ("output_bytes", std::mem::size_of::<v2::Output>().to_string()),
@@ -768,7 +768,7 @@ pub(crate) mod native {
         /// The sensor view of the board at this instant; empty without the
         /// extension.
         pub(crate) fn board_signals(&self) -> Vec<(&'static str, &'static str, f64)> {
-            self.board.as_ref().map_or_else(Vec::new, |b| b.signals(self.ms * TICK))
+            self.board.as_ref().map_or_else(Vec::new, |b| b.signals(self.ms * tick::PER_MS))
         }
 
         /// Control ticks completed: the virtual time in milliseconds.
@@ -797,8 +797,8 @@ pub(crate) mod native {
         /// Hold panel key `index` (0..3 = A, B, C; 3 = LDS bumper) from the
         /// start of the next tick for `duration_ms`, replacing any hold.
         pub(crate) fn press(&mut self, index: usize, duration_ms: u64) -> Result<(), String> {
-            let tick = self.ms * TICK;
-            let release = duration_ms.checked_mul(TICK).and_then(|n| tick.checked_add(n))
+            let tick = self.ms * tick::PER_MS;
+            let release = duration_ms.checked_mul(tick::PER_MS).and_then(|n| tick.checked_add(n))
                 .ok_or("key duration overflow")?;
             *self.releases.get_mut(index).ok_or("no such key")? = release;
             Ok(())
@@ -825,8 +825,8 @@ pub(crate) mod native {
         /// boundary falls there, and reads the inputs of the next tick.
         pub(crate) fn tick(&mut self) -> Result<TickReport<'_>, String> {
             let ms = self.ms;
-            let tick = ms * TICK;
-            let end = tick + TICK;
+            let tick = ms * tick::PER_MS;
+            let end = tick + tick::PER_MS;
             let sensors = &mut self.sensors;
             sensors.tick = tick;
             sensors.keys = (0..3).fold(0, |mask, i| mask | (((self.releases[i] > tick) as u32) << i));
@@ -852,7 +852,7 @@ pub(crate) mod native {
                 board.drive(tick, &outputs.unwrap_or_default());
                 if let Some(duty) = scanner {
                     let was = (self.spindle.driven, self.spindle.rpm);
-                    self.spindle.advance(tick / 3, (duty > 0.0).then_some(duty));
+                    self.spindle.advance(AP_CLOCK.cycles(tick), (duty > 0.0).then_some(duty));
                     if (self.spindle.driven, self.spindle.rpm) != was || ms == 0 {
                         let table = lidar::Table { driven: self.spindle.driven, rpm: self.spindle.rpm };
                         self.physics.send(Request::SetTable { at: tick, table });
@@ -1122,7 +1122,7 @@ pub(crate) mod native {
             }
             last_inputs = inputs;
             if paused {
-                if trace { writeln!(out, "CONTROL_STEP tick={}", (ms + 1) * TICK).map_err(|e| e.to_string())?; }
+                if trace { writeln!(out, "CONTROL_STEP tick={}", (ms + 1) * tick::PER_MS).map_err(|e| e.to_string())?; }
                 continue;
             }
             let target = Duration::from_secs_f64((ms + 1 - origin) as f64 / (1000.0 * speed));

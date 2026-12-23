@@ -23,6 +23,7 @@ use crate::{
     robot,
     observe::latest_io,
     observe::telemetry,
+    tick,
 };
 #[cfg(any(unix, windows))]
 use crate::sil::processor_nodes;
@@ -34,9 +35,8 @@ pub(crate) const FLASH_SIZE: u32 = 256 * 1024;
 pub(crate) const USART2: u32 = 0x4000_4400;
 pub(crate) const READY: &[u8] = b"Rockrobo board initialization has finished";
 pub(crate) const RAM_FAILURE: &[u8] = b"RAM Test Failure";
-// Model time in nominal 72 MHz board ticks. CPU accounting is approximate.
-pub(crate) const MS: u64 = 72_000;
-pub(crate) const CHAR_TICKS: u64 = 10 * MS * 1000 / 1_152_000;
+// CPU accounting is approximate.
+pub(crate) const CHAR_TICKS: u64 = 10 * tick::PER_SECOND / 1_152_000;
 pub(crate) const VERSION_BURST: usize = 4 * VERSION_REQUEST.len();
 
 pub struct Options {
@@ -206,7 +206,7 @@ impl Bench {
         }
         let mcu = &mut self.mcu;
         mcu.init();
-        mcu.sys().p.board_clock((MS * 1000) as u32);
+        mcu.sys().p.board_clock(tick::PER_SECOND as u32);
         if opts.imu {
             bosch::enable(mcu.sys());
         }
@@ -400,10 +400,10 @@ impl Bench {
                     );
                 }
                 if !opts.external {
-                    self.queue_version(self.ticks + MS);
+                    self.queue_version(self.ticks + tick::PER_MS);
                 }
                 if opts.imu {
-                    self.next_sample = Some(self.ticks + 6 * MS);
+                    self.next_sample = Some(self.ticks + 6 * tick::PER_MS);
                 }
             }
         } else if port == 2 {
@@ -483,7 +483,7 @@ impl Bench {
     pub(crate) fn processor_ready(&mut self, opts: &Options) {
         self.ready = Some(self.ticks);
         button::Button::idle_keys(&self.mcu);
-        if opts.imu { self.next_sample = Some(self.ticks + 6 * MS); }
+        if opts.imu { self.next_sample = Some(self.ticks + 6 * tick::PER_MS); }
     }
 
     pub(crate) fn serial_enabled(&self) -> bool {
@@ -501,7 +501,7 @@ impl Bench {
         // samples the board, advances peripherals and dispatches events.
         #[cfg(any(unix, windows))]
         let done = if let Some(node) = self.processor.as_mut() {
-            let ready = node.step(&mut processor_nodes::F103(&self.mcu), 72_000_000, self.ticks, budget)?;
+            let ready = node.step(&mut processor_nodes::F103(&self.mcu), tick::PER_SECOND as u32, self.ticks, budget)?;
             if ready && self.ready.is_none() {
                 if !self.serial_enabled() {
                     return Err("processor declared ready with USART2 disabled".into());

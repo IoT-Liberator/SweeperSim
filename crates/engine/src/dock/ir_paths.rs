@@ -127,7 +127,7 @@ impl Beacon {
     /// Absolute oscillator phase is shared by the physics sampler and
     /// the MCU deadlines. Every slot starts with bit seven, MSB first.
     pub(crate) fn timing_ticks(&self) -> [u64; 4] {
-        self.timing_us.map(|us| u64::from(us) * (crate::MS / 1000))
+        self.timing_us.map(|us| u64::from(us) * (crate::tick::PER_MS / 1000))
     }
 
     /// Mask bits follow the four transmitter slots. The three masks use

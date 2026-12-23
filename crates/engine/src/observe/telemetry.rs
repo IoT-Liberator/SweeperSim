@@ -12,7 +12,7 @@ use std::io::{self, Write};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
 
-const HZ: u32 = 72_000_000;
+const HZ: u32 = crate::tick::PER_SECOND as u32;
 const BLOCK: usize = 32 * 1024;
 const SAMPLE: u16 = 232 + 144 + 184;
 const DIGITAL: u32 = 0x0fff_ffff;

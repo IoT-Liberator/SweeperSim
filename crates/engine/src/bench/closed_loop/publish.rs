@@ -65,7 +65,7 @@ impl Bench {
             row.raw_accel = accel;
             let stream = s50_stm32::peripherals::bosch::stream(self.mcu.sys());
             let Some(period) = stream.period.filter(|_| !stream.starting) else { return Some(row); };
-            row.imu_hz = (1000 * MS).div_ceil(period) as u32;
+            row.imu_hz = (1000 * PER_MS).div_ceil(period) as u32;
             row.flags |= latest_io::IMU_VALID;
         }
         Some(row)

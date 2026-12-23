@@ -526,7 +526,7 @@ impl Worker {
             // Two samples in the same span see the same motion.
             Some((last, _, _, accel)) if last == start => accel,
             Some((last, before, previous, _)) if last < start => {
-                let dt = (start - last) as f64 / 72e6;
+                let dt = (start - last) as f64 / crate::tick::PER_SECOND as f64;
                 let accel = std::array::from_fn(|i| (velocity[i] - before[i]) / dt);
                 // Rotated with the attitude halfway between the samples.
                 let mean: [f64; 3] = std::array::from_fn(|i| (attitude[i] + previous[i]) / 2.0);

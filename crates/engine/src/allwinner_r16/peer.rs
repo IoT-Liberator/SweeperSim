@@ -2,6 +2,7 @@
 //! Native AP peer. The caller owns virtual time; the MCU worker owns all
 //! board state and its existing, separately joined physics worker.
 
+use crate::slam::AP_CLOCK;
 use crate::physics::{Reply, Request};
 use crate::{sensors::lidar::Table, Bench, Options};
 use sweepersim_worker_link::{ring, Event};
@@ -90,7 +91,7 @@ impl ApInputs {
             for event in self.events {
                 // Both clocks start at link-up. A pre-link latch is already
                 // present then. A shortened slice can end at a panel press.
-                let offset = event.tick.saturating_sub(self.from_ap) * 3;
+                let offset = AP_CLOCK.tick(event.tick.saturating_sub(self.from_ap));
                 let at = start + offset.min(ticks);
                 while bench.ticks < at {
                     bench.advance_batch(opts, at)?;
@@ -209,7 +210,7 @@ impl Peer {
                     if let Ok(frame) = &mut result {
                         frame.host_ns = began.elapsed().as_nanos() as u64;
                         if sense_at.is_some_and(|at| bench.ticks >= at) {
-                            sense_at = Some(bench.ticks.saturating_add(50 * crate::MS));
+                            sense_at = Some(bench.ticks.saturating_add(50 * crate::tick::PER_MS));
                             frame.sense = Some(bench.board_signals());
                         }
                     }
@@ -461,7 +462,7 @@ fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame,
     // Sample at an existing batch boundary. This observer is independent
     // of TIM2 initialization, so GPIO use in the loader remains visible.
     let panel_pct = (bench.ticks >= bench.next_panel).then(|| {
-        bench.next_panel = bench.ticks.saturating_add(100 * crate::MS);
+        bench.next_panel = bench.ticks.saturating_add(100 * crate::tick::PER_MS);
         crate::sensors::panel_leds::high_pct(&bench.mcu)
     });
     Ok(Frame {

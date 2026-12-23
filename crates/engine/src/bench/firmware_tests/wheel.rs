@@ -3,7 +3,7 @@
 //! physical gearbox, the other opens only its optical return to the MCU.
 use crate::{
     physics::{Reply, Request},
-    Bench, Options, MS,
+    Bench, Options, tick::PER_MS,
 };
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 
@@ -18,7 +18,7 @@ fn run(locked: bool, target: f32) {
         ram_kib: 64,
         // Include the complete cumulative protection window for a
         // physical jam. The disconnected control only needs the short window.
-        end: if locked { 910_000 * MS } else { 24_000 * MS },
+        end: if locked { 910_000 * PER_MS } else { 24_000 * PER_MS },
     };
     let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(target, 0.);
@@ -35,7 +35,7 @@ fn run(locked: bool, target: f32) {
     let mut limited = false;
     let mut pulses_start = 0;
     let mut last_second = 0;
-    for ms in (0..opts.end / MS).step_by(20) {
+    for ms in (0..opts.end / PER_MS).step_by(20) {
         if ms == 5000 {
             initial = Some(counts);
             if locked {
@@ -50,7 +50,7 @@ fn run(locked: bool, target: f32) {
                 b.motion.as_mut().unwrap().unplug_encoder[side] = true;
             }
         }
-        let end = (ms + 20) * MS;
+        let end = (ms + 20) * PER_MS;
         while b.ticks < end {
             b.advance_batch(&opts, end).unwrap();
         }
@@ -85,10 +85,10 @@ fn run(locked: bool, target: f32) {
                     0x51 => {
                         let flags = [f.value[6], f.value[7]];
                         if matches!(flags[side], 0x04 | 0x10) {
-                            stop.get_or_insert((tick / MS, flags[side]));
+                            stop.get_or_insert((tick / PER_MS, flags[side]));
                         }
                         if status.last().map(|&(_, old)| old) != Some(flags) {
-                            status.push((tick / MS, flags));
+                            status.push((tick / PER_MS, flags));
                         }
                     }
                     _ => {}
@@ -151,7 +151,7 @@ fn real_mcu_no_translation_with_spinning_tyres() {
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
-        end: 24_000 * MS,
+        end: 24_000 * PER_MS,
     };
     let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.20, 0.);
@@ -163,9 +163,9 @@ fn real_mcu_no_translation_with_spinning_tyres() {
     let mut counts = [0; 2];
     let mut reports = 0;
     let mut peak_ma = 0;
-    for ms in (0..opts.end / MS).step_by(20) {
-        while b.ticks < (ms + 20) * MS {
-            b.advance_batch(&opts, (ms + 20) * MS).unwrap();
+    for ms in (0..opts.end / PER_MS).step_by(20) {
+        while b.ticks < (ms + 20) * PER_MS {
+            b.advance_batch(&opts, (ms + 20) * PER_MS).unwrap();
         }
         let raw = b.mcu.sys().p.gpio.borrow().analog_pin_value(2, 2).unwrap();
         peak_ma = peak_ma.max(u32::from(raw) * 1320 / 4096);

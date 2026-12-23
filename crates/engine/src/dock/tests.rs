@@ -79,7 +79,7 @@ fn ir_envelopes_use_virtual_edges_and_dark_receivers_stay_high() {
     mcu.init();
     ir.idle(&mcu);
     ir.receive([1, 3, 2]);
-    let us = crate::MS / 1000;
+    let us = crate::tick::PER_MS / 1000;
     for (t, expected) in [
         (0, [false, false, true]),
         (2500, [true; 3]),
@@ -134,17 +134,17 @@ fn attaching_mid_bit_waits_for_a_real_falling_edge() {
     assert!(!ir.active() && ir.next.is_none());
     ir.configure(&dock);
     ir.receive([1; 3]);
-    ir.drive(&mcu, crate::MS);
+    ir.drive(&mcu, crate::tick::PER_MS);
     assert!(ir.active());
     assert_eq!(ir.high, [true; 3]);
-    assert_eq!(ir.next, Some(4 * crate::MS));
-    ir.drive(&mcu, 4 * crate::MS);
+    assert_eq!(ir.next, Some(4 * crate::tick::PER_MS));
+    ir.drive(&mcu, 4 * crate::tick::PER_MS);
     assert_eq!(ir.high, [false; 3]);
     ir.configure(&dock);
     ir.receive([0; 3]);
-    ir.drive(&mcu, 4 * crate::MS + 1);
+    ir.drive(&mcu, 4 * crate::tick::PER_MS + 1);
     assert_eq!(ir.high, [false; 3]);
-    ir.drive(&mcu, 5 * crate::MS);
+    ir.drive(&mcu, 5 * crate::tick::PER_MS);
     assert_eq!(ir.high, [true; 3]);
 }
 
@@ -160,7 +160,7 @@ fn pilot_requires_unbroken_contact_and_gate_for_load() {
     let current = [true, false];
     let mut sample = |ms, seated| {
         b.seated = seated;
-        b.sample(&mcu, ms * crate::MS, 0.);
+        b.sample(&mcu, ms * crate::tick::PER_MS, 0.);
         (
             mcu.gpio_read_input(4, 3),
             b.battery.mux(voltage, false).unwrap(),
@@ -187,13 +187,13 @@ fn mcu_reset_preserves_elapsed_time_on_the_external_dock() {
     b.connect(&mcu, 0);
     b.place(&mcu, Some(&dock));
     b.seated = true;
-    b.sample(&mcu, 10 * crate::MS, 0.);
+    b.sample(&mcu, 10 * crate::tick::PER_MS, 0.);
     b.retain(&mcu);
     mcu.init();
-    b.connect(&mcu, 110 * crate::MS);
+    b.connect(&mcu, 110 * crate::tick::PER_MS);
     assert_eq!(b.battery.mux([true, true], false), Some(1303));
     assert!(!mcu.gpio_read_input(4, 3));
-    b.sample(&mcu, 160 * crate::MS, 0.);
+    b.sample(&mcu, 160 * crate::tick::PER_MS, 0.);
     assert!(mcu.gpio_read_input(4, 3));
     assert_eq!(b.battery.mux([true, false], false), Some(0));
 }
@@ -292,14 +292,14 @@ fn backup_calendar_runs_at_virtual_seconds_and_survives_reset() {
     let initial = board.battery.cfg.rtc_epoch;
     let calendar = |m: &Mcu| (m.periph_read(0x4000_2818, 2) << 16) | m.periph_read(0x4000_281c, 2);
     for _ in 0..1000 {
-        mcu.step_batch(crate::MS as u32);
+        mcu.step_batch(crate::tick::PER_MS as u32);
     }
     board.retain(&mcu);
     assert_eq!(calendar(&mcu), initial + 1);
     mcu.init();
-    board.connect(&mcu, 1000 * crate::MS);
+    board.connect(&mcu, 1000 * crate::tick::PER_MS);
     board.retain(&mcu);
-    board.sample(&mcu, 1000 * crate::MS, 0.);
+    board.sample(&mcu, 1000 * crate::tick::PER_MS, 0.);
     assert_eq!(calendar(&mcu), initial + 1);
 }
 

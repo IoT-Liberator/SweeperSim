@@ -43,7 +43,7 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
     select(mcu, true, true);
     assert_eq!(pin(mcu), Some(1303));
     let board = b.power.as_mut().unwrap();
-    board.sample(mcu, 150 * MS, 0.);
+    board.sample(mcu, 150 * PER_MS, 0.);
     let wall = &mut b.motion.as_mut().unwrap().wall;
     wall.update(mcu, Some(board));
     assert_eq!(pin(mcu), Some(4095));
@@ -51,7 +51,7 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
     mcu.periph_write(0x4001_1804, 4, 0x4442_4444);
     mcu.periph_write(0x4001_1810, 4, 1 << 12);
     assert!((2220..=2230).contains(&pin(mcu).unwrap()));
-    board.sample(mcu, 153 * MS, 0.);
+    board.sample(mcu, 153 * PER_MS, 0.);
     wall.update(mcu, Some(board));
     select(mcu, true, false);
     assert!(matches!(pin(mcu), Some(1..=4094)));
@@ -79,7 +79,7 @@ fn a_scene_changes_the_supply_but_never_reseeds_the_pack_or_the_clock() {
     b.mcu.periph_write(0x4000_2804, 2, 0);
     // Accumulate a readily observable amount of discharge without
     // stepping the CPU. Sampling earlier must not undo elapsed time.
-    b.ticks = 300_000 * MS;
+    b.ticks = 300_000 * PER_MS;
     let board = b.power.as_mut().unwrap();
     board.sample(&b.mcu, b.ticks, 1200.);
     board.sample(&b.mcu, b.ticks - 1, 0.);

@@ -241,7 +241,7 @@ impl Feedback {
     }
 
     pub fn tach(&mut self, mcu: &Mcu, now: u64) {
-        const HZ: u64 = 1000 * crate::MS;
+        const HZ: u64 = crate::tick::PER_SECOND;
         let dt = now - self.last_tick;
         self.last_tick = now;
         if self.fan_hz == 0 { return; }

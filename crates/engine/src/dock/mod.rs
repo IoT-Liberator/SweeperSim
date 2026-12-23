@@ -68,7 +68,7 @@ impl Pilot {
         if volts <= 0. || volts >= rated_v || ms <= 0. || ms.fract() != 0. {
             return Err("invalid dock pilot voltage or startup time".into());
         }
-        let ticks = (ms as u64).checked_mul(crate::MS).ok_or("dock startup time overflow")?;
+        let ticks = (ms as u64).checked_mul(crate::tick::PER_MS).ok_or("dock startup time overflow")?;
         Ok(Some(Self { volts, ticks }))
     }
 }

@@ -45,7 +45,7 @@ fn robot_live_dock_contact_pilot_and_current_are_independent() {
     let station = crate::dock::fixture([1., 1.5, 0.]);
     b.attach_scene((60, 60, 0.05), &grid, pose, None, &station).unwrap();
     let sample = |b: &mut Bench, ms: u64| {
-        run(b, ms * MS);
+        run(b, ms * PER_MS);
         let row = b.take_robot_live().unwrap();
         let battery = &b.power.as_ref().unwrap().battery;
         let fields = row.flags & 0x3000_e000;
@@ -103,7 +103,7 @@ fn observing_dock_ir_does_not_change_the_pin_timeline() {
             None, &crate::dock::fixture([1., 1.5, 0.]),
         ).unwrap();
         let mut pins = Vec::new();
-        let end = 320 * MS;
+        let end = 320 * PER_MS;
         while b.ticks < end {
             b.advance_motion(true);
             if observe {
@@ -216,7 +216,7 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     m.periph_write(0x4001_3400, 4, 1);
     let captures = |b: &mut Bench, duty| {
         b.mcu.periph_write(0x4000_0c38, 4, duty);
-        let end = b.ticks + 10 * MS;
+        let end = b.ticks + 10 * PER_MS;
         let mut pulses = 0;
         while b.ticks < end {
             b.advance_motion(true);
@@ -244,7 +244,7 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     b.mcu.periph_write(0x4001_3420, 4, 1 << 12);
     assert!(captures(&mut b, 100).abs_diff(full / 8) <= 1);
     let rotor = b.motion.as_ref().unwrap().feedback.rotor_speed;
-    b.ticks += MS / 3;
+    b.ticks += PER_MS / 3;
     b.mcu.init();
     b.restart_motion();
     assert_eq!(b.motion.as_ref().unwrap().feedback.rotor_speed, rotor);
@@ -262,7 +262,7 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
     let opts = crate::Options {
         live: true, external: false, imu: true, trace: false, trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
-        end: 1_210_000 * MS,
+        end: 1_210_000 * PER_MS,
     };
     let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.0);
@@ -270,7 +270,7 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
     let (mut close, mut running) = (0, 0);
     let mut status = [0u8; 5];
     let mut reports = [0u32; 4];
-    for ms in (0..opts.end / MS).step_by(20) {
+    for ms in (0..opts.end / PER_MS).step_by(20) {
         // Inject a 12 mm return at the ray boundary. PD9/PD11 still select PA0.
         b.motion.as_mut().unwrap().wall.set(2759);
         if ms >= 4000 && ms % 500 == 0 {
@@ -279,8 +279,8 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
                 b.enqueue(b.ticks, bytes);
             }
         }
-        while b.ticks < (ms + 20) * MS {
-            b.advance_batch(&opts, (ms + 20) * MS).unwrap();
+        while b.ticks < (ms + 20) * PER_MS {
+            b.advance_batch(&opts, (ms + 20) * PER_MS).unwrap();
         }
         // Keep observing through minute 19 even if an earlier timeout occurred.
         for [_, channel, byte, _] in b.events.drain(..) {
@@ -400,8 +400,8 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
         mcu.periph_write(0x4000_380c, 2, value);
         mcu.periph_write(0x4001_0c10, 4, 1 << 12);
     }
-    mcu.step_batch((56 * MS) as u32);
-    bench.next_sample = Some(6 * MS);
+    mcu.step_batch((56 * PER_MS) as u32);
+    bench.next_sample = Some(6 * PER_MS);
     let opts = crate::Options {
         live: true, external: true, imu: true, trace: false, trace_duty: false,
         image: Default::default(), ram_kib: 64, end: 160 * physics::SPAN,
@@ -418,7 +418,7 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
         .filter(|e| e[1] == 5 && e[2] == 1).map(|e| e[0]).collect();
     assert_eq!(rises.len(), 40);
     assert_eq!(row.imu_hz, 100);
-    assert!(rises.windows(2).all(|p| (p[1] - p[0]) * u64::from(row.imu_hz) == 1000 * MS));
+    assert!(rises.windows(2).all(|p| (p[1] - p[0]) * u64::from(row.imu_hz) == 1000 * PER_MS));
     assert_eq!(row.duty, [-0.6, 0.6]);
     assert!(row.rim[0] < 0.0 && row.rim[1] > 0.0 && row.velocity[1] > 0.0);
     assert!(row.raw_gyro[2] > 0);

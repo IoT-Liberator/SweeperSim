@@ -10,6 +10,7 @@
 
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 use std::collections::{BTreeMap, VecDeque};
+use super::AP_CLOCK;
 use std::fmt::Write as _;
 use std::io::Write;
 
@@ -20,7 +21,7 @@ const SYNC: u8 = 0xfa;
 const FIRST_SLOT: u8 = 0xa0;
 const SLOTS: u8 = 90;
 /// MCU ticks per AP tick (72 MHz against 24 MHz).
-const RATIO: i128 = 3;
+const RATIO: i128 = AP_CLOCK.tick(1) as i128;
 /// Pose samples kept for interpolation.
 const HISTORY: usize = 512;
 

@@ -11,6 +11,7 @@
 //! loads, so deadlines other than the configured end and timed inputs other
 //! than that press are reported unsupported rather than approximated.
 
+use crate::{slam::{AP_CLOCK, AP_HZ}, tick};
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use super::lines::{Ack, LineParser, Typed};
 use crate::allwinner_r16;
@@ -28,7 +29,6 @@ use std::{
 /// The board presses Start/Clean itself at the first slice at or after this
 /// time when asked to before it loads (its `auto_clean` mode).
 pub(crate) const SCHEDULED_PRESS: VirtualTime = VirtualTime(120_000_000_000);
-const AP_HZ: u64 = 24_000_000;
 
 pub(crate) struct EmulatedPlan {
     pub robot: Arc<crate::robot::Robot>,
@@ -161,8 +161,8 @@ impl Adapter<'_> {
             committed,
             frontier: Frontier::Unpublished,
             slots: [
-                (SlotId(self.slots[0].clone()), domain(committed.0 * 24 / 1000, AP_HZ)),
-                (SlotId(self.slots[1].clone()), domain(mcu_ticks, 72_000_000)),
+                (SlotId(self.slots[0].clone()), domain(AP_CLOCK.cycles(tick::at_ns(committed.0)), AP_HZ)),
+                (SlotId(self.slots[1].clone()), domain(mcu_ticks, tick::PER_SECOND)),
             ]
             .into_iter()
             .collect(),

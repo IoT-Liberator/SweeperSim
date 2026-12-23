@@ -26,7 +26,7 @@ use crate::{
     robot,
     observe::latest_io,
     Bench,
-    MS,
+    tick::PER_MS,
 };
 use s50_stm32::Mcu;
 use sweepersim_s50_serial_link::Tlv7;

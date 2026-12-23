@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Line protocol for the SwiftUI child process. The caller owns the clock.
-//! Input: state | step N | drive MPS RAD_S | lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH] [surface=PATH] | lds-bumper MS | bin in|out | button MS | key A|B|C MS | version | quit.
+//! Input: state | step N | drive MPS RAD_S | lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH] [surface=PATH] | lds-bumper PER_MS | bin in|out | button PER_MS | key A|B|C PER_MS | version | quit.
 //! External mode: rx HEX | step-rx TICKS HEX (enqueue at the current tick, then step).
 //! Optional USART1 bench terminal in either mode: service-rx HEX.
 //! Experiment: step-rx-timed AP_TICKS AP_OFFSET HEX [AP_OFFSET HEX ...].
 //! Offsets are relative to the step start, in 24 MHz AP ticks, inclusive of the end.
 //! Output: one JSON line per request except quit.
-//! "lds-bumper MS" asserts PD0 (LDS bumper contact, active-low) for MS virtual milliseconds.
-//! "button MS" presses KeyA (PD7, Start/Clean) for MS virtual milliseconds.
-//! "key A|B|C MS" presses the named panel key for MS virtual milliseconds.
+//! "lds-bumper PER_MS" asserts PD0 (LDS bumper contact, active-low) for PER_MS virtual milliseconds.
+//! "button PER_MS" presses KeyA (PD7, Start/Clean) for PER_MS virtual milliseconds.
+//! "key A|B|C PER_MS" presses the named panel key for PER_MS virtual milliseconds.
 //! Once stopped the board remains inspectable until EOF or quit.
 use crate::robot::Robot;
 use std::sync::Arc;
@@ -148,7 +148,7 @@ fn snapshot(
     )
     .unwrap();
     // button: panel key summary (KeyA=PD7 Start, KeyB=PB4 Home, KeyC=PE14 Spot).
-    // "button MS" and "key A|B|C MS" drive active-low momentary presses.
+    // "button PER_MS" and "key A|B|C PER_MS" drive active-low momentary presses.
     write!(
         out,
         ",\"button\":{{\"anyPressed\":{},\"keyCount\":{},\"lastKey\":{}}}",
@@ -171,12 +171,12 @@ enum Command {
     Lidar(usize, usize, f64, [f64; 3], String, Option<[f64; 4]>, crate::scene::geometry_files::GroundSpec),
     /// A command refused with its own reason.
     Bad(String),
-    /// lds-bumper MS — assert the PD0 LDS bumper contact for MS virtual milliseconds.
+    /// lds-bumper PER_MS — assert the PD0 LDS bumper contact for PER_MS virtual milliseconds.
     LdsBumper(u64),
     Bin { removed: bool },
-    /// button MS — press KeyA (PD7, Start/Clean) for MS virtual milliseconds.
+    /// button PER_MS — press KeyA (PD7, Start/Clean) for PER_MS virtual milliseconds.
     Button(u64),
-    /// key A|B|C MS — press named panel key for MS virtual milliseconds.
+    /// key A|B|C PER_MS — press named panel key for PER_MS virtual milliseconds.
     Key(usize, u64),
     Quit,
 }
@@ -420,7 +420,7 @@ pub(crate) fn serve_stream(
                     }
                 }
                 _ => {
-                    command_error = Some("expected state, step N, drive MPS RAD_S, lidar W H CELL X Y YAW GRID, lds-bumper MS, bin in|out, button MS, key A|B|C MS, service-rx HEX, version or quit".into())
+                    command_error = Some("expected state, step N, drive MPS RAD_S, lidar W H CELL X Y YAW GRID, lds-bumper PER_MS, bin in|out, button PER_MS, key A|B|C PER_MS, service-rx HEX, version or quit".into())
                 }
             }
         }

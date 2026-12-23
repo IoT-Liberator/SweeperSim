@@ -9,6 +9,7 @@
 //! two runs of the same inputs publish the same stamps. `latest` also uses
 //! the wall-paced `CORE` progress lines and serves status and metrics only.
 
+use crate::{slam::AP_CLOCK, tick};
 use crate::session::{
     ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth,
     LocalTicks, Pose, RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,
@@ -18,7 +19,6 @@ use std::path::{Path, PathBuf};
 const NS: f64 = 1e9;
 /// Ground-truth pose period of the board's observer (4,800,000 AP ticks).
 const POSE_PERIOD_NS: u64 = 200_000_000;
-const MCU_HZ: u64 = 72_000_000;
 
 /// Shared wire decoder for MCU_EVENTS and LINUX_EVENTS. No floating point
 /// intermediates: timestamps are exact through the full 64-bit time base.
@@ -122,7 +122,7 @@ impl LineParser {
     }
 
     fn mcu_local(&self, ticks: u64) -> Option<LocalTicks> {
-        Some(LocalTicks { domain: Domain::Slot(SlotId(self.slots[1].clone())), ticks, ticks_per_second: MCU_HZ })
+        Some(LocalTicks { domain: Domain::Slot(SlotId(self.slots[1].clone())), ticks, ticks_per_second: tick::PER_SECOND })
     }
 
     pub(crate) fn new(map_dir: Option<PathBuf>, slots: [String; 2]) -> Self {
@@ -220,10 +220,10 @@ impl LineParser {
             "CONTROL_DEADLINE" => {
                 out.project = false;
                 if let Some(ticks) = field(line, "ticks").and_then(|n| n.parse::<u64>().ok()) {
-                    // 24 MHz AP ticks.
+                    // AP ticks.
                     // Status only: event stamps must not depend on where an
                     // observer paused.
-                    self.latest = self.latest.max((u128::from(ticks) * 125 / 3) as u64);
+                    self.latest = self.latest.max(tick::ns(AP_CLOCK.tick(ticks)));
                 }
             }
             "CONTROL_ERROR" => {
