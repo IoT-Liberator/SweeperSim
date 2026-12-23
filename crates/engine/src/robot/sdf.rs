@@ -244,8 +244,16 @@ impl Robot {
                 .ok_or_else(|| format!("{}: empty", e.path))
         }).transpose()?;
         let mechanical = Model::parse(text)?;
+        let wires = wires(&model)?;
+        // The pins of the charging side, where the board is wired to a chip.
+        let power_pins = (!wires.is_empty() && crate::sensors::battery::child(model.node, "power_and_battery")
+            .and_then(|pack| crate::sensors::battery::child(pack, "battery_feedback"))
+            .is_some())
+        .then(|| crate::s50_wiring::power::PowerPins::parse(model.node))
+        .transpose()?;
         let robot = Self {
-            wires: wires(&model)?,
+            wires,
+            power_pins,
             name,
             pitch: std::f64::consts::TAU * wheel / ticks,
             radius,
@@ -261,7 +269,6 @@ impl Robot {
                 let pads = model.sim("sensors")?.sim("charging_contacts")?;
                 Ok::<_, String>(crate::dock::RobotSide {
                     power,
-                    pins: crate::s50_wiring::power::PowerPins::parse(model.node)?,
                     receivers: crate::dock::ir_paths::Receivers::parse(model.node)?,
                     pads: [pads.sim("left")?.numbers()?, pads.sim("right")?.numbers()?],
                     pad_size: pads.sim("size")?.numbers()?,

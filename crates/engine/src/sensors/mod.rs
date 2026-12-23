@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the board senses and drives: scanner, IMU, buttons, floor receivers,
-//! motors and their sense circuits, battery. Physical values only: no pins.
+//! motors and their sense circuits, battery.
 
 pub(crate) mod battery;
 pub(crate) mod board_view;

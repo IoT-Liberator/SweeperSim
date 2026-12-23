@@ -56,6 +56,8 @@ pub struct Robot {
     pub board: Option<String>,
     /// `sim:processors`, in the file's order.
     pub processors: Vec<ProcessorSpec>,
+    /// Where a wired board's charger, sense lines and dock receivers are.
+    pub(crate) power_pins: Option<crate::s50_wiring::power::PowerPins>,
     /// `sim:wires`: where each signal of the board meets a processor.
     pub wires: std::collections::BTreeMap<String, Wire>,
     /// Whether emulated and library processors may never be mixed; `None`

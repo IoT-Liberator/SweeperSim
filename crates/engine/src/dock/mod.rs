@@ -23,7 +23,6 @@ pub struct Placement {
 #[derive(Clone, Debug)]
 pub(crate) struct RobotSide {
     pub power: battery::Config,
-    pub pins: crate::s50_wiring::power::PowerPins,
     pub receivers: crate::dock::ir_paths::Receivers,
     pub pads: [[f64; 3]; 2],
     pub pad_size: [f64; 2],

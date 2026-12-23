@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::{dock::{fixture, RobotSide}, robot};
+use crate::{dock::fixture, robot};
 use rapier3d_f64::prelude::Pose;
 
-fn side() -> &'static RobotSide {
-    robot::s50().charging.as_ref().unwrap()
+fn electrical() -> battery::Config {
+    robot::s50().charging.as_ref().unwrap().power.clone()
+}
+
+fn pins() -> PowerPins {
+    robot::s50().power_pins.clone().unwrap()
 }
 
 fn pinout() -> Pinout {
@@ -12,7 +16,7 @@ fn pinout() -> Pinout {
 }
 
 fn power() -> Power {
-    Power::new(side().power.clone(), side().pins.clone(), &pinout())
+    Power::new(electrical(), pins(), &pinout())
 }
 
 fn parse(xml: &str) -> Result<PowerPins, String> {
@@ -29,7 +33,7 @@ fn board_profile_controls_pins_and_phases() {
     assert!(parse(&xml).is_err(), "two sources in one phase");
     let xml = xml.replace("<sim:current_phase>1 0", "<sim:current_phase>0 1");
     let moved = Pinout::resolve(&robot::Robot::parse(&xml).unwrap()).unwrap();
-    let mut board = Power::new(side().power.clone(), parse(&xml).unwrap(), &moved);
+    let mut board = Power::new(electrical(), parse(&xml).unwrap(), &moved);
     assert_eq!(board.switched([false, true], false), Some(0));
     assert!(board.switched([true, false], false).unwrap() > 0);
     let mut mcu = Mcu::default();
@@ -90,7 +94,7 @@ fn mcu_reset_preserves_elapsed_time_on_the_external_dock() {
 
 #[test]
 fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
-    let initial = side().pins.rtc_epoch;
+    let initial = pins().rtc_epoch;
     let mut board = power();
     let mut mcu = Mcu::default();
     mcu.init();
