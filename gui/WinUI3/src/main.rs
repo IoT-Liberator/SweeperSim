@@ -796,7 +796,11 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
             cfg
         }
         Some(mode) => sweepersim_desktop::desktop::fixture(mode).map_err(fail)?,
-        None => Settings::default_scene(),
+        // `--profile FILE` starts with saved board paths.
+        None => match std::env::args_os().skip_while(|a| a != "--profile").nth(1) {
+            Some(file) => Settings::load(std::path::Path::new(&file)).map_err(fail)?,
+            None => Settings::default_scene(),
+        },
     };
     let mut screen = Screen {
         ui: ui.clone(),

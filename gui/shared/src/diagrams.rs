@@ -87,7 +87,7 @@ impl Ink {
             Dark => ([34, 47, 63], [22, 27, 35]),
             White => ([253, 254, 255], [235, 240, 246]),
             Sea => ([157, 225, 209], [39, 109, 106]),
-            Ray => ([10, 122, 112], [94, 255, 238]),
+            Ray => ([10, 122, 112], [68, 196, 182]),
             Body => ([230, 235, 242], [61, 70, 83]),
             Room(id) => {
                 let i = usize::from(id.max(1) - 1) % ROOMS_LIGHT.len();
@@ -702,7 +702,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         } else {
             p.label(14., h - 26., "Waiting for aligned SLAM poses", Muted)
         }
-    } else if f.robot && s.view.map.flags & 4 != 0 {
+    } else if f.robot && s.view.map.flags & 4 != 0 && !(f.solid && f.iso) {
         map(p, s, Some(&pr), (0., 0.), w, h, true)
     }
     if f.segments {

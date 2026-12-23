@@ -159,7 +159,9 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
     }
     if f.trail {
         for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {
-            m.line([x, y, TRAIL], [u, v, TRAIL], 2.4 * px, Ink::Blue)
+            // Blue is the robot's own map and path while they are shown.
+            let ink = if f.robot { Ink::Green } else { Ink::Blue };
+            m.line([x, y, TRAIL], [u, v, TRAIL], 2.4 * px, ink)
         }
     }
     if let Some(q) = s.plan.dock.as_ref().filter(|v| v.len() >= 2) {
@@ -179,6 +181,33 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
             if d > 0. {
                 m.disc([a, b, LIDAR], 1.4 * px, Ink::Gold)
             }
+        }
+    }
+    // In the isometric view the robot's map lies at the height its scanner
+    // sees, so that the house hides it as it hides everything else.
+    let map = s.view.map;
+    if f.robot && f.iso && map.flags & 4 != 0 && map.width != 0 {
+        let (sn, cs) = map.angle.sin_cos();
+        let place = |x: f64, y: f64, z: f64| [cs * x - sn * y + map.tx, sn * x + cs * y + map.ty, z];
+        let cell = |v: u32| (f64::from(v) - 512.) / 20.;
+        for (i, _) in s.view.grid.iter().enumerate().filter(|(_, v)| **v == 1) {
+            let (x, y) = (
+                cell(map.x + i as u32 % map.width),
+                cell(map.y + i as u32 / map.width),
+            );
+            let (u, v) = (x + 0.05, y + 0.05);
+            m.quad(
+                [(x, y), (u, y), (u, v), (x, v)].map(|(x, y)| place(x, y, LIDAR)),
+                Ink::Blue,
+            );
+        }
+        let metres = |p: [f32; 2]| place(f64::from(p[0]) / 1000., f64::from(p[1]) / 1000., TRAIL);
+        for pair in s.view.route.windows(2) {
+            m.line(metres(pair[0]), metres(pair[1]), 1.7 * px, Ink::Blue);
+        }
+        if map.flags & 1 != 0 {
+            let [x, y, _] = place(f64::from(map.x_mm) / 1000., f64::from(map.y_mm) / 1000., 0.);
+            m.disc([x, y, LIDAR], 4. * px, Ink::Gold);
         }
     }
     let r = s.live;
