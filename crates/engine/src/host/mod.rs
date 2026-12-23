@@ -512,7 +512,8 @@ impl EngineHost {
                 }
                 graph.link = options.link.clone();
                 // Two strict processors have only the link between them.
-                if options.strict && topology != Topology::Direct && graph.link.is_none() {
+                let whole = config.slots.contains_key(&SlotId(crate::robot::ALL.into()));
+                if options.strict && !whole && topology != Topology::Direct && graph.link.is_none() {
                     graph.link = Some(LinkConfig::default());
                 }
                 graph.strict = options.strict;

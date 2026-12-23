@@ -44,21 +44,37 @@ fn one_library_drives_every_robot() {
     }
 }
 
-/// Text whose line never ends is still in the session when the run ends.
-#[test]
-fn an_unfinished_line_reaches_the_session() {
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("unfinished_line");
+/// Runs a library of `tests/firmware` as the whole S50; the events are text.
+fn run_whole(name: &str, time: &str) -> (std::process::Output, String) {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&directory).unwrap();
-    let file = library(&directory, "sim-core/tests/firmware/unfinished_line.c");
+    let file = library(&directory, &format!("sim-core/tests/firmware/{name}.c"));
     let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-firmware/scenes/room.json");
     let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
-        .args(["run", "--for", "100ms", "--pace", "max", "--trace", "--scene"])
+        .args(["run", "--for", time, "--pace", "max", "--trace", "--scene"])
         .arg(&room)
         .arg("--processor")
         .arg(format!("all=library:{}", file.display()))
         .output()
         .unwrap();
+    let events = String::from_utf8_lossy(&result.stdout).into_owned();
+    (result, events)
+}
+
+/// Text whose line never ends is still in the session when the run ends.
+#[test]
+fn an_unfinished_line_reaches_the_session() {
+    let (result, events) = run_whole("unfinished_line", "100ms");
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    let events = String::from_utf8_lossy(&result.stdout);
     assert!(events.contains(r#""channel":"all.console","text":"last words""#), "{events}");
+}
+
+/// Also what a firmware prints in the step that ends the run.
+#[test]
+fn the_last_words_of_a_failing_firmware_reach_the_session() {
+    let (result, events) = run_whole("last_words", "100ms");
+    assert!(!result.status.success() && String::from_utf8_lossy(&result.stderr).contains("all: giving up"));
+    for line in ["last words", "and then"] {
+        assert!(events.contains(&format!(r#""channel":"all.console","text":"{line}""#)), "{events}");
+    }
 }

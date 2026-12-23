@@ -96,6 +96,8 @@ impl LinkConfig {
 }
 
 struct Queued {
+    /// When the first byte of a burst leaves towards the receiver; ports only.
+    start: u64,
     /// When the last byte has arrived.
     arrival: u64,
     order: u64,
@@ -105,6 +107,8 @@ struct Queued {
     data: Vec<u8>,
     /// Bytes the receiver already has.
     taken: usize,
+    /// Some of it arrived while nobody was there.
+    lost: bool,
 }
 
 #[derive(Default)]
@@ -149,13 +153,36 @@ impl Lane {
     /// Takes the first transmission, which has arrived.
     fn arrived(&mut self) -> Queued {
         let q = self.queue.pop_front().expect("the caller looked");
-        self.stats[2] += 1;
+        self.stats[if q.lost { 11 } else { 2 }] += 1;
         self.stats[10] = self.stats[10].max(ns(q.arrival - q.sent) / 1000);
         q
     }
+
+    /// Queues a burst on a serial line: it takes the line after what began
+    /// before it, and what has not begun waits for it. So bursts never mix and
+    /// bytes never come faster than the line carries them.
+    fn serialise(&mut self, mut burst: Queued) {
+        let wire = burst.arrival - burst.start;
+        let index = self.queue.partition_point(|q| q.start <= burst.start);
+        if let Some(before) = index.checked_sub(1).map(|i| &self.queue[i]) {
+            burst.start = burst.start.max(before.arrival);
+        }
+        burst.arrival = burst.start + wire;
+        let mut free = burst.arrival;
+        self.queue.insert(index, burst);
+        for later in self.queue.iter_mut().skip(index + 1) {
+            if later.start >= free {
+                break;
+            }
+            later.arrival += free - later.start;
+            later.start = free;
+            free = later.arrival;
+        }
+    }
 }
 
-fn ns(tick: u64) -> u64 {
+/// Nanoseconds of a 72 MHz board tick.
+pub(crate) fn ns(tick: u64) -> u64 {
     (u128::from(tick) * 125 / 9) as u64
 }
 
@@ -219,17 +246,18 @@ impl Link {
     /// The bytes of `direction` that have arrived by `tick`, one burst after
     /// the other, each byte at its own instant.
     pub fn receive_bytes(&mut self, direction: usize, tick: u64) -> Vec<u8> {
+        self.take(direction, tick, false)
+    }
+
+    fn take(&mut self, direction: usize, tick: u64, lost: bool) -> Vec<u8> {
         let baud = u64::from(self.config.baud);
         let lane = &mut self.lanes[direction];
         let mut bytes = Vec::new();
         while let Some(q) = lane.queue.front_mut() {
-            // The last byte arrives at `arrival`, each one before it a byte's
-            // time earlier.
-            let wire = wire_ticks(q.data.len(), baud);
-            let start = q.arrival - wire;
-            let here = (u128::from(tick.saturating_sub(start)) * u128::from(baud) / u128::from(BITS_PER_BYTE * HZ)) as usize;
+            let here = (u128::from(tick.saturating_sub(q.start)) * u128::from(baud) / u128::from(BITS_PER_BYTE * HZ)) as usize;
             let here = if q.arrival <= tick { q.data.len() } else { here.min(q.data.len() - 1) };
             bytes.extend_from_slice(&q.data[q.taken..here.max(q.taken)]);
+            q.lost |= lost && here > q.taken;
             q.taken = here.max(q.taken);
             if here < q.data.len() {
                 break;
@@ -241,8 +269,7 @@ impl Link {
 
     /// Nobody is there to take the bytes that have arrived: they are lost.
     pub fn miss_bytes(&mut self, direction: usize, tick: u64) {
-        let lost = self.receive_bytes(direction, tick).len();
-        self.lanes[direction].stats[11] += u64::from(lost > 0);
+        self.take(direction, tick, true);
     }
 
     /// Bytes of `direction` that have been sent and not yet taken.
@@ -260,7 +287,8 @@ impl Link {
     /// Put one burst on the wire. The sender keeps to the room there is.
     pub fn send_bytes(&mut self, direction: usize, tick: u64, bytes: &[u8]) {
         if !bytes.is_empty() {
-            self.one(direction, tick, bytes.len() as u32, bytes, usize::MAX);
+            let number = self.lanes[direction].seq.wrapping_add(1);
+            self.one(direction, tick, number, bytes, usize::MAX);
         }
     }
 
@@ -329,9 +357,23 @@ impl Link {
                 for copy in 0..copies {
                     let at = at + copy * wire;
                     lane.order += 1;
-                    let queued = Queued { arrival: at, order: lane.order, seq: sender_seq, sent: tick, data: data.clone(), taken: 0 };
-                    let index = lane.queue.partition_point(|q| (q.arrival, q.order) <= (at, lane.order));
-                    lane.queue.insert(index, queued);
+                    let queued = Queued {
+                        start: at - wire,
+                        arrival: at,
+                        order: lane.order,
+                        seq: sender_seq,
+                        sent: tick,
+                        data: data.clone(),
+                        taken: 0,
+                        lost: false,
+                    };
+                    if most == usize::MAX {
+                        lane.serialise(queued);
+                    } else {
+                        // Frames arrive whole, so only their order counts.
+                        let index = lane.queue.partition_point(|q| (q.arrival, q.order) <= (at, lane.order));
+                        lane.queue.insert(index, queued);
+                    }
                 }
             }
         }
@@ -496,5 +538,53 @@ mod port_tests {
         // Two steps of bytes are gone; the rest is still coming.
         link.miss_bytes(0, 2 * STEP);
         assert_eq!(all(&mut link, 10).len(), 30 - 23);
+    }
+}
+
+#[cfg(test)]
+mod serial_tests {
+    use super::*;
+
+    /// A second burst at any instant, held, copied or neither: the receiver
+    /// gets whole bursts, never faster than the line carries them.
+    #[test]
+    fn bursts_never_mix_and_never_outrun_the_line() {
+        use LinkFaultKind::*;
+        for kind in [Reorder, Duplicate, Delay] {
+            for second in 1..=60 {
+                let mut rule = LinkFaultRule::new(kind);
+                rule.to_ms = Some(1);
+                rule.delay_ms = 20.0;
+                let mut link = Link::new(LinkConfig { faults: vec![rule], ..LinkConfig::default() });
+                let mut got = Vec::new();
+                for step in 0..200 {
+                    if step == 0 {
+                        link.send_bytes(0, 0, &[1; 300]);
+                    } else if step == second {
+                        link.send_bytes(0, step * (HZ / 1000), &[2; 20]);
+                    }
+                    let bytes = link.receive_bytes(0, step * (HZ / 1000));
+                    assert!(bytes.len() <= 12, "{kind:?}, second at {second}: {} bytes at {step}", bytes.len());
+                    got.extend(bytes);
+                }
+                for run in got.chunk_by(|a, b| a == b) {
+                    let whole = if run[0] == 1 { 300 } else { 20 };
+                    assert_eq!(run.len() % whole, 0, "{kind:?}, second at {second}");
+                }
+                let copies = if kind == Duplicate { 2 } else { 1 };
+                assert_eq!(got.len(), 300 * copies + 20, "{kind:?}, second at {second}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_burst_nobody_takes_is_missed_once_and_not_delivered() {
+        let mut link = Link::new(LinkConfig::default());
+        link.send_bytes(0, 0, &[1; 30]);
+        for step in 1..5 {
+            link.miss_bytes(0, step * (HZ / 1000));
+        }
+        let stats: std::collections::BTreeMap<_, _> = link.stats().collect();
+        assert_eq!((stats["link.ap_to_mcu.delivered"], stats["link.ap_to_mcu.missed"]), (0, 1));
     }
 }

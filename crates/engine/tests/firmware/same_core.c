@@ -33,12 +33,14 @@ static void fold(Core *core, const void *data, size_t size) {
 }
 
 // A ray and an edge of a receiver, as they are.
-static void fold_ray(Core *core, uint32_t bin, double metres) {
+static void fold_ray(Core *core, uint64_t time_ns, uint32_t bin, double metres) {
+    fold(core, &time_ns, sizeof time_ns);
     fold(core, &bin, sizeof bin);
     fold(core, &metres, sizeof metres);
 }
 
-static void fold_edge(Core *core, uint32_t receiver, uint32_t level) {
+static void fold_edge(Core *core, uint64_t time_ns, uint32_t receiver, uint32_t level) {
+    fold(core, &time_ns, sizeof time_ns);
     fold(core, &receiver, sizeof receiver);
     fold(core, &level, sizeof level);
 }
@@ -156,11 +158,11 @@ static int32_t step(void *memory, const SweeperSimStepInput *in, SweeperSimStepO
         for (uint32_t i = 0; i < in->change_count; i++) {
             const SweeperSimChange *c = &in->changes[i];
             for (uint32_t r = 0; r < 3; r++)
-                if (c->input == state->input[24 + r]) fold_edge(core, r, (uint32_t)c->value);
+                if (c->input == state->input[24 + r]) fold_edge(core, c->time_ns, r, (uint32_t)c->value);
         }
     }
     if (core->navigating)
-        for (uint32_t i = 0; i < in->ray_count; i++) fold_ray(core, in->rays[i].bin, in->rays[i].metres);
+        for (uint32_t i = 0; i < in->ray_count; i++) fold_ray(core, in->rays[i].time_ns, in->rays[i].bin, in->rays[i].metres);
     if (state->peer != SWEEPERSIM_NOT_FOUND)
         take(core, in->received[state->peer].bytes, in->received[state->peer].count);
     Drive d;
@@ -226,10 +228,10 @@ EXPORT int32_t sweepersim_sil_v2_step(void *memory, const SweeperSimSilInput *in
         // Only what the robot has in both: see the test.
         if (getenv("SAME_CORE_NO_CODES")) memset(w.cliff_code, 0, sizeof w.cliff_code), w.wall_code = 0;
         for (uint32_t i = 0; i < b->edge_count; i++)
-            fold_edge(core, b->ir_edges[i].receiver, b->ir_edges[i].level);
+            fold_edge(core, b->ir_edges[i].tick * 125 / 9, b->ir_edges[i].receiver, b->ir_edges[i].level);
     }
     if (core->navigating)
-        for (uint32_t i = 0; i < s->ray_count; i++) fold_ray(core, s->rays[i].bin, s->rays[i].metres);
+        for (uint32_t i = 0; i < s->ray_count; i++) fold_ray(core, s->rays[i].tick * 125 / 9, s->rays[i].bin, s->rays[i].metres);
     for (uint32_t i = 0; i < in->rx_count; i++) take(core, in->rx[i].data, in->rx[i].len);
     Drive d;
     unsigned char message[8];

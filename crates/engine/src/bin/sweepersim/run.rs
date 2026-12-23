@@ -268,9 +268,9 @@ fn with_options(error: SessionError, spec: &RunSpec) -> Exit {
     if missing {
         let linux = spec.navigation_library.is_none() && spec.ap_node.is_none() && spec.root.is_none() && spec.flash.is_none();
         refused.message += if linux {
-            "; give --navigation-library, --ap-node, --root or --flash"
+            "; give --navigation-library, --ap-node, --root, --flash or --processor"
         } else {
-            "; give --mcu-library, --mcu-node or --firmware"
+            "; give --mcu-library, --mcu-node, --firmware or --processor"
         };
     }
     refused

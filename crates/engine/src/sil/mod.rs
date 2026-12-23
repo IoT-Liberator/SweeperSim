@@ -170,8 +170,9 @@ pub(crate) mod native {
             if self.whole {
                 return Ok(Some(vec![(crate::robot::ALL.into(), Role::Both, self.navigation.as_path())]));
             }
-            let speaks = firmware::exported(&self.navigation);
-            if self.mcu.as_deref().is_some_and(|mcu| firmware::exported(mcu) != speaks) {
+            let speaks = firmware::exported(&self.navigation)?;
+            let other = self.mcu.as_deref().map(firmware::exported).transpose()?;
+            if other.is_some_and(|other| other != speaks) {
                 return Err("both processors' libraries must be built for the same interface".into());
             }
             if !speaks {
@@ -416,8 +417,7 @@ pub(crate) mod native {
     }
 
     /// What the outputs of the firmware drive; a sink nobody has stays at 0.
-    fn commands(processors: &[Firmware]) -> Decided {
-        let of = |sink| processors.iter().find_map(|p| p.output(sink));
+    fn commands(of: impl Fn(Sink) -> Option<f64>) -> Decided {
         let drive = |sink| of(sink).unwrap_or(0.0);
         let motors = Actuation {
             flags: 1,
@@ -454,9 +454,11 @@ pub(crate) mod native {
                 Self::Firmware(processors) => {
                     let (robot, view) = (wires.robot, board.expect("firmware always has a board"));
                     let mut link = wires.link.as_deref_mut();
+                    let alone = processors.len() == 1;
                     for (slot, firmware) in processors.iter_mut().enumerate() {
                         // A halted processor is not called.
-                        firmware.halted = wires.halted[slot];
+                        // One library for the whole robot holds for either.
+                        firmware.halted = wires.halted[slot] || (alone && wires.halted.contains(&true));
                         // The wire's directions are named after its sender: the
                         // navigating processor, slot 0, receives direction 1.
                         let toward = 1 - slot;
@@ -476,7 +478,7 @@ pub(crate) mod native {
                             link.send_bytes(slot, wires.tick, firmware.sent());
                         }
                     }
-                    return Ok(commands(processors));
+                    return Ok(commands(|sink| processors.iter().find_map(|p| p.output(sink))));
                 }
                 Self::Distributed { navigation, mcu } => {
                     let (nav, ap) = navigation
@@ -1105,7 +1107,7 @@ pub(crate) mod native {
                 return Err("invalid lidar measurement".into());
             }
             out.push(sweepersim_firmware::c::Ray {
-                time_ns: (u128::from(ray.tick) * 125 / 9) as u64,
+                time_ns: crate::sil::link::ns(ray.tick),
                 bin: ray.bin as u32,
                 scanner: 0,
                 metres: ray.distance,

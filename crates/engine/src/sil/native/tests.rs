@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 
+use crate::sil::names::Sink;
 use sweepersim_sil::stream::{decode, decode_command, encode, encode_frame};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -216,6 +217,9 @@ fn a_halted_processor_drives_nothing_then_goes_on() {
     assert_eq!(duty(&mut engine), [0.0, 0.0]);
     engine.disturb(Halt { slot: 0, on: false }).unwrap();
     assert_eq!(duty(&mut engine), [0.3, 0.3]);
+    // The library is the whole robot: either processor's halt holds it.
+    engine.disturb(Halt { slot: 1, on: true }).unwrap();
+    assert_eq!(duty(&mut engine), [0.0, 0.0]);
 }
 
 /// One file in both slots: the navigating one prints what the motion one sends,
@@ -255,4 +259,24 @@ fn a_recording_of_firmware_replays() {
     assert!(report.header.iter().any(|(key, value)| key == "slots" && value == "ap:2,mcu:1"));
     std::fs::remove_file(library).unwrap();
     std::fs::remove_file(file).unwrap();
+}
+
+/// Every output drives its own field and no other.
+#[test]
+fn each_output_drives_its_own_field() {
+    let value = |sink| match sink {
+        Sink::WheelDuty(side) => 0.11 + side as f64 / 100.0,
+        Sink::MainBrush => 0.13,
+        Sink::SideBrush => 0.14,
+        Sink::Fan => 0.15,
+        Sink::Lidar => 0.16,
+        Sink::ChargerGate => 1.0,
+        Sink::ChargerCurrent => 1.7,
+        Sink::Led(i) => 0.2 + i as f64 / 100.0,
+    };
+    let driven = commands(|sink| Some(value(sink)));
+    let board = driven.board.unwrap();
+    assert_eq!((driven.motors.duty, driven.motors.flags, driven.scanner), ([0.11, 0.12], 1, Some(0.16)));
+    assert_eq!((board.main_brush, board.side_brush, board.fan), (0.13, 0.14, 0.15));
+    assert_eq!((board.flags, board.charge_current_a, board.led), (io_abi::CHARGE_ENABLE, 1.7, std::array::from_fn(|i| value(Sink::Led(i)))));
 }

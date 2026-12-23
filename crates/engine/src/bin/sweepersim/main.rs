@@ -32,6 +32,7 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
   --scene FILE               scene JSON, or a file with the `lidar ...` command
   --start X,Y,YAW            start pose in scene metres/radians (default: the scene's)
   native mode:
+    --processor SLOT=library:FILE  a firmware library; SLOT all is the whole robot
     --navigation-library FILE  SIL v1 navigation
     --mcu-library FILE         SIL v1 motor controller
   board mode (S50 processor slots can be replaced independently):
@@ -76,6 +77,7 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
     "\n                             (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file
   --seed N --max-trace-bytes N
 sweepersim replay RECORDING --navigation-library FILE [--mcu-library FILE] [--json]
+    a recording of firmware libraries takes them the same way, the navigating one first
   Feed a recording to new builds and report the first step and field whose output differs
   (exit 0 same, 1 differs, 3 it cannot be replayed).
 sweepersim capabilities [--json]

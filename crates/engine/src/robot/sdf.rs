@@ -474,6 +474,15 @@ impl Model {
             }
         }
 
+        // The physics reads each as a ray down to the floor, four of them.
+        let floor = sensors.iter().filter(|s: &&Sensor| s.name.starts_with("cliff_"));
+        if let Some(other) = floor.clone().find(|s| s.kind != "lidar") {
+            return Err(format!("{} is a {}: a floor sensor is a ray sensor (type lidar)", other.name, other.kind));
+        }
+        if floor.count() > 4 {
+            return Err("a robot has at most four floor sensors (names starting cliff_)".into());
+        }
+
         // The parts the dynamics drives or reads by name.
         let joint = |name: &str, kind: JointKind| -> Result<(Element, &Joint), String> {
             let element = model.named("joint", name)?;

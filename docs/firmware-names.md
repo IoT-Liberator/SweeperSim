@@ -19,7 +19,7 @@ Codes are 12-bit converter codes, 0 to 4095. `sweepersim_read` gives the unit sh
 | `imu.gyro.{x,y,z}` | rad/s | turn rate about the body's axes; z positive turns left. The value is the sensor's word |
 | `imu.accel.{x,y,z}` | m/s^2 | specific force along the body's axes; z is +9.81 at rest. The value is the sensor's word |
 | `bumper.{left,right}` | bool | 1: that half is pressed |
-| `cliff_*.drop` | bool | 1: no floor below |
+| `cliff_*.drop` | bool | 1: no floor below. A robot has at most four floor sensors |
 | `cliff_*.code` | count | reflected light: about 2300 over floor, 300 over none (S50) |
 | `wall_follow.code` | count | reflected light, higher is closer; 1023: nothing within 55 mm (S50) |
 | `cap.pressed` | bool | 1: the lidar's cap is pressed |
@@ -38,14 +38,14 @@ Codes are 12-bit converter codes, 0 to 4095. `sweepersim_read` gives the unit sh
 
 | Output | Range | Meaning |
 |---|---|---|
-| `wheel.{left,right}.duty` | -1 to 1 1 | positive drives forward; **0 brakes** |
-| `main_brush.duty` | -1 to 1 1 | positive is the cleaning direction; 0 lets it run out |
-| `side_brush.duty` | -1 to 1 1 | positive is the cleaning direction; 0 lets it run out |
-| `fan.duty` | 0 to 1 1 | 0 lets it run out |
-| `lidar.duty` | 0 to 1 1 | the turret's motor: turns above 0.25, about 300 rpm at 0.7 (S50) |
-| `charger.gate` | 0 to 1 bool | 1 connects the station's supply |
+| `wheel.{left,right}.duty` | -1 to 1 | positive drives forward; **0 brakes** |
+| `main_brush.duty` | -1 to 1 | positive is the cleaning direction; 0 lets it run out |
+| `side_brush.duty` | -1 to 1 | positive is the cleaning direction; 0 lets it run out |
+| `fan.duty` | 0 to 1 | 0 lets it run out |
+| `lidar.duty` | 0 to 1 | the turret's motor: turns above 0.25, about 300 rpm at 0.7 (S50) |
+| `charger.gate` | 0 or 1 | 1 connects the station's supply |
 | `charger.current` | 0 to 8 A | charging current; needs the gate |
-| `led.{0,1,2,3}` | 0 to 1 1 | the panel's four light outputs, recorded only. Which light is which is not known |
+| `led.{0,1,2,3}` | 0 to 1 | the panel's four light outputs, recorded only. Which light is which is not known |
 
 | Figure | Unit | Meaning |
 |---|---|---|

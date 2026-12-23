@@ -151,6 +151,9 @@ pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Re
     if filled.len() == 1 && filled.get(ALL) == Some(&ImageKind::FirmwareLibrary) {
         return Ok(());
     }
+    if filled.len() > 1 && filled.contains_key(ALL) {
+        return refuse("processor_slots", "\"all\" is the whole robot: give nothing else beside it.");
+    }
     if let Some(name) = filled.keys().find(|name| !slots.iter().any(|p| p.name == **name)) {
         let message = if robot.processors.iter().any(|p| p.name == *name) {
             Message::ProcessorSlotIdle { slot: name }.text()

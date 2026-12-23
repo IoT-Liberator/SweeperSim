@@ -54,3 +54,88 @@ fn the_page_and_the_header_use_the_table() {
         assert!(!dotted || known(quoted), "the header mentions {quoted}");
     }
 }
+
+/// Every value a pin or a measurement carries reaches the input of its name,
+/// and reads in that input's unit: a different number in every field.
+#[test]
+fn each_input_takes_its_own_field() {
+    use sweepersim_sil::{io, io::Board, Sensors};
+    let robot = crate::robot::s50().clone();
+    let sensors = Sensors {
+        pulses: [1, 2],
+        raw_gyro: [3, 4, 5],
+        raw_accel: [6, 7, 8],
+        bumper: 0b10,
+        cliff: 0b0101,
+        keys: 0b010,
+        lds_bumper: 0,
+        ..Sensors::default()
+    };
+    let view = Board {
+        flags: io::WHEEL_DROP_RIGHT | io::CAP_PRESSED | io::DOCK_PILOT | io::CHARGING,
+        ir_levels: 0b101,
+        cliff_adc: [11, 12, 13, 14],
+        wall_adc: 15,
+        battery_adc: [16, 17, 18],
+        adapter_v: 19.0,
+        adapter_a: 20.0,
+        wheel_current_a: [21.0, 22.0],
+        fan_tach_hz: 23,
+        ..Board::default()
+    };
+    let expected = [
+        ("wheel.left.pulses", 1.0),
+        ("wheel.right.pulses", 2.0),
+        ("wheel.left.current", 21.0),
+        ("wheel.right.current", 22.0),
+        ("wheel.left.hanging", 0.0),
+        ("wheel.right.hanging", 1.0),
+        ("imu.gyro.x", 3.0),
+        ("imu.gyro.y", 4.0),
+        ("imu.gyro.z", 5.0),
+        ("imu.accel.x", 6.0),
+        ("imu.accel.y", 7.0),
+        ("imu.accel.z", 8.0),
+        ("bumper.left", 0.0),
+        ("bumper.right", 1.0),
+        ("cliff_front_left.drop", 1.0),
+        ("cliff_front_right.drop", 0.0),
+        ("cliff_side_left.drop", 1.0),
+        ("cliff_side_right.drop", 0.0),
+        ("cliff_front_left.code", 11.0),
+        ("cliff_front_right.code", 12.0),
+        ("cliff_side_left.code", 13.0),
+        ("cliff_side_right.code", 14.0),
+        ("wall_follow.code", 15.0),
+        ("cap.pressed", 1.0),
+        ("bin.removed", 0.0),
+        ("key.start", 0.0),
+        ("key.dock", 1.0),
+        ("key.spot", 0.0),
+        ("dock_ir.left.level", 1.0),
+        ("dock_ir.top.level", 0.0),
+        ("dock_ir.right.level", 1.0),
+        ("dock.pilot", 1.0),
+        ("dock.present", 0.0),
+        ("adapter.voltage", 19.0),
+        ("adapter.current", 20.0),
+        ("battery.voltage", 16.0),
+        ("battery.current", 17.0),
+        ("battery.temperature", 18.0),
+        ("charger.charging", 1.0),
+        ("fan.tach", 23.0),
+    ];
+    let inputs = inputs(&robot, Role::Both);
+    let got: Vec<_> = inputs.iter().map(|i| (&*i.name, value(&robot, i.source, &sensors, &view))).collect();
+    assert_eq!(got, expected);
+    let volts = robot.charging.as_ref().unwrap().power.pack_scale_v / 4096.0;
+    for input in &inputs {
+        let scale = match &*input.name {
+            "battery.voltage" => volts,
+            name if name.starts_with("imu.gyro") => crate::sensors::imu::GYRO_PER_COUNT,
+            name if name.starts_with("imu.accel") => crate::sensors::imu::ACCEL_PER_COUNT,
+            _ => 1.0,
+        };
+        assert_eq!(input.scale, scale, "{}", input.name);
+    }
+}

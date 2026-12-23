@@ -5,6 +5,7 @@
 use super::native::Library;
 use super::names::{self, Sink, Source};
 use super::recording::Tape;
+use super::link::ns;
 use crate::robot::{Robot, Role};
 use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
@@ -128,17 +129,15 @@ pub(crate) struct Loaded {
     pub(crate) table: c::Firmware,
     // Declared in this order: unloaded before its file is removed.
     _library: Library,
-    _copy: PrivateCopy,
+    /// Kept only where a loaded file cannot be removed.
+    _copy: Option<PrivateCopy>,
 }
 
 impl Loaded {
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
         let file = path.display();
         let copy = PrivateCopy::of(path)?;
-        let library = Library::open(&copy.0).map_err(|why| {
-            let why = why.replace(&*copy.0.to_string_lossy(), &file.to_string());
-            format!("{file} could not be loaded: {why}. A firmware library must be one complete file.")
-        })?;
+        let library = open_library(&copy.0, path)?;
         let export = library
             .symbol(EXPORT)
             .map_err(|_| format!("{file} does not export sweepersim_firmware, so it is not a firmware library."))?;
@@ -163,7 +162,7 @@ impl Loaded {
             }
             table.read()
         };
-        Ok(Self { table, _library: library, _copy: copy })
+        Ok(Self { table, _library: library, _copy: cfg!(windows).then_some(copy) })
     }
 }
 
@@ -205,9 +204,17 @@ unsafe fn read(text: *const c_char) -> Option<String> {
     (!text.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy().into_owned())
 }
 
+fn open_library(path: &Path, shown: &Path) -> Result<Library, String> {
+    Library::open(path).map_err(|why| {
+        let shown = shown.display();
+        let why = why.replace(&*path.to_string_lossy(), &shown.to_string());
+        format!("{shown} could not be loaded: {why}. A firmware library must be one complete file.")
+    })
+}
+
 /// Whether the library at `path` speaks the firmware interface.
-pub(crate) fn exported(path: &Path) -> bool {
-    Library::open(path).is_ok_and(|library| library.symbol(EXPORT).is_ok())
+pub(crate) fn exported(path: &Path) -> Result<bool, String> {
+    Ok(open_library(path, path)?.symbol(EXPORT).is_ok())
 }
 
 impl Firmware {
@@ -286,7 +293,7 @@ impl Firmware {
             let level = |input: &names::Input| input.source == Source::IrLevel(edge.receiver as usize);
             if let Some(input) = self.inputs.iter().position(level) {
                 self.changes.push(c::Change {
-                    time_ns: (u128::from(edge.tick) * 125 / 9) as u64,
+                    time_ns: ns(edge.tick),
                     input: input as u32,
                     reserved: 0,
                     value: f64::from(edge.level),
@@ -338,12 +345,12 @@ impl Firmware {
         let processor = &self.processor;
         let [console, to_wire] = [0, 1].map(|port| send[port].count);
         // What it printed before an error is part of the story.
-        self.ports.print(console.min(CONSOLE_BYTES as u32) as usize);
         self.ports.sent.clear();
+        if console > send[0].capacity || (self.ports.count > 1 && to_wire > send[1].capacity) {
+            return Err(format!("{processor}: it sent more than the port takes."));
+        }
+        self.ports.print(console as usize);
         if self.ports.count > 1 {
-            if to_wire > send[1].capacity {
-                return Err(format!("{processor}: it sent more than the port takes."));
-            }
             self.ports.sent.extend_from_slice(&self.ports.wire[..to_wire as usize]);
         }
         if code != 0 {

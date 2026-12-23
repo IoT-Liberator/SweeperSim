@@ -78,6 +78,8 @@ enum Figure {
 struct Row<K: 'static> {
     pattern: &'static str,
     unit: &'static str,
+    /// For the page, which a test writes.
+    #[cfg_attr(not(test), allow(dead_code))]
     meaning: &'static str,
     kinds: &'static [K],
 }
@@ -94,7 +96,7 @@ const INPUTS: &[Row<Source>] = &[
     row("imu.gyro.{x,y,z}", "rad/s", &[Gyro(0), Gyro(1), Gyro(2)], "turn rate about the body's axes; z positive turns left. The value is the sensor's word"),
     row("imu.accel.{x,y,z}", "m/s^2", &[Accel(0), Accel(1), Accel(2)], "specific force along the body's axes; z is +9.81 at rest. The value is the sensor's word"),
     row("bumper.{left,right}", "bool", &[Bumper(0), Bumper(1)], "1: that half is pressed"),
-    row("cliff_*.drop", "bool", &[FloorDrop(0)], "1: no floor below"),
+    row("cliff_*.drop", "bool", &[FloorDrop(0)], "1: no floor below. A robot has at most four floor sensors"),
     row("cliff_*.code", "count", &[FloorCode(0)], "reflected light: about 2300 over floor, 300 over none (S50)"),
     row("wall_follow.code", "count", &[WallCode], "reflected light, higher is closer; 1023: nothing within 55 mm (S50)"),
     row("cap.pressed", "bool", &[Cap], "1: the lidar's cap is pressed"),
@@ -145,8 +147,12 @@ const FIGURES: &[Row<Figure>] = &[
 
 /// What the simulator knows about the pack and the receivers beyond what any
 /// pin carries. Sessions publish these; no firmware is given them.
-pub(crate) const TRUE_BATTERY: [&str; 4] =
-    ["battery.soc", "battery.cut", "battery.cell.current", "battery.cell.temperature"];
+pub(crate) const TRUE_BATTERY: [(&str, &str); 4] = [
+    ("battery.soc", "1"),
+    ("battery.cut", "bool"),
+    ("battery.cell.current", "A"),
+    ("battery.cell.temperature", "degC"),
+];
 pub(crate) const RECEIVED_PULSES: [&str; 3] =
     ["dock_ir.left.pulses", "dock_ir.top.pulses", "dock_ir.right.pulses"];
 
@@ -166,7 +172,7 @@ pub fn is_board_signal(name: &str) -> bool {
             None => name == full,
         })
     };
-    TRUE_BATTERY.contains(&name)
+    TRUE_BATTERY.iter().any(|(n, _)| *n == name)
         || RECEIVED_PULSES.contains(&name)
         || INPUTS.iter().any(|r| of_table(r.pattern))
         || OUTPUTS.iter().any(|(r, _)| of_table(r.pattern))
@@ -175,7 +181,8 @@ pub fn is_board_signal(name: &str) -> bool {
 /// The floor sensors' names, in the order of the physics' floor bits.
 fn floor_sensors(robot: &Robot) -> impl Iterator<Item = &str> {
     let sensors = robot.model.sensors.iter().map(|s| s.name.as_str());
-    sensors.filter(|name| name.starts_with("cliff_")).take(4)
+    // A description with more of them than the physics has is refused.
+    sensors.filter(|name| name.starts_with("cliff_"))
 }
 
 /// Whether the robot has the part behind `source`.
@@ -369,15 +376,14 @@ pub(crate) fn published(
             Sink::MainBrush => drives[1],
             Sink::SideBrush => drives[2],
             Sink::Led(i) => led[i],
-            Sink::WheelDuty(_) | Sink::Lidar | Sink::ChargerGate | Sink::ChargerCurrent => continue,
+            Sink::ChargerGate => f64::from(u8::from(view.flags & io::CHARGE_GATE != 0)),
+            Sink::WheelDuty(_) | Sink::Lidar | Sink::ChargerCurrent => continue,
         };
         all.push((output.name, output.unit, value));
     }
     if view.flags & io::BATTERY != 0 {
-        all.push(("charger.gate".into(), "bool", f64::from(u8::from(view.flags & io::CHARGE_GATE != 0))));
         let truth = [view.battery_soc, f64::from(u8::from(view.flags & io::BATTERY_CUT != 0)), view.battery_a, view.battery_c];
-        let units = ["1", "bool", "A", "degC"];
-        all.extend(TRUE_BATTERY.iter().zip(units).zip(truth).map(|((name, unit), value)| ((*name).into(), unit, value)));
+        all.extend(TRUE_BATTERY.iter().zip(truth).map(|(&(name, unit), value)| (name.into(), unit, value)));
         all.extend(RECEIVED_PULSES.iter().zip(pulses).map(|(name, n)| ((*name).into(), "count", n as f64)));
     }
     all
@@ -433,7 +439,8 @@ pub(crate) fn figures(robot: &Robot, role: Role, bauds: &[(&str, u32)]) -> Vec<(
 }
 
 /// The page `docs/firmware-names.md`.
-pub fn page() -> String {
+#[cfg(test)]
+fn page() -> String {
     use std::fmt::Write as _;
     let mut page = String::from(
         "# Names in the firmware interface\n\n\
@@ -446,21 +453,28 @@ pub fn page() -> String {
          named after the processor or device at its other end; every processor has the port `console`.\n\n\
          Codes are 12-bit converter codes, 0 to 4095. `sweepersim_read` gives the unit shown. Switches are 0 or 1.\n",
     );
-    let braced = |pattern: &str| pattern.to_string();
     let mut section = |title: &str, column: &str, rows: Vec<[String; 3]>| {
         let _ = write!(page, "\n| {title} | {column} | Meaning |\n|---|---|---|\n");
         for [name, middle, meaning] in rows {
             let _ = writeln!(page, "| `{name}` | {middle} | {meaning} |");
         }
     };
-    let inputs = INPUTS.iter().map(|r| [braced(r.pattern), r.unit.into(), r.meaning.into()]).collect();
+    let inputs = INPUTS.iter().map(|r| [r.pattern.to_string(), r.unit.into(), r.meaning.into()]).collect();
     section("Input", "Unit", inputs);
     let outputs = OUTPUTS
         .iter()
-        .map(|(r, [low, high])| [braced(r.pattern), format!("{low} to {high} {}", r.unit), r.meaning.into()])
+        .map(|(r, [low, high])| {
+            // A switch has two values; a share has no unit.
+            let range = match r.unit {
+                "bool" => format!("{low} or {high}"),
+                "1" => format!("{low} to {high}"),
+                unit => format!("{low} to {high} {unit}"),
+            };
+            [r.pattern.to_string(), range, r.meaning.into()]
+        })
         .collect();
     section("Output", "Range", outputs);
-    let figures = FIGURES.iter().map(|r| [braced(r.pattern), r.unit.into(), r.meaning.into()]).collect();
+    let figures = FIGURES.iter().map(|r| [r.pattern.to_string(), r.unit.into(), r.meaning.into()]).collect();
     section("Figure", "Unit", figures);
     page
 }
