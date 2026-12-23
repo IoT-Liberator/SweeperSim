@@ -37,14 +37,14 @@ foreach ($file in $Files) {
             if ($first) {
                 $head = ConvertTo-RtfText $lines[0]
                 $rest = ($lines | Select-Object -Skip 1 | ForEach-Object { ConvertTo-RtfText $_ }) -join '\line '
-                [void]$rtf.Append("\pard\sb240\sa160{\b\fs24 $head}")
+                [void]$rtf.Append("\pard\sa160{\b\fs24 $head}")
                 if ($rest) { [void]$rtf.Append("\line $rest") }
                 [void]$rtf.Append("\par`n")
                 $first = $false
             } elseif ($heading) {
                 [void]$rtf.Append("\pard\sb120\sa120{\b $text}\par`n")
             } else {
-                $text = $text -replace '^(\d{1,2}\. [A-Z][A-Za-z ]+\.)', '{\b $1}'
+                $text = $text -replace '^(\d{1,2}\. [A-Z][A-Za-z ]{0,48}\.)', '{\b $1}'
                 [void]$rtf.Append("\pard$indent\sa120 $text\par`n")
             }
         }
