@@ -61,7 +61,7 @@ Feed `observe_3d` with MCU timestamps in seconds. The two clocks can have
 different epochs.
 
 Only the test and export targets compile the independent Swift reference
-calculations in `tools/check/*Oracle.swift`. The app has no Swift implementation
+calculations in `gui/SwiftUI/Tests/*Reference.swift`. The app has no Swift implementation
 to substitute for missing native view symbols. A static hierarchy without
 a runtime is reserved for the exporter and offscreen comparisons.
 

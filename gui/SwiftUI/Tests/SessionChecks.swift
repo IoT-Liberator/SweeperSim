@@ -486,7 +486,7 @@ struct SessionChecks {
     // 0.7 s before.
     guard let api = runtime.flatMap(TraceLibrary.load) else { throw CocoaError(.executableLink) }
     let output = LinuxOutput(trace: api)
-    let oracle = MapOracle()
+    let reference = MapReference()
     func truth(_ t: Double) -> Double { 1 + 0.5 * (t - 1.6) }
     var mapLines = [(Double, String)]()
     mapLines.append((2, "ROBOT_MAP_STATUS t=2.000 state=none file=GridMap"))
@@ -511,7 +511,7 @@ struct SessionChecks {
     stream = (mapLines + stream).enumerated().sorted { ($0.element.0, $0.offset) < ($1.element.0, $1.offset) }
       .map(\.element)
     for (_, line) in stream {
-      oracle.consume(line)
+      reference.consume(line)
       output.consume(line)
     }
     let batch = output.take()
@@ -519,7 +519,7 @@ struct SessionChecks {
     let run = LinuxRun()
     if let runtime { run.physics.attach(library: runtime) }
     run.apply(batch)
-    let map = oracle.map
+    let map = reference.map
     precondition(map.status == .ok && map.grid == grid && map.gridRevision == 1 && map.time == 22)
     precondition(map.path == [SIMD2(0, 0), SIMD2(1000, -1850), SIMD2(1000, -2850)] && !map.pathGap)
     guard let pose = map.pose, let seen = pose.truth else { preconditionFailure("pose") }
@@ -549,22 +549,22 @@ struct SessionChecks {
 
     // A missed path line is noticed; a shorter path is a new map and drops the fit.
     func send(_ line: String) {
-      oracle.consume(line)
+      reference.consume(line)
       output.consume(line)
       run.apply(output.take())
       if runtime != nil {
-        precondition(run.robotMap.status == oracle.map.status && run.robotMap.path == oracle.map.path)
-        precondition(run.robotMap.pathGap == oracle.map.pathGap && run.robotMap.pairCount == oracle.map.pairs.count)
-        precondition((run.robotMap.fit == nil) == (oracle.map.fit == nil))
+        precondition(run.robotMap.status == reference.map.status && run.robotMap.path == reference.map.path)
+        precondition(run.robotMap.pathGap == reference.map.pathGap && run.robotMap.pairCount == reference.map.pairs.count)
+        precondition((run.robotMap.fit == nil) == (reference.map.fit == nil))
       }
     }
     send("ROBOT_MAP_PATH t=24.000 from=7 to=8 pts=5,5")
-    precondition(oracle.map.pathGap && oracle.map.path.count == 4 && oracle.map.fit != nil)
+    precondition(reference.map.pathGap && reference.map.path.count == 4 && reference.map.fit != nil)
     send("ROBOT_MAP_PATH t=26.000 from=0 to=1 pts=9,9")
-    precondition(!oracle.map.pathGap && oracle.map.path == [SIMD2(9, 9)])
-    precondition(oracle.map.pairs.isEmpty && oracle.map.fit == nil)
+    precondition(!reference.map.pathGap && reference.map.path == [SIMD2(9, 9)])
+    precondition(reference.map.pairs.isEmpty && reference.map.fit == nil)
     send("ROBOT_MAP_STATUS t=28.000 state=none file=SharedMapInfo")
-    precondition(oracle.map.status == RobotMapStatus.none && oracle.map.grid == nil && oracle.map.path.isEmpty)
+    precondition(reference.map.status == RobotMapStatus.none && reference.map.grid == nil && reference.map.path.isEmpty)
     run.clear()
     precondition(run.robotMap == RobotMapModel())
     print(
@@ -665,7 +665,7 @@ struct SessionChecks {
     try fm.createDirectory(at: bundleURL.appendingPathComponent("Contents"), withIntermediateDirectories: true)
     let info: [String: Any] = [
       "CFBundleIdentifier": "org.iotliberator.sweepersim.scene-checks",
-      "V6SceneReference": gridScene.path, "SceneReferences": [meshScene.path, gridScene.path],
+      "DefaultScene": gridScene.path, "SceneReferences": [meshScene.path, gridScene.path],
     ]
     try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
       .write(to: bundleURL.appendingPathComponent("Contents/Info.plist"))
@@ -696,7 +696,7 @@ struct SessionChecks {
     ).write(to: empty.appendingPathComponent("Contents/Info.plist"))
     let fallback = SceneLibrary(
       bundle: Bundle(url: empty)!, defaults: UserDefaults(suiteName: suite + ".empty")!,
-      environment: ["SWEEPERSIM_V6_SCENE": meshScene.path])
+      environment: ["SWEEPERSIM_SCENE": meshScene.path])
     defer { UserDefaults.standard.removePersistentDomain(forName: suite + ".empty") }
     precondition(paths(fallback) == [meshScene.path] && fallback.current?.path == meshScene.path)
     // The engine's refusal reaches the window instead of a silent stop.
@@ -1270,6 +1270,6 @@ struct SessionChecks {
     }
     try await checkBenchFirmware(
       runtime: URL(fileURLWithPath: args[1]), image: URL(fileURLWithPath: args[2]),
-      house: URL(fileURLWithPath: ProcessInfo.processInfo.environment["SWEEPERSIM_V6_SCENE"]!))
+      house: URL(fileURLWithPath: ProcessInfo.processInfo.environment["SWEEPERSIM_SCENE"]!))
   }
 }

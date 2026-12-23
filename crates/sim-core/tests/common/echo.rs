@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Our entire F103 image, shared by the tests and `tools/check/same-runs`:
+//! Our entire F103 image, shared by the tests and `tools/same-runs`:
 //! boot on the default HSI, enable USART2 and echo each received character.
 //! No startup text, actuator or OS.
 

@@ -4,9 +4,9 @@
 //! same; 1: one differs; 2: one did not run or recorded only part.
 
 mod compare;
-#[path = "../../../../crates/sim-core/tests/common/echo.rs"]
+#[path = "../../../crates/sim-core/tests/common/echo.rs"]
 mod echo;
-#[path = "../../../../crates/sim-core/tests/common/files.rs"]
+#[path = "../../../crates/sim-core/tests/common/files.rs"]
 #[allow(dead_code)] // the scratch directory is for the tests
 mod files;
 mod rows;

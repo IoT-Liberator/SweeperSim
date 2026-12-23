@@ -10,7 +10,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zlib
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 # The texture sizes of each robot's mesh and of its station's, where known.
 SIZES = {
     "s50": ([(768, 768)], [(768, 192)]),

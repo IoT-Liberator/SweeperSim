@@ -276,15 +276,11 @@ impl Probe {
                 assert_eq!(r.ticks, self.held);
                 match (self.step - 5) % 3 {
                     0 => {
-                        if !pointer(&self.models.button, win) {
-                            self.models.button.emit_clicked()
-                        }
+                        self.models.button.emit_clicked();
                     }
                     1 => {
                         assert!(self.models.panel.is_mapped());
-                        if !pointer(&self.models.rows[wanted.min(3)], win) {
-                            self.models.rows[wanted.min(3)].emit_clicked();
-                        }
+                        self.models.rows[wanted.min(3)].emit_clicked();
                     }
                     _ => {
                         if drawn != wanted.max(1) as u32 {
@@ -346,20 +342,6 @@ impl Probe {
             _ => {}
         }
     }
-}
-// An optional external XTEST driver clicks the widget in a private Xvfb display.
-// This process only reports positions during the built-in synthetic probe.
-fn pointer(widget: &impl IsA<gtk::Widget>, win: &adw::ApplicationWindow) -> bool {
-    if std::env::var("SWEEPERSIM_XVFB_POINTER").as_deref() != Ok("1") {
-        return false;
-    }
-    assert_eq!(std::env::var("GDK_BACKEND").as_deref(), Ok("x11"));
-    let rect = widget.compute_bounds(win).expect("mapped selector");
-    let scale = win.scale_factor() as f32;
-    let x = ((rect.x() + 0.5 * rect.width()) * scale).round() as i32;
-    let y = ((rect.y() + 0.5 * rect.height()) * scale).round() as i32;
-    println!("GTK_PICK {x} {y}");
-    true
 }
 fn capture(st: &Shared, win: &adw::ApplicationWindow, name: &str) {
     // Screenshots are strictly limited to the built-in public example.

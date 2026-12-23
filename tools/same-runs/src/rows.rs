@@ -35,7 +35,7 @@ fn run(
 /// All rows. `libs` holds the example libraries both builds load; `out`
 /// receives the files the runs need.
 pub fn rows(libs: &Path, out: &Path, seed: u64) -> io::Result<Vec<Run>> {
-    let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))?;
+    let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
     let text = |path: &Path| path.to_string_lossy().into_owned();
     let lib = |name| text(&library(libs, name));
     let room = text(&repo.join("examples/native-firmware/scenes/room.json"));

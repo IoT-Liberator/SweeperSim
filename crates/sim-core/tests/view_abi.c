@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Public, synthetic test for the shared presentation API. Link with sweepersim_engine. */
-#include "../../crates/sim-core/src/abi/view/view.h"
+#include "../src/abi/view/view.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

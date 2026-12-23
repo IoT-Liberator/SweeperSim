@@ -22,7 +22,7 @@ extension SessionChecks {
       let laser = model != .mjstg1
       let url = directory.appendingPathComponent(model.file + "/robot.sdf")
       let rig = try MechanicsRig(url: url, dark: !laser)
-      let oracle = MechanicsOracle(rig)
+      let reference = MechanicsReference(rig)
       func node(_ name: String) -> SCNNode { rig.root.childNode(withName: name, recursively: true)! }
       precondition(rig.modelID == model && abs(rig.radius - radius) < 1e-6)
       let left = node("wheel_left"), right = node("wheel_right"), roller = node("caster_wheel")
@@ -39,19 +39,19 @@ extension SessionChecks {
       precondition(side.count == specification.sides.count)
       precondition(rig.mainRPM == [1300, 1300, 1350, 1250][Int(model.rawValue) - 1])
       let sideQuarter = 15.0 / rig.sideRPM, mainQuarter = 15.0 / rig.mainRPM
-      precondition(oracle.setBrushes((mainQuarter, 0)))
+      precondition(reference.setBrushes((mainQuarter, 0)))
       close(main.simdWorldPosition, V(specification.main!.position))
       close(main.simdOrientation.act(x), -z)
       for hub in side { close(hub.simdOrientation.act(x), x) }
-      precondition(oracle.setBrushes((mainQuarter, sideQuarter)))
+      precondition(reference.setBrushes((mainQuarter, sideQuarter)))
       close(main.simdOrientation.act(x), -z)
       for (hub, expected) in zip(side, specification.sides) {
         precondition(rig.sideRPM == expected.normalRPM)
         close(hub.simdWorldPosition, V(expected.position))
         close(hub.simdOrientation.act(x), expected.position.y > 0 ? -y : y)
       }
-      precondition(!oracle.setBrushes((mainQuarter, sideQuarter)))
-      oracle.setBrushes((0, 0))
+      precondition(!reference.setBrushes((mainQuarter, sideQuarter)))
+      reference.setBrushes((0, 0))
       close(main.simdOrientation.act(x), x)
       for hub in side { close(hub.simdOrientation.act(x), x) }
 
@@ -82,7 +82,7 @@ extension SessionChecks {
       s.run = 1
       s.model = model == .s50 ? MechanicsModel.s6Pure.rawValue : MechanicsModel.s50.rawValue
       s.angleL = .pi / 2
-      precondition(!oracle.apply(s, running: true), "A frame from another model was displayed")
+      precondition(!reference.apply(s, running: true), "A frame from another model was displayed")
       s.model = model.rawValue
       s.flags = laser ? 51 : 32
       s.angleR = -.pi / 2
@@ -94,7 +94,7 @@ extension SessionChecks {
       s.cap = -0.001
       s.head = .pi / 2
       let cap = laser ? node("lds_cap").simdWorldPosition : .zero
-      precondition(oracle.apply(s, running: true))
+      precondition(reference.apply(s, running: true))
       close(left.simdWorldPosition, V(0, halfTrack, wheelZ + 0.004))
       close(right.simdWorldPosition, V(0, -halfTrack, wheelZ - 0.003))
       close(left.simdWorldOrientation.act(x), -z)
@@ -109,17 +109,17 @@ extension SessionChecks {
       }
       precondition(rig.glowing == laser)
       s.sequence += 1
-      precondition(!oracle.apply(s, running: true), "A new timestamp alone caused a redraw")
-      oracle.apply(s, running: false)
+      precondition(!reference.apply(s, running: true), "A new timestamp alone caused a redraw")
+      reference.apply(s, running: false)
       precondition(!rig.glowing)
       s.roll = 0.1
       s.pitch = 0.2
-      oracle.apply(s, running: false)
+      reference.apply(s, running: false)
       close(dock.simdWorldPosition, anchored)
       close(dock.simdWorldOrientation.act(z), z)
       let tilt = simd_quatf(angle: 0.2, axis: y) * simd_quatf(angle: 0.1, axis: x)
       close(left.simdWorldPosition, tilt.act(V(0, halfTrack, wheelZ + 0.004)))
-      oracle.apply(PhysicsV1(), running: false)
+      reference.apply(PhysicsV1(), running: false)
       close(left.simdWorldPosition, V(0, halfTrack, wheelZ))
       close(roller.simdWorldPosition, V(pivot - trail, 0, rollerZ))
     }
@@ -140,7 +140,7 @@ extension SessionChecks {
       let a = try MechanicsRig(url: url, dark: false)
       let b = try MechanicsRig(url: url, dark: false, library: runtime)
       precondition(!a.usesSharedPose && b.usesSharedPose)
-      let oracle = MechanicsOracle(a)
+      let reference = MechanicsReference(a)
       let first = MechanicsStage(rig: a, dark: false)
       let second = MechanicsStage(rig: b, dark: false)
       func compare(_ old: SCNNode, _ new: SCNNode) {
@@ -175,8 +175,8 @@ extension SessionChecks {
         second.frame(OrbitCamera(), subject, aspect: 1.6)
         for sample in [nil, f, nil] as [PhysicsV1?] {
           let time = (main: 0.013, side: 0.065)
-          oracle.apply(sample ?? PhysicsV1(), running: sample != nil)
-          oracle.setBrushes(time)
+          reference.apply(sample ?? PhysicsV1(), running: sample != nil)
+          reference.setBrushes(time)
           _ = b.display(sample, running: sample != nil, time: time)
           precondition(!b.display(sample, running: sample != nil, time: time))
           precondition(a.glowing == b.glowing)

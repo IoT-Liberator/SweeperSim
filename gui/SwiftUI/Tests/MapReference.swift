@@ -115,8 +115,8 @@ func parseRobotMap(_ line: String) -> RobotMapLine? {
 /// the lines that do carry the time: a POSE line written for grid point g at
 /// a time `now` with g <= now < g + 0.2 says, about every timed line before
 /// it, g > t - 0.2, and about every timed line after it, g <= t. The bounds
-/// narrow as lines arrive until one grid point is left; tools/allwinner-r16/map/
-/// map_log.py `poses` does the same over a whole log.
+/// narrow as lines arrive until one grid point is left; tools/evaluate/
+/// run_log.py `poses` does the same over a whole log.
 struct PoseClock {
   static let period = 0.2
   /// Times in the log have three decimals.
@@ -215,7 +215,7 @@ extension RobotMapFit {
 /// `ROBOT_MAP_*` lines tell it.
 struct ReferenceMap: Equatable, Sendable {
   /// The believed pose in a map line is older than the line by 0.4 to 0.9 s
-  /// (tools/diag/validate/slam_series.py): it is paired with the true pose this
+  /// (tools/evaluate/map_fit.py): it is paired with the true pose this
   /// much earlier.
   static let lag = 0.7
   /// Poses needed before the map is laid over the house, and how far apart
@@ -223,7 +223,7 @@ struct ReferenceMap: Equatable, Sendable {
   static let minimumPairs = 5
   static let minimumSpread = 0.25
   /// A believed pose counts once its path has this many points, as in
-  /// slam_series.py: before that the robot has not started out.
+  /// map_fit.py: before that the robot has not started out.
   static let minimumPath = 5
 
   var status: RobotMapStatus?
@@ -308,7 +308,7 @@ struct ReferenceMap: Equatable, Sendable {
 }
 
 
-final class MapOracle {
+final class MapReference {
   var map = ReferenceMap()
   private var clock = PoseClock()
 

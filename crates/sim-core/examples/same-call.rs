@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One session through the C functions the apps call, on the engine this is
-//! linked to, for `tools/check/same-runs`. Text goes to stdout.
+//! linked to, for `tools/same-runs`. Text goes to stdout.
 //!
 //! same-call bench IMAGE SCENE
 //! same-call sil ROBOT LIBRARY SCENE SECONDS TELEMETRY

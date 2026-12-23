@@ -2054,3 +2054,22 @@ fn long_branches_reach_everywhere() {
     }
     assert_eq!(forms.len(), 8, "all combinations of S, J1 and J2");
 }
+
+/// PC and SP as ordinary operands, and the process stack pointer.
+#[test]
+fn pc_and_stack_pointer_operands() {
+    let _held = crate::test_util::lock();
+    const LOOP: u16 = 0xE7FE;
+    // movs r4,#0x24; add r4,pc (at 2 mod 4, PC reads 0x20002006); adds r4,#0x16
+    let (cpu, _) = run_snippet(&[0x2424, 0x447C, 0x3416, LOOP], &[]);
+    assert_eq!(cpu.regs.r[4], 0x2000_2040);
+    // mov.w r12,sp and mov.w sp,r12
+    let (cpu, _) = run_snippet(&[0xEA5F, 0x0C0D, LOOP], &[(13, 0x2000_FFF0)]);
+    assert_eq!(cpu.regs.r[12], 0x2000_FFF0);
+    let (cpu, _) = run_snippet(&[0xEA5F, 0x0D0C, LOOP], &[(12, 0x2000_1400)]);
+    assert_eq!(cpu.regs.r[13], 0x2000_1400);
+    // msr psp,r12; mrs r0,psp
+    let (cpu, _) = run_snippet(&[0xF38C, 0x8809, 0xF3EF, 0x8009, LOOP], &[(12, 0x2000_1400)]);
+    assert!(cpu.fault.is_none(), "{:?}", cpu.fault);
+    assert_eq!(cpu.regs.r[0], 0x2000_1400);
+}

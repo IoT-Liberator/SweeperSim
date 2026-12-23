@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Scratch directories and library file names, for tests and `tools/check/same-runs`.
+//! Scratch directories and library file names, for tests and `tools/same-runs`.
 use std::{
     env, fs,
     path::{Path, PathBuf},

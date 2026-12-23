@@ -201,7 +201,7 @@ extension SessionChecks {
     defer { defaults.removePersistentDomain(forName: suite) }
     func reopened() -> SceneLibrary {
       SceneLibrary(bundle: Bundle(for: SceneLibrary.self), defaults: defaults,
-                   environment: ["SWEEPERSIM_V6_SCENE": standard.path])
+                   environment: ["SWEEPERSIM_SCENE": standard.path])
     }
     let scenes = reopened()
     precondition(scenes.current?.path == standard.path)

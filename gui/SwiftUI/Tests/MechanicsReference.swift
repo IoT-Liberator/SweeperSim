@@ -15,7 +15,7 @@ private func transform(_ offset: V, _ turn: simd_quatf = simd_quatf(angle: 0, ax
   return t
 }
 
-@MainActor final class MechanicsOracle {
+@MainActor final class MechanicsReference {
   private let rig: MechanicsRig
   private var root: SCNNode { rig.root }
   private var scanner: SCNNode? { rig.scanner }
