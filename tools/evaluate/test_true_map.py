@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for truth_slice: a synthetic room, no real scene data."""
+"""Tests for true_map: a synthetic room, no real scene data."""
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-import truth_slice as T
+import true_map as T
 
 CELL, W, H = 0.05, 60, 60
 

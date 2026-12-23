@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Summarize a run; usage: metrics.py RUN_DIR. Outputs JSON and Markdown.
+"""Summarize a run; usage: summarize_run.py RUN_DIR. Outputs JSON and Markdown.
 CORE counters are interpolated at 30 s virtual boundaries; idle/busy are
 cumulative guest accounting, not host CPU. Missing data remains unavailable.
 """
 import argparse, bisect, json, math, re, statistics, sys
 from pathlib import Path
-from map_log import poses
-from slam_series import analyze
+from run_log import poses
+from map_fit import analyze
 
 def fields(line):
  return dict(re.findall(r'([A-Za-z_][A-Za-z_0-9]*)=([^\s]+)',line))

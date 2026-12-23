@@ -44,7 +44,7 @@ from pathlib import Path
 
 BAND = 0.03          # half width of the band around floor + scanner height, m
 STEEP = 0.7          # |normal z| below this: a floor-layer triangle is a riser
-ROBOT_MODEL = Path(__file__).resolve().parents[3] / 'robots' / 's50' / 'robot.sdf'
+ROBOT_MODEL = Path(__file__).resolve().parents[2] / 'robots' / 's50' / 'robot.sdf'
 
 
 def _rotation(roll, pitch, yaw):

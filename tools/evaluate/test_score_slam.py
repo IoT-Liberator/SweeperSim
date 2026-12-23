@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from slam_matcher_eval import HZ, PoseSeries, PublishedPoses, alignment, playback, read_record
+from score_slam import HZ, PoseSeries, PublishedPoses, alignment, playback, read_record
 
 
 class PlaybackTimingTest(unittest.TestCase):

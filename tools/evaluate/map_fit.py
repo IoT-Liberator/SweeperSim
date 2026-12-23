@@ -6,8 +6,8 @@ import json
 import math
 import sys
 from pathlib import Path
-from map_log import GRID, CELL_MM, WALL, poses, pose_at, shared_map_info, scene
-from truth_slice import scene_truth
+from run_log import GRID, CELL_MM, WALL, poses, pose_at, shared_map_info, scene
+from true_map import scene_truth
 
 
 def register(points, near, cell, angle, ox, oy):
@@ -51,7 +51,7 @@ def register(points, near, cell, angle, ox, oy):
 def analyze(run, scene_path, fit_until=450, pose_lag="auto", truth_cache=None):
     """Wall agreement is scored against the scene's grid, or, when the scene
     names a mesh, against the mesh sliced at the scanner's height
-    (truth_slice.py); `wall_truth` in the result says which. With a mesh the
+    (true_map.py); `wall_truth` in the result says which. With a mesh the
     grid-based percentage stays in each row as wall_agreement_grid_percent.
     The pose calibration and the position/heading errors do not use the wall
     truth; the best_transform search does (it maximises agreement with it)."""
