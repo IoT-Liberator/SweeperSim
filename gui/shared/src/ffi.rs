@@ -277,6 +277,8 @@ unsafe extern "C" {
         arg9: Output,
         arg10: usize,
     ) -> i32;
+    #[link_name = "sweepersim_native_board_robot_v1"]
+    pub(crate) fn board_robot(ctx: usize, robot: *const i8) -> i32;
     #[link_name = "sweepersim_native_sil_robot_v1"]
     pub(crate) fn sil_robot(ctx: usize, robot: *const i8) -> i32;
     #[link_name = "sweepersim_native_run_sil_v1"]

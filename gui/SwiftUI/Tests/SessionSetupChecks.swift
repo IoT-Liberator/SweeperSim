@@ -105,7 +105,7 @@ extension SessionChecks {
     bench.choose(ap: .none)
     precondition(bench.mcu == .emulated && bench.isBench)
     var read = [URL]()
-    guard case .bench(let image, let ram) = try bench.job(
+    guard case .bench(let image, let ram, _) = try bench.job(
       scene: "scene", bundled: full, read: { read.append($0); return Data([1, 2]) })
     else { preconditionFailure("not a bench job") }
     precondition(image == Data([1, 2]) && ram == 64 && read.map(\.path) == ["/images/flash"])

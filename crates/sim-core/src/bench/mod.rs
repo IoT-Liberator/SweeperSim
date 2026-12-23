@@ -27,7 +27,7 @@ use crate::{
 #[cfg(any(unix, windows))]
 use crate::sil::processor_nodes;
 use s50_stm32::{self as board, peripherals::bosch, system::VmEvent};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub(crate) const FLASH: u32 = 0x0800_0000;
 pub(crate) const FLASH_SIZE: u32 = 256 * 1024;
@@ -51,9 +51,8 @@ pub struct Options {
     pub live: bool,
 }
 
-#[derive(Default)]
 pub(crate) struct Bench {
-    pub(crate) robot: robot::BoardRobot,
+    pub(crate) robot: Arc<robot::Robot>,
     #[cfg(any(unix, windows))]
     pub(crate) processor: Option<processor_nodes::Node>,
     pub(crate) custom_serial: bool,
@@ -104,8 +103,15 @@ pub(crate) struct Bench {
     pub(crate) mcu: board::Mcu,
 }
 
+#[cfg(test)]
+impl Default for Bench {
+    fn default() -> Self {
+        Self::for_robot(robot::s50().clone())
+    }
+}
+
 impl Bench {
-    pub(crate) fn load(opts: &Options) -> Result<Self, String> {
+    pub(crate) fn load(opts: &Options, robot: Arc<robot::Robot>) -> Result<Self, String> {
         if opts.image.as_os_str().is_empty() {
             return Err("Set SWEEPERSIM_FIRMWARE or pass --firmware FILE".into());
         }
@@ -126,20 +132,55 @@ impl Bench {
         } else {
             std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?
         };
-        Self::boot(opts, &bytes)
+        Self::boot(opts, &bytes, robot)
     }
 
-    pub(crate) fn boot(opts: &Options, bytes: &[u8]) -> Result<Self, String> {
-        Self::boot_for(opts, bytes, Default::default())
+    pub(crate) fn for_robot(robot: Arc<robot::Robot>) -> Self {
+        Self {
+            #[cfg(any(unix, windows))]
+            processor: Default::default(),
+            custom_serial: Default::default(),
+            recording: Default::default(),
+            ticks: Default::default(),
+            console: Default::default(),
+            wire: Default::default(),
+            tx_count: Default::default(),
+            rx_count: Default::default(),
+            version: Default::default(),
+            replies: Default::default(),
+            ram_failure: Default::default(),
+            ready: Default::default(),
+            next_rx: Default::default(),
+            service: Default::default(),
+            #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+            next_panel: Default::default(),
+            rx: Default::default(),
+            motion: Default::default(),
+            power: Default::default(),
+            trace_duty: Default::default(),
+            lidar: Default::default(),
+            physics: Default::default(),
+            standalone_bench: Default::default(),
+            next_sample: Default::default(),
+            imu_level: Default::default(),
+            imu_range_warning: Default::default(),
+            samples: Default::default(),
+            sample_counts: Default::default(),
+            edges: Default::default(),
+            events: Default::default(),
+            pins: Default::default(),
+            ap_idle: Default::default(),
+            batch: Default::default(),
+            resets: Default::default(),
+            rx_inactive: Default::default(),
+            button: button::Button::for_robot(robot.clone()),
+            table: Default::default(),
+            mcu: Default::default(),
+            robot,
+        }
     }
 
-    pub(crate) fn for_robot(robot: robot::BoardRobot) -> Self {
-        let mut bench = Self { robot, ..Self::default() };
-        bench.button.robot = bench.robot.clone();
-        bench
-    }
-
-    pub(crate) fn boot_for(opts: &Options, bytes: &[u8], robot: robot::BoardRobot) -> Result<Self, String> {
+    pub(crate) fn boot(opts: &Options, bytes: &[u8], robot: Arc<robot::Robot>) -> Result<Self, String> {
         if bytes.len() < 8 || bytes.len() > FLASH_SIZE as usize {
             return Err("Expected STM32 flash image with reset vectors".into());
         }

@@ -20,7 +20,7 @@ fn options(ms: u64) -> Options {
 #[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_reseat_and_sectors() {
     let opts = options(13_000);
-    let mut b = Bench::load(&opts).unwrap();
+    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     let mut wire = s50_protocol::Decoder::default();
     let mut sources = vec![];
     let mut reports = [None; 5];
@@ -85,7 +85,7 @@ fn real_mcu_reseat_and_sectors() {
 #[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_drive_off_and_back() {
     let opts = options(14_000);
-    let mut b = Bench::load(&opts).unwrap();
+    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.attach_scene(
         (60, 60, 0.05),
         &".".repeat(3600),
@@ -142,7 +142,7 @@ fn real_mcu_drive_off_and_back() {
 fn real_mcu_dock() {
     for (x, approach) in [(0.232, false), (0.60, false), (0.35, true)] {
         let opts = options(if x == 0.232 { 180_000 } else { 10_000 });
-        let mut b = Bench::load(&opts).unwrap();
+        let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
         b.attach_scene(
             (60, 60, 0.05),
             &".".repeat(3600),

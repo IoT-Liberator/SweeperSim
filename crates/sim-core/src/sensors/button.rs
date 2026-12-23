@@ -32,9 +32,8 @@ struct KeyPress {
 }
 
 /// Pending LDS bumper contact and panel key presses.
-#[derive(Default)]
 pub struct Button {
-    pub(crate) robot: crate::robot::BoardRobot,
+    pub(crate) robot: std::sync::Arc<crate::robot::Robot>,
     /// Tick at which the LDS contact should be released (None = idle).
     pub release_at: Option<u64>,
     /// The physical switches survive a reset of the MCU.
@@ -53,7 +52,29 @@ pub struct Button {
     pub key_count: u32,
 }
 
+#[cfg(test)]
+impl Default for Button {
+    fn default() -> Self {
+        Self::for_robot(crate::robot::s50().clone())
+    }
+}
+
 impl Button {
+    pub(crate) fn for_robot(robot: std::sync::Arc<crate::robot::Robot>) -> Self {
+        Self {
+            release_at: Default::default(),
+            lifted: Default::default(),
+            compressed: Default::default(),
+            bin_removed: Default::default(),
+            pressed: Default::default(),
+            count: Default::default(),
+            keys: Default::default(),
+            last_key: Default::default(),
+            key_count: Default::default(),
+            robot,
+        }
+    }
+
     /// Assert the LDS bumper contact for `ms` virtual milliseconds.
     /// If a contact is already active the deadline is extended.
     pub fn press(&mut self, mcu: &Mcu, now: u64, ms: u64) {

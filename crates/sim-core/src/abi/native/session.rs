@@ -25,7 +25,7 @@ impl Write for Output {
 pub(super) struct Inbox {
     pub(super) options: RunOptions,
     pub(super) processors: BoardOverrides,
-    pub(super) board_robot: crate::robot::BoardRobot,
+    pub(super) board_robot: Option<std::sync::Arc<crate::robot::Robot>>,
     pub(super) map_saving: bool,
     pub(super) sil_robot: Option<std::sync::Arc<crate::robot::Robot>>,
     pub(super) recording: Option<File>,

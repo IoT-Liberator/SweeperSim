@@ -33,10 +33,11 @@ int32_t sweepersim_native_run_options_v1(void *ctx,uint32_t power,const char *wo
    Explicit overrides are incompatible with run_sil and run_bench. */
 int32_t sweepersim_native_processor_v1(void *ctx,uint32_t role,uint32_t kind,const char *path_utf8);
 
-/* Explicit board SDF, per session. A NUL-terminated UTF-8 robot ID or SDF
-   path is resolved immediately. NULL restores the process launch choice.
+/* Explicit SDF of the emulated board and of the MCU bench, per session. A NUL-terminated UTF-8 robot ID or SDF
+   path is resolved immediately. NULL restores the default: for the board the
+   process launch choice, for the bench the first robot of the registry.
    The R16 board accepts S50 only. A custom SDF keeps its own parameters.
-   Selection does not mutate process defaults, other sessions or SIL. */
+   Selection does not mutate other sessions or SIL. */
 int32_t sweepersim_native_board_robot_v1(void *ctx,const char *model_utf8);
 
 /* "Map saving" for this session's sweepersim_native_run_oem_v1: 0 off (default),

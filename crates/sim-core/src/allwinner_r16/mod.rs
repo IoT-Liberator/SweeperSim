@@ -101,7 +101,7 @@ pub(super) enum BootSource {
 }
 
 pub(super) struct Config {
-    pub robot: crate::robot::BoardRobot,
+    pub robot: std::sync::Arc<crate::robot::Robot>,
     pub nodes: crate::sil::processor_nodes::Selection,
     pub boot: BootSource,
     /// Raw ARM Image linked for this board, used as supplied, with a boot

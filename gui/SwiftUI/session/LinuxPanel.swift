@@ -596,6 +596,7 @@ final class LinuxRun: ObservableObject {
   private struct BenchInputs {
     let image: Data
     let ramKiB: Int
+    let robot: String?
     let library: URL
     let scene: String?
   }
@@ -611,7 +612,9 @@ final class LinuxRun: ObservableObject {
 
   /// Start the bench on one flash image, paused at reset. `scene` is the
   /// engine's command for the house the robot stands in.
-  func launchBench(image: Data, ramKiB: Int = 64, library: URL, scene: String?) {
+  func launchBench(
+    image: Data, ramKiB: Int = 64, robot: String? = nil, library: URL, scene: String?
+  ) {
     guard !running else { return }
     clear()
     readRobot()
@@ -621,7 +624,8 @@ final class LinuxRun: ObservableObject {
       return
     }
     mcuRecording = LinuxRun.emptyRecording(trace)
-    benchInputs = BenchInputs(image: image, ramKiB: ramKiB, library: library, scene: scene)
+    benchInputs = BenchInputs(
+      image: image, ramKiB: ramKiB, robot: robot, library: library, scene: scene)
     benchEpoch += 1
     let epoch = benchEpoch
     let engine = Engine(library)
@@ -638,7 +642,7 @@ final class LinuxRun: ObservableObject {
       await closing?.value
       do {
         guard epoch == benchEpoch else { return }
-        var state = try await engine.start(image: image, ram: ramKiB)
+        var state = try await engine.start(image: image, ram: ramKiB, robot: robot)
         let readers = await engine.readers
         guard epoch == benchEpoch else { return }
         truth = readers?.truth
@@ -663,7 +667,9 @@ final class LinuxRun: ObservableObject {
   func resetBench() {
     guard isBench, let inputs = benchInputs else { return }
     if benchEngine != nil { endBench("Stopped") }
-    launchBench(image: inputs.image, ramKiB: inputs.ramKiB, library: inputs.library, scene: inputs.scene)
+    launchBench(
+      image: inputs.image, ramKiB: inputs.ramKiB, robot: inputs.robot, library: inputs.library,
+      scene: inputs.scene)
   }
 
   /// Run, or run until the next reply or IMU read. The bench pauses there.
@@ -852,8 +858,8 @@ final class LinuxRun: ObservableObject {
     let library = frameworks.appendingPathComponent("libsweepersim_engine.dylib")
     do {
       let (job, scene) = try job(frameworks: frameworks)
-      if case .bench(let image, let ramKiB) = job {
-        launchBench(image: image, ramKiB: ramKiB, library: library, scene: scene)
+      if case .bench(let image, let ramKiB, let robot) = job {
+        launchBench(image: image, ramKiB: ramKiB, robot: robot, library: library, scene: scene)
       } else {
         launch(job, library: library, recordings: try Recordings.directory())
       }

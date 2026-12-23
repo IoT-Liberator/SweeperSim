@@ -6,12 +6,16 @@ pub use super::Options;
 pub use crate::robot::{resolve_value as select_robot, RULE as ROBOT_RULE};
 use crate::{bench::line_protocol, Bench};
 
+fn process_robot() -> std::sync::Arc<crate::robot::Robot> {
+    std::sync::Arc::new(crate::robot::selected().robot.clone())
+}
+
 /// The bench probe, or with `--live` the line protocol, on the calling thread.
 pub fn probe(opts: &Options) -> Result<(), String> {
     if opts.live {
-        return line_protocol::serve(opts).map_err(|e| e.to_string());
+        return line_protocol::serve(opts, process_robot()).map_err(|e| e.to_string());
     }
-    let mut bench = Bench::load(opts)?;
+    let mut bench = Bench::load(opts, process_robot())?;
     if let Err(e) = bench.run(opts) {
         if opts.trace {
             eprintln!("registers={:x?}", bench.mcu.rustcpu_regs());

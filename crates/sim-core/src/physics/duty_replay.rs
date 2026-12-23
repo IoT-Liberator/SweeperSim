@@ -70,9 +70,13 @@ fn lines(trace: &str) -> Result<(u64, Vec<Line>), String> {
 
 /// Replay `trace` on a fresh physics worker with the scene `scene` (the
 /// `lidar W H CELL X Y YAW GRID [X1 Y1 X2 Y2]` line the run used), if any.
-pub(crate) fn replay(trace: &str, scene: Option<&str>) -> Result<Report, String> {
+pub(crate) fn replay(
+    trace: &str,
+    scene: Option<&str>,
+    robot: std::sync::Arc<crate::robot::Robot>,
+) -> Result<Report, String> {
     let (first, printed) = lines(trace)?;
-    let mut bench = Bench::default();
+    let mut bench = Bench::for_robot(robot);
     bench.mcu.init();
     bench.drive(0.0, 0.0);
     if let Some(line) = scene {
@@ -143,6 +147,7 @@ fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option
 /// `sweepersim-bench --replay-duty TRACE [--scene SCENE.json]`: true when every pose
 /// matched.
 pub(crate) fn cli() -> Result<bool, String> {
+    use std::sync::Arc;
     let mut args = std::env::args_os().skip(1);
     let (mut trace, mut scene) = (None, None);
     while let Some(arg) = args.next() {
@@ -158,7 +163,7 @@ pub(crate) fn cli() -> Result<bool, String> {
         Some(path) => Some(crate::scene::json::scene_file(std::path::Path::new(&path))?),
         None => None,
     };
-    let report = replay(&text, scene.as_deref())?;
+    let report = replay(&text, scene.as_deref(), Arc::new(crate::robot::selected().robot.clone()))?;
     for pose in &report.poses {
         println!("POSE {pose:?}");
     }

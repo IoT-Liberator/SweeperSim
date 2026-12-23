@@ -234,7 +234,7 @@ impl Ground {
         grid: &str,
         start: [f64; 3],
     ) -> Result<Option<Arc<Self>>, String> {
-        Self::load_for(spec, width, height, cell, grid, start, crate::robot::active())
+        Self::load_for(spec, width, height, cell, grid, start, crate::robot::s50())
     }
 
     pub(crate) fn load_for(

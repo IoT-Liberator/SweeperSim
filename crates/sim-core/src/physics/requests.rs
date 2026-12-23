@@ -351,7 +351,7 @@ impl Worker {
                         v.captured = None;
                         v.sweep_start = lidar.as_ref().map_or(0, |scan| scan.sample_count());
                     }
-                    *self = Self::new();
+                    *self = Self::with_model(&self.model.clone());
                     self.viewer = viewer;
                     self.lidar = lidar;
                     self.truth = truth;

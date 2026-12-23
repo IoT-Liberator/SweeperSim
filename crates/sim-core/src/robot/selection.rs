@@ -150,20 +150,16 @@ pub fn active() -> &'static Robot {
     &selected().robot
 }
 
-/// One board's wiring and mechanical model. Inherited CLI and bench calls
-/// resolve lazily as before. An explicit selection never touches ACTIVE.
-#[derive(Clone, Default)]
-pub(crate) struct BoardRobot(pub Option<std::sync::Arc<Robot>>);
+/// The first robot of the registry: what a C caller that names none gets.
+pub(crate) fn first() -> Result<std::sync::Arc<Robot>, String> {
+    resolve_value(BUILT_IN_IDS[0]).map(|selected| std::sync::Arc::new(selected.robot))
+}
 
-impl std::ops::Deref for BoardRobot {
-    type Target = Robot;
-
-    fn deref(&self) -> &Robot {
-        match self.0.as_deref() {
-            Some(robot) => robot,
-            None => active(),
-        }
-    }
+/// The robot of the tests.
+#[cfg(test)]
+pub(crate) fn s50() -> &'static std::sync::Arc<Robot> {
+    static S50: OnceLock<std::sync::Arc<Robot>> = OnceLock::new();
+    S50.get_or_init(|| first().expect("the built-in S50"))
 }
 
 /// Choose the process model explicitly (a configuration file). If the

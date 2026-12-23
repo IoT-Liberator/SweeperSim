@@ -8,7 +8,7 @@ fn off_dock_source_and_pack_first_minute() {
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
         end: 60_000 * MS,
     };
-    let mut b = Bench::load(&opts).unwrap();
+    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0., 0.);
     let mut wire = s50_protocol::Decoder::default();
     let mut sources = Vec::new();

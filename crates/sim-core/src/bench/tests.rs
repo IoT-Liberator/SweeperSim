@@ -21,8 +21,8 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     image[8..10].copy_from_slice(&0x8001u16.to_le_bytes());
     image[0x7000] = 0x12;
     image[0x8000] = 0x34;
-    let mut b = Bench::boot(&opts, &image).unwrap();
-    let other = Bench::boot(&opts, &image).unwrap();
+    let mut b = Bench::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
+    let other = Bench::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
     let regs = 0x4002_2000;
     let m = &mut b.mcu;
     let mut profile = m.sys().p.flash_profile();
@@ -48,7 +48,7 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
         assert_eq!(m.rustcpu_mem_read(FLASH + 0x8000, 1), [0x34]);
         assert_eq!(m.rustcpu_mem_read(FLASH + 0x3e800, 2), 0x1234u16.to_le_bytes());
     }
-    let fresh = Bench::boot(&opts, &image).unwrap();
+    let fresh = Bench::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
     for m in [&other.mcu, &fresh.mcu] {
         assert_eq!(m.rustcpu_mem_read(FLASH + 0x3e800, 2), [0xff; 2]);
         assert_eq!(m.periph_read(regs + 32, 4), u32::MAX);
@@ -64,7 +64,7 @@ fn backup_tests_software_and_watchdog_reset_relock_the_backed_calendar() {
     };
     // A synthetic vector table suffices. No image or instruction fetch.
     let vectors = [0x2001_0000u32.to_le_bytes(), (FLASH + 9).to_le_bytes()].concat();
-    let mut b = Bench::boot(&opts, &vectors).unwrap();
+    let mut b = Bench::boot(&opts, &vectors, crate::robot::s50().clone()).unwrap();
     let csr = 0x4002_1024;
     for (cause, flag) in [("SYSRESETREQ", 28), ("IWDG", 29), ("WWDG", 30)] {
         let m = &b.mcu;

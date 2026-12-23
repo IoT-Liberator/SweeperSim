@@ -31,6 +31,7 @@ pub(crate) const SCHEDULED_PRESS: VirtualTime = VirtualTime(120_000_000_000);
 const AP_HZ: u64 = 24_000_000;
 
 pub(crate) struct EmulatedPlan {
+    pub robot: Arc<crate::robot::Robot>,
     pub nodes: crate::sil::processor_nodes::Selection,
     pub boot: allwinner_r16::BootSource,
     pub kernel: Option<PathBuf>,
@@ -61,6 +62,7 @@ impl Plan for EmulatedPlan {
         launch: Launch,
     ) -> io::Result<JoinHandle<()>> {
         let plan = EmulatedPlan {
+            robot: self.robot.clone(),
             nodes: self.nodes.clone(),
             boot: self.boot.clone(),
             kernel: self.kernel.clone(),
@@ -423,7 +425,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
         }
     }
     let config = allwinner_r16::Config {
-        robot: Default::default(),
+        robot: plan.robot,
         nodes: plan.nodes,
         boot: plan.boot,
         kernel: plan.kernel,

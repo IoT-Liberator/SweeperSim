@@ -10,6 +10,8 @@
 //! "button MS" presses KeyA (PD7, Start/Clean) for MS virtual milliseconds.
 //! "key A|B|C MS" presses the named panel key for MS virtual milliseconds.
 //! Once stopped the board remains inspectable until EOF or quit.
+use crate::robot::Robot;
+use std::sync::Arc;
 use crate::{Bench, Options};
 use s50_stm32::peripherals::bosch;
 use std::fmt::Write as _;
@@ -123,7 +125,7 @@ fn snapshot(
     }
     if let Some(m) = &bench.motion {
         m.describe(out);
-        m.inputs.describe(out);
+        m.inputs.describe(&bench.robot.cliff, out);
         if let (Some(_), Some(snap)) = (&bench.lidar, worker_snapshot) {
             out.push_str(&snap.lidar_json);
             write!(out, ",\"contact\":{}", snap.contact).unwrap();
@@ -320,25 +322,26 @@ fn parse(line: &str) -> Option<Command> {
     args.next().is_none().then_some(command)
 }
 
-pub(crate) fn serve(opts: &Options) -> io::Result<()> {
+pub(crate) fn serve(opts: &Options, robot: Arc<Robot>) -> io::Result<()> {
     // Bench::load may read a firmware frame from stdin before the first command.
     let commands = std::iter::once_with(|| io::stdin().lock().lines()).flatten();
-    serve_stream(opts, None, commands, &mut io::stdout().lock())
+    serve_stream(opts, robot, None, commands, &mut io::stdout().lock())
 }
 
 pub(crate) fn serve_stream(
     opts: &Options,
+    robot: Arc<Robot>,
     firmware: Option<&[u8]>,
     commands: impl Iterator<Item = io::Result<String>>,
     out: &mut dyn Write,
 ) -> io::Result<()> {
     let boot = match firmware {
-        Some(data) => Bench::boot(opts, data),
-        None => Bench::load(opts),
+        Some(data) => Bench::boot(opts, data, robot.clone()),
+        None => Bench::load(opts, robot.clone()),
     };
     let (mut bench, mut halted) = match boot {
         Ok(bench) => (bench, None),
-        Err(e) => (Bench::default(), Some(e)),
+        Err(e) => (Bench::for_robot(robot), Some(e)),
     };
     bench.standalone_bench = true;
     let loaded = halted.is_none();
@@ -378,7 +381,7 @@ pub(crate) fn serve_stream(
                 }
                 Some(Command::Bad(e)) => command_error = Some(e),
                 Some(Command::Bin { removed }) => {
-                    if crate::robot::active().switches.is_some() {
+                    if bench.robot.switches.is_some() {
                         bench.set_bin_removed(removed);
                     } else {
                         command_error = Some("robot has no bin switch".into());

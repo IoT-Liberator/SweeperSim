@@ -178,20 +178,16 @@ fn cli_rejects_conflicting_slot_owners_before_loading_any_artifact() {
     }
 }
 
+unsafe extern "C" fn collect(user: *mut std::ffi::c_void, data: *const u8, count: usize) {
+    unsafe { (*user.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(data, count)) }
+}
+
 // Link the C ABI from the same runtime as the desktop. Every launch here
 // uses a local AP so a failed path selection must never find Linux assets.
 #[test]
 #[ignore = "build the firmware workspace examples"]
 fn board_abi_inherits_each_unused_argument_independently() {
-    use std::{
-        ffi::{c_void, CString},
-        ptr::null,
-    };
-    unsafe extern "C" fn collect(user: *mut c_void, data: *const u8, count: usize) {
-        unsafe {
-            (*user.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(data, count))
-        }
-    }
+    use std::{ffi::CString, ptr::null};
     let scene = CString::new(format!("lidar 40 40 0.1 2 2 0 {}", ".".repeat(1600))).unwrap();
     let tmp = Scratch::new();
     let image = tmp.0.join("echo.bin");
@@ -323,4 +319,28 @@ fn a_renamed_s50_keeps_its_profile() {
         .output()
         .unwrap();
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}
+
+#[test]
+fn a_bench_uses_the_robot_it_was_given() {
+    let temp = Scratch::new();
+    let sdf = include_str!("../../../robots/s50/robot.sdf");
+    let (head, rest) = sdf.split_once("<sim:switches>").unwrap();
+    let copy = temp.0.join("no-switches.sdf");
+    fs::write(&copy, head.to_string() + rest.split_once("</sim:switches>").unwrap().1).unwrap();
+    let copy = std::ffi::CString::new(copy.to_str().unwrap()).unwrap();
+    let image = echo();
+    let mut bytes = Vec::new();
+    unsafe {
+        let session = sweepersim_native_create_v1();
+        assert_eq!(sweepersim_native_board_robot_v1(session, copy.as_ptr()), 0);
+        for command in ["bin out", "quit"] {
+            assert_eq!(sweepersim_native_send_v1(session, command.as_ptr(), command.len()), 0);
+        }
+        let out = (&mut bytes as *mut Vec<u8>).cast();
+        sweepersim_native_run_bench_v1(session, image.as_ptr(), image.len(), 64, collect, out);
+        sweepersim_native_free_v1(session);
+    }
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains("robot has no bin switch"), "{text}");
 }

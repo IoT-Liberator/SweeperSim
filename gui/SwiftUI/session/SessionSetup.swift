@@ -230,7 +230,7 @@ struct SessionSetup: Equatable {
         throw Refusal(String(
           localized: "The MCU bench runs an STM32 flash image and cannot load a native library. Choose the emulated STM32F103."))
       }
-      return .bench(image: try read(need(.flash, noFlash)), ramKiB: 64)
+      return .bench(image: try read(need(.flash, noFlash)), ramKiB: 64, robot: robot.value)
     }
 
     let frameworks = bundled.frameworks ?? URL(fileURLWithPath: "/")

@@ -45,7 +45,6 @@ mod publish;
 pub(crate) use duty_trace::*;
 pub use wall::*;
 
-#[derive(Default)]
 pub struct Motion {
     pub command: [f32; 2],
     /// The robot as the latest snapshot saw it.
@@ -90,6 +89,37 @@ pub struct Motion {
 }
 
 impl Motion {
+    fn new(trace: Option<DutyTrace>, feedback: motor_readback::Feedback, wall: Wall) -> Self {
+        Self {
+            command: Default::default(),
+            body: Default::default(),
+            duty: Default::default(),
+            mean: Default::default(),
+            trace,
+            wheels: Default::default(),
+            pulses: Default::default(),
+            levels: Default::default(),
+            #[cfg(test)]
+            unplug_encoder: Default::default(),
+            floor: Default::default(),
+            feedback,
+            wall,
+            inputs: Default::default(),
+            pending: Default::default(),
+            next: Default::default(),
+            started: Default::default(),
+            controller: Default::default(),
+            seq: Default::default(),
+            accel: Default::default(),
+            gyro: Default::default(),
+            imu_sample: Default::default(),
+            live: Default::default(),
+            captured: Default::default(),
+            reports: Default::default(),
+            received: Default::default(),
+        }
+    }
+
     fn seq(&mut self) -> u8 {
         self.seq = if self.seq == 255 { 1 } else { self.seq + 1 };
         self.seq

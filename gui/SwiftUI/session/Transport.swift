@@ -113,13 +113,13 @@ private struct BenchRun {
   let readers: BenchReaders
   let replies = BenchReplies()
 
-  init(library: URL, image: Data, ram: Int) throws {
+  init(library: URL, image: Data, ram: Int, robot: String?) throws {
     runtime = try NativeRuntime.open(library: library)
     readers = BenchReaders(
       physics: runtime.physicsReader(bench: true), truth: runtime.truthReader())
     let replies = replies
     let started = runtime.start(
-      .bench(image: image, ramKiB: ram),
+      .bench(image: image, ramKiB: ram, robot: robot),
       onData: { replies.append($0) },
       onExit: { replies.finish($0) })
     guard started else { throw BenchError.message("The emulator did not start.") }
@@ -156,12 +156,12 @@ actor Engine {
     run = nil
   }
 
-  func start(image: Data, ram: Int) throws -> Snapshot {
+  func start(image: Data, ram: Int, robot: String? = nil) throws -> Snapshot {
     close()
     guard image.count <= 256 * 1024 else {
       throw BenchError.message("The image exceeds the 256 KiB of flash.")
     }
-    run = try BenchRun(library: library, image: image, ram: ram)
+    run = try BenchRun(library: library, image: image, ram: ram, robot: robot)
     return try request("state")
   }
 

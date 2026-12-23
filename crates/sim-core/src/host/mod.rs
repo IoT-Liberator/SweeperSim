@@ -641,6 +641,7 @@ impl EngineHost {
             return unsupported("create", "the board paces at 1x or not at all");
         }
         let plan = emulated::EmulatedPlan {
+            robot: Arc::new(crate::robot::selected().robot.clone()),
             nodes,
             boot,
             kernel,

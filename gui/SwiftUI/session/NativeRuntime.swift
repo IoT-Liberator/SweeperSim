@@ -60,7 +60,7 @@ final class NativeRuntime: @unchecked Sendable {
     case plugins(mcu: String?, navigation: String, sceneCommand: String, seconds: Double, robot: String? = nil)
     /// The MCU alone, driven one command at a time: each command sent is
     /// answered by one line of JSON state.
-    case bench(image: Data, ramKiB: Int)
+    case bench(image: Data, ramKiB: Int, robot: String? = nil)
   }
 
   private struct RuntimeError: LocalizedError {
@@ -407,6 +407,20 @@ final class NativeRuntime: @unchecked Sendable {
     return true
   }
 
+  /// The SDF of the emulated board and of the bench.
+  private func selectBoardRobot(
+    _ robot: String, context: OpaquePointer, output: Output, error: String
+  ) -> Int32 {
+    guard let address = dlsym(library, "sweepersim_native_board_robot_v1") else {
+      output.deliver(Data("\(error) This runtime lacks board model selection.\n".utf8))
+      return -1
+    }
+    let select = unsafeBitCast(address, to: SelectRobot.self)
+    let rc = robot.withCString { select(context, $0) }
+    if rc != 0 { output.deliver(Data("\(error) Select an S50 SDF for this board.\n".utf8)) }
+    return rc
+  }
+
   private func execute(_ job: Job, output: Output) -> Int32 {
     lock.lock()
     guard let context else {
@@ -421,16 +435,8 @@ final class NativeRuntime: @unchecked Sendable {
       switch job {
       case .board(let board):
         if let robot = board.robot {
-          guard let address = dlsym(library, "sweepersim_native_board_robot_v1") else {
-            output.deliver(Data("R16_NATIVE_ERROR This runtime lacks board model selection.\n".utf8))
-            return Int32(-1)
-          }
-          let select = unsafeBitCast(address, to: SelectRobot.self)
-          let rc = robot.withCString { select(context, $0) }
-          guard rc == 0 else {
-            output.deliver(Data("R16_NATIVE_ERROR Select an S50 SDF for this board.\n".utf8))
-            return rc
-          }
+          let rc = selectBoardRobot(robot, context: context, output: output, error: "R16_NATIVE_ERROR")
+          guard rc == 0 else { return rc }
         }
         if board.mapSaving {
           guard let address = dlsym(library, "sweepersim_native_board_map_saving_v1") else {
@@ -479,7 +485,11 @@ final class NativeRuntime: @unchecked Sendable {
             }
           }
         }
-      case .bench(let image, let ramKiB):
+      case .bench(let image, let ramKiB, let robot):
+        if let robot {
+          let rc = selectBoardRobot(robot, context: context, output: output, error: "BENCH_ERROR")
+          guard rc == 0 else { return rc }
+        }
         // Rust copies the image before it boots.
         return image.withUnsafeBytes { bytes in
           runBench(

@@ -20,7 +20,7 @@ fn flat_cleaning_for_thirty_minutes() {
         ram_kib: 64,
         end: 1_810_000 * MS,
     };
-    let mut b = Bench::load(&opts).unwrap();
+    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.);
     let mut wire = Decoder::default();
     let mut reports = [0u32; 256];

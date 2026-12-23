@@ -78,9 +78,10 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
         };
         // A board without its own selection takes the launcher's default.
         // A bad default is this caller's error, not the host process's end.
-        if robot.0.is_none() {
-            crate::robot::try_selected()?;
-        }
+        let robot = match robot {
+            Some(robot) => robot,
+            None => std::sync::Arc::new(crate::robot::try_selected()?.robot.clone()),
+        };
         let power = options.board_power();
         let nodes = processors.nodes();
         let (root, kernel, unicorn_lib, shim_dir, worker) = if nodes.ap.is_some() {
@@ -143,7 +144,7 @@ pub unsafe extern "C" fn sweepersim_native_board_map_saving_v1(ctx: *mut c_void,
     })).unwrap_or(PANIC)
 }
 
-/// Select the SDF for this S50 board launch only. Same lifetime and status
+/// Select the SDF for this S50 board or bench launch only. Same lifetime and status
 /// conventions as sweepersim_native_processor_v1. See native-options.h.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_board_robot_v1(ctx: *mut c_void, name: *const c_char) -> c_int {
@@ -160,7 +161,7 @@ pub unsafe extern "C" fn sweepersim_native_board_robot_v1(ctx: *mut c_void, name
             if robot.name != "roborock_s50" { return ERROR; }
             Some(robot)
         };
-        inbox.board_robot = crate::robot::BoardRobot(choice);
+        inbox.board_robot = choice;
         OK
     })).unwrap_or(PANIC)
 }
@@ -240,7 +241,15 @@ pub unsafe extern "C" fn sweepersim_native_run_bench_v1(
 ) -> c_int {
     let session = unsafe { ctx.cast::<Session>().as_ref() };
     run_session(session, output, user, "BENCH_ERROR", |session, out| {
-        session.lock().processors.require_unset()?;
+        let robot = {
+            let inbox = session.lock();
+            inbox.processors.require_unset()?;
+            inbox.board_robot.clone()
+        };
+        let robot = match robot {
+            Some(robot) => robot,
+            None => crate::robot::first()?,
+        };
         if image.is_null() || !(8..=FLASH_SIZE as usize).contains(&len) {
             return Err("expected STM32 flash image with reset vectors (8..=262144 bytes)".into());
         }
@@ -259,7 +268,7 @@ pub unsafe extern "C" fn sweepersim_native_run_bench_v1(
             live: true,
         };
         let commands = std::iter::from_fn(|| session.wait_next().map(Ok));
-        line_protocol::serve_stream(&opts, Some(&firmware), commands, out).map_err(|e| e.to_string())?;
+        line_protocol::serve_stream(&opts, robot, Some(&firmware), commands, out).map_err(|e| e.to_string())?;
         Ok(())
     })
 }

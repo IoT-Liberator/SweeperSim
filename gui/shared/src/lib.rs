@@ -390,10 +390,12 @@ impl Session {
             return Err("Cannot allocate session".into());
         }
         let guard = Context(ctx);
-        if !board && !bench {
-            if unsafe { ffi::sil_robot(ctx, robot.as_ptr()) } != 0 {
-                return Err("Runtime rejected the native robot profile".into());
+        if board || bench {
+            if unsafe { ffi::board_robot(ctx, robot.as_ptr()) } != 0 {
+                return Err("Runtime rejected the board robot profile".into());
             }
+        } else if unsafe { ffi::sil_robot(ctx, robot.as_ptr()) } != 0 {
+            return Err("Runtime rejected the native robot profile".into());
         }
         if board && config.map_saving && unsafe { ffi::board_map_saving(ctx, 1) } != 0 {
             return Err("Runtime rejected the Map saving setting".into());

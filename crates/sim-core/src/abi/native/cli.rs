@@ -124,7 +124,7 @@ pub(super) fn config_from(
         _ => return Err("--scene SCENE.json or --scene-command FILE required".into()),
     };
     let config = allwinner_r16::Config {
-        robot: Default::default(),
+        robot: std::sync::Arc::new(crate::robot::try_selected()?.robot.clone()),
         nodes: Default::default(),
         boot: match (root, flash) {
             (Some(root), None) => allwinner_r16::BootSource::Directory(root),

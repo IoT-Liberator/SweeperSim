@@ -10,17 +10,13 @@ impl Bench {
             encoder::init(&self.mcu);
             self.button.restore(&self.mcu);
             if self.physics.is_none() {
-                self.physics = Some(match &self.robot.0 {
-                    Some(robot) => physics::PhysicsHandle::with_robot(robot.clone(), self.standalone_bench),
-                    None => physics::PhysicsHandle::with_source(self.standalone_bench),
-                });
+                self.physics = Some(physics::PhysicsHandle::with_robot(self.robot.clone(), self.standalone_bench));
             }
-            self.motion = Some(Motion {
-                trace: self.trace_duty.then(DutyTrace::default),
-                feedback: motor_readback::Feedback::for_robot(&self.mcu, self.ticks, self.robot.clone()),
-                wall: Wall::for_robot(&self.robot),
-                ..Motion::default()
-            });
+            self.motion = Some(Motion::new(
+                self.trace_duty.then(DutyTrace::default),
+                motor_readback::Feedback::for_robot(&self.mcu, self.ticks, self.robot.clone()),
+                Wall::for_robot(&self.robot),
+            ));
         }
         self.motion.as_mut().unwrap().command = [v, w];
     }
@@ -53,21 +49,14 @@ impl Bench {
         ];
         let scan = lidar::Lidar::new(width, height, cell, grid, transform, self.ticks, pose)?
             .with_sensor(self.robot.scanner());
-        let scan = match &self.robot.0 {
-            Some(robot) => scan.with_ground_for(ground, robot)?,
-            None => scan.with_ground(ground)?,
-        };
+        let scan = scan.with_ground_for(ground, &self.robot)?;
         // In a scene with a mesh the body needs room where the scene puts it,
         // as a native session's start does; nothing changes otherwise. A
         // refused scene leaves the bench as it was.
         let robot = &self.robot;
         if scan.dock.is_some() || scan.mesh_frame().is_some() || !scan.furnishings.is_empty() {
             let shell = robot.shell(pose);
-            let clear = match &robot.0 {
-                Some(profile) => scan.can_place_for(shell, profile.radius, &profile.model),
-                None => scan.can_place(shell, robot.radius),
-            };
-            if !clear {
+            if !scan.can_place_for(shell, robot.radius, &robot.model) {
                 return Err("scene start overlaps obstacle or boundary".into());
             }
         }

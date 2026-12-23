@@ -74,7 +74,7 @@ fn real_mcu_switches_and_protection() {
         ram_kib: 64,
         end: 15_000 * MS,
     };
-    let mut b = Bench::load(&opts).unwrap();
+    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.);
     let mut wire = s50_protocol::Decoder::default();
     let mut changes: [Vec<(u64, u16)>; 4] = Default::default();

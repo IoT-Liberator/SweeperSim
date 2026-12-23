@@ -104,9 +104,8 @@ fn rotor_step(
 
 /// Current sources sampled on the physics grid. PC9 is a faster signal,
 /// sampled by the board at every MCU batch, with phase in virtual ticks.
-#[derive(Default)]
 pub struct Feedback {
-    pub(crate) robot: crate::robot::BoardRobot,
+    pub(crate) robot: std::sync::Arc<crate::robot::Robot>,
     pub(crate) fan_hz: u32,
     pub(crate) load_ma: f64,
     // Keep the commands and source values used at this boundary. Reading
@@ -121,16 +120,38 @@ pub struct Feedback {
     high: bool,
 }
 
+#[cfg(test)]
+impl Default for Feedback {
+    fn default() -> Self {
+        Self::blank(crate::robot::s50().clone())
+    }
+}
+
 impl Feedback {
+    pub(crate) fn blank(robot: std::sync::Arc<crate::robot::Robot>) -> Self {
+        Self {
+            fan_hz: Default::default(),
+            load_ma: Default::default(),
+            auxiliary: Default::default(),
+            winding_a: Default::default(),
+            shunts: Default::default(),
+            rotor_speed: Default::default(),
+            phase: Default::default(),
+            last_tick: Default::default(),
+            high: Default::default(),
+            robot,
+        }
+    }
+
     /// A reset can fall between physics boundaries. Present the new drive
     /// levels before the first conversion, even if the span grid survives.
     #[cfg(test)]
     pub fn new(mcu: &Mcu, now: u64) -> Self {
-        Self::for_robot(mcu, now, Default::default())
+        Self::for_robot(mcu, now, crate::robot::s50().clone())
     }
 
-    pub fn for_robot(mcu: &Mcu, now: u64, robot: crate::robot::BoardRobot) -> Self {
-        let mut feedback = Self { robot, last_tick: now, ..Self::default() };
+    pub fn for_robot(mcu: &Mcu, now: u64, robot: std::sync::Arc<crate::robot::Robot>) -> Self {
+        let mut feedback = Self { last_tick: now, ..Self::blank(robot) };
         if feedback.robot.motor_feedback.is_some() {
             mcu.gpio_set_input(2, 9, false);
             feedback.sample(mcu, read_drive(mcu), None);

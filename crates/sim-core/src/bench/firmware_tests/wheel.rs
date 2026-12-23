@@ -20,7 +20,7 @@ fn run(locked: bool, target: f32) {
         // physical jam. The disconnected control only needs the short window.
         end: if locked { 910_000 * MS } else { 24_000 * MS },
     };
-    let mut b = Bench::load(&opts).unwrap();
+    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(target, 0.);
     let side = 1;
     let mut wire = Decoder::default();
@@ -153,7 +153,7 @@ fn real_mcu_no_translation_with_spinning_tyres() {
         ram_kib: 64,
         end: 24_000 * MS,
     };
-    let mut b = Bench::load(&opts).unwrap();
+    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.20, 0.);
     assert!(matches!(
         b.physics.as_ref().unwrap().send(Request::NoTraction),

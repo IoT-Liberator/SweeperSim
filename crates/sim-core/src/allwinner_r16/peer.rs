@@ -139,7 +139,7 @@ impl Peer {
     /// Boot and attach the scene without advancing the MCU clock. The AP
     /// explicitly supplies the initial 180,000,000-tick boot interval.
     pub fn open_processor(
-        firmware: &Path, nodes: &crate::sil::processor_nodes::Selection, robot: crate::robot::BoardRobot,
+        firmware: &Path, nodes: &crate::sil::processor_nodes::Selection, robot: std::sync::Arc<crate::robot::Robot>,
         scene: &str, trace_duty: bool,
         recorder: Option<crate::observe::telemetry::Recorder>,
     ) -> Result<Self, String> {
@@ -356,7 +356,7 @@ impl<'a> Scene<'a> {
     }
 }
 
-fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: crate::robot::BoardRobot) -> Result<Bench, String> {
+fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::sync::Arc<crate::robot::Robot>) -> Result<Bench, String> {
     let (line, ground) = crate::scene::geometry_files::GroundSpec::split(line)?;
     let scene = Scene::parse(line).ok_or("expected lidar W H CELL X Y YAW GRID [X1 Y1 X2 Y2] [mesh=PATH] [surface=PATH]")?;
     let mut bench = if let Some(path) = processor {
@@ -369,7 +369,7 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: crate
         b
     } else {
         let bytes = std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?;
-        Bench::boot_for(opts, &bytes, robot)?
+        Bench::boot(opts, &bytes, robot)?
     };
     bench.drive(0.0, 0.0);
     bench.attach_scene((scene.width, scene.height, scene.cell), scene.grid, scene.at, scene.edge, &ground)?;

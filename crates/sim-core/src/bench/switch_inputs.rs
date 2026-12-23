@@ -93,11 +93,11 @@ impl Inputs {
                 .push((now, format!("MCU  {}", text.trim().replace('\t', " "))));
         }
     }
-    pub fn describe(&self, out: &mut String) {
+    pub fn describe(&self, cliff: &[[f64; 2]], out: &mut String) {
         write!(
             out,
             r#","sensors":{{"bumper":{},"cliff":{},"mm":{:?},"points":{:?},"tlv":["#,
-            self.bumper, self.cliff, self.compression, crate::robot::active().cliff
+            self.bumper, self.cliff, self.compression, cliff
         )
         .unwrap();
         for (i, b) in self.reported.iter().enumerate() {

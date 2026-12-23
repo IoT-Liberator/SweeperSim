@@ -357,8 +357,9 @@ impl Lidar {
     /// Load the geometry `spec` names. With a mesh, world z = 0 is the
     /// highest floor of its floor layer under the axle where the robot
     /// stands now. A spec that names nothing leaves the grid scene as it is.
+    #[cfg(test)]
     pub fn with_ground(self, spec: &GroundSpec) -> Result<Self, String> {
-        self.with_ground_for(spec, crate::robot::active())
+        self.with_ground_for(spec, crate::robot::s50())
     }
 
     pub(crate) fn with_ground_for(mut self, spec: &GroundSpec, robot: &crate::robot::Robot) -> Result<Self, String> {
@@ -584,8 +585,9 @@ impl Lidar {
 
     /// Check a circular footprint centred on the world axle. The map edge,
     /// unknown cells and occupied cells exclude overlap. Tangency is allowed.
+    #[cfg(test)]
     pub fn can_place(&self, pose: [f64; 3], radius: f64) -> bool {
-        self.can_place_for(pose, radius, &crate::robot::active().model)
+        self.can_place_for(pose, radius, &crate::robot::s50().model)
     }
 
     pub(crate) fn can_place_for(&self, pose: [f64; 3], radius: f64, model: &crate::robot::Model) -> bool {

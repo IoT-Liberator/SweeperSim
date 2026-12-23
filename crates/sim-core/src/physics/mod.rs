@@ -81,11 +81,7 @@ pub struct PhysicsHandle {
 impl PhysicsHandle {
     #[cfg(test)]
     pub fn new() -> Self {
-        Self::with_source(false)
-    }
-
-    pub(crate) fn with_source(bench: bool) -> Self {
-        Self::with_robot(std::sync::Arc::new(robot::active().clone()), bench)
+        Self::with_robot(robot::s50().clone(), false)
     }
 
     pub(crate) fn with_robot(robot: std::sync::Arc<robot::Robot>, bench: bool) -> Self {

@@ -113,7 +113,7 @@ pub(crate) fn chassis(body: &Body, shell_x: f64) -> Pose {
 impl Dock {
     #[cfg(test)]
     pub fn load(spec: &GroundSpec, world_in_map: Pose) -> Result<Option<Self>, String> {
-        Self::load_for(spec, world_in_map, robot::active())
+        Self::load_for(spec, world_in_map, robot::s50())
     }
 
     pub(crate) fn load_for(

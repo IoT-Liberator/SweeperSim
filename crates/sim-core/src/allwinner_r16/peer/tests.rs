@@ -19,7 +19,7 @@ fn synthetic_board() -> (Bench, Options) {
         program.extend_from_slice(&op.to_le_bytes());
     }
     program.extend_from_slice(&0x4001_0808u32.to_le_bytes());
-    (Bench::boot(&opts, &program).unwrap(), opts)
+    (Bench::boot(&opts, &program, crate::robot::s50().clone()).unwrap(), opts)
 }
 
 #[test]

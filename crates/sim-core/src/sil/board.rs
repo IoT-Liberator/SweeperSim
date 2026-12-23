@@ -65,7 +65,7 @@ impl SilBoard {
             mcu.periph_write(timer + 0x20, 4, if timer == TIM4 { 0x110 } else { 0x10 });
             mcu.periph_write(timer, 4, 1);
         }
-        let feedback = motor_readback::Feedback::for_robot(&mcu, 0, robot::BoardRobot(Some(robot.clone())));
+        let feedback = motor_readback::Feedback::for_robot(&mcu, 0, robot.clone());
         let power = robot.charging.as_ref().map(|side| {
             let mut board = dock::Board::with_pins(side.power.clone(), side.receivers.pins);
             if let Some(soc) = soc {
