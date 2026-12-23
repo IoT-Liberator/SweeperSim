@@ -85,7 +85,7 @@ pub(super) struct Board {
     /// Pause at the first slice at or after this AP tick.
     pub(super) pause_at: Option<u64>,
     /// The board view's values as last printed.
-    pub(super) sensed: BTreeMap<&'static str, f64>,
+    pub(super) sensed: BTreeMap<std::sync::Arc<str>, f64>,
     pub(super) peer: Peer,
     pub(super) link: Link,
     pub(super) scene: Scene,

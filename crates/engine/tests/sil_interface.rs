@@ -102,8 +102,8 @@ fn a_direct_ap_robot_from_a_file_has_the_same_tools_and_says_what_is_not_modelle
     run(&mut c, &key, 4000);
     let state = c.ok("robot_state", json!({"session":key["session"]}));
     assert!(state["sensors"]["lidar"].is_object() && state["sensors"].get("cliff.3").is_some(), "{state}");
-    assert!(state["board"].get("cliff.0.adc").is_none() && state["board"].get("battery.voltage").is_none(), "{state}");
-    assert!(state["board"].get("wheel_drop.left").is_some());
+    assert!(state["board"].get("cliff_front_left.code").is_none() && state["board"].get("battery.voltage").is_none(), "{state}");
+    assert!(state["board"].get("wheel.left.hanging").is_some());
     let text = console(&mut c, &key);
     // Not modelled: cliff, wall, dock IR, currents, fan, bin and scanner motor.
     assert!(text.contains("board flags=0xbf0000 cliff=[0, 0, 0, 0] wall=0 battery=[0, 0, 0] current=[0.0, 0.0]"), "{text}");

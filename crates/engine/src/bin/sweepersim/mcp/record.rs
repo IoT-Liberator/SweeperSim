@@ -395,7 +395,7 @@ impl Record {
         let board = &self.observation["board"];
         let battery = board["battery.soc"].as_f64().map(|soc| {
             let (mut charging, mut since) = (0.0, None);
-            for e in self.events.iter().filter(|e| e["kind"] == "board" && e["which"] == "charge.charging") {
+            for e in self.events.iter().filter(|e| e["kind"] == "board" && e["which"] == "charger.charging") {
                 let t = e["t_ns"].as_f64().unwrap_or(0.0) / 1e9;
                 match (e["active"] == true, since) {
                     (true, None) => since = Some(t),
@@ -408,7 +408,7 @@ impl Record {
             }
             charging += since.map_or(0.0, |from| duration - from);
             json!({"soc":round(soc),"voltage_v":board["battery.voltage"],"charging_s":round(charging),
-                "charging":board["charge.charging"] == 1.0,"docked":board["dock.present"] == 1.0})
+                "charging":board["charger.charging"] == 1.0,"docked":board["dock.present"] == 1.0})
         });
         let mut energy = json!({"modeled": battery.is_some(), "duty_seconds": round(effort), "note": "sum of |duty| over time"});
         if battery.is_none() {

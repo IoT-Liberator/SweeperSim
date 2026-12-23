@@ -126,7 +126,7 @@ struct Publisher {
     legacy: Option<(LegacyText, Box<dyn Write + Send>)>,
     scene: Arc<SceneState>,
     /// The board view's values as last published.
-    sense: std::collections::BTreeMap<&'static str, f64>,
+    sense: std::collections::BTreeMap<Arc<str>, f64>,
     /// The link's counters as last published.
     link: std::collections::BTreeMap<String, u64>,
 }
@@ -249,8 +249,8 @@ impl Publisher {
         }
         if end_ms % self.sample_ms == 0 {
             shared.emit(end, StampTiming::Exact, None, Event::Truth(self.truth(end_ms, report.pose, report.z_roll_pitch)));
-            signal(shared, end, "motor.left.duty", report.duty[0]);
-            signal(shared, end, "motor.right.duty", report.duty[1]);
+            signal(shared, end, "wheel.left.duty", report.duty[0]);
+            signal(shared, end, "wheel.right.duty", report.duty[1]);
             if report.navigation.flags & 2 != 0 {
                 signal(shared, end, "navigation.request.linear", report.navigation.linear);
                 signal(shared, end, "navigation.request.angular", report.navigation.angular);
@@ -309,8 +309,8 @@ impl Owner<'_> {
             }
         }
         for (name, _, value) in self.engine.board_signals() {
-            if self.publisher.sense.insert(name, value) != Some(value) {
-                signal(self.shared, at, name, value);
+            if self.publisher.sense.insert(name.clone(), value) != Some(value) {
+                signal(self.shared, at, &name, value);
             }
         }
     }

@@ -4,7 +4,7 @@
 //! registers the firmware would write, and the emulated board's own models
 //! (station, pack, charger, motor feedback, floor receivers) act on them.
 use sweepersim_sil::io::{self, IrEdge, Outputs};
-use crate::{dock, sensors::motor_readback, physics, robot, sensors::board_pins};
+use crate::{dock, sensors::motor_readback, physics, robot, sensors::board_pins, sil::names};
 use s50_stm32::Mcu;
 use std::{collections::VecDeque, sync::Arc};
 
@@ -30,6 +30,7 @@ fn set(mcu: &Mcu, port: u32, pin: u32, high: bool) {
 }
 
 pub(crate) struct SilBoard {
+    robot: Arc<robot::Robot>,
     mcu: Mcu,
     power: Option<dock::Board>,
     feedback: motor_readback::Feedback,
@@ -94,6 +95,7 @@ impl SilBoard {
             }
         }
         Self {
+            robot,
             absent,
             mcu,
             power,
@@ -243,8 +245,8 @@ impl SilBoard {
         view
     }
 
-    pub(crate) fn signals(&self, now: u64) -> Vec<(&'static str, &'static str, f64)> {
+    pub(crate) fn signals(&self, now: u64) -> Vec<names::Published> {
         let pulses = self.power.as_ref().map_or([0; 3], |b| b.ir.falls);
-        board_pins::signals(&self.view(now), self.feedback.auxiliary, self.applied.led, pulses)
+        names::published(&self.robot, &self.view(now), self.feedback.auxiliary, self.applied.led, pulses)
     }
 }

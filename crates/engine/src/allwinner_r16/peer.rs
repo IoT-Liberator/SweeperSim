@@ -37,7 +37,7 @@ pub struct Frame {
     pub key_count: u32,
     pub last_key: Option<&'static str>,
     /// The board view, when the run publishes it and it is due.
-    pub sense: Option<Vec<(&'static str, &'static str, f64)>>,
+    pub sense: Option<Vec<crate::sil::names::Published>>,
     pub inspected: Option<Result<String, String>>,
     /// Host time the worker spent on the request. Diagnostic only: nothing
     /// the guest can observe may depend on it.

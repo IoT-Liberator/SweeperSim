@@ -5,7 +5,7 @@ use super::*;
 
 impl Bench {
     /// What stands at the board's pins, for a viewer.
-    pub(crate) fn board_signals(&self) -> Vec<(&'static str, &'static str, f64)> {
+    pub(crate) fn board_signals(&self) -> Vec<crate::sil::names::Published> {
         let Some(m) = &self.motion else { return Vec::new() };
         let switched = crate::sensors::board_pins::Switched {
             bin_removed: self.button.bin_removed,
@@ -18,7 +18,7 @@ impl Bench {
         );
         let led = crate::sensors::panel_leds::high_pct(&self.mcu).map(|p| p.unwrap_or(0.0) / 100.0);
         let pulses = self.power.as_ref().map_or([0; 3], |b| b.ir.falls);
-        crate::sensors::board_pins::signals(&view, m.feedback.auxiliary, led, pulses)
+        crate::sil::names::published(&self.robot, &view, m.feedback.auxiliary, led, pulses)
     }
 
     /// At most one frame per physics boundary. Read the levels already

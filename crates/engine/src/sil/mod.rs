@@ -57,6 +57,7 @@
 pub(crate) mod board;
 pub(crate) mod codec;
 pub(crate) mod link;
+pub mod names;
 pub mod processor_nodes;
 pub(crate) mod recording;
 pub fn run(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(), String> {
@@ -767,7 +768,7 @@ pub(crate) mod native {
 
         /// The sensor view of the board at this instant; empty without the
         /// extension.
-        pub(crate) fn board_signals(&self) -> Vec<(&'static str, &'static str, f64)> {
+        pub(crate) fn board_signals(&self) -> Vec<crate::sil::names::Published> {
             self.board.as_ref().map_or_else(Vec::new, |b| b.signals(self.ms * TICK))
         }
 

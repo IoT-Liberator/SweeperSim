@@ -87,7 +87,7 @@ fn actuators_and_faults_reach_the_pins() {
     let mut b = Bench::open(&mut c, "room", json!({}));
     b.press("start");
     b.run(1500);
-    assert_eq!(b.board("drive.fan"), 0.6);
+    assert_eq!(b.board("fan.duty"), 0.6);
     assert_eq!(b.board("led.1"), 0.5);
     assert!(b.board("fan.tach") > 100.0);
     let running = b.board("wheel.left.current").abs();
@@ -115,15 +115,15 @@ fn actuators_and_faults_reach_the_pins() {
     b.run(500);
 
     // Floor, wall, bumper, IMU, scanner.
-    let floor = b.board("cliff.0.adc");
+    let floor = b.board("cliff_front_left.code");
     b.fault("sensor_dark", "cliff_0", json!({}));
     b.fault("sensor_blocked", "wall", json!({}));
     b.fault("bumper_stuck", "bumper_right", json!({}));
     b.fault("imu_bias", "imu", json!({"values":{"gyro_z":0.5}}));
     b.fault("sensor_dark", "lidar", json!({}));
     b.run(300);
-    assert!(b.board("cliff.0.adc") < floor);
-    assert!(b.board("wall.adc") > 3000.0);
+    assert!(b.board("cliff_front_left.code") < floor);
+    assert!(b.board("wall_follow.code") > 3000.0);
     let state = b.state();
     assert_eq!(state["sensors"]["bumper.right"]["pressed"], true);
     assert_eq!(state["sensors"]["cliff.0"]["no_floor"], true);
@@ -160,14 +160,14 @@ fn actuators_and_faults_reach_the_pins() {
     // Lift it: the wheels hang, no floor is seen; put it down elsewhere.
     b.fault("lift", "robot", json!({}));
     b.run(1000);
-    assert_eq!(b.board("wheel_drop.left"), 1.0);
-    assert_eq!(b.board("wheel_drop.right"), 1.0);
+    assert_eq!(b.board("wheel.left.hanging"), 1.0);
+    assert_eq!(b.board("wheel.right.hanging"), 1.0);
     assert_eq!(b.state()["sensors"]["cliff.3"]["no_floor"], true);
     let to = [1.0, 2.0];
     b.fault("place", "robot", json!({"values":{"x":to[0],"y":to[1],"yaw":1.0}}));
     b.run(1000);
     assert!(apart(b.position(), to) < 0.03, "{:?}", b.position());
-    assert_eq!(b.board("wheel_drop.left"), 0.0);
+    assert_eq!(b.board("wheel.left.hanging"), 0.0);
     assert_eq!(b.state()["sensors"]["cliff.3"]["no_floor"], false);
 
     // A place inside a wall is refused.
@@ -177,7 +177,7 @@ fn actuators_and_faults_reach_the_pins() {
     // Everything is in the record, at its virtual time.
     let events = b.c.ok("events_read", json!({"session":b.key["session"],"kinds":["disturbance","board"],"limit":500}));
     let text = events["events"].to_string();
-    for word in ["wheel_stall", "lift", "place", "push", "bin.removed", "wheel_drop.left"] {
+    for word in ["wheel_stall", "lift", "place", "push", "bin.removed", "wheel.left.hanging"] {
         assert!(text.contains(word), "{word}: {text}");
     }
     let session = b.key["session"].clone();
@@ -197,14 +197,14 @@ fn a_seated_robot_charges_when_enabled_and_discharges_otherwise() {
     let mut b = Bench::open(&mut c, "dock_room", json!({"battery_soc":0.3}));
     b.run(1000);
     assert_eq!(b.board("dock.present"), 1.0);
-    assert_eq!(b.board("charge.enabled"), 0.0);
-    assert!(b.board("battery.current") < 0.0);
+    assert_eq!(b.board("charger.gate"), 0.0);
+    assert!(b.board("battery.cell.current") < 0.0);
     let soc = b.board("battery.soc");
     assert!((soc - 0.3).abs() < 1e-3);
     b.press("spot");
     b.run(60_000);
-    assert_eq!(b.board("charge.charging"), 1.0);
-    assert!((b.board("battery.current") - 1.472).abs() < 1e-9);
+    assert_eq!(b.board("charger.charging"), 1.0);
+    assert!((b.board("battery.cell.current") - 1.472).abs() < 1e-9);
     assert!(b.board("battery.soc") > soc + 0.003);
     // A dark receiver hears nothing while the others do.
     b.fault("sensor_dark", "dock_ir_left", json!({}));
@@ -217,7 +217,7 @@ fn a_seated_robot_charges_when_enabled_and_discharges_otherwise() {
     b.fault("lift", "robot", json!({}));
     b.run(1000);
     assert_eq!(b.board("dock.present"), 0.0);
-    assert!(b.board("battery.current") < 0.0);
+    assert!(b.board("battery.cell.current") < 0.0);
     b.close();
     // The same conditions give the same bytes.
     let mut digests = Vec::new();
@@ -249,10 +249,10 @@ fn boards_take_the_same_faults_and_show_their_pins() {
         let state = c.ok("robot_state", json!({"session":key["session"],"layers":["board"]}));
         assert_eq!(state["board"]["bin.removed"], 1.0, "{state}");
         assert!((state["board"]["battery.soc"].as_f64().unwrap() - 0.4).abs() < 1e-3, "{state}");
-        assert_eq!(state["board"]["wheel_drop.left"], 0.0);
+        assert_eq!(state["board"]["wheel.left.hanging"], 0.0);
         c.ok("sim_run", with(&key, json!({"for_ms":1000})));
         let state = c.ok("robot_state", json!({"session":key["session"],"layers":["board"]}));
-        assert_eq!(state["board"]["wheel_drop.left"], 1.0, "{state}");
+        assert_eq!(state["board"]["wheel.left.hanging"], 1.0, "{state}");
         assert_eq!(state["board"]["dock.present"], 0.0, "{state}");
         // Where and how often the run is paused changes nothing.
         if split {

@@ -172,8 +172,8 @@ fn report(sensors: &Sensors) {
     let state = c.ok("robot_state", json!({"session":s,"layers":["board","truth"]}));
     let board = &state["board"];
     assert_eq!(board["dock.present"], 1.0, "{state}");
-    assert_eq!(board["charge.charging"], 1.0, "{state}");
-    assert!(board["battery.current"].as_f64().unwrap() > 0.5, "{state}");
+    assert_eq!(board["charger.charging"], 1.0, "{state}");
+    assert!(board["battery.cell.current"].as_f64().unwrap() > 0.5, "{state}");
     assert!(board["battery.soc"].as_f64().unwrap() > 0.2, "{state}");
     let charged = c.ok("run_evaluate", json!({"session":s,"assert":[
         {"metric":"battery.docked","op":"==","value":1},

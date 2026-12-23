@@ -202,7 +202,7 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
             (pass, format!("ended at ({}, {}) yaw {}, {} m from the point", round(pose[0]), round(pose[1]), round(wrap(pose[2])), round(away)))
         }
         name @ ("docked" | "charging") => {
-            let key = if name == "docked" { "dock.present" } else { "charge.charging" };
+            let key = if name == "docked" { "dock.present" } else { "charger.charging" };
             let wanted = a[name] == true;
             match record.observation["board"][key].as_f64() {
                 Some(v) => {

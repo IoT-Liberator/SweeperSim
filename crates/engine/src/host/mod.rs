@@ -77,7 +77,7 @@ pub struct CreateOptions {
     /// read from and written back to.
     pub storage: Option<PathBuf>,
     /// Emulated sessions only, for a test bench: publish the board's sensor
-    /// view as `sense.*` signals, and allow any virtual time as a `run_until`
+    /// view as signals under the names of `docs/firmware-names.md`, and allow any virtual time as a `run_until`
     /// deadline (the board pauses at the first AP slice at or after it).
     pub board_access: bool,
 }
@@ -205,8 +205,8 @@ fn native_for(robot: &Robot) -> Capabilities {
             .map(|key| channel(&format!("panel.key.{key}"), None, ChannelKind::DigitalLine, false))
             .collect(),
         signals: vec![
-            signal("motor.left.duty", SignalLayer::Actuator, "1"),
-            signal("motor.right.duty", SignalLayer::Actuator, "1"),
+            signal("wheel.left.duty", SignalLayer::Actuator, "1"),
+            signal("wheel.right.duty", SignalLayer::Actuator, "1"),
             signal("navigation.request.linear", SignalLayer::Actuator, "m/s"),
             signal("navigation.request.angular", SignalLayer::Actuator, "rad/s"),
         ],

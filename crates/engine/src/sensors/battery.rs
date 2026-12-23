@@ -57,10 +57,10 @@ pub(crate) struct Config {
     ambient_c: f64,
     thermal_k_per_w: f64,
     thermal_tau_s: f64,
-    ntc_beta_k: f64,
+    pub(crate) ntc_beta_k: f64,
     pack_id_v: f64,
     adc_v: f64,
-    pack_scale_v: f64,
+    pub(crate) pack_scale_v: f64,
     discharge_a_per_v: f64,
     charge_a_per_v: f64,
     input_scale_v: f64,
@@ -223,6 +223,14 @@ impl Config {
 }
 
 /// 12-bit sample, with full scale saturating at the highest representable code.
+impl Config {
+    /// The pack current that one code of the current input stands for.
+    pub(crate) fn amps_per_code(&self, supplied: bool) -> f64 {
+        let gain = if supplied { self.charge_a_per_v } else { self.discharge_a_per_v };
+        self.adc_v * gain / 4096.0
+    }
+}
+
 fn adc(fraction: f64) -> u16 {
     (fraction * 4096.).round().clamp(0., 4095.) as u16
 }

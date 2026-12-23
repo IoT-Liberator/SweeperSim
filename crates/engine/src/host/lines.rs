@@ -201,7 +201,7 @@ impl LineParser {
                 out.project = false;
                 let at = VirtualTime(field(line, "at_ns").and_then(|n| n.parse().ok()).unwrap_or(0));
                 for word in rest.split_ascii_whitespace() {
-                    if let Some((name, value)) = word.split_once('=').filter(|(name, _)| name.starts_with("sense.")) {
+                    if let Some((name, value)) = word.split_once('=').filter(|(name, _)| *name != "at_ns") {
                         if let Ok(value) = value.parse() {
                             let mut typed = self.signal(name, value);
                             typed.time = typed.time.max(at);

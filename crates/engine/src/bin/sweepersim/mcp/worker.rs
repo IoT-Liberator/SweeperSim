@@ -117,8 +117,8 @@ struct Worker {
 
 /// Board values whose changes are events of their own.
 const SWITCHES: [&str; 8] = [
-    "bin.removed", "cap.pressed", "wheel_drop.left", "wheel_drop.right",
-    "dock.present", "charge.enabled", "charge.charging", "battery.cut",
+    "bin.removed", "cap.pressed", "wheel.left.hanging", "wheel.right.hanging",
+    "dock.present", "charger.gate", "charger.charging", "battery.cut",
 ];
 
 fn reason_text(e: &SessionError) -> String {
@@ -243,7 +243,8 @@ impl Worker {
                     if let Some(name) = id.0.strip_prefix("link.") {
                         self.link.insert(name.to_owned(), *value);
                     }
-                    if let Some(name) = id.0.strip_prefix("sense.") {
+                    if sweepersim_engine::is_board_signal(&id.0) {
+                        let name = id.0.as_str();
                         let was = self.sense.insert(name.to_owned(), *value);
                         // The first sample reports only what is already on.
                         if SWITCHES.contains(&name) && was.unwrap_or(0.0) != *value {
@@ -495,7 +496,7 @@ impl Worker {
     fn sense_holds(&self, c: &Value) -> bool {
         let on = |name: &str| self.sense.get(name).is_some_and(|v| *v != 0.0);
         match c["type"].as_str().unwrap_or("") {
-            "charging" => on("charge.charging"),
+            "charging" => on("charger.charging"),
             "docked" => on("dock.present"),
             "battery_soc" => self.sense.get("battery.soc").is_some_and(|soc| {
                 c["at_least"].as_f64().is_none_or(|v| *soc >= v) && c["at_most"].as_f64().is_none_or(|v| *soc <= v)

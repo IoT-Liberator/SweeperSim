@@ -239,8 +239,9 @@ impl Board {
         if let Some(sense) = &frame.sense {
             let mut line = format!("SENSE at_ns={}", (u128::from(frame.ticks) * 1000 / 72) as u64);
             let head = line.len();
-            for &(name, _, value) in sense {
-                if self.sensed.insert(name, value) != Some(value) {
+            for (name, _, value) in sense {
+                let value = *value;
+                if self.sensed.insert(name.clone(), value) != Some(value) {
                     line.push_str(&format!(" {name}={value}"));
                 }
             }
