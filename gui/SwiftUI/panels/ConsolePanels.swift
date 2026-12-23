@@ -96,7 +96,7 @@ struct LinuxConsolePanel: View {
   private var canSend: Bool { run.hasBoard && !run.isBench && run.running && !run.paused }
   /// The bench has a Linux console in the layout, and nothing behind it.
   private var title: String {
-    run.hasLinux || run.isBench || run.hasBoard ? L.panelLinuxConsole : L.panelSilConsole
+    run.hasLinux || run.isBench || run.hasBoard ? L.panelLinuxConsole : L.panelFirmwareConsole
   }
 
   private func send() {

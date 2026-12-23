@@ -10,7 +10,7 @@ To build them: macOS in the [README](../README.md), [Windows](build-windows.md),
 | --- | --- | --- |
 | At launch | Nothing runs. Choose **Run**. | A session is already running. |
 | Default session | The bundled S50 example libraries, or the emulated board if the app was built with your images | The small native example libraries |
-| House | Default House | Default House |
+| Scene | Default scene | Default scene |
 
 Then press **A · Start / Clean**. The physical keys work only while a session runs.
 
@@ -48,7 +48,7 @@ The robot map is the map the robot's own Linux application builds, so it needs t
 
 Open them from the robot's name (macOS, Windows), the **Simulation** menu (macOS) or the main menu (Fedora). Nothing changes until **Start session**.
 
-1. **House:** Default House, Small room (example) or another scene file ([scene format](scene-format.md)).
+1. **Scene:** Default scene, Small room (example) or another scene file ([scene format](scene-format.md)).
 2. **Robot:** a built-in model, or a robot description (`.sdf`) of your own: **Browse…** beside the list on Windows and Fedora, `--robot FILE` on macOS. The description decides what can be emulated.
 3. **Processors:**
    - The MCU (STM32F103 on the S50): a native library, or **Emulated, from a flash image**.

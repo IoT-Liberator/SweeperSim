@@ -90,7 +90,8 @@ jobs:
         run: |
           dnf -y install git gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel pkgconf-pkg-config \
             mesa-dri-drivers adwaita-icon-theme adwaita-sans-fonts adwaita-mono-fonts rust cargo gcc gcc-c++ \
-            make patch ninja-build cmake tar gzip curl flatpak binutils file glib2-devel gdk-pixbuf2
+            make patch ninja-build cmake tar gzip curl flatpak binutils file glib2-devel gdk-pixbuf2 \
+            gettext glibc-langpack-en
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -110,6 +111,8 @@ jobs:
           cargo test --release --locked -p sweepersim-engine --test view_rig --test view_trace --test view_stream
           LIBRARY_PATH="$PWD/target/release" LD_LIBRARY_PATH="$PWD/target/release" \
             cargo test --release --locked --manifest-path gui/shared/Cargo.toml --lib
+          LIBRARY_PATH="$PWD/target/release" LD_LIBRARY_PATH="$PWD/target/release" \
+            cargo test --release --locked --manifest-path gui/shared/Cargo.toml --test gettext -- --ignored
       - name: Test the worker on the built Unicorn
         run: |
           SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/linux" \

@@ -341,7 +341,7 @@ struct StatusBar: View {
       Spacer()
       Text(L.statusModelledTime(clock: "72"))
       Divider().frame(height: 12)
-      Text(scene.map { L.statusSceneName(scene: $0) } ?? L.statusNoScene)
+      Text(scene ?? L.statusNoScene)
     }
     .font(.callout).foregroundStyle(.secondary)
     .padding(.horizontal, 12).frame(height: 26)

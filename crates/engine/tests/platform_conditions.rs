@@ -51,7 +51,9 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/engine/src/bin/sweepersim/mcp/process.rs", "IPC"),
     ("crates/engine/src/bin/sweepersim/mcp/worker.rs", "IPC"),
     // UI.
+    ("gui/GTK4/src/main.rs", "UI"),
     ("gui/shared/src/", "UI"),
+    ("gui/shared/tests/gettext.rs", "UI"),
     ("gui/WinUI3/src/main.rs", "UI"),
     // Known, not justified by the above: reference numbers recorded per
     // system, one mechanical test recorded on macOS only, and the MCU bench,

@@ -115,12 +115,12 @@ linux_console = "Linux console"
 mcu_console = "MCU console"
 readonly = { args = { port = "str" }, text = "{port} · read-only" }
 console_count = { args = { n = "int" }, plural = "n", one = "{n} line", other = "{n} lines" }
-sil_console = "SIL"
 resize = "Resize the dock"
 dock = { text = "Dock", comment = "Accessibility name of the console and analyzer picker" }
 points = { args = { n = "int" }, plural = "n", one = "{n} point", other = "{n} points" }
 analyzer = { text = "Analyzer", comment = "Short name on the panel switch" }
 hide = "Hide panels"
+firmware_console = "Firmware"
 
 [console]
 command = "Command"
@@ -140,7 +140,6 @@ modelled_time = { args = { clock = "str" }, text = "Modelled time · {clock} MHz
 scene = { args = { scene = "str", phase = "str" }, text = "{scene} · {phase}" }
 not_simulated = "Not simulated"
 local_mcu = "Local MCU"
-scene_name = { args = { scene = "str" }, text = "Scene {scene}" }
 no_scene = "No scene"
 tick = "tick"
 mode_board = "Linux CPU + MCU"
@@ -627,7 +626,7 @@ emulated_mcu = "Emulated, from a flash image"
 native_library = "Native library"
 not_simulated = "Not simulated (MCU bench)"
 library_board = "Connect the libraries through the emulated board"
-library_board_note = "Off: the libraries use the SIL interface. On: each takes its processor's place on the emulated board."
+library_board_note = "Off: the libraries talk to the simulator directly. On: each stands in for its processor on the emulated board."
 mcu_library = "MCU library"
 kernel = "Linux kernel (optional)"
 kernel_default = "From the boot directory"

@@ -485,7 +485,20 @@ fn parse() -> Result<(Settings, bool, Option<String>), String> {
     }
     Ok((cfg, iso, check))
 }
+/// Translations lie in `share/locale` of the prefix the program is installed in.
+#[cfg(target_os = "linux")]
+fn translations() {
+    let program = std::env::current_exe().ok();
+    let prefix = program.as_deref().and_then(|p| p.ancestors().nth(3));
+    let directory = prefix.map(|p| p.join("share/locale").into_os_string().into_encoded_bytes());
+    if let Some(Ok(directory)) = directory.map(std::ffi::CString::new) {
+        sweepersim_gui_shared::strings::init(&directory);
+    }
+}
+
 fn main() -> glib::ExitCode {
+    #[cfg(target_os = "linux")]
+    translations();
     let (cfg, iso, check) = parse().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2)

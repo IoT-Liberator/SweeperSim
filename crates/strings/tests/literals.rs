@@ -144,7 +144,7 @@ fn accessors(key: &str) -> [String; 3] {
 fn every_key_is_used() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut sources = Vec::new();
-    for path in ["gui/SwiftUI", "gui/shared/src", "gui/GTK4/src", "gui/WinUI3/src", "crates/sim-core/src"] {
+    for path in ["gui/SwiftUI", "gui/shared/src", "gui/GTK4/src", "gui/WinUI3/src", "crates/engine/src"] {
         files(&root.join(path), &[".swift", ".rs", ".xaml"], &mut sources);
     }
     let all: String = sources.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
