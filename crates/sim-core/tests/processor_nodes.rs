@@ -2,61 +2,20 @@
 //! End-to-end processor slot checks. Build the public demos first as described
 //! in firmware/README.md. No Linux, worker, device or vendor files are used.
 #![cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[path = "common/abi.rs"]
+mod abi;
+#[path = "common/echo.rs"]
+mod echo_image;
+#[path = "common/files.rs"]
+mod files;
+use abi::*;
+use echo_image::echo;
+use files::Scratch;
 use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicU32, Ordering},
 };
-
-struct Scratch(PathBuf);
-impl Scratch {
-    fn new() -> Self {
-        // The tests run side by side in one process, so a clock is not enough.
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let path = env::temp_dir().join(format!(
-            "sweepersim-nodes-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-/// Our entire F103 image. Boot on the default HSI, enable USART2 and
-/// echo each received character. No startup text, actuator or OS.
-fn echo() -> Vec<u8> {
-    let mut image = 0x2001_0000u32.to_le_bytes().to_vec();
-    image.extend(0x0800_0009u32.to_le_bytes());
-    for op in [
-        0x4806u16, // ldr r0, =APB1ENR
-        0x4907,    // ldr r1, =USART2EN
-        0x6001,    // str r1, [r0]
-        0x4807,    // ldr r0, =USART2
-        0x2107,    // movs r1, #7
-        0x6081,    // str r1, [r0, #8] (BRR)
-        0x4906,    // ldr r1, =UE|TE|RE
-        0x60c1,    // str r1, [r0, #12]
-        0x6801,    // poll: ldr r1, [r0] (SR)
-        0x0689,    // lsls r1, r1, #26 (RXNE into sign)
-        0xd5fc,    // bpl poll
-        0x6841,    // ldr r1, [r0, #4]
-        0x6041,    // str r1, [r0, #4]
-        0xe7f9,    // b poll
-    ] {
-        image.extend(op.to_le_bytes());
-    }
-    for reg in [0x4002_101cu32, 1 << 17, 0x4000_4400, 0x200c] {
-        image.extend(reg.to_le_bytes());
-    }
-    image
-}
 
 fn plugin(name: &str) -> PathBuf {
     let dir = env::var_os("SWEEPERSIM_NODE_EXAMPLE_DIR")
@@ -67,12 +26,7 @@ fn plugin(name: &str) -> PathBuf {
                 .unwrap()
                 .to_path_buf()
         });
-    dir.join(format!(
-        "{}{}{}",
-        env::consts::DLL_PREFIX,
-        name,
-        env::consts::DLL_SUFFIX
-    ))
+    files::library(&dir, name)
 }
 
 fn command() -> Command {
@@ -230,34 +184,9 @@ fn cli_rejects_conflicting_slot_owners_before_loading_any_artifact() {
 #[ignore = "build the firmware workspace examples"]
 fn board_abi_inherits_each_unused_argument_independently() {
     use std::{
-        ffi::{c_char, c_void, CString},
+        ffi::{c_void, CString},
         ptr::null,
     };
-    extern "C" {
-        fn sweepersim_native_create_v1() -> *mut c_void;
-        fn sweepersim_native_free_v1(ctx: *mut c_void);
-        fn sweepersim_native_board_robot_v1(ctx: *mut c_void, name: *const c_char) -> i32;
-        fn sweepersim_native_processor_v1(
-            ctx: *mut c_void,
-            role: u32,
-            kind: u32,
-            path: *const c_char,
-        ) -> i32;
-        fn sweepersim_native_run_options_v1(ctx: *mut c_void, power: u32, worker: *const c_char) -> i32;
-        fn sweepersim_native_run_oem_v1(
-            ctx: *mut c_void,
-            root: *const c_char,
-            kernel: *const c_char,
-            firmware: *const c_char,
-            scene: *const c_char,
-            unicorn: *const c_char,
-            shim: *const c_char,
-            seconds: f64,
-            auto_clean: i32,
-            output: unsafe extern "C" fn(*mut c_void, *const u8, usize),
-            user: *mut c_void,
-        ) -> i32;
-    }
     unsafe extern "C" fn collect(user: *mut c_void, data: *const u8, count: usize) {
         unsafe {
             (*user.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(data, count))

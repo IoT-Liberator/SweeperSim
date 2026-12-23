@@ -1,5 +1,7 @@
 # Module map
 
+This is what is there today. [How a robot is put together](design.md) is the design the engine is being moved to.
+
 ## Crates
 
 | Crate | What it is |
@@ -13,7 +15,7 @@
 | `crates/robots` | The list of built-in robots, generated from `robots/registry.tsv`. |
 | `crates/protocol` | `s50-protocol`: the serial protocol between the two processors. |
 
-Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware for the interface), `gui/` (the desktop apps).
+Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware for the interface), `gui/` (the desktop apps), `tools/check/same-runs` (the program that compares two builds on the reference runs, see [CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)).
 
 ## Folders of `crates/sim-core/src`
 

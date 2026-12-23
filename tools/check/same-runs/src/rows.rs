@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Which configurations each row runs. A row is the first letter of a name.
+use crate::{echo, files::library};
+use std::{env::consts::EXE_SUFFIX, fs, io, path::Path};
+
+pub struct Run {
+    pub name: String,
+    /// A program of the build under test.
+    pub program: String,
+    /// `{}` stands for this run's file in that build's output directory.
+    pub args: Vec<String>,
+    /// The recordings compared, by extension. `out` is stdout.
+    pub files: &'static [&'static str],
+    /// What the last line of a whole `out` contains.
+    pub last: &'static str,
+}
+
+fn run(
+    name: String,
+    program: &str,
+    args: &[&str],
+    files: &'static [&'static str],
+    last: &'static str,
+) -> Run {
+    let program = format!("{program}{EXE_SUFFIX}");
+    Run {
+        name,
+        program,
+        args: args.iter().map(|a| a.to_string()).collect(),
+        files,
+        last,
+    }
+}
+
+/// All rows. `libs` holds the example libraries both builds load; `out`
+/// receives the files the runs need.
+pub fn rows(libs: &Path, out: &Path, seed: u64) -> io::Result<Vec<Run>> {
+    let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))?;
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    let lib = |name| text(&library(libs, name));
+    let room = text(&repo.join("examples/native-firmware/scenes/room.json"));
+    let echo_bin = text(&out.join("echo.bin"));
+    fs::write(&echo_bin, echo::echo())?;
+    // A walled 4 x 3 m room with the S50's station, the robot facing it.
+    let dock = text(&out.join("dock.json"));
+    let wall = "#".repeat(80);
+    let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
+    let station = text(&repo.join("robots/s50/dock.sdf")).replace('\\', "/");
+    fs::write(
+        &dock,
+        format!(
+            r#"{{"width":80,"height":60,"cell":0.05,"grid":"{grid}","dock":[2.0,0.35,1.5708],"dockApproach":[2.0,0.9,-1.5708],"dockFile":"{station}"}}"#
+        ),
+    )?;
+
+    let mut rows = Vec::new();
+    let seed = seed.to_string();
+    for (robot, dir) in [
+        ("roborock_s50", "s50"),
+        ("roborock_s6_pure", "s6-pure"),
+        ("xiaomi_mijia_g1_mjstg1", "mjstg1"),
+    ] {
+        // The shipped models have an ideal IMU; with noise, the seed matters.
+        let sdf = fs::read_to_string(repo.join(format!("robots/{dir}/robot.sdf")))?;
+        let noisy = sdf.replace("<sim:noise_enabled>false", "<sim:noise_enabled>true");
+        if noisy == sdf {
+            return Err(io::Error::other(format!(
+                "robots/{dir}/robot.sdf: no noise switch to turn on"
+            )));
+        }
+        let model = text(&out.join(format!("noisy-{dir}.sdf")));
+        fs::write(&model, noisy)?;
+        for (kind, firmware, scene, seconds) in [
+            ("native", "native_firmware_example", &room, "8"),
+            ("dock", "dock_firmware_example", &dock, "12"),
+        ] {
+            let firmware = lib(firmware);
+            let time = format!("{seconds}s");
+            rows.push(run(
+                format!("L-{robot}-{kind}"),
+                "sweepersim",
+                &[
+                    "run",
+                    "--robot",
+                    &model,
+                    "--scene",
+                    scene,
+                    "--mcu-library",
+                    &firmware,
+                    "--navigation-library",
+                    &firmware,
+                    "--for",
+                    &time,
+                    "--pace",
+                    "max",
+                    "--trace",
+                    "--press-start-at",
+                    "200ms",
+                    "--seed",
+                    &seed,
+                    "--record-inputs",
+                    "{}.tape",
+                ],
+                &["out", "err", "tape"],
+                "\"events_skipped\":0,",
+            ));
+            let args = ["sil", robot, &firmware, scene, seconds, "{}.tlm"];
+            rows.push(run(
+                format!("L-{robot}-{kind}-app"),
+                "examples/same-call",
+                &args,
+                &["out", "err", "tlm"],
+                "",
+            ));
+        }
+    }
+    let ap = lib("sweepersim_node_s50_ap");
+    for (row, flag, mcu) in [
+        ("N", "--mcu-node", lib("sweepersim_fw_s50")),
+        ("M", "--custom-firmware", echo_bin.clone()),
+    ] {
+        for sync in ["serial", "parallel"] {
+            rows.push(run(
+                format!("{row}-{sync}"),
+                "sweepersim",
+                &[
+                    "run",
+                    "--scene",
+                    &room,
+                    "--ap-node",
+                    &ap,
+                    flag,
+                    &mcu,
+                    "--sync",
+                    sync,
+                    "--for",
+                    "2s",
+                    "--pace",
+                    "max",
+                    "--trace",
+                ],
+                &["out"],
+                "\"events_skipped\":0,",
+            ));
+        }
+        let args = ["board", &ap, &mcu, &room, "2", "{}.tlm"];
+        rows.push(run(
+            format!("{row}-app"),
+            "examples/same-call",
+            &args,
+            &["out", "tlm"],
+            "SYNC ",
+        ));
+    }
+    let args = ["bench", &echo_bin, &room];
+    rows.push(run(
+        "B-mcu-alone".into(),
+        "examples/same-call",
+        &args,
+        &["out"],
+        "\"error\":null",
+    ));
+    let trace = text(&repo.join("crates/sim-core/testdata/duty-trace-bench.txt"));
+    let args = ["--replay-duty", &trace];
+    rows.push(run(
+        "D-duty".into(),
+        "sweepersim-bench",
+        &args,
+        &["out"],
+        "REPLAY ",
+    ));
+    Ok(rows)
+}

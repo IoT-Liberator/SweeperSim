@@ -39,10 +39,8 @@ pub fn sil_rlib(dir: &Path, name: &str) -> PathBuf {
 }
 
 pub fn library(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_BIN_EXE_sweepersim"))
-        .parent()
-        .unwrap()
-        .join(format!("{}{name}{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX));
+    let build = Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap();
+    let path = crate::files::library(build, name);
     assert!(path.is_file(), "build the firmware artifacts first (docs/mcp.md, Tests): {name}");
     path
 }

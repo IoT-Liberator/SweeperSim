@@ -191,7 +191,7 @@ pub(super) fn run_publishing(
         board.slam = Some(Recorder::new(std::io::BufWriter::new(file), &header)?);
         board.scene.keep_ticks = true;
     }
-    // The host field stays last, where tools/check/same-allwinner-r16-run.sh expects it.
+    // The host field stays last: comparisons of runs drop it.
     // The speed is always stated, so a log says which speed made it.
     if config.nodes.ap.is_some() {
         say(emit, "PROCESSOR ap=native-r16")?;

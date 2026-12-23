@@ -23,6 +23,7 @@ The steps below cover macOS 26 or later. To build on a Mac, you also need the fo
 | --- | --- | --- |
 | `tools/build-desktop.sh` | Builds the engine, the patched Unicorn and its shims and the SwiftUI app, then signs the bundle ad hoc under `dist/` | Xcode, XcodeGen, CMake |
 | `tools/test-desktop.sh` | Compiles the app's Swift checks and runs them against the built bundle | The bundle. With `SWEEPERSIM_FIRMWARE` and your Linux directory it also runs the board checks |
+| `same-runs` | Compares what two builds record on the reference runs ([below](#same-recordings-before-and-after)) | Two release builds |
 | `tools/verify.sh` | Runs the local integration checks and the whole Rust test suite, including ignored tests | Your own images |
 
 The tests that need no image, as CI runs them:
@@ -39,6 +40,33 @@ Two physics fixture tests (the committed duty trace and the IMU sequence) were r
 
 Where tests go in `sim-core`: unit tests are in `<module>/tests.rs`, declared `#[cfg(test)] mod tests;` (a block under 100 lines may stay at the end of its module).
 Firmware benches are `<module>/firmware_tests*`, never in a product file.
+
+## Same recordings before and after
+
+A change must not alter what the simulator records unless it says so. `same-runs` runs the same configurations with two release builds and shows the first difference. Build the base, only its engine, and then your change:
+
+```sh
+source ./env.sh
+git worktree add ../base "$(git merge-base origin/main HEAD)"
+(cd ../base && cargo build --release --locked --target-dir "$OLDPWD/target/base" -p sim-core --bins --example same-call)
+cargo build --release --locked -p sim-core --lib --bins --example same-call -p native-firmware-example -p dock-firmware-example
+cargo build --release --locked --manifest-path firmware/Cargo.toml -p sweepersim-fw-s50 -p sweepersim-node-s50-ap --target-dir target
+cargo run --release --locked -p same-runs -- target/base/release target/release
+```
+
+Both engines load the example libraries of your change.
+
+| Run | What it covers | What it does not |
+| --- | --- | --- |
+| L | Library firmware on the S50, S6 Pure and Mijia G1: driving a room, and the dock example at a station. IMU noise is on in the `sweepersim run` half | |
+| N | Register libraries in both S50 processor slots, serial and parallel | The robot moves only 4 cm |
+| M | A free echo image as the S50's MCU, a register library as Linux, serial and parallel | Motors and IMU stay at 0: nothing about driving, charging or infrared on an emulated MCU |
+| B | The S50's MCU alone with the same image | As M |
+| D | The committed duty recording replayed through physics, every pose | |
+
+L, N and M compare the events of `sweepersim run`, L also the values each library got and returned and what it printed; L, N, M and B the text and telemetry of the C functions the apps call. Host times are left out. A run that fails or records only part is reported and never counts as the same.
+
+CI does this on every pull request. If a change is meant to alter recordings, say so in a commit trailer, `Recordings-change: L D (why)`; runs that fail are never accepted.
 
 ## Licence of contributions
 

@@ -540,7 +540,7 @@ fn private() -> Private {
 
 /// Lines a run of the same inputs must reproduce: host-time lines and the
 /// worker's IPC line removed, the banner's last field (how the AP is
-/// hosted) dropped, as `tools/check/same-allwinner-r16-run.sh` does.
+/// hosted) dropped.
 fn guest_lines(text: &str) -> Vec<String> {
     text.lines()
         .filter(|l| !["CORE ", "CPU ", "SYNC ", "IPC "].iter().any(|prefix| l.starts_with(prefix)))

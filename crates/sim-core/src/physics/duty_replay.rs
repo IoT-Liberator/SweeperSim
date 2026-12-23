@@ -17,6 +17,8 @@ pub(crate) struct Report {
     /// Spans replayed, of which the trace had left out `elided`.
     pub spans: u64,
     pub elided: u64,
+    /// The pose after every span, unrounded.
+    pub poses: Vec<[f64; 3]>,
     /// Largest difference from the printed pose: x and y in m, yaw in rad,
     /// and spans whose pose text differs from the trace's.
     pub max_deviation: [f64; 3],
@@ -85,6 +87,7 @@ pub(crate) fn replay(trace: &str, scene: Option<&str>) -> Result<Report, String>
     let mut supply_v = None;
     let compare = |report: &mut Report, start: u64, want: &str, want_pose: Option<[f64; 3]>, got: [f64; 3]| {
         let got_text = closed_loop::pose_text(got);
+        report.poses.push(got);
         #[cfg(all(test, target_arch = "x86_64", any(
             all(target_os = "windows", target_env = "msvc"),
             all(target_os = "linux", target_env = "gnu")
@@ -156,6 +159,9 @@ pub(crate) fn cli() -> Result<bool, String> {
         None => None,
     };
     let report = replay(&text, scene.as_deref())?;
+    for pose in &report.poses {
+        println!("POSE {pose:?}");
+    }
     println!(
         "REPLAY spans={} elided={} mismatches={} max_dev_x_um={:.4} max_dev_y_um={:.4} max_dev_yaw_nrad={:.4}",
         report.spans,

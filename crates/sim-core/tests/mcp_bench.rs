@@ -5,6 +5,11 @@
 
 #[path = "mcp_bench/client.rs"]
 mod client;
+#[path = "common/echo.rs"]
+mod echo_image;
+#[path = "common/files.rs"]
+#[allow(dead_code)] // the scratch directories here are named
+mod files;
 
 use client::{library, press, with, Client, Scratch};
 use serde_json::{json, Value};
@@ -434,16 +439,7 @@ fn other_public_models() {
 #[test]
 fn board_sessions() {
     let ws = Scratch::new("board");
-    // Enable USART2 and echo every byte back.
-    let mut image = 0x2001_0000u32.to_le_bytes().to_vec();
-    image.extend(0x0800_0009u32.to_le_bytes());
-    for op in [0x4806u16, 0x4907, 0x6001, 0x4807, 0x2107, 0x6081, 0x4906, 0x60c1, 0x6801, 0x0689, 0xd5fc, 0x6841, 0x6041, 0xe7f9] {
-        image.extend(op.to_le_bytes());
-    }
-    for word in [0x4002_101cu32, 1 << 17, 0x4000_4400, 0x200c] {
-        image.extend(word.to_le_bytes());
-    }
-    std::fs::write(ws.0.join("echo.bin"), image).unwrap();
+    std::fs::write(ws.0.join("echo.bin"), echo_image::echo()).unwrap();
     library("sweepersim_node_s50_ap");
     let mut c = open_server(&ws);
     register(&mut c, "echo", "mcu_image", "echo.bin");

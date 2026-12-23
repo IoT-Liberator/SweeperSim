@@ -27,7 +27,7 @@ jobs:
           for package in sweepersim-fw-ap sweepersim-fw-kernel sweepersim-fw-s50 sweepersim-node-s50-ap verify-sweepersim-fw; do
             cargo fmt --manifest-path firmware/Cargo.toml -p "$package" --check
           done
-          cargo fmt -p native-firmware-example -p s50-protocol -p sweepersim-robots --check
+          cargo fmt -p native-firmware-example -p s50-protocol -p sweepersim-robots -p same-runs --check
           cargo fmt -p sweepersim-sil -p v2-firmware-example -p dock-firmware-example -p cpu-backend -p virt-worker --check
           cargo fmt --manifest-path examples/sweep/Cargo.toml -p sweep-core -p sweep-sil -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do
@@ -44,6 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -66,6 +67,26 @@ jobs:
       # Ignored by default because they need the example libraries built above.
       - name: Processor slots
         run: cargo test --release --locked -p sim-core --test processor_nodes -- --ignored
+      # A change records what origin/main records on the reference runs, unless
+      # a commit of it says `Recordings-change: ROWS (why)` (CONTRIBUTING.md).
+      - name: Same recordings as main
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        run: |
+          base=$(git merge-base origin/main HEAD)
+          git worktree add "$RUNNER_TEMP/base" "$base"
+          # A base from before the caller existed gets this one.
+          for file in examples/same-call.rs tests/common/abi.rs; do
+            [ -f "$RUNNER_TEMP/base/crates/sim-core/$file" ] || install -D "crates/sim-core/$file" "$RUNNER_TEMP/base/crates/sim-core/$file"
+          done
+          (cd "$RUNNER_TEMP/base" &&
+            cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sim-core --bins --example same-call)
+          cargo build --release --locked -p sim-core --lib --bins --example same-call -p native-firmware-example -p dock-firmware-example
+          cargo test --release --locked -p same-runs -- --include-ignored
+          status=0
+          cargo run --release --locked -p same-runs -- target/base/release target/release || status=$?
+          declared=$(git log --format='%(trailers:key=Recordings-change,valueonly)' "$base"..HEAD)
+          if [ "$status" = 1 ] && [ -n "$declared" ]; then echo "Declared: $declared"; status=0; fi
+          exit "$status"
       # The MCP tests load the libraries beside the binary.
       - name: MCP server
         shell: bash
