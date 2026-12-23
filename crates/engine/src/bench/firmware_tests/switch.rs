@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exercise the real suspension and scanner link. The test rig acts on
 //! mechanics only. The MCU chooses its own debounce and protection.
-use crate::{sensors::motor_readback, physics::{Event, Reply, Request, Signal}, Bench, Options, tick::PER_MS};
+use crate::{physics::{Event, Reply, Request, Signal}, Bench, Options, tick::PER_MS};
 
 fn pins(b: &Bench) -> [bool; 4] {
     [(3, 2), (3, 1), (3, 0), (2, 13)].map(|(p, n)| b.mcu.gpio_read_input(p, n))
@@ -111,7 +111,7 @@ fn real_mcu_switches_and_protection() {
             levels = pins(&b);
             eprintln!("{} ms drop L/R, cap and bin GPIO={levels:?}", ms + 1);
         }
-        let drive = motor_readback::read_drive(&b.mcu);
+        let drive = crate::s50_wiring::motors::read_drive(&b.mcu);
         for (i, start) in [5000, 7000].into_iter().enumerate() {
             if (start - 100..start).contains(&ms) && drive.iter().all(|v| v.abs() > 0.) {
                 moving[i] = true;

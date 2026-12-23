@@ -330,7 +330,7 @@ fn bench_tracing(trace_duty: bool) -> Bench {
         .attach_scene((40, 40, 0.05), &grid, [1.95 - 0.1765 - 0.25, 1.0, 0.0], None, &Default::default())
         .unwrap();
     power(&bench.mcu, 0.6);
-    assert!(motor_readback::read_drive(&bench.mcu) == [0.6; 2]);
+    assert!(crate::s50_wiring::motors::read_drive(&bench.mcu) == [0.6; 2]);
     bench
 }
 
@@ -357,7 +357,7 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
     assert!(bench.take_robot_live().is_none());
     assert_eq!(row.ticks, bench.ticks);
     assert_eq!(row.duty, [0.125, 0.6]);
-    assert_eq!(row.duty, motor_readback::read_drive(&bench.mcu));
+    assert_eq!(row.duty, crate::s50_wiring::motors::read_drive(&bench.mcu));
     assert_eq!(bench.motion.as_ref().unwrap().duty, [0.6; 2]);
     assert!(row.rim.iter().all(|v| *v > 0.0) && row.velocity[0] > 0.0);
     assert_eq!(row.bumper, 0);
@@ -889,7 +889,7 @@ fn a_bumper_contact_reaches_the_pins_at_its_stamped_tick() {
     }
     // (c) Back away: both wheels reverse. The releases arrive the same way.
     bench.mcu.periph_write(ODR, 4, 0x10);
-    assert_eq!(motor_readback::read_drive(&bench.mcu), [-0.6; 2]);
+    assert_eq!(crate::s50_wiring::motors::read_drive(&bench.mcu), [-0.6; 2]);
     let from = bench.ticks;
     let (events, stops) = watch(&mut bench, from + 1200 * physics::SPAN, |b| b.motion.as_ref().unwrap().inputs.bumper() == 0);
     assert_eq!(bench.motion.as_ref().unwrap().inputs.bumper(), 0, "the robot backed off the wall");

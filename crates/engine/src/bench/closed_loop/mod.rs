@@ -19,9 +19,10 @@
 //! inside that span; the queue applies it exactly at that tick, the bench
 //! making that tick a batch deadline.
 use crate::{
-    sensors::encoder,
+    sensors::floor,
     sensors::lidar,
-    sensors::motor_readback,
+    sensors::motors,
+    s50_wiring,
     physics,
     robot,
     observe::latest_io,
@@ -38,6 +39,7 @@ use std::io::Write as _;
 mod wall_tests;
 
 mod duty_trace;
+mod speed_command;
 mod wall;
 mod drive;
 mod interventions;
@@ -52,7 +54,7 @@ pub struct Motion {
     /// Duties applied over the current span: the means of the previous one.
     pub duty: [f64; 2],
     /// The drive outputs sampled between boundaries.
-    mean: motor_readback::DutyMean,
+    mean: motors::DutyMean,
     trace: Option<DutyTrace>,
     /// Rim speeds at the latest snapshot, m/s.
     pub wheels: [f64; 2],
@@ -61,8 +63,8 @@ pub struct Motion {
     pub levels: [bool; 2],
     #[cfg(test)]
     pub(crate) unplug_encoder: [bool; 2],
-    floor: motor_readback::Floor,
-    feedback: motor_readback::Feedback,
+    floor: floor::Floor,
+    feedback: motors::Feedback,
     pub wall: Wall,
     pub inputs: crate::bench::switch_inputs::Inputs,
     /// Input changes computed ahead, in tick order, not yet applied. This
@@ -89,7 +91,7 @@ pub struct Motion {
 }
 
 impl Motion {
-    fn new(trace: Option<DutyTrace>, feedback: motor_readback::Feedback, wall: Wall) -> Self {
+    fn new(trace: Option<DutyTrace>, feedback: motors::Feedback, wall: Wall) -> Self {
         Self {
             command: Default::default(),
             body: Default::default(),
@@ -127,7 +129,7 @@ impl Motion {
     pub(crate) fn message(&mut self, kind: u8, payload: &[u8]) -> Vec<u8> {
         let mut bytes = vec![0xd0, 2, 0, self.seq(), kind, payload.len() as u8];
         bytes.extend(payload);
-        motor_readback::encode(&bytes)
+        sweepersim_s50_serial_link::encode(&bytes)
     }
     pub fn acknowledge(&mut self, sequence: u8) -> Vec<u8> {
         self.message(0xd1, &[sequence])

@@ -184,7 +184,7 @@ impl Recorder {
         &mut self,
         ticks: u64,
         duty: [f64; 2],
-        motors: &crate::sensors::motor_readback::Feedback,
+        motors: &crate::sensors::motors::Feedback,
         board: Option<&crate::dock::Board>,
         mcu: &s50_stm32::Mcu,
     ) {

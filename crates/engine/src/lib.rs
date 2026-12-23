@@ -22,6 +22,7 @@ mod physics;
 // The emulated R16 board.
 mod allwinner_r16;
 mod robot;
+mod s50_wiring;
 mod scene;
 mod sensors;
 pub mod session;

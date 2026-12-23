@@ -9,7 +9,7 @@ impl Bench {
     pub(crate) fn connect_power(&mut self) {
         // A standalone bench can run conversions before drive() sets up
         // motion. Present the idle shunts and tach level from power-on.
-        motor_readback::Feedback::for_robot(&self.mcu, self.ticks, self.robot.clone());
+        crate::s50_wiring::motors::connect(&self.mcu, self.ticks, self.robot.clone());
         if let Some(side) = &self.robot.charging {
             let board = self.power.get_or_insert_with(||
                 crate::dock::Board::with_pins(side.power.clone(), side.receivers.pins));

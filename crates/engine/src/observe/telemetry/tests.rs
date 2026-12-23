@@ -94,7 +94,7 @@ fn board_pairs_actual_ticks_with_power_only_when_requested() {
 fn signed_windings_shunts_and_reset_order_are_preserved() {
     let mut mcu = s50_stm32::Mcu::default();
     mcu.init();
-    let mut feedback = crate::sensors::motor_readback::Feedback::new(&mcu, 0);
+    let mut feedback = crate::s50_wiring::motors::connect(&mcu, 0, crate::robot::s50().clone());
     mcu.periph_write(0x4002_1018, 4, 1 << 6);
     mcu.periph_write(0x4001_180c, 4, 4);
     mcu.periph_write(0x4002_101c, 4, 1 << 3);
@@ -103,7 +103,8 @@ fn signed_windings_shunts_and_reset_order_are_preserved() {
     mcu.periph_write(0x4000_0c38, 4, 50);
     mcu.periph_write(0x4000_0c00, 4, 1);
     let duty = [-0.5, 0.25];
-    feedback.sample(&mcu, duty, Some([-0.8, 0.3]));
+    let load = crate::sensors::motors::Load { winding_a: Some([-0.8, 0.3]), ..Default::default() };
+    crate::s50_wiring::motors::sample(&mcu, &mut feedback, duty, load);
     let (tx, rx) = mpsc::sync_channel(1);
     let mut r = Recorder::new(tx, true);
     r.reset(3);
@@ -132,7 +133,7 @@ fn dock_contact_pilot_rated_and_gated_input_are_distinct() {
         [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
     b.advance_motion(true);
     let board = b.power.as_mut().unwrap();
-    let feedback = crate::sensors::motor_readback::Feedback::default();
+    let feedback = crate::sensors::motors::Feedback::default();
     let (tx, _rx) = mpsc::sync_channel(1);
     let mut r = Recorder::new(tx, true);
     let mut at = |ms| {

@@ -4,7 +4,7 @@
 //! registers the firmware would write, and the emulated board's own models
 //! (station, pack, charger, motor feedback, floor receivers) act on them.
 use sweepersim_sil::io::{self, IrEdge, Outputs};
-use crate::{dock, sensors::motor_readback, physics, robot, sensors::board_pins};
+use crate::{dock, s50_wiring, sensors::floor::Floor, sensors::motors, physics, robot, sensors::board_pins};
 use s50_stm32::Mcu;
 use std::{collections::VecDeque, sync::Arc};
 
@@ -32,8 +32,8 @@ fn set(mcu: &Mcu, port: u32, pin: u32, high: bool) {
 pub(crate) struct SilBoard {
     mcu: Mcu,
     power: Option<dock::Board>,
-    feedback: motor_readback::Feedback,
-    floor: motor_readback::Floor,
+    feedback: motors::Feedback,
+    floor: Floor,
     /// Station events the physics has computed ahead.
     queue: VecDeque<physics::Event>,
     wall: Option<u16>,
@@ -65,7 +65,7 @@ impl SilBoard {
             mcu.periph_write(timer + 0x20, 4, if timer == TIM4 { 0x110 } else { 0x10 });
             mcu.periph_write(timer, 4, 1);
         }
-        let feedback = motor_readback::Feedback::for_robot(&mcu, 0, robot.clone());
+        let feedback = s50_wiring::motors::connect(&mcu, 0, robot.clone());
         let power = robot.charging.as_ref().map(|side| {
             let mut board = dock::Board::with_pins(side.power.clone(), side.receivers.pins);
             if let Some(soc) = soc {
@@ -152,7 +152,8 @@ impl SilBoard {
         if let Some(winding) = reply.winding_a {
             self.winding_a = winding;
         }
-        self.feedback.sample_loaded(&self.mcu, duty, reply.winding_a, pack_v, reply.brush_contact);
+        let load = motors::Load { winding_a: reply.winding_a, pack_v, brush_contact: reply.brush_contact };
+        s50_wiring::motors::sample(&self.mcu, &mut self.feedback, duty, load);
         if let Some(board) = &mut self.power {
             board.sample(&self.mcu, now, self.feedback.load_ma);
         }
@@ -190,9 +191,9 @@ impl SilBoard {
                 board.ir.drive(&self.mcu, at);
                 self.note_edges(at);
             }
-            self.feedback.tach(&self.mcu, at);
+            s50_wiring::motors::tach(&self.mcu, &mut self.feedback, at);
         }
-        self.feedback.tach(&self.mcu, now);
+        s50_wiring::motors::tach(&self.mcu, &mut self.feedback, now);
     }
 
     fn note_edges(&mut self, tick: u64) {
@@ -209,7 +210,7 @@ impl SilBoard {
     /// What stands at the pins at `now`; takes the edges since the last one.
     pub(crate) fn sample(&mut self, now: u64, cliff: u8, wall: Option<u16>, wheel_drop: [bool; 2], cap: bool) -> io::Board {
         self.wall = wall.or(self.wall);
-        self.floor.update(&self.mcu, std::array::from_fn(|i| cliff & (1 << i) == 0));
+        s50_wiring::floor::update(&self.mcu, &mut self.floor, std::array::from_fn(|i| cliff & (1 << i) == 0));
         self.switched.wheel_drop = wheel_drop;
         self.switched.cap = cap || self.cap_physical;
         let mut view = self.view(now);

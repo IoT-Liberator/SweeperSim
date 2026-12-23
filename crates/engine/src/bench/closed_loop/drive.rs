@@ -7,14 +7,14 @@ impl Bench {
     pub fn drive(&mut self, v: f32, w: f32) {
         if self.motion.is_none() {
             if self.power.is_none() { self.connect_power(); }
-            encoder::init(&self.mcu);
+            s50_wiring::encoders::init(&self.mcu);
             self.button.restore(&self.mcu);
             if self.physics.is_none() {
                 self.physics = Some(physics::PhysicsHandle::with_robot(self.robot.clone(), self.standalone_bench));
             }
             self.motion = Some(Motion::new(
                 self.trace_duty.then(DutyTrace::default),
-                motor_readback::Feedback::for_robot(&self.mcu, self.ticks, self.robot.clone()),
+                s50_wiring::motors::connect(&self.mcu, self.ticks, self.robot.clone()),
                 Wall::for_robot(&self.robot),
             ));
         }
@@ -140,7 +140,7 @@ impl Bench {
                     if m.levels[wheel] != high {
                         m.levels[wheel] = high;
                         m.pulses[wheel] += u64::from(high);
-                        encoder::set_level(&self.mcu, wheel, high);
+                        s50_wiring::encoders::set_level(&self.mcu, wheel, high);
                         self.events.push([now, 6 + wheel as u64, high.into(), 0]);
                     }
                 }
@@ -189,7 +189,7 @@ impl Bench {
                 .push((now, format!("PD8/10  {} {}", mask & 1, mask >> 1)));
         }
         if m.inputs.cliff() != cliff {
-            m.floor.update(&self.mcu, m.inputs.ground());
+            s50_wiring::floor::update(&self.mcu, &mut m.floor, m.inputs.ground());
             let missing = m.inputs.cliff();
             m.inputs.changes.push((
                 now,
@@ -212,12 +212,12 @@ impl Bench {
         self.deliver(now);
         let ready = self.ready.is_some();
         let Some(m) = &mut self.motion else { return };
-        m.floor.update(&self.mcu, m.inputs.ground());
+        s50_wiring::floor::update(&self.mcu, &mut m.floor, m.inputs.ground());
         // The drive outputs have no write hook: look at them at every stop
         // of the bench, for the mean over the span.
-        let sampled = motor_readback::read_drive(&self.mcu);
+        let sampled = s50_wiring::motors::read_drive(&self.mcu);
         m.mean.sample(now, sampled);
-        m.feedback.tach(&self.mcu, now);
+        s50_wiring::motors::tach(&self.mcu, &mut m.feedback, now);
         let start = *m.started.get_or_insert(now);
         if m.next.is_some_and(|t| t > now) {
             return;
@@ -241,7 +241,7 @@ impl Bench {
                 n if n == 700 * PER_MS => request = Some(m.message(0x82, &[])),
                 n if n >= 1100 * PER_MS && n % (20 * PER_MS) == 0 => {
                     let [v, w] = m.command;
-                    request = Some(motor_readback::command(m.seq(), v, w, self.robot.pitch));
+                    request = Some(speed_command::speed_command(m.seq(), v, w, self.robot.pitch));
                 }
                 n if n % (100 * PER_MS) == 75 * PER_MS => {
                     request = Some(m.message(0xd3, &[0; 4]));
@@ -264,7 +264,7 @@ impl Bench {
         // Preserve a pulse that just ended at a grid boundary. With no
         // applied pulse, PA11 distinguishes open circuit from braking.
         let supply_v = self.robot.model.wheel_motor.map(|motor| {
-            if duty == [0.; 2] && !motor_readback::bridge_enabled(&self.mcu) {
+            if duty == [0.; 2] && !s50_wiring::motors::bridge_enabled(&self.mcu) {
                 0.
             } else {
                 self.power.as_ref().map_or(motor.reference_v, |b| b.battery.terminal_v)
@@ -279,7 +279,8 @@ impl Bench {
             physics::Reply::Step(stimuli) => {
                 m.duty = duty;
                 let pack_v = self.power.as_ref().map(|b| b.battery.terminal_v);
-                m.feedback.sample_loaded(&self.mcu, duty, stimuli.winding_a, pack_v, stimuli.brush_contact);
+                let load = motors::Load { winding_a: stimuli.winding_a, pack_v, brush_contact: stimuli.brush_contact };
+                s50_wiring::motors::sample(&self.mcu, &mut m.feedback, duty, load);
                 if let Some(board) = &mut self.power {
                     // New loads cause immediate sag, without integrating time twice.
                     board.sample(&self.mcu, now, m.feedback.load_ma);

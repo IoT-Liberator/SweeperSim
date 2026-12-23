@@ -56,7 +56,7 @@ fn run(locked: bool, target: f32) {
         }
         let raw = b.mcu.sys().p.gpio.borrow().analog_pin_value(2, 2).unwrap();
         let ma = u32::from(raw) * 1320 / 4096;
-        let duty = crate::sensors::motor_readback::read_drive(&b.mcu);
+        let duty = crate::s50_wiring::motors::read_drive(&b.mcu);
         if ms >= 5000 {
             samples += 1;
             high += u32::from(ma >= 780);

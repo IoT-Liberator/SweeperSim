@@ -1,71 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! S50 M4.0.0 drive boundary. Inputs are ordinary simulated UART2 bytes.
-//! Readback uses peripheral state only. Channels follow TLV7 counter order.
-use s50_stm32::Mcu;
-
-const TIM3: u32 = 0x4000_0400;
-const PE_ODR: u32 = 0x4001_180c;
-
-pub(crate) use sweepersim_s50_serial_link::encode;
-
-/// Chassis PublishSpeed requests forward encoder counts per 20 ms, yaw rate
-/// in rad/s, and the unasserted optional flag. The caller owns sequence 1..=255.
-/// `pitch` is the rim travel per encoder pulse in metres.
-pub fn command(seq: u8, v_mps: f32, omega_rad_s: f32, pitch: f64) -> Vec<u8> {
-    let counts = (f64::from(v_mps) / pitch / 50.0) as f32;
-    let mut payload = [0; 18];
-    payload[..6].copy_from_slice(&[0xd0, 2, 0, seq, 0xc0, 12]);
-    payload[6..10].copy_from_slice(&counts.to_le_bytes());
-    payload[10..14].copy_from_slice(&omega_rad_s.to_le_bytes());
-    encode(&payload)
-}
-
-/// PA11 enables the common motor rail. An unpowered bridge is open.
-pub fn bridge_enabled(mcu: &Mcu) -> bool {
-    mcu.periph_peek(0x4001_080c).unwrap_or_default() & (1 << 11) != 0
-}
-
-/// Signed TIM3 PWM fractions at the two OEM wheel outputs. This is an
-/// electrical command, not actual wheel speed. Interoperability analysis of
-/// M4.0.0: the drive outputs are CCR4/PB1 and CCR3/PB0, and the direction
-/// bits match the encoder interrupts.
-pub fn read_drive(mcu: &Mcu) -> [f64; 2] {
-    let periph_peek = |addr| mcu.periph_peek(addr);
-    let peek = |offset| periph_peek(TIM3 + offset).unwrap_or_default();
-    // Shared power on PA11 is inferred from OEM enable/disable order.
-    if !bridge_enabled(mcu) || peek(0) & 1 == 0 {
-        return [0.0; 2];
-    }
-    let period = f64::from(peek(0x2c)) + 1.0;
-    let enabled = peek(0x20);
-    let direction = periph_peek(PE_ODR).unwrap_or_default();
-    let duty = |offset: u32, shift: u32, forward: bool| {
-        if enabled & (1u32 << shift) == 0u32 {
-            return 0.0;
-        }
-        let fraction = (f64::from(peek(offset)) / period).min(1.0);
-        if forward {
-            fraction
-        } else {
-            -fraction
-        }
-    };
-    [
-        duty(0x40, 12, direction & 0x80 != 0),
-        duty(0x3c, 8, direction & 0x10 == 0),
-    ]
-}
-
-/// The other three outputs use PWM magnitude, including when a brush
-/// reverses. A disabled timer or disconnected channel supplies no power.
-fn pwm(mcu: &Mcu, timer: u32, channel: u32) -> f64 {
-    let peek = |offset| mcu.periph_peek(timer + offset).unwrap_or_default();
-    if peek(0) & 1 == 0 || peek(0x20) & (1 << (4 * (channel - 1))) == 0 {
-        return 0.0;
-    }
-    let period = f64::from(peek(0x2c)) + 1.0;
-    (f64::from(peek(0x30 + 4 * channel)) / period).min(1.0)
-}
+//! The motors as the board senses them: current sense of the wheels, fan and
+//! brushes, the fan's tachometer and the mean drive duty. Currents come out as
+//! 12-bit readings, the unit of the description's curves.
 
 /// One equivalent DC motor at its output shaft. R comes from stall current.
 /// Equal back-EMF and torque constants conserve power. Scale the drag to
@@ -102,9 +38,46 @@ fn rotor_step(
     (amps, (duty * amps).max(0.))
 }
 
-/// Current sources sampled on the physics grid. PC9 is a faster signal,
-/// sampled by the board at every MCU batch, with phase in virtual ticks.
-pub struct Feedback {
+/// What the board drives the motors with.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Drive {
+    /// Signed duty of the left and right wheel bridges.
+    pub wheels: [f64; 2],
+    /// Signed duty of the fan, main brush and side brush.
+    pub cleaning: [f64; 3],
+    /// The fan's supply switch, which also powers its tachometer.
+    pub fan_powered: bool,
+}
+
+/// What the physics says about the load on them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Load {
+    /// Wheel winding currents, A, from a robot with a wheel motor model.
+    pub winding_a: Option<[f64; 2]>,
+    /// Pack voltage; a robot without a pack runs at its reference supply.
+    pub pack_v: Option<f64>,
+    /// How much of the main and side brush touches the floor, 0 to 1.
+    pub brush_contact: [f64; 2],
+}
+
+impl Default for Load {
+    fn default() -> Self {
+        Self { winding_a: None, pack_v: None, brush_contact: [1.; 2] }
+    }
+}
+
+/// What a sample leaves at the board's inputs.
+#[derive(Debug)]
+pub(crate) struct Sampled {
+    /// Left wheel, right wheel, fan, main brush, side brush.
+    pub shunts: [u32; 5],
+    /// The tachometer's new level, when it changed.
+    pub tach: Option<bool>,
+}
+
+/// Current sources sampled on the physics grid. The tachometer is a faster
+/// signal, sampled at every batch of the caller, with its phase in ticks.
+pub(crate) struct Feedback {
     pub(crate) robot: std::sync::Arc<crate::robot::Robot>,
     pub(crate) fan_hz: u32,
     pub(crate) load_ma: f64,
@@ -123,12 +96,12 @@ pub struct Feedback {
 #[cfg(test)]
 impl Default for Feedback {
     fn default() -> Self {
-        Self::blank(crate::robot::s50().clone())
+        Self::new(crate::robot::s50().clone(), 0)
     }
 }
 
 impl Feedback {
-    pub(crate) fn blank(robot: std::sync::Arc<crate::robot::Robot>) -> Self {
+    pub(crate) fn new(robot: std::sync::Arc<crate::robot::Robot>, now: u64) -> Self {
         Self {
             fan_hz: Default::default(),
             load_ma: Default::default(),
@@ -137,43 +110,17 @@ impl Feedback {
             shunts: Default::default(),
             rotor_speed: Default::default(),
             phase: Default::default(),
-            last_tick: Default::default(),
+            last_tick: now,
             high: Default::default(),
             robot,
         }
     }
 
-    /// A reset can fall between physics boundaries. Present the new drive
-    /// levels before the first conversion, even if the span grid survives.
-    #[cfg(test)]
-    pub fn new(mcu: &Mcu, now: u64) -> Self {
-        Self::for_robot(mcu, now, crate::robot::s50().clone())
-    }
-
-    pub fn for_robot(mcu: &Mcu, now: u64, robot: std::sync::Arc<crate::robot::Robot>) -> Self {
-        let mut feedback = Self { last_tick: now, ..Self::blank(robot) };
-        if feedback.robot.motor_feedback.is_some() {
-            mcu.gpio_set_input(2, 9, false);
-            feedback.sample(mcu, read_drive(mcu), None);
-        }
-        feedback
-    }
-
-    pub fn sample(&mut self, mcu: &Mcu, duty: [f64; 2], winding_a: Option<[f64; 2]>) {
-        self.sample_loaded(mcu, duty, winding_a, None, [1.; 2]);
-    }
-
-    pub fn sample_loaded(
-        &mut self, mcu: &Mcu, duty: [f64; 2], winding_a: Option<[f64; 2]>,
-        pack_v: Option<f64>, brush_contact: [f64; 2],
-    ) {
-        let Some(model) = &self.robot.motor_feedback else { return };
-        const TIM4: u32 = 0x4000_0800;
-        const TIM5: u32 = 0x4000_0c00;
-        let brushes = bridge_enabled(mcu);
-        let fan_on = mcu.periph_peek(PE_ODR).unwrap_or_default() & (1 << 2) != 0;
-        let fan = if fan_on { pwm(mcu, TIM5, 2) } else { 0.0 };
-        let brush = |channel| if brushes { pwm(mcu, TIM4, channel) } else { 0.0 };
+    /// None for a robot that senses nothing of its motors.
+    pub(crate) fn sample(&mut self, drive: &Drive, load: &Load) -> Option<Sampled> {
+        let model = self.robot.motor_feedback.as_ref()?;
+        let Drive { wheels: duty, cleaning, fan_powered } = *drive;
+        let Load { winding_a, pack_v, brush_contact } = *load;
         let curve = |d: f64, [idle, full]: [f64; 2]| {
             if d == 0. { 0 } else { (idle + d.abs() * (full - idle)).round() as u32 }
         };
@@ -194,24 +141,16 @@ impl Feedback {
                 code
             };
             self.shunts[i] = level;
-            mcu.gpio_set_analog(2, 1 + i as u32, level);
         }
-        let drives = [fan, brush(2), brush(3)];
-        self.auxiliary = drives;
+        let drives = [if fan_powered { cleaning[0] } else { 0. }, cleaning[1], cleaning[2]];
+        self.auxiliary = drives.map(f64::abs);
         let dynamic = model.cleaning.as_ref().zip(model.current_ma);
-        // Positive is defined by a low direction output. Brush shunts
-        // still read magnitude in both directions.
-        let reverse = |port: u32, pin: u32| mcu.periph_peek(port + 12).unwrap_or_default() & (1 << pin) != 0;
-        let signs = if dynamic.is_some() {
-            [false, reverse(0x4001_0800, 8), reverse(0x4001_1000, 12)]
-        } else { [false; 3] };
-        for (i, (port, pin)) in [(2, 0), (2, 3), (0, 3)].into_iter().enumerate() {
+        for i in 0..3 {
             let level = if let Some((spec, scales)) = dynamic {
                 let per_code = scales[i + 2] / 4096. / 1000.;
-                let signed = if signs[i] { -drives[i] } else { drives[i] };
                 let contact = if i == 0 { 0. } else { brush_contact[i - 1] };
                 let (amps, draw) = rotor_step(&mut self.rotor_speed[i], spec, i,
-                    model.counts[i].map(|n| n * per_code), signed, pack_v.unwrap_or(spec.reference_v), contact);
+                    model.counts[i].map(|n| n * per_code), drives[i], pack_v.unwrap_or(spec.reference_v), contact);
                 self.load_ma += draw * 1000.;
                 (amps.abs() / per_code).round().min(4095.) as u32
             } else {
@@ -222,46 +161,47 @@ impl Feedback {
                 level
             };
             self.shunts[i + 2] = level;
-            mcu.gpio_set_analog(port, pin, level);
         }
         self.fan_hz = match dynamic {
-            Some((spec, _)) if fan_on && pack_v.unwrap_or(spec.reference_v) > 0. => {
+            Some((spec, _)) if fan_powered && pack_v.unwrap_or(spec.reference_v) > 0. => {
                 (self.rotor_speed[0].abs() * spec.pulses_per_turn / std::f64::consts::TAU).round() as u32
             }
             Some(_) => 0,
-            None => (fan * model.fan_tach_hz).round() as u32,
+            None => (self.auxiliary[0] * model.fan_tach_hz).round() as u32,
         };
+        let mut tach = None;
         if self.fan_hz == 0 {
             self.phase = 0;
             if self.high {
-                mcu.gpio_set_input(2, 9, false);
                 self.high = false;
+                tach = Some(false);
             }
         }
+        Some(Sampled { shunts: self.shunts, tach })
     }
 
-    pub fn tach(&mut self, mcu: &Mcu, now: u64) {
+    /// Run the tachometer to `now`: its new level, when it changed.
+    pub(crate) fn tach(&mut self, now: u64) -> Option<bool> {
         const HZ: u64 = crate::tick::PER_SECOND;
         let dt = now - self.last_tick;
         self.last_tick = now;
-        if self.fan_hz == 0 { return; }
+        if self.fan_hz == 0 { return None; }
         self.phase = (self.phase + dt * u64::from(self.fan_hz)) % HZ;
         let high = self.phase >= HZ / 2;
-        if high != self.high {
-            mcu.gpio_set_input(2, 9, high); // TIM8 CH4
+        (high != self.high).then(|| {
             self.high = high;
-        }
+            high
+        })
     }
 }
 
 /// Time-weighted mean of the sampled drive duty over the physics span that
-/// ends at each boundary. The MCU has no write hook on the drive outputs,
-/// so the caller samples [`read_drive`] at every point where the bench
-/// stops (at most 128 ticks apart) and each sample holds until the next:
-/// a change is placed at the sample that first shows it, at most one
-/// batch late. The duty is signed per wheel, and a bridge that is off,
-/// braked or coasting reads as zero, so the mean is the signed mean of
-/// those numbers (see [`read_drive`]).
+/// ends at each boundary. The drive outputs cannot report a change, so the
+/// caller samples them at every point where it stops (at most 128 ticks
+/// apart) and each sample holds until the next: a change is placed at the
+/// sample that first shows it, at most one batch late. The duty is signed per
+/// wheel, and a bridge that is off, braked or coasting reads as zero, so the
+/// mean is the signed mean of those numbers.
 #[derive(Debug, Default)]
 pub struct DutyMean {
     /// Start of the window being accumulated: the last boundary. None until
@@ -343,45 +283,6 @@ impl DutyMean {
         self.acc = [0.0; 2];
         self.changes = 0;
         window
-    }
-}
-
-/// Four optical returns in ADC1 rank order, refreshed on PD15 transitions.
-/// Ambient and reflected levels are synthetic ADC counts for a test surface.
-#[derive(Default)]
-pub struct Floor {
-    last: Option<[bool; 4]>,
-}
-
-impl Floor {
-    /// PD15 is a GPIO strobe normally. The wheel service sequence selects
-    /// remapped TIM4_CH4, active during the PWM1 high half of each period.
-    fn illumination(mcu: &Mcu) -> bool {
-        let config = mcu.periph_peek(0x4001_1404).unwrap_or_default() >> 28;
-        if !(9..=11).contains(&config) {
-            return mcu.periph_peek(0x4001_140c).unwrap_or_default() & (1 << 15) != 0;
-        }
-        let tim4 = |offset| mcu.periph_peek(0x4000_0800u32 + offset).unwrap_or_default();
-        let enable = tim4(0x20) >> 12;
-        let mode = (tim4(0x1c) >> 8) & 0x73;
-        if mcu.tim_chan_pin(4, 3) != 0x3f || tim4(0x00) & 1 == 0 || enable & 1 == 0 || mode != 0x60 {
-            return false;
-        }
-        (tim4(0x24) < tim4(0x40)) ^ (enable & 2 != 0)
-    }
-
-    /// Update once per board batch. A false element represents missing ground.
-    pub fn update(&mut self, mcu: &Mcu, ground: [bool; 4]) {
-        let illuminated = Self::illumination(mcu);
-        let returns = ground.map(|present| present && illuminated);
-        if self.last == Some(returns) {
-            return;
-        }
-        self.last = Some(returns);
-        for ((port, pin), reflected) in [(2, 5), (0, 4), (2, 4), (0, 7)].into_iter().zip(returns) {
-            let code = if reflected { 2300 } else { 300 };
-            mcu.gpio_set_analog(port, pin, code);
-        }
     }
 }
 
