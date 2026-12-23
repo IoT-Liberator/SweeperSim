@@ -27,8 +27,9 @@ pub fn load<V: Vcpu>(
     bootargs: &str,
 ) -> Result<Placed, String> {
     let size = machine.ram().len() as u64;
+    let cpus = machine.cpus() as u32;
     place(machine, RAM_BASE..RAM_BASE + size, image, initrd, |range| {
-        Ok(fdt::build(size, bootargs, range))
+        Ok(fdt::build(size, cpus, bootargs, range))
     })
 }
 
@@ -108,18 +109,18 @@ fn place<V: Vcpu>(
     if let Some(initrd) = initrd {
         machine.load(initrd_at, initrd)?;
     }
-    start(machine, entry, dtb)?;
+    start(&mut machine.cpu, entry, dtb)?;
     Ok(Placed { entry, dtb })
 }
 
 /// The registers of a freshly booted CPU.
-pub fn start<V: Vcpu>(machine: &mut Machine<V>, entry: u64, x0: u64) -> Result<(), String> {
+pub fn start<V: Vcpu>(cpu: &mut V, entry: u64, x0: u64) -> Result<(), String> {
     for n in 1..4 {
-        machine.cpu.set_reg(Reg::X(n), 0)?;
+        cpu.set_reg(Reg::X(n), 0)?;
     }
-    machine.cpu.set_reg(Reg::X(0), x0)?;
-    machine.cpu.set_reg(Reg::Pstate, PSTATE_EL1)?;
-    machine.cpu.set_reg(Reg::Pc, entry)
+    cpu.set_reg(Reg::X(0), x0)?;
+    cpu.set_reg(Reg::Pstate, PSTATE_EL1)?;
+    cpu.set_reg(Reg::Pc, entry)
 }
 
 /// The same for a 32-bit ARM kernel on an AArch32 vCPU (KVM only): R0 = 0,

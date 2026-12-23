@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The virtualised machine with a Rockchip RK3308's peripherals at their real
 //! addresses: DRAM at 0 and the GIC-400 where `rk3308.dtsi` has it, and the
-//! chip's bus masters reaching that RAM. One CPU.
+//! chip's bus masters reaching that RAM.
 
 use crate::machine::{Machine, Map};
 use std::sync::{Arc, Mutex, MutexGuard};

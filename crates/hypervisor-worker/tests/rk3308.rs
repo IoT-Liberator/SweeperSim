@@ -139,7 +139,7 @@ fn a_guest_uses_gpio_pwm_adc_i2c_and_a_uart_at_their_real_addresses() {
         chip.drive(input, Some(false));
     }
     machine.load(ENTRY, image()).unwrap();
-    linux::start(&mut machine, ENTRY, 0).unwrap();
+    linux::start(&mut machine.cpu, ENTRY, 0).unwrap();
 
     // Guest time to reach the next WFI in. It costs no host time once there,
     // and a host that takes the CPU away for a while only uses some of it.

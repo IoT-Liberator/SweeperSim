@@ -182,7 +182,7 @@ mod worker {
         // SAFETY: the shared region outlives the machine, which is dropped
         // before the worker; the host writes RAM only between commands.
         let mut machine = unsafe { Machine::over(Native::new()?, host, len)? };
-        linux::start(&mut machine, u64::from(init.pc), u64::from(init.r2))?;
+        linux::start(&mut machine.cpu, u64::from(init.pc), u64::from(init.r2))?;
         Ok(Guest {
             machine,
             waiting: VecDeque::new(),

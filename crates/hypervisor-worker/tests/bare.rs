@@ -59,7 +59,7 @@ fn boot(mode: u64, count: u64) -> (Machine<Native>, Arc<Seen>) {
     let seen = Arc::new(Seen::default());
     machine.attach(Box::new(TestDevice(seen.clone())));
     machine.load(RAM_BASE, image()).unwrap();
-    linux::start(&mut machine, RAM_BASE, mode).unwrap();
+    linux::start(&mut machine.cpu, RAM_BASE, mode).unwrap();
     machine.cpu.set_reg_x1(count);
     (machine, seen)
 }

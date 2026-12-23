@@ -25,17 +25,29 @@ No simulator session uses `sweepersim-hypervisor-worker`.
   hardware vCPU; HVF and KVM implement it. `select` chooses between emulation
   and virtualisation and says why something is impossible.
 - `crates/hypervisor-worker` (Apache-2.0): a separate program with no Unicorn and no
-  GPL code. One vCPU, RAM at `0x4000_0000`, a GICv2 at `0x0800_0000` (the
-  model of `sweepersim-chip-allwinner-r16`), a PL011 at `0x0900_0000` (SPI 1), the virtual timer, the
-  PSCI calls a single-CPU Linux makes, and a device tree it builds itself.
+  GPL code. RAM at `0x4000_0000`, a GICv2 at `0x0800_0000` (the model of
+  `sweepersim-chip-allwinner-r16`), a PL011 at `0x0900_0000` (SPI 1), the virtual
+  timer, the PSCI calls Linux makes to start its CPUs and to end, and a device
+  tree it builds itself.
+
+## CPUs
+
+A machine has one CPU unless `Machine::set_cpus` gives it up to eight, on
+Hypervisor.framework only. Each runs on a host thread of its own and is started
+by the guest through PSCI `CPU_ON`; what they ask of the devices is served one
+access at a time. CPUs cannot be turned off again.
 
 ## Time
 
-Guest time is the virtual counter. It advances only while the guest is being
-run: it stands while the simulator is paused and while the host serves a device
+Guest time is the virtual counter. With one CPU it advances only while the
+guest is being run: it stands while the simulator is paused and while the host serves a device
 access. When the guest waits in WFI (on HVF) the counter jumps to the next
 timer event, so idle time costs nothing. Reads of the physical counter are
 trapped by the framework and answered with the virtual one.
+
+With several CPUs the counter is the host's clock while the machine runs, the
+host's time serving devices included, and stands between runs. It jumps ahead
+only when every started CPU waits.
 
 A deadline in busy code is enforced by a second thread. The stop comes late by
 the host's wake-up latency: microseconds usually, much more on a loaded host.
@@ -137,7 +149,7 @@ cargo --config "target.aarch64-apple-darwin.runner=['$PWD/crates/hypervisor-work
 
 ## Limits
 
-One vCPU. The plain machine has no disk, network, GPIO or other SoC peripherals: a
+The plain machine has no disk, network, GPIO or other SoC peripherals: a
 real SoC needs its own device models, as the RK3308 machine has. Device accesses must be single loads
 and stores, as Linux's accessors are. System registers the framework traps
 read as zero. No debugger, snapshot or register trace.

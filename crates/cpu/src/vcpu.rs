@@ -4,6 +4,7 @@
 //! The guest's counter is the only clock. It advances while the guest is
 //! inside [`Vcpu::run`] and stands still otherwise.
 
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 /// Registers a loader and a machine need. `X(n)` is Xn on AArch64 and Rn
@@ -50,6 +51,9 @@ pub trait Kick: Send + Sync {
     fn kick(&self);
 }
 
+/// Makes a [`Vcpu`] on the thread that calls it.
+pub type Sibling<V> = Box<dyn FnOnce() -> Result<V, String> + Send>;
+
 pub trait Vcpu {
     /// Give the guest `len` bytes of host memory at guest physical `guest`.
     ///
@@ -77,4 +81,15 @@ pub trait Vcpu {
     fn complete_read(&mut self, value: u64) -> Result<(), String>;
 
     fn kicker(&self) -> Arc<dyn Kick>;
+
+    /// CPU `index` of this VM, for a thread of its own. From now on both take
+    /// their counter from `offset`, the host's counter less the guest's: one
+    /// counter, which runs whatever the CPUs do and which [`Vcpu::set_counter`]
+    /// moves for all. The new CPU must be dropped before this one.
+    fn sibling(&mut self, _index: u32, _offset: Arc<AtomicU64>) -> Result<Sibling<Self>, String>
+    where
+        Self: Sized,
+    {
+        Err("this hypervisor backend runs one CPU".into())
+    }
 }
