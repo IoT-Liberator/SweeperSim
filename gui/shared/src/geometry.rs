@@ -2,6 +2,7 @@
 //! What a drawing of a robot takes from its description, as the engine's
 //! catalog gives it: metres and radians, +X forward, +Y left, origin at the
 //! centre of the shell at floor level.
+use crate::strings as s;
 use crate::Result;
 use serde::Deserialize;
 use std::f64::consts::FRAC_PI_4;
@@ -112,7 +113,7 @@ impl Geometry {
                     Part::Cliff(floors - 1)
                 }
                 RangerKind::Wall => {
-                    name = "Wall follow".into();
+                    name = s::sensor_wall_follow();
                     Part::Wall
                 }
                 RangerKind::Proximity => Part::Proximity,
@@ -126,18 +127,22 @@ impl Geometry {
             .max_by(|a, b| a[1].total_cmp(&b[1]))
         {
             add(
-                format!("Dock IR ×{}", self.dock_receivers.len()),
+                s::sensor_dock_ir(self.dock_receivers.len() as u64),
                 Part::Dock,
                 [r[0], r[1]],
             );
         }
         let shell = self.radius * FRAC_PI_4.cos();
-        add("Bumper".into(), Part::Bumper, [shell, shell]);
+        add(s::sensor_bumper(), Part::Bumper, [shell, shell]);
         if let Some(imu) = self.imu {
             add("IMU".into(), Part::Imu, [imu[0], imu[1]]);
         }
         for (i, wheel) in self.wheels.iter().enumerate() {
-            let name = if i == 0 { "Left wheel" } else { "Right wheel" };
+            let name = if i == 0 {
+                &s::sensor_left_wheel()
+            } else {
+                &s::sensor_right_wheel()
+            };
             add(
                 name.into(),
                 Part::Wheel(i),
@@ -146,7 +151,7 @@ impl Geometry {
         }
         if let Some(lidar) = &self.lidar {
             add(
-                "LiDAR".into(),
+                s::sensor_lidar(),
                 Part::Lidar,
                 [lidar.position[0], lidar.position[1]],
             );
@@ -191,7 +196,10 @@ mod tests {
             .iter()
             .find(|c| c.at == (0.03918, -0.16021))
             .unwrap();
-        assert_eq!((wall.part, wall.name.as_str()), (Part::Wall, "Wall follow"));
+        assert_eq!(
+            (wall.part, wall.name.as_str()),
+            (Part::Wall, s::sensor_wall_follow().as_str())
+        );
     }
     #[test]
     fn drawn_sensors_are_where_the_sdf_puts_them() {

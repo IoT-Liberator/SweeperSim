@@ -72,7 +72,7 @@ fn slots_come_from_the_catalog() {
             ),
             (
                 "Processor brain · XY1".to_owned(),
-                "Native navigation library".to_owned(),
+                "Native library".to_owned(),
                 vec![File::NavigationLibrary]
             ),
         ]
@@ -134,7 +134,10 @@ fn an_empty_needed_file_is_named_and_starts_nothing() {
     assert_eq!(says(&s50, &[File::McuImage]), "Choose an MCU flash image.");
     without(&s50, &[File::Kernel]).unwrap();
     choose(&mut s50, 1, 2);
-    assert_eq!(says(&s50, &[File::LinuxImage]), "Choose a flash image.");
+    assert_eq!(
+        says(&s50, &[File::LinuxImage]),
+        "Choose a Linux flash image."
+    );
 }
 
 #[test]

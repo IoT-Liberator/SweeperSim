@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Typed bench events to sweepersim-engine's view-bench.h. The handle owns the sweep,
 //! preview state and last paired drive tick for one session.
+use crate::strings as s;
 use crate::{assets, stream::Beam, Live, Ray, Result};
 use serde_json::Value;
 use std::{
@@ -71,7 +72,7 @@ impl Bench {
     pub fn new() -> Result<Self> {
         NonNull::new(unsafe { sweepersim_native_view_bench_create_v1() })
             .map(Self)
-            .ok_or_else(|| "Cannot create bench view".into())
+            .ok_or_else(|| s::fault_cannot_create_bench_view())
     }
 
     pub fn update(
@@ -107,7 +108,10 @@ impl Bench {
                     })
                 })
                 .collect();
-            let count = input.len().try_into().map_err(|_| "Too many bench rays")?;
+            let count = input
+                .len()
+                .try_into()
+                .map_err(|_| s::fault_too_many_bench_rays())?;
             let size = size_of::<Scan>() as u32;
             let mut out = Scan {
                 size,
@@ -129,7 +133,7 @@ impl Bench {
                 || out.size != size
                 || (out.count != 0 && out.beams.is_null())
             {
-                return Err("Bench scan ABI mismatch".into());
+                return Err(s::fault_bench_scan_abi_mismatch());
             }
             if out.flags & 1 != 0 {
                 trail.clear();
@@ -207,7 +211,7 @@ impl Bench {
                 live.velocity = out.speed;
                 Ok(())
             }
-            _ => Err("Bench drive ABI mismatch".into()),
+            _ => Err(s::fault_bench_drive_abi_mismatch()),
         }
     }
 

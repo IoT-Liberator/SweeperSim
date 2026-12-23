@@ -27,21 +27,31 @@ use std::{
 };
 use view::View;
 pub const HZ: f64 = 72_000_000.;
-pub const CHANNELS: [&str; 13] = [
-    "",
-    "USART1 TX",
-    "USART2 TX",
-    "USART2 RX",
-    "SPI2 MOSI / MISO",
-    "IMU · DRDY",
-    "PE9 · Left",
-    "PE11 · Right",
-    "Keys A·B·C",
-    "Bumper",
-    "UART0 TX",
-    "UART0 RX",
-    "LiDAR UART",
-];
+pub const CHANNEL_COUNT: usize = 13;
+/// The name of an analyzer channel; 0 is none.
+pub fn channel_name(channel: usize) -> String {
+    match channel {
+        1 => "USART1 TX".into(),
+        2 => "USART2 TX".into(),
+        3 => "USART2 RX".into(),
+        4 => "SPI2 MOSI / MISO".into(),
+        5 => s::analyzer_channel_drdy(),
+        6 => s::analyzer_channel_encoder_left(),
+        7 => s::analyzer_channel_encoder_right(),
+        8 => s::analyzer_channel_buttons(),
+        9 => s::analyzer_channel_bumper(),
+        10 => "UART0 TX".into(),
+        11 => "UART0 RX".into(),
+        12 => s::analyzer_channel_scanner(),
+        _ => String::new(),
+    }
+}
+/// The texts of `gui/strings`.
+#[allow(dead_code, clippy::all)]
+pub mod strings {
+    include!(concat!(env!("OUT_DIR"), "/strings.rs"));
+}
+use strings as s;
 pub type Result<T> = std::result::Result<T, String>;
 pub fn root() -> PathBuf {
     let dir = std::env::current_exe().unwrap();
@@ -116,11 +126,14 @@ pub struct Settings {
     /// What `--robot` takes; empty means the default robot.
     pub robot: String,
 }
-/// The houses that ship with the simulator.
-pub fn houses() -> [(&'static str, PathBuf); 2] {
+/// The scenes that ship with the simulator.
+pub fn scenes() -> [(String, PathBuf); 2] {
     [
-        ("Default House", root().join("scenes/default/house.json")),
-        ("Small room (example)", example()),
+        (
+            s::settings_scene_default(),
+            root().join("scenes/default/house.json"),
+        ),
+        (s::settings_scene_room(), example()),
     ]
 }
 impl Settings {
@@ -185,7 +198,7 @@ impl Settings {
         };
         let kernel = self.kernel.as_os_str().is_empty() || self.kernel.is_file();
         if !self.scene.is_file() || !linux || !mcu || !kernel {
-            return Err("Select the scene and the processor files".into());
+            return Err(s::error_no_files());
         }
         Ok(())
     }
@@ -196,7 +209,7 @@ impl Settings {
     }
     pub fn save(&self, path: &Path) -> Result<()> {
         self.validate_board()?;
-        fs::create_dir_all(path.parent().ok_or("Missing profile folder")?).map_err(err)?;
+        fs::create_dir_all(path.parent().ok_or(s::fault_missing_profile_folder())?).map_err(err)?;
         use std::io::Write;
         let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
         let mut opts = fs::OpenOptions::new();
@@ -217,7 +230,7 @@ pub(crate) fn err(e: impl ToString) -> String {
     e.to_string()
 }
 fn cpath(p: &Path) -> Result<CString> {
-    CString::new(p.to_str().ok_or("Path is not UTF-8")?).map_err(err)
+    CString::new(p.to_str().ok_or(s::fault_path_is_not_utf_8())?).map_err(err)
 }
 #[derive(serde::Deserialize)]
 pub struct Plan {
@@ -245,7 +258,7 @@ impl Plan {
             || plan.grid.is_empty()
             || plan.cell <= 0.
         {
-            return Err("Invalid scene".into());
+            return Err(s::fault_invalid_scene());
         }
         Ok(plan)
     }
@@ -363,7 +376,7 @@ fn select_board_files(ctx: usize, config: &Settings) -> Result<()> {
         status |= unsafe { ffi::board_flash(ctx, cpath(&config.linux_image)?.as_ptr()) };
     }
     if status != 0 {
-        return Err("Runtime rejected the processor files".into());
+        return Err(s::error_processor_files_rejected());
     }
     Ok(())
 }
@@ -422,21 +435,21 @@ impl Session {
         let shims = cpath(&dir)?;
         let ctx = unsafe { ffi::create() };
         if ctx == 0 {
-            return Err("Cannot allocate session".into());
+            return Err(s::fault_cannot_allocate_session());
         }
         let guard = Context(ctx);
         if board || bench {
             if unsafe { ffi::board_robot(ctx, robot.as_ptr()) } != 0 {
-                return Err("Runtime rejected the board robot profile".into());
+                return Err(s::error_board_robot_rejected());
             }
         } else if unsafe { ffi::sil_robot(ctx, robot.as_ptr()) } != 0 {
-            return Err("Runtime rejected the native robot profile".into());
+            return Err(s::error_native_robot_rejected());
         }
         if board {
             select_board_files(ctx, &config)?;
         }
         if board && config.map_saving && unsafe { ffi::board_map_saving(ctx, 1) } != 0 {
-            return Err("Runtime rejected the Map saving setting".into());
+            return Err(s::error_map_saving_rejected());
         }
         let capture = RunCapture::attach(&guard, &config)?;
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
@@ -547,7 +560,7 @@ impl Session {
         let code = unsafe { ffi::send(self.ctx, cmd.as_ptr(), cmd.len()) };
         if code != 0 {
             if code != 3 {
-                self.error = format!("Engine rejected command ({code})");
+                self.error = s::error_command_rejected(&code.to_string());
             }
             return false;
         }
@@ -658,7 +671,7 @@ impl Session {
             self.status = Some(code);
             self.drain();
             if code != 0 && self.error.is_empty() {
-                self.error = format!("Engine stopped with status {code}");
+                self.error = s::error_engine_stopped(&code.to_string());
             }
         }
     }
@@ -758,15 +771,19 @@ impl Session {
                         .fields()
                         .map(|(key, value)| (key.into(), value.into())),
                 );
-                self.core.remove("Run speed");
-                self.core.remove("Clock gap");
+                self.core.remove("run_speed");
+                self.core.remove("clock_gap");
                 if let Some(speed) = packet.speed() {
-                    self.core.insert("Run speed".into(), format!("{speed:.2}×"));
+                    self.core.insert("run_speed".into(), format!("{speed:.2}×"));
                 }
                 if let Some((gap, lagging)) = packet.sync() {
-                    let state = if lagging { "lagging" } else { "in sync" };
+                    let state = if lagging {
+                        &s::status_sync_lagging()
+                    } else {
+                        &s::status_sync_in_sync()
+                    };
                     self.core
-                        .insert("Clock gap".into(), format!("{gap:.3} ms · {state}"));
+                        .insert("clock_gap".into(), format!("{gap:.3} ms · {state}"));
                 }
             }
             7 | 8 => {
@@ -776,7 +793,7 @@ impl Session {
             }
             12 => {
                 if let Some(pct) = packet.led() {
-                    self.core.insert("LED PWM".into(), format!("{pct:.1} %"));
+                    self.core.insert("led_pwm".into(), format!("{pct:.1} %"));
                 }
             }
             13 if self.config.board() && packet.brush() != 0 => {
@@ -834,7 +851,7 @@ impl RunCapture {
         let ptr = worker.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
         let rc = unsafe { ffi::run_options(context.0, u32::from(power), ptr) };
         if rc != 0 {
-            return Err(format!("Runtime rejected session options ({rc})"));
+            return Err(s::error_options_rejected(&rc.to_string()));
         }
         let path = config.record.clone();
         if !path.as_os_str().is_empty() {
@@ -854,7 +871,7 @@ impl RunCapture {
                 unsafe { ffi::record_handle(context.0, file.as_raw_handle() as usize) }
             };
             if rc != 0 {
-                return Err("Cannot attach new recording".into());
+                return Err(s::error_cannot_attach_recording());
             }
         }
         Ok(Self { path, power })

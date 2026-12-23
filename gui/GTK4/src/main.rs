@@ -18,9 +18,11 @@ use std::{
     rc::Rc,
     time::Instant,
 };
+use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
+    channel_name,
     model::{self, MAX_ID, ROBOTS},
-    Session, Settings, CHANNELS, HZ,
+    Session, Settings, CHANNEL_COUNT, HZ,
 };
 
 type Shared = Rc<RefCell<State>>;
@@ -97,9 +99,7 @@ impl State {
             Ok(e) => {
                 match model::house(&e.config.scene, &e.plan) {
                     Ok(mesh) => self.geometry = mesh,
-                    Err(_) => {
-                        self.problem = "Display mesh unavailable. Showing occupancy grid.".into()
-                    }
+                    Err(_) => self.problem = s::error_mesh_unavailable(),
                 }
                 self.run = Some(e);
             }

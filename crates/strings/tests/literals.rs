@@ -15,9 +15,23 @@ const LOGS: [&str; 11] = [
     "print(", "println!", "eprint", "panic!", "fatalError(", "precondition", "assert", ".expect(", "NSLog(",
     "R16_NATIVE_ERROR", "\\(error) ",
 ];
-/// Files that paint a robot's and its dock's printed labels on the 3D model.
-const ARTWORK: [&str; 5] =
-    ["MJSTG1Model.swift", "S50Dock.swift", "S50Housing.swift", "S50Underside.swift", "S6PureModel.swift"];
+/// Files without UI text: the printed labels of the 3D models, and the programs
+/// that test the GTK app and check scene files from a terminal.
+const NOT_UI: [&str; 7] = [
+    "MJSTG1Model.swift", "S50Dock.swift", "S50Housing.swift", "S50Underside.swift", "S6PureModel.swift",
+    "probe.rs", "scene_check.rs",
+];
+/// The names XAML gives its elements, which the code finds them by.
+fn element_names() -> BTreeSet<String> {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gui/WinUI3/src");
+    ["shell.xaml", "inspector.xaml", "scope.xaml"]
+        .iter()
+        .flat_map(|file| {
+            let markup = std::fs::read_to_string(source.join(file)).unwrap();
+            markup.split("x:Name=\"").skip(1).map(|name| name.split('"').next().unwrap().to_string()).collect::<Vec<_>>()
+        })
+        .collect()
+}
 
 fn reads_as_text(literal: &str) -> bool {
     let words: Vec<&str> = literal.split(' ').filter(|w| !w.is_empty()).collect();
@@ -32,7 +46,8 @@ fn reads_as_text(literal: &str) -> bool {
     });
     // Identifiers, paths and keys have no spaces but dots, underscores or slashes.
     let name = words.len() == 1 && literal.contains(['.', '_', '/']);
-    !name && (sentence || titled)
+    let shader = literal.contains("void main") || literal.starts_with("#version");
+    !name && !shader && (sentence || titled)
 }
 
 fn files(path: &Path, extensions: &[&str], out: &mut Vec<std::path::PathBuf>) {
@@ -47,7 +62,7 @@ fn files(path: &Path, extensions: &[&str], out: &mut Vec<std::path::PathBuf>) {
             if !["Tests", "tests", "target", "Assets.xcassets"].contains(&name.as_str()) {
                 files(&path, extensions, out);
             }
-        } else if name != "tests.rs" && !ARTWORK.contains(&name.as_str()) && extensions.iter().any(|e| name.ends_with(e)) {
+        } else if name != "tests.rs" && !NOT_UI.contains(&name.as_str()) && extensions.iter().any(|e| name.ends_with(e)) {
             out.push(path);
         }
     }
@@ -57,6 +72,7 @@ fn check(paths: &[&str], extensions: &[&str]) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let allowed: BTreeSet<&str> = include_str!("allowed.txt").lines().filter(|l| !l.starts_with('#')).collect();
     let mut found = Vec::new();
+    let ids = element_names();
     let mut sources = Vec::new();
     for path in paths {
         files(&root.join(path), extensions, &mut sources);
@@ -69,7 +85,11 @@ fn check(paths: &[&str], extensions: &[&str]) {
         let literals = if name.ends_with(".xaml") { lexer::markup(&source) } else { lexer::code(&source, name.ends_with(".swift")) };
         for literal in literals {
             let line = lines[literal.line - 1];
-            if allowed.contains(literal.text.as_str()) || LOGS.iter().any(|l| line.contains(l)) {
+            // An entry of allowed.txt holds everywhere, or in one file: `file|literal`.
+            let file_name = file.file_name().unwrap().to_string_lossy();
+            let id = name.starts_with("gui/WinUI3") && !literal.markup && ids.contains(&literal.text);
+            let scoped = format!("{file_name}|{}", literal.text);
+            if id || allowed.contains(literal.text.as_str()) || allowed.contains(scoped.as_str()) || LOGS.iter().any(|l| line.contains(l)) {
                 continue;
             }
             let shown = SHOWN.iter().any(|call| literal.before.trim_end().ends_with(call))

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use crate::strings as s;
 use crate::{ffi::*, HZ};
 use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom};
@@ -61,7 +62,7 @@ impl View {
         match unsafe { view_clean_command(self.ptr, command) } {
             0 => Ok(false),
             1 => Ok(true),
-            _ => Err("Invalid cleaning command".into()),
+            _ => Err(s::fault_invalid_cleaning_command()),
         }
     }
     pub fn cursor(&self, tick: u64) -> Physics {
@@ -270,11 +271,11 @@ impl View {
             let before = self.offset;
             self.read_power(path)?;
             if self.offset == before {
-                return Err(std::io::Error::other("Incomplete power stream"));
+                return Err(std::io::Error::other(s::fault_incomplete_power_stream()));
             }
         }
         if self.electrical.available & 15 != 15 {
-            return Err(std::io::Error::other("Missing electrical channels"));
+            return Err(std::io::Error::other(s::fault_missing_electrical_channels()));
         }
         Ok(())
     }
@@ -288,7 +289,7 @@ impl View {
         let n = file.read(&mut chunk)?;
         if n > 0 {
             if unsafe { view_telemetry(self.ptr, chunk.as_ptr(), n as u32) } != 0 {
-                return Err(std::io::Error::other("Invalid TLM2 stream"));
+                return Err(std::io::Error::other(s::fault_invalid_tlm2_stream()));
             }
             self.offset += n as u64;
             unsafe {

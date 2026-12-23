@@ -17,6 +17,9 @@ crc32fast = "1"
 libloading = "0.8"
 sweepersim-robots = { path = "../../crates/robots" }
 
+[build-dependencies]
+sweepersim-strings = { path = "../../crates/strings" }
+
 [[bin]]
 name = "scene-check"
 path = "src/scene_check.rs"

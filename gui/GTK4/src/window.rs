@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The main window: its pages and what the timer refreshes in them.
 use super::*;
+use sweepersim_gui_shared::strings as s;
 
 pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Option<String>) {
     let state = Rc::new(RefCell::new(State::new(opts, iso)));
@@ -178,8 +179,8 @@ impl Ui {
         let (seek, review) = (&self.mech.seek, &self.analyzer.review);
         let pages = &self.shell.pages;
         house.set_visible(!state.borrow().geometry.is_empty());
-        models.set_label("Follow simulation  ▾");
-        subjects.set_label("Robot + dock  ▾");
+        models.set_label(&format!("{}  ▾", s::mech_follow()));
+        subjects.set_label(&format!("{}  ▾", s::mech_robot_and_dock()));
         seek.set_value(1.);
         review.set_value(1.);
         if state.borrow().settings.bench() {
@@ -306,8 +307,10 @@ impl Ui {
             });
             status.set_label(&e.status_line());
             clock.set_label(&format!(
-                "Modelled time  ·  72 MHz     Rapier  ·  {}",
-                e.plan.name.as_deref().unwrap_or("Scene")
+                "{}     {}  ·  {}",
+                s::status_modelled_time("72"),
+                s::status_sync_rapier(),
+                e.plan.name.as_deref().unwrap_or(&s::menu_scene())
             ));
             sync.set_label(&e.sync_line());
             percent.set_label(&format!("{:.0}%", s.floor.zoom * 100.));
@@ -343,7 +346,17 @@ impl Ui {
             let preview = model::Preview::active(s.camera, e);
             rollers.set_visible(preview && s.camera.subject != 2);
             plate.set_sensitive(s.drawn == 1 && s.camera.subject != 2);
-            caption.set_label(&format!("{}   ·   {:.0}%   ·   Drag to orbit, scroll to zoom   ·   Brushes estimated from wheel drive",if preview{"Model preview"}else{phase},s.camera.zoom*100.));
+            caption.set_label(&format!(
+                "{}   ·   {}   ·   {}   ·   {}",
+                if preview {
+                    s::mech_preview()
+                } else {
+                    phase.clone()
+                },
+                s::view_zoom_value((s.camera.zoom * 100.).round() as u64),
+                s::view_hint(),
+                s::mech_estimated_motion()
+            ));
             linux_lines.set_label(&e.console_count(true));
             stm_lines.set_label(&e.console_count(false));
             cursor.set_label(&e.cursor_time(s.review));
@@ -421,18 +434,18 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
     let mobile = adw::ViewSwitcherBar::builder().stack(&pages).build();
     header.set_title_widget(Some(&switcher));
     let play = action(state, "▶", State::play);
-    let step = action(state, "Step", State::advance);
-    let stop = action(state, "Stop", State::stop);
+    let step = action(state, &s::cmd_step(), State::advance);
+    let stop = action(state, &s::cmd_stop(), State::stop);
     let reset = action(state, "↻", |s| s.restart(s.settings.clone()));
     play.set_icon_name("media-playback-start-symbolic");
     step.set_icon_name("media-skip-forward-symbolic");
     reset.set_icon_name("view-refresh-symbolic");
     for (b, title) in [
-        (&play, "Run or pause · Space"),
-        (&step, "Step · F8"),
-        (&reset, "Restart · Ctrl+R"),
+        (&play, s::cmd_run_pause_tip(&s::shortcut_space())),
+        (&step, s::cmd_tip(&s::cmd_step(), "F8")),
+        (&reset, s::cmd_tip(&s::cmd_reset(), "Ctrl+R")),
     ] {
-        b.set_tooltip_text(Some(title));
+        b.set_tooltip_text(Some(&title));
         header.pack_start(b);
     }
     let speed = combo(state, &["¼×", "½×", "1×", "2×", "4×"], 2, |s, i| {
@@ -464,7 +477,7 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
     let foot = bx(H, 10);
     pad(&foot, 8);
     foot.append(&status);
-    let clock = label("Modelled time  ·  72 MHz", "caption");
+    let clock = label(&s::status_modelled_time("72"), "caption");
     foot.append(&clock);
     sync.add_css_class("tile");
     root.add_bottom_bar(&foot);
@@ -518,13 +531,10 @@ fn scene_view(
     areas: &mut Vec<gtk::DrawingArea>,
     iso: bool,
 ) -> SceneView {
-    let page = page(pages, "sim", "Simulation");
-    let canvas = area(
-        state,
-        areas,
-        "Scene · drag to pan, scroll to zoom",
-        |s, e, c, w, h| draw::scene(c, e, s.floor, w, h, !s.geometry.is_empty()),
-    );
+    let page = page(pages, "sim", &s::screen_simulation());
+    let canvas = area(state, areas, &s::scene_hint(), |s, e, c, w, h| {
+        draw::scene(c, e, s.floor, w, h, !s.geometry.is_empty())
+    });
     gestures(state, &canvas, false);
     let house = gl_area(state, true);
     house.set_can_target(false);
@@ -544,24 +554,27 @@ fn scene_view(
     scene_tools.set_margin_top(13);
     scene_tools.set_margin_end(13);
     let layers = gtk::MenuButton::builder()
-        .label("Layers")
-        .tooltip_text("Choose map layers")
+        .label(&s::layer_group())
+        .tooltip_text(&s::layer_choose())
         .build();
     let popover = gtk::Popover::new();
     let choices = bx(V, 4);
-    choices.append(&check_button(state, "Robot trail", true, |s, v| {
-        s.floor.trail = v
-    }));
-    choices.append(&check_button(state, "LiDAR rays", true, |s, v| {
+    choices.append(&check_button(
+        state,
+        &s::layer_trail_long(),
+        true,
+        |s, v| s.floor.trail = v,
+    ));
+    choices.append(&check_button(state, &s::layer_lidar(), true, |s, v| {
         s.floor.rays = v
     }));
-    choices.append(&check_button(state, "Contacts", true, |s, v| {
+    choices.append(&check_button(state, &s::layer_contacts(), true, |s, v| {
         s.floor.contacts = v
     }));
-    choices.append(&check_button(state, "Zones", true, |s, v| {
+    choices.append(&check_button(state, &s::layer_zones(), true, |s, v| {
         s.floor.segments = v
     }));
-    choices.append(&check_button(state, "Brush coverage", false, |s, v| {
+    choices.append(&check_button(state, &s::layer_brush(), false, |s, v| {
         s.floor.coverage = v
     }));
     popover.set_child(Some(&choices));
@@ -569,8 +582,8 @@ fn scene_view(
     scene_tools.append(&layers);
     let angles = bx(H, 0);
     angles.add_css_class("card");
-    let iso_btn = toggle(state, "Isometric", iso, |s, v| s.floor.iso = v);
-    let top = gtk::ToggleButton::with_label("Top");
+    let iso_btn = toggle(state, &s::view_iso(), iso, |s, v| s.floor.iso = v);
+    let top = gtk::ToggleButton::with_label(&s::view_top());
     top.set_group(Some(&iso_btn));
     top.set_active(!iso);
     for btn in [&iso_btn, &top] {
@@ -589,12 +602,12 @@ fn scene_view(
     let plus = action(state, "+", |s| {
         s.floor.zoom = (s.floor.zoom * 1.25).min(24.)
     });
-    let fit = action(state, "Fit", |s| s.floor.reset());
+    let fit = action(state, &s::view_fit_short(), |s| s.floor.reset());
     fit.set_icon_name("zoom-fit-best-symbolic");
     for (b, t) in [
-        (&minus, "Zoom out"),
-        (&plus, "Zoom in"),
-        (&fit, "Fit scene"),
+        (&minus, &s::view_zoom_out()),
+        (&plus, &s::view_zoom_in()),
+        (&fit, &s::view_fit()),
     ] {
         b.set_tooltip_text(Some(t))
     }
@@ -605,14 +618,14 @@ fn scene_view(
     scene_tools.append(&zoom);
     let options = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
-        .tooltip_text("Scene options and scopes")
+        .tooltip_text(&s::view_options())
         .build();
     let pop = gtk::Popover::new();
     let extra = bx(V, 5);
     pop.set_child(Some(&extra));
     options.set_popover(Some(&pop));
     let secondary = bx(H, 4);
-    secondary.append(&check_button(state, "Follow robot", false, |s, v| {
+    secondary.append(&check_button(state, &s::view_follow(), false, |s, v| {
         s.floor.follow = v
     }));
     secondary.append(&action(state, "↶", |s| {
@@ -651,27 +664,27 @@ fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> RobotCard {
     robot.add_css_class("card");
     let row = bx(H, 5);
     pad(&row, 8);
-    let title = label("Robot", "heading");
+    let title = label(&s::robot_title(), "heading");
     title.set_hexpand(true);
     row.append(&title);
-    row.append(&label("Sensors · SDF", "caption"));
+    row.append(&label(&s::robot_sensors_from(), "caption"));
     robot.append(&row);
     robot.append(&gtk::Separator::new(H));
-    let twin = area(state, areas, "Sensor locations", |_, e, c, w, h| {
+    let twin = area(state, areas, &s::robot_sensor_area(), |_, e, c, w, h| {
         draw::twin(c, e, w, h)
     });
     twin.set_content_height(217);
     robot.append(&twin);
     let keys = bx(H, 3);
     pad(&keys, 4);
-    keys.append(&label("Physical keys", "caption"));
+    keys.append(&label(&s::shortcut_physical_keys(), "caption"));
     let mut key_buttons = vec![];
     for (ch, txt) in [
-        ('A', "A   Start / Clean"),
-        ('B', "B   Dock"),
-        ('C', "C   Spot"),
+        ('A', format!("A   {}", s::keys_start())),
+        ('B', format!("B   {}", s::keys_dock())),
+        ('C', format!("C   {}", s::keys_spot())),
     ] {
-        let b = action(state, txt, move |s| s.key(ch));
+        let b = action(state, &txt, move |s| s.key(ch));
         b.set_tooltip_text(Some(&format!("{txt} · Alt+{ch}")));
         b.remove_css_class("flat");
         b.add_css_class("caption-heading");
@@ -703,10 +716,10 @@ fn telemetry_card(
     telemetry.add_css_class("card");
     let bar = bx(H, 4);
     bar.set_margin_start(10);
-    bar.append(&label("Telemetry", "heading"));
+    bar.append(&label(&s::telemetry_title(), "heading"));
     bar.append(&flex());
     let inspector = controls::inspector_tab(state, win, 1);
-    inspector.set_label("Full inspector  ›");
+    inspector.set_label(&format!("{}  ›", s::inspector_full()));
     inspector.add_css_class("caption-heading");
     inspector.add_css_class("accent");
     bar.append(&inspector);
@@ -719,7 +732,7 @@ fn telemetry_card(
         .build();
     pad(&grid, 6);
     let mut values = Vec::new();
-    for (i, key) in sweepersim_gui_shared::dashboard::TILES
+    for (i, key) in sweepersim_gui_shared::dashboard::tile_titles()
         .into_iter()
         .enumerate()
     {
@@ -732,7 +745,7 @@ fn telemetry_card(
         for l in [&value, &detail] {
             l.set_ellipsize(gtk::pango::EllipsizeMode::End)
         }
-        cell.append(&label(key, "caption"));
+        cell.append(&label(&key, "caption"));
         cell.append(&value);
         cell.append(&detail);
         grid.attach(&cell, i as i32 % 3, i as i32 / 3, 1, 1);
@@ -748,18 +761,18 @@ fn scope_controls(state: &Shared, win: &adw::ApplicationWindow, extra: &gtk::Box
     let mode = combo(
         state,
         &[
-            "Scene and SLAM",
-            "Robot map",
-            "Registered map",
-            "LiDAR reference + SLAM",
+            &s::map_scene_and_slam(),
+            &s::map_title(),
+            &s::map_registered(),
+            &s::map_reference_slam(),
         ],
         0,
         |s, i| s.floor.map = i,
     );
     extra.append(&mode);
     let scopes = bx(H, 6);
-    for (name, laser) in [("Map window", false), ("LiDAR scope", true)] {
-        let b = controls::scope_button(state, win, name, laser);
+    for (name, laser) in [(&s::map_window(), false), (&s::map_scope(), true)] {
+        let b = controls::scope_button(state, win, &name, laser);
         b.set_hexpand(true);
         scopes.append(&b);
     }
@@ -782,7 +795,7 @@ fn focus_page(
     pages: &adw::ViewStack,
     areas: &mut Vec<gtk::DrawingArea>,
 ) -> Focus {
-    let focus = page(pages, "focus", "MCU Focus");
+    let focus = page(pages, "focus", &s::screen_mcu_focus());
     let layout = bx(H, 10);
     let left = bx(V, 9);
     left.set_width_request(275);
@@ -805,7 +818,7 @@ fn focus_page(
         registers_rows.push((row, key, val));
     }
     let more = controls::inspector_tab(state, win, 4);
-    more.set_label("All CPU registers  ›");
+    more.set_label(&format!("{}  ›", s::mcu_all_registers()));
     more.add_css_class("accent");
     more.add_css_class("caption-heading");
     more.set_halign(gtk::Align::Start);
@@ -815,16 +828,16 @@ fn focus_page(
     left.append(&bench);
     let peripherals = bx(V, 3);
     peripherals.add_css_class("card");
-    let cap = label("Peripherals", "heading");
+    let cap = label(&s::mcu_peripherals(), "heading");
     pad(&cap, 8);
     peripherals.append(&cap);
     let list = gtk::ListBox::new();
     list.add_css_class("boxed-list");
     let mut counts = vec![];
-    for name in CHANNELS.iter().skip(1) {
+    for channel in 1..CHANNEL_COUNT {
         let h = bx(H, 5);
         pad(&h, 7);
-        h.append(&label(name, "caption"));
+        h.append(&label(&channel_name(channel), "caption"));
         h.append(&flex());
         let l = label("", "numeric");
         l.add_css_class("caption");
@@ -847,16 +860,19 @@ fn focus_page(
     sc.set_min_content_width(289);
     sc.set_hexpand(false);
     layout.append(&sc);
-    let wire = area(state, areas, "MCU signal paths", |s, e, c, w, h| {
-        draw::wiring(c, e, w, h, s.bus)
-    });
+    let wire = area(
+        state,
+        areas,
+        &s::mcu_node_signal_paths(),
+        |s, e, c, w, h| draw::wiring(c, e, w, h, s.bus),
+    );
     let diagram = bx(V, 0);
     diagram.add_css_class("card");
     let heading = bx(H, 6);
     pad(&heading, 10);
-    heading.append(&label("MCU bench", "heading"));
+    heading.append(&label(&s::bench_title(), "heading"));
     heading.append(&flex());
-    heading.append(&label("Simulation stays in sync", "caption"));
+    heading.append(&label(&s::status_sync_ok(), "caption"));
     diagram.append(&heading);
     diagram.append(&gtk::Separator::new(H));
     diagram.append(&wire);
@@ -871,7 +887,7 @@ fn focus_page(
     recent.add_css_class("caption");
     recent.set_selectable(true);
     recent.set_lines(8);
-    detail.append(&label("Latest transfers", "heading"));
+    detail.append(&label(&s::mcu_latest_title(), "heading"));
     detail.append(&gtk::Separator::new(H));
     detail.append(&recent);
     detail.set_height_request(183);
@@ -881,10 +897,10 @@ fn focus_page(
     context.set_overflow(gtk::Overflow::Hidden);
     let open = bx(H, 6);
     open.set_margin_start(10);
-    open.append(&label("Physical context", "heading"));
+    open.append(&label(&s::mcu_physical_context(), "heading"));
     open.append(&flex());
     let scenes = pages.downgrade();
-    let back = button("Open scene  ›", move || {
+    let back = button(&format!("{}  ›", s::mcu_open_scene()), move || {
         if let Some(sc) = scenes.upgrade() {
             sc.set_visible_child_name("sim")
         }
@@ -893,7 +909,7 @@ fn focus_page(
     back.add_css_class("caption-heading");
     open.append(&back);
     context.append(&open);
-    let mini = area(state, areas, "Room context", |_, e, c, w, h| {
+    let mini = area(state, areas, &s::mcu_room_context(), |_, e, c, w, h| {
         draw::scene(c, e, Floor::default(), w, h, false)
     });
     mini.set_content_height(135);
@@ -929,21 +945,21 @@ fn mechanics_page(
     pages: &adw::ViewStack,
     areas: &mut Vec<gtk::DrawingArea>,
 ) -> Mechanics {
-    let mech = page(pages, "mechanics", "Mechanics");
+    let mech = page(pages, "mechanics", &s::screen_mechanics());
     let stack = gtk::Stack::builder()
         .vexpand(true)
         .hhomogeneous(false)
         .vhomogeneous(false)
         .build();
     let stage = gl_area(state, false);
-    stage.set_tooltip_text(Some("Drag to orbit · scroll to zoom · Home to fit"));
+    stage.set_tooltip_text(Some(&s::view_hint_fit()));
     gestures(state, &stage, true);
     let stage_shell = bx(V, 6);
     stage_shell.append(&stage);
     stack.add_titled(&stage_shell, Some("model"), "3D model");
     let charts = bx(V, 6);
     let chartrow = bx(H, 8);
-    let plots = area(state, areas, "Physics history", |s, e, c, w, h| {
+    let plots = area(state, areas, &s::physics_history(), |s, e, c, w, h| {
         draw::plots(c, e, w, h, s.cursor, s.plot_span)
     });
     plots.add_css_class("card");
@@ -976,12 +992,12 @@ fn mechanics_page(
     });
     ch.append(&seek);
     let sk = seek.clone();
-    ch.append(&button("Live", move || sk.set_value(1.)));
+    ch.append(&button(&s::mech_live(), move || sk.set_value(1.)));
     charts.append(&ch);
-    stack.add_titled(&charts, Some("plots"), "Physics");
+    stack.add_titled(&charts, Some("plots"), &s::screen_physics());
     let tools = bx(H, 8);
     let models = controls::Choice::new(
-        &std::iter::once("Follow simulation")
+        &std::iter::once(s::mech_follow().as_str())
             .chain(ROBOTS.iter().map(|r| r.title))
             .collect::<Vec<_>>(),
         0,
@@ -996,11 +1012,20 @@ fn mechanics_page(
             s.camera.zoom = 1.;
         },
     );
-    let subjects = controls::Choice::new(&["Robot", "Robot + dock", "Dock"], 1, state, |s, i| {
-        s.camera.subject = i;
-        s.camera.plate = false;
-        s.camera.zoom = 1.;
-    });
+    let subjects = controls::Choice::new(
+        &[
+            &s::robot_title(),
+            &s::mech_robot_and_dock(),
+            &s::mech_dock(),
+        ],
+        1,
+        state,
+        |s, i| {
+            s.camera.subject = i;
+            s.camera.plate = false;
+            s.camera.zoom = 1.;
+        },
+    );
     models.link(&subjects);
     subjects.link(&models);
     tools.append(&models.button);
@@ -1014,11 +1039,11 @@ fn mechanics_page(
     subjects.panel.set_margin_start(218);
     mech.append(&under);
     let bar = bx(H, 4);
-    bar.append(&action(state, "Top", |s| s.camera.preset(1)));
-    bar.append(&action(state, "Underside", |s| s.camera.preset(2)));
+    bar.append(&action(state, &s::view_top(), |s| s.camera.preset(1)));
+    bar.append(&action(state, &s::mech_underside(), |s| s.camera.preset(2)));
     let subject = subjects.rows[0].clone();
     let st = state.clone();
-    let plate = button("Label", move || {
+    let plate = button(&s::mech_label(), move || {
         subject.emit_clicked();
         st.borrow_mut().camera.preset(3);
     });
@@ -1026,10 +1051,13 @@ fn mechanics_page(
     bar.append(&controls::inspector_action(state, win));
     bar.append(&flex());
     let rollers = bx(H, 2);
-    rollers.append(&check_button(state, "Main brush", true, |s, b| {
-        s.preview.enabled[0] = b
-    }));
-    rollers.append(&check_button(state, "Side", true, |s, b| {
+    rollers.append(&check_button(
+        state,
+        &s::layer_main_brush(),
+        true,
+        |s, b| s.preview.enabled[0] = b,
+    ));
+    rollers.append(&check_button(state, &s::mech_side(), true, |s, b| {
         s.preview.enabled[1] = b
     }));
     rollers.append(&check_button(state, "0.1×", false, |s, b| {
@@ -1037,7 +1065,7 @@ fn mechanics_page(
     }));
     bar.append(&rollers);
     bar.append(&action(state, "−", |s| s.camera.scale(0.8)));
-    bar.append(&action(state, "Fit", |s| s.camera.preset(0)));
+    bar.append(&action(state, &s::view_fit_short(), |s| s.camera.preset(0)));
     bar.append(&action(state, "+", |s| s.camera.scale(1.25)));
     stage_shell.append(&bar);
     let caption = label("", "caption");
@@ -1066,14 +1094,14 @@ struct Consoles {
 
 /// The two serial consoles.
 fn consoles(state: &Shared) -> Consoles {
-    let (lp, linux, linux_lines) = console("Linux UART0");
-    let (mp, stm, stm_lines) = console("STM32 USART1");
-    let readonly = label("USART1  ·  Read-only", "caption");
+    let (lp, linux, linux_lines) = console(&s::panel_linux_console());
+    let (mp, stm, stm_lines) = console(&s::panel_mcu_console());
+    let readonly = label(&s::panel_readonly("USART1"), "caption");
     readonly.add_css_class("secondary");
     pad(&readonly, 12);
     mp.append(&readonly);
     let uart = gtk::Entry::builder()
-        .placeholder_text("UART0 command")
+        .placeholder_text(&s::console_command())
         .hexpand(true)
         .max_length(1000)
         .build();
@@ -1088,7 +1116,7 @@ fn consoles(state: &Shared) -> Consoles {
     pad(&tx, 4);
     tx.append(&uart);
     let ent = uart.clone();
-    tx.append(&button("Send", move || ent.emit_activate()));
+    tx.append(&button(&s::console_send(), move || ent.emit_activate()));
     lp.append(&tx);
     Consoles {
         lp,
@@ -1120,7 +1148,9 @@ fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Analyzer {
     logic_header.append(&analyzer);
     logic_header.append(&flex());
     logic_header.append(&check_button(state, "MCU", true, |s, b| s.mcu = b));
-    logic_header.append(&check_button(state, "Linux", true, |s, b| s.linux = b));
+    logic_header.append(&check_button(state, &s::term_linux_cpu(), true, |s, b| {
+        s.linux = b
+    }));
     logic_header.append(&combo(
         state,
         &["1 ms", "5 ms", "20 ms", "100 ms", "1 s", "10 s"],
@@ -1129,16 +1159,16 @@ fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Analyzer {
     ));
     logic.append(&horizontal(&logic_header));
 
-    let lines = area(state, areas, "Logic analyzer", |s, e, c, w, h| {
+    let lines = area(state, areas, &s::analyzer_title(), |s, e, c, w, h| {
         draw::logic(c, e, w, h, s.review, s.span, s.mcu, s.linux)
     });
     lines.set_content_height(205);
-    trace.add_titled(&scroll(&lines), Some("logic"), "Logic analyzer");
+    trace.add_titled(&scroll(&lines), Some("logic"), &s::analyzer_title());
     let bytes = gtk::TextView::builder()
         .editable(false)
         .monospace(true)
         .build();
-    trace.add_titled(&scroll(&bytes), Some("bytes"), "Bytes");
+    trace.add_titled(&scroll(&bytes), Some("bytes"), &s::analyzer_bytes());
     logic.append(&trace);
     let trail = bx(H, 2);
 
@@ -1156,7 +1186,7 @@ fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Analyzer {
     cursor.add_css_class("numeric");
     trail.append(&cursor);
     let rv = review.clone();
-    trail.append(&button("Last transfer", move || rv.set_value(1.)));
+    trail.append(&button(&s::analyzer_latest(), move || rv.set_value(1.)));
     logic.append(&trail);
     Analyzer {
         logic,
@@ -1199,8 +1229,15 @@ fn dock() -> Dock {
     dock.append(&wide);
     let narrow = gtk::Stack::builder().vexpand(true).build();
     let slots = [adw::Bin::new(), adw::Bin::new(), adw::Bin::new()];
-    for (i, key) in ["Linux", "STM32", "Analyzer"].iter().enumerate() {
-        narrow.add_titled(&slots[i], Some(key), key);
+    for (i, (id, title)) in [
+        ("linux", s::term_linux_cpu()),
+        ("mcu", s::term_mcu()),
+        ("analyzer", s::panel_analyzer()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        narrow.add_titled(&slots[i], Some(id), &title);
     }
     let tabs = gtk::StackSwitcher::builder()
         .stack(&narrow)

@@ -135,7 +135,7 @@ pub fn plots(c: &Context, s: &Session, w: f64, h: f64, tick: u64, span: u64) {
         let y = (i as f64 + 0.5) * h / 4.;
         line(c, (8., y), (w - 8., y));
         stroke(c, fg(), 1., 0.18);
-        text(c, 12., y - h / 8. + 18., name, fg());
+        text(c, 12., y - h / 8. + 18., &name, fg());
         text(c, w - 80., y - h / 8. + 18., &format!("±{max:.2}"), fg());
         for (j, color) in [BLUE, AMBER].iter().enumerate() {
             for (k, v) in pairs.iter().enumerate() {

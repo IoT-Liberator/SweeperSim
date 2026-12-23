@@ -1,76 +1,295 @@
 // SPDX-License-Identifier: Apache-2.0
+use crate::strings as s;
 use crate::{geometry::Part, Live, Session, HZ};
 /// The value drawn beside one part of the robot.
 pub fn reading(r: Live, part: Part) -> String {
     let Some(s) = r.signals() else {
-        return "No signal".into();
+        return s::sensor_value_no_signal();
     };
     match part {
         Part::Cliff(i @ 0..4) => match s.cliff[i] {
-            0 => "Not fitted".into(),
-            1 => "No signal".into(),
-            3 => "Drop".into(),
+            0 => s::sensor_value_not_modelled(),
+            1 => s::sensor_value_no_signal(),
+            3 => s::sensor_value_drop(),
             _ if s.cliff_adc != 0 => format!("ADC {}", [r.fl, r.fr, r.sl, r.sr][i]),
-            _ => "Floor".into(),
+            _ => s::sensor_value_floor(),
         },
         Part::Dock if s.ir != 0 => {
             let [left, top, right] = s.masks;
             format!("{left:X} · {top:X} · {right:X}")
         }
-        Part::Dock => "No signal".into(),
-        Part::Bumper if s.bumper != [0, 0] => "Contact".into(),
-        Part::Bumper => "Clear".into(),
+        Part::Dock => s::sensor_value_no_signal(),
+        Part::Bumper if s.bumper != [0, 0] => s::sensor_value_contact(),
+        Part::Bumper => s::sensor_value_clear(),
         Part::Imu if s.imu != 0 => format!("{:.2} rad/s", s.gyro[2]),
-        Part::Imu => "No signal".into(),
+        Part::Imu => s::sensor_value_no_signal(),
         Part::Wheel(i) => format!("{:.1} %", 100. * [r.duty_l, r.duty_r][i]),
         Part::Wall => match s.wall {
-            0 => "Not fitted".into(),
+            0 => s::sensor_value_not_modelled(),
             2 => format!("ADC {}", r.wall),
-            _ => "No signal".into(),
+            _ => s::sensor_value_no_signal(),
         },
         Part::Lidar if s.lidar != 0 => format!("{:.0} rpm", r.rpm),
-        Part::Lidar => "No signal".into(),
-        Part::Cliff(_) | Part::Proximity => "Not modelled".into(),
+        Part::Lidar => s::sensor_value_no_signal(),
+        Part::Cliff(_) | Part::Proximity => s::sensor_value_not_modelled(),
     }
+}
+/// Labelled values, one on a line.
+fn rows(rows: &[(String, String)]) -> String {
+    rows.iter()
+        .map(|(label, value)| format!("{label:13}{value}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 impl Session {
     pub fn report(&self, tab: u32, tick: u64) -> String {
         let r = self.live;
         let p = self.view.cursor(tick);
         let t = self.view.truth;
-        match tab{
-        0=>format!("T+{:.4} s  ·  {} samples   {} lost\n\nPitch       {:8.3}°\nRoll        {:8.3}°\nYaw rate    {:8.3} rad/s\nBumper      {:8.3} mm\nScanner cap {:8.3} mm\nCaster      {:8.3}°\nRoller      {:8.3}°\nLiDAR       {:8.3} rpm\n\n                 Left     Right\nAngle °     {:9.2} {:9.2}\nSpeed rad/s {:9.2} {:9.2}\nLoad N      {:9.3} {:9.3}\nSprings mm  {:9.3} {:9.3}",
-        p.ticks as f64/HZ,self.view.stats.count,self.view.stats.dropped,p.pitch.to_degrees(),p.roll.to_degrees(),p.yaw_rate,p.bumper*1e3,p.cap*1e3,p.swivel.to_degrees(),p.roller.to_degrees(),p.rpm,p.angle_l.to_degrees()%360.,p.angle_r.to_degrees()%360.,p.speed_l,p.speed_r,p.load_l,p.load_r,p.spring_l*1e3,p.spring_r*1e3),
-        1=>format!("Position   {:.3}   {:.3} m\nHeading    {:.2}°\nVelocity   {:.1} mm/s\nYaw rate   {:.3} rad/s\nWheel PWM  {:.1} / {:.1} %\nRims       {:.3} / {:.3} m/s\nEncoders   {} / {}\nTravel     {:.3} m\nLiDAR      {:.1} rpm",r.x,r.y,r.yaw.to_degrees(),r.velocity*1000.,r.angular,r.duty_l*100.,r.duty_r*100.,r.rim_l,r.rim_r,r.left,r.right,r.travel,r.rpm),
-        2=>format!("IMU {} Hz\nGyroscope   {} {} {}\nAcceleration {} {} {}\nBody        {:.2} {:.2} {:.2} m/s²\nLiDAR       {:.1} rpm · {} rays\nScan batches {}\nBearing     {:.2}°\nPlane       {:.4} m\nBin         {:.1} / {}",r.imu_hz,r.gx,r.gy,r.gz,r.ax,r.ay,r.az,p.ax,p.ay,p.az,r.rpm,r.rays,self.scans,(t.head+t.yaw).to_degrees(),t.scanner_z,t.bin,t.bins),
-        3=>self.geometry.callouts().iter().map(|c|format!("{:20}  {}\n",c.name,reading(r,c.part))).collect(),
-        4=>if self.config.bench(){self.register_dump()}else if self.core.is_empty(){"No R16 counters yet".into()}else{self.core.iter().map(|(k,v)|format!("{k:20}  {v}\n")).collect()},
-        _=>{
-          if !self.capture.power{return "Select a new recording and enable TLM2 in Session settings.".into()}
-          let e=self.view.electrical;let v=e.values;
-          let mut txt=format!("Epoch {} · {} samples · T+{:.3} s",e.epoch,e.count,e.tick as f64/HZ);
-          if e.available&1!=0{
-            txt+=&format!("\nWheel PWM   {:.1} / {:.1} %",v[0]*100.,v[1]*100.);
-            if e.flags&1!=0{txt+=&format!("\nFan         {:.0} Hz",v[10]);}
-            if e.flags&2!=0{txt+=&format!("\nMotor load  {:.3} A",v[11]);}
-            if e.flags&8!=0{
-                txt+=&format!("\nBattery     {:.2} V   {:.3} A   {:.1} %\nDock input  {:.2} V   {:.3} A\n",v[12],v[13],v[14]*100.,v[15],v[16]);
-                for (i,key) in [(4,"Seat"),(5,"Rated"),(6,"Gate"),(7,"Pilot"),(9,"Cut")]{txt+=&format!("{key} {}  ",if e.flags&(1<<i)!=0{"on"}else{"off"});}
-                if e.flags&256!=0{txt+=&format!("\nDetector    {:.2} V",v[17]);}
+        match tab {
+            0 => {
+                let [a, b, c] = [
+                    s::inspector_label_pitch(),
+                    s::inspector_label_roll(),
+                    s::inspector_label_yaw_rate(),
+                ];
+                let single = [
+                    (a, format!("{:8.3}°", p.pitch.to_degrees())),
+                    (b, format!("{:8.3}°", p.roll.to_degrees())),
+                    (c, format!("{:8.3} rad/s", p.yaw_rate)),
+                    (
+                        s::inspector_label_bumper(),
+                        format!("{:8.3} mm", p.bumper * 1e3),
+                    ),
+                    (
+                        s::inspector_label_scanner_cap(),
+                        format!("{:8.3} mm", p.cap * 1e3),
+                    ),
+                    (
+                        s::inspector_label_castor(),
+                        format!("{:8.3}°", p.swivel.to_degrees()),
+                    ),
+                    (
+                        s::inspector_label_roller(),
+                        format!("{:8.3}°", p.roller.to_degrees()),
+                    ),
+                    (s::inspector_label_lidar(), format!("{:8.3} rpm", p.rpm)),
+                ];
+                let pairs = [
+                    (
+                        s::inspector_label_angle() + " °",
+                        2,
+                        p.angle_l.to_degrees() % 360.,
+                        p.angle_r.to_degrees() % 360.,
+                    ),
+                    (
+                        s::inspector_label_speed() + " rad/s",
+                        2,
+                        p.speed_l,
+                        p.speed_r,
+                    ),
+                    (s::inspector_label_load() + " N", 3, p.load_l, p.load_r),
+                    (
+                        s::inspector_label_springs() + " mm",
+                        3,
+                        p.spring_l * 1e3,
+                        p.spring_r * 1e3,
+                    ),
+                ];
+                format!(
+                    "T+{:.4} s  ·  {}   {}
+
+{}
+
+{:14}{:>7}{:>10}
+{}",
+                    p.ticks as f64 / HZ,
+                    s::physics_samples(self.view.stats.count.into()),
+                    s::physics_samples_lost(self.view.stats.dropped.into()),
+                    rows(&single),
+                    "",
+                    s::inspector_label_left(),
+                    s::inspector_label_right(),
+                    pairs
+                        .map(|(name, digits, l, r)| format!("{name:14}{l:9.digits$} {r:9.digits$}"))
+                        .join(
+                            "
+"
+                        )
+                )
             }
-          }
-          for (i,m) in e.compass.iter().enumerate(){
-            txt+=&format!("\n\nQMC {i}  ");
-            if e.available&(2<<i)==0{txt+="No reads";continue}
-            txt+=&format!("0x{:02X} · MCU {:.3} s · AP {:.3} s\n",m.addr,m.tick as f64/HZ,m.ap as f64/24e6);
-            if m.meta&64!=0{txt+="Self-test"}else if m.meta&2!=0{txt+="Overflow"}else if m.meta&99==33{
-                txt+=&format!("XYZ  {:.2}  {:.2}  {:.2} µT",m.x as f64/m.gain,m.y as f64/m.gain,m.z as f64/m.gain);
-            }else{txt+="No fresh field"}
-            txt+=&format!("\nRaw  {}  {}  {}",m.x,m.y,m.z);
-          }
-          txt
+            1 => rows(&[
+                (
+                    s::inspector_label_position(),
+                    format!("{:.3}   {:.3} m", r.x, r.y),
+                ),
+                (
+                    s::inspector_label_heading(),
+                    format!("{:.2}°", r.yaw.to_degrees()),
+                ),
+                (
+                    s::inspector_label_velocity(),
+                    format!("{:.1} mm/s", r.velocity * 1000.),
+                ),
+                (
+                    s::inspector_label_yaw_rate(),
+                    format!("{:.3} rad/s", r.angular),
+                ),
+                (
+                    s::inspector_label_wheel_pwm(),
+                    format!("{:.1} / {:.1} %", r.duty_l * 100., r.duty_r * 100.),
+                ),
+                (
+                    s::inspector_label_rims(),
+                    format!("{:.3} / {:.3} m/s", r.rim_l, r.rim_r),
+                ),
+                (
+                    s::inspector_label_encoders(),
+                    format!("{} / {}", r.left, r.right),
+                ),
+                (s::inspector_label_travel(), format!("{:.3} m", r.travel)),
+                (s::inspector_label_lidar(), format!("{:.1} rpm", r.rpm)),
+            ]),
+            2 => format!(
+                "IMU {} Hz
+{}",
+                r.imu_hz,
+                rows(&[
+                    (
+                        s::inspector_label_gyroscope(),
+                        format!("{} {} {}", r.gx, r.gy, r.gz)
+                    ),
+                    (
+                        s::inspector_label_acceleration(),
+                        format!("{} {} {}", r.ax, r.ay, r.az)
+                    ),
+                    (
+                        s::inspector_label_body(),
+                        format!("{:.2} {:.2} {:.2} m/s²", p.ax, p.ay, p.az)
+                    ),
+                    (
+                        s::inspector_label_lidar(),
+                        format!("{:.1} rpm · {}", r.rpm, s::telemetry_rays(r.rays.into()))
+                    ),
+                    (s::inspector_label_scan_batches(), self.scans.to_string()),
+                    (
+                        s::inspector_label_bearing(),
+                        format!("{:.2}°", (t.head + t.yaw).to_degrees())
+                    ),
+                    (s::inspector_label_plane(), format!("{:.4} m", t.scanner_z)),
+                    (
+                        s::inspector_label_bin(),
+                        format!("{:.1} / {}", t.bin, t.bins)
+                    )
+                ])
+            ),
+            3 => self
+                .geometry
+                .callouts()
+                .iter()
+                .map(|c| format!("{:20}  {}\n", c.name, reading(r, c.part)))
+                .collect(),
+            4 => {
+                if self.config.bench() {
+                    self.register_dump()
+                } else if self.core.is_empty() {
+                    s::inspector_no_counters()
+                } else {
+                    self.core
+                        .iter()
+                        .map(|(k, v)| format!("{k:20}  {v}\n"))
+                        .collect()
+                }
+            }
+            _ => {
+                if !self.capture.power {
+                    return s::inspector_new_recording();
+                }
+                let e = self.view.electrical;
+                let v = e.values;
+                let mut txt = format!(
+                    "{} {} · {} · T+{:.3} s",
+                    s::inspector_power_epoch(),
+                    e.epoch,
+                    s::physics_samples(e.count.into()),
+                    e.tick as f64 / HZ
+                );
+                if e.available & 1 != 0 {
+                    txt += &format!(
+                        "\n{:12}{:.1} / {:.1} %",
+                        s::inspector_label_wheel_pwm(),
+                        v[0] * 100.,
+                        v[1] * 100.
+                    );
+                    if e.flags & 1 != 0 {
+                        txt += &format!("\n{:12}{:.0} Hz", s::inspector_power_fan(), v[10]);
+                    }
+                    if e.flags & 2 != 0 {
+                        txt += &format!("\n{:12}{:.3} A", s::inspector_power_motor_load(), v[11]);
+                    }
+                    if e.flags & 8 != 0 {
+                        txt += &format!(
+                            "\n{:12}{:.2} V   {:.3} A   {:.1} %\n{:12}{:.2} V   {:.3} A\n",
+                            s::inspector_power_battery(),
+                            v[12],
+                            v[13],
+                            v[14] * 100.,
+                            s::inspector_power_dock_input(),
+                            v[15],
+                            v[16]
+                        );
+                        for (i, key) in [
+                            (4, s::inspector_power_seated()),
+                            (5, s::inspector_power_rated()),
+                            (6, s::inspector_power_gate()),
+                            (7, s::inspector_power_pilot()),
+                            (9, s::inspector_power_cut()),
+                        ] {
+                            txt += &format!(
+                                "{key} {}  ",
+                                if e.flags & (1 << i) != 0 {
+                                    s::inspector_power_on()
+                                } else {
+                                    s::inspector_power_off()
+                                }
+                            );
+                        }
+                        if e.flags & 256 != 0 {
+                            txt += &format!("\n{:12}{:.2} V", s::inspector_power_detector(), v[17]);
+                        }
+                    }
+                }
+                for (i, m) in e.compass.iter().enumerate() {
+                    txt += &format!("\n\nQMC {i}  ");
+                    if e.available & (2 << i) == 0 {
+                        txt += &s::inspector_power_no_reads();
+                        continue;
+                    }
+                    txt += &format!(
+                        "0x{:02X} · MCU {:.3} s · AP {:.3} s\n",
+                        m.addr,
+                        m.tick as f64 / HZ,
+                        m.ap as f64 / 24e6
+                    );
+                    if m.meta & 64 != 0 {
+                        txt += &s::inspector_power_self_test()
+                    } else if m.meta & 2 != 0 {
+                        txt += &s::inspector_power_overflow()
+                    } else if m.meta & 99 == 33 {
+                        txt += &format!(
+                            "XYZ  {:.2}  {:.2}  {:.2} µT",
+                            m.x as f64 / m.gain,
+                            m.y as f64 / m.gain,
+                            m.z as f64 / m.gain
+                        );
+                    } else {
+                        txt += &s::inspector_power_no_fresh_field()
+                    }
+                    txt += &format!("\n{}  {}  {}  {}", s::inspector_power_raw(), m.x, m.y, m.z);
+                }
+                txt
+            }
         }
-    }
     }
     pub fn csv(&self, rays: bool, mcu: bool, linux: bool, tick: u64) -> String {
         if rays {
@@ -121,26 +340,27 @@ impl Session {
     pub fn scope_summary(&self, laser: bool) -> String {
         if laser {
             return format!(
-                "{:.1} rpm   ·   {} current rays   ·   {} scan batches",
+                "{:.1} rpm   ·   {}   ·   {}",
                 self.live.rpm,
-                self.active_rays().count(),
-                self.scans
+                s::inspector_current_rays(self.active_rays().count() as u64),
+                s::inspector_scans(self.scans as u64)
             );
         }
         let m = self.view.map;
         if self.view.grid.is_empty() {
-            return "Waiting for SLAM map".into();
+            return s::map_waiting();
         }
+        let fit = if m.flags & 4 != 0 {
+            s::map_fit(
+                &format!("{:.2}", m.rms * 100.),
+                &format!("{:.2}", m.peak * 100.),
+            )
+        } else {
+            s::map_move_further()
+        };
         format!(
-            "{} × {}   ·   {} poses   ·   {}",
-            m.width,
-            m.height,
-            m.pairs,
-            if m.flags & 4 != 0 {
-                format!("RMS {:.2} cm    Peak {:.2} cm", m.rms * 100., m.peak * 100.)
-            } else {
-                "Waiting for alignment".into()
-            }
+            "{}   ·   {fit}",
+            s::map_size(&m.width.to_string(), &m.height.to_string(), m.pairs.into())
         )
     }
 }
@@ -148,6 +368,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::strings as s;
     #[test]
     fn measured_pending_absent_and_unknown_are_distinct() {
         assert_eq!(size_of::<crate::Signals>(), 208);
@@ -159,8 +380,8 @@ mod tests {
             flags: 1 << 8,
             ..Live::default()
         };
-        assert_eq!(reading(row, Part::Cliff(0)), "No signal");
-        assert_eq!(reading(row, Part::Cliff(1)), "Not fitted");
+        assert_eq!(reading(row, Part::Cliff(0)), s::sensor_value_no_signal());
+        assert_eq!(reading(row, Part::Cliff(1)), s::sensor_value_not_modelled());
         assert_eq!(row.signals().unwrap().dock, [0; 4]);
         row.flags |= 1 << 6 | 1 << 4 | 1 << 13 | 1 << 14 | 1 << 29 | 1 << 12 | 5 << 16;
         row.fl = 318;
@@ -170,7 +391,7 @@ mod tests {
         assert_eq!(reading(row, Part::Dock), "5 · 0 · 0");
         assert!(reading(row, Part::Imu).ends_with("rad/s"));
         row.cliff = 1;
-        assert_eq!(reading(row, Part::Cliff(0)), "Drop");
+        assert_eq!(reading(row, Part::Cliff(0)), s::sensor_value_drop());
         row.size = 0;
         assert!(row.signals().is_none());
     }

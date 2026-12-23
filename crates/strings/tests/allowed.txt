@@ -35,3 +35,60 @@ Tick
 # Log lines of the run.
 This robot's board cannot be emulated.
 The runtime did not take this robot.
+# The signals the analyzer records.
+SPI2 MOSI / MISO
+# Link names of the robot meshes, and a line of the vendor log the probe replays.
+assets.rs|Case
+assets.rs|Bumper
+assets.rs|Cap
+assets.rs|Scanner
+assets.rs|Beam
+assets.rs|Left
+assets.rs|Right
+assets.rs|Fork
+assets.rs|Roller
+assets.rs|Main
+assets.rs|Dock
+assets.rs|Ground
+assets.rs|Indicator
+desktop.rs|Rockrobo board initialization has finished 
+# The kernel file of a boot directory.
+lib.rs|Image
+# Toolkit names: a font and accelerators; key combinations of the GTK shortcut list.
+Adwaita Sans
+<Control>
+<Control> 
+<Alt> 
+<Control>o
+<Control>comma
+<Control>i
+<Control><Shift>i
+<Control>r
+<Control>period
+<Control>q
+<Control>question
+Ctrl + R
+Ctrl + .
+Ctrl + 1 / 2 / 3
+Ctrl + I
+Ctrl + Shift + I
+Alt + A / B / C
+Ctrl + O
+Ctrl + ,
+Ctrl+R
+# The licence holder.
+IoT Liberator
+# Errors of the GTK command line (terminal output).
+main.rs|Missing value for  }
+main.rs|Expected time in seconds
+main.rs|Invalid time
+main.rs|Unknown option  }
+main.rs|Use native, bench, echo or board with a valid board configuration.
+# OpenGL.
+render.rs|GL program link error
+render.rs|vp camera transform eye paint emission metal rough textured decal
+ <Control> }
+ <Alt> }
+<Control> }
+<Alt> }
+ } · Alt+ }

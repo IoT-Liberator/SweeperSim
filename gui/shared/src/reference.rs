@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! On-demand reference scan. Session ownership prevents results crossing restarts.
+use crate::strings as s;
 use crate::{cpath, err, ffi, Result, Session};
 use std::{
     ffi::CString,
@@ -27,11 +28,11 @@ impl Session {
             Computing(rx) => match rx.try_recv() {
                 Ok(v) => v,
                 Err(TryRecvError::Empty) => return,
-                Err(_) => Err("Reference scan interrupted".into()),
+                Err(_) => Err(s::fault_reference_scan_interrupted()),
             },
             Idle => {
                 let Some(mesh) = self.plan.mesh.as_deref() else {
-                    self.reference = Unavailable("This scene only has a 2D grid".into());
+                    self.reference = Unavailable(s::error_grid_only());
                     return;
                 };
                 let path = self.config.scene.with_file_name(mesh);
@@ -50,7 +51,7 @@ impl Session {
                 let build = move || -> Result<Slice> {
                     let path = cpath(&path)?;
                     let grid = CString::new(grid).map_err(err)?;
-                    let z = height.ok_or("No LiDAR on this model")?;
+                    let z = height.ok_or(s::error_no_lidar())?;
                     let mut spec = ffi::Scan {
                         size: std::mem::size_of::<ffi::Scan>() as u32,
                         ..Default::default()
@@ -75,13 +76,13 @@ impl Session {
                     let n = run(&mut spec, &mut []);
                     if n <= 0 || spec.abi != 1 || spec.width as u64 * spec.height as u64 != n as u64
                     {
-                        return Err("Invalid reference dimensions".into());
+                        return Err(s::fault_invalid_reference_dimensions());
                     }
                     let mut cells = Vec::new();
                     cells.try_reserve_exact(n as usize).map_err(err)?;
                     cells.resize(n as usize, 0u8);
                     if run(&mut spec, &mut cells) != n {
-                        return Err("Cannot slice this mesh".into());
+                        return Err(s::fault_cannot_slice_this_mesh());
                     }
                     Ok(Slice {
                         width: spec.width as usize,

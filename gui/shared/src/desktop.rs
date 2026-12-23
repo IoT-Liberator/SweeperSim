@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Renderer-neutral desktop commands and derived UI values.
-use crate::{Result, Session, Settings, CHANNELS, HZ};
+use crate::{channel_name, strings as s, Result, Session, Settings, CHANNEL_COUNT, HZ};
 /// How far before the analyzer window a silent channel is still looked up.
 const LOOKBACK: usize = 200_000;
 use std::io::{Read, Seek, SeekFrom};
 
 pub const STEPS: [u64; 6] = [1, 72, 7200, 72000, 720000, 14400000];
 pub struct Lane {
-    pub name: &'static str,
+    pub name: String,
     pub linux: bool,
     pub markers: Vec<(f64, u64)>,
     pub channel: usize,
@@ -37,24 +37,24 @@ impl Settings {
             self.validate_board()?;
         }
         if !self.scene.is_file() {
-            return Err("Select a scene file".into());
+            return Err(s::error_no_scene());
         }
         if self.bench() && !self.flash.is_file() {
-            return Err("Choose an MCU flash image.".into());
+            return Err(s::error_no_flash());
         }
         let motion = robot.processors.iter().any(|p| p.role == "motion");
         if !self.bench() && !self.board() && (!self.nav.is_file() || motion && !self.mcu.is_file())
         {
-            return Err("Choose native firmware libraries".into());
+            return Err(s::error_no_libraries());
         }
         if self.power && (!self.board() || self.record.as_os_str().is_empty()) {
-            return Err("Select a board and a recording for electrical channels".into());
+            return Err(s::error_power_needs_record());
         }
         if self.bench() && !self.record.as_os_str().is_empty() {
-            return Err("The MCU bench does not support recordings".into());
+            return Err(s::error_bench_no_record());
         }
         if self.record.exists() {
-            return Err("Choose a new recording file".into());
+            return Err(s::error_new_recording());
         }
         Ok(())
     }
@@ -62,7 +62,7 @@ impl Settings {
 impl crate::RunCapture {
     pub(super) fn verify(&self) -> Result<()> {
         if self.path.as_os_str().is_empty() {
-            return Err("No recording".into());
+            return Err(s::fault_no_recording());
         }
         let mut f = std::fs::File::open(&self.path).map_err(crate::err)?;
         let mut magic = [0; 8];
@@ -72,7 +72,7 @@ impl crate::RunCapture {
         f.read_exact(&mut footer).map_err(crate::err)?;
         let expected = self.magic();
         if &magic != expected || &footer != b"RSimIDX1" {
-            return Err("Missing recording header or index".into());
+            return Err(s::fault_missing_recording_header_or_index());
         }
         Ok(())
     }
@@ -81,7 +81,7 @@ impl Session {
     /// Check only a finished session, without reading the whole recording into RAM.
     pub fn verify_recording(&mut self, require_compasses: bool) -> Result<()> {
         if self.running() || self.status != Some(0) {
-            return Err("Incomplete session".into());
+            return Err(s::fault_incomplete_session());
         }
         self.capture.verify()?;
         if require_compasses {
@@ -152,10 +152,10 @@ impl Session {
                 .join("\n");
         }
         match (linux, self.config.board(), self.config.bench()) {
-            (true, true, _) => "Waiting for UART0…",
-            (true, _, _) => "Linux inactive",
-            (false, false, false) => "Native firmware has no USART1 stream",
-            _ => "Waiting for USART1…",
+            (true, true, _) => s::console_waiting_linux(),
+            (true, _, _) => s::console_linux_inactive(),
+            (false, false, false) => s::console_no_mcu_console(),
+            _ => s::console_waiting(),
         }
         .into()
     }
@@ -165,12 +165,14 @@ impl Session {
         let mut spans = self.gaps.iter().rev().filter(|g| g.0 <= review).peekable();
         let ms = |tick: u64| tick as f64 / (HZ / 1000.);
         let words = |g: &(u64, Option<u64>)| match g.1 {
-            Some(to) => format!(
-                "--- not recorded from {:.3} to {:.3} ms ---",
-                ms(g.0),
-                ms(to)
+            Some(to) => {
+                let (from, to) = (format!("{:.3}", ms(g.0)), format!("{:.3}", ms(to)));
+                format!("--- {} ---", s::analyzer_not_recorded_range(&from, &to))
+            }
+            None => format!(
+                "--- {} ---",
+                s::analyzer_stopped_at(&format!("{:.3}", ms(g.0)))
             ),
-            None => format!("--- recording stopped at {:.3} ms ---", ms(g.0)),
         };
         let mut lines = Vec::new();
         for v in self
@@ -186,7 +188,7 @@ impl Session {
             lines.push(format!(
                 "{:10.3} {:16} {:04X} {:04X}   {}",
                 v.0 as f64 / (HZ / 1000.),
-                CHANNELS[v.1],
+                channel_name(v.1),
                 v.2,
                 v.3,
                 if matches!(v.1,1..=4|10..=12) && v.2 <= 255 && (v.2 as u8).is_ascii_graphic() {
@@ -223,8 +225,8 @@ impl Session {
         // One pass from the newest row serves every lane: its markers inside
         // the window and its last value. A silent channel is looked up only a
         // bounded distance back, so a long history costs nothing per frame.
-        let mut markers: [Vec<(f64, u64)>; CHANNELS.len()] = Default::default();
-        let mut last: [Option<(u64, u64)>; CHANNELS.len()] = Default::default();
+        let mut markers: [Vec<(f64, u64)>; CHANNEL_COUNT] = Default::default();
+        let mut last: [Option<(u64, u64)>; CHANNEL_COUNT] = Default::default();
         let mut older = 0;
         for e in self.events.iter().rev() {
             if e.0 < start {
@@ -233,7 +235,7 @@ impl Session {
                     break;
                 }
             }
-            if e.0 > end || e.1 >= CHANNELS.len() {
+            if e.0 > end || e.1 >= CHANNEL_COUNT {
                 continue;
             }
             last[e.1].get_or_insert((e.0, e.2));
@@ -242,7 +244,8 @@ impl Session {
             }
         }
         let mut lanes = Vec::new();
-        for (i, &name) in CHANNELS.iter().enumerate().skip(1) {
+        for i in 1..CHANNEL_COUNT {
+            let name = channel_name(i);
             let available = if i >= 10 {
                 linux && self.config.board()
             } else {
@@ -288,7 +291,7 @@ impl Session {
         t.first + (t.last.saturating_sub(t.first) as f64 * position.max(0.)) as u64
     }
     pub fn recent(&self, channel: usize) -> String {
-        let mut lines = vec![CHANNELS[channel].to_owned()];
+        let mut lines = vec![channel_name(channel)];
         lines.extend(
             self.events
                 .iter()
@@ -308,7 +311,7 @@ impl Session {
     }
 }
 pub struct Plot {
-    pub title: &'static str,
+    pub title: String,
     pub samples: Vec<[f64; 2]>,
     pub scale: f64,
 }
@@ -324,10 +327,10 @@ impl Session {
         let mut plots = Vec::new();
 
         for (i, name) in [
-            "Wheel speed · rad/s",
-            "Suspension · mm",
-            "Wheel load · N",
-            "Body roll and pitch · °",
+            s::physics_lane_wheel_speed(),
+            s::physics_lane_suspension(),
+            s::physics_lane_wheel_load(),
+            s::physics_lane_attitude(),
         ]
         .iter()
         .enumerate()
@@ -344,7 +347,7 @@ impl Session {
             let max = pairs.iter().flatten().map(|v| v.abs()).fold(0.01, f64::max);
 
             plots.push(Plot {
-                title: name,
+                title: name.clone(),
                 samples: pairs,
                 scale: max,
             });
@@ -485,7 +488,7 @@ impl Projection {
 pub fn fixture(name: &str) -> Result<Settings> {
     use std::fs;
     if !matches!(name, "native" | "bench" | "echo") {
-        return Err("Unknown synthetic probe".into());
+        return Err(s::fault_unknown_synthetic_probe());
     }
     let mut cfg = Settings::example();
     let temp = crate::check_output().join("desktop-checks").join(format!(

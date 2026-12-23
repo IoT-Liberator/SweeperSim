@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Device-independent drawings. Coordinates are logical pixels, text uses its top edge.
+use crate::strings as s;
 use crate::{
     desktop::{Floor, Lane, Projection},
     geometry::{Geometry, Part},
@@ -278,7 +279,7 @@ fn sensors(p: &mut impl Surface, g: &Geometry, live: Live, w: f64, h: f64) {
             p.line(a, b, Edge, 1.);
             lines.push((a, b));
         }
-        let warn = value == "Drop" || value == "Contact";
+        let warn = value == s::sensor_value_drop() || value == s::sensor_value_contact();
         if matches!(callout.part, Part::Cliff(_) | Part::Wall | Part::Proximity) {
             p.disc(q, 4., Muted);
             p.disc(q, 2.4, Body);
@@ -291,7 +292,9 @@ fn sensors(p: &mut impl Surface, g: &Geometry, live: Live, w: f64, h: f64) {
             12.,
             if warn {
                 Red
-            } else if value.starts_with("No") {
+            } else if value == s::sensor_value_no_signal()
+                || value == s::sensor_value_not_modelled()
+            {
                 Muted
             } else {
                 Blue
@@ -300,7 +303,7 @@ fn sensors(p: &mut impl Surface, g: &Geometry, live: Live, w: f64, h: f64) {
         );
     }
     // FRONT stands above the body, higher if a line would run through it.
-    let half = p.width("FRONT", 12.) / 2. + 3.;
+    let half = p.width(&s::robot_front(), 12.) / 2. + 3.;
     let mut top = y - r - 23.;
     let taken = |top: f64| {
         let word = (x - half, top - 1., x + half, top + 13.);
@@ -309,8 +312,13 @@ fn sensors(p: &mut impl Surface, g: &Geometry, live: Live, w: f64, h: f64) {
     while top > 0. && taken(top) {
         top -= 2.;
     }
-    p.center(x, top.max(0.), "FRONT", Muted);
-    p.center(x, h - 19., "— Top     ··· Under", Muted);
+    p.center(x, top.max(0.), &s::robot_front(), Muted);
+    p.center(
+        x,
+        h - 19.,
+        &format!("— {}     ··· {}", s::robot_top(), s::robot_underneath()),
+        Muted,
+    );
 }
 pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
     if w < 300. || h < 160. {
@@ -333,10 +341,11 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
         x,
         y - 38.,
         if s.config.board() || s.config.bench() {
-            "Cortex-M3"
+            "Cortex-M3".to_owned()
         } else {
-            "Native"
-        },
+            s::settings_native_library()
+        }
+        .as_str(),
         Muted,
     );
     p.center(x, y - 19., "72 MHz", Muted);
@@ -346,8 +355,13 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
             p.center(x, y + 7. + 17. * i as f64, &format!("{key} {v}"), Text)
         }
     }
-    p.center(x, y + 43., &format!("Tick {}", s.live.ticks), Text);
-    p.center(x, y + 65., s.phase(), Green);
+    p.center(
+        x,
+        y + 43.,
+        &format!("{} {}", s::mcu_tick(), s.live.ticks),
+        Text,
+    );
+    p.center(x, y + 65., &s.phase(), Green);
     let duty = |v: f64| format!("{:.1} %", v * 100.);
     let wheel = &s.geometry.wheels[0];
     let mut encoders = format!("{:.0} ppr", wheel.ticks_per_rev);
@@ -361,62 +375,73 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
     let events = |i: usize| s.counts[i].to_string();
     let rows = [
         (
-            "Allwinner R16",
-            "Linux · UART0",
+            "Allwinner R16".to_owned(),
+            s::mcu_node_linux_cpu("UART0"),
             "USART2",
             format!("{} / {}", s.counts[2], s.counts[3]),
             matches!(bus, 2 | 3 | 10 | 11 | 12),
         ),
-        ("Console", "Read-only", "USART1", events(1), bus == 1),
         (
-            "Keys A · B · C",
-            "Start / Home / Spot",
+            s::mcu_node_console("USART1"),
+            s::mcu_node_readonly(),
+            "USART1",
+            events(1),
+            bus == 1,
+        ),
+        (
+            s::mcu_node_buttons(),
+            format!(
+                "{} · {} · {}",
+                s::keys_start(),
+                s::keys_dock(),
+                s::keys_spot()
+            ),
             "GPIO",
             events(8),
             bus == 8,
         ),
         (
-            "LED",
-            "TIM2 · unconfirmed",
+            "LED".to_owned(),
+            format!("TIM2 · {}", s::mcu_unconfirmed()),
             "PWM",
             s.bench["ledPwmPct"]
                 .as_f64()
                 .map(|n| format!("{n:.1} %"))
-                .or_else(|| s.core.get("LED PWM").cloned())
+                .or_else(|| s.core.get("led_pwm").cloned())
                 .unwrap_or_else(|| "—".into()),
             false,
         ),
         (
-            "Bosch IMU",
-            "SPI2 · DRDY",
+            s::mcu_node_imu(),
+            "SPI2 · DRDY".to_owned(),
             "SPI2",
             events(4),
             matches!(bus, 4 | 5),
         ),
         (
-            "Left motor",
-            "TIM3 · PWM",
+            s::mcu_node_left_motor(),
+            "TIM3 · PWM".to_owned(),
             "PWM",
             duty(s.live.duty_l),
             bus == 6,
         ),
         (
-            "Right motor",
-            "TIM3 · PWM",
+            s::mcu_node_right_motor(),
+            "TIM3 · PWM".to_owned(),
             "PWM",
             duty(s.live.duty_r),
             bus == 7,
         ),
         (
-            "Encoders",
-            encoders.as_str(),
+            s::mcu_node_encoders(),
+            encoders,
             "EXTI",
             format!("{} / {}", s.live.left, s.live.right),
             matches!(bus, 6 | 7),
         ),
         (
-            "Bumper",
-            bumper.as_str(),
+            s::sensor_bumper(),
+            bumper,
             "GPIO",
             reading(s.live, Part::Bumper),
             bus == 9,
@@ -461,7 +486,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
             if active { color } else { Edge },
             if active { Body } else { Card },
         );
-        p.label(a + 9., yy - 15., name, if active { color } else { Text });
+        p.label(a + 9., yy - 15., &name, if active { color } else { Text });
         if hh >= 32. {
             p.label(
                 a + 9.,
@@ -471,7 +496,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
                 } else if side < 119. && i == 2 {
                     "A · B · C"
                 } else {
-                    desc
+                    &desc
                 },
                 Muted,
             )
@@ -514,7 +539,12 @@ pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, spa
         p.line((left, 17.), (left, h), Muted, 1.);
         p.line((right, 17.), (right, h), Muted, 1.);
         if right - left > 80. {
-            p.center((left + right) / 2., h - 16., "Not recorded", Text)
+            p.center(
+                (left + right) / 2.,
+                h - 16.,
+                &s::analyzer_not_recorded(),
+                Text,
+            )
         }
     }
     for linux in [true, false] {
@@ -543,7 +573,7 @@ pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, spa
                 if lane.channel == 4 {
                     "SPI2 MOSI/IO"
                 } else {
-                    lane.name
+                    &lane.name
                 },
                 Text,
             );
@@ -594,7 +624,7 @@ pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, spa
         }
     }
     if lanes.is_empty() {
-        p.center(w / 2., h * 0.5, "No channels in this selection", Muted)
+        p.center(w / 2., h * 0.5, &s::analyzer_no_channels(), Muted)
     }
 }
 
@@ -640,10 +670,11 @@ fn map(
             left + w / 2.,
             top + h / 2. - 8.,
             if s.config.board() {
-                "Waiting for SLAM map"
+                s::map_waiting()
             } else {
-                "No Linux map in this mode"
-            },
+                s::map_no_linux()
+            }
+            .as_str(),
             Muted,
         );
         return;
@@ -741,7 +772,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
                     },
                 ),
                 Reference::Unavailable(e) => p.label(14., 100., e, Red),
-                _ => p.label(14., 100., "Computing reference…", Muted),
+                _ => p.label(14., 100., &s::map_computing(), Muted),
             }
         } else {
             cells(
@@ -757,7 +788,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         if s.view.map.flags & 4 != 0 {
             map(p, s, Some(&pr), (0., 0.), w, h, false)
         } else {
-            p.label(14., h - 26., "Waiting for aligned SLAM poses", Muted)
+            p.label(14., h - 26., &s::map_move_further(), Muted)
         }
     } else if f.robot && s.view.map.flags & 4 != 0 && !(f.solid && f.iso) {
         map(p, s, Some(&pr), (0., 0.), w, h, true)
@@ -805,9 +836,9 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         if !f.solid {
             p.disc(c, (pr.z * 0.08).max(3.), Green);
         }
-        let width = p.width("Dock", 12.) + 10.;
+        let width = p.width(&s::mech_dock(), 12.) + 10.;
         p.plate((c.0 + 4., c.1 - 23.), width, 19., Veil);
-        p.label(c.0 + 9., c.1 - 20., "Dock", Green)
+        p.label(c.0 + 9., c.1 - 20., &s::mech_dock(), Green)
     }
     let r = s.live;
     let (x, y) = s.geometry.shell_centre(r.x, r.y, r.yaw);
@@ -869,7 +900,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
     if f.map == 0 {
         if let Some((left, top, width, height)) = inset(s, w, h) {
             p.panel(left, top, width, height, Edge);
-            p.label(left + 12., top + 8., "Robot map", Text);
+            p.label(left + 12., top + 8., &s::map_title(), Text);
             p.label(left + width - 45., top + 8., "SLAM", Muted);
             p.line(
                 (left + 1., top + 31.),
@@ -939,7 +970,7 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     } else if s.view.map.flags & 4 != 0 {
         map(p, s, Some(&pr), (0., 0.), w, h, true)
     } else {
-        p.center(w / 2., h / 2. - 8., "Waiting for aligned SLAM poses", Muted)
+        p.center(w / 2., h / 2. - 8., &s::map_move_further(), Muted)
     }
 }
 #[cfg(test)]
@@ -958,7 +989,7 @@ mod tests {
         fn disc(&mut self, _: P, _: f64, _: Ink) {}
         fn polygon(&mut self, _: &[P], _: Ink) {}
         fn text(&mut self, at: P, text: &str, _: f64, _: Ink, _: f64) {
-            if text == "FRONT" {
+            if text == s::robot_front() {
                 self.front = at;
             }
         }

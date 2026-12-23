@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Derived presentation data. OS front ends own widgets, never the wire format or telemetry history.
-use crate::{desktop::Floor, geometry::Part, readings::reading, Session, CHANNELS, HZ};
+use crate::strings as s;
+use crate::{channel_name, desktop::Floor, geometry::Part, readings::reading, Session, HZ};
 pub const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
 pub const SPANS: [f64; 6] = [0.001, 0.005, 0.02, 0.1, 1., 10.];
-pub const TILES: [&str; 6] = [
-    "Position",
-    "Speed",
-    "Wheel PWM",
-    "Encoders",
-    "IMU · SPI2",
-    "LiDAR",
-];
+pub fn tile_titles() -> [String; 6] {
+    [
+        s::telemetry_position(),
+        s::telemetry_velocity(),
+        s::telemetry_wheel_pwm(),
+        s::telemetry_encoders(),
+        s::telemetry_imu("SPI2"),
+        s::telemetry_lidar(),
+    ]
+}
 impl Session {
     pub fn stop(&mut self) {
         self.send("quit");
@@ -33,35 +36,36 @@ impl Session {
             self.view.coverage(tick)
         }
     }
-    pub fn phase(&self) -> &'static str {
+    pub fn phase(&self) -> String {
         if !self.running() {
-            "Stopped"
+            s::phase_stopped()
         } else if self.stopping {
-            "Stopping"
+            s::phase_stopping()
         } else if self.paused {
-            "Paused"
+            s::phase_paused()
         } else {
-            "Running"
+            s::phase_running()
         }
     }
-    pub fn mode_name(&self) -> &'static str {
+    pub fn mode_name(&self) -> String {
         if self.config.board() {
-            "STM32 · R16"
+            s::status_mode_board()
         } else if self.config.bench() {
-            "STM32 bench"
+            s::bench_title()
         } else {
-            "Native MCU"
+            s::settings_native_library()
         }
     }
     pub fn status_line(&self) -> String {
         let t = self.live.ticks;
         let ms = t / (HZ as u64 / 1000);
         format!(
-            "{}   ·   T+{:02}:{:02}.{:03}   ·   Tick {}   ·   {}",
+            "{}   ·   T+{:02}:{:02}.{:03}   ·   {} {}   ·   {}",
             self.phase(),
             ms / 60000,
             ms / 1000 % 60,
             ms % 1000,
+            s::mcu_tick(),
             t,
             self.mode_name()
         )
@@ -69,40 +73,37 @@ impl Session {
     pub fn sync_line(&self) -> String {
         let mut parts = vec![];
         if self.live.sequence != 0 {
-            parts.push("✓ Rapier");
+            parts.push(format!("✓ {}", s::status_sync_rapier()));
         }
         if self.config.bench() || self.config.board() {
-            parts.push("STM32")
+            parts.push(s::term_mcu())
         } else {
             parts.push(self.mode_name())
         }
         if self.config.board() {
-            parts.push(if self.linux.is_empty() {
-                "Linux …"
-            } else {
-                "✓ Linux"
-            });
+            let mark = if self.linux.is_empty() { "…" } else { "✓" };
+            parts.push(format!("{mark} {}", s::term_linux_cpu()));
         }
         let multiplier = format!("{:.2}×", self.speed);
-        if let Some(s) = self.core.get("Run speed") {
-            parts.push(s)
+        if let Some(speed) = self.core.get("run_speed") {
+            parts.push(speed.clone())
         } else if !self.config.board() {
-            parts.push(&multiplier)
+            parts.push(multiplier)
         }
-        if let Some(s) = self.core.get("Clock gap") {
-            parts.push(s)
+        if let Some(gap) = self.core.get("clock_gap") {
+            parts.push(gap.clone())
         }
         parts.join("   ")
     }
     pub fn tiles(&self) -> [(String, String); 6] {
         let r = self.live;
         if r.sequence == 0 {
-            return std::array::from_fn(|_| ("—".into(), "No sample".into()));
+            return std::array::from_fn(|_| ("—".into(), s::telemetry_no_value()));
         }
         [
             (
                 format!("{:.2} · {:.2} m", r.x, r.y),
-                format!("Yaw {:.1}°", r.yaw.to_degrees()),
+                s::telemetry_yaw(&format!("{:.1}", r.yaw.to_degrees())),
             ),
             (
                 format!("{:.1} mm/s", r.velocity * 1000.),
@@ -110,9 +111,9 @@ impl Session {
             ),
             (
                 format!("{:.1} / {:.1} %", r.duty_l * 100., r.duty_r * 100.),
-                "Left / right".into(),
+                s::telemetry_left_right(),
             ),
-            (format!("{} / {}", r.left, r.right), "Pulses".into()),
+            (format!("{} / {}", r.left, r.right), s::telemetry_pulses()),
             (
                 reading(r, Part::Imu),
                 self.bench["edges"]
@@ -121,14 +122,14 @@ impl Session {
                     .filter(|_| self.gaps.is_empty())
                     .map_or_else(|| format!("{} Hz", r.imu_hz), |n| format!("{n} DRDY")),
             ),
-            (
-                format!("{} rays", r.rays),
-                format!(
-                    "{:.1} Hz · {}",
-                    r.rpm / 60.,
-                    if r.rpm > 0. { "active" } else { "idle" }
-                ),
-            ),
+            (s::telemetry_rays(r.rays.into()), {
+                let hz = format!("{:.1}", r.rpm / 60.);
+                if r.rpm > 0. {
+                    s::telemetry_lidar_active(&hz)
+                } else {
+                    s::telemetry_lidar_stopped(&hz)
+                }
+            }),
         ]
     }
     pub fn sensor_summary(&self) -> String {
@@ -145,35 +146,38 @@ impl Session {
             .map(|x| format!("0x{x:08X}"))
             .unwrap_or_else(|| "—".into())
     }
-    pub fn processor(&self) -> Vec<(&'static str, String)> {
+    pub fn processor(&self) -> Vec<(String, String)> {
         let mut v = vec![
-            ("Engine", self.mode_name().into()),
-            ("Clock", format!("{} MHz", HZ as u64 / 1000000)),
-            ("Tick", self.live.ticks.to_string()),
-            ("IMU", format!("{} Hz", self.live.imu_hz)),
+            (s::mcu_engine(), self.mode_name()),
+            (s::mcu_clock(), format!("{} MHz", HZ as u64 / 1000000)),
+            (s::mcu_tick(), self.live.ticks.to_string()),
+            (s::sensor_imu(), format!("{} Hz", self.live.imu_hz)),
         ];
         if self.config.bench() || self.config.board() {
             v.extend([
-                ("PC", self.register(15)),
-                ("SP", self.register(13)),
-                ("LR", self.register(14)),
+                ("PC".into(), self.register(15)),
+                ("SP".into(), self.register(13)),
+                ("LR".into(), self.register(14)),
             ]);
             if self.has_registers() {
                 v.extend([
-                    ("xPSR", self.register(16)),
-                    ("IPSR", self.register(19)),
-                    ("PRIMASK", self.register(17)),
+                    ("xPSR".into(), self.register(16)),
+                    ("IPSR".into(), self.register(19)),
+                    ("PRIMASK".into(), self.register(17)),
                 ]);
             }
             if let Some(value) = self.bench["vtor"].as_u64() {
-                v.push(("VTOR", format!("0x{value:08X}")));
+                v.push(("VTOR".into(), format!("0x{value:08X}")));
             }
         } else {
             let r = self.live;
             v.extend([
-                ("LiDAR", format!("{} rays", r.rays)),
-                ("Encoder L", r.left.to_string()),
-                ("Encoder R", r.right.to_string()),
+                (s::sensor_lidar(), s::telemetry_rays(r.rays.into())),
+                (format!("{} L", s::telemetry_encoders()), r.left.to_string()),
+                (
+                    format!("{} R", s::telemetry_encoders()),
+                    r.right.to_string(),
+                ),
             ]);
         }
         v
@@ -192,10 +196,10 @@ impl Session {
             .map(|(i, k)| format!("{k:12}  {}", self.register(i)))
             .collect::<Vec<_>>();
         for (key, label) in [
-            ("vtor", "VTOR"),
-            ("replies", "Replies"),
-            ("dataBytes", "IMU bytes"),
-            ("edges", "DRDY"),
+            ("vtor", "VTOR".to_owned()),
+            ("replies", s::mcu_report_replies()),
+            ("dataBytes", s::mcu_report_imu_bytes()),
+            ("edges", "DRDY".to_owned()),
         ] {
             if let Some(v) = self.bench[key].as_u64() {
                 rows.push(format!("{label:12}  {v}"));
@@ -205,30 +209,36 @@ impl Session {
     }
     pub fn console_count(&self, linux: bool) -> String {
         if linux {
-            format!("R16  ·  {} lines", self.linux.len())
+            s::panel_console_count(self.linux.len() as u64)
         } else {
-            format!("MCU  ·  {} lines", self.stm.len())
+            s::panel_console_count(self.stm.len() as u64)
         }
     }
     pub fn transfers(&self, bus: usize) -> String {
         let mut rows = vec![format!(
-            "{}   ·   {} events",
-            CHANNELS[bus], self.counts[bus]
+            "{}   ·   {}",
+            channel_name(bus),
+            s::latest_events(self.counts[bus] as u64)
         )];
         if bus == 2 || bus == 3 {
             rows.push(format!("RX · CH6    {:>14} B", self.counts[3]));
             rows.push(format!("TX · CH7    {:>14} B", self.counts[2]));
             if let Some(n) = self.bench["replies"].as_u64() {
-                rows.push(format!("Replies    {n:>15}"))
+                rows.push(format!("{:<11}{n:>15}", s::mcu_report_replies()))
             }
             if let Some(v) = self.bench["version"].as_bool() {
-                rows.push(format!(
-                    "Version    {:>15}",
-                    if v { "Received" } else { "Pending" }
-                ))
+                let state = if v {
+                    s::mcu_report_received()
+                } else {
+                    s::mcu_report_pending()
+                };
+                rows.push(format!("{:<11}{state:>15}", s::mcu_report_version()))
             }
         } else if matches!(bus, 4 | 5) {
-            for (name, k) in [("IMU bytes", "dataBytes"), ("DRDY", "edges")] {
+            for (name, k) in [
+                (s::mcu_report_imu_bytes(), "dataBytes"),
+                ("DRDY".to_owned(), "edges"),
+            ] {
                 if let Some(v) = self.bench[k].as_u64() {
                     rows.push(format!("{name:<12}{v:>14}"))
                 }
@@ -247,9 +257,13 @@ impl Session {
                 }
             }
         }
-        rows.push(format!("MCU tick   {:>15}", self.live.ticks));
+        rows.push(format!(
+            "{:<11}{:>15}",
+            s::mcu_report_tick(),
+            self.live.ticks
+        ));
         if self.counts[bus] == 0 {
-            rows.push("Waiting for transfers".into())
+            rows.push(s::mcu_latest_waiting())
         } else {
             rows.extend(
                 self.recent(bus)

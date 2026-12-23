@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Client of sweepersim-engine's view-trace.h. The engine selects rows, maintains totals
 //! and assembles USART1 text. The display cache owns no borrowed pointers.
+use crate::strings as s;
 use crate::{bounded, Event, Result};
 use std::{collections::VecDeque, ffi::c_void, ptr::NonNull};
 type Row = [u64; 4];
@@ -60,7 +61,7 @@ impl Drop for Trace {
 impl Trace {
     pub fn new() -> Result<Self> {
         let handle = NonNull::new(unsafe { sweepersim_native_view_trace_create_v1() })
-            .ok_or("Trace creation failed")?;
+            .ok_or(s::fault_trace_creation_failed())?;
         Ok(Self {
             handle,
             partial: false,
@@ -69,7 +70,7 @@ impl Trace {
     }
     #[cfg(test)]
     pub fn decode(&mut self, line: &str) -> Result<()> {
-        let bytes = u32::try_from(line.len()).map_err(|_| "Trace line too large")?;
+        let bytes = u32::try_from(line.len()).map_err(|_| s::fault_trace_line_too_large())?;
         self.scratch.resize(self.scratch.len().max(64), [0; 4]);
         loop {
             let count = unsafe {
@@ -81,7 +82,7 @@ impl Trace {
                     self.scratch.len() as u32,
                 )
             };
-            let count = usize::try_from(count).map_err(|_| "Malformed trace line")?;
+            let count = usize::try_from(count).map_err(|_| s::fault_malformed_trace_line())?;
             if count <= self.scratch.len() {
                 self.scratch.truncate(count);
                 return Ok(());
@@ -111,7 +112,8 @@ impl Trace {
             console: std::ptr::null(),
             bytes: 0,
         };
-        let count = u32::try_from(self.scratch.len()).map_err(|_| "Trace batch too large")?;
+        let count =
+            u32::try_from(self.scratch.len()).map_err(|_| s::fault_trace_batch_too_large())?;
         let n = unsafe {
             sweepersim_native_view_trace_push_v1(
                 self.handle.as_ptr(),
@@ -134,7 +136,7 @@ impl Trace {
                 sweepersim_native_view_trace_counts_v1(self.handle.as_ptr(), all.as_mut_ptr())
             } != 0
         {
-            return Err("Trace ABI mismatch".into());
+            return Err(s::fault_trace_abi_mismatch());
         }
         totals.copy_from_slice(&all[..13]);
         let retained = (span.end - span.first) as usize;
@@ -151,7 +153,7 @@ impl Trace {
             self.partial = false;
             if span.bytes != 0 {
                 if span.console.is_null() || span.bytes > isize::MAX as u64 {
-                    return Err("Invalid console span".into());
+                    return Err(s::fault_invalid_console_span());
                 }
                 // The caller owns this handle until drop. Copy before the next push.
                 let data = unsafe { std::slice::from_raw_parts(span.console, span.bytes as usize) };

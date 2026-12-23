@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Canonical model file reader, shared by desktop renderers and the offline validator.
+use crate::strings as s;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -97,7 +98,7 @@ fn png(path: &Path) -> Result<Image> {
             .chunks_exact(2)
             .flat_map(|v| [v[0], v[0], v[0], v[1]])
             .collect(),
-        _ => return Err("Unsupported PNG".into()),
+        _ => return Err(s::fault_unsupported_png()),
     };
     Ok(Image {
         path: path.to_owned(),
@@ -129,7 +130,7 @@ fn mesh(folder: &Path, id: u32) -> Result<Mesh> {
         || k > 15000000
         || vertices.len() != 32 * n + 4 * k
     {
-        return Err("Bad mesh layout".into());
+        return Err(s::fault_bad_mesh_layout());
     }
     let indices = vertices.split_off(32 * n);
     if indices
@@ -139,14 +140,14 @@ fn mesh(folder: &Path, id: u32) -> Result<Mesh> {
             .chunks_exact(4)
             .any(|p| !f32::from_le_bytes(p.try_into().unwrap()).is_finite())
     {
-        return Err("Invalid mesh vertex".into());
+        return Err(s::fault_invalid_mesh_vertex());
     }
     let mut count = 0;
     for part in &mut meta.parts {
         part.joint = BONES
             .iter()
             .position(|v| *v == part.bone)
-            .ok_or("Unknown link")?;
+            .ok_or(s::fault_unknown_link())?;
         if part.first_index != count
             || part.index_count == 0
             || !meta.pivots.contains_key(&part.bone)
@@ -155,12 +156,12 @@ fn mesh(folder: &Path, id: u32) -> Result<Mesh> {
             || part.first_index > k
             || part.index_count > k - part.first_index
         {
-            return Err("Bad mesh span".into());
+            return Err(s::fault_bad_mesh_span());
         }
         count += part.index_count;
     }
     if count != k {
-        return Err("Incomplete mesh".into());
+        return Err(s::fault_incomplete_mesh());
     }
     let mut images = BTreeMap::new();
     for (i, m) in meta.materials.iter().enumerate() {
@@ -168,7 +169,7 @@ fn mesh(folder: &Path, id: u32) -> Result<Mesh> {
             if Path::new(name).file_name().and_then(|v| v.to_str()) != Some(name)
                 || !name.ends_with(".png")
             {
-                return Err("Bad texture path".into());
+                return Err(s::fault_bad_texture_path());
             }
             images.insert(i, png(&folder.join(name))?);
         }
@@ -217,7 +218,7 @@ impl Model {
     /// Read a robot's directory: `robot.sdf`, the mesh in `robot/` and, where
     /// there is one, the station's mesh in `dock/`.
     pub fn read(folder: &Path, id: u32) -> Result<Self> {
-        let robot = by_id(id).ok_or("Unsupported model")?;
+        let robot = by_id(id).ok_or(s::error_unknown_model())?;
         let mut meta = mesh(&folder.join("robot"), id)?;
         let dock = folder.join("dock");
         if dock.is_dir() {
@@ -236,7 +237,7 @@ impl Model {
                 .and_then(|e| e.text())
                 .and_then(|s| s.split_ascii_whitespace().nth(index))
                 .and_then(|n| n.parse().ok())
-                .ok_or_else(|| format!("Missing {name}"))
+                .ok_or_else(|| s::error_missing_part(&name.to_string()))
         };
         let rpm = [
             get("main_brush", "", "rpm", 0)?,
@@ -283,7 +284,7 @@ pub fn lidar_samples(file: &Path) -> Result<usize> {
         .and_then(|n| n.text())
         .and_then(|s| s.trim().parse::<usize>().ok())
         .filter(|&n| (1..=65536).contains(&n))
-        .ok_or_else(|| "Invalid LiDAR sample count".into())
+        .ok_or_else(|| s::fault_invalid_lidar_sample_count())
 }
 pub fn ray_index(index: Option<u64>, samples: usize) -> Option<usize> {
     index

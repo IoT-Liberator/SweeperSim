@@ -346,6 +346,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sweepersim-robots",
+ "sweepersim-strings",
 ]
 
 [[package]]
@@ -353,6 +354,14 @@ name = "sweepersim-robots"
 version = "0.1.0"
 dependencies = [
  "roxmltree 0.14.1",
+]
+
+[[package]]
+name = "sweepersim-strings"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

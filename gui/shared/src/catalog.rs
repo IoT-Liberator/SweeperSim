@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The engine's list of robots, version 1 (`sweepersim_catalog_v1`,
 //! native-options.h).
+use crate::strings as s;
 use crate::{collect, ffi, geometry::Geometry, Result};
 use serde::Deserialize;
 use std::{collections::BTreeMap, ffi::CString};
@@ -68,10 +69,7 @@ pub fn robot(value: &str) -> Result<Robot> {
     }
     let mut catalog: Catalog = serde_json::from_slice(&reply).map_err(|e| e.to_string())?;
     if catalog.version != 1 {
-        return Err("The engine lists its robots in another format.".into());
+        return Err(s::error_catalog_format());
     }
-    catalog
-        .robots
-        .pop()
-        .ok_or_else(|| "The engine lists no robot.".into())
+    catalog.robots.pop().ok_or_else(|| s::error_no_robot())
 }

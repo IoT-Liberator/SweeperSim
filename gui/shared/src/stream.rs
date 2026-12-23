@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Borrow the runtime's live view for the duration of a single dispatch.
 //! A view may point into the caller's line and into the runtime's scratch storage.
+use crate::strings as s;
 use crate::Result;
 use std::{ffi::c_void, marker::PhantomData, ptr::NonNull};
 type Row = [u64; 4];
@@ -79,13 +80,13 @@ pub struct Packet<'a> {
 }
 impl Stream {
     pub fn new(bins: usize) -> Result<Self> {
-        let bins = u32::try_from(bins).map_err(|_| "Invalid LiDAR bin count")?;
+        let bins = u32::try_from(bins).map_err(|_| s::fault_invalid_lidar_bin_count())?;
         NonNull::new(unsafe { sweepersim_native_view_stream_create_v1(bins) })
             .map(Self)
-            .ok_or("Stream creation failed".into())
+            .ok_or(s::fault_stream_creation_failed())
     }
     pub fn feed<'a>(&'a mut self, line: &'a str) -> Result<Packet<'a>> {
-        let bytes = u32::try_from(line.len()).map_err(|_| "Live line too large")?;
+        let bytes = u32::try_from(line.len()).map_err(|_| s::fault_live_line_too_large())?;
         let size = std::mem::size_of::<Raw>() as u32;
         let mut raw = Raw {
             size,
@@ -97,7 +98,7 @@ impl Stream {
             || raw.abi != 1
             || raw.size != size
         {
-            return Err("Live stream ABI mismatch".into());
+            return Err(s::fault_live_stream_abi_mismatch());
         }
         Ok(Packet {
             raw,

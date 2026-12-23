@@ -2,6 +2,7 @@
 //! The robot and processors of the session screen: the robot list, one row for
 //! each slot as the engine's catalog lists them, and what follows from the
 //! choices. It holds no rule of its own about any robot.
+use crate::strings as s;
 use crate::{
     assets::ROBOTS,
     beside,
@@ -29,24 +30,24 @@ impl File {
         File::Kernel,
         File::LinuxImage,
     ];
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
-            File::McuLibrary => "MCU library",
-            File::NavigationLibrary => "Navigation library",
-            File::McuImage => "MCU flash image",
-            File::BootDirectory => "Linux boot directory",
-            File::Kernel => "Linux kernel (optional)",
-            File::LinuxImage => "Flash image",
+            File::McuLibrary => s::settings_mcu_library(),
+            File::NavigationLibrary => s::settings_linux_library(),
+            File::McuImage => s::settings_mcu_flash(),
+            File::BootDirectory => s::settings_boot_directory(),
+            File::Kernel => s::settings_kernel(),
+            File::LinuxImage => s::settings_linux_flash(),
         }
     }
     /// What the screen says while a needed file is empty; the kernel never is.
-    fn missing(self) -> &'static str {
+    fn missing(self) -> String {
         match self {
-            File::McuLibrary => "Choose an MCU library.",
-            File::NavigationLibrary => "Choose a navigation library.",
-            File::McuImage => "Choose an MCU flash image.",
-            File::BootDirectory => "Choose a Linux boot directory.",
-            File::LinuxImage | File::Kernel => "Choose a flash image.",
+            File::McuLibrary => s::error_no_mcu_library(),
+            File::NavigationLibrary => s::error_no_nav_library(),
+            File::McuImage => s::error_no_flash(),
+            File::BootDirectory => s::error_no_boot(),
+            File::LinuxImage | File::Kernel => s::error_no_linux_image(),
         }
     }
     /// The catalog's name of an image file.
@@ -247,27 +248,26 @@ impl Setup {
     }
 
     /// The lines of a slot's picker.
-    fn options(&self, slot: usize) -> Vec<(Fill, &'static str)> {
+    fn options(&self, slot: usize) -> Vec<(Fill, String)> {
         let offered = self.offered();
         let has = |fill| offered.iter().any(|set| set[slot] == fill);
         let mut options = Vec::new();
         if has(Fill::Library) {
-            let title = ["Native library", "Native navigation library"][slot];
-            options.push((Fill::Library, title));
+            options.push((Fill::Library, s::settings_native_library()));
         }
         if has(Fill::Image(0)) {
             for (i, form) in self.forms(slot).iter().enumerate() {
                 let linux = form.files.iter().any(|f| f == "boot_directory");
                 let title = if linux {
-                    "Emulated, from a Linux boot directory"
+                    s::settings_emulated_cpu()
                 } else {
-                    "Emulated, from a flash image"
+                    s::settings_emulated_mcu()
                 };
                 options.push((Fill::Image(i), title));
             }
         }
         if has(Fill::Bench) {
-            options.push((Fill::Bench, "Not simulated (MCU bench)"));
+            options.push((Fill::Bench, s::settings_not_simulated()));
         }
         options
     }
@@ -303,7 +303,7 @@ impl Setup {
                 Some(Row {
                     title: title(self.processor(slot)?),
                     selected: options.iter().position(|o| o.0 == fill).unwrap_or(0),
-                    options: options.into_iter().map(|o| o.1.to_owned()).collect(),
+                    options: options.into_iter().map(|o| o.1).collect(),
                 })
             })
             .collect()
@@ -435,7 +435,7 @@ impl Setup {
             .filter(|&slot| self.processor(slot).is_some())
             .filter_map(|slot| self.files(slot).first().copied())
             .find(|&file| path(file).as_os_str().is_empty());
-        empty.map_or(Ok(()), |file| Err(file.missing().into()))
+        empty.map_or(Ok(()), |file| Err(file.missing()))
     }
 }
 
@@ -455,9 +455,9 @@ fn profile_of(library: &Path) -> Option<u32> {
 /// The title of a processor's picker, from what the catalog tells of it.
 fn title(p: &Processor) -> String {
     let name = match p.linux {
-        Some(true) => "Linux processor".to_owned(),
-        Some(false) => "MCU".to_owned(),
-        None => format!("Processor {}", p.slot),
+        Some(true) => s::term_linux_cpu(),
+        Some(false) => s::term_mcu(),
+        None => s::settings_processor(&p.slot),
     };
     let core = p.core.as_ref().map(|c| format!("({c})"));
     let chip = [p.chip.clone(), core]

@@ -10,6 +10,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use sweepersim_gui_shared::strings;
 
 fn pose(n: Node<'_, '_>, key: &str) -> DVec3 {
     let Some(s) = n.children().find(|c| c.tag_name().name() == key) else {
