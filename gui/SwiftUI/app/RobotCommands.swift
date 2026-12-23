@@ -29,7 +29,6 @@ struct RobotCommands: Commands {
   private enum L {
     static let showMCU = String(localized: "Show MCU Channels")
     static let showLinux = String(localized: "Show Linux Channels")
-    static let imageAndFirmware = String(localized: "Image and Firmware…")
     static let showInspector = String(localized: "Show Inspector")
     static let hideInspector = String(localized: "Hide Inspector")
   }
@@ -50,7 +49,7 @@ struct RobotCommands: Commands {
         .disabled(true)
       Menu(Strings.speed) { SpeedMenuItems() }
       Divider()
-      Button(L.imageAndFirmware) { ui.showSettings = true }
+      Button("\(Strings.sessionSettings)…") { ui.showSettings = true }
     }
     CommandGroup(after: .toolbar) {
       Divider()

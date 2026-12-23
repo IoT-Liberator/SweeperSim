@@ -72,7 +72,7 @@ struct MechanicsScreen: View {
   private var model: MechanicsModel? {
     if !run.running, let preview { return preview }
     if let frame = history.latest { return MechanicsModel(rawValue: frame.model) }
-    return run.robot.model
+    return run.robot.drawing
   }
 
   private var sample: PhysicsV1? {

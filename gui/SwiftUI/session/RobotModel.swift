@@ -56,6 +56,10 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var screen = RobotScreen.simulation
   @Published var inspectorShown = true
   @Published var showSettings = false
+  /// The window opens or closes the MCU bench when these change.
+  @Published private(set) var benchOpenRequests = 0
+  @Published private(set) var benchCloseRequests = 0
+  private var starting: Task<Void, Never>?
   /// Set by the dock while the analyzer is on screen.
   @Published var analyzerVisible = false
   @Published var showTrail = true
@@ -135,9 +139,44 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     if run.running {
       run.togglePause()
     } else {
+      startRun()
+    }
+  }
+
+  private func startRun() {
+    if run.setup.isBench {
+      startBench()
+    } else {
+      benchCloseRequests += 1
       run.profile = .explore
       run.continuous = true
       run.start()
+    }
+  }
+
+  /// The MCU bench is its own window, with the STM32 alone.
+  private func startBench() {
+    if let reason = run.setup.refusal(run.bundled) {
+      run.failure = reason
+      return
+    }
+    guard let image = run.setup.file(.flash, run.bundled) else { return }
+    session.reset(file: image)
+    benchOpenRequests += 1
+  }
+
+  /// The session screen's "Start session": end what runs, then start anew with
+  /// these choices and, if one was picked, this scene.
+  func startSession(_ setup: SessionSetup, scene: URL?) {
+    starting?.cancel()
+    starting = Task {
+      run.stop()
+      while run.running {
+        do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
+      }
+      if let scene { scenes.open(scene) }
+      run.apply(setup)
+      startRun()
     }
   }
   func stop() { run.stop() }

@@ -396,11 +396,16 @@ enum StopPoint: String {
       }
     }
   }
-  func shutdown() {
+  /// End the bench's own MCU; a robot run goes on.
+  func closeBench() {
     loop?.cancel()
     epoch += 1
     let child = engine
     Task { await child.close() }
+    phase = .stopped
+  }
+  func shutdown() {
+    closeBench()
     // Stop the shared Linux emulator on app termination only — not on MCU reset/reload.
     linux.stop()
   }
