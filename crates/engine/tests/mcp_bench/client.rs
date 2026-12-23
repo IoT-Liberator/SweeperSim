@@ -17,7 +17,9 @@ impl Scratch {
         let path = std::env::temp_dir().join(format!("sweepersim bench {} {name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
-        Self(path.canonicalize().unwrap())
+        // Without the `\\?\` of Windows, which its linker does not take.
+        let real = path.canonicalize().unwrap().to_string_lossy().into_owned();
+        Self(real.strip_prefix(r"\\?\").unwrap_or(&real).into())
     }
 }
 

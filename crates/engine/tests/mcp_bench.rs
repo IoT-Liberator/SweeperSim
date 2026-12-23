@@ -1,4 +1,3 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 //! Every tool of `sweepersim mcp` through the protocol, its limits, crash
 //! containment and determinism. Build the public firmware artifacts into the
 //! same target directory first (docs/mcp.md, Tests).
@@ -352,7 +351,11 @@ fn workspace_limits_and_scenes() {
     let ws = Scratch::new("limits");
     let outside = Scratch::new("outside");
     std::fs::write(outside.0.join("lib.so"), b"x").unwrap();
-    std::os::unix::fs::symlink(&outside.0, ws.0.join("link")).unwrap();
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink as link_directory;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_dir as link_directory;
+    link_directory(&outside.0, ws.0.join("link")).unwrap();
     std::fs::create_dir_all(ws.0.join("boot/app")).unwrap();
     for f in ["params", "fex.bin", "flat.cpio", "app/start", "Image"] {
         std::fs::write(ws.0.join("boot").join(f), b"own").unwrap();

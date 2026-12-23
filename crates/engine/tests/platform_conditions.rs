@@ -29,6 +29,7 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/engine/tests/view_trace.rs", "I/O"),
     ("crates/engine/tests/headless.rs", "I/O"),
     ("crates/engine/tests/linux_boot.rs", "I/O"),
+    ("crates/engine/tests/mcp_bench.rs", "I/O"),
     ("crates/engine/examples/same-call.rs", "I/O"),
     ("crates/unicorn-worker/Cargo.toml", "I/O"),
     ("crates/unicorn-worker/src/engine.rs", "I/O"),
@@ -53,20 +54,11 @@ const PERMITTED: &[(&str, &str)] = &[
     ("gui/shared/src/", "UI"),
     ("gui/WinUI3/src/main.rs", "UI"),
     // Known, not justified by the above: reference numbers recorded per
-    // system, one mechanical test recorded on macOS only, the MCU bench,
-    // which goes away as a whole, and the MCP server's tests that leave out
-    // Windows. None of those has run there: the server keeps the build
-    // computer's paths from its clients only when written with `/`
-    // (`bin/sweepersim/mcp/process.rs`), which `mcp_bench.rs` checks, and
-    // that file makes a Unix symbolic link; `sil_interface.rs` calls `cc`.
+    // system, one mechanical test recorded on macOS only, and the MCU bench,
+    // which goes away as a whole.
     ("crates/engine/src/physics/tests.rs", "reference numbers"),
     ("crates/engine/src/physics/tests/mats.rs", "macOS test"),
     ("crates/engine/src/bench/", "MCU bench"),
-    ("crates/engine/tests/mcp_bench.rs", "MCP on Windows"),
-    ("crates/engine/tests/mcp_faults.rs", "MCP on Windows"),
-    ("crates/engine/tests/mcp_firmware_job.rs", "MCP on Windows"),
-    ("crates/engine/tests/mcp_world.rs", "MCP on Windows"),
-    ("crates/engine/tests/sil_interface.rs", "MCP on Windows"),
 ];
 
 /// Whether a line of source asks which operating system it is built for or

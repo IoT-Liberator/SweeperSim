@@ -12,15 +12,24 @@ pub fn scratch(name: &str) -> PathBuf {
     directory
 }
 
-/// Runs the compiler with the headers on its include path. `CC` and `CXX`
-/// choose another one than the system's; on Windows it is clang.
-pub fn compile(language: Language, arguments: &[&str], files: &[&Path]) {
-    let (variable, standard, usual) = match language {
-        Language::C99 => ("CC", "-std=c99", ["cc", "clang"]),
-        Language::C11 => ("CC", "-std=c11", ["cc", "clang"]),
-        Language::Cpp17 => ("CXX", "-std=c++17", ["c++", "clang++"]),
+/// The compiler of a language. `CC` and `CXX` choose another one than the
+/// system's; on Windows it is clang.
+pub fn program(language: Language) -> String {
+    let (variable, usual) = match language {
+        Language::C99 | Language::C11 => ("CC", ["cc", "clang"]),
+        Language::Cpp17 => ("CXX", ["c++", "clang++"]),
     };
-    let compiler = std::env::var(variable).unwrap_or_else(|_| usual[cfg!(windows) as usize].into());
+    std::env::var(variable).unwrap_or_else(|_| usual[cfg!(windows) as usize].into())
+}
+
+/// Runs the compiler with the headers on its include path.
+pub fn compile(language: Language, arguments: &[&str], files: &[&Path]) {
+    let standard = match language {
+        Language::C99 => "-std=c99",
+        Language::C11 => "-std=c11",
+        Language::Cpp17 => "-std=c++17",
+    };
+    let compiler = program(language);
     let output = Command::new(&compiler)
         .args([standard, "-Wall", "-Wextra", "-pedantic", "-Werror", "-I"])
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("include"))

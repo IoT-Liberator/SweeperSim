@@ -1,4 +1,3 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 //! A client that knows only what the server tells it does the first half of
 //! a firmware job: discover, take the starter crate, add odometry and phase
 //! reports, build it with cargo, drive, evaluate, compare and keep a small

@@ -1,9 +1,10 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 //! The firmware interface of software in the loop: a direct-AP robot given by
 //! file, the processor link and its faults, and recording and replay.
 
 #[path = "mcp_bench/client.rs"]
 mod client;
+#[path = "../../firmware/tests/compiler/mod.rs"]
+mod compiler;
 
 use client::{sil_rlib, with, Client, Scratch};
 use sweepersim_engine::sil_tape::{self as tape, Reader};
@@ -300,8 +301,8 @@ fn a_recording_replays_bit_for_bit_and_finds_the_first_difference() {
         ),
     )
     .unwrap();
-    let program = ws.0.join("count");
-    assert!(Command::new("cc").arg("-O1").arg("-o").arg(&program).arg(&source).status().unwrap().success());
+    let program = ws.0.join(format!("count{}", std::env::consts::EXE_SUFFIX));
+    assert!(Command::new(compiler::program(compiler::Language::C99)).arg("-O1").arg("-o").arg(&program).arg(&source).status().unwrap().success());
     let out = Command::new(&program).arg(ws.0.join("a.rec")).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "4000 0 0 1");
 
