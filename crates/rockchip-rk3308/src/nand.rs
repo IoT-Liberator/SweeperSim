@@ -7,7 +7,6 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
 
 pub const DATA: usize = 2048;
 /// A page with its spare area.
@@ -41,13 +40,6 @@ pub struct Nand {
 }
 
 impl Nand {
-    /// Write the file of a blank chip.
-    pub fn create(path: &Path) -> io::Result<()> {
-        let mut file = File::create_new(path)?;
-        let block = vec![0xff; PAGE * PAGES_PER_BLOCK as usize];
-        (0..PAGES / PAGES_PER_BLOCK).try_for_each(|_| file.write_all(&block))
-    }
-
     /// The chip holding `file`, open for reading and writing.
     pub fn new(file: File) -> io::Result<Self> {
         let size = file.metadata()?.len();

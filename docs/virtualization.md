@@ -116,7 +116,9 @@ zero, and the machine says so once for each.
 The flash chip (256 MiB, 2 KiB pages with 64 spare bytes) is a file of
 276,824,064 bytes, the pages in order, each data then spare. It is opened for
 reading and writing as it is, so give the machine a copy. The controller makes
-no ECC bytes and reports no errors.
+no ECC bytes and reports no errors. The file is not what a chip reader gives,
+which has the ECC and system bytes between the data, so a dump taken from a
+real chip does not fit: make the file from a logical image with `nand-image`.
 
 `linux::load_with_tree` loads an arm64 `Image`, the caller's device tree and an
 optional initramfs; it rewrites only the command line, the initramfs addresses

@@ -154,6 +154,9 @@ fn regions<R: Read + Seek>(
 }
 
 /// Write the logical disk on the chip `raw` to `logical`.
+///
+/// A check of freshly written images: on a chip a kernel has started it fails
+/// on the open superblocks.
 pub fn read(
     geometry: Geometry,
     raw: impl Read + Seek,

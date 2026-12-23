@@ -111,6 +111,15 @@ fn flash(data: &[u8], spare: &[u8]) -> Nand {
 }
 
 #[test]
+fn the_boot_loader_leaves_the_32_khz_clock_running() {
+    let mut chip = rockchip_rk3308::Rk3308::new();
+    rk3308::boot_loader(&mut chip);
+    // CLKSEL_CON2 bits 9:8 select the fractional divider, CON3 holds 64/46875.
+    assert_eq!(chip.read(0xff50_0108, 4).map(|v| v >> 8 & 3), Some(2));
+    assert_eq!(chip.read(0xff50_010c, 4), Some(64 << 16 | 46875));
+}
+
+#[test]
 #[ignore = "creates a VM: run through sign-run.sh"]
 fn a_guest_uses_gpio_pwm_adc_i2c_and_a_uart_at_their_real_addresses() {
     let (mut machine, chip) = rk3308::machine(

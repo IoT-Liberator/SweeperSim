@@ -89,6 +89,9 @@ enum Block {
 
 /// Blocks no robot here needs, by first address, size and name: registers
 /// read zero and writes are dropped.
+/// Turns of the DMA controllers in one [`Rk3308::transfer`].
+const ROUNDS: u32 = 1 << 16;
+
 const STUBS: [(u64, u64, &str); 8] = [
     (0xff00_8000, 0x3000, "USB PHY GRF"),
     (0xff00_b000, 0x1000, "detect GRF"),
@@ -226,10 +229,6 @@ pub struct Rk3308 {
     /// The stubs touched, one bit each, and those not yet taken.
     stubbed: u32,
     newly_stubbed: Vec<&'static str>,
-    /// Per bank, the pads driven as outputs and their levels, and each change
-    /// of them not yet taken.
-    outputs: [(u32, u32); 5],
-    changes: Vec<(u64, Pin, Option<bool>)>,
 }
 
 impl Default for Rk3308 {
@@ -256,14 +255,12 @@ impl Rk3308 {
             dmac: Default::default(),
             stubbed: 0,
             newly_stubbed: Vec::new(),
-            outputs: Default::default(),
-            changes: Vec::new(),
         }
     }
 
     /// Back to how [`Rk3308::new`] leaves the chip, at the same time and with
     /// what is wired to it: bus devices, pads driven from outside, voltages.
-    /// Bytes already sent and pin changes not yet taken stay.
+    /// Bytes already sent stay.
     pub fn reset(&mut self) {
         self.cru = Cru::default();
         self.grf = Grf::default();
@@ -371,16 +368,23 @@ impl Rk3308 {
     /// [`Rk3308::advance`].
     pub fn transfer(&mut self, base: u64, ram: &mut [u8]) {
         self.nandc.transfer(base, ram);
-        // What one controller moves may be what the other waits for.
-        for n in [0, 1, 0] {
-            let mut dmac = std::mem::take(&mut self.dmac[n]);
-            dmac.run(&mut Master {
-                chip: self,
-                base,
-                ram,
-                second: n == 1,
-            });
-            self.dmac[n] = dmac;
+        // What one channel moves may be what another waits for. A program that
+        // never ends would keep this going, so the rounds are counted.
+        for _ in 0..ROUNDS {
+            let mut moved = false;
+            for n in 0..self.dmac.len() {
+                let mut dmac = std::mem::take(&mut self.dmac[n]);
+                moved |= dmac.run(&mut Master {
+                    chip: self,
+                    base,
+                    ram,
+                    second: n == 1,
+                });
+                self.dmac[n] = dmac;
+            }
+            if !moved {
+                break;
+            }
         }
     }
 
@@ -427,28 +431,6 @@ impl Rk3308 {
             all | u32::from(self.level(Pin((bank * 32 + index) as u8))) << index
         });
         self.gpio[bank].pads(levels);
-        self.record(bank);
-    }
-
-    /// Note what changed among the pads the chip drives.
-    fn record(&mut self, bank: usize) {
-        let pin = |index: u32| Pin((bank as u32 * 32 + index) as u8);
-        let now = (0..32).fold((0, 0), |(driven, high), index| match self.pin(pin(index)) {
-            Some(level) => (driven | 1 << index, high | u32::from(level) << index),
-            None => (driven, high),
-        });
-        let before = std::mem::replace(&mut self.outputs[bank], now);
-        let changed = (before.0 ^ now.0) | (before.1 ^ now.1);
-        for index in (0..32).filter(|i| changed >> i & 1 != 0) {
-            self.changes
-                .push((self.now, pin(index), self.pin(pin(index))));
-        }
-    }
-
-    /// Every change of a pad the chip drives as a GPIO output since the last
-    /// call, with its time: `None` where it stopped driving.
-    pub fn take_pin_changes(&mut self) -> Vec<(u64, Pin, Option<bool>)> {
-        std::mem::take(&mut self.changes)
     }
 
     /// Drive a pad from outside, or let it go.

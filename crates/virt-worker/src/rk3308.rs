@@ -84,9 +84,20 @@ impl Bus for Board {
     }
 }
 
+/// What the boot loader has done before the kernel starts, beyond the PLLs the
+/// chip comes with: the 32 kHz clock is the crystal times 64/46875, as vendor
+/// U-Boot (`drivers/clk/rockchip/clk_rk3308.c`) sets it. Without it that clock
+/// has no parent.
+pub fn boot_loader(chip: &mut Rk3308) {
+    const CRU: u64 = 0xff50_0000;
+    chip.write(CRU + 0x108, 4, 0x0300_0200);
+    chip.write(CRU + 0x10c, 4, 64 << 16 | 46875);
+}
+
 pub fn machine<V: Vcpu>(cpu: V, ram_size: usize) -> Result<(Machine<V>, Chip), String> {
     let mut machine = Machine::with_map(cpu, ram_size, MAP)?;
     let chip = Chip::default();
+    boot_loader(&mut chip.lock().unwrap_or_else(|e| e.into_inner()));
     let hz = machine.hz();
     machine.attach(Box::new(Board {
         chip: chip.clone(),

@@ -116,7 +116,7 @@ impl Spi {
     /// Whether the DMA request of one direction is up for a burst of `bytes`.
     pub fn request(&self, receive: bool, bytes: usize) -> bool {
         // Frames of one or two bytes, CTRLR0 bits 1:0.
-        let words = bytes.div_ceil(1 + usize::from(self.control0 & 3 == 1));
+        let words = bytes.div_ceil(1 + usize::from(self.control0 & 3 == 2));
         if receive {
             self.dma_control & 1 != 0 && self.rx.len() >= words
         } else {

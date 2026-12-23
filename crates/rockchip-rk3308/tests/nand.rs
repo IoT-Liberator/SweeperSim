@@ -23,7 +23,7 @@ impl Blank {
     fn new(name: &str) -> Self {
         let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
         std::fs::remove_file(&path).ok();
-        Nand::create(&path).unwrap();
+        std::fs::write(&path, vec![0xff; (PAGES * PAGE) as usize]).unwrap();
         Self(path)
     }
 

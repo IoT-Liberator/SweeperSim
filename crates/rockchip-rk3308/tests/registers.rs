@@ -445,10 +445,8 @@ fn a_reset_keeps_what_is_wired_to_the_chip() {
     set(c, 0xff12_0000 + 0x0c, 1);
     set(c, UART2, u32::from(b'x'));
     c.uart_receive(2, b"old");
-    c.take_pin_changes();
     c.reset();
     assert_eq!(c.pin(Pin::new(0, 'A', 5)), None);
-    assert_eq!(c.take_pin_changes(), [(500, Pin::new(0, 'A', 5), None)]);
     assert_eq!(*sink.1.lock().unwrap(), [true, false], "select released");
     assert_eq!(c.uart_waiting(2), 0);
     assert_eq!(c.uart_take(2), [(500, b'x')], "already on the wire");
@@ -462,32 +460,6 @@ fn a_reset_keeps_what_is_wired_to_the_chip() {
     set(c, I2C0 + 0x10, 1);
     run_to_next(c);
     assert_eq!(get(c, I2C0 + 0x1c) & 0x44, 0x04);
-}
-
-#[test]
-fn output_changes_carry_their_time() {
-    let c = &mut Rk3308::new();
-    let pin = Pin::new(0, 'A', 5);
-    c.advance(10);
-    set(c, GPIO0 + 0x04, 1 << 5);
-    c.advance(20);
-    set(c, GPIO0, 1 << 5);
-    set(c, GPIO0, 1 << 5);
-    c.advance(30);
-    set(c, GPIO0, 0);
-    // Given to another function, the pad is no longer driven as GPIO.
-    c.advance(40);
-    masked(c, GRF, 3 << 10, 1 << 10);
-    assert_eq!(
-        c.take_pin_changes(),
-        [
-            (10, pin, Some(false)),
-            (20, pin, Some(true)),
-            (30, pin, Some(false)),
-            (40, pin, None)
-        ]
-    );
-    assert!(c.take_pin_changes().is_empty());
 }
 
 #[test]
@@ -567,15 +539,6 @@ fn the_grf_reports_which_plls_are_locked() {
 }
 
 #[test]
-fn the_boot_loader_leaves_the_32_khz_clock_running() {
-    let c = &mut Rk3308::new();
-    // Vendor U-Boot sets SCLK_RTC32K from the crystal through its fractional
-    // divider: CLKSEL_CON2 bits 9:8 select it, CON3 holds 64/46875.
-    assert_eq!(get(c, CRU + 0x108) >> 8 & 3, 2);
-    assert_eq!(get(c, CRU + 0x10c), 64 << 16 | 46875);
-}
-
-#[test]
 fn blocks_nothing_needs_read_zero_and_are_named_once() {
     let c = &mut Rk3308::new();
     for at in [
@@ -621,4 +584,11 @@ fn a_uart_below_its_trigger_level_reports_a_character_timeout() {
     assert!(c.irq(20));
     c.uart_receive(2, b"b");
     assert_eq!(get(c, reg(2)) & 0x0f, 0x04);
+}
+
+#[test]
+fn the_32_khz_clock_is_not_set_at_power_on() {
+    let c = &mut Rk3308::new();
+    assert_eq!(get(c, CRU + 0x108), 0);
+    assert_eq!(get(c, CRU + 0x10c), 0);
 }

@@ -32,11 +32,6 @@ impl Default for Cru {
             registers.insert(pll + 4, refdiv | 1 << 6 | 1 << 12);
         }
         registers.insert(MODE, 0x55);
-        // And the 32 kHz clock: the crystal times 64/46875, as vendor U-Boot
-        // (`drivers/clk/rockchip/clk_rk3308.c`) sets it. Its other parents
-        // are not there, and 4.4 gives nobody an orphan clock.
-        registers.insert(0x100 + 2 * 4, 2 << 8);
-        registers.insert(0x100 + 3 * 4, 64 << 16 | 46875);
         Self { registers }
     }
 }

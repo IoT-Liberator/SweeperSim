@@ -185,3 +185,123 @@ fn the_second_controllers_requests_are_its_own() {
     assert_eq!(b.get(0xff2d_0100) & 0xf, 7, "waiting");
     assert_eq!(b.chip.uart_waiting(1), 1);
 }
+
+const SPI0: u64 = 0xff12_0000;
+
+/// SPI0 by DMA as the driver does it, both directions on the first controller:
+/// `bursts` bursts of `beats` words of `size` bytes, received into `TO` with one call to
+/// `transfer` once both channels stand.
+fn spi_exchange(b: &mut Bench, bursts: u8, beats: u32, size: u32) {
+    let length = usize::from(bursts) * (beats * size) as usize;
+    let burst =
+        control(beats, false, false) | size.trailing_zeros() << 1 | size.trailing_zeros() << 15;
+    let program = |from: u32, to: u32, request: u8, moves: u32| {
+        let mut p = mov(CCR, burst | moves);
+        p.extend(mov(SAR, from));
+        p.extend(mov(DAR, to));
+        let [wait, move_one, store] = if request == 0 {
+            [0x32, 0x04, 0x2b]
+        } else {
+            [0x32, 0x27, 0x08]
+        };
+        p.extend([0x20, bursts - 1, wait, request << 3, move_one]);
+        if move_one == 0x27 {
+            p.push(request << 3);
+        }
+        p.push(store);
+        if store == 0x2b {
+            p.push(request << 3);
+        }
+        let length = p.len() as u8;
+        // Back to the WFP, which follows the three moves and the loop count.
+        let body = length - 20;
+        p.extend([0x38, body, 0x00]);
+        p
+    };
+    let ram = RAM as u32;
+    let send = program(ram + FROM as u32, SPI0 as u32 + 0x400, 0, 1);
+    let receive = program(SPI0 as u32 + 0x800, ram + TO as u32, 1, 1 << 14);
+    for (n, byte) in b.ram[FROM..FROM + length].iter_mut().enumerate() {
+        *byte = n as u8 ^ 0x5a;
+    }
+    b.ram[0x100..0x100 + receive.len()].copy_from_slice(&receive);
+    // Frames of one or two bytes, a chip select and the block enabled; the
+    // DMA requests stay off until both channels wait.
+    b.set(SPI0, u32::from(size == 2) + 1);
+    b.set(SPI0 + 0x0c, 1);
+    b.set(SPI0 + 0x08, 1);
+    b.go(0, &send);
+    let [a, b1, c, d] = (ram + 0x100).to_le_bytes();
+    b.debug([0xa2, 1, a, b1, c, d], None);
+    assert!(b.chip.write(SPI0 + 0x3c, 4, 3));
+    b.run();
+}
+
+/// What comes back is what went out: a device that answers what it is sent.
+struct Echo;
+
+impl rockchip_rk3308::SpiDevice for Echo {
+    fn select(&mut self, _selected: bool) {}
+    fn transfer(&mut self, word: u16, _now: u64) -> u16 {
+        word
+    }
+}
+
+fn echoing() -> Bench {
+    let mut b = Bench::new();
+    b.chip.attach_spi(0, 0, Box::new(Echo));
+    b
+}
+
+#[test]
+fn spi_moves_sixteen_bit_words_by_dma() {
+    let b = &mut echoing();
+    spi_exchange(b, 40, 1, 2);
+    for _ in 0..100 {
+        b.run();
+    }
+    assert_eq!(b.ram[TO..TO + 80], b.ram[FROM..FROM + 80]);
+}
+
+#[test]
+fn one_call_moves_until_nothing_moves() {
+    let b = &mut echoing();
+    spi_exchange(b, 255, 8, 1);
+    assert_eq!(b.ram[TO..TO + 2040], b.ram[FROM..FROM + 2040]);
+}
+
+#[test]
+fn loads_beyond_the_line_buffers_fault_the_channel() {
+    let mut b = Bench::new();
+    // Bursts of 16 beats of 8 bytes: eight fill the 1 KiB, a ninth does not fit.
+    let mut program = mov(CCR, control(16, true, true) | 3 << 1 | 3 << 15);
+    program.extend(mov(SAR, (RAM as usize + FROM) as u32));
+    program.extend([0x20, 7, 0x04, 0x38, 1]);
+    let full = program.len() as u32;
+    program.extend([0x04, 0x00]);
+    b.go(0, &program);
+    assert_eq!(b.get(DMAC0 + 0x100) & 0xf, 0xf, "faulting");
+    assert_eq!(b.get(DMAC0 + 0x104), RAM as u32 + full, "at the ninth load");
+    assert_eq!(b.get(DMAC0 + 0x40), 1 << 12, "no room in the MFIFO");
+}
+
+#[test]
+fn wfe_and_conditional_loop_ends_nobody_sends_fault() {
+    for op in [0x33, 0x36, 0x37] {
+        let mut b = Bench::new();
+        b.go(0, &[0x20, 1, op, 0, 0x00]);
+        assert_eq!(b.get(DMAC0 + 0x100) & 0xf, 0xf, "{op:#x}");
+    }
+}
+
+#[test]
+fn a_loop_back_past_address_zero_faults() {
+    let mut b = Bench::new();
+    // At address 0: LP 2, then LPEND five bytes back.
+    b.ram[..4].copy_from_slice(&[0x20, 1, 0x38, 5]);
+    assert!(b.chip.write(DMAC0 + 0xd08, 4, 0xa2 << 16));
+    assert!(b.chip.write(DMAC0 + 0xd0c, 4, 0));
+    assert!(b.chip.write(DMAC0 + 0xd04, 4, 0));
+    b.chip.transfer(0, &mut b.ram);
+    assert_eq!(b.get(DMAC0 + 0x100) & 0xf, 0xf);
+}

@@ -3,8 +3,8 @@
 //! `drivers/dma/pl330.c` uses one: its eight channels execute programs from
 //! memory, started and killed through the debug registers, paced by
 //! peripheral requests and reporting through events. Transfers take no time.
-//! Caches, the secure state, WFE and the barriers have no effect; an
-//! instruction it does not know faults the channel.
+//! Caches, the secure state and the barriers have no effect; an instruction it
+//! does not know faults the channel.
 
 use std::collections::VecDeque;
 
@@ -37,6 +37,10 @@ const CONFIGURATION: [u32; 6] = [
 /// An invalid instruction, in the channel's fault type register.
 const UNDEFINED: u32 = 1;
 const BUS: u32 = 1 << 16;
+/// No room left in the MFIFO.
+const FULL: u32 = 1 << 12;
+/// The 128 lines of 8 bytes the configuration registers give.
+const MFIFO: usize = 1024;
 /// A program that never waits is stopped after this many instructions.
 const RUNAWAY: u32 = 1 << 24;
 
@@ -131,7 +135,13 @@ impl Channel {
         match op {
             0x00 => self.state = State::Stopped,
             // LD, ST and their peripheral forms; single and burst alike.
-            0x04..=0x07 | 0x25 | 0x27 => self.load(port).then_some(()).ok_or(BUS)?,
+            0x04..=0x07 | 0x25 | 0x27 => {
+                let (size, beats, _) = side(self.control, 0);
+                if self.buffer.len() + size * beats > MFIFO {
+                    return Err(FULL);
+                }
+                self.load(port).then_some(()).ok_or(BUS)?;
+            }
             0x08..=0x0b | 0x29 | 0x2b => self.store(port).then_some(()).ok_or(BUS)?,
             0x12 | 0x13 | 0x18 | 0x35 => {}
             0x20 | 0x22 => self.loops[usize::from(op >> 1 & 1)] = code[1].into(),
@@ -164,11 +174,11 @@ impl Channel {
                 }
             }
             // LPEND: bit 2 the loop counter, bit 4 clear for ever.
-            0x28..=0x3f => {
+            0x28 | 0x2c | 0x38 | 0x39 | 0x3b | 0x3c | 0x3d | 0x3f => {
                 let counter = &mut self.loops[usize::from(op >> 2 & 1)];
                 if op & 1 << 4 == 0 || *counter != 0 {
                     *counter = counter.saturating_sub(1);
-                    next = self.pc - u32::from(code[1]);
+                    next = self.pc.wrapping_sub(code[1].into());
                 }
             }
             _ => return Err(UNDEFINED),
@@ -282,8 +292,9 @@ impl Dmac {
         }
     }
 
-    /// Run every channel as far as it can go.
-    pub fn run(&mut self, port: &mut dyn Port) {
+    /// Run every channel as far as it can go. Whether any of them moved.
+    pub fn run(&mut self, port: &mut dyn Port) -> bool {
+        let mut moved = false;
         for channel in &mut self.channels {
             let mut budget = RUNAWAY;
             while matches!(channel.state, State::Executing | State::Waiting) {
@@ -296,6 +307,7 @@ impl Dmac {
                     Ok(None) => None,
                     Err(fault) => Some(fault),
                 };
+                moved = true;
                 budget -= 1;
                 if let Some(fault) = fault.or((budget == 0).then_some(UNDEFINED)) {
                     channel.state = State::Faulting;
@@ -303,5 +315,6 @@ impl Dmac {
                 }
             }
         }
+        moved
     }
 }
