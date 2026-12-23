@@ -50,7 +50,7 @@ try {
     $null = New-Item -ItemType Directory -Force -Path $licenses
     Copy-Item -LiteralPath "$root\LICENSE","$root\NOTICE","$root\THIRD-PARTY-NOTICES.txt" -Destination $licenses
     Copy-Item -LiteralPath "$root\crates\cortexsim-core\NOTICE" -Destination "$licenses\cortexsim-core-NOTICE.txt"
-    foreach ($crate in 'unicorn-worker','sim-ipc-proto','r16-soc','cortexsim-core') {
+    foreach ($crate in 'unicorn-worker','sim-ipc-proto','r16-soc','cpu-backend','cortexsim-core') {
         foreach ($file in Get-ChildItem -Path "$root\crates\$crate\LICENSE*" -File) {
             Copy-Item -LiteralPath $file.FullName -Destination "$licenses\$crate-$($file.Name).txt"
         }

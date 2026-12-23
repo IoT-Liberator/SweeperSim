@@ -1,0 +1,107 @@
+# Virtualised guests
+
+Where the host's processor can run a guest's architecture, the guest can run on
+the host's hypervisor instead of an emulator. The simulator still owns the
+devices and the clock.
+
+## What works
+
+| | State |
+| --- | --- |
+| AArch64 guest on Apple Silicon (Hypervisor.framework) | Runs: our bare-metal guest and a Linux guest |
+| AArch64 guest on ARM64 Linux (KVM) | Written, compiled and linked for aarch64-linux; **never run** |
+| 32-bit ARM guest on ARM64 Linux with AArch32 at EL1 (KVM) | vCPU setup written, never run; the R16 board is not ported |
+| ARM64 Windows (WHP) | Not written |
+| R16 (32-bit Cortex-A7) on a Mac | Impossible: Apple Silicon has no AArch32. Emulated by `unicorn-worker` |
+| Cortex-M | Cannot be virtualised on any of these hosts |
+
+The simulator itself has no robot with an AArch64 processor yet, so its
+sessions do not use `virt-worker`.
+
+## Parts
+
+- `crates/cpu-backend` (MIT or Apache-2.0): the boundary. `CpuBackend` is what
+  a board needs (registers, counter, run to a limit, offer an interrupt); the
+  Unicorn engine of `unicorn-worker` implements it. `vcpu::Vcpu` is one
+  hardware vCPU; HVF and KVM implement it. `select` chooses between emulation
+  and virtualisation and says why something is impossible.
+- `crates/virt-worker` (Apache-2.0): a separate program with no Unicorn and no
+  GPL code. One vCPU, RAM at `0x4000_0000`, a GICv2 at `0x0800_0000` (the
+  model of `r16-soc`), a PL011 at `0x0900_0000` (SPI 1), the virtual timer, the
+  PSCI calls a single-CPU Linux makes, and a device tree it builds itself.
+
+## Time
+
+Guest time is the virtual counter. It advances only while the guest is being
+run: it stands while the simulator is paused and while the host serves a device
+access. When the guest waits in WFI (on HVF) the counter jumps to the next
+timer event, so idle time costs nothing. Reads of the physical counter are
+trapped by the framework and answered with the virtual one.
+
+A deadline in busy code is enforced by a second thread. The stop comes late by
+the host's wake-up latency: microseconds usually, much more on a loaded host.
+
+**Runs are not bit-repeatable.** How far the guest gets in a slice depends on
+the host's speed and load, so interrupts arrive at different instructions in
+two runs, and boot takes a different amount of guest time. Where a run must
+repeat exactly, emulate.
+
+On KVM, WFI is waited out inside the kernel, so idle time is spent at the
+host's rate.
+
+## Choosing
+
+`auto`, `emulate` or `virtualize` (`virt-worker boot --cpu`). An impossible
+request fails with the reason. There is no AArch64 emulator here (Unicorn is
+built for arm only), so an AArch64 guest is virtualised or not run.
+
+## Speed
+
+On an Apple M2 Max, heavily loaded: guest code ran as fast as the same loop
+natively. A device access that leaves the guest costs about 5 µs, against about
+20 ns in Unicorn, so a guest that does little but access devices may be faster
+emulated. An interrupt controller and a serial port served in user space add
+such exits.
+
+## Running it
+
+On macOS a program that creates a VM must carry the
+`com.apple.security.hypervisor` entitlement; an ad hoc signature is enough.
+
+```sh
+cargo build --release -p virt-worker
+codesign --force --sign - --entitlements crates/virt-worker/entitlements.plist \
+    target/release/virt-worker
+
+init=$(examples/linux-arm64/build-init.sh)
+target/release/virt-worker boot --kernel Image --init "$init"
+```
+
+`Image` is an uncompressed AArch64 kernel;
+`examples/linux-arm64/build-kernel.sh` builds one on a Linux host. Type
+`uptime`, `sleep 5` or `poweroff`.
+
+The tests that create a VM are ignored by default:
+
+```sh
+export VIRT_LINUX_IMAGE=/path/to/Image VIRT_LINUX_INIT="$init"
+cargo --config "target.aarch64-apple-darwin.runner=['$PWD/crates/virt-worker/sign-run.sh']" \
+    test --release -p virt-worker -- --include-ignored --test-threads=1
+```
+
+On Linux the same tests need only access to `/dev/kvm`
+(`cargo test --release -p virt-worker -- --include-ignored`).
+
+## Serving the simulator
+
+`virt-worker --shm NAME --session HEX ...` speaks the worker protocol of
+`sim-ipc-proto` with the profile `a64-virt`: the host loads RAM, `INIT` gives
+the entry point and the device tree address, and each `RUN_QUANTUM` runs the
+guest for a number of 24 MHz ticks. Nothing runs between requests.
+
+## Limits
+
+One vCPU. No disk, network, GPIO or other SoC peripherals: a real SoC (such as
+an RK3308) needs its own device models. Device accesses must be single loads
+and stores, as Linux's accessors are. System registers the framework traps
+read as zero. No debugger, snapshot or register trace.

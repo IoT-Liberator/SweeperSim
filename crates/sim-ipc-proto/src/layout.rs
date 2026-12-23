@@ -46,6 +46,8 @@ pub struct Profile {
 
 /// Allwinner R16 (sun8i) of the Roborock S50: one Cortex-A7 core, 512 MiB.
 pub const PROFILE_R16: u32 = 1;
+/// A virtualised ARM64 board (virt-worker): one core, devices served by exits.
+pub const PROFILE_A64_VIRT: u32 = 2;
 
 impl Profile {
     pub fn r16() -> Self {
@@ -59,6 +61,20 @@ impl Profile {
             ram_size: 512 << 20,
             mmio_base: 0x0100_0000,
             mmio_size: 0x0100_0000,
+        }
+    }
+
+    pub fn a64_virt(ram_size: u64) -> Self {
+        let mut name = [0u8; 32];
+        name[..8].copy_from_slice(b"a64-virt");
+        Self {
+            id: PROFILE_A64_VIRT,
+            _reserved: 0,
+            name,
+            ram_base: 0x4000_0000,
+            ram_size,
+            mmio_base: 0x0800_0000,
+            mmio_size: 0x0200_0000,
         }
     }
 

@@ -5,6 +5,7 @@
 //! validated against (`docs/internal/worker-design.md`, section 3).
 
 use crate::engine::{Dispatch, Engine, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
+use cpu_backend::{CpuBackend, Limit};
 use r16_soc::{arisc::Arisc, BoardOutput, DeviceIo};
 use sim_ipc_proto::proto::{path, stop, BoardStatus, InitRequest, Payload, QuantumReply, QuantumRequest, Regs, TRACE_POWER_BUS, TRACE_QMC_READ};
 use sim_ipc_proto::ring::{Drainer, PushError, Pusher, ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, TWI_ACK, UART_RX};
@@ -381,7 +382,7 @@ impl Board {
         decide: Option<&dyn Decide>,
     ) -> Result<QuantumReply, String> {
         let mut reply = QuantumReply::zeroed();
-        let ticks = self.engine.timer().value + request.step;
+        let ticks = self.engine.ticks() + request.step;
         self.engine.set_ticks(ticks);
         self.hooks.get_mut().trace_power_bus = request.flags & TRACE_POWER_BUS != 0;
         self.hooks.get_mut().trace_qmc = request.flags & TRACE_QMC_READ != 0;
@@ -431,7 +432,7 @@ impl Board {
             if generic && !deliverable {
                 reply.stop = stop::WFI;
             } else {
-                self.execute(pc, IDLE_BYTES, &mut reply);
+                self.execute(IDLE_BYTES, &mut reply);
             }
         } else {
             if let Some(decide) = decide {
@@ -443,9 +444,7 @@ impl Board {
                 budget = self.run_to_unmask(budget, &mut reply)?;
             }
             if budget > 0 {
-                let pc = self.engine.reg(PC)?;
-                let thumb = (self.engine.reg(CPSR)? >> 5) & 1;
-                self.execute(pc | thumb, budget, &mut reply);
+                self.execute(budget, &mut reply);
             }
         }
         self.flush(tx)?;
@@ -453,19 +452,11 @@ impl Board {
         Ok(reply)
     }
 
-    /// IRQ entry through the high vector, unless the guest has IRQs masked.
+    /// Offer the pending interrupt to the CPU; `false` while it is masked.
     fn enter_irq(&mut self) -> Result<bool, String> {
-        let cpsr = self.engine.reg(CPSR)?;
-        if cpsr & 0x80 != 0 {
-            return Ok(false);
-        }
-        let pc = self.engine.reg(PC)?;
-        self.engine.set_reg(CPSR, (cpsr & !0x0700_fc3f) | 0x12 | 0x80)?;
-        self.engine.set_reg(SPSR, cpsr)?;
-        self.engine.set_reg(LR, pc.wrapping_add(4))?;
-        self.engine.set_reg(PC, 0xffff_0018)?;
-        self.irq += 1;
-        Ok(true)
+        let taken = self.engine.interrupt()?;
+        self.irq += u64::from(taken);
+        Ok(taken)
     }
 
     /// An interrupt is pending and the guest masked IRQs, as an idle loop does
@@ -479,9 +470,7 @@ impl Board {
             if used >= budget {
                 break;
             }
-            let pc = self.engine.reg(PC)?;
-            let thumb = (self.engine.reg(CPSR)? >> 5) & 1;
-            self.execute(pc | thumb, MASKED_BYTES, reply);
+            self.execute(MASKED_BYTES, reply);
             used += reply.consumed as i64;
             if matches!(reply.stop, stop::ENGINE_ERROR | stop::FAULT) {
                 reply.consumed = used as u64;
@@ -499,9 +488,9 @@ impl Board {
         (LOWMEM + 4..LOWMEM + 0x80_0000).contains(&pc) && self.engine.ram_at((pc - LOWMEM - 4) as usize, 4) == WFI
     }
 
-    fn execute(&mut self, pc: u32, budget: i64, reply: &mut QuantumReply) {
-        let run = self.engine.execute(pc, budget);
-        let left = self.engine.budget_left();
+    fn execute(&mut self, budget: i64, reply: &mut QuantumReply) {
+        let run = self.engine.run(Limit::CodeBytes(budget));
+        let left = self.engine.code_left();
         let consumed = (budget - left).max(0) as u64;
         // Steps before this one in the same quantum are already counted.
         reply.consumed = consumed;

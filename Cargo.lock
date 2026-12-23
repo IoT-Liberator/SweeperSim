@@ -77,6 +77,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpu-backend"
+version = "0.1.0"
+
+[[package]]
 name = "dock-firmware-example"
 version = "0.1.0"
 
@@ -721,6 +725,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 name = "unicorn-worker"
 version = "0.1.0"
 dependencies = [
+ "cpu-backend",
  "libloading",
  "r16-soc",
  "sim-ipc-proto",
@@ -732,6 +737,15 @@ name = "v2-firmware-example"
 version = "0.1.0"
 dependencies = [
  "sweepersim-sil",
+]
+
+[[package]]
+name = "virt-worker"
+version = "0.1.0"
+dependencies = [
+ "cpu-backend",
+ "r16-soc",
+ "sim-ipc-proto",
 ]
 
 [[package]]
