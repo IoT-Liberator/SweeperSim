@@ -471,8 +471,7 @@ impl EngineHost {
                     ("seed", config.seed.to_string()),
                 ];
                 let selected = Arc::new(choice.robot);
-                let motion = selected.slot(Role::Motion).filter(|name| config.slots.contains_key(&SlotId((*name).into())));
-                let mcu = motion.map(&library).transpose()?;
+                let mcu = selected.slot(Role::Motion).map(&library).transpose()?;
                 let navigation = processors.iter().find(|p| p.navigates()).expect("checked by Robot::parse");
                 let navigation = library(&navigation.name)?;
                 let capabilities = native_for(&selected);

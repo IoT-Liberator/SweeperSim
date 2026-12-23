@@ -72,6 +72,8 @@ pub struct ProcessorSpec {
     pub role: Role,
     /// A session may leave it out.
     pub optional: bool,
+    /// The description says that it runs Linux.
+    pub linux: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

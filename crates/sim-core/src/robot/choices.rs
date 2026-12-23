@@ -47,12 +47,30 @@ fn slots(processors: &[ProcessorSpec]) -> Vec<&ProcessorSpec> {
     slots
 }
 
-fn word(processor: &ProcessorSpec) -> &'static str {
-    match processor.role {
-        Role::Navigation | Role::Both => "Linux CPU",
-        Role::Motion => "MCU",
-        Role::Neither => "processor",
+/// What a processor is, as far as the description and its chip tell; never
+/// guessed from its role.
+fn word(processor: &ProcessorSpec) -> Option<&'static str> {
+    if processor.linux || matches!(processor.chip.as_str(), "Allwinner R16" | "RK3308") {
+        Some("Linux CPU")
+    } else {
+        processor.chip.starts_with("STM32").then_some("MCU")
     }
+}
+
+/// The processor in a sentence.
+fn the(processor: &ProcessorSpec) -> String {
+    word(processor).map_or_else(|| format!("processor {}", processor.name), |word| format!("the {word}"))
+}
+
+/// The processor with its slot.
+fn with_slot(processor: &ProcessorSpec) -> String {
+    let slot = word(processor).map(|_| format!(" (slot {})", processor.name));
+    the(processor) + &slot.unwrap_or_default()
+}
+
+fn sentence(mut text: String) -> String {
+    text[..1].make_ascii_uppercase();
+    text
 }
 
 fn refuse(code: &'static str, detail: impl Into<String>) -> Result<(), Refusal> {
@@ -62,13 +80,17 @@ fn refuse(code: &'static str, detail: impl Into<String>) -> Result<(), Refusal> 
 /// Whether `robot` may run with `filled`, a kind for each filled slot.
 pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Refusal> {
     let slots = slots(&robot.processors);
-    let known = filled.keys().all(|name| slots.iter().any(|p| p.name == *name));
-    if !known || slots.iter().any(|p| !p.optional && !filled.contains_key(p.name.as_str())) {
-        let list: Vec<_> = slots.iter().map(|p| format!("{} ({})", p.name, word(p))).collect();
-        return refuse(
-            "processor_slots",
-            format!("Fill these processors of the robot, and no others: {}.", list.join(", ")),
-        );
+    if let Some(name) = filled.keys().find(|name| !slots.iter().any(|p| p.name == **name)) {
+        let detail = if robot.processors.iter().any(|p| p.name == *name) {
+            format!("Nothing runs on processor {name} yet: leave it empty.")
+        } else {
+            let names: Vec<_> = slots.iter().map(|p| p.name.as_str()).collect();
+            format!("The robot has no processor {name}. Its processors: {}.", names.join(", "))
+        };
+        return refuse("processor_slots", detail);
+    }
+    if let Some(missing) = slots.iter().find(|p| !filled.contains_key(p.name.as_str())) {
+        return refuse("processor_slots", format!("Nothing is given for {}.", with_slot(missing)));
     }
     let libraries = filled.values().filter(|k| **k == ImageKind::FirmwareLibrary).count();
     if libraries == filled.len() {
@@ -77,7 +99,7 @@ pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Re
     if libraries != 0 {
         return refuse(
             "mixed_firmware_library",
-            "A firmware library stands in for the whole robot: give one for every processor or for none.",
+            "Firmware libraries cannot be combined with emulated processors or processor libraries: use them for every processor or for none.",
         );
     }
     if !board_wired(robot) {
@@ -85,26 +107,27 @@ pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Re
     }
     for processor in &slots {
         if filled.get(processor.name.as_str()) == Some(&ImageKind::Image) && !can_emulate(&processor.chip) {
-            let (word, chip) = (word(processor), &processor.chip);
+            let chip = &processor.chip;
             return refuse(
                 "chip_not_emulated",
-                format!("The {word} chip ({chip}) cannot be emulated here: give that processor a library."),
+                sentence(format!("{} cannot be emulated here (chip {chip}): give it a processor library.", the(processor))),
             );
         }
     }
     let mixed = filled.values().any(|k| *k == ImageKind::Image)
         && filled.values().any(|k| *k == ImageKind::ProcessorLibrary);
-    match (mixed, robot.tightly_coupled) {
-        (true, Some(true)) => refuse(
-            "tightly_coupled",
-            "The Linux CPU and the MCU of this robot are tightly coupled: emulate both or give both a library.",
-        ),
-        (true, None) => refuse(
-            "tightly_coupled",
-            "It is not known how tightly the Linux CPU and the MCU of this robot are coupled: emulate both or give both a library.",
-        ),
-        _ => Ok(()),
+    if !mixed || robot.tightly_coupled == Some(false) {
+        return Ok(());
     }
+    let pair = slots.iter().map(|p| the(p)).collect::<Vec<_>>().join(" and ");
+    let same = "emulate both or give both a processor library.";
+    refuse(
+        "tightly_coupled",
+        match robot.tightly_coupled {
+            Some(_) => sentence(format!("{pair} of this robot must run the same way, because they are tightly coupled: {same}")),
+            None => format!("It is not known how tightly {pair} of this robot are coupled, so they must run the same way: {same}"),
+        },
+    )
 }
 
 /// Every set that [`check`] accepts.
@@ -115,15 +138,11 @@ pub fn choices(robot: &Robot) -> Vec<BTreeMap<&str, ImageKind>> {
         sets = sets
             .into_iter()
             .flat_map(|set: BTreeMap<&str, ImageKind>| {
-                let absent = processor.optional.then(|| set.clone());
-                [Image, ProcessorLibrary, FirmwareLibrary]
-                    .map(|kind| {
-                        let mut set = set.clone();
-                        set.insert(processor.name.as_str(), kind);
-                        set
-                    })
-                    .into_iter()
-                    .chain(absent)
+                [Image, ProcessorLibrary, FirmwareLibrary].map(|kind| {
+                    let mut set = set.clone();
+                    set.insert(processor.name.as_str(), kind);
+                    set
+                })
             })
             .collect();
     }

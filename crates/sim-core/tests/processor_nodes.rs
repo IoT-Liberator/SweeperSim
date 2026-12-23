@@ -422,4 +422,8 @@ fn a_robot_nobody_named() {
         assert_eq!(code, Some(2), "{said}");
         assert!(said.contains("[tightly_coupled]"), "{said}");
     }
+    // What is missing, and the options that give it.
+    let (code, said) = run("false", [("--ap-node", &*ap), ("--max-trace-bytes", Path::new("1000000"))]);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("Nothing is given for the MCU (slot mcu). [processor_slots]; give --mcu-library"), "{said}");
 }

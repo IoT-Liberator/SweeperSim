@@ -244,8 +244,21 @@ fn open_session(
             strict: spec.strict,
             storage: spec.storage.clone(),
         })
-        .map_err(admission)?;
+        .map_err(|error| with_options(admission(error), spec))?;
     Ok((host, session))
+}
+
+/// A refusal for an empty slot, with the options that fill it.
+fn with_options(mut refused: Exit, spec: &RunSpec) -> Exit {
+    if refused.message.contains("Nothing is given for") {
+        let linux = spec.navigation_library.is_none() && spec.ap_node.is_none() && spec.root.is_none() && spec.flash.is_none();
+        refused.message += if linux {
+            "; give --navigation-library, --ap-node, --root or --flash"
+        } else {
+            "; give --mcu-library, --mcu-node or --firmware"
+        };
+    }
+    refused
 }
 
 /// The first output record: what the session is.

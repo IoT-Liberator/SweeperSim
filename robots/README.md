@@ -33,7 +33,7 @@ Three `sim:` elements inside `<model>` say what the robot is made of:
 </sim:processors>
 ```
 
-- `sim:processors` is required. `name` is the slot: what sessions and events call the processor, unique, made of `a-z`, `0-9`, `_` and `-`, and none of the engine's own names (`motor`, `navigation`, `panel`, `lidar`, `sense`, `link`, `world`, `engine`). The firmware interface, the command line and the emulated board use `ap` and `mcu`. `chip` is the part, or `unknown`. `role` is `motion`, `navigation`, `both` or `neither`; a robot has one navigation and one motion processor, or one with `both`. `optional="true"` marks a processor a session may leave out.
+- `sim:processors` is required. `name` is the slot: what sessions and events call the processor, unique, made of `a-z`, `0-9`, `_` and `-`, and none of the engine's own names (`motor`, `navigation`, `panel`, `lidar`, `sense`, `link`, `world`, `engine`). `chip` is the part, or `unknown`. `role` is `motion`, `navigation`, `both` or `neither`; a robot has one navigation and one motion processor, or one with `both`. `optional="true"` marks a processor with role `neither` that may be left out. `linux="true"` says that a processor runs Linux, where its chip does not tell.
 - `tightly_coupled` is `true` when emulated and library processors may never be mixed, else `false`, or `unknown`.
 - `sim:board` names the board, not the robot, and with it the built-in class the wiring fits. Leave it out when none does.
 - `sim:profile` is the number firmware libraries report in `sweepersim_fw_profile_v1`, and what recordings and the physics history carry. Without it the number is 0, and a library that reports a profile is refused. A copy of a robot keeps its profile.
