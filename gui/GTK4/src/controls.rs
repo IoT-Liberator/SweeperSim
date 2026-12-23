@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 use std::cell::{Cell, RefCell};
-use sweepersim_desktop::setup::{File, Setup};
+use sweepersim_desktop::setup::{Change, File, Setup};
 
 // Keep selectors on the same GTK surface as the 3D viewport. No transient
 // grab can be stranded when WSLg restores focus to a GLArea.
@@ -270,16 +270,31 @@ fn path_row(
     (list, entry)
 }
 
-/// The processors' rows of the session form: one picker for each slot of the
-/// chosen robot and the files its choice takes, as `setup` says.
+/// Show `lines` with `selected` chosen; a new model only when the lines change,
+/// not under a selection.
+fn set_lines(picker: &gtk::DropDown, drawn: &mut Vec<String>, lines: Vec<String>, selected: usize) {
+    if *drawn != lines {
+        let model: Vec<&str> = lines.iter().map(String::as_str).collect();
+        picker.set_model(Some(&gtk::StringList::new(&model)));
+        *drawn = lines;
+    }
+    picker.set_selected(selected as u32);
+}
+
+/// The robot and processors of the session form: the robot list, one picker for
+/// each slot and the files its choice takes, as `setup` says.
 #[derive(Clone)]
 struct Processors {
     setup: Rc<RefCell<Option<Setup>>>,
     /// Set while the widgets follow the setup, whose signals mean nothing then.
     updating: Rc<Cell<bool>>,
+    robot: gtk::DropDown,
     note: gtk::Label,
     pickers: [(gtk::Label, gtk::DropDown); 2],
-    options: Rc<RefCell<[Vec<String>; 2]>>,
+    /// The lines last drawn: of the two processors, then of the robot list.
+    drawn: Rc<RefCell<[Vec<String>; 3]>>,
+    /// Where the engine's refusal of a robot goes.
+    hint: gtk::Label,
     files: Rc<Vec<(File, gtk::ListBox, adw::EntryRow)>>,
     warning: gtk::Label,
     map_saving: gtk::CheckButton,
@@ -289,7 +304,19 @@ struct Processors {
 }
 
 impl Processors {
-    fn new(win: &adw::ApplicationWindow, form: &gtk::Box, board_only: Vec<gtk::Widget>) -> Self {
+    fn new(
+        win: &adw::ApplicationWindow,
+        form: &gtk::Box,
+        hint: gtk::Label,
+        board_only: Vec<gtk::Widget>,
+    ) -> Self {
+        form.append(&label("2 · Robot", "heading"));
+        let robot_row = bx(H, 8);
+        let robot = gtk::DropDown::from_strings(&[]);
+        robot.set_hexpand(true);
+        robot_row.append(&robot);
+        form.append(&robot_row);
+        form.append(&label("3 · Processors", "heading"));
         let note = label("", "caption");
         note.set_wrap(true);
         form.append(&note);
@@ -326,53 +353,88 @@ impl Processors {
         let this = Self {
             setup: Default::default(),
             updating: Default::default(),
+            robot,
             note,
             pickers,
-            options: Default::default(),
+            drawn: Default::default(),
+            hint,
             files: Rc::new(files),
             warning,
             map_saving,
             library_board,
             board_only,
         };
+        let p = this.clone();
+        this.robot.connect_selected_notify(move |robot| {
+            p.change(Change::Robot(robot.selected() as usize));
+        });
+        let (p, window) = (this.clone(), win.downgrade());
+        robot_row.append(&button("Browse…", move || {
+            let Some(win) = window.upgrade() else { return };
+            let p = p.clone();
+            choose(&win, "Robot", false, false, move |path| {
+                p.change(Change::RobotFile(&path.to_string_lossy()));
+            });
+        }));
         for (row, (_, picker)) in this.pickers.iter().enumerate() {
             let p = this.clone();
             picker.connect_selected_notify(move |picker| {
-                let option = picker.selected() as usize;
-                p.change(|setup| setup.choose(row, option));
+                p.change(Change::Processor(row, picker.selected() as usize));
             });
         }
         let p = this.clone();
         this.map_saving.connect_toggled(move |check| {
-            let on = check.is_active();
-            p.change(|setup| setup.map_saving = on);
+            // While the widgets follow the setup, it is borrowed and they say
+            // nothing new.
+            if p.updating.get() {
+                return;
+            }
+            if let Some(setup) = p.setup.borrow_mut().as_mut() {
+                setup.map_saving = check.is_active();
+            }
         });
         let p = this.clone();
         this.library_board.connect_toggled(move |check| {
-            let on = check.is_active();
-            p.change(|setup| setup.library_board = on);
+            p.change(Change::LibraryBoard(check.is_active()));
         });
         for (_, _, entry) in this.files.iter() {
             let p = this.clone();
-            entry.connect_changed(move |_| p.change(|_| {}));
+            entry.connect_changed(move |_| {
+                if !p.updating.get() {
+                    p.show();
+                }
+            });
         }
         this
     }
 
-    fn change(&self, change: impl FnOnce(&mut Setup)) {
+    /// Make a change the reader asked for and fill in the libraries it wants.
+    fn change(&self, change: Change) {
         if self.updating.get() {
             return;
         }
-        if let Some(setup) = self.setup.borrow_mut().as_mut() {
-            change(setup);
+        let done = match self.setup.borrow_mut().as_mut() {
+            Some(setup) => setup.change(change, |file| self.path(file)),
+            None => return,
+        };
+        self.updating.set(true);
+        match done {
+            Ok(fields) => {
+                for (file, path) in fields {
+                    if let Some((_, _, entry)) = self.files.iter().find(|f| f.0 == file) {
+                        entry.set_text(&path.to_string_lossy());
+                    }
+                }
+            }
+            Err(e) => self.hint.set_label(&e),
         }
+        self.updating.set(false);
         self.show();
     }
 
-    /// Show the robot at `index` of the list as `cfg` asks for it.
-    fn load(&self, index: usize, cfg: &Settings) -> Result<(), String> {
-        let robot = sweepersim_desktop::catalog::robot(ROBOTS[index].name)?;
-        *self.setup.borrow_mut() = Some(Setup::new(robot, cfg));
+    /// Show the robot and processors as `cfg` asks for them.
+    fn load(&self, cfg: &Settings) -> Result<(), String> {
+        *self.setup.borrow_mut() = Some(Setup::new(cfg)?);
         self.updating.set(true);
         for (file, _, entry) in self.files.iter() {
             entry.set_text(&file.of_settings(cfg).to_string_lossy());
@@ -387,83 +449,48 @@ impl Processors {
         found.map_or_else(PathBuf::new, |f| PathBuf::from(f.2.text().trim()))
     }
 
-    /// Put the rows into `cfg`.
-    fn apply(&self, cfg: &mut Settings) {
-        if let Some(setup) = self.setup.borrow().as_ref() {
-            setup.apply(cfg, |file| self.path(file));
-        }
+    /// Put the robot and the rows into `cfg`.
+    fn apply(&self, cfg: &mut Settings) -> Result<(), String> {
+        let setup = self.setup.borrow();
+        let Some(setup) = setup.as_ref() else {
+            return Ok(());
+        };
+        setup.apply(cfg, |file| self.path(file))
     }
 
     fn show(&self) {
         let setup = self.setup.borrow();
         let Some(setup) = setup.as_ref() else { return };
         self.updating.set(true);
-        let rows = setup.rows();
+        let mut drawn = self.drawn.borrow_mut();
+        let (lines, chosen) = setup.robots();
+        set_lines(&self.robot, &mut drawn[2], lines, chosen);
+        let mut rows = setup.rows().into_iter();
         self.note.set_label(setup.libraries_only().unwrap_or(""));
         self.note.set_visible(setup.libraries_only().is_some());
-        for (i, (title, picker)) in self.pickers.iter().enumerate() {
-            let row = rows.get(i);
+        for ((title, picker), drawn) in self.pickers.iter().zip(drawn.iter_mut()) {
+            let row = rows.next();
             title.set_visible(row.is_some());
             picker.set_visible(row.is_some());
             let Some(row) = row else { continue };
             title.set_label(&row.title);
-            // A new model only when the lines change, not under a selection.
-            if self.options.borrow()[i] != row.options {
-                let lines: Vec<&str> = row.options.iter().map(String::as_str).collect();
-                picker.set_model(Some(&gtk::StringList::new(&lines)));
-                self.options.borrow_mut()[i] = row.options.clone();
-            }
-            picker.set_selected(row.selected as u32);
             picker.set_sensitive(row.options.len() > 1);
+            set_lines(picker, drawn, row.options, row.selected);
         }
-        let mut warning = None;
-        for (file, list, entry) in self.files.iter() {
-            let shown = rows.iter().any(|row| row.files.contains(file));
-            list.set_visible(shown);
-            if shown && !entry.text().is_empty() {
-                warning = warning.or(setup.warning(*file));
-            }
+        for (file, list, _) in self.files.iter() {
+            list.set_visible(setup.shows(*file));
         }
+        let warning = setup.warning(|file| self.path(file));
         self.warning.set_label(warning.unwrap_or(""));
         self.warning.set_visible(warning.is_some());
         self.map_saving.set_visible(setup.offers_map_saving());
         self.map_saving.set_active(setup.map_saving);
         self.library_board.set_visible(setup.offers_library_board());
-        self.library_board.set_active(setup.library_board);
-        let mut cfg = Settings::default();
-        setup.apply(&mut cfg, |file| PathBuf::from(file.title()));
+        self.library_board.set_active(setup.library_board());
         for widget in &self.board_only {
-            widget.set_visible(cfg.board());
-        }
-        // Two libraries without the board: suggest the examples.
-        let libraries = rows.iter().all(|row| {
-            row.files
-                .iter()
-                .all(|f| matches!(f, File::McuLibrary | File::NavigationLibrary))
-        });
-        if libraries && !cfg.board() && rows.len() == 2 {
-            self.suggest();
+            widget.set_visible(setup.is_board());
         }
         self.updating.set(false);
-    }
-
-    fn suggest(&self) {
-        let entry = |file| self.files.iter().find(|f| f.0 == file).map(|f| &f.2);
-        let (Some(mcu), Some(nav)) = (entry(File::McuLibrary), entry(File::NavigationLibrary))
-        else {
-            return;
-        };
-        let current = self.path(File::NavigationLibrary);
-        let selected = Settings::suggested_nav(&current);
-        if selected != current {
-            nav.set_text(&selected.to_string_lossy());
-        }
-        if selected == Settings::native_library() {
-            let mcu_path = self.path(File::McuLibrary);
-            if mcu_path.as_os_str().is_empty() || mcu_path == sweepersim_desktop::library() {
-                mcu.set_text(&selected.to_string_lossy());
-            }
-        }
     }
 }
 
@@ -527,17 +554,13 @@ fn saved_paths(
     saved.add_suffix(&forget);
 }
 
-/// The house and the robot; returns their pickers.
-fn house_and_robot(form: &gtk::Box) -> (gtk::DropDown, gtk::DropDown) {
+/// The house's picker.
+fn house_picker(form: &gtk::Box) -> gtk::DropDown {
     let houses = sweepersim_desktop::houses();
-    let names: Vec<_> = ROBOTS.iter().map(|r| r.app_title).collect();
     let house = gtk::DropDown::from_strings(&[houses[0].0, houses[1].0, "Other scene file"]);
-    let robot = gtk::DropDown::from_strings(&names);
-    for (title, choice) in [("1 · House", &house), ("2 · Robot", &robot)] {
-        form.append(&label(title, "heading"));
-        form.append(choice);
-    }
-    (house, robot)
+    form.append(&label("1 · House", "heading"));
+    form.append(&house);
+    house
 }
 
 /// Keeps the house list and the scene path consistent.
@@ -570,7 +593,7 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     toolbar.add_top_bar(&bar);
     let form = bx(V, 10);
     pad(&form, 18);
-    let (house, robot) = house_and_robot(&form);
+    let house = house_picker(&form);
     let (_, scene) = path_row(win, &form, "Scene JSON", false, false);
     link_house(&house, &scene);
     let save_row = adw::ActionRow::builder()
@@ -582,61 +605,47 @@ fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     save_group.add_css_class("boxed-list");
     save_group.append(&save_row);
     let power = gtk::CheckButton::with_label("Record power and both compasses · TLM2");
-    form.append(&label("3 · Processors", "heading"));
+    let hint = label("New recordings never overwrite existing files.", "caption");
+    hint.set_wrap(true);
     let processors = Processors::new(
         win,
         &form,
+        hint.clone(),
         vec![power.clone().upcast(), save_group.clone().upcast()],
     );
     let (_, record) = path_row(win, &form, "New recording (optional)", false, true);
     form.append(&power);
     form.append(&save_group);
-    let hint = label("New recordings never overwrite existing files.", "caption");
-    hint.set_wrap(true);
     form.append(&hint);
     let fill = {
-        let (p, robot, scene, record, power, hint) = (
+        let (p, scene, record, power, hint) = (
             processors.clone(),
-            robot.clone(),
             scene.clone(),
             record.clone(),
             power.clone(),
             hint.clone(),
         );
         Rc::new(move |opts: &Settings| {
-            robot.set_selected(opts.robot_index() as u32);
             scene.set_text(&opts.scene.to_string_lossy());
             record.set_text(&opts.record.to_string_lossy());
             power.set_active(opts.power);
-            if let Err(e) = p.load(opts.robot_index(), opts) {
+            if let Err(e) = p.load(opts) {
                 hint.set_label(&e);
             }
         })
     };
     fill(&st.borrow().settings);
-    let (p, note) = (processors.clone(), hint.clone());
-    robot.connect_selected_notify(move |robot| {
-        let mut cfg = Settings::default();
-        p.apply(&mut cfg);
-        if let Err(e) = p.load(robot.selected() as usize, &cfg) {
-            note.set_label(&e);
-        }
+    let get = Rc::new(move || {
+        let mut cfg = Settings {
+            scene: PathBuf::from(scene.text().trim()),
+            record: PathBuf::from(record.text().trim()),
+            ..Settings::default()
+        };
+        processors.apply(&mut cfg)?;
+        cfg.power = cfg.board() && power.is_active();
+        cfg.check()?;
+        Ok(cfg)
     });
-    let get = {
-        let robot = robot.clone();
-        Rc::new(move || {
-            let mut cfg = Settings {
-                scene: PathBuf::from(scene.text().trim()),
-                record: PathBuf::from(record.text().trim()),
-                robot: ROBOTS[robot.selected() as usize].id,
-                ..Settings::default()
-            };
-            processors.apply(&mut cfg);
-            cfg.power = cfg.board() && power.is_active();
-            cfg.check()?;
-            Ok(cfg)
-        })
-    };
     let saved = adw::ActionRow::builder()
         .title("Saved board paths")
         .subtitle("Removing the preset keeps your files on disk")

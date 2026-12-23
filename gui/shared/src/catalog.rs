@@ -36,6 +36,8 @@ pub struct Processor {
 
 #[derive(Clone, Deserialize)]
 pub struct Robot {
+    /// The number a firmware library states it is for.
+    pub profile: u32,
     pub geometry: Geometry,
     pub processors: Vec<Processor>,
     /// Every set of processors a session may fill, by slot.

@@ -78,11 +78,15 @@ pub fn example() -> PathBuf {
     root().join("examples/native-firmware/scenes/room.json")
 }
 pub fn library() -> PathBuf {
-    output().join(if cfg!(windows) {
-        "native_firmware_example.dll"
-    } else {
-        "libnative_firmware_example.so"
-    })
+    beside(&output(), "native_firmware_example")
+}
+/// The shared library `name` in `folder`, as this platform names it.
+fn beside(folder: &Path, name: &str) -> PathBuf {
+    folder.join(format!(
+        "{}{name}{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    ))
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -96,15 +100,12 @@ pub struct Settings {
     pub linux_image: PathBuf,
     /// The navigation library takes the Linux processor's place on the
     /// emulated board.
-    #[serde(skip)]
     pub linux_library: bool,
     /// The robot's "Map saving" setting on its fresh data partition; off
     /// unless asked for.
     #[serde(skip)]
     pub map_saving: bool,
-    #[serde(skip)]
     pub mcu: PathBuf,
-    #[serde(skip)]
     pub nav: PathBuf,
     #[serde(skip)]
     pub record: PathBuf,
@@ -112,9 +113,8 @@ pub struct Settings {
     pub power: bool,
     #[serde(skip)]
     pub start_at: Option<f64>,
-    /// ID of a built-in robot; 0 means the default, the first of the registry.
-    #[serde(skip)]
-    pub robot: u32,
+    /// What `--robot` takes; empty means the first of the registry.
+    pub robot: String,
 }
 /// The houses that ship with the simulator.
 pub fn houses() -> [(&'static str, PathBuf); 2] {
@@ -124,27 +124,16 @@ pub fn houses() -> [(&'static str, PathBuf); 2] {
     ]
 }
 impl Settings {
-    /// Position of the chosen robot in [`ROBOTS`](assets::ROBOTS).
-    pub fn robot_index(&self) -> usize {
-        assets::ROBOTS
-            .iter()
-            .position(|r| r.id == self.robot)
-            .unwrap_or(0)
+    /// What the engine is given for the chosen robot.
+    pub fn robot_value(&self) -> &str {
+        if self.robot.is_empty() {
+            assets::ROBOTS[0].name
+        } else {
+            &self.robot
+        }
     }
     pub fn native_library() -> PathBuf {
-        output().join(format!(
-            "{}sweepersim_fw_s50{}",
-            std::env::consts::DLL_PREFIX,
-            std::env::consts::DLL_SUFFIX
-        ))
-    }
-    /// Keep a custom library across profile changes.
-    pub fn suggested_nav(current: &Path) -> PathBuf {
-        if current.as_os_str().is_empty() {
-            Self::native_library()
-        } else {
-            current.to_owned()
-        }
+        beside(&output(), "sweepersim_fw_s50")
     }
     pub fn default_scene() -> Self {
         Self {
@@ -196,7 +185,7 @@ impl Settings {
         };
         let kernel = self.kernel.as_os_str().is_empty() || self.kernel.is_file();
         if !self.scene.is_file() || !linux || !mcu || !kernel {
-            return Err("Select the scene and the files of both processors".into());
+            return Err("Select the scene and the processor files".into());
         }
         Ok(())
     }
@@ -384,10 +373,14 @@ impl Session {
         let bench = config.bench();
         config.check()?;
         let plan = Plan::read(&config.scene)?;
-        let entry = &assets::ROBOTS[config.robot_index()];
-        let geometry = geometry::read(entry.name)?;
-        let robot = CString::new(entry.name).map_err(err)?;
-        let bins = assets::lidar_samples(&root().join("robots").join(entry.dir).join("robot.sdf"))?;
+        let value = config.robot_value();
+        let geometry = geometry::read(value)?;
+        let robot = CString::new(value).map_err(err)?;
+        let description = sweepersim_robots::by_name(value).map_or_else(
+            || PathBuf::from(value),
+            |r| root().join("robots").join(r.dir).join("robot.sdf"),
+        );
+        let bins = assets::lidar_samples(&description)?;
         let mut bytes = Vec::<u8>::new();
         if unsafe {
             ffi::scene_command(

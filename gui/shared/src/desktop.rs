@@ -27,7 +27,7 @@ impl Settings {
         }
     }
     pub fn check(&self) -> Result<()> {
-        let robot = crate::catalog::robot(crate::assets::ROBOTS[self.robot_index()].name)?;
+        let robot = crate::catalog::robot(self.robot_value())?;
         if self.board() || self.bench() {
             if let Some(why) = robot.libraries_only {
                 return Err(why);
@@ -40,7 +40,7 @@ impl Settings {
             return Err("Select a scene file".into());
         }
         if self.bench() && !self.flash.is_file() {
-            return Err("Choose an STM32 image".into());
+            return Err("Choose an MCU flash image.".into());
         }
         let motion = robot.processors.iter().any(|p| p.role == "motion");
         if !self.bench() && !self.board() && (!self.nav.is_file() || motion && !self.mcu.is_file())
@@ -51,7 +51,7 @@ impl Settings {
             return Err("Select a board and a recording for electrical channels".into());
         }
         if self.bench() && !self.record.as_os_str().is_empty() {
-            return Err("The STM32 bench does not support recordings".into());
+            return Err("The MCU bench does not support recordings".into());
         }
         if self.record.exists() {
             return Err("Choose a new recording file".into());

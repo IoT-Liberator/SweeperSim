@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The processors of the session screen: one row for each slot, as the engine's
-//! catalog lists them. It holds no rule of its own about any robot.
+//! The robot and processors of the session screen: the robot list, one row for
+//! each slot as the engine's catalog lists them, and what follows from the
+//! choices. It holds no rule of its own about any robot.
 use crate::{
+    assets::ROBOTS,
+    beside,
     catalog::{Form, Kind, Processor, Robot},
-    Settings,
+    Result, Settings,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A file a row asks for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,6 +39,16 @@ impl File {
             File::LinuxImage => "Flash image",
         }
     }
+    /// What the screen says while a needed file is empty; the kernel never is.
+    fn missing(self) -> &'static str {
+        match self {
+            File::McuLibrary => "Choose an MCU library.",
+            File::NavigationLibrary => "Choose a navigation library.",
+            File::McuImage => "Choose an MCU flash image.",
+            File::BootDirectory => "Choose a Linux boot directory.",
+            File::LinuxImage | File::Kernel => "Choose a flash image.",
+        }
+    }
     /// The catalog's name of an image file.
     fn of(name: &str) -> Option<File> {
         match name {
@@ -48,173 +61,202 @@ impl File {
     }
     /// Where the settings keep it.
     pub fn of_settings(self, cfg: &Settings) -> &PathBuf {
-        match self {
-            File::McuLibrary => &cfg.mcu,
-            File::NavigationLibrary => &cfg.nav,
-            File::McuImage => &cfg.flash,
-            File::BootDirectory => &cfg.boot,
-            File::Kernel => &cfg.kernel,
-            File::LinuxImage => &cfg.linux_image,
-        }
-    }
-    fn set(self, cfg: &mut Settings, path: PathBuf) {
-        *match self {
-            File::McuLibrary => &mut cfg.mcu,
-            File::NavigationLibrary => &mut cfg.nav,
-            File::McuImage => &mut cfg.flash,
-            File::BootDirectory => &mut cfg.boot,
-            File::Kernel => &mut cfg.kernel,
-            File::LinuxImage => &mut cfg.linux_image,
-        } = path;
+        let all = [&cfg.mcu, &cfg.nav, &cfg.flash, &cfg.boot, &cfg.kernel];
+        all.get(self as usize).copied().unwrap_or(&cfg.linux_image)
     }
 }
 
 /// What fills a slot: a library, a form of the chip's image, or nothing while
 /// the motion processor runs alone.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Fill {
+enum Fill {
     Library,
     Image(usize),
     Bench,
 }
+/// The fill with its image form left open, as the engine's sets name it.
+fn kind(fill: Fill) -> Fill {
+    match fill {
+        Fill::Image(_) => Fill::Image(0),
+        other => other,
+    }
+}
 
-/// One processor's picker and the files its choice takes.
+/// The two slots: the motion processor, then the navigating one.
+const MOTION: usize = 0;
+const LINUX: usize = 1;
+
+/// One processor's picker.
 pub struct Row {
     pub title: String,
     pub options: Vec<String>,
     pub selected: usize,
-    pub files: Vec<File>,
 }
 
-/// The kinds of the two processors, before a form is chosen.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Sides {
-    motion: Side,
-    navigation: Side,
-}
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Side {
-    Library,
-    Image,
-    Bench,
-}
-fn side(fill: Fill) -> Side {
-    match fill {
-        Fill::Library => Side::Library,
-        Fill::Image(_) => Side::Image,
-        Fill::Bench => Side::Bench,
-    }
+/// What the reader changes on the screen, apart from the files.
+pub enum Change<'a> {
+    /// Line `.1` of the picker of row `.0`.
+    Processor(usize, usize),
+    LibraryBoard(bool),
+    /// A line of the robot list.
+    Robot(usize),
+    /// A description file of the user's own.
+    RobotFile(&'a str),
 }
 
 pub struct Setup {
     robot: Robot,
-    mcu: Fill,
-    linux: Fill,
-    /// With two libraries: each takes its processor's place on the emulated
-    /// board.
-    pub library_board: bool,
+    /// What `--robot` takes for it.
+    value: String,
+    /// The user's description file, listed after the built-in robots.
+    own: Option<String>,
+    /// The choices, also while the robot does not offer them.
+    fills: [Fill; 2],
+    library_board: bool,
     pub map_saving: bool,
+    /// Where the example libraries are, and the profile of the SIL one.
+    examples: (PathBuf, Option<u32>),
 }
 
 impl Setup {
     /// The screen as `cfg` asks for it.
-    pub fn new(robot: Robot, cfg: &Settings) -> Self {
+    pub fn new(cfg: &Settings) -> Result<Self> {
+        let value = cfg.robot_value().to_owned();
+        let profile = profile_of(&Settings::native_library());
         let mut setup = Self {
-            robot,
-            mcu: Fill::Library,
-            linux: Fill::Library,
+            robot: crate::catalog::robot(&value)?,
+            own: sweepersim_robots::by_name(&value)
+                .is_none()
+                .then(|| value.clone()),
+            value,
+            fills: [Fill::Library; 2],
             library_board: cfg.board() && cfg.linux_library && cfg.flash.as_os_str().is_empty(),
             map_saving: cfg.map_saving,
+            examples: (crate::output(), profile),
         };
         if !cfg.flash.as_os_str().is_empty() {
-            setup.mcu = Fill::Image(0);
+            setup.fills[MOTION] = Fill::Image(0);
         }
         if cfg.bench() {
-            setup.linux = Fill::Bench;
+            setup.fills[LINUX] = Fill::Bench;
         } else if !cfg.linux_image.as_os_str().is_empty() {
-            setup.linux = setup.form_with(File::LinuxImage);
+            setup.fills[LINUX] = setup.form_with(File::LinuxImage);
         } else if !cfg.boot.as_os_str().is_empty() {
-            setup.linux = setup.form_with(File::BootDirectory);
+            setup.fills[LINUX] = setup.form_with(File::BootDirectory);
         }
-        setup
+        Ok(setup)
     }
 
-    fn processor(&self, motion: bool) -> Option<&Processor> {
+    /// The lines of the robot picker and the chosen one.
+    pub fn robots(&self) -> (Vec<String>, usize) {
+        let own = self.own.iter().map(|value| {
+            let name = Path::new(value).file_name();
+            name.map_or_else(|| value.clone(), |n| n.to_string_lossy().into_owned())
+        });
+        let lines = ROBOTS.iter().map(|r| r.app_title.to_owned()).chain(own);
+        let chosen = ROBOTS.iter().position(|r| r.name == self.value);
+        (lines.collect(), chosen.unwrap_or(ROBOTS.len()))
+    }
+
+    /// Make a change and say which library fields to fill or empty for it; the
+    /// engine's sentence when it refuses a robot.
+    pub fn change(
+        &mut self,
+        change: Change,
+        path: impl Fn(File) -> PathBuf,
+    ) -> Result<Vec<(File, PathBuf)>> {
+        let before = (self.value.clone(), self.fills, self.library_board);
+        let robot = match change {
+            Change::Processor(row, option) => {
+                self.choose(row, option);
+                None
+            }
+            Change::LibraryBoard(on) => {
+                self.library_board = on;
+                None
+            }
+            Change::Robot(line) => {
+                let built_in = ROBOTS.get(line).map(|r| r.name.to_owned());
+                built_in.or_else(|| self.own.clone())
+            }
+            Change::RobotFile(file) => Some(file.to_owned()),
+        };
+        // A refused robot changes nothing; another one keeps the choices.
+        if let Some(value) = robot {
+            self.robot = crate::catalog::robot(&value)?;
+            if sweepersim_robots::by_name(&value).is_none() {
+                self.own = Some(value.clone());
+            }
+            self.value = value;
+        }
+        if before == (self.value.clone(), self.fills, self.library_board) {
+            return Ok(Vec::new());
+        }
+        Ok(self.suggestions(path))
+    }
+
+    fn processor(&self, slot: usize) -> Option<&Processor> {
         self.robot
             .processors
             .iter()
-            .find(|p| (p.role == "motion") == motion)
+            .find(|p| (p.role == "motion") == (slot == MOTION))
+    }
+
+    /// The slots the robot has, the motion processor first.
+    fn slots(&self) -> impl Iterator<Item = usize> + '_ {
+        [MOTION, LINUX]
+            .into_iter()
+            .filter(|&slot| self.processor(slot).is_some())
+    }
+
+    fn forms(&self, slot: usize) -> &[Form] {
+        self.processor(slot).map_or(&[][..], |p| &p.images)
     }
 
     fn form_with(&self, file: File) -> Fill {
-        let forms = self.processor(false).map_or(&[][..], |p| &p.images);
-        forms
+        self.forms(LINUX)
             .iter()
             .position(|f| f.files.iter().any(|name| File::of(name) == Some(file)))
             .map_or(Fill::Library, Fill::Image)
     }
 
     /// The engine's sets as the two rows show them, and the bench.
-    fn offered(&self) -> Vec<Sides> {
-        let kind = |motion: bool, choice: &std::collections::BTreeMap<String, Kind>| match self
-            .processor(motion)
-            .and_then(|p| choice.get(&p.slot))
-        {
-            Some(Kind::Image) => Side::Image,
-            _ => Side::Library,
-        };
-        let mut sets = Vec::new();
-        for choice in &self.robot.choices {
-            let set = Sides {
-                motion: kind(true, choice),
-                navigation: kind(false, choice),
-            };
-            if !sets.contains(&set) {
-                sets.push(set);
-            }
-        }
-        if self.robot.mcu_bench {
-            sets.push(Sides {
-                motion: Side::Image,
-                navigation: Side::Bench,
-            });
-        }
-        sets
+    fn offered(&self) -> Vec<[Fill; 2]> {
+        let sets = self.robot.choices.iter().map(|choice| {
+            [MOTION, LINUX].map(|slot| {
+                match self.processor(slot).and_then(|p| choice.get(&p.slot)) {
+                    Some(Kind::Image) => Fill::Image(0),
+                    _ => Fill::Library,
+                }
+            })
+        });
+        let bench = self
+            .robot
+            .mcu_bench
+            .then_some([Fill::Image(0), Fill::Bench]);
+        sets.chain(bench).collect()
     }
 
-    /// The choice, or two libraries where the robot does not offer it.
-    fn effective(&self) -> (Fill, Fill) {
-        let chosen = Sides {
-            motion: side(self.mcu),
-            navigation: side(self.linux),
-        };
-        if self.offered().contains(&chosen) {
-            (self.mcu, self.linux)
+    /// The choices, or two libraries where the robot does not offer them.
+    fn effective(&self) -> [Fill; 2] {
+        if self.offered().contains(&self.fills.map(kind)) {
+            self.fills
         } else {
-            (Fill::Library, Fill::Library)
+            [Fill::Library; 2]
         }
     }
 
     /// The lines of a slot's picker.
-    fn options(&self, motion: bool) -> Vec<(Fill, &'static str)> {
+    fn options(&self, slot: usize) -> Vec<(Fill, &'static str)> {
         let offered = self.offered();
-        let has = |side: Side| {
-            offered
-                .iter()
-                .any(|s| side == if motion { s.motion } else { s.navigation })
-        };
+        let has = |fill| offered.iter().any(|set| set[slot] == fill);
         let mut options = Vec::new();
-        if has(Side::Library) {
-            let title = if motion {
-                "Native library"
-            } else {
-                "Native navigation library"
-            };
+        if has(Fill::Library) {
+            let title = ["Native library", "Native navigation library"][slot];
             options.push((Fill::Library, title));
         }
-        if has(Side::Image) {
-            let forms = self.processor(motion).map_or(&[][..], |p| &p.images);
-            for (i, form) in forms.iter().enumerate() {
+        if has(Fill::Image(0)) {
+            for (i, form) in self.forms(slot).iter().enumerate() {
                 let linux = form.files.iter().any(|f| f == "boot_directory");
                 let title = if linux {
                     "Emulated, from a Linux boot directory"
@@ -224,51 +266,44 @@ impl Setup {
                 options.push((Fill::Image(i), title));
             }
         }
-        if has(Side::Bench) {
+        if has(Fill::Bench) {
             options.push((Fill::Bench, "Not simulated (MCU bench)"));
         }
         options
     }
 
-    fn form(&self, motion: bool) -> Option<&Form> {
-        let (mcu, linux) = self.effective();
-        match if motion { mcu } else { linux } {
-            Fill::Image(i) => self.processor(motion)?.images.get(i),
+    fn form(&self, slot: usize) -> Option<&Form> {
+        let forms = self.forms(slot);
+        match self.effective()[slot] {
+            Fill::Image(i) => forms.get(i).or(forms.first()),
             _ => None,
         }
     }
 
-    fn files(&self, motion: bool) -> Vec<File> {
-        let (mcu, linux) = self.effective();
-        match if motion { mcu } else { linux } {
-            Fill::Library if motion => vec![File::McuLibrary],
-            Fill::Library => vec![File::NavigationLibrary],
-            Fill::Image(_) => self.form(motion).map_or_else(Vec::new, |form| {
+    /// The files the chosen form of a slot takes, the needed one first.
+    fn files(&self, slot: usize) -> Vec<File> {
+        match self.effective()[slot] {
+            Fill::Library => vec![[File::McuLibrary, File::NavigationLibrary][slot]],
+            Fill::Image(_) => self.form(slot).map_or_else(Vec::new, |form| {
                 form.files.iter().filter_map(|f| File::of(f)).collect()
             }),
             Fill::Bench => Vec::new(),
         }
     }
 
-    /// The slots the robot has, the motion processor first.
-    fn slots(&self) -> impl Iterator<Item = bool> + '_ {
-        [true, false]
-            .into_iter()
-            .filter(|&motion| self.processor(motion).is_some())
+    pub fn shows(&self, file: File) -> bool {
+        self.slots().any(|slot| self.files(slot).contains(&file))
     }
 
     pub fn rows(&self) -> Vec<Row> {
-        let (mcu, linux) = self.effective();
         self.slots()
-            .filter_map(|motion| {
-                let p = self.processor(motion)?;
-                let options = self.options(motion);
-                let fill = if motion { mcu } else { linux };
+            .filter_map(|slot| {
+                let options = self.options(slot);
+                let fill = self.effective()[slot];
                 Some(Row {
-                    title: title(p),
+                    title: title(self.processor(slot)?),
                     selected: options.iter().position(|o| o.0 == fill).unwrap_or(0),
                     options: options.into_iter().map(|o| o.1.to_owned()).collect(),
-                    files: self.files(motion),
                 })
             })
             .collect()
@@ -276,46 +311,22 @@ impl Setup {
 
     /// Choose line `option` of row `row`; the other processor follows where the
     /// two must match.
-    pub fn choose(&mut self, row: usize, option: usize) {
-        let Some(motion) = self.slots().nth(row) else {
+    fn choose(&mut self, row: usize, option: usize) {
+        let Some(slot) = self.slots().nth(row) else {
             return;
         };
-        let Some(&(fill, _)) = self.options(motion).get(option) else {
+        let Some(&(fill, _)) = self.options(slot).get(option) else {
             return;
         };
-        (self.mcu, self.linux) = self.effective();
-        *(if motion {
-            &mut self.mcu
-        } else {
-            &mut self.linux
-        }) = fill;
+        let mut fills = self.effective();
+        fills[slot] = fill;
         let offered = self.offered();
-        let chosen = Sides {
-            motion: side(self.mcu),
-            navigation: side(self.linux),
-        };
-        if offered.contains(&chosen) {
-            return;
-        }
-        let matching = offered.iter().find(|s| {
-            if motion {
-                s.motion == chosen.motion
-            } else {
-                s.navigation == chosen.navigation
-            }
-        });
-        if let Some(set) = matching {
-            let follow = |side| match side {
-                Side::Library => Fill::Library,
-                Side::Image => Fill::Image(0),
-                Side::Bench => Fill::Bench,
-            };
-            if motion {
-                self.linux = follow(set.navigation);
-            } else {
-                self.mcu = follow(set.motion);
+        if !offered.contains(&fills.map(kind)) {
+            if let Some(set) = offered.iter().find(|set| set[slot] == kind(fill)) {
+                fills[1 - slot] = set[1 - slot];
             }
         }
+        self.fills = fills;
     }
 
     /// Why the robot's rows offer libraries only.
@@ -325,43 +336,119 @@ impl Setup {
 
     /// Libraries may take the processors' places on the emulated board.
     pub fn offers_library_board(&self) -> bool {
-        let both = self.effective() == (Fill::Library, Fill::Library);
-        both && self
-            .robot
-            .choices
-            .iter()
-            .any(|c| c.values().all(|k| *k == Kind::ProcessorLibrary))
+        self.effective() == [Fill::Library; 2]
+            && self
+                .robot
+                .choices
+                .iter()
+                .any(|c| c.values().all(|k| *k == Kind::ProcessorLibrary))
+    }
+
+    pub fn library_board(&self) -> bool {
+        self.library_board
+    }
+
+    /// The session runs on the emulated board.
+    pub fn is_board(&self) -> bool {
+        match self.effective() {
+            [_, Fill::Image(_)] => true,
+            [mcu, Fill::Library] => {
+                mcu != Fill::Library || self.library_board && self.offers_library_board()
+            }
+            [_, Fill::Bench] => false,
+        }
     }
 
     pub fn offers_map_saving(&self) -> bool {
-        self.form(false).is_some_and(|f| f.map_saving)
+        self.form(LINUX).is_some_and(|f| f.map_saving)
     }
 
-    /// What to show beside `file` once it is chosen.
-    pub fn warning(&self, file: File) -> Option<&str> {
-        let form = self.form(false)?;
-        let first = form.files.first().and_then(|f| File::of(f));
-        (first == Some(file))
-            .then_some(form.warning.as_deref())
-            .flatten()
+    /// What to show once the Linux processor's needed file is chosen.
+    pub fn warning(&self, path: impl Fn(File) -> PathBuf) -> Option<&str> {
+        let chosen = !path(*self.files(LINUX).first()?).as_os_str().is_empty();
+        self.form(LINUX)?.warning.as_deref().filter(|_| chosen)
     }
 
-    /// Put the rows' choices and their files into `cfg`.
-    pub fn apply(&self, cfg: &mut Settings, path: impl Fn(File) -> PathBuf) {
-        let (mcu, linux) = self.effective();
-        let shown: Vec<File> = self.slots().flat_map(|motion| self.files(motion)).collect();
-        for file in File::ALL {
-            let value = if shown.contains(&file) {
-                path(file)
-            } else {
-                PathBuf::new()
-            };
-            file.set(cfg, value);
-        }
-        let library_board = self.library_board && self.offers_library_board();
-        cfg.linux_library =
-            linux == Fill::Library && (matches!(mcu, Fill::Image(_)) || library_board);
+    /// The library fields a change touches: those that are empty or hold an
+    /// example that no longer fits get the one that does, if it is there.
+    fn suggestions(&self, path: impl Fn(File) -> PathBuf) -> Vec<(File, PathBuf)> {
+        let (folder, profile) = &self.examples;
+        let [fw, any, board_linux] = [
+            "sweepersim_fw_s50",
+            "native_firmware_example",
+            "sweepersim_node_s50_ap",
+        ]
+        .map(|name| beside(folder, name));
+        let board = self.is_board();
+        let sil = if *profile == Some(self.robot.profile) {
+            vec![&fw, &any]
+        } else {
+            vec![&any]
+        };
+        let fitting = |file| match file {
+            File::McuLibrary if board => vec![&fw],
+            // The board examples have no part for one processor that does all.
+            _ if self.processor(MOTION).is_none() && file == File::NavigationLibrary => Vec::new(),
+            _ if board => vec![&board_linux],
+            _ => sil.clone(),
+        };
+        [File::McuLibrary, File::NavigationLibrary]
+            .into_iter()
+            .filter(|&file| self.shows(file))
+            .filter_map(|file| {
+                let current = path(file);
+                let fitting = fitting(file);
+                let example = [&fw, &any, &board_linux].contains(&&current);
+                let replace =
+                    current.as_os_str().is_empty() || example && !fitting.contains(&&current);
+                let new = fitting.into_iter().find(|f| f.is_file());
+                let new = new.cloned().unwrap_or_default();
+                (replace && new != current).then_some((file, new))
+            })
+            .collect()
+    }
+
+    /// Put the robot, the choices and their files into `cfg`; the sentence for
+    /// the first needed file that is empty.
+    pub fn apply(&self, cfg: &mut Settings, path: impl Fn(File) -> PathBuf) -> Result<()> {
+        [
+            cfg.mcu,
+            cfg.nav,
+            cfg.flash,
+            cfg.boot,
+            cfg.kernel,
+            cfg.linux_image,
+        ] = File::ALL.map(|file| {
+            let shown = self.shows(file);
+            shown.then(|| path(file)).unwrap_or_default()
+        });
+        cfg.robot = self.value.clone();
+        cfg.linux_library = self.effective()[LINUX] == Fill::Library && self.is_board();
         cfg.map_saving = self.map_saving && self.offers_map_saving();
+        // The Linux processor of a board is asked for first.
+        let mut order = [MOTION, LINUX];
+        if self.is_board() {
+            order.reverse();
+        }
+        let empty = order
+            .into_iter()
+            .filter(|&slot| self.processor(slot).is_some())
+            .filter_map(|slot| self.files(slot).first().copied())
+            .find(|&file| path(file).as_os_str().is_empty());
+        empty.map_or(Ok(()), |file| Err(file.missing().into()))
+    }
+}
+
+/// The firmware profile a SIL library says it is for.
+fn profile_of(library: &Path) -> Option<u32> {
+    // SAFETY: an example library of this package, and the symbol has the type
+    // the firmware interface gives it.
+    unsafe {
+        let library = libloading::Library::new(library).ok()?;
+        let profile = library
+            .get::<unsafe extern "C" fn() -> u32>(b"sweepersim_fw_profile_v1\0")
+            .ok()?;
+        Some(profile())
     }
 }
 

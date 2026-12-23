@@ -4,7 +4,7 @@ use naui_winui3::IWindowNative;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
 use std::path::PathBuf;
-use sweepersim_desktop::setup::{File, Setup};
+use sweepersim_desktop::setup::{Change, File, Setup};
 use windows::Foundation::{IReference, PropertyValue};
 use windows::Win32::{
     System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
@@ -118,76 +118,105 @@ impl Screen {
         self.setup_house.set(self.pick("House")?);
         Ok(())
     }
-    /// The processors of the chosen robot, as `cfg` asks for them.
-    fn load_setup(&self, robot: usize, cfg: &Settings) -> Result<()> {
-        let entry = &sweepersim_desktop::model::ROBOTS[robot];
-        let listed = sweepersim_desktop::catalog::robot(entry.name).map_err(fail)?;
-        *self.setup.borrow_mut() = Some(Setup::new(listed, cfg));
-        self.setup_robot.set(robot);
+    /// Make a change the reader asked for and fill in the libraries it wants.
+    fn change(&self, change: Change) -> Result<()> {
+        let fields = match self.setup.borrow_mut().as_mut() {
+            Some(setup) => setup
+                .change(change, |file| self.path_text(file))
+                .map_err(fail)?,
+            None => return Ok(()),
+        };
+        for (file, path) in fields {
+            self.path(element(file))?
+                .SetText(&HSTRING::from(path.as_os_str()))?;
+        }
         Ok(())
     }
     /// Take what the reader changed on the page into the setup.
     fn take_choices(&self) -> Result<()> {
-        let robot = self.pick("Robot")?;
-        if robot != self.setup_robot.get() {
-            let mut cfg = Settings::default();
-            if let Some(setup) = self.setup.borrow().as_ref() {
-                setup.apply(&mut cfg, |file| self.path_text(file));
+        let change = {
+            let mut setup = self.setup.borrow_mut();
+            let Some(setup) = setup.as_mut() else {
+                return Ok(());
+            };
+            setup.map_saving = self.checked("MapSaving")?;
+            let (robot, board) = (self.pick("Robot")?, self.checked("LibraryBoard")?);
+            let rows = setup.rows();
+            let mut picked = None;
+            for (i, row) in rows.iter().enumerate() {
+                let option = self.pick(combo(i, rows.len()))?;
+                if option != row.selected {
+                    picked = Some(Change::Processor(i, option));
+                }
             }
-            return self.load_setup(robot, &cfg);
-        }
-        let mut setup = self.setup.borrow_mut();
-        let Some(setup) = setup.as_mut() else {
-            return Ok(());
+            if robot != setup.robots().1 {
+                Some(Change::Robot(robot))
+            } else if board != setup.library_board() {
+                Some(Change::LibraryBoard(board))
+            } else {
+                picked
+            }
         };
-        let rows = setup.rows();
-        for (i, row) in rows.iter().enumerate() {
-            let picked = self.pick(combo(i, rows.len()))?;
-            if picked != row.selected {
-                setup.choose(i, picked);
-                break;
+        if let Some(change) = change {
+            if let Err(e) = self.change(change) {
+                self.block("Hint", &e.message().to_string())?;
             }
         }
-        setup.map_saving = self.checked("MapSaving")?;
-        setup.library_board = self.checked("LibraryBoard")?;
         Ok(())
     }
-    /// Draw the setup: a picker for each slot and the files its choice takes.
+    /// Show `lines` in the picker `name` with `selected` chosen; new items only
+    /// when they change, not under a selection.
+    fn set_lines(
+        &self,
+        name: &str,
+        slot: usize,
+        header: &str,
+        lines: Vec<String>,
+        selected: usize,
+    ) -> Result<()> {
+        let drawn = (header.to_owned(), lines);
+        if self.setup_options.borrow()[slot] == drawn {
+            return self.select(name, selected);
+        }
+        let picker = get::<ComboBox>(&self.root, name)?;
+        if !header.is_empty() {
+            picker.SetHeader(&PropertyValue::CreateString(&HSTRING::from(header))?)?;
+        }
+        let items = picker.Items()?;
+        items.Clear()?;
+        for line in &drawn.1 {
+            items.Append(&PropertyValue::CreateString(&HSTRING::from(line))?)?;
+        }
+        // Emptied, the picker has no selection, which `pick` reads as the first.
+        picker.SetSelectedIndex(selected as i32)?;
+        self.setup_options.borrow_mut()[slot] = drawn;
+        Ok(())
+    }
+    /// Draw the setup: the robot list, a picker for each slot and the files its
+    /// choice takes.
     fn show_setup(&self) -> Result<()> {
         let setup = self.setup.borrow();
         let Some(setup) = setup.as_ref() else {
             return Ok(());
         };
+        let (robots, robot) = setup.robots();
+        self.set_lines("Robot", 2, "", robots, robot)?;
         let rows = setup.rows();
+        let count = rows.len();
         for name in ["McuKind", "ApKind"] {
             self.show(name, false)?;
         }
-        for (i, row) in rows.iter().enumerate() {
-            let name = combo(i, rows.len());
-            let picker = get::<ComboBox>(&self.root, name)?;
+        for (i, row) in rows.into_iter().enumerate() {
+            let name = combo(i, count);
             self.show(name, true)?;
-            let slot = usize::from(name == "ApKind");
-            // New items only when the lines change, not under a selection.
-            if self.setup_options.borrow()[slot] != (row.title.clone(), row.options.clone()) {
-                picker.SetHeader(&PropertyValue::CreateString(&HSTRING::from(&row.title))?)?;
-                let items = picker.Items()?;
-                items.Clear()?;
-                for option in &row.options {
-                    items.Append(&PropertyValue::CreateString(&HSTRING::from(option))?)?;
-                }
-                self.setup_options.borrow_mut()[slot] = (row.title.clone(), row.options.clone());
-            }
-            self.select(name, row.selected)?;
             get::<Control>(&self.root, name)?.SetIsEnabled(row.options.len() > 1)?;
+            let slot = usize::from(name == "ApKind");
+            self.set_lines(name, slot, &row.title, row.options, row.selected)?;
         }
-        let mut warning = None;
         for file in File::ALL {
-            let shown = rows.iter().any(|row| row.files.contains(&file));
-            self.show(&format!("{}Row", element(file)), shown)?;
-            if shown && !self.path_text(file).as_os_str().is_empty() {
-                warning = warning.or(setup.warning(file));
-            }
+            self.show(&format!("{}Row", element(file)), setup.shows(file))?;
         }
+        let warning = setup.warning(|file| self.path_text(file));
         self.block("FileWarning", warning.unwrap_or(""))?;
         self.show("FileWarning", warning.is_some())?;
         self.block("ProcessorNote", setup.libraries_only().unwrap_or(""))?;
@@ -195,38 +224,9 @@ impl Screen {
         self.show("MapSaving", setup.offers_map_saving())?;
         self.set_checked("MapSaving", setup.map_saving)?;
         self.show("LibraryBoard", setup.offers_library_board())?;
-        self.set_checked("LibraryBoard", setup.library_board)?;
-        let mut cfg = Settings::default();
-        setup.apply(&mut cfg, |file| PathBuf::from(file.title()));
-        self.show("BoardActions", cfg.board())?;
-        self.show("Power", cfg.board())?;
-        let libraries = !cfg.board()
-            && rows.len() == 2
-            && rows.iter().all(|row| {
-                row.files
-                    .iter()
-                    .all(|f| matches!(f, File::McuLibrary | File::NavigationLibrary))
-            });
-        if libraries {
-            self.suggest_libraries()?;
-        }
-        Ok(())
-    }
-    fn suggest_libraries(&self) -> Result<()> {
-        let nav = self.path("Nav")?;
-        let current = PathBuf::from(nav.Text()?.to_string());
-        let suggested = Settings::suggested_nav(&current);
-        if current != suggested {
-            nav.SetText(&HSTRING::from(suggested.as_os_str()))?;
-        }
-        if suggested == Settings::native_library() {
-            let mcu = self.path("Mcu")?;
-            let value = PathBuf::from(mcu.Text()?.to_string());
-            if value.as_os_str().is_empty() || value == sweepersim_desktop::library() {
-                mcu.SetText(&HSTRING::from(suggested.as_os_str()))?;
-            }
-        }
-        Ok(())
+        self.set_checked("LibraryBoard", setup.library_board())?;
+        self.show("BoardActions", setup.is_board())?;
+        self.show("Power", setup.is_board())
     }
     pub fn fields(&self) -> Result<()> {
         self.scene_choice()?;
@@ -234,7 +234,7 @@ impl Screen {
         self.show_setup()
     }
     fn populate(&self, cfg: &Settings) -> Result<()> {
-        self.select("Robot", cfg.robot_index())?;
+        *self.setup.borrow_mut() = Some(Setup::new(cfg).map_err(fail)?);
         let houses = sweepersim_desktop::houses();
         let house = houses.iter().position(|h| h.1 == cfg.scene);
         let house = house.unwrap_or(houses.len());
@@ -250,7 +250,6 @@ impl Screen {
                 .SetText(&HSTRING::from(path.as_os_str()))?;
         }
         get::<ComboBox>(&self.root, "Power")?.SetSelectedIndex(cfg.power as i32)?;
-        self.load_setup(cfg.robot_index(), cfg)?;
         self.show_setup()
     }
     fn read_settings(&self) -> Result<Settings> {
@@ -260,11 +259,12 @@ impl Screen {
         let mut cfg = Settings {
             scene: path("Scene")?,
             record: path("Record")?,
-            robot: sweepersim_desktop::model::ROBOTS[self.pick("Robot")?].id,
             ..Default::default()
         };
         if let Some(setup) = self.setup.borrow().as_ref() {
-            setup.apply(&mut cfg, |file| self.path_text(file));
+            setup
+                .apply(&mut cfg, |file| self.path_text(file))
+                .map_err(fail)?;
         }
         cfg.power = cfg.board() && self.pick("Power")? == 1;
         cfg.check().map_err(fail)?;
@@ -334,6 +334,12 @@ impl Screen {
                     let cfg = self.read_settings()?;
                     self.settings_page(false)?;
                     self.replace(cfg);
+                }
+                "PickRobot" => {
+                    if let Some(file) = choose(&self.win, "Robot")? {
+                        self.change(Change::RobotFile(&file))?;
+                        self.show_setup()?;
+                    }
                 }
                 _ => {
                     if let Some(field) = cmd.strip_prefix("Pick") {

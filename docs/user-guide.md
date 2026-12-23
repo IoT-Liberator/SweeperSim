@@ -49,23 +49,25 @@ The robot map is the map the robot's own Linux application builds, so it needs t
 Open them from the robot's name (macOS, Windows), the **Simulation** menu (macOS) or the main menu (Fedora). Nothing changes until **Start session**.
 
 1. **House:** Default House, Small room (example) or another scene file ([scene format](scene-format.md)).
-2. **Robot:** a built-in model. Only the Roborock S50 has emulated processors; the others run native libraries.
+2. **Robot:** a built-in model, or a robot description (`.sdf`) of your own: **Browse…** beside the list on Windows and Fedora, `--robot FILE` on macOS. The description decides what can be emulated.
 3. **Processors:**
-   - STM32F103: a native library, or an emulated Cortex-M3 running your flash image.
-   - Allwinner R16: a native navigation library, an emulated Cortex-A7 booting your Linux directory, or not simulated (**MCU bench**).
+   - The MCU (STM32F103 on the S50): a native library, or **Emulated, from a flash image**.
+   - The Linux processor (Allwinner R16 on the S50): a native navigation library, **Emulated, from a Linux boot directory** or **from a flash image**, or **Not simulated (MCU bench)**.
+
+A session starts once every file its choices need is chosen.
 
 | Choice | macOS | Windows and Fedora |
 | --- | --- | --- |
-| Native library for one processor, emulation for the other | Yes | No: both are libraries, or the STM32 is emulated and the R16 is emulated or absent |
-| Run two libraries through the emulated S50 board | **Connect the libraries through the emulated board** | No |
-| **Map saving** on the emulated R16 (the robot keeps its map) | Yes | Fedora: `--map-saving` only. Windows: no |
+| Native library for one processor, emulation for the other | Yes | Yes |
+| Run two libraries through the emulated S50 board | **Connect the libraries through the emulated board** | The same. The packages carry no example for the Linux processor: browse to your own |
+| **Map saving** on the emulated R16 (the robot keeps its map) | Yes | Yes |
 | Record to a chosen file | No, runs are recorded automatically | Yes |
 
 macOS also has **File > Open Scene…** and a list of opened scenes. The scene cannot be changed while a session runs.
 
 ### Saved paths
 
-Windows and Fedora can save one preset: the scene, STM32 image, Linux boot directory and kernel of an emulated board. **Load** puts the paths back into the form for you to check; removing the preset keeps your files.
+Windows and Fedora can save one preset: the robot, the scene and the files of both processors of an emulated board. **Load** puts the paths back into the form for you to check; removing the preset keeps your files.
 
 - Fedora: `~/.config/sweepersim/board.json`, readable by you only.
 - Windows: `%LOCALAPPDATA%\SweeperSim\board.json`.
@@ -76,8 +78,8 @@ macOS has no presets. It takes default images from the build (below) and remembe
 
 Dump images only from a device you own, and keep them outside the checkout. None are included, and none may be added.
 
-- **STM32F103 flash image.** Choose the emulated Cortex-M3 and browse to the image.
-- **Linux on the R16.** Choose the emulated Cortex-A7 and a prepared directory that holds `Image`, `params`, `fex.bin`, `flat.cpio` and `app/start`. A kernel file overrides `Image`. The tool that prepares a vendor system is not part of this repository.
+- **STM32F103 flash image.** Choose **Emulated, from a flash image** for the MCU and browse to the image.
+- **Linux on the R16.** Choose **Emulated, from a Linux boot directory** and a prepared directory that holds `Image`, `params`, `fex.bin`, `flat.cpio` and `app/start`. A kernel file overrides `Image`. The tool that prepares a vendor system is not part of this repository.
 - **Your own controller.** Build a native library that implements the [firmware interface](firmware-interface.md) (`.dylib`, `.so` or `.dll`) and choose it as the MCU and navigation library. Start from [`examples/sweep`](../examples/sweep/) or [`examples/v2-firmware`](../examples/v2-firmware/).
 - **Your own Linux.** See [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/) and [Linux boot](linux-boot.md).
 

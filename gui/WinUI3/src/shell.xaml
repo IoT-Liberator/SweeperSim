@@ -284,9 +284,8 @@
  <Grid x:Name="SceneRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBox AutomationProperties.Name="Scene file" x:Name="ScenePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickScene" Content="Browse…"/></Grid>
         <TextBlock Text="2 · Robot" Margin="0,10,0,0" FontWeight="SemiBold"/>
-        <ComboBox x:Name="Robot" AutomationProperties.Name="Robot model" HorizontalAlignment="Stretch" SelectedIndex="0">
-          <!-- SETTINGS ROBOTS: one item per built-in robot, filled in when loaded. -->
-        </ComboBox>
+        <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <ComboBox x:Name="Robot" AutomationProperties.Name="Robot model" HorizontalAlignment="Stretch"/><Button Grid.Column="1" x:Name="PickRobot" Content="Browse…"/></Grid>
         <TextBlock Text="3 · Processors" Margin="0,10,0,0" FontWeight="SemiBold"/>
         <TextBlock x:Name="ProcessorNote" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         <ComboBox x:Name="McuKind" HorizontalAlignment="Stretch"/>

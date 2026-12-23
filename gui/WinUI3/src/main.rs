@@ -18,34 +18,27 @@ use naui_winui3::Microsoft::UI::{
     },
 };
 use std::{cell::RefCell, time::Instant};
-use sweepersim_desktop::model::Entry;
 use sweepersim_desktop::{Session, Settings, HZ};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows_core::{IInspectable, Interface, Result, HSTRING};
 
-/// The window's markup with the robots of the registry in the two robot lists.
+/// The window's markup with the robots of the registry in the preview's list.
 fn shell_markup() -> String {
-    let items = |title: fn(&Entry) -> &'static str| -> String {
-        sweepersim_desktop::model::ROBOTS
-            .iter()
-            .map(|r| {
-                let title = title(r)
-                    .replace('&', "&amp;")
-                    .replace('<', "&lt;")
-                    .replace('"', "&quot;");
-                format!("<ComboBoxItem Content=\"{title}\"/>")
-            })
-            .collect()
-    };
-    include_str!("shell.xaml")
-        .replace(
-            "<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->",
-            &items(|r| r.title),
-        )
-        .replace(
-            "<!-- SETTINGS ROBOTS: one item per built-in robot, filled in when loaded. -->",
-            &items(|r| r.app_title),
-        )
+    let items: String = sweepersim_desktop::model::ROBOTS
+        .iter()
+        .map(|r| {
+            let title = r
+                .title
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('"', "&quot;");
+            format!("<ComboBoxItem Content=\"{title}\"/>")
+        })
+        .collect();
+    include_str!("shell.xaml").replace(
+        "<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->",
+        &items,
+    )
 }
 fn get<T: Interface>(root: &Grid, name: &str) -> Result<T> {
     root.FindName(&HSTRING::from(name))?.cast()
@@ -69,11 +62,9 @@ struct Screen {
     scale: (f64, f64),
     bus: usize,
     lanes: Vec<sweepersim_desktop::desktop::Lane>,
-    /// The settings page's processors, the robot they belong to and the
-    /// picker lines last drawn.
+    /// The settings page's choices and the picker lines last drawn.
     setup: RefCell<Option<sweepersim_desktop::setup::Setup>>,
-    setup_robot: std::cell::Cell<usize>,
-    setup_options: RefCell<[(String, Vec<String>); 2]>,
+    setup_options: RefCell<[(String, Vec<String>); 3]>,
     /// The house last seen on the settings page.
     setup_house: std::cell::Cell<usize>,
     chart: bool,
@@ -668,7 +659,6 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         bus: 2,
         lanes: Vec::new(),
         setup: Default::default(),
-        setup_robot: Default::default(),
         setup_options: Default::default(),
         setup_house: Default::default(),
         chart: false,
@@ -851,6 +841,7 @@ fn connect_buttons(root: &Grid) -> Result<()> {
         "InspectWindow",
         "ScopeWindow",
         "PickScene",
+        "PickRobot",
         "PickMcu",
         "PickNav",
         "PickFlash",
