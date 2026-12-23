@@ -3,7 +3,7 @@ import AppKit
 import SceneKit
 import simd
 
-/// One line of `robots/registry.tsv`, completed from the robot's description.
+/// One line of `robots/registry.tsv`, completed from the engine's catalog.
 struct RobotRecord {
   let id: UInt32
   /// The directory under `robots/`.
@@ -23,26 +23,17 @@ struct RobotRecord {
     }
     guard let list = try? String(contentsOf: robots.appendingPathComponent("registry.tsv"), encoding: .utf8)
     else { fatalError("Missing robots/registry.tsv") }
-    return list.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }.map { line in
+    guard let library = RobotCatalog.library, let robots = try? RobotCatalog.read(library: library)
+    else { fatalError("The engine lists no robots") }
+    let lines = list.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }
+    // The catalog lists the robots in the order of the registry.
+    return zip(lines, robots).map { line, robot in
       let fields = line.split(separator: "\t").map(String.init)
-      guard fields.count == 5, let id = UInt32(fields[0]),
-        let sdf = try? Data(contentsOf: robots.appendingPathComponent(fields[1] + "/robot.sdf")),
-        let facts = RobotRecord.facts(sdf)
-      else { fatalError("Bad robot list entry: \(line)") }
-      return RobotRecord(id: id, directory: fields[1], title: fields[4], name: facts.name,
-        sideBrushes: facts.sideBrushes)
+      guard fields.count == 5, let id = UInt32(fields[0]) else { fatalError("Bad robot list entry: \(line)") }
+      return RobotRecord(id: id, directory: fields[1], title: fields[4], name: robot.name,
+        sideBrushes: robot.geometry.sideBrushes)
     }
   }()
-
-  /// The model name and one side brush or two; nil for a file without a named model.
-  static func facts(_ sdf: Data) -> (name: String, sideBrushes: Int)? {
-    guard let model = (try? XMLDocument(data: sdf, options: .nodeLoadExternalEntitiesNever))?
-      .rootElement()?.elements(forName: "model").first,
-      let name = model.attribute(forName: "name")?.stringValue
-    else { return nil }
-    let twin = model.elements(forName: "sim:cleaning_mechanisms").first?.elements(forName: "sim:side_brushes").first
-    return (name, twin == nil ? 1 : 2)
-  }
 }
 
 /// The robots this app has a drawing for, by their ID in the registry. A

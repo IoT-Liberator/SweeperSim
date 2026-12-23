@@ -26,10 +26,18 @@ pub struct Wheel {
     pub ticks_per_rev: f64,
     pub sample_hz: Option<f64>,
 }
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum RangerKind {
+    Floor,
+    Wall,
+    Proximity,
+}
 /// A floor, wall or proximity sensor.
 #[derive(Clone, Deserialize)]
 pub struct Ranger {
     pub name: String,
+    pub kind: RangerKind,
     pub position: [f64; 3],
     pub yaw: f64,
 }
@@ -85,6 +93,12 @@ pub fn read(value: &str) -> Result<Geometry> {
 }
 
 impl Geometry {
+    /// Where the shell's centre is for a pose, which is the drive axle's.
+    pub fn shell_centre(&self, x: f64, y: f64, yaw: f64) -> (f64, f64) {
+        let axle = self.wheels[0].position[0];
+        (x - axle * yaw.cos(), y - axle * yaw.sin())
+    }
+
     /// One callout per part the robot has: left column, then right, each from
     /// the front to the back.
     pub fn callouts(&self) -> Vec<Callout> {
@@ -99,22 +113,27 @@ impl Geometry {
                 left,
             });
         };
-        let mut cliffs = 0;
+        let mut floors = 0;
         for sensor in &self.rangers {
             // "cliff_front_left" reads "Cliff front-left".
-            let (kind, place) = sensor.name.split_once('_').unwrap_or((&sensor.name, ""));
-            let (name, part) = if sensor.name == "wall_follow" {
-                ("Wall follow".into(), Part::Wall)
-            } else {
-                let mut name = kind.to_string();
-                name[..1].make_ascii_uppercase();
-                let part = if kind == "cliff" {
-                    cliffs += 1;
-                    Part::Cliff(cliffs - 1)
-                } else {
-                    Part::Proximity
-                };
-                (format!("{name} {}", place.replace('_', "-")), part)
+            let (first, place) = sensor.name.split_once('_').unwrap_or((&sensor.name, ""));
+            let mut name = first.to_string();
+            if let Some(c) = name.get_mut(..1) {
+                c.make_ascii_uppercase();
+            }
+            if !place.is_empty() {
+                name = format!("{name} {}", place.replace('_', "-"));
+            }
+            let part = match sensor.kind {
+                RangerKind::Floor => {
+                    floors += 1;
+                    Part::Cliff(floors - 1)
+                }
+                RangerKind::Wall => {
+                    name = "Wall follow".into();
+                    Part::Wall
+                }
+                RangerKind::Proximity => Part::Proximity,
             };
             add(name, part, [sensor.position[0], sensor.position[1]]);
         }
@@ -159,6 +178,39 @@ impl Geometry {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_moved_axle_moves_the_drawn_shell() {
+        let mut robot = crate::assets::ROBOTS[0].sdf.to_string();
+        for side in ["0.1195", "-0.1195"] {
+            robot = robot.replace(
+                &format!("<pose>0 {side} 0.035"),
+                &format!("<pose>0.015 {side} 0.035"),
+            );
+        }
+        let file = std::env::temp_dir().join(format!("sweepersim-axle-{}.sdf", std::process::id()));
+        std::fs::write(&file, robot).unwrap();
+        let geometry = read(file.to_str().unwrap()).unwrap();
+        std::fs::remove_file(file).unwrap();
+        // Heading +Y: the axle is 15 mm ahead of the shell's centre.
+        let (x, y) = geometry.shell_centre(1., 2., std::f64::consts::FRAC_PI_2);
+        assert!((x - 1.).abs() < 1e-9 && (y - 1.985).abs() < 1e-9, "{x} {y}");
+    }
+
+    #[test]
+    fn a_renamed_wall_sensor_is_still_the_wall_sensor() {
+        let robot = crate::assets::ROBOTS[0]
+            .sdf
+            .replace("name=\"wall_follow\"", "name=\"side_eye\"");
+        let file = std::env::temp_dir().join(format!("sweepersim-eye-{}.sdf", std::process::id()));
+        std::fs::write(&file, robot).unwrap();
+        let callouts = read(file.to_str().unwrap()).unwrap().callouts();
+        std::fs::remove_file(file).unwrap();
+        let wall = callouts
+            .iter()
+            .find(|c| c.at == (0.03918, -0.16021))
+            .unwrap();
+        assert_eq!((wall.part, wall.name.as_str()), (Part::Wall, "Wall follow"));
+    }
     #[test]
     fn drawn_sensors_are_where_the_sdf_puts_them() {
         for robot in crate::assets::ROBOTS {

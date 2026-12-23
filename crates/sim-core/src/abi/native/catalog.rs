@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::host::{EngineHost, HostSettings};
-use crate::session::{Geometry, SessionHost};
+use crate::session::{Geometry, RangerKind, SessionHost};
 use serde_json::{json, Value};
 
 /// Every built-in robot, then those of the description files in `extra_json`
@@ -47,10 +47,12 @@ fn geometry(g: &Geometry) -> Value {
         "bumper_trigger": g.bumper_trigger,
         "wheels": g.wheels.map(|w| json!({"position": w.position, "radius": w.radius, "width": w.width,
             "ticks_per_rev": w.ticks_per_rev, "sample_hz": w.sample_hz})),
-        "rangers": g.rangers.iter().map(|r| json!({"name": r.name, "position": r.position, "yaw": r.yaw,
-            "trigger": r.trigger})).collect::<Vec<_>>(),
+        "rangers": g.rangers.iter().map(|r| json!({"name": r.name, "kind": match r.kind {
+                RangerKind::Floor => "floor", RangerKind::Wall => "wall", RangerKind::Proximity => "proximity" },
+            "position": r.position, "yaw": r.yaw, "trigger": r.trigger})).collect::<Vec<_>>(),
         "lidar": g.lidar.map(|l| json!({"position": l.position, "turret_radius": l.turret_radius})),
         "imu": g.imu,
         "dock_receivers": g.dock_receivers,
+        "side_brushes": g.side_brushes,
     })
 }

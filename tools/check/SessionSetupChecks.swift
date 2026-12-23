@@ -159,7 +159,7 @@ extension SessionChecks {
     precondition(RobotChoice.resolve("roborock-s6-pure") == pure)
     precondition(RobotChoice.resolve("roborock-s6-pure").value == "roborock-s6-pure")
     let own = scratch.appendingPathComponent("own.sdf")
-    try Data("<sdf><model name=\"roborock_s50\"></model></sdf>".utf8).write(to: own)
+    try FileManager.default.copyItem(at: URL(fileURLWithPath: "robots/s50/robot.sdf"), to: own)
     let custom = RobotChoice.resolve(own.path)
     precondition(custom.isS50 && custom != s50 && custom.value == own.path && custom.title == "own.sdf")
 

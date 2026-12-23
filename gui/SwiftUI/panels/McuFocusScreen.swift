@@ -576,7 +576,9 @@ private struct PhysicalContext: View {
             let m = map(beam.x, beam.y)
             g.fill(Path(ellipseIn: CGRect(x: m.x - 1.5, y: m.y - 1.5, width: 3, height: 3)), with: .color(Theme.linuxDomain))
           }
-          if let r = (try? RobotCatalog.geometry(of: run.modelName).get()).map({ $0.radius * s }) {
+          if let robot = try? run.geometry.get() {
+            let r = robot.radius * s, centre = robot.shellCentre(x: pose.x, y: pose.y, yaw: pose.yaw)
+            let c = map(centre.x, centre.y)
             g.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(Theme.panel))
             g.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(.primary), lineWidth: 1.5)
             var heading = Path()

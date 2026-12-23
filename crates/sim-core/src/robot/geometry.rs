@@ -2,7 +2,7 @@
 //! The figures a drawing of the robot takes from its description.
 
 use super::*;
-use crate::session::{Geometry, Lidar, Ranger, Wheel};
+use crate::session::{Geometry, Lidar, Ranger, RangerKind, Wheel};
 
 impl Robot {
     pub(crate) fn geometry(&self) -> Geometry {
@@ -43,6 +43,15 @@ impl Robot {
                 .filter(|s| s.kind == "lidar" && s.name != "lds")
                 .map(|s| Ranger {
                     name: s.name.clone(),
+                    // As the readings are taken: physics/readings.rs and the
+                    // wall input of the MCU.
+                    kind: if s.name.starts_with("cliff_") {
+                        RangerKind::Floor
+                    } else if s.name == "wall_follow" || s.wall.is_some() {
+                        RangerKind::Wall
+                    } else {
+                        RangerKind::Proximity
+                    },
                     position: placed(s),
                     yaw: model.links[s.link].pose[5] + s.pose[5],
                     trigger: s.threshold,
@@ -54,6 +63,7 @@ impl Robot {
             }),
             imu: sensor("imu").map(placed),
             dock_receivers: model.dock_receivers.clone(),
+            side_brushes: model.side_brushes,
         }
     }
 }

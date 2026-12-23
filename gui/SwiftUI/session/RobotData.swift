@@ -41,19 +41,22 @@ extension RobotGeometry {
         name: name, kind: kind, side: side, target: CGPoint(x: x, y: y), underneath: underneath,
         detail: detail))
     }
-    var cliffs = 0
+    var floors = 0
     for sensor in rangers {
       // "cliff_front_left" reads "Cliff front-left".
       let words = sensor.name.split(separator: "_").map(String.init)
-      let name = sensor.name == "wall_follow" ? "Wall follow"
-        : words[0].capitalized + " " + words.dropFirst().joined(separator: "-")
+      var name = ([words.first?.capitalized ?? sensor.name] + [words.dropFirst().joined(separator: "-")])
+        .filter { !$0.isEmpty }.joined(separator: " ")
       let trigger = sensor.trigger.map { String(format: " · trigger %g mm", $0 * 1000) } ?? ""
       let kind: TwinCallout.Kind
-      if sensor.isCliff {
-        kind = .cliff(cliffs)
-        cliffs += 1
-      } else {
-        kind = sensor.name == "wall_follow" ? .wall : .proximity
+      switch sensor.kind {
+      case .floor:
+        kind = .cliff(floors)
+        floors += 1
+      case .wall:
+        kind = .wall
+        name = "Wall follow"
+      case .proximity: kind = .proximity
       }
       add(name, kind, sensor.position[0], sensor.position[1], underneath: true, sensor.name + trigger)
     }

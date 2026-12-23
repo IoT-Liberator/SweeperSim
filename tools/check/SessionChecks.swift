@@ -1221,11 +1221,14 @@ struct SessionChecks {
   @MainActor static func main() async throws {
     signal(SIGPIPE, SIG_IGN)
     let viewLibrary = CommandLine.arguments.dropFirst().first.map { URL(fileURLWithPath: $0) }
+    RobotCatalog.library = viewLibrary
     if let viewLibrary {
       guard let trace = TraceLibrary.load(viewLibrary) else { throw CocoaError(.executableLink) }
       checkRobotLive(api: trace)
       try checkRobotLiveFormatting(api: trace, runtime: viewLibrary)
       try checkDrawnSensors(runtime: viewLibrary)
+      try checkEditedRobot(runtime: viewLibrary)
+      try checkFrontWordIsClear(runtime: viewLibrary)
       try checkLinuxOutput(api: trace)
       try checkLinuxEvents(api: trace)
       try checkTraceRetention(api: trace)

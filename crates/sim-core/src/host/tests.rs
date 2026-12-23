@@ -567,22 +567,23 @@ fn the_catalog_lists_every_robot_with_its_geometry() {
     assert_eq!(s50.rangers.last().map(|r| (r.name.as_str(), r.yaw)), Some(("wall_follow", -1.117011)));
     assert_eq!(s50.lidar.map(|l| (l.position, l.turret_radius)), Some(([0.031, 0.0, 0.088], Some(0.044))));
     assert_eq!(s50.dock_receivers.len(), 3);
+    use crate::session::RangerKind::{Floor, Proximity, Wall};
+    let kinds = |i: usize| listed[i].geometry.rangers.iter().map(|r| r.kind).collect::<Vec<_>>();
+    assert_eq!(kinds(0), [Floor, Floor, Floor, Floor, Wall]);
+    assert_eq!(kinds(2), [Floor, Floor, Floor, Floor, Proximity, Proximity, Proximity, Proximity]);
+    assert_eq!([0, 1, 2].map(|i| listed[i].geometry.side_brushes), [1, 1, 2]);
     assert_eq!(listed[2].geometry.lidar, None);
 }
 
 #[test]
-fn a_scene_is_checked_against_its_robots_floor_surfaces() {
-    let path = std::env::temp_dir().join(format!("sweepersim-cork-{}.sdf", std::process::id()));
-    let sdf = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/robot.sdf")).unwrap();
-    let cork = "<sim:floor_friction><sim:cork><sim:mu_static>0.7</sim:mu_static><sim:mu_kinetic>0.6</sim:mu_kinetic></sim:cork>";
-    std::fs::write(&path, sdf.replacen("<sim:floor_friction>", cork, 1)).unwrap();
+fn a_registered_scene_is_checked_for_geometry_only() {
     let mesh = "mesh1 2 2 0.5 ....\n2\n0 0 0 1 0 0 1 1 0\n0 0 0 1 1 0 0 1 0\n0\n0\n";
-    let surface = r#"<surface width="2" height="2" cell="0.5"><region surface="cork" polygon="0 0 1 0 1 1 0 1"/></surface>"#;
-    let check = |robot: &str| {
-        check_scene_geometry(robot, (2, 2, 0.5, "...."), [0.5, 0.5, 0.0], Some(mesh), Some(surface), None)
+    let check = |polygon: &str| {
+        let surface = format!(r#"<surface width="2" height="2" cell="0.5"><region surface="cork" polygon="{polygon}"/></surface>"#);
+        check_scene_geometry((2, 2, 0.5, "...."), [0.5, 0.5, 0.0], Some(mesh), Some(&surface), None)
     };
-    assert_eq!(check(path.to_str().unwrap()), Ok(()));
-    let refused = check("roborock_s50").unwrap_err();
-    assert!(refused.contains("does not list"), "{refused}");
-    let _ = std::fs::remove_file(path);
+    // Which surfaces a robot knows is its session's question.
+    assert_eq!(check("0 0 1 0 1 1 0 1"), Ok(()));
+    let refused = check("0 0 0.2 0 0.2 0.2 0 0.2").unwrap_err();
+    assert!(refused.contains("holds no floor triangle"), "{refused}");
 }

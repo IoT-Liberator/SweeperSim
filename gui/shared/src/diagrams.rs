@@ -5,7 +5,7 @@ use crate::{
     geometry::{Geometry, Part},
     readings::reading,
     reference::Reference,
-    Session,
+    Live, Session,
 };
 use std::f64::consts::{PI, TAU};
 pub type P = (f64, f64);
@@ -179,10 +179,35 @@ pub fn twin_height(geometry: &Geometry) -> f64 {
     (34. + 36. * rows.saturating_sub(1) as f64).max(217.)
 }
 pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
+    sensors(p, &s.geometry, s.live, w, h)
+}
+/// Whether a line enters the box `(left, top, right, bottom)`.
+fn crosses((a, b): (P, P), (x0, y0, x1, y1): (f64, f64, f64, f64)) -> bool {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let (mut from, mut to) = (0_f64, 1_f64);
+    for (p, q) in [
+        (-dx, a.0 - x0),
+        (dx, x1 - a.0),
+        (-dy, a.1 - y0),
+        (dy, y1 - a.1),
+    ] {
+        if p == 0. {
+            if q < 0. {
+                return false;
+            }
+        } else if p < 0. {
+            from = from.max(q / p);
+        } else {
+            to = to.min(q / p);
+        }
+    }
+    from <= to
+}
+/// The robot from above with its sensors, their values and FRONT.
+fn sensors(p: &mut impl Surface, g: &Geometry, live: Live, w: f64, h: f64) {
     if w < 250. || h < 150. {
         return;
     }
-    let g = &s.geometry;
     let callouts = g.callouts();
     // Each column of labels is as wide as its longest name; the robot sits between them.
     let mut column = |left: bool| {
@@ -204,10 +229,9 @@ pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
     );
     p.arc(center, r - 2., front.0, front.1, Muted, 4., false);
     p.arc(center, r - 8., 0., TAU, Edge, 1., true);
-    if s.live.bumper != 0 {
+    if live.bumper != 0 {
         p.arc(center, r - 2., front.0, front.1, Red, 7., false)
     }
-    p.center(x, y - r - 23., "FRONT", Muted);
     for wheel in &g.wheels {
         let (a, b) = at(wheel.position[0], wheel.position[1]);
         let (half_w, half_l) = (wheel.width / 2. * scale, wheel.radius * scale);
@@ -233,6 +257,7 @@ pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
         p.disc(at(receiver[0], receiver[1]), 2.6, Dark)
     }
     let lefts = callouts.iter().filter(|c| c.left).count();
+    let mut lines = Vec::new();
     for (i, callout) in callouts.iter().enumerate() {
         let left = callout.left;
         let (row, rows) = if left {
@@ -246,11 +271,13 @@ pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
         } else {
             (w - east, w - east - 4., 0.)
         };
-        let value = reading(s.live, callout.part);
+        let value = reading(live, callout.part);
         let q = at(callout.at.0, callout.at.1);
         let joint = (if left { x - r * 0.88 } else { x + r * 0.88 }, yy + 9.);
-        p.line((edge, yy + 9.), joint, Edge, 1.);
-        p.line(joint, q, Edge, 1.);
+        for (a, b) in [((edge, yy + 9.), joint), (joint, q)] {
+            p.line(a, b, Edge, 1.);
+            lines.push((a, b));
+        }
         let warn = value == "Drop" || value == "Contact";
         if matches!(callout.part, Part::Cliff(_) | Part::Wall | Part::Proximity) {
             p.disc(q, 4., Muted);
@@ -272,6 +299,17 @@ pub fn twin(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
             align,
         );
     }
+    // FRONT stands above the body, higher if a line would run through it.
+    let half = p.width("FRONT", 12.) / 2. + 3.;
+    let mut top = y - r - 23.;
+    let taken = |top: f64| {
+        let word = (x - half, top - 1., x + half, top + 13.);
+        lines.iter().any(|&line| crosses(line, word))
+    };
+    while top > 0. && taken(top) {
+        top -= 2.;
+    }
+    p.center(x, top.max(0.), "FRONT", Muted);
     p.center(x, h - 19., "— Top     ··· Under", Muted);
 }
 pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
@@ -772,7 +810,8 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         p.label(c.0 + 9., c.1 - 20., "Dock", Green)
     }
     let r = s.live;
-    let (x, y) = flat(r.x, r.y);
+    let (x, y) = s.geometry.shell_centre(r.x, r.y, r.yaw);
+    let (x, y) = flat(x, y);
     let radius = (s.geometry.radius * pr.z).max(6.);
     let a = -r.yaw - pr.angle;
     let at = |q: f64, t: f64| (x + radius * q * t.cos(), y + radius * pr.tilt * q * t.sin());
@@ -906,6 +945,50 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[derive(Default)]
+    struct Recorded {
+        lines: Vec<(P, P)>,
+        front: P,
+    }
+    impl Surface for Recorded {
+        fn line(&mut self, a: P, b: P, _: Ink, _: f64) {
+            self.lines.push((a, b));
+        }
+        fn rect(&mut self, _: P, _: f64, _: f64, _: Ink) {}
+        fn disc(&mut self, _: P, _: f64, _: Ink) {}
+        fn polygon(&mut self, _: &[P], _: Ink) {}
+        fn text(&mut self, at: P, text: &str, _: f64, _: Ink, _: f64) {
+            if text == "FRONT" {
+                self.front = at;
+            }
+        }
+        fn width(&mut self, text: &str, size: f64) -> f64 {
+            text.chars().count() as f64 * size * 0.55
+        }
+    }
+
+    #[test]
+    fn no_line_runs_through_the_word_front() {
+        for robot in crate::assets::ROBOTS {
+            let geometry = crate::geometry::read(robot.name).unwrap();
+            let mut drawn = Recorded::default();
+            let height = twin_height(&geometry);
+            sensors(&mut drawn, &geometry, Live::default(), 420., height);
+            let (x, y) = drawn.front;
+            for &(a, b) in &drawn.lines {
+                for i in 0..=400 {
+                    let t = f64::from(i) / 400.;
+                    let (u, v) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+                    let inside = (u - x).abs() < 20. && (y..y + 12.).contains(&v);
+                    assert!(
+                        !inside,
+                        "{}: a line crosses FRONT at {u:.0},{v:.0}",
+                        robot.name
+                    );
+                }
+            }
+        }
+    }
     #[test]
     fn the_drawing_is_tall_enough_for_its_labels() {
         for robot in crate::assets::ROBOTS {

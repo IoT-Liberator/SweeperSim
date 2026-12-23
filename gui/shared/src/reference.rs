@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! On-demand reference scan. Session ownership prevents results crossing restarts.
-use crate::{cpath, err, ffi, model::by_id, root, Result, Session};
+use crate::{cpath, err, ffi, Result, Session};
 use std::{
     ffi::CString,
-    fs,
     sync::mpsc::{self, Receiver, TryRecvError},
 };
 
@@ -21,38 +20,6 @@ pub enum Reference {
     Unavailable(String),
 }
 
-fn scanner(model: u32) -> Result<f64> {
-    let name = by_id(model).ok_or("Unknown robot")?.dir;
-    let xml =
-        fs::read_to_string(root().join("robots").join(name).join("robot.sdf")).map_err(err)?;
-    let doc = roxmltree::Document::parse(&xml).map_err(err)?;
-    fn pose(n: roxmltree::Node<'_, '_>) -> Result<[f64; 6]> {
-        let Some(p) = n.children().find(|c| c.has_tag_name("pose")) else {
-            return Ok([0.; 6]);
-        };
-        let mut words = p.text().unwrap_or("").split_ascii_whitespace();
-        let mut v = [0.; 6];
-        for q in &mut v {
-            *q = words
-                .next()
-                .and_then(|w| w.parse::<f64>().ok())
-                .filter(|v| v.is_finite())
-                .ok_or("Invalid scanner pose")?;
-        }
-        Ok(v)
-    }
-    let sensor = doc
-        .descendants()
-        .find(|s| {
-            s.has_tag_name("sensor")
-                && s.attribute("name") == Some("lds")
-                && s.parent().is_some_and(|p| p.has_tag_name("link"))
-        })
-        .ok_or("No LiDAR on this model")?;
-    let p = pose(sensor.parent().unwrap())?;
-    let s = pose(sensor)?;
-    Ok(p[2] - p[4].sin() * s[0] + p[4].cos() * (p[3].sin() * s[1] + p[3].cos() * s[2]))
-}
 impl Session {
     pub fn request_reference(&mut self) {
         use Reference::*;
@@ -74,15 +41,16 @@ impl Session {
                     self.plan.cell,
                     self.plan.grid.clone(),
                 );
-                let model = self.view.motion.model;
-                if model == 0 {
+                // Wait for the run's first sample, as before.
+                if self.view.motion.model == 0 {
                     return;
                 }
+                let height = self.geometry.lidar.as_ref().map(|l| l.position[2]);
                 let (tx, rx) = mpsc::channel();
                 let build = move || -> Result<Slice> {
                     let path = cpath(&path)?;
                     let grid = CString::new(grid).map_err(err)?;
-                    let z = scanner(model)?;
+                    let z = height.ok_or("No LiDAR on this model")?;
                     let mut spec = ffi::Scan {
                         size: std::mem::size_of::<ffi::Scan>() as u32,
                         ..Default::default()

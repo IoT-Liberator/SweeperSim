@@ -27,7 +27,7 @@ done
 swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" \
   gui/SwiftUI/session/{Transport,Recording,NativeRuntime,NativeView,LinuxPanel,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,RobotLiveFormatting,PhysicsHistory}.swift \
   gui/SwiftUI/scene/{Scan,LidarDepth,HouseScene,SoftSkin,IdealScan,SceneFollow,BrushModel,BrushPath,BrushFloor,BrushLayer}.swift \
-  gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome}.swift \
+  gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome,RobotTwin}.swift \
   "${drawings[@]}" \
   gui/SwiftUI/map/{RobotMapLayer,RobotMapView}.swift gui/SwiftUI/app/Strings.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
   tools/check/{Brush,Map,Mechanics,IdealScan}Oracle.swift tools/check/{Session,SoftSkin,RobotLive,RobotLiveFormatting,PhysicsHistory,PhysicsPanel,Mechanics,SceneFollow,RobotMapView,IdealScan,Brush,UIFix,SessionSetup,RobotGeometry}Checks.swift -o .work/session-checks

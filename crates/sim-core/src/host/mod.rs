@@ -266,10 +266,10 @@ pub fn emulated_capabilities() -> Capabilities {
 }
 
 /// Check a scene's generated geometry as a session would load it: the mesh
-/// against its grid, the surface file's regions against the mesh's floor and
-/// the surfaces of `robot` (a `--robot` value), and the soft bodies.
+/// against its grid, each region of the surface file against the mesh's floor,
+/// and the soft bodies. Which surfaces a robot knows is checked when a session
+/// with that robot opens the scene.
 pub fn check_scene_geometry(
-    robot: &str,
     (width, height, cell, grid): (usize, usize, f64, &str),
     start: [f64; 3],
     mesh: Option<&str>,
@@ -280,8 +280,9 @@ pub fn check_scene_geometry(
     if let Some(text) = surface {
         let surface = crate::scene::floor_relief::Surface::parse(text, width, height, cell, grid, start)?;
         let mesh = mesh.as_ref().ok_or("floor regions need a mesh")?;
-        let table = crate::robot::resolve_value(robot)?.robot.model.floor_friction;
-        crate::scene::geometry_files::Ground::resolve_regions(mesh, &surface.regions, &table)?;
+        for (i, region) in surface.regions.iter().enumerate() {
+            crate::scene::geometry_files::Ground::region_triangles(mesh, i, region)?;
+        }
     }
     if let Some(text) = soft {
         for (i, body) in crate::physics::soft::parse(text)?.iter().enumerate() {

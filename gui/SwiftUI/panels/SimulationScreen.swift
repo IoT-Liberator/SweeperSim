@@ -159,7 +159,7 @@ struct ScenePane: View {
             robotMap: ui.showRobotMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
             brushes: run.brushes, showMainBrush: ui.showMainBrush, showSideBrush: ui.showSideBrush
           )
-          .id(run.robot)
+          .id("\(run.robot.value) \(run.robotReadings)")
           .frame(width: proxy.size.width, height: proxy.size.height)
           .allowsHitTesting(false)
           if let dock = plan.dock {

@@ -398,6 +398,7 @@ private extension Export {
         !FileManager.default.fileExists(atPath: path),
         S50Underside.artwork == nil
       else { throw Failure("Use tools/build/export-mechanics.sh for public models only") }
+      RobotCatalog.library = ProcessInfo.processInfo.environment["SWEEPERSIM_ENGINE"].map { URL(fileURLWithPath: $0) }
       NSApplication.shared.setActivationPolicy(.prohibited)
       let input = URL(fileURLWithPath: CommandLine.arguments[1])
       let output = URL(fileURLWithPath: CommandLine.arguments[2])

@@ -27,8 +27,8 @@ struct RobotChoice: Hashable {
   /// A description of the user's own.
   private init(file value: String) {
     self.value = value
-    let sdf = try? Data(contentsOf: URL(fileURLWithPath: value))
-    model = sdf.flatMap(RobotRecord.facts)?.name ?? value
+    let listed = RobotCatalog.library.flatMap { try? RobotCatalog.read(library: $0, extra: [value]).last }
+    model = listed?.name ?? value
     let name = model
     drawing = MechanicsModel.allCases.first { $0.record.name == name } ?? .s50
     title = URL(fileURLWithPath: value).lastPathComponent

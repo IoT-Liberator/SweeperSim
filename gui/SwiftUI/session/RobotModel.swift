@@ -80,7 +80,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   private let panel: Result<RobotPanel, Error>
   var panelButtons: [RobotPanel.PhysicalButton] { (try? panel.get().physicalButtons) ?? [] }
   /// The drawn figures of the chosen robot.
-  var geometry: Result<RobotGeometry, Error> { RobotCatalog.geometry(of: run.modelName) }
+  var geometry: Result<RobotGeometry, Error> { run.geometry }
   var brushControls: BrushControls? { run.brushes.controls }
   let channelList: Result<AnalyzerChannelList, Error>
   let lens = SceneCamera()

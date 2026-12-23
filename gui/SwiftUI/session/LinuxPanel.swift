@@ -422,6 +422,16 @@ final class LinuxRun: ObservableObject {
         robots: $0.appendingPathComponent("robots"))
     }
   }
+  /// The drawn figures of the chosen robot, read from its description when it is
+  /// chosen and again for every session.
+  @Published private(set) var geometry: Result<RobotGeometry, Error>
+  /// Counts those readings, so that what was built from one is built again.
+  private(set) var robotReadings = 0
+  private func readRobot() {
+    geometry = RobotCatalog.geometry(of: modelName)
+    robotReadings += 1
+    if let url = modelURL { brushes.controls = try? BrushControls(url: url) }
+  }
   /// Take the choices for the next session. A running one keeps its own.
   func apply(_ next: SessionSetup) {
     guard !running, setup != next else { return }
@@ -429,7 +439,7 @@ final class LinuxRun: ObservableObject {
     // A stopped bench's last state belongs to the choices it ran with.
     if robotChanged || bench != nil { clear() }
     setup = next
-    if robotChanged { brushes.controls = modelURL.flatMap { try? BrushControls(url: $0) } }
+    if robotChanged { readRobot() }
   }
   @Published var profile = LinuxProfile.services
   @Published var continuous = false
@@ -492,7 +502,9 @@ final class LinuxRun: ObservableObject {
     let process = ProcessInfo.processInfo
     let choice = ComparisonScan.modelChoice(
       arguments: process.arguments, environment: process.environment["SWEEPERSIM_ROBOT"])
-    setup = SessionSetup(robot: .resolve(choice), bundled: bundled)
+    let first = SessionSetup(robot: .resolve(choice), bundled: bundled)
+    setup = first
+    geometry = RobotCatalog.geometry(of: first.robot.value)
   }
   /// Transfers received so far; changes whenever `mcuRecording` grew.
   @Published private(set) var mcuTransfers = 0
@@ -602,6 +614,7 @@ final class LinuxRun: ObservableObject {
   func launchBench(image: Data, ramKiB: Int = 64, library: URL, scene: String?) {
     guard !running else { return }
     clear()
+    readRobot()
     guard let trace = TraceLibrary.load(library) else {
       phase = "Error"
       failure = CocoaError(.executableLink).localizedDescription
@@ -857,6 +870,7 @@ final class LinuxRun: ObservableObject {
   func launch(_ job: NativeRuntime.Job, library: URL, recordings: URL) {
     guard !running else { return }
     clear()
+    readRobot()
     stopping = false
     paused = false
     let pipe = Pipe()

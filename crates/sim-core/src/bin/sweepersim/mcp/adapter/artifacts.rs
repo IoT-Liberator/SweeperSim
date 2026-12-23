@@ -193,7 +193,7 @@ impl Adapter {
             }
             _ => return Err(invalid("Give exactly one of scene or path.")),
         };
-        let scene = Scene::client(id, &doc, &self.models[0].source)?;
+        let scene = Scene::client(id, &doc)?;
         if !Scene::open(scene.at(scene.start[0], scene.start[1])) {
             return Err(invalid("The start pose is on a wall or outside the floor."));
         }

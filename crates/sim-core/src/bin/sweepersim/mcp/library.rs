@@ -290,9 +290,8 @@ impl Scene {
 
     /// A client's scene, from a grid or from rectangles, with what
     /// `world` adds. A member the engine has no use for is an error, so no
-    /// path inside a scene can reach the file system. Its floor surfaces are
-    /// checked against those of `robot`.
-    pub fn client(id: &str, doc: &Value, robot: &str) -> Answer<Scene> {
+    /// path inside a scene can reach the file system.
+    pub fn client(id: &str, doc: &Value) -> Answer<Scene> {
         let object = doc.as_object().ok_or_else(|| invalid("scene is an object"))?;
         let gridded = object.contains_key("grid");
         let own: &[&str] = if gridded {
@@ -375,7 +374,7 @@ impl Scene {
                 }
             }
         }
-        let built = world::build(plan, &scene.grid, doc, scene.start, scene.dock, robot)?;
+        let built = world::build(plan, &scene.grid, doc, scene.start, scene.dock)?;
         scene.grid = built.grid;
         scene.no_go = built.no_go;
         scene.marks = built.marks;

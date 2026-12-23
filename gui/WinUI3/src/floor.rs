@@ -106,7 +106,6 @@ impl Marks {
 
 /// What moves over the floor, as solid geometry so that walls and furniture hide it.
 fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
-    const LIDAR: f64 = 0.088;
     /// Above the rugs of a house, below anything that stands on the floor.
     const TRAIL: f64 = 0.018;
     const CLEAR: f64 = 0.2;
@@ -114,6 +113,8 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
         bytes: Vec::new(),
         dark,
     };
+    // The scanner's plane; without a scanner the map lies with the trail.
+    let plane = s.geometry.lidar.as_ref().map_or(TRAIL, |l| l.position[2]);
     let px = 1. / pr.z;
     for v in &s.view.soft[..s.view.triangles] {
         let tri = [1, 4, 7].map(|i| [v[i] as f64, v[i + 1] as f64, v[i + 2] as f64]);
@@ -179,11 +180,11 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
             let length = (a - x).hypot(b - y);
             if length > CLEAR {
                 let k = CLEAR / length;
-                let from = [x + (a - x) * k, y + (b - y) * k, LIDAR];
-                m.line(from, [a, b, LIDAR], 0.8 * px, Ink::Ray);
+                let from = [x + (a - x) * k, y + (b - y) * k, plane];
+                m.line(from, [a, b, plane], 0.8 * px, Ink::Ray);
             }
             if d > 0. {
-                m.disc([a, b, LIDAR], 1.4 * px, Ink::Gold)
+                m.disc([a, b, plane], 1.4 * px, Ink::Gold)
             }
         }
     }
@@ -202,7 +203,7 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
             );
             let (u, v) = (x + 0.05, y + 0.05);
             m.quad(
-                [(x, y), (u, y), (u, v), (x, v)].map(|(x, y)| place(x, y, LIDAR)),
+                [(x, y), (u, y), (u, v), (x, v)].map(|(x, y)| place(x, y, plane)),
                 Ink::Blue,
             );
         }
@@ -212,14 +213,17 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
         }
         if map.flags & 1 != 0 {
             let [x, y, _] = place(f64::from(map.x_mm) / 1000., f64::from(map.y_mm) / 1000., 0.);
-            m.disc([x, y, LIDAR], 4. * px, Ink::Gold);
+            m.disc([x, y, plane], 4. * px, Ink::Gold);
         }
     }
     let r = s.live;
     if f.contacts && r.bumper != 0 {
+        let (x, y) = s.geometry.shell_centre(r.x, r.y, r.yaw);
+        // Just outside the shell, so that it does not hide the arc.
+        let radius = s.geometry.radius + 0.0055;
         let at = |i: f64| {
             let (sn, cs) = (r.yaw - FRAC_PI_2 + std::f64::consts::PI * i / 24.).sin_cos();
-            [r.x + 0.182 * cs, r.y + 0.182 * sn, 0.07]
+            [x + radius * cs, y + radius * sn, 0.07]
         };
         for i in 0..24 {
             m.line(at(i as f64), at((i + 1) as f64), 4. * px, Ink::Red)

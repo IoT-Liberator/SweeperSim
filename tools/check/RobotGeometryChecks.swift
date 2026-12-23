@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import CoreGraphics
+import SceneKit
 import Foundation
 
 /// Every guide of the robot twin ends where the robot's own SDF puts the part.
@@ -54,4 +55,54 @@ func checkDrawnSensors(runtime: URL) throws {
       robot.geometry.callouts(), sdf: URL(fileURLWithPath: "robots/\(directory)/robot.sdf"))
   }
   print("DRAWN_SENSORS_OK drawn_sensors_are_where_the_sdf_puts_them, \(robots.count) robots")
+}
+
+/// A description of the user's own: drawn as it is at every session, its
+/// shell where a moved axle puts it, a commented-out part left out.
+@MainActor func checkEditedRobot(runtime: URL) throws {
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent("edited-\(UUID().uuidString).sdf")
+  defer { try? FileManager.default.removeItem(at: file) }
+  let original = try String(contentsOfFile: "robots/s50/robot.sdf", encoding: .utf8)
+  try Data(original.utf8).write(to: file)
+  let run = LinuxRun(bundled: BundledImages(firmware: nil, linuxRoot: nil, frameworks: nil))
+  var setup = run.setup
+  setup.robot = RobotChoice.resolve(file.path)
+  run.apply(setup)
+  precondition(try! run.geometry.get().radius == 0.1765)
+
+  var edited = original.replacingOccurrences(of: "<radius>0.1765</radius>", with: "<radius>0.18</radius>")
+  for side in ["0.1195", "-0.1195"] {
+    edited = edited.replacingOccurrences(of: "<pose>0 \(side) 0.035", with: "<pose>0.015 \(side) 0.035")
+  }
+  edited = edited.replacingOccurrences(of: "<sim:main_brush>", with: "<!-- <sim:side_brushes/> --><sim:main_brush>")
+  try Data(edited.utf8).write(to: file)
+  run.launchBench(image: Data(), library: runtime, scene: nil)
+  let robot = try run.geometry.get()
+  precondition(robot.radius == 0.18, "an edited robot is still drawn with radius \(robot.radius)")
+  precondition(robot.sideBrushes == 1, "a commented-out side brush counts")
+
+  // Heading +y: the axle is 15 mm ahead of the shell's centre.
+  let centre = robot.shellCentre(x: 1, y: 2, yaw: .pi / 2)
+  precondition(abs(centre.x - 1) < 1e-9 && abs(centre.y - 1.985) < 1e-9, "shell at \(centre)")
+  let marker = houseRobot(robot)
+  precondition(abs(Double(marker.childNodes[0].simdPosition.x) + 0.015) < 1e-6,
+    "the house robot's shell is not behind its axle")
+  print("EDITED_ROBOT_OK read again, shell by the axle, commented brush left out")
+}
+
+/// No guide line or sensor ray runs through the word FRONT.
+@MainActor func checkFrontWordIsClear(runtime: URL) throws {
+  for robot in try RobotCatalog.read(library: runtime) {
+    let twin = RobotTwin(robot: robot.geometry, reading: { _ in .none }, bumperContact: nil)
+    let (word, lines) = twin.front(in: CGSize(width: 420, height: twin.height))
+    for (a, b) in lines {
+      for i in 0...400 {
+        let t = Double(i) / 400
+        let point = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+        precondition(!word.contains(point), "\(robot.name): a line crosses FRONT at \(point.x), \(point.y)")
+      }
+    }
+    precondition(word.minY >= 0, "\(robot.name): FRONT is outside the drawing")
+  }
+  print("FRONT_WORD_OK clear of guides and rays")
 }

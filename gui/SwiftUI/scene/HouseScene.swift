@@ -314,7 +314,7 @@ private func dockNode(_ dock: [Double]) -> SCNNode {
   return root
 }
 
-private func robot(_ geometry: RobotGeometry?) -> SCNNode {
+func houseRobot(_ geometry: RobotGeometry?) -> SCNNode {
   let root = SCNNode()
   func disk(_ radius: Double, _ height: Double, _ z: Double, _ color: Int, _ x: Double = 0) {
     let body = SCNCylinder(radius: radius, height: height)
@@ -327,17 +327,19 @@ private func robot(_ geometry: RobotGeometry?) -> SCNNode {
   }
   // Without a readable description only the heading arrow is drawn.
   let radius = geometry?.radius ?? 0
+  // The node stands at the pose, the drive axle; the shell is centred on the origin.
+  let ahead = geometry.map { Double($0.shellCentre(x: 0, y: 0, yaw: 0).x) } ?? 0
   if geometry != nil {
-    disk(radius, 0.064, 0.036, 0x162b42)
-    disk(radius - 0.0015, 0.019, 0.058, 0xd4e1f1)
-    disk(radius - 0.0075, 0.009, 0.072, 0xffffff)
+    disk(radius, 0.064, 0.036, 0x162b42, ahead)
+    disk(radius - 0.0015, 0.019, 0.058, 0xd4e1f1, ahead)
+    disk(radius - 0.0075, 0.009, 0.072, 0xffffff, ahead)
   }
   if let lidar = geometry?.lidar, let turret = lidar.turretRadius {
-    disk(turret + 0.008, 0.014, 0.083, 0x284464, lidar.position[0])
-    disk(turret, 0.0065, 0.09325, 0xff754b, lidar.position[0])
+    disk(turret + 0.008, 0.014, 0.083, 0x284464, lidar.position[0] + ahead)
+    disk(turret, 0.0065, 0.09325, 0xff754b, lidar.position[0] + ahead)
   }
   var arrow = Mesh()
-  arrow.quad(v(0.31, 0, 0.10), v(0.202, 0.061, 0.10), v(0.221, 0, 0.10), v(0.202, -0.061, 0.10))
+  arrow.quad(v(0.31 + ahead, 0, 0.10), v(0.202 + ahead, 0.061, 0.10), v(0.221 + ahead, 0, 0.10), v(0.202 + ahead, -0.061, 0.10))
   arrow.add(to: root, 0xffbd59)
   return root
 }
@@ -547,7 +549,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   private var watch: Timer?
 
   init(plan: FloorPlan, theme: SceneTheme, geometry: RobotGeometry?) {
-    chassis = robot(geometry)
+    chassis = houseRobot(geometry)
     self.plan = plan
     self.theme = theme
     materials = Self.layerMaterials(theme, mesh: plan.meshView != nil)

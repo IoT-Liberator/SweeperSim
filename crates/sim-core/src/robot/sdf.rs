@@ -541,6 +541,7 @@ impl Model {
             encoder_ticks,
             encoder_rate,
             dock_receivers: dock_receivers(&model)?,
+            side_brushes: if model.sim("cleaning_mechanisms").and_then(|m| m.sim("side_brushes")).is_ok() { 2 } else { 1 },
             lds_cap_trigger,
             floor_friction: floor_friction(&model)?,
         })

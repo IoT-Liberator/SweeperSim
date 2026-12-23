@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import SwiftUI
 
-/// The robot seen from above, drawn from the description of the robot
-/// : body, wheels, bumper arc, LiDAR turret, IMU, cliff and
+/// The robot seen from above, drawn from the description of the robot: body, wheels, bumper arc, LiDAR turret, IMU, cliff and
 /// wall-follow sensors, dock IR receivers, and one callout per sensor with its
 /// guide line and current value. Missing models and silent channels have
 /// separate muted readings.
@@ -83,7 +82,7 @@ struct RobotTwin: View {
     return 3 + step * (Double(index) + 0.5)
   }
 
-  private var height: Double {
+  var height: Double {
     let left = callouts.filter { $0.side == .left }.count
     return rowHeight * Double(max(left, callouts.count - left)) + 28
   }
@@ -175,6 +174,52 @@ struct RobotTwin: View {
 
   // MARK: Drawing
 
+  /// A short dotted ray of a wall or proximity sensor.
+  private func ray(_ sensor: RobotGeometry.Ranger, _ lay: Layout) -> (CGPoint, CGPoint) {
+    (lay.point(sensor.position[0], sensor.position[1]),
+     lay.point(sensor.position[0] + 0.05 * cos(sensor.yaw), sensor.position[1] + 0.05 * sin(sensor.yaw)))
+  }
+
+  /// One guide: from its label, a short lead and on to the part.
+  private func guide(_ callout: TwinCallout, _ lay: Layout) -> [CGPoint] {
+    let from = anchor(callout, lay)
+    let dir = callout.side == .left ? 1.0 : -1.0
+    return [CGPoint(x: from.x + dir * 2, y: from.y), CGPoint(x: from.x + dir * 12, y: from.y),
+            lay.point(callout.target.x, callout.target.y)]
+  }
+
+  /// Every line drawn around FRONT, and the box the word takes, in a drawing of this size.
+  func front(in size: CGSize) -> (word: CGRect, lines: [(CGPoint, CGPoint)]) {
+    let lay = layout(size)
+    var lines = robot.rangers.filter { $0.kind != .floor }.map { ray($0, lay) }
+    for callout in callouts {
+      let points = guide(callout, lay)
+      lines += [(points[0], points[1]), (points[1], points[2])]
+    }
+    let ahead = robot.rangers.filter { $0.kind != .floor }.map { $0.position[0] + 0.05 * cos($0.yaw) }
+    let y = lay.centre.y - ahead.reduce(robot.radius, max) * lay.scale - 10
+    var word = CGRect(x: lay.centre.x - 20, y: y - 6, width: 40, height: 12)
+    while word.minY > 0 && lines.contains(where: { Self.crosses($0.0, $0.1, word) }) { word.origin.y -= 2 }
+    word.origin.y = max(word.minY, 0)
+    return (word, lines)
+  }
+
+  /// Whether the line from `a` to `b` enters the box.
+  private static func crosses(_ a: CGPoint, _ b: CGPoint, _ box: CGRect) -> Bool {
+    var from = 0.0, to = 1.0
+    let dx = b.x - a.x, dy = b.y - a.y
+    for (p, q) in [(-dx, a.x - box.minX), (dx, box.maxX - a.x), (-dy, a.y - box.minY), (dy, box.maxY - a.y)] {
+      if p == 0 {
+        if q < 0 { return false }
+      } else if p < 0 {
+        from = max(from, q / p)
+      } else {
+        to = min(to, q / p)
+      }
+    }
+    return from <= to
+  }
+
   private func draw(_ g: inout GraphicsContext, _ lay: Layout) {
     let line = Color.primary.opacity(0.55)
     let faint = Color.secondary
@@ -187,10 +232,9 @@ struct RobotTwin: View {
       with: .color(Theme.panel))
     g.stroke(Path(ellipseIn: CGRect(x: c.x - r * s, y: c.y - r * s, width: 2 * r * s, height: 2 * r * s)),
       with: .color(line), lineWidth: 1.5)
-    // Above the body and every ray that points forward.
-    let ahead = robot.rangers.filter { !$0.isCliff }.map { $0.position[0] + 0.05 * cos($0.yaw) }
+    let word = front(in: lay.size).word
     g.draw(Text(L.front).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary),
-      at: CGPoint(x: c.x, y: c.y - ahead.reduce(r, max) * s - 10))
+      at: CGPoint(x: word.midX, y: word.midY))
 
     for w in robot.wheels {
       let centre = lay.point(w.position[0], w.position[1])
@@ -241,17 +285,18 @@ struct RobotTwin: View {
 
     for sensor in robot.rangers {
       let q = lay.point(sensor.position[0], sensor.position[1])
-      if sensor.isCliff {
+      if sensor.kind == .floor {
         // Under the robot, so a dotted ring.
         g.stroke(Path(ellipseIn: CGRect(x: q.x - 6, y: q.y - 6, width: 12, height: 12)),
           with: .color(faint), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
         g.fill(Path(ellipseIn: CGRect(x: q.x - 2, y: q.y - 2, width: 4, height: 4)), with: .color(faint))
       } else {
         // A short dotted radius at its yaw.
-        var ray = Path()
-        ray.move(to: q)
-        ray.addLine(to: lay.point(sensor.position[0] + 0.05 * cos(sensor.yaw), sensor.position[1] + 0.05 * sin(sensor.yaw)))
-        g.stroke(ray, with: .color(faint), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+        let (from, tip) = ray(sensor, lay)
+        var line = Path()
+        line.move(to: from)
+        line.addLine(to: tip)
+        g.stroke(line, with: .color(faint), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
       }
     }
 
@@ -263,13 +308,10 @@ struct RobotTwin: View {
 
     // Guide lines and their end dots.
     for callout in callouts {
-      let from = anchor(callout, lay)
-      let end = lay.point(callout.target.x, callout.target.y)
-      let dir = callout.side == .left ? 1.0 : -1.0
+      let points = guide(callout, lay)
+      let end = points[2]
       var path = Path()
-      path.move(to: CGPoint(x: from.x + dir * 2, y: from.y))
-      path.addLine(to: CGPoint(x: from.x + dir * 12, y: from.y))
-      path.addLine(to: end)
+      path.addLines(points)
       g.stroke(path, with: .color(faint), lineWidth: 1)
       g.fill(Path(ellipseIn: CGRect(x: end.x - 2.5, y: end.y - 2.5, width: 5, height: 5)), with: .color(line))
     }

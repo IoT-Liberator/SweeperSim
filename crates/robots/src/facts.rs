@@ -6,12 +6,22 @@
 /// Panics on a file that is not XML or has no named model.
 pub fn read(sdf: &str) -> (String, u8, bool) {
     let document = roxmltree::Document::parse(sdf).expect("XML");
-    let model = document.root_element().children().find(|n| n.has_tag_name("model")).expect("a model");
+    let model = document
+        .root_element()
+        .children()
+        .find(|n| n.has_tag_name("model"))
+        .expect("a model");
     let brushes = ("urn:iot-liberator:sim", "side_brushes");
     (
         model.attribute("name").expect("a model name").into(),
-        if model.descendants().any(|n| n.has_tag_name(brushes)) { 2 } else { 1 },
-        model.descendants().any(|n| n.has_tag_name("collision") && n.attribute("name") == Some("turret")),
+        if model.descendants().any(|n| n.has_tag_name(brushes)) {
+            2
+        } else {
+            1
+        },
+        model
+            .descendants()
+            .any(|n| n.has_tag_name("collision") && n.attribute("name") == Some("turret")),
     )
 }
 

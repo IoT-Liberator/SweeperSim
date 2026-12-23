@@ -71,6 +71,7 @@ pub struct Geometry {
     pub lidar: Option<Lidar>,
     pub imu: Option<[f64; 3]>,
     pub dock_receivers: Vec<[f64; 3]>,
+    pub side_brushes: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,10 +86,19 @@ pub struct Wheel {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ranger {
     pub name: String,
+    pub kind: RangerKind,
     pub position: [f64; 3],
     pub yaw: f64,
     /// Range below which a floor sensor sees floor.
     pub trigger: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangerKind {
+    /// Looks down for drops.
+    Floor,
+    Wall,
+    Proximity,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

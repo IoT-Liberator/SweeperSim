@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// The viewer and the engine have separate responsibilities. An application
-/// always uses its bundled view, even when a session loads an older engine.
-/// Standalone checks may supply their own copy of the same Rust library.
-enum ViewRuntime {
-  static var bundled: URL? {
-    guard Bundle.main.bundleURL.pathExtension == "app" else { return nil }
-    return Bundle.main.privateFrameworksURL?.appendingPathComponent("libsweepersim_engine.dylib")
-  }
-}
-
 /// One non-simulation view per session. The main actor owns both the handle
 /// and all of its buffers. The archive and live readers keep their own cursors.
 @MainActor final class NativeView {

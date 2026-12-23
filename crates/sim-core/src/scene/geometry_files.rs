@@ -286,8 +286,6 @@ impl Ground {
         regions: &[Region],
         table: &[(String, [f64; 2])],
     ) -> Result<Vec<FloorRegion>, String> {
-        let floor = mesh.layers().find(|(layer, _)| *layer == Layer::Floor).expect("a mesh has a floor").1;
-        let triangles = floor.as_trimesh().expect("the floor layer is a triangle mesh");
         let mut out = Vec::with_capacity(regions.len());
         for (i, region) in regions.iter().enumerate() {
             let Some((_, [friction, _])) = table.iter().find(|(name, _)| *name == region.surface) else {
@@ -300,24 +298,33 @@ impl Ground {
                     names.join(", ")
                 ));
             };
-            let taken: Vec<u32> = triangles
-                .triangles()
-                .enumerate()
-                .filter(|(_, t)| [t.a, t.b, t.c].iter().all(|p| region.covers([p.x, p.y], REGION_TOLERANCE)))
-                .map(|(index, _)| index as u32)
-                .collect();
-            if taken.is_empty() {
-                return Err(format!(
-                    "region {} ({}) holds no floor triangle of the mesh whole: draw its outline along the floor's \
-                     edges (a triangle belongs to it when its three corners lie inside or within {} mm)",
-                    i + 1,
-                    region.surface,
-                    REGION_TOLERANCE * 1e3
-                ));
-            }
+            let taken = Self::region_triangles(mesh, i, region)?;
             out.push(FloorRegion { surface: region.surface.clone(), friction: *friction, triangles: taken });
         }
         Ok(out)
+    }
+
+    /// The floor-layer triangles region number `i` (from 0) holds whole; an
+    /// error when it holds none.
+    pub(crate) fn region_triangles(mesh: &MeshScene, i: usize, region: &Region) -> Result<Vec<u32>, String> {
+        let floor = mesh.layers().find(|(layer, _)| *layer == Layer::Floor).expect("a mesh has a floor").1;
+        let triangles = floor.as_trimesh().expect("the floor layer is a triangle mesh");
+        let taken: Vec<u32> = triangles
+            .triangles()
+            .enumerate()
+            .filter(|(_, t)| [t.a, t.b, t.c].iter().all(|p| region.covers([p.x, p.y], REGION_TOLERANCE)))
+            .map(|(index, _)| index as u32)
+            .collect();
+        if taken.is_empty() {
+            return Err(format!(
+                "region {} ({}) holds no floor triangle of the mesh whole: draw its outline along the floor's \
+                 edges (a triangle belongs to it when its three corners lie inside or within {} mm)",
+                i + 1,
+                region.surface,
+                REGION_TOLERANCE * 1e3
+            ));
+        }
+        Ok(taken)
     }
 
     /// Each floor triangle of a region with its friction, a later region

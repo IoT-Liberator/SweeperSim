@@ -624,7 +624,7 @@ struct RobotMapComparison: View {
         } else {
           ProgressView(RobotMapText.cutting).frame(maxWidth: .infinity, maxHeight: .infinity)
             .task {
-              let height = (try? RobotCatalog.geometry(of: run.modelName).get())?.lidar?.position[2]
+              let height = (try? run.geometry.get())?.lidar?.position[2]
               do { scan = try await plan.comparison.load(plan: plan, scannerHeight: height) }
               catch { failed = true }
             }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import CoreGraphics
 import Foundation
 
 /// What a drawing of a robot takes from its description, as the engine reads
@@ -12,11 +13,12 @@ struct RobotGeometry: Decodable {
   }
   /// A floor, wall or proximity sensor.
   struct Ranger: Decodable {
+    enum Kind: String, Decodable { case floor, wall, proximity }
     let name: String
+    let kind: Kind
     let position: [Double]
     let yaw: Double
     let trigger: Double?
-    var isCliff: Bool { name.hasPrefix("cliff_") }
   }
   struct Lidar: Decodable {
     let position: [Double]
@@ -30,6 +32,22 @@ struct RobotGeometry: Decodable {
   let lidar: Lidar?
   let imu: [Double]?
   let dockReceivers: [[Double]]
+  let sideBrushes: Int
+
+  /// Where the shell's centre is for a pose, which is the drive axle's.
+  func shellCentre(x: Double, y: Double, yaw: Double) -> CGPoint {
+    let axle = wheels[0].position[0]
+    return CGPoint(x: x - axle * cos(yaw), y: y - axle * sin(yaw))
+  }
+}
+
+/// A packaged app, including the separate test bundles made by the build,
+/// always uses its bundled engine. Standalone checks may supply their own.
+enum ViewRuntime {
+  static var bundled: URL? {
+    guard Bundle.main.bundleURL.pathExtension == "app" else { return nil }
+    return Bundle.main.privateFrameworksURL?.appendingPathComponent("libsweepersim_engine.dylib")
+  }
 }
 
 /// The engine's list of robots (`sweepersim_catalog`).
@@ -68,19 +86,16 @@ enum RobotCatalog {
     return try decoder.decode([Robot].self, from: reply)
   }
 
-  @MainActor private static var known = [String: Result<RobotGeometry, Error>]()
+  /// The engine that lists the robots: the app's own; checks and tools name theirs.
+  nonisolated(unsafe) static var library = ViewRuntime.bundled
 
-  /// The geometry of the robot that `--robot value` selects, read once from the
-  /// app's own engine.
-  @MainActor static func geometry(of value: String) -> Result<RobotGeometry, Error> {
-    if let found = known[value] { return found }
-    let found = Result {
-      guard let library = ViewRuntime.bundled,
-        let robot = try read(library: library, extra: [value]).last
+  /// The geometry of the robot that `--robot value` selects, as its description
+  /// is now.
+  static func geometry(of value: String) -> Result<RobotGeometry, Error> {
+    Result {
+      guard let library, let robot = try read(library: library, extra: [value]).last
       else { throw Failure(errorDescription: String(localized: "The robot description could not be read.")) }
       return robot.geometry
     }
-    known[value] = found
-    return found
   }
 }

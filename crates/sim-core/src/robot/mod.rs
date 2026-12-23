@@ -254,6 +254,8 @@ pub struct Model {
     pub encoder_rate: [Option<f64>; 2],
     /// Positions of the dock infrared receivers (`sim:receivers`).
     pub dock_receivers: Vec<[f64; 3]>,
+    /// Two with `sim:side_brushes`, else one.
+    pub side_brushes: u8,
     /// Cap displacement that closes the LDS cap switch, m. Absent on robots
     /// without a laser turret cap.
     pub lds_cap_trigger: Option<f64>,
