@@ -123,7 +123,7 @@ struct SessionSetupSheet: View {
       }
       .padding(.horizontal, 20).padding(.vertical, 14)
     }
-    .frame(width: 580, height: 640)
+    .frame(width: 700, height: 660)
   }
 
   @ViewBuilder private var processors: some View {

@@ -241,7 +241,6 @@ struct ScenePane: View {
     VStack(spacing: 0) {
       HStack(alignment: .top, spacing: 12) {
         VStack(alignment: .leading, spacing: 8) {
-          HUD(ui: ui, run: run)
           layerChips
           if ui.showMainBrush || ui.showSideBrush { brushLegend }
           if ui.showRobotMap && run.robotMap.fit == nil {
@@ -407,48 +406,6 @@ struct ScenePane: View {
         .foregroundStyle(Color.primary)
     }
     .buttonStyle(.plain).help(title).accessibilityLabel(Text(title))
-  }
-}
-
-// MARK: - HUD
-
-/// The small panel at the top left of the scene.
-struct HUD: View {
-  @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
-
-  private var phaseSymbol: String {
-    if !run.running { return "stop.circle.fill" }
-    return run.paused ? "pause.circle.fill" : "play.circle.fill"
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 3) {
-      Label(Strings.sceneStatus(ui.plan?.name, run.phase), systemImage: phaseSymbol)
-        .font(.callout.weight(.semibold))
-      if let p = run.livePose {
-        Text(String(format: "X %.2f m   Y %.2f m   Yaw %.1f°", p.x, p.y, p.yaw * 180 / .pi))
-          .font(.system(.callout, design: .monospaced)).monospacedDigit()
-      } else {
-        HStack(spacing: 4) {
-          Text("X, Y, Yaw").font(.system(.callout, design: .monospaced))
-          NoSignal().font(.callout)
-        }
-      }
-      if let plan = ui.plan {
-        Text(
-          String(
-            localized:
-              "Reality (\(plan.name)) · \(plan.segments.count) zones · \(Int((plan.cell * 100).rounded())) cm cell"
-          )
-            + (plan.mesh != nil ? String(localized: " · mesh") : "")
-        )
-        .font(.caption).foregroundStyle(.secondary)
-      }
-    }
-    .padding(10)
-    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14))
-    .accessibilityElement(children: .combine)
   }
 }
 
