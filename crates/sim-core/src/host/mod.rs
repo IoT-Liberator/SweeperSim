@@ -345,7 +345,7 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
 
 /// The robot `value` names, else the first of the registry.
 fn chosen(value: Option<&str>) -> Result<crate::robot::Selected, String> {
-    crate::robot::resolve_value(value.unwrap_or(crate::robot::builtin_model_ids()[0]))
+    crate::robot::resolve_value(value.unwrap_or(crate::robot::default_id()))
 }
 
 /// The model a session configuration carries for a `--robot` value: its id

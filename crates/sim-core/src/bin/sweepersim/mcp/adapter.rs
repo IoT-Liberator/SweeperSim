@@ -28,8 +28,9 @@ use conditions::*;
 use replay_child::*;
 
 const LAYERS: [&str; 5] = ["truth", "sensors", "actuators", "board", "link"];
-/// The demo libraries are built for the first robot of the registry.
 const DEMO: &str = "sweepersim_fw_s50";
+/// The profile the demo libraries are built for.
+const DEMO_PROFILE: u32 = sweepersim_sil::S50_ID;
 const MAX_INPUTS: usize = 64;
 /// Characters of one console line a reply carries.
 const CONSOLE_LINE: usize = 16_000;
@@ -454,7 +455,7 @@ fn describe(model: &Model) -> Value {
     let f = &model.facts;
     let lidar = f.lidar.map(|(bins, range, hz)| json!({"bins":bins,"range_m":range,"turns_per_s":hz}));
     let mut entry = json!({"id":f.id,"software_in_the_loop":true,"board_sessions":f.board,
-        "builtin_demo_libraries":f.profile == sweepersim_robots::ROBOTS[0].id,"processors":if f.direct { 1 } else { 2 },
+        "builtin_demo_libraries":f.profile == DEMO_PROFILE,"processors":if f.direct { 1 } else { 2 },
         "body_radius_m":f.radius_m,"lidar":lidar,"floor_sensors":f.floor_sensors,"charging":f.charging});
     if model.builtin {
         entry["model"] = json!(format!("sweepersim://robot/{}.sdf", f.id));

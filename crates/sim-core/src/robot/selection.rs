@@ -111,13 +111,17 @@ pub fn resolve(args: &[OsString], env: Option<&OsStr>) -> Result<Selected, Strin
     };
     match value {
         Some(v) => resolve_value(v.to_str().ok_or("robot model: the value is not valid UTF-8")?),
-        None => resolve_value(BUILT_IN_IDS[0]),
+        None => resolve_value(default_id()),
     }
 }
 
-/// The first robot of the registry: what a caller that names none gets.
+/// What a caller that names no robot gets: the first of the registry.
+pub(crate) fn default_id() -> &'static str {
+    BUILT_IN_IDS[0]
+}
+
 pub(crate) fn first() -> Result<std::sync::Arc<Robot>, String> {
-    resolve_value(BUILT_IN_IDS[0]).map(|selected| std::sync::Arc::new(selected.robot))
+    resolve_value(default_id()).map(|selected| std::sync::Arc::new(selected.robot))
 }
 
 /// The robot of the tests.

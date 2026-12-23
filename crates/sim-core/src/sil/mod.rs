@@ -153,7 +153,7 @@ pub(crate) mod native {
 
     impl Graph {
         pub(crate) fn resolve(name: Option<&str>) -> Result<Arc<crate::robot::Robot>, String> {
-            let name = name.unwrap_or(crate::robot::builtin_model_ids()[0]);
+            let name = name.unwrap_or(crate::robot::default_id());
             let model = crate::robot::resolve_value(name)?;
             Ok(Arc::new(model.robot))
         }
