@@ -363,7 +363,7 @@ final class LinuxOutput: @unchecked Sendable {
         trace.streamLine(stream, bytes.baseAddress, UInt32(bytes.count), &latest)
       }
       guard code == 0, latest.abi == 1 else {
-        batch.failure = "Cannot read the live stream."
+        batch.failure = L.errorLiveStream
         return
       }
       let v = latest
@@ -449,7 +449,7 @@ final class LinuxRun: ObservableObject {
   private(set) var logRevision = 0
   private(set) var mcuLogRevision = 0
   @Published private(set) var counters = [String: String]()
-  @Published private(set) var phase = "Ready"
+  @Published private(set) var phase = L.phaseReady
   @Published private(set) var running = false
   @Published private(set) var paused = false {
     didSet { if paused != oldValue { effectiveSpeed = nil } }
@@ -565,7 +565,7 @@ final class LinuxRun: ObservableObject {
     syncLagging = nil
     syncGapMs = nil
     effectiveSpeed = nil
-    phase = "Ready"
+    phase = L.phaseReady
     failure = nil
     livePose = nil
     poseTrail = []
@@ -619,7 +619,7 @@ final class LinuxRun: ObservableObject {
     clear()
     readRobot()
     guard let trace = TraceLibrary.load(library) else {
-      phase = "Error"
+      phase = L.phaseError
       failure = CocoaError(.executableLink).localizedDescription
       return
     }
@@ -635,7 +635,7 @@ final class LinuxRun: ObservableObject {
     benchHouse = false
     running = true
     paused = true
-    phase = "Loading"
+    phase = L.phaseLoading
     benchBusy = true
     let closing = benchClosing
     benchLoop = Task {
@@ -656,7 +656,7 @@ final class LinuxRun: ObservableObject {
             benchHouse = true
           }
         }
-        phase = "Paused"
+        phase = L.phasePaused
         benchBusy = false
         receiveBench(state)
       } catch { if epoch == benchEpoch { failBench(error.localizedDescription) } }
@@ -666,7 +666,7 @@ final class LinuxRun: ObservableObject {
   /// Cold start: the same image, from reset.
   func resetBench() {
     guard isBench, let inputs = benchInputs else { return }
-    if benchEngine != nil { endBench("Stopped") }
+    if benchEngine != nil { endBench(L.phaseStopped) }
     launchBench(
       image: inputs.image, ramKiB: inputs.ramKiB, robot: inputs.robot, library: inputs.library,
       scene: inputs.scene)
@@ -688,7 +688,7 @@ final class LinuxRun: ObservableObject {
       return
     }
     paused = false
-    phase = "Running"
+    phase = L.phaseRunning
     benchBusy = true
     awake.hold(true)
     let epoch = benchEpoch
@@ -714,7 +714,7 @@ final class LinuxRun: ObservableObject {
       } catch { if epoch == benchEpoch { failBench(error.localizedDescription) } }
       guard epoch == benchEpoch, running else { return }
       paused = true
-      phase = "Paused"
+      phase = L.phasePaused
       benchUntil = nil
       benchBusy = false
       awake.hold(false)
@@ -723,7 +723,7 @@ final class LinuxRun: ObservableObject {
 
   private func pauseBench() {
     paused = true
-    phase = "Paused"
+    phase = L.phasePaused
     benchUntil = nil
     // The quantum in flight is still delivered before the loop ends.
     benchLoop?.cancel()
@@ -813,7 +813,7 @@ final class LinuxRun: ObservableObject {
 
   private func failBench(_ message: String) {
     failure = message
-    endBench("Error")
+    endBench(L.phaseError)
   }
 
   private func endBench(_ final: String) {
@@ -840,7 +840,7 @@ final class LinuxRun: ObservableObject {
   /// `SceneLibrary`), as the engine reads it, and the chosen processors.
   private func job(frameworks: URL) throws -> (job: NativeRuntime.Job, scene: String) {
     guard let sceneFile = SceneLibrary.shared.current else {
-      throw SetupError(errorDescription: "No scene is configured. Choose one with File ▸ Open Scene….")
+      throw SetupError(errorDescription: L.errorNoScene)
     }
     let scene = try NativeRuntime.sceneCommand(
       library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"), scene: sceneFile)
@@ -852,7 +852,8 @@ final class LinuxRun: ObservableObject {
     let meta = Bundle.main
     guard let frameworks = meta.privateFrameworksURL else {
       clear()
-      phase = "Bundle paths missing"
+      phase = L.phaseError
+      failure = L.errorIncompleteApp
       return
     }
     let library = frameworks.appendingPathComponent("libsweepersim_engine.dylib")
@@ -865,7 +866,7 @@ final class LinuxRun: ObservableObject {
       }
     } catch {
       clear()
-      phase = "Error"
+      phase = L.phaseError
       failure = error.localizedDescription
       appendConsole([error.localizedDescription], mcu: [])
     }
@@ -896,7 +897,7 @@ final class LinuxRun: ObservableObject {
       }
       rawOutputURL = archive.url
     } catch {
-      phase = "Error"
+      phase = L.phaseError
       failure = error.localizedDescription
       appendConsole([error.localizedDescription], mcu: [])
       return
@@ -918,7 +919,7 @@ final class LinuxRun: ObservableObject {
     robotLive.attach(runtime.robotLiveReader())
     nativeStatus = nil
     running = true
-    phase = "Running"
+    phase = L.phaseRunning
 
     var commands = [String]()
     if boardRun {
@@ -941,7 +942,7 @@ final class LinuxRun: ObservableObject {
     if !started {
       try? writer.close()
       nativeStatus = -1
-      appendConsole(["The simulation cannot be started."], mcu: [])
+      appendConsole([L.errorCannotStart], mcu: [])
     }
 
     Task {
@@ -957,7 +958,7 @@ final class LinuxRun: ObservableObject {
           apply(batch)
           if let failure = batch.failure {
             outputFailed = true
-            appendConsole(["Reading/archiving stdout: \(failure)"], mcu: [])
+            appendConsole([L.errorOutput(detail: failure)], mcu: [])
           }
           outputFinished = batch.finished
         }
@@ -970,7 +971,7 @@ final class LinuxRun: ObservableObject {
           nativeStatus = nil
           paused = false
           running = false
-          phase = outputFailed ? "Output error" : (status != 0 ? "Error" : (stopping ? "Stopped" : "Test finished"))
+          phase = outputFailed ? L.phaseOutputError : (status != 0 ? L.phaseError : (stopping ? L.phaseStopped : L.phaseFinished))
           break
         }
         // A full control queue can reject quit. Retry at the same bounded
@@ -1022,7 +1023,7 @@ final class LinuxRun: ObservableObject {
     if let pose = batch.pose {
       livePose = pose
       if batch.trailChanged { poseTrail = batch.trail }
-      if phase == "Waiting for start (120 s)" { phase = "Exploring" }
+      if phase == L.phaseWaitingForStart { phase = L.phaseExploring }
     }
   }
 
@@ -1035,17 +1036,17 @@ final class LinuxRun: ObservableObject {
       native.send(paused ? "resume" : "pause")
     else { return }
     paused.toggle()
-    phase = paused ? "Paused" : "Running"
+    phase = paused ? L.phasePaused : L.phaseRunning
   }
 
   func stop() {
     if benchEngine != nil {
-      endBench("Stopped")
+      endBench(L.phaseStopped)
       return
     }
     guard native != nil, !stopping, nativeStatus == nil else { return }
     stopping = true
-    phase = "Stopping"
+    phase = L.phaseStopping
     // The output collector sends quit and retries it if the queue is full.
   }
 

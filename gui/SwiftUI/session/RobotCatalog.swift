@@ -120,7 +120,7 @@ enum RobotCatalog {
     }
     let catalog = try decoder.decode(Catalog.self, from: reply)
     guard catalog.version == 1 else {
-      throw Failure(errorDescription: String(localized: "The engine lists its robots in another format."))
+      throw Failure(errorDescription: L.errorCatalogFormat)
     }
     return catalog.robots
   }
@@ -133,7 +133,7 @@ enum RobotCatalog {
   static func geometry(of value: String) -> Result<RobotGeometry, Error> {
     Result {
       guard let library, let robot = try read(library: library, extra: [value]).last
-      else { throw Failure(errorDescription: String(localized: "The robot description could not be read.")) }
+      else { throw Failure(errorDescription: L.errorRobotDescription) }
       return robot.geometry
     }
   }

@@ -23,7 +23,7 @@ enum Theme {
 /// Never a stale or invented number.
 struct NoSignal: View {
   var body: some View {
-    Text(Strings.noSignal).foregroundStyle(.secondary)
+    Text(L.sensorValueNoSignal).foregroundStyle(.secondary)
   }
 }
 
@@ -72,7 +72,7 @@ struct ChipToggleStyle: ToggleStyle {
       }
       .buttonStyle(.plain)
       .accessibilityAddTraits(.isToggle)
-      .accessibilityValue(configuration.isOn ? Text("on") : Text("off"))
+      .accessibilityValue(Text(configuration.isOn ? L.analyzerOn : L.analyzerOff))
     }
   }
 }

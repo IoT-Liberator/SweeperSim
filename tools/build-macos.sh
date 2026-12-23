@@ -66,6 +66,8 @@ examples=(libsweepersim_fw_s50 libsweepersim_node_s50_ap libnative_firmware_exam
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
 cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker
+# The app's texts: its accessors, compiled with it, and the catalog of the bundle.
+cargo run "${cargo_args[@]}" -p sweepersim-strings -- gui/strings "$PWD/.work/strings"
 xcodegen generate --spec project.yml
 xcodebuild -project SweeperSim.xcodeproj -scheme SweeperSim -configuration Release \
   -derivedDataPath "$PWD/.work/xcode" -destination 'generic/platform=macOS' build
@@ -81,7 +83,9 @@ xcrun actool gui/SwiftUI/Assets.xcassets --compile "$app/Contents/Resources" --p
   --minimum-deployment-target 26.0 --app-icon AppIcon-macOS \
   --output-partial-info-plist "$PWD/.work/icon.plist" --errors --warnings >/dev/null
 
-# The interface reads its robot description and analyzer channel list from
+xcrun xcstringstool compile "$PWD/.work/strings/Localizable.xcstrings" --output-directory "$app/Contents/Resources"
+
+# The interface reads its panel keys and analyzer channel list from
 # gui/shared/data, which travels in the bundle (see below).
 mkdir -p "$app/Contents/Resources/scenes/default"
 install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,furniture.xml} \

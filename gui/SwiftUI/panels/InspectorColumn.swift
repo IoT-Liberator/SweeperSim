@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import SwiftUI
 
-private enum L {
-  static let buttons = String(localized: "Physical buttons")
-  static let telemetry = String(localized: "Telemetry")
-  static let buttonDisabled = String(localized: "Buttons work while a simulation is running and not paused.")
-  static func tip(_ label: String, _ key: String) -> String {
-    String(localized: "Press button \(key): \(label)")
-  }
-}
-
 /// The right column: the robot twin, the physical buttons and the telemetry.
 struct InspectorColumn: View {
   @ObservedObject var ui: RobotUI
@@ -50,17 +41,22 @@ struct PhysicalButtons: View {
   @ObservedObject var run: LinuxRun
 
   private var enabled: Bool { run.running && !run.paused }
+  private func label(_ button: RobotPanel.PhysicalButton) -> String {
+    switch button.id {
+    case "start": L.keysStart
+    case "dock": L.keysDock
+    default: L.keysSpot
+    }
+  }
   private var buttons: [RobotPanel.PhysicalButton] {
     if run.robot.emulatedBoard { return ui.panelButtons }
     // The SIL keys are logical inputs. No S50 switch or pin mapping applies.
-    return [("A", "Start"), ("B", "Dock"), ("C", "Spot")].map {
-      .init(id: $0.0, label: $0.1, key: $0.0, domain: "sil")
-    }
+    return [("start", "A"), ("dock", "B"), ("spot", "C")].map { .init(id: $0.0, key: $0.1, domain: "sil") }
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      PanelHeader(title: run.hasBoard ? L.buttons : String(localized: "SIL keys")) { EmptyView() }
+      PanelHeader(title: run.hasBoard ? L.keysTitle : L.keysSoftware) { EmptyView() }
       if !buttons.isEmpty {
         HStack(spacing: 8) {
           ForEach(buttons, id: \.id) { button in
@@ -71,14 +67,14 @@ struct PhysicalButtons: View {
                 Text(button.key).font(.caption.weight(.bold)).foregroundStyle(.secondary)
                   .frame(width: 18, height: 18)
                   .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary))
-                Text(button.label).lineLimit(1)
+                Text(label(button)).lineLimit(1)
               }
               .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered).controlSize(.regular)
             .disabled(!enabled)
-            .help(enabled ? L.tip(button.label, button.key) : L.buttonDisabled)
-            .accessibilityLabel(Text("\(button.label), button \(button.key)"))
+            .help(enabled ? L.keysPress(key: button.key, label: label(button)) : L.keysHelp)
+            .accessibilityLabel(Text(L.keysButton(label: label(button), key: button.key)))
           }
         }
       }
@@ -113,19 +109,19 @@ struct BenchDrive: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      PanelHeader(title: String(localized: "STM32 bench")) { EmptyView() }
-      slider(String(localized: "Forward"), $forward, -300...300, 10, "\(Int(forward)) mm/s")
-      slider(String(localized: "Turn"), $turn, -1.5...1.5, 0.05, String(format: "%.2f rad/s", turn))
+      PanelHeader(title: L.benchTitle) { EmptyView() }
+      slider(L.benchForward, $forward, -300...300, 10, "\(Int(forward)) mm/s")
+      slider(L.benchTurn, $turn, -1.5...1.5, 0.05, String(format: "%.2f rad/s", turn))
       HStack(spacing: 8) {
-        Button(String(localized: "Drive")) { run.driveBench(forward / 1000, turn) }
+        Button(L.benchDrive) { run.driveBench(forward / 1000, turn) }
           .buttonStyle(.borderedProminent)
-        Button(String(localized: "Brake")) {
+        Button(L.benchBrake) {
           forward = 0
           turn = 0
           run.driveBench(0, 0)
         }
         Spacer()
-        Button(String(localized: "Starting pose…")) {
+        Button(L.benchPose) {
           if let pose = run.livePose {
             x = pose.x
             y = pose.y
@@ -142,12 +138,12 @@ struct BenchDrive: View {
 
   private var form: some View {
     Form {
-      TextField(String(localized: "X · m"), value: $x, format: .number.precision(.fractionLength(0...3)))
-      TextField(String(localized: "Y · m"), value: $y, format: .number.precision(.fractionLength(0...3)))
-      TextField(String(localized: "Heading · °"), value: $heading, format: .number.precision(.fractionLength(0...1)))
+      TextField(L.benchX, value: $x, format: .number.precision(.fractionLength(0...3)))
+      TextField(L.benchY, value: $y, format: .number.precision(.fractionLength(0...3)))
+      TextField(L.benchHeading, value: $heading, format: .number.precision(.fractionLength(0...1)))
       HStack {
         Spacer()
-        Button(String(localized: "Place")) {
+        Button(L.benchPlace) {
           run.placeBench(at: [x, y, heading * .pi / 180])
           placing = false
         }
@@ -163,7 +159,7 @@ struct Telemetry: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      PanelHeader(title: L.telemetry) { EmptyView() }
+      PanelHeader(title: L.telemetryTitle) { EmptyView() }
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 8)], spacing: 8) {
         ForEach(tiles) { tile in
           VStack(alignment: .leading, spacing: 3) {

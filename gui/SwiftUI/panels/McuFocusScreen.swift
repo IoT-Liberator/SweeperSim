@@ -9,42 +9,6 @@ import UniformTypeIdentifiers
 /// signal". The MCU bench (the STM32 alone) delivers the registers as well;
 /// there, what belongs to Linux is "Not simulated". The USART1 log itself
 /// stays in the Simulation screen's dock.
-private enum L {
-  static let cpu = String(localized: "Emulated Cortex-M3")
-  static let engine = String(localized: "Engine")
-  static let flash = String(localized: "Flash")
-  static let ram = String(localized: "RAM")
-  static let firmware = String(localized: "Firmware")
-  static let registers = String(localized: "Registers")
-  static let allRegisters = String(localized: "All CPU registers ›")
-  static let allRegistersTip = String(localized: "The engine does not expose the CPU registers of a robot run yet.")
-  static let peripherals = String(localized: "Peripherals")
-  static let bench = String(localized: "MCU bench")
-  static let subtitle = String(localized: "Focused view: Linux and the MCU keep running, in sync")
-  static let inspector = String(localized: "Peripheral inspector")
-  static let context = String(localized: "Physical context")
-  static let openScene = String(localized: "Open scene ›")
-  static let openSceneTip = String(localized: "Back to the Simulation screen")
-  static let inStep = String(localized: "in step with Linux")
-  static let unconfirmed = String(localized: "not physically confirmed")
-  static let lastLine = String(localized: "Last line")
-  static let noPose = String(localized: "No position yet")
-  static let subtitleBench = String(localized: "Focused view: the MCU runs alone, Linux is not simulated")
-  static let alone = String(localized: "MCU alone")
-  static let benchStandIn = String(localized: "Not simulated · bench stands in")
-  static let registersTip = String(localized: "Every core and serial peripheral register")
-  static let nextReply = String(localized: "Next reply")
-  static let nextReplyTip = String(localized: "Run until the MCU sends its next reply, then pause")
-  static let nextIMU = String(localized: "Next IMU")
-  static let nextIMUTip = String(localized: "Run until the MCU reads the IMU again, then pause")
-  static let export = String(localized: "Export CSV")
-  static let exportTransfers = String(localized: "Transfers…")
-  static let exportScan = String(localized: "LiDAR Scan…")
-  static let waitingReply = String(localized: "Until next reply")
-  static let waitingIMU = String(localized: "Until next IMU read")
-  static let released = String(localized: "released")
-}
-
 let registerNames =
   (0...12).map { "R" + String($0) } + [
     "SP", "LR", "PC", "xPSR", "PRIMASK", "CONTROL", "IPSR", "MSP", "PSP", "BASEPRI",
@@ -61,10 +25,10 @@ private func percent(_ duty: Double) -> String { String(format: "%.0f %%", duty 
 private func bumperText(_ state: Snapshot?) -> String? {
   guard let mask = state?.sensors?.bumper else { return nil }
   switch mask & 3 {
-  case 1: return String(localized: "left closed")
-  case 2: return String(localized: "right closed")
-  case 3: return String(localized: "both closed")
-  default: return String(localized: "open")
+  case 1: return L.mcuNodeLeftClosed
+  case 2: return L.mcuNodeRightClosed
+  case 3: return L.mcuNodeBothClosed
+  default: return L.sensorValueOpen
   }
 }
 
@@ -79,8 +43,8 @@ private func bumperText(_ state: Snapshot?) -> String? {
   } catch { run.failure = error.localizedDescription }
 }
 
-private func bytes(_ n: Int) -> String { String(localized: "\(n) B") }
-private func atLeast(_ n: Int) -> String { String(localized: "≥ \(n) B") }
+private func bytes(_ n: Int) -> String { "\(n) B" }
+private func atLeast(_ n: Int) -> String { "≥ \(n) B" }
 
 /// Counts per peripheral, from the traced MCU transfers; nil without a source.
 @MainActor private struct Volumes {
@@ -101,7 +65,7 @@ private func atLeast(_ n: Int) -> String { String(localized: "≥ \(n) B") }
     case .usart2: return usart2.map(partial ? atLeast : bytes)
     case .spi2: return spi2.map(partial ? atLeast : bytes)
     case .timers: return nil
-    case .gpio: return edges.map { partial ? String(localized: "≥ \($0) edges") : String(localized: "\($0) edges") }
+    case .gpio: return edges.map { partial ? "≥ \(L.mcuNodeEdges(n: $0))" : L.mcuNodeEdges(n: $0) }
     }
   }
 }
@@ -141,8 +105,8 @@ private struct CpuColumn: View {
 
   private var waiting: String? {
     switch run.benchUntil {
-    case .reply: L.waitingReply
-    case .imu: L.waitingIMU
+    case .reply: L.benchWaitingReply
+    case .imu: L.benchWaitingImu
     case nil: nil
     }
   }
@@ -152,34 +116,34 @@ private struct CpuColumn: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         VStack(alignment: .leading, spacing: 6) {
-          PanelHeader(title: L.cpu) { Text(run.running ? waiting ?? run.phase : "") }
-          KeyValueRow(key: L.engine, value: run.localMCU ? "Rust · MMIO" : "Rust · Thumb-2")
+          PanelHeader(title: L.mcuEmulatedCore(core: run.robot.motion?.core ?? L.termMcu)) { Text(run.running ? waiting ?? run.phase : "") }
+          KeyValueRow(key: L.mcuEngine, value: run.localMCU ? "Rust · MMIO" : "Rust · Thumb-2")
           KeyValueRow(
             key: "HCLK",
             value: run.localMCU ? nil : run.bench.map { "\($0.hclk / 1_000_000) MHz" } ?? "72 MHz")
-          KeyValueRow(key: L.flash, value: run.localMCU ? nil : "256 KiB")
+          KeyValueRow(key: L.mcuFlash, value: run.localMCU ? nil : "256 KiB")
           if run.isBench {
-            KeyValueRow(key: L.ram, value: "64 KiB")
+            KeyValueRow(key: L.mcuRam, value: "64 KiB")
           } else {
-            KeyValueRow(key: L.ram, value: nil)
+            KeyValueRow(key: L.mcuRam, value: nil)
           }
-          KeyValueRow(key: L.firmware, value: run.mcuFile)
+          KeyValueRow(key: L.mcuFirmware, value: run.mcuFile)
         }
         if run.isBench { benchCommands }
         VStack(alignment: .leading, spacing: 6) {
-          Text(L.registers).font(.headline)
+          Text(L.mcuRegisters).font(.headline)
           ForEach(registers, id: \.0) { name, value in
             KeyValueRow(key: name, value: value)
           }
-          Button(L.allRegisters) { allRegisters = true }
+          Button("\(L.mcuAllRegisters) ›") { allRegisters = true }
             .buttonStyle(.link).disabled(run.bench == nil)
-            .help(run.bench == nil ? L.allRegistersTip : L.registersTip)
+            .help(run.bench == nil ? L.mcuNoRegisters : L.mcuCoreRegisters)
             .popover(isPresented: $allRegisters, arrowEdge: .trailing) {
               if let state = run.bench { AllRegisters(state: state) }
             }
         }
         VStack(alignment: .leading, spacing: 6) {
-          Text(L.peripherals).font(.headline)
+          Text(L.mcuPeripherals).font(.headline)
           VStack(spacing: 2) {
             ForEach(McuPeripheral.allCases) { p in
               let selected = ui.selectedPeripheral == p
@@ -217,21 +181,21 @@ extension CpuColumn {
   /// What only the bench offers besides the toolbar.
   fileprivate var benchCommands: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(L.bench).font(.headline)
+      Text(L.benchTitle).font(.headline)
       HStack(spacing: 8) {
-        Button(L.nextReply) { run.runBench(until: .reply) }.help(L.nextReplyTip)
-        Button(L.nextIMU) { run.runBench(until: .imu) }.help(L.nextIMUTip)
+        Button(L.benchNextReply) { run.runBench(until: .reply) }.help(L.benchUntilReplyTip)
+        Button(L.benchNextImu) { run.runBench(until: .imu) }.help(L.benchUntilImuTip)
       }
       .disabled(!run.running || run.bench == nil)
-      Menu(L.export) {
-        Button(L.exportTransfers) {
+      Menu(L.latestExport) {
+        Button(L.latestExportTransfers) {
           export(run, name: "S50-transfers") {
             guard let api = run.mcuRecording.api else { throw CocoaError(.executableLink) }
             return try api.transfersCSV(run.mcuRecording.all)
           }
         }
         .disabled(run.mcuRecording.all.isEmpty)
-        Button(L.exportScan) { export(run, name: "S50-LiDAR") { try run.mcuRecording.scan.csv() } }
+        Button(L.latestExportScan) { export(run, name: "S50-LiDAR") { try run.mcuRecording.scan.csv() } }
           .disabled(run.scanBeams.isEmpty)
       }
       .fixedSize()
@@ -255,7 +219,7 @@ private struct AllRegisters: View {
         .padding(14)
     }
     .frame(width: 280, height: 460)
-    .accessibilityLabel(Text(L.registers))
+    .accessibilityLabel(Text(L.mcuRegisters))
   }
 }
 
@@ -285,58 +249,58 @@ private struct McuBench: View {
     let traced = run.running || run.mcuTransfers > 0
     let rec = run.mcuRecording
     let led = run.liveLedPwmPct.map { String(format: "%.1f %%", $0) }
-    var encoders = Strings.noSignal, encoderName = "Encoders", bumper = "GPIO"
+    var encoders = L.sensorValueNoSignal, encoderName = L.mcuNodeEncoders, bumper = "GPIO"
     if case .success(let robot) = ui.geometry {
       let w = robot.wheels[0]
-      let ticks = String(format: "%.0f", w.ticksPerRev)
       let rate = w.sampleHz.map { String(format: "%.0f Hz", $0) }
-      encoders = ["\(ticks) pulses/rev", rate].compactMap { $0 }.joined(separator: " · ")
-      encoderName = ["Encoders, \(ticks) pulses per revolution", rate].compactMap { $0 }.joined(separator: ", ")
-      bumper = String(format: "GPIO · threshold %g mm", robot.bumperTrigger * 1000)
+      encoders = [L.sensorDetailPulsesPerTurn(n: Int(w.ticksPerRev.rounded())), rate].compactMap { $0 }.joined(separator: " · ")
+      encoderName = [L.mcuNodeEncoders, L.sensorDetailPulsesPerTurn(n: Int(w.ticksPerRev.rounded())), rate].compactMap { $0 }.joined(separator: ", ")
+      bumper = "GPIO · " + L.mcuNodeThreshold(distance: String(format: "%g", robot.bumperTrigger * 1000))
     }
     let rx = traced ? bytes(rec.count(.rx)) + " ↓ " : nil
     let tx = traced ? bytes(rec.count(.tx)) + " ↑" : nil
     let uart2 = (rx != nil && tx != nil) ? rx! + tx! : nil
     let bench = run.isBench ? run.bench : nil
     let duty = bench?.motion?.duty
+    let linuxChip = run.robot.linux?.chip ?? L.termLinuxCpu
     return [
-      BenchNode(id: "allwinner-r16", side: .left, title: "Allwinner R16",
-        subtitle: run.isBench ? L.benchStandIn : run.hasLinux ? "Linux · UART0" : "MMIO · UART0",
+      BenchNode(id: "allwinner-r16", side: .left, title: linuxChip,
+        subtitle: run.isBench ? L.mcuBenchStandsIn : run.hasLinux ? L.mcuNodeLinuxCpu(port: "UART0") : "MMIO · UART0",
         link: run.localMCU ? "USART2" : "USART2 · DMA", value: uart2, peripheral: .usart2,
-        accessibleName: "Allwinner R16, USART2 link"),
-      BenchNode(id: "usart1", side: .left, title: String(localized: "USART1 console"),
-        subtitle: String(localized: "read-only"), link: "USART1", value: v.usart1.map(bytes),
-        peripheral: .usart1, accessibleName: "USART1 console"),
-      BenchNode(id: "buttons", side: .left, title: String(localized: "Buttons A · B · C"),
-        subtitle: "Start/Clean · Dock/Home · Spot", link: "GPIO · A·B·C", value: bench.map { _ in L.released }, peripheral: .gpio,
-        accessibleName: "Buttons A, B, C"),
-      BenchNode(id: "led", side: .left, title: "LED · TIM2 CH3", subtitle: L.unconfirmed,
-        link: "PWM", value: led, peripheral: .timers, dotted: true, note: L.unconfirmed,
-        accessibleName: "LED on TIM2 channel 3, not physically confirmed"),
-      BenchNode(id: "imu", side: .right, title: String(localized: "Bosch IMU"), subtitle: "SPI2 · DRDY",
-        link: "SPI2 · DRDY", value: traced ? bytes(rec.count(.spi)) + " · " + String(localized: "\(rec.count(.drdy)) edges") : nil,
-        peripheral: .spi2, accessibleName: "Bosch IMU, SPI2, data ready"),
-      BenchNode(id: "left", side: .right, title: String(localized: "Left motor"), subtitle: "TIM3 · PWM",
-        link: "PWM", value: duty.map { percent($0[0]) }, peripheral: .timers, accessibleName: "Left motor, TIM3 PWM"),
-      BenchNode(id: "right", side: .right, title: String(localized: "Right motor"), subtitle: "TIM3 · PWM",
-        link: "PWM", value: duty.map { percent($0[1]) }, peripheral: .timers, accessibleName: "Right motor, TIM3 PWM"),
-      BenchNode(id: "enc", side: .right, title: String(localized: "Encoders"), subtitle: encoders,
+        accessibleName: L.mcuNodeLink(port: "\(linuxChip), USART2")),
+      BenchNode(id: "usart1", side: .left, title: L.mcuNodeConsole(port: "USART1"),
+        subtitle: L.mcuNodeReadonly, link: "USART1", value: v.usart1.map(bytes),
+        peripheral: .usart1, accessibleName: L.mcuNodeConsole(port: "USART1")),
+      BenchNode(id: "buttons", side: .left, title: L.mcuNodeButtons,
+        subtitle: "\(L.keysStart) · \(L.keysDock) · \(L.keysSpot)", link: "GPIO · A·B·C", value: bench.map { _ in L.mcuNodeReleased }, peripheral: .gpio,
+        accessibleName: L.mcuNodeButtons),
+      BenchNode(id: "led", side: .left, title: "LED · TIM2 CH3", subtitle: L.mcuUnconfirmed,
+        link: "PWM", value: led, peripheral: .timers, dotted: true, note: L.mcuUnconfirmed,
+        accessibleName: L.mcuNodeSpoken(node: "LED · TIM2 CH3", detail: L.mcuUnconfirmed)),
+      BenchNode(id: "imu", side: .right, title: L.mcuNodeImu, subtitle: "SPI2 · DRDY",
+        link: "SPI2 · DRDY", value: traced ? bytes(rec.count(.spi)) + " · " + L.mcuNodeEdges(n: rec.count(.drdy)) : nil,
+        peripheral: .spi2, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeImu, detail: "SPI2, " + L.mcuNodeDataReady)),
+      BenchNode(id: "left", side: .right, title: L.mcuNodeLeftMotor, subtitle: "TIM3 · PWM",
+        link: "PWM", value: duty.map { percent($0[0]) }, peripheral: .timers, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeLeftMotor, detail: "TIM3 PWM")),
+      BenchNode(id: "right", side: .right, title: L.mcuNodeRightMotor, subtitle: "TIM3 · PWM",
+        link: "PWM", value: duty.map { percent($0[1]) }, peripheral: .timers, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeRightMotor, detail: "TIM3 PWM")),
+      BenchNode(id: "enc", side: .right, title: L.mcuNodeEncoders, subtitle: encoders,
         link: "EXTI", value: traced ? "L \(rec.count(.left)) / R \(rec.count(.right))" : nil,
         peripheral: .gpio, accessibleName: encoderName),
-      BenchNode(id: "bumper", side: .right, title: String(localized: "Bumper"), subtitle: bumper,
-        link: "GPIO", value: bumperText(bench), peripheral: .gpio, accessibleName: "Bumper, \(bumper)"),
+      BenchNode(id: "bumper", side: .right, title: L.sensorBumper, subtitle: bumper,
+        link: "GPIO", value: bumperText(bench), peripheral: .gpio, accessibleName: L.mcuNodeSpoken(node: L.sensorBumper, detail: bumper)),
     ]
   }
 
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Text(L.bench).font(.headline)
+        Text(L.benchTitle).font(.headline)
         Text("·").foregroundStyle(.secondary)
-        Text(run.mcuFile ?? Strings.noSignal)
+        Text(run.mcuFile ?? L.sensorValueNoSignal)
           .foregroundStyle(.secondary)
         Spacer()
-        Text(run.isBench ? L.subtitleBench : L.subtitle).font(.caption).foregroundStyle(.secondary)
+        Text(run.isBench ? L.mcuRunsAlone : L.mcuRunsWithLinux).font(.caption).foregroundStyle(.secondary)
       }
       .padding(.horizontal, 16).frame(height: 40)
       Divider()
@@ -404,7 +368,7 @@ private struct McuBench: View {
       if let v = node.value {
         Text(v).font(.system(size: 10, design: .monospaced)).monospacedDigit()
       } else {
-        Text(Strings.noSignal).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+        Text(L.sensorValueNoSignal).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
       }
     }
     .padding(.horizontal, 4).background(Theme.wellBackground)
@@ -430,7 +394,7 @@ private struct McuBench: View {
     .buttonStyle(.plain)
     .help(node.title + " · " + node.subtitle)
     .accessibilityLabel(Text(node.accessibleName))
-    .accessibilityValue(Text(node.value ?? Strings.noSignal))
+    .accessibilityValue(Text(node.value ?? L.sensorValueNoSignal))
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 
@@ -445,8 +409,8 @@ private struct McuBench: View {
 
   private var chip: some View {
     VStack(spacing: 6) {
-      Text("STM32F103").font(.title3.weight(.bold))
-      Text("Cortex-M3 · 72 MHz").font(.caption).foregroundStyle(.secondary)
+      Text(run.robot.motion?.chip ?? L.termMcu).font(.title3.weight(.bold))
+      Text([run.robot.motion?.core, "72 MHz"].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
       Divider().padding(.vertical, 4)
       VStack(spacing: 3) {
         ForEach(["PC", "SP", "Tick"], id: \.self) { name in
@@ -458,7 +422,7 @@ private struct McuBench: View {
         }
       }
       Spacer(minLength: 0)
-      Text(run.isBench ? L.alone : L.inStep).font(.caption).foregroundStyle(.secondary)
+      Text(run.isBench ? L.mcuAlone : L.mcuInStep).font(.caption).foregroundStyle(.secondary)
     }
     .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
@@ -478,9 +442,9 @@ private struct PeripheralColumn: View {
       VStack(alignment: .leading, spacing: 20) {
         PeripheralInspector(peripheral: ui.selectedPeripheral, run: run)
         VStack(alignment: .leading, spacing: 8) {
-          PanelHeader(title: L.context) {
-            Button(L.openScene) { ui.screen = .simulation }
-              .buttonStyle(.link).help(L.openSceneTip)
+          PanelHeader(title: L.mcuPhysicalContext) {
+            Button("\(L.mcuOpenScene) ›") { ui.screen = .simulation }
+              .buttonStyle(.link).help(L.mcuBack)
           }
           PhysicalContext(run: run)
         }
@@ -506,46 +470,46 @@ private struct PeripheralInspector: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      PanelHeader(title: L.inspector) { Text(peripheral.title) }
+      PanelHeader(title: L.mcuPeripheralInspector) { Text(peripheral.title) }
       switch peripheral {
       case .usart2:
         KeyValueRow(key: "RX · CH6", value: n(.rx))
         KeyValueRow(key: "TX · CH7", value: n(.tx))
         KeyValueRow(
-          key: String(localized: "Version"),
-          value: state.map { $0.version ? "64 B · CRC OK" : String(localized: "Pending") })
-        KeyValueRow(key: String(localized: "Responses"), value: state.map { String($0.replies) })
+          key: L.mcuReportVersion,
+          value: state.map { $0.version ? "64 B · CRC OK" : L.mcuReportPending })
+        KeyValueRow(key: L.mcuReportReplies, value: state.map { String($0.replies) })
         KeyValueRow(key: "TLV 7", value: state.map { _ in String(run.mcuRecording.reports.count) })
         KeyValueRow(
-          key: String(localized: "Request"),
+          key: L.mcuReportRequests,
           value: state?.motion.map {
             String(format: "%.0f mm/s · %.2f rad/s", $0.command[0] * 1000, $0.command[1])
           })
-        KeyValueRow(key: String(localized: "MCU tick"), value: state.map { String($0.ticks) })
+        KeyValueRow(key: L.mcuReportTick, value: state.map { String($0.ticks) })
         if run.isBench { KeyValueRow(key: "SR", value: status(5)) }
       case .usart1:
         KeyValueRow(key: "TX", value: n(.console))
-        KeyValueRow(key: L.lastLine, value: run.mcuLog.last)
+        KeyValueRow(key: L.mcuLastLine, value: run.mcuLog.last)
         if run.isBench { KeyValueRow(key: "SR", value: status(0)) }
       case .spi2:
-        KeyValueRow(key: String(localized: "Transfers"), value: n(.spi))
-        KeyValueRow(key: "DRDY", value: n(.drdy, String(localized: "edges")))
+        KeyValueRow(key: L.mcuReportTransfers, value: n(.spi))
+        KeyValueRow(key: "DRDY", value: n(.drdy, L.mcuReportEdges))
         // The bench reports the edges and bytes below, not a rate.
-        if !run.isBench { KeyValueRow(key: String(localized: "IMU rate"), value: nil) }
+        if !run.isBench { KeyValueRow(key: L.mcuReportImuRate, value: nil) }
         if run.isBench {
-          KeyValueRow(key: String(localized: "IMU bytes"), value: state.map { "\($0.dataBytes) B" })
+          KeyValueRow(key: L.mcuReportImuBytes, value: state.map { "\($0.dataBytes) B" })
           KeyValueRow(key: "SR", value: status(10))
         }
       case .timers:
         KeyValueRow(key: "TIM2 CH3 · LED", value: run.liveLedPwmPct.map { String(format: "%.1f %%", $0) })
-        KeyValueRow(key: "TIM3 · left", value: state?.motion.map { percent($0.duty[0]) })
-        KeyValueRow(key: "TIM3 · right", value: state?.motion.map { percent($0.duty[1]) })
+        KeyValueRow(key: "TIM3 · " + L.busLeft, value: state?.motion.map { percent($0.duty[0]) })
+        KeyValueRow(key: "TIM3 · " + L.busRight, value: state?.motion.map { percent($0.duty[1]) })
       case .gpio:
-        KeyValueRow(key: "PE9 · " + String(localized: "left"), value: n(.left, String(localized: "edges")))
-        KeyValueRow(key: "PE11 · " + String(localized: "right"), value: n(.right, String(localized: "edges")))
-        KeyValueRow(key: "EXTI15 · DRDY", value: n(.drdy, String(localized: "edges")))
-        KeyValueRow(key: String(localized: "Buttons"), value: state.map { _ in L.released })
-        KeyValueRow(key: String(localized: "Bumper"), value: bumperText(state))
+        KeyValueRow(key: "PE9 · " + L.busLeft, value: n(.left, L.mcuReportEdges))
+        KeyValueRow(key: "PE11 · " + L.busRight, value: n(.right, L.mcuReportEdges))
+        KeyValueRow(key: "EXTI15 · DRDY", value: n(.drdy, L.mcuReportEdges))
+        KeyValueRow(key: L.busButtons, value: state.map { _ in L.mcuNodeReleased })
+        KeyValueRow(key: L.sensorBumper, value: bumperText(state))
       }
     }
   }
@@ -589,7 +553,7 @@ private struct PhysicalContext: View {
         }
       } else {
         VStack(spacing: 4) {
-          Text(L.noPose).foregroundStyle(.secondary)
+          Text(L.latestNoPosition).foregroundStyle(.secondary)
           NoSignal()
         }
       }
@@ -598,7 +562,7 @@ private struct PhysicalContext: View {
     .background(Theme.wellBackground, in: RoundedRectangle(cornerRadius: 10))
     .clipShape(RoundedRectangle(cornerRadius: 10))
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(L.context))
-    .accessibilityValue(Text(run.livePose.map { String(format: "X %.2f m, Y %.2f m", $0.x, $0.y) } ?? Strings.noSignal))
+    .accessibilityLabel(Text(L.mcuPhysicalContext))
+    .accessibilityValue(Text(run.livePose.map { String(format: "X %.2f m, Y %.2f m", $0.x, $0.y) } ?? L.sensorValueNoSignal))
   }
 }

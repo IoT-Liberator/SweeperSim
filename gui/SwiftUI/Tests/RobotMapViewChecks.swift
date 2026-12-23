@@ -176,7 +176,7 @@ extension SessionChecks {
     let size = CGSize(width: 350, height: 250)
     let before = RobotMapDrawing.middle(box, in: size, scale: 0.1, fit: nil)
     precondition(before == RobotMapDrawing.fitting(box, in: size, scale: 0.1))
-    precondition(RobotMapText.orientation(nil).contains("original orientation"))
+    precondition(RobotMapText.orientation(nil) == L.mapNotTurned)
     let centre = CGPoint(x: box.midX, y: box.midY)
     let p = CGPoint(x: box.midX + 200, y: box.midY + 100)
     for (angle, x, y) in [(Double.pi, 155.0, 135.0), (.pi / 2, 165, 105), (-.pi / 2, 185, 145)] {

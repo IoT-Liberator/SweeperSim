@@ -7,9 +7,9 @@ enum RobotScreen: String, CaseIterable, Identifiable {
   var id: String { rawValue }
   var title: String {
     switch self {
-    case .simulation: Strings.simulation
-    case .mcuFocus: Strings.mcuFocus
-    case .mechanics: Strings.mechanics
+    case .simulation: L.screenSimulation
+    case .mcuFocus: L.screenMcuFocus
+    case .mechanics: L.screenMechanics
     }
   }
 }
@@ -114,7 +114,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   func loadPlan() {
     guard let url = scenes.current else {
       plan = nil
-      planProblem = String(localized: "No scene is configured. Choose a scene file with Open Scene….")
+      planProblem = L.errorNoScene
       return
     }
     guard plan?.source != url else { return }
@@ -179,25 +179,17 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
 
   var pauseTitle: String {
     // A bench waits at reset: it has not run yet, so nothing resumes.
-    if !run.running || (run.paused && run.isBench && run.bench?.ticks == 0) { return Strings.run }
-    return run.paused ? Strings.resume : Strings.pause
+    if !run.running || (run.paused && run.isBench && run.bench?.ticks == 0) { return L.cmdRun }
+    return run.paused ? L.cmdResume : L.cmdPause
   }
   var pauseSymbol: String { run.running && !run.paused ? "pause.fill" : "play.fill" }
 
   /// The step sizes of the MCU bench, in 72 MHz ticks.
   static let benchSteps: [(ticks: UInt64, title: String)] = [
-    (1, String(localized: "1 instruction")), (72, "1 µs"), (7_200, "100 µs"),
+    (1, L.benchOneInstruction), (72, "1 µs"), (7_200, "100 µs"),
     (72_000, "1 ms"), (720_000, "10 ms"), (14_400_000, "200 ms"),
   ]
   static let benchSpeeds = [0.25, 0.5, 1, 2, 4.0]
-
-  /// The names of the commands the engine cannot carry out for a robot run yet.
-  static let stepUnavailable = String(
-    localized: "Stepping is not available for a robot run yet: the engine has no single-step command.")
-  static let resetUnavailable = String(
-    localized: "Reset is not available for a robot run yet: the engine has no reset command. Stop and run again instead.")
-  static let speedUnavailable = String(
-    localized: "Only 1× is available: the engine has no speed control yet.")
 }
 
 /// Plain-text rendering of values the run reports as strings.

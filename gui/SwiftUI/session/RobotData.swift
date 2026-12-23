@@ -5,7 +5,8 @@ import Foundation
 /// (`gui/shared/data/robot-s50.json`).
 struct RobotPanel: Decodable {
   struct PhysicalButton: Decodable {
-    let id, label, key, domain: String
+    /// `start`, `dock` or `spot`.
+    let id, key, domain: String
   }
   let physicalButtons: [PhysicalButton]
 }
@@ -47,7 +48,7 @@ extension RobotGeometry {
       let words = sensor.name.split(separator: "_").map(String.init)
       var name = ([words.first?.capitalized ?? sensor.name] + [words.dropFirst().joined(separator: "-")])
         .filter { !$0.isEmpty }.joined(separator: " ")
-      let trigger = sensor.trigger.map { String(format: " · trigger %g mm", $0 * 1000) } ?? ""
+      let detail = sensor.trigger.map { L.sensorDetailTrigger(id: sensor.name, distance: String(format: "%g", $0 * 1000)) } ?? sensor.name
       let kind: TwinCallout.Kind
       switch sensor.kind {
       case .floor:
@@ -55,25 +56,25 @@ extension RobotGeometry {
         floors += 1
       case .wall:
         kind = .wall
-        name = "Wall follow"
+        name = L.sensorWallFollow
       case .proximity: kind = .proximity
       }
-      add(name, kind, sensor.position[0], sensor.position[1], underneath: true, sensor.name + trigger)
+      add(name, kind, sensor.position[0], sensor.position[1], underneath: true, detail)
     }
     // One label stands for all the receivers: its guide goes to the leftmost.
     if let receiver = dockReceivers.max(by: { $0[1] < $1[1] }) {
-      add("Dock IR ×\(dockReceivers.count)", .dock, receiver[0], receiver[1],
-          "dock IR receivers ×\(dockReceivers.count)")
+      add(L.sensorDockIr(n: dockReceivers.count), .dock, receiver[0], receiver[1],
+          L.sensorDetailReceivers(n: dockReceivers.count))
     }
     let angle = 50 * Double.pi / 180
-    add("Bumper", .bumper, radius * cos(angle), radius * sin(angle),
-        String(format: "bumper · %.0f° · trigger %g mm", bumperCoverage * 180 / .pi, bumperTrigger * 1000))
-    if let imu { add("IMU", .imu, imu[0], imu[1], "imu") }
+    add(L.sensorBumper, .bumper, radius * cos(angle), radius * sin(angle),
+        L.sensorDetailBumper(deg: String(format: "%.0f", bumperCoverage * 180 / .pi), distance: String(format: "%g", bumperTrigger * 1000)))
+    if let imu { add(L.sensorImu, .imu, imu[0], imu[1], "imu") }
     for (i, wheel) in wheels.enumerated() {
-      add(i == 0 ? "Left wheel" : "Right wheel", .wheel(i), wheel.position[0], wheel.position[1],
-          String(format: "%.0f pulses/rev", wheel.ticksPerRev))
+      add(i == 0 ? L.sensorLeftWheel : L.sensorRightWheel, .wheel(i), wheel.position[0], wheel.position[1],
+          L.sensorDetailPulsesPerTurn(n: Int(wheel.ticksPerRev.rounded())))
     }
-    if let lidar { add("LiDAR", .lidar, lidar.position[0], lidar.position[1], "lds") }
+    if let lidar { add(L.sensorLidar, .lidar, lidar.position[0], lidar.position[1], "lds") }
     let front = all.sorted { $0.target.x > $1.target.x }
     return front.filter { $0.side == .left } + front.filter { $0.side == .right }
   }
@@ -82,11 +83,10 @@ extension RobotGeometry {
 /// The analyzer's channel list, `gui/shared/data/analyzer-channels.json`.
 struct AnalyzerChannelList: Decodable {
   struct Domain: Decodable {
-    let id, label, soc, toggleLabel: String
+    let id: String
   }
   struct Channel: Decodable, Identifiable {
-    let id, domain, name, kind: String
-    let sampleValue, note: String?
+    let id, domain, kind: String
   }
   struct Layout: Decodable {
     let rowHeightPx, nameColumnPx, defaultWindowMs: Double
@@ -102,7 +102,7 @@ enum SpecData {
     var errorDescription: String? {
       switch self {
       case .missing(let name):
-        return String(localized: "The data file \(name).json is missing from the app bundle.")
+        return L.errorData(name: "\(name).json")
       }
     }
   }

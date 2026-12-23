@@ -106,8 +106,8 @@ enum McuSource: CaseIterable {
   case library, emulated
   var title: String {
     switch self {
-    case .library: String(localized: "Native library")
-    case .emulated: String(localized: "Emulated, from a flash image")
+    case .library: L.settingsNativeLibrary
+    case .emulated: L.settingsEmulatedMcu
     }
   }
 }
@@ -116,12 +116,12 @@ enum ApSource: CaseIterable {
   case library, emulated, none
   func title(_ files: [SetupFile]) -> String {
     switch self {
-    case .library: String(localized: "Native navigation library")
+    case .library: L.settingsNativeLibrary
     case .emulated:
       files.contains(.linuxImage)
-        ? String(localized: "Emulated, from a flash image")
-        : String(localized: "Emulated, from a Linux boot directory")
-    case .none: String(localized: "Not simulated (MCU bench)")
+        ? L.settingsEmulatedMcu
+        : L.settingsEmulatedCpu
+    case .none: L.settingsNotSimulated
     }
   }
 }
@@ -350,12 +350,12 @@ struct SessionSetup: Equatable {
       guard let url = file(slot, bundled), url.isFileURL else { throw Refusal(reason) }
       return url
     }
-    let noFlash = String(localized: "Choose an MCU flash image.")
-    let noMCU = String(localized: "Choose an MCU library.")
-    let noNavigation = String(localized: "Choose a navigation library.")
+    let noFlash = L.errorNoFlash
+    let noMCU = L.errorNoMcuLibrary
+    let noNavigation = L.errorNoNavLibrary
 
     guard robot.engine != nil else {
-      throw Refusal(robot.problem ?? String(localized: "The robot description could not be read."))
+      throw Refusal(robot.problem ?? L.errorRobotDescription)
     }
     if usesSIL {
       return .plugins(
@@ -375,10 +375,10 @@ struct SessionSetup: Equatable {
       apSlot = .library(try need(.navigationLibrary, noNavigation))
     } else {
       if linuxFiles.contains(.linuxImage) {
-        image = try need(.linuxImage, String(localized: "Choose a flash image.")).path
+        image = try need(.linuxImage, L.errorNoLinuxImage).path
         root = ""
       } else {
-        root = try need(.bootDirectory, String(localized: "Choose a Linux boot directory.")).path
+        root = try need(.bootDirectory, L.errorNoBoot).path
       }
       if linuxFiles.contains(.kernel) { apSlot = self[chosen: .kernel].map { .image($0) } }
     }
@@ -412,9 +412,9 @@ enum House: CaseIterable {
 
   var title: String {
     switch self {
-    case .standard: String(localized: "Default House")
-    case .smallRoom: String(localized: "Small room (example)")
-    case .other: String(localized: "Other scene file")
+    case .standard: L.settingsSceneDefault
+    case .smallRoom: L.settingsSceneRoom
+    case .other: L.settingsSceneOther
     }
   }
 

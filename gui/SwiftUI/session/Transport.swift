@@ -122,7 +122,7 @@ private struct BenchRun {
       .bench(image: image, ramKiB: ram, robot: robot),
       onData: { replies.append($0) },
       onExit: { replies.finish($0) })
-    guard started else { throw BenchError.message("The emulator did not start.") }
+    guard started else { throw BenchError.message(L.errorEmulatorStart) }
   }
 
   /// The control channel never blocks; it refuses a command only while
@@ -159,7 +159,7 @@ actor Engine {
   func start(image: Data, ram: Int, robot: String?) throws -> Snapshot {
     close()
     guard image.count <= 256 * 1024 else {
-      throw BenchError.message("The image exceeds the 256 KiB of flash.")
+      throw BenchError.message(L.errorFlashTooLarge(size: 256))
     }
     run = try BenchRun(library: library, image: image, ram: ram, robot: robot)
     return try request("state")
@@ -197,9 +197,9 @@ actor Engine {
   }
 
   func request(_ command: String) throws -> Snapshot {
-    guard let run else { throw BenchError.message("Emulator inactiv") }
+    guard let run else { throw BenchError.message(L.errorEmulatorStopped) }
     guard run.send(command), let line = run.replies.next() else {
-      throw BenchError.message("The emulator has closed.")
+      throw BenchError.message(L.errorEmulatorClosed)
     }
     // A run that failed outright reports why on its only line.
     let failure = Data("BENCH_ERROR ".utf8)
@@ -208,7 +208,7 @@ actor Engine {
     }
     let reply = try JSONDecoder().decode(Snapshot.self, from: line)
     guard reply.regs.count == 23, reply.peripherals.count == 13 else {
-      throw BenchError.message("Incomplete register set")
+      throw BenchError.message(L.errorRegistersIncomplete)
     }
     return reply
   }

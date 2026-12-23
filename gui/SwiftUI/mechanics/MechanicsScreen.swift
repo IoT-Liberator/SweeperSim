@@ -3,50 +3,8 @@ import QuartzCore
 import SceneKit
 import SwiftUI
 
-private enum L {
-  static let preview = String(localized: "Model preview")
-  static let neutral = String(localized: "Neutral pose")
-  static let live = String(localized: "Live")
-  static let paused = String(localized: "Paused")
-  static let last = String(localized: "Last pose")
-  static let unavailable = String(localized: "The robot model could not be read.")
-  static let unknown = String(localized: "Unknown model")
-  static let subject = String(localized: "Show in Mechanics")
-  static let robot = String(localized: "Robot")
-  static let pair = String(localized: "Robot & dock")
-  static let dock = String(localized: "Dock")
-  static let dockDescription = String(localized: "Charging dock preview")
-  static let underside = String(localized: "Underside")
-  static let top = String(localized: "Top")
-  static let plate = String(localized: "Label")
-  static let main = String(localized: "Main brush")
-  static let side = String(localized: "Side brush")
-  static let slow = String(localized: "Slow motion · 0.1×")
-  static let estimated = String(localized: "Brush motion · estimated")
-  static let joints = String(localized: "Joint positions")
-  static let left = String(localized: "Rotate left")
-  static let right = String(localized: "Rotate right")
-  static let up = String(localized: "Tilt up")
-  static let down = String(localized: "Tilt down")
-  static let zoomOut = String(localized: "Zoom out")
-  static let zoomIn = String(localized: "Zoom in")
-  static let reset = String(localized: "Reset camera")
-  static let hint = String(localized: "Drag to orbit · Scroll or pinch to zoom")
-  static let description = String(localized: "3D robot mechanics")
-  static let sides = String(localized: "Side brushes")
-  static let leftWheel = String(localized: "Left wheel")
-  static let rightWheel = String(localized: "Right wheel")
-  static let leftSpring = String(localized: "Left suspension")
-  static let rightSpring = String(localized: "Right suspension")
-  static let swivel = String(localized: "Castor swivel")
-  static let roller = String(localized: "Castor roller")
-  static let bumper = String(localized: "Bumper")
-  static let cap = String(localized: "Scanner cap")
-  static let lidar = String(localized: "LiDAR")
-}
-
 private extension MechanicsModel {
-  var title: String { String(localized: String.LocalizationValue(record.title)) }
+  var title: String { record.title }
 }
 
 struct MechanicsScreen: View {
@@ -85,10 +43,10 @@ struct MechanicsScreen: View {
   }
 
   private var status: String {
-    if subject == .dock { return L.dockDescription }
-    guard sample != nil else { return run.running ? Strings.noSignal : L.neutral }
-    guard run.running else { return L.last }
-    return run.paused ? L.paused : L.live
+    if subject == .dock { return L.mechDockPreview }
+    guard sample != nil else { return run.running ? L.sensorValueNoSignal : L.mechNeutral }
+    guard run.running else { return L.mechLast }
+    return run.paused ? L.phasePaused : L.mechLive
   }
 
   var body: some View {
@@ -102,37 +60,37 @@ struct MechanicsScreen: View {
           running: run.running && !run.paused)
           .id(ObjectIdentifier(rig))
           .accessibilityElement(children: .ignore)
-          .accessibilityLabel(Text(subject == .dock ? L.dockDescription : L.description))
+          .accessibilityLabel(Text(subject == .dock ? L.mechDockPreview : L.mechView3d))
           .accessibilityValue(Text(status))
-          .accessibilityHint(Text(L.hint))
+          .accessibilityHint(Text(L.viewHint))
       } else {
-        ContentUnavailableView(model == nil ? L.unknown : L.unavailable, systemImage: "cube")
+        ContentUnavailableView(model == nil ? L.errorUnknownModel : L.errorModel, systemImage: "cube")
       }
       VStack(spacing: 8) {
         HStack(spacing: 12) {
           HStack(spacing: 10) {
             if run.running {
-              Text(model?.title ?? L.unknown).font(.headline)
+              Text(model?.title ?? L.errorUnknownModel).font(.headline)
             } else {
-              Picker(L.preview, selection: Binding(get: { model }, set: { preview = $0 })) {
-                if model == nil { Text(L.unknown).tag(nil as MechanicsModel?) }
+              Picker(L.mechPreview, selection: Binding(get: { model }, set: { preview = $0 })) {
+                if model == nil { Text(L.errorUnknownModel).tag(nil as MechanicsModel?) }
                 ForEach(MechanicsModel.allCases, id: \.self) { robot in
                   Text(robot.title).tag(Optional(robot))
                 }
               }
-              .labelsHidden().fixedSize().accessibilityLabel(Text(L.preview))
+              .labelsHidden().fixedSize().accessibilityLabel(Text(L.mechPreview))
             }
             Text(status).font(.callout).foregroundStyle(.secondary)
           }
           .padding(8).glassEffect(.regular, in: Capsule())
-          Picker(L.subject, selection: $subject) {
-            Text(L.robot).tag(MechanicsSubject.robot)
-            Text(L.pair).tag(MechanicsSubject.pair)
-            Text(L.dock).tag(MechanicsSubject.dock)
+          Picker(L.mechSubject, selection: $subject) {
+            Text(L.mechRobot).tag(MechanicsSubject.robot)
+            Text(L.mechRobotAndDock).tag(MechanicsSubject.pair)
+            Text(L.mechDock).tag(MechanicsSubject.dock)
           }
           .labelsHidden().pickerStyle(.segmented).fixedSize()
           if subject != .dock {
-            Button(L.joints) { showJoints.toggle() }
+            Button(L.mechJoints) { showJoints.toggle() }
               .popover(isPresented: $showJoints) { positions }
           }
           Spacer(minLength: 0)
@@ -141,30 +99,30 @@ struct MechanicsScreen: View {
         Spacer(minLength: 0)
         HStack {
           HStack(spacing: 10) {
-            Button(L.top) { camera = .overhead(subject, underside: false) }
-            Button(L.underside) { camera = .overhead(subject, underside: true) }
+            Button(L.mechTop) { camera = .overhead(subject, underside: false) }
+            Button(L.mechUnderside) { camera = .overhead(subject, underside: true) }
             if model == .s50 && subject != .dock && S50Underside.artwork != nil {
-              Button(L.plate) {
+              Button(L.mechLabel) {
                 subject = .robot
                 camera = OrbitCamera(yaw: 0, elevation: -.pi / 2, zoom: 6, label: true)
               }
             }
           }
           if brushPreview, let rig, !camera.label {
-            brushControl(L.main, $spinning.main, rig.mainRPM)
-            brushControl(model?.record.sideBrushes == 2 ? L.sides : L.side, $spinning.side, rig.sideRPM)
-            Toggle(L.slow, isOn: $slow).toggleStyle(ChipToggleStyle(symbol: "tortoise"))
+            brushControl(L.mechMainBrush, $spinning.main, rig.mainRPM)
+            brushControl(model?.record.sideBrushes == 2 ? L.mechSideBrushes : L.mechSideBrush, $spinning.side, rig.sideRPM)
+            Toggle(L.mechSlowMotion, isOn: $slow).toggleStyle(ChipToggleStyle(symbol: "tortoise"))
           } else if subject != .dock, run.running, !run.paused, let sample,
             run.brushes.moving(at: sample) {
-            Label(L.estimated, systemImage: "arrow.triangle.2.circlepath")
+            Label(L.mechEstimatedMotion, systemImage: "arrow.triangle.2.circlepath")
           }
           Spacer()
           if subject != .dock, let s = sample, s.hasHead {
             Label(String(format: "%.1f rpm", s.rpm), systemImage: s.spinning ? "arrow.clockwise" : "stop.circle")
-              .monospacedDigit().accessibilityLabel(Text(L.lidar)).accessibilityValue(Text(String(format: "%.1f rpm", s.rpm)))
+              .monospacedDigit().accessibilityLabel(Text(L.sensorLidar)).accessibilityValue(Text(String(format: "%.1f rpm", s.rpm)))
             Spacer()
           }
-          Text(L.hint)
+          Text(L.viewHint)
         }
         .font(.callout).foregroundStyle(.secondary)
       }
@@ -206,17 +164,17 @@ struct MechanicsScreen: View {
 
   private var controls: some View {
     HStack(spacing: 2) {
-      icon("rotate.left", L.left) { camera.orbit(-.pi / 8, 0) }
-      icon("rotate.right", L.right) { camera.orbit(.pi / 8, 0) }
-      icon("chevron.up", L.up) { camera.orbit(0, .pi / 8) }
-      icon("chevron.down", L.down) { camera.orbit(0, -.pi / 8) }
+      icon("rotate.left", L.viewRotateLeft) { camera.orbit(-.pi / 8, 0) }
+      icon("rotate.right", L.viewRotateRight) { camera.orbit(.pi / 8, 0) }
+      icon("chevron.up", L.viewTiltUp) { camera.orbit(0, .pi / 8) }
+      icon("chevron.down", L.viewTiltDown) { camera.orbit(0, -.pi / 8) }
       Divider().frame(height: 16)
-      icon("minus", L.zoomOut) { camera.scale(1 / 1.25) }
+      icon("minus", L.viewZoomOut) { camera.scale(1 / 1.25) }
       Text(camera.zoom, format: .percent.precision(.fractionLength(0)))
         .font(.callout.monospacedDigit()).frame(minWidth: 48)
-      icon("plus", L.zoomIn) { camera.scale(1.25) }
+      icon("plus", L.viewZoomIn) { camera.scale(1.25) }
       Divider().frame(height: 16)
-      icon("scope", L.reset) { camera = OrbitCamera() }
+      icon("scope", L.viewResetCamera) { camera = OrbitCamera() }
     }
     .padding(4).glassEffect(.regular, in: Capsule())
   }
@@ -231,18 +189,18 @@ struct MechanicsScreen: View {
   /// Text equivalent of the 3D view, updated with the UI's regular drain.
   private var positions: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(L.joints).font(.headline)
+      Text(L.mechJoints).font(.headline)
       if let s = sample {
-        KeyValueRow(key: L.leftWheel, value: degrees(s.angleL))
-        KeyValueRow(key: L.rightWheel, value: degrees(s.angleR))
-        KeyValueRow(key: L.leftSpring, value: mm(s.suspensionL))
-        KeyValueRow(key: L.rightSpring, value: mm(s.suspensionR))
-        KeyValueRow(key: L.swivel, value: degrees(s.swivel))
-        KeyValueRow(key: L.roller, value: s.hasRoller ? degrees(s.roller) : nil)
-        KeyValueRow(key: L.bumper, value: mm(s.bumper))
+        KeyValueRow(key: L.mechLeftWheel, value: degrees(s.angleL))
+        KeyValueRow(key: L.mechRightWheel, value: degrees(s.angleR))
+        KeyValueRow(key: L.mechLeftSuspension, value: mm(s.suspensionL))
+        KeyValueRow(key: L.mechRightSuspension, value: mm(s.suspensionR))
+        KeyValueRow(key: L.mechCastorSwivel, value: degrees(s.swivel))
+        KeyValueRow(key: L.mechCastorRoller, value: s.hasRoller ? degrees(s.roller) : nil)
+        KeyValueRow(key: L.sensorBumper, value: mm(s.bumper))
         if rig?.scanner != nil {
-          KeyValueRow(key: L.cap, value: s.hasCap ? mm(s.cap) : nil)
-          KeyValueRow(key: L.lidar, value: s.hasHead ? degrees(s.head) : nil)
+          KeyValueRow(key: L.mechScannerCap, value: s.hasCap ? mm(s.cap) : nil)
+          KeyValueRow(key: L.sensorLidar, value: s.hasHead ? degrees(s.head) : nil)
         }
       } else {
         NoSignal()

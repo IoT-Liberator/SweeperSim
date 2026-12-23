@@ -5,25 +5,6 @@ import SwiftUI
 /// The two consoles of the bottom dock: Linux UART0 with its command field,
 /// and STM32 USART1, which is read-only. Both take the window's light or dark
 /// appearance; the line colours are the dark variants in light mode.
-private enum L {
-  static let linuxTitle = String(localized: "Linux UART0")
-  static let mcuTitle = String(localized: "STM32 USART1")
-  static let command = String(localized: "UART0 command")
-  static let send = String(localized: "Send")
-  static let readOnly = String(localized: "USART1 · read-only")
-  static let linuxEmpty = String(localized: "No output yet. Run the simulation to see the Linux console.")
-  static let linuxWaiting = String(localized: "Starting Linux…")
-  static let mcuEmpty = String(localized: "No output yet. Run the simulation to see the MCU console.")
-  static let mcuWaiting = String(localized: "Waiting for USART1 output…")
-  static let followOutput = String(localized: "Follow output")
-  static let archive = String(localized: "Show the complete stdout/stderr archive in Finder")
-  static let cannotSend = String(localized: "The command field works while a Linux run is going and not paused.")
-  static let noLinux = String(localized: "Not simulated: the MCU bench runs without Linux.")
-  static func lines(_ prefix: String, _ n: Int) -> String {
-    String(localized: "\(prefix) · \(n) lines")
-  }
-}
-
 private enum LineColors {
   static let warning = adaptive(0xB45309, 0xFFB568)
   static let good = adaptive(0x0E7A35, 0x6FE8B8)
@@ -99,7 +80,7 @@ struct ConsoleLog: View {
           follow = true
           position.scrollTo(edge: .bottom)
         } label: {
-          Label(L.followOutput, systemImage: "arrow.down.to.line")
+          Label(L.consoleFollow, systemImage: "arrow.down.to.line")
         }
         .buttonStyle(.borderedProminent).controlSize(.small).padding(8)
       }
@@ -115,7 +96,7 @@ struct LinuxConsolePanel: View {
   private var canSend: Bool { run.hasBoard && !run.isBench && run.running && !run.paused }
   /// The bench has a Linux console in the layout, and nothing behind it.
   private var title: String {
-    run.hasLinux || run.isBench ? L.linuxTitle : (run.hasBoard ? "AP UART0" : "SIL")
+    run.hasLinux || run.isBench || run.hasBoard ? L.panelLinuxConsole : L.panelSilConsole
   }
 
   private func send() {
@@ -134,28 +115,28 @@ struct LinuxConsolePanel: View {
             } label: {
               Image(systemName: "doc.text")
             }
-            .buttonStyle(.borderless).help("\(L.archive)\n\(url.path)")
-            .accessibilityLabel(Text(L.archive))
+            .buttonStyle(.borderless).help("\(L.consoleShowLog)\n\(url.path)")
+            .accessibilityLabel(Text(L.consoleShowLog))
           }
           if run.isBench {
-            Text(Strings.notSimulated)
+            Text(L.statusNotSimulated)
           } else {
-            Text(L.lines(run.hasBoard ? "R16" : "AP", run.logRevision))
+            Text(L.panelConsoleCount(n: run.logRevision))
           }
         }
       }
       .padding(.horizontal, 10).frame(height: 30)
       ConsoleLog(
         lines: run.log, revision: run.logRevision,
-        placeholder: run.isBench ? L.noLinux : run.hasLinux ? (run.running ? L.linuxWaiting : L.linuxEmpty) : Strings.noSignal, color: LineColors.linux)
+        placeholder: run.isBench ? L.mcuNotSimulatedCpu : run.hasLinux ? (run.running ? L.consoleStarting : L.consoleEmpty) : L.sensorValueNoSignal, color: LineColors.linux)
       HStack(spacing: 8) {
-        TextField(L.command, text: $input)
+        TextField(L.consoleCommand, text: $input)
           .textFieldStyle(.roundedBorder).focused($typing)
           .onSubmit(send)
-        Button(L.send, action: send).disabled(input.isEmpty)
+        Button(L.consoleSend, action: send).disabled(input.isEmpty)
       }
       .padding(8).disabled(!canSend)
-      .help(canSend ? "" : run.isBench ? L.noLinux : L.cannotSend)
+      .help(canSend ? "" : run.isBench ? L.mcuNotSimulatedCpu : L.consoleCannotSend)
     }
     .focusedSceneValue(\.textEntryActive, typing)
   }
@@ -166,16 +147,16 @@ struct McuConsolePanel: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      PanelHeader(title: run.hasBoard ? L.mcuTitle : Strings.mcu, symbol: "cpu", symbolTint: Theme.mcuDomain) {
-        Text(L.lines("MCU", run.mcuLogRevision))
+      PanelHeader(title: run.hasBoard ? L.panelMcuConsole : L.termMcu, symbol: "cpu", symbolTint: Theme.mcuDomain) {
+        Text(L.panelConsoleCount(n: run.mcuLogRevision))
       }
       .padding(.horizontal, 10).frame(height: 30)
       ConsoleLog(
         lines: run.mcuLog, revision: run.mcuLogRevision,
-        placeholder: run.hasBoard ? (run.running ? L.mcuWaiting : L.mcuEmpty) : Strings.noSignal, color: LineColors.mcu)
+        placeholder: run.hasBoard ? (run.running ? L.consoleWaiting : L.consoleEmpty) : L.sensorValueNoSignal, color: LineColors.mcu)
       HStack(spacing: 6) {
         Image(systemName: "lock")
-        Text(L.readOnly)
+        Text(L.panelReadonly(port: "USART1"))
         Spacer()
       }
       .font(.callout).foregroundStyle(.secondary)

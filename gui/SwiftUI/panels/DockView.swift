@@ -11,9 +11,9 @@ struct DockView: View {
     var id: String { rawValue }
     @MainActor func title(_ run: LinuxRun) -> String {
       switch self {
-      case .linux: run.hasLinux || run.isBench ? String(localized: "Linux UART0") : (run.hasBoard ? "AP UART0" : "SIL")
-      case .mcu: run.hasBoard ? String(localized: "STM32 USART1") : Strings.mcu
-      case .analyzer: String(localized: "Logic analyzer")
+      case .linux: run.hasLinux || run.isBench || run.hasBoard ? L.panelLinuxConsole : L.panelSilConsole
+      case .mcu: run.hasBoard ? L.panelMcuConsole : L.termMcu
+      case .analyzer: L.analyzerTitle
       }
     }
   }
@@ -25,7 +25,7 @@ struct DockView: View {
       Group {
         if compact {
           VStack(spacing: 0) {
-            Picker("Dock", selection: $tab) {
+            Picker(L.panelDock, selection: $tab) {
               ForEach(Tab.allCases) { t in Text(t.title(run)).tag(t) }
             }
             .pickerStyle(.segmented).labelsHidden().padding(6)

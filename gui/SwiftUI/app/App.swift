@@ -17,7 +17,7 @@ struct SweeperSimApp: App {
   }
 
   var body: some Scene {
-    Window(Strings.appName, id: "robot") {
+    Window(L.appName, id: "robot") {
       RobotWindow(ui: ui)
         .onDisappear { shutDown() }
         .onReceive(
@@ -31,7 +31,7 @@ struct SweeperSimApp: App {
       CommandGroup(replacing: .newItem) {}
       SceneCommands(scenes: ui.scenes, run: ui.run)
       CommandGroup(replacing: .appInfo) {
-        Button(String(localized: "About \(Strings.appName)")) { AboutPanel.show() }
+        Button(L.aboutItem(app: L.appName)) { AboutPanel.show() }
       }
       RobotCommands(ui: ui)
     }

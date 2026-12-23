@@ -21,10 +21,6 @@ struct SimulationScreen: View {
     }
   }
 
-  private enum L {
-    static let resize = String(localized: "Resize the dock")
-  }
-
   /// The divider above the dock. Dragging it, or adjusting it from the
   /// keyboard or a screen reader, sets the dock height, which is remembered.
   private func handle(maxHeight: Double) -> some View {
@@ -44,8 +40,8 @@ struct SimulationScreen: View {
         .onEnded { _ in dragStart = nil }
     )
     .accessibilityElement()
-    .accessibilityLabel(Text(L.resize))
-    .accessibilityValue(Text("\(Int(ui.dockHeight)) points"))
+    .accessibilityLabel(Text(L.panelResize))
+    .accessibilityValue(Text(L.panelPoints(n: Int(ui.dockHeight))))
     .accessibilityAdjustableAction { direction in
       let step = 24.0
       switch direction {
@@ -58,45 +54,6 @@ struct SimulationScreen: View {
 }
 
 // MARK: - The scene
-
-private enum SceneText {
-  static let loading = String(localized: "Loading the scene…")
-  static let noScene = String(localized: "No scene loaded")
-  static let top = String(localized: "Top")
-  static let isometric = String(localized: "Isometric")
-  static let view = String(localized: "View")
-  static let trail = String(localized: "Trail")
-  static let mainBrush = String(localized: "Main brush")
-  static let sideBrush = String(localized: "Side brush")
-  static let brushEstimate = String(localized: "Brush estimates · Clean or Spot + motion")
-  static let sideSample = String(localized: "Side arcs · one point per brush at nominal rpm")
-  static let brushSource = String(
-    localized: "The engine reports no brush motor signals. Marks follow movement after an acknowledged Clean or Spot request. SIL uses queued keys. Dock stops the marks.")
-  static let mainTip = String(localized: "The green band shows the model’s main brush width and position.")
-  static let sideTip = String(
-    localized: "Each arc traces one point on the sweep radius at the model’s normal speed. It starts at +X and sweeps towards the centre for illustration. Direction, phase and actual speed are estimated.")
-  static let mainMissing = String(localized: "This model has no available main brush geometry.")
-  static let sideMissing = String(localized: "This model lacks side brush geometry or normal speed.")
-  static let lidar = String(localized: "Lidar")
-  static let contacts = String(localized: "Contacts")
-  static let zones = String(localized: "Zones")
-  static let layers = String(localized: "Layers")
-  static let contactsTip = String(localized: "Contact markers need contact events from the engine, which does not report them yet.")
-  static let zonesTip = String(localized: "Cleaned zones are not reported by the engine yet.")
-  static let zoomOut = String(localized: "Zoom out")
-  static let zoomIn = String(localized: "Zoom in")
-  static let zoomReset = String(localized: "Show the whole house")
-  static let centre = String(localized: "Centre on robot")
-  static let stopFollowing = String(localized: "Stop following the robot")
-  static let rotateLeft = String(localized: "Rotate left")
-  static let rotateRight = String(localized: "Rotate right")
-  static let mapTip = String(
-    localized: "The map the robot's own application builds (SLAM), read from its memory every two seconds of simulated time.")
-  static let collapse = String(localized: "Hide the robot map")
-  static let expand = String(localized: "Show the robot map")
-  static let dock = String(localized: "Dock")
-  static let bench = String(localized: "MCU bench: Linux is not simulated. The robot stands still in its house until you drive it from the inspector.")
-}
 
 struct ScenePane: View {
   @ObservedObject var ui: RobotUI
@@ -164,7 +121,7 @@ struct ScenePane: View {
           .allowsHitTesting(false)
           if let dock = plan.dock {
             FollowShift(source: source, camera: camera, sample: at) { shifted in
-              Label(SceneText.dock, systemImage: "bolt.fill")
+              Label(L.mechDock, systemImage: "bolt.fill")
                 .font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 3)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
                 .position(shifted.project(dock[0], dock[1], 0.1))
@@ -180,7 +137,7 @@ struct ScenePane: View {
                   .padding(.horizontal, 6).padding(.vertical, 3)
                   .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
                   .position(shifted.project(at.x, at.y, 0.1))
-                  .accessibilityLabel(Text("\(RobotMapText.rooms) \(label.id)"))
+                  .accessibilityLabel(Text("\(L.mapRooms) \(label.id)"))
               }
               .allowsHitTesting(false)
             }
@@ -211,28 +168,28 @@ struct ScenePane: View {
       .backgroundExtensionEffect()
     } else if let problem = ui.planProblem {
       ContentUnavailableView {
-        Label(SceneText.noScene, systemImage: "house.slash")
+        Label(L.statusNoScene, systemImage: "house.slash")
       } description: {
         Text(problem)
       } actions: {
-        Button(Strings.openScene) { ui.scenes.chooseFile() }
+        Button(L.menuOpenScene) { ui.scenes.chooseFile() }
           .disabled(!ui.canChangeScene)
-        Button(Strings.chooseRobot) { ui.showSettings = true }
+        Button(L.sceneChooseRobot) { ui.showSettings = true }
       }
     } else {
-      ProgressView(SceneText.loading).frame(maxWidth: .infinity, maxHeight: .infinity)
+      ProgressView(L.sceneLoading).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 
   private var sceneDescription: String {
-    let view = lens.overhead ? SceneText.top : SceneText.isometric
+    let view = lens.overhead ? L.viewTop : L.viewIso
     let where_: String
     if let p = run.livePose {
-      where_ = String(format: "X %.2f m, Y %.2f m, yaw %.1f°", p.x, p.y, p.yaw * 180 / .pi)
+      where_ = L.scenePose(x: String(format: "%.2f", p.x), y: String(format: "%.2f", p.y), deg: String(format: "%.1f", p.yaw * 180 / .pi))
     } else {
-      where_ = "X, Y, yaw: " + Strings.noSignal
+      where_ = L.sensorValueNoSignal
     }
-    return String(localized: "House scene, \(view) view. Robot: \(where_).")
+    return L.sceneName(view: view, pose: where_)
   }
 
   // MARK: Overlays
@@ -243,7 +200,7 @@ struct ScenePane: View {
         VStack(alignment: .leading, spacing: 8) {
           layerChips
           if run.isBench {
-            Label(SceneText.bench, systemImage: "cpu")
+            Label(L.mcuStandingStill, systemImage: "cpu")
               .font(.caption).foregroundStyle(.secondary)
               .fixedSize(horizontal: false, vertical: true)
               .padding(.horizontal, 8).padding(.vertical, 4)
@@ -288,7 +245,7 @@ struct ScenePane: View {
             .padding(4).glassEffect(.regular, in: Capsule())
         }
         .toggleStyle(ChipToggleStyle()).fixedSize()
-        Menu(SceneText.layers) {
+        Menu(L.layerGroup) {
           trackLayers
           otherLayers
           mapLayer
@@ -298,31 +255,31 @@ struct ScenePane: View {
       }
     }
     .accessibilityElement(children: .contain)
-    .accessibilityLabel(Text(SceneText.layers))
+    .accessibilityLabel(Text(L.layerGroup))
   }
 
   @ViewBuilder private var trackLayers: some View {
     let main = ui.brushControls?.main == true
     let side = ui.brushControls?.side == true
-    let mainTip = main ? "\(SceneText.mainTip)\n\(SceneText.brushSource)" : SceneText.mainMissing
-    let sideTip = side ? "\(SceneText.sideTip)\n\(SceneText.brushSource)" : SceneText.sideMissing
-    Toggle(SceneText.trail, isOn: $ui.showTrail)
-    Toggle(SceneText.mainBrush, isOn: $ui.showMainBrush)
+    let mainTip = main ? "\(L.brushBand)\n\(L.brushEstimated)" : L.brushNoMain
+    let sideTip = side ? "\(L.brushArcHelp)\n\(L.brushEstimated)" : L.brushNoSide
+    Toggle(L.layerTrail, isOn: $ui.showTrail)
+    Toggle(L.layerMainBrush, isOn: $ui.showMainBrush)
       .disabled(!main).help(mainTip).accessibilityHint(Text(mainTip))
-    Toggle(SceneText.sideBrush, isOn: $ui.showSideBrush)
+    Toggle(L.layerSideBrush, isOn: $ui.showSideBrush)
       .disabled(!side).help(sideTip).accessibilityHint(Text(sideTip))
   }
 
   @ViewBuilder private var otherLayers: some View {
-    Toggle(SceneText.lidar, isOn: $ui.showLidar)
-    Toggle(SceneText.contacts, isOn: .constant(false)).disabled(true).help(SceneText.contactsTip)
-    Toggle(SceneText.zones, isOn: .constant(false)).disabled(true).help(SceneText.zonesTip)
+    Toggle(L.layerLidar, isOn: $ui.showLidar)
+    Toggle(L.layerContacts, isOn: .constant(false)).disabled(true).help(L.sceneNoContacts)
+    Toggle(L.layerZones, isOn: .constant(false)).disabled(true).help(L.sceneNoZones)
   }
 
   private var mapLayer: some View {
-    Toggle(RobotMapText.robotMap, isOn: $ui.showRobotMap)
+    Toggle(L.mapTitle, isOn: $ui.showRobotMap)
       .disabled(run.isBench)
-      .help(run.isBench ? Strings.notSimulated : "\(RobotMapText.overlayTip)\n\(RobotMapText.alignment(run.robotMap))")
+      .help(run.isBench ? L.statusNotSimulated : "\(L.mapOverlayHelp)\n\(RobotMapText.alignment(run.robotMap))")
   }
 
   @ViewBuilder private var otherLayerChips: some View {
@@ -332,25 +289,25 @@ struct ScenePane: View {
 
   private var brushLegend: some View {
     VStack(alignment: .leading, spacing: 3) {
-      Text(SceneText.brushEstimate).fontWeight(.semibold)
+      Text(L.brushEstimates).fontWeight(.semibold)
       if ui.showMainBrush {
-        Label { Text(SceneText.mainBrush) } icon: {
+        Label { Text(L.layerMainBrush) } icon: {
           Image(systemName: "rectangle.fill").foregroundStyle(Theme.ok)
         }
       }
-      if ui.showSideBrush { Label(SceneText.sideSample, systemImage: "scribble") }
+      if ui.showSideBrush { Label(L.brushArcs, systemImage: "scribble") }
     }
     .font(.caption).fixedSize(horizontal: false, vertical: true)
     .padding(.horizontal, 8).padding(.vertical, 5)
     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10))
     .accessibilityElement(children: .combine)
-    .help(SceneText.brushSource)
+    .help(L.brushEstimated)
   }
 
   private var viewPicker: some View {
-    Picker(SceneText.view, selection: $lens.overhead) {
-      Text(SceneText.top).tag(true)
-      Text(SceneText.isometric).tag(false)
+    Picker(L.viewLabel, selection: $lens.overhead) {
+      Text(L.viewTop).tag(true)
+      Text(L.viewIso).tag(false)
     }
     .pickerStyle(.segmented).labelsHidden().frame(width: 190)
     .padding(4).glassEffect(.regular, in: Capsule())
@@ -360,25 +317,25 @@ struct ScenePane: View {
   private var zoomControls: some View {
     HStack(spacing: 2) {
       if !lens.overhead {
-        iconButton("rotate.left", SceneText.rotateLeft) {
+        iconButton("rotate.left", L.viewRotateLeft) {
           lens.quarter = (lens.quarter + 3) % 4
           lens.pan = .zero
         }
-        iconButton("rotate.right", SceneText.rotateRight) {
+        iconButton("rotate.right", L.viewRotateRight) {
           lens.quarter = (lens.quarter + 1) % 4
           lens.pan = .zero
         }
         Divider().frame(height: 16)
       }
-      iconButton("minus", SceneText.zoomOut) { lens.zoom = clampZoom(lens.zoom / 1.3) }
+      iconButton("minus", L.viewZoomOut) { lens.zoom = clampZoom(lens.zoom / 1.3) }
       Button(action: lens.showWholeHouse) {
-        Text("\(Int((lens.zoom * 100).rounded()))%").font(.callout.monospacedDigit())
+        Text(L.viewZoomValue(percent: Int((lens.zoom * 100).rounded()))).font(.callout.monospacedDigit())
           .frame(minWidth: 44, minHeight: 24)
       }
-      .buttonStyle(.plain).help(SceneText.zoomReset)
-      .accessibilityLabel(Text(SceneText.zoomReset))
-      .accessibilityValue(Text("\(Int((lens.zoom * 100).rounded())) percent"))
-      iconButton("plus", SceneText.zoomIn) { lens.zoom = clampZoom(lens.zoom * 1.3) }
+      .buttonStyle(.plain).help(L.viewFit)
+      .accessibilityLabel(Text(L.viewFit))
+      .accessibilityValue(Text(L.viewZoomSpoken(percent: Int((lens.zoom * 100).rounded()))))
+      iconButton("plus", L.viewZoomIn) { lens.zoom = clampZoom(lens.zoom * 1.3) }
       Divider().frame(height: 16)
       let following = lens.follow && pose != nil
       Toggle(isOn: Binding(
@@ -397,8 +354,8 @@ struct ScenePane: View {
           }
       }
       .toggleStyle(.button).buttonStyle(.plain)
-      .help(following ? SceneText.stopFollowing : SceneText.centre)
-      .accessibilityLabel(Text(SceneText.centre))
+      .help(following ? L.viewUnfollow : L.viewFollow)
+      .accessibilityLabel(Text(L.viewFollow))
       .accessibilityAddTraits(following ? .isSelected : [])
       .disabled(pose == nil)
     }
@@ -430,8 +387,8 @@ struct RobotMapInset: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 6) {
-        Text(RobotMapText.robotMap).font(.callout.weight(.semibold))
-        Text(RobotMapText.slam).font(.caption2.weight(.bold))
+        Text(L.mapTitle).font(.callout.weight(.semibold))
+        Text(L.mapSlam).font(.caption2.weight(.bold))
           .padding(.horizontal, 5).padding(.vertical, 1)
           .overlay(Capsule().strokeBorder(Color.secondary))
         Spacer(minLength: 8)
@@ -442,8 +399,8 @@ struct RobotMapInset: View {
             .frame(width: 20, height: 20).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(RobotMapText.compare)
-        .accessibilityLabel(Text(RobotMapText.compare))
+        .help(L.mapCompare)
+        .accessibilityLabel(Text(L.mapCompare))
         .disabled(run.isBench)
         Button {
           ui.mapInsetExpanded.toggle()
@@ -452,12 +409,12 @@ struct RobotMapInset: View {
             .frame(width: 20, height: 20).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(ui.mapInsetExpanded ? SceneText.collapse : SceneText.expand)
-        .accessibilityLabel(Text(ui.mapInsetExpanded ? SceneText.collapse : SceneText.expand))
+        .help(ui.mapInsetExpanded ? L.mapHide : L.mapShow)
+        .accessibilityLabel(Text(ui.mapInsetExpanded ? L.mapHide : L.mapShow))
       }
       if ui.mapInsetExpanded {
         let map = run.robotMap
-        if let state = run.isBench ? Strings.notSimulated : RobotMapText.state(map, running: run.running) {
+        if let state = run.isBench ? L.statusNotSimulated : RobotMapText.state(map, running: run.running) {
           HStack(spacing: 6) {
             Image(systemName: "map")
             Text(state).fixedSize(horizontal: false, vertical: true)
@@ -478,7 +435,7 @@ struct RobotMapInset: View {
     }
     .padding(10).frame(width: 250)
     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14))
-    .help(SceneText.mapTip)
+    .help(L.mapHelp)
     .sheet(isPresented: $comparing) {
       RobotMapComparison(run: run, plan: ui.plan).id(ui.plan?.comparison.id)
     }

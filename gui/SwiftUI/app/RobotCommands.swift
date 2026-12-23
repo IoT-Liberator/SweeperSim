@@ -26,50 +26,43 @@ struct RobotCommands: Commands {
     analyzer = ui.analyzer
   }
 
-  private enum L {
-    static let showMCU = String(localized: "Show MCU Channels")
-    static let showLinux = String(localized: "Show Linux Channels")
-    static let showInspector = String(localized: "Show Inspector")
-    static let hideInspector = String(localized: "Hide Inspector")
-  }
-
   var body: some Commands {
-    CommandMenu(Strings.simulation) {
+    CommandMenu(L.screenSimulation) {
       Button(ui.pauseTitle, action: ui.togglePause)
         .keyboardShortcut(.space, modifiers: [])
         .disabled(typing == true)
-      Button(Strings.stop, action: ui.stop)
+      Button(L.cmdStop, action: ui.stop)
         .keyboardShortcut(".", modifiers: .command)
         .disabled(!run.running)
-      Button(run.isBench ? Strings.step : Strings.step1Instruction, action: ui.stepBench)
+      Button(run.isBench ? L.cmdStep : L.cmdStepOne, action: ui.stepBench)
         .keyboardShortcut(.rightArrow, modifiers: .command)
         .disabled(!ui.canStepBench)
       if run.isBench { BenchStepMenuItems(ui: ui) }
-      Button(Strings.reset, action: run.resetBench)
+      Button(L.cmdReset, action: run.resetBench)
         .keyboardShortcut("r", modifiers: .command)
         .disabled(!ui.canResetBench)
-      Menu(Strings.speed) { SpeedMenuItems(run: run) }
+      Menu(L.cmdSpeed) { SpeedMenuItems(run: run) }
       Divider()
-      Button("\(Strings.sessionSettings)…") { ui.showSettings = true }
+      Button(L.menuSessionSettings) { ui.showSettings = true }
     }
     CommandGroup(after: .toolbar) {
       Divider()
-      Button(Strings.simulation) { ui.screen = .simulation }
+      Button(L.screenSimulation) { ui.screen = .simulation }
         .keyboardShortcut("1", modifiers: .command)
-      Button(Strings.mcuFocus) { ui.screen = .mcuFocus }
+      Button(L.screenMcuFocus) { ui.screen = .mcuFocus }
         .keyboardShortcut("2", modifiers: .command)
         .disabled(!run.hasBoard)
-      Button(Strings.mechanics) { ui.screen = .mechanics }
+      Button(L.screenMechanics) { ui.screen = .mechanics }
         .keyboardShortcut("3", modifiers: .command)
       Divider()
-      Button(ui.inspectorShown ? L.hideInspector : L.showInspector) {
+      Button(ui.inspectorShown ? L.menuHideInspector : L.menuShowInspector) {
         ui.inspectorShown.toggle()
       }
       .keyboardShortcut("0", modifiers: [.command, .option])
       .disabled(ui.screen != .simulation)
-      Toggle(L.showMCU, isOn: $analyzer.showMCU)
+      Toggle(L.menuShowMcuChannels, isOn: $analyzer.showMCU)
         .keyboardShortcut("m", modifiers: [.command, .option])
-      Toggle(L.showLinux, isOn: $analyzer.showLinux)
+      Toggle(L.menuShowLinuxChannels, isOn: $analyzer.showLinux)
         .keyboardShortcut("l", modifiers: [.command, .option])
     }
   }
@@ -83,21 +76,17 @@ struct SceneCommands: Commands {
   @ObservedObject var scenes: SceneLibrary
   @ObservedObject var run: LinuxRun
 
-  private enum L {
-    static let remove = String(localized: "Remove from List")
-  }
-
   private var choice: Binding<URL?> {
     Binding(get: { scenes.current }, set: { if let url = $0 { scenes.select(url) } })
   }
 
   var body: some Commands {
     CommandGroup(after: .newItem) {
-      Button(Strings.openScene) { scenes.chooseFile() }
+      Button(L.menuOpenScene) { scenes.chooseFile() }
         .keyboardShortcut("o", modifiers: .command)
         .disabled(run.running)
-      Menu(Strings.sceneMenu) {
-        Picker(Strings.sceneMenu, selection: choice) {
+      Menu(L.menuScene) {
+        Picker(L.menuScene, selection: choice) {
           ForEach(scenes.entries) { entry in
             Text(entry.title).tag(Optional(entry.url))
           }
@@ -108,7 +97,7 @@ struct SceneCommands: Commands {
           scenes.entries.contains(where: { $0.url == current && !$0.configured })
         {
           Divider()
-          Button(L.remove) { scenes.remove(current) }
+          Button(L.menuRemoveFromList) { scenes.remove(current) }
         }
       }
       .disabled(run.running || scenes.entries.isEmpty)
@@ -129,14 +118,14 @@ enum AboutPanel {
       .paragraphStyle: style,
     ]
     let credits = NSMutableAttributedString(
-      string: String(localized: "SweeperSim is part of the IoT-Liberator family.") + "\n",
+      string: L.aboutFamily(app: L.appName) + "\n",
       attributes: base)
     var linkAttributes = base
     linkAttributes[.link] = repository
     credits.append(
       NSAttributedString(string: "github.com/IoT-Liberator/SweeperSim", attributes: linkAttributes))
     NSApp.orderFrontStandardAboutPanel(options: [
-      .applicationName: Strings.appName,
+      .applicationName: L.appName,
       .credits: credits,
     ])
   }

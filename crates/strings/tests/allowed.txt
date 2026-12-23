@@ -4,3 +4,34 @@ Cortex-M3
 Cortex-A7
 Cortex-A35
 Allwinner R16
+# Signal, bus, register and engine names.
+SPI2 MOSI
+SPI2 MISO
+USART1 TX
+USART2 TX
+USART2 RX
+UART0 TX
+UART0 RX
+LED · TIM2 CH3
+TIM2 CH3 · LED
+SPI2 · DRDY
+TIM3 · PWM
+TIM3 PWM
+Rust · MMIO
+Rust · Thumb-2
+64 B · CRC OK
+# Commands and log lines of the firmware and the engine.
+trace on
+trace off
+robot-map off
+RoboController started
+# SF Symbols.
+rotate.left
+rotate.right
+minus
+plus
+# A register of the chip drawing.
+Tick
+# Log lines of the run.
+This robot's board cannot be emulated.
+The runtime did not take this robot.

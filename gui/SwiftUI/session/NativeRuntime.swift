@@ -14,7 +14,7 @@ final class Awake {
     if wanted, activity == nil {
       activity = ProcessInfo.processInfo.beginActivity(
         options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
-        reason: "The S50 simulation runs in real time")
+        reason: L.speedAwakeReason)
     } else if !wanted, let held = activity {
       ProcessInfo.processInfo.endActivity(held)
       activity = nil
@@ -193,7 +193,7 @@ final class NativeRuntime: @unchecked Sendable {
 
     init(library url: URL, file: URL) throws {
       guard url.isFileURL, let handle = dlopen(url.path, RTLD_NOW | RTLD_LOCAL) else {
-        throw RuntimeError(message: "\(file.path): cannot load the runtime at \(url.path).")
+        throw RuntimeError(message: L.errorLibrary(detail: "\(file.path): \(url.path)"))
       }
       defer { dlclose(handle) }
       xml = Version(file.path)
@@ -212,7 +212,7 @@ final class NativeRuntime: @unchecked Sendable {
   private static func preview(in handle: UnsafeMutableRawPointer, file: URL) throws -> [Float] {
     guard let address = dlsym(handle, "sweepersim_native_soft_preview_v1"),
       dlsym(handle, "sweepersim_native_soft_v1") != nil
-    else { throw RuntimeError(message: "\(file.path): the runtime cannot display soft bodies.") }
+    else { throw RuntimeError(message: L.errorSoftBodies(detail: file.path)) }
     let call = unsafeBitCast(address, to: Preview.self)
     let collected = Collected()
     let output = Output { data in collected.data.append(data) }
@@ -226,7 +226,7 @@ final class NativeRuntime: @unchecked Sendable {
     }
     guard count > 0 && count <= SoftPreview.capacity else {
       let text = String(decoding: collected.data, as: UTF8.self)
-      throw RuntimeError(message: text.isEmpty ? "\(file.path): soft preview failed (\(count))." : text)
+      throw RuntimeError(message: text.isEmpty ? L.errorSoftBodies(detail: "\(file.path), \(count)") : text)
     }
     return Array(data.prefix(Int(count) * 10))
   }
@@ -245,13 +245,13 @@ final class NativeRuntime: @unchecked Sendable {
   static func sceneCommand(library: URL, scene: URL) throws -> String {
     guard library.isFileURL, let handle = dlopen(library.path, RTLD_NOW | RTLD_LOCAL) else {
       let detail = dlerror().map { String(cString: $0) } ?? library.path
-      throw RuntimeError(message: "The native library cannot be loaded: \(detail)")
+      throw RuntimeError(message: L.errorLibrary(detail: detail))
     }
     defer { dlclose(handle) }
     _ = dlerror()
     guard let address = dlsym(handle, "sweepersim_native_scene_command_v1") else {
       throw RuntimeError(
-        message: "The native library cannot read scene files (no sweepersim_native_scene_command_v1); rebuild it.")
+        message: L.errorEngineOld)
     }
     let build = unsafeBitCast(address, to: SceneCommand.self)
     let collected = Collected()
@@ -263,7 +263,7 @@ final class NativeRuntime: @unchecked Sendable {
     }
     let text = String(decoding: collected.data, as: UTF8.self)
     guard status == 0 else {
-      throw RuntimeError(message: text.isEmpty ? "The scene \(scene.lastPathComponent) cannot be read." : text)
+      throw RuntimeError(message: text.isEmpty ? L.errorSceneUnreadable(file: scene.lastPathComponent) : text)
     }
     return text
   }
@@ -281,18 +281,18 @@ final class NativeRuntime: @unchecked Sendable {
   /// Pass the app bundle's `Frameworks/libsweepersim_engine.dylib`.
   static func open(library: URL) throws -> NativeRuntime {
     guard library.isFileURL else {
-      throw RuntimeError(message: "The native library path is invalid.")
+      throw RuntimeError(message: L.errorLibraryPath)
     }
     guard let handle = dlopen(library.path, RTLD_NOW | RTLD_LOCAL) else {
       let detail = dlerror().map { String(cString: $0) } ?? library.path
-      throw RuntimeError(message: "The native library cannot be loaded: \(detail)")
+      throw RuntimeError(message: L.errorLibrary(detail: detail))
     }
 
     func symbol<T>(_ name: String, as type: T.Type) throws -> T {
       _ = dlerror()
       guard let address = dlsym(handle, name) else {
         let detail = dlerror().map { String(cString: $0) } ?? name
-        throw RuntimeError(message: "Simbol nativ indisponibil: \(detail)")
+        throw RuntimeError(message: L.errorLibrary(detail: detail))
       }
       return unsafeBitCast(address, to: type)
     }
@@ -305,7 +305,7 @@ final class NativeRuntime: @unchecked Sendable {
       let bench = try symbol("sweepersim_native_run_bench_v1", as: RunBench.self)
       let free = try symbol("sweepersim_native_free_v1", as: Free.self)
       guard let context = create() else {
-        throw RuntimeError(message: "The native instance cannot be created.")
+        throw RuntimeError(message: L.errorCannotStart)
       }
       return NativeRuntime(
         library: handle, context: context, send: send, board: board, plugins: plugins,
@@ -358,11 +358,11 @@ final class NativeRuntime: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     guard !started, let context else {
-      throw RuntimeError(message: "Telemetry must be attached before the run starts.")
+      throw RuntimeError(message: L.errorTelemetryLate)
     }
     let status = record(context, descriptor)
     guard status == 0 else {
-      throw RuntimeError(message: "Cannot attach the telemetry archive (status \(status)).")
+      throw RuntimeError(message: L.errorRecording(status: "\(status)"))
     }
   }
 

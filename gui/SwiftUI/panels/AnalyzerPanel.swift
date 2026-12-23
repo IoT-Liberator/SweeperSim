@@ -21,43 +21,32 @@ extension Channel {
 }
 
 
-private enum L {
-  static let logic = String(localized: "Logic analyzer")
-  static let bytes = String(localized: "Bytes")
-  static let tab = String(localized: "Analyzer view")
-  static let window = String(localized: "Time window")
-  static let lastTransfer = String(localized: "Last transfer")
-  static let latestSample = String(localized: "Latest sample")
-  static let domains = String(localized: "Analyzer domains")
-  static let previous = String(localized: "Previous window")
-  static let next = String(localized: "Next window")
-  static let position = String(localized: "Position in time")
-  static let none = String(localized: "No transfers recorded yet")
-  static let notRecorded = String(localized: "Not recorded")
-  static let stopped = String(localized: "Recording stopped")
-  static let started = String(localized: "Recording started")
-  static func gap(_ gap: TraceGaps.Gap) -> String {
-    func at(_ tick: UInt64) -> String { String(format: "%.3f ms", Double(tick) / 72_000) }
-    guard let to = gap.to else { return String(localized: "Recording stopped at \(at(gap.from))") }
-    return String(localized: "Not recorded from \(at(gap.from)) to \(at(to))")
-  }
-  static let missingList = String(localized: "The analyzer channel list could not be read.")
-  static let noDomain = String(localized: "Both domains are hidden. Turn one on to see its channels.")
-  static let notTracing = String(localized: "Starts recording when a simulation runs.")
-  static let hiddenSelected = String(localized: "Select a channel in the list.")
-  static let time = String(localized: "Time (ms)")
-  static let data = String(localized: "Data / MOSI")
-  static let miso = String(localized: "MISO")
-  static let direction = String(localized: "Dir")
-  static let burstBytes = String(localized: "Bytes")
-  static let ascii = String(localized: "ASCII")
-  static let mcuToggleTip = String(localized: "Show or hide the MCU channels (⌥⌘M)")
-  static let linuxToggleTip = String(localized: "Show or hide the Linux channels (⌥⌘L)")
-  static let transferNote = String(localized:
-    "Marks show transfers, not reconstructed electrical signals. UART TX uses the end of the CPU batch, SPI2 the time inside the batch. The Linux channels sit on the MCU clock through the link: UART0 TX at the guest's own timer, UART0 RX when the byte was queued, the scanner stream in bursts of consecutive 0.5 ms slices; before the MCU started they are at 0.")
-  static func ms(_ n: UInt64) -> String {
-    n < ticksPerMS ? String(localized: "\(n / 72) µs") : n < 72_000_000
-      ? String(localized: "\(n / ticksPerMS) ms") : String(localized: "\(n / 72_000_000) s")
+private func milliseconds(_ tick: UInt64) -> String { String(format: "%.3f", Double(tick) / 72_000) }
+
+private func gapText(_ gap: TraceGaps.Gap) -> String {
+  guard let to = gap.to else { return L.analyzerStoppedAt(time: milliseconds(gap.from)) }
+  return L.analyzerNotRecordedRange(from: milliseconds(gap.from), to: milliseconds(to))
+}
+
+private func spanText(_ n: UInt64) -> String {
+  n < ticksPerMS ? "\(n / 72) µs" : n < 72_000_000 ? "\(n / ticksPerMS) ms" : "\(n / 72_000_000) s"
+}
+
+/// The name of a lane of `analyzer-channels.json`.
+private func laneTitle(_ id: String) -> String {
+  switch id {
+  case "u0": "UART0 TX/RX"
+  case "lds": L.analyzerChannelLidar
+  case "u1": Channel.console.title
+  case "u2r": Channel.rx.title
+  case "u2t": Channel.tx.title
+  case "mosi": "SPI2 MOSI"
+  case "miso": "SPI2 MISO"
+  case "drdy": Channel.drdy.title
+  case "pe9": Channel.left.title
+  case "pe11": Channel.right.title
+  case "btn": L.analyzerChannelButtons
+  default: id
   }
 }
 
@@ -120,8 +109,8 @@ struct AnalyzerPanel: View {
       result.append(
         Lane(
           id: "domain-" + domain.id, kind: .header,
-          title: domain.id != "linux" || run.hasLinux ? domain.label
-            : run.isBench ? "\(Strings.linux) · \(Strings.notSimulated)" : "AP",
+          title: domain.id != "linux" ? L.termMcu
+            : !run.isBench ? L.termLinuxCpu : "\(L.termLinuxCpu) · \(L.statusNotSimulated)",
           domain: domain.id,
           color: domainColor(domain.id), source: nil, kindName: ""))
       if domain.id == "linux" && run.isBench { continue }
@@ -137,7 +126,7 @@ struct AnalyzerPanel: View {
         }
         result.append(
           Lane(
-            id: channel.id, kind: .channel, title: channel.name, domain: domain.id, color: color,
+            id: channel.id, kind: .channel, title: laneTitle(channel.id), domain: domain.id, color: color,
             source: src, kindName: channel.kind))
       }
     }
@@ -182,52 +171,52 @@ struct AnalyzerPanel: View {
         Divider()
         AnalyzerPlayback(
           cursor: $state.cursor, span: state.span, last: last,
-          empty: recording.all.isEmpty ? (run.running ? L.none : L.notTracing) : nil)
+          empty: recording.all.isEmpty ? (run.running ? L.analyzerEmpty : L.analyzerStarts) : nil)
       }
     }
   }
 
   private var header: some View {
     HStack(spacing: 8) {
-      Picker(L.tab, selection: run.hasBoard ? $state.tab : .constant(.physics)) {
+      Picker(L.analyzerView, selection: run.hasBoard ? $state.tab : .constant(.physics)) {
         if run.hasBoard {
-          Text(L.logic).tag(AnalyzerTab.logic)
-          Text(L.bytes).tag(AnalyzerTab.bytes)
+          Text(L.analyzerTitle).tag(AnalyzerTab.logic)
+          Text(L.analyzerBytes).tag(AnalyzerTab.bytes)
         }
-        Text(Strings.physics).tag(AnalyzerTab.physics)
+        Text(L.screenPhysics).tag(AnalyzerTab.physics)
       }
       .pickerStyle(.segmented).labelsHidden().fixedSize()
       Spacer(minLength: 4)
       Menu {
-        Picker(L.window, selection: $state.span) {
+        Picker(L.analyzerTimeSpan, selection: $state.span) {
           ForEach([1, 5, 20, 100, 1000], id: \.self) { n in
-            Text(L.ms(UInt64(n) * ticksPerMS)).tag(UInt64(n) * ticksPerMS)
+            Text(spanText(UInt64(n) * ticksPerMS)).tag(UInt64(n) * ticksPerMS)
           }
         }
       } label: {
-        Text(L.ms(state.span))
+        Text(spanText(state.span))
       }
-      .menuStyle(.borderlessButton).fixedSize().help(L.window)
-      .accessibilityLabel(Text(L.window))
+      .menuStyle(.borderlessButton).fixedSize().help(L.analyzerTimeSpan)
+      .accessibilityLabel(Text(L.analyzerTimeSpan))
       if !run.hasBoard || state.tab == .physics {
-        Text(String(localized: "Rapier · 400 Hz")).font(.caption).foregroundStyle(.secondary)
+        Text(L.physicsRapier).font(.caption).foregroundStyle(.secondary)
       } else {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 8) {
-            Toggle(isOn: $state.showMCU) { Text(Strings.mcu) }
+            Toggle(isOn: $state.showMCU) { Text(L.termMcu) }
               .toggleStyle(ChipToggleStyle(tint: Theme.mcuDomain, symbol: "cpu"))
-              .help(L.mcuToggleTip)
-            Toggle(isOn: $state.showLinux) { Text(run.hasLinux ? Strings.linux : "AP") }
+              .help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
+            Toggle(isOn: $state.showLinux) { Text(L.termLinuxCpu) }
               .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain, symbol: "terminal"))
-              .help(L.linuxToggleTip).disabled(run.isBench)
+              .help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L")).disabled(run.isBench)
           }.fixedSize()
           Menu {
-            Toggle(Strings.mcu, isOn: $state.showMCU).help(L.mcuToggleTip)
-            Toggle(run.hasLinux ? Strings.linux : "AP", isOn: $state.showLinux).help(L.linuxToggleTip)
+            Toggle(L.termMcu, isOn: $state.showMCU).help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
+            Toggle(L.termLinuxCpu, isOn: $state.showLinux).help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L"))
           } label: {
-            Label(L.domains, systemImage: "line.3.horizontal.decrease.circle").labelStyle(.iconOnly)
+            Label(L.analyzerChannels, systemImage: "line.3.horizontal.decrease.circle").labelStyle(.iconOnly)
           }
-          .menuStyle(.borderlessButton).fixedSize().help(L.domains)
+          .menuStyle(.borderlessButton).fixedSize().help(L.analyzerChannels)
         }
       }
     }
@@ -240,12 +229,12 @@ struct AnalyzerPanel: View {
     Group {
       if case .failure(let error) = ui.channelList {
         VStack(spacing: 4) {
-          Text(L.missingList).foregroundStyle(.secondary)
+          Text(L.errorData(name: "analyzer-channels.json")).foregroundStyle(.secondary)
           Text(error.localizedDescription).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if lanes.isEmpty {
-        Text(L.noDomain).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        Text(L.analyzerTurnOn).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         ScrollView(.vertical) {
           HStack(alignment: .top, spacing: 0) {
@@ -310,11 +299,11 @@ struct AnalyzerPanel: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .help(lane.title + (lane.source == nil ? " · " + Strings.noSignal : ""))
+      .help(lane.title + (lane.source == nil ? " · " + L.sensorValueNoSignal : ""))
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(
-        Text("\(lane.title), \(lane.domain == "linux" ? Strings.linux : Strings.mcu)"))
-      .accessibilityValue(Text(current ?? Strings.noSignal))
+        Text("\(lane.title), \(lane.domain == "linux" ? L.termLinuxCpu : L.termMcu)"))
+      .accessibilityValue(Text(current ?? L.sensorValueNoSignal))
       .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
   }
@@ -393,7 +382,7 @@ extension AnalyzerPanel {
           continue
         }
         guard let src = lane.source else {
-          g.label(Strings.noSignal, 6, y, 10, .secondary, .regular, .leading)
+          g.label(L.sensorValueNoSignal, 6, y, 10, .secondary, .regular, .leading)
           continue
         }
         for c in src.channels {
@@ -439,20 +428,20 @@ extension AnalyzerPanel {
         let left = x(max(gap.from, start)), right = x(min(gap.to ?? end, end))
         g.rect(left, 0, max(right - left, 1), size.height, Theme.wellBackground)
         g.rect(left, 0, max(right - left, 1), size.height, Color.secondary.opacity(0.16))
-        for (edge, text, inside) in [(gap.from, L.stopped, 1.0), (gap.to, L.started, -1.0)]
+        for (edge, text, inside) in [(gap.from, L.analyzerStopped, 1.0), (gap.to, L.analyzerStarted, -1.0)]
           .compactMap({ edge, text, side in edge.map { ($0, text, side) } })
         where edge > start && edge < end {
           g.seg([p(x(edge), 0), p(x(edge), size.height)], Color.secondary, 1)
           if right - left > 260 { g.label(text, x(edge) + inside * 4, 9, 10, .primary, .regular, inside > 0 ? .leading : .trailing) }
         }
-        if right - left > 80 { g.label(L.notRecorded, (left + right) / 2, size.height / 2, 11, .primary, .semibold, .center) }
+        if right - left > 80 { g.label(L.analyzerNotRecorded, (left + right) / 2, size.height / 2, 11, .primary, .semibold, .center) }
       }
       // Before the first full window, the cursor is still inside the ruler.
       let marker = min(x(end), w - 0.5)
       g.seg([p(marker, 0), p(marker, size.height)], Color.accentColor, 1.5)
     }
     .accessibilityHidden(true)
-    .help(L.transferNote)
+    .help(L.analyzerTimingNote)
   }
 
   // MARK: Bytes
@@ -486,15 +475,15 @@ extension AnalyzerPanel {
           }
           .padding(.horizontal, 10).frame(height: 24)
           byteRow(
-            L.time, L.data,
-            src.channel == .spi ? L.miso : src.channel.burst ? L.burstBytes : src.more.isEmpty ? "" : L.direction,
-            L.ascii, header: true)
+            L.analyzerTimeColumn, "\(L.analyzerData) / MOSI",
+            src.channel == .spi ? "MISO" : src.channel.burst ? L.analyzerBytes : src.more.isEmpty ? "" : L.analyzerDirection,
+            "ASCII", header: true)
           Divider()
           if let gap = run.traceGaps.gaps.last(where: { $0.from <= end }), page.first.map({ gap.from >= $0.tick }) ?? true {
             gapRow(gap)
           }
           if page.isEmpty {
-            Text(L.none).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text(L.analyzerEmpty).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
           } else {
             ScrollView {
               LazyVStack(spacing: 0) {
@@ -520,18 +509,18 @@ extension AnalyzerPanel {
       } else if let lane = selection(lanes) {
         VStack(spacing: 4) {
           Text(lane.title).font(.callout.weight(.semibold))
-          Text(Strings.noSignal).foregroundStyle(.secondary)
+          Text(L.sensorValueNoSignal).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.wellBackground)
       } else {
-        Text(lanes.isEmpty ? L.noDomain : L.hiddenSelected).foregroundStyle(.secondary)
+        Text(lanes.isEmpty ? L.analyzerTurnOn : L.analyzerChoose).foregroundStyle(.secondary)
           .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.wellBackground)
       }
     }
   }
 
   private func gapRow(_ gap: TraceGaps.Gap) -> some View {
-    Text(L.gap(gap)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+    Text(gapText(gap)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
       .frame(maxWidth: .infinity).frame(height: 18).background(Color.secondary.opacity(0.16))
   }
 
@@ -565,19 +554,19 @@ struct AnalyzerPlayback: View {
       } label: {
         Image(systemName: "chevron.left")
       }
-      .disabled(end <= span).help(L.previous).accessibilityLabel(Text(L.previous))
+      .disabled(end <= span).help(L.analyzerPrevious).accessibilityLabel(Text(L.analyzerPrevious))
       Slider(
         value: Binding(get: { Double(end) }, set: { cursor = UInt64($0) }),
         in: 0...Double(max(last, 1))
       )
       .controlSize(.small).disabled(empty != nil)
-      .accessibilityLabel(Text(L.position))
+      .accessibilityLabel(Text(L.analyzerPosition))
       Button {
         cursor = min(last, end + span)
       } label: {
         Image(systemName: "chevron.right")
       }
-      .disabled(end >= last).help(L.next).accessibilityLabel(Text(L.next))
+      .disabled(end >= last).help(L.analyzerNext).accessibilityLabel(Text(L.analyzerNext))
       Group {
         if let empty {
           Text(empty).foregroundStyle(.secondary)
@@ -589,7 +578,7 @@ struct AnalyzerPlayback: View {
       Button {
         cursor = nil
       } label: {
-        Label(physics ? L.latestSample : L.lastTransfer, systemImage: "arrow.right.to.line")
+        Label(L.analyzerLatest, systemImage: "arrow.right.to.line")
       }
       .disabled(cursor == nil)
       .font(.caption)

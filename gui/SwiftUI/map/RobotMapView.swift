@@ -6,59 +6,32 @@ import SwiftUI
 // The model is `RobotMapModel` in LinuxPanel.swift.
 
 enum RobotMapText {
-  static let robotMap = String(localized: "Robot map")
-  static let slam = String(localized: "SLAM")
-  static let noMap = String(localized: "No map yet")
-  static let waiting = String(localized: "Waiting for the robot's map…")
-  static let none = String(localized: "The robot's application has not created its map yet")
-  static let empty = String(localized: "Nothing mapped yet")
-  static let compare = String(localized: "Compare with the house")
-  static let comparison = String(localized: "Robot map and the house")
-  static let housePane = String(localized: "House and true path")
-  static let mapPane = String(localized: "Robot map and believed path")
-  static let overlayPane = String(localized: "Robot map over the house")
-  static let truePath = String(localized: "True path")
-  static let believedPath = String(localized: "Believed path")
-  static let rooms = String(localized: "Robot's rooms")
-  static let walls = String(localized: "Robot's walls")
-  static let freeSpace = String(localized: "Robot's free space")
-  static let done = String(localized: "Done")
-  static let cutting = String(localized: "Generating ideal scan…")
-  static let unavailable = String(localized: "Ideal scan unavailable. Check the scene mesh and robot model.")
-  static let ideal = String(
-    localized: "Ideal scan · 5 cm cells · Free means floor at the cell centre with no obstacle in the scanner band.")
-
   static func orientation(_ fit: RobotMapFit?) -> String {
-    guard let fit else { return String(localized: "Middle map in its original orientation until aligned") }
-    return String(format: String(localized: "Middle map shown turned by %.1f°"), fit.rotation * 180 / .pi)
+    guard let fit else { return L.mapNotTurned }
+    return L.mapTurned(deg: String(format: "%.1f", fit.rotation * 180 / .pi))
   }
-  static let noScene = String(localized: "No scene loaded")
-  static let overlayTip = String(
-    localized: "The robot's walls and believed path over the house, aligned by a least-squares fit of its believed poses to the true ones.")
-  static let pathIncomplete = String(localized: "path incomplete")
-
   static func unreadable(_ reason: String) -> String {
     let why =
       switch reason {
-      case "kernel": String(localized: "unrecognised Linux kernel")
-      case "ambiguous": String(localized: "more than one map found")
-      case "busy": String(localized: "the map is being written")
-      case "swapped": String(localized: "the map is swapped out")
-      case "corrupt": String(localized: "inconsistent kernel data")
-      case "size": String(localized: "unexpected map size")
+      case "kernel": L.mapReasonKernel
+      case "ambiguous": L.mapReasonAmbiguous
+      case "busy": L.mapReasonBusy
+      case "swapped": L.mapReasonSwapped
+      case "corrupt": L.mapReasonCorrupt
+      case "size": L.mapReasonSize
       default: reason
       }
-    return String(localized: "The map cannot be read right now (\(why))")
+    return L.mapCannotRead(reason: why)
   }
 
   /// What the map's state is, in words; nil when there is a map to show.
   static func state(_ map: RobotMapModel, running: Bool) -> String? {
     switch map.status {
-    case nil: return running ? waiting : noMap
-    case .none?: return none
-    case .empty?: return map.grid == nil ? empty : nil
+    case nil: return running ? L.mapWaiting : L.mapNone
+    case .none?: return L.mapNotCreated
+    case .empty?: return map.grid == nil ? L.mapEmpty : nil
     case .unreadable(let reason)?: return map.grid == nil ? unreadable(reason) : nil
-    case .ok?: return map.grid == nil ? waiting : nil
+    case .ok?: return map.grid == nil ? L.mapWaiting : nil
     }
   }
 
@@ -67,11 +40,11 @@ enum RobotMapText {
     if let state = state(map, running: running) { return state }
     var parts = [String]()
     if let grid = map.grid {
-      parts.append(String(localized: "\(grid.walls) wall cells"))
+      parts.append(L.mapWallCells(n: grid.walls))
     }
-    if let rooms = map.rooms { parts.append(String(localized: "\(rooms.labels.count) rooms")) }
-    parts.append(String(localized: "path \(map.path.count) points"))
-    if map.pathGap { parts.append(pathIncomplete) }
+    if let rooms = map.rooms { parts.append(L.mapRoomCount(n: rooms.labels.count)) }
+    parts.append(L.mapPathPoints(n: map.path.count))
+    if map.pathGap { parts.append(L.mapIncomplete) }
     if case .unreadable(let reason)? = map.status { parts.append(unreadable(reason)) }
     if let t = map.time { parts.append("T+ \(formatClock(t))") }
     return parts.joined(separator: " · ")
@@ -80,31 +53,27 @@ enum RobotMapText {
   /// How well the robot's map lines up with the house, or why it does not yet.
   static func alignment(_ map: RobotMapModel) -> String {
     if let fit = map.fit {
-      return String(
-        format: String(
-          localized: "Aligned from %d poses · residual %.1f cm RMS, %.1f cm largest · rotation %.1f°"),
-        fit.pairs, fit.rms * 100, fit.peak * 100, fit.rotation * 180 / .pi)
+      return L.mapAligned(
+        n: fit.pairs, rms: String(format: "%.1f", fit.rms * 100), peak: String(format: "%.1f", fit.peak * 100),
+        deg: String(format: "%.1f", fit.rotation * 180 / .pi))
     }
     if map.pairCount < RobotMapModel.minimumPairs {
-      return String(
-        localized: "Not aligned yet: \(map.pairCount) of \(RobotMapModel.minimumPairs) poses")
+      return L.mapPosesWanted(n: map.pairCount, m: RobotMapModel.minimumPairs)
     }
-    return String(localized: "Not aligned yet: the robot has not moved far enough")
+    return L.mapMoveFurther
   }
 
   /// The map for a screen reader.
   static func description(_ map: RobotMapModel, running: Bool) -> String {
-    guard let grid = map.grid else { return "\(robotMap): \(line(map, running: running))" }
+    guard let grid = map.grid else { return "\(L.mapTitle): \(line(map, running: running))" }
     let w = Double(grid.width) * RobotMapGrid.cellMM / 1000
     let h = Double(grid.height) * RobotMapGrid.cellMM / 1000
-    var text = String(
-      format: String(localized: "%@: %.1f by %.1f m mapped, %d wall cells, path of %d points"),
-      robotMap, w, h, grid.walls, map.path.count)
-    if let rooms = map.rooms { text += ", " + String(localized: "\(rooms.labels.count) rooms") }
+    var text = L.mapMapped(
+      title: L.mapTitle, width: String(format: "%.1f", w), height: String(format: "%.1f", h),
+      walls: L.mapWallCells(n: grid.walls), path: L.mapPathPoints(n: map.path.count))
+    if let rooms = map.rooms { text += ", " + L.mapRoomCount(n: rooms.labels.count) }
     if let pose = map.pose, pose.valid {
-      text += String(
-        format: String(localized: ", believed position X %.2f m, Y %.2f m in its own frame"),
-        pose.x / 1000, pose.y / 1000)
+      text += ", " + L.mapBelieved(x: String(format: "%.2f", pose.x / 1000), y: String(format: "%.2f", pose.y / 1000))
     }
     return text + "."
   }
@@ -480,7 +449,7 @@ struct RobotMapComparisonPanes: View {
     let metres = SIMD2(Double(plan.width), Double(plan.height)) * plan.cell
     let truePath = trail.map { SIMD2(Double($0.x), Double($0.y)) }
     HStack(alignment: .top, spacing: 12) {
-      pane(RobotMapText.housePane) { context, size in
+      pane(L.mapPaneTrue) { context, size in
         let scene = sceneTransform(metres, size)
         if let house { RobotMapDrawing.cells(house, cellTransform.concatenating(scene), in: context) }
         RobotMapDrawing.line(truePath, scene, color: palette.trailColor, width: 2, in: context)
@@ -490,7 +459,7 @@ struct RobotMapComparisonPanes: View {
             color: palette.trailColor, size: 6, in: context)
         }
       }
-      pane(RobotMapText.mapPane) { context, size in
+      pane(L.mapPaneBelieved) { context, size in
         context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(palette.color(palette.theme.void)))
         guard let box = RobotMapDrawing.bounds(map) else { return }
         // The scale of the house panes, so that the three compare.
@@ -505,7 +474,7 @@ struct RobotMapComparisonPanes: View {
             .padding()
         }
       }
-      pane(RobotMapText.overlayPane) { context, size in
+      pane(L.mapPaneOver) { context, size in
         let scene = sceneTransform(metres, size)
         if let receded { RobotMapDrawing.cells(receded, cellTransform.concatenating(scene), in: context) }
         guard let fit = map.fit else { return }
@@ -560,20 +529,20 @@ struct RobotMapLegend: View {
   var body: some View {
     let palette = RobotMapPalette(scheme)
     HStack(spacing: 18) {
-      entry(RobotMapText.truePath) {
+      entry(L.mapTruePath) {
         Capsule().fill(palette.trailColor).frame(width: 22, height: 3)
       }
-      entry(RobotMapText.believedPath) {
+      entry(L.mapBelievedPath) {
         Capsule().fill(palette.believedColor).frame(width: 22, height: 1.5)
       }
-      entry(RobotMapText.walls) {
+      entry(L.mapWalls) {
         Rectangle().fill(palette.believedColor).frame(width: 8, height: 8)
       }
-      entry(RobotMapText.freeSpace) {
+      entry(L.mapFreeSpace) {
         Rectangle().fill(palette.believedColor.opacity(0.22)).frame(width: 14, height: 10)
       }
       if rooms {
-        entry(RobotMapText.rooms) {
+        entry(L.mapRooms) {
           HStack(spacing: 1) {
             ForEach(1...3, id: \.self) { room in
               Rectangle().fill(palette.color(RobotRoomTint.colour(room, dark: palette.dark))).frame(width: 6, height: 10)
@@ -606,8 +575,8 @@ struct RobotMapComparison: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .firstTextBaseline) {
-        Text(RobotMapText.comparison).font(.title2.weight(.semibold))
-        Text(RobotMapText.slam).font(.caption2.weight(.bold))
+        Text(L.mapCompareTitle).font(.title2.weight(.semibold))
+        Text(L.mapSlam).font(.caption2.weight(.bold))
           .padding(.horizontal, 5).padding(.vertical, 1)
           .overlay(Capsule().strokeBorder(Color.secondary))
         Spacer()
@@ -620,9 +589,9 @@ struct RobotMapComparison: View {
             map: run.robotMap, plan: plan, scan: scan, trail: run.poseTrail,
             truePose: run.livePose.map { SIMD3($0.x, $0.y, $0.yaw) })
         } else if failed {
-          ContentUnavailableView(RobotMapText.unavailable, systemImage: "house.slash")
+          ContentUnavailableView(L.mapIdealFailed, systemImage: "house.slash")
         } else {
-          ProgressView(RobotMapText.cutting).frame(maxWidth: .infinity, maxHeight: .infinity)
+          ProgressView(L.mapComputing).frame(maxWidth: .infinity, maxHeight: .infinity)
             .task {
               let height = (try? run.geometry.get())?.lidar?.position[2]
               do { scan = try await plan.comparison.load(plan: plan, scannerHeight: height) }
@@ -630,7 +599,7 @@ struct RobotMapComparison: View {
             }
         }
       } else {
-        ContentUnavailableView(RobotMapText.noScene, systemImage: "house.slash")
+        ContentUnavailableView(L.statusNoScene, systemImage: "house.slash")
       }
       HStack {
         RobotMapLegend(rooms: run.robotMap.rooms != nil)
@@ -642,12 +611,12 @@ struct RobotMapComparison: View {
         if let plan, plan.mesh == nil || scan != nil {
           VStack(alignment: .leading, spacing: 3) {
             Text(RobotMapText.orientation(run.robotMap.fit)).monospacedDigit()
-            if scan != nil { Text(RobotMapText.ideal) }
+            if scan != nil { Text(L.mapIdealLegend) }
           }
           .font(.callout).foregroundStyle(.secondary)
         }
         Spacer()
-        Button(RobotMapText.done) { dismiss() }.keyboardShortcut(.defaultAction)
+        Button(L.btnDone) { dismiss() }.keyboardShortcut(.defaultAction)
       }
     }
     .padding(20)

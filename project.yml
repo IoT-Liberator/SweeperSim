@@ -12,6 +12,9 @@ targets:
         # tools/build-macos.sh compiles the icon into the bundle;
         # tools/test-macos.sh compiles Tests.
         excludes: [Assets.xcassets, Tests]
+      # Written from gui/strings by tools/build-macos.sh.
+      - path: .work/strings/Strings.swift
+        group: Generated
     settings:
       base:
         PRODUCT_NAME: SweeperSim

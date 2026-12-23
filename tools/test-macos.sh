@@ -19,6 +19,7 @@ while [ $# -gt 0 ]; do
 done
 out="$PWD/target/checks"
 mkdir -p .work/swift "$out"
+cargo run --release --locked -p sweepersim-strings -- gui/strings "$PWD/.work/strings"
 # Every drawing: all of mechanics/ but the screen.
 drawings=()
 for file in gui/SwiftUI/mechanics/*.swift; do
@@ -29,7 +30,7 @@ swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" \
   gui/SwiftUI/scene/{Scan,LidarDepth,HouseScene,SoftSkin,IdealScan,SceneFollow,BrushModel,BrushPath,BrushFloor,BrushLayer}.swift \
   gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome,RobotTwin}.swift \
   "${drawings[@]}" \
-  gui/SwiftUI/map/{RobotMapLayer,RobotMapView}.swift gui/SwiftUI/app/Strings.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
+  gui/SwiftUI/map/{RobotMapLayer,RobotMapView}.swift .work/strings/Strings.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
   gui/SwiftUI/Tests/*.swift -o .work/session-checks
 if [ "$compile_only" = 1 ]; then exit 0; fi
 set -o pipefail

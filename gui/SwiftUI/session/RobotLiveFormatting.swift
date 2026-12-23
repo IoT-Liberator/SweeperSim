@@ -17,8 +17,8 @@ struct TwinReading: Equatable {
     self.rate = rate
   }
 
-  static let none = TwinReading(Strings.noSignal, .noSignal)
-  static let notModelled = TwinReading(Strings.notModelled, .notModelled)
+  static let none = TwinReading(L.sensorValueNoSignal, .noSignal)
+  static let notModelled = TwinReading(L.sensorValueNotModelled, .notModelled)
 }
 
 struct TelemetryTile: Identifiable {
@@ -26,7 +26,7 @@ struct TelemetryTile: Identifiable {
   let value: String?
   let note: String
   var help: String? = nil
-  var unavailable = Strings.noSignal
+  var unavailable = L.sensorValueNoSignal
   var id: String { title }
   var accessible: String { "\(value ?? unavailable), \(note)" }
 }
@@ -68,8 +68,8 @@ struct RobotReadings {
   private var lidar: TwinReading {
     switch scanner {
     case .turning(let rpm):
-      return TwinReading(String(format: "%.1f Hz · ", rpm / 60) + String(localized: "active"))
-    case .stopped: return TwinReading(String(localized: "stopped"))
+      return TwinReading(L.telemetryLidarActive(hz: String(format: "%.1f", rpm / 60)))
+    case .stopped: return TwinReading(L.sensorValueStopped)
     case nil: return sample == nil && bench == nil ? .none : .notModelled
     }
   }
@@ -86,13 +86,13 @@ struct RobotReadings {
     case .cliff(let i):
       guard i < 4, let io = state.sensors else { return .notModelled }
       let drop = io.cliff >> i & 1 != 0
-      return TwinReading(drop ? String(localized: "drop") : String(localized: "floor"), drop ? .alert : .normal)
+      return TwinReading(drop ? L.sensorValueDrop : L.sensorValueFloor, drop ? .alert : .normal)
     case .bumper:
       guard let io = state.sensors else { return .notModelled }
-      let open = String(localized: "open"), closed = String(localized: "closed")
+      let open = L.sensorValueOpen, closed = L.sensorValueClosed
       let left = io.bumper & 1 == 0 ? open : closed
       let right = io.bumper & 2 == 0 ? open : closed
-      return TwinReading("L \(left) R \(right)", io.bumper != 0 ? .alert : .normal)
+      return TwinReading(L.sensorValueSwitches(left: left, right: right), io.bumper != 0 ? .alert : .normal)
     case .wheel(let i):
       guard let m = state.motion else { return .notModelled }
       let direction: UInt32 = m.wheels[i] > 0 ? 1 : m.wheels[i] < 0 ? 2 : 0
@@ -103,7 +103,7 @@ struct RobotReadings {
       let a = String(format: "%.4f %.4f %.4f", m.imuA[0], m.imuA[1], m.imuA[2])
       return TwinReading(
         String(format: "ω z %.2f\na z %.1f", m.imuG[2], m.imuA[2]),
-        detail: String(localized: "Gyro X Y Z \(g) rad/s, acceleration X Y Z \(a) m/s², \(state.edges) DRDY edges"))
+        detail: L.sensorValueGyro(gyro: g, accel: a) + ", " + L.sensorValueEdges(n: Int(clamping: state.edges)))
     }
   }
 
@@ -120,24 +120,23 @@ struct RobotReadings {
       let labels = sig.masks.map { String($0, radix: 16, uppercase: true) }
       let text = "L \(labels[0]) · T \(labels[1]) · R \(labels[2])"
       let sectors = [
-        String(localized: "inner left"), String(localized: "inner right"),
-        String(localized: "outer left"), String(localized: "outer right"),
+        L.sensorValueInnerLeft, L.sensorValueInnerRight,
+        L.sensorValueOuterLeft, L.sensorValueOuterRight,
       ]
       let beams = sig.sectors.map { visible in
         let names = sectors.indices.compactMap { i in visible[i] != 0 ? sectors[i] : nil }
-        return names.isEmpty ? String(localized: "dark") : names.joined(separator: ", ")
+        return names.isEmpty ? L.sensorValueDark : names.joined(separator: ", ")
       }
       func state(_ code: UInt32) -> String {
         switch code {
-        case 1: return String(localized: "no")
-        case 2: return String(localized: "yes")
-        default: return String(localized: "unknown")
+        case 1: return L.sensorValueNo
+        case 2: return L.sensorValueYes
+        default: return L.sensorValueUnknown
         }
       }
-      let ir = String(localized:
-        "Visible IR sectors (hex masks). Left \(beams[0]). Top \(beams[1]). Right \(beams[2]).")
-      let source = String(localized: "Pad contact: \(state(sig.seated)). Pilot: \(state(sig.pilot)).")
-      let battery = String(localized: "Rated voltage: \(state(sig.rated)). Battery charging: \(state(sig.charging)).")
+      let ir = L.sensorValueVisibleIr(left: beams[0], top: beams[1], right: beams[2])
+      let source = L.sensorValuePadContact(state: state(sig.seated)) + " " + L.sensorValuePilot(state: state(sig.pilot))
+      let battery = L.sensorValueRatedVoltage(state: state(sig.rated)) + " " + L.sensorValueCharging(state: state(sig.charging))
       return TwinReading(text, detail: [ir, source, battery].joined(separator: " "))
     case .cliff(let i):
       guard i < 4 else { return .notModelled }
@@ -146,23 +145,23 @@ struct RobotReadings {
       guard reading != 0 else { return .notModelled }
       guard reading != 1 else { return .none }
       let drop = reading == 3
-      let state = drop ? String(localized: "drop") : String(localized: "floor")
-      let level = sig.cliffADC != 0 ? "ADC \(code)" : "bit \(drop ? 1 : 0)"
+      let state = drop ? L.sensorValueDrop : L.sensorValueFloor
+      let level = sig.cliffADC != 0 ? L.sensorValueAdc(code: "\(code)") : L.sensorValueBit(bit: drop ? "1" : "0")
       return TwinReading("\(state) · \(level)", drop ? .alert : .normal)
     case .wall:
       guard sig.wall != 0 else { return .notModelled }
       guard sig.wall == 2 else { return .none }
-      let selection = sig.wallSelected != 0 ? String(localized: "selected") : String(localized: "not selected")
-      let code = "ADC \(row.wall)"
-      return TwinReading(code, detail: String(localized: "\(code) in the wall phase. PA0 is \(selection)."))
+      let code = "\(row.wall)"
+      let detail = sig.wallSelected != 0 ? L.sensorValuePa0Selected(code: code) : L.sensorValuePa0NotSelected(code: code)
+      return TwinReading(L.sensorValueAdc(code: code), detail: detail)
     case .bumper:
-      let open = String(localized: "open"), closed = String(localized: "closed")
+      let open = L.sensorValueOpen, closed = L.sensorValueClosed
       let left = sig.bumperL == 0 ? open : closed
       let right = sig.bumperR == 0 ? open : closed
       let travel = String(format: "%.2f mm", row.travelMM)
       return TwinReading(
-        "L \(left) R \(right)\n\(travel)", sig.bumperL != 0 || sig.bumperR != 0 ? .alert : .normal,
-        detail: String(localized: "Left \(left), right \(right), shell travel \(travel)"))
+        "\(L.sensorValueSwitches(left: left, right: right))\n\(travel)", sig.bumperL != 0 || sig.bumperR != 0 ? .alert : .normal,
+        detail: L.sensorValueShell(left: left, right: right, travel: travel))
     case .wheel(let i):
       return i == 0 ? wheel(sig.wheelL, row.rimL, row.dutyL, row.pulsesL)
         : wheel(sig.wheelR, row.rimR, row.dutyR, row.pulsesR)
@@ -172,14 +171,14 @@ struct RobotReadings {
   }
 
   private func wheel(_ direction: UInt32, _ rim: Double, _ duty: Double, _ pulses: UInt64) -> TwinReading {
-    let motion = direction == 1 ? String(localized: "forward") :
-      direction == 2 ? String(localized: "reverse") : String(localized: "stopped")
+    let motion = direction == 1 ? L.sensorValueForward :
+      direction == 2 ? L.sensorValueReverse : L.sensorValueStopped
     let speed = String(format: abs(rim) < 0.1 ? "%+.1f mm/s" : "%+.0f mm/s", rim * 1000)
     let command = String(format: "%.1f%%", duty * 100)
-    let count = String(localized: "\(String(pulses)) pulses")
+    let count = L.sensorValuePulses(n: String(pulses))
     return TwinReading(
       "\(speed) \(command)\n\(count)",
-      detail: String(localized: "Rim speed \(speed) (\(motion)), \(count), commanded duty \(command)"))
+      detail: L.sensorValueRim(speed: speed, motion: motion, count: count, duty: command))
   }
 
   private static func imuReading(_ sample: SignalInfo?) -> TwinReading {
@@ -199,44 +198,44 @@ struct RobotReadings {
     }
     let g = String(format: "%.4f %.4f %.4f", s.gyroX, s.gyroY, s.gyroZ)
     let a = String(format: "%.4f %.4f %.4f", s.accelX, s.accelY, s.accelZ)
-    let detail = String(localized: "Gyro X Y Z \(g) rad/s, acceleration X Y Z \(a) m/s², \(rate)")
+    let detail = L.sensorValueGyro(gyro: g, accel: a) + ", " + rate
     let angular = compact("ω", gyro), linear = compact("a", accel)
     return TwinReading("\(angular)\n\(linear)", detail: detail, rate: rate)
   }
 
   private var benchTiles: [TelemetryTile] {
     let m = bench?.motion
-    let yaw = pose.map { String(format: "Yaw %.1f°", $0.yaw * 180 / .pi) } ?? "X · Y · Yaw"
+    let yaw = pose.map { L.telemetryYaw(deg: String(format: "%.1f", $0.yaw * 180 / .pi)) } ?? L.telemetryPoseNote
     return [
       TelemetryTile(
-        title: String(localized: "Position"),
+        title: L.telemetryPosition,
         value: pose.map { String(format: "%.2f · %.2f m", $0.x, $0.y) }, note: yaw),
       TelemetryTile(
-        title: String(localized: "Velocity"),
+        title: L.telemetryVelocity,
         value: m.map { String(format: "%.0f · %.3f", ($0.wheels[0] + $0.wheels[1]) * 500, $0.imuG[2]) },
         note: "mm/s · rad/s"),
       TelemetryTile(
-        title: String(localized: "Motors PWM"),
+        title: L.telemetryWheelPwm,
         value: m.map { String(format: "%.1f / %.1f", $0.duty[0] * 100, $0.duty[1] * 100) },
-        note: String(localized: "left / right, %")),
+        note: L.telemetryLeftRight),
       TelemetryTile(
-        title: String(localized: "Encoders"), value: m.map { "\($0.pulses[0]) / \($0.pulses[1])" },
-        note: String(localized: "pulses · left / right")),
+        title: L.telemetryEncoders, value: m.map { "\($0.pulses[0]) / \($0.pulses[1])" },
+        note: L.telemetryPulses),
       TelemetryTile(
-        title: String(localized: "IMU · SPI2"), value: m.map { String(format: "%.4f", $0.imuG[2]) },
+        title: L.telemetryImu(bus: "SPI2"), value: m.map { String(format: "%.4f", $0.imuG[2]) },
         note: "Z rad/s · DRDY \(bench?.edges ?? 0)"),
       TelemetryTile(
-        title: String(localized: "Lidar"),
-        value: scanner == nil ? nil : String(localized: "\(rays) rays"),
-        note: scanner == nil ? String(localized: "no house") : lidar.text,
-        unavailable: Strings.notModelled),
+        title: L.telemetryLidar,
+        value: scanner == nil ? nil : L.telemetryRays(n: Int(clamping: rays)),
+        note: scanner == nil ? L.telemetryNoScene : lidar.text,
+        unavailable: L.sensorValueNotModelled),
     ]
   }
 
   var tiles: [TelemetryTile] {
     if bench != nil { return benchTiles }
     let position = pose.map { String(format: "%.2f · %.2f m", $0.x, $0.y) }
-    let yaw = pose.map { String(format: "Yaw %.1f°", $0.yaw * 180 / .pi) } ?? "X · Y · Yaw"
+    let yaw = pose.map { L.telemetryYaw(deg: String(format: "%.1f", $0.yaw * 180 / .pi)) } ?? L.telemetryPoseNote
     let velocity = sample.map { String(format: "%.0f · %.3f", $0.forward * 1000, $0.yawRate) }
     let duty = sample.map { String(format: "%.1f / %.1f", $0.dutyL * 100, $0.dutyR * 100) }
     let pulses = sample.map { s in
@@ -247,19 +246,19 @@ struct RobotReadings {
     let z = signals.flatMap { $0.imu != 0 ? String(format: "%.4f", $0.gyroZ) : nil }
     let imuNote = imu.rate.map { signals?.sil == 1 ? "Z rad/s · \($0)" : "Z rad/s · DRDY \($0)" }
       ?? "Z rad/s · DRDY"
-    let trace = drdy > 0 ? "\n" + String(localized: "DRDY edges: \(drdy)") : ""
-    let lidarValue = (rays > 0 || scanner != nil) ? String(localized: "\(rays) rays") : nil
+    let trace = drdy > 0 ? "\n" + L.sensorValueEdges(n: drdy) : ""
+    let lidarValue = (rays > 0 || scanner != nil) ? L.telemetryRays(n: Int(clamping: rays)) : nil
     return [
-      TelemetryTile(title: String(localized: "Position"), value: position, note: yaw),
+      TelemetryTile(title: L.telemetryPosition, value: position, note: yaw),
       TelemetryTile(
-        title: String(localized: "Velocity"), value: velocity, note: "mm/s · rad/s",
-        help: String(localized: "Physics truth. Forward speed of the body in mm/s and yaw rate in rad/s.")),
-      TelemetryTile(title: String(localized: "Motors PWM"), value: duty, note: String(localized: "left / right, %")),
-      TelemetryTile(title: String(localized: "Encoders"), value: pulses, note: String(localized: "pulses · left / right")),
-      TelemetryTile(title: String(localized: "IMU · SPI2"), value: z, note: imuNote, help: imu.detail + trace),
-      TelemetryTile(title: String(localized: "Lidar · R16"), value: lidarValue,
-        note: scanner == nil ? String(localized: "Hz · state") : lidar.text,
-        unavailable: lidar.state == .notModelled ? Strings.notModelled : Strings.noSignal),
+        title: L.telemetryVelocity, value: velocity, note: "mm/s · rad/s",
+        help: L.telemetryPhysicsTruth),
+      TelemetryTile(title: L.telemetryWheelPwm, value: duty, note: L.telemetryLeftRight),
+      TelemetryTile(title: L.telemetryEncoders, value: pulses, note: L.telemetryPulses),
+      TelemetryTile(title: L.telemetryImu(bus: "SPI2"), value: z, note: imuNote, help: imu.detail + trace),
+      TelemetryTile(title: L.telemetryLidar, value: lidarValue,
+        note: scanner == nil ? L.telemetryHzState : lidar.text,
+        unavailable: lidar.state == .notModelled ? L.sensorValueNotModelled : L.sensorValueNoSignal),
     ]
   }
 }

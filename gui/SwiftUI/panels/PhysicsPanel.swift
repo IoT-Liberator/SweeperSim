@@ -1,46 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 import SwiftUI
 
-private enum L {
-  static let none = String(localized: "No physics samples yet")
-  static let missing = String(localized: "No physics samples in this window")
-  static let legend = String(
-    localized: "Body +X forward, +Y left, +Z up · +g at rest · Spring + compressed · Bumper + inward")
-  static let detail = String(
-    localized: "Axle specific force includes gravity. Positive yaw rate is counterclockwise about body +Z. Positive wheel speed is forward. Spring compression includes preload. Each step holds for 2.5 ms. The dashed line marks zero. Hover over a name for the range. Left and right share a scale.")
-  static let atCursor = String(localized: "At cursor")
-  static let yes = String(localized: "yes")
-  static let no = String(localized: "no")
-  static let keys = String(
-    localized: "Use the left and right arrows to move by one physics step. Return pins the cursor. Escape leaves the timeline.")
-  static func dropped(_ n: UInt64) -> String { String(localized: "\(n) samples dropped") }
-  static func earliest(_ tick: UInt64) -> String {
-    let ms = String(format: "%.3f", Double(tick) / Double(ticksPerMS))
-    return String(localized: "Physics history starts at \(ms) ms")
-  }
-}
-
 private extension PhysicsLane {
   var title: String {
     switch self {
-    case .roll: String(localized: "Roll °")
-    case .pitch: String(localized: "Pitch °")
-    case .accelX: String(localized: "Accel X m/s²")
-    case .accelY: String(localized: "Accel Y m/s²")
-    case .accelZ: String(localized: "Accel Z m/s²")
-    case .yawRate: String(localized: "Yaw °/s")
-    case .springL: String(localized: "Spring L mm")
-    case .springR: String(localized: "Spring R mm")
-    case .wheelL: String(localized: "Wheel L rpm")
-    case .wheelR: String(localized: "Wheel R rpm")
-    case .rimL: String(localized: "Rim L m/s")
-    case .rimR: String(localized: "Rim R m/s")
-    case .loadL: String(localized: "Load L N")
-    case .loadR: String(localized: "Load R N")
-    case .slipL: String(localized: "Slip L")
-    case .slipR: String(localized: "Slip R")
-    case .castor: String(localized: "Castor °")
-    case .bumper: String(localized: "Bumper mm")
+    case .roll: L.physicsLaneRoll
+    case .pitch: L.physicsLanePitch
+    case .accelX: L.physicsLaneAcceleration(axis: "X")
+    case .accelY: L.physicsLaneAcceleration(axis: "Y")
+    case .accelZ: L.physicsLaneAcceleration(axis: "Z")
+    case .yawRate: L.physicsLaneYawRate
+    case .springL: L.physicsLaneSpring(side: "L")
+    case .springR: L.physicsLaneSpring(side: "R")
+    case .wheelL: L.physicsLaneWheelRpm(side: "L")
+    case .wheelR: L.physicsLaneWheelRpm(side: "R")
+    case .rimL: L.physicsLaneRim(side: "L")
+    case .rimR: L.physicsLaneRim(side: "R")
+    case .loadL: L.physicsLaneLoad(side: "L")
+    case .loadR: L.physicsLaneLoad(side: "R")
+    case .slipL: L.physicsLaneSlip(side: "L")
+    case .slipR: L.physicsLaneSlip(side: "R")
+    case .castor: L.physicsLaneCastor
+    case .bumper: L.physicsLaneBumper
     }
   }
 
@@ -56,7 +37,7 @@ private extension PhysicsLane {
 
   func readout(_ sample: PhysicsV1) -> String {
     let v = value(sample)
-    if digital { return v == 0 ? L.no : L.yes }
+    if digital { return v == 0 ? L.physicsNo : L.physicsYes }
     let text = String(format: "%.3f", v)
     return text.count <= 8 ? text : String(format: "%.4g", v)
   }
@@ -85,7 +66,7 @@ struct PhysicsPanel: View {
           if samples.isEmpty {
             VStack(spacing: 4) {
               if history.dropped > 0 { dropped }
-              Text(window.end < oldest.ticks ? L.earliest(oldest.ticks) : L.missing)
+              Text(window.end < oldest.ticks ? L.physicsHistoryFrom(time: String(format: "%.3f", Double(oldest.ticks) / Double(ticksPerMS))) : L.physicsEmptyWindow)
             }
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -105,21 +86,21 @@ struct PhysicsPanel: View {
         }
         .onKeyPress(.return) { cursor = window.end; return .handled }
         .onKeyPress(.escape) { focused = false; return .handled }
-        .accessibilityHint(Text(L.keys))
+        .accessibilityHint(Text(L.physicsKeys))
       } else {
-        Text(L.none).foregroundStyle(.secondary)
+        Text(L.physicsEmpty).foregroundStyle(.secondary)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(Theme.wellBackground)
       }
       Divider()
       AnalyzerPlayback(
         cursor: $cursor, span: span, last: last,
-        empty: latest == nil && transfer == nil ? Strings.noSignal : nil, physics: true)
+        empty: latest == nil && transfer == nil ? L.sensorValueNoSignal : nil, physics: true)
     }
   }
 
   private var dropped: some View {
-    Label(L.dropped(history.dropped), systemImage: "exclamationmark.triangle")
+    Label(L.physicsSamplesLost(n: Int(clamping: history.dropped)), systemImage: "exclamationmark.triangle")
       .foregroundStyle(Theme.danger)
   }
 
@@ -130,16 +111,16 @@ struct PhysicsPanel: View {
     return ScrollView(.vertical) {
       VStack(alignment: .leading, spacing: 0) {
         HStack {
-          Text(L.legend).foregroundStyle(.secondary)
+          Text(L.physicsLegend).foregroundStyle(.secondary)
           if history.dropped > 0 {
             dropped
           }
         }
         .font(.caption).padding(.leading, 6).padding(.vertical, 3)
-        .help(L.detail).accessibilityHint(Text(L.detail))
+        .help(L.physicsHelp).accessibilityHint(Text(L.physicsHelp))
         HStack(alignment: .top, spacing: 0) {
           VStack(spacing: 0) {
-            Text(L.atCursor).font(.caption).foregroundStyle(.secondary)
+            Text(L.physicsAtCursor).font(.caption).foregroundStyle(.secondary)
               .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 6).frame(height: 18)
             ForEach(PhysicsLane.allCases, id: \.self) { lane in
               row(lane, current: current, scale: scales[lane.scaleGroup] ?? 1)
@@ -159,7 +140,7 @@ struct PhysicsPanel: View {
   }
 
   private func row(_ lane: PhysicsLane, current: PhysicsV1?, scale: Double) -> some View {
-    let reading = current.map(lane.readout) ?? Strings.noSignal
+    let reading = current.map(lane.readout) ?? L.sensorValueNoSignal
     let range = lane.digital ? "" : " · ±" + String(format: "%.4g", scale)
     return HStack(spacing: 3) {
       RoundedRectangle(cornerRadius: 1).fill(lane.tint).frame(width: 3, height: 10)
@@ -218,6 +199,6 @@ struct PhysicsPanel: View {
     }
     .clipped()
     .accessibilityHidden(true)
-    .help(L.detail + " " + L.keys)
+    .help(L.physicsHelp + " " + L.physicsKeys)
   }
 }

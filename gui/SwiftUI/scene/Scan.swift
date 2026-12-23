@@ -82,7 +82,7 @@ struct FloorPlan: Sendable {
   ) throws -> Self {
     let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
     guard file.width > 0, file.height > 0, file.width * file.height == file.grid.utf8.count, file.cell > 0
-    else { throw Invalid(errorDescription: "\(url.lastPathComponent): the grid does not match its size.") }
+    else { throw Invalid(errorDescription: L.errorGridSize(file: url.lastPathComponent)) }
     let pose = { (p: [Double]?) in p.flatMap { $0.count == 3 && $0.allSatisfy(\.isFinite) ? $0 : nil } }
     let middle = [Double(file.width) * file.cell / 2, Double(file.height) * file.cell / 2, 0]
     let drop = file.drop.flatMap { e in
@@ -99,14 +99,14 @@ struct FloorPlan: Sendable {
       do {
         let decoded = try JSONDecoder().decode(MeshView.self, from: Data(contentsOf: display))
         if decoded.grid != file.grid {
-          problem = "\(display.lastPathComponent) was made for another grid; the grid is drawn instead."
+          problem = L.errorViewGrid(file: display.lastPathComponent)
         } else if !decoded.groups.values.allSatisfy({ $0.count % 9 == 0 }) {
-          problem = "\(display.lastPathComponent) has an incomplete triangle; the grid is drawn instead."
+          problem = L.errorViewTriangle(file: display.lastPathComponent)
         } else {
           view = decoded
         }
       } catch {
-        problem = "\(display.lastPathComponent) cannot be read (\(error.localizedDescription)); the grid is drawn instead."
+        problem = L.errorViewUnreadable(file: display.lastPathComponent, detail: error.localizedDescription)
       }
     }
     return Self(
@@ -225,9 +225,9 @@ struct FloorPlan: Sendable {
   /// Open Scene…: a file panel for a scene JSON.
   func chooseFile() {
     let panel = NSOpenPanel()
-    panel.title = String(localized: "Open Scene")
-    panel.message = String(localized: "Choose a scene file (JSON). A mesh it names is loaded with it.")
-    panel.prompt = String(localized: "Open")
+    panel.title = L.openPanelTitle
+    panel.message = L.openPanelMessage
+    panel.prompt = L.openPanelOpen
     panel.allowedContentTypes = [.json]
     panel.canChooseDirectories = false
     panel.allowsMultipleSelection = false

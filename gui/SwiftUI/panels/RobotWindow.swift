@@ -40,7 +40,7 @@ struct RobotWindow: View {
       StatusBar(run: run, scene: ui.plan?.name)
     }
     .navigationTitle(run.robot.title)
-    .navigationSubtitle(Strings.sceneStatus(ui.plan?.name, run.phase))
+    .navigationSubtitle(sceneStatus(ui.plan?.name, run.phase))
     .toolbar(removing: .title)
     .toolbar { RobotToolbar(ui: ui, run: run) }
     .onChange(of: run.hasBoard) {
@@ -57,10 +57,10 @@ struct RobotWindow: View {
     // The engine's reason when it refuses or ends a run (a start inside an
     // obstacle of the scene's mesh, a scene file it cannot read).
     .alert(
-      L.runFailed,
+      L.errorRunFailed,
       isPresented: Binding(get: { run.failure != nil }, set: { if !$0 { run.failure = nil } })
     ) {
-      Button(L.ok) { run.failure = nil }
+      Button(L.btnOk) { run.failure = nil }
     } message: {
       Text(run.failure ?? "")
     }
@@ -82,29 +82,11 @@ struct RobotWindow: View {
   }
 }
 
-private enum L {
-  static let robot = String(localized: "Robot")
-  static let runFailed = String(localized: "The simulation stopped")
-  static let ok = String(localized: "OK")
-}
-
 // MARK: - Toolbar
 
 struct RobotToolbar: ToolbarContent {
   @ObservedObject var ui: RobotUI
   @ObservedObject var run: LinuxRun
-
-  private enum T {
-    static let pauseTip = String(localized: "Pause or resume the simulation (Space)")
-    static let runTip = String(localized: "Run the simulation (Space)")
-    static let stopTip = String(localized: "Stop the simulation (⌘.)")
-    static let stepTip = String(localized: "Step 1 instruction (⌘→)")
-    static let resetTip = String(localized: "Reset (⌘R)")
-    static let benchStepTip = String(localized: "Step the MCU (⌘→); hold to choose the step size")
-    static let speedTip = String(localized: "Speed")
-    static let inspectorTip = String(localized: "Show or hide the inspector (⌥⌘0)")
-    static let inspector = String(localized: "Inspector")
-  }
 
   var body: some ToolbarContent {
     ToolbarItem(placement: .navigation) {
@@ -114,13 +96,13 @@ struct RobotToolbar: ToolbarContent {
       } label: {
         VStack(alignment: .leading, spacing: 0) {
           Text(run.robot.title).font(.headline)
-          Text(Strings.sceneStatus(ui.plan?.name, run.phase)).font(.caption).foregroundStyle(.secondary)
+          Text(sceneStatus(ui.plan?.name, run.phase)).font(.caption).foregroundStyle(.secondary)
         }
       }
       .buttonStyle(.borderless)
-      .help(Strings.sessionSettings)
-      .accessibilityLabel(Text("\(L.robot) · \(run.robot.title)"))
-      .accessibilityHint(Text(Strings.sessionSettings))
+      .help(L.settingsTitle)
+      .accessibilityLabel(Text("\(L.robotTitle) · \(run.robot.title)"))
+      .accessibilityHint(Text(L.settingsTitle))
     }
     .sharedBackgroundVisibility(.hidden)
 
@@ -128,35 +110,35 @@ struct RobotToolbar: ToolbarContent {
       Button(action: ui.togglePause) {
         Label(ui.pauseTitle, systemImage: ui.pauseSymbol)
       }
-      .help(run.running ? "\(ui.pauseTitle) · \(T.pauseTip)" : T.runTip)
+      .help(L.cmdRunPauseTip(shortcut: L.shortcutSpace))
       Button(action: ui.stop) {
-        Label(Strings.stop, systemImage: "stop.fill")
+        Label(L.cmdStop, systemImage: "stop.fill")
       }
-      .disabled(!run.running).help(T.stopTip)
+      .disabled(!run.running).help(L.cmdTip(action: L.cmdStop, shortcut: "⌘."))
       if run.isBench {
         Menu {
           BenchStepMenuItems(ui: ui)
         } label: {
-          Label(Strings.step1Instruction, systemImage: "forward.frame.fill")
+          Label(L.cmdStepOne, systemImage: "forward.frame.fill")
         } primaryAction: {
           ui.stepBench()
         }
-        .disabled(!ui.canStepBench).help(T.benchStepTip)
+        .disabled(!ui.canStepBench).help(L.benchStepTip(shortcut: "⌘→"))
         Button(action: run.resetBench) {
-          Label(Strings.reset, systemImage: "arrow.counterclockwise")
+          Label(L.cmdReset, systemImage: "arrow.counterclockwise")
         }
-        .disabled(!ui.canResetBench).help(T.resetTip)
+        .disabled(!ui.canResetBench).help(L.cmdTip(action: L.cmdReset, shortcut: "⌘R"))
       } else {
         Button {
         } label: {
-          Label(Strings.step1Instruction, systemImage: "forward.frame.fill")
+          Label(L.cmdStepOne, systemImage: "forward.frame.fill")
         }
-        .disabled(true).help("\(T.stepTip)\n\(RobotUI.stepUnavailable)")
+        .disabled(true).help("\(L.cmdTip(action: L.cmdStepOne, shortcut: "⌘→"))\n\(L.runNoStep)")
         Button {
         } label: {
-          Label(Strings.reset, systemImage: "arrow.counterclockwise")
+          Label(L.cmdReset, systemImage: "arrow.counterclockwise")
         }
-        .disabled(true).help("\(T.resetTip)\n\(RobotUI.resetUnavailable)")
+        .disabled(true).help("\(L.cmdTip(action: L.cmdReset, shortcut: "⌘R"))\n\(L.runNoReset)")
       }
       Menu {
         SpeedMenuItems(run: run)
@@ -164,8 +146,8 @@ struct RobotToolbar: ToolbarContent {
         Text(run.isBench ? speedTitle(run.benchSpeed) : "1×")
       }
       .menuIndicator(.visible)
-      .help(run.isBench ? T.speedTip : "\(T.speedTip)\n\(RobotUI.speedUnavailable)")
-      .accessibilityLabel(Text(Strings.speed))
+      .help(run.isBench ? L.cmdSpeed : "\(L.cmdSpeed)\n\(L.runFixedSpeed)")
+      .accessibilityLabel(Text(L.cmdSpeed))
     }
     .sharedBackgroundVisibility(.hidden)
 
@@ -177,8 +159,8 @@ struct RobotToolbar: ToolbarContent {
       }
       .pickerStyle(.segmented).labelsHidden()
       .frame(width: 316)
-      .help(String(localized: "Simulation (⌘1), MCU Focus (⌘2), Mechanics (⌘3)"))
-      .accessibilityLabel(Text("Screen"))
+      .help(screenTip)
+      .accessibilityLabel(Text(L.screenPicker))
     }
 
     ToolbarItemGroup(placement: .primaryAction) {
@@ -186,15 +168,25 @@ struct RobotToolbar: ToolbarContent {
       Button {
         ui.inspectorShown.toggle()
       } label: {
-        Label(T.inspector, systemImage: "sidebar.trailing")
+        Label(L.inspectorShort, systemImage: "sidebar.trailing")
       }
-      .disabled(ui.screen != .simulation).help(T.inspectorTip)
+      .disabled(ui.screen != .simulation).help(L.cmdTip(action: L.inspectorToggle, shortcut: "⌥⌘0"))
     }
     .sharedBackgroundVisibility(.hidden)
   }
 }
 
 private func speedTitle(_ speed: Double) -> String { String(format: "%g×", speed) }
+
+private var screenTip: String {
+  zip(RobotScreen.allCases, 1...).map { L.cmdTip(action: $0.title, shortcut: "⌘\($1)") }.joined(separator: ", ")
+}
+
+/// The scene and the run's phase in lower case; the phase alone without a scene.
+private func sceneStatus(_ scene: String?, _ phase: String) -> String {
+  guard let scene, !scene.isEmpty else { return phase }
+  return L.statusScene(scene: scene, phase: phase.lowercased())
+}
 
 /// Speed choices. A robot run goes in real time only, so the rest are listed
 /// but unavailable, with the reason as a disabled line. The bench takes any.
@@ -203,7 +195,7 @@ struct SpeedMenuItems: View {
 
   var body: some View {
     if run.isBench {
-      Picker(Strings.speed, selection: $run.benchSpeed) {
+      Picker(L.cmdSpeed, selection: $run.benchSpeed) {
         ForEach(RobotUI.benchSpeeds, id: \.self) { Text(speedTitle($0)).tag($0) }
       }
       .pickerStyle(.inline).labelsHidden()
@@ -211,9 +203,9 @@ struct SpeedMenuItems: View {
       Toggle("1×", isOn: .constant(true))
       Toggle("0.5×", isOn: .constant(false)).disabled(true)
       Toggle("2×", isOn: .constant(false)).disabled(true)
-      Toggle(String(localized: "Maximum"), isOn: .constant(false)).disabled(true)
+      Toggle(L.cmdSpeedMax, isOn: .constant(false)).disabled(true)
       Divider()
-      Text(RobotUI.speedUnavailable)
+      Text(L.runFixedSpeed)
     }
   }
 }
@@ -222,7 +214,7 @@ struct BenchStepMenuItems: View {
   @ObservedObject var ui: RobotUI
 
   var body: some View {
-    Picker(String(localized: "Step size"), selection: $ui.benchStepTicks) {
+    Picker(L.benchStepSize, selection: $ui.benchStepTicks) {
       ForEach(RobotUI.benchSteps, id: \.ticks) { Text($0.title).tag($0.ticks) }
     }
     .pickerStyle(.inline)
@@ -262,9 +254,9 @@ struct SyncChip: View {
     if run.isBench {
       // The MCU alone: nothing to be in step with.
       HStack(spacing: 8) {
-        element(Strings.mcu, run.running ? .ok : .idle)
-        element(Strings.linux, nil)
-        Text(Strings.notSimulated).foregroundStyle(.secondary)
+        element(L.termMcu, run.running ? .ok : .idle)
+        element(L.termLinuxCpu, nil)
+        Text(L.statusNotSimulated).foregroundStyle(.secondary)
         if run.running, let speed = run.effectiveSpeed {
           Text(String(format: "%.2f×", speed)).monospacedDigit().bold()
         }
@@ -272,7 +264,7 @@ struct SyncChip: View {
       .font(.caption).lineLimit(1).fixedSize()
       .padding(.horizontal, 6)
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(Text(String(localized: "STM32 bench. Linux is not simulated.")))
+      .accessibilityLabel(Text(L.mcuNotSimulatedCpu))
     } else {
       robotRun
     }
@@ -280,15 +272,15 @@ struct SyncChip: View {
 
   private var robotRun: some View {
     HStack(spacing: 8) {
-      element(Strings.rapier, nil)
-      element(Strings.mcu, verdict)
-      element(run.hasLinux ? Strings.linux : "AP", verdict)
-      if verdict == .lagging { Text(String(localized: "Out of sync")).foregroundStyle(Theme.danger) }
+      element(L.statusSyncRapier, nil)
+      element(L.termMcu, verdict)
+      element(L.termLinuxCpu, verdict)
+      if verdict == .lagging { Text(L.statusSyncLagging).foregroundStyle(Theme.danger) }
       if run.running {
         if let speed = run.effectiveSpeed {
           Text(String(format: "%.2f×", speed)).monospacedDigit().bold()
         } else {
-          Text(Strings.noSignal).foregroundStyle(.secondary)
+          Text(L.sensorValueNoSignal).foregroundStyle(.secondary)
         }
         if let gap = run.syncGapMs {
           Text(String(format: "Δ %.3f ms", gap)).monospacedDigit().foregroundStyle(.secondary)
@@ -300,10 +292,10 @@ struct SyncChip: View {
     .accessibilityElement(children: .combine)
     .accessibilityLabel(Text(accessibilitySummary))
     .accessibilityAddTraits(.updatesFrequently)
-    .help(String(localized: "Synchronisation of the simulated parts. The engine reports one offset for the MCU and Linux; Rapier has no signal yet."))
+    .help(L.statusSyncHelp)
     .onChange(of: verdict) { _, now in
       if now == .lagging {
-        AccessibilityNotification.Announcement(String(localized: "Simulation out of sync")).post()
+        AccessibilityNotification.Announcement(L.statusSyncSimulationOutOfSync).post()
       }
     }
   }
@@ -311,12 +303,12 @@ struct SyncChip: View {
   private var accessibilitySummary: String {
     let state: String
     switch verdict {
-    case .idle: state = String(localized: "not running")
-    case .unknown: state = Strings.noSignal
-    case .ok: state = String(localized: "in sync")
-    case .lagging: state = String(localized: "out of sync")
+    case .idle: state = L.statusSyncNotRunning
+    case .unknown: state = L.sensorValueNoSignal
+    case .ok: state = L.statusSyncInSync
+    case .lagging: state = L.statusSyncOutOfSync
     }
-    return String(localized: "Synchronisation: MCU and Linux \(state), Rapier \(Strings.noSignal)")
+    return L.statusSyncSummary(state: state)
   }
 }
 
@@ -342,14 +334,14 @@ struct StatusBar: View {
       }
       Divider().frame(height: 12)
       HStack(spacing: 4) {
-        Text(String(localized: "Local MCU"))
-        Text("· tick")
+        Text(L.statusLocalMcu)
+        Text("· " + L.statusTick)
         if let ticks = run.bench?.ticks { Text(String(ticks)).monospacedDigit() } else { NoSignal() }
       }
       Spacer()
-      Text(String(localized: "Modelled time · 72 MHz"))
+      Text(L.statusModelledTime(clock: "72"))
       Divider().frame(height: 12)
-      Text(scene.map { String(localized: "Scene \($0)") } ?? String(localized: "No scene"))
+      Text(scene.map { L.statusSceneName(scene: $0) } ?? L.statusNoScene)
     }
     .font(.callout).foregroundStyle(.secondary)
     .padding(.horizontal, 12).frame(height: 26)

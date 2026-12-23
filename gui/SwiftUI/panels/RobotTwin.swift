@@ -6,31 +6,19 @@ import SwiftUI
 /// guide line and current value. Missing models and silent channels have
 /// separate muted readings.
 
-private enum L {
-  static let title = String(localized: "Robot · live")
-  static let source = String(localized: "Sensors and geometry from SDF")
-  static let front = String(localized: "FRONT")
-  static let top = String(localized: "top")
-  static let underneath = String(localized: "underneath")
-  static let description = String(
-    localized: "The robot seen from above, with its sensors and their current state")
-  static let contact = String(localized: "contact")
-  static let missing = String(localized: "The robot description could not be read.")
-}
-
 struct RobotTwinSection: View {
   let robot: Result<RobotGeometry, Error>
   let readings: RobotReadings
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      PanelHeader(title: L.title) { Text(L.source) }
+      PanelHeader(title: L.robotTwin) { Text(L.robotSensorsFrom) }
       switch robot {
       case .success(let description):
         RobotTwin(robot: description, reading: readings.reading, bumperContact: readings.bumperContact)
       case .failure(let error):
         VStack(alignment: .leading, spacing: 4) {
-          Label(L.missing, systemImage: "exclamationmark.triangle")
+          Label(L.errorRobotDescription, systemImage: "exclamationmark.triangle")
           Text(error.localizedDescription).font(.caption).foregroundStyle(.secondary)
         }
       }
@@ -102,7 +90,7 @@ struct RobotTwin: View {
       legend
     }
     .accessibilityElement(children: .contain)
-    .accessibilityLabel(Text(L.description))
+    .accessibilityLabel(Text(L.robotSensorArea))
   }
 
   private var legend: some View {
@@ -110,12 +98,12 @@ struct RobotTwin: View {
       Spacer()
       HStack(spacing: 5) {
         Rectangle().fill(.secondary).frame(width: 18, height: 1.5)
-        Text(L.top)
+        Text(L.robotTop)
       }
       HStack(spacing: 5) {
         Line().stroke(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [2, 3]))
           .frame(width: 18, height: 2)
-        Text(L.underneath)
+        Text(L.robotUnderneath)
       }
       Spacer()
     }
@@ -233,7 +221,7 @@ struct RobotTwin: View {
     g.stroke(Path(ellipseIn: CGRect(x: c.x - r * s, y: c.y - r * s, width: 2 * r * s, height: 2 * r * s)),
       with: .color(line), lineWidth: 1.5)
     let word = front(in: lay.size).word
-    g.draw(Text(L.front).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary),
+    g.draw(Text(L.robotFront).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary),
       at: CGPoint(x: word.midX, y: word.midY))
 
     for w in robot.wheels {
@@ -260,7 +248,7 @@ struct RobotTwin: View {
       let left = mask & 1 != 0, right = mask & 2 != 0
       g.stroke(arc(right ? -half : 0, left ? half : 0), with: .color(Theme.danger),
         style: StrokeStyle(lineWidth: 6, lineCap: .round))
-      g.draw(Text(L.contact).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.danger),
+      g.draw(Text(L.robotContact).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.danger),
         at: lay.point(r + 0.03, left ? 0.09 : -0.09))
     }
 

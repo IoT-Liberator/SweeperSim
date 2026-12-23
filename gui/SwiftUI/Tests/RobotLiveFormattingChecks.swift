@@ -85,9 +85,9 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   precondition(tiles.map(\.value) == [
     "1.25 · -4.50 m", "-245 · 0.875", "-25.0 / 50.0", "123456 / 654321", "-1.0915", "17 rays",
   ])
-  precondition(tiles[0].note == "Yaw 90.0°" && tiles[1].help!.contains("Physics truth"))
+  precondition(tiles[0].note == "Yaw 90.0°" && tiles[1].help == L.telemetryPhysicsTruth)
   precondition(tiles[4].note == "Z rad/s · DRDY 100 Hz" && tiles[4].help == imu.detail)
-  precondition(tiles.allSatisfy { !$0.accessible.contains(Strings.noSignal) })
+  precondition(tiles.allSatisfy { !$0.accessible.contains(L.sensorValueNoSignal) })
 
   let stopped = RobotReadings(api: api, running: false, sample: s, pose: pose, scanner: .turning(rpm: 120), rays: 18, drdy: 9)
   for empty in [stopped, RobotReadings(api: api, running: true, sample: nil)] {
@@ -119,7 +119,7 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   let headless = RobotReadings(api: api, running: true, sample: s, scanner: .turning(rpm: 120), rays: 91)
   let early = values(headless)
   precondition(early["LiDAR"] == TwinReading.notModelled)
-  precondition(headless.tiles.last?.value == nil && headless.tiles.last?.unavailable == Strings.notModelled)
+  precondition(headless.tiles.last?.value == nil && headless.tiles.last?.unavailable == L.sensorValueNotModelled)
   precondition(early["IMU"] == TwinReading.none && early["Wall follow"] == TwinReading.none)
   precondition(early["Bumper"]?.state == .normal)
   s.flags = 0xB00 | 128

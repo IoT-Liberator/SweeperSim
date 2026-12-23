@@ -827,7 +827,7 @@ struct SessionChecks {
       try? FileManager.default.removeItem(at: telemetry)
     }
     let text = String(decoding: try Data(contentsOf: archive), as: UTF8.self)
-    precondition(run.phase == "Test finished", run.phase + "\n" + String(text.suffix(600)))
+    precondition(run.phase == L.phaseFinished, run.phase + "\n" + String(text.suffix(600)))
     for expected in [
       "Linux version 3.4.39", "CONTROL_PAUSE on\n", "CONTROL_PAUSE off\n",
       "CONTROL_KEY key=A ack=true\n", "CONTROL_UART0 queued=12\n", "\nUART2 AP_TX=", "\nCLOCK {",
@@ -914,7 +914,7 @@ struct SessionChecks {
       precondition(run.setup == setup)
       if !board { run.sendRobotKey("A") }
       while run.running { try await Task.sleep(nanoseconds: 10_000_000) }
-      precondition(run.failure == nil && run.phase == "Test finished", run.failure ?? run.phase)
+      precondition(run.failure == nil && run.phase == L.phaseFinished, run.failure ?? run.phase)
       if !board {
         let upper = 359
         precondition(run.scanBeams.count == upper + 1 && run.scanBeams.last?.bin == upper)
@@ -944,7 +944,7 @@ struct SessionChecks {
         library: runtime, recordings: scratch.appendingPathComponent("recordings"))
       run.sendRobotKey("A")
       while run.running { try await Task.sleep(nanoseconds: 10_000_000) }
-      precondition(run.failure == nil && run.phase == "Test finished", run.failure ?? run.phase)
+      precondition(run.failure == nil && run.phase == L.phaseFinished, run.failure ?? run.phase)
       let moved = run.livePose.map { hypot($0.x - 2, $0.y - 2) } ?? 0
       let hits = run.scanBeams.filter { $0.distance > 0 }.count
       print(String(
@@ -1006,10 +1006,10 @@ struct SessionChecks {
 
     run.benchSpeed = 4
     run.togglePause()
-    precondition(!run.paused && run.phase == "Running")
+    precondition(!run.paused && run.phase == L.phaseRunning)
     try await until { (run.bench?.ticks ?? 0) > 20_000_000 }
     run.togglePause()
-    precondition(run.paused && run.phase == "Paused")
+    precondition(run.paused && run.phase == L.phasePaused)
     try await benchIdle(run)
     let frozen = run.bench!.ticks
     try await Task.sleep(nanoseconds: 100_000_000)
@@ -1061,7 +1061,7 @@ struct SessionChecks {
     precondition(run.running && run.paused && run.bench!.ticks == 0)
     precondition(abs(run.livePose!.x - start[0]) < 1e-8)
     run.stop()
-    precondition(!run.running && run.phase == "Stopped" && run.bench != nil)
+    precondition(!run.running && run.phase == L.phaseStopped && run.bench != nil)
     run.resetBench()
     try await benchIdle(run)
     precondition(run.running && run.bench!.ticks == 0)
@@ -1074,7 +1074,7 @@ struct SessionChecks {
     run.stop()
     run.launchBench(image: Data(), robot: nil, library: runtime, scene: nil)
     try await benchIdle(run)
-    precondition(!run.running && run.phase == "Error" && run.failure != nil)
+    precondition(!run.running && run.phase == L.phaseError && run.failure != nil)
     print(
       "BENCH_OK synthetic image: step, run, pause, drive, brake, place, reset, stop, "
         + "\(events.count) transfers, \(scanRows - 1) scan rows, inspector readings")

@@ -24,14 +24,14 @@ enum Channel: Int, CaseIterable, Identifiable {
     case .tx: return "USART2 TX"
     case .rx: return "USART2 RX"
     case .spi: return "SPI2"
-    case .drdy: return "IMU · DRDY"
-    case .left: return "PE9 · Left"
-    case .right: return "PE11 · Right"
-    case .keys: return "Panel keys"
-    case .bumper: return "Bumper"
+    case .drdy: return L.analyzerChannelDrdy
+    case .left: return L.analyzerChannelEncoderLeft
+    case .right: return L.analyzerChannelEncoderRight
+    case .keys: return L.analyzerChannelKeys
+    case .bumper: return L.analyzerChannelBumper
     case .uart0Tx: return "UART0 TX"
     case .uart0Rx: return "UART0 RX"
-    case .scanner: return "LiDAR UART"
+    case .scanner: return L.analyzerChannelScanner
     }
   }
 }

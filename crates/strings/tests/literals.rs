@@ -11,8 +11,13 @@ const SHOWN: [&str; 16] = [
     ".accessibilityValue(", "set_label(", "set_text(", "set_title(", "set_tooltip_text(", "set_placeholder_text(", "title:",
 ];
 /// Lines that write to a terminal or a log, or stop the program.
-const LOGS: [&str; 8] =
-    ["print(", "println!", "eprint", "panic!", "fatalError(", "precondition", "assert", ".expect("];
+const LOGS: [&str; 11] = [
+    "print(", "println!", "eprint", "panic!", "fatalError(", "precondition", "assert", ".expect(", "NSLog(",
+    "R16_NATIVE_ERROR", "\\(error) ",
+];
+/// Files that paint a robot's and its dock's printed labels on the 3D model.
+const ARTWORK: [&str; 5] =
+    ["MJSTG1Model.swift", "S50Dock.swift", "S50Housing.swift", "S50Underside.swift", "S6PureModel.swift"];
 
 fn reads_as_text(literal: &str) -> bool {
     let words: Vec<&str> = literal.split(' ').filter(|w| !w.is_empty()).collect();
@@ -42,7 +47,7 @@ fn files(path: &Path, extensions: &[&str], out: &mut Vec<std::path::PathBuf>) {
             if !["Tests", "tests", "target", "Assets.xcassets"].contains(&name.as_str()) {
                 files(&path, extensions, out);
             }
-        } else if name != "tests.rs" && extensions.iter().any(|e| name.ends_with(e)) {
+        } else if name != "tests.rs" && !ARTWORK.contains(&name.as_str()) && extensions.iter().any(|e| name.ends_with(e)) {
             out.push(path);
         }
     }
