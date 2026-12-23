@@ -75,7 +75,8 @@ else
 fi
 xcodegen generate --spec project.yml
 xcodebuild -project SweeperSim.xcodeproj -scheme SweeperSim -configuration Release \
-  -derivedDataPath "$PWD/.work/xcode" -destination 'generic/platform=macOS' build
+  -derivedDataPath "$PWD/.work/xcode" -destination 'generic/platform=macOS' \
+  ARCHS="$(uname -m)" build
 executable="$PWD/.work/xcode/Build/Products/Release/SweeperSim"
 
 frameworks="$app/Contents/Frameworks"

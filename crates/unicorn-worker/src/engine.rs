@@ -47,7 +47,7 @@ type HookAdd = unsafe extern "C" fn(
     Uc, *mut usize, c_int, *mut c_void, *mut c_void, u64, u64, ...
 ) -> c_int;
 type MmioMap = unsafe extern "C" fn(
-    Uc, u64, usize, MmioRead, *mut c_void, MmioWrite, *mut c_void,
+    Uc, u64, u64, MmioRead, *mut c_void, MmioWrite, *mut c_void,
 ) -> c_int;
 type InstallGenericTimer = unsafe extern "C" fn(Uc, *mut TimerState, u32) -> c_int;
 type InstallTimer = unsafe extern "C" fn(
@@ -280,7 +280,7 @@ impl Engine {
             let timer = Library::open(&shim_dir.join(if cfg!(windows) { "timer.dll" } else { "timer.dylib" }), false)?;
             let open: unsafe extern "C" fn(c_int, c_int, *mut Uc) -> c_int = lib.symbol("uc_open")?;
             let ctl: unsafe extern "C" fn(Uc, u32, ...) -> c_int = lib.symbol("uc_ctl")?;
-            let map_ptr: unsafe extern "C" fn(Uc, u64, usize, u32, *mut c_void) -> c_int =
+            let map_ptr: unsafe extern "C" fn(Uc, u64, u64, u32, *mut c_void) -> c_int =
                 lib.symbol("uc_mem_map_ptr")?;
             let install_budget: unsafe extern "C" fn(Uc, *mut ClockBudget) -> c_int =
                 quantum.symbol("install_budget")?;
@@ -322,8 +322,8 @@ impl Engine {
             engine.check("install_budget", err)?;
             assert_page_aligned("RAM", ram.host, ram.base, ram.size)?;
             assert_page_aligned("low memory", engine.low.as_ptr(), 0, LOW_SIZE)?;
-            engine.check("map RAM", map_ptr(uc, ram.base, ram.size, 7, ram.host.cast()))?;
-            engine.check("map low memory", map_ptr(uc, 0, LOW_SIZE, 7, engine.low.as_ptr().cast()))?;
+            engine.check("map RAM", map_ptr(uc, ram.base, ram.size as u64, 7, ram.host.cast()))?;
+            engine.check("map low memory", map_ptr(uc, 0, LOW_SIZE as u64, 7, engine.low.as_ptr().cast()))?;
             if let Some(install_generic) = install_generic {
                 let missing = install_generic(uc, engine.timer.ptr(), COUNTER_HZ);
                 if missing != 0 {
@@ -364,7 +364,7 @@ impl Engine {
     ) -> Result<(), String> {
         unsafe {
             self.check("uc_mmio_map", (self.mmio_map)(
-                self.uc, mmio.0, mmio.1 as usize, read, context, write, context,
+                self.uc, mmio.0, mmio.1, read, context, write, context,
             ))?;
             // Unicorn keeps every store to an address covered by a memory
             // hook on its slow path. The invalid-access hook therefore

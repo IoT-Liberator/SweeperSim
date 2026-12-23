@@ -5,14 +5,15 @@ param(
     [Parameter(Mandatory)][string]$VisualStudio,
     [ValidatePattern('^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,4})$')]
     [string]$ProductVersion = '0.1.5',
-    [switch]$Offline
+    [switch]$Offline,
+    [ValidateSet('x64','x86','arm64')][string]$Arch = 'x64'
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 $v = [Version]$ProductVersion
 if ($v.Major -gt 255 -or $v.Minor -gt 255 -or $v.Build -gt 65535) { throw 'MSI version exceeds 255.255.65535' }
 $utf8 = [Text.UTF8Encoding]::new($false)
-$stem = "SweeperSim-$ProductVersion-win-x64"
+$stem = "SweeperSim-$ProductVersion-win-$Arch"
 $dist = "$root\target\dist\rust"
 # A new publish directory prevents old binaries, local traces and user inputs
 # from entering a release. Only this invocation's outputs are harvested.
@@ -33,7 +34,7 @@ function Write-Text([string]$File, [string]$Value) {
 
 Push-Location $root
 try {
-    $restore = @('restore',"$job\SweeperSim.wixproj","-p:ProductVersion=$ProductVersion")
+    $restore = @('restore',"$job\SweeperSim.wixproj","-p:ProductVersion=$ProductVersion","-p:InstallerPlatform=$Arch")
     if ($Offline) {
         foreach ($id in 'wixtoolset.sdk','wixtoolset.ui.wixext') {
             if (!(Test-Path -LiteralPath "$cache\$id\5.0.2")) { throw "Missing $id 5.0.2 in the offline cache" }
@@ -41,11 +42,11 @@ try {
         $restore += @('--source',$cache,'-p:NuGetAudit=false')
     }
     Invoke-DotNetStep $restore
-    & "$PSScriptRoot\Stage-Rust.ps1" -Destination $payload -IncludeAssets
+    & "$PSScriptRoot\Stage-Rust.ps1" -Destination $payload -IncludeAssets -Arch $Arch
 
     $vc = (Get-Content "$VisualStudio\VC\Auxiliary\Build\Microsoft.VCRedistVersion.default.txt" -Raw).Trim()
-    $crt = "$VisualStudio\VC\Redist\MSVC\$vc\x64\Microsoft.VC143.CRT"
-    if (!(Test-Path "$crt\vcruntime140.dll")) { throw 'VS 2022 x64 redistributable CRT not installed' }
+    $crt = "$VisualStudio\VC\Redist\MSVC\$vc\$Arch\Microsoft.VC143.CRT"
+    if (!(Test-Path "$crt\vcruntime140.dll")) { throw "VS 2022 $Arch redistributable CRT not installed" }
     Copy-Item -Path "$crt\*.dll" -Destination $payload
     $null = New-Item -ItemType Directory -Force -Path $licenses
     Copy-Item -LiteralPath "$root\LICENSE","$root\NOTICE","$root\THIRD-PARTY-NOTICES.txt" -Destination $licenses
@@ -55,14 +56,12 @@ try {
             Copy-Item -LiteralPath $file.FullName -Destination "$licenses\$crate-$($file.Name).txt"
         }
     }
-    & "$PSScriptRoot\Worker-Sources.ps1" -OutputDirectory $licenses -Work $job -Offline:$Offline
+    & "$PSScriptRoot\Worker-Sources.ps1" -OutputDirectory $licenses -Work $job -Offline:$Offline -Arch $Arch
 
     # Use the actual project and worker licences in the standard WiX dialog.
-    $text = (@('NOTICE','LICENSE','cortexsim-core-NOTICE.txt','cortexsim-core-LICENSE.txt','unicorn-worker-LICENSE.txt') | ForEach-Object {
-        [IO.File]::ReadAllText("$licenses\$_")
-    }) -join [Environment]::NewLine
-    $text = $text.Replace('\','\\').Replace('{','\{').Replace('}','\}') -replace '\r?\n','\par '
-    Write-Text "$job\Licenses.rtf" ('{\rtf1\ansi{\fonttbl{\f0 Segoe UI;}}\f0\fs18 ' + $text + '}')
+    $texts = 'NOTICE','LICENSE','cortexsim-core-NOTICE.txt','cortexsim-core-LICENSE.txt','unicorn-worker-LICENSE.txt' | ForEach-Object { "$licenses\$_" }
+    & "$PSScriptRoot\License-Rtf.ps1" -Files $texts -Output "$job\Licenses.rtf"
+    & "$PSScriptRoot\Art.ps1" -Icon "$job\SweeperSim.ico" -OutputDirectory $job
 
     $required = @('SweeperSim.exe','s50_runtime.dll','native_firmware_example.dll',
             'sweepersim_fw_s50.dll',
@@ -84,8 +83,8 @@ try {
         $local = $file.FullName.Substring($root.Length+1)
         if ((Get-FileHash "$payload\$local").Hash -ne (Get-FileHash $file.FullName).Hash) { throw "Mismatched model asset $local" }
     }
-    & "$PSScriptRoot\Payload.ps1" -Payload $payload -Output "$job\Files.wxs"
-    Invoke-DotNetStep @('build',"$job\SweeperSim.wixproj",'-c','Release','--no-restore',"-p:ProductVersion=$ProductVersion")
+    & "$PSScriptRoot\Payload.ps1" -Payload $payload -Output "$job\Files.wxs" -Arch $Arch
+    Invoke-DotNetStep @('build',"$job\SweeperSim.wixproj",'-c','Release','--no-restore',"-p:ProductVersion=$ProductVersion","-p:InstallerPlatform=$Arch")
     $msi = @(Get-ChildItem -LiteralPath "$job\bin" -File -Recurse -Filter "$stem.msi")
     if ($msi.Count -ne 1) { throw 'WiX did not produce exactly one MSI' }
     $wix = "$cache\wixtoolset.sdk\5.0.2\tools\net472\x64\wix.exe"

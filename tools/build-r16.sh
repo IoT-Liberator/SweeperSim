@@ -13,8 +13,10 @@ rustc --edition=2021 --crate-type=cdylib -O -C panic=abort tools/r16/timer.rs \
   -o "$f/timer.dylib"
 q="$f/src"
 b="$f/build"
+tcg=aarch64
+[ "$(uname -m)" = x86_64 ] && tcg=i386
 clang -dynamiclib -O3 -std=gnu11 -DNDEBUG -include arm.h -DNEED_CPU_H -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -D_LARGEFILE_SOURCE \
-  -I"$b" -I"$q/glib_compat" -I"$q/qemu" -I"$q/qemu/include" -I"$q/include" -I"$q/qemu/tcg" -I"$q/qemu/tcg/aarch64" \
+  -I"$b" -I"$q/glib_compat" -I"$q/qemu" -I"$q/qemu/include" -I"$q/include" -I"$q/qemu/tcg" -I"$q/qemu/tcg/$tcg" \
   -I"$b/arm-softmmu" -I"$q/qemu/target/arm" tools/r16/arm_dispatch.c "$f/libunicorn.2.dylib" -Wl,-rpath,@loader_path -o "$f/dispatch.dylib"
 
 # The R16 runs in its own process: unicorn-worker (GPL-2.0-only) loads the

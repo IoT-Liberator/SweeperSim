@@ -3,15 +3,24 @@
   <Package Name="SweeperSim" Manufacturer="IoT Liberator" Version="$(var.ProductVersion)"
            UpgradeCode="F25A5DE5-BD9E-4E04-A005-257CF33759E3"
            Language="1033" InstallerVersion="500" Scope="perUser" Compressed="yes">
-    <SummaryInformation Description="SweeperSim desktop simulator for Windows x64"/>
+    <SummaryInformation Description="SweeperSim desktop simulator for Windows $(sys.BUILDARCH)"/>
     <MajorUpgrade DowngradeErrorMessage="A newer SweeperSim is already installed."
                   Schedule="afterInstallInitialize" />
+    <?if $(sys.BUILDARCH) = x86 ?>
+    <Property Id="OSBUILD">
+      <RegistrySearch Id="CurrentBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentBuildNumber" Type="raw"/>
+    </Property>
+    <Launch Condition="Installed OR OSBUILD &gt;= 19041"
+            Message="SweeperSim requires Windows 10 build 19041 or newer."/>
+    <?else?>
     <Property Id="OSBUILD">
       <RegistrySearch Id="CurrentBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
                       Name="CurrentBuildNumber" Type="raw" Bitness="always64"/>
     </Property>
     <Launch Condition="Installed OR (VersionNT64 AND OSBUILD &gt;= 19041)"
             Message="SweeperSim requires 64-bit Windows 10 build 19041 or newer."/>
+    <?endif?>
     <MediaTemplate EmbedCab="yes"/>
     <Icon Id="SweeperSim.ico" SourceFile="$(var.Icon)"/>
     <Property Id="ARPPRODUCTICON" Value="SweeperSim.ico"/>
@@ -35,5 +44,7 @@
     </Feature>
     <ui:WixUI Id="WixUI_Minimal"/>
     <WixVariable Id="WixUILicenseRtf" Value="Licenses.rtf"/>
+    <WixVariable Id="WixUIDialogBmp" Value="Dialog.bmp"/>
+    <WixVariable Id="WixUIBannerBmp" Value="Banner.bmp"/>
   </Package>
 </Wix>

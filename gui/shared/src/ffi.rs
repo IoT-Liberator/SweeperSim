@@ -248,7 +248,7 @@ unsafe extern "C" {
     #[link_name = "s50_native_send_v1"]
     pub(crate) fn send(arg0: usize, arg1: *const u8, arg2: usize) -> i32;
     #[link_name = "s50_native_scene_command_v1"]
-    pub(crate) fn scene_command(arg0: *const i8, arg1: Output, arg2: usize) -> i32;
+    pub(crate) fn scene_command(arg0: *const std::ffi::c_char, arg1: Output, arg2: usize) -> i32;
     #[link_name = "s50_native_board_map_saving_v1"]
     pub(crate) fn board_map_saving(ctx: usize, on: u32) -> i32;
     #[link_name = "s50_native_view_map_rooms_v1"]
@@ -263,25 +263,25 @@ unsafe extern "C" {
     #[link_name = "s50_native_run_oem_v1"]
     pub(crate) fn run_oem(
         arg0: usize,
-        arg1: *const i8,
-        arg2: *const i8,
-        arg3: *const i8,
-        arg4: *const i8,
-        arg5: *const i8,
-        arg6: *const i8,
+        arg1: *const std::ffi::c_char,
+        arg2: *const std::ffi::c_char,
+        arg3: *const std::ffi::c_char,
+        arg4: *const std::ffi::c_char,
+        arg5: *const std::ffi::c_char,
+        arg6: *const std::ffi::c_char,
         arg7: f64,
         arg8: i32,
         arg9: Output,
         arg10: usize,
     ) -> i32;
     #[link_name = "s50_native_sil_robot_v1"]
-    pub(crate) fn sil_robot(ctx: usize, robot: *const i8) -> i32;
+    pub(crate) fn sil_robot(ctx: usize, robot: *const std::ffi::c_char) -> i32;
     #[link_name = "s50_native_run_sil_v1"]
     pub(crate) fn run_sil(
         arg0: usize,
-        arg1: *const i8,
-        arg2: *const i8,
-        arg3: *const i8,
+        arg1: *const std::ffi::c_char,
+        arg2: *const std::ffi::c_char,
+        arg3: *const std::ffi::c_char,
         arg4: f64,
         arg5: Output,
         arg6: usize,
@@ -367,11 +367,11 @@ unsafe extern "C" {
     pub(crate) fn view_cells(arg0: usize, arg1: *mut u8, arg2: u32) -> i32;
     #[link_name = "s50_native_view_scan_v1"]
     pub fn scan(
-        path: *const i8,
+        path: *const std::ffi::c_char,
         w: u32,
         h: u32,
         cell: f64,
-        grid: *const i8,
+        grid: *const std::ffi::c_char,
         z: f64,
         info: *mut Scan,
         data: *mut u8,

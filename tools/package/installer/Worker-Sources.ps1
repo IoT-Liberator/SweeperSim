@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Preserve rebuild inputs for the separate GPL worker at the point of packaging.
-param([string]$OutputDirectory, [string]$Work, [switch]$Offline)
+param([string]$OutputDirectory, [string]$Work, [switch]$Offline,
+      [ValidateSet('x64','x86','arm64')][string]$Arch = 'x64')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 $source = "$Work\worker-source"
@@ -40,7 +41,7 @@ $manifest = $manifest -replace '(?m)^\[profile\.dev\.package\.cortexsim-core\]\r
 [IO.File]::WriteAllText("$source\Cargo.toml",$manifest)
 $homeDir = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
 $lock = Get-Content "$root\Cargo.lock" -Raw
-$deps = & cargo.exe tree --locked --offline -p unicorn-worker --prefix none --target x86_64-pc-windows-msvc
+$deps = & cargo.exe tree --locked --offline -p unicorn-worker --prefix none --target $(if ($Arch -eq 'x86') { 'i686-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' })
 if ($LASTEXITCODE) { throw 'Unable to list worker dependencies' }
 foreach ($line in ($deps | Sort-Object -Unique)) {
     if ($line -notmatch '^([a-zA-Z0-9_-]+) v([0-9a-zA-Z.+-]+)(?: \(\*\))?$') { continue }

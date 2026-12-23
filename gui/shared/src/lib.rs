@@ -103,8 +103,34 @@ pub struct Settings {
     pub power: bool,
     #[serde(skip)]
     pub start_at: Option<f64>,
+    /// ID of a robot in [`ROBOTS`]; 0 means the S50.
+    #[serde(skip)]
+    pub robot: u32,
+}
+/// The robots that ship with the simulator: ID, built-in name, directory
+/// under `robots` and the name shown.
+pub const ROBOTS: [(u32, &str, &str, &str); 3] = [
+    (1, "roborock_s50", "s50", "Roborock S50"),
+    (2, "roborock_s6_pure", "s6-pure", "Roborock S6 Pure"),
+    (
+        4,
+        "xiaomi_mijia_g1_mjstg1",
+        "mjstg1",
+        "Xiaomi Mijia G1 (MJSTG1)",
+    ),
+];
+/// The houses that ship with the simulator.
+pub fn houses() -> [(&'static str, PathBuf); 2] {
+    [
+        ("Default House", root().join("scenes/default/house.json")),
+        ("Small room (example)", example()),
+    ]
 }
 impl Settings {
+    /// Position of the chosen robot in [`ROBOTS`].
+    pub fn robot_index(&self) -> usize {
+        ROBOTS.iter().position(|r| r.0 == self.robot).unwrap_or(0)
+    }
     pub fn native_library() -> PathBuf {
         output().join(format!(
             "{}sweepersim_fw_s50{}",
@@ -324,7 +350,9 @@ impl Session {
         let bench = config.bench();
         config.check()?;
         let plan = Plan::read(&config.scene)?;
-        let bins = assets::lidar_samples(&root().join("robots/s50/robot.sdf"))?;
+        let (_, name, folder, _) = ROBOTS[config.robot_index()];
+        let robot = CString::new(name).map_err(err)?;
+        let bins = assets::lidar_samples(&root().join("robots").join(folder).join("robot.sdf"))?;
         let mut bytes = Vec::<u8>::new();
         if unsafe {
             ffi::scene_command(
@@ -370,7 +398,7 @@ impl Session {
         }
         let guard = Context(ctx);
         if !board && !bench {
-            if unsafe { ffi::sil_robot(ctx, c"roborock_s50".as_ptr()) } != 0 {
+            if unsafe { ffi::sil_robot(ctx, robot.as_ptr()) } != 0 {
                 return Err("Runtime rejected the native robot profile".into());
             }
         }

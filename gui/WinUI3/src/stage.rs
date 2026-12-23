@@ -3,7 +3,7 @@
 use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
 use sweepersim_desktop::{
-    model::{Camera, Model},
+    model::{Camera, Mat4, Model, Vec3},
     Result, Session,
 };
 
@@ -41,6 +41,41 @@ pub struct Stage {
     pub frames: u64,
     pub variation: usize,
 }
+/// The model as the renderer takes it: vertices, draw ranges and images.
+fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<std::path::PathBuf>) {
+    let n = model.vertices.len() / 32;
+    let mut bytes = Vec::with_capacity(n * 52);
+    for v in model.vertices.chunks_exact(32) {
+        bytes.extend_from_slice(&v[..24]);
+        bytes.extend_from_slice(&[0; 20]);
+        bytes.extend_from_slice(&v[24..]);
+    }
+    let mut files = Vec::new();
+    let mut textures = vec![-1; model.materials.len()];
+    for (i, &key) in model.images.keys().enumerate() {
+        files.push(model.images[&key].path.clone());
+        textures[key] = i as i32;
+    }
+    let groups: Vec<_> = model
+        .parts
+        .iter()
+        .map(|p| {
+            let mat = &model.materials[p.material];
+            Group {
+                start: p.first_index as u32,
+                count: p.index_count as u32,
+                link: p.joint as u32,
+                texture: textures[p.material],
+                color: mat.color,
+                emission: mat.emission,
+                metal: mat.metalness,
+                rough: mat.roughness,
+                pad: [0.; 3],
+            }
+        })
+        .collect();
+    (bytes, groups, files)
+}
 impl Stage {
     fn upload(&mut self, id: u32) -> Result<()> {
         self.model = None;
@@ -48,37 +83,7 @@ impl Stage {
         if self.gpu.is_none() {
             self.gpu = Some(Renderer::new().map_err(dx)?);
         }
-        let n = model.vertices.len() / 32;
-        let mut bytes = Vec::with_capacity(n * 52);
-        for v in model.vertices.chunks_exact(32) {
-            bytes.extend_from_slice(&v[..24]);
-            bytes.extend_from_slice(&[0; 20]);
-            bytes.extend_from_slice(&v[24..]);
-        }
-        let mut files = Vec::new();
-        let mut textures = vec![-1; model.materials.len()];
-        for (i, &key) in model.images.keys().enumerate() {
-            files.push(model.images[&key].path.clone());
-            textures[key] = i as i32;
-        }
-        let groups: Vec<_> = model
-            .parts
-            .iter()
-            .map(|p| {
-                let mat = &model.materials[p.material];
-                Group {
-                    start: p.first_index as u32,
-                    count: p.index_count as u32,
-                    link: p.joint as u32,
-                    texture: textures[p.material],
-                    color: mat.color,
-                    emission: mat.emission,
-                    metal: mat.metalness,
-                    rough: mat.roughness,
-                    pad: [0.; 3],
-                }
-            })
-            .collect();
+        let (bytes, groups, files) = prepare(&model);
         self.gpu
             .as_mut()
             .unwrap()
@@ -93,13 +98,14 @@ impl Stage {
         s: &Session,
         preview: sweepersim_desktop::model::Preview,
         dark: bool,
+        density: f64,
     ) -> Result<()> {
         let width = p.width();
         let height = p.height();
         if width < 8. || height < 8. {
             return Ok(());
         }
-        let scale = (1600. / width).min(1050. / height).min(1.);
+        let scale = density.min(3200. / width).min(2100. / height);
         let (w, h) = (
             (width * scale).round() as u32,
             (height * scale).round() as u32,
@@ -155,14 +161,65 @@ impl Stage {
         Ok(())
     }
 }
+/// The robot to stand in the room: its pose on the floor, metres and radians.
+pub struct Placed<'a> {
+    pub physics: &'a sweepersim_desktop::Physics,
+    pub live: bool,
+    pub seconds: [f64; 2],
+    pub at: (f64, f64, f64),
+}
 impl Stage {
+    /// The robot's joints placed in the room, loading its model on first use.
+    fn robot(&mut self, placed: &Placed) -> Result<[[f32; 16]; 32]> {
+        let id = placed.physics.model.clamp(1, 4);
+        if self.model.as_ref().is_none_or(|m| m.id != id) {
+            let model = Model::load(id)?;
+            let (bytes, mut groups, files) = prepare(&model);
+            // A negative alpha marks the preview's ground shadow, which is
+            // painted in the background colour and would hide the floor.
+            groups.retain(|g| g.color[3] >= -1.);
+            self.gpu
+                .as_mut()
+                .unwrap()
+                .upload_robot(&bytes, &model.indices, groups, &files)
+                .map_err(dx)?;
+            self.model = Some(model);
+        }
+        let camera = Camera {
+            subject: 0,
+            ..Default::default()
+        };
+        let frame = camera.frame(
+            self.model.as_ref().unwrap(),
+            1.,
+            placed.physics,
+            placed.live,
+            placed.seconds,
+            false,
+        )?;
+        let (x, y, yaw) = placed.at;
+        let world = Mat4::from_translation(Vec3::new(x as f32, y as f32, 0.))
+            * Mat4::from_rotation_z(yaw as f32)
+            * Mat4::from_scale(Vec3::splat(0.001));
+        let mut joints = [[0.; 16]; 32];
+        for (i, link) in frame.links.iter().enumerate() {
+            if let Some(mat) = link {
+                joints[i] = (world * *mat).to_cols_array();
+            }
+        }
+        Ok(joints)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn room(
         &mut self,
         geometry: &[[f32; 9]],
-        camera: sweepersim_desktop::model::Mat4,
+        camera: Mat4,
+        eye: [f32; 4],
         w: u32,
         h: u32,
         dark: bool,
+        placed: Option<&Placed>,
+        overlay: &[u8],
     ) -> Result<Bitmap> {
         if self.gpu.is_none() {
             if geometry.is_empty() || geometry.len() > 5_100_000 {
@@ -178,21 +235,31 @@ impl Stage {
             renderer.upload(&vertex, &[], Vec::new(), &[]).map_err(dx)?;
             self.gpu = Some(renderer);
         }
-        let world = Scene {
+        let mut world = Scene {
             projection: camera.to_cols_array(),
-            joints: [sweepersim_desktop::model::Mat4::IDENTITY.to_cols_array(); 32],
-            eye: [0., 0., 1., 0.],
+            joints: [Mat4::IDENTITY.to_cols_array(); 32],
+            eye,
             background: if dark {
                 [0.14, 0.15, 0.17, 1.]
             } else {
                 [0.96, 0.97, 0.98, 1.]
             },
         };
+        let robot = match placed {
+            Some(placed) => Some(Scene {
+                joints: self.robot(placed)?,
+                projection: world.projection,
+                eye: world.eye,
+                background: world.background,
+            }),
+            None => None,
+        };
+        world.joints = [Mat4::IDENTITY.to_cols_array(); 32];
         self.pixels.resize((w * h * 4) as usize, 0);
         self.gpu
             .as_mut()
             .unwrap()
-            .draw(w, h, &world, &mut self.pixels)
+            .render(w, h, &world, robot.as_ref(), overlay, &mut self.pixels)
             .map_err(dx)?;
         for pixel in self.pixels.chunks_exact_mut(4) {
             pixel.swap(0, 2);
@@ -213,10 +280,13 @@ impl Stage {
         for (w, h) in [(97, 65), (132, 77)] {
             room.room(
                 &geometry,
-                sweepersim_desktop::model::Mat4::IDENTITY,
+                Mat4::IDENTITY,
+                [0., 0., 1., 0.],
                 w,
                 h,
                 true,
+                None,
+                &[],
             )?;
             let mid = (((h / 2) * w + w / 2) * 4) as usize;
             if room.pixels[mid..mid + 4] != [255, 0, 0, 255] || room.pixels[0] > 64 {

@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 fn main() {
     let base = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    // The simulation library is in the engine's target directory, one level
+    // deeper for a cross build (x86 and arm64).
+    let mut built = base.ancestors().nth(2).unwrap().join("target");
+    let target = std::env::var("TARGET").unwrap();
+    if target != std::env::var("HOST").unwrap() {
+        built.push(target);
+    }
     println!(
         "cargo:rustc-link-search=native={}",
-        base.ancestors()
-            .nth(2)
-            .unwrap()
-            .join("target/release")
-            .display()
+        built.join("release").display()
     );
     println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
     println!(

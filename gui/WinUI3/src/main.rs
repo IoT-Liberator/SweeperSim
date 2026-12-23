@@ -45,6 +45,8 @@ struct Screen {
     bus: usize,
     lanes: Vec<sweepersim_desktop::desktop::Lane>,
     setup_mode: std::cell::Cell<Option<usize>>,
+    /// The house and processor choices last seen on the settings page.
+    setup_choices: std::cell::Cell<[usize; 3]>,
     chart: bool,
     history: u64,
     floor: sweepersim_desktop::desktop::Floor,
@@ -62,6 +64,9 @@ struct Screen {
     preview: sweepersim_desktop::model::Preview,
     last: Instant,
     problem: String,
+    /// The end each console had when it last followed its newest line.
+    console_end: [f64; 2],
+    compare: [Canvas; 3],
 }
 thread_local! {static SCREEN: RefCell<Option<Screen>>=const{RefCell::new(None)};}
 fn access(f: impl FnOnce(&mut Screen) -> Result<()>) -> Result<()> {
@@ -159,11 +164,20 @@ impl Screen {
             "TurnLeft" => self.floor.angle += std::f64::consts::FRAC_PI_2,
             "TurnRight" => self.floor.angle -= std::f64::consts::FRAC_PI_2,
             "Options" | "CloseOptions" => {
-                let open = get::<Grid>(&self.root, "Extras")?.Visibility()?
-                    == naui_winui3::Microsoft::UI::Xaml::Visibility::Visible;
+                let open =
+                    get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Extras")?
+                        .Visibility()?
+                        == naui_winui3::Microsoft::UI::Xaml::Visibility::Visible;
                 self.show("Extras", !open)?;
             }
-            "FitScene" => self.floor.reset(),
+            "CompareOpen" | "CompareClose" => {
+                self.show("Compare", cmd == "CompareOpen")?;
+                self.show("CompareOpen", cmd != "CompareOpen")?;
+            }
+            "FitScene" => {
+                self.floor.reset();
+                self.stop_following()?;
+            }
             "Top" => self.stage.camera.preset(1),
             "Under" => self.stage.camera.preset(2),
             "Label" => {
@@ -200,13 +214,14 @@ impl Screen {
                 .root
                 .ActualTheme()
                 .is_ok_and(|t| t == naui_winui3::Microsoft::UI::Xaml::ElementTheme::Dark);
-            if let Err(e) = self.stage.render(p, s, self.preview, dark) {
+            let density = density(&self.root);
+            if let Err(e) = self.stage.render(p, s, self.preview, dark, density) {
                 self.problem = e;
             }
             return;
         }
         let ink = self.ink();
-        self.house.paint(p, s, self.floor, ink);
+        self.house.paint(p, s, self.floor, ink, density(&self.root));
         self.frames += 1;
     }
     fn update(&mut self) -> Result<bool> {
@@ -475,7 +490,7 @@ impl Screen {
                     }
                     self.arrange(false, false)?;
                     self.click("Settings")?;
-                    self.click("LoadPreset")?;
+                    self.click("Example")?;
                     if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Setup")?
                         .Visibility()?
                         != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible
@@ -505,11 +520,15 @@ fn tick() -> Result<()> {
                 s.detail.clone(),
                 s.view != 2,
                 s.detached_plot(),
+                s.comparing()?.then(|| s.compare.clone()),
             ));
         }
         Ok(())
     })?;
-    if let Some((c, sig, detail, active, floating)) = next {
+    if let Some((c, sig, detail, active, floating, compare)) = next {
+        for map in compare.iter().flatten() {
+            map.redraw();
+        }
         c.redraw();
         if active {
             sig.redraw();
@@ -579,6 +598,30 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
             Ok(())
         });
     });
+    let compare = [ui.canvas(), ui.canvas(), ui.canvas()];
+    let compare = compare.map(|c| c.map_err(fail));
+    let [a, b, c] = compare;
+    let compare = [a?, b?, c?];
+    for (pane, map) in compare.iter().enumerate() {
+        get::<Grid>(&root, &format!("Compare{pane}"))?
+            .Children()?
+            .Append(&map.native_grid())?;
+        map.on_draw(move |p| {
+            let _ = access(|s| {
+                let (w, h) = (p.width(), p.height());
+                let dark = s.dark();
+                sweepersim_desktop::diagrams::compare(
+                    &mut floor::Fluent(p, dark),
+                    &s.sim,
+                    pane,
+                    w,
+                    h,
+                );
+                Ok(())
+            });
+        });
+    }
+    about(&root)?;
     use naui_winui3::Microsoft::UI::Xaml::{Input::KeyEventHandler, UIElement, Visibility};
     // A bubbled key leaves text fields and focused controls in charge of their input.
     get::<TextBox>(&root, "Input")?.KeyDown(&KeyEventHandler::new(|_, args| {
@@ -640,7 +683,7 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
     for name in [
         "Settings",
         "Cancel",
-        "LoadPreset",
+        "LoadBoard",
         "Back",
         "Keep",
         "RemovePreset",
@@ -662,6 +705,8 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         "Plus",
         "Options",
         "CloseOptions",
+        "CompareOpen",
+        "CompareClose",
         "TurnLeft",
         "TurnRight",
         "OpenScene",
@@ -751,7 +796,11 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
             cfg
         }
         Some(mode) => sweepersim_desktop::desktop::fixture(mode).map_err(fail)?,
-        None => Settings::default_scene(),
+        // `--profile FILE` starts with saved board paths.
+        None => match std::env::args_os().skip_while(|a| a != "--profile").nth(1) {
+            Some(file) => Settings::load(std::path::Path::new(&file)).map_err(fail)?,
+            None => Settings::default_scene(),
+        },
     };
     let mut screen = Screen {
         ui: ui.clone(),
@@ -773,6 +822,7 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         bus: 2,
         lanes: Vec::new(),
         setup_mode: std::cell::Cell::new(None),
+        setup_choices: Default::default(),
         chart: false,
         history: u64::MAX,
         floor: Default::default(),
@@ -790,6 +840,8 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         preview: Default::default(),
         last: Instant::now(),
         problem: String::new(),
+        console_end: [0.; 2],
+        compare,
     };
     screen.house.load(&screen.sim);
     screen.select_view()?;
@@ -811,6 +863,32 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
     SCREEN.with(|slot| slot.replace(Some(screen)));
     win.show();
     timer.Start()
+}
+/// Device pixels per layout unit, for images rendered off screen.
+fn density(root: &Grid) -> f64 {
+    use naui_winui3::Microsoft::UI::Xaml::UIElement;
+    root.cast::<UIElement>()
+        .and_then(|v| v.XamlRoot())
+        .and_then(|v| v.RasterizationScale())
+        .map_or(1., |v| v.clamp(1., 4.))
+}
+/// The icon and the version in Settings → About.
+fn about(root: &Grid) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::{Controls::Image, Media::Imaging::BitmapImage};
+    get::<TextBlock>(root, "AboutName")?.SetText(&HSTRING::from(format!(
+        "SweeperSim {}",
+        option_env!("SWEEPERSIM_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+    )))?;
+    let file = std::env::temp_dir().join("sweepersim-about.png");
+    let icon =
+        include_bytes!("../../GTK4/icons/hicolor/128x128/apps/org.iotliberator.SweeperSim.png");
+    if std::fs::write(&file, icon).is_ok() {
+        let uri = windows::Foundation::Uri::CreateUri(&HSTRING::from(file.as_os_str()))?;
+        let image = BitmapImage::new()?;
+        image.SetUriSource(&uri)?;
+        get::<Image>(root, "AboutIcon")?.SetSource(&image)?;
+    }
+    Ok(())
 }
 /// The program's own icon (resource 1, see build.rs) for a window's title bar
 /// and task bar button; an unpackaged WinUI window has none by itself.

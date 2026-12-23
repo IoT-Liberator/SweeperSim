@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Renderer-neutral desktop commands and derived UI values.
 use crate::{Result, Session, Settings, CHANNELS, HZ};
+/// How far before the analyzer window a silent channel is still looked up.
+const LOOKBACK: usize = 200_000;
 use std::io::{Read, Seek, SeekFrom};
 
 pub const STEPS: [u64; 6] = [1, 72, 7200, 72000, 720000, 14400000];
@@ -25,6 +27,9 @@ impl Settings {
         }
     }
     pub fn check(&self) -> Result<()> {
+        if self.robot_index() != 0 && (self.board() || self.bench()) {
+            return Err("Emulated processors are available for the Roborock S50 only".into());
+        }
         if self.board() {
             self.validate_board()?;
         }
@@ -210,6 +215,27 @@ impl Session {
         );
         let range = ((span * HZ) as u64).max(1);
         let start = end.saturating_sub(range);
+        // One pass from the newest row serves every lane: its markers inside
+        // the window and its last value. A silent channel is looked up only a
+        // bounded distance back, so a long history costs nothing per frame.
+        let mut markers: [Vec<(f64, u64)>; CHANNELS.len()] = Default::default();
+        let mut last: [Option<(u64, u64)>; CHANNELS.len()] = Default::default();
+        let mut older = 0;
+        for e in self.events.iter().rev() {
+            if e.0 < start {
+                older += 1;
+                if older > LOOKBACK {
+                    break;
+                }
+            }
+            if e.0 > end || e.1 >= CHANNELS.len() {
+                continue;
+            }
+            last[e.1].get_or_insert((e.0, e.2));
+            if e.0 >= start {
+                markers[e.1].push(((e.0 - start) as f64 / range as f64, e.2));
+            }
+        }
         let mut lanes = Vec::new();
         for (i, &name) in CHANNELS.iter().enumerate().skip(1) {
             let available = if i >= 10 {
@@ -220,32 +246,20 @@ impl Session {
             if !available {
                 continue;
             }
-            let markers = self
-                .events
-                .iter()
-                .rev()
-                .take_while(|e| e.0 >= start)
-                .filter(|e| e.1 == i && e.0 <= end)
-                .map(|e| ((e.0 - start) as f64 / range as f64, e.2))
-                .collect();
             lanes.push(Lane {
                 channel: i,
-                value: self
-                    .events
-                    .iter()
-                    .rev()
-                    .find(|e| e.1 == i && e.0 <= end)
+                value: last[i]
                     // Not one from before an unrecorded span.
-                    .filter(|e| {
+                    .filter(|&(tick, _)| {
                         !self
                             .gaps
                             .iter()
-                            .any(|g| g.0 < end && g.1.is_none_or(|to| to > e.0))
+                            .any(|g| g.0 < end && g.1.is_none_or(|to| to > tick))
                     })
-                    .map(|e| e.2),
+                    .map(|(_, value)| value),
                 name,
                 linux: i >= 10,
-                markers,
+                markers: std::mem::take(&mut markers[i]),
                 gaps: self
                     .gaps
                     .iter()
@@ -347,6 +361,10 @@ pub struct Floor {
     pub coverage: bool,
     pub segments: bool,
     pub map: u32,
+    /// Lay the robot's walls and path over the house.
+    pub robot: bool,
+    /// The renderer draws the trail, rays and robot itself, with depth.
+    pub solid: bool,
 }
 impl Default for Floor {
     fn default() -> Self {
@@ -362,6 +380,8 @@ impl Default for Floor {
             coverage: false,
             segments: true,
             map: 0,
+            robot: false,
+            solid: false,
         }
     }
 }
@@ -447,9 +467,11 @@ impl Floor {
 impl Projection {
     pub fn direct3d(&self) -> Mat4 {
         let mut matrix = self.matrix();
-        matrix.z_axis.z *= 0.5;
-        matrix.x_axis.z *= 0.5;
-        matrix.y_axis.z *= 0.5;
+        // Eight times the shared depth scale still spans 256 m and resolves
+        // the small parts of the robot drawn on the floor.
+        matrix.z_axis.z *= 8.;
+        matrix.x_axis.z *= 8.;
+        matrix.y_axis.z *= 8.;
         matrix.w_axis.z = 0.5;
         matrix
     }

@@ -1,5 +1,14 @@
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" RowSpacing="6" Padding="6,0,8,8">
+ <Grid.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.ThemeDictionaries>
+    <!-- Panels over the scene: opaque enough to read on any floor, in both themes. -->
+    <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="OverlayBrush" Color="#E6FFFFFF"/><SolidColorBrush x:Key="OverlayEdge" Color="#40000000"/></ResourceDictionary>
+    <ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="OverlayBrush" Color="#E62B2B2D"/><SolidColorBrush x:Key="OverlayEdge" Color="#40FFFFFF"/></ResourceDictionary>
+   </ResourceDictionary.ThemeDictionaries>
+  </ResourceDictionary>
+ </Grid.Resources>
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <Grid x:Name="SessionBar" ColumnSpacing="8" MinHeight="40">
   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -79,40 +88,46 @@
    <Grid x:Name="DiagramTitle" Visibility="Collapsed" Padding="12,9"><TextBlock Text="MCU bench" FontWeight="SemiBold"/><TextBlock HorizontalAlignment="Right" Text="Simulation stays in sync" FontSize="12"/></Grid>
    <Grid Grid.Row="1" x:Name="Surface" AutomationProperties.Name="Scene"/>
    <Grid Grid.Row="1" x:Name="FloorBar" VerticalAlignment="Top" Padding="12,10">
-    <Border x:Name="InfoBox" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8" HorizontalAlignment="Left" BackgroundSizing="OuterBorderEdge">
-     <TextBlock x:Name="Hud" MaxWidth="225" FontSize="12" TextWrapping="Wrap"/>
-    </Border>
+    <StackPanel x:Name="Overlays" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Top">
+     <Border Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
+      <StackPanel Orientation="Horizontal" Spacing="3"><ToggleButton x:Name="Trail" Content="Trail" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="LiDAR" Content="LiDAR rays" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Contacts" Content="Contacts" IsChecked="True" FontSize="12" Padding="10,4"/></StackPanel>
+     </Border>
+     <Border Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
+      <StackPanel Orientation="Horizontal" Spacing="3"><ToggleButton x:Name="Zones" Content="Zones" IsChecked="True" FontSize="12" Padding="10,4"/><ToggleButton x:Name="Brushes" Content="Brush coverage" IsChecked="False" FontSize="12" Padding="10,4"/><ToggleButton x:Name="RobotLayer" Content="Robot map" IsChecked="False" FontSize="12" Padding="10,4"/></StackPanel>
+     </Border>
+    </StackPanel>
     <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Spacing="6">
-     <Button x:Name="LayerMenu" ToolTipService.ToolTip="Choose map layers" AutomationProperties.Name="Map layers">
-      <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="Layers"/><FontIcon Glyph="&#xE70D;" FontSize="11"/></StackPanel>
-      <Button.Flyout>
-       <Flyout Placement="Bottom">
-        <StackPanel Spacing="2">
-         <CheckBox x:Name="Trail" Content="Robot trail" IsChecked="True"/>
-         <CheckBox x:Name="LiDAR" Content="LiDAR rays" IsChecked="True"/>
-         <CheckBox x:Name="Contacts" Content="Contacts" IsChecked="True"/>
-         <CheckBox x:Name="Zones" Content="Zones" IsChecked="True"/>
-         <CheckBox x:Name="Brushes" Content="Brush coverage" IsChecked="False"/>
-        </StackPanel>
-       </Flyout>
-      </Button.Flyout>
-     </Button>
-     <StackPanel Orientation="Horizontal" Spacing="5" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="4,2">
+     <StackPanel Orientation="Horizontal" Spacing="5" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="4,0" Height="36">
       <RadioButton x:Name="Iso" GroupName="Viewpoint" Content="Isometric" MinWidth="0" FontSize="12"/>
       <RadioButton x:Name="Overhead" GroupName="Viewpoint" Content="Top" MinWidth="0" FontSize="12" IsChecked="True"/>
      </StackPanel>
-     <StackPanel Orientation="Horizontal" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="2">
-      <Button x:Name="Minus" Content="−" ToolTipService.ToolTip="Zoom out"/>
-      <TextBlock x:Name="Zoom" FontFamily="Cascadia Mono, Consolas" FontSize="12" Margin="6,0" VerticalAlignment="Center" Text="100%"/>
-      <Button x:Name="Plus" Content="+" ToolTipService.ToolTip="Zoom in"/>
-      <Button x:Name="FitScene" ToolTipService.ToolTip="Fit scene" AutomationProperties.Name="Fit scene"><FontIcon Glyph="&#xE9A6;" FontSize="14"/></Button>
+     <StackPanel Orientation="Horizontal" Spacing="2" Height="36" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" BorderThickness="1" CornerRadius="8" Padding="3,0">
+      <Button x:Name="Minus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Zoom out" AutomationProperties.Name="Zoom out"><FontIcon Glyph="&#xE738;" FontSize="12"/></Button>
+      <Button x:Name="FitScene" Height="28" Width="52" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Show the whole house" AutomationProperties.Name="Show the whole house"><TextBlock x:Name="Zoom" FontFamily="Cascadia Mono, Consolas" FontSize="12" Text="100%"/></Button>
+      <Button x:Name="Plus" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Zoom in" AutomationProperties.Name="Zoom in"><FontIcon Glyph="&#xE710;" FontSize="12"/></Button>
+      <Border Width="1" Height="16" Background="{ThemeResource OverlayEdge}" Margin="2,0"/>
+      <ToggleButton x:Name="Follow" Height="28" Width="32" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Centre on robot" AutomationProperties.Name="Centre on robot"><FontIcon Glyph="&#xE81D;" FontSize="14"/></ToggleButton>
      </StackPanel>
-     <Button x:Name="Options" Content="•••" AutomationProperties.Name="Scene options" ToolTipService.ToolTip="More scene controls"/>
+     <Button x:Name="Options" Content="•••" Height="36" Background="{ThemeResource OverlayBrush}" BorderBrush="{ThemeResource OverlayEdge}" VerticalAlignment="Top" AutomationProperties.Name="Scene options" ToolTipService.ToolTip="More scene controls"/>
     </StackPanel>
+   </Grid>
+   <Button Grid.Row="1" x:Name="CompareOpen" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Padding="6,4" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Compare with the house" AutomationProperties.Name="Compare with the house"><FontIcon Glyph="&#xE8A9;" FontSize="14"/></Button>
+   <Grid Grid.Row="1" x:Name="Compare" Visibility="Collapsed" Padding="16" RowSpacing="12" ColumnSpacing="12" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" CornerRadius="8">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <TextBlock Grid.ColumnSpan="3" Text="Robot map and the house" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    <Button x:Name="CompareClose" Grid.Column="2" HorizontalAlignment="Right" Content="Done"/>
+    <TextBlock Grid.Row="1" Text="House and true path" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock Grid.Row="1" Grid.Column="1" Text="Robot map and believed path" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock Grid.Row="1" Grid.Column="2" Text="Robot map over the house" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <Grid Grid.Row="2" x:Name="Compare0" AutomationProperties.Name="House and true path"/>
+    <Grid Grid.Row="2" Grid.Column="1" x:Name="Compare1" AutomationProperties.Name="Robot map and believed path"/>
+    <Grid Grid.Row="2" Grid.Column="2" x:Name="Compare2" AutomationProperties.Name="Robot map over the house"/>
+    <TextBlock Grid.Row="3" Grid.ColumnSpan="3" FontSize="12" TextWrapping="Wrap" Text="Green: true path. Blue: the robot's walls and believed path."/>
    </Grid>
    <StackPanel Grid.Row="1" x:Name="Extras" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,56,12,0" Spacing="6" Padding="10" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
     <ComboBox x:Name="MapMode" AutomationProperties.Name="Floor view" SelectedIndex="0"><ComboBoxItem Content="Scene and SLAM"/><ComboBoxItem Content="Robot map"/><ComboBoxItem Content="Registered map"/><ComboBoxItem Content="LiDAR reference"/></ComboBox>
-    <StackPanel Orientation="Horizontal" Spacing="6"><CheckBox x:Name="Follow" Content="Follow robot" IsChecked="False"/><Button x:Name="ExportScan" Content="Scan CSV"/></StackPanel>
+    <StackPanel Orientation="Horizontal" Spacing="6"><Button x:Name="ExportScan" Content="Scan CSV"/></StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="4"><Button x:Name="TurnLeft" Content="↶" ToolTipService.ToolTip="Rotate left"/><Button x:Name="TurnRight" Content="↷" ToolTipService.ToolTip="Rotate right"/><Button x:Name="CloseOptions" Content="Close"/></StackPanel>
    </StackPanel>
  </Grid>
@@ -215,7 +230,11 @@
     <Grid x:Name="LinuxPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid><TextBlock Text="Linux UART0" Margin="4,6" FontWeight="SemiBold"/><TextBlock x:Name="LinuxCount" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Margin="4"/></Grid>
-      <TextBox x:Name="Linux" AutomationProperties.Name="Linux console" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
+      <Border Grid.Row="1" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
+       <ScrollViewer x:Name="LinuxScroll" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Auto" Padding="8,4">
+        <TextBlock x:Name="Linux" AutomationProperties.Name="Linux console" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
+       </ScrollViewer>
+      </Border>
       <Grid Grid.Row="2" ColumnSpacing="4">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <TextBox x:Name="Input" AutomationProperties.Name="UART0 command" PlaceholderText="UART0 command"/><Button x:Name="Send" Content="Send" Grid.Column="1"/>
@@ -224,7 +243,11 @@
     <Grid x:Name="McuPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" Grid.Column="1" RowSpacing="4">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid><TextBlock Text="STM32 USART1" Margin="4,6" FontWeight="SemiBold"/><TextBlock x:Name="StmCount" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Margin="4"/></Grid>
-      <TextBox x:Name="Stm" AutomationProperties.Name="STM32 console" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
+      <Border Grid.Row="1" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
+       <ScrollViewer x:Name="StmScroll" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Auto" Padding="8,4">
+        <TextBlock x:Name="Stm" AutomationProperties.Name="STM32 console" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap"/>
+       </ScrollViewer>
+      </Border>
 <TextBlock Grid.Row="2" Text="USART1  ·  Read-only" Margin="4,8" FontSize="12"/>
     </Grid>
     <Grid x:Name="AnalyzerPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" Grid.Column="2" RowSpacing="4">
@@ -255,27 +278,31 @@
     </Grid>
     <ScrollViewer Grid.Row="1" x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
       <StackPanel MaxWidth="784" Padding="24,0,24,16" Spacing="12">
-       <Grid Padding="16,12" ColumnSpacing="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <ComboBox x:Name="Preset" Header="Load a preset" HorizontalAlignment="Stretch" SelectedIndex="0">
-          <ComboBoxItem Content="S50 · Default map"/><ComboBoxItem Content="Saved board paths"/>
-        </ComboBox>
-        <Button Grid.Column="1" x:Name="LoadPreset" VerticalAlignment="Bottom" MinWidth="96" Content="Load"/>
-       </Grid>
        <StackPanel Padding="16" Spacing="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-        <TextBlock Text="Simulation mode" FontWeight="SemiBold"/>
-        <ComboBox x:Name="RunMode" AutomationProperties.Name="Session mode" SelectedIndex="0" HorizontalAlignment="Stretch">
-          <ComboBoxItem Content="S50 · native MCU + navigation"/><ComboBoxItem Content="STM32 + R16 board"/><ComboBoxItem Content="STM32 bench"/>
+        <TextBlock Text="1 · House" FontWeight="SemiBold"/>
+        <ComboBox x:Name="House" AutomationProperties.Name="House" HorizontalAlignment="Stretch" SelectedIndex="0">
+          <ComboBoxItem Content="Default House"/><ComboBoxItem Content="Small room (example)"/><ComboBoxItem Content="Other scene file"/>
         </ComboBox>
-        <TextBlock Text="Inputs" Margin="0,10,0,0" FontWeight="SemiBold"/>
  <Grid x:Name="SceneRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="Scene file" x:Name="ScenePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickScene" Content="Browse…"/></Grid>
+          <TextBox AutomationProperties.Name="Scene file" x:Name="ScenePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickScene" Content="Browse…"/></Grid>
+        <TextBlock Text="2 · Robot" Margin="0,10,0,0" FontWeight="SemiBold"/>
+        <ComboBox x:Name="Robot" AutomationProperties.Name="Robot model" HorizontalAlignment="Stretch" SelectedIndex="0">
+          <ComboBoxItem Content="Roborock S50"/><ComboBoxItem Content="Roborock S6 Pure"/><ComboBoxItem Content="Xiaomi Mijia G1 (MJSTG1)"/>
+        </ComboBox>
+        <TextBlock Text="3 · Processors" Margin="0,10,0,0" FontWeight="SemiBold"/>
+        <TextBlock x:Name="ProcessorNote" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        <ComboBox x:Name="McuKind" Header="MCU · STM32F103 (Cortex-M3)" HorizontalAlignment="Stretch" SelectedIndex="0">
+          <ComboBoxItem Content="Native library"/><ComboBoxItem x:Name="McuEmulated" Content="Emulated Cortex-M3, from a flash image"/>
+        </ComboBox>
         <Grid x:Name="McuRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="MCU library" x:Name="McuPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickMcu" Content="Browse…"/></Grid>
-        <Grid x:Name="NavRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="Navigation library" x:Name="NavPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickNav" Content="Browse…"/></Grid>
+          <TextBox Header="MCU library (.dll)" x:Name="McuPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickMcu" Content="Browse…"/></Grid>
         <Grid x:Name="FlashRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox Header="STM32 image" x:Name="FlashPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickFlash" Content="Browse…"/></Grid>
+          <TextBox Header="STM32 flash image" x:Name="FlashPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickFlash" Content="Browse…"/></Grid>
+        <ComboBox x:Name="ApKind" Header="Linux processor · Allwinner R16 (Cortex-A7)" Margin="0,6,0,0" HorizontalAlignment="Stretch" SelectedIndex="0">
+          <ComboBoxItem Content="Native navigation library"/><ComboBoxItem x:Name="ApEmulated" Content="Emulated Cortex-A7, from a Linux boot directory"/><ComboBoxItem x:Name="ApNone" Content="Not simulated (MCU bench)"/>
+        </ComboBox>
+        <Grid x:Name="NavRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBox Header="Navigation library (.dll)" x:Name="NavPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickNav" Content="Browse…"/></Grid>
         <Grid x:Name="BootRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBox Header="Linux boot directory" x:Name="BootPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickBoot" Content="Browse…"/></Grid>
         <Grid x:Name="KernelRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -297,7 +324,7 @@
          <TextBlock Text="Saved board paths" FontWeight="SemiBold"/>
          <TextBlock Text="Removing the preset keeps your files on disk." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
         </StackPanel>
-        <Button x:Name="Forget" Grid.Column="1" Content="Remove preset…"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Button x:Name="LoadBoard" Content="Load"/><Button x:Name="Forget" Content="Remove preset…"/></StackPanel>
        </Grid>
        <StackPanel x:Name="ConfirmRemoval" Visibility="Collapsed" Padding="16" Spacing="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
         <TextBlock Text="Remove the saved paths from this account?" TextWrapping="Wrap"/>
@@ -307,8 +334,16 @@
         </StackPanel>
        </StackPanel>
        <Expander Header="About SweeperSim" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-        <StackPanel Spacing="4"><TextBlock Text="Part of the IoT-Liberator family"/>
-        <HyperlinkButton Content="SweeperSim on GitHub" NavigateUri="https://github.com/IoT-Liberator/SweeperSim"/></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="16">
+         <Image x:Name="AboutIcon" Width="64" Height="64" VerticalAlignment="Top"/>
+         <StackPanel Spacing="4">
+          <TextBlock x:Name="AboutName" Text="SweeperSim" FontWeight="SemiBold"/>
+          <TextBlock Text="Copyright © 2026 Răzvan-Corneliu VILT"/>
+          <TextBlock MaxWidth="560" TextWrapping="Wrap" Text="Licensed under the Apache License 2.0. The separate unicorn-worker process and its shims are GPL-2.0-only."/>
+          <TextBlock Text="Part of the IoT-Liberator family"/>
+          <HyperlinkButton Padding="0" Content="SweeperSim on GitHub" NavigateUri="https://github.com/IoT-Liberator/SweeperSim"/>
+         </StackPanel>
+        </StackPanel>
        </Expander>
       </StackPanel>
     </ScrollViewer>
