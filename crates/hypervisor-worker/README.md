@@ -111,6 +111,13 @@ no ECC bytes and reports no errors. The file is not what a chip reader gives,
 which has the ECC and system bytes between the data, so a dump taken from a
 real chip does not fit: make the file from a logical image with `nand-image`.
 
+## Parts
+
+`virt_worker::parts` holds models of what boards wire to such a chip, for now the
+ICM-20608 IMU. A part goes on a bus with `attach_i2c`; its interrupt pin is
+wired with `Rk3308::connect`, so that the pad follows the part at once and a
+sleeping guest wakes when the part next changes it.
+
 `linux::load_with_tree` loads an arm64 `Image`, the caller's device tree and an
 optional initramfs; it rewrites only the command line, the initramfs addresses
 and the memory node. It is a library only.

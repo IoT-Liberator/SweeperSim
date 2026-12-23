@@ -10,6 +10,7 @@ pub mod hvf;
 pub mod kvm;
 pub mod linux;
 pub mod machine;
+pub mod parts;
 pub mod rk3308;
 pub mod serve;
 pub mod watchdog;

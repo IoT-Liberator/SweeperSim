@@ -3,7 +3,7 @@
 //! the mainline driver touches them.
 
 use std::sync::{Arc, Mutex};
-use sweepersim_chip_rockchip_rk3308::{I2cDevice, Pin, Pwm, Rk3308, SpiDevice};
+use sweepersim_chip_rockchip_rk3308::{I2cDevice, Pin, Pwm, Rk3308, Signal, SpiDevice};
 
 const GRF: u64 = 0xff00_0000;
 const CRU: u64 = 0xff50_0000;
@@ -591,4 +591,43 @@ fn the_32_khz_clock_is_not_set_at_power_on() {
     let c = &mut Rk3308::new();
     assert_eq!(get(c, CRU + 0x108), 0);
     assert_eq!(get(c, CRU + 0x10c), 0);
+}
+
+/// High from 1000 ns until someone reads it away.
+#[derive(Clone, Default)]
+struct Alarm(Arc<Mutex<(u64, bool)>>);
+
+impl Signal for Alarm {
+    fn advance(&mut self, now: u64) {
+        let mut state = self.0.lock().unwrap();
+        if state.0 < 1000 && now >= 1000 {
+            state.1 = true;
+        }
+        state.0 = now;
+    }
+    fn due(&self) -> Option<u64> {
+        (self.0.lock().unwrap().0 < 1000).then_some(1000)
+    }
+    fn level(&self) -> Option<bool> {
+        Some(self.0.lock().unwrap().1)
+    }
+}
+
+#[test]
+fn a_connected_signal_moves_its_pad_when_it_changes() {
+    let c = &mut Rk3308::new();
+    let alarm = Alarm::default();
+    let pad = Pin::new(0, 'A', 2);
+    c.connect(pad, Box::new(alarm.clone()));
+    assert_eq!(c.next_event(), Some(1000), "the clock stops there");
+    let level = |c: &mut Rk3308| get(c, GPIO0 + 0x50) >> 2 & 1;
+    c.advance(999);
+    assert_eq!(level(c), 0);
+    c.advance(1000);
+    assert_eq!(level(c), 1);
+    assert_eq!(c.next_event(), None);
+    // What a bus access changes shows with that access.
+    alarm.0.lock().unwrap().1 = false;
+    set(c, GPIO0 + 0x04, 0);
+    assert_eq!(level(c), 0);
 }
