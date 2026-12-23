@@ -118,6 +118,7 @@ fn handle_with(capabilities: Capabilities, end: Option<u64>, fake: Fake) -> Hand
         initial: native::clock(0),
         start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
         legacy: None,
+        processors: crate::robot::resolve_value("roborock_s50").unwrap().robot.processors,
     })
 }
 
@@ -509,4 +510,15 @@ fn the_environment_selects_the_process_model() {
         assert!(out.status.success(), "{value}: {}", String::from_utf8_lossy(&out.stdout));
         assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "{value}");
     }
+}
+
+#[test]
+fn a_catalog_lists_only_the_channels_of_slots_the_robot_has() {
+    let mut robot = crate::robot::resolve_value("roborock_s50").unwrap().robot;
+    robot.processors[0].name = "linux".into();
+    robot.processors[1].name = "motion".into();
+    let listed = describe(robot_model(), &robot);
+    let ids: Vec<&str> = listed.channels.iter().map(|c| c.id.0.as_str())
+        .chain(listed.signals.iter().map(|s| s.id.0.as_str())).collect();
+    assert!(!ids.iter().any(|id| id.starts_with("ap.") || id.starts_with("mcu.")), "{ids:?}");
 }

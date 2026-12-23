@@ -23,15 +23,6 @@ pub const TICKS_PER_MS: u64 = 72_000;
 pub const S50_ID: u32 = 1;
 pub const K10_ID: u32 = 3;
 
-pub fn model_id(name: &str) -> u32 {
-    match name {
-        "roborock_s50" => S50_ID,
-        "roborock_s6_pure" => 2,
-        "switchbot_k10_plus" => K10_ID,
-        "xiaomi_mijia_g1_mjstg1" => 4,
-        _ => 0,
-    }
-}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Ray {
@@ -99,19 +90,6 @@ pub enum Topology {
 }
 
 impl Topology {
-    pub fn for_model(name: &str) -> Self {
-        if model_id(name) == K10_ID {
-            Self::Direct
-        } else {
-            Self::Distributed
-        }
-    }
-    pub const fn slots(self) -> &'static [&'static str] {
-        match self {
-            Self::Direct => &["ap"],
-            Self::Distributed => &["ap", "mcu"],
-        }
-    }
     pub const fn ap_role(self) -> u32 {
         match self {
             Self::Direct => DIRECT,

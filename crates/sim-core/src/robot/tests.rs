@@ -604,3 +604,96 @@ fn the_full_model_names_what_is_wrong() {
     );
     assert_eq!(Model::parse(&broken).unwrap_err(), "joint drive_left: must be revolute");
 }
+
+#[test]
+fn a_description_without_processors_is_refused_with_the_lines_to_add() {
+    let from = BUILT_IN.find("<sim:processors").unwrap();
+    let to = BUILT_IN.find("</sim:processors>").unwrap() + "</sim:processors>".len();
+    let old = BUILT_IN.replace(&BUILT_IN[from..to], "");
+    let error = Robot::parse(&old).unwrap_err();
+    assert!(error.starts_with("no <sim:processors>. Add inside <model>"), "{error}");
+    // The lines shown are lines that load.
+    let shown = &error[error.find("    <sim:profile>").unwrap()..error.find("\nA robot whose").unwrap()];
+    let model = "<model name=\"roborock_s50\">\n";
+    let repaired = old
+        .replace("<sim:profile>1</sim:profile>", "")
+        .replace("<sim:board>s50_mainboard</sim:board>", "")
+        .replace(model, &format!("{model}{shown}\n"));
+    let repaired = Robot::parse(&repaired).unwrap();
+    let s50 = Robot::parse(BUILT_IN).unwrap();
+    assert_eq!(repaired.processors, s50.processors);
+    assert_eq!((repaired.model.profile, repaired.board, repaired.tightly_coupled), (1, s50.board, Some(false)));
+}
+
+#[test]
+fn every_built_in_states_its_profile_board_and_processors() {
+    for entry in sweepersim_robots::ROBOTS {
+        let robot = Robot::parse(entry.sdf).unwrap();
+        assert_eq!(robot.model.profile, entry.id, "{}", entry.name);
+        let board = robot.board.as_deref().expect(entry.name);
+        assert!(sweepersim_robots::by_name(board).is_none(), "{board} is a robot's name");
+        assert_eq!((robot.slot(Role::Navigation), robot.slot(Role::Motion)), (Some("ap"), Some("mcu")), "{}", entry.name);
+    }
+}
+
+#[test]
+fn processors_must_make_a_wiring_the_engine_knows() {
+    let mcu = "name=\"mcu\" chip=\"STM32F103\" role=\"motion\"";
+    for (wrong, message) in [
+        (mcu.replace("motion", "navigation"), "one navigation and one motion"),
+        (mcu.replace("motion", "driving"), "role must be"),
+        (mcu.replace("\"mcu\"", "\"ap\""), "must be unique"),
+        (mcu.replace("chip=\"STM32F103\" ", ""), "needs chip"),
+        (format!("{mcu} optional=\"maybe\""), "optional must be true or false"),
+    ] {
+        let sdf = BUILT_IN.replace(mcu, &wrong);
+        assert_ne!(sdf, BUILT_IN);
+        let error = Robot::parse(&sdf).unwrap_err();
+        assert!(error.contains(message), "{wrong}: {error}");
+    }
+}
+
+#[test]
+fn a_slot_name_cannot_take_the_engines_signals() {
+    let named = |name: &str| Robot::parse(&BUILT_IN.replace("name=\"mcu\"", &format!("name=\"{name}\"")));
+    for name in ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine"] {
+        let error = named(name).err().unwrap_or_else(|| panic!("{name} loads"));
+        assert!(error.contains("the engine's"), "{name}: {error}");
+    }
+    for name in ["m.cu", " a p,=", "MCU", "a:1"] {
+        let error = named(name).err().unwrap_or_else(|| panic!("{name} loads"));
+        assert!(error.contains("a-z, 0-9"), "{name}: {error}");
+    }
+    assert!(named("radio_2-b").is_ok());
+}
+
+#[test]
+fn a_misspelling_in_the_declarations_is_refused() {
+    let block = BUILT_IN.find("<sim:processors").unwrap()..BUILT_IN.find("</sim:processors>").unwrap() + 17;
+    let twice = |part: &str| (part.to_string(), format!("{part}{part}"));
+    let swap = |from: &str, to: &str| (from.to_string(), to.to_string());
+    let motion = "role=\"motion\"/>";
+    for ((from, to), message) in [
+        (swap(motion, "role=\"motion\" optinal=\"true\"/>"), "unknown attribute optinal"),
+        (swap("<sim:processors ", "<sim:processors coupled=\"no\" "), "unknown attribute coupled"),
+        (swap("</sim:processors>", "<sim:procesor name=\"radio\"/></sim:processors>"), "unknown element procesor"),
+        (swap("</sim:processors>", "<processor name=\"radio\"/></sim:processors>"), "unknown element processor"),
+        (swap(motion, "role=\"motion\"><sim:pin/></sim:processor>"), "unknown element pin"),
+        (swap("<sim:profile>1", "<sim:profile version=\"2\">1"), "unknown attribute version"),
+        (swap("<sim:board>", "<sim:board><sim:name/>"), "unknown element name"),
+        (twice(&BUILT_IN[block]), "sim:processors: given twice"),
+        (twice("<sim:profile>1</sim:profile>"), "sim:profile: given twice"),
+        (twice("<sim:board>s50_mainboard</sim:board>"), "sim:board: given twice"),
+    ] {
+        let sdf = BUILT_IN.replacen(&from, &to, 1);
+        assert_ne!(sdf, BUILT_IN, "{from}");
+        let error = Robot::parse(&sdf).err().unwrap_or_else(|| panic!("{to} loads"));
+        assert!(error.contains(message), "{to}: {error}");
+    }
+}
+
+#[test]
+fn an_unconfirmed_pairing_is_not_stated_as_fact() {
+    let g1 = resolve_value("xiaomi_mijia_g1_mjstg1").unwrap().robot;
+    assert!(g1.processors.iter().all(|p| p.chip == "unknown"), "{:?}", g1.processors);
+}

@@ -27,7 +27,7 @@
 //!
 //! abi=1. Role 1 controls the MCU, 2 is navigation, 3 is a direct AP.
 //! A direct AP consumes the drive request and alone drives physics.
-//! An optional sweepersim_fw_profile_v1() -> u32 returns the robot model ID.
+//! An optional sweepersim_fw_profile_v1() -> u32 returns the profile number.
 //! NULL create or nonzero step fails
 //! the run. Every successful create has exactly one destroy before dlclose.
 //! Inputs are borrowed only during step; callbacks are serial on this thread.
@@ -317,7 +317,7 @@ pub(crate) mod native {
             ("input_bytes", std::mem::size_of::<v2::Input>().to_string()),
             ("output_bytes", std::mem::size_of::<v2::Output>().to_string()),
             ("robot", graph.robot.name.clone()),
-            ("robot_id", crate::robot::model_id(&graph.robot.name).to_string()),
+            ("robot_id", graph.robot.model.profile.to_string()),
             ("slots", slots),
             ("strict", graph.strict.to_string()),
             ("link", link),
@@ -561,7 +561,7 @@ pub(crate) mod native {
             recorder: Option<crate::observe::telemetry::Recorder>,
             soc: Option<f64>,
         ) -> Result<Self, String> {
-            let model = crate::robot::model_id(&graph.robot.name);
+            let model = graph.robot.model.profile;
             let two = graph.mcu.is_some();
             let flags = u32::from(graph.strict) * v2::STRICT + u32::from(graph.link.is_some()) * v2::LINK;
             let configs = [

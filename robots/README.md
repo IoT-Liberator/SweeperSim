@@ -16,9 +16,29 @@ robots/NAME/
 | `s6-pure` | 2 | `roborock_s6_pure` | Roborock S6 Pure |
 | `mjstg1` | 4 | `xiaomi_mijia_g1_mjstg1` | Xiaomi Mijia G1 (MJSTG1) |
 
-The directory name is only a path. `--robot`, the C interfaces, recordings and the MCP server use the built-in name or the ID. ID 3 is reserved in the code for a robot that has no directory here.
+The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is reserved in the code for a robot that has no directory here.
 
 The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations.
+
+## Processors, board and profile
+
+Three `sim:` elements inside `<model>` say what the robot is made of:
+
+```xml
+<sim:profile>1</sim:profile>
+<sim:board>s50_mainboard</sim:board>
+<sim:processors tightly_coupled="false">
+  <sim:processor name="ap" chip="Allwinner R16" role="navigation"/>
+  <sim:processor name="mcu" chip="STM32F103" role="motion"/>
+</sim:processors>
+```
+
+- `sim:processors` is required. `name` is the slot: what sessions and events call the processor, unique, made of `a-z`, `0-9`, `_` and `-`, and none of the engine's own names (`motor`, `navigation`, `panel`, `lidar`, `sense`, `link`, `world`, `engine`). The firmware interface, the command line and the emulated board use `ap` and `mcu`. `chip` is the part, or `unknown`. `role` is `motion`, `navigation`, `both` or `neither`; a robot has one navigation and one motion processor, or one with `both`. `optional="true"` marks a processor a session may leave out.
+- `tightly_coupled` is `true` when emulated and library processors may never be mixed, else `false`, or `unknown`.
+- `sim:board` names the board, not the robot, and with it the built-in class the wiring fits. Leave it out when none does.
+- `sim:profile` is the number firmware libraries report in `sweepersim_fw_profile_v1`, and what recordings and the physics history carry. Without it the number is 0, and a library that reports a profile is refused. A copy of a robot keeps its profile.
+
+An attribute or child element that these three do not define, or one of them given twice, is an error. A value that is not confirmed is `unknown`, or marked in a comment.
 
 ## The list
 
@@ -29,7 +49,7 @@ The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, 
 `NAME` is the directory, `name` the SDF model name.
 
 1. `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf` already loads it, without any code change. See `crates/sim-core/src/robot/mod.rs` for what is read.
-2. One line in `registry.tsv`, with an ID that was never used (1, 2, 3 and 4 are taken). The robot is now built in: `--robot name`, the MCP server and its resources, the recorded model number.
+2. One line in `registry.tsv`, with an ID that was never used (1, 2, 3 and 4 are taken) and the same number as `sim:profile`. The robot is now built in: `--robot name`, the MCP server and its resources.
 3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler then names the three places that need the case: `install` in `MechanicsModel.swift`, the station in `MechanicsStage.swift` and the brush colour in `S50Underside.swift`.
 4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `tools/check/test_mechanics_scene.py`.
 

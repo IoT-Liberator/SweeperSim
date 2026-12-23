@@ -20,6 +20,7 @@ mod store;
 mod emulated;
 
 use crate::session::*;
+use crate::robot::{ProcessorSpec, Role, Robot};
 use sweepersim_sil::Topology;
 use handle::{Handle, HandleParts};
 use std::{
@@ -162,11 +163,16 @@ fn slots(execution: Execution) -> BTreeMap<SlotId, SlotCapabilities> {
 
 /// What the native adapter implements.
 pub fn native_capabilities() -> Capabilities {
-    native_for(crate::robot::selected().robot.topology())
+    native_for(&crate::robot::selected().robot)
 }
 
-fn native_for(topology: Topology) -> Capabilities {
+fn native_for(robot: &Robot) -> Capabilities {
     use SessionOperation::*;
+    let library = SlotCapabilities {
+        execution: Execution::Native,
+        instruction_step: StepSupport::Unsupported,
+        operations: BTreeSet::new(),
+    };
     Capabilities {
         operations: [Start, RunUntil, Resume, Pause, Stop, Reset, SetPace, Step, Observation, Metrics, Events, ConfigureTrace, Inject]
             .into_iter()
@@ -176,7 +182,8 @@ fn native_for(topology: Topology) -> Capabilities {
         pace_while_running: true,
         pace_factors: true,
         event_timing: StampTiming::Exact,
-        slots: slots(Execution::Native).into_iter().filter(|(id, _)| topology.slots().contains(&id.0.as_str())).collect(),
+        slots: robot.processors.iter().filter(|p| p.role != Role::Neither)
+            .map(|p| (SlotId(p.name.clone()), library.clone())).collect(),
         channels: ["start", "dock", "spot"]
             .iter()
             .map(|key| channel(&format!("panel.key.{key}"), None, ChannelKind::DigitalLine, false))
@@ -187,7 +194,7 @@ fn native_for(topology: Topology) -> Capabilities {
             signal("navigation.request.linear", SignalLayer::Actuator, "m/s"),
             signal("navigation.request.angular", SignalLayer::Actuator, "rad/s"),
         ],
-        focus_mcu: (topology == Topology::Distributed).then(|| SlotId("mcu".into())),
+        focus_mcu: robot.slot(Role::Motion).map(|name| SlotId(name.into())),
         peripheral_step: false,
         // A control tick contains four physics integrations.
         world_step: false,
@@ -398,7 +405,7 @@ fn existing(path: &Path, what: &str) -> SessionResult<()> {
 
 struct Built {
     mode: RunMode,
-    topology: Topology,
+    processors: Vec<ProcessorSpec>,
     plan: Box<dyn handle::Plan>,
     capabilities: Capabilities,
     start: Pose,
@@ -441,15 +448,23 @@ impl EngineHost {
         {
             return unsupported("create", "link, strict, storage and recordings belong to software-in-the-loop sessions");
         }
-        let topology = if let Some(choice) = &native {
-            choice.robot.topology()
+        let robot = if let Some(choice) = &native {
+            &choice.robot
         } else {
             check_robot(&config.robot).map_err(|detail| SessionError::Unsupported { operation: "create", detail })?;
-            Topology::Distributed
+            let robot = &crate::robot::selected().robot;
+            if !has_board_slots(robot) {
+                return unsupported("create", "the emulated board's processors are ap (navigation) and mcu (motion)");
+            }
+            robot
         };
+        let topology = robot.topology();
+        let processors = robot.processors.clone();
+        let mut expected: Vec<_> = processors.iter().filter(|p| p.role != Role::Neither).map(|p| p.name.as_str()).collect();
+        expected.sort_unstable();
         let names: Vec<_> = config.slots.keys().map(|s| s.0.as_str()).collect();
-        if names != topology.slots() {
-            return invalid(format!("{} expects slots {:?}, got {names:?}", config.robot.id, topology.slots()));
+        if names != expected {
+            return invalid(format!("{} expects slots {expected:?}, got {names:?}", config.robot.id));
         }
         if let Some(end) = config.end {
             if end.0 == 0 || end.0 > 86_400 * 1000 * MS {
@@ -498,8 +513,11 @@ impl EngineHost {
                     ("seed", config.seed.to_string()),
                 ];
                 let selected = Arc::new(choice.robot);
-                let mcu = (topology == Topology::Distributed).then(|| library("mcu")).transpose()?;
-                let mut graph = crate::sil::native::Graph::new(selected, mcu, library("ap")?)
+                let mcu = selected.slot(Role::Motion).map(&library).transpose()?;
+                let navigation = processors.iter().find(|p| p.navigates()).expect("checked by Robot::parse");
+                let navigation = library(&navigation.name)?;
+                let capabilities = native_for(&selected);
+                let mut graph = crate::sil::native::Graph::new(selected, mcu, navigation)
                     .map_err(|detail| SessionError::InvalidArgument { detail })?;
                 if let Some(link) = &options.link {
                     link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
@@ -525,10 +543,10 @@ impl EngineHost {
                     scene_state,
                     battery_soc: options.battery_soc,
                 };
-                Ok(Built { mode, topology, plan: Box::new(plan), capabilities: native_for(topology), start })
+                Ok(Built { mode, processors, plan: Box::new(plan), capabilities, start })
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
-                self.build_emulated(config, mode, command, start, scene_state, options)
+                self.build_emulated(config, mode, command, start, scene_state, options, processors)
             }
         }
     }
@@ -541,6 +559,7 @@ impl EngineHost {
         start: Pose,
         scene_state: Arc<SceneState>,
         options: &CreateOptions,
+        processors: Vec<ProcessorSpec>,
     ) -> SessionResult<Built> {
         use crate::sil::processor_nodes::{Selection, NODE_ABI};
         let mut capabilities = emulated_capabilities();
@@ -628,7 +647,7 @@ impl EngineHost {
             battery_soc: options.battery_soc,
             board_access: options.board_access,
         };
-        Ok(Built { mode, topology: Topology::Distributed, plan: Box::new(plan), capabilities, start })
+        Ok(Built { mode, processors, plan: Box::new(plan), capabilities, start })
     }
 
     /// `create` with adapter-only options.
@@ -659,7 +678,7 @@ impl EngineHost {
             detail: "session identifiers exhausted".into(),
         })?;
         let initial = match built.mode {
-            RunMode::Native => native::graph_clock(0, built.topology),
+            RunMode::Native => native::graph_clock(0, &built.processors),
             _ => Clock {
                 committed: VirtualTime(0),
                 frontier: Frontier::Coherent,
@@ -677,6 +696,7 @@ impl EngineHost {
             initial,
             start: built.start,
             legacy: options.legacy_text,
+            processors: built.processors,
         }));
         registry.sessions.insert(serial, handle.clone());
         if role == SessionRole::Application {
@@ -686,26 +706,34 @@ impl EngineHost {
     }
 }
 
+/// Whether the robot's slots are those of the emulated board, whose channels
+/// and wiring name them.
+fn has_board_slots(robot: &Robot) -> bool {
+    [robot.slot(Role::Navigation), robot.slot(Role::Motion)] == [Some("ap"), Some("mcu")]
+}
+
+fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
+    let mut native = native_for(robot);
+    if has_board_slots(robot) {
+        native.channels.extend(emulated_capabilities().channels);
+        native.signals.extend(emulated_capabilities().signals);
+    }
+    RobotDescriptor {
+        model,
+        slots: robot.processors.iter().filter(|p| p.role != Role::Neither).map(|p| {
+            let role = if p.role == Role::Motion { SlotRole::Microcontroller } else { SlotRole::ApplicationProcessor };
+            (SlotId(p.name.clone()), role)
+        }).collect(),
+        focus_mcu: native.focus_mcu,
+        channels: native.channels,
+        scenes: Vec::new(),
+        signals: native.signals,
+    }
+}
+
 impl SessionHost for EngineHost {
     fn catalog(&self) -> SessionResult<Vec<RobotDescriptor>> {
-        let model = robot_model();
-        let topology = crate::robot::selected().robot.topology();
-        let mut native = native_for(topology);
-        if topology == Topology::Distributed {
-            native.channels.extend(emulated_capabilities().channels);
-            native.signals.extend(emulated_capabilities().signals);
-        }
-        Ok(vec![RobotDescriptor {
-            model,
-            slots: topology.slots().iter().map(|&id| {
-                let role = if id == "mcu" { SlotRole::Microcontroller } else { SlotRole::ApplicationProcessor };
-                (SlotId(id.into()), role)
-            }).collect(),
-            focus_mcu: native.focus_mcu,
-            channels: native.channels,
-            scenes: Vec::new(),
-            signals: native.signals,
-        }])
+        Ok(vec![describe(robot_model(), &crate::robot::selected().robot)])
     }
 
     fn create(&self, role: SessionRole, request: CreateSession) -> SessionResult<Arc<dyn Session>> {

@@ -9,6 +9,13 @@
 <!-- Frame: REP-103, +X forward, +Y left, +Z up. The model origin is the geometric centre of the shell, at floor level. SI units. The sim: elements hold data that SDF has no place for. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="xiaomi_mijia_g1_mjstg1">
+    <sim:profile>4</sim:profile> <!-- the number recordings and firmware libraries carry -->
+    <sim:board>g1_mainboard</sim:board>
+    <!-- [unconfirmed] The robot has an AM308S and an ESP32 (WROOM-32D). Which chip does what, how they are wired and how tightly they are coupled is not known, so neither slot names a chip: the roles below only give the firmware libraries their two slots. -->
+    <sim:processors tightly_coupled="unknown">
+      <sim:processor name="ap" chip="unknown" role="navigation"/> <!-- [unconfirmed] -->
+      <sim:processor name="mcu" chip="unknown" role="motion"/> <!-- [unconfirmed] -->
+    </sim:processors>
     <self_collide>false</self_collide>
     <link name="chassis">
       <!-- Chassis without wheels, bumper and front caster. Total robot mass 2.8 kg (from one review, tank state unknown; to be weighed), including wheels and bumper. Centre of mass of the whole robot [x, y, z]: 0.015 0 0.038 [estimate: ahead of the axle, the robot rests on the front caster]. The chassis mass, centre and inertia are derived so that the assembly reproduces them: the other parts are subtracted from the whole-robot values, each with its own inertia and the parallel-axis term about the common centre of mass. Products of inertia are neglected. -->

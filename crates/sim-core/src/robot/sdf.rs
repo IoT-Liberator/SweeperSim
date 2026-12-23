@@ -238,14 +238,11 @@ impl Robot {
             }
         }
 
-        let topology = match model.sim("controller_topology") {
-            Ok(e) => Some(match e.node.text().map(str::trim) {
-                Some("direct_ap") => sweepersim_sil::Topology::Direct,
-                Some("distributed") => sweepersim_sil::Topology::Distributed,
-                _ => return Err(format!("{}: expected direct_ap or distributed", e.path)),
-            }),
-            Err(_) => None,
-        };
+        let (processors, tightly_coupled) = processors(&model)?;
+        let board = declaration(&model, "board", &[], None)?.map(|e| {
+            e.node.text().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string)
+                .ok_or_else(|| format!("{}: empty", e.path))
+        }).transpose()?;
         let mechanical = Model::parse(text)?;
         Ok(Self {
             name,
@@ -268,11 +265,111 @@ impl Robot {
                     pad_size: pads.sim("size")?.numbers()?,
                 })
             }).transpose()?,
-            topology,
+            board,
+            processors,
+            tightly_coupled,
             track: 2.0 * left_y,
             model: mechanical,
         })
     }
+}
+
+/// What a description without `sim:processors` is told to add.
+const ADD_PROCESSORS: &str = r#"no <sim:processors>. Add inside <model> (these are the S50's lines):
+    <sim:profile>1</sim:profile>
+    <sim:board>s50_mainboard</sim:board>
+    <sim:processors tightly_coupled="false">
+      <sim:processor name="ap" chip="Allwinner R16" role="navigation"/>
+      <sim:processor name="mcu" chip="STM32F103" role="motion"/>
+    </sim:processors>
+A robot whose one processor drives the wheels has one, named ap, with role="both". Leave out sim:profile if no firmware library reports a number for the robot, and sim:board if no built-in wiring fits. See robots/README.md."#;
+
+/// First parts of the engine's own channel and signal names, and its two
+/// domains: events are filed by that part, so no slot may be called so.
+const TAKEN: [&str; 8] = ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine"];
+
+/// `sim:profile`, `sim:board` or `sim:processors`, read strictly: given at
+/// most once, with no attribute or child element it does not define, so that
+/// a misspelling is an error and not something left out.
+fn declaration<'a, 'input>(
+    model: &Element<'a, 'input>, tag: &str, attributes: &[&str], child: Option<(&str, &[&str])>,
+) -> Result<Option<Element<'a, 'input>>, String> {
+    fn check(e: &Element, attributes: &[&str], child: Option<(&str, &[&str])>) -> Result<(), String> {
+        if let Some(a) = e.node.attributes().iter().find(|a| !attributes.contains(&a.name())) {
+            return Err(format!("{}: unknown attribute {}", e.path, a.name()));
+        }
+        for item in e.elements() {
+            match child {
+                Some((name, allowed)) if item.tag() == name && item.node.tag_name().namespace() == Some(SIM) => {
+                    check(&item, allowed, None)?;
+                }
+                _ => return Err(format!("{}: unknown element {}", e.path, item.tag())),
+            }
+        }
+        Ok(())
+    }
+    let mut found = model.node.children()
+        .filter(|n| n.tag_name().namespace() == Some(SIM) && n.tag_name().name() == tag)
+        .map(|n| model.at(n, &format!("sim:{tag}")));
+    let Some(first) = found.next() else { return Ok(None) };
+    if found.next().is_some() {
+        return Err(format!("{}: given twice", first.path));
+    }
+    check(&first, attributes, child)?;
+    Ok(Some(first))
+}
+
+/// `sim:processors`: the processors and whether they are tightly coupled.
+fn processors(model: &Element) -> Result<(Vec<ProcessorSpec>, Option<bool>), String> {
+    let processor: (&str, &[&str]) = ("processor", &["name", "chip", "role", "optional"]);
+    let list = declaration(model, "processors", &["tightly_coupled"], Some(processor))?
+        .ok_or(ADD_PROCESSORS)?;
+    let flag = |e: &Element, name: &str, value: Option<&str>| match value {
+        Some("true") => Ok(true),
+        Some("false") => Ok(false),
+        _ => Err(format!("{}: {name} must be true or false", e.path)),
+    };
+    let tightly_coupled = match list.node.attribute("tightly_coupled") {
+        Some("unknown") => None,
+        value => Some(flag(&list, "tightly_coupled", value)?),
+    };
+    let mut all: Vec<ProcessorSpec> = Vec::new();
+    for item in list.elements() {
+        let text = |name: &str| {
+            item.node.attribute(name).filter(|v| !v.is_empty())
+                .ok_or_else(|| format!("{}: needs {name}", item.path))
+        };
+        let name = text("name")?;
+        if !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b)) {
+            return Err(format!("{}: {name:?}: a name is made of a-z, 0-9, _ and -", item.path));
+        }
+        if TAKEN.contains(&name) {
+            return Err(format!("{}: {name:?} is one of the engine's own names", item.path));
+        }
+        if all.iter().any(|p| p.name == name) {
+            return Err(format!("{}: {name:?} must be unique", item.path));
+        }
+        all.push(ProcessorSpec {
+            name: name.into(),
+            chip: text("chip")?.into(),
+            role: match text("role")? {
+                "motion" => Role::Motion,
+                "navigation" => Role::Navigation,
+                "both" => Role::Both,
+                "neither" => Role::Neither,
+                _ => return Err(format!("{}: role must be motion, navigation, both or neither", item.path)),
+            },
+            optional: match item.node.attribute("optional") {
+                None => false,
+                value => flag(&item, "optional", value)?,
+            },
+        });
+    }
+    let count = |role| all.iter().filter(|p| p.role == role).count();
+    if !matches!([count(Role::Navigation), count(Role::Motion), count(Role::Both)], [1, 1, 0] | [0, 0, 1]) {
+        return Err(format!("{}: one navigation and one motion processor, or one with role both", list.path));
+    }
+    Ok((all, tightly_coupled))
 }
 
 /// `sim:floor_friction`: named surfaces with static and kinetic friction.
@@ -414,8 +511,15 @@ impl Model {
             Err(_) => None,
         };
 
+        let profile = match declaration(&model, "profile", &[], None)? {
+            Some(e) => e.node.text().and_then(|t| t.trim().parse().ok())
+                .ok_or_else(|| format!("{}: expected a whole number", e.path))?,
+            None => 0,
+        };
+
         Ok(Self {
             name,
+            profile,
             links,
             joints,
             sensors,

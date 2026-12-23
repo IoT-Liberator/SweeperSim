@@ -4,7 +4,9 @@
      it describes no real product. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="synthetic_direct_ap">
-    <sim:controller_topology>direct_ap</sim:controller_topology>
+    <sim:processors tightly_coupled="unknown">
+      <sim:processor name="ap" chip="unknown" role="both"/>
+    </sim:processors>
     <self_collide>false</self_collide>
     <link name="chassis">
       <inertial>
@@ -632,11 +634,5 @@
         <sim:mode_max>55</sim:mode_max>
       </sim:power_consumption_watts>
     </sim:power_and_battery>
-    <sim:hardware_platform>
-      <sim:soc>Allwinner R16 (Quad-Core Cortex-A7)</sim:soc>
-      <sim:mcu>STM32F103VCT6 (ARM Cortex-M3)</sim:mcu>
-      <sim:ram_mb>256</sim:ram_mb>
-      <sim:nand_flash_mb>512</sim:nand_flash_mb>
-    </sim:hardware_platform>
   </model>
 </sdf>

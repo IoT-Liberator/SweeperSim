@@ -309,6 +309,7 @@ pub(crate) struct HandleParts {
     pub initial: Clock,
     pub start: Pose,
     pub legacy: Option<Box<dyn Write + Send>>,
+    pub processors: Vec<crate::robot::ProcessorSpec>,
 }
 
 impl Handle {
@@ -340,7 +341,7 @@ impl Handle {
                 destroyed: false,
             }),
             changed: Condvar::new(),
-            store: Mutex::new(EventStore::new(key, limit)),
+            store: Mutex::new(EventStore::new(key, limit, &parts.processors)),
         });
         Self {
             id: parts.id,
@@ -682,7 +683,9 @@ impl Session for Handle {
         let first = initial_observation(self.initial.clone(), self.scene.clone(), self.start);
         status.observation = Arc::new(first);
         let limit = usize::try_from(self.config.recording.max_trace_bytes.get()).unwrap_or(usize::MAX);
-        *self.shared.store() = EventStore::new(key, limit);
+        let mut store = self.shared.store();
+        *store = store.restarted(key, limit);
+        drop(store);
         drop(status);
         drop(control);
         if started {

@@ -2,10 +2,11 @@
 //! Retained events of one generation, bounded by bytes, read by cursor.
 
 use crate::session::{
-    ChannelId, Cursor, CursorPosition, Domain, Event, EventEntry, EventFilter, EventPage,
+    Cursor, CursorPosition, Domain, Event, EventEntry, EventFilter, EventPage,
     EventQuery, LocalTicks, LossCounts, SessionError, SessionKey, SessionResult, SlotId, Stamp,
     StampTiming, VirtualTime,
 };
+use crate::robot::ProcessorSpec;
 use std::collections::VecDeque;
 
 pub(crate) struct EventStore {
@@ -18,6 +19,9 @@ pub(crate) struct EventStore {
     losses: LossCounts,
     /// Events ever appended in this generation.
     appended: u64,
+    /// The robot's processors, and which of them navigates.
+    slots: Vec<SlotId>,
+    navigation: SlotId,
 }
 
 /// Rough retained size: the entry plus its heap payload.
@@ -50,35 +54,8 @@ fn weight(entry: &EventEntry) -> usize {
     std::mem::size_of::<EventEntry>() + payload
 }
 
-/// Slot a canonical channel ID belongs to: the part before the first dot.
-fn channel_domain(id: &ChannelId) -> Domain {
-    match id.0.split_once('.') {
-        Some((slot @ ("ap" | "mcu"), _)) => Domain::Slot(SlotId(slot.into())),
-        _ => Domain::World,
-    }
-}
-
-pub(crate) fn event_domain(event: &Event) -> Domain {
-    match event {
-        Event::Channel { id, .. } => channel_domain(id),
-        Event::ConsoleLine { channel, .. } => channel_domain(channel),
-        Event::Signal { id, .. } => match id.0.split_once('.') {
-            Some((slot @ ("ap" | "mcu"), _)) => Domain::Slot(SlotId(slot.into())),
-            _ => Domain::World,
-        },
-        Event::Contact(_) | Event::Truth(_) | Event::Sensor(_) => Domain::World,
-        Event::Estimate(_) => Domain::Slot(SlotId("ap".into())),
-        Event::Fault { slot: Some(slot), .. } => Domain::Slot(slot.clone()),
-        Event::Fault { slot: None, .. }
-        | Event::Log(_)
-        | Event::InjectionApplied(_)
-        | Event::State(_)
-        | Event::Loss { .. } => Domain::Engine,
-    }
-}
-
-fn matches(filter: &EventFilter, event: &Event) -> bool {
-    if !filter.domains.is_empty() && !filter.domains.contains(&event_domain(event)) {
+fn matches(filter: &EventFilter, domain: Domain, event: &Event) -> bool {
+    if !filter.domains.is_empty() && !filter.domains.contains(&domain) {
         return false;
     }
     if filter.channels.is_empty() && filter.signals.is_empty() {
@@ -98,7 +75,23 @@ fn matches(filter: &EventFilter, event: &Event) -> bool {
 }
 
 impl EventStore {
-    pub(crate) fn new(key: SessionKey, limit: usize) -> Self {
+    pub(crate) fn new(key: SessionKey, limit: usize, processors: &[ProcessorSpec]) -> Self {
+        let navigation = processors.iter().find(|p| p.navigates()).expect("checked by Robot::parse");
+        Self {
+            slots: processors.iter().map(|p| SlotId(p.name.clone())).collect(),
+            navigation: SlotId(navigation.name.clone()),
+            key,
+            entries: VecDeque::new(),
+            oldest: 0,
+            bytes: 0,
+            limit,
+            losses: LossCounts::default(),
+            appended: 0,
+        }
+    }
+
+    /// An empty store of the same robot's next generation.
+    pub(crate) fn restarted(&self, key: SessionKey, limit: usize) -> Self {
         Self {
             key,
             entries: VecDeque::new(),
@@ -107,6 +100,31 @@ impl EventStore {
             limit,
             losses: LossCounts::default(),
             appended: 0,
+            slots: self.slots.clone(),
+            navigation: self.navigation.clone(),
+        }
+    }
+
+    /// The domain of `slot.channel`: the slot's if the robot has it.
+    fn named(&self, id: &str) -> Domain {
+        id.split_once('.')
+            .and_then(|(name, _)| self.slots.iter().find(|slot| slot.0 == name))
+            .map_or(Domain::World, |slot| Domain::Slot(slot.clone()))
+    }
+
+    pub(crate) fn event_domain(&self, event: &Event) -> Domain {
+        match event {
+            Event::Channel { id, .. } => self.named(&id.0),
+            Event::ConsoleLine { channel, .. } => self.named(&channel.0),
+            Event::Signal { id, .. } => self.named(&id.0),
+            Event::Contact(_) | Event::Truth(_) | Event::Sensor(_) => Domain::World,
+            Event::Estimate(_) => Domain::Slot(self.navigation.clone()),
+            Event::Fault { slot: Some(slot), .. } => Domain::Slot(slot.clone()),
+            Event::Fault { slot: None, .. }
+            | Event::Log(_)
+            | Event::InjectionApplied(_)
+            | Event::State(_)
+            | Event::Loss { .. } => Domain::Engine,
         }
     }
 
@@ -188,7 +206,7 @@ impl EventStore {
             let time = entry.stamp.time;
             let in_window = query.from.is_none_or(|from| time >= from)
                 && query.before.is_none_or(|before| time < before);
-            if in_window && matches(&query.filter, &entry.event) {
+            if in_window && matches(&query.filter, self.event_domain(&entry.event), &entry.event) {
                 if items.len() == query.limit.get() {
                     more = true;
                     break;
@@ -222,11 +240,16 @@ impl EventStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::{Generation, SessionId};
+    use crate::session::{ChannelId, Generation, SessionId};
     use std::num::NonZeroUsize;
 
     fn key() -> SessionKey {
         SessionKey { id: SessionId::from_serial(1).unwrap(), generation: Generation(0) }
+    }
+
+    fn store(limit: usize) -> EventStore {
+        let s50 = crate::robot::resolve_value("roborock_s50").unwrap();
+        EventStore::new(key(), limit, &s50.robot.processors)
     }
 
     fn query(since: Option<Cursor>, limit: usize) -> EventQuery {
@@ -244,7 +267,7 @@ mod tests {
     #[test]
     fn pages_resume_from_their_cursor_and_report_eviction() {
         let one = std::mem::size_of::<EventEntry>() + 1;
-        let mut store = EventStore::new(key(), 3 * one);
+        let mut store = store(3 * one);
         for i in 0..5u64 {
             store.push(VirtualTime(i), StampTiming::Exact, None, Event::Log(i.to_string()));
         }
@@ -264,8 +287,27 @@ mod tests {
     }
 
     #[test]
+    fn a_slot_named_linux_owns_its_events() {
+        let linux = SlotId("linux".into());
+        let sdf = include_str!("../../../../robots/s50/robot.sdf").replace(r#"name="ap""#, r#"name="linux""#);
+        let renamed = crate::robot::Robot::parse(&sdf).unwrap();
+        let mut store = EventStore::new(key(), 1 << 20, &renamed.processors);
+        let uart = ChannelId("linux.uart0.tx".into());
+        store.push(
+            VirtualTime(1),
+            StampTiming::Exact,
+            None,
+            Event::ConsoleLine { channel: uart, bytes: b"boot".to_vec() },
+        );
+        let mut q = query(None, 10);
+        q.filter.domains.push(Domain::Slot(linux));
+        let filed = store.event_domain(&store.query(&query(None, 1)).unwrap().items[0].event);
+        assert_eq!(store.query(&q).unwrap().items.len(), 1, "filed under {filed:?}");
+    }
+
+    #[test]
     fn filters_by_channel_signal_and_time() {
-        let mut store = EventStore::new(key(), 1 << 20);
+        let mut store = store(1 << 20);
         let uart = ChannelId("ap.uart0.tx".into());
         store.push(
             VirtualTime(5),

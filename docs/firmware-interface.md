@@ -19,9 +19,9 @@ Over MCP this page is `sweepersim://firmware-interface`.
 
 The owner names the robots at launch: `sweepersim mcp --robot roborock_s50`
 (the built-in models) and `--robot FILE.sdf` (repeatable) for their own. A
-file is direct-AP when its model has
-`<sim:controller_topology>direct_ap</sim:controller_topology>`, or is named
-`switchbot_k10_plus`. The server does not hand out an owner's file;
+file states its processors in `sim:processors`; it is direct-AP when its one
+processor has `role="both"`. A file without `sim:processors` is refused, with
+the lines to add. The server does not hand out an owner's file;
 `sim_catalog` states its lidar, body radius, floor sensors and what is not
 modelled. On the command line it is `sweepersim run --robot FILE.sdf
 --navigation-library LIB`, without `--mcu-library`.
@@ -115,8 +115,8 @@ storage.
 
 Either may export `uint32_t sweepersim_fw_profile_v1(void)`, the robot the
 library was built for (1 `roborock_s50`, 2 `roborock_s6_pure`,
-3 `switchbot_k10_plus`, 4 `xiaomi_mijia_g1_mjstg1`; 0 any other); if exported
-it must equal the session's robot.
+3 `switchbot_k10_plus`, 4 `xiaomi_mijia_g1_mjstg1`); if exported it must
+equal the `sim:profile` of the session's robot.
 
 For each session, reset or replay:
 

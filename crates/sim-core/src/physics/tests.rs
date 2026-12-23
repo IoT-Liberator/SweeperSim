@@ -427,7 +427,7 @@ fn physics_history_follows_the_actual_joints_and_springs_of_each_model() {
         let selected = robot::resolve_value(id).unwrap();
         let model = &selected.robot.model;
         let mut w = Worker::with_model(model);
-        let code = robot::model_id(&model.name);
+        let code = model.profile;
         // Separate static storage for each private worker in this test.
         static RINGS: [history::History; sweepersim_robots::ROBOTS.len()] =
             [const { history::History::new() }; sweepersim_robots::ROBOTS.len()];

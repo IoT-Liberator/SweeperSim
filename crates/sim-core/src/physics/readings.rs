@@ -192,7 +192,7 @@ impl Fit {
             })
             .collect();
         Self {
-            model: crate::robot::model_id(&model.name),
+            model: model.profile,
             spring_reference: ["suspension_left", "suspension_right"]
                 .map(|name| joint(name).expect("checked by Model::parse").spring_reference),
             axle,

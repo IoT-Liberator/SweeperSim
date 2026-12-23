@@ -26,16 +26,6 @@ pub use selection::*;
 #[cfg(test)]
 const BUILT_IN: &str = include_str!("../../../../robots/s50/robot.sdf");
 
-/// The number recordings, the physics history and the interfaces carry for a
-/// model: the registry's for a built-in name, else the firmware interface's
-/// table, which also holds the reserved numbers.
-pub(crate) fn model_id(name: &str) -> u32 {
-    sweepersim_robots::by_name(name).map_or_else(|| sweepersim_sil::model_id(name), |r| r.id)
-}
-
-
-
-
 #[derive(Clone, Debug)]
 pub struct Robot {
     pub name: String,
@@ -59,10 +49,41 @@ pub struct Robot {
     /// Board contacts for the two suspension joints, scanner cap and bin.
     pub switches: Option<Switches>,
     pub(crate) charging: Option<crate::dock::RobotSide>,
-    /// `sim:controller_topology` when the file gives one.
-    topology: Option<sweepersim_sil::Topology>,
+    /// `sim:board`: the built-in class the wiring fits.
+    pub board: Option<String>,
+    /// `sim:processors`, in the file's order.
+    pub processors: Vec<ProcessorSpec>,
+    /// Whether emulated and library processors may never be mixed; `None`
+    /// when the file says it is unknown.
+    pub tightly_coupled: Option<bool>,
     /// The full mechanical model.
     pub model: Model,
+}
+
+/// One `sim:processor`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProcessorSpec {
+    /// The slot: what sessions, events and recordings call this processor.
+    pub name: String,
+    pub chip: String,
+    pub role: Role,
+    /// A session may leave it out.
+    pub optional: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Motion,
+    Navigation,
+    /// One processor that navigates and drives the wheels.
+    Both,
+    Neither,
+}
+
+impl ProcessorSpec {
+    pub fn navigates(&self) -> bool {
+        matches!(self.role, Role::Navigation | Role::Both)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,9 +169,18 @@ pub struct CleaningDrives {
 impl Robot {
 
 
-    /// Who drives the wheels: as the file says, else by the model's name.
+    /// Who drives the wheels.
     pub fn topology(&self) -> sweepersim_sil::Topology {
-        self.topology.unwrap_or_else(|| sweepersim_sil::Topology::for_model(&self.name))
+        if self.processors.iter().any(|p| p.role == Role::Both) {
+            sweepersim_sil::Topology::Direct
+        } else {
+            sweepersim_sil::Topology::Distributed
+        }
+    }
+
+    /// The name of the slot with this role.
+    pub fn slot(&self, role: Role) -> Option<&str> {
+        self.processors.iter().find(|p| p.role == role).map(|p| p.name.as_str())
     }
 
     /// Pose of the shell centre for a given axle pose.
@@ -197,6 +227,9 @@ fn rotate(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
 #[derive(Clone, Debug)]
 pub struct Model {
     pub name: String,
+    /// `sim:profile`: the number firmware libraries, recordings and the
+    /// physics history carry; 0 when the file gives none.
+    pub profile: u32,
     /// The first link is the root of the kinematic tree, the chassis.
     pub links: Vec<Link>,
     pub joints: Vec<Joint>,

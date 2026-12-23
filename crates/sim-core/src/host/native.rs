@@ -6,7 +6,7 @@
 
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use crate::session::*;
-use sweepersim_sil::Topology;
+use crate::robot::{ProcessorSpec, Role};
 use crate::sil::native::{Engine, Graph, LegacyText, SceneSpec, TickReport, POSE_MS, SCAN_MS};
 use std::{
     io::Write,
@@ -54,18 +54,18 @@ impl Plan for NativePlan {
 
 #[cfg(test)]
 pub(crate) fn clock(ms: u64) -> Clock {
-    graph_clock(ms, Topology::Distributed)
+    graph_clock(ms, &crate::robot::resolve_value("roborock_s50").unwrap().robot.processors)
 }
 
-pub(crate) fn graph_clock(ms: u64, topology: Topology) -> Clock {
+pub(crate) fn graph_clock(ms: u64, processors: &[ProcessorSpec]) -> Clock {
     let at = VirtualTime(ms * MS);
     let domain = |ticks: u64, rate: u64| DomainClock { at, ticks, ticks_per_second: NonZeroU64::new(rate).unwrap() };
     Clock {
         committed: at,
         frontier: Frontier::Coherent,
         // Each populated slot advances on the 1 kHz synthetic link clock.
-        slots: topology.slots().iter()
-            .map(|&slot| (SlotId(slot.into()), domain(ms, 1000)))
+        slots: processors.iter().filter(|p| p.role != Role::Neither)
+            .map(|p| (SlotId(p.name.clone()), domain(ms, 1000)))
             .collect(),
         // The 2.5 ms physics span that holds the committed instant.
         physics: domain(ms * 2 / 5, 400),
@@ -114,7 +114,7 @@ struct Pending {
 
 /// Publishes typed results of the ticks; owns nothing of the engine.
 struct Publisher {
-    topology: Topology,
+    processors: Vec<ProcessorSpec>,
     cliffs: usize,
     sample_ms: u64,
     trace: bool,
@@ -187,7 +187,7 @@ impl Publisher {
     fn observation(&self, ms: u64, engine: &Engine, duty: [f64; 2]) -> Observation {
         let at = VirtualTime(ms * MS);
         Observation {
-            clock: graph_clock(ms, self.topology),
+            clock: graph_clock(ms, &self.processors),
             scene: self.scene.clone(),
             truth: self.truth(ms, engine.pose(), engine.z_roll_pitch()),
             sensors: self.sensors(at, engine.sensors()),
@@ -318,7 +318,7 @@ impl Owner<'_> {
     fn publish(&mut self) {
         self.publish_sense();
         let ms = self.engine.ms();
-        self.shared.set_clock(graph_clock(ms, self.publisher.topology));
+        self.shared.set_clock(graph_clock(ms, &self.publisher.processors));
         self.shared.set_counters(self.counters());
         self.shared.publish(self.publisher.observation(ms, &self.engine, self.duty));
         self.last_publish = Instant::now();
@@ -327,7 +327,7 @@ impl Owner<'_> {
     /// Clock and counters for observers, at most every PUBLISH_EVERY.
     fn publish_clock(&mut self) {
         if self.last_publish.elapsed() >= PUBLISH_EVERY {
-            self.shared.set_clock(graph_clock(self.engine.ms(), self.publisher.topology));
+            self.shared.set_clock(graph_clock(self.engine.ms(), &self.publisher.processors));
             self.shared.set_counters(self.counters());
             self.last_publish = Instant::now();
         }
@@ -337,7 +337,7 @@ impl Owner<'_> {
         self.running = false;
         self.target = None;
         self.publish();
-        let mut report = stop_report(reason, graph_clock(self.engine.ms(), self.publisher.topology));
+        let mut report = stop_report(reason, graph_clock(self.engine.ms(), &self.publisher.processors));
         report.completed_steps = steps;
         self.shared.land(state, report, StampTiming::Exact);
     }
@@ -517,21 +517,21 @@ impl Owner<'_> {
     fn fail(&mut self, error: String) {
         self.running = false;
         self.shared.set_counters(self.counters());
-        self.shared.fail("native", error, graph_clock(self.engine.ms(), self.publisher.topology));
+        self.shared.fail("native", error, graph_clock(self.engine.ms(), &self.publisher.processors));
     }
 }
 
 fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: NativePlan, launch: Launch) {
     let engine = match Engine::open(&plan.graph, &plan.scene, plan.battery_soc) {
         Ok(engine) => engine,
-        Err(error) => return shared.fail("native", error, graph_clock(0, plan.graph.topology)),
+        Err(error) => return shared.fail("native", error, graph_clock(0, &plan.graph.robot.processors)),
     };
     let mut owner = Owner {
         shared,
         mailbox,
         engine,
         publisher: Publisher {
-            topology: plan.graph.topology,
+            processors: plan.graph.robot.processors.clone(),
             cliffs: plan.graph.robot.cliff.len(),
             sample_ms: plan.sample_ms,
             trace: launch.trace,
@@ -557,7 +557,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: NativePlan, la
         owner.admit(id, injection);
     }
     owner.publish();
-    shared.loaded(graph_clock(0, plan.graph.topology));
+    shared.loaded(graph_clock(0, &plan.graph.robot.processors));
     loop {
         if !owner.running {
             match owner.mailbox.recv() {

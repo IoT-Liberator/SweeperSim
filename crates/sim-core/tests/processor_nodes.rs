@@ -298,3 +298,29 @@ fn board_abi_inherits_each_unused_argument_independently() {
         }
     }
 }
+
+#[test]
+#[ignore = "build the firmware workspace examples"]
+fn a_renamed_s50_keeps_its_profile() {
+    let temp = Scratch::new();
+    let robot = temp.0.join("mine.sdf");
+    let sdf = include_str!("../../../robots/s50/robot.sdf");
+    let renamed = sdf.replace("<model name=\"roborock_s50\">", "<model name=\"my_s50\">");
+    assert_ne!(renamed, sdf);
+    fs::write(&robot, renamed).unwrap();
+    let library = plugin("sweepersim_fw_s50");
+    let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
+        .arg("run")
+        .arg("--robot")
+        .arg(&robot)
+        .arg("--scene")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-firmware/scenes/room.json"))
+        .arg("--navigation-library")
+        .arg(&library)
+        .arg("--mcu-library")
+        .arg(&library)
+        .args(["--for", "200ms"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}

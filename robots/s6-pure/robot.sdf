@@ -17,6 +17,13 @@
 <!-- Frame: REP-103, +X forward, +Y left, +Z up. The model origin is the geometric centre of the shell, at floor level. SI units. The sim: elements hold data that SDF has no place for. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="roborock_s6_pure">
+    <sim:profile>2</sim:profile> <!-- the number recordings and firmware libraries carry -->
+    <sim:board>s6_pure_mainboard</sim:board>
+    <!-- [draft], unverified on the S6 Pure; S5 family: STM32F103 + Allwinner R16. 256 MB RAM and 512 MB NAND [draft], size not confirmed (Valetudo/dustbuilder: the S6 Pure is NAND). Whether the two are tightly coupled is not known. -->
+    <sim:processors tightly_coupled="unknown">
+      <sim:processor name="ap" chip="Allwinner R16" role="navigation"/> <!-- [draft] quad-core Cortex-A7 -->
+      <sim:processor name="mcu" chip="STM32F103VCT6" role="motion"/> <!-- [draft] Cortex-M3 -->
+    </sim:processors>
     <self_collide>false</self_collide>
     <link name="chassis">
       <!-- Chassis without wheels, bumper, turret cap and front caster. Total robot mass 3.20 kg [catalog: renewed.se 3.2 kg, alphachooser 7.05 lb; draft: 3.25 kg; robot without water in the tank, unverified whether the mop is included]. Centre of mass of the whole robot [x, y, z]: 0.02 0 0.044 (x [from S5], ahead of the axle: the robot rests on the front caster; draft: -0.018 behind the axle; z [draft]). The chassis mass, centre and inertia are derived so that the assembly reproduces them: the other parts are subtracted from the whole-robot values, each with its own inertia and the parallel-axis term about the common centre of mass. Products of inertia are neglected. -->
@@ -708,12 +715,5 @@
         <sim:mode_max>55</sim:mode_max> <!-- W [draft, 2000 Pa official] -->
       </sim:power_consumption_watts>
     </sim:power_and_battery>
-    <!-- Hardware platform ([draft], unverified on the S6 Pure; S5 family: STM32F103 + Allwinner R16). -->
-    <sim:hardware_platform>
-      <sim:soc>Allwinner R16 (Quad-Core Cortex-A7)</sim:soc>
-      <sim:mcu>STM32F103VCT6 (ARM Cortex-M3)</sim:mcu>
-      <sim:ram_mb>256</sim:ram_mb> <!-- [draft]; Valetudo/dustbuilder: the S6 Pure is NAND, the size is not confirmed -->
-      <sim:nand_flash_mb>512</sim:nand_flash_mb> <!-- [draft]; not confirmed -->
-    </sim:hardware_platform>
   </model>
 </sdf>

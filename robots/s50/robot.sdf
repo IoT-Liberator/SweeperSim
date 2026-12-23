@@ -11,6 +11,13 @@
 <!-- Frame: REP-103, +X forward, +Y left, +Z up. The model origin is the geometric centre of the shell, at floor level. SI units. The sim: elements hold data that SDF has no place for. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="roborock_s50">
+    <sim:profile>1</sim:profile> <!-- the number recordings and S50 firmware libraries carry -->
+    <sim:board>s50_mainboard</sim:board>
+    <!-- ap and mcu are the slot names of the firmware interface, the recordings and the command line. -->
+    <sim:processors tightly_coupled="false">
+      <sim:processor name="ap" chip="Allwinner R16" role="navigation"/> <!-- Linux -->
+      <sim:processor name="mcu" chip="STM32F103" role="motion"/>
+    </sim:processors>
     <self_collide>false</self_collide>
     <link name="chassis">
       <!-- Chassis without wheels, bumper, turret cap and front caster. Total robot mass 3.5 kg [official, measured by weighing], including wheels and bumper. Centre of mass of the whole robot [x, y, z]: 0.02 0 0.045 [estimate: ahead of the axle, the robot rests on the front caster]. The chassis mass, centre and inertia are derived so that the assembly reproduces them: the other parts are subtracted from the whole-robot values, each with its own inertia and the parallel-axis term about the common centre of mass. Products of inertia are neglected. -->
