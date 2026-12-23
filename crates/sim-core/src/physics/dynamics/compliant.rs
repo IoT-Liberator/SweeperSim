@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Contacts with a yielding skin. Rapier still solves every joint, motor,
 //! rigid stop and frame contact. Skin reactions are external link loads
-//! for one step. See docs/soft.md for the reduced material model.
+//! for one step. See docs/physics-models.md for the reduced material model.
 use super::*;
 use crate::physics::soft::{Body, Material, Spec};
 

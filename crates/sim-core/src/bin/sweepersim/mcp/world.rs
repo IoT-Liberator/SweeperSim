@@ -4,7 +4,7 @@
 //! writes it.
 //!
 //! The engine has all of this already, for scenes with a static mesh (see
-//! docs/surface.md and docs/soft.md): a registered scene that needs more than
+//! docs/scene-format.md and docs/physics-models.md): a registered scene that needs more than
 //! walls gets a mesh, floor regions and soft bodies generated here. A scene of
 //! walls, a dock and soft bodies stays a grid scene.
 

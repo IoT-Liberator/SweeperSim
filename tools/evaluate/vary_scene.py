@@ -13,7 +13,7 @@ import math
 import os
 from pathlib import Path
 
-# Members that name files relative to the scene file (docs/surface.md).
+# Members that name files relative to the scene file (docs/scene-format.md).
 FILES = ('mesh', 'surface', 'soft', 'view', 'dockFile')
 
 

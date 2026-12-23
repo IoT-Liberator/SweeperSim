@@ -13,7 +13,7 @@ struct MeshView: Decodable, Sendable {
 }
 
 /// A scene file on the data volume, outside the application bundle: the
-/// occupancy grid, its poses, and the mesh it may name (docs/surface.md).
+/// occupancy grid, its poses, and the mesh it may name (docs/scene-format.md).
 /// The grid defines the scene frame. A mesh supplies the simulated surfaces,
 /// the display geometry and the comparison's ideal scan.
 struct FloorPlan: Sendable {

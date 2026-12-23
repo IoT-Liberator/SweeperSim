@@ -11,7 +11,7 @@
 //! + ,` is written `%XX`, so a path with spaces stays one word. A relative
 //! path in a command is taken from the working directory; the scene JSON's
 //! `"mesh"`, `"soft"`, `"dockFile"` and `"surface"` paths are resolved relative
-//! to the JSON file before they become words. See `docs/surface.md`.
+//! to the JSON file before they become words. See `docs/scene-format.md`.
 //!
 //! One ground model: the grid, or the mesh, owns every contact surface of
 //! the floor and the obstacles; a relief changes the height of the floor

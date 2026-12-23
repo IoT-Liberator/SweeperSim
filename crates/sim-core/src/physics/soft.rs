@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Unilateral, rate-dependent contact on a mobile sack or a fixed padded
 //! frame. The indentation field lives in material coordinates. Geometry,
-//! sensor rays and the display read the same field. See docs/soft.md.
+//! sensor rays and the display read the same field. See docs/physics-models.md.
 use crate::physics::dynamics::DT;
 use rapier3d_f64::{parry::shape::SupportMap, prelude::*};
 use std::{f64::consts::TAU, path::Path, sync::Arc};
@@ -120,7 +120,7 @@ fn parse_body(n: roxmltree::Node<'_, '_>) -> Result<Spec, String> {
         }
         Ok(result)
     };
-    // Unmeasured furniture defaults and accepted modelling ranges (docs/soft.md).
+    // Unmeasured furniture defaults and accepted modelling ranges (docs/scene-format.md).
     // Unlike dimensions and material parameters, poses are signed.
     let center = triple("center", -1000., 1000.)?;
     let half = triple("size", 0.05, 5.)? * 0.5;

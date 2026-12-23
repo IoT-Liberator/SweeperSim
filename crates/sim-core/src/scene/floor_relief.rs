@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Optional wheel-scale relief, and floor regions with a surface of their
 //! own (their friction, see `ground`). SI units in the same frame as the
-//! lidar grid. See `docs/surface.md`.
+//! lidar grid. See `docs/scene-format.md`.
 use std::{f64::consts::TAU, path::Path};
 
 /// Distance from the robot within which the floor colliders track the upper
@@ -78,7 +78,7 @@ pub const REGION_TOLERANCE: f64 = 0.001;
 /// A region of the floor with a surface of its own: the name of an entry
 /// of the robot model's `sim:floor_friction` table, and its outline in
 /// plan, map metres (a rectangle is stored as its four corners). See
-/// `ground` for the triangles it takes and `docs/surface.md`.
+/// `ground` for the triangles it takes and `docs/scene-format.md`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Region {
     pub surface: String,

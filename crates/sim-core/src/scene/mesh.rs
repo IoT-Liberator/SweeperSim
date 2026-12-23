@@ -4,7 +4,7 @@
 //! stands on, obstacles, and an optional trim layer, which is an obstacle
 //! layer of its own so that contacts with it can be told apart. The file
 //! names the grid it belongs to; the grid stays the map's coordinate
-//! reference. See `docs/surface.md`, "Static meshes".
+//! reference. See `docs/scene-format.md`, "Static mesh".
 use rapier3d_f64::prelude::*;
 use std::path::Path;
 
