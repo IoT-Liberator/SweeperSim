@@ -20,7 +20,7 @@ extension SessionChecks {
     let demoAP = scratch.appendingPathComponent(SetupFile.exampleBoardAP)
     let generic = scratch.appendingPathComponent(SetupFile.exampleAnyRobot)
     let s50 = RobotChoice.resolve(nil)
-    precondition(s50.isS50 && s50.value == "roborock_s50")
+    precondition(s50.emulatedBoard && s50.value == "roborock_s50")
 
     // Preselection: the emulated board needs both bundled images.
     var oem = SessionSetup(robot: s50, bundled: full)
@@ -110,9 +110,11 @@ extension SessionChecks {
     else { preconditionFailure("not a bench job") }
     precondition(image == Data([1, 2]) && ram == 64 && read.map(\.path) == ["/images/flash"])
 
-    // What the engine refuses, with the reason.
-    bench.mcu = .library
-    precondition(bench.refusal(full)!.contains("cannot load a native library"))
+    // The bench is the emulated MCU alone; choosing a library leaves it.
+    bench.choose(mcu: .library)
+    precondition(!bench.isBench && bench.effectiveMCU == .library)
+
+    // What cannot start, with the reason.
     var missing = SessionSetup(robot: s50, bundled: bare)
     missing.choose(ap: .emulated)
     precondition(missing.refusal(bare)!.contains("boot directory"))
@@ -129,7 +131,7 @@ extension SessionChecks {
     precondition(RobotChoice.all.map(\.title) == RobotRecord.all.map(\.title) && RobotChoice.all.count >= 3)
     var changed = SessionSetup(robot: s50, bundled: full)
     changed[chosen: .flash] = flash
-    for other in RobotChoice.all where !other.isS50 {
+    for other in RobotChoice.all where !other.emulatedBoard {
       changed.robot = other
       precondition(changed.usesSIL && !changed.isBench && changed.effectiveAP == .library)
       changed.libraryBoard = true
@@ -161,7 +163,40 @@ extension SessionChecks {
     let own = scratch.appendingPathComponent("own.sdf")
     try FileManager.default.copyItem(at: URL(fileURLWithPath: "robots/s50/robot.sdf"), to: own)
     let custom = RobotChoice.resolve(own.path)
-    precondition(custom.isS50 && custom != s50 && custom.value == own.path && custom.title == "own.sdf")
+    precondition(custom.offered == s50.offered && custom != s50 && custom.value == own.path && custom.title == "own.sdf")
+
+    // A renamed S50 has every choice of the S50: nothing goes by its name.
+    let renamed = scratch.appendingPathComponent("renamed.sdf")
+    try String(contentsOf: URL(fileURLWithPath: "robots/s50/robot.sdf"), encoding: .utf8)
+      .replacingOccurrences(of: "<model name=\"roborock_s50\">", with: "<model name=\"nobody\">")
+      .write(to: renamed, atomically: true, encoding: .utf8)
+    let nobody = SessionSetup(robot: .resolve(renamed.path), bundled: full)
+    precondition(
+      nobody.effectiveMCU == .emulated && nobody.effectiveAP == .emulated,
+      "a renamed S50 has every choice")
+
+    // Coupled processors are offered alike only, as the engine lists them.
+    let tight = scratch.appendingPathComponent("tight.sdf")
+    try String(contentsOf: URL(fileURLWithPath: "robots/s50/robot.sdf"), encoding: .utf8)
+      .replacingOccurrences(of: "tightly_coupled=\"false\"", with: "tightly_coupled=\"true\"")
+      .write(to: tight, atomically: true, encoding: .utf8)
+    var coupled = SessionSetup(robot: .resolve(tight.path), bundled: full)
+    coupled.choose(ap: .library)
+    precondition(coupled.effectiveMCU == .library && coupled.effectiveAP == .library)
+    coupled.choose(mcu: .emulated)
+    precondition(coupled.effectiveAP == .emulated)
+
+    // A flash image boots in place of the directory, with the engine's warning.
+    var flashed = SessionSetup(robot: s50, bundled: full)
+    precondition(flashed.flashWarning == nil)
+    let disk = scratch.appendingPathComponent("my disk.img")
+    flashed[chosen: .flashImage] = disk
+    precondition(
+      flashed.flashWarning
+        == "The robot probably changes this file. Keep a backup of the original image.")
+    b = try board(flashed, full)
+    precondition(b.flashImage == disk.path && b.root == "" && b.ap == nil)
+    precondition(RobotChoice.all[1].linux?.flashWarning == nil)
 
     // The run takes the choices between runs and shows them.
     let run = LinuxRun(bundled: full)

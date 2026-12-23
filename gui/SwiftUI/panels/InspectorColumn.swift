@@ -51,7 +51,7 @@ struct PhysicalButtons: View {
 
   private var enabled: Bool { run.running && !run.paused }
   private var buttons: [RobotPanel.PhysicalButton] {
-    if run.robot.isS50 { return ui.panelButtons }
+    if run.robot.emulatedBoard { return ui.panelButtons }
     // The SIL keys are logical inputs. No S50 switch or pin mapping applies.
     return [("A", "Start"), ("B", "Dock"), ("C", "Spot")].map {
       .init(id: $0.0, label: $0.1, key: $0.0, domain: "sil")

@@ -52,6 +52,8 @@ final class NativeRuntime: @unchecked Sendable {
     var robot: String?
     /// The robot's "Map saving" setting on its fresh data partition.
     var mapSaving = false
+    /// Boots the Linux processor in place of the boot directory.
+    var flashImage: String?
   }
 
   enum Job: Sendable {
@@ -417,7 +419,7 @@ final class NativeRuntime: @unchecked Sendable {
     }
     let select = unsafeBitCast(address, to: SelectRobot.self)
     let rc = robot.withCString { select(context, $0) }
-    if rc != 0 { output.deliver(Data("\(error) Select an S50 SDF for this board.\n".utf8)) }
+    if rc != 0 { output.deliver(Data("\(error) This robot's board cannot be emulated.\n".utf8)) }
     return rc
   }
 
@@ -436,6 +438,15 @@ final class NativeRuntime: @unchecked Sendable {
       case .board(let board):
         if let robot = board.robot {
           let rc = selectBoardRobot(robot, context: context, output: output, error: "R16_NATIVE_ERROR")
+          guard rc == 0 else { return rc }
+        }
+        if let image = board.flashImage {
+          guard let address = dlsym(library, "sweepersim_native_board_flash_v1") else {
+            output.deliver(Data("R16_NATIVE_ERROR This runtime cannot boot a flash image.\n".utf8))
+            return Int32(-1)
+          }
+          let select = unsafeBitCast(address, to: SelectRobot.self)
+          let rc = image.withCString { select(context, $0) }
           guard rc == 0 else { return rc }
         }
         if board.mapSaving {

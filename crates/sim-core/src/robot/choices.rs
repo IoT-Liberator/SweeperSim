@@ -24,9 +24,27 @@ pub struct Refusal {
     pub detail: String,
 }
 
+/// Why a robot whose board has no wiring here takes firmware libraries only.
+pub(crate) const BOARD_REFUSAL: &str = "This robot's board cannot be emulated: it runs firmware libraries only.";
+
 /// The chips this computer can emulate: the one place that says so.
 fn can_emulate(chip: &str) -> bool {
     matches!(chip, "STM32F103" | "Allwinner R16")
+}
+
+/// The chip with its core, as an app shows it.
+pub(crate) fn chip_label(chip: &str) -> String {
+    match chip {
+        "STM32F103" => "STM32F103 (Cortex-M3)".into(),
+        "Allwinner R16" => "Allwinner R16 (Cortex-A7)".into(),
+        "unknown" => String::new(),
+        other => other.into(),
+    }
+}
+
+/// What to show for the image of a chip that boots from a flash image.
+pub(crate) fn flash_warning(chip: &str) -> Option<&'static str> {
+    (chip == "Allwinner R16").then_some("The robot probably changes this file. Keep a backup of the original image.")
 }
 
 /// Whether any set of this robot's processors runs on an emulated board.
@@ -55,7 +73,7 @@ fn slots(processors: &[ProcessorSpec]) -> Vec<&ProcessorSpec> {
 
 /// What a processor is, as far as the description and its chip tell; never
 /// guessed from its role.
-fn word(processor: &ProcessorSpec) -> Option<&'static str> {
+pub(crate) fn word(processor: &ProcessorSpec) -> Option<&'static str> {
     if processor.linux || matches!(processor.chip.as_str(), "Allwinner R16" | "RK3308") {
         Some("Linux CPU")
     } else {
@@ -109,7 +127,7 @@ pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Re
         );
     }
     if !board_wired(robot) {
-        return refuse("board_not_emulated", "This robot's board cannot be emulated: it runs firmware libraries only.");
+        return refuse("board_not_emulated", BOARD_REFUSAL);
     }
     for processor in &slots {
         if filled.get(processor.name.as_str()) == Some(&ImageKind::Image) && !can_emulate(&processor.chip) {

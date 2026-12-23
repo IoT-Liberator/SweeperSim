@@ -316,6 +316,34 @@ fn a_renamed_s50_keeps_its_profile() {
 }
 
 #[test]
+fn an_app_cannot_mix_the_processors_of_a_tightly_coupled_robot() {
+    let temp = Scratch::new();
+    let copy = temp.0.join("tight.sdf");
+    let sdf = include_str!("../../../robots/s50/robot.sdf");
+    fs::write(&copy, sdf.replace("tightly_coupled=\"false\"", "tightly_coupled=\"true\"")).unwrap();
+    let cpath = |p: &Path| std::ffi::CString::new(p.to_str().unwrap()).unwrap();
+    // Never loaded: the set is refused before anything boots.
+    let library = cpath(&copy);
+    let scene = c"lidar 4 4 0.5 1 1 0 ................";
+    let mut bytes = Vec::new();
+    unsafe {
+        let session = sweepersim_native_create_v1();
+        assert_eq!(sweepersim_native_board_robot_v1(session, cpath(&copy).as_ptr()), 0);
+        let ap = sweepersim_engine::nodes::AP;
+        assert_eq!(sweepersim_native_processor_v1(session, ap, 2, library.as_ptr()), 0);
+        let null = std::ptr::null();
+        let status = sweepersim_native_run_oem_v1(
+            session, null, null, c"mcu.bin".as_ptr(), scene.as_ptr(), null, null, 0.1, 0, collect,
+            (&mut bytes as *mut Vec<u8>).cast(),
+        );
+        assert_eq!(status, 1);
+        sweepersim_native_free_v1(session);
+    }
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains("tightly coupled") && text.contains("[tightly_coupled]"), "{text}");
+}
+
+#[test]
 fn a_bench_uses_the_robot_it_was_given() {
     let temp = Scratch::new();
     let sdf = include_str!("../../../robots/s50/robot.sdf");

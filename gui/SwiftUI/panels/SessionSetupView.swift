@@ -19,6 +19,8 @@ struct SessionSetupSheet: View {
   @State private var scene: URL?
   /// "Other scene file" chosen, before a file is picked.
   @State private var choosingOther = false
+  /// The list, read once: the engine reads every description for it.
+  private let robots: [RobotChoice]
 
   private enum L {
     static let title = Strings.sessionSettings
@@ -29,17 +31,24 @@ struct SessionSetupSheet: View {
     static let robot = String(localized: "2 · Robot")
     static let robotPicker = String(localized: "Robot model")
     static let processors = String(localized: "3 · Processors")
-    static let mcu = String(localized: "MCU · STM32F103 (Cortex-M3)")
-    static let ap = String(localized: "Linux processor · Allwinner R16 (Cortex-A7)")
-    static let librariesOnly = String(
-      localized: "This robot runs native libraries only; emulated processors exist for the Roborock S50.")
+    /// The title of a processor's picker, from what the engine tells of it.
+    static func processor(_ p: RobotCatalog.Processor) -> String {
+      let name =
+        switch p.word {
+        case "Linux CPU": String(localized: "Linux processor")
+        case "MCU": String(localized: "MCU")
+        default: String(localized: "Processor \(p.slot)")
+        }
+      return p.chip.isEmpty ? name : "\(name) · \(p.chip)"
+    }
     static let libraryBoard = String(localized: "Connect the libraries through the emulated board")
     static let libraryBoardNote = String(
-      localized: "Off: the libraries use the SIL interface. On: each takes its processor's place on the S50 board.")
+      localized: "Off: the libraries use the SIL interface. On: each takes its processor's place on the emulated board.")
     static let mcuLibrary = String(localized: "MCU library")
     static let navigationLibrary = String(localized: "Navigation library")
     static let flash = String(localized: "STM32 flash image")
     static let boot = String(localized: "Linux boot directory")
+    static let flashImage = String(localized: "Flash image")
     static let kernel = String(localized: "Linux kernel (optional)")
     static let kernelDefault = String(localized: "The boot directory's own")
     static let none = String(localized: "None selected")
@@ -62,6 +71,9 @@ struct SessionSetupSheet: View {
     self.scenes = scenes
     _draft = State(initialValue: run.setup)
     _running = State(initialValue: run.running)
+    let list = RobotChoice.all
+    // A robot of the command line's own stays offered.
+    robots = list.contains(run.robot) ? list : list + [run.robot]
   }
 
   private var chosenScene: URL? { scene ?? scenes.current }
@@ -73,12 +85,6 @@ struct SessionSetupSheet: View {
         choosingOther = next == .other
         if let url = next.url() { scene = url }
       })
-  }
-
-  private var robots: [RobotChoice] {
-    let list = RobotChoice.all
-    // A robot of the command line's own stays offered.
-    return list.contains(run.robot) ? list : list + [run.robot]
   }
 
   var body: some View {
@@ -132,23 +138,33 @@ struct SessionSetupSheet: View {
   }
 
   @ViewBuilder private var processors: some View {
-    let s50 = draft.robot.isS50
-    if !s50 {
-      Text(L.librariesOnly).font(.caption).foregroundStyle(.secondary)
+    if let only = draft.robot.engine?.librariesOnly {
+      Text(only).font(.caption).foregroundStyle(.secondary)
     }
-    Picker(L.mcu, selection: Binding(get: { draft.effectiveMCU }, set: { draft.mcu = $0 })) {
-      ForEach(McuSource.allCases, id: \.self) { Text($0.title).tag($0) }
+    if let motion = draft.robot.motion {
+      Picker(L.processor(motion), selection: Binding(get: { draft.effectiveMCU }, set: { draft.choose(mcu: $0) })) {
+        ForEach(draft.mcuOptions, id: \.self) { Text($0.title).tag($0) }
+      }
+      .disabled(draft.mcuOptions.count < 2)
+      fileRow(draft.effectiveMCU == .library ? .mcuLibrary : .flash)
     }
-    .disabled(!s50)
-    fileRow(draft.effectiveMCU == .library ? .mcuLibrary : .flash)
-    Picker(L.ap, selection: Binding(get: { draft.effectiveAP }, set: { draft.choose(ap: $0) })) {
-      ForEach(ApSource.allCases, id: \.self) { Text($0.title).tag($0) }
+    if let linux = draft.robot.linux {
+      Picker(L.processor(linux), selection: Binding(get: { draft.effectiveAP }, set: { draft.choose(ap: $0) })) {
+        ForEach(draft.apOptions, id: \.self) {
+          Text($0.title(flashImage: draft[chosen: .flashImage] != nil)).tag($0)
+        }
+      }
+      .disabled(draft.apOptions.count < 2)
     }
-    .disabled(!s50)
     switch draft.effectiveAP {
     case .library: fileRow(.navigationLibrary)
     case .emulated:
+      // A chosen flash image boots instead of the directory.
       fileRow(.bootDirectory)
+        .disabled(draft[chosen: .flashImage] != nil)
+      if draft.robot.linux?.flashWarning != nil {
+        fileRow(.flashImage)
+      }
       fileRow(.kernel)
       Toggle(isOn: $draft.mapSaving) {
         Text(L.mapSaving)
@@ -156,7 +172,7 @@ struct SessionSetupSheet: View {
       }
     case .none: EmptyView()
     }
-    if s50 && draft.bothLibraries {
+    if draft.robot.boardLibraries && draft.bothLibraries {
       Toggle(isOn: $draft.libraryBoard) {
         Text(L.libraryBoard)
         Text(L.libraryBoardNote)
@@ -171,6 +187,7 @@ struct SessionSetupSheet: View {
       case .navigationLibrary: L.navigationLibrary
       case .flash: L.flash
       case .bootDirectory: L.boot
+      case .flashImage: L.flashImage
       case .kernel: L.kernel
       }
     let library = slot == .mcuLibrary || slot == .navigationLibrary
@@ -180,7 +197,8 @@ struct SessionSetupSheet: View {
       chosen?.path
       ?? bundled.map { library ? L.example($0.lastPathComponent) : L.bundled($0.lastPathComponent) }
       ?? (slot == .kernel ? L.kernelDefault : L.none)
-    return row(title, shown, help: (chosen ?? bundled)?.path) {
+    let warning = slot == .flashImage ? draft.flashWarning : nil
+    return row(title, shown, help: (chosen ?? bundled)?.path, warning: warning) {
       if chosen != nil {
         Button(bundled == nil ? L.useDefault : L.useBundled) { draft[chosen: slot] = nil }
           .accessibilityLabel(Text("\(bundled == nil ? L.useDefault : L.useBundled): \(title)"))
@@ -196,13 +214,18 @@ struct SessionSetupSheet: View {
   }
 
   private func row(
-    _ title: String, _ value: String, help: String? = nil, @ViewBuilder buttons: () -> some View
+    _ title: String, _ value: String, help: String? = nil, warning: String? = nil,
+    @ViewBuilder buttons: () -> some View
   ) -> some View {
     LabeledContent {
       HStack(spacing: 8) { buttons() }
     } label: {
       Text(title)
       Text(value).lineLimit(1).truncationMode(.middle).help(help ?? value)
+      if let warning {
+        Label(warning, systemImage: "exclamationmark.triangle")
+          .fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
 

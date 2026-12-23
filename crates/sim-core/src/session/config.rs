@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::{ChannelDescriptor, Pose, VirtualDuration, VirtualTime};
+use crate::robot::ImageKind;
 use std::{collections::BTreeMap, num::NonZeroU64, path::PathBuf};
 
 /// Stable key in the selected robot model (for example `ap` or `mcu`).
@@ -117,6 +118,29 @@ pub struct RobotDescriptor {
     pub scenes: Vec<SceneConfig>,
     pub signals: Vec<super::SignalDescriptor>,
     pub geometry: Geometry,
+    /// The number firmware libraries are told.
+    pub profile: u32,
+    /// The processor slots, the navigating one first.
+    pub processors: Vec<ProcessorInfo>,
+    /// Every set of processors a session of this robot may fill.
+    pub choices: Vec<BTreeMap<SlotId, ImageKind>>,
+    /// Why the robot's sets hold firmware libraries only.
+    pub libraries_only: Option<String>,
+    /// The motion processor also runs alone, on the bench.
+    pub mcu_bench: bool,
+}
+
+/// What an app shows of one processor slot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProcessorInfo {
+    pub slot: SlotId,
+    /// `Linux CPU` or `MCU`, where the description or the chip tells.
+    pub word: Option<&'static str>,
+    /// The chip with its core; empty when the description does not know it.
+    pub chip: String,
+    /// The sentence to show for a flash image chosen for this processor;
+    /// none when it does not boot from one.
+    pub flash_warning: Option<String>,
 }
 
 /// Resolved scene asset and initial placement.

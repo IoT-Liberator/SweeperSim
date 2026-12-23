@@ -2,6 +2,7 @@
 //! The exports that run a session on the caller's thread.
 
 use super::*;
+use crate::robot::ImageKind;
 
 // All native modes share the same one-shot session. A busy attempt does
 // not consume the session or its queued commands.
@@ -72,26 +73,33 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
         if !matches!(auto_clean, 0 | 1) {
             return Err("autoClean must be 0 or 1".into());
         }
-        let (options, processors, robot, map_saving) = {
+        let (options, processors, robot, map_saving, flash) = {
             let inbox = session.lock();
-            (inbox.options.clone(), inbox.processors.clone(), inbox.board_robot.clone(), inbox.map_saving)
+            (inbox.options.clone(), inbox.processors.clone(), inbox.board_robot.clone(), inbox.map_saving,
+                inbox.board_flash.clone())
         };
         // A board without its own selection takes the first of the registry.
         let robot = match robot {
             Some(robot) => robot,
             None => crate::robot::first()?,
         };
+        check_board(&robot, &processors)?;
         let power = options.board_power();
         let nodes = processors.nodes();
-        let (root, kernel, unicorn_lib, shim_dir, worker) = if nodes.ap.is_some() {
-            Default::default()
+        let (boot, kernel, unicorn_lib, shim_dir, worker) = if nodes.ap.is_some() {
+            // Never read: a library boots nothing.
+            (allwinner_r16::BootSource::Directory(PathBuf::new()), None, PathBuf::new(), PathBuf::new(), None)
         } else {
             let kernel = match processors.ap {
                 Processor::Image(image) => Some(image),
                 _ if kernel.is_null() => None,
                 _ => Some(unsafe { path(kernel, "kernel")? }),
             };
-            (unsafe { path(root, "root")? }, kernel, unsafe { path(unicorn_lib, "unicornLib")? },
+            let boot = match flash {
+                Some(image) => allwinner_r16::BootSource::Flash(image),
+                None => allwinner_r16::BootSource::Directory(unsafe { path(root, "root")? }),
+            };
+            (boot, kernel, unsafe { path(unicorn_lib, "unicornLib")? },
                 unsafe { path(shim_dir, "shimDir")? }, options.worker)
         };
         let firmware = match processors.mcu {
@@ -100,7 +108,7 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
             Processor::Inherit => unsafe { path(firmware, "firmware")? },
         };
         let config = allwinner_r16::Config {
-            robot, nodes, boot: allwinner_r16::BootSource::Directory(root), kernel, firmware, unicorn_lib, shim_dir, worker,
+            robot, nodes, boot, kernel, firmware, unicorn_lib, shim_dir, worker,
             scene: scene_command(unsafe { text(scene_command_ptr, "sceneCommand", MAX_SCENE)? })?,
             magnetic_field_ut: None,
             seconds: duration(seconds)?,
@@ -119,6 +127,37 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
         let mut next = || session.next();
         session.record(power, |recorder| allwinner_r16::run_publishing(config, allwinner_r16::Publish::default(), recorder, out, &mut next))
     })
+}
+
+/// The engine's rules for the processors an app selected for the board.
+fn check_board(robot: &crate::robot::Robot, selected: &BoardOverrides) -> Result<(), String> {
+    let kind = |processor: &Processor| match processor {
+        Processor::Library(_) => ImageKind::ProcessorLibrary,
+        _ => ImageKind::Image,
+    };
+    let names = crate::robot::lanes(&robot.processors);
+    let filled = names.iter().map(String::as_str).zip([kind(&selected.ap), kind(&selected.mcu)]).collect();
+    crate::robot::check(robot, &filled).map_err(|refused| format!("{} [{}]", refused.detail, refused.code))
+}
+
+/// Boot this session's emulated Linux processor from a flash image in place
+/// of the boot directory; NULL restores the directory. Same lifetime and status
+/// conventions as sweepersim_native_processor_v1. See native-options.h.
+#[no_mangle]
+pub unsafe extern "C" fn sweepersim_native_board_flash_v1(ctx: *mut c_void, image: *const c_char) -> c_int {
+    let Some(session) = (unsafe { ctx.cast::<Session>().as_ref() }) else { return ERROR };
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut inbox = session.lock();
+        if inbox.started { return BUSY; }
+        if inbox.closed { return CLOSED; }
+        inbox.board_flash = if image.is_null() {
+            None
+        } else {
+            let Ok(image) = (unsafe { path(image, "flash image") }) else { return ERROR };
+            Some(image)
+        };
+        OK
+    })).unwrap_or(PANIC)
 }
 
 /// "Map saving" for this session's board run: 0 off (the default), 1 on. Same

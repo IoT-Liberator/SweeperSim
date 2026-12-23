@@ -27,6 +27,7 @@ pub(super) struct Inbox {
     pub(super) processors: BoardOverrides,
     pub(super) board_robot: Option<std::sync::Arc<crate::robot::Robot>>,
     pub(super) map_saving: bool,
+    pub(super) board_flash: Option<std::path::PathBuf>,
     pub(super) sil_robot: Option<std::sync::Arc<crate::robot::Robot>>,
     pub(super) recording: Option<File>,
     pub(super) commands: VecDeque<String>,

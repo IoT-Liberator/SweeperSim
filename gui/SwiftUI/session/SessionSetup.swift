@@ -13,29 +13,39 @@ struct RobotChoice: Hashable {
   let model: String
   let title: String
   let drawing: MechanicsModel
+  /// What the engine lists for it; nil when its description cannot be read.
+  let engine: RobotCatalog.Robot?
   /// What makes two choices the same robot.
   private let key: String
 
-  init(_ record: RobotRecord, value: String? = nil) {
+  private init(_ record: RobotRecord, value: String? = nil, listed: [RobotCatalog.Robot]) {
     self.value = value ?? record.name
     model = record.name
     title = record.title
     drawing = MechanicsModel(rawValue: record.id) ?? .s50
+    engine = listed.first { $0.name == record.name }
     key = record.name
   }
 
   /// A description of the user's own.
   private init(file value: String) {
     self.value = value
-    let listed = RobotCatalog.library.flatMap { try? RobotCatalog.read(library: $0, extra: [value]).last }
+    let listed = RobotChoice.listed(extra: [value]).last
+    engine = listed
     model = listed?.name ?? value
-    let name = model
-    drawing = MechanicsModel.allCases.first { $0.record.name == name } ?? .s50
+    drawing = listed.flatMap { MechanicsModel(rawValue: $0.profile) } ?? .s50
     title = URL(fileURLWithPath: value).lastPathComponent
     key = value
   }
 
-  static var all: [RobotChoice] { RobotRecord.all.map { RobotChoice($0) } }
+  private static func listed(extra: [String] = []) -> [RobotCatalog.Robot] {
+    RobotCatalog.library.flatMap { try? RobotCatalog.read(library: $0, extra: extra) } ?? []
+  }
+
+  static var all: [RobotChoice] {
+    let listed = listed()
+    return RobotRecord.all.map { RobotChoice($0, listed: listed) }
+  }
 
   /// The robot of `--robot` or `SWEEPERSIM_ROBOT`; without one, the first of
   /// the list.
@@ -44,14 +54,47 @@ struct RobotChoice: Hashable {
     let id = value.lowercased().replacingOccurrences(of: "_", with: "-")
     if let record = RobotRecord.all.first(where: {
       $0.name.replacingOccurrences(of: "_", with: "-") == id
-    }) { return RobotChoice(record, value: value) }
+    }) { return RobotChoice(record, value: value, listed: listed()) }
     return RobotChoice(file: value)
   }
 
-  var isS50: Bool { model == "roborock_s50" }
+  /// The navigating processor, and the one that only drives, if there is one.
+  var linux: RobotCatalog.Processor? { engine?.processors.first { $0.role == "linux" } }
+  var motion: RobotCatalog.Processor? { engine?.processors.first { $0.role == "mcu" } }
+
+  /// The engine's sets as the screen's two pickers show them, and the bench.
+  var offered: [Processors] {
+    guard let engine else { return [] }
+    var sets = [Processors]()
+    for choice in engine.choices {
+      let set = Processors(
+        mcu: choice["mcu"] == .image ? .emulated : .library,
+        ap: choice["linux"] == .image ? .emulated : .library)
+      if !sets.contains(set) { sets.append(set) }
+    }
+    if engine.mcuBench { sets.append(Processors(mcu: .emulated, ap: .none)) }
+    return sets
+  }
+
+  /// Libraries may take the processors' places on the emulated board.
+  var boardLibraries: Bool {
+    engine?.choices.contains { $0.values.allSatisfy { $0 == .processorLibrary } } ?? false
+  }
+
+  /// Some of the engine's sets run on an emulated board.
+  var emulatedBoard: Bool {
+    engine?.choices.contains { $0.values.contains { $0 != .firmwareLibrary } } ?? false
+  }
 
   static func == (a: RobotChoice, b: RobotChoice) -> Bool { a.key == b.key }
   func hash(into hasher: inout Hasher) { hasher.combine(key) }
+}
+
+/// What fills the two processors.
+struct Processors: Equatable {
+  var mcu: McuSource
+  var ap: ApSource
+  static let libraries = Processors(mcu: .library, ap: .library)
 }
 
 enum McuSource: CaseIterable {
@@ -66,10 +109,13 @@ enum McuSource: CaseIterable {
 
 enum ApSource: CaseIterable {
   case library, emulated, none
-  var title: String {
+  func title(flashImage: Bool) -> String {
     switch self {
     case .library: String(localized: "Native navigation library")
-    case .emulated: String(localized: "Emulated Cortex-A7, from a Linux boot directory")
+    case .emulated:
+      flashImage
+        ? String(localized: "Emulated Cortex-A7, from a flash image")
+        : String(localized: "Emulated Cortex-A7, from a Linux boot directory")
     case .none: String(localized: "Not simulated (MCU bench)")
     }
   }
@@ -104,8 +150,10 @@ struct BundledImages: Equatable {
 
 /// A file the session needs.
 enum SetupFile: CaseIterable {
-  case mcuLibrary, navigationLibrary, flash, bootDirectory, kernel
+  case mcuLibrary, navigationLibrary, flash, bootDirectory, flashImage, kernel
 
+  /// The firmware profile `exampleLibrary` is built for.
+  static let exampleProfile: UInt32 = 1
   static let exampleLibrary = "libsweepersim_fw_s50.dylib"
   static let exampleBoardAP = "libsweepersim_node_s50_ap.dylib"
   /// The SIL example without a firmware profile.
@@ -114,7 +162,7 @@ enum SetupFile: CaseIterable {
 
 struct SessionSetup: Equatable {
   var robot: RobotChoice
-  /// The S50's processors; kept while another robot is chosen.
+  /// The processors chosen; kept while a robot that lacks them is chosen.
   var mcu: McuSource
   var ap: ApSource
   /// With two libraries: each takes its processor's place on the emulated
@@ -128,6 +176,7 @@ struct SessionSetup: Equatable {
   private var flash: URL?
   private var bootDirectory: URL?
   private var kernel: URL?
+  private var flashImage: URL?
   /// Board processor libraries (node.h).
   private var mcuNode: URL?
   private var apNode: URL?
@@ -144,17 +193,47 @@ struct SessionSetup: Equatable {
     ap = images ? .emulated : .library
   }
 
-  /// Other robots have native libraries only.
-  var effectiveMCU: McuSource { robot.isS50 ? mcu : .library }
-  var effectiveAP: ApSource { robot.isS50 ? ap : .library }
-  var bothLibraries: Bool { effectiveMCU == .library && effectiveAP == .library }
-  var usesSIL: Bool { bothLibraries && !(robot.isS50 && libraryBoard) }
+  /// The choice, or two libraries where the robot does not offer it.
+  private var effective: Processors {
+    let chosen = Processors(mcu: mcu, ap: ap)
+    let offered = robot.offered
+    if offered.contains(chosen) { return chosen }
+    return offered.contains(.libraries) ? .libraries : offered.first ?? .libraries
+  }
+  var effectiveMCU: McuSource { effective.mcu }
+  var effectiveAP: ApSource { effective.ap }
+  var bothLibraries: Bool { effective == .libraries }
+  var usesSIL: Bool { bothLibraries && !(robot.boardLibraries && libraryBoard) }
   var isBench: Bool { effectiveAP == .none }
 
-  /// Choose the Linux processor. The bench is the emulated STM32 alone.
+  var mcuOptions: [McuSource] {
+    McuSource.allCases.filter { source in robot.offered.contains { $0.mcu == source } }
+  }
+  var apOptions: [ApSource] {
+    ApSource.allCases.filter { source in robot.offered.contains { $0.ap == source } }
+  }
+
+  /// Choose the Linux processor; the MCU follows where the two must match.
   mutating func choose(ap next: ApSource) {
     ap = next
-    if next == .none { mcu = .emulated }
+    let offered = robot.offered
+    if !offered.contains(Processors(mcu: mcu, ap: ap)), let set = offered.first(where: { $0.ap == next }) {
+      mcu = set.mcu
+    }
+  }
+
+  /// Choose the MCU; the Linux processor follows where the two must match.
+  mutating func choose(mcu next: McuSource) {
+    mcu = next
+    let offered = robot.offered
+    if !offered.contains(Processors(mcu: mcu, ap: ap)), let set = offered.first(where: { $0.mcu == next }) {
+      ap = set.ap
+    }
+  }
+
+  /// What the screen says about a flash image chosen for the Linux processor.
+  var flashWarning: String? {
+    effectiveAP == .emulated && flashImage != nil ? robot.linux?.flashWarning : nil
   }
 
   /// The user's own file for `slot`, nil while the bundle's is used.
@@ -165,6 +244,7 @@ struct SessionSetup: Equatable {
       case .navigationLibrary: usesSIL ? navigationSIL[robot] : apNode
       case .flash: flash
       case .bootDirectory: bootDirectory
+      case .flashImage: flashImage
       case .kernel: kernel
       }
     }
@@ -174,25 +254,25 @@ struct SessionSetup: Equatable {
       case .navigationLibrary: if usesSIL { navigationSIL[robot] = newValue } else { apNode = newValue }
       case .flash: flash = newValue
       case .bootDirectory: bootDirectory = newValue
+      case .flashImage: flashImage = newValue
       case .kernel: kernel = newValue
       }
     }
   }
 
   func bundledFile(_ slot: SetupFile, _ bundled: BundledImages) -> URL? {
-    switch slot {
-    // The S50 examples carry its firmware profile, so the engine refuses them
-    // for another robot: those, SIL only, start with the example without one.
+    // The SIL example of the first library carries a firmware profile, which
+    // the engine refuses for another: such a robot starts with the one without.
+    let fits = !usesSIL || robot.engine?.profile == SetupFile.exampleProfile
+    return switch slot {
     case .mcuLibrary:
-      bundled.example(robot.isS50 ? SetupFile.exampleLibrary : SetupFile.exampleAnyRobot)
+      bundled.example(fits ? SetupFile.exampleLibrary : SetupFile.exampleAnyRobot)
     case .navigationLibrary:
       bundled.example(
-        !robot.isS50
-          ? SetupFile.exampleAnyRobot
-          : usesSIL ? SetupFile.exampleLibrary : SetupFile.exampleBoardAP)
+        !usesSIL ? SetupFile.exampleBoardAP : fits ? SetupFile.exampleLibrary : SetupFile.exampleAnyRobot)
     case .flash: bundled.firmware.map { URL(fileURLWithPath: $0) }
     case .bootDirectory: bundled.linuxRoot.map { URL(fileURLWithPath: $0, isDirectory: true) }
-    case .kernel: nil
+    case .flashImage, .kernel: nil
     }
   }
 
@@ -219,6 +299,9 @@ struct SessionSetup: Equatable {
     let noMCU = String(localized: "Choose an MCU library.")
     let noNavigation = String(localized: "Choose a navigation library.")
 
+    guard robot.engine != nil else {
+      throw Refusal(String(localized: "The robot description could not be read."))
+    }
     if usesSIL {
       return .plugins(
         mcu: try need(.mcuLibrary, noMCU).path,
@@ -226,18 +309,20 @@ struct SessionSetup: Equatable {
         sceneCommand: scene, seconds: 0, robot: robot.value)
     }
     if isBench {
-      guard effectiveMCU == .emulated else {
-        throw Refusal(String(
-          localized: "The MCU bench runs an STM32 flash image and cannot load a native library. Choose the emulated STM32F103."))
-      }
       return .bench(image: try read(need(.flash, noFlash)), ramKiB: 64, robot: robot.value)
     }
 
     let frameworks = bundled.frameworks ?? URL(fileURLWithPath: "/")
     var apSlot: NativeRuntime.Processor?
     var root = bundled.linuxRoot ?? ""
+    var image: String?
     if effectiveAP == .library {
       apSlot = .library(try need(.navigationLibrary, noNavigation))
+    } else if robot.linux?.flashWarning != nil, let flashImage {
+      // It replaces the boot directory and its kernel.
+      image = flashImage.path
+      root = ""
+      apSlot = self[chosen: .kernel].map { .image($0) }
     } else {
       root = try need(.bootDirectory, String(localized: "Choose a Linux boot directory.")).path
       apSlot = self[chosen: .kernel].map { .image($0) }
@@ -254,7 +339,7 @@ struct SessionSetup: Equatable {
       root: root, kernel: nil, firmware: bundled.firmware ?? "", sceneCommand: scene,
       unicornLibrary: frameworks.appendingPathComponent("libunicorn.2.dylib").path,
       shimDirectory: frameworks.path, ap: apSlot, mcu: mcuSlot, robot: robot.value,
-      mapSaving: mapSaving && effectiveAP == .emulated))
+      mapSaving: mapSaving && effectiveAP == .emulated, flashImage: image))
   }
 
   /// Why a session cannot start, nil when it can.

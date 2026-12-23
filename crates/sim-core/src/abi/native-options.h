@@ -39,6 +39,9 @@ int32_t sweepersim_native_processor_v1(void *ctx,uint32_t role,uint32_t kind,con
    its own parameters.
    Selection does not mutate other sessions or SIL. */
 int32_t sweepersim_native_board_robot_v1(void *ctx,const char *model_utf8);
+/* A flash image that the emulated Linux boots in place of its boot directory,
+   opened read-write as it is. NULL restores the directory. */
+int32_t sweepersim_native_board_flash_v1(void *ctx,const char *image_utf8);
 /* 1 when this robot's board can be emulated, 0 when not, -1 for no robot. */
 int32_t sweepersim_native_board_emulated_v1(const char *model_utf8);
 

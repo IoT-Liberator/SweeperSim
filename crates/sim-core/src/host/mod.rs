@@ -716,6 +716,20 @@ pub fn check(value: &str, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<(
     check_set(&robot, filled)
 }
 
+fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
+    let wired = crate::robot::board_wired(robot);
+    crate::robot::lanes(&robot.processors)
+        .into_iter()
+        .filter_map(|name| robot.processors.iter().find(|p| p.name == name))
+        .map(|p| ProcessorInfo {
+            slot: SlotId(p.name.clone()),
+            word: crate::robot::word(p),
+            chip: crate::robot::chip_label(&p.chip),
+            flash_warning: crate::robot::flash_warning(&p.chip).filter(|_| wired).map(str::to_owned),
+        })
+        .collect()
+}
+
 fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
     let mut native = native_for(robot);
     if crate::robot::board_wired(robot) {
@@ -734,6 +748,14 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
         scenes: Vec::new(),
         signals: native.signals,
         geometry: robot.geometry(),
+        profile: robot.model.profile,
+        processors: processor_info(robot),
+        choices: crate::robot::choices(robot)
+            .into_iter()
+            .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())
+            .collect(),
+        libraries_only: (!crate::robot::emulated(robot)).then(|| crate::robot::BOARD_REFUSAL.into()),
+        mcu_bench: crate::robot::board_wired(robot),
     }
 }
 

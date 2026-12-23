@@ -11,8 +11,11 @@ use std::{fs, path::Path};
 const ALLOWED: (&str, &str) = ("robot/selection.rs", "BUILT_IN_IDS[0]");
 
 fn decides(line: &str) -> bool {
+    // A whole name anywhere; the start of one where the line compares.
+    let compares = ["==", "!=", "starts_with", "hasPrefix", "contains"].iter().any(|what| line.contains(what));
     let literal_name = line.split('"').skip(1).step_by(2).any(|literal| {
-        literal.len() >= 5 && sweepersim_robots::ROBOTS.iter().any(|r| r.name.starts_with(literal))
+        literal.len() >= 5
+            && sweepersim_robots::ROBOTS.iter().any(|r| r.name == literal || compares && r.name.starts_with(literal))
     });
     let by_place = ["ROBOTS[", "ROBOTS.first()", "BUILT_IN_IDS[", "builtin_model_ids()["]
         .iter()
@@ -58,10 +61,10 @@ fn visit(dir: &Path, found: &mut Vec<String>) {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if path.is_dir() {
-            if !name.ends_with("tests") && name != "target" {
+            if !name.ends_with("tests") && name != "Tests" && name != "target" {
                 visit(&path, found);
             }
-        } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
+        } else if [".rs", ".swift", ".cs"].iter().any(|kind| name.ends_with(kind)) && !name.ends_with("tests.rs") {
             let file = path.to_string_lossy().replace('\\', "/");
             for (number, code) in found_in(&fs::read_to_string(&path).unwrap()) {
                 if !(file.ends_with(ALLOWED.0) && code.contains(ALLOWED.1)) {
@@ -82,6 +85,7 @@ fn product_code_decides_by_no_robot() {
             visit(&source, &mut found);
         }
     }
+    visit(&crates.join("../gui"), &mut found);
     assert!(found.is_empty(), "decided by which robot it is:\n{}", found.join("\n"));
 }
 
@@ -98,5 +102,6 @@ fn the_check_reads_past_a_test_module_and_knows_the_ways_back() {
         assert_eq!(found_in(&file), [(7, line.to_owned())], "{line}");
     }
     let harmless = r#"if link.name == "lds_cap" { open("robot-s50"); ROBOTS.len(); }"#;
-    assert_eq!(found_in(harmless), []);
+    let harmless = format!("{harmless}\nSCNText(string: \"roborock\", extrusionDepth: 0.1)");
+    assert_eq!(found_in(&harmless), []);
 }

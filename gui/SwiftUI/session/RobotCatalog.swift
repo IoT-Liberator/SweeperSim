@@ -52,9 +52,29 @@ enum ViewRuntime {
 
 /// The engine's list of robots (`sweepersim_catalog`).
 enum RobotCatalog {
+  /// What may fill a processor slot.
+  enum Kind: String, Decodable {
+    case image
+    case processorLibrary = "processor_library"
+    case firmwareLibrary = "firmware_library"
+  }
+  struct Processor: Decodable {
+    /// `linux` or `mcu`: the navigating processor, or the one that only drives.
+    let role, slot, chip: String
+    /// `Linux CPU` or `MCU`, where the engine can tell.
+    let word: String?
+    /// Present when the processor boots from a flash image: what to show for one.
+    let flashWarning: String?
+  }
   struct Robot: Decodable {
     let name, sdf: String
     let geometry: RobotGeometry
+    let profile: UInt32
+    let processors: [Processor]
+    /// Every set of processors a session may fill, by role.
+    let choices: [[String: Kind]]
+    let librariesOnly: String?
+    let mcuBench: Bool
   }
 
   struct Failure: LocalizedError {

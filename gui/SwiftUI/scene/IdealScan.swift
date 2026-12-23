@@ -86,7 +86,7 @@ actor ComparisonScan {
   static func modelURL(arguments: [String], environment: String?, robots: URL) -> URL? {
     let selected = modelChoice(arguments: arguments, environment: environment)
     if selected == nil && arguments.contains("--robot") { return nil }
-    let choice = selected ?? "roborock_s50"
+    let choice = selected ?? RobotRecord.all[0].name
     let id = choice.lowercased().replacingOccurrences(of: "_", with: "-")
     for model in MechanicsModel.allCases {
       let name = model.record.name.replacingOccurrences(of: "_", with: "-")
