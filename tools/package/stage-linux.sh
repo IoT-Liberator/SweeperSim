@@ -13,7 +13,7 @@ job=$2
 bin=$files/lib/sweepersim
 licenses=$files/share/licenses/$app
 src=$job/worker-source
-mkdir -p "$files/bin" "$files/share/applications" "$files/share/icons/hicolor/scalable/apps" \
+mkdir -p "$files/bin" "$files/share/applications" "$files/share/icons" \
  "$bin"/{worker,robots,examples/native-firmware/scenes,tools/telemetry} "$licenses" "$src"/{crates,tools/r16,.work/r16}
 install -m 755 target/release/{sweepersim-gtk,unicorn-worker,libs50_runtime.so,libnative_firmware_example.so,libsweepersim_fw_s50.so} "$bin/"
 # GNOME 51 supplies OpenSSL 3. Fedora 45 links the simulation library to
@@ -24,7 +24,7 @@ if readelf -d "$bin/libs50_runtime.so" | grep -F '[libcrypto.so.4]' >/dev/null; 
 fi
 ln -s ../lib/sweepersim/sweepersim-gtk "$files/bin/sweepersim-gtk"
 install -m 644 "tools/package/flatpak/$app.desktop" "$files/share/applications/"
-install -m 644 "tools/package/flatpak/$app.svg" "$files/share/icons/hicolor/scalable/apps/"
+cp -R gui/GTK4/icons/hicolor "$files/share/icons/"
 install -m 755 .work/r16/linux/{libunicorn.so.2,timer.so,dispatch.so,quantum.so} "$bin/worker/"
 for name in timer dispatch quantum; do ln -s "$name.so" "$bin/worker/$name.dylib"; done
 ln -s libunicorn.so.2 "$bin/worker/libunicorn.so"

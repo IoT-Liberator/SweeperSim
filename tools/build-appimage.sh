@@ -64,7 +64,7 @@ RUN
 chmod 755 "$root/AppRun"
 query=$(command -v gdk-pixbuf-query-loaders-64 || command -v gdk-pixbuf-query-loaders || true)
 if [ -n "$query" ]; then install -m 755 "$query" "$usr/lib/gdk-pixbuf-query-loaders"; fi
-cp "tools/package/flatpak/$app.desktop" "tools/package/flatpak/$app.svg" "$root/"
+cp "tools/package/flatpak/$app.desktop" "gui/GTK4/icons/hicolor/scalable/apps/$app.svg" "$root/"
 
 image="SweeperSim-$version-linux-x86_64.AppImage"
 ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --runtime-file "$APPIMAGE_RUNTIME" "$root" "$out/$image"

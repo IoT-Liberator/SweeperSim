@@ -21,7 +21,7 @@ $payload = "$job\payload"
 $licenses = "$payload\Licenses"
 $cache = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { "$env:USERPROFILE\.nuget\packages" }
 $null = New-Item -ItemType Directory -Force -Path $job, $dist
-Copy-Item -LiteralPath "$PSScriptRoot\SweeperSim.wixproj","$PSScriptRoot\Package.wxs" -Destination $job
+Copy-Item -LiteralPath "$PSScriptRoot\SweeperSim.wixproj","$PSScriptRoot\Package.wxs","$root\gui\WinUI3\SweeperSim.ico" -Destination $job
 
 function Invoke-DotNetStep([string[]]$Arguments) {
     & dotnet.exe @Arguments
@@ -76,6 +76,9 @@ try {
     foreach ($name in $required) {
         if (!(Test-Path -LiteralPath "$payload\$name" -PathType Leaf)) { throw "Missing $name" }
     }
+    # The program must carry its icon: the task bar and Explorer read it from there.
+    $shell = Add-Type -Name IconCount -Namespace Setup -PassThru -MemberDefinition '[DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern uint ExtractIconExW(string file, int index, IntPtr large, IntPtr small, uint count);'
+    if ($shell::ExtractIconExW("$payload\SweeperSim.exe", -1, [IntPtr]::Zero, [IntPtr]::Zero, 0) -lt 1) { throw 'SweeperSim.exe has no icon' }
     $modelDirs = @('s50','s6-pure','mjstg1' | ForEach-Object { "$root\robots\$_" })
     foreach ($file in Get-ChildItem -LiteralPath $modelDirs -Recurse -File -Include scene.json,mesh.bin,diffuse-*.png) {
         $local = $file.FullName.Substring($root.Length+1)

@@ -696,7 +696,7 @@ pub fn menu(
                 adw::AboutDialog::builder()
                     .application_name("SweeperSim")
                     .developer_name("IoT Liberator")
-                    .application_icon("applications-engineering")
+                    .application_icon("org.iotliberator.SweeperSim")
                     .build()
                     .present(Some(&w))
             }

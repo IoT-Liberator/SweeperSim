@@ -9,6 +9,8 @@ targets:
     sources:
       - path: gui/SwiftUI
         type: group
+        # tools/build-desktop.sh compiles the icon into the bundle.
+        excludes: [Assets.xcassets]
     settings:
       base:
         PRODUCT_NAME: SweeperSim
