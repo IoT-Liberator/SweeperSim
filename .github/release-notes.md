@@ -2,10 +2,16 @@
 
 | Platform | File |
 | --- | --- |
-| macOS 26 or later, Apple silicon | `.dmg` |
-| Windows x64 | `.msi` |
-| Linux x86_64, GNOME Platform 51 | `.flatpak` |
+| macOS 26 or later, Apple silicon and Intel | `-macos-universal.dmg` |
+| Windows x64 | `-win-x64.msi` |
+| Windows 10, 32-bit x86 | `-win-x86.msi` |
+| Windows on ARM64 (the R16 worker runs as x64, under emulation) | `-win-arm64.msi` |
+| Linux x86_64 and aarch64, GNOME Platform 51 | `.flatpak` |
 | Linux x86_64 with a recent glibc (built on Fedora) | `.AppImage` |
+| Linux x86_64, aarch64, i386 and armv7 with Debian 13's libraries or newer | `.tar.gz` |
+
+The 32-bit Linux builds come as archives only: GNOME's Flatpak runtime has no
+32-bit build.
 
 `SHA256SUMS` lists the checksum of each file.
 

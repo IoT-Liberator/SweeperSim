@@ -204,9 +204,17 @@ impl Output {
     }
 }
 
+// 32-bit x86 outside Windows aligns f64 and u64 to 4 bytes, as its C compiler
+// does for sil.h, so Input has no tail padding there.
+const INPUT_BYTES: usize = if cfg!(all(target_arch = "x86", not(windows))) {
+    1820
+} else {
+    1824
+};
+
 const _: () = assert!(
     size_of::<Config>() == 400
         && size_of::<Frame>() == 256
-        && size_of::<Input>() == 1824
+        && size_of::<Input>() == INPUT_BYTES
         && size_of::<Output>() == 1176
 );

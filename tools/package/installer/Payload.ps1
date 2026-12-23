@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # One component per file, with stable ids and per-user HKCU key paths.
-param([string]$Payload, [string]$Output)
+param([string]$Payload, [string]$Output, [string]$Arch = 'x64')
 $ErrorActionPreference = 'Stop'
 $sha = [Security.Cryptography.SHA256]::Create()
 function Get-InstallId([string]$Path) {
@@ -47,7 +47,7 @@ foreach ($file in $files) {
     $parent = Get-FolderId ([IO.Path]::GetDirectoryName($name))
     $escaped = [Security.SecurityElement]::Escape($name)
     # WiX cannot generate a GUID for a file with an HKCU registry key path.
-    $bytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes('SweeperSim/win-x64/' + $name.ToLowerInvariant()))
+    $bytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("SweeperSim/win-$Arch/" + $name.ToLowerInvariant()))
     $bytes[7] = ($bytes[7] -band 15) -bor 128
     $bytes[8] = ($bytes[8] -band 63) -bor 128
     $guid = [Guid]::new([byte[]]$bytes[0..15])

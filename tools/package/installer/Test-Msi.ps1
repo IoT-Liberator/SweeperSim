@@ -13,7 +13,7 @@ function Test-EmptyProfile {
 }
 function Get-TestPackage([string]$File) {
     $path = (Resolve-Path -LiteralPath $File).Path
-    if ([IO.Path]::GetFileName($path) -notmatch '^SweeperSim-\d+\.\d+\.\d+-win-x64\.msi$') { throw 'Expected a SweeperSim MSI.' }
+    if ([IO.Path]::GetFileName($path) -notmatch '^SweeperSim-\d+\.\d+\.\d+-win-(x64|x86|arm64)\.msi$') { throw 'Expected a SweeperSim MSI.' }
     $expected = ((Get-Content -LiteralPath "$path.sha256" -Raw) -split ' ')[0]
     if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $expected) { throw 'MSI digest mismatch' }
     $path

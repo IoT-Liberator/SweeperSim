@@ -1,7 +1,7 @@
 <Project Sdk="WixToolset.Sdk/5.0.2">
   <PropertyGroup>
-    <InstallerPlatform>x64</InstallerPlatform>
-    <OutputName>SweeperSim-$(ProductVersion)-win-x64</OutputName>
+    <InstallerPlatform Condition="'$(InstallerPlatform)' == ''">x64</InstallerPlatform>
+    <OutputName>SweeperSim-$(ProductVersion)-win-$(InstallerPlatform)</OutputName>
     <DefineConstants>ProductVersion=$(ProductVersion);Payload=$(MSBuildProjectDirectory)\payload;Icon=$(MSBuildProjectDirectory)\SweeperSim.ico</DefineConstants>
     <DefaultCompressionLevel>mszip</DefaultCompressionLevel>
     <!-- Validate the final database after normalizing WinUI language metadata. -->

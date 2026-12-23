@@ -177,7 +177,7 @@ diff -ruN a/qemu/accel/tcg/translator.c b/qemu/accel/tcg/translator.c
 diff -ruN a/qemu/include/exec/gen-icount.h b/qemu/include/exec/gen-icount.h
 --- a/qemu/include/exec/gen-icount.h
 +++ b/qemu/include/exec/gen-icount.h
-@@ -45,6 +45,72 @@
+@@ -45,6 +45,76 @@
      tcg_temp_free_ptr(tcg_ctx, puc);
  }
  
@@ -216,6 +216,10 @@ diff -ruN a/qemu/include/exec/gen-icount.h b/qemu/include/exec/gen-icount.h
 +    tcg_gen_ld_i64(tcg_ctx, left, budget, 0);
 +    size = tcg_const_i64(tcg_ctx, 0x7f7f7f7f);
 +    size_op = tcg_last_op(tcg_ctx);
++#if TCG_TARGET_REG_BITS == 32
++    /* Two 32-bit moves; the size goes in the low half, emitted first. */
++    size_op = QTAILQ_PREV(size_op, link);
++#endif
 +    tcg_gen_sub_i64(tcg_ctx, left, left, size);
 +    tcg_gen_st_i64(tcg_ctx, left, budget, 0);
 +    tcg_temp_free_i64(tcg_ctx, size);

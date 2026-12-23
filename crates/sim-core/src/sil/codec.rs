@@ -191,7 +191,10 @@ mod tests {
     use super::*;
     use std::mem::size_of;
 
+    // The canonical bytes keep the 64-bit layout everywhere; 32-bit x86 outside
+    // Windows drops the structures' tail padding.
     #[test]
+    #[cfg_attr(all(target_arch = "x86", not(windows)), ignore)]
     fn canonical_bytes_have_the_c_layout() {
         fn bytes(put: impl FnOnce(&mut Fields)) -> usize {
             let mut f = Fields::default();

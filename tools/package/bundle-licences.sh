@@ -33,5 +33,5 @@ for crate in sim-ipc-proto r16-soc cpu-backend unicorn-worker; do
   mkdir -p "$src/crates/$crate"
   cp -R crates/"$crate"/{Cargo.toml,LICENSE*,src} "$src/crates/$crate/"
 done
-printf 'Sources of unicorn-worker and of the libraries it loads (GPL-2.0-only).\nOn an Apple silicon Mac with Rust, Xcode, CMake and patch:\n\n    bash tools/build-r16.sh\n\nThe worker is target/release/unicorn-worker, the libraries are in .work/r16/fast.\n' > "$src/README.md"
+printf 'Sources of unicorn-worker and of the libraries it loads (GPL-2.0-only).\nOn a Mac (Apple silicon or Intel) with Rust, Xcode, CMake and patch:\n\n    bash tools/build-r16.sh\n\nThe worker is target/release/unicorn-worker, the libraries are in .work/r16/fast.\n' > "$src/README.md"
 COPYFILE_DISABLE=1 tar -C "$job" -czf "$out/worker-source.tar.gz" worker-source

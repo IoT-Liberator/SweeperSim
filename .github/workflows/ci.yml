@@ -87,3 +87,5 @@ jobs:
     uses: ./.github/workflows/package.yml
     with:
       version: "0.1.5"
+      # armv7 takes hours under QEMU: releases and manual runs only.
+      emulated: ${{ github.event_name == 'workflow_dispatch' }}

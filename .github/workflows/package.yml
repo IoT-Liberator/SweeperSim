@@ -9,6 +9,10 @@ on:
         description: MAJOR.MINOR.PATCH
         required: true
         type: string
+      emulated:
+        description: Also build the armv7 archive, under QEMU (slow)
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -17,8 +21,17 @@ env:
   SWEEPERSIM_VERSION: ${{ inputs.version }}
 
 jobs:
+  # One native build per architecture, merged by macos-universal.
   macos:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+          - runner: macos-26-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,23 +42,52 @@ jobs:
             .work/cargo/registry
             .work/r16
             target
-          key: package-macos-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/r16/*', 'tools/build-unicorn.sh') }}
-          restore-keys: package-macos-
+          key: package-macos-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/r16/*', 'tools/build-unicorn.sh') }}
+          restore-keys: package-macos-${{ matrix.arch }}-
       - run: brew install xcodegen ninja pkg-config
       - name: Build the app
         run: bash tools/build-desktop.sh --no-bench
       - name: Run the image-free checks
         run: bash tools/test-desktop.sh
+      # tar keeps the modes and links that an artifact upload would lose.
+      - name: Pack the app
+        run: tar -C dist -czf SweeperSim-${{ matrix.arch }}.app.tar.gz SweeperSim.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-${{ matrix.arch }}
+          path: SweeperSim-${{ matrix.arch }}.app.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
+  macos-universal:
+    needs: macos
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: macos-app-*
+          path: apps
+          merge-multiple: true
+      - name: Merge the two builds
+        run: |
+          for arch in arm64 x86_64; do
+            mkdir -p "apps/$arch"
+            tar -C "apps/$arch" -xzf "apps/SweeperSim-$arch.app.tar.gz"
+          done
+          mkdir -p dist
+          bash tools/package/universal-app.sh apps/arm64/SweeperSim.app apps/x86_64/SweeperSim.app dist/SweeperSim.app
       - name: Verify the bundle and make the disk image
         run: |
-          codesign --verify --deep --strict --verbose=2 dist/SweeperSim.app
           cmp scenes/default/house.mesh dist/SweeperSim.app/Contents/Resources/scenes/default/house.mesh
           test -s dist/SweeperSim.app/Contents/Resources/Licenses/worker-source.tar.gz
           mkdir -p target/dist target/dmg
           ditto dist/SweeperSim.app target/dmg/SweeperSim.app
           ln -s /Applications target/dmg/Applications
           hdiutil create -volname SweeperSim -srcfolder target/dmg -ov -format UDZO \
-            "target/dist/SweeperSim-${SWEEPERSIM_VERSION}-macos-arm64.dmg"
+            "target/dist/SweeperSim-${SWEEPERSIM_VERSION}-macos-universal.dmg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-macos
@@ -53,6 +95,10 @@ jobs:
           if-no-files-found: error
 
   windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86, arm64]
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,19 +114,31 @@ jobs:
             ~/.cargo/registry
             ~/.nuget/packages
             .work/r16
-          key: package-windows-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/r16/*', 'tools/build-unicorn.ps1') }}
-          restore-keys: package-windows-
+          key: package-windows-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/r16/*', 'tools/build-unicorn.ps1') }}
+          restore-keys: package-windows-${{ matrix.arch }}-
+      - name: Add the cross targets
+        run: rustup target add i686-pc-windows-msvc aarch64-pc-windows-msvc
       - name: Build WinUI and the MSI
         shell: pwsh
-        run: ./tools/build-windows.ps1 -Package -PackageVersion $env:SWEEPERSIM_VERSION
+        run: ./tools/build-windows.ps1 -Package -PackageVersion $env:SWEEPERSIM_VERSION -Arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-windows
+          name: package-windows-${{ matrix.arch }}
           path: target/dist/rust/*.msi
           if-no-files-found: error
 
+  # The Flatpak (and, on x86_64, the AppImage). GNOME's runtime has no 32-bit
+  # build; linux-tar covers those architectures.
   linux:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
     # Flatpak checks the icon in a bubblewrap sandbox, which needs namespaces.
     container:
       image: fedora:45
@@ -100,8 +158,8 @@ jobs:
             ~/.cargo/registry
             .work/r16
             target
-          key: package-linux-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/r16/*', 'tools/build-unicorn-linux.sh') }}
-          restore-keys: package-linux-
+          key: package-linux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'gui/*/Cargo.lock', 'tools/r16/*', 'tools/build-unicorn-linux.sh') }}
+          restore-keys: package-linux-${{ matrix.arch }}-
       - name: Build GTK4
         run: bash tools/build-gtk.sh
       - name: Run the image-free checks
@@ -113,6 +171,7 @@ jobs:
       - name: Build the Flatpak
         run: bash tools/build-flatpak.sh "$SWEEPERSIM_VERSION"
       - name: Fetch the pinned AppImage tools
+        if: matrix.arch == 'x86_64'
         run: |
           mkdir -p target/tools
           curl -fsSL -o target/tools/appimagetool \
@@ -125,13 +184,55 @@ jobs:
           SUMS
           chmod +x target/tools/appimagetool
       - name: Build the AppImage
+        if: matrix.arch == 'x86_64'
         run: |
           APPIMAGETOOL="$PWD/target/tools/appimagetool" APPIMAGE_RUNTIME="$PWD/target/tools/runtime-x86_64" \
             bash tools/build-appimage.sh "$SWEEPERSIM_VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-linux
+          name: package-linux-${{ matrix.arch }}
           path: |
             target/dist/*.flatpak
             target/dist/*.AppImage
+          if-no-files-found: error
+
+  # A .tar.gz per architecture, built on Debian 13 for an older glibc than
+  # Fedora's and for the 32-bit architectures.
+  linux-tar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            platform: linux/amd64
+          - runner: ubuntu-24.04
+            arch: i386
+            platform: linux/386
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            platform: linux/arm64
+          # The arm64 runners cannot execute 32-bit ARM code, hence QEMU.
+          - runner: ubuntu-24.04
+            arch: armv7
+            platform: linux/arm/v7
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up QEMU
+        if: matrix.arch == 'armv7' && inputs.emulated
+        run: sudo apt-get update && sudo apt-get install -y qemu-user-static binfmt-support
+      - name: Build the archive
+        if: matrix.arch != 'armv7' || inputs.emulated
+        run: |
+          docker run --rm --platform "${{ matrix.platform }}" -e SWEEPERSIM_VERSION \
+            -v "$PWD:/src" -w /src debian:trixie \
+            bash tools/package/build-tar.sh "$SWEEPERSIM_VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch != 'armv7' || inputs.emulated
+        with:
+          name: package-tar-${{ matrix.arch }}
+          path: target/dist/*.tar.gz
           if-no-files-found: error

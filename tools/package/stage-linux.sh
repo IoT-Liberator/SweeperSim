@@ -59,5 +59,5 @@ for name in sim-ipc-proto r16-soc cpu-backend unicorn-worker; do
  install -m 644 crates/"$name"/{Cargo.toml,LICENSE*} "$src/crates/$name/"
  (cd "crates/$name" && find src -type f -name '*.rs' -exec cp --parents '{}' "$src/crates/$name/" \; )
 done
-printf 'On x86_64 Linux with Rust, CMake, GCC, Ninja and patch installed, run\n\n    cargo build --release -p unicorn-worker\n    bash tools/build-unicorn-linux.sh 1\n\nThe libraries go in worker/ next to unicorn-worker. Preserve the symlinks.\n' >"$src/README.md"
+printf 'On Linux with Rust, CMake, GCC, Ninja and patch installed, run\n\n    cargo build --release -p unicorn-worker\n    bash tools/build-unicorn-linux.sh 1\n\nThe libraries go in worker/ next to unicorn-worker. Preserve the symlinks.\n' >"$src/README.md"
 tar -C "$job" -czf "$licenses/worker-source.tar.gz" worker-source

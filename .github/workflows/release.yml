@@ -52,6 +52,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          (cd release && sha256sum -- *.dmg *.msi *.flatpak *.AppImage > SHA256SUMS)
+          (cd release && sha256sum -- *.dmg *.msi *.flatpak *.AppImage *.tar.gz > SHA256SUMS)
           gh release create "$TAG" release/* --draft --verify-tag \
             --title "SweeperSim ${TAG#v}" --notes-file .github/release-notes.md

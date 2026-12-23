@@ -100,8 +100,12 @@ mod sys {
     unsafe extern "C" {
         pub fn shm_open(name: *const c_char, oflag: c_int, ...) -> c_int;
         pub fn shm_unlink(name: *const c_char) -> c_int;
+        // glibc's 64-bit-offset symbols: the plain ones take a 32-bit off_t
+        // on 32-bit Linux.
+        #[cfg_attr(target_os = "linux", link_name = "ftruncate64")]
         pub fn ftruncate(fd: c_int, len: i64) -> c_int;
         pub fn close(fd: c_int) -> c_int;
+        #[cfg_attr(target_os = "linux", link_name = "mmap64")]
         pub fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) -> *mut c_void;
         pub fn munmap(addr: *mut c_void, len: usize) -> c_int;
     }
@@ -144,6 +148,7 @@ mod sys {
     #[cfg(target_os = "linux")]
     pub fn object_size(fd: c_int) -> io::Result<usize> {
         unsafe extern "C" {
+            #[link_name = "lseek64"]
             fn lseek(fd: c_int, off: i64, whence: c_int) -> i64;
         }
         let end = unsafe { lseek(fd, 0, 2) };

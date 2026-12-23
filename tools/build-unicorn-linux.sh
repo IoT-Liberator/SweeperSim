@@ -25,6 +25,14 @@ if [[ ! -f "$base/patched" ]]; then
     patch -p1 -s -d "$q" < tools/r16/unicorn-2.1.4-speed.patch
     touch "$base/patched"
 fi
+# The dispatch shim includes the host's TCG backend headers. The compiler, not
+# uname, knows the host: a 32-bit container runs on a 64-bit kernel.
+case $(cc -dumpmachine) in
+    x86_64-*|i?86-*) tcg=i386 ;;
+    aarch64-*) tcg=aarch64 ;;
+    arm-*|armv7*) tcg=arm ;;
+    *) echo "Unsupported host $(cc -dumpmachine)" >&2; exit 2 ;;
+esac
 cmake -S "$q" -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DUNICORN_ARCH=arm \
     -DUNICORN_BUILD_TESTS=OFF -DUNICORN_INSTALL=OFF -DBUILD_SHARED_LIBS=ON
 cmake --build "$b" --target unicorn -j "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
@@ -34,7 +42,7 @@ cc -shared -fPIC -O3 -I"$q/include" tools/r16/quantum.c -L"$out" -lunicorn -ldl 
     -Wl,-rpath,'$ORIGIN' -o "$out/quantum.so"
 cc -shared -fPIC -O3 -std=gnu11 -DNDEBUG -include arm.h -DNEED_CPU_H -D_GNU_SOURCE \
     -D_FILE_OFFSET_BITS=64 -D_LARGEFILE_SOURCE -I"$b" -I"$q/glib_compat" -I"$q/qemu" \
-    -I"$q/qemu/include" -I"$q/include" -I"$q/qemu/tcg" -I"$q/qemu/tcg/i386" \
+    -I"$q/qemu/include" -I"$q/include" -I"$q/qemu/tcg" -I"$q/qemu/tcg/$tcg" \
     -I"$b/arm-softmmu" -I"$q/qemu/target/arm" tools/r16/arm_dispatch.c \
     -L"$out" -lunicorn -Wl,-rpath,'$ORIGIN' -Wl,-z,defs -o "$out/dispatch.so"
 rustc --edition=2021 --crate-type=cdylib -O -C panic=abort tools/r16/timer.rs \
