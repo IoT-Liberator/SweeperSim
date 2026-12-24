@@ -11,7 +11,7 @@
     <sim:profile>5</sim:profile>
     <sim:board>switchbot_k10_plus</sim:board>
     <sim:processors tightly_coupled="false">
-      <sim:processor name="linux" chip="Rockchip RK3308" role="both"/>
+      <sim:processor name="linux" chip="RK3308" role="both"/>
       <sim:processor name="radio" chip="RTL8762C" role="neither"/>
     </sim:processors>
     <!-- Where each signal of the board meets the Linux processor: pads as in
