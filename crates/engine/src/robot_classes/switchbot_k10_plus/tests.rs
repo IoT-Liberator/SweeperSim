@@ -194,6 +194,24 @@ fn a_wall_ahead_closes_the_bumper() {
     }
 }
 
+/// The wheels' currents as measured on a K10+: straight driving reads 36 to
+/// 37 of the applications' units (0.28 V at the converter), pressed against
+/// a wall at most twice that.
+#[test]
+fn a_pressed_wheel_draws_twice_the_current_of_a_free_one() {
+    let (mut class, script) = open();
+    let current = || script.numbers("switch.in4")[0];
+    let pressed = || script.seen("GPIO1_A3") == Value::Level(false);
+    drive(&script, 0.6, 0.6);
+    run(&mut class, 1.5);
+    let free = current();
+    assert!((0.25..0.31).contains(&free), "{free}");
+    run(&mut class, 12.0);
+    assert!(pressed(), "x {}", class.truth().pose[0]);
+    let mean = (0..100).map(|_| { run(&mut class, 0.02); current() }).sum::<f64>() / 100.0;
+    assert!((1.6..2.3).contains(&(mean / free)), "{mean} over {free}");
+}
+
 #[test]
 fn a_key_is_at_its_pin_for_as_long_as_it_is_held() {
     let (mut class, script) = open();
