@@ -159,7 +159,7 @@ final class NativeRuntime: @unchecked Sendable {
   }
 
   /// Before a run, the selected scene uses the app's runtime. Opening a
-  /// plan never starts a session or holds a second library open.
+  /// scene never starts a session or holds a second library open.
   struct SoftPreview: Sendable {
     static let capacity = 32_768
     let file: URL
@@ -331,14 +331,14 @@ final class NativeRuntime: @unchecked Sendable {
 
   /// The reader of the engine's true-state snapshot (`sweepersim_native_truth_v1`),
   /// which describes the newest simulation in this library. nil when the
-  /// library predates it; the scene then uses the POSE samples.
+  /// library has none; the scene then uses the POSE samples.
   func truthReader() -> TruthReader? {
     _ = dlerror()
     guard let address = dlsym(library, "sweepersim_native_truth_v1") else { return nil }
     return TruthReader(keepAlive: self, call: unsafeBitCast(address, to: TruthReader.Call.self))
   }
 
-  /// Optional on older libraries. Capture the previous run before start().
+  /// nil when the library has none. Capture the previous run before start().
   func robotLiveReader() -> RobotLiveReader? {
     _ = dlerror()
     guard let address = dlsym(library, "sweepersim_native_robot_live_v1") else { return nil }
@@ -346,7 +346,7 @@ final class NativeRuntime: @unchecked Sendable {
   }
 
   /// Call before starting the session, while any published sample still
-  /// belongs to the preceding run. Older libraries offer neither view.
+  /// belongs to the preceding run. nil when the library has none.
   func physicsReader(bench: Bool = false) -> PhysicsReader? {
     _ = dlerror()
     guard let address = dlsym(library, "sweepersim_native_physics_v1") else { return nil }
@@ -355,7 +355,7 @@ final class NativeRuntime: @unchecked Sendable {
       keepAlive: self, call: unsafeBitCast(address, to: PhysicsReader.Call.self), bench: bench, soft: soft)
   }
 
-  /// Older runtimes continue with just the text archive. A recorder borrows
+  /// Without it a run keeps just the text archive. A recorder borrows
   /// this descriptor for the call, then owns its duplicate until shutdown.
   var canRecordTelemetry: Bool { dlsym(library, "sweepersim_native_record_v1") != nil }
   func recordTelemetry(descriptor: Int32) throws {

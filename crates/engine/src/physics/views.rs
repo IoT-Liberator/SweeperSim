@@ -117,7 +117,7 @@ impl Worker {
                     _ => 0,
                 },
                 flags: (row.flags & (true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING))
-                    | (((1 << self.fit.floor.len()) - 1) * latest_io::FIRST_CLIFF),
+                    | (((1 << self.fit.floor.len().min(4)) - 1) * latest_io::FIRST_CLIFF),
                 ..Default::default()
             };
             viewer.boundary = Some(live);

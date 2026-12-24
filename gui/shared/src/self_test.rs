@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The scripts of the tests the GTK and WinUI apps run on themselves: what to
+//! wait for in the session and what to do next. Each app does it through its
+//! own widgets, so that those are tested too.
+use crate::{reference::Reference, Session, HZ};
+
+/// The robots the native session's test picks in the preview's list, in order.
+pub const MODEL_PICKS: [usize; 10] = [4, 2, 4, 1, 1, 0, 2, 4, 2, 1];
+
+/// What the app is to do before the script goes on.
+pub enum Act {
+    /// Step the bench by the size at this place in `choices::STEPS`.
+    Step(usize),
+    /// Place the bench's robot at `[x, y, yaw]`.
+    Place([f64; 3]),
+    /// Drive the bench forward at this many mm/s.
+    Drive(f64),
+    Brake,
+    /// Send a line to the Linux console.
+    Type(&'static str),
+    /// Press the run and pause button.
+    Play,
+    /// Press the robot's Clean key.
+    Clean,
+    /// Choose this map for the scene view.
+    Map(u32),
+    ShowMechanics,
+    Stop,
+    /// Everything held: report it and close.
+    Pass(&'static str),
+}
+
+/// Which test runs.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Test {
+    /// The MCU bench: steps, placing and driving.
+    Bench,
+    /// An emulated board with a test kernel that echoes its console.
+    Echo,
+    /// A prepared board with the robot's own images, for some minutes.
+    Board,
+}
+
+pub struct Script {
+    pub test: Test,
+    pub step: u32,
+    /// The tick the session paused at.
+    held: u64,
+    /// The next virtual second of a long run to report.
+    milestone: u64,
+    origin: Option<(f64, f64, f64)>,
+    moved: bool,
+    turned: bool,
+}
+
+impl Script {
+    pub fn new(test: Test) -> Self {
+        Self {
+            test,
+            step: 0,
+            held: 0,
+            milestone: 0,
+            origin: None,
+            moved: false,
+            turned: false,
+        }
+    }
+    /// What to do now, if what the step waits for is there. `model_shown` says
+    /// that the Mechanics page has drawn the robot. Panics when what the run
+    /// left is wrong.
+    pub fn next(&mut self, s: &mut Session, model_shown: bool) -> Option<Act> {
+        let act = match self.test {
+            Test::Bench => self.bench(s),
+            Test::Echo => self.echo(s),
+            Test::Board => self.board(s, model_shown),
+        }?;
+        self.step += 1;
+        Some(act)
+    }
+    fn bench(&mut self, s: &Session) -> Option<Act> {
+        let ticks = s.live.ticks;
+        Some(match self.step {
+            0 if s.has_registers() => Act::Step(3),
+            1 if ticks == 72_000 => Act::Step(1),
+            2 if ticks == 72_072 => Act::Place([1., 1.2, 0.]),
+            3 if s.paused && (s.live.x - 1.).abs() < 0.001 => Act::Drive(150.),
+            4 if ticks > 72_072 && s.drive_confirmed(150., 0.) => Act::Brake,
+            5 if s.drive_confirmed(0., 0.) => Act::Stop,
+            6 if !s.running() => Act::Pass("STM32 bench 1 ms and 1 µs steps, pose, drive, brake"),
+            _ => return None,
+        })
+    }
+    fn echo(&mut self, s: &mut Session) -> Option<Act> {
+        let ticks = s.live.ticks;
+        Some(match self.step {
+            0 if !s.stm.is_empty() && s.live.sequence != 0 => Act::Type("SweeperSim"),
+            1 if s.linux.iter().any(|line| line.contains("SweeperSim"))
+                && s.counts[10] >= 8
+                && s.counts[11] >= 8 =>
+            {
+                Act::Play
+            }
+            2 if s.paused => return self.note_pause(ticks),
+            3 if s.paused && ticks == self.held => Act::Play,
+            4 if !s.paused && ticks > self.held => Act::Stop,
+            5 if !s.running() => {
+                s.verify_recording(false).expect("recording");
+                Act::Pass("external worker, UART0 echo, USART1, pause, resume, TLM2 and shutdown")
+            }
+            _ => return None,
+        })
+    }
+    /// Keeps the tick of a pause, which the next step sees standing still.
+    fn note_pause(&mut self, ticks: u64) -> Option<Act> {
+        self.held = ticks;
+        self.step += 1;
+        None
+    }
+    fn board(&mut self, s: &mut Session, model_shown: bool) -> Option<Act> {
+        let r = s.live;
+        let seconds = r.ticks as f64 / HZ;
+        if seconds >= self.milestone as f64 {
+            println!("Board T+{} s", self.milestone);
+            self.milestone += 30;
+        }
+        if let Some((x, y, yaw)) = self.origin {
+            self.moved |= (r.x - x).hypot(r.y - y) > 0.05;
+            self.turned |= (r.yaw - yaw).abs() > 0.05;
+        }
+        Some(match self.step {
+            0 if seconds >= 30. => Act::Map(3),
+            1 => match &s.reference {
+                // A scene that is only a grid has no reference to wait for.
+                _ if s.scene.mesh.is_none() => Act::Map(0),
+                Reference::Ready(slice) => {
+                    assert!(slice.cells.contains(&1) && slice.cells.contains(&2));
+                    Act::Map(0)
+                }
+                _ => return None,
+            },
+            2 if seconds >= 120. => {
+                self.origin = Some((r.x, r.y, r.yaw));
+                Act::Clean
+            }
+            3 if seconds >= 155.
+                && self.moved
+                && self.turned
+                && r.left > 0
+                && r.right > 0
+                && r.imu_hz > 0
+                && s.scans > 0
+                && !s.view.grid.is_empty()
+                && !s.linux.is_empty()
+                && !s.stm.is_empty() =>
+            {
+                Act::ShowMechanics
+            }
+            4 if model_shown => Act::Play,
+            5 if s.paused => return self.note_pause(r.ticks),
+            6 if s.paused && r.ticks == self.held => Act::Play,
+            7 if !s.paused && r.ticks > self.held => Act::Stop,
+            8 if !s.running() => {
+                if !s.config.record.as_os_str().is_empty() {
+                    s.verify_recording(s.config.power).expect("recording");
+                }
+                Act::Pass(
+                    "board, scene mesh, movement, encoders, SLAM, IMU, UART, control and stop",
+                )
+            }
+            _ => return None,
+        })
+    }
+}

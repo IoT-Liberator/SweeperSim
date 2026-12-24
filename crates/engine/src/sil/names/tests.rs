@@ -128,7 +128,7 @@ fn each_input_takes_its_own_field() {
     let inputs = inputs(&robot, Role::Both);
     let got: Vec<_> = inputs.iter().map(|i| (&*i.name, value(&robot, i.source, &sensors, &view))).collect();
     assert_eq!(got, expected);
-    let volts = robot.charging.as_ref().unwrap().power.pack_scale_v / 4096.0;
+    let volts = robot.power_circuit.as_ref().unwrap().pack_scale_v / 4096.0;
     for input in &inputs {
         let scale = match &*input.name {
             "battery.voltage" => volts,

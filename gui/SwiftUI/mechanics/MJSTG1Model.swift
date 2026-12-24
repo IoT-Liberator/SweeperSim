@@ -187,9 +187,9 @@ import simd
     plate(root, rectangle(121, 0, 37.7, 20.2, 10.1), 81.8, 0.49, white, 0.1)
     plate(root, rectangle(121, 0, 35.6, 18.1, 9.05), 82, 0.38, inset, 0.14)
     // Home icon and power symbol, upright with the bumper facing up.
-    let house: [V] = [V(128, -3, 82.4), V(125, -3, 82.4), V(125, 3, 82.4),
+    let housing: [V] = [V(128, -3, 82.4), V(125, -3, 82.4), V(125, 3, 82.4),
       V(128, 3, 82.4), V(128, 4, 82.4), V(131.5, 0, 82.4), V(128, -4, 82.4)]
-    for (a, b) in zip(house, house.dropFirst()) { rod(root, a, b, 0.42, carbon) }
+    for (a, b) in zip(housing, housing.dropFirst()) { rod(root, a, b, 0.42, carbon) }
     let ring = NSBezierPath()
     ring.appendArc(withCenter: NSPoint(x: 113, y: 0), radius: 4.1, startAngle: 26, endAngle: 334)
     ring.appendArc(withCenter: NSPoint(x: 113, y: 0), radius: 3.2, startAngle: 334, endAngle: 26, clockwise: true)

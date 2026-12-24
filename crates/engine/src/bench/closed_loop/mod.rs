@@ -7,8 +7,8 @@
 //! LiDAR ray-casting) runs on the persistent `sweepersim-physics` worker thread.
 //! This module keeps the MCU-side bookkeeping: sequence numbers, TLV
 //! reports, and the queue of input changes the worker has computed ahead.
-//! All `s50_stm32` peripheral writes happen here on the MCU thread, never
-//! on the worker.
+//! The chip is written only on the MCU thread, by `s50_wiring`, never by the
+//! worker.
 //!
 //! At each 2.5 ms boundary the worker integrates the span that starts there
 //! with the duties held, which are the time-weighted means of the drive
@@ -19,16 +19,14 @@
 //! inside that span; the queue applies it exactly at that tick, the bench
 //! making that tick a batch deadline.
 use crate::{
-    sensors::encoder,
-    sensors::lidar,
-    sensors::motor_readback,
+        sensors::lidar,
+    sensors::motors,
+    s50_wiring,
     physics,
-    robot,
     observe::latest_io,
     Bench,
-    MS,
+    tick::PER_MS,
 };
-use s50_stm32::Mcu;
 use sweepersim_s50_serial_link::Tlv7;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -38,12 +36,12 @@ use std::io::Write as _;
 mod wall_tests;
 
 mod duty_trace;
-mod wall;
+mod speed_command;
 mod drive;
 mod interventions;
 mod publish;
 pub(crate) use duty_trace::*;
-pub use wall::*;
+pub use crate::s50_wiring::wall::Wall;
 
 pub struct Motion {
     pub command: [f32; 2],
@@ -52,7 +50,7 @@ pub struct Motion {
     /// Duties applied over the current span: the means of the previous one.
     pub duty: [f64; 2],
     /// The drive outputs sampled between boundaries.
-    mean: motor_readback::DutyMean,
+    mean: motors::DutyMean,
     trace: Option<DutyTrace>,
     /// Rim speeds at the latest snapshot, m/s.
     pub wheels: [f64; 2],
@@ -61,8 +59,8 @@ pub struct Motion {
     pub levels: [bool; 2],
     #[cfg(test)]
     pub(crate) unplug_encoder: [bool; 2],
-    floor: motor_readback::Floor,
-    feedback: motor_readback::Feedback,
+    floor: s50_wiring::floor::Floor,
+    feedback: motors::Feedback,
     pub wall: Wall,
     pub inputs: crate::bench::switch_inputs::Inputs,
     /// Input changes computed ahead, in tick order, not yet applied. This
@@ -89,7 +87,7 @@ pub struct Motion {
 }
 
 impl Motion {
-    fn new(trace: Option<DutyTrace>, feedback: motor_readback::Feedback, wall: Wall) -> Self {
+    fn new(trace: Option<DutyTrace>, feedback: motors::Feedback, wall: Wall) -> Self {
         Self {
             command: Default::default(),
             body: Default::default(),
@@ -127,7 +125,7 @@ impl Motion {
     pub(crate) fn message(&mut self, kind: u8, payload: &[u8]) -> Vec<u8> {
         let mut bytes = vec![0xd0, 2, 0, self.seq(), kind, payload.len() as u8];
         bytes.extend(payload);
-        motor_readback::encode(&bytes)
+        sweepersim_s50_serial_link::encode(&bytes)
     }
     pub fn acknowledge(&mut self, sequence: u8) -> Vec<u8> {
         self.message(0xd1, &[sequence])

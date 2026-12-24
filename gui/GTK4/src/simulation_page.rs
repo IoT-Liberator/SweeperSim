@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The Simulation page: the scene, the robot's card and the telemetry.
+
+use crate::draw;
+use crate::inspector::inspector_tab;
+use crate::renderer::gl_area;
+use crate::widgets::{
+    action, area, button, bx, check_button, combo, flex, gestures, label, pad, toggle,
+};
+use crate::window::page;
+use crate::{Shared, State};
+use adw::prelude::*;
+use gtk::glib;
+use gtk::Orientation::Horizontal as H;
+use gtk::Orientation::Vertical as V;
+use sweepersim_gui_shared::scene_view::SceneView;
+use sweepersim_gui_shared::shortcuts;
+use sweepersim_gui_shared::strings as s;
+
+/// What the scene's mesh shows: it is redrawn when this changes.
+pub(crate) fn scene_key(s: &State, area: &gtk::GLArea) -> impl PartialEq + Copy {
+    // What moves: the robot, its rays and trail, soft bodies and its map.
+    let run = s.run.as_ref().map_or((0, 0, 0, 0), |e| {
+        (
+            e.live.sequence,
+            e.view.motion.sequence,
+            e.view.map.revision,
+            e.view.stats.brush_seconds.to_bits(),
+        )
+    });
+    (
+        s.view,
+        run,
+        area.width(),
+        area.height(),
+        adw::StyleManager::default().is_dark(),
+    )
+}
+
+pub(crate) struct ScenePane {
+    pub(crate) page: gtk::Box,
+    pub(crate) mesh_area: gtk::GLArea,
+    pub(crate) card: gtk::Box,
+    pub(crate) extra: gtk::Box,
+    pub(crate) percent: gtk::Label,
+}
+
+/// The Simulation page's scene and the controls over it.
+pub(crate) fn scene_view(
+    state: &Shared,
+    pages: &adw::ViewStack,
+    areas: &mut Vec<gtk::DrawingArea>,
+    iso: bool,
+) -> ScenePane {
+    let page = page(pages, "sim", &s::screen_simulation());
+    let canvas = area(state, areas, &s::scene_hint(), |s, e, c, w, h| {
+        // With a mesh under it, the canvas leaves out what the mesh's renderer draws.
+        let mut view = s.view;
+        view.solid = s.mesh_frames > 0 && !s.mesh.is_empty() && matches!(view.map, 0 | 2);
+        draw::scene(c, e, view, w, h, view.solid)
+    });
+    gestures(state, &canvas, false);
+    let mesh_area = gl_area(state, true);
+    mesh_area.set_can_target(false);
+    let overlay = gtk::Overlay::builder()
+        .child(&mesh_area)
+        .vexpand(true)
+        .hexpand(true)
+        .build();
+    overlay.add_overlay(&canvas);
+    overlay.set_measure_overlay(&canvas, true);
+    let scene = bx(V, 0);
+    scene.add_css_class("card");
+    scene.set_overflow(gtk::Overflow::Hidden);
+    let scene_tools = bx(H, 6);
+    scene_tools.set_valign(gtk::Align::Start);
+    scene_tools.set_halign(gtk::Align::End);
+    scene_tools.set_margin_top(13);
+    scene_tools.set_margin_end(13);
+    let layers = gtk::MenuButton::builder()
+        .label(&s::layer_group())
+        .tooltip_text(&s::layer_choose())
+        .build();
+    let popover = gtk::Popover::new();
+    let choices = bx(V, 4);
+    choices.append(&check_button(
+        state,
+        &s::layer_trail_long(),
+        true,
+        |s, v| s.view.trail = v,
+    ));
+    choices.append(&check_button(state, &s::layer_lidar(), true, |s, v| {
+        s.view.rays = v
+    }));
+    choices.append(&check_button(state, &s::layer_contacts(), true, |s, v| {
+        s.view.contacts = v
+    }));
+    choices.append(&check_button(state, &s::layer_zones(), true, |s, v| {
+        s.view.segments = v
+    }));
+    choices.append(&check_button(state, &s::layer_brush(), false, |s, v| {
+        s.view.coverage = v
+    }));
+    popover.set_child(Some(&choices));
+    layers.set_popover(Some(&popover));
+    scene_tools.append(&layers);
+    let angles = bx(H, 0);
+    angles.add_css_class("card");
+    let iso_btn = toggle(state, &s::view_iso(), iso, |s, v| s.view.iso = v);
+    let top = gtk::ToggleButton::with_label(&s::view_top());
+    top.set_group(Some(&iso_btn));
+    top.set_active(!iso);
+    for btn in [&iso_btn, &top] {
+        btn.add_css_class("flat");
+        btn.add_css_class("caption-heading");
+        angles.append(btn)
+    }
+    scene_tools.append(&angles);
+    let zoom = bx(H, 0);
+    zoom.add_css_class("card");
+    let percent = label("100%", "caption");
+    percent.add_css_class("numeric");
+    let minus = action(state, "−", |s| {
+        s.view.zoom = (s.view.zoom * 0.8).max(0.25)
+    });
+    let plus = action(state, "+", |s| s.view.zoom = (s.view.zoom * 1.25).min(24.));
+    let fit = action(state, &s::view_fit_short(), |s| s.view.reset());
+    fit.set_icon_name("zoom-fit-best-symbolic");
+    for (b, t) in [
+        (&minus, &s::view_zoom_out()),
+        (&plus, &s::view_zoom_in()),
+        (&fit, &s::view_fit()),
+    ] {
+        b.set_tooltip_text(Some(t))
+    }
+    zoom.append(&minus);
+    zoom.append(&percent);
+    zoom.append(&plus);
+    zoom.append(&fit);
+    scene_tools.append(&zoom);
+    let options = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .tooltip_text(&s::view_options())
+        .build();
+    let pop = gtk::Popover::new();
+    let extra = bx(V, 5);
+    pop.set_child(Some(&extra));
+    options.set_popover(Some(&pop));
+    let secondary = bx(H, 4);
+    secondary.append(&check_button(state, &s::view_follow(), false, |s, v| {
+        s.view.follow = v
+    }));
+    secondary.append(&action(state, "↶", |s| {
+        s.view.angle += std::f64::consts::FRAC_PI_2
+    }));
+    secondary.append(&action(state, "↷", |s| {
+        s.view.angle -= std::f64::consts::FRAC_PI_2
+    }));
+    extra.append(&secondary);
+    scene_tools.append(&options);
+    overlay.add_overlay(&scene_tools);
+    scene.append(&overlay);
+    ScenePane {
+        page,
+        mesh_area,
+        card: scene,
+        extra,
+        percent,
+    }
+}
+
+pub(crate) struct RobotCard {
+    pub(crate) details: gtk::Box,
+    pub(crate) twin: gtk::DrawingArea,
+    pub(crate) title: gtk::Label,
+    pub(crate) key_buttons: Vec<gtk::Button>,
+}
+
+/// The sidebar's column, with the robot and its physical keys.
+pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> RobotCard {
+    let details = bx(V, 10);
+    details.set_margin_start(10);
+    details.set_margin_end(3);
+    details.set_margin_bottom(4);
+    let robot = bx(V, 2);
+    robot.add_css_class("card");
+    let row = bx(H, 5);
+    pad(&row, 8);
+    let title = label(&s::robot_title(), "heading");
+    title.set_hexpand(true);
+    row.append(&title);
+    row.append(&label(&s::robot_sensors_from(), "caption"));
+    robot.append(&row);
+    robot.append(&gtk::Separator::new(H));
+    let twin = area(state, areas, &s::robot_sensor_area(), |_, e, c, w, h| {
+        draw::twin(c, e, w, h)
+    });
+    twin.set_content_height(217);
+    robot.append(&twin);
+    let keys = bx(H, 3);
+    pad(&keys, 4);
+    keys.append(&label(&s::shortcut_physical_keys(), "caption"));
+    let mut key_buttons = vec![];
+    for (ch, txt, key) in [
+        (
+            'A',
+            format!("A   {}", s::keys_start()),
+            shortcuts::PANEL_KEY_A,
+        ),
+        (
+            'B',
+            format!("B   {}", s::keys_dock()),
+            shortcuts::PANEL_KEY_B,
+        ),
+        (
+            'C',
+            format!("C   {}", s::keys_spot()),
+            shortcuts::PANEL_KEY_C,
+        ),
+    ] {
+        let b = action(state, &txt, move |s| s.key(ch));
+        b.set_tooltip_text(Some(&format!("{txt} · {}", shortcuts::label(key))));
+        b.remove_css_class("flat");
+        b.add_css_class("caption-heading");
+        b.set_hexpand(true);
+        keys.append(&b);
+        key_buttons.push(b);
+    }
+    robot.append(&gtk::Separator::new(H));
+    robot.append(&keys);
+    details.append(&robot);
+    RobotCard {
+        details,
+        twin,
+        title,
+        key_buttons,
+    }
+}
+
+pub(crate) struct TelemetryCard {
+    pub(crate) values: Vec<(gtk::Label, gtk::Label)>,
+}
+
+pub(crate) fn telemetry_card(
+    state: &Shared,
+    win: &adw::ApplicationWindow,
+    details: &gtk::Box,
+) -> TelemetryCard {
+    let telemetry = bx(V, 1);
+    telemetry.add_css_class("card");
+    let bar = bx(H, 4);
+    bar.set_margin_start(10);
+    bar.append(&label(&s::telemetry_title(), "heading"));
+    bar.append(&flex());
+    let inspector = inspector_tab(state, win, 1);
+    inspector.set_label(&format!("{}  ›", s::inspector_full()));
+    inspector.add_css_class("caption-heading");
+    inspector.add_css_class("accent");
+    bar.append(&inspector);
+    telemetry.append(&bar);
+    let grid = gtk::Grid::builder()
+        .column_homogeneous(true)
+        .row_homogeneous(true)
+        .column_spacing(5)
+        .row_spacing(5)
+        .build();
+    pad(&grid, 6);
+    let mut values = Vec::new();
+    for (i, key) in sweepersim_gui_shared::readouts::tile_titles()
+        .into_iter()
+        .enumerate()
+    {
+        let cell = bx(V, 0);
+        cell.add_css_class("tile");
+        let value = label("—", "monospace");
+        value.add_css_class("caption-heading");
+        let detail = label("", "caption");
+        detail.add_css_class("secondary");
+        for l in [&value, &detail] {
+            l.set_ellipsize(gtk::pango::EllipsizeMode::End)
+        }
+        cell.append(&label(&key, "caption"));
+        cell.append(&value);
+        cell.append(&detail);
+        grid.attach(&cell, i as i32 % 3, i as i32 / 3, 1, 1);
+        values.push((value, detail));
+    }
+    telemetry.append(&grid);
+    details.append(&telemetry);
+    TelemetryCard { values }
+}
+
+/// The map choice and the scope windows, in the scene's options.
+pub(crate) fn scope_controls(state: &Shared, win: &adw::ApplicationWindow, extra: &gtk::Box) {
+    let mode = combo(
+        state,
+        &[
+            &s::map_scene_and_slam(),
+            &s::map_title(),
+            &s::map_registered(),
+            &s::map_reference_slam(),
+        ],
+        0,
+        |s, i| s.view.map = i,
+    );
+    extra.append(&mode);
+    let scopes = bx(H, 6);
+    for (name, laser) in [(&s::map_window(), false), (&s::map_scope(), true)] {
+        let b = scope_button(state, win, &name, laser);
+        b.set_hexpand(true);
+        scopes.append(&b);
+    }
+    extra.append(&scopes);
+}
+
+pub fn scope_button(
+    st: &Shared,
+    win: &adw::ApplicationWindow,
+    name: &str,
+    laser: bool,
+) -> gtk::Button {
+    let name = name.to_owned();
+    let win = win.downgrade();
+    let state = st.clone();
+    let window = glib::WeakRef::<adw::Window>::new();
+    button(&name.clone(), move || {
+        if let Some(w) = window.upgrade() {
+            w.present();
+            return;
+        }
+        let Some(parent) = win.upgrade() else { return };
+        let w = adw::Window::builder()
+            .transient_for(&parent)
+            .destroy_with_parent(true)
+            .title(&name)
+            .default_width(760)
+            .default_height(610)
+            .build();
+        window.set(Some(&w));
+        let content = bx(V, 3);
+        let bar = adw::HeaderBar::new();
+        let maps = [s::map_title(), s::map_registered(), s::map_reference_slam()];
+        let modes = if laser {
+            ["1 m", "2 m", "4 m", "8 m"].to_vec()
+        } else {
+            maps.iter().map(String::as_str).collect()
+        };
+        let mode = gtk::DropDown::from_strings(&modes);
+        if laser {
+            mode.set_selected(2);
+        }
+        bar.set_title_widget(Some(&mode));
+        content.append(&bar);
+        let area = gtk::DrawingArea::builder()
+            .hexpand(true)
+            .vexpand(true)
+            .build();
+        let st = state.clone();
+        let view = mode.clone();
+        area.set_draw_func(move |_, c, width, height| {
+            let st = st.borrow();
+            let Some(e) = st.run.as_ref() else { return };
+            let (w, h) = (width as f64, height as f64);
+            if laser {
+                draw::laser(c, e, w, h, 2f64.powi(view.selected() as i32));
+            } else {
+                draw::scene(
+                    c,
+                    e,
+                    SceneView {
+                        map: view.selected() + 1,
+                        rays: false,
+                        ..SceneView::default()
+                    },
+                    w,
+                    h,
+                    false,
+                );
+            }
+        });
+        content.append(&area);
+        let label = label("", "caption");
+        pad(&label, 8);
+        content.append(&label);
+        w.set_content(Some(&content));
+        let a = area.downgrade();
+        let st = state.clone();
+        glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+            let Some(area) = a.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if area.is_mapped() {
+                if let Some(e) = &mut st.borrow_mut().run {
+                    if !laser && mode.selected() == 2 {
+                        e.request_reference();
+                    }
+                    label.set_label(&e.scope_summary(laser));
+                }
+                area.queue_draw();
+            }
+            glib::ControlFlow::Continue
+        });
+        w.present();
+    })
+}

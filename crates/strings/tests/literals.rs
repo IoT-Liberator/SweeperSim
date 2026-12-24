@@ -16,10 +16,10 @@ const LOGS: [&str; 11] = [
     "R16_NATIVE_ERROR", "\\(error) ",
 ];
 /// Files without UI text: the printed labels of the 3D models, and the programs
-/// that test the GTK app and check scene files from a terminal.
-const NOT_UI: [&str; 7] = [
+/// that check scene files from a terminal.
+const NOT_UI: [&str; 6] = [
     "MJSTG1Model.swift", "S50Dock.swift", "S50Housing.swift", "S50Underside.swift", "S6PureModel.swift",
-    "probe.rs", "scene_check.rs",
+    "scene_check.rs",
 ];
 /// The names XAML gives its elements, which the code finds them by.
 fn element_names() -> BTreeSet<String> {

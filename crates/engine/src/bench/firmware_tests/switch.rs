@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exercise the real suspension and scanner link. The test rig acts on
 //! mechanics only. The MCU chooses its own debounce and protection.
-use crate::{sensors::motor_readback, physics::{Event, Reply, Request, Signal}, Bench, Options, MS};
+use crate::{physics::{Event, Reply, Request, Signal}, Bench, Options, tick::PER_MS};
 
 fn pins(b: &Bench) -> [bool; 4] {
     [(3, 2), (3, 1), (3, 0), (2, 13)].map(|(p, n)| b.mcu.gpio_read_input(p, n))
@@ -35,29 +35,29 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
             },
         },
     ]);
-    assert_eq!(b.deadline(MS), at);
+    assert_eq!(b.deadline(PER_MS), at);
     b.ticks = at;
     b.set_bin_removed(true);
     assert_eq!(pins(&b), [true, false, false, true]);
-    assert_eq!(b.deadline(MS), at + 1);
+    assert_eq!(b.deadline(PER_MS), at + 1);
     b.ticks += 1;
     b.advance_motion(true);
     assert_eq!(pins(&b), [true, true, false, true]);
-    b.button.press(&b.mcu, b.ticks, 1);
+    b.press_cap(1);
     b.mcu.init();
     b.restart_motion();
     assert_eq!(pins(&b), [true, true, false, true]);
-    assert_eq!(b.deadline(3 * MS), b.ticks); // physical snapshot is due immediately
-    b.button.advance(&b.mcu, at + 1 + MS);
-    assert!(!b.button.pressed && b.button.cap());
+    assert_eq!(b.deadline(3 * PER_MS), b.ticks); // physical snapshot is due immediately
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, b.switches_and_keys.advance(at + 1 + PER_MS));
+    assert!(!b.switches_and_keys.pressed && b.switches_and_keys.cap());
     assert!(!b.mcu.gpio_read_input(3, 0));
-    b.button.compression(&b.mcu, false);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.switches_and_keys.compression(false)]);
     assert!(b.mcu.gpio_read_input(3, 0));
-    b.button.press(&b.mcu, b.ticks, 1);
-    b.button.compression(&b.mcu, true);
-    b.button.compression(&b.mcu, false);
+    b.press_cap(1);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.switches_and_keys.compression(true)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.switches_and_keys.compression(false)]);
     assert!(!b.mcu.gpio_read_input(3, 0));
-    b.button.advance(&b.mcu, b.ticks + MS);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, b.switches_and_keys.advance(b.ticks + PER_MS));
     assert!(b.mcu.gpio_read_input(3, 0));
 }
 
@@ -72,7 +72,7 @@ fn real_mcu_switches_and_protection() {
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
-        end: 15_000 * MS,
+        end: 15_000 * PER_MS,
     };
     let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.);
@@ -83,17 +83,17 @@ fn real_mcu_switches_and_protection() {
     let mut brushing = false;
     let mut inhibited = false;
     let mut levels = pins(&b);
-    for ms in 0..opts.end / MS {
+    for ms in 0..opts.end / PER_MS {
         let rig = |req| assert!(matches!(b.physics.as_ref().unwrap().send(req), Reply::Ok));
         match ms {
-            4000 => b.button.press(&b.mcu, b.ticks, 5), // shorter than debounce
+            4000 => b.press_cap(5), // shorter than debounce
             4200 => b.set_bin_removed(true),
             4250 => b.set_bin_removed(false),
             5000 => rig(Request::Lift([true, false])),
             6000 | 8000 | 13400 => rig(Request::Lift([false; 2])),
             7000 => rig(Request::Lift([false, true])),
             9000 => rig(Request::PressCap(true)),
-            9200 => b.button.press(&b.mcu, b.ticks, 300),
+            9200 => b.press_cap(300),
             9400 => rig(Request::PressCap(false)),
             10000 => b.set_bin_removed(true),
             10800 => b.set_bin_removed(false),
@@ -104,19 +104,19 @@ fn real_mcu_switches_and_protection() {
             let cmd = b.motion.as_mut().unwrap().message(0xc3, &[70, 0]);
             b.enqueue(b.ticks, cmd);
         }
-        while b.ticks < (ms + 1) * MS {
-            b.advance_batch(&opts, (ms + 1) * MS).unwrap();
+        while b.ticks < (ms + 1) * PER_MS {
+            b.advance_batch(&opts, (ms + 1) * PER_MS).unwrap();
         }
         if pins(&b) != levels {
             levels = pins(&b);
             eprintln!("{} ms drop L/R, cap and bin GPIO={levels:?}", ms + 1);
         }
-        let drive = motor_readback::read_drive(&b.mcu);
+        let drive = crate::s50_wiring::motors::read_drive(&b.mcu, &b.pinout);
         for (i, start) in [5000, 7000].into_iter().enumerate() {
             if (start - 100..start).contains(&ms) && drive.iter().all(|v| v.abs() > 0.) {
                 moving[i] = true;
             }
-            if (start..start + 1000).contains(&ms) && b.button.lifted[i] && drive == [0.; 2] {
+            if (start..start + 1000).contains(&ms) && b.switches_and_keys.lifted[i] && drive == [0.; 2] {
                 first_brake[i].get_or_insert(ms + 1);
             }
         }
@@ -130,7 +130,7 @@ fn real_mcu_switches_and_protection() {
         brushing |= (11500..12000).contains(&ms) && main;
         // The controller repeats the main request at 12.5 and 13 s.
         if (12600..13400).contains(&ms) {
-            assert_eq!(b.button.lifted, [true; 2]);
+            assert_eq!(b.switches_and_keys.lifted, [true; 2]);
             assert_ne!(b.motion.as_ref().unwrap().inputs.cliff(), 0);
             assert!(!main, "main bridge re-enabled at {ms} ms");
             inhibited = true;
@@ -146,7 +146,7 @@ fn real_mcu_switches_and_protection() {
                 let v = u16::from_le_bytes(f.value.try_into().unwrap());
                 let series = &mut changes[usize::from(f.kind - 0x22)];
                 if series.last().map(|&(_, old)| old) != Some(v) {
-                    series.push((tick / MS, v));
+                    series.push((tick / PER_MS, v));
                 }
             }
         }

@@ -31,8 +31,8 @@ struct TelemetryTile: Identifiable {
   var accessible: String { "\(value ?? unavailable), \(note)" }
 }
 
-/// Both parts of the inspector use one sample. The existing position and
-/// scanner lines still work with an older runtime. Their history can outlive
+/// Both parts of the inspector use one sample. Without one, the position and
+/// scanner lines come from the run's printed state. Its history can outlive
 /// the run, so only accept it while the run is active.
 struct RobotReadings {
   let sample: RobotLiveV1?
@@ -68,7 +68,7 @@ struct RobotReadings {
   private var lidar: TwinReading {
     switch scanner {
     case .turning(let rpm):
-      return TwinReading(L.telemetryLidarActive(hz: String(format: "%.1f", rpm / 60)))
+      return TwinReading(L.telemetryLidarActive(rpm: Units.rpm(rpm)))
     case .stopped: return TwinReading(L.sensorValueStopped)
     case nil: return sample == nil && bench == nil ? .none : .notModelled
     }
@@ -158,7 +158,7 @@ struct RobotReadings {
       let open = L.sensorValueOpen, closed = L.sensorValueClosed
       let left = sig.bumperL == 0 ? open : closed
       let right = sig.bumperR == 0 ? open : closed
-      let travel = String(format: "%.2f mm", row.travelMM)
+      let travel = Units.millimetres(row.travelMM) + " mm"
       return TwinReading(
         "\(L.sensorValueSwitches(left: left, right: right))\n\(travel)", sig.bumperL != 0 || sig.bumperR != 0 ? .alert : .normal,
         detail: L.sensorValueShell(left: left, right: right, travel: travel))
@@ -173,8 +173,8 @@ struct RobotReadings {
   private func wheel(_ direction: UInt32, _ rim: Double, _ duty: Double, _ pulses: UInt64) -> TwinReading {
     let motion = direction == 1 ? L.sensorValueForward :
       direction == 2 ? L.sensorValueReverse : L.sensorValueStopped
-    let speed = String(format: abs(rim) < 0.1 ? "%+.1f mm/s" : "%+.0f mm/s", rim * 1000)
-    let command = String(format: "%.1f%%", duty * 100)
+    let speed = Units.millimetresPerSecond(rim, signed: true) + " mm/s"
+    let command = Units.percent(duty) + " %"
     let count = L.sensorValuePulses(n: String(pulses))
     return TwinReading(
       "\(speed) \(command)\n\(count)",
@@ -205,24 +205,24 @@ struct RobotReadings {
 
   private var benchTiles: [TelemetryTile] {
     let m = bench?.motion
-    let yaw = pose.map { L.telemetryYaw(deg: String(format: "%.1f", $0.yaw * 180 / .pi)) } ?? L.telemetryPoseNote
+    let yaw = pose.map { L.telemetryYaw(deg: Units.degrees($0.yaw)) } ?? L.telemetryPoseNote
     return [
       TelemetryTile(
         title: L.telemetryPosition,
-        value: pose.map { String(format: "%.2f · %.2f m", $0.x, $0.y) }, note: yaw),
+        value: pose.map { "\(Units.metres($0.x)) · \(Units.metres($0.y)) m" }, note: yaw),
       TelemetryTile(
         title: L.telemetryVelocity,
-        value: m.map { String(format: "%.0f · %.3f", ($0.wheels[0] + $0.wheels[1]) * 500, $0.imuG[2]) },
+        value: m.map { "\(Units.millimetresPerSecond(($0.wheels[0] + $0.wheels[1]) / 2)) · \(Units.radiansPerSecond($0.imuG[2]))" },
         note: "mm/s · rad/s"),
       TelemetryTile(
         title: L.telemetryWheelPwm,
-        value: m.map { String(format: "%.1f / %.1f", $0.duty[0] * 100, $0.duty[1] * 100) },
+        value: m.map { "\(Units.percent($0.duty[0])) / \(Units.percent($0.duty[1]))" },
         note: L.telemetryLeftRight),
       TelemetryTile(
         title: L.telemetryEncoders, value: m.map { "\($0.pulses[0]) / \($0.pulses[1])" },
         note: L.telemetryPulses),
       TelemetryTile(
-        title: L.telemetryImu(bus: "SPI2"), value: m.map { String(format: "%.4f", $0.imuG[2]) },
+        title: L.telemetryImu(bus: "SPI2"), value: m.map { Units.radiansPerSecond($0.imuG[2]) },
         note: "Z rad/s · DRDY \(bench?.edges ?? 0)"),
       TelemetryTile(
         title: L.telemetryLidar,
@@ -234,16 +234,16 @@ struct RobotReadings {
 
   var tiles: [TelemetryTile] {
     if bench != nil { return benchTiles }
-    let position = pose.map { String(format: "%.2f · %.2f m", $0.x, $0.y) }
-    let yaw = pose.map { L.telemetryYaw(deg: String(format: "%.1f", $0.yaw * 180 / .pi)) } ?? L.telemetryPoseNote
-    let velocity = sample.map { String(format: "%.0f · %.3f", $0.forward * 1000, $0.yawRate) }
-    let duty = sample.map { String(format: "%.1f / %.1f", $0.dutyL * 100, $0.dutyR * 100) }
+    let position = pose.map { "\(Units.metres($0.x)) · \(Units.metres($0.y)) m" }
+    let yaw = pose.map { L.telemetryYaw(deg: Units.degrees($0.yaw)) } ?? L.telemetryPoseNote
+    let velocity = sample.map { "\(Units.millimetresPerSecond($0.forward)) · \(Units.radiansPerSecond($0.yawRate))" }
+    let duty = sample.map { "\(Units.percent($0.dutyL)) / \(Units.percent($0.dutyR))" }
     let pulses = sample.map { s in
       let pair = "\(s.pulsesL)/\(s.pulsesR)"
       // Seven digits on both sides still fit one line in the narrowest tile.
       return (14...15).contains(pair.count) ? pair : "\(s.pulsesL) / \(s.pulsesR)"
     }
-    let z = signals.flatMap { $0.imu != 0 ? String(format: "%.4f", $0.gyroZ) : nil }
+    let z = signals.flatMap { $0.imu != 0 ? Units.radiansPerSecond($0.gyroZ) : nil }
     let imuNote = imu.rate.map { signals?.sil == 1 ? "Z rad/s · \($0)" : "Z rad/s · DRDY \($0)" }
       ?? "Z rad/s · DRDY"
     let trace = drdy > 0 ? "\n" + L.sensorValueEdges(n: drdy) : ""
@@ -257,7 +257,7 @@ struct RobotReadings {
       TelemetryTile(title: L.telemetryEncoders, value: pulses, note: L.telemetryPulses),
       TelemetryTile(title: L.telemetryImu(bus: "SPI2"), value: z, note: imuNote, help: imu.detail + trace),
       TelemetryTile(title: L.telemetryLidar, value: lidarValue,
-        note: scanner == nil ? L.telemetryHzState : lidar.text,
+        note: scanner == nil ? L.telemetryRpmState : lidar.text,
         unavailable: lidar.state == .notModelled ? L.sensorValueNotModelled : L.sensorValueNoSignal),
     ]
   }

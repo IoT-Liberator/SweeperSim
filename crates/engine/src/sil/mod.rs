@@ -10,7 +10,7 @@
 //! and as answers only `POSE x=... y=... yaw=... rays=...` (200 ms) and
 //! `SCAN_RAYS [...]` (40 ms), which show the truth to the observer.
 
-pub(crate) mod board;
+pub(crate) mod io_board;
 pub(crate) mod firmware;
 pub(crate) mod link;
 pub mod names;
@@ -38,6 +38,8 @@ pub(super) fn run_in_process(
 
 pub(crate) mod native {
     use crate::{
+    allwinner_r16::AP_CLOCK,
+    tick,
     sensors::lidar::{self, Lidar},
     physics::{PhysicsHandle, Reply, Request, TickReply, SPAN},
 };
@@ -49,8 +51,6 @@ pub(crate) mod native {
         time::{Duration, Instant},
     };
 
-    /// Board ticks (72 MHz) per control tick of 1 ms.
-    pub(crate) const TICK: u64 = crate::pins::TICKS_PER_MS;
     /// Observer cadence of the legacy text: rays every 40 ms, pose every 200 ms.
     pub(crate) const SCAN_MS: u64 = 40;
     pub(crate) const POSE_MS: u64 = 200;
@@ -338,7 +338,7 @@ pub(crate) mod native {
             let received = link.as_mut().map_or_else(Vec::new, |l| l.receive_bytes(toward, wires.tick));
             let room = link.as_ref().map_or(0, |l| PORT_BYTES.saturating_sub(l.on_the_way(slot)));
             let wire = firmware::Wire { received: &received, room };
-            let time_ns = wires.tick / TICK * 1_000_000;
+            let time_ns = wires.tick / tick::PER_MS * 1_000_000;
             let record = wires.tape.as_deref_mut().map(|tape| (tape, slot as u8));
             firmware.step(robot, time_ns, sensors, view, wires.rays, wires.edges, wire, record)?;
             if let Some(link) = &mut link {
@@ -370,7 +370,7 @@ pub(crate) mod native {
         /// The firmware of each processor, the navigating one first.
         processors: Vec<Firmware>,
         physics: PhysicsHandle,
-        board: crate::sil::board::SilBoard,
+        board: crate::sil::io_board::IoBoard,
         link: Option<Link>,
         tape: Option<Tape>,
         halted: [bool; 2],
@@ -379,7 +379,7 @@ pub(crate) mod native {
         /// The wheels' drop switches, wall code and floor bits at the end of
         /// the last tick, for the board view.
         drops: [bool; 2],
-        wall: Option<u16>,
+        wall: Option<f64>,
         recorder: Option<crate::observe::telemetry::Recorder>,
         sensors: Sensors,
         seen: Sensors,
@@ -480,7 +480,7 @@ pub(crate) mod native {
             processors: Vec<Firmware>, soc: Option<f64>,
         ) -> Result<Self, String> {
             let (physics, initial, station) = open_world(robot, scene, recorder.is_some())?;
-            let mut board = crate::sil::board::SilBoard::new(robot.clone(), station.as_ref(), soc);
+            let mut board = crate::sil::io_board::IoBoard::new(robot.clone(), station.as_ref(), soc);
             board.queue(&initial);
             board.advance(0);
             let sensors = Sensors::default();
@@ -670,8 +670,8 @@ pub(crate) mod native {
         /// Hold panel key `index` (0..3 = A, B, C; 3 = LDS bumper) from the
         /// start of the next tick for `duration_ms`, replacing any hold.
         pub(crate) fn press(&mut self, index: usize, duration_ms: u64) -> Result<(), String> {
-            let tick = self.ms * TICK;
-            let release = duration_ms.checked_mul(TICK).and_then(|n| tick.checked_add(n))
+            let tick = self.ms * tick::PER_MS;
+            let release = duration_ms.checked_mul(tick::PER_MS).and_then(|n| tick.checked_add(n))
                 .ok_or("key duration overflow")?;
             *self.releases.get_mut(index).ok_or("no such key")? = release;
             Ok(())
@@ -691,8 +691,8 @@ pub(crate) mod native {
         /// boundary falls there, and reads the inputs of the next tick.
         pub(crate) fn tick(&mut self) -> Result<TickReport<'_>, String> {
             let ms = self.ms;
-            let tick = ms * TICK;
-            let end = tick + TICK;
+            let tick = ms * tick::PER_MS;
+            let end = tick + tick::PER_MS;
             let sensors = &mut self.sensors;
             sensors.tick = tick;
             sensors.keys = (0..3).fold(0, |mask, i| mask | (((self.releases[i] > tick) as u32) << i));
@@ -716,10 +716,10 @@ pub(crate) mod native {
             };
             let Decided { duty, board: outputs, scanner } = cycle(&mut self.processors, &mut wires, sensors, &view)?;
             let decided = Instant::now();
-            self.board.drive(tick, &outputs);
+            self.board.drive(&outputs);
             if let Some(duty) = scanner {
                 let was = (self.spindle.driven, self.spindle.rpm);
-                self.spindle.advance(tick / 3, (duty > 0.0).then_some(duty));
+                self.spindle.advance(AP_CLOCK.cycles(tick), (duty > 0.0).then_some(duty));
                 if (self.spindle.driven, self.spindle.rpm) != was || ms == 0 {
                     let table = lidar::Table { driven: self.spindle.driven, rpm: self.spindle.rpm };
                     self.physics.send(Request::SetTable { at: tick, table });
@@ -948,7 +948,7 @@ pub(crate) mod native {
             }
             last_inputs = inputs;
             if paused {
-                if trace { writeln!(out, "CONTROL_STEP tick={}", (ms + 1) * TICK).map_err(|e| e.to_string())?; }
+                if trace { writeln!(out, "CONTROL_STEP tick={}", (ms + 1) * tick::PER_MS).map_err(|e| e.to_string())?; }
                 continue;
             }
             let target = Duration::from_secs_f64((ms + 1 - origin) as f64 / (1000.0 * speed));

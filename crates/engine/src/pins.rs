@@ -3,7 +3,7 @@
 //! them: the measurements of the engine and the S50 board's view of them.
 
 /// Board clock ticks in the runner's 1 ms step.
-pub(crate) const TICKS_PER_MS: u64 = 72_000;
+pub(crate) const TICKS_PER_MS: u64 = crate::tick::PER_MS;
 
 /// One lidar return, at its nominal bearing.
 #[derive(Clone, Copy, Debug, Default)]
@@ -110,3 +110,6 @@ pub struct Outputs {
     /// Panel LED duties 0..1.
     pub led: [f64; 4],
 }
+
+/// Floor receivers the board view holds.
+pub(crate) const CLIFF_MAX: usize = 4;

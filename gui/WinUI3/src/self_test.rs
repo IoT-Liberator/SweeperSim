@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The tests the program runs on itself when the command line asks for one.
+
+use crate::stage;
+use crate::{fail, get, Screen};
+use naui_winui3::Microsoft::UI::Xaml::Controls::ComboBox;
+use naui_winui3::Microsoft::UI::Xaml::Controls::NumberBox;
+use naui_winui3::Microsoft::UI::Xaml::Controls::Slider;
+use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
+use sweepersim_gui_shared::self_test::{Act, Test, MODEL_PICKS};
+use sweepersim_gui_shared::strings as s;
+use windows_core::Result;
+use windows_core::HSTRING;
+
+impl Screen {
+    /// One tick of the self-test the command line asked for.
+    pub(crate) fn test_step(&mut self, step: u32) -> Result<bool> {
+        let long = self.script.as_ref().is_some_and(|x| x.test == Test::Board);
+        let step = self.script.as_ref().map_or(step, |x| x.step);
+        if self.begin.elapsed().as_secs() > (if long { 3600 } else { 55 })
+            || !self.sim.error.is_empty()
+            || !self.problem.is_empty()
+        {
+            eprintln!("WinUI test failed at {step} {}", self.problem);
+            std::process::exit(2);
+        }
+        match self.script {
+            Some(_) => self.script_step(),
+            None => self.native_step(step),
+        }
+    }
+    /// One tick of a shared script, done through the window's controls.
+    pub(crate) fn script_step(&mut self) -> Result<bool> {
+        let shown = self.stage.drawn == 1 && self.stage.frames >= 2 && self.stage.variation > 500;
+        let Some(script) = &mut self.script else {
+            return Ok(false);
+        };
+        let test = script.test;
+        let Some(act) = script.next(&mut self.sim, shown) else {
+            return Ok(false);
+        };
+        let slider = |name| get::<Slider>(&self.root, name);
+        match act {
+            Act::Step(size) => {
+                get::<ComboBox>(&self.root, "Duration")?.SetSelectedIndex(size as i32)?;
+                self.click("Step")?;
+            }
+            Act::Place(pose) => {
+                self.click("Pose")?;
+                for (id, value) in ["PosX", "PosY", "Heading"].into_iter().zip(pose) {
+                    get::<NumberBox>(&self.root, id)?.SetValue2(value)?;
+                }
+                self.click("Place")?;
+            }
+            Act::Drive(speed) => {
+                slider("Velocity")?.SetValue2(speed)?;
+                self.click("Drive")?;
+            }
+            Act::Brake => self.click("Brake")?,
+            Act::Type(line) => {
+                get::<TextBox>(&self.root, "Input")?.SetText(&HSTRING::from(line))?;
+                self.click("Send")?;
+            }
+            Act::Play => {
+                if test == Test::Echo
+                    && unsafe {
+                        windows::Win32::System::LibraryLoader::GetModuleHandleW(windows_core::w!(
+                            "unicorn.dll"
+                        ))
+                    }
+                    .is_ok()
+                {
+                    return Err(fail("Unicorn loaded in UI process"));
+                }
+                self.click("Play")?;
+            }
+            Act::Clean => self.click("Start")?,
+            Act::Map(map) => {
+                if !self.scene_canvas.loaded() && map == 3 {
+                    return Err(fail(&s::fault_missing_house_mesh()));
+                }
+                get::<ComboBox>(&self.root, "MapMode")?.SetSelectedIndex(map as i32)?;
+                self.scene_view.coverage = map == 0;
+            }
+            Act::ShowMechanics => self.click("Mech")?,
+            Act::Stop => self.click("Stop")?,
+            Act::Pass(what) => {
+                println!("PASS Rust WinUI 3 {what}");
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// The test of the default, native session.
+    pub(crate) fn native_step(&mut self, step: u32) -> Result<bool> {
+        let s = &self.sim;
+        let pick = get::<ComboBox>(&self.root, "Models")?;
+        match step {
+            0 if self.frames > 1 && s.scans > 0 => self.click("Start")?,
+            1 if s.live.left > 0 => self.click("Play")?,
+            2..=11 if s.paused => {
+                if self.view != 2 {
+                    self.click("Mech")?;
+                }
+                let picks = MODEL_PICKS.map(|pick| pick as i32);
+                if step > 2 {
+                    let expect = picks[(step - 3) as usize].max(1);
+                    if self.stage.drawn != expect as u32
+                        || self.stage.frames <= self.shown
+                        || self.stage.variation < 500
+                    {
+                        return Ok(false);
+                    }
+                }
+                self.shown = self.stage.frames;
+                let id = picks[(step - 2) as usize].min(3);
+                pick.SetSelectedIndex(id)?;
+                if pick.SelectedIndex()? != id {
+                    return Err(fail("Incorrect combo box selection"));
+                }
+            }
+            12 if s.paused
+                && self.stage.drawn == 1
+                && self.stage.frames > self.shown
+                && self.stage.variation > 500 =>
+            {
+                self.click("InspectWindow")?;
+                self.click("ScopeWindow")?;
+                self.click("Label")?;
+                self.shown = self.stage.frames;
+            }
+            13 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
+                get::<ComboBox>(&self.root, "Subject")?.SetSelectedIndex(2)?;
+                self.shown = self.stage.frames;
+            }
+            14 if self.stage.frames > self.shown + 1 && self.stage.variation > 500 => {
+                self.click("Play")?
+            }
+            15 if !s.paused => {
+                if self.detached_plot().is_none() || self.inspector.is_none() {
+                    return Err(fail("Detached windows did not open"));
+                }
+                self.close_panels();
+                self.click("Focus")?;
+                self.click("Stop")?;
+            }
+            16 if !s.running() => {
+                self.sim.verify_recording(false).map_err(fail)?;
+                stage::Stage::check_scene().map_err(fail)?;
+                self.arrange(true, true)?;
+                if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "DockPage")?
+                    .Visibility()?
+                    != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible
+                {
+                    return Err(fail("Dock did not collapse to pages"));
+                }
+                self.arrange(false, false)?;
+                self.click("Settings")?;
+                self.click("Example")?;
+                if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Setup")?
+                    .Visibility()?
+                    != naui_winui3::Microsoft::UI::Xaml::Visibility::Visible
+                {
+                    return Err(fail("Missing settings"));
+                }
+                self.click("Cancel")?;
+                println!("PASS Rust WinUI 3, TLM1, settings, detached inspector and analyzer, 10 selections, D3D11 room resize and three models, label, dock, native session, scans, motion, pause, resume, stop, {} 3D frames",self.stage.frames);
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        }
+        self.test = Some(step + 1);
+        Ok(false)
+    }
+}

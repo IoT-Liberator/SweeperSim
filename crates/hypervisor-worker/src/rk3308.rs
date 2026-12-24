@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The virtualised machine with a Rockchip RK3308's peripherals at their real
 //! addresses: DRAM at 0 and the GIC-400 where `rk3308.dtsi` has it, and the
-//! chip's bus masters reaching that RAM. One CPU.
+//! chip's bus masters reaching that RAM.
 
 use crate::machine::{Machine, Map};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -10,6 +10,9 @@ use sweepersim_cpu::vcpu::Vcpu;
 use sweepersim_cpu::Bus;
 
 pub const RAM_BASE: u64 = 0;
+/// Where Linux's memory starts: what lies below is the firmware's, and the
+/// product's tree puts its crash log there.
+pub const LINUX_BASE: u64 = RAM_BASE + 0x20_0000;
 pub const MAP: Map = Map {
     ram: RAM_BASE,
     gic: 0xff58_1000,
@@ -96,6 +99,12 @@ pub fn boot_loader(chip: &mut Rk3308) {
 
 pub fn machine<V: Vcpu>(cpu: V, ram_size: usize) -> Result<(Machine<V>, Chip), String> {
     let mut machine = Machine::with_map(cpu, ram_size, MAP)?;
+    let chip = attach(&mut machine);
+    Ok((machine, chip))
+}
+
+/// Put the chip on a machine laid out as [`MAP`].
+pub fn attach<V: Vcpu>(machine: &mut Machine<V>) -> Chip {
     let chip = Chip::default();
     boot_loader(&mut chip.lock().unwrap_or_else(|e| e.into_inner()));
     let hz = machine.hz();
@@ -103,5 +112,5 @@ pub fn machine<V: Vcpu>(cpu: V, ram_size: usize) -> Result<(Machine<V>, Chip), S
         chip: chip.clone(),
         hz,
     }));
-    Ok((machine, chip))
+    chip
 }

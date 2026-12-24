@@ -17,10 +17,12 @@ use std::time::Instant;
 use sweepersim_chip_rockchip_rk3308::{I2cDevice, Pin, Pwm, SpiDevice};
 use sweepersim_hypervisor_worker::fdt::{Node, Tree};
 use sweepersim_hypervisor_worker::machine::{Machine, Stop};
+use sweepersim_hypervisor_worker::wired::Wired;
 use sweepersim_hypervisor_worker::{linux, rk3308, Native};
+use sweepersim_parts::Vl6180;
 
 /// In the order their symbols need.
-const MODULES: [&str; 11] = [
+const MODULES: [&str; 12] = [
     "pl330",
     "fixed",
     "industrialio",
@@ -32,6 +34,7 @@ const MODULES: [&str; 11] = [
     "i2c-dev",
     "spi-rockchip",
     "pwm-rockchip",
+    "vl6180",
 ];
 const RAM: u64 = 256 << 20;
 
@@ -250,6 +253,9 @@ fn tree() -> Vec<u8> {
         .cells("pinctrl-0", &[I2C0_PINS])
         .cells("#address-cells", &[1])
         .cells("#size-cells", &[0]);
+    i2c.child("range@29")
+        .text("compatible", &["st,vl6180"])
+        .cells("reg", &[0x29]);
     let spi = device(
         &mut root,
         "spi",
@@ -441,6 +447,9 @@ fn stock_linux_drivers_use_the_chip() {
     {
         let mut chip = chip.lock().unwrap();
         chip.attach_i2c(0, 0x68, Box::new(Sensor::default()));
+        let range = Wired::new(Vl6180::new());
+        range.part().set_range(Some(57));
+        chip.attach_i2c(0, 0x29, Box::new(range));
         chip.attach_spi(0, 0, Box::new(Store::default()));
         chip.set_adc(3, 900);
     }
@@ -550,6 +559,10 @@ fn stock_linux_drivers_use_the_chip() {
         "the port went without DMA\n{}",
         run.console
     );
+
+    let range = "/sys/bus/iio/devices/iio:device1";
+    assert_eq!(run.command(&format!("cat {range}/name")), "vl6180");
+    assert_eq!(run.command(&format!("cat {range}/in_distance_raw")), "57");
 
     chip.lock().unwrap().uart_receive(2, b"poweroff\n");
     while run.slice() != Stop::PowerOff {

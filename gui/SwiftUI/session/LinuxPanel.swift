@@ -2,10 +2,6 @@
 import AppKit
 import SwiftUI
 
-enum LinuxProfile: String, CaseIterable {
-  case services, boot, isolated, explore
-}
-
 /// What the board last said about the scanner's turntable.
 enum ScannerState: Equatable {
   case stopped
@@ -418,7 +414,7 @@ final class LinuxRun: ObservableObject {
   var modelName: String { robot.value }
   var modelURL: URL? {
     Bundle.main.resourceURL.flatMap {
-      ComparisonScan.modelURL(arguments: ["--robot", modelName], environment: nil,
+      RobotCatalog.modelURL(arguments: ["--robot", modelName], environment: nil,
         robots: $0.appendingPathComponent("robots"))
     }
   }
@@ -441,8 +437,6 @@ final class LinuxRun: ObservableObject {
     setup = next
     if robotChanged { readRobot() }
   }
-  @Published var profile = LinuxProfile.services
-  @Published var continuous = false
   @Published private(set) var log = [String]()
   @Published private(set) var mcuLog = [String]()   // "STM32 " prefixed lines from the run
   @Published private(set) var rawOutputURL: URL?
@@ -500,7 +494,7 @@ final class LinuxRun: ObservableObject {
     mcuRecording = LinuxRun.emptyRecording(trace)
     self.bundled = bundled
     let process = ProcessInfo.processInfo
-    let choice = ComparisonScan.modelChoice(
+    let choice = RobotCatalog.modelChoice(
       arguments: process.arguments, environment: process.environment["SWEEPERSIM_ROBOT"])
     let first = SessionSetup(robot: .resolve(choice), bundled: bundled)
     setup = first
@@ -611,7 +605,7 @@ final class LinuxRun: ObservableObject {
   private let awake = Awake()
 
   /// Start the bench on one flash image, paused at reset. `scene` is the
-  /// engine's command for the house the robot stands in.
+  /// engine's command for the scene the robot stands in.
   func launchBench(
     image: Data, ramKiB: Int = 64, robot: String?, library: URL, scene: String?
   ) {
@@ -650,7 +644,7 @@ final class LinuxRun: ObservableObject {
         if state.error == nil, let scene {
           let placed = try await engine.request(scene)
           guard epoch == benchEpoch else { return }
-          // A refused start leaves the bench without a house, and says why.
+          // A refused start leaves the bench without a scene, and says why.
           if let refusal = placed.error { failure = refusal } else {
             state = placed
             benchHouse = true
@@ -743,10 +737,10 @@ final class LinuxRun: ObservableObject {
     }
   }
 
-  /// Whether the bench's robot stands in a house, where it can be placed.
+  /// Whether the bench's robot stands in a scene, where it can be placed.
   var benchCanPlace: Bool { running && benchHouse }
 
-  /// Put the robot at `pose` (metres and radians) in the house, paused.
+  /// Put the robot at `pose` (metres and radians) in the scene, paused.
   func placeBench(at pose: [Double]) {
     guard benchCanPlace, let engine = benchEngine, let scene = benchInputs?.scene else { return }
     if !paused { pauseBench() }
@@ -796,7 +790,7 @@ final class LinuxRun: ObservableObject {
       if scanner != next { scanner = next }
     }
     if liveLedPwmPct != state.ledPwmPct { liveLedPwmPct = state.ledPwmPct }
-    // In a house the pose is the room's; the odometry frame is another.
+    // In a scene the pose is the scene's; the odometry frame is another.
     let pose = benchHouse ? state.lidar?.pose : state.motion?.pose
     if let pose, pose.count == 3 {
       livePose = (pose[0], pose[1], pose[2], scanBeams.count)

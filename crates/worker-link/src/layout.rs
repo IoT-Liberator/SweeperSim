@@ -13,7 +13,7 @@ pub const SHM_MAGIC: u64 = 0x494F_544C_4942_0001;
 /// A worker refuses a segment of another major version.
 pub const ABI_MAJOR: u16 = 1;
 /// Raised for additions an older peer can ignore.
-pub const ABI_MINOR: u16 = 5;
+pub const ABI_MINOR: u16 = 6;
 pub const HEADER_BYTES: u64 = 4096;
 /// Guest RAM starts on this boundary inside the segment.
 pub const RAM_ALIGN: u64 = 64 * 1024;
@@ -48,6 +48,8 @@ pub struct Profile {
 pub const PROFILE_ALLWINNER_R16: u32 = 1;
 /// A virtualised ARM64 board (sweepersim-hypervisor-worker): one core, devices served by exits.
 pub const PROFILE_A64_VIRT: u32 = 2;
+/// A Rockchip RK3308 on the host's hypervisor (sweepersim-hypervisor-worker).
+pub const PROFILE_RK3308: u32 = 3;
 
 impl Profile {
     pub fn allwinner_r16() -> Self {
@@ -75,6 +77,20 @@ impl Profile {
             ram_size,
             mmio_base: 0x0800_0000,
             mmio_size: 0x0200_0000,
+        }
+    }
+
+    pub fn rk3308(ram_size: u64) -> Self {
+        let mut name = [0u8; 32];
+        name[..6].copy_from_slice(b"rk3308");
+        Self {
+            id: PROFILE_RK3308,
+            _reserved: 0,
+            name,
+            ram_base: 0,
+            ram_size,
+            mmio_base: 0xff00_0000,
+            mmio_size: 0x0100_0000,
         }
     }
 

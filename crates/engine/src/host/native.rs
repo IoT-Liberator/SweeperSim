@@ -132,8 +132,7 @@ struct Publisher {
 }
 
 fn ns_of_tick(tick: u64) -> VirtualTime {
-    // 72 MHz board ticks: 125/9 ns each.
-    VirtualTime(crate::sil::link::ns(tick))
+    VirtualTime(crate::tick::ns(tick))
 }
 
 fn bit(mask: u32, i: usize) -> bool {

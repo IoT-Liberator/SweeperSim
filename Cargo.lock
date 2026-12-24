@@ -680,6 +680,7 @@ dependencies = [
  "serde_json",
  "sweepersim-chip-allwinner-r16",
  "sweepersim-firmware",
+ "sweepersim-parts",
  "sweepersim-robots",
  "sweepersim-s50-serial-link",
  "sweepersim-strings",
@@ -700,11 +701,16 @@ dependencies = [
  "sweepersim-chip-allwinner-r16",
  "sweepersim-chip-rockchip-rk3308",
  "sweepersim-cpu",
+ "sweepersim-parts",
  "sweepersim-worker-link",
 ]
 
 [[package]]
 name = "sweepersim-licences"
+version = "0.1.0"
+
+[[package]]
+name = "sweepersim-parts"
 version = "0.1.0"
 
 [[package]]

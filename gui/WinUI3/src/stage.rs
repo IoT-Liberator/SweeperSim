@@ -4,7 +4,7 @@ use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    model::{Camera, Mat4, Model, Vec3, MAX_ID},
+    robot_model::{Camera, Mat4, Model, MAX_ID},
     Result, Session,
 };
 
@@ -22,13 +22,14 @@ pub(crate) struct Group {
     pub(crate) pad: [f32; 3],
 }
 #[repr(C)]
-pub(crate) struct Scene {
+pub(crate) struct Uniforms {
     pub(crate) projection: [f32; 16],
     pub(crate) joints: [[f32; 16]; 32],
     pub(crate) eye: [f32; 4],
     pub(crate) background: [f32; 4],
 }
-const _: () = assert!(std::mem::size_of::<Group>() == 64 && std::mem::size_of::<Scene>() == 2144);
+const _: () =
+    assert!(std::mem::size_of::<Group>() == 64 && std::mem::size_of::<Uniforms>() == 2144);
 fn dx(e: windows_core::Error) -> String {
     s::error_graphics(&e.to_string())
 }
@@ -97,7 +98,7 @@ impl Stage {
         &mut self,
         p: &mut Painter,
         s: &Session,
-        preview: sweepersim_gui_shared::model::Preview,
+        preview: sweepersim_gui_shared::robot_model::Preview,
         dark: bool,
         density: f64,
     ) -> Result<()> {
@@ -124,7 +125,7 @@ impl Stage {
         let model = self.model.as_ref().unwrap();
         let seconds = preview.seconds(c, s);
         let frame = c.frame(model, w as f32 / h as f32, &m, s.running(), seconds, false)?;
-        let mut world = Scene {
+        let mut world = Uniforms {
             projection: frame.camera.to_cols_array(),
             joints: [[0.; 16]; 32],
             eye: frame.eye.extend(0.).to_array(),
@@ -162,17 +163,10 @@ impl Stage {
         Ok(())
     }
 }
-/// The robot to stand in the room: its pose on the floor, metres and radians.
-pub struct Placed<'a> {
-    pub physics: &'a sweepersim_gui_shared::Physics,
-    pub live: bool,
-    pub seconds: [f64; 2],
-    pub at: (f64, f64, f64),
-}
 impl Stage {
-    /// The robot's joints placed in the room, loading its model on first use.
-    fn robot(&mut self, placed: &Placed) -> Result<[[f32; 16]; 32]> {
-        let id = placed.physics.model.clamp(1, MAX_ID);
+    /// The robot's joints in the scene, loading its model on first use.
+    fn robot(&mut self, s: &Session) -> Result<[[f32; 16]; 32]> {
+        let id = s.view.motion.model.clamp(1, MAX_ID);
         if self.model.as_ref().is_none_or(|m| m.id != id) {
             let model = Model::load(id)?;
             let (bytes, mut groups, files) = prepare(&model);
@@ -186,32 +180,17 @@ impl Stage {
                 .map_err(dx)?;
             self.model = Some(model);
         }
-        let camera = Camera {
-            subject: 0,
-            ..Default::default()
-        };
-        let frame = camera.frame(
-            self.model.as_ref().unwrap(),
-            1.,
-            placed.physics,
-            placed.live,
-            placed.seconds,
-            false,
-        )?;
-        let (x, y, yaw) = placed.at;
-        let world = Mat4::from_translation(Vec3::new(x as f32, y as f32, 0.))
-            * Mat4::from_rotation_z(yaw as f32)
-            * Mat4::from_scale(Vec3::splat(0.001));
+        let links = self.model.as_ref().unwrap().in_scene(s)?;
         let mut joints = [[0.; 16]; 32];
-        for (i, link) in frame.links.iter().enumerate() {
+        for (joint, link) in joints.iter_mut().zip(links) {
             if let Some(mat) = link {
-                joints[i] = (world * *mat).to_cols_array();
+                *joint = mat.to_cols_array();
             }
         }
         Ok(joints)
     }
     #[allow(clippy::too_many_arguments)]
-    pub fn room(
+    pub fn scene(
         &mut self,
         geometry: &[[f32; 9]],
         camera: Mat4,
@@ -219,7 +198,7 @@ impl Stage {
         w: u32,
         h: u32,
         dark: bool,
-        placed: Option<&Placed>,
+        run: Option<&Session>,
         overlay: &[u8],
     ) -> Result<Bitmap> {
         if self.gpu.is_none() {
@@ -236,7 +215,7 @@ impl Stage {
             renderer.upload(&vertex, &[], Vec::new(), &[]).map_err(dx)?;
             self.gpu = Some(renderer);
         }
-        let mut world = Scene {
+        let mut world = Uniforms {
             projection: camera.to_cols_array(),
             joints: [Mat4::IDENTITY.to_cols_array(); 32],
             eye,
@@ -246,9 +225,9 @@ impl Stage {
                 [0.96, 0.97, 0.98, 1.]
             },
         };
-        let robot = match placed {
-            Some(placed) => Some(Scene {
-                joints: self.robot(placed)?,
+        let robot = match run {
+            Some(run) => Some(Uniforms {
+                joints: self.robot(run)?,
                 projection: world.projection,
                 eye: world.eye,
                 background: world.background,
@@ -270,16 +249,16 @@ impl Stage {
     }
 }
 impl Stage {
-    /// Check the room pipeline, including row pitch, depth, channel order and resizing.
-    pub fn check_room() -> Result<()> {
-        let mut room = Self::default();
+    /// Check the scene pipeline, including row pitch, depth, channel order and resizing.
+    pub fn check_scene() -> Result<()> {
+        let mut stage = Self::default();
         let geometry = [
             [-0.8, -0.8, 0.5, 0., 0., 1., 1., 0., 0.],
             [0.8, -0.8, 0.5, 0., 0., 1., 1., 0., 0.],
             [0.0, 0.8, 0.5, 0., 0., 1., 1., 0., 0.],
         ];
         for (w, h) in [(97, 65), (132, 77)] {
-            room.room(
+            stage.scene(
                 &geometry,
                 Mat4::IDENTITY,
                 [0., 0., 1., 0.],
@@ -290,7 +269,7 @@ impl Stage {
                 &[],
             )?;
             let mid = (((h / 2) * w + w / 2) * 4) as usize;
-            if room.pixels[mid..mid + 4] != [255, 0, 0, 255] || room.pixels[0] > 64 {
+            if stage.pixels[mid..mid + 4] != [255, 0, 0, 255] || stage.pixels[0] > 64 {
                 return Err("Direct3D floor probe did not reproduce the test triangle".into());
             }
         }

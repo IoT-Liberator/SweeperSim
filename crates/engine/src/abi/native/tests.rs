@@ -269,7 +269,7 @@ fn run_options_separate_simultaneous_recorders_and_worker_paths() {
             let mut bench = crate::Bench::default();
             bench.mcu.init();
             r.digital(0, u32::from(extended));
-            r.power(0, [0.; 2], &crate::sensors::motor_readback::Feedback::default(), None, &bench.mcu);
+            r.power(0, [0.; 2], &crate::sensors::motors::Feedback::default(), None, &bench.mcu);
             Ok(())
         }).unwrap();
         unsafe { sweepersim_native_free_v1(ctx) };

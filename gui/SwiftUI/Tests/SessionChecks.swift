@@ -265,7 +265,7 @@ struct SessionChecks {
         if virtual - sampleT >= 0.2 { sampleT = (virtual / 0.2).rounded(.down) * 0.2 }
         let sample = pose(turning, sampleT)
         let sampleXY = SIMD2(sample.x, sample.y)
-        let sampleCentre = sampleXY + pan  // MapCamera: the follow centre, pan applied
+        let sampleCentre = sampleXY + pan  // SceneProjection: the follow centre, pan applied
         let shown = PoseSource.Shown(
           x: truth.x, y: truth.y, yaw: truth.yaw, z: 0, roll: 0, pitch: 0, lensZ: nil, live: true, head: nil)
         // The render loop: the lens is the sample's camera plus the shift,
@@ -314,12 +314,12 @@ struct SessionChecks {
   /// The lidar layers' place in depth (`LidarDepth`): the height, the bias
   /// and what each does to the picture. Pixels are not checked here.
   @MainActor static func checkLidarDepth() throws {
-    // The scanner's own figure first, then the model's, then the old one.
+    // The scanner's own figure first, then the model's, then the assumed one.
     precondition(LidarDepth.height(measured: 0.0885, described: 0.088) == 0.0885)
     precondition(LidarDepth.height(measured: nil, described: 0.088) == 0.088)
     precondition(LidarDepth.height(measured: nil, described: nil) == LidarDepth.assumedHeight)
     precondition(LidarDepth.height(measured: .nan, described: -1) == LidarDepth.assumedHeight)
-    // The isometric camera of `MapCamera` at each of its four quarters.
+    // The isometric camera of `SceneProjection` at each of its four quarters.
     let e = atan(1 / 2.0.squareRoot())
     for quarter in 0..<4 {
       let a = Double.pi / 4 + Double(quarter) * Double.pi / 2
@@ -601,11 +601,11 @@ struct SessionChecks {
       #"{"#
         + members
         + #","start":[1.25,0.75,0],"dockApproach":[1.75,0.75,1.5],"drop":[1.05,0.5,1.05,1.25],"wall":[1.5,0.75,0],"stairs":[1.5,0.75,3.141592653589793]}"#)
-    let bare = try FloorPlan.read(from: try write("bare.json", "{" + members + "}"))
+    let bare = try SceneFile.read(from: try write("bare.json", "{" + members + "}"))
     precondition(bare.name == "bare" && bare.start == [1.5, 0.75, 0] && bare.drop == nil)
     precondition(bare.wall == nil && bare.stairs == nil && bare.segments.isEmpty && bare.mesh == nil)
-    let plan = try FloorPlan.read(from: gridScene)
-    precondition(plan.start == [1.25, 0.75, 0] && plan.edge == [1.05, 0.5, 1.05, 1.25] && plan.stairs?.count == 3)
+    let sceneFile = try SceneFile.read(from: gridScene)
+    precondition(sceneFile.start == [1.25, 0.75, 0] && sceneFile.edge == [1.05, 0.5, 1.05, 1.25] && sceneFile.stairs?.count == 3)
     // The engine's command; a chosen start replaces only the pose words,
     // which gives what the app composed itself before.
     let command = try NativeRuntime.sceneCommand(library: runtime, scene: gridScene)
@@ -613,7 +613,7 @@ struct SessionChecks {
     let at = [1.25, 0.75, 0.0]
     precondition(
       NativeRuntime.placing(command, at: at)
-        == "lidar 6 3 0.5 \(at[0]) \(at[1]) \(at[2]) \(grid) " + plan.drop!.map { String($0) }.joined(separator: " "))
+        == "lidar 6 3 0.5 \(at[0]) \(at[1]) \(at[2]) \(grid) " + sceneFile.drop!.map { String($0) }.joined(separator: " "))
     // A mesh named relative to the scene, its display file made for this
     // grid; the step edge is the mesh's business then.
     let triangle: [Float] = [0, 0, 0, 3, 0, 0, 3, 1.5, 0]
@@ -622,7 +622,7 @@ struct SessionChecks {
     _ = try write("meshes/room.mesh.view", view)
     let meshScene = try write(
       "mesh scene.json", "{" + members + #","drop":[1.05,0.5,1.05,1.25],"mesh":"meshes/room.mesh"}"#)
-    let drawn = try FloorPlan.read(from: meshScene)
+    let drawn = try SceneFile.read(from: meshScene)
     precondition(drawn.mesh?.path == directory.appendingPathComponent("meshes/room.mesh").standardizedFileURL.path)
     precondition(drawn.meshView?.groups["12345"] == triangle && drawn.meshViewProblem == nil && drawn.edge == nil)
     let encoded = directory.standardizedFileURL.path.replacingOccurrences(of: " ", with: "%20")
@@ -631,10 +631,10 @@ struct SessionChecks {
     precondition(NativeRuntime.placing(meshCommand, at: at).hasSuffix(" mesh=\(encoded)/meshes/room.mesh"))
     // A display file for another grid, or none: the grid is drawn.
     _ = try write("meshes/other.mesh.view", #"{"grid":"..","groups":{}}"#)
-    let other = try FloorPlan.read(
+    let other = try SceneFile.read(
       from: try write("other.json", "{" + members + #","mesh":"meshes/other.mesh"}"#))
     precondition(other.meshView == nil && other.meshViewProblem?.contains("another grid") == true)
-    let missing = try FloorPlan.read(
+    let missing = try SceneFile.read(
       from: try write("missing.json", "{" + members + #","mesh":"/nowhere/x.mesh"}"#))
     precondition(missing.meshView == nil && missing.meshViewProblem != nil && missing.mesh != nil)
     // A `view` member names the display file instead of `<mesh>.view`; the
@@ -643,13 +643,13 @@ struct SessionChecks {
     _ = try write("views/taller.view", view)
     let viewedScene = try write(
       "viewed.json", "{" + members + #","name":"Named house","mesh":"meshes/room.mesh","view":"views/taller.view"}"#)
-    let viewed = try FloorPlan.read(from: viewedScene)
+    let viewed = try SceneFile.read(from: viewedScene)
     precondition(viewed.name == "Named house" && viewed.viewFile?.lastPathComponent == "taller.view")
     precondition(viewed.meshView?.groups["12345"] == triangle)
     let viewedCommand = try NativeRuntime.sceneCommand(library: runtime, scene: viewedScene)
     precondition(viewedCommand.hasSuffix(" 0 0 0 0 mesh=\(encoded)/meshes/room.mesh"), viewedCommand)
     // Without a mesh a view draws nothing: the grid is what the engine simulates.
-    let viewOnly = try FloorPlan.read(
+    let viewOnly = try SceneFile.read(
       from: try write("view-only.json", "{" + members + #","view":"views/taller.view"}"#))
     precondition(viewOnly.mesh == nil && viewOnly.viewFile == nil && viewOnly.meshView == nil)
     // The engine's reason for a scene it cannot read.
@@ -1034,7 +1034,7 @@ struct SessionChecks {
     try await until { run.failure != nil }
     precondition(run.running && run.paused && abs(run.livePose!.x - start[0]) < 1e-6)
     run.failure = nil
-    let free = try FloorPlan.read(from: house, runtime: runtime).start
+    let free = try SceneFile.read(from: house, runtime: runtime).start
     run.placeBench(at: free)
     try await until { abs((run.livePose?.x ?? 0) - free[0]) < 1e-3 && abs(run.livePose!.y - free[1]) < 1e-3 }
     precondition(run.failure == nil && run.paused)
@@ -1081,7 +1081,7 @@ struct SessionChecks {
   @MainActor static func checkBenchFirmware(runtime: URL, image file: URL, house: URL) async throws {
     let image = try Data(contentsOf: file)
     let scene = try NativeRuntime.sceneCommand(library: runtime, scene: house)
-    let plan = try FloorPlan.read(from: house, runtime: runtime)
+    let sceneFile = try SceneFile.read(from: house, runtime: runtime)
     var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: BundledImages(bundle: .main))
     setup.choose(ap: .none)
     let run = LinuxRun()
@@ -1173,7 +1173,7 @@ struct SessionChecks {
     print("LIDAR_OK \(state.lidar!.total) acquired, hits=\(history.hits)")
 
     run.benchSpeed = 0
-    for (name, probe) in [("wall", plan.wall), ("stairs", plan.stairs)] {
+    for (name, probe) in [("wall", sceneFile.wall), ("stairs", sceneFile.stairs)] {
       guard let at = probe else {
         print("SENSOR_SKIPPED \(name): the scene has no such pose")
         continue
@@ -1234,12 +1234,12 @@ struct SessionChecks {
       checkTrailShape(api: trace)
     }
     if let viewLibrary { try checkRobotMap(runtime: viewLibrary) }
-    checkSceneFollow()
+    checkSceneCamera()
     checkMapLayer()
     try checkRooms(runtime: viewLibrary)
     checkTraceDemand()
     checkMiddleMap()
-    try checkIdealScan(runtime: viewLibrary)
+    try checkReferenceScan(runtime: viewLibrary)
     if let viewLibrary { try await checkComparisonScan(runtime: viewLibrary) }
     try checkFollowFrames()
     try checkLidarDepth()

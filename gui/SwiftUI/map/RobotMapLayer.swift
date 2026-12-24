@@ -2,7 +2,7 @@
 import SceneKit
 import simd
 
-/// The registered SLAM layer, in house metres. The meshes stay in the house
+/// The registered SLAM layer, in scene metres. The meshes stay in the scene
 /// frame while the one scene camera follows the robot. Changing the view or
 /// the sweep height only moves a few nodes along the sight line or in Z.
 @MainActor final class RobotMapLayer {

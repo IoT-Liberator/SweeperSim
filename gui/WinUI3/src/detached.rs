@@ -24,7 +24,7 @@ impl Detached {
                 include_str!("inspector.xaml"),
             )
         };
-        let root: Grid = XamlReader::Load(&HSTRING::from(s::xaml(markup)))?.cast()?;
+        let root: Grid = XamlReader::Load(&HSTRING::from(filled(s::xaml(markup))))?.cast()?;
         let win = ui.window(&title, w, h).map_err(fail)?;
         let plot = if scope {
             let plot = ui.canvas().map_err(fail)?;
@@ -35,15 +35,9 @@ impl Detached {
                 let _ = access(|s| {
                     if let Some(window) = s.analyzer.as_ref() {
                         let (tick, mcu, linux) = window.position(s)?;
-                        let span = window.selected("Span")?.min(4);
-                        let lanes =
-                            s.sim
-                                .lanes(tick, [0.001, 0.01, 0.1, 1., 10.][span], mcu, linux);
-                        s.draw_lanes(
-                            p,
-                            &lanes,
-                            (s.sim.timeline_end(tick), [0.001, 0.01, 0.1, 1., 10.][span]),
-                        );
+                        let span = sweepersim_gui_shared::choices::span(window.selected("Span")?);
+                        let lanes = s.sim.lanes(tick, span, mcu, linux);
+                        s.draw_lanes(p, &lanes, (s.sim.timeline_end(tick), span));
                     }
                     Ok(())
                 });

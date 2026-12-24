@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::*;
+use naui_core::Bitmap;
+use sweepersim_gui_shared::{
+    diagrams::{self, Ink, Surface, P},
+    scene, scene_overlay,
+    scene_view::{Projection, SceneView},
+};
+
+pub struct Fluent<'a>(pub &'a mut Painter, pub bool);
+fn at(p: P) -> Point {
+    Point::new(p.0, p.1)
+}
+impl Fluent<'_> {
+    /// The colour of an ink, with the painter's opacity set to match.
+    fn color(&mut self, c: Ink) -> Color {
+        self.0.set_opacity(c.alpha());
+        let [r, g, b] = c.rgb(self.1);
+        Color::rgb(r, g, b)
+    }
+}
+impl Surface for Fluent<'_> {
+    fn line(&mut self, a: P, b: P, c: Ink, t: f64) {
+        let color = self.color(c);
+        self.0.line(at(a), at(b), color, t)
+    }
+    fn rect(&mut self, (x, y): P, w: f64, h: f64, c: Ink) {
+        let color = self.color(c);
+        self.0.fill_rect(Rect::new(x, y, w, h), color)
+    }
+    fn disc(&mut self, a: P, r: f64, c: Ink) {
+        let color = self.color(c);
+        self.0.fill_circle(at(a), r, color)
+    }
+    fn polygon(&mut self, v: &[P], c: Ink) {
+        let color = self.color(c);
+        self.0
+            .fill_polygon(&v.iter().copied().map(at).collect::<Vec<_>>(), color)
+    }
+    fn width(&mut self, s: &str, size: f64) -> f64 {
+        self.0.text_width(s, size)
+    }
+    fn text(&mut self, (x, y): P, s: &str, size: f64, c: Ink, align: f64) {
+        let width = if align == 0. {
+            0.
+        } else {
+            self.0.text_width(s, size) * align
+        };
+        let color = self.color(c);
+        self.0.text(s, Point::new(x - width, y), size, color)
+    }
+}
+
+#[derive(Default)]
+pub struct SceneCanvas {
+    stage: stage::Stage,
+    mesh: Vec<[f32; 9]>,
+    cache: Option<(Vec<u8>, Bitmap)>,
+    error: String,
+}
+impl SceneCanvas {
+    pub fn loaded(&self) -> bool {
+        !self.mesh.is_empty() && self.cache.is_some() && self.error.is_empty()
+    }
+    pub fn load(&mut self, s: &Session) {
+        *self = Self::default();
+        match scene::mesh(&s.config.scene, &s.scene) {
+            Ok(m) => self.mesh = m,
+            Err(e) => self.error = e,
+        }
+    }
+    /// `density` is the display's device pixels per unit of layout.
+    pub fn paint(
+        &mut self,
+        p: &mut Painter,
+        s: &Session,
+        mut f: SceneView,
+        ink: Color,
+        density: f64,
+    ) {
+        let (w, h) = (p.width(), p.height());
+        if w < 30. || h < 30. {
+            return;
+        }
+        let pr = Projection::new(s, f, w, h);
+        let dark = ink == Color::rgb(227, 230, 235);
+        let mesh = !self.mesh.is_empty() && matches!(f.map, 0 | 2);
+        if mesh {
+            let mat = pr.direct3d();
+            let scale = density.min(3200. / w).min(2000. / h);
+            let (x, y) = (((scale * w) as u32).max(1), ((scale * h) as u32).max(1));
+            // Unlit vertices: an alpha below zero and no texture coordinates.
+            let mut overlay = Vec::new();
+            for v in scene_overlay::triangles(s, f, &pr, dark) {
+                for value in v.into_iter().chain([-1., 0., 0., 0.]) {
+                    overlay.extend_from_slice(&value.to_le_bytes());
+                }
+            }
+            let r = s.live;
+            let eye = pr.eye().extend(0.).to_array();
+            let mut key = Vec::new();
+            for v in mat.to_cols_array() {
+                key.extend_from_slice(&v.to_le_bytes());
+            }
+            for v in [r.x, r.y, r.yaw, s.view.stats.brush_seconds] {
+                key.extend_from_slice(&v.to_le_bytes());
+            }
+            key.extend_from_slice(&x.to_le_bytes());
+            key.extend_from_slice(&y.to_le_bytes());
+            key.extend_from_slice(&s.view.motion.sequence.to_le_bytes());
+            key.push(u8::from(dark));
+            key.extend_from_slice(&overlay);
+            if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
+                match self
+                    .stage
+                    .scene(&self.mesh, mat, eye, x, y, dark, Some(s), &overlay)
+                {
+                    Ok(bitmap) => self.cache = Some((key, bitmap)),
+                    Err(e) => self.error = e,
+                }
+            }
+            if let Some((_, bitmap)) = &self.cache {
+                p.set_opacity(1.);
+                p.draw_image(bitmap, Rect::new(0., 0., w, h));
+            }
+        }
+        let solid = mesh && self.cache.is_some();
+        f.solid = solid;
+        diagrams::scene(&mut Fluent(p, dark), s, f, w, h, solid);
+        if !self.error.is_empty() {
+            p.set_opacity(1.);
+            p.text(&self.error, Point::new(14., h - 40.), 12., ink);
+        }
+    }
+}

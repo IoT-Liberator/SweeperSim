@@ -80,22 +80,6 @@ extension RobotGeometry {
   }
 }
 
-/// The analyzer's channel list, `gui/shared/data/analyzer-channels.json`.
-struct AnalyzerChannelList: Decodable {
-  struct Domain: Decodable {
-    let id: String
-  }
-  struct Channel: Decodable, Identifiable {
-    let id, domain, kind: String
-  }
-  struct Layout: Decodable {
-    let rowHeightPx, nameColumnPx, defaultWindowMs: Double
-  }
-  let domains: [Domain]
-  let channels: [Channel]
-  let layout: Layout
-}
-
 enum SpecData {
   enum Failure: LocalizedError {
     case missing(String)

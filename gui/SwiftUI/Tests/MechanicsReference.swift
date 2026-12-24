@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Independent SceneKit reference for offscreen checks and export only.
-// Reconstruct the old joint model directly from the SDF link hierarchy.
+// The joint model built directly from the SDF link hierarchy, apart from the app's.
 import AppKit
 import SceneKit
 import simd

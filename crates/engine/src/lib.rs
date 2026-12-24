@@ -23,14 +23,16 @@ mod pins;
 // The emulated R16 board.
 mod allwinner_r16;
 mod robot;
+mod s50_wiring;
 mod scene;
 mod sensors;
 pub mod session;
 mod sil;
 pub mod slam;
+mod tick;
 
 pub use bench::commands;
-pub(crate) use bench::{Bench, Options, CHAR_TICKS, FLASH_SIZE, MS};
+pub(crate) use bench::{Bench, Options, CHAR_TICKS, FLASH_SIZE};
 #[cfg(test)]
 pub(crate) use bench::{FLASH, USART2};
 

@@ -27,13 +27,14 @@ struct Run {
 }
 
 impl Run {
-    fn boot() -> Self {
+    fn boot(cpus: usize) -> Self {
         let init = file("VIRT_LINUX_INIT");
         let mut machine = Machine::new(
             Native::new().expect("a VM (run through sign-run.sh)"),
             256 << 20,
         )
         .unwrap();
+        machine.set_cpus(cpus).unwrap();
         linux::load(
             &mut machine,
             &file("VIRT_LINUX_IMAGE"),
@@ -93,7 +94,18 @@ impl Run {
 #[test]
 #[ignore = "creates a VM and needs VIRT_LINUX_IMAGE and VIRT_LINUX_INIT"]
 fn linux_boots_answers_sleeps_in_guest_time_and_powers_off() {
-    let mut run = Run::boot();
+    boot_to_power_off(1);
+}
+
+#[test]
+#[ignore = "creates a VM and needs VIRT_LINUX_IMAGE and VIRT_LINUX_INIT"]
+fn linux_on_four_cpus_does_the_same() {
+    let console = boot_to_power_off(4);
+    assert!(console.contains("Brought up 1 node, 4 CPUs"), "{console}");
+}
+
+fn boot_to_power_off(cpus: usize) -> String {
+    let mut run = Run::boot(cpus);
     let ready = run.until(0, "init: ready, ");
     println!(
         "ready: {ready}; guest {:.3} s, host {:.3} s",
@@ -135,4 +147,5 @@ fn linux_boots_answers_sleeps_in_guest_time_and_powers_off() {
     if let Ok(path) = std::env::var("VIRT_LINUX_CONSOLE") {
         std::fs::write(path, &run.console).unwrap();
     }
+    run.console
 }

@@ -1,61 +1,56 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Native GTK4 front end. Simulation, telemetry and session state live in Rust outside the toolkit.
 mod controls;
+mod dock;
 mod draw;
-mod probe;
-mod render;
+mod inspector;
+mod mcu_page;
+mod mechanics_page;
+mod menu;
+mod renderer;
+mod self_test;
+mod simulation_page;
+mod widgets;
 mod window;
 use adw::prelude::*;
-use draw::Floor;
-use gtk::{
-    gdk, gio, glib,
-    Orientation::{Horizontal as H, Vertical as V},
-};
-use render::{Camera, Renderer};
-use std::{
-    cell::{Cell, RefCell},
-    path::PathBuf,
-    rc::Rc,
-    time::Instant,
-};
+use draw::SceneView;
+use gtk::{gio, glib};
+use renderer::Camera;
+use std::{cell::RefCell, path::PathBuf, rc::Rc};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{
-    channel_name,
-    model::{self, MAX_ID, ROBOTS},
-    Session, Settings, CHANNEL_COUNT, HZ,
-};
+use sweepersim_gui_shared::{robot_model, scene, Session, Settings, HZ};
 
-type Shared = Rc<RefCell<State>>;
-struct State {
-    run: Option<Session>,
-    settings: Settings,
-    floor: Floor,
-    camera: Camera,
-    pending: Option<Settings>,
-    closing: bool,
-    problem: String,
-    version: u64,
-    geometry: Vec<[f32; 9]>,
-    preview: model::Preview,
-    step: u64,
-    cursor: u64,
-    plot_span: u64,
-    review: u64,
-    span: f64,
-    mcu: bool,
-    linux: bool,
-    bus: usize,
-    inspector: Option<(adw::Window, gtk::DropDown, gtk::Label)>,
-    drawn: u32,
-    frames: u64,
-    mesh_frames: u64,
+pub(crate) type Shared = Rc<RefCell<State>>;
+pub(crate) struct State {
+    pub(crate) run: Option<Session>,
+    pub(crate) settings: Settings,
+    pub(crate) view: SceneView,
+    pub(crate) camera: Camera,
+    pub(crate) pending: Option<Settings>,
+    pub(crate) closing: bool,
+    pub(crate) problem: String,
+    pub(crate) version: u64,
+    pub(crate) mesh: Vec<[f32; 9]>,
+    pub(crate) preview: robot_model::Preview,
+    pub(crate) step: u64,
+    pub(crate) cursor: u64,
+    pub(crate) plot_span: u64,
+    pub(crate) review: u64,
+    pub(crate) span: f64,
+    pub(crate) mcu: bool,
+    pub(crate) linux: bool,
+    pub(crate) bus: usize,
+    pub(crate) inspector: Option<(adw::Window, gtk::DropDown, gtk::Label)>,
+    pub(crate) drawn: u32,
+    pub(crate) frames: u64,
+    pub(crate) mesh_frames: u64,
 }
 impl State {
-    fn new(opts: Settings, iso: bool) -> Self {
+    pub(crate) fn new(opts: Settings, iso: bool) -> Self {
         let mut s = State {
             run: None,
             settings: opts.clone(),
-            floor: Floor {
+            view: SceneView {
                 iso,
                 ..Default::default()
             },
@@ -64,9 +59,9 @@ impl State {
             closing: false,
             problem: String::new(),
             version: 0,
-            geometry: vec![],
+            mesh: vec![],
             preview: Default::default(),
-            step: sweepersim_gui_shared::desktop::STEPS[3],
+            step: sweepersim_gui_shared::choices::STEPS[3],
             cursor: u64::MAX,
             plot_span: 5 * HZ as u64,
             review: u64::MAX,
@@ -82,23 +77,23 @@ impl State {
         s.start(opts);
         s
     }
-    fn start(&mut self, opts: Settings) {
+    pub(crate) fn start(&mut self, opts: Settings) {
         self.settings = opts.repeat();
         self.problem.clear();
-        self.geometry.clear();
+        self.mesh.clear();
         self.version += 1;
         self.cursor = u64::MAX;
         self.review = u64::MAX;
         self.camera = Camera::default();
         self.preview.reset();
         self.drawn = 0;
-        self.floor.pan = (0., 0.);
-        self.floor.zoom = 1.;
-        self.floor.angle = 0.;
+        self.view.pan = (0., 0.);
+        self.view.zoom = 1.;
+        self.view.angle = 0.;
         match Session::start(opts) {
             Ok(e) => {
-                match model::house(&e.config.scene, &e.plan) {
-                    Ok(mesh) => self.geometry = mesh,
+                match scene::mesh(&e.config.scene, &e.scene) {
+                    Ok(mesh) => self.mesh = mesh,
                     Err(_) => self.problem = s::error_mesh_unavailable(),
                 }
                 self.run = Some(e);
@@ -109,7 +104,7 @@ impl State {
             }
         }
     }
-    fn restart(&mut self, opts: Settings) {
+    pub(crate) fn restart(&mut self, opts: Settings) {
         if let Some(e) = self.run.as_mut().filter(|e| e.running()) {
             self.pending = Some(opts);
             e.stop();
@@ -118,33 +113,33 @@ impl State {
             self.start(opts)
         }
     }
-    fn play(&mut self) {
+    pub(crate) fn play(&mut self) {
         if let Some(e) = self.run.as_mut().filter(|e| e.running()) {
             e.toggle()
         } else {
             self.restart(self.settings.clone())
         }
     }
-    fn stop(&mut self) {
+    pub(crate) fn stop(&mut self) {
         self.pending = None;
         if let Some(e) = &mut self.run {
             e.stop();
         }
     }
-    fn advance(&mut self) {
+    pub(crate) fn advance(&mut self) {
         if let Some(e) = &mut self.run {
             e.advance(self.step);
         }
     }
-    fn key(&mut self, k: char) {
+    pub(crate) fn key(&mut self, k: char) {
         if let Some(e) = &mut self.run {
             e.key(k);
         }
     }
-    fn poll(&mut self, dt: f64) {
+    pub(crate) fn poll(&mut self, dt: f64) {
         if let Some(e) = &mut self.run {
             e.poll();
-            e.refresh_floor(self.floor, self.cursor);
+            e.refresh_view(self.view, self.cursor);
             if self.inspector.is_some() && e.config.power {
                 let _ = e.electrical();
             }
@@ -160,280 +155,7 @@ impl State {
         }
     }
 }
-fn bx(o: gtk::Orientation, spacing: i32) -> gtk::Box {
-    gtk::Box::new(o, spacing)
-}
-fn pad(w: &impl IsA<gtk::Widget>, n: i32) {
-    w.set_margin_start(n);
-    w.set_margin_end(n);
-    w.set_margin_top(n);
-    w.set_margin_bottom(n);
-}
-fn label(s: &str, style: &str) -> gtk::Label {
-    let l = gtk::Label::new(Some(s));
-    l.set_xalign(0.);
-    if !style.is_empty() {
-        l.add_css_class(style);
-    }
-    l
-}
-fn flex() -> gtk::Box {
-    let b = bx(H, 0);
-    b.set_hexpand(true);
-    b
-}
-fn scroll(w: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
-    gtk::ScrolledWindow::builder()
-        .child(w)
-        .hscrollbar_policy(gtk::PolicyType::Automatic)
-        .vexpand(true)
-        .build()
-}
-fn button(name: &str, callback: impl Fn() + 'static) -> gtk::Button {
-    let b = gtk::Button::with_label(name);
-    b.add_css_class("flat");
-    b.connect_clicked(move |_| callback());
-    b
-}
-fn action(s: &Shared, name: &str, f: impl Fn(&mut State) + 'static) -> gtk::Button {
-    let s = s.clone();
-    button(name, move || f(&mut s.borrow_mut()))
-}
-fn toggle(
-    s: &Shared,
-    name: &str,
-    active: bool,
-    callback: impl Fn(&mut State, bool) + 'static,
-) -> gtk::ToggleButton {
-    let b = gtk::ToggleButton::with_label(name);
-    b.set_active(active);
-    b.add_css_class("flat");
-    let s = s.clone();
-    b.connect_toggled(move |b| callback(&mut s.borrow_mut(), b.is_active()));
-    b
-}
-fn check_button(
-    s: &Shared,
-    name: &str,
-    active: bool,
-    callback: impl Fn(&mut State, bool) + 'static,
-) -> gtk::CheckButton {
-    let b = gtk::CheckButton::with_label(name);
-    b.set_active(active);
-    let s = s.clone();
-    b.connect_toggled(move |b| callback(&mut s.borrow_mut(), b.is_active()));
-    b
-}
-fn combo(
-    s: &Shared,
-    items: &[&str],
-    idx: u32,
-    f: impl Fn(&mut State, u32) + 'static,
-) -> gtk::DropDown {
-    let b = gtk::DropDown::from_strings(items);
-    b.set_selected(idx);
-    let s = s.clone();
-    b.connect_selected_notify(move |b| f(&mut s.borrow_mut(), b.selected()));
-    b
-}
-fn slider() -> gtk::Scale {
-    let slider = gtk::Scale::with_range(H, 0., 1., 0.0001);
-    slider.set_draw_value(false);
-    slider.set_hexpand(true);
-    slider.set_value(1.);
-    slider
-}
-fn area(
-    s: &Shared,
-    areas: &mut Vec<gtk::DrawingArea>,
-    name: &str,
-    f: impl Fn(&State, &Session, &gtk::cairo::Context, f64, f64) + 'static,
-) -> gtk::DrawingArea {
-    let a = gtk::DrawingArea::builder()
-        .hexpand(true)
-        .vexpand(true)
-        .build();
-    a.set_tooltip_text(Some(name));
-    a.update_property(&[gtk::accessible::Property::Label(name)]);
-    let state = s.clone();
-    a.set_draw_func(move |_, c, w, h| {
-        let v = state.borrow();
-        if let Some(e) = &v.run {
-            f(&v, e, c, w as f64, h as f64);
-        }
-    });
-    areas.push(a.clone());
-    a
-}
-fn gl_area(state: &Shared, house: bool) -> gtk::GLArea {
-    let a = gtk::GLArea::builder()
-        .has_depth_buffer(true)
-        .hexpand(true)
-        .vexpand(true)
-        .auto_render(false)
-        .build();
-    let renderer = Rc::new(RefCell::new(None::<Renderer>));
-    let store = renderer.clone();
-    a.connect_unrealize(move |a| {
-        a.make_current();
-        if let Some(mut r) = store.take() {
-            if a.error().is_none() {
-                r.release()
-            }
-        }
-    });
-    let s = state.clone();
-    a.connect_render(move |a, _| {
-        let mut st = s.borrow_mut();
-        let mut storage = renderer.borrow_mut();
-        if storage.is_none() {
-            match Renderer::new(a, house) {
-                Ok(r) => *storage = Some(r),
-                Err(e) => {
-                    st.problem = e;
-                    return glib::Propagation::Stop;
-                }
-            }
-        }
-        let renderer = storage.as_mut().unwrap();
-        let w = a.width().max(1);
-        let h = a.height().max(1);
-        if house {
-            if let Some(run) = &st.run {
-                let vp = draw::Projection::new(run, st.floor, w as f64, h as f64).matrix();
-                renderer.house(
-                    st.version,
-                    &st.geometry,
-                    &run.view.soft[..run.view.triangles],
-                    vp,
-                );
-                st.mesh_frames += 1;
-            }
-        } else {
-            let p = st.run.as_ref().map(|e| e.view.motion).unwrap_or_default();
-            let live = st.run.as_ref().is_some_and(|e| e.running());
-            let seconds = st
-                .run
-                .as_ref()
-                .map_or([0.; 2], |e| st.preview.seconds(st.camera, e));
-            match renderer.stage(st.camera, w as f32 / h as f32, &p, live, seconds) {
-                Ok(()) => {
-                    st.frames += 1;
-                    st.drawn = renderer.model.as_ref().unwrap().id;
-                }
-                Err(msg) => st.problem = msg,
-            }
-        }
-        glib::Propagation::Stop
-    });
-    a
-}
-fn gestures(s: &Shared, w: &impl IsA<gtk::Widget>, stage: bool) {
-    let drag = gtk::GestureDrag::new();
-    let prev = Rc::new(Cell::new((0., 0.)));
-    let start = prev.clone();
-    drag.connect_drag_begin(move |g, _, _| {
-        start.set((0., 0.));
-        if let Some(w) = g.widget() {
-            w.grab_focus();
-        }
-    });
-    let st = s.clone();
-    drag.connect_drag_update(move |_, x, y| {
-        let (a, b) = prev.replace((x, y));
-        let mut ui = st.borrow_mut();
-        if stage {
-            ui.camera.orbit(x - a, y - b);
-        } else {
-            ui.floor.pan.0 += x - a;
-            ui.floor.pan.1 += y - b;
-        }
-    });
-    w.add_controller(drag);
-    let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
-    let st = s.clone();
-    wheel.connect_scroll(move |_, _, dy| {
-        let mut ui = st.borrow_mut();
-        let f = 1.12f64.powf(-dy);
-        if stage {
-            ui.camera.scale(f)
-        } else {
-            ui.floor.zoom = (ui.floor.zoom * f).clamp(0.25, 24.);
-        }
-        glib::Propagation::Stop
-    });
-    w.add_controller(wheel);
-    w.set_focusable(true);
-    if stage {
-        let keys = gtk::EventControllerKey::new();
-        let s = s.clone();
-        keys.connect_key_pressed(move |_, key, _, _| {
-            let cam = &mut s.borrow_mut().camera;
-            match key {
-                gdk::Key::Left => cam.orbit(-12., 0.),
-                gdk::Key::Right => cam.orbit(12., 0.),
-                gdk::Key::Up => cam.orbit(0., 12.),
-                gdk::Key::Down => cam.orbit(0., -12.),
-                gdk::Key::plus | gdk::Key::equal => cam.scale(1.25),
-                gdk::Key::minus => cam.scale(0.8),
-                gdk::Key::Home => cam.preset(0),
-                _ => return glib::Propagation::Proceed,
-            }
-            glib::Propagation::Stop
-        });
-        w.add_controller(keys);
-    }
-}
-fn console(title: &str) -> (gtk::Box, gtk::TextView, gtk::Label) {
-    let panel = bx(V, 5);
-    panel.set_hexpand(true);
-    panel.add_css_class("card");
-    let header = label(title, "heading");
-    pad(&header, 8);
-    let head = bx(H, 0);
-    head.append(&header);
-    head.append(&flex());
-    let count = label("", "caption");
-    pad(&count, 8);
-    head.append(&count);
-    panel.append(&head);
-    let view = gtk::TextView::builder()
-        .editable(false)
-        .monospace(true)
-        .wrap_mode(gtk::WrapMode::WordChar)
-        .left_margin(10)
-        .right_margin(8)
-        .bottom_margin(8)
-        .top_margin(5)
-        .build();
-    view.add_css_class("console");
-    panel.append(&gtk::Separator::new(H));
-    let sw = scroll(&view);
-    sw.set_min_content_height(70);
-    panel.append(&sw);
-    (panel, view, count)
-}
-fn update_text(w: &gtk::TextView, text: &str) {
-    let b = w.buffer();
-    let (a, z) = b.bounds();
-    if b.text(&a, &z, false).as_str() != text {
-        let bottom = w
-            .vadjustment()
-            .is_none_or(|a| a.value() + a.page_size() + 24. >= a.upper());
-        b.set_text(text);
-        if bottom {
-            w.scroll_to_iter(&mut b.end_iter(), 0., false, 0., 0.);
-        }
-    }
-}
-fn horizontal(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
-    gtk::ScrolledWindow::builder()
-        .child(child)
-        .vscrollbar_policy(gtk::PolicyType::Never)
-        .hscrollbar_policy(gtk::PolicyType::Automatic)
-        .build()
-}
-fn profile() -> PathBuf {
+pub(crate) fn profile() -> PathBuf {
     PathBuf::from(glib::user_config_dir()).join("sweepersim/board.json")
 }
 fn parse() -> Result<(Settings, bool, Option<String>), String> {
@@ -473,7 +195,7 @@ fn parse() -> Result<(Settings, bool, Option<String>), String> {
     if let Some(mode) = check.as_deref() {
         match mode {
             "native" | "bench" | "echo" => {
-                cfg = probe::fixture(mode)?;
+                cfg = self_test::fixture(mode)?;
             }
             "board" if cfg.board() => (),
             _ => {

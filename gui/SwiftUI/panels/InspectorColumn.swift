@@ -82,7 +82,7 @@ struct PhysicalButtons: View {
   }
 }
 
-/// The MCU bench's setpoints and the robot's place in the house.
+/// The MCU bench's setpoints and the robot's place in the scene.
 struct BenchDrive: View {
   @ObservedObject var run: LinuxRun
   @State private var forward = 0.0
@@ -111,7 +111,7 @@ struct BenchDrive: View {
     VStack(alignment: .leading, spacing: 8) {
       PanelHeader(title: L.benchTitle) { EmptyView() }
       slider(L.benchForward, $forward, -300...300, 10, "\(Int(forward)) mm/s")
-      slider(L.benchTurn, $turn, -1.5...1.5, 0.05, String(format: "%.2f rad/s", turn))
+      slider(L.benchTurn, $turn, -1.5...1.5, 0.05, Units.radiansPerSecond(turn) + " rad/s")
       HStack(spacing: 8) {
         Button(L.benchDrive) { run.driveBench(forward / 1000, turn) }
           .buttonStyle(.borderedProminent)

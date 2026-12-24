@@ -39,6 +39,14 @@ impl Uart {
         self.rx.len()
     }
 
+    /// Whether the receive request for a DMA burst of `bytes` is up: the burst
+    /// is there and, with FIFOs, the trigger level is reached. What stays below
+    /// it is announced by the character timeout.
+    pub fn burst(&self, bytes: usize) -> bool {
+        let trigger = if self.fifo { self.trigger } else { 0 };
+        self.rx.len() >= bytes.max(trigger)
+    }
+
     /// Back to power-on. What was sent is already on the wire.
     pub fn reset(&mut self) {
         *self = Self {

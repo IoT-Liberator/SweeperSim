@@ -24,11 +24,11 @@ import SceneKit
     root.addChildNode(tips.root)
   }
 
-  func fit(_ plan: FloorPlan) {
-    let size = SIMD2(Double(plan.width), Double(plan.height)) * plan.cell
-    let grid = plan.mesh == nil ? Array(plan.grid.utf8) : []
+  func fit(_ sceneFile: SceneFile) {
+    let size = SIMD2(Double(sceneFile.width), Double(sceneFile.height)) * sceneFile.cell
+    let grid = sceneFile.mesh == nil ? Array(sceneFile.grid.utf8) : []
     for layer in [roller, tips] {
-      layer.fit(size, grid: grid, columns: plan.width, cell: plan.cell)
+      layer.fit(size, grid: grid, columns: sceneFile.width, cell: sceneFile.cell)
     }
   }
 

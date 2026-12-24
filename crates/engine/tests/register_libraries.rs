@@ -456,7 +456,7 @@ fn a_robot_nobody_named() {
     // The slot names are the description's, on the emulated board too.
     let renamed = sdf
         .replace("sim:processor name=\"ap\"", "sim:processor name=\"linux\"")
-        .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"");
+        .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"").replace(">mcu:", ">motors:");
     for slots in [both("linux", "motors"), mixed("linux")] {
         let (code, said) = run_text("renamed", &renamed, &slots);
         assert_eq!(code, Some(0), "{said}");

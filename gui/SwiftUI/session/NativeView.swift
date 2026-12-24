@@ -225,7 +225,7 @@ import Foundation
     return cells(view, &result, UInt32(count)) == count ? result : nil
   }
   /// The robot's rooms: their box and, when `after` is not the current
-  /// revision, the cells and the labels. nil with a library without them.
+  /// revision, the cells and the labels. nil when the library has none.
   func rooms(after revision: UInt64) -> (info: Rooms, cells: [UInt8], labels: [RoomLabel])? {
     guard let mapRoomsCall else { return nil }
     var info = Rooms()

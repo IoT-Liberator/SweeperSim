@@ -26,6 +26,7 @@ s50-stm32 = { package = "cortexsim-core", path = "../cortexsim-core" }
 sweepersim-s50-serial-link = { path = "../s50-serial-link" }
 sweepersim-worker-link = { path = "../worker-link" }
 sweepersim-firmware = { path = "../firmware" }
+sweepersim-parts = { path = "../parts" }
 sweepersim-robots = { path = "../robots" }
 roxmltree = "0.14"
 rapier3d-f64 = "0.36.1"

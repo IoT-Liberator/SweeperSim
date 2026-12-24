@@ -44,7 +44,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var cursor: UInt64?
   @Published var showMCU = true
   @Published var showLinux = true
-  /// The selected channel (`analyzer-channels.json` id); the Bytes tab lists it.
+  /// The selected channel (its lane's id); the Bytes tab lists it.
   @Published var selected: String?
 }
 
@@ -66,14 +66,14 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var showMainBrush = false
   @Published var showSideBrush = false
   @Published var showLidar = true
-  /// The robot's own map laid over the house (off: the scene shows reality).
+  /// The robot's own map laid over the scene (off: the scene shows reality).
   @Published var showRobotMap = false
   @Published var mapInsetExpanded = true
   @Published var selectedPeripheral = McuPeripheral.usart2
   @Published var dockHeight: Double {
     didSet { UserDefaults.standard.set(dockHeight, forKey: Self.dockHeightKey) }
   }
-  @Published private(set) var plan: FloorPlan?
+  @Published private(set) var sceneFile: SceneFile?
   @Published private(set) var planProblem: String?
   private var sceneWatch: AnyCancellable?
 
@@ -82,7 +82,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   /// The drawn figures of the chosen robot.
   var geometry: Result<RobotGeometry, Error> { run.geometry }
   var brushControls: BrushControls? { run.brushes.controls }
-  let channelList: Result<AnalyzerChannelList, Error>
   let lens = SceneCamera()
   let analyzer = AnalyzerState()
 
@@ -97,7 +96,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     self.scenes = scenes
     panel = SpecData.load("robot-s50")
     run.brushes.controls = run.modelURL.flatMap { try? BrushControls(url: $0) }
-    channelList = SpecData.load("analyzer-channels")
     let stored = UserDefaults.standard.double(forKey: Self.dockHeightKey)
     dockHeight = stored > 0 ? stored : Self.defaultDockHeight
     // The scene opens from above and does not chase the robot until asked.
@@ -105,28 +103,28 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     lens.follow = false
     sceneWatch = scenes.$current.dropFirst().removeDuplicates().sink { [weak self] _ in
       // Published before it is set: load once the new scene is in place.
-      Task { @MainActor in self?.loadPlan() }
+      Task { @MainActor in self?.loadScene() }
     }
   }
 
   /// Read the scene in use, unless it is the one shown. Its mesh's display
   /// file is decoded off the main thread.
-  func loadPlan() {
+  func loadScene() {
     guard let url = scenes.current else {
-      plan = nil
+      sceneFile = nil
       planProblem = L.errorNoScene
       return
     }
-    guard plan?.source != url else { return }
+    guard sceneFile?.source != url else { return }
     run.brushes.clear()
-    plan = nil
+    sceneFile = nil
     planProblem = nil
     Task {
       do {
-        let loaded = try await Task.detached { try FloorPlan.read(from: url) }.value
+        let loaded = try await Task.detached { try SceneFile.read(from: url) }.value
         guard scenes.current == url else { return }
         run.brushes.fit(loaded)
-        plan = loaded
+        sceneFile = loaded
       } catch {
         guard scenes.current == url else { return }
         planProblem = error.localizedDescription
@@ -149,8 +147,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   }
 
   private func startRun() {
-    run.profile = .explore
-    run.continuous = true
     run.start()
     // The bench has nothing else to show than the MCU.
     if run.isBench && run.running { screen = .mcuFocus }
@@ -189,7 +185,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     (1, L.benchOneInstruction), (72, "1 µs"), (7_200, "100 µs"),
     (72_000, "1 ms"), (720_000, "10 ms"), (14_400_000, "200 ms"),
   ]
-  static let benchSpeeds = [0.25, 0.5, 1, 2, 4.0]
+  static let benchSpeeds = SharedData.speeds
 }
 
 /// Plain-text rendering of values the run reports as strings.

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Device-independent drawings. Coordinates are logical pixels, text uses its top edge.
 use crate::strings as s;
+use crate::units;
 use crate::{
-    desktop::{Floor, Lane, Projection},
+    choices,
     geometry::{Geometry, Part},
-    readings::reading,
+    readouts::reading,
     reference::Reference,
+    scene_view::{Projection, SceneView},
+    timeline::{Lane, Plot},
     Live, Session,
 };
 use std::f64::consts::{PI, TAU};
@@ -39,27 +42,6 @@ pub enum Ink {
     Room(u8),
 }
 use Ink::*;
-/// Room tints, by room number: the Mac app's (`RobotRoomTint`).
-const ROOMS_LIGHT: [Rgb; 8] = [
-    [255, 214, 214],
-    [255, 233, 176],
-    [214, 240, 194],
-    [197, 236, 240],
-    [213, 221, 255],
-    [238, 213, 251],
-    [255, 217, 236],
-    [226, 230, 196],
-];
-const ROOMS_DARK: [Rgb; 8] = [
-    [92, 43, 51],
-    [90, 67, 22],
-    [44, 77, 38],
-    [23, 74, 82],
-    [44, 58, 112],
-    [74, 45, 104],
-    [101, 41, 74],
-    [69, 74, 30],
-];
 impl Ink {
     /// Opacity of a fill: panels and label plates let the scene show through.
     pub fn alpha(self) -> f64 {
@@ -92,8 +74,9 @@ impl Ink {
             Ray => ([10, 122, 112], [68, 196, 182]),
             Body => ([230, 235, 242], [61, 70, 83]),
             Room(id) => {
-                let i = usize::from(id.max(1) - 1) % ROOMS_LIGHT.len();
-                (ROOMS_LIGHT[i], ROOMS_DARK[i])
+                let tints = choices::palette();
+                let i = usize::from(id.max(1) - 1) % tints.room_tints_light.len();
+                (tints.room_tints_light[i], tints.room_tints_dark[i])
             }
         };
         if dark {
@@ -111,6 +94,12 @@ pub trait Surface {
     fn text(&mut self, a: P, s: &str, size: f64, c: Ink, align: f64);
     /// Advance width of a line of text, to size the plate behind it.
     fn width(&mut self, s: &str, size: f64) -> f64;
+    /// Joined segments, one for each pair of neighbouring points.
+    fn polyline(&mut self, points: &[P], c: Ink, t: f64) {
+        for pair in points.windows(2) {
+            self.line(pair[0], pair[1], c, t)
+        }
+    }
     /// One rounded polygon, so that a translucent fill is painted only once.
     fn plate(&mut self, (x, y): P, w: f64, h: f64, c: Ink) {
         let r = (w.min(h) * 0.45).clamp(0., 8.);
@@ -362,7 +351,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
         Text,
     );
     p.center(x, y + 65., &s.phase(), Green);
-    let duty = |v: f64| format!("{:.1} %", v * 100.);
+    let duty = |v: f64| format!("{} %", units::percent(v));
     let wheel = &s.geometry.wheels[0];
     let mut encoders = format!("{:.0} ppr", wheel.ticks_per_rev);
     if let Some(hz) = wheel.sample_hz {
@@ -735,7 +724,7 @@ fn map(
         p.label(16., h - 24., &s.scope_summary(false), Text)
     }
 }
-pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: bool) {
+pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, mesh: bool) {
     if h < 40. || w < 40. {
         return;
     }
@@ -753,7 +742,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         for y in (0..h as usize).step_by(40) {
             p.line((0., y as f64), (w, y as f64), Grid, 0.8)
         }
-        let (a, b) = s.plan.extent();
+        let (a, b) = s.scene.extent();
         p.polygon(
             &[flat(0., 0.), flat(a, 0.), flat(a, b), flat(0., b)],
             Ground,
@@ -777,9 +766,9 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         } else {
             cells(
                 p,
-                s.plan.grid.as_bytes(),
-                s.plan.width,
-                |x, y| flat(x * s.plan.cell, y * s.plan.cell),
+                s.scene.grid.as_bytes(),
+                s.scene.width,
+                |x, y| flat(x * s.scene.cell, y * s.scene.cell),
                 |v| (v == b'#').then_some(Wall),
             );
         }
@@ -794,7 +783,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         map(p, s, Some(&pr), (0., 0.), w, h, true)
     }
     if f.segments {
-        for zone in s.plan.segments.iter().flatten() {
+        for zone in s.scene.segments.iter().flatten() {
             let (x, y) = flat(zone.x, zone.y);
             let width = p.width(&zone.name, 12.) + 14.;
             p.plate((x - width / 2., y - 3.), width, 21., Veil);
@@ -831,7 +820,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
             p.line(flat(x, y), flat(u, v), Blue, 2.4)
         }
     }
-    if let Some(q) = s.plan.dock.as_ref().filter(|v| v.len() >= 2) {
+    if let Some(q) = s.scene.dock.as_ref().filter(|v| v.len() >= 2) {
         let c = flat(q[0], q[1]);
         if !f.solid {
             p.disc(c, (pr.z * 0.08).max(3.), Green);
@@ -932,9 +921,9 @@ pub fn inset(s: &Session, w: f64, h: f64) -> Option<(f64, f64, f64, f64)> {
         (14., h - height - 14., width, height)
     })
 }
-/// The three maps side by side, as on macOS: 0 the house taken from the scene
+/// The three maps side by side, as on macOS: 0 the scene taken from the scene
 /// geometry with the true path, 1 the robot's own map, 2 its walls and path
-/// laid over the house.
+/// laid over the scene.
 pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     if h < 40. || w < 40. {
         return;
@@ -943,13 +932,13 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     if pane == 1 {
         return map(p, s, None, (0., 0.), w, h, false);
     }
-    let f = Floor {
+    let f = SceneView {
         map: 1,
         ..Default::default()
     };
     let pr = Projection::new(s, f, w, h);
     let flat = |x, y| pr.at(x, y, 0.);
-    let (a, b) = s.plan.extent();
+    let (a, b) = s.scene.extent();
     p.polygon(
         &[flat(0., 0.), flat(a, 0.), flat(a, b), flat(0., b)],
         Ground,
@@ -957,9 +946,9 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     let wall = if pane == 0 { Text } else { Edge };
     cells(
         p,
-        s.plan.grid.as_bytes(),
-        s.plan.width,
-        |x, y| flat(x * s.plan.cell, y * s.plan.cell),
+        s.scene.grid.as_bytes(),
+        s.scene.width,
+        |x, y| flat(x * s.scene.cell, y * s.scene.cell),
         |v| (v == b'#').then_some(wall),
     );
     for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {
@@ -972,6 +961,70 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     } else {
         p.center(w / 2., h / 2. - 8., &s::map_move_further(), Muted)
     }
+}
+/// The physics history: each quantity in a band of its own, left and right.
+pub fn history(p: &mut impl Surface, plots: &[Plot], w: f64, h: f64) {
+    let band = h / plots.len().max(1) as f64;
+    for (i, plot) in plots.iter().enumerate() {
+        let middle = (i as f64 + 0.5) * band;
+        let top = middle - band / 2.;
+        p.line((8., middle), (w - 8., middle), Grid, 1.);
+        p.label(12., top + 5., &plot.title, Text);
+        p.text(
+            (w - 12., top + 5.),
+            &format!("±{:.2}", plot.scale),
+            12.,
+            Muted,
+            1.,
+        );
+        let step = (w - 24.) / (plot.samples.len() - 1) as f64;
+        for (side, ink) in [Blue, Gold].into_iter().enumerate() {
+            let line: Vec<P> = plot
+                .samples
+                .iter()
+                .enumerate()
+                .map(|(k, v)| {
+                    let y = middle - v[side] / plot.scale * band * 4. / 13.;
+                    (12. + k as f64 * step, y)
+                })
+                .collect();
+            p.polyline(&line, ink, 1.6);
+        }
+    }
+}
+/// The scanner's current rays around the robot, which faces up, to `range`
+/// metres from the centre.
+pub fn laser(p: &mut impl Surface, s: &Session, w: f64, h: f64, range: f64) {
+    let size = (w.min(h) * 0.46).max(1.);
+    let scale = size / range;
+    let (x, y) = (w * 0.5, h * 0.5);
+    for n in 1..=4 {
+        let r = size * n as f64 / 4.;
+        p.arc((x, y), r, 0., TAU, Grid, 1., false);
+        p.label(x + 3., y - r - 14., &format!("{:.2} m", r / scale), Muted);
+    }
+    for i in 0..12 {
+        let (sn, cs) = (i as f64 * TAU / 12.).sin_cos();
+        p.line((x, y), (x + cs * size, y + sn * size), Grid, 1.);
+    }
+    let (sn, cs) = s.live.yaw.sin_cos();
+    for ray in s.active_rays() {
+        let [a, b, u, v, d] = ray.points;
+        if d <= 0. {
+            continue;
+        }
+        let (dx, dy) = (
+            scale * (sn * (u - a) - cs * (v - b)),
+            -scale * (cs * (u - a) + sn * (v - b)),
+        );
+        // A ray beyond the range stops at the outer circle, without its echo.
+        let k = (size / dx.hypot(dy)).min(1.);
+        p.line((x, y), (x + dx * k, y + dy * k), Ray, 0.55);
+        if k == 1. {
+            p.disc((x + dx, y + dy), 1.8, Gold);
+        }
+    }
+    p.disc((x, y), 5., Blue);
 }
 #[cfg(test)]
 mod tests {

@@ -343,7 +343,7 @@ fn other_slot_names(dir: &Path) -> [PathBuf; 2] {
     let s50 = include_str!("../../../robots/s50/robot.sdf")
         .replace("<model name=\"roborock_s50\">", "<model name=\"synthetic_renamed\">")
         .replace("sim:processor name=\"ap\"", "sim:processor name=\"linux\"")
-        .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"");
+        .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"").replace(">mcu:", ">motors:");
     let k10 = std::fs::read_to_string(fixture()).unwrap();
     let from = k10.find("<sim:processor ").unwrap();
     let to = from + k10[from..].find("/>").unwrap() + 2;

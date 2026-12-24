@@ -12,6 +12,7 @@ USART2 TX
 USART2 RX
 UART0 TX
 UART0 RX
+AnalyzerPanel.swift|UART0 TX/RX
 LED · TIM2 CH3
 TIM2 CH3 · LED
 SPI2 · DRDY
@@ -51,9 +52,9 @@ assets.rs|Main
 assets.rs|Dock
 assets.rs|Ground
 assets.rs|Indicator
-desktop.rs|Rockrobo board initialization has finished 
+settings.rs|Rockrobo board initialization has finished 
 # The kernel file of a boot directory.
-lib.rs|Image
+session.rs|Image
 # Toolkit names: a font and accelerators; key combinations of the GTK shortcut list.
 Adwaita Sans
 <Control>
@@ -67,15 +68,6 @@ Adwaita Sans
 <Control>period
 <Control>q
 <Control>question
-Ctrl + R
-Ctrl + .
-Ctrl + 1 / 2 / 3
-Ctrl + I
-Ctrl + Shift + I
-Alt + A / B / C
-Ctrl + O
-Ctrl + ,
-Ctrl+R
 # The licence holder.
 IoT Liberator
 # Errors of the GTK command line (terminal output).
@@ -85,8 +77,8 @@ main.rs|Invalid time
 main.rs|Unknown option  
 main.rs|Use native, bench, echo or board with a valid board configuration.
 # OpenGL.
-render.rs|GL program link error
-render.rs|vp camera transform eye paint emission metal rough textured decal
+renderer.rs|GL program link error
+renderer.rs|vp camera transform eye paint emission metal rough textured decal
  <Control> }
  <Alt> }
 <Control> }
@@ -98,18 +90,35 @@ USART1 · $(mcu.node.readonly)
 CSV
 # Markup the code builds or fills.
 # Messages of the self-test of the Windows app.
-main.rs|PASS Rust WinUI 3, STM32 bench 1 ms + 1 µs, pose, drive, brake, shutdown
-main.rs|Unicorn loaded in UI process
-main.rs|Incorrect combo box selection
-main.rs|Detached windows did not open
-main.rs|Dock did not collapse to pages
-main.rs|Missing settings
-main.rs|Example
 main.rs|start WinUI
 setup.rs|Example
 stage.rs|Direct3D floor probe did not reproduce the test triangle
-main.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
-main.rs|<ComboBoxItem Content=" "/>
+window.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
+window.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
-readings.rs|XYZ          µT
-readings.rs|IMU   Hz  
+readouts.rs|XYZ          µT
+readouts.rs|IMU   Hz  
+# Accelerators and key names as GTK and XAML write them.
+shortcuts.rs|<Control>1
+shortcuts.rs|<Control>2
+shortcuts.rs|<Control>3
+shortcuts.rs|<Control><Shift>l
+shortcuts.rs|<Alt>a
+shortcuts.rs|<Alt>b
+shortcuts.rs|<Alt>c
+shortcuts.rs|Control
+shortcuts.rs|Ctrl
+window.rs|Alt
+window.rs|Menu
+window.rs|None
+# What the programs' tests of themselves print.
+self_test.rs|PASS Rust WinUI 3, STM32 bench 1 ms + 1 µs, pose, drive, brake, shutdown
+self_test.rs|Unicorn loaded in UI process
+self_test.rs|Incorrect combo box selection
+self_test.rs|Detached windows did not open
+self_test.rs|Dock did not collapse to pages
+self_test.rs|Missing settings
+self_test.rs|Example
+self_test.rs|STM32 bench 1 ms and 1 µs steps, pose, drive, brake
+self_test.rs|external worker, UART0 echo, USART1, pause, resume, TLM2 and shutdown
+self_test.rs|board, scene mesh, movement, encoders, SLAM, IMU, UART, control and stop

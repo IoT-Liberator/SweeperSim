@@ -52,7 +52,7 @@ fn walls(events: &[Event]) -> Vec<(u64, u16)> {
     events
         .iter()
         .filter_map(|e| match e.signal {
-            Signal::Wall { code } => Some((e.tick, code)),
+            Signal::Wall { level } => Some((e.tick, (level * 4096.) as u16)),
             _ => None,
         })
         .collect()
@@ -62,7 +62,7 @@ fn walls(events: &[Event]) -> Vec<(u64, u16)> {
 fn the_model_gives_the_firmware_table() {
     let r = response();
     assert_eq!(r.counts, TABLE);
-    assert_eq!((r.pin, r.select, r.spacing, r.miss, r.near), ([0, 0], [false, false], 5.0, 1023, 3415));
+    assert_eq!((r.spacing, r.miss, r.near), (5.0, 1023, 3415));
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn wall_events_are_reported_at_the_span_start_only_when_the_code_changes() {
     assert!(codes.iter().all(|(t, _)| t % SPAN == 0));
     assert!(codes.windows(2).all(|p| p[0].1 != p[1].1 && p[0].0 < p[1].0));
     assert!(distinct.len() > 5, "the robot moves along the wall: {distinct:?}");
-    assert_eq!(w.wall, Some(codes.last().unwrap().1));
+    assert_eq!(w.wall, Some(f64::from(codes.last().unwrap().1) / 4096.));
     // The same inputs give the same events, bit for bit.
     let (again, _) = drive([0.4, 0.35], 300);
     assert_eq!(events, again);
@@ -262,7 +262,7 @@ fn a_robot_at_rest_reports_its_code_once_and_the_queue_is_state() {
     assert_eq!(w.wall, None);
     let Reply::ContactUpdate(events) = w.handle(Request::ContactUpdate(5 * SPAN)) else { panic!() };
     let [(tick, code)] = walls(&events)[..] else { panic!("{events:?}") };
-    assert_eq!((tick, Some(code)), (5 * SPAN, w.wall));
+    assert_eq!((tick, Some(f64::from(code) / 4096.)), (5 * SPAN, w.wall));
     let Reply::ContactUpdate(events) = w.handle(Request::ContactUpdate(6 * SPAN)) else { panic!() };
     assert!(walls(&events).is_empty());
     // A wall that appears after the robot stood still is reported.

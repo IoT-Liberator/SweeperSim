@@ -51,8 +51,8 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   precondition(byName["Dock IR ×3"] == TwinReading.notModelled && TwinReading.notModelled.text == "not modelled")
   precondition(byName["Bumper"]?.state == .alert && byName["Bumper"]?.text == "L open R closed\n4.75 mm")
   precondition(byName["Wall follow"]?.text == "ADC 1794")
-  precondition(byName["Left wheel"]?.text == "+125 mm/s -25.0%\n123456 pulses")
-  precondition(byName["Right wheel"]?.text == "-250 mm/s 50.0%\n654321 pulses")
+  precondition(byName["Left wheel"]?.text == "+125 mm/s -25.0 %\n123456 pulses")
+  precondition(byName["Right wheel"]?.text == "-250 mm/s 50.0 %\n654321 pulses")
   precondition(byName["Left wheel"]!.detail.contains("forward") && byName["Right wheel"]!.detail.contains("reverse"))
   var dock = s
   dock.flags |= 0x0231_1000
@@ -80,10 +80,10 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   let imu = byName["IMU"]!
   precondition(imu.text == "ω 1.09 -0.55 -1.09\na -1.23 0.61 9.81" && imu.rate == "100 Hz")
   precondition(imu.detail.contains("rad/s") && imu.detail.contains("m/s²"))
-  precondition(byName["LiDAR"]?.text == "5.0 Hz · active")
+  precondition(byName["LiDAR"]?.text == "300 rpm · active")
   let tiles = live.tiles
   precondition(tiles.map(\.value) == [
-    "1.25 · -4.50 m", "-245 · 0.875", "-25.0 / 50.0", "123456 / 654321", "-1.0915", "17 rays",
+    "1.25 · -4.50 m", "-245 · 0.88", "-25.0 / 50.0", "123456 / 654321", "-1.09", "17 rays",
   ])
   precondition(tiles[0].note == "Yaw 90.0°" && tiles[1].help == L.telemetryPhysicsTruth)
   precondition(tiles[4].note == "Z rad/s · DRDY 100 Hz" && tiles[4].help == imu.detail)

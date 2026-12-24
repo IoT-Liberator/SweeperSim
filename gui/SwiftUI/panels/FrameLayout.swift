@@ -5,7 +5,7 @@ import simd
 /// Where everything that moves with the robot goes in one frame, from the one
 /// state that is presented in it. The SceneKit render loop (chassis, ring,
 /// follow camera, the trail's end, the beam) and the SwiftUI overlays that
-/// belong to the house's coordinates take their offsets from the same
+/// belong to the scene's coordinates take their offsets from the same
 /// `FrameLayout`, so that no layer is placed from another instant than the
 /// camera.
 ///

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import SwiftUI
 
 /// The bottom dock: the two consoles and the logic analyzer side by side, or

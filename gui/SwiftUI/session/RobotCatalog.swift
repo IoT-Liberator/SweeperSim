@@ -152,3 +152,26 @@ enum RobotCatalog {
     }
   }
 }
+
+extension RobotCatalog {
+  /// The robot `--robot` or `SWEEPERSIM_ROBOT` chose, as `robot::resolve` reads them.
+  static func modelChoice(arguments: [String], environment: String?) -> String? {
+    if let option = arguments.firstIndex(of: "--robot") {
+      guard option + 1 < arguments.count else { return nil }
+      return arguments[option + 1]
+    }
+    return environment.flatMap { $0.isEmpty ? nil : $0 }
+  }
+
+  static func modelURL(arguments: [String], environment: String?, robots: URL) -> URL? {
+    let selected = modelChoice(arguments: arguments, environment: environment)
+    if selected == nil && arguments.contains("--robot") { return nil }
+    let choice = selected ?? RobotRecord.first.name
+    let id = choice.lowercased().replacingOccurrences(of: "_", with: "-")
+    for model in MechanicsModel.allCases {
+      let name = model.record.name.replacingOccurrences(of: "_", with: "-")
+      if id == name { return robots.appendingPathComponent(model.file + "/robot.sdf") }
+    }
+    return URL(fileURLWithPath: choice)
+  }
+}

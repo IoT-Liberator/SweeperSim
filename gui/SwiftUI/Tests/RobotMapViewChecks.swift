@@ -207,21 +207,21 @@ extension SessionChecks {
       0
       """
     try Data(data.utf8).write(to: mesh)
-    func plan() -> FloorPlan {
-      FloorPlan(
+    func sceneFile() -> SceneFile {
+      SceneFile(
         source: mesh, name: "Synthetic", width: 2, height: 1, cell: 0.05, grid: ".#", start: [0, 0, 0],
         drop: nil, wall: nil, stairs: nil, segments: [], dock: nil, dockApproach: nil,
         mesh: mesh, viewFile: nil, meshView: nil, meshViewProblem: nil)
     }
-    let house = plan()
-    let first = try await house.comparison.load(plan: house, scannerHeight: height, library: runtime)
+    let house = sceneFile()
+    let first = try await house.comparison.load(sceneFile: house, scannerHeight: height, library: runtime)
     precondition(first.cells == [RobotMapGrid.wall, RobotMapGrid.free])
-    let restored = try await house.comparison.load(plan: house, scannerHeight: height, library: runtime)
+    let restored = try await house.comparison.load(sceneFile: house, scannerHeight: height, library: runtime)
     precondition(restored.scannerHeight == height && restored.cells == first.cells)
     try Data(data.replacingOccurrences(of: "0.02", with: "0.08").utf8).write(to: mesh)
-    let again = try await house.comparison.load(plan: house, scannerHeight: height, library: runtime)
-    let reload = plan()
-    let second = try await reload.comparison.load(plan: reload, scannerHeight: height, library: runtime)
+    let again = try await house.comparison.load(sceneFile: house, scannerHeight: height, library: runtime)
+    let reload = sceneFile()
+    let second = try await reload.comparison.load(sceneFile: reload, scannerHeight: height, library: runtime)
     precondition(again.cells == first.cells && second.cells == [RobotMapGrid.free, RobotMapGrid.wall])
     precondition(house.comparison.id != reload.comparison.id)
     print("COMPARISON_SCAN_OK S50 88 mm, mesh replaces grid, one cut per loaded scene, reload")

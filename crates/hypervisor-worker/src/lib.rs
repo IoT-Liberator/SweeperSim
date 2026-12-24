@@ -13,6 +13,8 @@ pub mod machine;
 pub mod rk3308;
 pub mod serve;
 pub mod watchdog;
+pub mod wired;
+pub mod wiring;
 
 fn watchdog_priority() {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

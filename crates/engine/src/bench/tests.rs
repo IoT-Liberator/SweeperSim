@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::sensors::button;
+use crate::{tick::PER_MS};
 
 fn bench() -> Bench {
     let mut bench = Bench::default();
@@ -96,27 +96,29 @@ fn pin_events(bench: &Bench, channel: u64) -> Vec<[u64; 4]> {
 fn panel_keys_trace_as_a_mask_of_the_pressed_keys() {
     let mut bench = bench();
     bench.ready = Some(1);
-    button::Button::idle_keys(&bench.mcu);
+    crate::s50_wiring::switches::idle_keys(&bench.mcu, &bench.pinout);
     bench.ticks = 10;
     bench.watch_pins();
     assert!(pin_events(&bench, 8).is_empty(), "idle keys are not pressed");
 
     bench.ticks = 20;
-    bench.button.press_key(&bench.mcu, 0, 20, 250);
+    bench.press_key(0, 250);
     bench.watch_pins();
     bench.watch_pins(); // no change, no event
     bench.ticks = 21;
-    bench.button.press_key(&bench.mcu, 2, 21, 250);
+    bench.press_key(2, 250);
     bench.watch_pins();
-    bench.ticks = 20 + 250 * MS;
-    bench.button.advance(&bench.mcu, bench.ticks);
+    bench.ticks = 20 + 250 * PER_MS;
+    let due = bench.switches_and_keys.advance(bench.ticks);
+    crate::s50_wiring::switches::apply(&bench.mcu, &bench.pinout, due);
     bench.watch_pins();
-    bench.ticks += 2 * MS;
-    bench.button.advance(&bench.mcu, bench.ticks);
+    bench.ticks += 2 * PER_MS;
+    let due = bench.switches_and_keys.advance(bench.ticks);
+    crate::s50_wiring::switches::apply(&bench.mcu, &bench.pinout, due);
     bench.watch_pins();
     assert_eq!(
         pin_events(&bench, 8),
-        [[20, 8, 1, 0], [21, 8, 5, 0], [20 + 250 * MS, 8, 4, 0], [20 + 252 * MS, 8, 0, 0]]
+        [[20, 8, 1, 0], [21, 8, 5, 0], [20 + 250 * PER_MS, 8, 4, 0], [20 + 252 * PER_MS, 8, 0, 0]]
     );
 }
 

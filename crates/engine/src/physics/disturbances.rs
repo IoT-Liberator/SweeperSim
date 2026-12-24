@@ -59,8 +59,8 @@ pub(crate) const KINDS: &[(&str, &[&str], &[&str])] = &[
     ("wheel_free", &["wheel_left", "wheel_right"], &[]),
     ("encoder_disconnected", &["wheel_left", "wheel_right"], &[]),
     ("bumper_stuck", &["bumper_left", "bumper_right"], &["closed"]),
-    ("sensor_dark", &["cliff_0", "cliff_1", "cliff_2", "cliff_3", "wall", "dock_ir_left", "dock_ir_top", "dock_ir_right", "lidar"], &[]),
-    ("sensor_blocked", &["cliff_0", "cliff_1", "cliff_2", "cliff_3", "wall", "dock_ir_left", "dock_ir_top", "dock_ir_right", "lidar"], &[]),
+    ("sensor_dark", &["cliff_0", "cliff_1", "cliff_2", "cliff_3", "cliff_4", "cliff_5", "cliff_6", "cliff_7", "wall", "dock_ir_left", "dock_ir_top", "dock_ir_right", "lidar"], &[]),
+    ("sensor_blocked", &["cliff_0", "cliff_1", "cliff_2", "cliff_3", "cliff_4", "cliff_5", "cliff_6", "cliff_7", "wall", "dock_ir_left", "dock_ir_top", "dock_ir_right", "lidar"], &[]),
     ("imu_bias", &["imu"], &["gyro_x", "gyro_y", "gyro_z", "accel_x", "accel_y", "accel_z"]),
     ("imu_noise", &["imu"], &["gyro_rms", "accel_rms", "seed"]),
     ("lift", &["robot"], &[]),
@@ -117,9 +117,9 @@ impl Disturbance {
             "sensor_dark" | "sensor_blocked" => {
                 let blocked = kind == "sensor_blocked";
                 match index {
-                    0..=3 => Self::Cliff { index, sight: sight(blocked) },
-                    4 => Self::Wall(sight(blocked)),
-                    5..=7 => Self::DockIr { receiver: index - 5, on: active },
+                    0..=7 => Self::Cliff { index, sight: sight(blocked) },
+                    8 => Self::Wall(sight(blocked)),
+                    9..=11 => Self::DockIr { receiver: index - 9, on: active },
                     _ => Self::Lidar { dark: active },
                 }
             }
@@ -200,7 +200,7 @@ impl Names for [(&str, &[&str], &[&str])] {
 pub(crate) struct Physical {
     pub encoder_cut: [bool; 2],
     pub bumper: [Option<bool>; 2],
-    pub cliff: [Sight; 4],
+    pub cliff: [Sight; 8],
     pub wall: Sight,
     pub dock_ir_dark: [bool; 3],
     pub imu_bias: [[f64; 3]; 2],

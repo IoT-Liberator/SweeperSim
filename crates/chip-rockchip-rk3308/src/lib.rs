@@ -22,6 +22,7 @@ mod nand;
 mod nandc;
 mod pwm;
 mod saradc;
+mod signal;
 mod spi;
 mod timer;
 mod uart;
@@ -29,6 +30,8 @@ mod uart;
 pub use i2c::I2cDevice;
 pub use nand::Nand;
 pub use pwm::Pwm;
+use signal::Connection;
+pub use signal::{Analog, Signal};
 pub use spi::SpiDevice;
 
 use cru::Cru;
@@ -182,9 +185,9 @@ impl dma::Port for Master<'_> {
         let receive = request & 1 != 0;
         match request {
             0..=3 => self.chip.spi[usize::from(request / 2)].request(receive, bytes),
-            4..=11 => !receive || self.chip.uart[usize::from(request - 4) / 2].waiting() >= bytes,
+            4..=11 => !receive || self.chip.uart[usize::from(request - 4) / 2].burst(bytes),
             16 | 17 => self.chip.spi[2].request(receive, bytes),
-            18 | 19 => !receive || self.chip.uart[4].waiting() >= bytes,
+            18 | 19 => !receive || self.chip.uart[4].burst(bytes),
             _ => false,
         }
     }
@@ -226,6 +229,8 @@ pub struct Rk3308 {
     spi: [Spi; 3],
     nandc: Nandc,
     dmac: [Dmac; 2],
+    signals: Vec<Connection>,
+    analogs: Vec<(usize, Box<dyn Analog>)>,
     /// The stubs touched, one bit each, and those not yet taken.
     stubbed: u32,
     newly_stubbed: Vec<&'static str>,
@@ -253,13 +258,16 @@ impl Rk3308 {
             spi: Default::default(),
             nandc: Nandc::default(),
             dmac: Default::default(),
+            signals: Vec::new(),
+            analogs: Vec::new(),
             stubbed: 0,
             newly_stubbed: Vec::new(),
         }
     }
 
     /// Back to how [`Rk3308::new`] leaves the chip, at the same time and with
-    /// what is wired to it: bus devices, pads driven from outside, voltages.
+    /// what is wired to it: bus devices, signals and analog sources, pads
+    /// driven from outside, voltages.
     /// Bytes already sent stay.
     pub fn reset(&mut self) {
         self.cru = Cru::default();
@@ -273,6 +281,10 @@ impl Rk3308 {
         self.spi.iter_mut().for_each(Spi::reset);
         self.nandc.reset();
         self.dmac = Default::default();
+        for connection in &mut self.signals {
+            connection.level = None;
+        }
+        self.follow_signals();
         (0..self.gpio.len()).for_each(|bank| self.settle(bank));
     }
 
@@ -342,6 +354,7 @@ impl Rk3308 {
             Block::Dmac(n) => self.dmac[n].write(offset, value),
             Block::Stub(n) => self.stub(n),
         }
+        self.follow_signals();
         true
     }
 
@@ -356,6 +369,43 @@ impl Rk3308 {
     /// call, to be reported.
     pub fn take_stubbed(&mut self) -> Vec<&'static str> {
         std::mem::take(&mut self.newly_stubbed)
+    }
+
+    /// Wire `signal` to a pad, which it drives from now on.
+    pub fn connect(&mut self, pin: Pin, mut signal: Box<dyn Signal>) {
+        signal.advance(self.now);
+        self.signals.push(Connection {
+            pin,
+            signal,
+            level: None,
+        });
+        self.follow_signals();
+    }
+
+    /// Wire `source` to SARADC input 0..8.
+    pub fn connect_analog(&mut self, channel: usize, source: Box<dyn Analog>) {
+        self.analogs.push((channel, source));
+        self.follow_signals();
+    }
+
+    /// Put what the signals say now on their pads, and what that leaves the
+    /// analog sources giving on their inputs.
+    fn follow_signals(&mut self) {
+        for n in 0..self.signals.len() {
+            let connection = &mut self.signals[n];
+            let level = connection.signal.level();
+            if level != connection.level {
+                connection.level = level;
+                let pin = connection.pin;
+                self.drive(pin, level);
+            }
+        }
+        let analogs = std::mem::take(&mut self.analogs);
+        for (channel, source) in &analogs {
+            let millivolts = source.millivolts(&|pin| self.level(pin));
+            self.saradc.set_input(*channel, millivolts);
+        }
+        self.analogs = analogs;
     }
 
     /// Put a chip on the flash controller's first select.
@@ -394,12 +444,20 @@ impl Rk3308 {
         self.saradc.advance(self.now);
         self.timer.advance(self.now);
         self.i2c.iter_mut().for_each(|bus| bus.advance(self.now));
+        for connection in &mut self.signals {
+            connection.signal.advance(self.now);
+        }
+        self.follow_signals();
     }
 
     /// When the chip changes something by itself next.
     pub fn next_event(&self) -> Option<u64> {
         let i2c = self.i2c.iter().filter_map(I2c::due);
-        i2c.chain(self.saradc.due()).chain(self.timer.due()).min()
+        let signals = self.signals.iter().filter_map(|c| c.signal.due());
+        i2c.chain(signals)
+            .chain(self.saradc.due())
+            .chain(self.timer.due())
+            .min()
     }
 
     /// The level of shared peripheral interrupt `spi`, one of [`INTERRUPTS`].

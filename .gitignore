@@ -1,6 +1,5 @@
 /target/
 /.work/
-/corpus/private/
 .DS_Store
 /.claude/
 __pycache__/
@@ -10,4 +9,3 @@ __pycache__/
 /gui/GTK4/target/
 /gui/WinUI3/target/
 /gui/shared/target/
-/examples/sweep/target/

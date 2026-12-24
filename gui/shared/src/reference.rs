@@ -31,18 +31,18 @@ impl Session {
                 Err(_) => Err(s::fault_reference_scan_interrupted()),
             },
             Idle => {
-                let Some(mesh) = self.plan.mesh.as_deref() else {
+                let Some(mesh) = self.scene.mesh.as_deref() else {
                     self.reference = Unavailable(s::error_grid_only());
                     return;
                 };
                 let path = self.config.scene.with_file_name(mesh);
                 let (w, h, cell, grid) = (
-                    self.plan.width as u32,
-                    self.plan.height as u32,
-                    self.plan.cell,
-                    self.plan.grid.clone(),
+                    self.scene.width as u32,
+                    self.scene.height as u32,
+                    self.scene.cell,
+                    self.scene.grid.clone(),
                 );
-                // Wait for the run's first sample, as before.
+                // The slice needs the robot's model, which the run's first sample names.
                 if self.view.motion.model == 0 {
                     return;
                 }

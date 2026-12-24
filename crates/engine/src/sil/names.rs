@@ -6,6 +6,7 @@
 
 use crate::robot::{Robot, Role};
 use crate::pins::{self as io, Board, Sensors};
+use crate::s50_wiring::floor;
 
 /// Name, unit and value of one published signal.
 pub(crate) type Published = (std::sync::Arc<str>, &'static str, f64);
@@ -294,7 +295,8 @@ fn at_pin(robot: &Robot, source: Source, view: &Board) -> Option<(f64, f64)> {
     let value = match source {
         Current(side) => view.wheel_current_a[side],
         Hanging(side) => flag([io::WHEEL_DROP_LEFT, io::WHEEL_DROP_RIGHT][side]),
-        FloorCode(i) => f64::from(view.cliff_adc[i]),
+        // The board view holds the four receivers in its own order.
+        FloorCode(i) => f64::from(view.cliff_adc[floor::slots(robot).iter().position(|&s| s == Some(i))?]),
         WallCode => f64::from(view.wall_adc),
         Cap => flag(io::CAP_PRESSED),
         Bin => flag(io::BIN_REMOVED),
@@ -314,10 +316,10 @@ fn at_pin(robot: &Robot, source: Source, view: &Board) -> Option<(f64, f64)> {
 }
 
 fn scale(robot: &Robot, source: Source) -> f64 {
-    match (source, &robot.charging) {
-        (BatteryVoltage, Some(side)) => side.power.pack_scale_v / 4096.0,
-        (Gyro(_), _) => crate::sensors::imu::GYRO_PER_COUNT,
-        (Accel(_), _) => crate::sensors::imu::ACCEL_PER_COUNT,
+    match source {
+        BatteryVoltage => robot.power_circuit.as_ref().map_or(1.0, |c| c.pack_scale_v / 4096.0),
+        Gyro(_) => crate::sensors::imu::GYRO_PER_COUNT,
+        Accel(_) => crate::sensors::imu::ACCEL_PER_COUNT,
         _ => 1.0,
     }
 }
@@ -416,6 +418,7 @@ pub(crate) fn figures(robot: &Robot, bauds: &[(&str, u32)]) -> Vec<(String, &'st
     // What the robot's body is, every processor may know.
     let lidar = robot.lidar;
     let power = robot.charging.as_ref().map(|side| &side.power);
+    let circuit = robot.power_circuit.as_ref();
     let mut all = Vec::new();
     for row in FIGURES {
         if let Figure::FloorPlace(axis) = row.kinds[0] {
@@ -443,8 +446,8 @@ pub(crate) fn figures(robot: &Robot, bauds: &[(&str, u32)]) -> Vec<(String, &'st
                 Figure::RaysPerTurn => lidar.map(|l| l.bins as f64),
                 Figure::TurnsPerSecond => lidar.map(|l| l.hz),
                 Figure::Baud => None,
-                Figure::ChargeAmpsPerCode => power.map(|p| p.amps_per_code(true)),
-                Figure::DischargeAmpsPerCode => power.map(|p| p.amps_per_code(false)),
+                Figure::ChargeAmpsPerCode => circuit.map(|c| c.amps_per_code(true)),
+                Figure::DischargeAmpsPerCode => circuit.map(|c| c.amps_per_code(false)),
                 Figure::Beta => power.map(|p| p.ntc_beta_k),
             };
             all.extend(value.map(|value| (name, row.unit, value)));

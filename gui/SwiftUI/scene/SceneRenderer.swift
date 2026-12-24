@@ -1,0 +1,505 @@
+// SPDX-License-Identifier: Apache-2.0
+import AppKit
+import SceneKit
+import SwiftUI
+import simd
+
+/// World-space presentation only. The run's trail is already thinned by shape
+/// (`LinuxTrail`, at most `LinuxTrail.limit` points), so it is drawn as it is:
+/// resampling it by index would join points metres apart with straight
+/// diagonals. A longer source (the bench's own history) keeps a full-resolution
+/// recent part and samples the older part at a stable, chunk-aligned boundary.
+/// At most `segmentLimit` segments in `segmentLimit / chunkSize` meshes; the
+/// per-frame work is bounded by that, not by the length of the run.
+enum TrailPresentation {
+  static let chunkSize = 256
+  static let segmentLimit = LinuxTrail.limit
+  static let recentSegments = 2048
+  static let olderSegments = segmentLimit - recentSegments - chunkSize
+
+  static func points(_ source: [CGPoint]) -> [CGPoint] {
+    guard source.count > segmentLimit + 1 else { return source }
+    let boundary = (source.count - 1 - recentSegments) / chunkSize * chunkSize
+    var result = [CGPoint]()
+    result.reserveCapacity(segmentLimit + 1)
+    // Keep the first point and let the full-resolution suffix supply the
+    // boundary and final points. Never walk the entire historical prefix.
+    for i in 0..<olderSegments {
+      result.append(source[i * boundary / olderSegments])
+    }
+    result.append(contentsOf: source[boundary...])
+    return result
+  }
+}
+
+/// Places what moves with the robot, once per rendered frame: the chassis,
+/// the ring round it, the end of the trail, the follow camera and the
+/// scanner's beam. It is SceneKit's render-loop delegate and `apply` runs only
+/// from `renderer(_:updateAtTime:)`, on the render thread, for every frame
+/// SceneKit draws (continuous or on demand): it is the one writer of these
+/// nodes' position, orientation, transform and geometry. `drawFrame` (main
+/// thread) only hands over a `Config` with `configure` and, when idle,
+/// requests a frame. `apply` reads the pose from `PoseSource` (which locks)
+/// and writes inside one transaction, so a frame never has the chassis and its
+/// ring or tail in different places. The sample-rate layers (rays, hits, fan,
+/// stored trail) are written by `drawFrame` alone.
+private final class FrameDriver: NSObject, SCNSceneRendererDelegate, @unchecked Sendable {
+  struct Config {
+    /// The camera as the view computed it, for the pose it was sampled at.
+    var camera = matrix_identity_float4x4
+    var brushSamples: BrushSamples?
+    var follows = false
+    var sample = SIMD2<Double>.zero
+    /// The last stored trail point, to draw the trail on to the robot.
+    var tailStart: SIMD2<Double>?
+    var trailWidth = 0.017
+    var tailMaterial: SCNMaterial?
+    /// The scanner's beam at the head's true angle, with the length the
+    /// last sweep measured in that direction.
+    var showBeam = false
+    var beamMaterial: SCNMaterial?
+    var beamWidth = 0.01
+    var lengths = [Float]()
+    /// Set once `drawFrame` has given the camera and the sample it was made for.
+    var configured = false
+    /// The sweep's height when the snapshot has none, and the lift towards
+    /// the camera that every lidar vertex gets (see LidarDepth).
+    var lensHeight = LidarDepth.assumedHeight
+    var lift = SIMD3<Double>.zero
+  }
+
+  private let chassis, lens, ring, tail, beam: SCNNode
+  private let lock = NSLock()
+  private var config = Config()
+  private var source: PoseSource?
+  private var settling = false
+  private var onSettle: (@Sendable () -> Void)?
+
+  init(chassis: SCNNode, lens: SCNNode, ring: SCNNode, tail: SCNNode, beam: SCNNode) {
+    self.chassis = chassis
+    self.lens = lens
+    self.ring = ring
+    self.tail = tail
+    self.beam = beam
+  }
+
+  /// The next frame that finds nothing moving reports it again.
+  func rearm() {
+    lock.lock()
+    settling = false
+    lock.unlock()
+  }
+
+  func configure(_ new: Config, source: PoseSource?, onSettle: @escaping @Sendable () -> Void) {
+    lock.lock()
+    config = new
+    self.source = source
+    self.onSettle = onSettle
+    settling = false
+    lock.unlock()
+  }
+
+  /// Put everything in its place for `now`; whether anything still moves.
+  /// Called only by `renderer(_:updateAtTime:)` (the render thread), never
+  /// from the main thread, and not under a lock: the main thread's
+  /// `SCNTransaction.commit` waits for the lock the render thread holds
+  /// while it calls the delegate.
+  private func apply(at now: Double) -> Bool {
+    lock.lock()
+    let c = config
+    let source = source
+    lock.unlock()
+    if !c.configured { return source?.moving(at: now, beam: c.showBeam) ?? false }
+    // One presented state feeds every layer of the frame, and the overlays
+    // SwiftUI draws over it (see FrameLayout).
+    let shown = source?.shown(at: now, beam: c.showBeam)
+    source?.record(shown)
+    if let t = shown?.truth { c.brushSamples?.record(t) }
+    let layout = FrameLayout(shown: shown, sample: c.sample, follows: c.follows)
+    let x = layout.ring.x
+    let y = layout.ring.y
+    SCNTransaction.begin()
+    SCNTransaction.disableActions = true
+    chassis.simdPosition = vec(layout.chassis)  // `z` counts from the scene's floor
+    if let shown {
+      let turn = simd_quatf(angle: Float(shown.yaw), axis: Vec(0, 0, 1))
+      let tilt = simd_quatf(angle: Float(shown.pitch), axis: Vec(0, 1, 0))
+        * simd_quatf(angle: Float(shown.roll), axis: Vec(1, 0, 0))
+      chassis.simdOrientation = turn * tilt
+    }
+    ring.simdPosition = vec(x, y, 0)
+    // The camera is written here and nowhere else, from the same presented
+    // state as the chassis, in the same transaction.
+    var m = c.camera
+    m.columns.3.x += Float(layout.cameraShift.x)
+    m.columns.3.y += Float(layout.cameraShift.y)
+    lens.simdTransform = m
+    var mesh = Mesh()
+    if let start = c.tailStart, hypot(x - start.x, y - start.y) < 1 {
+      mesh.stroke(start.x, start.y, x, y, c.trailWidth, 0.018)
+    }
+    tail.geometry = c.tailMaterial.flatMap { mesh.geometry($0) }
+    var beamMesh = Mesh()
+    if c.showBeam, let head = shown?.head, head.bins > 0, !c.lengths.isEmpty {
+      let length = Double(c.lengths[min(c.lengths.count - 1, Int(head.bin.rounded()) % head.bins)])
+      let bearing = shown.map { $0.yaw + head.bearing } ?? 0
+      let (dy, dx) = sin_cos(bearing)
+      if length > 0.15 {
+        beamMesh.stroke(
+          head.x + 0.15 * dx + c.lift.x, head.y + 0.15 * dy + c.lift.y,
+          head.x + length * dx + c.lift.x, head.y + length * dy + c.lift.y,
+          c.beamWidth, (shown?.lensZ ?? c.lensHeight) + c.lift.z)
+      }
+    }
+    beam.geometry = c.beamMaterial.flatMap { beamMesh.geometry($0) }
+    SCNTransaction.commit()
+    return source?.moving(at: now, beam: c.showBeam) ?? false
+  }
+
+  func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+    if apply(at: CACurrentMediaTime()) { return }
+    lock.lock()
+    let post = settling ? nil : onSettle
+    settling = true
+    lock.unlock()
+    post?()
+  }
+}
+
+private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
+
+@MainActor final class MapRenderer: SCNView {
+  private let lens = SCNNode(), chassis: SCNNode
+  private let robotMap = RobotMapLayer()
+  private let skins = SoftSkinLayer()
+  private weak var brushes: BrushLayer?
+  private let layers = (0..<7).map { _ in SCNNode() }
+  private var materials: [SCNMaterial]
+  private var theme: SceneTheme
+  private var sceneFile: SceneFile
+  private var sceneNode = SCNNode()
+  private var dockMarker: SCNNode?
+
+  /// The trail's colour follows what is behind it (`SceneBackdrop`).
+  private static func layerMaterials(_ t: SceneTheme, mesh: Bool) -> [SCNMaterial] {
+    let m = [
+      surface(t.rayOld, t.rayOldAlpha), surface(t.rayNear, t.rayNearAlpha), surface(t.rayNewest),
+      surface(t.hit), surface(SceneBackdrop(theme: t, mesh: mesh).trail), surface(t.fan, t.fanAlpha), surface(t.ring),
+    ]
+    // The ring is drawn over everything. The echo points read the depth
+    // buffer in the oblique view (drawFrame switches that off from above) and
+    // write none; they were drawn over everything before.
+    m[3].writesToDepthBuffer = false
+    m[6].readsFromDepthBuffer = false
+    m[6].writesToDepthBuffer = false
+    return m
+  }
+  private struct TrailChunk {
+    let node = SCNNode()
+    var points = [CGPoint]()
+  }
+  private var trailChunks = [TrailChunk]()
+  private var trailWidth: Double?
+  private let tail = SCNNode(), beam = SCNNode()
+  private let driver: FrameDriver
+  private var source: PoseSource?
+  private var continuous = false
+  private var beamShown = false
+  private var onScreen = true
+  private var watch: Timer?
+
+  init(sceneFile: SceneFile, theme: SceneTheme, geometry: RobotGeometry?) {
+    chassis = sceneRobot(geometry)
+    self.sceneFile = sceneFile
+    self.theme = theme
+    materials = Self.layerMaterials(theme, mesh: sceneFile.meshView != nil)
+    driver = FrameDriver(chassis: chassis, lens: lens, ring: layers[6], tail: tail, beam: beam)
+    super.init(
+      frame: .zero,
+      options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
+    scene = SCNScene()
+    backgroundColor = paint(theme.background)
+    antialiasingMode = .multisampling4X
+    rendersContinuously = false
+    delegate = driver
+    lens.camera = SCNCamera()
+    lens.camera?.usesOrthographicProjection = true
+    lens.camera?.zNear = 0.1
+    lens.camera?.zFar = 90
+    let root = scene!.rootNode
+    root.addChildNode(lens)
+    pointOfView = lens
+    sceneNode = makeSceneNode(sceneFile, theme)
+    root.addChildNode(sceneNode)
+    skins.show(sceneFile.softPreview, in: root)
+    // Add the dock marker if the scene places a dock.
+    if let dock = sceneFile.dock {
+      let marker = dockNode(dock)
+      root.addChildNode(marker)
+      dockMarker = marker
+    }
+    root.addChildNode(chassis)
+    root.addChildNode(robotMap.root)
+    for (i, n) in layers.enumerated() {
+      n.renderingOrder = [3, 4, 5, 7, 1, 2, 6][i]
+      root.addChildNode(n)
+    }
+    // The end of the trail and the live beam are drawn by the frame driver.
+    tail.renderingOrder = layers[4].renderingOrder
+    layers[4].addChildNode(tail)
+    beam.renderingOrder = layers[2].renderingOrder
+    layers[2].addChildNode(beam)
+  }
+  required init?(coder: NSCoder) { fatalError("Use init(sceneFile:theme:geometry:)") }
+
+  /// Another scene was chosen: its scene and dock replace the old ones; the
+  /// trail starts again.
+  func show(_ newSceneFile: SceneFile) {
+    guard newSceneFile.source != sceneFile.source else { return }
+    let meshChanged = (sceneFile.meshView != nil) != (newSceneFile.meshView != nil)
+    sceneFile = newSceneFile
+    // The other kind of scene has other floors behind the trail.
+    if meshChanged { materials = Self.layerMaterials(theme, mesh: sceneFile.meshView != nil) }
+    let root = scene!.rootNode
+    skins.show(sceneFile.softPreview, in: root)
+    sceneNode.removeFromParentNode()
+    sceneNode = makeSceneNode(sceneFile, theme)
+    root.insertChildNode(sceneNode, at: 0)
+    dockMarker?.removeFromParentNode()
+    dockMarker = nil
+    if let dock = sceneFile.dock {
+      let marker = dockNode(dock)
+      root.addChildNode(marker)
+      dockMarker = marker
+    }
+    for chunk in trailChunks { chunk.node.removeFromParentNode() }
+    trailChunks = []
+    trailWidth = nil
+  }
+
+  /// The window changed between light and dark: the scene, the layer
+  /// materials and the trail are rebuilt in the other set of colours.
+  func apply(theme new: SceneTheme, in view: SceneViewport) {
+    guard new.background != theme.background else { return }
+    theme = new
+    backgroundColor = paint(new.background)
+    let root = scene!.rootNode
+    sceneNode.removeFromParentNode()
+    sceneNode = makeSceneNode(sceneFile, new)
+    root.insertChildNode(sceneNode, at: 0)
+    materials = Self.layerMaterials(new, mesh: sceneFile.meshView != nil)
+    for chunk in trailChunks { chunk.node.removeFromParentNode() }
+    trailChunks = []
+    trailWidth = nil
+  }
+
+  private func updateTrail(_ source: [CGPoint], scale: Double) {
+    let points = TrailPresentation.points(source)
+    let size = TrailPresentation.chunkSize
+    let segments = max(0, points.count - 1)
+    let count = (segments + size - 1) / size
+    let width = max(0.017, scale * 2.7)
+    let widthChanged = trailWidth != width
+    trailWidth = width
+
+    // A reset or shorter replacement removes stale geometry immediately.
+    // Every chunk comes solely from the current snapshot, never a cached tail.
+    while trailChunks.count > count {
+      trailChunks.removeLast().node.removeFromParentNode()
+    }
+    while trailChunks.count < count {
+      let chunk = TrailChunk()
+      chunk.node.renderingOrder = layers[4].renderingOrder
+      layers[4].addChildNode(chunk.node)
+      trailChunks.append(chunk)
+    }
+
+    for i in trailChunks.indices {
+      let start = i * size
+      // Adjacent chunks share one endpoint, not a segment. Compare actual
+      // samples so equal-length replacements and producer compaction work too.
+      let samples = points[start...min(start + size, segments)]
+      if !widthChanged && samples.elementsEqual(trailChunks[i].points) { continue }
+      var mesh = Mesh()
+      mesh.vertices.reserveCapacity((samples.count - 1) * 4)
+      mesh.indices.reserveCapacity((samples.count - 1) * 6)
+      for (a, b) in zip(samples, samples.dropFirst()) {
+        mesh.stroke(a.x, a.y, b.x, b.y, width, 0.018)
+      }
+      trailChunks[i].points = Array(samples)
+      trailChunks[i].node.geometry = mesh.geometry(materials[4])
+    }
+  }
+
+  /// Render continuously, redrawing at the display's rate with no help from
+  /// SwiftUI, only while something on screen moves; otherwise on demand.
+  private func setContinuous(_ on: Bool) {
+    guard on != continuous else { return }
+    continuous = on
+    rendersContinuously = on
+    isPlaying = on
+    if !on { needsDisplay = true }
+  }
+
+  /// The render loop found nothing moving: back to drawing on demand, unless
+  /// something started moving in the meantime.
+  private func settle() {
+    guard continuous else { return }
+    if source?.moving(beam: beamShown) == true {
+      driver.rearm()
+      return
+    }
+    setContinuous(false)
+  }
+
+  /// A cheap look, 20 times a second, at whether the run began to move the
+  /// robot (or turn the beam) while the view was idle.
+  private func poll() {
+    if onScreen, skins.refresh(), !continuous { needsDisplay = true }
+    guard onScreen, !continuous, source?.moving(beam: beamShown) == true else { return }
+    setContinuous(true)
+  }
+
+  /// Whether the scene is on screen; one that is not stops rendering.
+  func show(onScreen on: Bool) {
+    onScreen = on
+    if !on {
+      brushes?.suspend()
+      setContinuous(false)
+      watch?.invalidate()
+      watch = nil
+    }
+  }
+
+  private func watching(_ source: PoseSource?) {
+    self.source = source
+    if source == nil && skins.reader == nil {
+      setContinuous(false)
+      watch?.invalidate()
+      watch = nil
+    } else if watch == nil {
+      watch = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] timer in
+        Task { @MainActor in
+          guard let self else { return timer.invalidate() }
+          self.poll()
+        }
+      }
+    }
+  }
+
+  func drawFrame(_ view: SceneViewport) {
+    let cam = view.camera
+    let pose = view.pose
+    let scale = 1 / cam.px
+    skins.reader = sceneFile.softPreview == nil ? nil : view.softReader
+    watching(view.source)
+    let now = CACurrentMediaTime()
+    let shown = view.source?.shown(at: now, beam: view.showRays)
+    let live = view.showRays && shown?.head != nil
+    beamShown = live
+    var lengths = [Float]()
+    if live, let bins = shown?.head?.bins, bins > 0 {
+      lengths = Array(repeating: 0, count: bins)
+      for r in view.history.beams where r.bin >= 0 && r.bin < bins {
+        lengths[r.bin] = Float(hypot(r.x - r.ox, r.y - r.oy))
+      }
+    }
+    // The sweep's height, and the move that lifts what is drawn a little
+    // towards the camera (see LidarDepth).
+    let m = cam.matrix
+    let depth = LidarDepth(
+      height: LidarDepth.height(measured: shown?.lensZ, described: view.geometry?.lidar?.position[2]),
+      toCamera: SIMD3(Double(m.columns.2.x), Double(m.columns.2.y), Double(m.columns.2.z)),
+      overhead: LidarDepth.isOverhead(elevation: cam.elevation))
+    let lift = depth.lift(LidarDepth.lineBias)
+    let right = SIMD3(Double(m.columns.0.x), Double(m.columns.0.y), Double(m.columns.0.z))
+    let up = SIMD3(Double(m.columns.1.x), Double(m.columns.1.y), Double(m.columns.1.z))
+    materials[3].readsFromDepthBuffer = depth.testsPoints
+    var frame = FrameDriver.Config()
+    frame.configured = true
+    frame.brushSamples = view.brushes?.samples
+    frame.lensHeight = depth.height
+    frame.lift = lift
+    frame.camera = cam.matrix
+    frame.follows = cam.follows && view.source != nil
+    frame.sample = SIMD2(pose[0], pose[1])
+    frame.trailWidth = max(0.017, scale * 2.7)
+    frame.tailMaterial = materials[4]
+    if view.showTrail, shown?.live == true, let end = view.history.trail.last {
+      frame.tailStart = SIMD2(Double(end.x), Double(end.y))
+    }
+    frame.showBeam = live
+    frame.beamMaterial = materials[2]
+    frame.beamWidth = 2.2 * scale
+    frame.lengths = lengths
+    driver.configure(frame, source: view.source) { [weak self] in
+      Task { @MainActor in self?.settle() }
+    }
+    SCNTransaction.begin()
+    SCNTransaction.disableActions = true
+    // The camera's place is the frame driver's (it follows the presented
+    // robot); only its scale is set here.
+    lens.camera?.orthographicScale = cam.span / 2
+    robotMap.update(view.robotMap, depth: depth, colour: view.mapColour, dark: view.mapBackdropDark)
+    if brushes !== view.brushes {
+      brushes?.root.removeFromParentNode()
+      brushes = view.brushes
+      if let brushes { scene?.rootNode.addChildNode(brushes.root) }
+    }
+    // Dark paint only over a dark floor: a mesh scene stays light in both appearances.
+    brushes?.display(.init(dark: SceneBackdrop(theme: theme, mesh: sceneFile.meshView != nil).isDark, overhead: depth.overhead),
+                     main: view.showMainBrush, side: view.showSideBrush)
+    var lines = Array(repeating: Mesh(), count: layers.count)
+    let last = view.history.last?.bin
+    let points = view.history.beams
+    let bins = max(1, shown?.head?.bins ?? 360)
+    for (index, r) in points.enumerated() {
+      let age = last.map { ($0 - r.bin + bins) % bins } ?? 90
+      if view.showRays {
+        if age <= 20 || r.bin % 4 == 0 {
+          // The newest sample's ray is white, unless the live beam is.
+          let level = age == 0 && !live ? 2 : age <= 20 ? 1 : 0
+          let dx = r.x - r.ox
+          let dy = r.y - r.oy
+          let d = hypot(dx, dy)
+          if d > 0.15 {
+            lines[level].stroke(
+              r.ox + 0.15 * dx / d + lift.x, r.oy + 0.15 * dy / d + lift.y, r.x + lift.x, r.y + lift.y,
+              (level == 2 ? 2.2 : 1.05) * scale, depth.height + lift.z)
+          }
+        }
+        if index > 0 && points[index - 1].distance > 0 && r.distance > 0 {
+          let prev = points[index - 1]
+          let z = depth.height + lift.z
+          lines[5].quad(
+            vec(r.ox + lift.x, r.oy + lift.y, z), vec(r.x + lift.x, r.y + lift.y, z),
+            vec(prev.x + lift.x, prev.y + lift.y, z), vec(prev.ox + lift.x, prev.oy + lift.y, z))
+        }
+      }
+      if view.showHits && r.distance > 0 {
+        let radius = scale * (age < 16 ? 2.5 : 1.65)
+        let corners = depth.marker(x: r.x, y: r.y, radius: radius, right: right, up: up)
+        lines[3].quad(vec(corners[0]), vec(corners[1]), vec(corners[2]), vec(corners[3]))
+      }
+    }
+    let ring = 0.205 + scale * 2
+    for i in 0..<56 {
+      let phi = Double(i) * Double.pi / 28
+      let end = Double(i + 1) * Double.pi / 28
+      lines[6].stroke(
+        ring * cos(phi), ring * sin(phi), ring * cos(end), ring * sin(end), scale * 1.6, 0.035)
+    }
+    updateTrail(view.showTrail ? view.history.trail : [], scale: scale)
+    // Layer 4 owns persistent trail chunks, independent of LiDAR redraws.
+    for i in layers.indices where i != 4 {
+      layers[i].geometry = lines[i].geometry(materials[i])
+    }
+    SCNTransaction.commit()
+    // The frame driver places the robot, the camera, the tail and the beam in
+    // the render delegate, once per drawn frame. This thread never does: while
+    // rendering continuously the loop supplies the frames; otherwise the
+    // request below makes one, and it uses the configuration handed over above.
+    if onScreen, view.source?.moving(at: now, beam: live) == true { setContinuous(true) }
+    if !continuous { needsDisplay = true }
+  }
+}

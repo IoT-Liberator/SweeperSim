@@ -305,3 +305,22 @@ fn a_loop_back_past_address_zero_faults() {
     b.chip.transfer(0, &mut b.ram);
     assert_eq!(b.get(DMAC0 + 0x100) & 0xf, 0xf);
 }
+
+#[test]
+fn a_uart_asks_for_bursts_only_from_its_trigger_level() {
+    let mut b = Bench::new();
+    // FIFOs on, trigger at half of 64 bytes; interrupts for received data.
+    b.set(UART1 + 8, 0x81);
+    b.set(UART1 + 4, 0x01);
+    let mut receive = mov(CCR, control(16, false, true));
+    receive.extend(mov(SAR, UART1 as u32));
+    receive.extend(mov(DAR, (RAM as usize + TO) as u32));
+    receive.extend([0x20, 3, 0x32, 7 << 3, 0x27, 7 << 3, 0x0b, 0x38, 5, 0x00]);
+    b.go(0, &receive);
+    b.chip.uart_receive(1, &[b'a'; 32]);
+    b.run();
+    // One burst brings the level below the trigger; the rest is left for the
+    // character timeout, on which the driver takes over.
+    assert_eq!(b.chip.uart_waiting(1), 16);
+    assert_eq!(b.get(UART1 + 8) & 0x0f, 0x0c);
+}

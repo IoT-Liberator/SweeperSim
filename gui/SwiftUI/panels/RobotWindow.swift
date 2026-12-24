@@ -37,10 +37,10 @@ struct RobotWindow: View {
         }
       }
       Divider()
-      StatusBar(run: run, scene: ui.plan?.name)
+      StatusBar(run: run, scene: ui.sceneFile?.name)
     }
     .navigationTitle(run.robot.title)
-    .navigationSubtitle(sceneStatus(ui.plan?.name, run.phase))
+    .navigationSubtitle(sceneStatus(ui.sceneFile?.name, run.phase))
     .toolbar(removing: .title)
     .toolbar { RobotToolbar(ui: ui, run: run) }
     .onChange(of: run.hasBoard) {
@@ -68,7 +68,7 @@ struct RobotWindow: View {
       // Below this width the scene would be squeezed out: the inspector goes.
       if width < 560 && ui.inspectorShown { ui.inspectorShown = false }
     }
-    .onAppear { ui.loadPlan() }
+    .onAppear { ui.loadScene() }
     .onChange(of: run.running) { _, started in if started { ui.analyzer.cursor = nil } }
     .onChange(of: wantsTrace, initial: true) { _, wanted in run.viewNeedsTrace = wanted }
   }
@@ -96,7 +96,7 @@ struct RobotToolbar: ToolbarContent {
       } label: {
         VStack(alignment: .leading, spacing: 0) {
           Text(run.robot.title).font(.headline)
-          Text(sceneStatus(ui.plan?.name, run.phase)).font(.caption).foregroundStyle(.secondary)
+          Text(sceneStatus(ui.sceneFile?.name, run.phase)).font(.caption).foregroundStyle(.secondary)
         }
       }
       .buttonStyle(.borderless)

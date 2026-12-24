@@ -1,0 +1,10 @@
+[package]
+name = "sweepersim-parts"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Robot parts that answer in physical values and know no chip; no dependencies"
+
+# The engine and the worker processes that emulate a chip both use them.
+[dependencies]

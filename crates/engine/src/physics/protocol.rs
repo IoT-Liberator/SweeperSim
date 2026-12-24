@@ -6,11 +6,11 @@ use super::*;
 // ── stimuli returned to the MCU thread ──────────────────────────────
 
 /// One input of the MCU taking a new level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Signal {
     /// The single optical channel of the left (0) or right (1) wheel.
     Encoder { wheel: usize, high: bool },
-    /// Left (PD8) or right (PD10) bumper switch.
+    /// Left or right bumper switch.
     Bumper { side: usize, closed: bool },
     /// Hanging suspension and physical scanner-cap compression.
     Drop { side: usize, lifted: bool },
@@ -19,10 +19,10 @@ pub enum Signal {
     Bin { removed: bool },
     /// Floor sensor in ADC rank order LF RF LB RB: whether it sees no floor.
     Floor { sensor: usize, missing: bool },
-    /// The wall-follow receiver's ADC code (12 bit), sampled at the start
-    /// of the step that reports it. Never produced by a model without
+    /// The wall-follow receiver's output as a share of full scale, sampled at
+    /// the start of the step that reports it. Never produced by a model without
     /// `sim:adc_response`.
-    Wall { code: u16 },
+    Wall { level: f64 },
     /// Contact pair and IR visibility at the beginning of a physics span.
     Dock { seated: bool, masks: [u8; 3] },
     /// Visibility at a transmitted falling edge inside the span.
@@ -30,7 +30,7 @@ pub enum Signal {
 }
 
 /// A signal change at its own board tick.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Event {
     pub tick: u64,
     pub signal: Signal,
@@ -121,7 +121,7 @@ pub struct Snapshot {
     /// Shell displacement seen by the left and right switch, mm.
     pub compression: [f64; 2],
     /// Floor sensors that see their light return: floor below and the
-    /// emitters on (PD15 at the latest step).
+    /// emitters on (as at the latest step).
     #[allow(dead_code)]
     pub returns: [bool; 4],
     /// Wheels hanging past their drop switch trigger.
@@ -144,8 +144,8 @@ pub enum Request {
     /// Enable recording from the first boundary, independent of UI readers.
     Record,
     /// Integrate the span `[now, now + SPAN)` with the duties read at `now`
-    /// and return its input changes. `illuminated` is PD15, the floor
-    /// sensors' emitters, at `now`.
+    /// and return its input changes. `illuminated` says whether the floor
+    /// sensors' emitters are on at `now`.
     Step {
         /// None is the mechanical input of a legacy trace or native rig.
         supply_v: Option<f64>,
@@ -293,7 +293,7 @@ pub struct BoardStep {
     /// Wheels hanging past their drop switch.
     pub wheel_drop: [bool; 2],
     /// The wall receiver's ADC code.
-    pub wall: Option<u16>,
+    pub wall: Option<f64>,
 }
 
 /// Internal hand-off for the emulated board only. The optional mechanical

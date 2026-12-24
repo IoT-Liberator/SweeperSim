@@ -2,11 +2,11 @@
 //! The simulated wire between the two libraries of a session: what one of them
 //! sends at once travels as one burst, with
 //! serial transmission time, latency, seeded jitter and injected faults, all
-//! in 72 MHz board ticks. Nothing here reads a clock or draws an unseeded
+//! in simulator ticks. Nothing here reads a clock or draws an unseeded
 //! value.
 use std::collections::VecDeque;
+use crate::tick;
 
-const HZ: u64 = 72_000_000;
 /// Start, 8 data and stop bit, the 8N1 serial character.
 const BITS_PER_BYTE: u64 = 10;
 /// A delay or reorder fault without `delay_ms` holds a burst this long.
@@ -142,7 +142,7 @@ fn chance(draw: u64, probability: f64) -> bool {
 
 /// The time `bytes` take on the wire.
 fn wire_ticks(bytes: usize, baud: u64) -> u64 {
-    (bytes.max(1) as u64 * BITS_PER_BYTE * HZ).div_ceil(baud)
+    (bytes.max(1) as u64 * BITS_PER_BYTE * tick::PER_SECOND).div_ceil(baud)
 }
 
 impl Lane {
@@ -180,9 +180,8 @@ impl Lane {
     }
 }
 
-/// Nanoseconds of a 72 MHz board tick.
 pub(crate) fn ns(tick: u64) -> u64 {
-    (u128::from(tick) * 125 / 9) as u64
+    tick::ns(tick)
 }
 
 impl Link {
@@ -204,7 +203,7 @@ impl Link {
     /// Probability and hold time of a fault for a frame sent at `tick`.
     fn fault(&self, direction: usize, kind: LinkFaultKind, tick: u64) -> (f64, f64) {
         let mut found = self.live[direction][kind as usize].unwrap_or((0.0, 0.0));
-        let ms = tick / (HZ / 1000);
+        let ms = tick / (tick::PER_SECOND / 1000);
         for rule in &self.config.faults {
             if rule.kind == kind
                 && rule.direction.is_none_or(|d| d == direction)
@@ -228,7 +227,7 @@ impl Link {
         let lane = &mut self.lanes[direction];
         let mut bytes = Vec::new();
         while let Some(q) = lane.queue.front_mut() {
-            let here = (u128::from(tick.saturating_sub(q.start)) * u128::from(baud) / u128::from(BITS_PER_BYTE * HZ)) as usize;
+            let here = (u128::from(tick.saturating_sub(q.start)) * u128::from(baud) / u128::from(BITS_PER_BYTE * tick::PER_SECOND)) as usize;
             let here = if q.arrival <= tick { q.data.len() } else { here.min(q.data.len() - 1) };
             bytes.extend_from_slice(&q.data[q.taken..here.max(q.taken)]);
             q.lost |= lost && here > q.taken;
@@ -258,8 +257,8 @@ impl Link {
         }
         use LinkFaultKind::*;
         let faults = LinkFaultKind::ALL.map(|kind| self.fault(direction, kind, tick));
-        let latency = self.config.latency_us * (HZ / 1_000_000);
-        let jitter = self.config.jitter_us * (HZ / 1_000_000);
+        let latency = self.config.latency_us * (tick::PER_SECOND / 1_000_000);
+        let jitter = self.config.jitter_us * (tick::PER_SECOND / 1_000_000);
         let wire = wire_ticks(payload.len(), u64::from(self.config.baud));
         let lane = &mut self.lanes[direction];
         lane.bursts = lane.bursts.wrapping_add(1);
@@ -269,7 +268,7 @@ impl Link {
         // does not change what happens to the others.
         let draws: [u64; 8] = std::array::from_fn(|_| splitmix(&mut lane.random));
         let fires = |kind: LinkFaultKind| chance(draws[1 + kind as usize], faults[kind as usize].0);
-        let hold = |kind: LinkFaultKind| (faults[kind as usize].1 * (HZ / 1000) as f64).round() as u64;
+        let hold = |kind: LinkFaultKind| (faults[kind as usize].1 * (tick::PER_SECOND / 1000) as f64).round() as u64;
         let mut data = payload.to_vec();
         let (mut outcome, mut arrival) = ("queued", None);
         let (mut corrupted, mut duplicated, mut reordered, mut delayed) = (false, false, false, false);
@@ -353,7 +352,7 @@ impl Link {
 mod port_tests {
     use super::*;
 
-    const STEP: u64 = HZ / 1000;
+    const STEP: u64 = tick::PER_SECOND / 1000;
 
     fn link(baud: u32, faults: Vec<LinkFaultRule>) -> Link {
         Link::new(LinkConfig { baud, faults, ..LinkConfig::default() })
@@ -466,9 +465,9 @@ mod serial_tests {
                     if step == 0 {
                         link.send_bytes(0, 0, &[1; 300]);
                     } else if step == second {
-                        link.send_bytes(0, step * (HZ / 1000), &[2; 20]);
+                        link.send_bytes(0, step * (tick::PER_SECOND / 1000), &[2; 20]);
                     }
-                    let bytes = link.receive_bytes(0, step * (HZ / 1000));
+                    let bytes = link.receive_bytes(0, step * (tick::PER_SECOND / 1000));
                     assert!(bytes.len() <= 12, "{kind:?}, second at {second}: {} bytes at {step}", bytes.len());
                     got.extend(bytes);
                 }
@@ -487,7 +486,7 @@ mod serial_tests {
         let mut link = Link::new(LinkConfig::default());
         link.send_bytes(0, 0, &[1; 30]);
         for step in 1..5 {
-            link.miss_bytes(0, step * (HZ / 1000));
+            link.miss_bytes(0, step * (tick::PER_SECOND / 1000));
         }
         let stats: std::collections::BTreeMap<_, _> = link.stats().collect();
         assert_eq!((stats["link.ap_to_mcu.delivered"], stats["link.ap_to_mcu.missed"]), (0, 1));

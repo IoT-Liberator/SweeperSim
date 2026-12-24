@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Building the window: the markup, the drawing surfaces and the session it opens with.
+
+use crate::input::{connect_buttons, connect_keys, connect_pointer};
+use crate::scene_canvas;
+use crate::SCREEN;
+use crate::{access, fail, get, Screen};
+use naui_windows::Canvas;
+use naui_windows::Ui;
+use naui_windows::Window;
+use naui_winui3::Microsoft::UI::Dispatching::DispatcherQueue;
+use naui_winui3::Microsoft::UI::Dispatching::DispatcherQueueTimer;
+use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
+use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
+use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
+use std::time::Instant;
+use sweepersim_gui_shared::self_test::{Script, Test};
+use sweepersim_gui_shared::strings as s;
+use sweepersim_gui_shared::Session;
+use sweepersim_gui_shared::Settings;
+use windows::Foundation::TimeSpan;
+use windows::Foundation::TypedEventHandler;
+use windows_core::IInspectable;
+use windows_core::Interface;
+use windows_core::Result;
+use windows_core::HSTRING;
+/// The window's markup with the robots of the registry in the preview's list.
+fn shell_markup() -> String {
+    let items: String = sweepersim_gui_shared::robot_model::ROBOTS
+        .iter()
+        .map(|r| {
+            let title = r
+                .title
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('"', "&quot;");
+            format!("<ComboBoxItem Content=\"{title}\"/>")
+        })
+        .collect();
+    filled(s::xaml(include_str!("shell.xaml"))).replace(
+        "<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->",
+        &items,
+    )
+}
+
+/// The markup with the shared lists in the pickers that offer them, and the
+/// shared shortcuts where it names them.
+pub(crate) fn filled(markup: String) -> String {
+    use sweepersim_gui_shared::{choices, shortcuts};
+    let items = |labels: Vec<String>| -> String {
+        let item = |label| format!("<ComboBoxItem Content=\"{label}\"/>");
+        labels.iter().map(item).collect()
+    };
+    let mut markup = markup
+        .replace("<!-- SPEEDS -->", &items(choices::speed_labels()))
+        .replace("<!-- SPANS -->", &items(choices::span_labels()))
+        .replace("<!-- STEPS -->", &items(choices::step_labels()));
+    for (name, accelerator) in [
+        ("OPEN", shortcuts::OPEN_SCENE),
+        ("STOP", shortcuts::STOP),
+        ("RESTART", shortcuts::RESTART),
+        ("STEP", shortcuts::STEP),
+        ("SIMULATION", shortcuts::SIMULATION),
+        ("MCU_FOCUS", shortcuts::MCU_FOCUS),
+        ("MECHANICS", shortcuts::MECHANICS),
+        ("KEY_A", shortcuts::PANEL_KEY_A),
+        ("KEY_B", shortcuts::PANEL_KEY_B),
+        ("KEY_C", shortcuts::PANEL_KEY_C),
+        ("INSPECTOR", shortcuts::INSPECTOR),
+        ("ANALYZER", shortcuts::ANALYZER_WINDOW),
+    ] {
+        // XAML calls Alt the menu key.
+        let held: Vec<&str> = shortcuts::modifiers(accelerator)
+            .map(|m| if m == "Alt" { "Menu" } else { m })
+            .collect();
+        let held = if held.is_empty() {
+            "None".to_owned()
+        } else {
+            held.join(",")
+        };
+        markup = markup
+            .replace(&format!("%{name}%"), &shortcuts::label(accelerator))
+            .replace(&format!("%{name}.key%"), &shortcuts::key(accelerator))
+            .replace(&format!("%{name}.modifiers%"), &held);
+    }
+    markup
+}
+
+fn tick() -> Result<()> {
+    let mut finish = false;
+    let mut next = None;
+    access(|s| {
+        finish = s.update()?;
+        if !finish {
+            next = Some((
+                s.canvas.clone(),
+                s.signals.clone(),
+                s.detail.clone(),
+                s.view != 2,
+                s.detached_plot(),
+                s.comparing()?.then(|| s.compare.clone()),
+            ));
+        }
+        Ok(())
+    })?;
+    if let Some((c, sig, detail, active, floating, compare)) = next {
+        for map in compare.iter().flatten() {
+            map.redraw();
+        }
+        c.redraw();
+        if active {
+            sig.redraw();
+            detail.redraw();
+        }
+        if let Some(plot) = floating {
+            plot.redraw();
+        }
+    }
+    if finish {
+        if let Some(mut s) = SCREEN.with(|slot| slot.take()) {
+            s.close_panels();
+            s.timer.Stop()?;
+            s.win.close();
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()> {
+    let root: Grid = XamlReader::Load(&HSTRING::from(shell_markup()))?.cast()?;
+    use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, Media::MicaBackdrop};
+    if let Ok(backdrop) = MicaBackdrop::new() {
+        let _ = win.native_window().SetSystemBackdrop(&backdrop);
+    }
+    let preview = test.is_none() && std::env::args().any(|a| a == "--preview");
+    if preview {
+        root.SetRequestedTheme(if std::env::args().any(|a| a == "--dark") {
+            ElementTheme::Dark
+        } else {
+            ElementTheme::Light
+        })?;
+    }
+    let (detail, signals) = canvases(ui, &root, &canvas)?;
+    let compare = compare_maps(ui, &root)?;
+    about(&root)?;
+    connect_keys(&root)?;
+    win.native_window().SetContent(&root)?;
+    set_icon(&win)?;
+    let timer = DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
+    timer.SetInterval(TimeSpan { Duration: 500000 })?;
+    timer.SetIsRepeating(true)?;
+    timer.Tick(&TypedEventHandler::<DispatcherQueueTimer, IInspectable>::new(|_, _| tick()))?;
+    connect_buttons(&root)?;
+    connect_pointer(&canvas);
+    win.on_close_request(|| {
+        let _ = access(|s| {
+            s.closing = true;
+            s.sim.stop();
+            Ok(())
+        });
+        naui_core::CloseResponse::KeepOpen
+    });
+    let cfg = session_settings(test)?;
+    let mut screen = Screen {
+        ui: ui.clone(),
+        inspector: None,
+        analyzer: None,
+        win: win.clone(),
+        root,
+        canvas,
+        sim: Session::start(cfg).map_err(fail)?,
+        view: 0,
+        timer: timer.clone(),
+        test: test.map(|_| 0),
+        begin: Instant::now(),
+        closing: false,
+        pending: None,
+        signals,
+        detail,
+        scale: (0., 0.02),
+        bus: 2,
+        lanes: Vec::new(),
+        setup: Default::default(),
+        setup_options: Default::default(),
+        setup_house: Default::default(),
+        chart: false,
+        history: u64::MAX,
+        scene_view: Default::default(),
+        scene_canvas: Default::default(),
+        refresh: Instant::now(),
+        frames: 0,
+        stage: Default::default(),
+        drag: None,
+        shown: 0,
+        script: match test {
+            Some("bench") => Some(Script::new(Test::Bench)),
+            Some("echo") => Some(Script::new(Test::Echo)),
+            Some("board") => Some(Script::new(Test::Board)),
+            _ => None,
+        },
+        preview: Default::default(),
+        last: Instant::now(),
+        problem: String::new(),
+        console_end: [0.; 2],
+        compare,
+    };
+    screen.scene_canvas.load(&screen.sim);
+    screen.select_view()?;
+    if preview {
+        screen.sim.key('A');
+        if std::env::args().any(|a| a == "--settings") {
+            screen.click("Settings")?;
+        }
+        if std::env::args().any(|a| a == "--focus") {
+            screen.click("Focus")?;
+        }
+    }
+    if test == Some("board") {
+        screen.scene_view.iso = true;
+    }
+    if screen.sim.config.bench() {
+        screen.click("Focus")?;
+    }
+    SCREEN.with(|slot| slot.replace(Some(screen)));
+    win.show();
+    timer.Start()
+}
+
+/// The drawing surfaces in their places: the sidebar's detail, the scene and
+/// the signals. Returns the detail's and the signals' canvas.
+fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
+    let detail = ui.canvas().map_err(fail)?;
+    get::<Grid>(root, "Twin")?
+        .Children()?
+        .Append(&detail.native_grid())?;
+    detail.on_draw(|p| {
+        let _ = access(|s| {
+            let (w, h) = (p.width(), p.height());
+            if s.view == 0 {
+                sweepersim_gui_shared::diagrams::twin(
+                    &mut scene_canvas::Fluent(p, s.dark()),
+                    &s.sim,
+                    w,
+                    h,
+                )
+            } else if s.view == 1 {
+                sweepersim_gui_shared::diagrams::scene(
+                    &mut scene_canvas::Fluent(p, s.dark()),
+                    &s.sim,
+                    Default::default(),
+                    w,
+                    h,
+                    false,
+                )
+            }
+            Ok(())
+        });
+    });
+    get::<Grid>(root, "Surface")?
+        .Children()?
+        .Append(&canvas.native_grid())?;
+    let signals = ui.canvas().map_err(fail)?;
+    get::<Grid>(root, "Signals")?
+        .Children()?
+        .Append(&signals.native_grid())?;
+    signals.on_draw(|p| {
+        let _ = access(|s| {
+            s.scope(p);
+            Ok(())
+        });
+    });
+    Ok((detail, signals))
+}
+
+/// The three maps of the comparison page.
+fn compare_maps(ui: &Ui, root: &Grid) -> Result<[Canvas; 3]> {
+    let compare = [ui.canvas(), ui.canvas(), ui.canvas()];
+    let compare = compare.map(|c| c.map_err(fail));
+    let [a, b, c] = compare;
+    let compare = [a?, b?, c?];
+    for (pane, map) in compare.iter().enumerate() {
+        get::<Grid>(root, &format!("Compare{pane}"))?
+            .Children()?
+            .Append(&map.native_grid())?;
+        map.on_draw(move |p| {
+            let _ = access(|s| {
+                let (w, h) = (p.width(), p.height());
+                let dark = s.dark();
+                sweepersim_gui_shared::diagrams::compare(
+                    &mut scene_canvas::Fluent(p, dark),
+                    &s.sim,
+                    pane,
+                    w,
+                    h,
+                );
+                Ok(())
+            });
+        });
+    }
+    Ok(compare)
+}
+
+/// The session the window opens with.
+fn session_settings(test: Option<&str>) -> Result<Settings> {
+    Ok(match test {
+        Some("board") => {
+            let location = std::env::var_os("SWEEPERSIM_BOARD_TEST_PROFILE")
+                .ok_or_else(|| fail(&s::error_choose_preset()))?;
+            let mut cfg = Settings::load(std::path::Path::new(&location)).map_err(fail)?;
+            cfg.record = std::env::var_os("SWEEPERSIM_BOARD_TEST_OUTPUT")
+                .ok_or_else(|| fail(&s::error_new_recording()))?
+                .into();
+            cfg.power = true;
+            cfg
+        }
+        Some(mode) => sweepersim_gui_shared::settings::fixture(mode).map_err(fail)?,
+        // `--profile FILE` starts with saved board paths.
+        None => match std::env::args_os().skip_while(|a| a != "--profile").nth(1) {
+            Some(file) => Settings::load(std::path::Path::new(&file)).map_err(fail)?,
+            None => Settings::default_scene(),
+        },
+    })
+}
+
+/// Device pixels per layout unit, for images rendered off screen.
+pub(crate) fn density(root: &Grid) -> f64 {
+    use naui_winui3::Microsoft::UI::Xaml::UIElement;
+    root.cast::<UIElement>()
+        .and_then(|v| v.XamlRoot())
+        .and_then(|v| v.RasterizationScale())
+        .map_or(1., |v| v.clamp(1., 4.))
+}
+
+/// The icon and the version in Settings → About.
+fn about(root: &Grid) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::{Controls::Image, Media::Imaging::BitmapImage};
+    get::<TextBlock>(root, "AboutName")?.SetText(&HSTRING::from(format!(
+        "SweeperSim {}",
+        option_env!("SWEEPERSIM_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+    )))?;
+    let file = std::env::temp_dir().join("sweepersim-about.png");
+    let icon =
+        include_bytes!("../../GTK4/icons/hicolor/128x128/apps/org.iotliberator.SweeperSim.png");
+    if std::fs::write(&file, icon).is_ok() {
+        let uri = windows::Foundation::Uri::CreateUri(&HSTRING::from(file.as_os_str()))?;
+        let image = BitmapImage::new()?;
+        image.SetUriSource(&uri)?;
+        get::<Image>(root, "AboutIcon")?.SetSource(&image)?;
+    }
+    Ok(())
+}
+
+/// The program's own icon (resource 1, see build.rs) for a window's title bar
+/// and task bar button; an unpackaged WinUI window has none by itself.
+pub(crate) fn set_icon(win: &Window) -> Result<()> {
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        System::LibraryLoader::GetModuleHandleW,
+        UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
+        UI::WindowsAndMessaging::{
+            LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXICON,
+            SM_CXSMICON, WM_SETICON,
+        },
+    };
+    unsafe {
+        let window = win
+            .native_window()
+            .cast::<naui_winui3::IWindowNative>()?
+            .WindowHandle()?;
+        let module = GetModuleHandleW(None)?;
+        for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+            let size = GetSystemMetricsForDpi(metric, GetDpiForWindow(window));
+            let icon = LoadImageW(
+                Some(module.into()),
+                windows_core::PCWSTR(1 as *const u16),
+                IMAGE_ICON,
+                size,
+                size,
+                LR_DEFAULTCOLOR,
+            )?;
+            SendMessageW(
+                window,
+                WM_SETICON,
+                Some(WPARAM(kind as usize)),
+                Some(LPARAM(icon.0 as isize)),
+            );
+        }
+    }
+    Ok(())
+}

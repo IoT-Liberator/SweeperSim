@@ -90,6 +90,12 @@ pub(super) fn wall_code(response: &robot::WallResponse, distance: Option<f64>) -
     (a + (b - a) * along).round().clamp(0.0, 4095.0) as u16
 }
 
+/// The receiver's output as a share of full scale, in the 4096 steps the
+/// description's curve is given in.
+pub(super) fn wall_level(response: &robot::WallResponse, distance: Option<f64>) -> f64 {
+    f64::from(wall_code(response, distance)) / 4096.
+}
+
 /// Where the robot's sensors sit, from its model. Positions are relative
 /// to the axle midpoint on the floor, in the body frame.
 pub(super) struct Fit {
@@ -103,7 +109,7 @@ pub(super) struct Fit {
     pub(super) pitch: [f64; 2],
     pub(super) imu: [f64; 3],
     pub(super) scanner: [f64; 3],
-    /// Up to four floor sensors in ADC rank order: position, viewing
+    /// The floor sensors in the description's order: position, viewing
     /// direction, range and the range beyond which there is no floor.
     pub(super) floor: Vec<([f64; 3], [f64; 3], f64, f64)>,
     pub(super) bumper_trigger: f64,
@@ -184,7 +190,6 @@ impl Fit {
             .sensors
             .iter()
             .filter(|s| s.name.starts_with("cliff_"))
-            .take(4)
             .map(|s| {
                 let (position, look) = place(s);
                 let range = s.lidar.map_or(0.1, |l| l.range[1]);
@@ -248,6 +253,9 @@ impl Path {
     }
 }
 
+/// Floor sensors a robot may have; the bits of their levels.
+pub(super) const FLOOR_MAX: usize = crate::pins::CLIFF_MAX;
+
 /// What the sensors measure at one instant, before thresholds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Reading {
@@ -261,7 +269,7 @@ pub(super) struct Reading {
     pub(super) bumper: f64,
     pub(super) side: Option<f64>,
     /// Floor sensor ranges, m; the full range when nothing is in view.
-    pub(super) floor: [f64; 4],
+    pub(super) floor: [f64; FLOOR_MAX],
     /// Wall-follow ray length, m; none when it meets no wall within range.
     pub(super) wall: Option<f64>,
 }

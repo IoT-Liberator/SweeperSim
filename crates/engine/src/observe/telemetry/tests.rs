@@ -94,7 +94,8 @@ fn board_pairs_actual_ticks_with_power_only_when_requested() {
 fn signed_windings_shunts_and_reset_order_are_preserved() {
     let mut mcu = s50_stm32::Mcu::default();
     mcu.init();
-    let mut feedback = crate::sensors::motor_readback::Feedback::new(&mcu, 0);
+    let pinout = crate::s50_wiring::pinout::Pinout::resolve(crate::robot::s50()).unwrap();
+    let mut feedback = crate::s50_wiring::motors::connect(&mcu, &pinout, 0, crate::robot::s50().clone());
     mcu.periph_write(0x4002_1018, 4, 1 << 6);
     mcu.periph_write(0x4001_180c, 4, 4);
     mcu.periph_write(0x4002_101c, 4, 1 << 3);
@@ -103,7 +104,8 @@ fn signed_windings_shunts_and_reset_order_are_preserved() {
     mcu.periph_write(0x4000_0c38, 4, 50);
     mcu.periph_write(0x4000_0c00, 4, 1);
     let duty = [-0.5, 0.25];
-    feedback.sample(&mcu, duty, Some([-0.8, 0.3]));
+    let load = crate::sensors::motors::Load { winding_a: Some([-0.8, 0.3]), ..Default::default() };
+    crate::s50_wiring::motors::sample(&mcu, &pinout, &mut feedback, duty, load);
     let (tx, rx) = mpsc::sync_channel(1);
     let mut r = Recorder::new(tx, true);
     r.reset(3);
@@ -116,7 +118,7 @@ fn signed_windings_shunts_and_reset_order_are_preserved() {
     let (flags, v) = power_row(&data[32..]);
     assert_eq!(flags, FEEDBACK | CURRENTS | WINDING);
     assert_eq!(&v[..7], &[-0.5, 0.25, 0.5, 0., 0., -0.8, 0.3]);
-    assert_eq!(v[7], (f64::from(feedback.shunts[2]) * 2.64 / 4096.) as f32);
+    assert_eq!(v[7], (f64::from(crate::s50_wiring::code(feedback.sense[2])) * 2.64 / 4096.) as f32);
     assert_eq!(v[10], feedback.fan_hz as f32);
     assert!(v[10] > 0. && v[10] < 900.);
     // The shunt sees winding magnitude, while the rail sees PWM draw.
@@ -132,11 +134,11 @@ fn dock_contact_pilot_rated_and_gated_input_are_distinct() {
         [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
     b.advance_motion(true);
     let board = b.power.as_mut().unwrap();
-    let feedback = crate::sensors::motor_readback::Feedback::default();
+    let feedback = crate::sensors::motors::Feedback::default();
     let (tx, _rx) = mpsc::sync_channel(1);
     let mut r = Recorder::new(tx, true);
     let mut at = |ms| {
-        let tick = ms * crate::MS;
+        let tick = ms * crate::tick::PER_MS;
         board.sample(&b.mcu, tick, 0.);
         let pos = r.bytes.len();
         r.power(tick, [0.; 2], &feedback, Some(board), &b.mcu);

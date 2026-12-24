@@ -12,7 +12,7 @@ use std::io::{self, Write};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
 
-const HZ: u32 = 72_000_000;
+const HZ: u32 = crate::tick::PER_SECOND as u32;
 const BLOCK: usize = 32 * 1024;
 const SAMPLE: u16 = 232 + 144 + 184;
 const DIGITAL: u32 = 0x0fff_ffff;
@@ -184,8 +184,8 @@ impl Recorder {
         &mut self,
         ticks: u64,
         duty: [f64; 2],
-        motors: &crate::sensors::motor_readback::Feedback,
-        board: Option<&crate::dock::Board>,
+        motors: &crate::sensors::motors::Feedback,
+        board: Option<&crate::s50_wiring::power::PowerSection>,
         mcu: &s50_stm32::Mcu,
     ) {
         if !self.power_enabled || self.failure.is_some() {
@@ -202,7 +202,7 @@ impl Recorder {
             if let Some(scales) = model.current_ma {
                 flags |= CURRENTS;
                 for i in 0..5 {
-                    values[5 + i] = f64::from(motors.shunts[i]) * scales[i] / 4096. / 1000.;
+                    values[5 + i] = f64::from(crate::s50_wiring::code(motors.sense[i])) * scales[i] / 4096. / 1000.;
                 }
                 if let Some(amps) = motors.winding_a {
                     flags |= WINDING;
@@ -212,14 +212,12 @@ impl Recorder {
             }
         }
         if let Some(board) = board {
-            let b = &board.battery;
-            let [port, pin] = b.cfg.contact;
-            let [g, p] = b.cfg.gate;
+            let b = &board.charging.battery;
             flags |= PACK
-                | u32::from(board.seated) * SEATED
-                | u32::from(mcu.gpio_read_input(port, pin)) * RATED
-                | u32::from(mcu.gpio_read_output(g, p)) * GATE
-                | u32::from(board.pilot_active) * PILOT
+                | u32::from(board.charging.seated) * SEATED
+                | u32::from(board.contact(mcu)) * RATED
+                | u32::from(board.supply_on(mcu)) * GATE
+                | u32::from(board.charging.pilot_active) * PILOT
                 | u32::from(b.detector_v.is_some()) * DETECTOR
                 | u32::from(b.cut) * CUT;
             values[12..].copy_from_slice(&[

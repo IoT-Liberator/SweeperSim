@@ -15,6 +15,9 @@ targets:
       # Written from gui/strings by tools/build-macos.sh.
       - path: .work/strings/Strings.swift
         group: Generated
+      # Written from gui/shared/data by tools/swift-data.sh.
+      - path: .work/strings/SharedData.swift
+        group: Generated
     settings:
       base:
         PRODUCT_NAME: SweeperSim

@@ -37,6 +37,7 @@ use crate::{
     observe::latest_io,
     scene::grid_boxes,
     observe::true_pose,
+    tick,
 };
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
@@ -51,9 +52,9 @@ pub use protocol::*;
 use readings::*;
 pub use worker::*;
 
-/// Board ticks per physics step: 2.5 ms of the 72 MHz clock.
-pub const SPAN: u64 = super::MS * 5 / 2;
-const _: () = assert!(SPAN as f64 == dynamics::DT * 72e6);
+/// Ticks per physics step: 2.5 ms.
+pub const SPAN: u64 = tick::PER_MS * 5 / 2;
+const _: () = assert!(SPAN as f64 == dynamics::DT * tick::PER_SECOND as f64);
 /// Steps of zero duty (one second) the robot gets to settle on the floor
 /// before time starts: it was standing there before the board powered up.
 const SETTLE: usize = 400;
