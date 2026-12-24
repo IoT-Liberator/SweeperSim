@@ -12,7 +12,10 @@ mod files;
 mod rows;
 
 use rows::{rows, Run};
-use std::{collections::BTreeSet, env, fs, path::Path, path::PathBuf, process::Command, process::ExitCode, time::Instant};
+use std::{
+    collections::BTreeSet, env, fs, path::Path, path::PathBuf, process::Command, process::ExitCode,
+    time::Instant,
+};
 
 /// Run `run` with the programs of `build`, leaving its files in `dir`.
 fn record(run: &Run, build: &Path, dir: &Path) -> Result<f64, String> {
@@ -68,10 +71,16 @@ fn declared(trailers: &str) -> BTreeSet<char> {
 
 /// Whether a difference of `run` was declared.
 fn accepted(run: &str, declared: &BTreeSet<char>) -> bool {
-    run.chars().next().is_some_and(|row| declared.contains(&row))
+    run.chars()
+        .next()
+        .is_some_and(|row| declared.contains(&row))
 }
 
-fn compare_builds(before: &Path, after: &Path, declared: &BTreeSet<char>) -> Result<ExitCode, String> {
+fn compare_builds(
+    before: &Path,
+    after: &Path,
+    declared: &BTreeSet<char>,
+) -> Result<ExitCode, String> {
     let absolute =
         |dir: &Path| fs::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()));
     let (before, after) = (absolute(before)?, absolute(after)?);
