@@ -95,7 +95,7 @@ pub(crate) fn emulated(robot: &Robot) -> bool {
 
 /// Whether the engine has the wiring of this robot's board.
 pub(crate) fn board_wired(robot: &Robot) -> bool {
-    robot.board.as_deref() == Some("s50_mainboard")
+    crate::robot_classes::class_of(robot.board.as_deref()).emulated
         && robot.slot(Role::Navigation).is_some()
         && robot.slot(Role::Motion).is_some()
 }

@@ -2,8 +2,9 @@
 //! The lines of text the desktop apps and the board's command line read: one
 //! for each [`Report`].
 
-use super::{python_bool, robot_map_period, Command, Inspected, Query, Report, Scanner, MCU_BOOT};
+use super::{python_bool, robot_map_period, Command, Report, Scanner, MCU_BOOT};
 use crate::{
+    processor::{Inspect, Inspected},
     session::{FaultSpec, FaultTarget, FaultValue, VirtualDuration},
     tick,
 };
@@ -76,11 +77,11 @@ fn fault(words: &[&str]) -> Option<Command> {
     Some(Command::Fault { id: id.parse().ok()?, at_ns: optional(at)?, spec })
 }
 
-fn inspection(words: &[&str]) -> Result<Query, String> {
+fn inspection(words: &[&str]) -> Result<Inspect, String> {
     match words {
-        ["regs"] => Ok(Query::Registers),
+        ["regs"] => Ok(Inspect::Registers),
         ["mem", from, bytes] => match (from.parse(), bytes.parse()) {
-            (Ok(from), Ok(bytes)) => Ok(Query::Memory { from, bytes }),
+            (Ok(from), Ok(bytes)) => Ok(Inspect::Memory { from, bytes }),
             _ => Err("expected mem ADDRESS BYTES".into()),
         },
         _ => Err("expected regs or mem ADDRESS BYTES".into()),

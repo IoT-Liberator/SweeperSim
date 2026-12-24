@@ -5,7 +5,9 @@
 //! its own tick, which can lie before events already published.
 
 use crate::{
-    allwinner_r16::{apps_line, moment, Inspected, Maps, Report, Scanner, AP_CLOCK},
+    allwinner_r16::{apps_line, moment, Maps, Report, Scanner, AP_CLOCK},
+    processor::Inspected,
+    robot_classes::Happening,
     session::{
         ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth, LocalTicks, Pose,
         RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,
@@ -13,15 +15,6 @@ use crate::{
     tick,
 };
 use std::path::PathBuf;
-
-/// A typed event of a report.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Typed {
-    pub time: VirtualTime,
-    pub timing: StampTiming,
-    pub local: Option<LocalTicks>,
-    pub event: Event,
-}
 
 /// Replies to the adapter's own commands.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,7 +35,7 @@ pub(crate) enum Ack {
 
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Outcome {
-    pub events: Vec<Typed>,
+    pub events: Vec<Happening>,
     pub ack: Option<Ack>,
     /// Counters that change while the run goes on, paced by the wall clock.
     pub progress: Option<Vec<(String, u64)>>,
@@ -102,24 +95,24 @@ impl Reader {
         Some(LocalTicks { domain: Domain::Slot(SlotId(self.slots[1].clone())), ticks, ticks_per_second: tick::PER_SECOND })
     }
 
-    fn event(&self, event: Event) -> Typed {
-        Typed { time: self.now(), timing: StampTiming::Exact, local: None, event }
+    fn event(&self, event: Event) -> Happening {
+        Happening { time: self.now(), timing: StampTiming::Exact, local: None, event }
     }
 
-    fn log(&self, report: &Report) -> Typed {
+    fn log(&self, report: &Report) -> Happening {
         self.event(Event::Log(apps_line(report)))
     }
 
     /// `typed`, at the board's moment `at` (simulator ticks). Where that is
     /// unknown, it happened at some time and no later: not before the start.
-    fn dated(typed: Typed, at: Option<u64>) -> Typed {
+    fn dated(typed: Happening, at: Option<u64>) -> Happening {
         match at {
-            Some(at) => Typed { time: VirtualTime(tick::ns(at)), ..typed },
-            None => Typed { time: VirtualTime(0), timing: StampTiming::NotBefore, ..typed },
+            Some(at) => Happening { time: VirtualTime(tick::ns(at)), ..typed },
+            None => Happening { time: VirtualTime(0), timing: StampTiming::NotBefore, ..typed },
         }
     }
 
-    fn signal(&self, id: &str, value: f64) -> Typed {
+    fn signal(&self, id: &str, value: f64) -> Happening {
         self.event(Event::Signal { id: SignalId(super::on_slots(id, &self.slots)), value })
     }
 
@@ -286,7 +279,7 @@ impl Reader {
 
     /// The bench's channel numbers. An event's moment is its MCU tick, carried
     /// to the board's clock once the link is open.
-    fn mcu_events(&mut self, rows: &[[u64; 4]], epochs: Option<(u64, u64)>) -> Vec<Typed> {
+    fn mcu_events(&mut self, rows: &[[u64; 4]], epochs: Option<(u64, u64)>) -> Vec<Happening> {
         let mut typed = Vec::new();
         for &[at, number, a, b] in rows {
             let (id, value) = match number {
@@ -307,7 +300,7 @@ impl Reader {
         typed
     }
 
-    fn estimate(&self, maps: &Maps) -> Option<Typed> {
+    fn estimate(&self, maps: &Maps) -> Option<Happening> {
         let raw: Vec<_> = maps.files.iter().filter_map(|file| {
             let (bytes, _, hash) = file.found?;
             let path = self.map_dir.as_deref().map(|dir| dir.join(format!("{}-{:07.1}.bin", file.name, maps.at)));

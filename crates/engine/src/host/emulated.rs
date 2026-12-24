@@ -12,7 +12,8 @@
 
 use crate::{allwinner_r16::AP_CLOCK, slam::AP_HZ, tick};
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
-use super::board_reports::{Ack, Reader, Typed};
+use super::board_reports::{Ack, Reader};
+use crate::robot_classes::Happening;
 use crate::allwinner_r16::{self, Command as Board, Report};
 use crate::session::*;
 use std::{
@@ -121,7 +122,7 @@ pub(super) struct Adapter<'a> {
     end: Option<VirtualTime>,
     /// The run in progress has a deadline short of the end.
     deadline: bool,
-    inspections: VecDeque<mpsc::Sender<Result<allwinner_r16::Inspected, String>>>,
+    inspections: VecDeque<mpsc::Sender<Result<crate::processor::Inspected, String>>>,
     truth: GroundTruth,
     led: Option<f64>,
     estimate: Option<FirmwareEstimate>,
@@ -222,7 +223,7 @@ impl<'a> Adapter<'a> {
         all
     }
 
-    fn emit(&self, typed: Typed) {
+    fn emit(&self, typed: Happening) {
         self.shared.emit(typed.time, typed.timing, typed.local, typed.event);
     }
 
@@ -237,7 +238,7 @@ impl<'a> Adapter<'a> {
                 }
                 self.queue.push_back(Board::Resume);
             }
-            Command::Inspect { query, reply } => {
+            Command::Inspect { query, reply, .. } => {
                 self.inspections.push_back(reply);
                 self.queue.push_back(Board::Inspect(query));
             }

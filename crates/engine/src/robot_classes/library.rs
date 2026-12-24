@@ -4,23 +4,25 @@
 //! Every value comes straight from the runner, so stamps are exact and two runs
 //! with the same inputs publish the same events.
 
-use super::{Events, Robot};
+use super::{Advanced, Happening, Observed, Robot};
 use crate::{
-    allwinner_r16::{Inspected, Query},
     library_runner::engine::{Engine, Graph, ObserverText, SceneSpec, TickReport, POSE_MS, SCAN_MS},
+    processor::{Inspect, Inspected},
     robot::{ProcessorSpec, Role},
     session::*,
     tick,
 };
-use std::{collections::BTreeMap, io::Write, num::NonZeroU64, sync::Arc};
+use std::{io::Write, num::NonZeroU64, sync::Arc};
 
 const MS: u64 = 1_000_000;
-pub(crate) const BUTTONS: [&str; 3] = ["start", "dock", "spot"];
+const BUTTONS: [&str; 3] = ["start", "dock", "spot"];
 
 /// What a session gives its robot.
 pub(crate) struct Setup {
     pub graph: Graph,
     pub scene: SceneSpec,
+    /// The tick at which the run ends, if it does.
+    pub end: Option<u64>,
     /// Ground-truth and actuator samples are published at this interval.
     pub sample_ms: u64,
     pub scene_state: Arc<SceneState>,
@@ -63,6 +65,16 @@ fn signal(id: &str, value: f64) -> Event {
     Event::Signal { id: SignalId(id.into()), value }
 }
 
+/// What the events of one tick are compared with and gathered in.
+#[derive(Default)]
+struct Told {
+    keys: u32,
+    bumper: u32,
+    cliff: u32,
+    lidar: Vec<LidarRay>,
+    lidar_frame: Option<Arc<[LidarRay]>>,
+}
+
 pub(super) struct LibraryRobot {
     engine: Engine,
     processors: Vec<ProcessorSpec>,
@@ -74,15 +86,7 @@ pub(super) struct LibraryRobot {
     observer: Option<(ObserverText, Box<dyn Write + Send>)>,
     /// The duty of the latest tick.
     duty: [f64; 2],
-    keys: u32,
-    bumper: u32,
-    cliff: u32,
-    lidar: Vec<LidarRay>,
-    lidar_frame: Option<Arc<[LidarRay]>>,
-    /// The board view's values as last told.
-    sense: BTreeMap<Arc<str>, f64>,
-    /// The link's counters as last told.
-    link: BTreeMap<String, u64>,
+    told: Told,
 }
 
 impl LibraryRobot {
@@ -97,13 +101,7 @@ impl LibraryRobot {
             trace: setup.trace,
             observer: setup.observer.map(|out| (ObserverText::default(), out)),
             duty: [0.0; 2],
-            keys: 0,
-            bumper: 0,
-            cliff: 0,
-            lidar: Vec::new(),
-            lidar_frame: None,
-            sense: Default::default(),
-            link: Default::default(),
+            told: Told::default(),
         })
     }
 
@@ -132,110 +130,20 @@ impl LibraryRobot {
         for (i, name) in self.floors.iter().enumerate() {
             list.push(sensor(&format!("{name}.drop"), at, SensorValue::Cliff(bit(s.cliff, i))));
         }
-        if let Some(rays) = &self.lidar_frame {
+        if let Some(rays) = &self.told.lidar_frame {
             list.push(sensor("lidar", at, SensorValue::LidarFrame { frame: "lidar".into(), rays: rays.clone() }));
         }
         list
     }
 
-    fn console(&mut self, at: VirtualTime, end: bool, events: &mut Events) {
+    fn console(&mut self, at: VirtualTime, end: bool, out: &mut Vec<Happening>) {
         for (processor, line) in self.engine.take_console(end) {
             let channel = ChannelId(format!("{processor}.console"));
-            events.push((at, Event::ConsoleLine { channel, bytes: line }));
+            out.push(Happening::at(at, Event::ConsoleLine { channel, bytes: line }));
         }
-    }
-}
-
-/// The events of one tick.
-fn tick_events(
-    report: &TickReport, floors: &[String], sample_ms: u64, trace: bool,
-    (keys_before, bumper, cliff): (&mut u32, &mut u32, &mut u32),
-    (lidar, lidar_frame): (&mut Vec<LidarRay>, &mut Option<Arc<[LidarRay]>>),
-    events: &mut Events,
-) {
-    let start = VirtualTime(report.ms * MS);
-    let end_ms = report.ms + 1;
-    let end = VirtualTime(end_ms * MS);
-    // Panel keys as the libraries saw them during this tick.
-    let keys = report.seen.keys;
-    for (i, name) in BUTTONS.iter().enumerate() {
-        if bit(keys ^ *keys_before, i) {
-            events.push((start, Event::Channel {
-                id: ChannelId(format!("panel.key.{name}")),
-                value: ChannelValue::Digital(bit(keys, i)),
-            }));
-        }
-    }
-    *keys_before = keys;
-    // Contacts measured during the tick, delivered with the next one.
-    let s = report.sensors;
-    for (i, side) in ["left", "right"].iter().enumerate() {
-        if bit(s.bumper ^ *bumper, i) {
-            let value = sensor(&format!("bumper.{side}"), end, SensorValue::Bumper(bit(s.bumper, i)));
-            events.push((end, Event::Sensor(value)));
-        }
-    }
-    for (i, name) in floors.iter().enumerate() {
-        if bit(s.cliff ^ *cliff, i) {
-            let value = sensor(&format!("{name}.drop"), end, SensorValue::Cliff(bit(s.cliff, i)));
-            events.push((end, Event::Sensor(value)));
-        }
-    }
-    *bumper = s.bumper;
-    *cliff = s.cliff;
-    for ray in report.given {
-        lidar.push(LidarRay {
-            at: VirtualTime(ray.time_ns),
-            angle_rad: ray.angle,
-            range_m: (ray.metres > 0.0).then_some(ray.metres),
-        });
-    }
-    if end_ms % SCAN_MS == 0 {
-        let rays: Arc<[LidarRay]> = std::mem::take(lidar).into();
-        if trace {
-            let frame = sensor("lidar", end, SensorValue::LidarFrame { frame: "lidar".into(), rays: rays.clone() });
-            events.push((end, Event::Sensor(frame)));
-        }
-        *lidar_frame = Some(rays);
-    }
-    if end_ms % sample_ms == 0 {
-        events.push((end, Event::Truth(LibraryRobot::truth(end_ms, report.pose, report.z_roll_pitch))));
-        events.push((end, signal("wheel.left.duty", report.duty[0])));
-        events.push((end, signal("wheel.right.duty", report.duty[1])));
-        for (i, side) in ["left", "right"].iter().enumerate() {
-            let value = SensorValue::EncoderCount { pulses: s.pulses[i], rim_speed_m_s: s.wheels[i] };
-            events.push((end, Event::Sensor(sensor(&format!("wheel.{side}.pulses"), end, value))));
-        }
-    }
-}
-
-impl Robot for LibraryRobot {
-    fn now(&self) -> u64 {
-        self.engine.ms() * tick::PER_MS
     }
 
-    fn step(&self) -> u64 {
-        tick::PER_MS
-    }
-
-    fn advance(&mut self, events: &mut Events) -> Result<(), String> {
-        let report = self.engine.tick()?;
-        self.duty = report.duty;
-        tick_events(
-            &report, &self.floors, self.sample_ms, self.trace,
-            (&mut self.keys, &mut self.bumper, &mut self.cliff),
-            (&mut self.lidar, &mut self.lidar_frame),
-            events,
-        );
-        if let Some((text, out)) = &mut self.observer {
-            text.after_tick(&report, out)?;
-        }
-        let sent = VirtualTime(report.ms * MS);
-        self.console(sent, false, events);
-        events.extend(self.engine.take_link_log().into_iter().map(|line| (sent, Event::Log(format!("LINK {line}")))));
-        Ok(())
-    }
-
+    /// A button from now for `ticks`; the tick at which it is let go.
     fn press(&mut self, button: &str, ticks: u64) -> Result<u64, String> {
         let index = match button {
             "cap" => 3,
@@ -248,76 +156,144 @@ impl Robot for LibraryRobot {
         }
         Ok(self.engine.release_tick(index))
     }
+}
 
-    fn fault(&mut self, spec: &FaultSpec, ending: bool) -> Result<(), String> {
-        let lanes = self.engine.lanes();
-        let floors = self.engine.floors();
-        let change = crate::physics::disturbances::Disturbance::from_spec(spec, ending, &lanes, &floors)?;
-        self.engine.disturb(change)
+impl Told {
+    /// The events of one tick.
+    fn after(&mut self, report: &TickReport, floors: &[String], sample_ms: u64, trace: bool, out: &mut Vec<Happening>) {
+    let mut events = |at, event| out.push(Happening::at(at, event));
+    let start = VirtualTime(report.ms * MS);
+    let end_ms = report.ms + 1;
+    let end = VirtualTime(end_ms * MS);
+    // Panel keys as the libraries saw them during this tick.
+    let keys = report.seen.keys;
+    for (i, name) in BUTTONS.iter().enumerate() {
+        if bit(keys ^ self.keys, i) {
+            events(start, Event::Channel {
+                id: ChannelId(format!("panel.key.{name}")),
+                value: ChannelValue::Digital(bit(keys, i)),
+            });
+        }
+    }
+    self.keys = keys;
+    // Contacts measured during the tick, delivered with the next one.
+    let s = report.sensors;
+    for (i, side) in ["left", "right"].iter().enumerate() {
+        if bit(s.bumper ^ self.bumper, i) {
+            let value = sensor(&format!("bumper.{side}"), end, SensorValue::Bumper(bit(s.bumper, i)));
+            events(end, Event::Sensor(value));
+        }
+    }
+    for (i, name) in floors.iter().enumerate() {
+        if bit(s.cliff ^ self.cliff, i) {
+            let value = sensor(&format!("{name}.drop"), end, SensorValue::Cliff(bit(s.cliff, i)));
+            events(end, Event::Sensor(value));
+        }
+    }
+    self.bumper = s.bumper;
+    self.cliff = s.cliff;
+    for ray in report.given {
+        self.lidar.push(LidarRay {
+            at: VirtualTime(ray.time_ns),
+            angle_rad: ray.angle,
+            range_m: (ray.metres > 0.0).then_some(ray.metres),
+        });
+    }
+    if end_ms % SCAN_MS == 0 {
+        let rays: Arc<[LidarRay]> = std::mem::take(&mut self.lidar).into();
+        if trace {
+            let frame = sensor("lidar", end, SensorValue::LidarFrame { frame: "lidar".into(), rays: rays.clone() });
+            events(end, Event::Sensor(frame));
+        }
+        self.lidar_frame = Some(rays);
+    }
+    if end_ms % sample_ms == 0 {
+        events(end, Event::Truth(LibraryRobot::truth(end_ms, report.pose, report.z_roll_pitch)));
+        events(end, signal("wheel.left.duty", report.duty[0]));
+        events(end, signal("wheel.right.duty", report.duty[1]));
+        for (i, side) in ["left", "right"].iter().enumerate() {
+            let value = SensorValue::EncoderCount { pulses: s.pulses[i], rim_speed_m_s: s.wheels[i] };
+            events(end, Event::Sensor(sensor(&format!("wheel.{side}.pulses"), end, value)));
+        }
+    }
+    }
+}
+
+impl Robot for LibraryRobot {
+    fn step(&self) -> u64 {
+        tick::PER_MS
     }
 
-    fn observable(&self) -> bool {
+    /// One control tick, which is all a library run ever does at once.
+    fn advance(&mut self, _until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
+        let report = self.engine.tick()?;
+        self.duty = report.duty;
+        self.told.after(&report, &self.floors, self.sample_ms, self.trace, out);
+        if let Some((text, observer)) = &mut self.observer {
+            text.after_tick(&report, observer)?;
+        }
+        let sent = VirtualTime(report.ms * MS);
+        self.console(sent, false, out);
+        out.extend(self.engine.take_link_log().into_iter().map(|line| Happening::at(sent, Event::Log(format!("LINK {line}")))));
         let ms = self.engine.ms();
-        ms % self.sample_ms == 0 || ms % POSE_MS == 0
+        Ok(Advanced { now: ms * tick::PER_MS, show: ms % self.sample_ms == 0 || ms % POSE_MS == 0 })
     }
 
-    fn changed_signals(&mut self) -> Vec<(String, f64)> {
-        let mut changed = Vec::new();
-        for (name, value) in self.engine.link_stats() {
-            if self.link.insert(name.clone(), value) != Some(value) {
-                changed.push((name, value as f64));
+    fn input(&mut self, input: &Input, ending: bool) -> Result<Option<u64>, String> {
+        match input {
+            Input::Button { id, hold } if !ending => self.press(id, tick::from_ns(hold.0)).map(Some),
+            Input::Fault(spec) => {
+                let (lanes, floors) = (self.engine.lanes(), self.engine.floors());
+                let change = crate::physics::disturbances::Disturbance::from_spec(spec, ending, &lanes, &floors)?;
+                self.engine.disturb(change)?;
+                let lasts = spec.duration.filter(|_| !ending);
+                let step = tick::PER_MS;
+                Ok(lasts.map(|d| self.engine.ms() * step + tick::from_ns(d.0).next_multiple_of(step).max(step)))
             }
+            _ => Err("only buttons and faults".into()),
         }
-        for (name, _, value) in self.engine.board_signals() {
-            if self.sense.insert(name.clone(), value) != Some(value) {
-                changed.push((name.to_string(), value));
-            }
-        }
-        changed
     }
 
-    fn observation(&self) -> Observation {
+    fn observe(&self) -> Observed {
         let ms = self.engine.ms();
-        Observation {
-            clock: self.clock(),
-            scene: self.scene.clone(),
-            truth: Self::truth(ms, self.engine.pose(), self.engine.z_roll_pitch()),
-            sensors: self.sensors(VirtualTime(ms * MS)),
-            actuators: vec![
-                ActuatorState { channel: ChannelId("wheel.left.duty".into()), duty: self.duty[0] },
-                ActuatorState { channel: ChannelId("wheel.right.duty".into()), duty: self.duty[1] },
-            ],
-            estimate: EstimateState::Unavailable { detail: "a firmware library reports no estimate".into() },
-        }
-    }
-
-    fn clock(&self) -> Clock {
-        clock(self.engine.ms(), &self.processors)
-    }
-
-    fn counters(&self) -> Vec<(String, u64)> {
+        let link = self.engine.link_stats().into_iter().map(|(name, value)| (name, value as f64));
+        let board = self.engine.board_signals().into_iter().map(|(name, _, value)| (name.to_string(), value));
         let profile = self.engine.profile();
-        vec![
-            ("ticks".into(), profile.ticks),
-            ("physics_steps".into(), profile.steps),
-            ("physics_requests".into(), profile.requests),
-            ("rays".into(), profile.rays),
-            ("host_ns.libraries".into(), profile.libraries.as_nanos() as u64),
-            ("host_ns.physics".into(), profile.physics.as_nanos() as u64),
-            ("host_ns.lidar".into(), profile.lidar.as_nanos() as u64),
-        ]
+        Observed {
+            observation: Observation {
+                clock: clock(ms, &self.processors),
+                scene: self.scene.clone(),
+                truth: Self::truth(ms, self.engine.pose(), self.engine.z_roll_pitch()),
+                sensors: self.sensors(VirtualTime(ms * MS)),
+                actuators: vec![
+                    ActuatorState { channel: ChannelId("wheel.left.duty".into()), duty: self.duty[0] },
+                    ActuatorState { channel: ChannelId("wheel.right.duty".into()), duty: self.duty[1] },
+                ],
+                estimate: EstimateState::Unavailable { detail: "a firmware library reports no estimate".into() },
+            },
+            signals: link.chain(board).collect(),
+            counters: vec![
+                ("ticks".into(), profile.ticks),
+                ("physics_steps".into(), profile.steps),
+                ("physics_requests".into(), profile.requests),
+                ("rays".into(), profile.rays),
+                ("host_ns.libraries".into(), profile.libraries.as_nanos() as u64),
+                ("host_ns.physics".into(), profile.physics.as_nanos() as u64),
+                ("host_ns.lidar".into(), profile.lidar.as_nanos() as u64),
+            ],
+        }
     }
 
     fn trace(&mut self, on: bool) {
         self.trace = on;
     }
 
-    fn inspect(&mut self, _query: Query) -> Result<Inspected, String> {
+    fn inspect(&mut self, _slot: &SlotId, _what: Inspect) -> Result<Inspected, String> {
         Err("no processor is emulated".into())
     }
 
-    fn close(&mut self, events: &mut Events) {
+    fn finish(&mut self, out: &mut Vec<Happening>) {
         let at = VirtualTime(self.engine.ms() * MS);
-        self.console(at, true, events);
+        self.console(at, true, out);
     }
 }

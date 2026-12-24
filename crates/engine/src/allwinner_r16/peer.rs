@@ -2,7 +2,8 @@
 //! Native AP peer. The caller owns virtual time; the MCU worker owns all
 //! board state and its existing, separately joined physics worker.
 
-use crate::allwinner_r16::{Inspected, Query, AP_CLOCK};
+use crate::allwinner_r16::AP_CLOCK;
+use crate::processor::{Inspect, Inspected};
 use crate::{
     processor::{Processor, Value},
     sensors::lidar::Table,
@@ -134,7 +135,7 @@ impl ApInputs {
 enum Command {
     Step { ticks: u64, rx: ApInputs, table: Table },
     Button { index: usize, ms: u32 },
-    Inspect(Query),
+    Inspect(Inspect),
 }
 
 enum Message {
@@ -248,7 +249,7 @@ impl Peer {
         Ok(peer)
     }
 
-    pub(crate) fn inspect(&mut self, query: Query) -> Result<Frame, String> {
+    pub(crate) fn inspect(&mut self, query: Inspect) -> Result<Frame, String> {
         self.request(Command::Inspect(query))
     }
 
@@ -395,14 +396,14 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
 }
 
 /// Read the emulated microcontroller without changing it.
-fn inspect(chip: &dyn Processor, query: Query) -> Result<Inspected, String> {
+fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected, String> {
     let registers = chip.registers();
     if registers.is_empty() {
         return Err("no processor is emulated in this slot".into());
     }
     match query {
-        Query::Registers => Ok(Inspected::Registers(registers)),
-        Query::Memory { from, bytes } => Ok(Inspected::Memory(chip.read(from.into(), bytes as usize)?.into_owned())),
+        Inspect::Registers => Ok(Inspected::Registers(registers)),
+        Inspect::Memory { from, bytes } => Ok(Inspected::Memory(chip.read(from, bytes as usize)?.into_owned())),
     }
 }
 
