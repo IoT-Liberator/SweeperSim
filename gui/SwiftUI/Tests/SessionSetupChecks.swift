@@ -224,10 +224,10 @@ extension SessionChecks {
     precondition(b.linuxImage == nil && b.ap == .image(kernel) && b.mapSaving)
     precondition(RobotChoice.all[1].linux?.images.isEmpty == true)
 
-    // One processor that navigates and drives: no MCU to fill.
+    // One processor that navigates and drives: no MCU to fill, nor its circuits.
     var k10 = try String(contentsOf: URL(fileURLWithPath: "robots/s50/robot.sdf"), encoding: .utf8)
     let from = k10.range(of: "<sim:processors")!.lowerBound
-    let to = k10.range(of: "</sim:processors>")!.upperBound
+    let to = k10.range(of: "</sim:circuits>")!.upperBound
     k10.replaceSubrange(from..<to, with: """
       <sim:processors tightly_coupled="false">
         <sim:processor name="linux" chip="RK3308" role="both"/>
