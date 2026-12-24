@@ -187,12 +187,15 @@ fn a_supplied_scanner_is_given_the_room() {
     let ranges = script.numbers("scanner.ranges");
     let seen: Vec<f64> = ranges.iter().copied().filter(|&mm| mm > 0.0).collect();
     assert!(seen.len() > 300, "{}", seen.len());
-    // Ahead 2 m to the wall, behind 2 m, to the sides 1.5 m, at the angles
-    // beside the posts that hold the scanner's cap.
-    for (angle, wall) in [(0, 1950.0), (100, 1450.0), (200, 1950.0), (288, 1465.0)] {
-        let near: Vec<f64> = (angle..angle + 5).map(|a| ranges[a % 400]).filter(|&mm| mm > 0.0).collect();
+    // Ahead 2 m to the wall, behind 2 m, to the sides 1.5 m, at the bearings
+    // beside the posts that hold the scanner's cap. The scanner's angle zero
+    // points 124 degrees clockwise from forward, as measured on a K10+: 138 of
+    // its 400 points.
+    for (bearing, wall) in [(0, 1950.0), (100, 1450.0), (200, 1950.0), (288, 1465.0)] {
+        let first = bearing + 400 - 138;
+        let near: Vec<f64> = (first..first + 5).map(|a| ranges[a % 400]).filter(|&mm| mm > 0.0).collect();
         let mean = near.iter().sum::<f64>() / near.len() as f64;
-        assert!((mean - wall).abs() < 120.0, "angle {angle}: {mean} mm, wall at {wall}");
+        assert!((mean - wall).abs() < 120.0, "bearing {bearing}: {mean} mm, wall at {wall}");
     }
 }
 

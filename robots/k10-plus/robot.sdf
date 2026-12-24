@@ -67,8 +67,9 @@
     </sim:wires>
     <!-- Parts beside the processor: name, part, the chip's places, options.
          Unconfirmed: the voltages of the floor sensors (`dark`, `floor`), the
-         divider in front of the pack's voltage, the scanner module and the
-         bearing its angles start at (`zero`, degrees clockwise from forward).
+         divider in front of the pack's voltage and the scanner module. Measured on
+         a K10+: where the scanner's angles start (`zero`, degrees clockwise from
+         forward).
          The clock (HYM8563, I2C1 0x51) and the wall ranger (VL6180, I2C1 0x29,
          fitted or not) are left out: the applications start without them. -->
     <sim:circuits>
@@ -78,7 +79,7 @@
       <sim:circuit processor="linux">cliff_front_right reflective SARADC_IN1 emitter=GPIO2_C0 dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_front_left reflective SARADC_IN2 emitter=GPIO2_C0 dark=0.2 floor=1.4</sim:circuit>
       <sim:circuit processor="linux">cliff_side_left reflective SARADC_IN3 emitter=GPIO2_B4 dark=0.2 floor=1.4</sim:circuit>
-      <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2 zero=0</sim:circuit>
+      <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2 zero=124.4</sim:circuit>
     </sim:circuits>
     <self_collide>false</self_collide>
     <link name="chassis">
