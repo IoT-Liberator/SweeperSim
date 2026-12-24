@@ -6,6 +6,9 @@ use s50_driver::{lds, link};
 use sweepersim_firmware::registers::{Bus, RegisterBus, PROFILE_S50 as S50, READY, ROLE_AP as AP};
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 
+#[path = "../../slow.rs"]
+mod slow;
+
 const UART1: u32 = 0x01c2_8400;
 const UART2: u32 = 0x01c2_8800;
 const PG: u32 = 0x01c2_0800 + 6 * 0x24;
@@ -14,6 +17,7 @@ const PWM: u32 = 0x01c2_1400;
 
 #[derive(Default)]
 struct Demo {
+    slow: slow::Slow,
     rx: Decoder,
     started: Option<u64>,
     idle: bool,
@@ -29,6 +33,7 @@ impl Demo {
     }
 
     fn step(&mut self, bus: &Bus) -> Result<(), i32> {
+        self.slow.at(bus.ticks, bus.hz);
         if bus.ticks == 0 {
             // PG13 output low (active), PH0 PWM0, period 1000, 60% high.
             bus.store(PG + 4, 4, 1 << 20)?;
@@ -79,7 +84,12 @@ pub extern "C" fn sweepersim_register_library_v1_create(profile: u32, role: u32)
     if sweepersim_register_library_v1_supports(profile, role) == 0 {
         return core::ptr::null_mut();
     }
-    Box::into_raw(Box::new(Demo::default())).cast()
+    let slow = slow::Slow::from_env("SWEEPERSIM_TEST_AP_DELAY_US");
+    Box::into_raw(Box::new(Demo {
+        slow,
+        ..Demo::default()
+    }))
+    .cast()
 }
 /// # Safety
 /// Both pointers must be valid, the context exclusive and bus borrowed as sweepersim_registers.h says.
