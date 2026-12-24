@@ -18,10 +18,6 @@ pub(super) fn check_scanner(sensor: &crate::sensors::lidar::Sensor, model: &str)
     ))
 }
 
-/// Opens what stands in the MCU's place and hands it the run's telemetry.
-pub(crate) trait OpenMcu: FnOnce(Option<Telemetry>) -> Result<Box<dyn Mcu>, String> {}
-impl<F: FnOnce(Option<Telemetry>) -> Result<Box<dyn Mcu>, String>> OpenMcu for F {}
-
 pub(super) type Slam = Recorder<std::io::BufWriter<std::fs::File>>;
 
 /// What a boot loader would have put into RAM, and the register that
@@ -157,12 +153,12 @@ pub(crate) struct LinuxHalf {
     pub(super) floors: Vec<String>,
     /// The board view's values as last printed.
     pub(super) sensed: BTreeMap<std::sync::Arc<str>, f64>,
-    pub(super) mcu: Box<dyn Mcu>,
     pub(super) link: Link,
     pub(super) scene: Scene,
     pub(super) compass: compass::Compass,
     pub(super) console_pending: bool,
-    pub(super) auto_clean: bool,
+    /// The run presses Start/Clean by itself and checks how it came out.
+    pub(super) unattended: bool,
     pub(super) realtime: bool,
     /// The AP tick at which the run ends.
     pub(super) target: Option<u64>,
@@ -178,8 +174,8 @@ pub(crate) struct LinuxHalf {
     /// the system on an flash image is the vendor's own and reports neither.
     pub(super) scripted: bool,
     /// Outcome of the automatic Start/Clean press, once it has happened.
-    pub(super) clean: Option<bool>,
-    pub(super) clean_error: Option<String>,
+    pub(crate) clean: Option<bool>,
+    pub(crate) clean_error: Option<String>,
     pub(super) stop: Option<String>,
     pub(super) quit: bool,
     /// Since when the run stands still.
@@ -191,28 +187,12 @@ pub(crate) struct LinuxHalf {
     pub(super) pace_ticks: u64,
     pub(super) pace_wall: Instant,
     pub(super) sleep_gap_peak_us: f64,
-    pub(super) parallel: bool,
-    /// The MCU is running an interval whose reply has not been collected.
-    pub(super) flying: bool,
-    /// Its reply, taken in early to read the MCU.
-    pub(super) held: Option<FromMcu>,
-    /// Intervals started beside an AP slice, and how many carried AP bytes.
-    pub(super) launched: u64,
-    pub(super) fed: u64,
-    /// Intervals the AP waited for after it had skipped idle time.
-    pub(super) caught_up: u64,
-    /// Host time the AP thread spent waiting for the MCU, and the host time
-    /// the MCU worked. Diagnostic only.
-    pub(super) waited: Duration,
-    pub(super) mcu_host: Duration,
 }
 
 impl LinuxHalf {
-    pub(super) fn wired(
-        config: &Config,
-        mut recorder: Option<Telemetry>,
-        open_mcu: impl OpenMcu,
-    ) -> Result<Self, String> {
+    /// The half switched on at time zero, and the telemetry back for whoever
+    /// records the body.
+    pub(crate) fn open(config: &Config, mut recorder: Option<Telemetry>) -> Result<(Self, Option<Telemetry>), String> {
         check_scanner(&config.robot.scanner(), &config.robot.name)?;
         let target = config.end;
         let world = compass::WorldField::resolve(&config.scene, config.magnetic_field_ut)?;
@@ -226,8 +206,8 @@ impl LinuxHalf {
         } else {
             Self::open_linux(config, &mut recorder, world, options)?
         };
-        let mcu = open_mcu(recorder)?;
-        Self::with_processors(config, Box::new(chip), mcu, compass, image_sha256, target)
+        let half = Self::with_processors(config, Box::new(chip), compass, image_sha256, target)?;
+        Ok((half, recorder))
     }
 
     pub(super) fn open_linux(
@@ -278,8 +258,17 @@ impl LinuxHalf {
         Ok((chip, compass, image_sha256))
     }
 
+    /// A half with a program in the R16's place, for tests.
+    #[cfg(test)]
+    pub(crate) fn scripted(config: &Config, program: Box<dyn crate::processor::allwinner_r16::Program>) -> Result<Self, String> {
+        let compass = compass::Compass::new(&config.robot, compass::WorldField::resolve(&config.scene, None)?)?;
+        let options = ChipOptions { beside: config.parallel, ..ChipOptions::default() };
+        let chip = R16::running(program, &ap_circuits(&compass), options)?;
+        Self::with_processors(config, Box::new(chip), compass, String::new(), None)
+    }
+
     pub(super) fn with_processors(
-        config: &Config, chip: Box<dyn Processor>, mcu: Box<dyn Mcu>, compass: compass::Compass,
+        config: &Config, chip: Box<dyn Processor>, compass: compass::Compass,
         image_sha256: String, target: Option<u64>,
     ) -> Result<Self, String> {
         let now = Instant::now();
@@ -302,7 +291,6 @@ impl LinuxHalf {
             floors: config.robot.floor_names(),
             robot_map_cost: PublishCost::default(),
             sensed: BTreeMap::new(),
-            mcu,
             link: Link {
                 wire: config.paced_link.then_some(0),
                 ..Link::default()
@@ -310,7 +298,7 @@ impl LinuxHalf {
             scene: Scene::new(),
             compass,
             console_pending: false,
-            auto_clean: config.auto_clean,
+            unattended: config.auto_clean,
             realtime: config.realtime,
             target,
             tail: VecDeque::with_capacity(512),
@@ -331,18 +319,10 @@ impl LinuxHalf {
             pace_ticks: 0,
             pace_wall: now,
             sleep_gap_peak_us: 0.0,
-            parallel: config.parallel,
-            flying: false,
-            held: None,
-            launched: 0,
-            fed: 0,
-            caught_up: 0,
-            waited: Duration::ZERO,
-            mcu_host: Duration::ZERO,
         })
     }
 
-    pub(super) fn ticks(&self) -> u64 {
+    pub(crate) fn ticks(&self) -> u64 {
         self.ticks
     }
 
@@ -356,7 +336,7 @@ impl LinuxHalf {
         self.chip.registers().into_iter().find(|(name, _)| *name == "pc").map_or(0, |(_, pc)| pc)
     }
 
-    pub(super) fn seconds_now(&self) -> f64 {
+    pub(crate) fn seconds_now(&self) -> f64 {
         self.ticks() as f64 / HZ as f64
     }
 }

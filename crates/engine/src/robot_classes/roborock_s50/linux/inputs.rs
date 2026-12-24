@@ -11,17 +11,6 @@ use crate::{
 const CONSOLE_INPUT: usize = 65_536;
 
 impl LinuxHalf {
-    /// Press panel key `A`, `B` or `C`.
-    pub(crate) fn key(&mut self, key: char, out: &mut Listener) -> Result<(), String> {
-        self.advance_mcu(true, out)?;
-        let frame = self.press(key, out)?;
-        self.link.receive(&frame, self.ticks, out)?;
-        self.observe(&frame, out)?;
-        let name = ["KeyA", "KeyB", "KeyC"][usize::from(key as u8 - b'A')];
-        let acknowledged = frame.key_pressed && frame.last_key == Some(name);
-        self.tell(out, Report::Key { key, acknowledged })
-    }
-
     /// Type on the guest's console; `false`: its queue has no room, and
     /// nothing was taken.
     pub(crate) fn type_on_console(&mut self, bytes: &[u8], out: &mut Listener) -> Result<bool, String> {
@@ -40,19 +29,16 @@ impl LinuxHalf {
 
     /// Whether the robot has the parts for [`Self::disturb`] to change.
     pub(crate) fn check_fault(&self, spec: &FaultSpec, ending: bool) -> Result<(), String> {
-        Disturbance::from_spec(spec, ending, &[], &self.floors).map(drop)
+        self.disturbance(spec, ending).map(drop)
     }
 
-    /// Change the world or a part as `spec` says; `ending`: undo what had a
-    /// duration.
-    pub(crate) fn disturb(&mut self, spec: &FaultSpec, ending: bool, out: &mut Listener) -> Result<(), String> {
-        let change = Disturbance::from_spec(spec, ending, &[], &self.floors)?;
-        // Before the link opens there is no interval to close, and opening it
-        // here would shift the link.
-        if self.link.last.is_some() {
-            self.advance_mcu(true, out)?;
-        }
-        self.mcu.disturb(change)?;
+    /// The change `spec` asks of the world or a part.
+    pub(crate) fn disturbance(&self, spec: &FaultSpec, ending: bool) -> Result<Disturbance, String> {
+        Disturbance::from_spec(spec, ending, &[], &self.floors)
+    }
+
+    /// Say that the change `spec` asked for was made.
+    pub(crate) fn disturbed(&mut self, spec: &FaultSpec, ending: bool, out: &mut Listener) -> Result<(), String> {
         let at_ns = tick::ns(AP_CLOCK.tick(self.ticks));
         self.tell(out, Report::Disturbance { record: record(spec, ending), at_ns })
     }
@@ -79,14 +65,5 @@ impl LinuxHalf {
     pub(crate) fn map_every(&mut self, period: Option<f64>) {
         let now = self.ticks;
         self.robot_map = period.map(|seconds| RobotMap::new(seconds, now));
-    }
-
-    /// Read the MCU without changing it, or how the run is sliced: a reply of
-    /// an interval that runs beside the AP is kept for the next slice.
-    pub(crate) fn inspect(&mut self, what: Inspect) -> Result<Inspected, String> {
-        if self.flying && self.held.is_none() {
-            self.held = Some(self.mcu.finish()?);
-        }
-        self.mcu.inspect(what)?.inspected.unwrap_or_else(|| Err("no answer".into()))
     }
 }
