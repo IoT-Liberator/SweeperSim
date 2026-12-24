@@ -160,6 +160,8 @@ pub struct AppSession {
     telemetry: Mutex<Option<telemetry::Writer>>,
     /// Where the run stood when it was stopped.
     ended: Mutex<Option<RunState>>,
+    /// The run towards a [`Milestone`], while one may be under way.
+    awaited: Mutex<Option<RunTicket>>,
     /// The run was paused on request, which its text says.
     paused: AtomicBool,
     /// The text is an MCU's state, which holds no other lines.
@@ -237,6 +239,7 @@ impl AppSession {
             map,
             telemetry: Mutex::new(writer),
             ended: Mutex::new(None),
+            awaited: Mutex::new(None),
             paused: AtomicBool::new(false),
         })
     }
@@ -318,7 +321,18 @@ impl AppSession {
         self.pause()?;
         let key = self.info()?.key;
         let request = RunUntil { reaching: Some(milestone), ..RunUntil::default() };
-        self.session.run_until(key, request).sentence().map(drop)
+        *lock(&self.awaited) = Some(self.session.run_until(key, request).sentence()?);
+        Ok(())
+    }
+
+    /// Let a run that waits for a [`Milestone`] go on without waiting.
+    fn stop_waiting(&self) -> Result<(), String> {
+        let Some(ticket) = lock(&self.awaited).take() else { return Ok(()) };
+        if let RunProgress::Running(_) = self.session.poll_run(ticket).sentence()? {
+            self.session.pause(ticket.session, PauseCause::Requested).sentence()?;
+            self.session.resume(ticket.session).sentence()?;
+        }
+        Ok(())
     }
 
     /// Run `length` of virtual time and return when paused.
@@ -356,8 +370,11 @@ impl AppSession {
     }
 
     /// Give `input` and wait for its outcome, where one comes without a run
-    /// that has yet to be resumed.
+    /// that has yet to be resumed. Driving ends a wait for a [`Milestone`].
     pub fn input(&self, input: Input) -> Result<(), String> {
+        if matches!(input, Input::Drive { .. }) {
+            self.stop_waiting()?;
+        }
         let info = self.info()?;
         let request = Injection { when: Landing::NextBoundary, input };
         let ticket = self.session.inject(info.key, request).sentence()?;

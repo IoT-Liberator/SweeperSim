@@ -232,6 +232,21 @@ fn a_bench_whose_mcu_halts_stays_open_and_says_why() {
     assert_eq!(session.command(&json!("stop")).unwrap()["state"], "stopped");
 }
 
+#[test]
+fn driving_ends_a_wait_for_a_reply() {
+    let temp = Scratch::new();
+    let mut session = Session::open(&alone_with(&temp, "real_time", images::answering_late())).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!({"run_until": "mcu_reply"})).unwrap();
+    session.command(&json!({"input": {"drive": [0.0, 0.0]}})).unwrap();
+    // Past the reply, the run goes on.
+    let mut text = String::new();
+    while state_line(&mut session, &mut text)["replies"] == 0 {}
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(session.command(&json!("info")).unwrap()["state"], "running");
+    session.command(&json!("stop")).unwrap();
+}
+
 /// A recording that cannot be written is told when the run is stopped.
 #[cfg(unix)]
 #[test]

@@ -132,7 +132,10 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
                 }
                 Command::Pace(pace) => run.set_pace(pace),
                 Command::Trace(on) => run.set_trace(on),
-                Command::Input(input) => run.input(input),
+                Command::Input(input) => {
+                    awaiting &= !matches!(input, Input::Drive { .. });
+                    run.input(input)
+                }
                 Command::Key(input, code) => run.input(input).map(|()| {
                     let _ = told.send(Update::Accepted(code));
                 }),

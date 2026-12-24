@@ -74,7 +74,8 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
 /* command_json is one of:
      "start"                    load, and stand paused at time zero
      "resume" | "pause"
-     {"run_until": "mcu_reply" | "imu_read"}   pauses when it comes
+     {"run_until": "mcu_reply" | "imu_read"}   pauses when it comes;
+                                driving goes on without waiting for it
      {"step": ns}               run that long and return when paused
      {"pace": "real_time" | "maximum" | factor}   a factor of 1 is real time
      {"input": {"button": {"id": "start"|"dock"|"spot"|"cap", "hold_ms": n}}}
