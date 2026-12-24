@@ -22,6 +22,7 @@ pub use crate::robot::ImageKind;
 
 use crate::session::*;
 use crate::robot::{ProcessorSpec, Role, Robot, Topology};
+use crate::robot_classes::RAW_MCU_IMAGE_ONLY;
 use handle::{Handle, HandleParts};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -673,15 +674,13 @@ impl EngineHost {
                 };
                 Ok(Built { mode, processors, floors, plan, capabilities, start })
             }
-            // The board's MCU without its Linux processor.
-            _ if topology == Topology::Distributed
-                && !config.slots.contains_key(&SlotId(board_slots(&choice.robot)[0].clone())) =>
+            // Chips a session steps and paces: one processor that does both, or
+            // the board's MCU without its Linux processor. A pair of them runs
+            // on the board.
+            _ if topology == Topology::Direct
+                || (topology == Topology::Distributed
+                    && !config.slots.contains_key(&SlotId(board_slots(&choice.robot)[0].clone()))) =>
             {
-                self.build_alone(config, Arc::new(choice.robot), mode, spec, scene_state, options, start)
-            }
-            // One processor that does both runs behind its class; a pair of them on
-            // the board.
-            _ if topology == Topology::Direct => {
                 let robot = Arc::new(choice.robot);
                 self.build_images(config, robot, mode, spec, scene_state, options, start)
             }
@@ -689,58 +688,6 @@ impl EngineHost {
                 self.build_emulated(config, Arc::new(choice.robot), mode, command, start, scene_state, options, processors)
             }
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn build_alone(
-        &self,
-        config: &SessionConfig,
-        robot: Arc<Robot>,
-        mode: RunMode,
-        spec: crate::library_runner::engine::SceneSpec,
-        scene_state: Arc<SceneState>,
-        options: &CreateOptions,
-        start: Pose,
-    ) -> SessionResult<Built> {
-        if options.magnetic_field_ut.is_some() || options.map_saving || !options.ap_speed.is_default() {
-            return unsupported("create", "the MCU alone takes no option of the Linux processor");
-        }
-        let names = board_slots(&robot);
-        let id = SlotId(names[1].clone());
-        let image = config.slots[&id].clone();
-        let Some(ImageArtifacts::Raw(firmware)) = image.artifacts() else {
-            return unsupported("create", "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet");
-        };
-        existing(firmware, "MCU image")?;
-        let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
-        let capabilities = alone_for(&names, &image);
-        let processors = robot.processors.clone();
-        let floors = robot.floor_names();
-        let (seed, battery_soc) = (config.seed, options.battery_soc);
-        let class = crate::robot_classes::class_of(robot.board.as_deref());
-        let images: BTreeMap<String, SlotImage> = [(id.0, image)].into();
-        let setup = move || crate::robot_classes::Setup {
-            processors: crate::robot_classes::Processors::Images { robot: robot.clone(), images: images.clone(), seed },
-            scene: spec.clone(),
-            end: None,
-            sample_ms,
-            scene_state: scene_state.clone(),
-            battery_soc,
-            trace: false,
-            observer: None,
-            pace: Pace::Maximum,
-            scheduled: Vec::new(),
-            options: Default::default(),
-        };
-        let plan = session_loop::RobotPlan {
-            setup: Box::new(setup),
-            class,
-            manner: Manner { backend: "emulated", self_paced: false, live_inputs: false },
-            end: config.end,
-            initial: at_time_zero(),
-            scheduled: None,
-        };
-        Ok(Built { mode, processors, floors, plan, capabilities, start })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -754,33 +701,45 @@ impl EngineHost {
         options: &CreateOptions,
         start: Pose,
     ) -> SessionResult<Built> {
+        let names = board_slots(&robot);
+        // The board's MCU without its Linux processor.
+        let alone = robot.topology() == Topology::Distributed;
         // Board access asks for any deadline, which this session has anyway.
         if options.magnetic_field_ut.is_some() || options.map_saving || !options.ap_speed.is_default() {
-            return unsupported("create", "this robot takes no option of the S50's board");
-        }
-        let mut images = BTreeMap::new();
-        for (slot, image) in &config.slots {
-            let (SlotImage::Vendor { artifacts } | SlotImage::Custom { artifacts }) = image else {
-                unreachable!("the set was checked")
+            let detail = if alone {
+                "the MCU alone takes no option of the Linux processor"
+            } else {
+                "this robot takes no option of the S50's board"
             };
-            match artifacts {
-                ImageArtifacts::FlashImage(flash) => existing(flash, "flash image")?,
-                ImageArtifacts::Kernel { image, tree, initrd } => {
+            return unsupported("create", detail);
+        }
+        for (slot, image) in &config.slots {
+            match (alone, image.artifacts()) {
+                (true, Some(ImageArtifacts::Raw(firmware))) => existing(firmware, "MCU image")?,
+                (true, _) => return unsupported("create", RAW_MCU_IMAGE_ONLY),
+                (false, Some(ImageArtifacts::FlashImage(flash))) => existing(flash, "flash image")?,
+                (false, Some(ImageArtifacts::Kernel { image, tree, initrd })) => {
                     existing(image, "kernel image")?;
                     existing(tree, "device tree")?;
                     if let Some(initrd) = initrd {
                         existing(initrd, "initial RAM disk")?;
                     }
                 }
-                _ => {
+                (false, _) => {
                     let detail = format!("slot {} boots from a flash image, or from a kernel and its device tree", slot.0);
                     return unsupported("create", detail);
                 }
             }
-            images.insert(slot.0.clone(), image.clone());
         }
+        let images: BTreeMap<String, SlotImage> =
+            config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
         let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
-        let capabilities = images_for(config);
+        let (capabilities, backend) = if alone {
+            (alone_for(&names, &config.slots[&SlotId(names[1].clone())]), "emulated")
+        } else {
+            (images_for(config), "robot")
+        };
+        let board_view = options.board_access;
         let processors = robot.processors.clone();
         let floors = robot.floor_names();
         let (seed, battery_soc) = (config.seed, options.battery_soc);
@@ -800,12 +759,15 @@ impl EngineHost {
             observer: None,
             pace: Pace::Maximum,
             scheduled: Vec::new(),
-            options: Default::default(),
+            options: crate::robot_classes::ClassOptions::RoborockS50(crate::robot_classes::roborock_s50::Options {
+                board_view,
+                ..Default::default()
+            }),
         };
         let plan = session_loop::RobotPlan {
             setup: Box::new(setup),
             class,
-            manner: Manner { backend: "robot", self_paced: false, live_inputs: false },
+            manner: Manner { backend, self_paced: false, live_inputs: false },
             end: config.end,
             initial: at_time_zero(),
             scheduled: None,
@@ -853,7 +815,7 @@ impl EngineHost {
         };
         if !mcu_is_library {
             let ImageArtifacts::Raw(firmware) = artifacts(mcu_slot) else {
-                return unsupported("create", "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet");
+                return unsupported("create", RAW_MCU_IMAGE_ONLY);
             };
             existing(firmware, "MCU image")?;
         }

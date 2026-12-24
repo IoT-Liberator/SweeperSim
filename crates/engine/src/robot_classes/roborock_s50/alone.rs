@@ -8,19 +8,18 @@ use super::{
     events::Reader,
     mcu::{self, McuHalf},
     options::{Bench, Desk},
+    BUTTONS,
 };
 use crate::{
     bench::line_protocol::{self, Command},
     processor::{Inspect, Inspected},
     robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup},
-    s50_board::{Report, AP_CLOCK},
+    library_runner::names::changed,
+    s50_board::{McuLines, Report, AP_CLOCK},
     session::*,
     tick,
 };
-use std::{collections::VecDeque, io::Write, num::NonZeroU64, sync::Arc};
-
-/// The robot's buttons, in the order of the panel keys they are.
-const BUTTONS: [&str; 3] = ["start", "dock", "spot"];
+use std::{collections::{BTreeMap, VecDeque}, io::Write, num::NonZeroU64, sync::Arc};
 
 pub(super) struct Alone {
     half: McuHalf,
@@ -36,6 +35,11 @@ pub(super) struct Alone {
     tracing: bool,
     sample_ticks: u64,
     next_sample: u64,
+    console: McuLines,
+    /// When the board's sensor view is next looked at, if it is published, and
+    /// its values as last told.
+    next_sense: Option<u64>,
+    sensed: BTreeMap<std::sync::Arc<str>, f64>,
 }
 
 /// What the lines ask and how they are answered.
@@ -65,11 +69,11 @@ impl Alone {
         let [_, slot] = crate::host::board_slots(&robot);
         let image = match images.get(&slot).and_then(SlotImage::artifacts) {
             Some(ImageArtifacts::Raw(path)) => path.clone(),
-            _ => return Err("the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet".into()),
+            _ => return Err(crate::robot_classes::RAW_MCU_IMAGE_ONLY.into()),
         };
-        let bench = match std::mem::take(&mut setup.options) {
-            ClassOptions::RoborockS50(options) => options.bench,
-            ClassOptions::None => None,
+        let (bench, board_view) = match std::mem::take(&mut setup.options) {
+            ClassOptions::RoborockS50(options) => (options.bench, options.board_view),
+            ClassOptions::None => (None, false),
         };
         let (bench, out) = match bench {
             Some(bench) => (bench, setup.observer.take()),
@@ -147,6 +151,9 @@ impl Alone {
             tracing: setup.trace,
             sample_ticks: setup.sample_ms.saturating_mul(tick::PER_MS),
             next_sample: 0,
+            console: McuLines::default(),
+            next_sense: board_view.then_some(0),
+            sensed: BTreeMap::new(),
         })
     }
 
@@ -228,6 +235,9 @@ impl Alone {
             }
             snapshot
         });
+        if std::mem::take(&mut half.gave_up) {
+            eprintln!("{}", mcu::UNANSWERED);
+        }
         let mut text = String::new();
         let error = lines.halted.as_deref().or(lines.refused.as_deref());
         line_protocol::snapshot(half, lines.loaded, error, snapshot.as_ref(), &mut text);
@@ -241,19 +251,32 @@ impl Alone {
         let half = &mut self.half;
         let ap_ticks = AP_CLOCK.cycles(half.ticks);
         let rows = std::mem::take(&mut half.events);
-        let resets = std::mem::take(&mut half.resets);
         if let Some(m) = &mut half.motion {
             m.reports.clear();
             m.inputs.changes.clear();
+        }
+        let console = u64::from(half.pinout.service_console.number);
+        for &[at, channel, byte, _] in &rows {
+            if let Some(text) = (channel == console).then(|| self.console.push(byte as u8)).flatten() {
+                let report = Report::McuConsole { text, at: Some(at) };
+                out.extend(self.reader.read(ap_ticks, &report).events);
+            }
         }
         if self.tracing && !rows.is_empty() {
             // The chip's ticks are the session's.
             let report = Report::McuEvents { rows, epochs: Some((0, 0)) };
             out.extend(self.reader.read(ap_ticks, &report).events);
         }
-        for (ticks, source) in resets {
-            let report = Report::McuReset { source, ticks, count: 0, at: Some(ticks) };
-            out.extend(self.reader.read(ap_ticks, &report).events);
+        if std::mem::take(&mut half.gave_up) {
+            out.push(Happening::at(VirtualTime(tick::ns(half.ticks)), Event::Log(mcu::UNANSWERED.into())));
+        }
+        if self.next_sense.is_some_and(|at| half.ticks >= at) {
+            self.next_sense = Some(half.ticks.saturating_add(mcu::SENSE_PERIOD));
+            let values = changed(&mut self.sensed, &half.board_signals());
+            if !values.is_empty() {
+                let report = Report::Sense { mcu_ticks: half.ticks, values, at: Some(half.ticks) };
+                out.extend(self.reader.read(ap_ticks, &report).events);
+            }
         }
         if half.ticks < self.next_sample {
             return false;
@@ -317,7 +340,7 @@ impl Robot for Alone {
     fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
         match input {
             Input::Button { id, hold } if !ending => {
-                let key = BUTTONS.iter().position(|name| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
+                let key = BUTTONS.iter().position(|(name, _)| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
                 self.half.press_key(key, hold.0.div_ceil(1_000_000));
                 Ok(None)
             }

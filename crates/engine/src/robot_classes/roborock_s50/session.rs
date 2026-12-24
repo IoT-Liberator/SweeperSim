@@ -4,7 +4,7 @@
 //! processor at a time and what it reports is told as events and, for the apps,
 //! as lines of text.
 
-use super::events::Reader;
+use super::{events::Reader, BUTTONS};
 use crate::{
     processor::{Inspect, Inspected},
     robot_classes::{
@@ -17,9 +17,6 @@ use crate::{
     tick,
 };
 use std::{io::Write, num::NonZeroU64, sync::Arc};
-
-/// The robot's buttons and the panel keys they are.
-const BUTTONS: [(&str, char); 3] = [("start", 'A'), ("dock", 'B'), ("spot", 'C')];
 
 /// What the reports of the board add up to.
 struct Told {
@@ -122,7 +119,7 @@ fn config(setup: &Setup) -> Result<Config, String> {
     } else {
         match filled(&mcu)?.artifacts() {
             Some(ImageArtifacts::Raw(firmware)) => firmware.clone(),
-            _ => return Err("the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet".into()),
+            _ => return Err(crate::robot_classes::RAW_MCU_IMAGE_ONLY.into()),
         }
     };
     let options = options(setup)?;

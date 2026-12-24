@@ -721,7 +721,9 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             _ => {}
         }
     }
+    // A session with an emulated chip or a register library runs to deadlines.
     let board = spec.processors.values().any(|p| p.registers)
+        || spec.firmware.is_some()
         || spec.root.is_some()
         || spec.flash.is_some()
         || spec.device_tree.is_some();

@@ -38,6 +38,9 @@ pub(crate) const VERSION_BURST: usize = 4 * VERSION_REQUEST.len();
 /// may not be listening yet.
 const ASK_AGAIN: u64 = 100 * tick::PER_MS;
 const ASKS: u32 = 50;
+pub(crate) const UNANSWERED: &str = "the stand-in asked for the MCU's version 50 times without an answer; it asks no more and does not drive";
+/// How often a run that publishes the board's sensor view looks at it.
+pub(crate) const SENSE_PERIOD: u64 = 50 * tick::PER_MS;
 
 /// How the MCU half is run.
 pub struct Options {
@@ -66,10 +69,12 @@ pub(crate) struct McuHalf {
     pub(crate) version: bool,
     pub(crate) replies: u64,
     /// When the chip had its link to the Linux processor on for the first time
-    /// since its last reset.
+    /// since its last reset. It is up then, and may not be listening yet.
     pub(crate) ready: Option<u64>,
     /// The stand-in's next question for the version and how many it has left.
     asking: Option<(u64, u32)>,
+    /// The stand-in has just given up; whoever tells it takes the note.
+    pub(crate) gave_up: bool,
     pub(crate) next_rx: Option<u64>,
     pub(crate) service: service_console::Terminal,
     pub(crate) next_panel: u64,
@@ -129,7 +134,7 @@ impl McuHalf {
 
     pub(crate) fn for_robot(robot: Arc<robot::Robot>) -> Result<Self, String> {
         let mut bench = Self::unfitted(robot)?;
-        // The IMU joins when the chip starts, unless the probe leaves it out.
+        // The IMU joins when the chip starts.
         for circuit in bench.pinout.circuits.iter().filter(|c| c.part != "bmi160") {
             bench.chip.attach(circuit)?;
         }
@@ -151,6 +156,7 @@ impl McuHalf {
             replies: Default::default(),
             ready: Default::default(),
             asking: Default::default(),
+            gave_up: Default::default(),
             next_rx: Default::default(),
             service: Default::default(),
             next_panel: Default::default(),
@@ -250,8 +256,12 @@ impl McuHalf {
 
     fn ask_version(&mut self) {
         let Some((due, left)) = self.asking.filter(|&(due, _)| self.ticks >= due) else { return };
+        if left == 0 {
+            (self.asking, self.gave_up) = (None, true);
+            return;
+        }
         self.queue_version(self.ticks);
-        self.asking = (left > 1).then_some((due + ASK_AGAIN, left - 1));
+        self.asking = Some((due + ASK_AGAIN, left - 1));
     }
 
     /// Notes a change of the pressed keys (trace channel 8) or bumper
@@ -376,7 +386,8 @@ impl McuHalf {
         let stopped = self.chip.finish(&mut happened);
         let before = self.ticks;
         self.ticks = self.chip.now();
-        // An image is up once it has turned its link on; a library says so.
+        // An image is up once it has turned its link on, which needs no word
+        // from it; a library says so.
         if self.chip.runs_image() && self.ready.is_none() && self.serial_enabled() {
             self.processor_ready(opts, self.ticks);
         }
@@ -453,7 +464,6 @@ impl McuHalf {
             self.rx_inactive,
         );
     }
-
 }
 
 /// The names the S50's recordings give its MCU's resets.

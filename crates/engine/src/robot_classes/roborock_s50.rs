@@ -13,6 +13,9 @@ pub(crate) use options::{Bench, Desk, MapRequest, Options};
 
 use super::{library::LibraryRobot, Class, Processors, Robot, Setup};
 
+/// The robot's buttons and the panel keys they are.
+const BUTTONS: [(&str, char); 3] = [("start", 'A'), ("dock", 'B'), ("spot", 'C')];
+
 pub(crate) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, open };
 
 fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {

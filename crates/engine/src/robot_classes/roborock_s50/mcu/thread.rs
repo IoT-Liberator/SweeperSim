@@ -221,7 +221,7 @@ impl McuThread {
                     if let Ok(frame) = &mut result {
                         frame.host_ns = began.elapsed().as_nanos() as u64;
                         if sense_at.is_some_and(|at| bench.ticks >= at) {
-                            sense_at = Some(bench.ticks.saturating_add(50 * crate::tick::PER_MS));
+                            sense_at = Some(bench.ticks.saturating_add(crate::robot_classes::roborock_s50::mcu::SENSE_PERIOD));
                             frame.sense = Some(bench.board_signals());
                         }
                     }

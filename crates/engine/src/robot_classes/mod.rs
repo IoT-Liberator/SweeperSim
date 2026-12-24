@@ -26,6 +26,9 @@ use crate::{
 };
 use std::{collections::BTreeMap, io::Write, sync::Arc};
 
+/// Why an emulated MCU does not take another kind of image.
+pub(crate) const RAW_MCU_IMAGE_ONLY: &str = "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet";
+
 /// What fills a robot's processors.
 #[derive(Clone)]
 pub(crate) enum Processors {
