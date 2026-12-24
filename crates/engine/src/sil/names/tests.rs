@@ -139,3 +139,14 @@ fn each_input_takes_its_own_field() {
         assert_eq!(input.scale, scale, "{}", input.name);
     }
 }
+
+/// What the robot's body is, every processor may know: also where the floor
+/// sensors sit and where the lidar is.
+#[test]
+fn every_processor_has_the_figures_of_the_body() {
+    let robot = crate::robot::resolve_value("roborock_s50").unwrap().robot;
+    let figures = figures(&robot, &[]);
+    for name in ["cliff_front_left.x", "cliff_side_right.y", "lidar.x", "body.radius"] {
+        assert!(figures.iter().any(|(n, _, _)| n == name), "{name}");
+    }
+}

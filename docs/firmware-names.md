@@ -54,6 +54,8 @@ Codes are 12-bit converter codes, 0 to 4095. `sweepersim_read` gives the unit sh
 | `wheel.pulses_per_turn` | 1 | encoder pulses in one turn of a wheel |
 | `body.radius` | m | outline with the bumper released |
 | `body.x` | m | the outline's centre ahead of the axle |
+| `cliff_*.x` | m | where that floor sensor sits, ahead of the axle |
+| `cliff_*.y` | m | where that floor sensor sits, left of the middle |
 | `lidar.{x,y}` | m | turret axis in the body frame |
 | `lidar.lens_offset` | m | from the turret axis to the lens; used as in the header's formula |
 | `lidar.lens_angle` | rad | used as in the header's formula |

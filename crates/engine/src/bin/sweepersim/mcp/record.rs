@@ -108,7 +108,8 @@ impl Record {
                 event["seq"] = json!(self.events.len() + 1);
                 if event["kind"] == "console" {
                     let t = event["t_ns"].as_f64().unwrap_or(0.0) / 1e6;
-                    let text = event["text"].as_str().unwrap_or("").chars().take(4000).collect();
+                    // A line is as long as the console takes: a map is one.
+                    let text = event["text"].as_str().unwrap_or("").to_string();
                     self.line(t, text);
                 }
                 self.events.push(event);

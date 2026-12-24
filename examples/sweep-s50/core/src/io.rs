@@ -7,6 +7,8 @@ pub struct Ray {
     pub metres: f32,
     /// Radians from straight ahead, counterclockwise.
     pub angle: f32,
+    /// Where the lens was, x and y in the body frame.
+    pub lens: (f32, f32),
 }
 
 /// An edge of a dock infrared receiver.
@@ -37,7 +39,7 @@ pub struct McuInput {
     pub bin_removed: bool,
     pub wheel_drop: [bool; 2],
     /// Raw pack voltage code.
-    pub battery_adc: u16,
+    pub battery_volts: f32,
     pub wheel_current: [f32; 2],
     pub ir: [IrEdge; 8],
     pub ir_count: usize,

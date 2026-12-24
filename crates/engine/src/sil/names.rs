@@ -60,6 +60,8 @@ enum Figure {
     PulsesPerTurn,
     BodyRadius,
     BodyX,
+    /// Where a floor sensor sits: x or y.
+    FloorPlace(usize),
     LidarPosition(usize),
     LensOffset,
     LensAngle,
@@ -132,6 +134,8 @@ const FIGURES: &[Row<Figure>] = &[
     row("wheel.pulses_per_turn", "1", &[Figure::PulsesPerTurn], "encoder pulses in one turn of a wheel"),
     row("body.radius", "m", &[Figure::BodyRadius], "outline with the bumper released"),
     row("body.x", "m", &[Figure::BodyX], "the outline's centre ahead of the axle"),
+    row("cliff_*.x", "m", &[Figure::FloorPlace(0)], "where that floor sensor sits, ahead of the axle"),
+    row("cliff_*.y", "m", &[Figure::FloorPlace(1)], "where that floor sensor sits, left of the middle"),
     row("lidar.{x,y}", "m", &[Figure::LidarPosition(0), Figure::LidarPosition(1)], "turret axis in the body frame"),
     row("lidar.lens_offset", "m", &[Figure::LensOffset], "from the turret axis to the lens; used as in the header's formula"),
     row("lidar.lens_angle", "rad", &[Figure::LensAngle], "used as in the header's formula"),
@@ -405,13 +409,24 @@ pub(crate) fn value(robot: &Robot, source: Source, sensors: &Sensors, view: &Boa
     }
 }
 
-/// The figures of `robot` with their values. `bauds` are the speeds of the
+/// The figures of `robot` with their values: what its body is, the same for
+/// every processor. `bauds` are the speeds of one
 /// processor's ports by name.
-pub(crate) fn figures(robot: &Robot, role: Role, bauds: &[(&str, u32)]) -> Vec<(String, &'static str, f64)> {
-    let lidar = robot.lidar.filter(|_| role != Role::Motion);
+pub(crate) fn figures(robot: &Robot, bauds: &[(&str, u32)]) -> Vec<(String, &'static str, f64)> {
+    // What the robot's body is, every processor may know.
+    let lidar = robot.lidar;
     let power = robot.charging.as_ref().map(|side| &side.power);
     let mut all = Vec::new();
     for row in FIGURES {
+        if let Figure::FloorPlace(axis) = row.kinds[0] {
+            for (i, sensor) in floor_sensors(robot).enumerate() {
+                let value = pose(robot, FloorDrop(i))[axis];
+                if value.is_finite() {
+                    all.push((row.pattern.replace("cliff_*", sensor), row.unit, value));
+                }
+            }
+            continue;
+        }
         for (name, &kind) in expand(row.pattern).into_iter().zip(row.kinds) {
             let value = match kind {
                 Figure::Track => Some(robot.track),
@@ -419,6 +434,7 @@ pub(crate) fn figures(robot: &Robot, role: Role, bauds: &[(&str, u32)]) -> Vec<(
                 Figure::PulsesPerTurn => Some(robot.model.encoder_ticks[0]),
                 Figure::BodyRadius => Some(robot.radius),
                 Figure::BodyX => Some(robot.shell_x),
+                Figure::FloorPlace(_) => None,
                 Figure::LidarPosition(axis) => lidar.map(|l| [l.forward, 0.0][axis]),
                 Figure::LensOffset => lidar.map(|l| l.lens[0]),
                 Figure::LensAngle => lidar.map(|l| l.lens[1]),

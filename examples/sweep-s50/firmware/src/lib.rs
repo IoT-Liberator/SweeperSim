@@ -2,7 +2,6 @@
 //! The only code that knows the simulator: it turns what a processor is given
 //! into the inputs of `sweep-core` and back, and carries the bytes of the two
 //! halves over the port between them. One library serves both processors.
-use std::alloc::{alloc_zeroed, Layout};
 use std::fmt::Write as _;
 use sweep_core::{map, Ap, Body, IrEdge, Mcu, McuInput, Ray};
 use sweepersim_firmware::{firmware, Firmware, Input, Output, Port, Refusal, Robot, Step};
@@ -30,7 +29,7 @@ struct Wiring {
 }
 
 enum Half {
-    Ap { ap: Box<Ap>, scanner: Output, line: String },
+    Ap { ap: Box<Ap>, lidar: Lidar, scanner: Output, line: String },
     Mcu { mcu: Box<Mcu>, wiring: Box<Wiring> },
 }
 
@@ -42,12 +41,39 @@ struct Sweep {
     step_ns: u64,
 }
 
+/// Where the scanner's lens is when it measures, from the figures of the lidar
+/// by the formula in `sweepersim_firmware.h`.
+#[derive(Clone, Copy)]
+struct Lidar {
+    turret: (f64, f64),
+    offset: f64,
+    angle: f64,
+}
+
+impl Lidar {
+    fn of(robot: &Robot) -> Result<Self, Refusal> {
+        Ok(Self {
+            turret: (robot.figure("lidar.x")?, robot.figure("lidar.y")?),
+            offset: robot.figure("lidar.lens_offset")?,
+            angle: robot.figure("lidar.lens_angle")?,
+        })
+    }
+
+    fn ray(&self, ray: &sweepersim_firmware::Ray) -> Ray {
+        let around = ray.angle + self.angle;
+        let lens = (self.turret.0 - self.offset * around.cos(), self.turret.1 - self.offset * around.sin());
+        Ray { metres: ray.metres as f32, angle: ray.angle as f32, lens: (lens.0 as f32, lens.1 as f32) }
+    }
+}
+
 fn body(robot: &Robot) -> Result<Body, Refusal> {
     let mut cliff = [(0.0, 0.0); 8];
     let mut cliff_count = 0;
-    for (name, input) in robot.inputs() {
-        if let Some(pose) = robot.pose(input).filter(|_| name.ends_with(".drop") && cliff_count < cliff.len()) {
-            cliff[cliff_count] = (pose[0] as f32, pose[1] as f32);
+    // The places of the floor sensors, in the order of their bits.
+    for (name, x) in robot.figures() {
+        let Some(sensor) = name.strip_prefix("cliff_").and_then(|rest| rest.strip_suffix(".x")) else { continue };
+        if cliff_count < cliff.len() {
+            cliff[cliff_count] = (x as f32, robot.figure(&format!("cliff_{sensor}.y"))? as f32);
             cliff_count += 1;
         }
     }
@@ -56,8 +82,6 @@ fn body(robot: &Robot) -> Result<Body, Refusal> {
         radius: robot.figure("body.radius")? as f32,
         track: robot.figure("wheel.track")? as f32,
         pulse_m: (turn / robot.figure("wheel.pulses_per_turn")?) as f32,
-        // Only the navigating half has the lidar's figures.
-        lidar: (robot.find_figure("lidar.x").unwrap_or(0.0) as f32, robot.find_figure("lidar.y").unwrap_or(0.0) as f32),
         cliff,
         cliff_count,
     })
@@ -112,7 +136,7 @@ fn mcu_input(step: &Step, step_ns: u64, w: &Wiring) -> McuInput {
         charging: step.is_on(w.charging),
         bin_removed: step.is_on(w.bin),
         wheel_drop: w.hanging.map(|input| step.is_on(input)),
-        battery_adc: step.raw(w.battery) as u16,
+        battery_volts: step.read(w.battery) as f32,
         wheel_current: w.current.map(|input| step.read(input) as f32),
         ..McuInput::default()
     };
@@ -136,29 +160,14 @@ fn mcu_input(step: &Step, step_ns: u64, w: &Wiring) -> McuInput {
 
 /// `@pose`, `@phase` and `@map` lines for the evaluation, and the events.
 fn report(ap: &mut Ap, out: &mut String, ms: u64) {
-    const PHASES: [&str; 13] = [
-        "survey",
-        "undock",
-        "wall_follow",
-        "coverage",
-        "explore",
-        "return",
-        "dock",
-        "charge",
-        "lifted",
-        "relocalize",
-        "fault",
-        "done",
-        "paused",
-    ];
     out.clear();
-    while let Some((what, v)) = ap.poll_event() {
+    while let Some(sweep_core::nav::Event { what, value, phase }) = ap.poll_event() {
         let p = ap.report_pose();
-        if PHASES.contains(&what) {
+        if phase {
             let _ = writeln!(out, "@phase {what}");
         } else if what != "select" {
             let at = ms as f32 / 1000.0;
-            let _ = writeln!(out, "ev t={at:.1} {what} {v:.3} at {:.2},{:.2} volts={:.2}", p.x, p.y, ap.volts);
+            let _ = writeln!(out, "ev t={at:.1} {what} {value:.3} at {:.2},{:.2} volts={:.2}", p.x, p.y, ap.volts);
         }
     }
     if ap.state == sweep_core::nav::State::Idle {
@@ -208,17 +217,12 @@ impl Firmware for Sweep {
         let (half, peer) = match robot.find_port("ap") {
             Some(peer) => (Half::Mcu { mcu: Box::new(Mcu::new(body(robot)?)), wiring: Box::new(wiring(robot)?) }, peer),
             None => {
-                // SAFETY: Ap is valid when zeroed (plain values, and enums
-                // whose first variant is zero); init() then sets it up. It is
-                // too large to build on the stack.
-                let mut ap = unsafe {
-                    let p = alloc_zeroed(Layout::new::<Ap>()).cast::<Ap>();
-                    assert!(!p.is_null());
-                    Box::from_raw(p)
-                };
-                ap.init(body(robot)?);
+                let ap = Ap::boxed(body(robot)?);
                 let scanner = robot.output("lidar.duty")?;
-                (Half::Ap { ap, scanner, line: String::with_capacity(1 << 19) }, robot.port("mcu")?)
+                (
+                    Half::Ap { ap, lidar: Lidar::of(robot)?, scanner, line: String::with_capacity(1 << 19) },
+                    robot.port("mcu")?,
+                )
             }
         };
         Ok(Self { half, peer, console: robot.port("console")?, step_ns: robot.step_ns() })
@@ -228,10 +232,9 @@ impl Firmware for Sweep {
         let t_us = step.time_ns() / 1000;
         let received = step.received(self.peer);
         let frame = match &mut self.half {
-            Half::Ap { ap, scanner, line } => {
+            Half::Ap { ap, lidar, scanner, line } => {
                 ap.receive(t_us, received);
-                let rays: Vec<Ray> =
-                    step.rays().iter().map(|ray| Ray { metres: ray.metres as f32, angle: ray.angle as f32 }).collect();
+                let rays: Vec<Ray> = step.rays().iter().map(|ray| lidar.ray(ray)).collect();
                 let o = ap.step(t_us, &rays);
                 step.set(*scanner, o.scanner.into());
                 report(ap, line, t_us / 1000);

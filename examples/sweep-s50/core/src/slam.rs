@@ -29,7 +29,6 @@ pub struct Slam {
     pub scan: [Point; SCAN_MAX],
     pub scan_len: usize,
     scan_at: u64,
-    pub turned: f32,
     /// Live returns by bearing bin: world point and time.
     pub live: [(f32, f32, u64); 360],
     pub quality: f32,
@@ -91,7 +90,6 @@ impl Slam {
         self.pose.x += ds * cosf(mid);
         self.pose.y += ds * sinf(mid);
         self.pose.th += dth;
-        self.turned += fabsf(dth);
         self.travelled += fabsf(ds);
         // Gravity showing on x or y means the body is pitched or rolled.
         let tilt = hypotf(s.accel_mm_s2[0] as f32, s.accel_mm_s2[1] as f32) / 9810.0;
@@ -99,14 +97,14 @@ impl Slam {
     }
 
     /// Store new rays. True when a revolution's worth is ready.
-    pub fn rays(&mut self, body: &Body, t_us: u64, rays: &[Ray]) -> bool {
+    pub fn rays(&mut self, t_us: u64, rays: &[Ray]) -> bool {
         for r in rays {
             let bin = (((r.angle.to_degrees() + 720.0) as usize) % 360).min(359);
             if r.metres <= 0.0 {
                 self.live[bin].2 = 0;
                 continue;
             }
-            let (ox, oy) = self.pose.apply(body.lidar.0, body.lidar.1);
+            let (ox, oy) = self.pose.apply(r.lens.0, r.lens.1);
             let a = self.pose.th + r.angle;
             let (x, y) = (ox + r.metres * cosf(a), oy + r.metres * sinf(a));
             self.live[bin] = (x, y, t_us);
@@ -190,7 +188,7 @@ impl Slam {
     }
 
     /// Match the collected revolution, correct the pose and draw it.
-    pub fn update(&mut self, m: &mut Map, mapping: bool, yaw_rate: f32) {
+    pub fn update(&mut self, m: &mut Map, yaw_rate: f32) {
         let fast = fabsf(yaw_rate) > 0.7;
         let tilted = self.tilt > 0.05;
         if self.scan_len > 60 && !tilted {
@@ -206,7 +204,7 @@ impl Slam {
             }
             // Draw only scans that agree with the map, or reach new ground.
             let trust = !fast && (q > 0.3 || self.bad_scans > 15);
-            if mapping && trust {
+            if trust {
                 for k in 0..self.scan_len {
                     let p = self.scan[k];
                     m.ray(p.ox, p.oy, p.x, p.y);
@@ -297,7 +295,6 @@ impl Slam {
                 self.scan[k] = Point { x, y, ox: p.x, oy: p.y };
             }
             let (dx, dy, dth, q) = self.refine(m, 0.08, 0.04, 40, 0.0);
-            // returns through a known wall speak against the candidate
             if q > best.0 {
                 best = (q, Pose { x: p.x + dx, y: p.y + dy, th: p.th + dth });
             }

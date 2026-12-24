@@ -72,7 +72,7 @@ fn a_recording_survives_a_new_input_and_finds_the_first_difference() {
             replay.difference,
             replay.truncated
         ),
-        (20, 20, None, Some(false))
+        (20, 20, None, false)
     );
 
     let changed = Recording::read(file.as_slice())
@@ -89,9 +89,46 @@ fn a_recording_survives_a_new_input_and_finds_the_first_difference() {
         ),
         (10, "fan.duty", "0.5", "0.6")
     );
-    // A file cut off in the middle of a block is an error, not a match.
-    let cut = Recording::read(&file[..file.len() - 9])
+    // Cut anywhere, or with a step's record lost, it is an error, not a match.
+    let replayed = |file: &[u8]| {
+        Recording::read(file)?
+            .replay_into::<Echo<false, 5>>("mcu")
+            .map_err(std::io::Error::other)
+    };
+    let header = 16 + u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+    for length in header..file.len() {
+        assert!(replayed(&file[..length]).is_err(), "cut at {length}");
+    }
+    let mut ended_early = file[..header].to_vec();
+    ended_early.extend([0, 20, 0]);
+    let error = replayed(&ended_early).unwrap_err().to_string();
+    assert!(error.contains("20 steps"), "{error}");
+}
+
+/// The header says what its columns are and where the format is written down,
+/// and a difference in a recording that starts mid-run says so.
+#[test]
+fn a_recording_describes_itself() {
+    let echo = table::<Echo<false, 5>>(c"echo", None, c"mcu");
+    let mut running = Running::start(&echo, HAS).unwrap();
+    let mut file = Vec::new();
+    // SAFETY: the test robot stays for the rest of the process.
+    let mut writer =
+        unsafe { Writer::new(&mut file, &[("from_step", "500".into())], &[running.robot]) }
+            .unwrap();
+    running.values[0] = 1.0;
+    running.record(&mut writer, 500);
+    writer.finish(false).unwrap();
+    let recording = Recording::read(file.as_slice()).unwrap();
+    assert_eq!(
+        recording.get("columns.input"),
+        Some("name\tunit\tflags\tmin\tmax\tscale\toffset\tx\ty\tz\troll\tpitch\tyaw")
+    );
+    assert!(recording.get("format").unwrap().ends_with("recording.rs"));
+    let difference = recording
+        .replay_into::<Echo<false, 6>>("mcu")
         .unwrap()
-        .replay_into::<Echo<false, 5>>("mcu");
-    assert!(cut.map_or(true, |replay| replay.truncated.is_none()));
+        .difference
+        .unwrap();
+    assert_eq!(difference.from_step, 500);
 }

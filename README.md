@@ -77,10 +77,8 @@ To write a controller, start from one of these:
 
 | Start from | For |
 | --- | --- |
-| [`examples/sweep-s50`](examples/sweep-s50/) | A complete cleaning robot on the firmware interface, with tests |
-| [`examples/v2-firmware`](examples/v2-firmware/src/lib.rs) | The smallest version 2 library for both processors |
-| [`examples/native-firmware`](examples/native-firmware/) | Version 1: wall following with the lidar |
-| [`examples/dock-firmware`](examples/dock-firmware/src/lib.rs) | Finding the station and charging |
+| [`examples/minimal-universal`](examples/minimal-universal/) | The smallest firmware, in Rust and in C, for any robot: start here ([how](examples/README.md)) |
+| [`examples/sweep-s50`](examples/sweep-s50/) | A complete cleaning robot on the S50's two processors, with tests |
 | [`firmware/`](firmware/README.md) | S50 controllers for the processor slots and for a real Linux |
 | `firmware_template` in [MCP](docs/mcp.md) | A new crate of your own, written for you |
 

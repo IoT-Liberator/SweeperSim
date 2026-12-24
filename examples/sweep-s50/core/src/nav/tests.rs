@@ -5,17 +5,6 @@ use crate::{Mcu, McuInput};
 use std::boxed::Box;
 extern crate std;
 
-fn ap() -> Box<Ap> {
-    // SAFETY: Ap consists of plain values and enums whose first variant is zero.
-    let mut ap: Box<Ap> = unsafe {
-        let p = std::alloc::alloc_zeroed(std::alloc::Layout::new::<Ap>()) as *mut Ap;
-        assert!(!p.is_null());
-        Box::from_raw(p)
-    };
-    ap.init(Body::example());
-    ap
-}
-
 struct Bench {
     ap: Box<Ap>,
     mcu: Mcu,
@@ -29,7 +18,7 @@ struct Bench {
 impl Bench {
     fn new() -> Self {
         Bench {
-            ap: ap(),
+            ap: Ap::boxed(Body::example()),
             mcu: Mcu::new(Body::example()),
             ms: 0,
             pins: McuInput::default(),
@@ -46,7 +35,7 @@ impl Bench {
             let t = self.ms * 1000;
             self.pins.t_us = t;
             self.pins.dt = 0.001;
-            let rays = [Ray { metres: 1.0, angle: (self.ms % 200) as f32 * 0.0314 }];
+            let rays = [Ray { metres: 1.0, angle: (self.ms % 200) as f32 * 0.0314, lens: (0.0, 0.0) }];
             let a = self.ap.step(t, &rays);
             if let (Some(f), false) = (a.tx, self.cut) {
                 self.mcu.receive(t, f.bytes());
@@ -62,7 +51,8 @@ impl Bench {
             if let (Some(f), false) = (m.tx, self.cut) {
                 self.ap.receive(t, f.bytes());
             }
-            while let Some((what, _)) = self.ap.poll_event() {
+            while let Some(event) = self.ap.poll_event() {
+                let what = event.what;
                 self.said.push(what);
             }
         }
@@ -121,7 +111,7 @@ fn an_interrupted_job_goes_on_once_when_charged() {
     b.ap.state_t = 1;
     b.ap.resume_clean = true;
     b.pins.dock_present = true;
-    b.pins.battery_adc = 3770; // 16.3 V
+    b.pins.battery_volts = 16.3;
     b.ap.volts = 16.3;
     b.run(61_000);
     assert!(b.said.contains(&"resume") && b.ap.resumed, "{:?}", b.said);
@@ -132,7 +122,8 @@ fn an_interrupted_job_goes_on_once_when_charged() {
     for _ in 0..400 {
         b.ap.battery();
     }
-    while let Some((what, _)) = b.ap.poll_event() {
+    while let Some(event) = b.ap.poll_event() {
+        let what = event.what;
         b.said.push(what);
     }
     assert!(b.said.contains(&"low_battery") && !b.ap.resume_clean, "{:?}", b.said);

@@ -13,9 +13,19 @@
 //! The file: `SWEEPREC`, the format version and the length of the text header
 //! as 32-bit little-endian integers, the header (`key=value` lines), then
 //! records: `1 step` (a new step), `2 processor kind length packed-length
-//! packed` (a block), `0 steps truncated` (the end). Numbers outside blocks are
-//! LEB128. A block is packed as the XOR with the processor's previous block of
-//! the same kind, written as runs: zeros skipped, bytes that differ.
+//! packed` (a block), `0 steps truncated` (the end, with the number of `1`
+//! records before it). Numbers outside blocks are LEB128. A block is packed as
+//! the XOR with the processor's previous block of the same kind, written as
+//! runs: how many are zero, how many follow, those bytes.
+//!
+//! What a block holds, little-endian, with the lengths of the header's lists:
+//! - kind 1, the flash at the start: its bytes;
+//! - kind 2, what a step was given: `u64` time in ns; an `f64` for each input;
+//!   `u32` rays, each `u64` time, `u32` bin, `u32` scanner, `f64` metres,
+//!   `f64` angle; `u32` changes, each `u64` time, `u32` input, `f64` value;
+//!   for each port `u32` length, the bytes received, `u32` room to send;
+//! - kind 3, what it answered: `i32` result; an `f64` for each output; for each
+//!   port `u32` length and the bytes sent; `u32` length and the error sentence.
 
 use crate::{c, Firmware};
 use std::ffi::{c_char, CStr, CString};
@@ -71,7 +81,13 @@ impl<W: Write> Writer<W> {
         header: &[(&str, String)],
         robots: &[&c::Robot],
     ) -> io::Result<Self> {
-        let mut text = String::new();
+        let mut text = format!(
+            "format=crates/firmware/src/recording.rs\n\
+             columns.figure=name\tunit\tvalue\n\
+             columns.input=name\tunit\tflags\tmin\tmax\tscale\toffset\tx\ty\tz\troll\tpitch\tyaw\n\
+             columns.output={}\n",
+            "name\tunit\tflags\tmin\tmax\tscale\toffset\tx\ty\tz\troll\tpitch\tyaw"
+        );
         for (key, value) in header {
             let _ = writeln!(text, "{key}={}", value.replace(['\n', '\r'], " "));
         }
@@ -476,6 +492,9 @@ pub struct Difference {
     pub what: String,
     pub recorded: String,
     pub replayed: String,
+    /// The step the recording starts at. Above 0 the libraries started fresh in
+    /// the middle of the run, so firmware that keeps state differs.
+    pub from_step: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -485,8 +504,8 @@ pub struct Replay {
     /// Answers compared.
     pub compared: u64,
     pub difference: Option<Difference>,
-    /// `Some(true)`: cut short by a size limit; `None`: the run did not close.
-    pub truncated: Option<bool>,
+    /// A size limit ended the recording before the run did.
+    pub truncated: bool,
 }
 
 /// A recording being read.
@@ -584,14 +603,20 @@ impl<R: Read> Recording<R> {
 
     /// Gives each library what was recorded for its processor, in the recorded
     /// order, and finds the first answer that differs. The world does not react
-    /// to what a changed library drives. `Err`: the replay could not be done.
+    /// to what a changed library drives. `Err`: the replay could not be done,
+    /// also because the file is damaged or has no end.
     pub fn replay(mut self, libraries: &[Option<&c::Firmware>]) -> Result<Replay, String> {
         let mut replay = Replay {
             steps: 0,
             compared: 0,
             difference: None,
-            truncated: None,
+            truncated: false,
         };
+        let mut steps_seen = 0u64;
+        let from_step = self
+            .get("from_step")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
         let mut running: Vec<Option<Running>> = self.robots.iter().map(|_| None).collect();
         let mut previous: Vec<[Vec<u8>; 3]> =
             self.robots.iter().map(|_| Default::default()).collect();
@@ -600,13 +625,29 @@ impl<R: Read> Recording<R> {
         let shown = |e: io::Error| format!("the recording: {e}");
         loop {
             match self.byte().map_err(shown)? {
-                None => return Ok(replay),
+                None => {
+                    return Err(format!(
+                        "the recording is cut off: it has no end after {steps_seen} steps"
+                    ))
+                }
                 Some(0) => {
-                    self.number().map_err(shown)?;
-                    replay.truncated = self.byte().map_err(shown)?.map(|b| b != 0);
+                    let steps = self.number().map_err(shown)?;
+                    let truncated = self.byte().map_err(shown)?;
+                    if steps != steps_seen
+                        || !matches!(truncated, Some(0 | 1))
+                        || self.byte().map_err(shown)?.is_some()
+                    {
+                        return Err(format!(
+                            "the recording is damaged: it ends after {steps} steps and holds {steps_seen}"
+                        ));
+                    }
+                    replay.truncated = truncated == Some(1);
                     return Ok(replay);
                 }
-                Some(1) => step = self.number().map_err(shown)?,
+                Some(1) => {
+                    step = self.number().map_err(shown)?;
+                    steps_seen += 1;
+                }
                 Some(2) => {
                     let (index, kind) = self.block(&mut previous).map_err(shown)?;
                     let Some(Some(table)) = libraries.get(index) else {
@@ -643,6 +684,7 @@ impl<R: Read> Recording<R> {
                                     what,
                                     recorded,
                                     replayed,
+                                    from_step,
                                 });
                                 return Ok(replay);
                             }

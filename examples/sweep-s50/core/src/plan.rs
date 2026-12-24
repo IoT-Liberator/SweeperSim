@@ -18,7 +18,6 @@ pub struct Planner {
     queue: [u32; CELLS],
     pub path: [u32; MAX_PATH],
     pub path_len: usize,
-    pub rooms: u8,
 }
 
 const DIRS: [(i32, i32, u32); 8] =
@@ -261,7 +260,6 @@ impl Planner {
                 }
             }
         }
-        self.rooms = label;
     }
 
     pub fn path_point(&self, k: usize) -> (f32, f32) {

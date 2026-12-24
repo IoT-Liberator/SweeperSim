@@ -64,8 +64,8 @@ same code would work over a UART. They carry counters and states, not events,
 so a lost message needs no retransmission.
 
 **Dimensions come from the simulator**, in the figures and places of the robot
-given at start (`firmware/src/lib.rs`, `body`). The battery thresholds and the voltage divider in
-`mcu.rs` are those of the simulator's S50 model, not measurements of a robot.
+given at start (`firmware/src/lib.rs`, `body`). The battery thresholds are those
+of the simulator's S50 model, not measurements of a robot.
 
 ## When it stops
 

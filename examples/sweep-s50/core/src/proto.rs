@@ -210,8 +210,6 @@ fn parse(bytes: &[u8]) -> Option<Message> {
 pub struct Decoder {
     buf: [u8; MAX_FRAME],
     len: usize,
-    /// Messages rejected by the checksum.
-    pub bad: u32,
 }
 
 impl Default for Decoder {
@@ -222,7 +220,7 @@ impl Default for Decoder {
 
 impl Decoder {
     pub const fn new() -> Self {
-        Decoder { buf: [0; MAX_FRAME], len: 0, bad: 0 }
+        Decoder { buf: [0; MAX_FRAME], len: 0 }
     }
 
     pub fn push(&mut self, byte: u8) -> Option<Message> {
@@ -244,7 +242,6 @@ impl Decoder {
             if crc == crc16(&self.buf[2..total - 2]) {
                 return parse(&self.buf[..total - 2]);
             }
-            self.bad += 1;
         }
         None
     }

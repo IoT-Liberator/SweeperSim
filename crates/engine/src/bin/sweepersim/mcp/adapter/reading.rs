@@ -201,7 +201,7 @@ impl Adapter {
         let record = self.record(args)?;
         let view = args["view"].as_str().unwrap_or("top");
         if view == "map" && record.map.is_none() {
-            return Err(Fail::new("not_found", "The firmware has reported no map.").hint("Print an `@map W H CELL X0 Y0 CELLS` line to standard error; see sweepersim://robot/roborock_s50/io."));
+            return Err(Fail::new("not_found", "The firmware has reported no map.").hint("Print an `@map W H CELL X0 Y0 CELLS` line on the console; see sweepersim://robot/roborock_s50/io."));
         }
         let format = args["format"].as_str().unwrap_or("png");
         if format == "svg" && args.get("max_px").is_some() {

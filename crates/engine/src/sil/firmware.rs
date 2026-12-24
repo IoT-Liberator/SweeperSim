@@ -421,7 +421,7 @@ fn tell(seat: &Seat, inputs: &[names::Input], outputs: &[names::Output]) -> Told
     let robot = seat.robot;
     let mut strings = Vec::new();
     let bauds: Vec<_> = seat.peer.into_iter().collect();
-    let figures: Box<[c::Figure]> = names::figures(robot, seat.role, &bauds)
+    let figures: Box<[c::Figure]> = names::figures(robot, &bauds)
         .into_iter()
         .map(|(name, unit, value)| c::Figure { name: keep(&mut strings, &name), unit: keep(&mut strings, unit), value })
         .collect();

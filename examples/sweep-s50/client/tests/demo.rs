@@ -71,3 +71,18 @@ fn a_lost_link_and_a_halted_processor_stop_the_robot() {
     }
     s.close().unwrap();
 }
+
+/// A drop the robot has met goes on its map, so it does not keep driving back.
+#[test]
+#[ignore = "needs the sweepersim server built into the same target directory"]
+fn a_drop_is_not_met_again_and_again_and_the_map_arrives() {
+    let paths = paths("drops");
+    let mut server = paths.server().unwrap();
+    let mut s = Session::create(&mut server, &Setup::scene("room")).unwrap();
+    s.press("start").unwrap();
+    s.run(600_000).unwrap();
+    let cliffs = s.metrics().unwrap()["cliff_events"].as_u64().unwrap();
+    assert!(cliffs < 20, "{cliffs} cliff events");
+    s.picture("map", "out/map.png").unwrap();
+    s.close().unwrap();
+}

@@ -11,8 +11,6 @@ pub struct Body {
     pub track: f32,
     /// Travel of a wheel per encoder pulse.
     pub pulse_m: f32,
-    /// The lidar turret.
-    pub lidar: (f32, f32),
     /// Floor sensors, in the order of the cliff bits.
     pub cliff: [(f32, f32); 8],
     pub cliff_count: usize,
@@ -23,7 +21,7 @@ impl Body {
     pub fn example() -> Self {
         let mut cliff = [(0.0, 0.0); 8];
         cliff[..4].copy_from_slice(&[(0.165, 0.05), (0.165, -0.05), (0.065, 0.16), (0.065, -0.16)]);
-        Body { radius: 0.176, track: 0.239, pulse_m: 0.22 / 262.0, lidar: (0.031, 0.0), cliff, cliff_count: 4 }
+        Body { radius: 0.176, track: 0.239, pulse_m: 0.22 / 262.0, cliff, cliff_count: 4 }
     }
 }
 

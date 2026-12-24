@@ -38,6 +38,14 @@ const STATUS_TIMEOUT_US: u64 = 200_000;
 /// Commands the motor controller may leave unacknowledged.
 const UNACKED_MAX: u16 = 30;
 
+/// What the robot reports: a phase it enters, or something that happened.
+#[derive(Clone, Copy, Debug)]
+pub struct Event {
+    pub what: &'static str,
+    pub value: f32,
+    pub phase: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[repr(u8)]
 pub enum State {
@@ -160,7 +168,6 @@ pub struct Ap {
     dock_tries: u32,
     reloc_tries: u32,
     reloc_from: State,
-    force_draw: bool,
     drop_ms: u32,
     down_ms: u32,
     // health
@@ -191,12 +198,27 @@ pub struct Ap {
     resume_clean: bool,
     resumed: bool,
     finished: bool,
-    events: [(&'static str, f32); EVENTS],
+    events: [Event; EVENTS],
     ev_head: usize,
     ev_tail: usize,
 }
 
 impl Ap {
+    /// A new `Ap` on the heap: it is too large to build on the stack.
+    #[cfg(any(test, feature = "alloc"))]
+    pub fn boxed(body: Body) -> alloc::boxed::Box<Self> {
+        let layout = core::alloc::Layout::new::<Self>();
+        // SAFETY: Ap consists of plain values and enums whose first variant is
+        // zero, so zeroed memory is one; init() then sets it up.
+        let mut ap = unsafe {
+            let memory = alloc::alloc::alloc_zeroed(layout).cast::<Self>();
+            assert!(!memory.is_null());
+            alloc::boxed::Box::from_raw(memory)
+        };
+        ap.init(body);
+        ap
+    }
+
     /// Set up in place. The structure is about 4 MB; allocate it zeroed once.
     pub fn init(&mut self, body: Body) {
         self.body = body;
@@ -211,20 +233,24 @@ impl Ap {
         self.plan.init();
         self.queue = [Manoeuvre { step: Step::None, amount: 0.0 }; 4];
         self.queue_len = 0;
-        self.events = [("", 0.0); EVENTS];
+        self.events = [Event { what: "", value: 0.0, phase: false }; EVENTS];
         self.goal = usize::MAX;
         self.last_goal = usize::MAX;
     }
 
-    fn say(&mut self, what: &'static str, v: f32) {
-        self.events[self.ev_head % EVENTS] = (what, v);
+    fn say(&mut self, what: &'static str, value: f32) {
+        self.put(Event { what, value, phase: false });
+    }
+
+    fn put(&mut self, event: Event) {
+        self.events[self.ev_head % EVENTS] = event;
         self.ev_head += 1;
         if self.ev_head - self.ev_tail > EVENTS {
             self.ev_tail = self.ev_head - EVENTS;
         }
     }
 
-    pub fn poll_event(&mut self) -> Option<(&'static str, f32)> {
+    pub fn poll_event(&mut self) -> Option<Event> {
         if self.ev_tail == self.ev_head {
             return None;
         }
@@ -242,7 +268,9 @@ impl Ap {
     fn go(&mut self, s: State) {
         if self.state != s {
             if self.state.name() != s.name() {
-                self.say(s.name(), self.slam.travelled);
+                // Selecting is a moment between two phases, not one of them.
+                let phase = s != State::Select;
+                self.put(Event { what: s.name(), value: self.slam.travelled, phase });
             }
             self.state = s;
         }
@@ -303,7 +331,7 @@ impl Ap {
             }
             self.echo_at = self.now;
         }
-        if self.slam.rays(&self.body, self.now, rays) {
+        if self.slam.rays(self.now, rays) {
             self.revolution();
         }
         if up {
@@ -364,10 +392,7 @@ impl Ap {
             State::Idle | State::Survey | State::Lifted | State::Relocalize => self.slam.scan_len = 0,
             State::Done | State::Paused | State::Docked | State::Fault => self.slam.scan_len = 0,
             _ => {
-                self.slam.update(&mut self.map, true, self.st.gyro_mrad as f32 * 1e-3);
-                if self.force_draw {
-                    self.slam.bad_scans = 0;
-                }
+                self.slam.update(&mut self.map, self.st.gyro_mrad as f32 * 1e-3);
             }
         }
     }

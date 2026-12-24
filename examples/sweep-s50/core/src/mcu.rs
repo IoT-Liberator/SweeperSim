@@ -13,9 +13,6 @@ const STATUS_PERIOD_US: u64 = 10_000;
 /// A driven wheel without a pulse for this long is faulty.
 const NO_PULSE_MS: u32 = 600;
 const CHARGE_A: f32 = 1.472;
-/// Volts per code of the pack voltage pin: the simulated S50 board's divider.
-/// A real firmware calibrates this.
-const BATTERY_V_PER_CODE: f32 = 17.679 / 4096.0;
 
 pub struct Mcu {
     body: Body,
@@ -201,7 +198,7 @@ impl Mcu {
             keys: self.presses,
             current_ma: s.wheel_current.map(|a| (fabsf(a) * 1000.0) as u16),
             ir: self.ir.heard(s.t_us),
-            battery_mv: (s.battery_adc as f32 * BATTERY_V_PER_CODE * 1000.0) as u16,
+            battery_mv: (s.battery_volts * 1000.0) as u16,
         }
     }
 }

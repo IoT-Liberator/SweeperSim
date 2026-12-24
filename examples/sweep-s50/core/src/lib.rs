@@ -7,6 +7,9 @@
 //! both once per millisecond and carries the bytes of [`proto`] between them.
 #![cfg_attr(not(test), no_std)]
 
+#[cfg(any(test, feature = "alloc"))]
+extern crate alloc;
+
 pub mod dock;
 pub mod geom;
 pub mod io;

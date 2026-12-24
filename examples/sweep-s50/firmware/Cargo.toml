@@ -12,5 +12,5 @@ description = "The sweep demo as firmware libraries for the S50's two processors
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-sweep-core = { path = "../core" }
+sweep-core = { path = "../core", features = ["alloc"] }
 sweepersim-firmware = { path = "../../../crates/firmware" }

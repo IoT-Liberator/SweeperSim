@@ -182,12 +182,8 @@ fn replay_firmware(path: &Path, ap: &Path, mcu: Option<&Path>) -> Result<Report,
         warnings.push("the recording starts mid-run: the libraries start fresh, so a stateful core will differ".into());
     }
     let replay = recording.replay(&tables)?;
-    match replay.truncated {
-        Some(true) => warnings.push("the recording was cut short by its size limit".into()),
-        None if replay.difference.is_none() => {
-            warnings.push("the recording has no end record: its run did not close".into())
-        }
-        _ => {}
+    if replay.truncated {
+        warnings.push("the recording was cut short by its size limit".into());
     }
     let first = replay.difference.map(|d| Difference {
         step: d.step,

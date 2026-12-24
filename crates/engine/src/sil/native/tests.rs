@@ -184,7 +184,7 @@ fn firmware_engine(name: &str) -> (Engine, Arc<crate::robot::Robot>) {
 #[test]
 fn a_ray_ends_on_the_wall() {
     let (mut engine, robot) = firmware_engine("scan");
-    let figures = crate::sil::names::figures(&robot, Role::Both, &[]);
+    let figures = crate::sil::names::figures(&robot, &[]);
     let figure = |name: &str| figures.iter().find(|f| f.0 == name).unwrap().2;
     let (mut hits, mut worst) = (0, 0.0_f64);
     for _ in 0..1500 {

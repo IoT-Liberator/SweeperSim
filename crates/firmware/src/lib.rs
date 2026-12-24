@@ -141,6 +141,15 @@ impl Robot {
             .ok_or_else(|| self.missing("figure", name))
     }
 
+    /// Every figure with its name, for those that the robot's description
+    /// names, such as the places of the floor sensors.
+    pub fn figures(&self) -> impl Iterator<Item = (&str, f64)> {
+        let figures = unsafe { list(self.0.figures, self.0.figure_count) };
+        figures
+            .iter()
+            .map(|figure| (unsafe { text(figure.name) }, figure.value))
+    }
+
     /// Every input with its name, for those that the robot's description names,
     /// such as the cliff sensors.
     pub fn inputs(&self) -> impl Iterator<Item = (&str, Input)> {
