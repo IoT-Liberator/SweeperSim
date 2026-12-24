@@ -131,11 +131,12 @@ impl Map {
     }
 
     /// The robot's body was here, so it is floor: free unknown cells.
-    pub fn stamp_free(&mut self, x: f32, y: f32) {
+    pub fn stamp_free(&mut self, x: f32, y: f32, radius: f32) {
         let (ci, cj) = to_cell(x, y);
-        for j in cj - 3..=cj + 3 {
-            for i in ci - 3..=ci + 3 {
-                if inside(i, j) && (i - ci) * (i - ci) + (j - cj) * (j - cj) <= 9 {
+        let n = (radius / RES) as i32;
+        for j in cj - n..=cj + n {
+            for i in ci - n..=ci + n {
+                if inside(i, j) && (i - ci) * (i - ci) + (j - cj) * (j - cj) <= n * n {
                     let c = idx(i, j);
                     if self.lo[c] > -8 {
                         self.lo[c] -= 1;

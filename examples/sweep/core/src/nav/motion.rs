@@ -183,6 +183,12 @@ impl Ap {
                 let (x, y) = centre(g);
                 self.map.mark_disc(x, y, 0.12, SKIP);
                 self.goal_fails = 0;
+                let p = self.slam.pose;
+                if p.dist(self.refused_at.x, self.refused_at.y) < 0.1 {
+                    self.refusals += 1;
+                } else {
+                    (self.refusals, self.refused_at) = (1, p);
+                }
                 self.say("skip_target", 0.0);
             }
         }

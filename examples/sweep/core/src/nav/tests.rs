@@ -145,3 +145,52 @@ fn lanes_are_as_far_apart_as_the_body_is_wide_enough_for() {
         assert_eq!(ap.lane, cells, "radius {radius}");
     }
 }
+
+#[test]
+fn the_planner_keeps_a_body_of_any_size_off_the_walls() {
+    for radius in [0.1765, 0.124, 0.16] {
+        let ap = Ap::boxed(Body { radius, ..Body::example() }, Pack::example());
+        // a chamfer unit is a third of a cell
+        let kept = ap.map.clr_body as f32 * RES / 3.0;
+        assert!(kept >= radius, "radius {radius}: {kept}");
+    }
+}
+
+#[test]
+fn the_floor_stamped_as_free_stays_under_the_body() {
+    let mut ap = Ap::boxed(Body::example(), Pack::example());
+    ap.map.stamp_free(0.0, 0.0, 0.124);
+    let (i, j) = to_cell(0.0, 0.0);
+    assert_eq!((ap.map.lo[idx(i + 2, j)], ap.map.lo[idx(i + 3, j)]), (-1, 0));
+}
+
+/// Give up `targets` places, each refused three times from where the robot stands.
+fn refuse(ap: &mut Ap, targets: i32) {
+    for k in 0..targets {
+        for _ in 0..3 {
+            ap.goal = cell_at(1.0 + k as f32, 0.0);
+            ap.blocked();
+        }
+    }
+}
+
+fn said(ap: &mut Ap) -> std::vec::Vec<&'static str> {
+    core::iter::from_fn(|| ap.poll_event().map(|e| e.what)).collect()
+}
+
+#[test]
+fn a_robot_that_is_refused_every_way_is_stuck_and_not_done() {
+    let mut b = Bench::new();
+    refuse(&mut b.ap, 3);
+    b.ap.select();
+    let events = said(&mut b.ap);
+    assert!(events.contains(&"stuck") && !events.contains(&"cleaning_done"), "{events:?}");
+}
+
+#[test]
+fn a_target_given_up_on_the_way_does_not_spoil_the_job() {
+    let mut b = Bench::new();
+    refuse(&mut b.ap, 1);
+    b.ap.select();
+    assert!(said(&mut b.ap).contains(&"cleaning_done"));
+}

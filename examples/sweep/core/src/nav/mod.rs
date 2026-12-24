@@ -154,6 +154,9 @@ pub struct Ap {
     goal_deadline: u64,
     goal_fails: u32,
     last_goal: usize,
+    /// Targets given up one after another from where the robot stands.
+    refusals: u32,
+    refused_at: Pose,
     pub room: u8,
     wall_start: Pose,
     wall_dist0: f32,
@@ -225,8 +228,9 @@ impl Ap {
         self.failure = Failure::Motor;
         self.decoder = Decoder::new();
         self.slam.init();
-        // the body with 8 mm to spare, in the grid's 3 units per cell
-        self.map.clr_body = ((body.radius + 0.008) / RES * 3.0) as u8;
+        // the body with 8 mm to spare, in the grid's 3 units per cell; to the
+        // nearest unit, as cutting off would let a small body touch the walls
+        self.map.clr_body = ((body.radius + 0.008) / RES * 3.0 + 0.5) as u8;
         self.map.clear();
         self.plan.init();
         self.queue = [Manoeuvre { step: Step::None, amount: 0.0 }; 4];
@@ -496,6 +500,7 @@ impl Ap {
         self.resumed = false;
         self.low_battery = false;
         self.wall_tries = 0;
+        self.refusals = 0;
         self.go(State::Survey);
     }
 
@@ -631,7 +636,7 @@ impl Ap {
         if self.cmd_v != 0.0 || self.cmd_w != 0.0 || self.state.driving() {
             let p = self.slam.pose;
             if !matches!(self.state, State::Lifted | State::Relocalize) && (self.now / 1000) % 200 < 10 {
-                self.map.stamp_free(p.x, p.y);
+                self.map.stamp_free(p.x, p.y, self.body.radius);
             }
         }
         self.health();

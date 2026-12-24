@@ -67,7 +67,13 @@ impl Ap {
             if self.route(false, Self::frontier) {
                 self.go_keep(State::ToFrontier);
             } else {
-                self.say("cleaning_done", self.slam.travelled);
+                if self.refusals >= 3 && self.slam.pose.dist(self.refused_at.x, self.refused_at.y) < 0.1 {
+                    // every way from here was refused: say what is left, m²
+                    let left = self.count(|m, c| m.free(c) && m.clr[c] >= m.clr_body && m.flags[c] & COVERED == 0);
+                    self.say("stuck", left as f32 * RES * RES);
+                } else {
+                    self.say("cleaning_done", self.slam.travelled);
+                }
                 self.finished = true;
                 self.go(State::Home);
             }
