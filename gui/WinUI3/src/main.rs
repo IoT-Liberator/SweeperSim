@@ -66,11 +66,8 @@ pub(crate) struct Screen {
     pub(crate) stage: stage::Stage,
     pub(crate) drag: Option<Point>,
     pub(crate) shown: u64,
-    pub(crate) held: u64,
-    pub(crate) board_probe: bool,
-    pub(crate) origin: Option<(f64, f64, f64)>,
-    pub(crate) motion: [bool; 2],
-    pub(crate) milestone: u64,
+    /// The script of the bench, echo and board tests; none runs the native one.
+    pub(crate) script: Option<sweepersim_gui_shared::self_test::Script>,
     pub(crate) preview: sweepersim_gui_shared::robot_model::Preview,
     pub(crate) last: Instant,
     pub(crate) problem: String,

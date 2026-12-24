@@ -14,6 +14,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use std::time::Instant;
+use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::Session;
 use sweepersim_gui_shared::Settings;
@@ -191,11 +192,12 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         stage: Default::default(),
         drag: None,
         shown: 0,
-        held: 0,
-        board_probe: test == Some("board"),
-        origin: None,
-        motion: [false; 2],
-        milestone: 0,
+        script: match test {
+            Some("bench") => Some(Script::new(Test::Bench)),
+            Some("echo") => Some(Script::new(Test::Echo)),
+            Some("board") => Some(Script::new(Test::Board)),
+            _ => None,
+        },
         preview: Default::default(),
         last: Instant::now(),
         problem: String::new(),
@@ -213,7 +215,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
             screen.click("Focus")?;
         }
     }
-    if screen.board_probe {
+    if test == Some("board") {
         screen.scene_view.iso = true;
     }
     if screen.sim.config.bench() {

@@ -15,6 +15,7 @@ pub mod robot_model;
 pub mod scene;
 pub mod scene_overlay;
 pub mod scene_view;
+pub mod self_test;
 pub mod session;
 pub mod settings;
 pub mod setup;

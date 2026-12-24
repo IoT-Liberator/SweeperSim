@@ -5,8 +5,9 @@ use adw::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
+use sweepersim_gui_shared::choices;
+use sweepersim_gui_shared::self_test::{Act, Script, Test, MODEL_PICKS};
 use sweepersim_gui_shared::Settings;
-use sweepersim_gui_shared::HZ;
 pub struct SelfTest {
     mode: String,
     models: Choice,
@@ -21,9 +22,8 @@ pub struct SelfTest {
     step: usize,
     held: u64,
     captured: Option<usize>,
-    origin: Option<(f64, f64, f64)>,
-    moved: bool,
-    turned: bool,
+    /// The script of the bench, echo and board tests; none runs the native one.
+    script: Option<Script>,
 }
 impl SelfTest {
     pub fn new(
@@ -36,6 +36,13 @@ impl SelfTest {
         stop: gtk::Button,
         plate: gtk::Button,
     ) -> Self {
+        let script = match mode.as_str() {
+            "bench" => Some(Test::Bench),
+            "echo" => Some(Test::Echo),
+            "board" => Some(Test::Board),
+            _ => None,
+        }
+        .map(Script::new);
         Self {
             mode,
             models,
@@ -50,9 +57,7 @@ impl SelfTest {
             step: 0,
             held: 0,
             captured: None,
-            origin: None,
-            moved: false,
-            turned: false,
+            script,
         }
     }
     fn next(&mut self) {
@@ -63,10 +68,11 @@ impl SelfTest {
         if self.at.elapsed().as_millis() < 160 {
             return;
         }
-        let (r, paused, stopped, frames, drawn, scans, grid, history) = {
+        let (r, paused, stopped, frames, drawn, scans, history) = {
+            let step = self.script.as_ref().map_or(self.step, |x| x.step as usize);
             let st = s.borrow();
             if !st.problem.is_empty() {
-                eprintln!("UI test failed at step {}", self.step);
+                eprintln!("UI test failed at step {step}");
                 std::process::exit(2)
             }
             let Some(e) = &st.run else { return };
@@ -77,161 +83,69 @@ impl SelfTest {
                 st.frames,
                 st.drawn,
                 e.scans,
-                !e.view.grid.is_empty(),
                 e.view.stats.count,
             )
         };
         if self.begin.elapsed().as_secs() > if self.mode == "board" { 3600 } else { 120 } {
-            eprintln!("Timeout step {}", self.step);
+            let step = self.script.as_ref().map_or(self.step, |x| x.step as usize);
+            eprintln!("Timeout step {step}");
             std::process::exit(3);
         }
-        if self.mode == "bench" {
-            if self.step == 0 && s.borrow().run.as_ref().is_some_and(|e| e.has_registers()) {
-                s.borrow_mut().advance();
-                self.next();
-            } else if self.step == 1 && r.ticks == 72000 {
-                let mut ui = s.borrow_mut();
-                ui.step = 72;
-                ui.advance();
-                self.next()
-            } else if self.step == 2 && r.ticks == 72072 {
-                let mut ui = s.borrow_mut();
-                let e = ui.run.as_mut().unwrap();
-                e.pause_for_pose();
-                e.place(1., 1.2, 0.);
-                self.next()
-            } else if self.step == 3 && (r.x - 1.).abs() < 0.001 {
-                s.borrow_mut().run.as_mut().unwrap().drive(150., 0., false);
-                self.next()
-            } else if self.step == 4
-                && r.ticks > 72072
-                && s.borrow()
-                    .run
-                    .as_ref()
-                    .is_some_and(|e| e.drive_confirmed(150., 0.))
-            {
-                s.borrow_mut().run.as_mut().unwrap().drive(0., 0., true);
-                self.next()
-            } else if self.step == 5
-                && s.borrow()
-                    .run
-                    .as_ref()
-                    .is_some_and(|e| e.drive_confirmed(0., 0.))
-            {
-                self.stop.emit_clicked();
-                self.next()
-            } else if self.step == 6 && stopped {
-                println!("PASS STM32 bench 1 ms and 1 µs steps, pose, drive, brake");
-                win.close();
+        if let Some(script) = &mut self.script {
+            let mut ui = s.borrow_mut();
+            let shown = ui.frames >= 2 && ui.drawn == 1;
+            let Some(e) = &mut ui.run else { return };
+            let echoing = script.test == Test::Echo;
+            let step = script.step;
+            let act = script.next(e, shown);
+            // A step that only notes something is paced like one that acts.
+            if script.step != step {
+                self.at = Instant::now();
             }
-            return;
-        }
-        if self.mode == "echo" {
-            let mut u = s.borrow_mut();
-            let e = u.run.as_mut().unwrap();
-            match self.step {
-                0 if !e.stm.is_empty() && r.sequence != 0 => {
-                    e.uart("SweeperSim");
-                    self.next()
+            let Some(act) = act else { return };
+            match act {
+                Act::Step(size) => {
+                    ui.step = choices::STEPS[size];
+                    ui.advance();
                 }
-                1 if e.linux.iter().any(|v| v.contains("SweeperSim"))
-                    && e.counts[10] >= 8
-                    && e.counts[11] >= 8 =>
-                {
-                    assert!(!std::fs::read_to_string("/proc/self/maps")
-                        .unwrap()
-                        .contains("libunicorn.so"));
-                    e.toggle();
-                    self.next()
+                Act::Place([x, y, yaw]) => {
+                    e.pause_for_pose();
+                    e.place(x, y, yaw);
                 }
-                2 if paused => {
-                    self.held = r.ticks;
-                    self.next()
-                }
-                3 if paused => {
-                    assert_eq!(self.held, r.ticks);
-                    e.toggle();
-                    self.next()
-                }
-                4 if !paused && r.ticks > self.held => {
-                    e.stop();
-                    self.next()
-                }
-                5 if stopped => {
-                    e.verify_recording(false).unwrap();
-                    println!("PASS external worker, UART0 echo, USART1, pause, resume, TLM2 and shutdown");
-                    drop(u);
-                    win.close()
-                }
-                _ => {}
-            }
-            return;
-        }
-        if self.mode == "board" {
-            let t = r.ticks as f64 / HZ;
-            if t >= self.held as f64 {
-                println!("Board T+{} s", t as u64);
-                self.held += 30;
-            }
-            if t >= 30. && self.step == 0 {
-                s.borrow_mut().view.map = 3;
-            }
-            if let Some((x, y, a)) = self.origin {
-                self.moved |= (r.x - x).hypot(r.y - y) > 0.05;
-                self.turned |= (r.yaw - a).abs() > 0.05;
-            }
-            match self.step {
-                0 if t >= 120. => {
-                    if s.borrow().run.as_ref().unwrap().scene.mesh.is_some() {
-                        let st = s.borrow();
-                        match &st.run.as_ref().unwrap().reference {
-                            sweepersim_gui_shared::reference::Reference::Ready(m) => {
-                                assert!(m.cells.contains(&1) && m.cells.contains(&2))
-                            }
-                            _ => panic!("Incomplete LiDAR reference"),
-                        }
+                Act::Drive(speed) => e.drive(speed, 0., false),
+                Act::Brake => e.drive(0., 0., true),
+                Act::Type(line) => e.uart(line),
+                Act::Play => {
+                    if echoing {
+                        assert!(!std::fs::read_to_string("/proc/self/maps")
+                            .unwrap()
+                            .contains("libunicorn.so"));
                     }
-                    s.borrow_mut().view.map = 0;
-                    self.origin = Some((r.x, r.y, r.yaw));
+                    drop(ui);
+                    self.play.emit_clicked();
+                }
+                Act::Clean => {
+                    drop(ui);
                     self.start.emit_clicked();
-                    self.next()
                 }
-                1 if t > 155.
-                    && self.moved
-                    && self.turned
-                    && grid
-                    && scans > 0
-                    && r.left > 0
-                    && r.right > 0 =>
-                {
+                Act::Map(map) => {
+                    ui.view.map = map;
+                    ui.view.coverage = map == 0;
+                }
+                Act::ShowMechanics => {
+                    drop(ui);
                     self.pages.set_visible_child_name("mechanics");
-                    self.next()
                 }
-                2 if frames >= 2 && drawn == 1 => {
-                    self.play.emit_clicked();
-                    self.next()
-                }
-                3 if paused => {
-                    self.play.emit_clicked();
-                    self.next()
-                }
-                4 if !paused => {
+                Act::Stop => {
+                    drop(ui);
                     self.stop.emit_clicked();
-                    self.next()
                 }
-                5 if stopped => {
-                    let mut st = s.borrow_mut();
-                    let frames = st.mesh_frames;
-                    let e = st.run.as_mut().unwrap();
-                    if !e.config.record.as_os_str().is_empty() {
-                        e.verify_recording(e.config.power).unwrap();
-                    }
-                    assert!(frames > 0 && r.imu_hz > 0 && !e.stm.is_empty() && !e.linux.is_empty());
-                    println!("PASS GTK Rust board, room mesh, movement, encoders, SLAM, IMU, UART, control and stop");
-                    drop(st);
-                    win.close()
+                Act::Pass(what) => {
+                    assert!(script.test != Test::Board || ui.mesh_frames > 0);
+                    println!("PASS GTK {what}");
+                    drop(ui);
+                    win.close();
                 }
-                _ => {}
             }
             return;
         }
@@ -254,7 +168,6 @@ impl SelfTest {
                 return;
             }
         }
-        const PICKS: [usize; 10] = [4, 2, 4, 1, 1, 0, 2, 4, 2, 1];
         match self.step {
             0 if history > 5 && scans > 0 => {
                 self.start.emit_clicked();
@@ -278,7 +191,7 @@ impl SelfTest {
             }
             5..=34 => {
                 let i = (self.step - 5) / 3;
-                let wanted = PICKS[i];
+                let wanted = MODEL_PICKS[i];
                 assert_eq!(r.ticks, self.held);
                 match (self.step - 5) % 3 {
                     0 => {
