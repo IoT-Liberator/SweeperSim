@@ -11,7 +11,7 @@ use std::{
     ffi::CString,
     fs,
     io::{Read, Seek, SeekFrom},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::mpsc,
     thread,
 };
@@ -127,6 +127,27 @@ fn select_board_files(ctx: usize, config: &Settings) -> Result<()> {
     }
     Ok(())
 }
+/// Each processor slot that a session without a board fills, and its library.
+fn firmware_slots(config: &Settings) -> Result<Vec<(CString, CString)>> {
+    let slot = |name: &str, library: &Path| Ok((CString::new(name).map_err(err)?, cpath(library)?));
+    if !config.whole.as_os_str().is_empty() {
+        return Ok(vec![slot("all", &config.whole)?]);
+    }
+    let robot = crate::catalog::robot(config.robot_value())?;
+    robot
+        .processors
+        .iter()
+        .filter(|p| p.role != "neither")
+        .map(|p| {
+            let library = if p.role == "motion" {
+                &config.mcu
+            } else {
+                &config.nav
+            };
+            slot(&p.slot, library)
+        })
+        .collect()
+}
 impl Session {
     pub fn start(config: Settings) -> Result<Self> {
         let board = config.board();
@@ -162,8 +183,11 @@ impl Session {
                 Some(cpath(&config.kernel)?)
             };
         let flash = cpath(&config.flash)?;
-        let mcu = cpath(&config.mcu)?;
-        let nav = cpath(&config.nav)?;
+        let libraries = if board || bench {
+            Vec::new()
+        } else {
+            firmware_slots(&config)?
+        };
         let image = if bench {
             fs::read(&config.flash).map_err(err)?
         } else {
@@ -189,7 +213,7 @@ impl Session {
             if unsafe { ffi::board_robot(ctx, robot.as_ptr()) } != 0 {
                 return Err(s::error_board_robot_rejected());
             }
-        } else if unsafe { ffi::sil_robot(ctx, robot.as_ptr()) } != 0 {
+        } else if unsafe { ffi::firmware_robot(ctx, robot.as_ptr()) } != 0 {
             return Err(s::error_native_robot_rejected());
         }
         if board {
@@ -267,10 +291,13 @@ impl Session {
                         } else if bench {
                             ffi::run_bench(ctx, image.as_ptr(), image.len(), 64, receive, user)
                         } else {
-                            ffi::run_sil(
+                            let slots: Vec<_> = libraries.iter().map(|(s, _)| s.as_ptr()).collect();
+                            let files: Vec<_> = libraries.iter().map(|(_, f)| f.as_ptr()).collect();
+                            ffi::run_firmware(
                                 ctx,
-                                mcu.as_ptr(),
-                                nav.as_ptr(),
+                                slots.as_ptr(),
+                                files.as_ptr(),
+                                slots.len() as u32,
                                 scene_line.as_ptr(),
                                 0.,
                                 receive,

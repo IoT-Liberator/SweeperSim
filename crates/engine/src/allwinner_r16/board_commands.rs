@@ -62,7 +62,7 @@ impl Board {
                 }
                 Err(error) => self.tell(out, Report::Refused(format!("expected {error}")))?,
             },
-            ["fault", words @ ..] => match Fault::parse(words) {
+            ["fault", words @ ..] => match Fault::parse(words, &self.floors) {
                 Some(fault) => self.faults.push(fault),
                 None => self.refuse(out, "expected fault ID AT_NS|- DUR_NS|- KIND TARGET on|off [NAME=N]")?,
             },

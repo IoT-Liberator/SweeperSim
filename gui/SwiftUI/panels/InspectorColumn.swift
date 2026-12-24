@@ -50,7 +50,7 @@ struct PhysicalButtons: View {
   }
   private var buttons: [RobotPanel.PhysicalButton] {
     if run.robot.emulatedBoard { return ui.panelButtons }
-    // The SIL keys are logical inputs. No S50 switch or pin mapping applies.
+    // The keys of a firmware session are logical inputs. No S50 switch or pin mapping applies.
     return [("start", "A"), ("dock", "B"), ("spot", "C")].map { .init(id: $0.0, key: $0.1, domain: "sil") }
   }
 

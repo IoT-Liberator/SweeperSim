@@ -6,7 +6,7 @@
 //! every millisecond of simulated time. Implement [`Firmware`] and export it
 //! with [`firmware!`]: names of sensors and motors are looked up once, in
 //! [`start`](Firmware::start), and used in every [`step`](Firmware::step).
-//! `tests/minimal/minimal.rs` is a complete one.
+//! `examples/minimal-universal` is a complete one.
 //!
 //! Time stands still inside a step, so never wait there: return, and look again
 //! in the next step. Threads of your own may run only during a step and must
@@ -45,6 +45,7 @@ macro_rules! structs {
 }
 
 pub mod c;
+pub mod recording;
 pub mod registers;
 
 pub use c::{Change, Ray};
@@ -138,6 +139,15 @@ impl Robot {
     pub fn figure(&self, name: &str) -> Result<f64, Refusal> {
         self.find_figure(name)
             .ok_or_else(|| self.missing("figure", name))
+    }
+
+    /// Every figure with its name, for those that the robot's description
+    /// names, such as the places of the floor sensors.
+    pub fn figures(&self) -> impl Iterator<Item = (&str, f64)> {
+        let figures = unsafe { list(self.0.figures, self.0.figure_count) };
+        figures
+            .iter()
+            .map(|figure| (unsafe { text(figure.name) }, figure.value))
     }
 
     /// Every input with its name, for those that the robot's description names,

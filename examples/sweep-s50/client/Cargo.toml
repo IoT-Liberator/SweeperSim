@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "sweep-client"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "A small MCP client that runs the sweep demo firmware in the simulator"
+
+[dependencies]
+serde_json = "1"
+
+[dev-dependencies]
+sweepersim-firmware = { path = "../../../crates/firmware" }
+sweep-firmware = { path = "../firmware" }

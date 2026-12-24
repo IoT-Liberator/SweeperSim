@@ -10,28 +10,42 @@ use serde_json::{json, Value};
 /// Every built-in robot, then those of the description files in `extra_json`
 /// (a JSON array of paths or `--robot` values; null for none), passed to `out`
 /// in one call as `{"version": 1, "robots": [...]}`; native-options.h states
-/// the members. On failure returns 1 and passes the reason instead.
+/// the members. `examples_json` is a JSON array of the firmware libraries the
+/// caller brings (null for none); each robot's `offered` says which of them it
+/// is offered first. On failure returns 1 and passes the reason instead.
 ///
 /// # Safety
-/// `extra_json` is null or a NUL-terminated string; `out` is callable with
-/// `user` and keeps no pointer to the bytes.
+/// `extra_json` and `examples_json` are null or NUL-terminated strings; `out`
+/// is callable with `user` and keeps no pointer to the bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sweepersim_catalog_v1(extra_json: *const c_char, out: Option<OutputFn>, user: *mut c_void) -> c_int {
+pub unsafe extern "C" fn sweepersim_catalog_v1(
+    extra_json: *const c_char,
+    examples_json: *const c_char,
+    out: Option<OutputFn>,
+    user: *mut c_void,
+) -> c_int {
     catch_unwind(AssertUnwindSafe(|| {
         let Some(out) = out else { return ERROR };
-        let extra = if extra_json.is_null() {
-            Ok(Vec::new())
-        } else {
-            unsafe { CStr::from_ptr(extra_json) }.to_str().map_err(|e| e.to_string())
-                .and_then(|text| serde_json::from_str::<Vec<PathBuf>>(text).map_err(|e| e.to_string()))
+        let paths = |json: *const c_char| -> Result<Vec<PathBuf>, String> {
+            if json.is_null() {
+                return Ok(Vec::new());
+            }
+            // SAFETY: not null, and NUL-terminated by the caller's promise.
+            let text = unsafe { CStr::from_ptr(json) }.to_str().map_err(|e| e.to_string())?;
+            serde_json::from_str(text).map_err(|e| e.to_string())
         };
+        let extra = paths(extra_json);
+        let examples = paths(examples_json);
         let listed = extra.and_then(|extra| EngineHost::new(HostSettings::default()).catalog(&extra).map_err(|e| e.to_string()));
         let (status, text) = match listed {
             Ok(robots) => {
-                let robots: Vec<Value> = robots.iter().map(|r| {
-                    robot(r)
-                }).collect();
-                (OK, json!({"version": 1, "robots": robots}).to_string())
+                match examples {
+                    Ok(examples) => {
+                        let robots: Vec<Value> = robots.iter().map(|r| robot(r, &examples)).collect();
+                        (OK, json!({"version": 1, "robots": robots}).to_string())
+                    }
+                    Err(message) => (ERROR, message),
+                }
             }
             Err(message) => (ERROR, message),
         };
@@ -41,7 +55,11 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(extra_json: *const c_char, out: O
     .unwrap_or(PANIC)
 }
 
-fn robot(r: &RobotDescriptor) -> Value {
+fn robot(r: &RobotDescriptor, examples: &[PathBuf]) -> Value {
+    let offered: serde_json::Map<String, Value> = crate::host::offered_firmware(&r.model.sdf.to_string_lossy(), examples)
+        .into_iter()
+        .map(|(slot, file)| (slot, Value::from(file.to_string_lossy())))
+        .collect();
     let processors: Vec<Value> = r.processors.iter()
         .map(|p| json!({"slot": p.slot.0, "role": p.role, "chip": p.chip, "core": p.core, "linux": p.linux,
             "images": p.images.iter().map(|i| json!({"files": i.files, "warning": i.warning.as_ref().map(|w| w.text()),
@@ -51,7 +69,7 @@ fn robot(r: &RobotDescriptor) -> Value {
         set.iter().map(|(slot, kind)| {
             let kind = match kind {
                 ImageKind::Image => "image",
-                ImageKind::ProcessorLibrary => "processor_library",
+                ImageKind::RegisterLibrary => "register_library",
                 ImageKind::FirmwareLibrary => "firmware_library",
             };
             (slot.0.clone(), Value::from(kind))
@@ -59,7 +77,7 @@ fn robot(r: &RobotDescriptor) -> Value {
     }).collect();
     json!({"name": r.model.id, "sdf": r.model.sdf.to_string_lossy(), "geometry": geometry(&r.geometry),
         "profile": r.profile, "processors": processors, "choices": choices,
-        "libraries_only": r.libraries_only, "mcu_bench": r.mcu_bench})
+        "libraries_only": r.libraries_only, "mcu_bench": r.mcu_bench, "offered": offered})
 }
 
 fn geometry(g: &Geometry) -> Value {

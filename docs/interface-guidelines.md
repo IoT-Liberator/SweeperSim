@@ -108,7 +108,7 @@ A focused control handles its keys first.
 
 - Look at it in light and dark, in a wide and in a narrow window.
 - Reach it with the keyboard. Give each icon-only or drawn control a tooltip and an accessible name.
-- Check the states: nothing running, running, paused, stopped, MCU bench, native libraries, emulated board.
+- Check the states: nothing running, running, paused, stopped, MCU bench, firmware libraries, emulated board.
 - A new or changed shortcut: check it does not fire while typing, and update the table above (on Fedora, also the in-app list).
 - Change a text or a feature in all three apps, or say in the pull request which app differs.
 - Run the checks: macOS in [CONTRIBUTING](../CONTRIBUTING.md), [Windows](build-windows.md#test), [Fedora](build-fedora.md#test).

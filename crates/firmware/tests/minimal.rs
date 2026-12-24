@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The firmware in `minimal/`, in Rust and in C, does the same.
+//! The example `minimal-universal`, in Rust and in C, does the same.
 
 mod compiler;
-#[path = "minimal/minimal.rs"]
+#[path = "../../../examples/minimal-universal/src/lib.rs"]
 mod minimal;
 mod robot;
 
@@ -12,13 +12,17 @@ use sweepersim_firmware::c;
 
 const HAS: Has = Has {
     processor: "all",
-    inputs: &["bumper.left", "bumper.right"],
+    inputs: &["bumper.left", "bumper.right", "key.start"],
     outputs: &["wheel.left.duty", "wheel.right.duty"],
     ports: &[],
 };
 
 fn check(table: &c::Firmware) {
     let mut running = Running::start(table, HAS).unwrap();
+    // Nothing moves before Start.
+    running.step(0).unwrap();
+    assert_eq!(running.outputs, [0.0, 0.0]);
+    running.values[2] = 1.0;
     // The left half is pressed at 1 ms only; the wheels back off for a second.
     for (time_ns, pressed, duties) in [
         (0, 0.0, [0.3, 0.3]),
@@ -33,7 +37,7 @@ fn check(table: &c::Firmware) {
     }
 
     let without = Has {
-        inputs: &["bumper.left"],
+        inputs: &["bumper.left", "key.start"],
         ..HAS
     };
     assert_eq!(
@@ -51,7 +55,8 @@ fn minimal_in_rust() {
 #[test]
 fn minimal_in_c() {
     let file = scratch("minimal").join(format!("minimal{}", std::env::consts::DLL_SUFFIX));
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/minimal/minimal.c");
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/minimal-universal/minimal.c");
     let mut arguments = vec!["-shared", "-o", file.to_str().unwrap()];
     if cfg!(unix) {
         arguments.push("-fPIC");

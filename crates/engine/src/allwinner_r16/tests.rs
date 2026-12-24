@@ -8,7 +8,7 @@ fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
     let file = root.join("custom");
     let config = Config {
         robot: crate::robot::s50().clone(),
-        nodes: Default::default(),
+        registers: Default::default(),
         boot: BootSource::Directory(root.clone()), kernel: Some(file.clone()), firmware: PathBuf::new(), scene: String::new(),
         magnetic_field_ut: None, unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(),
         worker: None, seconds: None, auto_clean: false, realtime: false, parallel: true,
@@ -68,7 +68,7 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
     std::fs::create_dir_all(&root).unwrap();
     let config = Config {
         robot: crate::robot::s50().clone(),
-        nodes: Default::default(),
+        registers: Default::default(),
         boot: BootSource::Directory(root.clone()), kernel: None, firmware: PathBuf::new(), scene: String::new(), magnetic_field_ut: None,
         unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(), worker: None, seconds: None,
         auto_clean: false, realtime: false, parallel: true, trace: false, trace_duty: false,

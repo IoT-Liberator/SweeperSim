@@ -3,10 +3,10 @@
 `sweepersim mcp` lets an AI agent, or any MCP client, develop robot vacuum
 firmware: build and load libraries, drive simulated time, read what the firmware
 sees, judge the result against ground truth and keep a regression suite. It runs
-headless on the same engine as `sweepersim run` and the apps. The contract of
-software in the loop (inputs, outputs, timing, the AP to MCU link, recording and
-replay) is [firmware-interface.md](firmware-interface.md) (resource
-`sweepersim://firmware-interface`).
+headless on the same engine as `sweepersim run` and the apps. The contract of a
+firmware library (inputs, outputs, timing, the link between processors,
+recording and replay) is [firmware-interface.md](firmware-interface.md)
+(resource `sweepersim://firmware-interface`).
 
 Over MCP this page is resource `sweepersim://guide`.
 
@@ -14,8 +14,8 @@ Over MCP this page is resource `sweepersim://guide`.
 
 ```sh
 cargo build --locked --release -p sweepersim-engine --bin sweepersim
-cargo build --locked --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
-cargo build --locked --release -p native-firmware-example
+cargo build --locked --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target -p sweep-firmware
+cargo build --locked --release -p minimal-universal
 target/release/sweepersim mcp --robot roborock_s50 --workspace /path/to/firmware-project --allow-code
 ```
 
@@ -27,7 +27,7 @@ the server finds beside its executable.
 | `--robot ID` or `--robot FILE.sdf` | At least one; repeatable. `ID` is one built-in robot (`roborock_s50`, `roborock_s6_pure`, `xiaomi_mijia_g1_mjstg1`). A file is your own robot, offered under its model name. |
 | `--workspace DIR` | The only directory a client can read or write. Paths in tool calls are relative to it. |
 | `--allow-code` | With a workspace: the client may register and run its own builds. |
-| `--navigation-library F --mcu-library F` | The owner's S50 libraries, both or neither, offered as `owner_ap` and `owner_mcu`. |
+| `--processor SLOT=library:FILE` | The owner's firmware libraries, repeatable, offered as `owner_SLOT`. |
 | `--unicorn-library F --shim-dir D [--unicorn-worker F]` | Enables emulated Linux. |
 | `--own-mcu-image FILE` | An MCU image the owner declares their own (repeatable), offered as `owner_mcu_image`, `owner_mcu_image2`, ... Only these can be read back with `mcu_inspect`. |
 | `--hang-timeout-s N` | Real seconds without progress before a firmware is killed, 1..600 (default 10; boards get six times that). |
@@ -40,13 +40,14 @@ server speaks only over standard input and output and opens no network listener.
 
 ## The loop
 
-1. `sim_catalog`, then read `sweepersim://robot/roborock_s50/io` and
-   `sweepersim://abi/sil.h` (`resource_read` if the client has no resources).
+1. `sim_catalog`, then read `sweepersim://firmware-names` and
+   `sweepersim://abi/sweepersim_firmware.h` (`resource_read` if the client has no
+   resources).
 2. `firmware_template {"directory":"fw"}` writes a starter crate. Build it with
    `cargo build --release`.
-3. `firmware_register {"id":"mine","kind":"sil_library","path":"fw/target/release/libmy_firmware.dylib"}`
+3. `firmware_register {"id":"mine","kind":"firmware_library","path":"fw/target/release/libmy_firmware.dylib"}`
    (`.so` on Linux, `my_firmware.dll` on Windows).
-4. `session_create {"model":"roborock_s50","scene":"room","slots":{"ap":"mine","mcu":"mine"}}`.
+4. `session_create {"model":"roborock_s50","scene":"room","slots":{"all":"mine"}}`.
 5. `input_send {..., "kind":"button","button":"start","hold":"200ms"}`.
 6. `sim_run {..., "for_ms":60000, "until":[{"type":"contact"}]}`.
 7. `robot_state`, `console_read`, `events_read`, `telemetry_query`, `render`,
@@ -69,10 +70,10 @@ artifacts, scene and calls give the same results, and `session_status` returns a
 | --- | --- | --- |
 | `sim_catalog` | `model?` | Robots, sensors, what is not modelled, faults, scenes, artifacts, limits, permissions. |
 | `resource_read` | `uri`, `offset?`, `limit?` (characters; 24000, at most 32000) | Read a built-in document. |
-| `firmware_template` | `directory`, `variant?` `drive` (default), `dock` or `v2` | Write a starter crate into the workspace. |
+| `firmware_template` | `directory` | Write a starter crate into the workspace. |
 | `firmware_register` | `id`, `kind`, `path`, `kernel?` | Register a build. The file is read again at every new session. |
 | `scene_register` | `id`, and `scene` or `path` | Add a world. |
-| `session_create` | `model`, `scene`, `slots`, `start_now?` (true), `start_pose?`, `seed?` (0), `battery_soc?`, `link?`, `record_inputs?`, `strict?`; boards: `duration_ms?` (60000), `sync?` `parallel` (default) or `serial` | Open the one session, paused at time 0. |
+| `session_create` | `model`, `scene`, `slots`, `start_now?` (true), `start_pose?`, `seed?` (0), `battery_soc?`, `link?`, `record_inputs?`; boards: `duration_ms?` (60000), `sync?` `parallel` (default) or `serial` | Open the one session, paused at time 0. |
 | `session_start` | `session`, `generation` | Start a session made with `start_now:false`. |
 | `session_status` | `session?`, `input_tickets?`, `wait_ms?` (at most 60000) | The open session and kept runs; with `session`, its state, digest, last stop and failure. |
 | `session_reset` | `session`, `generation` | Same session at time 0 with the current builds, as a new generation. Persistent storage survives. |
@@ -81,22 +82,22 @@ artifacts, scene and calls give the same results, and `session_status` returns a
 | `sim_step` | `session`, `generation`, `unit:"native_tick"`, `count?` (1, at most 10000) | Advance by steps of 1 ms. |
 | `sim_run` | `session`, `generation`, `for_ms?`, `until?`, `wait?` (true) | Advance until the time passes or a condition holds. |
 | `sim_pause` | `session` | Stop a run started with `wait:false`. |
-| `input_send` | `session`, `generation`, `kind` `button`, `uart` or `fault` | Press `start`, `dock`, `spot` or `lds_bumper` for `hold` (required, such as `200ms`, at most 1h); send `text` or `bytes_hex` (1..512 bytes) to a board; or a [fault](#faults-and-world-changes). `at_ms?` defaults to now. |
+| `input_send` | `session`, `generation`, `kind` `button`, `uart` or `fault` | Press `start`, `dock`, `spot` or `cap` for `hold` (required, such as `200ms`, at most 1h); send `text` or `bytes_hex` (1..512 bytes) to a board; or a [fault](#faults-and-world-changes). `at_ms?` defaults to now. |
 | `mcu_inspect` | `session`, `generation`, `what` `registers` or `memory`, `address?`, `bytes?` (at most 4096) | Read the MCU of a paused board. |
 | `robot_state` | `session`, `layers?` of `truth`, `sensors`, `actuators`, `board`, `link` (all) | The latest state. Ground truth is separate from what the firmware sees. |
 | `events_read` | `session` or `run`, `after?`, `limit?` (100, at most 500), `kinds?` | Paged events; pass `next` as `after`. |
 | `console_read` | `session` or `run`, `after?`, `limit?` (50, at most 500), `contains?` | Printed lines; without `after`, the last ones. |
-| `telemetry_query` | `session` or `run`, `fields?` (x, y, yaw, wheel_left, wheel_right, bumper), `from_ms?`, `to_ms?`, `max_points?` (100, at most 2000) | Decimated samples, one per 10 ms. Board sessions have only the true pose. |
+| `telemetry_query` | `session` or `run`, `fields?` (x, y, yaw, wheel.left.speed, wheel.right.speed, bumper), `from_ms?`, `to_ms?`, `max_points?` (100, at most 2000) | Decimated samples, one per 10 ms. Board sessions have only the true pose. |
 | `render` | `session` or `run`, `view?` `top` (default), `coverage`, `scan`, `map`; `format?` `png` (default) or `svg`; `max_px?` (640; 64..1600, png only); `save_as?` | A picture. An SVG over 200000 bytes needs `save_as`. |
 | `run_evaluate` | `session` or `run`, `radius_m?` (0.02..1), `assert?` | Metrics and pass or fail. |
 | `run_compare` | `a`, `b` (run ids or the open session) | Metrics side by side and where the paths diverged. |
 | `run_export` | `path`, `session` or `run`, `what?` `record` (default) or `steps` | Write a run as newline-delimited JSON. `steps` takes a kept `run` (with `slot?`, `from_ms?`, `to_ms?`), runs it again and writes every step's inputs and outputs. |
-| `batch_run` | `slots`, `scenarios`, `model?`, `link?`, `strict?`, `parallel?` | Scenarios with assertions and a pass/fail table. |
+| `batch_run` | `slots`, `scenarios`, `model?`, `link?`, `parallel?` | Scenarios with assertions and a pass/fail table. |
 | `firmware_replay` | `recording`, `slots` | Feed an input recording to new builds; the first step and field that differ. |
 
 An argument outside a schema is JSON-RPC error -32602 with the reason. One that
 the schema knows but this call does not use (`for_ms` on a button, `sync` in
-software in the loop, `max_px` for an SVG) is `invalid_argument`. A refused or
+a session of firmware libraries, `max_px` for an SVG) is `invalid_argument`. A refused or
 failed operation returns `isError` with
 `{"error":{"code","message","hint"?,"details"?}}`.
 
@@ -120,36 +121,32 @@ stays readable, and `session_reset` loads the current build again.
 ## Resources
 
 `resources/list` and `sim_catalog` name them all. Besides this guide they are:
-`sweepersim://firmware-interface`; `sweepersim://robot/roborock_s50/io`;
-`sweepersim://linux-boot`; the ABI headers and Rust types under
-`sweepersim://abi/`; example libraries under `sweepersim://example/`;
-`sweepersim://firmware/README.md`; the robot descriptions
-(`sweepersim://robot/<id>.sdf`); the dock
+`sweepersim://firmware-interface`; `sweepersim://firmware-names`, every name a
+robot can list; `sweepersim://linux-boot`; the two C headers under
+`sweepersim://abi/`; example libraries under `sweepersim://example/`; the robot
+descriptions (`sweepersim://robot/<id>.sdf`); the dock
 (`sweepersim://dock/roborock_s50.sdf`); and the [scenes](#scenes).
 
 Prompts: `write_firmware`, `debug_crash`, `bringup_linux`.
 
 ## Firmware
 
-Artifact kinds are `sil_library`, `node_library`, `mcu_image` and `linux_boot`.
-A session takes two `sil_library` artifacts (software in the loop) or a board.
+Artifact kinds are `firmware_library`, `register_library`, `mcu_image` and
+`linux_boot`. A session takes a `firmware_library` for each processor, or one
+in the slot `all`, or a board.
 
-**Software in the loop** (`sil_library`): a dynamic library called once per 1 ms
-with sensor frames; no processor is emulated. It exports `s50_sil_v1_*` or the
-version 2 functions `sweepersim_sil_v2_*`. The same file may serve both slots. A
-version 1 library that also exports `s50_sil_io_v1_step` gets the board I/O
-extension: dock infrared, battery and charging, wall and cliff codes, motor
-currents, wheel drop and bin, and drives brushes, fan, scanner, LEDs and the
-charger. There is no magnetometer. Standard error is the console. The `@pose`,
-`@map` and `@phase` lines the firmware prints there feed the evaluation (see
-`sweepersim://firmware-interface`).
+**Firmware** (`firmware_library`): a dynamic library called once per 1 ms with
+what its processor has on the robot; no processor is emulated. It exports
+`sweepersim_firmware` ([firmware-interface.md](firmware-interface.md)). The
+bytes it sends to the port `console` are the console; the `@pose`, `@map` and
+`@phase` lines there feed the evaluation.
 
 **Board** (`roborock_s50` only, each processor chosen on its own):
 
 | Slot | Kinds |
 | --- | --- |
-| `ap` | `node_library` (native code on the Allwinner R16 register bus), `linux_boot` (your Linux on the emulated R16) |
-| `mcu` | `node_library` (on the STM32F103 register bus), `mcu_image` (raw flash image, emulated Cortex-M3) |
+| `ap` | `register_library` (a library on the Allwinner R16 register bus), `linux_boot` (your Linux on the emulated R16) |
+| `mcu` | `register_library` (on the STM32F103 register bus), `mcu_image` (raw flash image, emulated Cortex-M3) |
 
 `sim_run` without `for_ms` runs a board to its `duration_ms`; with `for_ms`, or
 `sim_step`, it pauses at the first processor slice at or after that time. Board
@@ -164,7 +161,7 @@ copy is refused. There are no breakpoints or instruction steps.
 - A workspace directory holding `params`, `fex.bin`, `flat.cpio` (your root file
   system) and `app/start`, with `kernel` naming your ARM `zImage` or `Image`.
   With a device tree as `params` a stock mainline kernel runs;
-  [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md)
+  [`examples/linux-s50`](../examples/linux-s50/README.md)
   builds one.
 - A whole-disk flash image file. It is not copied: **the emulated robot writes
   to it**, so keep a backup.
@@ -184,18 +181,17 @@ virtual seconds per host second (a `wait:false` run reports them in
 `{type:distance,meters}`, `{type:stationary,for_ms}`, `{type:console,text}`,
 `{type:charging}`, `{type:docked}`, `{type:battery_soc,at_least|at_most}`.
 
-The last three need the board I/O extension or a board. Software in the loop
-runs 10000 ms without `for_ms` and checks every 10 ms. A board takes only
+The last three need a charging station or a board. A session of firmware
+libraries runs 10000 ms without `for_ms` and checks every 10 ms. A board takes only
 `console`, `charging`, `docked` and `battery_soc`, checked every 100 ms.
 
 ## Models
 
 `roborock_s50` is the reference: boards, the demo libraries and the dock are its
-own. `roborock_s6_pure` and `xiaomi_mijia_g1_mjstg1` run your `sil_library`
-artifacts. An owner's robot with one processor takes `slots` `{"ap": ...}` only,
-a library that accepts role 3; `sim_catalog` lists what it does not model. A
-non-zero `seed` re-draws the IMU noise (off in the built-in robots) and reaches
-v2 libraries in their config.
+own. `roborock_s6_pure` and `xiaomi_mijia_g1_mjstg1` run your `firmware_library`
+artifacts. An owner's robot with one processor takes that slot only;
+`sim_catalog` lists what it does not model. A non-zero `seed` re-draws the IMU
+noise (off in the built-in robots) and is told to the libraries.
 
 ## Faults and world changes
 
@@ -209,16 +205,16 @@ now). `session_replay` repeats them, batch scenarios take them (`faults`, or
 | `lift` | `robot` | Held 0.12 m up: wheels hang and spin, floor sensors see nothing |
 | `place` | `robot` | Put down, or moved (kidnap), to `x`, `y`, `yaw` of the scene |
 | `push` | `robot` | `force_x`, `force_y` newtons in the scene frame, at most 100 |
-| `bin_removed` | `bin` | The bin switch (board I/O extension or board) |
-| `cap_pressed` | `lidar_cap` | The turret cap switch |
-| `wheel_stall` | `wheel_left`, `wheel_right` | Gearbox clamped: stall current, no rotation |
+| `bin_removed` | `bin` | The bin switch |
+| `cap_pressed` | `cap` | The turret cap switch |
+| `wheel_stall` | `wheel.left`, `wheel.right` | Gearbox clamped: stall current, no rotation |
 | `wheel_free` | same | Motor winding open: no torque, no current |
 | `encoder_disconnected` | same | No pulses |
-| `bumper_stuck` | `bumper_left`, `bumper_right` | Reads `closed` (default 1) or 0 |
-| `sensor_dark`, `sensor_blocked` | `cliff_0`..`cliff_3`, `wall`, `dock_ir_left`, `dock_ir_top`, `dock_ir_right`, `lidar` | Nothing received, or something at point-blank range (infrared receivers and lidar: nothing either way) |
+| `bumper_stuck` | `bumper.left`, `bumper.right` | Reads `closed` (default 1) or 0 |
+| `sensor_dark`, `sensor_blocked` | a floor sensor's name (such as `cliff_front_left`), `wall_follow`, `dock_ir.left`, `dock_ir.top`, `dock_ir.right`, `lidar` | Nothing received, or something at point-blank range (infrared receivers and lidar: nothing either way) |
 | `imu_bias` | `imu` | `gyro_x..z` rad/s, `accel_x..z` m/s^2 added |
 | `imu_noise` | `imu` | White noise `gyro_rms`, `accel_rms` from `seed` |
-| `processor_halt` | `ap`, `mcu` | That library is not called (software in the loop) |
+| `processor_halt` | `ap`, `mcu` | That library is not called (firmware libraries) |
 | `link_drop`, `link_duplicate`, `link_reorder`, `link_corrupt`, `link_delay`, `link_silence` | `link_ap_to_mcu`, `link_mcu_to_ap`, `link_both` | Sessions with a processor link; `probability` (default 1), `delay_ms` |
 
 On a board, `lift`, `place`, `push` and the sensor faults act on the same
@@ -270,7 +266,7 @@ of the reachable floor (a disc of radius 0.175 m by default for built-in robots,
 the body, not the brush), distance, bumper and cliff events, odometry error of
 `@pose`, the map of `@map`, pose relative to the dock, time per `@phase`. These
 are estimates from the floor plan, not measurements of a real robot. With the
-board I/O extension or on a board, `battery` reports the state of charge,
+a robot with a charging side or on a board, `battery` reports the state of charge,
 charging time and dock contact; the pack's figures are the model's.
 
 `map` has `occupied_precision`, `free_accuracy` and `wall_recall` (ratios) and
@@ -299,7 +295,7 @@ of these, and each result says what was `seen`.
 | `{console, op?, value?, from_ms?, to_ms?}` | the count of printed lines holding the text, by default at least 1 |
 | `{still_after_ms, tolerance_m?}` | from then to the end it moves at most 0.01 m and turns at most 0.05 rad; the run must go on past that time |
 | `{pose_within: {x, y, radius_m, yaw?, yaw_tolerance_rad?}}` | it ends there |
-| `{docked: true}`, `{charging: true}` | the dock contacts or the charger are so at the end; fails without the board I/O extension or a board |
+| `{docked: true}`, `{charging: true}` | the dock contacts or the charger are so at the end; fails on a robot without a charging side |
 | `{phase_order: [names]}` | the `@phase` lines appear in this order (others may lie between) |
 
 ### Batches
@@ -352,7 +348,7 @@ standard input ends the server and its session.
 ## Tests
 
 ```sh
-cargo test --locked --release -p sweepersim-engine --test mcp --test mcp_bench --test mcp_firmware_job --test mcp_faults --test mcp_world --test sil_interface
+cargo test --locked --release -p sweepersim-engine --test mcp --test mcp_bench --test mcp_firmware_job --test mcp_faults --test mcp_world --test firmware_sessions
 ```
 
 Build the demo libraries above first, into the same target directory.

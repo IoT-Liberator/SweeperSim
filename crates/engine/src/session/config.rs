@@ -21,9 +21,9 @@ pub enum SlotRole {
 pub enum SlotImage {
     Vendor { artifacts: ImageArtifacts },
     Custom { artifacts: ImageArtifacts },
-    NativeLibrary { path: PathBuf, abi_version: u32 },
-    /// A CPU replacement using its board bus, distinct from aggregate SIL.
-    ProcessorLibrary { path: PathBuf, abi_version: u32 },
+    FirmwareLibrary { path: PathBuf },
+    /// A register library in place of the processor's image, on its board bus.
+    RegisterLibrary { path: PathBuf },
 }
 
 /// Emulated input with an explicit kind. A boot manifest names all assets and
@@ -118,7 +118,7 @@ pub struct RobotDescriptor {
     pub scenes: Vec<SceneConfig>,
     pub signals: Vec<super::SignalDescriptor>,
     pub geometry: Geometry,
-    /// The number firmware libraries are told.
+    /// The number recordings carry.
     pub profile: u32,
     /// The processor slots, the navigating one first.
     pub processors: Vec<ProcessorInfo>,
@@ -232,8 +232,8 @@ fn classify_images<'a>(images: impl IntoIterator<Item = &'a SlotImage>) -> Optio
     let mut custom = false;
     for image in images {
         match image {
-            SlotImage::NativeLibrary { .. } => native = true,
-            SlotImage::ProcessorLibrary { .. } => processor = true,
+            SlotImage::FirmwareLibrary { .. } => native = true,
+            SlotImage::RegisterLibrary { .. } => processor = true,
             SlotImage::Vendor { .. } => vendor = true,
             SlotImage::Custom { .. } => custom = true,
         }
@@ -259,9 +259,8 @@ mod tests {
         let custom = SlotImage::Custom {
             artifacts: ImageArtifacts::Elf("own.elf".into()),
         };
-        let native = SlotImage::NativeLibrary {
+        let native = SlotImage::FirmwareLibrary {
             path: "control.dylib".into(),
-            abi_version: 1,
         };
         assert_eq!(classify_images([&vendor]), Some(RunMode::VendorEmulated));
         assert_eq!(

@@ -124,7 +124,7 @@ pub(super) fn config_from(
     };
     let config = allwinner_r16::Config {
         robot,
-        nodes: Default::default(),
+        registers: Default::default(),
         boot: match (root, flash) {
             (Some(root), None) => allwinner_r16::BootSource::Directory(root),
             (None, Some(image)) => allwinner_r16::BootSource::Flash(image),

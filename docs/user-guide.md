@@ -9,7 +9,7 @@ To build them: macOS in the [README](../README.md), [Windows](build-windows.md),
 | | macOS | Windows and Fedora |
 | --- | --- | --- |
 | At launch | Nothing runs. Choose **Run**. | A session is already running. |
-| Default session | The bundled S50 example libraries, or the emulated board if the app was built with your images | The small native example libraries |
+| Default session | The bundled S50 example libraries, or the emulated board if the app was built with your images | The small example firmware library |
 | Scene | Default scene | Default scene |
 
 Then press **A · Start / Clean**. The physical keys work only while a session runs.
@@ -17,7 +17,7 @@ Then press **A · Start / Clean**. The physical keys work only while a session r
 ## Screens
 
 - **Simulation.** The house, the robot and the scanner. Below: the Linux UART0 console, the STM32 USART1 console (read-only) and the logic analyzer. At the side: the robot's sensors, its keys and six telemetry tiles.
-- **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when native libraries run on the software-in-the-loop interface.
+- **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when firmware libraries run without an emulated board.
 - **Mechanics.** The 3D robot and dock: orbit, zoom, top, underside and label views, brush preview. Robots and their models are listed in [`robots/`](../robots/README.md).
 
 Physics history (wheel speed, suspension, wheel load, roll and pitch, sampled at 400 Hz) is the **Physics** tab of the analyzer on macOS and a view on the Mechanics screen on Windows and Fedora.
@@ -51,15 +51,17 @@ Open them from the robot's name (macOS, Windows), the **Simulation** menu (macOS
 1. **Scene:** Default scene, Small room (example) or another scene file ([scene format](scene-format.md)).
 2. **Robot:** a built-in model, or a robot description (`.sdf`) of your own: **Browse…** beside the list on Windows and Fedora, `--robot FILE` on macOS. The description decides what can be emulated.
 3. **Processors:**
-   - The MCU (STM32F103 on the S50): a native library, or **Emulated, from a flash image**.
-   - The Linux processor (Allwinner R16 on the S50): a native navigation library, **Emulated, from a Linux boot directory** or **from a flash image**, or **Not simulated (MCU bench)**.
+   - The MCU (STM32F103 on the S50): a firmware library or a register library, or **Emulated, from a flash image**.
+   - The Linux processor (Allwinner R16 on the S50): a firmware library or a register library, **Emulated, from a Linux boot directory** or **from a flash image**, or **Not simulated (MCU bench)**.
+
+A **firmware library** is your firmware built for this computer; no chip is emulated, so it takes every processor or none, or the whole robot at once. A **register library** drives an emulated chip's registers in place of its firmware, and can stand beside an emulated processor.
 
 A session starts once every file its choices need is chosen.
 
 | Choice | macOS | Windows and Fedora |
 | --- | --- | --- |
-| Native library for one processor, emulation for the other | Yes | Yes |
-| Run two libraries through the emulated S50 board | **Connect the libraries through the emulated board** | The same. The packages carry no example for the Linux processor: browse to your own |
+| Register library for one processor, emulation for the other | Yes | Yes |
+| Run two register libraries on the emulated S50 board | **Connect the libraries through the emulated board** | The same. The packages carry no example for the Linux processor: browse to your own |
 | **Map saving** on the emulated R16 (the robot keeps its map) | Yes | Yes |
 | Record to a chosen file | No, runs are recorded automatically | Yes |
 
@@ -80,8 +82,8 @@ Dump images only from a device you own, and keep them outside the checkout. None
 
 - **STM32F103 flash image.** Choose **Emulated, from a flash image** for the MCU and browse to the image.
 - **Linux on the R16.** Choose **Emulated, from a Linux boot directory** and a prepared directory that holds `Image`, `params`, `fex.bin`, `flat.cpio` and `app/start`. A kernel file overrides `Image`. The tool that prepares a vendor system is not part of this repository.
-- **Your own controller.** Build a native library that implements the [firmware interface](firmware-interface.md) (`.dylib`, `.so` or `.dll`) and choose it as the MCU and navigation library. Start from [`examples/sweep`](../examples/sweep/) or [`examples/v2-firmware`](../examples/v2-firmware/).
-- **Your own Linux.** See [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/) and [Linux boot](linux-boot.md).
+- **Your own controller.** Build a firmware library that implements the [firmware interface](firmware-interface.md) (`.dylib`, `.so` or `.dll`) and choose it as the robot library, or one for each processor. Start from [`examples/sweep-s50`](../examples/sweep-s50/) or [`examples/minimal-universal`](../examples/minimal-universal/).
+- **Your own Linux.** See [`examples/linux-s50`](../examples/linux-s50/) and [Linux boot](linux-boot.md).
 
 On macOS you can also set these when you build. The paths are written into the local app bundle, and the app then starts with the emulated board:
 
@@ -97,9 +99,9 @@ On macOS you can also set these when you build. The paths are written into the l
 | Control | macOS | Windows and Fedora |
 | --- | --- | --- |
 | Run, pause, stop | All sessions | All sessions |
-| Step | MCU bench only | MCU bench and native libraries |
+| Step | MCU bench only | MCU bench and firmware libraries |
 | Reset or restart | **Reset**: cold start of the MCU bench only | Restarts any session |
-| Speed ¼× to 4× | MCU bench only; other runs are 1× | MCU bench and native libraries |
+| Speed ¼× to 4× | MCU bench only; other runs are 1× | MCU bench and firmware libraries |
 | UART0 command | Running session on the emulated board | Running session with the emulated R16 |
 
 A value the engine does not report is shown as "no signal", "not modelled" or "—".

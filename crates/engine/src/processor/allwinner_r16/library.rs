@@ -3,14 +3,14 @@
 //! peripherals and nothing else, no guest memory, operating system or emulator.
 
 use super::{Core, IpcStats, HZ};
-use crate::sil::processor_nodes::{Node, PeripheralBus, AP, S50};
+use crate::sil::register_library::{RegisterLibrary, PeripheralBus, AP, S50};
 use std::path::Path;
 use sweepersim_chip_allwinner_r16::{BoardOutput, DeviceIo};
 use sweepersim_worker_link::proto::{path, Value, BoardStatus, QuantumReply, QuantumRequest, TRACE_READS};
 use sweepersim_worker_link::Event;
 
 pub(super) struct Library {
-    node: Node,
+    library: RegisterLibrary,
     status: BoardStatus,
     port: Port,
     reply: Option<QuantumReply>,
@@ -78,11 +78,11 @@ impl PeripheralBus for Port {
 
 impl Library {
     /// # Safety
-    /// As [`Node::load`]: the library at `path` is trusted native code.
+    /// As [`RegisterLibrary::load`]: the library at `path` is trusted native code.
     pub(super) unsafe fn load(path: &Path, io: DeviceIo) -> Result<Self, String> {
-        let node = unsafe { Node::load(path, S50, AP)? };
+        let library = unsafe { RegisterLibrary::load(path, S50, AP)? };
         let port = Port { io, tick: 0, sent: Vec::new(), trace_reads: false };
-        Ok(Self { node, status: BoardStatus::default(), port, reply: None })
+        Ok(Self { library, status: BoardStatus::default(), port, reply: None })
     }
 }
 
@@ -122,7 +122,7 @@ impl Core for Library {
             let (numbers, count) = set.values();
             port.io.set(set.point, &numbers[..count]);
         }
-        self.node.step(port, HZ as u32, start, request.step as u32)?;
+        self.library.step(port, HZ as u32, start, request.step as u32)?;
         let io = &port.io;
         let duty = io.pwm0_high();
         self.status = BoardStatus {
@@ -160,7 +160,7 @@ impl Core for Library {
     }
 
     fn restart(&mut self) -> Result<(), String> {
-        self.node.reset()
+        self.library.reset()
     }
 
     fn cost(&self) -> IpcStats {

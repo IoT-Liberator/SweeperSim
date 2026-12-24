@@ -20,12 +20,14 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/firmware/tests/minimal.rs", "I/O"),
     ("crates/engine/Cargo.toml", "I/O"),
     ("crates/engine/src/sil/mod.rs", "I/O"),
+    ("crates/engine/src/sil/firmware.rs", "I/O"),
     ("crates/engine/src/abi/native/lifecycle.rs", "I/O"),
     ("crates/engine/src/abi/native/tests.rs", "I/O"),
     ("crates/engine/src/abi/view/trace/archive.rs", "I/O"),
     ("crates/engine/src/bin/sweepersim/mcp/library.rs", "I/O"),
     ("crates/engine/src/physics/soft/tests.rs", "I/O"),
     ("crates/engine/tests/common/abi.rs", "I/O"),
+    ("crates/engine/tests/common/files.rs", "I/O"),
     ("crates/engine/tests/view_trace.rs", "I/O"),
     ("crates/engine/tests/headless.rs", "I/O"),
     ("crates/engine/tests/linux_boot.rs", "I/O"),
@@ -34,7 +36,6 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/unicorn-worker/Cargo.toml", "I/O"),
     ("crates/unicorn-worker/src/engine.rs", "I/O"),
     ("crates/unicorn-worker/tests/worker.rs", "I/O"),
-    ("firmware/verify/src/library.rs", "I/O"),
     // I/O: virtualisation, which also depends on the computer's processor.
     ("crates/cpu/src/select.rs", "virtualisation"),
     ("crates/hypervisor-worker/src/lib.rs", "virtualisation"),
@@ -114,7 +115,7 @@ fn visit(dir: &Path, files: &mut Vec<PathBuf>) {
 fn only_the_listed_files_depend_on_the_operating_system() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    for top in ["crates", "examples", "firmware", "gui", "tools"] {
+    for top in ["crates", "examples", "gui", "tools"] {
         visit(&root.join(top), &mut files);
     }
     let (mut unlisted, mut used) = (Vec::new(), BTreeSet::new());

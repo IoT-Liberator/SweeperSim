@@ -32,7 +32,7 @@ ignores members it does not know.
 | `wall`, `stairs` | probe poses `[x, y, yaw]` of the Mac bench | Mac app |
 
 Paths are absolute or relative to the scene file's directory.
-[examples/dock-s50.json](../examples/dock-s50.json) is a small grid scene with a
+[scenes/dock-room.json](../scenes/dock-room.json) is a small grid scene with a
 dock. The scene file may be at most 16 MiB.
 
 ## Command form

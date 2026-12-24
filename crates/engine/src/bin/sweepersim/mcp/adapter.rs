@@ -5,7 +5,7 @@
 use super::super::options::duration_ns;
 use sweepersim_engine::host::{check, robot_facts, ImageKind, RobotFacts};
 use super::library::{
-    invalid, valid_id, Answer, Artifact, Fail, Scene, TempDir, Workspace, DOCK_TEMPLATE, KINDS, RESOURCES, TEMPLATE, V2_TEMPLATE,
+    invalid, valid_id, Answer, Artifact, Fail, Scene, TempDir, Workspace, KINDS, RESOURCES, TEMPLATE,
 };
 use super::process::{path_text, Process, Scrub};
 use super::assert;
@@ -28,9 +28,10 @@ use conditions::*;
 use replay_child::*;
 
 const LAYERS: [&str; 5] = ["truth", "sensors", "actuators", "board", "link"];
-const DEMO: &str = "sweepersim_fw_s50";
-/// The profile the demo libraries are built for.
-const DEMO_PROFILE: u32 = sweepersim_sil::S50_ID;
+/// The example firmware beside the server, which is any robot.
+const DEMO: &str = "minimal_universal";
+/// The cleaning demo, for the robot it says it is made for.
+const SWEEP: &str = "sweep_firmware";
 const MAX_INPUTS: usize = 64;
 /// Characters of one console line a reply carries.
 const CONSOLE_LINE: usize = 16_000;
@@ -40,12 +41,12 @@ const MAX_RUNS: usize = 32;
 const MAX_ARTIFACTS: usize = 32;
 const MAX_SCENES: usize = 32;
 const MAX_SCENARIOS: usize = 32;
-const BUTTONS: [&str; 4] = ["start", "dock", "spot", "lds_bumper"];
+const BUTTONS: [&str; 4] = ["start", "dock", "spot", "cap"];
 
 #[derive(Clone, Default)]
 struct Options {
-    ap: Option<String>,
-    mcu: Option<String>,
+    /// `--processor SLOT=library:FILE`: the owner's firmware libraries.
+    libraries: Vec<(String, String)>,
     workspace: Option<String>,
     allow_code: bool,
     unicorn: Option<String>,
@@ -65,7 +66,6 @@ struct Recipe {
     link: Option<Value>,
     /// Where and how to record inputs, the path already resolved.
     record: Option<Value>,
-    strict: bool,
     /// The libraries' persistent storage at time 0, by slot.
     storage: Stored,
     scene: Arc<Scene>,
@@ -153,7 +153,7 @@ fn error_fail(error: &Value, scrub: &Scrub) -> Fail {
     let fail = Fail::new(code, scrub.error(error["message"].as_str().unwrap_or("Backend operation failed.")));
     match code {
         "firmware_error" => fail.hint(
-            "The library was rejected or returned an error. It must export s50_sil_v1_create/step/destroy (or sweepersim_node_v1_*), create must return non-null for its role, step must return 0, and Actuation must keep abi and size, use only flags 1 and 2, and hold finite values with duty in -1..1. See resource sweepersim://abi/sil.h.",
+            "The library was rejected or returned an error. A firmware library exports sweepersim_firmware (sweepersim://abi/sweepersim_firmware.h), a register library sweepersim_register_library_v1_* (sweepersim://abi/sweepersim_registers.h). The message says what went wrong.",
         ),
         _ => fail,
     }
@@ -161,7 +161,7 @@ fn error_fail(error: &Value, scrub: &Scrub) -> Fail {
 
 impl Adapter {
     pub fn launch(args: &[String]) -> Result<Self, &'static str> {
-        const USAGE: &str = "mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--navigation-library FILE --mcu-library FILE] [--workspace DIR [--allow-code]] [--unicorn-library FILE --shim-dir DIR [--unicorn-worker FILE]] [--hang-timeout-s N] [--own-mcu-image FILE]...";
+        const USAGE: &str = "mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--processor SLOT=library:FILE]... [--workspace DIR [--allow-code]] [--unicorn-library FILE --shim-dir DIR [--unicorn-worker FILE]] [--hang-timeout-s N] [--own-mcu-image FILE]...";
         let mut options = Options { hang: 10, ..Options::default() };
         let mut robots = Vec::new();
         let mut args = args.iter();
@@ -180,9 +180,15 @@ impl Adapter {
                 robots.push(value);
                 continue;
             }
+            if key == "--processor" {
+                let (slot, file) = value.split_once("=library:").filter(|(slot, _)| valid_id(slot)).ok_or(USAGE)?;
+                if options.libraries.iter().any(|(given, _)| given == slot) {
+                    return Err("a processor is given twice");
+                }
+                options.libraries.push((slot.to_owned(), file.to_owned()));
+                continue;
+            }
             let target = match key.as_str() {
-                "--navigation-library" => &mut options.ap,
-                "--mcu-library" => &mut options.mcu,
                 "--workspace" => &mut options.workspace,
                 "--unicorn-library" => &mut options.unicorn,
                 "--shim-dir" => &mut options.shim,
@@ -233,27 +239,21 @@ impl Adapter {
             std::env::current_exe().ok().map(|e| e.with_file_name(file)).filter(|p| p.is_file())
         };
         for (id, file, kind) in [
-            (DEMO, DEMO, "sil_library"),
-            ("native_firmware_example", "native_firmware_example", "sil_library"),
-            ("sweepersim_fw_s50_node", DEMO, "node_library"),
-            ("sweepersim_node_s50_ap", "sweepersim_node_s50_ap", "node_library"),
+            (DEMO, DEMO, "firmware_library"),
+            (SWEEP, SWEEP, "firmware_library"),
         ] {
             if let Some(path) = beside(file) {
                 artifacts.insert(id.to_owned(), Artifact { kind, path, kernel: None, origin: "builtin" });
             }
         }
-        if options.ap.is_some() != options.mcu.is_some() {
-            return Err("supply AP and MCU libraries for S50");
-        }
-        for (id, value) in [("owner_ap", &options.ap), ("owner_mcu", &options.mcu)] {
-            if let Some(value) = value {
-                let path = PathBuf::from(value)
-                    .canonicalize()
-                    .ok()
-                    .filter(|p| p.is_file())
-                    .ok_or("registered assets unavailable. Check the trusted libraries")?;
-                artifacts.insert(id.into(), Artifact { kind: "sil_library", path, kernel: None, origin: "owner" });
-            }
+        for (slot, value) in &options.libraries {
+            let path = PathBuf::from(value)
+                .canonicalize()
+                .ok()
+                .filter(|p| p.is_file())
+                .ok_or("registered assets unavailable. Check the trusted libraries")?;
+            let artifact = Artifact { kind: "firmware_library", path, kernel: None, origin: "owner" };
+            artifacts.insert(format!("owner_{slot}"), artifact);
         }
         for (i, path) in options.own_mcu_images.iter().enumerate() {
             let id = if i == 0 { "owner_mcu_image".to_owned() } else { format!("owner_mcu_image{}", i + 1) };
@@ -370,7 +370,8 @@ impl Adapter {
         if at.is_some_and(|at| at < now) {
             return Err(invalid(format!("at_ms is in the past: virtual time is {now} ms.")));
         }
-        let input = build_input(args, &["session", "generation", "kind"], board, &scene, radius, &slots)?;
+        let floors = self.floor_sensors();
+        let input = build_input(args, &["session", "generation", "kind"], board, &scene, radius, &slots, &floors)?;
         let ticket = self.send_input(input)?;
         let mut reply = envelope(self.current.as_ref().expect("open"));
         reply["ticket"] = json!(ticket);
@@ -448,9 +449,9 @@ impl Adapter {
 fn describe(model: &Model) -> Value {
     let f = &model.facts;
     let lidar = f.lidar.map(|(bins, range, hz)| json!({"bins":bins,"range_m":range,"turns_per_s":hz}));
-    let mut entry = json!({"id":f.id,"software_in_the_loop":true,"board_sessions":f.board,
-        "builtin_demo_libraries":f.profile == DEMO_PROFILE,"processors":if f.direct { 1 } else { 2 },
-        "body_radius_m":f.radius_m,"lidar":lidar,"floor_sensors":f.floor_sensors,"charging":f.charging});
+    let mut entry = json!({"id":f.id,"firmware_libraries":true,"board_sessions":f.board,
+        "processors":if f.direct { 1 } else { 2 },
+        "body_radius_m":f.radius_m,"lidar":lidar,"floor_sensors":f.floor_sensors.len(),"charging":f.charging});
     if model.builtin {
         entry["model"] = json!(format!("sweepersim://robot/{}.sdf", f.id));
     } else {

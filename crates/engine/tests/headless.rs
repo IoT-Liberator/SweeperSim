@@ -19,6 +19,9 @@
 //! The worker is taken from `SWEEPERSIM_UNICORN_WORKER`, else from beside `sweepersim`
 //! in the same target directory.
 
+#[path = "common/files.rs"]
+mod files;
+
 use sweepersim_engine::host::{robot_model, CreateOptions, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use std::{
@@ -51,22 +54,12 @@ fn runs_alone() -> std::sync::RwLockWriteGuard<'static, ()> {
 }
 
 fn example_library() -> PathBuf {
-    let exe = std::env::current_exe().unwrap();
-    let deps = exe.parent().unwrap();
-    let name = format!("{}native_firmware_example{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
-    // Cargo puts test executables in deps/ or build/<crate>/<hash>/out/.
-    // Use the example from this profile only, never a library from PATH.
-    let profile = deps.ancestors().find(|p| p.ends_with("build") || p.ends_with("deps"))
-        .and_then(Path::parent).unwrap_or(deps);
-    let path = [deps.join(&name), profile.join(&name)]
-        .into_iter()
-        .find(|p| p.exists())
-        .unwrap_or_else(|| panic!("{name} not built next to {}; build native-firmware-example", deps.display()));
-    path
+    let programs = Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap();
+    files::built(programs, "minimal_universal")
 }
 
 fn room() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-firmware/scenes/room.json")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json")
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -80,8 +73,13 @@ fn sweepersim(args: &[&str]) -> (i32, String) {
     (output.status.code().unwrap_or(-1), String::from_utf8_lossy(&output.stderr).into_owned())
 }
 
+/// `library` as the whole robot.
+fn whole(library: &str) -> String {
+    format!("all=library:{library}")
+}
+
 fn native_args<'a>(library: &'a str, scene: &'a str) -> Vec<&'a str> {
-    vec!["run", "--scene", scene, "--mcu-library", library, "--navigation-library", library]
+    vec!["run", "--scene", scene, "--processor", library]
 }
 
 /// A number field of a flat JSON record, found textually.
@@ -96,14 +94,15 @@ fn number_after(record: &str, key: &str) -> f64 {
 fn sweepersim_runs_the_native_example_for_minutes_deterministically() {
     let library = example_library();
     let scene = room();
-    let (library, scene) = (library.to_str().unwrap(), scene.to_str().unwrap());
+    let (library, scene) = (whole(library.to_str().unwrap()), scene.to_str().unwrap());
+    let library = library.as_str();
     let mut outputs = Vec::new();
     for run in 0..2 {
         let events = scratch(&format!("native-{run}.ndjson"));
         let text = scratch(&format!("native-{run}.log"));
         let mut args = native_args(library, scene);
         args.extend(["--for", "180s", "--pace", "max", "--press-start-at", "1s"]);
-        args.extend(["--output", events.to_str().unwrap(), "--legacy-text", text.to_str().unwrap()]);
+        args.extend(["--output", events.to_str().unwrap(), "--observer-text", text.to_str().unwrap()]);
         let (code, stderr) = sweepersim(&args);
         assert_eq!(code, 0, "{stderr}");
         outputs.push((std::fs::read_to_string(&events).unwrap(), std::fs::read(&text).unwrap()));
@@ -113,7 +112,7 @@ fn sweepersim_runs_the_native_example_for_minutes_deterministically() {
     };
     let (first, second) = (&outputs[0], &outputs[1]);
     assert_eq!(records(&first.0), records(&second.0), "typed outputs differ between runs");
-    assert_eq!(first.1, second.1, "legacy text differs between runs");
+    assert_eq!(first.1, second.1, "observer text differs between runs");
 
     let summary = first.0.lines().last().unwrap();
     assert!(summary.contains("\"reason\":\"end\""), "{summary}");
@@ -146,17 +145,19 @@ fn sweepersim_runs_the_native_example_for_minutes_deterministically() {
 fn sweepersim_exit_codes_tell_configuration_from_run_failures() {
     let library = example_library();
     let scene = room();
-    let (library, scene) = (library.to_str().unwrap(), scene.to_str().unwrap());
+    let (library, scene) = (whole(library.to_str().unwrap()), scene.to_str().unwrap());
+    let library = library.as_str();
     let quiet = scratch("codes.ndjson");
     let quiet = quiet.to_str().unwrap();
     // Configuration: missing scene, unknown option, emulated press off schedule.
-    assert_eq!(sweepersim(&["run", "--mcu-library", library, "--navigation-library", library, "--for", "1s"]).0, 2);
+    assert_eq!(sweepersim(&["run", "--processor", library, "--for", "1s"]).0, 2);
     assert_eq!(sweepersim(&["run", "--warp", "9"]).0, 2);
     let mut args = native_args(library, scene);
     args.extend(["--for", "1s", "--press-start-at", "2s", "--output", quiet]);
     assert_eq!(sweepersim(&args).0, 2, "a press after the end is a configuration error");
     // Run failure: the library does not load.
-    let mut args = vec!["run", "--scene", scene, "--mcu-library", scene, "--navigation-library", library];
+    let not_a_library = whole(scene);
+    let mut args = vec!["run", "--scene", scene, "--processor", &not_a_library];
     args.extend(["--for", "1s", "--output", quiet]);
     let (code, stderr) = sweepersim(&args);
     assert_eq!(code, 3, "{stderr}");
@@ -201,12 +202,12 @@ fn room_with_mesh(tag: &str, floor: bool) -> PathBuf {
 
 #[test]
 fn sweepersim_takes_the_mesh_a_scene_file_names() {
-    let library = example_library();
-    let library = library.to_str().unwrap();
+    let library = whole(example_library().to_str().unwrap());
+    let library = library.as_str();
     let run = |scene: &Path, tag: &str| {
         let events = scratch(&format!("mesh-{tag}.ndjson"));
         let mut args = native_args(library, scene.to_str().unwrap());
-        args.extend(["--for", "30s", "--pace", "max", "--press-start-at", "1s", "--output", events.to_str().unwrap()]);
+        args.extend(["--for", "45s", "--pace", "max", "--press-start-at", "1s", "--output", events.to_str().unwrap()]);
         let (code, stderr) = sweepersim(&args);
         (code, stderr, std::fs::read_to_string(&events).unwrap_or_default())
     };
@@ -219,6 +220,7 @@ fn sweepersim_takes_the_mesh_a_scene_file_names() {
     assert!(mesh.lines().last().unwrap().contains("\"reason\":\"end\""));
     // The same start, another world: the mesh has no box and no stub.
     let first = truth(&mesh)[0].clone();
+    // It has been driving for the 200 ms of the first sample.
     assert!(first.contains("\"x\":0.79999") || first.contains("\"x\":0.80000"), "{first}");
     assert_ne!(truth(&grid), truth(&mesh));
     // It drives through where the grid has its box, and turns within the
@@ -239,25 +241,23 @@ fn sweepersim_takes_the_mesh_a_scene_file_names() {
 
 #[test]
 fn sweepersim_trace_adds_lidar_frames_with_sample_times() {
-    let library = example_library();
+    let library = whole(example_library().to_str().unwrap());
     let scene = room();
     let out = scratch("trace.ndjson");
-    let mut args = native_args(library.to_str().unwrap(), scene.to_str().unwrap());
-    args.extend(["--for", "400ms", "--trace", "--output", out.to_str().unwrap()]);
+    let mut args = native_args(&library, scene.to_str().unwrap());
+    args.extend(["--for", "4s", "--pace", "max", "--trace", "--output", out.to_str().unwrap()]);
     assert_eq!(sweepersim(&args).0, 0);
     let text = std::fs::read_to_string(&out).unwrap();
     let frames: Vec<&str> = text.lines().filter(|l| l.contains("\"kind\":\"lidar\"")).collect();
-    assert_eq!(frames.len(), 10, "one frame every 40 ms");
-    // 1800 samples per second: 72 in each 40 ms frame.
-    assert_eq!(frames[0].matches("],[").count() + 1, 72);
+    assert_eq!(frames.len(), 100, "one frame every 40 ms");
+    // The turret has come up to the speed the example gives it.
+    let samples = frames[99].matches("],[").count() + 1;
+    assert!((50..=90).contains(&samples), "{samples}");
 }
 
 fn native_config(end_s: u64) -> SessionConfig {
     let library = example_library();
-    let slots = ["ap", "mcu"]
-        .into_iter()
-        .map(|slot| (SlotId(slot.into()), SlotImage::NativeLibrary { path: library.clone(), abi_version: 1 }))
-        .collect();
+    let slots = [(SlotId("all".into()), SlotImage::FirmwareLibrary { path: library })].into();
     SessionConfig {
         robot: robot_model(None).unwrap(),
         scene: SceneConfig { asset: room(), start: StartPose::Dock },
@@ -562,7 +562,7 @@ fn vendor_images_through_sweepersim_match_the_reference_run() {
         "--scene", p.scene.to_str().unwrap(), "--unicorn-library", unicorn.to_str().unwrap(),
         "--shim-dir", p.unicorn.to_str().unwrap(), "--unicorn-worker", p.worker.to_str().unwrap(),
         "--for", "60s", "--pause-at", "30s", "--pause-hold", "2s",
-        "--output", events.to_str().unwrap(), "--legacy-text", text.to_str().unwrap(),
+        "--output", events.to_str().unwrap(), "--observer-text", text.to_str().unwrap(),
     ];
     let (code, stderr) = sweepersim(&args);
     assert_eq!(code, 0, "{stderr}");
@@ -590,9 +590,9 @@ fn a_native_session_beside_an_emulated_one_matches_its_solo_run() {
     ]
     .into_iter()
     .collect();
-    let legacy = Box::new(std::fs::File::create(&text).unwrap());
+    let observer = Box::new(std::fs::File::create(&text).unwrap());
     let emulated = host
-        .create_with(SessionRole::Independent, CreateSession::Config(config), CreateOptions { legacy_text: Some(legacy), ..CreateOptions::default() })
+        .create_with(SessionRole::Independent, CreateSession::Config(config), CreateOptions { observer_text: Some(observer), ..CreateOptions::default() })
         .unwrap();
     let key = emulated.info().unwrap().key;
     emulated.start(key).unwrap();
@@ -636,9 +636,9 @@ fn two_emulated_sessions_at_once_each_match_their_solo_run() {
         .into_iter()
         .map(|name| {
             let text = scratch(name);
-            let legacy = Box::new(std::fs::File::create(&text).unwrap());
+            let observer = Box::new(std::fs::File::create(&text).unwrap());
             let session = host
-                .create_with(SessionRole::Independent, CreateSession::Config(config()), CreateOptions { legacy_text: Some(legacy), ..CreateOptions::default() })
+                .create_with(SessionRole::Independent, CreateSession::Config(config()), CreateOptions { observer_text: Some(observer), ..CreateOptions::default() })
                 .unwrap();
             let key = session.info().unwrap().key;
             (session, key, text)
@@ -667,4 +667,30 @@ fn two_emulated_sessions_at_once_each_match_their_solo_run() {
         assert_eq!(guest_lines(&log), guest_lines(&reference), "{}", text.display());
     }
     assert_ne!(workers[0], workers[1], "each session has its own worker");
+}
+
+#[test]
+fn run_has_its_own_help() {
+    for args in [&["run", "--help"][..], &["run", "--for", "1s", "-h"]] {
+        let result = Command::new(env!("CARGO_BIN_EXE_sweepersim")).args(args).output().unwrap();
+        let said = String::from_utf8_lossy(&result.stdout);
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert!(said.starts_with("sweepersim run ") && said.contains("--processor SLOT=library:FILE"), "{said}");
+        assert!(!said.contains("sweepersim mcp"), "{said}");
+    }
+}
+
+#[test]
+fn the_names_of_one_robot_are_listed() {
+    let names = |robot: &str| {
+        let result = Command::new(env!("CARGO_BIN_EXE_sweepersim")).args(["names", "--robot", robot]).output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        String::from_utf8_lossy(&result.stdout).into_owned()
+    };
+    let s50 = names("roborock_s50");
+    for part in ["\nprocessor ap\n", "\nprocessor mcu\n", "\nprocessor all\n", " wall_follow.code ", " lidar.duty ", " wheel.track "] {
+        assert!(s50.contains(part), "{part}: {s50}");
+    }
+    let g1 = names("xiaomi_mijia_g1_mjstg1");
+    assert!(g1.contains(" wheel.left.duty ") && !g1.contains("wall_follow.code"), "{g1}");
 }

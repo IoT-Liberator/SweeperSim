@@ -100,7 +100,7 @@ pub(super) enum BootSource {
 
 pub(super) struct Config {
     pub robot: std::sync::Arc<crate::robot::Robot>,
-    pub nodes: crate::sil::processor_nodes::Selection,
+    pub registers: crate::sil::register_library::Selection,
     pub boot: BootSource,
     /// Raw ARM Image linked for this board, used as supplied, with a boot
     /// directory only.
@@ -154,7 +154,7 @@ struct Fault {
 }
 
 impl Fault {
-    fn parse(words: &[&str]) -> Option<Self> {
+    fn parse(words: &[&str], floors: &[String]) -> Option<Self> {
         use crate::session::{FaultSpec, FaultTarget, FaultValue, VirtualDuration};
         let [id, at, duration, kind, target, active, values @ ..] = words else { return None };
         let optional = |w: &str| if w == "-" { Some(None) } else { w.parse::<u64>().ok().map(Some) };
@@ -169,7 +169,7 @@ impl Fault {
             parameters,
             duration: optional(duration)?.map(VirtualDuration),
         };
-        crate::physics::disturbances::Disturbance::from_spec(&spec, false, &[]).ok()?;
+        crate::physics::disturbances::Disturbance::from_spec(&spec, false, &[], floors).ok()?;
         Some(Self { id: Some(id.parse().ok()?), at: optional(at)?.map_or(0, |ns| AP_CLOCK.cycles(tick::at_ns(ns))), spec })
     }
 }
@@ -198,7 +198,7 @@ pub(super) fn run_publishing(
     }
     // The host field stays last: comparisons of runs drop it.
     // The speed is always stated, so a log says which speed made it.
-    if config.nodes.ap.is_some() {
+    if config.registers.ap.is_some() {
         out(0, Report::Setup("PROCESSOR ap=native-r16".into()))?;
     } else {
         let speed = format!(" · AP speed {}x", config.ap_speed);
@@ -206,7 +206,7 @@ pub(super) fn run_publishing(
         out(0, Report::Setup(engine))?;
         input_banner(out, &board.image_sha256, config.kernel.is_some(), &config.boot, board.compass.world)?;
     }
-    if config.nodes.mcu.is_some() { out(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?; }
+    if config.registers.mcu.is_some() { out(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?; }
     let result = board.explore(out, control);
     let summary = board.summary(out);
     let recorded = board.slam.as_mut().map_or(Ok(()), |slam| slam.finish());

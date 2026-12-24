@@ -19,6 +19,7 @@ cd "$(dirname "$0")/.."
 # env.sh sets the checkout default. A working copy may have its own target.
 work_target=${CARGO_TARGET_DIR:-}
 source ./env.sh
+export CARGO_TARGET_DIR="$PWD/target"
 
 absolute() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$caller" "$1" ;; esac; }
 need() { [ $# -ge 2 ] && [ -n "$2" ] || { echo "$1 needs a value" >&2; exit 2; }; }
@@ -57,12 +58,10 @@ else
   unicorn="$PWD/.work/unicorn/macos"
 fi
 cargo build "${cargo_args[@]}" -p sweepersim-engine --bin sweepersim-bench --lib
-# Trusted public examples. SIL libraries and board nodes are separate interfaces.
-cargo build "${cargo_args[@]}" --manifest-path firmware/Cargo.toml --lib \
-  -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
-# The SIL example without a firmware profile, for the robots that are not the S50.
-cargo build "${cargo_args[@]}" -p native-firmware-example
-examples=(libsweepersim_fw_s50 libsweepersim_node_s50_ap libnative_firmware_example)
+# The demo firmware: the S50's, and the one for any other robot.
+cargo build "${cargo_args[@]}" --manifest-path examples/sweep-s50/Cargo.toml -p sweep-firmware
+cargo build "${cargo_args[@]}" -p minimal-universal
+examples=(libsweep_firmware libminimal_universal)
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
 cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker
@@ -92,8 +91,7 @@ mkdir -p "$app/Contents/Resources/scenes/default"
 install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,furniture.xml} \
   "$app/Contents/Resources/scenes/default/"
 # "Small room (example)" of the session screen.
-mkdir -p "$app/Contents/Resources/scenes/example"
-install -m 644 examples/native-firmware/scenes/room.json "$app/Contents/Resources/scenes/example/"
+install -m 644 scenes/room.json "$app/Contents/Resources/scenes/"
 # The robot descriptions keep their places under robots/: the default scene
 # names its station as ../../robots/s50/dock.sdf. A reused bundle is emptied
 # of them first. The app draws its own meshes.

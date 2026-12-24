@@ -147,7 +147,7 @@ impl Reader {
             }
             Report::Sense { values, .. } => {
                 out.project = false;
-                out.events.extend(values.iter().map(|&(name, value)| self.signal(name, value)));
+                out.events.extend(values.iter().map(|(name, value)| self.signal(name, *value)));
             }
             Report::Inspected(answer) => {
                 out.project = false;

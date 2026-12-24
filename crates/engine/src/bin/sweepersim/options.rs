@@ -9,10 +9,10 @@
 //! file = "scenes/room.json"
 //! start = [0.8, 1.2, 0.0]          # optional, x y yaw; default: the scene's
 //! # magnetic_field_ut = [20, 0, -44]  # optional override for the emulated AP
-//! [processors.mcu]
-//! native = "libnative_firmware_example.dylib"   # or vendor = / custom = IMAGE
-//! [processors.ap]
-//! native = "libnative_firmware_example.dylib"   # or vendor = / custom = ROOT, kernel = IMAGE
+//! [processors.all]                       # the whole robot
+//! library = "libminimal_universal.dylib"
+//! # or one table for each processor, [processors.ap] and [processors.mcu]:
+//! # library = FILE, registers = FILE, vendor = / custom = IMAGE or ROOT, kernel = IMAGE
 //! [run]
 //! for = "600s"
 //! pace = "max"                     # realtime, max or a factor such as 2
@@ -29,7 +29,7 @@
 //! # map_saving = true              # emulated only: the phone app's "Map saving"; default off
 //! [output]
 //! events = "run.ndjson"            # "-" for stdout
-//! legacy_text = "run.log"
+//! observer_text = "run.log"
 //! ```
 //!
 //! Relative paths in a file are relative to the file. Flags override it.
@@ -58,6 +58,21 @@ pub enum Origin {
     Custom,
 }
 
+/// What `--processor` puts in a slot.
+#[derive(Clone, Debug)]
+pub struct Filled {
+    /// A register library, else a firmware library.
+    pub registers: bool,
+    pub file: PathBuf,
+}
+
+fn fill(spec: &mut RunSpec, slot: &str, filled: Filled) -> Result<(), String> {
+    match spec.processors.insert(slot.into(), filled) {
+        None => Ok(()),
+        Some(_) => Err(format!("processor {slot} is given twice")),
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct RunSpec {
     pub robot: Option<String>,
@@ -68,16 +83,13 @@ pub struct RunSpec {
     pub record_from_ms: u64,
     pub record_to_ms: Option<u64>,
     pub record_max_mb: Option<u64>,
-    pub strict: bool,
     pub storage: Option<PathBuf>,
     pub seed: u64,
     pub scene: Option<PathBuf>,
     pub start: Option<[f64; 3]>,
     pub magnetic_field_ut: Option<sweepersim_engine::host::MagneticField>,
-    pub mcu_node: Option<PathBuf>,
-    pub ap_node: Option<PathBuf>,
-    pub mcu_library: Option<PathBuf>,
-    pub navigation_library: Option<PathBuf>,
+    /// `--processor`, by slot.
+    pub processors: BTreeMap<String, Filled>,
     pub root: Option<(PathBuf, Origin)>,
     pub linux_image: Option<PathBuf>,
     pub flash: Option<(PathBuf, Origin)>,
@@ -94,7 +106,7 @@ pub struct RunSpec {
     pub press_hold: Option<VirtualDuration>,
     pub trace: bool,
     pub output: Option<PathBuf>,
-    pub legacy_text: Option<PathBuf>,
+    pub observer_text: Option<PathBuf>,
     pub wall_limit: Option<Duration>,
     pub pause_at: Option<VirtualTime>,
     pub pause_hold: Option<Duration>,
@@ -223,6 +235,9 @@ fn triple(text: &str) -> Result<[f64; 3], String> {
     }
 }
 
+/// How a setting nobody has is refused.
+const UNKNOWN: &str = "unknown setting";
+
 /// Apply one setting by its flag name (without dashes, `-` or `_`).
 fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), String> {
     let text = |value: &Value| match value {
@@ -245,7 +260,6 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
     let name = name.replace('-', "_");
     match name.as_str() {
         "robot" => spec.robot = Some(text(&value)?),
-        "strict" => spec.strict = flag(&value)?,
         "storage" => spec.storage = Some(path(&value)?),
         "link" => spec.link = Some(link_config(&text(&value)?)?),
         "link_fault" => spec.link_faults.push(link_fault(&text(&value)?)?),
@@ -276,10 +290,15 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
                 other => triple(&text(&other)?)?,
             })
         }
-        "mcu_node" | "processors.mcu.node" => spec.mcu_node = Some(path(&value)?),
-        "ap_node" | "processors.ap.node" => spec.ap_node = Some(path(&value)?),
-        "mcu_library" | "processors.mcu.native" => spec.mcu_library = Some(path(&value)?),
-        "navigation_library" | "processors.ap.native" => spec.navigation_library = Some(path(&value)?),
+        "processor" => {
+            let given = text(&value)?;
+            let parts = given.split_once('=').and_then(|(slot, what)| Some((slot, what.split_once(':')?)));
+            let Some((slot, (kind @ ("library" | "registers"), file))) = parts else {
+                return Err(format!("processor SLOT=library:FILE or SLOT=registers:FILE, not {given}"));
+            };
+            let filled = Filled { registers: kind == "registers", file: path(&Value::Text(file.into()))? };
+            fill(spec, slot, filled)?;
+        }
         "root" | "processors.ap.vendor" => spec.root = Some((path(&value)?, Origin::Vendor)),
         "processors.ap.custom" => spec.root = Some((path(&value)?, Origin::Custom)),
         "linux_image" | "processors.ap.kernel" => spec.linux_image = Some(path(&value)?),
@@ -308,7 +327,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
             let target = text(&value)?;
             spec.output = Some(if target == "-" { PathBuf::from("-") } else { path(&value)? });
         }
-        "legacy_text" | "output.legacy_text" => spec.legacy_text = Some(path(&value)?),
+        "observer_text" | "output.observer_text" => spec.observer_text = Some(path(&value)?),
         "wall_limit" | "run.wall_limit" => spec.wall_limit = Some(Duration::from_nanos(time(&value)?)),
         "pause_at" | "run.pause_at" => spec.pause_at = Some(VirtualTime(time(&value)?)),
         "pause_hold" | "run.pause_hold" => spec.pause_hold = Some(Duration::from_nanos(time(&value)?)),
@@ -316,12 +335,48 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
         "max_trace_bytes" | "run.max_trace_bytes" => {
             spec.max_trace_bytes = Some(text(&value)?.parse().map_err(|_| "max_trace_bytes: expected bytes")?)
         }
-        _ => return Err(format!("unknown setting {name}")),
+        _ => {
+            // [processors.SLOT] library = FILE, or registers = FILE
+            let table = name.strip_prefix("processors.").and_then(|rest| rest.rsplit_once('.'));
+            let Some((slot, kind @ ("library" | "registers"))) = table else {
+                return Err(format!("{UNKNOWN} {name}"));
+            };
+            fill(spec, slot, Filled { registers: kind == "registers", file: path(&value)? })?;
+        }
     }
     Ok(())
 }
 
-const SWITCHES: [&str; 3] = ["trace", "map-saving", "strict"];
+const SWITCHES: [&str; 2] = ["trace", "map-saving"];
+
+/// The options the help of `run` lists, without their dashes.
+fn listed() -> impl Iterator<Item = &'static str> {
+    super::RUN_USAGE
+        .split(|c: char| !(c.is_ascii_lowercase() || c == '-'))
+        .filter_map(|word| word.strip_prefix("--"))
+}
+
+/// Letters to add, drop or change to turn `a` into `b`.
+fn distance(a: &str, b: &str) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.bytes().enumerate() {
+        let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.bytes().enumerate() {
+            let changed = diagonal + usize::from(x != y);
+            diagonal = row[j + 1];
+            row[j + 1] = changed.min(row[j] + 1).min(diagonal + 1);
+        }
+    }
+    row[b.len()]
+}
+
+fn unknown(name: &str) -> String {
+    let near = listed().map(|o| (distance(name, o), o)).min().filter(|(steps, _)| *steps <= 2);
+    match near {
+        Some((_, option)) => format!("unknown option --{name}; did you mean --{option}?"),
+        None => format!("unknown option --{name}"),
+    }
+}
 
 /// Parse `sweepersim run` arguments.
 pub fn parse(args: &[String]) -> Result<RunSpec, String> {
@@ -350,8 +405,12 @@ pub fn parse(args: &[String]) -> Result<RunSpec, String> {
             let value = match inline {
                 Some(value) => value,
                 None => {
+                    let next = args.get(i + 1);
+                    if !listed().any(|o| o == name) && next.is_none_or(|next| next.starts_with("--")) {
+                        return Err(unknown(name));
+                    }
                     i += 1;
-                    args.get(i).cloned().ok_or_else(|| format!("--{name} needs a value"))?
+                    next.cloned().ok_or_else(|| format!("--{name} needs a value"))?
                 }
             };
             flags.push((name.to_string(), Value::Text(value)));
@@ -360,7 +419,9 @@ pub fn parse(args: &[String]) -> Result<RunSpec, String> {
     }
     // Flags win over the file wherever they appear.
     for (name, value) in flags {
-        set(&mut spec, &name, value, Path::new("")).map_err(|e| format!("--{e}"))?;
+        set(&mut spec, &name, value, Path::new("")).map_err(|e| {
+            if e.starts_with(UNKNOWN) { unknown(&name) } else { format!("--{e}") }
+        })?;
     }
     Ok(spec)
 }

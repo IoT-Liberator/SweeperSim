@@ -269,8 +269,7 @@ fn capture(st: &Shared, win: &adw::ApplicationWindow, name: &str) {
     if cfg.scene != sweepersim_gui_shared::example()
         || cfg.board()
         || cfg.bench()
-        || cfg.mcu != sweepersim_gui_shared::library()
-        || cfg.nav != sweepersim_gui_shared::library()
+        || cfg.whole != sweepersim_gui_shared::library()
     {
         return;
     }

@@ -77,7 +77,7 @@ fn lines(ext: &str, bytes: &[u8]) -> Vec<(usize, Vec<u8>)> {
 
 fn difference(ext: &str, before: &[u8], after: &[u8]) -> Option<String> {
     let same_until = |a: &[u8], b: &[u8]| a.iter().zip(b).take_while(|(x, y)| x == y).count();
-    if ext == "tlm" || ext == "tape" {
+    if ext == "tlm" || ext == "rec" {
         let at = same_until(before, after);
         return (before != after)
             .then(|| format!("at byte {at} ({} and {} bytes)", before.len(), after.len()));

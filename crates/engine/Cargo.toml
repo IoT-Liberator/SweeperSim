@@ -25,7 +25,7 @@ sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
 s50-stm32 = { package = "cortexsim-core", path = "../cortexsim-core" }
 sweepersim-s50-serial-link = { path = "../s50-serial-link" }
 sweepersim-worker-link = { path = "../worker-link" }
-sweepersim-sil = { path = "../sweepersim-sil" }
+sweepersim-firmware = { path = "../firmware" }
 sweepersim-parts = { path = "../parts" }
 sweepersim-robots = { path = "../robots" }
 roxmltree = "0.14"
@@ -39,7 +39,9 @@ libloading = "0.8"
 
 [dev-dependencies]
 # Built before the integration tests, which load its dynamic library.
-native-firmware-example = { path = "../../examples/native-firmware" }
+minimal-universal = { path = "../../examples/minimal-universal" }
+s50-ap-registers = { path = "tests/registers/ap" }
+s50-mcu-registers = { path = "tests/registers/mcu" }
 
 [[bin]]
 name = "sweepersim-slam-replay"

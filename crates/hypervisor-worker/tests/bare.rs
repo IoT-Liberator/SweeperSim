@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Our bare-metal guest (`examples/arm64-bare/guest.S`) on the real
+//! Our bare-metal guest (`crates/hypervisor-worker/tests/guest/bare.S`) on the real
 //! hypervisor. Ignored by default: on macOS the test binary must carry the
 //! hypervisor entitlement, see `sign-run.sh`.
 

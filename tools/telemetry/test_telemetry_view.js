@@ -121,7 +121,7 @@ test("QMC chips preserve distinct signed raw words, scales and gaps on invalid r
 });
 
 test("raw words, SI scales, ABI offsets, availability, sizes and rates", async () => {
-  const row = sample(0, 128); // Plugin, no wall ADC, no loaded IMU word.
+  const row = sample(0, 128); // A library, no wall ADC, no loaded IMU word.
   row.writeDoubleLE(5.5, 160);
   row.writeDoubleLE(-1.25, 280);
   row.writeUInt32LE(4, 224);

@@ -89,6 +89,14 @@ pub struct ProcessorSpec {
     pub linux: bool,
 }
 
+/// Whether one processor drives the wheels for another that navigates, or does
+/// both itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Topology {
+    Distributed,
+    Direct,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Motion,
@@ -162,12 +170,17 @@ impl Robot {
 
 
     /// Who drives the wheels.
-    pub fn topology(&self) -> sweepersim_sil::Topology {
+    pub fn topology(&self) -> Topology {
         if self.processors.iter().any(|p| p.role == Role::Both) {
-            sweepersim_sil::Topology::Direct
+            Topology::Direct
         } else {
-            sweepersim_sil::Topology::Distributed
+            Topology::Distributed
         }
+    }
+
+    /// Their names, which fault targets and sensor events use.
+    pub(crate) fn floor_names(&self) -> Vec<String> {
+        self.floor_sensors().map(|s| s.name.clone()).collect()
     }
 
     /// The floor sensors, in the description's order.
@@ -224,7 +237,7 @@ fn rotate(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
 #[derive(Clone, Debug)]
 pub struct Model {
     pub name: String,
-    /// `sim:profile`: the number firmware libraries, recordings and the
+    /// `sim:profile`: the number recordings and the
     /// physics history carry; 0 when the file gives none.
     pub profile: u32,
     /// The first link is the root of the kinematic tree, the chassis.

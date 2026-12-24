@@ -117,8 +117,8 @@ struct Worker {
 
 /// Board values whose changes are events of their own.
 const SWITCHES: [&str; 8] = [
-    "bin.removed", "cap.pressed", "wheel_drop.left", "wheel_drop.right",
-    "dock.present", "charge.enabled", "charge.charging", "battery.cut",
+    "bin.removed", "cap.pressed", "wheel.left.hanging", "wheel.right.hanging",
+    "dock.present", "charger.gate", "charger.charging", "battery.cut",
 ];
 
 fn reason_text(e: &SessionError) -> String {
@@ -157,7 +157,11 @@ fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) -> Option<Val
         Event::Sensor(s) => {
             let id = s.sensor.0.as_str();
             let Some(SensorValue::Bumper(active) | SensorValue::Cliff(active)) = s.value else { return None };
-            let (kind, which) = id.split_once('.')?;
+            // A floor sensor's signal is its name with `.drop`.
+            let (kind, which) = match id.strip_suffix(".drop") {
+                Some(sensor) => ("cliff", sensor),
+                None => id.split_once('.')?,
+            };
             json!({"kind":kind,"which":which,"active":active})
         }
         Event::Channel { id, value: ChannelValue::Digital(level) } if id.0.starts_with("panel.key.") => {
@@ -243,7 +247,8 @@ impl Worker {
                     if let Some(name) = id.0.strip_prefix("link.") {
                         self.link.insert(name.to_owned(), *value);
                     }
-                    if let Some(name) = id.0.strip_prefix("sense.") {
+                    if sweepersim_engine::is_board_signal(&id.0) {
+                        let name = id.0.as_str();
                         let was = self.sense.insert(name.to_owned(), *value);
                         // The first sample reports only what is already on.
                         if SWITCHES.contains(&name) && was.unwrap_or(0.0) != *value {
@@ -288,11 +293,12 @@ impl Worker {
             self.pose = [pose.position_m[0], pose.position_m[1], pose.rpy_rad[2]];
             if !self.board && !obs.actuators.is_empty() {
                 let (mut duty, mut pulses, mut bumper, mut cliff) = ([0.0; 2], [0u64; 2], 0u32, 0u32);
+                let mut floors = 0u32;
                 let (mut gyro, mut accel) = ([0.0; 3], [0.0; 3]);
                 for a in &obs.actuators {
                     match a.channel.0.as_str() {
-                        "motor.left" => duty[0] = a.duty,
-                        "motor.right" => duty[1] = a.duty,
+                        "wheel.left.duty" => duty[0] = a.duty,
+                        "wheel.right.duty" => duty[1] = a.duty,
                         _ => {}
                     }
                 }
@@ -300,7 +306,7 @@ impl Worker {
                     let id = s.sensor.0.as_str();
                     match s.value.as_ref() {
                         Some(SensorValue::EncoderCount { pulses: p, rim_speed_m_s }) => {
-                            let i = usize::from(id == "encoder.right");
+                            let i = usize::from(id == "wheel.right.pulses");
                             pulses[i] = *p;
                             self.wheels[i] = *rim_speed_m_s;
                         }
@@ -309,10 +315,10 @@ impl Worker {
                             gyro = *gyro_rad_s;
                         }
                         Some(SensorValue::Bumper(true)) => bumper |= if id == "bumper.left" { 1 } else { 2 },
-                        Some(SensorValue::Cliff(true)) => {
-                            if let Some(i) = id.strip_prefix("cliff.").and_then(|n| n.parse::<u32>().ok()) {
-                                cliff |= 1 << i.min(31);
-                            }
+                        // One bit for each floor sensor, in the order they come.
+                        Some(SensorValue::Cliff(on)) => {
+                            cliff |= u32::from(*on) << floors.min(31);
+                            floors += 1;
                         }
                         Some(SensorValue::LidarFrame { rays: frame, .. }) => {
                             if frame.last().is_some_and(|r| r.at.0 > self.last_ray_at) {
@@ -495,7 +501,7 @@ impl Worker {
     fn sense_holds(&self, c: &Value) -> bool {
         let on = |name: &str| self.sense.get(name).is_some_and(|v| *v != 0.0);
         match c["type"].as_str().unwrap_or("") {
-            "charging" => on("charge.charging"),
+            "charging" => on("charger.charging"),
             "docked" => on("dock.present"),
             "battery_soc" => self.sense.get("battery.soc").is_some_and(|soc| {
                 c["at_least"].as_f64().is_none_or(|v| *soc >= v) && c["at_most"].as_f64().is_none_or(|v| *soc <= v)
@@ -691,14 +697,14 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             return Err(());
         }
     };
-    for (index, slot) in slots.iter().enumerate() {
-        let item = &init["slots"][slot.as_str()];
+    for (index, slot) in slots.iter().map(String::as_str).chain(["all"]).enumerate() {
+        let item = &init["slots"][slot];
         let file = path(&item["path"]);
         match (item["kind"].as_str(), index) {
-            (Some("sil_library"), 0) => spec.navigation_library = file,
-            (Some("sil_library"), _) => spec.mcu_library = file,
-            (Some("node_library"), 0) => spec.ap_node = file,
-            (Some("node_library"), _) => spec.mcu_node = file,
+            (Some(kind @ ("firmware_library" | "register_library")), _) => {
+                let registers = kind == "register_library";
+                spec.processors.extend(file.map(|file| (slot.to_string(), super::super::options::Filled { registers, file })));
+            }
             (Some("mcu_image"), _) => spec.firmware = file.map(|f| (f, super::super::options::Origin::Custom)),
             (Some("linux_boot"), _) if item["kernel"].is_null() => {
                 spec.flash = file.map(|f| (f, super::super::options::Origin::Custom));
@@ -710,7 +716,7 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             _ => {}
         }
     }
-    let board = spec.ap_node.is_some() || spec.root.is_some() || spec.flash.is_some();
+    let board = spec.processors.values().any(|p| p.registers) || spec.root.is_some() || spec.flash.is_some();
     let config = match session_config(&spec) {
         Ok(config) => config,
         Err(e) => {
@@ -733,7 +739,6 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
                 board_access: true,
                 link: link_of(&init["link"]),
                 record: record_of(&init["record"], &slots),
-                strict: init["strict"] == true,
                 storage: path(&init["storage"]),
                 ..CreateOptions::default()
             },

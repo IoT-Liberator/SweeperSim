@@ -6,7 +6,7 @@ use crate::{
     sensors::board_view::{self, ChargingSide, Readings, Switched},
     Bench,
 };
-use sweepersim_sil::io::Board;
+use crate::pins::Board;
 
 /// `wall` is the wall receiver's code, `wheel_current_a` and `fan_tach_hz`
 /// what the motors' sense shows.
@@ -14,7 +14,6 @@ pub(crate) fn view(bench: &Bench, wall: Option<u16>, wheel_current_a: [f64; 2], 
     let chip = &bench.chip;
     let keys = &bench.world.switches;
     board_view::view(Readings {
-        tick: bench.ticks,
         cliff_adc: floor::readings(chip, &bench.pinout, &bench.robot).map(|code| code.unwrap_or(0)),
         wall_adc: wall.unwrap_or(0),
         wheel_current_a,

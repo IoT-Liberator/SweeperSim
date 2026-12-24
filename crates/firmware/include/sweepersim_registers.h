@@ -23,7 +23,6 @@ extern "C" {
 /* and the processors on them. */
 #define SWEEPERSIM_ROLE_MCU 1u
 #define SWEEPERSIM_ROLE_AP 2u
-#define SWEEPERSIM_ROLE_DIRECT_AP 3u /* navigating, and wired to the motors itself */
 
 /* The window into one processor's memory map for one step. Never keep it, call
  * it from two threads at once, or let an exception or panic cross it. Addresses

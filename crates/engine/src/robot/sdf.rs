@@ -229,7 +229,7 @@ impl Robot {
                 .ok_or_else(|| format!("{}: empty", e.path))
         }).transpose()?;
         let mechanical = Model::parse(text)?;
-        if mechanical.sensors.iter().filter(|s| s.name.starts_with("cliff_")).count() > sweepersim_sil::v2::CLIFF_MAX {
+        if mechanical.sensors.iter().filter(|s| s.name.starts_with("cliff_")).count() > crate::pins::CLIFF_MAX {
             return Err("at most eight floor sensors".into());
         }
         let wires = wires(&model)?;
@@ -320,7 +320,7 @@ const ADD_PROCESSORS: &str = r#"no <sim:processors>. Add inside <model> (these a
       <sim:processor name="ap" chip="Allwinner R16" role="navigation"/>
       <sim:processor name="mcu" chip="STM32F103" role="motion"/>
     </sim:processors>
-A robot whose one processor drives the wheels has one, named ap, with role="both". Leave out sim:profile if no firmware library reports a number for the robot, and sim:board if no built-in wiring fits. See robots/README.md."#;
+A robot whose one processor drives the wheels has one, named ap, with role="both". Leave out sim:profile if the robot has no number, and sim:board if no built-in wiring fits. See robots/README.md."#;
 
 /// First parts of the engine's own channel and signal names, and its two
 /// domains: events are filed by that part, so no slot may be called so.
@@ -516,6 +516,15 @@ impl Model {
             for sensor in link.all("sensor") {
                 sensors.push(Sensor::parse(&sensor, index)?);
             }
+        }
+
+        // The physics reads each as a ray down to the floor, four of them.
+        let floor = sensors.iter().filter(|s: &&Sensor| s.name.starts_with("cliff_"));
+        if let Some(other) = floor.clone().find(|s| s.kind != "lidar") {
+            return Err(format!("{} is a {}: a floor sensor is a ray sensor (type lidar)", other.name, other.kind));
+        }
+        if floor.count() > 4 {
+            return Err("a robot has at most four floor sensors (names starting cliff_)".into());
         }
 
         // The parts the dynamics drives or reads by name.

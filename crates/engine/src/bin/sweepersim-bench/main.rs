@@ -118,15 +118,6 @@ fn main() -> std::process::ExitCode {
             }
         };
     }
-    if std::env::args_os().any(|arg| arg == "--sil") {
-        return match commands::sil(robot) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
-                eprintln!("SIL_ERROR {err}");
-                ExitCode::FAILURE
-            }
-        };
-    }
     let handle = match std::thread::Builder::new()
         .name("sweepersim-stm32".to_string())
         .spawn(move || run_mcu(robot))

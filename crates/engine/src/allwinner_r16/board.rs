@@ -170,10 +170,12 @@ pub(super) struct Board {
     pub(super) robot_map_cost: PublishCost,
     /// Changes scheduled in AP ticks.
     pub(super) faults: Vec<Fault>,
+    /// The floor sensors a fault may name.
+    pub(super) floors: Vec<String>,
     /// Pause at the first slice at or after this AP tick.
     pub(super) pause_at: Option<u64>,
     /// The board view's values as last printed.
-    pub(super) sensed: BTreeMap<&'static str, f64>,
+    pub(super) sensed: BTreeMap<std::sync::Arc<str>, f64>,
     pub(super) peer: Peer,
     pub(super) link: Link,
     pub(super) scene: Scene,
@@ -234,7 +236,7 @@ impl Board {
         let world = compass::WorldField::resolve(&config.scene, config.magnetic_field_ut)?;
         let trace_qmc = recorder.as_ref().is_some_and(|r| r.extended());
         let options = ChipOptions { end: target, beside: config.parallel, trace_reads: trace_qmc };
-        let (chip, compass, image_sha256) = if let Some(path) = config.nodes.ap.as_deref() {
+        let (chip, compass, image_sha256) = if let Some(path) = config.registers.ap.as_deref() {
             if config.auto_clean { return Err("a local AP has no OEM service schedule".into()); }
             let compass = compass::Compass::new(&config.robot.model, world)?;
             if let Some(recorder) = &mut recorder { recorder.qmc_sources(&compass.circuits); }
@@ -242,7 +244,7 @@ impl Board {
         } else {
             Self::open_linux(config, &mut recorder, world, options)?
         };
-        let peer = Peer::open_processor(&config.firmware, &config.nodes, config.robot.clone(),
+        let peer = Peer::open_processor(&config.firmware, &config.registers, config.robot.clone(),
             &config.scene, config.trace_duty, recorder)?;
         Self::with_processors(config, Box::new(chip), peer, compass, image_sha256, target)
     }
@@ -313,16 +315,17 @@ impl Board {
             console_out: VecDeque::new(),
             page_cache: PageCache::default(),
             maps: None,
-            map_dump: if config.nodes.ap.is_none() { MapDump::from_env() } else { None },
-            klog: if config.nodes.ap.is_none() { KlogGrep::from_env() } else { None },
+            map_dump: if config.registers.ap.is_none() { MapDump::from_env() } else { None },
+            klog: if config.registers.ap.is_none() { KlogGrep::from_env() } else { None },
             robot_map: None,
+            floors: config.robot.floor_names(),
             robot_map_cost: PublishCost::default(),
             faults: Vec::new(),
             pause_at: None,
             sensed: BTreeMap::new(),
             peer,
             link: Link {
-                wire: (config.nodes.ap.is_some() || config.nodes.mcu.is_some()).then_some(0),
+                wire: (config.registers.ap.is_some() || config.registers.mcu.is_some()).then_some(0),
                 ..Link::default()
             },
             scene: Scene::new(),

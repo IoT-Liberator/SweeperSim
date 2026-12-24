@@ -90,9 +90,9 @@ typedef struct {
 } SweeperSimRobot;
 
 /* One lidar measurement. Where it hit, in the body frame at time_ns, with the
- * figures of the lidar and a = lidar.yaw + angle:
- *   x = lidar.x - lens_offset * cos(a + lens_angle) + metres * cos(a)
- *   y = lidar.y - lens_offset * sin(a + lens_angle) + metres * sin(a) */
+ * figures of the lidar:
+ *   x = lidar.x - lens_offset * cos(angle + lens_angle) + metres * cos(angle)
+ *   y = lidar.y - lens_offset * sin(angle + lens_angle) + metres * sin(angle) */
 typedef struct {
     uint64_t time_ns;
     uint32_t bin;           /* 0 to lidar.rays_per_turn - 1, clockwise */

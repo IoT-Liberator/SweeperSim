@@ -235,7 +235,12 @@ type Output = unsafe extern "C" fn(usize, *const u8, usize);
 #[cfg_attr(windows, link(name = "sweepersim_engine.dll"))]
 unsafe extern "C" {
     #[link_name = "sweepersim_catalog_v1"]
-    pub fn catalog(extra_json: *const std::ffi::c_char, out: Output, user: usize) -> i32;
+    pub fn catalog(
+        extra_json: *const std::ffi::c_char,
+        examples_json: *const std::ffi::c_char,
+        out: Output,
+        user: usize,
+    ) -> i32;
     #[link_name = "sweepersim_native_create_v1"]
     pub(crate) fn create() -> usize;
     #[link_name = "sweepersim_native_free_v1"]
@@ -283,17 +288,18 @@ unsafe extern "C" {
     pub(crate) fn board_flash(ctx: usize, image: *const i8) -> i32;
     #[link_name = "sweepersim_native_board_robot_v1"]
     pub(crate) fn board_robot(ctx: usize, robot: *const i8) -> i32;
-    #[link_name = "sweepersim_native_sil_robot_v1"]
-    pub(crate) fn sil_robot(ctx: usize, robot: *const i8) -> i32;
-    #[link_name = "sweepersim_native_run_sil_v1"]
-    pub(crate) fn run_sil(
+    #[link_name = "sweepersim_native_firmware_robot_v1"]
+    pub(crate) fn firmware_robot(ctx: usize, robot: *const i8) -> i32;
+    #[link_name = "sweepersim_native_run_firmware_v1"]
+    pub(crate) fn run_firmware(
         arg0: usize,
-        arg1: *const i8,
-        arg2: *const i8,
-        arg3: *const i8,
-        arg4: f64,
-        arg5: Output,
-        arg6: usize,
+        arg1: *const *const i8,
+        arg2: *const *const i8,
+        arg3: u32,
+        arg4: *const i8,
+        arg5: f64,
+        arg6: Output,
+        arg7: usize,
     ) -> i32;
     #[link_name = "sweepersim_native_run_bench_v1"]
     pub(crate) fn run_bench(

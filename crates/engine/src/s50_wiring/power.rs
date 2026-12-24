@@ -25,7 +25,7 @@ pub(crate) struct PowerCircuit {
     rtc_marker: u16,
     /// The converter's reference, and what one volt at it stands for.
     adc_v: f64,
-    pack_scale_v: f64,
+    pub(crate) pack_scale_v: f64,
     discharge_a_per_v: f64,
     charge_a_per_v: f64,
     input_scale_v: f64,
@@ -79,6 +79,12 @@ impl PowerCircuit {
             return Err("battery_feedback: invalid mux or RTC rate".into());
         }
         Ok(circuit)
+    }
+
+    /// The pack current that one code of the current input stands for.
+    pub(crate) fn amps_per_code(&self, supplied: bool) -> f64 {
+        let gain = if supplied { self.charge_a_per_v } else { self.discharge_a_per_v };
+        self.adc_v * gain / 4096.0
     }
 
     /// The pack's voltage, current and temperature lines. The firmware uses

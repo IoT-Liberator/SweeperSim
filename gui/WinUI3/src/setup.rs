@@ -17,6 +17,7 @@ use windows::Win32::{
 /// The page's name for a file's text box, row and button.
 fn element(file: File) -> &'static str {
     match file {
+        File::RobotLibrary => "Whole",
         File::McuLibrary => "Mcu",
         File::NavigationLibrary => "Nav",
         File::McuImage => "Flash",
@@ -141,6 +142,7 @@ impl Screen {
             };
             setup.map_saving = self.checked("MapSaving")?;
             let (robot, board) = (self.pick("Robot")?, self.checked("LibraryBoard")?);
+            let whole = self.checked("WholeRobot")?;
             let rows = setup.rows();
             let mut picked = None;
             for (i, row) in rows.iter().enumerate() {
@@ -151,6 +153,8 @@ impl Screen {
             }
             if robot != setup.robots().1 {
                 Some(Change::Robot(robot))
+            } else if setup.offers_whole_robot() && whole != setup.is_whole() {
+                Some(Change::WholeRobot(whole))
             } else if board != setup.library_board() {
                 Some(Change::LibraryBoard(board))
             } else {
@@ -223,6 +227,8 @@ impl Screen {
         self.show("ProcessorNote", setup.libraries_only().is_some())?;
         self.show("MapSaving", setup.offers_map_saving())?;
         self.set_checked("MapSaving", setup.map_saving)?;
+        self.show("WholeRobot", setup.offers_whole_robot())?;
+        self.set_checked("WholeRobot", setup.is_whole())?;
         self.show("LibraryBoard", setup.offers_library_board())?;
         self.set_checked("LibraryBoard", setup.library_board())?;
         self.show("BoardActions", setup.is_board())?;

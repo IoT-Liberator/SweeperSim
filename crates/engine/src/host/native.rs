@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native backend: the SIL graph and the physics, stepped one 1 ms
+//! Native backend: the firmware libraries and the physics, stepped one 1 ms
 //! control tick at a time on the session's owner thread. Every published
 //! value comes straight from the engine's typed results, so stamps are
 //! exact and two runs with the same inputs publish the same events.
@@ -7,7 +7,7 @@
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use crate::session::*;
 use crate::robot::{ProcessorSpec, Role};
-use crate::sil::native::{Engine, Graph, LegacyText, SceneSpec, TickReport, POSE_MS, SCAN_MS};
+use crate::sil::native::{Engine, Graph, ObserverText, SceneSpec, TickReport, POSE_MS, SCAN_MS};
 use std::{
     io::Write,
     sync::{mpsc, Arc},
@@ -115,7 +115,8 @@ struct Pending {
 /// Publishes typed results of the ticks; owns nothing of the engine.
 struct Publisher {
     processors: Vec<ProcessorSpec>,
-    cliffs: usize,
+    /// The floor sensors' names, in the order of the floor bits.
+    floors: Vec<String>,
     sample_ms: u64,
     trace: bool,
     keys: u32,
@@ -123,10 +124,10 @@ struct Publisher {
     cliff: u32,
     lidar: Vec<LidarRay>,
     lidar_frame: Option<Arc<[LidarRay]>>,
-    legacy: Option<(LegacyText, Box<dyn Write + Send>)>,
+    observer: Option<(ObserverText, Box<dyn Write + Send>)>,
     scene: Arc<SceneState>,
     /// The board view's values as last published.
-    sense: std::collections::BTreeMap<&'static str, f64>,
+    sense: std::collections::BTreeMap<Arc<str>, f64>,
     /// The link's counters as last published.
     link: std::collections::BTreeMap<String, u64>,
 }
@@ -169,13 +170,13 @@ impl Publisher {
     fn sensors(&self, at: VirtualTime, s: &crate::sil::native::Sensors) -> Vec<SensorObservation> {
         let mut list = vec![
             sensor("imu", at, SensorValue::Imu { frame: "imu".into(), accel_m_s2: s.accel, gyro_rad_s: s.gyro }),
-            sensor("encoder.left", at, SensorValue::EncoderCount { pulses: s.pulses[0], rim_speed_m_s: s.wheels[0] }),
-            sensor("encoder.right", at, SensorValue::EncoderCount { pulses: s.pulses[1], rim_speed_m_s: s.wheels[1] }),
+            sensor("wheel.left.pulses", at, SensorValue::EncoderCount { pulses: s.pulses[0], rim_speed_m_s: s.wheels[0] }),
+            sensor("wheel.right.pulses", at, SensorValue::EncoderCount { pulses: s.pulses[1], rim_speed_m_s: s.wheels[1] }),
             sensor("bumper.left", at, SensorValue::Bumper(bit(s.bumper, 0))),
             sensor("bumper.right", at, SensorValue::Bumper(bit(s.bumper, 1))),
         ];
-        for i in 0..self.cliffs {
-            list.push(sensor(&format!("cliff.{i}"), at, SensorValue::Cliff(bit(s.cliff, i))));
+        for (i, name) in self.floors.iter().enumerate() {
+            list.push(sensor(&format!("{name}.drop"), at, SensorValue::Cliff(bit(s.cliff, i))));
         }
         if let Some(rays) = &self.lidar_frame {
             list.push(sensor("lidar", at, SensorValue::LidarFrame { frame: "lidar".into(), rays: rays.clone() }));
@@ -191,11 +192,11 @@ impl Publisher {
             truth: self.truth(ms, engine.pose(), engine.z_roll_pitch()),
             sensors: self.sensors(at, engine.sensors()),
             actuators: vec![
-                ActuatorState { channel: ChannelId("motor.left".into()), duty: duty[0] },
-                ActuatorState { channel: ChannelId("motor.right".into()), duty: duty[1] },
+                ActuatorState { channel: ChannelId("wheel.left.duty".into()), duty: duty[0] },
+                ActuatorState { channel: ChannelId("wheel.right.duty".into()), duty: duty[1] },
             ],
             estimate: EstimateState::Unavailable {
-                detail: "the native ABI v1 has no estimate output".into(),
+                detail: "a firmware library reports no estimate".into(),
             },
         }
     }
@@ -223,17 +224,17 @@ impl Publisher {
                 shared.emit(end, StampTiming::Exact, None, Event::Sensor(value));
             }
         }
-        for i in 0..self.cliffs {
+        for (i, name) in self.floors.iter().enumerate() {
             if bit(s.cliff ^ self.cliff, i) {
-                let value = sensor(&format!("cliff.{i}"), end, SensorValue::Cliff(bit(s.cliff, i)));
+                let value = sensor(&format!("{name}.drop"), end, SensorValue::Cliff(bit(s.cliff, i)));
                 shared.emit(end, StampTiming::Exact, None, Event::Sensor(value));
             }
         }
         self.bumper = s.bumper;
         self.cliff = s.cliff;
-        for ray in s.rays[..s.ray_count as usize].iter() {
+        for ray in report.given {
             self.lidar.push(LidarRay {
-                at: ns_of_tick(ray.tick),
+                at: VirtualTime(ray.time_ns),
                 angle_rad: ray.angle,
                 range_m: (ray.metres > 0.0).then_some(ray.metres),
             });
@@ -248,18 +249,14 @@ impl Publisher {
         }
         if end_ms % self.sample_ms == 0 {
             shared.emit(end, StampTiming::Exact, None, Event::Truth(self.truth(end_ms, report.pose, report.z_roll_pitch)));
-            signal(shared, end, "motor.left.duty", report.duty[0]);
-            signal(shared, end, "motor.right.duty", report.duty[1]);
-            if report.navigation.flags & 2 != 0 {
-                signal(shared, end, "navigation.request.linear", report.navigation.linear);
-                signal(shared, end, "navigation.request.angular", report.navigation.angular);
-            }
+            signal(shared, end, "wheel.left.duty", report.duty[0]);
+            signal(shared, end, "wheel.right.duty", report.duty[1]);
             for (i, side) in ["left", "right"].iter().enumerate() {
                 let value = SensorValue::EncoderCount { pulses: s.pulses[i], rim_speed_m_s: s.wheels[i] };
-                shared.emit(end, StampTiming::Exact, None, Event::Sensor(sensor(&format!("encoder.{side}"), end, value)));
+                shared.emit(end, StampTiming::Exact, None, Event::Sensor(sensor(&format!("wheel.{side}.pulses"), end, value)));
             }
         }
-        if let Some((text, out)) = &mut self.legacy {
+        if let Some((text, out)) = &mut self.observer {
             text.after_tick(report, out)?;
         }
         Ok(())
@@ -299,6 +296,13 @@ impl Owner<'_> {
         ]
     }
 
+    fn publish_console(&mut self, at: VirtualTime, end: bool) {
+        for (processor, line) in self.engine.take_console(end) {
+            let channel = ChannelId(format!("{processor}.console"));
+            self.shared.emit(at, StampTiming::Exact, None, Event::ConsoleLine { channel, bytes: line });
+        }
+    }
+
     /// The board view's values that changed, stamped with the committed time.
     fn publish_sense(&mut self) {
         let at = VirtualTime(self.engine.ms() * MS);
@@ -308,14 +312,13 @@ impl Owner<'_> {
             }
         }
         for (name, _, value) in self.engine.board_signals() {
-            if self.publisher.sense.insert(name, value) != Some(value) {
-                signal(self.shared, at, name, value);
+            if self.publisher.sense.insert(name.clone(), value) != Some(value) {
+                signal(self.shared, at, &name, value);
             }
         }
     }
 
     fn publish(&mut self) {
-        self.publish_sense();
         let ms = self.engine.ms();
         self.shared.set_clock(graph_clock(ms, &self.publisher.processors));
         self.shared.set_counters(self.counters());
@@ -335,6 +338,15 @@ impl Owner<'_> {
     fn land(&mut self, state: SessionState, reason: StopReason, steps: u32) {
         self.running = false;
         self.target = None;
+        if state == SessionState::Stopped {
+            self.publish_console(VirtualTime(self.engine.ms() * MS), true);
+        }
+        // A pause on request adds no event, so that the run publishes what an
+        // unbroken one does; where the caller chose to stop, the board's
+        // values are those of that instant.
+        if !matches!(reason, StopReason::Paused(_)) {
+            self.publish_sense();
+        }
         self.publish();
         let mut report = stop_report(reason, graph_clock(self.engine.ms(), &self.publisher.processors));
         report.completed_steps = steps;
@@ -377,7 +389,7 @@ impl Owner<'_> {
                 continue;
             };
             let index = match button.as_str() {
-                "lds_bumper" => 3,
+                "cap" => 3,
                 name => BUTTONS.iter().position(|b| *b == name).ok_or("unknown button")?,
             };
             let hold_ms = ceil_ms(VirtualTime(hold.0)).max(1);
@@ -385,7 +397,7 @@ impl Owner<'_> {
             let at = Stamp { time: VirtualTime(now * MS), order: 0 };
             let release = Stamp { time: ns_of_tick(self.engine.release_tick(index)), order: 0 };
             self.shared.emit(at.time, StampTiming::Exact, None, Event::InjectionApplied(InjectionId(NonZeroU64::new(id).unwrap())));
-            if let Some((_, out)) = &mut self.publisher.legacy {
+            if let Some((_, out)) = &mut self.publisher.observer {
                 writeln!(out, "ACK key {hold_ms}ms").map_err(|e| e.to_string())?;
             }
             self.shared.injection(id, InjectionStatus::Applied { at, effects: vec![release] });
@@ -398,7 +410,7 @@ impl Owner<'_> {
     fn fault(&mut self, now: u64, id: Option<u64>, spec: FaultSpec) {
         let ending = id.is_none();
         let at = VirtualTime(now * MS);
-        let applied = crate::physics::disturbances::Disturbance::from_spec(&spec, ending, &self.engine.lanes()).and_then(|d| self.engine.disturb(d));
+        let applied = crate::physics::disturbances::Disturbance::from_spec(&spec, ending, &self.engine.lanes(), &self.engine.floors()).and_then(|d| self.engine.disturb(d));
         if let Err(detail) = applied {
             if let Some(id) = id {
                 let error = SessionError::Unsupported { operation: "inject", detail };
@@ -425,6 +437,7 @@ impl Owner<'_> {
         self.duty = report.duty;
         self.publisher.after_tick(self.shared, &report)?;
         let (sent, ms_done) = (VirtualTime(report.ms * MS), report.ms + 1);
+        self.publish_console(sent, false);
         for line in self.engine.take_link_log() {
             self.shared.emit(sent, StampTiming::Exact, None, Event::Log(format!("LINK {line}")));
         }
@@ -515,6 +528,7 @@ impl Owner<'_> {
 
     fn fail(&mut self, error: String) {
         self.running = false;
+        self.publish_console(VirtualTime(self.engine.ms() * MS), true);
         self.shared.set_counters(self.counters());
         self.shared.fail("native", error, graph_clock(self.engine.ms(), &self.publisher.processors));
     }
@@ -531,7 +545,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: NativePlan, la
         engine,
         publisher: Publisher {
             processors: plan.graph.robot.processors.clone(),
-            cliffs: plan.graph.robot.cliff.len(),
+            floors: plan.graph.robot.floor_names(),
             sample_ms: plan.sample_ms,
             trace: launch.trace,
             keys: 0,
@@ -539,7 +553,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: NativePlan, la
             cliff: 0,
             lidar: Vec::new(),
             lidar_frame: None,
-            legacy: launch.legacy.map(|out| (LegacyText::default(), out)),
+            observer: launch.observer.map(|out| (ObserverText::default(), out)),
             scene: plan.scene_state.clone(),
             sense: Default::default(),
             link: Default::default(),
@@ -555,6 +569,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: NativePlan, la
     for (id, injection) in launch.injections {
         owner.admit(id, injection);
     }
+    owner.publish_sense();
     owner.publish();
     shared.loaded(graph_clock(0, &plan.graph.robot.processors));
     loop {

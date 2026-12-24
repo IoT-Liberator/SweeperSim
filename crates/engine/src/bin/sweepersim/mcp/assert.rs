@@ -202,7 +202,7 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
             (pass, format!("ended at ({}, {}) yaw {}, {} m from the point", round(pose[0]), round(pose[1]), round(wrap(pose[2])), round(away)))
         }
         name @ ("docked" | "charging") => {
-            let key = if name == "docked" { "dock.present" } else { "charge.charging" };
+            let key = if name == "docked" { "dock.present" } else { "charger.charging" };
             let wanted = a[name] == true;
             match record.observation["board"][key].as_f64() {
                 Some(v) => {
@@ -216,7 +216,7 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
                     };
                     (now == wanted, format!("{name} is {now} at the end{place}"))
                 }
-                None => (false, "this session models no dock contacts or charger (a library with the board I/O extension, or a board)".into()),
+                None => (false, "this session models no dock contacts or charger (its description has no charging side)".into()),
             }
         }
         _ => {

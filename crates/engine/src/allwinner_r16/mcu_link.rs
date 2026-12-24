@@ -10,7 +10,7 @@ use super::*;
 pub(super) struct Link {
     /// MCU bytes waiting for room in the UART2 receive FIFO.
     pub(super) queue: VecDeque<(u64, u8)>,
-    /// Processor nodes may poll DR more often than one character takes.
+    /// Register libraries may poll DR more often than one character takes.
     /// Keep the register trace intact, but serialize arrival at the AP.
     /// None preserves the original emulator-to-emulator schedule.
     pub(super) wire: Option<u64>,

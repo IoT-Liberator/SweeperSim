@@ -5,7 +5,7 @@ use super::{exit, Exit};
 use sweepersim_engine::host::{replay, ReplayReport};
 use std::path::PathBuf;
 
-const USAGE: &str = "replay RECORDING --navigation-library FILE [--mcu-library FILE] [--json]";
+const USAGE: &str = "replay RECORDING --processor SLOT=library:FILE ... [--json]";
 
 /// The report as one line of JSON, the last line this command prints.
 fn json(report: &ReplayReport) -> String {
@@ -33,19 +33,22 @@ fn json(report: &ReplayReport) -> String {
 }
 
 pub fn run(args: &[String]) -> Exit {
-    let (mut recording, mut ap, mut mcu, mut as_json) = (None, None, None, false);
+    let (mut recording, mut libraries, mut as_json) = (None, Vec::new(), false);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--navigation-library" => ap = args.next().map(PathBuf::from),
-            "--mcu-library" => mcu = args.next().map(PathBuf::from),
+            "--processor" => {
+                let given = args.next().and_then(|given| given.split_once("=library:"));
+                let Some((slot, file)) = given else { return exit(2, USAGE) };
+                libraries.push((slot.to_string(), PathBuf::from(file)));
+            }
             "--json" => as_json = true,
             _ if !arg.starts_with("--") && recording.is_none() => recording = Some(PathBuf::from(arg)),
             _ => return exit(2, USAGE),
         }
     }
-    let (Some(recording), Some(ap)) = (recording, ap) else { return exit(2, USAGE) };
-    let report = match replay(&recording, &ap, mcu.as_deref()) {
+    let Some(recording) = recording.filter(|_| !libraries.is_empty()) else { return exit(2, USAGE) };
+    let report = match replay(&recording, &libraries) {
         Ok(report) => report,
         Err(message) => return exit(3, format!("replay failure: {message}")),
     };

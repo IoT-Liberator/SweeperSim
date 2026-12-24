@@ -4,7 +4,7 @@
 
 use super::options::{Origin, RunSpec};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, robot_facts, robot_model, CreateOptions, EngineHost, HostSettings};
+use sweepersim_engine::host::{json, offered_firmware, robot_facts, robot_model, CreateOptions, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
@@ -41,42 +41,21 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
     let names = robot_facts(value.as_deref().unwrap_or(&robot.id)).map_err(config_error)?.slots;
     let ap = SlotId(names.first().map_or("ap", String::as_str).into());
     let mcu = SlotId(names.get(1).map_or("mcu", String::as_str).into());
-    let driving = [
-        ("--mcu-library", spec.mcu_library.is_some()),
-        ("--mcu-node", spec.mcu_node.is_some()),
-        ("--firmware", spec.firmware.is_some()),
-    ];
-    if let Some((option, _)) = driving.iter().find(|(_, given)| *given && names.len() == 1) {
-        return Err(config_error(format!("{option} fills a processor that only drives, and this robot has none")));
+    if spec.firmware.is_some() && names.len() == 1 {
+        return Err(config_error("--firmware fills a processor that only drives, and this robot has none"));
     }
-    let library = |path: &PathBuf| SlotImage::NativeLibrary { path: path.clone(), abi_version: 1 };
-    let node = |path: &PathBuf| SlotImage::ProcessorLibrary { path: path.clone(), abi_version: 1 };
     let image = |artifacts, origin: &Origin| match origin {
         Origin::Vendor => SlotImage::Vendor { artifacts },
         Origin::Custom => SlotImage::Custom { artifacts },
     };
-    let linux = spec.root.is_some() || spec.flash.is_some() || spec.linux_image.is_some();
-    if spec.flash.is_some() && (spec.root.is_some() || spec.linux_image.is_some() || spec.ap_node.is_some()) {
-        return Err(config_error("--flash replaces --root, --linux-image and --ap-node"));
-    }
-    if spec.ap_node.is_some() && linux {
-        return Err(config_error("choose --ap-node or a boot directory"));
-    }
-    if spec.navigation_library.is_some() && (spec.ap_node.is_some() || linux) {
-        return Err(config_error("choose --navigation-library, --ap-node, a boot directory or a flash image"));
+    if spec.flash.is_some() && (spec.root.is_some() || spec.linux_image.is_some()) {
+        return Err(config_error("--flash replaces --root and --linux-image"));
     }
     if spec.linux_image.is_some() && spec.root.is_none() {
         return Err(config_error("--linux-image needs --root DIR"));
     }
-    if [spec.mcu_library.is_some(), spec.mcu_node.is_some(), spec.firmware.is_some()].iter().filter(|f| **f).count() > 1 {
-        return Err(config_error("choose one of --mcu-library, --mcu-node and --firmware"));
-    }
     let mut slots = BTreeMap::new();
-    if let Some(path) = &spec.navigation_library {
-        slots.insert(ap, library(path));
-    } else if let Some(path) = &spec.ap_node {
-        slots.insert(ap, node(path));
-    } else if let Some((root, origin)) = &spec.root {
+    if let Some((root, origin)) = &spec.root {
         let kernel = spec.linux_image.clone();
         // A replaced kernel makes the system the owner's own.
         let origin = if kernel.is_some() { &Origin::Custom } else { origin };
@@ -84,12 +63,18 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
     } else if let Some((flash, origin)) = &spec.flash {
         slots.insert(ap, image(ImageArtifacts::FlashImage(flash.clone()), origin));
     }
-    if let Some(path) = &spec.mcu_library {
-        slots.insert(mcu, library(path));
-    } else if let Some(path) = &spec.mcu_node {
-        slots.insert(mcu, node(path));
-    } else if let Some((path, origin)) = &spec.firmware {
+    if let Some((path, origin)) = &spec.firmware {
         slots.insert(mcu, image(ImageArtifacts::Raw(path.clone()), origin));
+    }
+    for (slot, filled) in &spec.processors {
+        let image = if filled.registers {
+            SlotImage::RegisterLibrary { path: filled.file.clone() }
+        } else {
+            SlotImage::FirmwareLibrary { path: filled.file.clone() }
+        };
+        if slots.insert(SlotId(slot.clone()), image).is_some() {
+            return Err(config_error(format!("processor {slot} is given twice")));
+        }
     }
     let start = match spec.start {
         None => StartPose::Dock,
@@ -176,12 +161,12 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
         Some(path) => Box::new(create_file(path)?),
         None => Box::new(BufWriter::new(io::stdout())),
     };
-    let legacy = match &spec.legacy_text {
+    let observer = match &spec.observer_text {
         Some(path) => Some(Box::new(create_file(path)?) as Box<dyn Write + Send>),
         None => None,
     };
     let end = config.end;
-    let (host, session) = open_session(&spec, &config, legacy)?;
+    let (host, session) = open_session(&spec, &config, observer)?;
     let info = session.info().map_err(admission)?;
     let key = info.key;
     let mut output = Output { out, cursor: None, written: 0, skipped: 0 };
@@ -229,7 +214,7 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
 fn open_session(
     spec: &RunSpec,
     config: &SessionConfig,
-    legacy: Option<Box<dyn Write + Send>>,
+    observer: Option<Box<dyn Write + Send>>,
 ) -> Result<(EngineHost, Arc<dyn Session>), Exit> {
     let host = EngineHost::new(HostSettings {
         unicorn_library: spec.unicorn_library.clone(),
@@ -243,13 +228,12 @@ fn open_session(
     }
     let session: Arc<dyn Session> = host
         .create_with(SessionRole::Independent, CreateSession::Config(config.clone()), CreateOptions {
-            legacy_text: legacy, ap_speed: spec.ap_speed, map_saving: spec.map_saving,
+            observer_text: observer, ap_speed: spec.ap_speed, map_saving: spec.map_saving,
             magnetic_field_ut: spec.magnetic_field_ut,
             battery_soc: None,
             board_access: false,
             link,
             record,
-            strict: spec.strict,
             storage: spec.storage.clone(),
         })
         .map_err(|error| with_options(error, spec))?;
@@ -261,11 +245,23 @@ fn with_options(error: SessionError, spec: &RunSpec) -> Exit {
     let missing = matches!(error, SessionError::Refused { code: "processor_missing", .. });
     let mut refused = admission(error);
     if missing {
-        let linux = spec.navigation_library.is_none() && spec.ap_node.is_none() && spec.root.is_none() && spec.flash.is_none();
-        refused.message += if linux {
-            "; give --navigation-library, --ap-node, --root or --flash"
+        // The navigating processor's slot comes first.
+        let value = spec.robot.clone().or_else(super::environment_robot);
+        let value = value.or_else(|| robot_model(None).ok().map(|model| model.id)).unwrap_or_default();
+        let whole = spec.processors.values().filter(|given| !given.registers).find(|given| {
+            offered_firmware(&value, std::slice::from_ref(&given.file)).contains_key("all")
+        });
+        if let Some(given) = whole {
+            let file = given.file.display();
+            refused.message += &format!("; {file} is for the whole robot: give it as --processor all=library:{file}");
+            return refused;
+        }
+        let filled = robot_facts(&value)
+            .is_ok_and(|facts| facts.slots.first().is_some_and(|slot| spec.processors.contains_key(slot)));
+        refused.message += if !filled && spec.root.is_none() && spec.flash.is_none() {
+            "; give --processor, --root or --flash"
         } else {
-            "; give --mcu-library, --mcu-node or --firmware"
+            "; give --processor or --firmware"
         };
     }
     refused
@@ -416,8 +412,9 @@ mod tests {
         RunSpec {
             robot: robot.map(String::from),
             scene: Some("scene.json".into()),
-            mcu_library: Some("mcu.dylib".into()),
-            navigation_library: Some("nav.dylib".into()),
+            processors: [("ap", "nav.dylib"), ("mcu", "mcu.dylib")]
+                .map(|(slot, file)| (slot.into(), crate::options::Filled { registers: false, file: file.into() }))
+                .into(),
             ..RunSpec::default()
         }
     }
@@ -446,6 +443,6 @@ mod tests {
     #[test]
     fn the_usage_states_the_rule_of_the_option() {
         let words = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(words(crate::USAGE).contains(&words(sweepersim_engine::host::ROBOT_RULE)));
+        assert!(words(crate::RUN_USAGE).contains(&words(sweepersim_engine::host::ROBOT_RULE)));
     }
 }

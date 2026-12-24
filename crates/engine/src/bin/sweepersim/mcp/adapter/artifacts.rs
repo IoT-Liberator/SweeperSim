@@ -2,7 +2,7 @@
 //! Models, firmware artifacts, templates and scenes of this server.
 
 use super::*;
-use sweepersim_engine::sil_tape::Reader;
+use sweepersim_engine::host::{offered_firmware, recorded_processors};
 
 impl Adapter {
     pub(super) fn model(&self, id: &Value) -> Answer<&Model> {
@@ -13,13 +13,19 @@ impl Adapter {
     }
 
     pub(super) fn default_slots(&self, model: &Model) -> Value {
-        // The demo and owner libraries are the S50's.
-        if model.facts.direct {
-            return json!({});
+        // The owner's libraries, where their slots are this robot's.
+        let owner = &self.options.libraries;
+        if !owner.is_empty() && owner.iter().all(|(slot, _)| slot == "all" || model.facts.slots.contains(slot)) {
+            return Value::Object(owner.iter().map(|(slot, _)| (slot.clone(), json!(format!("owner_{slot}")))).collect());
         }
-        let owner = self.artifacts.contains_key("owner_ap");
-        let ids = if owner { ["owner_ap", "owner_mcu"] } else { [DEMO, DEMO] };
-        Value::Object(model.facts.slots.iter().zip(ids).map(|(slot, id)| (slot.clone(), json!(id))).collect())
+        // Else what the engine offers of the examples beside the server.
+        let examples: Vec<PathBuf> =
+            [SWEEP, DEMO].iter().filter_map(|id| self.artifacts.get(*id)).map(|a| a.path.clone()).collect();
+        let offered = offered_firmware(&model.source, &examples).into_iter().filter_map(|(slot, file)| {
+            let id = self.artifacts.iter().find(|(_, a)| a.path == file)?.0;
+            Some((slot, json!(id)))
+        });
+        Value::Object(offered.collect())
     }
 
     pub(super) fn scrub(&self, dir: &std::path::Path, copies: &[(PathBuf, &'static str)]) -> Scrub {
@@ -119,29 +125,22 @@ impl Adapter {
         command.arg("replay").arg(&recording).arg("--json");
         let mut copies = vec![(recording.clone(), "<recording>")];
         // The recording names the slots, the navigating processor first.
-        let names = std::fs::File::open(&recording)
-            .ok()
-            .and_then(|file| Reader::new(std::io::BufReader::new(file)).ok())
-            .and_then(|reader| reader.get("slots").map(str::to_owned))
-            .ok_or_else(|| invalid("This is not a recording."))?;
-        let names: Vec<&str> = names.split(',').filter_map(|slot| slot.split(':').next()).collect();
-        // A library too many for the recording is the replay's to refuse.
-        let known = [names.first().copied().unwrap_or("ap"), names.get(1).copied().unwrap_or("mcu")];
-        if args["slots"].as_object().into_iter().flatten().any(|(slot, _)| !known.contains(&slot.as_str())) {
+        let names = recorded_processors(&recording).ok_or_else(|| invalid("This is not a recording."))?;
+        if args["slots"].as_object().into_iter().flatten().any(|(slot, _)| !names.contains(slot)) {
             return Err(invalid(format!("The recording's slots are {}.", names.join(", "))));
         }
-        for (slot, flag) in known.into_iter().zip(["--navigation-library", "--mcu-library"]) {
+        for slot in &names {
             let Some(id) = args["slots"][slot].as_str() else { continue };
             let artifact = self.artifact(id)?;
-            if artifact.kind != "sil_library" {
-                return Err(invalid("A replay takes sil_library artifacts."));
+            if artifact.kind != "firmware_library" {
+                return Err(invalid("A replay takes firmware_library artifacts."));
             }
             if artifact.origin == "client" && !self.options.allow_code {
                 return Err(no_code());
             }
             let (spec, _) = artifact.snapshot(&dir.0, slot)?;
             let path = PathBuf::from(spec["path"].as_str().unwrap_or(""));
-            command.arg(flag).arg(&path);
+            command.arg("--processor").arg(format!("{slot}=library:{}", path.display()));
             copies.push((path, "<artifact>"));
         }
         let scrub = self.scrub(&dir.0, &copies);
@@ -157,12 +156,7 @@ impl Adapter {
     pub(super) fn template(&mut self, args: &Value) -> Answer<Value> {
         let dir = args["directory"].as_str().unwrap_or("").trim_end_matches('/');
         let mut targets = Vec::new();
-        let template = match args["variant"].as_str() {
-            Some("dock") => DOCK_TEMPLATE,
-            Some("v2") => V2_TEMPLATE,
-            _ => TEMPLATE,
-        };
-        for (name, text) in template {
+        for (name, text) in TEMPLATE {
             let target = self.workspace.target(&format!("{dir}/{name}"))?;
             if target.exists() {
                 return Err(invalid("The directory already holds these files; choose another."));
@@ -177,8 +171,8 @@ impl Adapter {
         let file = format!("{}my_firmware{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
         Ok(json!({"files":written,
             "build":format!("cargo build --release   (in {dir}; no dependencies outside the directory)"),
-            "register":{"id":"mine","kind":"sil_library","path":format!("{dir}/target/release/{file}")},
-            "note":"One library serves both processors: give its id for each slot."}))
+            "register":{"id":"mine","kind":"firmware_library","path":format!("{dir}/target/release/{file}")},
+            "note":"The library is the whole robot: give its id in the slot all."}))
     }
 
     pub(super) fn register_scene(&mut self, args: &Value) -> Answer<Value> {

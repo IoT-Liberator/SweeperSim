@@ -31,7 +31,7 @@ pub(crate) struct Config {
     ambient_c: f64,
     thermal_k_per_w: f64,
     thermal_tau_s: f64,
-    ntc_beta_k: f64,
+    pub(crate) ntc_beta_k: f64,
     pub(crate) pack_id_v: f64,
 }
 

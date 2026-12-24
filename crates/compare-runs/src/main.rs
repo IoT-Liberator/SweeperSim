@@ -25,7 +25,12 @@ fn record(run: &Run, build: &Path, dir: &Path) -> Result<f64, String> {
         fs::File::create(format!("{file}.{ext}")).map_err(|e| format!("{file}.{ext}: {e}"))
     };
     let mut command = Command::new(build.join(&run.program));
-    command.args(run.args.iter().map(|a| a.replace("{}", &file)));
+    let libraries = build.to_string_lossy();
+    command.args(
+        run.args
+            .iter()
+            .map(|a| a.replace("{}", &file).replace("{build}", &libraries)),
+    );
     command.stdout(create("out")?).stderr(create("err")?);
     // Both builds must see the same settings: none from this shell.
     for (name, _) in env::vars_os() {
@@ -70,7 +75,7 @@ fn compare_builds(before: &Path, after: &Path) -> Result<ExitCode, String> {
         ""
     };
     let (mut same, mut differ, mut failed) = (0, 0, 0);
-    for run in rows(&after, &out, 0).map_err(|e| e.to_string())? {
+    for run in rows(&out, 0).map_err(|e| e.to_string())? {
         let mut seconds = Vec::new();
         let verdict = sides.iter().try_for_each(|(side, build, dir)| {
             let took = record(&run, build, dir).map_err(|why| format!("{side}: {why}"))?;
@@ -132,7 +137,7 @@ mod tests {
             .parent()
             .unwrap()
             .to_path_buf();
-        let run = rows(&build, &shared.0, seed).unwrap().remove(0);
+        let run = rows(&shared.0, seed).unwrap().remove(0);
         let dir = Scratch::new();
         record(&run, &build, &dir.0).unwrap();
         (run, dir)
@@ -144,13 +149,13 @@ mod tests {
         let shared = Scratch::new();
         let ((mut run, a), (_, b), (_, c)) =
             (l_run(&shared, 1), l_run(&shared, 1), l_run(&shared, 2));
-        // The event stream states the seed in its first line; the tape shows
+        // The event stream states the seed in its first line; the input recording shows
         // that the noise reached the run.
-        run.files = &["tape"];
+        run.files = &["rec"];
         assert_eq!(compare(&run, &a.0, &b.0), Ok(None));
         assert!(compare(&run, &a.0, &c.0).unwrap().is_some());
-        let tape = |dir: &Scratch| fs::read(dir.0.join(format!("{}.tape", run.name))).unwrap();
-        let (one, two) = (tape(&a), tape(&c));
+        let recording = |dir: &Scratch| fs::read(dir.0.join(format!("{}.rec", run.name))).unwrap();
+        let (one, two) = (recording(&a), recording(&c));
         assert_ne!(one[one.len() / 2..], two[two.len() / 2..]);
     }
 

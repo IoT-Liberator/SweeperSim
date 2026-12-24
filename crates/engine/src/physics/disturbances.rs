@@ -53,21 +53,23 @@ pub(crate) enum Disturbance {
     Halt { slot: usize, on: bool },
 }
 
-/// Every kind, the targets it takes and the numbers it reads.
+/// Every kind, the targets it takes and the numbers it reads. A part is named
+/// as the firmware interface names it; `cliff_*` stands for the robot's floor
+/// sensors.
 pub(crate) const KINDS: &[(&str, &[&str], &[&str])] = &[
-    ("wheel_stall", &["wheel_left", "wheel_right"], &[]),
-    ("wheel_free", &["wheel_left", "wheel_right"], &[]),
-    ("encoder_disconnected", &["wheel_left", "wheel_right"], &[]),
-    ("bumper_stuck", &["bumper_left", "bumper_right"], &["closed"]),
-    ("sensor_dark", &["cliff_0", "cliff_1", "cliff_2", "cliff_3", "cliff_4", "cliff_5", "cliff_6", "cliff_7", "wall", "dock_ir_left", "dock_ir_top", "dock_ir_right", "lidar"], &[]),
-    ("sensor_blocked", &["cliff_0", "cliff_1", "cliff_2", "cliff_3", "cliff_4", "cliff_5", "cliff_6", "cliff_7", "wall", "dock_ir_left", "dock_ir_top", "dock_ir_right", "lidar"], &[]),
+    ("wheel_stall", &["wheel.left", "wheel.right"], &[]),
+    ("wheel_free", &["wheel.left", "wheel.right"], &[]),
+    ("encoder_disconnected", &["wheel.left", "wheel.right"], &[]),
+    ("bumper_stuck", &["bumper.left", "bumper.right"], &["closed"]),
+    ("sensor_dark", &["cliff_*", "wall_follow", "dock_ir.left", "dock_ir.top", "dock_ir.right", "lidar"], &[]),
+    ("sensor_blocked", &["cliff_*", "wall_follow", "dock_ir.left", "dock_ir.top", "dock_ir.right", "lidar"], &[]),
     ("imu_bias", &["imu"], &["gyro_x", "gyro_y", "gyro_z", "accel_x", "accel_y", "accel_z"]),
     ("imu_noise", &["imu"], &["gyro_rms", "accel_rms", "seed"]),
     ("lift", &["robot"], &[]),
     ("place", &["robot"], &["x", "y", "yaw"]),
     ("push", &["robot"], &["force_x", "force_y"]),
     ("bin_removed", &["bin"], &[]),
-    ("cap_pressed", &["lidar_cap"], &[]),
+    ("cap_pressed", &["cap"], &[]),
     // The targets are the robot's processor slots.
     ("processor_halt", &[], &[]),
     ("link_drop", &["link_ap_to_mcu", "link_mcu_to_ap", "link_both"], &["probability"]),
@@ -78,17 +80,26 @@ pub(crate) const KINDS: &[(&str, &[&str], &[&str])] = &[
     ("link_silence", &["link_ap_to_mcu", "link_mcu_to_ap", "link_both"], &["probability"]),
 ];
 
+/// The targets of `kind` on a robot with these processor slots and floor
+/// sensors.
+pub(crate) fn targets<'a>(kind: &str, listed: &[&'a str], slots: &'a [String], floors: &'a [String]) -> Vec<&'a str> {
+    if kind == "processor_halt" {
+        return slots.iter().map(String::as_str).collect();
+    }
+    let floors = |listed: &&'a str| match *listed {
+        "cliff_*" => floors.iter().map(String::as_str).collect(),
+        one => vec![one],
+    };
+    listed.iter().flat_map(floors).collect()
+}
+
 impl Disturbance {
     /// `active` false ends what the same kind and target began.
-    pub(crate) fn new(kind: &str, target: &str, active: bool, values: &[(&str, f64)], slots: &[String]) -> Result<Self, String> {
-        let (_, targets, names) = KINDS.iter().find(|k| k.0 == kind).ok_or_else(|| {
+    pub(crate) fn new(kind: &str, target: &str, active: bool, values: &[(&str, f64)], slots: &[String], floors: &[String]) -> Result<Self, String> {
+        let (_, listed, names) = KINDS.iter().find(|k| k.0 == kind).ok_or_else(|| {
             format!("unknown fault kind {kind}; kinds: {}", KINDS.map_names())
         })?;
-        let targets: Vec<&str> = if kind == "processor_halt" {
-            slots.iter().map(String::as_str).collect()
-        } else {
-            targets.to_vec()
-        };
+        let targets = self::targets(kind, listed, slots, floors);
         let index = targets.iter().position(|t| *t == target).ok_or_else(|| format!("{kind} takes one of: {}", targets.join(", ")))?;
         if let Some((name, _)) = values.iter().find(|(n, v)| !names.contains(n) || !v.is_finite()) {
             return Err(format!("{kind} does not take the value {name}; it takes: {}", names.join(", ")));
@@ -116,11 +127,14 @@ impl Disturbance {
             "bumper_stuck" => Self::Bumper { side: index, stuck: active.then(|| get("closed") != Some(0.0)) },
             "sensor_dark" | "sensor_blocked" => {
                 let blocked = kind == "sensor_blocked";
-                match index {
-                    0..=7 => Self::Cliff { index, sight: sight(blocked) },
-                    8 => Self::Wall(sight(blocked)),
-                    9..=11 => Self::DockIr { receiver: index - 9, on: active },
-                    _ => Self::Lidar { dark: active },
+                match target {
+                    "wall_follow" => Self::Wall(sight(blocked)),
+                    "lidar" => Self::Lidar { dark: active },
+                    "dock_ir.left" | "dock_ir.top" | "dock_ir.right" => {
+                        // The floor sensors and the wall come first.
+                        Self::DockIr { receiver: index - floors.len() - 1, on: active }
+                    }
+                    _ => Self::Cliff { index, sight: sight(blocked) },
                 }
             }
             "imu_bias" => {
@@ -159,7 +173,7 @@ impl Disturbance {
 
     /// The session contract's form: a model part as the target, numbers and
     /// an optional boolean `active` as parameters. `ending` reverses it.
-    pub(crate) fn from_spec(spec: &FaultSpec, ending: bool, slots: &[String]) -> Result<Self, String> {
+    pub(crate) fn from_spec(spec: &FaultSpec, ending: bool, slots: &[String], floors: &[String]) -> Result<Self, String> {
         let FaultTarget::ModelPart(target) = &spec.target else {
             return Err("a fault targets a model part".into());
         };
@@ -175,7 +189,7 @@ impl Disturbance {
         if spec.duration.is_some() && !Self::ends(&spec.kind) {
             return Err(format!("{} has no duration", spec.kind));
         }
-        Self::new(&spec.kind, target, active, &values, slots)
+        Self::new(&spec.kind, target, active, &values, slots, floors)
     }
 
     /// Whether a later `active: false` of the same kind means anything.

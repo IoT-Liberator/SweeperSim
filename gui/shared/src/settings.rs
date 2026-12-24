@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the next session takes, and the saved paths of an emulated board.
 use crate::strings as s;
-use crate::{beside, err, example, library, output, root, Result};
+use crate::{err, example, library, root, Result};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -23,6 +23,9 @@ pub struct Settings {
     /// unless asked for.
     #[serde(skip)]
     pub map_saving: bool,
+    /// One firmware library that is the whole robot, in place of `mcu` and
+    /// `nav`.
+    pub whole: PathBuf,
     pub mcu: PathBuf,
     pub nav: PathBuf,
     #[serde(skip)]
@@ -53,29 +56,31 @@ impl Settings {
             &self.robot
         }
     }
-    pub fn native_library() -> PathBuf {
-        beside(&output(), "sweepersim_fw_s50")
-    }
+    /// The default scene, the robot with the firmware it is offered.
     pub fn default_scene() -> Self {
-        Self {
+        let mut cfg = Self {
             scene: root().join("scenes/default/house.json"),
-            ..Self::example()
+            ..Self::default()
+        };
+        if let Ok(robot) = crate::catalog::robot(cfg.robot_value()) {
+            let offered = |slot: &str| robot.offered.get(slot).cloned().unwrap_or_default();
+            cfg.whole = offered("all");
+            for processor in &robot.processors {
+                let library = if processor.role == "motion" {
+                    &mut cfg.mcu
+                } else {
+                    &mut cfg.nav
+                };
+                *library = offered(&processor.slot);
+            }
         }
+        cfg
     }
-    pub fn native() -> Self {
-        let nav = Self::native_library();
-        Self {
-            scene: root().join("scenes/default/house.json"),
-            mcu: nav.clone(),
-            nav,
-            ..Default::default()
-        }
-    }
+    /// The smallest example firmware in the example room.
     pub fn example() -> Self {
         Self {
             scene: example(),
-            mcu: library(),
-            nav: library(),
+            whole: library(),
             ..Self::default()
         }
     }
@@ -161,8 +166,12 @@ impl Settings {
             return Err(s::error_no_flash());
         }
         let motion = robot.processors.iter().any(|p| p.role == "motion");
-        if !self.bench() && !self.board() && (!self.nav.is_file() || motion && !self.mcu.is_file())
-        {
+        let libraries = if self.whole.as_os_str().is_empty() {
+            self.nav.is_file() && (!motion || self.mcu.is_file())
+        } else {
+            self.whole.is_file()
+        };
+        if !self.bench() && !self.board() && !libraries {
             return Err(s::error_no_libraries());
         }
         if self.power && (!self.board() || self.record.as_os_str().is_empty()) {

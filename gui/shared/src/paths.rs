@@ -34,10 +34,14 @@ pub fn output() -> PathBuf {
         .to_owned()
 }
 pub fn example() -> PathBuf {
-    root().join("examples/native-firmware/scenes/room.json")
+    root().join("scenes/room.json")
 }
+/// The example firmware libraries the apps bring; the engine says which of
+/// them a robot is offered.
+pub(crate) const EXAMPLES: [&str; 2] = ["sweep_firmware", "minimal_universal"];
+/// The smallest example: one library that is the whole robot, for any robot.
 pub fn library() -> PathBuf {
-    beside(&output(), "native_firmware_example")
+    beside(&output(), "minimal_universal")
 }
 /// The shared library `name` in `folder`, as this platform names it.
 pub(crate) fn beside(folder: &Path, name: &str) -> PathBuf {

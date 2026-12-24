@@ -24,19 +24,17 @@ pub fn exit(code: i32, message: impl Into<String>) -> Exit {
     Exit { code, message: message.into() }
 }
 
-const USAGE: &str = concat!(
+const RUN_USAGE: &str = concat!(
     "\
 sweepersim run [--config FILE.toml|FILE.json] [options]
   Run one independent session headless to a virtual deadline and write its
   typed events as newline-delimited JSON, then a summary record.
   --scene FILE               scene JSON, or a file with the `lidar ...` command
   --start X,Y,YAW            start pose in scene metres/radians (default: the scene's)
-  native mode:
-    --navigation-library FILE  SIL v1 navigation
-    --mcu-library FILE         SIL v1 motor controller
-  board mode (S50 processor slots can be replaced independently):
-    --ap-node FILE            local R16 processor library instead of --root and --linux-image
-    --mcu-node FILE           local F103 processor library instead of --firmware
+  libraries in the processor slots:
+    --processor SLOT=library:FILE    a firmware library; SLOT all is the whole robot
+    --processor SLOT=registers:FILE  a register library instead of that processor's
+                                     emulated image (S50)
   emulated mode:
     --root DIR               Linux boot directory (Image, params, fex.bin, flat.cpio, app/start)
     --linux-image FILE       boot another raw kernel from the same directory (own image)
@@ -56,17 +54,16 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
   --pace realtime|max|N      host pacing (default max); emulated: realtime or max
   --press-start-at TIME      press Start/Clean at a virtual time (emulated: 120s only)
   --press-hold DURATION      how long the button is held (default 250ms)
-  --trace                    optional producers: MCU bus events (emulated), lidar frames (native)
-  --sample-interval DURATION ground-truth sample interval in native mode (default 200ms)
+  --trace                    optional producers: MCU bus events (emulated), lidar frames (firmware libraries)
+  --sample-interval DURATION ground-truth sample interval with firmware libraries (default 200ms)
   --output FILE              events and summary (default stdout)
-  --legacy-text FILE         the text the v1 entry points would print
+  --observer-text FILE       the pose and the lidar's rays as text lines
   --wall-limit DURATION      pause and give up after this much wall time (exit 1)
   --pause-at TIME --pause-hold DURATION   diagnostic: pause once, wait, resume
-  software in the loop (docs/firmware-interface.md):
-    --link on|baud=N,latency=D,jitter=D,seed=N   AP and MCU talk over a framed serial link
+  sessions of firmware libraries (docs/firmware-interface.md):
+    --link on|baud=N,latency=D,jitter=D,seed=N   the two processors talk over a serial link with faults
     --link-fault KIND[,dir=ap_to_mcu|mcu_to_ap][,p=P][,from=D][,to=D][,delay=D]  repeatable;
                              KIND is drop, duplicate, reorder, corrupt, delay or silence
-    --strict                 each processor gets only what it has on the real board (implies the link)
     --storage DIR            persistent storage of the libraries, kept between runs
     --record-inputs FILE     record what each library is given and returns
     --record-from D --record-to D --record-max-mb N   bounds (default: all, at most 256 MiB)
@@ -74,21 +71,45 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
                              ID is ",
     sweepersim_robots::id_list!(),
     "\n                             (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file
-  --seed N --max-trace-bytes N
-sweepersim replay RECORDING --navigation-library FILE [--mcu-library FILE] [--json]
-  Feed a recording to new builds and report the first step and field whose output differs
+  --seed N --max-trace-bytes N",
+);
+
+const OTHER_USAGE: &str = "\
+sweepersim replay RECORDING --processor SLOT=library:FILE ... [--json]
+    one library for each processor of the recording
+  Feed a recording to new builds and report the first step and output that differs
   (exit 0 same, 1 differs, 3 it cannot be replayed).
+sweepersim names [--robot ID|FILE]
+  The figures, inputs and outputs of the firmware interface that one robot has.
 sweepersim capabilities [--json]
   What each backend's adapter supports.
-sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--allow-code]] [--navigation-library FILE --mcu-library FILE]
+sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--allow-code]] [--processor SLOT=library:FILE]...
   Firmware test bench for MCP clients over local stdio, see docs/mcp.md.
   --workspace DIR names the only directory clients may read and write; --allow-code lets
   them run their own builds from it, with the owner's rights. --unicorn-library, --shim-dir,
   --unicorn-worker enable emulated Linux; --hang-timeout-s N bounds a silent firmware.
 sweepersim test
   Reserved, not implemented in this build.
-Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure."
-);
+Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure.";
+
+fn usage() -> String {
+    format!("{RUN_USAGE}\n{OTHER_USAGE}")
+}
+
+fn names(args: &[String]) -> Exit {
+    let robot = match args {
+        [] => environment_robot(),
+        [flag, value] if flag == "--robot" => Some(value.clone()),
+        _ => return exit(2, "usage: sweepersim names [--robot ID|FILE]"),
+    };
+    match sweepersim_engine::host::firmware_names(robot.as_deref()) {
+        Ok(text) => {
+            print!("{text}");
+            exit(0, "success")
+        }
+        Err(e) => exit(2, format!("configuration error: {e}")),
+    }
+}
 
 /// `SWEEPERSIM_ROBOT`, the robot of a command that names none.
 fn environment_robot() -> Option<String> {
@@ -166,10 +187,15 @@ fn capabilities(args: &[String]) -> Exit {
 
 fn dispatch(args: &[String]) -> Exit {
     match args.first().map(String::as_str) {
+        Some("run") if args.iter().any(|a| a == "--help" || a == "-h") => {
+            println!("{RUN_USAGE}");
+            exit(0, "success")
+        }
         Some("run") => match options::parse(&args[1..]) {
             Ok(spec) => run::run(spec),
             Err(message) => exit(2, format!("configuration error: {message}")),
         },
+        Some("names") => names(&args[1..]),
         Some("capabilities") => capabilities(&args[1..]),
         Some("replay") => replay::run(&args[1..]),
         Some("mcp") => mcp::serve(&args[1..]),
@@ -182,10 +208,10 @@ fn dispatch(args: &[String]) -> Exit {
             "sweepersim test is reserved (scenarios with assertions and JUnit output) and not implemented in this build",
         ),
         Some("--help" | "-h" | "help") => {
-            println!("{USAGE}");
+            println!("{}", usage());
             exit(0, "success")
         }
-        _ => exit(2, USAGE),
+        _ => exit(2, usage()),
     }
 }
 

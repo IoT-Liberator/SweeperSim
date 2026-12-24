@@ -1,0 +1,15 @@
+[package]
+name = "minimal-universal"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The smallest useful firmware: one library that is the whole robot, for any robot"
+
+[lib]
+# The rlib only lets the engine's tests depend on this package, so that Cargo
+# builds the library before they run.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sweepersim-firmware = { path = "../../crates/firmware" }

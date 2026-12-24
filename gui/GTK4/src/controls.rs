@@ -92,6 +92,7 @@ struct Processors {
     files: Rc<Vec<(File, gtk::ListBox, adw::EntryRow)>>,
     warning: gtk::Label,
     map_saving: gtk::CheckButton,
+    whole_robot: gtk::CheckButton,
     library_board: gtk::CheckButton,
     /// What only a board has.
     board_only: Vec<gtk::Widget>,
@@ -121,7 +122,7 @@ impl Processors {
             form.append(title);
             form.append(picker);
             let slot: &[File] = if i == 0 {
-                &[File::McuLibrary, File::McuImage]
+                &[File::RobotLibrary, File::McuLibrary, File::McuImage]
             } else {
                 &[
                     File::NavigationLibrary,
@@ -141,6 +142,8 @@ impl Processors {
         form.append(&warning);
         let map_saving = gtk::CheckButton::with_label(&s::settings_map_saving());
         form.append(&map_saving);
+        let whole_robot = gtk::CheckButton::with_label(&s::settings_whole_library());
+        form.append(&whole_robot);
         let library_board = gtk::CheckButton::with_label(&s::settings_library_board());
         form.append(&library_board);
         let this = Self {
@@ -154,6 +157,7 @@ impl Processors {
             files: Rc::new(files),
             warning,
             map_saving,
+            whole_robot,
             library_board,
             board_only,
         };
@@ -191,6 +195,10 @@ impl Processors {
             if let Some(setup) = p.setup.borrow_mut().as_mut() {
                 setup.map_saving = check.is_active();
             }
+        });
+        let p = this.clone();
+        this.whole_robot.connect_toggled(move |check| {
+            p.change(Change::WholeRobot(check.is_active()));
         });
         let p = this.clone();
         this.library_board.connect_toggled(move |check| {
@@ -284,6 +292,8 @@ impl Processors {
         self.warning.set_visible(warning.is_some());
         self.map_saving.set_visible(setup.offers_map_saving());
         self.map_saving.set_active(setup.map_saving);
+        self.whole_robot.set_visible(setup.offers_whole_robot());
+        self.whole_robot.set_active(setup.is_whole());
         self.library_board.set_visible(setup.offers_library_board());
         self.library_board.set_active(setup.library_board());
         for widget in &self.board_only {

@@ -3,7 +3,7 @@
 //! firmware interface. A chip that counts another clock converts at its own
 //! border, always from absolute time, so that rounding never accumulates.
 
-pub(crate) const PER_MS: u64 = sweepersim_sil::TICKS_PER_MS;
+pub(crate) const PER_MS: u64 = 72_000;
 pub(crate) const PER_SECOND: u64 = 1000 * PER_MS;
 
 /// Nanoseconds from the start to `tick`, rounded down.

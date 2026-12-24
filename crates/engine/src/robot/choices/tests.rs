@@ -7,16 +7,17 @@ fn sets(robot: &Robot) -> Vec<Vec<(&str, ImageKind)>> {
 
 #[test]
 fn a_renamed_copy_has_the_same_sets_and_coupling_takes_the_mixed_ones() {
-    use ImageKind::{FirmwareLibrary as L, Image as I, ProcessorLibrary as P};
+    use ImageKind::{FirmwareLibrary as L, Image as I, RegisterLibrary as P};
     let pair = |ap, mcu| vec![("ap", ap), ("mcu", mcu)];
     let mut robot = (**crate::robot::s50()).clone();
-    let all = [pair(I, I), pair(I, P), pair(P, I), pair(P, P), pair(L, L)];
+    let whole = vec![(ALL, L)];
+    let all = [pair(I, I), pair(I, P), pair(P, I), pair(P, P), pair(L, L), whole.clone()];
     assert_eq!(sets(&robot), all);
     robot.name = "nobody".into();
     assert_eq!(sets(&robot), all);
     for coupling in [Some(true), None] {
         robot.tightly_coupled = coupling;
-        assert_eq!(sets(&robot), [pair(I, I), pair(P, P), pair(L, L)]);
+        assert_eq!(sets(&robot), [pair(I, I), pair(P, P), pair(L, L), whole.clone()]);
     }
 }
 
@@ -28,9 +29,9 @@ fn only_a_wired_board_with_a_known_chip_is_emulated() {
     let mut other = (**s50).clone();
     other.processors[1].chip = "AM308S".into();
     assert_eq!(code(&other, ImageKind::Image), Some("chip_not_emulated"));
-    assert_eq!(code(&other, ImageKind::ProcessorLibrary), None);
+    assert_eq!(code(&other, ImageKind::RegisterLibrary), None);
     other.board = Some("another".into());
-    assert_eq!(code(&other, ImageKind::ProcessorLibrary), Some("board_not_emulated"));
+    assert_eq!(code(&other, ImageKind::RegisterLibrary), Some("board_not_emulated"));
     assert_eq!(code(&other, ImageKind::FirmwareLibrary), None);
 }
 
@@ -67,7 +68,7 @@ fn a_radio_is_left_empty_and_says_why() {
 
 #[test]
 fn a_refusal_says_what_is_missing_or_unknown() {
-    use ImageKind::{FirmwareLibrary as L, Image as I, ProcessorLibrary as P};
+    use ImageKind::{FirmwareLibrary as L, Image as I, RegisterLibrary as P};
     let mut robot = (**crate::robot::s50()).clone();
     assert_eq!(said(&robot, &[("ap", I)]), "Nothing is given for the MCU (slot mcu).");
     let code = |filled: &[(&str, ImageKind)]| check(&robot, &filled.iter().copied().collect()).unwrap_err().code;
@@ -75,18 +76,18 @@ fn a_refusal_says_what_is_missing_or_unknown() {
     assert_eq!(said(&robot, &[("ap", I), ("mcu", I), ("wifi", I)]), "The robot has no processor wifi. Its processors: ap, mcu.");
     assert_eq!(
         said(&robot, &[("ap", I), ("mcu", L)]),
-        "Firmware libraries cannot be combined with emulated processors or processor libraries: use them for every processor or for none."
+        "Firmware libraries cannot be combined with emulated processors or register libraries: use them for every processor or for none."
     );
     robot.tightly_coupled = Some(true);
     assert_eq!(
         said(&robot, &[("ap", P), ("mcu", I)]),
-        "The Linux CPU and the MCU of this robot must run the same way, because they are tightly coupled: emulate both or give both a processor library."
+        "The Linux CPU and the MCU of this robot must run the same way, because they are tightly coupled: emulate both or give both a register library."
     );
 }
 
 #[test]
 fn a_processor_is_not_called_after_its_role() {
-    use ImageKind::{Image as I, ProcessorLibrary as P};
+    use ImageKind::{Image as I, RegisterLibrary as P};
     let mut robot = (**crate::robot::s50()).clone();
     robot.processors[0].chip = "unknown".into();
     assert_eq!(said(&robot, &[("mcu", I)]), "Nothing is given for processor ap.");
@@ -95,6 +96,6 @@ fn a_processor_is_not_called_after_its_role() {
     assert_eq!(said(&robot, &[("mcu", I)]), "Nothing is given for the Linux CPU (slot ap).");
     assert_eq!(
         said(&robot, &[("ap", I), ("mcu", P)]),
-        "The Linux CPU cannot be emulated here (chip unknown): give it a processor library."
+        "The Linux CPU cannot be emulated here (chip unknown): give it a register library."
     );
 }

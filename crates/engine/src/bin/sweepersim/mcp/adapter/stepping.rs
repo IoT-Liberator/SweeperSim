@@ -37,16 +37,21 @@ impl Adapter {
         model.map_or_else(Vec::new, |m| m.facts.slots.clone())
     }
 
+    pub(super) fn floor_sensors(&self) -> Vec<String> {
+        let model = self.current.as_ref().and_then(|l| self.models.iter().find(|m| m.facts.id == l.recipe.model));
+        model.map_or_else(Vec::new, |m| m.facts.floor_sensors.clone())
+    }
+
     pub(super) fn send_input(&mut self, input: Value) -> Answer<String> {
         let live = self.current.as_mut().expect("checked by the caller");
         if live.tickets.len() >= MAX_INPUTS {
             return Err(Fail::new("limit_exceeded", "A session takes at most 64 inputs.").hint("session_reset starts over."));
         }
         let linked = live.recipe.link.is_some()
-            || (live.recipe.strict && self.models.iter().any(|m| m.facts.id == live.recipe.model && !m.facts.direct));
+            || self.models.iter().any(|m| m.facts.id == live.recipe.model && m.facts.slots.len() > 1);
         if input["fault"].as_str().is_some_and(|f| f.starts_with("link_")) && !linked {
             return Err(Fail::new("unsupported", "This session has no processor link.")
-                .hint("Create it with a link argument (two processors, software in the loop)."));
+                .hint("Two processors with a firmware library each have one."));
         }
         self.tickets_made += 1;
         let ticket = format!("i{}", self.tickets_made);

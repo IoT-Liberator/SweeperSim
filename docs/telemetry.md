@@ -10,11 +10,11 @@ are private data and no app deletes a finished one. `sweepersim run` and
 
 | App | How to record | Electrical and compass channels (`RSimTLM2`) |
 | --- | --- | --- |
-| macOS | Automatic for board and native plugin runs, not for the STM32 bench. | Set `SWEEPERSIM_TELEMETRY_POWER=1` when starting the app. |
+| macOS | Automatic for board and firmware library runs, not for the STM32 bench. | Set `SWEEPERSIM_TELEMETRY_POWER=1` when starting the app. |
 | Linux (GTK) | Name a new file in **Session settings**, or `--record FILE.tlm`. | Tick **Record power and both compasses · TLM2**, or add `--power`. |
 | Windows | Name a **New telemetry file** in the session settings. | Choose **Include electrical channels**. |
 
-The extra channels exist for board runs only; native plugin runs write
+The extra channels exist for board runs only; firmware library runs write
 `RSimTLM1`. Linux and Windows ignore the environment variable.
 
 On macOS each run gets `linux-UUID.tlm` beside its console text
@@ -83,7 +83,7 @@ the tick rate (u32, 72000000 per simulated second) and the sample target (u32,
 | Kind | Stream | Payload | Record bytes | Rate | MiB per simulated hour |
 | ---: | --- | --- | ---: | --- | ---: |
 | 1 | sample | `PhysicsV1`, `TruthV1`, `RobotLiveV1` (232, 144, 184 bytes) | 576 | 60 Hz | 118.65 |
-| 2 | imu | six signed 16-bit words: gyro XYZ, accelerometer XYZ | 28 | each data-ready on a board (9.61 at 100 Hz); 1 kHz with native plugins | 96.13 at 1 kHz |
+| 2 | imu | six signed 16-bit words: gyro XYZ, accelerometer XYZ | 28 | each data-ready on a board (9.61 at 100 Hz); 1 kHz with firmware libraries | 96.13 at 1 kHz |
 | 3 | digital | changed mask (u32), levels (u32) | 24 | on change | 0.0824 per event/s |
 | 4 | reset | none (MCU reset) | 16 | per reset | |
 | 5 | power | flags (u32), 18 float32 | 92 | with board samples | 18.95 |
@@ -99,7 +99,7 @@ hour.
 [`true_pose.rs`](../crates/engine/src/observe/true_pose.rs) and
 [`latest_io.rs`](../crates/engine/src/observe/latest_io.rs). A sample is taken
 at the first physics boundary on or after each 60 Hz target, so spacing
-alternates between 17.5 and 15 ms: use the ticks. With native plugins the live
+alternates between 17.5 and 15 ms: use the ticks. With firmware libraries the live
 row can be up to 0.5 ms later than the physics. Heading is the physical pose;
 wheel load is in newtons.
 
@@ -114,7 +114,7 @@ wheel drop L and R, cap, bin removed, seated, four cliffs. Bits 16 to 27: three
 right, outer left, outer right), the sectors visible at the model input, which
 the MCU may report differently over its decoding window. Zero means a dark or an
 absent station; bit 12 of `live.flags` says a dock IR model is fitted. The first
-record, and the first after a reset, give all levels. Native plugin runs record
+record, and the first after a reset, give all levels. Firmware library runs record
 only keys, bumpers, cap and cliffs; encoder counts are in the sample.
 
 **Power.** Modelled electrical values at sample times; transitions between

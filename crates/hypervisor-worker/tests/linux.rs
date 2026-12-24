@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! An AArch64 Linux guest with `examples/linux-arm64/init` as PID 1. Ignored:
+//! An AArch64 Linux guest with `examples/linux-k10plus/init` as PID 1. Ignored:
 //! it creates a VM and needs two files of yours.
 //!
 //! `VIRT_LINUX_IMAGE` is an uncompressed kernel `Image`, `VIRT_LINUX_INIT` the
-//! program `examples/linux-arm64/build-init.sh` prints.
+//! program `examples/linux-k10plus/build-init.sh` prints.
 
 #![cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),

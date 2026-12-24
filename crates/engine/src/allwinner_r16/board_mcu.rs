@@ -243,8 +243,8 @@ impl Board {
         if let Some(sense) = &frame.sense {
             let changed: Vec<_> = sense
                 .iter()
-                .filter(|&&(name, _, value)| self.sensed.insert(name, value) != Some(value))
-                .map(|&(name, _, value)| (name, value))
+                .filter(|(name, _, value)| self.sensed.insert(name.clone(), *value) != Some(*value))
+                .map(|(name, _, value)| (name.clone(), *value))
                 .collect();
             if !changed.is_empty() {
                 self.tell(out, Report::Sense { mcu_ticks: frame.ticks, values: changed })?;
@@ -272,7 +272,7 @@ impl Board {
                 self.advance_peer(true, out)?;
             }
             let ending = fault.id.is_none();
-            let d = crate::physics::disturbances::Disturbance::from_spec(&fault.spec, ending, &[])?;
+            let d = crate::physics::disturbances::Disturbance::from_spec(&fault.spec, ending, &[], &self.floors)?;
             self.peer.disturb(d)?;
             let ns = tick::ns(AP_CLOCK.tick(self.ticks()));
             let record = crate::physics::disturbances::record(&fault.spec, ending);

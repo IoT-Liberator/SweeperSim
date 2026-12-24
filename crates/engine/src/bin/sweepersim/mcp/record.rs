@@ -10,8 +10,9 @@ use std::sync::Arc;
 /// Columns of a sample row, in the worker's order. Board sessions fill the
 /// first four only.
 pub const COLUMNS: [&str; 15] = [
-    "t_ms", "x", "y", "yaw", "duty_left", "duty_right", "wheel_left", "wheel_right", "pulses_left", "pulses_right",
-    "bumper", "cliff", "gyro_z", "accel_x", "accel_y",
+    "t_ms", "x", "y", "yaw", "wheel.left.duty", "wheel.right.duty", "wheel.left.speed", "wheel.right.speed",
+    "wheel.left.pulses", "wheel.right.pulses",
+    "bumper", "cliff", "imu.gyro.z", "imu.accel.x", "imu.accel.y",
 ];
 const MAX_EVENTS: usize = 100_000;
 const MAX_LINES: usize = 20_000;
@@ -108,7 +109,8 @@ impl Record {
                 event["seq"] = json!(self.events.len() + 1);
                 if event["kind"] == "console" {
                     let t = event["t_ns"].as_f64().unwrap_or(0.0) / 1e6;
-                    let text = event["text"].as_str().unwrap_or("").chars().take(4000).collect();
+                    // A line is as long as the console takes: a map is one.
+                    let text = event["text"].as_str().unwrap_or("").to_string();
                     self.line(t, text);
                 }
                 self.events.push(event);
@@ -395,7 +397,7 @@ impl Record {
         let board = &self.observation["board"];
         let battery = board["battery.soc"].as_f64().map(|soc| {
             let (mut charging, mut since) = (0.0, None);
-            for e in self.events.iter().filter(|e| e["kind"] == "board" && e["which"] == "charge.charging") {
+            for e in self.events.iter().filter(|e| e["kind"] == "board" && e["which"] == "charger.charging") {
                 let t = e["t_ns"].as_f64().unwrap_or(0.0) / 1e9;
                 match (e["active"] == true, since) {
                     (true, None) => since = Some(t),
@@ -408,11 +410,11 @@ impl Record {
             }
             charging += since.map_or(0.0, |from| duration - from);
             json!({"soc":round(soc),"voltage_v":board["battery.voltage"],"charging_s":round(charging),
-                "charging":board["charge.charging"] == 1.0,"docked":board["dock.present"] == 1.0})
+                "charging":board["charger.charging"] == 1.0,"docked":board["dock.present"] == 1.0})
         });
         let mut energy = json!({"modeled": battery.is_some(), "duty_seconds": round(effort), "note": "sum of |duty| over time"});
         if battery.is_none() {
-            energy["note"] = json!("no battery in this session (needs the board I/O extension or a board); sum of |duty| over time");
+            energy["note"] = json!("no battery in this session (the description has no charging side); sum of |duty| over time");
         }
         let mut metrics = json!({
             "duration_s": round(duration),

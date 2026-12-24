@@ -2,7 +2,7 @@
 
 What a `linux_boot` artifact must contain and what the kernel may rely on.
 A working system with its build scripts is in
-[`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md): Linux 6.18.70 from
+[`examples/linux-s50`](../examples/linux-s50/README.md): Linux 6.18.70 from
 kernel.org, unpatched, with our device tree and a static Rust program as
 PID 1.
 
@@ -122,7 +122,7 @@ kernel elsewhere runs but its idle time is executed, which is slow.
 | Timers TMR0, TMR1 | `0x01c20c00`, SPI 18, 19 | Down counters with reload |
 | UART0, console | `0x01c28000`, SPI 0 | 16550-like, `reg-shift = 2`, 24 MHz; transmit drains at once. Use `ns16550a` (`console=ttyS0,115200`): the port is not probed, and the model lacks the loopback the 8250 autoprobe tests |
 | UART1, laser scanner | `0x01c28400`, SPI 1 | Receives the scanner's 22-byte packets while the turntable turns |
-| UART2, motor MCU | `0x01c28800`, SPI 2 | The link to the STM32 or to your MCU node |
+| UART2, motor MCU | `0x01c28800`, SPI 2 | The link to the STM32 or to your register library |
 | PIO | `0x01c20800` | Registers stored. `PH0` routed to PWM0 drives the turntable; `PG13` as output is the MCU idle line |
 | PWM0 | `0x01c21400` | Duty of the turntable motor: it turns above 25 %, about 300 rpm at 70 % |
 | CCU | `0x01c20000` | PLLs report lock at once; no clock tree |
@@ -151,6 +151,6 @@ Without a device tree the runner keeps the model the vendor kernel needs:
 
 ## Trying it
 
-Follow [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md#running-it).
+Follow [`examples/linux-s50`](../examples/linux-s50/README.md#running-it).
 Console output arrives only once UART0 transmits. If nothing appears, add
 `earlycon=uart8250,mmio32,0x01c28000 keep_bootcon` to the tree's `bootargs`.

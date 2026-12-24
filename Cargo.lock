@@ -77,10 +77,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dock-firmware-example"
-version = "0.1.0"
-
-[[package]]
 name = "downcast-rs"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -248,6 +244,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "minimal-universal"
+version = "0.1.0"
+dependencies = [
+ "sweepersim-firmware",
+]
+
+[[package]]
 name = "nalgebra"
 version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -277,10 +280,6 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
-
-[[package]]
-name = "native-firmware-example"
-version = "0.1.0"
 
 [[package]]
 name = "num-bigint"
@@ -504,6 +503,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "s50-ap-registers"
+version = "0.1.0"
+dependencies = [
+ "s50-driver",
+ "sweepersim-firmware",
+ "sweepersim-s50-serial-link",
+]
+
+[[package]]
+name = "s50-driver"
+version = "0.1.0"
+dependencies = [
+ "sweepersim-s50-serial-link",
+]
+
+[[package]]
+name = "s50-mcu-registers"
+version = "0.1.0"
+dependencies = [
+ "s50-driver",
+ "sweepersim-firmware",
+ "sweepersim-s50-serial-link",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -651,15 +675,17 @@ version = "0.1.0"
 dependencies = [
  "cortexsim-core",
  "libloading",
- "native-firmware-example",
+ "minimal-universal",
  "rapier3d-f64",
  "roxmltree",
+ "s50-ap-registers",
+ "s50-mcu-registers",
  "serde_json",
  "sweepersim-chip-allwinner-r16",
+ "sweepersim-firmware",
  "sweepersim-parts",
  "sweepersim-robots",
  "sweepersim-s50-serial-link",
- "sweepersim-sil",
  "sweepersim-strings",
  "sweepersim-worker-link",
 ]
@@ -691,6 +717,13 @@ name = "sweepersim-parts"
 version = "0.1.0"
 
 [[package]]
+name = "sweepersim-reference-firmware"
+version = "0.1.0"
+dependencies = [
+ "sweepersim-firmware",
+]
+
+[[package]]
 name = "sweepersim-robots"
 version = "0.1.0"
 dependencies = [
@@ -703,10 +736,6 @@ version = "0.1.0"
 
 [[package]]
 name = "sweepersim-s50-serial-link"
-version = "0.1.0"
-
-[[package]]
-name = "sweepersim-sil"
 version = "0.1.0"
 
 [[package]]
@@ -847,13 +876,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "v2-firmware-example"
-version = "0.1.0"
-dependencies = [
- "sweepersim-sil",
-]
 
 [[package]]
 name = "wide"

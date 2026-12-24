@@ -402,7 +402,7 @@ final class LinuxRun: ObservableObject {
   @Published private(set) var setup: SessionSetup
   let bundled: BundledImages
   var robot: RobotChoice { setup.robot }
-  var hasBoard: Bool { !setup.usesSIL }
+  var hasBoard: Bool { !setup.usesFirmware }
   var hasLinux: Bool { hasBoard && setup.effectiveAP == .emulated }
   /// The STM32 alone, driven one command at a time.
   var isBench: Bool { setup.isBench }
@@ -886,7 +886,7 @@ final class LinuxRun: ObservableObject {
       guard let trace = TraceLibrary.load(library) else { throw CocoaError(.executableLink) }
       mcuRecording = LinuxRun.emptyRecording(trace)
       switch job {
-      case .board, .plugins: archive = try TraceArchive(api: trace, recordings: recordings, recording: runtime)
+      case .board, .firmware: archive = try TraceArchive(api: trace, recordings: recordings, recording: runtime)
       case .bench: archive = try TraceArchive(api: trace, recordings: recordings)
       }
       rawOutputURL = archive.url
@@ -1048,7 +1048,7 @@ final class LinuxRun: ObservableObject {
     guard let native, !stopping, nativeStatus == nil, !key.isEmpty,
       !key.utf8.contains(where: { $0 == 0 || $0 == 10 || $0 == 13 })
     else { return }
-    // SIL acknowledges a duration only. Keep the key of a successful
+    // A firmware session acknowledges a duration only. Keep the key of a successful
     // enqueue. The board reports its own key and acknowledgement instead.
     if native.send("key \(key)"), !boardRun, let request = BrushRequest(key: key) {
       brushes.request(request)

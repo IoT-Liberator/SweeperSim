@@ -667,6 +667,19 @@ fn an_unconfirmed_pairing_is_not_stated_as_fact() {
     assert!(g1.processors.iter().all(|p| p.chip == "unknown"), "{:?}", g1.processors);
 }
 
+/// A floor sensor the physics would not read is refused, not left out.
+#[test]
+fn a_fifth_floor_sensor_or_one_that_is_no_ray_is_refused() {
+    let start = BUILT_IN.find(r#"<sensor name="cliff_front_left""#).unwrap();
+    let end = start + BUILT_IN[start..].find("</sensor>").unwrap() + "</sensor>".len();
+    let sensor = &BUILT_IN[start..end];
+    let mut fifth = BUILT_IN.to_string();
+    fifth.insert_str(end, &sensor.replace("cliff_front_left", "cliff_rear"));
+    assert!(Robot::parse(&fifth).unwrap_err().contains("at most four floor sensors"));
+    let other = BUILT_IN.replace(sensor, &sensor.replace(r#"type="lidar""#, r#"type="sonar""#));
+    assert!(Robot::parse(&other).unwrap_err().contains("cliff_front_left is a sonar"));
+}
+
 #[test]
 fn a_robot_without_an_stm32_has_battery_switches_and_sensors() {
     // The S50 as a robot with one Linux processor and its own board: no

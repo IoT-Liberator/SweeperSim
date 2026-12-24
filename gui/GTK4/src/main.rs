@@ -172,7 +172,7 @@ fn parse() -> Result<(Settings, bool, Option<String>), String> {
             "--last-board" => cfg = Settings::load(&profile())?,
             "--isometric" => iso = true,
             "--scene" => cfg.scene = value()?.into(),
-            "--s50" => cfg = Settings::native(),
+            "--library" => cfg.whole = value()?.into(),
             "--mcu" => cfg.mcu = value()?.into(),
             "--nav" => cfg.nav = value()?.into(),
             "--boot" | "--linux-root" => cfg.boot = value()?.into(),

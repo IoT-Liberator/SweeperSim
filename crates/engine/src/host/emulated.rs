@@ -32,7 +32,7 @@ pub(crate) const SCHEDULED_PRESS: VirtualTime = VirtualTime(120_000_000_000);
 
 pub(crate) struct EmulatedPlan {
     pub robot: Arc<crate::robot::Robot>,
-    pub nodes: crate::sil::processor_nodes::Selection,
+    pub registers: crate::sil::register_library::Selection,
     pub boot: allwinner_r16::BootSource,
     pub kernel: Option<PathBuf>,
     pub firmware: PathBuf,
@@ -63,7 +63,7 @@ impl Plan for EmulatedPlan {
     ) -> io::Result<JoinHandle<()>> {
         let plan = EmulatedPlan {
             robot: self.robot.clone(),
-            nodes: self.nodes.clone(),
+            registers: self.registers.clone(),
             boot: self.boot.clone(),
             kernel: self.kernel.clone(),
             firmware: self.firmware.clone(),
@@ -121,7 +121,7 @@ struct Adapter<'a> {
     reader: Reader,
     /// The board's processors: the Linux one, then the MCU.
     slots: [String; 2],
-    legacy: Option<Box<dyn Write + Send>>,
+    observer: Option<Box<dyn Write + Send>>,
 
     queue: VecDeque<String>,
     keys: VecDeque<u64>,
@@ -287,8 +287,8 @@ impl Adapter<'_> {
     fn report(&mut self, ap_ticks: u64, report: &Report) -> io::Result<()> {
         let outcome = self.reader.read(ap_ticks, report);
         if outcome.project {
-            if let Some(legacy) = &mut self.legacy {
-                allwinner_r16::apps_write(legacy, report).map_err(io::Error::other)?;
+            if let Some(observer) = &mut self.observer {
+                allwinner_r16::apps_write(observer, report).map_err(io::Error::other)?;
             }
         }
         let now = self.reader.now();
@@ -405,7 +405,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
     let slots = super::board_slots(&plan.robot);
     let config = allwinner_r16::Config {
         robot: plan.robot,
-        nodes: plan.nodes,
+        registers: plan.registers,
         boot: plan.boot,
         kernel: plan.kernel,
         firmware: plan.firmware,
@@ -429,7 +429,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
         mailbox,
         reader: Reader::new(map_dir, slots.clone()),
         slots,
-        legacy: launch.legacy,
+        observer: launch.observer,
 
         // Hold at time zero once loaded.
         queue: std::iter::once("pause".to_string()).chain(faults).collect(),
@@ -462,8 +462,8 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
         allwinner_r16::run_publishing(config, publish, None, &mut listen, &mut control)
     };
     let mut adapter = adapter.into_inner();
-    if let Some(legacy) = &mut adapter.legacy {
-        let _ = legacy.flush();
+    if let Some(observer) = &mut adapter.observer {
+        let _ = observer.flush();
     }
     shared.set_counters(adapter.counters());
     let now = adapter.reader.now();

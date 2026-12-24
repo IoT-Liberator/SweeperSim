@@ -254,7 +254,7 @@ impl Path {
 }
 
 /// Floor sensors a robot may have; the bits of their levels.
-pub(super) const FLOOR_MAX: usize = sweepersim_sil::v2::CLIFF_MAX;
+pub(super) const FLOOR_MAX: usize = crate::pins::CLIFF_MAX;
 
 /// What the sensors measure at one instant, before thresholds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

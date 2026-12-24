@@ -9,5 +9,3 @@ __pycache__/
 /gui/GTK4/target/
 /gui/WinUI3/target/
 /gui/shared/target/
-/firmware/target/
-/examples/sweep/target/

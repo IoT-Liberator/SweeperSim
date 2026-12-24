@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The session side of a recording: which steps to keep and the size limit.
 use crate::host::RecordInputs;
-use crate::sil::codec::Fields;
-use sweepersim_sil::tape::Writer;
+use sweepersim_firmware::{c, recording};
 use std::fs::File;
 
 pub(crate) struct Tape {
-    writer: Writer<File>,
+    writer: recording::Writer<File>,
     from: u64,
     to: u64,
     max_bytes: u64,
@@ -15,23 +14,25 @@ pub(crate) struct Tape {
     /// The step being recorded, none outside the range.
     step: Option<u64>,
     closed: bool,
-    fields: Fields,
 }
 
 impl Tape {
-    pub fn open(spec: &RecordInputs, header: &[(String, String)]) -> Result<Self, String> {
+    /// A recording of firmware: one processor for each of `robots`, which is
+    /// what its `start` is given.
+    pub fn open(spec: &RecordInputs, header: &[(String, String)], robots: &[&c::Robot]) -> Result<Self, String> {
         let fail = |e: std::io::Error| format!("recording {}: {e}", spec.path.display());
         let file = File::create(&spec.path).map_err(fail)?;
         let header: Vec<(&str, String)> = header.iter().map(|(key, value)| (key.as_str(), value.clone())).collect();
+        // SAFETY: the robots are those of loaded libraries.
+        let writer = unsafe { recording::Writer::new(file, &header, robots) }.map_err(fail)?;
         Ok(Self {
-            writer: Writer::new(file, &header).map_err(fail)?,
+            writer,
             from: spec.from_ms,
             to: spec.to_ms.unwrap_or(u64::MAX),
             max_bytes: spec.max_bytes,
             slot: spec.slot,
             step: None,
             closed: false,
-            fields: Fields::default(),
         })
     }
 
@@ -42,7 +43,7 @@ impl Tape {
         if self.closed || step < self.from {
             return Ok(());
         }
-        let full = self.writer.written >= self.max_bytes;
+        let full = self.writer.written() >= self.max_bytes;
         if step >= self.to || full {
             self.closed = true;
             return self.writer.finish(full && step < self.to).map_err(|e| format!("recording: {e}"));
@@ -51,19 +52,40 @@ impl Tape {
         Ok(())
     }
 
-    /// A block that precedes the steps, kept whatever the range.
-    pub fn preamble(&mut self, slot: u8, kind: u8, encode: impl FnOnce(&mut Fields)) -> Result<(), String> {
-        self.step = Some(self.from);
-        let result = self.put(slot, kind, encode);
-        self.step = None;
-        result
+    /// The step to record for this processor, if any.
+    fn kept(&self, slot: u8) -> Option<u64> {
+        self.step.filter(|_| self.slot.is_none_or(|only| only == slot))
     }
 
-    pub fn put(&mut self, slot: u8, kind: u8, encode: impl FnOnce(&mut Fields)) -> Result<(), String> {
-        let Some(step) = self.step.filter(|_| self.slot.is_none_or(|only| only == slot)) else { return Ok(()) };
-        self.fields.bytes.clear();
-        encode(&mut self.fields);
-        self.writer.block(step, slot, kind, &self.fields.bytes).map_err(|e| format!("recording: {e}"))
+    /// A processor's flash at the start, kept whatever the range.
+    pub fn storage(&mut self, slot: u8, bytes: &[u8]) -> Result<(), String> {
+        self.writer.storage(slot.into(), bytes).map_err(|e| format!("recording: {e}"))
+    }
+
+    /// What a step is about to be given.
+    ///
+    /// # Safety
+    /// As [`recording::Writer::input`].
+    pub unsafe fn input(&mut self, slot: u8, input: &c::StepInput, send: *const c::Send) -> Result<(), String> {
+        let Some(step) = self.kept(slot) else { return Ok(()) };
+        unsafe { self.writer.input(step, slot.into(), input, send) }.map_err(|e| format!("recording: {e}"))
+    }
+
+    /// What a step answered.
+    ///
+    /// # Safety
+    /// As [`recording::Writer::output`].
+    pub unsafe fn output(
+        &mut self,
+        slot: u8,
+        output: &c::StepOutput,
+        code: i32,
+        error: &[u8; c::ERROR_BYTES],
+    ) -> Result<(), String> {
+        if self.kept(slot).is_none() {
+            return Ok(());
+        }
+        unsafe { self.writer.output(slot.into(), output, code, error) }.map_err(|e| format!("recording: {e}"))
     }
 }
 

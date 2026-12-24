@@ -623,8 +623,10 @@ robot_model = "Robot model"
 processors_heading = "3 · Processors"
 emulated_cpu = "Emulated, from a boot directory"
 emulated_mcu = "Emulated, from a flash image"
-native_library = "Native library"
+native_library = "Firmware library"
 not_simulated = "Not simulated (MCU bench)"
+whole_library = "One library for the whole robot"
+robot_library = "Robot library"
 library_board = "Connect the libraries through the emulated board"
 library_board_note = "Off: the libraries talk to the simulator directly. On: each stands in for its processor on the emulated board."
 mcu_library = "MCU library"
@@ -668,6 +670,7 @@ remove_preset_menu = "Remove preset…"
 [error]
 no_scene = "No scene is configured. Choose a scene file with Open Scene…."
 no_flash = "Choose an MCU flash image."
+no_robot_library = "Choose the robot library."
 no_mcu_library = "Choose an MCU library."
 no_nav_library = "Choose a Linux library."
 no_boot = "Choose a Linux boot directory."
@@ -700,7 +703,7 @@ view_unreadable = { args = { file = "str", detail = "str" }, text = "{file} cann
 catalog_format = "The engine lists its robots in another format."
 no_linux_image = "Choose a Linux flash image."
 flash_too_large = { args = { size = "int" }, text = "The image is larger than the MCU flash ({size} KiB)." }
-library_path = "The native library path is invalid."
+library_path = "The library path is invalid."
 scene_unreadable = { args = { file = "str" }, text = "The scene {file} cannot be read." }
 telemetry_late = "Telemetry must be attached before the run starts."
 live_stream = "Cannot read the live stream."
@@ -816,12 +819,26 @@ named_slot = { args = { processor = "str", slot = "str" }, text = "the {processo
 unnamed = { args = { slot = "str" }, text = "processor {slot}", comment = "A processor whose chip nobody has identified" }
 slot_idle = { args = { slot = "str" }, text = "Nothing runs on processor {slot} yet: leave it empty." }
 slot_unknown = { args = { slot = "str", slots = "str" }, text = "The robot has no processor {slot}. Its processors: {slots}." }
+all_alone = "\"all\" is the whole robot: give nothing else beside it."
 missing = { args = { processor = "str" }, text = "Nothing is given for {processor}." }
-chip_not_emulated = { args = { processor = "str", chip = "str" }, text = "{processor} cannot be emulated here (chip {chip}): give it a processor library." }
+chip_not_emulated = { args = { processor = "str", chip = "str" }, text = "{processor} cannot be emulated here (chip {chip}): give it a register library." }
 board_not_emulated = "This robot's board cannot be emulated: it runs firmware libraries only."
-mixed_firmware_library = "Firmware libraries cannot be combined with emulated processors or processor libraries: use them for every processor or for none."
-coupled = { args = { first = "str", second = "str" }, text = "{first} and {second} of this robot must run the same way, because they are tightly coupled: emulate both or give both a processor library." }
-coupling_unknown = { args = { first = "str", second = "str" }, text = "It is not known how tightly {first} and {second} of this robot are coupled, so they must run the same way: emulate both or give both a processor library." }
+mixed_firmware_library = "Firmware libraries cannot be combined with emulated processors or register libraries: use them for every processor or for none."
+coupled = { args = { first = "str", second = "str" }, text = "{first} and {second} of this robot must run the same way, because they are tightly coupled: emulate both or give both a register library." }
+coupling_unknown = { args = { first = "str", second = "str" }, text = "It is not known how tightly {first} and {second} of this robot are coupled, so they must run the same way: emulate both or give both a register library." }
+
+[engine.library]
+outdated = { args = { file = "str" }, text = "{file} was built for a firmware interface that SweeperSim no longer has. Rebuild it as docs/firmware-interface.md describes under \"Moving older firmware\"." }
+recording_outdated = "This recording has a format that SweeperSim no longer reads. Record the run again."
+unknown = { args = { file = "str" }, text = "{file} does not export sweepersim_firmware, so it is not a firmware library." }
+load = { args = { file = "str", why = "str" }, text = "{file} could not be loaded: {why}. A firmware library must be one complete file." }
+version = { args = { file = "str", version = "int", own = "int" }, text = "{file} was built for version {version} of the firmware interface; this SweeperSim has version {own}." }
+board = { args = { name = "str", boards = "str", has = "str" }, text = "{name} is for the board {boards}; this robot has {has}." }
+processor = { args = { name = "str", can = "str", processor = "str" }, text = "{name} can be {can}, not {processor}." }
+registers_outdated = { args = { file = "str" }, text = "{file} is a register library with names that SweeperSim no longer has. Rebuild it with sweepersim_registers.h; only names changed." }
+is_firmware = { args = { file = "str" }, text = "{file} is a firmware library: give it as library:{file}." }
+is_registers = { args = { file = "str" }, text = "{file} is a register library: give it as registers:{file}." }
+not_registers = { args = { file = "str" }, text = "{file} does not export sweepersim_register_library_v1_supports, so it is not a register library." }
 
 [engine.image]
 changes = { text = "The robot probably changes this file. Keep a backup of the original image.", comment = "Shown when a flash image the robot writes to is chosen" }

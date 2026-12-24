@@ -117,8 +117,9 @@ fn handle_with(capabilities: Capabilities, end: Option<u64>, fake: Fake) -> Hand
         plan: Box::new(fake),
         initial: native::clock(0),
         start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
-        legacy: None,
+        observer: None,
         processors: crate::robot::resolve_value("roborock_s50").unwrap().robot.processors,
+        floors: Vec::new(),
     })
 }
 
@@ -310,7 +311,7 @@ fn native_config(scene: &Path, library: &Path) -> SessionConfig {
     let mut config = config(Some(1000));
     config.scene.asset = scene.into();
     for slot in ["ap", "mcu"] {
-        config.slots.insert(SlotId(slot.into()), SlotImage::NativeLibrary { path: library.into(), abi_version: 1 });
+        config.slots.insert(SlotId(slot.into()), SlotImage::FirmwareLibrary { path: library.into() });
     }
     config
 }
@@ -346,14 +347,11 @@ fn configuration_is_validated_before_anything_loads() {
     wrong_robot.robot.id = "xiaomi_mijia_g1_mjstg1".into();
     expect_error(&host, wrong_robot, true);
     let mut extra_slot = native_config(&scene, &library);
-    extra_slot.slots.insert(SlotId("wifi".into()), SlotImage::NativeLibrary { path: library.clone(), abi_version: 1 });
+    extra_slot.slots.insert(SlotId("wifi".into()), SlotImage::FirmwareLibrary { path: library.clone() });
     expect_refusal(&host, extra_slot, "processor_slots");
     let mut mixed = native_config(&scene, &library);
     mixed.slots.insert(SlotId("ap".into()), SlotImage::Vendor { artifacts: ImageArtifacts::Raw(library.clone()) });
     expect_refusal(&host, mixed, "mixed_firmware_library");
-    let mut abi = native_config(&scene, &library);
-    abi.slots.insert(SlotId("mcu".into()), SlotImage::NativeLibrary { path: library.clone(), abi_version: 2 });
-    expect_error(&host, abi, true);
     let mut missing = native_config(&scene, &library);
     missing.scene.asset = "/nonexistent/scene.json".into();
     expect_error(&host, missing, false);
@@ -400,11 +398,11 @@ fn configuration_is_validated_before_anything_loads() {
     }
     assert_eq!(session.info().unwrap().capabilities.deadlines, DeadlineSupport::ConfiguredEnd);
     // Creating an unstarted graph needs no image contents or worker launch.
-    let node = SlotImage::ProcessorLibrary { path: library.clone(), abi_version: 1 };
+    let filled = SlotImage::RegisterLibrary { path: library.clone() };
     for (local_ap, local_mcu) in [(true, false), (false, true), (true, true)] {
         let mut graph = emulated.clone();
-        if local_ap { graph.slots.insert(SlotId("ap".into()), node.clone()); }
-        if local_mcu { graph.slots.insert(SlotId("mcu".into()), node.clone()); }
+        if local_ap { graph.slots.insert(SlotId("ap".into()), filled.clone()); }
+        if local_mcu { graph.slots.insert(SlotId("mcu".into()), filled.clone()); }
         let provider = if local_ap { &host } else { &equipped };
         let created = provider.create(SessionRole::Independent, CreateSession::Config(graph)).unwrap();
         let info = created.info().unwrap();
@@ -416,12 +414,8 @@ fn configuration_is_validated_before_anything_loads() {
         }
     }
     let mut aggregate = native_config(&scene, &library);
-    aggregate.slots.insert(SlotId("mcu".into()), node);
+    aggregate.slots.insert(SlotId("mcu".into()), filled);
     expect_refusal(&host, aggregate, "mixed_firmware_library");
-    let mut powered = emulated.clone();
-    powered.slots.insert(SlotId("ap".into()), SlotImage::ProcessorLibrary { path: library.clone(), abi_version: 2 });
-    expect_error(&host, powered, true);
-
     let mut paced = emulated.clone();
     paced.pace = Pace::Factor(NonZeroU64::new(2000).unwrap());
     expect_error(&equipped, paced, true);

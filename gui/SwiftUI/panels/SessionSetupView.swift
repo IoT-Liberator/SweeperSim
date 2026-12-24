@@ -110,6 +110,11 @@ struct SessionSetupSheet: View {
     if let only = draft.robot.engine?.librariesOnly {
       Text(only).font(.caption).foregroundStyle(.secondary)
     }
+    if draft.offersWholeRobot {
+      Toggle(
+        L.settingsWholeLibrary,
+        isOn: Binding(get: { draft.usesWholeRobot }, set: { draft.wholeRobot = $0 }))
+    }
     if let motion = draft.robot.motion {
       Picker(processorTitle(motion), selection: Binding(get: { draft.effectiveMCU }, set: { draft.choose(mcu: $0) })) {
         ForEach(draft.mcuOptions, id: \.self) { Text($0.title).tag($0) }
@@ -132,7 +137,7 @@ struct SessionSetupSheet: View {
         Text(L.settingsMapSavingNote)
       }
     }
-    if draft.robot.boardLibraries && draft.bothLibraries {
+    if draft.offersLibraryBoard {
       Toggle(isOn: $draft.libraryBoard) {
         Text(L.settingsLibraryBoard)
         Text(L.settingsLibraryBoardNote)
@@ -143,6 +148,7 @@ struct SessionSetupSheet: View {
   private func fileRow(_ slot: SetupFile) -> some View {
     let title =
       switch slot {
+      case .robotLibrary: L.settingsRobotLibrary
       case .mcuLibrary: L.settingsMcuLibrary
       case .navigationLibrary: L.settingsLinuxLibrary
       case .mcuImage: L.settingsMcuFlash
@@ -150,7 +156,7 @@ struct SessionSetupSheet: View {
       case .linuxImage: L.settingsLinuxFlash
       case .kernel: L.settingsKernel
       }
-    let library = slot == .mcuLibrary || slot == .navigationLibrary
+    let library = slot == .robotLibrary || slot == .mcuLibrary || slot == .navigationLibrary
     let chosen = draft[chosen: slot]
     let bundled = draft.bundledFile(slot, run.bundled)
     let shown =

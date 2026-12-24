@@ -23,8 +23,8 @@ try {
     $flags=@('--release','--locked','-j','1')
     if($Offline){ $flags+='--offline';$env:CARGO_NET_OFFLINE='true' }
     if(!$UiOnly){
-        Invoke-BuildStep 'cargo.exe' (@('build','-p','sweepersim-engine','-p','native-firmware-example','-p','sweepersim-unicorn-worker')+$flags)
-        Invoke-BuildStep 'cargo.exe' (@('build','--workspace','--manifest-path','firmware/Cargo.toml','--target-dir','target')+$flags)
+        Invoke-BuildStep 'cargo.exe' (@('build','-p','sweepersim-engine','-p','minimal-universal','-p','sweepersim-unicorn-worker')+$flags)
+        Invoke-BuildStep 'cargo.exe' (@('build','--manifest-path','examples/sweep-s50/Cargo.toml','-p','sweep-firmware','--target-dir','target')+$flags)
         & "$PSScriptRoot\unicorn\build.ps1" -Offline:$Offline
     }
     $version=(Get-Content "$root\VERSION" -Raw).Trim()
@@ -43,9 +43,9 @@ try {
                 Invoke-BuildStep 'cargo.exe' (@('test','-p','sweepersim-worker-link','-p','sweepersim-unicorn-worker') + $flags)
             }
             Invoke-BuildStep 'cargo.exe' (@('test','-p','sweepersim-unicorn-worker') + $flags + @('--','--ignored','--test-threads=1'))
-            $lib = "$root\target\winui\native_firmware_example.dll"
-            Invoke-BuildStep "$root\target\release\sweepersim.exe" @('run','--scene','examples/native-firmware/scenes/room.json',
-                '--mcu-library',$lib,'--navigation-library',$lib,'--for','3s','--press-start-at','1s','--pace','max','--output',"$root\target\windows-smoke.ndjson")
+            $lib = "$root\target\winui\minimal_universal.dll"
+            Invoke-BuildStep "$root\target\release\sweepersim.exe" @('run','--scene','scenes/room.json',
+                '--processor',"all=library:$lib",'--for','3s','--press-start-at','1s','--pace','max','--output',"$root\target\windows-smoke.ndjson")
             $summary = Get-Content "$root\target\windows-smoke.ndjson" -Tail 1 | ConvertFrom-Json
             if ($summary.record -ne 'summary' -or $summary.virtual_s -ne 3 -or $summary.exit_code -ne 0 -or
                     $summary.events_skipped -ne 0 -or $summary.events_written -le 0) { throw 'Incomplete headless run' }
@@ -60,7 +60,6 @@ try {
             $env:LIB=$oldLib
             $env:PATH=$probePath
         }
-        Invoke-BuildStep "$root\target\release\verify-sweepersim-fw.exe" @()
         foreach($mode in '--self-test','--bench-test','--echo-test'){
             $probe=Start-Process -FilePath $app -ArgumentList $mode -WorkingDirectory $target -WindowStyle Hidden -PassThru
             if(!$probe.WaitForExit(90000)){

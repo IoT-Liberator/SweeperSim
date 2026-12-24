@@ -72,13 +72,13 @@ impl BoardOverrides {
         }
     }
 
-    pub(super) fn nodes(&self) -> crate::sil::processor_nodes::Selection {
+    pub(super) fn registers(&self) -> crate::sil::register_library::Selection {
         let local = |slot: &Processor| match slot {
             Processor::Library(path) => Some(path.clone()),
             _ => None,
         };
         let ap = local(&self.ap);
         let custom_serial = ap.is_some() && matches!(self.mcu, Processor::Image(_));
-        crate::sil::processor_nodes::Selection { ap, mcu: local(&self.mcu), custom_serial }
+        crate::sil::register_library::Selection { ap, mcu: local(&self.mcu), custom_serial }
     }
 }

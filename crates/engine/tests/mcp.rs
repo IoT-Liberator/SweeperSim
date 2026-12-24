@@ -1,4 +1,7 @@
 //! Start one local stdio process at a time. Use only the companion demo libraries.
+#[path = "common/files.rs"]
+mod files;
+
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -9,15 +12,8 @@ impl Alias {
     fn new() -> Self {
         let directory = Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap();
         let suffix = std::env::consts::DLL_SUFFIX;
-        let board = "s50";
-        let library = directory.join(format!(
-            "{}sweepersim_fw_{board}{suffix}",
-            std::env::consts::DLL_PREFIX
-        ));
-        let alias = directory.join(format!(
-            "CANNOT_ECHO-{}-{board}{suffix}",
-            std::process::id()
-        ));
+        let library = files::built(directory, "minimal_universal");
+        let alias = directory.join(format!("CANNOT_ECHO-{}{suffix}", std::process::id()));
         std::fs::copy(library, &alias).unwrap();
         Self(alias)
     }
@@ -39,13 +35,12 @@ impl Client {
         Self::launch(model, None)
     }
     fn launch(model: &str, owner: Option<&Alias>) -> Self {
+        // The server offers the example it finds beside itself.
+        files::built(Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap(), "minimal_universal");
         let mut command = Command::new(env!("CARGO_BIN_EXE_sweepersim"));
         command.args(["mcp", "--robot", model]);
         if let Some(alias) = owner {
-            command.arg("--navigation-library").arg(&alias.0);
-            if model == "roborock_s50" {
-                command.arg("--mcu-library").arg(&alias.0);
-            }
+            command.arg("--processor").arg(format!("all=library:{}", alias.0.display()));
         }
         let mut proc = command
             .env_remove("SWEEPERSIM_MAP_DUMP")
@@ -164,22 +159,27 @@ fn stdio_both_revisions_of_the_native_s50() {
             assert_eq!(&catalog["model"], model);
             assert_eq!(catalog["robots"].as_array().unwrap().len(), 1, "a name means that robot");
             let slots = &catalog["slots"];
-            assert_eq!(slots["mcu"].is_string(), model == "roborock_s50");
+            let sweep = Path::new(env!("CARGO_BIN_EXE_sweepersim"))
+                .with_file_name(format!("{}sweep_firmware{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX))
+                .exists();
             if alias.is_some() {
-                assert_eq!(slots["ap"], "owner_ap");
-                if model == "roborock_s50" {
-                    assert_eq!(slots["mcu"], "owner_mcu");
-                }
+                assert_eq!(slots, &json!({"all":"owner_all"}));
+            } else if sweep && model == "roborock_s50" {
+                assert_eq!(slots, &json!({"ap":"sweep_firmware","mcu":"sweep_firmware"}));
+            } else {
+                assert_eq!(slots, &json!({"all":"minimal_universal"}));
             }
+            // The example that drives at once after Start.
+            let drives = if alias.is_none() && model == "roborock_s50" { json!({"all":"minimal_universal"}) } else { slots.clone() };
             let mut make =
-                json!({"model":model,"scene":plan["scene"],"slots":slots,"start_now":false});
+                json!({"model":model,"scene":plan["scene"],"slots":drives,"start_now":false});
             assert_eq!(
                 c.call("session_create", json!({"path":"CANNOT_ECHO"}))["rpc_error"],
                 -32602
             );
             assert_eq!(c.call("CANNOT_ECHO", json!({}))["rpc_error"], -32602);
             let mut invalid = make.clone();
-            invalid["slots"]["ap"] = json!("CANNOT_ECHO");
+            invalid["slots"] = json!({"ap":"CANNOT_ECHO"});
             assert_eq!(
                 c.call("session_create", invalid)["error"]["code"],
                 "invalid_argument"
@@ -209,7 +209,7 @@ fn stdio_both_revisions_of_the_native_s50() {
             let before = c.call("sim_step", call_args(plan["before"].clone()));
             assert_eq!(before["clock"]["committed_ns"], plan["delivery_ns"]);
             let initial = c.call("robot_state", read.clone());
-            for side in ["motor.left", "motor.right"] {
+            for side in ["wheel.left.duty", "wheel.right.duty"] {
                 assert_eq!(initial["actuators"][side].as_f64(), Some(0.0));
             }
             let ticket = c.call("input_send", call_args(plan["press"].clone()));
@@ -226,7 +226,7 @@ fn stdio_both_revisions_of_the_native_s50() {
             let observation = c.call("robot_state", read.clone());
             assert_eq!(observation["clock"]["committed_ns"], plan["stop_ns"]);
             assert!(observation["sensors"]["imu"]["accel_m_s2"].is_array());
-            assert!(observation["actuators"]["motor.left"].is_number());
+            assert!(observation["actuators"]["wheel.left.duty"].is_number());
             assert_eq!(observation["truth"]["at_ns"], plan["stop_ns"]);
             let dx = |i: usize| {
                 observation["truth"]["position_m"][i].as_f64().unwrap()
@@ -267,7 +267,7 @@ fn discovery_and_policy_need_no_session() {
     let list = c.call("session_status", json!({}));
     assert_eq!(list, json!({"sessions":[]}));
     let catalog = c.call("sim_catalog", json!({}));
-    assert_eq!(catalog["slots"], json!({"ap":"sweepersim_fw_s50","mcu":"sweepersim_fw_s50"}));
+    assert!(catalog["slots"] == json!({"all":"minimal_universal"}) || catalog["slots"]["ap"] == "sweep_firmware");
     assert_eq!(
         c.call("sim_catalog", json!({"model":"switchbot_k10_plus"}))["error"]["code"],
         "invalid_argument"

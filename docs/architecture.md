@@ -7,7 +7,7 @@
 | Crate | What it is |
 | --- | --- |
 | `crates/engine` | The engine: library `sweepersim_engine` and the programs `sweepersim-bench`, `sweepersim` (command line and MCP) and `sweepersim-slam-replay`. |
-| `crates/sweepersim-sil` | The firmware interface: C headers, `repr(C)` types, processor node bus, recording reader. The engine and firmware are both built against it. |
+| `crates/firmware` | The firmware interface: the C headers, their types, a safe Rust layer, the recording format and the register library's types. The engine and firmware are both built against it. |
 | `crates/cortexsim-core` | Vendored Cortex-M emulator (STM32F103), changed [upstream](../crates/cortexsim-core/UPSTREAM.md). |
 | `crates/chip-allwinner-r16` | The application processor's peripherals. |
 | `crates/chip-rockchip-rk3308` | The peripherals of another application processor, for virtualised guests. |
@@ -19,7 +19,7 @@
 | `crates/robots` | The list of built-in robots, generated from `robots/registry.tsv`. |
 | `crates/s50-serial-link` | `sweepersim-s50-serial-link`: the serial protocol between the two processors. |
 
-Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware for the interface), `gui/` (the desktop apps), `crates/compare-runs` (the program that compares two builds on the reference runs, see [CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)).
+Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interface and programs for the emulated chips), `gui/` (the desktop apps), `crates/compare-runs` (the program that compares two builds on the reference runs, see [CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)).
 
 ## Folders of `crates/engine/src`
 
@@ -38,7 +38,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware 
 | `scene/` | The static world: grid walls, meshes, floor relief, scene files. |
 | `sensors/` | What the board senses at its pins: scanner, IMU, encoders, buttons, battery, motor read-back. |
 | `session/` | The engine contract: types and traits, no backend. |
-| `sil/` | Software in the loop: firmware libraries in place of emulated processors, the link, recording and replay. |
+| `sil/` | The native runner: firmware libraries with no emulated chip, the link, recording and replay; register libraries. |
 | `slam/` | The simulator's own odometry, scan matching and mapping. |
 
 ## One simulated step

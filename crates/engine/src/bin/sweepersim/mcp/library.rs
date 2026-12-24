@@ -73,23 +73,13 @@ pub const RESOURCES: &[Resource] = &all_resources();
 /// Everything but the robot descriptions and the dock.
 const COMMON: &[Resource] = &[
     resource!("sweepersim://guide", "User guide", "text/markdown", "Start here: workflow, every tool, limits and errors.", text!("docs/mcp.md")),
-    resource!("sweepersim://robot/roborock_s50/io", "S50 sensors and actuators", "text/markdown", "What a software-in-the-loop library receives each 1 ms and what it may command.", include_str!("io.md")),
     resource!("sweepersim://linux-boot", "Booting your own Linux", "text/markdown", "Boot directory, entry state, memory map, timer and devices of the emulated R16; what a kernel must satisfy.", text!("docs/linux-boot.md")),
-    resource!("sweepersim://abi/sil.h", "SIL C header", "text/x-c", "The three functions a software-in-the-loop library exports and the optional board I/O extension.", text!("crates/sweepersim-sil/include/sil.h")),
-    resource!("sweepersim://firmware-interface", "Firmware interface", "text/markdown", "The complete contract of software in the loop: lifecycle, timing, units, every input and output, the link, faults, replay, versions.", text!("docs/firmware-interface.md")),
-    resource!("sweepersim://abi/sil_contract/v2.rs", "SIL v2 Rust types", "text/x-rust", "Config, Input, Output and link frames of version 2.", text!("crates/sweepersim-sil/src/v2.rs")),
-    resource!("sweepersim://abi/sweepersim_tape.h", "Recording reader in C", "text/x-c", "Header-only C reader of input recordings.", text!("crates/sweepersim-sil/include/sweepersim_tape.h")),
-    resource!("sweepersim://abi/sil_tape.rs", "Recording reader", "text/x-rust", "Std-only reader of input recordings, to copy into a unit test.", text!("crates/sweepersim-sil/src/sil_tape.rs")),
-    resource!("sweepersim://abi/sil_contract/io.rs", "Board I/O Rust types", "text/x-rust", "Board, Outputs and IrEdge of the extension.", text!("crates/sweepersim-sil/src/sil_contract/io.rs")),
-    resource!("sweepersim://abi/sil_contract.rs", "SIL v1 Rust types", "text/x-rust", "Sensors, Ray and Actuation as Rust repr(C) structs.", text!("crates/sweepersim-sil/src/sil_contract.rs")),
-    resource!("sweepersim://abi/node.h", "Processor node v1 C header", "text/x-c", "A native replacement for one processor, working on its registers.", text!("crates/sweepersim-sil/include/node.h")),
-    resource!("sweepersim://abi/node_contract.rs", "Processor node v1 Rust types", "text/x-rust", "The node bus as Rust types.", text!("crates/sweepersim-sil/src/node_contract.rs")),
-    resource!("sweepersim://example/Cargo.toml", "Example crate manifest", "text/plain", "Manifest of the example firmware library.", TEMPLATE_CARGO),
-    resource!("sweepersim://example/src/lib.rs", "Example firmware: interface", "text/x-rust", "Exports and ABI structs of a complete example library.", text!("examples/native-firmware/src/lib.rs")),
-    resource!("sweepersim://example/src/mcu.rs", "Example firmware: wheel control", "text/x-rust", "Wheel speed control of the example (role 1).", text!("examples/native-firmware/src/mcu.rs")),
-    resource!("sweepersim://example/src/navigation.rs", "Example firmware: navigation", "text/x-rust", "Navigation of the example (role 2).", text!("examples/native-firmware/src/navigation.rs")),
-    resource!("sweepersim://example/dock/lib.rs", "Example firmware: docking and charging", "text/x-rust", "Board I/O extension: dock infrared, seating, charging (template variant dock).", text!("examples/dock-firmware/src/lib.rs")),
-    resource!("sweepersim://firmware/README.md", "Firmware builds and boards", "text/markdown", "Processor node example, stream format and CPU boundary signals.", text!("firmware/README.md")),
+    resource!("sweepersim://firmware-interface", "Firmware interface", "text/markdown", "The contract of a firmware library: what it exports, what a step is given and sets, ports, refusals.", text!("docs/firmware-interface.md")),
+    resource!("sweepersim://abi/sweepersim_firmware.h", "Firmware C header", "text/x-c", "The function a firmware library exports, what it is given and what it sets.", text!("crates/firmware/include/sweepersim_firmware.h")),
+    resource!("sweepersim://abi/sweepersim_registers.h", "Register library C header", "text/x-c", "The four functions of a register library, which drives an emulated chip's registers in place of its firmware.", text!("crates/firmware/include/sweepersim_registers.h")),
+    resource!("sweepersim://firmware-names", "Firmware names", "text/markdown", "Every figure, input and output a robot can list, with unit, sign and range.", text!("docs/firmware-names.md")),
+    resource!("sweepersim://example/src/lib.rs", "Example firmware", "text/x-rust", "The smallest useful firmware: the whole robot in one library, any robot.", text!("examples/minimal-universal/src/lib.rs")),
+    resource!("sweepersim://example/minimal.c", "Example firmware in C", "text/x-c", "The same firmware in C.", text!("examples/minimal-universal/minimal.c")),
 ];
 
 const DOCK_RESOURCE: Resource = resource!("sweepersim://dock/roborock_s50.sdf", "S50 dock model", "application/xml", "Geometry of the charging dock.", DOCK);
@@ -112,7 +102,7 @@ const fn all_resources() -> [Resource; COUNT] {
             name: robot.resource_name,
             mime: "application/xml",
             // Only the default robot has boards.
-            description: if r == 0 { "Geometry, dynamics, sensor placement and board wiring." } else { "Software in the loop only." },
+            description: if r == 0 { "Geometry, dynamics, sensor placement and board wiring." } else { "Runs firmware libraries only." },
             text: robot.sdf,
         };
         r += 1;
@@ -130,58 +120,31 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib"]
 
+[dependencies]
+# The interface, copied beside this crate.
+sweepersim-firmware = { path = "crates/firmware" }
+
 [profile.release]
 debug = true
 
 # Keep this crate out of any surrounding workspace.
 [workspace]
+exclude = ["crates"]
 "#;
 
-/// The starter crate `firmware_template` writes.
+/// The starter crate `firmware_template` writes: the minimal example, the
+/// same in C, and a copy of the interface.
 pub const TEMPLATE: &[(&str, &str)] = &[
     ("Cargo.toml", TEMPLATE_CARGO),
-    ("src/lib.rs", text!("examples/native-firmware/src/lib.rs")),
-    ("src/mcu.rs", text!("examples/native-firmware/src/mcu.rs")),
-    ("src/navigation.rs", text!("examples/native-firmware/src/navigation.rs")),
-];
-
-const V2_CARGO: &str = r#"[package]
-name = "my-firmware"
-version = "0.1.0"
-edition = "2021"
-
-[lib]
-crate-type = ["cdylib"]
-
-[dependencies]
-# The interface types, copied beside this crate.
-sweepersim-sil = { path = "crates/sweepersim-sil" }
-
-[profile.release]
-debug = true
-
-# Keep this crate out of any surrounding workspace.
-[workspace]
-"#;
-
-/// A version 2 library over the types crate, with a copy of the crate.
-pub const V2_TEMPLATE: &[(&str, &str)] = &[
-    ("Cargo.toml", V2_CARGO),
-    ("src/lib.rs", text!("examples/v2-firmware/src/lib.rs")),
-    ("crates/sweepersim-sil/Cargo.toml", text!("crates/sweepersim-sil/Cargo.toml")),
-    ("crates/sweepersim-sil/src/lib.rs", text!("crates/sweepersim-sil/src/lib.rs")),
-    ("crates/sweepersim-sil/src/sil_contract.rs", text!("crates/sweepersim-sil/src/sil_contract.rs")),
-    ("crates/sweepersim-sil/src/sil_contract/io.rs", text!("crates/sweepersim-sil/src/sil_contract/io.rs")),
-    ("crates/sweepersim-sil/src/sil_contract/stream.rs", text!("crates/sweepersim-sil/src/sil_contract/stream.rs")),
-    ("crates/sweepersim-sil/src/v2.rs", text!("crates/sweepersim-sil/src/v2.rs")),
-    ("crates/sweepersim-sil/src/node_contract.rs", text!("crates/sweepersim-sil/src/node_contract.rs")),
-    ("crates/sweepersim-sil/src/sil_tape.rs", text!("crates/sweepersim-sil/src/sil_tape.rs")),
-];
-
-/// The docking and charging library, one file.
-pub const DOCK_TEMPLATE: &[(&str, &str)] = &[
-    ("Cargo.toml", TEMPLATE_CARGO),
-    ("src/lib.rs", text!("examples/dock-firmware/src/lib.rs")),
+    ("src/lib.rs", text!("examples/minimal-universal/src/lib.rs")),
+    ("minimal.c", text!("examples/minimal-universal/minimal.c")),
+    ("crates/firmware/Cargo.toml", text!("crates/firmware/Cargo.toml")),
+    ("crates/firmware/src/lib.rs", text!("crates/firmware/src/lib.rs")),
+    ("crates/firmware/src/c.rs", text!("crates/firmware/src/c.rs")),
+    ("crates/firmware/src/recording.rs", text!("crates/firmware/src/recording.rs")),
+    ("crates/firmware/src/registers.rs", text!("crates/firmware/src/registers.rs")),
+    ("crates/firmware/include/sweepersim_firmware.h", text!("crates/firmware/include/sweepersim_firmware.h")),
+    ("crates/firmware/include/sweepersim_registers.h", text!("crates/firmware/include/sweepersim_registers.h")),
 ];
 
 /// A scene: the floor plan the server evaluates against, and the files the
@@ -208,8 +171,8 @@ pub struct Scene {
     marks: Vec<(char, Area)>,
 }
 
-const ROOM: &str = text!("examples/native-firmware/scenes/room.json");
-const DOCK_ROOM: &str = text!("examples/dock-s50.json");
+const ROOM: &str = text!("scenes/room.json");
+const DOCK_ROOM: &str = text!("scenes/dock-room.json");
 const HOUSE: &str = text!("scenes/default/house.json");
 const HOUSE_MESH: &str = text!("scenes/default/house.mesh");
 const HOUSE_SURFACES: &str = text!("scenes/default/surfaces.xml");
@@ -628,7 +591,7 @@ fn file_digest(path: &Path) -> std::io::Result<String> {
     }
 }
 
-pub const KINDS: [&str; 4] = ["sil_library", "node_library", "mcu_image", "linux_boot"];
+pub const KINDS: [&str; 4] = ["firmware_library", "register_library", "mcu_image", "linux_boot"];
 
 #[derive(Clone)]
 pub struct Artifact {
@@ -742,5 +705,21 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TEMPLATE;
+
+    /// A file of the template that refers to a header of the interface has it.
+    #[test]
+    fn the_template_holds_every_header_it_names() {
+        for (name, text) in TEMPLATE {
+            for header in ["sweepersim_firmware.h", "sweepersim_registers.h"] {
+                let path = format!("crates/firmware/include/{header}");
+                assert!(!text.contains(header) || TEMPLATE.iter().any(|(n, _)| *n == path), "{name} names {header}");
+            }
+        }
     }
 }

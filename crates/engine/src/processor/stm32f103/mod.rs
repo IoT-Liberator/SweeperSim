@@ -14,7 +14,7 @@ use outputs::peek;
 
 use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
 use crate::{
-    sil::processor_nodes::{Node, PeripheralBus},
+    sil::register_library::{PeripheralBus, RegisterLibrary},
     tick,
 };
 use s50_stm32::{system::VmEvent, Mcu};
@@ -29,7 +29,7 @@ pub(crate) struct F103 {
     /// The chip itself, for diagnostics and for the circuits beside it.
     pub(crate) mcu: Mcu,
     /// Library firmware in place of the CPU.
-    pub(crate) library: Option<Node>,
+    pub(crate) library: Option<RegisterLibrary>,
     ram_kib: u32,
     circuits: Circuits,
     now: u64,

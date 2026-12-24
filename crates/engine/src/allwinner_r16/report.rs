@@ -31,7 +31,7 @@ pub(crate) enum Report {
     /// The newest ray of every bearing since the last one.
     Scan(Vec<RaySample>),
     /// Sensor values that changed, at an MCU tick.
-    Sense { mcu_ticks: u64, values: Vec<(&'static str, f64)> },
+    Sense { mcu_ticks: u64, values: Vec<(std::sync::Arc<str>, f64)> },
     /// Where the robot is, and the rays taken since the last pose.
     Pose { pose: [f64; 3], rays: u64 },
     /// A fault or a hand has changed something.

@@ -81,9 +81,12 @@ struct RobotChoice: Hashable {
     return sets
   }
 
+  /// The engine takes one library as the whole robot.
+  var wholeLibrary: Bool { engine?.choices.contains { $0.keys.contains("all") } ?? false }
+
   /// Libraries may take the processors' places on the emulated board.
   var boardLibraries: Bool {
-    engine?.choices.contains { $0.values.allSatisfy { $0 == .processorLibrary } } ?? false
+    engine?.choices.contains { $0.values.allSatisfy { $0 == .registerLibrary } } ?? false
   }
 
   /// Some of the engine's sets run on an emulated board.
@@ -126,28 +129,15 @@ enum ApSource: CaseIterable {
   }
 }
 
-/// What the app bundle brings: the images recorded at build time and the
-/// example libraries.
+/// What the app bundle brings: the images recorded at build time.
 struct BundledImages: Equatable {
   var firmware: String?
   var linuxRoot: String?
   var frameworks: URL?
-  /// The firmware profile the SIL example of the first library says it is for.
-  var exampleProfile: UInt32?
-
-  init(firmware: String?, linuxRoot: String?, frameworks: URL?, exampleProfile: UInt32? = nil) {
+  init(firmware: String?, linuxRoot: String?, frameworks: URL?) {
     self.firmware = firmware.flatMap { $0.isEmpty ? nil : $0 }
     self.linuxRoot = linuxRoot.flatMap { $0.isEmpty ? nil : $0 }
     self.frameworks = frameworks
-    self.exampleProfile =
-      exampleProfile ?? example(SetupFile.exampleLibrary).flatMap(BundledImages.profile)
-  }
-
-  private static func profile(of library: URL) -> UInt32? {
-    typealias Profile = @convention(c) () -> UInt32
-    guard let handle = dlopen(library.path, RTLD_NOW | RTLD_LOCAL) else { return nil }
-    defer { dlclose(handle) }
-    return dlsym(handle, "sweepersim_fw_profile_v1").map { unsafeBitCast($0, to: Profile.self)() }
   }
 
   init(bundle: Bundle) {
@@ -156,25 +146,14 @@ struct BundledImages: Equatable {
       linuxRoot: bundle.object(forInfoDictionaryKey: "AllwinnerR16LinuxRoot") as? String,
       frameworks: bundle.privateFrameworksURL)
   }
-
-  func example(_ name: String) -> URL? {
-    guard let file = frameworks?.appendingPathComponent(name),
-      FileManager.default.isReadableFile(atPath: file.path) else { return nil }
-    return file
-  }
 }
 
 /// A file the session needs.
 enum SetupFile: String, CaseIterable, Decodable {
-  case mcuLibrary, navigationLibrary, kernel
+  case robotLibrary, mcuLibrary, navigationLibrary, kernel
   case mcuImage = "flash"
   case bootDirectory = "boot_directory"
   case linuxImage = "flash_image"
-
-  static let exampleLibrary = "libsweepersim_fw_s50.dylib"
-  static let exampleBoardAP = "libsweepersim_node_s50_ap.dylib"
-  /// The SIL example without a firmware profile.
-  static let exampleAnyRobot = "libnative_firmware_example.dylib"
 }
 
 /// A line of the Linux processor's picker: an image comes in one of its forms.
@@ -189,8 +168,11 @@ struct SessionSetup: Equatable {
   /// The processors chosen; kept while a robot that lacks them is chosen.
   var mcu: McuSource
   var ap: ApSource
+  /// With two libraries: one library for the whole robot, where the engine
+  /// takes it; nil as the offered example is.
+  var wholeRobot: Bool?
   /// With two libraries: each takes its processor's place on the emulated
-  /// board instead of using the SIL interface.
+  /// board instead of running as firmware.
   var libraryBoard = false
   /// The robot's "Map saving" for the next emulated run, as the phone app's
   /// setting would leave it on the data partition. Off unless the owner asks.
@@ -203,12 +185,13 @@ struct SessionSetup: Equatable {
   private var linuxImage: URL?
   /// The form of the Linux image chosen; nil takes the engine's first.
   private var linuxForm: RobotCatalog.Form?
-  /// Board processor libraries (node.h).
+  /// Register libraries on the emulated board.
   private var mcuNode: URL?
   private var apNode: URL?
-  /// SIL libraries, per robot.
-  private var mcuSIL = [RobotChoice: URL]()
-  private var navigationSIL = [RobotChoice: URL]()
+  /// Firmware libraries, per robot.
+  private var robotFirmware = [RobotChoice: URL]()
+  private var mcuFirmware = [RobotChoice: URL]()
+  private var navigationFirmware = [RobotChoice: URL]()
 
   /// The emulated board when the bundle has both images, else the native
   /// example.
@@ -229,7 +212,14 @@ struct SessionSetup: Equatable {
   var effectiveMCU: McuSource { effective.mcu }
   var effectiveAP: ApSource { effective.ap }
   var bothLibraries: Bool { effective == .libraries }
-  var usesSIL: Bool { bothLibraries && !(robot.boardLibraries && libraryBoard) }
+  var offersWholeRobot: Bool { bothLibraries && robot.wholeLibrary }
+  /// One library is the whole robot.
+  var usesWholeRobot: Bool {
+    offersWholeRobot && (wholeRobot ?? (robot.engine?.offered["all"] != nil))
+  }
+  var offersLibraryBoard: Bool { bothLibraries && !usesWholeRobot && robot.boardLibraries }
+  /// The libraries run as firmware, without an emulated board.
+  var usesFirmware: Bool { bothLibraries && !(offersLibraryBoard && libraryBoard) }
   var isBench: Bool { effectiveAP == .none }
 
   var mcuOptions: [McuSource] {
@@ -252,10 +242,13 @@ struct SessionSetup: Equatable {
 
   /// The files the chosen forms take.
   var mcuFiles: [SetupFile] {
-    effectiveMCU == .library ? [.mcuLibrary] : robot.motion?.images.first?.files ?? []
+    // One field for both processors, under the first.
+    if usesWholeRobot { return [.robotLibrary] }
+    return effectiveMCU == .library ? [.mcuLibrary] : robot.motion?.images.first?.files ?? []
   }
   var linuxFiles: [SetupFile] {
-    effectiveAP == .library ? [.navigationLibrary] : linuxChoice?.files ?? []
+    if usesWholeRobot { return [] }
+    return effectiveAP == .library ? [.navigationLibrary] : linuxChoice?.files ?? []
   }
   var offersMapSaving: Bool { linuxChoice?.mapSaving == true }
 
@@ -291,8 +284,9 @@ struct SessionSetup: Equatable {
   subscript(chosen slot: SetupFile) -> URL? {
     get {
       switch slot {
-      case .mcuLibrary: usesSIL ? mcuSIL[robot] : mcuNode
-      case .navigationLibrary: usesSIL ? navigationSIL[robot] : apNode
+      case .robotLibrary: robotFirmware[robot]
+      case .mcuLibrary: usesFirmware ? mcuFirmware[robot] : mcuNode
+      case .navigationLibrary: usesFirmware ? navigationFirmware[robot] : apNode
       case .mcuImage: mcuImage
       case .bootDirectory: bootDirectory
       case .linuxImage: linuxImage
@@ -301,8 +295,10 @@ struct SessionSetup: Equatable {
     }
     set {
       switch slot {
-      case .mcuLibrary: if usesSIL { mcuSIL[robot] = newValue } else { mcuNode = newValue }
-      case .navigationLibrary: if usesSIL { navigationSIL[robot] = newValue } else { apNode = newValue }
+      case .robotLibrary: robotFirmware[robot] = newValue
+      case .mcuLibrary: if usesFirmware { mcuFirmware[robot] = newValue } else { mcuNode = newValue }
+      case .navigationLibrary:
+        if usesFirmware { navigationFirmware[robot] = newValue } else { apNode = newValue }
       case .mcuImage: mcuImage = newValue
       case .bootDirectory: bootDirectory = newValue
       case .linuxImage: linuxImage = newValue
@@ -312,19 +308,16 @@ struct SessionSetup: Equatable {
   }
 
   func bundledFile(_ slot: SetupFile, _ bundled: BundledImages) -> URL? {
-    // The SIL example of the first library carries a firmware profile, which
-    // the engine refuses for another: such a robot starts with the one without.
-    let fits = !usesSIL || robot.engine?.profile == bundled.exampleProfile
-    // The examples have no part for one processor that does everything.
-    let single = robot.motion == nil
+    /// The example firmware the engine offers for this slot.
+    func offered(_ slot: String?) -> URL? {
+      slot.flatMap { robot.engine?.offered[$0] }.map { URL(fileURLWithPath: $0) }
+    }
+    // On the emulated board the fields take register libraries, of which there
+    // is no example.
     return switch slot {
-    case .mcuLibrary:
-      bundled.example(fits ? SetupFile.exampleLibrary : SetupFile.exampleAnyRobot)
-    case .navigationLibrary:
-      single
-        ? nil
-        : bundled.example(
-          !usesSIL ? SetupFile.exampleBoardAP : fits ? SetupFile.exampleLibrary : SetupFile.exampleAnyRobot)
+    case .robotLibrary: offered("all")
+    case .mcuLibrary: usesFirmware ? offered(robot.motion?.slot) : nil
+    case .navigationLibrary: usesFirmware ? offered(robot.linux?.slot) : nil
     case .mcuImage: bundled.firmware.map { URL(fileURLWithPath: $0) }
     case .bootDirectory: bundled.linuxRoot.map { URL(fileURLWithPath: $0, isDirectory: true) }
     case .linuxImage, .kernel: nil
@@ -357,11 +350,19 @@ struct SessionSetup: Equatable {
     guard robot.engine != nil else {
       throw Refusal(robot.problem ?? L.errorRobotDescription)
     }
-    if usesSIL {
-      return .plugins(
-        mcu: robot.motion == nil ? nil : try need(.mcuLibrary, noMCU).path,
-        navigation: try need(.navigationLibrary, noNavigation).path,
-        sceneCommand: scene, seconds: 0, robot: robot.value)
+    if usesFirmware {
+      var libraries = [NativeRuntime.Library]()
+      if usesWholeRobot {
+        libraries.append(.init(slot: "all", path: try need(.robotLibrary, L.errorNoRobotLibrary).path))
+      } else {
+        if let motion = robot.motion {
+          libraries.append(.init(slot: motion.slot, path: try need(.mcuLibrary, noMCU).path))
+        }
+        if let linux = robot.linux {
+          libraries.append(.init(slot: linux.slot, path: try need(.navigationLibrary, noNavigation).path))
+        }
+      }
+      return .firmware(libraries, sceneCommand: scene, seconds: 0, robot: robot.value)
     }
     if isBench {
       return .bench(image: try read(need(.mcuImage, noFlash)), ramKiB: 64, robot: robot.value)
@@ -424,7 +425,7 @@ enum House: CaseIterable {
     switch self {
     case .standard: paths = ("scenes/default/house.json", "scenes/default/house.json")
     case .smallRoom:
-      paths = ("scenes/example/room.json", "examples/native-firmware/scenes/room.json")
+      paths = ("scenes/room.json", "scenes/room.json")
     case .other: return nil
     }
     let candidates = [resources?.appendingPathComponent(paths.bundle), URL(fileURLWithPath: paths.checkout)]

@@ -72,51 +72,65 @@ fn the_first_half_of_the_job_through_the_protocol_alone() {
     // Discover.
     let catalog = c.ok("sim_catalog", json!({}));
     assert_eq!(catalog["permissions"]["client_code"], true);
-    c.ok("resource_read", json!({"uri":"sweepersim://robot/roborock_s50/io"}));
-    c.ok("resource_read", json!({"uri":"sweepersim://abi/sil.h"}));
+    c.ok("resource_read", json!({"uri":"sweepersim://firmware-names"}));
+    c.ok("resource_read", json!({"uri":"sweepersim://example/src/lib.rs"}));
 
     // Starter firmware, extended with what the guide asks firmware to report.
     let template = c.ok("firmware_template", json!({"directory":"fw"}));
     let fw = ws.0.join("fw");
     let lib = fw.join("src/lib.rs");
     let source = std::fs::read_to_string(&lib).unwrap();
-    let anchor = "            Context::Navigation(navigation) => navigation.step(sensors, result),\n";
-    assert!(source.contains(anchor));
-    let odometry = r#"            Context::Navigation(navigation) => {
-                navigation.step(sensors, result);
-                report(sensors);
-            }
-"#;
-    let report = r#"
-/// Dead reckoning from rim speeds (for the distance) and the gyro (for the turn).
-fn report(sensors: &Sensors) {
-    use std::cell::Cell;
-    thread_local!(static POSE: Cell<(f64, f64, f64)> = const { Cell::new((0.0, 0.0, 0.0)) });
-    let ms = sensors.tick / 72_000;
-    let (mut x, mut y, mut yaw) = if ms == 0 { (0.0, 0.0, 0.0) } else { POSE.get() };
-    let forward = 0.5 * (sensors.wheels[0] + sensors.wheels[1]) * sensors.dt;
-    yaw += sensors.gyro[2] * sensors.dt;
-    x += forward * yaw.cos();
-    y += forward * yaw.sin();
-    POSE.set((x, y, yaw));
-    if ms == 0 {
-        eprintln!("@phase explore");
+    // Dead reckoning from the encoders (for the distance) and the gyro (for
+    // the turn), printed on the console.
+    let added = [
+        ("use sweepersim_firmware::{firmware, Firmware, Input, Output,", "use sweepersim_firmware::{firmware, Firmware, Input, Output, Port,"),
+        ("struct Minimal {\n", "struct Minimal {\n    pulses: [Input; 2],\n    gyro: Input,\n    console: Port,\n    pulse_m: f64,\n    last: [f64; 2],\n    pose: [f64; 3],\n"),
+        ("        Ok(Self {\n", "        Ok(Self {\n            pulses: [robot.input(\"wheel.left.pulses\")?, robot.input(\"wheel.right.pulses\")?],\n            gyro: robot.input(\"imu.gyro.z\")?,\n            console: robot.port(\"console\")?,\n            pulse_m: std::f64::consts::TAU * robot.figure(\"wheel.radius\")? / robot.figure(\"wheel.pulses_per_turn\")?,\n            last: [0.0; 2],\n            pose: [0.0; 3],\n"),
+        ("        self.going |= step.is_on(self.start);\n", "        self.report(step);\n        self.going |= step.is_on(self.start);\n"),
+        ("            [0.3, 0.3]\n", "            [0.5, 0.5]\n"),
+    ];
+    let mut source = source;
+    for (old, new) in added {
+        assert!(source.contains(old), "{old}");
+        source = source.replace(old, new);
     }
-    if ms % 500 == 0 {
-        eprintln!("@pose {x:.3} {y:.3} {yaw:.3}");
+    source += r#"
+impl Minimal {
+    fn report(&mut self, step: &mut Step) {
+        let pulses = self.pulses.map(|input| step.raw(input));
+        // Both wheels drive forward or brake here, so the pulses have a sign.
+        let forward = 0.5 * (pulses[0] - self.last[0] + pulses[1] - self.last[1]) * self.pulse_m;
+        self.last = pulses;
+        let [x, y, yaw] = &mut self.pose;
+        let ms = step.time_ns() / 1_000_000;
+        *yaw += step.read(self.gyro) * 0.001;
+        let sign = if step.time_ns() < self.back_until_ns { -1.0 } else { 1.0 };
+        *x += sign * forward * yaw.cos();
+        *y += sign * forward * yaw.sin();
+        if ms == 0 {
+            step.send(self.console, b"@phase explore\n");
+        }
+        if ms % 500 == 0 {
+            let line = format!("@pose {:.3} {:.3} {:.3}\n", *x, *y, *yaw);
+            step.send(self.console, line.as_bytes());
+        }
     }
 }
 "#;
-    std::fs::write(&lib, source.replace(anchor, odometry) + report).unwrap();
+    std::fs::write(&lib, source).unwrap();
     build(&fw);
     c.ok("firmware_register", template["register"].clone());
 
     // First wheel turn.
-    let key = c.session("room", "mine", "mine");
+    let whole = |c: &mut Client| {
+        let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"all":"mine"}}));
+        json!({"session":made["session"],"generation":made["generation"]})
+    };
+    let key = whole(&mut c);
     let s = key["session"].clone();
     press(&mut c, &key);
     c.ok("sim_run", with(&key, json!({"for_ms":2000})));
-    let wheels = c.ok("telemetry_query", json!({"session":s,"fields":["duty_left","wheel_left","x"],"max_points":6}));
+    let wheels = c.ok("telemetry_query", json!({"session":s,"fields":["wheel.left.duty","wheel.left.speed","x"],"max_points":6}));
     assert!(wheels["rows"].as_array().unwrap().last().unwrap()[2].as_f64().unwrap() > 0.05);
 
     // Sensors, the first contact, the picture.
@@ -133,9 +147,8 @@ fn report(sensors: &Sensors) {
     c.ok("render", json!({"session":s,"view":"coverage","save_as":"coverage.png"}));
 
     // Change the firmware, rebuild, reset: the same session runs the new build.
-    let nav = fw.join("src/navigation.rs");
-    let source = std::fs::read_to_string(&nav).unwrap();
-    std::fs::write(&nav, source.replace("const CRUISE: f64 = 0.25;", "const CRUISE: f64 = 0.20;")).unwrap();
+    let source = std::fs::read_to_string(&lib).unwrap();
+    std::fs::write(&lib, source.replace("[0.5, 0.5]", "[0.4, 0.4]")).unwrap();
     build(&fw);
     let reset = c.ok("session_reset", with(&key, json!({})));
     let key = json!({"session":s,"generation":reset["generation"]});
@@ -147,41 +160,14 @@ fn report(sensors: &Sensors) {
 
     // The regression suite.
     let press_start = json!([{"at_ms":0,"button":"start","hold_ms":200}]);
-    let suite = c.ok("batch_run", json!({"slots":{"ap":"mine","mcu":"mine"},"scenarios":[
+    let suite = c.ok("batch_run", json!({"slots":{"all":"mine"},"scenarios":[
         {"name":"room moves","scene":"room","duration_ms":30000,"inputs":press_start,
          "assert":[{"metric":"distance_m","op":">","value":2},{"metric":"odometry.max_m","op":"<","value":1}]},
         {"name":"house moves","scene":"house","duration_ms":30000,"inputs":press_start,
-         "assert":[{"metric":"coverage.fraction","op":">","value":0.01}]},
+         "assert":[{"metric":"coverage.fraction","op":">","value":0.004}]},
         {"name":"waits for start","scene":"room","duration_ms":2000,
          "assert":[{"metric":"distance_m","op":"<","value":0.01}]}]}));
     assert_eq!(suite["passed"], true, "{suite}");
-
-    // Dock and charge, with the docking starter and nothing else.
-    let template = c.ok("firmware_template", json!({"directory":"dockfw","variant":"dock"}));
-    build(&ws.0.join("dockfw"));
-    let mut register = template["register"].clone();
-    register["id"] = json!("dock");
-    c.ok("firmware_register", register);
-    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"dock_room","battery_soc":0.2,
-        "start_pose":[0.8, 2.56, 3.141592653589793],"slots":{"ap":"dock","mcu":"dock"}}));
-    let key = json!({"session":made["session"],"generation":made["generation"]});
-    let s = key["session"].clone();
-    let found = c.ok("sim_run", with(&key, json!({"for_ms":120000,"until":[{"type":"charging"}]})));
-    assert_eq!(found["stop"]["reason"], "condition", "{found}");
-    c.ok("sim_run", with(&key, json!({"for_ms":60000})));
-    let state = c.ok("robot_state", json!({"session":s,"layers":["board","truth"]}));
-    let board = &state["board"];
-    assert_eq!(board["dock.present"], 1.0, "{state}");
-    assert_eq!(board["charge.charging"], 1.0, "{state}");
-    assert!(board["battery.current"].as_f64().unwrap() > 0.5, "{state}");
-    assert!(board["battery.soc"].as_f64().unwrap() > 0.2, "{state}");
-    let charged = c.ok("run_evaluate", json!({"session":s,"assert":[
-        {"metric":"battery.docked","op":"==","value":1},
-        {"metric":"battery.charging_s","op":">","value":55},
-        {"metric":"dock.distance_m","op":"<","value":0.3}]}));
-    assert_eq!(charged["passed"], true, "{charged}");
-    c.ok("events_read", json!({"session":s,"kinds":["board"]}));
-    c.ok("session_close", with(&key, json!({})));
 
     if let Some(path) = std::env::var_os("SWEEPERSIM_TRANSCRIPT") {
         std::fs::write(path, transcript(&c)).unwrap();

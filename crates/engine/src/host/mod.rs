@@ -21,8 +21,7 @@ mod store;
 mod emulated;
 
 use crate::session::*;
-use crate::robot::{ProcessorSpec, Role, Robot};
-use sweepersim_sil::Topology;
+use crate::robot::{ProcessorSpec, Role, Robot, Topology};
 use handle::{Handle, HandleParts};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -50,10 +49,10 @@ pub struct HostSettings {
 /// Adapter-only options outside the contract.
 #[derive(Default)]
 pub struct CreateOptions {
-    /// Receives the legacy text projection of the run: the lines the v1
+    /// Receives the observer text projection of the run: the lines the v1
     /// entry points print, minus the replies to the adapter's own pause and
     /// trace commands. A migration aid for parity checks.
-    pub legacy_text: Option<Box<dyn Write + Send>>,
+    pub observer_text: Option<Box<dyn Write + Send>>,
     /// Emulated sessions only: how much guest code a 0.5 ms slice of AP time
     /// buys, as a multiple of the original model's (see `ApSpeed`; the default
     /// is 4, a native session refuses any other value).
@@ -70,22 +69,19 @@ pub struct CreateOptions {
     pub link: Option<LinkConfig>,
     /// Native sessions: record what each library is given and returns.
     pub record: Option<RecordInputs>,
-    /// Native sessions: each processor gets only what it has on the real
-    /// board, and the simulator's own truths are withheld.
-    pub strict: bool,
     /// Native sessions: the directory where the slots' persistent storage is
     /// read from and written back to.
     pub storage: Option<PathBuf>,
     /// Emulated sessions only, for a test bench: publish the board's sensor
-    /// view as `sense.*` signals, and allow any virtual time as a `run_until`
+    /// view as signals under the names of `docs/firmware-names.md`, and allow any virtual time as a `run_until`
     /// deadline (the board pauses at the first AP slice at or after it).
     pub board_access: bool,
 }
 
 pub use crate::sil::link::{LinkConfig, LinkFaultKind, LinkFaultRule};
-pub use crate::sil::native::replay::{replay, Difference as ReplayDifference, Report as ReplayReport};
+pub use crate::sil::native::replay::{recorded_processors, replay, Difference as ReplayDifference, Report as ReplayReport};
 
-/// A recording of the libraries' inputs and outputs (`sil_tape`).
+/// A recording of what the libraries are given and answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordInputs {
     pub path: PathBuf,
@@ -104,6 +100,12 @@ pub struct RecordInputs {
 /// parameters, for `Input::Fault` with a `FaultTarget::ModelPart`.
 pub fn fault_kinds() -> &'static [(&'static str, &'static [&'static str], &'static [&'static str])] {
     crate::physics::disturbances::KINDS
+}
+
+/// The targets of a fault of `kind`, whose list in [`fault_kinds`] is
+/// `listed`, on a robot with these processor slots and floor sensors.
+pub fn fault_targets<'a>(kind: &str, listed: &[&'a str], slots: &'a [String], floors: &'a [String]) -> Vec<&'a str> {
+    crate::physics::disturbances::targets(kind, listed, slots, floors)
 }
 
 fn all_faults() -> BTreeSet<String> {
@@ -203,12 +205,14 @@ fn native_for(robot: &Robot) -> Capabilities {
         channels: ["start", "dock", "spot"]
             .iter()
             .map(|key| channel(&format!("panel.key.{key}"), None, ChannelKind::DigitalLine, false))
+            // What a firmware library prints.
+            .chain(crate::robot::lanes(&robot.processors).iter().map(String::as_str).chain([crate::robot::ALL]).map(
+                |slot| channel(&format!("{slot}.console"), None, ChannelKind::ByteStream(Direction::Tx), false),
+            ))
             .collect(),
         signals: vec![
-            signal("motor.left.duty", SignalLayer::Actuator, "1"),
-            signal("motor.right.duty", SignalLayer::Actuator, "1"),
-            signal("navigation.request.linear", SignalLayer::Actuator, "m/s"),
-            signal("navigation.request.angular", SignalLayer::Actuator, "rad/s"),
+            signal("wheel.left.duty", SignalLayer::Actuator, "1"),
+            signal("wheel.right.duty", SignalLayer::Actuator, "1"),
         ],
         focus_mcu: robot.slot(Role::Motion).map(|name| SlotId(name.into())),
         peripheral_step: false,
@@ -219,8 +223,8 @@ fn native_for(robot: &Robot) -> Capabilities {
         replay: false,
         snapshots: BTreeSet::new(),
         pins_drivable: BTreeSet::new(),
-        // The turret cap's switch is an input of software in the loop only.
-        buttons: buttons().into_iter().chain(["lds_bumper".into()]).collect(),
+        // The turret cap's switch is an input of firmware sessions only.
+        buttons: buttons().into_iter().chain(["cap".into()]).collect(),
         world_edit: false,
         fault_kinds: all_faults(),
         conditions: BTreeSet::new(),
@@ -278,7 +282,7 @@ fn emulated_for(names: &[String; 2]) -> Capabilities {
         pins_drivable: BTreeSet::new(),
         buttons: buttons(),
         world_edit: false,
-        // The processor link and halts are software-in-the-loop models.
+        // The processor link and halts belong to firmware sessions.
         fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
         conditions: BTreeSet::new(),
         matchers: BTreeSet::new(),
@@ -321,7 +325,7 @@ pub const ROBOT_RULE: &str = crate::robot::RULE;
 #[derive(Clone, Debug, PartialEq)]
 pub struct RobotFacts {
     pub id: String,
-    /// The number firmware libraries are told.
+    /// The number recordings carry.
     pub profile: u32,
     /// The processor slots: the navigating one, then the motion one.
     pub slots: Vec<String>,
@@ -333,7 +337,8 @@ pub struct RobotFacts {
     pub radius_m: f64,
     /// Bins per turn, maximum range (m) and turns per second.
     pub lidar: Option<(u64, f64, f64)>,
-    pub floor_sensors: usize,
+    /// Their names, in the description's order.
+    pub floor_sensors: Vec<String>,
     pub charging: bool,
     pub bin_switch: bool,
     pub cap_switch: bool,
@@ -353,13 +358,68 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         direct: robot.topology() == Topology::Direct,
         radius_m: robot.radius,
         lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),
-        floor_sensors: robot.cliff.len(),
+        floor_sensors: robot.floor_names(),
         charging: robot.charging.is_some(),
         bin_switch: robot.switches.is_some(),
         cap_switch: robot.model.lds_cap_trigger.is_some(),
         wheel_currents: robot.model.wheel_motor.is_some(),
         fan_tach: robot.motor_feedback.is_some(),
     })
+}
+
+/// The names of the firmware interface that the robot `value` names has: its
+/// figures, then each processor's inputs and outputs.
+pub fn firmware_names(value: Option<&str>) -> Result<String, String> {
+    use crate::sil::names;
+    let selected = chosen(value)?;
+    let robot = &selected.robot;
+    let mut text = format!("robot {}\nfigures\n", selected.id());
+    for (name, unit, value) in names::figures(robot, &[]) {
+        text += &format!("  {name} {value} {unit}\n");
+    }
+    let processors = crate::robot::lanes(&robot.processors)
+        .into_iter()
+        .filter_map(|lane| robot.processors.iter().find(|p| p.name == lane))
+        .map(|p| (p.name.as_str(), p.role))
+        .chain([(crate::robot::ALL, crate::robot::Role::Both)]);
+    for (processor, role) in processors {
+        text += &format!("processor {processor}\n");
+        for input in names::inputs(robot, role) {
+            text += &format!("  input  {} {}\n", input.name, input.unit);
+        }
+        for output in names::outputs(robot, role) {
+            let [low, high] = output.range;
+            text += &format!("  output {} {low} to {high} {}\n", output.name, output.unit);
+        }
+    }
+    Ok(text)
+}
+
+/// Which of `libraries` a robot is offered first, by slot: one made for its
+/// board that is each of its processors, else one for any board that is the
+/// whole robot. Each library says itself what it is for; nothing is offered
+/// for a robot that does not load.
+pub fn offered_firmware(value: &str, libraries: &[PathBuf]) -> BTreeMap<String, PathBuf> {
+    let value = value.strip_prefix("builtin:").unwrap_or(value);
+    let Ok(choice) = crate::robot::resolve_value(value) else { return BTreeMap::new() };
+    let robot = &choice.robot;
+    let lanes = crate::robot::lanes(&robot.processors);
+    let made: Vec<_> = libraries.iter().filter_map(|file| Some((file, crate::sil::firmware::made_for(file)?))).collect();
+    let is = |processors: &str, name: &str| processors.split_whitespace().any(|p| p == name);
+    let for_this_board = made.iter().find(|(_, (boards, processors))| {
+        let board = robot.board.as_deref().unwrap_or_default();
+        boards.as_deref().is_some_and(|b| is(b, board)) && lanes.iter().all(|lane| is(processors, lane))
+    });
+    if let Some((file, _)) = for_this_board {
+        return lanes.iter().map(|lane| (lane.clone(), file.to_path_buf())).collect();
+    }
+    // With one processor, "all" is that one.
+    let slot = match &lanes[..] {
+        [only] => only.as_str(),
+        _ => crate::robot::ALL,
+    };
+    let whole = made.iter().find(|(_, (boards, processors))| boards.is_none() && is(processors, crate::robot::ALL));
+    whole.map(|(file, _)| (slot.to_string(), file.to_path_buf())).into_iter().collect()
 }
 
 /// The robot `value` names, else the first of the registry.
@@ -408,6 +468,7 @@ fn existing(path: &Path, what: &str) -> SessionResult<()> {
 struct Built {
     mode: RunMode,
     processors: Vec<ProcessorSpec>,
+    floors: Vec<String>,
     plan: Box<dyn handle::Plan>,
     capabilities: Capabilities,
     start: Pose,
@@ -437,13 +498,14 @@ impl EngineHost {
         check_set(&choice.robot, &filled)?;
         let Some(mode) = config.mode() else { return invalid("no processor slot is filled") };
         if mode != RunMode::Native
-            && (options.link.is_some() || options.record.is_some() || options.strict || options.storage.is_some())
+            && (options.link.is_some() || options.record.is_some() || options.storage.is_some())
         {
-            return unsupported("create", "link, strict, storage and recordings belong to software-in-the-loop sessions");
+            return unsupported("create", "link, storage and recordings belong to sessions of firmware libraries");
         }
         let robot = &choice.robot;
         let topology = robot.topology();
         let processors = robot.processors.clone();
+        let floors = robot.floor_names();
         if let Some(end) = config.end {
             if end.0 == 0 || end.0 > 86_400 * 1000 * MS {
                 return invalid("the end of the timeline must lie in (0, 86400 s]");
@@ -459,10 +521,7 @@ impl EngineHost {
         match mode {
             RunMode::Native => {
                 let library = |name: &str| -> SessionResult<PathBuf> {
-                    let SlotImage::NativeLibrary { path, abi_version } = slot(name) else { unreachable!() };
-                    if *abi_version != 1 {
-                        return unsupported("create", format!("native ABI v{abi_version}; this host speaks v1"));
-                    }
+                    let SlotImage::FirmwareLibrary { path } = slot(name) else { unreachable!() };
                     existing(path, &format!("{name} library"))?;
                     Ok(path.clone())
                 };
@@ -480,7 +539,7 @@ impl EngineHost {
                 if options.map_saving {
                     return invalid("Map saving applies to an emulated AP; a native session has none");
                 }
-                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", sweepersim_sil::tape::fnv1a64(bytes));
+                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::fnv1a64(bytes));
                 let scene_bytes = std::fs::read(&config.scene.asset)
                     .map_err(|e| SessionError::InvalidArgument { detail: format!("scene: {e}") })?;
                 let identity = vec![
@@ -490,11 +549,9 @@ impl EngineHost {
                     ("seed", config.seed.to_string()),
                 ];
                 let selected = Arc::new(choice.robot);
-                let mcu = selected.slot(Role::Motion).map(&library).transpose()?;
-                let navigation = processors.iter().find(|p| p.navigates()).expect("checked by Robot::parse");
-                let navigation = library(&navigation.name)?;
                 let capabilities = native_for(&selected);
-                let mut graph = crate::sil::native::Graph::new(selected, mcu, navigation)
+                let libraries = config.slots.keys().map(|slot| Ok((slot.0.clone(), library(&slot.0)?))).collect::<SessionResult<Vec<_>>>()?;
+                let mut graph = crate::sil::native::Graph::of(selected, &libraries)
                     .map_err(|detail| SessionError::InvalidArgument { detail })?;
                 if let Some(link) = &options.link {
                     link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
@@ -503,11 +560,6 @@ impl EngineHost {
                     }
                 }
                 graph.link = options.link.clone();
-                // Two strict processors have only the link between them.
-                if options.strict && topology != Topology::Direct && graph.link.is_none() {
-                    graph.link = Some(LinkConfig::default());
-                }
-                graph.strict = options.strict;
                 graph.storage = options.storage.clone();
                 graph.seed = config.seed;
                 graph.record = options.record.clone();
@@ -520,7 +572,7 @@ impl EngineHost {
                     scene_state,
                     battery_soc: options.battery_soc,
                 };
-                Ok(Built { mode, processors, plan: Box::new(plan), capabilities, start })
+                Ok(Built { mode, processors, floors, plan: Box::new(plan), capabilities, start })
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
                 self.build_emulated(config, Arc::new(choice.robot), mode, command, start, scene_state, options, processors)
@@ -539,8 +591,9 @@ impl EngineHost {
         options: &CreateOptions,
         processors: Vec<ProcessorSpec>,
     ) -> SessionResult<Built> {
-        use crate::sil::processor_nodes::{Selection, NODE_ABI};
+        use crate::sil::register_library::{Selection};
         let names = board_slots(&robot);
+        let floors = robot.floor_names();
         let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];
         let mut capabilities = emulated_for(&names);
         if options.board_access {
@@ -551,26 +604,23 @@ impl EngineHost {
             let operations = &mut capabilities.slots.get_mut(&SlotId(mcu_slot.into())).unwrap().operations;
             operations.extend([SlotOperation::Registers, SlotOperation::ReadPhysicalMemory]);
         }
-        let mut node = |name: &str| -> SessionResult<Option<PathBuf>> {
+        let mut library = |name: &str| -> SessionResult<Option<PathBuf>> {
             let id = SlotId(name.into());
-            let SlotImage::ProcessorLibrary { path, abi_version } = &config.slots[&id] else {
+            let SlotImage::RegisterLibrary { path } = &config.slots[&id] else {
                 return Ok(None);
             };
-            if *abi_version != NODE_ABI {
-                return unsupported("create", format!("{name} processor ABI v{abi_version}"));
-            }
-            existing(path, &format!("{name} processor library"))?;
+            existing(path, &format!("{name} register library"))?;
             capabilities.slots.get_mut(&id).unwrap().execution = Execution::Native;
             Ok(Some(path.clone()))
         };
-        let ap = node(ap_slot)?;
+        let ap = library(ap_slot)?;
         let custom_serial = ap.is_some() && matches!(config.slots[&SlotId(mcu_slot.into())], SlotImage::Custom { .. });
-        let nodes = Selection { ap, mcu: node(mcu_slot)?, custom_serial };
+        let registers = Selection { ap, mcu: library(mcu_slot)?, custom_serial };
         let artifacts = |name: &str| match &config.slots[&SlotId(name.into())] {
             SlotImage::Vendor { artifacts } | SlotImage::Custom { artifacts } => artifacts,
             _ => unreachable!("a processor slot has no boot image"),
         };
-        let firmware = if nodes.mcu.is_some() {
+        let firmware = if registers.mcu.is_some() {
             PathBuf::new()
         } else {
             let ImageArtifacts::Raw(firmware) = artifacts(mcu_slot) else {
@@ -580,8 +630,8 @@ impl EngineHost {
             firmware.clone()
         };
         // Never locate a worker, Linux directory or shared emulator for a
-        // local AP. Empty legacy config fields are completely unused there.
-        let (boot, kernel, unicorn, shim, worker) = if nodes.ap.is_some() {
+        // local AP. Empty observer config fields are completely unused there.
+        let (boot, kernel, unicorn, shim, worker) = if registers.ap.is_some() {
             capabilities.input_landing = LandingSupport::NextBoundary { preloaded: vec![] };
             if options.ap_speed != ApSpeed::default() {
                 return unsupported("create", "AP speed budgets apply only to emulation");
@@ -620,7 +670,7 @@ impl EngineHost {
         }
         let plan = emulated::EmulatedPlan {
             robot,
-            nodes,
+            registers,
             boot,
             kernel,
             firmware,
@@ -638,7 +688,7 @@ impl EngineHost {
             battery_soc: options.battery_soc,
             board_access: options.board_access,
         };
-        Ok(Built { mode, processors, plan: Box::new(plan), capabilities, start })
+        Ok(Built { mode, processors, floors, plan: Box::new(plan), capabilities, start })
     }
 
     /// `create` with adapter-only options.
@@ -686,8 +736,9 @@ impl EngineHost {
             plan: built.plan,
             initial,
             start: built.start,
-            legacy: options.legacy_text,
+            observer: options.observer_text,
             processors: built.processors,
+            floors: built.floors,
         }));
         registry.sessions.insert(serial, handle.clone());
         if role == SessionRole::Application {
@@ -700,8 +751,8 @@ impl EngineHost {
 fn kind_of(image: &SlotImage) -> ImageKind {
     match image {
         SlotImage::Vendor { .. } | SlotImage::Custom { .. } => ImageKind::Image,
-        SlotImage::ProcessorLibrary { .. } => ImageKind::ProcessorLibrary,
-        SlotImage::NativeLibrary { .. } => ImageKind::FirmwareLibrary,
+        SlotImage::RegisterLibrary { .. } => ImageKind::RegisterLibrary,
+        SlotImage::FirmwareLibrary { .. } => ImageKind::FirmwareLibrary,
     }
 }
 

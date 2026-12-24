@@ -62,17 +62,24 @@ fn slots_come_from_the_catalog() {
         )
         .replace("<sim:board>s50_mainboard</sim:board>", "")
     }));
+    // One library for the whole robot, where the reader wants it.
+    assert!(other.offers_whole_robot() && !other.is_whole());
+    let mut other = other;
+    other.change(Change::WholeRobot(true), none).unwrap();
+    assert_eq!(shown(&other)[0].2, [File::RobotLibrary]);
+    assert!(shown(&other)[1].2.is_empty());
+    other.change(Change::WholeRobot(false), none).unwrap();
     assert_eq!(
         shown(&other),
         [
             (
                 "Processor wheels".to_owned(),
-                "Native library".to_owned(),
+                "Firmware library".to_owned(),
                 vec![File::McuLibrary]
             ),
             (
                 "Processor brain · XY1".to_owned(),
-                "Native library".to_owned(),
+                "Firmware library".to_owned(),
                 vec![File::NavigationLibrary]
             ),
         ]
@@ -98,10 +105,11 @@ fn each_form_takes_its_files_and_coupled_processors_follow() {
     let mut tight = of(&description("tight", |sdf| {
         sdf.replace("tightly_coupled=\"false\"", "tightly_coupled=\"true\"")
     }));
+    tight.change(Change::WholeRobot(true), none).unwrap();
     choose(&mut tight, 1, 1);
     assert_eq!(shown(&tight)[0].2, [File::McuImage]);
     choose(&mut tight, 0, 0);
-    assert_eq!(shown(&tight)[1].2, [File::NavigationLibrary]);
+    assert_eq!(shown(&tight)[0].2, [File::RobotLibrary]);
     // The bench is the emulated MCU alone.
     let bench = tight.rows()[1].options.len() - 1;
     choose(&mut tight, 1, bench);
@@ -122,6 +130,9 @@ fn an_empty_needed_file_is_named_and_starts_nothing() {
     };
     let says = |setup: &Setup, empty: &[File]| without(setup, empty).unwrap_err();
     let mut s50 = built_in();
+    s50.change(Change::WholeRobot(true), none).unwrap();
+    assert_eq!(says(&s50, &File::ALL), "Choose the robot library.");
+    s50.change(Change::WholeRobot(false), none).unwrap();
     assert_eq!(says(&s50, &File::ALL), "Choose an MCU library.");
     choose(&mut s50, 0, 1);
     choose(&mut s50, 1, 1);
@@ -158,6 +169,7 @@ fn a_saved_preset_loads_as_it_was() {
         let mut setup = of(&robot);
         choose(&mut setup, 0, mcu);
         choose(&mut setup, 1, linux);
+        setup.change(Change::WholeRobot(false), none).unwrap();
         setup.change(Change::LibraryBoard(board), none).unwrap();
         let mut cfg = Settings {
             scene: library.clone(),
@@ -179,6 +191,19 @@ fn a_saved_preset_loads_as_it_was() {
         assert_eq!(shown(&again), shown(&setup));
         assert_eq!(again.library_board(), board);
     }
+    // One library for the whole robot.
+    let mut setup = of(&robot);
+    setup.change(Change::WholeRobot(true), none).unwrap();
+    let mut cfg = Settings {
+        scene: library.clone(),
+        ..Settings::default()
+    };
+    choose(&mut setup, 0, 0);
+    choose(&mut setup, 1, 0);
+    setup.apply(&mut cfg, existing).unwrap();
+    cfg.check().unwrap();
+    assert_eq!((&cfg.whole, &cfg.mcu), (&library, &PathBuf::new()));
+    assert!(Setup::new(&cfg).unwrap().is_whole());
     // A preset of an earlier version: the images of a board.
     let json = serde_json::json!({"scene": library, "flash": library, "boot": folder,
         "kernel": "", "linux_image": ""});
@@ -237,16 +262,21 @@ fn a_description_of_the_users_own_is_listed_or_refused() {
 fn libraries_are_suggested_for_a_change_that_wants_others() {
     let folder = std::env::temp_dir().join(format!("setup-{}-examples", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let [fw, any, ap] = [
-        "sweepersim_fw_s50",
-        "native_firmware_example",
-        "sweepersim_node_s50_ap",
-    ]
-    .map(|name| beside(&folder, name));
-    std::fs::write(&fw, b"").unwrap();
-    std::fs::write(&any, b"").unwrap();
+    let [any, pair] = ["minimal_universal", "sweep_firmware"].map(|name| beside(&folder, name));
+    for file in [&any, &pair] {
+        std::fs::write(file, b"").unwrap();
+    }
+    let offers = |slots: &[(&str, &PathBuf)]| {
+        slots
+            .iter()
+            .map(|(slot, file)| (slot.to_string(), (*file).clone()))
+            .collect()
+    };
     let mut setup = built_in();
-    setup.examples = (folder.clone(), Some(setup.robot.profile));
+    setup.examples = folder.clone();
+    // A robot that one library is made for: it goes to both processors.
+    setup.robot.offered = offers(&[("ap", &pair), ("mcu", &pair)]);
+    assert!(!setup.is_whole());
     let holds = |mcu: &Path, nav: &Path| {
         let (mcu, nav) = (mcu.to_owned(), nav.to_owned());
         move |file| match file {
@@ -257,34 +287,21 @@ fn libraries_are_suggested_for_a_change_that_wants_others() {
     };
     let empty = Path::new("");
     let own = Path::new("own");
-    // On the board the SIL examples do not fit; without the board's Linux
-    // example that field is emptied.
-    let suggested = setup.change(Change::LibraryBoard(true), holds(&any, &fw));
-    assert_eq!(
-        suggested.unwrap(),
-        [
-            (File::McuLibrary, fw.clone()),
-            (File::NavigationLibrary, PathBuf::new())
-        ]
-    );
-    std::fs::write(&ap, b"").unwrap();
-    let suggested = setup.change(Change::LibraryBoard(false), holds(own, empty));
-    assert_eq!(suggested.unwrap(), [(File::NavigationLibrary, fw.clone())]);
-    let suggested = setup.change(Change::LibraryBoard(true), holds(own, &fw));
-    assert_eq!(suggested.unwrap(), [(File::NavigationLibrary, ap.clone())]);
+    // On the board there is no example: a register library is the reader's.
+    let suggested = setup.change(Change::LibraryBoard(true), holds(&pair, own));
+    assert_eq!(suggested.unwrap(), [(File::McuLibrary, PathBuf::new())]);
+    // Without the board, what is offered; the reader's own library stays.
+    let suggested = setup.change(Change::LibraryBoard(false), holds(empty, own));
+    assert_eq!(suggested.unwrap(), [(File::McuLibrary, pair.clone())]);
     // Nothing changed, so a field the reader emptied stays empty.
-    let suggested = setup.change(Change::LibraryBoard(true), none);
+    let suggested = setup.change(Change::LibraryBoard(false), none);
     assert_eq!(suggested.unwrap(), []);
-    // Another profile: the example that names none.
+    // A robot that no library is made for takes the whole-robot example.
     setup.change(Change::LibraryBoard(false), none).unwrap();
-    setup.examples.1 = Some(setup.robot.profile + 1);
-    let other = description("profile", |sdf| sdf);
-    let suggested = setup.change(Change::RobotFile(&other), holds(&fw, empty));
-    assert_eq!(
-        suggested.unwrap(),
-        [
-            (File::McuLibrary, any.clone()),
-            (File::NavigationLibrary, any.clone())
-        ]
-    );
+    setup.robot.offered = offers(&[("all", &any)]);
+    assert!(setup.is_whole() && !setup.offers_library_board());
+    let suggested = setup.change(Change::WholeRobot(false), none);
+    assert_eq!(suggested.unwrap(), []);
+    let suggested = setup.change(Change::WholeRobot(true), none);
+    assert_eq!(suggested.unwrap(), [(File::RobotLibrary, any.clone())]);
 }

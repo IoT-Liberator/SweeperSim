@@ -12,9 +12,9 @@
 
 - Drives a robot through a simulated house: physics, bumper, cliff sensors, wheel encoders, IMU and lidar come from the robot's model.
 - Runs open example firmware natively, with no emulator and no vendor image.
-- Includes [a complete demo firmware](examples/sweep/) that maps, cleans room by room, returns to its dock and charges, with its own test client.
-- Boots [a stock Linux kernel](examples/linux-allwinner-r16/) on the emulated Allwinner R16.
-- Gives firmware developers and agents a test bench over [MCP](docs/mcp.md) and [a software-in-the-loop interface](docs/firmware-interface.md).
+- Includes [a complete demo firmware](examples/sweep-s50/) that maps, cleans room by room, returns to its dock and charges, with its own test client.
+- Boots [a stock Linux kernel](examples/linux-s50/) on the emulated Allwinner R16.
+- Gives firmware developers and agents a test bench over [MCP](docs/mcp.md) and [one firmware interface](docs/firmware-interface.md).
 - Runs your own STM32F103 firmware on an emulated Cortex-M3, and with a prepared Linux directory the Allwinner R16 beside it.
 - Shows the MCU's UART, SPI and GPIO traffic, lets you press the robot's buttons, pause and step.
 - Records runs as [telemetry](docs/telemetry.md) you can open in a browser or export.
@@ -25,7 +25,7 @@
 - It does not include the tool that prepares a vendor Linux system for emulation. Without your own prepared directory, or a flash image given to the command line or MCP (`--flash`), the Allwinner R16 is not emulated.
 - It does not connect to, flash or control a real robot.
 - It is not a calibrated model. Many physical values in `robots/` are estimates and are marked as such in the files.
-- It is not a sandbox for untrusted firmware or plugins. See [SECURITY.md](SECURITY.md).
+- It is not a sandbox for untrusted firmware. See [SECURITY.md](SECURITY.md).
 
 ## Quick start
 
@@ -34,7 +34,7 @@ git clone https://github.com/IoT-Liberator/SweeperSim.git
 cd SweeperSim
 ```
 
-The demo uses the default house in [`scenes/default`](scenes/default/) and the example controllers in [`firmware/`](firmware/). It needs no image from any robot. The first build downloads Rust crates and the Unicorn source archive and takes several minutes.
+The demo uses the default house in [`scenes/default`](scenes/default/) and runs the cleaning demo of [`examples/sweep-s50`](examples/sweep-s50/). It needs no image from any robot. The first build downloads Rust crates and the Unicorn source archive and takes several minutes.
 
 ### macOS (Apple silicon, macOS 26 or later)
 
@@ -52,14 +52,14 @@ To run the same demo without the window:
 ```sh
 source ./env.sh
 cargo build --release --locked -p sweepersim-engine --lib --bin sweepersim
-cargo build --release --locked --manifest-path firmware/Cargo.toml -p sweepersim-fw-s50 --lib
-fw=target/release/libsweepersim_fw_s50.dylib
+cargo build --release --locked --manifest-path examples/sweep-s50/Cargo.toml -p sweep-firmware --target-dir target
+fw=target/release/libsweep_firmware.dylib
 target/release/sweepersim run --scene scenes/default/house.json \
-  --mcu-library "$fw" --navigation-library "$fw" \
+  --processor ap=library:$fw --processor mcu=library:$fw \
   --for 20s --press-start-at 200ms --pace max --output demo.ndjson
 ```
 
-The last line of `demo.ndjson` is the run's summary. The same run works on Linux with `libsweepersim_fw_s50.so` and on Windows with `target\release\sweepersim.exe` and `sweepersim_fw_s50.dll`.
+The last line of `demo.ndjson` is the run's summary. The same run works on Linux with `libsweep_firmware.so` and on Windows with `target\release\sweepersim.exe` and `sweep_firmware.dll`.
 
 ### Windows x64
 
@@ -77,11 +77,9 @@ To write a controller, start from one of these:
 
 | Start from | For |
 | --- | --- |
-| [`examples/sweep`](examples/sweep/) | A complete cleaning robot on interface version 2, with tests |
-| [`examples/v2-firmware`](examples/v2-firmware/src/lib.rs) | The smallest version 2 library for both processors |
-| [`examples/native-firmware`](examples/native-firmware/) | Version 1: wall following with the lidar |
-| [`examples/dock-firmware`](examples/dock-firmware/src/lib.rs) | Finding the station and charging |
-| [`firmware/`](firmware/README.md) | S50 controllers for the processor slots and for a real Linux |
+| [`examples/minimal-universal`](examples/minimal-universal/) | The smallest firmware, in Rust and in C, for any robot: start here ([how](examples/README.md)) |
+| [`examples/sweep-s50`](examples/sweep-s50/) | A complete cleaning robot on the S50's two processors, with tests |
+| [`examples/linux-s50`](examples/linux-s50/) | Your own Linux program on the emulated application processor |
 | `firmware_template` in [MCP](docs/mcp.md) | A new crate of your own, written for you |
 
 ## Supported robots
@@ -103,7 +101,7 @@ The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with liba
 | To | Read |
 | --- | --- |
 | Use the apps | [User guide](docs/user-guide.md) |
-| Write firmware | [Firmware interface](docs/firmware-interface.md), [examples](examples/sweep/), [firmware builds](firmware/README.md) |
+| Write firmware | [Firmware interface](docs/firmware-interface.md), [examples](examples/README.md) |
 | Test with an MCP client | [MCP server](docs/mcp.md) |
 | Boot your own Linux | [Linux boot](docs/linux-boot.md) |
 | Describe a house or a robot | [Scene format](docs/scene-format.md), [physics models](docs/physics-models.md), [robots](robots/README.md) |

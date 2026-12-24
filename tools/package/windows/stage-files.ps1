@@ -12,10 +12,10 @@ foreach($item in Get-ChildItem -LiteralPath $sdk){
     Copy-Item -LiteralPath $item.FullName -Destination $dir -Recurse -Force
 }
 Copy-Item -LiteralPath "$from\sweepersim-winui.exe" -Destination "$Destination\SweeperSim.exe" -Force
-Copy-Item -LiteralPath "$root\target\release\sweepersim_fw_s50.dll","$root\target\release\sweepersim_engine.dll","$root\target\release\native_firmware_example.dll","$root\target\release\sweepersim-unicorn-worker.exe" -Destination $Destination -Force
+Copy-Item -LiteralPath "$root\target\release\sweepersim_engine.dll","$root\target\release\minimal_universal.dll","$root\target\release\sweep_firmware.dll","$root\target\release\sweepersim-unicorn-worker.exe" -Destination $Destination -Force
 Copy-Item -LiteralPath "$root\.work\unicorn\win-x64\unicorn.dll","$root\.work\unicorn\win-x64\timer.dll" -Destination "$Destination\worker" -Force
 if($IncludeAssets){
-    $null=New-Item -ItemType Directory -Force -Path "$Destination\robots","$Destination\examples\native-firmware\scenes","$Destination\Viewer"
+    $null=New-Item -ItemType Directory -Force -Path "$Destination\robots","$Destination\scenes","$Destination\Viewer"
     # Each robot's directory as in the checkout: descriptions and meshes.
     foreach($robot in Get-Content -LiteralPath "$root\robots\registry.tsv" | Where-Object { $_ -and $_ -notmatch '^#' } | ForEach-Object { ($_ -split "`t")[1] }){
         Copy-Item -LiteralPath "$root\robots\$robot" -Destination "$Destination\robots" -Recurse -Force
@@ -25,6 +25,6 @@ if($IncludeAssets){
     foreach($asset in 'house.json','house.mesh','house.view','surfaces.xml','furniture.xml'){
         Copy-Item -LiteralPath "$root\scenes\default\$asset" -Destination $defaultScene -Force
     }
-    Copy-Item -LiteralPath "$root\examples\native-firmware\scenes\room.json" -Destination "$Destination\examples\native-firmware\scenes" -Force
+    Copy-Item -LiteralPath "$root\scenes\room.json" -Destination "$Destination\scenes" -Force
     Copy-Item -LiteralPath "$root\tools\telemetry\telemetry-view.html","$root\tools\telemetry\telemetry-view.js" -Destination "$Destination\Viewer" -Force
 }

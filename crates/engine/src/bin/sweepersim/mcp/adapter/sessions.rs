@@ -37,8 +37,8 @@ impl Adapter {
         };
         let filled = kinds.iter().map(|(slot, kind)| {
             let kind = match *kind {
-                "sil_library" => ImageKind::FirmwareLibrary,
-                "node_library" => ImageKind::ProcessorLibrary,
+                "firmware_library" => ImageKind::FirmwareLibrary,
+                "register_library" => ImageKind::RegisterLibrary,
                 _ => ImageKind::Image,
             };
             (*slot, kind)
@@ -50,12 +50,12 @@ impl Adapter {
         if kinds.iter().any(misplaced) {
             return Err(invalid("linux_boot fills the navigation processor's slot and mcu_image the motion processor's."));
         }
-        let board = kinds.iter().all(|(_, kind)| *kind != "sil_library");
+        let board = kinds.iter().all(|(_, kind)| *kind != "firmware_library");
         if !board && recipe.serial {
-            return Err(invalid("sync belongs to board sessions; software-in-the-loop sessions run step by step."));
+            return Err(invalid("sync belongs to board sessions; sessions of firmware libraries run step by step."));
         }
         if board && (recipe.link.is_some() || recipe.record.is_some()) {
-            return Err(Fail::new("unsupported", "The link and recordings belong to software-in-the-loop sessions.")
+            return Err(Fail::new("unsupported", "The link and recordings belong to sessions of firmware libraries.")
                 .hint("A board session's processors talk over the emulated UART."));
         }
         if recipe.link.is_some() && direct {
@@ -67,7 +67,7 @@ impl Adapter {
                 .hint("The owner starts it with --unicorn-library FILE --shim-dir DIR (and sweepersim-unicorn-worker beside sweepersim)."));
         }
         if !board && recipe.duration_ms.is_some() {
-            return Err(invalid("duration_ms belongs to board sessions; software-in-the-loop sessions run step by step."));
+            return Err(invalid("duration_ms belongs to board sessions; sessions of firmware libraries run step by step."));
         }
         let duration_ns = board.then(|| recipe.duration_ms.unwrap_or(60_000) * 1_000_000);
         let storage = dir.0.join("storage");
@@ -76,11 +76,8 @@ impl Adapter {
             std::fs::write(storage.join(stored_file(slot)), bytes.as_slice())
                 .map_err(|_| Fail::new("backend_failure", "Cannot write the persistent storage."))?;
         }
-        if board && recipe.strict {
-            return Err(Fail::new("unsupported", "strict belongs to software-in-the-loop sessions; a board already is."));
-        }
         let storage = (!board).then_some(storage);
-        let init = json!({"robot":model.source,"link":recipe.link,"record":recipe.record,"strict":recipe.strict,"storage":storage,"scene":scene_file,"slots":slots,"start":recipe.start,"seed":recipe.seed,
+        let init = json!({"robot":model.source,"link":recipe.link,"record":recipe.record,"storage":storage,"scene":scene_file,"slots":slots,"start":recipe.start,"seed":recipe.seed,
             "serial":recipe.serial,"duration_ns":duration_ns,"battery_soc":recipe.battery_soc,
             "host":{"unicorn":self.options.unicorn,"shim":self.options.shim,"worker":self.options.worker}});
         let scrub = self.scrub(&dir.0, &copies);
@@ -297,9 +294,9 @@ impl Adapter {
             slots.insert(slot.clone(), id.to_owned());
         }
         if args.get("sync").is_some()
-            && slots.values().all(|id| self.artifacts.get(id).is_some_and(|a| a.kind == "sil_library"))
+            && slots.values().all(|id| self.artifacts.get(id).is_some_and(|a| a.kind == "firmware_library"))
         {
-            return Err(invalid("sync belongs to board sessions; software-in-the-loop sessions run step by step."));
+            return Err(invalid("sync belongs to board sessions; sessions of firmware libraries run step by step."));
         }
         if let Some(faults) = args["link"]["faults"].as_array() {
             if faults.iter().any(|f| f.get("delay_ms").is_some() && f["kind"] != "delay" && f["kind"] != "reorder") {
@@ -310,7 +307,6 @@ impl Adapter {
             model,
             link: args.get("link").cloned(),
             record,
-            strict: args["strict"] == true,
             storage: Stored::new(),
             scene,
             slots,
@@ -362,7 +358,7 @@ impl Adapter {
         let live = self.current.as_ref().expect("just opened");
         let mut reply = envelope(live);
         reply["artifacts"] = live.record.artifacts.clone();
-        reply["mode"] = json!(if live.board { "board" } else { "sil" });
+        reply["mode"] = json!(if live.board { "board" } else { "firmware" });
         reply["start_pose"] = json!(live.record.start);
         Ok(reply)
     }

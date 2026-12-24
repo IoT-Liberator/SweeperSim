@@ -33,7 +33,7 @@ use std::{ffi::CString, path::Path};
 pub use timeline::{channel_name, CHANNEL_COUNT};
 pub const HZ: f64 = 72_000_000.;
 pub type Result<T> = std::result::Result<T, String>;
-use paths::beside;
+use paths::{beside, EXAMPLES};
 pub(crate) use session::{bounded, collect};
 use strings as s;
 pub(crate) fn err(e: impl ToString) -> String {

@@ -5,6 +5,7 @@
 
 use std::ffi::{c_char, c_void, CString};
 use sweepersim_firmware::c;
+use sweepersim_firmware::recording::Writer;
 
 /// What one processor of the robot has. Every port takes `ROOM` bytes a step.
 #[derive(Clone, Copy)]
@@ -22,6 +23,8 @@ pub const OFFSET: f64 = 1.0;
 
 pub struct Running<'a> {
     table: &'a c::Firmware,
+    /// What start was given.
+    pub robot: &'a c::Robot,
     state: *mut c_void,
     /// What the next step is given.
     pub values: Vec<f64>,
@@ -113,6 +116,7 @@ impl<'a> Running<'a> {
             return Err(said);
         }
         Ok(Self {
+            robot,
             table,
             state,
             values: vec![0.0; has.inputs.len()],
@@ -126,6 +130,19 @@ impl<'a> Running<'a> {
     }
 
     pub fn step(&mut self, time_ns: u64) -> Result<(), String> {
+        self.call(time_ns, None)
+    }
+
+    /// A step that goes into a recording.
+    pub fn record(&mut self, writer: &mut Writer<&mut Vec<u8>>, step: u64) {
+        self.call(step * 1_000_000, Some((writer, step))).unwrap();
+    }
+
+    fn call(
+        &mut self,
+        time_ns: u64,
+        mut record: Option<(&mut Writer<&mut Vec<u8>>, u64)>,
+    ) -> Result<(), String> {
         let received: Vec<_> = self
             .received
             .iter()
@@ -163,7 +180,16 @@ impl<'a> Running<'a> {
         };
         let mut error = [0; c::ERROR_BYTES];
         // SAFETY: the state is from start, and the arrays have the robot's lengths.
-        let code = unsafe { self.table.step.unwrap()(self.state, &input, &mut output, &mut error) };
+        let code = unsafe {
+            if let Some((writer, step)) = &mut record {
+                writer.input(*step, 0, &input, send.as_ptr()).unwrap();
+            }
+            let code = self.table.step.unwrap()(self.state, &input, &mut output, &mut error);
+            if let Some((writer, _)) = &mut record {
+                writer.output(0, &output, code, &error).unwrap();
+            }
+            code
+        };
         for ((sent, buffer), port) in self.sent.iter_mut().zip(&buffers).zip(&send) {
             *sent = buffer[..port.count as usize].to_vec();
         }

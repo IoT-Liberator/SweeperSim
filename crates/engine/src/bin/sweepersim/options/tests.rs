@@ -64,18 +64,18 @@ fn toml_and_json_files_flatten_to_the_same_settings() {
             file = "scenes/room.json"
             start = [0.8, 1.2, 0.0]
             [processors.mcu]
-            native = "lib # not a comment.dylib"
+            library = "lib # not a comment.dylib"
             [run]
             for = "600s"
             trace = true
         "#;
     let json_text = r#"{"robot": "roborock_s50", "seed": 7,
             "scene": {"file": "scenes/room.json", "start": [0.8, 1.2, 0.0]},
-            "processors": {"mcu": {"native": "lib # not a comment.dylib"}},
+            "processors": {"mcu": {"library": "lib # not a comment.dylib"}},
             "run": {"for": "600s", "trace": true}}"#;
     let a = toml(toml_text).unwrap();
     assert_eq!(a, json(json_text).unwrap());
-    assert_eq!(a[4], ("processors.mcu.native".into(), Value::Text("lib # not a comment.dylib".into())));
+    assert_eq!(a[4], ("processors.mcu.library".into(), Value::Text("lib # not a comment.dylib".into())));
     let mut spec = RunSpec::default();
     for (key, value) in a {
         set(&mut spec, &key, value, Path::new("/cfg")).unwrap();
@@ -102,4 +102,15 @@ fn flags_override_the_file_and_reject_unknown_names() {
     assert_eq!(spec.start, Some([1.0, 2.0, 0.5]));
     assert!(parse(&["--warp".to_string(), "9".to_string()]).is_err());
     assert!(parse(&["--for".to_string()]).is_err());
+}
+
+#[test]
+fn a_misspelt_option_names_the_nearest_one() {
+    let said = |args: &[&str]| parse(&args.iter().map(ToString::to_string).collect::<Vec<_>>()).unwrap_err();
+    let processor = "unknown option --proccessor; did you mean --processor?";
+    assert_eq!(said(&["--proccessor", "all=library:x"]), processor);
+    assert_eq!(said(&["--trce"]), "unknown option --trce; did you mean --trace?");
+    assert_eq!(said(&["--trce", "--for", "1s"]), "unknown option --trce; did you mean --trace?");
+    assert_eq!(said(&["--zzzzzzzz=1"]), "unknown option --zzzzzzzz");
+    assert_eq!(said(&["--for"]), "--for needs a value");
 }

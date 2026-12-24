@@ -22,7 +22,7 @@ fn the_header_matches_the_rust_types() {
             writeln!(source, "SAME(sizeof((({name} *)0)->{field}), {size});").unwrap();
         }
     }
-    let constants: [(&str, u64); 10] = [
+    let constants: [(&str, u64); 9] = [
         ("SWEEPERSIM_FIRMWARE_VERSION", c::VERSION.into()),
         ("SWEEPERSIM_ERROR_BYTES", c::ERROR_BYTES as u64),
         ("SWEEPERSIM_NOT_FOUND", u32::MAX.into()),
@@ -32,10 +32,6 @@ fn the_header_matches_the_rust_types() {
         ("SWEEPERSIM_PROFILE_S50", registers::PROFILE_S50.into()),
         ("SWEEPERSIM_ROLE_MCU", registers::ROLE_MCU.into()),
         ("SWEEPERSIM_ROLE_AP", registers::ROLE_AP.into()),
-        (
-            "SWEEPERSIM_ROLE_DIRECT_AP",
-            registers::ROLE_DIRECT_AP.into(),
-        ),
     ];
     for (name, value) in constants {
         writeln!(source, "SAME({name}, {value}u);").unwrap();

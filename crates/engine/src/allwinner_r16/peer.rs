@@ -40,7 +40,7 @@ pub struct Frame {
     pub key_count: u32,
     pub last_key: Option<&'static str>,
     /// The board view, when the run publishes it and it is due.
-    pub sense: Option<Vec<(&'static str, &'static str, f64)>>,
+    pub sense: Option<Vec<crate::sil::names::Published>>,
     pub inspected: Option<Result<String, String>>,
     /// Host time the worker spent on the request. Diagnostic only: nothing
     /// the guest can observe may depend on it.
@@ -155,12 +155,12 @@ impl Peer {
     /// Boot and attach the scene without advancing the MCU clock. The AP
     /// explicitly supplies the initial 180,000,000-tick boot interval.
     pub fn open_processor(
-        firmware: &Path, nodes: &crate::sil::processor_nodes::Selection, robot: std::sync::Arc<crate::robot::Robot>,
+        firmware: &Path, registers: &crate::sil::register_library::Selection, robot: std::sync::Arc<crate::robot::Robot>,
         scene: &str, trace_duty: bool,
         recorder: Option<crate::observe::telemetry::Recorder>,
     ) -> Result<Self, String> {
-        let processor = nodes.mcu.clone();
-        let custom_serial = nodes.custom_serial;
+        let processor = registers.mcu.clone();
+        let custom_serial = registers.custom_serial;
         let opts = Options {
             external: true,
             image: firmware.to_owned(),
@@ -376,11 +376,11 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
     let (line, ground) = crate::scene::geometry_files::GroundSpec::split(line)?;
     let scene = Scene::parse(line).ok_or("expected lidar W H CELL X Y YAW GRID [X1 Y1 X2 Y2] [mesh=PATH] [surface=PATH]")?;
     let mut bench = if let Some(path) = processor {
-        use crate::sil::processor_nodes::{Node, MCU, S50};
+        use crate::sil::register_library::{RegisterLibrary, MCU, S50};
         let mut b = Bench::for_robot(robot)?;
         b.world.trace_duty = opts.trace_duty;
         // Trusted native code selected by this slot, no image or CPU.
-        b.chip.library = Some(unsafe { Node::load(path, S50, MCU)? });
+        b.chip.library = Some(unsafe { RegisterLibrary::load(path, S50, MCU)? });
         b.start_mcu(opts, &[])?;
         b
     } else {
