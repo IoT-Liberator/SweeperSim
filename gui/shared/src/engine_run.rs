@@ -33,6 +33,9 @@ pub(crate) enum Command {
     Type(Vec<u8>),
     /// The text has ended: end the run and say how it went.
     Finish,
+    /// Take nothing more until the sender of this is gone.
+    #[cfg(test)]
+    Hold(Receiver<()>),
 }
 
 /// What a run tells the app.
@@ -140,6 +143,11 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
                     let _ = told.send(Update::Accepted(code));
                 }),
                 Command::Type(bytes) => run.type_console(bytes),
+                #[cfg(test)]
+                Command::Hold(released) => {
+                    let _ = released.recv();
+                    Ok(())
+                }
                 Command::Finish => {
                     let why = run.stop().map_or_else(Some, |state| state.error);
                     let _ = told.send(Update::Ended(why));

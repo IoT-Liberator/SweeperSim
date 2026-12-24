@@ -910,17 +910,25 @@ mod run_tests {
     fn a_command_does_not_wait_for_the_run_and_a_dropped_run_neither() {
         let mut s = bench();
         wait(&mut s, Session::has_registers);
-        let asked = Instant::now();
-        for _ in 0..4 {
-            s.advance(choices::STEPS[5]);
-        }
-        s.drive(100., 0., false);
-        s.toggle();
-        s.set_speed(0);
-        assert!(asked.elapsed() < Duration::from_millis(20));
-        let dropped = Instant::now();
-        drop(s);
-        assert!(dropped.elapsed() < Duration::from_millis(20));
+        // The engine takes nothing more until it is released, which happens
+        // only after the calls have returned.
+        let (release, held) = std::sync::mpsc::channel();
+        s.engine.send(Command::Hold(held));
+        let (returned, calls) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            for _ in 0..4 {
+                s.advance(choices::STEPS[5]);
+            }
+            s.drive(100., 0., false);
+            s.toggle();
+            s.set_speed(0);
+            drop(s);
+            let _ = returned.send(());
+        });
+        calls
+            .recv_timeout(Duration::from_secs(60))
+            .expect("a call waited for the engine");
+        drop(release);
     }
 
     fn libraries() -> Settings {
@@ -999,11 +1007,16 @@ mod run_tests {
     fn nothing_of_one_run_reaches_the_next() {
         let mut first = Session::start(libraries()).unwrap();
         wait(&mut first, |s| s.live.sequence > 0);
-        end(&mut first);
+        // The first run goes on, telling its text, while the next one runs.
         let mut next = bench();
         wait(&mut next, Session::has_registers);
-        assert_eq!(next.live.ticks, 0);
+        let begun = Instant::now();
+        wait(&mut next, |_| begun.elapsed() > Duration::from_secs(1));
+        assert!(next.running() && next.paused, "{}", next.error);
+        assert_eq!((next.live.ticks, next.scans, next.printed), (0, 0, 0));
+        assert!(next.core.is_empty(), "{:?}", next.core);
         end(&mut next);
+        end(&mut first);
     }
 
     #[test]
