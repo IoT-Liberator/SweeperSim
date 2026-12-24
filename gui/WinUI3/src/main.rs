@@ -62,6 +62,8 @@ pub(crate) struct Screen {
     pub(crate) scene_view: sweepersim_gui_shared::scene_view::SceneView,
     pub(crate) scene_canvas: scene_canvas::SceneCanvas,
     pub(crate) refresh: Instant,
+    /// Running and paused, as the panels last showed them.
+    pub(crate) shown_run: (bool, bool),
     pub(crate) frames: usize,
     pub(crate) stage: stage::Stage,
     pub(crate) drag: Option<Point>,
@@ -245,18 +247,26 @@ impl Screen {
         if !self.sim.running() {
             self.start_pending()?;
         }
-        if self.refresh.elapsed().as_millis() > 145 {
-            self.refresh = Instant::now();
-            self.update_panels()?;
-            self.refresh_panels()?;
-        }
-        if self.refresh.elapsed().as_millis() < 35 {
-            self.show_title();
+        let run = (self.sim.running(), self.sim.paused);
+        if run != self.shown_run || self.refresh.elapsed().as_millis() > 145 {
+            self.show_changes()?;
         }
         if let Some(step) = self.test {
             return self.test_step(step);
         }
         Ok(false)
+    }
+    /// The panels, the other windows and the title, as they are now.
+    pub(crate) fn show_changes(&mut self) -> Result<()> {
+        if self.view == 2 {
+            self.update_preview(0.)?;
+        }
+        self.refresh = Instant::now();
+        self.shown_run = (self.sim.running(), self.sim.paused);
+        self.update_panels()?;
+        self.refresh_panels()?;
+        self.show_title();
+        Ok(())
     }
     /// Starts the session that waits for the stopped one.
     pub(crate) fn start_pending(&mut self) -> Result<()> {

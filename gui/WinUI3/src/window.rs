@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Building the window: the markup, the drawing surfaces and the session it opens with.
 
-use crate::input::{connect_buttons, connect_keys, connect_pointer};
+use crate::input::{connect_buttons, connect_choices, connect_keys, connect_pointer};
 use crate::scene_canvas;
 use crate::SCREEN;
 use crate::{access, fail, get, Screen};
@@ -86,21 +86,19 @@ pub(crate) fn filled(markup: String) -> String {
     markup
 }
 
-fn tick() -> Result<()> {
-    let mut finish = false;
+/// Draws the surfaces in view. A canvas draws while it is asked to, so the
+/// screen is not borrowed then.
+fn redraw() -> Result<()> {
     let mut next = None;
     access(|s| {
-        finish = s.update()?;
-        if !finish {
-            next = Some((
-                s.canvas.clone(),
-                s.signals.clone(),
-                s.detail.clone(),
-                s.view != 2,
-                s.detached_plot(),
-                s.comparing()?.then(|| s.compare.clone()),
-            ));
-        }
+        next = Some((
+            s.canvas.clone(),
+            s.signals.clone(),
+            s.detail.clone(),
+            s.view != 2,
+            s.detached_plot(),
+            s.comparing()?.then(|| s.compare.clone()),
+        ));
         Ok(())
     })?;
     if let Some((c, sig, detail, active, floating, compare)) = next {
@@ -116,7 +114,24 @@ fn tick() -> Result<()> {
             plot.redraw();
         }
     }
-    if finish {
+    Ok(())
+}
+
+/// Shows at once what a click, a key or a choice changed.
+pub(crate) fn refresh_now() -> Result<()> {
+    access(Screen::show_changes)?;
+    redraw()
+}
+
+fn tick() -> Result<()> {
+    let mut finish = false;
+    access(|s| {
+        finish = s.update()?;
+        Ok(())
+    })?;
+    if !finish {
+        redraw()?;
+    } else {
         if let Some(mut s) = SCREEN.with(|slot| slot.take()) {
             s.close_panels();
             s.timer.Stop()?;
@@ -151,6 +166,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
     timer.SetIsRepeating(true)?;
     timer.Tick(&TypedEventHandler::<DispatcherQueueTimer, IInspectable>::new(|_, _| tick()))?;
     connect_buttons(&root)?;
+    connect_choices(&root)?;
     connect_pointer(&canvas);
     win.on_close_request(|| {
         let _ = access(|s| {
@@ -188,6 +204,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         scene_view: Default::default(),
         scene_canvas: Default::default(),
         refresh: Instant::now(),
+        shown_run: (false, false),
         frames: 0,
         stage: Default::default(),
         drag: None,
