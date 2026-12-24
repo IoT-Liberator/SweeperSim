@@ -162,7 +162,7 @@ copy is refused. There are no breakpoints or instruction steps.
 - A workspace directory holding `params`, `fex.bin`, `flat.cpio` (your root file
   system) and `app/start`, with `kernel` naming your ARM `zImage` or `Image`.
   With a device tree as `params` a stock mainline kernel runs;
-  [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md)
+  [`examples/linux-s50`](../examples/linux-s50/README.md)
   builds one.
 - A whole-disk flash image file. It is not copied: **the emulated robot writes
   to it**, so keep a backup.

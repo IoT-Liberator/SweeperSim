@@ -22,13 +22,13 @@ yourself. SweeperSim ships no kernel and no binaries.
 ```sh
 # 1. The kernel, on a Linux host with gcc-arm-linux-gnueabihf, make, flex,
 #    bison, bc, xz and curl.
-examples/linux-allwinner-r16/build-kernel.sh /path/to/work
+examples/linux-s50/build-kernel.sh /path/to/work
 
 # 2. PID 1, on any host.
-init=$(examples/linux-allwinner-r16/build-init.sh)
+init=$(examples/linux-s50/build-init.sh)
 
 # 3. The boot directory.
-examples/linux-allwinner-r16/package.sh "$init" /path/to/work/board.dtb boot
+examples/linux-s50/package.sh "$init" /path/to/work/board.dtb boot
 ```
 
 `build-init.sh` uses the installed target

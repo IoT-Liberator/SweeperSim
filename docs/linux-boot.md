@@ -2,7 +2,7 @@
 
 What a `linux_boot` artifact must contain and what the kernel may rely on.
 A working system with its build scripts is in
-[`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md): Linux 6.18.70 from
+[`examples/linux-s50`](../examples/linux-s50/README.md): Linux 6.18.70 from
 kernel.org, unpatched, with our device tree and a static Rust program as
 PID 1.
 
@@ -151,6 +151,6 @@ Without a device tree the runner keeps the model the vendor kernel needs:
 
 ## Trying it
 
-Follow [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/README.md#running-it).
+Follow [`examples/linux-s50`](../examples/linux-s50/README.md#running-it).
 Console output arrives only once UART0 transmits. If nothing appears, add
 `earlycon=uart8250,mmio32,0x01c28000 keep_bootcon` to the tree's `bootargs`.

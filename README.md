@@ -13,7 +13,7 @@
 - Drives a robot through a simulated house: physics, bumper, cliff sensors, wheel encoders, IMU and lidar come from the robot's model.
 - Runs open example firmware natively, with no emulator and no vendor image.
 - Includes [a complete demo firmware](examples/sweep-s50/) that maps, cleans room by room, returns to its dock and charges, with its own test client.
-- Boots [a stock Linux kernel](examples/linux-allwinner-r16/) on the emulated Allwinner R16.
+- Boots [a stock Linux kernel](examples/linux-s50/) on the emulated Allwinner R16.
 - Gives firmware developers and agents a test bench over [MCP](docs/mcp.md) and [one firmware interface](docs/firmware-interface.md).
 - Runs your own STM32F103 firmware on an emulated Cortex-M3, and with a prepared Linux directory the Allwinner R16 beside it.
 - Shows the MCU's UART, SPI and GPIO traffic, lets you press the robot's buttons, pause and step.
@@ -79,7 +79,7 @@ To write a controller, start from one of these:
 | --- | --- |
 | [`examples/minimal-universal`](examples/minimal-universal/) | The smallest firmware, in Rust and in C, for any robot: start here ([how](examples/README.md)) |
 | [`examples/sweep-s50`](examples/sweep-s50/) | A complete cleaning robot on the S50's two processors, with tests |
-| [`examples/linux-allwinner-r16`](examples/linux-allwinner-r16/) | Your own Linux program on the emulated application processor |
+| [`examples/linux-s50`](examples/linux-s50/) | Your own Linux program on the emulated application processor |
 | `firmware_template` in [MCP](docs/mcp.md) | A new crate of your own, written for you |
 
 ## Supported robots

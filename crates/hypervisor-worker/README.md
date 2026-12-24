@@ -64,12 +64,12 @@ cargo build --release -p sweepersim-hypervisor-worker
 codesign --force --sign - --entitlements crates/hypervisor-worker/entitlements.plist \
     target/release/sweepersim-hypervisor-worker
 
-init=$(examples/linux-arm64/build-init.sh)
+init=$(examples/linux-k10plus/build-init.sh)
 target/release/sweepersim-hypervisor-worker boot --kernel Image --init "$init"
 ```
 
 `Image` is an uncompressed AArch64 kernel;
-`examples/linux-arm64/build-kernel.sh` builds one on a Linux host. Type
+`examples/linux-k10plus/build-kernel.sh` builds one on a Linux host. Type
 `uptime`, `sleep 5` or `poweroff`.
 
 The tests that create a VM are ignored by default:

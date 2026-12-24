@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A mainline kernel with the example user space (`examples/linux-allwinner-r16`),
+//! A mainline kernel with the example user space (`examples/linux-s50`),
 //! booted on the emulated R16 through the MCP server and driven by its panel.
 //! The kernel is not part of the repository, so the test takes what you built:
 //!
