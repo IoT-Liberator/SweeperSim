@@ -32,6 +32,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware 
 | `host/` | Sessions on the `session` contract, run on their own threads. |
 | `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history, telemetry. |
 | `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. |
+| `world/` | The robot's body in its room and the parts no chip holds (switches, battery, motor sense), in values: what the electronics drive goes in, what changed comes out. |
 | `allwinner_r16/` | The S50's board around the Allwinner R16: boot image, scanner stream, console, maps, board loop, the link to the MCU. |
 | `robot/` | Robot models read from SDF, and which one is selected. |
 | `scene/` | The static world: grid walls, meshes, floor relief, scene files. |
@@ -45,7 +46,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware 
 Virtual time is the only clock. The world advances in the same way for every kind of processor:
 
 1. The processor side runs up to the next step boundary: the emulated MCU (`bench`, clocked by `cortexsim-core`), the two boards (`allwinner_r16` and `sweepersim-unicorn-worker`, which drive the MCU bench), or one 1 ms call into each firmware library (`sil`).
-2. It sends the physics thread the time and the wheel duties (`physics::PhysicsHandle`) and waits.
+2. The world is asked to run to that moment (`world::World`, which reads what the electronics drive) and sends the physics thread the time and the wheel duties (`physics::PhysicsHandle`).
 3. The physics thread applies the drive motors, steps the rigid and soft bodies against the `scene` and the `dock`, and samples the scanner and IMU (`physics`, `sensors`).
 4. The reply carries plain data: encoder edges, scanner returns, IMU samples, bumper, cliff and dock state.
 5. The processor side commits them to its pins (`sensors`) at their own ticks, and `observe` publishes what a viewer may see.

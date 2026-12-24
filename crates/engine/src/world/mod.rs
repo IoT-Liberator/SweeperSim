@@ -1,0 +1,409 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The robot's body in its room, with the parts no chip holds: the physics
+//! worker, switches and keys, the battery and the charging side with its
+//! receivers, and what the motors' sense shows.
+//!
+//! The world works in values. It knows wheels, volts and contacts, but no chip,
+//! pin or robot: whoever owns it asks it to run to a moment, lets it read what
+//! the electronics drive ([`Outputs`]) and puts each [`Change`] at its chip.
+//! All times are the simulator's ticks.
+
+mod body;
+mod duty_trace;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use duty_trace::pose_text;
+
+use crate::{
+    dock::Charging,
+    observe::latest_io,
+    physics::{self, PhysicsHandle, Reply, Request},
+    robot::Robot,
+    scene::geometry_files::GroundSpec,
+    sensors::{battery::ChargeLimits, lidar, motors, switches_and_keys},
+};
+use body::Body;
+use std::sync::Arc;
+
+/// What the robot's electronics drive. The world asks only when it needs a
+/// value: its owner stops it far more often than the body uses most of them.
+pub(crate) trait Outputs {
+    /// Signed duty of the left and right wheel bridges; zero while they are off.
+    fn wheels(&self) -> [f64; 2];
+    /// An unpowered bridge is open, a powered one at duty zero brakes.
+    fn wheels_powered(&self) -> bool;
+    /// Signed duty of the fan, the main brush and the side brush.
+    fn cleaning(&self) -> [f64; 3];
+    /// The fan's supply switch, which also powers its tachometer.
+    fn fan_powered(&self) -> bool;
+    /// The emitters of the floor sensors are lit.
+    fn emitters_lit(&self) -> bool;
+    /// What the charger asks for, and the supply switch.
+    fn charger(&self) -> (ChargeLimits, bool);
+}
+
+/// One thing the body or its parts now show, in the order it happened.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Change {
+    /// The single optical channel of the left (0) or right (1) wheel.
+    Encoder { wheel: usize, high: bool },
+    /// The left or right bumper switch.
+    Bumper { side: usize, closed: bool },
+    /// The floor sensor, in the description's order, sees no floor.
+    Floor { sensor: usize, missing: bool },
+    /// The wall-follow receiver's output as a share of full scale.
+    Wall { level: f64 },
+    /// The body itself pressed the scanner's cap, or let it go.
+    CapPressed(bool),
+    /// A switch or key contact.
+    Contact(switches_and_keys::Change),
+    /// The charging side was brought up to date: whether rated voltage stands
+    /// at the contacts.
+    Supply { contact: bool },
+    /// A dock receiver's output.
+    Receiver { side: usize, high: bool },
+    /// Current sense of the left and right wheel, fan, main and side brush, as
+    /// shares of full scale.
+    MotorSense([f64; 5]),
+    /// The fan's tachometer.
+    Tach(bool),
+    /// A span of physics starts at this moment.
+    Span,
+}
+
+pub(crate) type Readings = Vec<Change>;
+
+/// A room to stand in: its floor plan, where the robot stands in it, the stair
+/// edge and the geometry beside the grid.
+pub(crate) struct Room<'a> {
+    pub width: usize,
+    pub height: usize,
+    pub cell: f64,
+    pub at: [f64; 3],
+    pub grid: &'a str,
+    pub edge: Option<[f64; 4]>,
+    pub ground: &'a GroundSpec,
+}
+
+/// A room that has been looked at and has place for the robot.
+pub(crate) struct Surveyed {
+    scan: lidar::Lidar,
+    edge: Option<[f64; 4]>,
+}
+
+pub(crate) struct World {
+    robot: Arc<Robot>,
+    /// The body of a chip alone on the bench shows its viewer samples apart
+    /// from a robot's.
+    pub(crate) standalone: bool,
+    /// Whether the body that starts moving traces the duty of each span.
+    pub(crate) trace_duty: bool,
+    /// The physics thread, from the first time the body moves.
+    pub(crate) physics: Option<PhysicsHandle>,
+    /// The body in motion: its span grid and what is computed ahead.
+    pub(crate) body: Option<Body>,
+    pub(crate) switches: switches_and_keys::SwitchesAndKeys,
+    pub(crate) charging: Option<Charging>,
+    /// The turntable as the electronics last drove it.
+    table: Option<lidar::Table>,
+    room: bool,
+}
+
+impl World {
+    /// The robot on a bare floor, standing still, without a battery.
+    pub(crate) fn new(robot: Arc<Robot>) -> Self {
+        Self {
+            robot,
+            standalone: false,
+            trace_duty: false,
+            physics: None,
+            body: None,
+            switches: Default::default(),
+            charging: None,
+            table: None,
+            room: false,
+        }
+    }
+
+    pub(crate) fn is_moving(&self) -> bool {
+        self.body.is_some()
+    }
+
+    pub(crate) fn has_room(&self) -> bool {
+        self.room
+    }
+
+    /// The next tick at which the world has something to do; `u64::MAX` when
+    /// nothing is due by itself.
+    pub(crate) fn next_event(&self) -> u64 {
+        let charging = self.charging.as_ref();
+        let body = self.body.as_ref();
+        body.and_then(|b| b.next)
+            .into_iter()
+            .chain(body.and_then(|b| b.pending.front()).map(|e| e.tick))
+            .chain(charging.and_then(|c| c.ir.next))
+            .chain(charging.filter(|_| body.is_none()).map(Charging::next_sample))
+            .chain(self.switches.release_at)
+            .min()
+            .unwrap_or(u64::MAX)
+    }
+
+    /// Run to `now`, which is not past [`Self::next_event`].
+    pub(crate) fn step(&mut self, now: u64, out: &dyn Outputs) -> Readings {
+        let mut changes = Vec::new();
+        if self.body.is_some() {
+            self.advance(now, out, &mut changes);
+        } else if self.charging.as_ref().is_some_and(|c| now >= c.next_sample()) {
+            self.integrate_charging(now, 0., out, &mut changes);
+        }
+        // A physical edge of the cap applies before a press that expires with it.
+        changes.extend(self.switches.advance(now).into_iter().map(Change::Contact));
+        changes
+    }
+
+    /// The motors' sense as it stands at power-up, for a body at rest.
+    pub(crate) fn motors_at_rest(&self, now: u64, out: &dyn Outputs) -> Readings {
+        let mut changes = Vec::new();
+        self.connect_motors(now, out, &mut changes);
+        changes
+    }
+
+    /// The sense circuits can be connected between physics boundaries: the
+    /// drive levels of `now` are at the inputs before the first conversion.
+    fn connect_motors(&self, now: u64, out: &dyn Outputs, changes: &mut Readings) -> motors::Feedback {
+        let mut feedback = motors::Feedback::new(self.robot.clone(), now);
+        if self.robot.motor_feedback.is_some() {
+            changes.push(Change::Tach(false));
+            sample_motors(&mut feedback, out, out.wheels(), motors::Load::default(), changes);
+        }
+        feedback
+    }
+
+    /// The body moves from now on.
+    pub(crate) fn start(&mut self, now: u64, out: &dyn Outputs) -> Readings {
+        if self.physics.is_none() {
+            self.physics = Some(PhysicsHandle::with_robot(self.robot.clone(), self.standalone));
+        }
+        let mut changes = Vec::new();
+        let feedback = self.connect_motors(now, out, &mut changes);
+        self.body = Some(Body::new(self.trace_duty, feedback));
+        changes
+    }
+
+    /// The electronics restarted. The body goes on moving, on the same span
+    /// grid; the changes computed ahead for them are dropped and, since their
+    /// inputs start at rest, every input is reported again.
+    pub(crate) fn rewired(&mut self, now: u64, out: &dyn Outputs) -> Readings {
+        let previous = self.body.take();
+        let changes = self.start(now, out);
+        if let (Some(body), Some(old)) = (&mut self.body, previous) {
+            body.take_over(old);
+            let physics = self.physics.as_ref().expect("a moving body");
+            physics.send(Request::Reset { keep: true, edge: body.edge });
+            if let Reply::ContactUpdate(events) = physics.send(Request::ContactUpdate(now)) {
+                body.queue(events);
+            }
+        }
+        changes
+    }
+
+    /// Look at a room before moving into it: the scene's `at` is where the
+    /// robot stands now, also when it has already driven on the bare floor.
+    pub(crate) fn survey(&mut self, now: u64, room: &Room) -> Result<Surveyed, String> {
+        let pose = match &self.physics {
+            Some(physics) => match physics.send(Request::LidarFlushSnapshot(now)) {
+                Reply::Snapshot(snap) => snap.pose,
+                _ => unreachable!(),
+            },
+            None => [0.0; 3],
+        };
+        let yaw = room.at[2] - pose[2];
+        let (sin, cos) = yaw.sin_cos();
+        let transform = [
+            room.at[0] - cos * pose[0] + sin * pose[1],
+            room.at[1] - sin * pose[0] - cos * pose[1],
+            yaw,
+        ];
+        let robot = &self.robot;
+        let scan = lidar::Lidar::new(room.width, room.height, room.cell, room.grid, transform, now, pose)?
+            .with_sensor(robot.scanner())
+            .with_ground_for(room.ground, robot)?;
+        // In a room with a mesh the body needs space where the scene puts it.
+        if (scan.dock.is_some() || scan.mesh_frame().is_some() || !scan.furnishings.is_empty())
+            && !scan.can_place_for(robot.shell(pose), robot.radius, &robot.model)
+        {
+            return Err("scene start overlaps obstacle or boundary".into());
+        }
+        Ok(Surveyed { scan, edge: room.edge })
+    }
+
+    /// Move the moving body into a surveyed room.
+    pub(crate) fn enter(&mut self, now: u64, room: Surveyed, out: &dyn Outputs) -> Readings {
+        let mut changes = Vec::new();
+        let body = self.body.as_mut().expect("a body that moves");
+        body.pending.retain(|e| {
+            !matches!(e.signal, physics::Signal::Dock { .. } | physics::Signal::DockIr { .. })
+        });
+        let load = body.motors.load_ma;
+        body.edge = room.edge;
+        self.integrate_charging(now, load, out, &mut changes);
+        if self.charging.as_mut().is_some_and(|c| c.place(room.scan.dock.as_ref())) {
+            self.idle_receivers(&mut changes);
+        }
+        self.integrate_charging(now, load, out, &mut changes);
+        let physics = self.physics.as_ref().expect("a moving body");
+        physics.send(Request::SetEdge(room.edge));
+        physics.send(Request::LoadLidar(Box::new(room.scan)));
+        // The new room may change what the sensors see right now.
+        match physics.send(Request::ContactUpdate(now)) {
+            Reply::ContactUpdate(events) => self.body.as_mut().expect("a moving body").queue(events),
+            _ => unreachable!(),
+        }
+        self.room = true;
+        changes
+    }
+
+    /// The charging side is fitted and powered from now on.
+    pub(crate) fn fit_battery(&mut self) {
+        if let (None, Some(side)) = (&self.charging, &self.robot.charging) {
+            self.charging = Some(Charging::new(side.power.clone()));
+        }
+    }
+
+    /// The dock receivers go to rest, their outputs high.
+    pub(crate) fn idle_receivers(&mut self, changes: &mut Readings) {
+        if let Some(charging) = &mut self.charging {
+            changes.extend((0..3).map(|side| Change::Receiver { side, high: true }));
+            charging.ir.idle();
+        }
+    }
+
+    /// Bring the charging side to `now`, under the motors' load.
+    pub(crate) fn integrate_charging(&mut self, now: u64, load_ma: f64, out: &dyn Outputs, changes: &mut Readings) {
+        let Some(charging) = &mut self.charging else { return };
+        let (limits, supply_on) = out.charger();
+        let contact = charging.sample(now, load_ma, limits, supply_on);
+        changes.push(Change::Supply { contact });
+    }
+
+    /// The pack's charge now, as if it had been fitted so.
+    pub(crate) fn set_charge(&mut self, soc: f64, now: u64, out: &dyn Outputs) -> Readings {
+        let mut changes = Vec::new();
+        if let Some(charging) = &mut self.charging {
+            charging.battery.soc = soc;
+            self.integrate_charging(now, 0., out, &mut changes);
+        }
+        changes
+    }
+
+    /// Take the bin out or put it back, at this exact tick.
+    pub(crate) fn set_bin(&mut self, now: u64, removed: bool, out: &dyn Outputs) -> Readings {
+        let mut changes = Vec::new();
+        match &mut self.body {
+            Some(body) => {
+                body.queue([physics::Event { tick: now, signal: physics::Signal::Bin { removed } }]);
+                self.deliver(now, out, &mut changes);
+            }
+            None => changes.push(Change::Contact(self.switches.bin(removed))),
+        }
+        changes
+    }
+
+    /// Hold the scanner's cap contact closed for `ms`.
+    pub(crate) fn press_cap(&mut self, now: u64, ms: u64) -> Readings {
+        self.switches.press(now, ms).map(Change::Contact).into_iter().collect()
+    }
+
+    /// End a timed press of the cap now.
+    pub(crate) fn release_cap(&mut self, now: u64) -> Readings {
+        self.switches.release_at = Some(now);
+        self.switches.advance(now).into_iter().map(Change::Contact).collect()
+    }
+
+    /// Hold panel key `index` for `ms`.
+    pub(crate) fn press_key(&mut self, index: usize, now: u64, ms: u64) -> Readings {
+        self.switches.press_key(index, now, ms).map(Change::Contact).into_iter().collect()
+    }
+
+    /// Something physical: a fault or a hand. Switches are set through their own
+    /// methods.
+    pub(crate) fn disturb(&mut self, disturbance: crate::physics::disturbances::Disturbance) {
+        if let Some(physics) = &self.physics {
+            physics.send(Request::Disturb(disturbance));
+        }
+    }
+
+    /// The scanner's turntable from `now` on.
+    pub(crate) fn turn_scanner(&mut self, now: u64, table: lidar::Table) {
+        if self.table != Some(table) {
+            if let Some(physics) = &self.physics {
+                physics.send(Request::SetTable { at: now, table });
+            }
+            self.table = Some(table);
+        }
+    }
+
+    /// Bring the scanner to `at` and take what changed since the last look: the
+    /// axle pose in the room, its height, roll and pitch, and the new rays.
+    pub(crate) fn observe(&mut self, at: u64) -> (Option<[f64; 3]>, Option<[f64; 3]>, Vec<lidar::Ray>) {
+        match self.physics.as_ref().expect("a moving body").send(Request::Observe(at)) {
+            Reply::Observation { pose, z_roll_pitch, rays } => (pose, z_roll_pitch, rays),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Forget the rays seen so far: what follows belongs to a new frame.
+    pub(crate) fn clear_scan(&mut self) {
+        if let Some(physics) = &self.physics {
+            physics.send(Request::LidarClearDelta);
+        }
+    }
+
+    /// Everything the moving body shows at `at`, inside the span under way.
+    pub(crate) fn snapshot(&mut self, at: u64) -> physics::Snapshot {
+        let body = self.body.as_mut().expect("a moving body");
+        match self.physics.as_ref().expect("a moving body").send(Request::LidarFlushSnapshot(at)) {
+            Reply::Snapshot(snap) => {
+                body.observe(&snap);
+                snap
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Keep the physics thread's samples for a recording.
+    pub(crate) fn record(&mut self) {
+        self.physics.as_ref().expect("a moving body").send(Request::Record);
+    }
+
+    /// One IMU sample of the current span: its words, m/s^2 and rad/s.
+    pub(crate) fn imu(&self) -> Option<(([i16; 3], [i16; 3]), [f64; 3], [f64; 3])> {
+        match self.physics.as_ref()?.send(Request::Imu) {
+            Reply::Imu { raw, accel, gyro } => Some((raw, accel, gyro)),
+            _ => unreachable!(),
+        }
+    }
+
+    /// The finished half of the row that observers read, once a span.
+    pub(crate) fn take_live(&mut self) -> Option<latest_io::RobotLiveV1> {
+        self.body.as_mut()?.live.take()
+    }
+
+    /// The physics samples behind the latest row, while recording.
+    pub(crate) fn take_captured(&mut self) -> Option<Box<physics::Captured>> {
+        self.body.as_mut()?.captured.take()
+    }
+
+}
+
+/// The motors' sense with the wheels at `wheels` and the other outputs as they
+/// stand.
+fn sample_motors(
+    feedback: &mut motors::Feedback, out: &dyn Outputs, wheels: [f64; 2], load: motors::Load, changes: &mut Readings,
+) {
+    let drive = motors::Drive { wheels, cleaning: out.cleaning(), fan_powered: out.fan_powered() };
+    let Some(sampled) = feedback.sample(&drive, &load) else { return };
+    changes.push(Change::MotorSense(sampled.sense));
+    changes.extend(sampled.tach.map(Change::Tach));
+}

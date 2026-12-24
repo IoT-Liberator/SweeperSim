@@ -3,7 +3,7 @@
 //! from the pack, the sense lines, the analog switch and the dock receivers.
 
 use crate::{
-    dock::{self, Dock},
+    dock,
     processor::{stm32f103::F103, Point, Processor, Reading, Value},
     s50_wiring::{circuits::ChargerPoints, code, pinout::Pinout},
     sensors::battery::{self, ChargeLimits},
@@ -151,10 +151,9 @@ fn settle_adc(mcu: &Mcu) {
     mcu.adc_set_rc_tau(4);
 }
 
-/// The charger chip and the backup domain around the robot's charging side.
-/// The MCU may also set the clock.
+/// How the charger chip, the backup domain and the sense lines around the
+/// robot's charging side are wired. The MCU may also set the clock.
 pub(crate) struct PowerSection {
-    pub(crate) charging: dock::Charging,
     contact: Point,
     supply_switch: Point,
     receivers: [Point; 3],
@@ -170,7 +169,7 @@ pub(crate) struct PowerSection {
 
 impl PowerSection {
     pub(crate) fn new(
-        cfg: battery::Config,
+        cfg: &battery::Config,
         circuit: PowerCircuit,
         pinout: &Pinout,
         points: ChargerPoints,
@@ -183,7 +182,6 @@ impl PowerSection {
             return Err("battery_feedback: the wall shares a select phase".into());
         }
         Ok(Self {
-            charging: dock::Charging::new(cfg),
             points,
             backup: BackupDomain::powered(circuit.rtc_epoch, circuit.rtc_marker, circuit.rtc_hz),
             contact: pinout.charger_contact,
@@ -195,19 +193,6 @@ impl PowerSection {
         })
     }
 
-    pub(crate) fn place(&mut self, chip: &mut dyn Processor, station: Option<&Dock>) {
-        if self.charging.place(station) {
-            self.idle_receivers(chip);
-        }
-    }
-
-    fn idle_receivers(&mut self, chip: &mut dyn Processor) {
-        for at in self.receivers {
-            chip.set(at, Value::Level(true));
-        }
-        self.charging.ir.idle();
-    }
-
     /// The bench rebuilds the MCU peripheral map on reset. Retain the
     /// *guest's* backup values, including changes since the last span.
     pub(crate) fn retain(&mut self, mcu: &Mcu) {
@@ -215,38 +200,36 @@ impl PowerSection {
     }
 
     /// Only for a fresh peripheral map. Scene changes never enter here.
-    pub(crate) fn connect(&mut self, chip: &mut F103, now: u64) {
-        self.idle_receivers(chip);
+    pub(crate) fn connect(&mut self, chip: &mut F103) {
         let mcu = &chip.mcu;
         settle_adc(mcu);
         mcu.sys().p.board_clock(tick::PER_SECOND as u32);
         mcu.sys().p.restore_backup(mcu.sys(), self.backup.clone());
-        self.sample(chip, now, 0.);
     }
 
-    /// Integrate the pack to `now` and put what it shows at the pins.
-    pub(crate) fn sample(&mut self, chip: &mut dyn Processor, now: u64, motors_ma: f64) {
+    /// What the charger chip asks for, and the supply switch.
+    pub(crate) fn charger(&self, chip: &dyn Processor) -> (ChargeLimits, bool) {
         let number = |point| chip.get(point).number();
         let limits = ChargeLimits {
             charge_a: number(self.points.charge_current).unwrap_or(0.),
             voltage_v: number(self.points.charge_voltage).unwrap_or(0.),
             input_a: number(self.points.input_current),
         };
-        let contact = self.charging.sample(now, motors_ma, limits, self.supply_on(chip));
+        (limits, self.supply_on(chip))
+    }
+
+    /// Put at the pins what the charging side shows: whether rated voltage
+    /// stands at the contacts, and the pack's sense lines.
+    pub(crate) fn show(&self, chip: &mut dyn Processor, charging: &dock::Charging, contact: bool) {
         chip.set(self.contact, Value::Level(contact));
-        let levels = self.circuit.pack(&self.charging.battery);
-        for (at, level) in self.sense.into_iter().zip(levels) {
+        for (at, level) in self.sense.into_iter().zip(self.circuit.pack(&charging.battery)) {
             set_code(chip, at, level);
         }
     }
 
-    /// Put the receivers' outputs at `now` at their pins.
-    pub(crate) fn drive_receivers(&mut self, chip: &mut dyn Processor, now: u64) {
-        for (at, level) in self.receivers.into_iter().zip(self.charging.ir.drive(now)) {
-            if let Some(high) = level {
-                chip.set(at, Value::Level(high));
-            }
-        }
+    /// A dock receiver's output at its pin.
+    pub(crate) fn receive(&self, chip: &mut dyn Processor, side: usize, high: bool) {
+        chip.set(self.receivers[side], Value::Level(high));
     }
 
     /// The dock receivers' levels as the board sees them.
@@ -278,9 +261,8 @@ impl PowerSection {
 
     /// What the analog switch passes on in one select phase other than the
     /// wall's, before or behind the supply switch.
-    pub(crate) fn switched(&self, phase: [bool; 2], behind_gate: bool) -> Option<u16> {
+    pub(crate) fn switched(&self, battery: &battery::Battery, phase: [bool; 2], behind_gate: bool) -> Option<u16> {
         let [_, id, current, voltage] = self.phases;
-        let battery = &self.charging.battery;
         if phase == id {
             Some(self.circuit.pack_id(battery))
         } else if phase == current {

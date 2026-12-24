@@ -30,6 +30,7 @@ pub mod session;
 mod sil;
 pub mod slam;
 mod tick;
+mod world;
 
 pub use bench::commands;
 pub(crate) use bench::{Bench, Options, CHAR_TICKS};

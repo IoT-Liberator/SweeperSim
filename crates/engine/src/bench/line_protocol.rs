@@ -114,9 +114,9 @@ fn snapshot(
         out.push(']');
     }
     if let Some(m) = &bench.motion {
-        m.describe(out);
+        m.describe(&bench.world, out);
         m.inputs.describe(&bench.robot.cliff, out);
-        if let (Some(_), Some(snap)) = (&bench.lidar, worker_snapshot) {
+        if let (true, Some(snap)) = (bench.world.has_room(), worker_snapshot) {
             out.push_str(&snap.lidar_json);
             write!(out, ",\"contact\":{}", snap.contact).unwrap();
         }
@@ -132,9 +132,9 @@ fn snapshot(
     write!(
         out,
         ",\"ldsBumper\":{{\"pressed\":{},\"count\":{},\"releaseAt\":{}}}",
-        bench.switches_and_keys.cap(),
-        bench.switches_and_keys.count,
-        bench.switches_and_keys.release_at.map_or_else(|| "null".to_string(), |t| t.to_string()),
+        bench.world.switches.cap(),
+        bench.world.switches.count,
+        bench.world.switches.release_at.map_or_else(|| "null".to_string(), |t| t.to_string()),
     )
     .unwrap();
     // button: panel key summary (KeyA Start, KeyB Home, KeyC Spot).
@@ -142,9 +142,9 @@ fn snapshot(
     write!(
         out,
         ",\"button\":{{\"anyPressed\":{},\"keyCount\":{},\"lastKey\":{}}}",
-        bench.switches_and_keys.any_key_pressed(),
-        bench.switches_and_keys.key_count,
-        bench.switches_and_keys.last_key.map_or("null".to_string(), |n| format!("\"{}\"", n)),
+        bench.world.switches.any_key_pressed(),
+        bench.world.switches.key_count,
+        bench.world.switches.last_key.map_or("null".to_string(), |n| format!("\"{}\"", n)),
     )
     .unwrap();
     out.push_str("}\n");
@@ -333,7 +333,7 @@ pub(crate) fn serve_stream(
         Ok(bench) => (bench, None),
         Err(e) => (Bench::for_robot(robot).map_err(io::Error::other)?, Some(e)),
     };
-    bench.standalone_bench = true;
+    bench.world.standalone = true;
     let loaded = halted.is_none();
     if opts.external && loaded {
         bench.drive(0.0, 0.0);
@@ -346,8 +346,8 @@ pub(crate) fn serve_stream(
         }
         bench.events.clear();
         bench.resets.clear();
-        if let (Some(_), Some(phy)) = (&bench.lidar, &bench.physics) {
-            phy.send(crate::physics::Request::LidarClearDelta);
+        if bench.world.has_room() {
+            bench.world.clear_scan();
         }
         if let Some(m) = &mut bench.motion {
             m.reports.clear();
@@ -418,18 +418,13 @@ pub(crate) fn serve_stream(
         // inclusive client deadline without introducing MCU IRQs or extra
         // board-step boundaries. The robot is reported as it is at this
         // tick, inside the physics span that is under way.
-        let worker_snapshot = match (&mut bench.motion, &bench.physics) {
-            (Some(m), Some(phy)) => {
-                match phy.send(crate::physics::Request::LidarFlushSnapshot(bench.ticks)) {
-                    crate::physics::Reply::Snapshot(snap) => {
-                        m.observe(&snap);
-                        Some(snap)
-                    }
-                    _ => unreachable!(),
-                }
+        let worker_snapshot = bench.world.is_moving().then(|| {
+            let snap = bench.world.snapshot(bench.ticks);
+            if let Some(m) = &mut bench.motion {
+                m.inputs.set_compression(snap.compression);
             }
-            _ => None,
-        };
+            snap
+        });
         snapshot(
             &bench,
             loaded,

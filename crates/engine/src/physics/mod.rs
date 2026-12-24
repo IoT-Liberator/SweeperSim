@@ -45,7 +45,7 @@ use std::thread::{self, JoinHandle};
 mod protocol;
 mod readings;
 mod worker;
-mod world;
+mod room;
 mod views;
 mod requests;
 pub use protocol::*;

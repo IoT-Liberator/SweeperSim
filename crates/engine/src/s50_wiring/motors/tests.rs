@@ -30,12 +30,12 @@ fn the_pins_gate_and_sign_the_cleaning_motors() {
     let chip = cleaning_chip();
     let m = &chip.mcu;
     let pinout = Pinout::resolve(crate::robot::s50()).unwrap();
-    let read = || drive(&chip, &pinout, [0.; 2]);
-    assert_eq!((read().cleaning, read().fan_powered), ([0.6; 3], true));
+    let read = || (cleaning(&chip, &pinout), chip.get(pinout.fan_power).high());
+    assert_eq!(read(), ([0.6; 3], true));
     m.periph_write(0x4001_080c, 4, (1 << 11) | (1 << 8));
     m.periph_write(0x4001_100c, 4, 1 << 12);
-    assert_eq!(read().cleaning, [0.6, -0.6, -0.6]);
+    assert_eq!(read().0, [0.6, -0.6, -0.6]);
     m.periph_write(PE_ODR, 4, 0);
     m.periph_write(0x4001_080c, 4, 0);
-    assert_eq!((read().cleaning, read().fan_powered), ([0.6, 0.0, 0.0], false));
+    assert_eq!(read(), ([0.6, 0.0, 0.0], false));
 }

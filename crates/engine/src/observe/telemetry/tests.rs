@@ -61,7 +61,7 @@ fn board_pairs_actual_ticks_with_power_only_when_requested() {
         let mut b = crate::Bench::default();
         b.chip.boot(&[], 64);
         b.drive(0., 0.);
-        b.physics.as_ref().unwrap().send(crate::physics::Request::Record);
+        b.world.physics.as_ref().unwrap().send(crate::physics::Request::Record);
         let (tx, rx) = mpsc::sync_channel(4);
         b.recording = Some(Recorder::new(tx, enabled));
         let end = u64::from(HZ) / 4;
@@ -99,7 +99,7 @@ fn signed_windings_shunts_and_reset_order_are_preserved() {
     let mut chip = crate::processor::stm32f103::F103::default();
     chip.mcu.init();
     let pinout = crate::s50_wiring::pinout::Pinout::resolve(crate::robot::s50()).unwrap();
-    let mut feedback = crate::s50_wiring::motors::connect(&mut chip, &pinout, 0, crate::robot::s50().clone());
+    let mut feedback = crate::sensors::motors::Feedback::new(crate::robot::s50().clone(), 0);
     chip.mcu.periph_write(0x4002_1018, 4, 1 << 6);
     chip.mcu.periph_write(0x4001_180c, 4, 4);
     chip.mcu.periph_write(0x4002_101c, 4, 1 << 3);
@@ -109,7 +109,12 @@ fn signed_windings_shunts_and_reset_order_are_preserved() {
     chip.mcu.periph_write(0x4000_0c00, 4, 1);
     let duty = [-0.5, 0.25];
     let load = crate::sensors::motors::Load { winding_a: Some([-0.8, 0.3]), ..Default::default() };
-    crate::s50_wiring::motors::sample(&mut chip, &pinout, &mut feedback, duty, load);
+    let drive = crate::sensors::motors::Drive {
+        wheels: duty,
+        cleaning: crate::s50_wiring::motors::cleaning(&chip, &pinout),
+        fan_powered: true,
+    };
+    feedback.sample(&drive, &load).expect("the S50 senses its motors");
     let (tx, rx) = mpsc::sync_channel(1);
     let mut r = Recorder::new(tx, true);
     r.reset(3);
@@ -137,27 +142,26 @@ fn dock_contact_pilot_rated_and_gated_input_are_distinct() {
     b.attach_scene((60, 60, 0.05), &".".repeat(3600),
         [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
     b.advance_motion(true);
-    let board = b.power.as_mut().unwrap();
     let feedback = crate::sensors::motors::Feedback::default();
     let (tx, _rx) = mpsc::sync_channel(1);
     let mut r = Recorder::new(tx, true);
-    let mut at = |chip: &mut crate::processor::stm32f103::F103, ms| {
+    let mut at = |b: &mut crate::Bench, ms| {
         let tick = ms * crate::tick::PER_MS;
-        board.sample(chip, tick, 0.);
+        b.sample_power(tick, 0.);
         let pos = r.bytes.len();
-        r.power(tick, [0.; 2], &feedback, Some(board), chip);
+        r.power(tick, [0.; 2], &feedback, b.power.as_ref().zip(b.world.charging.as_ref()), &b.chip);
         power_row(&r.bytes[pos..])
     };
-    let (flags, v) = at(&mut b.chip, 149);
+    let (flags, v) = at(&mut b, 149);
     assert_eq!(flags & (SEATED | PILOT | DETECTOR | RATED | GATE), SEATED | PILOT | DETECTOR);
     assert_eq!(&v[15..], &[0., 0., 4.2]);
-    let (flags, v) = at(&mut b.chip, 150);
+    let (flags, v) = at(&mut b, 150);
     assert_eq!(flags & (SEATED | PILOT | DETECTOR | RATED | GATE), SEATED | RATED | DETECTOR);
     assert!(v[17] > 4.2 && v[15] == 0.);
     b.chip.mcu.periph_write(0x4002_1018, 4, 1 << 6);
     b.chip.mcu.periph_write(0x4001_1804, 4, 0x4442_4444);
     b.chip.mcu.periph_write(0x4001_1810, 4, 1 << 12);
-    let (flags, v) = at(&mut b.chip, 153);
+    let (flags, v) = at(&mut b, 153);
     assert_eq!(flags & (SEATED | PILOT | DETECTOR | RATED | GATE), SEATED | RATED | GATE);
     assert!(v[15] > 4.2 && v[16] > 0.);
 }

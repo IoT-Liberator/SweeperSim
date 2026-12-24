@@ -3,7 +3,6 @@
 //! board state and its existing, separately joined physics worker.
 
 use crate::allwinner_r16::AP_CLOCK;
-use crate::physics::{Reply, Request};
 use crate::{
     processor::{Processor, Value},
     sensors::lidar::Table,
@@ -192,7 +191,7 @@ impl Peer {
                 };
                 bench.custom_serial = custom_serial;
                 if let Some(record) = recorder {
-                    bench.physics.as_ref().unwrap().send(crate::physics::Request::Record);
+                    bench.world.record();
                     bench.recording = Some(record);
                 }
                 if startup.send(Ok(())).is_err() {
@@ -379,7 +378,7 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
     let mut bench = if let Some(path) = processor {
         use crate::sil::processor_nodes::{Node, MCU, S50};
         let mut b = Bench::for_robot(robot)?;
-        b.trace_duty = opts.trace_duty;
+        b.world.trace_duty = opts.trace_duty;
         // Trusted native code selected by this slot, no image or CPU.
         b.chip.library = Some(unsafe { Node::load(path, S50, MCU)? });
         b.start_mcu(opts, &[])?;
@@ -391,8 +390,7 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
     bench.drive(0.0, 0.0);
     bench.attach_scene((scene.width, scene.height, scene.cell), scene.grid, scene.at, scene.edge, &ground)?;
     // Match the initial live lidar snapshot, consuming no simulated time.
-    let phy = bench.physics.as_ref().ok_or("missing physics worker")?;
-    phy.send(Request::Observe(bench.ticks));
+    bench.world.observe(bench.ticks);
     Ok(bench)
 }
 
@@ -429,14 +427,9 @@ fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame,
     match command {
         Command::Inspect(_) => {}
         Command::Step { ticks, rx, table } => {
-            if bench.table != Some(table) {
-                // The scanner follows the table from the start of this
-                // interval; a change inside it counts from here.
-                if let Some(phy) = bench.physics.as_ref() {
-                    phy.send(Request::SetTable { at: bench.ticks, table });
-                }
-                bench.table = Some(table);
-            }
+            // The scanner follows the table from the start of this interval; a
+            // change inside it counts from here.
+            bench.world.turn_scanner(bench.ticks, table);
             rx.advance(bench, opts, ticks)?;
         }
         Command::Button { index, ms } => {
@@ -446,10 +439,7 @@ fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame,
 
     // Physics samples during motion. Flush the remainder at the inclusive
     // frame deadline without adding an MCU batch or recasting previous rays.
-    let phy = bench.physics.as_ref().ok_or("missing physics worker")?;
-    let Reply::Observation { pose, z_roll_pitch, rays } = phy.send(Request::Observe(bench.ticks)) else {
-        return Err("unexpected physics observation reply".into());
-    };
+    let (pose, z_roll_pitch, rays) = bench.world.observe(bench.ticks);
     let led_pwm_pct = crate::s50_wiring::lamps::first_compare_pct(&bench.chip, &bench.pinout);
     // Sample at an existing batch boundary. This observer is independent
     // of TIM2 initialization, so GPIO use in the loader remains visible.
@@ -470,9 +460,9 @@ fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame,
         ready: bench.ready.is_some(),
         led_pwm_pct,
         panel_pct,
-        key_pressed: bench.switches_and_keys.any_key_pressed(),
-        key_count: bench.switches_and_keys.key_count,
-        last_key: bench.switches_and_keys.last_key,
+        key_pressed: bench.world.switches.any_key_pressed(),
+        key_count: bench.world.switches.key_count,
+        last_key: bench.world.switches.last_key,
         sense: None,
         inspected: None,
         host_ns: 0,

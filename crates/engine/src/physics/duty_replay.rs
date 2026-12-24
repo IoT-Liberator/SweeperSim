@@ -9,7 +9,7 @@
 //! A trace leaves out the spans with duty 0 0, no change inside and a pose
 //! equal to the last printed one; they are replayed as zero-duty spans from
 //! the gaps between ticks, and must leave the pose where it was.
-use crate::{bench::closed_loop, physics, allwinner_r16::peer, Bench};
+use crate::{allwinner_r16::peer, physics, world::{self, Outputs, Room, World}};
 
 /// What a replay found.
 #[derive(Debug, Default, PartialEq)]
@@ -65,6 +65,19 @@ fn lines(trace: &str) -> Result<(u64, Vec<Line>), String> {
     Ok((first, out))
 }
 
+/// The replay drives the physics with the trace's duties, not with any
+/// electronics.
+struct Unpowered;
+
+impl Outputs for Unpowered {
+    fn wheels(&self) -> [f64; 2] { [0.; 2] }
+    fn wheels_powered(&self) -> bool { false }
+    fn cleaning(&self) -> [f64; 3] { [0.; 3] }
+    fn fan_powered(&self) -> bool { false }
+    fn emitters_lit(&self) -> bool { false }
+    fn charger(&self) -> (crate::sensors::battery::ChargeLimits, bool) { Default::default() }
+}
+
 /// Replay `trace` on a fresh physics worker with the scene `scene` (the
 /// `lidar W H CELL X Y YAW GRID [X1 Y1 X2 Y2]` line the run used), if any.
 pub(crate) fn replay(
@@ -73,21 +86,22 @@ pub(crate) fn replay(
     robot: std::sync::Arc<crate::robot::Robot>,
 ) -> Result<Report, String> {
     let (first, printed) = lines(trace)?;
-    let mut bench = Bench::for_robot(robot)?;
-    bench.chip.boot(&[], 64);
-    bench.drive(0.0, 0.0);
+    let mut world = World::new(robot);
+    world.start(0, &Unpowered);
     if let Some(line) = scene {
         let (line, ground) = crate::scene::geometry_files::GroundSpec::split(line)?;
         let s = peer::Scene::parse(line).ok_or("expected lidar W H CELL X Y YAW GRID [X1 Y1 X2 Y2] [mesh=PATH] [surface=PATH]")?;
-        bench.attach_scene((s.width, s.height, s.cell), s.grid, s.at, s.edge, &ground)?;
+        let room = Room { width: s.width, height: s.height, cell: s.cell, at: s.at, grid: s.grid, edge: s.edge, ground: &ground };
+        let room = world.survey(0, &room)?;
+        world.enter(0, room, &Unpowered);
     }
-    let phy = bench.physics.as_ref().ok_or("missing physics worker")?;
+    let phy = world.physics.as_ref().expect("a moving body");
     let mut report = Report::default();
-    let mut text = closed_loop::pose_text([0.0; 3]);
+    let mut text = world::pose_text([0.0; 3]);
     let mut at = first;
     let mut supply_v = None;
     let compare = |report: &mut Report, start: u64, want: &str, want_pose: Option<[f64; 3]>, got: [f64; 3]| {
-        let got_text = closed_loop::pose_text(got);
+        let got_text = world::pose_text(got);
         report.poses.push(got);
         #[cfg(test)]
         {

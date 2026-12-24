@@ -7,20 +7,20 @@ use crate::processor::{Processor, Reading, Value};
 impl Bench {
     /// What stands at the board's pins, for a viewer.
     pub(crate) fn board_signals(&self) -> Vec<(&'static str, &'static str, f64)> {
-        let Some(m) = &self.motion else { return Vec::new() };
+        let (Some(m), Some(body)) = (&self.motion, &self.world.body) else { return Vec::new() };
         let view = crate::s50_wiring::view::view(
-            self, m.wall.code, m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
+            self, m.wall.code, body.motors.winding_a.unwrap_or_default(), body.motors.fan_hz,
         );
         let led = crate::s50_wiring::lamps::high_pct(&self.chip, &self.pinout).map(|p| p.unwrap_or(0.0) / 100.0);
-        let pulses = self.power.as_ref().map_or([0; 3], |b| b.charging.ir.falls);
-        crate::sensors::board_view::signals(&view, m.feedback.auxiliary, led, pulses)
+        let pulses = self.world.charging.as_ref().map_or([0; 3], |c| c.ir.falls);
+        crate::sensors::board_view::signals(&view, body.motors.auxiliary, led, pulses)
     }
 
     /// At most one frame per physics boundary. Read the levels already
     /// delivered, never the events queued ahead or a fresh IMU sample.
     pub(super) fn take_robot_live(&mut self) -> Option<latest_io::RobotLiveV1> {
-        let m = self.motion.as_mut()?;
-        let mut row = m.live.take()?;
+        let mut row = self.world.take_live()?;
+        let m = self.motion.as_ref()?;
         row.pulses = m.pulses;
         row.bumper = m.inputs.bumper().into();
         row.cliff = m.inputs.cliff().into();
@@ -30,10 +30,9 @@ impl Bench {
             row.cliff_adc = [lf, rf, lb, rb];
             row.flags |= latest_io::CLIFF_ADC;
         }
-        if let Some(board) = self.power.as_ref().filter(|b| b.charging.ir.active()) {
-            row.flags |= latest_io::dock_flags(board.charging.ir.masks);
+        if let Some((board, c)) = self.power.as_ref().zip(self.world.charging.as_ref().filter(|c| c.ir.active())) {
+            row.flags |= latest_io::dock_flags(c.ir.masks);
             // active() tracks a configured station even with all beams dark.
-            let c = &board.charging;
             row.flags |= latest_io::dock_power_flags(c.seated, c.pilot_active, board.contact(&self.chip), c.battery.cell_a);
         }
         if m.wall.response.is_some() {
@@ -67,10 +66,12 @@ impl Bench {
 
     pub(crate) fn publish_robot_live(&mut self) {
         if let Some(row) = self.take_robot_live() {
-            if let (Some(rec), Some(m)) = (&mut self.recording, &mut self.motion) {
-                if let Some(pair) = m.captured.take() {
+            if let (Some(rec), true) = (&mut self.recording, self.motion.is_some()) {
+                if let Some(pair) = self.world.take_captured() {
                     rec.sample(&pair.physics, &pair.truth, &row);
-                    rec.power(row.ticks, m.duty, &m.feedback, self.power.as_ref(), &self.chip);
+                    let body = self.world.body.as_ref().expect("a moving body");
+                    let board = self.power.as_ref().zip(self.world.charging.as_ref());
+                    rec.power(row.ticks, body.duty, &body.motors, board, &self.chip);
                 }
             }
             latest_io::publish(row);

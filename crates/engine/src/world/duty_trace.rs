@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The trace of the duty applied to each physics span.
 
-use super::*;
+use crate::physics;
+use std::io::Write as _;
 
 /// The opt-in trace of the duty per physics span (`--trace-duty`), one line each:
 ///
@@ -11,18 +12,18 @@ use super::*;
 /// changed `n` times inside it, with the time-weighted means `ml mr` over
 /// it (the duty the span after it is integrated with). Lines of a span with duty 0 0, no change inside, means 0 0 and a
 /// pose equal to the last printed one are left out; the header says so.
-pub(super) struct DutyTrace {
+pub(crate) struct DutyTrace {
     /// Where the lines go: stderr, each line in one write, unless the owner
     /// of the bench gives another sink. Benches that trace at the same time
     /// in one process (the CLI runs one) write unmarked lines to the same
     /// stderr; an owner that runs several gives each its own sink.
-    pub(super) out: Box<dyn std::io::Write + Send>,
-    pub(super) started: bool,
+    pub(crate) out: Box<dyn std::io::Write + Send>,
+    started: bool,
     /// The span integrated at the previous boundary, not yet printed: its
     /// changes and means are known at the next one.
     pub(super) pending: Option<(u64, [f64; 2], [f64; 3], Option<f64>)>,
-    pub(super) last_enabled: Option<bool>,
-    pub(super) last_pose: Option<String>,
+    last_enabled: Option<bool>,
+    last_pose: Option<String>,
 }
 
 /// The pose as the trace prints it: x and y to the micrometre, yaw to

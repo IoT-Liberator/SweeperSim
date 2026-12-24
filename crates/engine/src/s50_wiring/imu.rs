@@ -48,17 +48,17 @@ impl Bench {
         let before = self.imu_samples();
         let latches = self.chip.get(imu.latches).high();
         let data = self.imu_data_bytes();
-        let motion = match (&mut self.motion, &self.physics) {
+        let motion = match &mut self.motion {
             _ if !latches => None,
             _ if !opts.live => {
                 let (gx, ax) = if before == 0 { (0x1234, 0x5678) } else { (0xabcd_u16 as i16, 0xdef0_u16 as i16) };
                 let along_x = |count: i16, per: f64| [f64::from(count) * per, 0., 0.];
                 Some((along_x(ax, ACCEL_PER_COUNT), along_x(gx, GYRO_PER_COUNT)))
             }
-            (Some(m), Some(phy)) => {
-                m.sensors(phy);
-                Some((m.accel, m.gyro))
-            }
+            Some(m) => self.world.imu().map(|(_, accel, gyro)| {
+                (m.accel, m.gyro) = (accel, gyro);
+                (accel, gyro)
+            }),
             _ => None,
         };
         if let Some((accel, gyro)) = motion {

@@ -21,7 +21,6 @@ pub(crate) fn unsupported([ax, ay, bx, by]: [f64; 4], x: f64, y: f64) -> bool {
 
 #[derive(Default)]
 pub struct Inputs {
-    pub edge: Option<[f64; 4]>,
     bumper: u8,
     cliff: u8,
     compression: [f64; 2],

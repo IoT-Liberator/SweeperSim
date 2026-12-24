@@ -18,97 +18,63 @@
 //! MCU. Every input change it returns carries its own tick
 //! inside that span; the queue applies it exactly at that tick, the bench
 //! making that tick a batch deadline.
+#[cfg(test)]
+use crate::physics;
 use crate::{
-        sensors::lidar,
-    sensors::motors,
-    s50_wiring,
-    physics,
     observe::latest_io,
+    processor::stm32f103::F103,
+    s50_wiring,
+    world::World,
     Bench,
     tick::PER_MS,
 };
 use sweepersim_s50_serial_link::Tlv7;
-use std::collections::VecDeque;
 use std::fmt::Write as _;
-use std::io::Write as _;
 
 #[cfg(test)]
 mod wall_tests;
 
-mod duty_trace;
 mod speed_command;
 mod drive;
 mod interventions;
 mod publish;
-pub(crate) use duty_trace::*;
 pub use crate::s50_wiring::wall::Wall;
 
 pub struct Motion {
     pub command: [f32; 2],
-    /// The robot as the latest snapshot saw it.
-    pub body: physics::Body,
-    /// Duties applied over the current span: the means of the previous one.
-    pub duty: [f64; 2],
-    /// The drive outputs sampled between boundaries.
-    mean: motors::DutyMean,
-    trace: Option<DutyTrace>,
-    /// Rim speeds at the latest snapshot, m/s.
-    pub wheels: [f64; 2],
     /// Rising encoder edges applied, and the encoder levels.
     pub pulses: [u64; 2],
     pub levels: [bool; 2],
     #[cfg(test)]
     pub(crate) unplug_encoder: [bool; 2],
     floor: s50_wiring::floor::Floor,
-    feedback: motors::Feedback,
     pub wall: Wall,
     pub inputs: crate::bench::switch_inputs::Inputs,
-    /// Input changes computed ahead, in tick order, not yet applied. This
-    /// is state: it outlives the end of any interval the bench runs.
-    pub pending: VecDeque<physics::Event>,
-    /// Next physics boundary, and the first one: the span grid.
-    pub next: Option<u64>,
-    pub started: Option<u64>,
     /// First boundary at or after the firmware reported ready: the origin
     /// of the synthetic controller's schedule.
     controller: Option<u64>,
     seq: u8,
     pub accel: [f64; 3],
     pub gyro: [f64; 3],
-    /// Only the mechanical half is known when the step returns. Finish it
-    /// after the board applies all input changes due at this tick.
-    live: Option<latest_io::RobotLiveV1>,
-    captured: Option<Box<physics::Captured>>,
     pub reports: Vec<(u64, Tlv7)>,
     pub received: u64,
 }
 
 impl Motion {
-    fn new(trace: Option<DutyTrace>, feedback: motors::Feedback, wall: Wall) -> Self {
+    fn new(wall: Wall) -> Self {
         Self {
             command: Default::default(),
-            body: Default::default(),
-            duty: Default::default(),
-            mean: Default::default(),
-            trace,
-            wheels: Default::default(),
             pulses: Default::default(),
             levels: Default::default(),
             #[cfg(test)]
             unplug_encoder: Default::default(),
             floor: Default::default(),
-            feedback,
             wall,
             inputs: Default::default(),
-            pending: Default::default(),
-            next: Default::default(),
-            started: Default::default(),
             controller: Default::default(),
             seq: Default::default(),
             accel: Default::default(),
             gyro: Default::default(),
-            live: Default::default(),
-            captured: Default::default(),
             reports: Default::default(),
             received: Default::default(),
         }
@@ -130,39 +96,11 @@ impl Motion {
         self.received += 1;
         self.reports.push((tick, report));
     }
-    /// Request an IMU sample from the physics worker.
-    pub fn sensors(&mut self, phy: &physics::PhysicsHandle) -> ([i16; 3], [i16; 3]) {
-        match phy.send(physics::Request::Imu) {
-            physics::Reply::Imu { raw, accel, gyro } => {
-                self.accel = accel;
-                self.gyro = gyro;
-                raw
-            }
-            _ => unreachable!(),
-        }
-    }
-    /// Take the robot's state from a worker snapshot for the next report.
-    pub fn observe(&mut self, snap: &physics::Snapshot) {
-        self.body = physics::Body {
-            pose: snap.pose,
-            z: snap.z,
-            roll: snap.roll,
-            pitch: snap.pitch,
-            ..self.body
-        };
-        self.wheels = snap.wheels;
-        self.inputs.set_compression(snap.compression);
-    }
-    /// Queue input changes, keeping tick order; changes at the same tick
-    /// keep the order they arrived in.
-    pub fn queue(&mut self, events: impl IntoIterator<Item = physics::Event>) {
-        self.pending.extend(events);
-        self.pending.make_contiguous().sort_by_key(|e| e.tick);
-    }
-    pub fn describe(&self, out: &mut String) {
-        let b = &self.body;
+    pub fn describe(&self, world: &World, out: &mut String) {
+        let body = world.body.as_ref().expect("a moving body");
+        let b = &body.pose;
         write!(out,",\"motion\":{{\"command\":{:?},\"duty\":{:?},\"wheels\":{:?},\"pose\":{:?},\"z\":{:?},\"roll\":{:?},\"pitch\":{:?},\"pulses\":{:?},\"imuA\":{:?},\"imuG\":{:?},\"received\":{},\"reports\":[",
-            self.command,self.duty,self.wheels,b.pose,b.z,b.roll,b.pitch,self.pulses,self.accel,self.gyro,self.received).unwrap();
+            self.command,body.duty,body.wheels,b.pose,b.z,b.roll,b.pitch,self.pulses,self.accel,self.gyro,self.received).unwrap();
         for (i, (tick, r)) in self.reports.iter().enumerate() {
             if i > 0 {
                 out.push(',')

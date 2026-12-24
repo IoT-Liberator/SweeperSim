@@ -2,9 +2,10 @@
 //! The wall-follow receiver on its analog pin.
 
 use crate::{
+    dock::Charging,
     processor::{stm32f103::{F103, VDDA}, Processor, Value},
     robot,
-    s50_wiring::{circuits::Points, pinout::Pinout},
+    s50_wiring::{circuits::Points, pinout::Pinout, power::PowerSection},
 };
 
 /// A single analog switch serves the wall receiver and the battery board.
@@ -41,10 +42,10 @@ impl Wall {
         chip: &mut F103,
         pinout: &Pinout,
         points: &Points,
-        board: Option<&crate::s50_wiring::power::PowerSection>,
+        board: Option<(&PowerSection, &Charging)>,
     ) {
         let response = self.response.as_ref();
-        let (phase, wall) = if let Some(b) = board {
+        let (phase, wall) = if let Some((b, _)) = board {
             (b.wall_phase(), self.code.or_else(|| response.map(|r| r.miss)))
         } else if response.is_some() {
             (pinout.wall_phase, self.code)
@@ -54,7 +55,11 @@ impl Wall {
         let Some(switch) = points.switch else { return };
         for (i, &source) in switch.inputs.iter().enumerate() {
             let pair = [i & 2 != 0, i & 1 != 0];
-            let level = if pair == phase { wall } else { board.and_then(|b| b.switched(pair, i & 4 != 0)) };
+            let level = if pair == phase {
+                wall
+            } else {
+                board.and_then(|(b, charging)| b.switched(&charging.battery, pair, i & 4 != 0))
+            };
             let volts = level.map(|code| f64::from(code) / 4096. * VDDA);
             chip.set(source, volts.map_or(Value::Open, |v| Value::Numbers(vec![v])));
         }

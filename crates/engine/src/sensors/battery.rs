@@ -5,7 +5,7 @@
 use roxmltree::Node;
 
 /// What the charger allows.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(crate) struct ChargeLimits {
     pub charge_a: f64,
     pub voltage_v: f64,

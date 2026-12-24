@@ -4,7 +4,7 @@ use crate::{
     s50_wiring::circuits::{s50_chip, ChargerPoints},
 };
 use s50_stm32::Mcu;
-use crate::{dock::fixture, robot};
+use crate::{dock::{self, fixture, Dock}, processor::stm32f103::F103, robot};
 use rapier3d_f64::prelude::Pose;
 
 fn electrical() -> battery::Config {
@@ -23,8 +23,47 @@ fn points() -> ChargerPoints {
     s50_chip().1.charger.unwrap()
 }
 
-fn power() -> PowerSection {
-    PowerSection::new(electrical(), circuit(), &pinout(), points()).unwrap()
+fn power() -> Side {
+    Side::new(PowerSection::new(&electrical(), circuit(), &pinout(), points()).unwrap())
+}
+
+/// The S50's wiring of a charging side, with the side itself.
+struct Side {
+    power: PowerSection,
+    charging: dock::Charging,
+}
+
+impl Side {
+    fn new(power: PowerSection) -> Self {
+        Self { power, charging: dock::Charging::new(electrical()) }
+    }
+
+    fn connect(&mut self, chip: &mut F103, now: u64) {
+        self.idle(chip);
+        self.power.connect(chip);
+        self.sample(chip, now);
+    }
+
+    fn idle(&mut self, chip: &mut F103) {
+        (0..3).for_each(|side| self.power.receive(chip, side, true));
+        self.charging.ir.idle();
+    }
+
+    fn place(&mut self, chip: &mut F103, station: &Dock) {
+        if self.charging.place(Some(station)) {
+            self.idle(chip);
+        }
+    }
+
+    fn sample(&mut self, chip: &mut F103, now: u64) {
+        let (limits, supply_on) = self.power.charger(chip);
+        let contact = self.charging.sample(now, 0., limits, supply_on);
+        self.power.show(chip, &self.charging, contact);
+    }
+
+    fn switched(&self, phase: [bool; 2]) -> Option<u16> {
+        self.power.switched(&self.charging.battery, phase, false)
+    }
 }
 
 fn parse(xml: &str) -> Result<PowerCircuit, String> {
@@ -41,14 +80,14 @@ fn board_profile_controls_pins_and_phases() {
     assert!(parse(&xml).is_err(), "two sources in one phase");
     let xml = xml.replace("<sim:current_phase>1 0", "<sim:current_phase>0 1");
     let moved = Pinout::resolve(&robot::Robot::parse(&xml).unwrap()).unwrap();
-    let mut board = PowerSection::new(electrical(), parse(&xml).unwrap(), &moved, points()).unwrap();
-    assert_eq!(board.switched([false, true], false), Some(0));
-    assert!(board.switched([true, false], false).unwrap() > 0);
+    let mut board = Side::new(PowerSection::new(&electrical(), parse(&xml).unwrap(), &moved, points()).unwrap());
+    assert_eq!(board.switched([false, true]), Some(0));
+    assert!(board.switched([true, false]).unwrap() > 0);
     let (mut chip, _) = s50_chip();
-    board.sample(&mut chip, 0, 0.);
+    board.sample(&mut chip, 0);
     assert!(chip.mcu.sys().p.gpio.borrow().analog_pin_value(0, 1).unwrap() > 0);
     let shared = robot::Robot::parse(&S50.replace("<sim:id_phase>0 1", "<sim:id_phase>0 0")).unwrap();
-    let wall = PowerSection::new(electrical(), shared.power_circuit.clone().unwrap(), &pinout(), points());
+    let wall = PowerSection::new(&electrical(), shared.power_circuit.clone().unwrap(), &pinout(), points());
     assert!(wall.err().is_some_and(|why| why.contains("the wall shares")));
 }
 
@@ -58,16 +97,16 @@ fn pilot_requires_unbroken_contact_and_gate_for_load() {
     let (mut chip, _) = s50_chip();
     let mut b = power();
     b.connect(&mut chip, 0);
-    b.place(&mut chip, Some(&dock));
+    b.place(&mut chip, &dock);
     let voltage = [true, true];
     let current = [true, false];
     let mut sample = |ms, seated| {
         b.charging.seated = seated;
-        b.sample(&mut chip, ms * crate::tick::PER_MS, 0.);
+        b.sample(&mut chip, ms * crate::tick::PER_MS);
         (
             chip.mcu.gpio_read_input(4, 3),
-            b.switched(voltage, false).unwrap(),
-            b.switched(current, false).unwrap(),
+            b.switched(voltage).unwrap(),
+            b.switched(current).unwrap(),
         )
     };
     let pilot = (false, 1303, 0); // 4.2 V / 4 on the 3.3 V ADC
@@ -87,17 +126,17 @@ fn mcu_reset_preserves_elapsed_time_on_the_external_dock() {
     let (mut chip, _) = s50_chip();
     let mut b = power();
     b.connect(&mut chip, 0);
-    b.place(&mut chip, Some(&dock));
+    b.place(&mut chip, &dock);
     b.charging.seated = true;
-    b.sample(&mut chip, 10 * crate::tick::PER_MS, 0.);
-    b.retain(&chip.mcu);
+    b.sample(&mut chip, 10 * crate::tick::PER_MS);
+    b.power.retain(&chip.mcu);
     chip.boot(&[], 64);
     b.connect(&mut chip, 110 * crate::tick::PER_MS);
-    assert_eq!(b.switched([true, true], false), Some(1303));
+    assert_eq!(b.switched([true, true]), Some(1303));
     assert!(!chip.mcu.gpio_read_input(4, 3));
-    b.sample(&mut chip, 160 * crate::tick::PER_MS, 0.);
+    b.sample(&mut chip, 160 * crate::tick::PER_MS);
     assert!(chip.mcu.gpio_read_input(4, 3));
-    assert_eq!(b.switched([true, false], false), Some(0));
+    assert_eq!(b.switched([true, false]), Some(0));
 }
 
 #[test]
@@ -114,7 +153,7 @@ fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
     }
     chip.mcu.step_batch(10 * 72_000_000 + 35_999_999);
     assert_eq!(count(&chip.mcu), initial + 10);
-    board.retain(&chip.mcu);
+    board.power.retain(&chip.mcu);
     chip.boot(&[], 64);
     board.connect(&mut chip, 755_999_999);
     for id in 1..=7 {
@@ -151,18 +190,18 @@ fn backup_calendar_runs_at_virtual_seconds_and_survives_reset() {
     let mut board = power();
     let (mut chip, _) = s50_chip();
     board.connect(&mut chip, 0);
-    board.place(&mut chip, Some(&dock));
+    board.place(&mut chip, &dock);
     let initial = circuit().rtc_epoch;
     let calendar = |m: &Mcu| (m.periph_read(0x4000_2818, 2) << 16) | m.periph_read(0x4000_281c, 2);
     for _ in 0..1000 {
         chip.mcu.step_batch(crate::tick::PER_MS as u32);
     }
-    board.retain(&chip.mcu);
+    board.power.retain(&chip.mcu);
     assert_eq!(calendar(&chip.mcu), initial + 1);
     chip.boot(&[], 64);
     board.connect(&mut chip, 1000 * crate::tick::PER_MS);
-    board.retain(&chip.mcu);
-    board.sample(&mut chip, 1000 * crate::tick::PER_MS, 0.);
+    board.power.retain(&chip.mcu);
+    board.sample(&mut chip, 1000 * crate::tick::PER_MS);
     assert_eq!(calendar(&chip.mcu), initial + 1);
 }
 

@@ -48,7 +48,7 @@ fn robot_live_dock_contact_pilot_and_current_are_independent() {
     let sample = |b: &mut Bench, ms: u64| {
         run(b, ms * PER_MS);
         let row = b.take_robot_live().unwrap();
-        let battery = &b.power.as_ref().unwrap().charging.battery;
+        let battery = &b.world.charging.as_ref().unwrap().battery;
         let fields = row.flags & 0x3000_e000;
         let ir = row.flags & 0x0fff_1000;
         eprintln!("t={ms} ms dock={fields:08x} ir={ir:08x} A={:.6} SOC={:.10}", battery.cell_a, battery.soc);
@@ -170,7 +170,7 @@ fn adc3_motor_currents_follow_the_powered_bridges() {
     for (i, code) in [1300, 672, 196].into_iter().enumerate() {
         assert!(cold[i + 2] > Some(code));
     }
-    let v = b.power.as_ref().unwrap().charging.battery.terminal_v;
+    let v = b.world.charging.as_ref().unwrap().battery.terminal_v;
     let startup = sample(&mut b);
     for i in 2..5 {
         assert!(startup[i] > Some(0) && startup[i] < cold[i]);
@@ -237,7 +237,7 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     assert!(half > startup);
     for _ in 0..80 { captures(&mut b, 100); }
     let full = captures(&mut b, 100);
-    let speed = b.motion.as_ref().unwrap().feedback.fan_hz;
+    let speed = b.world.body.as_ref().unwrap().motors.fan_hz;
     assert!(full > half && (full as f64 - f64::from(speed) / 100.).abs() <= 1.);
     // Change diagnostic capture prescaler with the rotor still turning.
     b.chip.mcu.periph_write(0x4001_3420, 4, 0);
@@ -245,11 +245,11 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     b.chip.mcu.periph_write(0x4001_341c, 4, 0x0d00);
     b.chip.mcu.periph_write(0x4001_3420, 4, 1 << 12);
     assert!(captures(&mut b, 100).abs_diff(full / 8) <= 1);
-    let rotor = b.motion.as_ref().unwrap().feedback.rotor_speed;
+    let rotor = b.world.body.as_ref().unwrap().motors.rotor_speed;
     b.ticks += PER_MS / 3;
     b.chip.boot(&[], 64);
     b.restart_motion();
-    assert_eq!(b.motion.as_ref().unwrap().feedback.rotor_speed, rotor);
+    assert_eq!(b.world.body.as_ref().unwrap().motors.rotor_speed, rotor);
     assert!(rotor[0] > 0.);
     assert!(!b.chip.mcu.gpio_read_input(2, 9));
     assert_eq!(b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(2, 0), Some(0));
@@ -321,7 +321,7 @@ fn bench() -> Bench {
 
 fn bench_tracing(trace_duty: bool) -> Bench {
     let mut bench = Bench::default();
-    bench.trace_duty = trace_duty;
+    bench.world.trace_duty = trace_duty;
     bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
     let grid: String = (0..40)
@@ -360,7 +360,7 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
     assert_eq!(row.ticks, bench.ticks);
     assert_eq!(row.duty, [0.125, 0.6]);
     assert_eq!(row.duty, crate::s50_wiring::motors::read_drive(&bench.chip, &bench.pinout));
-    assert_eq!(bench.motion.as_ref().unwrap().duty, [0.6; 2]);
+    assert_eq!(bench.world.body.as_ref().unwrap().duty, [0.6; 2]);
     assert!(row.rim.iter().all(|v| *v > 0.0) && row.velocity[0] > 0.0);
     assert_eq!(row.bumper, 0);
     assert_eq!(row.flags & latest_io::IMU_VALID, 0);
@@ -377,7 +377,7 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
     for (i, pin) in [8, 10].into_iter().enumerate() {
         assert_eq!(row.bumper & (1 << i) != 0, bench.chip.mcu.gpio_read_input(3, pin));
     }
-    let physics::Reply::Snapshot(s) = bench.physics.as_ref().unwrap().send(physics::Request::Snapshot) else {
+    let physics::Reply::Snapshot(s) = bench.world.physics.as_ref().unwrap().send(physics::Request::Snapshot) else {
         panic!()
     };
     assert!(row.travel_mm >= 4.5);
@@ -471,10 +471,10 @@ fn applied(at: u64, length: u64, spans: u64) -> Vec<[f64; 2]> {
             bench.chip.mcu.periph_write(CCR4, 4, 0);
         }
         bench.advance_motion(true);
-        let m = bench.motion.as_ref().unwrap();
-        if m.next != last {
-            last = m.next;
-            seen.push(m.duty);
+        let body = bench.world.body.as_ref().unwrap();
+        if body.next != last {
+            last = body.next;
+            seen.push(body.duty);
         }
         let edges = [at, at + length].into_iter().filter(|&t| t > bench.ticks);
         let deadline = edges.fold(bench.deadline(end).min(bench.ticks + 128), u64::min);
@@ -538,14 +538,13 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
         let mut bench = bench_tracing(true);
         fit_imu(&mut bench);
         let sink = Sink::default();
-        bench.motion.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
+        bench.world.body.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
         let mut text = String::new();
         let end = 800 * physics::SPAN;
         while bench.ticks < end {
             bench.advance_motion(true);
             if bench.ticks % (4 * physics::SPAN) == 0 {
-                let m = bench.motion.as_mut().unwrap();
-                let (g, a) = m.sensors(bench.physics.as_ref().unwrap());
+                let (g, a) = bench.world.imu().unwrap().0;
                 bench.chip.with_imu("imu", |imu| imu.load(g, a));
             }
             if let Some(slot) = slot {
@@ -559,7 +558,7 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
             bench.watch_pins();
             if bench.ticks % (40 * physics::SPAN) == 0 {
                 let m = bench.motion.as_ref().unwrap();
-                m.describe(&mut text);
+                m.describe(&bench.world, &mut text);
                 m.inputs.describe(&crate::robot::s50().cliff, &mut text);
             }
             bench.ticks = bench.deadline(end);
@@ -598,11 +597,11 @@ fn the_duty_trace_belongs_to_its_bench() {
     let (mut traced, mut quiet) = (bench_tracing(true), bench_tracing(false));
     let sink = Sink::default();
     let other = Sink::default();
-    traced.motion.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
-    assert!(quiet.motion.as_ref().unwrap().trace.is_none());
+    traced.world.body.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
+    assert!(quiet.world.body.as_ref().unwrap().trace.is_none());
     // A second traced bench with its own sink must not see these lines.
     let mut third = bench_tracing(true);
-    third.motion.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(other.clone());
+    third.world.body.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(other.clone());
     run(&mut traced, 30 * physics::SPAN);
     run(&mut quiet, 30 * physics::SPAN);
     let text = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
@@ -611,9 +610,9 @@ fn the_duty_trace_belongs_to_its_bench() {
     assert!(text.lines().filter(|l| l.starts_with("S ")).count() >= 25, "{text}");
     assert!(other.0.lock().unwrap().is_empty());
     // The untraced bench ran the same physics: same pose as the traced.
-    let pose = |b: &Bench| b.motion.as_ref().unwrap().body.pose;
+    let pose = |b: &Bench| b.world.body.as_ref().unwrap().pose.pose;
     assert_eq!(pose(&traced), pose(&quiet));
-    assert!(quiet.motion.as_ref().unwrap().trace.is_none());
+    assert!(quiet.world.body.as_ref().unwrap().trace.is_none());
 }
 
 /// A bench without a scene whose drive registers follow `writes`
@@ -624,7 +623,7 @@ fn recorded(writes: &[(u64, u32, u32)], end: u64) -> String {
     // `applied` has it, with the left bridge at 0.
     power(&bench.chip.mcu, 0.0);
     let sink = Sink::default();
-    bench.motion.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
+    bench.world.body.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
     let mut pending = writes.iter().peekable();
     while bench.ticks < end {
         while pending.peek().is_some_and(|w| w.0 <= bench.ticks) {
@@ -735,10 +734,10 @@ fn a_constant_duty_reaches_the_physics_unchanged() {
     let mut last = None;
     while bench.ticks < 40 * physics::SPAN {
         bench.advance_motion(true);
-        let m = bench.motion.as_ref().unwrap();
-        if m.next != last {
-            last = m.next;
-            seen.push(m.duty);
+        let body = bench.world.body.as_ref().unwrap();
+        if body.next != last {
+            last = body.next;
+            seen.push(body.duty);
         }
         let deadline = bench.deadline(40 * physics::SPAN).min(bench.ticks + 128);
         bench.ticks = deadline;
@@ -747,12 +746,12 @@ fn a_constant_duty_reaches_the_physics_unchanged() {
 }
 
 fn pending(bench: &Bench) -> (Vec<physics::Event>, Vec<physics::Event>) {
-    let phy = bench.physics.as_ref().unwrap();
+    let phy = bench.world.physics.as_ref().unwrap();
     let physics::Reply::Snapshot(snap) = phy.send(physics::Request::LidarFlushSnapshot(bench.ticks)) else {
         panic!()
     };
-    let m = bench.motion.as_ref().unwrap();
-    (m.pending.iter().copied().collect(), snap.pending)
+    let body = bench.world.body.as_ref().unwrap();
+    (body.pending.iter().copied().collect(), snap.pending)
 }
 
 #[test]
@@ -803,9 +802,9 @@ fn a_restart_drops_the_queue_and_keeps_the_schedule() {
     run(&mut bench, 700 * physics::SPAN);
     power(&bench.chip.mcu, 0.0);
     run(&mut bench, 760 * physics::SPAN + 12_345);
-    let m = bench.motion.as_ref().unwrap();
-    let (next, started) = (m.next, m.started);
-    assert_eq!(m.inputs.bumper(), 0b11);
+    let grid = |b: &Bench| b.world.body.as_ref().map(|b| (b.next, b.started)).unwrap();
+    let before = grid(&bench);
+    assert_eq!(bench.motion.as_ref().unwrap().inputs.bumper(), 0b11);
     bench.restart_motion();
     let (queue, snapshot) = pending(&bench);
     // Only the switches and the wall code, again, for the restarted board.
@@ -820,7 +819,7 @@ fn a_restart_drops_the_queue_and_keeps_the_schedule() {
     assert_eq!(queue, [switch(0), switch(1), wall]);
     assert_eq!(snapshot, queue);
     let m = bench.motion.as_ref().unwrap();
-    assert_eq!((m.next, m.started, m.inputs.bumper()), (next, started, 0));
+    assert_eq!((grid(&bench), m.inputs.bumper()), (before, 0));
     run(&mut bench, 800 * physics::SPAN);
     assert_eq!(bench.motion.as_ref().unwrap().inputs.bumper(), 0b11);
 }
@@ -844,9 +843,9 @@ fn watch(
     let mut stops = Vec::new();
     while bench.ticks < end && !until(bench) {
         bench.advance_motion(true);
-        let m = bench.motion.as_ref().unwrap();
-        let span = m.next.unwrap() - physics::SPAN;
-        for e in &m.pending {
+        let body = bench.world.body.as_ref().unwrap();
+        let span = body.next.unwrap() - physics::SPAN;
+        for e in &body.pending {
             if matches!(e.signal, physics::Signal::Bumper { .. }) && !events.iter().any(|(_, seen)| seen == e) {
                 events.push((span, *e));
             }
@@ -970,10 +969,10 @@ fn a_scene_with_a_mesh_is_refused_where_the_body_has_no_room() {
     // The shell would reach into the box.
     let refused = bench.attach_scene((40, 40, 0.05), &grid, [1.1, 1.0, 0.0], None, &ground).unwrap_err();
     assert_eq!(refused, "scene start overlaps obstacle or boundary");
-    assert!(bench.lidar.is_none());
+    assert!(!bench.world.has_room());
     // Clear of it, the scene attaches; the grid alone has no such check.
     bench.attach_scene((40, 40, 0.05), &grid, [0.6, 1.0, 0.0], None, &ground).unwrap();
-    assert!(bench.lidar.is_some());
+    assert!(bench.world.has_room());
     bench.attach_scene((40, 40, 0.05), &grid, [1.1, 1.0, 0.0], None, &Default::default()).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }

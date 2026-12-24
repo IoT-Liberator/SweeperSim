@@ -10,6 +10,7 @@ pub(crate) mod floor;
 mod imu;
 pub(crate) mod lamps;
 pub(crate) mod motors;
+pub(crate) mod outputs;
 pub(crate) mod pinout;
 pub(crate) mod power;
 pub(crate) mod switches;

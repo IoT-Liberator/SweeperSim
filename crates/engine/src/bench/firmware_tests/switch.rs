@@ -15,7 +15,7 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     b.advance_motion(true);
     assert_eq!(pins(&b), [false, false, true, false]);
     let at = 173;
-    b.motion.as_mut().unwrap().queue([
+    b.world.body.as_mut().unwrap().queue([
         Event {
             tick: at + 1,
             signal: Signal::Drop {
@@ -48,16 +48,16 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     b.restart_motion();
     assert_eq!(pins(&b), [true, true, false, true]);
     assert_eq!(b.deadline(3 * PER_MS), b.ticks); // physical snapshot is due immediately
-    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, b.switches_and_keys.advance(at + 1 + PER_MS));
-    assert!(!b.switches_and_keys.pressed && b.switches_and_keys.cap());
+    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, b.world.switches.advance(at + 1 + PER_MS));
+    assert!(!b.world.switches.pressed && b.world.switches.cap());
     assert!(!b.chip.mcu.gpio_read_input(3, 0));
-    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, [b.switches_and_keys.compression(false)]);
+    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, [b.world.switches.compression(false)]);
     assert!(b.chip.mcu.gpio_read_input(3, 0));
     b.press_cap(1);
-    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, [b.switches_and_keys.compression(true)]);
-    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, [b.switches_and_keys.compression(false)]);
+    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, [b.world.switches.compression(true)]);
+    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, [b.world.switches.compression(false)]);
     assert!(!b.chip.mcu.gpio_read_input(3, 0));
-    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, b.switches_and_keys.advance(b.ticks + PER_MS));
+    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, b.world.switches.advance(b.ticks + PER_MS));
     assert!(b.chip.mcu.gpio_read_input(3, 0));
 }
 
@@ -84,7 +84,7 @@ fn real_mcu_switches_and_protection() {
     let mut inhibited = false;
     let mut levels = pins(&b);
     for ms in 0..opts.end / PER_MS {
-        let rig = |req| assert!(matches!(b.physics.as_ref().unwrap().send(req), Reply::Ok));
+        let rig = |req| assert!(matches!(b.world.physics.as_ref().unwrap().send(req), Reply::Ok));
         match ms {
             4000 => b.press_cap(5), // shorter than debounce
             4200 => b.set_bin_removed(true),
@@ -116,7 +116,7 @@ fn real_mcu_switches_and_protection() {
             if (start - 100..start).contains(&ms) && drive.iter().all(|v| v.abs() > 0.) {
                 moving[i] = true;
             }
-            if (start..start + 1000).contains(&ms) && b.switches_and_keys.lifted[i] && drive == [0.; 2] {
+            if (start..start + 1000).contains(&ms) && b.world.switches.lifted[i] && drive == [0.; 2] {
                 first_brake[i].get_or_insert(ms + 1);
             }
         }
@@ -130,7 +130,7 @@ fn real_mcu_switches_and_protection() {
         brushing |= (11500..12000).contains(&ms) && main;
         // The controller repeats the main request at 12.5 and 13 s.
         if (12600..13400).contains(&ms) {
-            assert_eq!(b.switches_and_keys.lifted, [true; 2]);
+            assert_eq!(b.world.switches.lifted, [true; 2]);
             assert_ne!(b.motion.as_ref().unwrap().inputs.cliff(), 0);
             assert!(!main, "main bridge re-enabled at {ms} ms");
             inhibited = true;

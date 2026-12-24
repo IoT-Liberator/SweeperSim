@@ -110,11 +110,11 @@ fn panel_keys_trace_as_a_mask_of_the_pressed_keys() {
     bench.press_key(2, 250);
     bench.watch_pins();
     bench.ticks = 20 + 250 * PER_MS;
-    let due = bench.switches_and_keys.advance(bench.ticks);
+    let due = bench.world.switches.advance(bench.ticks);
     crate::s50_wiring::switches::apply(&mut bench.chip, &bench.pinout, due);
     bench.watch_pins();
     bench.ticks += 2 * PER_MS;
-    let due = bench.switches_and_keys.advance(bench.ticks);
+    let due = bench.world.switches.advance(bench.ticks);
     crate::s50_wiring::switches::apply(&mut bench.chip, &bench.pinout, due);
     bench.watch_pins();
     assert_eq!(
@@ -145,4 +145,15 @@ fn bumper_switches_trace_as_a_mask_with_left_in_bit_0() {
         pin_events(&bench, 9),
         [[5, 9, 2, 0], [6, 9, 3, 0], [7, 9, 1, 0], [9, 9, 0, 0]]
     );
+}
+
+/// The body and the parts no chip holds are the bench's world, not fields of
+/// its own.
+#[test]
+fn a_bench_hands_out_its_world() {
+    let mut bench = bench();
+    bench.drive(0.0, 0.0);
+    bench.set_bin_removed(true);
+    let world: &crate::world::World = &bench.world;
+    assert!(world.switches.bin_removed && world.is_moving() && world.charging.is_some());
 }

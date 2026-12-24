@@ -35,9 +35,9 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
     b.attach_scene((60, 60, 0.05), &".".repeat(3600),
         [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
     b.advance_motion(true);
-    assert!(b.power.as_ref().unwrap().charging.seated);
+    assert!(b.world.charging.as_ref().unwrap().seated);
     b.motion.as_mut().unwrap().wall.set(2759);
-    b.motion.as_mut().unwrap().wall.update(&mut b.chip, &b.pinout, &b.points, b.power.as_ref());
+    b.update_wall();
     let mcu = &b.chip.mcu;
     select(mcu, false, false);
     assert_eq!(pin(mcu), Some(2759));
@@ -48,18 +48,16 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
     assert_eq!(pin(mcu), Some(0)); // pilot cannot feed the load
     select(mcu, true, true);
     assert_eq!(pin(mcu), Some(1303));
-    let board = b.power.as_mut().unwrap();
-    board.sample(&mut b.chip, 150 * PER_MS, 0.);
-    let wall = &mut b.motion.as_mut().unwrap().wall;
-    wall.update(&mut b.chip, &b.pinout, &b.points, Some(board));
+    b.sample_power(150 * PER_MS, 0.);
+    b.update_wall();
     let mcu = &b.chip.mcu;
     assert_eq!(pin(mcu), Some(4095));
     mcu.periph_write(0x4002_1018, 4, mcu.periph_read(0x4002_1018, 4) | (1 << 6));
     mcu.periph_write(0x4001_1804, 4, 0x4442_4444);
     mcu.periph_write(0x4001_1810, 4, 1 << 12);
     assert!((2220..=2230).contains(&pin(mcu).unwrap()));
-    board.sample(&mut b.chip, 153 * PER_MS, 0.);
-    wall.update(&mut b.chip, &b.pinout, &b.points, Some(board));
+    b.sample_power(153 * PER_MS, 0.);
+    b.update_wall();
     let mcu = &b.chip.mcu;
     select(mcu, true, false);
     assert!(matches!(pin(mcu), Some(1..=4094)));
@@ -88,21 +86,20 @@ fn a_scene_changes_the_supply_but_never_reseeds_the_pack_or_the_clock() {
     // Accumulate a readily observable amount of discharge without
     // stepping the CPU. Sampling earlier must not undo elapsed time.
     b.ticks = 300_000 * PER_MS;
-    let board = b.power.as_mut().unwrap();
-    board.sample(&mut b.chip, b.ticks, 1200.);
-    board.sample(&mut b.chip, b.ticks - 1, 0.);
+    b.sample_power(b.ticks, 1200.);
+    b.sample_power(b.ticks - 1, 0.);
     let drained = adc(&b);
     assert!(drained < initial);
     for spec in [&station, &Default::default(), &station, &Default::default()] {
         b.attach_scene((60, 60, 0.05), &grid, at, None, spec).unwrap();
-        b.deliver(b.ticks);
+        b.advance_motion(true);
         assert_eq!(b.chip.mcu.periph_read(0x4000_6c04, 2), 0x4321);
         assert_eq!(b.chip.mcu.periph_read(0x4000_281c, 2), 0x2468);
-        assert_eq!(b.power.as_ref().unwrap().charging.seated, spec.dock.is_some());
+        assert_eq!(b.world.charging.as_ref().unwrap().seated, spec.dock.is_some());
         assert!(!b.chip.mcu.gpio_read_input(4, 3)); // fresh pilot or no station
         if spec.dock.is_none() {
             assert_eq!(adc(&b), drained);
-            assert!(b.power.as_ref().unwrap().charging.ir.next.is_none());
+            assert!(b.world.charging.as_ref().unwrap().ir.next.is_none());
             for [p, n] in [[2, 6], [4, 0], [1, 5]] {
                 assert!(b.chip.mcu.gpio_read_input(p, n));
             }

@@ -186,7 +186,7 @@ impl Recorder {
         ticks: u64,
         duty: [f64; 2],
         motors: &crate::sensors::motors::Feedback,
-        board: Option<&crate::s50_wiring::power::PowerSection>,
+        board: Option<(&crate::s50_wiring::power::PowerSection, &crate::dock::Charging)>,
         chip: &dyn crate::processor::Processor,
     ) {
         if !self.power_enabled || self.failure.is_some() {
@@ -212,13 +212,13 @@ impl Recorder {
                 values[11] = motors.load_ma / 1000.;
             }
         }
-        if let Some(board) = board {
-            let b = &board.charging.battery;
+        if let Some((board, charging)) = board {
+            let b = &charging.battery;
             flags |= PACK
-                | u32::from(board.charging.seated) * SEATED
+                | u32::from(charging.seated) * SEATED
                 | u32::from(board.contact(chip)) * RATED
                 | u32::from(board.supply_on(chip)) * GATE
-                | u32::from(board.charging.pilot_active) * PILOT
+                | u32::from(charging.pilot_active) * PILOT
                 | u32::from(b.detector_v.is_some()) * DETECTOR
                 | u32::from(b.cut) * CUT;
             values[12..].copy_from_slice(&[

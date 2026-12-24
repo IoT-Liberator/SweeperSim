@@ -17,10 +17,8 @@ pub mod commands;
 use crate::processor::{stm32f103::{serial_base, F103}, Happened, Point, Processor, Reading, ResetCause, Value};
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use crate::{
-    sensors::switches_and_keys,
-    sensors::lidar,
-    physics,
     robot,
+    world::World,
     observe::latest_io,
     observe::telemetry,
     s50_wiring,
@@ -74,13 +72,9 @@ pub(crate) struct Bench {
     pub(crate) next_panel: u64,
     pub(crate) rx: std::collections::VecDeque<u8>,
     pub(crate) motion: Option<closed_loop::Motion>,
+    /// The body in its room and the parts no chip holds.
+    pub(crate) world: World,
     pub(crate) power: Option<s50_wiring::power::PowerSection>,
-    /// Whether the motion this bench starts traces the duty of each span.
-    pub(crate) trace_duty: bool,
-    pub(crate) lidar: Option<lidar::Lidar>,
-    pub(crate) physics: Option<physics::PhysicsHandle>,
-    /// Route the standalone MCU bench's viewer samples separately from the robot.
-    pub(crate) standalone_bench: bool,
     /// The IMU's interrupt line at the last look.
     pub(crate) imu_level: bool,
     pub(crate) sample_counts: Vec<u64>,
@@ -94,9 +88,6 @@ pub(crate) struct Bench {
     pub(crate) happened: Vec<Happened>,
     pub(crate) resets: Vec<(u64, &'static str)>,
     pub(crate) rx_inactive: usize,
-    pub(crate) switches_and_keys: switches_and_keys::SwitchesAndKeys,
-    /// The turntable state of the interval being run, set by the board.
-    pub(crate) table: Option<lidar::Table>,
     /// The STM32 this bench drives. It belongs to the bench and to the
     /// thread the bench runs on.
     pub(crate) chip: F103,
@@ -167,10 +158,7 @@ impl Bench {
             rx: Default::default(),
             motion: Default::default(),
             power: Default::default(),
-            trace_duty: Default::default(),
-            lidar: Default::default(),
-            physics: Default::default(),
-            standalone_bench: Default::default(),
+            world: World::new(robot.clone()),
             imu_level: Default::default(),
             sample_counts: Default::default(),
             events: Default::default(),
@@ -179,8 +167,6 @@ impl Bench {
             happened: Default::default(),
             resets: Default::default(),
             rx_inactive: Default::default(),
-            switches_and_keys: Default::default(),
-            table: Default::default(),
             chip,
             robot,
         })
@@ -191,7 +177,7 @@ impl Bench {
             return Err("Expected STM32 flash image with reset vectors".into());
         }
         let mut bench = Self::for_robot(robot)?;
-        bench.trace_duty = opts.trace_duty;
+        bench.world.trace_duty = opts.trace_duty;
         bench.start_mcu(opts, bytes)?;
         Ok(bench)
     }
@@ -223,7 +209,7 @@ impl Bench {
 
     /// What the board holds its chip's pins at after power-up or a reset.
     fn drive_board(&mut self) {
-        s50_wiring::switches::restore(&mut self.chip, &self.pinout, &self.robot, &self.switches_and_keys);
+        s50_wiring::switches::restore(&mut self.chip, &self.pinout, &self.robot, &self.world.switches);
         if let Some(level) = self.ap_idle {
             self.chip.set(self.pinout.application_idle, Value::Level(level));
         }
@@ -259,16 +245,7 @@ impl Bench {
     }
 
     pub(crate) fn inject(&mut self, opts: &Options) -> Result<(), String> {
-        if self.motion.is_some() {
-            self.advance_motion(opts.external);
-        } else if let Some(board) = &mut self.power {
-            if self.ticks >= board.charging.next_sample() {
-                board.sample(&mut self.chip, self.ticks, 0.);
-                s50_wiring::wall::Wall::for_robot(&self.robot).update(&mut self.chip, &self.pinout, &self.points, Some(board));
-            }
-        }
-        // Apply any physical cap edge before expiring a coincident press.
-        s50_wiring::switches::apply(&mut self.chip, &self.pinout, self.switches_and_keys.advance(self.ticks));
+        self.advance_motion(opts.external);
         self.service.inject(&mut self.chip, self.pinout.service_console, self.ticks)?;
         if self.next_rx.is_some_and(|at| self.ticks >= at) {
             let b = self.rx.pop_front().unwrap();
@@ -304,15 +281,15 @@ impl Bench {
             // Use applied levels only, including encoder transitions between
             // two physics boundaries. Several edges can share the same tick.
             let mut bits = u32::from(keys) | (u32::from(bumpers) << 3)
-                | (u32::from(self.switches_and_keys.cap()) << 9) | (u32::from(self.switches_and_keys.bin_removed) << 10)
+                | (u32::from(self.world.switches.cap()) << 9) | (u32::from(self.world.switches.bin_removed) << 10)
                 | (u32::from(m.inputs.cliff()) << 12);
             for side in 0..2 {
                 bits |= u32::from(m.levels[side]) << (5 + side);
-                bits |= u32::from(self.switches_and_keys.lifted[side]) << (7 + side);
+                bits |= u32::from(self.world.switches.lifted[side]) << (7 + side);
             }
-            if let Some(board) = &self.power {
-                bits |= u32::from(board.charging.seated) << 11;
-                bits |= latest_io::dock_flags(board.charging.ir.masks) & 0x0fff_0000;
+            if let Some(charging) = &self.world.charging {
+                bits |= u32::from(charging.seated) << 11;
+                bits |= latest_io::dock_flags(charging.ir.masks) & 0x0fff_0000;
             }
             rec.digital(self.ticks, bits);
         }
@@ -428,12 +405,7 @@ impl Bench {
             .into_iter()
             .chain(self.next_rx)
             .chain(self.service.deadline())
-            .chain(self.switches_and_keys.release_at)
-            .chain(self.motion.as_ref().and_then(|m| m.next))
-            .chain(self.power.as_ref().and_then(|b| b.charging.ir.next))
-            .chain(self.power.as_ref().filter(|_| self.motion.is_none()).map(|b| b.charging.next_sample()))
-            .chain(self.motion.as_ref().and_then(|m| m.pending.front().map(|e| e.tick)))
-            .fold(end, u64::min)
+            .fold(end.min(self.world.next_event()), u64::min)
     }
 
     pub(crate) fn processor_ready(&mut self, opts: &Options, at: u64) {

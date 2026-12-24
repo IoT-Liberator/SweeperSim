@@ -12,7 +12,7 @@ use sweepersim_sil::io::Board;
 /// what the motors' sense shows.
 pub(crate) fn view(bench: &Bench, wall: Option<u16>, wheel_current_a: [f64; 2], fan_tach_hz: u32) -> Board {
     let chip = &bench.chip;
-    let keys = &bench.switches_and_keys;
+    let keys = &bench.world.switches;
     board_view::view(Readings {
         tick: bench.ticks,
         cliff_adc: floor::readings(chip, &bench.pinout, &bench.robot).map(|code| code.unwrap_or(0)),
@@ -20,8 +20,8 @@ pub(crate) fn view(bench: &Bench, wall: Option<u16>, wheel_current_a: [f64; 2], 
         wheel_current_a,
         fan_tach_hz,
         switched: Switched { bin_removed: keys.bin_removed, cap: keys.cap(), wheel_drop: keys.lifted },
-        charging_side: bench.power.as_ref().map(|board| ChargingSide {
-            charging: &board.charging,
+        charging_side: bench.power.as_ref().zip(bench.world.charging.as_ref()).map(|(board, charging)| ChargingSide {
+            charging,
             contact: board.contact(chip),
             supply_on: board.supply_on(chip),
             ir_levels: board.receivers(chip),

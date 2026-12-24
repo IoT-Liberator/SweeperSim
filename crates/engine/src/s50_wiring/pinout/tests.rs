@@ -13,7 +13,7 @@ fn swapped_encoder_pins_swap_the_wheels() {
     bench.chip.mcu.init();
     bench.drive(0.0, 0.0);
     let left = physics::Event { tick: bench.ticks, signal: physics::Signal::Encoder { wheel: 0, high: true } };
-    bench.motion.as_mut().unwrap().queue([left]);
+    bench.world.body.as_mut().unwrap().queue([left]);
     bench.advance_motion(true);
     let level = |pin| bench.chip.mcu.gpio_read_input(4, pin);
     assert_eq!((level(9), level(11)), (false, true), "the left wheel's pulses arrive on PE11");
@@ -67,7 +67,7 @@ fn floor_sensors_keep_their_pins_by_name() {
     bench.chip.mcu.periph_write(0x4001_1410, 4, 1 << 15);
     // The second sensor of the file, now the left side one, sees no floor.
     let gone = physics::Event { tick: bench.ticks, signal: physics::Signal::Floor { sensor: 1, missing: true } };
-    bench.motion.as_mut().unwrap().queue([gone]);
+    bench.world.body.as_mut().unwrap().queue([gone]);
     bench.advance_motion(true);
     let gpio = bench.chip.mcu.sys().p.gpio.borrow();
     let read = |port, pin| gpio.analog_pin_value(port, pin);

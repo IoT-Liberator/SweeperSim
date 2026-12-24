@@ -33,7 +33,7 @@ fn panel_loader_blink_is_independent_of_the_raw_compare_observer() {
 fn bin_state_is_explicit_and_persistent() {
     let mut b = Bench::default();
     b.chip.boot(&[], 64);
-    crate::s50_wiring::switches::restore(&mut b.chip, &b.pinout, &b.robot, &b.switches_and_keys);
+    crate::s50_wiring::switches::restore(&mut b.chip, &b.pinout, &b.robot, &b.world.switches);
     assert!(!b.chip.mcu.gpio_read_input(2, 13));
     for (command, expected) in [("bin out", true), ("bin out", true), ("bin in", false)] {
         let Some(Command::Bin { removed }) = parse(command) else { panic!("bin command") };

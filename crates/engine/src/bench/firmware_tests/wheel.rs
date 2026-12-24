@@ -40,7 +40,7 @@ fn run(locked: bool, target: f32) {
             initial = Some(counts);
             if locked {
                 assert!(matches!(
-                    b.physics.as_ref().unwrap().send(Request::BlockWheel {
+                    b.world.physics.as_ref().unwrap().send(Request::BlockWheel {
                         side,
                         blocked: true
                     }),
@@ -67,7 +67,7 @@ fn run(locked: bool, target: f32) {
             pulses_start = b.motion.as_ref().unwrap().pulses[side];
         }
         if !locked && ms == 23_000 {
-            let Reply::Snapshot(s) = b.physics.as_ref().unwrap().send(Request::Snapshot) else {
+            let Reply::Snapshot(s) = b.world.physics.as_ref().unwrap().send(Request::Snapshot) else {
                 unreachable!()
             };
             last_second = s.pulses[side];
@@ -105,7 +105,7 @@ fn run(locked: bool, target: f32) {
     }
     let initial = initial.unwrap();
     let rises = b.motion.as_ref().unwrap().pulses[side] - pulses_start;
-    let Reply::Snapshot(s) = b.physics.as_ref().unwrap().send(Request::Snapshot) else {
+    let Reply::Snapshot(s) = b.world.physics.as_ref().unwrap().send(Request::Snapshot) else {
         unreachable!()
     };
     eprintln!("locked={locked} target={target} counts={initial:?}->{counts:?} physical={:?} delivered_after_settling={rises} rim={:?} peak_mA={peak} over={high}/{samples} limited={limited} stop={stop:?} braked={braked} changes={} first={:?}",s.pulses, s.wheels,status.len(),&status[..status.len().min(12)]);
@@ -156,7 +156,7 @@ fn real_mcu_no_translation_with_spinning_tyres() {
     let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.20, 0.);
     assert!(matches!(
-        b.physics.as_ref().unwrap().send(Request::NoTraction),
+        b.world.physics.as_ref().unwrap().send(Request::NoTraction),
         Reply::Ok
     ));
     let mut wire = Decoder::default();
@@ -189,7 +189,7 @@ fn real_mcu_no_translation_with_spinning_tyres() {
             }
         }
     }
-    let Reply::Snapshot(s) = b.physics.as_ref().unwrap().send(Request::Snapshot) else {
+    let Reply::Snapshot(s) = b.world.physics.as_ref().unwrap().send(Request::Snapshot) else {
         unreachable!()
     };
     let distance = s.pose[0].hypot(s.pose[1]);
