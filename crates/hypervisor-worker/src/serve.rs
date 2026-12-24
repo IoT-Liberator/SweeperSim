@@ -5,7 +5,7 @@
 //!
 //! Protocol ticks are 24 MHz, as for the R16, whatever the host's counter.
 //! `RUN_QUANTUM`: run for `step` ticks; `wake_limit` also bounds the run when
-//! it is nearer.
+//! it is nearer. Once the guest has ended, a quantum is a fault.
 //!
 //! Profile `a64-virt`: the host has loaded RAM; `INIT`'s one line is
 //! `entry PC TREE`, both addresses in hex or decimal. UART 0 is the PL011.
@@ -242,7 +242,8 @@ mod worker {
                 }
                 reply.idle_jump = self.ticks(self.machine.stats.idle_ticks - idle);
             } else {
-                reply.stop = stop::REQUESTED;
+                reply.stop = stop::FAULT;
+                reply.set_fault("the guest has ended");
             }
             self.flush(worker)?;
             reply.status = self.status()?;

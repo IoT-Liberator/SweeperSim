@@ -52,6 +52,8 @@ impl Script {
 
 struct StandIn {
     script: Script,
+    /// Bytes its console sends, each at its tick.
+    sends: Vec<(u64, u8)>,
     now: u64,
     until: u64,
 }
@@ -67,8 +69,13 @@ impl Processor for StandIn {
         self.until = until;
         Ok(self.now)
     }
-    fn finish(&mut self, _: &mut Vec<Happened>) -> Result<u64, String> {
+    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, String> {
         self.now = self.now.max(self.until);
+        let port = Point(self.script.at("UART2") as u32);
+        while self.sends.first().is_some_and(|&(at, _)| at <= self.now) {
+            let (at, byte) = self.sends.remove(0);
+            out.push(Happened::Byte { at, port, byte });
+        }
         Ok(self.now)
     }
     fn reset(&mut self, _: ResetCause) -> Result<(), String> {
@@ -104,9 +111,14 @@ impl Processor for StandIn {
 
 /// A walled room of 4 by 3 m, the robot in its middle heading along x.
 fn open() -> (SwitchbotK10Plus, Script) {
+    open_sending(Vec::new())
+}
+
+/// The same, its console sending these bytes.
+fn open_sending(sends: Vec<(u64, u8)>) -> (SwitchbotK10Plus, Script) {
     let robot = Arc::new(Robot::parse(DESCRIPTION).unwrap());
     let script = Script::default();
-    let chip = StandIn { script: script.clone(), now: 0, until: 0 };
+    let chip = StandIn { script: script.clone(), sends, now: 0, until: 0 };
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let ground = Default::default();
@@ -160,7 +172,7 @@ fn duty_on_the_pwm_pins_moves_the_body_and_its_sensors_say_so() {
         // 0.31 mm a pulse, two edges each, over at least 10 cm.
         assert!(script.changes(encoder) > 500, "{encoder}: {}", script.changes(encoder));
     }
-    assert!(script.numbers("switch.in4")[0] > 0.25, "the left wheel's current");
+    assert!(script.numbers("switch.in4")[0] > 0.08, "the left wheel's current");
 }
 
 #[test]
@@ -192,6 +204,41 @@ fn a_wall_ahead_closes_the_bumper() {
     for bumper in ["GPIO1_A3", "GPIO1_A4"] {
         assert_eq!(script.seen(bumper), Value::Level(false), "{bumper}, x {}", class.truth().pose[0]);
     }
+}
+
+/// The wheels' currents as measured on a K10+ cleaning a room, in the log unit
+/// of its software, 131 of them a volt at the converter: 13 to 15 driving
+/// straight, 48 at the highest there and 73 at the highest in its logs. Held
+/// against a wall the simulated wheels stay between the two.
+#[test]
+fn a_wheel_draws_what_was_measured_driving_and_pressed() {
+    let (mut class, script) = open();
+    let current = || 131.0 * script.numbers("switch.in4")[0];
+    let pressed = || script.seen("GPIO1_A3") == Value::Level(false);
+    drive(&script, 0.6, 0.6);
+    run(&mut class, 1.5);
+    let free = current();
+    assert!((13.0..=15.0).contains(&free), "{free}");
+    run(&mut class, 12.0);
+    assert!(pressed(), "x {}", class.truth().pose[0]);
+    let mean = (0..100).map(|_| { run(&mut class, 0.02); current() }).sum::<f64>() / 100.0;
+    assert!((45.0..=57.0).contains(&mean), "{mean}");
+}
+
+#[test]
+fn a_console_line_is_told_at_the_time_its_end_left_the_port() {
+    let (mut class, _) = open_sending(vec![(100, b'o'), (200, b'k'), (300, b'\n')]);
+    let mut told = Vec::new();
+    class.run(tick::PER_MS, &mut told).unwrap();
+    assert_eq!(told, [Told::Console { at: 300, line: b"ok".to_vec() }]);
+}
+
+#[test]
+fn the_kernel_is_told_the_console_the_description_wires() {
+    let robot = Robot::parse(DESCRIPTION).unwrap();
+    assert_eq!(session::bootargs(&robot, "linux").unwrap(), "earlycon=uart8250,mmio32,0xff0c0000");
+    let moved = Robot::parse(&DESCRIPTION.replace("linux:UART2", "linux:UART4")).unwrap();
+    assert_eq!(session::bootargs(&moved, "linux").unwrap(), "earlycon=uart8250,mmio32,0xff0e0000");
 }
 
 #[test]

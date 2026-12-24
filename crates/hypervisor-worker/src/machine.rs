@@ -68,6 +68,8 @@ pub struct Stats {
     pub timer_exits: u64,
     pub calls: u64,
     pub interrupted: u64,
+    /// Times what the CPUs share was locked.
+    pub locks: u64,
     /// Counter ticks skipped while the guest waited.
     pub idle_ticks: u64,
 }

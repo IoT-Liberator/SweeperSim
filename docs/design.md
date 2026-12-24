@@ -21,12 +21,12 @@ flowchart LR
 ```rust
 pub struct Description {
     pub name: String, pub profile: u32, pub board: Option<String>,  // board: which class fits
-    pub processors: Vec<ProcessorSpec>,      // name, chip, role, optional
+    pub processors: Vec<ProcessorSpec>,      // name, chip, role
     pub tightly_coupled: bool,               // true: emulated and library processors never mix
     pub wires: BTreeMap<Signal, String>,     // left wheel PWM -> "mcu:PB1"
     pub body: Model, pub mesh: Option<PathBuf> }   // and sensors, battery, dock contacts
 ```
-A processor's role is motion, navigation, both or neither. Firmware libraries already know the first three. Leaving out an optional processor is not mixing.
+A processor's role is motion, navigation, both or neither. Firmware libraries already know the first three.
 
 **World** is the body in its room. It works in values, so a run without chips builds no chip.
 ```rust
@@ -117,7 +117,7 @@ Platform code: only I/O (virtualisation included), threads, UI and IPC. A check 
 
 ## Does it hold?
 
-**K10+.** Its SDF names `linux` (RK3308, role both) and `radio` (RTL8762C, role neither, optional). `SwitchbotK10Plus` opens Linux alone, with IMU and analog switch beside it, and wires the wheels to its pins. Neither `Processor` nor `RoborockS50` may change for this.
+**K10+.** Its SDF names `linux` (RK3308, role both) and `radio` (RTL8762C, role neither). `SwitchbotK10Plus` opens Linux alone, with IMU and analog switch beside it, and wires the wheels to its pins. Neither `Processor` nor `RoborockS50` may change for this.
 
 **G1.** Two processors, AM308S and ESP32, roles and wiring marked unconfirmed. `MijiaG1` runs libraries now.
 

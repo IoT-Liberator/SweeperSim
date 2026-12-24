@@ -15,6 +15,10 @@ mod tests;
 
 pub(crate) use library::clock as library_clock;
 
+/// The buttons of a session whose one processor runs its own image: the keys
+/// Power, which starts a cleaning, and Home.
+pub(crate) const IMAGE_BUTTONS: [&str; 2] = ["start", "dock"];
+
 use crate::{
     library_runner::engine::{Graph, SceneSpec},
     processor::{Inspect, Inspected},

@@ -191,3 +191,18 @@ brush load and tachometer pulses per turn (see the
 [S50 SDF](../robots/s50/robot.sdf)). Brush turning directions are not verified.
 There is no pressure or filter sensor, debris or tangling. Recorded brush and
 fan signals are listed in [telemetry.md](telemetry.md).
+
+## Known limits
+
+What the simulated robots do differently from real ones. Each line is a place to start contributing.
+
+- On floors made of a mesh a robot gains small amounts of energy, and may lift by up to about 11 mm.
+- The S50 and the S6 Pure lift on the soft rug.
+- The K10+ loiters at walls and corners, and may stop there with a fault.
+- The K10+ follows walls by bumping, and covers a small room slowly.
+- The K10+'s inertial sensor is quieter than the robot's: vertical acceleration spreads over 9.8 to 10.2 m/s², not 9.1 to 11.0, and the gyro has almost no bias.
+- Glass is a wall to every scanner. A K10+'s beam goes through a shower's glass except head-on, and its map shows reflections beyond the walls.
+- Scanner ranges have no noise; a K10+'s at rest spread 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m.
+- The K10+'s software may read a full pack as low, and then refuse to start.
+- The K10+'s docking and charging are not modelled.
+- Two runs of the same input differ on the K10+: its processor runs on the computer's own cores, in real time.

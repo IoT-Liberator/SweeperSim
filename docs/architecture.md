@@ -15,7 +15,7 @@
 | `crates/unicorn-worker` | The process that runs the ARM Linux guest on Unicorn. GPL-2.0-only; a separate program on purpose. |
 | `crates/worker-link` | The messages between the engine and that process. |
 | `crates/cpu` | What a board needs from its CPU, and the choice between emulation and virtualisation. |
-| `crates/hypervisor-worker` | Runs an ARM guest on the host's hypervisor ([README](../crates/hypervisor-worker/README.md)). No session uses it. |
+| `crates/hypervisor-worker` | Runs an ARM guest on the host's hypervisor ([README](../crates/hypervisor-worker/README.md)): the K10+'s processor in a session. |
 | `crates/robots` | The list of built-in robots, generated from `robots/registry.tsv`. |
 | `crates/s50-serial-link` | `sweepersim-s50-serial-link`: the serial protocol between the two processors. |
 
@@ -52,4 +52,4 @@ Virtual time is the only clock. The world advances in the same way for every kin
 4. The reply carries plain data: encoder edges, scanner returns, IMU samples, bumper, cliff and dock state.
 5. The processor side commits them to its pins (`sensors`) at their own ticks, and `observe` publishes what a viewer may see.
 
-Wall time can delay a step, never change its result.
+Wall time can delay a step, never change its result, except with a processor that runs on the computer's own cores (`rk3308/`): it follows the real clock, and its runs differ from one another.

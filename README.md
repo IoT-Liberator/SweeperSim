@@ -107,6 +107,7 @@ The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with liba
 | Describe a house or a robot | [Scene format](docs/scene-format.md), [physics models](docs/physics-models.md), [robots](robots/README.md) |
 | Read recordings | [Telemetry](docs/telemetry.md) |
 | Change the code | [Contributing](CONTRIBUTING.md), [module map](docs/architecture.md), [planned design](docs/design.md), [interface guidelines](docs/interface-guidelines.md) |
+| See what differs from real robots | [Known limits](docs/physics-models.md#known-limits) |
 
 ## Licensing
 

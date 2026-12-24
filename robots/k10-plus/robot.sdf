@@ -2,10 +2,11 @@
 <!-- The SwitchBot K10+, as far as it is known. Confirmed by the maker: mass,
      diameter, height, battery, 30 W, 2500 Pa, one side brush on the right, the
      mop cloth over the main brush. Positions come from a photograph of the
-     inside (8 mm either way). Everything not said to be confirmed is an
-     estimate that has to be measured on a robot: nothing here was. The radio
-     and Wi-Fi parts are confirmed by a teardown. REP-103 frame, SI units; the
-     origin is the centre of the shell at floor level. -->
+     inside (8 mm either way). The radio and Wi-Fi parts are confirmed by a
+     teardown. What else rests on a measurement, and on which, is in README.md
+     beside this file; everything else is an estimate that has to be measured on
+     a robot. REP-103 frame, SI units; the origin is the centre of the shell at
+     floor level. -->
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="switchbot_k10_plus">
     <sim:profile>5</sim:profile>
@@ -736,12 +737,13 @@
       <sim:torque_nm_per_a>1.27</sim:torque_nm_per_a>
       <sim:reference_v>14.4</sim:reference_v>
     </sim:wheel_motor>
-    <!-- Motor currents reach the converter's 1.8 V through full scales in mA
-         that are unconfirmed: a wheel rolling freely reads about 0.3 V, as do
-         the fan, the main brush 0.1 V and the side brush 0.06 V at any duty.
-         The tachometer is an estimate too. -->
+    <!-- Motor currents reach the converter's 1.8 V through full scales in mA.
+         The wheels' is such that a wheel rolling freely reads about 0.1 V, which
+         is what a K10+ reads driving straight. The others are unconfirmed: the fan reads about
+         0.3 V, the main brush 0.1 V and the side brush 0.06 V at any duty. The
+         tachometer is an estimate too. -->
     <sim:motor_feedback>
-      <sim:current_ma>285 285 6000 9000 4400</sim:current_ma>
+      <sim:current_ma>850 850 6000 9000 4400</sim:current_ma>
       <sim:fan_counts>683 683</sim:fan_counts>
       <sim:main_brush_counts>228 228</sim:main_brush_counts>
       <sim:side_brush_counts>137 137</sim:side_brush_counts>

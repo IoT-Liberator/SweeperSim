@@ -30,7 +30,6 @@ fn quantum(host: &mut Host, step: u64, events: &mut Vec<Event>) -> QuantumReply 
     let reply: QuantumReply = reply.get();
     host.collect_tx(reply.status.tx_overflow, |e| events.push(e))
         .unwrap();
-    assert_eq!(reply.fault(), None);
     reply
 }
 
@@ -52,7 +51,7 @@ fn quanta_uart_pause_and_power_off() {
 
     let mut events = Vec::new();
     let first = quantum(&mut host, 2 * MS, &mut events);
-    assert_eq!(first.stop, stop::BUDGET);
+    assert_eq!((first.stop, first.fault()), (stop::BUDGET, None));
     assert!(
         first.status.ticks >= 2 * MS && first.status.ticks < 40 * MS,
         "{}",
@@ -80,6 +79,10 @@ fn quanta_uart_pause_and_power_off() {
         .collect();
     assert_eq!(String::from_utf8_lossy(&text), "ready\nok\n");
     assert_eq!(events.iter().filter(|e| e.kind == GUEST_POWER).count(), 1);
+    // Nothing runs after the guest's end: asking for it is an error.
+    let after = quantum(&mut host, MS, &mut events);
+    assert_eq!(after.stop, stop::FAULT);
+    assert_eq!(after.fault().as_deref(), Some("the guest has ended"));
 
     host.send_empty(op::SHUTDOWN).unwrap();
     host.wait_reply().unwrap();

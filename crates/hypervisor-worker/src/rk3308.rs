@@ -28,6 +28,8 @@ pub type Chip = Arc<Mutex<Rk3308>>;
 struct Board {
     chip: Chip,
     hz: u64,
+    /// The last access was to a pad and changed nothing else.
+    quiet: bool,
 }
 
 impl Board {
@@ -45,31 +47,36 @@ impl Board {
         }
     }
 
-    fn at(&self, now: u64) -> MutexGuard<'_, Rk3308> {
+    /// Make one access to the chip as of `now` ticks.
+    fn access<T>(&mut self, address: u64, now: u64, make: impl FnOnce(&mut Rk3308) -> T) -> T {
         let ns = self.ns(now);
-        let mut chip = self.chip();
+        let mut chip = self.chip.lock().unwrap_or_else(|e| e.into_inner());
+        let nothing_due = chip.next_event().is_none_or(|at| at > ns);
+        let before = chip.pad_interrupt(address);
         chip.advance(ns);
-        chip
+        let value = make(&mut chip);
+        self.quiet = nothing_due && before.is_some() && chip.pad_interrupt(address) == before;
+        Self::report(&mut chip);
+        value
     }
 }
 
 impl Bus for Board {
     fn read(&mut self, address: u64, size: u8, now: u64) -> Option<u64> {
-        let mut chip = self.at(now);
-        let value = chip.read(address, size).map(u64::from);
-        Self::report(&mut chip);
-        value
+        self.access(address, now, |chip| chip.read(address, size).map(u64::from))
     }
 
     fn write(&mut self, address: u64, size: u8, value: u64, now: u64) -> bool {
-        let mut chip = self.at(now);
-        let answered = chip.write(address, size, value as u32);
-        Self::report(&mut chip);
-        answered
+        self.access(address, now, |chip| chip.write(address, size, value as u32))
+    }
+
+    fn quiet(&self) -> bool {
+        self.quiet
     }
 
     fn advance(&mut self, now: u64) {
-        drop(self.at(now));
+        let ns = self.ns(now);
+        self.chip().advance(ns);
     }
 
     fn transfer(&mut self, base: u64, ram: &mut [u8]) {
@@ -111,6 +118,7 @@ pub fn attach<V: Vcpu>(machine: &mut Machine<V>) -> Chip {
     machine.attach(Box::new(Board {
         chip: chip.clone(),
         hz,
+        quiet: false,
     }));
     chip
 }

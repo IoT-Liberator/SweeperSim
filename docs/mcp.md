@@ -60,7 +60,8 @@ Calls that act on a session take `session`, and most also `generation`, both
 from the session's replies. Times are virtual: `clock.committed_ns` is a decimal
 string. True yaw is not wrapped to one turn. Runs are deterministic: the same
 artifacts, scene and calls give the same results, and `session_status` returns a
-`digest` of the run to check it.
+`digest` of the run to check it. A processor that runs on the computer's own
+cores (RK3308, under [Firmware](#firmware)) is the exception.
 
 ## Tools
 
@@ -170,6 +171,13 @@ A robot whose one processor does both (chip RK3308) takes `linux_boot` in that
 slot. It runs on the computer's own ARM64 cores, needs no emulation options,
 and two runs of one input differ. `path` is a flash image file as above, or
 your arm64 `Image`, with `tree` naming its device tree and optionally `initrd`.
+On a Mac the `sweepersim-hypervisor-worker` beside `sweepersim` must be signed
+once after each build, from the checkout:
+
+```sh
+codesign --force --sign - --entitlements crates/hypervisor-worker/entitlements.plist \
+    target/release/sweepersim-hypervisor-worker
+```
 
 A `sid16.bin` in or beside it is refused. Read [linux-boot.md](linux-boot.md)
 (resource `sweepersim://linux-boot`) first: it lists the devices that exist.

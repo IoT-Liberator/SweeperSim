@@ -22,6 +22,11 @@ struct Shared {
     /// What the thread is sleeping towards.
     sleeping_to: AtomicU64,
     quit: AtomicBool,
+    /// How long before the deadline the thread spins.
+    spin_ns: u64,
+    /// How often a new deadline has had to wake the thread.
+    #[cfg(test)]
+    woken: AtomicU64,
     /// Held while firing on request; `false` once the vCPU is going away.
     alive: Mutex<bool>,
     wake: Condvar,
@@ -49,8 +54,8 @@ impl Shared {
                 continue;
             }
             let now = self.now();
-            if at > now.saturating_add(SPIN_NS) {
-                let sleep = Duration::from_nanos((at - now - SPIN_NS).min(1_000_000_000));
+            if at > now.saturating_add(self.spin_ns) {
+                let sleep = Duration::from_nanos((at - now - self.spin_ns).min(1_000_000_000));
                 held = self
                     .wake
                     .wait_timeout(held, sleep)
@@ -58,9 +63,12 @@ impl Shared {
                     .0;
                 continue;
             }
-            while self.now() < at && self.at.load(SeqCst) == at {
+            // Not holding the lock: a kick must not wait for the deadline.
+            drop(held);
+            while self.now() < at && self.at.load(SeqCst) == at && !self.quit.load(SeqCst) {
                 std::hint::spin_loop();
             }
+            held = self.alive.lock().unwrap_or_else(|e| e.into_inner());
             if self.at.compare_exchange(at, NEVER, SeqCst, SeqCst).is_ok() {
                 (self.fire)();
             }
@@ -90,11 +98,18 @@ impl Watchdog {
     /// `fire` must make the vCPU leave `run`, or its next `run` if it is not
     /// inside one.
     pub fn new(fire: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+        Self::spinning(SPIN_NS, fire)
+    }
+
+    fn spinning(spin_ns: u64, fire: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
         let shared = Arc::new(Shared {
             epoch: Instant::now(),
             at: AtomicU64::new(NEVER),
             sleeping_to: AtomicU64::new(NEVER),
             quit: AtomicBool::new(false),
+            spin_ns,
+            #[cfg(test)]
+            woken: AtomicU64::new(0),
             alive: Mutex::new(true),
             wake: Condvar::new(),
             fire: Box::new(fire),
@@ -114,7 +129,13 @@ impl Watchdog {
     pub fn arm(&self, ns: u64) {
         let at = self.shared.now().saturating_add(ns);
         self.shared.at.store(at, SeqCst);
-        if at < self.shared.sleeping_to.load(SeqCst) {
+        // The thread wakes `spin_ns` before what it sleeps towards and looks
+        // again: only a deadline that leaves less than half of that to spin,
+        // or none, has to wake it.
+        let sleeping_to = self.shared.sleeping_to.load(SeqCst);
+        if at < sleeping_to.saturating_sub(self.shared.spin_ns / 2) {
+            #[cfg(test)]
+            self.shared.woken.fetch_add(1, SeqCst);
             let _held = self.shared.alive.lock().unwrap_or_else(|e| e.into_inner());
             self.shared.wake.notify_one();
         }
@@ -149,6 +170,51 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicU32;
     use sweepersim_cpu::vcpu::Kick;
+
+    fn until_asleep(dog: &Watchdog) {
+        let began = Instant::now();
+        while dog.shared.sleeping_to.load(SeqCst) == NEVER {
+            assert!(began.elapsed() < Duration::from_secs(20), "never looked");
+            std::thread::yield_now();
+        }
+    }
+
+    /// A vCPU arms its deadline again on every entry, a little earlier or
+    /// later than before: that wakes nobody.
+    #[test]
+    fn arming_the_same_deadline_again_wakes_nobody() {
+        const HOUR: u64 = 3_600_000_000_000;
+        let dog = Watchdog::new(|| ()).unwrap();
+        dog.arm(HOUR);
+        until_asleep(&dog);
+        let slept_on = dog.shared.sleeping_to.load(SeqCst);
+        for _ in 0..100 {
+            // 50 us earlier than the thread sleeps towards.
+            dog.arm(slept_on - 50_000 - dog.shared.now());
+        }
+        assert_eq!(dog.shared.woken.load(SeqCst), 1, "the first only");
+        dog.arm(HOUR / 2);
+        assert_eq!(dog.shared.woken.load(SeqCst), 2);
+    }
+
+    /// Another CPU kicks while it holds the devices: it must not wait for
+    /// this one's deadline.
+    #[test]
+    fn a_kick_does_not_wait_for_a_spinning_thread() {
+        let dog = Watchdog::spinning(u64::MAX / 2, || ()).unwrap();
+        dog.arm(3_600_000_000_000);
+        until_asleep(&dog);
+        std::thread::sleep(Duration::from_millis(20));
+        let trigger = dog.trigger();
+        let (done, kicked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            trigger.kick();
+            done.send(())
+        });
+        let returned = kicked.recv_timeout(Duration::from_secs(10));
+        dog.disarm();
+        returned.expect("the kick waited for the thread");
+    }
 
     #[test]
     fn fires_once_at_the_armed_time_and_not_after_drop() {

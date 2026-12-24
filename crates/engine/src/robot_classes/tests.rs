@@ -18,6 +18,8 @@ fn a_board_has_its_class() {
         let robot = crate::robot::resolve_value(name).unwrap().robot;
         assert_eq!(class_of(robot.board.as_deref()).board, board, "{name}");
     }
+    let k10 = crate::robot::Robot::parse(include_str!("../../../../robots/k10-plus/robot.sdf")).unwrap();
+    assert_eq!(class_of(k10.board.as_deref()).board, "switchbot_k10_plus");
     for unknown in [Some("my_board"), None] {
         assert_eq!(class_of(unknown).board, "");
     }

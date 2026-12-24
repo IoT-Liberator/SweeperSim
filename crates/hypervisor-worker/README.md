@@ -15,7 +15,8 @@ devices and the clock.
 | Allwinner R16 (32-bit Cortex-A7) on a Mac | Impossible: Apple Silicon has no AArch32. Emulated by `sweepersim-unicorn-worker` |
 | Cortex-M | Cannot be virtualised on any of these hosts |
 
-No simulator session uses `sweepersim-hypervisor-worker`.
+A session of a robot with an RK3308, such as the K10+, runs it in
+`sweepersim-hypervisor-worker`.
 
 ## Parts
 
@@ -119,7 +120,12 @@ SARADC, four I2C and three SPI masters, the timer, two PL330 DMA controllers
 and the NAND flash controller. The caller wires pins, serial bytes, voltages and
 bus devices to the chip; a device's own delays end in the guest's virtual time.
 The chip's bus masters reach guest RAM through `Rk3308::transfer`, which the
-run loop calls after each register access and on each step of time. USB, SD/MMC,
+run loop calls after a register access and on each step of time. An access to a
+GPIO bank's data or pad register that changes no interrupt line and finds nothing
+due is quiet (`Bus::quiet`): the CPU goes on at once, with one lock of the
+devices and one of the chip. Linux writes a pin with a read and a write of the
+data register, and drivers that set select lines and then convert need the two
+to be short. USB, SD/MMC,
 the audio blocks, TSADC, OTP and two register files are not modelled: they read
 zero, and the machine says so once for each.
 

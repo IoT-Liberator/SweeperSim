@@ -645,3 +645,16 @@ fn only_the_scheduled_press_is_left_to_the_robot() {
     // The robot says itself when it has made the first.
     assert_eq!(status, [InjectionStatus::Pending, refused.clone(), refused]);
 }
+
+/// A session of one virtualised processor promises only what its class takes:
+/// the robot has no switch under its scanner's cap.
+#[test]
+fn a_virtualised_processor_offers_its_keys_and_no_cap_fault() {
+    let mut virtualised = config(None);
+    let flash = SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage("flash".into()) };
+    virtualised.slots = [(SlotId("linux".into()), flash)].into();
+    let capabilities = super::images_for(&virtualised);
+    assert!(!capabilities.fault_kinds.contains("cap_pressed"));
+    assert!(capabilities.fault_kinds.contains("bin_removed"), "{:?}", capabilities.fault_kinds);
+    assert_eq!(capabilities.buttons, ["dock", "start"].map(String::from).into());
+}

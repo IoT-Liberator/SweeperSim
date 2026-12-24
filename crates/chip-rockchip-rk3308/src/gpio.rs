@@ -2,7 +2,7 @@
 //! One GPIO bank in the first register layout of
 //! `drivers/gpio/gpio-rockchip.c` (version register zero). No debounce.
 
-const DATA: u32 = 0x00;
+pub const DATA: u32 = 0x00;
 const DIRECTION: u32 = 0x04;
 const ENABLE: u32 = 0x30;
 const MASK: u32 = 0x34;
@@ -12,7 +12,7 @@ const STATUS: u32 = 0x40;
 const RAW_STATUS: u32 = 0x44;
 const DEBOUNCE: u32 = 0x48;
 const END_OF_INTERRUPT: u32 = 0x4c;
-const PADS: u32 = 0x50;
+pub const PADS: u32 = 0x50;
 
 #[derive(Default)]
 pub struct Gpio {

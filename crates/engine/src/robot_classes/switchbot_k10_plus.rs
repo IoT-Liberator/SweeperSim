@@ -30,6 +30,7 @@ use crate::{
     world::{Change, Outputs, Room, World},
 };
 use std::sync::Arc;
+use sweepersim_chip_rockchip_rk3308 as chip;
 use wiring::Wiring;
 
 pub(super) const CLASS: Class =
@@ -47,15 +48,15 @@ fn open(setup: Setup) -> Result<Box<dyn Session>, String> {
 
 /// The reference of the RK3308's converter, V: a full share of the motors'
 /// sense.
-const REFERENCE_V: f64 = 1.8;
+const REFERENCE_V: f64 = chip::ADC_REFERENCE_MV as f64 / 1000.0;
 /// How often the scanner's measurements are handed to the scanner's model.
 const SCAN_STEP: u64 = 10 * tick::PER_MS;
 
 /// What the processor says about itself and its program.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Told {
-    /// A line of the program's console, without its end.
-    Console(Vec<u8>),
+    /// A line of the program's console, without its end, and when that left.
+    Console { at: u64, line: Vec<u8> },
     /// A line about the chip; `ends`: why the run cannot go on.
     Notice { line: String, ends: Option<String> },
 }
@@ -288,9 +289,9 @@ impl SwitchbotK10Plus {
     fn tell(&mut self, out: &mut Vec<Told>) {
         for happened in self.happened.drain(..) {
             match happened {
-                Happened::Byte { port, byte, .. } if port == self.wiring.console => {
+                Happened::Byte { at, port, byte } if port == self.wiring.console => {
                     if byte == b'\n' {
-                        out.push(Told::Console(std::mem::take(&mut self.console)));
+                        out.push(Told::Console { at, line: std::mem::take(&mut self.console) });
                     } else if byte != b'\r' {
                         self.console.push(byte);
                     }

@@ -58,7 +58,7 @@ pub struct PhysicsV1 {
     /// 4 cap present, 5 roller present, 6 standalone bench. Absent values are zero.
     pub flags: u32,
     /// The description's `sim:profile`: 1 roborock_s50, 2 roborock_s6_pure,
-    /// 3 switchbot_k10_plus, 4 xiaomi_mijia_g1_mjstg1, 0 none.
+    /// 4 xiaomi_mijia_g1_mjstg1, 5 switchbot_k10_plus, 0 none.
     pub model: u32,
 }
 

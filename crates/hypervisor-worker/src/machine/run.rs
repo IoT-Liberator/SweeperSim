@@ -97,23 +97,43 @@ fn serve<V: Vcpu>(shared: &Shared, cpu: &mut V, index: usize, deadline: u64) -> 
         drop(devices);
         cpu.mask_timer(due);
         cpu.set_irq(pending)?;
-        let exit = cpu.run(until);
-        devices = shared.lock();
-        devices.cpus[index].in_guest = false;
-        devices.seen(cpu.counter());
-        match exit? {
-            Exit::Mmio {
+        let exit = loop {
+            let exit = cpu.run(until);
+            devices = shared.lock();
+            devices.cpus[index].in_guest = false;
+            devices.seen(cpu.counter());
+            let exit = exit?;
+            let Exit::Mmio {
                 address,
                 size,
                 access,
-            } => {
-                devices.stats.mmio += 1;
-                let pc = cpu.reg(Reg::Pc)?;
-                let value = devices.access(index, address, size, access, pc)?;
-                if access == Access::Read {
-                    cpu.complete_read(value)?;
-                }
+            } = exit
+            else {
+                break exit;
+            };
+            devices.stats.mmio += 1;
+            let pc = cpu.reg(Reg::Pc)?;
+            let (value, quiet) = devices.access(index, address, size, access, pc)?;
+            if access == Access::Read {
+                cpu.complete_read(value)?;
             }
+            // After a quiet access everything is as it was when the guest
+            // was entered, unless another CPU or the host has said otherwise
+            // or a time has come: it goes on without another look.
+            let as_before = quiet
+                && !due
+                && devices.end.is_none()
+                && !shared.stop.load(SeqCst)
+                && cpu.counter() < until
+                && devices.pending(index) == pending;
+            if !as_before {
+                break exit;
+            }
+            devices.cpus[index].in_guest = true;
+            drop(devices);
+        };
+        match exit {
+            Exit::Mmio { .. } => {}
             Exit::Wfi => {
                 devices.stats.wfi += 1;
                 devices.cpus[index].halted = true;
