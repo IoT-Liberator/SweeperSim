@@ -161,7 +161,7 @@ title = "Telemetry"
 velocity = "Velocity"
 wheel_pwm = "Wheel PWM"
 lidar = "LiDAR"
-lidar_active = { args = { hz = "str" }, text = "{hz} Hz · active" }
+lidar_active = { args = { rpm = "str" }, text = "{rpm} rpm · active" }
 pulses = "pulses · left / right"
 position = "Position"
 imu = { args = { bus = "str" }, text = "IMU · {bus}" }
@@ -170,11 +170,11 @@ left_right = "left / right, %"
 rays = { args = { n = "int" }, plural = "n", one = "{n} ray", other = "{n} rays" }
 no_scene = "no scene"
 physics_truth = "True values from the physics: forward speed in mm/s and yaw rate in rad/s."
-hz_state = "Hz · state"
+rpm_state = "rpm · state"
 encoders = "Encoders"
 pose_note = "X · Y · Yaw"
 no_value = { text = "no signal", comment = "Detail under a dash" }
-lidar_stopped = { args = { hz = "str" }, text = "{hz} Hz · stopped" }
+lidar_stopped = { args = { rpm = "str" }, text = "{rpm} rpm · stopped" }
 
 [layer]
 group = "Layers"

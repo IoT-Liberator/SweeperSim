@@ -20,7 +20,6 @@ let peripheralNames = [
   "SPI2 · SR", "SPI2 · CR1", "SPI2 · CR2",
 ]
 
-private func percent(_ duty: Double) -> String { String(format: "%.0f %%", duty * 100) }
 
 private func bumperText(_ state: Snapshot?) -> String? {
   guard let mask = state?.sensors?.bumper else { return nil }
@@ -281,9 +280,9 @@ private struct McuBench: View {
         link: "SPI2 · DRDY", value: traced ? bytes(rec.count(.spi)) + " · " + L.mcuNodeEdges(n: rec.count(.drdy)) : nil,
         peripheral: .spi2, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeImu, detail: "SPI2, " + L.mcuNodeDataReady)),
       BenchNode(id: "left", side: .right, title: L.mcuNodeLeftMotor, subtitle: "TIM3 · PWM",
-        link: "PWM", value: duty.map { percent($0[0]) }, peripheral: .timers, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeLeftMotor, detail: "TIM3 PWM")),
+        link: "PWM", value: duty.map { Units.percent($0[0]) + " %" }, peripheral: .timers, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeLeftMotor, detail: "TIM3 PWM")),
       BenchNode(id: "right", side: .right, title: L.mcuNodeRightMotor, subtitle: "TIM3 · PWM",
-        link: "PWM", value: duty.map { percent($0[1]) }, peripheral: .timers, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeRightMotor, detail: "TIM3 PWM")),
+        link: "PWM", value: duty.map { Units.percent($0[1]) + " %" }, peripheral: .timers, accessibleName: L.mcuNodeSpoken(node: L.mcuNodeRightMotor, detail: "TIM3 PWM")),
       BenchNode(id: "enc", side: .right, title: L.mcuNodeEncoders, subtitle: encoders,
         link: "EXTI", value: traced ? "L \(rec.count(.left)) / R \(rec.count(.right))" : nil,
         peripheral: .gpio, accessibleName: encoderName),
@@ -483,7 +482,7 @@ private struct PeripheralInspector: View {
         KeyValueRow(
           key: L.mcuReportRequests,
           value: state?.motion.map {
-            String(format: "%.0f mm/s · %.2f rad/s", $0.command[0] * 1000, $0.command[1])
+            "\(Units.millimetresPerSecond($0.command[0])) mm/s · \(Units.radiansPerSecond($0.command[1])) rad/s"
           })
         KeyValueRow(key: L.mcuReportTick, value: state.map { String($0.ticks) })
         if run.isBench { KeyValueRow(key: "SR", value: status(5)) }
@@ -502,8 +501,8 @@ private struct PeripheralInspector: View {
         }
       case .timers:
         KeyValueRow(key: "TIM2 CH3 · LED", value: run.liveLedPwmPct.map { String(format: "%.1f %%", $0) })
-        KeyValueRow(key: "TIM3 · " + L.busLeft, value: state?.motion.map { percent($0.duty[0]) })
-        KeyValueRow(key: "TIM3 · " + L.busRight, value: state?.motion.map { percent($0.duty[1]) })
+        KeyValueRow(key: "TIM3 · " + L.busLeft, value: state?.motion.map { Units.percent($0.duty[0]) + " %" })
+        KeyValueRow(key: "TIM3 · " + L.busRight, value: state?.motion.map { Units.percent($0.duty[1]) + " %" })
       case .gpio:
         KeyValueRow(key: "PE9 · " + L.busLeft, value: n(.left, L.mcuReportEdges))
         KeyValueRow(key: "PE11 · " + L.busRight, value: n(.right, L.mcuReportEdges))
@@ -563,6 +562,6 @@ private struct PhysicalContext: View {
     .clipShape(RoundedRectangle(cornerRadius: 10))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(L.mcuPhysicalContext))
-    .accessibilityValue(Text(run.livePose.map { String(format: "X %.2f m, Y %.2f m", $0.x, $0.y) } ?? L.sensorValueNoSignal))
+    .accessibilityValue(Text(run.livePose.map { "X \(Units.metres($0.x)) m, Y \(Units.metres($0.y)) m" } ?? L.sensorValueNoSignal))
   }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Device-independent drawings. Coordinates are logical pixels, text uses its top edge.
 use crate::strings as s;
+use crate::units;
 use crate::{
     geometry::{Geometry, Part},
     readouts::reading,
@@ -363,7 +364,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
         Text,
     );
     p.center(x, y + 65., &s.phase(), Green);
-    let duty = |v: f64| format!("{:.1} %", v * 100.);
+    let duty = |v: f64| format!("{} %", units::percent(v));
     let wheel = &s.geometry.wheels[0];
     let mut encoders = format!("{:.0} ppr", wheel.ticks_per_rev);
     if let Some(hz) = wheel.sample_hz {

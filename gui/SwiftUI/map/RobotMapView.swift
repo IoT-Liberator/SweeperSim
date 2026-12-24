@@ -8,7 +8,7 @@ import SwiftUI
 enum RobotMapText {
   static func orientation(_ fit: RobotMapFit?) -> String {
     guard let fit else { return L.mapNotTurned }
-    return L.mapTurned(deg: String(format: "%.1f", fit.rotation * 180 / .pi))
+    return L.mapTurned(deg: Units.degrees(fit.rotation))
   }
   static func unreadable(_ reason: String) -> String {
     let why =
@@ -55,7 +55,7 @@ enum RobotMapText {
     if let fit = map.fit {
       return L.mapAligned(
         n: fit.pairs, rms: String(format: "%.1f", fit.rms * 100), peak: String(format: "%.1f", fit.peak * 100),
-        deg: String(format: "%.1f", fit.rotation * 180 / .pi))
+        deg: Units.degrees(fit.rotation))
     }
     if map.pairCount < RobotMapModel.minimumPairs {
       return L.mapPosesWanted(n: map.pairCount, m: RobotMapModel.minimumPairs)
@@ -73,7 +73,7 @@ enum RobotMapText {
       walls: L.mapWallCells(n: grid.walls), path: L.mapPathPoints(n: map.path.count))
     if let rooms = map.rooms { text += ", " + L.mapRoomCount(n: rooms.labels.count) }
     if let pose = map.pose, pose.valid {
-      text += ", " + L.mapBelieved(x: String(format: "%.2f", pose.x / 1000), y: String(format: "%.2f", pose.y / 1000))
+      text += ", " + L.mapBelieved(x: Units.metres(pose.x / 1000), y: Units.metres(pose.y / 1000))
     }
     return text + "."
   }

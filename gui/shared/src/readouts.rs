@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A run's values as the apps print them. Front ends own widgets, never the wire format.
 use crate::strings as s;
+use crate::units;
 use crate::{geometry::Part, timeline::channel_name, Live, Session, HZ};
 
 pub const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
@@ -36,15 +37,15 @@ pub fn reading(r: Live, part: Part) -> String {
         Part::Dock => s::sensor_value_no_signal(),
         Part::Bumper if s.bumper != [0, 0] => s::sensor_value_contact(),
         Part::Bumper => s::sensor_value_clear(),
-        Part::Imu if s.imu != 0 => format!("{:.2} rad/s", s.gyro[2]),
+        Part::Imu if s.imu != 0 => format!("{} rad/s", units::radians_per_second(s.gyro[2])),
         Part::Imu => s::sensor_value_no_signal(),
-        Part::Wheel(i) => format!("{:.1} %", 100. * [r.duty_l, r.duty_r][i]),
+        Part::Wheel(i) => format!("{} %", units::percent([r.duty_l, r.duty_r][i])),
         Part::Wall => match s.wall {
             0 => s::sensor_value_not_modelled(),
             2 => format!("ADC {}", r.wall),
             _ => s::sensor_value_no_signal(),
         },
-        Part::Lidar if s.lidar != 0 => format!("{:.0} rpm", r.rpm),
+        Part::Lidar if s.lidar != 0 => format!("{} rpm", units::rpm(r.rpm)),
         Part::Lidar => s::sensor_value_no_signal(),
         Part::Cliff(_) | Part::Proximity => s::sensor_value_not_modelled(),
     }
@@ -123,15 +124,19 @@ impl Session {
         }
         [
             (
-                format!("{:.2} · {:.2} m", r.x, r.y),
-                s::telemetry_yaw(&format!("{:.1}", r.yaw.to_degrees())),
+                format!("{} · {} m", units::metres(r.x), units::metres(r.y)),
+                s::telemetry_yaw(&units::degrees(r.yaw)),
             ),
             (
-                format!("{:.1} mm/s", r.velocity * 1000.),
-                format!("{:.2} rad/s", r.angular),
+                format!("{} mm/s", units::millimetres_per_second(r.velocity)),
+                format!("{} rad/s", units::radians_per_second(r.angular)),
             ),
             (
-                format!("{:.1} / {:.1} %", r.duty_l * 100., r.duty_r * 100.),
+                format!(
+                    "{} / {} %",
+                    units::percent(r.duty_l),
+                    units::percent(r.duty_r)
+                ),
                 s::telemetry_left_right(),
             ),
             (format!("{} / {}", r.left, r.right), s::telemetry_pulses()),
@@ -144,11 +149,11 @@ impl Session {
                     .map_or_else(|| format!("{} Hz", r.imu_hz), |n| format!("{n} DRDY")),
             ),
             (s::telemetry_rays(r.rays.into()), {
-                let hz = format!("{:.1}", r.rpm / 60.);
+                let rpm = units::rpm(r.rpm);
                 if r.rpm > 0. {
-                    s::telemetry_lidar_active(&hz)
+                    s::telemetry_lidar_active(&rpm)
                 } else {
-                    s::telemetry_lidar_stopped(&hz)
+                    s::telemetry_lidar_stopped(&rpm)
                 }
             }),
         ]
@@ -321,14 +326,17 @@ impl Session {
                 let single = [
                     (a, format!("{:8.3}°", p.pitch.to_degrees())),
                     (b, format!("{:8.3}°", p.roll.to_degrees())),
-                    (c, format!("{:8.3} rad/s", p.yaw_rate)),
+                    (
+                        c,
+                        format!("{:>8} rad/s", units::radians_per_second(p.yaw_rate)),
+                    ),
                     (
                         s::inspector_label_bumper(),
-                        format!("{:8.3} mm", p.bumper * 1e3),
+                        format!("{:>8} mm", units::millimetres(p.bumper * 1e3)),
                     ),
                     (
                         s::inspector_label_scanner_cap(),
-                        format!("{:8.3} mm", p.cap * 1e3),
+                        format!("{:>8} mm", units::millimetres(p.cap * 1e3)),
                     ),
                     (
                         s::inspector_label_castor(),
@@ -338,7 +346,10 @@ impl Session {
                         s::inspector_label_roller(),
                         format!("{:8.3}°", p.roller.to_degrees()),
                     ),
-                    (s::inspector_label_lidar(), format!("{:8.3} rpm", p.rpm)),
+                    (
+                        s::inspector_label_lidar(),
+                        format!("{:>8} rpm", units::rpm(p.rpm)),
+                    ),
                 ];
                 let pairs = [
                     (
@@ -381,34 +392,45 @@ impl Session {
             1 => rows(&[
                 (
                     s::inspector_label_position(),
-                    format!("{:.3}   {:.3} m", r.x, r.y),
+                    format!("{}   {} m", units::metres(r.x), units::metres(r.y)),
                 ),
                 (
                     s::inspector_label_heading(),
-                    format!("{:.2}°", r.yaw.to_degrees()),
+                    format!("{}°", units::degrees(r.yaw)),
                 ),
                 (
                     s::inspector_label_velocity(),
-                    format!("{:.1} mm/s", r.velocity * 1000.),
+                    format!("{} mm/s", units::millimetres_per_second(r.velocity)),
                 ),
                 (
                     s::inspector_label_yaw_rate(),
-                    format!("{:.3} rad/s", r.angular),
+                    format!("{} rad/s", units::radians_per_second(r.angular)),
                 ),
                 (
                     s::inspector_label_wheel_pwm(),
-                    format!("{:.1} / {:.1} %", r.duty_l * 100., r.duty_r * 100.),
+                    format!(
+                        "{} / {} %",
+                        units::percent(r.duty_l),
+                        units::percent(r.duty_r)
+                    ),
                 ),
                 (
                     s::inspector_label_rims(),
-                    format!("{:.3} / {:.3} m/s", r.rim_l, r.rim_r),
+                    format!(
+                        "{} / {} mm/s",
+                        units::millimetres_per_second(r.rim_l),
+                        units::millimetres_per_second(r.rim_r)
+                    ),
                 ),
                 (
                     s::inspector_label_encoders(),
                     format!("{} / {}", r.left, r.right),
                 ),
                 (s::inspector_label_travel(), format!("{:.3} m", r.travel)),
-                (s::inspector_label_lidar(), format!("{:.1} rpm", r.rpm)),
+                (
+                    s::inspector_label_lidar(),
+                    format!("{} rpm", units::rpm(r.rpm)),
+                ),
             ]),
             2 => format!(
                 "IMU {} Hz\n{}",
@@ -428,12 +450,16 @@ impl Session {
                     ),
                     (
                         s::inspector_label_lidar(),
-                        format!("{:.1} rpm · {}", r.rpm, s::telemetry_rays(r.rays.into()))
+                        format!(
+                            "{} rpm · {}",
+                            units::rpm(r.rpm),
+                            s::telemetry_rays(r.rays.into())
+                        )
                     ),
                     (s::inspector_label_scan_batches(), self.scans.to_string()),
                     (
                         s::inspector_label_bearing(),
-                        format!("{:.2}°", (t.head + t.yaw).to_degrees())
+                        format!("{}°", units::degrees(t.head + t.yaw))
                     ),
                     (s::inspector_label_plane(), format!("{:.4} m", t.scanner_z)),
                     (
@@ -475,10 +501,10 @@ impl Session {
                 );
                 if e.available & 1 != 0 {
                     txt += &format!(
-                        "\n{:12}{:.1} / {:.1} %",
+                        "\n{:12}{} / {} %",
                         s::inspector_label_wheel_pwm(),
-                        v[0] * 100.,
-                        v[1] * 100.
+                        units::percent(v[0].into()),
+                        units::percent(v[1].into())
                     );
                     if e.flags & 1 != 0 {
                         txt += &format!("\n{:12}{:.0} Hz", s::inspector_power_fan(), v[10]);
@@ -582,8 +608,8 @@ impl Session {
     pub fn scope_summary(&self, laser: bool) -> String {
         if laser {
             return format!(
-                "{:.1} rpm   ·   {}   ·   {}",
-                self.live.rpm,
+                "{} rpm   ·   {}   ·   {}",
+                units::rpm(self.live.rpm),
                 s::inspector_current_rays(self.active_rays().count() as u64),
                 s::inspector_scans(self.scans as u64)
             );

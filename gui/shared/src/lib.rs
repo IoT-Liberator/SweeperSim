@@ -20,6 +20,7 @@ mod stream;
 pub mod strings;
 pub mod timeline;
 mod trace;
+mod units;
 pub use ffi::{Electrical, Live, Map, Mark, Physics, Signals, Truth};
 pub use paths::{check_output, example, library, output, root};
 pub use session::{Event, Ray, Session};

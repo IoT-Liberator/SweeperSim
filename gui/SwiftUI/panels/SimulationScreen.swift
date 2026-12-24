@@ -185,7 +185,7 @@ struct ScenePane: View {
     let view = lens.overhead ? L.viewTop : L.viewIso
     let where_: String
     if let p = run.livePose {
-      where_ = L.scenePose(x: String(format: "%.2f", p.x), y: String(format: "%.2f", p.y), deg: String(format: "%.1f", p.yaw * 180 / .pi))
+      where_ = L.scenePose(x: Units.metres(p.x), y: Units.metres(p.y), deg: Units.degrees(p.yaw))
     } else {
       where_ = L.sensorValueNoSignal
     }

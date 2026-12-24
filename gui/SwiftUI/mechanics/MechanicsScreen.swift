@@ -118,8 +118,8 @@ struct MechanicsScreen: View {
           }
           Spacer()
           if subject != .dock, let s = sample, s.hasHead {
-            Label(String(format: "%.1f rpm", s.rpm), systemImage: s.spinning ? "arrow.clockwise" : "stop.circle")
-              .monospacedDigit().accessibilityLabel(Text(L.sensorLidar)).accessibilityValue(Text(String(format: "%.1f rpm", s.rpm)))
+            Label(Units.rpm(s.rpm) + " rpm", systemImage: s.spinning ? "arrow.clockwise" : "stop.circle")
+              .monospacedDigit().accessibilityLabel(Text(L.sensorLidar)).accessibilityValue(Text(Units.rpm(s.rpm) + " rpm"))
             Spacer()
           }
           Text(L.viewHint)
@@ -149,7 +149,7 @@ struct MechanicsScreen: View {
     Toggle(isOn: active) {
       HStack(spacing: 5) {
         Text(title)
-        Text(String(format: "%.0f rpm", rpm)).monospacedDigit()
+        Text(Units.rpm(rpm) + " rpm").monospacedDigit()
       }
     }
     .toggleStyle(ChipToggleStyle(symbol: "arrow.triangle.2.circlepath"))
