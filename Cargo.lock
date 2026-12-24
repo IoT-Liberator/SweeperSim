@@ -709,6 +709,13 @@ name = "sweepersim-licences"
 version = "0.1.0"
 
 [[package]]
+name = "sweepersim-reference-firmware"
+version = "0.1.0"
+dependencies = [
+ "sweepersim-firmware",
+]
+
+[[package]]
 name = "sweepersim-robots"
 version = "0.1.0"
 dependencies = [

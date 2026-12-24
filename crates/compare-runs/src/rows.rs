@@ -72,7 +72,7 @@ pub fn rows(out: &Path, seed: u64) -> io::Result<Vec<Run>> {
         let model = text(&out.join(format!("noisy-{dir}.sdf")));
         fs::write(&model, noisy)?;
         for (kind, scene, seconds) in [("room", &room, "8"), ("dock", &dock, "12")] {
-            let firmware = lib("minimal_universal");
+            let firmware = lib("sweepersim_reference_firmware");
             let time = format!("{seconds}s");
             let whole = format!("all=library:{firmware}");
             rows.push(run(

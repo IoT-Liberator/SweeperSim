@@ -43,17 +43,19 @@ Firmware benches are `<module>/firmware_tests*`, never in a product file.
 
 ## Same recordings before and after
 
-A change must not alter what the simulator records unless it says so. `sweepersim-compare-runs` runs the same configurations with two release builds and shows the first difference. Build the base, only its engine, and then your change:
+A change must not alter what the simulator records unless it says so. `sweepersim-compare-runs` runs the same configurations with two release builds and shows the first difference. Build the base and then your change, each with the libraries its runs load:
 
 ```sh
 source ./env.sh
 git worktree add ../base "$(git merge-base origin/main HEAD)"
-(cd ../base && cargo build --release --locked --target-dir "$OLDPWD/target/base" -p sweepersim-engine --bins --example same-call)
-cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p minimal-universal -p s50-ap-registers -p s50-mcu-registers
+(cd ../base && cargo build --release --locked --target-dir "$OLDPWD/target/base" -p sweepersim-engine --bins --example same-call -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers)
+cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers
 cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release
 ```
 
-Both engines load the example libraries of your change.
+Each build loads its own libraries: the reference firmware beside the tool
+(`crates/compare-runs/firmware`), which uses every output unevenly and
+charges, and the two register libraries.
 
 | Run | What it covers | What it does not |
 | --- | --- | --- |

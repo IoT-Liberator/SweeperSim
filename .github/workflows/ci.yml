@@ -24,7 +24,7 @@ jobs:
       # Not every engine crate is rustfmt clean yet; these are, and stay so.
       - name: Check formatting
         run: |
-          cargo fmt -p sweepersim-s50-serial-link -p sweepersim-robots -p sweepersim-compare-runs -p sweepersim-licences --check
+          cargo fmt -p sweepersim-s50-serial-link -p sweepersim-robots -p sweepersim-compare-runs -p sweepersim-reference-firmware -p sweepersim-licences --check
           cargo fmt -p sweepersim-firmware -p minimal-universal -p s50-driver -p s50-ap-registers -p s50-mcu-registers -p sweepersim-sil -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
           cargo fmt --manifest-path examples/sweep-s50/Cargo.toml -p sweep-core -p sweep-firmware -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do
@@ -65,8 +65,9 @@ jobs:
             [ -f "$RUNNER_TEMP/base/crates/engine/$file" ] || install -D "crates/engine/$file" "$RUNNER_TEMP/base/crates/engine/$file"
           done
           (cd "$RUNNER_TEMP/base" &&
-            cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-engine --bins --example same-call)
-          cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p minimal-universal -p s50-ap-registers -p s50-mcu-registers
+            cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-engine --bins --example same-call &&
+            { cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers || echo "The base has no libraries for the reference runs."; })
+          cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers
           cargo test --release --locked -p sweepersim-compare-runs -- --include-ignored
           status=0
           cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release || status=$?
