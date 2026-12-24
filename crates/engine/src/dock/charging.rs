@@ -2,7 +2,7 @@
 //! The robot's side while docked: supply, pilot, pack and receivers.
 
 use super::*;
-use crate::sensors::battery::{Battery, ChargeLimits, Sensed};
+use crate::sensors::battery::{Battery, ChargeLimits};
 use crate::tick;
 
 /// Belongs to the powered robot. Only the optics and the external supply
@@ -16,13 +16,6 @@ pub(crate) struct Charging {
     pub(super) last: u64,
     pub seated: bool,
     pub(crate) pilot_active: bool,
-}
-
-/// What a sample leaves at the board's inputs.
-pub(crate) struct Sample {
-    /// Rated voltage stands at the contacts.
-    pub contact: bool,
-    pub sensed: Sensed,
 }
 
 impl Charging {
@@ -62,8 +55,9 @@ impl Charging {
         self.last + crate::physics::SPAN
     }
 
-    /// Integrate to `now`. `supply_on` is the board's supply switch.
-    pub fn sample(&mut self, now: u64, motors_ma: f64, limits: ChargeLimits, supply_on: bool) -> Sample {
+    /// Integrate to `now`. `supply_on` is the board's supply switch. True
+    /// while rated voltage stands at the contacts.
+    pub fn sample(&mut self, now: u64, motors_ma: f64, limits: ChargeLimits, supply_on: bool) -> bool {
         let dt = now.saturating_sub(self.last) as f64 / tick::PER_SECOND as f64;
         self.last = self.last.max(now);
         // The dock starts its output only while both springs are loaded.
@@ -84,7 +78,7 @@ impl Charging {
             }
         }
         self.pilot_active = self.seated && !ready;
-        let sensed = self.battery.sample(dt, powering.then_some(self.supply), motors_ma, limits);
-        Sample { contact: ready, sensed }
+        self.battery.sample(dt, powering.then_some(self.supply), motors_ma, limits);
+        ready
     }
 }

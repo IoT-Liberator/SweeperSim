@@ -803,7 +803,7 @@ fn a_restart_drops_the_queue_and_keeps_the_schedule() {
     };
     let wall = physics::Event {
         tick: bench.ticks,
-        signal: physics::Signal::Wall { code: 1023 },
+        signal: physics::Signal::Wall { level: 1023. / 4096. },
     };
     assert_eq!(queue, [switch(0), switch(1), wall]);
     assert_eq!(snapshot, queue);

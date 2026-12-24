@@ -39,8 +39,8 @@ struct KeyPress {
 }
 
 /// Pending cap contact and panel key presses.
+#[derive(Default)]
 pub struct Button {
-    pub(crate) robot: std::sync::Arc<crate::robot::Robot>,
     /// Tick at which the cap contact should be released (None = idle).
     pub release_at: Option<u64>,
     /// The physical switches survive a reset of the MCU.
@@ -59,29 +59,7 @@ pub struct Button {
     pub key_count: u32,
 }
 
-#[cfg(test)]
-impl Default for Button {
-    fn default() -> Self {
-        Self::for_robot(crate::robot::s50().clone())
-    }
-}
-
 impl Button {
-    pub(crate) fn for_robot(robot: std::sync::Arc<crate::robot::Robot>) -> Self {
-        Self {
-            release_at: Default::default(),
-            lifted: Default::default(),
-            compressed: Default::default(),
-            bin_removed: Default::default(),
-            pressed: Default::default(),
-            count: Default::default(),
-            keys: Default::default(),
-            last_key: Default::default(),
-            key_count: Default::default(),
-            robot,
-        }
-    }
-
     fn cap_change(&self) -> Change {
         change(Contact::Cap, self.cap())
     }
@@ -141,33 +119,28 @@ impl Button {
 
     /// The bumper over the cap, as the physics finds it.
     pub(crate) fn compression(&mut self, pressed: bool) -> Change {
-        self.compressed = pressed && self.robot.switches.is_some();
+        self.compressed = pressed;
         self.cap_change()
     }
 
-    pub(crate) fn wheel(&mut self, side: usize, lifted: bool) -> Option<Change> {
-        self.robot.switches?;
+    pub(crate) fn wheel(&mut self, side: usize, lifted: bool) -> Change {
         self.lifted[side] = lifted;
-        Some(change(Contact::WheelDrop(side), lifted))
+        change(Contact::WheelDrop(side), lifted)
     }
 
-    pub(crate) fn bin(&mut self, removed: bool) -> Option<Change> {
-        self.robot.switches?;
+    pub(crate) fn bin(&mut self, removed: bool) -> Change {
         self.bin_removed = removed;
-        Some(change(Contact::BinOut, removed))
+        change(Contact::BinOut, removed)
     }
 
     /// Every switch as it stands, also those that have never changed.
-    pub(crate) fn switches(&self) -> Vec<Change> {
-        let mut all = vec![self.cap_change()];
-        if self.robot.switches.is_some() {
-            all.extend([
-                change(Contact::WheelDrop(0), self.lifted[0]),
-                change(Contact::WheelDrop(1), self.lifted[1]),
-                change(Contact::BinOut, self.bin_removed),
-            ]);
-        }
-        all
+    pub(crate) fn switches(&self) -> [Change; 4] {
+        [
+            self.cap_change(),
+            change(Contact::WheelDrop(0), self.lifted[0]),
+            change(Contact::WheelDrop(1), self.lifted[1]),
+            change(Contact::BinOut, self.bin_removed),
+        ]
     }
 
     /// True if any panel key is currently pressed.
@@ -183,9 +156,8 @@ mod tests {
     #[test]
     fn reported_cap_follows_the_contact() {
         let mut b = Button::default();
-        let wired = b.robot.switches.is_some();
-        assert_eq!(b.compression(true), change(Contact::Cap, wired));
-        assert_eq!(b.cap(), wired);
+        assert_eq!(b.compression(true), change(Contact::Cap, true));
+        assert!(b.cap());
         b.press(0, 100);
         assert_eq!(b.compression(false), change(Contact::Cap, true));
         assert_eq!(b.advance(100 * PER_MS), [change(Contact::Cap, false)]);

@@ -4,8 +4,8 @@
 //! ready; the bumper switches read high when closed.
 
 use crate::{
-    robot::{Robot, Switch},
-    s50_wiring::pinout::{Pin, Pinout},
+    robot::Robot,
+    s50_wiring::pinout::{Level, Pin, Pinout},
     sensors::button::{Button, Change, Contact},
 };
 use s50_stm32::Mcu;
@@ -14,36 +14,27 @@ fn set(mcu: &Mcu, at: Pin, high: bool) {
     mcu.gpio_set_input(at.port, at.pin, high);
 }
 
-fn drive(mcu: &Mcu, switch: Switch, asserted: bool) {
-    let [port, pin] = switch.pin;
-    mcu.gpio_set_input(port, pin, asserted == switch.active_high);
-}
-
 /// Show these contacts at the inputs.
-pub(crate) fn apply(mcu: &Mcu, pinout: &Pinout, robot: &Robot, changes: impl IntoIterator<Item = Change>) {
+pub(crate) fn apply(mcu: &Mcu, pinout: &Pinout, changes: impl IntoIterator<Item = Change>) {
     for Change { contact, asserted } in changes {
-        match (contact, robot.switches) {
-            (Contact::Key(i), _) => set(mcu, pinout.keys[i], !asserted),
-            (Contact::Cap, None) => {
-                if let Some(at) = pinout.cap_contact {
-                    set(mcu, at, !asserted);
-                }
-            }
-            (Contact::Cap, Some(s)) => drive(mcu, s.cap, asserted),
-            (Contact::WheelDrop(i), Some(s)) => drive(mcu, s.wheel_drop[i], asserted),
-            (Contact::BinOut, Some(s)) => drive(mcu, s.bin_out, asserted),
-            (Contact::WheelDrop(_) | Contact::BinOut, None) => {}
+        let drive = |line: Level| set(mcu, line.pin, asserted == line.active_high);
+        match contact {
+            // The panel keys are active low.
+            Contact::Key(i) => set(mcu, pinout.keys[i], !asserted),
+            Contact::Cap => drive(pinout.cap),
+            Contact::WheelDrop(i) => drive(pinout.wheel_drop[i]),
+            Contact::BinOut => drive(pinout.bin_out),
         }
     }
 }
 
 /// Explicit levels on every switch input and on the board revision straps,
 /// after power-up or a reset.
-pub(crate) fn restore(mcu: &Mcu, pinout: &Pinout, button: &Button) {
+pub(crate) fn restore(mcu: &Mcu, pinout: &Pinout, robot: &Robot, button: &Button) {
     let mut all = button.switches().into_iter();
-    apply(mcu, pinout, &button.robot, all.next()); // the cap
-    drive_revision(mcu, pinout, &button.robot);
-    apply(mcu, pinout, &button.robot, all);
+    apply(mcu, pinout, all.next()); // the cap
+    drive_revision(mcu, pinout, robot);
+    apply(mcu, pinout, all);
 }
 
 /// The optional revision straps, sampled before the board is ready.

@@ -5,7 +5,6 @@
 pub(crate) mod battery;
 pub(crate) mod board_view;
 pub(crate) mod button;
-pub(crate) mod floor;
 pub(crate) mod imu;
 pub(crate) mod lidar;
 pub(crate) mod motors;

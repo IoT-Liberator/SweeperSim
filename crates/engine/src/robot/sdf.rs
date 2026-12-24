@@ -11,22 +11,7 @@ pub(super) const UNLIMITED: f64 = 1e15;
 
 impl Switches {
     pub(super) fn parse(e: Element) -> Result<Self, String> {
-        let contact = |name| {
-            let item = e.sim(name)?;
-            let (port, pin) = item.node.attribute("pin")
-                .and_then(s50_stm32::peripherals::gpio::parse_pin_name)
-                .ok_or_else(|| format!("{}: invalid GPIO pin", item.path))?;
-            let active_high = match item.node.attribute("active") {
-                Some("high") => true,
-                Some("low") => false,
-                _ => return Err(format!("{}: expected active high or low", item.path)),
-            };
-            Ok(Switch { pin: [port.into(), pin.into()], active_high })
-        };
         Ok(Self {
-            wheel_drop: [contact("wheel_drop_left")?, contact("wheel_drop_right")?],
-            cap: contact("cap")?,
-            bin_out: contact("bin_out")?,
             revision: e.sim("revision").ok().map(|item| {
                 item.node.text().unwrap_or_default().trim().parse::<u8>().ok()
                     .filter(|&value| value < 4)
@@ -244,16 +229,13 @@ impl Robot {
                 .ok_or_else(|| format!("{}: empty", e.path))
         }).transpose()?;
         let mechanical = Model::parse(text)?;
+        if mechanical.sensors.iter().filter(|s| s.name.starts_with("cliff_")).count() > sweepersim_sil::v2::CLIFF_MAX {
+            return Err("at most eight floor sensors".into());
+        }
         let wires = wires(&model)?;
-        // The pins of the charging side, where the board is wired to a chip.
-        let power_pins = (!wires.is_empty() && crate::sensors::battery::child(model.node, "power_and_battery")
-            .and_then(|pack| crate::sensors::battery::child(pack, "battery_feedback"))
-            .is_some())
-        .then(|| crate::s50_wiring::power::PowerPins::parse(model.node))
-        .transpose()?;
-        let robot = Self {
+        let mut robot = Self {
             wires,
-            power_pins,
+            power_circuit: None,
             name,
             pitch: std::f64::consts::TAU * wheel / ticks,
             radius,
@@ -282,6 +264,9 @@ impl Robot {
         };
         if super::board_wired(&robot) {
             crate::s50_wiring::pinout::Pinout::resolve(&robot)?;
+            robot.power_circuit = robot.charging.is_some()
+                .then(|| crate::s50_wiring::power::PowerCircuit::parse(model.node))
+                .transpose()?;
         }
         Ok(robot)
     }
@@ -836,18 +821,6 @@ impl WallResponse {
             }
             Ok(n as u32)
         };
-        let mut lines = response.elements().filter_map(|e| {
-            let tag = e.node.tag_name().name();
-            let name = tag.strip_prefix("select_")?;
-            Some((name, tag))
-        });
-        let mut line = || {
-            let (name, tag) = lines.next().ok_or("missing wall selector")?;
-            let (p, n) = s50_stm32::peripherals::gpio::parse_pin_name(name)
-                .ok_or_else(|| format!("invalid wall selector {tag}"))?;
-            Ok::<_, String>(([u32::from(p), u32::from(n)], whole(tag, 1.)? == 1))
-        };
-        let [(a, x), (b, y)] = [line()?, line()?];
         let counts_element = response.sim("counts")?;
         let counts = counts_element.numbers::<12>()?;
         if counts.windows(2).any(|p| p[0] <= p[1]) || counts.iter().any(|c| !(0.0..=4096.0).contains(c)) {
@@ -858,9 +831,6 @@ impl WallResponse {
             return Err(format!("{}: must be positive", response.sim("knot_spacing_mm")?.path));
         }
         Ok(Self {
-            pin: [whole("gpio_port", 6.0)?, whole("gpio_pin", 15.0)?],
-            selects: [a, b],
-            select: [x, y],
             counts,
             spacing,
             miss: whole("miss_counts", 4095.0)? as u16,

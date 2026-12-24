@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The motors as the board senses them: current sense of the wheels, fan and
-//! brushes, the fan's tachometer and the mean drive duty. Currents come out as
-//! 12-bit readings, the unit of the description's curves.
+//! brushes, the fan's tachometer and the mean drive duty. A current comes out
+//! as its share of the sense's full scale.
+
+use sweepersim_parts::Pulses;
 
 /// One equivalent DC motor at its output shaft. R comes from stall current.
 /// Equal back-EMF and torque constants conserve power. Scale the drag to
@@ -70,7 +72,7 @@ impl Default for Load {
 #[derive(Debug)]
 pub(crate) struct Sampled {
     /// Left wheel, right wheel, fan, main brush, side brush.
-    pub shunts: [u32; 5],
+    pub sense: [f64; 5],
     /// The tachometer's new level, when it changed.
     pub tach: Option<bool>,
 }
@@ -85,12 +87,10 @@ pub(crate) struct Feedback {
     // telemetry must not sample another PWM period or consume ADC data.
     pub(crate) auxiliary: [f64; 3],
     pub(crate) winding_a: Option<[f64; 2]>,
-    pub(crate) shunts: [u32; 5],
+    pub(crate) sense: [f64; 5],
     /// Signed shaft speeds in rad/s for fan, main and side, in ADC order.
     pub(crate) rotor_speed: [f64; 3],
-    phase: u64,
-    last_tick: u64,
-    high: bool,
+    tach: Pulses,
 }
 
 #[cfg(test)]
@@ -107,11 +107,9 @@ impl Feedback {
             load_ma: Default::default(),
             auxiliary: Default::default(),
             winding_a: Default::default(),
-            shunts: Default::default(),
+            sense: Default::default(),
             rotor_speed: Default::default(),
-            phase: Default::default(),
-            last_tick: now,
-            high: Default::default(),
+            tach: Pulses::new(crate::tick::PER_SECOND, now),
             robot,
         }
     }
@@ -129,38 +127,36 @@ impl Feedback {
         // The shunts see winding magnitude. An ideal averaged PWM bridge
         // draws duty * I from the rail. Braking energy is dissipated locally.
         for i in 0..2 {
-            let level = if let Some(amps) = winding_a {
+            self.sense[i] = if let Some(amps) = winding_a {
                 let scale = model.current_ma.expect("motor shunt scales")[i];
                 self.load_ma += (duty[i] * amps[i]).max(0.) * 1000.;
-                (amps[i].abs() * 1000. * 4096. / scale).round().min(4095.) as u32
+                amps[i].abs() * 1000. / scale
             } else {
                 let code = model.wheel_counts.map_or(0, |c| curve(duty[i], c));
                 if let Some(scale) = model.current_ma {
                     self.load_ma += f64::from(code) * scale[i] / 4096.;
                 }
-                code
+                f64::from(code) / 4096.
             };
-            self.shunts[i] = level;
         }
         let drives = [if fan_powered { cleaning[0] } else { 0. }, cleaning[1], cleaning[2]];
         self.auxiliary = drives.map(f64::abs);
         let dynamic = model.cleaning.as_ref().zip(model.current_ma);
         for i in 0..3 {
-            let level = if let Some((spec, scales)) = dynamic {
+            self.sense[i + 2] = if let Some((spec, scales)) = dynamic {
                 let per_code = scales[i + 2] / 4096. / 1000.;
                 let contact = if i == 0 { 0. } else { brush_contact[i - 1] };
                 let (amps, draw) = rotor_step(&mut self.rotor_speed[i], spec, i,
                     model.counts[i].map(|n| n * per_code), drives[i], pack_v.unwrap_or(spec.reference_v), contact);
                 self.load_ma += draw * 1000.;
-                (amps.abs() / per_code).round().min(4095.) as u32
+                amps.abs() / per_code / 4096.
             } else {
-                let level = curve(drives[i], model.counts[i]);
+                let code = curve(drives[i], model.counts[i]);
                 if let Some(scale) = model.current_ma {
-                    self.load_ma += f64::from(level) * scale[i + 2] / 4096.;
+                    self.load_ma += f64::from(code) * scale[i + 2] / 4096.;
                 }
-                level
+                f64::from(code) / 4096.
             };
-            self.shunts[i + 2] = level;
         }
         self.fan_hz = match dynamic {
             Some((spec, _)) if fan_powered && pack_v.unwrap_or(spec.reference_v) > 0. => {
@@ -169,29 +165,18 @@ impl Feedback {
             Some(_) => 0,
             None => (self.auxiliary[0] * model.fan_tach_hz).round() as u32,
         };
-        let mut tach = None;
-        if self.fan_hz == 0 {
-            self.phase = 0;
-            if self.high {
-                self.high = false;
-                tach = Some(false);
-            }
-        }
-        Some(Sampled { shunts: self.shunts, tach })
+        let tach = if self.fan_hz == 0 {
+            self.tach.stop()
+        } else {
+            self.tach.set_rate(f64::from(self.fan_hz));
+            None
+        };
+        Some(Sampled { sense: self.sense, tach })
     }
 
     /// Run the tachometer to `now`: its new level, when it changed.
     pub(crate) fn tach(&mut self, now: u64) -> Option<bool> {
-        const HZ: u64 = crate::tick::PER_SECOND;
-        let dt = now - self.last_tick;
-        self.last_tick = now;
-        if self.fan_hz == 0 { return None; }
-        self.phase = (self.phase + dt * u64::from(self.fan_hz)) % HZ;
-        let high = self.phase >= HZ / 2;
-        (high != self.high).then(|| {
-            self.high = high;
-            high
-        })
+        self.tach.advance(now)
     }
 }
 

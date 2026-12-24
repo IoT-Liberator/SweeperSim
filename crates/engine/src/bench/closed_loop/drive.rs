@@ -8,7 +8,7 @@ impl Bench {
         if self.motion.is_none() {
             if self.power.is_none() { self.connect_power(); }
             s50_wiring::encoders::init(&self.mcu, &self.pinout);
-            s50_wiring::switches::restore(&self.mcu, &self.pinout, &self.button);
+            s50_wiring::switches::restore(&self.mcu, &self.pinout, &self.robot, &self.button);
             if self.physics.is_none() {
                 self.physics = Some(physics::PhysicsHandle::with_robot(self.robot.clone(), self.standalone_bench));
             }
@@ -69,7 +69,7 @@ impl Bench {
             board.sample(&self.mcu, self.ticks, m.feedback.load_ma);
             board.place(&self.mcu, scan.dock.as_ref());
             board.sample(&self.mcu, self.ticks, m.feedback.load_ma);
-            m.wall.update(&self.mcu, Some(board));
+            m.wall.update(&self.mcu, &self.pinout, Some(board));
         }
         m.inputs.edge = edge;
         let phy = self.physics.as_ref().expect("physics worker");
@@ -93,7 +93,7 @@ impl Bench {
         self.drive(0.0, 0.0);
         if let (Some(m), Some(old)) = (&mut self.motion, previous) {
             if let Some(board) = &mut self.power {
-                m.wall.update(&self.mcu, Some(board));
+                m.wall.update(&self.mcu, &self.pinout, Some(board));
             }
             m.body = old.body;
             // A board-only reset removes power, while the rotors keep moving.
@@ -145,15 +145,15 @@ impl Bench {
                     }
                 }
                 physics::Signal::Drop { side, lifted } => {
-                    s50_wiring::switches::apply(&self.mcu, &self.pinout, &self.robot, self.button.wheel(side, lifted));
+                    s50_wiring::switches::apply(&self.mcu, &self.pinout, [self.button.wheel(side, lifted)]);
                     m.inputs.changes.push((now, format!("wheel {side} lifted {lifted}")));
                 }
                 physics::Signal::Cap { pressed } => {
-                    s50_wiring::switches::apply(&self.mcu, &self.pinout, &self.robot, [self.button.compression(pressed)]);
+                    s50_wiring::switches::apply(&self.mcu, &self.pinout, [self.button.compression(pressed)]);
                     m.inputs.changes.push((now, format!("cap compressed {pressed}")));
                 }
                 physics::Signal::Bin { removed } => {
-                    s50_wiring::switches::apply(&self.mcu, &self.pinout, &self.robot, self.button.bin(removed));
+                    s50_wiring::switches::apply(&self.mcu, &self.pinout, [self.button.bin(removed)]);
                     m.inputs.changes.push((now, format!("bin removed {removed}")));
                 }
                 physics::Signal::Bumper { side, closed } => {
@@ -163,7 +163,7 @@ impl Bench {
                 physics::Signal::Floor { sensor, missing } => {
                     m.inputs.set_cliff(sensor, missing);
                 }
-                physics::Signal::Wall { code } => m.wall.set(code),
+                physics::Signal::Wall { level } => m.wall.set(crate::s50_wiring::code(level)),
                 physics::Signal::Dock { seated, masks } => {
                     if let Some(board) = &mut self.power {
                         board.charging.seated = seated;
@@ -177,7 +177,7 @@ impl Bench {
                 }
             }
         }
-        if m.wall.dirty { m.wall.update(&self.mcu, self.power.as_ref()); }
+        if m.wall.dirty { m.wall.update(&self.mcu, &self.pinout, self.power.as_ref()); }
         if let Some(board) = &mut self.power {
             // At a span boundary Step may still supply visibility for this tick.
             if m.next.is_some_and(|t| t > now) { board.drive_receivers(&self.mcu, now); }

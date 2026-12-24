@@ -4,14 +4,14 @@
 //! only.
 use crate::{
     robot::Robot,
-    s50_wiring::pinout::{Direction, Pinout, TimerOut},
+    s50_wiring::{code, pinout::{Level, Pinout, TimerOut}},
     sensors::motors::{Drive, Feedback, Load},
 };
 use s50_stm32::Mcu;
 use std::sync::Arc;
 
-fn forward(mcu: &Mcu, direction: Direction) -> bool {
-    direction.pin.output(mcu) == direction.forward_high
+fn forward(mcu: &Mcu, direction: Level) -> bool {
+    direction.pin.output(mcu) == direction.active_high
 }
 
 /// An unpowered bridge is open.
@@ -60,8 +60,8 @@ fn drive(mcu: &Mcu, pinout: &Pinout, wheels: [f64; 2]) -> Drive {
 /// Sample the motors at a physics boundary and put the readings at the pins.
 pub(crate) fn sample(mcu: &Mcu, pinout: &Pinout, feedback: &mut Feedback, wheels: [f64; 2], load: Load) {
     let Some(sampled) = feedback.sample(&drive(mcu, pinout, wheels), &load) else { return };
-    for (at, level) in pinout.currents.into_iter().zip(sampled.shunts) {
-        mcu.gpio_set_analog(at.port, at.pin, level);
+    for (at, share) in pinout.currents.into_iter().zip(sampled.sense) {
+        mcu.gpio_set_analog(at.port, at.pin, code(share).into());
     }
     set_tach(mcu, pinout, sampled.tach);
 }

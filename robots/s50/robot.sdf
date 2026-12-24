@@ -19,9 +19,10 @@
       <sim:processor name="mcu" chip="STM32F103" role="motion"/>
     </sim:processors>
     <!-- Where each signal of the board meets the motor MCU [analysis]. On a
-         direction output, active is the level that runs the motor forward.
-         The charger, the dock receivers, the switches and the wall sensor
-         name their pins where they are described. -->
+         direction, switch or select line, active is the level that runs the
+         motor forward, that the switch gives when operated, and that the
+         select lines have while the wall is sampled. A floor sensor's wire
+         has the sensor's name. -->
     <sim:wires>
       <sim:wire signal="encoder_left">mcu:PE9</sim:wire>
       <sim:wire signal="encoder_right">mcu:PE11</sim:wire>
@@ -45,10 +46,10 @@
       <sim:wire signal="pack_voltage">mcu:PA6</sim:wire>
       <sim:wire signal="pack_current">mcu:PA5</sim:wire>
       <sim:wire signal="pack_temperature">mcu:PA2</sim:wire>
-      <sim:wire signal="cliff_left_front">mcu:PC5</sim:wire>
-      <sim:wire signal="cliff_right_front">mcu:PA4</sim:wire>
-      <sim:wire signal="cliff_left_side">mcu:PC4</sim:wire>
-      <sim:wire signal="cliff_right_side">mcu:PA7</sim:wire>
+      <sim:wire signal="cliff_front_left">mcu:PC5</sim:wire>
+      <sim:wire signal="cliff_front_right">mcu:PA4</sim:wire>
+      <sim:wire signal="cliff_side_left">mcu:PC4</sim:wire>
+      <sim:wire signal="cliff_side_right">mcu:PA7</sim:wire>
       <sim:wire signal="floor_emitter">mcu:PD15/TIM4_CH4</sim:wire>
       <sim:wire signal="bumper_left">mcu:PD8</sim:wire>
       <sim:wire signal="bumper_right">mcu:PD10</sim:wire>
@@ -65,6 +66,18 @@
       <sim:wire signal="application_idle">mcu:PA12</sim:wire>
       <sim:wire signal="application_link">mcu:USART2</sim:wire>
       <sim:wire signal="service_console">mcu:USART1</sim:wire>
+      <sim:wire signal="wheel_drop_left" active="high">mcu:PD2</sim:wire>
+      <sim:wire signal="wheel_drop_right" active="high">mcu:PD1</sim:wire>
+      <sim:wire signal="cap" active="low">mcu:PD0</sim:wire>
+      <sim:wire signal="bin_out" active="high">mcu:PC13</sim:wire>
+      <sim:wire signal="charger_contact">mcu:PE3</sim:wire>
+      <sim:wire signal="supply_switch">mcu:PE12</sim:wire>
+      <sim:wire signal="analog_switch">mcu:PA0</sim:wire>
+      <sim:wire signal="analog_select_0" active="low">mcu:PD9</sim:wire>
+      <sim:wire signal="analog_select_1" active="low">mcu:PD11</sim:wire>
+      <sim:wire signal="dock_receiver_left">mcu:PC6</sim:wire>
+      <sim:wire signal="dock_receiver_top">mcu:PE0</sim:wire>
+      <sim:wire signal="dock_receiver_right">mcu:PB5</sim:wire>
     </sim:wires>
     <self_collide>false</self_collide>
     <link name="chassis">
@@ -306,10 +319,6 @@
         <!-- How the ray reaches the MCU. The table is the firmware's own nominal conversion curve (distance to ADC units, knots every 5 mm) [analysis], so using it is self-consistent, not measured on a sensor. The real level of the sensor against distance and surface is unknown. PA0 / ADC3 channel 0 and the phase PD9 = PD11 = 0 come from interoperability analysis (not from measurements on a robot). The Linux side regulates wall following to 12 mm from the edge of the robot [analysis; see sim:edge_radius]. A mechanical wall (and unknown cells, which are walls mechanically) reads as a wall; a hit farther than 55 mm or no hit gives the miss code. -->
         <sim:adc_response>
           <sim:edge_radius>0.175</sim:edge_radius> <!-- m: the robot radius used by the navigation software [analysis], as is the 12 mm wall-following set point. Reported distance d = ray length - path of the ray inside the circle of this radius (here 10.29 mm, computed from the pose and the radius, not a free number), minimum 0. Zero at the robot edge is an INFERENCE from two descriptions agreeing [analysis]: the point the navigation software uses as the sensor's origin on the map (175 mm at -75.7 degrees = 43.22, -169.58 mm) lies on the chassis configuration's ray just where it leaves the 175 mm circle (10.19 mm from the sensor, 0.47 mm off the line); it is not read from the MCU's factory calibration. The navigation software's emission angle of -49.7 degrees only places obstacle points on the map and is not used for the physical ray. The real response of the sensor to a given wall surface is unknown; the table is the firmware's nominal curve. Without this element d is the ray length. -->
-          <sim:gpio_port>0</sim:gpio_port> <!-- port A -->
-          <sim:gpio_pin>0</sim:gpio_pin> <!-- PA0 -->
-          <sim:select_pd9>0</sim:select_pd9> <!-- level of PD9 in the phase in which the MCU samples the wall -->
-          <sim:select_pd11>0</sim:select_pd11> <!-- level of PD11 in the same phase; the other phases are described in battery_feedback -->
           <sim:counts>4096 3415 2886 2520 2214 1978 1773 1623 1477 1368 1275 1188</sim:counts> <!-- ADC units at 0, 5, 10, ... 55 mm [analysis]; linear interpolation between knots -->
           <sim:knot_spacing_mm>5</sim:knot_spacing_mm>
           <sim:miss_counts>1023</sim:miss_counts> <!-- no hit, or farther than 55 mm: the present level of the unpowered pin, the firmware reports 55 mm -->
@@ -819,19 +828,14 @@
       </sim:mop_module>
     </sim:cleaning_mechanisms>
     <sim:sensors>
-      <!-- Pin assignments and active levels from the MCU [analysis].
-           Suspension and LDS travel are the unmeasured joint triggers above.
-           The bin is installed at startup. The MCU handles debounce on all
-           four pins. -->
+      <!-- Wheel drop on both sides, the scanner cap and the bin. Suspension
+           and LDS travel are the unmeasured joint triggers above. The bin is
+           installed at startup. The MCU handles debounce on all four. -->
       <sim:switches>
         <!-- PC11:PC10. Code 0 preserves the analog wall fixture. The physical
              board straps have not been measured. Codes 2/3 request optional
              hardware which this fixture does not install. -->
         <sim:revision>0</sim:revision>
-        <sim:wheel_drop_left pin="PD2" active="high"/>
-        <sim:wheel_drop_right pin="PD1" active="high"/>
-        <sim:cap pin="PD0" active="low"/>
-        <sim:bin_out pin="PC13" active="high"/>
       </sim:switches>
       <sim:magnetic_strip_sensors>
         <sim:count>2</sim:count> <!-- Two boards with a magnetic sensor on the underside, at the front, for the boundary strip (public teardown). Positions not measured. -->
@@ -871,10 +875,9 @@
              windows nor their apertures follows from the GPIO count. The two
              forward paths and wide middle channel below are an unmeasured
              CN108879809B family hypothesis, including the PE0 location.
-             GPIO port A=0. Full angles in radians, distances in metres. -->
+             Full angles in radians, distances in metres. -->
         <sim:electrical_channels>
           <sim:front_left>
-            <sim:gpio>2 6</sim:gpio>
             <sim:position>0.169 0.020 0.052</sim:position>
             <sim:yaw_rad>0</sim:yaw_rad>
             <sim:fov_rad>1.047198</sim:fov_rad>
@@ -882,7 +885,6 @@
             <sim:range>3.5</sim:range>
           </sim:front_left>
           <sim:top>
-            <sim:gpio>4 0</sim:gpio>
             <sim:position>0.031 0 0.097</sim:position>
             <sim:yaw_rad>0</sim:yaw_rad>
             <sim:fov_rad>6.283185307179586</sim:fov_rad>
@@ -890,7 +892,6 @@
             <sim:range>1.5</sim:range>
           </sim:top>
           <sim:front_right>
-            <sim:gpio>1 5</sim:gpio>
             <sim:position>0.169 -0.020 0.052</sim:position>
             <sim:yaw_rad>0</sim:yaw_rad>
             <sim:fov_rad>1.047198</sim:fov_rad>
@@ -924,15 +925,9 @@
            voltage at 50%, the knee and the end of charge. The 16.8 V above
            remains the absolute limit of the cells. -->
       <sim:battery_feedback>
-        <!-- GPIO pairs are port (A=0), pin. Multiplexer levels below are
-             in selector_0, selector_1 order. The switched sense circuit is
+        <!-- Multiplexer levels below are in analog_select_0, analog_select_1
+             order; sim:wires gives the wall's. The switched sense circuit is
              inferred. Charger interface matches TI bq24773 (10 mΩ assumed). -->
-        <sim:contact_pin>4 3</sim:contact_pin>
-        <sim:supply_gate>4 12</sim:supply_gate>
-        <sim:mux_pin>0 0</sim:mux_pin>
-        <sim:selector_0>3 9</sim:selector_0>
-        <sim:selector_1>3 11</sim:selector_1>
-        <sim:wall_phase>0 0</sim:wall_phase>
         <sim:id_phase>0 1</sim:id_phase>
         <sim:current_phase>1 0</sim:current_phase>
         <sim:voltage_phase>1 1</sim:voltage_phase>

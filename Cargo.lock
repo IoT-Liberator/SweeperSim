@@ -653,6 +653,7 @@ dependencies = [
  "roxmltree",
  "serde_json",
  "sweepersim-chip-allwinner-r16",
+ "sweepersim-parts",
  "sweepersim-robots",
  "sweepersim-s50-serial-link",
  "sweepersim-sil",
@@ -679,6 +680,10 @@ dependencies = [
 
 [[package]]
 name = "sweepersim-licences"
+version = "0.1.0"
+
+[[package]]
+name = "sweepersim-parts"
 version = "0.1.0"
 
 [[package]]

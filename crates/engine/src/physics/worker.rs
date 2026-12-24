@@ -21,7 +21,7 @@ pub(super) struct Span {
     pub(super) pulses: [u64; 2],
     pub(super) inputs: (u8, u8),
     /// The wall-follow code the MCU had before the span.
-    pub(super) wall: Option<u16>,
+    pub(super) wall: Option<f64>,
 }
 
 // ── worker state (lives on the physics thread) ─────────────────────
@@ -111,7 +111,7 @@ pub(super) struct Worker {
     pub(super) missing: u8,
     /// The wall-follow code the MCU has once it applied the events so far;
     /// none before the first one.
-    pub(super) wall: Option<u16>,
+    pub(super) wall: Option<f64>,
     /// The scene's walls and unknown cells, which the wall-follow ray meets:
     /// the same boxes as the dynamics' obstacles.
     pub(super) walls: Vec<dynamics::Block>,
@@ -249,7 +249,7 @@ impl Worker {
         let body = self.body();
         let turn = body.rotation();
         let axle = [body.pose[0], body.pose[1], body.z];
-        let mut floor = [0.0; 4];
+        let mut floor = [0.0; FLOOR_MAX];
         for (i, (at, look, range, _)) in self.fit.floor.iter().enumerate() {
             let offset = apply(&turn, *at);
             let origin = std::array::from_fn(|k| axle[k] + offset[k]);
@@ -447,12 +447,12 @@ impl Worker {
         // that is still to be integrated. A code the MCU does not have yet
         // is reported at the start.
         if let Some(w) = &self.fit.wall {
-            let code = wall_code(&w.response, before.wall);
-            if self.wall != Some(code) {
-                self.wall = Some(code);
+            let level = wall_level(&w.response, before.wall);
+            if self.wall != Some(level) {
+                self.wall = Some(level);
                 events.push(Event {
                     tick: now,
-                    signal: Signal::Wall { code },
+                    signal: Signal::Wall { level },
                 });
             }
         }
@@ -633,14 +633,14 @@ impl Worker {
 
     /// The wall-follow code before `tick`, as [`Self::inputs_at`] has the
     /// other levels.
-    pub(super) fn wall_at(&self, tick: u64) -> Option<u16> {
+    pub(super) fn wall_at(&self, tick: u64) -> Option<f64> {
         let Some(span) = &self.span else { return self.wall };
         span.events
             .iter()
             .take_while(|e| e.tick < tick)
-            .fold(span.wall, |code, e| match e.signal {
-                Signal::Wall { code } => Some(code),
-                _ => code,
+            .fold(span.wall, |held, e| match e.signal {
+                Signal::Wall { level } => Some(level),
+                _ => held,
             })
     }
 }

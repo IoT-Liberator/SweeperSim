@@ -48,16 +48,16 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     b.restart_motion();
     assert_eq!(pins(&b), [true, true, false, true]);
     assert_eq!(b.deadline(3 * PER_MS), b.ticks); // physical snapshot is due immediately
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, &b.robot, b.button.advance(at + 1 + PER_MS));
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, b.button.advance(at + 1 + PER_MS));
     assert!(!b.button.pressed && b.button.cap());
     assert!(!b.mcu.gpio_read_input(3, 0));
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, &b.robot, [b.button.compression(false)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.button.compression(false)]);
     assert!(b.mcu.gpio_read_input(3, 0));
     b.press_cap(1);
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, &b.robot, [b.button.compression(true)]);
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, &b.robot, [b.button.compression(false)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.button.compression(true)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.button.compression(false)]);
     assert!(!b.mcu.gpio_read_input(3, 0));
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, &b.robot, b.button.advance(b.ticks + PER_MS));
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, b.button.advance(b.ticks + PER_MS));
     assert!(b.mcu.gpio_read_input(3, 0));
 }
 

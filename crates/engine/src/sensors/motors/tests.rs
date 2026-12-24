@@ -13,7 +13,7 @@ fn a_fan_turns_without_a_chip() {
     for _ in 0..400 {
         f.sample(&drive, &Load::default());
     }
-    assert!(f.fan_hz > 0 && f.shunts[2] > 0);
+    assert!(f.fan_hz > 0 && f.sense[2] > 0.0);
     let half_turn = crate::tick::PER_SECOND.div_ceil(2 * u64::from(f.fan_hz));
     assert_eq!(f.tach(half_turn), Some(true));
 }
@@ -28,22 +28,22 @@ fn fan_spins_up_then_coasts_with_powered_tach_and_zero_off_current() {
     assert!(startup > 0 && startup < steady, "startup={startup} steady={steady}");
     f.sample(&Drive { cleaning: [0., 0.6, 0.6], ..cleaning() }, &Load::default());
     assert!(f.fan_hz > 0 && f.fan_hz < steady);
-    assert_eq!(f.shunts[2], 0);
+    assert_eq!(f.sense[2], 0.0);
 }
 
 #[test]
 fn brush_reversal_draws_more_than_steady_running() {
     let mut f = Feedback::default();
     for _ in 0..400 { f.sample(&cleaning(), &Load::default()); }
-    let steady = f.shunts;
+    let steady = f.sense;
     let reversed = Drive { cleaning: [0.6, -0.6, -0.6], ..cleaning() };
     f.sample(&reversed, &Load::default());
-    assert!(f.shunts[3] > steady[3] && f.shunts[4] > steady[4],
-        "reversed={:?} steady={steady:?}", f.shunts);
+    assert!(f.sense[3] > steady[3] && f.sense[4] > steady[4],
+        "reversed={:?} steady={steady:?}", f.sense);
     assert!(f.rotor_speed[1] > 0. && f.rotor_speed[2] > 0.);
     for _ in 0..400 { f.sample(&reversed, &Load::default()); }
     assert!(f.rotor_speed[1] < 0. && f.rotor_speed[2] < 0.);
-    assert_eq!(f.shunts[3..], steady[3..]);
+    for i in 3..5 { assert!((f.sense[i] - steady[i]).abs() < 1.0 / 4096.0); }
     assert_eq!(f.auxiliary, [0.6; 3]);
 }
 
@@ -59,7 +59,7 @@ fn shaft_energy_obeys_voltage_under_load_and_when_disabled() {
             let work = f.load_ma / 1000. * v * crate::physics::dynamics::DT;
             assert!(energy(f.rotor_speed) - before <= work + 1e-12);
         }
-        (f.rotor_speed, f.shunts, f.load_ma)
+        (f.rotor_speed, f.sense, f.load_ma)
     };
     let nominal = trial(&cleaning(), c.reference_v, [1.; 2]);
     let lifted = trial(&cleaning(), c.reference_v, [0.; 2]);
@@ -70,9 +70,9 @@ fn shaft_energy_obeys_voltage_under_load_and_when_disabled() {
     let low = trial(&cleaning(), c.reference_v * 0.75, [1.; 2]);
     assert!((0..3).all(|i| low.0[i] < nominal.0[i]));
     let no_supply = trial(&cleaning(), 0., [1.; 2]);
-    assert_eq!((no_supply.1, no_supply.2), ([0; 5], 0.));
+    assert_eq!((no_supply.1, no_supply.2), ([0.0; 5], 0.));
     let disabled = trial(&Drive::default(), c.reference_v, [1.; 2]);
-    assert_eq!((disabled.1, disabled.2), ([0; 5], 0.));
+    assert_eq!((disabled.1, disabled.2), ([0.0; 5], 0.));
     assert_eq!(f.auxiliary, [0.; 3]);
     assert_eq!(f.fan_hz, 0);
 }
@@ -222,4 +222,13 @@ fn driven_braked_and_coasting_time_average_as_signed_numbers() {
     assert_eq!(right, 0.0);
     // Forward, reverse, off.
     assert_eq!(w.changes, 3);
+}
+
+#[test]
+fn a_current_sense_comes_out_as_a_fraction_of_full_scale() {
+    let mut f = Feedback::default();
+    for _ in 0..400 {
+        f.sample(&cleaning(), &Load::default());
+    }
+    assert!(f.sense[2..].iter().all(|&share| share > 0.0 && share < 1.0), "{:?}", f.sense);
 }

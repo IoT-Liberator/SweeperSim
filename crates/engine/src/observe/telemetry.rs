@@ -202,7 +202,7 @@ impl Recorder {
             if let Some(scales) = model.current_ma {
                 flags |= CURRENTS;
                 for i in 0..5 {
-                    values[5 + i] = f64::from(motors.shunts[i]) * scales[i] / 4096. / 1000.;
+                    values[5 + i] = f64::from(crate::s50_wiring::code(motors.sense[i])) * scales[i] / 4096. / 1000.;
                 }
                 if let Some(amps) = motors.winding_a {
                     flags |= WINDING;

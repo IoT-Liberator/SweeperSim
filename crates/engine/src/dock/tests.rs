@@ -158,9 +158,9 @@ fn no_pilot_or_no_divider_preserves_direct_supply() {
         b.place(Some(&dock));
         b.seated = true;
         let limits = ChargeLimits { charge_a: 1.5, voltage_v: 16.480, input_a: None };
-        assert!(b.sample(0, 0., limits, false).contact);
-        assert_eq!(b.battery.supply_voltage(false), 4095);
-        assert!(b.battery.supply_current() > 0);
+        assert!(b.sample(0, 0., limits, false));
+        assert_eq!((b.battery.detector_v, b.battery.input_v), (None, 20.0));
+        assert!(b.battery.input_a > 0.);
     }
 }
 

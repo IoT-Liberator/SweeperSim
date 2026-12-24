@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The S50's power section: the BQ24773 on its I²C bus, the clock that runs
-//! from the pack, and the pins of contacts, supply switch, sense lines, analog
-//! switch and dock receivers.
+//! from the pack, the sense lines, the analog switch and the dock receivers.
 
 use crate::{
     dock::{self, Dock},
+    s50_wiring::{code, pinout::{Pin, Pinout}},
     sensors::battery::{self, ChargeLimits},
-    s50_wiring::pinout::{Pin, Pinout},
     tick,
 };
 use roxmltree::Node;
@@ -18,23 +17,25 @@ use s50_stm32::{
 use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct PowerPins {
-    pub contact: [u32; 2],
-    pub gate: [u32; 2],
-    pub mux_pin: [u32; 2],
-    pub selects: [[u32; 2]; 2],
-    /// In order: wall, pack ID, adapter current and adapter voltage.
-    pub phases: [[bool; 2]; 4],
-    /// Left, top and right dock receiver.
-    pub ir: [[u32; 2]; 3],
+pub(crate) struct PowerCircuit {
+    /// Select levels in which the analog switch passes on the pack ID, the
+    /// adapter's current and the adapter's voltage.
+    pub phases: [[bool; 2]; 3],
     bus: u32,
     address: u8,
     rtc_epoch: u32,
     rtc_hz: u32,
     rtc_marker: u16,
+    /// The converter's reference, and what one volt at it stands for.
+    adc_v: f64,
+    pack_scale_v: f64,
+    discharge_a_per_v: f64,
+    charge_a_per_v: f64,
+    input_scale_v: f64,
+    input_scale_a: f64,
 }
 
-impl PowerPins {
+impl PowerCircuit {
     /// Of a description whose pack has a `battery_feedback`.
     pub(crate) fn parse(model: Node<'_, '_>) -> Result<Self, String> {
         let missing = |name| format!("power_and_battery/{name}: missing or invalid");
@@ -49,15 +50,6 @@ impl PowerPins {
                 })
                 .ok_or_else(|| format!("invalid {tag}"))
         };
-        let gpio = |node, tag: &str| {
-            let pair = dock::numbers::<2>(node, tag)?;
-            let [port, pin] = pair.map(|v| v as u32);
-            if [port, pin].map(f64::from) != pair || port > 6 || pin > 15 {
-                return Err(format!("invalid GPIO in {tag}"));
-            }
-            Ok([port, pin])
-        };
-        let pin = |tag: &str| gpio(e, tag);
         let phase = |tag| {
             let pair = dock::numbers::<2>(e, tag)?;
             if pair.iter().any(|&v| v != 0. && v != 1.) {
@@ -65,30 +57,80 @@ impl PowerPins {
             }
             Ok(pair.map(|v| v != 0.))
         };
-        let receivers = under(under(under(model, "sensors")?, "docking_ir_system")?, "electrical_channels")?;
-        let receiver = |name| gpio(under(receivers, name)?, "gpio");
-        let pins = Self {
+        let figure = |tag| {
+            let [value] = dock::numbers::<1>(e, tag)?;
+            if value <= 0. {
+                return Err(format!("battery_feedback/{tag}: must be positive"));
+            }
+            Ok::<_, String>(value)
+        };
+        let circuit = Self {
+            adc_v: figure("adc_v")?,
+            pack_scale_v: figure("pack_scale_v")?,
+            discharge_a_per_v: figure("discharge_a_per_v")?,
+            charge_a_per_v: figure("charge_a_per_v")?,
+            input_scale_v: figure("input_scale_v")?,
+            input_scale_a: figure("input_scale_a")?,
             rtc_marker: integer("rtc_marker")?.try_into().map_err(|_| "invalid rtc_marker")?,
-            contact: pin("contact_pin")?,
-            gate: pin("supply_gate")?,
-            mux_pin: pin("mux_pin")?,
-            selects: [pin("selector_0")?, pin("selector_1")?],
-            phases: [phase("wall_phase")?, phase("id_phase")?, phase("current_phase")?, phase("voltage_phase")?],
-            ir: [receiver("front_left")?, receiver("top")?, receiver("front_right")?],
+            phases: [phase("id_phase")?, phase("current_phase")?, phase("voltage_phase")?],
             bus: integer("charger_bus")?,
             address: integer("charger_address")?.try_into().map_err(|_| "invalid charger_address")?,
             rtc_epoch: integer("rtc_epoch")?,
             rtc_hz: integer("rtc_hz")?,
         };
-        if pins.phases.iter().enumerate().any(|(i, v)| pins.phases[..i].contains(v))
-            || pins.selects[0] == pins.selects[1]
-            || !matches!(pins.bus, 1 | 2)
-            || pins.address > 127
-            || pins.rtc_hz == 0
+        if circuit.phases.iter().enumerate().any(|(i, v)| circuit.phases[..i].contains(v))
+            || !matches!(circuit.bus, 1 | 2)
+            || circuit.address > 127
+            || circuit.rtc_hz == 0
         {
             return Err("battery_feedback: invalid mux, I2C bus, address or RTC rate".into());
         }
-        Ok(pins)
+        Ok(circuit)
+    }
+
+    /// The pack's voltage, current and temperature lines. The firmware uses
+    /// different current gains on and off a supply; the thermistor's pull-up
+    /// equals its resistance at 25 °C.
+    pub(crate) fn pack(&self, battery: &battery::Battery) -> [u16; 3] {
+        let gain = if battery.input_v > 0. { self.charge_a_per_v } else { self.discharge_a_per_v };
+        let ntc = battery.thermistor_ratio();
+        [
+            code(battery.terminal_v / self.pack_scale_v),
+            code(battery.cell_a.abs() / (self.adc_v * gain)),
+            code(ntc / (1. + ntc)),
+        ]
+    }
+
+    fn pack_id(&self, battery: &battery::Battery) -> u16 {
+        code(battery.cfg.pack_id_v / self.adc_v)
+    }
+
+    fn supply_current(&self, battery: &battery::Battery) -> u16 {
+        code(battery.input_a / self.input_scale_a)
+    }
+
+    /// The supply's voltage, before or behind the supply switch. The
+    /// saturation before the switch is an inferred detector response.
+    fn supply_voltage(&self, battery: &battery::Battery, switched: bool) -> u16 {
+        let v = battery.detector_v.unwrap_or(battery.input_v);
+        code(if switched {
+            v / self.input_scale_v
+        } else if let Some((v, divider)) = battery.detector_v.zip(battery.cfg.pilot_divider) {
+            v / (divider * self.adc_v)
+        } else {
+            // Legacy stations present the full supply immediately.
+            f64::from(v > 0.)
+        })
+    }
+}
+
+/// What the S50's BQ24773 takes from a request: steps of 64 mA and 16 mV, and
+/// its own input current limit of 46 such steps.
+pub(crate) fn charger_steps(charge_a: f64, voltage_v: f64) -> ChargeLimits {
+    ChargeLimits {
+        charge_a: f64::from(((charge_a.clamp(0., 8.128) * 1000.) as u16) & 0x1fc0) / 1000.,
+        voltage_v: f64::from(((voltage_v * 1000.) as u16) & 0x7ff0) / 1000.,
+        input_a: Some(46. * 0.064),
     }
 }
 
@@ -111,32 +153,46 @@ fn settle_adc(mcu: &Mcu) {
     mcu.adc_set_rc_tau(4);
 }
 
-/// What the charger's registers allow at `now`.
-pub(crate) fn limits(charger: &Charger, now: u64) -> ChargeLimits {
-    let limits = charger.limits(now);
-    ChargeLimits { charge_a: limits.charge_a, voltage_v: limits.voltage_v, input_a: limits.input_a }
-}
-
 /// The charger chip and the backup domain around the robot's charging side.
 /// The MCU may also set the clock.
 pub(crate) struct Power {
     pub(crate) charging: dock::Charging,
-    pub(crate) pins: PowerPins,
+    contact: Pin,
+    supply_switch: Pin,
+    receivers: [Pin; 3],
     /// Voltage, current and temperature sense lines.
     sense: [Pin; 3],
+    /// Select levels of the wall, pack ID, adapter current and adapter voltage.
+    phases: [[bool; 2]; 4],
+    bus: u32,
+    address: u8,
+    circuit: PowerCircuit,
     charger: Rc<RefCell<Charger>>,
     backup: BackupDomain,
 }
 
 impl Power {
-    pub(crate) fn new(cfg: battery::Config, pins: PowerPins, pinout: &Pinout) -> Self {
-        Self {
+    pub(crate) fn new(cfg: battery::Config, circuit: PowerCircuit, pinout: &Pinout) -> Result<Self, String> {
+        let [id, current, voltage] = circuit.phases;
+        if cfg.pack_id_v > circuit.adc_v {
+            return Err("battery_feedback: pack_id_v is above the converter's reference".into());
+        }
+        if circuit.phases.contains(&pinout.wall_phase) {
+            return Err("battery_feedback: the wall shares a select phase".into());
+        }
+        Ok(Self {
             charging: dock::Charging::new(cfg),
             charger: Rc::new(RefCell::new(Charger::new(tick::PER_SECOND))),
-            backup: BackupDomain::powered(pins.rtc_epoch, pins.rtc_marker, pins.rtc_hz),
-            pins,
+            backup: BackupDomain::powered(circuit.rtc_epoch, circuit.rtc_marker, circuit.rtc_hz),
+            bus: circuit.bus,
+            address: circuit.address,
+            contact: pinout.charger_contact,
+            supply_switch: pinout.supply_switch,
+            receivers: pinout.dock_receivers,
             sense: pinout.pack,
-        }
+            phases: [pinout.wall_phase, id, current, voltage],
+            circuit,
+        })
     }
 
     pub(crate) fn place(&mut self, mcu: &Mcu, station: Option<&Dock>) {
@@ -146,8 +202,8 @@ impl Power {
     }
 
     fn idle_receivers(&mut self, mcu: &Mcu) {
-        for [port, pin] in self.pins.ir {
-            mcu.gpio_set_input(port, pin, true);
+        for at in self.receivers {
+            mcu.gpio_set_input(at.port, at.pin, true);
         }
         self.charging.ir.idle();
     }
@@ -166,10 +222,10 @@ impl Power {
         mcu.sys().p.restore_backup(mcu.sys(), self.backup.clone());
         self.charger.borrow_mut().rebase(now, mcu.sys().instruction_count());
         mcu.sys().p.i2c_device(
-            self.pins.bus,
-            self.pins.address,
+            self.bus,
+            self.address,
             Some(I2cDeviceEntry {
-                address: self.pins.address,
+                address: self.address,
                 device: self.charger.clone(),
                 name: "bq24773".into(),
             }),
@@ -179,11 +235,11 @@ impl Power {
 
     /// Integrate the pack to `now` and put what it shows at the pins.
     pub(crate) fn sample(&mut self, mcu: &Mcu, now: u64, motors_ma: f64) {
-        let limits = limits(&self.charger.borrow(), now);
-        let sample = self.charging.sample(now, motors_ma, limits, self.supply_on(mcu));
-        let [port, pin] = self.pins.contact;
-        mcu.gpio_set_input(port, pin, sample.contact);
-        let levels = [sample.sensed.voltage, sample.sensed.current, sample.sensed.temperature];
+        let limits = self.charger.borrow().limits(now);
+        let limits = ChargeLimits { charge_a: limits.charge_a, voltage_v: limits.voltage_v, input_a: limits.input_a };
+        let contact = self.charging.sample(now, motors_ma, limits, self.supply_on(mcu));
+        mcu.gpio_set_input(self.contact.port, self.contact.pin, contact);
+        let levels = self.circuit.pack(&self.charging.battery);
         for (at, level) in self.sense.into_iter().zip(levels) {
             mcu.gpio_set_analog(at.port, at.pin, level.into());
         }
@@ -191,27 +247,25 @@ impl Power {
 
     /// Put the receivers' outputs at `now` at their pins.
     pub(crate) fn drive_receivers(&mut self, mcu: &Mcu, now: u64) {
-        for ([port, pin], level) in self.pins.ir.into_iter().zip(self.charging.ir.drive(now)) {
+        for (at, level) in self.receivers.into_iter().zip(self.charging.ir.drive(now)) {
             if let Some(high) = level {
-                mcu.gpio_set_input(port, pin, high);
+                mcu.gpio_set_input(at.port, at.pin, high);
             }
         }
     }
 
     /// The dock receivers' levels as the board sees them.
     pub(crate) fn receivers(&self, mcu: &Mcu) -> [bool; 3] {
-        self.pins.ir.map(|[port, pin]| mcu.gpio_read_input(port, pin))
+        self.receivers.map(|at| mcu.gpio_read_input(at.port, at.pin))
     }
 
     /// Rated voltage at the contacts, as the board sees it.
     pub(crate) fn contact(&self, mcu: &Mcu) -> bool {
-        let [port, pin] = self.pins.contact;
-        mcu.gpio_read_input(port, pin)
+        mcu.gpio_read_input(self.contact.port, self.contact.pin)
     }
 
     pub(crate) fn supply_on(&self, mcu: &Mcu) -> bool {
-        let [port, pin] = self.pins.gate;
-        mcu.gpio_read_output(port, pin)
+        mcu.gpio_read_output(self.supply_switch.port, self.supply_switch.pin)
     }
 
     /// The pack's sense lines as they stand: voltage, current, temperature.
@@ -220,17 +274,22 @@ impl Power {
         self.sense.map(|at| gpio.analog_pin_value(at.port as _, at.pin as _).unwrap_or(0))
     }
 
+    /// The wall's select phase.
+    pub(crate) fn wall_phase(&self) -> [bool; 2] {
+        self.phases[0]
+    }
+
     /// What the analog switch passes on in one select phase other than the
     /// wall's, before or behind the supply switch.
     pub(crate) fn switched(&self, phase: [bool; 2], behind_gate: bool) -> Option<u16> {
-        let [_, id, current, voltage] = self.pins.phases;
+        let [_, id, current, voltage] = self.phases;
         let battery = &self.charging.battery;
         if phase == id {
-            Some(battery.pack_id())
+            Some(self.circuit.pack_id(battery))
         } else if phase == current {
-            Some(battery.supply_current())
+            Some(self.circuit.supply_current(battery))
         } else if phase == voltage {
-            Some(battery.supply_voltage(behind_gate))
+            Some(self.circuit.supply_voltage(battery, behind_gate))
         } else {
             None
         }

@@ -10,6 +10,10 @@ fn response() -> robot::WallResponse {
     robot::s50().model.sensors.iter().find_map(|s| s.wall.clone()).unwrap()
 }
 
+fn pinout() -> crate::s50_wiring::pinout::Pinout {
+    crate::s50_wiring::pinout::Pinout::resolve(robot::s50()).unwrap()
+}
+
 /// What PA0 carries: the analog source, none when unwired.
 fn pin(mcu: &Mcu) -> Option<u16> {
     mcu.sys().p.gpio.borrow().analog_pin_value(0, 0)
@@ -34,7 +38,7 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
     assert!(b.power.as_ref().unwrap().charging.seated);
     let mcu = &b.mcu;
     b.motion.as_mut().unwrap().wall.set(2759);
-    b.motion.as_mut().unwrap().wall.update(mcu, b.power.as_ref());
+    b.motion.as_mut().unwrap().wall.update(mcu, &b.pinout, b.power.as_ref());
     select(mcu, false, false);
     assert_eq!(pin(mcu), Some(2759));
     select(mcu, false, true);
@@ -47,14 +51,14 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
     let board = b.power.as_mut().unwrap();
     board.sample(mcu, 150 * PER_MS, 0.);
     let wall = &mut b.motion.as_mut().unwrap().wall;
-    wall.update(mcu, Some(board));
+    wall.update(mcu, &b.pinout, Some(board));
     assert_eq!(pin(mcu), Some(4095));
     mcu.periph_write(0x4002_1018, 4, mcu.periph_read(0x4002_1018, 4) | (1 << 6));
     mcu.periph_write(0x4001_1804, 4, 0x4442_4444);
     mcu.periph_write(0x4001_1810, 4, 1 << 12);
     assert!((2220..=2230).contains(&pin(mcu).unwrap()));
     board.sample(mcu, 153 * PER_MS, 0.);
-    wall.update(mcu, Some(board));
+    wall.update(mcu, &b.pinout, Some(board));
     select(mcu, true, false);
     assert!(matches!(pin(mcu), Some(1..=4094)));
     select(mcu, false, false);
@@ -115,7 +119,7 @@ fn the_code_is_on_the_pin_only_in_the_wall_phase() {
     let mut wall = Wall::new(Some(response()));
     // No code yet: nothing to apply.
     select(&mcu, false, false);
-    wall.update(&mcu, None);
+    wall.update(&mcu, &pinout(), None);
     assert_eq!(pin(&mcu), None);
     wall.set(1794);
     // The MCU's three-way selector and the fourth combination, in the
@@ -129,19 +133,19 @@ fn the_code_is_on_the_pin_only_in_the_wall_phase() {
         (true, true, None),
     ] {
         select(&mcu, pd9, pd11);
-        wall.update(&mcu, None);
+        wall.update(&mcu, &pinout(), None);
         assert_eq!(pin(&mcu), want, "PD9 {pd9} PD11 {pd11}");
     }
     // A new code while in the phase is applied at once, and held after
     // the next update with the same inputs.
     select(&mcu, false, false);
     wall.set(1500);
-    wall.update(&mcu, None);
-    wall.update(&mcu, None);
+    wall.update(&mcu, &pinout(), None);
+    wall.update(&mcu, &pinout(), None);
     assert_eq!(pin(&mcu), Some(1500));
     // The pins as inputs, as at reset: the MCU drives no select.
     mcu.periph_write(GPIOD_CRH, 4, 0x4444_4444);
-    wall.update(&mcu, None);
+    wall.update(&mcu, &pinout(), None);
     assert_eq!(pin(&mcu), None);
 }
 
@@ -154,7 +158,7 @@ fn a_model_without_the_response_leaves_the_pin_alone() {
     wall.set(1794);
     for (pd9, pd11) in [(false, false), (true, false), (true, true), (false, true)] {
         select(&mcu, pd9, pd11);
-        wall.update(&mcu, None);
+        wall.update(&mcu, &pinout(), None);
         assert_eq!(pin(&mcu), Some(777));
     }
 }

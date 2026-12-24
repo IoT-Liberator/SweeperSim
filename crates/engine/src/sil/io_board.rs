@@ -4,39 +4,49 @@
 //! receivers, and their values are what it reads.
 use crate::{
     dock, physics, robot,
-    s50_wiring::power,
+    s50_wiring::{code, floor, power::{self, PowerCircuit}},
     sensors::{
         board_view::{self, Readings, Station, Switched},
-        floor::Floor,
+        battery::ChargeLimits,
         motors,
     },
 };
-use s50_stm32::ext_devices::bq24773::Charger;
 use std::{collections::VecDeque, sync::Arc};
 use sweepersim_sil::io::{self, IrEdge, Outputs};
 
-/// The charging side with its charger, and what they last showed.
+/// The charging side with the board's circuit around it, and what they last
+/// showed.
 struct Charge {
     charging: dock::Charging,
-    charger: Charger,
+    /// The S50's circuit, where the robot has it.
+    circuit: Option<PowerCircuit>,
+    limits: ChargeLimits,
     contact: bool,
     /// Voltage, current and temperature.
     pack: [u16; 3],
 }
 
 impl Charge {
+    /// The limits for a requested charge current.
+    fn request(&mut self, charge_a: f64) {
+        let voltage_v = self.charging.battery.cfg.charged_v;
+        self.limits = match self.circuit {
+            Some(_) => power::charger_steps(charge_a, voltage_v),
+            None => ChargeLimits { charge_a: charge_a.max(0.), voltage_v, input_a: None },
+        };
+    }
+
     fn sample(&mut self, now: u64, motors_ma: f64, supply_on: bool) {
-        let limits = power::limits(&self.charger, now);
-        let sample = self.charging.sample(now, motors_ma, limits, supply_on);
-        self.contact = sample.contact;
-        self.pack = [sample.sensed.voltage, sample.sensed.current, sample.sensed.temperature];
+        self.contact = self.charging.sample(now, motors_ma, self.limits, supply_on);
+        self.pack = self.circuit.as_ref().map_or([0; 3], |c| c.pack(&self.charging.battery));
     }
 }
 
 pub(crate) struct IoBoard {
     power: Option<Charge>,
     feedback: motors::Feedback,
-    floor: Floor,
+    /// The sensor of each of the four receivers of the interface.
+    slots: [Option<usize>; 4],
     cliff_adc: [u16; 4],
     /// Station events the physics has computed ahead.
     queue: VecDeque<physics::Event>,
@@ -59,10 +69,12 @@ impl IoBoard {
         let power = robot.charging.as_ref().map(|side| {
             let mut board = Charge {
                 charging: dock::Charging::new(side.power.clone()),
-                charger: Charger::new(crate::tick::PER_SECOND),
+                circuit: robot.power_circuit.clone(),
+                limits: ChargeLimits { charge_a: 0., voltage_v: 0., input_a: None },
                 contact: false,
                 pack: [0; 3],
             };
+            board.request(0.0);
             if let Some(soc) = soc {
                 board.charging.battery.soc = soc;
             }
@@ -90,7 +102,7 @@ impl IoBoard {
             absent,
             power,
             feedback,
-            floor: Default::default(),
+            slots: floor::slots(&robot),
             cliff_adc: [0; 4],
             queue: VecDeque::new(),
             wall: None,
@@ -113,15 +125,12 @@ impl IoBoard {
         self.applied.flags & io::CHARGE_ENABLE != 0
     }
 
-    /// Apply the library's outputs from tick `now` on.
-    pub(crate) fn drive(&mut self, now: u64, out: &Outputs) {
+    /// Apply the library's outputs from now on.
+    pub(crate) fn drive(&mut self, out: &Outputs) {
         self.applied = *out;
         let enabled = self.charge_enabled();
         if let Some(board) = &mut self.power {
-            let charge_a = if enabled { out.charge_current_a } else { 0.0 };
-            let current = (charge_a.clamp(0., 8.128) * 1000.) as u16;
-            let voltage = (board.charging.battery.cfg.charged_v * 1000.) as u16;
-            board.charger.program(now, current, voltage);
+            board.request(if enabled { out.charge_current_a } else { 0.0 });
         }
     }
 
@@ -210,12 +219,10 @@ impl IoBoard {
     }
 
     /// What the board shows at `now`; takes the edges since the last one.
-    pub(crate) fn sample(&mut self, now: u64, cliff: u8, wall: Option<u16>, wheel_drop: [bool; 2], cap: bool) -> io::Board {
-        self.wall = wall.or(self.wall);
+    pub(crate) fn sample(&mut self, now: u64, cliff: u8, wall: Option<f64>, wheel_drop: [bool; 2], cap: bool) -> io::Board {
+        self.wall = wall.map(code).or(self.wall);
         // The floor emitters stay lit.
-        if let Some(codes) = self.floor.sample(std::array::from_fn(|i| cliff & (1 << i) == 0), true) {
-            self.cliff_adc = codes.map(|code| code as u16);
-        }
+        self.cliff_adc = self.slots.map(|sensor| sensor.map_or(0, |i| floor::reading(cliff & (1 << i) == 0, true)));
         self.switched.wheel_drop = wheel_drop;
         self.switched.cap = cap || self.cap_physical;
         let mut view = self.view(now);

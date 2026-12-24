@@ -1108,7 +1108,7 @@ fn floor_sensors_and_the_stair_pit_follow_the_scene() {
     let edge = Some([1.15, 0.5, 1.15, 1.5]);
     let Reply::ContactUpdate(none) = w.handle(Request::ContactUpdate(5)) else { panic!() };
     // Only the wall-follow code, open floor all around, the board not yet told.
-    assert_eq!(none, [Event { tick: 5, signal: Signal::Wall { code: 1023 } }]);
+    assert_eq!(none, [Event { tick: 5, signal: Signal::Wall { level: 1023. / 4096. } }]);
     w.handle(Request::SetEdge(edge));
     let Reply::ContactUpdate(gone) = w.handle(Request::ContactUpdate(7)) else { panic!() };
     let floor = |sensor, missing| Event { tick: 7, signal: Signal::Floor { sensor, missing } };
@@ -1160,7 +1160,7 @@ fn a_restarted_board_is_told_every_input_again() {
     assert!(w.snapshot().pending.is_empty() && w.snapshot().bumper == 0);
     let Reply::ContactUpdate(again) = w.handle(Request::ContactUpdate(now + 5)) else { panic!() };
     let switch = |side| Event { tick: now + 5, signal: Signal::Bumper { side, closed: true } };
-    let wall = Event { tick: now + 5, signal: Signal::Wall { code: 1023 } };
+    let wall = Event { tick: now + 5, signal: Signal::Wall { level: 1023. / 4096. } };
     assert_eq!(again, [switch(0), switch(1), wall], "{events:?}");
     // The robot did not move with the board, and the schedule goes on.
     let before = w.path().to;

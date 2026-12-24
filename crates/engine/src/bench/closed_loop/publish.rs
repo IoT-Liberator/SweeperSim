@@ -13,7 +13,7 @@ impl Bench {
             wheel_drop: self.button.lifted,
         };
         let view = crate::s50_wiring::view::view(
-            &self.mcu, &self.pinout, self.ticks, self.power.as_ref(), m.wall.code, switched,
+            &self.mcu, &self.pinout, &self.robot, self.ticks, self.power.as_ref(), m.wall.code, switched,
             m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
         );
         let led = crate::s50_wiring::lamps::high_pct(&self.mcu, &self.pinout).map(|p| p.unwrap_or(0.0) / 100.0);
@@ -32,7 +32,7 @@ impl Bench {
         // The analog source array is passive. Reading an ADC register
         // instead could acknowledge a conversion. Rank order LF RF LB RB.
         let gpio = self.mcu.sys().p.gpio.borrow();
-        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = crate::s50_wiring::floor::readings(&self.mcu, &self.pinout) {
+        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = crate::s50_wiring::floor::readings(&self.mcu, &self.pinout, &self.robot) {
             row.cliff_adc = [lf, rf, lb, rb];
             row.flags |= latest_io::CLIFF_ADC;
         }
@@ -49,9 +49,7 @@ impl Bench {
                 row.flags |= latest_io::WALL_VALID;
             }
             if m.wall.code.is_some() && gpio.analog_mux.as_ref().is_some_and(|mux| {
-                let phase = self.power.as_ref().map(|b| b.pins.phases[0])
-                    .unwrap_or_else(|| m.wall.response.as_ref().unwrap().select);
-                mux.select.map(|p| gpio.output_level(p)) == phase.map(Some)
+                mux.select.map(|p| gpio.output_level(p)) == self.pinout.wall_phase.map(Some)
             }) {
                 row.flags |= latest_io::WALL_SELECTED;
             }

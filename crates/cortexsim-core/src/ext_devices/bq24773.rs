@@ -57,13 +57,6 @@ impl Charger {
         self.reset();
     }
 
-    /// Write both set points at `now`, for a host that keeps the time itself.
-    pub fn program(&mut self, now: u64, current_ma: u16, voltage_mv: u16) {
-        self.regs[10..12].copy_from_slice(&current_ma.to_le_bytes());
-        self.regs[12..14].copy_from_slice(&voltage_mv.to_le_bytes());
-        self.last_program = now;
-    }
-
     pub fn limits(&self, now: u64) -> Limits {
         let word = |i: usize| u16::from_le_bytes([self.regs[i], self.regs[i + 1]]);
         let option = word(0);

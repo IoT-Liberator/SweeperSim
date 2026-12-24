@@ -486,7 +486,7 @@ pub(crate) mod native {
         /// The wheels' drop switches, wall code and floor bits at the end of
         /// the last tick, for the board view.
         drops: [bool; 2],
-        wall: Option<u16>,
+        wall: Option<f64>,
         recorder: Option<crate::observe::telemetry::Recorder>,
         sensors: Sensors,
         seen: Sensors,
@@ -849,7 +849,7 @@ pub(crate) mod native {
                 self.controllers.cycle(&mut wires, sensors, view.as_ref(), &self.request)?;
             let decided = Instant::now();
             if let Some(board) = &mut self.board {
-                board.drive(tick, &outputs.unwrap_or_default());
+                board.drive(&outputs.unwrap_or_default());
                 if let Some(duty) = scanner {
                     let was = (self.spindle.driven, self.spindle.rpm);
                     self.spindle.advance(AP_CLOCK.cycles(tick), (duty > 0.0).then_some(duty));

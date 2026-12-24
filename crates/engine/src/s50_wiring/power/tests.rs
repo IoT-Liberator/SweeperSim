@@ -7,8 +7,8 @@ fn electrical() -> battery::Config {
     robot::s50().charging.as_ref().unwrap().power.clone()
 }
 
-fn pins() -> PowerPins {
-    robot::s50().power_pins.clone().unwrap()
+fn circuit() -> PowerCircuit {
+    robot::s50().power_circuit.clone().unwrap()
 }
 
 fn pinout() -> Pinout {
@@ -16,12 +16,12 @@ fn pinout() -> Pinout {
 }
 
 fn power() -> Power {
-    Power::new(electrical(), pins(), &pinout())
+    Power::new(electrical(), circuit(), &pinout()).unwrap()
 }
 
-fn parse(xml: &str) -> Result<PowerPins, String> {
+fn parse(xml: &str) -> Result<PowerCircuit, String> {
     let doc = roxmltree::Document::parse(xml).unwrap();
-    PowerPins::parse(doc.descendants().find(|n| n.has_tag_name("model")).unwrap())
+    PowerCircuit::parse(doc.descendants().find(|n| n.has_tag_name("model")).unwrap())
 }
 
 #[test]
@@ -33,13 +33,16 @@ fn board_profile_controls_pins_and_phases() {
     assert!(parse(&xml).is_err(), "two sources in one phase");
     let xml = xml.replace("<sim:current_phase>1 0", "<sim:current_phase>0 1");
     let moved = Pinout::resolve(&robot::Robot::parse(&xml).unwrap()).unwrap();
-    let mut board = Power::new(electrical(), parse(&xml).unwrap(), &moved);
+    let mut board = Power::new(electrical(), parse(&xml).unwrap(), &moved).unwrap();
     assert_eq!(board.switched([false, true], false), Some(0));
     assert!(board.switched([true, false], false).unwrap() > 0);
     let mut mcu = Mcu::default();
     mcu.init();
     board.sample(&mcu, 0, 0.);
     assert!(mcu.sys().p.gpio.borrow().analog_pin_value(0, 1).unwrap() > 0);
+    let shared = robot::Robot::parse(&S50.replace("<sim:id_phase>0 1", "<sim:id_phase>0 0")).unwrap();
+    let wall = Power::new(electrical(), shared.power_circuit.clone().unwrap(), &pinout());
+    assert!(wall.err().is_some_and(|why| why.contains("the wall shares")));
 }
 
 #[test]
@@ -94,7 +97,7 @@ fn mcu_reset_preserves_elapsed_time_on_the_external_dock() {
 
 #[test]
 fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
-    let initial = pins().rtc_epoch;
+    let initial = circuit().rtc_epoch;
     let mut board = power();
     let mut mcu = Mcu::default();
     mcu.init();
@@ -147,7 +150,7 @@ fn backup_calendar_runs_at_virtual_seconds_and_survives_reset() {
     mcu.init();
     board.connect(&mcu, 0);
     board.place(&mcu, Some(&dock));
-    let initial = board.pins.rtc_epoch;
+    let initial = circuit().rtc_epoch;
     let calendar = |m: &Mcu| (m.periph_read(0x4000_2818, 2) << 16) | m.periph_read(0x4000_281c, 2);
     for _ in 0..1000 {
         mcu.step_batch(crate::tick::PER_MS as u32);

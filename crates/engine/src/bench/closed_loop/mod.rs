@@ -19,8 +19,7 @@
 //! inside that span; the queue applies it exactly at that tick, the bench
 //! making that tick a batch deadline.
 use crate::{
-    sensors::floor,
-    sensors::lidar,
+        sensors::lidar,
     sensors::motors,
     s50_wiring,
     physics,
@@ -60,7 +59,7 @@ pub struct Motion {
     pub levels: [bool; 2],
     #[cfg(test)]
     pub(crate) unplug_encoder: [bool; 2],
-    floor: floor::Floor,
+    floor: s50_wiring::floor::Floor,
     feedback: motors::Feedback,
     pub wall: Wall,
     pub inputs: crate::bench::switch_inputs::Inputs,

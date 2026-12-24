@@ -1,7 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The floor emitters' strobe and the receivers on their ADC pins.
-use crate::{s50_wiring::pinout::Pinout, sensors::floor::Floor};
+use crate::{robot::Robot, s50_wiring::{code, pinout::Pinout}};
 use s50_stm32::Mcu;
+use sweepersim_parts::Reflective;
+
+/// The converter's reference, and the synthetic levels of the receivers in the
+/// dark and over floor, V.
+const REFERENCE_V: f64 = 3.3;
+const DARK_V: f64 = 300. / 4096. * REFERENCE_V;
+const FLOOR_V: f64 = 2300. / 4096. * REFERENCE_V;
+
+/// What one receiver reads: `present` says whether there is floor below it,
+/// `lit` whether the emitters shine.
+pub(crate) fn reading(present: bool, lit: bool) -> u16 {
+    let mut sensor = Reflective::new(DARK_V);
+    if present {
+        sensor.set_reflection(FLOOR_V);
+    }
+    code(sensor.volts(lit) / REFERENCE_V)
+}
+
+/// The readings last put at the pins.
+#[derive(Default)]
+pub(crate) struct Floor {
+    last: Option<Vec<u16>>,
+}
 
 /// The strobe is a GPIO output normally. The wheel service sequence selects
 /// its remapped timer channel, active during the PWM1 high half of each period.
@@ -23,17 +46,35 @@ fn lit(mcu: &Mcu, pinout: &Pinout) -> bool {
     (timer(0x24) < timer(0x34 + 4 * channel)) ^ (enable & 2 != 0)
 }
 
-/// What stands at the receivers' pins, where anything has been put there.
-pub(crate) fn readings(mcu: &Mcu, pinout: &Pinout) -> [Option<u16>; 4] {
-    pinout.cliff.map(|at| mcu.sys().p.gpio.borrow().analog_pin_value(at.port as _, at.pin as _))
+/// The order in which the board's view and the firmware interface give the
+/// floor receivers.
+const SLOTS: [&str; 4] = ["cliff_front_left", "cliff_front_right", "cliff_side_left", "cliff_side_right"];
+
+/// The sensor, counted in the description's order, of each of those four.
+pub(crate) fn slots(robot: &Robot) -> [Option<usize>; 4] {
+    SLOTS.map(|name| robot.floor_sensors().position(|s| s.name == name))
 }
 
-/// Put what the receivers read at their pins. Once per batch of the bench.
-pub(crate) fn update(mcu: &Mcu, pinout: &Pinout, floor: &mut Floor, ground: [bool; 4]) {
-    let Some(codes) = floor.sample(ground, lit(mcu, pinout)) else { return };
-    for (at, code) in pinout.cliff.into_iter().zip(codes) {
-        mcu.gpio_set_analog(at.port, at.pin, code);
+/// What stands at the four receivers' pins, where anything has been put there.
+pub(crate) fn readings(mcu: &Mcu, pinout: &Pinout, robot: &Robot) -> [Option<u16>; 4] {
+    slots(robot).map(|sensor| {
+        let at = pinout.floor[sensor?];
+        mcu.sys().p.gpio.borrow().analog_pin_value(at.port as _, at.pin as _)
+    })
+}
+
+/// Put what the receivers read at their pins, when that changed. Once per
+/// batch of the bench.
+pub(crate) fn update(mcu: &Mcu, pinout: &Pinout, floor: &mut Floor, ground: [bool; 8]) {
+    let lit = lit(mcu, pinout);
+    let readings: Vec<u16> = ground[..pinout.floor.len()].iter().map(|&present| reading(present, lit)).collect();
+    if floor.last.as_ref() == Some(&readings) {
+        return;
     }
+    for (at, &level) in pinout.floor.iter().zip(&readings) {
+        mcu.gpio_set_analog(at.port, at.pin, level.into());
+    }
+    floor.last = Some(readings);
 }
 
 #[cfg(test)]

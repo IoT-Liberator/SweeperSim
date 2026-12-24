@@ -50,11 +50,11 @@ impl Worker {
             }
         }
         if let Some(w) = &self.fit.wall {
-            let want = wall_code(&w.response, self.reading.wall);
+            let want = wall_level(&w.response, self.reading.wall);
             if self.wall_at(now + 1) != Some(want) {
                 events.push(Event {
                     tick: now,
-                    signal: Signal::Wall { code: want },
+                    signal: Signal::Wall { level: want },
                 });
             }
             if !later(&|s| matches!(s, Signal::Wall { .. })) {

@@ -21,9 +21,11 @@ fn pack() -> Battery {
     Battery::new(parse(S50).unwrap().unwrap())
 }
 
-/// Thermistor, current and voltage.
-fn pins(s: Sensed) -> [u16; 3] {
-    [s.temperature, s.current, s.voltage]
+/// The S50's thermistor, current and voltage lines of the pack.
+fn pins(battery: &Battery) -> [u16; 3] {
+    let circuit = crate::robot::s50().power_circuit.as_ref().unwrap();
+    let [voltage, current, temperature] = circuit.pack(battery);
+    [temperature, current, voltage]
 }
 
 #[test]
@@ -39,16 +41,15 @@ fn pilot_divider_is_optional_and_cannot_amplify() {
 
 #[test]
 fn feedback_is_optional_and_uses_the_model() {
-    let s;
     assert_eq!(
         parse(include_str!("../../../../../robots/s6-pure/robot.sdf")),
         Ok(None)
     );
     assert!(parse(&S50.replace("<sim:knee_v>15.665", "<sim:knee_v>13")).is_err());
     let mut battery = pack();
-    s = battery.sample(0., None, 0., IDLE);
+    battery.sample(0., None, 0., IDLE);
     assert_eq!(battery.soc, 0.85);
-    let [ntc, current, voltage] = pins(s);
+    let [ntc, current, voltage] = pins(&battery);
     assert_eq!(ntc, 2048);
     assert!((150..170).contains(&(u32::from(current) * 3300 / 4096 * 25 / 4)));
     assert!((15600..15650).contains(&(u32::from(voltage) * 17679 / 4096)));
@@ -56,13 +57,12 @@ fn feedback_is_optional_and_uses_the_model() {
 
 #[test]
 fn motor_load_causes_sag_heating_and_faster_discharge() {
-    let mut s;
     let mut idle = pack();
     let mut running = pack();
-    s = idle.sample(300., None, 0., CHARGE);
-    let [cold, low, high] = pins(s);
-    s = running.sample(300., None, 1800., CHARGE);
-    let [warm, current, voltage] = pins(s);
+    idle.sample(300., None, 0., CHARGE);
+    let [cold, low, high] = pins(&idle);
+    running.sample(300., None, 1800., CHARGE);
+    let [warm, current, voltage] = pins(&running);
     assert!(running.soc < idle.soc && idle.soc < idle.cfg.initial_soc);
     // Housekeeping also draws more current at the loaded voltage.
     assert!(idle.soc - running.soc > 150. / 5200.);
@@ -75,19 +75,18 @@ fn motor_load_causes_sag_heating_and_faster_discharge() {
 
 #[test]
 fn dock_supply_obeys_charge_inhibit_current_voltage_and_power() {
-    let mut s;
     let mut b = pack();
     let dock = Some([20., 1.8]);
     let start = b.soc;
-    s = b.sample(60., dock, 0., IDLE);
+    b.sample(60., dock, 0., IDLE);
     assert_eq!(b.soc, start);
-    assert_eq!(pins(s)[1], 0);
-    s = b.sample(60., dock, 0., CHARGE);
+    assert_eq!(pins(&b)[1], 0);
+    b.sample(60., dock, 0., CHARGE);
     assert!((b.soc - start - 25. / 5200.).abs() < 1e-12);
-    let cc = pins(s)[1];
+    let cc = pins(&b)[1];
     assert!((1495..=1505).contains(&(u32::from(cc) * 3300 / 4096 * 5)));
     let cv_mv = b.cfg.open_circuit_v(b.soc) * 1000. + 120.;
-    s = b.sample(0.,
+    b.sample(0.,
         dock,
         0.,
         ChargeLimits {
@@ -95,7 +94,7 @@ fn dock_supply_obeys_charge_inhibit_current_voltage_and_power() {
             ..CHARGE
         },
     );
-    assert!(pins(s)[1] < cc && pins(s)[1] > 0);
+    assert!(pins(&b)[1] < cc && pins(&b)[1] > 0);
     b.sample(0., Some([20., 0.3]), 0., CHARGE);
     assert!((b.input_a - 0.3).abs() < 1e-10);
     let before = b.soc;
@@ -104,31 +103,26 @@ fn dock_supply_obeys_charge_inhibit_current_voltage_and_power() {
 }
 
 #[test]
-fn the_supply_readings_follow_the_dock() {
+fn the_supply_values_follow_the_dock() {
     let mut b = pack();
-    let id = b.pack_id();
-    assert!((2651..=2920).contains(&(u32::from(id) * 3300 / 4096)));
-    assert_eq!((b.supply_voltage(false), b.supply_current()), (0, 0));
+    assert_eq!((b.input_v, b.input_a), (0.0, 0.0));
     b.sample(0., Some([20., 1.8]), 0., CHARGE);
-    assert_eq!(b.supply_voltage(false), 4095);
-    let input_mv = u32::from(b.supply_voltage(true)) * 36780 / 4096;
-    assert!((19990..=20010).contains(&input_mv));
-    assert!(b.supply_current() > 0);
+    assert_eq!(b.input_v, 20.0);
+    assert!(b.input_a > 0.);
     b.sample(0., None, 0., CHARGE);
-    assert_eq!((b.supply_voltage(true), b.supply_current()), (0, 0));
+    assert_eq!((b.input_v, b.input_a), (0.0, 0.0));
 }
 
 #[test]
 fn zero_charge_disconnects_once_and_a_powered_dock_can_recover() {
-    let mut s;
     let mut b = pack();
     b.soc = 0.;
     for _ in 0..2 {
-        s = b.sample(60., None, 1000., CHARGE);
+        b.sample(60., None, 1000., CHARGE);
         assert!(b.cut);
         assert_eq!(b.soc, 0.);
         assert_eq!(b.terminal_v, 0.);
-        assert_eq!(pins(s)[1..], [0, 0]);
+        assert_eq!(pins(&b)[1..], [0, 0]);
     }
     b.sample(60., Some([20., 1.8]), 0., CHARGE);
     assert!(!b.cut && b.soc > 0. && b.terminal_v > b.cfg.cutoff_v);
@@ -140,7 +134,6 @@ fn zero_charge_disconnects_once_and_a_powered_dock_can_recover() {
 
 #[test]
 fn overprogramming_cannot_bypass_taper_or_fill_beyond_capacity() {
-    let mut s;
     let mut b = pack();
     let charge = ChargeLimits {
         voltage_v: 17.,
@@ -149,13 +142,13 @@ fn overprogramming_cannot_bypass_taper_or_fill_beyond_capacity() {
     let mut previous = u16::MAX;
     for soc in [0.85, 0.98, 0.999, 1.] {
         b.soc = soc;
-        s = b.sample(0., Some([20., 1.8]), 0., charge);
-        let current = pins(s)[1];
+        b.sample(0., Some([20., 1.8]), 0., charge);
+        let current = pins(&b)[1];
         assert!(current < previous && b.terminal_v <= b.cfg.charged_v);
         previous = current;
     }
-    s = b.sample(300., Some([20., 1.8]), 0., charge);
-    assert_eq!((b.soc, pins(s)[1]), (1., 0));
+    b.sample(300., Some([20., 1.8]), 0., charge);
+    assert_eq!((b.soc, pins(&b)[1]), (1., 0));
     assert!(b.input_a > 0.);
 }
 
@@ -187,9 +180,8 @@ fn a_pack_charges_without_a_chip() {
     let mut pack = pack();
     let before = pack.soc;
     let limits = ChargeLimits { charge_a: 1.5, voltage_v: 16.480, input_a: None };
-    let mut sensed = Sensed::default();
     for _ in 0..1000 {
-        sensed = pack.sample(1.0, Some([20.0, 2.0]), 0., limits);
+        pack.sample(1.0, Some([20.0, 2.0]), 0., limits);
     }
-    assert!(pack.soc > before && pack.cell_a > 0. && sensed.current > 0);
+    assert!(pack.soc > before && pack.cell_a > 0.);
 }

@@ -56,8 +56,8 @@ pub struct Robot {
     pub board: Option<String>,
     /// `sim:processors`, in the file's order.
     pub processors: Vec<ProcessorSpec>,
-    /// Where a wired board's charger, sense lines and dock receivers are.
-    pub(crate) power_pins: Option<crate::s50_wiring::power::PowerPins>,
+    /// The figures of the S50's charging circuit, on its board only.
+    pub(crate) power_circuit: Option<crate::s50_wiring::power::PowerCircuit>,
     /// `sim:wires`: where each signal of the board meets a processor.
     pub wires: std::collections::BTreeMap<String, Wire>,
     /// Whether emulated and library processors may never be mixed; `None`
@@ -103,17 +103,8 @@ impl ProcessorSpec {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Switch {
-    pub pin: [u32; 2],
-    pub active_high: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Switches {
-    pub wheel_drop: [Switch; 2],
-    pub cap: Switch,
-    pub bin_out: Switch,
-    /// Optional PC11:PC10 input straps, sampled before board-ready.
+    /// Optional board revision straps, sampled before board-ready.
     pub revision: Option<u8>,
 }
 
@@ -175,6 +166,11 @@ impl Robot {
         } else {
             sweepersim_sil::Topology::Distributed
         }
+    }
+
+    /// The floor sensors, in the description's order.
+    pub(crate) fn floor_sensors(&self) -> impl Iterator<Item = &Sensor> {
+        self.model.sensors.iter().filter(|s| s.name.starts_with("cliff_"))
     }
 
     /// The name of the slot with this role.
@@ -371,12 +367,6 @@ pub struct Qmc {
 /// the conversion curve from ray length to ADC counts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WallResponse {
-    /// GPIO port (0 = A) and pin of the analog input.
-    pub pin: [u32; 2],
-    /// Legacy wall-only descriptions identify their lines in the select tags.
-    pub selects: [[u32; 2]; 2],
-    /// Levels of PD9 and PD11 during which the MCU samples the input.
-    pub select: [bool; 2],
     /// ADC counts at 0, `spacing` mm, 2 `spacing` mm, ... along the ray.
     pub counts: [f64; 12],
     /// Distance between two knots of the curve, mm.

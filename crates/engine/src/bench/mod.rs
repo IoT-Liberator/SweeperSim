@@ -177,7 +177,7 @@ impl Bench {
             batch: Default::default(),
             resets: Default::default(),
             rx_inactive: Default::default(),
-            button: button::Button::for_robot(robot.clone()),
+            button: Default::default(),
             table: Default::default(),
             mcu: Default::default(),
             robot,
@@ -219,7 +219,7 @@ impl Bench {
             mcu.rustcpu_load(bytes, FLASH); // boot alias shares the main array
         }
         mcu.set_dbg_idcode(0x1001_6414); // synthetic F103 high-density (256 KiB)
-        s50_wiring::switches::restore(mcu, &self.pinout, &self.button);
+        s50_wiring::switches::restore(mcu, &self.pinout, &self.robot, &self.button);
         if let Some(level) = self.ap_idle {
             let idle = self.pinout.application_idle;
             mcu.gpio_set_input(idle.port, idle.pin, level);
@@ -294,11 +294,11 @@ impl Bench {
         } else if let Some(board) = &mut self.power {
             if self.ticks >= board.charging.next_sample() {
                 board.sample(&self.mcu, self.ticks, 0.);
-                s50_wiring::wall::Wall::for_robot(&self.robot).update(&self.mcu, Some(board));
+                s50_wiring::wall::Wall::for_robot(&self.robot).update(&self.mcu, &self.pinout, Some(board));
             }
         }
         // Apply any physical cap edge before expiring a coincident press.
-        s50_wiring::switches::apply(&self.mcu, &self.pinout, &self.robot, self.button.advance(self.ticks));
+        s50_wiring::switches::apply(&self.mcu, &self.pinout, self.button.advance(self.ticks));
         self.service.inject(&mut self.mcu, self.pinout.service_console, self.ticks)?;
         if self.next_rx.is_some_and(|at| self.ticks >= at) {
             let link = self.pinout.application_link;

@@ -8,7 +8,7 @@ fn pd15_service_pwm_follows_remap_and_yields_to_gpio() {
     let mut floor = Floor::default();
     let pinout = Pinout::resolve(crate::robot::s50()).unwrap();
     let mut levels = || {
-        update(&mcu, &pinout, &mut floor, [true, false, true, true]);
+        update(&mcu, &pinout, &mut floor, [true, false, true, true, true, true, true, true]);
         [(2, 5), (0, 4)].map(|(port, pin)| mcu.sys().p.gpio.borrow().analog_pin_value(port, pin).unwrap())
     };
     // TIM4_CH4, 400 Hz in board ticks. ODR remains low during PWM.

@@ -52,7 +52,7 @@ An attribute or child element that these three do not define, or one of them giv
 </sim:wires>
 ```
 
-The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM3_CH4`), both for a pin that a timer also drives (`PB10/TIM2_CH3`), or a serial port (`USART2`). On a direction signal, `active` is the level that runs the motor forward. A description with the S50's board needs every signal of [`s50/robot.sdf`](s50/robot.sdf), where the list is; `cap_contact` is read only by a description without `sim:switches`. The names of the brush outputs come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
+The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM3_CH4`), both for a pin that a timer also drives (`PB10/TIM2_CH3`), or a serial port (`USART2`). A signal for a direction, a switch or an analog select line has `active`: the level that runs the motor forward, that the switch gives when operated, or that the select line has while the wall is sampled. A floor sensor's wire has the sensor's name, one for each, up to eight. A description with the S50's board needs every signal of [`s50/robot.sdf`](s50/robot.sdf), where the list is. A signal the board does not have, a pin or timer output used twice, an analog signal on a pin without an ADC input and a timer output that cannot reach its pin are refused. The names of the brush outputs come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
 
 ## Processors by model
 

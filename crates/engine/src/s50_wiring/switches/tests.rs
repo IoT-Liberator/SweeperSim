@@ -27,16 +27,16 @@ fn contacts_reach_their_inputs() {
     let robot = crate::robot::s50();
     let pinout = Pinout::resolve(robot).unwrap();
     let mut button = Button::default();
-    restore(&mcu, &pinout, &button);
+    restore(&mcu, &pinout, robot, &button);
     let cap = || mcu.gpio_read_input(3, 0);
     assert!(cap());
-    apply(&mcu, &pinout, robot, button.press(0, 100));
+    apply(&mcu, &pinout, button.press(0, 100));
     assert!(!cap());
-    apply(&mcu, &pinout, robot, button.advance(100 * crate::tick::PER_MS));
+    apply(&mcu, &pinout, button.advance(100 * crate::tick::PER_MS));
     assert!(cap());
     idle_keys(&mcu, &pinout);
     assert_eq!(pressed_keys(&mcu, &pinout), 0);
-    apply(&mcu, &pinout, robot, button.press_key(2, 0, 100));
+    apply(&mcu, &pinout, button.press_key(2, 0, 100));
     assert_eq!(pressed_keys(&mcu, &pinout), 4);
     set_bumper(&mcu, &pinout, 1, true);
     assert_eq!(bumpers(&mcu, &pinout), 2);
@@ -55,7 +55,7 @@ fn switch_contacts_drive_the_described_inputs_at_their_active_level() {
         (Contact::BinOut, 2, 13, true),
     ] {
         for asserted in [false, true, false] {
-            apply(&mcu, &pinout, robot, [Change { contact, asserted }]);
+            apply(&mcu, &pinout, [Change { contact, asserted }]);
             assert_eq!(mcu.gpio_read_input(port, pin), asserted == high);
         }
     }
