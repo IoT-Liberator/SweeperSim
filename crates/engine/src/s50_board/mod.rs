@@ -57,7 +57,8 @@ use crate::processor::{
     allwinner_r16::{Boot, LinuxChip, Options as ChipOptions, WorkerConfig, R16},
     Happened, Inspect, Inspected, Point, Processor, Value,
 };
-use crate::robot_classes::roborock_s50::mcu::thread::{ApInputs, FromMcu, McuThread, RaySample};
+use crate::observe::telemetry::Recorder as Telemetry;
+use crate::robot_classes::roborock_s50::link::{ApInputs, FromMcu, Mcu, RaySample};
 use crate::s50_board::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
 use crate::session::{VirtualDuration, VirtualTime};
@@ -104,12 +105,14 @@ pub(crate) enum BootSource {
 
 pub(crate) struct Config {
     pub robot: std::sync::Arc<crate::robot::Robot>,
-    pub registers: crate::library_runner::register_library::Selection,
+    /// A register library in the R16's place; nothing boots then.
+    pub library: Option<PathBuf>,
+    /// Bytes from the MCU reach the AP no faster than the wire carries them.
+    pub paced_link: bool,
     pub boot: BootSource,
     /// Raw ARM Image linked for this board, used as supplied, with a boot
     /// directory only.
     pub kernel: Option<PathBuf>,
-    pub firmware: PathBuf,
     /// The complete lidar command, including optional scene members.
     pub scene: String,
     /// Headless override. The app supplies the field in the command.
@@ -128,9 +131,6 @@ pub(crate) struct Config {
     pub parallel: bool,
     /// Send the MCU's UART, SPI and GPIO events out from its first tick.
     pub trace: bool,
-    /// Write the duty applied to each physics span, with the pose after it,
-    /// to stderr (`--trace-duty`).
-    pub trace_duty: bool,
     /// Guest code per slice (`--ap-speed`); the default is N = 4.
     pub ap_speed: ApSpeed,
     /// Start the robot's Linux with the phone app's "Map saving" setting on
@@ -153,9 +153,10 @@ impl Board {
     pub(crate) fn open(
         config: &Config,
         publish: Publish,
-        recorder: Option<crate::observe::telemetry::Recorder>,
+        recorder: Option<Telemetry>,
+        open_mcu: impl OpenMcu,
     ) -> Result<Self, String> {
-        let mut board = Board::wired(config, recorder)?;
+        let mut board = Board::wired(config, recorder, open_mcu)?;
         board.robot_map = publish.robot_map.map(|seconds| RobotMap::new(seconds, 0));
         if publish.board_view || publish.battery_soc.is_some() {
             board.mcu.configure(publish.battery_soc, publish.board_view)?;
@@ -174,7 +175,7 @@ impl Board {
     pub(crate) fn announce(&self, config: &Config, out: &mut Listener) -> Result<(), String> {
         // The host field stays last: comparisons of runs drop it.
         // The speed is always stated, so a log says which speed made it.
-        if config.registers.ap.is_some() {
+        if config.library.is_some() {
             out(0, Report::Setup("PROCESSOR ap=native-r16".into()))?;
         } else {
             let speed = format!(" · AP speed {}x", config.ap_speed);
@@ -182,7 +183,6 @@ impl Board {
             out(0, Report::Setup(engine))?;
             input_banner(out, &self.image_sha256, config.kernel.is_some(), &config.boot, self.compass.world)?;
         }
-        if config.registers.mcu.is_some() { out(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?; }
         Ok(())
     }
 }

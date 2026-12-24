@@ -9,6 +9,8 @@
 //! with, `NAME.field` in microtesla.
 
 mod library;
+#[cfg(test)]
+pub(crate) use library::{Port, Program};
 
 use super::worker::{Client, IpcStats, Start};
 use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
@@ -250,6 +252,12 @@ impl R16 {
         // SAFETY: the user names this library as the processor to run.
         let library = unsafe { library::Library::load(path, circuits)? };
         Self::new(Box::new(library), options, circuits)
+    }
+
+    /// `program` in the chip's place, as a firmware library is.
+    #[cfg(test)]
+    pub(crate) fn running(program: Box<dyn Program>, circuits: &[Circuit], options: Options) -> Result<Self, String> {
+        Self::new(Box::new(library::Library::running(program, circuits)?), options, circuits)
     }
 
     /// A bare program where a kernel is loaded, 32 KiB into RAM, entered in

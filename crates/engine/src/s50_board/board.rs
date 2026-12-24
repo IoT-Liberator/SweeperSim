@@ -18,6 +18,10 @@ pub(super) fn check_scanner(sensor: &crate::sensors::lidar::Sensor, model: &str)
     ))
 }
 
+/// Opens what stands in the MCU's place and hands it the run's telemetry.
+pub(crate) trait OpenMcu: FnOnce(Option<Telemetry>) -> Result<Box<dyn Mcu>, String> {}
+impl<F: FnOnce(Option<Telemetry>) -> Result<Box<dyn Mcu>, String>> OpenMcu for F {}
+
 pub(super) type Slam = Recorder<std::io::BufWriter<std::fs::File>>;
 
 /// What a boot loader would have put into RAM, and the register that
@@ -103,7 +107,7 @@ impl Points {
 }
 
 /// What is wired to the AP.
-fn board_circuits(compass: &compass::Compass) -> Vec<sweepersim_worker_link::circuit::Circuit> {
+pub(super) fn board_circuits(compass: &compass::Compass) -> Vec<sweepersim_worker_link::circuit::Circuit> {
     compass.circuits.iter().chain(&compass.others).cloned().collect()
 }
 
@@ -137,7 +141,7 @@ pub(crate) struct Board {
     pub(super) floors: Vec<String>,
     /// The board view's values as last printed.
     pub(super) sensed: BTreeMap<std::sync::Arc<str>, f64>,
-    pub(super) mcu: McuThread,
+    pub(super) mcu: Box<dyn Mcu>,
     pub(super) link: Link,
     pub(super) scene: Scene,
     pub(super) compass: compass::Compass,
@@ -188,13 +192,17 @@ pub(crate) struct Board {
 }
 
 impl Board {
-    pub(super) fn wired(config: &Config, mut recorder: Option<crate::observe::telemetry::Recorder>) -> Result<Self, String> {
+    pub(super) fn wired(
+        config: &Config,
+        mut recorder: Option<Telemetry>,
+        open_mcu: impl OpenMcu,
+    ) -> Result<Self, String> {
         check_scanner(&config.robot.scanner(), &config.robot.name)?;
         let target = config.end;
         let world = compass::WorldField::resolve(&config.scene, config.magnetic_field_ut)?;
         let trace_qmc = recorder.as_ref().is_some_and(|r| r.extended());
         let options = ChipOptions { end: target, beside: config.parallel, trace_reads: trace_qmc };
-        let (chip, compass, image_sha256) = if let Some(path) = config.registers.ap.as_deref() {
+        let (chip, compass, image_sha256) = if let Some(path) = config.library.as_deref() {
             if config.auto_clean { return Err("a local AP has no OEM service schedule".into()); }
             let compass = compass::Compass::new(&config.robot, world)?;
             if let Some(recorder) = &mut recorder { recorder.qmc_sources(&compass.circuits); }
@@ -202,13 +210,12 @@ impl Board {
         } else {
             Self::open_linux(config, &mut recorder, world, options)?
         };
-        let mcu = McuThread::open(&config.firmware, &config.registers, config.robot.clone(),
-            &config.scene, config.trace_duty, recorder)?;
+        let mcu = open_mcu(recorder)?;
         Self::with_processors(config, Box::new(chip), mcu, compass, image_sha256, target)
     }
 
     pub(super) fn open_linux(
-        config: &Config, recorder: &mut Option<crate::observe::telemetry::Recorder>,
+        config: &Config, recorder: &mut Option<Telemetry>,
         world: compass::WorldField, options: ChipOptions,
     ) -> Result<(R16, compass::Compass, String), String> {
         // Identity stays beside what boots, as the worker reads it.
@@ -256,7 +263,7 @@ impl Board {
     }
 
     pub(super) fn with_processors(
-        config: &Config, chip: Box<dyn LinuxChip>, mcu: McuThread, compass: compass::Compass,
+        config: &Config, chip: Box<dyn LinuxChip>, mcu: Box<dyn Mcu>, compass: compass::Compass,
         image_sha256: String, target: Option<u64>,
     ) -> Result<Self, String> {
         let now = Instant::now();
@@ -273,15 +280,15 @@ impl Board {
             console_out: VecDeque::new(),
             page_cache: PageCache::default(),
             maps: None,
-            map_dump: if config.registers.ap.is_none() { MapDump::from_env() } else { None },
-            klog: if config.registers.ap.is_none() { KlogGrep::from_env() } else { None },
+            map_dump: if config.library.is_none() { MapDump::from_env() } else { None },
+            klog: if config.library.is_none() { KlogGrep::from_env() } else { None },
             robot_map: None,
             floors: config.robot.floor_names(),
             robot_map_cost: PublishCost::default(),
             sensed: BTreeMap::new(),
             mcu,
             link: Link {
-                wire: (config.registers.ap.is_some() || config.registers.mcu.is_some()).then_some(0),
+                wire: config.paced_link.then_some(0),
                 ..Link::default()
             },
             scene: Scene::new(),

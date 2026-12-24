@@ -4,7 +4,7 @@
 //! processor at a time and what it reports is told as events and, for the apps,
 //! as lines of text.
 
-use super::{events::Reader, BUTTONS};
+use super::{events::Reader, link::Mcu, mcu::thread::McuThread, BUTTONS};
 use crate::{
     processor::{Inspect, Inspected},
     robot_classes::{
@@ -16,7 +16,7 @@ use crate::{
     slam::AP_HZ,
     tick,
 };
-use std::{io::Write, num::NonZeroU64, sync::Arc};
+use std::{io::Write, num::NonZeroU64, path::PathBuf, sync::Arc};
 
 /// What the reports of the board add up to.
 struct Told {
@@ -92,8 +92,16 @@ pub(super) struct Running {
     failed: bool,
 }
 
-/// The board as `setup`'s processors and options describe it.
-fn config(setup: &Setup) -> Result<Config, String> {
+/// What the MCU half runs.
+struct Motion {
+    firmware: PathBuf,
+    /// A register library in the F103's place.
+    library: Option<PathBuf>,
+    trace_duty: bool,
+}
+
+/// The two halves as `setup`'s processors and options describe them.
+fn config(setup: &Setup) -> Result<(Config, Motion), String> {
     let Processors::Images { robot, images, .. } = &setup.processors else {
         return Err("this class runs its processors' images".into());
     };
@@ -123,12 +131,12 @@ fn config(setup: &Setup) -> Result<Config, String> {
         }
     };
     let options = options(setup)?;
-    Ok(Config {
+    let linux = Config {
         robot: robot.clone(),
-        registers: crate::library_runner::register_library::Selection { ap: ap_library, mcu: mcu_library },
+        library: ap_library.clone(),
+        paced_link: ap_library.is_some() || mcu_library.is_some(),
         boot,
         kernel,
-        firmware,
         scene: options.scene.clone(),
         unicorn_lib: options.unicorn.clone(),
         shim_dir: options.shim.clone(),
@@ -139,11 +147,11 @@ fn config(setup: &Setup) -> Result<Config, String> {
         realtime: setup.pace == Pace::RealTime,
         parallel: options.parallel,
         trace: setup.trace,
-        trace_duty: options.trace_duty,
         ap_speed: options.speed,
         map_saving: options.map_saving,
         magnetic_field_ut: options.magnetic_field_ut,
-    })
+    };
+    Ok((linux, Motion { firmware, library: mcu_library, trace_duty: options.trace_duty }))
 }
 
 /// How this robot's chips are to be run.
@@ -156,7 +164,7 @@ fn options(setup: &Setup) -> Result<&Options, String> {
 
 impl Running {
     pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
-        let config = config(&setup)?;
+        let (config, motion) = config(&setup)?;
         let slots = crate::host::board_slots(&config.robot);
         let ClassOptions::RoborockS50(mut options) = std::mem::take(&mut setup.options) else {
             unreachable!("config read them")
@@ -167,7 +175,12 @@ impl Running {
             board_view: options.board_view,
             battery_soc: setup.battery_soc,
         };
-        let board = Board::open(&config, publish, options.telemetry.take())?;
+        let board = Board::open(&config, publish, options.telemetry.take(), |telemetry| {
+            let Motion { firmware, library, trace_duty } = &motion;
+            let robot = config.robot.clone();
+            let mcu = McuThread::open(firmware, library.as_deref(), robot, &config.scene, *trace_duty, telemetry)?;
+            Ok(Box::new(mcu) as Box<dyn Mcu>)
+        })?;
         let turns = Turns::new(&board);
         let map_dir = std::env::var_os("SWEEPERSIM_MAP_DUMP").map(Into::into);
         let ticket = setup.scheduled.first().map(|(ticket, _)| *ticket);
@@ -203,7 +216,13 @@ impl Running {
             failed: false,
         };
         let mut opening = Vec::new();
-        running.drive(&mut opening, |board, listener| board.announce(&config, listener))?;
+        running.drive(&mut opening, |board, listener| {
+            board.announce(&config, listener)?;
+            if motion.library.is_some() {
+                listener(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?;
+            }
+            Ok::<_, String>(())
+        })?;
         running.opening = opening;
         Ok(running)
     }

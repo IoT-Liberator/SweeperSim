@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+mod alone;
+
 use super::*;
-use crate::robot_classes::roborock_s50::mcu::thread::FromMcu;
 
 #[test]
 fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
@@ -9,11 +10,11 @@ fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
     let file = root.join("custom");
     let config = Config {
         robot: crate::robot::s50().clone(),
-        registers: Default::default(),
-        boot: BootSource::Directory(root.clone()), kernel: Some(file.clone()), firmware: PathBuf::new(), scene: String::new(),
+        library: None, paced_link: false,
+        boot: BootSource::Directory(root.clone()), kernel: Some(file.clone()), scene: String::new(),
         magnetic_field_ut: None, unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(),
         worker: None, end: None, auto_clean: false, realtime: false, parallel: true,
-        trace: false, trace_duty: false, ap_speed: ApSpeed::default(), map_saving: false,
+        trace: false, ap_speed: ApSpeed::default(), map_saving: false,
     };
     let synthetic = b"synthetic custom input";
     std::fs::write(&file, synthetic).unwrap();
@@ -69,10 +70,10 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
     std::fs::create_dir_all(&root).unwrap();
     let config = Config {
         robot: crate::robot::s50().clone(),
-        registers: Default::default(),
-        boot: BootSource::Directory(root.clone()), kernel: None, firmware: PathBuf::new(), scene: String::new(), magnetic_field_ut: None,
+        library: None, paced_link: false,
+        boot: BootSource::Directory(root.clone()), kernel: None, scene: String::new(), magnetic_field_ut: None,
         unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(), worker: None, end: None,
-        auto_clean: false, realtime: false, parallel: true, trace: false, trace_duty: false,
+        auto_clean: false, realtime: false, parallel: true, trace: false,
         ap_speed: ApSpeed::default(),
         map_saving: false,
     };

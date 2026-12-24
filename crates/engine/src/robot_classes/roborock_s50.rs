@@ -5,6 +5,7 @@
 
 mod alone;
 mod events;
+pub(crate) mod link;
 pub(crate) mod mcu;
 mod options;
 mod session;
