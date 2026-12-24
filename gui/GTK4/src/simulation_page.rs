@@ -8,7 +8,7 @@ use crate::widgets::{
     action, area, button, bx, check_button, combo, flex, gestures, label, pad, toggle,
 };
 use crate::window::page;
-use crate::{Shared, State};
+use crate::Shared;
 use adw::prelude::*;
 use gtk::glib;
 use gtk::Orientation::Horizontal as H;

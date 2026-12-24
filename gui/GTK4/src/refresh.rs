@@ -2,7 +2,6 @@
 //! What the reader chose, as far as a drawing or a text follows it.
 use crate::window::Ui;
 use crate::State;
-use adw::prelude::*;
 use gtk::glib::GString;
 use sweepersim_gui_shared::robot_model::Camera;
 use sweepersim_gui_shared::scene_view::SceneView;
