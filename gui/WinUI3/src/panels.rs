@@ -386,12 +386,19 @@ impl Screen {
         (end, span): (f64, f64),
     ) {
         let (w, h) = (p.width(), p.height());
-        diagrams::logic(&mut floor::Fluent(p, self.dark()), lanes, w, h, end, span)
+        diagrams::logic(
+            &mut scene_canvas::Fluent(p, self.dark()),
+            lanes,
+            w,
+            h,
+            end,
+            span,
+        )
     }
     pub fn wiring(&self, p: &mut Painter) {
         let (w, h) = (p.width(), p.height());
         diagrams::wiring(
-            &mut floor::Fluent(p, self.dark()),
+            &mut scene_canvas::Fluent(p, self.dark()),
             &self.sim,
             w,
             h,

@@ -2,9 +2,9 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Native WinUI 3 host. All session and device state belongs to sweepersim-gui-shared.
 mod detached;
-mod floor;
 mod gpu;
 mod panels;
+mod scene_canvas;
 mod setup;
 mod stage;
 use naui_core::{Color, Painter, Point, Rect};
@@ -71,7 +71,7 @@ struct Screen {
     chart: bool,
     history: u64,
     scene_view: sweepersim_gui_shared::scene_view::SceneView,
-    scene_canvas: floor::SceneCanvas,
+    scene_canvas: scene_canvas::SceneCanvas,
     refresh: Instant,
     frames: usize,
     stage: stage::Stage,
@@ -719,10 +719,15 @@ fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
         let _ = access(|s| {
             let (w, h) = (p.width(), p.height());
             if s.view == 0 {
-                sweepersim_gui_shared::diagrams::twin(&mut floor::Fluent(p, s.dark()), &s.sim, w, h)
+                sweepersim_gui_shared::diagrams::twin(
+                    &mut scene_canvas::Fluent(p, s.dark()),
+                    &s.sim,
+                    w,
+                    h,
+                )
             } else if s.view == 1 {
                 sweepersim_gui_shared::diagrams::scene(
-                    &mut floor::Fluent(p, s.dark()),
+                    &mut scene_canvas::Fluent(p, s.dark()),
                     &s.sim,
                     Default::default(),
                     w,
@@ -763,7 +768,7 @@ fn compare_maps(ui: &Ui, root: &Grid) -> Result<[Canvas; 3]> {
                 let (w, h) = (p.width(), p.height());
                 let dark = s.dark();
                 sweepersim_gui_shared::diagrams::compare(
-                    &mut floor::Fluent(p, dark),
+                    &mut scene_canvas::Fluent(p, dark),
                     &s.sim,
                     pane,
                     w,
