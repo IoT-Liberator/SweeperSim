@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The analog switch as its select lines and outputs see it.
 
 use sweepersim_parts::Sgm48752;
