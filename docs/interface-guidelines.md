@@ -75,7 +75,7 @@ Limits: single items inside a drawing are not focus targets on Windows and Fedor
 
 | Keys | Action |
 | --- | --- |
-| Space | Run, pause, resume |
+| Space | Run, pause, resume (not with a button, picker or text field focused) |
 | Ctrl+. | Stop |
 | Ctrl+R | Restart the session |
 | F8 | Step |
