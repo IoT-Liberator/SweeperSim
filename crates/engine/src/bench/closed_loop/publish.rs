@@ -7,13 +7,14 @@ use crate::processor::{Processor, Reading, Value};
 impl Bench {
     /// What stands at the board's pins, for a viewer.
     pub(crate) fn board_signals(&self) -> Vec<crate::library_runner::names::Published> {
-        let (Some(m), Some(body)) = (&self.motion, &self.world.body) else { return Vec::new() };
+        let Some(m) = &self.motion else { return Vec::new() };
+        let motors = &self.world.motors;
         let view = crate::s50_wiring::view::view(
-            self, m.wall.code, body.motors.winding_a.unwrap_or_default(), body.motors.fan_hz,
+            self, m.wall.code, motors.winding_a.unwrap_or_default(), motors.fan_hz,
         );
         let led = crate::s50_wiring::lamps::high_pct(&self.chip, &self.pinout).map(|p| p.unwrap_or(0.0) / 100.0);
         let pulses = self.world.charging.as_ref().map_or([0; 3], |c| c.ir.falls);
-        crate::library_runner::names::published(&self.robot, &view, body.motors.auxiliary, led, pulses)
+        crate::library_runner::names::published(&self.robot, &view, motors.auxiliary, led, pulses)
     }
 
     /// At most one frame per physics boundary. Read the levels already
@@ -71,7 +72,7 @@ impl Bench {
                     rec.sample(&pair.physics, &pair.truth, &row);
                     let body = self.world.body.as_ref().expect("a moving body");
                     let board = self.power.as_ref().zip(self.world.charging.as_ref());
-                    rec.power(row.ticks, body.duty, &body.motors, board, &self.chip);
+                    rec.power(row.ticks, body.duty, &self.world.motors, board, &self.chip);
                 }
             }
             latest_io::publish(row);

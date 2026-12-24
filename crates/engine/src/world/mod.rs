@@ -10,10 +10,12 @@
 
 mod body;
 mod duty_trace;
+mod stepped;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use duty_trace::pose_text;
+pub(crate) use stepped::Timed;
 
 use crate::{
     dock::Charging,
@@ -24,7 +26,7 @@ use crate::{
     sensors::{battery::ChargeLimits, lidar, motors, switches_and_keys},
 };
 use body::Body;
-use std::sync::Arc;
+use std::{collections::VecDeque, sync::Arc};
 
 /// What the robot's electronics drive. The world asks only when it needs a
 /// value: its owner stops it far more often than the body uses most of them.
@@ -92,6 +94,14 @@ pub(crate) struct Surveyed {
     edge: Option<[f64; 4]>,
 }
 
+impl Surveyed {
+    /// The robot's body, at the room's origin of its own frame, overlaps
+    /// nothing.
+    pub(crate) fn has_place_for(&self, robot: &Robot) -> bool {
+        self.scan.can_place_for(robot.shell([0.0; 3]), robot.radius, &robot.model)
+    }
+}
+
 pub(crate) struct World {
     robot: Arc<Robot>,
     /// The body of a chip alone on the bench shows its viewer samples apart
@@ -105,6 +115,13 @@ pub(crate) struct World {
     pub(crate) body: Option<Body>,
     pub(crate) switches: switches_and_keys::SwitchesAndKeys,
     pub(crate) charging: Option<Charging>,
+    /// The motors' sense: what flows and turns.
+    pub(crate) motors: motors::Feedback,
+    /// The wall-follow receiver's level as the body last saw it, when stepped
+    /// by the caller.
+    pub(crate) wall: Option<f64>,
+    /// The station's events computed ahead of a stepped body.
+    ahead: VecDeque<physics::Event>,
     /// The turntable as the electronics last drove it.
     table: Option<lidar::Table>,
     room: bool,
@@ -114,6 +131,9 @@ impl World {
     /// The robot on a bare floor, standing still, without a battery.
     pub(crate) fn new(robot: Arc<Robot>) -> Self {
         Self {
+            motors: motors::Feedback::new(robot.clone(), 0),
+            wall: None,
+            ahead: VecDeque::new(),
             robot,
             standalone: false,
             trace_duty: false,
@@ -186,8 +206,8 @@ impl World {
             self.physics = Some(PhysicsHandle::with_robot(self.robot.clone(), self.standalone));
         }
         let mut changes = Vec::new();
-        let feedback = self.connect_motors(now, out, &mut changes);
-        self.body = Some(Body::new(self.trace_duty, feedback));
+        self.motors = self.connect_motors(now, out, &mut changes);
+        self.body = Some(Body::new(self.trace_duty));
         changes
     }
 
@@ -196,8 +216,11 @@ impl World {
     /// inputs start at rest, every input is reported again.
     pub(crate) fn rewired(&mut self, now: u64, out: &dyn Outputs) -> Readings {
         let previous = self.body.take();
+        let rotor_speed = self.motors.rotor_speed;
         let changes = self.start(now, out);
         if let (Some(body), Some(old)) = (&mut self.body, previous) {
+            // A restart removes the electronics' power; the rotors keep moving.
+            self.motors.rotor_speed = rotor_speed;
             body.take_over(old);
             let physics = self.physics.as_ref().expect("a moving body");
             physics.send(Request::Reset { keep: true, edge: body.edge });
@@ -245,7 +268,7 @@ impl World {
         body.pending.retain(|e| {
             !matches!(e.signal, physics::Signal::Dock { .. } | physics::Signal::DockIr { .. })
         });
-        let load = body.motors.load_ma;
+        let load = self.motors.load_ma;
         body.edge = room.edge;
         self.integrate_charging(now, load, out, &mut changes);
         if self.charging.as_mut().is_some_and(|c| c.place(room.scan.dock.as_ref())) {
@@ -277,6 +300,13 @@ impl World {
             changes.extend((0..3).map(|side| Change::Receiver { side, high: true }));
             charging.ir.idle();
         }
+    }
+
+    /// The motor rail, V: the pack's terminals, or the reference supply of a
+    /// robot without one; none for a description without a wheel motor model.
+    fn supply_v(&self) -> Option<f64> {
+        let terminal = self.charging.as_ref().map(|c| c.battery.terminal_v);
+        self.robot.model.wheel_motor.map(|motor| terminal.unwrap_or(motor.reference_v))
     }
 
     /// Bring the charging side to `now`, under the motors' load.
@@ -332,6 +362,11 @@ impl World {
         if let Some(physics) = &self.physics {
             physics.send(Request::Disturb(disturbance));
         }
+    }
+
+    /// The noise of a session's seed, from now on.
+    pub(crate) fn reseed(&mut self, seed: u64) {
+        self.physics.as_ref().expect("an open world").send(Request::Reseed(seed));
     }
 
     /// The scanner's turntable from `now` on.

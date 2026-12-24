@@ -237,7 +237,7 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     assert!(half > startup);
     for _ in 0..80 { captures(&mut b, 100); }
     let full = captures(&mut b, 100);
-    let speed = b.world.body.as_ref().unwrap().motors.fan_hz;
+    let speed = b.world.motors.fan_hz;
     assert!(full > half && (full as f64 - f64::from(speed) / 100.).abs() <= 1.);
     // Change diagnostic capture prescaler with the rotor still turning.
     b.chip.mcu.periph_write(0x4001_3420, 4, 0);
@@ -245,11 +245,11 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     b.chip.mcu.periph_write(0x4001_341c, 4, 0x0d00);
     b.chip.mcu.periph_write(0x4001_3420, 4, 1 << 12);
     assert!(captures(&mut b, 100).abs_diff(full / 8) <= 1);
-    let rotor = b.world.body.as_ref().unwrap().motors.rotor_speed;
+    let rotor = b.world.motors.rotor_speed;
     b.ticks += PER_MS / 3;
     b.chip.boot(&[], 64);
     b.restart_motion();
-    assert_eq!(b.world.body.as_ref().unwrap().motors.rotor_speed, rotor);
+    assert_eq!(b.world.motors.rotor_speed, rotor);
     assert!(rotor[0] > 0.);
     assert!(!b.chip.mcu.gpio_read_input(2, 9));
     assert_eq!(b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(2, 0), Some(0));

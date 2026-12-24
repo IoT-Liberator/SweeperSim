@@ -30,7 +30,6 @@ pub(crate) struct Body {
     /// The drive outputs sampled between boundaries.
     mean: motors::DutyMean,
     pub(crate) trace: Option<DutyTrace>,
-    pub(crate) motors: motors::Feedback,
     /// The robot as the latest snapshot saw it.
     pub(crate) pose: physics::Body,
     /// Rim speeds at the latest snapshot, m/s.
@@ -44,7 +43,7 @@ pub(crate) struct Body {
 }
 
 impl Body {
-    pub(super) fn new(trace: bool, motors: motors::Feedback) -> Self {
+    pub(super) fn new(trace: bool) -> Self {
         Self {
             next: None,
             started: None,
@@ -52,7 +51,6 @@ impl Body {
             duty: Default::default(),
             mean: Default::default(),
             trace: trace.then(DutyTrace::default),
-            motors,
             pose: Default::default(),
             wheels: Default::default(),
             edge: None,
@@ -61,11 +59,9 @@ impl Body {
         }
     }
 
-    /// Go on as `old`, whose electronics restarted: a restart removes their
-    /// power, while the rotors keep moving.
+    /// Go on as `old`, whose electronics restarted.
     pub(super) fn take_over(&mut self, old: Self) {
         self.pose = old.pose;
-        self.motors.rotor_speed = old.motors.rotor_speed;
         self.wheels = old.wheels;
         self.next = old.next;
         self.started = old.started;
@@ -95,39 +91,48 @@ impl World {
             // The owner reaches every queued tick as a deadline.
             debug_assert_eq!(event.tick, now, "input change applied late");
             body.pending.pop_front();
-            let load = body.motors.load_ma;
-            match event.signal {
-                Signal::Encoder { wheel, high } => changes.push(Change::Encoder { wheel, high }),
-                Signal::Drop { side, lifted } => {
-                    changes.push(Change::Contact(self.switches.wheel(side, lifted)));
-                }
-                Signal::Cap { pressed } => {
-                    changes.push(Change::CapPressed(pressed));
-                    changes.push(Change::Contact(self.switches.compression(pressed)));
-                }
-                Signal::Bin { removed } => changes.push(Change::Contact(self.switches.bin(removed))),
-                Signal::Bumper { side, closed } => changes.push(Change::Bumper { side, closed }),
-                Signal::Floor { sensor, missing } => changes.push(Change::Floor { sensor, missing }),
-                Signal::Wall { level } => changes.push(Change::Wall { level }),
-                Signal::Dock { seated, masks } => {
-                    if let Some(charging) = &mut self.charging {
-                        charging.seated = seated;
-                        charging.ir.receive(masks);
-                    }
-                    self.integrate_charging(now, load, out, changes);
-                }
-                Signal::DockIr { masks } => {
-                    if let Some(charging) = &mut self.charging {
-                        charging.ir.receive(masks);
-                    }
-                }
-            }
+            self.apply(now, event.signal, out, changes);
         }
         // At a span boundary the step may still supply visibility for this tick.
         let running = self.body.as_ref().is_some_and(|b| b.next.is_some_and(|t| t > now));
-        if let Some(charging) = self.charging.as_mut().filter(|_| running) {
+        if running {
+            self.drive_receivers(now, changes);
+        }
+    }
+
+    /// The dock receivers' outputs that changed by `now`.
+    pub(super) fn drive_receivers(&mut self, now: u64, changes: &mut Readings) {
+        if let Some(charging) = &mut self.charging {
             for (side, level) in charging.ir.drive(now).into_iter().enumerate() {
                 changes.extend(level.map(|high| Change::Receiver { side, high }));
+            }
+        }
+    }
+
+    /// What one signal of the physics does to the parts, at its tick.
+    pub(super) fn apply(&mut self, now: u64, signal: Signal, out: &dyn Outputs, changes: &mut Readings) {
+        match signal {
+            Signal::Encoder { wheel, high } => changes.push(Change::Encoder { wheel, high }),
+            Signal::Drop { side, lifted } => changes.push(Change::Contact(self.switches.wheel(side, lifted))),
+            Signal::Cap { pressed } => {
+                changes.push(Change::CapPressed(pressed));
+                changes.push(Change::Contact(self.switches.compression(pressed)));
+            }
+            Signal::Bin { removed } => changes.push(Change::Contact(self.switches.bin(removed))),
+            Signal::Bumper { side, closed } => changes.push(Change::Bumper { side, closed }),
+            Signal::Floor { sensor, missing } => changes.push(Change::Floor { sensor, missing }),
+            Signal::Wall { level } => changes.push(Change::Wall { level }),
+            Signal::Dock { seated, masks } => {
+                if let Some(charging) = &mut self.charging {
+                    charging.seated = seated;
+                    charging.ir.receive(masks);
+                }
+                self.integrate_charging(now, self.motors.load_ma, out, changes);
+            }
+            Signal::DockIr { masks } => {
+                if let Some(charging) = &mut self.charging {
+                    charging.ir.receive(masks);
+                }
             }
         }
     }
@@ -139,7 +144,7 @@ impl World {
         // for the mean over the span.
         let sampled = out.wheels();
         body.mean.sample(now, sampled);
-        changes.extend(body.motors.tach(now).map(Change::Tach));
+        changes.extend(self.motors.tach(now).map(Change::Tach));
         let start = *body.started.get_or_insert(now);
         if body.next.is_some_and(|t| t > now) {
             return;
@@ -147,7 +152,7 @@ impl World {
         // The deadlines keep every boundary on the grid of the first one.
         assert_eq!((now - start) % physics::SPAN, 0, "physics boundary off its grid");
         body.next = Some(now + physics::SPAN);
-        let load = body.motors.load_ma;
+        let load = self.motors.load_ma;
         // Integrate the elapsed load first. The next span consumes this
         // terminal voltage, never an observer's last velocity snapshot.
         self.integrate_charging(now, load, out, changes);
@@ -164,22 +169,21 @@ impl World {
             trace.close(window.changes, duty);
         }
         let illuminated = out.emitters_lit();
-        let physics = self.physics.as_ref().expect("a moving body");
         // Preserve a pulse that just ended at a grid boundary. With no
         // applied pulse, an unpowered bridge is open rather than braking.
-        let supply_v = self.robot.model.wheel_motor.map(|motor| {
-            if duty == [0.; 2] && !out.wheels_powered() {
-                0.
-            } else {
-                self.charging.as_ref().map_or(motor.reference_v, |c| c.battery.terminal_v)
-            }
-        });
+        let supply_v = if duty == [0.; 2] && !out.wheels_powered() {
+            self.robot.model.wheel_motor.map(|_| 0.)
+        } else {
+            self.supply_v()
+        };
+        let Some(body) = &mut self.body else { return };
+        let physics = self.physics.as_ref().expect("a moving body");
         let Reply::Step(step) = physics.send(Request::Step { supply_v, now, duty, illuminated }) else { unreachable!() };
         body.duty = duty;
         let pack_v = self.charging.as_ref().map(|c| c.battery.terminal_v);
         let load = motors::Load { winding_a: step.winding_a, pack_v, brush_contact: step.brush_contact };
-        sample_motors(&mut body.motors, out, duty, load, changes);
-        let load = body.motors.load_ma;
+        sample_motors(&mut self.motors, out, duty, load, changes);
+        let load = self.motors.load_ma;
         body.captured = step.captured;
         body.live = step.live.map(|mut row| {
             // The electrical command at this tick. The time-weighted duty

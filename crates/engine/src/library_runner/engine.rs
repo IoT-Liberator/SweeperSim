@@ -4,9 +4,10 @@
 
 use crate::{
     allwinner_r16::AP_CLOCK,
-    physics::{PhysicsHandle, Reply, Request, TickReply, SPAN},
-    sensors::lidar::{self, Lidar},
+    physics::{TickReply, SPAN},
+    sensors::lidar,
     tick,
+    world::{Timed, World},
 };
 use std::{
     ffi::c_void,
@@ -176,6 +177,18 @@ pub(crate) struct SceneSpec {
 }
 
 impl SceneSpec {
+    fn room(&self) -> crate::world::Room<'_> {
+        crate::world::Room {
+            width: self.width,
+            height: self.height,
+            cell: self.cell,
+            at: self.start,
+            grid: &self.grid,
+            edge: self.edge,
+            ground: &self.ground,
+        }
+    }
+
     pub(crate) fn parse(scene: &str) -> Result<Self, String> {
         let (scene, ground) = crate::scene::geometry_files::GroundSpec::split(scene)?;
         let mut words = scene.split_ascii_whitespace();
@@ -336,17 +349,14 @@ pub(crate) struct Engine {
     scanner: lidar::Sensor,
     /// The firmware of each processor, the navigating one first.
     processors: Vec<Firmware>,
-    physics: PhysicsHandle,
+    /// The body in its room and the parts around it.
+    world: World,
     board: crate::library_runner::io_board::IoBoard,
     link: Option<Link>,
     tape: Option<Tape>,
     halted: [bool; 2],
     robot: Arc<crate::robot::Robot>,
     spindle: crate::allwinner_r16::Spindle,
-    /// The wheels' drop switches, wall code and floor bits at the end of
-    /// the last tick, for the board view.
-    drops: [bool; 2],
-    wall: Option<f64>,
     recorder: Option<crate::observe::telemetry::Recorder>,
     sensors: Sensors,
     seen: Sensors,
@@ -358,26 +368,6 @@ pub(crate) struct Engine {
     pose: [f64; 3],
     z_roll_pitch: [f64; 3],
     profile: Profile,
-}
-
-/// The physics world of a scene, with the initial input edges (for a
-/// board that observes transitions) and the station standing in it.
-#[allow(clippy::type_complexity)]
-fn open_world(robot: &Arc<crate::robot::Robot>, scene: &SceneSpec, record: bool)
-    -> Result<(PhysicsHandle, Vec<crate::physics::Event>, Option<crate::dock::Dock>), String>
-{
-    let scan = Lidar::new(scene.width, scene.height, scene.cell, &scene.grid, scene.start, 0, [0.0; 3])?
-        .with_sensor(robot.scanner())
-        .with_ground_for(&scene.ground, robot)?;
-    if !scan.can_place_for(robot.shell([0.0; 3]), robot.radius, &robot.model) { return Err("scene start overlaps obstacle or boundary".into()); }
-    let station = scan.dock.clone();
-    let physics = PhysicsHandle::with_robot(robot.clone(), false);
-    if record { physics.send(Request::Record); }
-    physics.send(Request::LoadLidar(Box::new(scan)));
-    physics.send(Request::SetEdge(scene.edge));
-    let Reply::ContactUpdate(inputs) = physics.send(Request::ContactUpdate(0)) else { unreachable!() };
-    physics.send(Request::LidarClearDelta);
-    Ok((physics, inputs, station))
 }
 
 impl Engine {
@@ -437,7 +427,7 @@ impl Engine {
         engine.tape = tape;
         engine.link = link.map(Link::new);
         if graph.seed != 0 {
-            engine.physics.send(Request::Reseed(graph.seed));
+            engine.world.reseed(graph.seed);
         }
         Ok(engine)
     }
@@ -446,21 +436,23 @@ impl Engine {
         robot: &Arc<crate::robot::Robot>, scene: &SceneSpec, recorder: Option<crate::observe::telemetry::Recorder>,
         processors: Vec<Firmware>, soc: Option<f64>,
     ) -> Result<Self, String> {
-        let (physics, initial, station) = open_world(robot, scene, recorder.is_some())?;
-        let mut board = crate::library_runner::io_board::IoBoard::new(robot.clone(), station.as_ref(), soc);
-        board.queue(&initial);
-        board.advance(0);
+        let mut world = World::new(robot.clone());
+        let room = world.survey(0, &scene.room())?;
+        if !room.has_place_for(robot) {
+            return Err("scene start overlaps obstacle or boundary".into());
+        }
+        let mut board = crate::library_runner::io_board::IoBoard::new(robot.clone());
+        let (first, changes) = world.open(room, soc, recorder.is_some(), &board);
+        board.note(&world, changes);
         let sensors = Sensors::default();
         let mut engine = Self {
-            scanner: robot.scanner(), processors, physics, recorder, sensors, seen: sensors,
+            scanner: robot.scanner(), processors, world, recorder, sensors, seen: sensors,
             board,
             link: None,
             tape: None,
             halted: [false; 2],
             robot: robot.clone(),
             spindle: crate::allwinner_r16::Spindle::new(),
-            drops: [false; 2],
-            wall: None,
             releases: [0; 4],
             ms: 0,
             rays: Vec::new(),
@@ -469,62 +461,34 @@ impl Engine {
             z_roll_pitch: [0.0; 3],
             profile: Profile::default(),
         };
-        // The physics grid starts at time zero with the motors off; this
-        // first span also gives the inputs of the first control tick.
-        let first = engine.request(0, [0.0; 2], true);
+        engine.record(0, &first);
         engine.absorb(&first);
-        engine.take_board(0, [0.0; 2]);
-        engine.board.advance(0);
+        engine.profile.requests += 1;
+        engine.profile.steps += 1;
         engine.rays = first.rays;
         Ok(engine)
     }
 
-    /// A request with the board model integrated around a physics step.
-    fn stepped(&mut self, now: u64, duty: [f64; 2], imu: bool) -> Box<TickReply> {
-        let motor = self.robot.model.wheel_motor;
-        let step = now % SPAN == 0;
-        if step {
-            self.board.before_step(now);
-            let volts = self.board.supply_v(motor);
-            self.physics.send(Request::Supply(volts));
-        } else {
-            self.board.advance(now);
-        }
-        let reply = self.request(now, duty, imu);
-        if step {
-            self.take_board(now, duty);
-        }
-        reply
-    }
-
-    /// Hand the board what the step at `now` computed.
-    fn take_board(&mut self, now: u64, duty: [f64; 2]) {
-        let Reply::Board(step) = self.physics.send(Request::TakeBoard) else {
-            unreachable!("the physics thread answers TakeBoard with Board")
-        };
-        (self.drops, self.wall) = (step.wheel_drop, step.wall);
-        self.board.after_step(now, duty, &step);
-    }
-
-    /// One `Tick` round trip to the physics thread.
-    fn request(&mut self, now: u64, duty: [f64; 2], imu: bool) -> Box<TickReply> {
+    /// Bring the body to `now` under what the libraries drive.
+    fn stepped(&mut self, now: u64, imu: bool) -> Box<TickReply> {
         self.profile.requests += 1;
         if now % SPAN == 0 {
             self.profile.steps += 1;
         }
-        match self.physics.send(Request::Tick { now, duty, illuminated: true, imu }) {
-            Reply::Tick(reply) => {
-                if let Some(record) = &mut self.recorder {
-                    if let Some(((gyro, accel), _, _)) = reply.imu {
-                        record.imu(now, gyro, accel);
-                    }
-                    if let Some(s) = &reply.captured {
-                        record.sample(&s.physics, &s.truth, &s.live);
-                    }
-                }
-                reply
+        let (reply, changes) = self.world.tick(now, &self.board, imu);
+        self.board.note(&self.world, changes);
+        self.record(now, &reply);
+        reply
+    }
+
+    fn record(&mut self, now: u64, reply: &TickReply) {
+        if let Some(record) = &mut self.recorder {
+            if let Some(((gyro, accel), _, _)) = reply.imu {
+                record.imu(now, gyro, accel);
             }
-            _ => unreachable!("the physics thread answers Tick with Tick"),
+            if let Some(s) = &reply.captured {
+                record.sample(&s.physics, &s.truth, &s.live);
+            }
         }
     }
 
@@ -578,11 +542,11 @@ impl Engine {
             Bin { .. } if self.robot.switches.is_none() => {
                 return Err("the bin switch is not modelled for this robot".into());
             }
-            Bin { removed } => self.board.switched.bin_removed = removed,
-            Cap { pressed } => self.releases[3] = if pressed { u64::MAX } else { 0 },
-            other => {
-                self.physics.send(Request::Disturb(other));
+            Bin { removed } => {
+                self.world.switches.bin(removed);
             }
+            Cap { pressed } => self.releases[3] = if pressed { u64::MAX } else { 0 },
+            other => self.world.disturb(other),
         }
         Ok(())
     }
@@ -611,7 +575,7 @@ impl Engine {
 
     /// The sensor view of the board at this instant.
     pub(crate) fn board_signals(&self) -> Vec<crate::library_runner::names::Published> {
-        self.board.signals()
+        self.board.signals(&self.world)
     }
 
     /// Control ticks completed: the virtual time in milliseconds.
@@ -672,7 +636,7 @@ impl Engine {
                 | (sensors.lds_bumper << 9) | (sensors.cliff << 12));
         }
         let began = Instant::now();
-        let view = self.board.sample(sensors.cliff as u8, self.wall, self.drops, sensors.lds_bumper != 0);
+        let view = self.board.sample(&self.world, sensors.cliff as u8, sensors.lds_bumper != 0);
         if let Some(tape) = &mut self.tape {
             tape.begin(ms)?;
         }
@@ -686,26 +650,28 @@ impl Engine {
         };
         let Decided { duty, board: outputs, scanner } = cycle(&mut self.processors, &mut wires, sensors, &view)?;
         let decided = Instant::now();
-        self.board.drive(&outputs);
+        self.board.drive(duty, &outputs);
         if let Some(duty) = scanner {
             let was = (self.spindle.driven, self.spindle.rpm);
             self.spindle.advance(AP_CLOCK.cycles(tick), (duty > 0.0).then_some(duty));
             if (self.spindle.driven, self.spindle.rpm) != was || ms == 0 {
                 let table = lidar::Table { driven: self.spindle.driven, rpm: self.spindle.rpm };
-                self.physics.send(Request::SetTable { at: tick, table });
+                self.world.turn_scanner(tick, table);
             }
         }
         self.seen = *sensors;
         self.rays.clear();
         let boundary = (tick + 1).next_multiple_of(SPAN);
         if boundary < end {
-            let inside = self.stepped(boundary, duty, false);
+            let inside = self.stepped(boundary, false);
             self.rays.extend_from_slice(&inside.rays);
         }
-        let last = self.stepped(end, duty, true);
+        let last = self.stepped(end, true);
         self.absorb(&last);
         self.rays.extend_from_slice(&last.rays);
-        self.board.advance(end);
+        let mut changes = Timed::new();
+        self.world.station_until(end, &self.board, &mut changes);
+        self.board.note(&self.world, changes);
         let moved = Instant::now();
         let observed = Instant::now();
         let profile = &mut self.profile;

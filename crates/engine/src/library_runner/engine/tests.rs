@@ -180,3 +180,12 @@ fn each_output_drives_its_own_field() {
     assert_eq!((board.main_brush, board.side_brush, board.fan), (0.13, 0.14, 0.15));
     assert_eq!((board.flags, board.charge_current_a, board.led), (crate::pins::CHARGE_ENABLE, 1.7, std::array::from_fn(|i| value(Sink::Led(i)))));
 }
+
+/// The parts around the libraries are the world's, as on a board.
+#[test]
+fn a_library_run_keeps_its_parts_in_the_world() {
+    use crate::physics::disturbances::Disturbance::Bin;
+    let (mut engine, _) = firmware_engine("set_once");
+    engine.disturb(Bin { removed: true }).unwrap();
+    assert!(engine.world.switches.bin_removed && engine.world.charging.is_some());
+}
