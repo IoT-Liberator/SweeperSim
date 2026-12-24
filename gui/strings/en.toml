@@ -676,18 +676,12 @@ no_boot = "Choose a Linux boot directory."
 new_recording = "Choose a new recording file."
 power_needs_record = "Electrical channels need an emulated run and a recording."
 bench_no_record = "The MCU bench cannot record."
-cannot_start = "The simulation cannot be started."
 run_failed = "The simulation stopped"
 engine_stopped = { args = { status = "str" }, text = "The engine stopped (status {status})." }
 command_rejected = { args = { status = "str" }, text = "The engine rejected the command (code {status})." }
 output = { args = { detail = "str" }, text = "The run's output cannot be read: {detail}" }
-emulator_start = "The emulator did not start."
-emulator_stopped = "The emulator is not running."
-emulator_closed = "The emulator has closed."
 registers_incomplete = "The register set is incomplete."
 library = { args = { detail = "str" }, text = "The library cannot be loaded: {detail}" }
-engine_old = "The engine library is out of date. Build it again."
-recording = { args = { status = "str" }, text = "The recording cannot be opened (status {status})." }
 soft_bodies = { args = { detail = "str" }, text = "The soft bodies cannot be shown ({detail})." }
 data = { args = { name = "str" }, text = "A data file is missing or damaged: {name}." }
 unknown_model = "Unknown model"
@@ -701,10 +695,7 @@ view_triangle = { args = { file = "str" }, text = "{file} has an incomplete tria
 view_unreadable = { args = { file = "str", detail = "str" }, text = "{file} cannot be read ({detail}); the grid is drawn instead." }
 catalog_format = "The engine lists its robots in another format."
 no_linux_image = "Choose a Linux flash image."
-flash_too_large = { args = { size = "int" }, text = "The image is larger than the MCU flash ({size} KiB)." }
 library_path = "The library path is invalid."
-scene_unreadable = { args = { file = "str" }, text = "The scene {file} cannot be read." }
-telemetry_late = "Telemetry must be attached before the run starts."
 live_stream = "Cannot read the live stream."
 model = "The robot model cannot be read."
 no_libraries = "Choose the firmware libraries."

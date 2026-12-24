@@ -24,8 +24,7 @@ extension SessionChecks {
     let both = BrushDrive(main: true, side: true)
     for (i, model) in models.enumerated() {
       let id = MechanicsModel.allCases[i]
-      let url = URL(fileURLWithPath: "robots/\(id.file)/robot.sdf")
-      let controls = try BrushControls(url: url)
+      let controls = BrushControls(try RobotCatalog.robot(id.record.name).geometry)
       precondition(controls.main == (model.main != nil))
       precondition(controls.side == model.sides.contains { $0.normalRPM != nil })
       let (dx, width, x, y, radius, normal, wall) = expected[id]!

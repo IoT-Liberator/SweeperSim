@@ -37,21 +37,22 @@ extension SessionChecks {
       precondition(native.file(.navigationLibrary, images)?.path == sweep)
     }
 
-    func board(_ setup: SessionSetup, _ bundled: BundledImages) throws -> NativeRuntime.Board {
-      guard case .board(let b) = try setup.job(scene: "scene", bundled: bundled)
-      else { preconditionFailure("not a board job") }
-      precondition(b.sceneCommand == "scene" && b.robot == "roborock_s50" && b.kernel == nil)
-      precondition(b.shimDirectory == scratch.path && b.unicornLibrary.hasSuffix("/libunicorn.2.dylib"))
-      return b
+    let scene = URL(fileURLWithPath: "/scene.json")
+    func board(_ setup: SessionSetup, _ bundled: BundledImages) throws -> SessionRequest {
+      let request = try setup.request(scene: scene, bundled: bundled)
+      precondition(request.kind == .board && request.scene == scene && request.robot == "roborock_s50")
+      precondition(request.shimDirectory == scratch && request.unicornLibrary?.lastPathComponent == "libunicorn.2.dylib")
+      return request
     }
     /// The library of each slot, and the robot.
-    func firmware(_ setup: SessionSetup, _ bundled: BundledImages) throws -> ([String: String], String?) {
-      guard case .firmware(let libraries, let scene, let seconds, let robot) =
-        try setup.job(scene: "scene", bundled: bundled)
-      else { preconditionFailure("not a firmware job") }
-      precondition(scene == "scene" && seconds == 0)
-      return (Dictionary(uniqueKeysWithValues: libraries.map { ($0.slot, $0.path) }), robot)
+    func firmware(_ setup: SessionSetup, _ bundled: BundledImages) throws -> ([String: String], String) {
+      let request = try setup.request(scene: scene, bundled: bundled)
+      precondition(request.kind == .firmware && request.scene == scene && request.seconds == 0)
+      return (request.slots.mapValues(\.file.path), request.robot)
     }
+    let vendor = SlotFile.vendorImage(URL(fileURLWithPath: "/images/flash"))
+    let bundledLinux = SlotFile.bootDirectory(
+      URL(fileURLWithPath: "/images/linux", isDirectory: true), kernel: nil)
     let flash = scratch.appendingPathComponent("my flash.bin")
     let kernel = scratch.appendingPathComponent("my kernel")
     let linux = scratch.appendingPathComponent("my linux", isDirectory: true)
@@ -60,16 +61,17 @@ extension SessionChecks {
 
     // Emulated + emulated: bundled, then chosen files.
     var b = try board(oem, full)
-    precondition(b.ap == nil && b.mcu == nil && b.firmware == "/images/flash" && b.root == "/images/linux")
+    precondition(b.slots == ["ap": bundledLinux, "mcu": vendor] && !b.mapSaving)
     oem[chosen: .kernel] = kernel
     oem[chosen: .mcuImage] = flash
     oem[chosen: .bootDirectory] = linux
     oem.mapSaving = true
     b = try board(oem, full)
-    precondition(b.ap == .image(kernel) && b.mcu == .image(flash) && b.root == linux.path && b.mapSaving)
+    let mine = SlotFile.bootDirectory(linux, kernel: kernel)
+    precondition(b.slots == ["ap": mine, "mcu": .image(flash)] && b.mapSaving)
     // Without bundled images everything is chosen.
     b = try board(oem, bare)
-    precondition(b.mcu == .image(flash) && b.firmware == "" && b.root == linux.path)
+    precondition(b.slots == ["ap": mine, "mcu": .image(flash)])
 
     // Emulated STM32 with a navigation library on the board.
     var mixed = SessionSetup(robot: s50, bundled: full)
@@ -79,7 +81,7 @@ extension SessionChecks {
     mixed[chosen: .navigationLibrary] = ap
     mixed.mapSaving = true
     b = try board(mixed, full)
-    precondition(b.ap == .library(ap) && b.mcu == nil && b.firmware == "/images/flash" && !b.mapSaving)
+    precondition(b.slots == ["ap": .registerLibrary(ap), "mcu": vendor] && !b.mapSaving)
 
     // MCU library with the emulated R16.
     var library = SessionSetup(robot: s50, bundled: full)
@@ -87,10 +89,12 @@ extension SessionChecks {
     precondition(library.refusal(full) == L.errorNoMcuLibrary)
     library[chosen: .mcuLibrary] = stm
     b = try board(library, full)
-    precondition(b.ap == nil && b.mcu == .library(stm) && b.root == "/images/linux")
+    precondition(b.slots == ["ap": bundledLinux, "mcu": .registerLibrary(stm)])
     library[chosen: .kernel] = kernel
     b = try board(library, full)
-    precondition(b.ap == .image(kernel) && b.mcu == .library(stm))
+    precondition(
+      b.slots["ap"] == .bootDirectory(URL(fileURLWithPath: "/images/linux", isDirectory: true), kernel: kernel)
+        && b.slots["mcu"] == .registerLibrary(stm))
 
     // Libraries: the whole robot's, one for each processor, or on the board.
     var two = SessionSetup(robot: s50, bundled: bare)
@@ -110,18 +114,15 @@ extension SessionChecks {
     two[chosen: .navigationLibrary] = ap
     two[chosen: .mcuLibrary] = stm
     b = try board(two, bare)
-    precondition(b.ap == .library(ap) && b.mcu == .library(stm) && b.root == "" && b.firmware == "")
+    precondition(b.slots == ["ap": .registerLibrary(ap), "mcu": .registerLibrary(stm)])
 
     // The bench: the STM32 image alone.
     var bench = SessionSetup(robot: s50, bundled: full)
     bench.mcu = .library
     bench.choose(ap: .none)
     precondition(bench.mcu == .emulated && bench.isBench)
-    var read = [URL]()
-    guard case .bench(let image, let ram, _) = try bench.job(
-      scene: "scene", bundled: full, read: { read.append($0); return Data([1, 2]) })
-    else { preconditionFailure("not a bench job") }
-    precondition(image == Data([1, 2]) && ram == 64 && read.map(\.path) == ["/images/flash"])
+    let request = try bench.request(scene: scene, bundled: full)
+    precondition(request.kind == .bench && request.slots == ["mcu": vendor])
 
     // The bench is the emulated MCU alone; choosing a library leaves it.
     bench.choose(mcu: .library)
@@ -218,10 +219,11 @@ extension SessionChecks {
       flashed.flashWarning
         == "The robot probably changes this file. Keep a backup of the original image.")
     b = try board(flashed, full)
-    precondition(b.linuxImage == disk.path && b.root == "" && b.ap == nil && !b.mapSaving)
+    precondition(b.slots["ap"] == .flashImage(disk) && !b.mapSaving)
     flashed.choose(flashed.apOptions.first { $0.files.contains(.bootDirectory) }!)
     b = try board(flashed, full)
-    precondition(b.linuxImage == nil && b.ap == .image(kernel) && b.mapSaving)
+    precondition(b.slots["ap"] == .bootDirectory(
+      URL(fileURLWithPath: "/images/linux", isDirectory: true), kernel: kernel) && b.mapSaving)
     precondition(RobotChoice.all[1].linux?.images.isEmpty == true)
 
     // One processor that navigates and drives: no MCU to fill, nor its circuits.

@@ -51,8 +51,6 @@ extension SessionChecks {
     try Data(json.utf8).write(to: scene)
     let sceneFile = try SceneFile.read(from: scene, runtime: url)
     precondition(sceneFile.softPreview?.file == file.standardizedFileURL)
-    let command = try NativeRuntime.sceneCommand(library: url, scene: scene)
-    precondition(command.contains(" soft=") && command.contains("two%20skins.xml"))
     let layer = SoftSkinLayer(), root = SCNNode()
     layer.show(sceneFile.softPreview, in: root)
     guard let mesh = root.childNodes.first?.geometry else { preconditionFailure("Missing soft preview") }

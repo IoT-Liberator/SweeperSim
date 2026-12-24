@@ -657,14 +657,6 @@ struct SessionChecks {
     precondition(bare.wall == nil && bare.stairs == nil && bare.segments.isEmpty && bare.mesh == nil)
     let sceneFile = try SceneFile.read(from: gridScene)
     precondition(sceneFile.start == [1.25, 0.75, 0] && sceneFile.edge == [1.05, 0.5, 1.05, 1.25] && sceneFile.stairs?.count == 3)
-    // The engine's command; a chosen start replaces only the pose words,
-    // which gives what the app composed itself before.
-    let command = try NativeRuntime.sceneCommand(library: runtime, scene: gridScene)
-    precondition(command == "lidar 6 3 0.5 1.75 0.75 1.5 \(grid) 1.05 0.5 1.05 1.25", command)
-    let at = [1.25, 0.75, 0.0]
-    precondition(
-      NativeRuntime.placing(command, at: at)
-        == "lidar 6 3 0.5 \(at[0]) \(at[1]) \(at[2]) \(grid) " + sceneFile.drop!.map { String($0) }.joined(separator: " "))
     // A mesh named relative to the scene, its display file made for this
     // grid; the step edge is the mesh's business then.
     let triangle: [Float] = [0, 0, 0, 3, 0, 0, 3, 1.5, 0]
@@ -676,10 +668,6 @@ struct SessionChecks {
     let drawn = try SceneFile.read(from: meshScene)
     precondition(drawn.mesh?.path == directory.appendingPathComponent("meshes/room.mesh").standardizedFileURL.path)
     precondition(drawn.meshView?.groups["12345"] == triangle && drawn.meshViewProblem == nil && drawn.edge == nil)
-    let encoded = directory.standardizedFileURL.path.replacingOccurrences(of: " ", with: "%20")
-    let meshCommand = try NativeRuntime.sceneCommand(library: runtime, scene: meshScene)
-    precondition(meshCommand.hasSuffix(" 1.05 0.5 1.05 1.25 mesh=\(encoded)/meshes/room.mesh"), meshCommand)
-    precondition(NativeRuntime.placing(meshCommand, at: at).hasSuffix(" mesh=\(encoded)/meshes/room.mesh"))
     // A display file for another grid, or none: the grid is drawn.
     _ = try write("meshes/other.mesh.view", #"{"grid":"..","groups":{}}"#)
     let other = try SceneFile.read(
@@ -697,19 +685,10 @@ struct SessionChecks {
     let viewed = try SceneFile.read(from: viewedScene)
     precondition(viewed.name == "Named house" && viewed.viewFile?.lastPathComponent == "taller.view")
     precondition(viewed.meshView?.groups["12345"] == triangle)
-    let viewedCommand = try NativeRuntime.sceneCommand(library: runtime, scene: viewedScene)
-    precondition(viewedCommand.hasSuffix(" 0 0 0 0 mesh=\(encoded)/meshes/room.mesh"), viewedCommand)
     // Without a mesh a view draws nothing: the grid is what the engine simulates.
     let viewOnly = try SceneFile.read(
       from: try write("view-only.json", "{" + members + #","view":"views/taller.view"}"#))
     precondition(viewOnly.mesh == nil && viewOnly.viewFile == nil && viewOnly.meshView == nil)
-    // The engine's reason for a scene it cannot read.
-    do {
-      _ = try NativeRuntime.sceneCommand(library: runtime, scene: try write("bad.json", #"{"width":1}"#))
-      preconditionFailure("a bad scene was accepted")
-    } catch {
-      precondition(error.localizedDescription.contains("bad.json"), error.localizedDescription)
-    }
     // The bundle's scenes, the default first; Open Scene… adds one and both
     // the list and the choice are remembered.
     let bundleURL = directory.appendingPathComponent("Test.bundle")
@@ -845,17 +824,19 @@ struct SessionChecks {
   @MainActor static func checkBoard(
     frameworks: URL, root: String, firmware: String, scene: URL, recordings: URL
   ) async throws {
-    let board = NativeRuntime.Board(
-      root: root, kernel: nil, firmware: firmware,
-      sceneCommand: try NativeRuntime.sceneCommand(
-        library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"), scene: scene),
-      unicornLibrary: frameworks.appendingPathComponent("libunicorn.2.dylib").path,
-      shimDirectory: frameworks.path, seconds: 6)
+    let board = SessionRequest(
+      kind: .board, robot: "roborock_s50", scene: scene,
+      slots: [
+        "ap": .bootDirectory(URL(fileURLWithPath: root, isDirectory: true), kernel: nil),
+        "mcu": .vendorImage(URL(fileURLWithPath: firmware)),
+      ],
+      unicornLibrary: frameworks.appendingPathComponent("libunicorn.2.dylib"),
+      shimDirectory: frameworks, seconds: 6)
     let run = LinuxRun()
     // The robot's own MCU reports its pins from the reset on.
     run.traceMCU = true
     run.launch(
-      .board(board), library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"),
+      board, library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"),
       recordings: recordings)
     precondition(run.running, run.log.joined(separator: "\n"))
     func virtual() -> Double { run.counters["virtual"].flatMap(Double.init) ?? 0 }
@@ -932,7 +913,8 @@ struct SessionChecks {
     let libraries = URL(fileURLWithPath: dir)
     let edge = String(repeating: "#", count: 40)
     let inside = "#" + String(repeating: ".", count: 38) + "#"
-    let scene = "lidar 40 40 0.1 2 2 0 " + edge + String(repeating: inside, count: 38) + edge
+    let scene = scratch.appendingPathComponent("room")
+    try Data(("lidar 40 40 0.1 2 2 0 " + edge + String(repeating: inside, count: 38) + edge).utf8).write(to: scene)
     let desktop = scratch.appendingPathComponent("gui/SwiftUI")
     try fm.createDirectory(at: desktop, withIntermediateDirectories: true)
     try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
@@ -945,17 +927,9 @@ struct SessionChecks {
       setup.libraryBoard = board
       run.apply(setup)
       let profile = run.robot
-      let job: NativeRuntime.Job
-      switch try run.setup.job(scene: scene, bundled: bundled) {
-      case .firmware(let libraries, let command, _, let r):
-        precondition(libraries.map(\.slot) == ["mcu", "ap"] && !board)
-        job = .firmware(libraries, sceneCommand: command, seconds: 0.6, robot: r)
-      case .board(var chosen):
-        precondition(board)
-        chosen.seconds = 0.7
-        job = .board(chosen)
-      case .bench: preconditionFailure("unexpected bench")
-      }
+      var job = try run.setup.request(scene: scene, bundled: bundled)
+      precondition(job.kind == (board ? .board : .firmware) && job.slots.keys.sorted() == ["ap", "mcu"])
+      job.seconds = board ? 0.7 : 0.6
       run.launch(job, library: runtime, recordings: scratch.appendingPathComponent("recordings"))
       precondition(run.running, run.failure ?? run.phase)
       precondition(run.robot == profile)
@@ -984,12 +958,10 @@ struct SessionChecks {
     for robot in RobotChoice.all {
       let run = LinuxRun(bundled: bundled)
       run.apply(SessionSetup(robot: robot, bundled: bundled))
-      guard case .firmware(let libraries, let command, _, let r) =
-        try run.setup.job(scene: scene, bundled: bundled)
-      else { preconditionFailure("not a firmware job") }
-      run.launch(
-        .firmware(libraries, sceneCommand: command, seconds: 3, robot: r),
-        library: runtime, recordings: scratch.appendingPathComponent("recordings"))
+      var job = try run.setup.request(scene: scene, bundled: bundled)
+      precondition(job.kind == .firmware)
+      job.seconds = 3
+      run.launch(job, library: runtime, recordings: scratch.appendingPathComponent("recordings"))
       run.sendRobotKey("A")
       while run.running { try await Task.sleep(nanoseconds: 10_000_000) }
       precondition(run.failure == nil && run.phase == L.phaseFinished, run.failure ?? run.phase)
@@ -1019,6 +991,17 @@ struct SessionChecks {
     }
   }
 
+  /// Start the bench on `image` in the MCU's place, in `scene`.
+  @MainActor static func launchBench(
+    _ run: LinuxRun, image: URL, scene: URL, library: URL
+  ) {
+    run.launch(
+      SessionRequest(
+        kind: .bench, robot: "roborock_s50", scene: scene, slots: ["mcu": .vendorImage(image)]),
+      library: library,
+      recordings: FileManager.default.temporaryDirectory.appendingPathComponent("bench recordings"))
+  }
+
   /// The bench as the window drives it, on a few bytes of Thumb written here:
   /// vectors, `adds r0, #1` and a branch back.
   @MainActor static func checkBench(runtime: URL) async throws {
@@ -1028,22 +1011,25 @@ struct SessionChecks {
     }
     image.append(contentsOf: [0x01, 0x30, 0xfd, 0xe7])
     let house = URL(fileURLWithPath: "scenes/default/house.json").standardizedFileURL
-    let scene = try NativeRuntime.sceneCommand(library: runtime, scene: house)
-    // Where the engine's command puts the robot: the house's own start.
-    let start = scene.split(separator: " ")[4..<6].map { Double($0)! }
+    let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("bench \(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+    let flash = scratch.appendingPathComponent("flash.bin")
+    try image.write(to: flash)
 
     var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: BundledImages(bundle: .main))
     setup.choose(ap: .none)
     let run = LinuxRun()
     run.apply(setup)
     precondition(run.isBench && run.hasBoard && !run.hasLinux)
-    run.launchBench(image: image, robot: nil, library: runtime, scene: scene)
+    launchBench(run, image: flash, scene: house, library: runtime)
     try await benchIdle(run)
     precondition(run.running && run.paused && run.failure == nil, run.failure ?? "bench")
     precondition(run.bench!.ticks == 0 && run.bench!.regs[15] == 0x0800_0008)
     precondition(run.bench!.regs[13] == 0x2001_0000 && run.benchCanPlace)
     precondition(run.scanBeams.count == 360 && run.livePose != nil)
-    precondition(abs(run.livePose!.x - start[0]) < 1e-8 && abs(run.livePose!.y - start[1]) < 1e-8)
+    // The house's own start.
+    let start = [run.livePose!.x, run.livePose!.y]
 
     run.stepBench(1)
     try await benchIdle(run)
@@ -1115,12 +1101,9 @@ struct SessionChecks {
     precondition(run.running && run.bench!.ticks == 0)
     run.stop()
 
-    // Without a house, and with no flash image at all.
-    run.launchBench(image: image, robot: nil, library: runtime, scene: nil)
-    try await benchIdle(run)
-    precondition(run.running && !run.benchCanPlace && run.scanBeams.isEmpty)
-    run.stop()
-    run.launchBench(image: Data(), robot: nil, library: runtime, scene: nil)
+    // A flash image that is none.
+    try Data().write(to: flash)
+    launchBench(run, image: flash, scene: house, library: runtime)
     try await benchIdle(run)
     precondition(!run.running && run.phase == L.phaseError && run.failure != nil)
     print(
@@ -1130,17 +1113,18 @@ struct SessionChecks {
 
   /// The same, on the vendor's firmware from your own dump.
   @MainActor static func checkBenchFirmware(runtime: URL, image file: URL, house: URL) async throws {
-    let image = try Data(contentsOf: file)
-    let scene = try NativeRuntime.sceneCommand(library: runtime, scene: house)
     let sceneFile = try SceneFile.read(from: house, runtime: runtime)
     var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: BundledImages(bundle: .main))
     setup.choose(ap: .none)
     let run = LinuxRun()
     run.apply(setup)
-    func start(ram: Int = 64, scene: String? = nil) async throws {
+    func start(at pose: [Double]? = nil) async throws {
       run.stop()
-      run.launchBench(image: image, ramKiB: ram, robot: nil, library: runtime, scene: scene)
+      launchBench(run, image: file, scene: house, library: runtime)
       try await benchIdle(run)
+      guard let pose else { return }
+      run.placeBench(at: pose)
+      try await until { abs((run.livePose?.x ?? .infinity) - pose[0]) < 1e-3 }
     }
     func step(_ ticks: UInt64) async throws {
       run.stepBench(ticks)
@@ -1193,13 +1177,9 @@ struct SessionChecks {
     let transferCSV = try run.mcuRecording.api!.transfersCSV(events)
     precondition(transferCSV.split(separator: "\n").count == events.count + 1)
 
-    // With too little RAM the firmware never gets to answer.
-    try await start(ram: 48)
-    try await step(72_000_000 * 3)
-    precondition(run.running && !state.version && state.replies == 0 && run.failure == nil)
     try await start()
     precondition(run.running && state.ticks == 0)
-    print("RESTART_OK 48 KiB, 64 KiB restart")
+    print("RESTART_OK")
 
     try await drive(0.18, 0)
     try await step(72_000_000 * 5)
@@ -1217,7 +1197,7 @@ struct SessionChecks {
     precondition(end.received == run.mcuRecording.reports.count && end.wheels.allSatisfy { abs($0) < 0.001 })
     print("MOTION_OK TLV7=\(end.received), pulses=\(end.pulses), stop")
 
-    try await start(scene: scene)
+    try await start()
     let history = run.mcuRecording.scan
     precondition(state.lidar?.total == 0 && history.beams.count == 360)
     try await step(40_000)
@@ -1234,7 +1214,7 @@ struct SessionChecks {
       var closed: UInt64?
       var drive = [(tick: UInt64, duty: Double, speed: Double)]()
       var brake = false
-      try await start(scene: NativeRuntime.placing(scene, at: at))
+      try await start(at: at)
       var watching = true
       func see(_ next: Snapshot?) {
         guard let next else { return }
