@@ -2,10 +2,6 @@
 import AppKit
 import SwiftUI
 
-enum LinuxProfile: String, CaseIterable {
-  case services, boot, isolated, explore
-}
-
 /// What the board last said about the scanner's turntable.
 enum ScannerState: Equatable {
   case stopped
@@ -441,8 +437,6 @@ final class LinuxRun: ObservableObject {
     setup = next
     if robotChanged { readRobot() }
   }
-  @Published var profile = LinuxProfile.services
-  @Published var continuous = false
   @Published private(set) var log = [String]()
   @Published private(set) var mcuLog = [String]()   // "STM32 " prefixed lines from the run
   @Published private(set) var rawOutputURL: URL?

@@ -314,7 +314,7 @@ struct SessionChecks {
   /// The lidar layers' place in depth (`LidarDepth`): the height, the bias
   /// and what each does to the picture. Pixels are not checked here.
   @MainActor static func checkLidarDepth() throws {
-    // The scanner's own figure first, then the model's, then the old one.
+    // The scanner's own figure first, then the model's, then the assumed one.
     precondition(LidarDepth.height(measured: 0.0885, described: 0.088) == 0.0885)
     precondition(LidarDepth.height(measured: nil, described: 0.088) == 0.088)
     precondition(LidarDepth.height(measured: nil, described: nil) == LidarDepth.assumedHeight)

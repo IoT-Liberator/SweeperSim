@@ -31,8 +31,8 @@ struct TelemetryTile: Identifiable {
   var accessible: String { "\(value ?? unavailable), \(note)" }
 }
 
-/// Both parts of the inspector use one sample. The existing position and
-/// scanner lines still work with an older runtime. Their history can outlive
+/// Both parts of the inspector use one sample. Without one, the position and
+/// scanner lines come from the run's printed state. Its history can outlive
 /// the run, so only accept it while the run is active.
 struct RobotReadings {
   let sample: RobotLiveV1?

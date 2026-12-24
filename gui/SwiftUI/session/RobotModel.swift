@@ -149,8 +149,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   }
 
   private func startRun() {
-    run.profile = .explore
-    run.continuous = true
     run.start()
     // The bench has nothing else to show than the MCU.
     if run.isBench && run.running { screen = .mcuFocus }

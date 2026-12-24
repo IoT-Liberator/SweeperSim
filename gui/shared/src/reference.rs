@@ -42,7 +42,7 @@ impl Session {
                     self.plan.cell,
                     self.plan.grid.clone(),
                 );
-                // Wait for the run's first sample, as before.
+                // The slice needs the robot's model, which the run's first sample names.
                 if self.view.motion.model == 0 {
                     return;
                 }
