@@ -90,18 +90,11 @@ USART1 · $(mcu.node.readonly)
 CSV
 # Markup the code builds or fills.
 # Messages of the self-test of the Windows app.
-main.rs|PASS Rust WinUI 3, STM32 bench 1 ms + 1 µs, pose, drive, brake, shutdown
-main.rs|Unicorn loaded in UI process
-main.rs|Incorrect combo box selection
-main.rs|Detached windows did not open
-main.rs|Dock did not collapse to pages
-main.rs|Missing settings
-main.rs|Example
 main.rs|start WinUI
 setup.rs|Example
 stage.rs|Direct3D floor probe did not reproduce the test triangle
-main.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
-main.rs|<ComboBoxItem Content=" "/>
+window.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
+window.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
 readouts.rs|XYZ          µT
 readouts.rs|IMU   Hz  
@@ -115,6 +108,14 @@ shortcuts.rs|<Alt>b
 shortcuts.rs|<Alt>c
 shortcuts.rs|Control
 shortcuts.rs|Ctrl
-main.rs|Alt
-main.rs|Menu
-main.rs|None
+window.rs|Alt
+window.rs|Menu
+window.rs|None
+# What the programs' tests of themselves print.
+self_test.rs|PASS Rust WinUI 3, STM32 bench 1 ms + 1 µs, pose, drive, brake, shutdown
+self_test.rs|Unicorn loaded in UI process
+self_test.rs|Incorrect combo box selection
+self_test.rs|Detached windows did not open
+self_test.rs|Dock did not collapse to pages
+self_test.rs|Missing settings
+self_test.rs|Example

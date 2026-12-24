@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use naui_winui3::Microsoft::UI::Xaml::{
-    Automation::AutomationProperties,
-    Controls::{AppBarButton, ListView, NavigationView, Primitives::ToggleButton, ScrollViewer},
+use naui_winui3::Microsoft::UI::Xaml::Controls::{
+    AppBarButton, NavigationView, Primitives::ToggleButton,
 };
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, UIElement, Visibility};
-use sweepersim_gui_shared::diagrams;
 use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 3] = ["Sim", "Focus", "Mech"];
 impl Screen {
@@ -63,82 +61,6 @@ impl Screen {
         }
         Ok(())
     }
-    /// A console follows its newest line until the reader scrolls away from it,
-    /// and follows again once scrolled back to the end.
-    fn console(&mut self, index: usize, key: &str, value: String) -> Result<()> {
-        let view = get::<ScrollViewer>(&self.root, &format!("{key}Scroll"))?;
-        let (offset, end) = (view.VerticalOffset()?, view.ScrollableHeight()?);
-        let follow = offset >= self.console_end[index] - 24.;
-        let target = get::<TextBlock>(&self.root, key)?;
-        let value = HSTRING::from(value);
-        let changed = target.Text()? != value;
-        if changed {
-            target.SetText(&value)?;
-            view.UpdateLayout()?;
-        }
-        if follow {
-            let end = view.ScrollableHeight()?;
-            if offset < end - 0.5 {
-                view.ChangeViewWithOptionalAnimation(
-                    None::<&IReference<f64>>,
-                    &PropertyValue::CreateDouble(end)?.cast::<IReference<f64>>()?,
-                    None::<&IReference<f32>>,
-                    true,
-                )?;
-            }
-            self.console_end[index] = end;
-        } else {
-            self.console_end[index] = end.max(self.console_end[index]);
-        }
-        Ok(())
-    }
-    fn text(&self, key: &str, value: String) -> Result<()> {
-        let b = get::<TextBox>(&self.root, key)?;
-        let value = HSTRING::from(value);
-        if b.Text()? != value {
-            b.SetText(&value)?;
-            b.SetSelectionStart(value.len() as i32)?;
-        }
-        Ok(())
-    }
-    pub fn arrange(&self, compact: bool, short: bool) -> Result<()> {
-        use naui_winui3::Microsoft::UI::Xaml::FrameworkElement;
-        let element = |key| get::<FrameworkElement>(&self.root, key);
-        let side = element("Sidebar")?;
-        Grid::SetRow(&side, i32::from(compact))?;
-        Grid::SetColumn(&side, if compact { 1 } else { 2 })?;
-        side.SetWidth(if compact {
-            f64::NAN
-        } else if self.view == 1 {
-            334.
-        } else {
-            440.
-        })?;
-        side.SetMaxHeight(if compact {
-            if short {
-                105.
-            } else {
-                180.
-            }
-        } else {
-            f64::INFINITY
-        })?;
-        let tabs = compact || short;
-        let page = self.pick("DockPage")?;
-        self.show("DockPage", tabs && self.view != 2)?;
-        self.show("Dock", self.view != 2 && (!tabs || page != 3))?;
-        element("Dock")?.SetHeight(if short { 154. } else { 282. })?;
-        for (i, key) in ["LinuxPanel", "McuPanel", "AnalyzerPanel"]
-            .iter()
-            .enumerate()
-        {
-            let item = element(key)?;
-            Grid::SetColumn(&item, if tabs { 0 } else { i as i32 })?;
-            Grid::SetColumnSpan(&item, if tabs { 3 } else { 1 })?;
-            self.show(key, !tabs || i == page)?;
-        }
-        Ok(())
-    }
     pub fn update_panels(&mut self) -> Result<()> {
         self.navigation()?;
         let detail = self.detail.native_grid();
@@ -159,15 +81,7 @@ impl Screen {
         self.show("DiagramTitle", focus)?;
         self.show("StatsPanel", mech)?;
         if mech {
-            let c = self.stage.camera;
-            self.show(
-                "BrushPreview",
-                sweepersim_gui_shared::robot_model::Preview::active(c, &self.sim)
-                    && c.subject != 2
-                    && !self.chart,
-            )?;
-            self.preview.enabled = [self.checked("MainRoll")?, self.checked("SideRoll")?];
-            self.preview.slow = self.checked("SlowRoll")?;
+            self.show_preview_controls()?;
         }
         self.show("RobotPanel", sim)?;
         self.show("Telemetry", sim)?;
@@ -181,54 +95,10 @@ impl Screen {
         self.block("Zoom", &format!("{:.0}%", 100. * self.scene_view.zoom))?;
         self.block("Sync", &self.sim.sync_line())?;
         if sim {
-            use naui_winui3::Microsoft::UI::Xaml::FrameworkElement;
-            // The sensor drawing grows with the robot's labels.
-            get::<FrameworkElement>(&self.root, "Twin")?.SetHeight(
-                sweepersim_gui_shared::diagrams::twin_height(&self.sim.geometry).max(218.),
-            )?;
-            self.block(
-                "RobotTitle",
-                &format!(
-                    "{}  ·  {}",
-                    sweepersim_gui_shared::robot_model::title(
-                        self.sim
-                            .view
-                            .motion
-                            .model
-                            .clamp(1, sweepersim_gui_shared::robot_model::MAX_ID)
-                    ),
-                    self.sim.phase()
-                ),
-            )?;
-            AutomationProperties::SetName(
-                &get::<Grid>(&self.root, "Twin")?,
-                &HSTRING::from(self.sim.sensor_summary()),
-            )?;
-            for (i, (a, b)) in self.sim.tiles().iter().enumerate() {
-                self.block(&format!("Value{i}"), a)?;
-                self.block(&format!("Detail{i}"), b)?;
-            }
+            self.show_simulation()?;
         }
         if focus {
-            self.bus = get::<ListView>(&self.root, "Bus")?.SelectedIndex()?.max(0) as usize + 1;
-            self.block(
-                "CpuTitle",
-                &format!("{}  ·  {}", self.sim.mode_name(), self.sim.phase()),
-            )?;
-            self.block(
-                "Registers",
-                &self
-                    .sim
-                    .processor()
-                    .iter()
-                    .map(|(k, v)| format!("{k:<13}{v:>18}"))
-                    .collect::<Vec<_>>()
-                    .join("\n\n"),
-            )?;
-            self.block("Recent", &self.sim.transfers(self.bus))?;
-            for i in 1..13 {
-                self.block(&format!("Count{i}"), &self.sim.counts[i].to_string())?
-            }
+            self.show_processor()?;
         }
         self.show("FocusBar", self.view == 1)?;
         self.show("MechanicsBar", self.view == 2)?;
@@ -312,51 +182,9 @@ impl Screen {
             self.block("Stats", &self.sim.report(inspector, self.history))?;
         }
         if self.view != 2 {
-            self.block("LinuxCount", &self.sim.console_count(true))?;
-            self.block("StmCount", &self.sim.console_count(false))?;
-            self.console(0, "Linux", self.sim.console(true))?;
-            self.console(1, "Stm", self.sim.console(false))?;
-            let review = self
-                .sim
-                .review_tick(get::<Slider>(&self.root, "Review")?.Value()? / 1000.);
-            self.block("CursorTime", &self.sim.cursor_time(review))?;
-            let (mcu, linux) = self.domains()?;
-            let bytes = self.checked("BytesTab")?;
-            self.show("Bytes", bytes)?;
-            self.show("Signals", !bytes)?;
-            if bytes {
-                self.text("Bytes", self.sim.byte_rows(review, mcu, linux))?;
-            } else {
-                let span = sweepersim_gui_shared::choices::span(self.pick("Span")?);
-                self.scale = (self.sim.timeline_end(review), span);
-                self.lanes = self.sim.lanes(review, span, mcu, linux);
-            }
+            self.show_dock()?;
         }
         Ok(())
-    }
-    /// The button that opens the comparison sits in the robot map's title bar.
-    fn place_compare(&self, sim: bool) -> Result<()> {
-        use naui_winui3::Microsoft::UI::Xaml::{FrameworkElement, Thickness};
-        let surface = get::<Grid>(&self.root, "Surface")?;
-        let open = self.comparing()?;
-        let inset = diagrams::inset(&self.sim, surface.ActualWidth()?, surface.ActualHeight()?)
-            .filter(|_| sim && self.scene_view.map == 0 && !open);
-        if let Some((left, top, width, _)) = inset {
-            get::<FrameworkElement>(&self.root, "CompareOpen")?.SetMargin(Thickness {
-                Left: left + width - 84.,
-                Top: top + 3.,
-                Right: 0.,
-                Bottom: 0.,
-            })?;
-        }
-        self.show("CompareOpen", inset.is_some())?;
-        if !sim {
-            self.show("Compare", false)?;
-        }
-        Ok(())
-    }
-    pub fn comparing(&self) -> Result<bool> {
-        Ok(get::<UIElement>(&self.root, "Compare")?.Visibility()? == Visibility::Visible)
     }
     pub fn ink(&self) -> Color {
         if self
@@ -373,41 +201,5 @@ impl Screen {
         self.root
             .ActualTheme()
             .is_ok_and(|t| t == ElementTheme::Dark)
-    }
-    pub fn scope(&self, p: &mut Painter) {
-        self.draw_lanes(p, &self.lanes, self.scale)
-    }
-    pub fn draw_lanes(
-        &self,
-        p: &mut Painter,
-        lanes: &[sweepersim_gui_shared::timeline::Lane],
-        (end, span): (f64, f64),
-    ) {
-        let (w, h) = (p.width(), p.height());
-        diagrams::logic(
-            &mut scene_canvas::Fluent(p, self.dark()),
-            lanes,
-            w,
-            h,
-            end,
-            span,
-        )
-    }
-    pub fn wiring(&self, p: &mut Painter) {
-        let (w, h) = (p.width(), p.height());
-        diagrams::wiring(
-            &mut scene_canvas::Fluent(p, self.dark()),
-            &self.sim,
-            w,
-            h,
-            self.bus,
-        )
-    }
-    pub fn history_plots(&self, p: &mut Painter) {
-        let (w, h) = (p.width(), p.height());
-        let plots = self
-            .sim
-            .plots(self.history, 5 * HZ as u64, w.max(2.) as usize);
-        diagrams::history(&mut scene_canvas::Fluent(p, self.dark()), &plots, w, h)
     }
 }
