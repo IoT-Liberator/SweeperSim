@@ -885,8 +885,8 @@ impl EngineHost {
     }
 
     /// `create` with a receiver of the observer text projection of the run:
-    /// the lines the old C functions print, minus the replies to a caller's
-    /// own pause and trace commands.
+    /// the lines the apps draw from, minus the replies to a caller's own pause
+    /// and trace commands.
     pub fn create_observed(
         &self,
         role: SessionRole,

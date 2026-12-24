@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The lines of text that the desktop apps and the board's command line send,
+//! The lines of text that the board's command line sends,
 //! as the commands of a session's loop, and the replies they are answered with.
 
 use crate::{

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A run of the S50's chips for the callers that speak in lines: its class,
-//! driven by a session's loop on the caller's thread. It goes with the old C
-//! functions, which the apps will leave for sessions.
+//! A run of the S50's chips for the board's command line, which speaks in
+//! lines: its class, driven by a session's loop on the caller's thread.
 
 use super::lines::Lines;
 use crate::{
