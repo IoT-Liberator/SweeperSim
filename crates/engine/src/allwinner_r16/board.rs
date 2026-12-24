@@ -102,44 +102,9 @@ impl Points {
     }
 }
 
-/// The S50's AXP223 as its boot loader leaves it. The regulator switches and
-/// voltage selectors reproduce the idle regulator readback on one S50; the
-/// input status is inferred from its power-supply read during cleaning (ACIN
-/// present and usable, VBUS absent, battery present and, at zero current, the
-/// direction bit Linux shows as battery online).
-pub(super) fn power_controller() -> sweepersim_worker_link::circuit::Circuit {
-    let registers: [(u8, u8); 20] = [
-        (0x00, 0xc4),
-        (0x01, 0x20),
-        (0x10, 0xff), // DC5LDO, DCDC1..5 and ALDO1..2 on
-        (0x12, 0x18), // DLDO1..2 on, DC1SW, DLDO3..4 and ELDO1..3 off
-        (0x13, 0x80), // ALDO3 on
-        (0x15, 26),   // DLDO1 and DLDO2 at 3.3 V, other D/ELDOs at 0.7 V
-        (0x16, 26),
-        (0x1c, 4),    // DC5LDO at 1.1 V
-        (0x21, 17),   // 3.3, 1.1, 1.14, 1.1, 1.5 V
-        (0x22, 25),
-        (0x23, 27),
-        (0x24, 25),
-        (0x25, 10),
-        (0x28, 26),   // ALDO1..3 at 3.3, 2.5, 3.0 V
-        (0x29, 18),
-        (0x2a, 23),
-        // Both GPIO LDOs are disabled. Linux displays their reset selectors
-        // as 3.8 V even with the outputs off.
-        (0x90, 7),
-        (0x91, 31),
-        (0x92, 7),
-        (0x93, 31),
-    ];
-    registers.iter().fold(sweepersim_worker_link::circuit::Circuit::new("pmic", "axp22x", &[]), |pmic, (reg, value)| {
-        pmic.with(&format!("{reg:#04x}"), format_args!("{value:#04x}"))
-    })
-}
-
-/// What is wired to the AP on the S50's board.
+/// What is wired to the AP.
 fn board_circuits(compass: &compass::Compass) -> Vec<sweepersim_worker_link::circuit::Circuit> {
-    compass.circuits.iter().cloned().chain([power_controller()]).collect()
+    compass.circuits.iter().chain(&compass.others).cloned().collect()
 }
 
 pub(super) struct Board {
@@ -236,7 +201,7 @@ impl Board {
         let options = ChipOptions { end: target, beside: config.parallel, trace_reads: trace_qmc };
         let (chip, compass, image_sha256) = if let Some(path) = config.nodes.ap.as_deref() {
             if config.auto_clean { return Err("a local AP has no OEM service schedule".into()); }
-            let compass = compass::Compass::new(&config.robot.model, world)?;
+            let compass = compass::Compass::new(&config.robot, world)?;
             if let Some(recorder) = &mut recorder { recorder.qmc_sources(&compass.circuits); }
             (R16::library(path, &board_circuits(&compass), options)?, compass, String::new())
         } else {
@@ -285,7 +250,7 @@ impl Board {
             slice_budget: config.ap_speed.slice_bytes() as u64,
             ..InitRequest::default()
         };
-        let compass = compass::Compass::new(&config.robot.model, world)?;
+        let compass = compass::Compass::new(&config.robot, world)?;
         if let Some(recorder) = recorder {
             recorder.qmc_sources(&compass.circuits);
         }

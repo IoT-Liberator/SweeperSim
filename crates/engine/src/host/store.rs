@@ -289,7 +289,9 @@ mod tests {
     #[test]
     fn a_slot_named_linux_owns_its_events() {
         let linux = SlotId("linux".into());
-        let sdf = include_str!("../../../../robots/s50/robot.sdf").replace(r#"name="ap""#, r#"name="linux""#);
+        let sdf = include_str!("../../../../robots/s50/robot.sdf")
+            .replace(r#"name="ap""#, r#"name="linux""#)
+            .replace(r#"processor="ap""#, r#"processor="linux""#);
         let renamed = crate::robot::Robot::parse(&sdf).unwrap();
         let mut store = EventStore::new(key(), 1 << 20, &renamed.processors);
         let uart = ChannelId("linux.uart0.tx".into());
