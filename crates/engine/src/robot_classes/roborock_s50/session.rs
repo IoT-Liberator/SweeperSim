@@ -107,7 +107,6 @@ fn config(setup: &Setup) -> Result<Config, String> {
         _ => None,
     };
     let (ap_library, mcu_library) = (library(&ap), library(&mcu));
-    let custom_serial = ap_library.is_some() && matches!(filled(&mcu)?, SlotImage::Custom { .. });
     let (boot, kernel) = if ap_library.is_some() {
         // Never read: a library boots nothing.
         (BootSource::Directory(Default::default()), None)
@@ -129,7 +128,7 @@ fn config(setup: &Setup) -> Result<Config, String> {
     let options = options(setup)?;
     Ok(Config {
         robot: robot.clone(),
-        registers: crate::library_runner::register_library::Selection { ap: ap_library, mcu: mcu_library, custom_serial },
+        registers: crate::library_runner::register_library::Selection { ap: ap_library, mcu: mcu_library },
         boot,
         kernel,
         firmware,

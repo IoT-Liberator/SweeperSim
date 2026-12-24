@@ -289,6 +289,36 @@ fn emulated_for(names: &[String; 2]) -> Capabilities {
     }
 }
 
+/// What a session of the emulated board's MCU alone implements, with the slot
+/// names `names` and the chip `image`.
+fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
+    use SessionOperation::*;
+    let mcu = names[1].as_str();
+    let whole = emulated_for(names);
+    let mut slot = slots(Execution::Emulated, names);
+    slot.retain(|id, _| id.0 == mcu);
+    // Only an image its owner calls their own can be read back.
+    if matches!(image, SlotImage::Custom { .. }) {
+        let operations = &mut slot.get_mut(&SlotId(mcu.into())).expect("the MCU's slot").operations;
+        operations.extend([SlotOperation::Registers, SlotOperation::ReadPhysicalMemory]);
+    }
+    Capabilities {
+        operations: [Start, RunUntil, Resume, Pause, Stop, SetPace, Step, Observation, Metrics, Events, ConfigureTrace, Inject]
+            .into_iter()
+            .collect(),
+        deadlines: DeadlineSupport::Any { resolution: VirtualDuration(MS) },
+        input_landing: LandingSupport::Any { resolution: VirtualDuration(MS) },
+        pace_while_running: true,
+        pace_factors: true,
+        sync_step: true,
+        slots: slot,
+        channels: whole.channels.into_iter().filter(|c| c.domain == Domain::Slot(SlotId(mcu.into()))).collect(),
+        signals: vec![signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%")],
+        fault_kinds: BTreeSet::new(),
+        ..whole
+    }
+}
+
 /// What a session of one virtualised processor implements. Its own image's
 /// registers and memory can be read.
 fn images_for(config: &SessionConfig) -> Capabilities {
@@ -643,6 +673,12 @@ impl EngineHost {
                 };
                 Ok(Built { mode, processors, floors, plan, capabilities, start })
             }
+            // The board's MCU without its Linux processor.
+            _ if topology == Topology::Distributed
+                && !config.slots.contains_key(&SlotId(board_slots(&choice.robot)[0].clone())) =>
+            {
+                self.build_alone(config, Arc::new(choice.robot), mode, spec, scene_state, options, start)
+            }
             // One processor that does both runs behind its class; a pair of them on
             // the board.
             _ if topology == Topology::Direct => {
@@ -653,6 +689,58 @@ impl EngineHost {
                 self.build_emulated(config, Arc::new(choice.robot), mode, command, start, scene_state, options, processors)
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_alone(
+        &self,
+        config: &SessionConfig,
+        robot: Arc<Robot>,
+        mode: RunMode,
+        spec: crate::library_runner::engine::SceneSpec,
+        scene_state: Arc<SceneState>,
+        options: &CreateOptions,
+        start: Pose,
+    ) -> SessionResult<Built> {
+        if options.magnetic_field_ut.is_some() || options.map_saving || !options.ap_speed.is_default() {
+            return unsupported("create", "the MCU alone takes no option of the Linux processor");
+        }
+        let names = board_slots(&robot);
+        let id = SlotId(names[1].clone());
+        let image = config.slots[&id].clone();
+        let Some(ImageArtifacts::Raw(firmware)) = image.artifacts() else {
+            return unsupported("create", "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet");
+        };
+        existing(firmware, "MCU image")?;
+        let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
+        let capabilities = alone_for(&names, &image);
+        let processors = robot.processors.clone();
+        let floors = robot.floor_names();
+        let (seed, battery_soc) = (config.seed, options.battery_soc);
+        let class = crate::robot_classes::class_of(robot.board.as_deref());
+        let images: BTreeMap<String, SlotImage> = [(id.0, image)].into();
+        let setup = move || crate::robot_classes::Setup {
+            processors: crate::robot_classes::Processors::Images { robot: robot.clone(), images: images.clone(), seed },
+            scene: spec.clone(),
+            end: None,
+            sample_ms,
+            scene_state: scene_state.clone(),
+            battery_soc,
+            trace: false,
+            observer: None,
+            pace: Pace::Maximum,
+            scheduled: Vec::new(),
+            options: Default::default(),
+        };
+        let plan = session_loop::RobotPlan {
+            setup: Box::new(setup),
+            class,
+            manner: Manner { backend: "emulated", self_paced: false, live_inputs: false },
+            end: config.end,
+            initial: at_time_zero(),
+            scheduled: None,
+        };
+        Ok(Built { mode, processors, floors, plan, capabilities, start })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -970,7 +1058,6 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
             .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())
             .collect(),
         libraries_only: (!crate::robot::emulated(robot)).then(crate::robot::board_refusal),
-        mcu_bench: crate::robot::bench(robot).is_ok(),
     }
 }
 

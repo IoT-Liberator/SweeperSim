@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! How the S50's emulated chips are run: what a session or a command line chose.
 
-use crate::{observe::telemetry::Recorder, s50_board::ApSpeed, scene::grid_boxes::MagneticField};
+use crate::{bench::line_protocol::Command, observe::telemetry::Recorder, s50_board::ApSpeed, scene::grid_boxes::MagneticField};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -33,6 +33,60 @@ pub(crate) struct Options {
     pub record_slam: Option<(PathBuf, String)>,
     pub robot_map: MapRequest,
     pub telemetry: Option<Recorder>,
+    /// How the MCU runs when it runs alone.
+    pub bench: Option<Bench>,
+}
+
+/// What only the MCU alone takes. A session gives nothing of it.
+pub(crate) struct Bench {
+    pub ram_kib: u32,
+    /// Someone else is on the serial link.
+    pub external: bool,
+    pub trace: bool,
+    /// The image in memory; else the slot's file.
+    pub firmware: Option<Vec<u8>>,
+    /// Where the bench protocol's lines wait, if they drive the run.
+    pub desk: Option<Desk>,
+}
+
+impl Default for Bench {
+    fn default() -> Self {
+        Self { ram_kib: 64, external: false, trace: false, firmware: None, desk: None }
+    }
+}
+
+/// Where the reader of the lines leaves one for the robot, and the robot says
+/// that it cannot answer.
+#[derive(Clone, Default)]
+pub(crate) struct Desk(Arc<Mutex<Tray>>);
+
+#[derive(Default)]
+struct Tray {
+    line: Option<Command>,
+    failed: Option<String>,
+}
+
+impl Desk {
+    fn tray(&self) -> std::sync::MutexGuard<'_, Tray> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn leave(&self, line: Command) {
+        self.tray().line = Some(line);
+    }
+
+    pub(crate) fn take(&self) -> Option<Command> {
+        self.tray().line.take()
+    }
+
+    /// The first reason the lines cannot go on.
+    pub(crate) fn fail(&self, why: String) {
+        self.tray().failed.get_or_insert(why);
+    }
+
+    pub(crate) fn failed(&self) -> Option<String> {
+        self.tray().failed.clone()
+    }
 }
 
 /// What the apps' `robot-map` lines ask of a run while it goes: the robot's map

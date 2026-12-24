@@ -8,17 +8,13 @@ use crate::{
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 
 fn run(locked: bool, target: f32) {
+    let run_ticks = if locked { 910_000 * PER_MS } else { 24_000 * PER_MS };
     let opts = Options {
-        live: true,
         external: false,
-        imu: true,
         trace: false,
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
-        // Include the complete cumulative protection window for a
-        // physical jam. The disconnected control only needs the short window.
-        end: if locked { 910_000 * PER_MS } else { 24_000 * PER_MS },
     };
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(target, 0.);
@@ -35,7 +31,7 @@ fn run(locked: bool, target: f32) {
     let mut limited = false;
     let mut pulses_start = 0;
     let mut last_second = 0;
-    for ms in (0..opts.end / PER_MS).step_by(20) {
+    for ms in (0..run_ticks / PER_MS).step_by(20) {
         if ms == 5000 {
             initial = Some(counts);
             if locked {
@@ -143,15 +139,13 @@ fn real_mcu_disconnected_encoder() {
 #[test]
 #[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_no_translation_with_spinning_tyres() {
+    let run_ticks = 24_000 * PER_MS;
     let opts = Options {
-        live: true,
         external: false,
-        imu: true,
         trace: false,
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
-        end: 24_000 * PER_MS,
     };
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.20, 0.);
@@ -163,7 +157,7 @@ fn real_mcu_no_translation_with_spinning_tyres() {
     let mut counts = [0; 2];
     let mut reports = 0;
     let mut peak_ma = 0;
-    for ms in (0..opts.end / PER_MS).step_by(20) {
+    for ms in (0..run_ticks / PER_MS).step_by(20) {
         while b.ticks < (ms + 20) * PER_MS {
             b.advance_batch(&opts, (ms + 20) * PER_MS).unwrap();
         }

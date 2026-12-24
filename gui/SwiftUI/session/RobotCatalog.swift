@@ -85,7 +85,6 @@ enum RobotCatalog {
     /// Every set of processors a session may fill, by slot.
     let choices: [[String: Kind]]
     let librariesOnly: String?
-    let mcuBench: Bool
     /// The example libraries the robot is offered first, by slot.
     let offered: [String: String]
   }

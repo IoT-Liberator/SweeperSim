@@ -1,14 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the `sweepersim-bench` program calls: its bench probe and the other modes it
-//! dispatches to.
+//! What the `sweepersim-bench` program calls: the MCU alone behind the line
+//! protocol and the other modes it dispatches to.
 
-pub use crate::robot_classes::roborock_s50::mcu::Options;
 pub use crate::robot::{Robot, RULE as ROBOT_RULE};
-use crate::{bench::line_protocol, McuHalf};
+use crate::bench::line_protocol;
 use std::{
     ffi::{OsStr, OsString},
+    io::{self, BufRead},
+    path::PathBuf,
     sync::Arc,
 };
+
+/// How `--live` runs the chip.
+pub struct Live {
+    /// The raw flash image; `-` reads it from standard input, behind its length.
+    pub image: PathBuf,
+    pub ram_kib: u32,
+    /// The lines put the Linux processor's bytes on the link themselves.
+    pub external: bool,
+    pub trace: bool,
+}
 
 /// The robot `--robot` in `args` names, else `env` (`SWEEPERSIM_ROBOT`),
 /// else the first of the registry.
@@ -16,26 +27,18 @@ pub fn robot(args: &[OsString], env: Option<&OsStr>) -> Result<Arc<Robot>, Strin
     crate::robot::resolve(args, env).map(|selected| Arc::new(selected.robot))
 }
 
-/// The bench probe, or with `--live` the line protocol, on the calling thread.
-pub fn probe(opts: &Options, robot: Arc<Robot>) -> Result<(), String> {
-    if opts.live {
-        return line_protocol::serve(opts, robot).map_err(|e| e.to_string());
-    }
-    let mut bench = McuHalf::load(opts, robot)?;
-    if let Err(e) = bench.run(opts) {
-        if opts.trace {
-            eprintln!("registers={:x?}", bench.chip.mcu.rustcpu_regs());
-            for a in [
-                0xe000ed08, 0xe000ed20, 0xe000e014, 0x4000440c, 0x40004414, 0x40021000, 0x40021004,
-                0x40001000, 0x40001028, 0x4000102c, 0x4002006c, 0x40020070, 0x40020080, 0x40020084,
-                0x40010400, 0x40010408, 0x40010414,
-            ] {
-                eprintln!("{a:08x} {:08x}", bench.chip.mcu.periph_read(a, 4))
-            }
-        }
-        return Err(format!("t={} pc={:#010x}: {e}", bench.ticks, bench.chip.mcu.rustcpu_pc()));
-    }
-    Ok(())
+/// `sweepersim-bench --live`: lines from standard input, replies to standard
+/// output, until `quit` or the end of the input.
+pub fn live(how: &Live, robot: Arc<Robot>) -> Result<(), String> {
+    let chip = line_protocol::Chip {
+        image: line_protocol::Image::File(how.image.clone()),
+        ram_kib: how.ram_kib,
+        external: how.external,
+        trace: how.trace,
+    };
+    // The image may be read from standard input before the first line.
+    let lines = std::iter::once_with(|| io::stdin().lock().lines()).flatten();
+    line_protocol::run(chip, robot, lines, io::stdout())
 }
 
 /// `sweepersim-bench --allwinner-r16-native`.

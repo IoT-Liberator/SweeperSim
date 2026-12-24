@@ -261,10 +261,10 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
 #[test]
 #[ignore = "20 virtual minutes with a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn cleaning_at_a_close_wall_has_no_motor_errors() {
+    let run_ticks = 1_210_000 * PER_MS;
     let opts = crate::Options {
-        live: true, external: false, imu: true, trace: false, trace_duty: false,
+        external: false, trace: false, trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
-        end: 1_210_000 * PER_MS,
     };
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.0);
@@ -272,7 +272,7 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
     let (mut close, mut running) = (0, 0);
     let mut status = [0u8; 5];
     let mut reports = [0u32; 4];
-    for ms in (0..opts.end / PER_MS).step_by(20) {
+    for ms in (0..run_ticks / PER_MS).step_by(20) {
         // Inject a 12 mm return at the ray boundary. PD9/PD11 still select PA0.
         b.motion.as_mut().unwrap().wall.set(2759);
         if ms >= 4000 && ms % 500 == 0 {
@@ -412,14 +412,15 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     mcu.step_batch((56 * PER_MS) as u32);
     let first = Value::Numbers(vec![(6 * PER_MS) as f64]);
     bench.chip.set(bench.points.imu.unwrap().next_sample, first);
+    let run_ticks = 160 * physics::SPAN;
     let opts = crate::Options {
-        live: true, external: true, imu: true, trace: false, trace_duty: false,
-        image: Default::default(), ram_kib: 64, end: 160 * physics::SPAN,
+        external: true, trace: false, trace_duty: false,
+        image: Default::default(), ram_kib: 64, 
     };
     // Exercise the real latch and DRDY scheduler without running a CPU.
-    while bench.ticks < opts.end {
+    while bench.ticks < run_ticks {
         bench.inject(&opts).unwrap();
-        bench.ticks = bench.deadline(opts.end);
+        bench.ticks = bench.deadline(run_ticks);
         bench.chip.skip_to(bench.ticks);
     }
     bench.advance_motion(true);

@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::{McuHalf, Options, tick::PER_MS};
 
-fn options(ms: u64) -> Options {
+fn options() -> Options {
     Options {
-        live: true,
         external: false,
-        imu: true,
         trace: false,
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
-        end: ms * PER_MS,
     }
 }
 
@@ -19,7 +16,7 @@ fn options(ms: u64) -> Options {
 #[test]
 #[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_reseat_and_sectors() {
-    let opts = options(13_000);
+    let opts = options();
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     let mut wire = sweepersim_s50_serial_link::Decoder::default();
     let mut sources = vec![];
@@ -84,7 +81,8 @@ fn real_mcu_reseat_and_sectors() {
 #[test]
 #[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_drive_off_and_back() {
-    let opts = options(14_000);
+    let opts = options();
+    let run_ticks = 14_000 * PER_MS;
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.attach_scene(
         (60, 60, 0.05),
@@ -96,7 +94,7 @@ fn real_mcu_drive_off_and_back() {
     .unwrap();
     let mut wire = sweepersim_s50_serial_link::Decoder::default();
     let mut sources = Vec::new();
-    for ms in (0..opts.end / PER_MS).step_by(20) {
+    for ms in (0..run_ticks / PER_MS).step_by(20) {
         match ms {
             4000 => b.drive(-0.05, 0.),
             6500 => b.drive(0., 0.),
@@ -141,7 +139,8 @@ fn real_mcu_drive_off_and_back() {
 #[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_dock() {
     for (x, approach) in [(0.232, false), (0.60, false), (0.35, true)] {
-        let opts = options(if x == 0.232 { 180_000 } else { 10_000 });
+        let opts = options();
+        let run_ticks = PER_MS * if x == 0.232 { 180_000 } else { 10_000 };
         let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
         b.attach_scene(
             (60, 60, 0.05),
@@ -161,8 +160,8 @@ fn real_mcu_dock() {
         let mut faults = false;
         let mut ir = [0u8; 3];
         let mut bins = 0;
-        for ms in (0..opts.end / PER_MS).step_by(20) {
-            if ms == 59_000 || (ms + 1000) * PER_MS == opts.end {
+        for ms in (0..run_ticks / PER_MS).step_by(20) {
+            if ms == 59_000 || (ms + 1000) * PER_MS == run_ticks {
                 let msg = b.motion.as_mut().unwrap().message(0x82, &[]);
                 b.enqueue(b.ticks, msg);
             }

@@ -108,7 +108,7 @@ A value the engine does not report is shown as "no signal", "not modelled" or "â
 
 ### MCU bench
 
-The STM32 runs alone, without Linux. Step by one instruction up to 200 ms, run to the next reply or the next IMU read, read all registers, drive the robot with forward and turn setpoints, and set its starting pose. Without a window, the same bench is a command:
+The STM32 runs alone, without Linux. A stand-in on its serial link plays the Linux side: once the firmware has the link on, it asks for the version until answered and then drives. Step by one instruction up to 200 ms, run to the next reply or the next IMU read, read all registers, drive the robot with forward and turn setpoints, and set its starting pose. Without a window, `sweepersim run` with only the MCU's image (`--firmware` or `--custom-firmware`) runs it as a session, and the apps' line protocol is a command:
 
 ```sh
 cargo run --release -p sweepersim-engine --bin sweepersim-bench -- --help

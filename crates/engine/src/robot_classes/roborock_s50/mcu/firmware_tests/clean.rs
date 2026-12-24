@@ -10,15 +10,13 @@ fn flat_cleaning_for_thirty_minutes() {
     // Include startup and brush ramp before counting 30 minutes at work.
     const CHECKPOINT: u64 = 5 * 60_000;
     const CLEAN_REPORTS: u32 = 30 * 60_000 / 20;
+    let run_ticks = 1_810_000 * PER_MS;
     let opts = Options {
-        live: true,
         external: false,
-        imu: true,
         trace: false,
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
-        end: 1_810_000 * PER_MS,
     };
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.);
@@ -28,7 +26,7 @@ fn flat_cleaning_for_thirty_minutes() {
     let mut wheels = [0; 2];
     let mut previous = [0; 2];
     let mut pack = None;
-    for ms in (0..opts.end / PER_MS).step_by(20) {
+    for ms in (0..run_ticks / PER_MS).step_by(20) {
         // Same empty plane, 12 mm wall return and workload as the 1,210 s test.
         b.motion.as_mut().unwrap().wall.set(2759);
         if ms >= 4000 && ms % 500 == 0 {
@@ -83,7 +81,7 @@ fn flat_cleaning_for_thirty_minutes() {
                 }
             }
         }
-        if (ms + 20) % CHECKPOINT == 0 || end == opts.end {
+        if (ms + 20) % CHECKPOINT == 0 || end == run_ticks {
             eprintln!(
                 "flat {}s motion={} wheels={wheels:?} pack(mV,mA,SOC)={pack:?} pack_reports={} \
                  tlv20..25={:?} motors50..53={:?} close={close} driven={driven} resets={:?}",
@@ -98,7 +96,7 @@ fn flat_cleaning_for_thirty_minutes() {
             previous = wheels;
         }
     }
-    assert_eq!(b.ticks, opts.end);
+    assert_eq!(b.ticks, run_ticks);
     assert!(b.resets.is_empty());
     assert!(reports[0x20..=0x25].iter().all(|&n| n > 0));
     assert!(reports[0x50..=0x53].iter().all(|&n| n > 0));

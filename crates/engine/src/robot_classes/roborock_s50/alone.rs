@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The S50's MCU alone: the chip, the body and, where the Linux processor would
+//! be, a stand-in on the serial link. A session drives it by time. The lines of
+//! the bench protocol ([`crate::bench::line_protocol`]) drive it by ticks,
+//! change the scene and the switches as they go and read the chip back.
+
+use super::{
+    events::Reader,
+    mcu::{self, McuHalf},
+    options::{Bench, Desk},
+};
+use crate::{
+    bench::line_protocol::{self, Command},
+    processor::{Inspect, Inspected},
+    robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup},
+    s50_board::{Report, AP_CLOCK},
+    session::*,
+    tick,
+};
+use std::{collections::VecDeque, io::Write, num::NonZeroU64, sync::Arc};
+
+/// The robot's buttons, in the order of the panel keys they are.
+const BUTTONS: [&str; 3] = ["start", "dock", "spot"];
+
+pub(super) struct Alone {
+    half: McuHalf,
+    opts: mcu::Options,
+    lines: Option<Lines>,
+    /// The session's name of the slot the chip fills.
+    slot: String,
+    scene: Arc<SceneState>,
+    /// What a session hears of the run.
+    reader: Reader,
+    truth: GroundTruth,
+    led: Option<f64>,
+    tracing: bool,
+    sample_ticks: u64,
+    next_sample: u64,
+}
+
+/// What the lines ask and how they are answered.
+struct Lines {
+    desk: Desk,
+    out: Box<dyn Write + Send>,
+    /// The chip took its image.
+    loaded: bool,
+    /// The run stopped on this; the chip stays to be read.
+    halted: Option<String>,
+    /// Why the last line could not be done.
+    refused: Option<String>,
+    /// Bytes still to be put on the link, each group at its tick.
+    releases: VecDeque<(u64, Vec<u8>)>,
+    /// The line asked the chip to run.
+    running: bool,
+    /// The last line waits for its reply.
+    owed: bool,
+}
+
+impl Alone {
+    pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
+        let Processors::Images { robot, images, .. } = &setup.processors else {
+            return Err("this class runs its processors' images".into());
+        };
+        let robot = robot.clone();
+        let [_, slot] = crate::host::board_slots(&robot);
+        let image = match images.get(&slot).and_then(SlotImage::artifacts) {
+            Some(ImageArtifacts::Raw(path)) => path.clone(),
+            _ => return Err("the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet".into()),
+        };
+        let bench = match std::mem::take(&mut setup.options) {
+            ClassOptions::RoborockS50(options) => options.bench,
+            ClassOptions::None => None,
+        };
+        let (bench, out) = match bench {
+            Some(bench) => (bench, setup.observer.take()),
+            None => (Bench::default(), None),
+        };
+        let opts = mcu::Options {
+            external: bench.external,
+            image,
+            ram_kib: bench.ram_kib,
+            trace: bench.trace,
+            trace_duty: false,
+        };
+        let booted = match &bench.firmware {
+            Some(bytes) => McuHalf::boot(&opts, bytes, robot.clone()),
+            None => McuHalf::load(&opts, robot.clone()),
+        };
+        let (mut half, failed) = match booted {
+            Ok(half) => (half, None),
+            // Lines are still answered, each with the reason.
+            Err(error) if bench.desk.is_some() => (McuHalf::for_robot(robot)?, Some(error)),
+            Err(error) => return Err(error),
+        };
+        half.world.standalone = true;
+        let lines = bench.desk.zip(out).map(|(desk, out)| Lines {
+            desk,
+            out,
+            loaded: failed.is_none(),
+            halted: failed,
+            refused: None,
+            releases: VecDeque::new(),
+            running: false,
+            owed: false,
+        });
+        let scene = &setup.scene;
+        match &lines {
+            // The lines bring the scene and say when the body moves.
+            Some(lines) => {
+                if opts.external && lines.loaded {
+                    half.drive(0.0, 0.0);
+                }
+            }
+            None => {
+                half.drive(0.0, 0.0);
+                half.attach_scene(
+                    (scene.width, scene.height, scene.cell),
+                    &scene.grid,
+                    scene.start,
+                    scene.edge,
+                    &scene.ground,
+                )?;
+                half.world.observe(half.ticks);
+                if let Some(soc) = setup.battery_soc {
+                    half.set_battery_soc(soc);
+                }
+            }
+        }
+        let [x, y, yaw] = scene.start;
+        let truth = GroundTruth {
+            at: VirtualTime(0),
+            pose: Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] },
+            linear_velocity_m_s: None,
+            angular_velocity_rad_s: None,
+            wheels: Vec::new(),
+            contacts: Vec::new(),
+        };
+        Ok(Self {
+            half,
+            opts,
+            lines,
+            reader: Reader::new(None, crate::host::board_slots(setup.robot()), None),
+            slot,
+            scene: setup.scene_state.clone(),
+            truth,
+            led: None,
+            tracing: setup.trace,
+            sample_ticks: setup.sample_ms.saturating_mul(tick::PER_MS),
+            next_sample: 0,
+        })
+    }
+
+    /// Take up the line that waits at the desk, if one does.
+    fn begin(&mut self) {
+        let Some(lines) = &mut self.lines else { return };
+        let Some(command) = lines.desk.take() else { return };
+        let half = &mut self.half;
+        // A reply tells what happened since its line.
+        half.events.clear();
+        half.resets.clear();
+        if half.world.has_room() {
+            half.world.clear_scan();
+        }
+        if let Some(m) = &mut half.motion {
+            m.reports.clear();
+            m.inputs.changes.clear();
+        }
+        (lines.refused, lines.running, lines.owed) = (None, false, true);
+        if lines.halted.is_some() {
+            return;
+        }
+        let external = self.opts.external;
+        match command {
+            Command::State => {}
+            Command::Drive(v, w) if !external => half.drive(v, w),
+            Command::Rx(bytes) if external => half.enqueue(half.ticks, bytes),
+            Command::ServiceRx(bytes) => {
+                let port = half.pinout.service_console;
+                lines.refused = half.service.enqueue(&half.chip, port, half.ticks, bytes).err();
+            }
+            // The scene's placement is where the chassis stands now, also when
+            // the user has already driven on the empty plane.
+            Command::Lidar(width, height, cell, at, grid, edge, ground) => {
+                lines.refused = half.attach_scene((width, height, cell), &grid, at, edge, &ground).err();
+            }
+            Command::Bin { removed } if half.robot.switches.is_some() => half.set_bin_removed(removed),
+            Command::Bin { .. } => lines.refused = Some("robot has no bin switch".into()),
+            Command::LdsBumper(ms) => half.press_cap(ms),
+            Command::Button(ms) => half.press_key(0, ms),
+            Command::Key(index, ms) => half.press_key(index, ms),
+            Command::Version if !external => half.queue_version(half.ticks),
+            Command::Step(_, None) => lines.running = true,
+            // The bytes and the run they begin are one reply.
+            Command::Step(_, Some(bytes)) if external => {
+                half.enqueue(half.ticks, bytes);
+                lines.running = true;
+            }
+            Command::TimedStep(step) if external => {
+                lines.releases = step.releases(half.ticks);
+                lines.running = true;
+            }
+            Command::Refused(why) => lines.refused = Some(why),
+            _ => lines.refused = Some(line_protocol::EXPECTED.into()),
+        }
+    }
+
+    /// Put the bytes that are due on the link.
+    fn release(&mut self) {
+        let Some(lines) = &mut self.lines else { return };
+        while lines.releases.front().is_some_and(|&(at, _)| at <= self.half.ticks) {
+            let (_, bytes) = lines.releases.pop_front().expect("one is due");
+            self.half.enqueue(self.half.ticks, bytes);
+        }
+    }
+
+    /// Reply to the line, at the chip's present tick.
+    fn reply(&mut self) {
+        let Some(lines) = self.lines.as_mut().filter(|lines| lines.owed) else { return };
+        (lines.owed, lines.running) = (false, false);
+        let half = &mut self.half;
+        // A sweep does not wait for the CPU. Flush through the deadline without
+        // MCU interrupts or extra steps: the robot is told as it is at this
+        // tick, inside the physics span that is under way.
+        let snapshot = half.world.is_moving().then(|| {
+            let snapshot = half.world.snapshot(half.ticks);
+            if let Some(m) = &mut half.motion {
+                m.inputs.set_compression(snapshot.compression);
+            }
+            snapshot
+        });
+        let mut text = String::new();
+        let error = lines.halted.as_deref().or(lines.refused.as_deref());
+        line_protocol::snapshot(half, lines.loaded, error, snapshot.as_ref(), &mut text);
+        if let Err(error) = lines.out.write_all(text.as_bytes()).and_then(|()| lines.out.flush()) {
+            lines.desk.fail(error.to_string());
+        }
+    }
+
+    /// Tell a session what the chip did since the last look.
+    fn report(&mut self, out: &mut Vec<Happening>) -> bool {
+        let half = &mut self.half;
+        let ap_ticks = AP_CLOCK.cycles(half.ticks);
+        let rows = std::mem::take(&mut half.events);
+        let resets = std::mem::take(&mut half.resets);
+        if let Some(m) = &mut half.motion {
+            m.reports.clear();
+            m.inputs.changes.clear();
+        }
+        if self.tracing && !rows.is_empty() {
+            // The chip's ticks are the session's.
+            let report = Report::McuEvents { rows, epochs: Some((0, 0)) };
+            out.extend(self.reader.read(ap_ticks, &report).events);
+        }
+        for (ticks, source) in resets {
+            let report = Report::McuReset { source, ticks, count: 0, at: Some(ticks) };
+            out.extend(self.reader.read(ap_ticks, &report).events);
+        }
+        if half.ticks < self.next_sample {
+            return false;
+        }
+        self.next_sample = half.ticks.saturating_add(self.sample_ticks);
+        let (pose, _, _) = half.world.observe(half.ticks);
+        if half.world.has_room() {
+            half.world.clear_scan();
+        }
+        let at = VirtualTime(tick::ns(half.ticks));
+        if let Some([x, y, yaw]) = pose {
+            self.truth.at = at;
+            self.truth.pose = Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] };
+            out.push(Happening::at(at, Event::Truth(self.truth.clone())));
+        }
+        let pct = crate::s50_wiring::lamps::first_compare_pct(&half.chip, &half.pinout);
+        if let Some(pct) = pct.filter(|_| pct != self.led) {
+            self.led = Some(pct);
+            let report = Report::Lamp { pct, mcu_ticks: half.ticks, at: Some(half.ticks) };
+            out.extend(self.reader.read(ap_ticks, &report).events);
+        }
+        true
+    }
+}
+
+impl Robot for Alone {
+    /// The lines count in ticks, a session in milliseconds.
+    fn step(&self) -> u64 {
+        match self.lines {
+            Some(_) => 1,
+            None => tick::PER_MS,
+        }
+    }
+
+    fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
+        if self.lines.is_some() {
+            self.begin();
+            self.release();
+            let lines = self.lines.as_mut().expect("lines");
+            let mut now = until;
+            if lines.running && lines.halted.is_none() {
+                let limit = lines.releases.front().map_or(until, |&(at, _)| until.min(at));
+                match self.half.advance_batch(&self.opts, limit) {
+                    Ok(()) => now = self.half.ticks,
+                    Err(error) => lines.halted = Some(error),
+                }
+            }
+            return Ok(Advanced { now, show: false, refused: None });
+        }
+        let end = until.min((self.half.ticks / tick::PER_MS + 1) * tick::PER_MS);
+        while self.half.ticks < end {
+            if let Err(error) = self.half.advance_batch(&self.opts, end) {
+                self.report(out);
+                return Err(error);
+            }
+        }
+        let show = self.report(out);
+        Ok(Advanced { now: self.half.ticks, show, refused: None })
+    }
+
+    fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
+        match input {
+            Input::Button { id, hold } if !ending => {
+                let key = BUTTONS.iter().position(|name| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
+                self.half.press_key(key, hold.0.div_ceil(1_000_000));
+                Ok(None)
+            }
+            _ => Err(InputError::refused("the MCU alone takes the panel's buttons only")),
+        }
+    }
+
+    fn settle(&mut self, _out: &mut Vec<Happening>) {
+        self.begin();
+        self.release();
+        self.reply();
+    }
+
+    fn trace(&mut self, on: bool) {
+        self.tracing = on;
+    }
+
+    fn observe(&self) -> Observed {
+        let at = VirtualTime(tick::ns(self.half.ticks));
+        let domain = |ticks, rate| DomainClock { at, ticks, ticks_per_second: NonZeroU64::new(rate).unwrap() };
+        Observed {
+            observation: Observation {
+                clock: Clock {
+                    committed: at,
+                    frontier: Frontier::Coherent,
+                    slots: [(SlotId(self.slot.clone()), domain(self.half.ticks, tick::PER_SECOND))].into(),
+                    physics: domain(at.0 / 2_500_000, 400),
+                },
+                scene: self.scene.clone(),
+                truth: self.truth.clone(),
+                sensors: Vec::new(),
+                actuators: self
+                    .led
+                    .map(|pct| ActuatorState {
+                        channel: ChannelId(format!("{}.tim2.ch3", self.slot)),
+                        duty: pct / 100.0,
+                    })
+                    .into_iter()
+                    .collect(),
+                estimate: EstimateState::Unavailable { detail: "nothing here estimates".into() },
+            },
+            signals: Vec::new(),
+            counters: Vec::new(),
+        }
+    }
+
+    fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
+        if slot.0 != self.slot {
+            return Err(format!("the processor in slot {} cannot be inspected", slot.0));
+        }
+        mcu::thread::inspect(&self.half.chip, what)
+    }
+
+    fn finish(&mut self, _out: &mut Vec<Happening>) -> Result<(), String> {
+        Ok(())
+    }
+}

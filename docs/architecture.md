@@ -27,7 +27,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 | --- | --- |
 | `abi/` | The C interface of the desktop apps: `native/` sessions, `view/` presentation state. |
 | `processor/` | Emulated chips behind one interface, `Processor`: time, named points, serial ports, registers and memory; `stm32f103/` is the S50's motor MCU, `allwinner_r16/` its Linux chip, emulated or stood in for by a firmware library; `rk3308/` the K10+'s, virtualised; `worker.rs` the client of a chip that runs in its own process. |
-| `bench/` | The emulated MCU bench and its run loop; `closed_loop/` couples it to the physics; the line protocol and UART terminal. |
+| `bench/` | The line protocol of the S50's MCU alone and what `sweepersim-bench` calls. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
 | `host/` | Sessions on the `session` contract, run on their own threads; `session_loop.rs` drives a robot class. |
 | `robot_classes/` | One class for each robot model, opened by the board its description names and driven through `Robot`. |
@@ -46,7 +46,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 
 Virtual time is the only clock. The world advances in the same way for every kind of processor:
 
-1. The processor side runs up to the next step boundary: the emulated MCU (`bench`, clocked by `cortexsim-core`), the two boards (`s50_board` and `sweepersim-unicorn-worker`, which drive the MCU bench), or one 1 ms call into each firmware library (`library_runner`).
+1. The processor side runs up to the next step boundary: the emulated MCU (`robot_classes/roborock_s50/mcu/`, clocked by `cortexsim-core`), the two boards (`s50_board` and `sweepersim-unicorn-worker`, which drive the MCU bench), or one 1 ms call into each firmware library (`library_runner`).
 2. The world is asked to run to that moment (`world::World`, which reads what the electronics drive) and sends the physics thread the time and the wheel duties (`physics::PhysicsHandle`).
 3. The physics thread applies the drive motors, steps the rigid and soft bodies against the `scene` and the `dock`, and samples the scanner and IMU (`physics`, `sensors`).
 4. The reply carries plain data: encoder edges, scanner returns, IMU samples, bumper, cliff and dock state.

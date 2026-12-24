@@ -4,9 +4,8 @@ use super::*;
 #[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn off_dock_source_and_pack_first_minute() {
     let opts = crate::Options {
-        live: true, external: false, imu: true, trace: false, trace_duty: false,
+        external: false, trace: false, trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
-        end: 60_000 * PER_MS,
     };
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0., 0.);

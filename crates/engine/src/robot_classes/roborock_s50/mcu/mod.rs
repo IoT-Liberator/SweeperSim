@@ -30,22 +30,26 @@ use crate::processor::stm32f103::FLASH_SIZE;
 use crate::processor::stm32f103::FLASH;
 #[cfg(test)]
 pub(crate) const USART2: u32 = 0x4000_4400;
-pub(crate) const READY: &[u8] = b"Rockrobo board initialization has finished";
-pub(crate) const RAM_FAILURE: &[u8] = b"RAM Test Failure";
 // CPU accounting is approximate.
 pub(crate) const CHAR_TICKS: u64 = 10 * tick::PER_SECOND / 1_152_000;
 pub(crate) const VERSION_BURST: usize = 4 * VERSION_REQUEST.len();
+/// The stand-in for the Linux processor asks for the version again after this
+/// long without an answer, and this often at most: firmware that has its link on
+/// may not be listening yet.
+const ASK_AGAIN: u64 = 100 * tick::PER_MS;
+const ASKS: u32 = 50;
 
+/// How the MCU half is run.
 pub struct Options {
+    /// Someone else is at the far end of the serial link to the Linux
+    /// processor; without, a stand-in here is.
     pub external: bool,
+    /// The raw flash image; `-` reads it from standard input, behind its length.
     pub image: PathBuf,
     pub ram_kib: u32,
-    pub end: u64,
-    pub imu: bool,
     pub trace: bool,
     /// Trace the duty applied to each physics span (`--trace-duty`).
     pub trace_duty: bool,
-    pub live: bool,
 }
 
 pub(crate) struct McuHalf {
@@ -54,17 +58,18 @@ pub(crate) struct McuHalf {
     pub(crate) pinout: Arc<s50_wiring::pinout::Pinout>,
     /// What the circuits beside the chip publish.
     pub(crate) points: s50_wiring::circuits::Points,
-    pub(crate) custom_serial: bool,
     pub(crate) recording: Option<telemetry::Recorder>,
     pub(crate) ticks: u64,
-    pub(crate) console: Vec<u8>,
     pub(crate) wire: Decoder,
     pub(crate) tx_count: usize,
     pub(crate) rx_count: usize,
     pub(crate) version: bool,
     pub(crate) replies: u64,
-    pub(crate) ram_failure: bool,
+    /// When the chip had its link to the Linux processor on for the first time
+    /// since its last reset.
     pub(crate) ready: Option<u64>,
+    /// The stand-in's next question for the version and how many it has left.
+    asking: Option<(u64, u32)>,
     pub(crate) next_rx: Option<u64>,
     pub(crate) service: service_console::Terminal,
     pub(crate) next_panel: u64,
@@ -75,7 +80,6 @@ pub(crate) struct McuHalf {
     pub(crate) power: Option<s50_wiring::power::PowerSection>,
     /// The IMU's interrupt line at the last look.
     pub(crate) imu_level: bool,
-    pub(crate) sample_counts: Vec<u64>,
     pub(crate) events: Vec<[u64; 4]>,
     /// Panel keys and bumper switches as the MCU's pins showed them at the
     /// last look, one bit per key or switch, set while pressed. Read only to
@@ -103,7 +107,7 @@ impl McuHalf {
         if opts.image.as_os_str().is_empty() {
             return Err("Set SWEEPERSIM_FIRMWARE or pass --firmware FILE".into());
         }
-        let bytes = if opts.live && opts.image.as_os_str() == "-" {
+        let bytes = if opts.image.as_os_str() == "-" {
             // The desktop app owns access to its selected file. Read exactly
             // this frame, then hand the same stdin back to the line protocol.
             use std::io::Read;
@@ -138,17 +142,15 @@ impl McuHalf {
         Ok(Self {
             points: Default::default(),
             pinout: Arc::new(s50_wiring::pinout::Pinout::resolve(&robot)?),
-            custom_serial: Default::default(),
             recording: Default::default(),
             ticks: Default::default(),
-            console: Default::default(),
             wire: Default::default(),
             tx_count: Default::default(),
             rx_count: Default::default(),
             version: Default::default(),
             replies: Default::default(),
-            ram_failure: Default::default(),
             ready: Default::default(),
+            asking: Default::default(),
             next_rx: Default::default(),
             service: Default::default(),
             next_panel: Default::default(),
@@ -157,7 +159,6 @@ impl McuHalf {
             power: Default::default(),
             world: World::new(robot.clone()),
             imu_level: Default::default(),
-            sample_counts: Default::default(),
             events: Default::default(),
             pins: Default::default(),
             ap_idle: Default::default(),
@@ -182,26 +183,13 @@ impl McuHalf {
     /// Power the chip with an image, empty for library firmware, and put the
     /// board's inputs around it.
     pub(crate) fn start_mcu(&mut self, opts: &Options, flash: &[u8]) -> Result<(), String> {
-        if opts.imu {
-            for circuit in self.pinout.circuits.iter().filter(|c| c.part == "bmi160") {
-                self.chip.attach(circuit)?;
-            }
-            self.points = s50_wiring::circuits::Points::of(&self.chip, &self.pinout.circuits);
+        for circuit in self.pinout.circuits.iter().filter(|c| c.part == "bmi160") {
+            self.chip.attach(circuit)?;
         }
+        self.points = s50_wiring::circuits::Points::of(&self.chip, &self.pinout.circuits);
         self.chip.boot(flash, opts.ram_kib);
-        self.announce_image(opts);
         self.drive_board();
         Ok(())
-    }
-
-    fn announce_image(&self, opts: &Options) {
-        if !opts.live && self.chip.runs_image() {
-            let (sp, pc) = self.chip.vectors();
-            println!(
-                "S50 Cortex-M3 | flash=256 KiB SRAM={} KiB | SP={sp:#010x} reset={pc:#010x}",
-                opts.ram_kib
-            );
-        }
     }
 
     /// What the board holds its chip's pins at after power-up or a reset.
@@ -215,18 +203,17 @@ impl McuHalf {
 
     // On the AP link the guest MCU owns its reset pin. Keep virtual time,
     // physical pose, bytes already on the wire and observer counters intact.
-    pub(crate) fn system_reset(&mut self, opts: &Options, cause: ResetCause) -> Result<(), String> {
+    pub(crate) fn system_reset(&mut self, cause: ResetCause) -> Result<(), String> {
         if let Some(board) = &mut self.power {
             board.retain(&self.chip.mcu);
         }
         self.chip.reset(cause)?;
-        self.announce_image(opts);
         self.drive_board();
         if let Some(r) = &mut self.recording { r.reset(self.ticks); }
         self.resets.push((self.ticks, reset_name(cause)));
         self.ready = None;
+        self.asking = None;
         self.imu_level = false;
-        self.console.clear();
         self.wire = Decoder::default();
         self.version = false;
         self.restart_motion();
@@ -243,6 +230,7 @@ impl McuHalf {
 
     pub(crate) fn inject(&mut self, opts: &Options) -> Result<(), String> {
         self.advance_motion(opts.external);
+        self.ask_version();
         self.service.inject(&mut self.chip, self.pinout.service_console, self.ticks)?;
         if self.next_rx.is_some_and(|at| self.ticks >= at) {
             let b = self.rx.pop_front().unwrap();
@@ -253,9 +241,7 @@ impl McuHalf {
             }
             self.rx_count += 1;
             self.next_rx = (!self.rx.is_empty()).then_some(self.ticks + CHAR_TICKS);
-            if opts.live {
-                self.events.push([self.ticks, 3, b.into(), 0]);
-            }
+            self.events.push([self.ticks, 3, b.into(), 0]);
         }
         if self.imu_due().is_some_and(|at| self.ticks >= at) {
             self.feed_imu(opts);
@@ -265,9 +251,16 @@ impl McuHalf {
         Ok(())
     }
 
+    fn ask_version(&mut self) {
+        let Some((due, left)) = self.asking.filter(|&(due, _)| self.ticks >= due) else { return };
+        self.queue_version(self.ticks);
+        self.asking = (left > 1).then_some((due + ASK_AGAIN, left - 1));
+    }
+
     /// Notes a change of the pressed keys (trace channel 8) or bumper
     /// switches (channel 9) at the current tick. It only reads the pins. Key
-    /// pins are active-low and nothing drives them before READY (`idle_keys`),
+    /// pins are active-low and nothing drives them before the chip is ready
+    /// (`idle_keys`),
     /// so until then they count as released; a bumper switch is closed when
     /// the bench drives its pin high.
     pub(crate) fn watch_pins(&mut self) {
@@ -298,52 +291,12 @@ impl McuHalf {
         }
     }
 
-    pub(crate) fn on_uart(&mut self, port: Point, byte: u8, opts: &Options) -> Result<(), String> {
+    pub(crate) fn on_uart(&mut self, port: Point, byte: u8, opts: &Options) {
         let (console, link) = (self.pinout.service_console, self.pinout.application_link);
-        if opts.live {
-            if let Some(wired) = [console, link].into_iter().find(|wired| wired.point == port) {
-                self.events.push([self.ticks, wired.number.into(), byte.into(), 0]);
-            }
+        if let Some(wired) = [console, link].into_iter().find(|wired| wired.point == port) {
+            self.events.push([self.ticks, wired.number.into(), byte.into(), 0]);
         }
-        if port == console.point {
-            if self.custom_serial || !self.chip.runs_image() { return Ok(()); }
-            // Live console bytes belong to the current reply only. After READY
-            // there is no further boot banner to detect.
-            if opts.live && self.ready.is_some() {
-                return Ok(());
-            }
-            self.console.push(byte);
-            self.ram_failure |= self.console.ends_with(RAM_FAILURE);
-            for msg in [
-                b"Start-up CPU Test OK".as_slice(),
-                b"Start-up FLASH 32-bit CRC OK",
-                b"Full RAM Test OK",
-                b"Control Flow Checkpoint 2 OK",
-                RAM_FAILURE,
-                READY,
-            ] {
-                if !opts.live && self.console.ends_with(msg) {
-                    println!("UART1  {}", String::from_utf8_lossy(msg));
-                }
-            }
-            if self.console.ends_with(READY) && self.ready.is_none() {
-                self.ready = Some(self.ticks);
-                s50_wiring::switches::idle_keys(&mut self.chip, &self.pinout);
-                if !opts.live {
-                    println!(
-                        "VTOR={:#010x} HCLK={} Hz",
-                        self.chip.mcu.periph_read(0xe000ed08, 4),
-                        self.chip.mcu.rcc_clocks_hz()[1]
-                    );
-                }
-                if !opts.external {
-                    self.queue_version(self.ticks + tick::PER_MS);
-                }
-                if opts.imu {
-                    self.start_imu(opts, self.ticks);
-                }
-            }
-        } else if port == link.point {
+        if port == link.point {
             self.tx_count += 1;
             if let Some(frame) = self.wire.push(byte) {
                 if let Some(m) = &mut self.motion {
@@ -381,17 +334,11 @@ impl McuHalf {
                             continue;
                         }
                         self.version = true;
-                        if !opts.live {
-                            println!(
-                                "MCU_VERSION_OK type=1 size=64 CRC_OK t={} rx={} tx={}",
-                                self.ticks, self.rx_count, self.tx_count
-                            );
-                        }
+                        self.asking = None;
                     }
                 }
             }
         }
-        Ok(())
     }
 
     /// The next tick at which the bench must act, at most `end`. Physics
@@ -405,15 +352,19 @@ impl McuHalf {
         let due = self.world.due();
         self.imu_due()
             .into_iter()
+            .chain(self.asking.map(|(due, _)| due))
             .chain(self.next_rx)
             .chain(self.service.deadline())
             .fold(end.min(due.body).min(due.cap), u64::min)
     }
 
-    pub(crate) fn processor_ready(&mut self, opts: &Options, at: u64) {
+    fn processor_ready(&mut self, opts: &Options, at: u64) {
         self.ready = Some(at);
         s50_wiring::switches::idle_keys(&mut self.chip, &self.pinout);
-        if opts.imu { self.start_imu(opts, at); }
+        if !opts.external {
+            self.asking = Some((at + tick::PER_MS, ASKS));
+        }
+        self.start_imu(at);
     }
 
     pub(crate) fn serial_enabled(&self) -> bool {
@@ -429,7 +380,8 @@ impl McuHalf {
         let stopped = self.chip.finish(&mut happened);
         let before = self.ticks;
         self.ticks = self.chip.now();
-        if self.custom_serial && self.ready.is_none() && self.serial_enabled() {
+        // An image is up once it has turned its link on; a library says so.
+        if self.chip.runs_image() && self.ready.is_none() && self.serial_enabled() {
             self.processor_ready(opts, self.ticks);
         }
         let mut reset = None;
@@ -446,10 +398,9 @@ impl McuHalf {
                 }
                 Happened::Ready => {}
                 Happened::Reset { cause } => reset = Some(cause),
-                Happened::Byte { port, byte, .. } => self.on_uart(port, byte, opts)?,
+                Happened::Byte { port, byte, .. } => self.on_uart(port, byte, opts),
                 Happened::Transfer { since_reset, bus: 2, sent, received } => {
                     spi2 = true;
-                    if !opts.live { continue; }
                     for (mosi, miso) in sent.into_iter().zip(received) {
                         self.events.push([since_reset, 4, mosi.into(), miso.into()]);
                     }
@@ -462,19 +413,16 @@ impl McuHalf {
         }
         self.happened = happened;
         // The firmware's talk with the IMU can move its interrupt line.
-        if spi2 { self.watch_imu_line(opts.live); }
+        if spi2 { self.watch_imu_line(); }
         if reset == Some(ResetCause::Watchdog) && self.chip.runs_image() {
             self.report_watchdog();
         }
         stopped?;
         if let Some(cause) = reset {
             if opts.external {
-                return self.system_reset(opts, cause);
+                return self.system_reset(cause);
             }
             return Err(format!("MCU reset {}", reset_name(cause)));
-        }
-        if opts.live && self.ram_failure {
-            return Err("RAM Test Failure".into());
         }
         Ok(())
     }
@@ -510,53 +458,6 @@ impl McuHalf {
         );
     }
 
-    pub(crate) fn run(&mut self, opts: &Options) -> Result<(), String> {
-        let mut progress = 0;
-        loop {
-            if opts.trace && self.ticks >= progress {
-                eprintln!(
-                    "t={} pc={:08x} uart1={} uart2={}",
-                    self.ticks,
-                    self.chip.mcu.rustcpu_pc(),
-                    self.console.len(),
-                    self.tx_count
-                );
-                progress += 10_000_000;
-            }
-            if self.ticks >= opts.end {
-                return Err("probe ended before expected response".into());
-            }
-            self.advance_batch(opts, opts.end)?;
-            if self.ram_failure {
-                if opts.ram_kib == 48 {
-                    println!("NEGATIVE_CONTROL_OK");
-                    return Ok(());
-                }
-                return Err("unexpected RAM test failure".into());
-            }
-            if self.version && (!opts.imu || self.imu_samples() == 4) {
-                if opts.ram_kib == 48 {
-                    return Err("expected 48 KiB RAM failure was absent".into());
-                }
-                if opts.imu {
-                    let edges = self.imu_edges();
-                    let count = |point: fn(s50_wiring::circuits::ImuPoints) -> Point| {
-                        self.points.imu.and_then(|imu| self.chip.get(point(imu)).number()).unwrap_or(0.)
-                    };
-                    let (id_reads, status_reads) = (count(|imu| imu.identity_reads), count(|imu| imu.status_reads));
-                    println!(
-                        "SPI2 id_reads={} status_reads={} EXTI15={} data_bytes={:?}",
-                        id_reads, status_reads, edges, self.sample_counts
-                    );
-                    if id_reads == 0. || edges != 2 || self.sample_counts != [0, 12, 24] {
-                        return Err("unexpected DRDY or SPI2 transfer sequence".into());
-                    }
-                    println!("IMU_TRANSFER_OK");
-                }
-                return Ok(());
-            }
-        }
-    }
 }
 
 /// The names the S50's recordings give its MCU's resets.

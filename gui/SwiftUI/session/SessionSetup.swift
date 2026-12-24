@@ -67,17 +67,18 @@ struct RobotChoice: Hashable {
   var linux: RobotCatalog.Processor? { engine?.processors.first { $0.role != .motion } }
   var motion: RobotCatalog.Processor? { engine?.processors.first { $0.role == .motion } }
 
-  /// The engine's sets as the screen's two pickers show them, and the bench.
+  /// The engine's sets as the screen's two pickers show them. One that leaves the
+  /// Linux processor out runs the MCU alone, on the bench.
   var offered: [Processors] {
     guard let engine else { return [] }
     var sets = [Processors]()
     for choice in engine.choices {
+      let alone = choice["all"] == nil && linux.map { choice[$0.slot] == nil } == true
       let set = Processors(
         mcu: motion.flatMap { choice[$0.slot] } == .image ? .emulated : .library,
-        ap: linux.flatMap { choice[$0.slot] } == .image ? .emulated : .library)
+        ap: alone ? .none : linux.flatMap { choice[$0.slot] } == .image ? .emulated : .library)
       if !sets.contains(set) { sets.append(set) }
     }
-    if engine.mcuBench { sets.append(Processors(mcu: .emulated, ap: .none)) }
     return sets
   }
 

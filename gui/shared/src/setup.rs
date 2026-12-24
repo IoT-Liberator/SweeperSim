@@ -259,21 +259,19 @@ impl Setup {
             .map_or(Fill::Library, Fill::Image)
     }
 
-    /// The engine's sets as the two rows show them, and the bench.
+    /// The engine's sets as the two rows show them. One that leaves the Linux
+    /// processor out runs the MCU alone, on the bench.
     fn offered(&self) -> Vec<[Fill; 2]> {
         let sets = self.robot.choices.iter().map(|choice| {
-            [MOTION, LINUX].map(|slot| {
-                match self.processor(slot).and_then(|p| choice.get(&p.slot)) {
-                    Some(Kind::Image) => Fill::Image(0),
+            [MOTION, LINUX].map(
+                |slot| match self.processor(slot).map(|p| choice.get(&p.slot)) {
+                    Some(Some(Kind::Image)) => Fill::Image(0),
+                    Some(None) if slot == LINUX && !choice.contains_key("all") => Fill::Bench,
                     _ => Fill::Library,
-                }
-            })
+                },
+            )
         });
-        let bench = self
-            .robot
-            .mcu_bench
-            .then_some([Fill::Image(0), Fill::Bench]);
-        sets.chain(bench).collect()
+        sets.collect()
     }
 
     /// The choices, or two libraries where the robot does not offer them.

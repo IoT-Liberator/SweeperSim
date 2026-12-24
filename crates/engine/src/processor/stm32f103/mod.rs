@@ -82,12 +82,6 @@ impl F103 {
     pub(crate) fn runs_image(&self) -> bool {
         self.library.is_none()
     }
-
-    /// Where and how the flash image starts.
-    pub(crate) fn vectors(&self) -> (u32, u32) {
-        let word = |at| u32::from_le_bytes(self.mcu.rustcpu_mem_read(at, 4).try_into().unwrap());
-        (word(FLASH), word(FLASH + 4))
-    }
 }
 
 impl Processor for F103 {

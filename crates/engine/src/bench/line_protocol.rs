@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Line protocol for the SwiftUI child process. The caller owns the clock.
+//! The line protocol of the MCU alone: the apps' C function and `sweepersim-bench --live`
+//! drive its session with it. The caller owns the clock.
 //! Input: state | step N | drive MPS RAD_S | lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH] [surface=PATH] | lds-bumper PER_MS | bin in|out | button PER_MS | key A|B|C PER_MS | version | quit.
 //! External mode: rx HEX | step-rx TICKS HEX (enqueue at the current tick, then step).
 //! Optional USART1 bench terminal in either mode: service-rx HEX.
@@ -10,12 +11,28 @@
 //! "button PER_MS" presses KeyA (Start/Clean) for PER_MS virtual milliseconds.
 //! "key A|B|C PER_MS" presses the named panel key for PER_MS virtual milliseconds.
 //! Once stopped the board remains inspectable until EOF or quit.
-use crate::robot::Robot;
-use std::sync::Arc;
-use crate::{McuHalf, Options};
-use crate::processor::stm32f103::serial_base;
-use std::fmt::Write as _;
-use std::io::{self, BufRead, Write};
+use crate::{
+    host::{drive, Command as Loop, Commands, Manner},
+    library_runner::engine::SceneSpec,
+    processor::stm32f103::serial_base,
+    robot::Robot,
+    robot_classes::{
+        roborock_s50::{Bench, Desk, Options, CLASS},
+        ClassOptions, Processors, Setup,
+    },
+    session::{ImageArtifacts, Pace, SceneConfig, SceneState, SlotImage, StartPose, VirtualTime},
+    tick, McuHalf,
+};
+use std::{
+    collections::VecDeque,
+    fmt::Write as _,
+    io::{self, Write},
+    path::PathBuf,
+    sync::{mpsc::TryRecvError, Arc},
+};
+
+/// The reply to a line that means nothing here.
+pub(crate) const EXPECTED: &str = "expected state, step N, drive MPS RAD_S, lidar W H CELL X Y YAW GRID, lds-bumper PER_MS, bin in|out, button PER_MS, key A|B|C PER_MS, service-rx HEX, version or quit";
 
 pub(crate) fn quoted(value: &str, out: &mut String) {
     out.push('"');
@@ -32,7 +49,7 @@ pub(crate) fn quoted(value: &str, out: &mut String) {
     out.push('"');
 }
 
-fn snapshot(
+pub(crate) fn snapshot(
     bench: &McuHalf,
     loaded: bool,
     error: Option<&str>,
@@ -150,7 +167,7 @@ fn snapshot(
     out.push_str("}\n");
 }
 
-enum Command {
+pub(crate) enum Command {
     State,
     Version,
     Rx(Vec<u8>),
@@ -160,7 +177,7 @@ enum Command {
     Drive(f32, f32),
     Lidar(usize, usize, f64, [f64; 3], String, Option<[f64; 4]>, crate::scene::geometry_files::GroundSpec),
     /// A command refused with its own reason.
-    Bad(String),
+    Refused(String),
     /// lds-bumper PER_MS — close the LDS bumper contact for PER_MS virtual milliseconds.
     LdsBumper(u64),
     Bin { removed: bool },
@@ -181,7 +198,7 @@ fn parse_hex(data: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-struct TimedStep {
+pub(crate) struct TimedStep {
     ticks: u64,
     groups: Vec<(u64, Vec<u8>)>,
 }
@@ -213,27 +230,9 @@ impl TimedStep {
         (!groups.is_empty()).then_some(Self { ticks, groups })
     }
 
-    fn run(
-        self,
-        bench: &mut McuHalf,
-        end: u64,
-        mut advance: impl FnMut(&mut McuHalf, u64) -> Result<(), String>,
-    ) -> Result<(), String> {
-        let start = bench.ticks;
-        for (offset, bytes) in self.groups {
-            // The checked step end bounds every offset. Only release bytes
-            // once the MCU has reached their source slice. McuHalf owns serial
-            // spacing and any outstanding RX deadline from earlier input.
-            let at = start + offset;
-            while bench.ticks < at {
-                advance(bench, at)?;
-            }
-            bench.enqueue(bench.ticks, bytes);
-        }
-        while bench.ticks < end {
-            advance(bench, end)?;
-        }
-        Ok(())
+    /// Each group of bytes with its tick, for a run that starts at `start`.
+    pub(crate) fn releases(self, start: u64) -> VecDeque<(u64, Vec<u8>)> {
+        self.groups.into_iter().map(|(offset, bytes)| (start + offset, bytes)).collect()
     }
 }
 
@@ -242,7 +241,7 @@ fn parse(line: &str) -> Option<Command> {
     let (line, ground) = match line.split_ascii_whitespace().next() {
         Some("lidar") => match crate::scene::geometry_files::GroundSpec::split(line) {
             Ok(split) => split,
-            Err(e) => return Some(Command::Bad(e)),
+            Err(e) => return Some(Command::Refused(e)),
         },
         _ => (line, Default::default()),
     };
@@ -312,130 +311,105 @@ fn parse(line: &str) -> Option<Command> {
     args.next().is_none().then_some(command)
 }
 
-pub(crate) fn serve(opts: &Options, robot: Arc<Robot>) -> io::Result<()> {
-    // McuHalf::load may read a firmware frame from stdin before the first command.
-    let commands = std::iter::once_with(|| io::stdin().lock().lines()).flatten();
-    serve_stream(opts, robot, None, commands, &mut io::stdout().lock())
+/// The image the lines' chip runs.
+pub(crate) enum Image {
+    /// A raw flash image; `-` reads it from standard input, behind its length.
+    File(PathBuf),
+    Bytes(Vec<u8>),
 }
 
-pub(crate) fn serve_stream(
-    opts: &Options,
+/// How the lines' chip is run.
+pub(crate) struct Chip {
+    pub image: Image,
+    pub ram_kib: u32,
+    pub external: bool,
+    pub trace: bool,
+}
+
+/// Lines as the commands of a session's loop. A line runs the chip for as long
+/// as it says, none for a line that only asks or changes something.
+struct Reader<I> {
+    lines: I,
+    desk: Desk,
+}
+
+impl<I: Iterator<Item = io::Result<String>>> Commands for Reader<I> {
+    /// A line is read when the run stands still.
+    fn try_next(&mut self, _now: VirtualTime) -> Result<Loop, TryRecvError> {
+        Err(TryRecvError::Empty)
+    }
+
+    fn wait(&mut self, now: VirtualTime) -> Option<Loop> {
+        if self.desk.failed().is_some() {
+            return Some(Loop::Stop);
+        }
+        let line = match self.lines.next()? {
+            Ok(line) => line,
+            Err(error) => {
+                self.desk.fail(error.to_string());
+                return None;
+            }
+        };
+        let mut command = parse(&line).unwrap_or_else(|| Command::Refused(EXPECTED.into()));
+        let ticks = match &command {
+            Command::Quit => return Some(Loop::Stop),
+            Command::Step(ticks, _) => *ticks,
+            Command::TimedStep(step) => step.ticks,
+            _ => 0,
+        };
+        let now = tick::from_ns(now.0);
+        // Past this, the session's nanoseconds no longer name the tick.
+        let end = match now.checked_add(ticks).filter(|&end| end <= tick::from_ns(u64::MAX / 2)) {
+            Some(end) => end,
+            None => {
+                command = Command::Refused("tick count overflow".into());
+                now
+            }
+        };
+        self.desk.leave(command);
+        Some(Loop::Run { deadline: Some(VirtualTime(tick::ns(end))) })
+    }
+}
+
+/// Run the MCU of `robot` alone as `lines` say, replying to `out`, until `quit`.
+pub(crate) fn run(
+    chip: Chip,
     robot: Arc<Robot>,
-    firmware: Option<&[u8]>,
-    commands: impl Iterator<Item = io::Result<String>>,
-    out: &mut dyn Write,
-) -> io::Result<()> {
-    let boot = match firmware {
-        Some(data) => McuHalf::boot(opts, data, robot.clone()),
-        None => McuHalf::load(opts, robot.clone()),
+    lines: impl Iterator<Item = io::Result<String>>,
+    out: impl Write + Send + 'static,
+) -> Result<(), String> {
+    let desk = Desk::default();
+    let (path, firmware) = match chip.image {
+        Image::File(path) => (path, None),
+        Image::Bytes(bytes) => (PathBuf::new(), Some(bytes)),
     };
-    let (mut bench, mut halted) = match boot {
-        Ok(bench) => (bench, None),
-        Err(e) => (McuHalf::for_robot(robot).map_err(io::Error::other)?, Some(e)),
+    let [_, slot] = crate::host::board_slots(&robot);
+    let images = [(slot, SlotImage::Custom { artifacts: ImageArtifacts::Raw(path) })].into();
+    let config = SceneConfig { asset: Default::default(), start: StartPose::Dock };
+    let bench = Bench {
+        ram_kib: chip.ram_kib,
+        external: chip.external,
+        trace: chip.trace,
+        firmware,
+        desk: Some(desk.clone()),
     };
-    bench.world.standalone = true;
-    let loaded = halted.is_none();
-    if opts.external && loaded {
-        bench.drive(0.0, 0.0);
-    }
-    let mut response = String::new();
-    for line in commands {
-        let cmd = parse(&line?);
-        if matches!(cmd, Some(Command::Quit)) {
-            break;
-        }
-        bench.events.clear();
-        bench.resets.clear();
-        if bench.world.has_room() {
-            bench.world.clear_scan();
-        }
-        if let Some(m) = &mut bench.motion {
-            m.reports.clear();
-            m.inputs.changes.clear();
-        }
-        let mut command_error = None;
-        if halted.is_none() {
-            match cmd {
-                Some(Command::State) => {}
-                Some(Command::Drive(v, w)) if !opts.external => bench.drive(v, w),
-                Some(Command::Rx(bytes)) if opts.external => bench.enqueue(bench.ticks,bytes),
-                Some(Command::ServiceRx(bytes)) => {
-                    command_error = bench.service.enqueue(&bench.chip, bench.pinout.service_console, bench.ticks, bytes).err();
-                }
-                Some(Command::Lidar(w,h,cell,at,grid,edge,ground)) => {
-                    // The scene's placement is where the chassis stands now,
-                    // also when the user has already driven on the empty plane.
-                    if let Err(e) = bench.attach_scene((w, h, cell), &grid, at, edge, &ground) {
-                        command_error = Some(e);
-                    }
-                }
-                Some(Command::Bad(e)) => command_error = Some(e),
-                Some(Command::Bin { removed }) => {
-                    if bench.robot.switches.is_some() {
-                        bench.set_bin_removed(removed);
-                    } else {
-                        command_error = Some("robot has no bin switch".into());
-                    }
-                }
-                Some(Command::LdsBumper(ms)) => bench.press_cap(ms),
-                Some(Command::Button(ms)) => bench.press_key(0, ms),
-                Some(Command::Key(idx, ms)) => bench.press_key(idx, ms),
-                Some(Command::Version) if !opts.external => bench.queue_version(bench.ticks),
-                Some(Command::TimedStep(step)) if opts.external => {
-                    if let Some(end) = bench.ticks.checked_add(step.ticks) {
-                        // All releases share one event and lidar delta epoch.
-                        if let Err(e) = step.run(&mut bench, end, |bench, until| {
-                            bench.advance_batch(opts, until).map(|_| ())
-                        }) {
-                            halted = Some(e);
-                        }
-                    } else {
-                        command_error = Some("tick count overflow".into());
-                    }
-                }
-                Some(Command::Step(n, rx)) if rx.is_none() || opts.external => {
-                    if let Some(end) = bench.ticks.checked_add(n) {
-                        // Keep enqueue and advance in one event and lidar delta epoch.
-                        if let Some(bytes) = rx {
-                            bench.enqueue(bench.ticks, bytes);
-                        }
-                        while bench.ticks < end {
-                            if let Err(e) = bench.advance_batch(opts, end) {
-                                halted = Some(e);
-                                break;
-                            }
-                        }
-                    } else {
-                        command_error = Some("tick count overflow".into());
-                    }
-                }
-                _ => {
-                    command_error = Some("expected state, step N, drive MPS RAD_S, lidar W H CELL X Y YAW GRID, lds-bumper PER_MS, bin in|out, button PER_MS, key A|B|C PER_MS, service-rx HEX, version or quit".into())
-                }
-            }
-        }
-        // A sweep is independent of CPU initialization. Flush through the
-        // inclusive client deadline without introducing MCU IRQs or extra
-        // board-step boundaries. The robot is reported as it is at this
-        // tick, inside the physics span that is under way.
-        let worker_snapshot = bench.world.is_moving().then(|| {
-            let snap = bench.world.snapshot(bench.ticks);
-            if let Some(m) = &mut bench.motion {
-                m.inputs.set_compression(snap.compression);
-            }
-            snap
-        });
-        snapshot(
-            &bench,
-            loaded,
-            halted.as_deref().or(command_error.as_deref()),
-            worker_snapshot.as_ref(),
-            &mut response,
-        );
-        out.write_all(response.as_bytes())?;
-        out.flush()?;
-    }
-    Ok(())
+    let setup = Setup {
+        processors: Processors::Images { robot, images, seed: 0 },
+        // The lines bring their own.
+        scene: SceneSpec::parse("lidar 1 1 1 0 0 0 .")?,
+        end: None,
+        sample_ms: 200,
+        scene_state: Arc::new(SceneState { revision: 0, config, objects: Vec::new() }),
+        battery_soc: None,
+        trace: false,
+        observer: Some(Box::new(out)),
+        pace: Pace::Maximum,
+        scheduled: Vec::new(),
+        options: ClassOptions::RoborockS50(Options { bench: Some(bench), ..Default::default() }),
+    };
+    let manner = Manner { backend: "emulated", self_paced: false, live_inputs: false };
+    drive(setup, &CLASS, manner, Reader { lines, desk: desk.clone() })?;
+    desk.failed().map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

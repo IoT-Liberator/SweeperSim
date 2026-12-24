@@ -180,6 +180,4 @@ impl Drop for RegisterLibrary {
 pub(crate) struct Selection {
     pub ap: Option<PathBuf>,
     pub mcu: Option<PathBuf>,
-    /// A custom MCU image paired with a local AP signals UART readiness electrically.
-    pub custom_serial: bool,
 }

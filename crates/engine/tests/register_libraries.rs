@@ -352,6 +352,26 @@ fn a_bench_needs_a_chip_that_can_be_emulated() {
     assert!(text.contains("[chip_not_emulated]"), "{text}");
 }
 
+/// The free image says nothing about itself: that it has turned its serial link
+/// to the Linux processor on is what makes it ready.
+#[test]
+fn firmware_without_a_banner_runs() {
+    let image = echo();
+    let mut bytes = Vec::new();
+    unsafe {
+        let session = sweepersim_native_create_v1();
+        for command in ["step 720000", "quit"] {
+            assert_eq!(sweepersim_native_send_v1(session, command.as_ptr(), command.len()), 0);
+        }
+        let out = (&mut bytes as *mut Vec<u8>).cast();
+        let status = sweepersim_native_run_bench_v1(session, image.as_ptr(), image.len(), 64, collect, out);
+        sweepersim_native_free_v1(session);
+        assert_eq!(status, 0);
+    }
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains("\"ready\":true") && text.contains("\"error\":null"), "{text}");
+}
+
 #[test]
 fn a_bench_uses_the_robot_it_was_given() {
     let temp = Scratch::new();
