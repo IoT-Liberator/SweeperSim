@@ -325,9 +325,14 @@ fn images_for(config: &SessionConfig) -> Capabilities {
         replay: false,
         snapshots: BTreeSet::new(),
         pins_drivable: BTreeSet::new(),
-        buttons: ["start", "dock"].into_iter().map(String::from).collect(),
+        buttons: crate::robot_classes::IMAGE_BUTTONS.into_iter().map(String::from).collect(),
         world_edit: false,
-        fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
+        // One processor: no link, nothing to halt, and no switch under the
+        // scanner's cap.
+        fault_kinds: all_faults()
+            .into_iter()
+            .filter(|k| !k.starts_with("link_") && k != "processor_halt" && k != "cap_pressed")
+            .collect(),
         conditions: BTreeSet::new(),
         matchers: BTreeSet::new(),
     }

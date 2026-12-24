@@ -8,25 +8,35 @@ use crate::{
     physics::{disturbances::Disturbance, SPAN},
     processor::{rk3308, Inspect, Inspected},
     robot::Role,
-    robot_classes::{Advanced, Happening, InputError, Observed, Processors, Robot, Setup},
+    robot::Robot as Description,
+    robot_classes::{Advanced, Happening, InputError, Observed, Processors, Robot, Setup, IMAGE_BUTTONS},
     session::*,
     tick,
 };
 use std::{num::NonZeroU64, sync::Arc};
+use sweepersim_chip_rockchip_rk3308 as chip;
 
 /// The board's memory and processor cores.
 const RAM_BYTES: u64 = 256 << 20;
 const CPUS: u32 = 4;
-/// The kernel's messages on its debug port, which is the console the session
-/// shows.
-const BOOTARGS: &str = "earlycon=uart8250,mmio32,0xff0c0000";
 /// The counter of the RK3308, which its clock is told in.
 const COUNTER_HZ: u64 = 24_000_000;
 /// How often observers are due a look.
 const SHOW_STEP: u64 = 20 * tick::PER_MS;
-/// The session's buttons and the keys they are: Power starts a cleaning.
-const BUTTONS: [&str; 2] = ["start", "dock"];
 const CONSOLE: &str = "console";
+
+/// Added to the kernel's command line: its messages from the start on the port
+/// wired as the service console, which is the console the session shows.
+pub(super) fn bootargs(robot: &Description, slot: &str) -> Result<String, String> {
+    let port = robot
+        .wires
+        .get("service_console")
+        .and_then(|wire| wire.at.strip_prefix(slot)?.strip_prefix(':'))
+        .and_then(|place| chip::point(place)?.checked_sub(chip::SERIAL_POINTS))
+        .filter(|&port| port < chip::SERIAL_PORTS)
+        .ok_or("sim:wires: service_console: expected a serial port of the processor")?;
+    Ok(format!("earlycon=uart8250,mmio32,{:#x}", chip::uart_address(port)))
+}
 
 pub(super) struct Running {
     class: SwitchbotK10Plus,
@@ -56,7 +66,7 @@ impl Running {
             kernel,
             initrd,
             flash,
-            bootargs: BOOTARGS.into(),
+            bootargs: bootargs(robot, &slot)?,
             cpus: CPUS,
             circuits: robot.circuits.iter().filter(|(of, _)| *of == slot).map(|(_, c)| c.clone()).collect(),
             end: setup.end,
@@ -94,18 +104,18 @@ impl Running {
 
     /// Tell what the processor said; the first reason it gave to end the run.
     fn tell(&mut self, out: &mut Vec<Happening>) -> Option<String> {
-        let at = VirtualTime(tick::ns(self.class.now()));
+        let now = self.class.now();
         let channel = self.console();
         let mut ends = None;
         for told in self.told.drain(..) {
-            let event = match told {
-                Told::Console(line) => Event::ConsoleLine { channel: channel.clone(), bytes: line },
+            let (at, event) = match told {
+                Told::Console { at, line } => (at, Event::ConsoleLine { channel: channel.clone(), bytes: line }),
                 Told::Notice { line, ends: why } => {
                     ends = ends.or(why);
-                    Event::Log(line)
+                    (now, Event::Log(line))
                 }
             };
-            out.push(Happening::at(at, event));
+            out.push(Happening::at(VirtualTime(tick::ns(at)), event));
         }
         ends
     }
@@ -190,7 +200,7 @@ impl Robot for Running {
         let mut take = || -> Result<Option<u64>, String> {
             match input {
                 Input::Button { id, hold } if !ending => {
-                    let key = BUTTONS.iter().position(|b| b == id).ok_or("unknown button")?;
+                    let key = IMAGE_BUTTONS.iter().position(|b| b == id).ok_or("unknown button")?;
                     let ms = tick::from_ns(hold.0).div_ceil(tick::PER_MS).max(1);
                     self.class.press(key, ms);
                     Ok(Some(self.class.now() + ms * tick::PER_MS))

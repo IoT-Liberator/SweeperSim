@@ -52,6 +52,8 @@ impl Script {
 
 struct StandIn {
     script: Script,
+    /// Bytes its console sends, each at its tick.
+    sends: Vec<(u64, u8)>,
     now: u64,
     until: u64,
 }
@@ -67,8 +69,13 @@ impl Processor for StandIn {
         self.until = until;
         Ok(self.now)
     }
-    fn finish(&mut self, _: &mut Vec<Happened>) -> Result<u64, String> {
+    fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, String> {
         self.now = self.now.max(self.until);
+        let port = Point(self.script.at("UART2") as u32);
+        while self.sends.first().is_some_and(|&(at, _)| at <= self.now) {
+            let (at, byte) = self.sends.remove(0);
+            out.push(Happened::Byte { at, port, byte });
+        }
         Ok(self.now)
     }
     fn reset(&mut self, _: ResetCause) -> Result<(), String> {
@@ -104,9 +111,14 @@ impl Processor for StandIn {
 
 /// A walled room of 4 by 3 m, the robot in its middle heading along x.
 fn open() -> (SwitchbotK10Plus, Script) {
+    open_sending(Vec::new())
+}
+
+/// The same, its console sending these bytes.
+fn open_sending(sends: Vec<(u64, u8)>) -> (SwitchbotK10Plus, Script) {
     let robot = Arc::new(Robot::parse(DESCRIPTION).unwrap());
     let script = Script::default();
-    let chip = StandIn { script: script.clone(), now: 0, until: 0 };
+    let chip = StandIn { script: script.clone(), sends, now: 0, until: 0 };
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let ground = Default::default();
@@ -210,6 +222,22 @@ fn a_pressed_wheel_draws_twice_the_current_of_a_free_one() {
     assert!(pressed(), "x {}", class.truth().pose[0]);
     let mean = (0..100).map(|_| { run(&mut class, 0.02); current() }).sum::<f64>() / 100.0;
     assert!((1.6..2.3).contains(&(mean / free)), "{mean} over {free}");
+}
+
+#[test]
+fn a_console_line_is_told_at_the_time_its_end_left_the_port() {
+    let (mut class, _) = open_sending(vec![(100, b'o'), (200, b'k'), (300, b'\n')]);
+    let mut told = Vec::new();
+    class.run(tick::PER_MS, &mut told).unwrap();
+    assert_eq!(told, [Told::Console { at: 300, line: b"ok".to_vec() }]);
+}
+
+#[test]
+fn the_kernel_is_told_the_console_the_description_wires() {
+    let robot = Robot::parse(DESCRIPTION).unwrap();
+    assert_eq!(session::bootargs(&robot, "linux").unwrap(), "earlycon=uart8250,mmio32,0xff0c0000");
+    let moved = Robot::parse(&DESCRIPTION.replace("linux:UART2", "linux:UART4")).unwrap();
+    assert_eq!(session::bootargs(&moved, "linux").unwrap(), "earlycon=uart8250,mmio32,0xff0e0000");
 }
 
 #[test]

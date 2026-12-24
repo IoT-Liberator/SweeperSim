@@ -77,13 +77,15 @@ const RAM: u64 = 16 << 20;
 fn run(chip: &mut Rk3308, port: Point, slices: u32, done: impl Fn(&[u8]) -> bool) -> (Vec<u8>, Option<String>) {
     let (mut sent, mut out) = (Vec::new(), Vec::new());
     for _ in 0..slices {
-        let until = chip.now() + PER_MS;
+        let began = chip.now();
+        let until = began + PER_MS;
         assert_eq!(chip.begin(until).unwrap(), chip.now(), "nothing is promised");
         let stopped = chip.finish(&mut out).unwrap();
         for happened in out.drain(..) {
             match happened {
                 Happened::Byte { port: from, byte, at } if from == port => {
-                    assert_eq!(at, stopped);
+                    // When it left the port, not when the slice ended.
+                    assert!((began..stopped).contains(&at), "{at} in {began}..{stopped}");
                     sent.push(byte);
                 }
                 // A guest that ended stopped there.

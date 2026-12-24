@@ -194,7 +194,8 @@ impl Processor for Rk3308 {
             match event.kind {
                 UART_TX => {
                     let port = Point(SERIAL_POINTS + u32::from(event.port));
-                    out.push(Happened::Byte { at: now, port, byte: event.value as u8 });
+                    let at = (self.base + CLOCK.tick(event.tick)).min(now);
+                    out.push(Happened::Byte { at, port, byte: event.value as u8 });
                 }
                 GUEST_POWER => {
                     let action = if event.port == power::RESET { "reset" } else { "power-off" };
