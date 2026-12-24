@@ -131,6 +131,19 @@ struct SessionChecks {
     print("SCANNER_OK stopped, 300 rpm, sweep cleared on stop")
   }
 
+  /// After the start, the session screen and a change of robot ask the engine
+  /// for no robot: each read blocked the window.
+  @MainActor static func checkRobotsReadOnce() throws {
+    _ = RobotChoice.all
+    let engine = RobotCatalog.library
+    RobotCatalog.library = URL(fileURLWithPath: "/nowhere/libsweepersim_engine.dylib")
+    defer { RobotCatalog.library = engine }
+    let robots = RobotChoice.all
+    precondition(robots.allSatisfy { $0.engine != nil }, "The engine was asked for the robots again")
+    for robot in robots { _ = try RobotCatalog.geometry(of: robot.value).get() }
+    print("ROBOTS_READ_ONCE_OK \(robots.count) robots and their figures from the first read")
+  }
+
   /// The Linux serial lines and the panel keys, as the analyzer's lanes get
   /// them: synthetic `LINUX_EVENTS` and `MCU_EVENTS` lines through the run's
   /// own reader into its recording. Real traffic is the engine's.
@@ -1227,6 +1240,7 @@ struct SessionChecks {
       try checkEditedRobot(runtime: viewLibrary)
       try checkFrontWordIsClear(runtime: viewLibrary)
       try checkLinuxOutput(api: trace)
+      try checkRobotsReadOnce()
       try checkLinuxEvents(api: trace)
       try checkTraceRetention(api: trace)
       try checkBenchView(api: trace)

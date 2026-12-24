@@ -34,7 +34,7 @@ struct RobotChoice: Hashable {
     self.value = value
     var listed: RobotCatalog.Robot?
     do {
-      listed = try RobotCatalog.library.map { try RobotCatalog.read(library: $0, extra: [value]) }?.last
+      listed = try RobotCatalog.robot(value)
     } catch { problem = error.localizedDescription }
     engine = listed
     model = listed?.name ?? value
@@ -44,7 +44,7 @@ struct RobotChoice: Hashable {
   }
 
   private static func listed() -> [RobotCatalog.Robot] {
-    RobotCatalog.library.flatMap { try? RobotCatalog.read(library: $0) } ?? []
+    (try? RobotCatalog.builtIn.get()) ?? []
   }
 
   static var all: [RobotChoice] {

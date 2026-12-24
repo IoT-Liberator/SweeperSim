@@ -144,14 +144,27 @@ enum RobotCatalog {
   /// The engine that lists the robots: the app's own; checks and tools name theirs.
   nonisolated(unsafe) static var library = ViewRuntime.bundled
 
-  /// The geometry of the robot that `--robot value` selects, as its description
-  /// is now.
+  /// The built-in robots, read once: a read parses every description and loads
+  /// the example libraries, too long for a thread that answers clicks.
+  static let builtIn: Result<[Robot], Error> = Result {
+    guard let library else { throw Failure(errorDescription: L.errorRobotDescription) }
+    return try read(library: library)
+  }
+
+  /// What the engine lists for `--robot value`: a built-in robot from `builtIn`,
+  /// a description of the user's own as it is now.
+  static func robot(_ value: String) throws -> Robot {
+    let id = value.lowercased().replacingOccurrences(of: "_", with: "-")
+    if let robot = try builtIn.get().first(where: {
+      $0.name.replacingOccurrences(of: "_", with: "-") == id
+    }) { return robot }
+    guard let library, let robot = try read(library: library, extra: [value]).last
+    else { throw Failure(errorDescription: L.errorRobotDescription) }
+    return robot
+  }
+
   static func geometry(of value: String) -> Result<RobotGeometry, Error> {
-    Result {
-      guard let library, let robot = try read(library: library, extra: [value]).last
-      else { throw Failure(errorDescription: L.errorRobotDescription) }
-      return robot.geometry
-    }
+    Result { try robot(value).geometry }
   }
 }
 
