@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 
+#[path = "tests/box_edges.rs"]
+mod box_edges;
+
 const S50: &str = include_str!("../../../../../robots/s50/robot.sdf");
 
 fn s50() -> Model {

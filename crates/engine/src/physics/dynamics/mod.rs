@@ -47,7 +47,7 @@ mod drive_motor;
 mod contacts;
 mod interventions;
 #[cfg(test)]
-use assembly::pose;
+use assembly::{free_axis, pose};
 use contact_rules::*;
 
 pub const RATE: f64 = 400.0;
