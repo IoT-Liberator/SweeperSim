@@ -191,3 +191,20 @@ fn a_library_run_that_is_traced_lists_its_keys() {
     line(&mut session, &mut text, |l| l.starts_with("MCU_EVENTS [[") && l.ends_with(",8,1,0]]"));
     line(&mut session, &mut text, |l| l.starts_with("MCU_EVENTS [[") && l.ends_with(",8,0,0]]"));
 }
+
+/// A recording that cannot be written is told when the run is stopped.
+#[cfg(unix)]
+#[test]
+fn stopping_tells_that_the_recording_did_not_close() {
+    let temp = Scratch::new();
+    let path = temp.0.join("run.tlm");
+    fs::write(&path, b"").unwrap();
+    let read_only = fs::File::open(&path).unwrap();
+    let mut config = libraries("real_time");
+    config["record_descriptor"] = json!(std::os::fd::AsRawFd::as_raw_fd(&read_only));
+    let mut session = Session::open(&config).unwrap();
+    session.command(&json!("start")).unwrap();
+    let ended = session.command(&json!("stop")).unwrap();
+    assert!(ended["error"].as_str().is_some_and(|why| why.contains("telemetry")), "{ended}");
+    assert_eq!(session.command(&json!("info")).unwrap(), ended);
+}

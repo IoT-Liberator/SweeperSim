@@ -165,3 +165,51 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
     // The app let the run go.
     let _ = run.stop();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, path::Path};
+    use sweepersim_engine::{
+        host::Recording,
+        session::{SlotId, SlotImage},
+    };
+
+    #[test]
+    fn a_recording_that_does_not_close_on_stop_is_told_to_the_app() {
+        let file = std::env::temp_dir().join(format!("unwritable-{}.tlm", std::process::id()));
+        fs::write(&file, b"").unwrap();
+        let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+        let slots = [(
+            SlotId("all".into()),
+            SlotImage::FirmwareLibrary {
+                path: crate::test_libraries::built("minimal_universal"),
+            },
+        )];
+        let config = AppSession::config("roborock_s50", scene, slots.into()).unwrap();
+        // Opened for reading, so that nothing can be written into it.
+        let record = Recording {
+            file: fs::File::open(&file).unwrap(),
+            power: false,
+        };
+        let run = AppSession::open(config, Default::default(), Some(record)).unwrap();
+        let run = EngineRun::start(run, |run| run.start()).unwrap();
+        run.send(Command::Stop);
+        let why = loop {
+            match run
+                .updates
+                .recv_timeout(Duration::from_secs(60))
+                .expect("the run did not end")
+            {
+                Update::TextEnded => run.send(Command::Finish),
+                Update::Ended(why) => break why,
+                _ => {}
+            }
+        };
+        assert!(
+            why.as_deref().is_some_and(|why| why.contains("telemetry")),
+            "{why:?}"
+        );
+        fs::remove_file(file).unwrap();
+    }
+}

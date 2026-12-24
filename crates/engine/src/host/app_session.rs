@@ -147,7 +147,7 @@ pub struct RunState {
     pub state: SessionState,
     /// Virtual time reached, in nanoseconds.
     pub ns: u64,
-    /// Why the run failed.
+    /// Why the run failed, or why its recording did not close.
     pub error: Option<String>,
 }
 
@@ -385,17 +385,22 @@ impl AppSession {
         self.input(Input::Bus { channel: channel.id.clone(), bytes, spacing: None })
     }
 
-    /// End the run, its text and its recording; where it stood.
+    /// End the run, its text and its recording; where it stood. A recording
+    /// that does not close is the error of what is returned.
     pub fn stop(&self) -> Result<RunState, String> {
         if let Some(ended) = self.ended() {
             return Ok(ended);
         }
         let info = self.info()?;
         self.session.stop(info.key).sentence()?;
-        let ended = self.state()?;
+        let mut ended = self.state()?;
         let key = self.info()?.key;
-        *lock(&self.ended) = Some(ended.clone());
-        self.finish(key)?;
+        // Held while the session goes, so that nobody asks it where it stands.
+        let mut cache = lock(&self.ended);
+        if let Err(why) = self.finish(key) {
+            ended.error.get_or_insert(why);
+        }
+        *cache = Some(ended.clone());
         Ok(ended)
     }
 
