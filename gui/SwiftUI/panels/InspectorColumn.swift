@@ -82,7 +82,7 @@ struct PhysicalButtons: View {
   }
 }
 
-/// The MCU bench's setpoints and the robot's place in the house.
+/// The MCU bench's setpoints and the robot's place in the scene.
 struct BenchDrive: View {
   @ObservedObject var run: LinuxRun
   @State private var forward = 0.0

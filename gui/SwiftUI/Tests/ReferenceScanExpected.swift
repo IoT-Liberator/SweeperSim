@@ -3,7 +3,7 @@
 import Foundation
 import simd
 
-extension IdealScan {
+extension ReferenceScan {
   private static let step = RobotMapGrid.cellMM / 1000
   private static let band = 0.03
   private typealias Point = SIMD3<Double>

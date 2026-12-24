@@ -2,7 +2,7 @@
 import SwiftUI
 
 // The robot's own map (SLAM): pictures of its grid, the map in its own frame,
-// its walls and path laid over the house, and the three-pane comparison.
+// its walls and path laid over the scene, and the three-pane comparison.
 // The model is `RobotMapModel` in LinuxPanel.swift.
 
 enum RobotMapText {
@@ -50,7 +50,7 @@ enum RobotMapText {
     return parts.joined(separator: " · ")
   }
 
-  /// How well the robot's map lines up with the house, or why it does not yet.
+  /// How well the robot's map lines up with the scene, or why it does not yet.
   static func alignment(_ map: RobotMapModel) -> String {
     if let fit = map.fit {
       return L.mapAligned(
@@ -87,12 +87,12 @@ enum RobotRoomTint {
   static let dark = [0x5c2b33, 0x5a4316, 0x2c4d26, 0x174a52, 0x2c3a70, 0x4a2d68, 0x65294a, 0x454a1e]
   static func index(_ room: Int) -> Int { (max(room, 1) - 1) % light.count }
   static func colour(_ room: Int, dark isDark: Bool) -> Int { (isDark ? dark : light)[index(room)] }
-  /// Opacity of the tint over the house and in the 3D map layer.
+  /// Opacity of the tint over the scene and in the 3D map layer.
   static let overHouse = 0.55, inScene = 0.45
 }
 
-/// The colours: the house and the robot's grid in the scene's style, what
-/// the robot believes (its walls over the house, its path and pose) in the
+/// The colours: the scene and the robot's grid in the scene's style, what
+/// the robot believes (its walls over the scene, its path and pose) in the
 /// Linux domain's amber, since its own application on Linux made it.
 struct RobotMapPalette {
   let theme: SceneTheme
@@ -108,7 +108,7 @@ struct RobotMapPalette {
   /// Free cells of the robot's map. The day scene's floor is too close to
   /// its void for a map that is all floor and void.
   var free: Int { dark ? theme.defaultRoom : 0xf8fafc }
-  /// The house when the robot's map lies over it: walls receded.
+  /// The scene when the robot's map lies over it: walls receded.
   var mutedWall: Int { dark ? 0x56677a : 0xb9c4d0 }
 
   func color(_ rgb: Int, _ alpha: Double = 1) -> Color {
@@ -123,7 +123,7 @@ struct RobotMapPalette {
   var trailColor: Color { color(theme.trail) }
 }
 
-/// What is really behind the drawings the scene lays over the house: the
+/// What is really behind the drawings the scene lays over the scene: the
 /// robot's map, the trail and the brushes. A scene made from a grid takes the
 /// scene theme (night or day). A scene with a mesh draws
 /// the mesh's own surfaces, light in both appearances, whatever the theme.
@@ -170,7 +170,7 @@ struct SceneBackdrop {
   static let shared = RobotMapPictures()
 
   enum Style: Hashable {
-    /// Walls, free and unknown cells as the scene draws a house.
+    /// Walls, free and unknown cells as the scene draws a scene.
     case own
     /// Walls and a light wash over free cells.
     case wallsAndFree
@@ -181,13 +181,13 @@ struct SceneBackdrop {
     let style: Style
     let dark: Bool
   }
-  private struct HouseKey: Hashable {
+  private struct SceneKey: Hashable {
     /// Even a reload at the same path can change the mesh.
     let scene: UUID
     let dark, muted: Bool
   }
   private var maps = [MapKey: CGImage]()
-  private var houses = [HouseKey: CGImage]()
+  private var houses = [SceneKey: CGImage]()
 
   func map(_ model: RobotMapModel, style: Style, palette: RobotMapPalette) -> CGImage? {
     guard let grid = model.grid else { return nil }
@@ -219,9 +219,9 @@ struct SceneBackdrop {
     return image
   }
 
-  func house(_ plan: FloorPlan, scan: IdealScan?, palette: RobotMapPalette, muted: Bool = false) -> CGImage? {
-    guard plan.mesh == nil || scan != nil else { return nil }
-    let key = HouseKey(scene: plan.comparison.id, dark: palette.dark, muted: muted)
+  func scenePicture(_ sceneFile: SceneFile, scan: ReferenceScan?, palette: RobotMapPalette, muted: Bool = false) -> CGImage? {
+    guard sceneFile.mesh == nil || scan != nil else { return nil }
+    let key = SceneKey(scene: sceneFile.comparison.id, dark: palette.dark, muted: muted)
     if let image = houses[key] { return image }
     houses = houses.filter { $0.key.scene == key.scene }
     let t = palette.theme
@@ -237,10 +237,10 @@ struct SceneBackdrop {
         }
       }
     } else {
-      let cells = Array(plan.grid.utf8)
+      let cells = Array(sceneFile.grid.utf8)
       let rooms = t.rooms.map { rgba($0) }
       let floor = rgba(t.defaultRoom)
-      image = raster(width: plan.width, height: plan.height) { i in
+      image = raster(width: sceneFile.width, height: sceneFile.height) { i in
         switch cells[i] {
         case 35: wall  // #
         case 63: nil  // ?
@@ -387,7 +387,7 @@ enum RobotMapDrawing {
     }
   }
 
-  /// The robot's cells over the house, then the true path, then the believed
+  /// The robot's cells over the scene, then the true path, then the believed
   /// path and pose on top, as compare.py layers them. Map millimetres go
   /// through the fit, then `scene` (metres to points).
   static func laid(
@@ -427,13 +427,13 @@ struct RobotMapPicture: View {
   }
 }
 
-/// The comparison the inset opens: the house with the true path, the robot's
-/// own map with its believed path, and the robot's map laid over the house,
+/// The comparison the inset opens: the scene with the true path, the robot's
+/// own map with its believed path, and the robot's map laid over the scene,
 /// all at one scale. A view of values, so that it can be drawn off screen.
 struct RobotMapComparisonPanes: View {
   let map: RobotMapModel
-  let plan: FloorPlan
-  let scan: IdealScan?
+  let sceneFile: SceneFile
+  let scan: ReferenceScan?
   /// The true path and pose, scene metres.
   let trail: [CGPoint]
   let truePose: SIMD3<Double>?
@@ -442,16 +442,16 @@ struct RobotMapComparisonPanes: View {
   var body: some View {
     let palette = RobotMapPalette(scheme)
     let pictures = RobotMapPictures.shared
-    let house = pictures.house(plan, scan: scan, palette: palette)
-    let receded = pictures.house(plan, scan: scan, palette: palette, muted: true)
+    let picture = pictures.scenePicture(sceneFile, scan: scan, palette: palette)
+    let receded = pictures.scenePicture(sceneFile, scan: scan, palette: palette, muted: true)
     let own = pictures.map(map, style: .own, palette: palette)
     let laid = pictures.map(map, style: .wallsAndFree, palette: palette)
-    let metres = SIMD2(Double(plan.width), Double(plan.height)) * plan.cell
+    let metres = SIMD2(Double(sceneFile.width), Double(sceneFile.height)) * sceneFile.cell
     let truePath = trail.map { SIMD2(Double($0.x), Double($0.y)) }
     HStack(alignment: .top, spacing: 12) {
       pane(L.mapPaneTrue) { context, size in
         let scene = sceneTransform(metres, size)
-        if let house { RobotMapDrawing.cells(house, cellTransform.concatenating(scene), in: context) }
+        if let picture { RobotMapDrawing.cells(picture, cellTransform.concatenating(scene), in: context) }
         RobotMapDrawing.line(truePath, scene, color: palette.trailColor, width: 2, in: context)
         if let truePose {
           RobotMapDrawing.marker(
@@ -462,7 +462,7 @@ struct RobotMapComparisonPanes: View {
       pane(L.mapPaneBelieved) { context, size in
         context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(palette.color(palette.theme.void)))
         guard let box = RobotMapDrawing.bounds(map) else { return }
-        // The scale of the house panes, so that the three compare.
+        // The scale of the scene panes, so that the three compare.
         let scale = min(size.width / metres.x, size.height / metres.y) / 1000
         RobotMapDrawing.own(
           map, image: own, RobotMapDrawing.middle(box, in: size, scale: scale, fit: map.fit), palette: palette,
@@ -491,13 +491,13 @@ struct RobotMapComparisonPanes: View {
     }
   }
 
-  /// A cell of the house in scene metres.
+  /// A cell of the scene in scene metres.
   private var cellTransform: CGAffineTransform {
-    let cell = scan?.cell ?? plan.cell
+    let cell = scan?.cell ?? sceneFile.cell
     return CGAffineTransform(scaleX: cell, y: cell)
   }
 
-  /// Scene metres to points: the whole house centred, y up.
+  /// Scene metres to points: the whole scene centred, y up.
   private func sceneTransform(_ metres: SIMD2<Double>, _ size: CGSize) -> CGAffineTransform {
     RobotMapDrawing.fitting(
       CGRect(x: 0, y: 0, width: metres.x, height: metres.y), in: size)
@@ -509,7 +509,7 @@ struct RobotMapComparisonPanes: View {
     VStack(alignment: .leading, spacing: 6) {
       Text(title).font(.headline)
       Canvas { context, size in draw(context, size) }
-        .aspectRatio(CGFloat(plan.width) / CGFloat(plan.height), contentMode: .fit)
+        .aspectRatio(CGFloat(sceneFile.width) / CGFloat(sceneFile.height), contentMode: .fit)
         .background(RobotMapPalette(scheme).color(
           scan == nil ? RobotMapPalette(scheme).theme.background : RobotMapPalette(scheme).theme.void))
         .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -567,8 +567,8 @@ struct RobotMapLegend: View {
 /// The sheet the inset opens: the three panes, live.
 struct RobotMapComparison: View {
   @ObservedObject var run: LinuxRun
-  let plan: FloorPlan?
-  @State private var scan: IdealScan?
+  let sceneFile: SceneFile?
+  @State private var scan: ReferenceScan?
   @State private var failed = false
   @Environment(\.dismiss) private var dismiss
 
@@ -583,10 +583,10 @@ struct RobotMapComparison: View {
         Text(RobotMapText.line(run.robotMap, running: run.running))
           .font(.callout).foregroundStyle(.secondary).monospacedDigit()
       }
-      if let plan {
-        if plan.mesh == nil || scan != nil {
+      if let sceneFile {
+        if sceneFile.mesh == nil || scan != nil {
           RobotMapComparisonPanes(
-            map: run.robotMap, plan: plan, scan: scan, trail: run.poseTrail,
+            map: run.robotMap, sceneFile: sceneFile, scan: scan, trail: run.poseTrail,
             truePose: run.livePose.map { SIMD3($0.x, $0.y, $0.yaw) })
         } else if failed {
           ContentUnavailableView(L.mapIdealFailed, systemImage: "house.slash")
@@ -594,7 +594,7 @@ struct RobotMapComparison: View {
           ProgressView(L.mapComputing).frame(maxWidth: .infinity, maxHeight: .infinity)
             .task {
               let height = (try? run.geometry.get())?.lidar?.position[2]
-              do { scan = try await plan.comparison.load(plan: plan, scannerHeight: height) }
+              do { scan = try await sceneFile.comparison.load(sceneFile: sceneFile, scannerHeight: height) }
               catch { failed = true }
             }
         }
@@ -608,7 +608,7 @@ struct RobotMapComparison: View {
           .monospacedDigit()
       }
       HStack {
-        if let plan, plan.mesh == nil || scan != nil {
+        if let sceneFile, sceneFile.mesh == nil || scan != nil {
           VStack(alignment: .leading, spacing: 3) {
             Text(RobotMapText.orientation(run.robotMap.fit)).monospacedDigit()
             if scan != nil { Text(L.mapIdealLegend) }

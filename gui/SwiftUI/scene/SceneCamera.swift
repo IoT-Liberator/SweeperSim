@@ -11,16 +11,16 @@ import CoreGraphics
   @Published var pan = CGSize.zero
 
   /// On leaving follow, keep the same framing around the point last shown.
-  /// Only the whole-house command returns to the plan scale.
+  /// Only the whole-scene command returns to the fit-all scale.
   private enum Focus: Equatable {
-    case house, robot, fixed(SIMD2<Double>)
+    case wholeScene, robot, fixed(SIMD2<Double>)
   }
   @Published private var focus = Focus.robot
 
-  /// The bench switches directly between the robot and the whole house.
+  /// The bench switches directly between the robot and the whole scene.
   var follow: Bool {
     get { focus == .robot }
-    set { focus = newValue ? .robot : .house }
+    set { focus = newValue ? .robot : .wholeScene }
   }
 
   var fixedCentre: SIMD2<Double>? {
@@ -35,12 +35,12 @@ import CoreGraphics
       pan = .zero
       focus = .robot
     } else {
-      focus = centre.map(Focus.fixed) ?? .house
+      focus = centre.map(Focus.fixed) ?? .wholeScene
     }
   }
 
-  func showWholeHouse() {
-    focus = .house
+  func showWholeScene() {
+    focus = .wholeScene
     zoom = 1
     pan = .zero
   }

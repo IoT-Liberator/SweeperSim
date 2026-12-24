@@ -4,12 +4,12 @@ import Foundation
 
 extension SessionChecks {
   @MainActor static func checkSceneFollow() {
-    let plan = FloorPlan(
+    let sceneFile = SceneFile(
       source: URL(fileURLWithPath: "synthetic"), name: "Synthetic", width: 315, height: 227, cell: 0.05,
       grid: String(repeating: ".", count: 315 * 227), start: [2.5, 7.4, 0],
       drop: nil, wall: nil, stairs: nil, segments: [], dock: nil, dockApproach: nil,
       mesh: nil, viewFile: nil, meshView: nil, meshViewProblem: nil)
-    let sample = SIMD2(plan.start[0], plan.start[1])
+    let sample = SIMD2(sceneFile.start[0], sceneFile.start[1])
     let shown = PoseSource.Shown(
       x: 2.85, y: 7.3, yaw: 0.1, z: 0, roll: 0, pitch: 0, lensZ: nil, live: true, head: nil)
     let at = SIMD2(shown.x, shown.y)
@@ -17,7 +17,7 @@ extension SessionChecks {
     for (overhead, quarter) in [(true, 0), (false, 0), (false, 1), (false, 2), (false, 3)] {
       let lens = SceneCamera()
       lens.overhead = overhead
-      lens.showWholeHouse()
+      lens.showWholeScene()
       lens.pan = CGSize(width: 50, height: -30)
       lens.setFollow(true, at: nil)
       precondition(!lens.follow && lens.fixedCentre == nil)
@@ -30,9 +30,9 @@ extension SessionChecks {
       precondition(!lens.follow && lens.fixedCentre == at && lens.zoom == 1.3)
 
       for size in [CGSize(width: 780, height: 810), CGSize(width: 1800, height: 540)] {
-        func camera(_ pose: SIMD2<Double>) -> MapCamera {
-          MapCamera(
-            plan: plan, size: size, pose: [pose.x, pose.y, 0], quarter: lens.quarter, overhead: lens.overhead,
+        func camera(_ pose: SIMD2<Double>) -> SceneProjection {
+          SceneProjection(
+            sceneFile: sceneFile, size: size, pose: [pose.x, pose.y, 0], quarter: lens.quarter, overhead: lens.overhead,
             zoom: lens.zoom, pan: lens.pan, follow: lens.follow, fixedCentre: lens.fixedCentre)
         }
         for zoom in [0.65, 1, 6] {
@@ -54,7 +54,7 @@ extension SessionChecks {
           precondition(abs(pixel.y - size.height / 2 - 72) < 1e-9)
         }
       }
-      lens.showWholeHouse()
+      lens.showWholeScene()
       precondition(!lens.follow && lens.fixedCentre == nil && lens.zoom == 1 && lens.pan == .zero)
     }
     print("SCENE_FOLLOW_OK toggle, pan, zoom, whole house, 30 top and isometric framing cases")

@@ -60,7 +60,7 @@ import simd
   }
 
   /// Flat facet shading keeps local changes of slope visible without
-  /// changing the house's lighting, materials or depth policy.
+  /// changing the scene's lighting, materials or depth policy.
   private static func geometry(_ data: [Float]) -> SCNGeometry? {
     guard !data.isEmpty else { return nil }
     func rgb(_ colour: NSColor) -> Vec {

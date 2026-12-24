@@ -14,7 +14,7 @@ struct MeshView: Decodable, Sendable {
 /// occupancy grid, its poses, and the mesh it may name (docs/scene-format.md).
 /// The grid defines the scene frame. A mesh supplies the simulated surfaces,
 /// the display geometry and the comparison's ideal scan.
-struct FloorPlan: Sendable {
+struct SceneFile: Sendable {
   struct Room: Decodable, Identifiable, Sendable {
     let id: Int
     let name: String
@@ -66,7 +66,7 @@ struct FloorPlan: Sendable {
   let meshViewProblem: String?
   /// Rest geometry for the scene view, read by the engine from this file.
   var softPreview: NativeRuntime.SoftPreview? = nil
-  let comparison = ComparisonScan()
+  let comparison = ReferenceScanCache()
 
   /// The grid's step edge, unless a mesh replaces the grid's floor: the
   /// engine then simulates the mesh's real floor and ignores the edge.

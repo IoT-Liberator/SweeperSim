@@ -153,7 +153,7 @@ final class NativeRuntime: @unchecked Sendable {
   }
 
   /// Before a run, the selected scene uses the app's runtime. Opening a
-  /// plan never starts a session or holds a second library open.
+  /// scene never starts a session or holds a second library open.
   struct SoftPreview: Sendable {
     static let capacity = 32_768
     let file: URL

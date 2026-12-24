@@ -21,7 +21,7 @@ extension SessionChecks {
 
   /// No image: the robot map's colour, and the true trail's, against every
   /// background they are drawn on, at 3:1 or more. The scene's backdrop is
-  /// what `HouseScene` uses (`SceneBackdrop`), the inset and the comparison's
+  /// what `SceneViewport` uses (`SceneBackdrop`), the inset and the comparison's
   /// are what `RobotMapPicture` and `RobotMapComparisonPanes` paint.
   @MainActor static func checkMapContrast() {
     var worst = Double.infinity

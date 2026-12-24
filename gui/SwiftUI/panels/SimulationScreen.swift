@@ -84,22 +84,22 @@ struct ScenePane: View {
       overlays
     }
     .background(Theme.window)
-    .onChange(of: ui.plan?.source) {
-      // A point frozen in one house has no meaning in another.
-      if lens.fixedCentre != nil { lens.showWholeHouse() }
+    .onChange(of: ui.sceneFile?.source) {
+      // A point frozen in one scene has no meaning in another.
+      if lens.fixedCentre != nil { lens.showWholeScene() }
     }
   }
 
   // MARK: Scene
 
   @ViewBuilder private var sceneLayer: some View {
-    if let plan = ui.plan {
+    if let sceneFile = ui.sceneFile {
       GeometryReader { proxy in
         let _ = source.attach(run.truth)
-        let _ = source.push(pose, scene: "\(plan.source) \(run.robot.value)")
-        let at = pose ?? plan.start
-        let camera = MapCamera(
-          plan: plan, size: proxy.size, pose: at, quarter: lens.quarter, overhead: lens.overhead,
+        let _ = source.push(pose, scene: "\(sceneFile.source) \(run.robot.value)")
+        let at = pose ?? sceneFile.start
+        let camera = SceneProjection(
+          sceneFile: sceneFile, size: proxy.size, pose: at, quarter: lens.quarter, overhead: lens.overhead,
           zoom: clampZoom(lens.zoom * pinch),
           pan: CGSize(width: lens.pan.width + drag.width, height: lens.pan.height + drag.height),
           follow: lens.follow && pose != nil, fixedCentre: lens.fixedCentre)
@@ -107,8 +107,8 @@ struct ScenePane: View {
         let _ = history.setTrail(run.poseTrail)
         let _ = history.setBeams(run.scanBeams)
         ZStack {
-          HouseScene(
-            plan: plan, camera: camera, pose: at, history: history,
+          SceneViewport(
+            sceneFile: sceneFile, camera: camera, pose: at, history: history,
             emitted: history.last?.tick ?? 0,
             showRays: ui.showLidar, showHits: ui.showLidar, showTrail: ui.showTrail,
             active: ui.screen == .simulation, source: source,
@@ -119,7 +119,7 @@ struct ScenePane: View {
           .id("\(run.robot.value) \(run.robotReadings)")
           .frame(width: proxy.size.width, height: proxy.size.height)
           .allowsHitTesting(false)
-          if let dock = plan.dock {
+          if let dock = sceneFile.dock {
             FollowShift(source: source, camera: camera, sample: at) { shifted in
               Label(L.mechDock, systemImage: "bolt.fill")
                 .font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 3)
@@ -328,7 +328,7 @@ struct ScenePane: View {
         Divider().frame(height: 16)
       }
       iconButton("minus", L.viewZoomOut) { lens.zoom = clampZoom(lens.zoom / 1.3) }
-      Button(action: lens.showWholeHouse) {
+      Button(action: lens.showWholeScene) {
         Text(L.viewZoomValue(percent: Int((lens.zoom * 100).rounded()))).font(.callout.monospacedDigit())
           .frame(minWidth: 44, minHeight: 24)
       }
@@ -378,7 +378,7 @@ struct ScenePane: View {
 
 /// The map the robot's own application builds, in its own frame, with the
 /// state line under it. The button beside the title opens the comparison
-/// with the house.
+/// with the scene.
 struct RobotMapInset: View {
   @ObservedObject var ui: RobotUI
   @ObservedObject var run: LinuxRun
@@ -437,7 +437,7 @@ struct RobotMapInset: View {
     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14))
     .help(L.mapHelp)
     .sheet(isPresented: $comparing) {
-      RobotMapComparison(run: run, plan: ui.plan).id(ui.plan?.comparison.id)
+      RobotMapComparison(run: run, sceneFile: ui.sceneFile).id(ui.sceneFile?.comparison.id)
     }
   }
 }
@@ -446,10 +446,10 @@ struct RobotMapInset: View {
 /// map is part of the scene and needs no screen-space shift.
 private struct FollowShift<Content: View>: View {
   let source: PoseSource
-  let camera: MapCamera
+  let camera: SceneProjection
   /// The pose the camera was made with.
   let sample: [Double]
-  @ViewBuilder let content: (MapCamera) -> Content
+  @ViewBuilder let content: (SceneProjection) -> Content
   @State private var running = false
 
   var body: some View {
@@ -470,7 +470,7 @@ private struct FollowShift<Content: View>: View {
     }
   }
 
-  private var shifted: MapCamera {
+  private var shifted: SceneProjection {
     // The state the scene's last frame was drawn from, not a read of its own.
     let layout = FrameLayout(
       shown: source.presented, sample: SIMD2(sample[0], sample[1]), follows: camera.follows)

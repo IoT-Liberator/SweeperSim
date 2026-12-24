@@ -62,7 +62,7 @@ struct LidarDepth {
     }
   }
 
-  /// Echo points are tested against the house in the oblique view. From
+  /// Echo points are tested against the scene in the oblique view. From
   /// straight above, every point on a wall's face lies under the wall's own
   /// top, which would hide the very echoes the view is for: there they stay
   /// drawn over everything, as they always were.

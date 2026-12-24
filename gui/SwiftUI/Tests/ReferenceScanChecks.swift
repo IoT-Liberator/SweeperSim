@@ -24,7 +24,7 @@ extension SessionChecks {
     func scan(
       _ width: Int, _ height: Int, cell: Double = 0.05, scanner: Double = 0.088,
       floor: [[Double]], objects: [[Double]], trim: [[Double]] = []
-    ) throws -> IdealScan {
+    ) throws -> ReferenceScan {
       let grid = String(repeating: ".", count: width * height)
       var lines = ["mesh1 \(width) \(height) \(cell) \(grid)"]
       for layer in [floor, objects, trim] {
@@ -33,19 +33,19 @@ extension SessionChecks {
       }
       try Data(lines.joined(separator: "\n").utf8).write(to: url)
       guard let runtime else {
-        return try IdealScan.reference(
+        return try ReferenceScan.reference(
           mesh: url, width: width, height: height, cell: cell, grid: grid, scannerHeight: scanner)
       }
-      let result = try IdealScan.read(
+      let result = try ReferenceScan.read(
         mesh: url, width: width, height: height, cell: cell, grid: grid, scannerHeight: scanner, library: runtime)
-      let reference = try IdealScan.reference(
+      let reference = try ReferenceScan.reference(
         mesh: url, width: width, height: height, cell: cell, grid: grid, scannerHeight: scanner)
       precondition(result.width == reference.width && result.height == reference.height)
       precondition(result.cell == reference.cell && result.scannerHeight == reference.scannerHeight)
       precondition(result.cells == reference.cells)
       return result
     }
-    func check(_ scan: IdealScan, _ rows: [String]) {
+    func check(_ scan: ReferenceScan, _ rows: [String]) {
       precondition(scan.width == rows[0].count && scan.height == rows.count && scan.cell == 0.05)
       let expected = rows.joined().map {
         $0 == "#" ? RobotMapGrid.wall : ($0 == "." ? RobotMapGrid.free : RobotMapGrid.unknown)
@@ -55,14 +55,14 @@ extension SessionChecks {
 
     // The same mesh and expected order are checked by the portable C client.
     let fixture = URL(fileURLWithPath: "crates/engine/tests/view-slice.mesh")
-    let reference = try IdealScan.reference(
+    let reference = try ReferenceScan.reference(
       mesh: fixture, width: 4, height: 2, cell: 0.05, grid: "........", scannerHeight: 0.097)
     precondition(reference.cells == [2, 1, 2, 1, 2, 1, 2, 0])
     if let runtime {
-      let result = try IdealScan.read(
+      let result = try ReferenceScan.read(
         mesh: fixture, width: 4, height: 2, cell: 0.05, grid: "........", scannerHeight: 0.097, library: runtime)
       precondition(result.cells == reference.cells)
-      let invalid = try? IdealScan.read(
+      let invalid = try? ReferenceScan.read(
         mesh: fixture, width: 4, height: 2, cell: 0.05, grid: "........", scannerHeight: .nan, library: runtime)
       precondition(invalid == nil)
     }
@@ -103,11 +103,11 @@ extension SessionChecks {
     // A face spanning four columns meets the scanner band only in the first two.
     let slope = try scan(4, 1, floor: slab, objects: [[0, 0.01, 0, 0.199, 0.01, 0.4, 0.199, 0.04, 0.4]])
     check(slope, ["##.."])
-    let mismatch = try? IdealScan.reference(
+    let mismatch = try? ReferenceScan.reference(
       mesh: url, width: 4, height: 1, cell: 0.05, grid: ".#..", scannerHeight: 0.088)
     precondition(mismatch == nil)
     if let runtime {
-      let bad = try? IdealScan.read(mesh: url, width: 4, height: 1, cell: 0.05, grid: ".#..",
+      let bad = try? ReferenceScan.read(mesh: url, width: 4, height: 1, cell: 0.05, grid: ".#..",
                                     scannerHeight: 0.088, library: runtime)
       precondition(bad == nil)
     }

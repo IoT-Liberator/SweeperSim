@@ -49,12 +49,12 @@ extension SessionChecks {
     try Data(xml.utf8).write(to: file)
     let json = #"{"width":5,"height":3,"cell":1,"grid":"...............","soft":"two skins.xml"}"#
     try Data(json.utf8).write(to: scene)
-    let plan = try FloorPlan.read(from: scene, runtime: url)
-    precondition(plan.softPreview?.file == file.standardizedFileURL)
+    let sceneFile = try SceneFile.read(from: scene, runtime: url)
+    precondition(sceneFile.softPreview?.file == file.standardizedFileURL)
     let command = try NativeRuntime.sceneCommand(library: url, scene: scene)
     precondition(command.contains(" soft=") && command.contains("two%20skins.xml"))
     let layer = SoftSkinLayer(), root = SCNNode()
-    layer.show(plan.softPreview, in: root)
+    layer.show(sceneFile.softPreview, in: root)
     guard let mesh = root.childNodes.first?.geometry else { preconditionFailure("Missing soft preview") }
     let count = mesh.elements[0].primitiveCount
     precondition(count > 12 && mesh.sources(for: .vertex)[0].vectorCount == count * 3)
@@ -74,7 +74,7 @@ extension SessionChecks {
     for (contents, element) in [(oversized, "<soft>"), (xml.replacingOccurrences(of: "0.022", with: "0"), "upholstery")] {
       try Data(contents.utf8).write(to: file)
       do {
-        _ = try FloorPlan.read(from: scene, runtime: url)
+        _ = try SceneFile.read(from: scene, runtime: url)
         preconditionFailure("Accepted an invalid soft preview")
       } catch {
         let reason = error.localizedDescription

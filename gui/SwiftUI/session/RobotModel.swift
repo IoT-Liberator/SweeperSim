@@ -66,14 +66,14 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var showMainBrush = false
   @Published var showSideBrush = false
   @Published var showLidar = true
-  /// The robot's own map laid over the house (off: the scene shows reality).
+  /// The robot's own map laid over the scene (off: the scene shows reality).
   @Published var showRobotMap = false
   @Published var mapInsetExpanded = true
   @Published var selectedPeripheral = McuPeripheral.usart2
   @Published var dockHeight: Double {
     didSet { UserDefaults.standard.set(dockHeight, forKey: Self.dockHeightKey) }
   }
-  @Published private(set) var plan: FloorPlan?
+  @Published private(set) var sceneFile: SceneFile?
   @Published private(set) var planProblem: String?
   private var sceneWatch: AnyCancellable?
 
@@ -105,28 +105,28 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     lens.follow = false
     sceneWatch = scenes.$current.dropFirst().removeDuplicates().sink { [weak self] _ in
       // Published before it is set: load once the new scene is in place.
-      Task { @MainActor in self?.loadPlan() }
+      Task { @MainActor in self?.loadScene() }
     }
   }
 
   /// Read the scene in use, unless it is the one shown. Its mesh's display
   /// file is decoded off the main thread.
-  func loadPlan() {
+  func loadScene() {
     guard let url = scenes.current else {
-      plan = nil
+      sceneFile = nil
       planProblem = L.errorNoScene
       return
     }
-    guard plan?.source != url else { return }
+    guard sceneFile?.source != url else { return }
     run.brushes.clear()
-    plan = nil
+    sceneFile = nil
     planProblem = nil
     Task {
       do {
-        let loaded = try await Task.detached { try FloorPlan.read(from: url) }.value
+        let loaded = try await Task.detached { try SceneFile.read(from: url) }.value
         guard scenes.current == url else { return }
         run.brushes.fit(loaded)
-        plan = loaded
+        sceneFile = loaded
       } catch {
         guard scenes.current == url else { return }
         planProblem = error.localizedDescription

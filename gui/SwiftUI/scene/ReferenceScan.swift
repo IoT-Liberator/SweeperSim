@@ -2,11 +2,11 @@
 import Foundation
 import simd
 
-/// The mesh in the house frame, in robot-map cells, from the bottom row up.
+/// The mesh in the scene frame, in robot-map cells, from the bottom row up.
 /// See tools/evaluate/true_map.py. Only an actual floor under a cell's
 /// centre makes it free. An inferred floor can locate a wall in a void but
 /// leaves the rest of the void unknown.
-struct IdealScan: Sendable {
+struct ReferenceScan: Sendable {
   let width, height: Int
   let cell, scannerHeight: Double
   let cells: [UInt8]
@@ -19,7 +19,7 @@ struct IdealScan: Sendable {
   private typealias Scan = @convention(c) (UnsafePointer<CChar>, UInt32, UInt32, Double,
     UnsafePointer<CChar>, Double, UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>?, UInt32) -> Int32
 
-  /// Called from the per-plan background task. This entry point needs no
+  /// Called from the per-scene background task. This entry point needs no
   /// session or view handle and has no access to the live simulation.
   static func read(mesh: URL, width: Int, height: Int, cell: Double, grid: String,
                    scannerHeight: Double, library: URL) throws -> Self {
@@ -54,44 +54,22 @@ struct IdealScan: Sendable {
   }
 }
 
-/// One per loaded plan. Opening the comparison starts a single background
+/// One per loaded scene. Opening the comparison starts a single background
 /// cut. Reopening it, or changing the map or appearance, reuses the result.
-actor ComparisonScan {
+actor ReferenceScanCache {
   nonisolated let id = UUID()
-  private var job: (height: Double, scan: Task<IdealScan, Error>)?
+  private var job: (height: Double, scan: Task<ReferenceScan, Error>)?
 
-  func load(plan: FloorPlan, scannerHeight: Double?, library: URL? = ViewRuntime.bundled) async throws -> IdealScan {
-    guard let mesh = plan.mesh, let scannerHeight else { throw CocoaError(.fileNoSuchFile) }
+  func load(sceneFile: SceneFile, scannerHeight: Double?, library: URL? = ViewRuntime.bundled) async throws -> ReferenceScan {
+    guard let mesh = sceneFile.mesh, let scannerHeight else { throw CocoaError(.fileNoSuchFile) }
     if let job, job.height == scannerHeight { return try await job.scan.value }
     guard let library else { throw CocoaError(.executableLoad) }
-    let job = Task.detached(priority: .userInitiated) { [width = plan.width, height = plan.height, cell = plan.cell, grid = plan.grid] in
-      try IdealScan.read(
+    let job = Task.detached(priority: .userInitiated) { [width = sceneFile.width, height = sceneFile.height, cell = sceneFile.cell, grid = sceneFile.grid] in
+      try ReferenceScan.read(
         mesh: mesh, width: width, height: height, cell: cell, grid: grid,
         scannerHeight: scannerHeight, library: library)
     }
     self.job = (scannerHeight, job)
     return try await job.value
-  }
-
-  /// Before a run the physics ring is empty. Resolve the same process-wide
-  /// choice as robot::resolve, so even the first cut uses the selected SDF.
-  static func modelChoice(arguments: [String], environment: String?) -> String? {
-    if let option = arguments.firstIndex(of: "--robot") {
-      guard option + 1 < arguments.count else { return nil }
-      return arguments[option + 1]
-    }
-    return environment.flatMap { $0.isEmpty ? nil : $0 }
-  }
-
-  static func modelURL(arguments: [String], environment: String?, robots: URL) -> URL? {
-    let selected = modelChoice(arguments: arguments, environment: environment)
-    if selected == nil && arguments.contains("--robot") { return nil }
-    let choice = selected ?? RobotRecord.first.name
-    let id = choice.lowercased().replacingOccurrences(of: "_", with: "-")
-    for model in MechanicsModel.allCases {
-      let name = model.record.name.replacingOccurrences(of: "_", with: "-")
-      if id == name { return robots.appendingPathComponent(model.file + "/robot.sdf") }
-    }
-    return URL(fileURLWithPath: choice)
   }
 }

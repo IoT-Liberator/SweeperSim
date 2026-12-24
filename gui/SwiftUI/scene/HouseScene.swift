@@ -6,22 +6,22 @@ import simd
 
 /// Orthographic camera: +Z up, metres in the same frame as the Rust scanner.
 /// Also used for screen-space labels and inverse picking onto the floor.
-struct MapCamera {
+struct SceneProjection {
   let size: CGSize
   var center: CGPoint
   let azimuth, elevation, span: Double
   /// The camera is centred on the robot (the pose it was made with).
   let follows: Bool
   init(
-    plan: FloorPlan, size: CGSize, pose: [Double], quarter: Int, overhead: Bool, zoom: Double,
+    sceneFile: SceneFile, size: CGSize, pose: [Double], quarter: Int, overhead: Bool, zoom: Double,
     pan: CGSize, follow: Bool, fixedCentre: SIMD2<Double>? = nil
   ) {
     self.size = size
     follows = follow
     let a = overhead ? 0.0 : Double.pi / 4 + Double(quarter) * Double.pi / 2
     let e = overhead ? Double.pi / 2 : atan(1 / sqrt(2.0))
-    let w = Double(plan.width) * plan.cell
-    let h = Double(plan.height) * plan.cell
+    let w = Double(sceneFile.width) * sceneFile.cell
+    let h = Double(sceneFile.height) * sceneFile.cell
     let spanX = w * abs(cos(a)) + h * abs(sin(a))
     let spanY = (w * abs(sin(a)) + h * abs(cos(a))) * sin(e) + 0.4
     let aspect = max(size.width, 1) / max(size.height, 1)
@@ -39,7 +39,7 @@ struct MapCamera {
   var px: Double { max(size.height, 1) / span }
   /// The same view with its centre moved by `dx`, `dy` scene metres: where
   /// the camera is while it follows a robot that is not where it was sampled.
-  func shifted(dx: Double, dy: Double) -> MapCamera {
+  func shifted(dx: Double, dy: Double) -> SceneProjection {
     var camera = self
     camera.center.x += dx
     camera.center.y += dy
@@ -80,7 +80,7 @@ func surface(_ rgb: Int, _ alpha: Double = 1) -> SCNMaterial {
   return m
 }
 
-/// The colours of the house and of what is drawn over it. The night set is
+/// The colours of the scene and of what is drawn over it. The night set is
 /// the one the scene always had; the day set is its light counterpart, with
 /// the data colours dark enough to stand out from the floor (3:1 and more).
 struct SceneTheme {
@@ -166,7 +166,7 @@ struct Mesh {
 /// The scene's own mesh, from its display file: triangles in map metres,
 /// already transformed from the modelling coordinate system and with the
 /// upper storey compressed for the cutaway, one material per colour.
-private func meshHouse(_ view: MeshView) -> SCNNode {
+private func makeMeshNode(_ view: MeshView) -> SCNNode {
   let root = SCNNode()
   for key in view.groups.keys.sorted() {
     guard let color = Int(key), let values = view.groups[key] else { continue }
@@ -184,13 +184,13 @@ private func meshHouse(_ view: MeshView) -> SCNNode {
 /// finishes and the floor grid are presentation choices, separate from sensing.
 /// A scene whose mesh has a display file matching its grid shows that mesh
 /// instead.
-private func house(_ plan: FloorPlan, _ theme: SceneTheme) -> SCNNode {
-  if let view = plan.meshView { return meshHouse(view) }
+private func makeSceneNode(_ sceneFile: SceneFile, _ theme: SceneTheme) -> SCNNode {
+  if let view = sceneFile.meshView { return makeMeshNode(view) }
   let root = SCNNode()
-  let cells = Array(plan.grid.utf8)
-  let w = plan.width
-  let h = plan.height
-  let c = plan.cell
+  let cells = Array(sceneFile.grid.utf8)
+  let w = sceneFile.width
+  let h = sceneFile.height
+  let c = sceneFile.cell
   let top = 0.32
   var caps = Mesh()
   var left = Mesh()
@@ -263,7 +263,7 @@ private func house(_ plan: FloorPlan, _ theme: SceneTheme) -> SCNNode {
   right.add(to: root, theme.wallRight)
   left.add(to: root, theme.wallLeft)
   caps.add(to: root, theme.wallCap)
-  if let e = plan.edge {
+  if let e = sceneFile.edge {
     var lip = Mesh()
     var tread = Mesh()
     lip.stroke(e[0], e[1], e[2], e[3], 0.045, 0.026)
@@ -516,8 +516,8 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   private let layers = (0..<7).map { _ in SCNNode() }
   private var materials: [SCNMaterial]
   private var theme: SceneTheme
-  private var plan: FloorPlan
-  private var houseNode = SCNNode()
+  private var sceneFile: SceneFile
+  private var sceneNode = SCNNode()
   private var dockMarker: SCNNode?
 
   /// The trail's colour follows what is behind it (`SceneBackdrop`).
@@ -548,11 +548,11 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   private var onScreen = true
   private var watch: Timer?
 
-  init(plan: FloorPlan, theme: SceneTheme, geometry: RobotGeometry?) {
+  init(sceneFile: SceneFile, theme: SceneTheme, geometry: RobotGeometry?) {
     chassis = houseRobot(geometry)
-    self.plan = plan
+    self.sceneFile = sceneFile
     self.theme = theme
-    materials = Self.layerMaterials(theme, mesh: plan.meshView != nil)
+    materials = Self.layerMaterials(theme, mesh: sceneFile.meshView != nil)
     driver = FrameDriver(chassis: chassis, lens: lens, ring: layers[6], tail: tail, beam: beam)
     super.init(
       frame: .zero,
@@ -569,11 +569,11 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     let root = scene!.rootNode
     root.addChildNode(lens)
     pointOfView = lens
-    houseNode = house(plan, theme)
-    root.addChildNode(houseNode)
-    skins.show(plan.softPreview, in: root)
-    // Add dock marker if plan contains dock coordinates.
-    if let dock = plan.dock {
+    sceneNode = makeSceneNode(sceneFile, theme)
+    root.addChildNode(sceneNode)
+    skins.show(sceneFile.softPreview, in: root)
+    // Add the dock marker if the scene places a dock.
+    if let dock = sceneFile.dock {
       let marker = dockNode(dock)
       root.addChildNode(marker)
       dockMarker = marker
@@ -590,24 +590,24 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     beam.renderingOrder = layers[2].renderingOrder
     layers[2].addChildNode(beam)
   }
-  required init?(coder: NSCoder) { fatalError("Use init(plan:theme:)") }
+  required init?(coder: NSCoder) { fatalError("Use init(sceneFile:theme:geometry:)") }
 
-  /// Another scene was chosen: its house and dock replace the old ones; the
+  /// Another scene was chosen: its scene and dock replace the old ones; the
   /// trail starts again.
-  func show(_ newPlan: FloorPlan) {
-    guard newPlan.source != plan.source else { return }
-    let meshChanged = (plan.meshView != nil) != (newPlan.meshView != nil)
-    plan = newPlan
-    // The other kind of house has other floors behind the trail.
-    if meshChanged { materials = Self.layerMaterials(theme, mesh: plan.meshView != nil) }
+  func show(_ newSceneFile: SceneFile) {
+    guard newSceneFile.source != sceneFile.source else { return }
+    let meshChanged = (sceneFile.meshView != nil) != (newSceneFile.meshView != nil)
+    sceneFile = newSceneFile
+    // The other kind of scene has other floors behind the trail.
+    if meshChanged { materials = Self.layerMaterials(theme, mesh: sceneFile.meshView != nil) }
     let root = scene!.rootNode
-    skins.show(plan.softPreview, in: root)
-    houseNode.removeFromParentNode()
-    houseNode = house(plan, theme)
-    root.insertChildNode(houseNode, at: 0)
+    skins.show(sceneFile.softPreview, in: root)
+    sceneNode.removeFromParentNode()
+    sceneNode = makeSceneNode(sceneFile, theme)
+    root.insertChildNode(sceneNode, at: 0)
     dockMarker?.removeFromParentNode()
     dockMarker = nil
-    if let dock = plan.dock {
+    if let dock = sceneFile.dock {
       let marker = dockNode(dock)
       root.addChildNode(marker)
       dockMarker = marker
@@ -617,17 +617,17 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     trailWidth = nil
   }
 
-  /// The window changed between light and dark: the house, the layer
+  /// The window changed between light and dark: the scene, the layer
   /// materials and the trail are rebuilt in the other set of colours.
-  func apply(theme new: SceneTheme, in view: HouseScene) {
+  func apply(theme new: SceneTheme, in view: SceneViewport) {
     guard new.background != theme.background else { return }
     theme = new
     backgroundColor = paint(new.background)
     let root = scene!.rootNode
-    houseNode.removeFromParentNode()
-    houseNode = house(plan, new)
-    root.insertChildNode(houseNode, at: 0)
-    materials = Self.layerMaterials(new, mesh: plan.meshView != nil)
+    sceneNode.removeFromParentNode()
+    sceneNode = makeSceneNode(sceneFile, new)
+    root.insertChildNode(sceneNode, at: 0)
+    materials = Self.layerMaterials(new, mesh: sceneFile.meshView != nil)
     for chunk in trailChunks { chunk.node.removeFromParentNode() }
     trailChunks = []
     trailWidth = nil
@@ -727,11 +727,11 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     }
   }
 
-  func drawFrame(_ view: HouseScene) {
+  func drawFrame(_ view: SceneViewport) {
     let cam = view.camera
     let pose = view.pose
     let scale = 1 / cam.px
-    skins.reader = plan.softPreview == nil ? nil : view.softReader
+    skins.reader = sceneFile.softPreview == nil ? nil : view.softReader
     watching(view.source)
     let now = CACurrentMediaTime()
     let shown = view.source?.shown(at: now, beam: view.showRays)
@@ -786,8 +786,8 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
       brushes = view.brushes
       if let brushes { scene?.rootNode.addChildNode(brushes.root) }
     }
-    // Dark paint only over a dark floor: a mesh house stays light in both appearances.
-    brushes?.display(.init(dark: SceneBackdrop(theme: theme, mesh: plan.meshView != nil).isDark, overhead: depth.overhead),
+    // Dark paint only over a dark floor: a mesh scene stays light in both appearances.
+    brushes?.display(.init(dark: SceneBackdrop(theme: theme, mesh: sceneFile.meshView != nil).isDark, overhead: depth.overhead),
                      main: view.showMainBrush, side: view.showSideBrush)
     var lines = Array(repeating: Mesh(), count: layers.count)
     let last = view.history.last?.bin
@@ -844,9 +844,9 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   }
 }
 
-struct HouseScene: NSViewRepresentable {
-  let plan: FloorPlan
-  let camera: MapCamera
+struct SceneViewport: NSViewRepresentable {
+  let sceneFile: SceneFile
+  let camera: SceneProjection
   let pose: [Double]
   let history: ScanHistory
   let emitted: UInt64  // Drives redraws even when the chassis is stationary.
@@ -865,20 +865,20 @@ struct HouseScene: NSViewRepresentable {
   var brushes: BrushLayer?
   var showMainBrush = false, showSideBrush = false
   /// The robot's map over the scene: what is behind it, not the window's appearance.
-  fileprivate var mapColour: Int { SceneBackdrop(theme: theme, mesh: plan.meshView != nil).map }
+  fileprivate var mapColour: Int { SceneBackdrop(theme: theme, mesh: sceneFile.meshView != nil).map }
   /// Whether the map's room tints go on dark paint.
-  fileprivate var mapBackdropDark: Bool { SceneBackdrop(theme: theme, mesh: plan.meshView != nil).isDark }
+  fileprivate var mapBackdropDark: Bool { SceneBackdrop(theme: theme, mesh: sceneFile.meshView != nil).isDark }
   @Environment(\.colorScheme) private var colorScheme
 
   private var theme: SceneTheme {
     colorScheme == .light ? .day : .night
   }
-  func makeNSView(context: Context) -> SCNView { MapRenderer(plan: plan, theme: theme, geometry: geometry) }
+  func makeNSView(context: Context) -> SCNView { MapRenderer(sceneFile: sceneFile, theme: theme, geometry: geometry) }
   func updateNSView(_ nsView: SCNView, context: Context) {
     guard let renderer = nsView as? MapRenderer else { return }
     renderer.show(onScreen: active)
     guard active else { return }
-    renderer.show(plan)
+    renderer.show(sceneFile)
     renderer.apply(theme: theme, in: self)
     renderer.drawFrame(self)
   }
