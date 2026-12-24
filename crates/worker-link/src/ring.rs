@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
 pub const UART_TX: u8 = 1;
 /// A byte to append to a UART receive FIFO before the next quantum.
 pub const UART_RX: u8 = 2;
-/// Trace only. TWI1 interrupt acknowledged, port = status, value = data.
+/// Trace only. A two-wire controller's interrupt acknowledged, port = status, value = data.
 pub const TWI_ACK: u8 = 3;
 /// A pin or a supply changed: `value` is its point number, `port` the kind of
 /// what stands there now, as in [`PointValue`](crate::proto::PointValue), and

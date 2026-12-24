@@ -263,6 +263,34 @@ mod tests {
         assert_eq!(rail("pmic.dldo3"), Value::Numbers(vec![0.0]));
     }
 
+    /// Drive PH0 high as a plain output, as a program that wants the motor at
+    /// full drive may.
+    struct FullDrive;
+
+    impl Program for FullDrive {
+        fn step(&mut self, bus: &mut Port, _ticks: u64, _budget: u32) -> Result<(), String> {
+            const PH_CFG0: u32 = 0x01c2_08fc;
+            const PH_DATA: u32 = 0x01c2_090c;
+            let failed = |e| format!("peripheral error {e}");
+            bus.write(PH_DATA, 4, 1).map_err(failed)?;
+            bus.write(PH_CFG0, 4, 1).map_err(failed)
+        }
+
+        fn reset(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_pin_driven_high_is_high_all_of_the_time() {
+        let library = Library::running(Box::new(FullDrive), &[]).unwrap();
+        let mut chip = R16::new(Box::new(library), Options::default(), &[]).unwrap();
+        chip.begin(chip.now() + PER_MS).unwrap();
+        chip.finish(&mut Vec::new()).unwrap();
+        let share = chip.point("PH0", PointKind::PwmPin).unwrap();
+        assert_eq!(chip.get(share), Value::Share(1.0));
+    }
+
     #[test]
     fn a_library_in_the_r16s_place_echoes_and_toggles() {
         any_chip_echoes_and_toggles(&mut stand_in(), PER_MS, "UART2", "PG13");

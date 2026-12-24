@@ -63,7 +63,7 @@ pub(super) const LINUX_TAP_HOLD: usize = 1 << 21;
 /// 12 scanner UART, the scanner's bytes handed to the guest's UART1 in one
 /// burst: consecutive 0.5 ms slices of AP time, at most 255 bytes (`a` the
 /// burst's first byte, `b` its byte count).
-/// 13 TWI1 IRQ acknowledged (`a` status, `b` data register).
+/// 13 a two-wire controller's interrupt acknowledged (`a` status, `b` data register).
 /// 14 DLDO output transition (`a` supply number, `b` millivolts or 0 for off).
 /// Asked for with `trace on`, like the MCU's; nothing is recorded or printed
 /// otherwise, and the run does not depend on it.

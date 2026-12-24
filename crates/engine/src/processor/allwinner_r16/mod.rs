@@ -4,7 +4,7 @@
 //! It counts 24 MHz and runs a fixed budget of guest code per slice.
 //!
 //! Points: `UART0` to `UART2`, the pins `PB0` to `PH31`, `PH0` also as the
-//! share of time it is high where PWM0 drives it, `pmic.dldo1` to
+//! share of time it is high, driven by PWM0 or by the program, `pmic.dldo1` to
 //! `pmic.dldo4` in volts and, of each compass it was opened
 //! with, `NAME.field` in microtesla.
 
@@ -36,6 +36,8 @@ const RAM: u32 = 0x4000_0000;
 const UART: u32 = SERIAL_POINTS;
 const UARTS: u32 = SERIAL_PORTS;
 const PH0: Point = Point(7 * 32);
+/// PH0 as the share of time it is high, whichever way the program drives it.
+const PH0_SHARE: Point = Point(u32::MAX);
 const DIRECTORY_PROGRAM: &str = "sweepersim-unicorn-worker";
 
 /// Where the worker that emulates the chip is.
@@ -204,7 +206,10 @@ impl R16 {
                 let field = ShortValue::new(CIRCUIT_POINTS + at as u32, &Value::Numbers(vec![0.0; 3]));
                 Ok(Wired { name: circuit.name.clone(), bus: part.bus, address: part.address, field })
             })
-            .collect::<Result<_, String>>()?;
+            .collect::<Result<Vec<Wired>, String>>()?;
+        if compasses.len() > QUANTUM_SETS {
+            return Err(format!("a slice carries the fields of at most {QUANTUM_SETS} compasses"));
+        }
         Ok(Self { core, options, trace: false, compasses, driven: BTreeMap::new(), base: 0, slept: None, idle: false })
     }
 
@@ -333,7 +338,7 @@ impl Processor for R16 {
             PointKind::Pin => chip::point(name)
                 .filter(|&n| n < SUPPLY_POINTS)
                 .map(Point),
-            PointKind::Pwm | PointKind::PwmPin => (name == "PH0").then_some(PH0),
+            PointKind::Pwm | PointKind::PwmPin => (name == "PH0").then_some(PH0_SHARE),
             PointKind::Serial => name
                 .strip_prefix("UART")
                 .and_then(|n| n.parse::<u32>().ok())
@@ -420,6 +425,10 @@ impl Processor for R16 {
 
     fn get(&self, point: Point) -> Value {
         match point {
+            PH0_SHARE => match self.core.value(PH0.0) {
+                Value::Level(high) => Value::Share(f64::from(u8::from(high))),
+                driven => driven,
+            },
             PH0 | Point(SUPPLY_POINTS..CIRCUIT_POINTS) => self.core.value(point.0),
             _ if Self::uart(point).is_some() => self.core.value(point.0),
             _ => self.driven.get(&point.0).cloned().unwrap_or(Value::Open),
