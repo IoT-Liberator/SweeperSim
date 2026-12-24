@@ -3,7 +3,7 @@
 use crate::Session;
 use glam::{Mat4, Vec3};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct SceneView {
     pub angle: f64,
     pub zoom: f64,
@@ -120,14 +120,30 @@ impl SceneView {
     }
 }
 impl Projection {
-    pub fn direct3d(&self) -> Mat4 {
+    /// [`Self::matrix`] for a scene drawn with a depth buffer, in OpenGL's range.
+    pub fn deep(&self) -> Mat4 {
         let mut matrix = self.matrix();
         // Eight times the shared depth scale still spans 256 m and resolves
         // the small parts of the robot drawn on the floor.
         matrix.z_axis.z *= 8.;
         matrix.x_axis.z *= 8.;
         matrix.y_axis.z *= 8.;
+        matrix
+    }
+    /// [`Self::deep`] in Direct3D's depth range.
+    pub fn direct3d(&self) -> Mat4 {
+        let mut matrix = self.deep();
         matrix.w_axis.z = 0.5;
         matrix
+    }
+    /// The direction towards the viewer, in the scene's frame.
+    pub fn eye(&self) -> Vec3 {
+        let (sn, cs) = self.angle.sin_cos();
+        let len = self.rise.hypot(self.tilt).max(1e-6);
+        Vec3::new(
+            (-sn * self.rise / len) as f32,
+            (-cs * self.rise / len) as f32,
+            (self.tilt / len) as f32,
+        )
     }
 }

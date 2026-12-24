@@ -378,23 +378,18 @@ impl Ui {
 
 /// What the scene's mesh shows: it is redrawn when this changes.
 fn scene_key(s: &State, area: &gtk::GLArea) -> impl PartialEq + Copy {
-    let f = s.view;
-    let live = s.run.as_ref().map_or((0, 0), |e| {
+    // What moves: the robot, its rays and trail, soft bodies and its map.
+    let run = s.run.as_ref().map_or((0, 0, 0, 0), |e| {
         (
-            if f.follow { e.live.sequence } else { 0 },
-            if e.view.triangles > 0 {
-                e.view.motion.sequence
-            } else {
-                0
-            },
+            e.live.sequence,
+            e.view.motion.sequence,
+            e.view.map.revision,
+            e.view.stats.brush_seconds.to_bits(),
         )
     });
     (
-        f.zoom,
-        f.pan,
-        f.iso,
-        f.angle,
-        live,
+        s.view,
+        run,
         area.width(),
         area.height(),
         adw::StyleManager::default().is_dark(),
@@ -533,7 +528,10 @@ fn scene_view(
 ) -> ScenePane {
     let page = page(pages, "sim", &s::screen_simulation());
     let canvas = area(state, areas, &s::scene_hint(), |s, e, c, w, h| {
-        draw::scene(c, e, s.view, w, h, !s.mesh.is_empty())
+        // With a mesh under it, the canvas leaves out what the mesh's renderer draws.
+        let mut view = s.view;
+        view.solid = s.mesh_frames > 0 && !s.mesh.is_empty() && matches!(view.map, 0 | 2);
+        draw::scene(c, e, view, w, h, view.solid)
     });
     gestures(state, &canvas, false);
     let mesh_area = gl_area(state, true);

@@ -276,13 +276,17 @@ fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
         .vexpand(true)
         .auto_render(false)
         .build();
-    let renderer = Rc::new(RefCell::new(None::<Renderer>));
+    // The view's renderer and, in the scene, the one of the robot standing there.
+    let renderer = Rc::new(RefCell::new(None::<(Renderer, Option<Renderer>)>));
     let store = renderer.clone();
     a.connect_unrealize(move |a| {
         a.make_current();
-        if let Some(mut r) = store.take() {
+        if let Some((mut view, robot)) = store.take() {
             if a.error().is_none() {
-                r.release()
+                view.release();
+                if let Some(mut robot) = robot {
+                    robot.release();
+                }
             }
         }
     });
@@ -291,7 +295,8 @@ fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
         let mut st = s.borrow_mut();
         let mut storage = renderer.borrow_mut();
         if storage.is_none() {
-            match Renderer::new(a, scene) {
+            let robot = scene.then(|| Renderer::new(a, false)).transpose();
+            match Renderer::new(a, scene).and_then(|view| Ok((view, robot?))) {
                 Ok(r) => *storage = Some(r),
                 Err(e) => {
                     st.problem = e;
@@ -299,19 +304,16 @@ fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
                 }
             }
         }
-        let renderer = storage.as_mut().unwrap();
+        let (renderer, robot) = storage.as_mut().unwrap();
         let w = a.width().max(1);
         let h = a.height().max(1);
-        if scene {
+        if let Some(robot) = robot {
             if let Some(run) = &st.run {
-                let vp = draw::Projection::new(run, st.view, w as f64, h as f64).matrix();
-                renderer.scene(
-                    st.version,
-                    &st.mesh,
-                    &run.view.soft[..run.view.triangles],
-                    vp,
-                );
-                st.mesh_frames += 1;
+                let size = (w as f64, h as f64);
+                match renderer.scene(robot, run, st.version, &st.mesh, st.view, size) {
+                    Ok(()) => st.mesh_frames += 1,
+                    Err(msg) => st.problem = msg,
+                }
             }
         } else {
             let p = st.run.as_ref().map(|e| e.view.motion).unwrap_or_default();

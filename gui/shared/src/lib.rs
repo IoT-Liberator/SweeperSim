@@ -13,6 +13,7 @@ pub mod readouts;
 pub mod reference;
 pub mod robot_model;
 pub mod scene;
+pub mod scene_overlay;
 pub mod scene_view;
 pub mod session;
 pub mod settings;

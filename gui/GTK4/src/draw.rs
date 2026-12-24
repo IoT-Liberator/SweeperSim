@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use gtk::cairo::Context;
 use std::f64::consts::TAU;
-pub use sweepersim_gui_shared::scene_view::{Projection, SceneView};
+pub use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::{
     diagrams::{self, Ink, Surface, P},
     Session,

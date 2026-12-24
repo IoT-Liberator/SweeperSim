@@ -183,6 +183,23 @@ impl Camera {
         Ok(Frame { camera, eye, links })
     }
 }
+impl Model {
+    /// The joints of the robot where the run has it in its scene: each from the
+    /// model's millimetres to the scene's metres, none for what is not there.
+    pub fn in_scene(&self, s: &crate::Session) -> Result<[Option<Mat4>; 18]> {
+        let robot = Camera {
+            subject: 0,
+            ..Default::default()
+        };
+        let seconds = [s.view.stats.brush_seconds; 2];
+        let frame = robot.frame(self, 1., &s.view.motion, s.running(), seconds, false)?;
+        let live = s.live;
+        let world = Mat4::from_translation(Vec3::new(live.x as f32, live.y as f32, 0.))
+            * Mat4::from_rotation_z(live.yaw as f32)
+            * Mat4::from_scale(Vec3::splat(0.001));
+        Ok(frame.links.map(|link| link.map(|joint| world * joint)))
+    }
+}
 /// Local preview controls only advance the example model. Live joint time
 /// always comes from the same runtime history as the physics inspector.
 #[derive(Clone, Copy)]

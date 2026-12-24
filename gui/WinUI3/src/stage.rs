@@ -4,7 +4,7 @@ use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    robot_model::{Camera, Mat4, Model, Vec3, MAX_ID},
+    robot_model::{Camera, Mat4, Model, MAX_ID},
     Result, Session,
 };
 
@@ -163,17 +163,10 @@ impl Stage {
         Ok(())
     }
 }
-/// The robot to stand in the scene: its pose on the floor, metres and radians.
-pub struct Placed<'a> {
-    pub physics: &'a sweepersim_gui_shared::Physics,
-    pub live: bool,
-    pub seconds: [f64; 2],
-    pub at: (f64, f64, f64),
-}
 impl Stage {
-    /// The robot's joints placed in the scene, loading its model on first use.
-    fn robot(&mut self, placed: &Placed) -> Result<[[f32; 16]; 32]> {
-        let id = placed.physics.model.clamp(1, MAX_ID);
+    /// The robot's joints in the scene, loading its model on first use.
+    fn robot(&mut self, s: &Session) -> Result<[[f32; 16]; 32]> {
+        let id = s.view.motion.model.clamp(1, MAX_ID);
         if self.model.as_ref().is_none_or(|m| m.id != id) {
             let model = Model::load(id)?;
             let (bytes, mut groups, files) = prepare(&model);
@@ -187,26 +180,11 @@ impl Stage {
                 .map_err(dx)?;
             self.model = Some(model);
         }
-        let camera = Camera {
-            subject: 0,
-            ..Default::default()
-        };
-        let frame = camera.frame(
-            self.model.as_ref().unwrap(),
-            1.,
-            placed.physics,
-            placed.live,
-            placed.seconds,
-            false,
-        )?;
-        let (x, y, yaw) = placed.at;
-        let world = Mat4::from_translation(Vec3::new(x as f32, y as f32, 0.))
-            * Mat4::from_rotation_z(yaw as f32)
-            * Mat4::from_scale(Vec3::splat(0.001));
+        let links = self.model.as_ref().unwrap().in_scene(s)?;
         let mut joints = [[0.; 16]; 32];
-        for (i, link) in frame.links.iter().enumerate() {
+        for (joint, link) in joints.iter_mut().zip(links) {
             if let Some(mat) = link {
-                joints[i] = (world * *mat).to_cols_array();
+                *joint = mat.to_cols_array();
             }
         }
         Ok(joints)
@@ -220,7 +198,7 @@ impl Stage {
         w: u32,
         h: u32,
         dark: bool,
-        placed: Option<&Placed>,
+        run: Option<&Session>,
         overlay: &[u8],
     ) -> Result<Bitmap> {
         if self.gpu.is_none() {
@@ -247,9 +225,9 @@ impl Stage {
                 [0.96, 0.97, 0.98, 1.]
             },
         };
-        let robot = match placed {
-            Some(placed) => Some(Uniforms {
-                joints: self.robot(placed)?,
+        let robot = match run {
+            Some(run) => Some(Uniforms {
+                joints: self.robot(run)?,
                 projection: world.projection,
                 eye: world.eye,
                 background: world.background,

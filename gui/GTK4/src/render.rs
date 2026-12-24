@@ -7,8 +7,10 @@ use std::{
     ptr,
 };
 use sweepersim_gui_shared::{
-    robot_model::{triangle, Mat4, Model, MAX_ID},
-    Physics, Result,
+    robot_model::{Mat4, Model, Vec3, MAX_ID},
+    scene_overlay,
+    scene_view::{Projection, SceneView},
+    Physics, Result, Session,
 };
 #[link(name = "GL")]
 unsafe extern "C" {
@@ -23,7 +25,9 @@ uniform mat4 vp;
 out vec3 tint;
 void main(){
  gl_Position=vp*vec4(point,1.);
- tint=color*(.70+.32*abs(dot(normal,normalize(vec3(.33,-.53,.81)))));
+ float light=.70+.32*abs(dot(normal,normalize(vec3(.33,-.53,.81))));
+ // A zero normal marks what is drawn unlit.
+ tint=color*(normal==vec3(0.)?1.:light);
 }"#;
 const SCENE_F: &str = "in vec3 tint;out vec4 outColor;void main(){outColor=vec4(tint,1.);}";
 pub struct Renderer {
@@ -116,9 +120,12 @@ impl Renderer {
             gl::DeleteProgram(self.program);
         }
     }
-    unsafe fn begin(&self) {
+    unsafe fn bind(&self) {
         gl::UseProgram(self.program);
         gl::BindVertexArray(self.vao);
+    }
+    unsafe fn begin(&self) {
+        self.bind();
         gl::Enable(gl::DEPTH_TEST);
         gl::DepthFunc(gl::LEQUAL);
         gl::DepthMask(gl::TRUE);
@@ -158,7 +165,21 @@ impl Renderer {
             );
         }
     }
-    pub fn scene(&mut self, version: u64, vertices: &[[f32; 9]], soft: &[[f32; 10]], camera: Mat4) {
+    /// The scene: its mesh, the run's robot standing in it, drawn with `robot`,
+    /// and what lies and moves over the mesh, all sharing one depth buffer.
+    pub fn scene(
+        &mut self,
+        robot: &mut Renderer,
+        run: &Session,
+        version: u64,
+        mesh: &[[f32; 9]],
+        view: SceneView,
+        (w, h): (f64, f64),
+    ) -> Result<()> {
+        let projection = Projection::new(run, view, w, h);
+        let camera = projection.deep();
+        let dark = adw::StyleManager::default().is_dark();
+        let over = scene_overlay::triangles(run, view, &projection, dark);
         unsafe {
             self.begin();
             self.matrix("vp", camera);
@@ -166,39 +187,33 @@ impl Renderer {
             if self.mesh_version != version {
                 gl::BufferData(
                     gl::ARRAY_BUFFER,
-                    size_of_val(vertices) as isize,
-                    vertices.as_ptr().cast(),
+                    size_of_val(mesh) as isize,
+                    mesh.as_ptr().cast(),
                     gl::STATIC_DRAW,
                 );
                 self.mesh_version = version;
             }
             self.attributes(true);
-            gl::DrawArrays(gl::TRIANGLES, 0, vertices.len() as i32);
-            if !soft.is_empty() {
-                let mut data = Vec::with_capacity(soft.len() * 3);
-                for tri in soft {
-                    triangle(
-                        &mut data,
-                        &tri[1..],
-                        if tri[0] == 1. {
-                            [0.64, 0.52, 0.37]
-                        } else {
-                            [0.56, 0.56, 0.58]
-                        },
-                    )
-                }
-                gl::BindBuffer(gl::ARRAY_BUFFER, self.ebo);
-                gl::BufferData(
-                    gl::ARRAY_BUFFER,
-                    (data.len() * 36) as isize,
-                    data.as_ptr().cast(),
-                    gl::STREAM_DRAW,
-                );
-                self.attributes(true);
-                gl::DrawArrays(gl::TRIANGLES, 0, data.len() as i32);
+            gl::DrawArrays(gl::TRIANGLES, 0, mesh.len() as i32);
+            robot.bind();
+            robot.load(run.view.motion.model.clamp(1, MAX_ID))?;
+            if let Some(model) = &robot.model {
+                robot.draw(camera, projection.eye(), &model.in_scene(run)?);
             }
+            self.bind();
+            gl::Disable(gl::BLEND);
+            gl::BindBuffer(gl::ARRAY_BUFFER, self.ebo);
+            gl::BufferData(
+                gl::ARRAY_BUFFER,
+                size_of_val(over.as_slice()) as isize,
+                over.as_ptr().cast(),
+                gl::STREAM_DRAW,
+            );
+            self.attributes(true);
+            gl::DrawArrays(gl::TRIANGLES, 0, over.len() as i32);
             self.end();
         }
+        Ok(())
     }
     pub fn stage(
         &mut self,
@@ -213,90 +228,101 @@ impl Renderer {
         } else {
             p.model.clamp(1, MAX_ID)
         };
-        let updated = self.model.as_ref().is_none_or(|m| m.id != id);
-        if updated {
-            self.model = Some(Model::load(id)?);
-        }
-        let model = self.model.as_ref().unwrap();
-        let frame = c.frame(model, aspect, p, live, time, true)?;
         unsafe {
             self.begin();
-            gl::ActiveTexture(gl::TEXTURE0);
-            if updated {
-                gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
-                gl::BufferData(
-                    gl::ARRAY_BUFFER,
-                    model.vertices.len() as isize,
-                    model.vertices.as_ptr().cast(),
-                    gl::STATIC_DRAW,
-                );
-                gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, self.ebo);
-                gl::BufferData(
-                    gl::ELEMENT_ARRAY_BUFFER,
-                    model.indices.len() as isize,
-                    model.indices.as_ptr().cast(),
-                    gl::STATIC_DRAW,
-                );
-                self.attributes(false);
-                for (_, id) in self.images.drain() {
-                    gl::DeleteTextures(1, &id);
-                }
-                for (&i, img) in &model.images {
-                    let mut id = 0;
-                    gl::GenTextures(1, &mut id);
-                    self.images.insert(i, id);
-                    gl::BindTexture(gl::TEXTURE_2D, id);
-                    gl::TexImage2D(
-                        gl::TEXTURE_2D,
-                        0,
-                        gl::RGBA as i32,
-                        img.width as i32,
-                        img.height as i32,
-                        0,
-                        gl::RGBA,
-                        gl::UNSIGNED_BYTE,
-                        img.pixels.as_ptr().cast(),
-                    );
-                    for wrap in [gl::TEXTURE_WRAP_S, gl::TEXTURE_WRAP_T] {
-                        gl::TexParameteri(gl::TEXTURE_2D, wrap, gl::CLAMP_TO_EDGE as i32);
-                    }
-                    gl::GenerateMipmap(gl::TEXTURE_2D);
-                }
-            }
-            let u = &self.locations;
-            gl::Enable(gl::BLEND);
-            gl::BlendFuncSeparate(
-                gl::SRC_ALPHA,
-                gl::ONE_MINUS_SRC_ALPHA,
-                gl::ONE,
-                gl::ONE_MINUS_SRC_ALPHA,
-            );
-            self.matrix("camera", frame.camera);
-            gl::Uniform3fv(u["eye"], 1, frame.eye.to_array().as_ptr());
-            gl::Uniform1i(u["decal"], 0);
-            for part in &model.parts {
-                let j = part.joint;
-                let Some(transform) = frame.links[j] else {
-                    continue;
-                };
-                self.matrix("transform", transform);
-                let m = &model.materials[part.material];
-                gl::Uniform4fv(u["paint"], 1, m.color.as_ptr());
-                gl::Uniform3fv(u["emission"], 1, m.emission.as_ptr());
-                gl::Uniform1f(u["rough"], m.roughness);
-                gl::Uniform1f(u["metal"], m.metalness);
-                let tex = self.images.get(&part.material).copied().unwrap_or_default();
-                gl::Uniform1i(u["textured"], (tex != 0) as i32);
-                gl::BindTexture(gl::TEXTURE_2D, tex);
-                gl::DrawElements(
-                    gl::TRIANGLES,
-                    part.index_count as i32,
-                    gl::UNSIGNED_INT,
-                    (part.first_index * 4) as *const c_void,
-                );
+            self.load(id)?;
+            if let Some(model) = &self.model {
+                let frame = c.frame(model, aspect, p, live, time, true)?;
+                self.draw(frame.camera, frame.eye, &frame.links);
             }
             self.end();
         }
         Ok(())
+    }
+    /// Puts robot `id` in this renderer's buffers, which must be bound.
+    unsafe fn load(&mut self, id: u32) -> Result<()> {
+        if self.model.as_ref().is_some_and(|m| m.id == id) {
+            return Ok(());
+        }
+        let model = Model::load(id)?;
+        gl::ActiveTexture(gl::TEXTURE0);
+        gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
+        gl::BufferData(
+            gl::ARRAY_BUFFER,
+            model.vertices.len() as isize,
+            model.vertices.as_ptr().cast(),
+            gl::STATIC_DRAW,
+        );
+        gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, self.ebo);
+        gl::BufferData(
+            gl::ELEMENT_ARRAY_BUFFER,
+            model.indices.len() as isize,
+            model.indices.as_ptr().cast(),
+            gl::STATIC_DRAW,
+        );
+        self.attributes(false);
+        for (_, id) in self.images.drain() {
+            gl::DeleteTextures(1, &id);
+        }
+        for (&i, img) in &model.images {
+            let mut id = 0;
+            gl::GenTextures(1, &mut id);
+            self.images.insert(i, id);
+            gl::BindTexture(gl::TEXTURE_2D, id);
+            gl::TexImage2D(
+                gl::TEXTURE_2D,
+                0,
+                gl::RGBA as i32,
+                img.width as i32,
+                img.height as i32,
+                0,
+                gl::RGBA,
+                gl::UNSIGNED_BYTE,
+                img.pixels.as_ptr().cast(),
+            );
+            for wrap in [gl::TEXTURE_WRAP_S, gl::TEXTURE_WRAP_T] {
+                gl::TexParameteri(gl::TEXTURE_2D, wrap, gl::CLAMP_TO_EDGE as i32);
+            }
+            gl::GenerateMipmap(gl::TEXTURE_2D);
+        }
+        self.model = Some(model);
+        Ok(())
+    }
+    /// Draws the loaded robot's parts where `links` puts its joints.
+    unsafe fn draw(&self, camera: Mat4, eye: Vec3, links: &[Option<Mat4>; 18]) {
+        let Some(model) = &self.model else { return };
+        gl::ActiveTexture(gl::TEXTURE0);
+        let u = &self.locations;
+        gl::Enable(gl::BLEND);
+        gl::BlendFuncSeparate(
+            gl::SRC_ALPHA,
+            gl::ONE_MINUS_SRC_ALPHA,
+            gl::ONE,
+            gl::ONE_MINUS_SRC_ALPHA,
+        );
+        self.matrix("camera", camera);
+        gl::Uniform3fv(u["eye"], 1, eye.to_array().as_ptr());
+        gl::Uniform1i(u["decal"], 0);
+        for part in &model.parts {
+            let j = part.joint;
+            let Some(transform) = links[j] else {
+                continue;
+            };
+            self.matrix("transform", transform);
+            let m = &model.materials[part.material];
+            gl::Uniform4fv(u["paint"], 1, m.color.as_ptr());
+            gl::Uniform3fv(u["emission"], 1, m.emission.as_ptr());
+            gl::Uniform1f(u["rough"], m.roughness);
+            gl::Uniform1f(u["metal"], m.metalness);
+            let tex = self.images.get(&part.material).copied().unwrap_or_default();
+            gl::Uniform1i(u["textured"], (tex != 0) as i32);
+            gl::BindTexture(gl::TEXTURE_2D, tex);
+            gl::DrawElements(
+                gl::TRIANGLES,
+                part.index_count as i32,
+                gl::UNSIGNED_INT,
+                (part.first_index * 4) as *const c_void,
+            );
+        }
     }
 }
