@@ -45,7 +45,8 @@ impl Running {
             return Err("this class runs its processor's image".into());
         };
         let slot = robot.slot(Role::Both).ok_or("the robot has no processor that does both")?.to_string();
-        let Some(ImageArtifacts::FlashImage(flash)) = images.get(&slot) else {
+        let Some(SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage(flash) }
+            | SlotImage::Custom { artifacts: ImageArtifacts::FlashImage(flash) }) = images.get(&slot) else {
             return Err(format!("slot {slot} boots from a flash image"));
         };
         let chip = rk3308::Rk3308::open(rk3308::Config {
@@ -183,7 +184,7 @@ impl Robot for Running {
         Ok(Advanced { now, show: from / SHOW_STEP != now / SHOW_STEP })
     }
 
-    fn input(&mut self, input: &Input, ending: bool) -> Result<Option<u64>, String> {
+    fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, String> {
         match input {
             Input::Button { id, hold } if !ending => {
                 let key = BUTTONS.iter().position(|b| b == id).ok_or("unknown button")?;

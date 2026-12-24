@@ -19,7 +19,7 @@ use crate::{
     library_runner::engine::{Graph, SceneSpec},
     processor::{Inspect, Inspected},
     robot::Robot as Description,
-    session::{Event, ImageArtifacts, Input, LocalTicks, Observation, SceneState, SlotId, StampTiming, VirtualTime},
+    session::{Event, Input, LocalTicks, Observation, SceneState, SlotId, SlotImage, StampTiming, VirtualTime},
 };
 use std::{collections::BTreeMap, io::Write, sync::Arc};
 
@@ -31,7 +31,7 @@ pub(crate) enum Processors {
     /// The chips themselves, emulated or virtualised, each running its image.
     Images {
         robot: Arc<Description>,
-        images: BTreeMap<String, ImageArtifacts>,
+        images: BTreeMap<String, SlotImage>,
         /// The seed of the body's noise.
         seed: u64,
     },
@@ -103,9 +103,13 @@ pub(crate) trait Robot {
     /// also when this fails.
     fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String>;
     /// Apply `input` now, or with `ending` end one that had a duration; the
-    /// tick at which it ends by itself, if it does. An error refuses the input
-    /// and changes nothing.
-    fn input(&mut self, input: &Input, ending: bool) -> Result<Option<u64>, String>;
+    /// tick at which it ends by itself, if it does. `out` holds what it made
+    /// happen. An error refuses the input and changes nothing.
+    fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, String>;
+    /// Tell what is held back to be told later: what happened while the robot
+    /// was made, events gathered in batches. Asked before the session says the
+    /// robot is loaded, when a run stops and before tracing goes off.
+    fn settle(&mut self, _out: &mut Vec<Happening>) {}
     fn trace(&mut self, on: bool);
     /// All values as they stand. Changes nothing.
     fn observe(&self) -> Observed;

@@ -227,7 +227,7 @@ impl Robot for LibraryRobot {
         Ok(Advanced { now: ms * tick::PER_MS, show: ms % self.sample_ms == 0 || ms % POSE_MS == 0 })
     }
 
-    fn input(&mut self, input: &Input, ending: bool) -> Result<Option<u64>, String> {
+    fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, String> {
         match input {
             Input::Button { id, hold } if !ending => self.press(id, tick::from_ns(hold.0)).map(Some),
             Input::Fault(spec) => {

@@ -657,7 +657,7 @@ impl EngineHost {
                 return unsupported("create", format!("slot {} boots from a flash image", slot.0));
             };
             existing(flash, "flash image")?;
-            images.insert(slot.0.clone(), artifacts.clone());
+            images.insert(slot.0.clone(), image.clone());
         }
         let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
         let capabilities = images_for(config);

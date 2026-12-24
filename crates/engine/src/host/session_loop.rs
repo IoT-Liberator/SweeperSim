@@ -188,11 +188,19 @@ impl<'a> Owner<'a> {
         self.emit(happened);
     }
 
+    fn settle(&mut self) {
+        let mut happened = Vec::new();
+        self.robot.settle(&mut happened);
+        self.emit(happened);
+    }
+
     fn land(&mut self, state: SessionState, reason: StopReason, steps: u32) {
         self.running = false;
         self.target = None;
         if state == SessionState::Stopped {
             self.close();
+        } else {
+            self.settle();
         }
         // A pause on request adds no event, so that the run publishes what an
         // unbroken one does; where the caller chose to stop, the board's
@@ -234,7 +242,10 @@ impl<'a> Owner<'a> {
     fn apply(&mut self, id: Option<u64>, input: Input) {
         let ending = id.is_none();
         let at = time_of(self.now);
-        let lasts = match self.robot.input(&input, ending) {
+        let mut happened = Vec::new();
+        let applied = self.robot.input(&input, ending, &mut happened);
+        self.emit(happened);
+        let lasts = match applied {
             Ok(lasts) => lasts,
             Err(detail) => {
                 if let Some(id) = id {
@@ -352,7 +363,12 @@ impl<'a> Owner<'a> {
                 self.pacer.pace = pace;
                 self.pacer.rebase(self.now);
             }
-            Command::Trace(on) => self.robot.trace(on),
+            Command::Trace(on) => {
+                if !on {
+                    self.settle();
+                }
+                self.robot.trace(on);
+            }
             Command::Inspect { slot, query, reply } => {
                 let _ = reply.send(self.robot.inspect(&slot, query));
             }
@@ -373,6 +389,7 @@ impl<'a> Owner<'a> {
         for (id, injection) in injections {
             self.admit(id, injection);
         }
+        self.settle();
         let clock = self.publish(true);
         self.shared.loaded(clock);
         loop {
