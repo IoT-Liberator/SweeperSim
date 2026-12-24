@@ -231,10 +231,11 @@ pub fn fixture(name: &str) -> Result<Settings> {
     }
     if name == "echo" {
         // Thumb: turn on USART1 (the console) and USART2 (the link to the Linux
-        // processor), then write a line to the console.
+        // processor, 115200 baud at the 8 MHz after a reset), then write a line
+        // to the console.
         for x in [
-            0x4805u16, 0x4906, 0x6181, 0x4906, 0x61c1, 0x4906, 0x4806, 0x60c1, 0x4806, 0x60c1,
-            0xe00c, 0xbf00,
+            0x4806u16, 0x4907, 0x6181, 0x4907, 0x61c1, 0x4808, 0x2145, 0x6081, 0x4905, 0x60c1,
+            0x4806, 0x60c1, 0xe00c, 0xbf00,
         ] {
             code.extend_from_slice(&x.to_le_bytes());
         }
