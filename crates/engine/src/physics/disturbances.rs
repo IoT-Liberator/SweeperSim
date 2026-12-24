@@ -3,7 +3,7 @@
 //! virtual; nothing here reads a clock or draws an unseeded value.
 
 use crate::session::{FaultSpec, FaultTarget, FaultValue};
-use crate::sil::link::{LinkFaultKind, DEFAULT_DELAY_MS};
+use crate::library_runner::link::{LinkFaultKind, DEFAULT_DELAY_MS};
 
 /// The line the event record keeps when a change takes effect.
 pub(crate) fn record(spec: &FaultSpec, ending: bool) -> String {

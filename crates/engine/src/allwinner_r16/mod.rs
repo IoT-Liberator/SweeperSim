@@ -100,7 +100,7 @@ pub(super) enum BootSource {
 
 pub(super) struct Config {
     pub robot: std::sync::Arc<crate::robot::Robot>,
-    pub registers: crate::sil::register_library::Selection,
+    pub registers: crate::library_runner::register_library::Selection,
     pub boot: BootSource,
     /// Raw ARM Image linked for this board, used as supplied, with a boot
     /// directory only.

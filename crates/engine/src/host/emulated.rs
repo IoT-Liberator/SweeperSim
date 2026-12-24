@@ -32,7 +32,7 @@ pub(crate) const SCHEDULED_PRESS: VirtualTime = VirtualTime(120_000_000_000);
 
 pub(crate) struct EmulatedPlan {
     pub robot: Arc<crate::robot::Robot>,
-    pub registers: crate::sil::register_library::Selection,
+    pub registers: crate::library_runner::register_library::Selection,
     pub boot: allwinner_r16::BootSource,
     pub kernel: Option<PathBuf>,
     pub firmware: PathBuf,

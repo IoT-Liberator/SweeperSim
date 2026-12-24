@@ -28,7 +28,7 @@ mod s50_wiring;
 mod scene;
 mod sensors;
 pub mod session;
-mod sil;
+mod library_runner;
 pub mod slam;
 mod tick;
 mod world;
@@ -45,8 +45,8 @@ pub(crate) use processor::stm32f103::FLASH;
 pub use observe::latest_io as robot_live;
 pub use observe::physics_history;
 pub use observe::true_pose as truth;
-pub use sil::names::is_board_signal;
-pub use sil::register_library as registers;
+pub use library_runner::names::is_board_signal;
+pub use library_runner::register_library as registers;
 pub use slam::record as slam_record;
 
 /// FNV-1a 64, the identity of files named in a recording. Not a security hash.

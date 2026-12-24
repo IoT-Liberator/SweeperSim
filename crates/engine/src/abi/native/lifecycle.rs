@@ -15,8 +15,8 @@ pub unsafe extern "C" fn sweepersim_native_processor_v1(
         if inbox.closed { return CLOSED; }
         if inbox.started { return BUSY; }
         let slot = match role {
-            crate::sil::register_library::MCU => &mut inbox.processors.mcu,
-            crate::sil::register_library::AP => &mut inbox.processors.ap,
+            crate::library_runner::register_library::MCU => &mut inbox.processors.mcu,
+            crate::library_runner::register_library::AP => &mut inbox.processors.ap,
             _ => return ERROR,
         };
         *slot = match kind {

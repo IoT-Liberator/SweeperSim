@@ -12,7 +12,7 @@ use crate::{
 };
 use std::{collections::VecDeque, sync::Arc};
 use crate::pins::{self as io, IrEdge, Outputs};
-use crate::sil::names;
+use crate::library_runner::names;
 
 /// The charging side with the board's circuit around it, and what they last
 /// showed.

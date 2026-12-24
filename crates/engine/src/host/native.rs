@@ -7,7 +7,7 @@
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use crate::session::*;
 use crate::robot::{ProcessorSpec, Role};
-use crate::sil::native::{Engine, Graph, ObserverText, SceneSpec, TickReport, POSE_MS, SCAN_MS};
+use crate::library_runner::engine::{Engine, Graph, ObserverText, SceneSpec, TickReport, POSE_MS, SCAN_MS};
 use std::{
     io::Write,
     sync::{mpsc, Arc},
@@ -167,7 +167,7 @@ impl Publisher {
     }
 
     /// Everything the libraries are given, as of the end of tick `ms`.
-    fn sensors(&self, at: VirtualTime, s: &crate::sil::native::Sensors) -> Vec<SensorObservation> {
+    fn sensors(&self, at: VirtualTime, s: &crate::library_runner::engine::Sensors) -> Vec<SensorObservation> {
         let mut list = vec![
             sensor("imu", at, SensorValue::Imu { frame: "imu".into(), accel_m_s2: s.accel, gyro_rad_s: s.gyro }),
             sensor("wheel.left.pulses", at, SensorValue::EncoderCount { pulses: s.pulses[0], rim_speed_m_s: s.wheels[0] }),

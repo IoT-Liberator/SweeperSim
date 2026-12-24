@@ -3,7 +3,7 @@
 //! order, and find the first output that differs. Open loop: the world does
 //! not react to what the new build commands.
 use crate::messages::Message;
-use crate::sil::firmware::Loaded;
+use crate::library_runner::firmware::Loaded;
 use std::path::{Path, PathBuf};
 use sweepersim_firmware::recording::{Recording};
 
@@ -40,7 +40,7 @@ pub fn recorded_processors(recording: &Path) -> Option<Vec<String>> {
 /// a result, not an error.
 pub fn replay(recording: &Path, libraries: &[(String, PathBuf)]) -> Result<Report, String> {
     let shown = |e: std::io::Error| format!("{}: {e}", recording.display());
-    if crate::sil::outdated::recording(recording) {
+    if crate::library_runner::outdated::recording(recording) {
         return Err(Message::LibraryRecordingOutdated.text());
     }
     let recording = Recording::open(recording).map_err(shown)?;

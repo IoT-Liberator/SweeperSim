@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sweepersim_native_board_robot_v1(ctx: *mut c_void, name
             None
         } else {
             let Ok(name) = (unsafe { text(name, "robot", MAX_PATH) }) else { return ERROR };
-            let Ok(robot) = sil::native::Graph::resolve(Some(name)) else { return ERROR };
+            let Ok(robot) = library_runner::engine::Graph::resolve(Some(name)) else { return ERROR };
             if !crate::robot::board_wired(&robot) { return ERROR; }
             Some(robot)
         };
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sweepersim_native_firmware_robot_v1(ctx: *mut c_void, n
             None
         } else {
             let Ok(name) = (unsafe { text(name, "robot", MAX_PATH) }) else { return ERROR };
-            let Ok(robot) = sil::native::Graph::resolve(Some(name)) else { return ERROR };
+            let Ok(robot) = library_runner::engine::Graph::resolve(Some(name)) else { return ERROR };
             Some(robot)
         };
         inbox.firmware_robot = choice;
@@ -275,10 +275,10 @@ pub unsafe extern "C" fn sweepersim_native_run_firmware_v1(
         let mut control = || session.next();
         let robot = match session.lock().firmware_robot.take() {
             Some(robot) => robot,
-            None => sil::native::Graph::resolve(None)?,
+            None => library_runner::engine::Graph::resolve(None)?,
         };
-        let graph = sil::native::Graph::of(robot, &filled)?;
-        session.record(false, |recorder| sil::run_in_process(&graph, &scene, seconds, recorder, out, &mut control))
+        let graph = library_runner::engine::Graph::of(robot, &filled)?;
+        session.record(false, |recorder| library_runner::run_in_process(&graph, &scene, seconds, recorder, out, &mut control))
     })
 }
 

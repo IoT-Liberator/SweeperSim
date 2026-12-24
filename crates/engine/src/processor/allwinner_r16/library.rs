@@ -3,7 +3,7 @@
 //! peripherals and nothing else, no guest memory, operating system or emulator.
 
 use super::{Core, IpcStats, HZ};
-use crate::sil::register_library::{RegisterLibrary, PeripheralBus, AP, S50};
+use crate::library_runner::register_library::{RegisterLibrary, PeripheralBus, AP, S50};
 use std::path::Path;
 use sweepersim_chip_allwinner_r16::{BoardOutput, DeviceIo};
 use sweepersim_worker_link::proto::{path, Value, BoardStatus, QuantumReply, QuantumRequest, TRACE_READS};

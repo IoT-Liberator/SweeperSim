@@ -3,7 +3,7 @@
 //! emulated board and work on that processor's registers. They never see the
 //! world's body state, motor integration, map, or the other CPU's registers.
 use crate::messages::Message;
-use crate::sil::native::Library;
+use crate::library_runner::engine::Library;
 pub use sweepersim_firmware::registers::{PROFILE_S50 as S50, ROLE_AP as AP, ROLE_MCU as MCU, VERSION};
 use sweepersim_firmware::registers::{RegisterBus, READY};
 use std::{
@@ -65,9 +65,9 @@ type Destroy = unsafe extern "C" fn(*mut c_void);
 /// Why `path`, which lacks the functions, is not a register library.
 fn other_kind(library: &Library, path: &Path) -> String {
     let file = &path.display().to_string();
-    if library.symbol(crate::sil::outdated::REGISTERS).is_ok() {
+    if library.symbol(crate::library_runner::outdated::REGISTERS).is_ok() {
         Message::LibraryRegistersOutdated { file }.text()
-    } else if library.symbol(crate::sil::firmware::EXPORT).is_ok() {
+    } else if library.symbol(crate::library_runner::firmware::EXPORT).is_ok() {
         Message::LibraryIsFirmware { file }.text()
     } else {
         Message::LibraryNotRegisters { file }.text()

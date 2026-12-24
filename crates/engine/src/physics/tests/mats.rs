@@ -15,7 +15,7 @@ pub(super) struct Run {
 }
 
 impl Run {
-    pub(super) fn new(spec: &crate::sil::native::SceneSpec, ground: &Arc<Ground>, pose: [f64; 3]) -> Self {
+    pub(super) fn new(spec: &crate::library_runner::engine::SceneSpec, ground: &Arc<Ground>, pose: [f64; 3]) -> Self {
         let scan = lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, pose, 0, [0.0; 3])
             .unwrap()
             .attach_ground(Some(ground.clone()))
@@ -135,7 +135,7 @@ fn a_mat_floating_over_the_floor_holds_the_castor_unseen() {
 fn the_default_scene_bath_mat_is_crossed() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default/house.json");
     let command = crate::scene::json::scene_file(&path).unwrap();
-    let spec = crate::sil::native::SceneSpec::parse(&command).unwrap();
+    let spec = crate::library_runner::engine::SceneSpec::parse(&command).unwrap();
     let ground = Ground::load_for(&spec.ground, spec.width, spec.height, spec.cell, &spec.grid, spec.start, robot::s50())
         .unwrap()
         .expect("a scene with ground");

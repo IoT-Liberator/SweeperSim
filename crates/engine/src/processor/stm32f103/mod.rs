@@ -14,7 +14,7 @@ use outputs::peek;
 
 use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
 use crate::{
-    sil::register_library::{PeripheralBus, RegisterLibrary},
+    library_runner::register_library::{PeripheralBus, RegisterLibrary},
     tick,
 };
 use s50_stm32::{system::VmEvent, Mcu};

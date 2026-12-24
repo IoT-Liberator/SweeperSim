@@ -172,7 +172,7 @@ fn telemetry_closes_the_descriptor_before_returning_even_on_panic() {
 #[test]
 fn processor_choices_are_per_role_atomic_and_prestart_only() {
     use super::{Processor, sweepersim_native_processor_v1 as select};
-    use crate::sil::register_library::{AP, MCU};
+    use crate::library_runner::register_library::{AP, MCU};
     use std::{ffi::CString, ptr::null};
     let s = Session::default();
     let ctx = (&s as *const Session).cast_mut().cast();
@@ -369,7 +369,7 @@ fn magnetic_command_round_trips_with_all_geometry_and_accepts_a_headless_overrid
     assert_eq!(ground.mesh, Some(dir.join("m")));
     assert_eq!(ground.surface, Some(dir.join("s")));
     assert_eq!(ground.soft, Some(dir.join("b")));
-    assert_eq!(crate::sil::native::SceneSpec::parse(&scene.scene).unwrap().ground, *ground);
+    assert_eq!(crate::library_runner::engine::SceneSpec::parse(&scene.scene).unwrap().ground, *ground);
     let override_config = parse(vec!["--magnetic-field-ut".into(), "0,1,-2".into()]).unwrap();
     assert_eq!(override_config.scene, scene.scene);
     assert_eq!(override_config.magnetic_field_ut.unwrap().to_string(), "0,1,-2");

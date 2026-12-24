@@ -2,7 +2,7 @@
 //! The simulator's side of the firmware interface: one library loaded for one
 //! processor, its private copy, what it is told of the robot, and its steps.
 
-use super::native::Library;
+use super::engine::Library;
 use super::names::{self, Sink, Source};
 use super::recording::Tape;
 use super::link::ns;
@@ -144,7 +144,7 @@ impl Loaded {
             let has = |name: &[u8]| library.symbol(name).is_ok();
             if has(b"sweepersim_register_library_v1_supports\0") {
                 Message::LibraryIsRegisters { file }.text()
-            } else if crate::sil::outdated::FIRMWARE.iter().any(|name| has(name)) {
+            } else if crate::library_runner::outdated::FIRMWARE.iter().any(|name| has(name)) {
                 Message::LibraryOutdated { file }.text()
             } else {
                 Message::LibraryUnknown { file }.text()

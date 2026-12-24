@@ -7,15 +7,15 @@ fn folder() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default")
 }
 
-fn spec() -> crate::sil::native::SceneSpec {
+fn spec() -> crate::library_runner::engine::SceneSpec {
     let command = crate::scene::json::scene_file(&folder().join("house.json")).unwrap();
-    crate::sil::native::SceneSpec::parse(&command).unwrap()
+    crate::library_runner::engine::SceneSpec::parse(&command).unwrap()
 }
 
 /// The scene as a run loads it, the robot at `at` in map metres. Loading
 /// refuses a soft body that overlaps the mesh, so a rigid copy of the sofa
 /// or of the beanbag left behind fails here.
-fn scan(spec: &crate::sil::native::SceneSpec, at: [f64; 3]) -> lidar::Lidar {
+fn scan(spec: &crate::library_runner::engine::SceneSpec, at: [f64; 3]) -> lidar::Lidar {
     lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, at, 0, [0.; 3])
         .unwrap()
         .with_sensor(robot::s50().scanner())
@@ -238,7 +238,7 @@ fn travel(run: &mut mats::Run, start: [f64; 3], heading: f64, speed: f64, distan
     (gone, pressed)
 }
 
-fn ground(spec: &crate::sil::native::SceneSpec) -> Arc<Ground> {
+fn ground(spec: &crate::library_runner::engine::SceneSpec) -> Arc<Ground> {
     Ground::load_for(&spec.ground, spec.width, spec.height, spec.cell, &spec.grid, spec.start, robot::s50())
         .unwrap()
         .expect("a scene with ground")

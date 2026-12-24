@@ -78,8 +78,8 @@ pub struct CreateOptions {
     pub board_access: bool,
 }
 
-pub use crate::sil::link::{LinkConfig, LinkFaultKind, LinkFaultRule};
-pub use crate::sil::native::replay::{recorded_processors, replay, Difference as ReplayDifference, Report as ReplayReport};
+pub use crate::library_runner::link::{LinkConfig, LinkFaultKind, LinkFaultRule};
+pub use crate::library_runner::engine::replay::{recorded_processors, replay, Difference as ReplayDifference, Report as ReplayReport};
 
 /// A recording of what the libraries are given and answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -370,7 +370,7 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
 /// The names of the firmware interface that the robot `value` names has: its
 /// figures, then each processor's inputs and outputs.
 pub fn firmware_names(value: Option<&str>) -> Result<String, String> {
-    use crate::sil::names;
+    use crate::library_runner::names;
     let selected = chosen(value)?;
     let robot = &selected.robot;
     let mut text = format!("robot {}\nfigures\n", selected.id());
@@ -404,7 +404,7 @@ pub fn offered_firmware(value: &str, libraries: &[PathBuf]) -> BTreeMap<String, 
     let Ok(choice) = crate::robot::resolve_value(value) else { return BTreeMap::new() };
     let robot = &choice.robot;
     let lanes = crate::robot::lanes(&robot.processors);
-    let made: Vec<_> = libraries.iter().filter_map(|file| Some((file, crate::sil::firmware::made_for(file)?))).collect();
+    let made: Vec<_> = libraries.iter().filter_map(|file| Some((file, crate::library_runner::firmware::made_for(file)?))).collect();
     let is = |processors: &str, name: &str| processors.split_whitespace().any(|p| p == name);
     let for_this_board = made.iter().find(|(_, (boards, processors))| {
         let board = robot.board.as_deref().unwrap_or_default();
@@ -513,7 +513,7 @@ impl EngineHost {
         }
         existing(&config.scene.asset, "scene")?;
         let command = scene_command(&config.scene.asset, &config.scene.start)?;
-        let spec = crate::sil::native::SceneSpec::parse(&command)
+        let spec = crate::library_runner::engine::SceneSpec::parse(&command)
             .map_err(|detail| SessionError::InvalidArgument { detail })?;
         let start = Pose { position_m: [spec.start[0], spec.start[1], 0.0], rpy_rad: [0.0, 0.0, spec.start[2]] };
         let scene_state = Arc::new(SceneState { revision: 0, config: config.scene.clone(), objects: Vec::new() });
@@ -551,7 +551,7 @@ impl EngineHost {
                 let selected = Arc::new(choice.robot);
                 let capabilities = native_for(&selected);
                 let libraries = config.slots.keys().map(|slot| Ok((slot.0.clone(), library(&slot.0)?))).collect::<SessionResult<Vec<_>>>()?;
-                let mut graph = crate::sil::native::Graph::of(selected, &libraries)
+                let mut graph = crate::library_runner::engine::Graph::of(selected, &libraries)
                     .map_err(|detail| SessionError::InvalidArgument { detail })?;
                 if let Some(link) = &options.link {
                     link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
@@ -591,7 +591,7 @@ impl EngineHost {
         options: &CreateOptions,
         processors: Vec<ProcessorSpec>,
     ) -> SessionResult<Built> {
-        use crate::sil::register_library::{Selection};
+        use crate::library_runner::register_library::{Selection};
         let names = board_slots(&robot);
         let floors = robot.floor_names();
         let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];

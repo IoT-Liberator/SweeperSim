@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 
-use crate::sil::names::Sink;
+use crate::library_runner::names::Sink;
 
 fn room() -> String {
     format!("lidar 40 40 0.1 2 2 0 {}", ".".repeat(1600))
@@ -37,7 +37,7 @@ fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
             super::beams(batch, scanner, 0.0, &mut given).unwrap();
             assert_eq!(given.len(), batch.len());
             for (src, delivered) in batch.iter().zip(&given) {
-                assert_eq!(crate::sil::link::ns(src.tick), delivered.time_ns);
+                assert_eq!(crate::library_runner::link::ns(src.tick), delivered.time_ns);
                 if delivered.metres == 0. { misses += 1; }
                 assert_eq!(src.blocked, delivered.metres == 0.);
             }
@@ -65,7 +65,7 @@ fn a_ray_out_of_the_scanners_range_is_refused() {
 /// walled 4 x 3 m room, at its middle and turned by 0.3 rad.
 fn firmware_engine(name: &str) -> (Engine, Arc<crate::robot::Robot>) {
     let robot = crate::robot::s50().clone();
-    let library = crate::sil::firmware::test_library(name);
+    let library = crate::library_runner::firmware::test_library(name);
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let spec = SceneSpec::parse(&format!("lidar 80 60 0.05 2 1.5 0.3 {grid}")).unwrap();
@@ -79,7 +79,7 @@ fn firmware_engine(name: &str) -> (Engine, Arc<crate::robot::Robot>) {
 #[test]
 fn a_ray_ends_on_the_wall() {
     let (mut engine, robot) = firmware_engine("scan");
-    let figures = crate::sil::names::figures(&robot, &[]);
+    let figures = crate::library_runner::names::figures(&robot, &[]);
     let figure = |name: &str| figures.iter().find(|f| f.0 == name).unwrap().2;
     let (mut hits, mut worst) = (0, 0.0_f64);
     for _ in 0..1500 {
@@ -127,7 +127,7 @@ fn pair(library: &std::path::Path) -> Graph {
 /// byte by byte as the wire brings it.
 #[test]
 fn two_libraries_talk_through_their_ports() {
-    let library = crate::sil::firmware::test_library("talk");
+    let library = crate::library_runner::firmware::test_library("talk");
     let graph = pair(&library);
     let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None).unwrap();
     std::fs::remove_file(library).unwrap();
@@ -143,7 +143,7 @@ fn two_libraries_talk_through_their_ports() {
 /// What two libraries were given and answered replays into them, byte for byte.
 #[test]
 fn a_recording_of_firmware_replays() {
-    let library = crate::sil::firmware::test_library("talk");
+    let library = crate::library_runner::firmware::test_library("talk");
     let file = library.with_extension("rec");
     let mut graph = pair(&library);
     graph.record =
