@@ -111,7 +111,9 @@ struct SessionSetupSheet: View {
       Text(only).font(.caption).foregroundStyle(.secondary)
     }
     if draft.offersWholeRobot {
-      Toggle(L.settingsWholeLibrary, isOn: $draft.wholeRobot)
+      Toggle(
+        L.settingsWholeLibrary,
+        isOn: Binding(get: { draft.usesWholeRobot }, set: { draft.wholeRobot = $0 }))
     }
     if let motion = draft.robot.motion {
       Picker(processorTitle(motion), selection: Binding(get: { draft.effectiveMCU }, set: { draft.choose(mcu: $0) })) {

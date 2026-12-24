@@ -126,11 +126,12 @@ pub struct Setup {
     own: Option<String>,
     /// The choices, also while the robot does not offer them.
     fills: [Fill; 2],
-    /// One library for the whole robot, where the robot offers it.
-    whole: bool,
+    /// One library for the whole robot, where the robot offers it; `None` as
+    /// the offered example is.
+    whole: Option<bool>,
     library_board: bool,
     pub map_saving: bool,
-    /// Where the example libraries are.
+    /// Where the examples of the emulated board are.
     examples: PathBuf,
 }
 
@@ -145,9 +146,13 @@ impl Setup {
                 .then(|| value.clone()),
             value,
             fills: [Fill::Library; 2],
-            // Without a library for either processor, the whole robot's.
-            whole: !cfg.whole.as_os_str().is_empty()
-                || cfg.mcu.as_os_str().is_empty() && cfg.nav.as_os_str().is_empty(),
+            whole: if !cfg.whole.as_os_str().is_empty() {
+                Some(true)
+            } else if cfg.mcu.as_os_str().is_empty() && cfg.nav.as_os_str().is_empty() {
+                None
+            } else {
+                Some(false)
+            },
             library_board: cfg.board() && cfg.linux_library && cfg.flash.as_os_str().is_empty(),
             map_saving: cfg.map_saving,
             examples: crate::output(),
@@ -195,7 +200,7 @@ impl Setup {
                 None
             }
             Change::WholeRobot(on) => {
-                self.whole = on;
+                self.whole = Some(on);
                 None
             }
             Change::LibraryBoard(on) => {
@@ -384,7 +389,10 @@ impl Setup {
 
     /// One library is the whole robot.
     pub fn is_whole(&self) -> bool {
-        self.whole && self.offers_whole_robot()
+        let whole = self
+            .whole
+            .unwrap_or_else(|| self.robot.offered.contains_key("all"));
+        whole && self.offers_whole_robot()
     }
 
     /// Libraries may take the processors' places on the emulated board.
@@ -426,20 +434,18 @@ impl Setup {
     /// The library fields a change touches: those that are empty or hold an
     /// example that no longer fits get the one that does, if it is there.
     fn suggestions(&self, path: impl Fn(File) -> PathBuf) -> Vec<(File, PathBuf)> {
-        let [any, board_mcu, board_linux] = [
-            "minimal_universal",
-            "sweepersim_fw_s50",
-            "sweepersim_node_s50_ap",
-        ]
-        .map(|name| beside(&self.examples, name));
+        let [board_mcu, board_linux] = ["sweepersim_fw_s50", "sweepersim_node_s50_ap"]
+            .map(|name| beside(&self.examples, name));
         let board = self.is_board();
-        // The example is a whole robot, so it fits neither of two processors.
         let single = self.processor(MOTION).is_none();
+        let offered = |slot: &str| self.robot.offered.get(slot);
+        let of = |processor: usize| self.processor(processor).and_then(|p| offered(&p.slot));
         let fitting = |file| match file {
-            File::RobotLibrary => Some(&any),
-            File::McuLibrary => board.then_some(&board_mcu),
-            _ if single => (!board).then_some(&any),
-            _ => board.then_some(&board_linux),
+            File::RobotLibrary => offered("all"),
+            File::McuLibrary if board => Some(&board_mcu),
+            File::McuLibrary => of(MOTION),
+            _ if board => Some(&board_linux).filter(|_| !single),
+            _ => of(LINUX),
         };
         [
             File::RobotLibrary,
@@ -451,7 +457,8 @@ impl Setup {
         .filter_map(|file| {
             let current = path(file);
             let fitting = fitting(file);
-            let example = [&any, &board_mcu, &board_linux].contains(&&current);
+            // An example that came with the app gives way; the reader's stays.
+            let example = current.parent() == Some(&self.examples);
             let replace = current.as_os_str().is_empty() || example && fitting != Some(&current);
             let new = fitting.filter(|f| f.is_file()).cloned().unwrap_or_default();
             (replace && new != current).then_some((file, new))

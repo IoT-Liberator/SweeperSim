@@ -890,14 +890,14 @@ struct SessionChecks {
       let run = LinuxRun(bundled: bundled)
       precondition(run.physics.latest == nil && run.scanBeams.isEmpty)
       var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: bundled)
-      setup.wholeRobot = !board
+      if board { setup.wholeRobot = false }
       setup.libraryBoard = board
       run.apply(setup)
       let profile = run.robot
       let job: NativeRuntime.Job
       switch try run.setup.job(scene: scene, bundled: bundled) {
       case .firmware(let libraries, let command, _, let r):
-        precondition(libraries.map(\.slot) == ["all"] && !board)
+        precondition(libraries.map(\.slot) == ["mcu", "ap"] && !board)
         job = .firmware(libraries, sceneCommand: command, seconds: 0.6, robot: r)
       case .board(var chosen):
         precondition(board)

@@ -168,18 +168,25 @@ fn stdio_both_revisions_of_the_native_s50() {
                 assert_eq!(slots, &json!({"ap": if alias.is_some() { "owner_ap" } else { "minimal_universal" }}));
             } else if alias.is_some() {
                 assert_eq!(slots, &json!({"ap":"owner_ap","mcu":"owner_mcu"}));
+            } else if Path::new(env!("CARGO_BIN_EXE_sweepersim"))
+                .with_file_name(format!("{}sweep_firmware{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX))
+                .exists()
+            {
+                assert_eq!(slots, &json!({"ap":"sweep_firmware","mcu":"sweep_firmware"}));
             } else {
                 assert_eq!(slots, &json!({"all":"minimal_universal"}));
             }
+            // The example that drives at once after Start.
+            let drives = if alias.is_none() && model == "roborock_s50" { json!({"all":"minimal_universal"}) } else { slots.clone() };
             let mut make =
-                json!({"model":model,"scene":plan["scene"],"slots":slots,"start_now":false});
+                json!({"model":model,"scene":plan["scene"],"slots":drives,"start_now":false});
             assert_eq!(
                 c.call("session_create", json!({"path":"CANNOT_ECHO"}))["rpc_error"],
                 -32602
             );
             assert_eq!(c.call("CANNOT_ECHO", json!({}))["rpc_error"], -32602);
             let mut invalid = make.clone();
-            invalid["slots"]["ap"] = json!("CANNOT_ECHO");
+            invalid["slots"] = json!({"ap":"CANNOT_ECHO"});
             assert_eq!(
                 c.call("session_create", invalid)["error"]["code"],
                 "invalid_argument"
@@ -267,7 +274,7 @@ fn discovery_and_policy_need_no_session() {
     let list = c.call("session_status", json!({}));
     assert_eq!(list, json!({"sessions":[]}));
     let catalog = c.call("sim_catalog", json!({}));
-    assert_eq!(catalog["slots"], json!({"all":"minimal_universal"}));
+    assert!(catalog["slots"] == json!({"all":"minimal_universal"}) || catalog["slots"]["ap"] == "sweep_firmware");
     assert_eq!(
         c.call("sim_catalog", json!({"model":"switchbot_k10_plus"}))["error"]["code"],
         "invalid_argument"

@@ -60,9 +60,10 @@ cargo build "${cargo_args[@]}" -p sweepersim-engine --bin sweepersim-bench --lib
 # Trusted public examples. SIL libraries and board nodes are separate interfaces.
 cargo build "${cargo_args[@]}" --manifest-path firmware/Cargo.toml --lib \
   -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
-# The SIL example without a firmware profile, for the robots that are not the S50.
+# The demo firmware: the S50's, and the one for any other robot.
+cargo build "${cargo_args[@]}" --manifest-path examples/sweep-s50/Cargo.toml -p sweep-firmware
 cargo build "${cargo_args[@]}" -p minimal-universal
-examples=(libsweepersim_fw_s50 libsweepersim_node_s50_ap libminimal_universal)
+examples=(libsweepersim_fw_s50 libsweepersim_node_s50_ap libsweep_firmware libminimal_universal)
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
 cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker

@@ -25,6 +25,7 @@ done
 pkgs=(-p sweepersim-engine -p minimal-universal)
 if ((build_board)); then pkgs+=(-p sweepersim-unicorn-worker); fi
 cargo build "${cargo_args[@]}" "${pkgs[@]}"
+cargo build "${cargo_args[@]}" --manifest-path examples/sweep-s50/Cargo.toml -p sweep-firmware --target-dir target
 cargo build "${cargo_args[@]}" --workspace --manifest-path firmware/Cargo.toml --target-dir target
 if ((build_board)); then
     bash tools/unicorn/build.sh

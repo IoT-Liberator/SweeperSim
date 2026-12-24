@@ -12,7 +12,7 @@ foreach($item in Get-ChildItem -LiteralPath $sdk){
     Copy-Item -LiteralPath $item.FullName -Destination $dir -Recurse -Force
 }
 Copy-Item -LiteralPath "$from\sweepersim-winui.exe" -Destination "$Destination\SweeperSim.exe" -Force
-Copy-Item -LiteralPath "$root\target\release\sweepersim_fw_s50.dll","$root\target\release\sweepersim_engine.dll","$root\target\release\minimal_universal.dll","$root\target\release\sweepersim-unicorn-worker.exe" -Destination $Destination -Force
+Copy-Item -LiteralPath "$root\target\release\sweepersim_fw_s50.dll","$root\target\release\sweepersim_engine.dll","$root\target\release\minimal_universal.dll","$root\target\release\sweep_firmware.dll","$root\target\release\sweepersim-unicorn-worker.exe" -Destination $Destination -Force
 Copy-Item -LiteralPath "$root\.work\unicorn\win-x64\unicorn.dll","$root\.work\unicorn\win-x64\timer.dll" -Destination "$Destination\worker" -Force
 if($IncludeAssets){
     $null=New-Item -ItemType Directory -Force -Path "$Destination\robots","$Destination\scenes","$Destination\Viewer"

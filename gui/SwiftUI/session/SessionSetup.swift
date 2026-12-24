@@ -162,8 +162,6 @@ enum SetupFile: String, CaseIterable, Decodable {
   case bootDirectory = "boot_directory"
   case linuxImage = "flash_image"
 
-  /// The example firmware: one library that is the whole robot.
-  static let exampleRobot = "libminimal_universal.dylib"
   /// The examples that stand in for the processors of the S50's board.
   static let exampleBoardMCU = "libsweepersim_fw_s50.dylib"
   static let exampleBoardAP = "libsweepersim_node_s50_ap.dylib"
@@ -182,8 +180,8 @@ struct SessionSetup: Equatable {
   var mcu: McuSource
   var ap: ApSource
   /// With two libraries: one library for the whole robot, where the engine
-  /// takes it.
-  var wholeRobot = true
+  /// takes it; nil as the offered example is.
+  var wholeRobot: Bool?
   /// With two libraries: each takes its processor's place on the emulated
   /// board instead of running as firmware.
   var libraryBoard = false
@@ -227,7 +225,9 @@ struct SessionSetup: Equatable {
   var bothLibraries: Bool { effective == .libraries }
   var offersWholeRobot: Bool { bothLibraries && robot.wholeLibrary }
   /// One library is the whole robot.
-  var usesWholeRobot: Bool { offersWholeRobot && wholeRobot }
+  var usesWholeRobot: Bool {
+    offersWholeRobot && (wholeRobot ?? (robot.engine?.offered["all"] != nil))
+  }
   var offersLibraryBoard: Bool { bothLibraries && !usesWholeRobot && robot.boardLibraries }
   /// The libraries run as firmware, without an emulated board.
   var usesFirmware: Bool { bothLibraries && !(offersLibraryBoard && libraryBoard) }
@@ -319,15 +319,18 @@ struct SessionSetup: Equatable {
   }
 
   func bundledFile(_ slot: SetupFile, _ bundled: BundledImages) -> URL? {
-    // The firmware example is a whole robot: it fits neither of two processors.
+    /// The example firmware the engine offers for this slot.
+    func offered(_ slot: String?) -> URL? {
+      slot.flatMap { robot.engine?.offered[$0] }.map { URL(fileURLWithPath: $0) }
+    }
     let single = robot.motion == nil
     return switch slot {
-    case .robotLibrary: bundled.example(SetupFile.exampleRobot)
-    case .mcuLibrary: usesFirmware ? nil : bundled.example(SetupFile.exampleBoardMCU)
+    case .robotLibrary: offered("all")
+    case .mcuLibrary:
+      usesFirmware ? offered(robot.motion?.slot) : bundled.example(SetupFile.exampleBoardMCU)
     case .navigationLibrary:
-      single
-        ? (usesFirmware ? bundled.example(SetupFile.exampleRobot) : nil)
-        : (usesFirmware ? nil : bundled.example(SetupFile.exampleBoardAP))
+      usesFirmware
+        ? offered(robot.linux?.slot) : single ? nil : bundled.example(SetupFile.exampleBoardAP)
     case .mcuImage: bundled.firmware.map { URL(fileURLWithPath: $0) }
     case .bootDirectory: bundled.linuxRoot.map { URL(fileURLWithPath: $0, isDirectory: true) }
     case .linuxImage, .kernel: nil

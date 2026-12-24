@@ -24,6 +24,7 @@ try {
     if($Offline){ $flags+='--offline';$env:CARGO_NET_OFFLINE='true' }
     if(!$UiOnly){
         Invoke-BuildStep 'cargo.exe' (@('build','-p','sweepersim-engine','-p','minimal-universal','-p','sweepersim-unicorn-worker')+$flags)
+        Invoke-BuildStep 'cargo.exe' (@('build','--manifest-path','examples/sweep-s50/Cargo.toml','-p','sweep-firmware','--target-dir','target')+$flags)
         Invoke-BuildStep 'cargo.exe' (@('build','--workspace','--manifest-path','firmware/Cargo.toml','--target-dir','target')+$flags)
         & "$PSScriptRoot\unicorn\build.ps1" -Offline:$Offline
     }

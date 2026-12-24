@@ -45,6 +45,8 @@ pub struct Robot {
     pub choices: Vec<BTreeMap<String, Kind>>,
     pub libraries_only: Option<String>,
     pub mcu_bench: bool,
+    /// The example libraries the robot is offered first, by slot.
+    pub offered: BTreeMap<String, std::path::PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -56,10 +58,15 @@ struct Catalog {
 /// The robot that `--robot value` selects.
 pub fn robot(value: &str) -> Result<Robot> {
     let extra = CString::new(serde_json::json!([value]).to_string()).map_err(|e| e.to_string())?;
+    let folder = crate::output();
+    let examples = crate::EXAMPLES.map(|name| crate::beside(&folder, name));
+    let examples =
+        CString::new(serde_json::json!(examples).to_string()).map_err(|e| e.to_string())?;
     let mut reply = Vec::<u8>::new();
     if unsafe {
         ffi::catalog(
             extra.as_ptr(),
+            examples.as_ptr(),
             collect,
             (&mut reply as *mut Vec<u8>) as usize,
         )

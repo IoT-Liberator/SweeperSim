@@ -2,7 +2,7 @@
 //! Models, firmware artifacts, templates and scenes of this server.
 
 use super::*;
-use sweepersim_engine::host::recorded_processors;
+use sweepersim_engine::host::{offered_firmware, recorded_processors};
 
 impl Adapter {
     pub(super) fn model(&self, id: &Value) -> Answer<&Model> {
@@ -18,12 +18,14 @@ impl Adapter {
             let ids = ["owner_ap", "owner_mcu"];
             return Value::Object(model.facts.slots.iter().zip(ids).map(|(slot, id)| (slot.clone(), json!(id))).collect());
         }
-        // The example is the whole robot; with one processor, that one.
-        let slot = match &model.facts.slots[..] {
-            [only] => only.as_str(),
-            _ => "all",
-        };
-        json!({slot: DEMO})
+        // Else what the engine offers of the examples beside the server.
+        let examples: Vec<PathBuf> =
+            [SWEEP, DEMO].iter().filter_map(|id| self.artifacts.get(*id)).map(|a| a.path.clone()).collect();
+        let offered = offered_firmware(&model.source, &examples).into_iter().filter_map(|(slot, file)| {
+            let id = self.artifacts.iter().find(|(_, a)| a.path == file)?.0;
+            Some((slot, json!(id)))
+        });
+        Value::Object(offered.collect())
     }
 
     pub(super) fn scrub(&self, dir: &std::path::Path, copies: &[(PathBuf, &'static str)]) -> Scrub {

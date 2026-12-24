@@ -10,7 +10,7 @@ extension SessionChecks {
     let scratch = fm.temporaryDirectory.appendingPathComponent("setup \(UUID().uuidString)")
     try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: scratch) }
-    for name in [SetupFile.exampleBoardMCU, SetupFile.exampleBoardAP, SetupFile.exampleRobot] {
+    for name in [SetupFile.exampleBoardMCU, SetupFile.exampleBoardAP] {
       try Data().write(to: scratch.appendingPathComponent(name))
     }
     let full = BundledImages(
@@ -19,9 +19,15 @@ extension SessionChecks {
     let empty = BundledImages(firmware: nil, linuxRoot: nil, frameworks: scratch.appendingPathComponent("none"))
     let demo = scratch.appendingPathComponent(SetupFile.exampleBoardMCU)
     let demoAP = scratch.appendingPathComponent(SetupFile.exampleBoardAP)
-    let generic = scratch.appendingPathComponent(SetupFile.exampleRobot)
     let s50 = RobotChoice.resolve(nil)
     precondition(s50.emulatedBoard && s50.value == "roborock_s50")
+    // What the engine offers of the examples beside it: the cleaning demo to
+    // both processors of the S50, the whole-robot example to any other.
+    let frameworks = RobotCatalog.library!.deletingLastPathComponent()
+    let sweep = frameworks.appendingPathComponent(RobotCatalog.examples[0]).path
+    let generic = frameworks.appendingPathComponent(RobotCatalog.examples[1])
+    precondition(s50.engine?.offered == ["ap": sweep, "mcu": sweep])
+    precondition(RobotChoice.all[1].engine?.offered == ["all": generic.path])
 
     // Preselection: the emulated board needs both bundled images.
     var oem = SessionSetup(robot: s50, bundled: full)
@@ -31,9 +37,9 @@ extension SessionChecks {
     for images in [bare, BundledImages(firmware: "/images/flash", linuxRoot: nil, frameworks: scratch),
                    BundledImages(firmware: nil, linuxRoot: "/images/linux", frameworks: scratch)] {
       let native = SessionSetup(robot: s50, bundled: images)
-      // The example is one library for the whole robot.
-      precondition(native.usesFirmware && native.usesWholeRobot && native.mcuFiles == [.robotLibrary])
-      precondition(native.linuxFiles.isEmpty && native.file(.robotLibrary, images) == generic)
+      precondition(native.usesFirmware && !native.usesWholeRobot)
+      precondition(native.file(.mcuLibrary, images)?.path == sweep)
+      precondition(native.file(.navigationLibrary, images)?.path == sweep)
     }
 
     func board(_ setup: SessionSetup, _ bundled: BundledImages) throws -> NativeRuntime.Board {
@@ -93,12 +99,12 @@ extension SessionChecks {
     // Libraries: the whole robot's, one for each processor, or on the board.
     var two = SessionSetup(robot: s50, bundled: bare)
     var job = try firmware(two, bare)
-    precondition(job.0 == ["all": generic.path] && job.1 == "roborock_s50")
+    precondition(job.0 == ["ap": sweep, "mcu": sweep] && job.1 == "roborock_s50")
+    two.wholeRobot = true
     two[chosen: .robotLibrary] = stm
     job = try firmware(two, bare)
     precondition(job.0 == ["all": stm.path])
     two.wholeRobot = false
-    precondition(two.refusal(bare)!.contains("MCU library"))
     two[chosen: .navigationLibrary] = ap
     two[chosen: .mcuLibrary] = stm
     job = try firmware(two, bare)
@@ -132,7 +138,8 @@ extension SessionChecks {
     precondition(missing.refusal(bare)!.contains("flash image"))
     missing.choose(ap: .none)
     precondition(missing.refusal(bare)!.contains("flash image"))
-    precondition(SessionSetup(robot: s50, bundled: empty).refusal(empty)!.contains("robot library"))
+    // The examples lie beside the engine, whatever the bundle holds.
+    precondition(SessionSetup(robot: s50, bundled: empty).refusal(empty) == nil)
     precondition(SessionSetup(robot: s50, bundled: full).refusal(full) == nil)
 
     // A robot change: libraries only, and the S50 finds its choices again.
@@ -146,6 +153,7 @@ extension SessionChecks {
       precondition(changed.usesFirmware)
       changed.libraryBoard = false
       // The example is the whole robot.
+      precondition(changed.usesWholeRobot)
       precondition(changed.refusal(full) == nil && changed.refusal(bare) == nil)
       var job = try firmware(changed, full)
       precondition(job.1 == other.value && Array(job.0.values) == [generic.path])
@@ -232,7 +240,7 @@ extension SessionChecks {
     var one = SessionSetup(robot: .resolve(single.path), bundled: full)
     // With one processor the example is that one.
     let example = try firmware(one, full)
-    precondition(example.0 == ["linux": generic.path])
+    precondition(example.0 == ["linux": generic.path], "\(example.0)")
     one[chosen: .navigationLibrary] = ap
     precondition(!one.offersWholeRobot)
     let singleJob = try firmware(one, full)

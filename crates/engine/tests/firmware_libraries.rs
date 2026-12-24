@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `sweepersim run` with libraries of the firmware interface.
-#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 use std::{path::Path, process::Command};
 
@@ -77,4 +76,43 @@ fn the_last_words_of_a_failing_firmware_reach_the_session() {
     for line in ["last words", "and then"] {
         assert!(events.contains(&format!(r#""channel":"all.console","text":"{line}""#)), "{events}");
     }
+}
+
+/// A table that does nothing, saying which boards and processors it is for.
+fn saying(directory: &Path, name: &str, boards: &str, processors: &str) -> std::path::PathBuf {
+    let source = directory.join(format!("{name}.c"));
+    let text = format!(
+        "#include \"sweepersim_firmware.h\"\n\
+         SWEEPERSIM_EXPORT const SweeperSimFirmware *sweepersim_firmware(void) {{\n\
+         static const SweeperSimFirmware firmware = {{sizeof firmware, SWEEPERSIM_FIRMWARE_VERSION,\n\
+         \"{name}\", {boards}, \"{processors}\", 0, 0, 0}};\n\
+         return &firmware;\n}}\n"
+    );
+    std::fs::write(&source, text).unwrap();
+    let out = directory.join(format!("{name}{}", std::env::consts::DLL_SUFFIX));
+    let mut compiler = Command::new(if cfg!(windows) { "clang" } else { "cc" });
+    compiler.args(["-shared", "-I"]).arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../firmware/include"));
+    if cfg!(unix) {
+        compiler.arg("-fPIC");
+    }
+    assert!(compiler.arg("-o").arg(&out).arg(&source).status().unwrap().success());
+    out
+}
+
+/// What is offered first for a robot: the library made for its board and
+/// processors, else one for any robot.
+#[test]
+fn a_robot_is_offered_the_firmware_made_for_it() {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("offered");
+    std::fs::create_dir_all(&directory).unwrap();
+    let any = saying(&directory, "any", "0", "all");
+    let pair = saying(&directory, "pair", "\"s50_mainboard\"", "ap mcu");
+    let libraries = [directory.join("not-there"), any.clone(), pair.clone()];
+    let offered = |robot: &str| sweepersim_engine::host::offered_firmware(robot, &libraries);
+    let slots = |names: &[(&str, &Path)]| names.iter().map(|(s, f)| (s.to_string(), f.to_path_buf())).collect();
+    assert_eq!(offered("roborock_s50"), slots(&[("ap", &pair), ("mcu", &pair)]));
+    // As the catalog names a built-in robot.
+    assert_eq!(offered("builtin:roborock_s50"), slots(&[("ap", &pair), ("mcu", &pair)]));
+    assert_eq!(offered("roborock_s6_pure"), slots(&[("all", &any)]));
+    assert_eq!(offered("xiaomi_mijia_g1_mjstg1"), slots(&[("all", &any)]));
 }

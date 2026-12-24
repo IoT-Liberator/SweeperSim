@@ -366,6 +366,33 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
     })
 }
 
+/// Which of `libraries` a robot is offered first, by slot: one made for its
+/// board that is each of its processors, else one for any board that is the
+/// whole robot. Each library says itself what it is for; nothing is offered
+/// for a robot that does not load.
+pub fn offered_firmware(value: &str, libraries: &[PathBuf]) -> BTreeMap<String, PathBuf> {
+    let value = value.strip_prefix("builtin:").unwrap_or(value);
+    let Ok(choice) = crate::robot::resolve_value(value) else { return BTreeMap::new() };
+    let robot = &choice.robot;
+    let lanes = crate::robot::lanes(&robot.processors);
+    let made: Vec<_> = libraries.iter().filter_map(|file| Some((file, crate::sil::firmware::made_for(file)?))).collect();
+    let is = |processors: &str, name: &str| processors.split_whitespace().any(|p| p == name);
+    let for_this_board = made.iter().find(|(_, (boards, processors))| {
+        let board = robot.board.as_deref().unwrap_or_default();
+        boards.as_deref().is_some_and(|b| is(b, board)) && lanes.iter().all(|lane| is(processors, lane))
+    });
+    if let Some((file, _)) = for_this_board {
+        return lanes.iter().map(|lane| (lane.clone(), file.to_path_buf())).collect();
+    }
+    // With one processor, "all" is that one.
+    let slot = match &lanes[..] {
+        [only] => only.as_str(),
+        _ => crate::robot::ALL,
+    };
+    let whole = made.iter().find(|(_, (boards, processors))| boards.is_none() && is(processors, crate::robot::ALL));
+    whole.map(|(file, _)| (slot.to_string(), file.to_path_buf())).into_iter().collect()
+}
+
 /// The robot `value` names, else the first of the registry.
 fn chosen(value: Option<&str>) -> Result<crate::robot::Selected, String> {
     crate::robot::resolve_value(value.unwrap_or(crate::robot::default_id()))

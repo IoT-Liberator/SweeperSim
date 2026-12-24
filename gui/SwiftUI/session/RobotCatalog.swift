@@ -86,6 +86,8 @@ enum RobotCatalog {
     let choices: [[String: Kind]]
     let librariesOnly: String?
     let mcuBench: Bool
+    /// The example libraries the robot is offered first, by slot.
+    let offered: [String: String]
   }
 
   struct Failure: LocalizedError {
@@ -93,7 +95,12 @@ enum RobotCatalog {
   }
 
   private typealias Output = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int) -> Void
-  private typealias Call = @convention(c) (UnsafePointer<CChar>?, Output, UnsafeMutableRawPointer?) -> Int32
+  private typealias Call = @convention(c) (
+    UnsafePointer<CChar>?, UnsafePointer<CChar>?, Output, UnsafeMutableRawPointer?
+  ) -> Int32
+
+  /// The example firmware libraries the app brings.
+  static let examples = ["libsweep_firmware.dylib", "libminimal_universal.dylib"]
 
   /// Every built-in robot, then those `extra` names.
   static func read(library: URL, extra: [String] = []) throws -> [Robot] {
@@ -103,12 +110,19 @@ enum RobotCatalog {
     let call = unsafeBitCast(address, to: Call.self)
     var reply = Data()
     let json = String(decoding: try JSONEncoder().encode(extra), as: UTF8.self)
+    // The example libraries lie beside the engine; it says which fits a robot.
+    let folder = library.deletingLastPathComponent()
+    let examples = String(
+      decoding: try JSONEncoder().encode(examples.map { folder.appendingPathComponent($0).path }),
+      as: UTF8.self)
     let status = withUnsafeMutablePointer(to: &reply) { reply in
-      json.withCString {
-        call($0, { user, bytes, count in
-          guard let bytes else { return }
-          user?.assumingMemoryBound(to: Data.self).pointee.append(bytes, count: count)
-        }, reply)
+      json.withCString { json in
+        examples.withCString { examples in
+          call(json, examples, { user, bytes, count in
+            guard let bytes else { return }
+            user?.assumingMemoryBound(to: Data.self).pointee.append(bytes, count: count)
+          }, reply)
+        }
       }
     }
     guard status == 0 else { throw Failure(errorDescription: String(decoding: reply, as: UTF8.self)) }

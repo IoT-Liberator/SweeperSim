@@ -212,6 +212,15 @@ fn open_library(path: &Path, shown: &Path) -> Result<Library, String> {
     })
 }
 
+/// What the library at `path` says it is for: its boards (none means any) and
+/// the processors it can be. `None` if it is no firmware library.
+pub(crate) fn made_for(path: &Path) -> Option<(Option<String>, String)> {
+    let loaded = Loaded::open(path).ok()?;
+    // SAFETY: the strings of the table live while the library is loaded.
+    let (boards, processors) = unsafe { (read(loaded.table.boards), read(loaded.table.processors)) };
+    Some((boards, processors.unwrap_or_default()))
+}
+
 /// Whether the library at `path` speaks the firmware interface.
 pub(crate) fn exported(path: &Path) -> Result<bool, String> {
     Ok(open_library(path, path)?.symbol(EXPORT).is_ok())

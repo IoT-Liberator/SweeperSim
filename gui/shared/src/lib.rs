@@ -83,7 +83,10 @@ pub fn output() -> PathBuf {
 pub fn example() -> PathBuf {
     root().join("scenes/room.json")
 }
-/// The example firmware: one library that is the whole robot.
+/// The example firmware libraries the apps bring; the engine says which of
+/// them a robot is offered.
+const EXAMPLES: [&str; 2] = ["sweep_firmware", "minimal_universal"];
+/// The smallest example: one library that is the whole robot, for any robot.
 pub fn library() -> PathBuf {
     beside(&output(), "minimal_universal")
 }
@@ -145,13 +148,27 @@ impl Settings {
             &self.robot
         }
     }
+    /// The default scene, the robot with the firmware it is offered.
     pub fn default_scene() -> Self {
-        Self {
+        let mut cfg = Self {
             scene: root().join("scenes/default/house.json"),
-            ..Self::example()
+            ..Self::default()
+        };
+        if let Ok(robot) = catalog::robot(cfg.robot_value()) {
+            let offered = |slot: &str| robot.offered.get(slot).cloned().unwrap_or_default();
+            cfg.whole = offered("all");
+            for processor in &robot.processors {
+                let library = if processor.role == "motion" {
+                    &mut cfg.mcu
+                } else {
+                    &mut cfg.nav
+                };
+                *library = offered(&processor.slot);
+            }
         }
+        cfg
     }
-    /// The example firmware in the example room.
+    /// The smallest example firmware in the example room.
     pub fn example() -> Self {
         Self {
             scene: example(),

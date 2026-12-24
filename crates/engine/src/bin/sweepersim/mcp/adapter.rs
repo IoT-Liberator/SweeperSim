@@ -30,6 +30,8 @@ use replay_child::*;
 const LAYERS: [&str; 5] = ["truth", "sensors", "actuators", "board", "link"];
 /// The example firmware beside the server, which is any robot.
 const DEMO: &str = "minimal_universal";
+/// The cleaning demo, for the robot it says it is made for.
+const SWEEP: &str = "sweep_firmware";
 const MAX_INPUTS: usize = 64;
 /// Characters of one console line a reply carries.
 const CONSOLE_LINE: usize = 16_000;
@@ -233,6 +235,7 @@ impl Adapter {
         };
         for (id, file, kind) in [
             (DEMO, DEMO, "firmware_library"),
+            (SWEEP, SWEEP, "firmware_library"),
             ("sweepersim_fw_s50_node", "sweepersim_fw_s50", "node_library"),
             ("sweepersim_node_s50_ap", "sweepersim_node_s50_ap", "node_library"),
         ] {
