@@ -92,7 +92,28 @@ pub struct Geometry {
     pub lidar: Option<Lidar>,
     pub imu: Option<[f64; 3]>,
     pub dock_receivers: Vec<[f64; 3]>,
-    pub side_brushes: u8,
+    /// None without one, or under an attached mop that covers it.
+    pub main_brush: Option<MainBrush>,
+    /// Left before right.
+    pub side_brushes: Vec<SideBrush>,
+    /// The fastest the maker's firmware drives: m/s forward and rad/s of turn.
+    pub drive_limits: Option<[f64; 2]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MainBrush {
+    pub position: [f64; 3],
+    pub width: f64,
+    pub rpm: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SideBrush {
+    pub position: [f64; 3],
+    pub sweep_radius: f64,
+    /// Its speed driving, and following a wall.
+    pub rpm_normal: f64,
+    pub rpm_wall_follow: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

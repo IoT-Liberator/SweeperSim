@@ -78,11 +78,11 @@ pub(super) struct LibraryRobot {
 }
 
 impl LibraryRobot {
-    pub(super) fn open(setup: Setup) -> Result<Self, String> {
+    pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
         let Processors::Libraries(graph) = &setup.processors else {
             return Err("this board's chips run no firmware libraries here".into());
         };
-        let engine = Engine::open(graph, &setup.scene, setup.battery_soc, setup.readouts.clone())?;
+        let engine = Engine::open(graph, &setup.scene, setup.telemetry.take(), setup.battery_soc, setup.readouts.clone())?;
         Ok(Self {
             engine,
             processors: graph.robot.processors.clone(),

@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robots as JSON, for the apps.
 
-use super::*;
 use crate::host::{EngineHost, HostSettings};
 use crate::robot::ImageKind;
 use crate::session::{Geometry, RangerKind, RobotDescriptor, SessionHost};
 use serde_json::{json, Value};
+use std::{
+    ffi::{c_char, c_int, c_void, CStr},
+    panic::{catch_unwind, AssertUnwindSafe},
+    path::PathBuf,
+};
+
+const OK: c_int = 0;
+const ERROR: c_int = 1;
+const PANIC: c_int = -1;
+
+type OutputFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
 /// Every built-in robot, then those of the description files in `extra_json`
 /// (a JSON array of paths or `--robot` values; null for none), passed to `out`
-/// in one call as `{"version": 1, "robots": [...]}`; native-options.h states
+/// in one call as `{"version": 1, "robots": [...]}`; session.h states
 /// the members. `examples_json` is a JSON array of the firmware libraries the
 /// caller brings (null for none); each robot's `offered` says which of them it
 /// is offered first. On failure returns 1 and passes the reason instead.
@@ -94,6 +104,9 @@ fn geometry(g: &Geometry) -> Value {
         "lidar": g.lidar.map(|l| json!({"position": l.position, "turret_radius": l.turret_radius})),
         "imu": g.imu,
         "dock_receivers": g.dock_receivers,
-        "side_brushes": g.side_brushes,
+        "main_brush": g.main_brush.map(|b| json!({"position": b.position, "width": b.width, "rpm": b.rpm})),
+        "side_brushes": g.side_brushes.iter().map(|b| json!({"position": b.position, "sweep_radius": b.sweep_radius,
+            "rpm_normal": b.rpm_normal, "rpm_wall_follow": b.rpm_wall_follow})).collect::<Vec<_>>(),
+        "drive_limits": g.drive_limits,
     })
 }

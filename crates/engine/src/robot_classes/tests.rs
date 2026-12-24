@@ -42,6 +42,7 @@ fn setup(processors: Processors) -> Setup {
         battery_soc: None,
         trace: false,
         observer: None,
+        telemetry: None,
         pace: Pace::Maximum,
         scheduled: Vec::new(),
         options: ClassOptions::RoborockS50(options()),

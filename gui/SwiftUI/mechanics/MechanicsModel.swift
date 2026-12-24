@@ -33,7 +33,7 @@ struct RobotRecord {
       let fields = line.split(separator: "\t").map(String.init)
       guard fields.count == 5, let id = UInt32(fields[0]) else { fatalError("Bad robot list entry: \(line)") }
       return RobotRecord(id: id, directory: fields[1], title: fields[4], name: robot.name,
-        sideBrushes: robot.geometry.sideBrushes)
+        sideBrushes: robot.geometry.sideBrushes.count)
     }
   }()
 }

@@ -313,13 +313,11 @@ final class LinuxOutput: @unchecked Sendable {
   }
 
   func read(_ input: FileHandle, archive: TraceArchive) {
-    var framer = LinuxLineFramer()
-    var failure: String?
     // Take whatever has arrived. FileHandle.read(upToCount:) waits on a pipe
     // until the whole buffer has filled, which holds the display back by
     // seconds when the run produces little output.
     var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-    do {
+    read(archive: archive) {
       while true {
         let count = buffer.withUnsafeMutableBytes {
           Darwin.read(input.fileDescriptor, $0.baseAddress, $0.count)
@@ -328,10 +326,28 @@ final class LinuxOutput: @unchecked Sendable {
           if errno == EINTR { continue }
           throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        if count == 0 { break }
-        let data = Data(buffer[..<count])
+        return count == 0 ? nil : Data(buffer[..<count])
+      }
+    }
+    do { try input.close() } catch {
+      update { $0.failure = $0.failure ?? error.localizedDescription }
+    }
+  }
+
+  /// Archive and interpret what `next` gives, until it gives nil. A text that
+  /// cannot be kept is still read to its end, or the run would wait for ever.
+  func read(archive: TraceArchive, next: () throws -> Data?) {
+    var framer = LinuxLineFramer()
+    var failure: String?
+    do {
+      while let data = try next() {
         // Archive the exact output bytes before any UI filtering.
-        try archive.write(contentsOf: data)
+        if failure == nil {
+          do { try archive.write(contentsOf: data) } catch {
+            failure = error.localizedDescription
+            update { $0.failure = failure }
+          }
+        }
         framer.push(data, emit: consume)
       }
       framer.finish(emit: consume)
@@ -339,9 +355,6 @@ final class LinuxOutput: @unchecked Sendable {
       failure = error.localizedDescription
     }
     do { try archive.close() } catch {
-      failure = [failure, error.localizedDescription].compactMap { $0 }.joined(separator: "; ")
-    }
-    do { try input.close() } catch {
       failure = [failure, error.localizedDescription].compactMap { $0 }.joined(separator: "; ")
     }
     update { batch in
@@ -397,6 +410,13 @@ final class LinuxOutput: @unchecked Sendable {
   }
 }
 
+/// A run as the main thread holds it. The session itself belongs to the run's
+/// threads: the main thread never touches it, nor waits for it.
+private final class SessionLink: @unchecked Sendable {
+  /// Set and dropped on the control queue only.
+  var session: EngineSession?
+}
+
 @MainActor @Observable
 final class LinuxRun {
   /// The robot and its processors, as the session screen left them.
@@ -413,12 +433,6 @@ final class LinuxRun {
     return setup.file(localMCU ? .mcuLibrary : .mcuImage, bundled)?.lastPathComponent
   }
   var modelName: String { robot.value }
-  var modelURL: URL? {
-    Bundle.main.resourceURL.flatMap {
-      RobotCatalog.modelURL(arguments: ["--robot", modelName], environment: nil,
-        robots: $0.appendingPathComponent("robots"))
-    }
-  }
   /// The drawn figures of the chosen robot, taken when it is chosen and again
   /// for every session.
   private(set) var geometry: Result<RobotGeometry, Error>
@@ -427,7 +441,7 @@ final class LinuxRun {
   private func readRobot() {
     geometry = RobotCatalog.geometry(of: modelName)
     robotReadings += 1
-    if let url = modelURL { brushes.controls = try? BrushControls(url: url) }
+    brushes.controls = (try? geometry.get()).map(BrushControls.init)
   }
   /// A description of the user's own may have changed since it was read. Read
   /// it again, off the thread that draws, before a session starts with it.
@@ -484,11 +498,9 @@ final class LinuxRun {
   /// `viewNeedsTrace` and `recordMCU`.
   var traceMCU = false {
     didSet {
-      guard traceMCU != oldValue, boardRun, let native, !stopping, nativeStatus == nil else { return }
-      if running {
-        if traceMCU { traceGaps.start(at: mcuNow) } else { traceGaps.stop(at: mcuNow) }
-      }
-      native.send(traceMCU ? "trace on" : "trace off")
+      guard traceMCU != oldValue, boardRun, commandable else { return }
+      if traceMCU { traceGaps.start(at: mcuNow) } else { traceGaps.stop(at: mcuNow) }
+      send(.trace(traceMCU))
     }
   }
   /// Set by the window while a view that draws the MCU's transfers is on screen.
@@ -538,16 +550,12 @@ final class LinuxRun {
   /// The scene also needs pose, fit and path-only changes, including a new run.
   private(set) var robotMapRevision = 0
   /// How often the board publishes the robot's map, in virtual seconds; nil
-  /// turns it off. Sent with the `robot-map` command before the first tick.
+  /// turns it off. Asked before the first tick.
   var robotMapPeriod: Double? = 2 {
     didSet {
-      guard robotMapPeriod != oldValue, boardRun, hasLinux, let native, !stopping, nativeStatus == nil else { return }
-      native.send(Self.robotMapCommand(robotMapPeriod))
+      guard robotMapPeriod != oldValue, boardRun, hasLinux, commandable else { return }
+      send(.robotMap(robotMapPeriod))
     }
-  }
-
-  static func robotMapCommand(_ period: Double?) -> String {
-    period.map { "robot-map \($0)" } ?? "robot-map off"
   }
 
   /// Most-recent TIM2 CH3 LED PWM percentage reported by this run's MCU.
@@ -556,7 +564,11 @@ final class LinuxRun {
 
   private var stopping = false
   /// The simulation runs on its own threads inside this process.
-  private var native: NativeRuntime?
+  @ObservationIgnored private var link: SessionLink?
+  /// Where the engine is told and asked things, one at a time and in order.
+  @ObservationIgnored private let control = DispatchQueue(label: "sweepersim.control", qos: .userInitiated)
+  /// How the run ended, once its text has.
+  @ObservationIgnored private var ended: Result<SessionReply, Error>?
   /// The engine's own true state for the run in progress; nil without one.
   /// Not published: the scene view reads it by itself, at its own rate.
   private(set) var truth: TruthReader?
@@ -564,7 +576,6 @@ final class LinuxRun {
   let physics = PhysicsHistory()
   let robotLive = RobotLive()
   let brushes = BrushLayer()
-  private var nativeStatus: Int32?
   /// Only the Linux board has a serial console to type into.
   private var boardRun = false
 
@@ -575,7 +586,7 @@ final class LinuxRun {
     mcuLogRevision = 0
     if !running {
       rawOutputURL = nil
-      nativeStatus = nil
+      ended = nil
     }
     counters = [:]
     syncLagging = nil
@@ -595,7 +606,7 @@ final class LinuxRun {
     liveLedPwmPct = nil
     robotMap = RobotMapModel()
     bench = nil
-    benchInputs = nil
+    benchRequest = nil
     benchLines = 0
   }
 
@@ -608,155 +619,98 @@ final class LinuxRun {
   /// A run or a step is in flight.
   private(set) var benchBusy = false
   /// Emulated time per real time of a running bench, as far as the Mac keeps up.
-  var benchSpeed = 1.0
-  private struct BenchInputs {
-    let image: Data
-    let ramKiB: Int
-    let robot: String?
-    let library: URL
-    let scene: String?
+  var benchSpeed = 1.0 {
+    didSet { if benchSpeed != oldValue, isBenchRun { send(.pace(benchSpeed)) } }
   }
-  private var benchInputs: BenchInputs?
-  private var benchEngine: Engine?
-  private var benchLoop: Task<Void, Never>?
-  private var benchClosing: Task<Void, Never>?
-  private var benchEpoch = 0
-  private var benchMark: UInt64 = 0
+  private var benchRequest: (request: SessionRequest, library: URL)?
+  private var benchPoll: Task<Void, Never>?
+  /// The ticks a step is to bring the bench to.
+  private var benchStepEnd: UInt64?
+  /// Where the last measure of the speed began: wall seconds and ticks.
+  private var benchMeasure: (wall: Double, ticks: UInt64)?
   private var benchLines = 0
   private var benchHouse = false
+  private var isBenchRun = false
   private let awake = Awake()
 
-  /// Start the bench on one flash image, paused at reset. `scene` is the
-  /// engine's command for the scene the robot stands in.
-  func launchBench(
-    image: Data, ramKiB: Int = 64, robot: String?, library: URL, scene: String?
-  ) {
-    guard !running else { return }
-    clear()
-    readRobot()
-    guard let trace = TraceLibrary.load(library) else {
-      phase = L.phaseError
-      failure = CocoaError(.executableLink).localizedDescription
-      return
-    }
-    recording = LinuxRun.emptyRecording(trace)
-    benchInputs = BenchInputs(
-      image: image, ramKiB: ramKiB, robot: robot, library: library, scene: scene)
-    benchEpoch += 1
-    let epoch = benchEpoch
-    let engine = Engine(library)
-    benchEngine = engine
-    physics.attach(library: library)
-    boardRun = false
-    benchHouse = false
-    running = true
-    paused = true
-    phase = L.phaseLoading
-    benchBusy = true
-    let closing = benchClosing
-    benchLoop = Task {
-      await closing?.value
-      do {
-        guard epoch == benchEpoch else { return }
-        var state = try await engine.start(image: image, ram: ramKiB, robot: robot)
-        let readers = await engine.readers
-        guard epoch == benchEpoch else { return }
-        truth = readers?.truth
-        physicsReader = readers?.physics
-        if state.error == nil, let scene {
-          let placed = try await engine.request(scene)
-          guard epoch == benchEpoch else { return }
-          // A refused start leaves the bench without a scene, and says why.
-          if let refusal = placed.error { failure = refusal } else {
-            state = placed
-            benchHouse = true
-          }
-        }
-        phase = L.phasePaused
-        benchBusy = false
-        receiveBench(state)
-      } catch { if epoch == benchEpoch { failBench(error.localizedDescription) } }
-    }
-  }
-
-  /// Cold start: the same image, from reset.
+  /// Cold start: the same request, from reset.
   func resetBench() {
-    guard isBench, let inputs = benchInputs else { return }
-    if benchEngine != nil { endBench(L.phaseStopped) }
-    launchBench(
-      image: inputs.image, ramKiB: inputs.ramKiB, robot: inputs.robot, library: inputs.library,
-      scene: inputs.scene)
+    guard isBench, let inputs = benchRequest else { return }
+    if isBenchRun { endBench(L.phaseStopped) }
+    launch(inputs.request, library: inputs.library)
   }
 
   /// Run, or run until the next reply or IMU read. The bench pauses there.
   func runBench(until goal: BenchGoal? = nil) {
     // A paused bench with a step or its last run still in flight takes no run.
-    guard let engine = benchEngine, let state = bench, running, !(paused && benchBusy) else { return }
-    var askVersion = false
-    if let goal {
-      benchUntil = goal
-      benchMark = goal == .reply ? state.replies : state.dataBytes
-      // Once the version has arrived, only a new request brings a reply.
-      askVersion = goal == .reply && state.version
-    }
-    guard paused else {
-      if askVersion { commandBench("version") }
-      return
-    }
+    guard isBenchRun, running, bench != nil, !(paused && benchBusy) else { return }
+    if let goal { benchUntil = goal }
+    guard paused || goal != nil else { return }
     paused = false
     phase = L.phaseRunning
     benchBusy = true
     awake.hold(true)
-    let epoch = benchEpoch
-    let rate = benchSpeed
-    benchLoop = Task {
-      var start = ProcessInfo.processInfo.systemUptime
-      var startTick = state.ticks
-      do {
-        try await engine.play(rate: rate, requestVersion: askVersion) { [self] state in
-          guard epoch == benchEpoch else { return nil }
-          receiveBench(state)
-          guard running, !paused else { return nil }
-          if benchUntil == .imu && state.dataBytes > benchMark { return nil }
-          if benchUntil == .reply && state.version && state.replies > benchMark { return nil }
-          let now = ProcessInfo.processInfo.systemUptime
-          if now - start >= 0.35 {
-            effectiveSpeed = Double(state.ticks - startTick) / 72e6 / (now - start)
-            start = now
-            startTick = state.ticks
-          }
-          return benchSpeed
+    benchMeasure = nil
+    send(.pace(benchSpeed))
+    send(goal.map { .runUntil($0) } ?? .resume)
+    watchBench()
+  }
+
+  /// A bench pauses by itself where it was to run until.
+  private func watchBench() {
+    benchPoll?.cancel()
+    let link = link
+    benchPoll = Task {
+      while !Task.isCancelled && self.link === link && !paused {
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        guard let reply = await ask(.info), !Task.isCancelled, self.link === link, !paused else { continue }
+        if reply.state != "running" {
+          paused = true
+          phase = L.phasePaused
+          benchUntil = nil
+          benchBusy = false
+          awake.hold(false)
         }
-      } catch { if epoch == benchEpoch { failBench(error.localizedDescription) } }
-      guard epoch == benchEpoch, running else { return }
-      paused = true
-      phase = L.phasePaused
-      benchUntil = nil
-      benchBusy = false
-      awake.hold(false)
+      }
     }
   }
 
   private func pauseBench() {
+    benchPoll?.cancel()
     paused = true
     phase = L.phasePaused
     benchUntil = nil
-    // The quantum in flight is still delivered before the loop ends.
-    benchLoop?.cancel()
+    let link = link
+    send(.pause, reply: { [self] _ in
+      guard self.link === link, paused else { return }
+      benchBusy = false
+      awake.hold(false)
+    })
   }
 
   func stepBench(_ ticks: UInt64) {
-    guard running, paused, !benchBusy, bench != nil else { return }
+    guard isBenchRun, running, paused, !benchBusy, bench != nil else { return }
     benchBusy = true
-    commandBench("step \(ticks)") { [self] in benchBusy = false }
+    send(.step(ns: ticks * 1_000 / 72)) { [self] reply in
+      // The state may still be on its way; the step is over when it is here.
+      benchStepEnd = (reply.ns * 72 + 999) / 1_000
+      finishStep()
+    }
+  }
+
+  private func finishStep() {
+    guard let end = benchStepEnd, let bench, bench.ticks >= end else { return }
+    benchStepEnd = nil
+    benchBusy = false
   }
 
   /// The setpoints go to the MCU as the application processor would send
   /// them. A paused bench starts, since nothing moves otherwise.
   func driveBench(_ speed: Double, _ turn: Double, resume: Bool = true) {
-    commandBench("drive \(speed) \(turn)") { [self] in
+    guard isBenchRun, running, bench != nil else { return }
+    send(.drive(speed, turn), reply: { [self] _ in
       if resume && paused && (speed != 0 || turn != 0) { runBench() }
-    }
+    })
   }
 
   /// Whether the bench's robot stands in a scene, where it can be placed.
@@ -764,35 +718,9 @@ final class LinuxRun {
 
   /// Put the robot at `pose` (metres and radians) in the scene, paused.
   func placeBench(at pose: [Double]) {
-    guard benchCanPlace, let engine = benchEngine, let scene = benchInputs?.scene else { return }
+    guard benchCanPlace, isBenchRun else { return }
     if !paused { pauseBench() }
-    let epoch = benchEpoch
-    Task {
-      do {
-        let reply = try await engine.request(NativeRuntime.placing(scene, at: pose))
-        guard epoch == benchEpoch else { return }
-        if let refusal = reply.error {
-          failure = refusal
-          return
-        }
-        poseTrail = []
-        receiveBench(reply)
-      } catch { if epoch == benchEpoch { failBench(error.localizedDescription) } }
-    }
-  }
-
-  private func commandBench(_ command: String, then: (() -> Void)? = nil) {
-    guard let engine = benchEngine, running, bench != nil else { return }
-    let epoch = benchEpoch
-    Task {
-      do {
-        let reply = try await engine.request(command)
-        guard epoch == benchEpoch else { return }
-        // A command receipt never replaces a newer state of a running bench.
-        if reply.ticks >= (bench?.ticks ?? 0) { receiveBench(reply) }
-        then?()
-      } catch { if epoch == benchEpoch { failBench(error.localizedDescription) } }
-    }
+    send(.place(pose), reply: { [self] _ in poseTrail = [] }, refused: { [self] in failure = $0 })
   }
 
   private func receiveBench(_ state: Snapshot) {
@@ -824,7 +752,18 @@ final class LinuxRun {
     }
     counters["virtual"] = String(Double(state.ticks) / 72e6)
     bench = state
-    if let error = state.error { failBench(error) }
+    measureBench(state.ticks)
+    finishStep()
+  }
+
+  private func measureBench(_ ticks: UInt64) {
+    guard !paused else { return benchMeasure = nil }
+    let now = ProcessInfo.processInfo.systemUptime
+    guard let since = benchMeasure else { return benchMeasure = (now, ticks) }
+    if now - since.wall >= 0.35 {
+      effectiveSpeed = Double(ticks - since.ticks) / 72e6 / (now - since.wall)
+      benchMeasure = (now, ticks)
+    }
   }
 
   private func failBench(_ message: String) {
@@ -833,12 +772,14 @@ final class LinuxRun {
   }
 
   private func endBench(_ final: String) {
-    benchEpoch += 1
-    benchLoop?.cancel()
-    if let engine = benchEngine { benchClosing = Task { await engine.close() } }
-    benchEngine = nil
+    benchPoll?.cancel()
+    send(.stop, refused: { _ in })
+    drop(link)
+    link = nil
+    isBenchRun = false
     benchUntil = nil
     benchBusy = false
+    benchStepEnd = nil
     truth = nil
     physicsReader = nil
     awake.hold(false)
@@ -848,38 +789,77 @@ final class LinuxRun {
     phase = final
   }
 
+  // MARK: Commands to the engine
+
+  /// Whether the run takes commands.
+  private var commandable: Bool { link != nil && !stopping && ended == nil }
+
+  /// Tell the engine `command`, after what it was told before. `reply` and
+  /// `refused` come back on the main thread while the run is still this one;
+  /// without `refused` a refusal is shown.
+  private func send(
+    _ command: SessionCommand, reply: (@MainActor (SessionReply) -> Void)? = nil,
+    refused: (@MainActor (String) -> Void)? = nil
+  ) {
+    guard let link else { return }
+    control.async { [weak self] in
+      // A run that did not open has said why.
+      guard let session = link.session else { return }
+      let result = Result { try session.command(command) }
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let self, self.link === link else { return }
+          switch result {
+          case .success(let value): reply?(value)
+          case .failure(let error):
+            if let refused { refused(error.localizedDescription) } else {
+              self.failure = error.localizedDescription
+              self.appendConsole([error.localizedDescription], mcu: [])
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func ask(_ command: SessionCommand) async -> SessionReply? {
+    await withCheckedContinuation { continuation in
+      guard let link else { return continuation.resume(returning: nil) }
+      control.async {
+        continuation.resume(returning: try? link.session?.command(command))
+      }
+    }
+  }
+
+  /// Let the session go, where waiting for its end does no harm.
+  private func drop(_ link: SessionLink?) {
+    guard let link else { return }
+    control.async { link.session = nil }
+  }
+
   private struct SetupError: LocalizedError {
     let errorDescription: String?
   }
 
-  /// Describe the selected run: the scene chosen in the app (see
-  /// `SceneLibrary`), as the engine reads it, and the chosen processors.
-  private func job(frameworks: URL) throws -> (job: NativeRuntime.Job, scene: String) {
-    guard let sceneFile = SceneLibrary.shared.current else {
+  /// The selected run: the scene chosen in the app (see `SceneLibrary`), the
+  /// robot and its processors.
+  private func request() throws -> SessionRequest {
+    guard let scene = SceneLibrary.shared.current else {
       throw SetupError(errorDescription: L.errorNoScene)
     }
-    let scene = try NativeRuntime.sceneCommand(
-      library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"), scene: sceneFile)
-    return (try setup.job(scene: scene, bundled: bundled), scene)
+    return try setup.request(scene: scene, bundled: bundled)
   }
 
   func start() {
     guard !running else { return }
-    let meta = Bundle.main
-    guard let frameworks = meta.privateFrameworksURL else {
+    guard let frameworks = Bundle.main.privateFrameworksURL else {
       clear()
       phase = L.phaseError
       failure = L.errorIncompleteApp
       return
     }
-    let library = frameworks.appendingPathComponent("libsweepersim_engine.dylib")
     do {
-      let (job, scene) = try job(frameworks: frameworks)
-      if case .bench(let image, let ramKiB, let robot) = job {
-        launchBench(image: image, ramKiB: ramKiB, robot: robot, library: library, scene: scene)
-      } else {
-        launch(job, library: library, recordings: try Recordings.directory())
-      }
+      launch(try request(), library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"))
     } catch {
       clear()
       phase = L.phaseError
@@ -888,85 +868,142 @@ final class LinuxRun {
     }
   }
 
+  /// What the run's thread brings back once its session stands.
+  private struct Opened: @unchecked Sendable {
+    let session: EngineSession
+    let archive: TraceArchive
+    let truth: TruthReader?
+    let physics: PhysicsReader?
+    let live: RobotLiveReader?
+  }
+
   /// Start one run from explicit locations. `start()` supplies the app
-  /// bundle's; checks supply their own.
-  func launch(_ job: NativeRuntime.Job, library: URL, recordings: URL) {
+  /// bundle's; checks supply their own. Returns at once: the engine opens and
+  /// loads on the control queue.
+  func launch(_ request: SessionRequest, library: URL, recordings: URL? = nil) {
     guard !running else { return }
     clear()
     readRobot()
     stopping = false
-    paused = false
-    let pipe = Pipe()
-    let writer = pipe.fileHandleForWriting
-    let runtime: NativeRuntime
-    let archive: TraceArchive
-    do {
-      guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
-        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-      }
-      runtime = try NativeRuntime.open(library: library)
-      guard let trace = TraceLibrary.load(library) else { throw CocoaError(.executableLink) }
-      recording = LinuxRun.emptyRecording(trace)
-      switch job {
-      case .board, .firmware: archive = try TraceArchive(api: trace, recordings: recordings, recording: runtime)
-      case .bench: archive = try TraceArchive(api: trace, recordings: recordings)
-      }
-      rawOutputURL = archive.url
-    } catch {
-      phase = L.phaseError
-      failure = error.localizedDescription
-      appendConsole([error.localizedDescription], mcu: [])
-      return
-    }
-    // The simulation thread only writes into the pipe. Archiving and parsing
-    // happen on their own queue, so a slow disk or layout never holds the
-    // lock the simulation needs.
-    physics.attach(library: library)
-    brushes.attach(physics.shared)
-    let output = LinuxOutput(trace: archive.api)
-    let reader = pipe.fileHandleForReading
-    DispatchQueue(label: "LinuxRun.stdout", qos: .userInitiated).async {
-      output.read(reader, archive: archive)
-    }
-    if case .board = job { boardRun = true } else { boardRun = false }
-    native = runtime
-    truth = runtime.truthReader()
-    physicsReader = runtime.physicsReader()
-    robotLive.attach(runtime.robotLiveReader())
-    nativeStatus = nil
+    ended = nil
+    isBenchRun = request.kind == .bench
+    boardRun = request.kind == .board
     running = true
-    phase = L.phaseRunning
-
-    var commands = [String]()
+    paused = isBenchRun
+    phase = isBenchRun ? L.phaseLoading : L.phaseRunning
+    if isBenchRun {
+      benchRequest = (request, library)
+      benchBusy = true
+      benchHouse = true
+    } else {
+      awake.hold(true)
+    }
+    let link = SessionLink()
+    self.link = link
+    let pace = isBenchRun ? benchSpeed : 1
+    var first = [SessionCommand]()
     if boardRun {
-      if traceMCU { commands.append("trace on") } else { traceGaps.stop(at: 0) }
-      if hasLinux, robotMapPeriod != nil { commands.append(Self.robotMapCommand(robotMapPeriod)) }
+      if traceMCU { first.append(.trace(true)) } else { traceGaps.stop(at: 0) }
+      if hasLinux, let robotMapPeriod { first.append(.robotMap(robotMapPeriod)) }
     }
-    let started = runtime.start(job, initialCommands: commands, onData: { data in
+    first.append(.start)
+    // The bench waits at reset.
+    if !isBenchRun { first.append(.resume) }
+    let bench = isBenchRun
+    control.async { [weak self, first] in
       do {
-        try writer.write(contentsOf: data)
+        let runtime = try NativeRuntime.open(library: library)
+        guard let trace = TraceLibrary.load(library) else { throw CocoaError(.executableLink) }
+        let archive = try TraceArchive(
+          api: trace, recordings: try recordings ?? Recordings.directory(), telemetry: !bench)
+        // The readers are made before the run: what is published by then
+        // belongs to the run before it.
+        let (truth, physics, live) = (
+          runtime.truthReader(), runtime.physicsReader(bench: bench), bench ? nil : runtime.robotLiveReader())
+        let session = try EngineSession(
+          runtime, configuration: request.configuration(pace: pace, recordDescriptor: archive.descriptor))
+        link.session = session
+        let opened = Opened(session: session, archive: archive, truth: truth, physics: physics, live: live)
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated { self?.opened(opened, link: link, library: library) }
+        }
+        for command in first { try session.command(command) }
       } catch {
-        runtime.requestStop()
+        // End a text that is being read, then let the session go.
+        _ = try? link.session?.command(.stop)
+        link.session = nil
+        let message = error.localizedDescription
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated { self?.fail(link, message) }
+        }
       }
-    }, onExit: { [weak self] status in
-      try? writer.close()
-      Task { @MainActor in
-        guard let self, self.native === runtime else { return }
-        self.nativeStatus = status
-      }
-    })
-    if !started {
-      try? writer.close()
-      nativeStatus = -1
-      appendConsole([L.errorCannotStart], mcu: [])
     }
+  }
+
+  /// A run that could not be started.
+  private func fail(_ link: SessionLink, _ message: String) {
+    guard self.link === link else { return }
+    if isBenchRun { return failBench(message) }
+    self.link = nil
+    awake.hold(false)
+    running = false
+    paused = false
+    truth = nil
+    physicsReader = nil
+    robotLive.attach(nil)
+    phase = L.phaseError
+    failure = message
+    appendConsole([message], mcu: [])
+  }
+
+  private func opened(_ opened: Opened, link: SessionLink, library: URL) {
+    guard self.link === link else { return }
+    physics.attach(library: library)
+    truth = opened.truth
+    physicsReader = opened.physics
+    rawOutputURL = opened.archive.url
+    if isBenchRun {
+      recording = LinuxRun.emptyRecording(opened.archive.api)
+      readBench(opened, link: link)
+    } else {
+      robotLive.attach(opened.live)
+      brushes.attach(physics.shared)
+      recording = LinuxRun.emptyRecording(opened.archive.api)
+      readText(opened, link: link)
+    }
+  }
+
+  /// The robot's text, read on a thread of its own and collected from here.
+  private func readText(_ opened: Opened, link: SessionLink) {
+    let output = LinuxOutput(trace: opened.archive.api)
+    let control = control
+    let (session, archive) = (opened.session, opened.archive)
+    // The reader only writes into the collector. Archiving and parsing
+    // happen on its thread, so a slow disk or layout never holds the lock
+    // the simulation needs.
+    let reader = Thread { [weak self] in
+      output.read(archive: archive, next: session.read)
+      // The text has ended: close the recording and ask how the run did.
+      control.async {
+        let result = Result { try session.command(.stop) }
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated {
+            guard let self, self.link === link else { return }
+            self.ended = result
+          }
+        }
+      }
+    }
+    reader.name = "sweepersim-text"
+    reader.qualityOfService = .userInitiated
+    reader.start()
 
     Task {
       var outputFinished = false
       var outputFailed = false
-      var quitAccepted = false
-      while native === runtime {
-        // Include the last steps before detaching, even after stdout ends.
+      var quitSent = false
+      while self.link === link {
+        // Include the last steps before detaching, even after the text ends.
         if let sample = truth?.read() { brushes.samples.record(sample) }
         physics.drain(physicsReader)
         if !outputFinished {
@@ -979,25 +1016,107 @@ final class LinuxRun {
           outputFinished = batch.finished
         }
         brushes.collect(physics)
-        if outputFinished, let status = nativeStatus {
-          native = nil
-          truth = nil
-          physicsReader = nil
-          robotLive.attach(nil)
-          nativeStatus = nil
-          paused = false
-          running = false
-          phase = outputFailed ? L.phaseOutputError : (status != 0 ? L.phaseError : (stopping ? L.phaseStopped : L.phaseFinished))
+        if outputFinished, let ended {
+          finish(ended, outputFailed: outputFailed)
           break
         }
-        // A full control queue can reject quit. Retry at the same bounded
-        // cadence as output collection, never on the simulation thread.
-        if (stopping || outputFailed) && !quitAccepted && nativeStatus == nil {
-          quitAccepted = runtime.requestStop()
+        if outputFailed && !quitSent && !stopping {
+          quitSent = true
+          send(.stop, refused: { _ in })
         }
         try? await Task.sleep(nanoseconds: 50_000_000)
       }
     }
+  }
+
+  private func finish(_ result: Result<SessionReply, Error>, outputFailed: Bool) {
+    let problem: String?
+    switch result {
+    case .success(let reply): problem = reply.error
+    case .failure(let error): problem = error.localizedDescription
+    }
+    if let problem {
+      if failure == nil { failure = problem }
+      appendConsole([problem], mcu: [])
+    }
+    drop(link)
+    link = nil
+    truth = nil
+    physicsReader = nil
+    robotLive.attach(nil)
+    ended = nil
+    awake.hold(false)
+    paused = false
+    running = false
+    phase = outputFailed ? L.phaseOutputError
+      : (problem != nil ? L.phaseError : (stopping ? L.phaseStopped : L.phaseFinished))
+  }
+
+  /// The bench's states, one line each, read on a thread of its own. It hands
+  /// over the next only when the last is shown, so a fast run waits for the
+  /// window and not the other way round.
+  private func readBench(_ opened: Opened, link: SessionLink) {
+    let control = control
+    let (session, archive) = (opened.session, opened.archive)
+    let reader = Thread { [weak self] in
+      let shown = DispatchSemaphore(value: 0)
+      let decoder = JSONDecoder()
+      var framer = LinuxLineFramer()
+      var first = true
+      while let data = try? session.read() {
+        try? archive.write(contentsOf: data)
+        var states = [Result<Snapshot, Error>]()
+        framer.push(data) { line in states.append(Result { try decoder.decode(Snapshot.self, from: Data(line.utf8)) }) }
+        guard !states.isEmpty else { continue }
+        let starts = first
+        first = false
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated {
+            for (i, state) in states.enumerated() {
+              guard let self, self.link === link else { break }
+              self.takeBench(state, first: starts && i == 0)
+            }
+          }
+          shown.signal()
+        }
+        shown.wait()
+      }
+      try? archive.close()
+      control.async {
+        let result = Result { try session.command(.stop) }
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated {
+            guard let self, self.link === link else { return }
+            if case .success(let reply) = result, let error = reply.error { self.failBench(error) }
+          }
+        }
+      }
+    }
+    reader.name = "sweepersim-text"
+    reader.qualityOfService = .userInitiated
+    reader.start()
+  }
+
+  private func takeBench(_ line: Result<Snapshot, Error>, first: Bool) {
+    var state: Snapshot
+    switch line {
+    case .success(let decoded): state = decoded
+    case .failure(let error): return failBench(error.localizedDescription)
+    }
+    guard state.regs.count == 23, state.peripherals.count == 13 else {
+      return failBench(L.errorRegistersIncomplete)
+    }
+    if first {
+      // A refused start leaves the bench without a scene, and says why.
+      if let refusal = state.error {
+        failure = refusal
+        benchHouse = false
+      }
+      phase = L.phasePaused
+      benchBusy = false
+    }
+    receiveBench(state)
+    if !first, let error = state.error { failBench(error) }
   }
 
   private func appendConsole(_ linux: [String], mcu: [String],
@@ -1045,49 +1164,40 @@ final class LinuxRun {
   }
 
   func togglePause() {
-    if benchEngine != nil {
+    if isBenchRun {
       if paused { runBench() } else { pauseBench() }
       return
     }
-    guard let native, !stopping, nativeStatus == nil,
-      native.send(paused ? "resume" : "pause")
-    else { return }
+    guard commandable else { return }
+    send(paused ? .resume : .pause)
     paused.toggle()
     phase = paused ? L.phasePaused : L.phaseRunning
   }
 
   func stop() {
-    if benchEngine != nil {
+    if isBenchRun {
       endBench(L.phaseStopped)
       return
     }
-    guard native != nil, !stopping, nativeStatus == nil else { return }
+    guard commandable else { return }
+    send(.stop, refused: { [self] in failure = $0 })
     stopping = true
     phase = L.phaseStopping
-    // The output collector sends quit and retries it if the queue is full.
   }
 
   func sendRobotKey(_ key: String) {
-    guard let native, !stopping, nativeStatus == nil, !key.isEmpty,
-      !key.utf8.contains(where: { $0 == 0 || $0 == 10 || $0 == 13 })
-    else { return }
-    // A firmware session acknowledges a duration only. Keep the key of a successful
-    // enqueue. The board reports its own key and acknowledgement instead.
-    if native.send("key \(key)"), !boardRun, let request = BrushRequest(key: key) {
-      brushes.request(request)
-    }
+    let buttons = ["A": "start", "B": "dock", "C": "spot"]
+    guard commandable, !isBenchRun, let button = buttons[key] else { return }
+    // A firmware session acknowledges a duration only. Keep the key of one
+    // that was taken. The board reports its own key and acknowledgement.
+    send(.button(button), reply: { [self] _ in
+      if !boardRun, let request = BrushRequest(key: key) { brushes.request(request) }
+    })
   }
 
   func sendUART0(_ text: String) {
-    guard let native, boardRun, !stopping, nativeStatus == nil else { return }
-    // Two hexadecimal digits per byte have to fit one runtime command.
-    let bytes = Array((text + "\n").utf8)
-    let chunk = (NativeRuntime.commandLimit - "uart0 ".count) / 2
-    for start in stride(from: 0, to: bytes.count, by: chunk) {
-      let hex = bytes[start..<min(start + chunk, bytes.count)]
-        .map { String(format: "%02X", $0) }.joined()
-      guard native.send("uart0 \(hex)") else { return }
-    }
+    guard commandable, boardRun else { return }
+    send(.console(Data((text + "\n").utf8)))
   }
 }
 

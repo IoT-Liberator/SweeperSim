@@ -238,25 +238,22 @@ final class Recording {
   }
 }
 
-/// A single background reader owns the archive after the engine borrows its
-/// telemetry fd. Swift passes raw chunks to Rust before GUI line framing.
+/// A single background reader owns the archive; the engine takes its own copy
+/// of the telemetry descriptor. Swift passes raw chunks to Rust before GUI line framing.
 final class TraceArchive: @unchecked Sendable {
   let api: TraceLibrary
   let url: URL
   private var archive: OpaquePointer?
 
-  init(api: TraceLibrary, recordings: URL, recording runtime: NativeRuntime? = nil) throws {
+  /// The descriptor the engine records telemetry into, where the run has any.
+  private(set) var descriptor: Int32?
+
+  init(api: TraceLibrary, recordings: URL, telemetry: Bool = false) throws {
     // A link the user chose is followed here; the engine refuses one swapped in later.
     let root = recordings.standardizedFileURL.resolvingSymlinksInPath()
     let stem = "linux-\(UUID().uuidString)"
-    let paired = runtime?.canRecordTelemetry == true
-    guard let a = api.open(root.path, stem, paired ? 1 : 0) else { throw CocoaError(.fileWriteUnknown) }
-    do {
-      if let runtime, paired { try runtime.recordTelemetry(descriptor: Int32(api.handle(a))) }
-    } catch {
-      _ = api.close(a,1)
-      throw error
-    }
+    guard let a = api.open(root.path, stem, telemetry ? 1 : 0) else { throw CocoaError(.fileWriteUnknown) }
+    if telemetry { descriptor = Int32(api.handle(a)) }
     self.api = api
     url = root.appendingPathComponent("\(stem).stdout")
     archive = a

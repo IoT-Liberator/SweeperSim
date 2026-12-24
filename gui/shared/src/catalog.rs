@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The engine's list of robots, version 1 (`sweepersim_catalog_v1`,
-//! native-options.h), read once and kept: a read parses every description and
+//! session.h), read once and kept: a read parses every description and
 //! loads the example libraries, so it belongs off the thread that draws.
 use crate::strings as s;
 use crate::{collect, ffi, geometry::Geometry, Result};

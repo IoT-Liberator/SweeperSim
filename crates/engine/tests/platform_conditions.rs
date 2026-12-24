@@ -22,6 +22,7 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/engine/src/library_runner/engine.rs", "I/O"),
     ("crates/engine/src/library_runner/firmware.rs", "I/O"),
     ("crates/engine/src/abi/native/lifecycle.rs", "I/O"),
+    ("crates/engine/src/abi/session.rs", "I/O"),
     ("crates/engine/src/abi/native/tests.rs", "I/O"),
     ("crates/engine/src/abi/view/trace/archive.rs", "I/O"),
     ("crates/engine/src/bin/sweepersim/mcp/library.rs", "I/O"),

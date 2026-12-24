@@ -381,27 +381,10 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    /// Load the graph's libraries into a world. `soc` is the pack's charge at
-    /// time zero for the board model; `readouts` is where its physics publishes.
+    /// Load the graph's libraries into a world, which records telemetry into
+    /// `recorder`. `soc` is the pack's charge at time zero for the board model;
+    /// `readouts` is where its physics publishes.
     pub(crate) fn open(
-        graph: &Graph,
-        scene: &SceneSpec,
-        soc: Option<f64>,
-        readouts: Arc<Readouts>,
-    ) -> Result<Self, String> {
-        Self::load(graph, scene, None, soc, readouts)
-    }
-
-    fn open_recorded(
-        graph: &Graph,
-        scene: &SceneSpec,
-        recorder: Option<crate::observe::telemetry::Recorder>,
-        readouts: Arc<Readouts>,
-    ) -> Result<Self, String> {
-        Self::load(graph, scene, recorder, None, readouts)
-    }
-
-    fn load(
         graph: &Graph,
         scene: &SceneSpec,
         recorder: Option<crate::observe::telemetry::Recorder>,
@@ -796,7 +779,7 @@ pub(super) fn worker(
         }
     }
     let scene = SceneSpec::parse(scene)?;
-    let mut engine = Engine::open_recorded(graph, &scene, recorder, readouts)?;
+    let mut engine = Engine::open(graph, &scene, recorder, None, readouts)?;
     let mut text = ObserverText::default();
     let mut wall = Instant::now();
     let mut origin = 0;
