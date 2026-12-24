@@ -18,8 +18,11 @@ impl McuHalf {
                 self.power = self.points.charger.and_then(|charger| {
                     crate::s50_wiring::power::PowerSection::new(&side.power, circuit.clone(), &self.pinout, charger).ok()
                 });
+                if let Some(board) = &self.power {
+                    board.fit_clock(&mut self.chip);
+                }
             }
-            let Some(board) = self.power.as_mut() else { return };
+            let Some(board) = &self.power else { return };
             board.connect(&mut self.chip);
             let changes = self.world.power_on(self.ticks, &Self::outputs(&self.chip, &self.pinout, &self.power));
             self.show(changes);

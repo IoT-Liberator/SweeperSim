@@ -4,6 +4,7 @@
 
 pub(crate) use crate::processor::stm32f103::code;
 
+pub(crate) mod analog_switch;
 pub(crate) mod circuits;
 pub(crate) mod encoders;
 pub(crate) mod floor;

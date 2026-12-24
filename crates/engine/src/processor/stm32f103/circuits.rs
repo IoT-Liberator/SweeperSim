@@ -317,7 +317,6 @@ impl F103 {
                 match (IMU[usize::from(quantity)], numbers) {
                     ("accel", &[x, y, z]) => part.set_accel([x, y, z]),
                     ("gyro", &[x, y, z]) => part.set_gyro([x, y, z]),
-                    ("next_sample", &[at]) => part.start(at as u64),
                     // The rest is read only.
                     _ => {}
                 }

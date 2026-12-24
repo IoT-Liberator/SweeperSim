@@ -4,7 +4,7 @@ use crate::{
     s50_wiring::circuits::{s50_chip, ChargerPoints},
 };
 use s50_stm32::Mcu;
-use crate::{dock::{self, fixture, Dock}, processor::stm32f103::F103, robot};
+use crate::{dock::{self, fixture, Dock}, processor::{stm32f103::F103, Processor, ResetCause}, robot};
 use rapier3d_f64::prelude::Pose;
 
 fn electrical() -> battery::Config {
@@ -25,6 +25,13 @@ fn points() -> ChargerPoints {
 
 fn power() -> Side {
     Side::new(PowerSection::new(&electrical(), circuit(), &pinout(), points()).unwrap())
+}
+
+/// The S50's chip with a program to reset to.
+fn chip_with_program() -> F103 {
+    let (mut chip, _) = s50_chip();
+    chip.boot(&[0x2001_0000u32.to_le_bytes(), 0x0800_0009u32.to_le_bytes()].concat(), 64);
+    chip
 }
 
 /// The S50's wiring of a charging side, with the side itself.
@@ -123,14 +130,13 @@ fn pilot_requires_unbroken_contact_and_gate_for_load() {
 #[test]
 fn mcu_reset_preserves_elapsed_time_on_the_external_dock() {
     let dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY).unwrap().unwrap();
-    let (mut chip, _) = s50_chip();
+    let mut chip = chip_with_program();
     let mut b = power();
     b.connect(&mut chip, 0);
     b.place(&mut chip, &dock);
     b.charging.seated = true;
     b.sample(&mut chip, 10 * crate::tick::PER_MS);
-    b.power.retain(&chip.mcu);
-    chip.boot(&[], 64);
+    chip.reset(ResetCause::Software).unwrap();
     b.connect(&mut chip, 110 * crate::tick::PER_MS);
     assert_eq!(b.switched([true, true]), Some(1303));
     assert!(!chip.mcu.gpio_read_input(4, 3));
@@ -143,7 +149,8 @@ fn mcu_reset_preserves_elapsed_time_on_the_external_dock() {
 fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
     let initial = circuit().rtc_epoch;
     let mut board = power();
-    let (mut chip, _) = s50_chip();
+    let mut chip = chip_with_program();
+    board.power.fit_clock(&mut chip);
     board.connect(&mut chip, 0);
     let count = |m: &Mcu| (m.periph_read(0x4000_2818, 2) << 16) | m.periph_read(0x4000_281c, 2);
     chip.mcu.periph_write(0x4002_101c, 4, 3 << 27);
@@ -153,8 +160,7 @@ fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
     }
     chip.mcu.step_batch(10 * 72_000_000 + 35_999_999);
     assert_eq!(count(&chip.mcu), initial + 10);
-    board.power.retain(&chip.mcu);
-    chip.boot(&[], 64);
+    chip.reset(ResetCause::Software).unwrap();
     board.connect(&mut chip, 755_999_999);
     for id in 1..=7 {
         assert_eq!(chip.mcu.periph_read(0x4000_6c00 + 4 * id, 2), 0x2300 + id);
@@ -164,7 +170,9 @@ fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
     chip.mcu.step_batch(1);
     assert_eq!(count(&chip.mcu), initial + 11);
     chip.boot(&[], 64);
-    power().connect(&mut chip, 0);
+    let mut fresh = power();
+    fresh.power.fit_clock(&mut chip);
+    fresh.connect(&mut chip, 0);
     assert_eq!(count(&chip.mcu), initial);
     assert_eq!(chip.mcu.periph_read(0x4000_6c08, 2), 0);
 }
@@ -188,7 +196,8 @@ fn backup_calendar_runs_at_virtual_seconds_and_survives_reset() {
         .unwrap()
         .unwrap();
     let mut board = power();
-    let (mut chip, _) = s50_chip();
+    let mut chip = chip_with_program();
+    board.power.fit_clock(&mut chip);
     board.connect(&mut chip, 0);
     board.place(&mut chip, &dock);
     let initial = circuit().rtc_epoch;
@@ -196,11 +205,9 @@ fn backup_calendar_runs_at_virtual_seconds_and_survives_reset() {
     for _ in 0..1000 {
         chip.mcu.step_batch(crate::tick::PER_MS as u32);
     }
-    board.power.retain(&chip.mcu);
     assert_eq!(calendar(&chip.mcu), initial + 1);
-    chip.boot(&[], 64);
+    chip.reset(ResetCause::Software).unwrap();
     board.connect(&mut chip, 1000 * crate::tick::PER_MS);
-    board.power.retain(&chip.mcu);
     board.sample(&mut chip, 1000 * crate::tick::PER_MS);
     assert_eq!(calendar(&chip.mcu), initial + 1);
 }

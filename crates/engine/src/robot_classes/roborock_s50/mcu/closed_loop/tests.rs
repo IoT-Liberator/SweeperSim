@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::processor::{Processor, Value};
+use crate::processor::Processor;
 
 /// Bridges on, both wheels forward at `duty` of TIM3's period.
 fn power(mcu: &s50_stm32::Mcu, duty: f64) {
@@ -410,8 +410,10 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
         mcu.periph_write(0x4001_0c10, 4, 1 << 12);
     }
     mcu.step_batch((56 * PER_MS) as u32);
-    let first = Value::Numbers(vec![(6 * PER_MS) as f64]);
-    bench.chip.set(bench.points.imu.unwrap().next_sample, first);
+    // No slice ran, so the part is told here that its bus was talked to.
+    let since = mcu.sys().effective_instruction_count();
+    let name = bench.pinout.circuits.iter().find(|c| c.part == "bmi160").unwrap().name.clone();
+    bench.chip.with_imu(&name, |imu| imu.transaction(0, since));
     let run_ticks = 160 * physics::SPAN;
     let opts = crate::Options {
         external: true, trace: false, trace_duty: false,
@@ -428,7 +430,8 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     assert_ne!(row.flags & latest_io::IMU_VALID, 0);
     let rises: Vec<_> = bench.events.iter()
         .filter(|e| e[1] == 5 && e[2] == 1).map(|e| e[0]).collect();
-    assert_eq!(rises.len(), 40);
+    // One a period from the configuration on, short of the run's last tick.
+    assert_eq!(rises.len(), 39);
     assert_eq!(row.imu_hz, 100);
     assert!(rises.windows(2).all(|p| (p[1] - p[0]) * u64::from(row.imu_hz) == 1000 * PER_MS));
     assert_eq!(row.duty, [-0.6, 0.6]);

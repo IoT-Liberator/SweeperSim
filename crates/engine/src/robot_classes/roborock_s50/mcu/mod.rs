@@ -204,9 +204,6 @@ impl McuHalf {
     // On the AP link the guest MCU owns its reset pin. Keep virtual time,
     // physical pose, bytes already on the wire and observer counters intact.
     pub(crate) fn system_reset(&mut self, cause: ResetCause) -> Result<(), String> {
-        if let Some(board) = &mut self.power {
-            board.retain(&self.chip.mcu);
-        }
         self.chip.reset(cause)?;
         self.drive_board();
         if let Some(r) = &mut self.recording { r.reset(self.ticks); }
@@ -364,7 +361,6 @@ impl McuHalf {
         if !opts.external {
             self.asking = Some((at + tick::PER_MS, ASKS));
         }
-        self.start_imu(at);
     }
 
     pub(crate) fn serial_enabled(&self) -> bool {

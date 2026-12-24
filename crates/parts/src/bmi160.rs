@@ -82,8 +82,6 @@ pub struct Bmi160 {
     shadow: [u8; 15],
     /// Specific force and angular rate that the part feels.
     motion: ([f64; 3], [f64; 3]),
-    /// The board's sample clock runs.
-    started: bool,
     next: Option<u64>,
     /// The level it holds its interrupt line at.
     line: bool,
@@ -108,7 +106,6 @@ impl Bmi160 {
             shadow_id: [0; 2],
             shadow: [0; 15],
             motion: ([0.0, 0.0, GRAVITY], [0.0; 3]),
-            started: false,
             next: None,
             line: false,
             samples: 0,
@@ -167,12 +164,6 @@ impl Bmi160 {
         self.configured()
     }
 
-    /// Start the sample clock: the first sample is due at `at`.
-    pub fn start(&mut self, at: u64) {
-        self.started = true;
-        self.next = Some(at);
-    }
-
     /// When the next sample is due.
     pub fn due(&self) -> Option<u64> {
         self.next
@@ -220,9 +211,6 @@ impl Bmi160 {
     /// changing power, output enable, polarity or the interrupt map also
     /// affects the line.
     pub fn transaction(&mut self, now: u64, since: u64) {
-        if !self.started {
-            return;
-        }
         let stream = self.stream(since);
         let Some(period) = stream.period else {
             self.line = false;

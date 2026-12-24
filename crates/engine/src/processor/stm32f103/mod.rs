@@ -17,7 +17,7 @@ use crate::{
     library_runner::register_library::{PeripheralBus, RegisterLibrary},
     tick,
 };
-use s50_stm32::{system::VmEvent, Mcu};
+use s50_stm32::{peripherals::rtc::BackupDomain, system::VmEvent, Mcu};
 use std::borrow::Cow;
 
 pub(crate) const FLASH: u32 = 0x0800_0000;
@@ -32,6 +32,8 @@ pub(crate) struct F103 {
     pub(crate) library: Option<RegisterLibrary>,
     ram_kib: u32,
     circuits: Circuits,
+    /// Cycles the analog inputs take to settle, where the board says.
+    analog_settling: Option<u32>,
     now: u64,
     until: u64,
     events: Vec<VmEvent>,
@@ -44,6 +46,7 @@ impl Default for F103 {
             library: None,
             ram_kib: 64,
             circuits: Circuits::default(),
+            analog_settling: None,
             now: 0,
             until: 0,
             events: Vec::new(),
@@ -63,6 +66,9 @@ impl F103 {
         let mcu = &mut self.mcu;
         mcu.init();
         mcu.sys().p.board_clock(tick::PER_SECOND as u32);
+        if let Some(cycles) = self.analog_settling {
+            mcu.adc_set_rc_tau(cycles);
+        }
         if !flash.is_empty() {
             let word = |at: usize| u32::from_le_bytes(flash[at..at + 4].try_into().unwrap());
             mcu.rustcpu_init(word(0), word(4), FLASH_SIZE, 1024 * self.ram_kib);
@@ -70,6 +76,18 @@ impl F103 {
         }
         mcu.set_dbg_idcode(0x1001_6414); // synthetic F103 high-density (256 KiB)
         self.power_circuits();
+    }
+
+    /// The board's time constant at the analog inputs, in converter cycles.
+    pub(crate) fn set_analog_settling(&mut self, cycles: u32) {
+        self.analog_settling = Some(cycles);
+        self.mcu.adc_set_rc_tau(cycles);
+    }
+
+    /// The backup domain as the board's own supply has kept it. It stays
+    /// through the chip's resets.
+    pub(crate) fn keep_backup(&mut self, saved: BackupDomain) {
+        self.mcu.sys().p.restore_backup(self.mcu.sys(), saved);
     }
 
     /// Let time pass for a board test that runs no CPU.
@@ -191,13 +209,14 @@ impl Processor for F103 {
                 ResetCause::WindowWatchdog => 1 << 30,
                 ResetCause::Software => 1 << 28,
             };
+        let backup = self.mcu.sys().p.backup_snapshot();
         if let Some(node) = self.library.as_mut() {
             node.reset()?;
             self.power_on(&[]);
+            self.mcu.sys().p.restore_backup(self.mcu.sys(), backup);
         } else {
             let flash = self.mcu.rustcpu_mem_read(FLASH, FLASH_SIZE);
             let ram = self.mcu.rustcpu_mem_read(RAM, self.ram_kib * 1024);
-            let backup = self.mcu.sys().p.backup_snapshot();
             let profile = self.mcu.sys().p.flash_profile();
             self.power_on(&flash);
             self.mcu.sys().p.restore_flash_profile(profile);

@@ -5,19 +5,12 @@
 use crate::{
     processor::{Processor, Reading, Value},
     s50_wiring::circuits::ImuPoints,
-    tick, McuHalf, Options,
+    McuHalf, Options,
 };
 
 impl McuHalf {
     fn imu_number(&self, point: impl FnOnce(ImuPoints) -> crate::processor::Point) -> Option<f64> {
         self.points.imu.and_then(|imu| self.chip.get(point(imu)).number())
-    }
-
-    /// Start the IMU's sample clock, a little after the firmware is up.
-    pub(crate) fn start_imu(&mut self, ready_at: u64) {
-        let Some(imu) = self.points.imu else { return };
-        let first = ready_at + 6 * tick::PER_MS;
-        self.chip.set(imu.next_sample, Value::Numbers(vec![first as f64]));
     }
 
     pub(crate) fn imu_due(&self) -> Option<u64> {

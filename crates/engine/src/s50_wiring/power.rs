@@ -7,13 +7,9 @@ use crate::{
     processor::{stm32f103::F103, Point, Processor, Reading, Value},
     s50_wiring::{circuits::ChargerPoints, code, pinout::Pinout},
     sensors::battery::{self, ChargeLimits},
-    tick,
 };
 use roxmltree::Node;
-use s50_stm32::{
-    peripherals::rtc::BackupDomain,
-    Mcu,
-};
+use s50_stm32::peripherals::rtc::BackupDomain;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PowerCircuit {
@@ -137,7 +133,7 @@ pub(crate) fn charger_steps(charge_a: f64, voltage_v: f64) -> ChargeLimits {
 /// model: one off-dock triplet from the pilot UART2 log, which stays as the
 /// simulated wheels turn.
 pub(crate) fn connect_without_pack(chip: &mut F103, pinout: &Pinout) {
-    settle_adc(&chip.mcu);
+    chip.set_analog_settling(ADC_SETTLING);
     // ADC1 ranks 6 and 5, ADC3 rank 7.
     for (at, code) in pinout.pack.into_iter().zip([3608, 106, 2070]) {
         set_code(chip, at, code);
@@ -149,13 +145,10 @@ fn set_code(chip: &mut dyn Processor, at: Point, code: u16) {
     chip.set(at, Value::Share(f64::from(code) / 4096.));
 }
 
-/// Call after board reset, before the MCU starts its ADC scan.
-fn settle_adc(mcu: &Mcu) {
-    // Assume a board-wide settling time constant of four ADC cycles.
-    // With 41 cycles per ADC1 conversion, tau=4 leaves <0.15 LSB from
-    // the preceding rank even at full scale (PA7 floor LED response -> PA5).
-    mcu.adc_set_rc_tau(4);
-}
+/// Assume a board-wide settling time constant of four ADC cycles. With 41
+/// cycles per ADC1 conversion, tau=4 leaves <0.15 LSB from the preceding rank
+/// even at full scale (PA7 floor LED response -> PA5).
+const ADC_SETTLING: u32 = 4;
 
 /// How the charger chip, the backup domain and the sense lines around the
 /// robot's charging side are wired. The MCU may also set the clock.
@@ -170,7 +163,6 @@ pub(crate) struct PowerSection {
     circuit: PowerCircuit,
     /// The charger's set points.
     points: ChargerPoints,
-    backup: BackupDomain,
 }
 
 impl PowerSection {
@@ -189,7 +181,6 @@ impl PowerSection {
         }
         Ok(Self {
             points,
-            backup: BackupDomain::powered(circuit.rtc_epoch, circuit.rtc_marker, circuit.rtc_hz),
             contact: pinout.charger_contact,
             supply_switch: pinout.supply_switch,
             receivers: pinout.dock_receivers,
@@ -199,18 +190,15 @@ impl PowerSection {
         })
     }
 
-    /// The bench rebuilds the MCU peripheral map on reset. Retain the
-    /// *guest's* backup values, including changes since the last span.
-    pub(crate) fn retain(&mut self, mcu: &Mcu) {
-        self.backup = mcu.sys().p.backup_snapshot();
+    /// The clock that runs from the pack, as it stands when the pack is fitted.
+    pub(crate) fn fit_clock(&self, chip: &mut F103) {
+        let PowerCircuit { rtc_epoch, rtc_marker, rtc_hz, .. } = self.circuit;
+        chip.keep_backup(BackupDomain::powered(rtc_epoch, rtc_marker, rtc_hz));
     }
 
-    /// Only for a fresh peripheral map. Scene changes never enter here.
-    pub(crate) fn connect(&mut self, chip: &mut F103) {
-        let mcu = &chip.mcu;
-        settle_adc(mcu);
-        mcu.sys().p.board_clock(tick::PER_SECOND as u32);
-        mcu.sys().p.restore_backup(mcu.sys(), self.backup.clone());
+    /// What the board does to its chip after each power-up and reset.
+    pub(crate) fn connect(&self, chip: &mut F103) {
+        chip.set_analog_settling(ADC_SETTLING);
     }
 
     /// What the charger chip asks for, and the supply switch.
