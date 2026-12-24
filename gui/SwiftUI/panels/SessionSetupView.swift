@@ -8,10 +8,7 @@ import UniformTypeIdentifiers
 /// Nothing changes until "Start session".
 struct SessionSetupSheet: View {
   let ui: RobotUI
-  /// Not observed: a run publishes many times a second, and a redraw each time
-  /// would disturb an open menu.
   let run: LinuxRun
-  @State private var running: Bool
   @ObservedObject var scenes: SceneLibrary
   @Environment(\.dismiss) private var dismiss
   @State private var draft: SessionSetup
@@ -19,7 +16,8 @@ struct SessionSetupSheet: View {
   @State private var scene: URL?
   /// "Other scene file" chosen, before a file is picked.
   @State private var choosingOther = false
-  /// The list, read once: the engine reads every description for it.
+  /// From the robots read at the start: the window builds this view anew with
+  /// each of its own updates.
   private let robots: [RobotChoice]
 
   init(ui: RobotUI, run: LinuxRun, scenes: SceneLibrary) {
@@ -27,7 +25,6 @@ struct SessionSetupSheet: View {
     self.run = run
     self.scenes = scenes
     _draft = State(initialValue: run.setup)
-    _running = State(initialValue: run.running)
     let list = RobotChoice.all
     // A robot of the command line's own stays offered.
     robots = list.contains(run.robot) ? list : list + [run.robot]
@@ -76,7 +73,7 @@ struct SessionSetupSheet: View {
       .formStyle(.grouped)
       Divider()
       HStack(spacing: 12) {
-        Text(refusal ?? (running ? L.settingsGoesOn : ""))
+        Text(refusal ?? (run.running ? L.settingsGoesOn : ""))
           .font(.caption).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,7 +88,6 @@ struct SessionSetupSheet: View {
       .padding(.horizontal, 20).padding(.vertical, 14)
     }
     .frame(width: 700, height: 660)
-    .onReceive(run.$running.removeDuplicates()) { running = $0 }
   }
 
   /// The title of a processor's picker, from what the engine tells of it.

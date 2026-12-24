@@ -16,7 +16,7 @@ extension FocusedValues {
 /// view switching and the analyzer's domain toggles.
 struct RobotCommands: Commands {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   @ObservedObject var analyzer: AnalyzerState
   @FocusedValue(\.textEntryActive) private var typing
 
@@ -74,7 +74,7 @@ struct RobotCommands: Commands {
 /// run uses it.
 struct SceneCommands: Commands {
   @ObservedObject var scenes: SceneLibrary
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   private var choice: Binding<URL?> {
     Binding(get: { scenes.current }, set: { if let url = $0 { scenes.select(url) } })

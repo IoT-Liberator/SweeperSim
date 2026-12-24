@@ -83,8 +83,17 @@ private func domainColor(_ id: String) -> Color {
 
 struct AnalyzerPanel: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   @ObservedObject var state: AnalyzerState
+  /// Its newest sample can be the end of the time axis.
+  @ObservedObject private var history: PhysicsHistory
+
+  init(ui: RobotUI, run: LinuxRun, state: AnalyzerState) {
+    self.ui = ui
+    self.run = run
+    self.state = state
+    history = run.physics
+  }
 
   private var recording: Recording { run.mcuRecording }
 
@@ -119,7 +128,7 @@ struct AnalyzerPanel: View {
 
   private var last: UInt64 {
     analyzerLastTick(
-      transfer: recording.all.last?.tick, physics: run.physics.latest?.ticks,
+      transfer: recording.all.last?.tick, physics: history.latest?.ticks,
       cursor: state.cursor, followingPhysics: false)
   }
   private var end: UInt64 { min(state.cursor ?? last, max(last, 1)) }
@@ -138,11 +147,11 @@ struct AnalyzerPanel: View {
   var body: some View {
     let lanes = lanes
     VStack(spacing: 0) {
-      header
+      AnalyzerHeader(run: run, state: state)
       Divider()
       if !run.hasBoard || state.tab == .physics {
         PhysicsPanel(
-          history: run.physics, cursor: $state.cursor, span: state.span,
+          history: history, cursor: $state.cursor, span: state.span,
           transfer: recording.all.last?.tick, nameWidth: nameWidth, rowHeight: rowHeight)
       } else {
         if state.tab == .logic { logic(lanes) } else { bytes(lanes) }
@@ -152,53 +161,6 @@ struct AnalyzerPanel: View {
           empty: recording.all.isEmpty ? (run.running ? L.analyzerEmpty : L.analyzerStarts) : nil)
       }
     }
-  }
-
-  private var header: some View {
-    HStack(spacing: 8) {
-      Picker(L.analyzerView, selection: run.hasBoard ? $state.tab : .constant(.physics)) {
-        if run.hasBoard {
-          Text(L.analyzerTitle).tag(AnalyzerTab.logic)
-          Text(L.analyzerBytes).tag(AnalyzerTab.bytes)
-        }
-        Text(L.screenPhysics).tag(AnalyzerTab.physics)
-      }
-      .pickerStyle(.segmented).labelsHidden().fixedSize()
-      Spacer(minLength: 4)
-      Menu {
-        Picker(L.analyzerTimeSpan, selection: $state.span) {
-          ForEach(SharedData.analyzerSpansMS, id: \.self) { n in
-            Text(spanText(n * ticksPerMS)).tag(n * ticksPerMS)
-          }
-        }
-      } label: {
-        Text(spanText(state.span))
-      }
-      .menuStyle(.borderlessButton).fixedSize().help(L.analyzerTimeSpan)
-      .accessibilityLabel(Text(L.analyzerTimeSpan))
-      if !run.hasBoard || state.tab == .physics {
-        Text(L.physicsRapier).font(.caption).foregroundStyle(.secondary)
-      } else {
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: 8) {
-            Toggle(isOn: $state.showMCU) { Text(L.termMcu) }
-              .toggleStyle(ChipToggleStyle(tint: Theme.mcuDomain, symbol: "cpu"))
-              .help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
-            Toggle(isOn: $state.showLinux) { Text(L.termLinuxCpu) }
-              .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain, symbol: "terminal"))
-              .help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L")).disabled(run.isBench)
-          }.fixedSize()
-          Menu {
-            Toggle(L.termMcu, isOn: $state.showMCU).help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
-            Toggle(L.termLinuxCpu, isOn: $state.showLinux).help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L"))
-          } label: {
-            Label(L.analyzerChannels, systemImage: "line.3.horizontal.decrease.circle").labelStyle(.iconOnly)
-          }
-          .menuStyle(.borderlessButton).fixedSize().help(L.analyzerChannels)
-        }
-      }
-    }
-    .padding(.horizontal, 10).frame(height: 34)
   }
 
   // MARK: Logic analyzer
@@ -283,6 +245,60 @@ struct AnalyzerPanel: View {
   private var ruler: AnalyzerRuler { AnalyzerRuler(start: start, span: state.span) }
 }
 
+/// The tabs, the time span and the channel chips. A view of its own: what the
+/// run records does not change it.
+private struct AnalyzerHeader: View {
+  let run: LinuxRun
+  @ObservedObject var state: AnalyzerState
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Picker(L.analyzerView, selection: run.hasBoard ? $state.tab : .constant(.physics)) {
+        if run.hasBoard {
+          Text(L.analyzerTitle).tag(AnalyzerTab.logic)
+          Text(L.analyzerBytes).tag(AnalyzerTab.bytes)
+        }
+        Text(L.screenPhysics).tag(AnalyzerTab.physics)
+      }
+      .pickerStyle(.segmented).labelsHidden().fixedSize()
+      Spacer(minLength: 4)
+      Menu {
+        Picker(L.analyzerTimeSpan, selection: $state.span) {
+          ForEach(SharedData.analyzerSpansMS, id: \.self) { n in
+            Text(spanText(n * ticksPerMS)).tag(n * ticksPerMS)
+          }
+        }
+      } label: {
+        Text(spanText(state.span))
+      }
+      .menuStyle(.borderlessButton).fixedSize().help(L.analyzerTimeSpan)
+      .accessibilityLabel(Text(L.analyzerTimeSpan))
+      if !run.hasBoard || state.tab == .physics {
+        Text(L.physicsRapier).font(.caption).foregroundStyle(.secondary)
+      } else {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 8) {
+            Toggle(isOn: $state.showMCU) { Text(L.termMcu) }
+              .toggleStyle(ChipToggleStyle(tint: Theme.mcuDomain, symbol: "cpu"))
+              .help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
+            Toggle(isOn: $state.showLinux) { Text(L.termLinuxCpu) }
+              .toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain, symbol: "terminal"))
+              .help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L")).disabled(run.isBench)
+          }.fixedSize()
+          Menu {
+            Toggle(L.termMcu, isOn: $state.showMCU).help(L.cmdTip(action: L.analyzerToggleMcu, shortcut: "⌥⌘M"))
+            Toggle(L.termLinuxCpu, isOn: $state.showLinux).help(L.cmdTip(action: L.analyzerToggleLinux, shortcut: "⌥⌘L"))
+          } label: {
+            Label(L.analyzerChannels, systemImage: "line.3.horizontal.decrease.circle").labelStyle(.iconOnly)
+          }
+          .menuStyle(.borderlessButton).fixedSize().help(L.analyzerChannels)
+        }
+      }
+    }
+    .padding(.horizontal, 10).frame(height: 34)
+  }
+}
+
 /// Both timelines use the same tick-to-pixel scale and marks.
 struct AnalyzerRuler: View {
   let start, span: UInt64
@@ -340,6 +356,7 @@ extension AnalyzerPanel {
     let start = start
     let end = end
     let rowH = rowHeight
+    let gaps = run.traceGaps.gaps
     return Canvas { g, size in
       let w = size.width
       func x(_ tick: UInt64) -> Double { Double(tick - start) / Double(span) * w }
@@ -396,7 +413,7 @@ extension AnalyzerPanel {
         }
       }
       // Spans that were not recorded cover whatever was carried across them.
-      for gap in run.traceGaps.gaps where gap.from < end && (gap.to ?? end) > start {
+      for gap in gaps where gap.from < end && (gap.to ?? end) > start {
         let left = x(max(gap.from, start)), right = x(min(gap.to ?? end, end))
         g.rect(left, 0, max(right - left, 1), size.height, Theme.wellBackground)
         g.rect(left, 0, max(right - left, 1), size.height, Color.secondary.opacity(0.16))

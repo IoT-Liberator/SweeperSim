@@ -71,7 +71,7 @@ private func atLeast(_ n: Int) -> String { "≥ \(n) B" }
 
 struct McuFocusScreen: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   var body: some View {
     HStack(spacing: 0) {
@@ -89,7 +89,7 @@ struct McuFocusScreen: View {
 
 private struct CpuColumn: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   @State private var allRegisters = false
 
@@ -241,7 +241,7 @@ private struct BenchNode: Identifiable {
 
 private struct McuBench: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   private var nodes: [BenchNode] {
     let v = Volumes(run: run)
@@ -434,7 +434,7 @@ private struct McuBench: View {
 
 private struct PeripheralColumn: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   var body: some View {
     ScrollView {
@@ -456,7 +456,7 @@ private struct PeripheralColumn: View {
 
 private struct PeripheralInspector: View {
   let peripheral: McuPeripheral
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   private func n(_ c: Channel, _ unit: String = "B") -> String? {
     (run.running || run.mcuTransfers > 0) ? "\(run.mcuRecording.count(c)) \(unit)" : nil
@@ -517,11 +517,13 @@ private struct PeripheralInspector: View {
 /// A small top view around the robot: the trail and the lidar echoes, from
 /// the run's own position and scan. No contact marker: nothing reports one.
 private struct PhysicalContext: View {
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   var body: some View {
     ZStack {
       if let pose = run.livePose {
+        // Read here: what a Canvas reads on its own has no view built again.
+        let points = run.poseTrail, beams = run.scanBeams, geometry = run.geometry
         Canvas { g, size in
           let span = 3.0  // metres across the shorter side
           let s = min(size.width, size.height) / span
@@ -530,16 +532,16 @@ private struct PhysicalContext: View {
             CGPoint(x: c.x + (x - pose.x) * s, y: c.y - (y - pose.y) * s)
           }
           var trail = Path()
-          for (i, q) in run.poseTrail.enumerated() {
+          for (i, q) in points.enumerated() {
             let m = map(q.x, q.y)
             if i == 0 { trail.move(to: m) } else { trail.addLine(to: m) }
           }
           g.stroke(trail, with: .color(Color.accentColor), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-          for beam in run.scanBeams where beam.distance > 0 {
+          for beam in beams where beam.distance > 0 {
             let m = map(beam.x, beam.y)
             g.fill(Path(ellipseIn: CGRect(x: m.x - 1.5, y: m.y - 1.5, width: 3, height: 3)), with: .color(Theme.linuxDomain))
           }
-          if let robot = try? run.geometry.get() {
+          if let robot = try? geometry.get() {
             let r = robot.radius * s, centre = robot.shellCentre(x: pose.x, y: pose.y, yaw: pose.yaw)
             let c = map(centre.x, centre.y)
             g.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(Theme.panel))

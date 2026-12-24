@@ -7,7 +7,7 @@ import SwiftUI
 
 struct RobotWindow: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   @ObservedObject var analyzer: AnalyzerState
 
   init(ui: RobotUI) {
@@ -24,6 +24,8 @@ struct RobotWindow: View {
   }
 
   var body: some View {
+    // Read here, so that the window is told when the run fails.
+    let failure = run.failure
     VStack(spacing: 0) {
       ZStack {
         SimulationScreen(ui: ui, run: run)
@@ -58,11 +60,11 @@ struct RobotWindow: View {
     // obstacle of the scene's mesh, a scene file it cannot read).
     .alert(
       L.errorRunFailed,
-      isPresented: Binding(get: { run.failure != nil }, set: { if !$0 { run.failure = nil } })
+      isPresented: Binding(get: { failure != nil }, set: { if !$0 { run.failure = nil } })
     ) {
       Button(L.btnOk) { run.failure = nil }
     } message: {
-      Text(run.failure ?? "")
+      Text(failure ?? "")
     }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
       // Below this width the scene would be squeezed out: the inspector goes.
@@ -86,7 +88,7 @@ struct RobotWindow: View {
 
 struct RobotToolbar: ToolbarContent {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   var body: some ToolbarContent {
     ToolbarItem(placement: .navigation) {
@@ -191,7 +193,7 @@ private func sceneStatus(_ scene: String?, _ phase: String) -> String {
 /// Speed choices. A robot run goes in real time only, so the rest are listed
 /// but unavailable, with the reason as a disabled line. The bench takes any.
 struct SpeedMenuItems: View {
-  @ObservedObject var run: LinuxRun
+  @Bindable var run: LinuxRun
 
   var body: some View {
     if run.isBench {
@@ -227,7 +229,7 @@ struct BenchStepMenuItems: View {
 /// and the offset. Only one gap exists in the engine's output, so MCU and
 /// Linux share one verdict and Rapier has no signal.
 struct SyncChip: View {
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   private enum Verdict { case idle, unknown, ok, lagging }
   private var verdict: Verdict {
@@ -315,7 +317,7 @@ struct SyncChip: View {
 // MARK: - Status bar
 
 struct StatusBar: View {
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   /// The scene in use.
   var scene: String?
 

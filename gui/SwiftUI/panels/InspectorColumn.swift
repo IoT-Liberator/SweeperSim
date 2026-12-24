@@ -4,7 +4,7 @@ import SwiftUI
 /// The right column: the robot twin, the physical buttons and the telemetry.
 struct InspectorColumn: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   @ObservedObject private var live: RobotLive
 
   init(ui: RobotUI, run: LinuxRun) {
@@ -15,10 +15,8 @@ struct InspectorColumn: View {
 
   var body: some View {
     let readings = RobotReadings(
-      running: run.running, sample: live.latest, pose: run.livePose, scanner: run.scanner,
-      rays: run.scanBeams.count,
-      // A total is only true if the run was recorded throughout.
-      drdy: run.traceGaps.isEmpty ? run.mcuRecording.count(.drdy) : 0,
+      running: run.running, sample: live.latest, pose: live.latest == nil ? run.livePose : nil, scanner: run.scanner,
+      rays: run.scanBeamCount, drdy: run.imuReads,
       bench: run.isBench ? run.bench : nil)
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
@@ -38,7 +36,7 @@ struct InspectorColumn: View {
 
 struct PhysicalButtons: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   private var enabled: Bool { run.running && !run.paused }
   private func label(_ button: RobotPanel.PhysicalButton) -> String {
@@ -84,7 +82,7 @@ struct PhysicalButtons: View {
 
 /// The MCU bench's setpoints and the robot's place in the scene.
 struct BenchDrive: View {
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   @State private var forward = 0.0
   @State private var turn = 0.0
   @State private var placing = false
