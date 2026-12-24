@@ -37,6 +37,8 @@ struct Chip {
     linux: bool,
     /// The forms of its image; none where it cannot be emulated here.
     images: &'static [ImageForm],
+    /// It runs on the computer's own cores, where they can.
+    virtualised: bool,
 }
 
 const MCU_IMAGES: &[ImageForm] = &[ImageForm { files: &["flash"], warning: None, map_saving: false }];
@@ -56,14 +58,14 @@ fn virtualises_arm64() -> bool {
 }
 
 fn known(chip: &str) -> Option<Chip> {
-    let (core, linux, images): (_, _, &[ImageForm]) = match chip {
-        "STM32F103" => (Some("Cortex-M3"), false, MCU_IMAGES),
-        "Allwinner R16" => (Some("Cortex-A7"), true, R16_IMAGES),
-        "RK3308" => (Some("Cortex-A35"), true, if virtualises_arm64() { RK3308_IMAGES } else { &[] }),
-        other if other.starts_with("STM32") => (None, false, &[]),
+    let (core, linux, images, virtualised): (_, _, &[ImageForm], _) = match chip {
+        "STM32F103" => (Some("Cortex-M3"), false, MCU_IMAGES, false),
+        "Allwinner R16" => (Some("Cortex-A7"), true, R16_IMAGES, false),
+        "RK3308" => (Some("Cortex-A35"), true, if virtualises_arm64() { RK3308_IMAGES } else { &[] }, true),
+        other if other.starts_with("STM32") => (None, false, &[], false),
         _ => return None,
     };
-    Some(Chip { core, linux, images })
+    Some(Chip { core, linux, images, virtualised })
 }
 
 pub(crate) fn core(chip: &str) -> Option<&'static str> {
@@ -95,7 +97,7 @@ fn can_emulate(processor: &ProcessorSpec) -> Result<(), Refusal> {
     }
     let processor_name = sentence(the(processor));
     let (processor, chip) = (&processor_name, &processor.chip);
-    if chip == "RK3308" {
+    if known(chip).is_some_and(|c| c.virtualised) {
         return refuse("no_virtualisation", Message::ProcessorNotVirtualised { processor, chip }.text());
     }
     refuse("chip_not_emulated", Message::ProcessorChipNotEmulated { processor, chip }.text())
