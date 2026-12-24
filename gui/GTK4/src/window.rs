@@ -24,19 +24,19 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     let shell = shell(&state, &win);
     let pages = &shell.pages;
     let mut areas = Vec::new();
-    let view = scene_view(&state, pages, &mut areas, iso);
+    let pane = scene_view(&state, pages, &mut areas, iso);
     let card = robot_card(&state, &mut areas);
     let telemetry = telemetry_card(&state, &win, &card.details);
-    scope_controls(&state, &win, &view.extra);
+    scope_controls(&state, &win, &pane.extra);
     let sidebar = adw::OverlaySplitView::builder()
-        .content(&view.scene)
+        .content(&pane.card)
         .sidebar(&scroll(&card.details))
         .sidebar_position(gtk::PackType::End)
         .min_sidebar_width(430.)
         .max_sidebar_width(440.)
         .sidebar_width_fraction(0.32)
         .build();
-    view.page.append(&sidebar);
+    pane.page.append(&sidebar);
 
     let focus = focus_page(&state, &win, pages, &mut areas);
     let mech = mechanics_page(&state, &win, pages, &mut areas);
@@ -73,7 +73,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     }
     let ui = Ui {
         shell,
-        view,
+        pane,
         card,
         telemetry,
         sidebar,
@@ -90,7 +90,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
 /// The widgets the timer reads and refreshes.
 struct Ui {
     shell: Shell,
-    view: SceneView,
+    pane: ScenePane,
     card: RobotCard,
     telemetry: TelemetryCard,
     sidebar: adw::OverlaySplitView,
@@ -146,11 +146,11 @@ impl Ui {
                 if self.mech.stage.is_mapped() {
                     self.mech.stage.queue_render();
                 }
-                let house = &self.view.house;
-                if house.is_mapped() {
-                    let key = house_key(&s, &house);
+                let area = &self.pane.mesh_area;
+                if area.is_mapped() {
+                    let key = scene_key(&s, &area);
                     if stamp != Some(key) {
-                        house.queue_render();
+                        area.queue_render();
                         stamp = Some(key);
                     }
                 }
@@ -174,11 +174,11 @@ impl Ui {
 
     /// The controls after a session was replaced.
     fn new_session(&self, state: &Shared) {
-        let house = &self.view.house;
+        let area = &self.pane.mesh_area;
         let (models, subjects) = (&self.mech.models.button, &self.mech.subjects.button);
         let (seek, review) = (&self.mech.seek, &self.analyzer.review);
         let pages = &self.shell.pages;
-        house.set_visible(!state.borrow().geometry.is_empty());
+        area.set_visible(!state.borrow().mesh.is_empty());
         models.set_label(&format!("{}  ▾", s::mech_follow()));
         subjects.set_label(&format!("{}  ▾", s::mech_robot_and_dock()));
         seek.set_value(1.);
@@ -271,7 +271,7 @@ impl Ui {
             sync,
             ..
         } = &self.shell;
-        let SceneView { percent, .. } = &self.view;
+        let ScenePane { percent, .. } = &self.pane;
         let RobotCard { twin, title, .. } = &self.card;
         let values = &self.telemetry.values;
         let Focus {
@@ -310,10 +310,10 @@ impl Ui {
                 "{}     {}  ·  {}",
                 s::status_modelled_time("72"),
                 s::status_sync_rapier(),
-                e.plan.name.as_deref().unwrap_or(&s::menu_scene())
+                e.scene.name.as_deref().unwrap_or(&s::menu_scene())
             ));
             sync.set_label(&e.sync_line());
-            percent.set_label(&format!("{:.0}%", s.floor.zoom * 100.));
+            percent.set_label(&format!("{:.0}%", s.view.zoom * 100.));
             for ((value, detail), (primary, secondary)) in values.iter().zip(e.tiles()) {
                 value.set_label(&primary);
                 value.set_tooltip_text(Some(&primary));
@@ -376,9 +376,9 @@ impl Ui {
     }
 }
 
-/// What the house scene shows: it is redrawn when this changes.
-fn house_key(s: &State, house: &gtk::GLArea) -> impl PartialEq + Copy {
-    let f = s.floor;
+/// What the scene's mesh shows: it is redrawn when this changes.
+fn scene_key(s: &State, area: &gtk::GLArea) -> impl PartialEq + Copy {
+    let f = s.view;
     let live = s.run.as_ref().map_or((0, 0), |e| {
         (
             if f.follow { e.live.sequence } else { 0 },
@@ -395,8 +395,8 @@ fn house_key(s: &State, house: &gtk::GLArea) -> impl PartialEq + Copy {
         f.iso,
         f.angle,
         live,
-        house.width(),
-        house.height(),
+        area.width(),
+        area.height(),
         adw::StyleManager::default().is_dark(),
     )
 }
@@ -516,10 +516,10 @@ fn page(pages: &adw::ViewStack, id: &str, title: &str) -> gtk::Box {
     b
 }
 
-struct SceneView {
+struct ScenePane {
     page: gtk::Box,
-    house: gtk::GLArea,
-    scene: gtk::Box,
+    mesh_area: gtk::GLArea,
+    card: gtk::Box,
     extra: gtk::Box,
     percent: gtk::Label,
 }
@@ -530,16 +530,16 @@ fn scene_view(
     pages: &adw::ViewStack,
     areas: &mut Vec<gtk::DrawingArea>,
     iso: bool,
-) -> SceneView {
+) -> ScenePane {
     let page = page(pages, "sim", &s::screen_simulation());
     let canvas = area(state, areas, &s::scene_hint(), |s, e, c, w, h| {
-        draw::scene(c, e, s.floor, w, h, !s.geometry.is_empty())
+        draw::scene(c, e, s.view, w, h, !s.mesh.is_empty())
     });
     gestures(state, &canvas, false);
-    let house = gl_area(state, true);
-    house.set_can_target(false);
+    let mesh_area = gl_area(state, true);
+    mesh_area.set_can_target(false);
     let overlay = gtk::Overlay::builder()
-        .child(&house)
+        .child(&mesh_area)
         .vexpand(true)
         .hexpand(true)
         .build();
@@ -563,26 +563,26 @@ fn scene_view(
         state,
         &s::layer_trail_long(),
         true,
-        |s, v| s.floor.trail = v,
+        |s, v| s.view.trail = v,
     ));
     choices.append(&check_button(state, &s::layer_lidar(), true, |s, v| {
-        s.floor.rays = v
+        s.view.rays = v
     }));
     choices.append(&check_button(state, &s::layer_contacts(), true, |s, v| {
-        s.floor.contacts = v
+        s.view.contacts = v
     }));
     choices.append(&check_button(state, &s::layer_zones(), true, |s, v| {
-        s.floor.segments = v
+        s.view.segments = v
     }));
     choices.append(&check_button(state, &s::layer_brush(), false, |s, v| {
-        s.floor.coverage = v
+        s.view.coverage = v
     }));
     popover.set_child(Some(&choices));
     layers.set_popover(Some(&popover));
     scene_tools.append(&layers);
     let angles = bx(H, 0);
     angles.add_css_class("card");
-    let iso_btn = toggle(state, &s::view_iso(), iso, |s, v| s.floor.iso = v);
+    let iso_btn = toggle(state, &s::view_iso(), iso, |s, v| s.view.iso = v);
     let top = gtk::ToggleButton::with_label(&s::view_top());
     top.set_group(Some(&iso_btn));
     top.set_active(!iso);
@@ -597,12 +597,10 @@ fn scene_view(
     let percent = label("100%", "caption");
     percent.add_css_class("numeric");
     let minus = action(state, "−", |s| {
-        s.floor.zoom = (s.floor.zoom * 0.8).max(0.25)
+        s.view.zoom = (s.view.zoom * 0.8).max(0.25)
     });
-    let plus = action(state, "+", |s| {
-        s.floor.zoom = (s.floor.zoom * 1.25).min(24.)
-    });
-    let fit = action(state, &s::view_fit_short(), |s| s.floor.reset());
+    let plus = action(state, "+", |s| s.view.zoom = (s.view.zoom * 1.25).min(24.));
+    let fit = action(state, &s::view_fit_short(), |s| s.view.reset());
     fit.set_icon_name("zoom-fit-best-symbolic");
     for (b, t) in [
         (&minus, &s::view_zoom_out()),
@@ -626,22 +624,22 @@ fn scene_view(
     options.set_popover(Some(&pop));
     let secondary = bx(H, 4);
     secondary.append(&check_button(state, &s::view_follow(), false, |s, v| {
-        s.floor.follow = v
+        s.view.follow = v
     }));
     secondary.append(&action(state, "↶", |s| {
-        s.floor.angle += std::f64::consts::FRAC_PI_2
+        s.view.angle += std::f64::consts::FRAC_PI_2
     }));
     secondary.append(&action(state, "↷", |s| {
-        s.floor.angle -= std::f64::consts::FRAC_PI_2
+        s.view.angle -= std::f64::consts::FRAC_PI_2
     }));
     extra.append(&secondary);
     scene_tools.append(&options);
     overlay.add_overlay(&scene_tools);
     scene.append(&overlay);
-    SceneView {
+    ScenePane {
         page,
-        house,
-        scene,
+        mesh_area,
+        card: scene,
         extra,
         percent,
     }
@@ -767,7 +765,7 @@ fn scope_controls(state: &Shared, win: &adw::ApplicationWindow, extra: &gtk::Box
             &s::map_reference_slam(),
         ],
         0,
-        |s, i| s.floor.map = i,
+        |s, i| s.view.map = i,
     );
     extra.append(&mode);
     let scopes = bx(H, 6);
@@ -910,7 +908,7 @@ fn focus_page(
     open.append(&back);
     context.append(&open);
     let mini = area(state, areas, &s::mcu_room_context(), |_, e, c, w, h| {
-        draw::scene(c, e, Floor::default(), w, h, false)
+        draw::scene(c, e, SceneView::default(), w, h, false)
     });
     mini.set_content_height(135);
     context.append(&mini);

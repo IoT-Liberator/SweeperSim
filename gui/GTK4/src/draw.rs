@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use gtk::cairo::Context;
 use std::f64::consts::TAU;
-pub use sweepersim_gui_shared::scene_view::{Floor, Projection};
+pub use sweepersim_gui_shared::scene_view::{Projection, SceneView};
 use sweepersim_gui_shared::{
     diagrams::{self, Ink, Surface, P},
     Session,
@@ -95,7 +95,7 @@ fn painter(c: &Context) -> Cairo<'_> {
     );
     Cairo(c, adw::StyleManager::default().is_dark())
 }
-pub fn scene(c: &Context, s: &Session, f: Floor, w: f64, h: f64, mesh: bool) {
+pub fn scene(c: &Context, s: &Session, f: SceneView, w: f64, h: f64, mesh: bool) {
     diagrams::scene(&mut painter(c), s, f, w, h, mesh)
 }
 pub fn twin(c: &Context, s: &Session, w: f64, h: f64) {

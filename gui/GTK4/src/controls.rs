@@ -197,7 +197,7 @@ pub fn bench(state: &Shared, win: &adw::ApplicationWindow) -> gtk::Box {
             let mut s = st.borrow_mut();
             let Some(e) = &mut s.run else { return };
             e.pause_for_pose();
-            (e.live, e.plan.extent())
+            (e.live, e.scene.extent())
         };
         let dlg = adw::AlertDialog::builder()
             .heading(&s::bench_place_title())
@@ -1051,10 +1051,10 @@ pub fn scope_button(
                 draw::scene(
                     c,
                     e,
-                    Floor {
+                    SceneView {
                         map: view.selected() + 1,
                         rays: false,
-                        ..Floor::default()
+                        ..SceneView::default()
                     },
                     w,
                     h,

@@ -6,7 +6,7 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, fs, path::Path};
 
 #[derive(serde::Deserialize)]
-pub struct Plan {
+pub struct Scene {
     pub name: Option<String>,
     pub grid: String,
     pub width: usize,
@@ -24,16 +24,16 @@ pub struct Room {
     pub x: f64,
     pub y: f64,
 }
-impl Plan {
+impl Scene {
     pub fn read(path: &Path) -> Result<Self> {
-        let plan: Self = serde_json::from_slice(&fs::read(path).map_err(err)?).map_err(err)?;
-        if plan.width.checked_mul(plan.height) != Some(plan.grid.len())
-            || plan.grid.is_empty()
-            || plan.cell <= 0.
+        let scene: Self = serde_json::from_slice(&fs::read(path).map_err(err)?).map_err(err)?;
+        if scene.width.checked_mul(scene.height) != Some(scene.grid.len())
+            || scene.grid.is_empty()
+            || scene.cell <= 0.
         {
             return Err(s::fault_invalid_scene());
         }
-        Ok(plan)
+        Ok(scene)
     }
     pub fn extent(&self) -> (f64, f64) {
         (
@@ -43,23 +43,23 @@ impl Plan {
     }
 }
 #[derive(Deserialize)]
-struct House {
+struct Display {
     grid: String,
     groups: BTreeMap<String, Vec<f32>>,
 }
-pub fn house(scene: &Path, p: &Plan) -> Result<Vec<[f32; 9]>> {
-    let Some(mesh) = &p.mesh else {
+pub fn mesh(file: &Path, scene: &Scene) -> Result<Vec<[f32; 9]>> {
+    let Some(mesh) = &scene.mesh else {
         return Ok(vec![]);
     };
-    let view = scene
+    let display = file
         .parent()
         .unwrap_or(Path::new("."))
-        .join(p.view.clone().unwrap_or_else(|| format!("{mesh}.view")));
-    if fs::metadata(&view).map_err(err)?.len() > 256 * 1024 * 1024 {
+        .join(scene.view.clone().unwrap_or_else(|| format!("{mesh}.view")));
+    if fs::metadata(&display).map_err(err)?.len() > 256 * 1024 * 1024 {
         return Err(s::fault_display_mesh_too_large());
     }
-    let m: House = serde_json::from_slice(&fs::read(view).map_err(err)?).map_err(err)?;
-    if m.grid != p.grid || m.groups.values().map(Vec::len).sum::<usize>() > 9000000 {
+    let m: Display = serde_json::from_slice(&fs::read(display).map_err(err)?).map_err(err)?;
+    if m.grid != scene.grid || m.groups.values().map(Vec::len).sum::<usize>() > 9000000 {
         return Err(s::fault_inconsistent_display_geometry());
     }
     let mut data = vec![];

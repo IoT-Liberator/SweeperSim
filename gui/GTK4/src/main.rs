@@ -6,7 +6,7 @@ mod probe;
 mod render;
 mod window;
 use adw::prelude::*;
-use draw::Floor;
+use draw::SceneView;
 use gtk::{
     gdk, gio, glib,
     Orientation::{Horizontal as H, Vertical as V},
@@ -29,13 +29,13 @@ type Shared = Rc<RefCell<State>>;
 struct State {
     run: Option<Session>,
     settings: Settings,
-    floor: Floor,
+    view: SceneView,
     camera: Camera,
     pending: Option<Settings>,
     closing: bool,
     problem: String,
     version: u64,
-    geometry: Vec<[f32; 9]>,
+    mesh: Vec<[f32; 9]>,
     preview: robot_model::Preview,
     step: u64,
     cursor: u64,
@@ -55,7 +55,7 @@ impl State {
         let mut s = State {
             run: None,
             settings: opts.clone(),
-            floor: Floor {
+            view: SceneView {
                 iso,
                 ..Default::default()
             },
@@ -64,7 +64,7 @@ impl State {
             closing: false,
             problem: String::new(),
             version: 0,
-            geometry: vec![],
+            mesh: vec![],
             preview: Default::default(),
             step: sweepersim_gui_shared::session::STEPS[3],
             cursor: u64::MAX,
@@ -85,20 +85,20 @@ impl State {
     fn start(&mut self, opts: Settings) {
         self.settings = opts.repeat();
         self.problem.clear();
-        self.geometry.clear();
+        self.mesh.clear();
         self.version += 1;
         self.cursor = u64::MAX;
         self.review = u64::MAX;
         self.camera = Camera::default();
         self.preview.reset();
         self.drawn = 0;
-        self.floor.pan = (0., 0.);
-        self.floor.zoom = 1.;
-        self.floor.angle = 0.;
+        self.view.pan = (0., 0.);
+        self.view.zoom = 1.;
+        self.view.angle = 0.;
         match Session::start(opts) {
             Ok(e) => {
-                match scene::house(&e.config.scene, &e.plan) {
-                    Ok(mesh) => self.geometry = mesh,
+                match scene::mesh(&e.config.scene, &e.scene) {
+                    Ok(mesh) => self.mesh = mesh,
                     Err(_) => self.problem = s::error_mesh_unavailable(),
                 }
                 self.run = Some(e);
@@ -144,7 +144,7 @@ impl State {
     fn poll(&mut self, dt: f64) {
         if let Some(e) = &mut self.run {
             e.poll();
-            e.refresh_floor(self.floor, self.cursor);
+            e.refresh_view(self.view, self.cursor);
             if self.inspector.is_some() && e.config.power {
                 let _ = e.electrical();
             }
@@ -265,7 +265,7 @@ fn area(
     areas.push(a.clone());
     a
 }
-fn gl_area(state: &Shared, house: bool) -> gtk::GLArea {
+fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
     let a = gtk::GLArea::builder()
         .has_depth_buffer(true)
         .hexpand(true)
@@ -287,7 +287,7 @@ fn gl_area(state: &Shared, house: bool) -> gtk::GLArea {
         let mut st = s.borrow_mut();
         let mut storage = renderer.borrow_mut();
         if storage.is_none() {
-            match Renderer::new(a, house) {
+            match Renderer::new(a, scene) {
                 Ok(r) => *storage = Some(r),
                 Err(e) => {
                     st.problem = e;
@@ -298,12 +298,12 @@ fn gl_area(state: &Shared, house: bool) -> gtk::GLArea {
         let renderer = storage.as_mut().unwrap();
         let w = a.width().max(1);
         let h = a.height().max(1);
-        if house {
+        if scene {
             if let Some(run) = &st.run {
-                let vp = draw::Projection::new(run, st.floor, w as f64, h as f64).matrix();
-                renderer.house(
+                let vp = draw::Projection::new(run, st.view, w as f64, h as f64).matrix();
+                renderer.scene(
                     st.version,
-                    &st.geometry,
+                    &st.mesh,
                     &run.view.soft[..run.view.triangles],
                     vp,
                 );
@@ -345,8 +345,8 @@ fn gestures(s: &Shared, w: &impl IsA<gtk::Widget>, stage: bool) {
         if stage {
             ui.camera.orbit(x - a, y - b);
         } else {
-            ui.floor.pan.0 += x - a;
-            ui.floor.pan.1 += y - b;
+            ui.view.pan.0 += x - a;
+            ui.view.pan.1 += y - b;
         }
     });
     w.add_controller(drag);
@@ -358,7 +358,7 @@ fn gestures(s: &Shared, w: &impl IsA<gtk::Widget>, stage: bool) {
         if stage {
             ui.camera.scale(f)
         } else {
-            ui.floor.zoom = (ui.floor.zoom * f).clamp(0.25, 24.);
+            ui.view.zoom = (ui.view.zoom * f).clamp(0.25, 24.);
         }
         glib::Propagation::Stop
     });

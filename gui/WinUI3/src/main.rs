@@ -70,8 +70,8 @@ struct Screen {
     setup_house: std::cell::Cell<usize>,
     chart: bool,
     history: u64,
-    floor: sweepersim_gui_shared::scene_view::Floor,
-    house: floor::House,
+    scene_view: sweepersim_gui_shared::scene_view::SceneView,
+    scene_canvas: floor::SceneCanvas,
     refresh: Instant,
     frames: usize,
     stage: stage::Stage,
@@ -128,7 +128,7 @@ impl Screen {
             }
             "Pose" => {
                 self.sim.pause_for_pose();
-                let (w, h) = self.sim.plan.extent();
+                let (w, h) = self.sim.scene.extent();
                 let r = self.sim.live;
                 for (id, max, value) in [
                     ("PosX", w, r.x),
@@ -180,10 +180,10 @@ impl Screen {
             }
             "Live" => get::<Slider>(&self.root, "Review")?.SetValue2(1000.)?,
             "UntilReply" | "UntilImu" => self.sim.until_next(cmd == "UntilReply"),
-            "Minus" => self.floor.zoom = (self.floor.zoom * 0.8).max(0.25),
-            "Plus" => self.floor.zoom = (self.floor.zoom * 1.25).min(24.),
-            "TurnLeft" => self.floor.angle += std::f64::consts::FRAC_PI_2,
-            "TurnRight" => self.floor.angle -= std::f64::consts::FRAC_PI_2,
+            "Minus" => self.scene_view.zoom = (self.scene_view.zoom * 0.8).max(0.25),
+            "Plus" => self.scene_view.zoom = (self.scene_view.zoom * 1.25).min(24.),
+            "TurnLeft" => self.scene_view.angle += std::f64::consts::FRAC_PI_2,
+            "TurnRight" => self.scene_view.angle -= std::f64::consts::FRAC_PI_2,
             "Options" | "CloseOptions" => {
                 let open =
                     get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "Extras")?
@@ -196,7 +196,7 @@ impl Screen {
                 self.show("CompareOpen", cmd != "CompareOpen")?;
             }
             "FitScene" => {
-                self.floor.reset();
+                self.scene_view.reset();
                 self.stop_following()?;
             }
             "Top" => self.stage.camera.preset(1),
@@ -242,7 +242,8 @@ impl Screen {
             return;
         }
         let ink = self.ink();
-        self.house.paint(p, s, self.floor, ink, density(&self.root));
+        self.scene_canvas
+            .paint(p, s, self.scene_view, ink, density(&self.root));
         self.frames += 1;
     }
     fn update(&mut self) -> Result<bool> {
@@ -310,8 +311,8 @@ impl Screen {
                     for id in ["Velocity", "Turn"] {
                         get::<Slider>(&self.root, id)?.SetValue2(0.)?;
                     }
-                    self.floor = Default::default();
-                    self.house.load(&self.sim);
+                    self.scene_view = Default::default();
+                    self.scene_canvas.load(&self.sim);
                     if self.sim.config.bench() {
                         self.click("Focus")?;
                     }
@@ -369,7 +370,7 @@ impl Screen {
         }
         match step {
             0 if seconds >= 15. => {
-                if !self.house.loaded() {
+                if !self.scene_canvas.loaded() {
                     return Err(fail(&s::fault_missing_house_mesh()));
                 }
                 get::<ComboBox>(&self.root, "MapMode")?.SetSelectedIndex(3)?;
@@ -381,7 +382,7 @@ impl Screen {
                 ) =>
             {
                 get::<ComboBox>(&self.root, "MapMode")?.SetSelectedIndex(0)?;
-                self.floor.coverage = true;
+                self.scene_view.coverage = true;
             }
             2 if seconds >= 120. => {
                 self.origin = Some((r.x, r.y, r.yaw));
@@ -543,7 +544,7 @@ impl Screen {
             }
             16 if !s.running() => {
                 self.sim.verify_recording(false).map_err(fail)?;
-                stage::Stage::check_room().map_err(fail)?;
+                stage::Stage::check_scene().map_err(fail)?;
                 self.arrange(true, true)?;
                 if get::<naui_winui3::Microsoft::UI::Xaml::UIElement>(&self.root, "DockPage")?
                     .Visibility()?
@@ -668,8 +669,8 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         setup_house: Default::default(),
         chart: false,
         history: u64::MAX,
-        floor: Default::default(),
-        house: Default::default(),
+        scene_view: Default::default(),
+        scene_canvas: Default::default(),
         refresh: Instant::now(),
         frames: 0,
         stage: Default::default(),
@@ -686,7 +687,7 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         console_end: [0.; 2],
         compare,
     };
-    screen.house.load(&screen.sim);
+    screen.scene_canvas.load(&screen.sim);
     screen.select_view()?;
     if preview {
         screen.sim.key('A');
@@ -698,7 +699,7 @@ fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) -> Result<()>
         }
     }
     if screen.board_probe {
-        screen.floor.iso = true;
+        screen.scene_view.iso = true;
     }
     if screen.sim.config.bench() {
         screen.click("Focus")?;
@@ -913,8 +914,8 @@ fn connect_pointer(canvas: &Canvas) {
                     if s.view == 2 {
                         s.stage.camera.orbit(e.point.x - old.x, e.point.y - old.y);
                     } else if s.view == 0 {
-                        s.floor.pan.0 += e.point.x - old.x;
-                        s.floor.pan.1 += e.point.y - old.y;
+                        s.scene_view.pan.0 += e.point.x - old.x;
+                        s.scene_view.pan.1 += e.point.y - old.y;
                     }
                 }
                 _ => s.drag = None,
@@ -928,7 +929,7 @@ fn connect_pointer(canvas: &Canvas) {
             if s.view == 2 {
                 s.stage.camera.scale(scale);
             } else if s.view == 0 {
-                s.floor.zoom = (s.floor.zoom * scale).clamp(0.25, 24.);
+                s.scene_view.zoom = (s.scene_view.zoom * scale).clamp(0.25, 24.);
             }
             Ok(())
         });

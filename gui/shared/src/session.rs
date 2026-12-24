@@ -3,7 +3,7 @@
 use crate::strings as s;
 use crate::{
     assets, bench, cpath, engine_view::View, err, ffi, geometry, output, readouts::SPEEDS,
-    reference, root, scene::Plan, scene_view::Floor, settings::Settings, stream, trace, Live,
+    reference, root, scene::Scene, scene_view::SceneView, settings::Settings, stream, trace, Live,
     Result, HZ,
 };
 use serde_json::Value;
@@ -35,7 +35,7 @@ pub struct Session {
     pub config: Settings,
     pub(crate) capture: RunCapture,
     pub geometry: geometry::Geometry,
-    pub plan: Plan,
+    pub scene: Scene,
     pub reference: reference::Reference,
     pub scene_command: String,
     pub live: Live,
@@ -134,7 +134,7 @@ impl Session {
         let board = config.board();
         let bench = config.bench();
         config.check()?;
-        let plan = Plan::read(&config.scene)?;
+        let scene = Scene::read(&config.scene)?;
         let value = config.robot_value();
         let geometry = geometry::read(value)?;
         let robot = CString::new(value).map_err(err)?;
@@ -155,7 +155,7 @@ impl Session {
             return Err(String::from_utf8_lossy(&bytes).into_owned());
         }
         let command = String::from_utf8(bytes).map_err(err)?;
-        let scene = CString::new(command.as_bytes()).map_err(err)?;
+        let scene_line = CString::new(command.as_bytes()).map_err(err)?;
         let root_dir = cpath(&config.boot)?;
         let kernel =
             if config.kernel.as_os_str().is_empty() || config.kernel == config.boot.join("Image") {
@@ -208,8 +208,8 @@ impl Session {
             rx,
             partial: vec![],
             before: snapshot().run,
-            view: View::new(plan.soft.is_some()),
-            plan,
+            view: View::new(scene.soft.is_some()),
+            scene,
             reference: reference::Reference::default(),
             config,
             capture,
@@ -258,7 +258,7 @@ impl Session {
                                 root_dir.as_ptr(),
                                 kernel.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
                                 flash.as_ptr(),
-                                scene.as_ptr(),
+                                scene_line.as_ptr(),
                                 lib.as_ptr(),
                                 shims.as_ptr(),
                                 0.,
@@ -273,7 +273,7 @@ impl Session {
                                 ctx,
                                 mcu.as_ptr(),
                                 nav.as_ptr(),
-                                scene.as_ptr(),
+                                scene_line.as_ptr(),
                                 0.,
                                 receive,
                                 user,
@@ -451,7 +451,7 @@ impl Session {
                 let m = &data["motion"];
                 r.ticks = data["ticks"].as_u64().unwrap_or(0);
                 r.sequence = r.ticks + 1;
-                // Scene attachment changes the chassis-to-room transform, not odometry.
+                // Scene attachment changes the chassis-to-scene transform, not odometry.
                 let world = &data["lidar"]["pose"];
                 let pose = if world.as_array().is_some_and(|p| p.len() == 3) {
                     world
@@ -741,7 +741,7 @@ impl Session {
             }
         }
     }
-    pub fn refresh_floor(&mut self, f: Floor, tick: u64) {
+    pub fn refresh_view(&mut self, f: SceneView, tick: u64) {
         if f.map == 3 {
             self.request_reference()
         }

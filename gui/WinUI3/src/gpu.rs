@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Direct3D 11 off-screen renderer for the scene and the articulated model.
 //! COM handles retain their resources. Graphics calls stay on the WinUI thread.
-use crate::stage::{Group, Scene};
+use crate::stage::{Group, Uniforms};
 use std::path::{Path, PathBuf};
 use windows::Win32::{
     Foundation::{E_FAIL, E_INVALIDARG, GENERIC_READ, HMODULE},
@@ -191,7 +191,7 @@ impl Renderer {
                 scene: buffer(
                     &device,
                     D3D11_BIND_CONSTANT_BUFFER,
-                    std::mem::size_of::<Scene>(),
+                    std::mem::size_of::<Uniforms>(),
                     None,
                 )?,
                 group: buffer(
@@ -263,7 +263,7 @@ impl Renderer {
         self.mesh = Some(self.build(data, indices, groups, files)?);
         Ok(())
     }
-    /// The articulated robot drawn into the room scene.
+    /// The articulated robot drawn into the scene.
     pub fn upload_robot(
         &mut self,
         data: &[u8],
@@ -384,7 +384,7 @@ impl Renderer {
         Ok(())
     }
 
-    pub fn draw(&mut self, w: u32, h: u32, scene: &Scene, pixels: &mut [u8]) -> Result<()> {
+    pub fn draw(&mut self, w: u32, h: u32, scene: &Uniforms, pixels: &mut [u8]) -> Result<()> {
         self.render(w, h, scene, None, &[], pixels)
     }
 
@@ -395,8 +395,8 @@ impl Renderer {
         &mut self,
         w: u32,
         h: u32,
-        scene: &Scene,
-        robot: Option<&Scene>,
+        scene: &Uniforms,
+        robot: Option<&Uniforms>,
         overlay: &[u8],
         pixels: &mut [u8],
     ) -> Result<()> {

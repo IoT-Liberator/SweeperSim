@@ -16,7 +16,7 @@ unsafe extern "C" {
 }
 
 pub use sweepersim_gui_shared::robot_model::Camera;
-const HOUSE_V: &str = r#"layout(location=0) in vec3 point;
+const SCENE_V: &str = r#"layout(location=0) in vec3 point;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 color;
 uniform mat4 vp;
@@ -25,7 +25,7 @@ void main(){
  gl_Position=vp*vec4(point,1.);
  tint=color*(.70+.32*abs(dot(normal,normalize(vec3(.33,-.53,.81)))));
 }"#;
-const HOUSE_F: &str = "in vec3 tint;out vec4 outColor;void main(){outColor=vec4(tint,1.);}";
+const SCENE_F: &str = "in vec3 tint;out vec4 outColor;void main(){outColor=vec4(tint,1.);}";
 pub struct Renderer {
     program: u32,
     vao: u32,
@@ -34,7 +34,7 @@ pub struct Renderer {
     images: HashMap<usize, u32>,
     pub model: Option<Model>,
     locations: HashMap<&'static str, i32>,
-    room_id: u64,
+    mesh_version: u64,
     pub frames: u64,
 }
 unsafe fn shader(kind: u32, src: &str) -> Result<u32> {
@@ -53,7 +53,7 @@ unsafe fn shader(kind: u32, src: &str) -> Result<u32> {
     Ok(s)
 }
 impl Renderer {
-    pub fn new(area: &gtk::GLArea, room: bool) -> Result<Self> {
+    pub fn new(area: &gtk::GLArea, scene: bool) -> Result<Self> {
         unsafe {
             gl::load_with(|s| glXGetProcAddress(CString::new(s).unwrap().as_ptr().cast()));
             let prefix = if area.api() == gtk::gdk::GLAPI::GLES {
@@ -61,8 +61,8 @@ impl Renderer {
             } else {
                 "#version 330 core\n"
             };
-            let (vs, fs) = if room {
-                (HOUSE_V, HOUSE_F)
+            let (vs, fs) = if scene {
+                (SCENE_V, SCENE_F)
             } else {
                 (include_str!("stage.vert"), include_str!("stage.frag"))
             };
@@ -101,7 +101,7 @@ impl Renderer {
                 model: None,
                 images: Default::default(),
                 frames: 0,
-                room_id: 0,
+                mesh_version: 0,
             })
         }
     }
@@ -145,32 +145,32 @@ impl Renderer {
             m.to_cols_array().as_ptr(),
         );
     }
-    unsafe fn attributes(&self, room: bool) {
-        for (i, d) in [3, 3, if room { 3 } else { 2 }].iter().enumerate() {
+    unsafe fn attributes(&self, scene: bool) {
+        for (i, d) in [3, 3, if scene { 3 } else { 2 }].iter().enumerate() {
             gl::EnableVertexAttribArray(i as u32);
             gl::VertexAttribPointer(
                 i as u32,
                 *d,
                 gl::FLOAT,
                 gl::FALSE,
-                if room { 36 } else { 32 },
+                if scene { 36 } else { 32 },
                 (12 * i) as *const c_void,
             );
         }
     }
-    pub fn house(&mut self, version: u64, vertices: &[[f32; 9]], soft: &[[f32; 10]], camera: Mat4) {
+    pub fn scene(&mut self, version: u64, vertices: &[[f32; 9]], soft: &[[f32; 10]], camera: Mat4) {
         unsafe {
             self.begin();
             self.matrix("vp", camera);
             gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
-            if self.room_id != version {
+            if self.mesh_version != version {
                 gl::BufferData(
                     gl::ARRAY_BUFFER,
                     size_of_val(vertices) as isize,
                     vertices.as_ptr().cast(),
                     gl::STATIC_DRAW,
                 );
-                self.room_id = version;
+                self.mesh_version = version;
             }
             self.attributes(true);
             gl::DrawArrays(gl::TRIANGLES, 0, vertices.len() as i32);

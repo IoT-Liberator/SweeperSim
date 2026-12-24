@@ -5,7 +5,7 @@ use crate::{
     geometry::{Geometry, Part},
     readouts::reading,
     reference::Reference,
-    scene_view::{Floor, Projection},
+    scene_view::{Projection, SceneView},
     timeline::Lane,
     Live, Session,
 };
@@ -736,7 +736,7 @@ fn map(
         p.label(16., h - 24., &s.scope_summary(false), Text)
     }
 }
-pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: bool) {
+pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, mesh: bool) {
     if h < 40. || w < 40. {
         return;
     }
@@ -754,7 +754,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         for y in (0..h as usize).step_by(40) {
             p.line((0., y as f64), (w, y as f64), Grid, 0.8)
         }
-        let (a, b) = s.plan.extent();
+        let (a, b) = s.scene.extent();
         p.polygon(
             &[flat(0., 0.), flat(a, 0.), flat(a, b), flat(0., b)],
             Ground,
@@ -778,9 +778,9 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         } else {
             cells(
                 p,
-                s.plan.grid.as_bytes(),
-                s.plan.width,
-                |x, y| flat(x * s.plan.cell, y * s.plan.cell),
+                s.scene.grid.as_bytes(),
+                s.scene.width,
+                |x, y| flat(x * s.scene.cell, y * s.scene.cell),
                 |v| (v == b'#').then_some(Wall),
             );
         }
@@ -795,7 +795,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
         map(p, s, Some(&pr), (0., 0.), w, h, true)
     }
     if f.segments {
-        for zone in s.plan.segments.iter().flatten() {
+        for zone in s.scene.segments.iter().flatten() {
             let (x, y) = flat(zone.x, zone.y);
             let width = p.width(&zone.name, 12.) + 14.;
             p.plate((x - width / 2., y - 3.), width, 21., Veil);
@@ -832,7 +832,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: Floor, w: f64, h: f64, mesh: 
             p.line(flat(x, y), flat(u, v), Blue, 2.4)
         }
     }
-    if let Some(q) = s.plan.dock.as_ref().filter(|v| v.len() >= 2) {
+    if let Some(q) = s.scene.dock.as_ref().filter(|v| v.len() >= 2) {
         let c = flat(q[0], q[1]);
         if !f.solid {
             p.disc(c, (pr.z * 0.08).max(3.), Green);
@@ -933,9 +933,9 @@ pub fn inset(s: &Session, w: f64, h: f64) -> Option<(f64, f64, f64, f64)> {
         (14., h - height - 14., width, height)
     })
 }
-/// The three maps side by side, as on macOS: 0 the house taken from the scene
+/// The three maps side by side, as on macOS: 0 the scene taken from the scene
 /// geometry with the true path, 1 the robot's own map, 2 its walls and path
-/// laid over the house.
+/// laid over the scene.
 pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     if h < 40. || w < 40. {
         return;
@@ -944,13 +944,13 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     if pane == 1 {
         return map(p, s, None, (0., 0.), w, h, false);
     }
-    let f = Floor {
+    let f = SceneView {
         map: 1,
         ..Default::default()
     };
     let pr = Projection::new(s, f, w, h);
     let flat = |x, y| pr.at(x, y, 0.);
-    let (a, b) = s.plan.extent();
+    let (a, b) = s.scene.extent();
     p.polygon(
         &[flat(0., 0.), flat(a, 0.), flat(a, b), flat(0., b)],
         Ground,
@@ -958,9 +958,9 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     let wall = if pane == 0 { Text } else { Edge };
     cells(
         p,
-        s.plan.grid.as_bytes(),
-        s.plan.width,
-        |x, y| flat(x * s.plan.cell, y * s.plan.cell),
+        s.scene.grid.as_bytes(),
+        s.scene.width,
+        |x, y| flat(x * s.scene.cell, y * s.scene.cell),
         |v| (v == b'#').then_some(wall),
     );
     for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {

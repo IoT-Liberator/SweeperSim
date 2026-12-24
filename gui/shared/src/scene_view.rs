@@ -4,7 +4,7 @@ use crate::Session;
 use glam::{Mat4, Vec3};
 
 #[derive(Clone, Copy)]
-pub struct Floor {
+pub struct SceneView {
     pub angle: f64,
     pub zoom: f64,
     pub pan: (f64, f64),
@@ -16,12 +16,12 @@ pub struct Floor {
     pub coverage: bool,
     pub segments: bool,
     pub map: u32,
-    /// Lay the robot's walls and path over the house.
+    /// Lay the robot's walls and path over the scene.
     pub robot: bool,
     /// The renderer draws the trail, rays and robot itself, with depth.
     pub solid: bool,
 }
-impl Default for Floor {
+impl Default for SceneView {
     fn default() -> Self {
         Self {
             angle: 0.,
@@ -50,8 +50,8 @@ pub struct Projection {
     h: f64,
 }
 impl Projection {
-    pub fn new(s: &Session, f: Floor, w: f64, h: f64) -> Self {
-        let (a, b) = s.plan.extent();
+    pub fn new(s: &Session, f: SceneView, w: f64, h: f64) -> Self {
+        let (a, b) = s.scene.extent();
         let angle = f.angle + if f.iso { 0.609 } else { 0. };
         let (sn, cs) = angle.sin_cos();
         let tilt = if f.iso { 0.64 } else { 1. };
@@ -112,7 +112,7 @@ impl Projection {
     }
 }
 
-impl Floor {
+impl SceneView {
     pub fn reset(&mut self) {
         self.zoom = 1.;
         self.pan = (0., 0.);

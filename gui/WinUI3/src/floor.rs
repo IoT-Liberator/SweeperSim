@@ -5,7 +5,7 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use sweepersim_gui_shared::{
     diagrams::{self, Ink, Surface, P},
     scene,
-    scene_view::{Floor, Projection},
+    scene_view::{Projection, SceneView},
 };
 
 pub struct Fluent<'a>(pub &'a mut Painter, pub bool);
@@ -105,8 +105,8 @@ impl Marks {
 }
 
 /// What moves over the floor, as solid geometry so that walls and furniture hide it.
-fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
-    /// Above the rugs of a house, below anything that stands on the floor.
+fn moving(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<u8> {
+    /// Above the rugs of a scene, below anything that stands on the floor.
     const TRAIL: f64 = 0.018;
     const CLEAR: f64 = 0.2;
     let mut m = Marks {
@@ -169,7 +169,7 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
             m.line([x, y, TRAIL], [u, v, TRAIL], 2.4 * px, ink)
         }
     }
-    if let Some(q) = s.plan.dock.as_ref().filter(|v| v.len() >= 2) {
+    if let Some(q) = s.scene.dock.as_ref().filter(|v| v.len() >= 2) {
         m.disc([q[0], q[1], TRAIL], (4. * px).max(0.09), Ink::Green);
     }
     if f.rays {
@@ -189,7 +189,7 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
         }
     }
     // In the isometric view the robot's map lies at the height its scanner
-    // sees, so that the house hides it as it hides everything else.
+    // sees, so that the scene hides it as it hides everything else.
     let map = s.view.map;
     if f.robot && f.iso && map.flags & 4 != 0 && map.width != 0 {
         let (sn, cs) = map.angle.sin_cos();
@@ -233,25 +233,32 @@ fn moving(s: &Session, f: Floor, pr: &Projection, dark: bool) -> Vec<u8> {
 }
 
 #[derive(Default)]
-pub struct House {
+pub struct SceneCanvas {
     stage: stage::Stage,
     mesh: Vec<[f32; 9]>,
     cache: Option<(Vec<u8>, Bitmap)>,
     error: String,
 }
-impl House {
+impl SceneCanvas {
     pub fn loaded(&self) -> bool {
         !self.mesh.is_empty() && self.cache.is_some() && self.error.is_empty()
     }
     pub fn load(&mut self, s: &Session) {
         *self = Self::default();
-        match scene::house(&s.config.scene, &s.plan) {
+        match scene::mesh(&s.config.scene, &s.scene) {
             Ok(m) => self.mesh = m,
             Err(e) => self.error = e,
         }
     }
     /// `density` is the display's device pixels per unit of layout.
-    pub fn paint(&mut self, p: &mut Painter, s: &Session, mut f: Floor, ink: Color, density: f64) {
+    pub fn paint(
+        &mut self,
+        p: &mut Painter,
+        s: &Session,
+        mut f: SceneView,
+        ink: Color,
+        density: f64,
+    ) {
         let (w, h) = (p.width(), p.height());
         if w < 30. || h < 30. {
             return;
@@ -295,7 +302,7 @@ impl House {
             if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {
                 match self
                     .stage
-                    .room(&self.mesh, mat, eye, x, y, dark, Some(&placed), &overlay)
+                    .scene(&self.mesh, mat, eye, x, y, dark, Some(&placed), &overlay)
                 {
                     Ok(bitmap) => self.cache = Some((key, bitmap)),
                     Err(e) => self.error = e,

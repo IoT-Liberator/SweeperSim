@@ -175,12 +175,12 @@ impl Screen {
         self.show("Telemetry", sim)?;
         self.show("Activity", focus)?;
         self.show("BenchStep", self.sim.config.bench())?;
-        self.show("Overlays", self.floor.map != 1)?;
+        self.show("Overlays", self.scene_view.map != 1)?;
         self.place_compare(sim)?;
         if !sim {
             self.show("Extras", false)?
         }
-        self.block("Zoom", &format!("{:.0}%", 100. * self.floor.zoom))?;
+        self.block("Zoom", &format!("{:.0}%", 100. * self.scene_view.zoom))?;
         self.block("Sync", &self.sim.sync_line())?;
         if sim {
             use naui_winui3::Microsoft::UI::Xaml::FrameworkElement;
@@ -248,16 +248,16 @@ impl Screen {
             .set_tracing(docked || self.view == 1 || self.analyzer.is_some());
 
         self.chart = self.pick("ChartMode")? == 1;
-        self.floor.map = self.pick("MapMode")? as u32;
-        self.floor.iso = self.checked("Iso")?;
-        self.floor.trail = self.checked("Trail")?;
-        self.floor.rays = self.checked("LiDAR")?;
-        self.floor.coverage = self.checked("Brushes")?;
-        self.floor.contacts = self.checked("Contacts")?;
-        self.floor.follow = self.checked("Follow")?;
-        self.floor.segments = self.checked("Zones")?;
-        self.floor.robot = self.checked("RobotLayer")?;
-        self.sim.refresh_floor(self.floor, u64::MAX);
+        self.scene_view.map = self.pick("MapMode")? as u32;
+        self.scene_view.iso = self.checked("Iso")?;
+        self.scene_view.trail = self.checked("Trail")?;
+        self.scene_view.rays = self.checked("LiDAR")?;
+        self.scene_view.coverage = self.checked("Brushes")?;
+        self.scene_view.contacts = self.checked("Contacts")?;
+        self.scene_view.follow = self.checked("Follow")?;
+        self.scene_view.segments = self.checked("Zones")?;
+        self.scene_view.robot = self.checked("RobotLayer")?;
+        self.sim.refresh_view(self.scene_view, u64::MAX);
         self.sim.set_speed(self.pick("Speed")?);
         let running = self.sim.running();
         let board = self.sim.config.board();
@@ -342,7 +342,7 @@ impl Screen {
         let surface = get::<Grid>(&self.root, "Surface")?;
         let open = self.comparing()?;
         let inset = diagrams::inset(&self.sim, surface.ActualWidth()?, surface.ActualHeight()?)
-            .filter(|_| sim && self.floor.map == 0 && !open);
+            .filter(|_| sim && self.scene_view.map == 0 && !open);
         if let Some((left, top, width, _)) = inset {
             get::<FrameworkElement>(&self.root, "CompareOpen")?.SetMargin(Thickness {
                 Left: left + width - 84.,

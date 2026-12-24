@@ -168,7 +168,7 @@ impl Probe {
                 self.held += 30;
             }
             if t >= 30. && self.step == 0 {
-                s.borrow_mut().floor.map = 3;
+                s.borrow_mut().view.map = 3;
             }
             if let Some((x, y, a)) = self.origin {
                 self.moved |= (r.x - x).hypot(r.y - y) > 0.05;
@@ -176,7 +176,7 @@ impl Probe {
             }
             match self.step {
                 0 if t >= 120. => {
-                    if s.borrow().run.as_ref().unwrap().plan.mesh.is_some() {
+                    if s.borrow().run.as_ref().unwrap().scene.mesh.is_some() {
                         let st = s.borrow();
                         match &st.run.as_ref().unwrap().reference {
                             sweepersim_gui_shared::reference::Reference::Ready(m) => {
@@ -185,7 +185,7 @@ impl Probe {
                             _ => panic!("Incomplete LiDAR reference"),
                         }
                     }
-                    s.borrow_mut().floor.map = 0;
+                    s.borrow_mut().view.map = 0;
                     self.origin = Some((r.x, r.y, r.yaw));
                     self.start.emit_clicked();
                     self.next()
