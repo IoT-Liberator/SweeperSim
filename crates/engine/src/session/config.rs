@@ -26,6 +26,16 @@ pub enum SlotImage {
     RegisterLibrary { path: PathBuf },
 }
 
+impl SlotImage {
+    /// What the processor itself runs; `None` where a library takes its place.
+    pub(crate) fn artifacts(&self) -> Option<&ImageArtifacts> {
+        match self {
+            Self::Vendor { artifacts } | Self::Custom { artifacts } => Some(artifacts),
+            Self::FirmwareLibrary { .. } | Self::RegisterLibrary { .. } => None,
+        }
+    }
+}
+
 /// Emulated input with an explicit kind. A boot manifest names all assets and
 /// boot settings, including any external files to hash for replay.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -43,6 +53,13 @@ pub enum ImageArtifacts {
     },
     /// A whole-disk flash image the Linux board boots from, reads and writes.
     FlashImage(PathBuf),
+    /// One's own program on a chip that boots it directly: an arm64 `Image`,
+    /// its device tree and, optionally, an initial RAM disk.
+    Kernel {
+        image: PathBuf,
+        tree: PathBuf,
+        initrd: Option<PathBuf>,
+    },
 }
 
 /// Robot assets and backend-independent identity.

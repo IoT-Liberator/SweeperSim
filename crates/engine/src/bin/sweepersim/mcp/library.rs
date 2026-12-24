@@ -599,6 +599,10 @@ pub struct Artifact {
     /// Where the current build is; read again at every session.
     pub path: PathBuf,
     pub kernel: Option<PathBuf>,
+    /// A `linux_boot` kernel that a chip boots directly: its device tree and,
+    /// optionally, its initial RAM disk. `path` is then the kernel.
+    pub tree: Option<PathBuf>,
+    pub initrd: Option<PathBuf>,
     pub origin: &'static str,
 }
 
@@ -606,7 +610,7 @@ impl Artifact {
     /// A `linux_boot` artifact that is one file: a flash image. It is never
     /// copied: the robot reads and writes the registered file.
     fn is_flash_image(&self) -> bool {
-        self.kind == "linux_boot" && self.kernel.is_none()
+        self.kind == "linux_boot" && self.kernel.is_none() && self.tree.is_none()
     }
 
     /// This artifact with its files copied under `dir`, so that a rebuild
@@ -617,7 +621,15 @@ impl Artifact {
         if self.is_flash_image() {
             return Ok(pinned);
         }
-        if self.kind == "linux_boot" {
+        if self.tree.is_some() {
+            let copy = |file: &Path, name: &str| {
+                let to = dir.join(format!("{id}.{name}"));
+                std::fs::copy(file, &to).map_err(|_| unreadable()).map(|_| to)
+            };
+            pinned.path = copy(&self.path, "kernel")?;
+            pinned.tree = self.tree.as_deref().map(|f| copy(f, "dtb")).transpose()?;
+            pinned.initrd = self.initrd.as_deref().map(|f| copy(f, "initrd")).transpose()?;
+        } else if self.kind == "linux_boot" {
             let kernel = self.kernel.as_ref().ok_or_else(unreadable)?;
             pinned.path = dir.join(id);
             copy_tree(&self.path, &pinned.path, 0).map_err(|_| unreadable())?;
@@ -644,6 +656,16 @@ impl Artifact {
             }
             let digest = file_digest(&self.path).map_err(|_| unreadable())?;
             return Ok((json!({"kind":self.kind,"path":self.path}), digest));
+        }
+        if let Some(tree) = &self.tree {
+            let mut all = std::fs::read(&self.path).map_err(|_| unreadable())?;
+            let mut files = serde_json::json!({"kind":self.kind,"path":self.path,"tree":tree});
+            all.extend(std::fs::read(tree).map_err(|_| unreadable())?);
+            if let Some(initrd) = &self.initrd {
+                all.extend(std::fs::read(initrd).map_err(|_| unreadable())?);
+                files["initrd"] = serde_json::json!(initrd);
+            }
+            return Ok((files, digest(&all)));
         }
         if self.kind == "linux_boot" {
             let kernel = self.kernel.as_ref().ok_or_else(unreadable)?;

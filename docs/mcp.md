@@ -166,6 +166,11 @@ copy is refused. There are no breakpoints or instruction steps.
 - A whole-disk flash image file. It is not copied: **the emulated robot writes
   to it**, so keep a backup.
 
+A robot whose one processor does both (chip RK3308) takes `linux_boot` in that
+slot. It runs on the computer's own ARM64 cores, needs no emulation options,
+and two runs of one input differ. `path` is a flash image file as above, or
+your arm64 `Image`, with `tree` naming its device tree and optionally `initrd`.
+
 A `sid16.bin` in or beside it is refused. Read [linux-boot.md](linux-boot.md)
 (resource `sweepersim://linux-boot`) first: it lists the devices that exist.
 

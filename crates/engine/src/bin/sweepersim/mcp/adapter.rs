@@ -243,7 +243,7 @@ impl Adapter {
             (SWEEP, SWEEP, "firmware_library"),
         ] {
             if let Some(path) = beside(file) {
-                artifacts.insert(id.to_owned(), Artifact { kind, path, kernel: None, origin: "builtin" });
+                artifacts.insert(id.to_owned(), Artifact { kind, path, kernel: None, tree: None, initrd: None, origin: "builtin" });
             }
         }
         for (slot, value) in &options.libraries {
@@ -252,12 +252,12 @@ impl Adapter {
                 .ok()
                 .filter(|p| p.is_file())
                 .ok_or("registered assets unavailable. Check the trusted libraries")?;
-            let artifact = Artifact { kind: "firmware_library", path, kernel: None, origin: "owner" };
+            let artifact = Artifact { kind: "firmware_library", path, kernel: None, tree: None, initrd: None, origin: "owner" };
             artifacts.insert(format!("owner_{slot}"), artifact);
         }
         for (i, path) in options.own_mcu_images.iter().enumerate() {
             let id = if i == 0 { "owner_mcu_image".to_owned() } else { format!("owner_mcu_image{}", i + 1) };
-            artifacts.insert(id, Artifact { kind: "mcu_image", path: path.clone(), kernel: None, origin: "owner" });
+            artifacts.insert(id, Artifact { kind: "mcu_image", path: path.clone(), kernel: None, tree: None, initrd: None, origin: "owner" });
         }
         let scenes = Scene::builtins().into_iter().map(|s| (s.id.clone(), Arc::new(s))).collect();
         Ok(Self {

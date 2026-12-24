@@ -229,7 +229,7 @@ impl Wiring {
             .or_else(|| within(ADC_POINTS, ADC_INPUTS).map(Target::Adc))
             .or_else(|| within(SERIAL_POINTS, SERIAL_PORTS).map(Target::Serial))
             .or_else(|| within(WAITING_POINTS, SERIAL_PORTS).map(Target::Waiting))
-            .ok_or(format!("no point number {point}"))
+            .ok_or_else(|| format!("no point number {point}"))
     }
 
     /// Put `value` on a point.
