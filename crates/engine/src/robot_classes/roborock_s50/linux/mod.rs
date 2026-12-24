@@ -51,7 +51,7 @@ use crate::observe::telemetry::Recorder as Telemetry;
 use crate::robot_classes::roborock_s50::link::{ApInputs, FromMcu, RaySample};
 use crate::robot_classes::roborock_s50::linux::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
-use crate::session::{VirtualDuration, VirtualTime};
+use crate::session::VirtualDuration;
 use crate::slam::{record::{self as slam_record, Epochs, Recorder}, AP_HZ};
 use crate::tick;
 use std::collections::{BTreeMap, VecDeque};
@@ -71,9 +71,6 @@ const SLICE_BYTES: i64 = 400_000;
 const PACE_QUANTUM: u64 = 480_000;
 /// MCU ticks (72 MHz) the motion firmware runs before the AP opens the link.
 pub(crate) const MCU_BOOT: u64 = 180_000_000;
-/// When an unattended run presses Start/Clean.
-pub(crate) const PRESS_AT: VirtualTime = VirtualTime(120_000_000_000);
-pub(crate) const CLEAN_AT: u64 = PRESS_AT.0 / 1_000_000_000 * HZ;
 const SCAN_PERIOD: u64 = 960_000;
 const POSE_PERIOD: u64 = 4_800_000;
 /// How long a panel key is held.
@@ -109,8 +106,9 @@ pub(crate) struct Config {
     pub worker: Option<PathBuf>,
     /// The AP tick at which the run ends; `None` runs until it is stopped.
     pub end: Option<u64>,
-    /// Press Start/Clean at 120 s and check the service milestones at the end.
-    pub auto_clean: bool,
+    /// The AP tick of the Start/Clean press the run was given before its start:
+    /// such a run is unattended and checks the service milestones at its end.
+    pub press_at: Option<u64>,
     /// Never let committed AP time run ahead of the wall clock.
     pub realtime: bool,
     /// Run the MCU beside the AP instead of in turns with it.

@@ -131,9 +131,9 @@ impl LinuxHalf {
         self.start
     }
 
-    /// The press the run makes by itself is still to be made.
-    pub(crate) fn press_due(&self) -> bool {
-        self.unattended && self.clean.is_none()
+    /// The AP tick of the unattended run's press, while it is still to be made.
+    pub(crate) fn press_due(&self) -> Option<u64> {
+        self.press_at.filter(|_| self.clean.is_none())
     }
 
     pub(crate) fn has_end(&self) -> bool {
@@ -147,7 +147,7 @@ impl LinuxHalf {
 
     /// The motion half runs once the link is in use.
     pub(crate) fn mcu_in_use(&mut self) -> bool {
-        !self.unattended || self.link.last.is_some() || self.tail_has(b"MCU_READY") || self.ap_link.uart != 0
+        self.press_at.is_none() || self.link.last.is_some() || self.tail_has(b"MCU_READY") || self.ap_link.uart != 0
     }
 
     /// Hand the guest what the MCU sent, while its receive queue has room, in
@@ -190,22 +190,21 @@ impl LinuxHalf {
     /// After the last slice, once `landed` says how the MCU's last interval
     /// went: the totals and, after an automatic press, how the run came out.
     pub(crate) fn land(&mut self, landed: Result<(), String>, out: &mut Listener) -> Result<(), String> {
-        let manual = !self.unattended;
         if let Some(stop) = self.stop.take() {
             return Err(format!("{stop} PC={:08x}", self.pc()));
         }
         landed?;
-        if manual || self.quit {
+        let Some(press_at) = self.press_at.filter(|_| !self.quit) else {
             self.totals(out)?;
             return self.progress(out);
-        }
+        };
         self.progress(out)?;
         let totals = Report::ScannerTotals { sent: self.scene.sent, skipped: self.scene.skipped, rays: self.scene.pose_rays };
         self.tell(out, totals)?;
         self.totals(out)?;
         self.progress(out)?;
-        if self.target.is_some_and(|target| target >= CLEAN_AT) && self.clean.is_none() {
-            return Err("the Start/Clean press at 120 s was never sent".into());
+        if self.target.is_some_and(|target| target >= press_at) && self.clean.is_none() {
+            return Err(format!("the Start/Clean press at {} s was never sent", press_at as f64 / HZ as f64));
         }
         if self.clean != Some(true) {
             let error = self.clean_error.clone();

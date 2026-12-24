@@ -9,7 +9,7 @@
 //! the process's original standard output. Anything the firmware prints goes
 //! to the console file the server passed as standard error.
 
-use super::super::{options::RunSpec, run::session_config};
+use super::super::{options::{RunSpec, START_PRESS_AT}, run::session_config};
 use sweepersim_engine::{
     host::{
         json as host_json, robot_facts, CreateOptions, EngineHost, HostSettings, LinkConfig, LinkFaultKind,
@@ -747,6 +747,7 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             CreateOptions {
                 battery_soc: init["battery_soc"].as_f64(),
                 board_access: true,
+                start_press_at: Some(START_PRESS_AT),
                 link: link_of(&init["link"]),
                 record: record_of(&init["record"], &slots),
                 storage: path(&init["storage"]),

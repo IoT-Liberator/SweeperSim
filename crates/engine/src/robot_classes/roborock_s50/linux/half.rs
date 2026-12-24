@@ -157,8 +157,8 @@ pub(crate) struct LinuxHalf {
     pub(super) scene: Scene,
     pub(super) compass: compass::Compass,
     pub(super) console_pending: bool,
-    /// The run presses Start/Clean by itself and checks how it came out.
-    pub(super) unattended: bool,
+    /// The AP tick of the press an unattended run was given.
+    pub(super) press_at: Option<u64>,
     pub(super) realtime: bool,
     /// The AP tick at which the run ends.
     pub(super) target: Option<u64>,
@@ -199,7 +199,7 @@ impl LinuxHalf {
         let trace_qmc = recorder.as_ref().is_some_and(|r| r.extended());
         let options = ChipOptions { end: target, beside: config.parallel, trace_reads: trace_qmc };
         let (chip, compass, image_sha256) = if let Some(path) = config.library.as_deref() {
-            if config.auto_clean { return Err("a local AP has no OEM service schedule".into()); }
+            if config.press_at.is_some() { return Err("a local AP has no OEM service schedule".into()); }
             let compass = compass::Compass::new(&config.robot, world)?;
             if let Some(recorder) = &mut recorder { recorder.qmc_sources(&compass.circuits); }
             (R16::library(path, &ap_circuits(&compass), options)?, compass, String::new())
@@ -298,7 +298,7 @@ impl LinuxHalf {
             scene: Scene::new(),
             compass,
             console_pending: false,
-            unattended: config.auto_clean,
+            press_at: config.press_at,
             realtime: config.realtime,
             target,
             tail: VecDeque::with_capacity(512),

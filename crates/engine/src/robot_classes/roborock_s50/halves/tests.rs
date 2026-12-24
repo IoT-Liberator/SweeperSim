@@ -110,7 +110,7 @@ fn the_halves_run_without_a_motion_chip() {
             boot: BootSource::Directory(PathBuf::new()),
             kernel: None, scene: String::new(), magnetic_field_ut: None,
             unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(), worker: None, end: None,
-            auto_clean: false, realtime: false, parallel, trace: false,
+            press_at: None, realtime: false, parallel, trace: false,
             ap_speed: ApSpeed::default(), map_saving: false,
         };
         let asked = Arc::new(Mutex::new(Asked::default()));

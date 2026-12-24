@@ -43,6 +43,10 @@ use std::{
     time::Duration,
 };
 
+/// The one time at which an emulated board that boots Linux takes a
+/// Start/Clean press asked for before the start (`--press-start-at`).
+pub const START_PRESS_AT: VirtualTime = VirtualTime(120_000_000_000);
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Text(String),

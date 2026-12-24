@@ -135,7 +135,7 @@ fn capabilities(args: &[String]) -> Exit {
         Ok(native) => native,
         Err(e) => return exit(2, format!("configuration error: {e}")),
     };
-    let emulated = match emulated_capabilities(environment_robot().as_deref()) {
+    let emulated = match emulated_capabilities(environment_robot().as_deref(), Some(options::START_PRESS_AT)) {
         Ok(emulated) => emulated,
         Err(e) => return exit(2, format!("configuration error: {e}")),
     };

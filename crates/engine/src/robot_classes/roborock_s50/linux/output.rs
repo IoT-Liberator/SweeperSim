@@ -182,7 +182,7 @@ impl LinuxHalf {
             if milestone_line(line) {
                 self.tell(out, Report::Milestone(line.to_owned()))?;
             }
-            if self.unattended && line == "APP_DONE" && !self.services && self.stop.is_none() {
+            if self.press_at.is_some() && line == "APP_DONE" && !self.services && self.stop.is_none() {
                 self.services = true;
                 let at = self.seconds_now();
                 self.tell(out, Report::ServicesUp { at })?;

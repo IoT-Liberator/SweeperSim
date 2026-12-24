@@ -12,7 +12,7 @@ fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
         library: None, paced_link: false,
         boot: BootSource::Directory(root.clone()), kernel: Some(file.clone()), scene: String::new(),
         magnetic_field_ut: None, unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(),
-        worker: None, end: None, auto_clean: false, realtime: false, parallel: true,
+        worker: None, end: None, press_at: None, realtime: false, parallel: true,
         trace: false, ap_speed: ApSpeed::default(), map_saving: false,
     };
     let synthetic = b"synthetic custom input";
@@ -72,7 +72,7 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
         library: None, paced_link: false,
         boot: BootSource::Directory(root.clone()), kernel: None, scene: String::new(), magnetic_field_ut: None,
         unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(), worker: None, end: None,
-        auto_clean: false, realtime: false, parallel: true, trace: false,
+        press_at: None, realtime: false, parallel: true, trace: false,
         ap_speed: ApSpeed::default(),
         map_saving: false,
     };

@@ -141,7 +141,10 @@ fn config(setup: &Setup) -> Result<(Config, Motion), String> {
         worker: options.worker.clone(),
         // The first AP tick at or after it.
         end: setup.end.map(|end| AP_CLOCK.cycles(end + AP_CLOCK.tick(1) - 1)),
-        auto_clean: !setup.scheduled.is_empty(),
+        press_at: setup.scheduled.first().and_then(|(_, press)| match press.when {
+            Landing::At(at) => Some(AP_CLOCK.cycles(tick::from_ns(at.0))),
+            Landing::NextBoundary => None,
+        }),
         realtime: setup.pace == Pace::RealTime,
         parallel: options.parallel,
         trace: setup.trace,

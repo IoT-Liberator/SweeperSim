@@ -2,7 +2,7 @@
 //! `sweepersim run`: one independent session through the Session contract,
 //! from creation to destruction, with its events written as they publish.
 
-use super::options::{Origin, RunSpec};
+use super::options::{Origin, RunSpec, START_PRESS_AT};
 use super::{exit, Exit};
 use sweepersim_engine::host::{json, offered_firmware, robot_facts, robot_model, CreateOptions, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
@@ -241,6 +241,7 @@ fn open_session(
             magnetic_field_ut: spec.magnetic_field_ut,
             battery_soc: None,
             board_access: false,
+            start_press_at: Some(START_PRESS_AT),
             link,
             record,
             storage: spec.storage.clone(),

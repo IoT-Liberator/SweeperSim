@@ -17,7 +17,7 @@
 
 use super::{
     link::{ApInputs, FromMcu, Mcu},
-    linux::{Config, Listener, LinuxHalf, Pressed, Publish, Report, AP_CLOCK, CLEAN_AT, KEY_MS, MCU_BOOT, QUANTUM},
+    linux::{Config, Listener, LinuxHalf, Pressed, Publish, Report, AP_CLOCK, KEY_MS, MCU_BOOT, QUANTUM},
 };
 use crate::{
     observe::telemetry::Recorder as Telemetry,
@@ -100,11 +100,12 @@ impl Halves {
             return Ok(false);
         }
 
-        // One slice of AP time, landing exactly on the scheduled key press.
-        let scheduled = self.linux.press_due();
+        // One slice of AP time, landing exactly on the scheduled key press,
+        // which is made before the AP runs the slice that ends there.
+        let press = self.linux.press_due();
         let step = self.next_step();
         self.linux.commit_ticks(step);
-        if scheduled && self.linux.mcu_at().is_some() && self.linux.ticks() >= CLEAN_AT {
+        if press.is_some_and(|at| self.linux.ticks() >= at) && self.linux.mcu_at().is_some() {
             self.press_clean(out)?;
         }
 
@@ -147,10 +148,9 @@ impl Halves {
     /// on the scheduled key press.
     fn next_step(&self) -> u64 {
         let now = self.linux.ticks();
-        if self.linux.press_due() && self.linux.has_end() && CLEAN_AT > now {
-            QUANTUM.min(CLEAN_AT - now)
-        } else {
-            QUANTUM
+        match self.linux.press_due() {
+            Some(at) if self.linux.has_end() && at > now => QUANTUM.min(at - now),
+            _ => QUANTUM,
         }
     }
 
