@@ -30,7 +30,7 @@ pub struct Shown {
     error: String,
     reference: std::mem::Discriminant<Reference>,
     electrical: (u32, u64),
-    bench: (usize, bool),
+    bench: (bool, bool),
     gaps: usize,
 }
 
@@ -59,7 +59,7 @@ impl Shown {
             error: s.error.clone(),
             reference: discriminant(&s.reference),
             electrical: (s.view.electrical.count, s.view.electrical.tick),
-            bench: (s.pending, s.until.is_some()),
+            bench: (s.stepping, s.awaiting),
             gaps: s.gaps.len(),
         }
     }

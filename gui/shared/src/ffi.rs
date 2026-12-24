@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Bindings to the native runtime and shared view. No UI toolkit dependency.
+//! Bindings to the engine's readers and shared view. No UI toolkit dependency.
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct Live {
@@ -231,8 +231,6 @@ pub struct Scan {
     pub scanner: f64,
 }
 type Output = unsafe extern "C" fn(usize, *const u8, usize);
-#[cfg_attr(unix, link(name = "sweepersim_engine"))]
-#[cfg_attr(windows, link(name = "sweepersim_engine.dll"))]
 unsafe extern "C" {
     #[link_name = "sweepersim_catalog_v1"]
     pub fn catalog(
@@ -241,24 +239,6 @@ unsafe extern "C" {
         out: Output,
         user: usize,
     ) -> i32;
-    #[link_name = "sweepersim_native_create_v1"]
-    pub(crate) fn create() -> usize;
-    #[link_name = "sweepersim_native_free_v1"]
-    pub(crate) fn free(arg0: usize) -> ();
-    #[link_name = "sweepersim_native_run_options_v1"]
-    pub(crate) fn run_options(ctx: usize, power: u32, worker: *const std::ffi::c_char) -> i32;
-    #[cfg(unix)]
-    #[link_name = "sweepersim_native_record_v1"]
-    pub(crate) fn record(arg0: usize, arg1: i32) -> i32;
-    #[cfg(windows)]
-    #[link_name = "sweepersim_native_record_handle_v1"]
-    pub(crate) fn record_handle(arg0: usize, arg1: usize) -> i32;
-    #[link_name = "sweepersim_native_send_v1"]
-    pub(crate) fn send(arg0: usize, arg1: *const u8, arg2: usize) -> i32;
-    #[link_name = "sweepersim_native_scene_command_v1"]
-    pub(crate) fn scene_command(arg0: *const i8, arg1: Output, arg2: usize) -> i32;
-    #[link_name = "sweepersim_native_board_map_saving_v1"]
-    pub(crate) fn board_map_saving(ctx: usize, on: u32) -> i32;
     #[link_name = "sweepersim_native_view_map_rooms_v1"]
     pub(crate) fn view_map_rooms(
         view: usize,
@@ -267,48 +247,6 @@ unsafe extern "C" {
         capacity: u32,
         labels: *mut RoomLabel,
         label_capacity: u32,
-    ) -> i32;
-    #[link_name = "sweepersim_native_run_oem_v1"]
-    pub(crate) fn run_oem(
-        arg0: usize,
-        arg1: *const i8,
-        arg2: *const i8,
-        arg3: *const i8,
-        arg4: *const i8,
-        arg5: *const i8,
-        arg6: *const i8,
-        arg7: f64,
-        arg8: i32,
-        arg9: Output,
-        arg10: usize,
-    ) -> i32;
-    #[link_name = "sweepersim_native_processor_v1"]
-    pub(crate) fn processor(ctx: usize, role: u32, kind: u32, path: *const i8) -> i32;
-    #[link_name = "sweepersim_native_board_flash_v1"]
-    pub(crate) fn board_flash(ctx: usize, image: *const i8) -> i32;
-    #[link_name = "sweepersim_native_board_robot_v1"]
-    pub(crate) fn board_robot(ctx: usize, robot: *const i8) -> i32;
-    #[link_name = "sweepersim_native_firmware_robot_v1"]
-    pub(crate) fn firmware_robot(ctx: usize, robot: *const i8) -> i32;
-    #[link_name = "sweepersim_native_run_firmware_v1"]
-    pub(crate) fn run_firmware(
-        arg0: usize,
-        arg1: *const *const i8,
-        arg2: *const *const i8,
-        arg3: u32,
-        arg4: *const i8,
-        arg5: f64,
-        arg6: Output,
-        arg7: usize,
-    ) -> i32;
-    #[link_name = "sweepersim_native_run_bench_v1"]
-    pub(crate) fn run_bench(
-        arg0: usize,
-        arg1: *const u8,
-        arg2: usize,
-        arg3: u32,
-        arg4: Output,
-        arg5: usize,
     ) -> i32;
     #[link_name = "sweepersim_native_robot_live_v1"]
     pub(crate) fn robot_live(arg0: *mut Live) -> i32;

@@ -142,9 +142,6 @@ impl Packet<'_> {
     pub fn paused(&self) -> bool {
         self.raw.paused != 0
     }
-    pub fn step(&self) -> u64 {
-        self.raw.step
-    }
     pub fn events(&self) -> &[Row] {
         unsafe { self.range(self.raw.events, self.raw.event_count) }
     }

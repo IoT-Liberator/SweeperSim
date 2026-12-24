@@ -10,6 +10,8 @@ use std::f64::consts::FRAC_PI_4;
 #[derive(Clone, Deserialize)]
 pub struct Geometry {
     pub radius: f64,
+    /// How high the body reaches.
+    pub height: f64,
     pub bumper_coverage: f64,
     pub bumper_trigger: f64,
     /// Left, right.
@@ -18,6 +20,19 @@ pub struct Geometry {
     pub lidar: Option<Lidar>,
     pub imu: Option<[f64; 3]>,
     pub dock_receivers: Vec<[f64; 3]>,
+    /// None without one, or under an attached mop that covers it.
+    pub main_brush: Option<MainBrush>,
+    pub side_brushes: Vec<SideBrush>,
+    /// The fastest the maker's firmware drives: m/s forward and rad/s of turn.
+    pub drive_limits: Option<[f64; 2]>,
+}
+#[derive(Clone, Copy, Deserialize)]
+pub struct MainBrush {
+    pub rpm: f64,
+}
+#[derive(Clone, Copy, Deserialize)]
+pub struct SideBrush {
+    pub rpm_normal: f64,
 }
 #[derive(Clone, Deserialize)]
 pub struct Wheel {
@@ -46,6 +61,8 @@ pub struct Ranger {
 pub struct Lidar {
     pub position: [f64; 3],
     pub turret_radius: Option<f64>,
+    /// How many ranges a turn gives.
+    pub samples: usize,
 }
 
 /// The sensor channels are bound by the order of the description: floor
@@ -201,6 +218,17 @@ mod tests {
             (Part::Wall, s::sensor_wall_follow().as_str())
         );
     }
+    #[test]
+    fn a_drawing_takes_its_figures_from_the_catalog() {
+        let s50 = read("roborock_s50").unwrap();
+        assert!(s50.main_brush.is_some_and(|b| b.rpm > 0.));
+        assert!(!s50.side_brushes.is_empty() && s50.drive_limits.is_some());
+        assert!(s50.height > 0.05 && s50.height < 0.15, "{}", s50.height);
+        let samples = |name| read(name).unwrap().lidar.map(|l| l.samples);
+        assert_eq!(samples("roborock_s50"), Some(360));
+        assert_eq!(samples("xiaomi_mijia_g1_mjstg1"), None);
+    }
+
     #[test]
     fn drawn_sensors_are_where_the_sdf_puts_them() {
         for robot in crate::assets::ROBOTS {

@@ -14,7 +14,14 @@ glam = "0.30"
 roxmltree = "0.14"
 png = "0.17"
 crc32fast = "1"
+sweepersim-engine = { path = "../../crates/engine" }
 sweepersim-robots = { path = "../../crates/robots" }
+
+# Built beside the tests, which run them.
+[dev-dependencies]
+minimal-universal = { path = "../../examples/minimal-universal" }
+s50-ap-registers = { path = "../../crates/engine/tests/registers/ap" }
+s50-mcu-registers = { path = "../../crates/engine/tests/registers/mcu" }
 
 [build-dependencies]
 sweepersim-strings = { path = "../../crates/strings" }

@@ -14,7 +14,7 @@ bin=$files/lib/sweepersim
 licenses=$files/share/licenses/$app
 mkdir -p "$files/bin" "$files/share/applications" "$files/share/icons" \
  "$bin"/{worker,robots,scenes,tools/telemetry} "$licenses"
-install -m 755 target/release/{sweepersim-gtk,sweepersim-unicorn-worker,libsweepersim_engine.so,libsweep_s50.so,libsweep_k10plus.so,libminimal_universal.so} "$bin/"
+install -m 755 target/release/{sweepersim-gtk,sweepersim-unicorn-worker,libsweep_s50.so,libsweep_k10plus.so,libminimal_universal.so} "$bin/"
 ln -s ../lib/sweepersim/sweepersim-gtk "$files/bin/sweepersim-gtk"
 install -m 644 "tools/package/linux/$app.desktop" "$files/share/applications/"
 cp -R gui/GTK4/icons/hicolor "$files/share/icons/"

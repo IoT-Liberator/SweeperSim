@@ -240,6 +240,13 @@ impl Ui {
         if state.borrow().settings.bench() {
             pages.set_visible_child_name("focus");
         }
+        if let Some(run) = &state.borrow().run {
+            let (forward, turn) = run.drive_range();
+            for (scale, most) in self.focus.setpoints.iter().zip([forward, turn]) {
+                scale.set_value(0.);
+                scale.set_range(-most, most);
+            }
+        }
     }
 
     /// Wide or narrow layout, and what the visible page needs.
