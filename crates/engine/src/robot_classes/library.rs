@@ -221,7 +221,7 @@ impl Robot for LibraryRobot {
         self.duty = report.duty;
         self.told.after(&report, &self.floors, self.sample_ms, self.trace, out);
         if let Some((text, observer)) = &mut self.observer {
-            text.after_tick(&report, observer)?;
+            text.after_tick(&report, self.trace, observer)?;
         }
         let sent = VirtualTime(report.ms * MS);
         self.console(sent, false, out);

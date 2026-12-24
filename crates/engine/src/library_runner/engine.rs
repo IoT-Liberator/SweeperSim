@@ -721,15 +721,26 @@ pub(crate) fn ray_row(ray: &lidar::Ray, out: &mut String) {
 }
 
 /// The observer lines of the text protocol: the latest world-space ray of
-/// every bin each 40 ms, and the pose with the ray count each 200 ms.
+/// every bin each 40 ms, the pose with the ray count each 200 ms and, when
+/// traced, a row of `MCU_EVENTS` for each change of the keys (id 8) or the
+/// bumpers (id 9) that the libraries read.
 #[derive(Default)]
 pub(crate) struct ObserverText {
     observer_rays: std::collections::BTreeMap<u64, String>,
     rays: u64,
+    /// Keys and bumpers as of the latest tick.
+    inputs: [u32; 2],
 }
 
 impl ObserverText {
-    pub(crate) fn after_tick(&mut self, report: &TickReport, out: &mut dyn Write) -> Result<(), String> {
+    pub(crate) fn after_tick(&mut self, report: &TickReport, trace: bool, out: &mut dyn Write) -> Result<(), String> {
+        let inputs = [report.seen.keys, report.seen.bumper];
+        for ((id, value), old) in [8, 9].into_iter().zip(inputs).zip(self.inputs) {
+            if trace && value != old {
+                writeln!(out, "MCU_EVENTS [[{},{id},{value},0]]", report.seen.tick).map_err(|e| e.to_string())?;
+            }
+        }
+        self.inputs = inputs;
         for ray in report.rays {
             let mut row = String::with_capacity(96);
             ray_row(ray, &mut row);

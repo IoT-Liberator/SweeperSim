@@ -176,3 +176,18 @@ fn what_cannot_be_done_is_a_sentence() {
     let why = session.command(&json!("resume")).unwrap_err();
     assert!(!why.is_empty());
 }
+
+#[test]
+fn a_library_run_that_is_traced_lists_its_keys() {
+    let mut config = libraries("maximum");
+    config["end_ns"] = json!(2_000_000_000u64);
+    let mut session = Session::open(&config).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!({"trace": true})).unwrap();
+    session.command(&json!({"input": {"button": {"id": "start"}}})).unwrap();
+    session.command(&json!("resume")).unwrap();
+    let mut text = String::new();
+    // The key's row, on press and on release.
+    line(&mut session, &mut text, |l| l.starts_with("MCU_EVENTS [[") && l.ends_with(",8,1,0]]"));
+    line(&mut session, &mut text, |l| l.starts_with("MCU_EVENTS [[") && l.ends_with(",8,0,0]]"));
+}
