@@ -38,6 +38,7 @@ fn setup(processors: Processors) -> Setup {
         end: None,
         sample_ms: 10,
         scene_state,
+        readouts: Default::default(),
         battery_soc: None,
         trace: false,
         observer: None,

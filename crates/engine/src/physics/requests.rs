@@ -113,7 +113,7 @@ impl Worker {
         // This path has no GPIO/ADC pins and no wall field in Sensors.
         let mut captured = None;
         if let (Some(v), Some(((gyro, accel), _, _))) = (&mut self.viewer, imu) {
-            if let (Some(slot), Some(mut row)) = (v.inspector, v.boundary.take()) {
+            if let (true, Some(mut row)) = (v.live, v.boundary.take()) {
                 row.ticks = now;
                 row.pose = scene_pose.unwrap_or(snap.pose);
                 row.flags |= latest_io::SIL | latest_io::IMU_VALID;
@@ -125,7 +125,7 @@ impl Worker {
                 row.raw_gyro = gyro;
                 row.raw_accel = accel;
                 row.imu_hz = 1000;
-                slot.publish(row);
+                v.readouts.live.publish(row);
                 captured = v.captured.take();
                 if let Some(snapshot) = &mut captured { snapshot.live = row; }
             }

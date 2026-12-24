@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Latest complete triangle soup per physics source. An entirely optional
+//! Latest complete triangle soup of a session's soft bodies. An entirely optional
 //! consumer: no shared cursor, no mutex, no allocation on the writer and
 //! no references to simulator-owned memory cross the boundary.
 use crate::physics::soft::{Skin, MAX_TRIANGLES};
@@ -37,17 +37,23 @@ pub(crate) struct Slot {
     generation: AtomicU64,
     stamp: AtomicU64,
     len: AtomicU32,
-    words: [AtomicU32; WORDS],
+    words: Box<[AtomicU32]>,
+}
+
+impl Default for Slot {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Slot {
-    pub(crate) const fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             owner: AtomicU32::new(0),
             generation: AtomicU64::new(0),
             stamp: AtomicU64::new(0),
             len: AtomicU32::new(0),
-            words: [const { AtomicU32::new(0) }; WORDS],
+            words: (0..WORDS).map(|_| AtomicU32::new(0)).collect(),
         }
     }
 
@@ -107,22 +113,6 @@ fn stamp(run: u32, epoch: u32) -> u64 {
     (u64::from(run) << 32) | u64::from(epoch)
 }
 
-static SLOTS: [Slot; 2] = [const { Slot::new() }; 2];
-
-pub(crate) fn slot(bench: bool) -> &'static Slot {
-    &SLOTS[usize::from(bench)]
-}
-
-pub(crate) fn read(run: u32, epoch: u32, out: &mut [f32]) -> i32 {
-    if run == 0 {
-        return -1;
-    }
-    SLOTS
-        .iter()
-        .find(|s| s.owner.load(Acquire) == run)
-        .map_or(-1, |s| s.read(run, epoch, out))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,7 +121,7 @@ mod tests {
 
     #[test]
     fn failed_publication_invalidates_partial_data_and_allows_the_next_writer() {
-        static SLOT: Slot = Slot::new();
+        let slot = Slot::new();
         let mut skin = Skin {
             kind: 1,
             pose: Pose::IDENTITY,
@@ -140,24 +130,24 @@ mod tests {
             faces: Arc::new(vec![[0, 1, 2]; 2]),
         };
         let mut out = [0.; STRIDE * 2];
-        SLOT.owner.store(1, Release);
-        SLOT.publish(1, 0, std::slice::from_ref(&skin));
-        assert_eq!(SLOT.read(1, 0, &mut out), 2);
+        slot.owner.store(1, Release);
+        slot.publish(1, 0, std::slice::from_ref(&skin));
+        assert_eq!(slot.read(1, 0, &mut out), 2);
 
         // A bad second triangle panics after the first overwrote live data.
         skin.pose.translation.x = 2.;
         Arc::make_mut(&mut skin.faces)[1][2] = 3;
-        assert!(std::panic::catch_unwind(|| SLOT.publish(1, 0, std::slice::from_ref(&skin))).is_err());
-        assert_eq!(SLOT.read(1, 0, &mut out), -1);
+        assert!(std::panic::catch_unwind(|| slot.publish(1, 0, std::slice::from_ref(&skin))).is_err());
+        assert_eq!(slot.read(1, 0, &mut out), -1);
         Arc::make_mut(&mut skin.faces)[1][2] = 2;
-        SLOT.publish(1, 0, &[skin]);
-        assert_eq!(SLOT.read(1, 0, &mut out), 2);
+        slot.publish(1, 0, &[skin]);
+        assert_eq!(slot.read(1, 0, &mut out), 2);
         assert_eq!((out[1], out[STRIDE + 1]), (2., 2.));
     }
 
     #[test]
     fn whole_frames_only_even_under_contention_and_replacement() {
-        static SLOT: Slot = Slot::new();
+        let slot = Slot::new();
         let mut skin = Skin {
             kind: 1,
             pose: Pose::IDENTITY,
@@ -166,23 +156,23 @@ mod tests {
             faces: Arc::new(vec![[0, 1, 2]; 32]),
         };
         let mut out = [0.; STRIDE * 32];
-        SLOT.owner.store(1, Release);
-        SLOT.publish(1, 0, std::slice::from_ref(&skin));
-        assert_eq!(SLOT.read(1, 0, &mut []), -2);
-        assert_eq!(SLOT.read(1, 1, &mut out), -1);
+        slot.owner.store(1, Release);
+        slot.publish(1, 0, std::slice::from_ref(&skin));
+        assert_eq!(slot.read(1, 0, &mut []), -2);
+        assert_eq!(slot.read(1, 1, &mut out), -1);
         let done = std::sync::atomic::AtomicBool::new(false);
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 for n in 1..=5000 {
                     skin.pose.translation.x = n as f64;
-                    SLOT.publish(1, 0, std::slice::from_ref(&skin));
+                    slot.publish(1, 0, std::slice::from_ref(&skin));
                 }
                 done.store(true, Release);
             });
             let mut last = 0.;
             loop {
                 let finished = done.load(Acquire);
-                if SLOT.read(1, 0, &mut out) == 32 {
+                if slot.read(1, 0, &mut out) == 32 {
                     let x = out[1];
                     assert!(x >= last);
                     for row in out.chunks_exact(STRIDE) {
@@ -196,13 +186,13 @@ mod tests {
             }
             assert_eq!(last, 5000.);
         });
-        SLOT.owner.store(2, Release);
-        SLOT.publish(2, 0, &[]);
-        SLOT.publish(1, 0, &[skin]);
-        assert_eq!(SLOT.read(1, 0, &mut out), -1);
-        assert_eq!(SLOT.read(2, 0, &mut out), 0);
-        SLOT.generation.fetch_add(1, Release);
-        SLOT.publish(2, 1, &[]);
-        assert_eq!(SLOT.read(2, 1, &mut out), -1);
+        slot.owner.store(2, Release);
+        slot.publish(2, 0, &[]);
+        slot.publish(1, 0, &[skin]);
+        assert_eq!(slot.read(1, 0, &mut out), -1);
+        assert_eq!(slot.read(2, 0, &mut out), 0);
+        slot.generation.fetch_add(1, Release);
+        slot.publish(2, 1, &[]);
+        assert_eq!(slot.read(2, 1, &mut out), -1);
     }
 }

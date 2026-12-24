@@ -16,8 +16,10 @@ mod session;
 mod tests;
 mod wiring;
 
-use super::{library::LibraryRobot, Class, ClassOptions, Processors, Robot as Session, Setup};
+use super::{library::LibraryRobot, Class, ClassOptions, Processors, Robot as Session, SessionOption, Setup};
 use crate::{
+    session::{SlotId, SlotImage},
+    observe::readouts::Readouts,
     physics::disturbances::Disturbance,
     processor::{Happened, Level, Processor, Value},
     robot::{self, Robot},
@@ -29,12 +31,18 @@ use crate::{
     tick,
     world::{Change, Outputs, Room, World},
 };
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 use sweepersim_chip_rockchip_rk3308 as chip;
 use wiring::Wiring;
 
 pub(super) const CLASS: Class =
-    Class { board: "switchbot_k10_plus", emulated: true, register_libraries: false, open };
+    Class { board: "switchbot_k10_plus", emulated: true, register_libraries: false, takes, open };
+
+/// The one processor is virtualised: its body draws seeded noise and its
+/// samples come at the interval asked for.
+fn takes(_: &Robot, _: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption] {
+    &[SessionOption::Seed, SessionOption::SampleInterval]
+}
 
 fn open(setup: Setup) -> Result<Box<dyn Session>, String> {
     if !matches!(setup.options, ClassOptions::None) {
@@ -161,9 +169,11 @@ impl SwitchbotK10Plus {
     /// that its description calls `processor`, the pack at `charge`.
     pub(crate) fn open(
         robot: Arc<Robot>, mut chip: Box<dyn Processor>, processor: &str, room: &Room, charge: Option<f64>,
+        readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
         let wiring = Wiring::resolve(&robot, chip.as_ref(), processor)?;
         let mut world = World::new(robot.clone());
+        world.publish_to(readouts);
         let surveyed = world.survey(0, room)?;
         if !surveyed.has_place_for(&robot) {
             return Err("scene start overlaps obstacle or boundary".into());

@@ -12,7 +12,7 @@
 use super::super::{options::{RunSpec, START_PRESS_AT}, run::session_config};
 use sweepersim_engine::{
     host::{
-        json as host_json, robot_facts, CreateOptions, EngineHost, HostSettings, LinkConfig, LinkFaultKind,
+        json as host_json, request_board_features, robot_facts, EngineHost, HostSettings, LinkConfig, LinkFaultKind,
         LinkFaultRule, RecordInputs,
     },
     session::*,
@@ -727,13 +727,18 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
         || spec.root.is_some()
         || spec.flash.is_some()
         || spec.device_tree.is_some();
-    let config = match session_config(&spec) {
+    spec.link = link_of(&init["link"]);
+    let mut config = match session_config(&spec) {
         Ok(config) => config,
         Err(e) => {
             report(json!({"code":"invalid_argument","message":e.message}));
             return Err(());
         }
     };
+    config.battery_soc = init["battery_soc"].as_f64();
+    config.libraries.record = record_of(&init["record"], &slots);
+    config.libraries.storage = path(&init["storage"]);
+    request_board_features(&mut config, true, START_PRESS_AT);
     let host = EngineHost::new(HostSettings {
         unicorn_library: path(&init["host"]["unicorn"]),
         shim_dir: path(&init["host"]["shim"]),
@@ -741,19 +746,7 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
     });
     let end = config.end;
     let created = host
-        .create_with(
-            SessionRole::Independent,
-            CreateSession::Config(config),
-            CreateOptions {
-                battery_soc: init["battery_soc"].as_f64(),
-                board_access: true,
-                start_press_at: Some(START_PRESS_AT),
-                link: link_of(&init["link"]),
-                record: record_of(&init["record"], &slots),
-                storage: path(&init["storage"]),
-                ..CreateOptions::default()
-            },
-        )
+        .create(SessionRole::Independent, CreateSession::Config(config))
         .and_then(|session| session.info().map(|info| (session, info)));
     match created {
         Ok((session, info)) => Ok(Worker {

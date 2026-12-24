@@ -26,10 +26,11 @@ pub(super) fn run_in_process(
     scene: &str,
     seconds: Option<f64>,
     recorder: Option<crate::observe::telemetry::Recorder>,
+    readouts: std::sync::Arc<crate::observe::readouts::Readouts>,
     out: &mut dyn std::io::Write,
     control: &mut dyn FnMut() -> Option<String>,
 ) -> Result<(), String> {
-    engine::worker(graph, scene, seconds, recorder, out, &mut |paused| {
+    engine::worker(graph, scene, seconds, recorder, readouts, out, &mut |paused| {
         let command = control();
         if paused && command.is_none() {
             std::thread::sleep(std::time::Duration::from_millis(5));

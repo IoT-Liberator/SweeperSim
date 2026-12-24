@@ -3,6 +3,7 @@
 //! and what the robot tells published, on the session's own thread.
 
 use super::handle::{stop_report, Command, Launch, OwnerExit, Shared};
+use crate::observe::readouts::Readouts;
 use crate::{
     robot_classes::{Class, Happening, InputError, Robot, Setup},
     session::*,
@@ -65,7 +66,7 @@ pub(crate) struct Manner {
 
 /// What makes the robot of a session, on the thread that drives it.
 pub(crate) struct RobotPlan {
-    pub setup: Box<dyn Fn() -> Setup + Send + Sync>,
+    pub setup: Box<dyn Fn(Arc<Readouts>) -> Setup + Send + Sync>,
     pub class: &'static Class,
     pub manner: Manner,
     pub end: Option<VirtualTime>,
@@ -92,7 +93,7 @@ impl RobotPlan {
         mut mailbox: mpsc::Receiver<Command>,
         launch: Launch,
     ) -> std::io::Result<JoinHandle<()>> {
-        let mut setup = (self.setup)();
+        let mut setup = (self.setup)(launch.readouts);
         setup.trace = launch.trace;
         setup.observer = launch.observer;
         setup.pace = launch.pace;

@@ -15,12 +15,29 @@ mod session;
 
 pub(crate) use options::{Bench, Desk, MapRequest, Options};
 
-use super::{library::LibraryRobot, Class, Processors, Robot, Setup};
+use super::{library::LibraryRobot, Class, Processors, Robot, SessionOption, Setup};
+use crate::{
+    robot::Robot as Description,
+    session::{SlotId, SlotImage},
+};
+use std::collections::BTreeMap;
+
+/// The Linux processor brings its options with it; the MCU alone publishes
+/// samples at an interval a session may choose.
+fn takes(robot: &Description, images: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption] {
+    use SessionOption::*;
+    let [linux, _] = crate::host::board_slots(robot);
+    match images.get(&SlotId(linux)) {
+        None => &[SampleInterval, BoardAccess],
+        Some(SlotImage::RegisterLibrary { .. }) => &[SerialCoupling, BoardAccess],
+        Some(_) => &[SerialCoupling, BoardAccess, Speed, MapSaving, MagneticField, TimedPress],
+    }
+}
 
 /// The robot's buttons and the panel keys they are.
 const BUTTONS: [(&str, char); 3] = [("start", 'A'), ("dock", 'B'), ("spot", 'C')];
 
-pub(crate) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, open };
+pub(crate) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, takes, open };
 
 fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
     Ok(match &setup.processors {

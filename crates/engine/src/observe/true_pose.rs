@@ -3,8 +3,8 @@
 //!
 //! The physics worker (`sweepersim-physics`) integrates the robot in steps of 2.5 ms
 //! of virtual time. At the start of each step it publishes where the robot
-//! is at that instant and where the scanner's turntable points, into one
-//! process-wide slot. Any thread may read the latest snapshot at any time.
+//! is at that instant and where the scanner's turntable points, into the slot
+//! of its session. Any thread may read the latest snapshot at any time.
 //!
 //! The slot is a pure side channel:
 //!
@@ -20,12 +20,15 @@
 //! * a writer that finds the slot busy (only possible while two runs
 //!   overlap) skips that publication instead of waiting.
 //!
-//! The slot belongs to the newest physics worker created in the process:
-//! an older one, still running, stops publishing when a newer one starts.
+//! A slot belongs to the newest physics worker that writes into it: an older
+//! one, still running, stops publishing when a newer one starts.
 //! The coordinates are those of the scene (the same frame as the `POSE`
 //! lines and the ray endpoints), not the physics world's own.
 
-use std::sync::atomic::{fence, AtomicU32, AtomicU64, Ordering};
+use std::sync::{
+    atomic::{fence, AtomicU32, AtomicU64, Ordering},
+    Arc,
+};
 
 /// The snapshot as the C ABI has it (`sweepersim_native_truth_v1`). Plain data:
 /// fixed layout, no pointers, no padding. A reader sets `size` to
@@ -135,22 +138,25 @@ fn unpack(w: &[u64; WORDS]) -> TruthV1 {
 }
 
 /// One writer at a time, any number of readers, no waiting on either side.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Slot {
+    /// The newest run that writes here.
+    owner: AtomicU32,
     seq: AtomicU64,
     words: [AtomicU64; WORDS],
 }
 
 impl Slot {
     pub const fn new() -> Self {
-        Self { seq: AtomicU64::new(0), words: [const { AtomicU64::new(0) }; WORDS] }
+        Self { owner: AtomicU32::new(0), seq: AtomicU64::new(0), words: [const { AtomicU64::new(0) }; WORDS] }
     }
 
     /// Store a snapshot. Returns false, having stored nothing, when another
-    /// writer is inside the slot.
+    /// writer is inside the slot or a newer run has taken it.
     pub fn publish(&self, t: &TruthV1) -> bool {
         let s = self.seq.load(Ordering::Relaxed);
         if s & 1 == 1
+            || self.owner.load(Ordering::Relaxed) > t.run
             || self.seq.compare_exchange(s, s + 1, Ordering::Relaxed, Ordering::Relaxed).is_err()
         {
             return false;
@@ -186,8 +192,8 @@ impl Slot {
     }
 }
 
-static SLOT: Slot = Slot::new();
-static NEWEST: AtomicU32 = AtomicU32::new(0);
+/// Numbers the runs of this process, from 1.
+static RUNS: AtomicU32 = AtomicU32::new(0);
 
 /// What the physics worker holds to publish: its run, its resets and how
 /// many snapshots it has made.
@@ -196,8 +202,7 @@ pub struct Writer {
     run: u32,
     epoch: u32,
     sequence: u64,
-    slot: &'static Slot,
-    newest: &'static AtomicU32,
+    slot: Option<Arc<Slot>>,
 }
 
 /// The state to publish at one instant.
@@ -227,19 +232,15 @@ pub struct Scanner {
 impl Writer {
     /// A writer that publishes nothing (the worker of a test).
     pub const fn idle() -> Self {
-        Self { run: 0, epoch: 0, sequence: 0, slot: &SLOT, newest: &NEWEST }
+        Self { run: 0, epoch: 0, sequence: 0, slot: None }
     }
 
-    /// Become the process slot's owner: a new run. The slot is emptied.
-    pub fn begin() -> Self {
-        Self::begin_in(&SLOT, &NEWEST)
-    }
-
-    pub(crate) fn begin_in(slot: &'static Slot, newest: &'static AtomicU32) -> Self {
-        let run = newest.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1);
-        newest.store(run, Ordering::Relaxed);
+    /// Take `slot` for a new run. The slot is emptied.
+    pub fn begin(slot: Arc<Slot>) -> Self {
+        let run = RUNS.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1);
+        slot.owner.fetch_max(run, Ordering::Relaxed);
         slot.publish(&TruthV1 { run, ..TruthV1::default() });
-        Self { run, epoch: 0, sequence: 0, slot, newest }
+        Self { run, epoch: 0, sequence: 0, slot: Some(slot) }
     }
 
     /// The history uses the same worker and world identifiers as this slot.
@@ -253,10 +254,10 @@ impl Writer {
 
     /// The world was reset: the next snapshot is marked as a new epoch.
     pub fn restarted(&self) -> Self {
-        Self { run: self.run, epoch: self.epoch.wrapping_add(1), sequence: self.sequence, slot: self.slot, newest: self.newest }
+        Self { run: self.run, epoch: self.epoch.wrapping_add(1), sequence: self.sequence, slot: self.slot.clone() }
     }
 
-    /// Return the producer's row even if another run now owns the UI slot.
+    /// Return the producer's row even if a newer run now owns the slot.
     pub fn publish(&mut self, f: &Frame) -> TruthV1 {
         if self.run == 0 { return TruthV1::default(); }
         let valid = f.scanner.is_some();
@@ -282,16 +283,11 @@ impl Writer {
             flags: u32::from(valid) * FLAG_HEAD | u32::from(s.spinning) * FLAG_SPINNING,
             bins: s.bins,
         };
-        if self.newest.load(Ordering::Relaxed) == self.run {
-            self.slot.publish(&row);
+        if let Some(slot) = &self.slot {
+            slot.publish(&row);
         }
         row
     }
-}
-
-/// The latest snapshot of the newest run in this process.
-pub fn latest() -> Option<TruthV1> {
-    SLOT.read()
 }
 
 #[cfg(test)]

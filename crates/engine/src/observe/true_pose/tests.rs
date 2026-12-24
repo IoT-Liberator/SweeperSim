@@ -102,14 +102,13 @@ fn the_writer_skips_a_busy_slot_and_never_waits() {
 #[test]
 fn a_newer_run_takes_the_slot_and_an_older_one_stops_publishing() {
     let frame = |x: f64| Frame { ticks: 1, pose: [x, 0.0, 0.0], z: 0.0, roll: 0.0, pitch: 0.0, floor_z: 0.0, scanner: None };
-    let slot: &'static Slot = Box::leak(Box::new(Slot::new()));
-    let newest: &'static AtomicU32 = Box::leak(Box::new(AtomicU32::new(0)));
+    let slot = Arc::new(Slot::new());
     let latest = || slot.read();
-    let mut a = Writer::begin_in(slot, newest);
+    let mut a = Writer::begin(slot.clone());
     a.publish(&frame(1.0));
     let first = latest().unwrap();
     assert_eq!((first.run, first.sequence, first.pose[0], first.flags), (a.run, 1, 1.0, 0));
-    let mut b = Writer::begin_in(slot, newest);
+    let mut b = Writer::begin(slot.clone());
     assert!(b.run > a.run);
     assert_eq!(latest(), None, "a new run starts with an empty slot");
     a.publish(&frame(2.0));

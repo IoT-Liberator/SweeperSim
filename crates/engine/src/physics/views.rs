@@ -59,7 +59,7 @@ impl Worker {
         // Latest-only surface snapshots at 50 Hz of virtual time.
         if viewer.sequence % 8 == 0 {
             let skins = self.lidar.as_ref().map_or(&[][..], |scan| scan.skins.as_slice());
-            viewer.skins.publish(run, epoch, skins);
+            viewer.readouts.skin.publish(run, epoch, skins);
         }
         viewer.sequence += 1;
         let row = history::PhysicsV1 {
@@ -91,11 +91,11 @@ impl Worker {
                 | u32::from(s.wheels[1].slipping) << 3
                 | u32::from(s.lds_cap.is_some()) << 4
                 | u32::from(roller.is_some()) << 5
-                | u32::from(viewer.inspector.is_none()) * history::BENCH,
+                | u32::from(!viewer.live) * history::BENCH,
             model: self.fit.model,
         };
-        viewer.history.publish(row);
-        if viewer.inspector.is_some() {
+        viewer.readouts.history.publish(row);
+        if viewer.live {
             let live = latest_io::RobotLiveV1 {
                 abi: 1,
                 size: latest_io::SIZE,

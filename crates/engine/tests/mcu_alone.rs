@@ -64,8 +64,11 @@ fn alone(temp: &Scratch, firmware: &[u8]) -> (EngineHost, std::sync::Arc<dyn Ses
         slots: [(SlotId("mcu".into()), SlotImage::Custom { artifacts: ImageArtifacts::Raw(image) })].into(),
         seed: 0,
         pace: Pace::Maximum,
-        coupling: Coupling::Serial,
+        coupling: Coupling::Parallel,
         recording: RecordingConfig { max_trace_bytes: NonZeroU64::new(1 << 24).unwrap(), signal_interval: None },
+        battery_soc: None,
+        board: Default::default(),
+        libraries: Default::default(),
         end: None,
     };
     let host = EngineHost::new(Default::default());

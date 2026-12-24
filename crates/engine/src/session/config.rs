@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::{ChannelDescriptor, Pose, VirtualDuration, VirtualTime};
-use crate::robot::ImageKind;
+use crate::{
+    host::{ApSpeed, LinkConfig, MagneticField},
+    robot::ImageKind,
+};
 use std::{collections::BTreeMap, num::NonZeroU64, path::PathBuf};
 
 /// Stable key in the selected robot model (for example `ap` or `mcu`).
@@ -185,6 +188,56 @@ pub enum StartPose {
     World(Pose),
 }
 
+/// The options of an emulated board: of its Linux processor and of a test
+/// bench. A session without such a board refuses one that is set.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BoardOptions {
+    /// How much guest code a 0.5 ms slice of AP time buys, as a multiple of
+    /// the original model's (see `ApSpeed`; the default is 4).
+    pub ap_speed: ApSpeed,
+    /// The phone app's "Map saving" on the robot's fresh data partition.
+    pub map_saving: bool,
+    /// Overrides the scene's magnetic field, in microtesla.
+    pub magnetic_field_ut: Option<MagneticField>,
+    /// For a test bench: publish the board's sensor view as signals under the
+    /// names of `docs/firmware-names.md`, and allow any virtual time as a
+    /// `run_until` deadline (the board pauses at the first AP slice at or
+    /// after it).
+    pub board_access: bool,
+    /// The one time at which a Start/Clean press may be asked for before the
+    /// start, and at which it then lands exactly. A board that boots Linux
+    /// takes no other timed input but faults.
+    pub start_press_at: Option<VirtualTime>,
+}
+
+/// The options of a session of firmware libraries.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LibraryOptions {
+    /// The processor link of a two-processor robot, instead of same-step
+    /// delivery.
+    pub link: Option<LinkConfig>,
+    /// Record what each library is given and returns.
+    pub record: Option<RecordInputs>,
+    /// The directory where the slots' persistent storage is read from and
+    /// written back to.
+    pub storage: Option<PathBuf>,
+}
+
+/// A recording of what the libraries are given and answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordInputs {
+    pub path: PathBuf,
+    /// First step (1 ms) recorded. A replay starts its libraries fresh, so
+    /// only a recording from 0 reproduces a stateful firmware.
+    pub from_ms: u64,
+    /// First step not recorded.
+    pub to_ms: Option<u64>,
+    /// Recording ends at the first step boundary past this size.
+    pub max_bytes: u64,
+    /// Only the steps of one slot, 0 AP or 1 MCU.
+    pub slot: Option<u8>,
+}
+
 /// Host pacing as a cap. Factor is thousandths of real time (1500 = 1.5×).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Pace {
@@ -217,6 +270,10 @@ pub struct SessionConfig {
     pub pace: Pace,
     pub coupling: Coupling,
     pub recording: RecordingConfig,
+    /// The pack's state of charge at time zero, 0..1; none is the model's.
+    pub battery_soc: Option<f64>,
+    pub board: BoardOptions,
+    pub libraries: LibraryOptions,
     /// End of the timeline. Execution stops there (state Stopped, reason
     /// `End`) and no deadline may lie beyond it. Backends that fix their
     /// horizon when they load need it to land a deadline exactly; `None`

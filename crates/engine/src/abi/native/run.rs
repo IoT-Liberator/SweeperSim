@@ -284,7 +284,8 @@ pub unsafe extern "C" fn sweepersim_native_run_firmware_v1(
             None => library_runner::engine::Graph::resolve(None)?,
         };
         let graph = library_runner::engine::Graph::of(robot, &filled)?;
-        session.record(false, |recorder| library_runner::run_in_process(&graph, &scene, seconds, recorder, out, &mut control))
+        let readouts = crate::observe::readouts::application(false);
+        session.record(false, |recorder| library_runner::run_in_process(&graph, &scene, seconds, recorder, readouts, out, &mut control))
     })
 }
 

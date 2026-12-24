@@ -90,6 +90,7 @@ pub trait Session: Send + Sync {
     ) -> SessionResult<Arc<Observation>>;
     fn metrics(&self, key: SessionKey, query: MetricsQuery) -> SessionResult<MetricsInterval>;
     fn events(&self, key: SessionKey, query: EventQuery) -> SessionResult<EventPage>;
+    fn readouts(&self, key: SessionKey) -> SessionResult<Arc<crate::Readouts>>;
     fn configure_trace(&self, key: SessionKey, config: TraceConfig) -> SessionResult<()>;
 
     fn inject(&self, key: SessionKey, request: Injection) -> SessionResult<InjectionTicket>;

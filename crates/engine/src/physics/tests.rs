@@ -203,12 +203,11 @@ fn soft_world_switches_and_scanner_follow_the_same_body_across_resets() {
 
 #[test]
 fn the_true_state_is_published_at_every_step_and_changes_nothing() {
-    let slot: &'static true_pose::Slot = Box::leak(Box::new(true_pose::Slot::new()));
-    let newest: &'static std::sync::atomic::AtomicU32 = Box::leak(Box::new(Default::default()));
+    let slot = std::sync::Arc::<true_pose::Slot>::default();
     let run = |publish: bool| {
         let mut w = in_room([1.0, 1.0, 0.0]);
         if publish {
-            w.truth = true_pose::Writer::begin_in(slot, newest);
+            w.truth = true_pose::Writer::begin(slot.clone());
         }
         w.handle(Request::SetTable { at: 0, table: lidar::Table { driven: true, rpm: 300.0 } });
         let (mut now, mut seen, mut heads) = (0, Vec::new(), Vec::new());
@@ -246,20 +245,16 @@ fn the_true_state_is_published_at_every_step_and_changes_nothing() {
     }
 }
 
-fn start_viewer(w: &mut Worker, h: &'static history::History, bench: bool) {
-    static SKINS: crate::observe::soft_skin::Slot = crate::observe::soft_skin::Slot::new();
-    let slot = Box::leak(Box::new(true_pose::Slot::new()));
-    let newest = Box::leak(Box::new(Default::default()));
-    w.truth = true_pose::Writer::begin_in(slot, newest);
-    let inspector = (!bench).then(|| &*Box::leak(Box::new(latest_io::Slot::new())));
-    w.viewer = Some(Viewer::new(h, &SKINS, w.truth.identity().0, inspector));
+/// Has `w` publish to `readouts`, as a robot's worker or as an MCU alone's.
+fn start_viewer(w: &mut Worker, readouts: &std::sync::Arc<Readouts>, bench: bool) {
+    w.truth = true_pose::Writer::begin(readouts.truth.clone());
+    w.viewer = Some(Viewer::new(readouts.clone(), w.truth.identity().0, !bench));
 }
 
 #[test]
 fn robot_live_counts_measured_bearings_across_drain_stop_and_restart() {
-    static H: history::History = history::History::new();
     let mut w = in_room([1., 1., 0.]);
-    start_viewer(&mut w, &H, false);
+    start_viewer(&mut w, &Default::default(), false);
     let mut rays = 0;
     for k in 0..=86 {
         let now = k * SPAN;
@@ -286,11 +281,11 @@ fn robot_live_counts_measured_bearings_across_drain_stop_and_restart() {
 
 #[test]
 fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
-    static H: history::History = history::History::new();
     let mut quiet = in_room([1.0, 1.0, 0.3]);
     let mut viewed = in_room([1.0, 1.0, 0.3]);
-    start_viewer(&mut viewed, &H, false);
-    let slot = viewed.viewer.as_ref().unwrap().inspector.unwrap();
+    let readouts = std::sync::Arc::<Readouts>::default();
+    start_viewer(&mut viewed, &readouts, false);
+    let slot = &readouts.live;
     assert_eq!(slot.read(), None);
     let mut sequence = 0;
     // The native controller requests samples every ms, with a separate
@@ -332,8 +327,7 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
     assert_eq!((last.sequence, last.epoch, last.ticks), (sequence + 1, 1, 0));
 
     // An independent desktop bench never supplies an inspector row.
-    static BENCH: history::History = history::History::new();
-    start_viewer(&mut quiet, &BENCH, true);
+    start_viewer(&mut quiet, &Default::default(), true);
     let Reply::Step(step) = quiet.handle(Request::Step {
         supply_v: None,
         now: 21 * SPAN, duty: [0.; 2], illuminated: true,
@@ -344,21 +338,15 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
 
 #[test]
 fn hammering_the_soft_view_leaves_identical_worker_state_bytes() {
-    use crate::observe::soft_skin::{Slot, STRIDE};
-    use std::{io::Write, sync::atomic::AtomicU32};
-    // Private slots keep other simultaneous suite workers from retiring
-    // this writer. Both runs publish, only the second has a reader.
-    static HISTORY: history::History = history::History::new();
-    static TRUTH: true_pose::Slot = true_pose::Slot::new();
-    static NEWEST: AtomicU32 = AtomicU32::new(0);
-    static SKINS: Slot = Slot::new();
+    use crate::observe::soft_skin::STRIDE;
+    use std::io::Write;
+    // Both runs publish, only the second has a reader.
     let trial = |busy: bool| {
         thread::scope(|scope| {
             let mut w = Worker::new();
-            w.truth = true_pose::Writer::begin_in(&TRUTH, &NEWEST);
+            let readouts = std::sync::Arc::<Readouts>::default();
+            start_viewer(&mut w, &readouts, false);
             let (run, epoch) = w.truth.identity();
-            static LIVE: latest_io::Slot = latest_io::Slot::new();
-            w.viewer = Some(Viewer::new(&HISTORY, &SKINS, run, Some(&LIVE)));
             w.handle(Request::LoadLidar(Box::new(room_with_sack())));
             w.handle(Request::SetTable {
                 at: 0,
@@ -371,18 +359,19 @@ fn hammering_the_soft_view_leaves_identical_worker_state_bytes() {
             let (hold, done) = mpsc::channel::<()>();
             let reader = busy.then(|| {
                 let (ready, wait) = mpsc::sync_channel(0);
+                let readouts = readouts.clone();
                 let reader = scope.spawn(move || {
                     let mut out = vec![0.; STRIDE * faces];
-                    assert_eq!(SKINS.read(run, epoch, &mut out), faces as i32);
+                    assert_eq!(readouts.skin.read(run, epoch, &mut out), faces as i32);
                     let initial = out.clone();
                     ready.send(()).unwrap();
                     let mut copies = 0;
                     while let Err(mpsc::TryRecvError::Empty) = done.try_recv() {
-                        if SKINS.read(run, epoch, &mut out) == faces as i32 {
+                        if readouts.skin.read(run, epoch, &mut out) == faces as i32 {
                             copies += 1;
                         }
                     }
-                    assert_eq!(SKINS.read(run, epoch, &mut out), faces as i32);
+                    assert_eq!(readouts.skin.read(run, epoch, &mut out), faces as i32);
                     assert!(out != initial, "the reader never received a changed skin");
                     copies
                 });
@@ -423,16 +412,14 @@ fn hammering_the_soft_view_leaves_identical_worker_state_bytes() {
 
 #[test]
 fn physics_history_follows_the_actual_joints_and_springs_of_each_model() {
-    for (index, id) in robot::builtin_model_ids().iter().enumerate() {
+    for id in robot::builtin_model_ids() {
         let selected = robot::resolve_value(id).unwrap();
         let model = &selected.robot.model;
         let mut w = Worker::with_model(model);
         let code = model.profile;
-        // Separate static storage for each private worker in this test.
-        static RINGS: [history::History; sweepersim_robots::ROBOTS.len()] =
-            [const { history::History::new() }; sweepersim_robots::ROBOTS.len()];
-        let h = &RINGS[index];
-        start_viewer(&mut w, h, true);
+        let readouts = std::sync::Arc::<Readouts>::default();
+        start_viewer(&mut w, &readouts, true);
+        let run = w.truth.identity().0;
         let mut previous = None;
         let mut moved = false;
         for k in 0..80 {
@@ -440,7 +427,7 @@ fn physics_history_follows_the_actual_joints_and_springs_of_each_model() {
             let roller = w.dynamics.roller_angle().unwrap();
             let turn = w.body().rotation();
             w.step(k * SPAN, [0.2, 0.6]);
-            let result = h.read(1, k, 1, |_, t| {
+            let result = readouts.history.read(run, k, 1, |_, t| {
                 // The model code is a stable identity, not a list position.
                 assert_eq!((t.abi, t.size, t.model), (1, 232, code));
                 assert_eq!((t.sequence, t.ticks, t.epoch), (k + 1, k * SPAN, 0));
@@ -480,11 +467,11 @@ fn physics_history_follows_the_actual_joints_and_springs_of_each_model() {
 #[test]
 fn physics_history_hammering_the_reader_changes_no_worker_reply() {
     use std::sync::atomic::{AtomicBool, Ordering};
-    static H: history::History = history::History::new();
+    let readouts = std::sync::Arc::<Readouts>::default();
     let run = |viewed| {
         let mut w = in_room([1.0, 1.0, 0.0]);
         if viewed {
-            start_viewer(&mut w, &H, false);
+            start_viewer(&mut w, &readouts, false);
         }
         w.handle(Request::SetTable { at: 0, table: lidar::Table { driven: true, rpm: 300.0 } });
         let mut replies = Vec::new();
@@ -505,7 +492,7 @@ fn physics_history_hammering_the_reader_changes_no_worker_reply() {
         let reader = scope.spawn(|| {
             let mut count = 0;
             loop {
-                count += H.read(0, u64::MAX, 1, |_, t| {
+                count += readouts.history.read(0, u64::MAX, 1, |_, t| {
                     assert_eq!(t.ticks, (t.sequence - 1) * SPAN);
                 }).0;
                 if done.load(Ordering::Acquire) {
@@ -519,7 +506,7 @@ fn physics_history_hammering_the_reader_changes_no_worker_reply() {
         with
     });
     assert_eq!(with, without);
-    let result = H.read(0, 0, 200, |i, t| {
+    let result = readouts.history.read(0, 0, 200, |i, t| {
         assert_eq!(t.sequence, i as u64 + 1);
         assert_eq!(t.epoch, u32::from(i == 160));
         assert_eq!(t.flags & history::BENCH, 0);

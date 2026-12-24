@@ -36,7 +36,7 @@ impl Worker {
         if let Some(v) = &self.viewer {
             let (run, epoch) = self.truth.identity();
             let skins = self.lidar.as_ref().map_or(&[][..], |scan| scan.skins.as_slice());
-            v.skins.publish(run, epoch, skins);
+            v.readouts.skin.publish(run, epoch, skins);
         }
     }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! An independent read-only history for the analyzer and the mechanics view.
-//! The robot run and the command-driven desktop bench can coexist. Each has
-//! one ring, owned by its newest worker. A reader brings its own cursor.
+//! A read-only history of physics steps for the analyzer and the mechanics
+//! view. A session has one ring, owned by its newest worker. A reader brings
+//! its own cursor.
 //!
 //! The worker publishes once at the start of every 2.5 ms span, on the same
 //! clock as truth and MCU_EVENTS. No reader registration, allocation, wait,
@@ -115,21 +115,24 @@ pub(crate) struct History<const N: usize = CAPACITY> {
     publisher: AtomicU32,
     first: AtomicU64,
     last: AtomicU64,
-    slots: [Slot; N],
+    slots: Box<[Slot]>,
 }
 
-pub(crate) static ROBOT_HISTORY: History = History::new();
-pub(crate) static BENCH_HISTORY: History = History::new();
+impl<const N: usize> Default for History<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl<const N: usize> History<N> {
-    pub(crate) const fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             newest: AtomicU32::new(0),
             generation: AtomicU64::new(0),
             publisher: AtomicU32::new(0),
             first: AtomicU64::new(0),
             last: AtomicU64::new(0),
-            slots: [const { Slot::new() }; N],
+            slots: (0..N).map(|_| Slot::new()).collect(),
         }
     }
 

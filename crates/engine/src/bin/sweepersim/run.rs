@@ -4,7 +4,7 @@
 
 use super::options::{Origin, RunSpec, START_PRESS_AT};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, offered_firmware, read_firmware, robot_facts, robot_model, CreateOptions, EngineHost, HostSettings};
+use sweepersim_engine::host::{json, offered_firmware, read_firmware, robot_facts, request_board_features, robot_model, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
@@ -90,7 +90,9 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
         Some([x, y, yaw]) => StartPose::World(Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] }),
     };
     let trace_bytes = spec.max_trace_bytes.unwrap_or(DEFAULT_TRACE_BYTES);
-    Ok(SessionConfig {
+    let link = spec.link_config().map_err(config_error)?;
+    let record = spec.recording().map_err(config_error)?;
+    let mut config = SessionConfig {
         robot,
         scene: SceneConfig { asset: scene, start },
         slots,
@@ -106,7 +108,17 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
             Some(duration) => Some(VirtualTime(duration.0)),
             None => None,
         },
-    })
+        battery_soc: None,
+        board: BoardOptions {
+            ap_speed: spec.ap_speed,
+            map_saving: spec.map_saving,
+            magnetic_field_ut: spec.magnetic_field_ut,
+            ..Default::default()
+        },
+        libraries: LibraryOptions { link, record, storage: spec.storage.clone() },
+    };
+    request_board_features(&mut config, false, START_PRESS_AT);
+    Ok(config)
 }
 
 fn create_file(path: &PathBuf) -> Result<BufWriter<File>, Exit> {
@@ -230,22 +242,11 @@ fn open_session(
         shim_dir: spec.shim_dir.clone(),
         unicorn_worker: spec.unicorn_worker.clone(),
     });
-    let link = spec.link_config().map_err(config_error)?;
-    let record = spec.recording().map_err(config_error)?;
     if let Some(dir) = &spec.storage {
         std::fs::create_dir_all(dir).map_err(|e| config_error(format!("{}: {e}", dir.display())))?;
     }
     let session: Arc<dyn Session> = host
-        .create_with(SessionRole::Independent, CreateSession::Config(config.clone()), CreateOptions {
-            observer_text: observer, ap_speed: spec.ap_speed, map_saving: spec.map_saving,
-            magnetic_field_ut: spec.magnetic_field_ut,
-            battery_soc: None,
-            board_access: false,
-            start_press_at: Some(START_PRESS_AT),
-            link,
-            record,
-            storage: spec.storage.clone(),
-        })
+        .create_observed(SessionRole::Independent, CreateSession::Config(config.clone()), observer)
         .map_err(|error| with_options(error, spec))?;
     Ok((host, session))
 }
