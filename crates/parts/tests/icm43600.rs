@@ -2,8 +2,7 @@
 //! The ICM-43600 through its registers, in the order InvenSense's Linux driver
 //! for it uses them.
 
-use sweepersim_chip_rockchip_rk3308::{I2cDevice, Signal};
-use sweepersim_hypervisor_worker::parts::icm43600::Icm43600;
+use sweepersim_parts::Icm43600;
 
 const MS: u64 = 1_000_000;
 
@@ -11,7 +10,6 @@ fn write(part: &mut Icm43600, register: u8, value: u8, now: u64) {
     part.start(false);
     assert!(part.write(register, now));
     assert!(part.write(value, now));
-    part.stop();
 }
 
 fn read(part: &mut Icm43600, register: u8, length: usize, now: u64) -> Vec<u8> {
@@ -19,7 +17,6 @@ fn read(part: &mut Icm43600, register: u8, length: usize, now: u64) -> Vec<u8> {
     part.write(register, now);
     part.start(true);
     let bytes = (0..length).map(|_| part.read(now)).collect();
-    part.stop();
     bytes
 }
 
@@ -92,16 +89,16 @@ fn packets_wait_in_the_fifo_until_the_watermark_interrupts() {
     write(&mut part, 0x2b, 0x04, 0);
     assert_eq!(part.due(), Some(10 * MS));
     part.advance(20 * MS);
-    assert_eq!(part.level(), Some(false));
+    assert!(!part.interrupt());
     part.advance(30 * MS);
-    assert_eq!(part.level(), Some(true));
+    assert!(part.interrupt());
     assert_eq!(read(&mut part, 0x3d, 2, 30 * MS), [0, 3]);
     let packet = read(&mut part, 0x3f, 16, 30 * MS);
     assert_eq!(packet[0], 0x68, "accel, gyro and a timestamp");
     assert_eq!(words(&packet[1..13]), [0, 0, 8192, 6550, 0, 0]);
     assert_eq!(read(&mut part, 0x3d, 2, 30 * MS), [0, 2]);
     assert_eq!(read(&mut part, 0x3a, 1, 30 * MS)[0] & 0x04, 0x04);
-    assert_eq!(part.level(), Some(false), "read once");
+    assert!(!part.interrupt(), "read once");
     write(&mut part, 0x02, 0x04, 30 * MS);
     assert_eq!(read(&mut part, 0x3d, 2, 30 * MS), [0, 0]);
 }

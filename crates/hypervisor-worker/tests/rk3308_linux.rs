@@ -17,8 +17,9 @@ use std::time::Instant;
 use sweepersim_chip_rockchip_rk3308::{I2cDevice, Pin, Pwm, SpiDevice};
 use sweepersim_hypervisor_worker::fdt::{Node, Tree};
 use sweepersim_hypervisor_worker::machine::{Machine, Stop};
-use sweepersim_hypervisor_worker::parts::vl6180::Vl6180;
+use sweepersim_hypervisor_worker::wired::Wired;
 use sweepersim_hypervisor_worker::{linux, rk3308, Native};
+use sweepersim_parts::Vl6180;
 
 /// In the order their symbols need.
 const MODULES: [&str; 12] = [
@@ -446,8 +447,8 @@ fn stock_linux_drivers_use_the_chip() {
     {
         let mut chip = chip.lock().unwrap();
         chip.attach_i2c(0, 0x68, Box::new(Sensor::default()));
-        let range = Vl6180::new();
-        range.set_range(Some(57));
+        let range = Wired::new(Vl6180::new());
+        range.part().set_range(Some(57));
         chip.attach_i2c(0, 0x29, Box::new(range));
         chip.attach_spi(0, 0, Box::new(Store::default()));
         chip.set_adc(3, 900);

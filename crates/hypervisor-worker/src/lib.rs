@@ -10,10 +10,10 @@ pub mod hvf;
 pub mod kvm;
 pub mod linux;
 pub mod machine;
-pub mod parts;
 pub mod rk3308;
 pub mod serve;
 pub mod watchdog;
+pub mod wired;
 
 fn watchdog_priority() {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

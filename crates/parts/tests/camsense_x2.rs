@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The scanner's packets, read the way the public Camsense SDK reads them.
 
-use sweepersim_hypervisor_worker::parts::camsense_x2::CamsenseX2;
+use sweepersim_parts::CamsenseX2;
 
 const MS: u64 = 1_000_000;
 

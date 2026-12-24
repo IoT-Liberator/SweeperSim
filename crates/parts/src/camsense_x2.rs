@@ -6,8 +6,7 @@
 //! The module holds its motor at its speed by itself, so powering it is all the
 //! board does; it turns at once.
 //!
-//! Unconfirmed: that the K10+ carries this module (the best candidate), and where
-//! angle zero is and which way the angles run.
+//! Unconfirmed: where angle zero is and which way the angles run.
 
 /// Turns a minute, nominal.
 const RPM: f64 = 312.0;

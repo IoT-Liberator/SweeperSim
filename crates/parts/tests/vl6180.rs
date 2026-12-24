@@ -2,26 +2,23 @@
 //! The VL6180 through its registers, as `drivers/iio/light/vl6180.c` of Linux
 //! uses them: 16 bit addresses, high byte first.
 
-use sweepersim_chip_rockchip_rk3308::I2cDevice;
-use sweepersim_hypervisor_worker::parts::vl6180::Vl6180;
+use sweepersim_parts::Vl6180;
 
 fn write(part: &mut Vl6180, register: u16, value: u8) {
     part.start(false);
     let [high, low] = register.to_be_bytes();
     for byte in [high, low, value] {
-        assert!(part.write(byte, 0));
+        assert!(part.write(byte));
     }
-    part.stop();
 }
 
 fn read(part: &mut Vl6180, register: u16) -> u8 {
     part.start(false);
     for byte in register.to_be_bytes() {
-        part.write(byte, 0);
+        part.write(byte);
     }
     part.start(true);
-    let value = part.read(0);
-    part.stop();
+    let value = part.read();
     value
 }
 

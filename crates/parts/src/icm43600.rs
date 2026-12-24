@@ -8,8 +8,6 @@
 //! packets' timestamps. Axes are the part's own.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
-use sweepersim_chip_rockchip_rk3308::{I2cDevice, Signal};
 
 const SIGNAL_PATH_RESET: u8 = 0x02;
 const INTERRUPT_CONFIG: u8 = 0x06;
@@ -52,7 +50,10 @@ const FIFO_BYTES: usize = 1024;
 const PULSE: u64 = 100_000;
 const GRAVITY: f64 = 9.806_65;
 
-struct State {
+/// One part, as its bus, its interrupt line and the body that moves it see it.
+/// Times are nanoseconds.
+#[derive(Clone, Debug)]
+pub struct Icm43600 {
     registers: [u8; 128],
     banked: BTreeMap<u16, u8>,
     pointer: u8,
@@ -60,7 +61,8 @@ struct State {
     accel: [f64; 3],
     gyro: [f64; 3],
     now: u64,
-    due: Option<u64>,
+    /// When the next sample is taken.
+    next: Option<u64>,
     /// When the interrupt line was last raised.
     raised: Option<u64>,
     status: u8,
@@ -68,8 +70,8 @@ struct State {
     fifo: VecDeque<u8>,
 }
 
-impl State {
-    fn new() -> Self {
+impl Icm43600 {
+    pub fn new() -> Self {
         let mut registers = [0; 128];
         registers[usize::from(WHO_AM_I)] = 0x4e;
         registers[usize::from(FIFO_CONFIG)] = BYPASS;
@@ -81,7 +83,7 @@ impl State {
             accel: [0.0, 0.0, GRAVITY],
             gyro: [0.0; 3],
             now: 0,
-            due: None,
+            next: None,
             raised: None,
             status: 0,
             ready: 0,
@@ -156,9 +158,10 @@ impl State {
         }
     }
 
-    fn advance(&mut self, now: u64) {
+    /// Take the samples due by `now`.
+    pub fn advance(&mut self, now: u64) {
         self.now = self.now.max(now);
-        while let (Some(due), Some(period)) = (self.due, self.period()) {
+        while let (Some(due), Some(period)) = (self.next, self.period()) {
             if due > self.now {
                 break;
             }
@@ -166,7 +169,7 @@ impl State {
             let behind = (self.now - due) / period;
             let due = due + period * behind.saturating_sub((FIFO_BYTES / PACKET) as u64);
             self.take_sample(due);
-            self.due = Some(due + period);
+            self.next = Some(due + period);
         }
     }
 
@@ -194,7 +197,7 @@ impl State {
         }
         self.registers[usize::from(at & 0x7f)] = value;
         if matches!(at, POWER | GYRO_CONFIG | ACCEL_CONFIG) {
-            self.due = self.period().map(|period| self.now + period);
+            self.next = self.period().map(|period| self.now + period);
         }
     }
 
@@ -229,88 +232,60 @@ impl State {
             self.pointer = (self.pointer + 1) & 0x7f;
         }
     }
-}
 
-/// One part. Clones are the same part: one goes on the bus, the board keeps
-/// another to move it, and wires a third to its interrupt pin.
-#[derive(Clone)]
-pub struct Icm43600(Arc<Mutex<State>>);
+    /// Specific force in m/s^2 (+g upward at rest) and angular rate in rad/s,
+    /// from the time of the last [`Icm43600::advance`] on. A real part's
+    /// readings never stand still and firmware may wait until they move: the
+    /// noise is the caller's to give.
+    pub fn set_motion(&mut self, accel: [f64; 3], gyro: [f64; 3]) {
+        self.accel = accel;
+        self.gyro = gyro;
+    }
+
+    /// When the next sample is taken or an interrupt pulse ends.
+    pub fn due(&self) -> Option<u64> {
+        let end = self
+            .raised
+            .map(|at| at + PULSE)
+            .filter(|&end| end > self.now);
+        self.next.into_iter().chain(end).min()
+    }
+
+    /// The INT1 pin: a pulse for each interrupting sample.
+    pub fn interrupt(&self) -> bool {
+        let raised = self.raised.is_some_and(|at| self.now < at + PULSE);
+        let high = self.register(INTERRUPT_CONFIG) & ACTIVE_HIGH != 0;
+        raised == high
+    }
+
+    pub fn start(&mut self, read: bool) {
+        self.addressing = !read;
+    }
+
+    /// `true`: acknowledged.
+    pub fn write(&mut self, byte: u8, now: u64) -> bool {
+        self.advance(now);
+        if std::mem::take(&mut self.addressing) {
+            self.pointer = byte & 0x7f;
+        } else {
+            let at = self.pointer;
+            self.write_register(at, byte);
+            self.step();
+        }
+        true
+    }
+
+    pub fn read(&mut self, now: u64) -> u8 {
+        self.advance(now);
+        let at = self.pointer;
+        let byte = self.read_register(at);
+        self.step();
+        byte
+    }
+}
 
 impl Default for Icm43600 {
     fn default() -> Self {
         Self::new()
     }
-}
-
-impl Icm43600 {
-    pub fn new() -> Self {
-        Self(Arc::new(Mutex::new(State::new())))
-    }
-
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Specific force in m/s^2 (+g upward at rest) and angular rate in rad/s,
-    /// from the time of the last [`Signal::advance`] on. A real part's
-    /// readings never stand still and firmware may wait until they move: the
-    /// noise is the caller's to give.
-    pub fn set_motion(&self, accel: [f64; 3], gyro: [f64; 3]) {
-        let mut state = self.state();
-        state.accel = accel;
-        state.gyro = gyro;
-    }
-}
-
-/// The INT1 pin: a pulse for each interrupting sample.
-impl Signal for Icm43600 {
-    fn advance(&mut self, now: u64) {
-        self.state().advance(now);
-    }
-
-    fn due(&self) -> Option<u64> {
-        let state = self.state();
-        let end = state
-            .raised
-            .map(|at| at + PULSE)
-            .filter(|&end| end > state.now);
-        state.due.into_iter().chain(end).min()
-    }
-
-    fn level(&self) -> Option<bool> {
-        let state = self.state();
-        let raised = state.raised.is_some_and(|at| state.now < at + PULSE);
-        let high = state.register(INTERRUPT_CONFIG) & ACTIVE_HIGH != 0;
-        Some(raised == high)
-    }
-}
-
-impl I2cDevice for Icm43600 {
-    fn start(&mut self, read: bool) {
-        self.state().addressing = !read;
-    }
-
-    fn write(&mut self, byte: u8, now: u64) -> bool {
-        let mut state = self.state();
-        state.advance(now);
-        if std::mem::take(&mut state.addressing) {
-            state.pointer = byte & 0x7f;
-        } else {
-            let at = state.pointer;
-            state.write_register(at, byte);
-            state.step();
-        }
-        true
-    }
-
-    fn read(&mut self, now: u64) -> u8 {
-        let mut state = self.state();
-        state.advance(now);
-        let at = state.pointer;
-        let byte = state.read_register(at);
-        state.step();
-        byte
-    }
-
-    fn stop(&mut self) {}
 }

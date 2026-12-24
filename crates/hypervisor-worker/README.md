@@ -123,15 +123,11 @@ no ECC bytes and reports no errors. The file is not what a chip reader gives,
 which has the ECC and system bytes between the data, so a dump taken from a
 real chip does not fit: make the file from a logical image with `nand-image`.
 
-## Parts
-
-`sweepersim_hypervisor_worker::parts` holds models of what boards wire to such a chip: the
-ICM-43600 IMU, the VL6180 range sensor, the SGM48752 analog switch, an infrared
-reflection sensor, the packets of a Camsense X2 scanner and a pulse train for
-tachometers and encoders. An I2C part goes on a bus with `attach_i2c`. What a part drives by itself is wired with
-`Rk3308::connect` (a pad, such as an interrupt line) or `connect_analog` (a
-converter input that follows pads), so that the chip sees it at once and a
-sleeping guest wakes when the part next changes a pad.
+The caller wires the models of `sweepersim-parts` to the chip with the adapters
+of `wired`: a part on an I2C bus (`attach_i2c`), one that drives a pad by itself
+(`Rk3308::connect`: an interrupt line, a pulse train) or one that a converter
+input reads (`connect_analog`). So the chip sees it at once, and a sleeping guest
+wakes when the part next changes a pad.
 
 `linux::load_with_tree` loads an arm64 `Image`, the caller's device tree and an
 optional initramfs; it rewrites only the command line, the initramfs addresses

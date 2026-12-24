@@ -3,9 +3,6 @@
 //! datasheet and `drivers/iio/light/vl6180.c` of Linux use it for single shot
 //! measurements. A measurement is ready at once, and the light level is zero.
 
-use std::sync::{Arc, Mutex, MutexGuard};
-use sweepersim_chip_rockchip_rk3308::I2cDevice;
-
 const MODEL_ID: u16 = 0x000;
 const INTERRUPT_CLEAR: u16 = 0x015;
 const OUT_OF_RESET: u16 = 0x016;
@@ -21,7 +18,9 @@ const NO_TARGET: u8 = 11 << 4;
 const DEVICE_READY: u8 = 0x01;
 const REGISTERS: usize = 0x200;
 
-struct State {
+/// One sensor, as a bus sees it: `start`, bytes written or read, `stop`.
+#[derive(Clone, Debug)]
+pub struct Vl6180 {
     registers: [u8; REGISTERS],
     pointer: u16,
     /// Address bytes still to come.
@@ -30,7 +29,7 @@ struct State {
     range: Option<u8>,
 }
 
-impl State {
+impl Vl6180 {
     fn write_register(&mut self, at: u16, value: u8) {
         match at {
             MODEL_ID | RANGE_STATUS | INTERRUPT_STATUS => {}
@@ -55,66 +54,51 @@ impl State {
             }
         }
     }
-}
 
-/// One sensor. Clones are the same part.
-#[derive(Clone)]
-pub struct Vl6180(Arc<Mutex<State>>);
-
-impl Default for Vl6180 {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Vl6180 {
     pub fn new() -> Self {
         let mut registers = [0; REGISTERS];
         registers[usize::from(MODEL_ID)] = 0xb4;
         registers[usize::from(OUT_OF_RESET)] = 1;
         registers[usize::from(RANGE_STATUS)] = DEVICE_READY;
-        Self(Arc::new(Mutex::new(State {
+        Self {
             registers,
             pointer: 0,
             addressing: 0,
             range: None,
-        })))
-    }
-
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        }
     }
 
     /// What the next measurements see.
-    pub fn set_range(&self, millimetres: Option<u8>) {
-        self.state().range = millimetres;
-    }
-}
-
-impl I2cDevice for Vl6180 {
-    fn start(&mut self, read: bool) {
-        self.state().addressing = if read { 0 } else { 2 };
+    pub fn set_range(&mut self, millimetres: Option<u8>) {
+        self.range = millimetres;
     }
 
-    fn write(&mut self, byte: u8, _now: u64) -> bool {
-        let mut state = self.state();
-        if state.addressing > 0 {
-            state.pointer = state.pointer << 8 | u16::from(byte);
-            state.addressing -= 1;
+    pub fn start(&mut self, read: bool) {
+        self.addressing = if read { 0 } else { 2 };
+    }
+
+    /// `true`: acknowledged.
+    pub fn write(&mut self, byte: u8) -> bool {
+        if self.addressing > 0 {
+            self.pointer = self.pointer << 8 | u16::from(byte);
+            self.addressing -= 1;
         } else {
-            let at = state.pointer;
-            state.write_register(at, byte);
-            state.pointer = at.wrapping_add(1);
+            let at = self.pointer;
+            self.write_register(at, byte);
+            self.pointer = at.wrapping_add(1);
         }
         true
     }
 
-    fn read(&mut self, _now: u64) -> u8 {
-        let mut state = self.state();
-        let at = state.pointer;
-        state.pointer = at.wrapping_add(1);
-        state.registers.get(usize::from(at)).copied().unwrap_or(0)
+    pub fn read(&mut self) -> u8 {
+        let at = self.pointer;
+        self.pointer = at.wrapping_add(1);
+        self.registers.get(usize::from(at)).copied().unwrap_or(0)
     }
+}
 
-    fn stop(&mut self) {}
+impl Default for Vl6180 {
+    fn default() -> Self {
+        Self::new()
+    }
 }
