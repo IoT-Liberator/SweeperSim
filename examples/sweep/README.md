@@ -94,6 +94,7 @@ and none is a measurement of a robot.
 | Commands stop for 100 ms | MCU | motors, brushes and fan off | commands return |
 | Status or acknowledgements stop for 200-300 ms | AP | commands "stand still" | the link returns |
 | Cliff or bumper | MCU | no forward motion | it clears |
+| Every way from where it stands is refused | AP | says `stuck` and the floor left (m²), never "done", and heads home | Start |
 
 It goes home when nothing is left to clean, on the Dock key, or when the
 battery is low (below 13.5 V on the S50). After a low-battery return it charges and resumes
@@ -110,8 +111,9 @@ target/release/sweep-client run --scene room --for 60
 ```
 
 The unit tests run both halves on the desk, without the simulator
-(`core/src/nav/tests.rs`). With the server built, this also runs the two
-end-to-end tests (`client/tests/demo.rs`), as CI does:
+(`core/src/nav/tests.rs`). With the server built, this also runs the
+end-to-end tests in `client/tests`, as CI does: the demo on the S50, and the
+whole-robot library of `targets/k10-plus` on a synthetic one-processor robot:
 
 ```sh
 cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
