@@ -96,6 +96,7 @@ impl RobotPlan {
         let mut setup = (self.setup)(launch.readouts);
         setup.trace = launch.trace;
         setup.observer = launch.observer;
+        setup.telemetry = launch.telemetry;
         setup.pace = launch.pace;
         setup.end = self.end.map(|end| tick::from_ns(end.0));
         let mut injections = Vec::new();

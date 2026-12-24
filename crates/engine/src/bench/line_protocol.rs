@@ -405,6 +405,7 @@ pub(crate) fn run(
         battery_soc: None,
         trace: false,
         observer: Some(Box::new(out)),
+        telemetry: None,
         pace: Pace::Maximum,
         scheduled: Vec::new(),
         options: ClassOptions::RoborockS50(Options { bench: Some(bench), ..Default::default() }),

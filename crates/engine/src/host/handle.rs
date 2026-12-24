@@ -9,7 +9,7 @@
 //! `Shared::status`, then `Shared::store`. The owner never takes `control`.
 
 use super::{session_loop::RobotPlan, store::EventStore};
-use crate::observe::readouts::Readouts;
+use crate::observe::{readouts::Readouts, telemetry::Recorder};
 use crate::processor::{Inspect, Inspected};
 use crate::session::*;
 use std::{
@@ -42,6 +42,7 @@ pub(crate) struct Launch {
     /// Inputs admitted before `start`, in admission order.
     pub injections: Vec<(u64, Injection)>,
     pub observer: Option<Box<dyn Write + Send>>,
+    pub telemetry: Option<Recorder>,
     pub readouts: Arc<Readouts>,
 }
 
@@ -294,6 +295,7 @@ struct Control {
     /// Inputs admitted before `start`.
     early: Vec<(u64, Injection)>,
     observer: Option<Box<dyn Write + Send>>,
+    telemetry: Option<Recorder>,
 }
 
 pub(crate) struct Handle {
@@ -355,6 +357,7 @@ pub(crate) struct HandleParts {
     pub initial: Clock,
     pub start: Pose,
     pub observer: Option<Box<dyn Write + Send>>,
+    pub telemetry: Option<Recorder>,
     pub readouts: Arc<Readouts>,
     pub processors: Vec<crate::robot::ProcessorSpec>,
     pub floors: Vec<String>,
@@ -382,7 +385,13 @@ impl Handle {
             config: Arc::new(parts.config),
             plan: parts.plan,
             shared,
-            control: Mutex::new(Control { mailbox: None, owner: None, early: Vec::new(), observer: parts.observer }),
+            control: Mutex::new(Control {
+                mailbox: None,
+                owner: None,
+                early: Vec::new(),
+                observer: parts.observer,
+                telemetry: parts.telemetry,
+            }),
             initial: parts.initial,
             start: parts.start,
             scene,
@@ -548,6 +557,8 @@ impl Handle {
     pub(crate) fn destroy(&self) {
         let mut control = lock(&self.control);
         self.shut_down(&mut control);
+        // A run that never began holds these still: its text and its recording end here.
+        (control.observer, control.telemetry) = (None, None);
         let mut status = self.shared.status();
         if !matches!(status.state, SessionState::Stopped | SessionState::Failed) {
             status.state = SessionState::Stopped;
@@ -582,6 +593,7 @@ impl Session for Handle {
             trace: status.trace,
             injections: std::mem::take(&mut control.early),
             observer: control.observer.take(),
+            telemetry: control.telemetry.take(),
             readouts: self.readouts.clone(),
         };
         drop(status);

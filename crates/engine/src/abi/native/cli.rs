@@ -154,6 +154,7 @@ pub(super) fn run_from(
         unattended: auto_clean,
         realtime,
         trace,
+        telemetry: None,
     })
 }
 

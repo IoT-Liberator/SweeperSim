@@ -31,6 +31,7 @@ pub(super) struct BoardRun {
     /// Never let committed time run ahead of the wall clock.
     pub realtime: bool,
     pub trace: bool,
+    pub telemetry: Option<crate::observe::telemetry::Recorder>,
 }
 
 impl BoardRun {
@@ -64,6 +65,7 @@ impl BoardRun {
             battery_soc: None,
             trace: self.trace,
             observer: Some(Box::new(out)),
+            telemetry: self.telemetry,
             pace,
             scheduled: scheduled.into_iter().collect(),
             options: ClassOptions::RoborockS50(self.options),

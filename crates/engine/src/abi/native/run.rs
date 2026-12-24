@@ -128,11 +128,12 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
             realtime: true,
             // The app asks with the `trace on` command when it wants the events.
             trace: false,
+            telemetry: None,
         };
         let out = *out;
         session.record(power, |recorder| {
             let mut run = run;
-            run.options.telemetry = recorder;
+            run.telemetry = recorder;
             run.run(|| session.next(), out)
         })
     })

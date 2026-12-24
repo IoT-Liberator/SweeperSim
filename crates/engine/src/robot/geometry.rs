@@ -92,7 +92,9 @@ impl Robot {
             }),
             imu: sensor("imu").map(placed),
             dock_receivers: model.dock_receivers.clone(),
-            side_brushes: model.side_brushes,
+            main_brush: model.main_brush,
+            side_brushes: model.side_brushes.clone(),
+            drive_limits: self.drive_limits,
         }
     }
 }

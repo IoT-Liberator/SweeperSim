@@ -39,23 +39,6 @@ int32_t sweepersim_native_processor_v1(void *ctx,uint32_t role,uint32_t kind,con
    its own parameters.
    Selection does not mutate other sessions or firmware sessions. */
 int32_t sweepersim_native_board_robot_v1(void *ctx,const char *model_utf8);
-/* The robots: every built-in one, then those of extra_json (a JSON array of
-   description paths, or NULL). examples_json is a JSON array of the firmware
-   libraries the caller brings, or NULL. out receives
-   {"version":1,"robots":[...]} once.
-   A robot: name, sdf, geometry, profile, libraries_only (why it takes no
-   emulated processor, or null), processors, choices and offered:
-   an object from slot to the library of examples_json that the robot is
-   offered first, each library saying itself what it is for.
-   A processor slot: slot, role (navigation, motion or both), chip, core and
-   linux (each null where unknown), and images: the forms its image comes in,
-   each with files (flash, boot_directory, kernel, flash_image; the first is
-   needed), warning (or null) and map_saving. A choice is one permitted set:
-   an object from slot to image, register_library or firmware_library. A set
-   that leaves the navigation slot out runs the MCU alone, on the bench.
-   Returns 0, or 1 with the reason passed to out. */
-int32_t sweepersim_catalog_v1(const char *extra_json, const char *examples_json,
-    void (*out)(void *user, const uint8_t *bytes, size_t len), void *user);
 /* A flash image that the emulated Linux boots in place of its boot directory,
    opened read-write as it is. NULL restores the directory. */
 int32_t sweepersim_native_board_flash_v1(void *ctx,const char *image_utf8);
