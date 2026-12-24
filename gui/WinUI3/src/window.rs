@@ -149,6 +149,11 @@ fn start() -> Result<()> {
 
 fn report(why: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    eprintln!("{why}");
+    // A test has nobody to close a message.
+    if std::env::args().any(|a| a.ends_with("-test")) {
+        return;
+    }
     let (why, title) = (HSTRING::from(why), HSTRING::from("SweeperSim"));
     unsafe {
         MessageBoxW(
