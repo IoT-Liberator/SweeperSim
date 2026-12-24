@@ -2,91 +2,90 @@
 //! State machine, admission and configuration checks against a fake backend
 //! owner that advances virtual time in 1 ms ticks.
 
-use super::handle::{stop_report, Command, Handle, HandleParts, Launch, OwnerExit, Plan, Shared};
+use super::handle::{stop_report, Handle, HandleParts};
+use super::session_loop::RobotPlan;
 use super::*;
+use crate::{
+    processor::{Inspect, Inspected},
+    robot_classes::{Advanced, Class, Happening, Observed, Processors, Robot, Setup},
+};
 use std::{
     num::{NonZeroU32, NonZeroU64},
-    sync::mpsc,
-    thread::JoinHandle,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
-struct Fake {
-    fail: bool,
-    panic: bool,
+/// A robot that only passes time, 1 ms at each step.
+struct FakeRobot {
+    ms: u64,
+    panics: bool,
+    scene: Arc<SceneState>,
 }
 
-fn fake_owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, launch: Launch, fail: bool, panic: bool) {
-    if fail {
-        return shared.fail("fake", "cannot load".into(), clock(0));
+impl Robot for FakeRobot {
+    fn step(&self) -> u64 {
+        crate::tick::PER_MS
     }
-    // Inputs admitted before start land at time zero.
-    for (id, _) in launch.injections {
-        let at = Stamp { time: VirtualTime(0), order: 0 };
-        shared.injection(id, InjectionStatus::Applied { at, effects: Vec::new() });
-    }
-    shared.loaded(clock(0));
-    let (mut ms, mut target, mut running) = (0u64, None, false);
-    loop {
-        let command = if running {
-            match mailbox.try_recv() {
-                Ok(command) => Some(command),
-                Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => return,
-            }
-        } else {
-            match mailbox.recv() {
-                Ok(command) => Some(command),
-                Err(_) => return,
-            }
-        };
-        if let Some(command) = command {
-            match command {
-                Command::Run { .. } if panic => panic!("backend bug"),
-                Command::Run { deadline } => {
-                    target = deadline.map(|d| d.0.div_ceil(MS));
-                    running = true;
-                }
-                Command::Pause(cause) => {
-                    running = false;
-                    shared.land(SessionState::Paused, stop_report(StopReason::Paused(cause), clock(ms)), StampTiming::Exact);
-                }
-                Command::Stop => {
-                    shared.land(SessionState::Stopped, stop_report(StopReason::Stopped, clock(ms)), StampTiming::Exact);
-                    return;
-                }
-                Command::Step { count } => {
-                    ms += u64::from(count.get());
-                    let mut report = stop_report(StopReason::StepCompleted, clock(ms));
-                    report.completed_steps = count.get();
-                    shared.land(SessionState::Paused, report, StampTiming::Exact);
-                }
-                Command::Inject { id, .. } => {
-                    let at = Stamp { time: VirtualTime(ms * MS), order: 0 };
-                    shared.injection(id, InjectionStatus::Applied { at, effects: Vec::new() });
-                }
-                Command::SetPace(_) | Command::Trace(_) | Command::Inspect { .. } => {}
-            }
-            continue;
-        }
-        if target == Some(ms) {
-            running = false;
-            shared.land(SessionState::Paused, stop_report(StopReason::Deadline, clock(ms)), StampTiming::Exact);
-            continue;
-        }
-        ms += 1;
-        shared.set_clock(clock(ms));
+
+    fn advance(&mut self, _until: u64, _out: &mut Vec<Happening>) -> Result<Advanced, String> {
+        assert!(!self.panics, "backend bug");
+        self.ms += 1;
         std::thread::sleep(Duration::from_micros(200));
+        Ok(Advanced { now: self.ms * crate::tick::PER_MS, show: false })
     }
+
+    fn input(&mut self, _input: &Input, _ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, String> {
+        Ok(None)
+    }
+
+    fn trace(&mut self, _on: bool) {}
+
+    fn observe(&self) -> Observed {
+        let start = Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] };
+        let observation = super::handle::initial_observation(clock(self.ms), self.scene.clone(), start);
+        Observed { observation, signals: Vec::new(), counters: Vec::new() }
+    }
+
+    fn inspect(&mut self, _slot: &SlotId, _what: Inspect) -> Result<Inspected, String> {
+        Err("nothing to read".into())
+    }
+
+    fn finish(&mut self, _out: &mut Vec<Happening>) {}
 }
 
-impl Plan for Fake {
-    fn launch(&self, shared: Arc<Shared>, mailbox: mpsc::Receiver<Command>, launch: Launch) -> std::io::Result<JoinHandle<()>> {
-        let (fail, panic) = (self.fail, self.panic);
-        std::thread::Builder::new().spawn(move || {
-            let _exit = OwnerExit { shared: &shared, backend: "fake" };
-            fake_owner(&shared, mailbox, launch, fail, panic);
-        })
+fn fake(setup: Setup, panics: bool) -> Result<Box<dyn Robot>, String> {
+    Ok(Box::new(FakeRobot { ms: 0, panics, scene: setup.scene_state }))
+}
+
+const RUNS: Class = Class { board: "", emulated: false, register_libraries: false, open: |setup| fake(setup, false) };
+const FAILS_TO_LOAD: Class = Class { board: "", emulated: false, register_libraries: false, open: |_| Err("cannot load".into()) };
+const PANICS: Class = Class { board: "", emulated: false, register_libraries: false, open: |setup| fake(setup, true) };
+
+fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
+    let setup = || {
+        let robot = Arc::new(crate::robot::s50().clone().as_ref().clone());
+        let config = SceneConfig { asset: "unused".into(), start: StartPose::Dock };
+        Setup {
+            processors: Processors::Images { robot, images: BTreeMap::new(), seed: 0 },
+            scene: crate::library_runner::engine::SceneSpec::parse("lidar 1 1 1 0 0 0 .").unwrap(),
+            end: None,
+            sample_ms: 1,
+            scene_state: Arc::new(SceneState { revision: 0, config, objects: Vec::new() }),
+            battery_soc: None,
+            trace: false,
+            observer: None,
+            pace: Pace::Maximum,
+            scheduled: Vec::new(),
+            emulation: Default::default(),
+        }
+    };
+    RobotPlan {
+        setup: Box::new(setup),
+        class,
+        manner: Manner { backend: "fake", self_paced: false, live_inputs: true },
+        end: end.map(|ms| VirtualTime(ms * MS)),
+        initial: clock(0),
+        preloaded: Vec::new(),
     }
 }
 
@@ -104,17 +103,17 @@ fn config(end: Option<u64>) -> SessionConfig {
 }
 
 fn handle(capabilities: Capabilities, end: Option<u64>, fail: bool) -> Handle {
-    handle_with(capabilities, end, Fake { fail, panic: false })
+    handle_with(capabilities, end, if fail { &FAILS_TO_LOAD } else { &RUNS })
 }
 
-fn handle_with(capabilities: Capabilities, end: Option<u64>, fake: Fake) -> Handle {
+fn handle_with(capabilities: Capabilities, end: Option<u64>, class: &'static Class) -> Handle {
     Handle::new(HandleParts {
         id: SessionId::from_serial(7).unwrap(),
         role: SessionRole::Independent,
         mode: RunMode::Native,
         config: config(end),
         capabilities,
-        plan: Box::new(fake),
+        plan: plan(class, end),
         initial: clock(0),
         start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
         observer: None,
@@ -246,7 +245,7 @@ fn a_backend_that_cannot_load_fails_the_start() {
 
 #[test]
 fn a_panicking_backend_fails_the_session_instead_of_hanging_it() {
-    let session = handle_with(native_capabilities(None).unwrap(), None, Fake { fail: false, panic: true });
+    let session = handle_with(native_capabilities(None).unwrap(), None, &PANICS);
     session.start(key(0)).unwrap();
     let ticket = session.run_until(key(0), until(5)).unwrap();
     let report = finish(&session, ticket);
@@ -537,34 +536,6 @@ fn a_registered_scene_is_checked_for_geometry_only() {
     assert_eq!(check("0 0 1 0 1 1 0 1"), Ok(()));
     let refused = check("0 0 0.2 0 0.2 0.2 0 0.2").unwrap_err();
     assert!(refused.contains("holds no floor triangle"), "{refused}");
-}
-
-/// A refusal of another command leaves a waiting serial input waiting.
-#[test]
-fn an_error_answers_its_own_command() {
-    use super::emulated::{Adapter, Planned};
-    use crate::s50_board::Report;
-    let session = handle(native_capabilities(None).unwrap(), None, false);
-    let (_commands, mailbox) = std::sync::mpsc::channel();
-    let planned = Planned {
-        slots: ["ap".into(), "mcu".into()],
-        map_dir: None,
-        observer: None,
-        faults: Vec::new(),
-        scheduled: None,
-        end: None,
-        scene: std::sync::Arc::new(SceneState {
-            revision: 0,
-            config: SceneConfig { asset: "unused".into(), start: StartPose::Dock },
-            objects: Vec::new(),
-        }),
-        start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
-    };
-    let mut adapter = Adapter::new(session.shared(), mailbox, planned);
-    let input = Input::Bus { channel: ChannelId("ap.uart0.rx".into()), bytes: vec![b'x'], spacing: None };
-    adapter.command(super::handle::Command::Inject { id: 5, injection: Injection { when: Landing::NextBoundary, input } });
-    adapter.report(0, &Report::Refused { ticket: None, why: "expected pause-at NS".into() }).unwrap();
-    assert!(session.shared().status().injections.get(&5).is_none());
 }
 
 /// What a session says of its stamps is what its events do.

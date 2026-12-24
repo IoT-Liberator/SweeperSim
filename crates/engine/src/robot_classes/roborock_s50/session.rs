@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The S50 as a session drives it, with its two chips emulated or register
+//! libraries in their places: the board is turned one slice of the Linux
+//! processor at a time and what it reports is told as events and, for the apps,
+//! as lines of text.
+
+use super::events::Reader;
+use crate::{
+    processor::{Inspect, Inspected},
+    robot_classes::{Advanced, Happening, MapRequest, Observed, Processors, Robot, Setup},
+    s50_board::{self, Board, BootSource, Config, Listener, Publish, Report, Turns, AP_CLOCK},
+    session::*,
+    slam::AP_HZ,
+    tick,
+};
+use std::{io::Write, num::NonZeroU64, sync::Arc};
+
+/// The robot's buttons and the panel keys they are.
+const BUTTONS: [(&str, char); 3] = [("start", 'A'), ("dock", 'B'), ("spot", 'C')];
+
+/// What the reports of the board add up to.
+struct Told {
+    reader: Reader,
+    /// The apps' text goes here.
+    observer: Option<Box<dyn Write + Send>>,
+    scene: Arc<SceneState>,
+    /// The processor slots: the Linux one, then the motion one.
+    slots: [String; 2],
+    truth: GroundTruth,
+    led: Option<f64>,
+    estimate: Option<FirmwareEstimate>,
+    totals: Vec<(String, u64)>,
+    progress: Vec<(String, u64)>,
+    /// A new truth or estimate waits to be looked at.
+    show: bool,
+}
+
+impl Told {
+    fn report(&mut self, ap_ticks: u64, report: &Report, out: &mut Vec<Happening>) -> Result<(), String> {
+        let outcome = self.reader.read(ap_ticks, report);
+        // The board view is published as signals only.
+        if let (Some(observer), false) = (&mut self.observer, matches!(report, Report::Sense { .. })) {
+            s50_board::apps_write(observer, report)?;
+        }
+        for happening in &outcome.events {
+            match &happening.event {
+                Event::Truth(truth) => (self.truth, self.show) = (truth.clone(), true),
+                Event::Estimate(estimate) => (self.estimate, self.show) = (Some(estimate.clone()), true),
+                Event::Signal { id, value } if id.0.ends_with(".led.pwm_pct") => self.led = Some(*value),
+                _ => {}
+            }
+        }
+        out.extend(outcome.events);
+        if let Some(progress) = outcome.progress {
+            self.progress = progress;
+        }
+        for (name, value) in outcome.totals {
+            match self.totals.iter_mut().find(|(n, _)| *n == name) {
+                Some(entry) => entry.1 = value,
+                None => self.totals.push((name, value)),
+            }
+        }
+        Ok(())
+    }
+
+    fn counters(&self) -> Vec<(String, u64)> {
+        let mut all = self.progress.clone();
+        for (name, value) in &self.totals {
+            match all.iter_mut().find(|(n, _)| n == name) {
+                Some(entry) => entry.1 = *value,
+                None => all.push((name.clone(), *value)),
+            }
+        }
+        all
+    }
+}
+
+pub(super) struct Running {
+    board: Board,
+    turns: Turns,
+    told: Told,
+    /// What happened while the board was opened.
+    opening: Vec<Happening>,
+    /// The tick at which the run ends, if it does.
+    end: Option<u64>,
+    map_request: MapRequest,
+    /// The board has given its totals: the run is over.
+    closed: bool,
+    failed: bool,
+}
+
+/// The board as `setup`'s processors and options describe it.
+fn config(setup: &Setup) -> Result<Config, String> {
+    let Processors::Images { robot, images, .. } = &setup.processors else {
+        return Err("this class runs its processors' images".into());
+    };
+    let [ap, mcu] = crate::host::board_slots(robot);
+    let filled = |slot: &str| images.get(slot).ok_or_else(|| format!("slot {slot} has no image"));
+    let library = |slot: &str| match filled(slot) {
+        Ok(SlotImage::RegisterLibrary { path }) => Some(path.clone()),
+        _ => None,
+    };
+    let (ap_library, mcu_library) = (library(&ap), library(&mcu));
+    let custom_serial = ap_library.is_some() && matches!(filled(&mcu)?, SlotImage::Custom { .. });
+    let (boot, kernel) = if ap_library.is_some() {
+        // Never read: a library boots nothing.
+        (BootSource::Directory(Default::default()), None)
+    } else {
+        match filled(&ap)?.artifacts() {
+            Some(ImageArtifacts::BootDirectory { root, kernel }) => (BootSource::Directory(root.clone()), kernel.clone()),
+            Some(ImageArtifacts::FlashImage(image)) => (BootSource::Flash(image.clone()), None),
+            _ => return Err("the emulated AP boots from a boot directory or a flash image".into()),
+        }
+    };
+    let firmware = if mcu_library.is_some() {
+        Default::default()
+    } else {
+        match filled(&mcu)?.artifacts() {
+            Some(ImageArtifacts::Raw(firmware)) => firmware.clone(),
+            _ => return Err("the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet".into()),
+        }
+    };
+    let emulation = &setup.emulation;
+    Ok(Config {
+        robot: robot.clone(),
+        registers: crate::library_runner::register_library::Selection { ap: ap_library, mcu: mcu_library, custom_serial },
+        boot,
+        kernel,
+        firmware,
+        scene: emulation.scene.clone(),
+        unicorn_lib: emulation.unicorn.clone(),
+        shim_dir: emulation.shim.clone(),
+        worker: emulation.worker.clone(),
+        // The first AP tick at or after it.
+        end: setup.end.map(|end| AP_CLOCK.cycles(end + AP_CLOCK.tick(1) - 1)),
+        auto_clean: !setup.scheduled.is_empty(),
+        realtime: setup.pace == Pace::RealTime,
+        parallel: emulation.parallel,
+        trace: setup.trace,
+        trace_duty: emulation.trace_duty,
+        ap_speed: emulation.speed,
+        map_saving: emulation.map_saving,
+        magnetic_field_ut: emulation.magnetic_field_ut,
+    })
+}
+
+impl Running {
+    pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
+        let config = config(&setup)?;
+        let slots = crate::host::board_slots(&config.robot);
+        let publish = Publish {
+            robot_map: setup.emulation.robot_map.take().flatten(),
+            record_slam: setup.emulation.record_slam.take(),
+            board_view: setup.emulation.board_view,
+            battery_soc: setup.battery_soc,
+        };
+        let board = Board::open(&config, publish, setup.emulation.telemetry.take())?;
+        let turns = Turns::new(&board);
+        let map_dir = std::env::var_os("SWEEPERSIM_MAP_DUMP").map(Into::into);
+        let ticket = setup.scheduled.first().map(|(ticket, _)| *ticket);
+        let [x, y, yaw] = setup.scene.start;
+        let start = GroundTruth {
+            at: VirtualTime(0),
+            pose: Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] },
+            linear_velocity_m_s: None,
+            angular_velocity_rad_s: None,
+            wheels: Vec::new(),
+            contacts: Vec::new(),
+        };
+        let mut running = Self {
+            board,
+            turns,
+            told: Told {
+                reader: Reader::new(map_dir, slots.clone(), ticket),
+                observer: setup.observer.take(),
+                truth: start,
+                scene: setup.scene_state.clone(),
+                slots,
+                led: None,
+                estimate: None,
+                totals: Vec::new(),
+                progress: Vec::new(),
+                show: false,
+            },
+            opening: Vec::new(),
+            end: setup.end,
+            map_request: setup.emulation.robot_map.clone(),
+            closed: false,
+            failed: false,
+        };
+        let mut opening = Vec::new();
+        running.drive(&mut opening, |board, listener| board.announce(&config, listener))?;
+        running.opening = opening;
+        Ok(running)
+    }
+
+    /// Do `run` with the board, telling what it reports.
+    fn drive<T>(&mut self, out: &mut Vec<Happening>, run: impl FnOnce(&mut Board, &mut Listener) -> T) -> T {
+        let Self { board, told, .. } = self;
+        let mut listener = |ap_ticks, report: Report| told.report(ap_ticks, &report, out);
+        run(board, &mut listener)
+    }
+
+    /// One slice of the board; where it is the last one, the run's closing too.
+    fn slice(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
+        let turns = &mut self.turns;
+        let (board, told) = (&mut self.board, &mut self.told);
+        let mut listener = |ap_ticks, report: Report| told.report(ap_ticks, &report, out);
+        let mut more = board.turn(turns, &mut listener)?;
+        // At the end the board still has what is due at that tick to say.
+        if more && board.ended() {
+            more = board.turn(turns, &mut listener)?;
+        }
+        if !more {
+            self.close(out)?;
+        }
+        Ok(())
+    }
+
+    /// The last interval of the MCU, the run's totals and, at its end, how it
+    /// came out.
+    fn close(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
+        if std::mem::replace(&mut self.closed, true) {
+            return Ok(());
+        }
+        let failed = self.failed;
+        let landed = if failed { Ok(()) } else { self.drive(out, |board, listener| board.land(listener)) };
+        let summary = self.drive(out, |board, listener| board.summary(listener));
+        let recorded = self.board.finish_recording();
+        if let Some(observer) = &mut self.told.observer {
+            let _ = observer.flush();
+        }
+        landed.and(summary).and(recorded)
+    }
+
+    fn clock(&self) -> Clock {
+        let reader = &self.told.reader;
+        let ran_out = self.closed && !self.failed && self.board.ended();
+        // A run that reached its end stands there, though the board ran one slice past it.
+        let committed = match self.end {
+            Some(end) if ran_out => VirtualTime(tick::ns(end)),
+            _ => VirtualTime(tick::ns(self.board.now())),
+        };
+        let mcu_ticks = if self.closed { reader.terminal_mcu_ticks() } else { reader.mcu_ticks() };
+        let domain = |ticks: u64, rate: u64| DomainClock { at: committed, ticks, ticks_per_second: NonZeroU64::new(rate).unwrap() };
+        let slots = &self.told.slots;
+        Clock {
+            committed,
+            frontier: Frontier::Unpublished,
+            slots: [
+                (SlotId(slots[0].clone()), domain(AP_CLOCK.cycles(tick::at_ns(committed.0)), AP_HZ)),
+                (SlotId(slots[1].clone()), domain(mcu_ticks, tick::PER_SECOND)),
+            ]
+            .into_iter()
+            .collect(),
+            physics: domain(committed.0 / 2_500_000, 400),
+        }
+    }
+}
+
+impl Robot for Running {
+    /// Inputs land at the first slice of the board at or after their time.
+    fn step(&self) -> u64 {
+        1
+    }
+
+    /// One slice, which the guest may make long by sleeping.
+    fn advance(&mut self, _until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
+        if let Some(period) = self.map_request.take() {
+            self.board.map_every(period);
+        }
+        if let Err(error) = self.slice(out) {
+            self.failed = true;
+            return Err(error);
+        }
+        let show = std::mem::take(&mut self.told.show);
+        Ok(Advanced { now: self.board.now(), show })
+    }
+
+    fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, String> {
+        match input {
+            Input::Button { id, .. } if !ending => {
+                let (_, key) = BUTTONS.iter().find(|(name, _)| name == id).ok_or("unknown button")?;
+                self.drive(out, |board, listener| board.key(*key, listener))?;
+                Ok(None)
+            }
+            Input::Bus { bytes, .. } if !bytes.is_empty() => {
+                if !self.drive(out, |board, listener| board.type_on_console(bytes, listener))? {
+                    return Err("UART0 input queue full".into());
+                }
+                Ok(None)
+            }
+            Input::Fault(spec) => {
+                self.drive(out, |board, listener| board.disturb(spec, ending, listener))?;
+                let lasts = spec.duration.filter(|_| !ending);
+                Ok(lasts.map(|d| self.board.now() + AP_CLOCK.tick(AP_CLOCK.cycles(tick::at_ns(d.0)).max(1))))
+            }
+            _ => Err("empty or unsupported input".into()),
+        }
+    }
+
+    fn settle(&mut self, out: &mut Vec<Happening>) {
+        out.append(&mut self.opening);
+        if !self.closed {
+            if let Err(error) = self.drive(out, |board, listener| board.stand_still(listener)) {
+                out.push(Happening::at(self.told.reader.now(), Event::Log(error)));
+            }
+        }
+    }
+
+    fn trace(&mut self, on: bool) {
+        self.board.set_tracing(on);
+    }
+
+    fn observe(&self) -> Observed {
+        let told = &self.told;
+        Observed {
+            observation: Observation {
+                clock: self.clock(),
+                scene: told.scene.clone(),
+                truth: told.truth.clone(),
+                // The board does not report its sensor deliveries.
+                sensors: Vec::new(),
+                actuators: told
+                    .led
+                    .map(|pct| ActuatorState {
+                        channel: ChannelId(crate::host::on_slots("mcu.tim2.ch3", &told.slots)),
+                        duty: pct / 100.0,
+                    })
+                    .into_iter()
+                    .collect(),
+                estimate: match &told.estimate {
+                    Some(estimate) => EstimateState::Available(estimate.clone()),
+                    None => EstimateState::Unavailable {
+                        detail: "no map published (map dumps need SWEEPERSIM_MAP_DUMP)".into(),
+                    },
+                },
+            },
+            signals: Vec::new(),
+            counters: told.counters(),
+        }
+    }
+
+    /// The MCU is read, whatever slot is named: it is the only one a session may ask.
+    fn inspect(&mut self, _slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
+        self.board.inspect(what)
+    }
+
+    fn finish(&mut self, out: &mut Vec<Happening>) {
+        self.board.asked_to_quit();
+        if let Err(error) = self.close(out) {
+            out.push(Happening::at(self.told.reader.now(), Event::Log(error)));
+        }
+    }
+}

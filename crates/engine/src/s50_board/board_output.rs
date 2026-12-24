@@ -213,7 +213,7 @@ impl Board {
     }
 
     /// Account for the link even when the run failed.
-    pub(super) fn summary(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn summary(&mut self, out: &mut Listener) -> Result<(), String> {
         self.link.sample_sync(self.ticks());
         let link = &self.link;
         let totals = LinkTotals {

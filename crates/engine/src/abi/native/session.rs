@@ -3,10 +3,15 @@
 
 use super::*;
 
+#[derive(Clone, Copy)]
 pub(super) struct Output {
     pub(super) callback: OutputFn,
     pub(super) user: *mut c_void,
 }
+
+// SAFETY: a run calls its callback on the thread that called it; the engine
+// only asks that its writers can be sent.
+unsafe impl Send for Output {}
 
 impl Write for Output {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {

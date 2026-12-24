@@ -2,9 +2,9 @@
 //! The loop of a session: commands, pacing, inputs and faults at their times,
 //! and what the robot tells published, on the session's own thread.
 
-use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
+use super::handle::{stop_report, Command, Launch, OwnerExit, Shared};
 use crate::{
-    robot_classes::{self, Happening, Robot, Setup},
+    robot_classes::{Class, Happening, Robot, Setup},
     session::*,
     tick,
 };
@@ -19,34 +19,108 @@ use std::{
 /// Wall interval between clock and metrics publications while running.
 const PUBLISH_EVERY: Duration = Duration::from_millis(50);
 
+/// Where a loop's commands come from.
+pub(crate) trait Commands {
+    /// The next one, if one is there; `now` is where the robot stands.
+    fn try_next(&mut self, now: VirtualTime) -> Result<Command, mpsc::TryRecvError>;
+    /// Wait for one; `None`: nobody is left to send any.
+    fn wait(&mut self, now: VirtualTime) -> Option<Command>;
+    /// The loop has done something that a command or an input asked.
+    fn done(&mut self, _done: Done) {}
+}
+
+/// What a loop tells the source of its commands.
+pub(crate) enum Done {
+    /// The input with this ticket has taken effect.
+    Applied { id: u64, at: VirtualTime },
+    /// The run has reached the deadline it was given.
+    DeadlineReached { at: VirtualTime },
+    /// The run stands still.
+    Paused,
+    Traced(bool),
+}
+
+/// A session's own commands: its handle validates them before it sends them.
+impl Commands for mpsc::Receiver<Command> {
+    fn try_next(&mut self, _now: VirtualTime) -> Result<Command, mpsc::TryRecvError> {
+        self.try_recv()
+    }
+
+    fn wait(&mut self, _now: VirtualTime) -> Option<Command> {
+        self.recv().ok()
+    }
+}
+
+/// How a robot is run, beside what it is made of.
+#[derive(Clone, Copy)]
+pub(crate) struct Manner {
+    /// Failures are reported under this name.
+    pub backend: &'static str,
+    /// The robot holds its own time to the wall clock.
+    pub self_paced: bool,
+    /// An input given while the run stands still is applied at once, not with
+    /// the next step.
+    pub live_inputs: bool,
+}
+
 /// What makes the robot of a session, on the thread that drives it.
 pub(crate) struct RobotPlan {
     pub setup: Box<dyn Fn() -> Setup + Send + Sync>,
+    pub class: &'static Class,
+    pub manner: Manner,
     pub end: Option<VirtualTime>,
     /// The clock at time zero.
     pub initial: Clock,
+    /// Times at which the robot presses a button by itself, when asked before
+    /// the start.
+    pub preloaded: Vec<VirtualTime>,
 }
 
-impl Plan for RobotPlan {
-    fn launch(
+impl RobotPlan {
+    pub(super) fn launch(
         &self,
         shared: Arc<Shared>,
-        mailbox: mpsc::Receiver<Command>,
+        mut mailbox: mpsc::Receiver<Command>,
         launch: Launch,
     ) -> std::io::Result<JoinHandle<()>> {
         let mut setup = (self.setup)();
         setup.trace = launch.trace;
         setup.observer = launch.observer;
+        setup.pace = launch.pace;
         setup.end = self.end.map(|end| tick::from_ns(end.0));
-        let (end, initial, injections, pace) = (self.end, self.initial.clone(), launch.injections, launch.pace);
+        let (scheduled, injections): (Vec<_>, Vec<_>) = launch.injections.into_iter().partition(|(_, injection)| {
+            matches!((&injection.input, injection.when),
+                (Input::Button { .. }, Landing::At(at)) if self.preloaded.contains(&at))
+        });
+        setup.scheduled = scheduled;
+        let (class, manner, end, initial) = (self.class, self.manner, self.end, self.initial.clone());
+        let pace = if manner.self_paced { Pace::Maximum } else { launch.pace };
         std::thread::Builder::new().name("sweepersim-robot".into()).spawn(move || {
-            let _exit = OwnerExit { shared: &shared, backend: "robot" };
-            let class = robot_classes::class_of(setup.robot().board.as_deref());
+            let _exit = OwnerExit { shared: &shared, backend: manner.backend };
             match (class.open)(setup) {
-                Ok(robot) => Owner::new(&shared, mailbox, robot, pace, end).run(injections),
-                Err(error) => shared.fail("robot", error, initial),
+                Ok(robot) => Owner::new(&shared, &mut mailbox, robot, manner, pace, end).run(injections),
+                Err(error) => shared.fail(manner.backend, error, initial),
             }
         })
+    }
+}
+
+/// Run a robot on the calling thread, commanded by `commands`, until they stop
+/// it or its end is reached. An error is what the run failed with.
+pub(crate) fn drive(
+    setup: Setup,
+    class: &'static Class,
+    manner: Manner,
+    mut commands: impl Commands,
+) -> Result<(), String> {
+    let end = setup.end.map(time_of);
+    let shared = Shared::detached(setup.scene_state.clone(), &setup.robot().processors);
+    let robot = (class.open)(setup)?;
+    Owner::new(&shared, &mut commands, robot, manner, Pace::Maximum, end).run(Vec::new());
+    let status = shared.status();
+    match status.last_stop.as_ref().map(|stop| &stop.reason) {
+        Some(StopReason::Failed(SessionError::BackendFailure { detail, .. })) => Err(detail.clone()),
+        _ => Ok(()),
     }
 }
 
@@ -104,7 +178,8 @@ struct Pending {
 
 struct Owner<'a> {
     shared: &'a Shared,
-    mailbox: mpsc::Receiver<Command>,
+    commands: &'a mut dyn Commands,
+    manner: Manner,
     robot: Box<dyn Robot>,
     /// Where the robot stands.
     now: u64,
@@ -120,10 +195,18 @@ struct Owner<'a> {
 }
 
 impl<'a> Owner<'a> {
-    fn new(shared: &'a Shared, mailbox: mpsc::Receiver<Command>, robot: Box<dyn Robot>, pace: Pace, end: Option<VirtualTime>) -> Self {
+    fn new(
+        shared: &'a Shared,
+        commands: &'a mut dyn Commands,
+        robot: Box<dyn Robot>,
+        manner: Manner,
+        pace: Pace,
+        end: Option<VirtualTime>,
+    ) -> Self {
         let mut owner = Self {
             shared,
-            mailbox,
+            commands,
+            manner,
             robot,
             now: 0,
             told: BTreeMap::new(),
@@ -144,6 +227,11 @@ impl<'a> Owner<'a> {
 
     fn emit(&self, happened: Vec<Happening>) {
         for Happening { time, timing, local, event } in happened {
+            // An input the robot applied by itself answers as one the loop did.
+            if let Event::InjectionApplied(InjectionId(id)) = event {
+                let at = Stamp { time, order: 0 };
+                self.shared.injection(id.get(), InjectionStatus::Applied { at, effects: Vec::new() });
+            }
             self.shared.emit(time, timing, local, event);
         }
     }
@@ -200,7 +288,11 @@ impl<'a> Owner<'a> {
         if state == SessionState::Stopped {
             self.close();
         } else {
+            if matches!(reason, StopReason::Deadline) {
+                self.commands.done(Done::DeadlineReached { at: time_of(self.now) });
+            }
             self.settle();
+            self.commands.done(Done::Paused);
         }
         // A pause on request adds no event, so that the run publishes what an
         // unbroken one does; where the caller chose to stop, the board's
@@ -263,6 +355,7 @@ impl<'a> Owner<'a> {
             _ => false,
         };
         let Some(id) = id else { return };
+        self.commands.done(Done::Applied { id, at });
         let effects = lasts.map(|end| Stamp { time: time_of(end), order: 0 }).into_iter().collect();
         if let (true, Some(end)) = (fault, lasts) {
             self.schedule(end, None, input);
@@ -324,7 +417,7 @@ impl<'a> Owner<'a> {
                 let mut done = 0;
                 for _ in 0..count.get() {
                     // Inputs, and a pause or stop, reach a long step between ticks.
-                    while let Ok(command) = self.mailbox.try_recv() {
+                    while let Ok(command) = self.commands.try_next(time_of(self.now)) {
                         match command {
                             Command::Pause(cause) => {
                                 self.land(SessionState::Paused, StopReason::Paused(cause), done);
@@ -358,7 +451,12 @@ impl<'a> Owner<'a> {
                     self.land(SessionState::Paused, StopReason::StepCompleted, done);
                 }
             }
-            Command::Inject { id, injection } => self.admit(id, injection),
+            Command::Inject { id, injection } => {
+                self.admit(id, injection);
+                if self.manner.live_inputs && !self.running {
+                    self.apply_due();
+                }
+            }
             Command::SetPace(pace) => {
                 self.pacer.pace = pace;
                 self.pacer.rebase(self.now);
@@ -368,6 +466,7 @@ impl<'a> Owner<'a> {
                     self.settle();
                 }
                 self.robot.trace(on);
+                self.commands.done(Done::Traced(on));
             }
             Command::Inspect { slot, query, reply } => {
                 let _ = reply.send(self.robot.inspect(&slot, query));
@@ -381,7 +480,7 @@ impl<'a> Owner<'a> {
         self.close();
         let seen = self.robot.observe();
         self.shared.set_counters(seen.counters);
-        self.shared.fail("robot", error, seen.observation.clock);
+        self.shared.fail(self.manner.backend, error, seen.observation.clock);
     }
 
     /// Drive the robot until the session stops or nobody can observe it.
@@ -394,19 +493,19 @@ impl<'a> Owner<'a> {
         self.shared.loaded(clock);
         loop {
             if !self.running {
-                match self.mailbox.recv() {
-                    Ok(command) => {
+                match self.commands.wait(time_of(self.now)) {
+                    Some(command) => {
                         if !self.handle(command) {
                             return;
                         }
                     }
                     // Every handle is gone: nobody can observe the session.
-                    Err(_) => return,
+                    None => return,
                 }
                 continue;
             }
             loop {
-                match self.mailbox.try_recv() {
+                match self.commands.try_next(time_of(self.now)) {
                     Ok(command) => {
                         if !self.handle(command) {
                             return;

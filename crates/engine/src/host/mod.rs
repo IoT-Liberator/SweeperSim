@@ -1,24 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Engine host: the session registry and the adapters that run today's
-//! backends behind the `session` contract, shared by the headless runner and,
-//! later, the app and the MCP server.
+//! Engine host: the session registry and the loop that drives a session's robot
+//! behind the `session` contract, shared by the headless runner and, later, the
+//! app and the MCP server.
 //!
-//! Each session owns its backend on one owner thread (`sweepersim-native` or
-//! `sweepersim-emulated`) behind a mailbox; client calls are validated against
-//! the published state and capabilities. Several sessions can exist in one
-//! process, each with its own robot, with a process-wide limit on the map dump
-//! directory.
+//! Each session owns its robot on one thread (`sweepersim-robot`) behind a
+//! mailbox; client calls are validated against the published state and
+//! capabilities. Several sessions can exist in one process, each with its own
+//! robot, with a process-wide limit on the map dump directory.
 
 mod handle;
+pub(crate) use handle::Command;
+pub(crate) use session_loop::{drive, Commands, Done, Manner};
 pub mod json;
 /// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
 pub use crate::s50_board::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
-pub(crate) mod board_reports;
 mod session_loop;
 mod store;
-mod emulated;
 
 use crate::session::*;
 use crate::robot::{ProcessorSpec, Role, Robot, Topology};
@@ -509,11 +508,21 @@ fn existing(path: &Path, what: &str) -> SessionResult<()> {
     }
 }
 
+/// The clock of a robot whose chips have not started.
+fn at_time_zero() -> Clock {
+    Clock {
+        committed: VirtualTime(0),
+        frontier: Frontier::Coherent,
+        slots: BTreeMap::new(),
+        physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(400).unwrap() },
+    }
+}
+
 struct Built {
     mode: RunMode,
     processors: Vec<ProcessorSpec>,
     floors: Vec<String>,
-    plan: Box<dyn handle::Plan>,
+    plan: session_loop::RobotPlan,
     capabilities: Capabilities,
     start: Pose,
 }
@@ -609,6 +618,7 @@ impl EngineHost {
                 graph.identity = identity;
                 let battery_soc = options.battery_soc;
                 let initial = crate::robot_classes::library_clock(0, &processors);
+                let class = crate::robot_classes::class_of(graph.robot.board.as_deref());
                 let setup = move || crate::robot_classes::Setup {
                     processors: crate::robot_classes::Processors::Libraries(graph.clone()),
                     scene: spec.clone(),
@@ -618,9 +628,19 @@ impl EngineHost {
                     battery_soc,
                     trace: false,
                     observer: None,
+                    pace: Pace::Maximum,
+                    scheduled: Vec::new(),
+                    emulation: Default::default(),
                 };
-                let plan = session_loop::RobotPlan { setup: Box::new(setup), end: config.end, initial };
-                Ok(Built { mode, processors, floors, plan: Box::new(plan), capabilities, start })
+                let plan = session_loop::RobotPlan {
+                    setup: Box::new(setup),
+                    class,
+                    manner: Manner { backend: "robot", self_paced: false, live_inputs: false },
+                    end: config.end,
+                    initial,
+                    preloaded: Vec::new(),
+                };
+                Ok(Built { mode, processors, floors, plan, capabilities, start })
             }
             // One processor that does both runs behind its class; a pair of them on
             // the board.
@@ -675,6 +695,7 @@ impl EngineHost {
         let processors = robot.processors.clone();
         let floors = robot.floor_names();
         let (seed, battery_soc) = (config.seed, options.battery_soc);
+        let class = crate::robot_classes::class_of(robot.board.as_deref());
         let setup = move || crate::robot_classes::Setup {
             processors: crate::robot_classes::Processors::Images {
                 robot: robot.clone(),
@@ -688,15 +709,19 @@ impl EngineHost {
             battery_soc,
             trace: false,
             observer: None,
+            pace: Pace::Maximum,
+            scheduled: Vec::new(),
+            emulation: Default::default(),
         };
-        let initial = Clock {
-            committed: VirtualTime(0),
-            frontier: Frontier::Coherent,
-            slots: BTreeMap::new(),
-            physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(400).unwrap() },
+        let plan = session_loop::RobotPlan {
+            setup: Box::new(setup),
+            class,
+            manner: Manner { backend: "robot", self_paced: false, live_inputs: false },
+            end: config.end,
+            initial: at_time_zero(),
+            preloaded: Vec::new(),
         };
-        let plan = session_loop::RobotPlan { setup: Box::new(setup), end: config.end, initial };
-        Ok(Built { mode, processors, floors, plan: Box::new(plan), capabilities, start })
+        Ok(Built { mode, processors, floors, plan, capabilities, start })
     }
 
     fn build_emulated(
@@ -710,7 +735,6 @@ impl EngineHost {
         options: &CreateOptions,
         processors: Vec<ProcessorSpec>,
     ) -> SessionResult<Built> {
-        use crate::library_runner::register_library::{Selection};
         let names = board_slots(&robot);
         let floors = robot.floor_names();
         let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];
@@ -732,25 +756,21 @@ impl EngineHost {
             capabilities.slots.get_mut(&id).unwrap().execution = Execution::Native;
             Ok(Some(path.clone()))
         };
-        let ap = library(ap_slot)?;
-        let custom_serial = ap.is_some() && matches!(config.slots[&SlotId(mcu_slot.into())], SlotImage::Custom { .. });
-        let registers = Selection { ap, mcu: library(mcu_slot)?, custom_serial };
-        let artifacts = |name: &str| match &config.slots[&SlotId(name.into())] {
-            SlotImage::Vendor { artifacts } | SlotImage::Custom { artifacts } => artifacts,
-            _ => unreachable!("a processor slot has no boot image"),
+        let ap_is_library = library(ap_slot)?.is_some();
+        let mcu_is_library = library(mcu_slot)?.is_some();
+        let artifacts = |name: &str| match config.slots[&SlotId(name.into())].artifacts() {
+            Some(artifacts) => artifacts,
+            None => unreachable!("a processor slot has no boot image"),
         };
-        let firmware = if registers.mcu.is_some() {
-            PathBuf::new()
-        } else {
+        if !mcu_is_library {
             let ImageArtifacts::Raw(firmware) = artifacts(mcu_slot) else {
                 return unsupported("create", "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet");
             };
             existing(firmware, "MCU image")?;
-            firmware.clone()
-        };
+        }
         // Never locate a worker, Linux directory or shared emulator for a
         // local AP. Empty observer config fields are completely unused there.
-        let (boot, kernel, unicorn, shim, worker) = if registers.ap.is_some() {
+        let (unicorn, shim, worker) = if ap_is_library {
             capabilities.input_landing = LandingSupport::NextBoundary { preloaded: vec![] };
             if options.ap_speed != ApSpeed::default() {
                 return unsupported("create", "AP speed budgets apply only to emulation");
@@ -758,23 +778,16 @@ impl EngineHost {
             if options.map_saving {
                 return unsupported("create", "Map saving applies only to an emulated Linux");
             }
-            // Never read: a local AP boots nothing.
-            let none = crate::s50_board::BootSource::Directory(PathBuf::new());
-            (none, None, PathBuf::new(), PathBuf::new(), PathBuf::new())
+            (PathBuf::new(), PathBuf::new(), None)
         } else {
-            use crate::s50_board::BootSource;
-            let (boot, kernel) = match artifacts(ap_slot) {
+            match artifacts(ap_slot) {
                 ImageArtifacts::BootDirectory { root, kernel } => {
                     existing(root, "AP boot directory")?;
                     if let Some(kernel) = kernel { existing(kernel, "kernel image")?; }
-                    (BootSource::Directory(root.clone()), kernel.clone())
                 }
-                ImageArtifacts::FlashImage(image) => {
-                    existing(image, "flash image")?;
-                    (BootSource::Flash(image.clone()), None)
-                }
+                ImageArtifacts::FlashImage(image) => existing(image, "flash image")?,
                 _ => return unsupported("create", "the emulated AP boots from a boot directory or a flash image"),
-            };
+            }
             let (Some(unicorn), Some(shim)) = (&self.settings.unicorn_library, &self.settings.shim_dir) else {
                 return invalid("emulated sessions need this host's Unicorn library and shim directory");
             };
@@ -782,32 +795,59 @@ impl EngineHost {
                 Ok(worker) => worker,
                 Err(error) => return invalid(error),
             };
-            (boot, kernel, unicorn.clone(), shim.clone(), worker)
+            (unicorn.clone(), shim.clone(), Some(worker))
         };
         if let Pace::Factor(_) = config.pace {
             return unsupported("create", "the board paces at 1x or not at all");
         }
-        let plan = emulated::EmulatedPlan {
-            robot,
-            registers,
-            boot,
-            kernel,
-            firmware,
-            scene,
-            unicorn,
-            shim,
-            worker,
-            end: config.end,
-            parallel: config.coupling == Coupling::Parallel,
-            scene_state,
-            start,
-            ap_speed: options.ap_speed,
-            map_saving: options.map_saving,
-            magnetic_field_ut: options.magnetic_field_ut,
-            battery_soc: options.battery_soc,
-            board_access: options.board_access,
+        let spec = crate::library_runner::engine::SceneSpec::parse(&scene)
+            .map_err(|detail| SessionError::InvalidArgument { detail })?;
+        let preloaded = match &capabilities.input_landing {
+            LandingSupport::NextBoundary { preloaded } => preloaded.clone(),
+            _ => Vec::new(),
         };
-        Ok(Built { mode, processors, floors, plan: Box::new(plan), capabilities, start })
+        let class = crate::robot_classes::class_of(robot.board.as_deref());
+        let images: BTreeMap<String, SlotImage> =
+            config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
+        let (seed, battery_soc) = (config.seed, options.battery_soc);
+        let emulation = (config.coupling == Coupling::Parallel, options.ap_speed, options.map_saving,
+            options.magnetic_field_ut, options.board_access);
+        let setup = move || {
+            let (parallel, speed, map_saving, magnetic_field_ut, board_view) = emulation;
+            crate::robot_classes::Setup {
+                processors: crate::robot_classes::Processors::Images { robot: robot.clone(), images: images.clone(), seed },
+                scene: spec.clone(),
+                end: None,
+                sample_ms: 200,
+                scene_state: scene_state.clone(),
+                battery_soc,
+                trace: false,
+                observer: None,
+                pace: Pace::Maximum,
+                scheduled: Vec::new(),
+                emulation: crate::robot_classes::Emulation {
+                    scene: scene.clone(),
+                    unicorn: unicorn.clone(),
+                    shim: shim.clone(),
+                    worker: worker.clone(),
+                    parallel,
+                    speed,
+                    map_saving,
+                    magnetic_field_ut,
+                    board_view,
+                    ..Default::default()
+                },
+            }
+        };
+        let plan = session_loop::RobotPlan {
+            setup: Box::new(setup),
+            class,
+            manner: Manner { backend: "emulated", self_paced: true, live_inputs: true },
+            end: config.end,
+            initial: at_time_zero(),
+            preloaded,
+        };
+        Ok(Built { mode, processors, floors, plan, capabilities, start })
     }
 
     /// `create` with adapter-only options.
@@ -839,12 +879,7 @@ impl EngineHost {
         })?;
         let initial = match built.mode {
             RunMode::Native => crate::robot_classes::library_clock(0, &built.processors),
-            _ => Clock {
-                committed: VirtualTime(0),
-                frontier: Frontier::Coherent,
-                slots: BTreeMap::new(),
-                physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(400).unwrap() },
-            },
+            _ => at_time_zero(),
         };
         let handle = Arc::new(Handle::new(HandleParts {
             id,

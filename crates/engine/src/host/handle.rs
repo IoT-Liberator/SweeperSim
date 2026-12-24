@@ -8,7 +8,7 @@
 //! into [`Shared`] at its barriers. Lock order: `Handle::control`, then
 //! `Shared::status`, then `Shared::store`. The owner never takes `control`.
 
-use super::store::EventStore;
+use super::{session_loop::RobotPlan, store::EventStore};
 use crate::processor::{Inspect, Inspected};
 use crate::session::*;
 use std::{
@@ -41,16 +41,6 @@ pub(crate) struct Launch {
     /// Inputs admitted before `start`, in admission order.
     pub injections: Vec<(u64, Injection)>,
     pub observer: Option<Box<dyn Write + Send>>,
-}
-
-/// A backend's plan: validated configuration, ready to load on `start`.
-pub(crate) trait Plan: Send + Sync {
-    fn launch(
-        &self,
-        shared: Arc<Shared>,
-        mailbox: mpsc::Receiver<Command>,
-        launch: Launch,
-    ) -> std::io::Result<JoinHandle<()>>;
 }
 
 /// Run-rate bookkeeping. Wall quantities are diagnostics only.
@@ -138,6 +128,53 @@ pub(crate) fn stop_report(reason: StopReason, clock: Clock) -> StopReport {
 }
 
 impl Shared {
+    /// What a loop run without a session publishes into: nobody reads it but
+    /// the loop's caller.
+    pub(crate) fn detached(scene: Arc<SceneState>, processors: &[crate::robot::ProcessorSpec]) -> Self {
+        let key = SessionKey { id: SessionId::from_serial(1).expect("1 is a serial"), generation: Generation(0) };
+        let clock = Clock {
+            committed: VirtualTime(0),
+            frontier: Frontier::Coherent,
+            slots: Default::default(),
+            physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::MIN },
+        };
+        let start = Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] };
+        Self::new(key, clock, scene, start, Pace::Maximum, processors, 1 << 16)
+    }
+
+    fn new(
+        key: SessionKey,
+        clock: Clock,
+        scene: Arc<SceneState>,
+        start: Pose,
+        pace: Pace,
+        processors: &[crate::robot::ProcessorSpec],
+        event_limit: usize,
+    ) -> Self {
+        let observation = Arc::new(initial_observation(clock.clone(), scene, start));
+        Self {
+            status: Mutex::new(Status {
+                key,
+                state: SessionState::Created,
+                clock,
+                last_stop: None,
+                run: None,
+                runs: VecDeque::new(),
+                next_run: 1,
+                injections: BTreeMap::new(),
+                next_injection: 1,
+                observation,
+                metrics: Metrics::default(),
+                pace,
+                trace: false,
+                finished: false,
+                destroyed: false,
+            }),
+            changed: Condvar::new(),
+            store: Mutex::new(EventStore::new(key, event_limit, processors)),
+        }
+    }
+
     pub(crate) fn status(&self) -> MutexGuard<'_, Status> {
         lock(&self.status)
     }
@@ -263,7 +300,7 @@ pub(crate) struct Handle {
     mode: RunMode,
     config: Arc<SessionConfig>,
     capabilities: Arc<Capabilities>,
-    plan: Box<dyn Plan>,
+    plan: RobotPlan,
     shared: Arc<Shared>,
     control: Mutex<Control>,
     initial: Clock,
@@ -310,7 +347,7 @@ pub(crate) struct HandleParts {
     pub mode: RunMode,
     pub config: SessionConfig,
     pub capabilities: Capabilities,
-    pub plan: Box<dyn Plan>,
+    pub plan: RobotPlan,
     pub initial: Clock,
     pub start: Pose,
     pub observer: Option<Box<dyn Write + Send>>,
@@ -327,28 +364,8 @@ impl Handle {
             config: parts.config.scene.clone(),
             objects: Vec::new(),
         });
-        let observation = Arc::new(initial_observation(parts.initial.clone(), scene.clone(), parts.start));
-        let shared = Arc::new(Shared {
-            status: Mutex::new(Status {
-                key,
-                state: SessionState::Created,
-                clock: parts.initial.clone(),
-                last_stop: None,
-                run: None,
-                runs: VecDeque::new(),
-                next_run: 1,
-                injections: BTreeMap::new(),
-                next_injection: 1,
-                observation,
-                metrics: Metrics::default(),
-                pace: parts.config.pace,
-                trace: false,
-                finished: false,
-                destroyed: false,
-            }),
-            changed: Condvar::new(),
-            store: Mutex::new(EventStore::new(key, limit, &parts.processors)),
-        });
+        let (clock, pace) = (parts.initial.clone(), parts.config.pace);
+        let shared = Arc::new(Shared::new(key, clock, scene.clone(), parts.start, pace, &parts.processors, limit));
         Self {
             lanes: crate::robot::lanes(&parts.processors),
             floors: parts.floors,

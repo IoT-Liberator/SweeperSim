@@ -2,7 +2,7 @@
 //! The exports that run a session on the caller's thread.
 
 use super::*;
-use crate::robot::ImageKind;
+use crate::{robot::ImageKind, robot_classes::Emulation, session::{ImageArtifacts, SlotImage}};
 
 // All native modes share the same one-shot session. A busy attempt does
 // not consume the session or its queued commands.
@@ -85,49 +85,55 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
         };
         check_board(&robot, &processors)?;
         let power = options.board_power();
-        let registers = processors.registers();
-        let (boot, kernel, unicorn_lib, shim_dir, worker) = if registers.ap.is_some() {
-            // Never read: a library boots nothing.
-            (s50_board::BootSource::Directory(PathBuf::new()), None, PathBuf::new(), PathBuf::new(), None)
-        } else {
-            let kernel = match processors.ap {
-                Processor::Image(image) => Some(image),
-                _ if kernel.is_null() => None,
-                _ => Some(unsafe { path(kernel, "kernel")? }),
-            };
-            let boot = match flash {
-                Some(image) => s50_board::BootSource::Flash(image),
-                None => s50_board::BootSource::Directory(unsafe { path(root, "root")? }),
-            };
-            (boot, kernel, unsafe { path(unicorn_lib, "unicornLib")? },
-                unsafe { path(shim_dir, "shimDir")? }, options.worker)
+        let [ap_slot, mcu_slot] = crate::host::board_slots(&robot);
+        // Linux and the MCU each run on their own thread at the same time, and
+        // the AP at the default speed: the C ABI v1 has no such parameters.
+        let mut emulation = Emulation { parallel: true, map_saving, ..Default::default() };
+        let ap = match processors.ap {
+            Processor::Library(path) => SlotImage::RegisterLibrary { path },
+            ap => {
+                let kernel = match ap {
+                    Processor::Image(image) => Some(image),
+                    _ if kernel.is_null() => None,
+                    _ => Some(unsafe { path(kernel, "kernel")? }),
+                };
+                let artifacts = match (flash, kernel) {
+                    (Some(_), Some(_)) => {
+                        return Err("another kernel goes with a boot directory, not with a flash image".into())
+                    }
+                    (Some(image), None) => ImageArtifacts::FlashImage(image),
+                    (None, kernel) => ImageArtifacts::BootDirectory { root: unsafe { path(root, "root")? }, kernel },
+                };
+                emulation.unicorn = unsafe { path(unicorn_lib, "unicornLib")? };
+                emulation.shim = unsafe { path(shim_dir, "shimDir")? };
+                emulation.worker = options.worker;
+                SlotImage::Vendor { artifacts }
+            }
         };
-        let firmware = match processors.mcu {
-            Processor::Library(_) => PathBuf::new(),
-            Processor::Image(image) => image,
-            Processor::Inherit => unsafe { path(firmware, "firmware")? },
+        let raw = |image| ImageArtifacts::Raw(image);
+        let mcu = match processors.mcu {
+            Processor::Library(path) => SlotImage::RegisterLibrary { path },
+            // Named by the caller's own selection: the owner's firmware.
+            Processor::Image(image) => SlotImage::Custom { artifacts: raw(image) },
+            Processor::Inherit => SlotImage::Vendor { artifacts: raw(unsafe { path(firmware, "firmware")? }) },
         };
-        let config = s50_board::Config {
-            robot, registers, boot, kernel, firmware, unicorn_lib, shim_dir, worker,
-            scene: scene_command(unsafe { text(scene_command_ptr, "sceneCommand", MAX_SCENE)? })?,
-            magnetic_field_ut: None,
+        emulation.scene = scene_command(unsafe { text(scene_command_ptr, "sceneCommand", MAX_SCENE)? })?;
+        let run = BoardRun {
+            robot,
+            images: [(ap_slot, ap), (mcu_slot, mcu)].into(),
+            emulation,
             seconds: duration(seconds)?,
-            auto_clean: auto_clean != 0,
+            unattended: auto_clean != 0,
             // The desktop shows the robot at its own speed, never faster.
             realtime: true,
-            // Linux and the MCU each run on their own thread at the same time.
-            parallel: true,
             // The app asks with the `trace on` command when it wants the events.
             trace: false,
-            trace_duty: false,
-            // The C ABI v1 has no such parameter: the default speed (N = 4).
-            ap_speed: s50_board::ApSpeed::default(),
-            map_saving,
         };
-        let mut next = s50_board::apps_commands(|| session.next());
-        let mut listen = |_, report| s50_board::apps_write(out, &report);
+        let out = *out;
         session.record(power, |recorder| {
-            s50_board::run_publishing(config, s50_board::Publish::default(), recorder, &mut listen, &mut next)
+            let mut run = run;
+            run.emulation.telemetry = recorder;
+            run.run(|| session.next(), out)
         })
     })
 }

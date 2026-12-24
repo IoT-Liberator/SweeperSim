@@ -1,60 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What a session makes of the board's reports: its events, the answers to its
-//! commands, its counters and its clock. An event is stamped with the board's
-//! virtual time of the moment it happened: what the MCU did, with the moment of
-//! its own tick, which can lie before events already published.
+//! What a session makes of the board's reports: its events, its counters and
+//! its clock. An event is stamped with the board's virtual time of the moment it
+//! happened: what the MCU did, with the moment of its own tick, which can lie
+//! before events already published.
 
 use crate::{
     s50_board::{apps_line, moment, Maps, Report, Scanner, AP_CLOCK},
-    processor::Inspected,
     robot_classes::Happening,
     session::{
-        ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth, LocalTicks, Pose,
-        RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,
+        ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth, InjectionId, LocalTicks,
+        Pose, RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,
     },
     tick,
 };
-use std::path::PathBuf;
-
-/// Replies to the adapter's own commands.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Ack {
-    Paused,
-    Resumed,
-    Trace(bool),
-    Key { key: char, acknowledged: bool },
-    /// The console input with this ticket is on its way.
-    Uart0Queued(u64),
-    /// The scheduled fault with this ticket has taken effect.
-    Fault(u64, VirtualTime),
-    /// The answer to an inspection, or why it was refused.
-    Inspect(Result<Inspected, String>),
-    /// The console input with this ticket was not taken, and why.
-    Uart0Refused(u64, String),
-}
+use std::{num::NonZeroU64, path::PathBuf};
 
 #[derive(Debug, Default, PartialEq)]
-pub(crate) struct Outcome {
+pub(super) struct Outcome {
     pub events: Vec<Happening>,
-    pub ack: Option<Ack>,
     /// Counters that change while the run goes on, paced by the wall clock.
     pub progress: Option<Vec<(String, u64)>>,
     /// Counters of the run's closing reports.
     pub totals: Vec<(String, u64)>,
-    /// The scheduled Start/Clean press: `Ok` when the key reached the
-    /// board, `Err` with the board's reason when the press failed.
-    pub scheduled_press: Option<Result<(), String>>,
-    /// The report is part of the apps' text.
-    pub project: bool,
 }
 
-pub(crate) struct Reader {
+pub(super) struct Reader {
     now: u64,
     mcu_ticks: u64,
     committed_mcu: Option<u64>,
     map_dir: Option<PathBuf>,
     /// The slot names of the board's two processors.
     slots: [String; 2],
+    /// The session's ticket of the press the board makes by itself.
+    scheduled: Option<u64>,
 }
 
 fn ns_of_ap(ticks: u64) -> u64 {
@@ -68,27 +46,27 @@ fn rounded(value: f64, decimals: usize) -> f64 {
 }
 
 impl Reader {
-    pub(crate) fn new(map_dir: Option<PathBuf>, slots: [String; 2]) -> Self {
-        Self { now: 0, mcu_ticks: 0, committed_mcu: None, map_dir, slots }
+    pub(super) fn new(map_dir: Option<PathBuf>, slots: [String; 2], scheduled: Option<u64>) -> Self {
+        Self { now: 0, mcu_ticks: 0, committed_mcu: None, map_dir, slots, scheduled }
     }
 
     /// The board's virtual time as of its latest report.
-    pub(crate) fn now(&self) -> VirtualTime {
+    pub(super) fn now(&self) -> VirtualTime {
         VirtualTime(self.now)
     }
 
-    pub(crate) fn mcu_ticks(&self) -> u64 {
+    pub(super) fn mcu_ticks(&self) -> u64 {
         self.mcu_ticks
     }
 
     /// Only the terminal status uses the final link frontier. It is not
     /// a timestamp for an earlier sensor, pulse or pose observation.
-    pub(crate) fn terminal_mcu_ticks(&self) -> u64 {
+    pub(super) fn terminal_mcu_ticks(&self) -> u64 {
         self.committed_mcu.unwrap_or(self.mcu_ticks)
     }
 
     fn channel(&self, id: &str) -> ChannelId {
-        ChannelId(super::on_slots(id, &self.slots))
+        ChannelId(crate::host::on_slots(id, &self.slots))
     }
 
     fn mcu_local(&self, ticks: u64) -> Option<LocalTicks> {
@@ -113,55 +91,22 @@ impl Reader {
     }
 
     fn signal(&self, id: &str, value: f64) -> Happening {
-        self.event(Event::Signal { id: SignalId(super::on_slots(id, &self.slots)), value })
+        self.event(Event::Signal { id: SignalId(crate::host::on_slots(id, &self.slots)), value })
     }
 
     fn counter(&self, name: &str, value: u64) -> (String, u64) {
-        (super::on_slots(name, &self.slots), value)
+        (crate::host::on_slots(name, &self.slots), value)
     }
 
     /// Take in a report that the board made at AP tick `ap_ticks`.
-    pub(crate) fn read(&mut self, ap_ticks: u64, report: &Report) -> Outcome {
+    pub(super) fn read(&mut self, ap_ticks: u64, report: &Report) -> Outcome {
         self.now = self.now.max(ns_of_ap(ap_ticks));
-        let mut out = Outcome { project: true, ..Outcome::default() };
+        let mut out = Outcome::default();
         match report {
-            Report::Paused(on) => {
-                out.project = false;
-                out.ack = Some(if *on { Ack::Paused } else { Ack::Resumed });
-            }
-            Report::Tracing(on) => {
-                out.project = false;
-                out.ack = Some(Ack::Trace(*on));
-            }
-            Report::Key { key, acknowledged } => {
-                out.ack = Some(Ack::Key { key: *key, acknowledged: *acknowledged });
-                out.events.push(self.log(report));
-            }
-            Report::Uart0Queued { ticket, .. } => {
-                out.ack = Some(Ack::Uart0Queued(*ticket));
-                out.events.push(self.log(report));
-            }
-            Report::FaultApplied { id, at_ns } => {
-                out.project = false;
-                out.ack = Some(Ack::Fault(*id, VirtualTime(*at_ns)));
-            }
-            Report::Disturbance { record, at_ns } => {
-                let mut typed = self.event(Event::Log(record.clone()));
-                typed.time = VirtualTime(*at_ns);
-                out.events.push(typed);
-            }
+            // The session tells what it applied itself.
+            Report::Disturbance { .. } => {}
             Report::Sense { values, at, .. } => {
-                out.project = false;
                 out.events.extend(values.iter().map(|(name, value)| Self::dated(self.signal(name, *value), *at)));
-            }
-            Report::Inspected(answer) => {
-                out.project = false;
-                out.ack = Some(Ack::Inspect(answer.clone()));
-            }
-            Report::Deadline { .. } => out.project = false,
-            Report::Refused { ticket, why } => {
-                out.ack = ticket.map(|ticket| Ack::Uart0Refused(ticket, why.clone()));
-                out.events.push(self.log(report));
             }
             Report::Progress(p) => {
                 let mut counters: Vec<_> = [
@@ -230,8 +175,10 @@ impl Reader {
             }
             Report::Maps(maps) => out.events.extend(self.estimate(maps)),
             Report::CleanPressed { outcome, .. } => {
-                out.scheduled_press = Some(outcome.as_ref().map(|_| ()).map_err(Clone::clone));
                 out.events.push(self.log(report));
+                if let (Ok(_), Some(ticket)) = (outcome, self.scheduled.take().and_then(NonZeroU64::new)) {
+                    out.events.push(self.event(Event::InjectionApplied(InjectionId(ticket))));
+                }
             }
             Report::CpuTotals { irq, svc, .. } => {
                 out.totals = vec![self.counter("ap.irq", *irq), self.counter("ap.svc", *svc)];
@@ -271,8 +218,18 @@ impl Reader {
             | Report::ExploreOk
             | Report::ExploreUnresolved(_)
             | Report::Worker(_)
+            | Report::Key { .. }
+            | Report::Uart0Queued { .. }
             | Report::Uart0Drained
-            | Report::RobotMapEvery(_) => out.events.push(self.log(report)),
+            | Report::Refused { .. } => out.events.push(self.log(report)),
+            // The replies of the apps' text to their own commands, which the
+            // reader of those lines writes itself.
+            Report::Paused(_)
+            | Report::Tracing(_)
+            | Report::FaultApplied { .. }
+            | Report::Inspected(_)
+            | Report::Deadline { .. }
+            | Report::RobotMapEvery(_) => {}
         }
         out
     }

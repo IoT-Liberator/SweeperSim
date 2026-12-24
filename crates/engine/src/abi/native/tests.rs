@@ -76,7 +76,7 @@ fn physics_history_rejects_bad_buffers_and_sources() {
 
 fn native_args(extra: &[&str]) -> Result<(), String> {
     let base = ["--allwinner-r16-native", "--root", "r", "--firmware", "f", "--scene-command", "s", "--unicorn-library", "u", "--shim-dir", "d"];
-    config_from(base.iter().chain(extra).map(std::ffi::OsString::from), crate::robot::s50().clone()).map(drop)
+    run_from(base.iter().chain(extra).map(std::ffi::OsString::from), crate::robot::s50().clone()).map(drop)
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn processor_choices_are_per_role_atomic_and_prestart_only() {
     unsafe {
         assert_eq!(select(ctx, AP, 2, name.as_ptr()), OK);
         assert_eq!(select(ctx, MCU, 1, name.as_ptr()), OK);
-        assert!(s.lock().processors.registers().custom_serial);
+        assert!(matches!(s.lock().processors.ap, Processor::Library(_)));
         assert_eq!(select(ctx, MCU, 0, name.as_ptr()), ERROR);
         assert_eq!(select(ctx, AP, 9, name.as_ptr()), ERROR);
         assert_eq!(select(ctx, 3, 1, name.as_ptr()), ERROR);
@@ -190,9 +190,8 @@ fn processor_choices_are_per_role_atomic_and_prestart_only() {
         assert!(matches!(s.lock().processors.mcu, Processor::Image(ref path) if path == Path::new("demo")));
         assert!(s.lock().processors.require_unset().is_err());
         assert_eq!(select(ctx, MCU, 0, null()), OK);
-        let registers = s.lock().processors.registers();
-        assert_eq!(registers.ap.as_deref(), Some(Path::new("demo")));
-        assert!(!registers.custom_serial && registers.mcu.is_none());
+        assert!(matches!(s.lock().processors.ap, Processor::Library(ref path) if path == Path::new("demo")));
+        assert!(matches!(s.lock().processors.mcu, Processor::Inherit));
         assert_eq!(select(ctx, AP, 0, null()), OK);
         assert!(s.lock().processors.require_unset().is_ok());
         s.lock().started = true;
@@ -357,8 +356,8 @@ fn magnetic_command_round_trips_with_all_geometry_and_accepts_a_headless_overrid
     let file = std::env::temp_dir().join(format!("magnetic-{}.cmd", std::process::id()));
     std::fs::write(&file, "lidar 1 1 1 0 0 0 . mesh=m magneticFieldUt=1.0000000000000002,-0,-3 soft=b surface=s\n").unwrap();
     let args = ["--root", "r", "--firmware", "f", "--unicorn-library", "u", "--shim-dir", "d", "--scene-command"];
-    let parse = |extra: Vec<OsString>| config_from(args.iter().map(OsString::from)
-        .chain([file.clone().into_os_string()]).chain(extra), crate::robot::s50().clone()).map(|(config, _)| config);
+    let parse = |extra: Vec<OsString>| run_from(args.iter().map(OsString::from)
+        .chain([file.clone().into_os_string()]).chain(extra), crate::robot::s50().clone()).map(|run| run.emulation);
     let scene = parse(vec![]).unwrap();
     assert!(scene.magnetic_field_ut.is_none());
     let (grid, extras) = crate::scene::geometry_files::SceneExtras::split(&scene.scene).unwrap();

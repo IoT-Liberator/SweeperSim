@@ -26,6 +26,8 @@ mod catalog;
 mod lifecycle;
 mod run;
 mod readers;
+mod board_run;
+mod lines;
 mod cli;
 use session::*;
 // The unit tests call the exports by name.
@@ -33,6 +35,7 @@ use session::*;
 use {lifecycle::*, readers::*};
 use arguments::*;
 pub(crate) use cli::*;
+use board_run::BoardRun;
 use crate::scene::json::*;
 
 pub(crate) const MAX_SCENE: usize = 16 * 1024 * 1024;

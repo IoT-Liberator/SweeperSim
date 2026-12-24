@@ -5,12 +5,19 @@ use super::*;
 use crate::processor::Reading;
 
 /// What a run keeps from one slice to the next, beside the board itself.
-pub(super) struct Turns {
+pub(crate) struct Turns {
     /// When the next progress report is due, in host time.
     next_progress: Instant,
     /// A wall-clock wait after an idle jump is settled only once the MCU has
     /// caught up with it.
     deferred: bool,
+}
+
+impl Turns {
+    /// For a board that has not run yet.
+    pub(crate) fn new(board: &Board) -> Self {
+        Self { next_progress: board.start, deferred: false }
+    }
 }
 
 impl Board {
@@ -103,22 +110,18 @@ impl Board {
         Ok(self.chip.slept())
     }
 
-    /// Make ready for the first slice, with what was asked before it.
-    pub(super) fn begin(&mut self, out: &mut Listener, control: &mut Control) -> Result<Turns, String> {
-        let turns = Turns { next_progress: Instant::now(), deferred: false };
-        self.start = turns.next_progress;
-        self.pace_wall = turns.next_progress;
-        self.pace_ticks = self.ticks();
-        // What the observer asked for before the start holds from the first tick.
-        self.poll_control(out, control)?;
-        Ok(turns)
-    }
-
-    /// One slice of the board, with what is due before it and the commands
-    /// that came in; `false` when the run is over.
-    pub(super) fn turn(&mut self, turns: &mut Turns, out: &mut Listener, control: &mut Control) -> Result<bool, String> {
+    /// One slice of the board, with what is due before it; `false` when the
+    /// run is over.
+    pub(crate) fn turn(&mut self, turns: &mut Turns, out: &mut Listener) -> Result<bool, String> {
         if self.quit || self.stop.is_some() {
             return Ok(false);
+        }
+        if let Some(since) = self.stood.take() {
+            // Time that the run stood still belongs to neither the speed
+            // estimate nor the pacing reference.
+            self.start += since.elapsed();
+            self.pace_wall = Instant::now();
+            self.pace_ticks = self.ticks();
         }
         let manual = !self.auto_clean;
         let wall = Instant::now();
@@ -134,19 +137,8 @@ impl Board {
             }
         }
         self.publish_robot_map(out)?;
-        if let Some(target) = self.target {
-            if (manual || self.services) && self.ticks() >= target {
-                return Ok(false);
-            }
-        }
-
-        self.apply_faults(out)?;
-        if self.pause_at.is_some_and(|at| self.ticks() >= at) {
-            self.pause_at = None;
-            self.tell(out, Report::Deadline { ap_ticks: self.ticks() })?;
-            self.command(Command::Pause, out)?;
-            self.poll_control(out, control)?;
-            return Ok(true);
+        if self.ended() {
+            return Ok(false);
         }
 
         // One slice of AP time, landing exactly on the scheduled key press.
@@ -179,11 +171,6 @@ impl Board {
             }
         }
 
-        self.poll_control(out, control)?;
-        if self.quit {
-            return Ok(false);
-        }
-
         // Frames exist only while the turntable turns, so the port needs
         // no gate of its own beyond the guest's receive interrupt.
         if self.chip.get(self.points.scanner) == Value::Level(true) {
@@ -211,7 +198,7 @@ impl Board {
 
     /// After the last slice: the MCU's last interval, the totals and, after an
     /// automatic press, how the run came out.
-    pub(super) fn land(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn land(&mut self, out: &mut Listener) -> Result<(), String> {
         let manual = !self.auto_clean;
         let landed = self.collect(out);
         if let Some(stop) = self.stop.take() {
@@ -227,7 +214,7 @@ impl Board {
         self.tell(out, totals)?;
         self.totals(out)?;
         self.progress(out)?;
-        if self.seconds.is_some_and(|s| s >= 120.0) && self.clean.is_none() {
+        if self.target.is_some_and(|target| target >= CLEAN_AT) && self.clean.is_none() {
             return Err("the Start/Clean press at 120 s was never sent".into());
         }
         if self.clean != Some(true) {
@@ -239,5 +226,37 @@ impl Board {
             return Err(format!("Missing milestone {}", MILESTONES[missing]));
         }
         self.tell(out, Report::ExploreOk)
+    }
+
+    /// The end of the run has been reached.
+    pub(crate) fn ended(&self) -> bool {
+        self.target.is_some_and(|target| self.ticks() >= target)
+    }
+
+    /// The board's time, in the simulator's ticks.
+    pub(crate) fn now(&self) -> u64 {
+        AP_CLOCK.tick(self.ticks)
+    }
+
+    /// The run is being stopped before it is over.
+    pub(crate) fn asked_to_quit(&mut self) {
+        self.quit = true;
+    }
+
+    /// Close what the run writes besides its reports.
+    pub(crate) fn finish_recording(&mut self) -> Result<(), String> {
+        let recorded = self.slam.as_mut().map_or(Ok(()), |slam| slam.finish());
+        let cost = &self.robot_map_cost;
+        if cost.count > 0 {
+            // Host time, so not on the run's output, which two runs must share.
+            eprintln!(
+                "ROBOT_MAP_HOST publications={} total_ms={:.3} mean_us={:.1} peak_us={}",
+                cost.count,
+                cost.total.as_secs_f64() * 1e3,
+                cost.total.as_secs_f64() * 1e6 / cost.count as f64,
+                cost.peak.as_micros(),
+            );
+        }
+        recorded
     }
 }

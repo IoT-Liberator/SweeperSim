@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The board side of the microcontroller: requests, steps and what comes back.
 
-use crate::{s50_board::AP_CLOCK, tick};
+use crate::s50_board::AP_CLOCK;
 use super::*;
 
 impl Board {
@@ -138,7 +138,10 @@ impl Board {
         }
         self.flying = false;
         let began = Instant::now();
-        let frame = self.peer.finish()?;
+        let frame = match self.held.take() {
+            Some(frame) => frame,
+            None => self.peer.finish()?,
+        };
         self.waited += began.elapsed();
         self.mcu_host += Duration::from_nanos(frame.host_ns);
         self.link.note(&frame, self.ticks, out)?;
@@ -260,32 +263,6 @@ impl Board {
             }
             while self.scene.next_pose <= now {
                 self.scene.next_pose += POSE_PERIOD;
-            }
-        }
-        Ok(())
-    }
-
-    /// The faults whose time has come, at this slice boundary.
-    pub(super) fn apply_faults(&mut self, out: &mut Listener) -> Result<(), String> {
-        while let Some(index) = self.faults.iter().position(|f| f.at <= self.ticks()) {
-            let mut fault = self.faults.remove(index);
-            // Before the link opens there is no interval to close, and
-            // opening it here would shift the link.
-            if self.link.last.is_some() {
-                self.advance_peer(true, out)?;
-            }
-            let ending = fault.id.is_none();
-            let d = crate::physics::disturbances::Disturbance::from_spec(&fault.spec, ending, &[], &self.floors)?;
-            self.peer.disturb(d)?;
-            let ns = tick::ns(AP_CLOCK.tick(self.ticks()));
-            let record = crate::physics::disturbances::record(&fault.spec, ending);
-            self.tell(out, Report::Disturbance { record, at_ns: ns })?;
-            if let Some(id) = fault.id.take() {
-                self.tell(out, Report::FaultApplied { id, at_ns: ns })?;
-                if let Some(duration) = fault.spec.duration {
-                    fault.at = self.ticks() + AP_CLOCK.cycles(tick::at_ns(duration.0)).max(1);
-                    self.faults.push(fault);
-                }
             }
         }
         Ok(())

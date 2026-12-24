@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::s50_board::{Clocks, MapFile, Progress};
+use crate::s50_board::{Clocks, MapFile, Pressed, Progress};
 
 fn reader() -> Reader {
-    Reader::new(Some("/dumps".into()), ["ap".into(), "mcu".into()])
+    Reader::new(Some("/dumps".into()), ["ap".into(), "mcu".into()], Some(4))
 }
 
 /// The board repeats a guest's `LDS_` line by itself; it stays a line.
@@ -14,16 +14,16 @@ fn a_console_line_is_not_a_status() {
     assert_eq!(events[0].event, Event::Log("LDS_MOTOR on".into()));
 }
 
+/// The press that the board makes by itself is the session's input: it says
+/// that it applied it, once.
 #[test]
-fn control_replies_are_acknowledged_and_kept_out_of_the_apps_text() {
+fn the_scheduled_press_answers_its_input() {
     let mut p = reader();
-    let paused = p.read(0, &Report::Paused(true));
-    assert_eq!((paused.ack, paused.project), (Some(Ack::Paused), false));
-    assert_eq!(p.read(0, &Report::Paused(false)).ack, Some(Ack::Resumed));
-    let key = p.read(0, &Report::Key { key: 'A', acknowledged: true });
-    assert_eq!(key.ack, Some(Ack::Key { key: 'A', acknowledged: true }));
-    assert!(key.project);
-    assert_eq!(p.read(0, &Report::Uart0Queued { ticket: 7, count: 3 }).ack, Some(Ack::Uart0Queued(7)));
+    let pressed = || Report::CleanPressed { at: 120., outcome: Ok(Pressed { acknowledged: true, any_pressed: true, count: 1, last: None }) };
+    let events = p.read(2_880_000_000, &pressed()).events;
+    let ticket = crate::session::InjectionId(std::num::NonZeroU64::new(4).unwrap());
+    assert_eq!(events.last().unwrap().event, Event::InjectionApplied(ticket));
+    assert_eq!(p.read(2_880_000_000, &pressed()).events.len(), 1);
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn terminal_mcu_ticks_do_not_retime_observations() {
     p.read(0, &clocks(None));
     assert_eq!(p.terminal_mcu_ticks(), 266_472_000);
     let clock = p.read(0, &clocks(Some((0, 0, 269_928_000))));
-    assert!(clock.project && matches!(clock.events[0].event, Event::Log(_)));
+    assert!(matches!(clock.events[0].event, Event::Log(_)));
     assert_eq!(p.terminal_mcu_ticks(), 269_928_000);
     assert_eq!(p.mcu_ticks(), 266_472_000);
     assert_eq!(before.events[0].local.as_ref().unwrap().ticks, 266_472_000);

@@ -2,15 +2,12 @@
 //! `sweepersim-bench --allwinner-r16-native`: the same run from a command line.
 
 use super::*;
+use crate::{robot_classes::Emulation, session::{ImageArtifacts, SlotImage}};
 
-pub(super) fn cli_config(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(s50_board::Config, s50_board::Publish), String> {
-    config_from(std::env::args_os().skip(1), robot)
-}
-
-pub(super) fn config_from(
+pub(super) fn run_from(
     args: impl Iterator<Item = std::ffi::OsString>,
     robot: std::sync::Arc<crate::robot::Robot>,
-) -> Result<(s50_board::Config, s50_board::Publish), String> {
+) -> Result<BoardRun, String> {
     let mut args = args.peekable();
     let mut root = None;
     let mut flash = None;
@@ -31,7 +28,8 @@ pub(super) fn config_from(
     let mut record_slam: Option<PathBuf> = None;
     let mut ap_speed = s50_board::ApSpeed::default();
     let mut map_saving = false;
-    let mut publish = s50_board::Publish::default();
+    let mut robot_map = None;
+    let mut slam_file = None;
     while let Some(arg) = args.next() {
         let flag = arg.to_str().ok_or("invalid option encoding")?;
         match flag {
@@ -59,7 +57,7 @@ pub(super) fn config_from(
             // The robot's own map every SECONDS of virtual time (s50_board::RobotMap).
             "--robot-map" => {
                 let value = args.next().and_then(|v| v.into_string().ok()).unwrap_or_default();
-                publish.robot_map = s50_board::robot_map_period(&value).map_err(|e| format!("--{e}"))?;
+                robot_map = s50_board::robot_map_period(&value).map_err(|e| format!("--{e}"))?;
             }
             // Unattended runs go as fast as the host allows unless asked.
             "--pace" => {
@@ -116,41 +114,51 @@ pub(super) fn config_from(
     if let Some(path) = record_slam {
         let from = scene_json.as_ref().or(scene_file.as_ref()).ok_or("--record-slam needs a scene file")?;
         let name = from.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        publish.record_slam = Some((path, name));
+        slam_file = Some((path, name));
     }
     let scene = match (scene_json, scene_file) {
         (Some(file), None) | (None, Some(file)) => self::scene_file(&file)?,
         _ => return Err("--scene SCENE.json or --scene-command FILE required".into()),
     };
-    let config = s50_board::Config {
-        robot,
-        registers: Default::default(),
-        boot: match (root, flash) {
-            (Some(root), None) => s50_board::BootSource::Directory(root),
-            (None, Some(image)) => s50_board::BootSource::Flash(image),
-            _ => return Err("one of --root DIR or --flash FILE is required".into()),
-        },
-        kernel,
-        firmware: firmware.ok_or("--firmware FILE required")?,
-        scene,
-        magnetic_field_ut,
-        unicorn_lib: unicorn_lib.ok_or("--unicorn-library FILE required")?,
-        shim_dir: shim_dir.ok_or("--shim-dir DIR required")?,
-        worker,
-        seconds,
-        auto_clean,
-        realtime,
-        parallel,
-        trace,
-        trace_duty,
-        ap_speed,
-        map_saving,
+    let boot = match (root, flash) {
+        (Some(root), None) => ImageArtifacts::BootDirectory { root, kernel },
+        (None, Some(_)) if kernel.is_some() => {
+            return Err("another kernel goes with a boot directory, not with a flash image".into())
+        }
+        (None, Some(image)) => ImageArtifacts::FlashImage(image),
+        _ => return Err("one of --root DIR or --flash FILE is required".into()),
     };
-    Ok((config, publish))
+    let firmware = ImageArtifacts::Raw(firmware.ok_or("--firmware FILE required")?);
+    let [ap, mcu] = crate::host::board_slots(&robot);
+    let emulation = Emulation {
+        scene,
+        unicorn: unicorn_lib.ok_or("--unicorn-library FILE required")?,
+        shim: shim_dir.ok_or("--shim-dir DIR required")?,
+        worker,
+        parallel,
+        speed: ap_speed,
+        map_saving,
+        magnetic_field_ut,
+        trace_duty,
+        record_slam: slam_file,
+        ..Default::default()
+    };
+    if let Some(period) = robot_map {
+        emulation.robot_map.ask(Some(period));
+    }
+    Ok(BoardRun {
+        robot,
+        images: [(ap, SlotImage::Vendor { artifacts: boot }), (mcu, SlotImage::Vendor { artifacts: firmware })].into(),
+        emulation,
+        seconds,
+        unattended: auto_clean,
+        realtime,
+        trace,
+    })
 }
 
 pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(), String> {
-    let (config, publish) = cli_config(robot)?;
+    let run = run_from(std::env::args_os().skip(1), robot)?;
     let (tx, rx) = mpsc::sync_channel(QUEUE_CAPACITY);
     std::thread::Builder::new()
         .name("sweepersim-allwinner-r16-input".into())
@@ -183,9 +191,24 @@ pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(), Stri
         })
         .map_err(|e| format!("cannot start control reader: {e}"))?;
     // EOF is not quit: unattended boot tests commonly use /dev/null.
-    let mut next = s50_board::apps_commands(|| rx.try_recv().ok());
-    let mut stdout = io::stdout().lock();
-    let mut listen = |_, report| s50_board::apps_write(&mut stdout, &report);
-    s50_board::run_publishing(config, publish, None, &mut listen, &mut next)?;
-    stdout.flush().map_err(|e| e.to_string())
+    run.run(move || rx.try_recv().ok(), Stdout)?;
+    io::stdout().flush().map_err(|e| e.to_string())
+}
+
+/// The program's output, for the two writers of a run's text.
+#[derive(Clone, Copy)]
+struct Stdout;
+
+impl Write for Stdout {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        io::stdout().write(bytes)
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        io::stdout().write_all(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        io::stdout().flush()
+    }
 }

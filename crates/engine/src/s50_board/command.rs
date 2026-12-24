@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What a run is asked to do while it goes, as values.
+//! What a line of the apps asks of a run, as a value.
 
 use crate::{processor::Inspect, session::FaultSpec};
 
@@ -18,10 +18,6 @@ pub(crate) enum Command {
     /// Change the world or a part at a virtual time, now when none is given.
     Fault { id: u64, at_ns: Option<u64>, spec: FaultSpec },
     Inspect(Inspect),
-    /// Type on the guest's console; the answer carries the ticket back.
-    Uart0 { ticket: u64, bytes: Vec<u8> },
+    /// Type on the guest's console.
+    Uart0 { bytes: Vec<u8> },
 }
-
-/// Where a run's commands come from: `None` while there is none, an error for
-/// words that are no command, which the board refuses with that reason.
-pub(crate) type Control<'a> = dyn FnMut() -> Option<Result<Command, String>> + 'a;

@@ -26,7 +26,10 @@ mod report;
 
 use crate::s50_board::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
-use crate::processor::{allwinner_r16::{Boot, LinuxChip, Options as ChipOptions, WorkerConfig, R16}, Happened, Point, Processor, Value};
+use crate::processor::{
+    allwinner_r16::{Boot, LinuxChip, Options as ChipOptions, WorkerConfig, R16},
+    Happened, Inspect, Inspected, Point, Processor, Value,
+};
 use crate::{slam::AP_HZ, tick};
 
 /// The R16's counter, 24 MHz.
@@ -35,7 +38,7 @@ use crate::s50_board::peer::{ApInputs, Frame, Peer, RaySample};
 pub(crate) use apps_text::{event_rows, line as apps_line, write as apps_write};
 pub(crate) use report::*;
 pub(crate) use command::*;
-pub(crate) use apps_text::commands as apps_commands;
+pub(crate) use apps_text::{command as apps_command, FAULT_USAGE};
 use crate::slam::record::{self as slam_record, Epochs, Recorder};
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
@@ -54,7 +57,7 @@ mod map_publish;
 mod board;
 mod board_output;
 mod board_mcu;
-mod board_commands;
+mod board_inputs;
 mod board_loop;
 pub use ap_speed::*;
 use boot_image::*;
@@ -63,6 +66,8 @@ pub(crate) use lds::*;
 use taps::*;
 use mcu_link::*;
 pub(crate) use map_publish::*;
+pub(crate) use board::Board;
+pub(crate) use board_loop::Turns;
 use board::*;
 
 const HZ: u64 = 24_000_000;
@@ -93,14 +98,14 @@ const KEY_MS: u32 = 250;
 
 /// What the AP's Linux starts from.
 #[derive(Clone, Debug)]
-pub(super) enum BootSource {
+pub(crate) enum BootSource {
     /// A directory holding Image, params, fex.bin, flat.cpio and app/start.
     Directory(PathBuf),
     /// A whole-disk flash image, which the robot reads and writes.
     Flash(PathBuf),
 }
 
-pub(super) struct Config {
+pub(crate) struct Config {
     pub robot: std::sync::Arc<crate::robot::Robot>,
     pub registers: crate::library_runner::register_library::Selection,
     pub boot: BootSource,
@@ -116,8 +121,8 @@ pub(super) struct Config {
     pub shim_dir: PathBuf,
     /// The `sweepersim-unicorn-worker` executable; found next to this one when `None`.
     pub worker: Option<PathBuf>,
-    /// Absolute virtual duration. `None` runs until `quit`.
-    pub seconds: Option<f64>,
+    /// The AP tick at which the run ends; `None` runs until it is stopped.
+    pub end: Option<u64>,
     /// Press Start/Clean at 120 s and check the service milestones at the end.
     pub auto_clean: bool,
     /// Never let committed AP time run ahead of the wall clock.
@@ -146,74 +151,43 @@ fn input_banner(out: &mut Listener, digest: &str, custom: bool, boot: &BootSourc
     out(0, Report::Setup(world.banner()))
 }
 
-/// A scheduled change to the world.
-struct Fault {
-    /// None once applied: what remains is the end of its duration.
-    id: Option<u64>,
-    /// AP ticks.
-    at: u64,
-    spec: crate::session::FaultSpec,
-}
+impl Board {
+    /// The board switched off at time zero, with what `publish` asks to see.
+    pub(crate) fn open(
+        config: &Config,
+        publish: Publish,
+        recorder: Option<crate::observe::telemetry::Recorder>,
+    ) -> Result<Self, String> {
+        let mut board = Board::wired(config, recorder)?;
+        board.robot_map = publish.robot_map.map(|seconds| RobotMap::new(seconds, 0));
+        if publish.board_view || publish.battery_soc.is_some() {
+            board.peer.configure(publish.battery_soc, publish.board_view)?;
+        }
+        if let Some((path, scene)) = &publish.record_slam {
+            let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let mut header = slam_record::header_for(&config.robot, &config.robot.name, scene);
+            header.push(board.compass.world.header());
+            board.slam = Some(Recorder::new(std::io::BufWriter::new(file), &header)?);
+            board.scene.keep_ticks = true;
+        }
+        Ok(board)
+    }
 
-impl Fault {
-    /// `None` for a change that the robot's parts cannot take.
-    fn scheduled(id: u64, at_ns: Option<u64>, spec: crate::session::FaultSpec, floors: &[String]) -> Option<Self> {
-        crate::physics::disturbances::Disturbance::from_spec(&spec, false, &[], floors).ok()?;
-        Some(Self { id: Some(id), at: at_ns.map_or(0, |ns| AP_CLOCK.cycles(tick::at_ns(ns))), spec })
+    /// Say how the run is set up, before anything runs.
+    pub(crate) fn announce(&self, config: &Config, out: &mut Listener) -> Result<(), String> {
+        // The host field stays last: comparisons of runs drop it.
+        // The speed is always stated, so a log says which speed made it.
+        if config.registers.ap.is_some() {
+            out(0, Report::Setup("PROCESSOR ap=native-r16".into()))?;
+        } else {
+            let speed = format!(" · AP speed {}x", config.ap_speed);
+            let engine = format!("UNICORN 2.1.4 ARMv7-A Cortex-A7 · sun8i · 512 MiB · explore{speed} · sweepersim-unicorn-worker");
+            out(0, Report::Setup(engine))?;
+            input_banner(out, &self.image_sha256, config.kernel.is_some(), &config.boot, self.compass.world)?;
+        }
+        if config.registers.mcu.is_some() { out(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?; }
+        Ok(())
     }
-}
-
-/// Boot the board and run it until the virtual duration elapses or `control`
-/// yields `quit`. Everything the observer needs is written to `emit` one line
-/// at a time, with what `publish` asks for as well.
-pub(super) fn run_publishing(
-    config: Config,
-    publish: Publish,
-    recorder: Option<crate::observe::telemetry::Recorder>,
-    out: &mut Listener,
-    control: &mut Control,
-) -> Result<(), String> {
-    let mut board = Board::open(&config, recorder)?;
-    board.robot_map = publish.robot_map.map(|seconds| RobotMap::new(seconds, 0));
-    if publish.board_view || publish.battery_soc.is_some() {
-        board.peer.configure(publish.battery_soc, publish.board_view)?;
-    }
-    if let Some((path, scene)) = &publish.record_slam {
-        let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut header = slam_record::header_for(&config.robot, &config.robot.name, scene);
-        header.push(board.compass.world.header());
-        board.slam = Some(Recorder::new(std::io::BufWriter::new(file), &header)?);
-        board.scene.keep_ticks = true;
-    }
-    // The host field stays last: comparisons of runs drop it.
-    // The speed is always stated, so a log says which speed made it.
-    if config.registers.ap.is_some() {
-        out(0, Report::Setup("PROCESSOR ap=native-r16".into()))?;
-    } else {
-        let speed = format!(" · AP speed {}x", config.ap_speed);
-        let engine = format!("UNICORN 2.1.4 ARMv7-A Cortex-A7 · sun8i · 512 MiB · explore{speed} · sweepersim-unicorn-worker");
-        out(0, Report::Setup(engine))?;
-        input_banner(out, &board.image_sha256, config.kernel.is_some(), &config.boot, board.compass.world)?;
-    }
-    if config.registers.mcu.is_some() { out(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?; }
-    let result = board.begin(out, control).and_then(|mut turns| {
-        while board.turn(&mut turns, out, control)? {}
-        board.land(out)
-    });
-    let summary = board.summary(out);
-    let recorded = board.slam.as_mut().map_or(Ok(()), |slam| slam.finish());
-    let cost = &board.robot_map_cost;
-    if cost.count > 0 {
-        // Host time, so not on the run's output, which two runs must share.
-        eprintln!(
-            "ROBOT_MAP_HOST publications={} total_ms={:.3} mean_us={:.1} peak_us={}",
-            cost.count,
-            cost.total.as_secs_f64() * 1e3,
-            cost.total.as_secs_f64() * 1e6 / cost.count as f64,
-            cost.peak.as_micros(),
-        );
-    }
-    result.and(summary).and(recorded)
 }
 
 #[cfg(test)]

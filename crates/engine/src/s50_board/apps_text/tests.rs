@@ -22,7 +22,7 @@ fn the_apps_text_is_unchanged() {
         (Report::Sense { mcu_ticks: 72, values: vec![("sense.wall.adc".into(), 3.0)], at: None }, "SENSE at_ns=1000 sense.wall.adc=3"),
         (Report::McuEvents { rows: vec![[1, 2, 3, 4], [5, 6, 7, 8]], epochs: None }, "MCU_EVENTS [[1,2,3,4],[5,6,7,8]]"),
         (Report::ExploreUnresolved(None), "R16_UNRESOLVED explore btn_error=None"),
-        (Report::Refused { ticket: None, why: "expected pause-at NS".into() }, "CONTROL_ERROR expected pause-at NS"),
+        (Report::Refused { why: "expected pause-at NS".into() }, "CONTROL_ERROR expected pause-at NS"),
     ] {
         assert_eq!(line(&report), text);
     }

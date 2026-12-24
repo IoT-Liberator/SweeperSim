@@ -5,6 +5,7 @@
 //! session drives the robot it opens through [`Robot`].
 
 mod custom;
+mod emulation;
 mod library;
 mod mijia_g1;
 mod roborock_s50;
@@ -13,13 +14,14 @@ mod switchbot_k10_plus;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use emulation::{Emulation, MapRequest};
 pub(crate) use library::clock as library_clock;
 
 use crate::{
     library_runner::engine::{Graph, SceneSpec},
     processor::{Inspect, Inspected},
     robot::Robot as Description,
-    session::{Event, Input, LocalTicks, Observation, SceneState, SlotId, SlotImage, StampTiming, VirtualTime},
+    session::{Event, Injection, Input, LocalTicks, Observation, Pace, SceneState, SlotId, SlotImage, StampTiming, VirtualTime},
 };
 use std::{collections::BTreeMap, io::Write, sync::Arc};
 
@@ -50,6 +52,13 @@ pub(crate) struct Setup {
     pub trace: bool,
     /// The apps' observer text goes here.
     pub observer: Option<Box<dyn Write + Send>>,
+    /// The wall-clock pace asked for, for a robot that holds it by itself.
+    pub pace: Pace,
+    /// Presses the robot makes by itself at their time, with their tickets:
+    /// those its session's capabilities let be asked for before the start.
+    pub scheduled: Vec<(u64, Injection)>,
+    /// How emulated chips are run; a robot without them ignores it.
+    pub emulation: Emulation,
 }
 
 impl Setup {

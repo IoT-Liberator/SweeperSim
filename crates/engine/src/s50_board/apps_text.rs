@@ -37,7 +37,7 @@ pub(crate) fn command(line: &str) -> Option<Result<Command, String>> {
             Err(why) => return Some(Err(why)),
         },
         ["uart0", data @ ..] => match hex_bytes(data) {
-            Some(bytes) => Command::Uart0 { ticket: 0, bytes },
+            Some(bytes) => Command::Uart0 { bytes },
             None => return Some(Err("expected uart0 HEXBYTES".into())),
         },
         _ => {
@@ -47,15 +47,6 @@ pub(crate) fn command(line: &str) -> Option<Result<Command, String>> {
         }
     };
     Some(Ok(command))
-}
-
-/// The commands of a source of lines.
-pub(crate) fn commands(mut lines: impl FnMut() -> Option<String>) -> impl FnMut() -> Option<Result<Command, String>> {
-    move || loop {
-        if let Some(said) = command(&lines()?) {
-            return Some(said);
-        }
-    }
 }
 
 pub(crate) const FAULT_USAGE: &str = "expected fault ID AT_NS|- DUR_NS|- KIND TARGET on|off [NAME=N]";

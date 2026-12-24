@@ -2,7 +2,8 @@
 use super::*;
 use crate::{
     library_runner::engine::{Graph, SceneSpec},
-    session::{SceneConfig, SceneState, StartPose},
+    robot::ImageKind,
+    session::{ImageArtifacts, Pace, SceneConfig, SceneState, SlotImage, StartPose},
 };
 
 /// Each model's description names its class; any other board gets the plain one.
@@ -21,17 +22,41 @@ fn a_board_has_its_class() {
     }
 }
 
-/// `model` with one test library as the whole robot.
-fn library_robot(model: &str) -> Box<dyn Robot> {
-    let robot = std::sync::Arc::new(crate::robot::resolve_value(model).unwrap().robot);
-    let library = crate::library_runner::firmware::test_library("set_once");
-    let graph = Graph::of(robot, &[("all".to_string(), library.clone())]).unwrap();
+/// A run in a walled room of 4 x 3 m.
+fn setup(processors: Processors) -> Setup {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let scene = SceneSpec::parse(&format!("lidar 80 60 0.05 2 1.5 0 {grid}")).unwrap();
     let config = SceneConfig { asset: "unused".into(), start: StartPose::Dock };
     let scene_state = std::sync::Arc::new(SceneState { revision: 0, config, objects: Vec::new() });
-    let setup = Setup { processors: Processors::Libraries(graph), scene, end: None, sample_ms: 10, scene_state, battery_soc: None, trace: false, observer: None };
+    Setup {
+        processors,
+        scene,
+        end: None,
+        sample_ms: 10,
+        scene_state,
+        battery_soc: None,
+        trace: false,
+        observer: None,
+        pace: Pace::Maximum,
+        scheduled: Vec::new(),
+        emulation: emulation(),
+    }
+}
+
+/// Emulated chips with nothing to run them on: the scene only.
+fn emulation() -> Emulation {
+    let wall = "#".repeat(80);
+    let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
+    Emulation { scene: format!("lidar 80 60 0.05 2 1.5 0 {grid}"), ..Default::default() }
+}
+
+/// `model` with one test library as the whole robot.
+fn library_robot(model: &str) -> Box<dyn Robot> {
+    let robot = std::sync::Arc::new(crate::robot::resolve_value(model).unwrap().robot);
+    let library = crate::library_runner::firmware::test_library("set_once");
+    let graph = Graph::of(robot, &[("all".to_string(), library.clone())]).unwrap();
+    let setup = setup(Processors::Libraries(graph));
     let class = class_of(setup.robot().board.as_deref());
     let opened = (class.open)(setup).unwrap();
     std::fs::remove_file(library).unwrap();
@@ -68,5 +93,51 @@ fn an_undescribed_sensor_is_absent() {
         let names = seen.signals.iter().map(|(n, _)| n.clone()).chain(seen.observation.sensors.iter().map(|s| s.sensor.0.clone()));
         let found: Vec<String> = names.filter(|n| undescribed(n)).collect();
         assert_eq!(!found.is_empty(), has_them, "{model}: {found:?}");
+    }
+}
+
+#[path = "../../tests/common/files.rs"]
+#[allow(dead_code)]
+mod files;
+
+/// A library that `kind` asks for, in the place of the processor `slot`.
+fn image(slot: &str, kind: ImageKind) -> SlotImage {
+    let target = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
+    match kind {
+        ImageKind::FirmwareLibrary => {
+            SlotImage::FirmwareLibrary { path: crate::library_runner::firmware::test_library("set_once") }
+        }
+        ImageKind::RegisterLibrary => {
+            let name = if slot == "mcu" { "s50_mcu_registers" } else { "s50_ap_registers" };
+            SlotImage::RegisterLibrary { path: files::built(&target, name) }
+        }
+        // The motion processor takes a raw image, a Linux one a flash image.
+        ImageKind::Image if slot == "mcu" => SlotImage::Vendor { artifacts: ImageArtifacts::Raw("/no/such/image".into()) },
+        ImageKind::Image => SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage("/no/such/image".into()) },
+    }
+}
+
+/// Every model opens as its own class for every set of processors it lists:
+/// the class that emulates a board also runs it.
+#[test]
+fn every_model_has_its_class() {
+    for model in crate::robot::builtin_model_ids() {
+        let robot = std::sync::Arc::new(crate::robot::resolve_value(model).unwrap().robot);
+        for set in crate::robot::choices(&robot) {
+            let images: std::collections::BTreeMap<String, SlotImage> =
+                set.iter().map(|(&slot, &kind)| (slot.to_string(), image(slot, kind))).collect();
+            let processors = match images.values().next() {
+                // One test library serves as the whole robot.
+                Some(SlotImage::FirmwareLibrary { path }) => {
+                    Processors::Libraries(Graph::of(robot.clone(), &[("all".to_string(), path.clone())]).unwrap())
+                }
+                _ => Processors::Images { robot: robot.clone(), images, seed: 0 },
+            };
+            let class = class_of(robot.board.as_deref());
+            let opened = (class.open)(setup(processors));
+            if let Err(why) = opened {
+                assert!(why.contains("/no/such/image") || why.contains("worker"), "{model} {set:?}: {why}");
+            }
+        }
     }
 }

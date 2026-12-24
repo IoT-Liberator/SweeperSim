@@ -70,15 +70,15 @@ pub(crate) enum Report {
     Paused(bool),
     Tracing(bool),
     Key { key: char, acknowledged: bool },
-    Uart0Queued { ticket: u64, count: usize },
+    Uart0Queued { count: usize },
     Uart0Drained,
     RobotMapEvery(Option<f64>),
     FaultApplied { id: u64, at_ns: u64 },
     /// The run stopped where `pause-at` asked.
     Deadline { ap_ticks: u64 },
     Inspected(Result<crate::processor::Inspected, String>),
-    /// A command that cannot be done; `ticket` when it was console input.
-    Refused { ticket: Option<u64>, why: String },
+    /// A command that cannot be done.
+    Refused { why: String },
 }
 
 #[derive(Clone, Copy)]

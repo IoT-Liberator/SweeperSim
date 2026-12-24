@@ -107,7 +107,7 @@ fn board_circuits(compass: &compass::Compass) -> Vec<sweepersim_worker_link::cir
     compass.circuits.iter().chain(&compass.others).cloned().collect()
 }
 
-pub(super) struct Board {
+pub(crate) struct Board {
     pub(super) image_sha256: String,
     /// The AP.
     pub(super) chip: Box<dyn LinuxChip>,
@@ -133,12 +133,8 @@ pub(super) struct Board {
     pub(super) klog: Option<KlogGrep>,
     pub(super) robot_map: Option<RobotMap>,
     pub(super) robot_map_cost: PublishCost,
-    /// Changes scheduled in AP ticks.
-    pub(super) faults: Vec<Fault>,
     /// The floor sensors a fault may name.
     pub(super) floors: Vec<String>,
-    /// Pause at the first slice at or after this AP tick.
-    pub(super) pause_at: Option<u64>,
     /// The board view's values as last printed.
     pub(super) sensed: BTreeMap<std::sync::Arc<str>, f64>,
     pub(super) peer: Peer,
@@ -148,8 +144,8 @@ pub(super) struct Board {
     pub(super) console_pending: bool,
     pub(super) auto_clean: bool,
     pub(super) realtime: bool,
+    /// The AP tick at which the run ends.
     pub(super) target: Option<u64>,
-    pub(super) seconds: Option<f64>,
     /// Last 512 bytes the guest wrote to UART0.
     pub(super) tail: VecDeque<u8>,
     /// Current UART0 line for the observer's console.
@@ -166,7 +162,8 @@ pub(super) struct Board {
     pub(super) clean_error: Option<String>,
     pub(super) stop: Option<String>,
     pub(super) quit: bool,
-    pub(super) paused: Option<Instant>,
+    /// Since when the run stands still.
+    pub(super) stood: Option<Instant>,
     pub(super) tap: Tap,
     pub(super) linux_tap: LinuxTap,
     pub(super) slam: Option<Slam>,
@@ -177,6 +174,8 @@ pub(super) struct Board {
     pub(super) parallel: bool,
     /// The MCU is running an interval whose reply has not been collected.
     pub(super) flying: bool,
+    /// Its reply, taken in early to read the MCU.
+    pub(super) held: Option<Frame>,
     /// Intervals started beside an AP slice, and how many carried AP bytes.
     pub(super) launched: u64,
     pub(super) fed: u64,
@@ -189,15 +188,9 @@ pub(super) struct Board {
 }
 
 impl Board {
-    pub(super) fn open(config: &Config, mut recorder: Option<crate::observe::telemetry::Recorder>) -> Result<Self, String> {
+    pub(super) fn wired(config: &Config, mut recorder: Option<crate::observe::telemetry::Recorder>) -> Result<Self, String> {
         check_scanner(&config.robot.scanner(), &config.robot.name)?;
-        let target = match config.seconds {
-            Some(s) if !s.is_finite() || s < 0.0 || s > 1e9 => {
-                return Err("invalid virtual duration".into());
-            }
-            Some(s) => Some((s * HZ as f64) as u64),
-            None => None,
-        };
+        let target = config.end;
         let world = compass::WorldField::resolve(&config.scene, config.magnetic_field_ut)?;
         let trace_qmc = recorder.as_ref().is_some_and(|r| r.extended());
         let options = ChipOptions { end: target, beside: config.parallel, trace_reads: trace_qmc };
@@ -285,8 +278,6 @@ impl Board {
             robot_map: None,
             floors: config.robot.floor_names(),
             robot_map_cost: PublishCost::default(),
-            faults: Vec::new(),
-            pause_at: None,
             sensed: BTreeMap::new(),
             peer,
             link: Link {
@@ -299,7 +290,6 @@ impl Board {
             auto_clean: config.auto_clean,
             realtime: config.realtime,
             target,
-            seconds: config.seconds,
             tail: VecDeque::with_capacity(512),
             echo: Vec::new(),
             lines: Vec::new(),
@@ -310,7 +300,7 @@ impl Board {
             clean_error: None,
             stop: None,
             quit: false,
-            paused: None,
+            stood: None,
             tap: Tap { on: config.trace, ..Tap::default() },
             linux_tap: LinuxTap::default(),
             slam: None,
@@ -320,6 +310,7 @@ impl Board {
             sleep_gap_peak_us: 0.0,
             parallel: config.parallel,
             flying: false,
+            held: None,
             launched: 0,
             fed: 0,
             caught_up: 0,
