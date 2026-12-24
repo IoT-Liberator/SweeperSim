@@ -715,3 +715,12 @@ fn a_renamed_s50_keeps_its_profile() {
     assert_eq!(mine.name, "my_robot");
     assert_eq!((mine.model.profile, mine.board, mine.processors), (s50.model.profile, s50.board, s50.processors));
 }
+
+/// A wire and a circuit on a processor the robot does not have are the same
+/// mistake and get the same sentence.
+#[test]
+fn a_wire_on_a_missing_processor_is_refused() {
+    let wrong = BUILT_IN.replacen("\"encoder_left\">mcu:PE9<", "\"encoder_left\">motor:PE9<", 1);
+    assert_ne!(wrong, BUILT_IN);
+    assert_eq!(Robot::parse(&wrong).unwrap_err(), "sim:wires: encoder_left: there is no processor motor");
+}
