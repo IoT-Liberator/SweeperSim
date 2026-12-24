@@ -20,10 +20,10 @@ pub(crate) fn reading(present: bool, lit: bool) -> u16 {
     code(sensor.volts(lit) / REFERENCE_V)
 }
 
-/// The readings last put at the pins.
+/// Which receivers saw light when the pins were last written.
 #[derive(Default)]
 pub(crate) struct Floor {
-    last: Option<Vec<u16>>,
+    last: Option<[bool; 8]>,
 }
 
 /// The strobe is a GPIO output normally. The wheel service sequence selects
@@ -63,14 +63,15 @@ pub(crate) fn readings(mcu: &Mcu, pinout: &Pinout, robot: &Robot) -> [Option<u16
 /// batch of the bench.
 pub(crate) fn update(mcu: &Mcu, pinout: &Pinout, floor: &mut Floor, ground: [bool; 8]) {
     let lit = lit(mcu, pinout);
-    let readings: Vec<u16> = ground[..pinout.floor.len()].iter().map(|&present| reading(present, lit)).collect();
-    if floor.last.as_ref() == Some(&readings) {
+    let returns = ground.map(|present| present && lit);
+    if floor.last == Some(returns) {
         return;
     }
-    for (at, &level) in pinout.floor.iter().zip(&readings) {
-        mcu.gpio_set_analog(at.port, at.pin, level.into());
+    floor.last = Some(returns);
+    for (at, returned) in pinout.floor.iter().zip(returns) {
+        // A lit emitter over floor is what returns light.
+        mcu.gpio_set_analog(at.port, at.pin, reading(returned, true).into());
     }
-    floor.last = Some(readings);
 }
 
 #[cfg(test)]
