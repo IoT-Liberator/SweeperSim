@@ -671,6 +671,8 @@
       </sim:mop_module>
     </sim:cleaning_mechanisms>
     <sim:sensors>
+      <!-- The dust bin's switch. -->
+      <sim:switches/>
       <sim:charging_contacts>
         <sim:size>0.02 0.012</sim:size>
         <sim:left>0.095 0.03 0</sim:left>
@@ -726,13 +728,20 @@
         </sim:electrical_channels>
       </sim:docking_ir_system>
     </sim:sensors>
-    <!-- What the applications read as motor currents, as 12-bit shares of the
-         converter's 1.8 V: 0.3 V for a wheel or the fan, 0.1 V for the main
-         brush, 0.06 V for the side brush, at any duty. The scales in mA, which
-         only load the battery, and the tachometer are estimates too. -->
+    <!-- The wheel motors with their gears, seen from the axle: unconfirmed,
+         chosen to give the 0.45 Nm and 11.33 rad/s above at 14.4 V. -->
+    <sim:wheel_motor>
+      <sim:resistance_ohm>40.7</sim:resistance_ohm>
+      <sim:back_emf_v_per_rad_s>1.27</sim:back_emf_v_per_rad_s>
+      <sim:torque_nm_per_a>1.27</sim:torque_nm_per_a>
+      <sim:reference_v>14.4</sim:reference_v>
+    </sim:wheel_motor>
+    <!-- Motor currents reach the converter's 1.8 V through full scales in mA
+         that are unconfirmed: a wheel rolling freely reads about 0.3 V, as do
+         the fan, the main brush 0.1 V and the side brush 0.06 V at any duty.
+         The tachometer is an estimate too. -->
     <sim:motor_feedback>
-      <sim:current_ma>1800 1800 6000 9000 4400</sim:current_ma>
-      <sim:wheel_counts>683 683</sim:wheel_counts>
+      <sim:current_ma>285 285 6000 9000 4400</sim:current_ma>
       <sim:fan_counts>683 683</sim:fan_counts>
       <sim:main_brush_counts>228 228</sim:main_brush_counts>
       <sim:side_brush_counts>137 137</sim:side_brush_counts>
