@@ -12,7 +12,7 @@ use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use sweepersim_firmware::c;
-use sweepersim_sil::{io::{Board, IrEdge}, Sensors};
+use crate::pins::{Board, IrEdge, Sensors};
 
 /// Size of each processor's flash.
 const STORAGE_BYTES: usize = 65536;
@@ -22,6 +22,8 @@ pub(crate) const PORT_BYTES: usize = 16 << 10;
 const CONSOLE_BYTES: usize = 1 << 20;
 /// The function a firmware library exports.
 pub(crate) const EXPORT: &[u8] = b"sweepersim_firmware\0";
+/// What the libraries of the interfaces before 0.2.0 export.
+const OUTDATED: [&[u8]; 3] = [b"s50_sil_v1_create\0", b"sweepersim_sil_v2_create\0", b"s50_sil_io_v1_step\0"];
 /// A copy of a library that no other processor loads, so that its statics are
 /// its own and start fresh. Removed with this value.
 struct PrivateCopy(PathBuf);
@@ -140,10 +142,14 @@ impl Loaded {
         let copy = PrivateCopy::of(path)?;
         let library = open_library(&copy.0, path)?;
         let export = library.symbol(EXPORT).map_err(|_| {
-            if library.symbol(b"sweepersim_register_library_v1_supports\0").is_ok() {
-                Message::LibraryIsRegisters { file: &file.to_string() }.text()
+            let file = &file.to_string();
+            let has = |name: &[u8]| library.symbol(name).is_ok();
+            if has(b"sweepersim_register_library_v1_supports\0") {
+                Message::LibraryIsRegisters { file }.text()
+            } else if OUTDATED.iter().any(|name| has(name)) {
+                Message::LibraryOutdated { file }.text()
             } else {
-                format!("{file} does not export sweepersim_firmware, so it is not a firmware library.")
+                Message::LibraryUnknown { file }.text()
             }
         })?;
         // SAFETY: the symbol has the type the interface gives it; the first two
@@ -157,10 +163,9 @@ impl Loaded {
             let size = table.cast::<u32>().read() as usize;
             let version = table.cast::<u32>().add(1).read();
             if version != c::VERSION {
-                return Err(format!(
-                    "{file} was built for version {version} of the firmware interface; this SweeperSim has version {}.",
-                    c::VERSION
-                ));
+                let message =
+                    Message::LibraryVersion { file: &file.to_string(), version: version.into(), own: c::VERSION.into() };
+                return Err(message.text());
             }
             if size < std::mem::size_of::<c::Firmware>() {
                 return Err(format!("{file}: its description of itself is cut short."));
@@ -211,9 +216,9 @@ unsafe fn read(text: *const c_char) -> Option<String> {
 
 fn open_library(path: &Path, shown: &Path) -> Result<Library, String> {
     Library::open(path).map_err(|why| {
-        let shown = shown.display();
-        let why = why.replace(&*path.to_string_lossy(), &shown.to_string());
-        format!("{shown} could not be loaded: {why}. A firmware library must be one complete file.")
+        let shown = shown.display().to_string();
+        let why = why.replace(&*path.to_string_lossy(), &shown);
+        Message::LibraryLoad { file: &shown, why: &why }.text()
     })
 }
 
@@ -224,11 +229,6 @@ pub(crate) fn made_for(path: &Path) -> Option<(Option<String>, String)> {
     // SAFETY: the strings of the table live while the library is loaded.
     let (boards, processors) = unsafe { (read(loaded.table.boards), read(loaded.table.processors)) };
     Some((boards, processors.unwrap_or_default()))
-}
-
-/// Whether the library at `path` speaks the firmware interface.
-pub(crate) fn exported(path: &Path) -> Result<bool, String> {
-    Ok(open_library(path, path)?.symbol(EXPORT).is_ok())
 }
 
 impl Firmware {
@@ -245,7 +245,7 @@ impl Firmware {
             let board = seat.robot.board.as_deref().unwrap_or("");
             if !boards.split_whitespace().any(|b| b == board) {
                 let has = if board.is_empty() { "none" } else { board };
-                return Err(format!("{name} is for the board {boards}; this robot has {has}."));
+                return Err(Message::LibraryBoard { name: &name, boards: &boards, has }.text());
             }
         }
         let processors = processors.unwrap_or_default();
@@ -253,7 +253,7 @@ impl Firmware {
         let alone = crate::robot::lanes(&seat.robot.processors).len() == 1;
         if !processors.split_whitespace().any(|p| p == seat.processor || (alone && p == crate::robot::ALL)) {
             let can = processors.split_whitespace().collect::<Vec<_>>().join(" or ");
-            return Err(format!("{name} can be {can}, not {}.", seat.processor));
+            return Err(Message::LibraryProcessor { name: &name, can: &can, processor: seat.processor }.text());
         }
         let (Some(start), Some(_), Some(_)) = (table.start, table.step, table.stop) else {
             return Err(format!("{name} lacks a function: it needs start, step and stop."));

@@ -1,7 +1,7 @@
 //! The sensor view of the S50 board: what stands at the microcontroller's
 //! pins, read from the peripheral block that both the software-in-the-loop
 //! board model and the emulated board drive. Nothing here is world truth.
-use sweepersim_sil::io::{self, Board};
+use crate::pins::{self as io, Board};
 use s50_stm32::Mcu;
 
 /// Floor receivers in the order left front, right front, left side, right side.
@@ -17,7 +17,6 @@ pub(crate) struct Switched {
 
 pub(crate) fn view(
     mcu: &Mcu,
-    tick: u64,
     power: Option<&crate::dock::Board>,
     wall: Option<u16>,
     switched: Switched,
@@ -26,9 +25,6 @@ pub(crate) fn view(
 ) -> Board {
     let adc = |(port, pin): (u32, u32)| mcu.sys().p.gpio.borrow().analog_pin_value(port as _, pin as _).unwrap_or(0);
     let mut view = Board {
-        abi: io::ABI,
-        size: std::mem::size_of::<Board>() as u32,
-        tick,
         ir_levels: 7,
         cliff_adc: CLIFF_PINS.map(adc),
         wall_adc: wall.unwrap_or(0),

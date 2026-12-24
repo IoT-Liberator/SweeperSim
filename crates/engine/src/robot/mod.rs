@@ -74,6 +74,14 @@ pub struct ProcessorSpec {
     pub linux: bool,
 }
 
+/// Whether one processor drives the wheels for another that navigates, or does
+/// both itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Topology {
+    Distributed,
+    Direct,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Motion,
@@ -173,11 +181,11 @@ impl Robot {
 
 
     /// Who drives the wheels.
-    pub fn topology(&self) -> sweepersim_sil::Topology {
+    pub fn topology(&self) -> Topology {
         if self.processors.iter().any(|p| p.role == Role::Both) {
-            sweepersim_sil::Topology::Direct
+            Topology::Direct
         } else {
-            sweepersim_sil::Topology::Distributed
+            Topology::Distributed
         }
     }
 

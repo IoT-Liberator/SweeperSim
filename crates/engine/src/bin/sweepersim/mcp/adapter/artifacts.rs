@@ -13,10 +13,10 @@ impl Adapter {
     }
 
     pub(super) fn default_slots(&self, model: &Model) -> Value {
-        // The owner's libraries are the S50's, one for each processor.
-        if !model.facts.direct && self.artifacts.contains_key("owner_ap") {
-            let ids = ["owner_ap", "owner_mcu"];
-            return Value::Object(model.facts.slots.iter().zip(ids).map(|(slot, id)| (slot.clone(), json!(id))).collect());
+        // The owner's libraries, where their slots are this robot's.
+        let owner = &self.options.libraries;
+        if !owner.is_empty() && owner.iter().all(|(slot, _)| slot == "all" || model.facts.slots.contains(slot)) {
+            return Value::Object(owner.iter().map(|(slot, _)| (slot.clone(), json!(format!("owner_{slot}")))).collect());
         }
         // Else what the engine offers of the examples beside the server.
         let examples: Vec<PathBuf> =
@@ -126,12 +126,10 @@ impl Adapter {
         let mut copies = vec![(recording.clone(), "<recording>")];
         // The recording names the slots, the navigating processor first.
         let names = recorded_processors(&recording).ok_or_else(|| invalid("This is not a recording."))?;
-        // A library too many for the recording is the replay's to refuse.
-        let known = [names.first().map_or("ap", String::as_str), names.get(1).map_or("mcu", String::as_str)];
-        if args["slots"].as_object().into_iter().flatten().any(|(slot, _)| !known.contains(&slot.as_str())) {
+        if args["slots"].as_object().into_iter().flatten().any(|(slot, _)| !names.contains(slot)) {
             return Err(invalid(format!("The recording's slots are {}.", names.join(", "))));
         }
-        for (slot, flag) in known.into_iter().zip(["--navigation-library", "--mcu-library"]) {
+        for slot in &names {
             let Some(id) = args["slots"][slot].as_str() else { continue };
             let artifact = self.artifact(id)?;
             if artifact.kind != "firmware_library" {
@@ -142,7 +140,7 @@ impl Adapter {
             }
             let (spec, _) = artifact.snapshot(&dir.0, slot)?;
             let path = PathBuf::from(spec["path"].as_str().unwrap_or(""));
-            command.arg(flag).arg(&path);
+            command.arg("--processor").arg(format!("{slot}=library:{}", path.display()));
             copies.push((path, "<artifact>"));
         }
         let scrub = self.scrub(&dir.0, &copies);

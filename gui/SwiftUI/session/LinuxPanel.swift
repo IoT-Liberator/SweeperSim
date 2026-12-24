@@ -1054,7 +1054,7 @@ final class LinuxRun: ObservableObject {
     guard let native, !stopping, nativeStatus == nil, !key.isEmpty,
       !key.utf8.contains(where: { $0 == 0 || $0 == 10 || $0 == 13 })
     else { return }
-    // SIL acknowledges a duration only. Keep the key of a successful
+    // A firmware session acknowledges a duration only. Keep the key of a successful
     // enqueue. The board reports its own key and acknowledgement instead.
     if native.send("key \(key)"), !boardRun, let request = BrushRequest(key: key) {
       brushes.request(request)

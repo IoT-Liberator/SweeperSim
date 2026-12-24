@@ -8,7 +8,7 @@ extern "C" {
 
 /* Optional, per sweepersim_native_create_v1 session, before the synchronous run.
    power: 0 = board TLM1, 1 = board TLM2 with power, 2 = inherit the launch
-   setting SWEEPERSIM_TELEMETRY_POWER (enabled iff "1"). SIL remains TLM1.
+   setting SWEEPERSIM_TELEMETRY_POWER (enabled iff "1"). Firmware sessions remain TLM1.
    worker_utf8: optional NUL-terminated UTF-8 executable path, copied on
    success. NULL retains default lookup via SWEEPERSIM_UNICORN_WORKER or sibling.
    Resolution and opening happen only when the board runs.
@@ -37,7 +37,7 @@ int32_t sweepersim_native_processor_v1(void *ctx,uint32_t role,uint32_t kind,con
    path is resolved immediately. NULL restores the first robot of the registry.
    Only a robot whose board is emulated is accepted, else 1. A custom SDF keeps
    its own parameters.
-   Selection does not mutate other sessions or SIL. */
+   Selection does not mutate other sessions or firmware sessions. */
 int32_t sweepersim_native_board_robot_v1(void *ctx,const char *model_utf8);
 /* The robots: every built-in one, then those of extra_json (a JSON array of
    description paths, or NULL). examples_json is a JSON array of the firmware

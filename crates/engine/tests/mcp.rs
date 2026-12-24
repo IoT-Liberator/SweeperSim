@@ -9,15 +9,9 @@ impl Alias {
     fn new() -> Self {
         let directory = Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap();
         let suffix = std::env::consts::DLL_SUFFIX;
-        let board = "s50";
-        let library = directory.join(format!(
-            "{}sweepersim_fw_{board}{suffix}",
-            std::env::consts::DLL_PREFIX
-        ));
-        let alias = directory.join(format!(
-            "CANNOT_ECHO-{}-{board}{suffix}",
-            std::process::id()
-        ));
+        let prefix = std::env::consts::DLL_PREFIX;
+        let library = directory.join(format!("{prefix}minimal_universal{suffix}"));
+        let alias = directory.join(format!("CANNOT_ECHO-{}{suffix}", std::process::id()));
         std::fs::copy(library, &alias).unwrap();
         Self(alias)
     }
@@ -42,10 +36,7 @@ impl Client {
         let mut command = Command::new(env!("CARGO_BIN_EXE_sweepersim"));
         command.args(["mcp", "--robot", model]);
         if let Some(alias) = owner {
-            command.arg("--navigation-library").arg(&alias.0);
-            if model == "roborock_s50" {
-                command.arg("--mcu-library").arg(&alias.0);
-            }
+            command.arg("--processor").arg(format!("all=library:{}", alias.0.display()));
         }
         let mut proc = command
             .env_remove("SWEEPERSIM_MAP_DUMP")
@@ -164,14 +155,12 @@ fn stdio_both_revisions_of_the_native_s50() {
             assert_eq!(&catalog["model"], model);
             assert_eq!(catalog["robots"].as_array().unwrap().len(), 1, "a name means that robot");
             let slots = &catalog["slots"];
-            if model != "roborock_s50" {
-                assert_eq!(slots, &json!({"ap": if alias.is_some() { "owner_ap" } else { "minimal_universal" }}));
-            } else if alias.is_some() {
-                assert_eq!(slots, &json!({"ap":"owner_ap","mcu":"owner_mcu"}));
-            } else if Path::new(env!("CARGO_BIN_EXE_sweepersim"))
+            let sweep = Path::new(env!("CARGO_BIN_EXE_sweepersim"))
                 .with_file_name(format!("{}sweep_firmware{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX))
-                .exists()
-            {
+                .exists();
+            if alias.is_some() {
+                assert_eq!(slots, &json!({"all":"owner_all"}));
+            } else if sweep && model == "roborock_s50" {
                 assert_eq!(slots, &json!({"ap":"sweep_firmware","mcu":"sweep_firmware"}));
             } else {
                 assert_eq!(slots, &json!({"all":"minimal_universal"}));

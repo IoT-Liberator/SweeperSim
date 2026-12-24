@@ -734,7 +734,6 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
                 board_access: true,
                 link: link_of(&init["link"]),
                 record: record_of(&init["record"], &slots),
-                strict: init["strict"] == true,
                 storage: path(&init["storage"]),
                 ..CreateOptions::default()
             },

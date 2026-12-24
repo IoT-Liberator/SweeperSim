@@ -41,35 +41,21 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
     let names = robot_facts(value.as_deref().unwrap_or(&robot.id)).map_err(config_error)?.slots;
     let ap = SlotId(names.first().map_or("ap", String::as_str).into());
     let mcu = SlotId(names.get(1).map_or("mcu", String::as_str).into());
-    let driving = [
-        ("--mcu-library", spec.mcu_library.is_some()),
-        ("--firmware", spec.firmware.is_some()),
-    ];
-    if let Some((option, _)) = driving.iter().find(|(_, given)| *given && names.len() == 1) {
-        return Err(config_error(format!("{option} fills a processor that only drives, and this robot has none")));
+    if spec.firmware.is_some() && names.len() == 1 {
+        return Err(config_error("--firmware fills a processor that only drives, and this robot has none"));
     }
-    let library = |path: &PathBuf| SlotImage::NativeLibrary { path: path.clone(), abi_version: 1 };
     let image = |artifacts, origin: &Origin| match origin {
         Origin::Vendor => SlotImage::Vendor { artifacts },
         Origin::Custom => SlotImage::Custom { artifacts },
     };
-    let linux = spec.root.is_some() || spec.flash.is_some() || spec.linux_image.is_some();
     if spec.flash.is_some() && (spec.root.is_some() || spec.linux_image.is_some()) {
         return Err(config_error("--flash replaces --root and --linux-image"));
-    }
-    if spec.navigation_library.is_some() && linux {
-        return Err(config_error("choose --navigation-library, a boot directory or a flash image"));
     }
     if spec.linux_image.is_some() && spec.root.is_none() {
         return Err(config_error("--linux-image needs --root DIR"));
     }
-    if spec.mcu_library.is_some() && spec.firmware.is_some() {
-        return Err(config_error("choose one of --mcu-library and --firmware"));
-    }
     let mut slots = BTreeMap::new();
-    if let Some(path) = &spec.navigation_library {
-        slots.insert(ap, library(path));
-    } else if let Some((root, origin)) = &spec.root {
+    if let Some((root, origin)) = &spec.root {
         let kernel = spec.linux_image.clone();
         // A replaced kernel makes the system the owner's own.
         let origin = if kernel.is_some() { &Origin::Custom } else { origin };
@@ -77,16 +63,14 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
     } else if let Some((flash, origin)) = &spec.flash {
         slots.insert(ap, image(ImageArtifacts::FlashImage(flash.clone()), origin));
     }
-    if let Some(path) = &spec.mcu_library {
-        slots.insert(mcu, library(path));
-    } else if let Some((path, origin)) = &spec.firmware {
+    if let Some((path, origin)) = &spec.firmware {
         slots.insert(mcu, image(ImageArtifacts::Raw(path.clone()), origin));
     }
     for (slot, filled) in &spec.processors {
         let image = if filled.registers {
-            SlotImage::RegisterLibrary { path: filled.file.clone(), abi_version: 1 }
+            SlotImage::RegisterLibrary { path: filled.file.clone() }
         } else {
-            library(&filled.file)
+            SlotImage::FirmwareLibrary { path: filled.file.clone() }
         };
         if slots.insert(SlotId(slot.clone()), image).is_some() {
             return Err(config_error(format!("processor {slot} is given twice")));
@@ -250,7 +234,6 @@ fn open_session(
             board_access: false,
             link,
             record,
-            strict: spec.strict,
             storage: spec.storage.clone(),
         })
         .map_err(|error| with_options(error, spec))?;
@@ -267,11 +250,10 @@ fn with_options(error: SessionError, spec: &RunSpec) -> Exit {
         let filled = robot_model(value.as_deref())
             .and_then(|model| robot_facts(value.as_deref().unwrap_or(&model.id)))
             .is_ok_and(|facts| facts.slots.first().is_some_and(|slot| spec.processors.contains_key(slot)));
-        let linux = !filled && spec.navigation_library.is_none() && spec.root.is_none() && spec.flash.is_none();
-        refused.message += if linux {
-            "; give --navigation-library, --root, --flash or --processor"
+        refused.message += if !filled && spec.root.is_none() && spec.flash.is_none() {
+            "; give --processor, --root or --flash"
         } else {
-            "; give --mcu-library, --firmware or --processor"
+            "; give --processor or --firmware"
         };
     }
     refused
@@ -422,8 +404,9 @@ mod tests {
         RunSpec {
             robot: robot.map(String::from),
             scene: Some("scene.json".into()),
-            mcu_library: Some("mcu.dylib".into()),
-            navigation_library: Some("nav.dylib".into()),
+            processors: [("ap", "nav.dylib"), ("mcu", "mcu.dylib")]
+                .map(|(slot, file)| (slot.into(), crate::options::Filled { registers: false, file: file.into() }))
+                .into(),
             ..RunSpec::default()
         }
     }

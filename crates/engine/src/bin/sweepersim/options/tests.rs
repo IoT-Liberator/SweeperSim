@@ -64,18 +64,18 @@ fn toml_and_json_files_flatten_to_the_same_settings() {
             file = "scenes/room.json"
             start = [0.8, 1.2, 0.0]
             [processors.mcu]
-            native = "lib # not a comment.dylib"
+            library = "lib # not a comment.dylib"
             [run]
             for = "600s"
             trace = true
         "#;
     let json_text = r#"{"robot": "roborock_s50", "seed": 7,
             "scene": {"file": "scenes/room.json", "start": [0.8, 1.2, 0.0]},
-            "processors": {"mcu": {"native": "lib # not a comment.dylib"}},
+            "processors": {"mcu": {"library": "lib # not a comment.dylib"}},
             "run": {"for": "600s", "trace": true}}"#;
     let a = toml(toml_text).unwrap();
     assert_eq!(a, json(json_text).unwrap());
-    assert_eq!(a[4], ("processors.mcu.native".into(), Value::Text("lib # not a comment.dylib".into())));
+    assert_eq!(a[4], ("processors.mcu.library".into(), Value::Text("lib # not a comment.dylib".into())));
     let mut spec = RunSpec::default();
     for (key, value) in a {
         set(&mut spec, &key, value, Path::new("/cfg")).unwrap();

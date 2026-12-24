@@ -13,7 +13,7 @@ impl Bench {
             wheel_drop: self.button.lifted,
         };
         let view = crate::sensors::board_pins::view(
-            &self.mcu, self.ticks, self.power.as_ref(), m.wall.code, switched,
+            &self.mcu, self.power.as_ref(), m.wall.code, switched,
             m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
         );
         let led = crate::sensors::panel_leds::high_pct(&self.mcu).map(|p| p.unwrap_or(0.0) / 100.0);

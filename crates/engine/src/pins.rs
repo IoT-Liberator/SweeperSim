@@ -1,21 +1,36 @@
-//! Board I/O extension of the software-in-the-loop contract, version 1.
-//!
-//! Optional. A library opts in by exporting [`SYMBOL`] in addition to the
-//! three v1 functions; the host then calls it instead of
-//! `s50_sil_v1_step`. Libraries without it are driven exactly as before.
-//! `Board` carries what the S50 microcontroller has at its pins and
-//! `Outputs` what it drives, through the same electrical models as the
-//! emulated board. No world truth is in either.
-//!
-//! ```c
-//! int32_t s50_sil_io_v1_step(void *ctx, const Sensors *sensors, const Board *board,
-//!                            const Actuation *request, const Outputs *requested,
-//!                            Actuation *result, Outputs *outputs);
-//! ```
-use core::mem::size_of;
+// SPDX-License-Identifier: Apache-2.0
+//! What the native runner reads at a robot's pins in one step and what drives
+//! them: the measurements of the engine and the S50 board's view of them.
 
-pub const ABI: u32 = 1;
-pub const SYMBOL: &[u8] = b"s50_sil_io_v1_step\0";
+/// Board clock ticks in the runner's 1 ms step.
+pub(crate) const TICKS_PER_MS: u64 = 72_000;
+
+/// One lidar return, at its nominal bearing.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ray {
+    pub tick: u64,
+    pub metres: f64,
+    pub angle: f64,
+}
+
+/// The measurements at the start of a step.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sensors {
+    pub tick: u64,
+    pub pulses: [u64; 2],
+    /// Rim speeds, m/s.
+    pub wheels: [f64; 2],
+    pub accel: [f64; 3],
+    pub gyro: [f64; 3],
+    pub raw_gyro: [i16; 3],
+    pub raw_accel: [i16; 3],
+    pub bumper: u32,
+    pub cliff: u32,
+    pub keys: u32,
+    pub lds_bumper: u32,
+    pub ray_count: u32,
+    pub rays: [Ray; 8],
+}
 
 /// `Board::flags`.
 pub const BATTERY: u32 = 1;
@@ -47,7 +62,6 @@ pub const NO_SCANNER_MOTOR: u32 = 1 << 23;
 pub const CHARGE_ENABLE: u32 = 1;
 
 /// Demodulated dock infrared changing level on one receiver pin.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct IrEdge {
     /// 72 MHz board ticks, the clock of `Sensors::tick`.
@@ -58,12 +72,8 @@ pub struct IrEdge {
     pub level: u32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Board {
-    pub abi: u32,
-    pub size: u32,
-    pub tick: u64,
     pub flags: u32,
     /// Bit i is the present level of receiver pin i; 1 is idle.
     pub ir_levels: u32,
@@ -88,57 +98,15 @@ pub struct Board {
     pub ir_edges: [IrEdge; 8],
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Outputs {
-    pub abi: u32,
-    pub size: u32,
     pub flags: u32,
-    pub reserved: u32,
     /// Signed duty; negative reverses the brush.
     pub main_brush: f64,
     pub side_brush: f64,
     pub fan: f64,
-    /// Scanner motor duty 0..1. Taken from the application processor slot.
-    pub scanner: f64,
     /// Charger current set point in amperes, with `CHARGE_ENABLE`.
     pub charge_current_a: f64,
     /// Panel LED duties 0..1.
     pub led: [f64; 4],
 }
-
-impl Default for Outputs {
-    fn default() -> Self {
-        Self {
-            abi: ABI,
-            size: size_of::<Self>() as u32,
-            flags: 0,
-            reserved: 0,
-            main_brush: 0.0,
-            side_brush: 0.0,
-            fan: 0.0,
-            scanner: 0.0,
-            charge_current_a: 0.0,
-            led: [0.0; 4],
-        }
-    }
-}
-
-impl Outputs {
-    pub fn valid(&self) -> bool {
-        let unit = |v: &f64| (0.0..=1.0).contains(v);
-        self.abi == ABI
-            && self.size as usize == size_of::<Self>()
-            && self.flags & !CHARGE_ENABLE == 0
-            && self.reserved == 0
-            && self.main_brush.abs() <= 1.0
-            && self.side_brush.abs() <= 1.0
-            && unit(&self.fan)
-            && unit(&self.scanner)
-            && (0.0..=8.0).contains(&self.charge_current_a)
-            && self.led.iter().all(unit)
-    }
-}
-
-const _: () =
-    assert!(size_of::<IrEdge>() == 16 && size_of::<Board>() == 240 && size_of::<Outputs>() == 88);

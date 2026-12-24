@@ -23,33 +23,25 @@ impl Adapter {
                 "ms_per_session":MAX_SESSION_MS,"condition_resolution_ms":CHUNK_MS,"runs_kept":MAX_RUNS,
                 "hang_timeout_s":self.options.hang,"batch_scenarios":MAX_SCENARIOS},
             "robots":self.models.iter().map(describe).collect::<Vec<_>>(),
-            "slot_roles":roles(&model.facts.slots, ["application processor: navigation (SIL role 2)", "microcontroller: motors and sensors (SIL role 1)"]),
+            "slot_roles":roles(&model.facts.slots, ["application processor: navigates, wired to the lidar", "microcontroller: the motors and everything else"]),
             "docks":["sweepersim://dock/roborock_s50.sdf"],
-            "sensors":["encoder pulses and rim speeds","IMU (gyro, accelerometer)","bumper left/right","4 floor (cliff) sensors","lidar rays","panel keys","lidar turret cap",
-                "with the board I/O extension: dock infrared, wall-follow and cliff ADC codes, dock contact and pilot, battery and adapter, wheel currents, wheel drop, dust bin, fan tachometer"],
-            "actuators":["left and right wheel duty","with the board I/O extension: main brush, side brush, fan, scanner motor, charging, 4 panel LEDs"],
+            "names":"sweepersim://firmware-names lists every figure, input and output; a processor is given those of its robot that are wired to it.",
             "faults":sweepersim_engine::host::fault_kinds().iter().map(|(kind, targets, values)| {
                 let targets = if *kind == "processor_halt" { json!(model.facts.slots) } else { json!(targets) };
                 json!({"fault":kind,"targets":targets,"values":values})
             }).collect::<Vec<_>>(),
-            "not_modeled":["magnetometer in software in the loop","breakpoints","dust collection","communication faults between emulated processors on a board"],
-            "link":{"modes":["direct (default)","framed serial link with faults, two-processor software-in-the-loop, v2 libraries"],"payload_max_bytes":240},
-            "interfaces":{"v1":"s50_sil_v1_* and s50_sil_io_v1_step","v2":"sweepersim_sil_v2_*: robot config at create, link, storage","strict":"session_create strict: each processor gets only what it has on the real board"},
+            "not_modeled":["magnetometer for firmware libraries","breakpoints","dust collection","communication faults between emulated processors on a board"],
+            "link":{"modes":["between two processors with a firmware library each: bytes at the port's speed, with faults"]},
             "scenes":scenes,"artifacts":artifacts,
             "permissions":{"workspace":self.workspace.enabled(),"client_code":self.workspace.enabled() && self.options.allow_code,
                 "emulated_linux":self.options.unicorn.is_some() && self.options.shim.is_some()},
-            "next":"Read resource sweepersim://guide, sweepersim://firmware-interface and sweepersim://robot/roborock_s50/io (resource_read works too). firmware_template writes a starter crate; build it, firmware_register it, session_create, input_send start, sim_run, run_evaluate."
+            "next":"Read resource sweepersim://guide, sweepersim://firmware-interface and sweepersim://firmware-names (resource_read works too). firmware_template writes a starter crate; build it, firmware_register it, session_create, input_send start, sim_run, run_evaluate."
         });
         if model.facts.direct {
-            reply["slot_roles"] = roles(&model.facts.slots, ["the one processor, SIL role 3: it commands the wheel duties itself", ""]);
-            reply["sensors"] = json!(["encoder pulses and rim speeds","IMU (gyro, accelerometer)","bumper left/right",
-                format!("{} floor (cliff) sensors", model.facts.floor_sensors),"lidar rays, if the robot has a scanner","panel keys","lidar turret cap",
-                "with the board I/O extension: wheel drop and the turret cap switch; everything else is flagged not modelled"]);
-            reply["actuators"] = json!(["left and right wheel duty"]);
+            reply["slot_roles"] = roles(&model.facts.slots, ["the one processor: everything is wired to it", ""]);
             reply["not_modeled"] = json!(not_modelled(&model.facts));
             reply["link"] = json!({"modes":[]});
             reply["docks"] = json!([]);
-            reply["next"] = json!("Read sweepersim://guide and sweepersim://firmware-interface. Your library must accept role 3 (direct AP); register it and session_create with its id in the slot of slot_roles.");
         }
         Ok(reply)
     }
@@ -90,7 +82,7 @@ impl Adapter {
         let motion = self.processor_slots().get(1).cloned();
         let live = self.idle(args)?;
         if !live.board {
-            return Err(Fail::new("unsupported", "No processor is emulated in software in the loop."));
+            return Err(Fail::new("unsupported", "A session of firmware libraries emulates no processor."));
         }
         let image = motion.and_then(|slot| live.recipe.slots.get(&slot)).cloned().unwrap_or_default();
         let owned = self.artifacts.get(&image).is_some_and(|a| a.kind == "mcu_image" && own.contains(&a.path));
@@ -201,7 +193,7 @@ impl Adapter {
         let record = self.record(args)?;
         let view = args["view"].as_str().unwrap_or("top");
         if view == "map" && record.map.is_none() {
-            return Err(Fail::new("not_found", "The firmware has reported no map.").hint("Print an `@map W H CELL X0 Y0 CELLS` line on the console; see sweepersim://robot/roborock_s50/io."));
+            return Err(Fail::new("not_found", "The firmware has reported no map.").hint("Print an `@map W H CELL X0 Y0 CELLS` line on the console; see sweepersim://firmware-interface."));
         }
         let format = args["format"].as_str().unwrap_or("png");
         if format == "svg" && args.get("max_px").is_some() {

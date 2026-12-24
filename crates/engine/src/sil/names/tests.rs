@@ -59,7 +59,7 @@ fn the_page_and_the_header_use_the_table() {
 /// and reads in that input's unit: a different number in every field.
 #[test]
 fn each_input_takes_its_own_field() {
-    use sweepersim_sil::{io, io::Board, Sensors};
+    use crate::pins::{self as io, Board, Sensors};
     let robot = crate::robot::s50().clone();
     let sensors = Sensors {
         pulses: [1, 2],

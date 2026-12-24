@@ -2,112 +2,10 @@
 use super::*;
 
 use crate::sil::names::Sink;
-use sweepersim_sil::stream::{decode, decode_command, encode, encode_frame};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-fn run_test_stream(
-    ticks: u64,
-    press: Option<(u64, u64)>,
-    step: impl FnMut(&Sensors, &Actuation) -> Result<Actuation, String> + Send + 'static,
-) -> Result<[f64; 3], String> {
-    let robot = Graph::resolve(Some("roborock_s50"))?;
-    run_stream(&robot, &room(), ticks, press, step)
-}
 
 fn room() -> String {
     format!("lidar 40 40 0.1 2 2 0 {}", ".".repeat(1600))
 }
-
-#[test]
-fn synthetic_stream_receives_the_s50_scanner_and_owns_both_wheels() {
-    let count = Arc::new(AtomicU64::new(0));
-    let calls = count.clone();
-    let mut bins = [false; 360];
-    let pose = run_test_stream(
-        600,
-        Some((0, 150)),
-        move |s, request| {
-            let i = calls.fetch_add(1, Ordering::Relaxed);
-            assert_eq!(s.tick, i * 72000);
-            assert_eq!(s.keys, u32::from(i < 150));
-            assert_eq!(s.dt, 0.001);
-            assert_eq!(request.flags, 0);
-            let frame = encode_frame(s, request);
-            let (roundtrip, cmd) = decode(&frame).unwrap();
-            assert_eq!(encode_frame(&roundtrip, &cmd), frame);
-            for ray in &roundtrip.rays[..roundtrip.ray_count as usize] {
-                bins[ray.bin as usize] = true;
-            }
-            if i == 599 {
-                assert!(bins.iter().all(|&b| b));
-            }
-            let reply = Actuation {
-                flags: 1,
-                duty: [0.3, 0.3],
-                ..Default::default()
-            };
-            Ok(decode_command(&encode(&reply)).unwrap())
-        },
-    )
-    .unwrap();
-    assert_eq!(count.load(Ordering::Relaxed), 600);
-    assert!(pose[0] > 2.0);
-}
-
-#[test]
-fn closing_the_output_stops_at_the_first_missing_reply() {
-    let n = Arc::new(AtomicU64::new(0));
-    let calls = n.clone();
-    let error = run_test_stream(100, None, move |_, _| {
-        if calls.fetch_add(1, Ordering::Relaxed) == 7 {
-            return Err("transport EOF during frame 8".into());
-        }
-        Ok(Actuation {
-            flags: 1,
-            duty: [0.3, 0.3],
-            ..Default::default()
-        })
-    })
-    .unwrap_err();
-    assert_eq!(error, "transport EOF during frame 8");
-    assert_eq!(n.load(Ordering::Relaxed), 8);
-    assert!(run_direct("roborock_s50", &room(), 1, None, |_, _| panic!(
-        "wrong graph"
-    ))
-    .is_err());
-    assert_eq!(
-        run_test_stream(1, None, |_, _| Ok(
-            Actuation {
-                flags: 1,
-                duty: [f64::NAN, 0.],
-                ..Default::default()
-            }
-        ))
-        .unwrap_err(),
-        "invalid stream actuation"
-    );
-}
-
-#[test]
-fn scheduled_start_uses_the_same_half_open_interval_as_the_cli() {
-    let calls = Arc::new(AtomicU64::new(0));
-    let pressed = calls.clone();
-    run_test_stream(
-        1250,
-        Some((200, 200)),
-        move |s, _| {
-            let expected = (14_400_000..28_800_000).contains(&s.tick);
-            assert_eq!(s.keys, u32::from(expected));
-            if s.keys != 0 {
-                pressed.fetch_add(1, Ordering::Relaxed);
-            }
-            Ok(Actuation::default())
-        },
-    )
-    .unwrap();
-    assert_eq!(calls.load(Ordering::Relaxed), 200);
-}
-
 
 #[test]
 fn scene_command_round_trip() {
@@ -138,7 +36,7 @@ fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
             super::deliver(batch, &mut input, scanner).unwrap();
             assert_eq!(input.ray_count as usize, batch.len());
             for (src, delivered) in batch.iter().zip(input.rays.iter()) {
-                assert_eq!((src.tick, src.bin), (delivered.tick, u64::from(delivered.bin)));
+                assert_eq!(src.tick, delivered.tick);
                 if delivered.metres == 0. { misses += 1; }
                 assert_eq!(src.blocked, delivered.metres == 0.);
             }
@@ -157,7 +55,7 @@ fn rays_reach_the_libraries_as_local_bearings() {
     let deliver = |rays: &[lidar::Ray], s: &mut Sensors| super::deliver(rays, s, lidar::Sensor::REFERENCE);
     deliver(&[ray(0, 1.5), ray(90, 0.0)], &mut sensors).unwrap();
     assert_eq!(sensors.ray_count, 2);
-    assert_eq!((sensors.rays[1].bin, sensors.rays[1].metres), (90, 0.0));
+    assert_eq!(sensors.rays[1].metres, 0.0);
     assert!((sensors.rays[0].angle + 98.4f64.to_radians()).abs() < 1e-15);
     assert!(deliver(&[ray(360, 1.0)], &mut sensors).is_err());
     assert!(deliver(&[ray(1, 6.5)], &mut sensors).is_err());
@@ -175,7 +73,8 @@ fn firmware_engine(name: &str) -> (Engine, Arc<crate::robot::Robot>) {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let spec = SceneSpec::parse(&format!("lidar 80 60 0.05 2 1.5 0.3 {grid}")).unwrap();
-    let engine = Engine::open(&Graph::whole(robot.clone(), library.clone()), &spec, None).unwrap();
+    let graph = Graph::of(robot.clone(), &[("all".to_string(), library.clone())]).unwrap();
+    let engine = Engine::open(&graph, &spec, None).unwrap();
     std::fs::remove_file(library).unwrap();
     (engine, robot)
 }
@@ -222,13 +121,18 @@ fn a_halted_processor_drives_nothing_then_goes_on() {
     assert_eq!(duty(&mut engine), [0.0, 0.0]);
 }
 
+/// The S50 with `library` in the slot of each processor.
+fn pair(library: &std::path::Path) -> Graph {
+    let slots = ["ap", "mcu"].map(|slot| (slot.to_string(), library.to_path_buf()));
+    Graph::of(crate::robot::s50().clone(), &slots).unwrap()
+}
+
 /// One file in both slots: the navigating one prints what the motion one sends,
 /// byte by byte as the wire brings it.
 #[test]
 fn two_libraries_talk_through_their_ports() {
-    let robot = crate::robot::s50().clone();
     let library = crate::sil::firmware::test_library("talk");
-    let graph = Graph::new(robot, Some(library.clone()), library.clone()).unwrap();
+    let graph = pair(&library);
     let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None).unwrap();
     std::fs::remove_file(library).unwrap();
     let mut printed = Vec::new();
@@ -243,10 +147,9 @@ fn two_libraries_talk_through_their_ports() {
 /// What two libraries were given and answered replays into them, byte for byte.
 #[test]
 fn a_recording_of_firmware_replays() {
-    let robot = crate::robot::s50().clone();
     let library = crate::sil::firmware::test_library("talk");
     let file = library.with_extension("rec");
-    let mut graph = Graph::new(robot, Some(library.clone()), library.clone()).unwrap();
+    let mut graph = pair(&library);
     graph.record =
         Some(crate::host::RecordInputs { path: file.clone(), from_ms: 0, to_ms: None, max_bytes: 1 << 20, slot: None });
     let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None).unwrap();
@@ -254,9 +157,10 @@ fn a_recording_of_firmware_replays() {
         engine.tick().unwrap();
     }
     drop(engine);
-    let report = replay::replay(&file, &library, Some(&library)).unwrap();
+    let both = ["ap", "mcu"].map(|slot| (slot.to_string(), library.clone()));
+    let report = replay::replay(&file, &both).unwrap();
     assert_eq!((report.steps, report.compared, report.first, report.warnings), (60, 120, None, Vec::new()));
-    assert!(report.header.iter().any(|(key, value)| key == "slots" && value == "ap:2,mcu:1"));
+    assert!(report.header.iter().any(|(key, value)| key == "slots" && value == "ap,mcu"));
     std::fs::remove_file(library).unwrap();
     std::fs::remove_file(file).unwrap();
 }
@@ -275,8 +179,8 @@ fn each_output_drives_its_own_field() {
         Sink::Led(i) => 0.2 + i as f64 / 100.0,
     };
     let driven = commands(|sink| Some(value(sink)));
-    let board = driven.board.unwrap();
-    assert_eq!((driven.motors.duty, driven.motors.flags, driven.scanner), ([0.11, 0.12], 1, Some(0.16)));
+    let board = driven.board;
+    assert_eq!((driven.duty, driven.scanner), ([0.11, 0.12], Some(0.16)));
     assert_eq!((board.main_brush, board.side_brush, board.fan), (0.13, 0.14, 0.15));
-    assert_eq!((board.flags, board.charge_current_a, board.led), (io_abi::CHARGE_ENABLE, 1.7, std::array::from_fn(|i| value(Sink::Led(i)))));
+    assert_eq!((board.flags, board.charge_current_a, board.led), (crate::pins::CHARGE_ENABLE, 1.7, std::array::from_fn(|i| value(Sink::Led(i)))));
 }

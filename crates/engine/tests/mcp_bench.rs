@@ -7,22 +7,12 @@ mod client;
 #[path = "common/echo.rs"]
 mod echo_image;
 
-use client::{library, press, with, Client, Scratch};
+use client::{press, with, Client, Scratch};
 use serde_json::{json, Value};
 use std::path::Path;
-use std::process::Command;
 
 fn compile(dir: &Path, kind: &str) -> String {
-    let name = format!("lib{kind}{}", std::env::consts::DLL_SUFFIX);
-    let status = Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
-        .args(["--edition", "2021", "--crate-type", "cdylib", "-C", "opt-level=2", "--cfg", &format!("kind=\"{kind}\"")])
-        .args(["-A", "unexpected_cfgs", "-o"])
-        .arg(dir.join(&name))
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mcp_bench/plugin.rs"))
-        .status()
-        .unwrap();
-    assert!(status.success());
-    name
+    client::compile_firmware(dir, "mcp_bench/plugin.rs", kind, Some(&format!("kind=\"{kind}\"")))
 }
 
 fn register(c: &mut Client, id: &str, kind: &str, path: &str) {
@@ -45,10 +35,10 @@ fn discovery_needs_no_repository() {
         let read = c.rpc("resources/read", json!({"uri":resource["uri"]}));
         assert!(read["result"]["contents"][0]["text"].as_str().is_some_and(|t| t.len() > 100), "{resource}");
     }
-    let first = c.ok("resource_read", json!({"uri":"sweepersim://abi/sil.h","limit":100}));
+    let first = c.ok("resource_read", json!({"uri":"sweepersim://firmware-names","limit":100}));
     assert_eq!(first["next_offset"], 100);
-    let rest = c.ok("resource_read", json!({"uri":"sweepersim://abi/sil.h","offset":100}));
-    assert!(rest["text"].as_str().unwrap().contains("s50_sil_v1_step"));
+    let rest = c.ok("resource_read", json!({"uri":"sweepersim://firmware-names","offset":100}));
+    assert!(rest["text"].as_str().unwrap().contains("battery.voltage"));
     c.fails("resource_read", json!({"uri":"sweepersim://nope"}), "not_found");
     assert_eq!(c.rpc("resources/read", json!({"uri":"file:///etc/passwd"}))["error"]["code"], -32602);
     let prompts = c.rpc("prompts/list", json!({}))["result"]["prompts"].as_array().unwrap().clone();
@@ -276,15 +266,20 @@ fn client_firmware_crashes_are_contained() {
     c.ok("render", json!({"session":s,"view":"map"}));
     c.ok("session_close", json!({"session":s}));
 
-    for (id, code) in [("crash", "firmware_crashed"), ("panic", "firmware_crashed"), ("hang", "firmware_hung"), ("garbage", "firmware_error"), ("status", "firmware_error")] {
+    for (id, code) in [("crash", "firmware_crashed"), ("panic", "firmware_error"), ("hang", "firmware_hung"), ("garbage", "firmware_error"), ("status", "firmware_error")] {
         let key = c.session("room", id, id);
         let s = key["session"].clone();
         let failure = c.fails("sim_run", with(&key, json!({"for_ms":2000})), code);
         assert!(failure["hint"].is_string(), "{failure}");
-        if id == "crash" || id == "panic" {
+        if id == "panic" {
+            // The interface's crate catches it: the sentence says what.
+            let message = failure["message"].as_str().unwrap();
+            assert!(message.contains("planned panic") && message.contains("0.500 s"), "{failure}");
+        }
+        if id == "crash" {
             assert!(failure["message"].as_str().unwrap().contains("after 0.500 s"), "{failure}");
             let tail = failure["details"]["console_tail"].to_string();
-            assert!(tail.contains(if id == "crash" { "address zero" } else { "planned panic" }), "{tail}");
+            assert!(tail.contains("address zero"), "{tail}");
             // No build-machine path, thread number or stack address.
             assert!(!tail.contains("/Users") && !tail.contains("crates/") && !tail.contains("0x1"), "{tail}");
         }
@@ -324,7 +319,7 @@ fn client_firmware_crashes_are_contained() {
     let mut twice = Vec::new();
     for _ in 0..2 {
         let key = c.session("room", "panic", "panic");
-        twice.push(c.fails("sim_run", with(&key, json!({"for_ms":2000})), "firmware_crashed"));
+        twice.push(c.fails("sim_run", with(&key, json!({"for_ms":2000})), "firmware_error"));
         c.ok("session_close", json!({"session":key["session"]}));
     }
     assert_eq!(twice[0], twice[1]);

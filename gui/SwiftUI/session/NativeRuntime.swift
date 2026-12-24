@@ -25,7 +25,7 @@ final class Awake {
 }
 
 final class NativeRuntime: @unchecked Sendable {
-  /// A per-processor replacement for an S50 board. SIL is a different ABI.
+  /// A register library or an image for one processor of an S50 board.
   enum Processor: Equatable, Sendable {
     case image(URL)
     case library(URL)

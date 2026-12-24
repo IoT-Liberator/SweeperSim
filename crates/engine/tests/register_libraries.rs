@@ -378,7 +378,7 @@ fn two_robots_in_turn() {
     let edited = temp.0.join("edited.sdf");
     let sdf = include_str!("../../../robots/s50/robot.sdf");
     fs::write(&edited, sdf.replace("</sdf>", "<!-- edited -->\n</sdf>")).unwrap();
-    let slot = |name: &str| SlotImage::RegisterLibrary { path: plugin(name), abi_version: 1 };
+    let slot = |name: &str| SlotImage::RegisterLibrary { path: plugin(name) };
     let host = EngineHost::new(Default::default());
     for sdf in [PathBuf::from("builtin:roborock_s50"), edited] {
         let config = SessionConfig {
@@ -465,7 +465,7 @@ fn a_robot_nobody_named() {
     // What is missing, and the options that give it.
     let (code, said) = run("false", &registers("ap", &ap));
     assert_eq!(code, Some(2), "{said}");
-    assert!(said.contains("Nothing is given for the MCU (slot mcu). [processor_missing]; give --mcu-library"), "{said}");
+    assert!(said.contains("Nothing is given for the MCU (slot mcu). [processor_missing]; give --processor or --firmware"), "{said}");
 }
 
 /// A library given as the other kind is named for what it is, and one with the

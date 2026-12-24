@@ -73,15 +73,8 @@ pub const RESOURCES: &[Resource] = &all_resources();
 /// Everything but the robot descriptions and the dock.
 const COMMON: &[Resource] = &[
     resource!("sweepersim://guide", "User guide", "text/markdown", "Start here: workflow, every tool, limits and errors.", text!("docs/mcp.md")),
-    resource!("sweepersim://robot/roborock_s50/io", "S50 sensors and actuators", "text/markdown", "What a software-in-the-loop library receives each 1 ms and what it may command.", include_str!("io.md")),
     resource!("sweepersim://linux-boot", "Booting your own Linux", "text/markdown", "Boot directory, entry state, memory map, timer and devices of the emulated R16; what a kernel must satisfy.", text!("docs/linux-boot.md")),
-    resource!("sweepersim://abi/sil.h", "SIL C header", "text/x-c", "The three functions a software-in-the-loop library exports and the optional board I/O extension.", text!("crates/sweepersim-sil/include/sil.h")),
-    resource!("sweepersim://firmware-interface", "Firmware interface", "text/markdown", "The complete contract of software in the loop: lifecycle, timing, units, every input and output, the link, faults, replay, versions.", text!("docs/firmware-interface.md")),
-    resource!("sweepersim://abi/sil_contract/v2.rs", "SIL v2 Rust types", "text/x-rust", "Config, Input, Output and link frames of version 2.", text!("crates/sweepersim-sil/src/v2.rs")),
-    resource!("sweepersim://abi/sweepersim_tape.h", "Recording reader in C", "text/x-c", "Header-only C reader of input recordings.", text!("crates/sweepersim-sil/include/sweepersim_tape.h")),
-    resource!("sweepersim://abi/sil_tape.rs", "Recording reader", "text/x-rust", "Std-only reader of input recordings, to copy into a unit test.", text!("crates/sweepersim-sil/src/sil_tape.rs")),
-    resource!("sweepersim://abi/sil_contract/io.rs", "Board I/O Rust types", "text/x-rust", "Board, Outputs and IrEdge of the extension.", text!("crates/sweepersim-sil/src/sil_contract/io.rs")),
-    resource!("sweepersim://abi/sil_contract.rs", "SIL v1 Rust types", "text/x-rust", "Sensors, Ray and Actuation as Rust repr(C) structs.", text!("crates/sweepersim-sil/src/sil_contract.rs")),
+    resource!("sweepersim://firmware-interface", "Firmware interface", "text/markdown", "The contract of a firmware library: what it exports, what a step is given and sets, ports, refusals.", text!("docs/firmware-interface.md")),
     resource!("sweepersim://abi/sweepersim_firmware.h", "Firmware C header", "text/x-c", "The function a firmware library exports, what it is given and what it sets.", text!("crates/firmware/include/sweepersim_firmware.h")),
     resource!("sweepersim://abi/sweepersim_registers.h", "Register library C header", "text/x-c", "The four functions of a register library, which drives an emulated chip's registers in place of its firmware.", text!("crates/firmware/include/sweepersim_registers.h")),
     resource!("sweepersim://firmware-names", "Firmware names", "text/markdown", "Every figure, input and output a robot can list, with unit, sign and range.", text!("docs/firmware-names.md")),

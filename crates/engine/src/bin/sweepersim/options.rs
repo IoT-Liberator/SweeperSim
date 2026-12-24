@@ -9,10 +9,10 @@
 //! file = "scenes/room.json"
 //! start = [0.8, 1.2, 0.0]          # optional, x y yaw; default: the scene's
 //! # magnetic_field_ut = [20, 0, -44]  # optional override for the emulated AP
-//! [processors.mcu]
-//! native = "libminimal_universal.dylib"   # or vendor = / custom = IMAGE
-//! [processors.ap]
-//! native = "libminimal_universal.dylib"   # or vendor = / custom = ROOT, kernel = IMAGE
+//! [processors.all]                       # the whole robot
+//! library = "libminimal_universal.dylib"
+//! # or one table for each processor, [processors.ap] and [processors.mcu]:
+//! # library = FILE, registers = FILE, vendor = / custom = IMAGE or ROOT, kernel = IMAGE
 //! [run]
 //! for = "600s"
 //! pace = "max"                     # realtime, max or a factor such as 2
@@ -66,6 +66,13 @@ pub struct Filled {
     pub file: PathBuf,
 }
 
+fn fill(spec: &mut RunSpec, slot: &str, filled: Filled) -> Result<(), String> {
+    match spec.processors.insert(slot.into(), filled) {
+        None => Ok(()),
+        Some(_) => Err(format!("processor {slot} is given twice")),
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct RunSpec {
     pub robot: Option<String>,
@@ -76,16 +83,13 @@ pub struct RunSpec {
     pub record_from_ms: u64,
     pub record_to_ms: Option<u64>,
     pub record_max_mb: Option<u64>,
-    pub strict: bool,
     pub storage: Option<PathBuf>,
     pub seed: u64,
     pub scene: Option<PathBuf>,
     pub start: Option<[f64; 3]>,
     pub magnetic_field_ut: Option<sweepersim_engine::host::MagneticField>,
-    /// `--processor SLOT=library:FILE`, by slot.
+    /// `--processor`, by slot.
     pub processors: BTreeMap<String, Filled>,
-    pub mcu_library: Option<PathBuf>,
-    pub navigation_library: Option<PathBuf>,
     pub root: Option<(PathBuf, Origin)>,
     pub linux_image: Option<PathBuf>,
     pub flash: Option<(PathBuf, Origin)>,
@@ -253,7 +257,6 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
     let name = name.replace('-', "_");
     match name.as_str() {
         "robot" => spec.robot = Some(text(&value)?),
-        "strict" => spec.strict = flag(&value)?,
         "storage" => spec.storage = Some(path(&value)?),
         "link" => spec.link = Some(link_config(&text(&value)?)?),
         "link_fault" => spec.link_faults.push(link_fault(&text(&value)?)?),
@@ -291,12 +294,8 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
                 return Err(format!("processor SLOT=library:FILE or SLOT=registers:FILE, not {given}"));
             };
             let filled = Filled { registers: kind == "registers", file: path(&Value::Text(file.into()))? };
-            if spec.processors.insert(slot.into(), filled).is_some() {
-                return Err(format!("processor {slot} is given twice"));
-            }
+            fill(spec, slot, filled)?;
         }
-        "mcu_library" | "processors.mcu.native" => spec.mcu_library = Some(path(&value)?),
-        "navigation_library" | "processors.ap.native" => spec.navigation_library = Some(path(&value)?),
         "root" | "processors.ap.vendor" => spec.root = Some((path(&value)?, Origin::Vendor)),
         "processors.ap.custom" => spec.root = Some((path(&value)?, Origin::Custom)),
         "linux_image" | "processors.ap.kernel" => spec.linux_image = Some(path(&value)?),
@@ -333,12 +332,19 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
         "max_trace_bytes" | "run.max_trace_bytes" => {
             spec.max_trace_bytes = Some(text(&value)?.parse().map_err(|_| "max_trace_bytes: expected bytes")?)
         }
-        _ => return Err(format!("unknown setting {name}")),
+        _ => {
+            // [processors.SLOT] library = FILE, or registers = FILE
+            let table = name.strip_prefix("processors.").and_then(|rest| rest.rsplit_once('.'));
+            let Some((slot, kind @ ("library" | "registers"))) = table else {
+                return Err(format!("unknown setting {name}"));
+            };
+            fill(spec, slot, Filled { registers: kind == "registers", file: path(&value)? })?;
+        }
     }
     Ok(())
 }
 
-const SWITCHES: [&str; 3] = ["trace", "map-saving", "strict"];
+const SWITCHES: [&str; 2] = ["trace", "map-saving"];
 
 /// Parse `sweepersim run` arguments.
 pub fn parse(args: &[String]) -> Result<RunSpec, String> {

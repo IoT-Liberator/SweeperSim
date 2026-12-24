@@ -21,8 +21,7 @@ mod store;
 mod emulated;
 
 use crate::session::*;
-use crate::robot::{ProcessorSpec, Role, Robot};
-use sweepersim_sil::Topology;
+use crate::robot::{ProcessorSpec, Role, Robot, Topology};
 use handle::{Handle, HandleParts};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -70,9 +69,6 @@ pub struct CreateOptions {
     pub link: Option<LinkConfig>,
     /// Native sessions: record what each library is given and returns.
     pub record: Option<RecordInputs>,
-    /// Native sessions: each processor gets only what it has on the real
-    /// board, and the simulator's own truths are withheld.
-    pub strict: bool,
     /// Native sessions: the directory where the slots' persistent storage is
     /// read from and written back to.
     pub storage: Option<PathBuf>,
@@ -85,7 +81,7 @@ pub struct CreateOptions {
 pub use crate::sil::link::{LinkConfig, LinkFaultKind, LinkFaultRule};
 pub use crate::sil::native::replay::{recorded_processors, replay, Difference as ReplayDifference, Report as ReplayReport};
 
-/// A recording of the libraries' inputs and outputs (`sil_tape`).
+/// A recording of what the libraries are given and answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordInputs {
     pub path: PathBuf,
@@ -211,8 +207,6 @@ fn native_for(robot: &Robot) -> Capabilities {
         signals: vec![
             signal("wheel.left.duty", SignalLayer::Actuator, "1"),
             signal("wheel.right.duty", SignalLayer::Actuator, "1"),
-            signal("navigation.request.linear", SignalLayer::Actuator, "m/s"),
-            signal("navigation.request.angular", SignalLayer::Actuator, "rad/s"),
         ],
         focus_mcu: robot.slot(Role::Motion).map(|name| SlotId(name.into())),
         peripheral_step: false,
@@ -468,9 +462,9 @@ impl EngineHost {
         check_set(&choice.robot, &filled)?;
         let Some(mode) = config.mode() else { return invalid("no processor slot is filled") };
         if mode != RunMode::Native
-            && (options.link.is_some() || options.record.is_some() || options.strict || options.storage.is_some())
+            && (options.link.is_some() || options.record.is_some() || options.storage.is_some())
         {
-            return unsupported("create", "link, strict, storage and recordings belong to software-in-the-loop sessions");
+            return unsupported("create", "link, storage and recordings belong to sessions of firmware libraries");
         }
         let robot = &choice.robot;
         let topology = robot.topology();
@@ -490,10 +484,7 @@ impl EngineHost {
         match mode {
             RunMode::Native => {
                 let library = |name: &str| -> SessionResult<PathBuf> {
-                    let SlotImage::NativeLibrary { path, abi_version } = slot(name) else { unreachable!() };
-                    if *abi_version != 1 {
-                        return unsupported("create", format!("native ABI v{abi_version}; this host speaks v1"));
-                    }
+                    let SlotImage::FirmwareLibrary { path } = slot(name) else { unreachable!() };
                     existing(path, &format!("{name} library"))?;
                     Ok(path.clone())
                 };
@@ -511,7 +502,7 @@ impl EngineHost {
                 if options.map_saving {
                     return invalid("Map saving applies to an emulated AP; a native session has none");
                 }
-                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", sweepersim_sil::tape::fnv1a64(bytes));
+                let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::fnv1a64(bytes));
                 let scene_bytes = std::fs::read(&config.scene.asset)
                     .map_err(|e| SessionError::InvalidArgument { detail: format!("scene: {e}") })?;
                 let identity = vec![
@@ -532,12 +523,6 @@ impl EngineHost {
                     }
                 }
                 graph.link = options.link.clone();
-                // Two strict processors have only the link between them.
-                let whole = config.slots.contains_key(&SlotId(crate::robot::ALL.into()));
-                if options.strict && !whole && topology != Topology::Direct && graph.link.is_none() {
-                    graph.link = Some(LinkConfig::default());
-                }
-                graph.strict = options.strict;
                 graph.storage = options.storage.clone();
                 graph.seed = config.seed;
                 graph.record = options.record.clone();
@@ -569,7 +554,7 @@ impl EngineHost {
         options: &CreateOptions,
         processors: Vec<ProcessorSpec>,
     ) -> SessionResult<Built> {
-        use crate::sil::register_library::{Selection, VERSION};
+        use crate::sil::register_library::{Selection};
         let names = board_slots(&robot);
         let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];
         let mut capabilities = emulated_for(&names);
@@ -583,12 +568,9 @@ impl EngineHost {
         }
         let mut library = |name: &str| -> SessionResult<Option<PathBuf>> {
             let id = SlotId(name.into());
-            let SlotImage::RegisterLibrary { path, abi_version } = &config.slots[&id] else {
+            let SlotImage::RegisterLibrary { path } = &config.slots[&id] else {
                 return Ok(None);
             };
-            if *abi_version != VERSION {
-                return unsupported("create", format!("{name} processor ABI v{abi_version}"));
-            }
             existing(path, &format!("{name} register library"))?;
             capabilities.slots.get_mut(&id).unwrap().execution = Execution::Native;
             Ok(Some(path.clone()))
@@ -731,7 +713,7 @@ fn kind_of(image: &SlotImage) -> ImageKind {
     match image {
         SlotImage::Vendor { .. } | SlotImage::Custom { .. } => ImageKind::Image,
         SlotImage::RegisterLibrary { .. } => ImageKind::RegisterLibrary,
-        SlotImage::NativeLibrary { .. } => ImageKind::FirmwareLibrary,
+        SlotImage::FirmwareLibrary { .. } => ImageKind::FirmwareLibrary,
     }
 }
 

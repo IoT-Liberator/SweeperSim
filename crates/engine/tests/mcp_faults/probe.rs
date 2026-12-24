@@ -1,75 +1,77 @@
-//! A test library for both slots, using the board I/O extension. It drives
-//! straight with every actuator on once Start is pressed; Dock stops the
-//! wheels, and Spot enables charging.
-#![allow(dead_code)]
+//! A test library for both processors. It drives straight with every actuator
+//! on once Start is pressed; Dock stops the wheels, and Spot enables charging.
+use sweepersim_firmware::{firmware, Firmware, Input, Output, Refusal, Robot, Step};
 
-use sweepersim_sil as abi;
-
-use abi::io::{Board, Outputs, CHARGE_ENABLE};
-use abi::{Actuation, Sensors, DUTY};
-use std::ffi::c_void;
-
-#[derive(Default)]
-struct State {
-    role: u32,
-    keys: u32,
+struct Drive {
+    keys: [Input; 3],
+    wheels: [Output; 2],
+    actuators: [Output; 5],
+    charger: [Output; 2],
+    pressed: [bool; 3],
     drive: bool,
     charge: bool,
 }
 
-#[no_mangle]
-pub extern "C" fn s50_sil_v1_create(_abi: u32, role: u32) -> *mut c_void {
-    Box::into_raw(Box::new(State { role, ..State::default() })).cast()
+/// The navigating processor turns the lidar; the other does the rest.
+enum Probe {
+    Lidar(Output),
+    Drive(Box<Drive>),
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn s50_sil_v1_step(_: *mut c_void, _: *const Sensors, _: *const Actuation, _: *mut Actuation) -> i32 {
-    1
+impl Firmware for Probe {
+    fn start(robot: &Robot) -> Result<Self, Refusal> {
+        if let Some(lidar) = robot.find_output("lidar.duty") {
+            return Ok(Self::Lidar(lidar));
+        }
+        let output = |name: &str| robot.output(name);
+        Ok(Self::Drive(Box::new(Drive {
+            keys: [robot.input("key.start")?, robot.input("key.dock")?, robot.input("key.spot")?],
+            wheels: [output("wheel.left.duty")?, output("wheel.right.duty")?],
+            actuators: [
+                output("main_brush.duty")?,
+                output("side_brush.duty")?,
+                output("fan.duty")?,
+                output("led.0")?,
+                output("led.1")?,
+            ],
+            charger: [output("charger.gate")?, output("charger.current")?],
+            pressed: [false; 3],
+            drive: false,
+            charge: false,
+        })))
+    }
+
+    fn step(&mut self, step: &mut Step) -> Result<(), Refusal> {
+        let probe = match self {
+            Self::Lidar(lidar) => {
+                step.set(*lidar, 0.7);
+                return Ok(());
+            }
+            Self::Drive(probe) => probe,
+        };
+        let down = probe.keys.map(|key| step.is_on(key));
+        let newly: [bool; 3] = std::array::from_fn(|i| down[i] && !probe.pressed[i]);
+        probe.pressed = down;
+        probe.drive = (probe.drive || newly[0]) && !newly[1];
+        probe.charge |= newly[2];
+        for wheel in probe.wheels {
+            step.set(wheel, if probe.drive { 0.35 } else { 0.0 });
+        }
+        if probe.drive {
+            for (output, value) in probe.actuators.into_iter().zip([0.5, -0.5, 0.6, 1.0, 0.5]) {
+                step.set(output, value);
+            }
+        } else {
+            for output in probe.actuators {
+                step.set(output, 0.0);
+            }
+        }
+        if probe.charge {
+            step.set(probe.charger[0], 1.0);
+            step.set(probe.charger[1], 1.472);
+        }
+        Ok(())
+    }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn s50_sil_io_v1_step(
-    ctx: *mut c_void,
-    sensors: *const Sensors,
-    board: *const Board,
-    _request: *const Actuation,
-    requested: *const Outputs,
-    result: *mut Actuation,
-    outputs: *mut Outputs,
-) -> i32 {
-    let (state, s, board) = unsafe { (&mut *ctx.cast::<State>(), &*sensors, &*board) };
-    let (result, outputs) = unsafe { (&mut *result, &mut *outputs) };
-    assert_eq!(board.size as usize, std::mem::size_of::<Board>());
-    let pressed = s.keys & !state.keys;
-    state.keys = s.keys;
-    if pressed & 1 != 0 {
-        state.drive = true;
-    }
-    if pressed & 2 != 0 {
-        state.drive = false;
-    }
-    if pressed & 4 != 0 {
-        state.charge = true;
-    }
-    if state.role == 2 {
-        outputs.scanner = 0.7;
-        return 0;
-    }
-    assert_eq!(unsafe { (*requested).scanner }, 0.7);
-    result.flags = DUTY;
-    if state.drive {
-        result.duty = [0.35; 2];
-        (outputs.main_brush, outputs.side_brush, outputs.fan) = (0.5, -0.5, 0.6);
-        outputs.led = [1.0, 0.5, 0.0, 0.0];
-    }
-    if state.charge {
-        outputs.flags = CHARGE_ENABLE;
-        outputs.charge_current_a = 1.472;
-    }
-    0
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn s50_sil_v1_destroy(ctx: *mut c_void) {
-    drop(unsafe { Box::from_raw(ctx.cast::<State>()) });
-}
+firmware!(Probe, name: "probe", processors: "ap mcu");

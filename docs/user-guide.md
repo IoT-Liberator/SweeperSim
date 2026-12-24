@@ -17,7 +17,7 @@ Then press **A · Start / Clean**. The physical keys work only while a session r
 ## Screens
 
 - **Simulation.** The house, the robot and the scanner. Below: the Linux UART0 console, the STM32 USART1 console (read-only) and the logic analyzer. At the side: the robot's sensors, its keys and six telemetry tiles.
-- **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when native libraries run on the software-in-the-loop interface.
+- **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when firmware libraries run without an emulated board.
 - **Mechanics.** The 3D robot and dock: orbit, zoom, top, underside and label views, brush preview. Robots and their models are listed in [`robots/`](../robots/README.md).
 
 Physics history (wheel speed, suspension, wheel load, roll and pitch, sampled at 400 Hz) is the **Physics** tab of the analyzer on macOS and a view on the Mechanics screen on Windows and Fedora.

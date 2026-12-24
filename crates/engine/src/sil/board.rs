@@ -3,7 +3,7 @@
 //! instruction runs on it: the library's outputs are written to the same
 //! registers the firmware would write, and the emulated board's own models
 //! (station, pack, charger, motor feedback, floor receivers) act on them.
-use sweepersim_sil::io::{self, IrEdge, Outputs};
+use crate::pins::{self as io, IrEdge, Outputs};
 use crate::{dock, sensors::motor_readback, physics, robot, sensors::board_pins, sil::names};
 use s50_stm32::Mcu;
 use std::{collections::VecDeque, sync::Arc};
@@ -82,7 +82,7 @@ impl SilBoard {
             board
         });
         let mut absent = 0;
-        if robot.topology() == sweepersim_sil::Topology::Direct {
+        if robot.topology() == crate::robot::Topology::Direct {
             absent = io::NO_CLIFF_ADC | io::NO_WALL_ADC | io::NO_SCANNER_MOTOR;
             for (missing, bit) in [
                 (power.is_none(), io::NO_DOCK_IR),
@@ -212,12 +212,12 @@ impl SilBoard {
     }
 
     /// What stands at the pins at `now`; takes the edges since the last one.
-    pub(crate) fn sample(&mut self, now: u64, cliff: u8, wall: Option<u16>, wheel_drop: [bool; 2], cap: bool) -> io::Board {
+    pub(crate) fn sample(&mut self, cliff: u8, wall: Option<u16>, wheel_drop: [bool; 2], cap: bool) -> io::Board {
         self.wall = wall.or(self.wall);
         self.floor.update(&self.mcu, std::array::from_fn(|i| cliff & (1 << i) == 0));
         self.switched.wheel_drop = wheel_drop;
         self.switched.cap = cap || self.cap_physical;
-        let mut view = self.view(now);
+        let mut view = self.view();
         // Keep the newest edges if a step ever holds more than fit.
         self.taken.clear();
         self.taken.append(&mut self.edges);
@@ -229,9 +229,9 @@ impl SilBoard {
         view
     }
 
-    fn view(&self, now: u64) -> io::Board {
+    fn view(&self) -> io::Board {
         let mut view =
-            board_pins::view(&self.mcu, now, self.power.as_ref(), self.wall, self.switched, self.winding_a, self.feedback.fan_hz);
+            board_pins::view(&self.mcu, self.power.as_ref(), self.wall, self.switched, self.winding_a, self.feedback.fan_hz);
         if self.absent != 0 {
             view.flags |= self.absent;
             if self.absent & io::NO_CLIFF_ADC != 0 {
@@ -250,8 +250,8 @@ impl SilBoard {
         view
     }
 
-    pub(crate) fn signals(&self, now: u64) -> Vec<names::Published> {
+    pub(crate) fn signals(&self) -> Vec<names::Published> {
         let pulses = self.power.as_ref().map_or([0; 3], |b| b.ir.falls);
-        names::published(&self.robot, &self.view(now), self.feedback.auxiliary, self.applied.led, pulses)
+        names::published(&self.robot, &self.view(), self.feedback.auxiliary, self.applied.led, pulses)
     }
 }

@@ -264,7 +264,7 @@ fn sweepersim_trace_adds_lidar_frames_with_sample_times() {
 
 fn native_config(end_s: u64) -> SessionConfig {
     let library = example_library();
-    let slots = [(SlotId("all".into()), SlotImage::NativeLibrary { path: library, abi_version: 1 })].into();
+    let slots = [(SlotId("all".into()), SlotImage::FirmwareLibrary { path: library })].into();
     SessionConfig {
         robot: robot_model(None).unwrap(),
         scene: SceneConfig { asset: room(), start: StartPose::Dock },

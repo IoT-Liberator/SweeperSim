@@ -29,17 +29,35 @@ impl Drop for Scratch {
     }
 }
 
-/// The types crate as an rlib in `dir`, for test firmware built with rustc.
-pub fn sil_rlib(dir: &Path, name: &str) -> PathBuf {
-    let file = dir.join(format!("libsweepersim_sil_{name}.rlib"));
-    let status = Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
-        .args(["--edition", "2021", "--crate-type", "rlib", "--crate-name", "sweepersim_sil"])
-        .args(["--cfg", "feature=\"std\"", "-C", "opt-level=2", "-o"])
-        .arg(&file)
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../sweepersim-sil/src/lib.rs"))
+/// Builds `tests/SOURCE`, a firmware written with the interface's crate, as a
+/// library in `dir`, with `--cfg CFG` if given; returns its file name.
+pub fn compile_firmware(dir: &Path, source: &str, name: &str, cfg: Option<&str>) -> String {
+    let rustc = || Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()));
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let interface = dir.join(format!("libsweepersim_firmware_{name}.rlib"));
+    let status = rustc()
+        .args(["--edition", "2021", "--crate-type", "rlib", "--crate-name", "sweepersim_firmware"])
+        .args(["-C", "opt-level=2", "-o"])
+        .arg(&interface)
+        .arg(tests.join("../firmware/src/lib.rs"))
         .status()
         .unwrap();
     assert!(status.success());
+    let file = format!("lib{name}{}", std::env::consts::DLL_SUFFIX);
+    let mut command = rustc();
+    command.args(["--edition", "2021", "--crate-type", "cdylib", "-C", "opt-level=2", "-A", "unexpected_cfgs"]);
+    if let Some(cfg) = cfg {
+        command.args(["--cfg", cfg]);
+    }
+    let status = command
+        .arg("--extern")
+        .arg(format!("sweepersim_firmware={}", interface.display()))
+        .arg("-o")
+        .arg(dir.join(&file))
+        .arg(tests.join("tests").join(source))
+        .status()
+        .unwrap();
+    assert!(status.success(), "{source}");
     file
 }
 

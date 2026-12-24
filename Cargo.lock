@@ -682,7 +682,6 @@ dependencies = [
  "sweepersim-firmware",
  "sweepersim-robots",
  "sweepersim-s50-serial-link",
- "sweepersim-sil",
  "sweepersim-strings",
  "sweepersim-worker-link",
 ]
@@ -728,10 +727,6 @@ version = "0.1.0"
 
 [[package]]
 name = "sweepersim-s50-serial-link"
-version = "0.1.0"
-
-[[package]]
-name = "sweepersim-sil"
 version = "0.1.0"
 
 [[package]]

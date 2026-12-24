@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native backend: the SIL graph and the physics, stepped one 1 ms
+//! Native backend: the firmware libraries and the physics, stepped one 1 ms
 //! control tick at a time on the session's owner thread. Every published
 //! value comes straight from the engine's typed results, so stamps are
 //! exact and two runs with the same inputs publish the same events.
@@ -196,7 +196,7 @@ impl Publisher {
                 ActuatorState { channel: ChannelId("motor.right".into()), duty: duty[1] },
             ],
             estimate: EstimateState::Unavailable {
-                detail: "the native ABI v1 has no estimate output".into(),
+                detail: "a firmware library reports no estimate".into(),
             },
         }
     }
@@ -251,10 +251,6 @@ impl Publisher {
             shared.emit(end, StampTiming::Exact, None, Event::Truth(self.truth(end_ms, report.pose, report.z_roll_pitch)));
             signal(shared, end, "wheel.left.duty", report.duty[0]);
             signal(shared, end, "wheel.right.duty", report.duty[1]);
-            if report.navigation.flags & 2 != 0 {
-                signal(shared, end, "navigation.request.linear", report.navigation.linear);
-                signal(shared, end, "navigation.request.angular", report.navigation.angular);
-            }
             for (i, side) in ["left", "right"].iter().enumerate() {
                 let value = SensorValue::EncoderCount { pulses: s.pulses[i], rim_speed_m_s: s.wheels[i] };
                 shared.emit(end, StampTiming::Exact, None, Event::Sensor(sensor(&format!("encoder.{side}"), end, value)));

@@ -49,8 +49,3 @@ pub fn allwinner_r16_native(robot: Arc<Robot>) -> Result<(), String> {
 pub fn duty_replay(robot: Arc<Robot>) -> Result<bool, String> {
     crate::physics::duty_replay::cli(robot)
 }
-
-/// `sweepersim-bench --sil`.
-pub fn sil(robot: Arc<Robot>) -> Result<(), String> {
-    crate::sil::run(robot)
-}

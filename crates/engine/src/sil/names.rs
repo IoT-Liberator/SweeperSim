@@ -5,7 +5,7 @@
 //! session publishes have these names. A published name never changes meaning.
 
 use crate::robot::{Robot, Role};
-use sweepersim_sil::{io::{self, Board}, Sensors};
+use crate::pins::{self as io, Board, Sensors};
 
 /// Name, unit and value of one published signal.
 pub(crate) type Published = (std::sync::Arc<str>, &'static str, f64);

@@ -19,6 +19,7 @@ mod messages {
 pub mod host;
 mod observe;
 mod physics;
+mod pins;
 // The emulated R16 board.
 mod allwinner_r16;
 mod robot;
@@ -39,11 +40,9 @@ pub use observe::physics_history;
 pub use observe::true_pose as truth;
 pub use sil::names::is_board_signal;
 pub use sil::register_library as registers;
-pub use sweepersim_sil::tape as sil_tape;
 pub use slam::record as slam_record;
 
-/// Portable synthetic driver transport for native sessions.
-pub mod sil_stream {
-    pub use crate::sil::native::{run_direct, run_direct_at};
-    pub use sweepersim_sil::{Actuation, Ray, Sensors, stream::*};
+/// FNV-1a 64, the identity of files named in a recording. Not a security hash.
+pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3))
 }

@@ -1,45 +1,34 @@
-//! The firmware interface of software in the loop: a direct-AP robot given by
-//! file, the processor link and its faults, and recording and replay.
+//! Sessions of firmware libraries over MCP and the command line: a direct-AP
+//! robot given by file, the processor link and its faults, and recording and
+//! replay.
 
 #[path = "mcp_bench/client.rs"]
 mod client;
-#[path = "../../firmware/tests/compiler/mod.rs"]
-mod compiler;
 
-use client::{sil_rlib, with, Client, Scratch};
-use sweepersim_engine::sil_tape::{self as tape, Reader};
+use client::{compile_firmware, with, Client, Scratch};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use sweepersim_firmware::recording::Recording;
 
 fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sil_interface/synthetic-direct-ap.sdf")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/firmware_sessions/synthetic-direct-ap.sdf")
 }
 
 fn compile(dir: &Path, name: &str, cfg: Option<&str>) -> PathBuf {
-    let file = dir.join(format!("lib{name}{}", std::env::consts::DLL_SUFFIX));
-    let mut rustc = Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()));
-    rustc.args(["--edition", "2021", "--crate-type", "cdylib", "-C", "opt-level=2", "-o"]).arg(&file);
-    if let Some(cfg) = cfg {
-        rustc.args(["--cfg", cfg]);
-    }
-    rustc.arg("--extern").arg(format!("sweepersim_sil={}", sil_rlib(dir, name).display()));
-    let status = rustc.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sil_interface/plugin.rs")).status().unwrap();
-    assert!(status.success());
-    file
+    dir.join(compile_firmware(dir, "firmware_sessions/library.rs", name, cfg))
 }
 
-/// A server that also allows the synthetic robot, with `fw`, `new` (a changed
-/// build) and `old` (no v2) registered.
+/// A server that also allows the synthetic robot, with `fw` and `new` (a
+/// changed build) registered.
 fn server(ws: &Scratch) -> Client {
     compile(&ws.0, "fw", None);
     compile(&ws.0, "new", Some("changed"));
-    compile(&ws.0, "old", Some("v1only"));
     let robot = fixture();
     let mut c = Client::new(&[
         "--robot", robot.to_str().unwrap(), "--workspace", ws.0.to_str().unwrap(), "--allow-code",
     ]);
-    for id in ["fw", "new", "old"] {
+    for id in ["fw", "new"] {
         let path = format!("lib{id}{}", std::env::consts::DLL_SUFFIX);
         c.ok("firmware_register", json!({"id":id,"kind":"firmware_library","path":path}));
     }
@@ -105,11 +94,8 @@ fn a_direct_ap_robot_from_a_file_has_the_same_tools_and_says_what_is_not_modelle
     assert!(state["board"].get("cliff_front_left.code").is_none() && state["board"].get("battery.voltage").is_none(), "{state}");
     assert!(state["board"].get("wheel.left.hanging").is_some());
     let text = console(&mut c, &key);
-    // Not modelled: cliff, wall, dock IR, currents, fan, bin and scanner motor.
-    assert!(text.contains("board flags=0xbf0000 cliff=[0, 0, 0, 0] wall=0 battery=[0, 0, 0] current=[0.0, 0.0]"), "{text}");
-    assert!(text.contains("bin above 359"), "{text}");
-    assert!(text.contains("config role=3 model=synthetic_direct_ap"), "{text}");
-    assert!(text.contains("x400 cliffs=4 link=0"), "{text}");
+    // Not modelled: the converter codes, and the charger with all it has.
+    assert!(text.contains("4 floor switches, 0 converter codes"), "{text}");
     c.fails("input_send", with(&key, json!({"kind":"fault","fault":"processor_halt","target":"mcu"})), "invalid_argument");
     c.fails("input_send", with(&key, json!({"kind":"fault","fault":"link_drop","target":"link_ap_to_mcu"})), "unsupported");
     let (first, digest, distance) = finish(&mut c, &key);
@@ -147,17 +133,16 @@ fn the_link_replaces_same_step_delivery_and_is_deterministic() {
     let stats = &state["link"]["ap_to_mcu"];
     assert_eq!(stats["sent"], 150, "{state}");
     assert_eq!(state["link"]["mcu_to_ap"]["sent"], 30, "{state}");
-    assert!(text.contains("config role=1 model=roborock_s50 track=0.2") && text.contains("link=57600"), "{text}");
     for name in ["dropped", "corrupted", "duplicated", "reordered", "delayed", "delivered"] {
         assert!(stats[name].as_u64().unwrap() > 0, "{name}: {stats}");
     }
     // 9 bytes at 57600 baud are 1.5625 ms of wire, plus 3 ms latency.
-    let frame = frames["events"].as_array().unwrap().iter()
+    let burst = frames["events"].as_array().unwrap().iter()
         .find(|f| f["dir"] == "ap_to_mcu" && f["arrive_ns"].is_u64() && f["delayed"] == false && f["reordered"] == false)
         .unwrap();
-    let ns = frame["arrive_ns"].as_u64().unwrap() - frame["sent_ns"].as_u64().unwrap();
-    assert!((4_562_500..=6_562_600).contains(&ns), "{frame}");
-    assert!(text.contains("bad checksum") && text.contains("first frame"), "{text}");
+    let ns = burst["arrive_ns"].as_u64().unwrap() - burst["sent_ns"].as_u64().unwrap();
+    assert!((4_562_500..=6_562_600).contains(&ns), "{burst}");
+    assert!(text.contains("bad checksum") && text.contains("first command"), "{text}");
     let (_, _, _, same, _) = drive(&mut c, lossy.clone());
     assert_eq!(digest, same);
     let mut other = lossy;
@@ -176,30 +161,28 @@ fn the_link_replaces_same_step_delivery_and_is_deterministic() {
     let state = c.ok("robot_state", json!({"session":key["session"],"layers":["link"]}));
     assert_eq!(state["link"]["ap_to_mcu"]["dropped"], 25, "{state}");
     c.ok("session_close", with(&key, json!({})));
-    c.fails("session_create", json!({"model":S50,"scene":"room","slots":{"ap":"old","mcu":"old"},"link":{}}), "firmware_error");
 }
 
 #[test]
-fn strict_halt_storage_and_timed_keys() {
-    let ws = Scratch::new("strict");
+fn halt_storage_and_timed_keys() {
+    let ws = Scratch::new("halt");
     let mut c = server(&ws);
-    let key = create(&mut c, json!({"model":S50,"scene":"room","slots":{"ap":"fw","mcu":"fw"},"strict":true,"battery_soc":0.8}));
+    let key = create(&mut c, json!({"model":S50,"scene":"room","slots":{"ap":"fw","mcu":"fw"},"battery_soc":0.8}));
+    press(&mut c, &key);
     run(&mut c, &key, 2000);
     let text = console(&mut c, &key);
-    // The AP has the laser and the link; the MCU the rest, without truths.
-    let ap = text.lines().find(|l| l.starts_with("role 2 sees")).unwrap();
-    assert!(ap.contains("pulses=[0, 0]") && !ap.contains("rays=0") && ap.contains("soc=0.000 volts=0.0"), "{ap}");
-    let mcu = text.lines().find(|l| l.starts_with("role 1 sees")).unwrap();
-    assert!(mcu.contains("rays=0 wheels=[0.0, 0.0]") && mcu.contains("soc=0.000") && !mcu.contains("pulses=[0, 0]"), "{mcu}");
-    assert!(text.contains("boot 1 of role 2") && text.contains("boot 1 of role 1"), "{text}");
-    let state = c.ok("robot_state", json!({"session":key["session"],"layers":["link"]}));
-    assert!(state["link"]["mcu_to_ap"]["delivered"].as_u64().unwrap() > 10, "{state}");
+    // The AP has the lidar; the MCU the wheels.
+    let ap = text.lines().find(|l| l.starts_with("ap sees")).unwrap();
+    assert!(ap.contains("pulses=0") && !ap.ends_with("rays=0"), "{ap}");
+    let mcu = text.lines().find(|l| l.starts_with("mcu sees")).unwrap();
+    assert!(mcu.ends_with("rays=0") && !mcu.contains("pulses=0 "), "{mcu}");
+    assert!(text.contains("boot 1 of ap") && text.contains("boot 1 of mcu"), "{text}");
     // Flash survives a reset.
     let reply = c.ok("session_reset", with(&key, json!({})));
     let key = json!({"session":reply["session"],"generation":reply["generation"]});
     run(&mut c, &key, 10);
     let text = console(&mut c, &key);
-    assert!(text.contains("boot 2 of role 2") && text.contains("boot 2 of role 1"), "{text}");
+    assert!(text.contains("boot 2 of ap") && text.contains("boot 2 of mcu"), "{text}");
     // A replay starts from the flash its source started with.
     let closed = c.ok("session_close", with(&key, json!({})));
     let again = c.ok("session_replay", json!({"run":closed["run"]}));
@@ -233,19 +216,13 @@ fn strict_halt_storage_and_timed_keys() {
     // A kept run gives its steps afterwards.
     let saved = c.ok("run_export", json!({"run":closed["run"],"what":"steps","path":"steps.rec","slot":"mcu","to_ms":300}));
     assert_eq!(saved["what"], "steps");
-    let (reader, blocks) = read(&ws.0.join("steps.rec"));
-    assert_eq!(reader.get("robot"), Some(S50));
-    assert!(blocks.iter().all(|b| b.slot == 1));
-    assert_eq!(blocks.iter().filter(|b| b.kind == tape::INPUT).count(), 300);
+    assert_eq!(read(&ws.0.join("steps.rec")).get("robot"), Some(S50));
+    let replayed = c.ok("firmware_replay", json!({"recording":"steps.rec","slots":{"ap":"fw","mcu":"fw"}}));
+    assert_eq!((replayed["replay"].as_str(), replayed["steps"].as_u64()), (Some("match"), Some(300)), "{replayed}");
 }
 
-fn read(path: &Path) -> (Reader<std::io::BufReader<std::fs::File>>, Vec<tape::Block>) {
-    let mut reader = Reader::new(std::io::BufReader::new(std::fs::File::open(path).unwrap())).unwrap();
-    let mut blocks = Vec::new();
-    while let Some(block) = reader.next().unwrap() {
-        blocks.push(block);
-    }
-    (reader, blocks)
+fn read(path: &Path) -> Recording<std::io::BufReader<std::fs::File>> {
+    Recording::open(path).unwrap()
 }
 
 #[test]
@@ -271,40 +248,12 @@ fn a_recording_replays_bit_for_bit_and_finds_the_first_difference() {
     assert!(a == b, "equal runs record equal bytes");
     assert!(a.len() < 2000 * 800, "{}", a.len());
 
-    let (reader, blocks) = read(&ws.0.join("a.rec"));
-    assert_eq!(reader.ended, Some(false));
-    for key in ["contract", "robot", "robot_sdf", "scene", "seed", "step_ns", "library.ap", "library.mcu", "link", "slots"] {
-        assert!(reader.get(key).is_some(), "{key}");
+    let recording = read(&ws.0.join("a.rec"));
+    for key in ["robot", "robot_sdf", "scene", "seed", "step_ns", "library.ap", "library.mcu", "link", "slots"] {
+        assert!(recording.get(key).is_some(), "{key}");
     }
-    assert_eq!((reader.get("seed"), reader.get("step_ns")), (Some("3"), Some("1000000")));
-    let inputs: Vec<_> = blocks.iter().filter(|b| b.kind == tape::INPUT && b.slot == 1).collect();
-    assert_eq!(inputs.len(), 2000);
-    assert_eq!(blocks.iter().filter(|b| b.kind == tape::CONFIG).count(), 2);
-    assert_eq!(blocks.iter().filter(|b| b.kind == tape::STORAGE).count(), 2);
-    for (step, block) in inputs.iter().enumerate() {
-        assert_eq!((block.step, block.bytes.len()), (step as u64, 1824));
-        // `Input.sensors.tick` follows the 24-byte head and `abi`, `size`.
-        assert_eq!(u64::from_le_bytes(block.bytes[32..40].try_into().unwrap()), step as u64 * 72_000);
-    }
-    // The C reader sees the same blocks.
-    let source = ws.0.join("count.c");
-    std::fs::write(
-        &source,
-        format!(
-            "#include \"{0}/../sweepersim-sil/include/sweepersim_tape.h\"\n#include \"{0}/../sweepersim-sil/include/sil.h\"\n\
-             int main(int argc, char **argv) {{ SweeperSimTape t; SweeperSimBlock b; long n = 0, bad = 0; int r;\n\
-             if (argc != 2 || sweepersim_tape_open(&t, argv[1])) return 2;\n\
-             while ((r = sweepersim_tape_next(&t, &b)) == 1) {{ if (b.kind == SWEEPERSIM_TAPE_INPUT) {{ SweeperSimSilInput in;\n\
-             if (b.length != sizeof in) return 3; memcpy(&in, b.bytes, sizeof in); bad += in.sensors.tick != b.step * 72000; n++; }} }}\n\
-             printf(\"%ld %ld %d %d\\n\", n, bad, r, t.ended); return 0; }}\n",
-            env!("CARGO_MANIFEST_DIR")
-        ),
-    )
-    .unwrap();
-    let program = ws.0.join(format!("count{}", std::env::consts::EXE_SUFFIX));
-    assert!(Command::new(compiler::program(compiler::Language::C99)).arg("-O1").arg("-o").arg(&program).arg(&source).status().unwrap().success());
-    let out = Command::new(&program).arg(ws.0.join("a.rec")).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "4000 0 0 1");
+    assert_eq!((recording.get("seed"), recording.get("step_ns")), (Some("3"), Some("1000000")));
+    assert_eq!(recording.processors(), ["ap", "mcu"]);
 
     let replay = |c: &mut Client, file: &str, slots: Value| c.ok("firmware_replay", json!({"recording":file,"slots":slots}));
     let same = replay(&mut c, "a.rec", json!({"ap":"fw","mcu":"fw"}));
@@ -312,33 +261,30 @@ fn a_recording_replays_bit_for_bit_and_finds_the_first_difference() {
     let differs = replay(&mut c, "a.rec", json!({"ap":"fw","mcu":"new"}));
     assert_eq!(differs["replay"], "differs", "{differs}");
     let first = &differs["first"];
-    assert_eq!((first["step"].as_u64(), first["slot"].as_str(), first["field"].as_str()), (Some(1500), Some("mcu"), Some("duty[0]")), "{differs}");
-
-    // A build without v2 cannot take a recording of the link.
-    c.fails("firmware_replay", json!({"recording":"a.rec","slots":{"ap":"old","mcu":"old"}}), "firmware_error");
+    assert_eq!((first["step"].as_u64(), first["slot"].as_str(), first["field"].as_str()), (Some(1500), Some("mcu"), Some("wheel.left.duty")), "{differs}");
 
     record(&mut c, DIRECT, "d.rec", json!({}), false);
     assert_eq!(replay(&mut c, "d.rec", json!({"ap":"fw"}))["replay"], "match");
     assert_eq!(replay(&mut c, "d.rec", json!({"ap":"new"}))["first"]["step"], 1500);
-    c.fails("firmware_replay", json!({"recording":"d.rec","slots":{"ap":"fw","mcu":"fw"}}), "firmware_error");
+    c.fails("firmware_replay", json!({"recording":"d.rec","slots":{"ap":"fw","mcu":"fw"}}), "invalid_argument");
 
-    // A range, and the size limit.
+    // A range.
     record(&mut c, S50, "r.rec", json!({"from_ms":100,"to_ms":200}), false);
-    let (reader, blocks) = read(&ws.0.join("r.rec"));
-    assert_eq!((blocks.first().unwrap().step, blocks.last().unwrap().step, reader.ended), (100, 199, Some(false)));
+    assert_eq!(read(&ws.0.join("r.rec")).get("from_step"), Some("100"));
     let ranged = replay(&mut c, "r.rec", json!({"ap":"fw","mcu":"fw"}));
     assert!(ranged["warnings"].to_string().contains("mid-run"), "{ranged}");
 
     // The command line: exit status says same or different.
     let binary = env!("CARGO_BIN_EXE_sweepersim");
     for (mcu, code) in [("fw", 0), ("new", 1)] {
+        let slot = |slot: &str, id: &str| {
+            let file = ws.0.join(format!("lib{id}{}", std::env::consts::DLL_SUFFIX));
+            format!("{slot}=library:{}", file.display())
+        };
         let out = Command::new(binary)
             .arg("replay")
             .arg(ws.0.join("a.rec"))
-            .arg("--navigation-library")
-            .arg(ws.0.join(format!("libfw{}", std::env::consts::DLL_SUFFIX)))
-            .arg("--mcu-library")
-            .arg(ws.0.join(format!("lib{mcu}{}", std::env::consts::DLL_SUFFIX)))
+            .args(["--processor", &slot("ap", "fw"), "--processor", &slot("mcu", mcu)])
             .output()
             .unwrap();
         assert_eq!(out.status.code(), Some(code), "{}", String::from_utf8_lossy(&out.stdout));
@@ -354,38 +300,40 @@ fn the_command_line_takes_the_robot_file_the_link_and_a_recording() {
         format!("lidar 40 40 0.1 2 2 0 {}", ".".repeat(1600)),
     )
     .unwrap();
-    let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_sweepersim"))
+    let filled = |slot: &str| format!("{slot}=library:{}", library.display());
+    let run = |slots: &[&str], args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sweepersim"));
+        command
             .arg("run")
             .args(["--scene", ws.0.join("scene.txt").to_str().unwrap(), "--for", "1s"])
-            .args(["--press-start-at", "10ms", "--navigation-library", library.to_str().unwrap()])
-            .args(args)
-            .output()
-            .unwrap()
+            .args(["--press-start-at", "10ms"])
+            .args(args);
+        for slot in slots {
+            command.args(["--processor", &filled(slot)]);
+        }
+        command.output().unwrap()
     };
     let recording = ws.0.join("cli.rec");
     let robot = fixture();
-    let direct = run(&["--robot", robot.to_str().unwrap(), "--record-inputs", recording.to_str().unwrap()]);
+    let direct = run(&["ap"], &["--robot", robot.to_str().unwrap(), "--record-inputs", recording.to_str().unwrap()]);
     assert!(direct.status.success(), "{}", String::from_utf8_lossy(&direct.stderr));
-    let (reader, _) = read(&recording);
-    assert_eq!((reader.get("robot"), reader.get("slots")), (Some(DIRECT), Some("ap:3")));
-    let link = run(&[
-        "--mcu-library", library.to_str().unwrap(), "--link", "baud=115200,latency=1ms,seed=2",
-        "--link-fault", "drop,dir=ap_to_mcu,from=200ms,to=400ms",
+    let written = read(&recording);
+    assert_eq!((written.get("robot"), written.get("slots")), (Some(DIRECT), Some("ap")));
+    let link = run(&["ap", "mcu"], &[
+        "--link", "baud=115200,latency=1ms,seed=2", "--link-fault", "drop,dir=ap_to_mcu,from=200ms,to=400ms",
     ]);
     assert!(link.status.success(), "{}", String::from_utf8_lossy(&link.stderr));
     let text = String::from_utf8_lossy(&link.stdout);
     assert!(text.contains("LINK ") && text.contains("dropped"), "{}", &text[..text.len().min(2000)]);
-    // Strict implies the link; storage is kept in a directory between runs.
+    // Storage is kept in a directory between runs.
     let flash = ws.0.join("flash");
     for boot in [1, 2] {
-        let out = run(&["--mcu-library", library.to_str().unwrap(), "--strict", "--storage", flash.to_str().unwrap()]);
-        let console = String::from_utf8_lossy(&out.stderr);
-        assert!(out.status.success() && console.contains(&format!("boot {boot} of role 1")), "{console}");
-        assert!(console.contains("link=115200"), "{console}");
+        let out = run(&["ap", "mcu"], &["--storage", flash.to_str().unwrap()]);
+        let events = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && events.contains(&format!("boot {boot} of mcu")), "{events}");
     }
-    assert_eq!(std::fs::read(flash.join("mcu.bin")).unwrap()[..2], [0, 2]);
-    let bad = run(&["--mcu-library", library.to_str().unwrap(), "--link-fault", "drop"]);
+    assert_eq!(std::fs::read(flash.join("mcu.bin")).unwrap()[0], 2);
+    let bad = run(&["ap", "mcu"], &["--link-fault", "drop"]);
     assert_eq!(bad.status.code(), Some(2));
 }
 

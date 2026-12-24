@@ -35,6 +35,8 @@ use std::path::Path;
 
 /// The first eight bytes of a recording.
 pub const MAGIC: &[u8; 8] = b"SWEEPREC";
+/// The first eight bytes of a recording made before SweeperSim 0.2.0.
+pub const OUTDATED_MAGIC: &[u8; 8] = b"RSIMTAPE";
 /// The format's version.
 pub const VERSION: u32 = 1;
 
@@ -542,6 +544,11 @@ impl<R: Read> Recording<R> {
     pub fn read(mut input: R) -> io::Result<Self> {
         let mut start = [0; 16];
         input.read_exact(&mut start)?;
+        if &start[..8] == OUTDATED_MAGIC {
+            return Err(bad(
+                "this recording was made before SweeperSim 0.2.0 and cannot be replayed; record the run again",
+            ));
+        }
         if &start[..8] != MAGIC {
             return Err(bad("not an input recording"));
         }

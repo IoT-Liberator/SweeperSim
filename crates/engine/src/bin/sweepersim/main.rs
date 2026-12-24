@@ -31,9 +31,6 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
   typed events as newline-delimited JSON, then a summary record.
   --scene FILE               scene JSON, or a file with the `lidar ...` command
   --start X,Y,YAW            start pose in scene metres/radians (default: the scene's)
-  native mode:
-    --navigation-library FILE  SIL v1 navigation
-    --mcu-library FILE         SIL v1 motor controller
   libraries in the processor slots:
     --processor SLOT=library:FILE    a firmware library; SLOT all is the whole robot
     --processor SLOT=registers:FILE  a register library instead of that processor's
@@ -57,17 +54,16 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
   --pace realtime|max|N      host pacing (default max); emulated: realtime or max
   --press-start-at TIME      press Start/Clean at a virtual time (emulated: 120s only)
   --press-hold DURATION      how long the button is held (default 250ms)
-  --trace                    optional producers: MCU bus events (emulated), lidar frames (native)
-  --sample-interval DURATION ground-truth sample interval in native mode (default 200ms)
+  --trace                    optional producers: MCU bus events (emulated), lidar frames (firmware libraries)
+  --sample-interval DURATION ground-truth sample interval with firmware libraries (default 200ms)
   --output FILE              events and summary (default stdout)
-  --legacy-text FILE         the text the v1 entry points would print
+  --legacy-text FILE         the observer text the apps read
   --wall-limit DURATION      pause and give up after this much wall time (exit 1)
   --pause-at TIME --pause-hold DURATION   diagnostic: pause once, wait, resume
-  software in the loop (docs/firmware-interface.md):
-    --link on|baud=N,latency=D,jitter=D,seed=N   AP and MCU talk over a framed serial link
+  sessions of firmware libraries (docs/firmware-interface.md):
+    --link on|baud=N,latency=D,jitter=D,seed=N   the two processors talk over a serial link with faults
     --link-fault KIND[,dir=ap_to_mcu|mcu_to_ap][,p=P][,from=D][,to=D][,delay=D]  repeatable;
                              KIND is drop, duplicate, reorder, corrupt, delay or silence
-    --strict                 each processor gets only what it has on the real board (implies the link)
     --storage DIR            persistent storage of the libraries, kept between runs
     --record-inputs FILE     record what each library is given and returns
     --record-from D --record-to D --record-max-mb N   bounds (default: all, at most 256 MiB)
@@ -76,13 +72,13 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
     sweepersim_robots::id_list!(),
     "\n                             (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file
   --seed N --max-trace-bytes N
-sweepersim replay RECORDING --navigation-library FILE [--mcu-library FILE] [--json]
-    a recording of firmware libraries takes them the same way, the navigating one first
-  Feed a recording to new builds and report the first step and field whose output differs
+sweepersim replay RECORDING --processor SLOT=library:FILE ... [--json]
+    one library for each processor of the recording
+  Feed a recording to new builds and report the first step and output that differs
   (exit 0 same, 1 differs, 3 it cannot be replayed).
 sweepersim capabilities [--json]
   What each backend's adapter supports.
-sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--allow-code]] [--navigation-library FILE --mcu-library FILE]
+sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--allow-code]] [--processor SLOT=library:FILE]...
   Firmware test bench for MCP clients over local stdio, see docs/mcp.md.
   --workspace DIR names the only directory clients may read and write; --allow-code lets
   them run their own builds from it, with the owner's rights. --unicorn-library, --shim-dir,

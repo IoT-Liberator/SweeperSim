@@ -703,7 +703,7 @@ struct SessionChecks {
     let run = LinuxRun()
     guard let api = TraceLibrary.load(runtime) else { throw CocoaError(.executableLink) }
     let output = LinuxOutput(trace: api)
-    output.consume("SIL_ERROR scene start overlaps obstacle or boundary")
+    output.consume("FIRMWARE_ERROR scene start overlaps obstacle or boundary")
     run.apply(output.take())
     precondition(run.failure == "scene start overlaps obstacle or boundary")
     run.clear()

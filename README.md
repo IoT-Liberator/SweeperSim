@@ -14,7 +14,7 @@
 - Runs open example firmware natively, with no emulator and no vendor image.
 - Includes [a complete demo firmware](examples/sweep-s50/) that maps, cleans room by room, returns to its dock and charges, with its own test client.
 - Boots [a stock Linux kernel](examples/linux-allwinner-r16/) on the emulated Allwinner R16.
-- Gives firmware developers and agents a test bench over [MCP](docs/mcp.md) and [a software-in-the-loop interface](docs/firmware-interface.md).
+- Gives firmware developers and agents a test bench over [MCP](docs/mcp.md) and [one firmware interface](docs/firmware-interface.md).
 - Runs your own STM32F103 firmware on an emulated Cortex-M3, and with a prepared Linux directory the Allwinner R16 beside it.
 - Shows the MCU's UART, SPI and GPIO traffic, lets you press the robot's buttons, pause and step.
 - Records runs as [telemetry](docs/telemetry.md) you can open in a browser or export.
@@ -101,7 +101,7 @@ The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with liba
 | To | Read |
 | --- | --- |
 | Use the apps | [User guide](docs/user-guide.md) |
-| Write firmware | [Firmware interface](docs/firmware-interface.md), [examples](examples/sweep-s50/), [firmware builds](firmware/README.md) |
+| Write firmware | [Firmware interface](docs/firmware-interface.md), [examples](examples/README.md) |
 | Test with an MCP client | [MCP server](docs/mcp.md) |
 | Boot your own Linux | [Linux boot](docs/linux-boot.md) |
 | Describe a house or a robot | [Scene format](docs/scene-format.md), [physics models](docs/physics-models.md), [robots](robots/README.md) |

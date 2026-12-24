@@ -25,7 +25,7 @@ jobs:
       - name: Check formatting
         run: |
           cargo fmt -p sweepersim-s50-serial-link -p sweepersim-robots -p sweepersim-compare-runs -p sweepersim-reference-firmware -p sweepersim-licences --check
-          cargo fmt -p sweepersim-firmware -p minimal-universal -p s50-driver -p s50-ap-registers -p s50-mcu-registers -p sweepersim-sil -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
+          cargo fmt -p sweepersim-firmware -p minimal-universal -p s50-driver -p s50-ap-registers -p s50-mcu-registers -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
           cargo fmt --manifest-path examples/sweep-s50/Cargo.toml -p sweep-core -p sweep-firmware -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do
             cargo fmt --manifest-path "$manifest/Cargo.toml" --check

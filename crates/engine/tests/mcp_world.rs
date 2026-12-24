@@ -13,16 +13,7 @@ use std::process::Command;
 
 /// A library of `mcp_bench/plugin.rs`: `good` drives straight ahead for ever.
 fn compile(dir: &Path, kind: &str) -> String {
-    let name = format!("lib{kind}{}", std::env::consts::DLL_SUFFIX);
-    let status = Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
-        .args(["--edition", "2021", "--crate-type", "cdylib", "-C", "opt-level=2", "--cfg", &format!("kind=\"{kind}\"")])
-        .args(["-A", "unexpected_cfgs", "-o"])
-        .arg(dir.join(&name))
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mcp_bench/plugin.rs"))
-        .status()
-        .unwrap();
-    assert!(status.success());
-    name
+    client::compile_firmware(dir, "mcp_bench/plugin.rs", kind, Some(&format!("kind=\"{kind}\"")))
 }
 
 fn server(ws: &Scratch, kinds: &[&str]) -> Client {

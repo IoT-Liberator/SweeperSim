@@ -23,8 +23,6 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/engine/src/sil/firmware.rs", "I/O"),
     ("crates/engine/tests/firmware_libraries.rs", "I/O"),
     ("crates/engine/tests/register_libraries.rs", "I/O"),
-    ("crates/engine/tests/firmware/same_core.c", "I/O"),
-    ("crates/engine/tests/interfaces_agree.rs", "I/O"),
     ("crates/engine/src/abi/native/lifecycle.rs", "I/O"),
     ("crates/engine/src/abi/native/tests.rs", "I/O"),
     ("crates/engine/src/abi/view/trace/archive.rs", "I/O"),

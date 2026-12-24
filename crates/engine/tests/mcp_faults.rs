@@ -5,30 +5,14 @@
 #[path = "mcp_bench/client.rs"]
 mod client;
 
-use client::{library, sil_rlib, with, Client, Scratch};
+use client::{with, Client, Scratch};
 use serde_json::{json, Value};
-use std::path::Path;
-use std::process::Command;
-
-fn probe(dir: &Path) {
-    let name = format!("libprobe{}", std::env::consts::DLL_SUFFIX);
-    let status = Command::new(std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
-        .args(["--edition", "2021", "--crate-type", "cdylib", "-C", "opt-level=2", "-o"])
-        .arg(dir.join(&name))
-        .arg("--extern")
-        .arg(format!("sweepersim_sil={}", sil_rlib(dir, "probe").display()))
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mcp_faults/probe.rs"))
-        .status()
-        .unwrap();
-    assert!(status.success(), "probe build");
-}
 
 fn server(ws: &Scratch, extra: &[&str]) -> Client {
-    probe(&ws.0);
+    let path = client::compile_firmware(&ws.0, "mcp_faults/probe.rs", "probe", None);
     let mut args = vec!["--workspace", ws.0.to_str().unwrap(), "--allow-code"];
     args.extend_from_slice(extra);
     let mut c = Client::new(&args);
-    let path = format!("libprobe{}", std::env::consts::DLL_SUFFIX);
     c.ok("firmware_register", json!({"id":"probe","kind":"firmware_library","path":path}));
     c
 }
