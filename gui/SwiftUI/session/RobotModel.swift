@@ -44,7 +44,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published var cursor: UInt64?
   @Published var showMCU = true
   @Published var showLinux = true
-  /// The selected channel (`analyzer-channels.json` id); the Bytes tab lists it.
+  /// The selected channel (its lane's id); the Bytes tab lists it.
   @Published var selected: String?
 }
 
@@ -82,7 +82,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   /// The drawn figures of the chosen robot.
   var geometry: Result<RobotGeometry, Error> { run.geometry }
   var brushControls: BrushControls? { run.brushes.controls }
-  let channelList: Result<AnalyzerChannelList, Error>
   let lens = SceneCamera()
   let analyzer = AnalyzerState()
 
@@ -97,7 +96,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     self.scenes = scenes
     panel = SpecData.load("robot-s50")
     run.brushes.controls = run.modelURL.flatMap { try? BrushControls(url: $0) }
-    channelList = SpecData.load("analyzer-channels")
     let stored = UserDefaults.standard.double(forKey: Self.dockHeightKey)
     dockHeight = stored > 0 ? stored : Self.defaultDockHeight
     // The scene opens from above and does not chase the robot until asked.
@@ -187,7 +185,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     (1, L.benchOneInstruction), (72, "1 µs"), (7_200, "100 µs"),
     (72_000, "1 ms"), (720_000, "10 ms"), (14_400_000, "200 ms"),
   ]
-  static let benchSpeeds = [0.25, 0.5, 1, 2, 4.0]
+  static let benchSpeeds = SharedData.speeds
 }
 
 /// Plain-text rendering of values the run reports as strings.

@@ -329,7 +329,7 @@ impl Screen {
             if bytes {
                 self.text("Bytes", self.sim.byte_rows(review, mcu, linux))?;
             } else {
-                let span = sweepersim_gui_shared::readouts::SPANS[self.pick("Span")?];
+                let span = sweepersim_gui_shared::choices::span(self.pick("Span")?);
                 self.scale = (self.sim.timeline_end(review), span);
                 self.lanes = self.sim.lanes(review, span, mcu, linux);
             }

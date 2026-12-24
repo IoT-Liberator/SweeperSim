@@ -2,9 +2,8 @@
 //! One run of the engine: starting it, commanding it and collecting what it prints.
 use crate::strings as s;
 use crate::{
-    assets, bench, cpath, engine_view::View, err, ffi, geometry, output, readouts::SPEEDS,
-    reference, root, scene::Scene, scene_view::SceneView, settings::Settings, stream, trace, Live,
-    Result, HZ,
+    assets, bench, choices, cpath, engine_view::View, err, ffi, geometry, output, reference, root,
+    scene::Scene, scene_view::SceneView, settings::Settings, stream, trace, Live, Result, HZ,
 };
 use serde_json::Value;
 use std::{
@@ -17,7 +16,6 @@ use std::{
     thread,
 };
 
-pub const STEPS: [u64; 6] = [1, 72, 7200, 72000, 720000, 14400000];
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 pub struct Event(pub u64, pub usize, pub u64, pub u64);
 #[derive(Clone, Copy, Default)]
@@ -732,7 +730,7 @@ impl Session {
         self.send("quit");
     }
     pub fn set_speed(&mut self, index: usize) {
-        if let Some(&v) = SPEEDS.get(index) {
+        if let Some(&v) = choices::speeds().get(index) {
             if !self.config.board() && self.speed != v {
                 self.speed = v;
                 if !self.config.bench() {

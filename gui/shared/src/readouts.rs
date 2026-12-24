@@ -4,8 +4,6 @@ use crate::strings as s;
 use crate::units;
 use crate::{geometry::Part, timeline::channel_name, Live, Session, HZ};
 
-pub const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
-pub const SPANS: [f64; 6] = [0.001, 0.005, 0.02, 0.1, 1., 10.];
 pub fn tile_titles() -> [String; 6] {
     [
         s::telemetry_position(),

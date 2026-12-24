@@ -32,49 +32,40 @@ private func spanText(_ n: UInt64) -> String {
   n < ticksPerMS ? "\(n / 72) µs" : n < 72_000_000 ? "\(n / ticksPerMS) ms" : "\(n / 72_000_000) s"
 }
 
-/// The name of a lane of `analyzer-channels.json`.
-private func laneTitle(_ id: String) -> String {
-  switch id {
-  case "u0": "UART0 TX/RX"
-  case "lds": L.analyzerChannelLidar
-  case "u1": Channel.console.title
-  case "u2r": Channel.rx.title
-  case "u2t": Channel.tx.title
-  case "mosi": "SPI2 MOSI"
-  case "miso": "SPI2 MISO"
-  case "drdy": Channel.drdy.title
-  case "pe9": Channel.left.title
-  case "pe11": Channel.right.title
-  case "btn": L.analyzerChannelButtons
-  default: id
-  }
-}
-
-/// Where an analyzer channel's data comes from in the recording, if anywhere.
+/// Where a lane's data comes from in the recording.
 private struct Source {
   let channel: Channel
-  let miso: Bool
+  var miso = false
   /// Further channels drawn in the same lane (the other direction).
   var more: [Channel] = []
   var channels: [Channel] { [channel] + more }
 }
 
-private func source(for id: String) -> Source? {
-  switch id {
-  case "u1": return Source(channel: .console, miso: false)
-  case "u2r": return Source(channel: .rx, miso: false)
-  case "u2t": return Source(channel: .tx, miso: false)
-  case "mosi": return Source(channel: .spi, miso: false)
-  case "miso": return Source(channel: .spi, miso: true)
-  case "drdy": return Source(channel: .drdy, miso: false)
-  case "pe9": return Source(channel: .left, miso: false)
-  case "pe11": return Source(channel: .right, miso: false)
-  case "u0": return Source(channel: .uart0Tx, miso: false, more: [.uart0Rx])
-  case "lds": return Source(channel: .scanner, miso: false)
-  case "btn": return Source(channel: .keys, miso: false)
-  default: return nil
-  }
+/// One lane of the logic analyzer.
+private struct LaneSpec {
+  let id: String
+  let title: String
+  let source: Source
 }
+
+/// The lanes of the S50, the Linux processor's first.
+@MainActor private let laneSpecs: [(domain: String, lanes: [LaneSpec])] = [
+  ("linux", [
+    LaneSpec(id: "u0", title: "UART0 TX/RX", source: Source(channel: .uart0Tx, more: [.uart0Rx])),
+    LaneSpec(id: "lds", title: L.analyzerChannelLidar, source: Source(channel: .scanner)),
+  ]),
+  ("mcu", [
+    LaneSpec(id: "u1", title: Channel.console.title, source: Source(channel: .console)),
+    LaneSpec(id: "u2r", title: Channel.rx.title, source: Source(channel: .rx)),
+    LaneSpec(id: "u2t", title: Channel.tx.title, source: Source(channel: .tx)),
+    LaneSpec(id: "mosi", title: "SPI2 MOSI", source: Source(channel: .spi)),
+    LaneSpec(id: "miso", title: "SPI2 MISO", source: Source(channel: .spi, miso: true)),
+    LaneSpec(id: "drdy", title: Channel.drdy.title, source: Source(channel: .drdy)),
+    LaneSpec(id: "pe9", title: Channel.left.title, source: Source(channel: .left)),
+    LaneSpec(id: "pe11", title: Channel.right.title, source: Source(channel: .right)),
+    LaneSpec(id: "btn", title: L.analyzerChannelButtons, source: Source(channel: .keys)),
+  ]),
+]
 
 private struct Lane: Identifiable {
   enum Kind { case header, channel }
@@ -84,7 +75,6 @@ private struct Lane: Identifiable {
   let domain: String
   let color: Color
   let source: Source?
-  let kindName: String
 }
 
 private func domainColor(_ id: String) -> Color {
@@ -101,33 +91,27 @@ struct AnalyzerPanel: View {
   // MARK: Model
 
   private var lanes: [Lane] {
-    guard run.hasBoard, case .success(let list) = ui.channelList else { return [] }
+    guard run.hasBoard else { return [] }
     var result = [Lane]()
-    for domain in list.domains {
-      guard (domain.id == "mcu" && state.showMCU) || (domain.id == "linux" && state.showLinux)
+    for (domain, specs) in laneSpecs {
+      guard (domain == "mcu" && state.showMCU) || (domain == "linux" && state.showLinux)
       else { continue }
       result.append(
         Lane(
-          id: "domain-" + domain.id, kind: .header,
-          title: domain.id != "linux" ? L.termMcu
+          id: "domain-" + domain, kind: .header,
+          title: domain != "linux" ? L.termMcu
             : !run.isBench ? L.termLinuxCpu : "\(L.termLinuxCpu) · \(L.statusNotSimulated)",
-          domain: domain.id,
-          color: domainColor(domain.id), source: nil, kindName: ""))
-      if domain.id == "linux" && run.isBench { continue }
-      for channel in list.channels where channel.domain == domain.id {
-        let src = source(for: channel.id)
+          domain: domain,
+          color: domainColor(domain), source: nil))
+      if domain == "linux" && run.isBench { continue }
+      for spec in specs {
+        let src = spec.source
         // The bench records fewer channels; the others would read as silent.
-        if run.isBench, let src, !src.channel.onBench { continue }
-        let color: Color
-        if let src {
-          color = src.miso ? adaptive(0x087887, 0x55d3e2) : src.channel.tint
-        } else {
-          color = domainColor(domain.id).opacity(0.6)
-        }
+        if run.isBench && !src.channel.onBench { continue }
         result.append(
           Lane(
-            id: channel.id, kind: .channel, title: laneTitle(channel.id), domain: domain.id, color: color,
-            source: src, kindName: channel.kind))
+            id: spec.id, kind: .channel, title: spec.title, domain: domain,
+            color: src.miso ? adaptive(0x087887, 0x55d3e2) : src.channel.tint, source: src))
       }
     }
     return result
@@ -140,14 +124,8 @@ struct AnalyzerPanel: View {
   }
   private var end: UInt64 { min(state.cursor ?? last, max(last, 1)) }
   private var start: UInt64 { end > state.span ? end - state.span : 0 }
-  private var rowHeight: Double {
-    if case .success(let list) = ui.channelList { return list.layout.rowHeightPx }
-    return 15
-  }
-  private var nameWidth: Double {
-    if case .success(let list) = ui.channelList { return list.layout.nameColumnPx }
-    return 132
-  }
+  private let rowHeight = 15.0
+  private let nameWidth = 132.0
 
   /// The selected channel, or the first one that has a source.
   private func selection(_ lanes: [Lane]) -> Lane? {
@@ -189,8 +167,8 @@ struct AnalyzerPanel: View {
       Spacer(minLength: 4)
       Menu {
         Picker(L.analyzerTimeSpan, selection: $state.span) {
-          ForEach([1, 5, 20, 100, 1000], id: \.self) { n in
-            Text(spanText(UInt64(n) * ticksPerMS)).tag(UInt64(n) * ticksPerMS)
+          ForEach(SharedData.analyzerSpansMS, id: \.self) { n in
+            Text(spanText(n * ticksPerMS)).tag(n * ticksPerMS)
           }
         }
       } label: {
@@ -227,13 +205,7 @@ struct AnalyzerPanel: View {
 
   private func logic(_ lanes: [Lane]) -> some View {
     Group {
-      if case .failure(let error) = ui.channelList {
-        VStack(spacing: 4) {
-          Text(L.errorData(name: "analyzer-channels.json")).foregroundStyle(.secondary)
-          Text(error.localizedDescription).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if lanes.isEmpty {
+      if lanes.isEmpty {
         Text(L.analyzerTurnOn).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         ScrollView(.vertical) {

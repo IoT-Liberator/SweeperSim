@@ -36,10 +36,22 @@ fn shell_markup() -> String {
             format!("<ComboBoxItem Content=\"{title}\"/>")
         })
         .collect();
-    s::xaml(include_str!("shell.xaml")).replace(
+    with_choices(s::xaml(include_str!("shell.xaml"))).replace(
         "<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->",
         &items,
     )
+}
+/// The markup with the shared lists in the pickers that offer them.
+fn with_choices(markup: String) -> String {
+    use sweepersim_gui_shared::choices;
+    let items = |labels: Vec<String>| -> String {
+        let item = |label| format!("<ComboBoxItem Content=\"{label}\"/>");
+        labels.iter().map(item).collect()
+    };
+    markup
+        .replace("<!-- SPEEDS -->", &items(choices::speed_labels()))
+        .replace("<!-- SPANS -->", &items(choices::span_labels()))
+        .replace("<!-- STEPS -->", &items(choices::step_labels()))
 }
 fn get<T: Interface>(root: &Grid, name: &str) -> Result<T> {
     root.FindName(&HSTRING::from(name))?.cast()
@@ -115,7 +127,7 @@ impl Screen {
             "Stop" => self.sim.stop(),
             "Step" => self
                 .sim
-                .advance(sweepersim_gui_shared::session::STEPS[self.pick("Duration")?]),
+                .advance(sweepersim_gui_shared::choices::STEPS[self.pick("Duration")?]),
             "Drive" | "Brake" => {
                 let v = get::<Slider>(&self.root, "Velocity")?;
                 let w = get::<Slider>(&self.root, "Turn")?;

@@ -23,7 +23,7 @@
 <AppBarButton x:Name="Step" Icon="Next" Label="$(cmd.step)" AccessKey="S" ToolTipService.ToolTip="$(cmd.step) (F10)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="F10"/></AppBarButton.KeyboardAccelerators></AppBarButton>
   </CommandBar>
   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-  <ComboBox x:Name="Speed" AccessKey="V" ToolTipService.ToolTip="$(cmd.speed) (Alt+V)" AutomationProperties.Name="$(cmd.speed_long)" SelectedIndex="2"><ComboBoxItem Content="¼×"/><ComboBoxItem Content="½×"/><ComboBoxItem Content="1×"/><ComboBoxItem Content="2×"/><ComboBoxItem Content="4×"/></ComboBox>
+  <ComboBox x:Name="Speed" AccessKey="V" ToolTipService.ToolTip="$(cmd.speed) (Alt+V)" AutomationProperties.Name="$(cmd.speed_long)" SelectedIndex="2"><!-- SPEEDS --></ComboBox>
   <Border x:Name="SyncBadge" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="10,6"><TextBlock x:Name="Sync" FontSize="12"/></Border>
   </StackPanel>
  </Grid>
@@ -44,7 +44,7 @@
     <Button x:Name="FullCpu" Content="$(mcu.all_registers)  ›" Style="{ThemeResource SubtleButtonStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
    </StackPanel>
    <StackPanel x:Name="BenchStep" Spacing="4">
-   <ComboBox x:Name="Duration" AutomationProperties.Name="$(bench.step_size)" SelectedIndex="3"><ComboBoxItem Content="$(bench.one_instruction)"/><ComboBoxItem Content="1 µs"/><ComboBoxItem Content="100 µs"/><ComboBoxItem Content="1 ms"/><ComboBoxItem Content="5 ms"/><ComboBoxItem Content="200 ms"/></ComboBox>
+   <ComboBox x:Name="Duration" AutomationProperties.Name="$(bench.step_size)" SelectedIndex="3"><!-- STEPS --></ComboBox>
         <Button x:Name="UntilReply" Content="$(bench.next_reply)"/>
         <Button x:Name="UntilImu" Content="$(bench.next_imu)"/>
    </StackPanel>
@@ -255,7 +255,7 @@
 <RadioButton x:Name="BytesTab" Content="$(analyzer.bytes)" MinWidth="0" GroupName="SignalsView"/>
 <CheckBox MinWidth="0" x:Name="McuDomain" Content="$(term.mcu)" IsChecked="True"/>
 <CheckBox MinWidth="0" x:Name="LinuxDomain" Content="$(term.linux_cpu)" IsChecked="True"/>
-        <ComboBox x:Name="Span" AutomationProperties.Name="$(analyzer.time_span)" SelectedIndex="2"><ComboBoxItem Content="1 ms"/><ComboBoxItem Content="10 ms"/><ComboBoxItem Content="20 ms"/><ComboBoxItem Content="100 ms"/><ComboBoxItem Content="1 s"/><ComboBoxItem Content="10 s"/></ComboBox>
+        <ComboBox x:Name="Span" AutomationProperties.Name="$(analyzer.time_span)" SelectedIndex="2"><!-- SPANS --></ComboBox>
       </StackPanel>
       <Grid Grid.Row="1" x:Name="Signals" AutomationProperties.Name="$(analyzer.title)"/>
       <TextBox x:Name="Bytes" AutomationProperties.Name="$(analyzer.channel_bytes)" Grid.Row="1" Visibility="Collapsed" IsReadOnly="True" AcceptsReturn="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"/>

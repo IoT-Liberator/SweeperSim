@@ -3,6 +3,7 @@
 mod assets;
 mod bench;
 pub mod catalog;
+pub mod choices;
 pub mod diagrams;
 mod engine_view;
 mod ffi;

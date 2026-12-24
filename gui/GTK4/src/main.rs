@@ -20,7 +20,7 @@ use std::{
 };
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    channel_name,
+    channel_name, choices,
     robot_model::{self, MAX_ID, ROBOTS},
     scene, Session, Settings, CHANNEL_COUNT, HZ,
 };
@@ -66,7 +66,7 @@ impl State {
             version: 0,
             mesh: vec![],
             preview: Default::default(),
-            step: sweepersim_gui_shared::session::STEPS[3],
+            step: sweepersim_gui_shared::choices::STEPS[3],
             cursor: u64::MAX,
             plot_span: 5 * HZ as u64,
             review: u64::MAX,
@@ -223,6 +223,10 @@ fn check_button(
     let s = s.clone();
     b.connect_toggled(move |b| callback(&mut s.borrow_mut(), b.is_active()));
     b
+}
+/// The borrowed form of a list of lines, as GTK takes it.
+fn strs(lines: &[String]) -> Vec<&str> {
+    lines.iter().map(String::as_str).collect()
 }
 fn combo(
     s: &Shared,

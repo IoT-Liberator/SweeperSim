@@ -3,6 +3,7 @@
 use crate::strings as s;
 use crate::units;
 use crate::{
+    choices,
     geometry::{Geometry, Part},
     readouts::reading,
     reference::Reference,
@@ -41,27 +42,6 @@ pub enum Ink {
     Room(u8),
 }
 use Ink::*;
-/// Room tints, by room number: the Mac app's (`RobotRoomTint`).
-const ROOMS_LIGHT: [Rgb; 8] = [
-    [255, 214, 214],
-    [255, 233, 176],
-    [214, 240, 194],
-    [197, 236, 240],
-    [213, 221, 255],
-    [238, 213, 251],
-    [255, 217, 236],
-    [226, 230, 196],
-];
-const ROOMS_DARK: [Rgb; 8] = [
-    [92, 43, 51],
-    [90, 67, 22],
-    [44, 77, 38],
-    [23, 74, 82],
-    [44, 58, 112],
-    [74, 45, 104],
-    [101, 41, 74],
-    [69, 74, 30],
-];
 impl Ink {
     /// Opacity of a fill: panels and label plates let the scene show through.
     pub fn alpha(self) -> f64 {
@@ -94,8 +74,9 @@ impl Ink {
             Ray => ([10, 122, 112], [68, 196, 182]),
             Body => ([230, 235, 242], [61, 70, 83]),
             Room(id) => {
-                let i = usize::from(id.max(1) - 1) % ROOMS_LIGHT.len();
-                (ROOMS_LIGHT[i], ROOMS_DARK[i])
+                let tints = choices::palette();
+                let i = usize::from(id.max(1) - 1) % tints.room_tints_light.len();
+                (tints.room_tints_light[i], tints.room_tints_dark[i])
             }
         };
         if dark {

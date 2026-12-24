@@ -448,7 +448,7 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
         b.set_tooltip_text(Some(&title));
         header.pack_start(b);
     }
-    let speed = combo(state, &["¼×", "½×", "1×", "2×", "4×"], 2, |s, i| {
+    let speed = combo(state, &strs(&choices::speed_labels()), 2, |s, i| {
         if let Some(e) = &mut s.run {
             e.set_speed(i as usize);
         }
@@ -1149,12 +1149,9 @@ fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Analyzer {
     logic_header.append(&check_button(state, &s::term_linux_cpu(), true, |s, b| {
         s.linux = b
     }));
-    logic_header.append(&combo(
-        state,
-        &["1 ms", "5 ms", "20 ms", "100 ms", "1 s", "10 s"],
-        2,
-        |s, i| s.span = sweepersim_gui_shared::readouts::SPANS[i as usize],
-    ));
+    logic_header.append(&combo(state, &strs(&choices::span_labels()), 2, |s, i| {
+        s.span = choices::span(i as usize)
+    }));
     logic.append(&horizontal(&logic_header));
 
     let lines = area(state, areas, &s::analyzer_title(), |s, e, c, w, h| {

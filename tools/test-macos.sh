@@ -20,6 +20,7 @@ done
 out="$PWD/target/checks"
 mkdir -p .work/swift "$out"
 cargo run --release --locked -p sweepersim-strings -- gui/strings "$PWD/.work/strings"
+bash tools/swift-data.sh .work/strings/SharedData.swift
 # Every drawing: all of mechanics/ but the screen.
 drawings=()
 for file in gui/SwiftUI/mechanics/*.swift; do
@@ -30,7 +31,7 @@ swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" \
   gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,ReferenceScan,SceneCamera,BrushControls,BrushSamples,BrushFloor,BrushLayer}.swift \
   gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome,RobotTwin}.swift \
   "${drawings[@]}" \
-  gui/SwiftUI/map/{RobotMapLayer,RobotMapView,RobotMapComparison}.swift .work/strings/Strings.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
+  gui/SwiftUI/map/{RobotMapLayer,RobotMapView,RobotMapComparison}.swift .work/strings/{Strings,SharedData}.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
   gui/SwiftUI/Tests/*.swift -o .work/session-checks
 if [ "$compile_only" = 1 ]; then exit 0; fi
 set -o pipefail

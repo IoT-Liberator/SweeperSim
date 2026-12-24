@@ -83,8 +83,9 @@ enum RobotMapText {
 /// deep on dark, so that the robot's walls, path and the room numbers keep
 /// their contrast on every one (`checkMapContrast`).
 enum RobotRoomTint {
-  static let light = [0xffd6d6, 0xffe9b0, 0xd6f0c2, 0xc5ecf0, 0xd5ddff, 0xeed5fb, 0xffd9ec, 0xe2e6c4]
-  static let dark = [0x5c2b33, 0x5a4316, 0x2c4d26, 0x174a52, 0x2c3a70, 0x4a2d68, 0x65294a, 0x454a1e]
+  static let light = SharedData.roomTintsLight.map(rgb)
+  static let dark = SharedData.roomTintsDark.map(rgb)
+  private static func rgb(_ c: [Int]) -> Int { c[0] << 16 | c[1] << 8 | c[2] }
   static func index(_ room: Int) -> Int { (max(room, 1) - 1) % light.count }
   static func colour(_ room: Int, dark isDark: Bool) -> Int { (isDark ? dark : light)[index(room)] }
   /// Opacity of the tint over the scene and in the 3D map layer.
