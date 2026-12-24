@@ -135,8 +135,36 @@ pub trait Surface {
     fn center(&mut self, x: f64, y: f64, s: &str, c: Ink) {
         self.text((x, y), s, 12., c, 0.5)
     }
-    fn rounded(&mut self, (x, y): P, w: f64, h: f64, c: Ink) {
-        let r = (w.min(h) * 0.45).clamp(0., 8.);
+    /// `text` from `x`, smaller where it would not fit in `room`.
+    fn fitted(&mut self, x: f64, y: f64, text: &str, room: f64, c: Ink) {
+        let width = self.width(text, 12.);
+        let size = 12. * (room / width).clamp(0.7, 1.);
+        self.text((x, y), text, size, c, 0.);
+    }
+    /// `text` centred on `x`, in as many lines as `room` asks for.
+    fn paragraph(&mut self, x: f64, y: f64, room: f64, text: &str, c: Ink) {
+        let mut line = String::new();
+        let mut y = y;
+        for word in text.split_whitespace() {
+            let longer = if line.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{line} {word}")
+            };
+            if !line.is_empty() && self.width(&longer, 12.) > room {
+                self.center(x, y, &line, c);
+                y += 16.;
+                line = word.to_owned();
+            } else {
+                line = longer;
+            }
+        }
+        self.center(x, y, &line, c);
+    }
+    fn rounded(&mut self, at: P, w: f64, h: f64, c: Ink) {
+        self.rounded_by(at, w, h, (w.min(h) * 0.45).clamp(0., 8.), c)
+    }
+    fn rounded_by(&mut self, (x, y): P, w: f64, h: f64, r: f64, c: Ink) {
         self.rect((x + r, y), w - 2. * r, h, c);
         self.rect((x, y + r), w, h - 2. * r, c);
         for x in [x + r, x + w - r] {
@@ -146,8 +174,11 @@ pub trait Surface {
         }
     }
     fn card(&mut self, x: f64, y: f64, w: f64, h: f64, outline: Ink, body: Ink) {
-        self.rounded((x, y), w, h, outline);
-        self.rounded((x + 1., y + 1.), w - 2., h - 2., body)
+        // The inner corners share the outer ones' centres, or the body would
+        // cut through the outline there.
+        let r = (w.min(h) * 0.45).clamp(1., 8.);
+        self.rounded_by((x, y), w, h, r, outline);
+        self.rounded_by((x + 1., y + 1.), w - 2., h - 2., r - 1., body)
     }
     fn arc(&mut self, (x, y): P, r: f64, start: f64, end: f64, c: Ink, t: f64, dashed: bool) {
         let p = |i: f64| {
@@ -475,9 +506,16 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
             if active { color } else { Edge },
             if active { Body } else { Card },
         );
-        p.label(a + 9., yy - 15., &name, if active { color } else { Text });
+        let room = side - 16.;
+        p.fitted(
+            a + 9.,
+            yy - 15.,
+            &name,
+            room,
+            if active { color } else { Text },
+        );
         if hh >= 32. {
-            p.label(
+            p.fitted(
                 a + 9.,
                 yy + 2.,
                 if side < 127. && i == 3 {
@@ -487,6 +525,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
                 } else {
                     &desc
                 },
+                room,
                 Muted,
             )
         }
@@ -651,9 +690,10 @@ fn map(
 ) {
     let m = s.view.map;
     if m.width == 0 || m.height == 0 || s.view.grid.is_empty() {
-        p.center(
+        p.paragraph(
             left + w / 2.,
-            top + h / 2. - 8.,
+            top + h / 2. - 16.,
+            w - 16.,
             if s.config.board() {
                 s::map_waiting()
             } else {
