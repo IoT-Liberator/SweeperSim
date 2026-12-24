@@ -166,7 +166,7 @@ fn received_bytes_reach_the_guest_and_a_new_generation_starts_clean() {
     let text: Vec<u8> = (0..200u32).map(|n| b'a' + (n % 26) as u8).collect();
     let delivers = queue(&mut host, 0, &text);
     assert!(delivers >= 2, "the receive ring filled ({delivers} delivers)");
-    let (reply, sent, _) = quantum(&mut host);
+    let (_, sent, _) = quantum(&mut host);
     let echoed: Vec<u8> = sent.iter().map(|event| event.value as u8).collect();
     assert_eq!(echoed, text);
     host.shutdown().unwrap();

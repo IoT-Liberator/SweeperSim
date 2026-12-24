@@ -37,8 +37,8 @@ pub const ARISC_OVERFLOW: u8 = 6;
 /// value = written byte. Port 0x19/0x58 = ARISC fake off/reboot service,
 /// value = 0 for fake off or the reboot mode (0 off, 1 IR wait, 2 reset).
 pub const GUEST_POWER: u8 = 7;
-/// A read the guest completed from a circuit. `port` is the circuit's point
-/// number and `data` its `len` bytes: the part says what they are.
+/// A read the guest completed from a circuit. `port` is the circuit's place in
+/// the wiring and `data` its `len` bytes: the part says what they are.
 pub const BUS_READ: u8 = 9;
 
 #[repr(C)]

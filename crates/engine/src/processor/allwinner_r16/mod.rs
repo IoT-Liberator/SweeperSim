@@ -31,9 +31,6 @@ use sweepersim_worker_link::Event;
 pub(crate) const HZ: u64 = 24_000_000;
 const CLOCK: tick::Clock = tick::Clock::new(HZ);
 const RAM: u32 = 0x4000_0000;
-/// Kernel virtual address of the first RAM byte.
-const LOWMEM: u32 = 0xc000_0000;
-const WFI: [u8; 4] = [0x03, 0xf0, 0x20, 0xe3];
 
 /// Serial ports, as points of the chip's board.
 const UART: u32 = SERIAL_POINTS;
@@ -273,14 +270,6 @@ impl R16 {
         port.0.checked_sub(UART).filter(|&n| n < UARTS).map(|n| n as usize)
     }
 
-    /// The guest PC sits right after a `WFI` (in the kernel's linear map).
-    /// Only then may the next slice be a sleep.
-    fn after_wfi(&self) -> bool {
-        let pc = self.core.status().pc as u32;
-        (LOWMEM + 4..LOWMEM + 0x80_0000).contains(&pc)
-            && self.core.ram().get((pc - LOWMEM - 4) as usize..(pc - LOWMEM) as usize) == Some(WFI.as_slice())
-    }
-
     /// One event of the ring as the chip's caller sees it.
     fn happened(&mut self, event: Event) -> Option<Happened> {
         let at = self.base + CLOCK.tick(event.tick);
@@ -369,7 +358,7 @@ impl Processor for R16 {
         if self.idle {
             return Ok(now);
         }
-        let certain = !self.after_wfi();
+        let certain = self.core.status().may_sleep == 0;
         let ask = self.options.beside && !certain;
         let step = CLOCK.cycles(until - self.base).saturating_sub(self.core.status().ticks);
         let mut sets = [ShortValue::default(); QUANTUM_SETS];

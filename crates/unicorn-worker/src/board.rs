@@ -412,6 +412,7 @@ impl Board {
     pub fn status(&mut self) -> BoardStatus {
         let pc = self.engine.reg(PC).unwrap_or(0);
         let cpsr = self.engine.reg(CPSR).unwrap_or(0);
+        let may_sleep = self.after_wfi(pc).into();
         let (ticks, idle, executed, irq, waiting) =
             (self.engine.timer().value, self.idle, self.executed, self.irq, self.overflow.len() as u64);
         let hooks = self.hooks.get_mut();
@@ -424,6 +425,7 @@ impl Board {
             pc: pc.into(),
             cpsr: cpsr.into(),
             tx_overflow: waiting,
+            may_sleep,
             counters: Counters { executed, irq, exceptions: hooks.exceptions, uart_tx },
         }
     }

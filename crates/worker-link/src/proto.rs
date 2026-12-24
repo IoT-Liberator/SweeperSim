@@ -510,6 +510,9 @@ pub struct BoardStatus {
     pub cpsr: u64,
     /// TX events waiting in the worker because the ring was full.
     pub tx_overflow: u64,
+    /// Not 0: the guest waits for an interrupt, so the next quantum may sleep
+    /// instead of running code. The worker alone knows the guest's ways.
+    pub may_sleep: u64,
     pub counters: Counters,
 }
 
@@ -650,9 +653,9 @@ mod tests {
         // Sum of field sizes equals the struct size: nothing implicit.
         assert_eq!(size_of::<ShortValue>(), 4 * 4 + 3 * 8);
         assert_eq!(size_of::<QuantumRequest>(), 8 + 8 + 4 * 4 + QUANTUM_SETS * 40 + WATCHED_POINTS * 4);
-        assert_eq!(size_of::<BoardStatus>(), 5 * 8 + size_of::<Counters>());
+        assert_eq!(size_of::<BoardStatus>(), 6 * 8 + size_of::<Counters>());
         assert_eq!(size_of::<Counters>(), 8 * 18);
-        assert_eq!(size_of::<QuantumReply>(), 184 + 4 + 4 + 8 + 8 + 8 + 4 + 4 + 256 + 256 + 4 + 4 + WATCHED_POINTS * 40);
+        assert_eq!(size_of::<QuantumReply>(), 192 + 4 + 4 + 8 + 8 + 8 + 4 + 4 + 256 + 256 + 4 + 4 + WATCHED_POINTS * 40);
         assert_eq!(size_of::<Regs>(), 13 * 4 + 5 * 4 + 8 + 8 + 4 + 4);
         assert_eq!(size_of::<Text>(), 8 + 1024);
         assert!(size_of::<QuantumReply>() <= PAYLOAD_BYTES);
