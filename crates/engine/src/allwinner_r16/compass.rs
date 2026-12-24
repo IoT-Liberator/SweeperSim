@@ -61,6 +61,8 @@ impl WorldField {
 
 pub(super) struct Compass {
     pub world: WorldField,
+    /// The sensors' names, in slot order.
+    pub names: Vec<String>,
     mounts: [Option<Matrix>; 2],
     pub fields: [[u64; 3]; 2],
 }
@@ -74,6 +76,7 @@ impl Compass {
     pub fn new(model: &Model, init: &mut InitRequest, world: WorldField) -> Result<Self, String> {
         let mut compass = Self {
             world,
+            names: Vec::new(),
             mounts: [None; 2],
             fields: [[0; 3]; 2],
         };
@@ -100,6 +103,7 @@ impl Compass {
                 min_mv: part.min_mv,
             };
             compass.mounts[i] = Some(rotation(sensor.pose));
+            compass.names.push(sensor.name.clone());
         }
         compass.observe([0.0; 3]);
         Ok(compass)

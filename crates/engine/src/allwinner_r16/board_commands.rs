@@ -18,6 +18,7 @@ impl Board {
                     self.trace_linux(true, out)?;
                 }
                 self.linux_tap.on = self.tap.on;
+                self.chip.trace(self.tap.on);
                 say(out, format!("CONTROL_TRACE {state}"))?;
             }
             ["pause"] => {
@@ -87,12 +88,13 @@ impl Board {
                 let Some(bytes) = hex_bytes(data) else {
                     return say(out, "CONTROL_ERROR expected uart0 HEXBYTES");
                 };
-                if self.soc.fifo_len(0) + bytes.len() > 65_536 {
+                if self.chip.waiting(self.points.console) + bytes.len() > 65_536 {
                     return say(out, "CONTROL_ERROR UART0 input queue full");
                 }
                 let count = bytes.len();
                 for byte in bytes {
-                    self.soc.queue_rx(0, byte);
+                    self.chip.send(self.points.console, byte)?;
+                    self.console_pending = true;
                     self.linux_tap.uart0(true, self.ticks, byte);
                 }
                 say(out, format!("CONTROL_UART0 queued={count}"))?;

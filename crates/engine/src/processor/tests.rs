@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{stm32f103::F103, Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value};
+use super::{allwinner_r16::R16, stm32f103::F103, Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value};
 use crate::{processor::stm32f103::VDDA, tick::PER_MS};
 
 /// Our own F103 image: enable USART2 and PB0, then for every received byte
@@ -27,28 +27,57 @@ fn guest() -> Vec<u8> {
     image
 }
 
-/// Run `ticks` on from `now` in slices, as a board does.
-fn run(chip: &mut dyn Processor, now: &mut u64, ticks: u64, out: &mut Vec<Happened>) {
+/// Our own R16 program: drive PG13 low, enable UART2's receive interrupt, then
+/// for every received byte echo it and toggle PG13.
+fn linux_guest() -> Vec<u8> {
+    [
+        0xE308_1800u32, // movw r1, #0x8800
+        0xE340_11C2,    // movt r1, #0x01c2: UART2
+        0xE300_28DC,    // movw r2, #0x08dc
+        0xE340_21C2,    // movt r2, #0x01c2: PG configuration 1
+        0xE3A0_3000,    // mov r3, #0
+        0xE582_300C,    // str r3, [r2, #0xc]: PG data low
+        0xE3A0_0601,    // mov r0, #1 << 20
+        0xE582_0000,    // str r0, [r2]: PG13 is an output
+        0xE3A0_0001,    // mov r0, #1
+        0xE581_0004,    // str r0, [r1, #4]: receive interrupt enable
+        0xE591_0014,    // loop: ldr r0, [r1, #0x14]
+        0xE310_0001,    // tst r0, #1
+        0x0AFF_FFFC,    // beq loop
+        0xE591_0000,    // ldr r0, [r1]
+        0xE581_0000,    // str r0, [r1]: echo
+        0xE223_3A02,    // eor r3, r3, #1 << 13
+        0xE582_300C,    // str r3, [r2, #0xc]
+        0xEAFF_FFF7,    // b loop
+    ]
+    .iter()
+    .flat_map(|op| op.to_le_bytes())
+    .collect()
+}
+
+/// Run `ticks` on from `now` in slices of at most `slice`, as a board does.
+fn run(chip: &mut dyn Processor, now: &mut u64, ticks: u64, slice: u64, out: &mut Vec<Happened>) {
     let end = *now + ticks;
     while *now < end {
-        chip.begin(end.min(*now + 128)).unwrap();
+        chip.begin(end.min(*now + slice)).unwrap();
         *now = chip.finish(out).unwrap();
     }
 }
 
-fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, port: &str, pin: &str) {
+fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, slice: u64, port: &str, pin: &str) {
     let port = chip.point(port, PointKind::Serial).unwrap();
     let pin = chip.point(pin, PointKind::Pin).unwrap();
     let mut out = Vec::new();
     for round in 0..2 {
         let mut now = chip.now();
         assert_eq!(now == 0, round == 0);
-        run(chip, &mut now, PER_MS, &mut out);
+        run(chip, &mut now, PER_MS, slice, &mut out);
         assert_eq!(chip.get(port), Value::Level(true));
         for (i, byte) in [0x41, 0x7a, 0x00].into_iter().enumerate() {
             assert!(chip.send(port, byte).unwrap());
             out.clear();
-            run(chip, &mut now, PER_MS, &mut out);
+            run(chip, &mut now, PER_MS, slice, &mut out);
+            assert_eq!(chip.waiting(port), 0);
             let echoed: Vec<u8> = out.iter()
                 .filter_map(|h| match h {
                     Happened::Byte { port: from, byte, .. } if *from == port => Some(*byte),
@@ -61,7 +90,6 @@ fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, port: &str, pin: &str) 
         // After its reset the chip starts the same program over.
         chip.reset(ResetCause::Software).unwrap();
         assert_eq!(chip.get(port), Value::Level(false));
-        assert!(!chip.send(port, 1).unwrap());
     }
 }
 
@@ -69,7 +97,9 @@ fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, port: &str, pin: &str) 
 fn the_f103_echoes_and_toggles() {
     let mut chip = F103::default();
     chip.boot(&guest(), 64);
-    any_chip_echoes_and_toggles(&mut chip, "USART2", "PB0");
+    any_chip_echoes_and_toggles(&mut chip, 128, "USART2", "PB0");
+    // Its receiver is off after the reset: the byte is lost.
+    assert!(!chip.send(chip.point("USART2", PointKind::Serial).unwrap(), 1).unwrap());
     assert_eq!(chip.registers().len(), 20);
     assert_eq!(&*chip.read(0x0800_0000, 4).unwrap(), 0x2001_0000u32.to_le_bytes());
     assert!(chip.read(0x1000_0000, 4).is_err());
@@ -259,4 +289,23 @@ fn places_that_cannot_be_are_refused_when_looked_up() {
     ] {
         assert_eq!(chip.point(name, kind).unwrap_err(), why);
     }
+}
+
+/// The worker as cargo builds it beside this test.
+fn worker() -> std::path::PathBuf {
+    std::env::var_os("SWEEPERSIM_UNICORN_WORKER").map(Into::into).unwrap_or_else(|| {
+        let exe = std::env::current_exe().unwrap();
+        exe.parent().unwrap().parent().unwrap().join(format!("sweepersim-unicorn-worker{}", std::env::consts::EXE_SUFFIX))
+    })
+}
+
+#[test]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims, and the built worker"]
+fn the_r16_echoes_and_toggles() {
+    let dir = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_UNICORN_DIR").expect("set SWEEPERSIM_UNICORN_DIR"));
+    let mut chip = R16::program(worker(), dir.join("libunicorn.2.dylib"), dir, linux_guest()).unwrap();
+    any_chip_echoes_and_toggles(&mut chip, PER_MS, "UART2", "PG13");
+    assert_eq!(chip.registers().len(), 2);
+    assert_eq!(&*chip.read(0x4000_0000, 4).unwrap(), 0xE308_1800u32.to_le_bytes());
+    assert!(chip.read(0x1000_0000, 4).is_err());
 }

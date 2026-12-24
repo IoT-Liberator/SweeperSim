@@ -609,7 +609,7 @@ impl EngineHost {
             let (Some(unicorn), Some(shim)) = (&self.settings.unicorn_library, &self.settings.shim_dir) else {
                 return invalid("emulated sessions need this host's Unicorn library and shim directory");
             };
-            let worker = match crate::allwinner_r16::worker::locate(self.settings.unicorn_worker.as_deref()) {
+            let worker = match crate::processor::allwinner_r16::locate(self.settings.unicorn_worker.as_deref()) {
                 Ok(worker) => worker,
                 Err(error) => return invalid(error),
             };

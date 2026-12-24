@@ -14,29 +14,23 @@
 //! is exchanged depends on virtual time alone, never on which thread
 //! finished first, so a parallel run is as reproducible as a serial one.
 //!
-//! The AP's CPU and its peripherals (GIC, timer, UARTs, ARISC and TWI) run in the
-//! `sweepersim-unicorn-worker` process, one quantum per request (`allwinner_r16::worker`). Guest
-//! RAM is shared memory, read here with no copy. Everything else, and every
-//! decision this loop makes, is here.
+//! The AP is a [`LinuxChip`]: a processor like the MCU. Everything about the
+//! S50's board, and every decision this loop makes, is here.
 
 pub(crate) mod maps;
 pub(crate) mod peer;
-pub(crate) mod worker;
 mod compass;
-mod processor;
-use processor::Processor;
 
 use crate::allwinner_r16::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
+use crate::processor::{allwinner_r16::{LinuxChip, Options as ChipOptions, WorkerConfig, R16}, Happened, Point, Processor, Value};
 use crate::{slam::AP_HZ, tick};
 
 /// The R16's counter, 24 MHz.
 pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
 use crate::allwinner_r16::peer::{ApInputs, Frame, Peer, RaySample};
-use crate::allwinner_r16::worker::{Soc, WorkerConfig};
 use crate::slam::record::{self as slam_record, Epochs, Recorder};
-use sweepersim_worker_link::proto::{path, InitRequest, QuantumReply, QuantumRequest, NOTIFY_DECISION, TRACE_POWER_BUS, TRACE_QMC_READ};
-use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, MCU_IDLE, QMC_READ, TWI_ACK, UART_TX};
+use sweepersim_worker_link::proto::InitRequest;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Write;
@@ -90,9 +84,6 @@ const POSE_PERIOD: u64 = 4_800_000;
 
 const RAM: u32 = 0x4000_0000;
 const RAM_SIZE: usize = 512 << 20;
-/// Kernel virtual address of the first RAM byte.
-const LOWMEM: u32 = 0xc000_0000;
-const WFI: [u8; 4] = [0x03, 0xf0, 0x20, 0xe3];
 const KEY_MS: u32 = 250;
 
 /// What the AP's Linux starts from.

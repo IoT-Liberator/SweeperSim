@@ -252,42 +252,13 @@ fn scanner_groups_rays_and_keeps_the_newest_bearing() {
 }
 
 #[test]
-fn board_notices_log_virtual_time_and_only_power_stops_the_run() {
-    let mut out = Vec::new();
-    let mut notice = |kind, port, value| board_notice(&mut out, &sweepersim_worker_link::Event {
-        tick: HZ / 2, kind, port, value, _pad: 0,
-    }).unwrap();
-    assert_eq!(notice(ARISC_SERVICE, 0x53, 61), None);
-    assert_eq!(notice(ARISC_SERVICE, 0xff, 95), None);
-    assert_eq!(notice(ARISC_OVERFLOW, 5, 0x13200), None);
-    for (port, value, source, action) in [
-        (0x32, 0xc3, "AXP", "power-off"), (0x31, 0x43, "AXP", "reset"),
-        (0x19, 0, "ARISC", "fake-power-off"), (0x58, 0, "ARISC", "power-off"),
-        (0x58, 1, "ARISC", "IR-wait"), (0x58, 2, "ARISC", "reset"),
-    ] {
-        assert_eq!(notice(GUEST_POWER, port, value),
-            Some(format!("guest requested {action} via {source} at AP tick 12000000")));
-    }
-    let log = String::from_utf8(out).unwrap();
-    let lines: Vec<_> = log.lines().collect();
-    assert_eq!(lines[0], "ARISC_SERVICE ap_tick=12000000 t_abs=0.500000000s opcode=0x53 status=61");
-    assert_eq!(lines[1], "ARISC_SERVICE ap_tick=12000000 t_abs=0.500000000s opcode=0xff status=95");
-    assert_eq!(lines[2], "ARISC_OVERFLOW ap_tick=12000000 t_abs=0.500000000s queue=5 dropped=0x13200");
-    assert_eq!(lines[3], "GUEST_POWER ap_tick=12000000 t_abs=0.500000000s source=AXP command=0x32 value=0xc3 action=power-off stopping");
-    assert_eq!(lines.len(), 9);
-}
-
-#[test]
-fn linux_power_and_bus_trace_uses_virtual_time_and_ignores_uart_events() {
+fn linux_power_and_bus_trace_uses_virtual_time_and_only_when_asked() {
     let mut tap = LinuxTap::default();
-    let power = sweepersim_worker_link::Event { tick: 20, kind: DLDO_MV, port: 3, value: 3300, _pad: 0 };
-    let nack = sweepersim_worker_link::Event { tick: 40, kind: TWI_ACK, port: 0x20, value: 0x18, _pad: 0 };
-    tap.peripheral(&power);
+    tap.peripheral(20, 14, 3, 3300);
     assert!(tap.held.is_empty());
     tap.on = true;
-    tap.peripheral(&power);
-    tap.peripheral(&sweepersim_worker_link::Event::uart_tx(30, 2, 0x55));
-    tap.peripheral(&nack);
+    tap.peripheral(20, 14, 3, 3300);
+    tap.peripheral(40, 13, 0x20, 0x18);
     assert_eq!(
         tap.lines(Some((10, 1000)), 50, true),
         ["LINUX_EVENTS [[1030,14,3,3300],[1090,13,32,24]]"]

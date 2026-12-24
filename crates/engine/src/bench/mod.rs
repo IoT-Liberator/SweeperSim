@@ -481,6 +481,9 @@ impl Bench {
                     }
                 }
                 Happened::Transfer { .. } => {}
+                Happened::Pin { .. } | Happened::BusState { .. } | Happened::Notice { .. } => {
+                    unreachable!("the F103 reports no such thing")
+                },
             }
         }
         self.happened = happened;

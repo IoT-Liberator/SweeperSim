@@ -246,24 +246,29 @@ impl Recorder {
         });
     }
 
-    /// The frame timestamp is MCU delivery time. The AP clock has a
-    /// different origin and phase, so retain its exact tick in the payload.
-    pub(crate) fn qmc_read(&mut self, ticks: u64, event: sweepersim_worker_link::Event) {
+    /// A completed read of the compass at `address`: `record` is its mode,
+    /// range and status in one byte, then X, Y and Z. The frame timestamp is
+    /// MCU delivery time; the AP clock has a different origin and phase, so
+    /// retain its exact tick `at` in the payload.
+    pub(crate) fn qmc_read(&mut self, ticks: u64, at: u64, address: u8, record: &[u8]) {
         if !self.extended() || self.failure.is_some() {
             return;
         }
-        let slot = event.port >> 7;
-        let meta = event.port & 0x7f;
-        let (addr, gains) = self.qmc[usize::from(slot)];
-        let gain = gains[usize::from((meta >> 3) & 3)];
-        if event.kind != sweepersim_worker_link::ring::QMC_READ || !(1..128).contains(&addr)
-            || meta >> 5 > 2 || !(gain > 0. && gain.is_finite())
-        {
+        let slot = self.qmc.iter().position(|&(a, _)| a == address && (1..128).contains(&a));
+        let read = slot.zip(<[u8; 7]>::try_from(record).ok()).filter(|(_, [meta, ..])| meta >> 5 <= 2);
+        let Some((slot, [meta, xyz @ ..])) = read else {
+            self.failure = Some("invalid QMC source, mode or gain");
+            return;
+        };
+        let gain = self.qmc[slot].1[usize::from((meta >> 3) & 3)];
+        if !(gain > 0. && gain.is_finite()) {
             self.failure = Some("invalid QMC source, mode or gain");
             return;
         }
-        if let Some(out) = self.begin(6 + u16::from(slot), 24, ticks) {
-            le!(out; event.tick, event.value, event._pad, addr, meta, gain);
+        if let Some(out) = self.begin(6 + slot as u16, 24, ticks) {
+            le!(out; at);
+            out.extend_from_slice(&xyz);
+            le!(out; address, meta, gain);
         }
     }
 

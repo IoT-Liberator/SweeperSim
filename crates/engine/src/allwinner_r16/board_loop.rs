@@ -34,64 +34,60 @@ impl Board {
         self.pace_wall = due.max(now.checked_sub(batch).unwrap_or(now));
     }
 
-    /// The guest PC sits right after a `WFI` (in the kernel's linear map).
-    /// Only then may the next quantum be an idle step rather than a slice.
-    pub(super) fn after_wfi(&self, pc: u32) -> bool {
-        (LOWMEM + 4..LOWMEM + 0x80_0000).contains(&pc)
-            && self.soc.ram().get((pc - LOWMEM - 4) as usize..(pc - LOWMEM) as usize) == Some(WFI.as_slice())
-    }
-
-    /// Run one quantum in the worker: receive FIFOs, interrupt lines, IRQ
-    /// entry, then either the idle step after a `WFI` or a slice. In parallel
-    /// mode the MCU starts on the interval as soon as it is known to be a
-    /// slice: before the request when the PC is not after a `WFI` (IRQ entry
-    /// cannot make it one), otherwise on the worker's published decision.
-    pub(super) fn quantum(&mut self, step: u64, lines: u32, out: &mut dyn Write) -> Result<QuantumReply, String> {
-        let certain = !self.after_wfi(self.soc.status().pc);
-        if self.parallel && certain {
+    /// Run the AP over one slice of `step` of its ticks and take in what it
+    /// sent. In parallel mode the MCU starts on the interval as soon as the AP
+    /// says it may. `Some`: the AP slept, and skipped that many ticks.
+    pub(super) fn quantum(&mut self, out: &mut dyn Write) -> Result<Option<u64>, String> {
+        for (point, field) in self.points.compasses.iter().zip(self.compass.fields) {
+            self.chip.set(*point, Value::Numbers(field.map(f64::from_bits).to_vec()));
+        }
+        let until = AP_CLOCK.tick(self.ticks);
+        if self.chip.begin(until)? >= until && self.parallel {
             // From here to the next slice boundary both processors run.
             self.launch()?;
         }
-        let ask = self.parallel && !certain;
-        self.soc.begin(&QuantumRequest {
-            step,
-            wake_limit: self.target.unwrap_or(u64::MAX),
-            flags: (if ask { NOTIFY_DECISION } else { 0 })
-                | (if self.linux_tap.on { TRACE_POWER_BUS } else { 0 })
-                | (if self.trace_qmc { TRACE_QMC_READ } else { 0 }),
-            rx_line_mask: lines,
-            compass_ut_bits: self.compass.fields,
-        })?;
-        if ask && self.soc.decision()? == Some(path::SLICE) {
-            self.launch()?;
-        }
-        let reply = self.soc.finish()?;
+        let mut happened = std::mem::take(&mut self.happened);
+        let finished = self.chip.finish(&mut happened);
         // A parallel launch already committed the peer to the next boundary.
         // Match that actual lead (possibly a shortened slice) on both wires.
         let phase = self.link.last.unwrap_or(0).saturating_sub(self.ticks);
-        self.ticks = reply.status.ticks;
-        for event in self.soc.sent() {
-            match (event.kind, event.port) {
-                (UART_TX, 0) => {
-                    self.console_out.push_back(event.value as u8);
-                    self.linux_tap.uart0(false, event.tick, event.value as u8);
+        self.ticks = self.chip.counters().ticks;
+        for event in happened.drain(..) {
+            match event {
+                Happened::Byte { at, port, byte } if port == self.points.console => {
+                    self.console_out.push_back(byte);
+                    self.linux_tap.uart0(false, AP_CLOCK.cycles(at), byte);
                 }
-                (UART_TX, 2) | (MCU_IDLE, 13) => self.ap_link.push(*event, phase),
-                (QMC_READ, _) if self.trace_qmc => self.peer.compass(*event)?,
-                (ARISC_SERVICE | ARISC_OVERFLOW | GUEST_POWER, _) => {
-                    if let Some(reason) = board_notice(out, event)? {
-                        self.stop = Some(reason);
-                    }
+                Happened::Byte { at, port, byte } if port == self.points.mcu => {
+                    self.ap_link.byte(AP_CLOCK.cycles(at) + phase, byte);
                 }
-                _ => self.linux_tap.peripheral(event),
+                Happened::Pin { at, pin, value: Value::Level(high) } if pin == self.points.mcu_idle => {
+                    self.ap_link.idle(AP_CLOCK.cycles(at) + phase, high);
+                }
+                Happened::Pin { at, pin, value: Value::Numbers(volts) } => {
+                    let volts = volts.first().copied().unwrap_or(0.0);
+                    let supply = self.points.supply(pin);
+                    self.linux_tap.peripheral(AP_CLOCK.cycles(at), 14, supply, (volts * 1000.0).round() as u64);
+                }
+                Happened::BusState { at, status, byte, .. } => {
+                    self.linux_tap.peripheral(AP_CLOCK.cycles(at), 13, status.into(), byte.into());
+                }
+                Happened::Transfer { since_reset, sent, received, .. } => {
+                    self.peer.compass(AP_CLOCK.cycles(since_reset), sent[0], received)?;
+                }
+                Happened::Notice { line, ends } => {
+                    say(out, line)?;
+                    self.stop = ends.or(self.stop.take());
+                }
+                _ => {}
             }
         }
-        self.drain_uart0(reply.status.uart0_drained != 0, out)?;
-        let cause: Vec<String> = [reply.run_error(), reply.fault()].into_iter().flatten().collect();
-        if !cause.is_empty() {
-            return Err(format!("{} PC={:08x}", cause.join(": "), reply.status.pc));
-        }
-        Ok(reply)
+        self.happened = happened;
+        let drained = self.console_pending && self.chip.waiting(self.points.console) == 0;
+        self.console_pending &= !drained;
+        self.drain_uart0(drained, out)?;
+        finished?;
+        Ok(self.chip.slept())
     }
 
     pub(super) fn explore(
@@ -119,7 +115,7 @@ impl Board {
             self.dump_maps(out)?;
             if self.klog.as_ref().is_some_and(|klog| self.ticks() >= klog.at) {
                 let klog = self.klog.take().expect("checked");
-                for line in klog.lines(self.soc.ram()) {
+                for line in klog.lines(&self.chip.read(RAM.into(), RAM_SIZE)?) {
                     say(out, format!("KLOG {line}"))?;
                 }
             }
@@ -140,7 +136,6 @@ impl Board {
             }
 
             // One slice of AP time, landing exactly on the scheduled key press.
-            // The worker adds the same step when the quantum starts.
             let scheduled = self.auto_clean && self.clean.is_none();
             let step = self.next_step();
             self.ticks += step;
@@ -148,24 +143,21 @@ impl Board {
                 self.press_clean(out)?;
             }
 
-            // UARTs 0 and 1 raise their receive line whenever the guest
-            // enabled it and data waits; UART2 only once the link is in use.
-            let mut lines = 0b011;
+            // The MCU runs once the link is in use.
             if manual
                 || self.link.last.is_some()
                 || self.tail_has(b"MCU_READY")
                 || self.ap_link.uart != 0
             {
-                lines |= 0b100;
                 self.advance_peer(false, out)?;
                 if deferred {
                     self.commit_clock(false);
                     deferred = false;
                 }
-                if self.soc.status().ier[2] & 1 != 0 {
-                    while self.soc.fifo_len(2) < 32 {
+                if self.chip.get(self.points.mcu) == Value::Level(true) {
+                    while self.chip.waiting(self.points.mcu) < 32 {
                         let Some(byte) = self.link.next_byte() else { break };
-                        self.soc.queue_rx(2, byte);
+                        self.chip.send(self.points.mcu, byte)?;
                         if let Some(slam) = self.slam.as_mut() {
                             slam.mcu_byte(self.ticks - step, byte);
                         }
@@ -180,10 +172,10 @@ impl Board {
 
             // Frames exist only while the turntable turns, so the port needs
             // no gate of its own beyond the guest's receive interrupt.
-            if self.soc.status().ier[1] & 1 != 0 {
-                while self.soc.fifo_len(1) < 16 {
+            if self.chip.get(self.points.scanner) == Value::Level(true) {
+                while self.chip.waiting(self.points.scanner) < 16 {
                     let Some(byte) = self.scene.frames.pop_front() else { break };
-                    self.soc.queue_rx(1, byte);
+                    self.chip.send(self.points.scanner, byte)?;
                     self.linux_tap.scanner(self.ticks - step, step, byte);
                     if let Some(slam) = self.slam.as_mut() {
                         slam.lds_byte(self.ticks - step, byte, Epochs { ap: self.link.ap_epoch, mcu: self.link.mcu_epoch });
@@ -191,9 +183,8 @@ impl Board {
                 }
             }
 
-            let reply = self.quantum(step, lines, out)?;
-            if reply.path == path::IDLE {
-                if self.realtime && self.link.last.is_some() && reply.idle_jump > 0 {
+            if let Some(skipped) = self.quantum(out)? {
+                if self.realtime && self.link.last.is_some() && skipped > 0 {
                     deferred = true;
                 }
                 self.commit_clock(deferred);
@@ -205,7 +196,7 @@ impl Board {
 
         let landed = self.collect(out);
         if let Some(stop) = self.stop.take() {
-            return Err(format!("{stop} PC={:08x}", self.soc.status().pc));
+            return Err(format!("{stop} PC={:08x}", self.chip.counters().pc));
         }
         landed?;
         if manual || self.quit {

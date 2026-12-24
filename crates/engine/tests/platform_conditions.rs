@@ -47,7 +47,7 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/worker-link/Cargo.toml", "IPC"),
     ("crates/worker-link/src/", "IPC"),
     ("crates/worker-link/tests/two_process.rs", "IPC"),
-    ("crates/engine/src/allwinner_r16/worker.rs", "IPC"),
+    ("crates/engine/src/processor/allwinner_r16/worker.rs", "IPC"),
     ("crates/engine/src/bin/sweepersim/mcp/process.rs", "IPC"),
     ("crates/engine/src/bin/sweepersim/mcp/worker.rs", "IPC"),
     // UI.

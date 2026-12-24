@@ -26,13 +26,13 @@ Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware 
 | Folder | Contents |
 | --- | --- |
 | `abi/` | The C interface of the desktop apps: `native/` sessions, `view/` presentation state. |
-| `processor/` | Emulated chips behind one interface, `Processor`: time, named points, serial ports, registers and memory; `stm32f103/` is the S50's motor MCU. |
+| `processor/` | Emulated chips behind one interface, `Processor`: time, named points, serial ports, registers and memory; `stm32f103/` is the S50's motor MCU, `allwinner_r16/` its Linux chip, emulated or stood in for by a firmware library. |
 | `bench/` | The emulated MCU bench and its run loop; `closed_loop/` couples it to the physics; the line protocol and UART terminal. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
 | `host/` | Sessions on the `session` contract, run on their own threads. |
 | `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history, telemetry. |
 | `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. |
-| `allwinner_r16/` | The emulated Allwinner R16 board: boot image, scanner stream, console, maps, board loop, the link to the MCU. |
+| `allwinner_r16/` | The S50's board around the Allwinner R16: boot image, scanner stream, console, maps, board loop, the link to the MCU. |
 | `robot/` | Robot models read from SDF, and which one is selected. |
 | `scene/` | The static world: grid walls, meshes, floor relief, scene files. |
 | `sensors/` | What the board senses at its pins: scanner, IMU, encoders, buttons, battery, motor read-back. |

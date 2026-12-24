@@ -16,7 +16,7 @@ impl Board {
     /// [`Self::guest_map`], or why the page cache had no copy when the
     /// helper's table had none either.
     pub(super) fn guest_map_or_miss(&mut self, name: &str) -> Result<Vec<u8>, Miss> {
-        let ram = self.soc.ram();
+        let ram = &self.chip.read(RAM.into(), RAM_SIZE).unwrap_or_default();
         let miss = match self.page_cache.read(ram, name) {
             Ok(bytes) => return Ok(bytes),
             Err(miss) => miss,
@@ -26,7 +26,8 @@ impl Board {
 
     /// Prints the robot's map when a period of [`RobotMap`] has ended.
     pub(super) fn publish_robot_map(&mut self, out: &mut dyn Write) -> Result<(), String> {
-        if matches!(self.soc, Processor::Local(_)) { return Ok(()); }
+        // A firmware library has no guest memory to read.
+        if self.chip.registers().is_empty() { return Ok(()); }
         let now = self.ticks();
         let Some(map) = self.robot_map.as_mut().filter(|map| now >= map.next) else {
             return Ok(());
@@ -67,7 +68,7 @@ impl Board {
         let mut line = format!("MAP t={at:.3}");
         for name in NAMES {
             let bytes = self.guest_map(name);
-            let ram = self.soc.ram();
+            let ram = &self.chip.read(RAM.into(), RAM_SIZE).unwrap_or_default();
             let walked = self.page_cache.walk(ram, name);
             let region = GuestMaps::refresh(&mut self.maps, ram).and_then(|maps| maps.region(name));
             let (inode, source) = match (&walked, region) {
@@ -99,8 +100,8 @@ impl Board {
         }
         // The guest's own account at this exact virtual instant, as in `CORE`,
         // so that runs with and without the helper can be compared.
-        let busy = self.soc.status().executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64;
-        let idle = self.soc.status().idle as f64 / HZ as f64;
+        let busy = self.chip.counters().executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64;
+        let idle = self.chip.counters().idle as f64 / HZ as f64;
         let _ = write!(line, " busy={busy:.6} idle={idle:.6} host_us={}", started.elapsed().as_micros());
         say(out, line)
     }
@@ -111,8 +112,8 @@ impl Board {
 
     pub(super) fn progress(&mut self, out: &mut dyn Write) -> Result<(), String> {
         let gap = self.link.sample_sync(self.ticks());
-        let status = self.soc.status();
-        let ipc = &self.soc.stats();
+        let status = self.chip.counters();
+        let ipc = &self.chip.cost();
         let line = format!(
             "CORE pc={:08X} virtual={:.3} wall={:.2} irq={} svc={} tx={} mcu={} tlv7={} \
              sync_gap_us={gap:.3} sync_peak_us={:.3} idle={:.3} busy={:.3} \
@@ -199,10 +200,10 @@ impl Board {
             say(out, line)?;
         }
         self.trace_linux(true, out)?;
-        let svc = self.soc.status().exceptions[2];
+        let svc = self.chip.counters().exceptions[2];
         say(out, format!(
             "CPU IRQ={} SVC={svc} virtual={:.3}s wall={:.3}s",
-            self.soc.status().irq,
+            self.chip.counters().irq,
             self.seconds_now(),
             self.start.elapsed().as_secs_f64(),
         ))
@@ -217,7 +218,7 @@ impl Board {
              TLV7={} resets={} RX_inactive={}",
             link.tx,
             link.rx,
-            link.queue.len() + self.soc.fifo_len(2),
+            link.queue.len() + self.chip.waiting(self.points.mcu),
             self.ap_link.uart,
             link.startup,
             link.replies,
@@ -246,12 +247,12 @@ impl Board {
         clock.push('}');
         say(out, clock)?;
         // Host time only: how the worker was reached and what it cost.
-        let ipc = self.soc.stats();
+        let ipc = self.chip.cost();
         let per_quantum = |total: std::time::Duration| total.as_secs_f64() * 1e6 / ipc.quanta.max(1) as f64;
         say(out, format!(
             "IPC {} quanta={} host_wait={:.3}s worker={:.3}s wait_per_quantum_us={:.2} \
              overhead_per_quantum_us={:.2} saturated={}",
-            self.soc.describe(),
+            self.chip.describe(),
             ipc.quanta,
             ipc.wait.as_secs_f64(),
             ipc.worker.as_secs_f64(),

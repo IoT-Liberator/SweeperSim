@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Host side of the Allwinner R16: the `sweepersim-unicorn-worker` process that runs the
+//! The emulated R16: the `sweepersim-unicorn-worker` process that runs the
 //! CPU and the SoC's internal peripherals, reached over shared memory.
 //!
 //! A [`Soc`] is a plain value with no global state. It owns its worker
 //! process, its shared-memory segment and its pipes; dropping it ends the
 //! worker. Nothing here links or loads Unicorn.
 
+use super::Core;
 use sweepersim_worker_link::endpoint::{SpawnOptions, WakeKind};
 use sweepersim_worker_link::proto::{caps, op, status, BoardStatus, Envelope, InitRequest, QuantumReply, QuantumRequest};
 use sweepersim_worker_link::{Event, Host, Profile, PushError};
@@ -60,8 +61,11 @@ pub(crate) struct IpcStats {
     pub saturated: u64,
 }
 
-pub(crate) struct Soc {
+pub(super) struct Soc {
     host: Host,
+    /// What the chip boots from, kept for its reset.
+    loads: Vec<(usize, Vec<u8>)>,
+    init: InitRequest,
     /// SoC state as of the last reply.
     pub status: BoardStatus,
     /// Receive bytes chosen for the next quantum, in order.
@@ -78,8 +82,9 @@ fn knob(name: &str) -> Option<String> {
 }
 
 impl Soc {
-    /// Start the worker for the R16 profile and wait until it has attached.
-    pub fn start(config: &WorkerConfig) -> Result<Self, String> {
+    /// Start the worker for the R16 profile, load `loads` as `(RAM offset,
+    /// bytes)` and build the engine over them.
+    pub fn boot(config: &WorkerConfig, loads: Vec<(usize, Vec<u8>)>, init: InitRequest) -> Result<Self, String> {
         let mut opts = SpawnOptions::new(config.program.clone(), Profile::allwinner_r16());
         opts.args = vec![
             "--unicorn-library".into(),
@@ -112,38 +117,31 @@ impl Soc {
             opts.spin = Duration::from_micros(spin.parse().map_err(|_| "SWEEPERSIM_HOST_SPIN_US must be a number")?);
         }
         let host = Host::spawn(&opts).map_err(|e| format!("{}: {e}", config.program.display()))?;
-        Ok(Self {
+        let mut soc = Self {
             host,
+            loads,
+            init,
             status: BoardStatus::default(),
             pending: Vec::with_capacity(64),
             pending_per_port: [0; 3],
             sent: Vec::with_capacity(4096),
             stats: IpcStats::default(),
             posted: None,
-        })
+        };
+        soc.load_and_init()?;
+        Ok(soc)
     }
 
-    pub fn describe(&self) -> String {
-        format!(
-            "{} pid={} wake={} caps={:#x}",
-            NAME,
-            self.host.worker_pid(),
-            self.host.channel_name(),
-            self.host.worker_caps()
-        )
-    }
-
-    /// Guest RAM, shared with the worker. Read only between quanta.
-    pub fn ram(&self) -> &[u8] {
-        self.host.ram()
-    }
-
-    pub fn load_ram(&mut self, offset: usize, bytes: &[u8]) -> Result<(), String> {
+    fn load_and_init(&mut self) -> Result<(), String> {
         let ram = self.host.ram_mut();
-        if offset > ram.len() || bytes.len() > ram.len() - offset {
-            return Err(format!("RAM load out of bounds at {offset:#x}"));
+        for (offset, bytes) in &self.loads {
+            let end = offset.checked_add(bytes.len()).filter(|&end| end <= ram.len());
+            let end = end.ok_or_else(|| format!("RAM load out of bounds at {offset:#x}"))?;
+            ram[*offset..end].copy_from_slice(bytes);
         }
-        ram[offset..offset + bytes.len()].copy_from_slice(bytes);
+        self.host.set_generation(self.host.generation() + 1);
+        let reply = self.host.call(op::INIT, &self.init).map_err(|e| e.to_string())?;
+        self.status = Self::check(reply, "INIT")?.get();
         Ok(())
     }
 
@@ -154,28 +152,54 @@ impl Soc {
             code => Err(format!("{what}: {}", status::name(code))),
         }
     }
+}
 
-    /// Build the engine over the RAM loaded so far (generation 1).
-    pub fn init(&mut self, init: &InitRequest) -> Result<(), String> {
-        self.host.set_generation(self.host.generation() + 1);
-        let reply = self.host.call(op::INIT, init).map_err(|e| e.to_string())?;
-        self.status = Self::check(reply, "INIT")?.get();
-        Ok(())
+impl Core for Soc {
+    fn status(&self) -> &BoardStatus {
+        &self.status
+    }
+
+    fn ram(&self) -> &[u8] {
+        self.host.ram()
+    }
+
+    fn sent(&self) -> &[Event] {
+        &self.sent
     }
 
     /// Bytes in a receive FIFO, counting those chosen for the next quantum.
-    pub fn fifo_len(&self, port: usize) -> usize {
+    fn waiting(&self, port: usize) -> usize {
         self.status.fifo_len[port] as usize + self.pending_per_port[port]
     }
 
     /// Append a byte to UART `port`'s receive FIFO before the next quantum.
-    pub fn queue_rx(&mut self, port: usize, byte: u8) {
+    fn queue_rx(&mut self, port: usize, byte: u8) {
         self.pending.push(Event::uart_rx(port as u8, byte));
         self.pending_per_port[port] += 1;
     }
 
+    fn restart(&mut self) -> Result<(), String> {
+        self.pending.clear();
+        self.pending_per_port = [0; 3];
+        self.load_and_init()
+    }
+
+    fn cost(&self) -> IpcStats {
+        self.stats
+    }
+
+    fn describe(&self) -> String {
+        format!(
+            "{} pid={} wake={} caps={:#x}",
+            NAME,
+            self.host.worker_pid(),
+            self.host.channel_name(),
+            self.host.worker_caps()
+        )
+    }
+
     /// Hand the chosen receive bytes over and start the quantum.
-    pub fn begin(&mut self, request: &QuantumRequest) -> Result<(), String> {
+    fn begin(&mut self, request: &QuantumRequest) -> Result<(), String> {
         let began = Instant::now();
         let mut start = 0;
         while start < self.pending.len() {
@@ -204,12 +228,12 @@ impl Soc {
 
     /// The worker's decision (slice or idle step) for a quantum begun with
     /// `NOTIFY_DECISION`; `None` if it replied without one.
-    pub fn decision(&mut self) -> Result<Option<u32>, String> {
+    fn decision(&mut self) -> Result<Option<u32>, String> {
         self.host.wait_decision().map_err(|e| e.to_string())
     }
 
     /// Wait for the quantum's reply and collect what the guest transmitted.
-    pub fn finish(&mut self) -> Result<QuantumReply, String> {
+    fn finish(&mut self) -> Result<QuantumReply, String> {
         let reply = self.host.wait_reply().map_err(|e| e.to_string())?;
         let reply: QuantumReply = Self::check(reply, "RUN_QUANTUM")?.get();
         if let Some(began) = self.posted.take() {

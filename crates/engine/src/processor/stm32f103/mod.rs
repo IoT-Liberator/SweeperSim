@@ -270,6 +270,13 @@ impl Processor for F103 {
         Ok(receiving)
     }
 
+    fn waiting(&self, port: Point) -> usize {
+        let Place::Serial(number) = Place::of(port) else { return 0 };
+        // The receive register holds one byte: RXNE.
+        let status = self.mcu.periph_peek(serial_base(number)).unwrap_or_default();
+        usize::from(status & 0x20 != 0)
+    }
+
     fn frame_ticks(&self, port: Point) -> Option<u64> {
         let Place::Serial(number) = Place::of(port) else { return None };
         let brr = peek(&self.mcu, serial_base(number) + 8);

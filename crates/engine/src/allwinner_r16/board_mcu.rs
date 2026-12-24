@@ -213,8 +213,11 @@ impl Board {
 
     pub(super) fn observe(&mut self, frame: &Frame, out: &mut dyn Write) -> Result<(), String> {
         let now = self.ticks();
-        let drive = self.soc.status().pwm0_high();
-        let receiving = self.soc.status().ier[1] & 1 != 0;
+        let drive = match self.chip.get(self.points.scanner_motor) {
+            Value::Share(share) => Some(share),
+            _ => None,
+        };
+        let receiving = self.chip.get(self.points.scanner) == Value::Level(true);
         for line in self.scene.spin(now, drive) {
             say(out, line)?;
         }

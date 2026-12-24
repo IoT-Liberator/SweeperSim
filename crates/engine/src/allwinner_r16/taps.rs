@@ -56,35 +56,6 @@ impl Tap {
     }
 }
 
-/// These run records are independent of tracing and of MCU link startup.
-/// A terminal request uses the board's normal stop path so the in-flight
-/// MCU interval is collected and we never issue another AP quantum.
-pub(super) fn board_notice(out: &mut dyn Write, event: &sweepersim_worker_link::Event) -> Result<Option<String>, String> {
-    let (tick, port, value) = (event.tick, event.port, event.value);
-    let time = format!("ap_tick={tick} t_abs={:.9}s", tick as f64 / HZ as f64);
-    match event.kind {
-        ARISC_SERVICE => say(out, format!("ARISC_SERVICE {time} opcode={port:#04x} status={value}"))?,
-        ARISC_OVERFLOW => say(out, format!("ARISC_OVERFLOW {time} queue={port} dropped={value:#x}"))?,
-        GUEST_POWER => {
-            let (source, action) = match (port, value) {
-                (0x31, _) => ("AXP", "reset"),
-                (0x32, _) => ("AXP", "power-off"),
-                (0x19, _) => ("ARISC", "fake-power-off"),
-                (0x58, 0) => ("ARISC", "power-off"),
-                (0x58, 1) => ("ARISC", "IR-wait"),
-                (0x58, 2) => ("ARISC", "reset"),
-                _ => ("unknown", "power-transition"),
-            };
-            say(out, format!(
-                "GUEST_POWER {time} source={source} command={port:#04x} value={value:#x} action={action} stopping"
-            ))?;
-            return Ok(Some(format!("guest requested {action} via {source} at AP tick {tick}")));
-        }
-        _ => {}
-    }
-    Ok(None)
-}
-
 /// AP time between two batches of traced Linux events: 20 ms at 24 MHz.
 pub(super) const LINUX_TAP_PERIOD: u64 = 480_000;
 
@@ -119,14 +90,10 @@ pub(super) struct LinuxTap {
 }
 
 impl LinuxTap {
-    pub(super) fn peripheral(&mut self, event: &sweepersim_worker_link::Event) {
+    /// A bus step (channel 13) or a supply change (14) at AP tick `ap`.
+    pub(super) fn peripheral(&mut self, ap: u64, channel: u64, a: u64, b: u64) {
         if self.on {
-            let channel = match event.kind {
-                TWI_ACK => 13,
-                DLDO_MV => 14,
-                _ => return,
-            };
-            self.hold([event.tick, channel, event.port.into(), event.value.into()]);
+            self.hold([ap, channel, a, b]);
         }
     }
 

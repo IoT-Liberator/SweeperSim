@@ -2,6 +2,7 @@
 //! The emulated board: its state, and how it is opened.
 
 use super::*;
+use crate::processor::PointKind::{self, Circuit, Serial};
 
 /// The LDS wire format of this board addresses 360 samples per turn (90
 /// slots of four, see `encode_lds`). A scanner with another count would fold
@@ -60,10 +61,51 @@ fn prepare_directory(config: &Config, root: &Path) -> Result<BootImage, String> 
     })
 }
 
+/// The AP's points that the S50's board is wired to.
+pub(super) struct Points {
+    pub(super) console: Point,
+    pub(super) scanner: Point,
+    pub(super) mcu: Point,
+    /// High while the application processor's kernel is idle.
+    pub(super) mcu_idle: Point,
+    pub(super) scanner_motor: Point,
+    pub(super) compasses: Vec<Point>,
+    /// DLDO1 to DLDO4.
+    supplies: [Point; 4],
+}
+
+impl Points {
+    fn of(chip: &dyn Processor, compasses: &compass::Compass) -> Result<Self, String> {
+        Ok(Self {
+            console: chip.point("UART0", Serial)?,
+            scanner: chip.point("UART1", Serial)?,
+            mcu: chip.point("UART2", Serial)?,
+            mcu_idle: chip.point("PG13", PointKind::Pin)?,
+            scanner_motor: chip.point("PH0", PointKind::PwmPin)?,
+            compasses: compasses.names.iter().map(|name| chip.point(name, Circuit)).collect::<Result<_, _>>()?,
+            supplies: [
+                chip.point("DLDO1", Circuit)?,
+                chip.point("DLDO2", Circuit)?,
+                chip.point("DLDO3", Circuit)?,
+                chip.point("DLDO4", Circuit)?,
+            ],
+        })
+    }
+
+    /// The number of a DLDO supply, 1 to 4.
+    pub(super) fn supply(&self, point: Point) -> u64 {
+        self.supplies.iter().position(|&p| p == point).map_or(0, |at| at as u64 + 1)
+    }
+}
+
 pub(super) struct Board {
     pub(super) image_sha256: String,
-    /// The AP: CPU, timer and SoC peripherals in the worker process.
-    pub(super) soc: Processor,
+    /// The AP.
+    pub(super) chip: Box<dyn LinuxChip>,
+    /// Where the AP meets the rest of the board.
+    pub(super) points: Points,
+    /// The AP's events of one slice; kept for its storage.
+    pub(super) happened: Vec<Happened>,
     /// Code budget of a slice (`--ap-speed`); converts executed code to AP time.
     pub(super) slice_bytes: i64,
     /// AP counter, as committed by this loop and returned by the worker.
@@ -90,7 +132,7 @@ pub(super) struct Board {
     pub(super) link: Link,
     pub(super) scene: Scene,
     pub(super) compass: compass::Compass,
-    pub(super) trace_qmc: bool,
+    pub(super) console_pending: bool,
     pub(super) auto_clean: bool,
     pub(super) realtime: bool,
     pub(super) target: Option<u64>,
@@ -145,24 +187,25 @@ impl Board {
         };
         let world = compass::WorldField::resolve(&config.scene, config.magnetic_field_ut)?;
         let trace_qmc = recorder.as_ref().is_some_and(|r| r.extended());
-        let (soc, compass, image_sha256) = if let Some(path) = config.nodes.ap.as_deref() {
+        let options = ChipOptions { end: target, beside: config.parallel, trace_reads: trace_qmc };
+        let (chip, compass, image_sha256) = if let Some(path) = config.nodes.ap.as_deref() {
             if config.auto_clean { return Err("a local AP has no OEM service schedule".into()); }
             let mut init = InitRequest::default();
             let compass = compass::Compass::new(&config.robot.model, &mut init, world)?;
             if let Some(recorder) = &mut recorder { recorder.qmc_sources(&init); }
-            (Processor::local(path, &init)?, compass, String::new())
+            (R16::library(path, &init, compass.names.clone(), options)?, compass, String::new())
         } else {
-            Self::open_linux(config, &mut recorder, world, trace_qmc)?
+            Self::open_linux(config, &mut recorder, world, options)?
         };
         let peer = Peer::open_processor(&config.firmware, &config.nodes, config.robot.clone(),
             &config.scene, config.trace_duty, recorder)?;
-        Self::with_processors(config, soc, peer, compass, image_sha256, target, trace_qmc)
+        Self::with_processors(config, Box::new(chip), peer, compass, image_sha256, target)
     }
 
     pub(super) fn open_linux(
         config: &Config, recorder: &mut Option<crate::observe::telemetry::Recorder>,
-        world: compass::WorldField, trace_qmc: bool,
-    ) -> Result<(Processor, compass::Compass, String), String> {
+        world: compass::WorldField, options: ChipOptions,
+    ) -> Result<(R16, compass::Compass, String), String> {
         // Identity stays beside what boots, as the worker reads it.
         let (boot, beside, flash) = match &config.boot {
             BootSource::Directory(root) => (prepare_directory(config, root)?, root.clone(), None),
@@ -179,20 +222,15 @@ impl Board {
         };
         let image_sha256 = image_sha256(&boot.kernel);
 
-        // Guest RAM is the worker's shared memory: load it directly.
-        let program = crate::allwinner_r16::worker::locate(config.worker.as_deref())?;
-        let mut soc = Soc::start(&WorkerConfig {
-            trace_qmc,
+        let program = crate::processor::allwinner_r16::locate(config.worker.as_deref())?;
+        let worker = WorkerConfig {
+            trace_qmc: options.trace_reads,
             program,
             unicorn_lib: config.unicorn_lib.clone(),
             shim_dir: config.shim_dir.clone(),
             sid_file: beside.join("sid16.bin").is_file().then(|| beside.join("sid16.bin")),
             flash,
-        })?;
-        soc.load_ram(boot.kernel_offset, &boot.kernel)?;
-        for (offset, bytes) in &boot.loads {
-            soc.load_ram(*offset, bytes)?;
-        }
+        };
         let mut init = InitRequest {
             kernel_offset: boot.kernel_offset as u64,
             kernel_len: boot.kernel.len() as u64,
@@ -207,20 +245,25 @@ impl Board {
         if let Some(recorder) = recorder {
             recorder.qmc_sources(&init);
         }
-        soc.init(&init)?;
-        Ok((Processor::Linux(Box::new(soc)), compass, image_sha256))
+        let mut loads = vec![(boot.kernel_offset, boot.kernel)];
+        loads.extend(boot.loads);
+        let chip = R16::emulated(&worker, loads, init, compass.names.clone(), options)?;
+        Ok((chip, compass, image_sha256))
     }
 
     pub(super) fn with_processors(
-        config: &Config, soc: Processor, peer: Peer, compass: compass::Compass,
-        image_sha256: String, target: Option<u64>, trace_qmc: bool,
+        config: &Config, chip: Box<dyn LinuxChip>, peer: Peer, compass: compass::Compass,
+        image_sha256: String, target: Option<u64>,
     ) -> Result<Self, String> {
         let now = Instant::now();
+        let points = Points::of(chip.as_ref(), &compass)?;
         Ok(Self {
             image_sha256,
-            ticks: soc.status().ticks,
+            ticks: chip.counters().ticks,
             slice_bytes: config.ap_speed.slice_bytes(),
-            soc,
+            chip,
+            points,
+            happened: Vec::with_capacity(4096),
             ap_link: ApInputs::default(),
             console_out: VecDeque::new(),
             page_cache: PageCache::default(),
@@ -239,7 +282,7 @@ impl Board {
             },
             scene: Scene::new(),
             compass,
-            trace_qmc,
+            console_pending: false,
             auto_clean: config.auto_clean,
             realtime: config.realtime,
             target,

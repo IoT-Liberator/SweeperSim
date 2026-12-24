@@ -9,7 +9,6 @@ use crate::{
     sensors::lidar::Table,
     Bench, Options,
 };
-use sweepersim_worker_link::{ring, Event};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
@@ -49,26 +48,31 @@ pub struct Frame {
     pub host_ns: u64,
 }
 
-/// AP outputs headed to the board. Retain the IPC order, even when several
-/// UART and GPIO writes share a timestamp in a single AP slice.
+/// What the AP puts on the wires to the board.
+enum FromAp {
+    Byte(u8),
+    Idle(bool),
+}
+
+/// AP outputs headed to the board, each at its AP tick. Retain their order,
+/// even when several UART and GPIO writes share a timestamp in a single AP slice.
 #[derive(Default)]
 pub struct ApInputs {
-    events: Vec<Event>,
+    events: Vec<(u64, FromAp)>,
     pub uart: usize,
     from_ap: u64,
 }
 
 impl ApInputs {
-    pub fn push(&mut self, mut event: Event, phase: u64) {
-        match (event.kind, event.port) {
-            (ring::UART_TX, 2) => self.uart += 1,
-            (ring::MCU_IDLE, 13) => {}
-            _ => return,
-        }
-        // The parallel link transports writes one slice later. Keep the
-        // offset of each AP timer read within that slice (48 AP ticks).
-        event.tick += phase;
-        self.events.push(event);
+    /// The parallel link transports writes one slice later, so the caller adds
+    /// that slice to keep the offset of each AP timer read within it.
+    pub fn byte(&mut self, at: u64, byte: u8) {
+        self.uart += 1;
+        self.events.push((at, FromAp::Byte(byte)));
+    }
+
+    pub fn idle(&mut self, at: u64, high: bool) {
+        self.events.push((at, FromAp::Idle(high)));
     }
 
     pub fn is_empty(&self) -> bool {
@@ -92,27 +96,34 @@ impl ApInputs {
             // Advancing to a GPIO deadline may drain the FIFO in the
             // middle of a character. The next byte still needs the wire.
             let mut free = bench.next_rx.unwrap_or(start) + bench.rx.len() as u64 * crate::CHAR_TICKS;
-            for event in self.events {
+            for (tick, event) in self.events {
                 // Both clocks start at link-up. A pre-link latch is already
                 // present then. A shortened slice can end at a panel press.
-                let offset = AP_CLOCK.tick(event.tick).saturating_sub(AP_CLOCK.tick(self.from_ap));
+                let offset = AP_CLOCK.tick(tick).saturating_sub(AP_CLOCK.tick(self.from_ap));
                 let at = start + offset.min(ticks);
                 while bench.ticks < at {
                     bench.advance_batch(opts, at)?;
                 }
-                if event.kind == ring::MCU_IDLE {
-                    bench.ap_idle = Some(event.value != 0);
-                    bench.chip.set(bench.pinout.application_idle, Value::Level(event.value != 0));
-                } else {
-                    free = free.max(bench.ticks);
-                    bench.enqueue(free, [event.value as u8]);
-                    free += crate::CHAR_TICKS;
+                match event {
+                    FromAp::Idle(high) => {
+                        bench.ap_idle = Some(high);
+                        bench.chip.set(bench.pinout.application_idle, Value::Level(high));
+                    }
+                    FromAp::Byte(byte) => {
+                        free = free.max(bench.ticks);
+                        bench.enqueue(free, [byte]);
+                        free += crate::CHAR_TICKS;
+                    }
                 }
             }
         } else if !self.is_empty() {
             // Keep the validated UART-only coupling: start of interval,
             // respecting any character deadline already on the wire.
-            bench.enqueue(bench.ticks, self.events.into_iter().map(|e| e.value as u8));
+            let bytes = self.events.into_iter().filter_map(|(_, event)| match event {
+                FromAp::Byte(byte) => Some(byte),
+                FromAp::Idle(_) => None,
+            });
+            bench.enqueue(bench.ticks, bytes);
         }
         while bench.ticks < end {
             bench.advance_batch(opts, end)?;
@@ -129,7 +140,8 @@ enum Command {
 
 enum Message {
     Board(Command),
-    Compass(Event),
+    /// A compass read the AP completed: its AP tick, address and record.
+    Compass(u64, u8, Vec<u8>),
     Disturb(crate::physics::disturbances::Disturbance),
     Configure { battery_soc: Option<f64>, sense: bool },
 }
@@ -202,9 +214,9 @@ impl Peer {
                             continue;
                         }
                         Message::Board(command) => command,
-                        Message::Compass(event) => {
+                        Message::Compass(at, address, record) => {
                             if let Some(r) = &mut bench.recording {
-                                r.qmc_read(bench.ticks, event);
+                                r.qmc_read(bench.ticks, at, address, &record);
                             }
                             continue;
                         }
@@ -270,8 +282,8 @@ impl Peer {
 
     /// A one-way record on the same ordered channel. It advances neither
     /// board, does not consume a frame reply and drains even on final stop.
-    pub(crate) fn compass(&mut self, event: Event) -> Result<(), String> {
-        self.dispatch(Message::Compass(event))
+    pub(crate) fn compass(&mut self, at: u64, address: u8, record: Vec<u8>) -> Result<(), String> {
+        self.dispatch(Message::Compass(at, address, record))
     }
 
     /// One-way, on the same ordered channel as the board's intervals.

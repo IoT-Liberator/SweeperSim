@@ -5,6 +5,7 @@
 //! publish points too; everything else is the caller's business. All times are
 //! the simulator's ticks; a chip that counts another clock converts.
 
+pub(crate) mod allwinner_r16;
 pub(crate) mod stm32f103;
 #[cfg(test)]
 mod tests;
@@ -80,6 +81,12 @@ pub(crate) enum Happened {
     /// Words exchanged with a device on a synchronous bus of the chip.
     /// `since_reset`: ticks from the chip's latest reset to the exchange.
     Transfer { since_reset: u64, bus: u8, sent: Vec<u8>, received: Vec<u8> },
+    /// A pin changed, or a value of a circuit, at a moment within the slice.
+    Pin { at: u64, pin: Point, value: Value },
+    /// A step of a transfer that a bus controller completed, for observers.
+    BusState { at: u64, bus: u8, status: u8, byte: u8 },
+    /// Something the chip says about itself. `ends`: why the run cannot go on.
+    Notice { line: String, ends: Option<String> },
     /// Library firmware says that it has started.
     Ready,
     /// The chip asks to be reset; the caller calls [`Processor::reset`] with the cause.
@@ -104,7 +111,7 @@ pub(crate) trait Processor {
     fn begin(&mut self, until: u64) -> Result<u64, String>;
     /// End the slice and return where it stopped: at `until`, or past it, a
     /// few ticks for an emulated core and more for a chip that the host's
-    /// hardware runs. A slice towards a tick that is not after [`now`] runs
+    /// hardware runs or one that its own timer woke from sleep. A slice towards a tick that is not after [`now`] runs
     /// nothing. `out` receives what happened, also when the slice failed.
     ///
     /// [`now`]: Processor::now
@@ -119,6 +126,8 @@ pub(crate) trait Processor {
     /// Give a byte to a serial port now. `false`: the port was not receiving
     /// and the byte is lost.
     fn send(&mut self, port: Point, byte: u8) -> Result<bool, String>;
+    /// Bytes given to a serial port that the program has not taken yet.
+    fn waiting(&self, port: Point) -> usize;
     /// How long one byte takes at the rate the firmware has programmed.
     fn frame_ticks(&self, port: Point) -> Option<u64>;
     /// The CPU's registers; none when no CPU is emulated.
