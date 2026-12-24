@@ -68,7 +68,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     let analyzer = analyzer(&state, &mut areas);
     let dock = dock();
     shell.body.set_end_child(Some(&dock.dock));
-    win.set_size_request(790, 570);
+    win.set_size_request(790, 640);
     let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
         1089.,
@@ -244,14 +244,7 @@ impl Ui {
 
     /// Wide or narrow layout, and what the visible page needs.
     fn arrange(&self, win: &adw::ApplicationWindow, compact: &Cell<Option<bool>>) {
-        let Shell {
-            pages,
-            sync,
-            speed,
-            reset,
-            step,
-            ..
-        } = &self.shell;
+        let pages = &self.shell.pages;
         let (models, subjects) = (&self.mech.models.button, &self.mech.subjects.button);
         let diagram = &self.focus.diagram;
         let Dock {
@@ -268,7 +261,6 @@ impl Ui {
         if compact.replace(Some(small)) != Some(small) {
             sidebar.set_show_sidebar(!small);
             diagram.set_visible(!small);
-            sync.set_visible(!small);
             for b in bins.iter().chain(slots) {
                 b.set_child(gtk::Widget::NONE);
             }
@@ -278,9 +270,6 @@ impl Ui {
             tabs.set_visible(small);
             wide.set_visible(!small);
             narrow.set_visible(small);
-            speed.set_visible(!small);
-            reset.set_visible(!small);
-            step.set_visible(!small);
         }
         let mech = pages.visible_child_name().as_deref() == Some("mechanics");
         dock.set_visible(!mech);
@@ -329,6 +318,7 @@ impl Ui {
         let RobotCard { twin, title, .. } = &self.card;
         let values = &self.telemetry.values;
         let Focus {
+            heading,
             cpu,
             registers_rows,
             counts,
@@ -385,6 +375,9 @@ impl Ui {
                 phase
             ));
             cpu.set_label(&format!("{}   ·   {}", e.mode_name(), phase));
+            let (title, beside) = e.diagram_heading();
+            heading.0.set_label(&title);
+            heading.1.set_label(&beside);
             let data = e.processor();
             for (i, (row, key, val)) in registers_rows.iter().enumerate() {
                 row.set_visible(i < data.len());
@@ -438,7 +431,6 @@ struct Shell {
     play: gtk::Button,
     step: gtk::Button,
     stop: gtk::Button,
-    reset: gtk::Button,
     speed: gtk::DropDown,
     notice: gtk::Label,
     body: gtk::Paned,
@@ -465,6 +457,7 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
     let play = action(state, "▶", State::play);
     let step = action(state, &s::cmd_step(), State::advance);
     let stop = action(state, &s::cmd_stop(), State::stop);
+    stop.set_icon_name("media-playback-stop-symbolic");
     let reset = action(state, "↻", |s| s.restart(s.settings.clone()));
     play.set_icon_name("media-playback-start-symbolic");
     step.set_icon_name("media-skip-forward-symbolic");
@@ -477,6 +470,10 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
         (
             &step,
             s::cmd_tip(&s::cmd_step(), &shortcuts::label(shortcuts::STEP)),
+        ),
+        (
+            &stop,
+            s::cmd_tip(&s::cmd_stop(), &shortcuts::label(shortcuts::STOP)),
         ),
         (
             &reset,
@@ -528,7 +525,6 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
         play,
         step,
         stop,
-        reset,
         speed,
         notice,
         body,
