@@ -13,7 +13,8 @@
 //!
 //! `select` names bit 0 first, `dark` is volts.
 //!
-//! Points of the chip: `GPIOn_Xk` (a pad), `PWMn`, `SARADC_INn`, `UARTn`.
+//! Points of the chip: `GPIOn_Xk` (a pad), `PWMn`, `SARADC_INn`, `UARTn` (is it
+//! listening) and `UARTn.waiting` (bytes not read yet).
 //! Points of a part: `NAME.accel` and `NAME.gyro` (three numbers, m/s^2 and
 //! rad/s), `NAME.range` (millimetres, open: nothing there), `NAME.in0` to
 //! `NAME.in7` and `NAME.reflection` (volts), `NAME.ranges` (millimetres all
@@ -21,16 +22,16 @@
 
 use crate::wired::{FloorSensor, SwitchOutput, Wired};
 use std::collections::BTreeSet;
-use sweepersim_chip_rockchip_rk3308::{Pin, Rk3308};
-use sweepersim_parts::{CamsenseX2, Icm43600, Pulses, Reflective, Sgm48752, Vl6180};
+use sweepersim_chip_rockchip_rk3308::{
+    self as chip, Pin, Rk3308, ADC_INPUTS, ADC_POINTS, CIRCUIT_POINTS, CIRCUIT_STRIDE,
+    PWM_CHANNELS, PWM_POINTS, SERIAL_POINTS, SERIAL_PORTS, WAITING_POINTS,
+};
+use sweepersim_parts::{quantities, CamsenseX2, Icm43600, Pulses, Reflective, Sgm48752, Vl6180};
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::Value;
 
-/// Converter inputs and their reference.
-const ADC_CHANNELS: usize = 8;
+/// The converter's reference.
 const ADC_REFERENCE_MV: f64 = 1800.0;
-const UARTS: usize = 5;
-const PWMS: usize = 12;
 
 struct Motion {
     part: Wired<Icm43600>,
@@ -51,6 +52,7 @@ enum Target {
     Pwm(usize),
     Adc(usize),
     Serial(usize),
+    Waiting(usize),
     Accel(usize),
     Gyro(usize),
     Range(usize),
@@ -63,7 +65,8 @@ enum Target {
 /// The parts on one chip.
 #[derive(Default)]
 pub struct Wiring {
-    points: Vec<(String, Target)>,
+    /// The parts' names and what their points reach, in the order wired.
+    parts: Vec<(String, String, Vec<Target>)>,
     motions: Vec<Motion>,
     ranges: Vec<Wired<Vl6180>>,
     switches: Vec<Wired<Sgm48752>>,
@@ -79,12 +82,12 @@ impl Wiring {
     pub fn add(&mut self, chip: &mut Rk3308, line: &str) -> Result<(), String> {
         let circuit: Circuit = line.parse()?;
         let (name, kind) = (circuit.name.as_str(), circuit.part.as_str());
-        let dotted = format!("{name}.");
-        if self.points.iter().any(|(p, _)| p.starts_with(&dotted)) {
+        if self.parts.iter().any(|(n, ..)| n == name) {
             return Err(format!("two parts called {name}"));
         }
         let option = |key: &str| circuit.option(key);
         let place = |n: usize| circuit.place(n);
+        let mut targets = Vec::new();
         match kind {
             "icm43600" => {
                 let (bus, address) = self.i2c(place(0)?, place(1)?)?;
@@ -98,14 +101,13 @@ impl Wiring {
                     accel: [0.0, 0.0, 9.806_65],
                     gyro: [0.0; 3],
                 });
-                self.point_of(name, "accel", Target::Accel(n));
-                self.point_of(name, "gyro", Target::Gyro(n));
+                targets.extend([Target::Accel(n), Target::Gyro(n)]);
             }
             "vl6180" => {
                 let (bus, address) = self.i2c(place(0)?, place(1)?)?;
                 let part = Wired::new(Vl6180::new());
                 chip.attach_i2c(bus, address, Box::new(part.clone()));
-                self.point_of(name, "range", Target::Range(self.ranges.len()));
+                targets.push(Target::Range(self.ranges.len()));
                 self.ranges.push(part);
             }
             "sgm48752" => {
@@ -124,9 +126,7 @@ impl Wiring {
                     chip.connect_analog(channel, Box::new(source));
                 }
                 let n = self.switches.len();
-                for input in 0..8 {
-                    self.point_of(name, &format!("in{input}"), Target::SwitchInput(n, input));
-                }
+                targets.extend((0..8).map(|input| Target::SwitchInput(n, input)));
                 self.switches.push(part);
             }
             "reflective" => {
@@ -140,14 +140,14 @@ impl Wiring {
                     emitter,
                 };
                 chip.connect_analog(channel, Box::new(source));
-                self.point_of(name, "reflection", Target::Reflection(self.floors.len()));
+                targets.push(Target::Reflection(self.floors.len()));
                 self.floors.push(part);
             }
             "camsense_x2" => {
-                let port = number(place(0)?, "UART", UARTS)?;
+                let port = number(place(0)?, "UART", SERIAL_PORTS as usize)?;
                 self.take(place(0)?)?;
                 let supply = parse_pad(option("supply")?)?;
-                self.point_of(name, "ranges", Target::Ranges(self.scanners.len()));
+                targets.push(Target::Ranges(self.scanners.len()));
                 self.scanners.push(Scanner {
                     part: CamsenseX2::new(),
                     port,
@@ -159,11 +159,13 @@ impl Wiring {
                 let pad = self.pad(place(0)?)?;
                 let part = Wired::new(Pulses::new(1_000_000_000, 0));
                 chip.connect(pad, Box::new(part.clone()));
-                self.point_of(name, "rate", Target::Rate(self.pulses.len()));
+                targets.push(Target::Rate(self.pulses.len()));
                 self.pulses.push(part);
             }
             _ => return Err(format!("{name}: there is no part called {kind}")),
         }
+        debug_assert_eq!(targets.len(), quantities(kind).len());
+        self.parts.push((name.to_owned(), kind.to_owned(), targets));
         Ok(())
     }
 
@@ -182,7 +184,7 @@ impl Wiring {
     }
 
     fn input(&mut self, name: &str) -> Result<usize, String> {
-        let channel = number(name, "SARADC_IN", ADC_CHANNELS)?;
+        let channel = number(name, "SARADC_IN", ADC_INPUTS as usize)?;
         self.take(name)?;
         Ok(channel)
     }
@@ -198,36 +200,42 @@ impl Wiring {
         Ok((n, at))
     }
 
-    fn point_of(&mut self, part: &str, quantity: &str, target: Target) {
-        self.points.push((format!("{part}.{quantity}"), target));
+    /// The number of the point of that name: the chip's own, or `NAME.quantity`
+    /// of a part.
+    pub fn point(&self, name: &str) -> Result<u32, String> {
+        let part = name.split_once('.').and_then(|(part, quantity)| {
+            let at = self.parts.iter().position(|(n, ..)| n == part)?;
+            let (_, kind, _) = &self.parts[at];
+            let nth = quantities(kind).iter().position(|q| *q == quantity)?;
+            Some(CIRCUIT_POINTS + at as u32 * CIRCUIT_STRIDE + nth as u32)
+        });
+        part.or_else(|| chip::point(name))
+            .ok_or_else(|| format!("no point called {name}"))
     }
 
-    /// The number of the point of that name.
-    pub fn point(&mut self, name: &str) -> Result<u32, String> {
-        if let Some(at) = self.points.iter().position(|(p, _)| p == name) {
-            return Ok(at as u32);
-        }
-        let target = parse_pad(name)
-            .map(Target::Pad)
-            .or_else(|_| number(name, "SARADC_IN", ADC_CHANNELS).map(Target::Adc))
-            .or_else(|_| number(name, "PWM", PWMS).map(Target::Pwm))
-            .or_else(|_| number(name, "UART", UARTS).map(Target::Serial))
-            .map_err(|_| format!("no point called {name}"))?;
-        self.points.push((name.to_owned(), target));
-        Ok(self.points.len() as u32 - 1)
-    }
-
-    fn target(&self, point: u32) -> Result<(&str, Target), String> {
-        self.points
-            .get(point as usize)
-            .map(|(name, target)| (name.as_str(), *target))
+    fn target(&self, point: u32) -> Result<Target, String> {
+        let within = |base: u32, count: u32| {
+            point
+                .checked_sub(base)
+                .filter(|&n| n < count)
+                .map(|n| n as usize)
+        };
+        let part = point.checked_sub(CIRCUIT_POINTS).and_then(|at| {
+            let (.., targets) = self.parts.get((at / CIRCUIT_STRIDE) as usize)?;
+            targets.get((at % CIRCUIT_STRIDE) as usize).copied()
+        });
+        part.or_else(|| Pin::numbered(point).map(Target::Pad))
+            .or_else(|| within(PWM_POINTS, PWM_CHANNELS).map(Target::Pwm))
+            .or_else(|| within(ADC_POINTS, ADC_INPUTS).map(Target::Adc))
+            .or_else(|| within(SERIAL_POINTS, SERIAL_PORTS).map(Target::Serial))
+            .or_else(|| within(WAITING_POINTS, SERIAL_PORTS).map(Target::Waiting))
             .ok_or(format!("no point number {point}"))
     }
 
     /// Put `value` on a point.
     pub fn set(&mut self, chip: &mut Rk3308, point: u32, value: &Value) -> Result<(), String> {
-        let (name, target) = self.target(point)?;
-        let refused = || format!("{name} does not take {value:?}");
+        let target = self.target(point)?;
+        let refused = || format!("point {point:#x} does not take {value:?}");
         let numbers = |count: usize| match value {
             Value::Numbers(n) if n.len() == count && n.iter().all(|v| v.is_finite()) => Ok(n),
             _ => Err(refused()),
@@ -246,7 +254,7 @@ impl Wiring {
                 }
                 _ => return Err(refused()),
             },
-            Target::Pwm(_) | Target::Serial(_) => return Err(refused()),
+            Target::Pwm(_) | Target::Serial(_) | Target::Waiting(_) => return Err(refused()),
             Target::Accel(n) | Target::Gyro(n) => {
                 let values = three()?;
                 let motion = &mut self.motions[n];
@@ -284,7 +292,7 @@ impl Wiring {
     /// What stands on a point, changing nothing. A part's own points are inputs
     /// and read open.
     pub fn get(&self, chip: &Rk3308, point: u32) -> Result<Value, String> {
-        Ok(match self.target(point)?.1 {
+        Ok(match self.target(point)? {
             Target::Pad(pin) => chip.pin(pin).map_or(Value::Open, Value::Level),
             Target::Pwm(channel) => {
                 let wave = chip.pwm(channel);
@@ -295,6 +303,7 @@ impl Wiring {
                 }
             }
             Target::Serial(port) => Value::Level(chip.uart_listening(port)),
+            Target::Waiting(port) => Value::Numbers(vec![chip.uart_waiting(port) as f64]),
             _ => Value::Open,
         })
     }
@@ -319,17 +328,8 @@ impl Wiring {
     }
 }
 
-/// `GPIO4_D6` as a pad.
 fn parse_pad(name: &str) -> Result<Pin, String> {
-    let pad = || {
-        let (bank, rest) = name.strip_prefix("GPIO")?.split_once('_')?;
-        let mut rest = rest.chars();
-        let (letter, index) = (rest.next()?, rest.next()?.to_digit(10)?);
-        let bank = bank.parse().ok().filter(|&bank: &u8| bank < 5)?;
-        (rest.next().is_none() && ('A'..='D').contains(&letter) && index < 8)
-            .then(|| Pin::new(bank, letter, index as u8))
-    };
-    pad().ok_or(format!("{name}: not a pad"))
+    Pin::named(name).ok_or(format!("{name}: not a pad"))
 }
 
 /// The number after `prefix`, below `count`.

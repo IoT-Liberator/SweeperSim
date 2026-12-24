@@ -100,7 +100,7 @@ impl Board {
         }
         // The guest's own account at this exact virtual instant, as in `CORE`,
         // so that runs with and without the helper can be compared.
-        let busy = self.chip.counters().executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64;
+        let busy = self.chip.counters().counters.executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64;
         let idle = self.chip.counters().idle as f64 / HZ as f64;
         let _ = write!(line, " busy={busy:.6} idle={idle:.6} host_us={}", started.elapsed().as_micros());
         say(out, line)
@@ -121,15 +121,15 @@ impl Board {
             status.pc,
             self.ticks as f64 / HZ as f64,
             self.start.elapsed().as_secs_f64(),
-            status.irq,
-            status.exceptions[2],
-            status.uart_tx[2],
+            status.counters.irq,
+            status.counters.exceptions[2],
+            status.counters.uart_tx[2],
             self.link.rx,
             self.link.reports,
             self.link.sync_peak_us,
             status.idle as f64 / HZ as f64,
             // Virtual seconds the guest CPU would need for the code it ran.
-            status.executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
+            status.counters.executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
             // Host seconds waiting on the worker, and the worker's own share.
             ipc.quanta,
             ipc.wait.as_secs_f64(),
@@ -200,10 +200,10 @@ impl Board {
             say(out, line)?;
         }
         self.trace_linux(true, out)?;
-        let svc = self.chip.counters().exceptions[2];
+        let svc = self.chip.counters().counters.exceptions[2];
         say(out, format!(
             "CPU IRQ={} SVC={svc} virtual={:.3}s wall={:.3}s",
-            self.chip.counters().irq,
+            self.chip.counters().counters.irq,
             self.seconds_now(),
             self.start.elapsed().as_secs_f64(),
         ))

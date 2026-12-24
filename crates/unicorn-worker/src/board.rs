@@ -8,7 +8,9 @@ use crate::engine::{Dispatch, Engine, InvalidateCode, Ram, RegRead, Stop, TimerS
 use sweepersim_cpu::{CpuBackend, Limit};
 use sweepersim_chip_allwinner_r16::{arisc::Arisc, disk::Disk, mmc::GuestMemory, BoardOutput, DeviceIo, SUPPLY_POINTS};
 use sweepersim_worker_link::circuit::Circuit;
-use sweepersim_worker_link::proto::{path, stop, Value, BoardStatus, InitRequest, Payload, QuantumReply, QuantumRequest, Regs, TRACE_BUS, TRACE_READS};
+use sweepersim_worker_link::proto::{
+    path, power, stop, BoardStatus, Counters, Payload, QuantumReply, QuantumRequest, Regs, Value, TRACE_BUS, TRACE_READS,
+};
 use sweepersim_worker_link::ring::{Drainer, PushError, Pusher, ARISC_OVERFLOW, ARISC_SERVICE, GUEST_POWER, TWI_ACK, UART_RX};
 use sweepersim_worker_link::Event;
 use std::cell::UnsafeCell;
@@ -190,7 +192,9 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, _size: u32, value: u64, conte
             hooks.sent.push(Event::new(tick, ARISC_OVERFLOW, port, value));
         }
         if let Some((port, value)) = effects.power {
-            hooks.sent.push(Event::new(tick, GUEST_POWER, port, value));
+            // AXP restart, ARISC reboot mode 2; every other command ends in off.
+            let asked = if matches!((port, value), (0x31, _) | (0x58, 2)) { power::RESET } else { power::OFF };
+            hooks.sent.push(Event::new(tick, GUEST_POWER, asked, u32::from(port) << 8 | value));
             // Return from this execution so the normal flush/DRAIN path
             // delivers the reason. The host ends the run at this reply.
             let stop = hooks.stop;
@@ -266,6 +270,20 @@ fn next_deadline(timer: &TimerState) -> u64 {
     next
 }
 
+/// What the board's text says about the boot: the CPU's entry, where the host
+/// put the kernel in RAM and how much code one slice may run.
+#[derive(Default)]
+pub struct Boot {
+    pub pc: u32,
+    pub r1: u32,
+    pub r2: u32,
+    pub cpsr: u32,
+    pub kernel_offset: u64,
+    pub kernel_len: u64,
+    /// 0: the R16's default.
+    pub slice_budget: u64,
+}
+
 /// The emulated SoC: CPU, timer and internal peripherals.
 pub struct Board {
     // Declared first: the engine closes before the context its hooks use.
@@ -304,16 +322,16 @@ impl Board {
         circuits: &[Circuit],
         ram: Ram,
         mmio: (u64, u64),
-        init: &InitRequest,
+        boot: &Boot,
     ) -> Result<Self, String> {
-        let slice_bytes = match init.slice_budget {
+        let slice_bytes = match boot.slice_budget {
             0 => SLICE_BYTES,
             budget @ 1..=MAX_SLICE_BYTES => budget as i64,
             budget => return Err(format!("slice budget {budget} bytes is above {MAX_SLICE_BYTES}")),
         };
-        let offset = usize::try_from(init.kernel_offset).map_err(|_| "kernel offset")?;
-        let len = usize::try_from(init.kernel_len).map_err(|_| "kernel length")?;
-        let generic = usize::try_from(u64::from(init.r2).wrapping_sub(ram.base)).is_ok_and(|at| {
+        let offset = usize::try_from(boot.kernel_offset).map_err(|_| "kernel offset")?;
+        let len = usize::try_from(boot.kernel_len).map_err(|_| "kernel length")?;
+        let generic = usize::try_from(u64::from(boot.r2).wrapping_sub(ram.base)).is_ok_and(|at| {
             at <= ram.size.saturating_sub(4)
                 && unsafe { std::slice::from_raw_parts(ram.host.add(at), 4) } == DTB_MAGIC
         });
@@ -323,10 +341,10 @@ impl Board {
             && unsafe { std::slice::from_raw_parts(ram.host.add(offset + 0x24), 4) } == ZIMAGE_MAGIC;
         let scan = if packed { 0 } else { len };
         let mut engine = unsafe { Engine::open(unicorn_lib, shim_dir, ram, offset, scan, generic)? };
-        engine.set_reg(CPSR, init.cpsr)?;
-        engine.set_reg(R1, init.r1)?;
-        engine.set_reg(R2, init.r2)?;
-        engine.set_reg(PC, init.pc)?;
+        engine.set_reg(CPSR, boot.cpsr)?;
+        engine.set_reg(R1, boot.r1)?;
+        engine.set_reg(R2, boot.r2)?;
+        engine.set_reg(PC, boot.pc)?;
         let io = match sid_file {
             Some(path) => DeviceIo::with_sid_file(path)?,
             None => DeviceIo::new(),
@@ -390,11 +408,6 @@ impl Board {
         &mut self.hooks.get_mut().io
     }
 
-    /// The number of a part's point.
-    pub fn point(&mut self, name: &str) -> Result<u32, String> {
-        self.io().point(name)
-    }
-
     /// What the host mirrors between quanta.
     pub fn status(&mut self) -> BoardStatus {
         let pc = self.engine.reg(PC).unwrap_or(0);
@@ -403,25 +416,21 @@ impl Board {
             (self.engine.timer().value, self.idle, self.executed, self.irq, self.overflow.len() as u64);
         let hooks = self.hooks.get_mut();
         let io = &mut hooks.io;
-        let pwm0 = io.pwm0_high();
-        let supplies_mv = io.dldo_outputs_mv();
+        let mut uart_tx = [0; 8];
+        uart_tx[..io.uart_tx.len()].copy_from_slice(&io.uart_tx);
         BoardStatus {
             ticks,
             idle,
-            executed,
-            irq,
-            exceptions: hooks.exceptions,
-            uart_tx: io.uart_tx,
+            pc: pc.into(),
+            cpsr: cpsr.into(),
             tx_overflow: waiting,
-            pwm0_high_bits: pwm0.unwrap_or(0.0).to_bits(),
-            pc,
-            cpsr,
-            fifo_len: [0, 1, 2].map(|port| u32::try_from(io.queues[port].len()).unwrap_or(u32::MAX)),
-            ier: [0, 1, 2].map(|port| io.ier(port)),
-            pwm0_valid: pwm0.is_some().into(),
-            supplies_mv,
-            _pad: 0,
+            counters: Counters { executed, irq, exceptions: hooks.exceptions, uart_tx },
         }
+    }
+
+    /// The board's peripherals. Only between engine runs.
+    pub fn devices(&mut self) -> &mut DeviceIo {
+        self.io()
     }
 
     /// Append the host's receive bytes to the FIFOs, in ring order.
@@ -474,9 +483,10 @@ impl Board {
         self.hooks.get_mut().trace_reads = request.flags & TRACE_READS != 0;
         let io = self.io();
         io.set_time(ticks);
-        for set in request.sets.iter().take(request.set_count as usize) {
-            let (numbers, count) = set.values();
-            io.set(set.point, &numbers[..count]);
+        for set in request.sets() {
+            if let Some(Value::Numbers(numbers)) = set.value() {
+                io.set(set.point, &numbers);
+            }
         }
         self.deliver(rx)?;
 
@@ -540,6 +550,8 @@ impl Board {
         }
         self.flush(tx)?;
         reply.status = self.status();
+        let io = self.io();
+        reply.read_points(request, |point| io.value(point));
         Ok(reply)
     }
 

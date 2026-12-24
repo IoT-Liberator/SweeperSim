@@ -7,7 +7,7 @@ use crate::sil::processor_nodes::{Node, PeripheralBus, AP, S50};
 use std::path::Path;
 use sweepersim_chip_allwinner_r16::{BoardOutput, DeviceIo};
 use sweepersim_worker_link::circuit::Circuit;
-use sweepersim_worker_link::proto::{path, Value, BoardStatus, QuantumReply, QuantumRequest, TRACE_READS};
+use sweepersim_worker_link::proto::{path, BoardStatus, Payload, QuantumReply, QuantumRequest, Value, TRACE_READS};
 use sweepersim_worker_link::Event;
 
 /// What runs in the chip's place: one bounded step at a time.
@@ -116,24 +116,17 @@ impl Library {
 
     pub(super) fn running(program: Box<dyn Program>, circuits: &[Circuit]) -> Result<Self, String> {
         let port = Port::wired(circuits)?;
-        let status = Self::at_power_on(&port.io);
-        Ok(Self { program, circuits: circuits.to_vec(), status, port, reply: None })
-    }
-}
-
-impl Library {
-    fn at_power_on(io: &DeviceIo) -> BoardStatus {
-        BoardStatus { supplies_mv: io.dldo_outputs_mv(), ..BoardStatus::default() }
+        Ok(Self { program, circuits: circuits.to_vec(), status: BoardStatus::default(), port, reply: None })
     }
 }
 
 impl Core for Library {
-    fn point(&mut self, name: &str) -> Result<u32, String> {
-        self.port.io.point(name)
-    }
-
     fn status(&self) -> &BoardStatus {
         &self.status
+    }
+
+    fn value(&self, point: u32) -> Value {
+        self.port.io.value(point)
     }
 
     fn ram(&self) -> &[u8] {
@@ -144,8 +137,8 @@ impl Core for Library {
         &self.port.sent
     }
 
-    fn waiting(&self, port: usize) -> usize {
-        self.port.io.queues[port].len()
+    fn pending(&self, _port: usize) -> usize {
+        0
     }
 
     fn queue_rx(&mut self, port: usize, byte: u8) {
@@ -162,37 +155,19 @@ impl Core for Library {
         port.sent.clear();
         port.trace_reads = request.flags & TRACE_READS != 0;
         port.io.set_time(end);
-        for set in request.sets.iter().take(request.set_count as usize) {
-            let (numbers, count) = set.values();
-            port.io.set(set.point, &numbers[..count]);
+        for set in request.sets() {
+            if let Some(Value::Numbers(numbers)) = set.value() {
+                port.io.set(set.point, &numbers);
+            }
         }
         self.program.step(port, start, request.step as u32)?;
-        let io = &port.io;
-        let duty = io.pwm0_high();
-        self.status = BoardStatus {
-            ticks: end,
-            uart_tx: io.uart_tx,
-            fifo_len: std::array::from_fn(|p| io.queues[p].len() as u32),
-            ier: std::array::from_fn(|p| io.ier(p)),
-            pwm0_valid: u32::from(duty.is_some()),
-            pwm0_high_bits: duty.unwrap_or(0.).to_bits(),
-            supplies_mv: io.dldo_outputs_mv(),
-            ..Default::default()
-        };
+        self.status.ticks = end;
+        self.status.counters.uart_tx[..port.io.uart_tx.len()].copy_from_slice(&port.io.uart_tx);
         // Same observer snapshot as a committed slice. No guest instruction,
         // IRQ or worker time is charged to native code.
-        self.reply = Some(QuantumReply {
-            status: self.status,
-            path: path::SLICE,
-            stop: 0,
-            consumed: 0,
-            idle_jump: 0,
-            worker_ns: 0,
-            run_error_len: 0,
-            fault_len: 0,
-            run_error: [0; 256],
-            fault: [0; 256],
-        });
+        let mut reply = QuantumReply::zeroed();
+        (reply.status, reply.path) = (self.status, path::SLICE);
+        self.reply = Some(reply);
         Ok(())
     }
 
@@ -206,7 +181,7 @@ impl Core for Library {
 
     fn restart(&mut self) -> Result<(), String> {
         self.port = Port::wired(&self.circuits)?;
-        self.status = Self::at_power_on(&self.port.io);
+        self.status = BoardStatus::default();
         self.reply = None;
         self.program.reset()
     }

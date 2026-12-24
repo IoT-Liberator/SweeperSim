@@ -240,23 +240,23 @@ impl Board {
             sid_file: beside.join("sid16.bin").is_file().then(|| beside.join("sid16.bin")),
             flash,
         };
-        let init = InitRequest {
-            kernel_offset: boot.kernel_offset as u64,
-            kernel_len: boot.kernel.len() as u64,
-            cpsr: 0x1d3,
-            r1: 0x1029,
-            r2: boot.r2,
-            pc: RAM + boot.kernel_offset as u32,
-            slice_budget: config.ap_speed.slice_bytes() as u64,
-            ..InitRequest::default()
-        };
         let compass = compass::Compass::new(&config.robot, world)?;
         if let Some(recorder) = recorder {
             recorder.qmc_sources(&compass.circuits);
         }
         let mut loads = vec![(boot.kernel_offset, boot.kernel)];
         loads.extend(boot.loads);
-        let chip = R16::emulated(&worker, loads, init, &board_circuits(&compass), options)?;
+        let chip_boot = Boot {
+            pc: RAM + boot.kernel_offset as u32,
+            r1: 0x1029,
+            r2: boot.r2,
+            cpsr: 0x1d3,
+            kernel_offset: boot.kernel_offset as u64,
+            kernel_len: loads[0].1.len() as u64,
+            slice_budget: config.ap_speed.slice_bytes() as u64,
+            loads,
+        };
+        let chip = R16::emulated(&worker, chip_boot, &board_circuits(&compass), options)?;
         Ok((chip, compass, image_sha256))
     }
 

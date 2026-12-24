@@ -55,6 +55,21 @@ impl Pin {
         Self(bank * 32 + (group as u8 - b'A') * 8 + index)
     }
 
+    /// The pad of the point numbered `point`.
+    pub fn numbered(point: u32) -> Option<Self> {
+        (point < 5 * 32).then_some(Self(point as u8))
+    }
+
+    /// `GPIO4_D6` as a pad.
+    pub fn named(name: &str) -> Option<Self> {
+        let (bank, rest) = name.strip_prefix("GPIO")?.split_once('_')?;
+        let mut rest = rest.chars();
+        let (group, index) = (rest.next()?, rest.next()?.to_digit(10)?);
+        let bank = bank.parse().ok().filter(|&bank: &u8| bank < 5)?;
+        (rest.next().is_none() && ('A'..='D').contains(&group) && index < 8)
+            .then(|| Self::new(bank, group, index as u8))
+    }
+
     fn bank(self) -> usize {
         usize::from(self.0 / 32)
     }
@@ -63,6 +78,46 @@ impl Pin {
     fn index(self) -> u32 {
         u32::from(self.0 % 32)
     }
+}
+
+/// Converter inputs, serial ports and PWM channels.
+pub const ADC_INPUTS: u32 = 8;
+pub const SERIAL_PORTS: u32 = 5;
+pub const PWM_CHANNELS: u32 = 12;
+
+/// Point numbers: the pads from 0, 32 to a bank, then the PWM channels, the
+/// converter inputs, each serial port's receiver and the bytes waiting in it,
+/// and from `CIRCUIT_POINTS` the parts' quantities, `CIRCUIT_STRIDE` to a part
+/// in the order the parts were wired.
+pub const PWM_POINTS: u32 = 0x100;
+pub const ADC_POINTS: u32 = 0x200;
+pub const SERIAL_POINTS: u32 = 0x300;
+pub const WAITING_POINTS: u32 = 0x340;
+pub const CIRCUIT_POINTS: u32 = 0x1000;
+pub const CIRCUIT_STRIDE: u32 = 16;
+
+/// The number of the chip's own point `name`: `GPIO4_D6`, `PWM5`,
+/// `SARADC_IN3`, `UART1` or `UART1.waiting`.
+pub fn point(name: &str) -> Option<u32> {
+    let numbered = |text: &str, base, count| {
+        text.parse()
+            .ok()
+            .filter(|&n| n < count)
+            .map(|n: u32| base + n)
+    };
+    if let Some(port) = name.strip_prefix("UART") {
+        let (port, base) = port
+            .strip_suffix(".waiting")
+            .map_or((port, SERIAL_POINTS), |p| (p, WAITING_POINTS));
+        return numbered(port, base, SERIAL_PORTS);
+    }
+    if let Some(input) = name.strip_prefix("SARADC_IN") {
+        return numbered(input, ADC_POINTS, ADC_INPUTS);
+    }
+    if let Some(channel) = name.strip_prefix("PWM") {
+        return numbered(channel, PWM_POINTS, PWM_CHANNELS);
+    }
+    Pin::named(name).map(|pin| u32::from(pin.0))
 }
 
 /// The shared peripheral interrupts the chip raises, as the device tree

@@ -7,6 +7,7 @@
 
 pub(crate) mod allwinner_r16;
 pub(crate) mod stm32f103;
+pub(crate) mod worker;
 #[cfg(test)]
 pub(crate) mod tests;
 

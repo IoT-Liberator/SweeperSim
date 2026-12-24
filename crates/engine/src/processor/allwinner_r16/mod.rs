@@ -9,21 +9,22 @@
 //! with, `NAME.field` in microtesla.
 
 mod library;
-mod worker;
 
-pub(crate) use worker::{locate, IpcStats, WorkerConfig};
-
+use super::worker::{Client, IpcStats, Start};
 use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
 use std::borrow::Cow;
 use std::path::Path;
 use std::collections::BTreeMap;
-use sweepersim_chip_allwinner_r16::{qmc, SUPPLY_POINTS};
+use sweepersim_chip_allwinner_r16::{
+    self as chip, qmc, CIRCUIT_POINTS, SERIAL_POINTS, SERIAL_PORTS, SUPPLY_POINTS, WAITING_POINTS,
+};
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::{
-    path, BoardStatus, InitRequest, PointSet, QuantumReply, QuantumRequest, NOTIFY_DECISION, QUANTUM_SETS, TRACE_BUS,
+    path, power, BoardStatus, QuantumReply, QuantumRequest, ShortValue, NOTIFY_DECISION, QUANTUM_SETS, TRACE_BUS,
     TRACE_READS,
 };
+use sweepersim_worker_link::Profile;
 use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, BUS_READ, GUEST_POWER, PIN, TWI_ACK, UART_TX};
 use sweepersim_worker_link::Event;
 
@@ -34,20 +35,58 @@ const RAM: u32 = 0x4000_0000;
 const LOWMEM: u32 = 0xc000_0000;
 const WFI: [u8; 4] = [0x03, 0xf0, 0x20, 0xe3];
 
-/// Serial ports have no number on the chip's board; their points are these.
-const UART: u32 = 0x1000;
-const UARTS: u32 = 3;
+/// Serial ports, as points of the chip's board.
+const UART: u32 = SERIAL_POINTS;
+const UARTS: u32 = SERIAL_PORTS;
 const PH0: Point = Point(7 * 32);
+const DIRECTORY_PROGRAM: &str = "sweepersim-unicorn-worker";
+
+/// Where the worker that emulates the chip is.
+pub(crate) fn locate(explicit: Option<&Path>) -> Result<std::path::PathBuf, String> {
+    super::worker::locate(DIRECTORY_PROGRAM, explicit, "--unicorn-worker", "SWEEPERSIM_UNICORN_WORKER")
+}
+
+/// The points every slice reads: what [`Processor::get`] and
+/// [`Processor::waiting`] answer from, beside the pins' reports.
+fn watched() -> Vec<u32> {
+    let ports = (0..UARTS).flat_map(|n| [SERIAL_POINTS + n, WAITING_POINTS + n]);
+    ports.chain([PH0.0]).chain(SUPPLY_POINTS..SUPPLY_POINTS + 4).collect()
+}
+
+/// The worker's program and what it runs on.
+pub(crate) struct WorkerConfig {
+    pub program: std::path::PathBuf,
+    pub unicorn_lib: std::path::PathBuf,
+    pub shim_dir: std::path::PathBuf,
+    pub sid_file: Option<std::path::PathBuf>,
+    /// The flash image the eMMC reads and writes.
+    pub flash: Option<std::path::PathBuf>,
+}
+
+/// What a boot loader has done: the CPU's entry, the kernel it put into RAM
+/// and everything else it put there, as `(RAM offset, bytes)`.
+pub(crate) struct Boot {
+    pub pc: u32,
+    pub r1: u32,
+    pub r2: u32,
+    pub cpsr: u32,
+    pub kernel_offset: u64,
+    pub kernel_len: u64,
+    /// Code budget of a slice, in bytes; 0: the chip's default.
+    pub slice_budget: u64,
+    pub loads: Vec<(usize, Vec<u8>)>,
+}
 
 /// What runs the chip's program.
 trait Core {
-    /// The number of a part's point.
-    fn point(&mut self, name: &str) -> Result<u32, String>;
     fn status(&self) -> &BoardStatus;
+    /// What stands on one of the [`watched`] points.
+    fn value(&self, point: u32) -> Value;
     fn ram(&self) -> &[u8];
     /// What left the chip during the last slice, in order.
     fn sent(&self) -> &[Event];
-    fn waiting(&self, port: usize) -> usize;
+    /// Bytes chosen for `port` that the program's receiver does not hold yet.
+    fn pending(&self, port: usize) -> usize;
     fn queue_rx(&mut self, port: usize, byte: u8);
     fn begin(&mut self, request: &QuantumRequest) -> Result<(), String>;
     /// Slice or sleep, for a request with [`NOTIFY_DECISION`].
@@ -71,6 +110,56 @@ pub(crate) trait LinuxChip: Processor {
     fn trace(&mut self, on: bool);
 }
 
+impl Core for Client {
+    fn status(&self) -> &BoardStatus {
+        &self.status
+    }
+
+    fn value(&self, point: u32) -> Value {
+        Client::value(self, point)
+    }
+
+    fn ram(&self) -> &[u8] {
+        Client::ram(self)
+    }
+
+    fn sent(&self) -> &[Event] {
+        &self.sent
+    }
+
+    fn pending(&self, port: usize) -> usize {
+        Client::pending(self, port as u8)
+    }
+
+    fn queue_rx(&mut self, port: usize, byte: u8) {
+        Client::queue_rx(self, port as u8, byte);
+    }
+
+    fn begin(&mut self, request: &QuantumRequest) -> Result<(), String> {
+        Client::begin(self, request)
+    }
+
+    fn decision(&mut self) -> Result<Option<u32>, String> {
+        Client::decision(self)
+    }
+
+    fn finish(&mut self) -> Result<QuantumReply, String> {
+        Client::finish(self)
+    }
+
+    fn restart(&mut self) -> Result<(), String> {
+        Client::restart(self)
+    }
+
+    fn cost(&self) -> IpcStats {
+        self.stats
+    }
+
+    fn describe(&self) -> String {
+        Client::describe(self)
+    }
+}
+
 /// How a run opens the chip.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Options {
@@ -89,7 +178,7 @@ struct Wired {
     bus: u8,
     address: u8,
     /// What it measures, held from slice to slice.
-    field: PointSet,
+    field: ShortValue,
 }
 
 pub(crate) struct R16 {
@@ -107,38 +196,51 @@ pub(crate) struct R16 {
 }
 
 impl R16 {
-    fn new(mut core: Box<dyn Core>, options: Options, circuits: &[Circuit]) -> Result<Self, String> {
+    fn new(core: Box<dyn Core>, options: Options, circuits: &[Circuit]) -> Result<Self, String> {
         let compasses = circuits
             .iter()
             .filter(|circuit| circuit.part == "qmc")
-            .map(|circuit| {
+            .enumerate()
+            .map(|(at, circuit)| {
                 let part = qmc::Compass::read(circuit)?;
-                let point = core.point(&format!("{}.field", circuit.name))?;
-                let field = PointSet::new(point, [0.0; 3]);
+                // A part's point number follows its place in the wiring.
+                let field = ShortValue::new(CIRCUIT_POINTS + at as u32, &Value::Numbers(vec![0.0; 3]));
                 Ok(Wired { name: circuit.name.clone(), bus: part.bus, address: part.address, field })
             })
             .collect::<Result<_, String>>()?;
         Ok(Self { core, options, trace: false, compasses, driven: BTreeMap::new(), base: 0, slept: None, idle: false })
     }
 
-    /// The emulated chip, booting what `loads` puts into its RAM as `init`
-    /// says, with `circuits` on its board.
-    pub(crate) fn emulated(
-        worker: &WorkerConfig, loads: Vec<(usize, Vec<u8>)>, mut init: InitRequest, circuits: &[Circuit], options: Options,
-    ) -> Result<Self, String> {
-        if circuits.len() > QUANTUM_SETS {
-            return Err(format!("the R16 board takes at most {QUANTUM_SETS} circuits"));
+    /// The emulated chip, booting as `boot` says with `circuits` on its board.
+    pub(crate) fn emulated(worker: &WorkerConfig, boot: Boot, circuits: &[Circuit], options: Options) -> Result<Self, String> {
+        let mut args: Vec<std::ffi::OsString> = vec![
+            "--unicorn-library".into(),
+            worker.unicorn_lib.clone().into(),
+            "--shim-dir".into(),
+            worker.shim_dir.clone().into(),
+        ];
+        if let Some(path) = &worker.sid_file {
+            args.extend(["--sid-file".into(), path.clone().into()]);
         }
-        let mut board: String = circuits.iter().map(|circuit| format!("{circuit}\n")).collect();
+        let mut board = format!(
+            "entry {:#x} {:#x} {:#x} {:#x}\nkernel {:#x} {:#x}\nbudget {}\n",
+            boot.pc, boot.r1, boot.r2, boot.cpsr, boot.kernel_offset, boot.kernel_len, boot.slice_budget,
+        );
+        for circuit in circuits {
+            board += &format!("{circuit}\n");
+        }
         if let Some(image) = &worker.flash {
             let image = image.to_str().filter(|path| !path.contains('\n'));
             board += &format!("flash {}\n", image.ok_or("the flash image's path is not one line of text")?);
         }
-        if !init.board.set(&board) {
-            return Err("the board's description does not fit the worker's command".into());
-        }
-        let soc = worker::Soc::boot(worker, loads, init)?;
-        Self::new(Box::new(soc), options, circuits)
+        let start = Start {
+            program: worker.program.clone(),
+            profile: Profile::allwinner_r16(),
+            args,
+            ready_timeout: std::time::Duration::from_secs(20),
+        };
+        let client = Client::boot(start, boot.loads, &board, watched())?;
+        Self::new(Box::new(client), options, circuits)
     }
 
     /// The firmware library at `path` in the chip's place.
@@ -153,15 +255,18 @@ impl R16 {
     pub(crate) fn program(
         worker: std::path::PathBuf, unicorn_lib: std::path::PathBuf, shim_dir: std::path::PathBuf, program: Vec<u8>,
     ) -> Result<Self, String> {
-        let config = WorkerConfig {
-            program: worker,
-            unicorn_lib,
-            shim_dir,
-            sid_file: None,
-            flash: None,
+        let config = WorkerConfig { program: worker, unicorn_lib, shim_dir, sid_file: None, flash: None };
+        let boot = Boot {
+            pc: RAM,
+            r1: 0,
+            r2: 0,
+            cpsr: 0x1d3,
+            kernel_offset: 0,
+            kernel_len: 0,
+            slice_budget: 0,
+            loads: vec![(0, program)],
         };
-        let init = InitRequest { cpsr: 0x1d3, pc: RAM, ..InitRequest::default() };
-        Self::emulated(&config, vec![(0, program)], init, &[], Options::default())
+        Self::emulated(&config, boot, &[], Options::default())
     }
 
     fn uart(port: Point) -> Option<usize> {
@@ -171,7 +276,7 @@ impl R16 {
     /// The guest PC sits right after a `WFI` (in the kernel's linear map).
     /// Only then may the next slice be a sleep.
     fn after_wfi(&self) -> bool {
-        let pc = self.core.status().pc;
+        let pc = self.core.status().pc as u32;
         (LOWMEM + 4..LOWMEM + 0x80_0000).contains(&pc)
             && self.core.ram().get((pc - LOWMEM - 4) as usize..(pc - LOWMEM) as usize) == Some(WFI.as_slice())
     }
@@ -211,17 +316,18 @@ fn notice(event: &Event) -> Option<Happened> {
         ARISC_SERVICE => format!("ARISC_SERVICE {time} opcode={port:#04x} status={value}"),
         ARISC_OVERFLOW => format!("ARISC_OVERFLOW {time} queue={port} dropped={value:#x}"),
         GUEST_POWER => {
-            let (source, action) = match (port, value) {
+            let (command, value) = (value >> 8, value & 0xff);
+            let (source, action) = match (command, value) {
                 (0x31, _) => ("AXP", "reset"),
                 (0x32, _) => ("AXP", "power-off"),
                 (0x19, _) => ("ARISC", "fake-power-off"),
                 (0x58, 0) => ("ARISC", "power-off"),
                 (0x58, 1) => ("ARISC", "IR-wait"),
                 (0x58, 2) => ("ARISC", "reset"),
-                _ => ("unknown", "power-transition"),
+                _ => ("unknown", if port == power::RESET { "reset" } else { "power-off" }),
             };
             ends = Some(format!("guest requested {action} via {source} at AP tick {tick}"));
-            format!("GUEST_POWER {time} source={source} command={port:#04x} value={value:#x} action={action} stopping")
+            format!("GUEST_POWER {time} source={source} command={command:#04x} value={value:#x} action={action} stopping")
         }
         _ => return None,
     };
@@ -231,7 +337,7 @@ fn notice(event: &Event) -> Option<Happened> {
 impl Processor for R16 {
     fn point(&self, name: &str, kind: PointKind) -> Result<Point, String> {
         match kind {
-            PointKind::Pin => sweepersim_chip_allwinner_r16::point(name)
+            PointKind::Pin => chip::point(name)
                 .filter(|&n| n < SUPPLY_POINTS)
                 .map(Point),
             PointKind::Pwm | PointKind::PwmPin => (name == "PH0").then_some(PH0),
@@ -240,8 +346,8 @@ impl Processor for R16 {
                 .and_then(|n| n.parse::<u32>().ok())
                 .filter(|&n| n < UARTS)
                 .map(|n| Point(UART + n)),
-            PointKind::Circuit => sweepersim_chip_allwinner_r16::point(name)
-                .filter(|&n| n >= SUPPLY_POINTS)
+            PointKind::Circuit => chip::point(name)
+                .filter(|n| (SUPPLY_POINTS..CIRCUIT_POINTS).contains(n))
                 .or_else(|| {
                     let part = name.strip_suffix(".field")?;
                     self.compasses.iter().find(|c| c.name == part).map(|c| c.field.point)
@@ -266,18 +372,19 @@ impl Processor for R16 {
         let certain = !self.after_wfi();
         let ask = self.options.beside && !certain;
         let step = CLOCK.cycles(until - self.base).saturating_sub(self.core.status().ticks);
-        let mut sets = [PointSet::default(); QUANTUM_SETS];
+        let mut sets = [ShortValue::default(); QUANTUM_SETS];
         for (set, compass) in sets.iter_mut().zip(&self.compasses) {
             *set = compass.field;
         }
         self.core.begin(&QuantumRequest {
             step,
-            wake_limit: self.options.end.unwrap_or(u64::MAX),
+            wake_limit: self.options.end.unwrap_or(0),
             flags: (if ask { NOTIFY_DECISION } else { 0 })
                 | (if self.trace { TRACE_BUS } else { 0 })
                 | (if self.options.trace_reads { TRACE_READS } else { 0 }),
             set_count: self.compasses.len() as u32,
             sets,
+            ..QuantumRequest::default()
         })?;
         let runs = certain || (ask && self.core.decision()? == Some(path::SLICE));
         Ok(if runs { until } else { now })
@@ -313,22 +420,16 @@ impl Processor for R16 {
         let compass = self.compasses.iter_mut().find(|c| c.field.point == point.0);
         if let (Some(compass), Value::Numbers(field)) = (compass, value) {
             if let Ok(field) = <[f64; 3]>::try_from(field) {
-                compass.field = PointSet::new(compass.field.point, field);
+                compass.field = ShortValue::new(compass.field.point, &Value::Numbers(field.to_vec()));
             }
         }
     }
 
     fn get(&self, point: Point) -> Value {
-        let status = self.core.status();
         match point {
-            PH0 if status.pwm0_high().is_some() => status.pwm0_high().map_or(Value::Open, Value::Share),
-            Point(n) if (SUPPLY_POINTS..SUPPLY_POINTS + 4).contains(&n) => {
-                Value::Numbers(vec![f64::from(status.supplies_mv[(n - SUPPLY_POINTS) as usize]) / 1000.0])
-            }
-            _ => match Self::uart(point) {
-                Some(port) => Value::Level(status.ier[port] & 1 != 0),
-                None => self.driven.get(&point.0).cloned().unwrap_or(Value::Open),
-            },
+            PH0 | Point(SUPPLY_POINTS..CIRCUIT_POINTS) => self.core.value(point.0),
+            _ if Self::uart(point).is_some() => self.core.value(point.0),
+            _ => self.driven.get(&point.0).cloned().unwrap_or(Value::Open),
         }
     }
 
@@ -340,7 +441,12 @@ impl Processor for R16 {
     }
 
     fn waiting(&self, port: Point) -> usize {
-        Self::uart(port).map_or(0, |port| self.core.waiting(port))
+        let Some(port) = Self::uart(port) else { return 0 };
+        let held = match self.core.value(WAITING_POINTS + port as u32) {
+            Value::Numbers(count) => count.first().map_or(0, |&n| n as usize),
+            _ => 0,
+        };
+        held + self.core.pending(port)
     }
 
     fn frame_ticks(&self, _port: Point) -> Option<u64> {
@@ -352,7 +458,7 @@ impl Processor for R16 {
             return Vec::new();
         }
         let status = self.core.status();
-        vec![("pc", status.pc.into()), ("cpsr", status.cpsr.into())]
+        vec![("pc", status.pc), ("cpsr", status.cpsr)]
     }
 
     fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, String> {
@@ -408,7 +514,8 @@ mod tests {
             (0x19, 0, "ARISC", "fake-power-off"), (0x58, 0, "ARISC", "power-off"),
             (0x58, 1, "ARISC", "IR-wait"), (0x58, 2, "ARISC", "reset"),
         ] {
-            assert_eq!(said(GUEST_POWER, port, value),
+            let asked = if (port, value) == (0x31, 0x43) || (port, value) == (0x58, 2) { power::RESET } else { power::OFF };
+            assert_eq!(said(GUEST_POWER, asked, u32::from(port as u8) << 8 | value),
                 Some(format!("guest requested {action} via {source} at AP tick 12000000")));
         }
         assert_eq!(lines[0], "ARISC_SERVICE ap_tick=12000000 t_abs=0.500000000s opcode=0x53 status=61");

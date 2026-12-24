@@ -5,7 +5,7 @@
 
 use sweepersim_worker_link::endpoint::SpawnOptions;
 use sweepersim_worker_link::proto::{
-    op, path, status, stop, BoardStatus, DrainReply, InitRequest, QuantumReply, QuantumRequest, Regs,
+    op, path, status, stop, BoardStatus, DrainReply, BoardText, QuantumReply, QuantumRequest, Regs,
 };
 use sweepersim_worker_link::{Event, Host, IpcError, Profile};
 use std::path::PathBuf;
@@ -19,7 +19,7 @@ fn unicorn_dir() -> PathBuf {
 fn spawn(capacity: u32) -> Host {
     let dir = unicorn_dir();
     let mut opts = SpawnOptions::new(env!("CARGO_BIN_EXE_sweepersim-unicorn-worker").into(), Profile::allwinner_r16());
-    opts.required_caps = sweepersim_worker_link::proto::caps::ALLWINNER_R16_REQUIRED;
+    opts.required_caps = sweepersim_worker_link::proto::caps::BOARD;
     opts.tx_capacity = capacity;
     opts.rx_capacity = capacity;
     opts.args = vec![
@@ -46,11 +46,17 @@ fn init_with_budget(host: &mut Host, generation: u32, slice_budget: u64) -> Boar
 
 fn init_with_board(host: &mut Host, generation: u32, slice_budget: u64, board: &str) -> BoardStatus {
     host.set_generation(generation);
-    let mut init = InitRequest { cpsr: 0x1d3, pc: RAM, slice_budget, ..InitRequest::default() };
-    assert!(init.board.set(board));
-    let reply = host.call(op::INIT, &init).unwrap();
+    let budget = format!("budget {slice_budget}\n");
+    let reply = host.call(op::INIT, &board_text(0, &format!("{budget}{board}"))).unwrap();
     assert_eq!(reply.status, status::OK, "{}", reply.text());
     reply.get()
+}
+
+/// Enter at the start of RAM in supervisor mode with `r2`, then `rest`.
+fn board_text(r2: u32, rest: &str) -> BoardText {
+    let mut text = BoardText::default();
+    assert!(text.set(&format!("entry {RAM:#x} 0 {r2:#x} 0x1d3\n{rest}")));
+    text
 }
 
 /// Hand bytes over as the host does: what the ring cannot hold goes first
@@ -107,13 +113,13 @@ fn a_slice_transmits_in_order_through_a_full_ring() {
         HANG,
     ]);
     let status = init(&mut host, 1);
-    assert_eq!((status.pc, status.ticks), (RAM, 0));
+    assert_eq!((status.pc, status.ticks), (RAM.into(), 0));
 
     let (reply, sent, drains) = quantum(&mut host);
     assert_eq!((reply.path, reply.stop), (path::SLICE, stop::BUDGET));
     assert!(reply.consumed >= 400_000, "{}", reply.consumed);
     assert_eq!(reply.status.ticks, 12_000);
-    assert_eq!(reply.status.uart_tx[0], 1000);
+    assert_eq!(reply.status.counters.uart_tx[0], 1000);
     assert_eq!(reply.status.tx_overflow, 1000 - 64);
     assert!(drains >= 1000 / 64 - 1, "the overflow path ran ({drains} drains)");
     assert_eq!(sent.len(), 1000, "nothing lost or duplicated");
@@ -151,7 +157,7 @@ fn received_bytes_reach_the_guest_and_a_new_generation_starts_clean() {
         0xEAFF_FFF9, // b loop
     ]);
     let status = init(&mut host, 2);
-    assert_eq!((status.ticks, status.uart_tx[0]), (0, 0), "a new generation starts from scratch");
+    assert_eq!((status.ticks, status.counters.uart_tx[0]), (0, 0), "a new generation starts from scratch");
     // A command of the old generation is refused.
     host.set_generation(1);
     assert_eq!(host.call_empty(op::READ_REGS).unwrap().status, status::STALE_GENERATION);
@@ -161,7 +167,6 @@ fn received_bytes_reach_the_guest_and_a_new_generation_starts_clean() {
     let delivers = queue(&mut host, 0, &text);
     assert!(delivers >= 2, "the receive ring filled ({delivers} delivers)");
     let (reply, sent, _) = quantum(&mut host);
-    assert_eq!(reply.status.fifo_len[0], 0);
     let echoed: Vec<u8> = sent.iter().map(|event| event.value as u8).collect();
     assert_eq!(echoed, text);
     host.shutdown().unwrap();
@@ -192,7 +197,7 @@ fn a_wrong_library_path_is_an_engine_error_not_a_crash() {
     opts.args = vec!["--unicorn-library".into(), "/nonexistent/libunicorn.2.dylib".into(), "--shim-dir".into(), "/nonexistent".into()];
     let mut host = Host::spawn(&opts).unwrap();
     host.set_generation(1);
-    let reply = host.call(op::INIT, &InitRequest::default()).unwrap();
+    let reply = host.call(op::INIT, &BoardText::default()).unwrap();
     assert_eq!(reply.status, status::ENGINE_ERROR);
     assert!(reply.text().contains("/nonexistent/libunicorn.2.dylib"), "{}", reply.text());
     assert_eq!(host.call_empty(op::RUN_QUANTUM).unwrap().status, status::NOT_INITIALIZED);
@@ -219,7 +224,6 @@ fn a_profile_with_the_allwinner_r16_id_but_other_geometry_is_refused_before_read
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_slice_spends_the_code_budget_the_host_set() {
     let mut host = spawn(1 << 10);
-    assert_ne!(host.worker_caps() & sweepersim_worker_link::proto::caps::SLICE_BUDGET, 0);
     load(&mut host, &[HANG]);
     // The default, then four times it: the same 12,000 ticks buy four times
     // the code; the clock does not move with the budget.
@@ -231,7 +235,7 @@ fn a_slice_spends_the_code_budget_the_host_set() {
     }
     // Above 64 times the default is refused at INIT.
     host.set_generation(3);
-    let init = InitRequest { pc: RAM, cpsr: 0x1d3, slice_budget: 64 * 400_000 + 1, ..InitRequest::default() };
+    let init = board_text(0, "budget 25600001");
     let reply = host.call(op::INIT, &init).unwrap();
     assert_eq!(reply.status, status::ENGINE_ERROR);
     assert!(reply.text().contains("slice budget"), "{}", reply.text());
@@ -257,7 +261,7 @@ fn pg13_edges_and_uart2_keep_order_across_a_full_ring() {
     ]);
     init(&mut host, 1);
     let (reply, events, drains) = quantum(&mut host);
-    assert_eq!(reply.status.uart_tx[2], 2);
+    assert_eq!(reply.status.counters.uart_tx[2], 2);
     let pg13 = sweepersim_chip_allwinner_r16::point("PG13").unwrap();
     let edge = |high| Event::pin(12_000, pg13, &sweepersim_worker_link::proto::Value::Level(high));
     let byte = |byte| Event::uart_tx(12_000, 2, byte);
@@ -314,9 +318,10 @@ fn soc_millisecond_timer_reaches_the_guest_as_interrupt_51() {
 #[test]
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
-    use sweepersim_worker_link::proto::{caps, Payload, PointSet, PointValue, Text, TRACE_BUS};
+    use sweepersim_worker_link::proto::{caps, power, Payload, PointValue, ShortValue, Text, TRACE_BUS};
     use sweepersim_chip_allwinner_r16::SUPPLY_POINTS;
     use sweepersim_worker_link::proto::Value;
+    let field = |point, field: [f64; 3]| ShortValue::new(point, &Value::Numbers(field.to_vec()));
     use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, GUEST_POWER, PIN, TWI_ACK};
 
     const BOX: u32 = 0x01c1_7000;
@@ -411,8 +416,7 @@ fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
     g.push(HANG);
 
     let mut host = spawn(64);
-    let required = caps::POINTS | caps::POWER_EVENTS;
-    assert_eq!(host.worker_caps() & required, required);
+    assert_eq!(host.worker_caps() & caps::BOARD, caps::BOARD);
     load(&mut host, &guest);
     host.set_generation(1);
     // Gains deliberately different from the S50's, to catch an ignored table.
@@ -422,15 +426,10 @@ fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
              counts_per_ut=100,20,16.66,10 self_test_ut=104,104,-260 trim_step=0.02 self_test_us=3000 min_mv=2400"
         )
     });
-    let mut init = InitRequest {
-        pc: RAM,
-        cpsr: 0x1d3, // IRQ masked, guest polls the GIC inside each slice
-        slice_budget: 1_600_000,
-        ..InitRequest::default()
-    };
     // DLDO1 and DLDO2 on at 3.3 V, as a board's boot loader may leave them.
+    // The entry masks IRQs: the guest polls the GIC inside each slice.
     let pmic = "pmic axp22x 0x12=0x18 0x15=0x1a 0x16=0x1a";
-    assert!(init.board.set(&format!("{}\n{pmic}", lines.join("\n"))));
+    let init = board_text(0, &format!("budget 1600000\n{}\n{pmic}", lines.join("\n")));
     let reply = host.call(op::INIT, &init).unwrap();
     assert_eq!(reply.status, status::OK, "{}", reply.text());
     let [right, left] = ["right.field", "left.field"].map(|name| {
@@ -442,24 +441,23 @@ fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
     });
     let mut request = QuantumRequest {
         step: 12_000,
-        wake_limit: u64::MAX,
         flags: TRACE_BUS,
         set_count: 2,
         ..QuantumRequest::default()
     };
-    request.sets[0] = PointSet::new(right, [-30.0, 0., -40.]);
-    request.sets[1] = PointSet::new(left, [-60.0, 0., -40.]);
+    request.sets[0] = field(right, [-30.0, 0., -40.]);
+    request.sets[1] = field(left, [-60.0, 0., -40.]);
     let mut trace = Vec::new();
     for slice in 1..=11 {
         if slice == 11 {
             host.ram_mut()[0x1000] = 1;
-            request.sets[0] = PointSet::new(right, [30.0, 0., -40.]);
+            request.sets[0] = field(right, [30.0, 0., -40.]);
         }
         let reply = host.call(op::RUN_QUANTUM, &request).unwrap();
         assert_eq!(reply.status, status::OK, "{}", reply.text());
         let reply: QuantumReply = reply.get();
         assert_eq!(reply.stop, stop::BUDGET, "{:?} {:?}", reply.fault(), reply.run_error());
-        assert_eq!((reply.status.ticks, reply.status.irq, reply.status.tx_overflow), (slice * 12_000, 0, 0));
+        assert_eq!((reply.status.ticks, reply.status.counters.irq, reply.status.tx_overflow), (slice * 12_000, 0, 0));
         host.tx().drain(|event| trace.push(event)).unwrap();
     }
     let regs: Regs = host.call_empty(op::READ_REGS).unwrap().get();
@@ -485,7 +483,7 @@ fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
     assert_eq!(power, [
         (144_000, ARISC_SERVICE, 0x53, 61),
         (144_000, ARISC_OVERFLOW, 0, OFFSET + 8 * 64),
-        (144_000, GUEST_POWER, 0x32, 0xc3),
+        (144_000, GUEST_POWER, power::OFF, 0x32c3),
     ]);
     host.shutdown().unwrap();
 }
@@ -494,8 +492,7 @@ fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
 fn init_generic(host: &mut Host) {
     host.ram_mut()[0x1000..0x1004].copy_from_slice(&[0xd0, 0x0d, 0xfe, 0xed]);
     host.set_generation(1);
-    let init = InitRequest { cpsr: 0x1d3, r2: RAM + 0x1000, pc: RAM, ..InitRequest::default() };
-    let reply = host.call(op::INIT, &init).unwrap();
+    let reply = host.call(op::INIT, &board_text(RAM + 0x1000, "")).unwrap();
     assert_eq!(reply.status, status::OK, "{}", reply.text());
 }
 
@@ -609,7 +606,7 @@ fn a_masked_idle_loop_takes_the_virtual_timer_interrupt() {
     for _ in 0..12 {
         let (reply, _, _) = quantum(&mut host);
         if let Some(fault) = reply.fault() {
-            taken = Some((fault.to_owned(), reply.status.irq, reply.status.ticks));
+            taken = Some((fault.to_owned(), reply.status.counters.irq, reply.status.ticks));
             break;
         }
     }
@@ -684,4 +681,36 @@ fn the_yield_and_wfe_hints_carry_on() {
     init(&mut host, 1);
     let (_, sent, _) = quantum(&mut host);
     assert_eq!(sent.iter().map(|event| event.value).collect::<Vec<_>>(), [7]);
+}
+
+#[test]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
+fn points_are_looked_up_set_read_and_watched() {
+    use sweepersim_worker_link::proto::{Payload, PointValue, Text, Value};
+    let mut host = spawn(64);
+    // r1 = UART0: enable its receive interrupt, then wait.
+    load(&mut host, &[UART0_LO, UART0_HI, 0xE3A0_0001, 0xE581_0004, HANG]);
+    init(&mut host, 1);
+    let mut point = |name: &str| {
+        let mut text = Text::zeroed();
+        text.set(name);
+        let reply = host.call(op::POINT, &text).unwrap();
+        (reply.status == status::OK).then(|| reply.get::<PointValue>().point)
+    };
+    let [listening, waiting, pin] = ["UART0", "UART0.waiting", "PG13"].map(|name| point(name).unwrap());
+    assert_eq!(point("GPIO0_A0"), None);
+    let get = |host: &mut Host, point| {
+        let reply = host.call(op::GET_POINT, &PointValue::new(point, &Value::Open)).unwrap();
+        reply.get::<PointValue>().value().unwrap()
+    };
+    assert_eq!(get(&mut host, listening), Value::Level(false));
+    let refused = host.call(op::SET_POINT, &PointValue::new(pin, &Value::Level(true))).unwrap();
+    assert_eq!(refused.status, status::BAD_REQUEST);
+    queue(&mut host, 0, b"ab");
+    let mut request = QuantumRequest { step: 12_000, watch_count: 3, ..QuantumRequest::default() };
+    request.watch[..3].copy_from_slice(&[listening, waiting, pin]);
+    let reply: QuantumReply = host.call(op::RUN_QUANTUM, &request).unwrap().get();
+    let read: Vec<_> = reply.readings().iter().map(|r| (r.point, r.value().unwrap())).collect();
+    assert_eq!(read, [(listening, Value::Level(true)), (waiting, Value::Numbers(vec![2.0])), (pin, Value::Open)]);
+    host.shutdown().unwrap();
 }

@@ -23,14 +23,13 @@ mod compass;
 
 use crate::allwinner_r16::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
-use crate::processor::{allwinner_r16::{LinuxChip, Options as ChipOptions, WorkerConfig, R16}, Happened, Point, Processor, Value};
+use crate::processor::{allwinner_r16::{Boot, LinuxChip, Options as ChipOptions, WorkerConfig, R16}, Happened, Point, Processor, Value};
 use crate::{slam::AP_HZ, tick};
 
 /// The R16's counter, 24 MHz.
 pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
 use crate::allwinner_r16::peer::{ApInputs, Frame, Peer, RaySample};
 use crate::slam::record::{self as slam_record, Epochs, Recorder};
-use sweepersim_worker_link::proto::InitRequest;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Write;
