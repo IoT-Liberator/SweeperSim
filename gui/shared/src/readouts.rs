@@ -342,7 +342,7 @@ impl Session {
                     ),
                     (
                         s::inspector_label_roller(),
-                        format!("{:8.3}°", p.roller.to_degrees()),
+                        format!("{:8.3}°", p.roller.to_degrees().rem_euclid(360.)),
                     ),
                     (
                         s::inspector_label_lidar(),
