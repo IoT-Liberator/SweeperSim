@@ -205,7 +205,7 @@ mod control_tests {
     use super::*;
     #[test]
     fn only_a_confirmed_board_key_toggles_the_rendered_request() {
-        let v = crate::view::View::new(false);
+        let v = crate::engine_view::View::new(false);
         let mut stream = Stream::new(360).unwrap();
         for (line, code, active) in [
             ("CONTROL_KEY key=A ack=false", 0, false),

@@ -3,9 +3,9 @@ use super::*;
 use naui_core::Bitmap;
 use std::f64::consts::{FRAC_PI_2, TAU};
 use sweepersim_gui_shared::{
-    desktop::{Floor, Projection},
     diagrams::{self, Ink, Surface, P},
-    model,
+    scene,
+    scene_view::{Floor, Projection},
 };
 
 pub struct Fluent<'a>(pub &'a mut Painter, pub bool);
@@ -245,7 +245,7 @@ impl House {
     }
     pub fn load(&mut self, s: &Session) {
         *self = Self::default();
-        match model::house(&s.config.scene, &s.plan) {
+        match scene::house(&s.config.scene, &s.plan) {
             Ok(m) => self.mesh = m,
             Err(e) => self.error = e,
         }

@@ -7,7 +7,7 @@ use std::{
     ptr,
 };
 use sweepersim_gui_shared::{
-    model::{triangle, Mat4, Model, MAX_ID},
+    robot_model::{triangle, Mat4, Model, MAX_ID},
     Physics, Result,
 };
 #[link(name = "GL")]
@@ -15,7 +15,7 @@ unsafe extern "C" {
     fn glXGetProcAddress(name: *const u8) -> *const c_void;
 }
 
-pub use sweepersim_gui_shared::model::Camera;
+pub use sweepersim_gui_shared::robot_model::Camera;
 const HOUSE_V: &str = r#"layout(location=0) in vec3 point;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 color;

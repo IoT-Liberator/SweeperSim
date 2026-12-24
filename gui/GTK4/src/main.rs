@@ -21,8 +21,8 @@ use std::{
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
     channel_name,
-    model::{self, MAX_ID, ROBOTS},
-    Session, Settings, CHANNEL_COUNT, HZ,
+    robot_model::{self, MAX_ID, ROBOTS},
+    scene, Session, Settings, CHANNEL_COUNT, HZ,
 };
 
 type Shared = Rc<RefCell<State>>;
@@ -36,7 +36,7 @@ struct State {
     problem: String,
     version: u64,
     geometry: Vec<[f32; 9]>,
-    preview: model::Preview,
+    preview: robot_model::Preview,
     step: u64,
     cursor: u64,
     plot_span: u64,
@@ -66,7 +66,7 @@ impl State {
             version: 0,
             geometry: vec![],
             preview: Default::default(),
-            step: sweepersim_gui_shared::desktop::STEPS[3],
+            step: sweepersim_gui_shared::session::STEPS[3],
             cursor: u64::MAX,
             plot_span: 5 * HZ as u64,
             review: u64::MAX,
@@ -97,7 +97,7 @@ impl State {
         self.floor.angle = 0.;
         match Session::start(opts) {
             Ok(e) => {
-                match model::house(&e.config.scene, &e.plan) {
+                match scene::house(&e.config.scene, &e.plan) {
                     Ok(mesh) => self.geometry = mesh,
                     Err(_) => self.problem = s::error_mesh_unavailable(),
                 }

@@ -4,7 +4,7 @@ use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    model::{Camera, Mat4, Model, Vec3, MAX_ID},
+    robot_model::{Camera, Mat4, Model, Vec3, MAX_ID},
     Result, Session,
 };
 
@@ -97,7 +97,7 @@ impl Stage {
         &mut self,
         p: &mut Painter,
         s: &Session,
-        preview: sweepersim_gui_shared::model::Preview,
+        preview: sweepersim_gui_shared::robot_model::Preview,
         dark: bool,
         density: f64,
     ) -> Result<()> {

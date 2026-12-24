@@ -384,4 +384,4 @@ fn capture(st: &Shared, win: &adw::ApplicationWindow, name: &str) {
     win.queue_draw();
 }
 
-pub use sweepersim_gui_shared::desktop::fixture;
+pub use sweepersim_gui_shared::settings::fixture;

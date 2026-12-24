@@ -327,7 +327,7 @@ impl Ui {
             joints.set_label(&e.report(0, s.cursor));
             title.set_label(&format!(
                 "{}  ·  {}",
-                model::title(e.view.motion.model.clamp(1, MAX_ID)),
+                robot_model::title(e.view.motion.model.clamp(1, MAX_ID)),
                 phase
             ));
             cpu.set_label(&format!("{}   ·   {}", e.mode_name(), phase));
@@ -343,7 +343,7 @@ impl Ui {
                 l.set_label(&e.counts[i + 1].to_string());
             }
             recent.set_label(&e.transfers(s.bus));
-            let preview = model::Preview::active(s.camera, e);
+            let preview = robot_model::Preview::active(s.camera, e);
             rollers.set_visible(preview && s.camera.subject != 2);
             plate.set_sensitive(s.drawn == 1 && s.camera.subject != 2);
             caption.set_label(&format!(
@@ -732,7 +732,7 @@ fn telemetry_card(
         .build();
     pad(&grid, 6);
     let mut values = Vec::new();
-    for (i, key) in sweepersim_gui_shared::dashboard::tile_titles()
+    for (i, key) in sweepersim_gui_shared::readouts::tile_titles()
         .into_iter()
         .enumerate()
     {
@@ -1155,7 +1155,7 @@ fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Analyzer {
         state,
         &["1 ms", "5 ms", "20 ms", "100 ms", "1 s", "10 s"],
         2,
-        |s, i| s.span = sweepersim_gui_shared::dashboard::SPANS[i as usize],
+        |s, i| s.span = sweepersim_gui_shared::readouts::SPANS[i as usize],
     ));
     logic.append(&horizontal(&logic_header));
 

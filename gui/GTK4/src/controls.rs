@@ -141,7 +141,7 @@ pub fn bench(state: &Shared, win: &adw::ApplicationWindow) -> gtk::Box {
         state,
         &["1 tick", "1 µs", "100 µs", "1 ms", "10 ms", "200 ms"],
         3,
-        |s, i| s.step = sweepersim_gui_shared::desktop::STEPS[i as usize],
+        |s, i| s.step = sweepersim_gui_shared::session::STEPS[i as usize],
     ));
     r.append(&action(state, &s::cmd_step(), State::advance));
     b.append(&r);

@@ -25,7 +25,7 @@ use windows_core::{IInspectable, Interface, Result, HSTRING};
 
 /// The window's markup with the robots of the registry in the preview's list.
 fn shell_markup() -> String {
-    let items: String = sweepersim_gui_shared::model::ROBOTS
+    let items: String = sweepersim_gui_shared::robot_model::ROBOTS
         .iter()
         .map(|r| {
             let title = r
@@ -62,7 +62,7 @@ struct Screen {
     detail: Canvas,
     scale: (f64, f64),
     bus: usize,
-    lanes: Vec<sweepersim_gui_shared::desktop::Lane>,
+    lanes: Vec<sweepersim_gui_shared::timeline::Lane>,
     /// The settings page's choices and the picker lines last drawn.
     setup: RefCell<Option<sweepersim_gui_shared::setup::Setup>>,
     setup_options: RefCell<[(String, Vec<String>); 3]>,
@@ -70,7 +70,7 @@ struct Screen {
     setup_house: std::cell::Cell<usize>,
     chart: bool,
     history: u64,
-    floor: sweepersim_gui_shared::desktop::Floor,
+    floor: sweepersim_gui_shared::scene_view::Floor,
     house: floor::House,
     refresh: Instant,
     frames: usize,
@@ -82,7 +82,7 @@ struct Screen {
     origin: Option<(f64, f64, f64)>,
     motion: [bool; 2],
     milestone: u64,
-    preview: sweepersim_gui_shared::model::Preview,
+    preview: sweepersim_gui_shared::robot_model::Preview,
     last: Instant,
     problem: String,
     /// The end each console had when it last followed its newest line.
@@ -115,7 +115,7 @@ impl Screen {
             "Stop" => self.sim.stop(),
             "Step" => self
                 .sim
-                .advance(sweepersim_gui_shared::desktop::STEPS[self.pick("Duration")?]),
+                .advance(sweepersim_gui_shared::session::STEPS[self.pick("Duration")?]),
             "Drive" | "Brake" => {
                 let v = get::<Slider>(&self.root, "Velocity")?;
                 let w = get::<Slider>(&self.root, "Turn")?;
@@ -277,9 +277,13 @@ impl Screen {
             .SelectedIndex()?
             .max(0) as usize;
         let idx = std::iter::once(0)
-            .chain(sweepersim_gui_shared::model::ROBOTS.iter().map(|r| r.id))
+            .chain(
+                sweepersim_gui_shared::robot_model::ROBOTS
+                    .iter()
+                    .map(|r| r.id),
+            )
             .nth(choice)
-            .unwrap_or(sweepersim_gui_shared::model::MAX_ID);
+            .unwrap_or(sweepersim_gui_shared::robot_model::MAX_ID);
         let subject = get::<ComboBox>(&self.root, "Subject")?
             .SelectedIndex()?
             .clamp(0, 2) as usize;
@@ -944,7 +948,7 @@ fn session_settings(test: Option<&str>) -> Result<Settings> {
             cfg.power = true;
             cfg
         }
-        Some(mode) => sweepersim_gui_shared::desktop::fixture(mode).map_err(fail)?,
+        Some(mode) => sweepersim_gui_shared::settings::fixture(mode).map_err(fail)?,
         // `--profile FILE` starts with saved board paths.
         None => match std::env::args_os().skip_while(|a| a != "--profile").nth(1) {
             Some(file) => Settings::load(std::path::Path::new(&file)).map_err(fail)?,

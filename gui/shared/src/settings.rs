@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: Apache-2.0
+//! What the next session takes, and the saved paths of an emulated board.
+use crate::strings as s;
+use crate::{beside, err, example, library, output, root, Result};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub scene: PathBuf,
+    pub flash: PathBuf,
+    pub boot: PathBuf,
+    pub kernel: PathBuf,
+    /// A flash image the emulated Linux boots in place of its boot directory.
+    pub linux_image: PathBuf,
+    /// The navigation library takes the Linux processor's place on the
+    /// emulated board.
+    pub linux_library: bool,
+    /// The robot's "Map saving" setting on its fresh data partition; off
+    /// unless asked for.
+    #[serde(skip)]
+    pub map_saving: bool,
+    pub mcu: PathBuf,
+    pub nav: PathBuf,
+    #[serde(skip)]
+    pub record: PathBuf,
+    #[serde(skip)]
+    pub power: bool,
+    #[serde(skip)]
+    pub start_at: Option<f64>,
+    /// What `--robot` takes; empty means the default robot.
+    pub robot: String,
+}
+/// The scenes that ship with the simulator.
+pub fn scenes() -> [(String, PathBuf); 2] {
+    [
+        (
+            s::settings_scene_default(),
+            root().join("scenes/default/house.json"),
+        ),
+        (s::settings_scene_room(), example()),
+    ]
+}
+impl Settings {
+    /// What the engine is given for the chosen robot.
+    pub fn robot_value(&self) -> &str {
+        if self.robot.is_empty() {
+            sweepersim_robots::default_robot().name
+        } else {
+            &self.robot
+        }
+    }
+    pub fn native_library() -> PathBuf {
+        beside(&output(), "sweepersim_fw_s50")
+    }
+    pub fn default_scene() -> Self {
+        Self {
+            scene: root().join("scenes/default/house.json"),
+            ..Self::example()
+        }
+    }
+    pub fn native() -> Self {
+        let nav = Self::native_library();
+        Self {
+            scene: root().join("scenes/default/house.json"),
+            mcu: nav.clone(),
+            nav,
+            ..Default::default()
+        }
+    }
+    pub fn example() -> Self {
+        Self {
+            scene: example(),
+            mcu: library(),
+            nav: library(),
+            ..Self::default()
+        }
+    }
+    /// Linux is emulated, from a boot directory or a flash image.
+    fn emulated_linux(&self) -> bool {
+        !self.boot.as_os_str().is_empty() || !self.linux_image.as_os_str().is_empty()
+    }
+    pub fn board(&self) -> bool {
+        self.emulated_linux() || self.linux_library
+    }
+    pub fn bench(&self) -> bool {
+        !self.board() && !self.flash.as_os_str().is_empty()
+    }
+    /// The files of a board: what boots Linux or stands in for it, and the
+    /// MCU's image or library.
+    pub fn validate_board(&self) -> Result<()> {
+        let linux = if self.linux_library {
+            self.nav.is_file()
+        } else if self.linux_image.as_os_str().is_empty() {
+            self.boot.is_dir()
+        } else {
+            self.linux_image.is_file()
+        };
+        let mcu = if self.flash.as_os_str().is_empty() {
+            self.mcu.is_file()
+        } else {
+            self.flash.is_file()
+        };
+        let kernel = self.kernel.as_os_str().is_empty() || self.kernel.is_file();
+        if !self.scene.is_file() || !linux || !mcu || !kernel {
+            return Err(s::error_no_files());
+        }
+        Ok(())
+    }
+    pub fn load(path: &Path) -> Result<Self> {
+        let s: Self = serde_json::from_slice(&fs::read(path).map_err(err)?).map_err(err)?;
+        s.validate_board()?;
+        Ok(s)
+    }
+    pub fn save(&self, path: &Path) -> Result<()> {
+        self.validate_board()?;
+        fs::create_dir_all(path.parent().ok_or(s::fault_missing_profile_folder())?).map_err(err)?;
+        use std::io::Write;
+        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp).map_err(err)?;
+        f.write_all(&serde_json::to_vec(self).map_err(err)?)
+            .map_err(err)?;
+        drop(f);
+        fs::rename(tmp, path).map_err(err)
+    }
+}
+impl Settings {
+    /// Recordings and scheduled commands are per-run options.
+    pub fn repeat(&self) -> Self {
+        Self {
+            record: Default::default(),
+            power: false,
+            start_at: None,
+            ..self.clone()
+        }
+    }
+    pub fn check(&self) -> Result<()> {
+        let robot = crate::catalog::robot(self.robot_value())?;
+        if self.board() || self.bench() {
+            if let Some(why) = robot.libraries_only {
+                return Err(why);
+            }
+        }
+        if self.board() {
+            self.validate_board()?;
+        }
+        if !self.scene.is_file() {
+            return Err(s::error_no_scene());
+        }
+        if self.bench() && !self.flash.is_file() {
+            return Err(s::error_no_flash());
+        }
+        let motion = robot.processors.iter().any(|p| p.role == "motion");
+        if !self.bench() && !self.board() && (!self.nav.is_file() || motion && !self.mcu.is_file())
+        {
+            return Err(s::error_no_libraries());
+        }
+        if self.power && (!self.board() || self.record.as_os_str().is_empty()) {
+            return Err(s::error_power_needs_record());
+        }
+        if self.bench() && !self.record.as_os_str().is_empty() {
+            return Err(s::error_bench_no_record());
+        }
+        if self.record.exists() {
+            return Err(s::error_new_recording());
+        }
+        Ok(())
+    }
+}
+
+// Standalone synthetic inputs. These tests never use the local board preset.
+pub fn fixture(name: &str) -> Result<Settings> {
+    use std::fs;
+    if !matches!(name, "native" | "bench" | "echo") {
+        return Err(s::fault_unknown_synthetic_probe());
+    }
+    let mut cfg = Settings::example();
+    let temp = crate::check_output().join("desktop-checks").join(format!(
+        "{name}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
+    if name == "native" {
+        cfg.record = temp.join("native.tlm");
+        return Ok(cfg);
+    }
+    cfg.flash = temp.join("flash.bin");
+    let mut code = Vec::new();
+    for x in [0x2000ff00u32, 0x08000009] {
+        code.extend_from_slice(&x.to_le_bytes());
+    }
+    if name == "echo" {
+        for x in [
+            0x4803u16, 0x4904, 0x6001, 0x4804, 0x4904, 0x60c1, 0xe008, 0xbf00,
+        ] {
+            code.extend_from_slice(&x.to_le_bytes());
+        }
+        for x in [0x40021018u32, 0x4000, 0x40013800, 0x2008] {
+            code.extend_from_slice(&x.to_le_bytes());
+        }
+        for &v in b"Rockrobo board initialization has finished\n" {
+            code.extend_from_slice(&[v, 0x21, 0x41, 0x60]);
+        }
+        cfg.kernel = temp.join("echo.bin");
+        cfg.boot = temp.clone();
+        let image: Vec<u8> = [
+            0xE3081000u32,
+            0xE34011C2,
+            0xE5912014,
+            0xE3120001,
+            0x0AFFFFFC,
+            0xE5910000,
+            0xE350000D,
+            0x03A0000A,
+            0xE5810000,
+            0xEAFFFFF7,
+        ]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+        fs::write(&cfg.kernel, image).map_err(|e| e.to_string())?;
+        fs::create_dir(temp.join("app")).map_err(|e| e.to_string())?;
+        for (file, data) in [
+            ("app/start", b"exit 0\n".to_vec()),
+            ("params", vec![0; 52]),
+            ("fex.bin", vec![0; 4]),
+            (
+                "flat.cpio",
+                format!("070701{}0000000500000000init\0\0", "0".repeat(88)).into_bytes(),
+            ),
+        ] {
+            fs::write(temp.join(file), data).map_err(|e| e.to_string())?;
+        }
+        cfg.record = temp.join("board.tlm");
+        cfg.power = true;
+    }
+    code.extend_from_slice(&0xe7feu16.to_le_bytes());
+    fs::write(&cfg.flash, code).map_err(|e| e.to_string())?;
+    Ok(cfg)
+}

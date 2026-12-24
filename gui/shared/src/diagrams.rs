@@ -2,10 +2,11 @@
 //! Device-independent drawings. Coordinates are logical pixels, text uses its top edge.
 use crate::strings as s;
 use crate::{
-    desktop::{Floor, Lane, Projection},
     geometry::{Geometry, Part},
-    readings::reading,
+    readouts::reading,
     reference::Reference,
+    scene_view::{Floor, Projection},
+    timeline::Lane,
     Live, Session,
 };
 use std::f64::consts::{PI, TAU};

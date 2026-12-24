@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The scene as a view shows it: its layers and the projection onto the screen.
+use crate::Session;
+use glam::{Mat4, Vec3};
+
+#[derive(Clone, Copy)]
+pub struct Floor {
+    pub angle: f64,
+    pub zoom: f64,
+    pub pan: (f64, f64),
+    pub iso: bool,
+    pub follow: bool,
+    pub trail: bool,
+    pub rays: bool,
+    pub contacts: bool,
+    pub coverage: bool,
+    pub segments: bool,
+    pub map: u32,
+    /// Lay the robot's walls and path over the house.
+    pub robot: bool,
+    /// The renderer draws the trail, rays and robot itself, with depth.
+    pub solid: bool,
+}
+impl Default for Floor {
+    fn default() -> Self {
+        Self {
+            angle: 0.,
+            zoom: 1.,
+            pan: (0., 0.),
+            iso: false,
+            follow: false,
+            trail: true,
+            rays: true,
+            contacts: true,
+            coverage: false,
+            segments: true,
+            map: 0,
+            robot: false,
+            solid: false,
+        }
+    }
+}
+pub struct Projection {
+    origin: (f64, f64),
+    pub z: f64,
+    pub angle: f64,
+    pub tilt: f64,
+    pub rise: f64,
+    w: f64,
+    h: f64,
+}
+impl Projection {
+    pub fn new(s: &Session, f: Floor, w: f64, h: f64) -> Self {
+        let (a, b) = s.plan.extent();
+        let angle = f.angle + if f.iso { 0.609 } else { 0. };
+        let (sn, cs) = angle.sin_cos();
+        let tilt = if f.iso { 0.64 } else { 1. };
+        // Reserve the floating layer controls on large scene views only.
+        let inset = if w > 535. && h > 175. && f.map != 1 {
+            56.
+        } else {
+            0.
+        };
+        let z = (((w - 26.) / (cs.abs() * a + sn.abs() * b))
+            .min((h - 28. - inset) / (tilt * (sn.abs() * a + cs.abs() * b)))
+            * f.zoom)
+            .max(0.01);
+        let (x, y) = if f.follow && s.live.sequence > 0 {
+            (s.live.x, s.live.y)
+        } else {
+            (a / 2., b / 2.)
+        };
+        let origin = (
+            w / 2. + f.pan.0 - z * (cs * x - sn * y),
+            (h + inset) / 2. + f.pan.1 + z * tilt * (sn * x + cs * y),
+        );
+        Self {
+            origin,
+            z,
+            angle,
+            tilt,
+            rise: if f.iso { 0.85 } else { 0. },
+            w,
+            h,
+        }
+    }
+    pub fn at(&self, x: f64, y: f64, z: f64) -> (f64, f64) {
+        let (sn, cs) = self.angle.sin_cos();
+        (
+            self.origin.0 + self.z * (cs * x - sn * y),
+            self.origin.1 - self.z * (self.tilt * (sn * x + cs * y) + self.rise * z),
+        )
+    }
+    pub fn matrix(&self) -> Mat4 {
+        let (s, c) = self.angle.sin_cos();
+        let u = 2. * self.z / self.w;
+        let v = 2. * self.z / self.h;
+        let a = Vec3::new((c * u) as f32, (-s * u) as f32, 0.);
+        let b = Vec3::new(
+            (s * v * self.tilt) as f32,
+            (c * v * self.tilt) as f32,
+            (v * self.rise) as f32,
+        );
+        let n = -a.cross(b).normalize_or_zero() / 2048.;
+        Mat4::from_cols(
+            a.extend((self.origin.0 * 2. / self.w - 1.) as f32),
+            b.extend((1. - self.origin.1 * 2. / self.h) as f32),
+            n.extend(0.),
+            glam::Vec4::W,
+        )
+        .transpose()
+    }
+}
+
+impl Floor {
+    pub fn reset(&mut self) {
+        self.zoom = 1.;
+        self.pan = (0., 0.);
+        self.angle = 0.;
+    }
+}
+impl Projection {
+    pub fn direct3d(&self) -> Mat4 {
+        let mut matrix = self.matrix();
+        // Eight times the shared depth scale still spans 256 m and resolves
+        // the small parts of the robot drawn on the floor.
+        matrix.z_axis.z *= 8.;
+        matrix.x_axis.z *= 8.;
+        matrix.y_axis.z *= 8.;
+        matrix.w_axis.z = 0.5;
+        matrix
+    }
+}

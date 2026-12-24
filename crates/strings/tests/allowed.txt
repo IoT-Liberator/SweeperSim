@@ -51,9 +51,9 @@ assets.rs|Main
 assets.rs|Dock
 assets.rs|Ground
 assets.rs|Indicator
-desktop.rs|Rockrobo board initialization has finished 
+settings.rs|Rockrobo board initialization has finished 
 # The kernel file of a boot directory.
-lib.rs|Image
+session.rs|Image
 # Toolkit names: a font and accelerators; key combinations of the GTK shortcut list.
 Adwaita Sans
 <Control>
@@ -111,5 +111,5 @@ stage.rs|Direct3D floor probe did not reproduce the test triangle
 main.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
 main.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
-readings.rs|XYZ          µT
-readings.rs|IMU   Hz  
+readouts.rs|XYZ          µT
+readouts.rs|IMU   Hz  

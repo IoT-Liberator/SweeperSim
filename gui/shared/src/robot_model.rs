@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Renderer-neutral scene assets and the runtime's articulated rig.
+//! A robot's 3D model: its joints' poses, the camera round it and the preview.
 pub use crate::assets::*;
 use crate::strings as s;
-use crate::{err, ffi::*, root, Plan, Result};
+use crate::{ffi::*, root, Result};
 pub use glam::{Mat4, Vec3};
-use serde::Deserialize;
-use std::{collections::BTreeMap, fs, path::Path};
+
 impl Model {
     pub fn load(id: u32) -> Result<Self> {
         let robot = by_id(id).ok_or(s::error_unknown_model())?;
@@ -48,39 +47,6 @@ impl Model {
         }
         Ok((out.map(|a| Mat4::from_cols_array(&a)), result == 1))
     }
-}
-#[derive(Deserialize)]
-struct House {
-    grid: String,
-    groups: BTreeMap<String, Vec<f32>>,
-}
-pub fn house(scene: &Path, p: &Plan) -> Result<Vec<[f32; 9]>> {
-    let Some(mesh) = &p.mesh else {
-        return Ok(vec![]);
-    };
-    let view = scene
-        .parent()
-        .unwrap_or(Path::new("."))
-        .join(p.view.clone().unwrap_or_else(|| format!("{mesh}.view")));
-    if fs::metadata(&view).map_err(err)?.len() > 256 * 1024 * 1024 {
-        return Err(s::fault_display_mesh_too_large());
-    }
-    let m: House = serde_json::from_slice(&fs::read(view).map_err(err)?).map_err(err)?;
-    if m.grid != p.grid || m.groups.values().map(Vec::len).sum::<usize>() > 9000000 {
-        return Err(s::fault_inconsistent_display_geometry());
-    }
-    let mut data = vec![];
-    for (name, vertices) in m.groups {
-        let color = name.parse::<u32>().map_err(err)?;
-        if color > 0xffffff || vertices.len() % 9 != 0 || vertices.iter().any(|v| !v.is_finite()) {
-            return Err(s::fault_invalid_display_mesh());
-        }
-        let rgb = [16, 8, 0].map(|s| ((color >> s) & 255u32) as f32 / 255.);
-        for tri in vertices.chunks_exact(9) {
-            triangle(&mut data, tri, rgb);
-        }
-    }
-    Ok(data)
 }
 pub fn triangle(data: &mut Vec<[f32; 9]>, tri: &[f32], rgb: [f32; 3]) {
     let a = Vec3::from_slice(tri);
