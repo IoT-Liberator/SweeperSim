@@ -7,18 +7,12 @@ impl Bench {
     /// What stands at the board's pins, for a viewer.
     pub(crate) fn board_signals(&self) -> Vec<(&'static str, &'static str, f64)> {
         let Some(m) = &self.motion else { return Vec::new() };
-        let switched = crate::sensors::board_pins::Switched {
-            bin_removed: self.button.bin_removed,
-            cap: self.button.cap(),
-            wheel_drop: self.button.lifted,
-        };
-        let view = crate::sensors::board_pins::view(
-            &self.mcu, self.ticks, self.power.as_ref(), m.wall.code, switched,
-            m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
+        let view = crate::s50_wiring::view::view(
+            self, m.wall.code, m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
         );
-        let led = crate::sensors::panel_leds::high_pct(&self.mcu).map(|p| p.unwrap_or(0.0) / 100.0);
-        let pulses = self.power.as_ref().map_or([0; 3], |b| b.ir.falls);
-        crate::sensors::board_pins::signals(&view, m.feedback.auxiliary, led, pulses)
+        let led = crate::s50_wiring::lamps::high_pct(&self.mcu, &self.pinout).map(|p| p.unwrap_or(0.0) / 100.0);
+        let pulses = self.power.as_ref().map_or([0; 3], |b| b.charging.ir.falls);
+        crate::sensors::board_view::signals(&view, m.feedback.auxiliary, led, pulses)
     }
 
     /// At most one frame per physics boundary. Read the levels already
@@ -32,19 +26,15 @@ impl Bench {
         // The analog source array is passive. Reading an ADC register
         // instead could acknowledge a conversion. Rank order LF RF LB RB.
         let gpio = self.mcu.sys().p.gpio.borrow();
-        let pins = [(2, 5), (0, 4), (2, 4), (0, 7)];
-        let adc = pins.map(|(port, pin)| gpio.analog_pin_value(port, pin));
-        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = adc {
+        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = crate::s50_wiring::floor::readings(&self.mcu, &self.pinout, &self.robot) {
             row.cliff_adc = [lf, rf, lb, rb];
             row.flags |= latest_io::CLIFF_ADC;
         }
-        if let Some(board) = self.power.as_ref().filter(|b| b.ir.active()) {
-            row.flags |= latest_io::dock_flags(board.ir.masks);
+        if let Some(board) = self.power.as_ref().filter(|b| b.charging.ir.active()) {
+            row.flags |= latest_io::dock_flags(board.charging.ir.masks);
             // active() tracks a configured station even with all beams dark.
-            let [port, pin] = board.battery.cfg.contact;
-            row.flags |= latest_io::dock_power_flags(
-                board.seated, board.pilot_active, self.mcu.gpio_read_input(port, pin), board.battery.cell_a,
-            );
+            let c = &board.charging;
+            row.flags |= latest_io::dock_power_flags(c.seated, c.pilot_active, board.contact(&self.mcu), c.battery.cell_a);
         }
         if m.wall.response.is_some() {
             row.flags |= latest_io::HAS_WALL;
@@ -53,9 +43,7 @@ impl Bench {
                 row.flags |= latest_io::WALL_VALID;
             }
             if m.wall.code.is_some() && gpio.analog_mux.as_ref().is_some_and(|mux| {
-                let phase = self.power.as_ref().map(|b| b.battery.cfg.phases[0])
-                    .unwrap_or_else(|| m.wall.response.as_ref().unwrap().select);
-                mux.select.map(|p| gpio.output_level(p)) == phase.map(Some)
+                mux.select.map(|p| gpio.output_level(p)) == self.pinout.wall_phase.map(Some)
             }) {
                 row.flags |= latest_io::WALL_SELECTED;
             }
@@ -65,7 +53,7 @@ impl Bench {
             row.raw_accel = accel;
             let stream = s50_stm32::peripherals::bosch::stream(self.mcu.sys());
             let Some(period) = stream.period.filter(|_| !stream.starting) else { return Some(row); };
-            row.imu_hz = (1000 * MS).div_ceil(period) as u32;
+            row.imu_hz = (1000 * PER_MS).div_ceil(period) as u32;
             row.flags |= latest_io::IMU_VALID;
         }
         Some(row)

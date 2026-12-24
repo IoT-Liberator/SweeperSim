@@ -250,7 +250,7 @@ v1 library never gets it.
 | --- | --- |
 | `flags` | 1 battery fitted, 2 dock supply present, 4 dock pilot, 8 charge gate closed, 16 charging, 32 battery cut off, 64 dust bin removed, 128 turret cap pressed, 256/512 left/right wheel hanging; bits 16 and up: see below |
 | `ir_levels`, `edge_count`, `ir_edges[8]` | dock infrared receivers (0 front left, 1 top, 2 front right): level now and the newest edges since the last step; 1 is idle, 0 while the carrier is received |
-| `cliff_adc[4]` | floor receivers: left front, right front, left side, right side; about 2300 over floor, 300 over none |
+| `cliff_adc[4]` | floor receivers `cliff_front_left`, `cliff_front_right`, `cliff_side_left`, `cliff_side_right` of the robot file; about 2300 over floor, 300 over none, 0 for one the robot does not have |
 | `wall_adc` | wall-follow receiver ADC code: 1023 when nothing is within 55 mm of the shell, higher is closer (the S50's curve is from analysis, not measured) |
 | `battery_adc[3]`, `battery_v`, `battery_a` (positive: charging), `battery_c` | pack voltage, current, temperature |
 | `battery_soc` | 0..1, the simulator's own figure; no pin carries it |

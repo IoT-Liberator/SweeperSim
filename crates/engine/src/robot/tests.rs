@@ -16,22 +16,6 @@ fn sdf(name: &str) -> String {
 }
 
 #[test]
-fn revision_strap_drives_both_levels_and_leaves_an_unwired_profile_alone() {
-    let mut mcu = s50_stm32::Mcu::default();
-    mcu.init();
-    let tag = "<sim:revision>0</sim:revision>";
-    let levels = || u8::from(mcu.gpio_read_input(2, 10)) | (u8::from(mcu.gpio_read_input(2, 11)) << 1);
-    for code in [3, 0, 1, 2] {
-        let model = BUILT_IN.replace(tag, &format!("<sim:revision>{code}</sim:revision>"));
-        Robot::parse(&model).unwrap().switches.unwrap().drive_revision(&mcu);
-        assert_eq!(levels(), code);
-    }
-    let legacy = Robot::parse(&BUILT_IN.replace(tag, "")).unwrap();
-    legacy.switches.unwrap().drive_revision(&mcu);
-    assert_eq!(levels(), 2);
-}
-
-#[test]
 fn revision_strap_must_fit_the_two_pins() {
     let wrong = BUILT_IN.replace("<sim:revision>0", "<sim:revision>4");
     assert!(Robot::parse(&wrong).is_err());
@@ -238,30 +222,12 @@ fn cleaning_parameters_are_optional_and_reject_invalid_loads() {
 }
 
 #[test]
-fn switch_contacts_follow_the_board_description_and_joint_travel() {
-    let robot = Robot::parse(BUILT_IN).unwrap();
-    let wired = robot.switches.unwrap();
-    let mut mcu = s50_stm32::Mcu::default();
-    mcu.init();
-    for (switch, port, pin, high) in [
-        (wired.wheel_drop[0], 3, 2, true),
-        (wired.wheel_drop[1], 3, 1, true),
-        (wired.cap, 3, 0, false),
-        (wired.bin_out, 2, 13, true),
-    ] {
-        for pressed in [false, true, false] {
-            switch.drive(&mcu, pressed);
-            assert_eq!(mcu.gpio_read_input(port, pin), pressed == high);
-        }
-    }
-    let custom = BUILT_IN.replace("PD2", "PB6")
-        .replace("PD0\" active=\"low", "PD0\" active=\"high")
+fn switches_follow_the_board_description_and_joint_travel() {
+    let custom = BUILT_IN
         .replace(">-0.012</sim:wheel_drop_switch_trigger>", ">-0.010</sim:wheel_drop_switch_trigger>")
         .replace(">0.0015</sim:trigger_displacement>", ">0.002</sim:trigger_displacement>");
     let robot = Robot::parse(&custom).unwrap();
-    let wired = robot.switches.unwrap();
-    assert_eq!(wired.wheel_drop[0].pin, [1, 6]);
-    assert!(wired.cap.active_high);
+    assert!(robot.switches.is_some());
     assert_eq!(robot.model.wheel_drop_trigger, [-0.010; 2]);
     assert_eq!(robot.model.lds_cap_trigger, Some(0.002));
     assert!(Robot::parse(&BUILT_IN.replace("PC13", "PC16")).is_err());
@@ -276,7 +242,6 @@ fn only_the_s50_wires_the_wall_follow_sensor_to_the_mcu() {
     let sensor = robot.model.sensors.iter().find(|s| s.name == "wall_follow").unwrap();
     let (range, response) = (sensor.lidar.map(|l| l.range[1]), sensor.wall.clone().unwrap());
     assert_eq!(range, Some(0.055));
-    assert_eq!((response.pin, response.select), ([0, 0], [false, false]));
     assert_eq!(response.counts[..3], [4096.0, 3415.0, 2886.0]);
     assert_eq!((response.spacing, response.miss, response.near), (5.0, 1023.0 as u16, 3415));
     assert_eq!(response.edge_radius, Some(0.175));
@@ -655,7 +620,10 @@ fn processors_must_make_a_wiring_the_engine_knows() {
 
 #[test]
 fn a_slot_name_cannot_take_the_engines_signals() {
-    let named = |name: &str| Robot::parse(&BUILT_IN.replace("name=\"mcu\"", &format!("name=\"{name}\"")));
+    let named = |name: &str| {
+        let renamed = BUILT_IN.replace("name=\"mcu\"", &format!("name=\"{name}\""));
+        Robot::parse(&renamed.replace(">mcu:", &format!(">{name}:")))
+    };
     for name in ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine"] {
         let error = named(name).err().unwrap_or_else(|| panic!("{name} loads"));
         assert!(error.contains("the engine's"), "{name}: {error}");
@@ -696,4 +664,29 @@ fn a_misspelling_in_the_declarations_is_refused() {
 fn an_unconfirmed_pairing_is_not_stated_as_fact() {
     let g1 = resolve_value("xiaomi_mijia_g1_mjstg1").unwrap().robot;
     assert!(g1.processors.iter().all(|p| p.chip == "unknown"), "{:?}", g1.processors);
+}
+
+#[test]
+fn a_robot_without_an_stm32_has_battery_switches_and_sensors() {
+    // The S50 as a robot with one Linux processor and its own board: no
+    // pin, bus or converter figure of the S50 is left in it.
+    let mut text = BUILT_IN.replace("<sim:board>s50_mainboard</sim:board>", "<sim:board>other_board</sim:board>");
+    let cut = |text: &mut String, from: &str, to: &str| {
+        let start = text.find(from).unwrap_or_else(|| panic!("no {from}"));
+        let end = start + text[start..].find(to).unwrap() + to.len();
+        text.replace_range(start..end, "");
+    };
+    cut(&mut text, "<sim:processors", "</sim:processors>");
+    cut(&mut text, "<sim:wires>", "</sim:wires>");
+    for tag in ["charger_bus", "charger_address", "rtc_marker", "rtc_epoch", "rtc_hz", "id_phase", "current_phase",
+                "voltage_phase", "adc_v", "pack_scale_v", "discharge_a_per_v", "charge_a_per_v", "input_scale_v",
+                "input_scale_a"] {
+        cut(&mut text, &format!("<sim:{tag}>"), &format!("</sim:{tag}>"));
+    }
+    let text = text.replace("<sim:board>other_board</sim:board>", r#"<sim:board>other_board</sim:board>
+        <sim:processors tightly_coupled="unknown"><sim:processor name="ap" chip="RK3308" role="both"/></sim:processors>
+        <sim:wires><sim:wire signal="wheel_left_pwm">ap:GPIO4_D6</sim:wire></sim:wires>"#);
+    let robot = Robot::parse(&text).unwrap();
+    assert!(robot.charging.is_some() && robot.switches.is_some());
+    assert!(robot.model.sensors.iter().any(|s| s.wall.is_some()));
 }

@@ -68,7 +68,7 @@ impl Board {
                 None => say(out, "CONTROL_ERROR expected fault ID AT_NS|- DUR_NS|- KIND TARGET on|off [NAME=N]")?,
             },
             ["pause-at", ns] => match ns.parse::<u64>() {
-                Ok(ns) => self.pause_at = Some((u128::from(ns) * 3).div_ceil(125) as u64),
+                Ok(ns) => self.pause_at = Some((u128::from(ns) * u128::from(AP_HZ)).div_ceil(1_000_000_000) as u64),
                 Err(_) => say(out, "CONTROL_ERROR expected pause-at NS")?,
             },
             ["inspect", query @ ..] => {

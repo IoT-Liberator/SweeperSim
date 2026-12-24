@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Integrated flat-floor control for the switches, motor protection and pack.
 //! Only the MCU drives the bridges. All reports come from its USART2 wire.
-use crate::{Bench, Options, MS};
+use crate::{Bench, Options, tick::PER_MS};
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 
 #[test]
@@ -18,7 +18,7 @@ fn flat_cleaning_for_thirty_minutes() {
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
-        end: 1_810_000 * MS,
+        end: 1_810_000 * PER_MS,
     };
     let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.);
@@ -28,7 +28,7 @@ fn flat_cleaning_for_thirty_minutes() {
     let mut wheels = [0; 2];
     let mut previous = [0; 2];
     let mut pack = None;
-    for ms in (0..opts.end / MS).step_by(20) {
+    for ms in (0..opts.end / PER_MS).step_by(20) {
         // Same empty plane, 12 mm wall return and workload as the 1,210 s test.
         b.motion.as_mut().unwrap().wall.set(2759);
         if ms >= 4000 && ms % 500 == 0 {
@@ -43,7 +43,7 @@ fn flat_cleaning_for_thirty_minutes() {
             let bytes = b.motion.as_mut().unwrap().message(0x82, &[]);
             b.enqueue(b.ticks, bytes);
         }
-        let end = (ms + 20) * MS;
+        let end = (ms + 20) * PER_MS;
         while b.ticks < end {
             b.advance_batch(&opts, end).unwrap();
         }
@@ -87,7 +87,7 @@ fn flat_cleaning_for_thirty_minutes() {
             eprintln!(
                 "flat {}s motion={} wheels={wheels:?} pack(mV,mA,SOC)={pack:?} pack_reports={} \
                  tlv20..25={:?} motors50..53={:?} close={close} driven={driven} resets={:?}",
-                end / (1000 * MS),
+                end / (1000 * PER_MS),
                 reports[7],
                 reports[8],
                 &reports[0x20..=0x25],

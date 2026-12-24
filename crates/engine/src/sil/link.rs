@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The simulated wire between the two libraries of a session in link mode:
 //! serial transmission time, latency, seeded jitter and injected faults, all
-//! in 72 MHz board ticks. Nothing here reads a clock or draws an unseeded
+//! in simulator ticks. Nothing here reads a clock or draws an unseeded
 //! value.
 use sweepersim_sil::v2::{Frame, Input, IN_FLIGHT_MAX};
 use std::collections::VecDeque;
+use crate::tick;
 
-const HZ: u64 = 72_000_000;
 /// Start, 8 data and stop bit, the 8N1 serial character.
 const BITS_PER_BYTE: u64 = 10;
 /// A delay or reorder fault without `delay_ms` holds a frame this long.
@@ -134,7 +134,7 @@ fn chance(draw: u64, probability: f64) -> bool {
 }
 
 fn ns(tick: u64) -> u64 {
-    (u128::from(tick) * 125 / 9) as u64
+    tick::ns(tick)
 }
 
 impl Link {
@@ -156,7 +156,7 @@ impl Link {
     /// Probability and hold time of a fault for a frame sent at `tick`.
     fn fault(&self, direction: usize, kind: LinkFaultKind, tick: u64) -> (f64, f64) {
         let mut found = self.live[direction][kind as usize].unwrap_or((0.0, 0.0));
-        let ms = tick / (HZ / 1000);
+        let ms = tick / (tick::PER_SECOND / 1000);
         for rule in &self.config.faults {
             if rule.kind == kind
                 && rule.direction.is_none_or(|d| d == direction)
@@ -205,9 +205,9 @@ impl Link {
     fn one(&mut self, direction: usize, tick: u64, sender_seq: u32, payload: &[u8]) {
         use LinkFaultKind::*;
         let faults = LinkFaultKind::ALL.map(|kind| self.fault(direction, kind, tick));
-        let latency = self.config.latency_us * (HZ / 1_000_000);
-        let jitter = self.config.jitter_us * (HZ / 1_000_000);
-        let wire = (payload.len().max(1) as u64 * BITS_PER_BYTE * HZ).div_ceil(u64::from(self.config.baud));
+        let latency = self.config.latency_us * (tick::PER_SECOND / 1_000_000);
+        let jitter = self.config.jitter_us * (tick::PER_SECOND / 1_000_000);
+        let wire = (payload.len().max(1) as u64 * BITS_PER_BYTE * tick::PER_SECOND).div_ceil(u64::from(self.config.baud));
         let lane = &mut self.lanes[direction];
         lane.seq = lane.seq.wrapping_add(1);
         lane.stats[0] += 1;
@@ -216,7 +216,7 @@ impl Link {
         // does not change what happens to the others.
         let draws: [u64; 8] = std::array::from_fn(|_| splitmix(&mut lane.random));
         let fires = |kind: LinkFaultKind| chance(draws[1 + kind as usize], faults[kind as usize].0);
-        let hold = |kind: LinkFaultKind| (faults[kind as usize].1 * (HZ / 1000) as f64).round() as u64;
+        let hold = |kind: LinkFaultKind| (faults[kind as usize].1 * (tick::PER_SECOND / 1000) as f64).round() as u64;
         let mut frame = Frame { seq: sender_seq, len: payload.len() as u16, sent_tick: tick, ..Frame::default() };
         frame.data[..payload.len()].copy_from_slice(payload);
         let (mut outcome, mut arrival) = ("queued", None);

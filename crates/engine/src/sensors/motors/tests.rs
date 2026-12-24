@@ -1,86 +1,78 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use sweepersim_s50_serial_link::{frames, VERSION_REQUEST};
 
-fn cleaning_mcu() -> Mcu {
-    let mut m = Mcu::default();
-    m.init();
-    m.periph_write(0x4002_1018, 4, (1 << 2) | (1 << 4) | (1 << 6));
-    m.periph_write(0x4002_101c, 4, 0b1100);
-    m.periph_write(0x4001_080c, 4, 1 << 11);
-    m.periph_write(PE_ODR, 4, 4);
-    for timer in [0x4000_0800, 0x4000_0c00] {
-        m.periph_write(timer + 0x2c, 4, 99);
-        m.periph_write(timer + 0x20, 4, 0x110);
-        m.periph_write(timer + 0x38, 4, 60);
-        m.periph_write(timer + 0x3c, 4, 60);
-        m.periph_write(timer, 4, 1);
+/// The fan and both brushes at 60 %.
+fn cleaning() -> Drive {
+    Drive { cleaning: [0.6; 3], fan_powered: true, ..Default::default() }
+}
+
+#[test]
+fn a_fan_turns_without_a_chip() {
+    let mut f = Feedback::new(crate::robot::s50().clone(), 0);
+    let drive = Drive { fan_powered: true, cleaning: [0.6, 0.0, 0.0], ..Default::default() };
+    for _ in 0..400 {
+        f.sample(&drive, &Load::default());
     }
-    m
+    assert!(f.fan_hz > 0 && f.sense[2] > 0.0);
+    let half_turn = crate::tick::PER_SECOND.div_ceil(2 * u64::from(f.fan_hz));
+    assert_eq!(f.tach(half_turn), Some(true));
 }
 
 #[test]
 fn fan_spins_up_then_coasts_with_powered_tach_and_zero_off_current() {
-    let m = cleaning_mcu();
     let mut f = Feedback::default();
-    f.sample(&m, [0.; 2], None);
+    f.sample(&cleaning(), &Load::default());
     let startup = f.fan_hz;
-    for _ in 0..400 { f.sample(&m, [0.; 2], None); }
+    for _ in 0..400 { f.sample(&cleaning(), &Load::default()); }
     let steady = f.fan_hz;
     assert!(startup > 0 && startup < steady, "startup={startup} steady={steady}");
-    m.periph_write(0x4000_0c38, 4, 0);
-    f.sample(&m, [0.; 2], None);
+    f.sample(&Drive { cleaning: [0., 0.6, 0.6], ..cleaning() }, &Load::default());
     assert!(f.fan_hz > 0 && f.fan_hz < steady);
-    assert_eq!(f.shunts[2], 0);
+    assert_eq!(f.sense[2], 0.0);
 }
 
 #[test]
 fn brush_reversal_draws_more_than_steady_running() {
-    let m = cleaning_mcu();
     let mut f = Feedback::default();
-    for _ in 0..400 { f.sample(&m, [0.; 2], None); }
-    let steady = f.shunts;
-    m.periph_write(0x4001_080c, 4, (1 << 11) | (1 << 8));
-    m.periph_write(0x4001_100c, 4, 1 << 12);
-    f.sample(&m, [0.; 2], None);
-    assert!(f.shunts[3] > steady[3] && f.shunts[4] > steady[4],
-        "reversed={:?} steady={steady:?}", f.shunts);
+    for _ in 0..400 { f.sample(&cleaning(), &Load::default()); }
+    let steady = f.sense;
+    let reversed = Drive { cleaning: [0.6, -0.6, -0.6], ..cleaning() };
+    f.sample(&reversed, &Load::default());
+    assert!(f.sense[3] > steady[3] && f.sense[4] > steady[4],
+        "reversed={:?} steady={steady:?}", f.sense);
     assert!(f.rotor_speed[1] > 0. && f.rotor_speed[2] > 0.);
-    for _ in 0..400 { f.sample(&m, [0.; 2], None); }
+    for _ in 0..400 { f.sample(&reversed, &Load::default()); }
     assert!(f.rotor_speed[1] < 0. && f.rotor_speed[2] < 0.);
-    assert_eq!(f.shunts[3..], steady[3..]);
+    for i in 3..5 { assert!((f.sense[i] - steady[i]).abs() < 1.0 / 4096.0); }
     assert_eq!(f.auxiliary, [0.6; 3]);
 }
 
 #[test]
 fn shaft_energy_obeys_voltage_under_load_and_when_disabled() {
-    let m = cleaning_mcu();
     let mut f = Feedback::default();
     let c = crate::robot::s50().motor_feedback.as_ref().unwrap().cleaning.unwrap();
     let energy = |speed: [f64; 3]| (0..3).map(|i| 0.5 * c.inertia[i] * speed[i].powi(2)).sum::<f64>();
-    let mut trial = |v, contact| {
+    let mut trial = |drive: &Drive, v, contact| {
         for _ in 0..500 {
             let before = energy(f.rotor_speed);
-            f.sample_loaded(&m, [0.; 2], None, Some(v), contact);
+            f.sample(drive, &Load { pack_v: Some(v), brush_contact: contact, ..Default::default() });
             let work = f.load_ma / 1000. * v * crate::physics::dynamics::DT;
             assert!(energy(f.rotor_speed) - before <= work + 1e-12);
         }
-        (f.rotor_speed, f.shunts, f.load_ma)
+        (f.rotor_speed, f.sense, f.load_ma)
     };
-    let nominal = trial(c.reference_v, [1.; 2]);
-    let lifted = trial(c.reference_v, [0.; 2]);
+    let nominal = trial(&cleaning(), c.reference_v, [1.; 2]);
+    let lifted = trial(&cleaning(), c.reference_v, [0.; 2]);
     for i in 1..3 {
         assert!(lifted.0[i] > nominal.0[i]);
         assert!(lifted.1[i+2] < nominal.1[i+2]);
     }
-    let low = trial(c.reference_v * 0.75, [1.; 2]);
+    let low = trial(&cleaning(), c.reference_v * 0.75, [1.; 2]);
     assert!((0..3).all(|i| low.0[i] < nominal.0[i]));
-    let no_supply = trial(0., [1.; 2]);
-    assert_eq!((no_supply.1, no_supply.2), ([0; 5], 0.));
-    m.periph_write(PE_ODR, 4, 0);
-    m.periph_write(0x4001_080c, 4, 0);
-    let disabled = trial(c.reference_v, [1.; 2]);
-    assert_eq!((disabled.1, disabled.2), ([0; 5], 0.));
+    let no_supply = trial(&cleaning(), 0., [1.; 2]);
+    assert_eq!((no_supply.1, no_supply.2), ([0.0; 5], 0.));
+    let disabled = trial(&Drive::default(), c.reference_v, [1.; 2]);
+    assert_eq!((disabled.1, disabled.2), ([0.0; 5], 0.));
     assert_eq!(f.auxiliary, [0.; 3]);
     assert_eq!(f.fan_hz, 0);
 }
@@ -116,38 +108,6 @@ fn shaft_stall_recovery_and_fan_airflow_use_separate_loads() {
             assert!((nominal.0 + recovered.0).abs() < 1e-6);
         }
     }
-}
-
-#[test]
-fn pd15_service_pwm_follows_remap_and_yields_to_gpio() {
-    let mut mcu = Mcu::default();
-    mcu.init();
-    let mut floor = Floor::default();
-    let mut levels = || {
-        floor.update(&mcu, [true, false, true, true]);
-        [(2, 5), (0, 4)].map(|(port, pin)| mcu.sys().p.gpio.borrow().analog_pin_value(port, pin).unwrap())
-    };
-    // TIM4_CH4, 400 Hz in board ticks. ODR remains low during PWM.
-    const TIM4: u32 = 0x4000_0800;
-    mcu.periph_write(0x4001_1404, 4, 0xb444_4444);
-    for (off, value) in [(0x28, 99), (0x2c, 1799), (0x40, 900),
-                         (0x1c, 6 << 12), (0x20, 1 << 12), (0, 1)] {
-        mcu.periph_write(TIM4 + off, 4, value);
-    }
-    assert_eq!(levels(), [300, 300]); // still on PB9
-    mcu.periph_write(0x4001_0004, 4, 1 << 12);
-    assert_eq!(levels(), [2300, 300]);
-    mcu.step_batch(89_999);
-    assert_eq!(levels(), [2300, 300]);
-    mcu.step_batch(1);
-    assert_eq!(levels(), [300, 300]);
-    mcu.step_batch(90_000);
-    assert_eq!(levels(), [2300, 300]);
-    mcu.periph_write(TIM4 + 0x20, 4, 0);
-    assert_eq!(levels(), [300, 300]);
-    mcu.periph_write(0x4001_1404, 4, 0x3444_4444);
-    mcu.periph_write(0x4001_140c, 4, 1 << 15);
-    assert_eq!(levels(), [2300, 300]);
 }
 
 const SPAN: u64 = 180_000;
@@ -265,21 +225,10 @@ fn driven_braked_and_coasting_time_average_as_signed_numbers() {
 }
 
 #[test]
-fn host_frames_match_version_and_speed_layout() {
-    assert_eq!(encode(&[0x80, 0]), VERSION_REQUEST);
-    for seq in [1, 0xa9, 0xaa, 255] {
-        let packet = command(seq, -0.22, 0.6, 0.22 / 262.0);
-        let frame = frames(&packet).next().unwrap();
-        let mut fields = frame.tlvs();
-        let seq_tlv = fields.next().unwrap();
-        assert_eq!(seq_tlv.kind, 0xd0);
-        assert_eq!(seq_tlv.value, [0, seq]);
-        let speed = fields.next().unwrap();
-        assert_eq!(speed.kind, 0xc0);
-        assert_eq!(speed.value.len(), 12);
-        assert_eq!(&speed.value[..4], &(-5.24f32).to_le_bytes());
-        assert_eq!(&speed.value[4..8], &0.6f32.to_le_bytes());
-        assert_eq!(&speed.value[8..], &[0; 4]);
-        assert_eq!(fields.next(), None);
+fn a_current_sense_comes_out_as_a_fraction_of_full_scale() {
+    let mut f = Feedback::default();
+    for _ in 0..400 {
+        f.sample(&cleaning(), &Load::default());
     }
+    assert!(f.sense[2..].iter().all(|&share| share > 0.0 && share < 1.0), "{:?}", f.sense);
 }

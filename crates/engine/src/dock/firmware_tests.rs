@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{Bench, Options, MS};
+use crate::{Bench, Options, tick::PER_MS};
 
 fn options(ms: u64) -> Options {
     Options {
@@ -10,7 +10,7 @@ fn options(ms: u64) -> Options {
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
-        end: ms * MS,
+        end: ms * PER_MS,
     }
 }
 
@@ -45,8 +45,8 @@ fn real_mcu_reseat_and_sectors() {
             )
             .unwrap();
         }
-        while b.ticks < (ms + 20) * MS {
-            b.advance_batch(&opts, (ms + 20) * MS).unwrap();
+        while b.ticks < (ms + 20) * PER_MS {
+            b.advance_batch(&opts, (ms + 20) * PER_MS).unwrap();
         }
         for [tick, channel, byte, _] in b.events.drain(..) {
             if channel != 2 {
@@ -59,7 +59,7 @@ fn real_mcu_reseat_and_sectors() {
                 let v = field.value;
                 if field.kind == 0x20 && v.len() == 2 && sources.last() != Some(&v[0]) {
                     sources.push(v[0]);
-                    eprintln!("t={} ms source={}", tick / MS, v[0]);
+                    eprintln!("t={} ms source={}", tick / PER_MS, v[0]);
                 }
                 if field.kind == 0x13 && v.len() == 4 {
                     reports[index] = Some([v[0], v[1], v[2]]);
@@ -96,15 +96,15 @@ fn real_mcu_drive_off_and_back() {
     .unwrap();
     let mut wire = sweepersim_s50_serial_link::Decoder::default();
     let mut sources = Vec::new();
-    for ms in (0..opts.end / MS).step_by(20) {
+    for ms in (0..opts.end / PER_MS).step_by(20) {
         match ms {
             4000 => b.drive(-0.05, 0.),
             6500 => b.drive(0., 0.),
             7500 => b.drive(0.05, 0.),
             _ => {}
         }
-        while b.ticks < (ms + 20) * MS {
-            b.advance_batch(&opts, (ms + 20) * MS).unwrap();
+        while b.ticks < (ms + 20) * PER_MS {
+            b.advance_batch(&opts, (ms + 20) * PER_MS).unwrap();
         }
         for [tick, channel, byte, _] in b.events.drain(..) {
             if channel != 2 {
@@ -120,7 +120,7 @@ fn real_mcu_drive_off_and_back() {
                 let value = u16::from_le_bytes(field.value.try_into().unwrap());
                 if sources.last() != Some(&value) {
                     sources.push(value);
-                    eprintln!("drive {} ms source={value}", tick / MS);
+                    eprintln!("drive {} ms source={value}", tick / PER_MS);
                     // The isolated bench is the host. Stop on the pilot
                     // transition as observed during a Linux return.
                     if value == 3 {
@@ -161,13 +161,13 @@ fn real_mcu_dock() {
         let mut faults = false;
         let mut ir = [0u8; 3];
         let mut bins = 0;
-        for ms in (0..opts.end / MS).step_by(20) {
-            if ms == 59_000 || (ms + 1000) * MS == opts.end {
+        for ms in (0..opts.end / PER_MS).step_by(20) {
+            if ms == 59_000 || (ms + 1000) * PER_MS == opts.end {
                 let msg = b.motion.as_mut().unwrap().message(0x82, &[]);
                 b.enqueue(b.ticks, msg);
             }
-            while b.ticks < (ms + 20) * MS {
-                b.advance_batch(&opts, (ms + 20) * MS).unwrap();
+            while b.ticks < (ms + 20) * PER_MS {
+                b.advance_batch(&opts, (ms + 20) * PER_MS).unwrap();
             }
             for [tick, channel, byte, _] in b.events.drain(..) {
                 if channel != 2 {
@@ -181,14 +181,14 @@ fn real_mcu_dock() {
                     if field.kind == 0x20 && v.len() == 2 {
                         let s = u16::from_le_bytes([v[0], v[1]]);
                         if sources.last() != Some(&s) {
-                            eprintln!("x={x} t={} ms source={s}", tick / MS);
+                            eprintln!("x={x} t={} ms source={s}", tick / PER_MS);
                             sources.push(s);
                             if approach && s == 3 {
                                 b.motion.as_mut().unwrap().command = [0.; 2];
                             }
                         }
                     }
-                    if field.kind == 0x13 && v.len() == 4 && tick >= 4000 * MS {
+                    if field.kind == 0x13 && v.len() == 4 && tick >= 4000 * PER_MS {
                         for (seen, byte) in ir.iter_mut().zip(v) {
                             *seen |= *byte;
                         }
@@ -199,7 +199,7 @@ fn real_mcu_dock() {
                         if x == 0.232 {
                             eprintln!(
                                 "seated {} ms mV={} mA={} SOC={}",
-                                tick / MS,
+                                tick / PER_MS,
                                 u16::from_le_bytes([v[0], v[1]]),
                                 u16::from_le_bytes([v[2], v[3]]),
                                 v[4]

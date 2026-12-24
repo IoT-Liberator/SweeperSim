@@ -3,12 +3,22 @@
 //! timer, the PSCI calls that end a run, further devices on a [`Bus`], and the
 //! run loop that keeps the guest's counter as the only clock. The [`Map`] says
 //! where these sit; the simulator's own board also has a PL011.
+//!
+//! With one CPU the counter stands while the host serves the guest. With
+//! several ([`Machine::set_cpus`]) each runs on its own thread, the counter
+//! runs while the machine does, and what they ask of the devices is served one
+//! access at a time.
+
+mod run;
+mod shared;
 
 use crate::devices::Pl011;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::Arc;
+use run::{drive, Thread};
+use shared::{CpuState, Devices, Shared};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::{Arc, Condvar, Mutex};
 use sweepersim_chip_allwinner_r16::Gic;
-use sweepersim_cpu::vcpu::{Access, Exit, Kick, Reg, Vcpu};
+use sweepersim_cpu::vcpu::{Kick, Reg, Vcpu};
 use sweepersim_cpu::{Bus, CpuBackend, Limit};
 use sweepersim_worker_link::shm::Mapping;
 
@@ -38,7 +48,6 @@ pub const VIRT: Map = Map {
 };
 /// PPI 11, the virtual timer.
 const TIMER_IRQ: usize = 27;
-const SPURIOUS: usize = 1023;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stop {
@@ -66,14 +75,16 @@ pub struct Stats {
 /// Asks a running [`Machine`] to return, from any thread: a pause.
 #[derive(Clone)]
 pub struct Stopper {
-    flag: Arc<AtomicBool>,
+    shared: Arc<Shared>,
     kick: Arc<dyn Kick>,
 }
 
 impl Stopper {
     pub fn stop(&self) {
-        self.flag.store(true, SeqCst);
+        self.shared.stop.store(true, SeqCst);
         self.kick.kick();
+        let _held = self.shared.lock();
+        self.shared.wake.notify_all();
     }
 }
 
@@ -84,15 +95,16 @@ enum Ram {
 }
 
 pub struct Machine<V: Vcpu> {
-    // Declared first: the guest goes before the memory it was given.
+    // Declared first: the CPUs go before the VM and the memory it was given.
+    others: Vec<Thread>,
     pub cpu: V,
     map: Map,
     ram: Ram,
+    /// The PL011. Its queues are the caller's between runs.
     pub uart: Pl011,
-    gic: Gic,
-    extra: Option<Box<dyn Bus>>,
-    halted: bool,
-    stop: Arc<AtomicBool>,
+    shared: Arc<Shared>,
+    /// The counter between runs, where CPUs share one that would run on.
+    paused: Option<u64>,
     pub stats: Stats,
 }
 
@@ -116,7 +128,15 @@ impl<V: Vcpu> Machine<V> {
     /// `host` must stay valid for `len` bytes until the machine is dropped,
     /// and be written by others only while the machine is not running.
     pub unsafe fn over(cpu: V, host: *mut u8, len: usize) -> Result<Self, String> {
-        unsafe { Self::build(cpu, VIRT, Ram::Shared(host, len), host, len) }
+        unsafe { Self::over_map(cpu, host, len, VIRT) }
+    }
+
+    /// A board laid out as `layout`, over memory the caller owns.
+    ///
+    /// # Safety
+    /// As for [`Machine::over`].
+    pub unsafe fn over_map(cpu: V, host: *mut u8, len: usize, layout: Map) -> Result<Self, String> {
+        unsafe { Self::build(cpu, layout, Ram::Shared(host, len), host, len) }
     }
 
     unsafe fn build(
@@ -127,22 +147,73 @@ impl<V: Vcpu> Machine<V> {
         len: usize,
     ) -> Result<Self, String> {
         unsafe { cpu.map(map.ram, host, len)? };
+        let first = CpuState {
+            on: true,
+            kick: Some(cpu.kicker()),
+            ..CpuState::default()
+        };
+        let devices = Devices {
+            map,
+            ram: (host, len),
+            uart: Pl011::default(),
+            gic: Gic::default(),
+            extra: None,
+            now: 0,
+            cpus: vec![first],
+            stats: Stats::default(),
+            end: None,
+        };
         Ok(Self {
+            others: Vec::new(),
             cpu,
             map,
             ram,
             uart: Pl011::default(),
-            gic: Gic::default(),
-            extra: None,
-            halted: false,
-            stop: Arc::new(AtomicBool::new(false)),
+            shared: Arc::new(Shared {
+                devices: Mutex::new(devices),
+                wake: Condvar::new(),
+                stop: AtomicBool::new(false),
+            }),
+            paused: None,
             stats: Stats::default(),
         })
     }
 
+    /// Give the guest `count` CPUs, 1 to 8, before it first runs. All but the
+    /// first wait to be started through PSCI.
+    pub fn set_cpus(&mut self, count: usize) -> Result<(), String>
+    where
+        V: 'static,
+    {
+        if !(1..=8).contains(&count) || !self.others.is_empty() {
+            return Err(format!("a machine is given 1 to 8 CPUs once, not {count}"));
+        }
+        if count == 1 {
+            return Ok(());
+        }
+        let offset = Arc::new(AtomicU64::new(0));
+        let paused = self.cpu.counter();
+        for index in 1..count {
+            let make = self.cpu.sibling(index as u32, offset.clone())?;
+            let (thread, kick) = Thread::new(self.shared.clone(), index, make)?;
+            self.others.push(thread);
+            self.shared.lock().cpus.push(CpuState {
+                kick: Some(kick),
+                ..CpuState::default()
+            });
+        }
+        self.shared.lock().gic = Gic::for_cpus(count);
+        self.paused = Some(paused);
+        Ok(())
+    }
+
+    pub fn cpus(&self) -> usize {
+        1 + self.others.len()
+    }
+
     /// Devices beyond the machine's own.
-    pub fn attach(&mut self, bus: Box<dyn Bus>) {
-        self.extra = Some(bus);
+    pub fn attach(&mut self, bus: Box<dyn Bus + Send>) {
+        self.shared.lock().extra = Some(bus);
     }
 
     pub fn ram(&mut self) -> &mut [u8] {
@@ -175,162 +246,56 @@ impl<V: Vcpu> Machine<V> {
 
     pub fn stopper(&self) -> Stopper {
         Stopper {
-            flag: self.stop.clone(),
+            shared: self.shared.clone(),
             kick: self.cpu.kicker(),
         }
     }
 
     pub fn now(&self) -> u64 {
-        self.cpu.counter()
+        self.paused.unwrap_or_else(|| self.cpu.counter())
     }
 
     pub fn hz(&self) -> u64 {
         self.cpu.counter_hz()
     }
 
-    /// Let the further devices reach RAM.
-    fn transfer(&mut self) {
-        if let Some(mut bus) = self.extra.take() {
-            bus.transfer(self.map.ram, self.ram());
-            self.extra = Some(bus);
-        }
-    }
-
-    /// Recompute the interrupt lines. Returns the timer's compare value and
-    /// whether the controller has something for the CPU.
-    fn lines(&mut self) -> Result<(Option<u64>, bool), String> {
-        let timer = self.cpu.timer()?;
-        self.gic
-            .line(TIMER_IRQ, timer.is_some_and(|at| self.cpu.counter() >= at));
-        let mut extra = false;
-        if let Some(bus) = self.extra.as_mut() {
-            bus.advance(self.cpu.counter());
-        }
-        self.transfer();
-        if let Some(bus) = self.extra.as_mut() {
-            extra = bus.irq();
-            let gic = &mut self.gic;
-            bus.shared_lines(&mut |spi, level| gic.line(FIRST_SHARED + spi as usize, level));
-        }
-        if self.map.pl011.is_some() {
-            self.gic.line(UART_IRQ, self.uart.irq() || extra);
-        }
-        Ok((timer, self.gic.best() != SPURIOUS))
-    }
-
-    fn device(&mut self, address: u64, size: u8, access: Access) -> Result<(), String> {
-        let now = self.cpu.counter();
-        let within = |base: u64, size: u64| (base..base + size).contains(&address);
-        let value = if within(self.map.gic, GIC_SIZE) {
-            let offset = (address - self.map.gic) as u32;
-            match access {
-                Access::Read => u64::from(self.gic.read(offset)),
-                Access::Write(value) => {
-                    self.gic.write(offset, value as u32);
-                    0
-                }
-            }
-        } else if let Some(base) = self.map.pl011.filter(|&base| within(base, 0x1000)) {
-            match access {
-                Access::Read => self.uart.read(address - base),
-                Access::Write(value) => {
-                    self.uart.write(address - base, value, now);
-                    0
-                }
-            }
-        } else {
-            let pc = self.cpu.reg(Reg::Pc)?;
-            let unmapped =
-                || format!("unmapped access at {address:#x}, size {size}, next pc {pc:#x}");
-            let bus = self.extra.as_mut().ok_or_else(unmapped)?;
-            match access {
-                Access::Read => bus.read(address, size, now).ok_or_else(unmapped)?,
-                Access::Write(value) => {
-                    if !bus.write(address, size, value, now) {
-                        return Err(unmapped());
-                    }
-                    0
-                }
-            }
-        };
-        self.transfer();
-        if access == Access::Read {
-            self.cpu.complete_read(value)?;
-        }
-        Ok(())
-    }
-
-    /// PSCI, the subset a single-CPU Linux uses.
-    fn call(&mut self) -> Result<Option<Stop>, String> {
-        const NOT_SUPPORTED: u64 = u64::MAX;
-        let result = match self.cpu.reg(Reg::X(0))? as u32 {
-            0x8400_0000 => 0x0001_0001, // PSCI_VERSION 1.1
-            0x8400_0006 => 2,           // MIGRATE_INFO_TYPE: no trusted OS
-            0x8400_0008 => return Ok(Some(Stop::PowerOff)),
-            0x8400_0009 => return Ok(Some(Stop::Reset)),
-            _ => NOT_SUPPORTED,
-        };
-        self.cpu.set_reg(Reg::X(0), result)?;
-        Ok(None)
-    }
-
     /// Run until the guest counter reaches `deadline`, the guest ends, or a
     /// [`Stopper`] is used. `Err` is a guest the machine cannot carry on.
     pub fn run_until(&mut self, deadline: u64) -> Result<Stop, String> {
-        loop {
-            if self.stop.swap(false, SeqCst) {
-                return Ok(Stop::Stopped);
-            }
-            let (timer, pending) = self.lines()?;
-            let now = self.cpu.counter();
-            if now >= deadline {
-                return Ok(if self.halted && !pending {
-                    Stop::Idle
-                } else {
-                    Stop::Deadline
-                });
-            }
-            // The guest is not left running past a device's own next change.
-            let device = self.extra.as_ref().and_then(|bus| bus.next_event());
-            let until = device.map_or(deadline, |at| at.min(deadline));
-            if self.halted && !pending {
-                // Nothing to run: jump to whatever can happen next. An input
-                // can only arrive between calls.
-                let next = timer.map_or(until, |at| at.min(until)).max(now);
-                if next == u64::MAX {
-                    return Err("the guest waits for an interrupt that nothing will raise".into());
-                }
-                self.stats.idle_ticks += next - now;
-                self.cpu.set_counter(next);
-                continue;
-            }
-            self.halted = false;
-            self.cpu.set_irq(pending)?;
-            match self.cpu.run(until)? {
-                Exit::Mmio {
-                    address,
-                    size,
-                    access,
-                } => {
-                    self.stats.mmio += 1;
-                    self.device(address, size, access)?;
-                }
-                Exit::Wfi => {
-                    self.stats.wfi += 1;
-                    self.halted = true;
-                }
-                Exit::Timer => self.stats.timer_exits += 1,
-                Exit::End { reset } => return Ok(if reset { Stop::Reset } else { Stop::PowerOff }),
-                Exit::Call => {
-                    self.stats.calls += 1;
-                    if let Some(stop) = self.call()? {
-                        return Ok(stop);
-                    }
-                }
-                Exit::Interrupted => self.stats.interrupted += 1,
-                Exit::Fault(why) => return Err(why),
-            }
+        if let Some(at) = self.paused {
+            self.cpu.set_counter(at);
         }
+        {
+            let mut devices = self.shared.lock();
+            devices.end = None;
+            std::mem::swap(&mut devices.uart, &mut self.uart);
+        }
+        for other in &self.others {
+            let _ = other.runs.as_ref().map(|runs| runs.send(deadline));
+        }
+        drive(&self.shared, &mut self.cpu, 0, deadline);
+        let mut lost = false;
+        for other in &self.others {
+            lost |= other.done.recv().is_err();
+        }
+        if self.paused.is_some() {
+            self.paused = Some(self.cpu.counter());
+        }
+        let mut devices = self.shared.lock();
+        std::mem::swap(&mut devices.uart, &mut self.uart);
+        self.stats = devices.stats;
+        if lost {
+            return Err("a CPU's thread ended".into());
+        }
+        if let Some(end) = devices.end.take() {
+            return end;
+        }
+        let waits = |(n, cpu): (usize, &CpuState)| !cpu.on || cpu.halted && !devices.pending(n);
+        Ok(if devices.cpus.iter().enumerate().all(waits) {
+            Stop::Idle
+        } else {
+            Stop::Deadline
+        })
     }
 
     pub fn run_for(&mut self, ticks: u64) -> Result<Stop, String> {
@@ -350,11 +315,12 @@ impl<V: Vcpu> CpuBackend for Machine<V> {
     }
 
     fn ticks(&self) -> u64 {
-        self.cpu.counter()
+        self.now()
     }
 
     fn set_ticks(&mut self, ticks: u64) {
         self.cpu.set_counter(ticks);
+        self.paused = self.paused.map(|_| ticks);
     }
 
     fn run(&mut self, limit: Limit) -> Result<(), String> {

@@ -478,7 +478,7 @@ fn a_robot_nobody_named() {
     for slots in [nodes, mixed] {
         let renamed = sdf
             .replace("sim:processor name=\"ap\"", "sim:processor name=\"linux\"")
-            .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"");
+            .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"").replace(">mcu:", ">motors:");
         let (code, said) = run_text("renamed", &renamed, slots);
         assert_eq!(code, Some(0), "{said}");
     }

@@ -9,9 +9,9 @@ use roxmltree::Node;
 use std::path::PathBuf;
 
 mod contacts;
-mod charger;
+mod charging;
 mod infrared;
-pub(crate) use charger::*;
+pub(crate) use charging::*;
 pub(crate) use infrared::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,7 +68,7 @@ impl Pilot {
         if volts <= 0. || volts >= rated_v || ms <= 0. || ms.fract() != 0. {
             return Err("invalid dock pilot voltage or startup time".into());
         }
-        let ticks = (ms as u64).checked_mul(crate::MS).ok_or("dock startup time overflow")?;
+        let ticks = (ms as u64).checked_mul(crate::tick::PER_MS).ok_or("dock startup time overflow")?;
         Ok(Some(Self { volts, ticks }))
     }
 }
@@ -204,11 +204,6 @@ pub(crate) fn fixture(at: [f64; 3]) -> GroundSpec {
 
 #[cfg(test)]
 mod tests;
-
-use s50_stm32::ext_devices::bq24773::Charger;
-use s50_stm32::peripherals::rtc::BackupDomain;
-use s50_stm32::{ext_devices::I2cDeviceEntry, Mcu};
-use std::{cell::RefCell, rc::Rc};
 
 #[cfg(test)]
 mod firmware_tests;

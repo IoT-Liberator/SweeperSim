@@ -53,7 +53,7 @@ impl Sensor {
     /// Board tick of sample `n` after the scene's epoch. The sample rate
     /// need not divide the board clock.
     fn due(&self, n: u64) -> u64 {
-        (n as f64 * 72e6 / (self.hz * self.bins as f64)).round() as u64
+        (n as f64 * crate::tick::PER_SECOND as f64 / (self.hz * self.bins as f64)).round() as u64
     }
 
     /// Position of a sample within its sector of the frame, as the robot
@@ -140,7 +140,7 @@ impl Table {
     /// stopped table, driven or not, takes none.
     fn rate(&self, bins: u64) -> f64 {
         if self.rpm.is_finite() && self.rpm > 0.0 {
-            self.rpm / 60.0 * bins as f64 / 72e6
+            self.rpm / 60.0 * bins as f64 / crate::tick::PER_SECOND as f64
         } else {
             0.0
         }

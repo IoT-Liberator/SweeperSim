@@ -28,6 +28,13 @@ pub(crate) fn console_warn(msg: &str) {
     log::warn!("{msg}");
 }
 
+static BUILT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many [`Mcu`]s this process has built.
+pub fn mcus_built() -> usize {
+    BUILT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// One emulated STM32F1.
 pub struct Mcu {
     sys: Rc<WasmSystem>,
@@ -46,6 +53,7 @@ impl Mcu {
     /// devices. Attach devices with the `add_*` calls, then `init()` again
     /// to build the peripherals around them.
     pub fn new() -> Self {
+        BUILT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self { sys: Rc::new(WasmSystem::new()), native: None }
     }
 

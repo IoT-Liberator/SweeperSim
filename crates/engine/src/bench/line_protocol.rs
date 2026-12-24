@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Line protocol for the SwiftUI child process. The caller owns the clock.
-//! Input: state | step N | drive MPS RAD_S | lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH] [surface=PATH] | lds-bumper MS | bin in|out | button MS | key A|B|C MS | version | quit.
+//! Input: state | step N | drive MPS RAD_S | lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH] [surface=PATH] | lds-bumper PER_MS | bin in|out | button PER_MS | key A|B|C PER_MS | version | quit.
 //! External mode: rx HEX | step-rx TICKS HEX (enqueue at the current tick, then step).
 //! Optional USART1 bench terminal in either mode: service-rx HEX.
 //! Experiment: step-rx-timed AP_TICKS AP_OFFSET HEX [AP_OFFSET HEX ...].
 //! Offsets are relative to the step start, in 24 MHz AP ticks, inclusive of the end.
 //! Output: one JSON line per request except quit.
-//! "lds-bumper MS" asserts PD0 (LDS bumper contact, active-low) for MS virtual milliseconds.
-//! "button MS" presses KeyA (PD7, Start/Clean) for MS virtual milliseconds.
-//! "key A|B|C MS" presses the named panel key for MS virtual milliseconds.
+//! "lds-bumper PER_MS" closes the LDS bumper contact for PER_MS virtual milliseconds.
+//! "button PER_MS" presses KeyA (Start/Clean) for PER_MS virtual milliseconds.
+//! "key A|B|C PER_MS" presses the named panel key for PER_MS virtual milliseconds.
 //! Once stopped the board remains inspectable until EOF or quit.
 use crate::robot::Robot;
 use std::sync::Arc;
@@ -61,8 +61,8 @@ fn snapshot(
     out.push_str("],\"peripherals\":[");
     let mut first = true;
     for (port, offsets) in [
-        (0x4001_3800, &[0, 8, 12, 16, 20][..]),
-        (0x4000_4400, &[0, 8, 12, 16, 20][..]),
+        (bench.pinout.service_console.base, &[0, 8, 12, 16, 20][..]),
+        (bench.pinout.application_link.base, &[0, 8, 12, 16, 20][..]),
         (0x4000_3800, &[8, 0, 4][..]),
     ] {
         for &offset in offsets {
@@ -77,26 +77,15 @@ fn snapshot(
             }
         }
     }
-    // TIM2 CH3 LED PWM: non-consuming peek of CCR3 (0x3C) and ARR (0x2C).
-    // TIM2 base = 0x4000_0000. Only valid when board is loaded; no pin attribution.
-    let led_pwm_pct: Option<f64> = if loaded {
-        let arr = bench.mcu.periph_peek(0x4000_002c).unwrap_or(0);
-        let ccr3 = bench.mcu.periph_peek(0x4000_003c).unwrap_or(0);
-        if arr > 0 {
-            Some((f64::from(ccr3) / f64::from(arr + 1) * 100.0).clamp(0.0, 100.0))
-        } else {
-            None
-        }
-    } else {
-        None
-    };
+    // The first lamp's compare value. Only valid when the board is loaded.
+    let led_pwm_pct = loaded.then(|| crate::s50_wiring::lamps::first_compare_pct(&bench.mcu, &bench.pinout)).flatten();
     write!(out, "],\"vtor\":{vtor},\"hclk\":{hclk},\"ready\":{},\"version\":{},\"replies\":{},\"dataBytes\":{data},\"edges\":{},",
         bench.ready.is_some(), bench.version, bench.replies, bench.edges).unwrap();
     match led_pwm_pct {
         Some(pct) => write!(out, "\"ledPwmPct\":{pct:.1},").unwrap(),
         None => out.push_str("\"ledPwmPct\":null,"),
     }
-    let panel = if loaded { crate::sensors::panel_leds::high_pct(&bench.mcu) } else { [None; 4] };
+    let panel = if loaded { crate::s50_wiring::lamps::high_pct(&bench.mcu, &bench.pinout) } else { [None; 4] };
     out.push_str("\"panelHighPct\":[");
     for (i, pct) in panel.into_iter().enumerate() {
         if i > 0 { out.push(','); }
@@ -137,24 +126,24 @@ fn snapshot(
     } else {
         out.push_str("null");
     }
-    // ldsBumper: PD0 spring-suspended top-turret contact (active-low).
+    // ldsBumper: the spring-suspended top-turret contact.
     // Compression and the timed command are independent sources.
     write!(
         out,
         ",\"ldsBumper\":{{\"pressed\":{},\"count\":{},\"releaseAt\":{}}}",
-        bench.button.cap(),
-        bench.button.count,
-        bench.button.release_at.map_or_else(|| "null".to_string(), |t| t.to_string()),
+        bench.switches_and_keys.cap(),
+        bench.switches_and_keys.count,
+        bench.switches_and_keys.release_at.map_or_else(|| "null".to_string(), |t| t.to_string()),
     )
     .unwrap();
-    // button: panel key summary (KeyA=PD7 Start, KeyB=PB4 Home, KeyC=PE14 Spot).
-    // "button MS" and "key A|B|C MS" drive active-low momentary presses.
+    // button: panel key summary (KeyA Start, KeyB Home, KeyC Spot).
+    // "button PER_MS" and "key A|B|C PER_MS" drive momentary presses.
     write!(
         out,
         ",\"button\":{{\"anyPressed\":{},\"keyCount\":{},\"lastKey\":{}}}",
-        bench.button.any_key_pressed(),
-        bench.button.key_count,
-        bench.button.last_key.map_or("null".to_string(), |n| format!("\"{}\"", n)),
+        bench.switches_and_keys.any_key_pressed(),
+        bench.switches_and_keys.key_count,
+        bench.switches_and_keys.last_key.map_or("null".to_string(), |n| format!("\"{}\"", n)),
     )
     .unwrap();
     out.push_str("}\n");
@@ -171,12 +160,12 @@ enum Command {
     Lidar(usize, usize, f64, [f64; 3], String, Option<[f64; 4]>, crate::scene::geometry_files::GroundSpec),
     /// A command refused with its own reason.
     Bad(String),
-    /// lds-bumper MS — assert the PD0 LDS bumper contact for MS virtual milliseconds.
+    /// lds-bumper PER_MS — close the LDS bumper contact for PER_MS virtual milliseconds.
     LdsBumper(u64),
     Bin { removed: bool },
-    /// button MS — press KeyA (PD7, Start/Clean) for MS virtual milliseconds.
+    /// button PER_MS — press KeyA (Start/Clean) for PER_MS virtual milliseconds.
     Button(u64),
-    /// key A|B|C MS — press named panel key for MS virtual milliseconds.
+    /// key A|B|C PER_MS — press named panel key for PER_MS virtual milliseconds.
     Key(usize, u64),
     Quit,
 }
@@ -341,7 +330,7 @@ pub(crate) fn serve_stream(
     };
     let (mut bench, mut halted) = match boot {
         Ok(bench) => (bench, None),
-        Err(e) => (Bench::for_robot(robot), Some(e)),
+        Err(e) => (Bench::for_robot(robot).map_err(io::Error::other)?, Some(e)),
     };
     bench.standalone_bench = true;
     let loaded = halted.is_none();
@@ -370,7 +359,7 @@ pub(crate) fn serve_stream(
                 Some(Command::Drive(v, w)) if !opts.external => bench.drive(v, w),
                 Some(Command::Rx(bytes)) if opts.external => bench.enqueue(bench.ticks,bytes),
                 Some(Command::ServiceRx(bytes)) => {
-                    command_error = bench.service.enqueue(&bench.mcu, bench.ticks, bytes).err();
+                    command_error = bench.service.enqueue(&bench.mcu, bench.pinout.service_console, bench.ticks, bytes).err();
                 }
                 Some(Command::Lidar(w,h,cell,at,grid,edge,ground)) => {
                     // The scene's placement is where the chassis stands now,
@@ -387,9 +376,9 @@ pub(crate) fn serve_stream(
                         command_error = Some("robot has no bin switch".into());
                     }
                 }
-                Some(Command::LdsBumper(ms)) => bench.button.press(&bench.mcu, bench.ticks, ms),
-                Some(Command::Button(ms)) => bench.button.press_key(&bench.mcu, 0, bench.ticks, ms),
-                Some(Command::Key(idx, ms)) => bench.button.press_key(&bench.mcu, idx, bench.ticks, ms),
+                Some(Command::LdsBumper(ms)) => bench.press_cap(ms),
+                Some(Command::Button(ms)) => bench.press_key(0, ms),
+                Some(Command::Key(idx, ms)) => bench.press_key(idx, ms),
                 Some(Command::Version) if !opts.external => bench.queue_version(bench.ticks),
                 Some(Command::TimedStep(step)) if opts.external => {
                     if let Some(end) = bench.ticks.checked_add(step.ticks) {
@@ -420,7 +409,7 @@ pub(crate) fn serve_stream(
                     }
                 }
                 _ => {
-                    command_error = Some("expected state, step N, drive MPS RAD_S, lidar W H CELL X Y YAW GRID, lds-bumper MS, bin in|out, button MS, key A|B|C MS, service-rx HEX, version or quit".into())
+                    command_error = Some("expected state, step N, drive MPS RAD_S, lidar W H CELL X Y YAW GRID, lds-bumper PER_MS, bin in|out, button PER_MS, key A|B|C PER_MS, service-rx HEX, version or quit".into())
                 }
             }
         }

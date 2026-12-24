@@ -133,7 +133,7 @@ fn beacon_visibility_uses_the_pose_at_the_transmitted_bit() {
         Signal::Dock { masks, .. } => masks,
         _ => unreachable!(),
     };
-    let edge = 4 * crate::MS;
+    let edge = 4 * crate::tick::PER_MS;
     let masks = masks_at(edge);
     assert_ne!(masks, masks_at(SPAN));
     assert_ne!(masks, masks_at(2 * SPAN));
@@ -152,7 +152,7 @@ fn beacon_visibility_uses_the_pose_at_the_transmitted_bit() {
         .filter_map(|e| matches!(e.signal, Signal::DockIr { .. }).then_some(e.tick))
         .collect();
     // 0 and 20 ms fall exactly on physics boundaries. No ninth bit.
-    assert_eq!(inside, [4, 8, 12, 16, 24, 28].map(|ms| ms * crate::MS));
+    assert_eq!(inside, [4, 8, 12, 16, 24, 28].map(|ms| ms * crate::tick::PER_MS));
 }
 
 #[test]
@@ -296,10 +296,10 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
     // The native controller requests samples every ms, with a separate
     // unsampled step at each intermediate half-ms physics boundary.
     for ms in 0..=50 {
-        let end = ms * crate::MS;
+        let end = ms * crate::tick::PER_MS;
         let duty = if ms == 0 { [0.; 2] } else { [-0.3, 0.45] };
         if ms % 5 == 3 {
-            let at = end - crate::MS / 2;
+            let at = end - crate::tick::PER_MS / 2;
             let before = slot.read();
             assert_eq!(
                 tick_state(&quiet.tick(at, duty, true, false)),
@@ -1075,7 +1075,7 @@ fn physical_cap_crossing_reaches_the_snapshot_at_its_tick_and_survives_reset() {
         if let Some(e) = events.iter().find(|e| e.signal == press) {
             break e.tick;
         }
-        assert!(now < 100 * crate::MS, "no compression: {:?}", w.reading.cap);
+        assert!(now < 100 * crate::tick::PER_MS, "no compression: {:?}", w.reading.cap);
     };
     w.flush(first);
     assert_eq!(w.snapshot().lds_cap, Some(false));
@@ -1108,7 +1108,7 @@ fn floor_sensors_and_the_stair_pit_follow_the_scene() {
     let edge = Some([1.15, 0.5, 1.15, 1.5]);
     let Reply::ContactUpdate(none) = w.handle(Request::ContactUpdate(5)) else { panic!() };
     // Only the wall-follow code, open floor all around, the board not yet told.
-    assert_eq!(none, [Event { tick: 5, signal: Signal::Wall { code: 1023 } }]);
+    assert_eq!(none, [Event { tick: 5, signal: Signal::Wall { level: 1023. / 4096. } }]);
     w.handle(Request::SetEdge(edge));
     let Reply::ContactUpdate(gone) = w.handle(Request::ContactUpdate(7)) else { panic!() };
     let floor = |sensor, missing| Event { tick: 7, signal: Signal::Floor { sensor, missing } };
@@ -1160,7 +1160,7 @@ fn a_restarted_board_is_told_every_input_again() {
     assert!(w.snapshot().pending.is_empty() && w.snapshot().bumper == 0);
     let Reply::ContactUpdate(again) = w.handle(Request::ContactUpdate(now + 5)) else { panic!() };
     let switch = |side| Event { tick: now + 5, signal: Signal::Bumper { side, closed: true } };
-    let wall = Event { tick: now + 5, signal: Signal::Wall { code: 1023 } };
+    let wall = Event { tick: now + 5, signal: Signal::Wall { level: 1023. / 4096. } };
     assert_eq!(again, [switch(0), switch(1), wall], "{events:?}");
     // The robot did not move with the board, and the schedule goes on.
     let before = w.path().to;

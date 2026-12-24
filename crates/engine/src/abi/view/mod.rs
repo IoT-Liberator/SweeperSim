@@ -12,6 +12,7 @@ mod scan;
 mod signals;
 mod trace;
 mod stream;
+use crate::tick;
 use crate::observe::physics_history::{PhysicsV1, SIZE};
 use electrical::{Electrical, Stream};
 use map::{Map, MapInfo, RoomLabel, RoomsInfo};
@@ -125,7 +126,7 @@ impl View {
             } else if p.sequence <= q.sequence || p.ticks < q.ticks {
                 return;
             } else if self.clean && p.rim.iter().any(|v| v.abs() > 0.001) {
-                self.seconds += (p.ticks - q.ticks) as f64 / 72e6;
+                self.seconds += (p.ticks - q.ticks) as f64 / tick::PER_SECOND as f64;
             }
         }
         if self.rows.len() == LIMIT {
@@ -145,7 +146,7 @@ impl View {
         self.last_time = None;
     }
     fn observe(&mut self, t: f64, x: f64, y: f64, yaw: f64, pose: [f64; 3]) {
-        let tick = (t * 72e6).round() as u64;
+        let tick = (t * tick::PER_SECOND as f64).round() as u64;
         let Some(i) = self
             .rows
             .partition_point(|p| p.ticks <= tick)
@@ -175,7 +176,7 @@ impl View {
                     let values = std::array::from_fn(|k| a[k] + (current[k] - a[k]) * f);
                     self.mark(
                         model,
-                        ((start + dt * f) * 72e6).round() as u64,
+                        ((start + dt * f) * tick::PER_SECOND as f64).round() as u64,
                         values,
                         phase + (seconds - phase) * f,
                         true,

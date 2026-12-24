@@ -1,5 +1,5 @@
-//! Find the charging station by its infrared, seat on it and charge: a
-//! complete library for both processor slots of the S50, using the board I/O
+//! Find the charging station by its infrared, cleaning on the way, seat on it
+//! and charge: a complete library for both processor slots of the S50, using the board I/O
 //! extension (`s50_sil_io_v1_step`, see `sil.h`). It steers only by what the
 //! pins carry. Build it as a `cdylib`; it has no dependencies.
 //!
@@ -105,7 +105,9 @@ const DUTY: u32 = 1;
 const VELOCITY: u32 = 2;
 const MS: u64 = 72_000;
 /// Charger current set point, A.
-const CHARGE_A: f64 = 1.472;
+const CHARGE_A: f64 = 1.5;
+/// Duty of the fan, main brush and side brush on the way to the station.
+const CLEANING: (f64, f64, f64) = (0.4567, 0.6123, -0.3456);
 /// Distance between the drive wheels, m.
 const TRACK: f64 = 0.239;
 
@@ -202,7 +204,10 @@ impl Controller {
         if docked {
             pins.flags = CHARGE_ENABLE;
             pins.charge_current_a = CHARGE_A;
-        } else if request.flags & VELOCITY != 0 {
+        } else {
+            (pins.fan, pins.main_brush, pins.side_brush) = CLEANING;
+        }
+        if !docked && request.flags & VELOCITY != 0 {
             let half = TRACK / 2.0;
             let target = [
                 request.linear - request.angular * half,

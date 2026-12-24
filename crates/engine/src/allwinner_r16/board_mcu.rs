@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The board side of the microcontroller: requests, steps and what comes back.
 
+use crate::{allwinner_r16::AP_CLOCK, tick};
 use super::*;
 
 impl Board {
@@ -93,7 +94,7 @@ impl Board {
         let mut moved = None;
         if !pending.is_empty() {
             if delta > 0 {
-                moved = Some(self.request(delta * 3, pending, out)?);
+                moved = Some(self.request(AP_CLOCK.tick(now) - AP_CLOCK.tick(last), pending, out)?);
             } else {
                 let state = self.request(0, pending, out)?;
                 if force {
@@ -108,7 +109,7 @@ impl Board {
         }
         let state = match moved {
             Some(state) => state,
-            None => self.request(delta * 3, ApInputs::default(), out)?,
+            None => self.request(AP_CLOCK.tick(now) - AP_CLOCK.tick(last), ApInputs::default(), out)?,
         };
         self.link.last = Some(now);
         self.link.sample_sync(now);
@@ -176,7 +177,7 @@ impl Board {
         {
             let pending = self.ap_link.take(last);
             self.link.tx += pending.uart as u64;
-            let frame = self.request((now - last) * 3, pending, out)?;
+            let frame = self.request(AP_CLOCK.tick(now) - AP_CLOCK.tick(last), pending, out)?;
             self.link.last = Some(now);
             self.link.sample_sync(now);
             self.caught_up += 1;
@@ -204,7 +205,7 @@ impl Board {
         self.link.tx += pending.uart as u64;
         self.launched += 1;
         self.fed += u64::from(pending.uart != 0);
-        self.peer.begin((end - last) * 3, pending, self.scene.table())?;
+        self.peer.begin(AP_CLOCK.tick(end) - AP_CLOCK.tick(last), pending, self.scene.table())?;
         self.link.last = Some(end);
         self.flying = true;
         Ok(())
@@ -237,7 +238,7 @@ impl Board {
             }
         }
         if let Some(sense) = &frame.sense {
-            let mut line = format!("SENSE at_ns={}", (u128::from(frame.ticks) * 1000 / 72) as u64);
+            let mut line = format!("SENSE at_ns={}", tick::ns(frame.ticks));
             let head = line.len();
             for &(name, _, value) in sense {
                 if self.sensed.insert(name, value) != Some(value) {
@@ -272,13 +273,12 @@ impl Board {
             let ending = fault.id.is_none();
             let d = crate::physics::disturbances::Disturbance::from_spec(&fault.spec, ending, &[])?;
             self.peer.disturb(d)?;
-            let ns = (u128::from(self.ticks()) * 125 / 3) as u64;
+            let ns = tick::ns(AP_CLOCK.tick(self.ticks()));
             say(out, format!("{} at_ns={ns}", crate::physics::disturbances::record(&fault.spec, ending)))?;
             if let Some(id) = fault.id.take() {
                 say(out, format!("CONTROL_FAULT id={id} at_ns={ns}"))?;
                 if let Some(duration) = fault.spec.duration {
-                    // Nanoseconds to 24 MHz ticks.
-                    fault.at = self.ticks() + (duration.0 * 3 / 125).max(1);
+                    fault.at = self.ticks() + AP_CLOCK.cycles(tick::at_ns(duration.0)).max(1);
                     self.faults.push(fault);
                 }
             }

@@ -246,7 +246,7 @@ impl Tree {
 }
 
 /// `initrd` is the guest physical range of the initial RAM disk.
-pub fn build(ram_size: u64, bootargs: &str, initrd: Option<(u64, u64)>) -> Vec<u8> {
+pub fn build(ram_size: u64, cpus: u32, bootargs: &str, initrd: Option<(u64, u64)>) -> Vec<u8> {
     let pair = |v: u64| [(v >> 32) as u32, v as u32];
     let reg = |ranges: &[(u64, u64)]| -> Vec<u32> {
         ranges
@@ -281,12 +281,14 @@ pub fn build(ram_size: u64, bootargs: &str, initrd: Option<(u64, u64)>) -> Vec<u
     t.begin("cpus");
     t.cells("#address-cells", &[1]);
     t.cells("#size-cells", &[0]);
-    t.begin("cpu@0");
-    t.text("device_type", &["cpu"]);
-    t.text("compatible", &["arm,armv8"]);
-    t.cells("reg", &[0]);
-    t.text("enable-method", &["psci"]);
-    t.end();
+    for cpu in 0..cpus {
+        t.begin(&format!("cpu@{cpu}"));
+        t.text("device_type", &["cpu"]);
+        t.text("compatible", &["arm,armv8"]);
+        t.cells("reg", &[cpu]);
+        t.text("enable-method", &["psci"]);
+        t.end();
+    }
     t.end();
 
     t.begin("psci");
@@ -297,9 +299,10 @@ pub fn build(ram_size: u64, bootargs: &str, initrd: Option<(u64, u64)>) -> Vec<u
     t.begin("timer");
     t.text("compatible", &["arm,armv8-timer"]);
     // Secure physical, physical, virtual, hypervisor PPIs; level, low.
+    let level_low = ((1 << cpus) - 1) << 8 | 8;
     t.cells(
         "interrupts",
-        &[1, 13, 0x108, 1, 14, 0x108, 1, 11, 0x108, 1, 10, 0x108],
+        &[13, 14, 11, 10].map(|ppi| [1, ppi, level_low]).concat(),
     );
     t.end();
 
@@ -341,6 +344,7 @@ mod tests {
     fn the_header_describes_the_blob() {
         let blob = build(
             64 << 20,
+            1,
             "console=ttyAMA0",
             Some((0x4800_0000, 0x4810_0000)),
         );
@@ -360,7 +364,7 @@ mod tree_tests {
 
     #[test]
     fn a_tree_reads_back_what_it_wrote() {
-        let blob = build(64 << 20, "console=ttyAMA0", None);
+        let blob = build(64 << 20, 1, "console=ttyAMA0", None);
         let mut tree = Tree::parse(&blob).unwrap();
         assert_eq!(tree.to_bytes(), blob);
 
