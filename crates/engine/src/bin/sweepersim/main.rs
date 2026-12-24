@@ -40,6 +40,10 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
     --linux-image FILE       boot another raw kernel from the same directory (own image)
     --device-tree FILE       with --linux-image and without --root: boot an arm64 kernel and
                              its device tree directly (RK3308)
+                             On a Mac, sign the RK3308's worker after each build:
+                             codesign --force --sign - --entitlements
+                             crates/hypervisor-worker/entitlements.plist
+                             sweepersim-hypervisor-worker
     --initrd FILE            its initial RAM disk
     --flash FILE             instead of --root: boot from a whole-disk flash image.
                              The robot probably changes this file.
