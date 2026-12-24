@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 
 extension SessionChecks {
-  @MainActor static func checkSceneFollow() {
+  @MainActor static func checkSceneCamera() {
     let sceneFile = SceneFile(
       source: URL(fileURLWithPath: "synthetic"), name: "Synthetic", width: 315, height: 227, cell: 0.05,
       grid: String(repeating: ".", count: 315 * 227), start: [2.5, 7.4, 0],

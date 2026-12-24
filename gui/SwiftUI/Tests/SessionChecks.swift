@@ -1237,12 +1237,12 @@ struct SessionChecks {
       checkTrailShape(api: trace)
     }
     if let viewLibrary { try checkRobotMap(runtime: viewLibrary) }
-    checkSceneFollow()
+    checkSceneCamera()
     checkMapLayer()
     try checkRooms(runtime: viewLibrary)
     checkTraceDemand()
     checkMiddleMap()
-    try checkIdealScan(runtime: viewLibrary)
+    try checkReferenceScan(runtime: viewLibrary)
     if let viewLibrary { try await checkComparisonScan(runtime: viewLibrary) }
     try checkFollowFrames()
     try checkLidarDepth()

@@ -2,7 +2,7 @@
 import Foundation
 
 extension SessionChecks {
-  static func checkIdealScan(runtime: URL? = nil) throws {
+  static func checkReferenceScan(runtime: URL? = nil) throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
 
