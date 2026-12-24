@@ -225,7 +225,6 @@ fn reset_starts_a_new_generation_and_retires_old_keys() {
             since: None,
             from: None,
             before: None,
-            around: None,
             filter: EventFilter::default(),
             limit: std::num::NonZeroUsize::new(100).unwrap(),
             max_bytes: std::num::NonZeroUsize::new(1 << 20).unwrap(),
@@ -233,7 +232,7 @@ fn reset_starts_a_new_generation_and_retires_old_keys() {
         session.events(k, query)
     };
     assert!(!events(key(0)).unwrap().items.is_empty());
-    let info = session.reset(key(0), None).unwrap();
+    let info = session.reset(key(0)).unwrap();
     assert_eq!((info.key, info.state, info.clock.committed), (key(1), SessionState::Paused, VirtualTime(0)));
     assert!(matches!(session.resume(key(0)), Err(SessionError::InvalidState { .. })));
     assert!(matches!(session.poll_run(ticket), Err(SessionError::InvalidState { .. })));
@@ -248,7 +247,7 @@ fn inputs_admitted_before_a_reset_do_not_reach_the_new_generation() {
     let session = handle(native_capabilities(None).unwrap(), None, false);
     let press = Injection { when: Landing::At(VirtualTime(5 * MS)), input: Input::Button { id: "start".into(), hold: VirtualDuration(MS) } };
     let old = session.inject(key(0), press.clone()).unwrap();
-    session.reset(key(0), None).unwrap();
+    session.reset(key(0)).unwrap();
     assert!(matches!(session.poll_injection(old), Err(SessionError::InvalidState { .. })));
     session.start(key(1)).unwrap();
     let leaked = InjectionTicket { session: key(1), id: old.id };
@@ -258,7 +257,7 @@ fn inputs_admitted_before_a_reset_do_not_reach_the_new_generation() {
     let ticket = session.inject(key(0), press).unwrap();
     session.stop(key(0)).unwrap();
     assert!(matches!(session.poll_injection(ticket).unwrap(), InjectionStatus::Cancelled { .. }));
-    let restarted = session.reset(key(0), None).unwrap();
+    let restarted = session.reset(key(0)).unwrap();
     assert_eq!(restarted.state, SessionState::Paused);
     let leaked = InjectionTicket { session: key(1), id: ticket.id };
     assert!(session.poll_injection(leaked).is_err());
@@ -318,7 +317,7 @@ fn emulated_admission_matches_what_the_board_can_do() {
     assert!(matches!(session.set_pace(k, Pace::RealTime), Err(SessionError::Unsupported { .. })));
     let factor = Pace::Factor(NonZeroU64::new(2000).unwrap());
     assert!(matches!(session.set_pace(k, factor), Err(SessionError::Unsupported { .. })));
-    assert!(matches!(session.reset(k, None), Err(SessionError::Unsupported { .. })));
+    assert!(matches!(session.reset(k), Err(SessionError::Unsupported { .. })));
     assert!(matches!(session.cpu_state(k, &SlotId("mcu".into())), Err(SessionError::Unsupported { .. })));
     let ticket = session.run_until(k, until(300_000)).unwrap();
     assert!(matches!(session.poll_run(ticket).unwrap(), RunProgress::Running(_) | RunProgress::Complete(_)));

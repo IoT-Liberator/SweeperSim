@@ -235,7 +235,6 @@ impl Worker {
                 since: self.cursor,
                 from: None,
                 before: None,
-                around: None,
                 filter: EventFilter::default(),
                 limit: NonZeroUsize::new(4096).unwrap(),
                 max_bytes: NonZeroUsize::new(16 << 20).unwrap(),

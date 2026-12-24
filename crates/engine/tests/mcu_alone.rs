@@ -96,7 +96,6 @@ fn events(session: &dyn Session, key: SessionKey) -> Vec<Event> {
         since: None,
         from: None,
         before: None,
-        around: None,
         filter: EventFilter::default(),
         limit: NonZeroUsize::new(100_000).unwrap(),
         max_bytes: NonZeroUsize::new(1 << 24).unwrap(),

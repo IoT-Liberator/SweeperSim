@@ -285,7 +285,6 @@ fn events(session: &dyn Session) -> Vec<(VirtualTime, Event)> {
             since: cursor,
             from: None,
             before: None,
-            around: None,
             filter: EventFilter::default(),
             limit: NonZeroUsize::new(10_000).unwrap(),
             max_bytes: NonZeroUsize::new(1 << 30).unwrap(),
@@ -360,7 +359,7 @@ fn native_deadlines_steps_and_inputs_land_exactly() {
     let metrics = session.metrics(key, MetricsQuery::Run).unwrap();
     assert!(metrics.real_time_ratio.is_some_and(|r| r > 1.0 && r < 80.0), "{metrics:?}");
     assert!(metrics.counters.iter().any(|(name, value)| name == "ticks" && *value > 2001));
-    let reset = session.reset(key, None).unwrap();
+    let reset = session.reset(key).unwrap();
     assert_eq!((reset.key.generation, reset.clock.committed), (Generation(1), VirtualTime(0)));
     let report = wait(session.as_ref(), session.run_until(reset.key, until(30 * S)).unwrap());
     assert_eq!((report.reason, session.info().unwrap().state), (StopReason::End, SessionState::Stopped));

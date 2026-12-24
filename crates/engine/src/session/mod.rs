@@ -65,11 +65,7 @@ pub trait Session: Send + Sync {
     /// Start open-ended execution from the paused frontier.
     fn resume(&self, key: SessionKey) -> SessionResult<RunTicket>;
     fn stop(&self, key: SessionKey) -> SessionResult<StopReport>;
-    fn reset(
-        &self,
-        key: SessionKey,
-        replacement: Option<SessionConfig>,
-    ) -> SessionResult<SessionInfo>;
+    fn reset(&self, key: SessionKey) -> SessionResult<SessionInfo>;
     fn set_pace(&self, key: SessionKey, pace: Pace) -> SessionResult<()>;
     fn step(&self, key: SessionKey, unit: StepUnit, count: NonZeroU32)
         -> SessionResult<StopReport>;

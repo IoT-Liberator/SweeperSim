@@ -48,7 +48,7 @@ fn a_library_run_builds_no_chip() {
     }
     // The board of a library run is published.
     let query = EventQuery {
-        since: None, from: None, before: None, around: None, filter: EventFilter::default(),
+        since: None, from: None, before: None, filter: EventFilter::default(),
         limit: NonZeroUsize::new(10_000).unwrap(), max_bytes: NonZeroUsize::new(1 << 30).unwrap(),
     };
     let events = session.events(key, query).unwrap().items;

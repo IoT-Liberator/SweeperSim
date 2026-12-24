@@ -210,29 +210,16 @@ pub struct EventFilter {
     pub signals: Vec<SignalId>,
 }
 
-/// Times form a half-open range. An anchor and look-behind support analyzer
-/// inspection around a hit. Without an anchor, start at cursor/time/oldest.
+/// Times form a half-open range. The page starts at the cursor, the time or
+/// the oldest entry kept.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventQuery {
     pub since: Option<Cursor>,
     pub from: Option<VirtualTime>,
     pub before: Option<VirtualTime>,
-    pub around: Option<EventAnchor>,
     pub filter: EventFilter,
     pub limit: NonZeroUsize,
     pub max_bytes: NonZeroUsize,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EventAnchor {
-    Cursor {
-        cursor: Cursor,
-        look_behind: usize,
-    },
-    Time {
-        time: VirtualTime,
-        look_behind: usize,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq)]

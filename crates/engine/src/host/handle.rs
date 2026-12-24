@@ -688,11 +688,8 @@ impl Session for Handle {
         }
     }
 
-    fn reset(&self, key: SessionKey, replacement: Option<SessionConfig>) -> SessionResult<SessionInfo> {
+    fn reset(&self, key: SessionKey) -> SessionResult<SessionInfo> {
         self.supports(SessionOperation::Reset, "reset")?;
-        if replacement.is_some() {
-            return unsupported("reset", "replacement configuration needs a new session for now");
-        }
         let mut control = lock(&self.control);
         let status = self.check(key)?;
         let started = match status.state {
