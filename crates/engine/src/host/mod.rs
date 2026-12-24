@@ -22,7 +22,7 @@ pub use crate::robot::ImageKind;
 
 use crate::session::*;
 use crate::robot::{ProcessorSpec, Role, Robot, Topology};
-use crate::robot_classes::RAW_MCU_IMAGE_ONLY;
+use crate::robot_classes::{roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
 use handle::{Handle, HandleParts};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -779,10 +779,11 @@ impl EngineHost {
             observer: None,
             pace: Pace::Maximum,
             scheduled: Vec::new(),
-            options: crate::robot_classes::ClassOptions::RoborockS50(crate::robot_classes::roborock_s50::Options {
-                board_view,
-                ..Default::default()
-            }),
+            options: if alone {
+                ClassOptions::RoborockS50(roborock_s50::Options { board_view, ..Default::default() })
+            } else {
+                ClassOptions::None
+            },
         };
         let plan = session_loop::RobotPlan {
             setup: Box::new(setup),
@@ -899,7 +900,7 @@ impl EngineHost {
                 observer: None,
                 pace: Pace::Maximum,
                 scheduled: Vec::new(),
-                options: crate::robot_classes::ClassOptions::RoborockS50(crate::robot_classes::roborock_s50::Options {
+                options: ClassOptions::RoborockS50(roborock_s50::Options {
                     scene: scene.clone(),
                     unicorn: unicorn.clone(),
                     shim: shim.clone(),
