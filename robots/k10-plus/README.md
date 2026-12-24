@@ -32,7 +32,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Wheel friction at the axle | 0.06 Nm | estimate | `friction` |
 | Motor resistance at the axle | 40.7 ohm | estimate: gives 0.45 Nm and 11.33 rad/s at 14.4 V | `resistance_ohm` |
 | Full scale of the wheel current | 850 mA | estimate: the free wheel's 47 mA is the measured current driving straight | `current_ma` |
-| Way for each encoder pulse | 0.31 mm (0.29 to 0.33), 44 readings | simulator | `ticks_per_wheel_revolution` |
+| Way for each encoder pulse | 0.319 mm (0.315 to 0.321), the scanner's distances against the wheels in three cleanings | room | `ticks_per_wheel_revolution` |
 | Scanner speed | 312 rpm (a turn every 192 ms, 99 %: 203 ms), 5060 readings | room | `update_rate` |
 | Scanner points a turn | 400 | logs | `samples` |
 | Scanner angle zero | 124.4 degrees clockwise from forward, within a few degrees: in the software's scans, ahead is at 55 degrees | room, simulator | `zero` of the scanner |

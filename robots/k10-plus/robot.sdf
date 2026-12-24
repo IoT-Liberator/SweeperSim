@@ -363,8 +363,8 @@
       <sim:rotor_inertia>0.00035</sim:rotor_inertia>
       <sim:encoder>
         <sim:type>hall_single_channel</sim:type>
-        <!-- 0.31 mm a pulse: unconfirmed. -->
-        <sim:ticks_per_wheel_revolution>610</sim:ticks_per_wheel_revolution>
+        <!-- 0.319 mm a pulse, measured: see README.md. -->
+        <sim:ticks_per_wheel_revolution>591</sim:ticks_per_wheel_revolution>
         <sim:sample_rate_hz>50</sim:sample_rate_hz>
       </sim:encoder>
     </joint>
@@ -449,8 +449,8 @@
       <sim:rotor_inertia>0.00035</sim:rotor_inertia>
       <sim:encoder>
         <sim:type>hall_single_channel</sim:type>
-        <!-- 0.31 mm a pulse: unconfirmed. -->
-        <sim:ticks_per_wheel_revolution>610</sim:ticks_per_wheel_revolution>
+        <!-- 0.319 mm a pulse, measured: see README.md. -->
+        <sim:ticks_per_wheel_revolution>591</sim:ticks_per_wheel_revolution>
         <sim:sample_rate_hz>50</sim:sample_rate_hz>
       </sim:encoder>
     </joint>
