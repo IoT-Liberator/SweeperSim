@@ -152,7 +152,6 @@ fn require_capabilities(available: u64, required: u64) -> Result<(), IpcError> {
         (caps::RX_DELIVER_TX_DRAIN, "RX_DELIVER_TX_DRAIN"),
         (caps::SLICE_BUDGET, "SLICE_BUDGET"),
         (caps::POWER_EVENTS, "POWER_EVENTS"),
-        (caps::MCU_IDLE, "MCU_IDLE"),
         (caps::POINTS, "POINTS"),
         (caps::DEBUG_REGS_ALL, "DEBUG_REGS_ALL"),
         (caps::DEBUG_REGS_WRITE, "DEBUG_REGS_WRITE"),

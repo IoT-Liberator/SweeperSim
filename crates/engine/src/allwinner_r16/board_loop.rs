@@ -2,6 +2,7 @@
 //! One scheduling slice of the application processor, and the loop over them.
 
 use super::*;
+use crate::processor::Reading;
 
 impl Board {
     /// Only emulation advances virtual time. Work for the MCU already costs
@@ -61,8 +62,11 @@ impl Board {
                 Happened::Byte { at, port, byte } if port == self.points.mcu => {
                     self.ap_link.byte(AP_CLOCK.cycles(at) + phase, byte);
                 }
-                Happened::Pin { at, pin, value: Value::Level(high) } if pin == self.points.mcu_idle => {
-                    self.ap_link.idle(AP_CLOCK.cycles(at) + phase, high);
+                Happened::Pin { at, pin, value } if pin == self.points.mcu_idle => {
+                    if value.high() != self.mcu_idle {
+                        self.mcu_idle = value.high();
+                        self.ap_link.idle(AP_CLOCK.cycles(at) + phase, self.mcu_idle);
+                    }
                 }
                 Happened::Pin { at, pin, value: Value::Numbers(volts) } => {
                     let volts = volts.first().copied().unwrap_or(0.0);

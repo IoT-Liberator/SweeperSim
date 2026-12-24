@@ -6,7 +6,7 @@ use super::{Core, IpcStats, HZ};
 use crate::sil::processor_nodes::{Node, PeripheralBus, AP, S50};
 use std::path::Path;
 use sweepersim_chip_allwinner_r16::{BoardOutput, DeviceIo};
-use sweepersim_worker_link::proto::{path, BoardStatus, QuantumReply, QuantumRequest, TRACE_READS};
+use sweepersim_worker_link::proto::{path, Value, BoardStatus, QuantumReply, QuantumRequest, TRACE_READS};
 use sweepersim_worker_link::Event;
 
 pub(super) struct Library {
@@ -65,11 +65,13 @@ impl PeripheralBus for Port {
     fn write(&mut self, addr: u32, width: u32, value: u32) -> Result<(), i32> {
         Self::address(addr, width)?;
         let value = value & Self::mask(width);
-        match self.io.write_output_at(addr, value, self.tick) {
-            Some(BoardOutput::Uart(port)) => self.sent.push(Event::uart_tx(self.tick, port, value as u8)),
-            Some(BoardOutput::McuIdle(high)) => self.sent.push(Event::mcu_idle(self.tick, high)),
-            None => (),
-        }
+        let (tick, sent) = (self.tick, &mut self.sent);
+        self.io.write_output_at(addr, value, tick, &mut |output| {
+            sent.push(match output {
+                BoardOutput::Uart(port) => Event::uart_tx(tick, port, value as u8),
+                BoardOutput::Pin { point, level } => Event::pin(tick, point, &level.map_or(Value::Open, Value::Level)),
+            });
+        });
         Ok(())
     }
 }

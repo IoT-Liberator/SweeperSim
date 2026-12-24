@@ -35,6 +35,16 @@ const UART_IRQ: usize = 32;
 const TWI_BASE: u32 = 0x01c2_ac00;
 const TWI_STRIDE: u32 = 0x400;
 const TWI_IRQ: usize = 38;
+/// The GPIO banks, PB to PH as banks 1 to 7: four configuration words and
+/// the data word, `PIO_STRIDE` apart.
+const PIO_BASE: u32 = 0x01c2_0800;
+const PIO_STRIDE: u32 = 0x24;
+const PIO_DATA: u32 = 0x10;
+const BANKS: std::ops::Range<u32> = 1..8;
+/// Point numbers: the pins from 0, 32 to a bank, then the PMIC's DLDO1 to
+/// DLDO4, then the circuits in the order they were wired.
+pub const SUPPLY_POINTS: u32 = 0x100;
+pub const CIRCUIT_POINTS: u32 = 0x200;
 /// The chip's two-wire buses, `TWI0` to `TWI2`.
 pub const BUSES: u8 = 3;
 const CCU_BASE: u32 = 0x01c2_0000;
@@ -49,7 +59,21 @@ const SID_BASE: u32 = 0x01c2_3800;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoardOutput {
     Uart(u8),
-    McuIdle(bool),
+    /// A pin changed: driven high or low, or no longer driven.
+    Pin { point: u32, level: Option<bool> },
+}
+
+/// The number of the chip's own point `name`: a pin as `PG13`, or a supply as
+/// `pmic.dldo3`.
+pub fn point(name: &str) -> Option<u32> {
+    if let Some(supply) = name.strip_prefix("pmic.dldo") {
+        let n: u32 = supply.parse().ok().filter(|n| (1..5).contains(n))?;
+        return Some(SUPPLY_POINTS + n - 1);
+    }
+    let mut pin = name.strip_prefix('P')?.chars();
+    let bank = u32::from(pin.next()?).checked_sub(u32::from('A')).filter(|bank| BANKS.contains(bank))?;
+    let number: u32 = pin.as_str().parse().ok().filter(|&n| n < 32)?;
+    Some(bank * 32 + number)
 }
 
 /// AP MMIO at absolute physical addresses. The board owns both ends of the
@@ -85,6 +109,9 @@ impl DeviceIo {
 
     /// Put a circuit on its bus.
     pub fn wire(&mut self, circuit: &Circuit) -> Result<(), String> {
+        if circuit.part == "axp22x" {
+            return self.start_pmic(circuit);
+        }
         let c = qmc::Compass::read(circuit)?;
         let taken = |(name, o): &(String, qmc::Compass)| *name == circuit.name || (o.bus, o.address) == (c.bus, c.address);
         if self.circuits.iter().any(taken) {
@@ -97,12 +124,28 @@ impl DeviceIo {
         Ok(())
     }
 
-    /// The number of the point `name`: for a compass `NAME.field`, its place
-    /// in the order of wiring.
+    /// The power controller's registers as the board's boot loader left them,
+    /// one `0xNN=0xNN` each.
+    fn start_pmic(&mut self, circuit: &Circuit) -> Result<(), String> {
+        let byte = |text: &str| text.strip_prefix("0x").and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        for (reg, value) in &circuit.options {
+            let (Some(reg), Some(value)) = (byte(reg), byte(value)) else {
+                return Err(format!("{}: {reg}={value} is not a register and its value", circuit.name));
+            };
+            self.arisc.axp.start_at(reg, value);
+        }
+        (0..self.circuits.len()).for_each(|at| self.power(at));
+        Ok(())
+    }
+
+    /// The number of the point `name`: one of the chip's own, or for a compass
+    /// `NAME.field`.
     pub fn point(&self, name: &str) -> Result<u32, String> {
         let part = name.strip_suffix(".field");
         let at = self.circuits.iter().position(|(n, _)| Some(n.as_str()) == part);
-        at.map(|at| at as u32).ok_or_else(|| format!("no point called {name}"))
+        at.map(|at| CIRCUIT_POINTS + at as u32)
+            .or_else(|| point(name))
+            .ok_or_else(|| format!("no point called {name}"))
     }
 
     /// The time from which what [`Self::set`] puts on a point holds.
@@ -113,7 +156,8 @@ impl DeviceIo {
     /// What a part measures, on its point and in its own axes: for a compass
     /// the field in microtesla.
     pub fn set(&mut self, point: u32, numbers: &[f64]) {
-        let (Some((_, c)), Ok(field)) = (self.circuits.get(point as usize), <[f64; 3]>::try_from(numbers)) else { return };
+        let part = point.checked_sub(CIRCUIT_POINTS).and_then(|at| self.circuits.get(at as usize));
+        let (Some((_, c)), Ok(field)) = (part, <[f64; 3]>::try_from(numbers)) else { return };
         if let Some(chip) = self.twi[usize::from(c.bus)].target(c.address) {
             chip.set_field(self.tick, field);
         }
@@ -121,7 +165,7 @@ impl DeviceIo {
 
     /// Called only after the guest fetched a DATA byte. No extra reads,
     /// latching, conversions, acknowledgements or clock advancement.
-    /// The point number of the part, how it measured and what was read.
+    /// The wiring number of the part, how it measured and what was read.
     pub fn completed_read(&mut self, addr: u32, result: u32) -> Option<(u8, u8, [u8; 6])> {
         let (bus, 8) = Self::twi_register(addr)? else { return None };
         let (address, chip) = self.twi[usize::from(bus)].receiver()?;
@@ -349,26 +393,45 @@ impl DeviceIo {
         }
     }
 
-    /// Observe the driven state at PG13 (PIO bank G, pin 5 in CFG1).
-    /// When not configured as a GPIO output, the model uses idle deasserted.
-    pub fn write_output(&mut self, addr: u32, value: u32) -> Option<BoardOutput> {
-        self.write_output_at(addr, value, self.tick)
+    /// What the pins of `bank` are driven to.
+    fn pins(&self, bank: u32) -> (u32, u32) {
+        let at = PIO_BASE + bank * PIO_STRIDE;
+        let mut outputs = 0;
+        for word in 0..4 {
+            let config = self.stored(at + word * 4);
+            for n in 0..8 {
+                outputs |= u32::from((config >> (n * 4)) & 7 == 1) << (word * 8 + n);
+            }
+        }
+        (outputs, self.stored(at + PIO_DATA) & outputs)
     }
 
-    pub fn write_output_at(&mut self, addr: u32, value: u32, tick: u64) -> Option<BoardOutput> {
-        const PG: u32 = 0x01c2_0800 + 6 * 0x24;
-        const CFG1: u32 = PG + 4;
-        const DATA: u32 = PG + 0x10;
-        if !matches!(addr, CFG1 | DATA) {
-            return self.write_at(addr, value, tick).map(|p| BoardOutput::Uart(p as u8));
-        }
-        let driven = |io: &Self| {
-            (io.stored(CFG1) >> 20) & 7 == 1 && io.stored(DATA) & (1 << 13) != 0
+    /// The bank whose configuration or data a store to `addr` changes.
+    fn bank(addr: u32) -> Option<u32> {
+        let off = addr.checked_sub(PIO_BASE)?;
+        let (bank, register) = (off / PIO_STRIDE, off % PIO_STRIDE);
+        (BANKS.contains(&bank) && register <= PIO_DATA && register % 4 == 0).then_some(bank)
+    }
+
+    /// Store a guest write and tell `out` what left the chip by it: a byte on
+    /// a transmit line, or each pin it changed, observed at the store.
+    pub fn write_output_at(&mut self, addr: u32, value: u32, tick: u64, out: &mut dyn FnMut(BoardOutput)) {
+        let Some(bank) = Self::bank(addr) else {
+            if let Some(port) = self.write_at(addr, value, tick) {
+                out(BoardOutput::Uart(port as u8));
+            }
+            return;
         };
-        let before = driven(self);
+        let (driven, high) = self.pins(bank);
         self.write_at(addr, value, tick);
-        let after = driven(self);
-        (before != after).then_some(BoardOutput::McuIdle(after))
+        let (now_driven, now_high) = self.pins(bank);
+        let mut changed = (driven ^ now_driven) | (high ^ now_high);
+        while changed != 0 {
+            let pin = changed.trailing_zeros();
+            changed &= changed - 1;
+            let level = (now_driven >> pin & 1 != 0).then_some(now_high >> pin & 1 != 0);
+            out(BoardOutput::Pin { point: bank * 32 + pin, level });
+        }
     }
 
     /// Store a guest write. Returns the UART port when the write put a byte
@@ -473,8 +536,8 @@ mod tests {
             io.wire(&testing::compass(name, 1, address, 3, seed, [0; 3], part)).unwrap();
         }
         io.set_time(0);
-        io.set(0, &[10., -5., 1.]);
-        io.set(1, &[1., 4., -7.]);
+        io.set(CIRCUIT_POINTS, &[10., -5., 1.]);
+        io.set(CIRCUIT_POINTS + 1, &[1., 4., -7.]);
         for (addr, ctl) in [(44, 0x1d), (45, 0x0d)] {
             let chip = io.twi[1].target(addr).unwrap();
             chip.start(false);
@@ -524,18 +587,37 @@ mod tests {
         assert_eq!(burst(240001, 45, 6, 5), None); // fetched by controller only
     }
 
+    fn outputs(io: &mut DeviceIo, addr: u32, value: u32) -> Vec<BoardOutput> {
+        let mut out = Vec::new();
+        io.write_output_at(addr, value, 0, &mut |output| out.push(output));
+        out
+    }
+
     #[test]
-    fn idle_pin_follows_both_mux_and_data_but_not_its_neighbours() {
-        use BoardOutput::McuIdle;
+    fn an_r16_reports_any_pin() {
+        let mut io = DeviceIo::new();
+        const PB_CFG0: u32 = 0x01c2_0824;
+        const PB_DATA: u32 = 0x01c2_0834;
+        let pin = |name, level| BoardOutput::Pin { point: point(name).unwrap(), level };
+        assert_eq!(outputs(&mut io, PB_CFG0, 1 << 12), [pin("PB3", Some(false))]);
+        assert_eq!(outputs(&mut io, PB_DATA, 1 << 3), [pin("PB3", Some(true))]);
+        assert_eq!(outputs(&mut io, PB_CFG0, 7 << 12), [pin("PB3", None)]);
+        assert_eq!((point("PH31"), point("pmic.dldo4")), (Some(255), Some(SUPPLY_POINTS + 3)));
+        assert!(["PA0", "PI0", "PB32", "pmic.dldo5", "P"].into_iter().all(|name| point(name).is_none()));
+    }
+
+    #[test]
+    fn a_pin_follows_both_mux_and_data_but_not_its_neighbours() {
         let mut io = DeviceIo::new();
         const CFG: u32 = 0x01c2_08dc;
         const DAT: u32 = 0x01c2_08e8;
-        assert_eq!(io.write_output(DAT, 1 << 13), None);
-        assert_eq!(io.write_output(CFG, 2 << 20), None); // alternate function
-        assert_eq!(io.write_output(CFG, 1 << 20), Some(McuIdle(true)));
-        assert_eq!(io.write_output(DAT, 3 << 13), None);
-        assert_eq!(io.write_output(CFG, (1 << 20) | (1 << 16)), None);
-        assert_eq!(io.write_output(CFG, 0), Some(McuIdle(false)));
+        let pg = |n: u32, level| BoardOutput::Pin { point: 6 * 32 + n, level };
+        assert_eq!(outputs(&mut io, DAT, 1 << 13), []);
+        assert_eq!(outputs(&mut io, CFG, 2 << 20), []); // alternate function
+        assert_eq!(outputs(&mut io, CFG, 1 << 20), [pg(13, Some(true))]);
+        assert_eq!(outputs(&mut io, DAT, 3 << 13), []);
+        assert_eq!(outputs(&mut io, CFG, (1 << 20) | (1 << 16)), [pg(12, Some(false))]);
+        assert_eq!(outputs(&mut io, CFG, 0), [pg(12, None), pg(13, None)]);
         assert_eq!(io.read(DAT), 3 << 13);
         assert_eq!(io.uart_tx, [0; 5]);
     }

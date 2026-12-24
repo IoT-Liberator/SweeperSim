@@ -213,14 +213,12 @@ pub mod caps {
     pub const SLICE_BUDGET: u64 = 1 << 5;
     /// Unconditional ARISC service, queue and power events on the TX ring.
     pub const POWER_EVENTS: u64 = 1 << 8;
-    /// PG13 transitions share the ordered TX ring with UART2 traffic.
-    pub const MCU_IDLE: u64 = 1 << 10;
     /// `POINT`, `SET_POINT` and `GET_POINT`.
     pub const POINTS: u64 = 1 << 11;
     /// Required for the paired R16 board. Other users of the IPC may
     /// request a smaller subset, e.g. a synthetic IPC test.
     pub const ALLWINNER_R16_REQUIRED: u64 = QUANTUM | DECISION_NOTIFY | RX_DELIVER_TX_DRAIN | SLICE_BUDGET
-        | POINTS | POWER_EVENTS | MCU_IDLE;
+        | POINTS | POWER_EVENTS;
     // Reserved for debug operations; no worker sets them yet.
     pub const DEBUG_REGS_ALL: u64 = 1 << 16;
     pub const DEBUG_REGS_WRITE: u64 = 1 << 17;

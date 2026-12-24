@@ -12,6 +12,7 @@
 //! A full ring never drops or overwrites anything: `push` hands the event back
 //! and the caller decides.
 
+use crate::proto::Value;
 use std::cell::UnsafeCell;
 use std::fmt;
 use std::marker::PhantomData;
@@ -24,8 +25,10 @@ pub const UART_TX: u8 = 1;
 pub const UART_RX: u8 = 2;
 /// Trace only. TWI1 interrupt acknowledged, port = status, value = data.
 pub const TWI_ACK: u8 = 3;
-/// Trace only. Output transition, port = DLDO number, value = mV.
-pub const DLDO_MV: u8 = 4;
+/// A pin or a supply changed: `value` is its point number, `port` the kind of
+/// what stands there now, as in [`PointValue`](crate::proto::PointValue), and
+/// `data` the `f64` bits of the number.
+pub const PIN: u8 = 4;
 /// Always sent. First failed service, port = ARISC opcode, value = status.
 pub const ARISC_SERVICE: u8 = 5;
 /// Always sent. First overflow per queue, port = queue, value = dropped offset.
@@ -34,9 +37,6 @@ pub const ARISC_OVERFLOW: u8 = 6;
 /// value = written byte. Port 0x19/0x58 = ARISC fake off/reboot service,
 /// value = 0 for fake off or the reboot mode (0 off, 1 IR wait, 2 reset).
 pub const GUEST_POWER: u8 = 7;
-/// AP PG13 changed level. The tick is in the same 24 MHz domain as UART_TX.
-/// Keep the port outside the UART range, also for older UART-only observers.
-pub const MCU_IDLE: u8 = 8;
 /// A read the guest completed from a circuit. `port` is the circuit's point
 /// number and `data` its `len` bytes: the part says what they are.
 pub const BUS_READ: u8 = 9;
@@ -73,8 +73,30 @@ impl Event {
         &self.data[..usize::from(self.len).min(self.data.len())]
     }
 
-    pub fn mcu_idle(tick: u64, high: bool) -> Self {
-        Self::new(tick, MCU_IDLE, 13, u32::from(high))
+    /// A [`PIN`] event. A value of several numbers carries its first.
+    pub fn pin(tick: u64, point: u32, value: &Value) -> Self {
+        let (kind, number) = match value {
+            Value::Open => (0, 0.0),
+            Value::Level(high) => (1, f64::from(u8::from(*high))),
+            Value::Share(share) => (2, *share),
+            Value::Numbers(numbers) => (3, numbers.first().copied().unwrap_or(0.0)),
+        };
+        let mut event = Self::new(tick, PIN, kind, point);
+        event.len = 8;
+        event.data = number.to_bits().to_le_bytes();
+        event
+    }
+
+    /// What a [`PIN`] event says stands at its point.
+    pub fn pin_value(&self) -> Option<Value> {
+        let number = f64::from_bits(u64::from_le_bytes(self.data));
+        match self.port {
+            0 => Some(Value::Open),
+            1 => Some(Value::Level(number != 0.0)),
+            2 => Some(Value::Share(number)),
+            3 => Some(Value::Numbers(vec![number])),
+            _ => None,
+        }
     }
 
     pub fn uart_tx(tick: u64, port: u8, byte: u8) -> Self {
@@ -412,12 +434,12 @@ mod tests {
         let first = Event::bus_read(8, 0, &[1, 2, 3, 4, 5, 6, 7]);
         let second = Event::bus_read(9, 1, &[7, 8, 9, 10, 0, 128, 3]);
         tx.push(first).unwrap();
-        tx.push(Event::mcu_idle(9, true)).unwrap();
+        tx.push(Event::pin(9, 205, &Value::Level(true))).unwrap();
         assert_eq!(tx.push(second), Err(PushError::Full(second)));
         let a = rx.pop().unwrap().unwrap();
         assert_eq!((a.tick, a.kind, a.port, a.bytes()), (8, BUS_READ, 0, &[1, 2, 3, 4, 5, 6, 7][..]));
         tx.push(second).unwrap();
-        assert_eq!(rx.pop().unwrap(), Some(Event::mcu_idle(9, true)));
+        assert_eq!(rx.pop().unwrap(), Some(Event::pin(9, 205, &Value::Level(true))));
         assert_eq!(rx.pop().unwrap(), Some(second));
         assert_eq!(rx.pop().unwrap(), None);
     }

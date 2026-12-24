@@ -141,7 +141,7 @@ fn arisc_powers_both_compasses_and_irq39_delivers_samples() {
     let field = [[30., 0., -40.], [-30., 0., -40.]];
     io.set_time(120_000);
     for (circuit, field) in field.iter().enumerate() {
-        io.set(circuit as u32, field);
+        io.set(CIRCUIT_POINTS + circuit as u32, field);
     }
     for (address, sign) in [(0x2c, 1), (0x2d, -1)] {
         assert_eq!(read::<1>(&mut io, address, 6), [1]);

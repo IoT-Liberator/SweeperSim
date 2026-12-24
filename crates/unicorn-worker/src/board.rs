@@ -6,10 +6,10 @@
 
 use crate::engine::{Dispatch, Engine, InvalidateCode, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
 use sweepersim_cpu::{CpuBackend, Limit};
-use sweepersim_chip_allwinner_r16::{arisc::Arisc, disk::Disk, mmc::GuestMemory, BoardOutput, DeviceIo};
+use sweepersim_chip_allwinner_r16::{arisc::Arisc, disk::Disk, mmc::GuestMemory, BoardOutput, DeviceIo, SUPPLY_POINTS};
 use sweepersim_worker_link::circuit::Circuit;
-use sweepersim_worker_link::proto::{path, stop, BoardStatus, InitRequest, Payload, QuantumReply, QuantumRequest, Regs, TRACE_BUS, TRACE_READS};
-use sweepersim_worker_link::ring::{Drainer, PushError, Pusher, ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, TWI_ACK, UART_RX};
+use sweepersim_worker_link::proto::{path, stop, Value, BoardStatus, InitRequest, Payload, QuantumReply, QuantumRequest, Regs, TRACE_BUS, TRACE_READS};
+use sweepersim_worker_link::ring::{Drainer, PushError, Pusher, ARISC_OVERFLOW, ARISC_SERVICE, GUEST_POWER, TWI_ACK, UART_RX};
 use sweepersim_worker_link::Event;
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
@@ -179,7 +179,8 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, _size: u32, value: u64, conte
         if let Some(old) = old {
             for (index, value) in hooks.io.dldo_outputs_mv().into_iter().enumerate() {
                 if value != old[index] {
-                    hooks.sent.push(Event::new(tick, DLDO_MV, index as u8 + 1, value));
+                    let volts = Value::Numbers(vec![f64::from(value) / 1000.0]);
+                    hooks.sent.push(Event::pin(tick, SUPPLY_POINTS + index as u32, &volts));
                 }
             }
         }
@@ -197,10 +198,15 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, _size: u32, value: u64, conte
             let stop = hooks.stop;
             unsafe { stop(uc) };
         }
-    } else if let Some(output) = hooks.io.write_output_at(address, value as u32, tick) {
-        hooks.sent.push(match output {
-            BoardOutput::Uart(port) => Event::uart_tx(tick, port, value as u8),
-            BoardOutput::McuIdle(high) => Event::mcu_idle(tick, high),
+    } else {
+        let sent = &mut hooks.sent;
+        hooks.io.write_output_at(address, value as u32, tick, &mut |output| {
+            sent.push(match output {
+                BoardOutput::Uart(port) => Event::uart_tx(tick, port, value as u8),
+                BoardOutput::Pin { point, level } => {
+                    Event::pin(tick, point, &level.map_or(Value::Open, Value::Level))
+                }
+            });
         });
     }
 }

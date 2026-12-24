@@ -35,8 +35,7 @@ const CAPS: u64 = caps::QUANTUM
     | caps::RX_DELIVER_TX_DRAIN
     | caps::SLICE_BUDGET
     | caps::POINTS
-    | caps::POWER_EVENTS
-    | caps::MCU_IDLE;
+    | caps::POWER_EVENTS;
 
 const _: () = assert!(CAPS & caps::ALLWINNER_R16_REQUIRED == caps::ALLWINNER_R16_REQUIRED);
 

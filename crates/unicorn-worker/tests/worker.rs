@@ -258,11 +258,11 @@ fn pg13_edges_and_uart2_keep_order_across_a_full_ring() {
     init(&mut host, 1);
     let (reply, events, drains) = quantum(&mut host);
     assert_eq!(reply.status.uart_tx[2], 2);
-    let writes: Vec<_> = events.iter().map(|e| (e.tick, e.kind, e.port, e.value)).collect();
-    assert_eq!(writes, [
-        (12_000, 8, 13, 1), (12_000, 1, 2, 0x55), (12_000, 8, 13, 0),
-        (12_000, 1, 2, 0x66), (12_000, 8, 13, 1),
-    ]);
+    let pg13 = sweepersim_chip_allwinner_r16::point("PG13").unwrap();
+    let edge = |high| Event::pin(12_000, pg13, &sweepersim_worker_link::proto::Value::Level(high));
+    let byte = |byte| Event::uart_tx(12_000, 2, byte);
+    // Configured as an output while its latch is high: that is the first edge.
+    assert_eq!(events, [edge(true), byte(0x55), edge(false), byte(0x66), edge(true)]);
     assert!(drains > 0);
     host.shutdown().unwrap();
 }
@@ -315,7 +315,9 @@ fn soc_millisecond_timer_reaches_the_guest_as_interrupt_51() {
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
     use sweepersim_worker_link::proto::{caps, Payload, PointSet, PointValue, Text, TRACE_BUS};
-    use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, TWI_ACK};
+    use sweepersim_chip_allwinner_r16::SUPPLY_POINTS;
+    use sweepersim_worker_link::proto::Value;
+    use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, GUEST_POWER, PIN, TWI_ACK};
 
     const BOX: u32 = 0x01c1_7000;
     const OFFSET: u32 = 0x13000;
@@ -426,7 +428,9 @@ fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
         slice_budget: 1_600_000,
         ..InitRequest::default()
     };
-    assert!(init.board.set(&lines.join("\n")));
+    // DLDO1 and DLDO2 on at 3.3 V, as a board's boot loader may leave them.
+    let pmic = "pmic axp22x 0x12=0x18 0x15=0x1a 0x16=0x1a";
+    assert!(init.board.set(&format!("{}\n{pmic}", lines.join("\n"))));
     let reply = host.call(op::INIT, &init).unwrap();
     assert_eq!(reply.status, status::OK, "{}", reply.text());
     let [right, left] = ["right.field", "left.field"].map(|name| {
@@ -464,7 +468,8 @@ fn sram_arisc_powers_a_compass_and_the_guest_reads_its_sample() {
     let x = i16::from_le_bytes([regs.r[7] as u8, regs.r[8] as u8]);
     // The first conversion is 5 ms after enable (5.5 ms AP time), exactly at the +30 µT change.
     assert!((i32::from(x) - 600).abs() < 45, "X = {x} counts");
-    assert_eq!((trace[0].kind, trace[0].port, trace[0].value, trace[0].tick), (DLDO_MV, 3, 3300, 12_000));
+    assert_eq!((trace[0].kind, trace[0].value, trace[0].tick), (PIN, SUPPLY_POINTS + 2, 12_000));
+    assert_eq!(trace[0].pin_value(), Some(Value::Numbers(vec![3.3])));
     let states = trace[1..].iter().map(|event| {
         assert_eq!(event.kind, TWI_ACK);
         event.port

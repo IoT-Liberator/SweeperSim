@@ -218,6 +218,7 @@ mod tests {
             .replacen(r#"supply="DLDO3" address="0x2d""#, r#"supply="DLDO1" address="0x2d""#, 1);
         let world = WorldField::resolve("lidar 1 1 1 0 0 0 .", None).unwrap();
         let mut io = DeviceIo::new();
+        io.wire(&crate::allwinner_r16::board::power_controller()).unwrap();
         for circuit in Compass::new(&Model::parse(&sdf).unwrap(), world).unwrap().circuits {
             io.wire(&circuit).unwrap();
         }

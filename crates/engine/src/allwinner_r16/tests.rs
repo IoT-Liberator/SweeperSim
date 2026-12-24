@@ -692,3 +692,53 @@ fn robot_map_lines_say_changes_once_and_send_only_new_path_points() {
     assert!(map.lines(26.0, Ok((empty, long)))[1].ends_with(" path=8"));
     assert_eq!(robot_map_period("0.09"), Err("robot-map SECONDS (0.1 to 3600) or off".into()));
 }
+
+#[test]
+fn the_power_controller_reads_back_as_one_s50_does() {
+    let mut p = sweepersim_chip_allwinner_r16::axp::Axp22x::default();
+    for (reg, value) in power_controller().options {
+        let byte = |text: &str| u8::from_str_radix(&text[2..], 16).unwrap();
+        p.start_at(byte(&reg), byte(&value));
+    }
+    // Ordered as Linux's 20 PMIC regulators, excluding regulator.0 (dummy).
+    // Each tuple is (enabled, selector voltage in mV). The kernel uses
+    // input-status bit 0 for RTC and a zero-width selector for DC1SW.
+    let on = |reg: u8, bit: u8| p.read(reg) & (1u8 << bit) != 0;
+    let mv = |reg, min, step| min + step * u32::from(p.read(reg));
+    let rails = [
+        (on(0x10, 1), mv(0x21, 1600, 100)),
+        (on(0x10, 2), mv(0x22, 600, 20)),
+        (on(0x10, 3), mv(0x23, 600, 20)),
+        (on(0x10, 4), mv(0x24, 600, 20)),
+        (on(0x10, 5), mv(0x25, 1000, 50)),
+        (on(0x00, 0), 3000),
+        (on(0x10, 6), mv(0x28, 700, 100)),
+        (on(0x10, 7), mv(0x29, 700, 100)),
+        (on(0x13, 7), mv(0x2a, 700, 100)),
+        (on(0x12, 3), mv(0x15, 700, 100)),
+        (on(0x12, 4), mv(0x16, 700, 100)),
+        (on(0x12, 5), mv(0x17, 700, 100)),
+        (on(0x12, 6), mv(0x18, 700, 100)),
+        (on(0x12, 0), mv(0x19, 700, 100)),
+        (on(0x12, 1), mv(0x1a, 700, 100)),
+        (on(0x12, 2), mv(0x1b, 700, 100)),
+        (on(0x10, 0), mv(0x1c, 700, 100)),
+        (p.read(0x90) & 7 == 3, mv(0x91, 700, 100)),
+        (p.read(0x92) & 7 == 3, mv(0x93, 700, 100)),
+        (on(0x12, 7), 700),
+    ];
+    assert_eq!(
+        rails.map(|(enabled, _)| enabled),
+        [
+            true, true, true, true, true, false, true, true, true, true, true, false, false,
+            false, false, false, true, false, false, false,
+        ]
+    );
+    assert_eq!(
+        rails.map(|(_, voltage)| voltage),
+        [
+            3300, 1100, 1140, 1100, 1500, 3000, 3300, 2500, 3000, 3300, 3300, 700, 700, 700,
+            700, 700, 1100, 3800, 3800, 700,
+        ]
+    );
+}

@@ -3,9 +3,10 @@
 //! stood in for by a firmware library that sees only the chip's peripherals.
 //! It counts 24 MHz and runs a fixed budget of guest code per slice.
 //!
-//! Points: `UART0` to `UART2`, `PG13`, `PH0` (PWM0 where the program routes it
-//! there), `DLDO1` to `DLDO4` and, of each compass it was opened with,
-//! `NAME.field` in microtesla.
+//! Points: `UART0` to `UART2`, the pins `PB0` to `PH31`, `PH0` also as the
+//! share of time it is high where PWM0 drives it, `pmic.dldo1` to
+//! `pmic.dldo4` in volts while tracing and, of each compass it was opened
+//! with, `NAME.field` in microtesla.
 
 mod library;
 mod worker;
@@ -16,13 +17,14 @@ use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
 use std::borrow::Cow;
 use std::path::Path;
-use sweepersim_chip_allwinner_r16::{qmc, DeviceIo};
+use std::collections::BTreeMap;
+use sweepersim_chip_allwinner_r16::{qmc, DeviceIo, SUPPLY_POINTS};
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::{
     path, BoardStatus, InitRequest, PointSet, QuantumReply, QuantumRequest, NOTIFY_DECISION, QUANTUM_SETS, TRACE_BUS,
     TRACE_READS,
 };
-use sweepersim_worker_link::ring::{ARISC_OVERFLOW, BUS_READ, ARISC_SERVICE, DLDO_MV, GUEST_POWER, MCU_IDLE, TWI_ACK, UART_TX};
+use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, BUS_READ, GUEST_POWER, PIN, TWI_ACK, UART_TX};
 use sweepersim_worker_link::Event;
 
 pub(crate) const HZ: u64 = 24_000_000;
@@ -32,12 +34,10 @@ const RAM: u32 = 0x4000_0000;
 const LOWMEM: u32 = 0xc000_0000;
 const WFI: [u8; 4] = [0x03, 0xf0, 0x20, 0xe3];
 
-const UART: u32 = 0x100;
+/// Serial ports have no number on the chip's board; their points are these.
+const UART: u32 = 0x1000;
 const UARTS: u32 = 3;
-const PG13: Point = Point(6 * 32 + 13);
 const PH0: Point = Point(7 * 32);
-const DLDO: u32 = 0x200;
-const COMPASS: u32 = 0x300;
 
 /// What runs the chip's program.
 trait Core {
@@ -97,7 +97,8 @@ pub(crate) struct R16 {
     options: Options,
     trace: bool,
     compasses: Vec<Wired>,
-    pg13: bool,
+    /// What the program drives its pins and supplies to; absent: open.
+    driven: BTreeMap<u32, Value>,
     /// The tick of the chip's last reset: its counter restarts there.
     base: u64,
     slept: Option<u64>,
@@ -109,6 +110,7 @@ impl R16 {
     fn new(mut core: Box<dyn Core>, options: Options, circuits: &[Circuit]) -> Result<Self, String> {
         let compasses = circuits
             .iter()
+            .filter(|circuit| circuit.part == "qmc")
             .map(|circuit| {
                 let part = qmc::Compass::read(circuit)?;
                 let point = core.point(&format!("{}.field", circuit.name))?;
@@ -116,7 +118,7 @@ impl R16 {
                 Ok(Wired { name: circuit.name.clone(), bus: part.bus, address: part.address, field })
             })
             .collect::<Result<_, String>>()?;
-        Ok(Self { core, options, trace: false, compasses, pg13: false, base: 0, slept: None, idle: false })
+        Ok(Self { core, options, trace: false, compasses, driven: BTreeMap::new(), base: 0, slept: None, idle: false })
     }
 
     /// The emulated chip, booting what `loads` puts into its RAM as `init`
@@ -183,12 +185,13 @@ impl R16 {
         let at = self.base + CLOCK.tick(event.tick);
         Some(match event.kind {
             UART_TX => Happened::Byte { at, port: Point(UART + u32::from(event.port)), byte: event.value as u8 },
-            MCU_IDLE => {
-                self.pg13 = event.value != 0;
-                Happened::Pin { at, pin: PG13, value: Value::Level(self.pg13) }
+            PIN => {
+                let value = event.pin_value()?;
+                self.driven.insert(event.value, value.clone());
+                Happened::Pin { at, pin: Point(event.value), value }
             }
             BUS_READ => {
-                let part = self.compasses.iter().find(|c| c.field.point == u32::from(event.port))?;
+                let part = self.compasses.get(usize::from(event.port))?;
                 Happened::Transfer {
                     since_reset: at - self.base,
                     bus: part.bus,
@@ -197,11 +200,6 @@ impl R16 {
                 }
             }
             TWI_ACK => Happened::BusState { at, bus: event.data[0], status: event.port, byte: event.value as u8 },
-            DLDO_MV => Happened::Pin {
-                at,
-                pin: Point(DLDO + u32::from(event.port)),
-                value: Value::Numbers(vec![f64::from(event.value) / 1000.0]),
-            },
             ARISC_SERVICE | ARISC_OVERFLOW | GUEST_POWER => return notice(&event),
             _ => return None,
         })
@@ -236,16 +234,23 @@ fn notice(event: &Event) -> Option<Happened> {
 
 impl Processor for R16 {
     fn point(&self, name: &str, kind: PointKind) -> Result<Point, String> {
-        let numbered = |prefix, range: std::ops::Range<u32>| {
-            name.strip_prefix(prefix)?.parse::<u32>().ok().filter(|n| range.contains(n))
-        };
         match kind {
-            PointKind::Pin => (name == "PG13").then_some(PG13),
+            PointKind::Pin => sweepersim_chip_allwinner_r16::point(name)
+                .filter(|&n| n < SUPPLY_POINTS)
+                .map(Point),
             PointKind::Pwm | PointKind::PwmPin => (name == "PH0").then_some(PH0),
-            PointKind::Serial => numbered("UART", 0..UARTS).map(|n| Point(UART + n)),
-            PointKind::Circuit => numbered("DLDO", 1..5).map(|n| Point(DLDO + n)).or_else(|| {
-                self.compasses.iter().position(|c| name.strip_suffix(".field") == Some(c.name.as_str())).map(|at| Point(COMPASS + at as u32))
-            }),
+            PointKind::Serial => name
+                .strip_prefix("UART")
+                .and_then(|n| n.parse::<u32>().ok())
+                .filter(|&n| n < UARTS)
+                .map(|n| Point(UART + n)),
+            PointKind::Circuit => sweepersim_chip_allwinner_r16::point(name)
+                .filter(|&n| n >= SUPPLY_POINTS)
+                .or_else(|| {
+                    let part = name.strip_suffix(".field")?;
+                    self.compasses.iter().find(|c| c.name == part).map(|c| c.field.point)
+                })
+                .map(Point),
             PointKind::Analog => None,
         }
         .ok_or_else(|| format!("{name:?} is not a place for it on the R16"))
@@ -303,12 +308,13 @@ impl Processor for R16 {
     fn reset(&mut self, _cause: ResetCause) -> Result<(), String> {
         let now = self.now();
         self.core.restart()?;
-        (self.base, self.pg13, self.slept) = (now, false, None);
+        (self.base, self.slept) = (now, None);
+        self.driven.clear();
         Ok(())
     }
 
     fn set(&mut self, point: Point, value: Value) {
-        let compass = point.0.checked_sub(COMPASS).and_then(|n| self.compasses.get_mut(n as usize));
+        let compass = self.compasses.iter_mut().find(|c| c.field.point == point.0);
         if let (Some(compass), Value::Numbers(field)) = (compass, value) {
             if let Ok(field) = <[f64; 3]>::try_from(field) {
                 compass.field = PointSet::new(compass.field.point, field);
@@ -319,9 +325,11 @@ impl Processor for R16 {
     fn get(&self, point: Point) -> Value {
         let status = self.core.status();
         match point {
-            PG13 => Value::Level(self.pg13),
-            PH0 => status.pwm0_high().map_or(Value::Open, Value::Share),
-            _ => Self::uart(point).map_or(Value::Open, |port| Value::Level(status.ier[port] & 1 != 0)),
+            PH0 if status.pwm0_high().is_some() => status.pwm0_high().map_or(Value::Open, Value::Share),
+            _ => match Self::uart(point) {
+                Some(port) => Value::Level(status.ier[port] & 1 != 0),
+                None => self.driven.get(&point.0).cloned().unwrap_or(Value::Open),
+            },
         }
     }
 
