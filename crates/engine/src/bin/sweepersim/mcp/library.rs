@@ -2,10 +2,10 @@
 //! an example, robot and scene descriptions), what the client registers
 //! (firmware artifacts and scenes), and the workspace those files live in.
 
-use super::world::{self, Area, Packaged, Plan};
+use super::world::{self, Area, Chassis, Packaged, Plan};
 use serde_json::{json, Value};
+use sweepersim_engine::derived::FloorPlan;
 use std::{
-    collections::VecDeque,
     path::{Component, Path, PathBuf},
 };
 
@@ -254,7 +254,7 @@ impl Scene {
     /// A client's scene, from a grid or from rectangles, with what
     /// `world` adds. A member the engine has no use for is an error, so no
     /// path inside a scene can reach the file system.
-    pub fn client(id: &str, doc: &Value) -> Answer<Scene> {
+    pub fn client(id: &str, doc: &Value, robot: Chassis) -> Answer<Scene> {
         let object = doc.as_object().ok_or_else(|| invalid("scene is an object"))?;
         let gridded = object.contains_key("grid");
         let own: &[&str] = if gridded {
@@ -337,7 +337,7 @@ impl Scene {
                 }
             }
         }
-        let built = world::build(plan, &scene.grid, doc, scene.start, scene.dock)?;
+        let built = world::build(plan, &scene.grid, doc, scene.start, scene.dock, robot)?;
         scene.grid = built.grid;
         scene.no_go = built.no_go;
         scene.marks = built.marks;
@@ -350,6 +350,16 @@ impl Scene {
         scene.files = files;
         scene.form = doc.clone();
         Ok(scene)
+    }
+
+    /// The scene as `robot` finds it: what a client registered is built for
+    /// the robot of each session, a packaged scene is as packaged.
+    pub fn for_robot(&self, robot: Chassis) -> Answer<Scene> {
+        if self.class == "client" {
+            Scene::client(&self.id, &self.form, robot)
+        } else {
+            Ok(self.clone())
+        }
     }
 
     pub fn plan(&self) -> Plan {
@@ -374,65 +384,23 @@ impl Scene {
         Ok(dir.join("scene.json"))
     }
 
+    /// The floor plan the run is evaluated against.
+    pub fn floor(&self) -> FloorPlan<'_> {
+        FloorPlan { width: self.width, height: self.height, cell: self.cell, grid: &self.grid, no_go: &self.no_go }
+    }
+
     pub fn at(&self, x: f64, y: f64) -> u8 {
-        let (i, j) = ((x / self.cell).floor(), (y / self.cell).floor());
-        if i < 0.0 || j < 0.0 || i >= self.width as f64 || j >= self.height as f64 {
-            return b'?';
-        }
-        self.grid[j as usize * self.width + i as usize]
+        self.floor().at(x, y)
     }
 
     pub fn open(c: u8) -> bool {
-        !matches!(c, b'#' | b'?')
+        FloorPlan::open(c)
     }
 
-    /// Cells whose centre a disc of `radius` can sweep from the start pose:
-    /// the floor plan shrunk by the radius, flood filled, then grown again.
-    /// An estimate from the floor plan alone; furniture that exists only in
-    /// the mesh and floor drops are not considered.
-    pub fn reachable(&self, radius: f64) -> Vec<bool> {
-        let (w, h) = (self.width as isize, self.height as isize);
-        let r = (radius / self.cell).ceil() as isize;
-        let disc: Vec<(isize, isize)> = (-r..=r)
-            .flat_map(|dy| (-r..=r).map(move |dx| (dx, dy)))
-            .filter(|(dx, dy)| ((dx * dx + dy * dy) as f64).sqrt() * self.cell <= radius)
-            .collect();
-        let inside = |x: isize, y: isize| x >= 0 && y >= 0 && x < w && y < h;
-        let open = |x: isize, y: isize| {
-            inside(x, y) && Self::open(self.grid[(y * w + x) as usize]) && !self.no_go.get((y * w + x) as usize).is_some_and(|b| *b)
-        };
-        // Body centres that do not overlap anything.
-        let fits: Vec<bool> = (0..h)
-            .flat_map(|y| (0..w).map(move |x| (x, y)))
-            .map(|(x, y)| open(x, y) && disc.iter().all(|(dx, dy)| open(x + dx, y + dy)))
-            .collect();
-        let mut seen = vec![false; fits.len()];
-        let mut queue = VecDeque::new();
-        let (sx, sy) = ((self.start[0] / self.cell) as isize, (self.start[1] / self.cell) as isize);
-        // The start may touch a wall; take every fitting centre next to it.
-        for (dx, dy) in &disc {
-            let (x, y) = (sx + dx, sy + dy);
-            if inside(x, y) && fits[(y * w + x) as usize] && !seen[(y * w + x) as usize] {
-                seen[(y * w + x) as usize] = true;
-                queue.push_back((x, y));
-            }
-        }
-        let mut covered = vec![false; fits.len()];
-        while let Some((x, y)) = queue.pop_front() {
-            for (dx, dy) in &disc {
-                let (i, j) = (x + dx, y + dy);
-                if open(i, j) {
-                    covered[(j * w + i) as usize] = true;
-                }
-            }
-            for (i, j) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
-                if inside(i, j) && fits[(j * w + i) as usize] && !seen[(j * w + i) as usize] {
-                    seen[(j * w + i) as usize] = true;
-                    queue.push_back((i, j));
-                }
-            }
-        }
-        covered
+    /// The description of the station that stands, or would stand, at the
+    /// scene's mark.
+    pub fn station(&self) -> &str {
+        self.files.iter().find(|file| file.0 == "dock.sdf").map_or(DOCK, |file| file.1.as_str())
     }
 
     pub fn summary(&self) -> Value {

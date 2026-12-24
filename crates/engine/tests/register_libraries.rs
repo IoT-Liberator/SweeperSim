@@ -470,7 +470,7 @@ fn two_robots_in_turn() {
             end: Some(VirtualTime(200_000_000)),
         };
         let session = host
-            .create(SessionRole::Independent, CreateSession::Config(config))
+            .create(SessionRole::Independent, config)
             .unwrap();
         let key = session.info().unwrap().key;
         session.start(key).unwrap();

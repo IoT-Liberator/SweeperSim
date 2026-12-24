@@ -24,11 +24,10 @@ impl Adapter {
         Ok(done)
     }
 
-    /// The room a placed robot needs: the S50's nominal 0.17 m, else the
-    /// shell of the owner's robot.
+    /// The room a placed robot needs: its shell.
     pub(super) fn clearance(&self) -> f64 {
         let model = self.current.as_ref().and_then(|l| self.models.iter().find(|m| m.facts.id == l.recipe.model));
-        model.filter(|m| !m.builtin).map_or(0.17, |m| m.facts.radius_m)
+        model.map_or(0.0, |m| m.facts.radius_m)
     }
 
     /// The processor slots of the open session's robot.

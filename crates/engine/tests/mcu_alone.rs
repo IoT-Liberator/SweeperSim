@@ -72,7 +72,7 @@ fn alone(temp: &Scratch, firmware: &[u8]) -> (EngineHost, std::sync::Arc<dyn Ses
         end: None,
     };
     let host = EngineHost::new(Default::default());
-    let session = host.create(SessionRole::Independent, CreateSession::Config(config)).unwrap();
+    let session = host.create(SessionRole::Independent, config).unwrap();
     let key = session.info().unwrap().key;
     session.start(key).unwrap();
     (host, session, key)
@@ -80,7 +80,10 @@ fn alone(temp: &Scratch, firmware: &[u8]) -> (EngineHost, std::sync::Arc<dyn Ses
 
 fn run_to(session: &dyn Session, key: SessionKey, ms: u64) -> StopReport {
     let until = RunUntil { deadline: Some(VirtualTime(ms * MS)), ..RunUntil::default() };
-    let ticket = session.run_until(key, until).unwrap();
+    finished(session, session.run_until(key, until).unwrap())
+}
+
+fn finished(session: &dyn Session, ticket: RunTicket) -> StopReport {
     let begun = Instant::now();
     loop {
         if let RunProgress::Complete(report) = session.poll_run(ticket).unwrap() {
@@ -92,12 +95,15 @@ fn run_to(session: &dyn Session, key: SessionKey, ms: u64) -> StopReport {
 }
 
 fn events(session: &dyn Session, key: SessionKey) -> Vec<Event> {
+    on_channels(session, key, Vec::new())
+}
+
+fn on_channels(session: &dyn Session, key: SessionKey, channels: Vec<ChannelId>) -> Vec<Event> {
     let query = EventQuery {
         since: None,
         from: None,
         before: None,
-        around: None,
-        filter: EventFilter::default(),
+        filter: EventFilter { channels, ..EventFilter::default() },
         limit: NonZeroUsize::new(100_000).unwrap(),
         max_bytes: NonZeroUsize::new(1 << 24).unwrap(),
     };
@@ -139,7 +145,7 @@ fn the_stand_in_says_that_it_gives_up() {
 fn the_mcu_alone_steps_and_paces() {
     let temp = Scratch::new();
     let (host, session, key) = alone(&temp, &echo());
-    session.configure_trace(key, TraceConfig { filter: EventFilter::default(), enabled: true }).unwrap();
+    session.configure_trace(key, true).unwrap();
 
     let step = session.step(key, StepUnit::SyncBoundary, NonZeroU32::new(10).unwrap()).unwrap();
     assert_eq!((step.completed_steps, step.clock.committed), (10, VirtualTime(10 * MS)));
@@ -166,5 +172,115 @@ fn the_mcu_alone_steps_and_paces() {
         events.iter().any(|e| matches!(e, Event::Channel { id, .. } if id.0 == channel))
     };
     assert!(sent("mcu.usart2.rx") && sent("mcu.usart2.tx"), "nothing crossed the link");
+    host.destroy(key).unwrap();
+}
+
+/// An F103 image that sends the version reply over the link again and again.
+fn answering() -> Vec<u8> {
+    let mut reply = vec![1, 64];
+    reply.resize(66, 0);
+    let frame = sweepersim_s50_serial_link::encode(&reply);
+    let mut image = 0x2001_0000u32.to_le_bytes().to_vec();
+    image.extend(0x0800_0009u32.to_le_bytes());
+    for op in [
+        0x480bu16, // ldr r0, =APB1ENR
+        0x490c,    // ldr r1, =USART2EN
+        0x6001,    // str r1, [r0]
+        0x480c,    // ldr r0, =USART2
+        0x2107,    // movs r1, #7
+        0x6081,    // str r1, [r0, #8] (BRR)
+        0x490b,    // ldr r1, =UE|TE|RE
+        0x60c1,    // str r1, [r0, #12]
+        0x2401,    // again: movs r4, #1
+        0x0424,    // lsls r4, r4, #16
+        0x3c01,    // pause: subs r4, #1 (the line rests between two replies)
+        0xd1fd,    // bne pause
+        0xa209,    // adr r2, frame
+        0x2400 | u16::try_from(frame.len()).unwrap(), // movs r4, #length
+        0x7811,    // next: ldrb r1, [r2]
+        0x6803,    // wait: ldr r3, [r0] (SR)
+        0x061b,    // lsls r3, r3, #24 (TXE into sign)
+        0xd5fc,    // bpl wait
+        0x6041,    // str r1, [r0, #4]
+        0x3201,    // adds r2, #1
+        0x3c01,    // subs r4, #1
+        0xd1f7,    // bne next
+        0xe7f0,    // b again
+        0xbf00,    // nop
+    ] {
+        image.extend(op.to_le_bytes());
+    }
+    for word in [0x4002_101cu32, 1 << 17, 0x4000_4400, 0x200c] {
+        image.extend(word.to_le_bytes());
+    }
+    image.extend(frame);
+    image
+}
+
+fn now(session: &dyn Session, key: SessionKey, input: Input) {
+    session.inject(key, Injection { when: Landing::NextBoundary, input }).unwrap();
+}
+
+/// What the stand-in puts on the link while it drives as asked: its speed
+/// requests begin 1.1 s after the first answer.
+fn sent_while_driving(forward_m_s: f64, yaw_rad_s: f64) -> Vec<u8> {
+    let temp = Scratch::new();
+    let (host, session, key) = alone(&temp, &answering());
+    session.configure_trace(key, true).unwrap();
+    run_to(&*session, key, 100);
+    now(&*session, key, Input::Drive { forward_m_s, yaw_rad_s });
+    run_to(&*session, key, 2000);
+    let sent = on_channels(&*session, key, vec![ChannelId("mcu.usart2.rx".into())])
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Channel { value: ChannelValue::Bytes(bytes), .. } => Some(bytes),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    host.destroy(key).unwrap();
+    sent
+}
+
+#[test]
+fn a_drive_is_held_to_the_robots_own_speeds() {
+    let fastest = sent_while_driving(0.3, 1.5);
+    assert_eq!(sent_while_driving(9.0, 9.0), fastest);
+    assert_ne!(sent_while_driving(0.0, 0.0), fastest, "braked is not driving");
+}
+
+#[test]
+fn the_mcu_alone_is_placed_in_its_scene() {
+    let temp = Scratch::new();
+    let (host, session, key) = alone(&temp, &talker());
+    run_to(&*session, key, 100);
+    let parameters = [("x", 1.0), ("y", 1.5), ("yaw", 0.5)].map(|(name, value)| (name.into(), FaultValue::Number(value)));
+    let place = FaultSpec {
+        kind: "place".into(),
+        target: FaultTarget::ModelPart("robot".into()),
+        parameters: parameters.into(),
+        duration: None,
+    };
+    now(&*session, key, Input::Fault(place));
+    run_to(&*session, key, 600);
+    let pose = session.observation(key).unwrap().truth.pose;
+    assert!((pose.position_m[0] - 1.0).abs() < 1e-3 && (pose.position_m[1] - 1.5).abs() < 1e-3, "{pose:?}");
+    assert!((pose.rpy_rad[2] - 0.5).abs() < 1e-3, "{pose:?}");
+    host.destroy(key).unwrap();
+}
+
+#[test]
+fn the_mcu_alone_runs_until_its_next_reply() {
+    let temp = Scratch::new();
+    let (host, session, key) = alone(&temp, &answering());
+    let request = RunUntil { deadline: Some(VirtualTime(5000 * MS)), reaching: Some(Milestone::McuReply) };
+    let mut last = VirtualTime(0);
+    for _ in 0..2 {
+        let ticket = session.run_until(key, request).unwrap();
+        let report = finished(&*session, ticket);
+        assert_eq!(report.reason, StopReason::Reached);
+        assert!(report.clock.committed > last && report.clock.committed < VirtualTime(1000 * MS), "{report:?}");
+        last = report.clock.committed;
+    }
     host.destroy(key).unwrap();
 }

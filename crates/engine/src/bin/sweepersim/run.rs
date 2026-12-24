@@ -4,8 +4,9 @@
 
 use super::options::{Origin, RunSpec, START_PRESS_AT};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, offered_firmware, read_firmware, robot_facts, request_board_features, robot_model, EngineHost, HostSettings};
+use sweepersim_engine::host::{json, offered_firmware, read_firmware, robot_facts, scene_station, request_board_features, robot_model, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
+use sweepersim_engine::derived::{Berth, Travel};
 use std::{
     collections::BTreeMap,
     fs::File,
@@ -132,6 +133,29 @@ struct Output {
     cursor: Option<Cursor>,
     written: u64,
     skipped: u64,
+    moved: Moved,
+}
+
+/// What the true poses of the run add up to.
+struct Moved {
+    travel: Travel,
+    pose: [f64; 3],
+    berth: Option<Berth>,
+}
+
+impl Moved {
+    fn to(&mut self, at: VirtualTime, pose: Pose) {
+        self.pose = [pose.position_m[0], pose.position_m[1], pose.rpy_rad[2]];
+        self.travel.to(at.0 as f64 / 1e6, self.pose[0], self.pose[1], None);
+    }
+
+    fn words(&self) -> String {
+        let driven = format!("{:.2} m driven, at most {:.2} m/s", self.travel.distance_m, self.travel.top_speed_m_s);
+        match self.berth.map(|berth| berth.error(self.pose)) {
+            Some(e) => format!("{driven}; {:.3} m and {:.3} rad from docked", e.distance_m, e.heading_error_rad),
+            None => driven,
+        }
+    }
 }
 
 impl Output {
@@ -146,7 +170,6 @@ impl Output {
                 since: self.cursor,
                 from: None,
                 before: None,
-                around: None,
                 filter: EventFilter::default(),
                 limit: NonZeroUsize::new(4096).unwrap(),
                 max_bytes: NonZeroUsize::new(64 << 20).unwrap(),
@@ -154,6 +177,9 @@ impl Output {
             let page = session.events(key, query).map_err(|e| exit(3, format!("run failure: reading events: {e}")))?;
             self.skipped += page.skipped;
             for entry in &page.items {
+                if let Event::Truth(truth) = &entry.event {
+                    self.moved.to(entry.stamp.time, truth.pose);
+                }
                 self.line(&json::event(entry))?;
                 self.written += 1;
             }
@@ -190,7 +216,7 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
     let (host, session) = open_session(&spec, &config, observer)?;
     let info = session.info().map_err(admission)?;
     let key = info.key;
-    let mut output = Output { out, cursor: None, written: 0, skipped: 0 };
+    let mut output = Output { out, cursor: None, written: 0, skipped: 0, moved: moved(&config, session.as_ref(), key)? };
     let header = header_line(&config, &info, end);
     output.line(&header)?;
 
@@ -222,13 +248,25 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
     let _ = output.out.flush();
     let rate = ratio.map_or("n/a".into(), |r| format!("{r:.2}x"));
     eprintln!(
-        "sweepersim: {} session {}: {}; {virtual_s:.3} s virtual in {wall:.3} s wall ({rate}); {} events; exit {code}: {message}",
+        "sweepersim: {} session {}: {}; {virtual_s:.3} s virtual in {wall:.3} s wall ({rate}); {}; {} events; exit {code}: {message}",
         final_info.as_ref().map_or("?", |i| json::mode(i.mode)),
         key.id.serial(),
         report.as_ref().map_or_else(|| "no stop report".into(), stop_summary),
+        output.moved.words(),
         output.written,
     );
     Ok(Exit { code, message })
+}
+
+/// The sums of a run that begins where `session` stands.
+fn moved(config: &SessionConfig, session: &dyn Session, key: SessionKey) -> Result<Moved, Exit> {
+    let start = session.observation(key).map_err(admission)?.truth.pose;
+    let pose = [start.position_m[0], start.position_m[1], start.rpy_rad[2]];
+    let source = config.robot.sdf.to_string_lossy();
+    let robot = robot_facts(source.strip_prefix("builtin:").unwrap_or(&source)).map_err(config_error)?;
+    let station = scene_station(&config.scene.asset).map_err(admission)?;
+    let berth = station.zip(robot.contacts_ahead_m).map(|((description, at), ahead)| Berth::new(&description, at, ahead));
+    Ok(Moved { travel: Travel::from(pose), pose, berth: berth.transpose().map_err(config_error)? })
 }
 
 /// The engine host and its one session, as the run specification asks.
@@ -246,7 +284,7 @@ fn open_session(
         std::fs::create_dir_all(dir).map_err(|e| config_error(format!("{}: {e}", dir.display())))?;
     }
     let session: Arc<dyn Session> = host
-        .create_observed(SessionRole::Independent, CreateSession::Config(config.clone()), observer)
+        .create_observed(SessionRole::Independent, config.clone(), observer)
         .map_err(|error| with_options(error, spec))?;
     Ok((host, session))
 }
@@ -352,8 +390,7 @@ fn drive(
     output: &mut Output,
 ) -> Result<StopReport, Exit> {
     if spec.trace {
-        let trace = TraceConfig { filter: EventFilter::default(), enabled: true };
-        session.configure_trace(key, trace).map_err(admission)?;
+        session.configure_trace(key, true).map_err(admission)?;
     }
     let press = spec.press_start_at.map(|at| {
         let hold = spec.press_hold.unwrap_or(VirtualDuration(250_000_000));

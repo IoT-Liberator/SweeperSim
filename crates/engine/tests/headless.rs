@@ -285,7 +285,6 @@ fn events(session: &dyn Session) -> Vec<(VirtualTime, Event)> {
             since: cursor,
             from: None,
             before: None,
-            around: None,
             filter: EventFilter::default(),
             limit: NonZeroUsize::new(10_000).unwrap(),
             max_bytes: NonZeroUsize::new(1 << 30).unwrap(),
@@ -307,7 +306,7 @@ fn events(session: &dyn Session) -> Vec<(VirtualTime, Event)> {
 
 /// Create, press Start at `press_at`, run to the end; return the events.
 fn native_run(host: &EngineHost, end_s: u64, press_at: u64) -> Vec<(VirtualTime, Event)> {
-    let session = host.create(SessionRole::Independent, CreateSession::Config(native_config(end_s))).unwrap();
+    let session = host.create(SessionRole::Independent, native_config(end_s)).unwrap();
     finish(host, session, end_s, press_at)
 }
 
@@ -327,7 +326,7 @@ fn finish(host: &EngineHost, session: Arc<dyn Session>, end_s: u64, press_at: u6
 #[test]
 fn native_deadlines_steps_and_inputs_land_exactly() {
     let host = EngineHost::new(HostSettings::default());
-    let session = host.create(SessionRole::Independent, CreateSession::Config(native_config(30))).unwrap();
+    let session = host.create(SessionRole::Independent, native_config(30)).unwrap();
     let key = session.info().unwrap().key;
     let ticket = session.inject(key, press(2 * S)).unwrap();
     assert_eq!(session.start(key).unwrap().clock.committed, VirtualTime(0));
@@ -347,7 +346,7 @@ fn native_deadlines_steps_and_inputs_land_exactly() {
         }
         other => panic!("press not applied: {other:?}"),
     }
-    let observation = session.observation(key, ObservationRequest::default()).unwrap();
+    let observation = session.observation(key).unwrap();
     assert_eq!(observation.clock.committed, VirtualTime(2001 * MS));
     assert!(matches!(observation.estimate, EstimateState::Unavailable { .. }));
     assert!(observation.sensors.iter().any(|s| s.sensor.0 == "imu"));
@@ -360,7 +359,7 @@ fn native_deadlines_steps_and_inputs_land_exactly() {
     let metrics = session.metrics(key, MetricsQuery::Run).unwrap();
     assert!(metrics.real_time_ratio.is_some_and(|r| r > 1.0 && r < 80.0), "{metrics:?}");
     assert!(metrics.counters.iter().any(|(name, value)| name == "ticks" && *value > 2001));
-    let reset = session.reset(key, None).unwrap();
+    let reset = session.reset(key).unwrap();
     assert_eq!((reset.key.generation, reset.clock.committed), (Generation(1), VirtualTime(0)));
     let report = wait(session.as_ref(), session.run_until(reset.key, until(30 * S)).unwrap());
     assert_eq!((report.reason, session.info().unwrap().state), (StopReason::End, SessionState::Stopped));
@@ -369,7 +368,7 @@ fn native_deadlines_steps_and_inputs_land_exactly() {
 #[test]
 fn a_long_native_step_can_be_paused() {
     let host = EngineHost::new(HostSettings::default());
-    let session: Arc<dyn Session> = host.create(SessionRole::Independent, CreateSession::Config(native_config(3600))).unwrap();
+    let session: Arc<dyn Session> = host.create(SessionRole::Independent, native_config(3600)).unwrap();
     let key = session.info().unwrap().key;
     session.start(key).unwrap();
     let stepper = {
@@ -392,7 +391,7 @@ fn a_long_native_step_can_be_paused() {
 fn pausing_a_native_session_changes_nothing_it_publishes() {
     let host = EngineHost::new(HostSettings::default());
     let straight = native_run(&host, 60, S);
-    let session = host.create(SessionRole::Independent, CreateSession::Config(native_config(60))).unwrap();
+    let session = host.create(SessionRole::Independent, native_config(60)).unwrap();
     let key = session.info().unwrap().key;
     session.inject(key, press(S)).unwrap();
     session.start(key).unwrap();
@@ -418,7 +417,7 @@ fn a_reader_polling_the_true_state_changes_nothing_a_session_publishes() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let host = EngineHost::new(HostSettings::default());
     let alone = native_run(&host, 20, S);
-    let session = host.create(SessionRole::Independent, CreateSession::Config(native_config(20))).unwrap();
+    let session = host.create(SessionRole::Independent, native_config(20)).unwrap();
     let readouts = session.readouts(session.info().unwrap().key).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let reader = {
@@ -557,7 +556,7 @@ fn a_native_session_beside_an_emulated_one_matches_its_solo_run() {
     .collect();
     let observer = Box::new(std::fs::File::create(&text).unwrap());
     let emulated = host
-        .create_observed(SessionRole::Independent, CreateSession::Config(config), Some(observer))
+        .create_observed(SessionRole::Independent, config, Some(observer))
         .unwrap();
     let key = emulated.info().unwrap().key;
     emulated.start(key).unwrap();
@@ -602,7 +601,7 @@ fn two_emulated_sessions_at_once_each_match_their_solo_run() {
             let text = scratch(name);
             let observer = Box::new(std::fs::File::create(&text).unwrap());
             let session = host
-                .create_observed(SessionRole::Independent, CreateSession::Config(config()), Some(observer))
+                .create_observed(SessionRole::Independent, config(), Some(observer))
                 .unwrap();
             let key = session.info().unwrap().key;
             (session, key, text)
@@ -662,7 +661,7 @@ fn the_names_of_one_robot_are_listed() {
 #[test]
 fn two_sessions_two_histories() {
     let host = EngineHost::new(HostSettings::default());
-    let create = || host.create(SessionRole::Independent, CreateSession::Config(native_config(2))).unwrap();
+    let create = || host.create(SessionRole::Independent, native_config(2)).unwrap();
     let (first, second) = (create(), create());
     // The last simulated millisecond each history reaches.
     let reached = |session: &dyn Session, ms: u64| {

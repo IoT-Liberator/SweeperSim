@@ -39,6 +39,10 @@ pub struct Robot {
     /// centre ahead of the axle midpoint.
     pub radius: f64,
     pub shell_x: f64,
+    /// How far ahead of the axle the two charging contacts are, m.
+    pub contacts_ahead_m: Option<f64>,
+    /// The fastest the maker's firmware drives: m/s forward and rad/s of turn.
+    pub drive_limits: Option<[f64; 2]>,
     /// Distance between the two tyre planes, m.
     pub track: f64,
     /// Floor sensor centres relative to the axle, in model order.

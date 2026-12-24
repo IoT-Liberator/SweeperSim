@@ -10,6 +10,7 @@
 
 use super::library::{invalid, Answer, Fail, DOCK};
 use serde_json::{json, Map, Value};
+use sweepersim_engine::host::RobotFacts;
 
 /// Floor surfaces of the robot models' friction tables that a scene may name.
 pub const MATERIALS: [&str; 6] = ["laminate_wood", "dry_tile", "wet_tile_mop", "low_pile_carpet", "metal", "concrete"];
@@ -20,17 +21,29 @@ const MESHED: [&str; 5] = ["surfaces", "thresholds", "legs", "overhangs", "drops
 /// Depth of the floor of a drop, and the height of walls, as a grid scene's.
 const PIT: f64 = 0.18;
 const WALL: f64 = 0.5;
-/// Height of the S50's lidar plane and of its turret top, nominal estimates:
-/// which overhangs the lidar sees and which the robot cannot pass under.
-const LIDAR_M: f64 = 0.088;
-const ROBOT_M: f64 = 0.097;
+/// A post that reaches above this is listed as a leg in the description of a
+/// packaged scene.
+const LEG_ABOVE_M: f64 = 0.088;
 /// The floor mesh is cut at least this often, m.
 const TILE: f64 = 1.0;
-/// Room the body needs around the start pose, m.
-const BODY: f64 = 0.17;
 const MAX_ITEMS: usize = 256;
 
-pub const LEGEND: &str = "Metres and radians; x grows right, y grows up, z up. walls [x0,y0,x1,y1] solid to 0.5 m. doors [x0,y0,x1,y1] openings cut through walls (a closed door is a wall; no door moves). surfaces {rect:[x0,y0,x1,y1], material, height_m?, bevel_m?}: floor friction for the wheels, raised like a rug when height_m > 0; materials laminate_wood (the default floor), dry_tile, wet_tile_mop, low_pile_carpet, metal, concrete. thresholds {from:[x,y], to:[x,y], height_m, width_m?, bevel_m?, material?}: a bevelled solid strip the robot climbs or not (the S50 model is rated 0.02 m). legs {at:[x,y], radius_m, height_m?}: posts the lidar and bumper meet. overhangs {rect, clearance_m, thickness_m?}: a slab above the floor; an S50 passes under a clearance above about 0.097 m. drops {rect}: no floor, 0.18 m deep, seen by the floor sensors. soft {kind: sofa|beanbag, at:[x,y], size_m?:[width,depth,height], yaw?}: padded bodies that give way (material values are estimates). start_pose and dock [x,y,yaw].";
+/// What of a robot decides which floor it can reach and what its scanner meets.
+#[derive(Clone, Copy)]
+pub struct Chassis {
+    pub radius_m: f64,
+    pub height_m: f64,
+    /// The scanner's plane; the top of a robot without a scanner.
+    pub scan_m: f64,
+}
+
+impl From<&RobotFacts> for Chassis {
+    fn from(robot: &RobotFacts) -> Self {
+        Self { radius_m: robot.radius_m, height_m: robot.height_m, scan_m: robot.scan_height_m.unwrap_or(robot.height_m) }
+    }
+}
+
+pub const LEGEND: &str = "Metres and radians; x grows right, y grows up, z up. walls [x0,y0,x1,y1] solid to 0.5 m. doors [x0,y0,x1,y1] openings cut through walls (a closed door is a wall; no door moves). surfaces {rect:[x0,y0,x1,y1], material, height_m?, bevel_m?}: floor friction for the wheels, raised like a rug when height_m > 0; materials laminate_wood (the default floor), dry_tile, wet_tile_mop, low_pile_carpet, metal, concrete. thresholds {from:[x,y], to:[x,y], height_m, width_m?, bevel_m?, material?}: a bevelled solid strip the robot climbs or not (the S50 model is rated 0.02 m). legs {at:[x,y], radius_m, height_m?}: posts the lidar and bumper meet. overhangs {rect, clearance_m, thickness_m?}: a slab above the floor; the robot passes under a clearance above its height (the S50's is about 0.097 m). drops {rect}: no floor, 0.18 m deep, seen by the floor sensors. soft {kind: sofa|beanbag, at:[x,y], size_m?:[width,depth,height], yaw?}: padded bodies that give way (material values are estimates). start_pose and dock [x,y,yaw].";
 
 /// Text marks of `sweepersim://scene/<id>`, painted in this order.
 pub const MARKS: &str = "c carpet, t tile, m other floor material, = strip or threshold, ~ soft furniture, v drop, n overhang, o leg";
@@ -478,7 +491,7 @@ fn walls(plan: Plan, grid: &[u8], soft: &[Soft], layer: &mut Layer) {
 
 /// Turn the features of `doc` over the wall grid `base` into scene members.
 /// `meshed` is false for a scene the grid holds by itself.
-pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option<[f64; 3]>) -> Answer<Built> {
+pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option<[f64; 3]>, robot: Chassis) -> Answer<Built> {
     let f = parse(plan, doc)?;
     let meshed = MESHED.iter().any(|k| doc.get(*k).is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty())));
     if meshed && doc.get("drop").is_some() {
@@ -515,7 +528,7 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
     }
     for o in &f.overhangs {
         out.marks.push(('n', Area::Rect(o.rect)));
-        if o.clearance < ROBOT_M {
+        if o.clearance < robot.height_m {
             blocked.push(("a low overhang", Area::Rect(o.rect)));
         }
     }
@@ -525,7 +538,7 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
         blocked.push(("a leg", area));
     }
     for (what, area) in &blocked {
-        if area.holds([start[0], start[1]], BODY) {
+        if area.holds([start[0], start[1]], robot.radius_m) {
             return Err(bad("start_pose", format!("the robot would start on or against {what}")));
         }
         if dock.is_some_and(|d| !matches!(area, Area::Turned(..)) && area.holds([d[0], d[1]], 0.0)) {
@@ -538,8 +551,8 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
     // What the lidar plane meets counts as wall for the map's evaluation.
     for i in 0..n {
         let p = plan.centre(i);
-        let low = f.overhangs.iter().any(|o| o.clearance <= LIDAR_M && o.clearance + o.thickness >= LIDAR_M && Area::Rect(o.rect).holds(p, 0.0));
-        let leg = f.legs.iter().any(|l| l.height >= LIDAR_M && Area::Disc(l.at, l.radius).holds(p, 0.0));
+        let low = f.overhangs.iter().any(|o| o.clearance <= robot.scan_m && o.clearance + o.thickness >= robot.scan_m && Area::Rect(o.rect).holds(p, 0.0));
+        let leg = f.legs.iter().any(|l| l.height >= robot.scan_m && Area::Disc(l.at, l.radius).holds(p, 0.0));
         if (low || leg) && out.grid[i] != b'?' {
             out.grid[i] = b'#';
         }
@@ -547,7 +560,7 @@ pub fn build(plan: Plan, base: &[u8], doc: &Value, start: [f64; 3], dock: Option
     for l in &f.legs {
         // A leg thinner than a cell still marks the one it stands in.
         let (i, j) = (((l.at[0] / plan.cell) as usize).min(plan.width - 1), ((l.at[1] / plan.cell) as usize).min(plan.height - 1));
-        if l.height >= LIDAR_M && open(l.at) {
+        if l.height >= robot.scan_m && open(l.at) {
             out.grid[j * plan.width + i] = b'#';
         }
     }
@@ -855,7 +868,7 @@ pub fn describe(plan: Plan, grid: &[u8], start: [f64; 3], dock: Option<[f64; 3]>
     for (low, high) in parts(&obstacles).into_iter().filter(|(low, high)| !in_body(*low, *high)) {
         let (dx, dy) = (high[0] - low[0], high[1] - low[1]);
         let at = [mm((low[0] + high[0]) / 2.0), mm((low[1] + high[1]) / 2.0)];
-        if low[2] < 0.02 && high[2] > LIDAR_M && dx < 0.09 && dy < 0.09 && dx.min(dy) > 0.008 {
+        if low[2] < 0.02 && high[2] > LEG_ABOVE_M && dx < 0.09 && dy < 0.09 && dx.min(dy) > 0.008 {
             if seen.iter().all(|p| (p[0] - at[0]).hypot(p[1] - at[1]) > 0.04) {
                 seen.push(at);
                 let radius = mm((dx.max(dy) / 2.0).max(0.004));

@@ -341,8 +341,6 @@ pub fn event(entry: &EventEntry) -> String {
 pub fn clock(clock: &Clock) -> String {
     let frontier = match &clock.frontier {
         Frontier::Coherent => "coherent".to_string(),
-        Frontier::SlotLocal(slot) => format!("slot:{}", slot.0),
-        Frontier::PeripheralEvent(d) => format!("peripheral:{}", domain(d)),
         Frontier::Unpublished => "unpublished".into(),
     };
     let mut slots = Object::new();
@@ -360,13 +358,10 @@ pub fn stop_reason(reason: &StopReason) -> String {
     match reason {
         StopReason::Deadline => "deadline".into(),
         StopReason::End => "end".into(),
-        StopReason::Condition(i) => format!("condition:{i}"),
-        StopReason::StopPoint(id) => format!("stop_point:{}", id.0),
-        StopReason::Fault(kind) => format!("fault:{}", fault_kind(*kind)),
         StopReason::Paused(cause) => format!("paused:{}", format!("{cause:?}").to_lowercase()),
+        StopReason::Reached => "reached".into(),
         StopReason::Stopped => "stopped".into(),
         StopReason::StepCompleted => "step_completed".into(),
-        StopReason::Quiescent => "quiescent".into(),
         StopReason::Failed(_) => "failed".into(),
     }
 }
@@ -444,16 +439,10 @@ pub fn capabilities(caps: &Capabilities) -> String {
         LandingSupport::Any { resolution } => Object::new().raw("any", &duration(resolution.0)).finish(),
     };
     let steps = array(
-        [
-            ("instruction", caps.slots.values().any(|s| s.instruction_step != StepSupport::Unsupported)),
-            ("peripheral_event", caps.peripheral_step),
-            ("world", caps.world_step),
-            ("sync_boundary", caps.sync_step),
-            ("native_tick", caps.native_tick),
-        ]
-        .into_iter()
-        .filter(|(_, on)| *on)
-        .map(|(name, _)| quoted(name)),
+        [("sync_boundary", caps.sync_step), ("native_tick", caps.native_tick)]
+            .into_iter()
+            .filter(|(_, on)| *on)
+            .map(|(name, _)| quoted(name)),
     );
     let mut slots = Object::new();
     for (slot, s) in &caps.slots {
@@ -492,8 +481,9 @@ pub fn capabilities(caps: &Capabilities) -> String {
                 Object::new().str("id", &s.id.0).str("layer", layer(s.layer)).str("unit", &s.unit).finish()
             })),
         )
-        .bool("replay", caps.replay)
-        .raw("snapshots", &array(caps.snapshots.iter().map(|s| quoted(&format!("{s:?}").to_lowercase()))))
+        // Every recording starts with these two: no session replays or snapshots.
+        .bool("replay", false)
+        .raw("snapshots", "[]")
         .finish()
 }
 

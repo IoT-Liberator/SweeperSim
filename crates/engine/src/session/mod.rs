@@ -10,7 +10,6 @@ mod config;
 mod control;
 mod identity;
 mod observe;
-mod record;
 mod stream;
 mod time;
 
@@ -19,11 +18,10 @@ pub use config::*;
 pub use control::*;
 pub use identity::*;
 pub use observe::*;
-pub use record::*;
 pub use stream::*;
 pub use time::*;
 
-use std::{io::Write, num::NonZeroU32, sync::Arc};
+use std::{num::NonZeroU32, sync::Arc};
 
 /// Current identity and last published state. Re-query by ID after reset or
 /// restore; older timeline keys must not mutate the replacement generation.
@@ -39,20 +37,13 @@ pub struct SessionInfo {
     pub last_stop: Option<StopReport>,
 }
 
-/// Explicit creation selection. Replay builds a fresh independent timeline.
-#[derive(Clone, Debug, PartialEq)]
-pub enum CreateSession {
-    Config(SessionConfig),
-    Replay(ReplayRequest),
-}
-
 /// Registry and ownership boundary within one simulator host. Application
 /// creation is reserved for its owner; attach is lookup only.
 pub trait SessionHost: Send + Sync {
     /// Every built-in robot, then those of the caller's own description files.
     fn catalog(&self, extra: &[std::path::PathBuf]) -> SessionResult<Vec<RobotDescriptor>>;
     /// Reserve an empty application designation atomically with creation.
-    fn create(&self, role: SessionRole, request: CreateSession) -> SessionResult<Arc<dyn Session>>;
+    fn create(&self, role: SessionRole, config: SessionConfig) -> SessionResult<Arc<dyn Session>>;
     fn list(&self) -> SessionResult<Vec<SessionInfo>>;
     fn session(&self, id: SessionId) -> SessionResult<Arc<dyn Session>>;
     /// Return the designated session, or None without starting a robot.
@@ -74,36 +65,20 @@ pub trait Session: Send + Sync {
     /// Start open-ended execution from the paused frontier.
     fn resume(&self, key: SessionKey) -> SessionResult<RunTicket>;
     fn stop(&self, key: SessionKey) -> SessionResult<StopReport>;
-    fn reset(
-        &self,
-        key: SessionKey,
-        replacement: Option<SessionConfig>,
-    ) -> SessionResult<SessionInfo>;
+    fn reset(&self, key: SessionKey) -> SessionResult<SessionInfo>;
     fn set_pace(&self, key: SessionKey, pace: Pace) -> SessionResult<()>;
     fn step(&self, key: SessionKey, unit: StepUnit, count: NonZeroU32)
         -> SessionResult<StopReport>;
 
-    fn observation(
-        &self,
-        key: SessionKey,
-        request: ObservationRequest,
-    ) -> SessionResult<Arc<Observation>>;
+    fn observation(&self, key: SessionKey) -> SessionResult<Arc<Observation>>;
     fn metrics(&self, key: SessionKey, query: MetricsQuery) -> SessionResult<MetricsInterval>;
     fn events(&self, key: SessionKey, query: EventQuery) -> SessionResult<EventPage>;
     fn readouts(&self, key: SessionKey) -> SessionResult<Arc<crate::Readouts>>;
-    fn configure_trace(&self, key: SessionKey, config: TraceConfig) -> SessionResult<()>;
+    /// Switch the optional producers of events on or off, all together.
+    fn configure_trace(&self, key: SessionKey, on: bool) -> SessionResult<()>;
 
     fn inject(&self, key: SessionKey, request: Injection) -> SessionResult<InjectionTicket>;
     fn poll_injection(&self, ticket: InjectionTicket) -> SessionResult<InjectionStatus>;
-    fn faults(&self, key: SessionKey) -> SessionResult<Vec<FaultInstance>>;
-    fn pins(&self, key: SessionKey, ids: &[ChannelId]) -> SessionResult<Vec<PinState>>;
-
-    fn stop_points(&self, key: SessionKey) -> SessionResult<Vec<StopPoint>>;
-    fn edit_stop_points(
-        &self,
-        key: SessionKey,
-        edits: &[StopPointEdit],
-    ) -> SessionResult<Vec<StopPoint>>;
     fn cpu_state(&self, key: SessionKey, slot: &SlotId) -> SessionResult<CpuState>;
     /// Read bytes without guest-visible effects or fail the request.
     fn read_memory(
@@ -112,48 +87,4 @@ pub trait Session: Send + Sync {
         slot: &SlotId,
         range: MemoryRange,
     ) -> SessionResult<Vec<u8>>;
-    fn peripherals(
-        &self,
-        key: SessionKey,
-        slot: &SlotId,
-    ) -> SessionResult<Vec<PeripheralDescriptor>>;
-    fn read_peripheral(
-        &self,
-        key: SessionKey,
-        slot: &SlotId,
-        id: &str,
-    ) -> SessionResult<PeripheralState>;
-    fn disassemble(
-        &self,
-        key: SessionKey,
-        slot: &SlotId,
-        at: Option<Address>,
-        before: u32,
-        count: NonZeroU32,
-    ) -> SessionResult<Vec<Instruction>>;
-    fn symbols(
-        &self,
-        key: SessionKey,
-        slot: &SlotId,
-        query: SymbolQuery,
-        limit: NonZeroU32,
-    ) -> SessionResult<Vec<Symbol>>;
-
-    fn snapshots(&self, key: SessionKey) -> SessionResult<Vec<SnapshotInfo>>;
-    fn save_snapshot(
-        &self,
-        key: SessionKey,
-        request: SnapshotRequest,
-    ) -> SessionResult<SnapshotInfo>;
-    fn restore_snapshot(&self, key: SessionKey, id: SnapshotId) -> SessionResult<SessionInfo>;
-    fn delete_snapshot(&self, key: SessionKey, id: SnapshotId) -> SessionResult<()>;
-    fn record_header(&self, key: SessionKey) -> SessionResult<RecordHeader>;
-    /// Called off the UI thread, streaming a stable export cut to a caller's
-    /// writer. Writer I/O must occur outside the engine owner's command loop.
-    fn export(
-        &self,
-        key: SessionKey,
-        kind: ExportKind,
-        writer: &mut dyn Write,
-    ) -> SessionResult<ExportReport>;
 }

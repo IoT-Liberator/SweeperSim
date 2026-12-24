@@ -2,7 +2,6 @@
 //! over standard input and output. This module is the wire layer; `adapter`
 //! holds the tools and `worker` the process each session runs in.
 mod adapter;
-mod align;
 mod assert;
 mod library;
 mod process;

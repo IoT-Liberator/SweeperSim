@@ -261,25 +261,29 @@ optional `dock` and:
 | `surfaces` | `{rect, material?, height_m?, bevel_m?}` | `material` `laminate_wood` (the floor elsewhere), `dry_tile`, `wet_tile_mop`, `low_pile_carpet` (default), `metal`, `concrete`; `height_m` 0..0.03 (0) raises it as a rug |
 | `thresholds` | `{from, to, height_m, width_m?, bevel_m?, material?}` | height 0.001..0.05, width 0.035; the S50 model is rated for 0.02 |
 | `legs` | `{at, radius_m, height_m?}` | radius 0.004..0.15, height 0.4 |
-| `overhangs` | `{rect, clearance_m, thickness_m?}` | an S50 passes under a clearance above about 0.097 |
+| `overhangs` | `{rect, clearance_m, thickness_m?}` | a robot passes under a clearance above its height, about 0.097 for the S50 |
 | `drops` | `{rect}` | no floor, 0.18 m deep |
 | `soft` | `{kind, at, size_m?, yaw?}` | `kind` `sofa` or `beanbag`; material values are estimates ([physics-models.md](physics-models.md)) |
 
 Any other member is an error. A material sets the drive wheels' friction.
 Surfaces, thresholds, legs, overhangs and drops make the scene a mesh
 ([scene-format.md](scene-format.md)). A grid's single step edge (`drop`) cannot
-be mixed with them; give `drops`. The robot's passing height (0.097 m) and the
-lidar plane (0.088 m) are nominal estimates, used to decide what floor is
-reachable and what counts as wall in the map's evaluation.
+be mixed with them; give `drops`.
+
+The robot's description decides what a registered scene means to it: the floor
+it can reach (its shell's radius and height) and what counts as wall (the height
+of its scanner). `scene_register` checks the scene with the server's first
+`--robot`, and each session with its own.
 
 ## Evaluation
 
 `run_evaluate` compares the true trajectory with the floor plan: swept coverage
-of the reachable floor (a disc of radius 0.175 m by default for built-in robots,
-the body, not the brush), distance, bumper and cliff events, odometry error of
+of the reachable floor (a disc of the shell's radius unless `radius_m` is given:
+the body, not the brush), distance, speed, seconds in which a drive wheel slipped
+(`wheel_slip_s`), bumper and cliff events, odometry error of
 `@pose`, the map of `@map`, pose relative to the dock, time per `@phase`. These
-are estimates from the floor plan, not measurements of a real robot. With the
-a robot with a charging side or on a board, `battery` reports the state of charge,
+are estimates from the floor plan, not measurements of a real robot. On a robot
+with a charging side or on a board, `battery` reports the state of charge,
 charging time and dock contact; the pack's figures are the model's.
 
 `map` has `occupied_precision`, `free_accuracy` and `wall_recall` (ratios) and
@@ -292,9 +296,12 @@ large error with a small aligned one is a good map in a shifted frame. Both are
 null below 20 occupied cells.
 
 `dock.distance_m` and `dock.heading_error_rad` (also `dock` in `robot_state`)
-are against the pose of a seated S50, 0.232 m in front of the station facing it:
-both are 0 when perfectly docked. `from_station_origin_m` and
-`from_station_outward_heading_rad` are against the station's own origin.
+are against the pose of the seated robot, facing the station with its charging
+contacts on the station's: both are 0 when perfectly docked.
+`from_station_origin_m` and `from_station_outward_heading_rad` are against the
+station's own origin. `dock` is null without a station in the scene, and on a
+robot whose description does not place its
+charging contacts.
 
 ### Assertions
 

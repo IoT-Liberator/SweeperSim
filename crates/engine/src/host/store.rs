@@ -169,12 +169,6 @@ impl EventStore {
     }
 
     pub(crate) fn query(&self, query: &EventQuery) -> SessionResult<EventPage> {
-        if query.around.is_some() {
-            return Err(SessionError::Unsupported {
-                operation: "events",
-                detail: "anchored look-behind queries are not implemented yet".into(),
-            });
-        }
         let oldest = self.cursor(self.oldest);
         let tail = self.cursor(self.appended);
         let mut skipped = 0;
@@ -257,7 +251,6 @@ mod tests {
             since,
             from: None,
             before: None,
-            around: None,
             filter: EventFilter::default(),
             limit: NonZeroUsize::new(limit).unwrap(),
             max_bytes: NonZeroUsize::new(1 << 20).unwrap(),

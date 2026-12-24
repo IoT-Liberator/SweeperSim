@@ -83,13 +83,13 @@ impl<L: FnMut() -> Option<String>, W: Write> Lines<L, W> {
             Line::Resume => {
                 self.paused = false;
                 self.say(Report::Paused(false));
-                Command::Run { deadline: self.deadline.take() }
+                Command::Run(RunUntil { deadline: self.deadline.take(), ..RunUntil::default() })
             }
             Line::PauseAt { ns } if self.paused => {
                 self.deadline = Some(VirtualTime(ns));
                 return None;
             }
-            Line::PauseAt { ns } => Command::Run { deadline: Some(VirtualTime(ns)) },
+            Line::PauseAt { ns } => Command::Run(RunUntil { deadline: Some(VirtualTime(ns)), ..RunUntil::default() }),
             Line::Key(key) => {
                 let id = match key {
                     'A' => "start",
@@ -133,7 +133,7 @@ impl<L: FnMut() -> Option<String>, W: Write> Commands for Lines<L, W> {
     fn try_next(&mut self, now: VirtualTime) -> Result<Command, TryRecvError> {
         // The run of the lines goes on until a line stops it.
         if !std::mem::replace(&mut self.started, true) {
-            return Ok(Command::Run { deadline: None });
+            return Ok(Command::Run(RunUntil::default()));
         }
         if let Some(Ok(answer)) = self.answer.as_ref().map(Receiver::try_recv) {
             self.answer = None;

@@ -2,11 +2,11 @@
 //! `sweepersim`: the headless command line of the simulator.
 //!
 //! CLI runs and the MCP server over local stdio both use EngineHost and the
-//! Session contract. The `test` subcommand remains reserved.
+//! Session contract.
 //!
 //! Exit codes: 0 success, 1 the run ended before its deadline (wall limit,
 //! stop), 2 configuration error, 3 run failure (backend failure, lost
-//! output); 4 (nondeterminism) and 5 (firmware build) are reserved for `test`.
+//! output).
 
 mod options;
 mod run;
@@ -95,8 +95,6 @@ sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--
   --workspace DIR names the only directory clients may read and write; --allow-code lets
   them run their own builds from it, with the owner's rights. --unicorn-library, --shim-dir,
   --unicorn-worker enable emulated Linux; --hang-timeout-s N bounds a silent firmware.
-sweepersim test
-  Reserved, not implemented in this build.
 Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure.";
 
 fn usage() -> String {
@@ -159,7 +157,7 @@ fn capabilities(args: &[String]) -> Exit {
     use SessionOperation::*;
     let all = [
         Start, RunUntil, Resume, Pause, Stop, Reset, SetPace, Step, Observation, Metrics, Events,
-        ConfigureTrace, Inject, StopPoints, Inspect, Snapshots, RecordHeader, Export,
+        ConfigureTrace, Inject,
     ];
     println!("robot: {robot} (SWEEPERSIM_ROBOT names another)");
     for (name, caps) in &backends {
@@ -174,14 +172,9 @@ fn capabilities(args: &[String]) -> Exit {
         let injectable: Vec<&str> =
             caps.channels.iter().filter(|c| c.can_inject).map(|c| c.id.0.as_str()).collect();
         println!("  bus inputs:  {injectable:?}");
-        let steps = [
-            ("sync_boundary", caps.sync_step),
-            ("native_tick", caps.native_tick),
-            ("world", caps.world_step),
-            ("peripheral_event", caps.peripheral_step),
-        ];
+        let steps = [("sync_boundary", caps.sync_step), ("native_tick", caps.native_tick)];
         let steps: Vec<&str> = steps.iter().filter(|(_, on)| *on).map(|(n, _)| *n).collect();
-        println!("  steps:       {steps:?}; instruction steps on no slot");
+        println!("  steps:       {steps:?}");
         println!("  pace:        factors: {}; changes while running: {}", caps.pace_factors, caps.pace_while_running);
         println!("  event times: {:?}", caps.event_timing);
         let channels: Vec<&str> = caps.channels.iter().map(|c| c.id.0.as_str()).collect();
@@ -210,10 +203,6 @@ fn dispatch(args: &[String]) -> Exit {
         Some("mcp-worker") => {
             std::process::exit(if mcp::worker::serve() == ExitCode::SUCCESS { 0 } else { 3 })
         }
-        Some("test") => exit(
-            2,
-            "sweepersim test is reserved (scenarios with assertions and JUnit output) and not implemented in this build",
-        ),
         Some("--help" | "-h" | "help") => {
             println!("{}", usage());
             exit(0, "success")

@@ -128,7 +128,6 @@ fn slots(execution: Execution, names: &[String; 2]) -> BTreeMap<SlotId, SlotCapa
         .map(|slot| {
             let caps = SlotCapabilities {
                 execution,
-                instruction_step: StepSupport::Unsupported,
                 operations: BTreeSet::new(),
             };
             (SlotId(slot.clone()), caps)
@@ -145,7 +144,6 @@ fn native_for(robot: &Robot) -> Capabilities {
     use SessionOperation::*;
     let library = SlotCapabilities {
         execution: Execution::Native,
-        instruction_step: StepSupport::Unsupported,
         operations: BTreeSet::new(),
     };
     Capabilities {
@@ -172,20 +170,14 @@ fn native_for(robot: &Robot) -> Capabilities {
             signal("wheel.right.duty", SignalLayer::Actuator, "1"),
         ],
         focus_mcu: robot.slot(Role::Motion).map(|name| SlotId(name.into())),
-        peripheral_step: false,
         // A control tick contains four physics integrations.
-        world_step: false,
         sync_step: true,
         native_tick: true,
-        replay: false,
-        snapshots: BTreeSet::new(),
-        pins_drivable: BTreeSet::new(),
         // The turret cap's switch is an input of firmware sessions only.
         buttons: buttons().into_iter().chain(["cap".into()]).collect(),
-        world_edit: false,
         fault_kinds: all_faults(),
-        conditions: BTreeSet::new(),
-        matchers: BTreeSet::new(),
+        drive: false,
+        milestones: BTreeSet::new(),
     }
 }
 
@@ -231,19 +223,13 @@ fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTime>) -> Cap
             signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%"),
         ],
         focus_mcu: Some(SlotId(names[1].clone())),
-        peripheral_step: false,
-        world_step: false,
         sync_step: false,
         native_tick: false,
-        replay: false,
-        snapshots: BTreeSet::new(),
-        pins_drivable: BTreeSet::new(),
         buttons: buttons(),
-        world_edit: false,
         // The processor link and halts belong to firmware sessions.
         fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
-        conditions: BTreeSet::new(),
-        matchers: BTreeSet::new(),
+        drive: false,
+        milestones: BTreeSet::new(),
     }
 }
 
@@ -272,7 +258,10 @@ fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
         slots: slot,
         channels: whole.channels.into_iter().filter(|c| c.domain == Domain::Slot(SlotId(mcu.into()))).collect(),
         signals: vec![signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%")],
-        fault_kinds: BTreeSet::new(),
+        // Placed by hand, in a scene with room.
+        fault_kinds: ["place".to_string()].into(),
+        drive: true,
+        milestones: [Milestone::McuReply, Milestone::ImuRead].into(),
         ..whole
     }
 }
@@ -283,7 +272,6 @@ fn images_for(config: &SessionConfig) -> Capabilities {
     use SessionOperation::*;
     let slot = |image: &SlotImage| SlotCapabilities {
         execution: Execution::Emulated,
-        instruction_step: StepSupport::Unsupported,
         operations: match image {
             SlotImage::Custom { .. } => [SlotOperation::Registers, SlotOperation::ReadPhysicalMemory].into(),
             _ => BTreeSet::new(),
@@ -306,23 +294,17 @@ fn images_for(config: &SessionConfig) -> Capabilities {
             signal("wheel.right.duty", SignalLayer::Actuator, "1"),
         ],
         focus_mcu: None,
-        peripheral_step: false,
-        world_step: false,
         sync_step: true,
         native_tick: false,
-        replay: false,
-        snapshots: BTreeSet::new(),
-        pins_drivable: BTreeSet::new(),
         buttons: crate::robot_classes::IMAGE_BUTTONS.into_iter().map(String::from).collect(),
-        world_edit: false,
         // One processor: no link, nothing to halt, and no switch under the
         // scanner's cap.
         fault_kinds: all_faults()
             .into_iter()
             .filter(|k| !k.starts_with("link_") && k != "processor_halt" && k != "cap_pressed")
             .collect(),
-        conditions: BTreeSet::new(),
-        matchers: BTreeSet::new(),
+        drive: false,
+        milestones: BTreeSet::new(),
     }
 }
 
@@ -381,6 +363,11 @@ pub struct RobotFacts {
     pub cap_switch: bool,
     pub wheel_currents: bool,
     pub fan_tach: bool,
+    /// How high the body reaches, and the scanner's plane, m.
+    pub height_m: f64,
+    pub scan_height_m: Option<f64>,
+    /// The charging contacts, ahead of the axle, m.
+    pub contacts_ahead_m: Option<f64>,
 }
 
 /// What the description `value` names says, for a test bench.
@@ -401,6 +388,9 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         cap_switch: robot.model.lds_cap_trigger.is_some(),
         wheel_currents: robot.model.wheel_motor.is_some(),
         fan_tach: robot.motor_feedback.is_some(),
+        height_m: robot.height(),
+        scan_height_m: robot.scan_height(),
+        contacts_ahead_m: robot.contacts_ahead_m,
     })
 }
 
@@ -507,6 +497,18 @@ fn scene_command(asset: &Path, start: &StartPose) -> SessionResult<String> {
     words[5] = pose.position_m[1].to_string();
     words[6] = pose.rpy_rad[2].to_string();
     Ok(words.join(" "))
+}
+
+/// The station a scene file stands up: its description and `[x, y, yaw]`.
+pub fn scene_station(asset: &Path) -> SessionResult<Option<(String, [f64; 3])>> {
+    let invalid_scene = |detail: String| SessionError::InvalidArgument { detail };
+    let command = scene_command(asset, &StartPose::Dock)?;
+    let spec = crate::library_runner::engine::SceneSpec::parse(&command).map_err(invalid_scene)?;
+    let read = |placed: crate::dock::Placement| {
+        let text = std::fs::read_to_string(&placed.file);
+        text.map(|text| (text, placed.at)).map_err(|e| invalid_scene(format!("dock {}: {e}", placed.file.display())))
+    };
+    spec.ground.dock.map(read).transpose()
 }
 
 fn existing(path: &Path, what: &str) -> SessionResult<()> {
@@ -731,7 +733,7 @@ impl EngineHost {
         let plan = session_loop::RobotPlan {
             setup: Box::new(setup),
             class,
-            manner: Manner { backend, self_paced: false, live_inputs: false },
+            manner: Manner { backend, self_paced: false, live_inputs: alone },
             end: config.end,
             initial: at_time_zero(),
             scheduled: None,
@@ -865,12 +867,9 @@ impl EngineHost {
     pub fn create_observed(
         &self,
         role: SessionRole,
-        request: CreateSession,
+        config: SessionConfig,
         observer: Option<Box<dyn Write + Send>>,
     ) -> SessionResult<Arc<dyn Session>> {
-        let CreateSession::Config(config) = request else {
-            return unsupported("create", "replay needs the run record (migration step 6)");
-        };
         let built = self.build(&config)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
@@ -995,8 +994,8 @@ impl SessionHost for EngineHost {
         }).collect()
     }
 
-    fn create(&self, role: SessionRole, request: CreateSession) -> SessionResult<Arc<dyn Session>> {
-        self.create_observed(role, request, None)
+    fn create(&self, role: SessionRole, config: SessionConfig) -> SessionResult<Arc<dyn Session>> {
+        self.create_observed(role, config, None)
     }
 
     fn list(&self) -> SessionResult<Vec<SessionInfo>> {

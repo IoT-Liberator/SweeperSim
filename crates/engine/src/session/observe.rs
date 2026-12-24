@@ -166,13 +166,6 @@ pub enum EstimateState {
     Available(FirmwareEstimate),
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct ObservationRequest {
-    pub include_lidar: bool,
-    pub include_map: bool,
-    pub include_path: bool,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Observation {
     pub clock: Clock,

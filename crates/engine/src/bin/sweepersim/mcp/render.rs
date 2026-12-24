@@ -2,6 +2,7 @@
 //! the same views as SVG.
 
 use super::record::Record;
+use sweepersim_engine::derived::to_scene;
 use std::fmt::Write as _;
 
 const PALETTE: [[u8; 3]; 9] = [
@@ -97,7 +98,7 @@ fn picture(record: &Record, view: &str) -> Picture {
                         b'.' => 8,
                         _ => continue,
                     };
-                    let at = record.to_world(map.origin[0] + (i as f64 + 0.5) * map.cell, map.origin[1] + (j as f64 + 0.5) * map.cell);
+                    let at = to_scene(record.start, map.origin[0] + (i as f64 + 0.5) * map.cell, map.origin[1] + (j as f64 + 0.5) * map.cell);
                     let (x, y) = ((at[0] / scene.cell).floor(), (at[1] / scene.cell).floor());
                     if x >= 0.0 && y >= 0.0 && (x as usize) < scene.width && (y as usize) < scene.height {
                         let cell = &mut p.cells[y as usize * scene.width + x as usize];

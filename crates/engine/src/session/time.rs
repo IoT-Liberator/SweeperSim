@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{
-    Address, ChannelId, ContactSelector, Cursor, Domain, Point2, SessionKey, SignalId, SlotId,
-    Stamp,
-};
-use std::{
-    collections::BTreeMap,
-    num::{NonZeroU32, NonZeroU64},
-};
+use super::{Cursor, SessionKey, SlotId, Stamp};
+use std::{collections::BTreeMap, num::NonZeroU64};
 
 /// Nanoseconds since the beginning of a generation, rounded down when
 /// projecting a domain tick. Internal scheduling retains native tick precision.
@@ -40,51 +34,14 @@ pub struct DomainClock {
     pub ticks_per_second: NonZeroU64,
 }
 
-/// A debug stop can leave a partly executed quantum. Published world/frame
-/// data remains at the last coherent barrier until the quantum is settled.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// How far the published world and frame data reach.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Frontier {
     Coherent,
-    SlotLocal(SlotId),
-    PeripheralEvent(Domain),
     /// The backend holds at a safe point of its own that it does not
     /// time-stamp; `committed` is the newest time it did publish, a lower
     /// bound of where it stands.
     Unpublished,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Edge {
-    Rising,
-    Falling,
-    Either,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Access {
-    Read,
-    Write,
-    ReadWrite,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Region {
-    Circle { center: Point2, radius_m: f64 },
-    Polygon(Vec<Point2>),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Crossing {
-    Enter,
-    Exit,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Comparison {
-    Less,
-    Greater,
-    Equal,
-    NotEqual,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -95,73 +52,22 @@ pub enum FaultKind {
     ProcessorReset,
 }
 
-/// Built-in deterministic predicates. Adapters resolve symbols, aliases, and
-/// relative time. Decoded predicates and line regexes name versioned matchers.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Condition {
-    Time(VirtualTime),
-    Breakpoint {
-        slot: SlotId,
-        address: Address,
-    },
-    Watchpoint {
-        slot: SlotId,
-        address: Address,
-        bytes: NonZeroU32,
-        access: Access,
-        value: Option<Vec<u8>>,
-    },
-    BusBytes {
-        channel: ChannelId,
-        pattern: Vec<Option<u8>>,
-    },
-    GpioEdge {
-        channel: ChannelId,
-        edge: Edge,
-    },
-    DigitalLevel {
-        channel: ChannelId,
-        high: bool,
-    },
-    ConsoleLine {
-        channel: ChannelId,
-        bytes: Vec<u8>,
-    },
-    PoseRegion {
-        region: Region,
-        crossing: Crossing,
-    },
-    Contact {
-        selector: ContactSelector,
-        active: bool,
-    },
-    Signal {
-        signal: SignalId,
-        comparison: Comparison,
-        value: f64,
-        held_for: VirtualDuration,
-    },
-    Fault(Option<FaultKind>),
-    Matcher {
-        id: String,
-        channel: ChannelId,
-        arguments: Vec<u8>,
-    },
+/// Something a robot does that a run can wait for.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Milestone {
+    /// Its motion processor's next answer to a version request. A run that
+    /// waits for one asks, once the processor has answered before.
+    McuReply,
+    /// The next time its motion processor reads the IMU.
+    ImuRead,
 }
 
-/// Stop on the Nth occurrence of a predicate during this run or installation.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Trigger {
-    pub condition: Condition,
-    pub occurrence: NonZeroU64,
-}
-
-/// First eligible stop wins. An empty request is an open-ended run.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Where a run stops; with nothing set it is open-ended.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RunUntil {
     pub deadline: Option<VirtualTime>,
-    pub conditions: Vec<Trigger>,
-    pub stop_on_faults: Vec<FaultKind>,
+    /// Stop at the next of these, if it comes before the deadline.
+    pub reaching: Option<Milestone>,
 }
 
 /// A generation-scoped token. Wait deadlines and cancellation belong to the
@@ -181,31 +87,22 @@ pub enum PauseCause {
 }
 
 /// One explicit advancement unit, with optional batching at the call site.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StepUnit {
-    Instruction(SlotId),
-    PeripheralEvent,
-    World,
     SyncBoundary,
     NativeTick,
 }
-
-/// Identifies a persistent stop point in the generation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct StopPointId(pub NonZeroU64);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StopReason {
     Deadline,
     /// Execution reached the configured end of the timeline.
     End,
-    Condition(usize),
-    StopPoint(StopPointId),
-    Fault(FaultKind),
+    /// The awaited [`Milestone`] came.
+    Reached,
     Paused(PauseCause),
     Stopped,
     StepCompleted,
-    Quiescent,
     Failed(super::SessionError),
 }
 

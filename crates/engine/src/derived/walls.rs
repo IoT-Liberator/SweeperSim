@@ -1,7 +1,7 @@
-//! How far a firmware's wall points are from the true walls, and the rigid
-//! offset that fits them best. Plain geometry over the floor plan.
+//! How far wall points are from the true walls, and the rigid offset that fits
+//! them best. Plain geometry over the floor plan.
 
-use super::library::Scene;
+use super::FloorPlan;
 
 /// Points farther than this from any wall do not pull the fit.
 const REACH: f64 = 0.25;
@@ -27,9 +27,9 @@ fn to_segment(p: [f64; 2], [ax, ay, bx, by]: [f64; 4]) -> (f64, [f64; 2]) {
 }
 
 impl Walls {
-    pub fn new(scene: &Scene) -> Self {
-        let (w, h, c) = (scene.width, scene.height, scene.cell);
-        let at = |i: usize, j: usize| scene.grid[j * w + i];
+    pub fn new(floor: &FloorPlan) -> Self {
+        let (w, h, c) = (floor.width, floor.height, floor.cell);
+        let at = |i: usize, j: usize| floor.grid[j * w + i];
         let mut segments = Vec::new();
         for j in 0..h {
             for i in 0..w {
@@ -43,7 +43,7 @@ impl Walls {
                     (j > 0, (i, j.wrapping_sub(1)), [x0, y0, x1, y0]),
                     (j + 1 < h, (i, j + 1), [x0, y1, x1, y1]),
                 ] {
-                    if inside && Scene::open(at(open.0, open.1)) {
+                    if inside && FloorPlan::open(at(open.0, open.1)) {
                         segments.push(segment);
                     }
                 }
@@ -195,16 +195,20 @@ fn solve(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Option<[f64; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn a_shifted_and_turned_map_is_found_again() {
-        let scene = Scene::client(
-            "t",
-            &json!({"width_m":4,"height_m":3,"walls":[[1.0,1.0,1.6,1.3]],"start_pose":[2.5,1.5,0]}),
-        )
-        .unwrap_or_else(|_| panic!("scene"));
-        let walls = Walls::new(&scene);
+        // A 4 x 3 m room of 5 cm cells with a box from (1.0, 1.0) to (1.6, 1.3).
+        let (width, height) = (80, 60);
+        let grid: Vec<u8> = (0..width * height)
+            .map(|k| {
+                let (x, y) = (k % width, k / width);
+                let wall = x == 0 || y == 0 || x + 1 == width || y + 1 == height;
+                let boxed = (20..=32).contains(&x) && (20..=26).contains(&y);
+                if wall || boxed { b'#' } else { b'.' }
+            })
+            .collect();
+        let walls = Walls::new(&FloorPlan { width, height, cell: 0.05, grid: &grid, no_go: &[] });
         // Points on the true faces of the room and the box.
         let mut truth = Vec::new();
         for i in 0..60 {

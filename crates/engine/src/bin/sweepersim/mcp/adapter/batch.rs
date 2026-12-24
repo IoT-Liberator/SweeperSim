@@ -170,7 +170,7 @@ impl Adapter {
                 recipe.duration_ms = scenario["duration_ms"].as_u64();
             }
             let facts = &self.model(&json!(recipe.model))?.facts;
-            let (radius, slots, floors) = (facts.radius_m.min(0.17), facts.slots.clone(), facts.floor_sensors.clone());
+            let (radius, slots, floors) = (facts.radius_m, facts.slots.clone(), facts.floor_sensors.clone());
             for fault in scenario["faults"].as_array().into_iter().flatten() {
                 fault_input(fault, &recipe.scene, radius, &slots, &floors)?;
             }

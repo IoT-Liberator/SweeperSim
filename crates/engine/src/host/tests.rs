@@ -225,7 +225,6 @@ fn reset_starts_a_new_generation_and_retires_old_keys() {
             since: None,
             from: None,
             before: None,
-            around: None,
             filter: EventFilter::default(),
             limit: std::num::NonZeroUsize::new(100).unwrap(),
             max_bytes: std::num::NonZeroUsize::new(1 << 20).unwrap(),
@@ -233,7 +232,7 @@ fn reset_starts_a_new_generation_and_retires_old_keys() {
         session.events(k, query)
     };
     assert!(!events(key(0)).unwrap().items.is_empty());
-    let info = session.reset(key(0), None).unwrap();
+    let info = session.reset(key(0)).unwrap();
     assert_eq!((info.key, info.state, info.clock.committed), (key(1), SessionState::Paused, VirtualTime(0)));
     assert!(matches!(session.resume(key(0)), Err(SessionError::InvalidState { .. })));
     assert!(matches!(session.poll_run(ticket), Err(SessionError::InvalidState { .. })));
@@ -248,7 +247,7 @@ fn inputs_admitted_before_a_reset_do_not_reach_the_new_generation() {
     let session = handle(native_capabilities(None).unwrap(), None, false);
     let press = Injection { when: Landing::At(VirtualTime(5 * MS)), input: Input::Button { id: "start".into(), hold: VirtualDuration(MS) } };
     let old = session.inject(key(0), press.clone()).unwrap();
-    session.reset(key(0), None).unwrap();
+    session.reset(key(0)).unwrap();
     assert!(matches!(session.poll_injection(old), Err(SessionError::InvalidState { .. })));
     session.start(key(1)).unwrap();
     let leaked = InjectionTicket { session: key(1), id: old.id };
@@ -258,7 +257,7 @@ fn inputs_admitted_before_a_reset_do_not_reach_the_new_generation() {
     let ticket = session.inject(key(0), press).unwrap();
     session.stop(key(0)).unwrap();
     assert!(matches!(session.poll_injection(ticket).unwrap(), InjectionStatus::Cancelled { .. }));
-    let restarted = session.reset(key(0), None).unwrap();
+    let restarted = session.reset(key(0)).unwrap();
     assert_eq!(restarted.state, SessionState::Paused);
     let leaked = InjectionTicket { session: key(1), id: ticket.id };
     assert!(session.poll_injection(leaked).is_err());
@@ -318,13 +317,7 @@ fn emulated_admission_matches_what_the_board_can_do() {
     assert!(matches!(session.set_pace(k, Pace::RealTime), Err(SessionError::Unsupported { .. })));
     let factor = Pace::Factor(NonZeroU64::new(2000).unwrap());
     assert!(matches!(session.set_pace(k, factor), Err(SessionError::Unsupported { .. })));
-    assert!(matches!(session.reset(k, None), Err(SessionError::Unsupported { .. })));
-    let conditional = RunUntil {
-        deadline: None,
-        conditions: vec![Trigger { condition: Condition::Fault(None), occurrence: NonZeroU64::MIN }],
-        stop_on_faults: Vec::new(),
-    };
-    assert!(matches!(session.run_until(k, conditional), Err(SessionError::Unsupported { .. })));
+    assert!(matches!(session.reset(k), Err(SessionError::Unsupported { .. })));
     assert!(matches!(session.cpu_state(k, &SlotId("mcu".into())), Err(SessionError::Unsupported { .. })));
     let ticket = session.run_until(k, until(300_000)).unwrap();
     assert!(matches!(session.poll_run(ticket).unwrap(), RunProgress::Running(_) | RunProgress::Complete(_)));
@@ -347,7 +340,7 @@ fn native_config(scene: &Path, library: &Path) -> SessionConfig {
 }
 
 fn expect_error(host: &EngineHost, config: SessionConfig, unsupported: bool) {
-    match host.create(SessionRole::Independent, CreateSession::Config(config)) {
+    match host.create(SessionRole::Independent, config) {
         Err(SessionError::Unsupported { .. }) if unsupported => {}
         Err(SessionError::InvalidArgument { .. }) if !unsupported => {}
         Err(other) => panic!("unexpected error {other}"),
@@ -356,7 +349,7 @@ fn expect_error(host: &EngineHost, config: SessionConfig, unsupported: bool) {
 }
 
 fn expect_refusal(host: &EngineHost, config: SessionConfig, expected: &str) {
-    match host.create(SessionRole::Independent, CreateSession::Config(config)) {
+    match host.create(SessionRole::Independent, config) {
         Err(SessionError::Refused { code, .. }) => assert_eq!(code, expected),
         other => panic!("{:?}", other.map(|_| ())),
     }
@@ -368,7 +361,7 @@ fn configuration_is_validated_before_anything_loads() {
     // Any existing file passes the existence check; nothing is loaded here.
     let library = scene.clone();
     let host = EngineHost::new(HostSettings::default());
-    let session = host.create(SessionRole::Independent, CreateSession::Config(native_config(&scene, &library))).unwrap();
+    let session = host.create(SessionRole::Independent, native_config(&scene, &library)).unwrap();
     let info = session.info().unwrap();
     assert_eq!((info.mode, info.state), (RunMode::Native, SessionState::Created));
     assert_eq!(info.capabilities.deadlines, DeadlineSupport::Any { resolution: VirtualDuration(MS) });
@@ -406,7 +399,7 @@ fn configuration_is_validated_before_anything_loads() {
         shim_dir: Some(std::env::temp_dir()),
         unicorn_worker: Some("/nonexistent/sweepersim-unicorn-worker".into()),
     });
-    match no_worker.create(SessionRole::Independent, CreateSession::Config(emulated.clone())) {
+    match no_worker.create(SessionRole::Independent, emulated.clone()) {
         Err(error) => assert!(error.to_string().contains("/nonexistent/sweepersim-unicorn-worker"), "{error}"),
         Ok(_) => panic!("an emulated session started without its worker"),
     }
@@ -416,13 +409,13 @@ fn configuration_is_validated_before_anything_loads() {
         shim_dir: Some(std::env::temp_dir()),
         unicorn_worker: Some(library.clone()),
     });
-    let session = equipped.create(SessionRole::Independent, CreateSession::Config(emulated.clone())).unwrap();
+    let session = equipped.create(SessionRole::Independent, emulated.clone()).unwrap();
     assert_eq!(session.info().unwrap().mode, RunMode::VendorEmulated);
     // The AP speed is for an emulated AP; a native session refuses it.
     assert!(ApSpeed::parse("4").unwrap().is_default() && ApSpeed::default().to_string() == "4");
     let slower = |mut config: SessionConfig| {
         config.board.ap_speed = ApSpeed::parse("1").unwrap();
-        equipped.create(SessionRole::Independent, CreateSession::Config(config))
+        equipped.create(SessionRole::Independent, config)
     };
     assert!(slower(emulated.clone()).is_ok());
     match slower(native_config(&scene, &library)) {
@@ -437,7 +430,7 @@ fn configuration_is_validated_before_anything_loads() {
         if local_ap { graph.slots.insert(SlotId("ap".into()), filled.clone()); }
         if local_mcu { graph.slots.insert(SlotId("mcu".into()), filled.clone()); }
         let provider = if local_ap { &host } else { &equipped };
-        let created = provider.create(SessionRole::Independent, CreateSession::Config(graph)).unwrap();
+        let created = provider.create(SessionRole::Independent, graph).unwrap();
         let info = created.info().unwrap();
         assert_eq!(info.mode, RunMode::ProcessorGraph);
         assert_eq!(info.state, SessionState::Created);
@@ -458,8 +451,8 @@ fn configuration_is_validated_before_anything_loads() {
 
     let mut moved = native_config(&scene, &library);
     moved.scene.start = StartPose::World(Pose { position_m: [1.5, 1.25, 0.0], rpy_rad: [0.0, 0.0, 0.5] });
-    let session = host.create(SessionRole::Independent, CreateSession::Config(moved)).unwrap();
-    let truth = session.observation(session.info().unwrap().key, ObservationRequest::default()).unwrap().truth.clone();
+    let session = host.create(SessionRole::Independent, moved).unwrap();
+    let truth = session.observation(session.info().unwrap().key).unwrap().truth.clone();
     assert_eq!(truth.pose.position_m, [1.5, 1.25, 0.0]);
     let _ = std::fs::remove_file(scene);
 }
@@ -468,7 +461,7 @@ fn configuration_is_validated_before_anything_loads() {
 fn the_registry_mints_fresh_ids_and_destroy_invalidates_handles() {
     let scene = scene_file("registry");
     let host = EngineHost::new(HostSettings::default());
-    let create = |role| host.create(role, CreateSession::Config(native_config(&scene, &scene)));
+    let create = |role| host.create(role, native_config(&scene, &scene));
     let first = create(SessionRole::Independent).unwrap();
     let app = create(SessionRole::Application).unwrap();
     assert!(matches!(create(SessionRole::Application), Err(SessionError::InvalidState { .. })));
@@ -482,7 +475,6 @@ fn the_registry_mints_fresh_ids_and_destroy_invalidates_handles() {
     assert!(host.session(b.id).is_err());
     let third = create(SessionRole::Application).unwrap();
     assert!(third.info().unwrap().key.id.serial() > b.id.serial());
-    assert!(matches!(host.create(SessionRole::Independent, CreateSession::Replay(ReplayRequest { record: "r".into(), until: None })), Err(SessionError::Unsupported { .. })));
     assert_eq!(host.catalog(&[]).unwrap()[0].model.id, robot_model(None).unwrap().id);
     let _ = std::fs::remove_file(scene);
 }
@@ -682,7 +674,7 @@ fn an_unused_seed_is_refused() {
     });
     emulated.slots.insert(SlotId("mcu".into()), SlotImage::Vendor { artifacts: ImageArtifacts::Raw(any.clone()) });
     emulated.seed = 7;
-    match host.create(SessionRole::Independent, CreateSession::Config(emulated)) {
+    match host.create(SessionRole::Independent, emulated) {
         Err(SessionError::Unsupported { detail, .. }) => assert!(detail.contains("seed"), "{detail}"),
         other => panic!("a seed nothing reads was taken: {:?}", other.map(|_| ())),
     }
@@ -698,7 +690,7 @@ fn an_option_nothing_reads_is_refused_by_name() {
         unicorn_worker: Some(scene.clone()),
     });
     let refused = |config: SessionConfig, names: &str| {
-        match host.create(SessionRole::Independent, CreateSession::Config(config)) {
+        match host.create(SessionRole::Independent, config) {
             Err(SessionError::Unsupported { detail, .. } | SessionError::InvalidArgument { detail }) => {
                 assert!(detail.contains(names), "{names}: {detail}")
             }
@@ -741,7 +733,7 @@ fn an_option_nothing_reads_is_refused_by_name() {
     request_board_features(&mut single, true, VirtualTime(20 * MS));
     assert_eq!(single.board, BoardOptions::default());
     // Its processor runs only where the computer can virtualise an ARM64 one.
-    let made = host.create(SessionRole::Independent, CreateSession::Config(single)).is_ok();
+    let made = host.create(SessionRole::Independent, single).is_ok();
     assert_eq!(made, crate::robot::virtualises_arm64());
     let mut board = emulated;
     request_board_features(&mut board, true, VirtualTime(20 * MS));
