@@ -89,7 +89,7 @@ fn clocked<'a>(node: &'a mut Node, clocks: [u32; 2], names: [&str; 2]) -> &'a mu
 }
 
 /// The part of `rk3308.dtsi` this test uses, with a device on each bus.
-fn tree() -> Vec<u8> {
+fn tree(cpus: u32) -> Vec<u8> {
     let mut root = Node::default();
     root.text("compatible", &["sweepersim,rk3308-test", "rockchip,rk3308"])
         .cells("#address-cells", &[2])
@@ -107,14 +107,16 @@ fn tree() -> Vec<u8> {
     }
     root.child("chosen")
         .text("stdout-path", &["serial2:1500000n8"]);
-    let cpus = root.child("cpus");
-    cpus.cells("#address-cells", &[1])
+    let node = root.child("cpus");
+    node.cells("#address-cells", &[1])
         .cells("#size-cells", &[0]);
-    cpus.child("cpu@0")
-        .text("device_type", &["cpu"])
-        .text("compatible", &["arm,cortex-a35"])
-        .cells("reg", &[0])
-        .text("enable-method", &["psci"]);
+    for n in 0..cpus {
+        node.child(&format!("cpu@{n}"))
+            .text("device_type", &["cpu"])
+            .text("compatible", &["arm,cortex-a35"])
+            .cells("reg", &[n])
+            .text("enable-method", &["psci"]);
+    }
     root.child("psci")
         .text("compatible", &["arm,psci-1.0"])
         .text("method", &["smc"]);
@@ -403,11 +405,13 @@ impl Run {
     fn dma_interrupts(&mut self) -> u64 {
         let listing = self.command("cat /proc/interrupts");
         let words: Vec<&str> = listing.split_whitespace().collect();
-        // A line ends: count, controller, number, trigger, name.
+        // A line: number, a count per CPU, controller, number, trigger, name.
+        let cpus = words.iter().take_while(|w| w.starts_with("CPU")).count();
         words
-            .windows(5)
-            .filter(|line| line[4] == "ff2c0000.dma-controller")
-            .map(|line| line[0].parse::<u64>().expect("a count"))
+            .windows(cpus + 4)
+            .filter(|line| line[cpus + 3] == "ff2c0000.dma-controller")
+            .flat_map(|line| &line[..cpus])
+            .map(|count| count.parse::<u64>().expect("a count"))
             .sum()
     }
 }
@@ -420,9 +424,27 @@ fn variable(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("set {name}"))
 }
 
+// What `init` says is a program's output on the console: the tty sends it by
+// the port's transmit interrupt, where the kernel's own messages are polled.
 #[test]
 #[ignore = "creates a VM and needs VIRT_LINUX_IMAGE, VIRT_LINUX_INIT and VIRT_RK3308_MODULES"]
 fn stock_linux_drivers_use_the_chip() {
+    drivers_use_the_chip(1);
+}
+
+#[test]
+#[ignore = "creates a VM and needs VIRT_LINUX_IMAGE, VIRT_LINUX_INIT and VIRT_RK3308_MODULES"]
+fn stock_linux_drivers_use_the_chip_with_two_cpus() {
+    drivers_use_the_chip(2);
+}
+
+#[test]
+#[ignore = "creates a VM and needs VIRT_LINUX_IMAGE, VIRT_LINUX_INIT and VIRT_RK3308_MODULES"]
+fn stock_linux_drivers_use_the_chip_with_four_cpus() {
+    drivers_use_the_chip(4);
+}
+
+fn drivers_use_the_chip(cpus: u32) {
     let modules: Vec<(String, Vec<u8>)> = MODULES
         .iter()
         .map(|name| {
@@ -444,6 +466,7 @@ fn stock_linux_drivers_use_the_chip() {
         RAM as usize,
     )
     .unwrap();
+    machine.set_cpus(cpus as usize).unwrap();
     {
         let mut chip = chip.lock().unwrap();
         chip.attach_i2c(0, 0x68, Box::new(Sensor::default()));
@@ -457,7 +480,7 @@ fn stock_linux_drivers_use_the_chip() {
         &mut machine,
         0..RAM,
         &file(&variable("VIRT_LINUX_IMAGE")),
-        &tree(),
+        &tree(cpus),
         Some(&initrd),
         "earlycon console=ttyS2,1500000 rdinit=/init",
     )

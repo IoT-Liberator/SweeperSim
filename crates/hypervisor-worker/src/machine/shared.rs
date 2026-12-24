@@ -151,7 +151,7 @@ impl Devices {
             match access {
                 Access::Read => u64::from(self.gic.read_by(cpu, offset)),
                 Access::Write(value) => {
-                    self.gic.write_by(cpu, offset, value as u32);
+                    self.gic.store_by(cpu, offset, size, value as u32);
                     0
                 }
             }

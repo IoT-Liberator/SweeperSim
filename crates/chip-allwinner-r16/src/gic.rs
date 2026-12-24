@@ -223,6 +223,13 @@ impl Gic {
     }
 
     pub fn write_by(&mut self, cpu: usize, off: u32, value: u32) {
+        self.store_by(cpu, off, 4, value)
+    }
+
+    /// A store of `size` bytes by `cpu`. The priority and target registers
+    /// have a byte for each interrupt and take one alone; a narrow store to
+    /// any other register counts as a word.
+    pub fn store_by(&mut self, cpu: usize, off: u32, size: u8, value: u32) {
         match off {
             0x1010 => {
                 let irq = (value & 1023) as usize;
@@ -247,23 +254,19 @@ impl Gic {
                 };
                 set(word, value, raise);
             }
-            0x400..=0x41f => {
-                let start = (off - 0x400) as usize;
-                for (to, byte) in self.cpus[cpu].priority[start..]
+            0x400..=0x49f | 0x820..=0x89f => {
+                let start = (off & 0xff) as usize;
+                let registers: &mut [u8] = match off {
+                    0x400..=0x41f => &mut self.cpus[cpu].priority,
+                    0x420..=0x49f => &mut self.priority,
+                    _ => &mut self.targets,
+                };
+                let stored = if size == 1 { 1 } else { 4 };
+                for (to, byte) in registers[start..]
                     .iter_mut()
                     .zip(value.to_le_bytes())
+                    .take(stored)
                 {
-                    *to = byte;
-                }
-            }
-            0x420..=0x49f | 0x820..=0x89f => {
-                let start = (off & 0xff) as usize;
-                let bytes = if off < 0x800 {
-                    &mut self.priority
-                } else {
-                    &mut self.targets
-                };
-                for (to, byte) in bytes[start..].iter_mut().zip(value.to_le_bytes()) {
                     *to = byte;
                 }
             }
