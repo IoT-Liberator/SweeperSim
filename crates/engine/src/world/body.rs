@@ -27,8 +27,7 @@ pub(crate) struct Body {
     pub(crate) pending: VecDeque<physics::Event>,
     /// Duties applied over the current span: the means of the previous one.
     pub(crate) duty: [f64; 2],
-    /// The drive outputs sampled between boundaries.
-    mean: motors::DutyMean,
+
     pub(crate) trace: Option<DutyTrace>,
     /// The robot as the latest snapshot saw it.
     pub(crate) pose: physics::Body,
@@ -50,7 +49,7 @@ impl Body {
             started: None,
             pending: Default::default(),
             duty: Default::default(),
-            mean: Default::default(),
+
             trace: trace.then(DutyTrace::default),
             pose: Default::default(),
             wheels: Default::default(),
@@ -144,7 +143,7 @@ impl World {
         // The drive outputs have no write hook: look at them at every stop,
         // for the mean over the span.
         let sampled = out.wheels();
-        body.mean.sample(now, sampled);
+        self.mean.sample(now, sampled);
         changes.extend(self.motors.tach(now).map(Change::Tach));
         let start = *body.started.get_or_insert(now);
         if body.next.is_some_and(|t| t > now) {
@@ -163,20 +162,14 @@ impl World {
         // span that ends here, which is the one known: the physics runs a
         // span ahead. The first boundary has no span before it and takes the
         // duty it finds.
-        let window = body.mean.boundary(now, sampled);
+        let window = self.mean.boundary(now, sampled);
         let duty = window.mean.unwrap_or(sampled);
         if let Some(trace) = &mut body.trace {
             trace.first(now);
             trace.close(window.changes, duty);
         }
         let illuminated = out.emitters_lit();
-        // Preserve a pulse that just ended at a grid boundary. With no
-        // applied pulse, an unpowered bridge is open rather than braking.
-        let supply_v = if duty == [0.; 2] && !out.wheels_powered() {
-            self.robot.model.wheel_motor.map(|_| 0.)
-        } else {
-            self.supply_v()
-        };
+        let supply_v = self.span_supply(duty, out);
         let Some(body) = &mut self.body else { return };
         let physics = self.physics.as_ref().expect("a moving body");
         let Reply::Step(step) = physics.send(Request::Step { supply_v, now, duty, illuminated }) else { unreachable!() };

@@ -670,7 +670,7 @@ impl Engine {
         self.absorb(&last);
         self.rays.extend_from_slice(&last.rays);
         let mut changes = Timed::new();
-        self.world.station_until(end, &self.board, &mut changes);
+        self.world.until(end, &self.board, &mut changes);
         self.board.note(&self.world, changes);
         let moved = Instant::now();
         let observed = Instant::now();

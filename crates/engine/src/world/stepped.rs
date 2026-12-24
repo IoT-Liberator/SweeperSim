@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The body stepped at fixed times by its caller, for firmware that reads
 //! measurements instead of watching pins: each call takes the drive that holds
-//! from the previous moment, and the station's changes computed ahead happen at
-//! their own ticks in between.
+//! from the previous moment, and what is timed (the station's events, the
+//! receivers' pulses, the tachometer's edges, presses that end) happens at its
+//! own tick in between. The body moves by the same rule as under [`World::step`].
 
 use super::{sample_motors, Change, Outputs, Readings, Surveyed, World};
 use crate::{
@@ -48,39 +49,47 @@ impl World {
         physics.send(Request::LidarClearDelta);
         self.room = true;
         self.expect(events);
-        self.station_until(0, out, &mut timed);
+        self.until(0, out, &mut timed);
         // The physics grid starts at time zero with the motors off; this first
         // span also gives the measurements of the first moment.
-        let reply = self.physics_tick(0, out, true);
-        self.take_span(0, out, &mut timed);
-        self.station_until(0, out, &mut timed);
+        self.mean = Default::default();
+        self.mean.boundary(0, [0.; 2]);
+        self.seen_at = 0;
+        let reply = self.physics_tick(0, [0.; 2], out, true);
+        self.take_span(0, [0.; 2], out, &mut timed);
+        self.until(0, out, &mut timed);
         (reply, timed)
     }
 
-    /// Bring the body to `now` under `out`'s drive. A physics span starts
-    /// there when `now` is on the grid.
+    /// Bring the body to `now`, under the drive that `out` has held since the
+    /// previous call. A physics span starts there when `now` is on the grid.
     pub(crate) fn tick(&mut self, now: u64, out: &dyn Outputs, imu: bool) -> (Box<TickReply>, Timed) {
         let mut timed = Timed::new();
+        let sampled = out.wheels();
+        self.mean.sample(self.seen_at, sampled);
+        self.seen_at = now;
         let boundary = now % physics::SPAN == 0;
-        self.station_until(now, out, &mut timed);
+        self.until(now, out, &mut timed);
+        let mut duty = sampled;
         if boundary {
             // Integrate the elapsed load first: the span takes this voltage.
             let mut changes = Readings::new();
             self.integrate_charging(now, self.motors.load_ma, out, &mut changes);
             at(now, changes, &mut timed);
-            let supply = self.supply_v();
+            duty = self.mean.boundary(now, sampled).mean.unwrap_or(sampled);
+            let supply = self.span_supply(duty, out);
             self.physics.as_ref().expect("an open world").send(Request::Supply(supply));
         }
-        let reply = self.physics_tick(now, out, imu);
+        let reply = self.physics_tick(now, duty, out, imu);
         if boundary {
-            self.take_span(now, out, &mut timed);
+            self.take_span(now, duty, out, &mut timed);
         }
         (reply, timed)
     }
 
-    fn physics_tick(&mut self, now: u64, out: &dyn Outputs, imu: bool) -> Box<TickReply> {
+    fn physics_tick(&mut self, now: u64, duty: [f64; 2], out: &dyn Outputs, imu: bool) -> Box<TickReply> {
         let physics = self.physics.as_ref().expect("an open world");
-        let request = Request::Tick { now, duty: out.wheels(), illuminated: out.emitters_lit(), imu };
+        let request = Request::Tick { now, duty, illuminated: out.emitters_lit(), imu };
         match physics.send(request) {
             Reply::Tick(reply) => reply,
             _ => unreachable!("the physics thread answers Tick with Tick"),
@@ -88,7 +97,7 @@ impl World {
     }
 
     /// Take what the span that starts at `now` computed.
-    fn take_span(&mut self, now: u64, out: &dyn Outputs, timed: &mut Timed) {
+    fn take_span(&mut self, now: u64, duty: [f64; 2], out: &dyn Outputs, timed: &mut Timed) {
         let physics = self.physics.as_ref().expect("an open world");
         let Reply::Board(step) = physics.send(Request::TakeBoard) else {
             unreachable!("the physics thread answers TakeBoard with Board")
@@ -98,7 +107,7 @@ impl World {
         let pack_v = self.charging.as_ref().map(|c| c.battery.terminal_v);
         let load = motors::Load { winding_a: step.winding_a, pack_v, brush_contact: step.brush_contact };
         let mut changes = Readings::new();
-        sample_motors(&mut self.motors, out, out.wheels(), load, &mut changes);
+        sample_motors(&mut self.motors, out, duty, load, &mut changes);
         self.integrate_charging(now, self.motors.load_ma, out, &mut changes);
         at(now, changes, timed);
         self.expect(step.events);
@@ -112,19 +121,23 @@ impl World {
         self.ahead.make_contiguous().sort_by_key(|e| e.tick);
     }
 
-    /// Apply the station's events and the receivers' pulses through `now`,
-    /// each at its own tick.
-    pub(crate) fn station_until(&mut self, now: u64, out: &dyn Outputs, timed: &mut Timed) {
+    /// Everything timed through `now`, each at its own tick: the station's
+    /// events, the receivers' pulses, the tachometer's edges and the presses
+    /// that end.
+    pub(crate) fn until(&mut self, now: u64, out: &dyn Outputs, timed: &mut Timed) {
         loop {
-            let event = self.ahead.front().map(|e| e.tick).filter(|&t| t <= now);
-            let pulse = self.charging.as_ref().and_then(|c| c.ir.next).filter(|&t| t <= now);
-            let Some(tick) = event.into_iter().chain(pulse).min() else { break };
+            let event = self.ahead.front().map(|e| e.tick);
+            let pulse = self.charging.as_ref().and_then(|c| c.ir.next);
+            let next = [event, pulse, self.motors.tach_due(), self.switches.next_release()];
+            let Some(tick) = next.into_iter().flatten().min().filter(|&t| t <= now) else { break };
             let mut changes = Readings::new();
             if event == Some(tick) {
                 let signal = self.ahead.pop_front().expect("peeked").signal;
                 self.apply(tick, signal, out, &mut changes);
             }
             self.drive_receivers(tick, &mut changes);
+            changes.extend(self.motors.tach(tick).map(Change::Tach));
+            changes.extend(self.switches.advance(tick).into_iter().map(Change::Contact));
             at(tick, changes, timed);
         }
     }

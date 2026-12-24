@@ -73,8 +73,10 @@ the examples is offered too; [mcp.md](mcp.md) has the tools. `sweepersim mcp
 
 - **Time** is in nanoseconds from the start, exact at every step of 1 ms.
 - **Order.** Inputs are those at the start of the step, rays and timed changes
-  those since the last one. Outputs act from that instant and hold until
-  changed, like a register. The navigating processor is called first.
+  those since the last one. Outputs hold until changed, like a register. The
+  motors are driven over each 2.5 ms span of the physics with the mean duty of
+  the span before it: a duty acts from the next boundary of that grid, by the
+  share of the span it stood. The navigating processor is called first.
 - **Time stands still inside a step, so never wait there.** `delay` or a loop on
   the clock never ends: return, and look again in the next step.
 - **One thread.** All calls of a session's libraries come from one thread and

@@ -165,3 +165,66 @@ fn a_new_room_drops_the_old_stations_events() {
     world.step(1000, &Forward);
     assert!(!world.charging.as_ref().unwrap().seated);
 }
+
+/// Wheels powered at `0`, the fan on: what a library drives.
+struct Duty(f64);
+
+impl Outputs for Duty {
+    fn wheels(&self) -> [f64; 2] { [self.0; 2] }
+    fn wheels_powered(&self) -> bool { true }
+    fn cleaning(&self) -> [f64; 3] { [0.6, 0., 0.] }
+    fn fan_powered(&self) -> bool { true }
+    fn emitters_lit(&self) -> bool { true }
+    fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
+}
+
+/// The same duties, changing every millisecond, move a body stepped at fixed
+/// times as far as one stopped wherever it asks; its tachometer pulses and its
+/// presses end too.
+#[test]
+fn one_body_has_one_rule() {
+    const MS: u64 = crate::tick::PER_MS;
+    // On for the second millisecond of every five: the newest value at a
+    // 2.5 ms boundary would be zero at every other one.
+    let duty = |ms: u64| if ms % 5 == 1 { 0.9 } else { 0. };
+    let edges = |changes: &mut dyn Iterator<Item = Change>| changes.filter(|c| matches!(c, Change::Tach(_))).count();
+
+    let mut watched = World::new(crate::robot::s50().clone());
+    watched.start(0, &Duty(0.));
+    let mut pulses = 0;
+    for ms in 0..1000 {
+        let out = Duty(duty(ms));
+        let mut now = ms * MS;
+        while now < (ms + 1) * MS {
+            pulses += edges(&mut watched.step(now, &out).into_iter());
+            now = watched.next_event().max(now + 1);
+        }
+    }
+
+    let mut stepped = World::new(crate::robot::s50().clone());
+    let wall = "#".repeat(80);
+    let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
+    let ground = Default::default();
+    let room = Room { width: 80, height: 60, cell: 0.05, at: [1., 1.5, 0.], grid: &grid, edge: None, ground: &ground };
+    let room = stepped.survey(0, &room).unwrap();
+    stepped.open(room, None, false, &Duty(0.));
+    stepped.press_key(0, 0, 5);
+    let (mut heard, mut released) = (0, None);
+    for ms in 0..1000 {
+        let out = Duty(duty(ms));
+        let end = (ms + 1) * MS;
+        let boundary = (ms * MS + 1).next_multiple_of(crate::physics::SPAN);
+        for now in Some(boundary).filter(|&b| b < end).into_iter().chain([end]) {
+            let changes = stepped.tick(now, &out, now == end).1;
+            released = released.or(changes.iter().find(|(_, c)| matches!(c, Change::Contact(_))).map(|(at, _)| *at));
+            heard += edges(&mut changes.into_iter().map(|(_, c)| c));
+        }
+    }
+    let a = watched.snapshot(1000 * MS).pose[0];
+    assert_eq!(released, Some(5 * MS));
+    // A stepped body takes its first span with the motors off.
+    assert!(pulses > 1000 && heard.abs_diff(pulses) < 40, "{heard} and {pulses} tachometer edges");
+    let Reply::Snapshot(snap) = stepped.physics.as_ref().unwrap().send(Request::Snapshot) else { panic!() };
+    let b = snap.pose[0];
+    assert!(a > 0.008 && (a - b).abs() < 0.001, "watched {a} m, stepped {b} m");
+}

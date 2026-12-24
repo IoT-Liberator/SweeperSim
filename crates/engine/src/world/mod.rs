@@ -117,6 +117,10 @@ pub(crate) struct World {
     pub(crate) charging: Option<Charging>,
     /// The motors' sense: what flows and turns.
     pub(crate) motors: motors::Feedback,
+    /// The wheel duty over the span that runs, and when it was last looked at
+    /// by a stepped body.
+    mean: motors::DutyMean,
+    seen_at: u64,
     /// The wall-follow receiver's level as the body last saw it, when stepped
     /// by the caller.
     pub(crate) wall: Option<f64>,
@@ -132,6 +136,8 @@ impl World {
     pub(crate) fn new(robot: Arc<Robot>) -> Self {
         Self {
             motors: motors::Feedback::new(robot.clone(), 0),
+            mean: Default::default(),
+            seen_at: 0,
             wall: None,
             ahead: VecDeque::new(),
             robot,
@@ -211,6 +217,7 @@ impl World {
         }
         let mut changes = Vec::new();
         self.motors = self.connect_motors(now, out, &mut changes);
+        self.mean = Default::default();
         self.body = Some(Body::new(self.trace_duty, now));
         changes
     }
@@ -330,6 +337,17 @@ impl World {
     fn supply_v(&self) -> Option<f64> {
         let terminal = self.charging.as_ref().map(|c| c.battery.terminal_v);
         self.robot.model.wheel_motor.map(|motor| terminal.unwrap_or(motor.reference_v))
+    }
+
+    /// The motor rail of a span driven with `duty`. A pulse that just ended
+    /// still counts; with no applied pulse, an unpowered bridge is open rather
+    /// than braking.
+    fn span_supply(&self, duty: [f64; 2], out: &dyn Outputs) -> Option<f64> {
+        if duty == [0.; 2] && !out.wheels_powered() {
+            self.robot.model.wheel_motor.map(|_| 0.)
+        } else {
+            self.supply_v()
+        }
     }
 
     /// Bring the charging side to `now`, under the motors' load.
