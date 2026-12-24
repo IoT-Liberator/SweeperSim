@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! How the S50's emulated chips are run: what a session or a command line chose.
 
-use crate::{bench::line_protocol::Command, observe::telemetry::Recorder, robot_classes::roborock_s50::linux::ApSpeed, scene::grid_boxes::MagneticField};
+use crate::{bench::line_protocol::Command, observe::telemetry::Recorder, processor::allwinner_r16::ApSpeed, scene::grid_boxes::MagneticField};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},

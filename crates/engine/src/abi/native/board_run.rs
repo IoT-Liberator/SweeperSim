@@ -9,7 +9,8 @@ use crate::{
     library_runner::engine::SceneSpec,
     robot::Robot,
     robot_classes::{class_of, roborock_s50::Options, ClassOptions, Processors, Setup},
-    robot_classes::roborock_s50::linux::{AP_CLOCK, KEY_HOLD},
+    processor::allwinner_r16::AP_CLOCK,
+    robot_classes::roborock_s50::linux::KEY_HOLD,
     session::*,
     slam::AP_HZ,
 };

@@ -14,7 +14,9 @@
 //! `UART2.sent` bytes, likewise for each port. `bus.trace` set high reports bus
 //! activity from the next slice on.
 
+mod ap_speed;
 mod library;
+pub use ap_speed::ApSpeed;
 #[cfg(test)]
 pub(crate) use library::{Port, Program};
 
@@ -38,6 +40,8 @@ use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, BUS_READ, GUES
 use sweepersim_worker_link::Event;
 
 pub(crate) const HZ: u64 = 24_000_000;
+/// The architected counter: the only source of the emulation's virtual time.
+pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(HZ);
 const CLOCK: tick::Clock = tick::Clock::new(HZ);
 /// Where the chip's RAM starts, and how much of it there is.
 pub(crate) const RAM: u32 = R16_RAM_BASE;

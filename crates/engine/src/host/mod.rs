@@ -16,7 +16,7 @@ mod store;
 pub(crate) use handle::Command;
 pub(crate) use session_loop::{drive, Commands, Done, Manner};
 /// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
-pub use crate::robot_classes::roborock_s50::linux::ApSpeed;
+pub use crate::processor::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
 

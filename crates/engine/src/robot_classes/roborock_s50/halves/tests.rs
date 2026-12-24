@@ -3,7 +3,8 @@
 //! where the MCU would answer.
 
 use super::*;
-use super::super::linux::{ApSpeed, BootSource};
+use super::super::linux::BootSource;
+use crate::processor::allwinner_r16::ApSpeed;
 use crate::sensors::lidar::Table;
 use std::path::PathBuf;
 use crate::library_runner::register_library::PeripheralBus;

@@ -5,12 +5,12 @@
 
 use super::{events::Reader, halves::Halves, link::Mcu, mcu::thread::McuThread, BUTTONS};
 use crate::{
-    processor::{Inspect, Inspected},
+    processor::{allwinner_r16::AP_CLOCK, Inspect, Inspected},
     robot_classes::{
         roborock_s50::{MapRequest, Options},
         Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup,
     },
-    robot_classes::roborock_s50::linux::{self, BootSource, Config, Listener, Publish, Report, AP_CLOCK},
+    robot_classes::roborock_s50::linux::{self, BootSource, Config, Listener, Publish, Report},
     session::*,
     slam::AP_HZ,
     tick,

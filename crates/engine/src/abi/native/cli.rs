@@ -26,7 +26,7 @@ pub(super) fn run_from(
     let mut trace = false;
     let mut trace_duty = false;
     let mut record_slam: Option<PathBuf> = None;
-    let mut ap_speed = linux::ApSpeed::default();
+    let mut ap_speed = crate::host::ApSpeed::default();
     let mut map_saving = false;
     let mut robot_map = None;
     let mut slam_file = None;
@@ -80,7 +80,7 @@ pub(super) fn run_from(
             // model's 400,000 bytes.
             "--ap-speed" => {
                 let value = args.next().and_then(|v| v.into_string().ok()).ok_or("--ap-speed N")?;
-                ap_speed = linux::ApSpeed::parse(&value)?;
+                ap_speed = crate::host::ApSpeed::parse(&value)?;
             }
             "--seconds" => {
                 let value = args.next().ok_or("--seconds N")?;

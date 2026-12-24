@@ -8,7 +8,6 @@
 //! time can delay a commit, never advance it, so a run is reproducible on any
 //! host.
 
-mod ap_speed;
 mod apps_text;
 mod half;
 mod inputs;
@@ -28,12 +27,11 @@ mod mcu_link;
 mod report;
 mod taps;
 
-pub use ap_speed::*;
-pub(crate) use apps_text::{command as apps_command, event_rows, line as apps_line, write as apps_write, FAULT_USAGE};
+pub(crate) use apps_text::{command as apps_command, line as apps_line, write as apps_write, FAULT_USAGE};
 pub(crate) use half::LinuxHalf;
 pub(crate) use command::*;
 pub(crate) use console::McuLines;
-pub(crate) use lds::*;
+use lds::*;
 pub(crate) use map_publish::*;
 pub(crate) use report::*;
 
@@ -44,13 +42,13 @@ use mcu_link::*;
 use taps::*;
 
 use crate::processor::{
-    allwinner_r16::{Boot, Options as ChipOptions, WorkerConfig, R16, RAM, RAM_SIZE},
+    allwinner_r16::{ApSpeed, Boot, Options as ChipOptions, WorkerConfig, AP_CLOCK, R16, RAM, RAM_SIZE},
     Happened, HostCost, Point, Processor, Reading, Value,
 };
 use crate::observe::telemetry::Recorder as Telemetry;
 use crate::robot_classes::roborock_s50::link::{ApInputs, FromMcu, RaySample};
 use crate::robot_classes::roborock_s50::linux::maps::{GuestMaps, Miss, PageCache, NAMES};
-use crate::sensors::lidar::Table;
+use crate::sensors::lidar::{Spindle, Table};
 use crate::session::VirtualDuration;
 use crate::slam::{record::{self as slam_record, Epochs, Recorder}, AP_HZ};
 use crate::tick;
@@ -60,13 +58,9 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The R16's counter, 24 MHz.
-pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
 const HZ: u64 = AP_HZ;
-/// AP time committed per scheduling slice, and the code budget that goes with
-/// it at `--ap-speed 1` (the scale of `ApSpeed`, not its default).
+/// AP time committed per scheduling slice.
 pub(crate) const QUANTUM: u64 = 12_000;
-const SLICE_BYTES: i64 = 400_000;
 /// Wall-clock pacing settles in batches of at least 20 ms of AP time.
 const PACE_QUANTUM: u64 = 480_000;
 /// MCU ticks (72 MHz) the motion firmware runs before the AP opens the link.

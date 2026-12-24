@@ -17,11 +17,11 @@
 
 use super::{
     link::{ApInputs, FromMcu, Mcu},
-    linux::{Config, Listener, LinuxHalf, Pressed, Publish, Report, AP_CLOCK, KEY_MS, MCU_BOOT, QUANTUM},
+    linux::{Config, Listener, LinuxHalf, Pressed, Publish, Report, KEY_MS, MCU_BOOT, QUANTUM},
 };
 use crate::{
     observe::telemetry::Recorder as Telemetry,
-    processor::{Inspect, Inspected},
+    processor::{allwinner_r16::AP_CLOCK, Inspect, Inspected},
     session::FaultSpec,
 };
 use std::time::{Duration, Instant};

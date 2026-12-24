@@ -5,7 +5,8 @@
 //! before events already published.
 
 use crate::{
-    robot_classes::roborock_s50::linux::{apps_line, moment, Maps, Report, Scanner, AP_CLOCK},
+    robot_classes::roborock_s50::linux::{apps_line, moment, Maps, Report, Scanner},
+    processor::allwinner_r16::AP_CLOCK,
     robot_classes::Happening,
     session::{
         ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth, InjectionId, LocalTicks,

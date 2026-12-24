@@ -3,7 +3,7 @@
 //! thread owns all board state and its separately joined physics worker.
 
 use crate::robot_classes::roborock_s50::link::{ApInputs, FromAp, FromMcu, Mcu};
-use crate::robot_classes::roborock_s50::linux::AP_CLOCK;
+use crate::processor::allwinner_r16::AP_CLOCK;
 use crate::processor::{Inspect, Inspected};
 use crate::{
     processor::{Processor, Value},

@@ -7,6 +7,8 @@
 //! offset).
 
 use crate::scene::geometry_files::{Ground, GroundSpec};
+mod spindle;
+pub(crate) use spindle::*;
 use std::{f64::consts::TAU, fmt::Write, sync::Arc};
 
 /// The angle, clockwise, from the scanner's zero direction (the robot's
