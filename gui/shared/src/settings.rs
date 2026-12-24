@@ -230,15 +230,26 @@ pub fn fixture(name: &str) -> Result<Settings> {
         code.extend_from_slice(&x.to_le_bytes());
     }
     if name == "echo" {
+        // Thumb: turn on USART1 (the console) and USART2 (the link to the Linux
+        // processor), then write a line to the console.
         for x in [
-            0x4803u16, 0x4904, 0x6001, 0x4804, 0x4904, 0x60c1, 0xe008, 0xbf00,
+            0x4805u16, 0x4906, 0x6181, 0x4906, 0x61c1, 0x4906, 0x4806, 0x60c1, 0x4806, 0x60c1,
+            0xe00c, 0xbf00,
         ] {
             code.extend_from_slice(&x.to_le_bytes());
         }
-        for x in [0x40021018u32, 0x4000, 0x40013800, 0x2008] {
+        // RCC, its two clock bits, UE with TE and RE, USART2, USART1.
+        for x in [
+            0x40021000u32,
+            0x4000,
+            0x20000,
+            0x200c,
+            0x40004400,
+            0x40013800,
+        ] {
             code.extend_from_slice(&x.to_le_bytes());
         }
-        for &v in b"Rockrobo board initialization has finished\n" {
+        for &v in b"The test firmware has started\n" {
             code.extend_from_slice(&[v, 0x21, 0x41, 0x60]);
         }
         cfg.kernel = temp.join("echo.bin");

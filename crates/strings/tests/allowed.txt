@@ -52,7 +52,7 @@ assets.rs|Main
 assets.rs|Dock
 assets.rs|Ground
 assets.rs|Indicator
-settings.rs|Rockrobo board initialization has finished 
+settings.rs|The test firmware has started 
 # The kernel file of a boot directory.
 session.rs|Image
 # Toolkit names: a font and accelerators; key combinations of the GTK shortcut list.
