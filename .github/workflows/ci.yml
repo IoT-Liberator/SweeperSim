@@ -69,11 +69,8 @@ jobs:
             { cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers || echo "The base has no libraries for the reference runs."; })
           cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers
           cargo test --release --locked -p sweepersim-compare-runs -- --include-ignored
-          status=0
-          cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release || status=$?
           declared=$(git log --format='%(trailers:key=Recordings-change,valueonly)' "$base"..HEAD)
-          if [ "$status" = 1 ] && [ -n "$declared" ]; then echo "Declared: $declared"; status=0; fi
-          exit "$status"
+          cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release "$declared"
       - name: Sweep demo firmware
         shell: bash
         run: |

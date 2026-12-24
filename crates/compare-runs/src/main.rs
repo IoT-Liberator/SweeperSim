@@ -12,7 +12,7 @@ mod files;
 mod rows;
 
 use rows::{rows, Run};
-use std::{env, fs, path::Path, path::PathBuf, process::Command, process::ExitCode, time::Instant};
+use std::{collections::BTreeSet, env, fs, path::Path, path::PathBuf, process::Command, process::ExitCode, time::Instant};
 
 /// Run `run` with the programs of `build`, leaving its files in `dir`.
 fn record(run: &Run, build: &Path, dir: &Path) -> Result<f64, String> {
@@ -55,7 +55,23 @@ fn record(run: &Run, build: &Path, dir: &Path) -> Result<f64, String> {
     Err(format!("ended with {status}: {why}"))
 }
 
-fn compare_builds(before: &Path, after: &Path) -> Result<ExitCode, String> {
+/// The rows a change says it alters: the letters each `Recordings-change`
+/// trailer names before its reason.
+fn declared(trailers: &str) -> BTreeSet<char> {
+    trailers
+        .lines()
+        .flat_map(|line| line.split('(').next().unwrap_or("").split_whitespace())
+        .filter_map(|word| word.parse().ok())
+        .filter(char::is_ascii_uppercase)
+        .collect()
+}
+
+/// Whether a difference of `run` was declared.
+fn accepted(run: &str, declared: &BTreeSet<char>) -> bool {
+    run.chars().next().is_some_and(|row| declared.contains(&row))
+}
+
+fn compare_builds(before: &Path, after: &Path, declared: &BTreeSet<char>) -> Result<ExitCode, String> {
     let absolute =
         |dir: &Path| fs::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()));
     let (before, after) = (absolute(before)?, absolute(after)?);
@@ -74,7 +90,7 @@ fn compare_builds(before: &Path, after: &Path) -> Result<ExitCode, String> {
     } else {
         ""
     };
-    let (mut same, mut differ, mut failed) = (0, 0, 0);
+    let (mut same, mut differ, mut failed, mut expected) = (0, 0, 0, 0);
     for run in rows(&out, 0).map_err(|e| e.to_string())? {
         let mut seconds = Vec::new();
         let verdict = sides.iter().try_for_each(|(side, build, dir)| {
@@ -87,6 +103,10 @@ fn compare_builds(before: &Path, after: &Path) -> Result<ExitCode, String> {
                 same += 1;
                 println!("same    {}  ({})", run.name, seconds.join(", "));
             }
+            Ok(Some(place)) if accepted(&run.name, declared) => {
+                expected += 1;
+                println!("CHANGED {}  {place}", run.name);
+            }
             Ok(Some(place)) => {
                 differ += 1;
                 println!("DIFFERS {}  {place}", run.name);
@@ -98,7 +118,11 @@ fn compare_builds(before: &Path, after: &Path) -> Result<ExitCode, String> {
         }
     }
     println!("recordings in {}", out.display());
-    let total = same + differ + failed;
+    let total = same + differ + failed + expected;
+    if differ + failed + expected > 0 && differ + failed == 0 {
+        println!("AS DECLARED{itself}: {same} runs the same, {expected} changed");
+        return Ok(ExitCode::SUCCESS);
+    }
     if differ + failed == 0 {
         println!("SAME{itself}: {same} runs of L N M B D");
         return Ok(ExitCode::SUCCESS);
@@ -110,11 +134,11 @@ fn compare_builds(before: &Path, after: &Path) -> Result<ExitCode, String> {
 fn main() -> ExitCode {
     let args: Vec<PathBuf> = env::args_os().skip(1).map(PathBuf::from).collect();
     let result = match &args[..] {
-        [before, after] => compare_builds(before, after),
-        _ => Err(
-            "usage: sweepersim-compare-runs BEFORE AFTER (two release build directories, see CONTRIBUTING.md)"
-                .into(),
-        ),
+        [before, after] => compare_builds(before, after, &BTreeSet::new()),
+        [before, after, trailers] => compare_builds(before, after, &declared(&trailers.to_string_lossy())),
+        _ => Err("usage: sweepersim-compare-runs BEFORE AFTER [TRAILERS] (two release build directories and \
+             the Recordings-change trailers of the change, see CONTRIBUTING.md)"
+            .into()),
     };
     result.unwrap_or_else(|error| {
         eprintln!("sweepersim-compare-runs: {error}");
@@ -190,5 +214,20 @@ mod tests {
         assert!(record(&run, &shared.0, &b.0)
             .unwrap_err()
             .starts_with("did not start"));
+    }
+}
+
+#[cfg(test)]
+mod declarations {
+    use super::*;
+
+    /// One commit's declaration does not cover another row's change.
+    #[test]
+    fn a_trailer_accepts_only_the_rows_it_names() {
+        let rows = declared("L (the S50 description's hash)\n\nN M (exact event times, A to Z)\n");
+        assert_eq!(rows.iter().collect::<String>(), "LMN");
+        assert!(accepted("N-serial", &rows));
+        assert!(!accepted("B-mcu-alone", &rows));
+        assert!(!accepted("N-app", &declared("L (the hash)")));
     }
 }
