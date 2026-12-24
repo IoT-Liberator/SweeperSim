@@ -234,7 +234,15 @@ impl Robot {
         }
         let wires = wires(&model)?;
         let circuits = circuits(&model)?;
-        if let Some((slot, circuit)) = circuits.iter().find(|(slot, _)| !processors.iter().any(|p| p.name == *slot)) {
+        // What names a processor names one the robot has.
+        let missing = |slot: &str| !processors.iter().any(|p| p.name == slot);
+        if let Some((signal, (slot, _))) = wires.iter()
+            .filter_map(|(signal, wire)| Some((signal, wire.at.split_once(':')?)))
+            .find(|(_, (slot, _))| missing(slot))
+        {
+            return Err(format!("sim:wires: {signal}: there is no processor {slot}"));
+        }
+        if let Some((slot, circuit)) = circuits.iter().find(|(slot, _)| missing(slot)) {
             return Err(format!("sim:circuits: {}: there is no processor {slot}", circuit.name));
         }
         let mut robot = Self {

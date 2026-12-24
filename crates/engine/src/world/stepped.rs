@@ -128,8 +128,9 @@ impl World {
         loop {
             let event = self.ahead.front().map(|e| e.tick);
             let pulse = self.charging.as_ref().and_then(|c| c.ir.next);
-            let next = [event, pulse, self.motors.tach_due(), self.switches.next_release()];
-            let Some(tick) = next.into_iter().flatten().min().filter(|&t| t <= now) else { break };
+            let releases = [self.switches.next_cap_release(), self.switches.next_key_release()];
+            let next = [event, pulse, self.motors.tach_due()].into_iter().chain(releases);
+            let Some(tick) = next.flatten().min().filter(|&t| t <= now) else { break };
             let mut changes = Readings::new();
             if event == Some(tick) {
                 let signal = self.ahead.pop_front().expect("peeked").signal;
