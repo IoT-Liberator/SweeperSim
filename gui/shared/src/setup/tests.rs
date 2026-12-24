@@ -64,6 +64,7 @@ fn slots_come_from_the_catalog() {
             "sim:circuit processor=\"mcu\"",
             "sim:circuit processor=\"wheels\"",
         )
+        .replace(">mcu:", ">wheels:")
         .replace("<sim:board>s50_mainboard</sim:board>", "")
     }));
     // One library for the whole robot, where the reader wants it. Whether it is

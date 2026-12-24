@@ -106,6 +106,8 @@ Take `s50/robot.sdf` as the template. The SDF file is the source of truth for li
 3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler names the places that need the case.
 4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `robots/test_meshes.py`.
 
+A board with its own electronics gets a class: a file in `crates/engine/src/robot_classes/` and its line in `CLASSES` there. Without one the robot runs firmware libraries.
+
 What stays specific, and only needs work if the new robot should have it: the sizes and figures the checks expect (`gui/SwiftUI/Tests/MechanicsChecks.swift`, the texture sizes in `robots/test_meshes.py` and `gui/shared/src/scene_check.rs`), the robot table in `README.md`, the built-in names in `docs/mcp.md` and `docs/firmware-interface.md`, and the table above.
 
 ## Meshes, version 1

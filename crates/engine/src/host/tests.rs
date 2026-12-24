@@ -585,3 +585,13 @@ fn board_ticks_map_to_nanoseconds_without_drift() {
     assert_eq!(c.committed, VirtualTime(1_500_000_000));
     assert_eq!(c.physics.ticks, 600);
 }
+
+/// A time asked for is reached: it rounds up to the robot's step.
+#[test]
+fn a_time_between_steps_rounds_up() {
+    use super::session_loop::on_step;
+    let step = crate::tick::PER_MS;
+    for (ns, ms) in [(0, 0), (1, 1), (1_000_000, 1), (1_000_001, 2), (2_000_000, 2), (2_000_005, 3)] {
+        assert_eq!(on_step(VirtualTime(ns), step), ms * step, "{ns} ns");
+    }
+}

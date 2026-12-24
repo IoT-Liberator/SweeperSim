@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robots: one class for each model. A class puts the model's body in a
 //! room, starts the engines that run its firmware and carries values between
-//! the two. A session opens one by the board its description names and drives
-//! it through [`Robot`].
+//! the two. [`class_of`] chooses the class by the board a description names; a
+//! session drives the robot it opens through [`Robot`].
 
 mod custom;
 mod library;
@@ -16,47 +16,76 @@ mod tests;
 pub(crate) use library::{clock as library_clock, Setup};
 
 use crate::{
-    s50_board::{Inspected, Query},
-    session::{Clock, Event, FaultSpec, Observation, VirtualTime},
+    processor::{Inspect, Inspected},
+    session::{Event, Input, LocalTicks, Observation, SlotId, StampTiming, VirtualTime},
 };
 
-/// What happened, each event with its moment.
-pub(crate) type Events = Vec<(VirtualTime, Event)>;
-
-/// A robot that runs. It is made on the thread that drives it and stays there.
-/// All times but those of events are the simulator's ticks.
-pub(crate) trait Robot {
-    fn now(&self) -> u64;
-    /// The step in which this robot is driven: inputs land and runs end on it.
-    fn step(&self) -> u64;
-    /// Go on by one step of its own.
-    fn advance(&mut self, events: &mut Events) -> Result<(), String>;
-    /// Hold `button` from now for `ticks`; when it is let go.
-    fn press(&mut self, button: &str, ticks: u64) -> Result<u64, String>;
-    /// A fault or a hand, or with `ending` the end of one that had a duration.
-    fn fault(&mut self, spec: &FaultSpec, ending: bool) -> Result<(), String>;
-    /// Whether observers are due a look at this moment.
-    fn observable(&self) -> bool;
-    /// The values of the board and of the processors' link that changed since
-    /// the last call.
-    fn changed_signals(&mut self) -> Vec<(String, f64)>;
-    fn observation(&self) -> Observation;
-    fn clock(&self) -> Clock;
-    fn counters(&self) -> Vec<(String, u64)>;
-    fn trace(&mut self, on: bool);
-    /// Read an emulated processor without changing it.
-    fn inspect(&mut self, query: Query) -> Result<Inspected, String>;
-    /// The run is over: what was still under way.
-    fn close(&mut self, events: &mut Events);
+/// Something that happened in a robot: when, how exactly that is known, and the
+/// ticks of the processor's own clock where it has one.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Happening {
+    pub time: VirtualTime,
+    pub timing: StampTiming,
+    pub local: Option<LocalTicks>,
+    pub event: Event,
 }
 
-/// The class of the board that `setup`'s description names, opened. A board
-/// that no class knows gets the plain class of firmware libraries.
-pub(crate) fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
-    match setup.graph.robot.board.as_deref() {
-        Some(roborock_s50::BOARD) => roborock_s50::open(setup),
-        Some(roborock_s6_pure::BOARD) => roborock_s6_pure::open(setup),
-        Some(mijia_g1::BOARD) => mijia_g1::open(setup),
-        _ => custom::open(setup),
+impl Happening {
+    /// At a moment known exactly, with no processor's clock beside it.
+    pub(crate) fn at(time: VirtualTime, event: Event) -> Self {
+        Self { time, timing: StampTiming::Exact, local: None, event }
     }
+}
+
+/// Where one `advance` stopped, in the simulator's ticks.
+pub(crate) struct Advanced {
+    pub now: u64,
+    /// Observers are due a look at this moment.
+    pub show: bool,
+}
+
+/// A robot as it stands.
+pub(crate) struct Observed {
+    pub observation: Observation,
+    /// The values of its board and of its processors' link.
+    pub signals: Vec<(String, f64)>,
+    pub counters: Vec<(String, u64)>,
+}
+
+/// A robot that runs. It is made on the thread that drives it and stays there.
+pub(crate) trait Robot {
+    /// The grid on which inputs land and runs end, in ticks. It never changes.
+    fn step(&self) -> u64;
+    /// Go on, by one step at least and to `until` at most; a sleeping chip may
+    /// pass `until`, never the end in [`Setup`]. `out` holds what happened,
+    /// also when this fails.
+    fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String>;
+    /// Apply `input` now, or with `ending` end one that had a duration; the
+    /// tick at which it ends by itself, if it does. An error refuses the input
+    /// and changes nothing.
+    fn input(&mut self, input: &Input, ending: bool) -> Result<Option<u64>, String>;
+    fn trace(&mut self, on: bool);
+    /// All values as they stand. Changes nothing.
+    fn observe(&self) -> Observed;
+    /// Read an emulated processor without changing it.
+    fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, String>;
+    /// The run is over or has failed: what was still under way.
+    fn finish(&mut self, out: &mut Vec<Happening>);
+}
+
+/// What the program knows of a model: the one place that chooses by a board.
+pub(crate) struct Class {
+    /// The `sim:board` of its descriptions.
+    pub board: &'static str,
+    /// Its chips are emulated here.
+    pub emulated: bool,
+    pub open: fn(Setup) -> Result<Box<dyn Robot>, String>,
+}
+
+const CLASSES: [&Class; 3] = [&roborock_s50::CLASS, &roborock_s6_pure::CLASS, &mijia_g1::CLASS];
+
+/// The class of `board`; a board that no class knows, or none, runs firmware
+/// libraries.
+pub(crate) fn class_of(board: Option<&str>) -> &'static Class {
+    CLASSES.into_iter().find(|class| Some(class.board) == board).unwrap_or(&custom::CLASS)
 }

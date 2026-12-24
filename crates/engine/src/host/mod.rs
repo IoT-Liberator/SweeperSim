@@ -503,7 +503,6 @@ impl EngineHost {
             return unsupported("create", "link, storage and recordings belong to sessions of firmware libraries");
         }
         let robot = &choice.robot;
-        let topology = robot.topology();
         let processors = robot.processors.clone();
         let floors = robot.floor_names();
         if let Some(end) = config.end {
@@ -555,11 +554,10 @@ impl EngineHost {
                     .map_err(|detail| SessionError::InvalidArgument { detail })?;
                 if let Some(link) = &options.link {
                     link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
-                    if topology == Topology::Direct {
-                        return unsupported("create", "a direct-AP robot has one processor and no processor link");
+                    if let Err(detail) = graph.join(link.clone()) {
+                        return unsupported("create", detail);
                     }
                 }
-                graph.link = options.link.clone();
                 graph.storage = options.storage.clone();
                 graph.seed = config.seed;
                 graph.record = options.record.clone();
@@ -569,6 +567,7 @@ impl EngineHost {
                 let setup = move || crate::robot_classes::Setup {
                     graph: graph.clone(),
                     scene: spec.clone(),
+                    end: None,
                     sample_ms,
                     scene_state: scene_state.clone(),
                     battery_soc,

@@ -146,3 +146,17 @@ pub(crate) trait Processor {
     /// Memory or peripheral registers, read without any effect on them.
     fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, String>;
 }
+
+/// What can be asked of an emulated processor without changing it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Inspect {
+    Registers,
+    /// Flash, RAM or peripheral registers, as [`Processor::read`] reads them.
+    Memory { from: u64, bytes: u32 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Inspected {
+    Registers(Vec<(&'static str, u64)>),
+    Memory(Vec<u8>),
+}

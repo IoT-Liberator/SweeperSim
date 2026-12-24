@@ -11,6 +11,12 @@ pub(crate) const fn ns(tick: u64) -> u64 {
     (tick as u128 * 1_000_000_000 / PER_SECOND as u128) as u64
 }
 
+/// The first tick at or after `ns` nanoseconds: a moment asked for never comes
+/// early, and [`ns`] of it is `ns` again where `ns` came from a tick.
+pub(crate) const fn from_ns(ns: u64) -> u64 {
+    (ns as u128 * PER_SECOND as u128).div_ceil(1_000_000_000) as u64
+}
+
 /// The last tick at or before `ns` nanoseconds.
 pub(crate) const fn at_ns(ns: u64) -> u64 {
     (ns as u128 * PER_SECOND as u128 / 1_000_000_000) as u64

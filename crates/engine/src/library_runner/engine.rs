@@ -73,6 +73,15 @@ impl Graph {
         };
         Ok(Self { robot, libraries, link: None, record: None, identity: Vec::new(), storage: None, seed: 0 })
     }
+
+    /// Give the two processors' link a speed and faults of the caller's.
+    pub(crate) fn join(&mut self, link: LinkConfig) -> Result<(), &'static str> {
+        if self.libraries.len() < 2 {
+            return Err("one processor has no processor link");
+        }
+        self.link = Some(link);
+        Ok(())
+    }
 }
 
 #[cfg(unix)]

@@ -3,10 +3,10 @@
 //! navigates. Firmware libraries take their places here; its emulated chips
 //! run on the board (`crate::s50_board`).
 
-use super::{library::LibraryRobot, Robot, Setup};
+use super::{library::LibraryRobot, Class, Robot, Setup};
 
-pub(super) const BOARD: &str = "s50_mainboard";
+pub(super) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, open };
 
-pub(super) fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
+fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
     Ok(Box::new(LibraryRobot::open(setup)?))
 }
