@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The STM32F103's places by name, and how a [`Point`] holds one.
 
-use crate::processor::Point;
+use crate::processor::{Point, PointKind};
 use s50_stm32::peripherals::gpio::parse_pin_name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,7 +92,7 @@ impl std::fmt::Display for TimerOut {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Place {
+pub(super) enum Place {
     Pin(Pin),
     Timer(TimerOut),
     /// A pin with a timer output, as the pin shows it.
@@ -104,7 +104,7 @@ pub(crate) enum Place {
 
 /// What the circuits beside the chip publish.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CircuitPoint {
+pub(super) enum CircuitPoint {
     ChargeCurrent,
     ChargeVoltage,
     /// Open when the charger does not limit its input.
@@ -202,11 +202,66 @@ impl Place {
             _ => Self::Circuit(CIRCUIT_POINTS[(point.0 & 0xffff) as usize].1),
         }
     }
+}
 
-    pub(crate) fn serial_base(number: u8) -> u32 {
-        match number {
-            1 => 0x4001_3800,
-            n => 0x4000_4400 + 0x400 * u32::from(n - 2),
-        }
+/// The register base of USART1 to USART3.
+pub(crate) fn serial_base(number: u8) -> u32 {
+    match number {
+        1 => 0x4001_3800,
+        n => 0x4000_4400 + 0x400 * u32::from(n - 2),
+    }
+}
+
+/// The point that `name` means, checked to be a place of this `kind`: see
+/// [`crate::processor::Processor::point`].
+pub(crate) fn point(name: &str, kind: PointKind) -> Result<Point, String> {
+    let place = Place::parse(name)
+        .filter(|place| match kind {
+            PointKind::Pin | PointKind::Analog => matches!(place, Place::Pin(_)),
+            PointKind::Pwm => matches!(place, Place::Timer(_)),
+            PointKind::PwmPin => matches!(place, Place::PinTimer(..)),
+            PointKind::Serial => matches!(place, Place::Serial(_)),
+            PointKind::Circuit => matches!(place, Place::Circuit(_)),
+        })
+        .ok_or_else(|| format!("{name:?} is not a place for it"))?;
+    match place {
+        Place::Pin(at) if kind == PointKind::Analog && !at.has_adc() => Err(format!("{at} has no ADC input")),
+        Place::PinTimer(at, out) if !out.reaches(at) => Err(format!("{out} does not reach {at}")),
+        _ => Ok(place.point()),
+    }
+}
+
+/// The pins, timer outputs and ports a point occupies: no second wire may use
+/// any of them.
+pub(crate) fn resources(point: Point) -> Vec<String> {
+    match Place::of(point) {
+        Place::Pin(pin) => vec![pin.to_string()],
+        Place::Timer(out) => vec![out.to_string()],
+        Place::PinTimer(pin, out) => vec![pin.to_string(), out.to_string()],
+        Place::Serial(number) => vec![format!("USART{number}")],
+        Place::Circuit(_) => Vec::new(),
+    }
+}
+
+/// The pin itself of a point on a pin.
+pub(crate) fn pin_of(point: Point) -> Point {
+    match Place::of(point) {
+        Place::PinTimer(at, _) => Place::Pin(at).point(),
+        _ => point,
+    }
+}
+
+pub(crate) fn serial_number(point: Point) -> Option<u8> {
+    match Place::of(point) {
+        Place::Serial(number) => Some(number),
+        _ => None,
+    }
+}
+
+/// The register base and channel of the timer output behind a point.
+pub(crate) fn timer_channel(point: Point) -> Option<(u32, u32)> {
+    match Place::of(point) {
+        Place::Timer(out) | Place::PinTimer(_, out) => Some((out.base(), out.channel)),
+        _ => None,
     }
 }

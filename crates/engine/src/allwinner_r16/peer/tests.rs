@@ -39,7 +39,7 @@ fn pg13_same_tick_pulse_latches_exti_and_held_level_survives_reset() {
     assert_eq!(bench.ticks, 0);
     assert!(bench.chip.mcu.gpio_read_input(0, 12));
     assert_ne!(bench.chip.mcu.periph_read(EXTI + 20, 4) & LINE, 0);
-    bench.system_reset(&opts, "SYSRESETREQ").unwrap();
+    bench.system_reset(&opts, crate::processor::ResetCause::Software).unwrap();
     assert!(bench.chip.mcu.gpio_read_input(0, 12));
     assert_eq!(bench.chip.mcu.periph_read(EXTI + 20, 4) & LINE, 0);
     ap.push(Event::mcu_idle(400, false), 0);

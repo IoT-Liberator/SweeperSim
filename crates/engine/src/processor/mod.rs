@@ -11,10 +11,28 @@ mod tests;
 
 use std::borrow::Cow;
 
-/// A pin, a timer output, a serial port or a value of a circuit, as the chip
+/// A pin, a PWM output, a serial port or a value of a circuit, as the chip
 /// that named it knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Point(pub(crate) u32);
+
+/// What a caller wants of the place it names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PointKind {
+    /// A digital pin, driven by the chip or by the board.
+    Pin,
+    /// A pin with an input of an analog converter.
+    Analog,
+    /// The duty of a timer or PWM output, open while it is off.
+    Pwm,
+    /// The share of time a pin is high as configured, whether a timer or the
+    /// program drives it; open when neither does.
+    PwmPin,
+    /// A serial port. `get` says whether the program has set it up to talk.
+    Serial,
+    /// A value of a circuit beside the chip.
+    Circuit,
+}
 
 /// What stands at a point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,31 +64,64 @@ pub(crate) enum Circuit {
     AnalogSwitch { output: Point, select: [Point; 2], bank: Option<Point> },
 }
 
+impl Value {
+    /// Whether a logic level stands here and it is high.
+    pub(crate) fn high(self) -> bool {
+        self == Self::Level(true)
+    }
+}
+
+/// Why a chip resets itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ResetCause {
+    /// The program asked.
+    Software,
+    /// The watchdog expired; a chip with two has a second one with a window.
+    Watchdog,
+    WindowWatchdog,
+}
+
 /// What left a chip, or happened to it, during a slice.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Happened {
+    /// `at`: the end of the slice in which the byte left the port.
     Byte { at: u64, port: Point, byte: u8 },
-    /// Words exchanged with a device on a synchronous bus of the chip, at the
-    /// chip's own instruction count.
-    Transfer { stamp: u64, bus: u8, sent: Vec<u8>, received: Vec<u8> },
+    /// Words exchanged with a device on a synchronous bus of the chip.
+    /// `since_reset`: ticks from the chip's latest reset to the exchange.
+    Transfer { since_reset: u64, bus: u8, sent: Vec<u8>, received: Vec<u8> },
     /// Library firmware says that it has started.
     Ready,
     /// The chip asks to be reset; the caller calls [`Processor::reset`] with the cause.
-    Reset { cause: &'static str },
+    Reset { cause: ResetCause },
 }
 
 pub(crate) trait Processor {
-    /// The point that a place name of the description's `sim:wires` means.
-    fn point(&self, name: &str) -> Result<Point, String>;
-    /// Start a slice towards `until`. Returns how far other processors may
-    /// already run beside it.
+    /// The point that a place name of the description's `sim:wires` means,
+    /// such as `PB1`, `TIM3_CH4`, `PB10/TIM2_CH3` or `USART2` on an STM32, or
+    /// a circuit's `imu.motion`. Refused when the chip has no such place or
+    /// the place is not of this kind.
+    fn point(&self, name: &str, kind: PointKind) -> Result<Point, String>;
+    /// The chip's time: where its latest slice stopped, also a failed one.
+    fn now(&self) -> u64;
+    /// Start a slice towards `until` and return the tick before which nothing
+    /// of this slice can reach another chip: a caller of several chips may run
+    /// the others up to it meanwhile, and where it is no later than [`now`],
+    /// it gives all chips the same `until` and carries bytes and levels over
+    /// once all have finished.
+    ///
+    /// [`now`]: Processor::now
     fn begin(&mut self, until: u64) -> Result<u64, String>;
-    /// End the slice and return where it stopped, at `until` or a few ticks
-    /// past it. `out` receives what happened, also when the slice failed.
+    /// End the slice and return where it stopped: at `until`, or past it, a
+    /// few ticks for an emulated core and more for a chip that the host's
+    /// hardware runs. A slice towards a tick that is not after [`now`] runs
+    /// nothing. `out` receives what happened, also when the slice failed.
+    ///
+    /// [`now`]: Processor::now
     fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, String>;
     /// Restart the chip. What survives a reset of the real one stays.
-    fn reset(&mut self, cause: &'static str) -> Result<(), String>;
-    /// What the board puts at a point from now on.
+    fn reset(&mut self, cause: ResetCause) -> Result<(), String>;
+    /// What the board puts at a point from now on; [`Value::Open`] takes it
+    /// away. A point that takes no value ignores it.
     fn set(&mut self, point: Point, value: Value);
     /// What stands at a point now. Changes nothing.
     fn get(&self, point: Point) -> Value;

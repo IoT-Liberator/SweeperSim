@@ -14,10 +14,6 @@ fn set(chip: &mut dyn Processor, at: Point, high: bool) {
     chip.set(at, Value::Level(high));
 }
 
-fn high(chip: &dyn Processor, at: Point) -> bool {
-    chip.get(at) == Value::Level(true)
-}
-
 /// Show these contacts at the inputs.
 pub(crate) fn apply(chip: &mut dyn Processor, pinout: &Pinout, changes: impl IntoIterator<Item = Change>) {
     for Change { contact, asserted } in changes {
@@ -61,7 +57,7 @@ pub(crate) fn idle_keys(chip: &mut dyn Processor, pinout: &Pinout) {
 pub(crate) fn pressed_keys(chip: &dyn Processor, pinout: &Pinout) -> u8 {
     pinout.keys.iter()
         .enumerate()
-        .fold(0, |mask, (i, &at)| mask | u8::from(!high(chip, at)) << i)
+        .fold(0, |mask, (i, &at)| mask | u8::from(!chip.get(at).high()) << i)
 }
 
 pub(crate) fn set_bumper(chip: &mut dyn Processor, pinout: &Pinout, side: usize, closed: bool) {
@@ -72,7 +68,7 @@ pub(crate) fn set_bumper(chip: &mut dyn Processor, pinout: &Pinout, side: usize,
 pub(crate) fn bumpers(chip: &dyn Processor, pinout: &Pinout) -> u8 {
     pinout.bumpers.iter()
         .enumerate()
-        .fold(0, |mask, (i, &at)| mask | u8::from(high(chip, at)) << i)
+        .fold(0, |mask, (i, &at)| mask | u8::from(chip.get(at).high()) << i)
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ pub(crate) mod switch_inputs;
 pub(crate) mod service_console;
 pub mod commands;
 
-use crate::processor::{stm32f103::{Place, F103}, Circuit, Happened, Point, Processor, Value};
+use crate::processor::{stm32f103::{serial_base, F103}, Circuit, Happened, Point, Processor, ResetCause, Value};
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use crate::{
     sensors::switches_and_keys,
@@ -221,7 +221,7 @@ impl Bench {
 
     // On the AP link the guest MCU owns its reset pin. Keep virtual time,
     // physical pose, bytes already on the wire and observer counters intact.
-    pub(crate) fn system_reset(&mut self, opts: &Options, cause: &'static str) -> Result<(), String> {
+    pub(crate) fn system_reset(&mut self, opts: &Options, cause: ResetCause) -> Result<(), String> {
         if let Some(board) = &mut self.power {
             board.retain(&self.chip.mcu);
         }
@@ -229,7 +229,7 @@ impl Bench {
         self.announce_image(opts);
         self.drive_board();
         if let Some(r) = &mut self.recording { r.reset(self.ticks); }
-        self.resets.push((self.ticks, cause));
+        self.resets.push((self.ticks, reset_name(cause)));
         self.ready = None;
         self.imu_level = false;
         self.console.clear();
@@ -443,14 +443,7 @@ impl Bench {
         self.chip.begin(deadline.min(self.ticks + 128))?;
         let stopped = self.chip.finish(&mut happened);
         let before = self.ticks;
-        self.ticks = *stopped.as_ref().unwrap_or(&before);
-        // Library firmware that says it started must have its link set up.
-        if happened.first() == Some(&Happened::Ready) && self.ready.is_none() {
-            if !self.serial_enabled() {
-                return Err("processor declared ready with USART2 disabled".into());
-            }
-            self.processor_ready(opts, before);
-        }
+        self.ticks = self.chip.now();
         if self.custom_serial && self.ready.is_none() && self.serial_enabled() {
             self.processor_ready(opts, self.ticks);
         }
@@ -458,14 +451,22 @@ impl Bench {
         let mut spi2 = false;
         for event in happened.drain(..) {
             match event {
+                // Library firmware that says it started must have its link
+                // set up.
+                Happened::Ready if self.ready.is_none() => {
+                    if !self.serial_enabled() {
+                        return Err("processor declared ready with USART2 disabled".into());
+                    }
+                    self.processor_ready(opts, before);
+                }
                 Happened::Ready => {}
                 Happened::Reset { cause } => reset = Some(cause),
                 Happened::Byte { port, byte, .. } => self.on_uart(port, byte, opts)?,
-                Happened::Transfer { stamp, bus: 2, sent, received } => {
+                Happened::Transfer { since_reset, bus: 2, sent, received } => {
                     spi2 = true;
                     if !opts.live { continue; }
                     for (mosi, miso) in sent.into_iter().zip(received) {
-                        self.events.push([stamp, 4, mosi.into(), miso.into()]);
+                        self.events.push([since_reset, 4, mosi.into(), miso.into()]);
                     }
                 }
                 Happened::Transfer { .. } => {}
@@ -474,7 +475,7 @@ impl Bench {
         self.happened = happened;
         // The firmware's talk with the IMU can move its interrupt line.
         if spi2 { self.watch_imu_line(opts.live); }
-        if reset == Some("IWDG") && self.chip.runs_image() {
+        if reset == Some(ResetCause::Watchdog) && self.chip.runs_image() {
             self.report_watchdog();
         }
         stopped?;
@@ -482,7 +483,7 @@ impl Bench {
             if opts.external {
                 return self.system_reset(opts, cause);
             }
-            return Err(format!("MCU reset {cause}"));
+            return Err(format!("MCU reset {}", reset_name(cause)));
         }
         if opts.live && self.ram_failure {
             return Err("RAM Test Failure".into());
@@ -513,7 +514,7 @@ impl Bench {
             self.ticks,
             regs[15],
             mcu.rcc_clocks_hz()[1],
-            mcu.periph_peek(Place::serial_base(self.pinout.application_link.number) + 12),
+            mcu.periph_peek(serial_base(self.pinout.application_link.number) + 12),
             self.tx_count,
             self.rx_count,
             self.rx.len(),
@@ -564,6 +565,15 @@ impl Bench {
                 return Ok(());
             }
         }
+    }
+}
+
+/// The names the S50's recordings give its MCU's resets.
+fn reset_name(cause: ResetCause) -> &'static str {
+    match cause {
+        ResetCause::Software => "SYSRESETREQ",
+        ResetCause::Watchdog => "IWDG",
+        ResetCause::WindowWatchdog => "WWDG",
     }
 }
 

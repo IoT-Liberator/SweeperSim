@@ -4,7 +4,7 @@
 //! ports of the STM32F103.
 
 use crate::{
-    processor::{stm32f103::Place, Point},
+    processor::{stm32f103, Point, PointKind},
     robot::{Robot, Role, Wire},
 };
 use std::collections::BTreeMap;
@@ -107,17 +107,6 @@ const SIGNALS: &[(Kind, &[&str])] = &[
     (Kind::Serial, &["application_link", "service_console"]),
 ];
 
-/// What no second signal may use.
-fn resources(place: Place) -> Vec<String> {
-    match place {
-        Place::Pin(pin) => vec![pin.to_string()],
-        Place::Timer(out) => vec![out.to_string()],
-        Place::PinTimer(pin, out) => vec![pin.to_string(), out.to_string()],
-        Place::Serial(number) => vec![format!("USART{number}")],
-        Place::Circuit(_) => unreachable!("no wire ends at a circuit's value"),
-    }
-}
-
 impl Pinout {
     pub(crate) fn resolve(robot: &Robot) -> Result<Self, String> {
         if robot.wires.is_empty() {
@@ -125,19 +114,17 @@ impl Pinout {
         }
         let placed = places(robot)?;
         let get = |signal: &str| placed.get(signal).copied().ok_or_else(|| format!("sim:wires: no wire for {signal}"));
-        let point = |signal: &str| Ok::<_, String>(get(signal)?.0.point());
+        let point = |signal: &str| Ok::<_, String>(get(signal)?.0);
         let level = |signal: &str| {
             Ok::<_, String>(Level { point: point(signal)?, active_high: get(signal)?.1.expect("a level has active") })
         };
-        let port = |signal: &str| match get(signal)?.0 {
-            Place::Serial(number) => Ok::<_, String>(Serial { point: Place::Serial(number).point(), number }),
-            _ => unreachable!("{signal} is a serial port"),
+        // The recordings number the S50's ports as the chip does.
+        let port = |signal: &str| {
+            let port = point(signal)?;
+            let number = stm32f103::serial_number(port).expect("a serial port");
+            Ok::<_, String>(Serial { point: port, number })
         };
-        let both = |signal: &str| match get(signal)?.0 {
-            Place::PinTimer(pin, out) => Ok::<_, String>((pin, out)),
-            _ => unreachable!("{signal} is a pin with a timer output"),
-        };
-        let (_, first_lamp) = both("lamp_0")?;
+        let first_lamp = stm32f103::timer_channel(point("lamp_0")?).expect("a timer output");
         let select = [level("analog_select_0")?, level("analog_select_1")?];
         Ok(Self {
             encoders: [point("encoder_left")?, point("encoder_right")?],
@@ -158,7 +145,7 @@ impl Pinout {
             ],
             pack: [point("pack_voltage")?, point("pack_current")?, point("pack_temperature")?],
             floor: robot.floor_sensors().map(|s| point(&s.name)).collect::<Result<_, _>>()?,
-            floor_emitter: Place::Pin(both("floor_emitter")?.0).point(),
+            floor_emitter: stm32f103::pin_of(point("floor_emitter")?),
             keys: [point("key_start")?, point("key_home")?, point("key_spot")?],
             bumpers: [point("bumper_left")?, point("bumper_right")?],
             wheel_drop: [level("wheel_drop_left")?, level("wheel_drop_right")?],
@@ -166,7 +153,7 @@ impl Pinout {
             bin_out: level("bin_out")?,
             revision: [point("board_revision_0")?, point("board_revision_1")?],
             lamps: [point("lamp_0")?, point("lamp_1")?, point("lamp_2")?, point("lamp_3")?],
-            first_lamp_timer: (first_lamp.base(), first_lamp.channel),
+            first_lamp_timer: first_lamp,
             charger_contact: point("charger_contact")?,
             supply_switch: point("supply_switch")?,
             analog_switch: point("analog_switch")?,
@@ -183,7 +170,7 @@ impl Pinout {
 
 /// Every wire's place and `active`, each checked against what its signal
 /// needs, and no place used twice.
-fn places(robot: &Robot) -> Result<BTreeMap<&str, (Place, Option<bool>)>, String> {
+fn places(robot: &Robot) -> Result<BTreeMap<&str, (Point, Option<bool>)>, String> {
     let processor = robot.slot(Role::Motion).ok_or("sim:wires: the robot has no motion processor")?;
     let mut placed = BTreeMap::new();
     let mut taken = BTreeMap::new();
@@ -195,29 +182,20 @@ fn places(robot: &Robot) -> Result<BTreeMap<&str, (Place, Option<bool>)>, String
             .ok_or_else(|| refuse("the board has no such signal".into()))?;
         let name = at.strip_prefix(processor).and_then(|at| at.strip_prefix(':'))
             .ok_or_else(|| refuse(format!("expected {processor}:PLACE, not {at:?}")))?;
-        let place = Place::parse(name)
-            .filter(|place| match kind {
-                Kind::Pin | Kind::Level | Kind::Analog => matches!(place, Place::Pin(_)),
-                Kind::Timer => matches!(place, Place::Timer(_)),
-                Kind::PinTimer => matches!(place, Place::PinTimer(..)),
-                Kind::Serial => matches!(place, Place::Serial(_)),
-            })
-            .ok_or_else(|| refuse(format!("{name:?} is not a place for it")))?;
-        match place {
-            Place::Pin(at) if kind == Kind::Analog && !at.has_adc() => {
-                return Err(refuse(format!("{at} has no ADC input")));
-            }
-            Place::PinTimer(at, out) if !out.reaches(at) => {
-                return Err(refuse(format!("{out} does not reach {at}")));
-            }
-            _ => {}
-        }
+        let wanted = match kind {
+            Kind::Pin | Kind::Level => PointKind::Pin,
+            Kind::Analog => PointKind::Analog,
+            Kind::Timer => PointKind::Pwm,
+            Kind::PinTimer => PointKind::PwmPin,
+            Kind::Serial => PointKind::Serial,
+        };
+        let place = stm32f103::point(name, wanted).map_err(refuse)?;
         match (kind == Kind::Level, active_high) {
             (true, None) => return Err(refuse("expected active high or low".into())),
             (false, Some(_)) => return Err(refuse("active means nothing here".into())),
             _ => {}
         }
-        for resource in resources(place) {
+        for resource in stm32f103::resources(place) {
             if let Some(other) = taken.insert(resource.clone(), signal) {
                 return Err(format!("sim:wires: {other} and {signal} are both on {resource}"));
             }

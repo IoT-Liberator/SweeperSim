@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the circuits beside the S50's microcontroller publish, looked up once.
 
-use crate::processor::{Point, Processor};
+use crate::processor::{Point, PointKind, Processor};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Points {
@@ -22,7 +22,7 @@ pub(crate) struct Points {
 
 impl Points {
     pub(crate) fn of(chip: &dyn Processor) -> Result<Self, String> {
-        let at = |name: &str| chip.point(name);
+        let at = |name: &str| chip.point(name, PointKind::Circuit);
         let mut switch_sources = [at("analog_switch.0")?; 8];
         for (i, source) in switch_sources.iter_mut().enumerate() {
             *source = at(&format!("analog_switch.{i}"))?;

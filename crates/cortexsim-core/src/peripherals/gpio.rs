@@ -179,6 +179,16 @@ impl GpioPorts {
         (self.output_states[port as usize] >> pin) & 1 != 0
     }
 
+    /// Take a host-set input level away again: nothing drives the pin.
+    pub fn release_input_pin(&mut self, port: u8, pin: u8) {
+        let bit = 1 << pin;
+        if self.read_cb_mask[port as usize] & bit != 0 {
+            self.read_cb_mask[port as usize] &= !bit;
+            self.read_callbacks[port as usize].retain(|(p, _)| *p != pin);
+            self.input_states[port as usize] &= !bit;
+        }
+    }
+
     /// Set an analog wire voltage on a pin (12-bit). 0xFFFF clears it.
     pub fn set_analog(&mut self, port: u8, pin: u8, level: u16) {
         self.analog_states[port as usize * 16 + pin as usize] = level;

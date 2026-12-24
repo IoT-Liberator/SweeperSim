@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{stm32f103::F103, Circuit, Happened, Processor, Value};
+use super::{stm32f103::F103, Circuit, Happened, PointKind, Processor, ResetCause, Value};
 use crate::tick::PER_MS;
 
 /// Our own F103 image: enable USART2 and PB0, then for every received byte
@@ -37,10 +37,12 @@ fn run(chip: &mut dyn Processor, now: &mut u64, ticks: u64, out: &mut Vec<Happen
 }
 
 fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, port: &str, pin: &str) {
-    let (port, pin) = (chip.point(port).unwrap(), chip.point(pin).unwrap());
+    let port = chip.point(port, PointKind::Serial).unwrap();
+    let pin = chip.point(pin, PointKind::Pin).unwrap();
     let mut out = Vec::new();
     for round in 0..2 {
-        let mut now = if round == 0 { 0 } else { chip.begin(0).unwrap() };
+        let mut now = chip.now();
+        assert_eq!(now == 0, round == 0);
         run(chip, &mut now, PER_MS, &mut out);
         assert_eq!(chip.get(port), Value::Level(true));
         for (i, byte) in [0x41, 0x7a, 0x00].into_iter().enumerate() {
@@ -57,7 +59,7 @@ fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, port: &str, pin: &str) 
             assert_eq!(chip.get(pin), Value::Level(i % 2 == 0));
         }
         // After its reset the chip starts the same program over.
-        chip.reset("SYSRESETREQ").unwrap();
+        chip.reset(ResetCause::Software).unwrap();
         assert_eq!(chip.get(port), Value::Level(false));
         assert!(!chip.send(port, 1).unwrap());
     }
@@ -79,7 +81,7 @@ fn a_charge_limit_is_a_point() {
     chip.boot(&guest(), 64);
     chip.attach(Circuit::Charger { bus: 1, address: 0x6a });
     let [current, voltage] =
-        ["charger.charge_current", "charger.charge_voltage"].map(|name| chip.point(name).unwrap());
+        ["charger.charge_current", "charger.charge_voltage"].map(|name| chip.point(name, PointKind::Circuit).unwrap());
     assert_eq!(chip.get(current), Value::Number(0.));
     // As firmware does it: the two set points, in one I²C1 write.
     let mcu = &chip.mcu;
@@ -98,7 +100,83 @@ fn a_charge_limit_is_a_point() {
     assert_eq!(chip.get(current), Value::Number(1.472));
     assert_eq!(chip.get(voltage), Value::Number(16.48));
     // The charger runs from the pack: a reset of the chip leaves it programmed.
-    chip.reset("SYSRESETREQ").unwrap();
+    chip.reset(ResetCause::Software).unwrap();
     chip.attach(Circuit::Charger { bus: 1, address: 0x6a });
     assert_eq!(chip.get(current), Value::Number(1.472));
+}
+
+#[test]
+fn a_slice_behind_the_chips_time_runs_nothing_and_it_stops_at_or_past_the_mark() {
+    let mut chip = F103::default();
+    chip.boot(&guest(), 64);
+    let mut out = Vec::new();
+    chip.begin(1000).unwrap();
+    let stopped = chip.finish(&mut out).unwrap();
+    assert!(stopped >= 1000);
+    for mark in [stopped, 100] {
+        assert!(chip.begin(mark).unwrap() <= chip.now());
+        assert_eq!(chip.finish(&mut out).unwrap(), stopped);
+    }
+    assert_eq!((chip.now(), out.len()), (stopped, 0));
+}
+
+#[test]
+fn open_takes_away_what_the_board_put_there() {
+    let mut chip = F103::default();
+    chip.boot(&guest(), 64);
+    let pin = chip.point("PB5", PointKind::Pin).unwrap();
+    for value in [Value::Level(true), Value::Share(0.5), Value::Level(true)] {
+        chip.set(pin, value);
+        assert_eq!(chip.get(pin), value);
+    }
+    chip.set(pin, Value::Open);
+    // Floating, never written: low.
+    assert_eq!(chip.get(pin), Value::Level(false));
+    assert!(!chip.mcu.gpio_read_output(1, 5));
+}
+
+#[test]
+fn a_fault_keeps_its_time() {
+    // The reset vector leads to an undefined instruction.
+    let mut image = 0x2001_0000u32.to_le_bytes().to_vec();
+    image.extend(0x0800_0009u32.to_le_bytes());
+    image.extend([0xbf00u16, 0xbf00, 0xffff, 0xffff].into_iter().flat_map(u16::to_le_bytes));
+    let mut chip = F103::default();
+    chip.boot(&image, 64);
+    chip.begin(128).unwrap();
+    let why = chip.finish(&mut Vec::new()).unwrap_err();
+    assert!(why.starts_with("CPU fault"), "{why}");
+    assert!(chip.now() > 0 && chip.now() < 128, "{}", chip.now());
+}
+
+#[test]
+fn a_reset_the_program_asks_for_leaves_the_slice() {
+    let mut image = 0x2001_0000u32.to_le_bytes().to_vec();
+    image.extend(0x0800_0009u32.to_le_bytes());
+    // AIRCR = VECTKEY | SYSRESETREQ, then wait.
+    for op in [0x4802u16, 0x4903, 0x6001, 0xe7fe, 0xbf00, 0xbf00] {
+        image.extend(op.to_le_bytes());
+    }
+    for word in [0xe000_ed0cu32, 0x05fa_0004] {
+        image.extend(word.to_le_bytes());
+    }
+    let mut chip = F103::default();
+    chip.boot(&image, 64);
+    chip.begin(128).unwrap();
+    let mut out = Vec::new();
+    chip.finish(&mut out).unwrap();
+    assert_eq!(out, [Happened::Reset { cause: ResetCause::Software }]);
+}
+
+#[test]
+fn places_that_cannot_be_are_refused_when_looked_up() {
+    let chip = F103::default();
+    for (name, kind, why) in [
+        ("PB5/TIM2_CH1", PointKind::PwmPin, "TIM2_CH1 does not reach PB5"),
+        ("PE0", PointKind::Analog, "PE0 has no ADC input"),
+        ("USART2", PointKind::Pin, "\"USART2\" is not a place for it"),
+        ("GPIO4_D6", PointKind::Pin, "\"GPIO4_D6\" is not a place for it"),
+    ] {
+        assert_eq!(chip.point(name, kind).unwrap_err(), why);
+    }
 }

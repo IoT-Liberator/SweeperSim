@@ -94,7 +94,8 @@ impl F103 {
                     imu.sample(mcu, now, motion);
                 }
             }
-            _ => unreachable!("{point:?} is read only"),
+            // The rest is read only.
+            _ => {}
         }
     }
 
@@ -122,7 +123,7 @@ impl F103 {
                 });
                 number(selected)
             }
-            CircuitPoint::SwitchSource(_) => unreachable!("a source is only set"),
+            CircuitPoint::SwitchSource(_) => Value::Open,
         }
     }
 }

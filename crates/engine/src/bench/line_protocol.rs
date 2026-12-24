@@ -13,7 +13,7 @@
 use crate::robot::Robot;
 use std::sync::Arc;
 use crate::{Bench, Options};
-use crate::processor::{stm32f103::Place, Processor, Value};
+use crate::processor::{stm32f103::serial_base, Processor, Value};
 use s50_stm32::peripherals::bosch;
 use std::fmt::Write as _;
 use std::io::{self, BufRead, Write};
@@ -66,8 +66,8 @@ fn snapshot(
     out.push_str("],\"peripherals\":[");
     let mut first = true;
     for (port, offsets) in [
-        (Place::serial_base(bench.pinout.service_console.number), &[0, 8, 12, 16, 20][..]),
-        (Place::serial_base(bench.pinout.application_link.number), &[0, 8, 12, 16, 20][..]),
+        (serial_base(bench.pinout.service_console.number), &[0, 8, 12, 16, 20][..]),
+        (serial_base(bench.pinout.application_link.number), &[0, 8, 12, 16, 20][..]),
         (0x4000_3800, &[8, 0, 4][..]),
     ] {
         for &offset in offsets {

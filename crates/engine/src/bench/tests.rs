@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::processor::ResetCause;
 use crate::{tick::PER_MS};
 
 fn bench() -> Bench {
@@ -38,7 +39,7 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     m.process_batch(done);
     m.step_batch(3_779);
     b.ticks += 3_780;
-    for cause in ["SYSRESETREQ", "IWDG", "WWDG"] {
+    for cause in [ResetCause::Software, ResetCause::Watchdog, ResetCause::WindowWatchdog] {
         b.system_reset(&opts, cause).unwrap();
         let m = &b.chip.mcu;
         assert_eq!(m.periph_read(regs + 16, 4), 128);
@@ -66,7 +67,7 @@ fn backup_tests_software_and_watchdog_reset_relock_the_backed_calendar() {
     let vectors = [0x2001_0000u32.to_le_bytes(), (FLASH + 9).to_le_bytes()].concat();
     let mut b = Bench::boot(&opts, &vectors, crate::robot::s50().clone()).unwrap();
     let csr = 0x4002_1024;
-    for (cause, flag) in [("SYSRESETREQ", 28), ("IWDG", 29), ("WWDG", 30)] {
+    for (cause, flag) in [(ResetCause::Software, 28), (ResetCause::Watchdog, 29), (ResetCause::WindowWatchdog, 30)] {
         let m = &b.chip.mcu;
         m.periph_write(csr, 4, 1 << 24); // acknowledge previous flags
         m.periph_write(0x4002_101c, 4, 3 << 27);

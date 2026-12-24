@@ -9,8 +9,18 @@ use s50_stm32::Mcu;
 const APB2: u32 = 0x4002_1018;
 const APB1: u32 = APB2 + 4;
 
-fn peek(mcu: &Mcu, address: u32) -> u32 {
-    mcu.periph_peek(address).unwrap_or_default()
+/// Look into the register block at `address`, found once, without touching it.
+/// [`Mcu::periph_peek`] searches the whole map for every register.
+fn block<T>(mcu: &Mcu, address: u32, look: impl FnOnce(&dyn Fn(u32) -> u32) -> T) -> Option<T> {
+    let bus = mcu.sys().p.bus.try_borrow().ok()?;
+    let slot = bus.get(address)?;
+    let peripheral = slot.peripheral.try_borrow().ok()?;
+    let at = address - slot.start;
+    Some(look(&|offset| peripheral.peek(at + offset).unwrap_or_default()))
+}
+
+pub(super) fn peek(mcu: &Mcu, address: u32) -> u32 {
+    block(mcu, address, |register| register(0)).unwrap_or_default()
 }
 
 /// The four configuration bits of a pin.
@@ -26,22 +36,25 @@ fn routed(mcu: &Mcu, out: TimerOut, at: Pin) -> bool {
     mcu.tim_chan_pin(out.timer, out.channel as u8 - 1) == (at.port << 4 | at.pin) as i32
 }
 
-/// The level on a pin now. A push-pull output drives it; on an input what the
-/// board puts there wins over the pull that the output register selects.
+/// The level on a pin now. An output drives it, from a timer when it has the
+/// alternate function; on an input what the board puts there wins over the
+/// pull that the output register selects.
 pub(super) fn level(mcu: &Mcu, at: Pin) -> Value {
-    match config(mcu, at) {
-        9..=11 => Value::Level(TimerOut::reaching(at).any(|out| high(mcu, out, at))),
-        1..=3 | 5..=7 | 13..=15 => Value::Level(latch(mcu, at)),
-        _ => {
-            let mut gpio = mcu.sys().p.gpio.borrow_mut();
-            if let Some(code) = gpio.analog_pin_value(at.port as u8, at.pin as u8) {
-                return Value::Share(f64::from(code) / 4096.);
-            }
-            let driven = gpio.read_pin_option(mcu.sys(), at.port as u8, at.pin as u8);
-            drop(gpio);
-            Value::Level(driven.unwrap_or_else(|| latch(mcu, at)))
-        }
+    let mut gpio = mcu.sys().p.gpio.borrow_mut();
+    if let Some(latched) = gpio.output_level([at.port, at.pin]) {
+        drop(gpio);
+        // Alternate function, push-pull.
+        return Value::Level(match config(mcu, at) {
+            9..=11 => TimerOut::reaching(at).any(|out| high(mcu, out, at)),
+            _ => latched,
+        });
     }
+    if let Some(code) = gpio.analog_pin_value(at.port as u8, at.pin as u8) {
+        return Value::Share(f64::from(code) / 4096.);
+    }
+    let driven = gpio.read_pin_option(mcu.sys(), at.port as u8, at.pin as u8);
+    drop(gpio);
+    Value::Level(driven.unwrap_or_else(|| latch(mcu, at)))
 }
 
 /// Whether a timer output in PWM1 mode holds its pin high at this instant.
@@ -59,12 +72,14 @@ fn high(mcu: &Mcu, out: TimerOut, at: Pin) -> bool {
 /// The PWM fraction of a timer output; open while its timer is stopped or the
 /// channel disconnected, which supplies no power.
 pub(super) fn duty(mcu: &Mcu, out: TimerOut) -> Value {
-    let timer = |offset| peek(mcu, out.base() + offset);
-    if timer(0) & 1 == 0 || timer(0x20) & (1 << (4 * (out.channel - 1))) == 0 {
-        return Value::Open;
-    }
-    let period = f64::from(timer(0x2c)) + 1.0;
-    Value::Share((f64::from(timer(0x30 + 4 * out.channel)) / period).min(1.0))
+    block(mcu, out.base(), |timer| {
+        if timer(0) & 1 == 0 || timer(0x20) & (1 << (4 * (out.channel - 1))) == 0 {
+            return Value::Open;
+        }
+        let period = f64::from(timer(0x2c)) + 1.0;
+        Value::Share((f64::from(timer(0x30 + 4 * out.channel)) / period).min(1.0))
+    })
+    .unwrap_or(Value::Open)
 }
 
 /// The share of time the pin is high as it is configured, by GPIO or by the
@@ -83,27 +98,27 @@ fn mean_share(m: &Mcu, at: Pin, out: TimerOut) -> Option<f64> {
         return None;
     }
     let bit = at.pin;
-    let config = (m.periph_peek(at.register(4 * (bit / 8)))? >> (4 * (bit % 8))) & 15;
+    let config = (peek(m, at.register(4 * (bit / 8))) >> (4 * (bit % 8))) & 15;
     if config & 3 == 0 {
         return None; // input
     }
     if config >> 2 == 0 {
         // Includes a loader's blink and a forced GPIO state.
-        return Some(if m.periph_peek(at.register(0x0c))? & (1 << bit) != 0 { 1. } else { 0. });
+        return Some(if peek(m, at.register(0x0c)) & (1 << bit) != 0 { 1. } else { 0. });
     }
     if config >> 2 != 2 || !enabled || !routed(m, out, at) {
         return None;
     }
-    if advanced && m.periph_peek(out.base() + 0x44)? & (1 << 15) == 0 {
+    if advanced && peek(m, out.base() + 0x44) & (1 << 15) == 0 {
         return None; // main output gate
     }
     pwm(m, out.base(), out.channel - 1)
 }
 
 fn pwm(m: &Mcu, base: u32, ch: u32) -> Option<f64> {
-    let cr1 = m.periph_peek(base)?;
-    let ccer = m.periph_peek(base + 0x20)? >> (ch * 4);
-    let channel = m.periph_peek(base + 0x18 + (ch / 2) * 4)? >> (ch % 2 * 8);
+    let cr1 = peek(m, base);
+    let ccer = peek(m, base + 0x20) >> (ch * 4);
+    let channel = peek(m, base + 0x18 + (ch / 2) * 4) >> (ch % 2 * 8);
     if cr1 & 1 == 0 || ccer & 1 == 0 || channel & 3 != 0 {
         return None;
     }
@@ -113,11 +128,11 @@ fn pwm(m: &Mcu, base: u32, ch: u32) -> Option<f64> {
         5 => 1.,
         6 | 7 if cr1 & 0x70 == 0 => {
             // observed edge-aligned up-counting
-            let arr = m.periph_peek(base + 0x2c)?;
+            let arr = peek(m, base + 0x2c);
             if arr == 0 {
                 return None;
             }
-            let ccr = m.periph_peek(base + 0x34 + 4 * ch)?;
+            let ccr = peek(m, base + 0x34 + 4 * ch);
             let duty = (f64::from(ccr) / (f64::from(arr) + 1.)).min(1.);
             if mode == 6 {
                 duty

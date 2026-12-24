@@ -9,9 +9,11 @@ mod place;
 
 use circuits::Circuits;
 use place::Pin;
-pub(crate) use place::Place;
+pub(crate) use place::{pin_of, point, resources, serial_base, serial_number, timer_channel};
+use place::Place;
+use outputs::peek;
 
-use super::{Happened, Point, Processor, Value};
+use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
 use crate::{
     sil::processor_nodes::{Node, PeripheralBus},
     tick,
@@ -90,8 +92,12 @@ impl F103 {
 }
 
 impl Processor for F103 {
-    fn point(&self, name: &str) -> Result<Point, String> {
-        Place::parse(name).map(Place::point).ok_or_else(|| format!("the STM32F103 has no {name:?}"))
+    fn point(&self, name: &str, kind: PointKind) -> Result<Point, String> {
+        point(name, kind)
+    }
+
+    fn now(&self) -> u64 {
+        self.now
     }
 
     fn begin(&mut self, until: u64) -> Result<u64, String> {
@@ -100,17 +106,30 @@ impl Processor for F103 {
     }
 
     fn finish(&mut self, out: &mut Vec<Happened>) -> Result<u64, String> {
-        let budget = self.until.saturating_sub(self.now).min(u64::from(u32::MAX)) as u32;
+        if self.until <= self.now {
+            return Ok(self.now);
+        }
+        let budget = (self.until - self.now).min(u64::from(u32::MAX)) as u32;
+        let mut failed = None;
         if self.runs_image() {
             self.mcu.rustcpu_dma_pump();
         }
         // Only the instruction source changes: the peripherals advance and
         // events leave the same way.
         let done = if let Some(node) = self.library.as_mut() {
-            if node.step(&mut Registers(&self.mcu), tick::PER_SECOND as u32, self.now, budget)? {
-                out.push(Happened::Ready);
+            match node.step(&mut Registers(&self.mcu), tick::PER_SECOND as u32, self.now, budget) {
+                Ok(ready) => {
+                    if ready {
+                        out.push(Happened::Ready);
+                    }
+                    budget
+                }
+                // What its writes already caused still leaves.
+                Err(error) => {
+                    failed = Some(error);
+                    0
+                }
             }
-            budget
         } else {
             self.mcu.board_step(budget)
         };
@@ -123,11 +142,11 @@ impl Processor for F103 {
         let mut sensor_used = false;
         // The core shares a stop bit between AIRCR.SYSRESETREQ and the
         // two watchdogs. Only a watchdog emits a matching peripheral event.
-        let mut cause = "SYSRESETREQ";
+        let mut cause = ResetCause::Software;
         for event in self.events.drain(..) {
             match event {
-                VmEvent::WdogReset { which: 1 } => cause = "IWDG",
-                VmEvent::WdogReset { which: 2 } => cause = "WWDG",
+                VmEvent::WdogReset { which: 1 } => cause = ResetCause::Watchdog,
+                VmEvent::WdogReset { which: 2 } => cause = ResetCause::WindowWatchdog,
                 VmEvent::UartTx { usart, byte } => {
                     out.push(Happened::Byte { at: self.now, port: Place::Serial(usart).point(), byte })
                 }
@@ -138,7 +157,7 @@ impl Processor for F103 {
                 }
                 VmEvent::SpiTransfer { channel, tx, rx, stamp } => {
                     sensor_used |= channel == 2;
-                    out.push(Happened::Transfer { stamp, bus: channel, sent: tx, received: rx })
+                    out.push(Happened::Transfer { since_reset: stamp, bus: channel, sent: tx, received: rx })
                 }
                 _ => {}
             }
@@ -156,6 +175,9 @@ impl Processor for F103 {
                 return Err(format!("CPU fault {fault:x?}"));
             }
         }
+        if let Some(error) = failed {
+            return Err(error);
+        }
         if done == 0 && !reset {
             return Err("CPU stopped".into());
         }
@@ -164,13 +186,13 @@ impl Processor for F103 {
 
     /// The reset the firmware or a watchdog asked for: flash, SRAM, the
     /// backup domain and the chip's time stay.
-    fn reset(&mut self, cause: &'static str) -> Result<(), String> {
+    fn reset(&mut self, cause: ResetCause) -> Result<(), String> {
         let flags = self.mcu.periph_read(0x4002_1024, 4)
             | (1 << 26)
             | match cause {
-                "IWDG" => 1 << 29,
-                "WWDG" => 1 << 30,
-                _ => 1 << 28,
+                ResetCause::Watchdog => 1 << 29,
+                ResetCause::WindowWatchdog => 1 << 30,
+                ResetCause::Software => 1 << 28,
             };
         if let Some(node) = self.library.as_mut() {
             node.reset()?;
@@ -193,13 +215,27 @@ impl Processor for F103 {
         let at = match Place::of(point) {
             Place::Pin(at) | Place::PinTimer(at, _) => at,
             Place::Circuit(of) => return self.set_circuit(of, value),
-            _ => unreachable!("a pin or a circuit is driven from outside"),
+            // The chip alone drives these.
+            Place::Timer(_) | Place::Serial(_) => return,
         };
+        let (port, pin) = (at.port as u8, at.pin as u8);
+        // A pin has one source: a level or a voltage, and the other goes.
         match value {
-            Value::Level(high) => self.mcu.gpio_set_input(at.port, at.pin, high),
-            Value::Share(share) => self.mcu.gpio_set_analog(at.port, at.pin, code(share).into()),
-            Value::Open => self.mcu.gpio_set_analog(at.port, at.pin, 0xffff),
-            Value::Number(_) | Value::Motion { .. } => unreachable!("a pin takes a level or a share"),
+            Value::Level(high) => {
+                self.mcu.sys().p.gpio.borrow_mut().set_analog(port, pin, 0xffff);
+                self.mcu.gpio_set_input(at.port, at.pin, high);
+            }
+            Value::Share(share) => {
+                let mut gpio = self.mcu.sys().p.gpio.borrow_mut();
+                gpio.release_input_pin(port, pin);
+                gpio.set_analog(port, pin, code(share));
+            }
+            Value::Open => {
+                let mut gpio = self.mcu.sys().p.gpio.borrow_mut();
+                gpio.release_input_pin(port, pin);
+                gpio.set_analog(port, pin, 0xffff);
+            }
+            Value::Number(_) | Value::Motion { .. } => {}
         }
     }
 
@@ -211,20 +247,20 @@ impl Processor for F103 {
             Place::PinTimer(at, out) => outputs::mean(&self.mcu, at, out),
             // Set up to talk: clocked, enabled both ways and a baud rate.
             Place::Serial(number) => {
-                let base = Place::serial_base(number);
-                let peek = |offset| self.mcu.periph_peek(base + offset).unwrap_or_default();
+                let base = serial_base(number);
+                let peek = |offset| peek(&self.mcu, base + offset);
                 Value::Level(clocked(&self.mcu, number) && peek(12) & 0x200c == 0x200c && peek(8) != 0)
             }
         }
     }
 
     fn send(&mut self, port: Point, byte: u8) -> Result<bool, String> {
-        let Place::Serial(number) = Place::of(port) else { unreachable!("only serial ports take bytes") };
-        let base = Place::serial_base(number);
+        let Place::Serial(number) = Place::of(port) else { return Err("not a serial port".into()) };
+        let base = serial_base(number);
         // APB runs in ordinary sleep, not in STOP.
         let receiving = self.mcu.pwr_mode() < 2
             && clocked(&self.mcu, number)
-            && self.mcu.periph_peek(base + 12).unwrap_or_default() & 0x2004 == 0x2004;
+            && peek(&self.mcu, base + 12) & 0x2004 == 0x2004;
         if receiving && !self.mcu.uart_rx_byte(base, byte) {
             return Err(format!("USART{number} RX unavailable"));
         }
@@ -233,7 +269,7 @@ impl Processor for F103 {
 
     fn frame_ticks(&self, port: Point) -> Option<u64> {
         let Place::Serial(number) = Place::of(port) else { return None };
-        let brr = self.mcu.periph_peek(Place::serial_base(number) + 8).unwrap_or_default();
+        let brr = peek(&self.mcu, serial_base(number) + 8);
         let (_, hclk, pclk1, pclk2) = self.mcu.sys().p.rcc_clocks();
         let pclk = if number == 1 { pclk2 } else { pclk1 };
         (brr != 0 && pclk != 0).then(|| (10 * u64::from(brr) * u64::from(hclk)).div_ceil(u64::from(pclk)))
@@ -274,7 +310,7 @@ impl Processor for F103 {
 }
 
 /// The 12-bit reading of a voltage at `share` of the converter's full scale.
-fn code(share: f64) -> u16 {
+pub(crate) fn code(share: f64) -> u16 {
     (share * 4096.).round().clamp(0., 4095.) as u16
 }
 
@@ -285,7 +321,7 @@ fn clocked(mcu: &Mcu, number: u8) -> bool {
         1 => (0x4002_1018, 14),
         n => (0x4002_101c, 15 + n),
     };
-    mcu.periph_peek(register).unwrap_or_default() & (1 << bit) != 0
+    peek(mcu, register) & (1 << bit) != 0
 }
 
 /// The peripheral registers as library firmware reaches them.

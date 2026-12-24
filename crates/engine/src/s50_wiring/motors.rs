@@ -10,17 +10,13 @@ use crate::{
 };
 use std::sync::Arc;
 
-fn high(chip: &dyn Processor, pin: crate::processor::Point) -> bool {
-    chip.get(pin) == Value::Level(true)
-}
-
 fn forward(chip: &dyn Processor, direction: Level) -> bool {
-    high(chip, direction.point) == direction.active_high
+    chip.get(direction.point).high() == direction.active_high
 }
 
 /// An unpowered bridge is open.
 pub(crate) fn bridge_enabled(chip: &dyn Processor, pinout: &Pinout) -> bool {
-    high(chip, pinout.motor_power)
+    chip.get(pinout.motor_power).high()
 }
 
 /// The PWM fraction of a timer output; none while it supplies no power.
@@ -55,7 +51,7 @@ fn drive(chip: &dyn Processor, pinout: &Pinout, wheels: [f64; 2]) -> Drive {
         if forward(chip, pinout.brush_direction[i]) { duty } else { -duty }
     };
     let cleaning = [pwm(chip, pinout.fan_pwm).unwrap_or(0.0), brush(0), brush(1)];
-    Drive { wheels, cleaning, fan_powered: high(chip, pinout.fan_power) }
+    Drive { wheels, cleaning, fan_powered: chip.get(pinout.fan_power).high() }
 }
 
 /// Sample the motors at a physics boundary and put the readings at the pins.

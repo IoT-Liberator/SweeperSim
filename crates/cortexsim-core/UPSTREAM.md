@@ -18,7 +18,9 @@ chip changes belong in CortexSim first.
 
 ## Local differences
 
-Besides the SPDX header lines, one file differs: `src/peripherals/adc.rs`.
+Besides the SPDX header lines, two files differ. `src/peripherals/gpio.rs` has
+`release_input_pin`, so that a board can leave a pin undriven again. In
+`src/peripherals/adc.rs`
 Starting a calibration aborts a conversion in flight; the S50's firmware needs
 this to wake its MCU from sleep. The rule is inferred from that firmware's
 behaviour, not documented by the chip vendor. Carry it over until upstream has
