@@ -100,6 +100,7 @@ fn a_small_disk_reads_back() {
     assert!(read == disk);
     assert_eq!(report.sectors, 16 * 4 * 8);
     assert_eq!(report.serial, 2);
+    assert_eq!(report.written_open_superblocks, []);
     assert_eq!(report.wrong_counts, []);
     assert_eq!(report.free_superblocks, 2);
 }
@@ -134,12 +135,13 @@ fn a_later_map_page_and_a_later_system_block_win() {
 }
 
 #[test]
-fn a_map_page_with_a_wrong_hash_is_an_error() {
-    let mut raw = image(SMALL, &content(SMALL));
+fn a_map_page_with_a_wrong_hash_is_passed_over() {
+    let disk = content(SMALL);
+    let mut raw = image(SMALL, &disk);
     let (mut map, spare) = ftl_page(SMALL, &raw, 33, 0);
     map[0] ^= 1;
-    put(SMALL, &mut raw, 33, 0, &map, &spare);
-    assert!(back(SMALL, &raw).unwrap_err().to_string().contains("hash"));
+    put(SMALL, &mut raw, 33, 1, &map, &spare);
+    assert!(back(SMALL, &raw).unwrap().0 == disk);
 }
 
 #[test]
@@ -259,4 +261,57 @@ fn the_command_writes_a_new_file_only() {
     let out = run();
     assert!(out.status.success(), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stdout).contains("447488 sectors"));
+}
+
+/// Put a user page, as the driver writes one, into slot `slot` of the open
+/// superblock `superblock`: the two planes take turns.
+fn append(raw: &mut [u8], superblock: u32, slot: u32, logical: u32, sequence: u32, byte: u8) {
+    let mut spare = [0xff; 16];
+    spare[..2].copy_from_slice(&0xf095u16.to_le_bytes());
+    spare[2..4].copy_from_slice(&(superblock as u16).to_le_bytes());
+    spare[4..8].copy_from_slice(&sequence.to_le_bytes());
+    spare[8..12].copy_from_slice(&logical.to_le_bytes());
+    let block = 2 * superblock + slot % 2;
+    put(SMALL, raw, block, slot / 2, &[byte; 4096], &spare);
+}
+
+/// Leave the second half of an FTL page erased: power went between the two.
+fn tear(raw: &mut [u8], block: u32, page: u32) {
+    let row = (2 * block + 1) * SMALL.pages + page;
+    raw[row as usize * RAW_PAGE..][..RAW_PAGE].fill(0xff);
+}
+
+#[test]
+fn a_chip_stopped_in_use_reads_with_what_was_written_since() {
+    let mut disk = content(SMALL);
+    let mut raw = image(SMALL, &disk);
+    // Superblock 4 is the open one; the system info and the map are as made.
+    append(&mut raw, 4, 0, 0, 64, 0xa1);
+    append(&mut raw, 4, 1, 5, 65, 0xa2);
+    append(&mut raw, 4, 2, 0, 66, 0xa3);
+    // An older copy than the one the map names.
+    append(&mut raw, 4, 3, 9, 1, 0xa4);
+    append(&mut raw, 4, 4, 7, 67, 0xa5);
+    tear(&mut raw, 8, 2);
+    // The map was being saved: its next page is torn too.
+    let (map, spare) = ftl_page(SMALL, &raw, 33, 0);
+    put(SMALL, &mut raw, 33, 1, &[0; 4096], &spare);
+    tear(&mut raw, 33, 1);
+    assert!(map != [0; 4096]);
+
+    let (read, report) = back(SMALL, &raw).unwrap();
+    disk[..4096].fill(0xa3);
+    disk[5 * 4096..][..4096].fill(0xa2);
+    assert!(read == disk);
+    assert_eq!(report.written_open_superblocks, [4]);
+}
+
+#[test]
+fn a_file_without_the_layout_is_refused() {
+    let why = |raw: &[u8]| back(SMALL, raw).unwrap_err().to_string();
+    let zeros = vec![0; SMALL.raw_bytes() as usize];
+    assert_eq!(why(&zeros), "no bad block table");
+    let mut raw = image(SMALL, &content(SMALL));
+    tear(&mut raw, 32, 0);
+    assert_eq!(why(&raw), "no system info");
 }

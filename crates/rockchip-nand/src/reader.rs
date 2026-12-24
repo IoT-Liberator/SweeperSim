@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The logical disk of a raw chip, found the way the driver's start-up finds
 //! it: the bad block table from the top, page 0 of every system block, the
-//! newest system info, then the map. Stricter than the driver where a fault
-//! would otherwise pass: a user page must name the logical page it is read as.
+//! newest system info, then the map, then what the open superblocks hold that
+//! is newer than the map. The chip may have been stopped at any moment: as to
+//! the driver, a page torn or failing its hash is not there.
 
 use crate::Geometry;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -16,6 +17,8 @@ pub struct Report {
     pub free_superblocks: u32,
     /// Closed superblocks whose stored count of valid pages is not the map's.
     pub wrong_counts: Vec<u32>,
+    /// Open superblocks with something written in them: none on a fresh chip.
+    pub written_open_superblocks: Vec<u32>,
     /// Regions of the vendor area, with the first word of each.
     pub extended: Vec<(u16, u32)>,
 }
@@ -61,7 +64,8 @@ struct Chip<R> {
 }
 
 impl<R: Read + Seek> Chip<R> {
-    /// Page `page` of FTL block `block`; nothing if it is erased.
+    /// Page `page` of FTL block `block`; nothing if it is erased or torn, which
+    /// is one with the second half's spare bytes unwritten.
     fn page(&mut self, block: u32, page: u32) -> io::Result<Option<Page>> {
         let mut data = Vec::with_capacity(4096);
         let mut spare = [0xff; 16];
@@ -78,13 +82,26 @@ impl<R: Read + Seek> Chip<R> {
             data.extend_from_slice(&bytes[..2048]);
             spare[half as usize * 8..][..8].copy_from_slice(&bytes[2050..2058]);
         }
-        if erased {
-            return Ok(None);
-        }
-        if spare[8..] == [0xff; 8] {
-            return Err(bad(format!("block {block} page {page} is half written")));
-        }
-        Ok(Some(Page { data, spare }))
+        let whole = !erased && spare[8..] != [0xff; 8];
+        Ok(whole.then_some(Page { data, spare }))
+    }
+
+    /// Whether nothing at all is written in the two blocks of `superblock`.
+    fn erased(&mut self, superblock: u32) -> io::Result<bool> {
+        let mut bytes = vec![0; self.pages as usize * 4 * 2112];
+        let start = u64::from(superblock) * bytes.len() as u64;
+        self.raw.seek(SeekFrom::Start(start))?;
+        self.raw.read_exact(&mut bytes)?;
+        Ok(bytes.iter().all(|&b| b == 0xff))
+    }
+
+    /// The user page at `address`, if it holds logical page `n`.
+    fn user(&mut self, address: u32, n: u32) -> io::Result<Option<Page>> {
+        let (block, page) = (address / 1024, address % 1024);
+        Ok(self
+            .page(block, page)?
+            .filter(|p| p.tag() == 0xf095 && u32_at(&p.spare, 8) == n)
+            .filter(|p| u32::from(u16_at(&p.spare, 2)) == block / 2))
     }
 
     /// The pages of `block` tagged `tag`, in rising order.
@@ -144,7 +161,7 @@ fn regions<R: Read + Seek>(
                 continue;
             }
             if !page.hash_good() {
-                return Err(bad(format!("hash of a page in block {block}")));
+                continue;
             }
             let slot = found.get_mut(usize::from(region));
             *slot.ok_or_else(|| bad(format!("region {region}")))? = Some(page.data);
@@ -154,9 +171,6 @@ fn regions<R: Read + Seek>(
 }
 
 /// Write the logical disk on the chip `raw` to `logical`.
-///
-/// A check of freshly written images: on a chip a kernel has started it fails
-/// on the open superblocks.
 pub fn read(
     geometry: Geometry,
     raw: impl Read + Seek,
@@ -216,40 +230,72 @@ pub fn read(
         .filter_map(|(region, data)| Some((region, u32_at(data.as_ref()?, 0))))
         .collect();
 
-    let mut valid = vec![0u32; data_superblocks as usize];
-    for n in 0..logical_pages {
-        let address = map[n as usize / 1024]
-            .as_ref()
-            .map_or(u32::MAX, |region| u32_at(region, n as usize % 1024 * 4));
-        if address == u32::MAX {
-            logical.write_all(&[0; 4096])?;
+    // Where the map has each logical page.
+    let mut addresses: Vec<u32> = (0..logical_pages)
+        .map(|n| {
+            map[n as usize / 1024]
+                .as_ref()
+                .map_or(u32::MAX, |region| u32_at(region, n as usize % 1024 * 4))
+        })
+        .collect();
+    let in_data = |address: u32| {
+        let (block, page) = (address / 1024, address % 1024);
+        block < data_superblocks * 2 && page < geometry.pages && !table[block as usize]
+    };
+
+    // The active, the second and the temporary superblock: what was written
+    // there after the map was saved has a higher sequence number than its page.
+    let open: Vec<u32> = [14, 18, 22]
+        .map(|at| u32::from(u16_at(&info, at)))
+        .into_iter()
+        .filter(|&superblock| superblock < data_superblocks)
+        .collect();
+    let mut written_open_superblocks = Vec::new();
+    for &superblock in &open {
+        if chip.erased(superblock)? {
             continue;
         }
-        let (block, page) = (address / 1024, address % 1024);
-        let in_data = block < data_superblocks * 2 && page < geometry.pages;
-        if !in_data || table[block as usize] {
-            return Err(bad(format!("logical page {n} is mapped to {address:#x}")));
-        }
-        let found = chip
-            .page(block, page)?
-            .filter(|p| p.tag() == 0xf095 && u32_at(&p.spare, 8) == n)
-            .filter(|p| u32::from(u16_at(&p.spare, 2)) == block / 2)
-            .ok_or_else(|| bad(format!("{address:#x} does not hold logical page {n}")))?;
-        logical.write_all(&found.data)?;
-        valid[block as usize / 2] += 1;
-    }
-
-    // The two open superblocks, at position zero, must be erased.
-    let open = [14, 18].map(|at| u32::from(u16_at(&info, at)));
-    for superblock in open {
-        for block in [2 * superblock, 2 * superblock + 1] {
-            for page in 0..geometry.pages {
-                if chip.page(block, page)?.is_some() {
-                    return Err(bad(format!("open superblock {superblock} is not erased")));
-                }
+        written_open_superblocks.push(superblock);
+        for slot in 0..2 * geometry.pages {
+            let address = (2 * superblock + slot % 2) * 1024 + slot / 2;
+            if !in_data(address) {
+                continue;
+            }
+            let Some(found) = chip.page(address / 1024, address % 1024)? else {
+                continue;
+            };
+            let (sequence, n) = (u32_at(&found.spare, 4), u32_at(&found.spare, 8));
+            if n >= logical_pages || chip.user(address, n)?.is_none() {
+                continue;
+            }
+            let mapped = addresses[n as usize];
+            let newer = !in_data(mapped)
+                || chip
+                    .user(mapped, n)?
+                    .is_none_or(|old| u32_at(&old.spare, 4) < sequence);
+            if newer {
+                addresses[n as usize] = address;
             }
         }
     }
+
+    // A page the map names and the chip no longer holds reads as zeros.
+    let mut valid = vec![0u32; data_superblocks as usize];
+    for (n, &address) in (0..).zip(&addresses) {
+        let found = if in_data(address) {
+            chip.user(address, n)?
+        } else {
+            None
+        };
+        match found {
+            Some(page) => {
+                logical.write_all(&page.data)?;
+                valid[(address / 2048) as usize] += 1;
+            }
+            None => logical.write_all(&[0; 4096])?,
+        }
+    }
+
     let (mut wrong_counts, mut free_superblocks) = (Vec::new(), 0);
     for superblock in 0..data_superblocks {
         let stored = u16_at(&info, 48 + 2 * superblock as usize);
@@ -268,6 +314,7 @@ pub fn read(
         bad_blocks: (0..blocks).filter(|&b| table[b as usize]).collect(),
         free_superblocks,
         wrong_counts,
+        written_open_superblocks,
         extended,
     })
 }
