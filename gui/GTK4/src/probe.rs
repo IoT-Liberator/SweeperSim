@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::*;
-use controls::Choice;
+use crate::mechanics_page::Choice;
+use crate::Shared;
+use adw::prelude::*;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Instant;
+use sweepersim_gui_shared::Settings;
+use sweepersim_gui_shared::HZ;
 pub struct Probe {
     mode: String,
     models: Choice,

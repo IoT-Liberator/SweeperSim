@@ -77,8 +77,8 @@ main.rs|Invalid time
 main.rs|Unknown option  
 main.rs|Use native, bench, echo or board with a valid board configuration.
 # OpenGL.
-render.rs|GL program link error
-render.rs|vp camera transform eye paint emission metal rough textured decal
+renderer.rs|GL program link error
+renderer.rs|vp camera transform eye paint emission metal rough textured decal
  <Control> }
  <Alt> }
 <Control> }
