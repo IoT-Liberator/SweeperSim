@@ -20,7 +20,7 @@ extension SessionChecks {
     // both processors of the S50, the whole-robot example to any other.
     let frameworks = RobotCatalog.library!.deletingLastPathComponent()
     let sweep = frameworks.appendingPathComponent(RobotCatalog.examples[0]).path
-    let generic = frameworks.appendingPathComponent(RobotCatalog.examples[1])
+    let generic = frameworks.appendingPathComponent(RobotCatalog.examples[2])
     precondition(s50.engine?.offered == ["ap": sweep, "mcu": sweep])
     precondition(RobotChoice.all[1].engine?.offered == ["all": generic.path])
 

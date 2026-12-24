@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "sweep-s50"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The sweep demo firmware for the Roborock S50: two processors on a serial line"
+
+# One library for both processors. The rlib lets tests replay a recording into it.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sweep-core = { path = "../../core" }
+sweep-interface = { path = "../../interface" }
+sweepersim-firmware = { path = "../../../../crates/firmware" }

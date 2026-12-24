@@ -14,7 +14,7 @@ Over MCP this page is resource `sweepersim://guide`.
 
 ```sh
 cargo build --locked --release -p sweepersim-engine --bin sweepersim
-cargo build --locked --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target -p sweep-firmware
+cargo build --locked --release --manifest-path examples/sweep/Cargo.toml --target-dir target -p sweep-s50 -p sweep-k10plus
 cargo build --locked --release -p minimal-universal
 target/release/sweepersim mcp --robot roborock_s50 --workspace /path/to/firmware-project --allow-code
 ```

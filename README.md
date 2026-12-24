@@ -12,7 +12,7 @@
 
 - Drives a robot through a simulated house: physics, bumper, cliff sensors, wheel encoders, IMU and lidar come from the robot's model.
 - Runs open example firmware natively, with no emulator and no vendor image.
-- Includes [a complete demo firmware](examples/sweep-s50/) that maps, cleans room by room, returns to its dock and charges, with its own test client.
+- Includes [a complete demo firmware](examples/sweep/) that maps, cleans room by room, returns to its dock and charges, with its own test client.
 - Boots [a stock Linux kernel](examples/linux-s50/) on the emulated Allwinner R16.
 - Gives firmware developers and agents a test bench over [MCP](docs/mcp.md) and [one firmware interface](docs/firmware-interface.md).
 - Runs your own STM32F103 firmware on an emulated Cortex-M3, and with a prepared Linux directory the Allwinner R16 beside it.
@@ -34,7 +34,7 @@ git clone https://github.com/IoT-Liberator/SweeperSim.git
 cd SweeperSim
 ```
 
-The demo uses the default house in [`scenes/default`](scenes/default/) and runs the cleaning demo of [`examples/sweep-s50`](examples/sweep-s50/). It needs no image from any robot. The first build downloads Rust crates and the Unicorn source archive and takes several minutes.
+The demo uses the default house in [`scenes/default`](scenes/default/) and runs the cleaning demo of [`examples/sweep`](examples/sweep/). It needs no image from any robot. The first build downloads Rust crates and the Unicorn source archive and takes several minutes.
 
 ### macOS (Apple silicon, macOS 26 or later)
 
@@ -52,14 +52,14 @@ To run the same demo without the window:
 ```sh
 source ./env.sh
 cargo build --release --locked -p sweepersim-engine --lib --bin sweepersim
-cargo build --release --locked --manifest-path examples/sweep-s50/Cargo.toml -p sweep-firmware --target-dir target
-fw=target/release/libsweep_firmware.dylib
+cargo build --release --locked --manifest-path examples/sweep/Cargo.toml -p sweep-s50 --target-dir target
+fw=target/release/libsweep_s50.dylib
 target/release/sweepersim run --scene scenes/default/house.json \
   --processor ap=library:$fw --processor mcu=library:$fw \
   --for 20s --press-start-at 200ms --pace max --output demo.ndjson
 ```
 
-The last line of `demo.ndjson` is the run's summary. The same run works on Linux with `libsweep_firmware.so` and on Windows with `target\release\sweepersim.exe` and `sweep_firmware.dll`.
+The last line of `demo.ndjson` is the run's summary. The same run works on Linux with `libsweep_s50.so` and on Windows with `target\release\sweepersim.exe` and `sweep_s50.dll`.
 
 ### Windows x64
 
@@ -78,7 +78,7 @@ To write a controller, start from one of these:
 | Start from | For |
 | --- | --- |
 | [`examples/minimal-universal`](examples/minimal-universal/) | The smallest firmware, in Rust and in C, for any robot: start here ([how](examples/README.md)) |
-| [`examples/sweep-s50`](examples/sweep-s50/) | A complete cleaning robot on the S50's two processors, with tests |
+| [`examples/sweep`](examples/sweep/) | A complete cleaning robot, for the S50's two processors and the K10+'s one, with tests |
 | [`examples/linux-s50`](examples/linux-s50/) | Your own Linux program on the emulated application processor |
 | `firmware_template` in [MCP](docs/mcp.md) | A new crate of your own, written for you |
 

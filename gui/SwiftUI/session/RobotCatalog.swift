@@ -100,7 +100,9 @@ enum RobotCatalog {
   ) -> Int32
 
   /// The example firmware libraries the app brings.
-  static let examples = ["libsweep_firmware.dylib", "libminimal_universal.dylib"]
+  static let examples = [
+    "libsweep_s50.dylib", "libsweep_k10plus.dylib", "libminimal_universal.dylib",
+  ]
 
   /// Every built-in robot, then those `extra` names.
   static func read(library: URL, extra: [String] = []) throws -> [Robot] {

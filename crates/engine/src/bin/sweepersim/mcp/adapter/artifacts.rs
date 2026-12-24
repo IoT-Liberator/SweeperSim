@@ -20,7 +20,7 @@ impl Adapter {
         }
         // Else what the engine offers of the examples beside the server.
         let examples: Vec<PathBuf> =
-            [SWEEP, DEMO].iter().filter_map(|id| self.artifacts.get(*id)).map(|a| a.path.clone()).collect();
+            SWEEPS.iter().chain([&DEMO]).filter_map(|id| self.artifacts.get(*id)).map(|a| a.path.clone()).collect();
         let offered = offered_firmware(&model.source, &examples).into_iter().filter_map(|(slot, file)| {
             let id = self.artifacts.iter().find(|(_, a)| a.path == file)?.0;
             Some((slot, json!(id)))

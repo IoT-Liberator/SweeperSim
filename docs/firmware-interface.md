@@ -22,8 +22,8 @@ new line in a list, never a new field. What a robot lacks is not in the list.
 [`examples/minimal-universal`](../examples/minimal-universal/) is the smallest
 useful firmware, in Rust and in C, for any robot;
 [`examples/README.md`](../examples/README.md) builds and runs it.
-[`examples/sweep-s50`](../examples/sweep-s50/) is a complete cleaning robot on
-the S50's two processors.
+[`examples/sweep`](../examples/sweep/) is a complete cleaning robot: one core,
+and a target each for the S50's two processors and the K10+'s one.
 
 A library exports one function, `sweepersim_firmware` (Rust: the `firmware!`
 macro), which says what the library is and gives its `start`, `step` and `stop`.

@@ -59,9 +59,9 @@ else
 fi
 cargo build "${cargo_args[@]}" -p sweepersim-engine --bin sweepersim-bench --lib
 # The demo firmware: the S50's, and the one for any other robot.
-cargo build "${cargo_args[@]}" --manifest-path examples/sweep-s50/Cargo.toml -p sweep-firmware
+cargo build "${cargo_args[@]}" --manifest-path examples/sweep/Cargo.toml -p sweep-s50 -p sweep-k10plus
 cargo build "${cargo_args[@]}" -p minimal-universal
-examples=(libsweep_firmware libminimal_universal)
+examples=(libsweep_s50 libsweep_k10plus libminimal_universal)
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
 cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker
