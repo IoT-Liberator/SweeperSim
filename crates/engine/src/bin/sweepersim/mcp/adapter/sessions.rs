@@ -85,10 +85,7 @@ impl Adapter {
         // A board may be silent while it loads; give it more time.
         let limit = Duration::from_secs(if board { self.options.hang * 6 } else { self.options.hang });
         let start = recipe.start.unwrap_or(recipe.scene.start);
-        let mut record = Record::new(recipe.scene.clone(), start, Value::Object(described));
-        if !model.builtin {
-            record.radius = model.facts.radius_m;
-        }
+        let mut record = Record::new(recipe.scene.clone(), &model.facts, start, Value::Object(described));
         let mut process = Process::spawn(dir, init, scrub, limit)?;
         let done = process.wait(&mut record, &mut |_| false)?;
         if let Some(error) = done.get("error") {
@@ -288,6 +285,7 @@ impl Adapter {
             let known: Vec<&str> = self.scenes.keys().map(String::as_str).collect();
             invalid("No such scene.").hint(format!("Scenes: {}. Add one with scene_register.", known.join(", ")))
         })?;
+        let scene = Arc::new(scene.for_robot((&self.model(&args["model"])?.facts).into())?);
         let mut slots = BTreeMap::new();
         for (slot, id) in args["slots"].as_object().into_iter().flatten() {
             let id = id.as_str().ok_or_else(|| invalid("slots takes an artifact id for each processor slot."))?;

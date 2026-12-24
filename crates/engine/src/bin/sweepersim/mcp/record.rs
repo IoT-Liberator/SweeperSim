@@ -2,9 +2,10 @@
 //! and the evaluation computed from it. Everything here is a function of
 //! virtual-time data, so equal runs give equal numbers.
 
-use super::align::{self, Walls};
 use super::library::Scene;
 use serde_json::{json, Value};
+use sweepersim_engine::derived::{map_error, pose_error, Berth, FirmwareMap, Travel};
+use sweepersim_engine::host::RobotFacts;
 use std::sync::Arc;
 
 /// Columns of a sample row, in the worker's order. Board sessions fill the
@@ -18,25 +19,6 @@ const MAX_EVENTS: usize = 100_000;
 const MAX_LINES: usize = 20_000;
 const MAX_LINE_BYTES: usize = 1 << 20;
 const MAX_REPORTS: usize = 20_000;
-/// Body radius used for coverage unless the caller gives another: the S50's
-/// circular shell, a nominal figure. It counts the floor under the body, not
-/// the narrower brush.
-pub const BODY_RADIUS: f64 = 0.175;
-/// Where the axle middle of a seated S50 is, ahead of the station's origin:
-/// the geometry of the model dock, not measured on a station.
-pub const SEATED_M: f64 = 0.232;
-
-/// The firmware's own map, in its odometry frame.
-#[derive(Clone)]
-pub struct Map2 {
-    pub t_ms: f64,
-    pub width: usize,
-    pub height: usize,
-    pub cell: f64,
-    pub origin: [f64; 2],
-    pub cells: Vec<u8>,
-}
-
 #[derive(Clone)]
 pub struct Record {
     pub scene: Arc<Scene>,
@@ -51,7 +33,7 @@ pub struct Record {
     /// Latest range per degree of bearing: (angle, range).
     pub scan: Vec<Option<[f64; 2]>>,
     pub poses: Vec<(f64, [f64; 3])>,
-    pub map: Option<Map2>,
+    pub map: Option<FirmwareMap>,
     pub phases: Vec<(f64, String)>,
     pub t_ns: u64,
     pub crash: Option<Value>,
@@ -59,10 +41,16 @@ pub struct Record {
     pub observation: Value,
     /// Body radius of the robot, for coverage and pictures.
     pub radius: f64,
+    /// Where the robot stands docked: in a scene that marks a station, for a
+    /// robot with charging contacts.
+    pub berth: Option<Berth>,
+    /// Seconds in which a drive wheel has slipped.
+    pub slip_s: f64,
 }
 
 impl Record {
-    pub fn new(scene: Arc<Scene>, start: [f64; 3], artifacts: Value) -> Self {
+    pub fn new(scene: Arc<Scene>, robot: &RobotFacts, start: [f64; 3], artifacts: Value) -> Self {
+        let berth = scene.dock.zip(robot.contacts_ahead_m).and_then(|(at, ahead)| Berth::new(scene.station(), at, ahead).ok());
         Self {
             scene,
             start,
@@ -80,12 +68,15 @@ impl Record {
             crash: None,
             artifacts,
             observation: Value::Null,
-            radius: BODY_RADIUS,
+            radius: robot.radius_m,
+            berth,
+            slip_s: 0.0,
         }
     }
 
     pub fn chunk(&mut self, chunk: &mut Value, scrub: &dyn Fn(&str) -> String) {
         self.t_ns = chunk["t"].as_u64().unwrap_or(self.t_ns);
+        self.slip_s = chunk["slip"].as_f64().unwrap_or(self.slip_s);
         let t_ms = self.t_ns as f64 / 1e6;
         for row in chunk["s"].as_array().into_iter().flatten() {
             let row: Vec<f64> = row.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
@@ -176,7 +167,7 @@ impl Record {
                     let cells = words.next().unwrap_or("").as_bytes();
                     let (w, h) = (w as usize, h as usize);
                     if w > 0 && h > 0 && w.checked_mul(h) == Some(cells.len()) && (0.005..=1.0).contains(&cell) {
-                        self.map = Some(Map2 { t_ms, width: w, height: h, cell, origin: [x, y], cells: cells.to_vec() });
+                        self.map = Some(FirmwareMap { t_ms, width: w, height: h, cell, origin: [x, y], cells: cells.to_vec() });
                     }
                 }
             }
@@ -187,13 +178,6 @@ impl Record {
             self.lines_dropped += 1;
         }
         self.lines.push((t_ms, line));
-    }
-
-    /// A point of the firmware's odometry frame in scene coordinates.
-    pub fn to_world(&self, x: f64, y: f64) -> [f64; 2] {
-        let [sx, sy, yaw] = self.start;
-        let (s, c) = yaw.sin_cos();
-        [sx + c * x - s * y, sy + s * x + c * y]
     }
 
     /// The true pose at or just before a time.
@@ -210,136 +194,49 @@ impl Record {
         std::iter::once((0.0, self.start[0], self.start[1])).chain(self.samples.iter().map(|s| (s[0], s[1], s[2])))
     }
 
-    /// Cells within `radius` of the path, and when each was first reached.
+    /// Cells of the floor within `radius` of the path, and when each was
+    /// first reached.
     pub fn swept(&self, radius: f64) -> Vec<Option<f64>> {
-        let scene = &self.scene;
-        let mut first = vec![None; scene.width * scene.height];
-        let r = (radius / scene.cell).ceil() as i64;
-        let mut last = [f64::MAX; 2];
-        for (t, x, y) in self.path() {
-            if (x - last[0]).hypot(y - last[1]) < scene.cell / 2.0 {
-                continue;
-            }
-            last = [x, y];
-            let (cx, cy) = ((x / scene.cell) as i64, (y / scene.cell) as i64);
-            for j in (cy - r).max(0)..=(cy + r).min(scene.height as i64 - 1) {
-                for i in (cx - r).max(0)..=(cx + r).min(scene.width as i64 - 1) {
-                    let dx = (i as f64 + 0.5) * scene.cell - x;
-                    let dy = (j as f64 + 0.5) * scene.cell - y;
-                    if dx * dx + dy * dy <= radius * radius {
-                        first[j as usize * scene.width + i as usize].get_or_insert(t);
-                    }
-                }
-            }
-        }
-        first
+        self.scene.floor().swept(self.path(), radius)
     }
 
     fn pose_error(&self) -> Value {
-        if self.poses.is_empty() {
-            return Value::Null;
+        match pose_error(self.start, &self.poses, |t| self.truth_at(t)) {
+            None => Value::Null,
+            Some(e) => json!({"reports":e.reports,"final_m":round(e.final_m),"rms_m":round(e.rms_m),
+                "max_m":round(e.max_m),"final_yaw_rad":round(e.final_yaw_rad)}),
         }
-        let (mut sum, mut max, mut last, mut yaw) = (0.0, 0.0f64, 0.0, 0.0);
-        for (t, p) in &self.poses {
-            let truth = self.truth_at(*t);
-            let at = self.to_world(p[0], p[1]);
-            last = (at[0] - truth[0]).hypot(at[1] - truth[1]);
-            yaw = wrap(self.start[2] + p[2] - truth[2]).abs();
-            sum += last * last;
-            max = max.max(last);
-        }
-        json!({"reports":self.poses.len(),"final_m":round(last),"rms_m":round((sum / self.poses.len() as f64).sqrt()),
-            "max_m":round(max),"final_yaw_rad":round(yaw)})
     }
 
     fn map_error(&self) -> Value {
         let Some(map) = &self.map else { return Value::Null };
-        let scene = &self.scene;
-        // A truth wall within one truth cell (or one map cell) of a point.
-        let reach = scene.cell.max(map.cell);
-        let near_wall = |p: [f64; 2]| {
-            [-1.0, 0.0, 1.0].iter().any(|dx| [-1.0, 0.0, 1.0].iter().any(|dy| scene.at(p[0] + dx * reach, p[1] + dy * reach) == b'#'))
-        };
-        let (mut occupied, mut occupied_right, mut free, mut free_right, mut known) = (0u64, 0u64, 0u64, 0u64, 0u64);
-        let mut marked = vec![false; scene.width * scene.height];
-        let mut points = Vec::new();
-        let spread = (reach / scene.cell).round() as i64;
-        for j in 0..map.height {
-            for i in 0..map.width {
-                let c = map.cells[j * map.width + i];
-                if c != b'#' && c != b'.' {
-                    continue;
-                }
-                known += 1;
-                let p = self.to_world(map.origin[0] + (i as f64 + 0.5) * map.cell, map.origin[1] + (j as f64 + 0.5) * map.cell);
-                if c == b'#' {
-                    points.push(p);
-                    occupied += 1;
-                    occupied_right += u64::from(near_wall(p));
-                    let (cx, cy) = ((p[0] / scene.cell).floor() as i64, (p[1] / scene.cell).floor() as i64);
-                    for y in cy - spread..=cy + spread {
-                        for x in cx - spread..=cx + spread {
-                            if x >= 0 && y >= 0 && (x as usize) < scene.width && (y as usize) < scene.height {
-                                marked[y as usize * scene.width + x as usize] = true;
-                            }
-                        }
-                    }
-                } else {
-                    free += 1;
-                    free_right += u64::from(Scene::open(scene.at(p[0], p[1])));
-                }
-            }
-        }
-        // Walls a robot could see: wall cells that border reachable floor.
-        let reachable = scene.reachable(self.radius);
-        let w = scene.width;
-        let (mut walls, mut found) = (0u64, 0u64);
-        for (index, cell) in scene.grid.iter().enumerate() {
-            let (x, y) = (index % w, index / w);
-            let borders = *cell == b'#'
-                && [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)]
-                    .iter()
-                    .any(|&(i, j)| i < w && j < scene.height && reachable[j * w + i]);
-            if borders {
-                walls += 1;
-                found += u64::from(marked[index]);
-            }
-        }
-        let ratio = |a: u64, b: u64| (b > 0).then(|| round(a as f64 / b as f64));
-        let mut out = json!({"at_ms":map.t_ms,"known_cells":known,"occupied_precision":ratio(occupied_right, occupied),
-            "free_accuracy":ratio(free_right, free),"wall_recall":ratio(found, walls),"tolerance_m":round(reach)});
-        let faces = Walls::new(scene);
-        if points.len() < align::LEAST || faces.is_empty() {
+        let floor = self.scene.floor();
+        let e = map_error(&floor, &floor.reachable(self.scene.start, self.radius), map, self.start);
+        let mut out = json!({"at_ms":map.t_ms,"known_cells":e.known_cells,"occupied_precision":e.occupied_precision.map(round),
+            "free_accuracy":e.free_accuracy.map(round),"wall_recall":e.wall_recall.map(round),"tolerance_m":round(e.tolerance_m)});
+        let Some((walls, fit)) = e.walls else {
             out["wall_error_rms_m"] = Value::Null;
             out["wall_error_p95_m"] = Value::Null;
             out["aligned"] = Value::Null;
             return out;
-        }
-        let pivot = [self.start[0], self.start[1]];
-        let (rms, p95) = faces.error(&points);
-        let mut offset = faces.align(&points, pivot);
-        let mut fitted = faces.error(&align::apply(&points, pivot, offset));
-        // A fit that does not help is not reported.
-        if fitted.0 > rms {
-            (offset, fitted) = ([0.0; 3], (rms, p95));
-        }
-        out["wall_error_rms_m"] = json!(round(rms));
-        out["wall_error_p95_m"] = json!(round(p95));
-        out["aligned"] = json!({"wall_error_rms_m":round(fitted.0),"wall_error_p95_m":round(fitted.1),
-            "offset":{"dx_m":round(offset[0]),"dy_m":round(offset[1]),"yaw_rad":round(offset[2])}});
+        };
+        out["wall_error_rms_m"] = json!(round(walls.rms_m));
+        out["wall_error_p95_m"] = json!(round(walls.p95_m));
+        out["aligned"] = json!({"wall_error_rms_m":round(fit.walls.rms_m),"wall_error_p95_m":round(fit.walls.p95_m),
+            "offset":{"dx_m":round(fit.offset[0]),"dy_m":round(fit.offset[1]),"yaw_rad":round(fit.offset[2])}});
         out
     }
 
-    /// A true pose against the pose of a seated S50: [`SEATED_M`] in front
-    /// of the station, facing back at it. Both errors are 0 when docked.
+    /// A true pose against the pose of the seated robot; both errors are 0
+    /// when docked.
     pub fn dock_error(&self, pose: [f64; 3]) -> Option<Value> {
-        self.scene.dock.map(|[x, y, yaw]| {
-            let (sx, sy) = (x + SEATED_M * yaw.cos(), y + SEATED_M * yaw.sin());
-            json!({"distance_m":round((pose[0] - sx).hypot(pose[1] - sy)),
-                "heading_error_rad":round(wrap(pose[2] - yaw - std::f64::consts::PI).abs()),
-                "from_station_origin_m":round((pose[0] - x).hypot(pose[1] - y)),
-                "from_station_outward_heading_rad":round(wrap(pose[2] - yaw).abs()),
-                "note":"distance_m and heading_error_rad are against the seated pose of the S50 model, 0 when perfectly docked; battery.docked says whether the charge contacts close"})
+        self.berth.map(|berth| {
+            let e = berth.error(pose);
+            json!({"distance_m":round(e.distance_m),
+                "heading_error_rad":round(e.heading_error_rad),
+                "from_station_origin_m":round(e.from_station_origin_m),
+                "from_station_outward_heading_rad":round(e.from_station_outward_heading_rad),
+                "note":"distance_m and heading_error_rad are against the seated pose of the robot, 0 when perfectly docked; battery.docked says whether the charge contacts close"})
         })
     }
 
@@ -347,27 +244,14 @@ impl Record {
     pub fn evaluate(&self, radius: f64) -> Value {
         let scene = &self.scene;
         let duration = self.t_ns as f64 / 1e9;
-        let reachable = scene.reachable(radius);
+        let reachable = scene.floor().reachable(scene.start, radius);
         let swept = self.swept(radius);
         let total = reachable.iter().filter(|r| **r).count();
         let covered = reachable.iter().zip(&swept).filter(|(r, s)| **r && s.is_some()).count();
         let area = scene.cell * scene.cell;
-        let (mut distance, mut stationary, mut effort, mut top_speed) = (0.0, 0.0, 0.0, 0.0f64);
-        let mut previous = (0.0, self.start[0], self.start[1]);
+        let mut travel = Travel::from(self.start);
         for s in &self.samples {
-            let step = (s[1] - previous.1).hypot(s[2] - previous.2);
-            let dt = (s[0] - previous.0) / 1e3;
-            distance += step;
-            if dt > 0.0 {
-                top_speed = top_speed.max(step / dt);
-                if step / dt < 0.005 {
-                    stationary += dt;
-                }
-                if s.len() > 5 {
-                    effort += (s[4].abs() + s[5].abs()) * dt;
-                }
-            }
-            previous = (s[0], s[1], s[2]);
+            travel.to(s[0], s[1], s[2], (s.len() > 5).then(|| [s[4], s[5]]));
         }
         let rising = |kind: &str, which: &str| {
             self.events.iter().filter(|e| e["kind"] == kind && e["active"] == true && (which.is_empty() || e["which"] == which)).count()
@@ -412,16 +296,17 @@ impl Record {
             json!({"soc":round(soc),"voltage_v":board["battery.voltage"],"charging_s":round(charging),
                 "charging":board["charger.charging"] == 1.0,"docked":board["dock.present"] == 1.0})
         });
-        let mut energy = json!({"modeled": battery.is_some(), "duty_seconds": round(effort), "note": "sum of |duty| over time"});
+        let mut energy = json!({"modeled": battery.is_some(), "duty_seconds": round(travel.duty_seconds), "note": "sum of |duty| over time"});
         if battery.is_none() {
             energy["note"] = json!("no battery in this session (the description has no charging side); sum of |duty| over time");
         }
         let mut metrics = json!({
             "duration_s": round(duration),
             "crashed": self.crash.is_some(),
-            "distance_m": round(distance),
-            "max_speed_m_s": round(top_speed),
-            "stationary_s": round(stationary),
+            "distance_m": round(travel.distance_m),
+            "max_speed_m_s": round(travel.top_speed_m_s),
+            "stationary_s": round(travel.stationary_s),
+            "wheel_slip_s": round(self.slip_s),
             "collisions": {"count": rising("bumper", ""), "left": rising("bumper", "left"), "right": rising("bumper", "right")},
             "cliff_events": rising("cliff", ""),
             "coverage": {"fraction": if total > 0 { round(covered as f64 / total as f64) } else { 0.0 },
@@ -467,11 +352,6 @@ fn without_thread_id(line: String) -> String {
         }
     }
     line
-}
-
-pub fn wrap(angle: f64) -> f64 {
-    let turn = std::f64::consts::TAU;
-    (angle + turn / 2.0).rem_euclid(turn) - turn / 2.0
 }
 
 /// Four decimals: enough for metres and radians, and short on the wire.

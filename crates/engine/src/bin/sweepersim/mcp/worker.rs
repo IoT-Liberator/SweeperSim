@@ -11,6 +11,8 @@
 
 use super::super::{options::{RunSpec, START_PRESS_AT}, run::session_config};
 use sweepersim_engine::{
+    derived::Slip,
+    derived::Travel,
     host::{
         json as host_json, request_board_features, robot_facts, EngineHost, HostSettings, LinkConfig, LinkFaultKind,
         LinkFaultRule, RecordInputs,
@@ -113,6 +115,9 @@ struct Worker {
     sense: std::collections::BTreeMap<String, f64>,
     /// The processor link's counters, by `<direction>.<name>`.
     link: std::collections::BTreeMap<String, f64>,
+    /// The wheel slip so far, and the physics row it has been counted to.
+    slip: Slip,
+    counted: (u32, u64),
 }
 
 /// Board values whose changes are events of their own.
@@ -352,8 +357,22 @@ impl Worker {
         if !rays.is_empty() {
             body["r"] = Value::Array(rays);
         }
+        body["slip"] = json!(self.count_slip());
         self.send(&json!({ "chunk": body }));
         Ok(chunk)
+    }
+
+    /// Take in the physics rows since the last look.
+    fn count_slip(&mut self) -> f64 {
+        if let Ok(readouts) = self.session.readouts(self.key) {
+            let (run, after) = self.counted;
+            let (slip, counted) = (&mut self.slip, &mut self.counted);
+            readouts.forces(run, after, usize::MAX, |_, row| {
+                slip.row(&row);
+                *counted = (row.run, row.sequence);
+            });
+        }
+        self.slip.seconds()
     }
 
     /// The observation exactly as the libraries are given it, and truth.
@@ -448,9 +467,8 @@ impl Worker {
         }
         let start = info.clock.committed.0;
         let target = ms.map(|ms| start.saturating_add(ms.saturating_mul(MS)));
-        let mut travelled = 0.0;
+        let mut travel = Travel::from(self.pose);
         let mut still_ms = 0u64;
-        let mut last = [self.pose[0], self.pose[1]];
         if self.board {
             return self.run_board(start, target, &conditions, requests);
         }
@@ -476,8 +494,7 @@ impl Worker {
             if let Some(error) = failed {
                 return self.done(json!({"error":error}));
             }
-            travelled += (self.pose[0] - last[0]).hypot(self.pose[1] - last[1]);
-            last = [self.pose[0], self.pose[1]];
+            travel.to(now as f64 / MS as f64, self.pose[0], self.pose[1], None);
             let step_ms = u64::from(count.get());
             still_ms = if self.wheels.iter().all(|w| w.abs() < 0.002) { still_ms + step_ms } else { 0 };
             let hit = conditions.iter().position(|c| match c["type"].as_str().unwrap_or("") {
@@ -488,7 +505,7 @@ impl Worker {
                     let at = |k: &str| c[k].as_f64().unwrap_or(f64::NAN);
                     (self.pose[0] - at("x")).hypot(self.pose[1] - at("y")) <= at("radius_m")
                 }
-                "distance" => travelled >= c["meters"].as_f64().unwrap_or(f64::INFINITY),
+                "distance" => travel.distance_m >= c["meters"].as_f64().unwrap_or(f64::INFINITY),
                 "stationary" => still_ms >= c["for_ms"].as_u64().unwrap_or(u64::MAX),
                 _ => self.sense_holds(c),
             });
@@ -766,6 +783,8 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             truths: Vec::new(),
             sense: Default::default(),
             link: Default::default(),
+            slip: Slip::default(),
+            counted: (0, 0),
         }),
         Err(e) => {
             report(failure(&e));

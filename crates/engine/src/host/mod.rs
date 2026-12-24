@@ -381,6 +381,11 @@ pub struct RobotFacts {
     pub cap_switch: bool,
     pub wheel_currents: bool,
     pub fan_tach: bool,
+    /// How high the body reaches, and the scanner's plane, m.
+    pub height_m: f64,
+    pub scan_height_m: Option<f64>,
+    /// The charging contacts, ahead of the axle, m.
+    pub contacts_ahead_m: Option<f64>,
 }
 
 /// What the description `value` names says, for a test bench.
@@ -401,6 +406,9 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         cap_switch: robot.model.lds_cap_trigger.is_some(),
         wheel_currents: robot.model.wheel_motor.is_some(),
         fan_tach: robot.motor_feedback.is_some(),
+        height_m: robot.height(),
+        scan_height_m: robot.scan_height(),
+        contacts_ahead_m: robot.contacts_ahead_m,
     })
 }
 
@@ -507,6 +515,18 @@ fn scene_command(asset: &Path, start: &StartPose) -> SessionResult<String> {
     words[5] = pose.position_m[1].to_string();
     words[6] = pose.rpy_rad[2].to_string();
     Ok(words.join(" "))
+}
+
+/// The station a scene file stands up: its description and `[x, y, yaw]`.
+pub fn scene_station(asset: &Path) -> SessionResult<Option<(String, [f64; 3])>> {
+    let invalid_scene = |detail: String| SessionError::InvalidArgument { detail };
+    let command = scene_command(asset, &StartPose::Dock)?;
+    let spec = crate::library_runner::engine::SceneSpec::parse(&command).map_err(invalid_scene)?;
+    let read = |placed: crate::dock::Placement| {
+        let text = std::fs::read_to_string(&placed.file);
+        text.map(|text| (text, placed.at)).map_err(|e| invalid_scene(format!("dock {}: {e}", placed.file.display())))
+    };
+    spec.ground.dock.map(read).transpose()
 }
 
 fn existing(path: &Path, what: &str) -> SessionResult<()> {

@@ -9,6 +9,7 @@ compile_error!("the simulator runs on macOS, Linux and Windows");
 // The desktop apps' C interface.
 mod abi;
 mod bench;
+pub mod derived;
 mod dock;
 /// The engine's sentences, generated from `gui/strings`.
 #[allow(dead_code)]

@@ -210,7 +210,8 @@ impl Adapter {
             }
             _ => return Err(invalid("Give exactly one of scene or path.")),
         };
-        let scene = Scene::client(id, &doc)?;
+        // Judged here by the server's first robot, and again by each session's.
+        let scene = Scene::client(id, &doc, (&self.models[0].facts).into())?;
         if !Scene::open(scene.at(scene.start[0], scene.start[1])) {
             return Err(invalid("The start pose is on a wall or outside the floor."));
         }

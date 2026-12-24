@@ -2,8 +2,9 @@
 //! each result says what was seen.
 
 use super::library::{invalid, Answer};
-use super::record::{round, wrap, Record};
+use super::record::{round, Record};
 use serde_json::{json, Map, Value};
+use sweepersim_engine::derived::wrap;
 
 /// Event kinds that can be counted.
 pub const EVENTS: [&str; 13] = [

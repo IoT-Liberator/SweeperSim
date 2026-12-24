@@ -253,6 +253,8 @@ impl Robot {
             pitch: std::f64::consts::TAU * wheel / ticks,
             radius,
             shell_x: -axle,
+            contacts_ahead_m: contacts_ahead(&model, -axle)?,
+            drive_limits: drive_limits(&model)?,
             cliff,
             lidar,
             cap,
@@ -284,6 +286,23 @@ impl Robot {
         }
         Ok(robot)
     }
+}
+
+/// The middle of `sim:charging_contacts`, ahead of the axle.
+fn contacts_ahead(model: &Element, shell_x: f64) -> Result<Option<f64>, String> {
+    let Ok(pads) = model.sim("sensors").and_then(|s| s.sim("charging_contacts")) else { return Ok(None) };
+    let (left, right) = (pads.sim("left")?.numbers::<3>()?, pads.sim("right")?.numbers::<3>()?);
+    Ok(Some(shell_x + (left[0] + right[0]) / 2.0))
+}
+
+/// The two speed limits of `sim:actuators_and_dynamics`, where it gives both.
+fn drive_limits(model: &Element) -> Result<Option<[f64; 2]>, String> {
+    let Ok(drives) = model.sim("actuators_and_dynamics") else { return Ok(None) };
+    let figure = |tag: &str| match drives.sim(tag) {
+        Ok(element) => element.number().map(Some),
+        Err(_) => Ok(None),
+    };
+    Ok(figure("max_linear_velocity_firmware")?.zip(figure("max_angular_velocity")?).map(|(v, w)| [v, w]))
 }
 
 /// `sim:wires`: one `sim:wire` for each signal.
