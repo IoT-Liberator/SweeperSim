@@ -61,7 +61,7 @@ impl WorldField {
 
 pub(super) struct Compass {
     pub world: WorldField,
-    /// The compasses as circuits of the AP's board, in the order of `fields`.
+    /// The compasses as circuits beside the AP, in the order of `fields`.
     pub circuits: Vec<Circuit>,
     /// The AP's other circuits.
     pub others: Vec<Circuit>,

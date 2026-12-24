@@ -17,7 +17,7 @@ def poses(log, check=True):
 
     POSE lines carry no time. The emulator writes one at the first step at or
     after each multiple of 0.2 virtual seconds, once the MCU link has opened
-    (robot_classes/roborock_s50/linux/board_mcu.rs, Board::observe), so the n-th line belongs to grid point g0 + 0.2 n.
+    (robot_classes/roborock_s50/linux/mcu_steps.rs, LinuxHalf::observe), so the n-th line belongs to grid point g0 + 0.2 n.
     g0 is not 0.2: the first line appears only after the link opens (1.6 s in
     the runs so far). It is found from the lines that do carry the virtual time
     (CORE virtual=, LDS_* t=, MAP t=): a POSE line for grid point g is written

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What a run is given while it goes, applied to the board as it stands.
+//! What a run is given while it goes, applied to the Linux half as it stands.
 
 use super::*;
 use crate::{
@@ -10,7 +10,7 @@ use crate::{
 /// Bytes the guest's console takes before it refuses more.
 const CONSOLE_INPUT: usize = 65_536;
 
-impl Board {
+impl LinuxHalf {
     /// Press panel key `A`, `B` or `C`.
     pub(crate) fn key(&mut self, key: char, out: &mut Listener) -> Result<(), String> {
         self.advance_mcu(true, out)?;

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The board side of the microcontroller: requests, steps and what comes back.
+//! The Linux half's side of the microcontroller: requests, steps and what comes
+//! back.
 
 use crate::robot_classes::roborock_s50::linux::AP_CLOCK;
 use super::*;
 
-impl Board {
+impl LinuxHalf {
     pub(super) fn request(&mut self, ticks: u64, rx: ApInputs, out: &mut Listener) -> Result<FromMcu, String> {
         let began = Instant::now();
         let frame = self.mcu.step(ticks, rx, self.scene.table())?;

@@ -13,15 +13,18 @@
 //!   guest kernel's own structures: the dentry of the file name, its inode,
 //!   the inode's `address_space`, the radix tree of `struct page` pointers and
 //!   each page's place in `mem_map`, which is its frame number. The offsets
-//!   belong to the OEM kernel image, which is recognised by its banner. The
+//!   ([`super::maker_kernel`]) belong to the maker's kernel image, which is
+//!   recognised by its banner. The
 //!   tree is walked again at every read, so pages that the kernel adds or
 //!   migrates later are found where they are now.
 //! - [`GuestMaps`], the fallback, reads a table that the guest helper `/mapx`
 //!   publishes. It works with any kernel but needs the helper in the image.
 
+use super::{maker_kernel, RAM};
+
 const PAGE: usize = 4096;
-/// Frame number of the first RAM page (physical 0x4000_0000).
-const FIRST_FRAME: usize = 0x4_0000;
+/// Frame number of the first RAM page.
+const FIRST_FRAME: usize = RAM as usize / PAGE;
 
 /// The application's shared maps, as they are named in /dev/shm.
 pub(crate) const NAMES: [&str; 5] =
@@ -34,62 +37,6 @@ fn word(bytes: &[u8], at: usize) -> Option<u32> {
 fn page(ram: &[u8], frame: u32) -> Option<&[u8]> {
     let at = (frame as usize).checked_sub(FIRST_FRAME)?.checked_mul(PAGE)?;
     ram.get(at..at + PAGE)
-}
-
-/// Layout of the OEM kernel: Linux 3.4.39 for sun8i, SMP and PREEMPT (so a
-/// spinlock is eight bytes), FLATMEM, no lock debugging. Symbol addresses and
-/// field offsets were established by interoperability analysis; the walk
-/// below gave the same frames as the guest helper for all 630 pages of the
-/// five maps.
-mod oem {
-    /// Kernel virtual address of the first RAM byte; lowmem covers all RAM.
-    pub const LOWMEM: u32 = 0xc000_0000;
-    /// The kernel's version banner: its length, start and end. Nothing below
-    /// is trusted unless RAM holds it. The compiler and builder between the
-    /// two parts are not needed to recognise the build.
-    pub const BANNER_AT: u32 = 0xc051_006e;
-    pub const BANNER_LEN: usize = 142;
-    pub const BANNER_START: &[u8] = b"Linux version 3.4.39 (";
-    pub const BANNER_END: &[u8] = b") #1 SMP PREEMPT Fri Nov 27 11:26:03 CST 2020\n";
-    /// `&mem_map`.
-    pub const MEM_MAP: u32 = 0xc083_ae58;
-    pub const SHMEM_INODE_OPERATIONS: u32 = 0xc051_a740;
-    pub const SHMEM_AOPS: u32 = 0xc051_a6c0;
-
-    // struct dentry. Fields before `d_iname` are given as distances back from it.
-    pub const D_HASH_PPREV: u32 = 24;
-    pub const D_PARENT: u32 = 20;
-    pub const D_NAME_LEN: u32 = 12;
-    pub const D_NAME: u32 = 8;
-    pub const D_INODE: u32 = 4;
-    /// Offset of `d_iname` from the start of the dentry, and its length.
-    pub const D_INAME: u32 = 36;
-    pub const DNAME_INLINE_LEN: usize = 36;
-
-    // struct inode; `i_data`, the address_space, is inside it.
-    pub const I_OP: u32 = 0x10;
-    pub const I_MAPPING: u32 = 0x18;
-    pub const I_INO: u32 = 0x1c;
-    pub const I_SIZE: u32 = 0x58;
-
-    // struct address_space and the radix_tree_root inside it.
-    pub const A_HOST: u32 = 0x00;
-    pub const A_RNODE: u32 = 0x0c;
-    pub const A_OPS: u32 = 0x4c;
-
-    // struct radix_tree_node, RADIX_TREE_MAP_SHIFT 6.
-    pub const N_HEIGHT: u32 = 0x00;
-    pub const N_SLOTS: u32 = 0x10;
-    pub const MAP_SHIFT: u32 = 6;
-    pub const INDIRECT: u32 = 1;
-    pub const EXCEPTIONAL: u32 = 2;
-
-    // struct page, 36 bytes in this build.
-    pub const PAGE_STRUCT: u32 = 36;
-    pub const PG_FLAGS: u32 = 0;
-    pub const PG_MAPPING: u32 = 4;
-    pub const PG_INDEX: u32 = 8;
-    pub const PG_UPTODATE: u32 = 1 << 3;
 }
 
 /// Why the page cache gave no copy.
@@ -166,14 +113,14 @@ struct Kernel<'a> {
 impl<'a> Kernel<'a> {
     fn new(ram: &'a [u8]) -> Result<Self, Miss> {
         let kernel = Self { ram };
-        match kernel.bytes(oem::BANNER_AT, oem::BANNER_LEN) {
-            Some(banner) if banner.starts_with(oem::BANNER_START) && banner.ends_with(oem::BANNER_END) => Ok(kernel),
+        match kernel.bytes(maker_kernel::BANNER_AT, maker_kernel::BANNER_LEN) {
+            Some(banner) if banner.starts_with(maker_kernel::BANNER_START) && banner.ends_with(maker_kernel::BANNER_END) => Ok(kernel),
             _ => Err(Miss::Kernel),
         }
     }
 
     fn bytes(&self, kva: u32, len: usize) -> Option<&'a [u8]> {
-        let at = kva.checked_sub(oem::LOWMEM)? as usize;
+        let at = kva.checked_sub(maker_kernel::LOWMEM)? as usize;
         self.ram.get(at..at.checked_add(len)?)
     }
 
@@ -200,27 +147,27 @@ impl<'a> Kernel<'a> {
             return None;
         }
         let back = |distance: u32| self.word(name_at.checked_sub(distance)?);
-        if back(oem::D_NAME)? != name_at || back(oem::D_NAME_LEN)? as usize != text.len() {
+        if back(maker_kernel::D_NAME)? != name_at || back(maker_kernel::D_NAME_LEN)? as usize != text.len() {
             return None;
         }
-        let parent = back(oem::D_PARENT)?;
-        if back(oem::D_HASH_PPREV)? == 0 || parent == 0 {
+        let parent = back(maker_kernel::D_PARENT)?;
+        if back(maker_kernel::D_HASH_PPREV)? == 0 || parent == 0 {
             return None;
         }
         // The parent's own d_parent: a filesystem root is its own parent.
-        if self.field(parent, oem::D_INAME - oem::D_PARENT)? != parent {
+        if self.field(parent, maker_kernel::D_INAME - maker_kernel::D_PARENT)? != parent {
             return None;
         }
-        let inode = back(oem::D_INODE)?;
-        if inode == 0 || self.field(inode, oem::I_OP)? != oem::SHMEM_INODE_OPERATIONS {
+        let inode = back(maker_kernel::D_INODE)?;
+        if inode == 0 || self.field(inode, maker_kernel::I_OP)? != maker_kernel::SHMEM_INODE_OPERATIONS {
             return None;
         }
-        let mapping = self.field(inode, oem::I_MAPPING)?;
-        if self.field(mapping, oem::A_HOST)? != inode || self.field(mapping, oem::A_OPS)? != oem::SHMEM_AOPS {
+        let mapping = self.field(inode, maker_kernel::I_MAPPING)?;
+        if self.field(mapping, maker_kernel::A_HOST)? != inode || self.field(mapping, maker_kernel::A_OPS)? != maker_kernel::SHMEM_AOPS {
             return None;
         }
-        let size = u64::from(self.field(inode, oem::I_SIZE)?)
-            | u64::from(self.field(inode, oem::I_SIZE + 4)?) << 32;
+        let size = u64::from(self.field(inode, maker_kernel::I_SIZE)?)
+            | u64::from(self.field(inode, maker_kernel::I_SIZE + 4)?) << 32;
         // Larger than guest RAM cannot be a resident map.
         let bytes = usize::try_from(size).ok().filter(|&bytes| bytes <= self.ram.len())?;
         Some(File { dentry: name_at, inode, mapping, bytes })
@@ -230,7 +177,7 @@ impl<'a> Kernel<'a> {
     /// first word of the name at every word: d_iname is word-aligned.
     fn find(&self, name: &str) -> Vec<File> {
         let text = name.as_bytes();
-        if text.len() < 3 || text.len() >= oem::DNAME_INLINE_LEN {
+        if text.len() < 3 || text.len() >= maker_kernel::DNAME_INLINE_LEN {
             return Vec::new();
         }
         let mut head = [0u8; 4];
@@ -242,7 +189,7 @@ impl<'a> Kernel<'a> {
             if u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) != head {
                 continue;
             }
-            let name_at = oem::LOWMEM + (index * 4) as u32;
+            let name_at = maker_kernel::LOWMEM + (index * 4) as u32;
             if let Some(file) = self.file(name_at, name) {
                 found.push(file);
             }
@@ -252,39 +199,39 @@ impl<'a> Kernel<'a> {
 
     /// The radix-tree entry at `index`: 0 if there is none.
     fn entry(&self, root: u32, index: u32) -> Result<u32, Miss> {
-        if root & oem::INDIRECT == 0 {
+        if root & maker_kernel::INDIRECT == 0 {
             // No node: at most one page, at index 0, held in the root itself.
             return Ok(if index == 0 { root } else { 0 });
         }
-        let mut node = root & !oem::INDIRECT;
-        let mut height = self.field(node, oem::N_HEIGHT).ok_or(Miss::Corrupt)?;
+        let mut node = root & !maker_kernel::INDIRECT;
+        let mut height = self.field(node, maker_kernel::N_HEIGHT).ok_or(Miss::Corrupt)?;
         if !(1..=6).contains(&height) {
             return Err(Miss::Corrupt);
         }
-        let mut shift = (height - 1) * oem::MAP_SHIFT;
-        if u64::from(index) >> (shift + oem::MAP_SHIFT) != 0 {
+        let mut shift = (height - 1) * maker_kernel::MAP_SHIFT;
+        if u64::from(index) >> (shift + maker_kernel::MAP_SHIFT) != 0 {
             return Ok(0);
         }
         loop {
-            let slot = oem::N_SLOTS + 4 * ((index >> shift) & 63);
+            let slot = maker_kernel::N_SLOTS + 4 * ((index >> shift) & 63);
             let entry = self.field(node, slot).ok_or(Miss::Corrupt)?;
             height -= 1;
             if height == 0 || entry == 0 {
                 return Ok(entry);
             }
-            if self.field(entry, oem::N_HEIGHT) != Some(height) {
+            if self.field(entry, maker_kernel::N_HEIGHT) != Some(height) {
                 return Err(Miss::Corrupt);
             }
             node = entry;
-            shift -= oem::MAP_SHIFT;
+            shift -= maker_kernel::MAP_SHIFT;
         }
     }
 
     /// The frame of every page of `file`, checking each `struct page` against
     /// the address_space and index it is found under.
     fn walk(&self, file: File) -> Result<Walked, Miss> {
-        let mem_map = self.word(oem::MEM_MAP).ok_or(Miss::Corrupt)?;
-        let root = self.field(file.mapping, oem::A_RNODE).ok_or(Miss::Corrupt)?;
+        let mem_map = self.word(maker_kernel::MEM_MAP).ok_or(Miss::Corrupt)?;
+        let root = self.field(file.mapping, maker_kernel::A_RNODE).ok_or(Miss::Corrupt)?;
         let pages = file.bytes.div_ceil(PAGE);
         let mut frames = vec![0u32; pages];
         for (index, frame) in frames.iter_mut().enumerate() {
@@ -293,33 +240,33 @@ impl<'a> Kernel<'a> {
             if entry == 0 {
                 continue;
             }
-            if entry & oem::EXCEPTIONAL != 0 {
+            if entry & maker_kernel::EXCEPTIONAL != 0 {
                 return Err(Miss::Swapped);
             }
-            if entry & oem::INDIRECT != 0 {
+            if entry & maker_kernel::INDIRECT != 0 {
                 // The kernel's "retry" mark: the tree is being reshaped.
                 return Err(Miss::Busy);
             }
             let offset = entry.checked_sub(mem_map).ok_or(Miss::Corrupt)?;
-            if offset % oem::PAGE_STRUCT != 0 {
+            if offset % maker_kernel::PAGE_STRUCT != 0 {
                 return Err(Miss::Corrupt);
             }
-            let number = FIRST_FRAME as u32 + offset / oem::PAGE_STRUCT;
+            let number = FIRST_FRAME as u32 + offset / maker_kernel::PAGE_STRUCT;
             if page(self.ram, number).is_none()
-                || self.field(entry, oem::PG_MAPPING) != Some(file.mapping)
-                || self.field(entry, oem::PG_INDEX) != Some(index)
+                || self.field(entry, maker_kernel::PG_MAPPING) != Some(file.mapping)
+                || self.field(entry, maker_kernel::PG_INDEX) != Some(index)
             {
                 return Err(Miss::Corrupt);
             }
             // A page that is not up to date is being zeroed or is the target of
             // a migration whose copy has not happened yet.
-            let flags = self.field(entry, oem::PG_FLAGS).ok_or(Miss::Corrupt)?;
-            if flags & oem::PG_UPTODATE == 0 {
+            let flags = self.field(entry, maker_kernel::PG_FLAGS).ok_or(Miss::Corrupt)?;
+            if flags & maker_kernel::PG_UPTODATE == 0 {
                 return Err(Miss::Busy);
             }
             *frame = number;
         }
-        let inode = self.field(file.inode, oem::I_INO).ok_or(Miss::Corrupt)?;
+        let inode = self.field(file.inode, maker_kernel::I_INO).ok_or(Miss::Corrupt)?;
         Ok(Walked { bytes: file.bytes, inode, frames })
     }
 }

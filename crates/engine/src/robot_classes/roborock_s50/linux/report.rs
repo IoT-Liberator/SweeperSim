@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the board tells about a run, as values. Each report comes with the AP
-//! tick at which the board made it; one that happened at another moment says
-//! when itself. Times in seconds or nanoseconds are the board's virtual time.
+//! What the Linux half tells about a run, as values. Each report comes with the AP
+//! tick at which the half made it; one that happened at another moment says
+//! when itself. Times in seconds or nanoseconds are the half's virtual time.
 
 use super::{HostCost, RaySample};
 
-/// The board's moment of the MCU tick `mcu`, in simulator ticks, given the AP
+/// The half's moment of the MCU tick `mcu`, in simulator ticks, given the AP
 /// and MCU tick of the instant the link opened; unknown before that. `at` in a
 /// report is this moment.
 pub(crate) fn moment(epochs: Option<(u64, u64)>, mcu: u64) -> Option<u64> {
@@ -89,7 +89,7 @@ pub(crate) enum Scanner {
     Speed { rpm: f64, drive: f64, sent: u64, skipped: u64 },
 }
 
-/// The panel keys as the board saw them after a press.
+/// The panel keys as they read after a press.
 pub(crate) struct Pressed {
     pub acknowledged: bool,
     pub any_pressed: bool,

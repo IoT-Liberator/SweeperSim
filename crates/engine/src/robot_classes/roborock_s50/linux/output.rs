@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the board tells the host: maps, progress, console and totals.
+//! What the Linux half tells the host: maps, progress, console and totals.
 
 use super::*;
 
-impl Board {
+impl LinuxHalf {
     /// The OEM application's shared map `name` (`GridMap`, `SharedMapInfo`,
     /// ...) as it is in guest RAM now, found through the guest kernel's page
     /// cache or, failing that, through the table of the guest helper if the
@@ -252,7 +252,7 @@ impl Board {
         self.tell(out, coupling)
     }
 
-    /// Tell the listener, at the board's present time.
+    /// Tell the listener, at the half's present time.
     pub(super) fn tell(&self, out: &mut Listener, report: Report) -> Result<(), String> {
         out(self.ticks, report)
     }

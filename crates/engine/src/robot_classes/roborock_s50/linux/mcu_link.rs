@@ -45,7 +45,7 @@ impl Link {
         (self.mcu_epoch != 0).then_some((self.ap_epoch, self.mcu_epoch))
     }
 
-    /// The board's moment of an MCU tick.
+    /// The half's moment of an MCU tick.
     pub(super) fn moment(&self, mcu: u64) -> Option<u64> {
         moment(self.epochs(), mcu)
     }

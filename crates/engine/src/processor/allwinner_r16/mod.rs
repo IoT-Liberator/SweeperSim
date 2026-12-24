@@ -28,6 +28,7 @@ use sweepersim_chip_allwinner_r16::{
     self as chip, compass, CIRCUIT_POINTS, SERIAL_POINTS, SERIAL_PORTS, SUPPLY_POINTS, WAITING_POINTS,
 };
 use sweepersim_worker_link::circuit::Circuit;
+use sweepersim_worker_link::layout::{R16_RAM_BASE, R16_RAM_SIZE};
 use sweepersim_worker_link::proto::{
     path, power, BoardStatus, QuantumReply, QuantumRequest, ShortValue, NOTIFY_DECISION, QUANTUM_SETS, TRACE_BUS,
     TRACE_READS,
@@ -38,7 +39,9 @@ use sweepersim_worker_link::Event;
 
 pub(crate) const HZ: u64 = 24_000_000;
 const CLOCK: tick::Clock = tick::Clock::new(HZ);
-const RAM: u32 = 0x4000_0000;
+/// Where the chip's RAM starts, and how much of it there is.
+pub(crate) const RAM: u32 = R16_RAM_BASE;
+pub(crate) const RAM_SIZE: usize = R16_RAM_SIZE as usize;
 
 /// Serial ports, as points of the chip's board.
 const UART: u32 = SERIAL_POINTS;

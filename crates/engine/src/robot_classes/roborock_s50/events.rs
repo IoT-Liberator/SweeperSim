@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What a session makes of the board's reports: its events, its counters and
-//! its clock. An event is stamped with the board's virtual time of the moment it
+//! What a session makes of the Linux half's reports: its events, its counters and
+//! its clock. An event is stamped with the half's virtual time of the moment it
 //! happened: what the MCU did, with the moment of its own tick, which can lie
 //! before events already published.
 
@@ -31,9 +31,9 @@ pub(super) struct Reader {
     mcu_ticks: u64,
     committed_mcu: Option<u64>,
     map_dir: Option<PathBuf>,
-    /// The slot names of the board's two processors.
+    /// The slot names of the two processors.
     slots: [String; 2],
-    /// The session's ticket of the press the board makes by itself.
+    /// The session's ticket of the press the Linux half makes by itself.
     scheduled: Option<u64>,
 }
 
@@ -52,7 +52,7 @@ impl Reader {
         Self { now: 0, mcu_ticks: 0, committed_mcu: None, map_dir, slots, scheduled }
     }
 
-    /// The board's virtual time as of its latest report.
+    /// The half's virtual time as of its latest report.
     pub(super) fn now(&self) -> VirtualTime {
         VirtualTime(self.now)
     }
@@ -83,7 +83,7 @@ impl Reader {
         self.event(Event::Log(apps_line(report)))
     }
 
-    /// `typed`, at the board's moment `at` (simulator ticks). Where that is
+    /// `typed`, at the half's moment `at` (simulator ticks). Where that is
     /// unknown, it happened at some time and no later: not before the start.
     fn dated(typed: Happening, at: Option<u64>) -> Happening {
         match at {
@@ -100,7 +100,7 @@ impl Reader {
         (crate::host::on_slots(name, &self.slots), value)
     }
 
-    /// Take in a report that the board made at AP tick `ap_ticks`.
+    /// Take in a report that the half made at AP tick `ap_ticks`.
     pub(super) fn read(&mut self, ap_ticks: u64, report: &Report) -> Outcome {
         self.now = self.now.max(ns_of_ap(ap_ticks));
         let mut out = Outcome::default();
@@ -240,7 +240,7 @@ impl Reader {
     }
 
     /// The bench's channel numbers. An event's moment is its MCU tick, carried
-    /// to the board's clock once the link is open.
+    /// to the half's clock once the link is open.
     fn mcu_events(&mut self, rows: &[[u64; 4]], epochs: Option<(u64, u64)>) -> Vec<Happening> {
         let mut typed = Vec::new();
         for &[at, number, a, b] in rows {

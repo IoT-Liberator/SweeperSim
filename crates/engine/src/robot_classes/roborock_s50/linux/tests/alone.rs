@@ -113,11 +113,11 @@ fn the_linux_half_runs_alone() {
         let world = compass::WorldField::resolve(&config.scene, None).unwrap();
         let compass = compass::Compass::new(&config.robot, world).unwrap();
         let options = ChipOptions { beside: parallel, ..ChipOptions::default() };
-        let chip = R16::running(Box::new(Echo), &board_circuits(&compass), options).unwrap();
+        let chip = R16::running(Box::new(Echo), &ap_circuits(&compass), options).unwrap();
         let asked = Arc::new(Mutex::new(Asked::default()));
         let mcu = Scripted { asked: asked.clone(), ticks: 0, begun: None };
         let mut half =
-            Board::with_processors(&config, Box::new(chip), Box::new(mcu), compass, String::new(), None).unwrap();
+            LinuxHalf::with_processors(&config, Box::new(chip), Box::new(mcu), compass, String::new(), None).unwrap();
 
         let (mut lines, mut poses) = (Vec::new(), Vec::new());
         let mut listener = |_, report| {

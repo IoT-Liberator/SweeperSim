@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// What a run keeps from one slice to the next, beside the board itself.
+/// What a run keeps from one slice to the next, beside the half itself.
 pub(crate) struct Turns {
     /// When the next progress report is due, in host time.
     next_progress: Instant,
@@ -13,13 +13,13 @@ pub(crate) struct Turns {
 }
 
 impl Turns {
-    /// For a board that has not run yet.
-    pub(crate) fn new(board: &Board) -> Self {
-        Self { next_progress: board.start, deferred: false }
+    /// For a half that has not run yet.
+    pub(crate) fn new(half: &LinuxHalf) -> Self {
+        Self { next_progress: half.start, deferred: false }
     }
 }
 
-impl Board {
+impl LinuxHalf {
     /// Only emulation advances virtual time. Work for the MCU already costs
     /// host time, so a slow interval is turned into at most one pacing batch
     /// of credit.
@@ -109,7 +109,7 @@ impl Board {
         Ok(self.chip.get(self.points.slept).number().map(|ticks| ticks as u64))
     }
 
-    /// One slice of the board, with what is due before it; `false` when the
+    /// One slice, with what is due before it; `false` when the
     /// run is over.
     pub(crate) fn turn(&mut self, turns: &mut Turns, out: &mut Listener) -> Result<bool, String> {
         if self.quit || self.stop.is_some() {
@@ -232,7 +232,7 @@ impl Board {
         self.target.is_some_and(|target| self.ticks() >= target)
     }
 
-    /// The board's time, in the simulator's ticks.
+    /// The half's time, in the simulator's ticks.
     pub(crate) fn now(&self) -> u64 {
         AP_CLOCK.tick(self.ticks)
     }

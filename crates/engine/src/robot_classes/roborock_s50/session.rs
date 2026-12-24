@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The S50 as a session drives it, with its two chips emulated or register
-//! libraries in their places: the board is turned one slice of the Linux
+//! libraries in their places: the Linux half is turned one slice of its
 //! processor at a time and what it reports is told as events and, for the apps,
 //! as lines of text.
 
@@ -11,14 +11,14 @@ use crate::{
         roborock_s50::{MapRequest, Options},
         Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup,
     },
-    robot_classes::roborock_s50::linux::{self, Board, BootSource, Config, Listener, Publish, Report, Turns, AP_CLOCK},
+    robot_classes::roborock_s50::linux::{self, LinuxHalf, BootSource, Config, Listener, Publish, Report, Turns, AP_CLOCK},
     session::*,
     slam::AP_HZ,
     tick,
 };
 use std::{io::Write, num::NonZeroU64, path::PathBuf, sync::Arc};
 
-/// What the reports of the board add up to.
+/// What the reports of the Linux half add up to.
 struct Told {
     reader: Reader,
     /// The apps' text goes here.
@@ -79,15 +79,15 @@ impl Told {
 }
 
 pub(super) struct Running {
-    board: Board,
+    linux: LinuxHalf,
     turns: Turns,
     told: Told,
-    /// What happened while the board was opened.
+    /// What happened while the halves were opened.
     opening: Vec<Happening>,
     /// The tick at which the run ends, if it does.
     end: Option<u64>,
     map_request: MapRequest,
-    /// The board has given its totals: the run is over.
+    /// The Linux half has given its totals: the run is over.
     closed: bool,
     failed: bool,
 }
@@ -175,13 +175,13 @@ impl Running {
             board_view: options.board_view,
             battery_soc: setup.battery_soc,
         };
-        let board = Board::open(&config, publish, options.telemetry.take(), |telemetry| {
+        let linux = LinuxHalf::open(&config, publish, options.telemetry.take(), |telemetry| {
             let Motion { firmware, library, trace_duty } = &motion;
             let robot = config.robot.clone();
             let mcu = McuThread::open(firmware, library.as_deref(), robot, &config.scene, *trace_duty, telemetry)?;
             Ok(Box::new(mcu) as Box<dyn Mcu>)
         })?;
-        let turns = Turns::new(&board);
+        let turns = Turns::new(&linux);
         let map_dir = std::env::var_os("SWEEPERSIM_MAP_DUMP").map(Into::into);
         let ticket = setup.scheduled.first().map(|(ticket, _)| *ticket);
         let [x, y, yaw] = setup.scene.start;
@@ -194,7 +194,7 @@ impl Running {
             contacts: Vec::new(),
         };
         let mut running = Self {
-            board,
+            linux,
             turns,
             told: Told {
                 reader: Reader::new(map_dir, slots.clone(), ticket),
@@ -216,8 +216,8 @@ impl Running {
             failed: false,
         };
         let mut opening = Vec::new();
-        running.drive(&mut opening, |board, listener| {
-            board.announce(&config, listener)?;
+        running.drive(&mut opening, |linux, listener| {
+            linux.announce(&config, listener)?;
             if motion.library.is_some() {
                 listener(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?;
             }
@@ -227,22 +227,22 @@ impl Running {
         Ok(running)
     }
 
-    /// Do `run` with the board, telling what it reports.
-    fn drive<T>(&mut self, out: &mut Vec<Happening>, run: impl FnOnce(&mut Board, &mut Listener) -> T) -> T {
-        let Self { board, told, .. } = self;
+    /// Do `run` with the Linux half, telling what it reports.
+    fn drive<T>(&mut self, out: &mut Vec<Happening>, run: impl FnOnce(&mut LinuxHalf, &mut Listener) -> T) -> T {
+        let Self { linux, told, .. } = self;
         let mut listener = |ap_ticks, report: Report| told.report(ap_ticks, &report, out);
-        run(board, &mut listener)
+        run(linux, &mut listener)
     }
 
-    /// One slice of the board; where it is the last one, the run's closing too.
+    /// One slice of the Linux half; where it is the last one, the run's closing too.
     fn slice(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
         let turns = &mut self.turns;
-        let (board, told) = (&mut self.board, &mut self.told);
+        let (linux, told) = (&mut self.linux, &mut self.told);
         let mut listener = |ap_ticks, report: Report| told.report(ap_ticks, &report, out);
-        let mut more = board.turn(turns, &mut listener)?;
-        // At the end the board still has what is due at that tick to say.
-        if more && board.ended() {
-            more = board.turn(turns, &mut listener)?;
+        let mut more = linux.turn(turns, &mut listener)?;
+        // At the end the half still has what is due at that tick to say.
+        if more && linux.ended() {
+            more = linux.turn(turns, &mut listener)?;
         }
         if !more {
             self.close(out)?;
@@ -257,9 +257,9 @@ impl Running {
             return Ok(());
         }
         let failed = self.failed;
-        let landed = if failed { Ok(()) } else { self.drive(out, |board, listener| board.land(listener)) };
-        let summary = self.drive(out, |board, listener| board.summary(listener));
-        let recorded = self.board.finish_recording();
+        let landed = if failed { Ok(()) } else { self.drive(out, |linux, listener| linux.land(listener)) };
+        let summary = self.drive(out, |linux, listener| linux.summary(listener));
+        let recorded = self.linux.finish_recording();
         if let Some(observer) = &mut self.told.observer {
             let _ = observer.flush();
         }
@@ -268,11 +268,11 @@ impl Running {
 
     fn clock(&self) -> Clock {
         let reader = &self.told.reader;
-        let ran_out = self.closed && !self.failed && self.board.ended();
-        // A run that reached its end stands there, though the board ran one slice past it.
+        let ran_out = self.closed && !self.failed && self.linux.ended();
+        // A run that reached its end stands there, though the half ran one slice past it.
         let committed = match self.end {
             Some(end) if ran_out => VirtualTime(tick::ns(end)),
-            _ => VirtualTime(tick::ns(self.board.now())),
+            _ => VirtualTime(tick::ns(self.linux.now())),
         };
         let mcu_ticks = if self.closed { reader.terminal_mcu_ticks() } else { reader.mcu_ticks() };
         let domain = |ticks: u64, rate: u64| DomainClock { at: committed, ticks, ticks_per_second: NonZeroU64::new(rate).unwrap() };
@@ -292,7 +292,7 @@ impl Running {
 }
 
 impl Robot for Running {
-    /// Inputs land at the first slice of the board at or after their time.
+    /// Inputs land at the first slice at or after their time.
     fn step(&self) -> u64 {
         1
     }
@@ -300,14 +300,14 @@ impl Robot for Running {
     /// One slice, which the guest may make long by sleeping.
     fn advance(&mut self, _until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
         if let Some(period) = self.map_request.take() {
-            self.board.map_every(period);
+            self.linux.map_every(period);
         }
         if let Err(error) = self.slice(out) {
             self.failed = true;
             return Err(error);
         }
         let show = std::mem::take(&mut self.told.show);
-        Ok(Advanced { now: self.board.now(), show, refused: self.told.refused.take() })
+        Ok(Advanced { now: self.linux.now(), show, refused: self.told.refused.take() })
     }
 
     fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
@@ -315,11 +315,11 @@ impl Robot for Running {
             Input::Button { id, .. } if !ending => {
                 let (_, key) =
                     BUTTONS.iter().find(|(name, _)| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
-                self.drive(out, |board, listener| board.key(*key, listener)).map_err(InputError::Failed)?;
+                self.drive(out, |linux, listener| linux.key(*key, listener)).map_err(InputError::Failed)?;
                 Ok(None)
             }
             Input::Bus { bytes, .. } if !bytes.is_empty() => {
-                let taken = self.drive(out, |board, listener| board.type_on_console(bytes, listener));
+                let taken = self.drive(out, |linux, listener| linux.type_on_console(bytes, listener));
                 if !taken.map_err(InputError::Failed)? {
                     let detail = "UART0 input queue full".into();
                     return Err(InputError::Refused(SessionError::InvalidArgument { detail }));
@@ -327,10 +327,10 @@ impl Robot for Running {
                 Ok(None)
             }
             Input::Fault(spec) => {
-                self.board.check_fault(spec, ending).map_err(InputError::refused)?;
-                self.drive(out, |board, listener| board.disturb(spec, ending, listener)).map_err(InputError::Failed)?;
+                self.linux.check_fault(spec, ending).map_err(InputError::refused)?;
+                self.drive(out, |linux, listener| linux.disturb(spec, ending, listener)).map_err(InputError::Failed)?;
                 let lasts = spec.duration.filter(|_| !ending);
-                Ok(lasts.map(|d| self.board.now() + AP_CLOCK.tick(AP_CLOCK.cycles(tick::at_ns(d.0)).max(1))))
+                Ok(lasts.map(|d| self.linux.now() + AP_CLOCK.tick(AP_CLOCK.cycles(tick::at_ns(d.0)).max(1))))
             }
             _ => Err(InputError::refused("empty or unsupported input")),
         }
@@ -339,14 +339,14 @@ impl Robot for Running {
     fn settle(&mut self, out: &mut Vec<Happening>) {
         out.append(&mut self.opening);
         if !self.closed {
-            if let Err(error) = self.drive(out, |board, listener| board.stand_still(listener)) {
+            if let Err(error) = self.drive(out, |linux, listener| linux.stand_still(listener)) {
                 out.push(Happening::at(self.told.reader.now(), Event::Log(error)));
             }
         }
     }
 
     fn trace(&mut self, on: bool) {
-        self.board.set_tracing(on);
+        self.linux.set_tracing(on);
     }
 
     fn observe(&self) -> Observed {
@@ -356,7 +356,7 @@ impl Robot for Running {
                 clock: self.clock(),
                 scene: told.scene.clone(),
                 truth: told.truth.clone(),
-                // The board does not report its sensor deliveries.
+                // The Linux half does not report sensor deliveries.
                 sensors: Vec::new(),
                 actuators: told
                     .led
@@ -378,16 +378,16 @@ impl Robot for Running {
         }
     }
 
-    /// The motion processor only: the board reads no other.
+    /// The motion processor only: no other is read.
     fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
         if slot.0 != self.told.slots[1] {
             return Err(format!("the processor in slot {} cannot be inspected", slot.0));
         }
-        self.board.inspect(what)
+        self.linux.inspect(what)
     }
 
     fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
-        self.board.asked_to_quit();
+        self.linux.asked_to_quit();
         self.close(out)
     }
 }

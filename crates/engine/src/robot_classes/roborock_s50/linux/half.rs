@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The emulated board: its state, and how it is opened.
+//! The Linux half: its state, and how it is opened.
 
 use super::*;
 use crate::processor::PointKind::{self, Circuit, Serial};
 
-/// The LDS wire format of this board addresses 360 samples per turn (90
+/// The S50's LDS wire format addresses 360 samples per turn (90
 /// slots of four, see `encode_lds`). A scanner with another count would fold
-/// onto the same slots, so the board refuses such a model before it starts.
+/// onto the same slots, so such a model is refused before it starts.
 /// A model without a scanner has the reference 360 bins and passes.
 pub(super) fn check_scanner(sensor: &crate::sensors::lidar::Sensor, model: &str) -> Result<(), String> {
     if sensor.bins == 360 {
@@ -65,7 +65,7 @@ fn prepare_directory(config: &Config, root: &Path) -> Result<BootImage, String> 
     })
 }
 
-/// The AP's points that the S50's board is wired to.
+/// The AP's points that the S50 is wired to.
 pub(super) struct Points {
     pub(super) console: Point,
     pub(super) scanner: Point,
@@ -123,15 +123,15 @@ impl Points {
 }
 
 /// What is wired to the AP.
-pub(super) fn board_circuits(compass: &compass::Compass) -> Vec<sweepersim_worker_link::circuit::Circuit> {
+pub(super) fn ap_circuits(compass: &compass::Compass) -> Vec<sweepersim_worker_link::circuit::Circuit> {
     compass.circuits.iter().chain(&compass.others).cloned().collect()
 }
 
-pub(crate) struct Board {
+pub(crate) struct LinuxHalf {
     pub(super) image_sha256: String,
     /// The AP.
     pub(super) chip: Box<dyn Processor>,
-    /// Where the AP meets the rest of the board.
+    /// Where the AP meets the rest of the robot.
     pub(super) points: Points,
     /// The AP's events of one slice; kept for its storage.
     pub(super) happened: Vec<Happened>,
@@ -207,7 +207,7 @@ pub(crate) struct Board {
     pub(super) mcu_host: Duration,
 }
 
-impl Board {
+impl LinuxHalf {
     pub(super) fn wired(
         config: &Config,
         mut recorder: Option<Telemetry>,
@@ -222,7 +222,7 @@ impl Board {
             if config.auto_clean { return Err("a local AP has no OEM service schedule".into()); }
             let compass = compass::Compass::new(&config.robot, world)?;
             if let Some(recorder) = &mut recorder { recorder.qmc_sources(&compass.circuits); }
-            (R16::library(path, &board_circuits(&compass), options)?, compass, String::new())
+            (R16::library(path, &ap_circuits(&compass), options)?, compass, String::new())
         } else {
             Self::open_linux(config, &mut recorder, world, options)?
         };
@@ -274,7 +274,7 @@ impl Board {
             slice_budget: config.ap_speed.slice_bytes() as u64,
             loads,
         };
-        let chip = R16::emulated(&worker, chip_boot, &board_circuits(&compass), options)?;
+        let chip = R16::emulated(&worker, chip_boot, &ap_circuits(&compass), options)?;
         Ok((chip, compass, image_sha256))
     }
 
