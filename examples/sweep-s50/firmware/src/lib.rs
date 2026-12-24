@@ -3,8 +3,12 @@
 //! into the inputs of `sweep-core` and back, and carries the bytes of the two
 //! halves over the port between them. One library serves both processors.
 use std::fmt::Write as _;
-use sweep_core::{map, Ap, Body, IrEdge, Mcu, McuInput, Ray};
+use sweep_core::{map, Ap, Body, IrEdge, Mcu, McuInput, Pack, Ray};
 use sweepersim_firmware::{firmware, Firmware, Input, Output, Port, Refusal, Robot, Step};
+
+/// The S50's pack, as the simulator's model of it behaves: it disconnects near
+/// 20 % charge, and 13.5 V under load is about 30 %.
+const PACK: Pack = Pack { charge_a: 1.472, low_v: 13.5, charged_v: 16.0 };
 
 /// The motion processor's sensors and drives.
 struct Wiring {
@@ -137,7 +141,7 @@ fn mcu_input(step: &Step, step_ns: u64, w: &Wiring) -> McuInput {
         bin_removed: step.is_on(w.bin),
         wheel_drop: w.hanging.map(|input| step.is_on(input)),
         battery_volts: step.read(w.battery) as f32,
-        wheel_current: w.current.map(|input| step.read(input) as f32),
+        wheel_current: Some(w.current.map(|input| step.read(input) as f32)),
         ..McuInput::default()
     };
     let mut edges: Vec<IrEdge> = (0u8..)
@@ -215,9 +219,11 @@ impl Firmware for Sweep {
     fn start(robot: &Robot) -> Result<Self, Refusal> {
         // The other processor's port tells which half this one is.
         let (half, peer) = match robot.find_port("ap") {
-            Some(peer) => (Half::Mcu { mcu: Box::new(Mcu::new(body(robot)?)), wiring: Box::new(wiring(robot)?) }, peer),
+            Some(peer) => {
+                (Half::Mcu { mcu: Box::new(Mcu::new(body(robot)?, PACK)), wiring: Box::new(wiring(robot)?) }, peer)
+            }
             None => {
-                let ap = Ap::boxed(body(robot)?);
+                let ap = Ap::boxed(body(robot)?, PACK);
                 let scanner = robot.output("lidar.duty")?;
                 (
                     Half::Ap { ap, lidar: Lidar::of(robot)?, scanner, line: String::with_capacity(1 << 19) },

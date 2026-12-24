@@ -2,6 +2,24 @@
 use core::f32::consts::{PI, TAU};
 pub use libm::{atan2f, cosf, expf, fabsf, floorf, hypotf, sinf, sqrtf};
 
+/// What the firmware is told of its battery pack; the simulator lists none of it.
+#[derive(Clone, Copy)]
+pub struct Pack {
+    /// Charging current, ampere; 0 leaves the charger alone.
+    pub charge_a: f32,
+    /// Voltage under load at which to head home.
+    pub low_v: f32,
+    /// Voltage while charging at which an interrupted job goes on.
+    pub charged_v: f32,
+}
+
+#[cfg(test)]
+impl Pack {
+    pub fn example() -> Self {
+        Pack { charge_a: 1.0, low_v: 13.5, charged_v: 16.0 }
+    }
+}
+
 /// The robot's dimensions, filled from the simulator's configuration. Metres;
 /// poses relative to the middle of the wheel axle, +x forward, +y left.
 #[derive(Clone, Copy, Default)]
@@ -16,8 +34,9 @@ pub struct Body {
     pub cliff_count: usize,
 }
 
+#[cfg(test)]
 impl Body {
-    /// Roughly a Roborock S50, for tests without a simulator.
+    /// A body for tests without a simulator.
     pub fn example() -> Self {
         let mut cliff = [(0.0, 0.0); 8];
         cliff[..4].copy_from_slice(&[(0.165, 0.05), (0.165, -0.05), (0.065, 0.16), (0.065, -0.16)]);

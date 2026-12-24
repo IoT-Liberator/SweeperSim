@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Both halves on the desk: the test plays the motor controller's pins.
 use super::*;
-use crate::{Mcu, McuInput};
+use crate::{Mcu, McuInput, Pack};
 use std::boxed::Box;
 extern crate std;
 
@@ -18,8 +18,8 @@ struct Bench {
 impl Bench {
     fn new() -> Self {
         Bench {
-            ap: Ap::boxed(Body::example()),
-            mcu: Mcu::new(Body::example()),
+            ap: Ap::boxed(Body::example(), Pack::example()),
+            mcu: Mcu::new(Body::example(), Pack::example()),
             ms: 0,
             pins: McuInput::default(),
             cut: false,
@@ -127,4 +127,21 @@ fn an_interrupted_job_goes_on_once_when_charged() {
         b.said.push(what);
     }
     assert!(b.said.contains(&"low_battery") && !b.ap.resume_clean, "{:?}", b.said);
+}
+
+#[test]
+fn a_robot_that_measures_no_battery_never_heads_home_for_it() {
+    let mut b = Bench::new();
+    b.run(100);
+    b.press_start();
+    b.run(10_000);
+    assert!(!b.said.contains(&"low_battery"), "{:?}", b.said);
+}
+
+#[test]
+fn lanes_are_as_far_apart_as_the_body_is_wide_enough_for() {
+    for (radius, cells) in [(0.1765, 4), (0.124, 3)] {
+        let ap = Ap::boxed(Body { radius, ..Body::example() }, Pack::example());
+        assert_eq!(ap.lane, cells, "radius {radius}");
+    }
 }

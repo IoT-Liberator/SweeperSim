@@ -20,7 +20,7 @@ pub mod plan;
 pub mod proto;
 pub mod slam;
 
-pub use geom::Body;
+pub use geom::{Body, Pack};
 pub use io::*;
 pub use mcu::Mcu;
 pub use nav::Ap;

@@ -3,7 +3,7 @@
 //! must not depend on navigation, motor faults, brushes, fan and charger, and
 //! a watchdog on the link.
 use crate::dock::DockIr;
-use crate::geom::{fabsf, Body};
+use crate::geom::{fabsf, Body, Pack};
 use crate::io::*;
 use crate::proto::{self, fault, flag, Command, Decoder, Message, Status};
 
@@ -12,10 +12,10 @@ const COMMAND_TIMEOUT_US: u64 = 100_000;
 const STATUS_PERIOD_US: u64 = 10_000;
 /// A driven wheel without a pulse for this long is faulty.
 const NO_PULSE_MS: u32 = 600;
-const CHARGE_A: f32 = 1.472;
 
 pub struct Mcu {
     body: Body,
+    pack: Pack,
     decoder: Decoder,
     command: Command,
     command_seq: u16,
@@ -40,9 +40,10 @@ pub struct Mcu {
 }
 
 impl Mcu {
-    pub fn new(body: Body) -> Self {
+    pub fn new(body: Body, pack: Pack) -> Self {
         Mcu {
             body,
+            pack,
             decoder: Decoder::new(),
             command: Command::default(),
             command_seq: 0,
@@ -99,7 +100,7 @@ impl Mcu {
         // Charging is the motor controller's own business: it goes on even
         // with a silent application processor.
         if s.dock_present {
-            out.charge_a = CHARGE_A;
+            out.charge_a = self.pack.charge_a;
         }
         out.led = if s.charging { 0.5 } else { 0.0 };
         self.drive(s, &mut out);
@@ -168,7 +169,7 @@ impl Mcu {
             let no_pulse = self.last_pulses.is_some() && fabsf(self.speed[i]) < 0.002;
             self.silent_ms[i] = if no_pulse && fabsf(duty) > 0.15 { self.silent_ms[i] + 1 } else { 0 };
             if self.silent_ms[i] > NO_PULSE_MS {
-                let open = fabsf(s.wheel_current[i]) < 0.03;
+                let open = s.wheel_current.is_some_and(|a| fabsf(a[i]) < 0.03);
                 self.faults |= if open { fault::OPEN[i] } else { fault::NO_PULSES[i] };
             }
         }
@@ -196,7 +197,7 @@ impl Mcu {
                 | bit(s.cap_pressed, flag::CAP_PRESSED),
             faults: self.faults,
             keys: self.presses,
-            current_ma: s.wheel_current.map(|a| (fabsf(a) * 1000.0) as u16),
+            current_ma: s.wheel_current.unwrap_or_default().map(|a| (fabsf(a) * 1000.0) as u16),
             ir: self.ir.heard(s.t_us),
             battery_mv: (s.battery_volts * 1000.0) as u16,
         }
@@ -229,14 +230,14 @@ mod tests {
             if turning && t % 4 == 0 {
                 pulses = pulses.map(|p| p + 1);
             }
-            out = m.step(&McuInput { pulses, wheel_current: [current; 2], ..input(t) });
+            out = m.step(&McuInput { pulses, wheel_current: Some([current; 2]), ..input(t) });
         }
         out
     }
 
     #[test]
     fn stops_when_the_commands_stop() {
-        let mut m = Mcu::new(Body::example());
+        let mut m = Mcu::new(Body::example(), Pack::example());
         command(&mut m, 1, 1, ahead());
         assert!(m.step(&input(1)).duty[0] > 0.0);
         let o = m.step(&input(200));
@@ -245,14 +246,24 @@ mod tests {
 
     #[test]
     fn never_drives_forward_over_a_cliff() {
-        let mut m = Mcu::new(Body::example());
+        let mut m = Mcu::new(Body::example(), Pack::example());
         command(&mut m, 1, 1, ahead());
         assert_eq!(m.step(&McuInput { cliff: 1, ..input(1) }).duty, [0.0; 2]);
     }
 
     #[test]
+    fn without_a_current_measurement_a_silent_wheel_is_not_called_an_open_winding() {
+        let mut m = Mcu::new(Body::example(), Pack::example());
+        for t in 1..=1000 {
+            command(&mut m, t, t as u16, ahead());
+            m.step(&McuInput { wheel_current: None, ..input(t) });
+        }
+        assert_eq!(m.faults(), fault::NO_PULSES[0] | fault::NO_PULSES[1]);
+    }
+
+    #[test]
     fn turning_wheels_raise_no_fault() {
-        let mut m = Mcu::new(Body::example());
+        let mut m = Mcu::new(Body::example(), Pack::example());
         assert!(run(&mut m, 2000, true, 0.2).duty[0] > 0.0);
         assert_eq!(m.faults(), 0);
     }
@@ -260,7 +271,7 @@ mod tests {
     #[test]
     fn an_open_winding_and_a_lost_encoder_latch_a_stop() {
         for (current, bits) in [(0.0, fault::OPEN), (0.2, fault::NO_PULSES)] {
-            let mut m = Mcu::new(Body::example());
+            let mut m = Mcu::new(Body::example(), Pack::example());
             assert_eq!(run(&mut m, 1000, false, current).duty, [0.0; 2]);
             assert_eq!(m.faults(), bits[0] | bits[1]);
             // cleared only when the command says so

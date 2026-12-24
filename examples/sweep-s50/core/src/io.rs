@@ -38,9 +38,10 @@ pub struct McuInput {
     pub charging: bool,
     pub bin_removed: bool,
     pub wheel_drop: [bool; 2],
-    /// The pack's voltage, V.
+    /// The pack's voltage, V; 0 where the robot does not measure it.
     pub battery_volts: f32,
-    pub wheel_current: [f32; 2],
+    /// Motor currents, A; `None` where the robot does not measure them.
+    pub wheel_current: Option<[f32; 2]>,
     pub ir: [IrEdge; 8],
     pub ir_count: usize,
 }

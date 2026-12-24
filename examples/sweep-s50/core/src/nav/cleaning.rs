@@ -3,9 +3,10 @@
 use super::*;
 
 impl Ap {
-    pub(super) fn lane_wanted(room: u8) -> impl Fn(&Map, usize) -> bool {
+    pub(super) fn lane_wanted(&self, room: u8) -> impl Fn(&Map, usize) -> bool {
+        let lane = self.lane;
         move |m: &Map, c: usize| {
-            (c / N) % LANE == 0
+            (c / N) % lane == 0
                 && m.flags[c] & (COVERED | SKIP) == 0
                 && m.clr[c] >= m.clr_body
                 && m.free(c)
@@ -53,13 +54,13 @@ impl Ap {
         let mut room = 0;
         if here != 0
             && here != 255
-            && self.count(Self::lane_wanted(here)) >= 6
-            && self.route(false, Self::lane_wanted(here))
+            && self.count(self.lane_wanted(here)) >= 6
+            && self.route(false, self.lane_wanted(here))
         {
             room = here;
-        } else if self.route(false, Self::lane_wanted(0)) {
+        } else if self.route(false, self.lane_wanted(0)) {
             room = self.map.room[self.goal];
-        } else if self.route(true, Self::lane_wanted(0)) {
+        } else if self.route(true, self.lane_wanted(0)) {
             room = self.map.room[self.goal];
         }
         if self.goal == usize::MAX {
@@ -165,11 +166,11 @@ impl Ap {
         if self.goal == usize::MAX {
             self.map.update_clearance();
             let room = self.room;
-            if !self.route(false, Self::lane_wanted(room)) {
+            if !self.route(false, self.lane_wanted(room)) {
                 self.go(State::Select);
                 return;
             }
-            self.plan.extend_along_row(&self.map, Self::lane_wanted(room));
+            self.plan.extend_along_row(&self.map, self.lane_wanted(room));
             self.goal = self.plan.path[self.plan.path_len - 1] as usize;
             self.goal_deadline = self.now + ((self.plan.path_metres() / 0.07 + 15.0) * 1e6) as u64;
         }

@@ -23,16 +23,8 @@ pub use safety::Failure;
 // Behaviour choices, not measurements.
 const V_MAX: f32 = 0.22;
 const W_MAX: f32 = 1.4;
-/// Lane spacing in cells (0.20 m).
-const LANE: usize = 4;
-const CLEAN_R: f32 = 0.11;
 const EVENTS: usize = 32;
 const CRUMBS: usize = 256;
-/// Pack voltage under load at which to head home, about 30 % charge in the
-/// simulator's model of the S50 pack (which disconnects near 20 %).
-const LOW_BATTERY_V: f32 = 13.5;
-/// Voltage while charging at which an interrupted job goes on.
-const CHARGED_V: f32 = 16.0;
 /// Without a status for this long the link is taken to be down.
 const STATUS_TIMEOUT_US: u64 = 200_000;
 /// Commands the motor controller may leave unacknowledged.
@@ -126,6 +118,9 @@ pub struct Ap {
     pub state: State,
     resume: State,
     pub body: Body,
+    pack: Pack,
+    /// Cleaning lanes are this many cells apart.
+    lane: usize,
     pub slam: Slam,
     pub map: Map,
     plan: Planner,
@@ -206,7 +201,7 @@ pub struct Ap {
 impl Ap {
     /// A new `Ap` on the heap: it is too large to build on the stack.
     #[cfg(any(test, feature = "alloc"))]
-    pub fn boxed(body: Body) -> alloc::boxed::Box<Self> {
+    pub fn boxed(body: Body, pack: Pack) -> alloc::boxed::Box<Self> {
         let layout = core::alloc::Layout::new::<Self>();
         // SAFETY: Ap consists of plain values and enums whose first variant is
         // zero, so zeroed memory is one; init() then sets it up.
@@ -215,13 +210,16 @@ impl Ap {
             assert!(!memory.is_null());
             alloc::boxed::Box::from_raw(memory)
         };
-        ap.init(body);
+        ap.init(body, pack);
         ap
     }
 
     /// Set up in place. The structure is about 4 MB; allocate it zeroed once.
-    pub fn init(&mut self, body: Body) {
+    pub fn init(&mut self, body: Body, pack: Pack) {
         self.body = body;
+        self.pack = pack;
+        // 0.57 of the body's width: the brushes of neighbouring lanes meet
+        self.lane = (body.radius * 1.14 / RES + 0.5) as usize;
         self.state = State::Idle;
         self.resume = State::Select;
         self.failure = Failure::Motor;
@@ -236,6 +234,11 @@ impl Ap {
         self.events = [Event { what: "", value: 0.0, phase: false }; EVENTS];
         self.goal = usize::MAX;
         self.last_goal = usize::MAX;
+    }
+
+    /// The floor around the body that counts as cleaned once it was there.
+    fn clean_radius(&self) -> f32 {
+        self.lane as f32 * RES / 2.0 + 0.01
     }
 
     fn say(&mut self, what: &'static str, value: f32) {
@@ -467,9 +470,12 @@ impl Ap {
     }
 
     fn battery(&mut self) {
+        if self.st.battery_mv == 0 {
+            return; // not measured
+        }
         self.volts += (self.st.battery_mv as f32 * 1e-3 - self.volts) * 0.005;
         if self.state.cleaning() || self.state == State::Select {
-            self.low_ms = if self.volts < LOW_BATTERY_V { self.low_ms + 10 } else { 0 };
+            self.low_ms = if self.volts < self.pack.low_v { self.low_ms + 10 } else { 0 };
             if self.low_ms > 3000 && !self.low_battery {
                 self.low_battery = true;
                 self.resume_clean = !self.resumed;
@@ -505,7 +511,7 @@ impl Ap {
             self.health();
             if self.state.cleaning() {
                 let p = self.slam.pose;
-                self.map.mark_disc(p.x, p.y, CLEAN_R, COVERED);
+                self.map.mark_disc(p.x, p.y, self.clean_radius(), COVERED);
             }
             return;
         }
@@ -594,7 +600,11 @@ impl Ap {
                 if !self.flag(flag::DOCK_PRESENT) && in_state > 2_000_000 {
                     // slipped off the pads
                     self.go(State::Home);
-                } else if self.resume_clean && !self.finished && self.volts > CHARGED_V && in_state > 60_000_000 {
+                } else if self.resume_clean
+                    && !self.finished
+                    && self.volts > self.pack.charged_v
+                    && in_state > 60_000_000
+                {
                     (self.resume_clean, self.resumed, self.low_battery) = (false, true, false);
                     self.say("resume", self.volts);
                     self.undock();
@@ -616,7 +626,7 @@ impl Ap {
         }
         if self.state.cleaning() {
             let p = self.slam.pose;
-            self.map.mark_disc(p.x, p.y, CLEAN_R, COVERED);
+            self.map.mark_disc(p.x, p.y, self.clean_radius(), COVERED);
         }
         if self.cmd_v != 0.0 || self.cmd_w != 0.0 || self.state.driving() {
             let p = self.slam.pose;
