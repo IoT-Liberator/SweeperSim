@@ -740,7 +740,9 @@ fn an_option_nothing_reads_is_refused_by_name() {
     single.seed = 7;
     request_board_features(&mut single, true, VirtualTime(20 * MS));
     assert_eq!(single.board, BoardOptions::default());
-    assert!(host.create(SessionRole::Independent, CreateSession::Config(single)).is_ok());
+    // Its processor runs only where the computer can virtualise an ARM64 one.
+    let made = host.create(SessionRole::Independent, CreateSession::Config(single)).is_ok();
+    assert_eq!(made, crate::robot::virtualises_arm64());
     let mut board = emulated;
     request_board_features(&mut board, true, VirtualTime(20 * MS));
     assert!(board.board.board_access && board.board.start_press_at.is_some());

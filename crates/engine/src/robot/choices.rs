@@ -52,7 +52,7 @@ const RK3308_IMAGES: &[ImageForm] =
 
 /// Whether this computer's processor can run an ARM64 guest itself. Its
 /// permission to do so is found out when the guest starts.
-fn virtualises_arm64() -> bool {
+pub(crate) fn virtualises_arm64() -> bool {
     use sweepersim_cpu::{probe_host, select, Choice, Guest};
     select(Choice::Virtualize, Guest::Aarch64, probe_host(true, false)).is_ok()
 }
