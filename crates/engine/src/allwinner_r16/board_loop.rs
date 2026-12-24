@@ -97,7 +97,7 @@ impl Board {
     pub(super) fn explore(
         &mut self,
         out: &mut Listener,
-        control: &mut dyn FnMut() -> Option<String>,
+        control: &mut Control,
     ) -> Result<(), String> {
         let manual = !self.auto_clean;
         let mut next_update = Instant::now();
@@ -134,7 +134,7 @@ impl Board {
             if self.pause_at.is_some_and(|at| self.ticks() >= at) {
                 self.pause_at = None;
                 self.tell(out, Report::Deadline { ap_ticks: self.ticks() })?;
-                self.command("pause", out)?;
+                self.command(Command::Pause, out)?;
                 self.poll_control(out, control)?;
                 continue;
             }

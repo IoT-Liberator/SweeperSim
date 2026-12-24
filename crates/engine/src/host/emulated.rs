@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Emulated backend: today's board loop, `allwinner_r16::run_publishing`, on the session's owner
-//! thread, driven only through its existing control commands and read through
-//! its reports.
+//! thread, driven through the board's commands and read through its reports.
 //!
 //! `start` queues `pause` before the board's first control poll, so the
 //! board loads and holds at time zero, which is what the contract's Paused
@@ -14,7 +13,7 @@
 use crate::{allwinner_r16::AP_CLOCK, slam::AP_HZ, tick};
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use super::board_reports::{Ack, Reader, Typed};
-use crate::allwinner_r16::{self, Report};
+use crate::allwinner_r16::{self, Command as Board, Report};
 use crate::session::*;
 use std::{
     cell::RefCell,
@@ -88,34 +87,25 @@ impl Plan for EmulatedPlan {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// The board's control line for a fault (see `allwinner_r16::Fault`).
-fn fault_line(id: u64, at: Option<VirtualTime>, spec: &FaultSpec) -> String {
-    let number = |v: Option<u64>| v.map_or_else(|| "-".to_string(), |v| v.to_string());
-    let target = match &spec.target {
-        FaultTarget::ModelPart(part) => part.as_str(),
-        _ => "-",
+/// A session's fault as the board takes it: aimed at a part of the robot, with
+/// its switch and its figures.
+fn board_fault(id: u64, at: Option<VirtualTime>, spec: &FaultSpec) -> Board {
+    let part = match &spec.target {
+        FaultTarget::ModelPart(part) => part.clone(),
+        _ => "-".into(),
     };
     let off = spec.parameters.iter().any(|(n, v)| n == "active" && *v == FaultValue::Boolean(false));
-    let mut line = format!(
-        "fault {id} {} {} {} {target} {}",
-        number(at.map(|t| t.0)),
-        number(spec.duration.map(|d| d.0)),
-        spec.kind,
-        if off { "off" } else { "on" },
-    );
-    for (name, value) in &spec.parameters {
-        if let FaultValue::Number(n) = value {
-            line.push_str(&format!(" {name}={n}"));
-        }
-    }
-    line
+    let numbers = spec.parameters.iter().filter(|(_, v)| matches!(v, FaultValue::Number(_)));
+    let spec = FaultSpec {
+        kind: spec.kind.clone(),
+        target: FaultTarget::ModelPart(part),
+        parameters: std::iter::once(("active".to_string(), FaultValue::Boolean(!off))).chain(numbers.cloned()).collect(),
+        duration: spec.duration,
+    };
+    Board::Fault { id, at_ns: at.map(|t| t.0), spec }
 }
 
-struct Adapter<'a> {
+pub(super) struct Adapter<'a> {
     shared: &'a Shared,
     mailbox: mpsc::Receiver<Command>,
     reader: Reader,
@@ -123,9 +113,8 @@ struct Adapter<'a> {
     slots: [String; 2],
     observer: Option<Box<dyn Write + Send>>,
 
-    queue: VecDeque<String>,
+    queue: VecDeque<Board>,
     keys: VecDeque<u64>,
-    uart: VecDeque<u64>,
     pauses: VecDeque<PauseCause>,
     loaded: bool,
     quit: bool,
@@ -133,7 +122,7 @@ struct Adapter<'a> {
     end: Option<VirtualTime>,
     /// The run in progress has a deadline short of the end.
     deadline: bool,
-    inspections: VecDeque<mpsc::Sender<Result<String, String>>>,
+    inspections: VecDeque<mpsc::Sender<Result<allwinner_r16::Inspected, String>>>,
     truth: GroundTruth,
     led: Option<f64>,
     estimate: Option<FirmwareEstimate>,
@@ -142,7 +131,39 @@ struct Adapter<'a> {
     progress: Vec<(String, u64)>,
 }
 
-impl Adapter<'_> {
+impl<'a> Adapter<'a> {
+    /// The board's side of one session, holding at time zero once loaded.
+    pub(super) fn new(shared: &'a Shared, mailbox: mpsc::Receiver<Command>, plan: Planned) -> Self {
+        let zero = Clock {
+            committed: VirtualTime(0),
+            frontier: Frontier::Coherent,
+            slots: Default::default(),
+            physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(400).unwrap() },
+        };
+        Self {
+            shared,
+            mailbox,
+            reader: Reader::new(plan.map_dir, plan.slots.clone()),
+            slots: plan.slots,
+            observer: plan.observer,
+            queue: std::iter::once(Board::Pause).chain(plan.faults).collect(),
+            keys: VecDeque::new(),
+            pauses: VecDeque::new(),
+            loaded: false,
+            quit: false,
+            scheduled: plan.scheduled,
+            end: plan.end,
+            deadline: false,
+            inspections: VecDeque::new(),
+            truth: super::handle::initial_observation(zero, plan.scene.clone(), plan.start).truth,
+            led: None,
+            estimate: None,
+            scene: plan.scene,
+            totals: Vec::new(),
+            progress: Vec::new(),
+        }
+    }
+
     fn clock(&self, committed: VirtualTime) -> Clock {
         self.clock_at(committed, self.reader.mcu_ticks())
     }
@@ -206,30 +227,30 @@ impl Adapter<'_> {
         self.shared.emit(typed.time, typed.timing, typed.local, typed.event);
     }
 
-    /// Translate mailbox commands into the board's control commands.
-    fn command(&mut self, command: Command) {
+    /// Translate mailbox commands into the board's.
+    pub(super) fn command(&mut self, command: Command) {
         match command {
             Command::Run { deadline } => {
                 let short = deadline.filter(|d| Some(*d) != self.end);
                 self.deadline = short.is_some();
                 if let Some(at) = short {
-                    self.queue.push_back(format!("pause-at {}", at.0));
+                    self.queue.push_back(Board::PauseAt { ns: at.0 });
                 }
-                self.queue.push_back("resume".into());
+                self.queue.push_back(Board::Resume);
             }
             Command::Inspect { query, reply } => {
                 self.inspections.push_back(reply);
-                self.queue.push_back(format!("inspect {query}"));
+                self.queue.push_back(Board::Inspect(query));
             }
             Command::Pause(cause) => {
                 self.pauses.push_back(cause);
-                self.queue.push_back("pause".into());
+                self.queue.push_back(Board::Pause);
             }
             Command::Stop => {
                 self.quit = true;
-                self.queue.push_back("quit".into());
+                self.queue.push_back(Board::Quit);
             }
-            Command::Trace(on) => self.queue.push_back(format!("trace {}", if on { "on" } else { "off" })),
+            Command::Trace(on) => self.queue.push_back(Board::Trace(on)),
             Command::Inject { id, injection } => match injection.input {
                 Input::Button { id: button, .. } => {
                     let key = match button.as_str() {
@@ -238,18 +259,17 @@ impl Adapter<'_> {
                         _ => 'C',
                     };
                     self.keys.push_back(id);
-                    self.queue.push_back(format!("key {key}"));
+                    self.queue.push_back(Board::Key(key));
                 }
                 Input::Fault(spec) => {
                     let at = match injection.when {
                         Landing::At(time) => Some(time),
                         Landing::NextBoundary => None,
                     };
-                    self.queue.push_back(fault_line(id, at, &spec));
+                    self.queue.push_back(board_fault(id, at, &spec));
                 }
                 Input::Bus { bytes, .. } if !bytes.is_empty() => {
-                    self.uart.push_back(id);
-                    self.queue.push_back(format!("uart0 {}", hex(&bytes)));
+                    self.queue.push_back(Board::Uart0 { ticket: id, bytes });
                 }
                 _ => {
                     let error = SessionError::InvalidArgument { detail: "empty or unsupported input".into() };
@@ -261,7 +281,7 @@ impl Adapter<'_> {
         }
     }
 
-    fn next_control(&mut self) -> Option<String> {
+    fn next_control(&mut self) -> Option<Result<Board, String>> {
         loop {
             match self.mailbox.try_recv() {
                 Ok(command) => self.command(command),
@@ -269,13 +289,13 @@ impl Adapter<'_> {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     if !self.quit {
                         self.quit = true;
-                        self.queue.push_back("quit".into());
+                        self.queue.push_back(Board::Quit);
                     }
                     break;
                 }
             }
         }
-        self.queue.pop_front()
+        self.queue.pop_front().map(Ok)
     }
 
     fn applied(&self, id: u64, at: VirtualTime) {
@@ -284,7 +304,7 @@ impl Adapter<'_> {
         self.shared.injection(id, InjectionStatus::Applied { at: Stamp { time: at, order: 0 }, effects: Vec::new() });
     }
 
-    fn report(&mut self, ap_ticks: u64, report: &Report) -> io::Result<()> {
+    pub(super) fn report(&mut self, ap_ticks: u64, report: &Report) -> io::Result<()> {
         let outcome = self.reader.read(ap_ticks, report);
         if outcome.project {
             if let Some(observer) = &mut self.observer {
@@ -353,27 +373,35 @@ impl Adapter<'_> {
                     self.applied(id, now);
                 }
             }
-            Some(Ack::Uart0Queued(_)) => {
-                if let Some(id) = self.uart.pop_front() {
-                    self.applied(id, now);
-                }
-            }
+            Some(Ack::Uart0Queued(id)) => self.applied(id, now),
             Some(Ack::Fault(id, at)) => self.applied(id, at),
             Some(Ack::Inspect(answer)) => {
                 if let Some(reply) = self.inspections.pop_front() {
                     let _ = reply.send(answer);
                 }
             }
-            Some(Ack::Error(detail)) => {
-                if let Some(id) = self.uart.pop_front() {
-                    let error = SessionError::InvalidArgument { detail };
-                    self.shared.injection(id, InjectionStatus::Rejected(error));
-                }
+            Some(Ack::Uart0Refused(id, detail)) => {
+                let error = SessionError::InvalidArgument { detail };
+                self.shared.injection(id, InjectionStatus::Rejected(error));
             }
             Some(Ack::Resumed | Ack::Trace(_)) | None => {}
         }
         Ok(())
     }
+}
+
+/// What a session's adapter starts from.
+pub(super) struct Planned {
+    /// The board's processors: the Linux one, then the MCU.
+    pub slots: [String; 2],
+    pub map_dir: Option<PathBuf>,
+    pub observer: Option<Box<dyn Write + Send>>,
+    /// Faults admitted before the start, as the board takes them.
+    pub faults: Vec<Board>,
+    pub scheduled: Option<u64>,
+    pub end: Option<VirtualTime>,
+    pub scene: Arc<SceneState>,
+    pub start: Pose,
 }
 
 fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, launch: Launch) {
@@ -385,7 +413,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
                 Landing::At(time) => Some(time),
                 Landing::NextBoundary => None,
             };
-            faults.push(fault_line(id, at, spec));
+            faults.push(board_fault(id, at, spec));
             continue;
         }
         // Admission allows only the board's own scheduled press here.
@@ -424,37 +452,17 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
         magnetic_field_ut: plan.magnetic_field_ut,
     };
     let map_dir = std::env::var_os("SWEEPERSIM_MAP_DUMP").map(PathBuf::from);
-    let adapter = RefCell::new(Adapter {
-        shared,
-        mailbox,
-        reader: Reader::new(map_dir, slots.clone()),
+    let planned = Planned {
         slots,
+        map_dir,
         observer: launch.observer,
-
-        // Hold at time zero once loaded.
-        queue: std::iter::once("pause".to_string()).chain(faults).collect(),
-        keys: VecDeque::new(),
-        uart: VecDeque::new(),
-        pauses: VecDeque::new(),
-        loaded: false,
-        quit: false,
+        faults,
         scheduled,
         end: plan.end,
-        deadline: false,
-        inspections: VecDeque::new(),
-        truth: super::handle::initial_observation(Clock {
-            committed: VirtualTime(0),
-            frontier: Frontier::Coherent,
-            slots: Default::default(),
-            physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(400).unwrap() },
-        }, plan.scene_state.clone(), plan.start)
-        .truth,
-        led: None,
-        estimate: None,
         scene: plan.scene_state,
-        totals: Vec::new(),
-        progress: Vec::new(),
-    });
+        start: plan.start,
+    };
+    let adapter = RefCell::new(Adapter::new(shared, mailbox, planned));
     let result = {
         let mut listen = |ap_ticks, report: Report| adapter.borrow_mut().report(ap_ticks, &report).map_err(|e| e.to_string());
         let mut control = || adapter.borrow_mut().next_control();

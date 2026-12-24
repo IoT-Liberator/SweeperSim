@@ -9,6 +9,7 @@
 //! `Shared::status`, then `Shared::store`. The owner never takes `control`.
 
 use super::store::EventStore;
+use crate::allwinner_r16::{Inspected, Query};
 use crate::session::*;
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -29,9 +30,8 @@ pub(crate) enum Command {
     Inject { id: u64, injection: Injection },
     SetPace(Pace),
     Trace(bool),
-    /// Read an emulated processor while it is paused: `regs`, or
-    /// `mem ADDRESS BYTES`. The reply is the board's text.
-    Inspect { query: String, reply: mpsc::Sender<Result<String, String>> },
+    /// Read an emulated processor while it is paused.
+    Inspect { query: Query, reply: mpsc::Sender<Result<Inspected, String>> },
 }
 
 /// What a backend needs to begin: choices made before `start`.
@@ -376,8 +376,8 @@ impl Handle {
     }
 
     fn inspect(
-        &self, key: SessionKey, slot: &SlotId, operation: SlotOperation, name: &'static str, query: String,
-    ) -> SessionResult<String> {
+        &self, key: SessionKey, slot: &SlotId, operation: SlotOperation, name: &'static str, query: Query,
+    ) -> SessionResult<Inspected> {
         let control = lock(&self.control);
         let status = self.check(key)?;
         if !self.capabilities.supports_slot(slot, operation) {
@@ -394,7 +394,7 @@ impl Handle {
         self.send(&control, Command::Inspect { query, reply })?;
         drop(control);
         match answer.recv_timeout(Duration::from_secs(10)) {
-            Ok(Ok(text)) => Ok(text),
+            Ok(Ok(inspected)) => Ok(inspected),
             Ok(Err(detail)) => invalid(detail),
             Err(_) => Err(SessionError::BackendFailure { backend: "emulated".into(), detail: "the board did not answer".into() }),
         }
@@ -922,14 +922,10 @@ impl Session for Handle {
     }
 
     fn cpu_state(&self, key: SessionKey, slot: &SlotId) -> SessionResult<CpuState> {
-        let text = self.inspect(key, slot, SlotOperation::Registers, "cpu_state", "regs".into())?;
-        let registers = text
-            .split(',')
-            .filter_map(|word| {
-                let (name, value) = word.split_once('=')?;
-                Some(Register { name: name.into(), bits: 32, value: value.parse().ok()? })
-            })
-            .collect();
+        let Inspected::Registers(values) = self.inspect(key, slot, SlotOperation::Registers, "cpu_state", Query::Registers)? else {
+            return Err(SessionError::BackendFailure { backend: "emulated".into(), detail: "the board read no registers".into() });
+        };
+        let registers = values.into_iter().map(|(name, value)| Register { name: name.into(), bits: 32, value }).collect();
         let at = self.check(key)?.clock.committed;
         Ok(CpuState { at, registers, halted: false, instructions: None, fault: None, exceptions: Vec::new(), clocks_hz: Vec::new() })
     }
@@ -938,10 +934,11 @@ impl Session for Handle {
         if range.address.space != AddressSpace::Physical || range.address.value > u64::from(u32::MAX) || range.bytes.get() > 4096 {
             return invalid("read at most 4096 bytes of the 32-bit physical space");
         }
-        let query = format!("mem {} {}", range.address.value, range.bytes);
-        let text = self.inspect(key, slot, SlotOperation::ReadPhysicalMemory, "read_memory", query)?;
-        let digit = |b: u8| (b as char).to_digit(16).unwrap_or(0) as u8;
-        Ok(text.as_bytes().chunks(2).map(|p| digit(p[0]) << 4 | digit(*p.last().unwrap_or(&b'0'))).collect())
+        let query = Query::Memory { from: range.address.value as u32, bytes: range.bytes.get() as u32 };
+        match self.inspect(key, slot, SlotOperation::ReadPhysicalMemory, "read_memory", query)? {
+            Inspected::Memory(values) => Ok(values),
+            Inspected::Registers(_) => Err(SessionError::BackendFailure { backend: "emulated".into(), detail: "the board read no memory".into() }),
+        }
     }
 
     fn peripherals(&self, _key: SessionKey, _slot: &SlotId) -> SessionResult<Vec<PeripheralDescriptor>> {

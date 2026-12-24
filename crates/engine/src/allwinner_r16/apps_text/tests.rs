@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::allwinner_r16::Pressed;
+use crate::allwinner_r16::{Command, Pressed};
 
 /// The apps and the run checks match these lines byte for byte.
 #[test]
@@ -22,10 +22,19 @@ fn the_apps_text_is_unchanged() {
         (Report::Sense { mcu_ticks: 72, values: vec![("sense.wall.adc".into(), 3.0)] }, "SENSE at_ns=1000 sense.wall.adc=3"),
         (Report::McuEvents { rows: vec![[1, 2, 3, 4], [5, 6, 7, 8]], epochs: None }, "MCU_EVENTS [[1,2,3,4],[5,6,7,8]]"),
         (Report::ExploreUnresolved(None), "R16_UNRESOLVED explore btn_error=None"),
-        (Report::Refused("expected pause-at NS".into()), "CONTROL_ERROR expected pause-at NS"),
+        (Report::Refused { ticket: None, why: "expected pause-at NS".into() }, "CONTROL_ERROR expected pause-at NS"),
     ] {
         assert_eq!(line(&report), text);
     }
     assert_eq!(event_rows("[[1,2,3,4],[5,6,7,8]]"), Some(vec![[1, 2, 3, 4], [5, 6, 7, 8]]));
     assert_eq!(event_rows("[[1,2,3]]"), None);
+}
+
+#[test]
+fn console_input_is_given_in_hexadecimal() {
+    assert!(matches!(command("uart0 0a FF10"), Some(Ok(Command::Uart0 { bytes, .. })) if bytes == [0x0a, 0xff, 0x10]));
+    for wrong in ["uart0", "uart0 0", "uart0 zz"] {
+        assert_eq!(command(wrong).and_then(Result::err), Some("expected uart0 HEXBYTES".into()), "{wrong}");
+    }
+    assert!(command("  ").is_none());
 }

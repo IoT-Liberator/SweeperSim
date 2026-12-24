@@ -183,7 +183,7 @@ pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(), Stri
         })
         .map_err(|e| format!("cannot start control reader: {e}"))?;
     // EOF is not quit: unattended boot tests commonly use /dev/null.
-    let mut next = || rx.try_recv().ok();
+    let mut next = allwinner_r16::apps_commands(|| rx.try_recv().ok());
     let mut stdout = io::stdout().lock();
     let mut listen = |_, report| allwinner_r16::apps_write(&mut stdout, &report);
     allwinner_r16::run_publishing(config, publish, None, &mut listen, &mut next)?;

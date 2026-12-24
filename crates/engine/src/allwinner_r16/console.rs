@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Which lines of the guest and MCU consoles are shown, and command words.
+//! Which lines of the guest and MCU consoles are shown.
 
 use super::*;
 
@@ -91,17 +91,6 @@ pub(super) const MILESTONES: [&str; 9] = [
     "RoboController started",
     "APP_DONE",
 ];
-
-pub(super) fn hex_bytes(words: &[&str]) -> Option<Vec<u8>> {
-    let digits: String = words.concat();
-    if digits.is_empty() || digits.len() % 2 != 0 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    (0..digits.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).ok())
-        .collect()
-}
 
 pub(super) fn python_bool(value: bool) -> &'static str {
     if value {

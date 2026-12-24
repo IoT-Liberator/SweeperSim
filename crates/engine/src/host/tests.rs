@@ -538,3 +538,31 @@ fn a_registered_scene_is_checked_for_geometry_only() {
     let refused = check("0 0 0.2 0 0.2 0.2 0 0.2").unwrap_err();
     assert!(refused.contains("holds no floor triangle"), "{refused}");
 }
+
+/// A refusal of another command leaves a waiting serial input waiting.
+#[test]
+fn an_error_answers_its_own_command() {
+    use super::emulated::{Adapter, Planned};
+    use crate::allwinner_r16::Report;
+    let session = handle(native_capabilities(None).unwrap(), None, false);
+    let (_commands, mailbox) = std::sync::mpsc::channel();
+    let planned = Planned {
+        slots: ["ap".into(), "mcu".into()],
+        map_dir: None,
+        observer: None,
+        faults: Vec::new(),
+        scheduled: None,
+        end: None,
+        scene: std::sync::Arc::new(SceneState {
+            revision: 0,
+            config: SceneConfig { asset: "unused".into(), start: StartPose::Dock },
+            objects: Vec::new(),
+        }),
+        start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
+    };
+    let mut adapter = Adapter::new(session.shared(), mailbox, planned);
+    let input = Input::Bus { channel: ChannelId("ap.uart0.rx".into()), bytes: vec![b'x'], spacing: None };
+    adapter.command(super::handle::Command::Inject { id: 5, injection: Injection { when: Landing::NextBoundary, input } });
+    adapter.report(0, &Report::Refused { ticket: None, why: "expected pause-at NS".into() }).unwrap();
+    assert!(session.shared().status().injections.get(&5).is_none());
+}

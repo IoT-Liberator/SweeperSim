@@ -21,6 +21,7 @@ pub(crate) mod maps;
 pub(crate) mod peer;
 mod compass;
 mod apps_text;
+mod command;
 mod report;
 
 use crate::allwinner_r16::maps::{GuestMaps, Miss, PageCache, NAMES};
@@ -33,6 +34,8 @@ pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
 use crate::allwinner_r16::peer::{ApInputs, Frame, Peer, RaySample};
 pub(crate) use apps_text::{event_rows, line as apps_line, write as apps_write};
 pub(crate) use report::*;
+pub(crate) use command::*;
+pub(crate) use apps_text::commands as apps_commands;
 use crate::slam::record::{self as slam_record, Epochs, Recorder};
 use sweepersim_worker_link::proto::InitRequest;
 use std::collections::{BTreeMap, VecDeque};
@@ -154,23 +157,10 @@ struct Fault {
 }
 
 impl Fault {
-    fn parse(words: &[&str], floors: &[String]) -> Option<Self> {
-        use crate::session::{FaultSpec, FaultTarget, FaultValue, VirtualDuration};
-        let [id, at, duration, kind, target, active, values @ ..] = words else { return None };
-        let optional = |w: &str| if w == "-" { Some(None) } else { w.parse::<u64>().ok().map(Some) };
-        let mut parameters = vec![("active".to_string(), FaultValue::Boolean(*active == "on"))];
-        for value in values {
-            let (name, number) = value.split_once('=')?;
-            parameters.push((name.into(), FaultValue::Number(number.parse().ok()?)));
-        }
-        let spec = FaultSpec {
-            kind: (*kind).into(),
-            target: FaultTarget::ModelPart((*target).into()),
-            parameters,
-            duration: optional(duration)?.map(VirtualDuration),
-        };
+    /// `None` for a change that the robot's parts cannot take.
+    fn scheduled(id: u64, at_ns: Option<u64>, spec: crate::session::FaultSpec, floors: &[String]) -> Option<Self> {
         crate::physics::disturbances::Disturbance::from_spec(&spec, false, &[], floors).ok()?;
-        Some(Self { id: Some(id.parse().ok()?), at: optional(at)?.map_or(0, |ns| AP_CLOCK.cycles(tick::at_ns(ns))), spec })
+        Some(Self { id: Some(id), at: at_ns.map_or(0, |ns| AP_CLOCK.cycles(tick::at_ns(ns))), spec })
     }
 }
 
@@ -182,7 +172,7 @@ pub(super) fn run_publishing(
     publish: Publish,
     recorder: Option<crate::observe::telemetry::Recorder>,
     out: &mut Listener,
-    control: &mut dyn FnMut() -> Option<String>,
+    control: &mut Control,
 ) -> Result<(), String> {
     let mut board = Board::open(&config, recorder)?;
     board.robot_map = publish.robot_map.map(|seconds| RobotMap::new(seconds, 0));

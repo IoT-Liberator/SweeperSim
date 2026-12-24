@@ -2,7 +2,7 @@
 //! Native AP peer. The caller owns virtual time; the MCU worker owns all
 //! board state and its existing, separately joined physics worker.
 
-use crate::allwinner_r16::AP_CLOCK;
+use crate::allwinner_r16::{Inspected, Query, AP_CLOCK};
 use crate::{
     processor::{Processor, Value},
     sensors::lidar::Table,
@@ -41,7 +41,7 @@ pub struct Frame {
     pub last_key: Option<&'static str>,
     /// The board view, when the run publishes it and it is due.
     pub sense: Option<Vec<crate::library_runner::names::Published>>,
-    pub inspected: Option<Result<String, String>>,
+    pub inspected: Option<Result<Inspected, String>>,
     /// Host time the worker spent on the request. Diagnostic only: nothing
     /// the guest can observe may depend on it.
     pub host_ns: u64,
@@ -134,7 +134,7 @@ impl ApInputs {
 enum Command {
     Step { ticks: u64, rx: ApInputs, table: Table },
     Button { index: usize, ms: u32 },
-    Inspect(String),
+    Inspect(Query),
 }
 
 enum Message {
@@ -248,7 +248,7 @@ impl Peer {
         Ok(peer)
     }
 
-    pub(crate) fn inspect(&mut self, query: String) -> Result<Frame, String> {
+    pub(crate) fn inspect(&mut self, query: Query) -> Result<Frame, String> {
         self.request(Command::Inspect(query))
     }
 
@@ -394,31 +394,22 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
     Ok(bench)
 }
 
-/// Read the emulated microcontroller without changing it: `regs`, or
-/// `mem ADDRESS BYTES` of flash, SRAM or the peripheral window.
-fn inspect(chip: &dyn Processor, query: &str) -> Result<String, String> {
+/// Read the emulated microcontroller without changing it.
+fn inspect(chip: &dyn Processor, query: Query) -> Result<Inspected, String> {
     let registers = chip.registers();
     if registers.is_empty() {
         return Err("no processor is emulated in this slot".into());
     }
-    let words: Vec<&str> = query.split_ascii_whitespace().collect();
-    match words[..] {
-        ["regs"] => Ok(registers.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(",")),
-        ["mem", address, bytes] => {
-            let (Ok(address), Ok(bytes)) = (address.parse::<u32>(), bytes.parse::<u32>()) else {
-                return Err("expected mem ADDRESS BYTES".into());
-            };
-            let values = chip.read(address.into(), bytes as usize)?;
-            Ok(values.iter().map(|b| format!("{b:02x}")).collect())
-        }
-        _ => Err("expected regs or mem ADDRESS BYTES".into()),
+    match query {
+        Query::Registers => Ok(Inspected::Registers(registers)),
+        Query::Memory { from, bytes } => Ok(Inspected::Memory(chip.read(from.into(), bytes as usize)?.into_owned())),
     }
 }
 
 fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame, String> {
     // A read changes nothing, not even the per-interval bookkeeping.
     if let Command::Inspect(query) = &command {
-        return Ok(Frame { ticks: bench.ticks, inspected: Some(inspect(&bench.chip, query)), ..Frame::default() });
+        return Ok(Frame { ticks: bench.ticks, inspected: Some(inspect(&bench.chip, *query)), ..Frame::default() });
     }
     if let Some(motion) = &mut bench.motion {
         motion.reports.clear();

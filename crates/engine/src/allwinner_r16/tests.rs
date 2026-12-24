@@ -546,10 +546,6 @@ fn link_clock_and_control_bytes() {
     assert_eq!(link.sample_sync(48_000), 0.0);
     assert_eq!(link.sample_sync(72_000), 1_000.0);
     assert_eq!(link.sync_peak_us, 1_000.0);
-    assert_eq!(hex_bytes(&["0a", "FF10"]), Some(vec![0x0a, 0xff, 0x10]));
-    assert_eq!(hex_bytes(&["0"]), None);
-    assert_eq!(hex_bytes(&["zz"]), None);
-    assert_eq!(hex_bytes(&[]), None);
 }
 
 #[test]

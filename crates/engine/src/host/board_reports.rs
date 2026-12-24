@@ -4,7 +4,7 @@
 //! virtual time of the moment it happened.
 
 use crate::{
-    allwinner_r16::{apps_line, Maps, Report, Scanner, AP_CLOCK},
+    allwinner_r16::{apps_line, Inspected, Maps, Report, Scanner, AP_CLOCK},
     session::{
         ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth, LocalTicks, Pose,
         RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,
@@ -22,19 +22,21 @@ pub(crate) struct Typed {
     pub event: Event,
 }
 
-/// Replies to the adapter's own control commands.
+/// Replies to the adapter's own commands.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Ack {
     Paused,
     Resumed,
     Trace(bool),
     Key { key: char, acknowledged: bool },
-    Uart0Queued(usize),
+    /// The console input with this ticket is on its way.
+    Uart0Queued(u64),
     /// The scheduled fault with this ticket has taken effect.
     Fault(u64, VirtualTime),
     /// The answer to an inspection, or why it was refused.
-    Inspect(Result<String, String>),
-    Error(String),
+    Inspect(Result<Inspected, String>),
+    /// The console input with this ticket was not taken, and why.
+    Uart0Refused(u64, String),
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -132,8 +134,8 @@ impl Reader {
                 out.ack = Some(Ack::Key { key: *key, acknowledged: *acknowledged });
                 out.events.push(self.log(report));
             }
-            Report::Uart0Queued(count) => {
-                out.ack = Some(Ack::Uart0Queued(*count));
+            Report::Uart0Queued { ticket, .. } => {
+                out.ack = Some(Ack::Uart0Queued(*ticket));
                 out.events.push(self.log(report));
             }
             Report::FaultApplied { id, at_ns } => {
@@ -154,8 +156,8 @@ impl Reader {
                 out.ack = Some(Ack::Inspect(answer.clone()));
             }
             Report::Deadline { .. } => out.project = false,
-            Report::Refused(why) => {
-                out.ack = Some(Ack::Error(why.clone()));
+            Report::Refused { ticket, why } => {
+                out.ack = ticket.map(|ticket| Ack::Uart0Refused(ticket, why.clone()));
                 out.events.push(self.log(report));
             }
             Report::Progress(p) => {

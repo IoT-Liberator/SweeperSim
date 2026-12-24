@@ -2,9 +2,107 @@
 //! The lines of text the desktop apps and the board's command line read: one
 //! for each [`Report`].
 
-use super::{python_bool, Report, Scanner, MCU_BOOT};
-use crate::tick;
+use super::{python_bool, robot_map_period, Command, Inspected, Query, Report, Scanner, MCU_BOOT};
+use crate::{
+    session::{FaultSpec, FaultTarget, FaultValue, VirtualDuration},
+    tick,
+};
 use std::fmt::Write as _;
+
+/// The command a line of the apps says; `None` for an empty line.
+pub(crate) fn command(line: &str) -> Option<Result<Command, String>> {
+    let words: Vec<&str> = line.split_ascii_whitespace().collect();
+    let command = match words.as_slice() {
+        [] => return None,
+        ["quit"] => Command::Quit,
+        ["trace", state @ ("on" | "off")] => Command::Trace(*state == "on"),
+        ["pause"] => Command::Pause,
+        ["resume"] => Command::Resume,
+        ["key", key @ ("A" | "B" | "C")] => Command::Key(char::from(key.as_bytes()[0])),
+        ["robot-map", value] => match robot_map_period(value) {
+            Ok(period) => Command::RobotMap(period),
+            Err(error) => return Some(Err(format!("expected {error}"))),
+        },
+        ["fault", words @ ..] => match fault(words) {
+            Some(command) => command,
+            None => return Some(Err(FAULT_USAGE.into())),
+        },
+        ["pause-at", ns] => match ns.parse() {
+            Ok(ns) => Command::PauseAt { ns },
+            Err(_) => return Some(Err("expected pause-at NS".into())),
+        },
+        ["inspect", query @ ..] => match inspection(query) {
+            Ok(query) => Command::Inspect(query),
+            Err(why) => return Some(Err(why)),
+        },
+        ["uart0", data @ ..] => match hex_bytes(data) {
+            Some(bytes) => Command::Uart0 { ticket: 0, bytes },
+            None => return Some(Err("expected uart0 HEXBYTES".into())),
+        },
+        _ => {
+            return Some(Err("expected key A/B/C, uart0 HEXBYTES, trace on/off, robot-map SECONDS|off, \
+                 fault ID AT_NS|- DUR_NS|- KIND TARGET on|off [NAME=N], pause, pause-at NS, inspect QUERY, resume or quit"
+                .into()))
+        }
+    };
+    Some(Ok(command))
+}
+
+/// The commands of a source of lines.
+pub(crate) fn commands(mut lines: impl FnMut() -> Option<String>) -> impl FnMut() -> Option<Result<Command, String>> {
+    move || loop {
+        if let Some(said) = command(&lines()?) {
+            return Some(said);
+        }
+    }
+}
+
+pub(crate) const FAULT_USAGE: &str = "expected fault ID AT_NS|- DUR_NS|- KIND TARGET on|off [NAME=N]";
+
+fn fault(words: &[&str]) -> Option<Command> {
+    let [id, at, duration, kind, target, active, values @ ..] = words else { return None };
+    let optional = |w: &str| if w == "-" { Some(None) } else { w.parse::<u64>().ok().map(Some) };
+    let mut parameters = vec![("active".to_string(), FaultValue::Boolean(*active == "on"))];
+    for value in values {
+        let (name, number) = value.split_once('=')?;
+        parameters.push((name.into(), FaultValue::Number(number.parse().ok()?)));
+    }
+    let spec = FaultSpec {
+        kind: (*kind).into(),
+        target: FaultTarget::ModelPart((*target).into()),
+        parameters,
+        duration: optional(duration)?.map(VirtualDuration),
+    };
+    Some(Command::Fault { id: id.parse().ok()?, at_ns: optional(at)?, spec })
+}
+
+fn inspection(words: &[&str]) -> Result<Query, String> {
+    match words {
+        ["regs"] => Ok(Query::Registers),
+        ["mem", from, bytes] => match (from.parse(), bytes.parse()) {
+            (Ok(from), Ok(bytes)) => Ok(Query::Memory { from, bytes }),
+            _ => Err("expected mem ADDRESS BYTES".into()),
+        },
+        _ => Err("expected regs or mem ADDRESS BYTES".into()),
+    }
+}
+
+fn hex_bytes(words: &[&str]) -> Option<Vec<u8>> {
+    let digits: String = words.concat();
+    if digits.is_empty() || digits.len() % 2 != 0 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    (0..digits.len()).step_by(2).map(|i| u8::from_str_radix(&digits[i..i + 2], 16).ok()).collect()
+}
+
+fn answer(inspected: &Inspected) -> String {
+    match inspected {
+        Inspected::Registers(registers) => {
+            registers.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(",")
+        }
+        Inspected::Memory(values) => values.iter().map(|b| format!("{b:02x}")).collect(),
+    }
+}
 
 /// The rows of an `MCU_EVENTS` or `LINUX_EVENTS` line. No floating point
 /// intermediates: timestamps are exact through the full 64-bit time base.
@@ -219,15 +317,15 @@ pub(crate) fn line(report: &Report) -> String {
         Report::Paused(on) => format!("CONTROL_PAUSE {}", if *on { "on" } else { "off" }),
         Report::Tracing(on) => format!("CONTROL_TRACE {}", if *on { "on" } else { "off" }),
         Report::Key { key, acknowledged } => format!("CONTROL_KEY key={key} ack={acknowledged}"),
-        Report::Uart0Queued(count) => format!("CONTROL_UART0 queued={count}"),
+        Report::Uart0Queued { count, .. } => format!("CONTROL_UART0 queued={count}"),
         Report::Uart0Drained => "CONTROL_UART0 drained".into(),
         Report::RobotMapEvery(Some(seconds)) => format!("CONTROL_ROBOT_MAP every={seconds:.3}"),
         Report::RobotMapEvery(None) => "CONTROL_ROBOT_MAP off".into(),
         Report::FaultApplied { id, at_ns } => format!("CONTROL_FAULT id={id} at_ns={at_ns}"),
         Report::Deadline { ap_ticks } => format!("CONTROL_DEADLINE ticks={ap_ticks}"),
-        Report::Inspected(Ok(answer)) => format!("CONTROL_INSPECT ok {answer}"),
+        Report::Inspected(Ok(inspected)) => format!("CONTROL_INSPECT ok {}", answer(inspected)),
         Report::Inspected(Err(why)) => format!("CONTROL_INSPECT error {why}"),
-        Report::Refused(why) => format!("CONTROL_ERROR {why}"),
+        Report::Refused { why, .. } => format!("CONTROL_ERROR {why}"),
     }
 }
 

@@ -23,7 +23,7 @@ fn control_replies_are_acknowledged_and_kept_out_of_the_apps_text() {
     let key = p.read(0, &Report::Key { key: 'A', acknowledged: true });
     assert_eq!(key.ack, Some(Ack::Key { key: 'A', acknowledged: true }));
     assert!(key.project);
-    assert_eq!(p.read(0, &Report::Uart0Queued(3)).ack, Some(Ack::Uart0Queued(3)));
+    assert_eq!(p.read(0, &Report::Uart0Queued { ticket: 7, count: 3 }).ack, Some(Ack::Uart0Queued(7)));
 }
 
 #[test]
