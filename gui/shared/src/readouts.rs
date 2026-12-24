@@ -76,6 +76,15 @@ impl Session {
             s::settings_native_library()
         }
     }
+    /// The title of the MCU's diagram and what runs beside the MCU.
+    pub fn diagram_heading(&self) -> (String, String) {
+        let beside = if self.config.bench() {
+            s::mcu_runs_alone()
+        } else {
+            s::mcu_runs_with_linux()
+        };
+        (self.mode_name(), beside)
+    }
     pub fn status_line(&self) -> String {
         let t = self.live.ticks;
         let ms = t / (HZ as u64 / 1000);

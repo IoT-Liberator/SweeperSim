@@ -85,7 +85,7 @@
         <Button x:Name="Label" Content="$(mech.label)"/><Button x:Name="Fit" Content="$(view.fit_short)"/>
       </StackPanel>
    </ScrollViewer>
-   <Grid x:Name="DiagramTitle" Visibility="Collapsed" Padding="12,9"><TextBlock Text="$(bench.title)" FontWeight="SemiBold"/><TextBlock HorizontalAlignment="Right" Text="$(status.sync_ok)" FontSize="12"/></Grid>
+   <Grid x:Name="DiagramTitle" Visibility="Collapsed" Padding="12,9"><TextBlock x:Name="DiagramName" FontWeight="SemiBold"/><TextBlock x:Name="DiagramBeside" HorizontalAlignment="Right" FontSize="12"/></Grid>
    <Grid Grid.Row="1" x:Name="Surface" AutomationProperties.Name="$(menu.scene)"/>
    <Grid Grid.Row="1" x:Name="FloorBar" VerticalAlignment="Top" Padding="12,10">
     <StackPanel x:Name="Overlays" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Top">

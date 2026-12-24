@@ -24,6 +24,9 @@ impl Screen {
     /// The processor\x27s registers, the latest transfers and the counts.
     pub(crate) fn show_processor(&mut self) -> Result<()> {
         self.bus = get::<ListView>(&self.root, "Bus")?.SelectedIndex()?.max(0) as usize + 1;
+        let (title, beside) = self.sim.diagram_heading();
+        self.block("DiagramName", &title)?;
+        self.block("DiagramBeside", &beside)?;
         self.block(
             "CpuTitle",
             &format!("{}  ·  {}", self.sim.mode_name(), self.sim.phase()),

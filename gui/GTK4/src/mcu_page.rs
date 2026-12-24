@@ -21,6 +21,8 @@ pub(crate) struct Focus {
     pub(crate) bench: gtk::Box,
     pub(crate) counts: Vec<gtk::Label>,
     pub(crate) diagram: gtk::Box,
+    /// The diagram's title and what runs beside the MCU.
+    pub(crate) heading: (gtk::Label, gtk::Label),
     pub(crate) recent: gtk::Label,
 }
 
@@ -104,9 +106,11 @@ pub(crate) fn focus_page(
     diagram.add_css_class("card");
     let heading = bx(H, 6);
     pad(&heading, 10);
-    heading.append(&label(&s::bench_title(), "heading"));
+    let title = label("", "heading");
+    heading.append(&title);
     heading.append(&flex());
-    heading.append(&label(&s::status_sync_ok(), "caption"));
+    let beside = label("", "caption");
+    heading.append(&beside);
     diagram.append(&heading);
     diagram.append(&gtk::Separator::new(H));
     diagram.append(&wire);
@@ -158,6 +162,7 @@ pub(crate) fn focus_page(
         bench,
         counts,
         diagram,
+        heading: (title, beside),
         recent,
     }
 }

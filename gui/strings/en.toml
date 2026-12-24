@@ -143,7 +143,6 @@ local_mcu = "Local MCU"
 no_scene = "No scene"
 tick = "tick"
 mode_board = "Linux CPU + MCU"
-sync_ok = "Simulation stays in sync"
 window = { args = { window = "str" }, text = "{window} · SweeperSim" }
 
 [status.sync]

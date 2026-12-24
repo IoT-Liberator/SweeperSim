@@ -542,16 +542,12 @@ pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, spa
             continue;
         }
         p.rect((0., y), w, step, Tile);
-        p.label(
-            8.,
-            y,
-            if linux {
-                "LINUX  ·  R16"
-            } else {
-                "MCU  ·  STM32"
-            },
-            if linux { Gold } else { Blue },
-        );
+        let (processor, ink) = if linux {
+            (s::term_linux_cpu(), Gold)
+        } else {
+            (s::term_mcu(), Blue)
+        };
+        p.label(8., y, &processor, ink);
         y += step;
         for (i, lane) in rows.enumerate() {
             let color = [Blue, Gold, Green, Red, Muted][i % 5];
