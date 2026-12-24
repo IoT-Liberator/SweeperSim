@@ -24,6 +24,7 @@ mod nand;
 mod nandc;
 mod pwm;
 mod saradc;
+mod sdmmc;
 mod signal;
 mod spi;
 mod timer;
@@ -43,6 +44,7 @@ use grf::Grf;
 use i2c::I2c;
 use nandc::Nandc;
 use saradc::Saradc;
+use sdmmc::Sdmmc;
 use spi::Spi;
 use timer::Timer;
 use uart::Uart;
@@ -124,9 +126,10 @@ pub fn point(name: &str) -> Option<u32> {
 
 /// The shared peripheral interrupts the chip raises, as the device tree
 /// numbers them: each DMA controller's events and aborts, I2C0-3, SPI0-2,
-/// UART0-4, the timer, SARADC, GPIO0-4. The flash controller's is never raised.
-pub const INTERRUPTS: [u32; 23] = [
-    0, 1, 2, 3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 37, 40, 41, 42, 43, 44,
+/// UART0-4, the timer, SARADC, GPIO0-4, the SDIO controller. The flash
+/// controller's is never raised.
+pub const INTERRUPTS: [u32; 24] = [
+    0, 1, 2, 3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 37, 40, 41, 42, 43, 44, 78,
 ];
 
 #[derive(Clone, Copy)]
@@ -140,6 +143,8 @@ enum Block {
     Timer,
     Saradc,
     Nandc,
+    /// The SDIO slot, where the radio would be.
+    Sdio,
     Dmac(usize),
     /// An entry of [`STUBS`].
     Stub(usize),
@@ -152,13 +157,12 @@ enum Block {
 /// Turns of the DMA controllers in one [`Rk3308::transfer`].
 const ROUNDS: u32 = 1 << 16;
 
-const STUBS: [(u64, u64, &str); 8] = [
+const STUBS: [(u64, u64, &str); 7] = [
     (0xff00_8000, 0x3000, "USB PHY GRF"),
     (0xff00_b000, 0x1000, "detect GRF"),
     (0xff1f_0000, 0x100, "TSADC"),
     (0xff21_0000, 0x4000, "OTP"),
     (0xff40_0000, 0x40000, "USB"),
-    (0xff4a_0000, 0x4000, "SD/MMC"),
     (0xff30_0000, 0xd0000, "audio interfaces"),
     (0xff56_0000, 0x10000, "audio codec"),
 ];
@@ -191,6 +195,8 @@ fn decode(address: u64) -> Option<(Block, u32)> {
         (Block::Dmac(n), low & 0xfff, 0x1000)
     } else if nth(0xff4b_0000, 1).is_some() {
         (Block::Nandc, low, 0x4000)
+    } else if nth(0xff4a_0000, 1).is_some() {
+        (Block::Sdio, low, 0x4000)
     } else if nth(0xff1a_0000, 1).is_some() {
         (Block::Timer, low, 0x20)
     } else if nth(0xff1e_0000, 1).is_some() {
@@ -285,6 +291,7 @@ pub struct Rk3308 {
     i2c: [I2c; 4],
     spi: [Spi; 3],
     nandc: Nandc,
+    sdio: Sdmmc,
     dmac: [Dmac; 2],
     signals: Vec<Connection>,
     analogs: Vec<(usize, Box<dyn Analog>)>,
@@ -314,6 +321,7 @@ impl Rk3308 {
             i2c: Default::default(),
             spi: Default::default(),
             nandc: Nandc::default(),
+            sdio: Sdmmc::default(),
             dmac: Default::default(),
             signals: Vec::new(),
             analogs: Vec::new(),
@@ -332,6 +340,7 @@ impl Rk3308 {
         self.pwm = Default::default();
         self.saradc.reset();
         self.timer = Timer::default();
+        self.sdio = Sdmmc::default();
         self.gpio.iter_mut().for_each(Gpio::reset);
         self.uart.iter_mut().for_each(Uart::reset);
         self.i2c.iter_mut().for_each(I2c::reset);
@@ -363,6 +372,7 @@ impl Rk3308 {
             Block::Pwm(first) => self.pwm[first + (offset / 16) as usize].read(offset % 16),
             Block::Saradc => self.saradc.read(offset),
             Block::Timer => self.timer.read(offset, self.now),
+            Block::Sdio => self.sdio.read(offset),
             Block::I2c(n) => self.i2c[n].read(offset),
             Block::Spi(n) => self.spi[n].read(offset, self.now),
             Block::Nandc => self.nandc.read(offset),
@@ -402,6 +412,7 @@ impl Rk3308 {
                 self.saradc.write(offset, value, now, clock);
             }
             Block::Timer => self.timer.write(offset, value, now),
+            Block::Sdio => self.sdio.write(offset, value),
             Block::I2c(n) => {
                 let clock = self.cru.i2c_hz(n);
                 self.i2c[n].write(offset, value, now, clock);
@@ -520,6 +531,7 @@ impl Rk3308 {
     /// The level of shared peripheral interrupt `spi`, one of [`INTERRUPTS`].
     pub fn irq(&self, spi: u32) -> bool {
         match spi {
+            78 => self.sdio.irq(),
             0 | 2 => self.dmac[spi as usize / 2].irq(),
             1 | 3 => self.dmac[spi as usize / 2].abort(),
             11..=14 => self.i2c[spi as usize - 11].irq(),

@@ -547,7 +547,6 @@ fn blocks_nothing_needs_read_zero_and_are_named_once() {
         0xff1f_0000, // TSADC
         0xff21_0000, // OTP
         0xff40_0000, // USB
-        0xff4a_0000, // SD/MMC
         0xff32_0000, // an I2S
         0xff56_0000, // audio codec
     ] {
@@ -562,7 +561,6 @@ fn blocks_nothing_needs_read_zero_and_are_named_once() {
             "TSADC",
             "OTP",
             "USB",
-            "SD/MMC",
             "audio interfaces",
             "audio codec"
         ]
@@ -630,4 +628,32 @@ fn a_connected_signal_moves_its_pad_when_it_changes() {
     alarm.0.lock().unwrap().1 = false;
     set(c, GPIO0 + 0x04, 0);
     assert_eq!(level(c), 0);
+}
+
+#[test]
+fn an_empty_sdio_slot_lets_every_command_end() {
+    const SDIO: u64 = 0xff4a_0000;
+    let (control, mask, command) = (SDIO, SDIO + 0x24, SDIO + 0x2c);
+    let (masked_status, raw) = (SDIO + 0x40, SDIO + 0x44);
+    let c = &mut Rk3308::new();
+    // The resets of the controller, the FIFO and the DMA end by themselves.
+    set(c, control, 0b111 | 1 << 4);
+    assert_eq!(get(c, control), 1 << 4);
+    set(c, mask, 0xffff);
+    // A clock update raises nothing.
+    set(c, command, 1 << 31 | 1 << 21);
+    assert_eq!(
+        (get(c, command) >> 31, get(c, raw), c.irq(78)),
+        (0, 0, false)
+    );
+    // A command without a response is done; one that expects it times out.
+    for (expects, status) in [(0, 1 << 2), (1 << 6, 1 << 2 | 1 << 8)] {
+        set(c, command, 1 << 31 | expects);
+        assert_eq!(
+            (get(c, command) >> 31, get(c, masked_status), c.irq(78)),
+            (0, status, true)
+        );
+        set(c, raw, status);
+        assert_eq!((get(c, raw), c.irq(78)), (0, false));
+    }
 }
