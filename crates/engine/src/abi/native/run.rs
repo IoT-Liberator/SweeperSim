@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sweepersim_native_run_bench_v1(
             Some(robot) => robot,
             None => crate::robot::first()?,
         };
-        crate::robot::bench(&robot).map_err(|refused| format!("{} [{}]", refused.detail, refused.code))?;
+        crate::robot::motion_alone(&robot).map_err(|refused| format!("{} [{}]", refused.detail, refused.code))?;
         if image.is_null() || !(8..=FLASH_SIZE as usize).contains(&len) {
             return Err("expected STM32 flash image with reset vectors (8..=262144 bytes)".into());
         }
@@ -319,18 +319,13 @@ pub unsafe extern "C" fn sweepersim_native_run_bench_v1(
             return Err("ram_kib must be 48 or 64".into());
         }
         let firmware = unsafe { std::slice::from_raw_parts(image, len) }.to_vec();
-        let opts = Options {
-            external: false,
-            image: PathBuf::new(),
+        let chip = line_protocol::Chip {
+            image: line_protocol::Image::Bytes(firmware),
             ram_kib,
-            end: 180_000_000,
-            imu: true,
+            external: false,
             trace: false,
-            trace_duty: false,
-            live: true,
         };
-        let commands = std::iter::from_fn(|| session.wait_next().map(Ok));
-        line_protocol::serve_stream(&opts, robot, Some(&firmware), commands, out).map_err(|e| e.to_string())?;
-        Ok(())
+        let lines = std::iter::from_fn(|| session.wait_next().map(Ok));
+        line_protocol::run(chip, robot, lines, *out)
     })
 }

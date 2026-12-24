@@ -80,8 +80,9 @@ final class RobotLiveReader {
   }
 }
 
-/// Only the inspector subscribes. Sampling does not wake the whole window
-/// or change the cadence at which LinuxRun drains output and sends control.
+/// Only the inspector subscribes, and its numbers change ten times a second at
+/// most. Sampling does not wake the whole window or change the cadence at which
+/// LinuxRun drains output and sends control.
 @MainActor final class RobotLive: ObservableObject {
   @Published private(set) var latest: RobotLiveV1?
   private var timer: AnyCancellable?
@@ -92,7 +93,7 @@ final class RobotLiveReader {
     self.reader = reader
     latest = nil
     guard reader != nil else { return }
-    timer = Timer.publish(every: 1.0 / 30, on: .main, in: .common)
+    timer = Timer.publish(every: 1.0 / 10, on: .main, in: .common)
       .autoconnect().sink { [weak self] _ in self?.sample() }
   }
 

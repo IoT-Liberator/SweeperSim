@@ -5,24 +5,12 @@
 use crate::{
     processor::{Processor, Reading, Value},
     s50_wiring::circuits::ImuPoints,
-    tick, McuHalf, Options,
+    McuHalf, Options,
 };
-use sweepersim_parts::bmi160::{ACCEL_PER_COUNT, GYRO_PER_COUNT};
 
 impl McuHalf {
     fn imu_number(&self, point: impl FnOnce(ImuPoints) -> crate::processor::Point) -> Option<f64> {
         self.points.imu.and_then(|imu| self.chip.get(point(imu)).number())
-    }
-
-    /// Start the IMU's sample clock, a little after the firmware is up.
-    pub(crate) fn start_imu(&mut self, opts: &Options, ready_at: u64) {
-        let Some(imu) = self.points.imu else { return };
-        let first = ready_at + 6 * tick::PER_MS;
-        // Without the live loop the probe stops after two readings.
-        if !opts.live {
-            self.chip.set(imu.limit, Value::Numbers(vec![4.]));
-        }
-        self.chip.set(imu.next_sample, Value::Numbers(vec![first as f64]));
     }
 
     pub(crate) fn imu_due(&self) -> Option<u64> {
@@ -42,20 +30,14 @@ impl McuHalf {
         self.imu_number(|imu| imu.data_bytes).unwrap_or(0.) as u64
     }
 
-    /// The due sample. Without the live loop, the two readings are test words.
+    /// The due sample.
     pub(crate) fn feed_imu(&mut self, opts: &Options) {
         let Some(imu) = self.points.imu else { return };
         let before = self.imu_samples();
         let latches = self.chip.get(imu.latches).high();
         let data = self.imu_data_bytes();
         let motion = match &mut self.motion {
-            _ if !latches => None,
-            _ if !opts.live => {
-                let (gx, ax) = if before == 0 { (0x1234, 0x5678) } else { (0xabcd_u16 as i16, 0xdef0_u16 as i16) };
-                let along_x = |count: i16, per: f64| [f64::from(count) * per, 0., 0.];
-                Some((along_x(ax, ACCEL_PER_COUNT), along_x(gx, GYRO_PER_COUNT)))
-            }
-            Some(m) => self.world.imu().map(|(_, accel, gyro)| {
+            Some(m) if latches => self.world.imu().map(|(_, accel, gyro)| {
                 (m.accel, m.gyro) = (accel, gyro);
                 (accel, gyro)
             }),
@@ -70,16 +52,13 @@ impl McuHalf {
             if opts.trace {
                 eprintln!("t={} SPI2 sample phase={before} bytes={data}", self.ticks);
             }
-            if !opts.live && (before == 0 || !latches) {
-                self.sample_counts.push(data);
-            }
-            if latches && opts.live && self.chip.get(imu.interrupting).high() {
+            if latches && self.chip.get(imu.interrupting).high() {
                 if let (Some((gyro, accel)), Some(r)) = (self.imu_counts(), &mut self.recording) {
                     r.imu(self.ticks, gyro, accel);
                 }
             }
         }
-        self.watch_imu_line(opts.live);
+        self.watch_imu_line();
     }
 
     /// The words of the latest sample, gyroscope and accelerometer.
@@ -94,11 +73,11 @@ impl McuHalf {
     }
 
     /// Note a change of the IMU's interrupt line (trace channel 5).
-    pub(crate) fn watch_imu_line(&mut self, live: bool) {
+    pub(crate) fn watch_imu_line(&mut self) {
         let level = self.chip.get(self.pinout.imu_ready).high();
         if self.imu_level != level {
             self.imu_level = level;
-            if live { self.events.push([self.ticks, 5, level.into(), 0]); }
+            self.events.push([self.ticks, 5, level.into(), 0]);
         }
     }
 }

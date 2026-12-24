@@ -10,15 +10,12 @@ pub(crate) struct ImuPoints {
     pub gyro: Point,
     pub counts: Point,
     pub next_sample: Point,
-    pub limit: Point,
     pub latches: Point,
     pub interrupting: Point,
     pub rate: Point,
     pub samples: Point,
     pub edges: Point,
     pub data_bytes: Point,
-    pub identity_reads: Point,
-    pub status_reads: Point,
 }
 
 #[derive(Clone, Copy)]
@@ -57,15 +54,12 @@ impl Points {
                     gyro: at("gyro")?,
                     counts: at("counts")?,
                     next_sample: at("next_sample")?,
-                    limit: at("limit")?,
                     latches: at("latches")?,
                     interrupting: at("interrupting")?,
                     rate: at("rate")?,
                     samples: at("samples")?,
                     edges: at("edges")?,
                     data_bytes: at("data_bytes")?,
-                    identity_reads: at("identity_reads")?,
-                    status_reads: at("status_reads")?,
                 })
             }),
             charger: of(&["bq24773"]).and_then(|c| {

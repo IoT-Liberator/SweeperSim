@@ -219,13 +219,47 @@ impl PhysicsHooks for Hooks {
 /// On a turning wheel a kept point travels round with the tread, so the
 /// floor's push acts off the axle and turns the wheel on (by about 1 % of
 /// its speed at 5 rad/s), and when the wheel is the pair's first shape the
-/// kept normal tilts with it and pushes the robot along. This dispatcher
+/// kept normal tilts with it and pushes the robot along. So this dispatcher
 /// has every contact computed afresh at every step; the old points remain
-/// only to carry their impulses over. Everything else falls through to the
-/// default dispatcher.
-pub(super) struct FreshContacts;
+/// only to carry their impulses over.
+///
+/// Beside the edge of a box it computes the contact with only the piece of the
+/// box near the part (see [`beside_an_edge`]).
+///
+/// Everything else falls through to the default dispatcher.
+pub(super) struct RobotContacts;
 
-impl QueryDispatcher for FreshContacts {
+/// [`beside_an_edge`] keeps a box for one to two of these past a part, m. The
+/// piece ends on multiples of it: one that moved with each rounding of the
+/// part's pose would keep a robot at rest across an edge trembling.
+const KEPT: f64 = 0.25;
+
+/// The piece of a box around a part beside one of its edges, and the piece's
+/// centre in the box's frame; nothing when the whole box serves. `part` is
+/// the part's bounds in the box's frame.
+///
+/// Parry finds a cylinder's contact by iterating to fixed tolerances of some
+/// 1e-15 m, which rounding already exceeds for coordinates of ten metres.
+/// Beside an edge of the open floor's boxes, hundreds of metres long, about
+/// one contact in several thousand came out centimetres deep where the part
+/// only touched the box or was clear of it, and the solver threw the robot
+/// into the air. What lies farther off cannot change the contact, so a piece
+/// about the size of the part gives the same one without the rounding. A part
+/// that reaches past the box on one axis only lies on a face, and the whole
+/// box serves there.
+fn beside_an_edge(half: Vector, part: &Aabb, prediction: Real) -> Option<(Cuboid, Vector)> {
+    let (half, mins, maxs) = (half.to_array(), part.mins.to_array(), part.maxs.to_array());
+    let reaches_out = |&i: &usize| mins[i] - prediction < -half[i] || maxs[i] + prediction > half[i];
+    if (0..3).filter(reaches_out).count() < 2 {
+        return None;
+    }
+    let low: [f64; 3] = std::array::from_fn(|i| (((mins[i] / KEPT).floor() - 1.0) * KEPT).clamp(-half[i], half[i]));
+    let high: [f64; 3] = std::array::from_fn(|i| (((maxs[i] / KEPT).ceil() + 1.0) * KEPT).clamp(-half[i], half[i]));
+    let (low, high) = (Vector::from(low), Vector::from(high));
+    Some((Cuboid::new((high - low) / 2.0), (low + high) / 2.0))
+}
+
+impl QueryDispatcher for RobotContacts {
     fn intersection_test(
         &self,
         _: &Pose,
@@ -289,20 +323,35 @@ impl QueryDispatcher for FreshContacts {
     }
 }
 
-impl PersistentQueryDispatcher<ContactManifoldData, ContactData> for FreshContacts {
+impl PersistentQueryDispatcher<ContactManifoldData, ContactData> for RobotContacts {
     fn contact_manifolds(
         &self,
-        _: &Pose,
-        _: &dyn Geometry,
-        _: &dyn Geometry,
-        _: Real,
+        pos12: &Pose,
+        g1: &dyn Geometry,
+        g2: &dyn Geometry,
+        prediction: Real,
         manifolds: &mut Vec<query::ContactManifold<ContactManifoldData, ContactData>>,
-        _: &mut Option<ContactManifoldsWorkspace>,
+        workspace: &mut Option<ContactManifoldsWorkspace>,
     ) -> Result<(), Unsupported> {
-        for manifold in manifolds {
+        for manifold in manifolds.iter_mut() {
             manifold.mark_shapes_deformed();
         }
-        Err(Unsupported)
+        let (box_first, whole, part) = match (g1.as_cuboid(), g2.as_cuboid()) {
+            (Some(whole), None) => (true, whole, g2.compute_aabb(pos12)),
+            (None, Some(whole)) => (false, whole, g1.compute_aabb(&pos12.inverse())),
+            _ => return Err(Unsupported),
+        };
+        let (piece, centre) = beside_an_edge(whole.half_extents, &part, prediction).ok_or(Unsupported)?;
+        let (g1, g2, pos12): (&dyn Geometry, &dyn Geometry, _) = if box_first {
+            (&piece, g2, Pose::from_translation(-centre) * *pos12)
+        } else {
+            (g1, &piece, *pos12 * Pose::from_translation(centre))
+        };
+        DefaultQueryDispatcher.contact_manifolds(&pos12, g1, g2, prediction, manifolds, workspace)?;
+        for point in manifolds.iter_mut().flat_map(|manifold| &mut manifold.points) {
+            *(if box_first { &mut point.local_p1 } else { &mut point.local_p2 }) += centre;
+        }
+        Ok(())
     }
 
     fn contact_manifold_convex_convex(

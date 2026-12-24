@@ -161,16 +161,12 @@ impl McuThread {
         recorder: Option<crate::observe::telemetry::Recorder>,
     ) -> Result<Self, String> {
         let processor = registers.mcu.clone();
-        let custom_serial = registers.custom_serial;
         let opts = Options {
             external: true,
             image: firmware.to_owned(),
             ram_kib: 64,
-            end: 0,
-            imu: true,
             trace: false,
             trace_duty,
-            live: true,
         };
         let scene = scene.to_owned();
         // One request is outstanding at most. Room for it and for its reply
@@ -190,7 +186,6 @@ impl McuThread {
                         return;
                     }
                 };
-                bench.custom_serial = custom_serial;
                 if let Some(record) = recorder {
                     bench.world.record();
                     bench.recording = Some(record);
@@ -226,7 +221,7 @@ impl McuThread {
                     if let Ok(frame) = &mut result {
                         frame.host_ns = began.elapsed().as_nanos() as u64;
                         if sense_at.is_some_and(|at| bench.ticks >= at) {
-                            sense_at = Some(bench.ticks.saturating_add(50 * crate::tick::PER_MS));
+                            sense_at = Some(bench.ticks.saturating_add(crate::robot_classes::roborock_s50::mcu::SENSE_PERIOD));
                             frame.sense = Some(bench.board_signals());
                         }
                     }
@@ -396,7 +391,7 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
 }
 
 /// Read the emulated microcontroller without changing it.
-fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected, String> {
+pub(crate) fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected, String> {
     let registers = chip.registers();
     if registers.is_empty() {
         return Err("no processor is emulated in this slot".into());

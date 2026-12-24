@@ -16,7 +16,7 @@ extension FocusedValues {
 /// view switching and the analyzer's domain toggles.
 struct RobotCommands: Commands {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   @ObservedObject var analyzer: AnalyzerState
   @FocusedValue(\.textEntryActive) private var typing
 
@@ -74,7 +74,10 @@ struct RobotCommands: Commands {
 /// run uses it.
 struct SceneCommands: Commands {
   @ObservedObject var scenes: SceneLibrary
-  @ObservedObject var run: LinuxRun
+  /// Nil while the app is still reading the robots. The items are there all the
+  /// same: a menu that starts empty is not shown later either.
+  let run: LinuxRun?
+  private var fixed: Bool { run?.running != false }
 
   private var choice: Binding<URL?> {
     Binding(get: { scenes.current }, set: { if let url = $0 { scenes.select(url) } })
@@ -84,7 +87,7 @@ struct SceneCommands: Commands {
     CommandGroup(after: .newItem) {
       Button(L.menuOpenScene) { scenes.chooseFile() }
         .keyboardShortcut("o", modifiers: .command)
-        .disabled(run.running)
+        .disabled(fixed)
       Menu(L.menuScene) {
         Picker(L.menuScene, selection: choice) {
           ForEach(scenes.entries) { entry in
@@ -100,7 +103,7 @@ struct SceneCommands: Commands {
           Button(L.menuRemoveFromList) { scenes.remove(current) }
         }
       }
-      .disabled(run.running || scenes.entries.isEmpty)
+      .disabled(fixed || scenes.entries.isEmpty)
     }
   }
 }

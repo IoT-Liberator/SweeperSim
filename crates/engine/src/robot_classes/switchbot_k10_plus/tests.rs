@@ -208,8 +208,8 @@ fn a_wall_ahead_closes_the_bumper() {
 
 /// The wheels' currents as measured on a K10+ cleaning a room, in the log unit
 /// of its software, 131 of them a volt at the converter: 13 to 15 driving
-/// straight, 48 at the highest. Held against a wall the simulated wheels pass
-/// that highest figure by a little.
+/// straight, 48 at the highest there and 73 at the highest in its logs. Held
+/// against a wall the simulated wheels stay between the two.
 #[test]
 fn a_wheel_draws_what_was_measured_driving_and_pressed() {
     let (mut class, script) = open();

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::processor::{Processor, Value};
+use crate::processor::Processor;
 
 /// Bridges on, both wheels forward at `duty` of TIM3's period.
 fn power(mcu: &s50_stm32::Mcu, duty: f64) {
@@ -261,10 +261,10 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
 #[test]
 #[ignore = "20 virtual minutes with a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn cleaning_at_a_close_wall_has_no_motor_errors() {
+    let run_ticks = 1_210_000 * PER_MS;
     let opts = crate::Options {
-        live: true, external: false, imu: true, trace: false, trace_duty: false,
+        external: false, trace: false, trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
-        end: 1_210_000 * PER_MS,
     };
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.0);
@@ -272,7 +272,7 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
     let (mut close, mut running) = (0, 0);
     let mut status = [0u8; 5];
     let mut reports = [0u32; 4];
-    for ms in (0..opts.end / PER_MS).step_by(20) {
+    for ms in (0..run_ticks / PER_MS).step_by(20) {
         // Inject a 12 mm return at the ray boundary. PD9/PD11 still select PA0.
         b.motion.as_mut().unwrap().wall.set(2759);
         if ms >= 4000 && ms % 500 == 0 {
@@ -410,16 +410,19 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
         mcu.periph_write(0x4001_0c10, 4, 1 << 12);
     }
     mcu.step_batch((56 * PER_MS) as u32);
-    let first = Value::Numbers(vec![(6 * PER_MS) as f64]);
-    bench.chip.set(bench.points.imu.unwrap().next_sample, first);
+    // No slice ran, so the part is told here that its bus was talked to.
+    let since = mcu.sys().effective_instruction_count();
+    let name = bench.pinout.circuits.iter().find(|c| c.part == "bmi160").unwrap().name.clone();
+    bench.chip.with_imu(&name, |imu| imu.transaction(0, since));
+    let run_ticks = 160 * physics::SPAN;
     let opts = crate::Options {
-        live: true, external: true, imu: true, trace: false, trace_duty: false,
-        image: Default::default(), ram_kib: 64, end: 160 * physics::SPAN,
+        external: true, trace: false, trace_duty: false,
+        image: Default::default(), ram_kib: 64, 
     };
     // Exercise the real latch and DRDY scheduler without running a CPU.
-    while bench.ticks < opts.end {
+    while bench.ticks < run_ticks {
         bench.inject(&opts).unwrap();
-        bench.ticks = bench.deadline(opts.end);
+        bench.ticks = bench.deadline(run_ticks);
         bench.chip.skip_to(bench.ticks);
     }
     bench.advance_motion(true);
@@ -427,7 +430,8 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     assert_ne!(row.flags & latest_io::IMU_VALID, 0);
     let rises: Vec<_> = bench.events.iter()
         .filter(|e| e[1] == 5 && e[2] == 1).map(|e| e[0]).collect();
-    assert_eq!(rises.len(), 40);
+    // One a period from the configuration on, short of the run's last tick.
+    assert_eq!(rises.len(), 39);
     assert_eq!(row.imu_hz, 100);
     assert!(rises.windows(2).all(|p| (p[1] - p[0]) * u64::from(row.imu_hz) == 1000 * PER_MS));
     assert_eq!(row.duty, [-0.6, 0.6]);

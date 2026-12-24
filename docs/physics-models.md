@@ -11,6 +11,10 @@ collide with each other. A contact uses the smaller of the two friction
 coefficients. Contacts are computed afresh each step, so points do not travel
 round with a turning wheel.
 
+Beside an edge of a box, a contact is computed with the piece of the box within
+half a metre of the part: Parry's tolerances are finer than rounding at
+coordinates of tens of metres, and the floor's boxes are longer than that.
+
 - **Wheels and castor roller.** A rolling part is a 20 µm wide tread, which
   keeps only rim contacts, plus a shoulder cylinder of the full width, 0.5 mm
   smaller in radius. The narrow tread avoids scrub in a turn on the spot. The
@@ -197,8 +201,7 @@ What the simulated robots do differently from real ones. Each line is a place to
 - The K10+ loiters at walls and corners, and may stop there with a fault.
 - The K10+ follows walls by bumping, and covers a small room slowly.
 - The K10+'s inertial sensor is quieter than the robot's: vertical acceleration spreads over 9.8 to 10.2 m/s², not 9.1 to 11.0, and the gyro has almost no bias.
-- The K10+'s scanner turns at a constant 312 rpm; the robot's at 317 to 322.
-- A K10+'s wheel held against a wall draws about 54 log units; the robot's highest reading is 48 ([figures](../robots/k10-plus/README.md#figures)).
+- Glass is a wall to every scanner. A K10+'s beam goes through a shower's glass except head-on, and its map shows reflections beyond the walls.
 - Scanner ranges have no noise; a K10+'s at rest spread 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m.
 - The K10+'s software may read a full pack as low, and then refuse to start.
 - The K10+'s docking and charging are not modelled.

@@ -2,6 +2,7 @@
 import AppKit
 import Combine
 import Foundation
+import Observation
 import simd
 
 /// Runs the production Swift session against the worker packaged for the GUI.
@@ -129,6 +130,56 @@ struct SessionChecks {
     precondition(!scans.take().beamsChanged)
     print("LIDAR_STATIONARY_OK 359 -> 0, newer tick retained")
     print("SCANNER_OK stopped, 300 rpm, sweep cleared on stop")
+  }
+
+  /// Whether `change` has a view that did `read` built again.
+  @MainActor static func rebuilds(_ read: () -> Void, _ change: () -> Void) -> Bool {
+    nonisolated(unsafe) var told = false
+    withObservationTracking(read) { told = true }
+    change()
+    return told
+  }
+
+  /// After the start, the session screen and a change of robot ask the engine
+  /// for no robot: each read blocked the window.
+  @MainActor static func checkRobotsReadOnce() throws {
+    _ = RobotChoice.all
+    let engine = RobotCatalog.library
+    RobotCatalog.library = URL(fileURLWithPath: "/nowhere/libsweepersim_engine.dylib")
+    defer { RobotCatalog.library = engine }
+    let robots = RobotChoice.all
+    precondition(robots.allSatisfy { $0.engine != nil }, "The engine was asked for the robots again")
+    for robot in robots { _ = try RobotCatalog.geometry(of: robot.value).get() }
+    print("ROBOTS_READ_ONCE_OK \(robots.count) robots and their figures from the first read")
+  }
+
+  /// The run hands the window a batch every 50 ms. A view is built again for
+  /// what it has read and for nothing else.
+  @MainActor static func checkQuietRun(api: TraceLibrary) {
+    let run = LinuxRun(trace: api), output = LinuxOutput(trace: api)
+    func take(_ line: String) -> LinuxOutput.Batch {
+      output.consume(line)
+      return output.take()
+    }
+    let pose = "POSE x=1 y=2 yaw=0 rays=360"
+    run.apply(take(pose))
+    run.apply(take("SCAN_RAYS [[1,10,0,0,1,0,1]]"))
+    func all() {
+      _ = (run.phase, run.failure, run.log, run.mcuLog, run.counters, run.effectiveSpeed, run.livePose?.x)
+      _ = (run.poseTrail, run.scanBeams, run.scanner, run.robotMap, run.mcuRecording.total, run.traceGaps)
+    }
+    precondition(!rebuilds(all) { run.apply(LinuxOutput.Batch()) }, "An empty batch rebuilt a view")
+    precondition(
+      !rebuilds({ _ = run.livePose?.x }) { run.apply(take(pose)) }, "A standing robot rebuilt a view of its pose")
+    let sweep = take("SCAN_RAYS [[2,10,0,0,2,0,2]]")
+    precondition(rebuilds({ _ = run.scanBeams }) { run.apply(sweep) })
+    let next = take("SCAN_RAYS [[3,10,0,0,3,0,3]]")
+    precondition(
+      !rebuilds({ _ = (run.phase, run.log, run.hasPose, run.scanBeamCount) }) { run.apply(next) },
+      "A sweep rebuilt views that do not show it")
+    let event = take("MCU_EVENTS [[100,8,1,0]]")
+    precondition(rebuilds({ _ = run.mcuRecording }) { run.apply(event) }, "A transfer did not reach its view")
+    print("QUIET_RUN_OK a view is built again for what it reads, and for nothing else")
   }
 
   /// The Linux serial lines and the panel keys, as the analyzer's lanes get
@@ -1122,13 +1173,15 @@ struct SessionChecks {
     precondition([2, 7, 11].allSatisfy { registers[$0] != 0 })
     print("INSPECTOR_OK 23 core registers, VTOR, 13 serial registers")
     let request: [UInt8] = [0xaa, 0x02, 0x01, 0x80, 0x00, 0x2f]
-    precondition(
-      run.mcuRecording.channels[.rx]?.map(\.a) == Array(repeating: request, count: 4).flatMap { $0 })
+    // The stand-in repeats its four requests until the firmware listens.
+    let burst = Array(repeating: request, count: 4).flatMap { $0 }
+    let asked = run.mcuRecording.channels[.rx]?.map(\.a) ?? []
+    precondition(!asked.isEmpty && asked == Array(repeating: burst, count: asked.count / burst.count).flatMap { $0 })
     precondition(run.mcuRecording.count(.tx) > 0 && state.replies > 0)
     let before = state.replies
     print("OEM_UART_OK \(run.mcuRecording.count(.rx)) B RX, \(run.mcuRecording.count(.tx)) B TX, replies=\(before)")
     try await goal(.reply)
-    precondition(state.replies > before && run.mcuRecording.count(.rx) == 48)
+    precondition(state.replies > before && run.mcuRecording.count(.rx) == asked.count + burst.count)
     let previousData = state.dataBytes
     try await goal(.imu)
     precondition(state.dataBytes > previousData)
@@ -1140,13 +1193,13 @@ struct SessionChecks {
     let transferCSV = try run.mcuRecording.api!.transfersCSV(events)
     precondition(transferCSV.split(separator: "\n").count == events.count + 1)
 
+    // With too little RAM the firmware never gets to answer.
     try await start(ram: 48)
-    run.runBench()
-    try await until { !run.running }
-    precondition(run.failure == "RAM Test Failure" && state.ticks > 0)
+    try await step(72_000_000 * 3)
+    precondition(run.running && !state.version && state.replies == 0 && run.failure == nil)
     try await start()
-    precondition(run.running && state.ticks == 0 && run.failure == nil)
-    print("ERROR_RECOVERY_OK 48 KiB, 64 KiB restart")
+    precondition(run.running && state.ticks == 0)
+    print("RESTART_OK 48 KiB, 64 KiB restart")
 
     try await drive(0.18, 0)
     try await step(72_000_000 * 5)
@@ -1182,7 +1235,8 @@ struct SessionChecks {
       var drive = [(tick: UInt64, duty: Double, speed: Double)]()
       var brake = false
       try await start(scene: NativeRuntime.placing(scene, at: at))
-      let watch = run.$bench.sink { next in
+      var watching = true
+      func see(_ next: Snapshot?) {
         guard let next else { return }
         for event in next.sensors?.changes ?? [] {
           if closed == nil && event.text.contains("Bumper On") { closed = event.tick }
@@ -1190,11 +1244,23 @@ struct SessionChecks {
         }
         if let sample = run.mcuRecording.scan.drive(next) { drive.append(sample) }
       }
+      // Told before each new state, it sees the one that is about to go.
+      func follow() {
+        withObservationTracking { _ = run.bench } onChange: {
+          MainActor.assumeIsolated {
+            guard watching else { return }
+            see(run.bench)
+            follow()
+          }
+        }
+      }
+      follow()
       run.driveBench(0.18, 0)
       try await until { !run.running || (run.bench?.ticks ?? 0) >= 432_000_000 }
       run.togglePause()
       try await benchIdle(run)
-      watch.cancel()
+      watching = false
+      see(run.bench)
       let io = state.sensors!
       let m = state.motion!
       precondition(m.command == [0.18, 0] && run.paused)
@@ -1224,9 +1290,11 @@ struct SessionChecks {
       checkRobotLive(api: trace)
       try checkRobotLiveFormatting(api: trace, runtime: viewLibrary)
       try checkDrawnSensors(runtime: viewLibrary)
-      try checkEditedRobot(runtime: viewLibrary)
+      try await checkEditedRobot(runtime: viewLibrary)
       try checkFrontWordIsClear(runtime: viewLibrary)
       try checkLinuxOutput(api: trace)
+      checkQuietRun(api: trace)
+      try checkRobotsReadOnce()
       try checkLinuxEvents(api: trace)
       try checkTraceRetention(api: trace)
       try checkBenchView(api: trace)

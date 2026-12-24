@@ -56,6 +56,25 @@ pub(super) fn milestone_line(line: &str) -> bool {
         || follows(line, "rovision.sh", "not found")
 }
 
+/// The MCU's console, put together line by line.
+#[derive(Default)]
+pub(crate) struct McuLines(Vec<u8>);
+
+impl McuLines {
+    /// The line that `byte` completes, if it is one to show.
+    pub(crate) fn push(&mut self, byte: u8) -> Option<String> {
+        if byte != b'\n' {
+            self.0.push(byte);
+            if self.0.len() < 4096 {
+                return None;
+            }
+        }
+        let text = String::from_utf8_lossy(&self.0).trim().to_owned();
+        self.0.clear();
+        (!text.is_empty() && safe_mcu(&text)).then_some(text)
+    }
+}
+
 /// MCU console lines that are safe to show: status words only, nothing that
 /// could carry keys, identifiers or raw addresses.
 pub(super) fn safe_mcu(line: &str) -> bool {

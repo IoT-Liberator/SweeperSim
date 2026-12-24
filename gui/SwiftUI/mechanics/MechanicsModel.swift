@@ -26,8 +26,7 @@ struct RobotRecord {
     }
     guard let list = try? String(contentsOf: robots.appendingPathComponent("registry.tsv"), encoding: .utf8)
     else { fatalError("Missing robots/registry.tsv") }
-    guard let library = RobotCatalog.library, let robots = try? RobotCatalog.read(library: library)
-    else { fatalError("The engine lists no robots") }
+    guard let robots = try? RobotCatalog.builtIn.get() else { fatalError("The engine lists no robots") }
     let lines = list.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }
     // The catalog lists the robots in the order of the registry.
     return zip(lines, robots).map { line, robot in

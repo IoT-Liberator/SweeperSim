@@ -165,7 +165,7 @@ fn wheel(part: Part, profile: &[[f64; 2]], floor_mu: f64, rug_mu: Option<f64>, s
     let mut pipeline = PhysicsPipeline::new();
     let mut islands = IslandManager::new();
     let mut broad_phase = DefaultBroadPhase::new();
-    let mut narrow_phase = NarrowPhase::with_query_dispatcher(FreshContacts.chain(DefaultQueryDispatcher));
+    let mut narrow_phase = NarrowPhase::with_query_dispatcher(RobotContacts.chain(DefaultQueryDispatcher));
     let mut impulse_joints = ImpulseJointSet::new();
     let mut soft_bodies = SoftBodySet::new();
     let mut ccd = CCDSolver::new();

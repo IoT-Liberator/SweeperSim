@@ -82,8 +82,9 @@ pub(crate) fn runs_linux(processor: &ProcessorSpec) -> Option<bool> {
     processor.linux.then_some(true).or_else(|| known(&processor.chip).map(|c| c.linux))
 }
 
-/// Whether the motion processor also runs alone on the emulated board.
-pub(crate) fn bench(robot: &Robot) -> Result<(), Refusal> {
+/// Whether the motion processor also runs alone on the emulated board, the
+/// other slot left empty.
+pub(crate) fn motion_alone(robot: &Robot) -> Result<(), Refusal> {
     let motion = slots(&robot.processors).into_iter().find(|p| p.role == Role::Motion);
     let Some(motion) = motion.filter(|_| board_wired(robot)) else {
         return refuse("board_not_emulated", board_refusal());
@@ -163,6 +164,12 @@ pub const ALL: &str = "all";
 /// Whether `robot` may run with `filled`, a kind for each filled slot.
 pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Refusal> {
     let slots = slots(&robot.processors);
+    if let [_, motion] = slots[..] {
+        let alone = filled.len() == 1 && filled.get(motion.name.as_str()) == Some(&ImageKind::Image);
+        if alone && motion_alone(robot).is_ok() {
+            return Ok(());
+        }
+    }
     if filled.len() == 1 && filled.get(ALL) == Some(&ImageKind::FirmwareLibrary) {
         return Ok(());
     }
@@ -232,8 +239,11 @@ pub fn choices(robot: &Robot) -> Vec<BTreeMap<&str, ImageKind>> {
     }
     sets.retain(|set| check(robot, set).is_ok());
     // With one processor, "all" is that one.
-    if slots(&robot.processors).len() > 1 {
+    if let [_, motion] = slots(&robot.processors)[..] {
         sets.push(BTreeMap::from([(ALL, FirmwareLibrary)]));
+        if motion_alone(robot).is_ok() {
+            sets.push(BTreeMap::from([(motion.name.as_str(), Image)]));
+        }
     }
     sets
 }

@@ -143,7 +143,7 @@ struct RobotMapLegend: View {
 
 /// The sheet the inset opens: the three panes, live.
 struct RobotMapComparison: View {
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   let sceneFile: SceneFile?
   @State private var scan: ReferenceScan?
   @State private var failed = false

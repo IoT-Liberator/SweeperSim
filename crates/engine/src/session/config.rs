@@ -143,8 +143,6 @@ pub struct RobotDescriptor {
     pub choices: Vec<BTreeMap<SlotId, ImageKind>>,
     /// Why the robot's sets hold firmware libraries only.
     pub libraries_only: Option<String>,
-    /// The motion processor also runs alone, on the bench.
-    pub mcu_bench: bool,
 }
 
 /// What an app shows of one processor slot.

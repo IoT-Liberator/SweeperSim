@@ -44,8 +44,8 @@ pub struct Motion {
     floor: s50_wiring::floor::Floor,
     pub wall: Wall,
     pub inputs: crate::robot_classes::roborock_s50::mcu::switch_inputs::Inputs,
-    /// First boundary at or after the firmware reported ready: the origin
-    /// of the synthetic controller's schedule.
+    /// First boundary at or after the firmware answered for its version: the
+    /// origin of the synthetic controller's schedule.
     controller: Option<u64>,
     seq: u8,
     pub accel: [f64; 3],

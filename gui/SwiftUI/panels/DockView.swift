@@ -5,7 +5,7 @@ import SwiftUI
 /// as three tabs when the window is too narrow or too low for that.
 struct DockView: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   private enum Tab: String, CaseIterable, Identifiable {
     case linux, mcu, analyzer

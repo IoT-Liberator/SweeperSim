@@ -5,7 +5,7 @@ import SwiftUI
 /// dock below. The right column is the window's inspector.
 struct SimulationScreen: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
 
   private let minDock = 120.0
   @State private var dragStart: Double?
@@ -55,33 +55,21 @@ struct SimulationScreen: View {
 
 // MARK: - The scene
 
+// Each part is a view of its own, so that a change of the run builds only the
+// part that shows it.
+
 struct ScenePane: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   @ObservedObject var lens: SceneCamera
-  @GestureState private var drag = CGSize.zero
-  @GestureState private var pinch: CGFloat = 1
   /// Where the robot, the follow camera and the scanner's beam are drawn from.
   @State private var source = PoseSource()
 
-  private func clampZoom(_ z: Double) -> Double { min(6, max(0.65, z)) }
-
-  private var pose: [Double]? {
-    if let p = run.livePose { return [p.x, p.y, p.yaw] }
-    return nil
-  }
-
-  /// Freeze the view where the render loop last put it. The POSE sample
-  /// alone can be several frames behind the robot on screen.
-  private var displayedCentre: SIMD2<Double>? {
-    guard let p = run.livePose else { return nil }
-    return source.presented.map { SIMD2($0.x, $0.y) } ?? SIMD2(p.x, p.y)
-  }
-
   var body: some View {
     ZStack {
-      sceneLayer.ignoresSafeArea(.container, edges: .top)
-      overlays
+      SceneContent(ui: ui, run: run, lens: lens, source: source)
+        .ignoresSafeArea(.container, edges: .top)
+      SceneOverlays(ui: ui, run: run, lens: lens, source: source)
     }
     .background(Theme.window)
     .onChange(of: ui.sceneFile?.source) {
@@ -89,20 +77,39 @@ struct ScenePane: View {
       if lens.fixedCentre != nil { lens.showWholeScene() }
     }
   }
+}
 
-  // MARK: Scene
+private func clampZoom(_ z: Double) -> Double { min(6, max(0.65, z)) }
 
-  @ViewBuilder private var sceneLayer: some View {
+/// Freeze the view where the render loop last put it. The POSE sample alone can
+/// be several frames behind the robot on screen.
+@MainActor private func displayedCentre(_ run: LinuxRun, _ source: PoseSource) -> SIMD2<Double>? {
+  guard let p = run.livePose else { return nil }
+  return source.presented.map { SIMD2($0.x, $0.y) } ?? SIMD2(p.x, p.y)
+}
+
+/// The scene, the labels that lie on it and the gestures that move it. It is
+/// built for every sample of the robot and its scanner.
+private struct SceneContent: View {
+  @ObservedObject var ui: RobotUI
+  let run: LinuxRun
+  @ObservedObject var lens: SceneCamera
+  let source: PoseSource
+  @GestureState private var drag = CGSize.zero
+  @GestureState private var pinch: CGFloat = 1
+
+  private var pose: [Double]? {
+    if let p = run.livePose { return [p.x, p.y, p.yaw] }
+    return nil
+  }
+
+  var body: some View {
     if let sceneFile = ui.sceneFile {
       GeometryReader { proxy in
         let _ = source.attach(run.truth)
         let _ = source.push(pose, scene: "\(sceneFile.source) \(run.robot.value)")
         let at = pose ?? sceneFile.start
-        let camera = SceneProjection(
-          sceneFile: sceneFile, size: proxy.size, pose: at, quarter: lens.quarter, overhead: lens.overhead,
-          zoom: clampZoom(lens.zoom * pinch),
-          pan: CGSize(width: lens.pan.width + drag.width, height: lens.pan.height + drag.height),
-          follow: lens.follow && pose != nil, fixedCentre: lens.fixedCentre)
+        let camera = camera(sceneFile, proxy.size)
         let history = ScanHistory()
         let _ = history.setTrail(run.poseTrail)
         let _ = history.setBeams(run.scanBeams)
@@ -119,35 +126,12 @@ struct ScenePane: View {
           .id("\(run.robot.value) \(run.robotReadings)")
           .frame(width: proxy.size.width, height: proxy.size.height)
           .allowsHitTesting(false)
-          if let dock = sceneFile.dock {
-            FollowShift(source: source, camera: camera, sample: at) { shifted in
-              Label(L.mechDock, systemImage: "bolt.fill")
-                .font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 3)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                .position(shifted.project(dock[0], dock[1], 0.1))
-                .allowsHitTesting(false)
-            }
-          }
-          // The robot's room numbers, where the dock's label is drawn too.
-          if ui.showRobotMap, let rooms = run.robotMap.rooms, let fit = run.robotMap.fit {
-            FollowShift(source: source, camera: camera, sample: at) { shifted in
-              ForEach(rooms.labels, id: \.id) { label in
-                let at = fit.scene(rooms.centreMM(label))
-                Text("\(label.id)").font(.caption.weight(.bold).monospacedDigit())
-                  .padding(.horizontal, 6).padding(.vertical, 3)
-                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                  .position(shifted.project(at.x, at.y, 0.1))
-                  .accessibilityLabel(Text("\(L.mapRooms) \(label.id)"))
-              }
-              .allowsHitTesting(false)
-            }
-          }
           Color.clear.contentShape(Rectangle())
             .gesture(
               DragGesture(minimumDistance: 3)
                 .updating($drag) { value, state, _ in state = value.translation }
                 .onChanged { _ in
-                  if lens.follow { lens.setFollow(false, at: displayedCentre) }
+                  if lens.follow { lens.setFollow(false, at: displayedCentre(run, source)) }
                 }
                 .onEnded { value in
                   lens.pan.width += value.translation.width
@@ -166,6 +150,13 @@ struct ScenePane: View {
         .clipped()
       }
       .backgroundExtensionEffect()
+      // Above the effect, not under it: the copy the effect makes of its content
+      // did not paint a label again after the view changed, until something else
+      // changed it.
+      .overlay {
+        GeometryReader { proxy in labels(sceneFile, camera(sceneFile, proxy.size)) }
+          .clipped().allowsHitTesting(false)
+      }
     } else if let problem = ui.planProblem {
       ContentUnavailableView {
         Label(L.statusNoScene, systemImage: "house.slash")
@@ -181,6 +172,41 @@ struct ScenePane: View {
     }
   }
 
+  private func camera(_ sceneFile: SceneFile, _ size: CGSize) -> SceneProjection {
+    SceneProjection(
+      sceneFile: sceneFile, size: size, pose: pose ?? sceneFile.start, quarter: lens.quarter,
+      overhead: lens.overhead, zoom: clampZoom(lens.zoom * pinch),
+      pan: CGSize(width: lens.pan.width + drag.width, height: lens.pan.height + drag.height),
+      follow: lens.follow && pose != nil, fixedCentre: lens.fixedCentre)
+  }
+
+  /// The dock's name and the robot's room numbers, where the scene has them.
+  private func labels(_ sceneFile: SceneFile, _ camera: SceneProjection) -> some View {
+    let at = pose ?? sceneFile.start
+    return ZStack {
+      if let dock = sceneFile.dock {
+        FollowShift(source: source, camera: camera, sample: at) { shifted in
+          Label(L.mechDock, systemImage: "bolt.fill")
+            .font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 3)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .position(shifted.project(dock[0], dock[1], 0.1))
+        }
+      }
+      if ui.showRobotMap, let rooms = run.robotMap.rooms, let fit = run.robotMap.fit {
+        FollowShift(source: source, camera: camera, sample: at) { shifted in
+          ForEach(rooms.labels, id: \.id) { label in
+            let at = fit.scene(rooms.centreMM(label))
+            Text("\(label.id)").font(.caption.weight(.bold).monospacedDigit())
+              .padding(.horizontal, 6).padding(.vertical, 3)
+              .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+              .position(shifted.project(at.x, at.y, 0.1))
+              .accessibilityLabel(Text("\(L.mapRooms) \(label.id)"))
+          }
+        }
+      }
+    }
+  }
+
   private var sceneDescription: String {
     let view = lens.overhead ? L.viewTop : L.viewIso
     let where_: String
@@ -191,14 +217,21 @@ struct ScenePane: View {
     }
     return L.sceneName(view: view, pose: where_)
   }
+}
 
-  // MARK: Overlays
+/// What floats over the scene: the layers, the notes, the camera's controls and
+/// the robot's own map.
+private struct SceneOverlays: View {
+  @ObservedObject var ui: RobotUI
+  let run: LinuxRun
+  @ObservedObject var lens: SceneCamera
+  let source: PoseSource
 
-  private var overlays: some View {
+  var body: some View {
     VStack(spacing: 0) {
       HStack(alignment: .top, spacing: 12) {
         VStack(alignment: .leading, spacing: 8) {
-          layerChips
+          LayerChips(ui: ui, run: run)
           if run.isBench {
             Label(L.mcuStandingStill, systemImage: "cpu")
               .font(.caption).foregroundStyle(.secondary)
@@ -217,7 +250,7 @@ struct ScenePane: View {
         Spacer(minLength: 0)
         VStack(alignment: .trailing, spacing: 8) {
           viewPicker
-          zoomControls
+          ZoomControls(run: run, lens: lens, source: source)
         }
       }
       Spacer(minLength: 0)
@@ -229,7 +262,39 @@ struct ScenePane: View {
     .padding(12)
   }
 
-  private var layerChips: some View {
+  private var brushLegend: some View {
+    VStack(alignment: .leading, spacing: 3) {
+      Text(L.brushEstimates).fontWeight(.semibold)
+      if ui.showMainBrush {
+        Label { Text(L.layerMainBrush) } icon: {
+          Image(systemName: "rectangle.fill").foregroundStyle(Theme.ok)
+        }
+      }
+      if ui.showSideBrush { Label(L.brushArcs, systemImage: "scribble") }
+    }
+    .font(.caption).fixedSize(horizontal: false, vertical: true)
+    .padding(.horizontal, 8).padding(.vertical, 5)
+    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10))
+    .accessibilityElement(children: .combine)
+    .help(L.brushEstimated)
+  }
+
+  private var viewPicker: some View {
+    Picker(L.viewLabel, selection: $lens.overhead) {
+      Text(L.viewTop).tag(true)
+      Text(L.viewIso).tag(false)
+    }
+    .pickerStyle(.segmented).labelsHidden().frame(width: 190)
+    .padding(4).glassEffect(.regular, in: Capsule())
+    .onChange(of: lens.overhead) { lens.pan = .zero }
+  }
+}
+
+private struct LayerChips: View {
+  @ObservedObject var ui: RobotUI
+  let run: LinuxRun
+
+  var body: some View {
     GlassEffectContainer(spacing: 6) {
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 6) {
@@ -286,35 +351,14 @@ struct ScenePane: View {
     otherLayers
     mapLayer.toggleStyle(ChipToggleStyle(tint: Theme.linuxDomain))
   }
+}
 
-  private var brushLegend: some View {
-    VStack(alignment: .leading, spacing: 3) {
-      Text(L.brushEstimates).fontWeight(.semibold)
-      if ui.showMainBrush {
-        Label { Text(L.layerMainBrush) } icon: {
-          Image(systemName: "rectangle.fill").foregroundStyle(Theme.ok)
-        }
-      }
-      if ui.showSideBrush { Label(L.brushArcs, systemImage: "scribble") }
-    }
-    .font(.caption).fixedSize(horizontal: false, vertical: true)
-    .padding(.horizontal, 8).padding(.vertical, 5)
-    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10))
-    .accessibilityElement(children: .combine)
-    .help(L.brushEstimated)
-  }
+private struct ZoomControls: View {
+  let run: LinuxRun
+  @ObservedObject var lens: SceneCamera
+  let source: PoseSource
 
-  private var viewPicker: some View {
-    Picker(L.viewLabel, selection: $lens.overhead) {
-      Text(L.viewTop).tag(true)
-      Text(L.viewIso).tag(false)
-    }
-    .pickerStyle(.segmented).labelsHidden().frame(width: 190)
-    .padding(4).glassEffect(.regular, in: Capsule())
-    .onChange(of: lens.overhead) { lens.pan = .zero }
-  }
-
-  private var zoomControls: some View {
+  var body: some View {
     HStack(spacing: 2) {
       if !lens.overhead {
         iconButton("rotate.left", L.viewRotateLeft) {
@@ -337,10 +381,10 @@ struct ScenePane: View {
       .accessibilityValue(Text(L.viewZoomSpoken(percent: Int((lens.zoom * 100).rounded()))))
       iconButton("plus", L.viewZoomIn) { lens.zoom = clampZoom(lens.zoom * 1.3) }
       Divider().frame(height: 16)
-      let following = lens.follow && pose != nil
+      let following = lens.follow && run.hasPose
       Toggle(isOn: Binding(
-        get: { lens.follow && pose != nil },
-        set: { lens.setFollow($0, at: displayedCentre) }
+        get: { lens.follow && run.hasPose },
+        set: { lens.setFollow($0, at: displayedCentre(run, source)) }
       )) {
         Image(systemName: "scope").font(.system(size: 13, weight: .medium))
           .frame(width: 28, height: 24).contentShape(Rectangle())
@@ -357,7 +401,7 @@ struct ScenePane: View {
       .help(following ? L.viewUnfollow : L.viewFollow)
       .accessibilityLabel(Text(L.viewFollow))
       .accessibilityAddTraits(following ? .isSelected : [])
-      .disabled(pose == nil)
+      .disabled(!run.hasPose)
     }
     .padding(4).glassEffect(.regular, in: Capsule())
   }
@@ -381,7 +425,7 @@ struct ScenePane: View {
 /// with the scene.
 struct RobotMapInset: View {
   @ObservedObject var ui: RobotUI
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   @State private var comparing = false
 
   var body: some View {

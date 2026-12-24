@@ -8,7 +8,7 @@ private extension MechanicsModel {
 }
 
 struct MechanicsScreen: View {
-  @ObservedObject var run: LinuxRun
+  let run: LinuxRun
   @ObservedObject private var history: PhysicsHistory
   @Environment(\.colorScheme) private var scheme
   @State private var preview: MechanicsModel?

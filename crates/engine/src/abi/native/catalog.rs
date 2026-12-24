@@ -77,7 +77,7 @@ fn robot(r: &RobotDescriptor, examples: &[PathBuf]) -> Value {
     }).collect();
     json!({"name": r.model.id, "sdf": r.model.sdf.to_string_lossy(), "geometry": geometry(&r.geometry),
         "profile": r.profile, "processors": processors, "choices": choices,
-        "libraries_only": r.libraries_only, "mcu_bench": r.mcu_bench, "offered": offered})
+        "libraries_only": r.libraries_only, "offered": offered})
 }
 
 fn geometry(g: &Geometry) -> Value {

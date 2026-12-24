@@ -3,14 +3,13 @@
 
 use crate::{
     dock::Charging,
-    processor::{stm32f103::{F103, VDDA}, Processor, Value},
+    processor::Processor,
     robot,
-    s50_wiring::{circuits::Points, pinout::Pinout, power::PowerSection},
+    s50_wiring::{analog_switch, circuits::Points, pinout::Pinout, power::PowerSection},
 };
 
-/// A single analog switch serves the wall receiver and the battery board.
-/// Changes to physical sources update its table. GPIO writes select the
-/// live cell directly, including writes between two CPU batch boundaries.
+/// What the wall receiver shows the analog switch it shares with the battery
+/// board.
 pub struct Wall {
     pub(crate) response: Option<robot::WallResponse>,
     pub(crate) code: Option<u16>,
@@ -39,7 +38,7 @@ impl Wall {
 
     pub(crate) fn update(
         &mut self,
-        chip: &mut F103,
+        chip: &mut dyn Processor,
         pinout: &Pinout,
         points: &Points,
         board: Option<(&PowerSection, &Charging)>,
@@ -52,17 +51,7 @@ impl Wall {
         } else {
             return;
         };
-        let Some(switch) = points.switch else { return };
-        for (i, &source) in switch.inputs.iter().enumerate() {
-            let pair = [i & 2 != 0, i & 1 != 0];
-            let level = if pair == phase {
-                wall
-            } else {
-                board.and_then(|(b, charging)| b.switched(&charging.battery, pair, i & 4 != 0))
-            };
-            let volts = level.map(|code| f64::from(code) / 4096. * VDDA);
-            chip.set(source, volts.map_or(Value::Open, |v| Value::Numbers(vec![v])));
-        }
+        analog_switch::show(chip, points, phase, wall, board);
         self.dirty = false;
     }
 }

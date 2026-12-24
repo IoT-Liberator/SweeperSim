@@ -111,7 +111,7 @@ impl Dynamics {
             islands: IslandManager::new(),
             broad_phase: DefaultBroadPhase::new(),
             narrow_phase: NarrowPhase::with_query_dispatcher(
-                FreshContacts.chain(DefaultQueryDispatcher),
+                RobotContacts.chain(DefaultQueryDispatcher),
             ),
             bodies,
             colliders,

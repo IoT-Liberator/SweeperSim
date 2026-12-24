@@ -17,6 +17,8 @@ struct RobotChoice: Hashable {
   /// with the engine's reason.
   let engine: RobotCatalog.Robot?
   private(set) var problem: String?
+  /// The description of the user's own, nil for a built-in robot.
+  private(set) var file: String?
   /// What makes two choices the same robot.
   private let key: String
 
@@ -32,9 +34,10 @@ struct RobotChoice: Hashable {
   /// A description of the user's own.
   private init(file value: String) {
     self.value = value
+    file = value
     var listed: RobotCatalog.Robot?
     do {
-      listed = try RobotCatalog.library.map { try RobotCatalog.read(library: $0, extra: [value]) }?.last
+      listed = try RobotCatalog.robot(value)
     } catch { problem = error.localizedDescription }
     engine = listed
     model = listed?.name ?? value
@@ -44,7 +47,7 @@ struct RobotChoice: Hashable {
   }
 
   private static func listed() -> [RobotCatalog.Robot] {
-    RobotCatalog.library.flatMap { try? RobotCatalog.read(library: $0) } ?? []
+    (try? RobotCatalog.builtIn.get()) ?? []
   }
 
   static var all: [RobotChoice] {
@@ -56,10 +59,7 @@ struct RobotChoice: Hashable {
   /// the list.
   static func resolve(_ value: String?) -> RobotChoice {
     guard let value else { return all[0] }
-    let id = value.lowercased().replacingOccurrences(of: "_", with: "-")
-    if let record = RobotRecord.all.first(where: {
-      $0.name.replacingOccurrences(of: "_", with: "-") == id
-    }) { return RobotChoice(record, value: value, listed: listed()) }
+    if let record = RobotRecord.all.first(where: { RobotCatalog.key($0.name) == RobotCatalog.key(value) }) { return RobotChoice(record, value: value, listed: listed()) }
     return RobotChoice(file: value)
   }
 
@@ -67,17 +67,18 @@ struct RobotChoice: Hashable {
   var linux: RobotCatalog.Processor? { engine?.processors.first { $0.role != .motion } }
   var motion: RobotCatalog.Processor? { engine?.processors.first { $0.role == .motion } }
 
-  /// The engine's sets as the screen's two pickers show them, and the bench.
+  /// The engine's sets as the screen's two pickers show them. One that leaves the
+  /// Linux processor out runs the MCU alone, on the bench.
   var offered: [Processors] {
     guard let engine else { return [] }
     var sets = [Processors]()
     for choice in engine.choices {
+      let alone = choice["all"] == nil && linux.map { choice[$0.slot] == nil } == true
       let set = Processors(
         mcu: motion.flatMap { choice[$0.slot] } == .image ? .emulated : .library,
-        ap: linux.flatMap { choice[$0.slot] } == .image ? .emulated : .library)
+        ap: alone ? .none : linux.flatMap { choice[$0.slot] } == .image ? .emulated : .library)
       if !sets.contains(set) { sets.append(set) }
     }
-    if engine.mcuBench { sets.append(Processors(mcu: .emulated, ap: .none)) }
     return sets
   }
 

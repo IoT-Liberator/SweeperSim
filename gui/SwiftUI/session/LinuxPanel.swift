@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import AppKit
+import Observation
 import SwiftUI
 
 /// What the board last said about the scanner's turntable.
@@ -396,10 +397,10 @@ final class LinuxOutput: @unchecked Sendable {
   }
 }
 
-@MainActor
-final class LinuxRun: ObservableObject {
+@MainActor @Observable
+final class LinuxRun {
   /// The robot and its processors, as the session screen left them.
-  @Published private(set) var setup: SessionSetup
+  private(set) var setup: SessionSetup
   let bundled: BundledImages
   var robot: RobotChoice { setup.robot }
   var hasBoard: Bool { !setup.usesFirmware }
@@ -418,15 +419,21 @@ final class LinuxRun: ObservableObject {
         robots: $0.appendingPathComponent("robots"))
     }
   }
-  /// The drawn figures of the chosen robot, read from its description when it is
-  /// chosen and again for every session.
-  @Published private(set) var geometry: Result<RobotGeometry, Error>
+  /// The drawn figures of the chosen robot, taken when it is chosen and again
+  /// for every session.
+  private(set) var geometry: Result<RobotGeometry, Error>
   /// Counts those readings, so that what was built from one is built again.
   private(set) var robotReadings = 0
   private func readRobot() {
     geometry = RobotCatalog.geometry(of: modelName)
     robotReadings += 1
     if let url = modelURL { brushes.controls = try? BrushControls(url: url) }
+  }
+  /// A description of the user's own may have changed since it was read. Read
+  /// it again, off the thread that draws, before a session starts with it.
+  func rereadOwnRobot() async {
+    guard let file = robot.file else { return }
+    await Task.detached { _ = try? RobotCatalog.reread(file) }.value
   }
   /// Take the choices for the next session. A running one keeps its own.
   func apply(_ next: SessionSetup) {
@@ -437,38 +444,45 @@ final class LinuxRun: ObservableObject {
     setup = next
     if robotChanged { readRobot() }
   }
-  @Published private(set) var log = [String]()
-  @Published private(set) var mcuLog = [String]()   // "STM32 " prefixed lines from the run
-  @Published private(set) var rawOutputURL: URL?
+  private(set) var log = [String]()
+  private(set) var mcuLog = [String]()   // "STM32 " prefixed lines from the run
+  private(set) var rawOutputURL: URL?
   private(set) var logRevision = 0
   private(set) var mcuLogRevision = 0
-  @Published private(set) var counters = [String: String]()
-  @Published private(set) var phase = L.phaseReady
-  @Published private(set) var running = false
-  @Published private(set) var paused = false {
+  private(set) var counters = [String: String]()
+  private(set) var phase = L.phaseReady
+  private(set) var running = false
+  private(set) var paused = false {
     didSet { if paused != oldValue { effectiveSpeed = nil } }
   }
-  @Published private(set) var effectiveSpeed: Double?
-  @Published private(set) var syncLagging: Bool?
-  @Published private(set) var syncGapMs: Double?
+  private(set) var effectiveSpeed: Double?
+  private(set) var syncLagging: Bool?
+  private(set) var syncGapMs: Double?
 
   /// Why the engine refused or ended the run, from its error line (for
   /// instance a start pose inside an obstacle of the scene's mesh), or why
   /// the app could not start it; nil otherwise. The window shows it.
-  @Published var failure: String?
+  var failure: String?
 
   /// Current robot world pose from POSE lines. nil when no run has reported one.
-  @Published private(set) var livePose: (x: Double, y: Double, yaw: Double, rays: Int)?
+  private(set) var livePose: (x: Double, y: Double, yaw: Double, rays: Int)? {
+    didSet { if hasPose != (livePose != nil) { hasPose = livePose != nil } }
+  }
+  /// Whether there is a pose, for a view that does not show where.
+  private(set) var hasPose = false
   /// Trail of positions for explore mode track display.
-  @Published private(set) var poseTrail = [CGPoint]()
-  @Published private(set) var scanBeams = [Beam]()
+  private(set) var poseTrail = [CGPoint]()
+  private(set) var scanBeams = [Beam]() {
+    didSet { if scanBeamCount != scanBeams.count { scanBeamCount = scanBeams.count } }
+  }
+  private(set) var scanBeamCount = 0
   /// Nil until the board reports its scanner; a run without Linux never does.
-  @Published private(set) var scanner: ScannerState?
+  private(set) var scanner: ScannerState?
   /// Ask the robot's own MCU, the one that runs in step with Linux, for every
   /// byte on USART1 and USART2, every SPI2 exchange, the IMU's data-ready line
   /// and the wheel encoder edges. Off, the run sends none of it. It follows
   /// `viewNeedsTrace` and `recordMCU`.
-  @Published var traceMCU = false {
+  var traceMCU = false {
     didSet {
       guard traceMCU != oldValue, boardRun, let native, !stopping, nativeStatus == nil else { return }
       if running {
@@ -482,16 +496,24 @@ final class LinuxRun: ObservableObject {
     didSet { traceMCU = viewNeedsTrace || recordMCU }
   }
   /// The user's own request to record, whatever is on screen.
-  @Published var recordMCU = false {
+  var recordMCU = false {
     didSet { traceMCU = viewNeedsTrace || recordMCU }
   }
   /// The spans of this run that were not recorded.
-  @Published private(set) var traceGaps = TraceGaps()
-  private var mcuNow: UInt64 { max(physics.latest?.ticks ?? 0, mcuRecording.all.last?.tick ?? 0) }
-  /// The traced transfers of this run, newest two million at most.
-  private(set) var mcuRecording: Recording
+  private(set) var traceGaps = TraceGaps()
+  private var mcuNow: UInt64 { max(physics.latest?.ticks ?? 0, recording.all.last?.tick ?? 0) }
+  /// The traced transfers of this run, newest two million at most. Reading them
+  /// makes the reader follow the recording as it grows.
+  var mcuRecording: Recording {
+    _ = mcuTransfers
+    return recording
+  }
+  @ObservationIgnored private var recording: Recording
+  /// The IMU reads so far, zero unless the run was recorded throughout. Reading
+  /// it follows nothing: it is for a view that the live sample rebuilds.
+  var imuReads: Int { traceGaps.isEmpty ? recording.count(.drdy) : 0 }
   init(trace: TraceLibrary? = TraceLibrary.bundled, bundled: BundledImages = BundledImages(bundle: .main)) {
-    mcuRecording = LinuxRun.emptyRecording(trace)
+    recording = LinuxRun.emptyRecording(trace)
     self.bundled = bundled
     let process = ProcessInfo.processInfo
     let choice = RobotCatalog.modelChoice(
@@ -501,7 +523,7 @@ final class LinuxRun: ObservableObject {
     geometry = RobotCatalog.geometry(of: first.robot.value)
   }
   /// Transfers received so far; changes whenever `mcuRecording` grew.
-  @Published private(set) var mcuTransfers = 0
+  private(set) var mcuTransfers = 0
 
   private static func emptyRecording(_ trace: TraceLibrary?) -> Recording {
     let recording = Recording(api: trace)
@@ -510,7 +532,7 @@ final class LinuxRun: ObservableObject {
     return recording
   }
   /// The robot's own map, as its application believes it (`ROBOT_MAP_*`).
-  @Published private(set) var robotMap = RobotMapModel() {
+  private(set) var robotMap = RobotMapModel() {
     didSet { robotMapRevision += 1 }
   }
   /// The scene also needs pose, fit and path-only changes, including a new run.
@@ -530,7 +552,7 @@ final class LinuxRun: ObservableObject {
 
   /// Most-recent TIM2 CH3 LED PWM percentage reported by this run's MCU.
   /// Nil until the first LED_PWM line is received. On the bench it is the MCU's own register.
-  @Published private(set) var liveLedPwmPct: Double?
+  private(set) var liveLedPwmPct: Double?
 
   private var stopping = false
   /// The simulation runs on its own threads inside this process.
@@ -565,7 +587,7 @@ final class LinuxRun: ObservableObject {
     poseTrail = []
     scanBeams = []
     scanner = nil
-    mcuRecording = LinuxRun.emptyRecording(mcuRecording.api)
+    recording = LinuxRun.emptyRecording(recording.api)
     mcuTransfers = 0
     traceGaps = TraceGaps()
     physics.clear()
@@ -580,13 +602,13 @@ final class LinuxRun: ObservableObject {
   // MARK: MCU bench
 
   /// The MCU's whole state as the bench last answered; it stays after Stop.
-  @Published private(set) var bench: Snapshot?
+  private(set) var bench: Snapshot?
   /// What a running bench is waiting for, if it runs until something.
-  @Published private(set) var benchUntil: BenchGoal?
+  private(set) var benchUntil: BenchGoal?
   /// A run or a step is in flight.
-  @Published private(set) var benchBusy = false
+  private(set) var benchBusy = false
   /// Emulated time per real time of a running bench, as far as the Mac keeps up.
-  @Published var benchSpeed = 1.0
+  var benchSpeed = 1.0
   private struct BenchInputs {
     let image: Data
     let ramKiB: Int
@@ -617,7 +639,7 @@ final class LinuxRun: ObservableObject {
       failure = CocoaError(.executableLink).localizedDescription
       return
     }
-    mcuRecording = LinuxRun.emptyRecording(trace)
+    recording = LinuxRun.emptyRecording(trace)
     benchInputs = BenchInputs(
       image: image, ramKiB: ramKiB, robot: robot, library: library, scene: scene)
     benchEpoch += 1
@@ -775,17 +797,17 @@ final class LinuxRun: ObservableObject {
 
   private func receiveBench(_ state: Snapshot) {
     if state.motion != nil { physics.drain(physicsReader) }
-    mcuRecording.append(state.events)
-    if mcuTransfers != mcuRecording.total { mcuTransfers = mcuRecording.total }
-    if let motion = state.motion { mcuRecording.appendMotion(motion) }
-    let lines = mcuRecording.consoleLines
+    recording.append(state.events)
+    if let motion = state.motion { recording.appendMotion(motion) }
+    if mcuTransfers != recording.total { mcuTransfers = recording.total }
+    let lines = recording.consoleLines
     if lines.count > benchLines {
       appendConsole([], mcu: Array(lines.suffix(lines.count - benchLines)))
       benchLines = lines.count
     }
     if let scan = state.lidar {
-      mcuRecording.scan.append(scan)
-      scanBeams = mcuRecording.scan.beams
+      recording.scan.append(scan)
+      scanBeams = recording.scan.beams
       let next: ScannerState = scan.hz > 0 ? .turning(rpm: Double(scan.hz) * 60) : .stopped
       if scanner != next { scanner = next }
     }
@@ -884,7 +906,7 @@ final class LinuxRun: ObservableObject {
       }
       runtime = try NativeRuntime.open(library: library)
       guard let trace = TraceLibrary.load(library) else { throw CocoaError(.executableLink) }
-      mcuRecording = LinuxRun.emptyRecording(trace)
+      recording = LinuxRun.emptyRecording(trace)
       switch job {
       case .board, .firmware: archive = try TraceArchive(api: trace, recordings: recordings, recording: runtime)
       case .bench: archive = try TraceArchive(api: trace, recordings: recordings)
@@ -995,7 +1017,8 @@ final class LinuxRun: ObservableObject {
   func apply(_ batch: LinuxOutput.Batch) {
     appendConsole(batch.linux.lines, mcu: batch.mcu.lines,
       linuxTotal: batch.linux.total, mcuTotal: batch.mcu.total)
-    if failure == nil { failure = batch.engineError }
+    // A write, even of the same value, has its readers built again.
+    if failure == nil, let error = batch.engineError { failure = error }
     for request in batch.brushRequests { brushes.request(request) }
     if let values = batch.core {
       counters = values
@@ -1011,11 +1034,11 @@ final class LinuxRun: ObservableObject {
       if map.receive(batch.sharedMap, from: shared) { robotMap = map }
     }
     if !batch.events.isEmpty {
-      mcuRecording.append(rows: batch.events)
-      mcuTransfers = mcuRecording.total
+      recording.append(rows: batch.events)
+      mcuTransfers = recording.total
     }
     if let pose = batch.pose {
-      livePose = pose
+      if livePose.map({ $0 != pose }) ?? true { livePose = pose }
       if batch.trailChanged { poseTrail = batch.trail }
       if phase == L.phaseWaitingForStart { phase = L.phaseExploring }
     }
