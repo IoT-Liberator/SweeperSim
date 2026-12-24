@@ -3,6 +3,7 @@
 
 use crate::controls::{choose, settings};
 use crate::inspector::inspector_action;
+use crate::widgets::off_thread;
 use crate::Shared;
 use adw::prelude::*;
 use gtk::gio;
@@ -190,16 +191,26 @@ fn export_actions(actions: &Actions, st: &Shared) {
                 if let Some(w) = w.upgrade() {
                     let state = state.clone();
                     choose(&w, &title, false, true, move |path| {
-                        use std::io::Write;
-                        let mut s = state.borrow_mut();
-                        if let Some(e) = &s.run {
-                            let data = e.csv(rays, s.mcu, s.linux, s.review);
-                            if let Err(error) = std::fs::File::create_new(path)
-                                .and_then(|mut f| f.write_all(data.as_bytes()))
-                            {
-                                s.problem = error.to_string();
-                            }
-                        }
+                        let data = {
+                            let s = state.borrow();
+                            s.run
+                                .as_ref()
+                                .map(|e| e.csv(rays, s.mcu, s.linux, s.review))
+                        };
+                        let Some(data) = data else { return };
+                        let state = state.clone();
+                        off_thread(
+                            move || {
+                                use std::io::Write;
+                                std::fs::File::create_new(path)
+                                    .and_then(|mut f| f.write_all(data.as_bytes()))
+                            },
+                            move |written| {
+                                if let Err(error) = written {
+                                    state.borrow_mut().problem = error.to_string();
+                                }
+                            },
+                        );
                     });
                 }
             }),

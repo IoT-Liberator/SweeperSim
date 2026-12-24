@@ -3,14 +3,19 @@ use super::*;
 use naui_winui3::IWindowNative;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use sweepersim_gui_shared::catalog;
 use sweepersim_gui_shared::setup::{Change, File, Setup};
 use windows::Foundation::{IReference, PropertyValue};
 use windows::Win32::{
-    System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
+    Foundation::HWND,
+    System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    },
     UI::Shell::{
-        FileOpenDialog, FileSaveDialog, IFileDialog, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
-        FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+        Common::COMDLG_FILTERSPEC, FileOpenDialog, FileSaveDialog, IFileDialog,
+        FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
     },
 };
 
@@ -38,12 +43,37 @@ fn profile() -> PathBuf {
     PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
         .join("SweeperSim/board.json")
 }
-fn choose(win: &Window, field: &str) -> Result<Option<String>> {
+/// The saved board paths, with their robot read for the form.
+fn load_board(file: &Path) -> std::result::Result<Settings, String> {
+    let cfg = Settings::load(file)?;
+    catalog::robot(cfg.robot_value())?;
+    Ok(cfg)
+}
+/// The files a field's dialog shows.
+fn file_types(field: &str) -> Option<&'static str> {
+    match field {
+        "Scene" => Some("*.json"),
+        "Robot" => Some("*.sdf"),
+        "Whole" | "Mcu" | "Nav" => Some("*.dll"),
+        "ExportScan" | "ExportEvents" => Some("*.csv"),
+        _ => None,
+    }
+}
+/// Ask for `field`'s path, on the calling thread; `owner` is the window the
+/// dialog belongs to. Keep it off the thread that draws, which must go on.
+fn choose(owner: isize, field: &str) -> std::result::Result<Option<String>, String> {
+    let said = |e: windows_core::Error| e.message().to_string();
     unsafe {
-        let owner = win
-            .native_window()
-            .cast::<IWindowNative>()?
-            .WindowHandle()?;
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+            .ok()
+            .map_err(said)?;
+        let chosen = dialog(HWND(owner as *mut _), field).map_err(said);
+        CoUninitialize();
+        chosen
+    }
+}
+fn dialog(owner: HWND, field: &str) -> Result<Option<String>> {
+    unsafe {
         let dlg: IFileDialog = CoCreateInstance(
             if matches!(field, "Record" | "ExportScan" | "ExportEvents") {
                 &FileSaveDialog
@@ -66,6 +96,14 @@ fn choose(win: &Window, field: &str) -> Result<Option<String>> {
             })?;
         }
         dlg.SetOptions(flags)?;
+        if let Some(types) = file_types(field) {
+            let types = HSTRING::from(types);
+            let shown = windows_core::PCWSTR(types.as_ptr());
+            dlg.SetFileTypes(&[COMDLG_FILTERSPEC {
+                pszName: shown,
+                pszSpec: shown,
+            }])?;
+        }
         if let Err(e) = dlg.Show(Some(owner)) {
             if e.code().0 as u32 == 0x800704c7 {
                 return Ok(None);
@@ -289,20 +327,88 @@ impl Screen {
         }
         Ok(())
     }
+    fn owner(&self) -> Result<isize> {
+        let window = self.win.native_window().cast::<IWindowNative>()?;
+        Ok(unsafe { window.WindowHandle()? }.0 as isize)
+    }
+    fn hint(&self, text: &str) -> Result<()> {
+        get::<TextBlock>(&self.root, "Hint")?.SetText(&HSTRING::from(text))
+    }
+    /// Ask where, then write the scans or the events there.
+    fn export(&mut self, scans: bool) -> Result<()> {
+        let (owner, field) = (
+            self.owner()?,
+            if scans { "ExportScan" } else { "ExportEvents" },
+        );
+        self.off_thread(
+            move || choose(owner, field),
+            move |screen, chosen| {
+                let path = match chosen {
+                    Ok(Some(path)) => path,
+                    Ok(None) => return Ok(()),
+                    Err(e) => {
+                        screen.problem = e;
+                        return Ok(());
+                    }
+                };
+                let (mcu, linux) = screen.domains()?;
+                let end = screen
+                    .sim
+                    .review_tick(get::<Slider>(&screen.root, "Review")?.Value()? / 1000.);
+                let data = screen.sim.csv(scans, mcu, linux, end);
+                screen.off_thread(
+                    move || std::fs::write(path, data),
+                    |screen, written| {
+                        screen.problem = written
+                            .err()
+                            .map(|e| s::error_csv(&e.to_string()))
+                            .unwrap_or_default();
+                        Ok(())
+                    },
+                );
+                Ok(())
+            },
+        );
+        Ok(())
+    }
+    /// Ask for the path of the field `name`.
+    fn pick_path(&mut self, name: &'static str) -> Result<()> {
+        let owner = self.owner()?;
+        self.off_thread(
+            move || choose(owner, name),
+            move |screen, chosen| match chosen {
+                Ok(Some(path)) => screen.path(name)?.SetText(&HSTRING::from(path)),
+                Ok(None) => Ok(()),
+                Err(e) => screen.hint(&e),
+            },
+        );
+        Ok(())
+    }
+    /// Ask for a description file and read its robot.
+    fn pick_robot(&mut self) -> Result<()> {
+        let owner = self.owner()?;
+        self.off_thread(
+            move || {
+                let chosen = choose(owner, "Robot")?;
+                if let Some(file) = &chosen {
+                    catalog::read(file)?;
+                }
+                Ok::<_, String>(chosen)
+            },
+            |screen, chosen| match chosen {
+                Ok(Some(file)) => {
+                    screen.change(Change::RobotFile(&file))?;
+                    screen.show_setup()
+                }
+                Ok(None) => Ok(()),
+                Err(e) => screen.hint(&e),
+            },
+        );
+        Ok(())
+    }
     pub fn settings_action(&mut self, cmd: &str) -> Result<()> {
         if matches!(cmd, "ExportScan" | "ExportEvents") {
-            if let Some(path) = choose(&self.win, cmd)? {
-                let (mcu, linux) = self.domains()?;
-                let end = self
-                    .sim
-                    .review_tick(get::<Slider>(&self.root, "Review")?.Value()? / 1000.);
-                let data = self.sim.csv(cmd == "ExportScan", mcu, linux, end);
-                self.problem = std::fs::write(path, data)
-                    .err()
-                    .map(|e| s::error_csv(&e.to_string()))
-                    .unwrap_or_default();
-            }
-            return Ok(());
+            return self.export(cmd == "ExportScan");
         }
         let hint = get::<TextBlock>(&self.root, "Hint")?;
         let result = (|| -> Result<String> {
@@ -353,26 +459,38 @@ impl Screen {
                 }
                 "RemovePreset" => {
                     self.show("ConfirmRemoval", false)?;
-                    if profile().is_file() {
-                        std::fs::remove_file(profile()).map_err(fail)?;
-                    }
-                    return Ok(s::settings_paths_removed());
+                    let file = profile();
+                    self.off_thread(
+                        move || match std::fs::remove_file(file) {
+                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                            _ => Ok(()),
+                        },
+                        |screen, removed| match removed {
+                            Ok(()) => screen.hint(&s::settings_paths_removed()),
+                            Err(e) => screen.hint(&e.to_string()),
+                        },
+                    );
                 }
                 "Apply" => {
                     let cfg = self.read_settings()?;
                     self.settings_page(false)?;
                     self.replace(cfg);
                 }
-                "PickRobot" => {
-                    if let Some(file) = choose(&self.win, "Robot")? {
-                        self.change(Change::RobotFile(&file))?;
-                        self.show_setup()?;
-                    }
-                }
+                "PickRobot" => self.pick_robot()?,
                 _ => {
-                    if let Some(field) = cmd.strip_prefix("Pick") {
-                        if let Some(value) = choose(&self.win, field)? {
-                            self.path(field)?.SetText(&HSTRING::from(value))?;
+                    for name in [
+                        "Scene",
+                        "Whole",
+                        "Mcu",
+                        "Nav",
+                        "Flash",
+                        "Boot",
+                        "Kernel",
+                        "LinuxImage",
+                        "Record",
+                    ] {
+                        if cmd.strip_prefix("Pick") == Some(name) {
+                            self.pick_path(name)?;
                         }
                     }
                 }
