@@ -12,7 +12,8 @@ const INTERRUPT_ENABLE: u32 = 1 << 5;
 const POWER: u32 = 1 << 3;
 /// Clocks of one conversion after the power-up delay.
 const CONVERSION_CLOCKS: u64 = 13;
-const REFERENCE_MV: u32 = 1800;
+/// The converter's reference: the voltage of a full scale reading.
+pub const REFERENCE_MV: u32 = 1800;
 
 #[derive(Default)]
 pub struct Saradc {

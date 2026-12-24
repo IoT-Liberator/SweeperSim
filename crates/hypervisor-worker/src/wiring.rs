@@ -23,15 +23,12 @@
 use crate::wired::{FloorSensor, SwitchOutput, Wired};
 use std::collections::BTreeSet;
 use sweepersim_chip_rockchip_rk3308::{
-    self as chip, Pin, Rk3308, ADC_INPUTS, ADC_POINTS, CIRCUIT_POINTS, CIRCUIT_STRIDE,
-    PWM_CHANNELS, PWM_POINTS, SERIAL_POINTS, SERIAL_PORTS, WAITING_POINTS,
+    self as chip, Pin, Rk3308, ADC_INPUTS, ADC_POINTS, ADC_REFERENCE_MV, CIRCUIT_POINTS,
+    CIRCUIT_STRIDE, PWM_CHANNELS, PWM_POINTS, SERIAL_POINTS, SERIAL_PORTS, WAITING_POINTS,
 };
 use sweepersim_parts::{quantities, CamsenseX2, Icm43600, Pulses, Reflective, Sgm48752, Vl6180};
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::Value;
-
-/// The converter's reference.
-const ADC_REFERENCE_MV: f64 = 1800.0;
 
 struct Motion {
     part: Wired<Icm43600>,
@@ -249,7 +246,7 @@ impl Wiring {
             },
             Target::Adc(channel) => match value {
                 Value::Share(share) => {
-                    let millivolts = share.clamp(0.0, 1.0) * ADC_REFERENCE_MV;
+                    let millivolts = share.clamp(0.0, 1.0) * f64::from(ADC_REFERENCE_MV);
                     chip.set_adc(channel, millivolts.round() as u32);
                 }
                 _ => return Err(refused()),

@@ -44,6 +44,7 @@ use grf::Grf;
 use i2c::I2c;
 use nandc::Nandc;
 use saradc::Saradc;
+pub use saradc::REFERENCE_MV as ADC_REFERENCE_MV;
 use sdmmc::Sdmmc;
 use spi::Spi;
 use timer::Timer;
@@ -88,6 +89,15 @@ impl Pin {
 pub const ADC_INPUTS: u32 = 8;
 pub const SERIAL_PORTS: u32 = 5;
 pub const PWM_CHANNELS: u32 = 12;
+
+/// The first serial port's registers; those of each further one follow 64 KiB
+/// on.
+const UART0: u64 = 0xff0a_0000;
+
+/// Where serial port 0..5's registers are.
+pub const fn uart_address(port: u32) -> u64 {
+    UART0 + ((port as u64) << 16)
+}
 
 /// Point numbers: the pads from 0, 32 to a bank, then the PWM channels, the
 /// converter inputs, each serial port's receiver and the bytes waiting in it,
@@ -183,7 +193,7 @@ fn decode(address: u64) -> Option<(Block, u32)> {
     let low = (address & 0xffff) as u32;
     let (block, offset, size) = if let Some(n) = nth(0xff04_0000, 4) {
         (Block::I2c(n), low, 0x1000)
-    } else if let Some(n) = nth(0xff0a_0000, 5) {
+    } else if let Some(n) = nth(UART0, 5) {
         (Block::Uart(n), low, 0x100)
     } else if let Some(n) = nth(0xff12_0000, 3) {
         (Block::Spi(n), low, 0x1000)
