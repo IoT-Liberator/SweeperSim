@@ -148,32 +148,32 @@
      <Button x:Name="InspectWindow" HorizontalAlignment="Right" Content="$(inspector.full)  ›" Style="{ThemeResource SubtleButtonStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" ToolTipService.ToolTip="$(inspector.full) (%INSPECTOR%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%INSPECTOR.key%" Modifiers="%INSPECTOR.modifiers%"/></Button.KeyboardAccelerators></Button>
     </Grid>
     <Grid RowSpacing="5" ColumnSpacing="5"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <Grid Grid.Column="0" Grid.Row="0" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+    <Grid Grid.Column="0" Grid.Row="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(telemetry.position)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value0" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail0" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
-<Grid Grid.Column="1" Grid.Row="0" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+<Grid Grid.Column="1" Grid.Row="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(telemetry.velocity)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value1" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
-<Grid Grid.Column="2" Grid.Row="0" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+<Grid Grid.Column="2" Grid.Row="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(telemetry.wheel_pwm)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value2" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail2" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
-<Grid Grid.Column="0" Grid.Row="1" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+<Grid Grid.Column="0" Grid.Row="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(telemetry.encoders)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value3" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail3" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
-<Grid Grid.Column="1" Grid.Row="1" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+<Grid Grid.Column="1" Grid.Row="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(sensor.imu) · SPI2" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value4" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail4" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
-<Grid Grid.Column="2" Grid.Row="1" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+<Grid Grid.Column="2" Grid.Row="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(telemetry.lidar)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value5" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail5" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
