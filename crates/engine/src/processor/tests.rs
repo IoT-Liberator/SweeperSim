@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{allwinner_r16::R16, stm32f103::F103, Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value};
+use super::{allwinner_r16::{LinuxChip, Options, R16}, stm32f103::F103, Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value};
 use crate::{processor::stm32f103::VDDA, tick::PER_MS};
 
 /// Our own F103 image: enable USART2 and PB0, then for every received byte
@@ -64,7 +64,7 @@ fn run(chip: &mut dyn Processor, now: &mut u64, ticks: u64, slice: u64, out: &mu
     }
 }
 
-fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, slice: u64, port: &str, pin: &str) {
+pub(super) fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, slice: u64, port: &str, pin: &str) {
     let port = chip.point(port, PointKind::Serial).unwrap();
     let pin = chip.point(pin, PointKind::Pin).unwrap();
     let mut out = Vec::new();
@@ -291,21 +291,92 @@ fn places_that_cannot_be_are_refused_when_looked_up() {
     }
 }
 
-/// The worker as cargo builds it beside this test.
-fn worker() -> std::path::PathBuf {
-    std::env::var_os("SWEEPERSIM_UNICORN_WORKER").map(Into::into).unwrap_or_else(|| {
+/// An R16 running `program`, on the worker as cargo builds it beside this test
+/// and the patched Unicorn of `SWEEPERSIM_UNICORN_DIR`.
+fn r16(program: Vec<u8>, options: Options) -> R16 {
+    let worker = std::env::var_os("SWEEPERSIM_UNICORN_WORKER").map(Into::into).unwrap_or_else(|| {
         let exe = std::env::current_exe().unwrap();
         exe.parent().unwrap().parent().unwrap().join(format!("sweepersim-unicorn-worker{}", std::env::consts::EXE_SUFFIX))
-    })
+    });
+    let dir = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_UNICORN_DIR").expect("set SWEEPERSIM_UNICORN_DIR"));
+    let library = dir.join(if cfg!(windows) { "unicorn.dll" } else { "libunicorn.2.dylib" });
+    R16::program(worker, library, dir, program, options).unwrap()
 }
 
 #[test]
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims, and the built worker"]
 fn the_r16_echoes_and_toggles() {
-    let dir = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_UNICORN_DIR").expect("set SWEEPERSIM_UNICORN_DIR"));
-    let mut chip = R16::program(worker(), dir.join("libunicorn.2.dylib"), dir, linux_guest()).unwrap();
+    let mut chip = r16(linux_guest(), Options::default());
     any_chip_echoes_and_toggles(&mut chip, PER_MS, "UART2", "PG13");
     assert_eq!(chip.registers().len(), 2);
-    assert_eq!(&*chip.read(0x4000_0000, 4).unwrap(), 0xE308_1800u32.to_le_bytes());
+    assert_eq!(&*chip.read(0x4000_8000, 4).unwrap(), 0xE308_1800u32.to_le_bytes());
     assert!(chip.read(0x1000_0000, 4).is_err());
+}
+
+/// Turn the MMU on with RAM also where a kernel has its linear map, go there,
+/// arm the timer 2 ms ahead and wait for it with interrupts masked. The timer's
+/// instructions are a kernel's own: its value from r0, its control from r3.
+fn idle_guest() -> Vec<u8> {
+    [
+        0xE304_0000u32, // movw r0, #0x4000
+        0xE344_0000,    // movt r0, #0x4000: the translation table
+        0xE300_1C02,    // movw r1, #0x0c02
+        0xE344_1000,    // movt r1, #0x4000: a section of RAM, read and write
+        0xE301_2000,    // movw r2, #0x1000
+        0xE780_1002,    // str r1, [r0, r2]: at 0x40000000
+        0xE303_2000,    // movw r2, #0x3000
+        0xE780_1002,    // str r1, [r0, r2]: and at 0xc0000000
+        0xEE02_0F10,    // mcr p15, 0, r0, c2, c0, 0: TTBR0
+        0xE3A0_3001,    // mov r3, #1
+        0xEE03_3F10,    // mcr p15, 0, r3, c3, c0, 0: domain 0 is a client
+        0xEE11_3F10,    // mrc p15, 0, r3, c1, c0, 0
+        0xE383_3001,    // orr r3, r3, #1
+        0xEE01_3F10,    // mcr p15, 0, r3, c1, c0, 0: MMU on
+        0xE308_4044,    // movw r4, #0x8044
+        0xE34C_4000,    // movt r4, #0xc000
+        0xE12F_FF14,    // bx r4
+        0xE30B_0B80,    // at 0xc0008044: movw r0, #48000
+        0xEE0E_0F12,    // mcr p15, 0, r0, c14, c2, 0: the timer's value
+        0xE3A0_3001,    // mov r3, #1
+        0xEE0E_3F32,    // mcr p15, 0, r3, c14, c2, 1: armed
+        0xE320_F003,    // wfi
+        0xEAFF_FFFD,    // b back to it
+    ]
+    .iter()
+    .flat_map(|op| op.to_le_bytes())
+    .collect()
+}
+
+#[test]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims, and the built worker"]
+fn the_r16_promises_nothing_while_its_guest_may_sleep() {
+    for beside in [false, true] {
+        let options = Options { beside, ..Options::default() };
+        let mut chip = r16(idle_guest(), options);
+        let mut out = Vec::new();
+        assert_eq!(chip.begin(PER_MS / 2).unwrap(), PER_MS / 2, "it runs code");
+        // The timer's instructions cost a few ticks of their own.
+        assert!(chip.finish(&mut out).unwrap() >= PER_MS / 2);
+        assert_eq!(chip.slept(), None);
+        assert_eq!(chip.begin(PER_MS).unwrap(), chip.now(), "it may sleep");
+        let stopped = chip.finish(&mut out).unwrap();
+        // The timer wakes it, 2 ms after it was armed in the first 0.5 ms.
+        assert!(stopped > 2 * PER_MS && stopped < 3 * PER_MS, "{stopped}");
+        assert!(chip.slept().is_some_and(|skipped| skipped > 0));
+    }
+}
+
+#[test]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims, and the built worker"]
+fn the_r16_says_that_its_worker_died_and_keeps_its_time() {
+    let mut chip = r16(linux_guest(), Options::default());
+    chip.begin(PER_MS).unwrap();
+    chip.finish(&mut Vec::new()).unwrap();
+    let pid = chip.describe().split_once("pid=").unwrap().1.split(' ').next().unwrap().to_owned();
+    let kill = if cfg!(windows) { ("taskkill", ["/F", "/PID"]) } else { ("kill", ["-9", "--"]) };
+    assert!(std::process::Command::new(kill.0).args(kill.1).arg(pid).status().unwrap().success());
+    // Posting may still succeed; the end of the slice cannot.
+    let why = chip.begin(2 * PER_MS).err().or_else(|| chip.finish(&mut Vec::new()).err()).unwrap();
+    assert!(why.contains("exited unexpectedly"), "{why}");
+    assert_eq!(chip.now(), PER_MS);
 }

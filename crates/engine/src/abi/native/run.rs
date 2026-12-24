@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
         let registers = processors.registers();
         let (boot, kernel, unicorn_lib, shim_dir, worker) = if registers.ap.is_some() {
             // Never read: a library boots nothing.
-            (allwinner_r16::BootSource::Directory(PathBuf::new()), None, PathBuf::new(), PathBuf::new(), None)
+            (s50_board::BootSource::Directory(PathBuf::new()), None, PathBuf::new(), PathBuf::new(), None)
         } else {
             let kernel = match processors.ap {
                 Processor::Image(image) => Some(image),
@@ -96,8 +96,8 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
                 _ => Some(unsafe { path(kernel, "kernel")? }),
             };
             let boot = match flash {
-                Some(image) => allwinner_r16::BootSource::Flash(image),
-                None => allwinner_r16::BootSource::Directory(unsafe { path(root, "root")? }),
+                Some(image) => s50_board::BootSource::Flash(image),
+                None => s50_board::BootSource::Directory(unsafe { path(root, "root")? }),
             };
             (boot, kernel, unsafe { path(unicorn_lib, "unicornLib")? },
                 unsafe { path(shim_dir, "shimDir")? }, options.worker)
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
             Processor::Image(image) => image,
             Processor::Inherit => unsafe { path(firmware, "firmware")? },
         };
-        let config = allwinner_r16::Config {
+        let config = s50_board::Config {
             robot, registers, boot, kernel, firmware, unicorn_lib, shim_dir, worker,
             scene: scene_command(unsafe { text(scene_command_ptr, "sceneCommand", MAX_SCENE)? })?,
             magnetic_field_ut: None,
@@ -121,13 +121,13 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
             trace: false,
             trace_duty: false,
             // The C ABI v1 has no such parameter: the default speed (N = 4).
-            ap_speed: allwinner_r16::ApSpeed::default(),
+            ap_speed: s50_board::ApSpeed::default(),
             map_saving,
         };
-        let mut next = allwinner_r16::apps_commands(|| session.next());
-        let mut listen = |_, report| allwinner_r16::apps_write(out, &report);
+        let mut next = s50_board::apps_commands(|| session.next());
+        let mut listen = |_, report| s50_board::apps_write(out, &report);
         session.record(power, |recorder| {
-            allwinner_r16::run_publishing(config, allwinner_r16::Publish::default(), recorder, &mut listen, &mut next)
+            s50_board::run_publishing(config, s50_board::Publish::default(), recorder, &mut listen, &mut next)
         })
     })
 }

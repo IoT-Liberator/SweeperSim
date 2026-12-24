@@ -2,7 +2,7 @@
 //! Native AP peer. The caller owns virtual time; the MCU worker owns all
 //! board state and its existing, separately joined physics worker.
 
-use crate::allwinner_r16::AP_CLOCK;
+use crate::s50_board::AP_CLOCK;
 use crate::processor::{Inspect, Inspected};
 use crate::{
     processor::{Processor, Value},

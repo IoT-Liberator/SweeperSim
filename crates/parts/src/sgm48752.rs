@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! SG Micro SGM48752, a dual four channel analog switch of the 4052 kind: two
 //! select lines join one of four inputs to each of two outputs. The board
 //! gives the levels of the select lines.

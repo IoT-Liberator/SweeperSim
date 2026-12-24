@@ -44,11 +44,11 @@ impl fmt::Display for IpcError {
         match self {
             Self::Io(e) => write!(f, "{e}"),
             Self::Layout(e) => write!(f, "shared memory: {e}"),
-            Self::Refused(e) => write!(f, "sweepersim-unicorn-worker refused the shared memory: {e}"),
-            Self::WorkerExited(e) => write!(f, "sweepersim-unicorn-worker exited unexpectedly ({e})"),
+            Self::Refused(e) => write!(f, "the emulator worker refused the shared memory: {e}"),
+            Self::WorkerExited(e) => write!(f, "the emulator worker exited unexpectedly ({e})"),
             Self::HostGone => write!(f, "the host process is gone"),
             Self::Protocol(e) => write!(f, "worker protocol: {e}"),
-            Self::Timeout(what) => write!(f, "sweepersim-unicorn-worker did not {what} in time"),
+            Self::Timeout(what) => write!(f, "the emulator worker did not {what} in time"),
         }
     }
 }
@@ -150,7 +150,6 @@ fn require_capabilities(available: u64, required: u64) -> Result<(), IpcError> {
         (caps::REGS_READ, "REGS_READ"),
         (caps::REINIT, "REINIT"),
         (caps::RX_DELIVER_TX_DRAIN, "RX_DELIVER_TX_DRAIN"),
-        (caps::SLICE_BUDGET, "SLICE_BUDGET"),
         (caps::POWER_EVENTS, "POWER_EVENTS"),
         (caps::POINTS, "POINTS"),
         (caps::DEBUG_REGS_ALL, "DEBUG_REGS_ALL"),
@@ -168,7 +167,7 @@ fn require_capabilities(available: u64, required: u64) -> Result<(), IpcError> {
     .collect::<Vec<_>>();
     let detail = if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) };
     Err(IpcError::Protocol(format!(
-        "worker capabilities {available:#x} lack {missing:#x}{detail}. Rebuild sweepersim-unicorn-worker with the host"
+        "worker capabilities {available:#x} lack {missing:#x}{detail}. Rebuild the emulator worker with the host"
     )))
 }
 
@@ -371,7 +370,7 @@ impl Host {
         self.stall_reported = true;
         let _ = writeln!(
             self.stall_sink,
-            "sweepersim-unicorn-worker pid {} has not answered {} (seq {seq}) for {:.0} s; still waiting",
+            "emulator worker pid {} has not answered {} (seq {seq}) for {:.0} s; still waiting",
             self.child.id(),
             op::name(opcode),
             waited.as_secs_f64(),
@@ -901,12 +900,12 @@ mod tests {
 
     #[test]
     fn capability_mismatch_names_the_missing_features() {
-        let required = caps::SLICE_BUDGET | caps::POINTS | caps::POWER_EVENTS;
-        require_capabilities(required | caps::REGS_READ, required).unwrap();
-        let why = require_capabilities(0x3f, required).unwrap_err().to_string();
+        let required = caps::REGS_READ | caps::POINTS | caps::POWER_EVENTS;
+        require_capabilities(required | caps::REINIT, required).unwrap();
+        let why = require_capabilities(0x1f, required).unwrap_err().to_string();
         assert!(why.contains("POWER_EVENTS, POINTS"), "{why}");
-        assert!(why.contains("Rebuild sweepersim-unicorn-worker"), "{why}");
-        assert!(!why.contains("SLICE_BUDGET"), "{why}");
+        assert!(why.contains("Rebuild the emulator worker"), "{why}");
+        assert!(!why.contains("REGS_READ"), "{why}");
         let unknown = require_capabilities(0, 1 << 63).unwrap_err().to_string();
         assert!(unknown.contains("0x8000000000000000"), "{unknown}");
     }

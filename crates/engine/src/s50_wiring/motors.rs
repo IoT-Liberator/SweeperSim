@@ -3,7 +3,8 @@
 //! peripheral state only.
 use crate::{
     processor::{Processor, Reading, Value},
-    s50_wiring::pinout::{Level, Pinout},
+    processor::Level,
+    s50_wiring::pinout::Pinout,
 };
 
 fn forward(chip: &dyn Processor, direction: Level) -> bool {

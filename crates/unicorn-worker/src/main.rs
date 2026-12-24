@@ -17,27 +17,16 @@
 mod board;
 mod engine;
 
-use sweepersim_chip_allwinner_r16::disk::Disk;
-use board::{Board, Decide};
+use sweepersim_chip_allwinner_r16::{disk::Disk, CIRCUIT_POINTS};
+use board::{Board, Boot, Decide};
 use engine::Ram;
 use sweepersim_worker_link::endpoint::{Decider, WorkerArgs};
 use sweepersim_worker_link::layout::{Profile, PROFILE_ALLWINNER_R16};
 use sweepersim_worker_link::circuit::Circuit;
-use sweepersim_worker_link::proto::{caps, op, status, DrainReply, InitRequest, PointValue, QuantumRequest, Text, Value, NOTIFY_DECISION};
-use sweepersim_worker_link::{IpcError, Worker};
+use sweepersim_worker_link::proto::{caps, op, status, BoardText, DrainReply, PointValue, QuantumRequest, Text, Value, NOTIFY_DECISION};
+use sweepersim_worker_link::{Envelope, IpcError, Worker};
 use std::path::PathBuf;
 use std::process::ExitCode;
-
-const CAPS: u64 = caps::QUANTUM
-    | caps::DECISION_NOTIFY
-    | caps::REGS_READ
-    | caps::REINIT
-    | caps::RX_DELIVER_TX_DRAIN
-    | caps::SLICE_BUDGET
-    | caps::POINTS
-    | caps::POWER_EVENTS;
-
-const _: () = assert!(CAPS & caps::ALLWINNER_R16_REQUIRED == caps::ALLWINNER_R16_REQUIRED);
 
 impl Decide for Decider<'_> {
     fn decide(&self, kind: u32) {
@@ -69,17 +58,32 @@ fn options(rest: &[String]) -> Result<Options, String> {
     })
 }
 
-/// What the text of `INIT` puts on the board: circuits, and the flash image
-/// behind the eMMC, read and written in place.
-fn board_text(text: &str) -> Result<(Vec<Circuit>, Option<Disk>), String> {
-    let (mut circuits, mut flash) = (Vec::new(), None);
+/// What the text of `INIT` says: what boots (`entry`, `kernel`, `budget`),
+/// the flash image behind the eMMC, read and written in place, and the
+/// circuits.
+fn board_text(text: &str) -> Result<(Boot, Vec<Circuit>, Option<Disk>), String> {
+    let (mut boot, mut circuits, mut flash) = (Boot::default(), Vec::new(), None);
     for line in text.lines().filter(|l| !l.is_empty()) {
-        match line.strip_prefix("flash ") {
-            Some(image) => flash = Some(Disk::open(std::path::Path::new(image), true)?),
-            None => circuits.push(line.parse()?),
+        let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let numbers = || -> Result<Vec<u64>, String> {
+            let words = rest.split(' ').map(|w| w.strip_prefix("0x").map_or_else(|| w.parse(), |h| u64::from_str_radix(h, 16)));
+            words.collect::<Result<_, _>>().map_err(|_| format!("unreadable line {line:?}"))
+        };
+        match key {
+            "entry" => {
+                let [pc, r1, r2, cpsr] = numbers()?[..] else { return Err(format!("{line:?}: expected PC R1 R2 CPSR")) };
+                (boot.pc, boot.r1, boot.r2, boot.cpsr) = (pc as u32, r1 as u32, r2 as u32, cpsr as u32);
+            }
+            "kernel" => {
+                let [offset, len] = numbers()?[..] else { return Err(format!("{line:?}: expected OFFSET LENGTH")) };
+                (boot.kernel_offset, boot.kernel_len) = (offset, len);
+            }
+            "budget" => boot.slice_budget = numbers()?.first().copied().unwrap_or(0),
+            "flash" => flash = Some(Disk::open(std::path::Path::new(rest), true)?),
+            _ => circuits.push(line.parse()?),
         }
     }
-    Ok((circuits, flash))
+    Ok((boot, circuits, flash))
 }
 
 /// The quantum thread runs at least at user-initiated quality of service
@@ -181,7 +185,7 @@ fn main() -> ExitCode {
         eprintln!("sweepersim-unicorn-worker: no stdin watcher ({e}); the end of stdin is noticed between commands");
     }
     stay_awake();
-    let mut worker = match Worker::attach(&args, CAPS, accept_profile) {
+    let mut worker = match Worker::attach(&args, caps::BOARD, accept_profile) {
         Ok(worker) => worker,
         Err(e) => {
             eprintln!("sweepersim-unicorn-worker: {e}");
@@ -195,6 +199,25 @@ fn main() -> ExitCode {
             ExitCode::from(3)
         }
     }
+}
+
+/// Look a point up, put a value on it or read it.
+fn point(board: &mut Board, opcode: u32, command: &Envelope) -> Result<PointValue, String> {
+    let io = board.devices();
+    if opcode == op::POINT {
+        let name = command.get::<Text>().as_string();
+        return Ok(PointValue::new(io.point(&name)?, &Value::Open));
+    }
+    let request: PointValue = command.get();
+    if opcode == op::GET_POINT {
+        return Ok(PointValue::new(request.point, &io.value(request.point)));
+    }
+    let value = request.value().ok_or("a value of an unknown kind")?;
+    match &value {
+        Value::Numbers(numbers) if request.point >= CIRCUIT_POINTS => io.set(request.point, numbers),
+        _ => return Err(format!("point {:#x} does not take {value:?}", request.point)),
+    }
+    Ok(PointValue::new(request.point, &value))
 }
 
 fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
@@ -223,10 +246,10 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
                 worker.set_generation(command.generation);
                 // The old engine closes before the new one maps the same RAM.
                 drop(board.take());
-                let init: InitRequest = command.get();
-                let opened = board_text(&init.board.as_string()).and_then(|(circuits, disk)| unsafe {
+                let text = command.get::<BoardText>().as_string();
+                let opened = board_text(&text).and_then(|(boot, circuits, disk)| unsafe {
                     let (unicorn, shims, sid) = (&opts.unicorn_lib, &opts.shim_dir, opts.sid_file.as_deref());
-                    Board::open(unicorn, shims, sid, disk, &circuits, ram, mmio, &init)
+                    Board::open(unicorn, shims, sid, disk, &circuits, ram, mmio, &boot)
                 });
                 match opened {
                     Ok(mut opened) => {
@@ -282,12 +305,14 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
                 Some(Ok(regs)) => worker.reply(status::OK, &regs)?,
                 Some(Err(e)) => worker.reply_text(status::ENGINE_ERROR, &e)?,
             },
-            op::POINT => {
-                let name = command.get::<Text>().as_string();
-                match board.as_mut().map(|board| board.point(&name)) {
-                    None => worker.reply_empty(status::NOT_INITIALIZED)?,
-                    Some(Ok(point)) => worker.reply(status::OK, &PointValue::new(point, &Value::Open))?,
-                    Some(Err(e)) => worker.reply_text(status::BAD_REQUEST, &e)?,
+            op::POINT | op::SET_POINT | op::GET_POINT => {
+                let Some(board) = board.as_mut() else {
+                    worker.reply_empty(status::NOT_INITIALIZED)?;
+                    continue;
+                };
+                match point(board, opcode, &command) {
+                    Ok(reply) => worker.reply(status::OK, &reply)?,
+                    Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
                 }
             }
             op::SHUTDOWN => {

@@ -682,7 +682,10 @@ dependencies = [
  "s50-mcu-registers",
  "serde_json",
  "sweepersim-chip-allwinner-r16",
+ "sweepersim-chip-rockchip-rk3308",
+ "sweepersim-cpu",
  "sweepersim-firmware",
+ "sweepersim-hypervisor-worker",
  "sweepersim-parts",
  "sweepersim-robots",
  "sweepersim-s50-serial-link",
@@ -705,6 +708,7 @@ dependencies = [
  "sweepersim-chip-rockchip-rk3308",
  "sweepersim-cpu",
  "sweepersim-parts",
+ "sweepersim-rockchip-nand",
  "sweepersim-worker-link",
 ]
 

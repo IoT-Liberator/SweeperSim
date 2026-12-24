@@ -13,7 +13,7 @@ mod spawn;
 use std::time::Duration;
 use sweepersim_worker_link::endpoint::{Host, SpawnOptions};
 use sweepersim_worker_link::layout::Profile;
-use sweepersim_worker_link::proto::{op, status, stop, InitRequest, QuantumReply, QuantumRequest};
+use sweepersim_worker_link::proto::{op, status, stop, BoardText, QuantumReply, QuantumRequest};
 use sweepersim_worker_link::ring::{GUEST_POWER, UART_TX};
 use sweepersim_worker_link::Event;
 
@@ -44,11 +44,8 @@ fn quanta_uart_pause_and_power_off() {
     let image = common::image();
     host.ram_mut()[..image.len()].copy_from_slice(image);
     // Mode 5 in X0: echo.
-    let init = InitRequest {
-        pc: 0x4000_0000,
-        r2: 5,
-        ..Default::default()
-    };
+    let mut init = BoardText::default();
+    init.set("entry 0x40000000 5");
     host.set_generation(1);
     let reply = host.call(op::INIT, &init).unwrap();
     assert_eq!(reply.status, status::OK, "{}", reply.text());

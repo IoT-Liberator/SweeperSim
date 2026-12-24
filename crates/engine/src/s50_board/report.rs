@@ -98,7 +98,7 @@ pub(crate) struct Pressed {
 }
 
 pub(crate) struct Progress {
-    pub pc: u32,
+    pub pc: u64,
     pub ap_ticks: u64,
     pub wall_s: f64,
     pub irq: u64,

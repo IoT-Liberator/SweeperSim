@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::allwinner_r16::{Clocks, MapFile, Progress};
+use crate::s50_board::{Clocks, MapFile, Progress};
 
 fn reader() -> Reader {
     Reader::new(Some("/dumps".into()), ["ap".into(), "mcu".into()])

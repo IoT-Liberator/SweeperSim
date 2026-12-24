@@ -4,7 +4,7 @@
 //! ports of the STM32F103.
 
 use crate::{
-    processor::{stm32f103, Circuit, Point, PointKind},
+    processor::{stm32f103, Circuit, Level, Point, PointKind},
     robot::{Robot, Role, Wire},
 };
 use std::collections::BTreeMap;
@@ -14,13 +14,6 @@ pub(crate) struct Serial {
     pub point: Point,
     /// The number the S50's recordings give the port.
     pub number: u8,
-}
-
-/// An output or input and the level that means the signal's sense.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Level {
-    pub point: Point,
-    pub active_high: bool,
 }
 
 /// Pairs are left then right; the currents and power outputs say their order.

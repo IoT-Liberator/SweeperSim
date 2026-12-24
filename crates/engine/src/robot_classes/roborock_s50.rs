@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Roborock S50: an STM32F103 that drives the body and an Allwinner R16 that
 //! navigates. Firmware libraries take their places here; its emulated chips
-//! run on the board (`crate::allwinner_r16`).
+//! run on the board (`crate::s50_board`).
 
 use super::{library::LibraryRobot, Class, Robot, Setup};
 
-pub(super) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, open };
+pub(super) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, open };
 
 fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
     Ok(Box::new(LibraryRobot::open(setup)?))

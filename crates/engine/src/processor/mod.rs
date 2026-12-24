@@ -6,9 +6,11 @@
 //! the simulator's ticks; a chip that counts another clock converts.
 
 pub(crate) mod allwinner_r16;
+pub(crate) mod rk3308;
 pub(crate) mod stm32f103;
+pub(crate) mod worker;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::borrow::Cow;
 
@@ -16,6 +18,13 @@ use std::borrow::Cow;
 /// that named it knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Point(pub(crate) u32);
+
+/// A pin or port and the level that means its signal's sense.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Level {
+    pub point: Point,
+    pub active_high: bool,
+}
 
 /// What a caller wants of the place it names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

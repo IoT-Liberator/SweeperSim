@@ -14,9 +14,12 @@ License. It derives from STM32F1-emulator and STM32-emulator by danish9661,
 with changes by IoT Liberator. See crates/cortexsim-core/LICENSE and
 crates/cortexsim-core/NOTICE.
 
-crates/worker-link (the shared-memory protocol) and crates/chip-allwinner-r16 (models
-of the Allwinner R16's internal peripherals) are licensed under the MIT
-License or the Apache License 2.0, at your option.
+crates/worker-link (the shared-memory protocol), crates/chip-allwinner-r16 (models
+of the Allwinner R16's internal peripherals) and crates/parts (models of the
+parts on a robot's boards) are licensed under the MIT License or the Apache
+License 2.0, at your option. Two parts, the BQ24773 charger and the BMI160
+inertial sensor, were taken from CortexSim and are under the MIT License only;
+see crates/parts/LICENSE.
 
 crates/cpu (the boundary between a board and its CPU) is licensed
 under the MIT License or the Apache License 2.0, at your option.

@@ -275,7 +275,8 @@ impl Robot {
             track: 2.0 * left_y,
             model: mechanical,
         };
-        if super::board_wired(&robot) {
+        // The S50's board has its figures read and checked with the description.
+        if super::board_wired(&robot) && robot.topology() == Topology::Distributed {
             crate::s50_wiring::pinout::Pinout::resolve(&robot)?;
             robot.power_circuit = robot.charging.is_some()
                 .then(|| crate::s50_wiring::power::PowerCircuit::parse(model.node))
@@ -440,11 +441,6 @@ pub(super) fn floor_friction(model: &Element) -> Result<Vec<(String, [f64; 2])>,
 
 impl Qmc {
     pub(super) fn parse(sensor: &Element, chip: &Element) -> Result<Self, String> {
-        let address = chip.node.attribute("address")
-            .and_then(|v| v.strip_prefix("0x"))
-            .and_then(|v| u8::from_str_radix(v, 16).ok())
-            .filter(|&v| (1..=0x7f).contains(&v))
-            .ok_or_else(|| format!("{}: expected a 7-bit address in hex", chip.path))?;
         let values = chip.sim("trim")?.numbers::<3>()?;
         if values[0] != 0.0 || values.iter().any(|v| v.fract() != 0.0 || !(-32.0..=31.0).contains(v)) {
             return Err(format!("{}: expected zero and two signed six-bit coefficients", chip.path));
@@ -463,14 +459,7 @@ impl Qmc {
         {
             return Err(format!("{}: expected positive noise and gains and a nonnegative offset limit", c.path));
         }
-        let named = |key: &str| {
-            let value = chip.node.attribute(key).filter(|v| !v.is_empty() && !v.contains(char::is_whitespace));
-            value.map(str::to_owned).ok_or_else(|| format!("{}: expected {key}=\"NAME\"", chip.path))
-        };
         Ok(Self {
-            bus: named("bus")?,
-            supply: named("supply")?,
-            address,
             trim: values.map(|v| v as i8),
             seed: sensor.sim("noise_seed")?.noise_seed()?,
             noise_rms_ut,

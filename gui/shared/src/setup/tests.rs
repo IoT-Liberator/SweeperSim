@@ -64,6 +64,10 @@ fn slots_come_from_the_catalog() {
             "sim:circuit processor=\"mcu\"",
             "sim:circuit processor=\"wheels\"",
         )
+        .replace(
+            "sim:circuit processor=\"ap\"",
+            "sim:circuit processor=\"brain\"",
+        )
         .replace(">mcu:", ">wheels:")
         .replace("<sim:board>s50_mainboard</sim:board>", "")
     }));

@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Where each signal of the K10+'s board meets its Linux processor: the
+//! `sim:wires` and `sim:circuits` of the description, resolved to the chip's
+//! points, and the figures the description gives for what stands there.
+
+use crate::{
+    processor::{Level, Point, PointKind, Processor},
+    robot::{Robot, Wire},
+};
+use std::collections::BTreeMap;
+
+/// Pairs are left then right.
+pub(crate) struct Wiring {
+    pub encoders: [Point; 2],
+    pub wheel_pwm: [Point; 2],
+    /// Asserted runs the wheel forward.
+    pub wheel_direction: [Level; 2],
+    pub wheel_power: [Level; 2],
+    /// Main brush, side brush.
+    pub brush_pwm: [Point; 2],
+    pub brush_direction: [Level; 2],
+    pub fan_pwm: Point,
+    pub fan_power: Level,
+    pub fan_tach: Point,
+    /// Left wheel, right wheel, fan, main brush, side brush.
+    pub currents: [Point; 5],
+    pub pack_voltage: Point,
+    /// Volts of the pack for each volt at its input.
+    pub pack_divider: f64,
+    /// One for each floor sensor of the description, in its order, with the
+    /// volts it reads over floor and over nothing.
+    pub floor: Vec<(Point, f64, f64)>,
+    pub bumpers: [Level; 2],
+    /// Power, Home.
+    pub keys: [Level; 2],
+    pub wheel_drop: [Level; 2],
+    pub bin_out: Level,
+    /// Left, rear and right, as the body's receivers count.
+    pub dock_receivers: [Level; 3],
+    /// Switches that nothing in the body works: they rest.
+    pub resting: Vec<Level>,
+    pub imu_accel: Point,
+    pub imu_gyro: Point,
+    pub scanner_power: Level,
+    pub scanner_ranges: Point,
+    /// The bearing of the scanner's angle zero, degrees clockwise from
+    /// forward.
+    pub scanner_zero: f64,
+    pub console: Point,
+}
+
+impl Wiring {
+    pub(crate) fn resolve(robot: &Robot, chip: &dyn Processor, processor: &str) -> Result<Self, String> {
+        let mut wires = Wires { robot, chip, processor, used: Vec::new() };
+        let pin = |w: &mut Wires, name| w.point(name, PointKind::Pin);
+        let level = |w: &mut Wires, name| w.level(name);
+        let pwm = |w: &mut Wires, name| w.point(name, PointKind::Pwm);
+        let circuit = |w: &mut Wires, name| w.point(name, PointKind::Circuit);
+        let circuits: BTreeMap<&str, _> =
+            robot.circuits.iter().filter(|(slot, _)| slot == processor).map(|(_, c)| (c.name.as_str(), c)).collect();
+        let part = |name: &str| {
+            circuits.get(name).copied().ok_or_else(|| format!("sim:circuits: no part called {name}"))
+        };
+        let number = |name: &str, key: &str| {
+            part(name)?.number::<f64>(key).map_err(|e| format!("sim:circuits: {e}"))
+        };
+        let mut floor = Vec::new();
+        for sensor in robot.floor_sensors() {
+            let name = sensor.name.as_str();
+            floor.push((circuit(&mut wires, name)?, number(name, "floor")?, number(name, "dark")?));
+        }
+        let point_of = |name: &str| chip.point(name, PointKind::Circuit).map_err(|e| format!("sim:circuits: {e}"));
+        let resting = ["drag_cloth", "water_tank", "dock_supply", "unidentified_input"];
+        Ok(Self {
+            encoders: [pin(&mut wires, "encoder_left")?, pin(&mut wires, "encoder_right")?],
+            wheel_pwm: [pwm(&mut wires, "wheel_left_pwm")?, pwm(&mut wires, "wheel_right_pwm")?],
+            wheel_direction: [level(&mut wires, "wheel_left_direction")?, level(&mut wires, "wheel_right_direction")?],
+            wheel_power: [level(&mut wires, "wheel_left_power")?, level(&mut wires, "wheel_right_power")?],
+            brush_pwm: [pwm(&mut wires, "main_brush_pwm")?, pwm(&mut wires, "side_brush_pwm")?],
+            brush_direction: [level(&mut wires, "main_brush_direction")?, level(&mut wires, "side_brush_direction")?],
+            fan_pwm: pwm(&mut wires, "fan_pwm")?,
+            fan_power: level(&mut wires, "fan_power")?,
+            fan_tach: pin(&mut wires, "fan_tach")?,
+            currents: [
+                circuit(&mut wires, "wheel_left_current")?,
+                circuit(&mut wires, "wheel_right_current")?,
+                circuit(&mut wires, "fan_current")?,
+                circuit(&mut wires, "main_brush_current")?,
+                circuit(&mut wires, "side_brush_current")?,
+            ],
+            pack_voltage: circuit(&mut wires, "pack_voltage")?,
+            pack_divider: number("switch", "pack_divider")?,
+            floor,
+            bumpers: [level(&mut wires, "bumper_left")?, level(&mut wires, "bumper_right")?],
+            keys: [level(&mut wires, "key_start")?, level(&mut wires, "key_home")?],
+            wheel_drop: [level(&mut wires, "wheel_drop_left")?, level(&mut wires, "wheel_drop_right")?],
+            bin_out: level(&mut wires, "bin_out")?,
+            dock_receivers: [
+                level(&mut wires, "dock_receiver_left")?,
+                level(&mut wires, "dock_receiver_rear")?,
+                level(&mut wires, "dock_receiver_right")?,
+            ],
+            resting: resting.into_iter().map(|name| level(&mut wires, name)).collect::<Result<_, _>>()?,
+            imu_accel: point_of("imu.accel")?,
+            imu_gyro: point_of("imu.gyro")?,
+            scanner_power: level(&mut wires, "scanner_power")?,
+            scanner_ranges: point_of("scanner.ranges")?,
+            scanner_zero: number("scanner", "zero")?,
+            console: wires.point("service_console", PointKind::Serial)?,
+        })
+        .and_then(|wiring| wires.all_used().map(|()| wiring))
+    }
+}
+
+struct Wires<'a> {
+    robot: &'a Robot,
+    chip: &'a dyn Processor,
+    processor: &'a str,
+    used: Vec<&'a str>,
+}
+
+impl<'a> Wires<'a> {
+    fn wire(&mut self, signal: &str) -> Result<(&'a str, &'a Wire), String> {
+        let (name, wire) = self
+            .robot
+            .wires
+            .get_key_value(signal)
+            .ok_or_else(|| format!("sim:wires: no wire for {signal}"))?;
+        self.used.push(name);
+        let place = wire
+            .at
+            .strip_prefix(self.processor)
+            .and_then(|at| at.strip_prefix(':'))
+            .ok_or_else(|| format!("sim:wires: {signal}: expected {}:PLACE, not {:?}", self.processor, wire.at))?;
+        Ok((place, wire))
+    }
+
+    fn resolve(&self, signal: &str, place: &str, kind: PointKind) -> Result<Point, String> {
+        self.chip.point(place, kind).map_err(|e| format!("sim:wires: {signal}: {e}"))
+    }
+
+    fn point(&mut self, signal: &str, kind: PointKind) -> Result<Point, String> {
+        let (place, wire) = self.wire(signal)?;
+        if wire.active_high.is_some() {
+            return Err(format!("sim:wires: {signal}: active means nothing here"));
+        }
+        self.resolve(signal, place, kind)
+    }
+
+    fn level(&mut self, signal: &str) -> Result<Level, String> {
+        let (place, wire) = self.wire(signal)?;
+        let active_high = wire.active_high.ok_or_else(|| format!("sim:wires: {signal}: expected active high or low"))?;
+        Ok(Level { point: self.resolve(signal, place, PointKind::Pin)?, active_high })
+    }
+
+    fn all_used(&self) -> Result<(), String> {
+        match self.robot.wires.keys().find(|signal| !self.used.contains(&signal.as_str())) {
+            Some(signal) => Err(format!("sim:wires: {signal}: the board has no such signal")),
+            None => Ok(()),
+        }
+    }
+}

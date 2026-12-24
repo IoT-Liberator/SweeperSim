@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The VL6180 through its registers, as `drivers/iio/light/vl6180.c` of Linux
 //! uses them: 16 bit addresses, high byte first.
 

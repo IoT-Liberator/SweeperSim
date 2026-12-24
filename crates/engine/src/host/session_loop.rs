@@ -41,7 +41,7 @@ impl Plan for RobotPlan {
         let (end, initial, injections, pace) = (self.end, self.initial.clone(), launch.injections, launch.pace);
         std::thread::Builder::new().name("sweepersim-robot".into()).spawn(move || {
             let _exit = OwnerExit { shared: &shared, backend: "robot" };
-            let class = robot_classes::class_of(setup.graph.robot.board.as_deref());
+            let class = robot_classes::class_of(setup.robot().board.as_deref());
             match (class.open)(setup) {
                 Ok(robot) => Owner::new(&shared, mailbox, robot, pace, end).run(injections),
                 Err(error) => shared.fail("robot", error, initial),

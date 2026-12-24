@@ -1,0 +1,4 @@
+This crate is licensed under either of the Apache License, Version 2.0
+(../../LICENSE) or the MIT License (LICENSE-MIT), at your option, except
+src/bq24773.rs and src/bmi160.rs. These two were taken from CortexSim and are
+licensed under the MIT License only (LICENSE-CortexSim).

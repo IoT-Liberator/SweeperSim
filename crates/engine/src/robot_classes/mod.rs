@@ -9,15 +9,58 @@ mod library;
 mod mijia_g1;
 mod roborock_s50;
 mod roborock_s6_pure;
+mod switchbot_k10_plus;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use library::{clock as library_clock, Setup};
+pub(crate) use library::clock as library_clock;
 
 use crate::{
+    library_runner::engine::{Graph, SceneSpec},
     processor::{Inspect, Inspected},
-    session::{Event, Input, LocalTicks, Observation, SlotId, StampTiming, VirtualTime},
+    robot::Robot as Description,
+    session::{Event, ImageArtifacts, Input, LocalTicks, Observation, SceneState, SlotId, StampTiming, VirtualTime},
 };
+use std::{collections::BTreeMap, io::Write, sync::Arc};
+
+/// What fills a robot's processors.
+#[derive(Clone)]
+pub(crate) enum Processors {
+    /// Firmware libraries in their places.
+    Libraries(Graph),
+    /// The chips themselves, emulated or virtualised, each running its image.
+    Images {
+        robot: Arc<Description>,
+        images: BTreeMap<String, ImageArtifacts>,
+        /// The seed of the body's noise.
+        seed: u64,
+    },
+}
+
+/// What a session gives its robot.
+pub(crate) struct Setup {
+    pub processors: Processors,
+    pub scene: SceneSpec,
+    /// The tick at which the run ends, if it does.
+    pub end: Option<u64>,
+    /// Ground-truth and actuator samples are published at this interval.
+    pub sample_ms: u64,
+    pub scene_state: Arc<SceneState>,
+    pub battery_soc: Option<f64>,
+    pub trace: bool,
+    /// The apps' observer text goes here.
+    pub observer: Option<Box<dyn Write + Send>>,
+}
+
+impl Setup {
+    /// The description of the robot that runs.
+    pub(crate) fn robot(&self) -> &Arc<Description> {
+        match &self.processors {
+            Processors::Libraries(graph) => &graph.robot,
+            Processors::Images { robot, .. } => robot,
+        }
+    }
+}
 
 /// Something that happened in a robot: when, how exactly that is known, and the
 /// ticks of the processor's own clock where it has one.
@@ -78,10 +121,13 @@ pub(crate) struct Class {
     pub board: &'static str,
     /// Its chips are emulated here.
     pub emulated: bool,
+    /// A register library can take an emulated processor's place.
+    pub register_libraries: bool,
     pub open: fn(Setup) -> Result<Box<dyn Robot>, String>,
 }
 
-const CLASSES: [&Class; 3] = [&roborock_s50::CLASS, &roborock_s6_pure::CLASS, &mijia_g1::CLASS];
+const CLASSES: [&Class; 4] =
+    [&roborock_s50::CLASS, &roborock_s6_pure::CLASS, &mijia_g1::CLASS, &switchbot_k10_plus::CLASS];
 
 /// The class of `board`; a board that no class knows, or none, runs firmware
 /// libraries.

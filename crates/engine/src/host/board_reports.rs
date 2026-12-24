@@ -5,7 +5,7 @@
 //! its own tick, which can lie before events already published.
 
 use crate::{
-    allwinner_r16::{apps_line, moment, Maps, Report, Scanner, AP_CLOCK},
+    s50_board::{apps_line, moment, Maps, Report, Scanner, AP_CLOCK},
     processor::Inspected,
     robot_classes::Happening,
     session::{

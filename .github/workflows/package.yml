@@ -31,6 +31,8 @@ jobs:
         run: |
           SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/macos" \
             cargo test --release --locked -p sweepersim-unicorn-worker -- --ignored --test-threads=1
+          SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/macos" \
+            cargo test --release --locked -p sweepersim-engine --lib the_r16_ -- --ignored --test-threads=1
       - name: Verify the bundle and make the disk image
         run: |
           codesign --verify --deep --strict --verbose=2 dist/SweeperSim.app
@@ -73,6 +75,7 @@ jobs:
         run: |
           $env:SWEEPERSIM_UNICORN_DIR = "$PWD\target\winui\worker"
           cargo test --release --locked -p sweepersim-unicorn-worker -- --ignored --test-threads=1
+          cargo test --release --locked -p sweepersim-engine --lib the_r16_ -- --ignored --test-threads=1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-windows
@@ -117,6 +120,8 @@ jobs:
         run: |
           SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/linux" \
             cargo test --release --locked -p sweepersim-unicorn-worker -- --ignored --test-threads=1
+          SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/linux" \
+            cargo test --release --locked -p sweepersim-engine --lib the_r16_ -- --ignored --test-threads=1
       - name: Build the Flatpak
         run: bash tools/build-flatpak.sh
       - name: Fetch the pinned AppImage tools

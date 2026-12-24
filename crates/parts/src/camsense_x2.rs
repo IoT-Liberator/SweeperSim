@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A turning laser scanner with the packets of the Camsense X2, as the public
 //! Camsense SDK (`SDK_V3.0`, `hclidar.cpp`) reads them: eight points each,
 //! 400 a turn, on a serial line at 115200 baud.

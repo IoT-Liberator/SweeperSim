@@ -3,7 +3,7 @@
 //! Only the latest committed physics observation reaches the AP worker.
 //! The field is uniform, so a sensor's translation cancels out.
 
-use crate::robot::{rotation, Model, Qmc};
+use crate::robot::{rotation, Qmc, Robot, Role};
 use crate::scene::grid_boxes::MagneticField;
 use sweepersim_worker_link::circuit::Circuit;
 
@@ -63,6 +63,8 @@ pub(super) struct Compass {
     pub world: WorldField,
     /// The compasses as circuits of the AP's board, in the order of `fields`.
     pub circuits: Vec<Circuit>,
+    /// The AP's other circuits.
+    pub others: Vec<Circuit>,
     mounts: [Option<Matrix>; 2],
     pub fields: [[f64; 3]; 2],
 }
@@ -72,9 +74,10 @@ fn local(r: &Matrix, [x, y, z]: Vector) -> Vector {
     std::array::from_fn(|i| r[0][i] * x + r[1][i] * y + r[2][i] * z)
 }
 
-fn circuit(name: &str, part: &Qmc) -> Circuit {
-    Circuit::new(name, "qmc", &[&part.bus, &format!("{:#04x}", part.address)])
-        .with("supply", &part.supply)
+/// The compass's circuit with what its sensor says of the part.
+fn described(circuit: &Circuit, part: &Qmc) -> Circuit {
+    circuit
+        .clone()
         .with("seed", part.seed)
         .with_list("trim", &part.trim)
         .with_list("noise_ut", &part.noise_rms_ut)
@@ -87,24 +90,40 @@ fn circuit(name: &str, part: &Qmc) -> Circuit {
 }
 
 impl Compass {
-    pub fn new(model: &Model, world: WorldField) -> Result<Self, String> {
+    /// The circuits `sim:circuits` puts beside the AP, and the mounts of the
+    /// compasses among them.
+    pub fn new(robot: &Robot, world: WorldField) -> Result<Self, String> {
         let mut compass = Self {
             world,
             circuits: Vec::new(),
+            others: Vec::new(),
             mounts: [None; 2],
             fields: [[0.0; 3]; 2],
         };
-        let parts = model.sensors.iter().filter_map(|s| s.qmc.as_ref().map(|q| (s, q)));
-        for (i, (sensor, part)) in parts.enumerate() {
+        let ap = robot.slot(Role::Navigation).ok_or("the robot has no navigation processor")?;
+        let model = &robot.model;
+        for (_, circuit) in robot.circuits.iter().filter(|(slot, _)| slot == ap) {
+            if circuit.part != "qmc" {
+                compass.others.push(circuit.clone());
+                continue;
+            }
+            let refuse = |why: &str| format!("sim:circuits: {}: {why}", circuit.name);
+            let sensor = model.sensors.iter().find(|s| s.name == circuit.name);
+            let (sensor, part) = sensor
+                .and_then(|s| Some((s, s.qmc.as_ref()?)))
+                .ok_or_else(|| refuse("no sensor of that name has a sim:qmc"))?;
             // The telemetry records two.
-            let Some(mount) = compass.mounts.get_mut(i) else {
-                return Err("the S50's recorder knows at most two compasses".into());
+            let Some(mount) = compass.mounts.get_mut(compass.circuits.len()) else {
+                return Err(refuse("the S50's recorder knows at most two compasses"));
             };
             if model.links[sensor.link].name != "chassis" {
-                return Err("the R16 compass must be mounted on the chassis".into());
+                return Err(refuse("the R16 compass must be mounted on the chassis"));
             }
             *mount = Some(rotation(sensor.pose));
-            compass.circuits.push(circuit(&sensor.name, part));
+            compass.circuits.push(described(circuit, part));
+        }
+        if let Some(loose) = model.sensors.iter().find(|s| s.qmc.is_some() && !compass.circuits.iter().any(|c| c.name == s.name)) {
+            return Err(format!("{}: a compass needs its sim:circuit beside the navigation processor", loose.name));
         }
         compass.observe([0.0; 3]);
         Ok(compass)
@@ -131,15 +150,15 @@ mod tests {
 
     #[test]
     fn compass_mounts_rotate_with_all_three_physics_angles() {
-        let mut model = Model::parse(include_str!("../../../../robots/s50/robot.sdf")).unwrap();
-        let mut sensors = model.sensors.iter_mut().filter(|s| s.qmc.is_some());
+        let mut robot = Robot::parse(include_str!("../../../../robots/s50/robot.sdf")).unwrap();
+        let mut sensors = robot.model.sensors.iter_mut().filter(|s| s.qmc.is_some());
         assert!(sensors.next().unwrap().pose[1] < 0.0);
         let left = sensors.next().unwrap();
         assert!(left.pose[1] > 0.0);
         left.pose[5] = FRAC_PI_2;
         let world =
             WorldField::resolve("lidar 1 1 1 0 0 0 . magneticFieldUt=10,20,-40", None).unwrap();
-        let mut c = Compass::new(&model, world).unwrap();
+        let mut c = Compass::new(&robot, world).unwrap();
         let wired: Vec<_> = c.circuits.iter().map(|c| CompassPart::read(c).unwrap()).collect();
         assert_eq!(wired.iter().map(|w| (w.bus, w.address, w.supply)).collect::<Vec<_>>(), [(1, 0x2c, 3), (1, 0x2d, 3)]);
         assert_eq!(wired[0].part.min_mv, 2400);
@@ -214,13 +233,13 @@ mod tests {
         const TWI1: u32 = 0x01c2_b000;
         // The right compass declared on TWI0, and both behind a supply that is on.
         let sdf = include_str!("../../../../robots/s50/robot.sdf")
-            .replacen(r#"bus="TWI1" supply="DLDO3" address="0x2c""#, r#"bus="TWI0" supply="DLDO1" address="0x2c""#, 1)
-            .replacen(r#"supply="DLDO3" address="0x2d""#, r#"supply="DLDO1" address="0x2d""#, 1);
+            .replacen("qmc TWI1 0x2c supply=DLDO3", "qmc TWI0 0x2c supply=DLDO1", 1)
+            .replacen("qmc TWI1 0x2d supply=DLDO3", "qmc TWI1 0x2d supply=DLDO1", 1);
         let world = WorldField::resolve("lidar 1 1 1 0 0 0 .", None).unwrap();
+        let compass = Compass::new(&Robot::parse(&sdf).unwrap(), world).unwrap();
         let mut io = DeviceIo::new();
-        io.wire(&crate::allwinner_r16::board::power_controller()).unwrap();
-        for circuit in Compass::new(&Model::parse(&sdf).unwrap(), world).unwrap().circuits {
-            io.wire(&circuit).unwrap();
+        for circuit in compass.circuits.iter().chain(&compass.others) {
+            io.wire(circuit).unwrap();
         }
         assert!(!answers(&mut io, TWI1, 0x2c), "the right compass answers on TWI1");
         assert!(answers(&mut io, TWI0, 0x2c), "the right compass is silent on TWI0");

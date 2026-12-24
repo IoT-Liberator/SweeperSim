@@ -44,7 +44,7 @@ pub struct Profile {
     pub mmio_size: u64,
 }
 
-/// Allwinner R16 (sun8i) of the Roborock S50: one Cortex-A7 core, 512 MiB.
+/// Allwinner R16 (sun8i): one Cortex-A7 core, 512 MiB.
 pub const PROFILE_ALLWINNER_R16: u32 = 1;
 /// A virtualised ARM64 board (sweepersim-hypervisor-worker): one core, devices served by exits.
 pub const PROFILE_A64_VIRT: u32 = 2;

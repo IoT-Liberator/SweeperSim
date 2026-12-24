@@ -822,6 +822,8 @@ slot_unknown = { args = { slot = "str", slots = "str" }, text = "The robot has n
 all_alone = "\"all\" is the whole robot: give nothing else beside it."
 missing = { args = { processor = "str" }, text = "Nothing is given for {processor}." }
 chip_not_emulated = { args = { processor = "str", chip = "str" }, text = "{processor} cannot be emulated here (chip {chip}): give it a register library." }
+not_virtualised = { args = { processor = "str", chip = "str" }, text = "{processor} (chip {chip}) runs only on a computer that can virtualise an ARM64 processor, and this one cannot." }
+no_register_library = "No register library takes a processor's place on this robot's board: give it its image."
 board_not_emulated = "This robot's board cannot be emulated: it runs firmware libraries only."
 mixed_firmware_library = "Firmware libraries cannot be combined with emulated processors or register libraries: use them for every processor or for none."
 coupled = { args = { first = "str", second = "str" }, text = "{first} and {second} of this robot must run the same way, because they are tightly coupled: emulate both or give both a register library." }
