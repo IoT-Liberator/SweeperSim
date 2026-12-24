@@ -257,7 +257,8 @@ pub(crate) fn telemetry_card(
         let detail = label("", "caption");
         detail.add_css_class("secondary");
         for l in [&value, &detail] {
-            l.set_ellipsize(gtk::pango::EllipsizeMode::End)
+            l.set_wrap(true);
+            l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         }
         cell.append(&label(&key, "caption"));
         cell.append(&value);
