@@ -2,7 +2,6 @@
 //! Firmware libraries with the board I/O extension drive the robot's parts,
 //! with no emulated chip between them. Alone in its test binary: the count of
 //! chips is the process's.
-#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 #[path = "common/files.rs"]
 #[allow(dead_code)] // the scratch directory is for other tests
