@@ -27,10 +27,10 @@ for file in gui/SwiftUI/mechanics/*.swift; do
 done
 swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" \
   gui/SwiftUI/session/{Transport,Recording,NativeRuntime,NativeView,LinuxPanel,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,RobotLiveFormatting,PhysicsHistory}.swift \
-  gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,HouseScene,SoftSkin,ReferenceScan,SceneCamera,BrushControls,BrushSamples,BrushFloor,BrushLayer}.swift \
+  gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,ReferenceScan,SceneCamera,BrushControls,BrushSamples,BrushFloor,BrushLayer}.swift \
   gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome,RobotTwin}.swift \
   "${drawings[@]}" \
-  gui/SwiftUI/map/{RobotMapLayer,RobotMapView}.swift .work/strings/Strings.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
+  gui/SwiftUI/map/{RobotMapLayer,RobotMapView,RobotMapComparison}.swift .work/strings/Strings.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
   gui/SwiftUI/Tests/*.swift -o .work/session-checks
 if [ "$compile_only" = 1 ]; then exit 0; fi
 set -o pipefail

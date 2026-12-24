@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+import SceneKit
+import SwiftUI
+
+struct SceneViewport: NSViewRepresentable {
+  let sceneFile: SceneFile
+  let camera: SceneProjection
+  let pose: [Double]
+  let history: ScanHistory
+  let emitted: UInt64  // Drives redraws even when the chassis is stationary.
+  let showRays, showHits: Bool
+  let showTrail: Bool
+  /// A scene that is not on screen skips its frames.
+  var active = true
+  /// Where the robot, the follow camera and the scanner's beam come from at
+  /// the display's rate. Without one the scene draws the sample it is given.
+  var source: PoseSource?
+  var softReader: PhysicsReader?
+  /// The drawn figures of the robot. Its scanner height stands in for a run
+  /// that has no measured one.
+  var geometry: RobotGeometry?
+  var robotMap: RobotMapLayer.Input?
+  var brushes: BrushLayer?
+  var showMainBrush = false, showSideBrush = false
+  /// The robot's map over the scene: what is behind it, not the window's appearance.
+  var mapColour: Int { SceneBackdrop(theme: theme, mesh: sceneFile.meshView != nil).map }
+  /// Whether the map's room tints go on dark paint.
+  var mapBackdropDark: Bool { SceneBackdrop(theme: theme, mesh: sceneFile.meshView != nil).isDark }
+  @Environment(\.colorScheme) private var colorScheme
+
+  private var theme: SceneTheme {
+    colorScheme == .light ? .day : .night
+  }
+  func makeNSView(context: Context) -> SCNView { MapRenderer(sceneFile: sceneFile, theme: theme, geometry: geometry) }
+  func updateNSView(_ nsView: SCNView, context: Context) {
+    guard let renderer = nsView as? MapRenderer else { return }
+    renderer.show(onScreen: active)
+    guard active else { return }
+    renderer.show(sceneFile)
+    renderer.apply(theme: theme, in: self)
+    renderer.drawFrame(self)
+  }
+}
