@@ -25,7 +25,7 @@ fn plugin(name: &str) -> PathBuf {
                 .unwrap()
                 .to_path_buf()
         });
-    files::library(&dir, name)
+    files::built(&dir, name)
 }
 
 fn command() -> Command {

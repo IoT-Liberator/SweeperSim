@@ -11,11 +11,8 @@ use sweepersim_engine::session::*;
 
 #[test]
 fn a_library_run_builds_no_chip() {
-    // The example library, built beside the tests.
-    let tests = std::env::current_exe().unwrap();
-    let build = tests.parent().and_then(Path::parent).unwrap();
-    let library = files::library(build, "minimal_universal");
-    assert!(library.is_file(), "build the firmware first: cargo build --release -p minimal-universal");
+    let programs = Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap();
+    let library = files::built(programs, "minimal_universal");
     let slots = [(SlotId("all".into()), SlotImage::FirmwareLibrary { path: library })];
     let end = VirtualTime(500_000_000);
     let config = SessionConfig {

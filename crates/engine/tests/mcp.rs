@@ -1,4 +1,7 @@
 //! Start one local stdio process at a time. Use only the companion demo libraries.
+#[path = "common/files.rs"]
+mod files;
+
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -9,8 +12,7 @@ impl Alias {
     fn new() -> Self {
         let directory = Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap();
         let suffix = std::env::consts::DLL_SUFFIX;
-        let prefix = std::env::consts::DLL_PREFIX;
-        let library = directory.join(format!("{prefix}minimal_universal{suffix}"));
+        let library = files::built(directory, "minimal_universal");
         let alias = directory.join(format!("CANNOT_ECHO-{}{suffix}", std::process::id()));
         std::fs::copy(library, &alias).unwrap();
         Self(alias)
@@ -33,6 +35,8 @@ impl Client {
         Self::launch(model, None)
     }
     fn launch(model: &str, owner: Option<&Alias>) -> Self {
+        // The server offers the example it finds beside itself.
+        files::built(Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap(), "minimal_universal");
         let mut command = Command::new(env!("CARGO_BIN_EXE_sweepersim"));
         command.args(["mcp", "--robot", model]);
         if let Some(alias) = owner {

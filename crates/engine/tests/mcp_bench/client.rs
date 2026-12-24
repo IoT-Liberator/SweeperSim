@@ -63,9 +63,7 @@ pub fn compile_firmware(dir: &Path, source: &str, name: &str, cfg: Option<&str>)
 
 pub fn library(name: &str) -> PathBuf {
     let build = Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap();
-    let path = files::library(build, name);
-    assert!(path.is_file(), "build the firmware artifacts first (docs/mcp.md, Tests): {name}");
-    path
+    files::built(build, name)
 }
 
 pub struct Client {
@@ -83,6 +81,8 @@ pub struct Client {
 
 impl Client {
     pub fn new(args: &[&str]) -> Self {
+        // The server offers the example it finds beside itself.
+        library("minimal_universal");
         let mut proc = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
             .args(["mcp", "--robot", "roborock_s50", "--robot", "roborock_s6_pure"])
             .args(["--robot", "xiaomi_mijia_g1_mjstg1"])
