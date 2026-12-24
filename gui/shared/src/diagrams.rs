@@ -963,13 +963,35 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     }
 }
 /// The physics history: each quantity in a band of its own, left and right.
+/// The time axis under the plots: how long before the last sample.
+fn time_axis(p: &mut impl Surface, seconds: f64, w: f64, h: f64) {
+    let places = if seconds < 1. { 2 } else { 1 };
+    for i in 0..=4 {
+        let at = f64::from(i) / 4.;
+        let label = if i == 4 {
+            "0 s".to_owned()
+        } else {
+            format!("−{:.places$} s", seconds * (1. - at))
+        };
+        p.text((12. + (w - 24.) * at, h - 15.), &label, 11., Muted, at);
+    }
+}
 pub fn history(p: &mut impl Surface, plots: &[Plot], w: f64, h: f64) {
-    let band = h / plots.len().max(1) as f64;
+    if let Some(plot) = plots.first() {
+        time_axis(p, plot.seconds, w, h);
+    }
+    let band = (h - 18.).max(0.) / plots.len().max(1) as f64;
     for (i, plot) in plots.iter().enumerate() {
         let middle = (i as f64 + 0.5) * band;
         let top = middle - band / 2.;
         p.line((8., middle), (w - 8., middle), Grid, 1.);
         p.label(12., top + 5., &plot.title, Text);
+        let mut x = 12. + p.width(&plot.title, 12.) + 14.;
+        for (key, ink) in plot.keys.iter().zip([Blue, Gold]) {
+            p.rect((x, top + 11.), 10., 3., ink);
+            p.label(x + 14., top + 5., key, Muted);
+            x += 14. + p.width(key, 12.) + 12.;
+        }
         p.text(
             (w - 12., top + 5.),
             &format!("±{:.2}", plot.scale),
@@ -1086,6 +1108,34 @@ mod tests {
                 "{}: {rows} rows {step:.1} px apart",
                 robot.name
             );
+        }
+    }
+    #[test]
+    fn the_history_names_its_lines_and_its_time() {
+        struct Texts(Vec<String>);
+        impl Surface for Texts {
+            fn line(&mut self, _: P, _: P, _: Ink, _: f64) {}
+            fn rect(&mut self, _: P, _: f64, _: f64, _: Ink) {}
+            fn disc(&mut self, _: P, _: f64, _: Ink) {}
+            fn polygon(&mut self, _: &[P], _: Ink) {}
+            fn text(&mut self, _: P, text: &str, _: f64, _: Ink, _: f64) {
+                self.0.push(text.to_owned());
+            }
+            fn width(&mut self, text: &str, size: f64) -> f64 {
+                text.chars().count() as f64 * size * 0.55
+            }
+        }
+        let plot = Plot {
+            title: "Wheel speed".into(),
+            keys: ["L".into(), "R".into()],
+            samples: vec![[0., 0.]; 2],
+            seconds: 5.,
+            scale: 1.,
+        };
+        let mut drawn = Texts(Vec::new());
+        history(&mut drawn, &[plot], 400., 200.);
+        for word in ["L", "R", "−5.0 s", "0 s"] {
+            assert!(drawn.0.iter().any(|t| t == word), "{word}: {:?}", drawn.0);
         }
     }
     #[test]

@@ -188,7 +188,11 @@ impl Session {
 }
 pub struct Plot {
     pub title: String,
+    /// What the blue and the gold line are.
+    pub keys: [String; 2],
     pub samples: Vec<[f64; 2]>,
+    /// The virtual time from the first sample to the last.
+    pub seconds: f64,
     pub scale: f64,
 }
 impl Session {
@@ -222,9 +226,16 @@ impl Session {
                 .collect();
             let max = pairs.iter().flatten().map(|v| v.abs()).fold(0.01, f64::max);
 
+            let keys = if i == 3 {
+                [s::physics_lane_roll(), s::physics_lane_pitch()]
+            } else {
+                ["L".into(), "R".into()]
+            };
             plots.push(Plot {
                 title: name.clone(),
+                keys,
                 samples: pairs,
+                seconds: (samples[samples.len() - 1].ticks - samples[0].ticks) as f64 / HZ,
                 scale: max,
             });
         }
