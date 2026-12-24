@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Emulated backend: today's board loop, `allwinner_r16::run_publishing`, on the session's owner
+//! Emulated backend: the board's loop, `allwinner_r16::run_publishing`, on the session's owner
 //! thread, driven through the board's commands and read through its reports.
 //!
 //! `start` queues `pause` before the board's first control poll, so the
@@ -112,7 +112,6 @@ pub(super) struct Adapter<'a> {
     /// The board's processors: the Linux one, then the MCU.
     slots: [String; 2],
     observer: Option<Box<dyn Write + Send>>,
-
     queue: VecDeque<Board>,
     keys: VecDeque<u64>,
     pauses: VecDeque<PauseCause>,

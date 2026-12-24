@@ -56,7 +56,7 @@ fn switch_contacts_drive_the_described_inputs_at_their_active_level() {
         (Contact::BinOut, 2, 13, true),
     ] {
         for asserted in [false, true, false] {
-            apply(&mut chip, &pinout, [Change { contact, asserted }]);
+            apply(&mut chip, &pinout, [ContactState { contact, asserted }]);
             assert_eq!(chip.mcu.gpio_read_input(port, pin), asserted == high);
         }
     }

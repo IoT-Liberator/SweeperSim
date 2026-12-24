@@ -705,3 +705,13 @@ fn a_robot_without_an_stm32_has_battery_switches_and_sensors() {
     assert!(robot.charging.is_some() && robot.switches.is_some());
     assert!(robot.model.sensors.iter().any(|s| s.wall.is_some()));
 }
+
+/// A robot is known by its profile and board, not by its name.
+#[test]
+fn a_renamed_s50_keeps_its_profile() {
+    let renamed = BUILT_IN.replace("<model name=\"roborock_s50\">", "<model name=\"my_robot\">");
+    assert_ne!(renamed, BUILT_IN);
+    let (mine, s50) = (Robot::parse(&renamed).unwrap(), Robot::parse(BUILT_IN).unwrap());
+    assert_eq!(mine.name, "my_robot");
+    assert_eq!((mine.model.profile, mine.board, mine.processors), (s50.model.profile, s50.board, s50.processors));
+}

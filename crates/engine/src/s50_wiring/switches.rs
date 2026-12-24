@@ -7,7 +7,7 @@ use crate::{
     processor::{Point, Processor, Reading, Value},
     robot::Robot,
     s50_wiring::pinout::Pinout,
-    sensors::switches_and_keys::{SwitchesAndKeys, Change, Contact},
+    sensors::switches_and_keys::{SwitchesAndKeys, ContactState, Contact},
 };
 
 fn set(chip: &mut dyn Processor, at: Point, high: bool) {
@@ -15,8 +15,8 @@ fn set(chip: &mut dyn Processor, at: Point, high: bool) {
 }
 
 /// Show these contacts at the inputs.
-pub(crate) fn apply(chip: &mut dyn Processor, pinout: &Pinout, changes: impl IntoIterator<Item = Change>) {
-    for Change { contact, asserted } in changes {
+pub(crate) fn apply(chip: &mut dyn Processor, pinout: &Pinout, changes: impl IntoIterator<Item = ContactState>) {
+    for ContactState { contact, asserted } in changes {
         let (at, active_high) = match contact {
             // The panel keys are active low.
             Contact::Key(i) => (pinout.keys[i], false),

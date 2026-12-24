@@ -180,11 +180,8 @@ pub enum Request {
     /// grid that does not hit every boundary (1 ms against 2.5 ms) sends
     /// the `Tick` at the boundary instant itself.
     ///
-    /// A firmware session (`sil`) passes in `duty` what its motion library
-    /// returns for the step: one value per step, not a PWM waveform, so no
-    /// averaging over the span applies there. The averaging of
-    /// `bench/closed_loop` belongs to the emulated board, whose outputs are
-    /// registers that change between boundaries.
+    /// `duty` is the world's for the span: the mean over the span before it,
+    /// whoever drives the wheels.
     Tick {
         now: u64,
         duty: [f64; 2],

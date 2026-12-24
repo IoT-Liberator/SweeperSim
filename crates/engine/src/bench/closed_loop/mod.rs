@@ -5,19 +5,13 @@
 //!
 //! Physics computation (dynamics, contact, encoder edges, IMU sampling,
 //! LiDAR ray-casting) runs on the persistent `sweepersim-physics` worker thread.
-//! This module keeps the MCU-side bookkeeping: sequence numbers, TLV
-//! reports, and the queue of input changes the worker has computed ahead.
+//! This module keeps the MCU-side bookkeeping: sequence numbers and TLV
+//! reports.
 //! The chip is written only on the MCU thread, by `s50_wiring`, never by the
 //! worker.
 //!
-//! At each 2.5 ms boundary the worker integrates the span that starts there
-//! with the duties held, which are the time-weighted means of the drive
-//! outputs over the span that ended at that boundary (see
-//! [`motors::DutyMean`]): a pulse shorter than a span acts through its
-//! length, wherever it falls, and the actuation stays one span behind the
-//! MCU. Every input change it returns carries its own tick
-//! inside that span; the queue applies it exactly at that tick, the bench
-//! making that tick a batch deadline.
+//! The body and what it computes ahead are the world's (`crate::world`); the
+//! bench stops at the ticks the world names and puts its changes at the pins.
 #[cfg(test)]
 use crate::physics;
 use crate::{

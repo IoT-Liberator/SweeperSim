@@ -59,7 +59,7 @@ pub(crate) enum Change {
     /// The body itself pressed the scanner's cap, or let it go.
     CapPressed(bool),
     /// A switch or key contact.
-    Contact(switches_and_keys::Change),
+    Contact(switches_and_keys::ContactState),
     /// The charging side was brought up to date: whether rated voltage stands
     /// at the contacts.
     Supply { contact: bool },
@@ -237,7 +237,7 @@ impl World {
                 changes.push(Change::Contact(self.switches.bin(true)));
             }
             if self.switches.cap() {
-                changes.push(Change::Contact(self.switches.cap_change()));
+                changes.push(Change::Contact(self.switches.cap_state()));
             }
             let physics = self.physics.as_ref().expect("a moving body");
             physics.send(Request::Reset { keep: true, edge: body.edge });

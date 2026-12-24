@@ -106,7 +106,7 @@ fn the_scanner_keeps_its_turntable_in_a_new_room() {
 /// that is held are reported again.
 #[test]
 fn a_restart_reports_the_switches_that_stand() {
-    use crate::sensors::switches_and_keys::{Contact, Change as State};
+    use crate::sensors::switches_and_keys::{Contact, ContactState as State};
     let mut world = World::new(crate::robot::s50().clone());
     world.start(0, &Forward);
     world.set_bin(0, true, &Forward);
@@ -123,7 +123,7 @@ fn a_restart_reports_the_switches_that_stand() {
 fn one_tick_reports_in_order() {
     use crate::{
         physics::{Event, Signal},
-        sensors::switches_and_keys::{Change as State, Contact},
+        sensors::switches_and_keys::{ContactState as State, Contact},
     };
     let mut world = World::new(crate::robot::s50().clone());
     world.power_on(0, &Forward);
@@ -227,4 +227,36 @@ fn one_body_has_one_rule() {
     let Reply::Snapshot(snap) = stepped.physics.as_ref().unwrap().send(Request::Snapshot) else { panic!() };
     let b = snap.pose[0];
     assert!(a > 0.008 && (a - b).abs() < 0.001, "watched {a} m, stepped {b} m");
+}
+
+/// At one tick the body's changes come first, then what the receivers make of
+/// the station as it now stands.
+#[test]
+fn receivers_follow_the_changes_queued_for_their_tick() {
+    use crate::physics::{Event, Signal};
+    let mut world = World::new(crate::robot::s50().clone());
+    world.power_on(0, &Forward);
+    world.start(0, &Forward);
+    let ground = crate::dock::fixture([1., 1.5, 0.]);
+    let grid = ".".repeat(3600);
+    let at = [1.232, 1.5, std::f64::consts::PI];
+    let room = Room { width: 60, height: 60, cell: 0.05, at, grid: &grid, edge: None, ground: &ground };
+    let room = world.survey(0, &room).unwrap();
+    world.enter(0, room, &Forward);
+    // Step up to the receivers' next look at the light.
+    let pulse = loop {
+        let now = world.next_event();
+        if world.charging.as_ref().unwrap().ir.next == Some(now) && world.body.as_ref().unwrap().next > Some(now) {
+            break now;
+        }
+        world.step(now, &Forward);
+    };
+    let lit = Signal::DockIr { masks: [0x0f; 3] };
+    let pressed = Signal::Bumper { side: 0, closed: true };
+    world.body.as_mut().unwrap().pending.retain(|e| e.tick != pulse);
+    world.body.as_mut().unwrap().queue([Event { tick: pulse, signal: lit }, Event { tick: pulse, signal: pressed }]);
+    let seen = world.step(pulse, &Forward);
+    let bumper = seen.iter().position(|c| matches!(c, Change::Bumper { .. })).expect("the queued change");
+    let receiver = seen.iter().position(|c| matches!(c, Change::Receiver { .. })).expect("a lit receiver");
+    assert!(bumper < receiver, "{seen:?}");
 }

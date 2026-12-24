@@ -17,13 +17,13 @@ pub(crate) enum Contact {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Change {
+pub(crate) struct ContactState {
     pub contact: Contact,
     pub asserted: bool,
 }
 
-fn change(contact: Contact, asserted: bool) -> Change {
-    Change { contact, asserted }
+fn state(contact: Contact, asserted: bool) -> ContactState {
+    ContactState { contact, asserted }
 }
 
 use crate::tick::PER_MS;
@@ -60,13 +60,13 @@ pub struct SwitchesAndKeys {
 }
 
 impl SwitchesAndKeys {
-    pub(crate) fn cap_change(&self) -> Change {
-        change(Contact::Cap, self.cap())
+    pub(crate) fn cap_state(&self) -> ContactState {
+        state(Contact::Cap, self.cap())
     }
 
     /// Close the cap's contact for `ms` virtual milliseconds. A contact
     /// that is already closed only has its deadline extended.
-    pub(crate) fn press(&mut self, now: u64, ms: u64) -> Option<Change> {
+    pub(crate) fn press(&mut self, now: u64, ms: u64) -> Option<ContactState> {
         let started = !self.pressed;
         if started {
             self.pressed = true;
@@ -74,11 +74,11 @@ impl SwitchesAndKeys {
         }
         let until = now.saturating_add(ms.saturating_mul(PER_MS));
         self.release_at = Some(self.release_at.unwrap_or(now).max(until));
-        started.then(|| self.cap_change())
+        started.then(|| self.cap_state())
     }
 
     /// Hold panel key `idx` (0=KeyA, 1=KeyB, 2=KeyC) for `ms` virtual ms.
-    pub(crate) fn press_key(&mut self, idx: usize, now: u64, ms: u64) -> Option<Change> {
+    pub(crate) fn press_key(&mut self, idx: usize, now: u64, ms: u64) -> Option<ContactState> {
         let k = &mut self.keys[idx];
         let started = !k.pressed;
         if started {
@@ -88,7 +88,7 @@ impl SwitchesAndKeys {
             self.last_key = Some(KEY_NAMES[idx]);
         }
         k.release_at = Some(now + ms * PER_MS);
-        started.then(|| change(Contact::Key(idx), true))
+        started.then(|| state(Contact::Key(idx), true))
     }
 
     /// The next tick at which a timed press ends.
@@ -98,13 +98,13 @@ impl SwitchesAndKeys {
     }
 
     /// Release the cap contact and the panel keys whose time has come.
-    pub(crate) fn advance(&mut self, now: u64) -> Vec<Change> {
+    pub(crate) fn advance(&mut self, now: u64) -> Vec<ContactState> {
         let mut changes = Vec::new();
         if let Some(rel) = self.release_at {
             if self.pressed && now >= rel {
                 self.pressed = false;
                 self.release_at = None;
-                changes.push(self.cap_change());
+                changes.push(self.cap_state());
             }
         }
         for (idx, k) in self.keys.iter_mut().enumerate() {
@@ -112,7 +112,7 @@ impl SwitchesAndKeys {
                 if k.pressed && now >= rel {
                     k.pressed = false;
                     k.release_at = None;
-                    changes.push(change(Contact::Key(idx), false));
+                    changes.push(state(Contact::Key(idx), false));
                 }
             }
         }
@@ -124,28 +124,28 @@ impl SwitchesAndKeys {
     }
 
     /// The bumper over the cap, as the physics finds it.
-    pub(crate) fn compression(&mut self, pressed: bool) -> Change {
+    pub(crate) fn compression(&mut self, pressed: bool) -> ContactState {
         self.compressed = pressed;
-        self.cap_change()
+        self.cap_state()
     }
 
-    pub(crate) fn wheel(&mut self, side: usize, lifted: bool) -> Change {
+    pub(crate) fn wheel(&mut self, side: usize, lifted: bool) -> ContactState {
         self.lifted[side] = lifted;
-        change(Contact::WheelDrop(side), lifted)
+        state(Contact::WheelDrop(side), lifted)
     }
 
-    pub(crate) fn bin(&mut self, removed: bool) -> Change {
+    pub(crate) fn bin(&mut self, removed: bool) -> ContactState {
         self.bin_removed = removed;
-        change(Contact::BinOut, removed)
+        state(Contact::BinOut, removed)
     }
 
     /// Every switch as it stands, also those that have never changed.
-    pub(crate) fn switches(&self) -> [Change; 4] {
+    pub(crate) fn switches(&self) -> [ContactState; 4] {
         [
-            self.cap_change(),
-            change(Contact::WheelDrop(0), self.lifted[0]),
-            change(Contact::WheelDrop(1), self.lifted[1]),
-            change(Contact::BinOut, self.bin_removed),
+            self.cap_state(),
+            state(Contact::WheelDrop(0), self.lifted[0]),
+            state(Contact::WheelDrop(1), self.lifted[1]),
+            state(Contact::BinOut, self.bin_removed),
         ]
     }
 
@@ -162,11 +162,11 @@ mod tests {
     #[test]
     fn reported_cap_follows_the_contact() {
         let mut b = SwitchesAndKeys::default();
-        assert_eq!(b.compression(true), change(Contact::Cap, true));
+        assert_eq!(b.compression(true), state(Contact::Cap, true));
         assert!(b.cap());
         b.press(0, 100);
-        assert_eq!(b.compression(false), change(Contact::Cap, true));
-        assert_eq!(b.advance(100 * PER_MS), [change(Contact::Cap, false)]);
+        assert_eq!(b.compression(false), state(Contact::Cap, true));
+        assert_eq!(b.advance(100 * PER_MS), [state(Contact::Cap, false)]);
         assert!(!b.cap());
     }
 
@@ -177,7 +177,7 @@ mod tests {
         assert!(btn.release_at.is_none());
 
         // Assert the cap contact for 250 ms.
-        assert_eq!(btn.press(0, 250), Some(change(Contact::Cap, true)));
+        assert_eq!(btn.press(0, 250), Some(state(Contact::Cap, true)));
         assert!(btn.pressed);
         assert_eq!(btn.count, 1);
         assert_eq!(btn.release_at, Some(250 * PER_MS));

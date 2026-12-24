@@ -189,3 +189,19 @@ fn a_library_run_keeps_its_parts_in_the_world() {
     engine.disturb(Bin { removed: true }).unwrap();
     assert!(engine.world.switches.bin_removed && engine.world.charging.is_some());
 }
+
+/// A press of 200 ms from 200 ms is read for exactly those steps.
+#[test]
+fn a_press_is_held_for_its_half_open_interval() {
+    let (mut engine, _) = firmware_engine("set_once");
+    let mut held = Vec::new();
+    for ms in 0..600 {
+        if ms == 200 {
+            engine.press(0, 200).unwrap();
+        }
+        if engine.tick().unwrap().seen.keys & 1 != 0 {
+            held.push(ms);
+        }
+    }
+    assert_eq!(held, (200..400).collect::<Vec<_>>());
+}
