@@ -808,14 +808,14 @@ pub(super) fn worker(
                 Some("quit") => return Ok(()),
                 Some("pause") => {
                     paused = true;
-                    if trace { writeln!(out, "CONTROL_PAUSE on").map_err(|e| e.to_string())?; }
+                    writeln!(out, "CONTROL_PAUSE on").map_err(|e| e.to_string())?;
                 }
                 Some("resume") => {
                     if paused {
                         paused = false;
                         origin = ms;
                         wall = Instant::now();
-                        if trace { writeln!(out, "CONTROL_PAUSE off").map_err(|e| e.to_string())?; }
+                        writeln!(out, "CONTROL_PAUSE off").map_err(|e| e.to_string())?;
                     }
                 }
                 Some("step") if paused && w.next().is_none() => break,
@@ -871,7 +871,7 @@ pub(super) fn worker(
         }
         last_inputs = inputs;
         if paused {
-            if trace { writeln!(out, "CONTROL_STEP tick={}", (ms + 1) * tick::PER_MS).map_err(|e| e.to_string())?; }
+            writeln!(out, "CONTROL_STEP tick={}", (ms + 1) * tick::PER_MS).map_err(|e| e.to_string())?;
             continue;
         }
         let target = Duration::from_secs_f64((ms + 1 - origin) as f64 / (1000.0 * speed));
