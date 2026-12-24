@@ -199,7 +199,7 @@ func dockNode(_ dock: [Double]) -> SCNNode {
   return root
 }
 
-func houseRobot(_ geometry: RobotGeometry?) -> SCNNode {
+func sceneRobot(_ geometry: RobotGeometry?) -> SCNNode {
   let root = SCNNode()
   func disk(_ radius: Double, _ height: Double, _ z: Double, _ color: Int, _ x: Double = 0) {
     let body = SCNCylinder(radius: radius, height: height)

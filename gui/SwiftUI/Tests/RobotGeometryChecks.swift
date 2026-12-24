@@ -84,7 +84,7 @@ func checkDrawnSensors(runtime: URL) throws {
   // Heading +y: the axle is 15 mm ahead of the shell's centre.
   let centre = robot.shellCentre(x: 1, y: 2, yaw: .pi / 2)
   precondition(abs(centre.x - 1) < 1e-9 && abs(centre.y - 1.985) < 1e-9, "shell at \(centre)")
-  let marker = houseRobot(robot)
+  let marker = sceneRobot(robot)
   precondition(abs(Double(marker.childNodes[0].simdPosition.x) + 0.015) < 1e-6,
     "the house robot's shell is not behind its axle")
   print("EDITED_ROBOT_OK read again, shell by the axle, commented brush left out")

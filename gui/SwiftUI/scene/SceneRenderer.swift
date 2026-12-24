@@ -209,7 +209,7 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   private var watch: Timer?
 
   init(sceneFile: SceneFile, theme: SceneTheme, geometry: RobotGeometry?) {
-    chassis = houseRobot(geometry)
+    chassis = sceneRobot(geometry)
     self.sceneFile = sceneFile
     self.theme = theme
     materials = Self.layerMaterials(theme, mesh: sceneFile.meshView != nil)
