@@ -35,10 +35,7 @@ fn guest() -> &'static [u8] {
 /// The worker as cargo builds it beside this test, signed with the entitlement
 /// that creating a VM needs.
 fn worker() -> PathBuf {
-    let built = std::env::var_os("SWEEPERSIM_HYPERVISOR_WORKER").map(PathBuf::from).unwrap_or_else(|| {
-        let exe = std::env::current_exe().unwrap();
-        exe.parent().unwrap().parent().unwrap().join("sweepersim-hypervisor-worker")
-    });
+    let built = std::env::var_os("SWEEPERSIM_HYPERVISOR_WORKER").map(PathBuf::from).unwrap_or_else(|| crate::test_files::build_dir().join("sweepersim-hypervisor-worker"));
     let signed = built.with_file_name(format!("sweepersim-hypervisor-worker-adapter-{}", std::process::id()));
     std::fs::copy(&built, &signed).unwrap_or_else(|e| panic!("{}: {e}; build the worker first", built.display()));
     let entitlements = concat!(env!("CARGO_MANIFEST_DIR"), "/../hypervisor-worker/entitlements.plist");

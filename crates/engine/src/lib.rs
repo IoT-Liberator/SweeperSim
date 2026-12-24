@@ -33,6 +33,10 @@ mod library_runner;
 pub mod slam;
 mod tick;
 mod world;
+#[cfg(test)]
+#[path = "../tests/common/files.rs"]
+#[allow(dead_code)]
+mod test_files;
 
 pub use bench::commands;
 pub(crate) use robot_classes::roborock_s50::mcu::{McuHalf, Options, CHAR_TICKS};

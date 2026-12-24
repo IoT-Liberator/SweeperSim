@@ -58,6 +58,16 @@ pub fn library(dir: &Path, name: &str) -> PathBuf {
     ))
 }
 
+/// The folder Cargo built into (`target/PROFILE`). A test runs from `deps` in it
+/// or, with a newer Cargo, from `build/PACKAGE/HASH/out`.
+#[allow(dead_code)]
+pub fn build_dir() -> PathBuf {
+    let test = env::current_exe().unwrap();
+    let inner = |dir: &&Path| dir.ends_with("deps") || dir.ends_with("build");
+    let inner = test.ancestors().find(inner).expect("a test run by Cargo");
+    inner.parent().unwrap().to_path_buf()
+}
+
 /// The library `name` that Cargo built for this run, put beside the programs
 /// in `dir` (`target/PROFILE`), where the tests and the programs look for it.
 /// A library built only as a dependency of the tests stays in `dir/deps` or in

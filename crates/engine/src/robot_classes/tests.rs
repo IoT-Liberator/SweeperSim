@@ -97,20 +97,15 @@ fn an_undescribed_sensor_is_absent() {
     }
 }
 
-#[path = "../../tests/common/files.rs"]
-#[allow(dead_code)]
-mod files;
-
 /// A library that `kind` asks for, in the place of the processor `slot`.
 fn image(slot: &str, kind: ImageKind) -> SlotImage {
-    let target = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
     match kind {
         ImageKind::FirmwareLibrary => {
             SlotImage::FirmwareLibrary { path: crate::library_runner::firmware::test_library("set_once") }
         }
         ImageKind::RegisterLibrary => {
             let name = if slot == "mcu" { "s50_mcu_registers" } else { "s50_ap_registers" };
-            SlotImage::RegisterLibrary { path: files::built(&target, name) }
+            SlotImage::RegisterLibrary { path: crate::test_files::built(&crate::test_files::build_dir(), name) }
         }
         // The motion processor takes a raw image, a Linux one a flash image.
         ImageKind::Image if slot == "mcu" => SlotImage::Vendor { artifacts: ImageArtifacts::Raw("/no/such/image".into()) },

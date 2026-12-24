@@ -163,13 +163,7 @@ mod tests {
     /// The S50's first library run, recorded in a directory of its own with
     /// the release build beside this test.
     fn l_run(shared: &Scratch, seed: u64) -> (Run, Scratch) {
-        let build = env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
+        let build = crate::files::build_dir();
         let run = rows(&shared.0, seed).unwrap().remove(0);
         let dir = Scratch::new();
         record(&run, &build, &dir.0).unwrap();
