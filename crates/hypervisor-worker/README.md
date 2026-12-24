@@ -125,7 +125,7 @@ real chip does not fit: make the file from a logical image with `nand-image`.
 
 ## Parts
 
-`virt_worker::parts` holds models of what boards wire to such a chip: the
+`sweepersim_hypervisor_worker::parts` holds models of what boards wire to such a chip: the
 ICM-43600 IMU, the VL6180 range sensor, the SGM48752 analog switch, an infrared
 reflection sensor, the packets of a Camsense X2 scanner and a pulse train for
 tachometers and encoders. An I2C part goes on a bus with `attach_i2c`. What a part drives by itself is wired with

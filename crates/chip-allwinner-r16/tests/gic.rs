@@ -76,3 +76,15 @@ fn a_shared_interrupt_goes_to_its_target_and_to_one_cpu_at_a_time() {
     gic.write_by(2, END, 32);
     assert_eq!(gic.best_for(1), 32);
 }
+
+#[test]
+fn priorities_read_back_as_written() {
+    let mut gic = gic(2);
+    gic.write_by(1, 0x418, 0x1020_3040);
+    gic.write_by(1, 0x420, 0x5060_7080);
+    gic.write_by(1, 0x49c, 0x90a0_b0c0);
+    assert_eq!(gic.read_by(1, 0x418), 0x1020_3040);
+    assert_eq!(gic.read_by(0, 0x418), 0, "private ones are per CPU");
+    assert_eq!(gic.read_by(0, 0x420), 0x5060_7080);
+    assert_eq!(gic.read_by(0, 0x49c), 0x90a0_b0c0);
+}

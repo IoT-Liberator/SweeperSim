@@ -138,6 +138,7 @@ pub struct Hvf {
     /// The host's counter less the guest's, where CPUs share one.
     offset: Option<Arc<AtomicU64>>,
     irq: bool,
+    timer_masked: bool,
     /// Register and syndrome of the read being served.
     pending_read: Option<(u8, bool, bool, u8)>,
     /// Trapped system register accesses answered with zero / ignored.
@@ -213,6 +214,7 @@ impl Hvf {
             counter: 0,
             offset: None,
             irq: false,
+            timer_masked: false,
             pending_read: None,
             trapped_sys: 0,
             one: None,
@@ -398,18 +400,21 @@ impl Vcpu for Hvf {
         Ok(Some(self.sys(SYS_CNTV_CVAL)?))
     }
 
+    fn mask_timer(&mut self, masked: bool) {
+        self.timer_masked = masked;
+    }
+
     fn set_irq(&mut self, level: bool) -> Result<(), String> {
         self.irq = level;
         Ok(())
     }
 
     fn run(&mut self, deadline: u64) -> Result<Exit, String> {
-        // While the timer's condition holds, the machine has it pending in
-        // its controller; the framework must not report it again.
+        // Not judged by the counter now: a timer that fell due since the
+        // machine looked would be masked without anyone having seen it.
         let counter = self.counter();
-        let fired = self.timer()?.is_some_and(|at| counter >= at);
         check("hv_vcpu_set_vtimer_mask", unsafe {
-            hv_vcpu_set_vtimer_mask(self.vcpu, fired)
+            hv_vcpu_set_vtimer_mask(self.vcpu, self.timer_masked)
         })?;
         // Pending interrupts are cleared by every return from run.
         check("hv_vcpu_set_pending_interrupt", unsafe {

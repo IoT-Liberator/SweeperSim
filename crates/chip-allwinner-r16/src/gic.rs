@@ -153,14 +153,7 @@ impl Gic {
             0x101c => self.best_for(cpu) as u32,
             0x800..=0x81f => 0x0101_0101 << cpu,
             0x820..=0x89f if self.cpus.len() == 1 => 0x0101_0101,
-            0x820..=0x89f => {
-                let start = (off - 0x800) as usize;
-                let mut bytes = [0; 4];
-                for (byte, target) in bytes.iter_mut().zip(&self.targets[start..]) {
-                    *byte = *target;
-                }
-                u32::from_le_bytes(bytes)
-            }
+            0x820..=0x89f => word_of(&self.targets[(off - 0x800) as usize..]),
             0x100..=0x3ff => {
                 let bits = |word: usize| match (off >> 8, word) {
                     (_, IRQ_WORDS..) => 0,
@@ -179,14 +172,8 @@ impl Gic {
                     low | (bits(word + 1) << (32 - shift))
                 }
             }
-            0x400..=0x41f => {
-                let start = (off - 0x400) as usize;
-                let mut bytes = [0; 4];
-                for (byte, priority) in bytes.iter_mut().zip(&self.cpus[cpu].priority[start..]) {
-                    *byte = *priority;
-                }
-                u32::from_le_bytes(bytes)
-            }
+            0x400..=0x41f => word_of(&self.cpus[cpu].priority[(off - 0x400) as usize..]),
+            0x420..=0x49f => word_of(&self.priority[(off - 0x400) as usize..]),
             0x1000.. => self.cpus[cpu].reg.get(&off).copied().unwrap_or(0),
             _ => self.reg.get(&off).copied().unwrap_or(0),
         }
@@ -288,6 +275,15 @@ impl Gic {
             }
         }
     }
+}
+
+/// Up to four byte registers as one word.
+fn word_of(registers: &[u8]) -> u32 {
+    let mut bytes = [0; 4];
+    for (byte, register) in bytes.iter_mut().zip(registers) {
+        *byte = *register;
+    }
+    u32::from_le_bytes(bytes)
 }
 
 fn set(word: &mut u32, bits: u32, level: bool) {

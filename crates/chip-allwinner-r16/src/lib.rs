@@ -90,8 +90,7 @@ impl DeviceIo {
         self.compasses = addresses;
         for (i, address) in addresses.into_iter().enumerate() {
             if address != 0 {
-                self.twi
-                    .attach(address, qmc::Qmc::new(seeds[i], trims[i], parts[i]), false);
+                self.twi.attach(address, qmc::Qmc::new(seeds[i], trims[i], parts[i]), false);
             }
         }
         self.power_compasses();
@@ -183,17 +182,12 @@ impl DeviceIo {
 
     pub fn with_sid_file(path: &std::path::Path) -> Result<Self, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("read R16 SID file: {e}"))?;
-        let bytes: [u8; 16] = bytes
-            .try_into()
-            .map_err(|_| "R16 SID file must contain 16 bytes")?;
+        let bytes: [u8; 16] = bytes.try_into().map_err(|_| "R16 SID file must contain 16 bytes")?;
         let mut sid = [0; 4];
         for (i, word) in sid.iter_mut().enumerate() {
             *word = u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
         }
-        Ok(Self {
-            sid: Some(sid),
-            ..Self::default()
-        })
+        Ok(Self { sid: Some(sid), ..Self::default() })
     }
 
     pub fn sid_words(&self) -> Option<[u32; 4]> {
@@ -249,11 +243,7 @@ impl DeviceIo {
         let whole = f64::from((period >> 16) + 1);
         let active = (f64::from(period & 0xffff) / whole).min(1.0);
         // Bit 5 picks the level of the active part of the period.
-        Some(if control & 0x20 != 0 {
-            active
-        } else {
-            1.0 - active
-        })
+        Some(if control & 0x20 != 0 { active } else { 1.0 - active })
     }
 
     fn uart(addr: u32) -> Option<(usize, u32, u32)> {
@@ -346,12 +336,11 @@ impl DeviceIo {
         const CFG1: u32 = PG + 4;
         const DATA: u32 = PG + 0x10;
         if !matches!(addr, CFG1 | DATA) {
-            return self
-                .write_at(addr, value, tick)
-                .map(|p| BoardOutput::Uart(p as u8));
+            return self.write_at(addr, value, tick).map(|p| BoardOutput::Uart(p as u8));
         }
-        let driven =
-            |io: &Self| (io.stored(CFG1) >> 20) & 7 == 1 && io.stored(DATA) & (1 << 13) != 0;
+        let driven = |io: &Self| {
+            (io.stored(CFG1) >> 20) & 7 == 1 && io.stored(DATA) & (1 << 13) != 0
+        };
         let before = driven(self);
         self.write_at(addr, value, tick);
         let after = driven(self);
@@ -382,9 +371,7 @@ impl DeviceIo {
             if addr == GIC_BASE + 0x1010 {
                 match (value & 1023) as usize {
                     TWI_IRQ => self.gic.line(TWI_IRQ, self.twi.irq()),
-                    mmc::IRQ => self
-                        .gic
-                        .line(mmc::IRQ, self.emmc.as_ref().is_some_and(|m| m.irq())),
+                    mmc::IRQ => self.gic.line(mmc::IRQ, self.emmc.as_ref().is_some_and(|m| m.irq())),
                     arisc::IRQ => self.gic.line(arisc::IRQ, self.arisc.irq()),
                     irq if (timer::IRQ..timer::IRQ + 2).contains(&irq) => self.update_timer_irqs(),
                     irq if (UART_IRQ..UART_IRQ + UART_PORTS).contains(&irq) => {
@@ -451,14 +438,11 @@ mod tests {
         const CTL: u32 = TWI1 + 12;
         const STATUS: u32 = TWI1 + 16;
         let part = qmc::Characteristics {
-            noise_rms_ut: [0.; 3],
-            offset_limit_ut: 0.,
-            min_mv: 0,
-            ..qmc::TEST_PART
+            noise_rms_ut: [0.; 3], offset_limit_ut: 0., min_mv: 0, ..qmc::TEST_PART
         };
         let mut io = DeviceIo::new();
-        io.install_compasses([44, 45], [1, 2], [[0; 3]; 2], [part; 2]);
-        io.set_fields(0, [[10., -5., 1.], [1., 4., -7.]]);
+        io.install_compasses([44,45], [1,2], [[0;3];2], [part;2]);
+        io.set_fields(0, [[10.,-5.,1.], [1.,4.,-7.]]);
         for (addr, ctl) in [(44, 0x1d), (45, 0x0d)] {
             let chip = io.twi.target(addr).unwrap();
             chip.start(false);
@@ -483,9 +467,7 @@ mod tests {
                 io.write_at(CTL, if last { 0x48 } else { 0x4c }, tick);
                 assert_eq!(io.read(STATUS), if last { 0x58 } else { 0x50 });
                 assert_eq!(io.observed_qmc(STATUS, 0), None);
-                if i == skip {
-                    continue;
-                }
+                if i == skip { continue; }
                 let result = io.read(DATA);
                 actual.push(result as u8);
                 if let Some(record) = io.observed_qmc(DATA, result) {
@@ -498,14 +480,13 @@ mod tests {
             }
             io.write_at(CTL, 0x58, tick);
             observed.map(|(slot, meta, bytes)| {
-                let xyz: [i16; 3] =
-                    std::array::from_fn(|i| i16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]));
+                let xyz: [i16; 3] = std::array::from_fn(|i| i16::from_le_bytes([bytes[2*i], bytes[2*i+1]]));
                 (slot, meta, xyz)
             })
         };
-        assert_eq!(burst(120000, 44, 7, -1), Some((0, 0x29, [250, -125, 25])));
-        assert_eq!(burst(120000, 45, 6, -1), Some((1, 0x21, [100, 400, -700])));
-        assert_eq!(burst(120001, 44, 6, -1), Some((0, 0x28, [250, -125, 25]))); // stale
+        assert_eq!(burst(120000, 44, 7, -1), Some((0, 0x29, [250,-125,25])));
+        assert_eq!(burst(120000, 45, 6, -1), Some((1, 0x21, [100,400,-700])));
+        assert_eq!(burst(120001, 44, 6, -1), Some((0, 0x28, [250,-125,25]))); // stale
         assert_eq!(burst(240000, 44, 5, -1), None); // STOP before Z MSB
         assert_eq!(burst(240000, 45, 6, 2), None); // skipped a DATA read
         assert_eq!(burst(240001, 45, 6, 5), None); // fetched by controller only

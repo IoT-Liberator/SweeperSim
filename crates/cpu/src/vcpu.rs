@@ -71,6 +71,11 @@ pub trait Vcpu {
     /// The compare value of the guest's virtual timer, if armed and unmasked.
     fn timer(&self) -> Result<Option<u64>, String>;
 
+    /// Whether the caller has the timer's interrupt pending already, so that
+    /// [`Vcpu::run`] must not report it again. A due timer it does not know
+    /// of ends the next `run` at once.
+    fn mask_timer(&mut self, _masked: bool) {}
+
     /// The level of the CPU's IRQ input.
     fn set_irq(&mut self, level: bool) -> Result<(), String>;
 

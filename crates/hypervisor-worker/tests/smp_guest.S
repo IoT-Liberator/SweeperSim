@@ -56,6 +56,11 @@
     str     w9, [x21, #SGIR]
 .endm
 
+    // X0 chooses: 0 the CPUs together, 1 timers against the entry into the
+    // guest, 2 a device read by CPU 1.
+    cmp     x0, #1
+    b.eq    Lrace
+    b.hi    Ldevice
     interface
     mov     w9, #1
     str     w9, [x21]
@@ -86,6 +91,58 @@
     hvc     #0
 Lfail:
     b       Lfail
+
+Lrace:
+    interface
+    mov     w9, #1
+    str     w9, [x21]
+    mov     w9, #(1 << 27)
+    str     w9, [x21, #0x100]
+    mrs     x24, cntfrq_el0
+    mov     x25, #1000
+    udiv    x24, x24, x25                   // a millisecond
+    mov     x25, #0                         // the timer's distance, in ticks
+    mov     x26, #20000
+    mov     x27, #0                         // later than a millisecond
+1:
+    mrs     x9, cntvct_el0
+    add     x28, x9, x25
+    msr     cntv_cval_el0, x28
+    mov     x9, #1
+    msr     cntv_ctl_el0, x9
+    isb
+    ldr     w9, [x21]                       // an exit and an entry
+2:
+    mrs     x9, isr_el1
+    tbz     x9, #7, 2b
+    mrs     x9, cntvct_el0
+    sub     x9, x9, x28
+    cmp     x9, x24
+    cinc    x27, x27, hi
+    msr     cntv_ctl_el0, xzr
+    await   27
+    add     x25, x25, #1
+    cmp     x25, #48                        // 2 us at 24 MHz
+    csel    x25, xzr, x25, hi
+    subs    x26, x26, #1
+    b.ne    1b
+    str     x27, [x19, #152]
+    ldr     x0, =0x84000008
+    hvc     #0
+    b       Lfail
+
+Ldevice:
+    cmp     x0, #3
+    b.eq    Lread
+    psci    0xc4000003, #1, Lsecondary_reads, #0
+3:
+    wfi
+    b       3b
+Lsecondary_reads:
+    ldr     x1, =0x0a000000
+    ldr     w9, [x1]
+Lread:
+    b       Lread
 
 Lsecondary:
     // X0 is the context given to CPU_ON.

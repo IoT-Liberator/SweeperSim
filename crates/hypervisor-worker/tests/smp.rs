@@ -5,6 +5,8 @@
 
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
+use std::time::Instant;
+use sweepersim_cpu::Bus;
 use sweepersim_hypervisor_worker::linux;
 use sweepersim_hypervisor_worker::machine::{Machine, Stop, RAM_BASE};
 use sweepersim_hypervisor_worker::Native;
@@ -40,17 +42,61 @@ fn result(machine: &mut Machine<Native>, at: usize) -> u64 {
     u64::from_le_bytes(machine.ram()[at..at + 8].try_into().unwrap())
 }
 
-#[test]
-#[ignore = "creates a VM: run through sign-run.sh"]
-fn four_cpus_start_signal_each_other_and_time_their_own_interrupts() {
+fn machine(cpus: usize, mode: u64) -> Machine<Native> {
     let mut machine = Machine::new(
         Native::new().expect("a VM (run through sign-run.sh)"),
         2 << 20,
     )
     .unwrap();
-    machine.set_cpus(4).unwrap();
+    machine.set_cpus(cpus).unwrap();
     machine.load(ENTRY, image()).unwrap();
-    linux::start(&mut machine.cpu, ENTRY, 0).unwrap();
+    linux::start(&mut machine.cpu, ENTRY, mode).unwrap();
+    machine
+}
+
+/// The timer falls due around the entry into the guest, which then spins: its
+/// interrupt has to come without any exit.
+#[test]
+#[ignore = "creates a VM: run through sign-run.sh"]
+fn no_timer_interrupt_is_lost_while_the_guest_spins() {
+    let mut machine = machine(2, 1);
+    let hz = machine.hz();
+    let stop = (0..100_000)
+        .map(|_| machine.run_for(hz / 100).unwrap())
+        .find(|stop| !matches!(stop, Stop::Deadline | Stop::Idle));
+    assert_eq!(stop, Some(Stop::PowerOff));
+    // A busy host delays a few; a lost one waits for the end of its slice.
+    let late = result(&mut machine, 152);
+    assert!(late < 100, "{late} of 20000 came more than 1 ms late");
+}
+
+struct Panics;
+
+impl Bus for Panics {
+    fn read(&mut self, _: u64, _: u8, _: u64) -> Option<u64> {
+        panic!("a device that fails")
+    }
+
+    fn write(&mut self, _: u64, _: u8, _: u64, _: u64) -> bool {
+        false
+    }
+}
+
+#[test]
+#[ignore = "creates a VM: run through sign-run.sh"]
+fn a_panic_on_another_cpu_ends_the_run() {
+    let mut machine = machine(2, 2);
+    machine.attach(Box::new(Panics));
+    let began = Instant::now();
+    let why = machine.run_for(20 * machine.hz()).unwrap_err();
+    assert!(why.contains("CPU 1"), "{why}");
+    assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+}
+
+#[test]
+#[ignore = "creates a VM: run through sign-run.sh"]
+fn four_cpus_start_signal_each_other_and_time_their_own_interrupts() {
+    let mut machine = machine(4, 0);
     let hz = machine.hz();
     // In slices, so that the CPUs stop and go on between them.
     let stop = (0..10_000)
