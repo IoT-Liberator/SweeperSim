@@ -18,7 +18,7 @@ fn refused(images: &[&str], expected: &str) {
         .unwrap();
     let said = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{said}");
-    assert!(said.contains(expected) || said.contains("cannot virtualise"), "{said}");
+    assert!(said.contains(expected) || said.contains("[no_virtualisation]"), "{said}");
 }
 
 #[test]

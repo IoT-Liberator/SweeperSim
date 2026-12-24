@@ -52,7 +52,7 @@ jobs:
       # No test here needs a vendor image; those that do are ignored.
       # The MCP tests load the example libraries beside the binary.
       - name: Rust workspace
-        run: cargo test --release --locked --workspace
+        run: cargo test --release --locked --workspace --no-fail-fast
       # A change records what origin/main records on the reference runs, unless
       # a commit of it says `Recordings-change: ROWS (why)` (CONTRIBUTING.md).
       - name: Same recordings as main
