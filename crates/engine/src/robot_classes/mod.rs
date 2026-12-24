@@ -9,6 +9,7 @@ mod library;
 mod mijia_g1;
 mod roborock_s50;
 mod roborock_s6_pure;
+mod switchbot_k10_plus;
 #[cfg(test)]
 mod tests;
 

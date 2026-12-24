@@ -177,7 +177,7 @@ pub(crate) struct SceneSpec {
 }
 
 impl SceneSpec {
-    fn room(&self) -> crate::world::Room<'_> {
+    pub(crate) fn room(&self) -> crate::world::Room<'_> {
         crate::world::Room {
             width: self.width,
             height: self.height,
