@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Bus and serial traces that leave the board in batches.
+//! Bus and serial traces that leave the Linux half in batches.
 
 use super::*;
 
@@ -23,7 +23,7 @@ pub(super) struct Tap {
     pub(super) held: Vec<[u64; 4]>,
     pub(super) flushed: u64,
     /// AP and MCU tick of the instant the link opened, once it has: where the
-    /// events stand on the board's clock.
+    /// events stand on the half's clock.
     pub(super) epochs: Option<(u64, u64)>,
 }
 

@@ -4,7 +4,7 @@
 //! copy or platform-dependent wire layout is needed. See view-trace.h.
 mod archive;
 
-use crate::s50_board::event_rows;
+use crate::robot_classes::roborock_s50::linux::event_rows;
 use std::{ffi::c_void, fmt::Write, mem::size_of, ptr, slice, str};
 
 type Event = [u64; 4];

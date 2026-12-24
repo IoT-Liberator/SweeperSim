@@ -32,7 +32,7 @@ fn pg13_same_tick_pulse_latches_exti_and_held_level_survives_reset() {
     }
     assert!(ap.has_edges());
     assert_eq!(ap.uart, 0);
-    ap.take(400).advance(&mut bench, &opts, 0).unwrap();
+    advance(ap.take(400), &mut bench, &opts, 0).unwrap();
     assert_eq!(bench.ticks, 0);
     assert!(bench.chip.mcu.gpio_read_input(0, 12));
     assert_ne!(bench.chip.mcu.periph_read(EXTI + 20, 4) & LINE, 0);
@@ -40,7 +40,7 @@ fn pg13_same_tick_pulse_latches_exti_and_held_level_survives_reset() {
     assert!(bench.chip.mcu.gpio_read_input(0, 12));
     assert_eq!(bench.chip.mcu.periph_read(EXTI + 20, 4) & LINE, 0);
     ap.idle(400, false);
-    ap.take(400).advance(&mut bench, &opts, 0).unwrap();
+    advance(ap.take(400), &mut bench, &opts, 0).unwrap();
     assert!(!bench.chip.mcu.gpio_read_input(0, 12));
 }
 
@@ -56,7 +56,7 @@ fn pg13_preserves_timer_offsets_and_uart_order_in_both_transport_phases() {
         ap.byte(12_096 + phase, 42);
         ap.idle(12_096 + phase, false);
         assert_eq!(ap.uart, 2);
-        ap.take(12_000 + phase).advance(&mut bench, &opts, 1200).unwrap();
+        advance(ap.take(12_000 + phase), &mut bench, &opts, 1200).unwrap();
         assert!(ap.is_empty());
         assert_eq!(bench.events, [[144, 3, 41, 0], [144 + crate::CHAR_TICKS, 3, 42, 0]]);
         assert!(!bench.chip.mcu.gpio_read_input(0, 12));
@@ -69,7 +69,7 @@ fn pg13_at_the_parallel_boundary_preserves_the_interior_high_interval() {
     let mut ap = ApInputs::default();
     ap.idle(24_048, true);
     ap.idle(24_096, false);
-    ap.take(24_000).advance(&mut bench, &opts, 288).unwrap();
+    advance(ap.take(24_000), &mut bench, &opts, 288).unwrap();
     // Just before the boundary the CPU saw high. At it, the input
     // is low, before the MCU executes another instruction.
     assert_ne!(bench.chip.mcu.rustcpu_regs()[1] & (1 << 12), 0);
@@ -85,7 +85,7 @@ fn pg13_uart_only_keeps_existing_interval_start_and_backlog_deadline() {
     ap.byte(24_048, 41);
     ap.byte(24_096, 42);
     assert!(!ap.has_edges());
-    ap.take(24_000).advance(&mut bench, &opts, 1440).unwrap();
+    advance(ap.take(24_000), &mut bench, &opts, 1440).unwrap();
     assert_eq!(bench.events, [[36, 3, 40, 0], [661, 3, 41, 0], [1286, 3, 42, 0]]);
 }
 
@@ -118,7 +118,7 @@ fn the_mcu_half_echoes_alone() {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let scene = format!("lidar 80 60 0.05 2 1.5 0 {grid}");
-    let mut half = McuThread::open(&image, &Default::default(), crate::robot::s50().clone(), &scene, false, None).unwrap();
+    let mut half = McuThread::open(&image, None, crate::robot::s50().clone(), &scene, false, None).unwrap();
     std::fs::remove_file(image).unwrap();
     let still = Table { driven: false, rpm: 0.0 };
     half.step(72_000, ApInputs::default(), still).unwrap();

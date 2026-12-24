@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Roborock S50: an STM32F103 that drives the body and an Allwinner R16 that
 //! navigates. Firmware libraries take their places here; its emulated chips,
-//! and register libraries on their buses, run on the board (`crate::s50_board`).
+//! and register libraries on their buses, run beside each
+//! other: [`linux`] around the R16, [`mcu`] around the STM32F103.
 
 mod alone;
 mod events;
+pub(crate) mod linux;
+pub(crate) mod link;
 pub(crate) mod mcu;
 mod options;
 mod session;

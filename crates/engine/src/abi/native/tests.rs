@@ -101,8 +101,8 @@ fn the_native_parser_takes_a_robot_map_period() {
     for bad in [&["--robot-map", "0"][..], &["--robot-map", "0.05"], &["--robot-map", "nan"], &["--robot-map"]] {
         assert_eq!(native_args(bad).unwrap_err(), "--robot-map SECONDS (0.1 to 3600) or off", "{bad:?}");
     }
-    assert_eq!(s50_board::robot_map_period("2.5"), Ok(Some(2.5)));
-    assert_eq!(s50_board::robot_map_period("off"), Ok(None));
+    assert_eq!(linux::robot_map_period("2.5"), Ok(Some(2.5)));
+    assert_eq!(linux::robot_map_period("off"), Ok(None));
 }
 
 #[test]

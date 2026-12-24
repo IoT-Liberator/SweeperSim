@@ -9,7 +9,7 @@ use sweepersim_firmware::registers::{RegisterBus, READY};
 use std::{
     ffi::c_void,
     panic::{catch_unwind, AssertUnwindSafe},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 /// A profile-specific model owns the registers. No common peripheral map is
@@ -174,10 +174,4 @@ impl Drop for RegisterLibrary {
     fn drop(&mut self) {
         unsafe { (self.destroy)(self.ctx) }
     }
-}
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Selection {
-    pub ap: Option<PathBuf>,
-    pub mcu: Option<PathBuf>,
 }

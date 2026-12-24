@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native AP peer. The caller owns virtual time; the MCU worker owns all
-//! board state and its existing, separately joined physics worker.
+//! The MCU half on a thread of its own. The caller owns virtual time; this
+//! thread owns all board state and its separately joined physics worker.
 
-use crate::s50_board::AP_CLOCK;
+use crate::robot_classes::roborock_s50::link::{ApInputs, FromAp, FromMcu, Mcu};
+use crate::robot_classes::roborock_s50::linux::AP_CLOCK;
 use crate::processor::{Inspect, Inspected};
 use crate::{
     processor::{Processor, Value},
@@ -13,124 +14,6 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
-
-pub use crate::sensors::lidar::Ray as RaySample;
-
-#[derive(Debug, Default)]
-pub struct FromMcu {
-    pub ticks: u64,
-    pub events: Vec<[u64; 4]>,
-    pub resets: Vec<(u64, &'static str)>,
-    /// Decoded TLV 7 reports since the MCU first booted.
-    pub received: u64,
-    /// Version replies (TLV 1, 64 bytes) since the MCU first booted.
-    pub replies: u64,
-    /// AP bytes that arrived while the MCU receiver was disabled.
-    pub rx_inactive: u64,
-    /// Axle pose in the same scene coordinates as the ray endpoints.
-    pub pose: Option<[f64; 3]>,
-    /// Height of the axle point above the floor, and chassis roll and
-    /// pitch. The AP projects the scene magnetic field using this attitude.
-    pub z_roll_pitch: Option<[f64; 3]>,
-    pub rays: Vec<RaySample>,
-    pub ready: bool,
-    pub led_pwm_pct: Option<f64>,
-    pub panel_pct: Option<[Option<f64>; 4]>,
-    /// Panel keys: one currently held, presses so far, name of the last one.
-    pub key_pressed: bool,
-    pub key_count: u32,
-    pub last_key: Option<&'static str>,
-    /// The board view, when the run publishes it and it is due.
-    pub sense: Option<Vec<crate::library_runner::names::Published>>,
-    pub inspected: Option<Result<Inspected, String>>,
-    /// Host time the worker spent on the request. Diagnostic only: nothing
-    /// the guest can observe may depend on it.
-    pub host_ns: u64,
-}
-
-/// What the AP puts on the wires to the board.
-enum FromAp {
-    Byte(u8),
-    Idle(bool),
-}
-
-/// AP outputs headed to the board, each at its AP tick. Retain their order,
-/// even when several UART and GPIO writes share a timestamp in a single AP slice.
-#[derive(Default)]
-pub struct ApInputs {
-    events: Vec<(u64, FromAp)>,
-    pub uart: usize,
-    from_ap: u64,
-}
-
-impl ApInputs {
-    /// The parallel link transports writes one slice later, so the caller adds
-    /// that slice to keep the offset of each AP timer read within it.
-    pub fn byte(&mut self, at: u64, byte: u8) {
-        self.uart += 1;
-        self.events.push((at, FromAp::Byte(byte)));
-    }
-
-    pub fn idle(&mut self, at: u64, high: bool) {
-        self.events.push((at, FromAp::Idle(high)));
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.events.is_empty()
-    }
-
-    pub fn has_edges(&self) -> bool {
-        self.uart != self.events.len()
-    }
-
-    pub fn take(&mut self, from_ap: u64) -> Self {
-        let mut batch = std::mem::take(self);
-        batch.from_ap = from_ap;
-        batch
-    }
-
-    fn advance(self, bench: &mut McuHalf, opts: &Options, ticks: u64) -> Result<(), String> {
-        let end = bench.ticks.checked_add(ticks).ok_or("tick count overflow")?;
-        if self.has_edges() {
-            let start = bench.ticks;
-            // Advancing to a GPIO deadline may drain the FIFO in the
-            // middle of a character. The next byte still needs the wire.
-            let mut free = bench.next_rx.unwrap_or(start) + bench.rx.len() as u64 * crate::CHAR_TICKS;
-            for (tick, event) in self.events {
-                // Both clocks start at link-up. A pre-link latch is already
-                // present then. A shortened slice can end at a panel press.
-                let offset = AP_CLOCK.tick(tick).saturating_sub(AP_CLOCK.tick(self.from_ap));
-                let at = start + offset.min(ticks);
-                while bench.ticks < at {
-                    bench.advance_batch(opts, at)?;
-                }
-                match event {
-                    FromAp::Idle(high) => {
-                        bench.ap_idle = Some(high);
-                        bench.chip.set(bench.pinout.application_idle, Value::Level(high));
-                    }
-                    FromAp::Byte(byte) => {
-                        free = free.max(bench.ticks);
-                        bench.enqueue(free, [byte]);
-                        free += crate::CHAR_TICKS;
-                    }
-                }
-            }
-        } else if !self.is_empty() {
-            // Keep the validated UART-only coupling: start of interval,
-            // respecting any character deadline already on the wire.
-            let bytes = self.events.into_iter().filter_map(|(_, event)| match event {
-                FromAp::Byte(byte) => Some(byte),
-                FromAp::Idle(_) => None,
-            });
-            bench.enqueue(bench.ticks, bytes);
-        }
-        while bench.ticks < end {
-            bench.advance_batch(opts, end)?;
-        }
-        Ok(())
-    }
-}
 
 enum Command {
     Step { ticks: u64, rx: ApInputs, table: Table },
@@ -156,11 +39,11 @@ impl McuThread {
     /// Boot and attach the scene without advancing the MCU clock. The AP
     /// explicitly supplies the initial 180,000,000-tick boot interval.
     pub fn open(
-        firmware: &Path, registers: &crate::library_runner::register_library::Selection, robot: std::sync::Arc<crate::robot::Robot>,
+        firmware: &Path, library: Option<&Path>, robot: std::sync::Arc<crate::robot::Robot>,
         scene: &str, trace_duty: bool,
         recorder: Option<crate::observe::telemetry::Recorder>,
     ) -> Result<Self, String> {
-        let processor = registers.mcu.clone();
+        let library = library.map(Path::to_owned);
         let opts = Options {
             external: true,
             image: firmware.to_owned(),
@@ -179,7 +62,7 @@ impl McuThread {
         let join = thread::Builder::new()
             .name("sweepersim-stm32".into())
             .spawn(move || {
-                let mut bench = match initialize(&opts, processor.as_deref(), &scene, robot) {
+                let mut bench = match initialize(&opts, library.as_deref(), &scene, robot) {
                     Ok(bench) => bench,
                     Err(error) => {
                         let _ = startup.send(Err(error));
@@ -244,52 +127,6 @@ impl McuThread {
         Ok(peer)
     }
 
-    pub(crate) fn inspect(&mut self, query: Inspect) -> Result<FromMcu, String> {
-        self.request(Command::Inspect(query))
-    }
-
-    pub fn step(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<FromMcu, String> {
-        self.request(Command::Step { ticks, rx, table })
-    }
-
-    pub fn button(&mut self, key: char, ms: u32) -> Result<FromMcu, String> {
-        let index = match key.to_ascii_uppercase() {
-            'A' => 0,
-            'B' => 1,
-            'C' => 2,
-            _ => return Err("expected panel key A, B or C".into()),
-        };
-        self.request(Command::Button { index, ms })
-    }
-
-    /// Start an interval and return at once. The MCU runs it on its own
-    /// thread; `finish` must collect the reply before the next request.
-    pub fn begin(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<(), String> {
-        self.send(Command::Step { ticks, rx, table })
-    }
-
-    /// Wait for the interval `begin` started.
-    pub fn finish(&mut self) -> Result<FromMcu, String> {
-        self.rx
-            .recv()
-            .map_err(|_| "sweepersim-stm32 stopped before replying".to_string())?
-    }
-
-    /// A one-way record on the same ordered channel. It advances neither
-    /// board, does not consume a frame reply and drains even on final stop.
-    pub(crate) fn compass(&mut self, at: u64, bus: u8, address: u8, record: Vec<u8>) -> Result<(), String> {
-        self.dispatch(Message::Compass(at, bus, address, record))
-    }
-
-    /// One-way, on the same ordered channel as the board's intervals.
-    pub(crate) fn disturb(&mut self, d: crate::physics::disturbances::Disturbance) -> Result<(), String> {
-        self.dispatch(Message::Disturb(d))
-    }
-
-    pub(crate) fn configure(&mut self, battery_soc: Option<f64>, sense: bool) -> Result<(), String> {
-        self.dispatch(Message::Configure { battery_soc, sense })
-    }
-
     fn send(&mut self, command: Command) -> Result<(), String> {
         self.dispatch(Message::Board(command))
     }
@@ -308,6 +145,48 @@ impl McuThread {
     }
 }
 
+impl Mcu for McuThread {
+    fn step(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<FromMcu, String> {
+        self.request(Command::Step { ticks, rx, table })
+    }
+
+    fn begin(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<(), String> {
+        self.send(Command::Step { ticks, rx, table })
+    }
+
+    fn finish(&mut self) -> Result<FromMcu, String> {
+        self.rx
+            .recv()
+            .map_err(|_| "sweepersim-stm32 stopped before replying".to_string())?
+    }
+
+    fn button(&mut self, key: char, ms: u32) -> Result<FromMcu, String> {
+        let index = match key.to_ascii_uppercase() {
+            'A' => 0,
+            'B' => 1,
+            'C' => 2,
+            _ => return Err("expected panel key A, B or C".into()),
+        };
+        self.request(Command::Button { index, ms })
+    }
+
+    fn compass(&mut self, at: u64, bus: u8, address: u8, record: Vec<u8>) -> Result<(), String> {
+        self.dispatch(Message::Compass(at, bus, address, record))
+    }
+
+    fn disturb(&mut self, change: crate::physics::disturbances::Disturbance) -> Result<(), String> {
+        self.dispatch(Message::Disturb(change))
+    }
+
+    fn configure(&mut self, battery_soc: Option<f64>, sense: bool) -> Result<(), String> {
+        self.dispatch(Message::Configure { battery_soc, sense })
+    }
+
+    fn inspect(&mut self, query: Inspect) -> Result<FromMcu, String> {
+        self.request(Command::Inspect(query))
+    }
+}
+
 impl Drop for McuThread {
     fn drop(&mut self) {
         // Disconnecting wakes the idle worker. One still finishing an
@@ -317,6 +196,49 @@ impl Drop for McuThread {
             let _ = join.join();
         }
     }
+}
+
+/// Run the MCU for `ticks`, giving it what the AP wrote at its moments.
+fn advance(rx: ApInputs, bench: &mut McuHalf, opts: &Options, ticks: u64) -> Result<(), String> {
+    let end = bench.ticks.checked_add(ticks).ok_or("tick count overflow")?;
+    if rx.has_edges() {
+        let start = bench.ticks;
+        // Advancing to a GPIO deadline may drain the FIFO in the
+        // middle of a character. The next byte still needs the wire.
+        let mut free = bench.next_rx.unwrap_or(start) + bench.rx.len() as u64 * crate::CHAR_TICKS;
+        for (tick, event) in rx.events {
+            // Both clocks start at link-up. A pre-link latch is already
+            // present then. A shortened slice can end at a panel press.
+            let offset = AP_CLOCK.tick(tick).saturating_sub(AP_CLOCK.tick(rx.from_ap));
+            let at = start + offset.min(ticks);
+            while bench.ticks < at {
+                bench.advance_batch(opts, at)?;
+            }
+            match event {
+                FromAp::Idle(high) => {
+                    bench.ap_idle = Some(high);
+                    bench.chip.set(bench.pinout.application_idle, Value::Level(high));
+                }
+                FromAp::Byte(byte) => {
+                    free = free.max(bench.ticks);
+                    bench.enqueue(free, [byte]);
+                    free += crate::CHAR_TICKS;
+                }
+            }
+        }
+    } else if !rx.is_empty() {
+        // Keep the validated UART-only coupling: start of interval,
+        // respecting any character deadline already on the wire.
+        let bytes = rx.events.into_iter().filter_map(|(_, event)| match event {
+            FromAp::Byte(byte) => Some(byte),
+            FromAp::Idle(_) => None,
+        });
+        bench.enqueue(bench.ticks, bytes);
+    }
+    while bench.ticks < end {
+        bench.advance_batch(opts, end)?;
+    }
+    Ok(())
 }
 
 pub(crate) struct Scene<'a> {
@@ -417,7 +339,7 @@ fn execute(bench: &mut McuHalf, opts: &Options, command: Command) -> Result<From
             // The scanner follows the table from the start of this interval; a
             // change inside it counts from here.
             bench.world.turn_scanner(bench.ticks, table);
-            rx.advance(bench, opts, ticks)?;
+            advance(rx, bench, opts, ticks)?;
         }
         Command::Button { index, ms } => {
             bench.press_key(index, u64::from(ms));

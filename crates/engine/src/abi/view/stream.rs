@@ -5,7 +5,7 @@
 //! flagged clock, map or trace event once, in source order. See view-stream.h.
 mod trail;
 
-use crate::s50_board::event_rows;
+use crate::robot_classes::roborock_s50::linux::event_rows;
 use std::{mem, ptr, slice, str};
 use trail::{Point, Trail};
 

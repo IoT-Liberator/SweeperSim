@@ -93,28 +93,28 @@ struct Fake {
 }
 
 /// Kernel address of `mem_map[0]` in the fake.
-const MEM_MAP_AT: u32 = oem::LOWMEM + 0x0090_0000;
+const MEM_MAP_AT: u32 = maker_kernel::LOWMEM + 0x0090_0000;
 
 impl Fake {
     fn new() -> Self {
-        let mut fake = Self { ram: vec![0; 16 << 20], next: oem::LOWMEM + 0x0010_0000, root: 0 };
-        let at = (oem::BANNER_AT - oem::LOWMEM) as usize;
-        let end = at + oem::BANNER_LEN;
-        fake.ram[at..at + oem::BANNER_START.len()].copy_from_slice(oem::BANNER_START);
-        fake.ram[end - oem::BANNER_END.len()..end].copy_from_slice(oem::BANNER_END);
-        fake.put(oem::MEM_MAP, MEM_MAP_AT);
+        let mut fake = Self { ram: vec![0; 16 << 20], next: maker_kernel::LOWMEM + 0x0010_0000, root: 0 };
+        let at = (maker_kernel::BANNER_AT - maker_kernel::LOWMEM) as usize;
+        let end = at + maker_kernel::BANNER_LEN;
+        fake.ram[at..at + maker_kernel::BANNER_START.len()].copy_from_slice(maker_kernel::BANNER_START);
+        fake.ram[end - maker_kernel::BANNER_END.len()..end].copy_from_slice(maker_kernel::BANNER_END);
+        fake.put(maker_kernel::MEM_MAP, MEM_MAP_AT);
         fake.root = fake.dentry("/", 0);
         fake.put(fake.root + 16, fake.root);
         fake
     }
 
     fn put(&mut self, kva: u32, value: u32) {
-        let at = (kva - oem::LOWMEM) as usize;
+        let at = (kva - maker_kernel::LOWMEM) as usize;
         self.ram[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
 
     fn get(&self, kva: u32) -> u32 {
-        word(&self.ram, (kva - oem::LOWMEM) as usize).unwrap()
+        word(&self.ram, (kva - maker_kernel::LOWMEM) as usize).unwrap()
     }
 
     fn alloc(&mut self, bytes: u32) -> u32 {
@@ -127,19 +127,19 @@ impl Fake {
     /// start of the dentry.
     fn dentry(&mut self, name: &str, inode: u32) -> u32 {
         let dentry = self.alloc(128);
-        let name_at = dentry + oem::D_INAME;
-        let at = (name_at - oem::LOWMEM) as usize;
+        let name_at = dentry + maker_kernel::D_INAME;
+        let at = (name_at - maker_kernel::LOWMEM) as usize;
         self.ram[at..at + name.len()].copy_from_slice(name.as_bytes());
-        self.put(name_at - oem::D_NAME, name_at);
-        self.put(name_at - oem::D_NAME_LEN, name.len() as u32);
-        self.put(name_at - oem::D_HASH_PPREV, oem::LOWMEM + 0x40);
-        self.put(name_at - oem::D_PARENT, self.root);
-        self.put(name_at - oem::D_INODE, inode);
+        self.put(name_at - maker_kernel::D_NAME, name_at);
+        self.put(name_at - maker_kernel::D_NAME_LEN, name.len() as u32);
+        self.put(name_at - maker_kernel::D_HASH_PPREV, maker_kernel::LOWMEM + 0x40);
+        self.put(name_at - maker_kernel::D_PARENT, self.root);
+        self.put(name_at - maker_kernel::D_INODE, inode);
         dentry
     }
 
     fn page_struct(frame: u32) -> u32 {
-        MEM_MAP_AT + oem::PAGE_STRUCT * (frame - FIRST_FRAME as u32)
+        MEM_MAP_AT + maker_kernel::PAGE_STRUCT * (frame - FIRST_FRAME as u32)
     }
 
     /// A tmpfs file of `bytes` bytes whose page `index` is in `frame`,
@@ -148,19 +148,19 @@ impl Fake {
     fn file(&mut self, name: &str, ino: u32, bytes: u64, pages: &[(u32, u32)]) -> (u32, u32) {
         let inode = self.alloc(0x200);
         let mapping = inode + 0xd0;
-        self.put(inode + oem::I_OP, oem::SHMEM_INODE_OPERATIONS);
-        self.put(inode + oem::I_MAPPING, mapping);
-        self.put(inode + oem::I_INO, ino);
-        self.put(inode + oem::I_SIZE, bytes as u32);
-        self.put(inode + oem::I_SIZE + 4, (bytes >> 32) as u32);
-        self.put(mapping + oem::A_HOST, inode);
-        self.put(mapping + oem::A_OPS, oem::SHMEM_AOPS);
+        self.put(inode + maker_kernel::I_OP, maker_kernel::SHMEM_INODE_OPERATIONS);
+        self.put(inode + maker_kernel::I_MAPPING, mapping);
+        self.put(inode + maker_kernel::I_INO, ino);
+        self.put(inode + maker_kernel::I_SIZE, bytes as u32);
+        self.put(inode + maker_kernel::I_SIZE + 4, (bytes >> 32) as u32);
+        self.put(mapping + maker_kernel::A_HOST, inode);
+        self.put(mapping + maker_kernel::A_OPS, maker_kernel::SHMEM_AOPS);
         let mut entries = Vec::new();
         for &(index, frame) in pages {
             let page = Self::page_struct(frame);
-            self.put(page + oem::PG_FLAGS, oem::PG_UPTODATE | 0x38_0028);
-            self.put(page + oem::PG_MAPPING, mapping);
-            self.put(page + oem::PG_INDEX, index);
+            self.put(page + maker_kernel::PG_FLAGS, maker_kernel::PG_UPTODATE | 0x38_0028);
+            self.put(page + maker_kernel::PG_MAPPING, mapping);
+            self.put(page + maker_kernel::PG_INDEX, index);
             let at = (frame as usize - FIRST_FRAME) * PAGE;
             self.ram[at..at + PAGE].fill(frame as u8);
             entries.push((index, page));
@@ -174,16 +174,16 @@ impl Fake {
                 while u64::from(top) >> (6 * height) != 0 {
                     height += 1;
                 }
-                self.node(height, &entries) | oem::INDIRECT
+                self.node(height, &entries) | maker_kernel::INDIRECT
             }
         };
-        self.put(mapping + oem::A_RNODE, root);
+        self.put(mapping + maker_kernel::A_RNODE, root);
         (self.dentry(name, inode), mapping)
     }
 
     fn node(&mut self, height: u32, entries: &[(u32, u32)]) -> u32 {
-        let node = self.alloc(oem::N_SLOTS + 64 * 4 + 24);
-        self.put(node + oem::N_HEIGHT, height);
+        let node = self.alloc(maker_kernel::N_SLOTS + 64 * 4 + 24);
+        self.put(node + maker_kernel::N_HEIGHT, height);
         let shift = (height - 1) * 6;
         for slot in 0..64 {
             let below: Vec<(u32, u32)> =
@@ -192,7 +192,7 @@ impl Fake {
                 continue;
             }
             let value = if height == 1 { below[0].1 } else { self.node(height - 1, &below) };
-            self.put(node + oem::N_SLOTS + 4 * slot, value);
+            self.put(node + maker_kernel::N_SLOTS + 4 * slot, value);
         }
         node
     }
@@ -239,15 +239,15 @@ fn page_cache_walk_sees_migration_and_moved_dentries() {
     // The kernel migrates page 1 to frame 0x30: the slot now points at
     // the struct page of the new frame.
     let new = Fake::page_struct(BASE + 0x30);
-    fake.put(new + oem::PG_FLAGS, oem::PG_UPTODATE);
-    fake.put(new + oem::PG_MAPPING, mapping);
-    fake.put(new + oem::PG_INDEX, 1);
-    let root = fake.get(mapping + oem::A_RNODE) & !oem::INDIRECT;
-    fake.put(root + oem::N_SLOTS + 4, new);
+    fake.put(new + maker_kernel::PG_FLAGS, maker_kernel::PG_UPTODATE);
+    fake.put(new + maker_kernel::PG_MAPPING, mapping);
+    fake.put(new + maker_kernel::PG_INDEX, 1);
+    let root = fake.get(mapping + maker_kernel::A_RNODE) & !maker_kernel::INDIRECT;
+    fake.put(root + maker_kernel::N_SLOTS + 4, new);
     assert_eq!(cache.walk(&fake.ram, "GridMap").unwrap().frames, [BASE + 0x10, BASE + 0x30, 0]);
     // The file is deleted and made again: the old dentry is dropped from
     // the hash, a new one appears elsewhere and the cache finds it.
-    fake.put(dentry + oem::D_INAME - oem::D_HASH_PPREV, 0);
+    fake.put(dentry + maker_kernel::D_INAME - maker_kernel::D_HASH_PPREV, 0);
     fake.file("GridMap", 5400, PAGE as u64, &[(0, BASE + 0x50)]);
     let walked = cache.walk(&fake.ram, "GridMap").unwrap();
     assert_eq!((walked.inode, walked.frames.as_slice()), (5400, &[BASE + 0x50][..]));
@@ -257,26 +257,26 @@ fn page_cache_walk_sees_migration_and_moved_dentries() {
 fn page_cache_walk_refuses_what_it_cannot_trust() {
     let mut fake = Fake::new();
     let (_, mapping) = fake.file("GridMap", 5317, 2 * PAGE as u64, &[(0, BASE + 0x10), (1, BASE + 0x11)]);
-    let root = fake.get(mapping + oem::A_RNODE) & !oem::INDIRECT;
+    let root = fake.get(mapping + maker_kernel::A_RNODE) & !maker_kernel::INDIRECT;
     let fresh = || PageCache::default();
     assert!(fresh().walk(&fake.ram, "GridMap").is_ok());
 
     // A page still being zeroed, or the target of an unfinished migration.
     let page = Fake::page_struct(BASE + 0x11);
-    fake.put(page + oem::PG_FLAGS, 0);
+    fake.put(page + maker_kernel::PG_FLAGS, 0);
     assert_eq!(fresh().walk(&fake.ram, "GridMap"), Err(Miss::Busy));
-    fake.put(page + oem::PG_FLAGS, oem::PG_UPTODATE);
+    fake.put(page + maker_kernel::PG_FLAGS, maker_kernel::PG_UPTODATE);
     // A struct page that belongs to another file or index.
-    fake.put(page + oem::PG_INDEX, 7);
+    fake.put(page + maker_kernel::PG_INDEX, 7);
     assert_eq!(fresh().walk(&fake.ram, "GridMap"), Err(Miss::Corrupt));
-    fake.put(page + oem::PG_INDEX, 1);
+    fake.put(page + maker_kernel::PG_INDEX, 1);
     // A swap entry instead of a page.
-    fake.put(root + oem::N_SLOTS + 4, 0x1234_0002);
+    fake.put(root + maker_kernel::N_SLOTS + 4, 0x1234_0002);
     assert_eq!(fresh().walk(&fake.ram, "GridMap"), Err(Miss::Swapped));
     // A pointer into the middle of a struct page.
-    fake.put(root + oem::N_SLOTS + 4, page + 4);
+    fake.put(root + maker_kernel::N_SLOTS + 4, page + 4);
     assert_eq!(fresh().walk(&fake.ram, "GridMap"), Err(Miss::Corrupt));
-    fake.put(root + oem::N_SLOTS + 4, page);
+    fake.put(root + maker_kernel::N_SLOTS + 4, page);
     assert!(fresh().walk(&fake.ram, "GridMap").is_ok());
 
     // Two live files of the same name: no guessing.
@@ -284,7 +284,7 @@ fn page_cache_walk_refuses_what_it_cannot_trust() {
     assert_eq!(fresh().walk(&fake.ram, "GridMap"), Err(Miss::Ambiguous));
 
     // Another kernel: nothing is read.
-    let at = (oem::BANNER_AT - oem::LOWMEM) as usize + 18;
+    let at = (maker_kernel::BANNER_AT - maker_kernel::LOWMEM) as usize + 18;
     fake.ram[at] = b'5';
     assert_eq!(fresh().walk(&fake.ram, "GridMap"), Err(Miss::Kernel));
 }
@@ -312,26 +312,26 @@ fn page_cache_walk_matches_the_helper_on_a_ram_dump() {
 fn page_cache_walk_ignores_dentries_that_do_not_hang_together() {
     let mut fake = Fake::new();
     let (dentry, _) = fake.file("GridMap", 5317, PAGE as u64, &[(0, BASE + 0x10)]);
-    let name_at = dentry + oem::D_INAME;
+    let name_at = dentry + maker_kernel::D_INAME;
     let check = |fake: &Fake| PageCache::default().walk(&fake.ram, "GridMap").map(|w| w.inode);
     assert_eq!(check(&fake), Ok(5317));
     // The name pointer must point at the inline name itself.
-    fake.put(name_at - oem::D_NAME, name_at + 4);
+    fake.put(name_at - maker_kernel::D_NAME, name_at + 4);
     assert_eq!(check(&fake), Err(Miss::Absent));
-    fake.put(name_at - oem::D_NAME, name_at);
+    fake.put(name_at - maker_kernel::D_NAME, name_at);
     // The parent must be the root of its filesystem.
     let parent = fake.alloc(128);
-    fake.put(name_at - oem::D_PARENT, parent);
+    fake.put(name_at - maker_kernel::D_PARENT, parent);
     assert_eq!(check(&fake), Err(Miss::Absent));
-    fake.put(name_at - oem::D_PARENT, fake.root);
+    fake.put(name_at - maker_kernel::D_PARENT, fake.root);
     // A negative dentry (the file was deleted while open elsewhere).
-    let inode = fake.get(name_at - oem::D_INODE);
-    fake.put(name_at - oem::D_INODE, 0);
+    let inode = fake.get(name_at - maker_kernel::D_INODE);
+    fake.put(name_at - maker_kernel::D_INODE, 0);
     assert_eq!(check(&fake), Err(Miss::Absent));
-    fake.put(name_at - oem::D_INODE, inode);
+    fake.put(name_at - maker_kernel::D_INODE, inode);
     // An inode that is not a shmem inode.
-    fake.put(inode + oem::I_OP, 0xc000_1000);
+    fake.put(inode + maker_kernel::I_OP, 0xc000_1000);
     assert_eq!(check(&fake), Err(Miss::Absent));
-    fake.put(inode + oem::I_OP, oem::SHMEM_INODE_OPERATIONS);
+    fake.put(inode + maker_kernel::I_OP, maker_kernel::SHMEM_INODE_OPERATIONS);
     assert_eq!(check(&fake), Ok(5317));
 }

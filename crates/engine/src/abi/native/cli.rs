@@ -26,7 +26,7 @@ pub(super) fn run_from(
     let mut trace = false;
     let mut trace_duty = false;
     let mut record_slam: Option<PathBuf> = None;
-    let mut ap_speed = s50_board::ApSpeed::default();
+    let mut ap_speed = linux::ApSpeed::default();
     let mut map_saving = false;
     let mut robot_map = None;
     let mut slam_file = None;
@@ -54,10 +54,10 @@ pub(super) fn run_from(
             // Per physics span: the duty applied, the pose after it, and
             // whether the duty changed inside it, on stderr (see robot_classes/roborock_s50/mcu/closed_loop).
             "--trace-duty" => trace_duty = true,
-            // The robot's own map every SECONDS of virtual time (s50_board::RobotMap).
+            // The robot's own map every SECONDS of virtual time (linux::RobotMap).
             "--robot-map" => {
                 let value = args.next().and_then(|v| v.into_string().ok()).unwrap_or_default();
-                robot_map = s50_board::robot_map_period(&value).map_err(|e| format!("--{e}"))?;
+                robot_map = linux::robot_map_period(&value).map_err(|e| format!("--{e}"))?;
             }
             // Unattended runs go as fast as the host allows unless asked.
             "--pace" => {
@@ -80,7 +80,7 @@ pub(super) fn run_from(
             // model's 400,000 bytes.
             "--ap-speed" => {
                 let value = args.next().and_then(|v| v.into_string().ok()).ok_or("--ap-speed N")?;
-                ap_speed = s50_board::ApSpeed::parse(&value)?;
+                ap_speed = linux::ApSpeed::parse(&value)?;
             }
             "--seconds" => {
                 let value = args.next().ok_or("--seconds N")?;

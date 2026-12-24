@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The laser scanner as the board sees it: turntable and packet encoding.
+//! The laser scanner as the R16 sees it: turntable and packet encoding.
 
 use super::*;
 

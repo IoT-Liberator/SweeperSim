@@ -15,7 +15,7 @@ use crate::{
     processor::{Inspect, Inspected},
     robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup},
     library_runner::names::changed,
-    s50_board::{McuLines, Report, AP_CLOCK},
+    robot_classes::roborock_s50::linux::{McuLines, Report, AP_CLOCK},
     session::*,
     tick,
 };

@@ -11,7 +11,7 @@ use sweepersim_worker_link::proto::{path, BoardStatus, Payload, QuantumReply, Qu
 use sweepersim_worker_link::Event;
 
 /// What runs in the chip's place: one bounded step at a time.
-pub(super) trait Program {
+pub(crate) trait Program {
     fn step(&mut self, bus: &mut Port, ticks: u64, budget: u32) -> Result<(), String>;
     fn reset(&mut self) -> Result<(), String>;
 }
@@ -35,7 +35,7 @@ pub(super) struct Library {
     reply: Option<QuantumReply>,
 }
 
-pub(super) struct Port {
+pub(crate) struct Port {
     io: DeviceIo,
     tick: u64,
     sent: Vec<Event>,

@@ -60,7 +60,7 @@ pub(super) const ROOMS_VALID: usize = 0x31da0;
 pub(super) const ROOMS_PLANE: usize = 0x31db0;
 
 /// The robot's own map on the run's output: the OEM application's grid and
-/// the pose and path it believes in, read with [`Board::guest_map_or_miss`],
+/// the pose and path it believes in, read with [`LinuxHalf::guest_map_or_miss`],
 /// which runs no guest instruction. Every line is timed by the virtual clock
 /// alone, so two runs print the same lines. Per period:
 ///

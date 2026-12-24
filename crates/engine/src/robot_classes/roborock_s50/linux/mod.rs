@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The S50's board around its Linux chip, running the OEM image: what the
-//! robot's class turns one slice at a time ([`Board::turn`]).
+//! The S50's Linux half: the R16 running the OEM image or a register library
+//! in its place, the scanner it reads, its compass and console, and its end of
+//! the serial link to the motion controller, which it knows as an [`Mcu`] only.
+//! The robot's class turns it one slice at a time ([`LinuxHalf::turn`]).
 //!
 //! The architected 24 MHz counter is the only source of virtual time. Wall
 //! time can delay a commit, never advance it, so a run is reproducible on any
@@ -15,22 +17,21 @@
 //! slice boundary, so AP bytes reach the MCU one slice (0.5 ms) later. What
 //! is exchanged depends on virtual time alone, never on which thread
 //! finished first, so a parallel run is as reproducible as a serial one.
-//!
-//! The AP is a [`LinuxChip`]: a processor like the MCU.
 
 mod ap_speed;
 mod apps_text;
-mod board;
-mod board_inputs;
-mod board_loop;
-mod board_mcu;
-mod board_output;
+mod half;
+mod inputs;
+mod slices;
+mod mcu_steps;
+mod output;
 mod boot_flash;
 mod boot_image;
 mod command;
 mod compass;
 mod console;
 mod lds;
+mod maker_kernel;
 mod map_publish;
 pub(crate) mod maps;
 mod mcu_link;
@@ -39,26 +40,27 @@ mod taps;
 
 pub use ap_speed::*;
 pub(crate) use apps_text::{command as apps_command, event_rows, line as apps_line, write as apps_write, FAULT_USAGE};
-pub(crate) use board::Board;
-pub(crate) use board_loop::Turns;
+pub(crate) use half::LinuxHalf;
+pub(crate) use slices::Turns;
 pub(crate) use command::*;
 pub(crate) use console::McuLines;
 pub(crate) use lds::*;
 pub(crate) use map_publish::*;
 pub(crate) use report::*;
 
-use board::*;
+use half::*;
 use boot_image::*;
 use console::*;
 use mcu_link::*;
 use taps::*;
 
 use crate::processor::{
-    allwinner_r16::{Boot, LinuxChip, Options as ChipOptions, WorkerConfig, R16},
-    Happened, Inspect, Inspected, Point, Processor, Value,
+    allwinner_r16::{Boot, Options as ChipOptions, WorkerConfig, R16, RAM, RAM_SIZE},
+    Happened, HostCost, Inspect, Inspected, Point, Processor, Reading, Value,
 };
-use crate::robot_classes::roborock_s50::mcu::thread::{ApInputs, FromMcu, McuThread, RaySample};
-use crate::s50_board::maps::{GuestMaps, Miss, PageCache, NAMES};
+use crate::observe::telemetry::Recorder as Telemetry;
+use crate::robot_classes::roborock_s50::link::{ApInputs, FromMcu, Mcu, RaySample};
+use crate::robot_classes::roborock_s50::linux::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
 use crate::session::{VirtualDuration, VirtualTime};
 use crate::slam::{record::{self as slam_record, Epochs, Recorder}, AP_HZ};
@@ -80,15 +82,13 @@ const SLICE_BYTES: i64 = 400_000;
 const PEER_QUANTUM: u64 = 48_000;
 /// Wall-clock pacing settles in batches of at least 20 ms of AP time.
 const PACE_QUANTUM: u64 = 480_000;
-/// MCU ticks (72 MHz) the board firmware runs before the AP opens the link.
+/// MCU ticks (72 MHz) the motion firmware runs before the AP opens the link.
 const MCU_BOOT: u64 = 180_000_000;
 /// When an unattended run presses Start/Clean.
 pub(crate) const PRESS_AT: VirtualTime = VirtualTime(120_000_000_000);
 const CLEAN_AT: u64 = PRESS_AT.0 / 1_000_000_000 * HZ;
 const SCAN_PERIOD: u64 = 960_000;
 const POSE_PERIOD: u64 = 4_800_000;
-const RAM: u32 = 0x4000_0000;
-const RAM_SIZE: usize = 512 << 20;
 /// How long a panel key is held.
 pub(crate) const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
 const KEY_MS: u32 = (KEY_HOLD.0 / 1_000_000) as u32;
@@ -104,12 +104,14 @@ pub(crate) enum BootSource {
 
 pub(crate) struct Config {
     pub robot: std::sync::Arc<crate::robot::Robot>,
-    pub registers: crate::library_runner::register_library::Selection,
+    /// A register library in the R16's place; nothing boots then.
+    pub library: Option<PathBuf>,
+    /// Bytes from the MCU reach the AP no faster than the wire carries them.
+    pub paced_link: bool,
     pub boot: BootSource,
     /// Raw ARM Image linked for this board, used as supplied, with a boot
     /// directory only.
     pub kernel: Option<PathBuf>,
-    pub firmware: PathBuf,
     /// The complete lidar command, including optional scene members.
     pub scene: String,
     /// Headless override. The app supplies the field in the command.
@@ -128,9 +130,6 @@ pub(crate) struct Config {
     pub parallel: bool,
     /// Send the MCU's UART, SPI and GPIO events out from its first tick.
     pub trace: bool,
-    /// Write the duty applied to each physics span, with the pose after it,
-    /// to stderr (`--trace-duty`).
-    pub trace_duty: bool,
     /// Guest code per slice (`--ap-speed`); the default is N = 4.
     pub ap_speed: ApSpeed,
     /// Start the robot's Linux with the phone app's "Map saving" setting on
@@ -148,33 +147,34 @@ fn input_banner(out: &mut Listener, digest: &str, custom: bool, boot: &BootSourc
     out(0, Report::Setup(world.banner()))
 }
 
-impl Board {
-    /// The board switched off at time zero, with what `publish` asks to see.
+impl LinuxHalf {
+    /// The half switched off at time zero, with what `publish` asks to see.
     pub(crate) fn open(
         config: &Config,
         publish: Publish,
-        recorder: Option<crate::observe::telemetry::Recorder>,
+        recorder: Option<Telemetry>,
+        open_mcu: impl OpenMcu,
     ) -> Result<Self, String> {
-        let mut board = Board::wired(config, recorder)?;
-        board.robot_map = publish.robot_map.map(|seconds| RobotMap::new(seconds, 0));
+        let mut half = LinuxHalf::wired(config, recorder, open_mcu)?;
+        half.robot_map = publish.robot_map.map(|seconds| RobotMap::new(seconds, 0));
         if publish.board_view || publish.battery_soc.is_some() {
-            board.mcu.configure(publish.battery_soc, publish.board_view)?;
+            half.mcu.configure(publish.battery_soc, publish.board_view)?;
         }
         if let Some((path, scene)) = &publish.record_slam {
             let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let mut header = slam_record::header_for(&config.robot, &config.robot.name, scene);
-            header.push(board.compass.world.header());
-            board.slam = Some(Recorder::new(std::io::BufWriter::new(file), &header)?);
-            board.scene.keep_ticks = true;
+            header.push(half.compass.world.header());
+            half.slam = Some(Recorder::new(std::io::BufWriter::new(file), &header)?);
+            half.scene.keep_ticks = true;
         }
-        Ok(board)
+        Ok(half)
     }
 
     /// Say how the run is set up, before anything runs.
     pub(crate) fn announce(&self, config: &Config, out: &mut Listener) -> Result<(), String> {
         // The host field stays last: comparisons of runs drop it.
         // The speed is always stated, so a log says which speed made it.
-        if config.registers.ap.is_some() {
+        if config.library.is_some() {
             out(0, Report::Setup("PROCESSOR ap=native-r16".into()))?;
         } else {
             let speed = format!(" · AP speed {}x", config.ap_speed);
@@ -182,7 +182,6 @@ impl Board {
             out(0, Report::Setup(engine))?;
             input_banner(out, &self.image_sha256, config.kernel.is_some(), &config.boot, self.compass.world)?;
         }
-        if config.registers.mcu.is_some() { out(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?; }
         Ok(())
     }
 }

@@ -51,6 +51,9 @@ pub const PROFILE_A64_VIRT: u32 = 2;
 /// A Rockchip RK3308 on the host's hypervisor (sweepersim-hypervisor-worker).
 pub const PROFILE_RK3308: u32 = 3;
 
+pub const R16_RAM_BASE: u32 = 0x4000_0000;
+pub const R16_RAM_SIZE: u32 = 512 << 20;
+
 impl Profile {
     pub fn allwinner_r16() -> Self {
         let mut name = [0u8; 32];
@@ -59,8 +62,8 @@ impl Profile {
             id: PROFILE_ALLWINNER_R16,
             _reserved: 0,
             name,
-            ram_base: 0x4000_0000,
-            ram_size: 512 << 20,
+            ram_base: R16_RAM_BASE.into(),
+            ram_size: R16_RAM_SIZE.into(),
             mmio_base: 0x0100_0000,
             mmio_size: 0x0100_0000,
         }

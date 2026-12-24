@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the board tells the host: maps, progress, console and totals.
+//! What the Linux half tells the host: maps, progress, console and totals.
 
 use super::*;
 
-impl Board {
+impl LinuxHalf {
     /// The OEM application's shared map `name` (`GridMap`, `SharedMapInfo`,
     /// ...) as it is in guest RAM now, found through the guest kernel's page
     /// cache or, failing that, through the table of the guest helper if the
@@ -103,8 +103,8 @@ impl Board {
         let maps = Maps {
             at,
             files,
-            busy_s: self.chip.counters().counters.executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
-            idle_s: self.chip.counters().idle as f64 / HZ as f64,
+            busy_s: self.count(self.points.executed) as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
+            idle_s: self.count(self.points.idle) as f64 / HZ as f64,
             host_us: started.elapsed().as_micros(),
         };
         self.tell(out, Report::Maps(Box::new(maps)))
@@ -116,27 +116,26 @@ impl Board {
 
     pub(super) fn progress(&mut self, out: &mut Listener) -> Result<(), String> {
         let sync_gap_us = self.link.sample_sync(self.ticks());
-        let status = self.chip.counters();
-        let ipc = &self.chip.cost();
+        let cost = self.chip.report();
         let progress = Progress {
-            pc: status.pc,
+            pc: self.pc(),
             ap_ticks: self.ticks,
             wall_s: self.start.elapsed().as_secs_f64(),
-            irq: status.counters.irq,
-            svc: status.counters.exceptions[2],
-            uart2_tx: status.counters.uart_tx[2],
+            irq: self.count(self.points.irqs),
+            svc: self.count(self.points.svcs),
+            uart2_tx: self.count(self.points.mcu_sent),
             mcu_rx: self.link.rx,
             tlv7: self.link.reports,
             sync_gap_us,
             sync_peak_us: self.link.sync_peak_us,
-            idle_s: status.idle as f64 / HZ as f64,
+            idle_s: self.count(self.points.idle) as f64 / HZ as f64,
             // Virtual seconds the guest CPU would need for the code it ran.
-            busy_s: status.counters.executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
+            busy_s: self.count(self.points.executed) as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
             // Host seconds waiting on the worker, and the worker's own share.
-            quanta: ipc.quanta,
-            wait_s: ipc.wait.as_secs_f64(),
-            worker_s: ipc.worker.as_secs_f64(),
-            saturated: ipc.saturated,
+            quanta: cost.quanta,
+            wait_s: cost.wait.as_secs_f64(),
+            worker_s: cost.worker.as_secs_f64(),
+            saturated: cost.saturated,
         };
         self.tell(out, Report::Progress(Box::new(progress)))
     }
@@ -204,8 +203,8 @@ impl Board {
         }
         self.trace_linux(true, out)?;
         let totals = Report::CpuTotals {
-            irq: self.chip.counters().counters.irq,
-            svc: self.chip.counters().counters.exceptions[2],
+            irq: self.count(self.points.irqs),
+            svc: self.count(self.points.svcs),
             virtual_s: self.seconds_now(),
             wall_s: self.start.elapsed().as_secs_f64(),
         };
@@ -237,15 +236,7 @@ impl Board {
         self.tell(out, Report::LinkTotals(totals))?;
         self.tell(out, Report::ClockTotals(clocks))?;
         // Host time only: how the worker was reached and what it cost.
-        let ipc = self.chip.cost();
-        let worker = WorkerTotals {
-            describe: self.chip.describe(),
-            quanta: ipc.quanta,
-            wait: ipc.wait,
-            worker: ipc.worker,
-            saturated: ipc.saturated,
-        };
-        self.tell(out, Report::Worker(Box::new(worker)))?;
+        self.tell(out, Report::Worker(Box::new(self.chip.report())))?;
         if !self.parallel {
             return Ok(());
         }
@@ -261,7 +252,7 @@ impl Board {
         self.tell(out, coupling)
     }
 
-    /// Tell the listener, at the board's present time.
+    /// Tell the listener, at the half's present time.
     pub(super) fn tell(&self, out: &mut Listener, report: Report) -> Result<(), String> {
         out(self.ticks, report)
     }
