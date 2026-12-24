@@ -645,7 +645,8 @@ impl EngineHost {
         options: &CreateOptions,
         start: Pose,
     ) -> SessionResult<Built> {
-        if options.magnetic_field_ut.is_some() || options.board_access || options.map_saving || !options.ap_speed.is_default() {
+        // Board access asks for any deadline, which this session has anyway.
+        if options.magnetic_field_ut.is_some() || options.map_saving || !options.ap_speed.is_default() {
             return unsupported("create", "this robot takes no option of the S50's board");
         }
         let mut images = BTreeMap::new();
