@@ -27,3 +27,141 @@ fn a_world_runs_alone() {
     assert!(snap.pose[0] > 0.05, "{:?}", snap.pose);
     assert!(edges > 10, "{edges}");
 }
+
+/// Fan and brushes on, wheels still.
+struct Sweeping;
+
+impl Outputs for Sweeping {
+    fn wheels(&self) -> [f64; 2] { [0.; 2] }
+    fn wheels_powered(&self) -> bool { false }
+    fn cleaning(&self) -> [f64; 3] { [0.6, 0., 0.] }
+    fn fan_powered(&self) -> bool { true }
+    fn emitters_lit(&self) -> bool { true }
+    fn charger(&self) -> (ChargeLimits, bool) { Default::default() }
+}
+
+/// Step `world` until `end`, only where it asks to be stepped or, with
+/// `every`, also that often; what changed, with its tick.
+fn run(world: &mut World, out: &dyn Outputs, end: u64, every: Option<u64>) -> Vec<(u64, Change)> {
+    let mut seen = Vec::new();
+    let mut now = world.next_event();
+    while now < end {
+        seen.extend(world.step(now, out).into_iter().map(|change| (now, change)));
+        let next = world.next_event();
+        assert!(next > now, "nothing left to do at {now}, yet asked again");
+        now = every.map_or(next, |every| next.min(now + every));
+    }
+    seen
+}
+
+/// An owner that follows `next_event` alone, as one without a chip's batches
+/// does, sees everything, on time.
+#[test]
+fn next_event_names_everything_the_world_has_to_do() {
+    let mut world = World::new(crate::robot::s50().clone());
+    world.start(0, &Sweeping);
+    assert_eq!(world.next_event(), 0, "a body that starts has its first span to take");
+    world.press_key(0, 0, 101);
+    let seen = run(&mut world, &Sweeping, crate::tick::PER_SECOND, None);
+    let released = seen.iter().find(|(_, c)| matches!(c, Change::Contact(_))).map(|(at, _)| *at);
+    assert_eq!(released, Some(101 * crate::tick::PER_MS));
+    let edges = |seen: &[(u64, Change)]| seen.iter().filter(|(_, c)| matches!(c, Change::Tach(_))).count();
+    let mut often = World::new(crate::robot::s50().clone());
+    often.start(0, &Sweeping);
+    let all = edges(&run(&mut often, &Sweeping, crate::tick::PER_SECOND, Some(128)));
+    assert!(all > 2000 && edges(&seen) == all, "{} of {all} tachometer edges", edges(&seen));
+}
+
+/// A key held by a body at rest is let go on time too.
+#[test]
+fn a_press_ends_at_rest() {
+    let mut world = World::new(crate::robot::s50().clone());
+    world.press_key(2, 5, 20);
+    assert_eq!(world.next_event(), 5 + 20 * crate::tick::PER_MS);
+}
+
+/// A 4 x 3 m walled room, the robot in its middle.
+fn enter(world: &mut World, now: u64, out: &dyn Outputs) -> Readings {
+    let wall = "#".repeat(80);
+    let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
+    let ground = Default::default();
+    let room = Room { width: 80, height: 60, cell: 0.05, at: [2., 1.5, 0.], grid: &grid, edge: None, ground: &ground };
+    let room = world.survey(now, &room).unwrap();
+    world.enter(now, room, out)
+}
+
+/// A turntable told to stand stands also in the next room.
+#[test]
+fn the_scanner_keeps_its_turntable_in_a_new_room() {
+    let still = lidar::Table { driven: false, rpm: 0. };
+    let mut world = World::new(crate::robot::s50().clone());
+    world.start(0, &Forward);
+    world.turn_scanner(0, still);
+    enter(&mut world, 0, &Forward);
+    world.step(0, &Forward);
+    assert_eq!(world.observe(crate::tick::PER_MS * 500).2.len(), 0);
+}
+
+/// The restarted electronics' inputs are at rest: a bin that is out and a cap
+/// that is held are reported again.
+#[test]
+fn a_restart_reports_the_switches_that_stand() {
+    use crate::sensors::switches_and_keys::{Contact, Change as State};
+    let mut world = World::new(crate::robot::s50().clone());
+    world.start(0, &Forward);
+    world.set_bin(0, true, &Forward);
+    world.press_cap(0, 1000);
+    let seen = world.rewired(72, &Forward);
+    for contact in [Contact::BinOut, Contact::Cap] {
+        assert!(seen.contains(&Change::Contact(State { contact, asserted: true })), "{contact:?}: {seen:?}");
+    }
+}
+
+/// Within one tick: what the body does, in its order, then the receivers,
+/// then the timed presses end.
+#[test]
+fn one_tick_reports_in_order() {
+    use crate::{
+        physics::{Event, Signal},
+        sensors::switches_and_keys::{Change as State, Contact},
+    };
+    let mut world = World::new(crate::robot::s50().clone());
+    world.power_on(0, &Forward);
+    world.start(0, &Forward);
+    world.step(0, &Forward);
+    let at = 1000;
+    world.press_key(1, 0, 0);
+    let body = world.body.as_mut().unwrap();
+    // Queued out of order; ticks sort them, and one tick keeps arrival order.
+    body.queue([
+        Event { tick: at, signal: Signal::Bumper { side: 0, closed: true } },
+        Event { tick: at, signal: Signal::Bin { removed: true } },
+        Event { tick: at, signal: Signal::Floor { sensor: 0, missing: true } },
+    ]);
+    world.switches.release_at = None;
+    let seen = world.step(at, &Forward);
+    let contact = |contact, asserted| Change::Contact(State { contact, asserted });
+    assert_eq!(
+        seen,
+        [
+            Change::Bumper { side: 0, closed: true },
+            contact(Contact::BinOut, true),
+            Change::Floor { sensor: 0, missing: true },
+            contact(Contact::Key(1), false),
+        ]
+    );
+}
+
+/// What was computed ahead for one room's station does not happen in the next.
+#[test]
+fn a_new_room_drops_the_old_stations_events() {
+    let mut world = World::new(crate::robot::s50().clone());
+    world.power_on(0, &Forward);
+    world.start(0, &Forward);
+    world.step(0, &Forward);
+    let dock = crate::physics::Signal::Dock { seated: true, masks: [0; 3] };
+    world.body.as_mut().unwrap().queue([crate::physics::Event { tick: 1000, signal: dock }]);
+    enter(&mut world, 72, &Forward);
+    world.step(1000, &Forward);
+    assert!(!world.charging.as_ref().unwrap().seated);
+}

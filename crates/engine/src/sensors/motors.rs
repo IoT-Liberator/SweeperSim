@@ -174,6 +174,11 @@ impl Feedback {
         Some(MotorSense { sense: self.sense, tach })
     }
 
+    /// When the tachometer's level next changes; none while the fan stands.
+    pub(crate) fn tach_due(&self) -> Option<u64> {
+        self.tach.due()
+    }
+
     /// Run the tachometer to `now`: its new level, when it changed.
     pub(crate) fn tach(&mut self, now: u64) -> Option<bool> {
         self.tach.advance(now)

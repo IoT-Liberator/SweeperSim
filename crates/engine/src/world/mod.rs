@@ -154,17 +154,21 @@ impl World {
         self.room
     }
 
-    /// The next tick at which the world has something to do; `u64::MAX` when
-    /// nothing is due by itself.
+    /// The next tick at which the world has something to do by itself, which
+    /// its owner steps it at or before; `u64::MAX` when there is none: the
+    /// physics' spans and changes, the station's events and pulses, the
+    /// battery of a body at rest, timed presses and the tachometer's edges.
     pub(crate) fn next_event(&self) -> u64 {
         let charging = self.charging.as_ref();
         let body = self.body.as_ref();
         body.and_then(|b| b.next)
             .into_iter()
             .chain(body.and_then(|b| b.pending.front()).map(|e| e.tick))
+            .chain(self.ahead.front().map(|e| e.tick))
             .chain(charging.and_then(|c| c.ir.next))
             .chain(charging.filter(|_| body.is_none()).map(Charging::next_sample))
-            .chain(self.switches.release_at)
+            .chain(self.switches.next_release())
+            .chain(self.motors.tach_due())
             .min()
             .unwrap_or(u64::MAX)
     }
@@ -207,7 +211,7 @@ impl World {
         }
         let mut changes = Vec::new();
         self.motors = self.connect_motors(now, out, &mut changes);
-        self.body = Some(Body::new(self.trace_duty));
+        self.body = Some(Body::new(self.trace_duty, now));
         changes
     }
 
@@ -217,11 +221,17 @@ impl World {
     pub(crate) fn rewired(&mut self, now: u64, out: &dyn Outputs) -> Readings {
         let previous = self.body.take();
         let rotor_speed = self.motors.rotor_speed;
-        let changes = self.start(now, out);
+        let mut changes = self.start(now, out);
         if let (Some(body), Some(old)) = (&mut self.body, previous) {
             // A restart removes the electronics' power; the rotors keep moving.
             self.motors.rotor_speed = rotor_speed;
             body.take_over(old);
+            if self.switches.bin_removed {
+                changes.push(Change::Contact(self.switches.bin(true)));
+            }
+            if self.switches.cap() {
+                changes.push(Change::Contact(self.switches.cap_change()));
+            }
             let physics = self.physics.as_ref().expect("a moving body");
             physics.send(Request::Reset { keep: true, edge: body.edge });
             if let Reply::ContactUpdate(events) = physics.send(Request::ContactUpdate(now)) {
@@ -278,6 +288,10 @@ impl World {
         let physics = self.physics.as_ref().expect("a moving body");
         physics.send(Request::SetEdge(room.edge));
         physics.send(Request::LoadLidar(Box::new(room.scan)));
+        // The new room's scanner stands on the turntable as it is driven.
+        if let Some(table) = self.table {
+            physics.send(Request::SetTable { at: now, table });
+        }
         // The new room may change what the sensors see right now.
         match physics.send(Request::ContactUpdate(now)) {
             Reply::ContactUpdate(events) => self.body.as_mut().expect("a moving body").queue(events),
@@ -287,15 +301,24 @@ impl World {
         changes
     }
 
-    /// The charging side is fitted and powered from now on.
-    pub(crate) fn fit_battery(&mut self) {
+    /// Power the robot's own supply: the charging side is fitted, its
+    /// receivers rest and the pack shows what it has.
+    pub(crate) fn power_on(&mut self, now: u64, out: &dyn Outputs) -> Readings {
+        let mut changes = Readings::new();
+        self.fit_battery();
+        self.idle_receivers(&mut changes);
+        self.integrate_charging(now, 0., out, &mut changes);
+        changes
+    }
+
+    fn fit_battery(&mut self) {
         if let (None, Some(side)) = (&self.charging, &self.robot.charging) {
             self.charging = Some(Charging::new(side.power.clone()));
         }
     }
 
     /// The dock receivers go to rest, their outputs high.
-    pub(crate) fn idle_receivers(&mut self, changes: &mut Readings) {
+    fn idle_receivers(&mut self, changes: &mut Readings) {
         if let Some(charging) = &mut self.charging {
             changes.extend((0..3).map(|side| Change::Receiver { side, high: true }));
             charging.ir.idle();

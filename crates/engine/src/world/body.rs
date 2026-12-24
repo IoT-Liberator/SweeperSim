@@ -43,9 +43,10 @@ pub(crate) struct Body {
 }
 
 impl Body {
-    pub(super) fn new(trace: bool) -> Self {
+    /// A body whose first span starts at `now`.
+    pub(super) fn new(trace: bool, now: u64) -> Self {
         Self {
-            next: None,
+            next: Some(now),
             started: None,
             pending: Default::default(),
             duty: Default::default(),

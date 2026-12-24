@@ -60,7 +60,7 @@ pub struct SwitchesAndKeys {
 }
 
 impl SwitchesAndKeys {
-    fn cap_change(&self) -> Change {
+    pub(crate) fn cap_change(&self) -> Change {
         change(Contact::Cap, self.cap())
     }
 
@@ -89,6 +89,12 @@ impl SwitchesAndKeys {
         }
         k.release_at = Some(now + ms * PER_MS);
         started.then(|| change(Contact::Key(idx), true))
+    }
+
+    /// The next tick at which a timed press ends.
+    pub(crate) fn next_release(&self) -> Option<u64> {
+        let keys = self.keys.iter().filter(|k| k.pressed).filter_map(|k| k.release_at);
+        keys.chain(self.release_at.filter(|_| self.pressed)).min()
     }
 
     /// Release the cap contact and the panel keys whose time has come.

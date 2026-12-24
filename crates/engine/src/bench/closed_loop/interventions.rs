@@ -21,11 +21,7 @@ impl Bench {
             }
             let Some(board) = self.power.as_mut() else { return };
             board.connect(&mut self.chip);
-            self.world.fit_battery();
-            let mut changes = Vec::new();
-            self.world.idle_receivers(&mut changes);
-            let outputs = Self::outputs(&self.chip, &self.pinout, &self.power);
-            self.world.integrate_charging(self.ticks, 0., &outputs, &mut changes);
+            let changes = self.world.power_on(self.ticks, &Self::outputs(&self.chip, &self.pinout, &self.power));
             self.show(changes);
             let board = self.power.as_ref().zip(self.world.charging.as_ref());
             Wall::for_robot(&self.robot).update(&mut self.chip, &self.pinout, &self.points, board);
