@@ -205,17 +205,3 @@ fn a_press_is_held_for_its_half_open_interval() {
     }
     assert_eq!(held, (200..400).collect::<Vec<_>>());
 }
-
-/// A pause, a step and a resume are answered whether or not a trace is asked
-/// for: a window learns from the answer what its button does next.
-#[test]
-fn pause_step_and_resume_are_answered_without_a_trace() {
-    let library = crate::library_runner::firmware::test_library("talk");
-    let mut lines = ["pause", "step", "resume", "quit"].into_iter();
-    let mut said = Vec::new();
-    worker(&pair(&library), &room(), None, None, Default::default(), &mut said, &mut |_| Ok(lines.next().map(String::from))).unwrap();
-    std::fs::remove_file(library).unwrap();
-    let said = String::from_utf8(said).unwrap();
-    let answers: Vec<&str> = said.lines().filter(|line| line.starts_with("CONTROL_")).collect();
-    assert_eq!(answers, ["CONTROL_PAUSE on", "CONTROL_STEP tick=72000", "CONTROL_PAUSE off"]);
-}

@@ -110,11 +110,7 @@ impl Alone {
             trace: bench.trace,
             trace_duty: false,
         };
-        let booted = match &bench.firmware {
-            Some(bytes) => McuHalf::boot(&opts, bytes, robot.clone()),
-            None => McuHalf::load(&opts, robot.clone()),
-        };
-        let (mut half, failed) = match booted {
+        let (mut half, failed) = match McuHalf::load(&opts, robot.clone()) {
             Ok(half) => (half, None),
             // Lines are still answered, each with the reason.
             Err(error) if bench.desk.is_some() => (McuHalf::for_robot(robot)?, Some(error)),

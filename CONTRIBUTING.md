@@ -65,7 +65,7 @@ charges, and the two register libraries.
 | B | The S50's MCU alone with the same image | As M |
 | D | The committed duty recording replayed through physics, every pose | |
 
-L, N and M compare the events of `sweepersim run`, L also the values each library got and returned and what it printed; L, N, M and B the text and telemetry of the C functions the apps call. Host times are left out. A run that fails or records only part is reported and never counts as the same.
+L, N and M compare the events of `sweepersim run`, L also the values each library got and returned and what it printed; L, N, M and B the text and telemetry of the C functions the Mac app calls. Host times are left out. A run that fails or records only part is reported and never counts as the same.
 
 CI does this on every pull request. If a change is meant to alter recordings, say so in a commit trailer, `Recordings-change: L D (why)`: it accepts differences in the rows it names and no others; runs that fail are never accepted.
 

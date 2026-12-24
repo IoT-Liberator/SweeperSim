@@ -312,16 +312,10 @@ fn parse(line: &str) -> Option<Command> {
     args.next().is_none().then_some(command)
 }
 
-/// The image the lines' chip runs.
-pub(crate) enum Image {
-    /// A raw flash image; `-` reads it from standard input, behind its length.
-    File(PathBuf),
-    Bytes(Vec<u8>),
-}
-
 /// How the lines' chip is run.
 pub(crate) struct Chip {
-    pub image: Image,
+    /// A raw flash image; `-` reads it from standard input, behind its length.
+    pub image: PathBuf,
     pub ram_kib: u32,
     pub external: bool,
     pub trace: bool,
@@ -380,18 +374,13 @@ pub(crate) fn run(
     out: impl Write + Send + 'static,
 ) -> Result<(), String> {
     let desk = Desk::default();
-    let (path, firmware) = match chip.image {
-        Image::File(path) => (path, None),
-        Image::Bytes(bytes) => (PathBuf::new(), Some(bytes)),
-    };
     let [_, slot] = crate::host::board_slots(&robot);
-    let images = [(slot, SlotImage::Custom { artifacts: ImageArtifacts::Raw(path) })].into();
+    let images = [(slot, SlotImage::Custom { artifacts: ImageArtifacts::Raw(chip.image) })].into();
     let config = SceneConfig { asset: Default::default(), start: StartPose::Dock };
     let bench = Bench {
         ram_kib: chip.ram_kib,
         external: chip.external,
         trace: chip.trace,
-        firmware,
         desk: Some(desk.clone()),
     };
     let setup = Setup {

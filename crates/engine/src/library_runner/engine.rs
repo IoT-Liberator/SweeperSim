@@ -50,12 +50,6 @@ pub(crate) struct Graph {
 }
 
 impl Graph {
-    pub(crate) fn resolve(name: Option<&str>) -> Result<Arc<crate::robot::Robot>, String> {
-        let name = name.unwrap_or(crate::robot::default_id());
-        let model = crate::robot::resolve_value(name)?;
-        Ok(Arc::new(model.robot))
-    }
-
     /// A library in each processor's slot, or one in the slot `all`, as
     /// the engine's rules take them.
     pub(crate) fn of(robot: Arc<crate::robot::Robot>, libraries: &[(String, PathBuf)]) -> Result<Self, String> {
@@ -762,115 +756,6 @@ impl ObserverText {
         }
         Ok(())
     }
-}
-
-pub(super) fn worker(
-    graph: &Graph,
-    scene: &str,
-    seconds: Option<f64>,
-    recorder: Option<crate::observe::telemetry::Recorder>,
-    readouts: Arc<Readouts>,
-    out: &mut dyn Write,
-    control: &mut dyn FnMut(bool) -> Result<Option<String>, String>,
-) -> Result<(), String> {
-    if let Some(seconds) = seconds {
-        if !(0.0..=86400.0).contains(&seconds) {
-            return Err("seconds must be in 0..86400".into());
-        }
-    }
-    let scene = SceneSpec::parse(scene)?;
-    let mut engine = Engine::open(graph, &scene, recorder, None, readouts)?;
-    let mut text = ObserverText::default();
-    let mut wall = Instant::now();
-    let mut origin = 0;
-    let mut speed = 1.0;
-    let mut paused = false;
-    let mut trace = false;
-    let mut last_inputs = (0, 0);
-    let end = seconds.map(|seconds| (seconds * 1000.0).floor() as u64);
-    for ms in 0u64.. {
-        if end == Some(ms) { break; }
-        loop {
-            let line = match control(paused)? {
-                Some(line) => line,
-                None if paused => continue,
-                None => break,
-            };
-            let mut w = line.split_ascii_whitespace();
-            match w.next() {
-                Some("quit") => return Ok(()),
-                Some("pause") => {
-                    paused = true;
-                    writeln!(out, "CONTROL_PAUSE on").map_err(|e| e.to_string())?;
-                }
-                Some("resume") => {
-                    if paused {
-                        paused = false;
-                        origin = ms;
-                        wall = Instant::now();
-                        writeln!(out, "CONTROL_PAUSE off").map_err(|e| e.to_string())?;
-                    }
-                }
-                Some("step") if paused && w.next().is_none() => break,
-                Some("speed") => {
-                    speed = finite(w.next())?;
-                    if !(0.1..=8.0).contains(&speed) { return Err("speed must be 0.1..8".into()); }
-                    origin = ms;
-                    wall = Instant::now();
-                }
-                Some("trace") => {
-                    trace = match w.next() {
-                        Some("on") => true,
-                        Some("off") => false,
-                        _ => return Err("trace on|off".into()),
-                    };
-                }
-                Some(cmd @ ("key" | "button" | "lds-bumper")) => {
-                    let index = match cmd {
-                        "button" => 0,
-                        "lds-bumper" => 3,
-                        _ => match w.next() {
-                            Some("A" | "a") => 0,
-                            Some("B" | "b") => 1,
-                            Some("C" | "c") => 2,
-                            _ => return Err("key A|B|C MS".into()),
-                        },
-                    };
-                    let duration: u64 = match w.next() {
-                        Some(ms) => number(Some(ms))?,
-                        None if cmd == "key" => 250,
-                        None => return Err("button MS".into()),
-                    };
-                    engine.press(index, duration)?;
-                    writeln!(out, "ACK {} {}ms", cmd, duration).map_err(|e| e.to_string())?;
-                    out.flush().map_err(|e| e.to_string())?;
-                }
-                _ => return Err("expected key, button, lds-bumper, pause, resume, step, speed, trace or quit".into()),
-            }
-            if w.next().is_some() { return Err("extra control arguments".into()); }
-        }
-        let report = engine.tick()?;
-        text.after_tick(&report, out)?;
-        // The inputs the libraries read. No UART, GPIO or SPI transfers
-        // exist in this mode.
-        let inputs = (report.seen.keys, report.seen.bumper);
-        if trace {
-            for (id, value, old) in [(8, inputs.0, last_inputs.0), (9, inputs.1, last_inputs.1)] {
-                if value != old {
-                    writeln!(out, "MCU_EVENTS [[{},{id},{value},0]]", report.seen.tick)
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-        }
-        last_inputs = inputs;
-        if paused {
-            writeln!(out, "CONTROL_STEP tick={}", (ms + 1) * tick::PER_MS).map_err(|e| e.to_string())?;
-            continue;
-        }
-        let target = Duration::from_secs_f64((ms + 1 - origin) as f64 / (1000.0 * speed));
-        if let Some(delay) = target.checked_sub(wall.elapsed()) { std::thread::sleep(delay); }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

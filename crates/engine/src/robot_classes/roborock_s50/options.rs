@@ -46,15 +46,13 @@ pub(crate) struct Bench {
     /// Someone else is on the serial link.
     pub external: bool,
     pub trace: bool,
-    /// The image in memory; else the slot's file.
-    pub firmware: Option<Vec<u8>>,
     /// Where the bench protocol's lines wait, if they drive the run.
     pub desk: Option<Desk>,
 }
 
 impl Default for Bench {
     fn default() -> Self {
-        Self { ram_kib: 64, external: false, trace: false, firmware: None, desk: None }
+        Self { ram_kib: 64, external: false, trace: false, desk: None }
     }
 }
 

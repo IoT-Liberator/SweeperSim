@@ -120,13 +120,9 @@ pub(crate) fn default_id() -> &'static str {
     sweepersim_robots::default_robot().name
 }
 
-pub(crate) fn first() -> Result<std::sync::Arc<Robot>, String> {
-    resolve_value(default_id()).map(|selected| std::sync::Arc::new(selected.robot))
-}
-
 /// The robot of the tests.
 #[cfg(test)]
 pub(crate) fn s50() -> &'static std::sync::Arc<Robot> {
     static S50: OnceLock<std::sync::Arc<Robot>> = OnceLock::new();
-    S50.get_or_init(|| first().expect("the built-in S50"))
+    S50.get_or_init(|| std::sync::Arc::new(resolve_value(default_id()).expect("the built-in S50").robot))
 }

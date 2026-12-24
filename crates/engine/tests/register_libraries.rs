@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Register libraries in the processor slots, with the two of
 //! `tests/registers`. No Linux, worker, device or vendor files are used.
-#[path = "common/abi.rs"]
-mod abi;
 #[path = "common/echo.rs"]
 mod echo_image;
 #[path = "common/files.rs"]
 mod files;
-use abi::*;
 use echo_image::echo;
 use files::Scratch;
 use std::{
     env, fs,
+    io::Write,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    sync::Arc,
     time::{Duration, Instant},
 };
+use sweepersim_engine::{host::AppSession, session::*};
 
 fn library_file(name: &str) -> PathBuf {
     let dir = env::var_os("SWEEPERSIM_REGISTERS_DIR")
@@ -233,113 +233,72 @@ fn cli_rejects_conflicting_slot_owners_before_loading_any_artifact() {
     }
 }
 
-unsafe extern "C" fn collect(user: *mut std::ffi::c_void, data: *const u8, count: usize) {
-    unsafe { (*user.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(data, count)) }
+/// A session as an app drives it, run to its end or to the refusal of one of
+/// its calls; its text and why it failed.
+fn app_run(
+    robot: &str,
+    slots: Vec<(&str, SlotImage)>,
+    change: impl FnOnce(&mut SessionConfig),
+    drive: impl FnOnce(&AppSession) -> Result<(), String>,
+) -> Result<(String, Option<String>), String> {
+    let slots = slots.into_iter().map(|(slot, image)| (SlotId(slot.into()), image)).collect();
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let mut config = AppSession::config(robot, scene, slots)?;
+    config.pace = Pace::Maximum;
+    change(&mut config);
+    let run = Arc::new(AppSession::open(config, Default::default(), None)?);
+    let reader = {
+        let run = run.clone();
+        std::thread::spawn(move || {
+            let (mut text, mut buffer) = (Vec::new(), vec![0; 1 << 16]);
+            while let Some(count @ 1..) = run.read(text.len() as u64, &mut buffer) {
+                text.extend_from_slice(&buffer[..count]);
+            }
+            String::from_utf8(text).unwrap()
+        })
+    };
+    let driven = drive(&run);
+    let ended = run.stop()?;
+    let text = reader.join().unwrap();
+    driven?;
+    Ok((text, ended.error))
 }
 
-// Link the C ABI from the same runtime as the desktop. Every launch here
-// uses a local AP so a failed path selection must never find Linux assets.
-#[test]
-fn board_abi_inherits_each_unused_argument_independently() {
-    use std::{ffi::CString, ptr::null};
-    let scene = CString::new(format!("lidar 40 40 0.1 2 2 0 {}", ".".repeat(1600))).unwrap();
-    let tmp = Scratch::new();
-    let image = tmp.0.join("echo.bin");
-    fs::write(&image, echo()).unwrap();
-    let cpath = |p: &Path| CString::new(p.to_str().unwrap()).unwrap();
-    let image = cpath(&image);
-    let foreign_default = env::var_os("SWEEPERSIM_TEST_FOREIGN_DEFAULT").is_some();
-    if !foreign_default {
-        // A separate process shows that the environment does not reach the
-        // engine. There is only one running board at a time.
-        let output = Command::new(env::current_exe().unwrap())
-            .args([
-                "--ignored",
-                "--exact",
-                "board_abi_inherits_each_unused_argument_independently",
-            ])
-            .env("SWEEPERSIM_TEST_FOREIGN_DEFAULT", "1")
-            .env("SWEEPERSIM_ROBOT", "switchbot_k10_plus")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stdout)
-        );
+fn library(name: &str) -> SlotImage {
+    SlotImage::RegisterLibrary { path: library_file(name) }
+}
+
+fn own(image: &Path) -> SlotImage {
+    SlotImage::Custom { artifacts: ImageArtifacts::Raw(image.into()) }
+}
+
+fn until(length: u64) -> impl FnOnce(&mut SessionConfig) {
+    move |config| config.end = Some(VirtualTime(length))
+}
+
+fn start_and_wait(run: &AppSession) -> Result<(), String> {
+    run.start()?;
+    run.resume()?;
+    while run.state()?.state == SessionState::Running {
+        std::thread::sleep(Duration::from_millis(1));
     }
+    Ok(())
+}
+
+#[test]
+fn the_board_takes_a_library_or_an_image_as_its_mcu() {
+    let temp = Scratch::new();
+    let image = temp.0.join("echo.bin");
+    fs::write(&image, echo()).unwrap();
     let sdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/s50/robot.sdf");
-    let cases: &[(u32, bool)] = if foreign_default {
-        &[(2, false), (2, true), (1, true), (2, false)]
-    } else {
-        &[(2, false), (1, false)]
-    };
-    for &(kind, explicit) in cases {
-        let mut bytes = Vec::new();
-        unsafe {
-            let session = sweepersim_native_create_v1();
-            if explicit {
-                let model = if kind == 2 {
-                    cpath(&sdf)
-                } else {
-                    CString::new("roborock_s50").unwrap()
-                };
-                assert_eq!(sweepersim_native_board_robot_v1(session, model.as_ptr()), 0);
-                assert_eq!(
-                    sweepersim_native_board_robot_v1(session, c"switchbot_k10_plus".as_ptr()),
-                    1
-                );
-            }
-            let ap = sweepersim_engine::registers::AP;
-            let mcu = sweepersim_engine::registers::MCU;
-            assert_eq!(
-                sweepersim_native_processor_v1(
-                    session,
-                    ap,
-                    2,
-                    cpath(&library_file("s50_ap_registers")).as_ptr()
-                ),
-                0
-            );
-            let path = if kind == 2 {
-                cpath(&library_file("s50_mcu_registers"))
-            } else {
-                image.clone()
-            };
-            assert_eq!(
-                sweepersim_native_processor_v1(session, mcu, kind, path.as_ptr()),
-                0
-            );
-            drop(path);
-            assert_eq!(sweepersim_native_run_options_v1(session, 0, null()), 0);
-            assert_eq!(sweepersim_native_processor_v1(session, mcu, 7, image.as_ptr()), 1);
-            let status = sweepersim_native_run_oem_v1(
-                session,
-                null(),
-                null(),
-                null(),
-                scene.as_ptr(),
-                null(),
-                null(),
-                0.7,
-                0,
-                collect,
-                (&mut bytes as *mut Vec<u8>).cast(),
-            );
-            let text = String::from_utf8(bytes).unwrap();
-            assert_eq!(status, 0, "{text}");
-            assert!(
-                text.contains(if kind == 2 {
-                    "UART2 AP_TX=28 MCU_TX=7"
-                } else {
-                    "UART2 AP_TX=6 MCU_TX=6"
-                }),
-                "{text}"
-            );
-            assert_eq!(sweepersim_native_processor_v1(session, mcu, 0, null()), 3);
-            assert_eq!(sweepersim_native_board_robot_v1(session, null()), 3);
-            sweepersim_native_free_v1(session);
-        }
+    for (robot, mcu, wiring) in [
+        (sdf.to_str().unwrap(), library("s50_mcu_registers"), "UART2 AP_TX=28 MCU_TX=7"),
+        ("roborock_s50", own(&image), "UART2 AP_TX=6 MCU_TX=6"),
+    ] {
+        let slots = vec![("ap", library("s50_ap_registers")), ("mcu", mcu)];
+        let (text, error) = app_run(robot, slots, until(700_000_000), start_and_wait).unwrap();
+        assert_eq!(error, None, "{text}");
+        assert!(text.contains(wiring), "{text}");
     }
 }
 
@@ -349,67 +308,37 @@ fn an_app_cannot_mix_the_processors_of_a_tightly_coupled_robot() {
     let copy = temp.0.join("tight.sdf");
     let sdf = include_str!("../../../robots/s50/robot.sdf");
     fs::write(&copy, sdf.replace("tightly_coupled=\"false\"", "tightly_coupled=\"true\"")).unwrap();
-    let cpath = |p: &Path| std::ffi::CString::new(p.to_str().unwrap()).unwrap();
     // Never loaded: the set is refused before anything boots.
-    let library = cpath(&copy);
-    let scene = c"lidar 4 4 0.5 1 1 0 ................";
-    let mut bytes = Vec::new();
-    unsafe {
-        let session = sweepersim_native_create_v1();
-        assert_eq!(sweepersim_native_board_robot_v1(session, cpath(&copy).as_ptr()), 0);
-        let ap = sweepersim_engine::registers::AP;
-        assert_eq!(sweepersim_native_processor_v1(session, ap, 2, library.as_ptr()), 0);
-        let null = std::ptr::null();
-        let status = sweepersim_native_run_oem_v1(
-            session, null, null, c"mcu.bin".as_ptr(), scene.as_ptr(), null, null, 0.1, 0, collect,
-            (&mut bytes as *mut Vec<u8>).cast(),
-        );
-        assert_eq!(status, 1);
-        sweepersim_native_free_v1(session);
-    }
-    let text = String::from_utf8(bytes).unwrap();
-    assert!(text.contains("tightly coupled") && text.contains("[tightly_coupled]"), "{text}");
+    let slots = vec![("ap", library("s50_ap_registers")), ("mcu", own(&copy))];
+    let refused = app_run(copy.to_str().unwrap(), slots, |_| {}, start_and_wait).unwrap_err();
+    assert!(refused.contains("tightly coupled") && refused.contains("[tightly_coupled]"), "{refused}");
 }
 
 #[test]
-fn a_bench_needs_a_chip_that_can_be_emulated() {
+fn the_mcu_runs_alone_only_on_a_chip_that_can_be_emulated() {
     let temp = Scratch::new();
     let copy = temp.0.join("other-chip.sdf");
     let sdf = include_str!("../../../robots/s50/robot.sdf");
     fs::write(&copy, sdf.replace("chip=\"STM32F103\"", "chip=\"GD32F103\"")).unwrap();
-    let copy = std::ffi::CString::new(copy.to_str().unwrap()).unwrap();
-    let image = echo();
-    let mut bytes = Vec::new();
-    unsafe {
-        let session = sweepersim_native_create_v1();
-        assert_eq!(sweepersim_native_board_robot_v1(session, copy.as_ptr()), 0);
-        assert_eq!(sweepersim_native_send_v1(session, "quit".as_ptr(), 4), 0);
-        let out = (&mut bytes as *mut Vec<u8>).cast();
-        let status = sweepersim_native_run_bench_v1(session, image.as_ptr(), image.len(), 64, collect, out);
-        sweepersim_native_free_v1(session);
-        assert_eq!(status, 1);
-    }
-    let text = String::from_utf8(bytes).unwrap();
-    assert!(text.contains("[chip_not_emulated]"), "{text}");
+    let image = temp.0.join("echo.bin");
+    fs::write(&image, echo()).unwrap();
+    let refused = app_run(copy.to_str().unwrap(), vec![("mcu", own(&image))], |_| {}, start_and_wait).unwrap_err();
+    assert!(refused.contains("[processor_missing]"), "{refused}");
 }
 
 /// The free image says nothing about itself: that it has turned its serial link
 /// to the Linux processor on is what makes it ready.
 #[test]
 fn firmware_without_a_banner_runs() {
-    let image = echo();
-    let mut bytes = Vec::new();
-    unsafe {
-        let session = sweepersim_native_create_v1();
-        for command in ["step 720000", "quit"] {
-            assert_eq!(sweepersim_native_send_v1(session, command.as_ptr(), command.len()), 0);
-        }
-        let out = (&mut bytes as *mut Vec<u8>).cast();
-        let status = sweepersim_native_run_bench_v1(session, image.as_ptr(), image.len(), 64, collect, out);
-        sweepersim_native_free_v1(session);
-        assert_eq!(status, 0);
-    }
-    let text = String::from_utf8(bytes).unwrap();
+    let temp = Scratch::new();
+    let image = temp.0.join("echo.bin");
+    fs::write(&image, echo()).unwrap();
+    let step = |run: &AppSession| {
+        run.start()?;
+        run.step(VirtualDuration(10_000_000))
+    };
+    let (text, error) = app_run("roborock_s50", vec![("mcu", own(&image))], |_| {}, step).unwrap();
+    assert_eq!(error, None);
     assert!(text.contains("\"ready\":true") && text.contains("\"error\":null"), "{text}");
 }
 
@@ -420,26 +349,26 @@ fn a_bench_uses_the_robot_it_was_given() {
     let (head, rest) = sdf.split_once("<sim:switches>").unwrap();
     let copy = temp.0.join("no-switches.sdf");
     fs::write(&copy, head.to_string() + rest.split_once("</sim:switches>").unwrap().1).unwrap();
-    let copy = std::ffi::CString::new(copy.to_str().unwrap()).unwrap();
-    let image = echo();
-    let mut bytes = Vec::new();
-    unsafe {
-        let session = sweepersim_native_create_v1();
-        assert_eq!(sweepersim_native_board_robot_v1(session, copy.as_ptr()), 0);
-        for command in ["bin out", "quit"] {
-            assert_eq!(sweepersim_native_send_v1(session, command.as_ptr(), command.len()), 0);
-        }
-        let out = (&mut bytes as *mut Vec<u8>).cast();
-        sweepersim_native_run_bench_v1(session, image.as_ptr(), image.len(), 64, collect, out);
-        sweepersim_native_free_v1(session);
-    }
-    let text = String::from_utf8(bytes).unwrap();
+    let image = temp.0.join("echo.bin");
+    fs::write(&image, echo()).unwrap();
+    let mut bench = Command::new(env!("CARGO_BIN_EXE_sweepersim-bench"))
+        .arg("--live")
+        .arg("--firmware")
+        .arg(&image)
+        .arg("--robot")
+        .arg(&copy)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    bench.stdin.take().unwrap().write_all(b"bin out\nquit\n").unwrap();
+    let text = String::from_utf8(bench.wait_with_output().unwrap().stdout).unwrap();
     assert!(text.contains("robot has no bin switch"), "{text}");
 }
 
 #[test]
 fn two_robots_in_turn() {
-    use sweepersim_engine::{host::EngineHost, session::*};
+    use sweepersim_engine::host::EngineHost;
     let temp = Scratch::new();
     let edited = temp.0.join("edited.sdf");
     let sdf = include_str!("../../../robots/s50/robot.sdf");
@@ -579,11 +508,6 @@ fn a_library_is_named_for_what_it_is() {
     assert!(text.contains("is a register library with names that SweeperSim no longer has"), "{text}");
 }
 
-unsafe extern "C" fn keep(user: Ctx, bytes: *const u8, len: usize) {
-    let out = unsafe { &mut *user.cast::<Vec<u8>>() };
-    out.extend_from_slice(unsafe { std::slice::from_raw_parts(bytes, len) });
-}
-
 /// A robot that fails while it takes an input fails its run: an MCU that never
 /// gets ready cannot take a panel key.
 #[test]
@@ -592,34 +516,19 @@ fn a_press_that_fails_the_board_fails_the_run() {
     // Reset vectors and a branch to itself.
     let idle = temp.0.join("idle.bin");
     fs::write(&idle, [0x00, 0x00, 0x01, 0x20, 0x09, 0x00, 0x00, 0x08, 0xfe, 0xe7]).unwrap();
-    let cpath = |p: &Path| std::ffi::CString::new(p.to_str().unwrap()).unwrap();
-    let scene = std::ffi::CString::new("lidar 1 1 4 2 2 0 .").unwrap();
-    let mut bytes = Vec::<u8>::new();
-    let status = unsafe {
-        let session = sweepersim_native_create_v1();
-        let ap = sweepersim_engine::registers::AP;
-        let library = cpath(&library_file("s50_ap_registers"));
-        assert_eq!(sweepersim_native_processor_v1(session, ap, 2, library.as_ptr()), 0);
-        for line in ["pause", "key A", "resume", "quit"] {
-            assert_eq!(sweepersim_native_send_v1(session, line.as_ptr(), line.len()), 0);
+    let slots = vec![("ap", library("s50_ap_registers")), ("mcu", own(&idle))];
+    let press = |run: &AppSession| {
+        run.start()?;
+        let button = Input::Button { id: "start".into(), hold: VirtualDuration(250_000_000) };
+        // Taken at once, which the board does not survive: nothing runs on.
+        run.input(button)?;
+        let _ = run.resume();
+        while run.state()?.state == SessionState::Running {
+            std::thread::sleep(Duration::from_millis(1));
         }
-        let status = sweepersim_native_run_oem_v1(
-            session,
-            std::ptr::null(),
-            std::ptr::null(),
-            cpath(&idle).as_ptr(),
-            scene.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            0.5,
-            0,
-            keep,
-            (&mut bytes as *mut Vec<u8>).cast(),
-        );
-        sweepersim_native_free_v1(session);
-        status
+        Ok(())
     };
-    let text = String::from_utf8(bytes).unwrap();
-    assert!(text.contains("R16_NATIVE_ERROR the MCU was not ready when the link opened"), "{text}");
-    assert_eq!(status, 1, "{text}");
+    let (text, error) = app_run("roborock_s50", slots, until(500_000_000), press).unwrap();
+    let why = error.expect("a failed run");
+    assert!(why.contains("the MCU was not ready when the link opened"), "{why} {text}");
 }

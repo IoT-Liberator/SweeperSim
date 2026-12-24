@@ -25,7 +25,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 
 | Folder | Contents |
 | --- | --- |
-| `abi/` | The C interface of the desktop apps: `native/` sessions, `view/` presentation state. |
+| `abi/` | The C interface of the desktop apps: the robots, a session through five functions (`session.h`), `native/` readers of a run and the board's command line, `view/` presentation state. |
 | `processor/` | Emulated chips behind one interface, `Processor`: time, named points, serial ports, registers and memory; `stm32f103/` is the S50's motor MCU, `allwinner_r16/` its Linux chip, emulated or stood in for by a firmware library; `rk3308/` the K10+'s, virtualised; `worker.rs` the client of a chip that runs in its own process. |
 | `bench/` | The line protocol of the S50's MCU alone and what `sweepersim-bench` calls. |
 | `derived/` | What is worked out from a run's published data, the same for every caller: distance, speed, slip, floor swept, map and odometry error, docking error. |
