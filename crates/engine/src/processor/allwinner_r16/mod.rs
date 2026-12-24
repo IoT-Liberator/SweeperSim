@@ -18,7 +18,7 @@ use crate::tick;
 use std::borrow::Cow;
 use std::path::Path;
 use std::collections::BTreeMap;
-use sweepersim_chip_allwinner_r16::{qmc, DeviceIo, SUPPLY_POINTS};
+use sweepersim_chip_allwinner_r16::{qmc, SUPPLY_POINTS};
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::{
     path, BoardStatus, InitRequest, PointSet, QuantumReply, QuantumRequest, NOTIFY_DECISION, QUANTUM_SETS, TRACE_BUS,
@@ -143,12 +143,8 @@ impl R16 {
 
     /// The firmware library at `path` in the chip's place.
     pub(crate) fn library(path: &Path, circuits: &[Circuit], options: Options) -> Result<Self, String> {
-        let mut io = DeviceIo::new();
-        for circuit in circuits {
-            io.wire(circuit)?;
-        }
         // SAFETY: the user names this library as the processor to run.
-        let library = unsafe { library::Library::load(path, io)? };
+        let library = unsafe { library::Library::load(path, circuits)? };
         Self::new(Box::new(library), options, circuits)
     }
 

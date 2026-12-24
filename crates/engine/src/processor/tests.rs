@@ -64,7 +64,7 @@ fn run(chip: &mut dyn Processor, now: &mut u64, ticks: u64, slice: u64, out: &mu
     }
 }
 
-fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, slice: u64, port: &str, pin: &str) {
+pub(super) fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, slice: u64, port: &str, pin: &str) {
     let port = chip.point(port, PointKind::Serial).unwrap();
     let pin = chip.point(pin, PointKind::Pin).unwrap();
     let mut out = Vec::new();

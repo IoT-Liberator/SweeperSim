@@ -6,17 +6,36 @@ use super::{Core, IpcStats, HZ};
 use crate::sil::processor_nodes::{Node, PeripheralBus, AP, S50};
 use std::path::Path;
 use sweepersim_chip_allwinner_r16::{BoardOutput, DeviceIo};
+use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::{path, Value, BoardStatus, QuantumReply, QuantumRequest, TRACE_READS};
 use sweepersim_worker_link::Event;
 
+/// What runs in the chip's place: one bounded step at a time.
+pub(super) trait Program {
+    fn step(&mut self, bus: &mut Port, ticks: u64, budget: u32) -> Result<(), String>;
+    fn reset(&mut self) -> Result<(), String>;
+}
+
+impl Program for Node {
+    fn step(&mut self, bus: &mut Port, ticks: u64, budget: u32) -> Result<(), String> {
+        Node::step(self, bus, HZ as u32, ticks, budget).map(|_| ())
+    }
+
+    fn reset(&mut self) -> Result<(), String> {
+        Node::reset(self)
+    }
+}
+
 pub(super) struct Library {
-    node: Node,
+    program: Box<dyn Program>,
+    /// What is wired to the chip, for its reset.
+    circuits: Vec<Circuit>,
     status: BoardStatus,
     port: Port,
     reply: Option<QuantumReply>,
 }
 
-struct Port {
+pub(super) struct Port {
     io: DeviceIo,
     tick: u64,
     sent: Vec<Event>,
@@ -46,6 +65,17 @@ impl Port {
             2 => 65535,
             _ => u32::MAX,
         }
+    }
+}
+
+impl Port {
+    /// The chip's peripherals as they are at power on.
+    fn wired(circuits: &[Circuit]) -> Result<Self, String> {
+        let mut io = DeviceIo::new();
+        for circuit in circuits {
+            io.wire(circuit)?;
+        }
+        Ok(Self { io, tick: 0, sent: Vec::new(), trace_reads: false })
     }
 }
 
@@ -79,10 +109,19 @@ impl PeripheralBus for Port {
 impl Library {
     /// # Safety
     /// As [`Node::load`]: the library at `path` is trusted native code.
-    pub(super) unsafe fn load(path: &Path, io: DeviceIo) -> Result<Self, String> {
+    pub(super) unsafe fn load(path: &Path, circuits: &[Circuit]) -> Result<Self, String> {
         let node = unsafe { Node::load(path, S50, AP)? };
-        let port = Port { io, tick: 0, sent: Vec::new(), trace_reads: false };
-        Ok(Self { node, status: BoardStatus::default(), port, reply: None })
+        Self::running(Box::new(node), circuits)
+    }
+
+    pub(super) fn running(program: Box<dyn Program>, circuits: &[Circuit]) -> Result<Self, String> {
+        Ok(Self {
+            program,
+            circuits: circuits.to_vec(),
+            status: BoardStatus::default(),
+            port: Port::wired(circuits)?,
+            reply: None,
+        })
     }
 }
 
@@ -122,7 +161,7 @@ impl Core for Library {
             let (numbers, count) = set.values();
             port.io.set(set.point, &numbers[..count]);
         }
-        self.node.step(port, HZ as u32, start, request.step as u32)?;
+        self.program.step(port, start, request.step as u32)?;
         let io = &port.io;
         let duty = io.pwm0_high();
         self.status = BoardStatus {
@@ -160,7 +199,10 @@ impl Core for Library {
     }
 
     fn restart(&mut self) -> Result<(), String> {
-        self.node.reset()
+        self.port = Port::wired(&self.circuits)?;
+        self.status = BoardStatus::default();
+        self.reply = None;
+        self.program.reset()
     }
 
     fn cost(&self) -> IpcStats {
@@ -175,6 +217,47 @@ impl Core for Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::processor::{allwinner_r16::{Options, R16}, tests::any_chip_echoes_and_toggles};
+    use crate::tick::PER_MS;
+
+    /// Drive PG13 low and listen on UART2 at the first step, then echo every
+    /// received byte and toggle PG13.
+    struct Echo;
+
+    impl Program for Echo {
+        fn step(&mut self, bus: &mut Port, ticks: u64, _budget: u32) -> Result<(), String> {
+            const UART2: u32 = 0x01c2_8800;
+            const PG_CFG1: u32 = 0x01c2_08dc;
+            const PG_DATA: u32 = 0x01c2_08e8;
+            let failed = |e| format!("peripheral error {e}");
+            if ticks == 0 {
+                bus.write(PG_DATA, 4, 0).map_err(failed)?;
+                bus.write(PG_CFG1, 4, 1 << 20).map_err(failed)?;
+                bus.write(UART2 + 4, 4, 1).map_err(failed)?;
+            }
+            while bus.read(UART2 + 0x14, 4).map_err(failed)? & 1 != 0 {
+                let byte = bus.read(UART2, 4).map_err(failed)?;
+                bus.write(UART2, 4, byte).map_err(failed)?;
+                let data = bus.read(PG_DATA, 4).map_err(failed)?;
+                bus.write(PG_DATA, 4, data ^ (1 << 13)).map_err(failed)?;
+            }
+            Ok(())
+        }
+
+        fn reset(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn stand_in() -> R16 {
+        let library = Library::running(Box::new(Echo), &[]).unwrap();
+        R16::new(Box::new(library), Options::default(), &[]).unwrap()
+    }
+
+    #[test]
+    fn a_library_in_the_r16s_place_echoes_and_toggles() {
+        any_chip_echoes_and_toggles(&mut stand_in(), PER_MS, "UART2", "PG13");
+    }
     #[test]
     fn processor_ap_uses_registers_not_memory_or_automatic_power() {
         let mut port = Port { io: DeviceIo::new(), tick: 123, sent: Vec::new(), trace_reads: false };

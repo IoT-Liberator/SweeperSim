@@ -8,7 +8,7 @@
 pub(crate) mod allwinner_r16;
 pub(crate) mod stm32f103;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::borrow::Cow;
 
