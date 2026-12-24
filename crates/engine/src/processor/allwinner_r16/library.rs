@@ -152,11 +152,14 @@ impl Core for Library {
 
     fn begin(&mut self, request: &QuantumRequest) -> Result<(), String> {
         let start = self.status.ticks;
+        // As the emulated chip does: the counter advances first, and what the
+        // slice does happens at its end.
+        let end = start + request.step;
         let port = &mut self.port;
-        port.tick = start;
+        port.tick = end;
         port.sent.clear();
         port.trace_reads = request.flags & TRACE_READS != 0;
-        port.io.set_time(start);
+        port.io.set_time(end);
         for set in request.sets.iter().take(request.set_count as usize) {
             let (numbers, count) = set.values();
             port.io.set(set.point, &numbers[..count]);
@@ -165,7 +168,7 @@ impl Core for Library {
         let io = &port.io;
         let duty = io.pwm0_high();
         self.status = BoardStatus {
-            ticks: start + request.step,
+            ticks: end,
             uart_tx: io.uart_tx,
             fifo_len: std::array::from_fn(|p| io.queues[p].len() as u32),
             ier: std::array::from_fn(|p| io.ier(p)),
@@ -218,6 +221,7 @@ impl Core for Library {
 mod tests {
     use super::*;
     use crate::processor::{allwinner_r16::{Options, R16}, tests::any_chip_echoes_and_toggles};
+    use crate::processor::{Happened, PointKind, Processor};
     use crate::tick::PER_MS;
 
     /// Drive PG13 low and listen on UART2 at the first step, then echo every
@@ -252,6 +256,23 @@ mod tests {
     fn stand_in() -> R16 {
         let library = Library::running(Box::new(Echo), &[]).unwrap();
         R16::new(Box::new(library), Options::default(), &[]).unwrap()
+    }
+
+    #[test]
+    fn what_a_slice_of_a_library_does_is_not_before_the_tick_begin_returned() {
+        let mut chip = stand_in();
+        for _ in 0..2 {
+            let until = chip.begin(chip.now() + PER_MS).unwrap();
+            let mut out = Vec::new();
+            chip.finish(&mut out).unwrap();
+            assert!(!out.is_empty() || until > PER_MS);
+            for happened in &out {
+                let (Happened::Pin { at, .. } | Happened::Byte { at, .. }) = happened else { panic!("{happened:?}") };
+                assert!(*at >= until, "{at} is before {until}");
+            }
+            let port = chip.point("UART2", PointKind::Serial).unwrap();
+            chip.send(port, 7).unwrap();
+        }
     }
 
     #[test]
