@@ -675,6 +675,7 @@ dependencies = [
  "sweepersim-chip-allwinner-r16",
  "sweepersim-chip-rockchip-rk3308",
  "sweepersim-cpu",
+ "sweepersim-parts",
  "sweepersim-worker-link",
 ]
 

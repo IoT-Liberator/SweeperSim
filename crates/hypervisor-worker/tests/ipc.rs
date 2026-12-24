@@ -8,35 +8,14 @@
 ))]
 
 mod common;
+mod spawn;
 
-use std::path::PathBuf;
 use std::time::Duration;
 use sweepersim_worker_link::endpoint::{Host, SpawnOptions};
 use sweepersim_worker_link::layout::Profile;
 use sweepersim_worker_link::proto::{op, status, stop, InitRequest, QuantumReply, QuantumRequest};
 use sweepersim_worker_link::ring::{GUEST_POWER, UART_TX};
 use sweepersim_worker_link::Event;
-
-/// The worker, signed with the entitlement where the host asks for one.
-fn program() -> PathBuf {
-    let built = PathBuf::from(env!("CARGO_BIN_EXE_sweepersim-hypervisor-worker"));
-    if !cfg!(target_os = "macos") {
-        return built;
-    }
-    let signed = built.with_file_name(format!(
-        "sweepersim-hypervisor-worker-signed-{}",
-        std::process::id()
-    ));
-    std::fs::copy(&built, &signed).unwrap();
-    let entitlements = concat!(env!("CARGO_MANIFEST_DIR"), "/entitlements.plist");
-    let ran = std::process::Command::new("codesign")
-        .args(["--force", "--sign", "-", "--entitlements", entitlements])
-        .arg(&signed)
-        .status()
-        .unwrap();
-    assert!(ran.success());
-    signed
-}
 
 /// One millisecond of protocol time.
 const MS: u64 = 24_000;
@@ -58,7 +37,7 @@ fn quantum(host: &mut Host, step: u64, events: &mut Vec<Event>) -> QuantumReply 
 #[test]
 #[ignore = "creates a VM"]
 fn quanta_uart_pause_and_power_off() {
-    let program = program();
+    let program = spawn::worker();
     let mut options = SpawnOptions::new(program.clone(), Profile::a64_virt(4 << 20));
     options.ready_timeout = Duration::from_secs(60);
     let mut host = Host::spawn(&options).unwrap();

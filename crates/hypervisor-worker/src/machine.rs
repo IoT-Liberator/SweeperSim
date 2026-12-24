@@ -128,7 +128,15 @@ impl<V: Vcpu> Machine<V> {
     /// `host` must stay valid for `len` bytes until the machine is dropped,
     /// and be written by others only while the machine is not running.
     pub unsafe fn over(cpu: V, host: *mut u8, len: usize) -> Result<Self, String> {
-        unsafe { Self::build(cpu, VIRT, Ram::Shared(host, len), host, len) }
+        unsafe { Self::over_map(cpu, host, len, VIRT) }
+    }
+
+    /// A board laid out as `layout`, over memory the caller owns.
+    ///
+    /// # Safety
+    /// As for [`Machine::over`].
+    pub unsafe fn over_map(cpu: V, host: *mut u8, len: usize, layout: Map) -> Result<Self, String> {
+        unsafe { Self::build(cpu, layout, Ram::Shared(host, len), host, len) }
     }
 
     unsafe fn build(

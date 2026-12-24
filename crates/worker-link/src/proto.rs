@@ -138,6 +138,13 @@ pub mod op {
     pub const DRAIN: u32 = 0x0022;
     pub const READ_REGS: u32 = 0x0030;
     pub const SHUTDOWN: u32 = 0x00F0;
+    /// Look a point up by name ([`super::Text`]); the reply's
+    /// [`super::PointValue`] carries its number.
+    pub const POINT: u32 = 0x0040;
+    /// Put a [`super::PointValue`] on a point.
+    pub const SET_POINT: u32 = 0x0041;
+    /// What stands on the point of a [`super::PointValue`].
+    pub const GET_POINT: u32 = 0x0042;
 
     // Reserved, not implemented by worker ABI 1.0: see the design note.
     pub const DEBUG_READ_REGS_ALL: u32 = 0x0100;
@@ -164,6 +171,9 @@ pub mod op {
             DRAIN => "DRAIN".into(),
             READ_REGS => "READ_REGS".into(),
             SHUTDOWN => "SHUTDOWN".into(),
+            POINT => "POINT".into(),
+            SET_POINT => "SET_POINT".into(),
+            GET_POINT => "GET_POINT".into(),
             other => format!("opcode {other:#06x}"),
         }
     }
@@ -211,6 +221,8 @@ pub mod caps {
     pub const QMC_READ: u64 = 1 << 9;
     /// PG13 transitions share the ordered TX ring with UART2 traffic.
     pub const MCU_IDLE: u64 = 1 << 10;
+    /// `POINT`, `SET_POINT` and `GET_POINT`.
+    pub const POINTS: u64 = 1 << 11;
     /// Required for the paired R16 board. Other users of the IPC may
     /// request a smaller subset, e.g. a synthetic IPC test.
     pub const ALLWINNER_R16_REQUIRED: u64 = QUANTUM | DECISION_NOTIFY | RX_DELIVER_TX_DRAIN | SLICE_BUDGET
@@ -279,6 +291,114 @@ impl Text {
     pub fn as_string(&self) -> String {
         let n = (self.len as usize).min(self.bytes.len());
         String::from_utf8_lossy(&self.bytes[..n]).into_owned()
+    }
+}
+
+/// `INIT` of the RK3308 profile: the text that names the guest's files and
+/// what is wired where.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoardText {
+    pub len: u32,
+    pub _pad: u32,
+    pub bytes: [u8; 4000],
+}
+
+unsafe impl Payload for BoardText {
+    const VERSION: u16 = 1;
+}
+
+impl Default for BoardText {
+    fn default() -> Self {
+        Self::zeroed()
+    }
+}
+
+impl BoardText {
+    /// `false`: the text does not fit.
+    pub fn set(&mut self, text: &str) -> bool {
+        let Some(room) = self.bytes.get_mut(..text.len()) else {
+            return false;
+        };
+        room.copy_from_slice(text.as_bytes());
+        self.len = text.len() as u32;
+        true
+    }
+
+    pub fn as_string(&self) -> String {
+        let n = (self.len as usize).min(self.bytes.len());
+        String::from_utf8_lossy(&self.bytes[..n]).into_owned()
+    }
+}
+
+/// What stands on a point of a board.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    /// Nobody drives it.
+    Open,
+    Level(bool),
+    /// Of a pin's rail, of a converter's full scale or of a period.
+    Share(f64),
+    /// A part's physical quantity, in the unit its point names.
+    Numbers(Vec<f64>),
+}
+
+/// The most numbers one point takes.
+pub const POINT_NUMBERS: usize = 400;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PointValue {
+    pub point: u32,
+    kind: u32,
+    count: u32,
+    _pad: u32,
+    /// `f64` bits.
+    numbers: [u64; POINT_NUMBERS],
+}
+
+unsafe impl Payload for PointValue {
+    const VERSION: u16 = 1;
+}
+
+impl PointValue {
+    /// Numbers past [`POINT_NUMBERS`] are left out.
+    pub fn new(point: u32, value: &Value) -> Self {
+        let mut all = Self::zeroed();
+        all.point = point;
+        let numbers: &[f64] = match value {
+            Value::Open => &[],
+            Value::Level(level) => {
+                all.kind = 1;
+                &[f64::from(u8::from(*level))]
+            }
+            Value::Share(share) => {
+                all.kind = 2;
+                &[*share]
+            }
+            Value::Numbers(numbers) => {
+                all.kind = 3;
+                numbers
+            }
+        };
+        for (to, from) in all.numbers.iter_mut().zip(numbers) {
+            *to = from.to_bits();
+        }
+        all.count = numbers.len().min(POINT_NUMBERS) as u32;
+        all
+    }
+
+    /// `None`: a kind this side does not know.
+    pub fn value(&self) -> Option<Value> {
+        let count = (self.count as usize).min(POINT_NUMBERS);
+        let mut numbers = self.numbers[..count].iter().map(|&n| f64::from_bits(n));
+        match self.kind {
+            0 => Some(Value::Open),
+            1 => Some(Value::Level(numbers.next()? != 0.0)),
+            2 => Some(Value::Share(numbers.next()?)),
+            3 => Some(Value::Numbers(numbers.collect())),
+            _ => None,
+        }
     }
 }
 

@@ -96,6 +96,12 @@ pub fn boot_loader(chip: &mut Rk3308) {
 
 pub fn machine<V: Vcpu>(cpu: V, ram_size: usize) -> Result<(Machine<V>, Chip), String> {
     let mut machine = Machine::with_map(cpu, ram_size, MAP)?;
+    let chip = attach(&mut machine);
+    Ok((machine, chip))
+}
+
+/// Put the chip on a machine laid out as [`MAP`].
+pub fn attach<V: Vcpu>(machine: &mut Machine<V>) -> Chip {
     let chip = Chip::default();
     boot_loader(&mut chip.lock().unwrap_or_else(|e| e.into_inner()));
     let hz = machine.hz();
@@ -103,5 +109,5 @@ pub fn machine<V: Vcpu>(cpu: V, ram_size: usize) -> Result<(Machine<V>, Chip), S
         chip: chip.clone(),
         hz,
     }));
-    Ok((machine, chip))
+    chip
 }

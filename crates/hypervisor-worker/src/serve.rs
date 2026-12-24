@@ -4,9 +4,20 @@
 //! a `RUN_QUANTUM` is outstanding, so a host that stops asking has paused it.
 //!
 //! Protocol ticks are 24 MHz, as for the R16, whatever the host's counter.
-//! `INIT`: the host has loaded RAM; `pc` is the entry and `r2` goes in X0 (the
-//! device tree). `RUN_QUANTUM`: run for `step` ticks; `wake_limit` also bounds
-//! the run when it is nearer. UART 0 is the PL011.
+//! `RUN_QUANTUM`: run for `step` ticks; `wake_limit` also bounds the run when
+//! it is nearer.
+//!
+//! Profile `a64-virt`: the host has loaded RAM; `INIT` gives the entry in `pc`
+//! and the device tree address in `r2`. UART 0 is the PL011.
+//!
+//! Profile `rk3308`: `INIT` takes a [`BoardText`] and the worker loads the
+//! guest itself. Its lines are `kernel`, `tree` and, if the board has one,
+//! `flash`, each with a file; `bootargs`, added to the tree's own; `cpus`, 4 if
+//! unsaid; and the parts, as `wiring` reads them. Ports 0 to 4 are the chip's
+//! UARTs, and `POINT`, `SET_POINT` and `GET_POINT` reach the chip's pins and
+//! the parts.
+//!
+//! [`BoardText`]: sweepersim_worker_link::proto::BoardText
 
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
@@ -19,16 +30,17 @@ pub use worker::serve;
     all(target_os = "linux", target_arch = "aarch64")
 ))]
 mod worker {
-    use crate::linux;
     use crate::machine::{Machine, Stop, RAM_BASE};
-    use crate::Native;
+    use crate::wiring::Wiring;
+    use crate::{fdt, linux, rk3308, Native};
     use std::collections::VecDeque;
+    use sweepersim_chip_rockchip_rk3308::Nand;
     use sweepersim_cpu::vcpu::{Reg, Vcpu};
     use sweepersim_worker_link::endpoint::WorkerArgs;
-    use sweepersim_worker_link::layout::{Profile, PROFILE_A64_VIRT};
+    use sweepersim_worker_link::layout::{Profile, PROFILE_A64_VIRT, PROFILE_RK3308};
     use sweepersim_worker_link::proto::{
-        caps, op, path, status, stop, BoardStatus, DrainReply, InitRequest, QuantumReply,
-        QuantumRequest, Regs, NOTIFY_DECISION,
+        caps, op, path, status, stop, BoardStatus, BoardText, DrainReply, InitRequest, PointValue,
+        QuantumReply, QuantumRequest, Regs, Text, Value, NOTIFY_DECISION,
     };
     use sweepersim_worker_link::ring::{PushError, GUEST_POWER, UART_RX};
     use sweepersim_worker_link::{Event, IpcError, Payload, Worker};
@@ -45,10 +57,26 @@ mod worker {
         | caps::REGS_READ
         | caps::REINIT
         | caps::RX_DELIVER_TX_DRAIN
-        | caps::POWER_EVENTS;
+        | caps::POWER_EVENTS
+        | caps::POINTS;
+
+    /// The chip and what is wired to it.
+    struct Rk3308Board {
+        chip: rk3308::Chip,
+        wiring: Wiring,
+    }
+
+    impl Rk3308Board {
+        const UARTS: usize = 5;
+
+        fn chip(&self) -> std::sync::MutexGuard<'_, sweepersim_chip_rockchip_rk3308::Rk3308> {
+            self.chip.lock().unwrap_or_else(|e| e.into_inner())
+        }
+    }
 
     struct Guest {
         machine: Machine<Native>,
+        board: Option<Rk3308Board>,
         /// Events the ring had no room for.
         waiting: VecDeque<Event>,
         ended: Option<Stop>,
@@ -73,11 +101,30 @@ mod worker {
             Ok(s)
         }
 
+        /// Queue what the serial ports have sent.
+        fn collect(&mut self) {
+            match &self.board {
+                None => {
+                    let hz = self.machine.hz();
+                    let sent = self.machine.uart.tx.drain(..);
+                    self.waiting.extend(
+                        sent.map(|(at, byte)| Event::uart_tx(scale(at, hz, TICK_HZ), 0, byte)),
+                    );
+                }
+                Some(board) => {
+                    let mut chip = board.chip();
+                    for port in 0..Rk3308Board::UARTS {
+                        let sent = chip.uart_take(port).into_iter();
+                        self.waiting.extend(sent.map(|(ns, byte)| {
+                            Event::uart_tx(scale(ns, 1_000_000_000, TICK_HZ), port as u8, byte)
+                        }));
+                    }
+                }
+            }
+        }
+
         fn flush(&mut self, worker: &mut Worker) -> Result<u64, String> {
-            let hz = self.machine.hz();
-            let sent = self.machine.uart.tx.drain(..);
-            self.waiting
-                .extend(sent.map(|(at, byte)| Event::uart_tx(scale(at, hz, TICK_HZ), 0, byte)));
+            self.collect();
             while let Some(&event) = self.waiting.front() {
                 match worker.tx().push(event) {
                     Ok(()) => {
@@ -92,18 +139,63 @@ mod worker {
 
         fn deliver(&mut self, worker: &mut Worker) -> Result<(), String> {
             let rx = &mut self.machine.uart.rx;
+            let mut chip = self.board.as_ref().map(|board| board.chip());
             let mut stray = None;
             worker
                 .rx()
-                .drain(|event| match (event.kind, event.port) {
-                    (UART_RX, 0) => rx.push_back(event.value as u8),
-                    _ => stray = Some(event),
-                })
+                .drain(
+                    |event| match (event.kind, usize::from(event.port), &mut chip) {
+                        (UART_RX, 0, None) => rx.push_back(event.value as u8),
+                        (UART_RX, port, Some(chip)) if port < Rk3308Board::UARTS => {
+                            chip.uart_receive(port, &[event.value as u8]);
+                        }
+                        _ => stray = Some(event),
+                    },
+                )
                 .map_err(|e| e.to_string())?;
             match stray {
                 Some(event) => Err(format!("unexpected event in the receive ring: {event:?}")),
                 None => Ok(()),
             }
+        }
+
+        /// Run to `deadline`. A board's parts are served every millisecond.
+        fn run(&mut self, deadline: u64) -> Result<Stop, String> {
+            let Some(board) = &mut self.board else {
+                return self.machine.run_until(deadline);
+            };
+            let hz = self.machine.hz();
+            loop {
+                let next = deadline.min(self.machine.now().saturating_add(hz / 1000));
+                let stop = self.machine.run_until(next)?;
+                let now = self.machine.now();
+                board.wiring.step(
+                    &mut board.chip.lock().unwrap_or_else(|e| e.into_inner()),
+                    scale(now, hz, 1_000_000_000),
+                );
+                if !matches!(stop, Stop::Deadline | Stop::Idle) || now >= deadline {
+                    return Ok(stop);
+                }
+            }
+        }
+
+        fn point(
+            &mut self,
+            opcode: u32,
+            request: &PointValue,
+            name: &str,
+        ) -> Result<PointValue, String> {
+            let board = self.board.as_mut().ok_or("this board has no points")?;
+            let mut chip = board.chip.lock().unwrap_or_else(|e| e.into_inner());
+            Ok(match opcode {
+                op::POINT => PointValue::new(board.wiring.point(name)?, &Value::Open),
+                op::SET_POINT => {
+                    let value = request.value().ok_or("a value of an unknown kind")?;
+                    board.wiring.set(&mut chip, request.point, &value)?;
+                    PointValue::new(request.point, &value)
+                }
+                _ => PointValue::new(request.point, &board.wiring.get(&chip, request.point)?),
+            })
         }
 
         fn quantum(
@@ -125,7 +217,7 @@ mod worker {
                     deadline = deadline.min(scale(request.wake_limit, TICK_HZ, hz).max(now));
                 }
                 let idle = self.machine.stats.idle_ticks;
-                match self.machine.run_until(deadline) {
+                match self.run(deadline) {
                     Ok(Stop::Deadline) => reply.stop = stop::BUDGET,
                     Ok(Stop::Idle) => reply.stop = stop::WFI,
                     Ok(Stop::Stopped) => reply.stop = stop::REQUESTED,
@@ -171,10 +263,11 @@ mod worker {
     }
 
     fn accept(profile: &Profile) -> Result<(), String> {
-        if profile.id != PROFILE_A64_VIRT || profile.ram_base != RAM_BASE {
-            return Err("this worker runs only the virtualised ARM64 profile".into());
+        match profile.id {
+            PROFILE_A64_VIRT if profile.ram_base == RAM_BASE => Ok(()),
+            PROFILE_RK3308 if profile.ram_base == rk3308::RAM_BASE => Ok(()),
+            _ => Err("this worker runs the virtualised ARM64 and RK3308 profiles".into()),
         }
-        Ok(())
     }
 
     fn open(worker: &Worker, init: &InitRequest) -> Result<Guest, String> {
@@ -185,6 +278,66 @@ mod worker {
         linux::start(&mut machine.cpu, u64::from(init.pc), u64::from(init.r2))?;
         Ok(Guest {
             machine,
+            board: None,
+            waiting: VecDeque::new(),
+            ended: None,
+        })
+    }
+
+    fn open_rk3308(worker: &Worker, text: &str) -> Result<Guest, String> {
+        let (host, len) = worker.ram();
+        // SAFETY: as in `open`.
+        let mut machine = unsafe { Machine::over_map(Native::new()?, host, len, rk3308::MAP)? };
+        // A new generation starts from empty memory.
+        machine.ram().fill(0);
+        let (mut kernel, mut tree, mut flash, mut bootargs) = (None, None, None, "");
+        let mut cpus = 4;
+        let mut parts = Vec::new();
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
+            match key {
+                "kernel" => kernel = Some(rest),
+                "tree" => tree = Some(rest),
+                "flash" => flash = Some(rest),
+                "bootargs" => bootargs = rest,
+                "cpus" => cpus = rest.parse().map_err(|_| format!("cpus {rest}"))?,
+                _ => parts.push(line),
+            }
+        }
+        machine.set_cpus(cpus)?;
+        let chip = rk3308::attach(&mut machine);
+        let mut wiring = Wiring::default();
+        {
+            let mut chip = chip.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(path) = flash {
+                let file = std::fs::File::options()
+                    .read(true)
+                    .write(true)
+                    .open(path)
+                    .map_err(|e| format!("{path}: {e}"))?;
+                chip.attach_nand(Nand::new(file).map_err(|e| format!("{path}: {e}"))?);
+            }
+            for line in parts {
+                wiring.add(&mut chip, line)?;
+            }
+        }
+        let read = |what: &str, path: Option<&str>| {
+            let path = path.ok_or(format!("the board needs a {what} line"))?;
+            std::fs::read(path).map_err(|e| format!("{path}: {e}"))
+        };
+        let (kernel, tree) = (read("kernel", kernel)?, read("tree", tree)?);
+        let own = fdt::Tree::parse(&tree)?
+            .root
+            .child("chosen")
+            .get("bootargs")
+            .map(|v| String::from_utf8_lossy(v).trim_end_matches('\0').to_owned())
+            .unwrap_or_default();
+        let bootargs = format!("{own} {bootargs}");
+        let memory = rk3308::RAM_BASE..rk3308::RAM_BASE + len as u64;
+        linux::load_with_tree(&mut machine, memory, &kernel, &tree, None, bootargs.trim())?;
+        Ok(Guest {
+            machine,
+            board: Some(Rk3308Board { chip, wiring }),
             waiting: VecDeque::new(),
             ended: None,
         })
@@ -216,7 +369,12 @@ mod worker {
                 }
                 worker.set_generation(command.generation);
                 drop(guest.take());
-                match open(&worker, &command.get()).and_then(|mut g| Ok((g.status()?, g))) {
+                let opened = if worker.profile().id == PROFILE_RK3308 {
+                    open_rk3308(&worker, &command.get::<BoardText>().as_string())
+                } else {
+                    open(&worker, &command.get())
+                };
+                match opened.and_then(|mut g| Ok((g.status()?, g))) {
                     Ok((reply, opened)) => {
                         guest = Some(opened);
                         worker.reply(status::OK, &reply)?;
@@ -246,6 +404,13 @@ mod worker {
                     Ok(regs) => worker.reply(status::OK, &regs)?,
                     Err(e) => worker.reply_text(status::ENGINE_ERROR, &e)?,
                 },
+                op::POINT | op::SET_POINT | op::GET_POINT => {
+                    let name = command.get::<Text>().as_string();
+                    match guest.point(opcode, &command.get(), &name) {
+                        Ok(reply) => worker.reply(status::OK, &reply)?,
+                        Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
+                    }
+                }
                 _ => worker.reply_empty(status::UNSUPPORTED)?,
             }
         }
