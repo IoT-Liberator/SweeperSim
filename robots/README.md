@@ -15,8 +15,9 @@ robots/NAME/
 | `s50` | 1 | `roborock_s50` | Roborock S50 |
 | `s6-pure` | 2 | `roborock_s6_pure` | Roborock S6 Pure |
 | `mjstg1` | 4 | `xiaomi_mijia_g1_mjstg1` | Xiaomi Mijia G1 (MJSTG1) |
+| [`k10-plus`](k10-plus/README.md) | 5 | | SwitchBot K10+ |
 
-The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is taken: never reuse it.
+The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. The K10+ has no mesh and is not built in: `--robot robots/k10-plus/robot.sdf` loads it. ID 3 is taken: never reuse it.
 
 The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations.
 
@@ -52,7 +53,7 @@ An attribute or child element that these three do not define, or one of them giv
 </sim:wires>
 ```
 
-The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM3_CH4`), both for a pin that a timer also drives (`PB10/TIM2_CH3`), or a serial port (`USART2`). A signal for a direction or a switch has `active`: the level that runs the motor forward, or that the switch gives when operated. A floor sensor's wire has the sensor's name, one for each, up to eight. A description with the S50's board needs every signal of [`s50/robot.sdf`](s50/robot.sdf), where the list is. A signal the board does not have, a pin or timer output used twice, an analog signal on a pin without an ADC input and a timer output that cannot reach its pin are refused. The names of the brush outputs come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
+The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM3_CH4`), both for a pin that a timer also drives (`PB10/TIM2_CH3`), or a serial port (`USART2`). A signal for a direction or a switch has `active`: the level that runs the motor forward, or that the switch gives when operated. A floor sensor's wire has the sensor's name, one for each, up to eight. A description with the S50's board needs every signal of [`s50/robot.sdf`](s50/robot.sdf), and one with the K10+'s every signal of [`k10-plus/robot.sdf`](k10-plus/robot.sdf), where the lists are. A signal the board does not have, a pin or timer output used twice, an analog signal on a pin without an ADC input and a timer output that cannot reach its pin are refused. The names of the brush outputs come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
 
 ## Circuits
 
@@ -71,7 +72,10 @@ The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM
 | --- | --- | --- |
 | `bmi160`, inertial sensor | SPI bus, chip select pin | `int`: the interrupt pin |
 | `bq24773`, battery charger | I²C bus, address | `shunt_mohm`: the sense resistors, 10 unless given |
-| `4052` or `sgm48752`, analog switch | pin of the converter | `select`: two pins, bit 0 first; `supply_switch`: the pin of the switch in front of the adapter's supply; `wall_input`: the input of the wall receiver |
+| `4052` or `sgm48752`, analog switch | pin of the converter, two for one with two outputs | `select`: two pins, bit 0 first; `supply_switch`: the pin of the switch in front of the adapter's supply; `wall_input`: the input of the wall receiver; `pack_divider`: volts of the pack for each volt at its input |
+| `icm43600`, inertial sensor | I²C bus, address | `int`: the interrupt pin |
+| `camsense_x2`, scanner | serial port | `supply`: the pin of its supply; `zero`: the bearing of its angle zero, degrees clockwise from forward |
+| `reflective`, floor sensor, named after its `sensor` | pin of the converter | `emitter`: the pin of its lamp; `floor`, `dark`: volts over floor and over nothing |
 | `qmc`, compass | two-wire bus, address | `supply`: the regulator output that powers it; the rest of the part is in the `sim:qmc` of the sensor of the same name |
 | `axp22x`, power controller | none | one `register=value` for each register the boot loader has set |
 
@@ -84,6 +88,7 @@ The S50's board needs the first three beside its motion processor. A pin that a 
 | Roborock S50 | STM32F103 (motion), Allwinner R16 running Linux (navigation) | emulated by this simulator |
 | Roborock S6 Pure | STM32F103VCT6, Allwinner R16 (quad-core Cortex-A7) | draft, see its SDF |
 | Xiaomi Mijia G1, also sold as Mi Robot Vacuum-Mop Essential | AM308S and ESP-WROOM-32D | reported, not confirmed; the SDF says `unknown` |
+| SwitchBot K10+ | RK3308 running Linux (motion and navigation) and RTL8762C (radio) | RK3308 virtualised on an ARM64 computer; the radio is not emulated |
 
 ## S50 MCU pins without a settled meaning
 
@@ -102,7 +107,7 @@ Take `s50/robot.sdf` as the template. The SDF file is the source of truth for li
 `NAME` is the directory, `name` the SDF model name.
 
 1. `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf` already loads it, without any code change. See `crates/engine/src/robot/mod.rs` for what is read.
-2. One line in `registry.tsv`, with an ID that was never used (1, 2, 3 and 4 are taken) and the same number as `sim:profile`. The robot is now built in: `--robot name`, the MCP server and its resources.
+2. One line in `registry.tsv`, with an ID that was never used (1 to 5 are taken) and the same number as `sim:profile`. The robot is now built in: `--robot name`, the MCP server and its resources.
 3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler names the places that need the case.
 4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `robots/test_meshes.py`.
 
