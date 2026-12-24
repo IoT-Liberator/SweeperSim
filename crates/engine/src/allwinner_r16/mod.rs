@@ -197,7 +197,10 @@ pub(super) fn run_publishing(
         input_banner(out, &board.image_sha256, config.kernel.is_some(), &config.boot, board.compass.world)?;
     }
     if config.registers.mcu.is_some() { out(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?; }
-    let result = board.explore(out, control);
+    let result = board.begin(out, control).and_then(|mut turns| {
+        while board.turn(&mut turns, out, control)? {}
+        board.land(out)
+    });
     let summary = board.summary(out);
     let recorded = board.slam.as_mut().map_or(Ok(()), |slam| slam.finish());
     let cost = &board.robot_map_cost;
