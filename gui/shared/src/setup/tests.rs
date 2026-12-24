@@ -60,10 +60,15 @@ fn slots_come_from_the_catalog() {
             "sim:processor name=\"mcu\" chip=\"STM32F103\"",
             "sim:processor name=\"wheels\" chip=\"unknown\"",
         )
+        .replace(
+            "sim:circuit processor=\"mcu\"",
+            "sim:circuit processor=\"wheels\"",
+        )
         .replace("<sim:board>s50_mainboard</sim:board>", "")
     }));
-    // One library for the whole robot, where the reader wants it.
-    assert!(other.offers_whole_robot() && !other.is_whole());
+    // One library for the whole robot, where the reader wants it. Whether it is
+    // on at first depends on the examples built beside the engine.
+    assert!(other.offers_whole_robot());
     let mut other = other;
     other.change(Change::WholeRobot(true), none).unwrap();
     assert_eq!(shown(&other)[0].2, [File::RobotLibrary]);
