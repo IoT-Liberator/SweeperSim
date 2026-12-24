@@ -419,8 +419,8 @@ final class LinuxRun {
         robots: $0.appendingPathComponent("robots"))
     }
   }
-  /// The drawn figures of the chosen robot, read from its description when it is
-  /// chosen and again for every session.
+  /// The drawn figures of the chosen robot, taken when it is chosen and again
+  /// for every session.
   private(set) var geometry: Result<RobotGeometry, Error>
   /// Counts those readings, so that what was built from one is built again.
   private(set) var robotReadings = 0
@@ -428,6 +428,12 @@ final class LinuxRun {
     geometry = RobotCatalog.geometry(of: modelName)
     robotReadings += 1
     if let url = modelURL { brushes.controls = try? BrushControls(url: url) }
+  }
+  /// A description of the user's own may have changed since it was read. Read
+  /// it again, off the thread that draws, before a session starts with it.
+  func rereadOwnRobot() async {
+    guard let file = robot.file else { return }
+    await Task.detached { _ = try? RobotCatalog.reread(file) }.value
   }
   /// Take the choices for the next session. A running one keeps its own.
   func apply(_ next: SessionSetup) {

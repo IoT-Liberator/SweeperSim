@@ -17,6 +17,8 @@ struct RobotChoice: Hashable {
   /// with the engine's reason.
   let engine: RobotCatalog.Robot?
   private(set) var problem: String?
+  /// The description of the user's own, nil for a built-in robot.
+  private(set) var file: String?
   /// What makes two choices the same robot.
   private let key: String
 
@@ -32,6 +34,7 @@ struct RobotChoice: Hashable {
   /// A description of the user's own.
   private init(file value: String) {
     self.value = value
+    file = value
     var listed: RobotCatalog.Robot?
     do {
       listed = try RobotCatalog.robot(value)
@@ -56,10 +59,7 @@ struct RobotChoice: Hashable {
   /// the list.
   static func resolve(_ value: String?) -> RobotChoice {
     guard let value else { return all[0] }
-    let id = value.lowercased().replacingOccurrences(of: "_", with: "-")
-    if let record = RobotRecord.all.first(where: {
-      $0.name.replacingOccurrences(of: "_", with: "-") == id
-    }) { return RobotChoice(record, value: value, listed: listed()) }
+    if let record = RobotRecord.all.first(where: { RobotCatalog.key($0.name) == RobotCatalog.key(value) }) { return RobotChoice(record, value: value, listed: listed()) }
     return RobotChoice(file: value)
   }
 

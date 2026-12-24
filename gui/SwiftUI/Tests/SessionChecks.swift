@@ -1288,7 +1288,7 @@ struct SessionChecks {
       checkRobotLive(api: trace)
       try checkRobotLiveFormatting(api: trace, runtime: viewLibrary)
       try checkDrawnSensors(runtime: viewLibrary)
-      try checkEditedRobot(runtime: viewLibrary)
+      try await checkEditedRobot(runtime: viewLibrary)
       try checkFrontWordIsClear(runtime: viewLibrary)
       try checkLinuxOutput(api: trace)
       checkQuietRun(api: trace)
