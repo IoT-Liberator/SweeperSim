@@ -22,7 +22,7 @@ while (($#)); do
     esac
     shift
 done
-pkgs=(-p sweepersim-engine -p native-firmware-example)
+pkgs=(-p sweepersim-engine -p minimal-universal)
 if ((build_board)); then pkgs+=(-p sweepersim-unicorn-worker); fi
 cargo build "${cargo_args[@]}" "${pkgs[@]}"
 cargo build "${cargo_args[@]}" --workspace --manifest-path firmware/Cargo.toml --target-dir target

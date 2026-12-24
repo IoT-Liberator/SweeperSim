@@ -30,7 +30,7 @@ int32_t sweepersim_native_run_options_v1(void *ctx,uint32_t power,const char *wo
    library also ignores root, unicorn_lib, shim_dir and worker and requires
    auto_clean = 0. Ignored run arguments may be NULL. A custom kernel still
    needs root and emulator dependencies. Set each role independently.
-   Explicit overrides are incompatible with run_sil and run_bench. */
+   Explicit overrides are incompatible with run_firmware and run_bench. */
 int32_t sweepersim_native_processor_v1(void *ctx,uint32_t role,uint32_t kind,const char *path_utf8);
 
 /* Explicit SDF of the emulated board and of the MCU bench, per session. A NUL-terminated UTF-8 robot ID or SDF

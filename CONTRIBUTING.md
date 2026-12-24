@@ -30,7 +30,6 @@ The tests that need no image, as CI runs them:
 source ./env.sh
 # The MCP tests of the workspace load these example libraries.
 cargo build --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
-cargo build --release --locked -p native-firmware-example
 cargo test --release --locked --workspace
 cargo test --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
 ```
@@ -50,7 +49,7 @@ A change must not alter what the simulator records unless it says so. `sweepersi
 source ./env.sh
 git worktree add ../base "$(git merge-base origin/main HEAD)"
 (cd ../base && cargo build --release --locked --target-dir "$OLDPWD/target/base" -p sweepersim-engine --bins --example same-call)
-cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p native-firmware-example -p dock-firmware-example
+cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p minimal-universal
 cargo build --release --locked --manifest-path firmware/Cargo.toml -p sweepersim-fw-s50 -p sweepersim-node-s50-ap --target-dir target
 cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release
 ```

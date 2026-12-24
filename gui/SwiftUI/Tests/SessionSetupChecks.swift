@@ -10,29 +10,30 @@ extension SessionChecks {
     let scratch = fm.temporaryDirectory.appendingPathComponent("setup \(UUID().uuidString)")
     try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: scratch) }
-    for name in [SetupFile.exampleLibrary, SetupFile.exampleBoardAP, SetupFile.exampleAnyRobot] {
+    for name in [SetupFile.exampleBoardMCU, SetupFile.exampleBoardAP, SetupFile.exampleRobot] {
       try Data().write(to: scratch.appendingPathComponent(name))
     }
     let full = BundledImages(
-      firmware: "/images/flash", linuxRoot: "/images/linux", frameworks: scratch, exampleProfile: 1)
-    let bare = BundledImages(firmware: nil, linuxRoot: "", frameworks: scratch, exampleProfile: 1)
+      firmware: "/images/flash", linuxRoot: "/images/linux", frameworks: scratch)
+    let bare = BundledImages(firmware: nil, linuxRoot: "", frameworks: scratch)
     let empty = BundledImages(firmware: nil, linuxRoot: nil, frameworks: scratch.appendingPathComponent("none"))
-    let demo = scratch.appendingPathComponent(SetupFile.exampleLibrary)
+    let demo = scratch.appendingPathComponent(SetupFile.exampleBoardMCU)
     let demoAP = scratch.appendingPathComponent(SetupFile.exampleBoardAP)
-    let generic = scratch.appendingPathComponent(SetupFile.exampleAnyRobot)
+    let generic = scratch.appendingPathComponent(SetupFile.exampleRobot)
     let s50 = RobotChoice.resolve(nil)
     precondition(s50.emulatedBoard && s50.value == "roborock_s50")
 
     // Preselection: the emulated board needs both bundled images.
     var oem = SessionSetup(robot: s50, bundled: full)
-    precondition(oem.mcu == .emulated && oem.ap == .emulated && !oem.usesSIL)
+    precondition(oem.mcu == .emulated && oem.ap == .emulated && !oem.usesFirmware)
     precondition(oem.file(.mcuImage, full)?.path == "/images/flash" && oem[chosen: .mcuImage] == nil)
     precondition(oem.file(.bootDirectory, full)?.path == "/images/linux" && oem.file(.kernel, full) == nil)
-    for images in [bare, BundledImages(firmware: "/images/flash", linuxRoot: nil, frameworks: scratch, exampleProfile: 1),
-                   BundledImages(firmware: nil, linuxRoot: "/images/linux", frameworks: scratch, exampleProfile: 1)] {
+    for images in [bare, BundledImages(firmware: "/images/flash", linuxRoot: nil, frameworks: scratch),
+                   BundledImages(firmware: nil, linuxRoot: "/images/linux", frameworks: scratch)] {
       let native = SessionSetup(robot: s50, bundled: images)
-      precondition(native.usesSIL && native.file(.mcuLibrary, images) == demo)
-      precondition(native.file(.navigationLibrary, images) == demo)
+      // The example is one library for the whole robot.
+      precondition(native.usesFirmware && native.usesWholeRobot && native.mcuFiles == [.robotLibrary])
+      precondition(native.linuxFiles.isEmpty && native.file(.robotLibrary, images) == generic)
     }
 
     func board(_ setup: SessionSetup, _ bundled: BundledImages) throws -> NativeRuntime.Board {
@@ -42,12 +43,13 @@ extension SessionChecks {
       precondition(b.shimDirectory == scratch.path && b.unicornLibrary.hasSuffix("/libunicorn.2.dylib"))
       return b
     }
-    func plugins(_ setup: SessionSetup, _ bundled: BundledImages) throws -> (String?, String, String?) {
-      guard case .plugins(let mcu, let nav, let scene, let seconds, let robot) =
+    /// The library of each slot, and the robot.
+    func firmware(_ setup: SessionSetup, _ bundled: BundledImages) throws -> ([String: String], String?) {
+      guard case .firmware(let libraries, let scene, let seconds, let robot) =
         try setup.job(scene: "scene", bundled: bundled)
-      else { preconditionFailure("not a SIL job") }
+      else { preconditionFailure("not a firmware job") }
       precondition(scene == "scene" && seconds == 0)
-      return (mcu, nav, robot)
+      return (Dictionary(uniqueKeysWithValues: libraries.map { ($0.slot, $0.path) }), robot)
     }
     let flash = scratch.appendingPathComponent("my flash.bin")
     let kernel = scratch.appendingPathComponent("my kernel")
@@ -88,14 +90,19 @@ extension SessionChecks {
     b = try board(library, full)
     precondition(b.ap == .image(kernel) && b.mcu == .library(stm))
 
-    // Two libraries: SIL, or on the board; each keeps its own files.
+    // Libraries: the whole robot's, one for each processor, or on the board.
     var two = SessionSetup(robot: s50, bundled: bare)
-    var sil = try plugins(two, bare)
-    precondition(sil.0 == demo.path && sil.1 == demo.path && sil.2 == "roborock_s50")
+    var job = try firmware(two, bare)
+    precondition(job.0 == ["all": generic.path] && job.1 == "roborock_s50")
+    two[chosen: .robotLibrary] = stm
+    job = try firmware(two, bare)
+    precondition(job.0 == ["all": stm.path])
+    two.wholeRobot = false
+    precondition(two.refusal(bare)!.contains("MCU library"))
     two[chosen: .navigationLibrary] = ap
     two[chosen: .mcuLibrary] = stm
-    sil = try plugins(two, bare)
-    precondition(sil.0 == stm.path && sil.1 == ap.path)
+    job = try firmware(two, bare)
+    precondition(job.0 == ["ap": ap.path, "mcu": stm.path])
     two.libraryBoard = true
     b = try board(two, bare)
     precondition(b.ap == .library(demoAP) && b.mcu == .library(demo) && b.root == "" && b.firmware == "")
@@ -125,7 +132,7 @@ extension SessionChecks {
     precondition(missing.refusal(bare)!.contains("flash image"))
     missing.choose(ap: .none)
     precondition(missing.refusal(bare)!.contains("flash image"))
-    precondition(SessionSetup(robot: s50, bundled: empty).refusal(empty)!.contains("MCU library"))
+    precondition(SessionSetup(robot: s50, bundled: empty).refusal(empty)!.contains("robot library"))
     precondition(SessionSetup(robot: s50, bundled: full).refusal(full) == nil)
 
     // A robot change: libraries only, and the S50 finds its choices again.
@@ -134,19 +141,20 @@ extension SessionChecks {
     changed[chosen: .mcuImage] = flash
     for other in RobotChoice.all where !other.emulatedBoard {
       changed.robot = other
-      precondition(changed.usesSIL && !changed.isBench && changed.effectiveAP == .library)
+      precondition(changed.usesFirmware && !changed.isBench && changed.effectiveAP == .library)
       changed.libraryBoard = true
-      precondition(changed.usesSIL)
+      precondition(changed.usesFirmware)
       changed.libraryBoard = false
-      // The example without a firmware profile, in both slots.
+      // The example is the whole robot.
       precondition(changed.refusal(full) == nil && changed.refusal(bare) == nil)
-      var job = try plugins(changed, full)
-      precondition(job.0 == generic.path && job.1 == generic.path && job.2 == other.value)
+      var job = try firmware(changed, full)
+      precondition(job.1 == other.value && Array(job.0.values) == [generic.path])
       var own = changed
+      own.wholeRobot = false
       own[chosen: .mcuLibrary] = stm
       own[chosen: .navigationLibrary] = ap
-      job = try plugins(own, full)
-      precondition(job.0 == stm.path && job.1 == ap.path)
+      job = try firmware(own, full)
+      precondition(job.0.values.sorted() == (other.motion == nil ? [ap.path] : [ap.path, stm.path].sorted()))
     }
     let pure = RobotChoice.all[1]
     changed.robot = pure
@@ -209,8 +217,7 @@ extension SessionChecks {
     precondition(b.linuxImage == nil && b.ap == .image(kernel) && b.mapSaving)
     precondition(RobotChoice.all[1].linux?.images.isEmpty == true)
 
-    // One processor that navigates and drives: no MCU to fill, and the
-    // bundled example does not take its role.
+    // One processor that navigates and drives: no MCU to fill.
     var k10 = try String(contentsOf: URL(fileURLWithPath: "robots/s50/robot.sdf"), encoding: .utf8)
     let from = k10.range(of: "<sim:processors")!.lowerBound
     let to = k10.range(of: "</sim:processors>")!.upperBound
@@ -223,10 +230,13 @@ extension SessionChecks {
     let single = scratch.appendingPathComponent("single.sdf")
     try k10.write(to: single, atomically: true, encoding: .utf8)
     var one = SessionSetup(robot: .resolve(single.path), bundled: full)
-    precondition(one.refusal(full) == L.errorNoNavLibrary, one.refusal(full) ?? "starts")
+    // With one processor the example is that one.
+    let example = try firmware(one, full)
+    precondition(example.0 == ["linux": generic.path])
     one[chosen: .navigationLibrary] = ap
-    let single_job = try plugins(one, full)
-    precondition(single_job.0 == nil && single_job.1 == ap.path)
+    precondition(!one.offersWholeRobot)
+    let singleJob = try firmware(one, full)
+    precondition(singleJob.0 == ["linux": ap.path])
 
     // The run takes the choices between runs and shows them.
     let run = LinuxRun(bundled: full)
@@ -234,10 +244,11 @@ extension SessionChecks {
     var next = run.setup
     next.mcu = .library
     run.apply(next)
-    precondition(run.localMCU && run.mcuFile == SetupFile.exampleLibrary)
+    precondition(run.localMCU && run.mcuFile == SetupFile.exampleBoardMCU)
     next.choose(ap: .library)
     run.apply(next)
     precondition(!run.hasBoard && !run.hasLinux && run.mcuFile == nil)
+    next.wholeRobot = false
     next.libraryBoard = true
     run.apply(next)
     precondition(run.hasBoard && !run.hasLinux)
@@ -247,7 +258,7 @@ extension SessionChecks {
 
     // Houses: recognised by path, the scene choice being the library's alone.
     let resources = scratch.appendingPathComponent("Resources", isDirectory: true)
-    for path in ["scenes/default/house.json", "scenes/example/room.json"] {
+    for path in ["scenes/default/house.json", "scenes/room.json"] {
       let file = resources.appendingPathComponent(path)
       try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
       try Data("{}".utf8).write(to: file)
@@ -258,7 +269,7 @@ extension SessionChecks {
     precondition(House.of(room, resources: resources) == .smallRoom)
     precondition(House.of(own, resources: resources) == .other && House.other.url() == nil)
     // Without a bundled copy, the checkout's.
-    precondition(House.smallRoom.url(resources: nil)!.path.hasSuffix("examples/native-firmware/scenes/room.json"))
+    precondition(House.smallRoom.url(resources: nil)!.path.hasSuffix("scenes/room.json"))
 
     // Persistence: a house picked here is remembered as any opened scene.
     let suite = "org.iotliberator.sweepersim.setup-checks.\(UUID().uuidString)"

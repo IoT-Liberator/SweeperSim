@@ -43,8 +43,12 @@ impl Settings {
             return Err(s::error_no_flash());
         }
         let motion = robot.processors.iter().any(|p| p.role == "motion");
-        if !self.bench() && !self.board() && (!self.nav.is_file() || motion && !self.mcu.is_file())
-        {
+        let libraries = if self.whole.as_os_str().is_empty() {
+            self.nav.is_file() && (!motion || self.mcu.is_file())
+        } else {
+            self.whole.is_file()
+        };
+        if !self.bench() && !self.board() && !libraries {
             return Err(s::error_no_libraries());
         }
         if self.power && (!self.board() || self.record.as_os_str().is_empty()) {

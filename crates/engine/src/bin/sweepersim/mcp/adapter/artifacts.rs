@@ -13,13 +13,17 @@ impl Adapter {
     }
 
     pub(super) fn default_slots(&self, model: &Model) -> Value {
-        // The demo and owner libraries are the S50's.
-        if model.facts.direct {
-            return json!({});
+        // The owner's libraries are the S50's, one for each processor.
+        if !model.facts.direct && self.artifacts.contains_key("owner_ap") {
+            let ids = ["owner_ap", "owner_mcu"];
+            return Value::Object(model.facts.slots.iter().zip(ids).map(|(slot, id)| (slot.clone(), json!(id))).collect());
         }
-        let owner = self.artifacts.contains_key("owner_ap");
-        let ids = if owner { ["owner_ap", "owner_mcu"] } else { [DEMO, DEMO] };
-        Value::Object(model.facts.slots.iter().zip(ids).map(|(slot, id)| (slot.clone(), json!(id))).collect())
+        // The example is the whole robot; with one processor, that one.
+        let slot = match &model.facts.slots[..] {
+            [only] => only.as_str(),
+            _ => "all",
+        };
+        json!({slot: DEMO})
     }
 
     pub(super) fn scrub(&self, dir: &std::path::Path, copies: &[(PathBuf, &'static str)]) -> Scrub {
@@ -128,8 +132,8 @@ impl Adapter {
         for (slot, flag) in known.into_iter().zip(["--navigation-library", "--mcu-library"]) {
             let Some(id) = args["slots"][slot].as_str() else { continue };
             let artifact = self.artifact(id)?;
-            if artifact.kind != "sil_library" {
-                return Err(invalid("A replay takes sil_library artifacts."));
+            if artifact.kind != "firmware_library" {
+                return Err(invalid("A replay takes firmware_library artifacts."));
             }
             if artifact.origin == "client" && !self.options.allow_code {
                 return Err(no_code());
@@ -152,12 +156,7 @@ impl Adapter {
     pub(super) fn template(&mut self, args: &Value) -> Answer<Value> {
         let dir = args["directory"].as_str().unwrap_or("").trim_end_matches('/');
         let mut targets = Vec::new();
-        let template = match args["variant"].as_str() {
-            Some("dock") => DOCK_TEMPLATE,
-            Some("v2") => V2_TEMPLATE,
-            _ => TEMPLATE,
-        };
-        for (name, text) in template {
+        for (name, text) in TEMPLATE {
             let target = self.workspace.target(&format!("{dir}/{name}"))?;
             if target.exists() {
                 return Err(invalid("The directory already holds these files; choose another."));
@@ -172,8 +171,8 @@ impl Adapter {
         let file = format!("{}my_firmware{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
         Ok(json!({"files":written,
             "build":format!("cargo build --release   (in {dir}; no dependencies outside the directory)"),
-            "register":{"id":"mine","kind":"sil_library","path":format!("{dir}/target/release/{file}")},
-            "note":"One library serves both processors: give its id for each slot."}))
+            "register":{"id":"mine","kind":"firmware_library","path":format!("{dir}/target/release/{file}")},
+            "note":"The library is the whole robot: give its id in the slot all."}))
     }
 
     pub(super) fn register_scene(&mut self, args: &Value) -> Answer<Value> {

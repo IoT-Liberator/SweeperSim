@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sweepersim_sil_v2_destroy(ctx: *mut c_void) {
 `cargo build --release` inside a workspace directory. Build the server with
 `cargo build --release -p sweepersim-engine --bin sweepersim` and start it
 with `sweepersim mcp --robot roborock_s50 --workspace DIR --allow-code`. Then
-call `firmware_register {"id":"mine","kind":"sil_library",
+call `firmware_register {"id":"mine","kind":"firmware_library",
 "path":"target/release/libmy_firmware.dylib"}` (`.so` on Linux, `.dll` without
 `lib` on Windows) and `session_create
 {"model":"roborock_s50","scene":"room","slots":{"ap":"mine","mcu":"mine"}}`.

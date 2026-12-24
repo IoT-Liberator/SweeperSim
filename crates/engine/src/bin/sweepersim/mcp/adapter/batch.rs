@@ -164,7 +164,7 @@ impl Adapter {
                 }
             }
             let mut recipe = self.recipe(&Value::Object(create))?;
-            let board = recipe.slots.values().any(|id| self.artifacts.get(id).is_some_and(|a| a.kind != "sil_library"));
+            let board = recipe.slots.values().any(|id| self.artifacts.get(id).is_some_and(|a| a.kind != "firmware_library"));
             if board {
                 recipe.duration_ms = scenario["duration_ms"].as_u64();
             }

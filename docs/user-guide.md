@@ -80,7 +80,7 @@ Dump images only from a device you own, and keep them outside the checkout. None
 
 - **STM32F103 flash image.** Choose **Emulated, from a flash image** for the MCU and browse to the image.
 - **Linux on the R16.** Choose **Emulated, from a Linux boot directory** and a prepared directory that holds `Image`, `params`, `fex.bin`, `flat.cpio` and `app/start`. A kernel file overrides `Image`. The tool that prepares a vendor system is not part of this repository.
-- **Your own controller.** Build a native library that implements the [firmware interface](firmware-interface.md) (`.dylib`, `.so` or `.dll`) and choose it as the MCU and navigation library. Start from [`examples/sweep-s50`](../examples/sweep-s50/) or [`examples/v2-firmware`](../examples/v2-firmware/).
+- **Your own controller.** Build a native library that implements the [firmware interface](firmware-interface.md) (`.dylib`, `.so` or `.dll`) and choose it as the robot library, or one for each processor. Start from [`examples/sweep-s50`](../examples/sweep-s50/) or [`examples/minimal-universal`](../examples/minimal-universal/).
 - **Your own Linux.** See [`examples/linux-allwinner-r16`](../examples/linux-allwinner-r16/) and [Linux boot](linux-boot.md).
 
 On macOS you can also set these when you build. The paths are written into the local app bundle, and the app then starts with the emulated board:

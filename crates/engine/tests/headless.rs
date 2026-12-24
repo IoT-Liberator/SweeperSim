@@ -53,7 +53,7 @@ fn runs_alone() -> std::sync::RwLockWriteGuard<'static, ()> {
 fn example_library() -> PathBuf {
     let exe = std::env::current_exe().unwrap();
     let deps = exe.parent().unwrap();
-    let name = format!("{}native_firmware_example{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+    let name = format!("{}minimal_universal{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
     // Cargo puts test executables in deps/ or build/<crate>/<hash>/out/.
     // Use the example from this profile only, never a library from PATH.
     let profile = deps.ancestors().find(|p| p.ends_with("build") || p.ends_with("deps"))
@@ -61,12 +61,12 @@ fn example_library() -> PathBuf {
     let path = [deps.join(&name), profile.join(&name)]
         .into_iter()
         .find(|p| p.exists())
-        .unwrap_or_else(|| panic!("{name} not built next to {}; build native-firmware-example", deps.display()));
+        .unwrap_or_else(|| panic!("{name} not built next to {}; build minimal-universal", deps.display()));
     path
 }
 
 fn room() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-firmware/scenes/room.json")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json")
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -80,8 +80,13 @@ fn sweepersim(args: &[&str]) -> (i32, String) {
     (output.status.code().unwrap_or(-1), String::from_utf8_lossy(&output.stderr).into_owned())
 }
 
+/// `library` as the whole robot.
+fn whole(library: &str) -> String {
+    format!("all=library:{library}")
+}
+
 fn native_args<'a>(library: &'a str, scene: &'a str) -> Vec<&'a str> {
-    vec!["run", "--scene", scene, "--mcu-library", library, "--navigation-library", library]
+    vec!["run", "--scene", scene, "--processor", library]
 }
 
 /// A number field of a flat JSON record, found textually.
@@ -96,7 +101,8 @@ fn number_after(record: &str, key: &str) -> f64 {
 fn sweepersim_runs_the_native_example_for_minutes_deterministically() {
     let library = example_library();
     let scene = room();
-    let (library, scene) = (library.to_str().unwrap(), scene.to_str().unwrap());
+    let (library, scene) = (whole(library.to_str().unwrap()), scene.to_str().unwrap());
+    let library = library.as_str();
     let mut outputs = Vec::new();
     for run in 0..2 {
         let events = scratch(&format!("native-{run}.ndjson"));
@@ -146,17 +152,19 @@ fn sweepersim_runs_the_native_example_for_minutes_deterministically() {
 fn sweepersim_exit_codes_tell_configuration_from_run_failures() {
     let library = example_library();
     let scene = room();
-    let (library, scene) = (library.to_str().unwrap(), scene.to_str().unwrap());
+    let (library, scene) = (whole(library.to_str().unwrap()), scene.to_str().unwrap());
+    let library = library.as_str();
     let quiet = scratch("codes.ndjson");
     let quiet = quiet.to_str().unwrap();
     // Configuration: missing scene, unknown option, emulated press off schedule.
-    assert_eq!(sweepersim(&["run", "--mcu-library", library, "--navigation-library", library, "--for", "1s"]).0, 2);
+    assert_eq!(sweepersim(&["run", "--processor", library, "--for", "1s"]).0, 2);
     assert_eq!(sweepersim(&["run", "--warp", "9"]).0, 2);
     let mut args = native_args(library, scene);
     args.extend(["--for", "1s", "--press-start-at", "2s", "--output", quiet]);
     assert_eq!(sweepersim(&args).0, 2, "a press after the end is a configuration error");
     // Run failure: the library does not load.
-    let mut args = vec!["run", "--scene", scene, "--mcu-library", scene, "--navigation-library", library];
+    let not_a_library = whole(scene);
+    let mut args = vec!["run", "--scene", scene, "--processor", &not_a_library];
     args.extend(["--for", "1s", "--output", quiet]);
     let (code, stderr) = sweepersim(&args);
     assert_eq!(code, 3, "{stderr}");
@@ -201,12 +209,12 @@ fn room_with_mesh(tag: &str, floor: bool) -> PathBuf {
 
 #[test]
 fn sweepersim_takes_the_mesh_a_scene_file_names() {
-    let library = example_library();
-    let library = library.to_str().unwrap();
+    let library = whole(example_library().to_str().unwrap());
+    let library = library.as_str();
     let run = |scene: &Path, tag: &str| {
         let events = scratch(&format!("mesh-{tag}.ndjson"));
         let mut args = native_args(library, scene.to_str().unwrap());
-        args.extend(["--for", "30s", "--pace", "max", "--press-start-at", "1s", "--output", events.to_str().unwrap()]);
+        args.extend(["--for", "45s", "--pace", "max", "--press-start-at", "1s", "--output", events.to_str().unwrap()]);
         let (code, stderr) = sweepersim(&args);
         (code, stderr, std::fs::read_to_string(&events).unwrap_or_default())
     };
@@ -219,6 +227,7 @@ fn sweepersim_takes_the_mesh_a_scene_file_names() {
     assert!(mesh.lines().last().unwrap().contains("\"reason\":\"end\""));
     // The same start, another world: the mesh has no box and no stub.
     let first = truth(&mesh)[0].clone();
+    // It has been driving for the 200 ms of the first sample.
     assert!(first.contains("\"x\":0.79999") || first.contains("\"x\":0.80000"), "{first}");
     assert_ne!(truth(&grid), truth(&mesh));
     // It drives through where the grid has its box, and turns within the
@@ -239,25 +248,23 @@ fn sweepersim_takes_the_mesh_a_scene_file_names() {
 
 #[test]
 fn sweepersim_trace_adds_lidar_frames_with_sample_times() {
-    let library = example_library();
+    let library = whole(example_library().to_str().unwrap());
     let scene = room();
     let out = scratch("trace.ndjson");
-    let mut args = native_args(library.to_str().unwrap(), scene.to_str().unwrap());
-    args.extend(["--for", "400ms", "--trace", "--output", out.to_str().unwrap()]);
+    let mut args = native_args(&library, scene.to_str().unwrap());
+    args.extend(["--for", "4s", "--pace", "max", "--trace", "--output", out.to_str().unwrap()]);
     assert_eq!(sweepersim(&args).0, 0);
     let text = std::fs::read_to_string(&out).unwrap();
     let frames: Vec<&str> = text.lines().filter(|l| l.contains("\"kind\":\"lidar\"")).collect();
-    assert_eq!(frames.len(), 10, "one frame every 40 ms");
-    // 1800 samples per second: 72 in each 40 ms frame.
-    assert_eq!(frames[0].matches("],[").count() + 1, 72);
+    assert_eq!(frames.len(), 100, "one frame every 40 ms");
+    // The turret has come up to the speed the example gives it.
+    let samples = frames[99].matches("],[").count() + 1;
+    assert!((50..=90).contains(&samples), "{samples}");
 }
 
 fn native_config(end_s: u64) -> SessionConfig {
     let library = example_library();
-    let slots = ["ap", "mcu"]
-        .into_iter()
-        .map(|slot| (SlotId(slot.into()), SlotImage::NativeLibrary { path: library.clone(), abi_version: 1 }))
-        .collect();
+    let slots = [(SlotId("all".into()), SlotImage::NativeLibrary { path: library, abi_version: 1 })].into();
     SessionConfig {
         robot: robot_model(None).unwrap(),
         scene: SceneConfig { asset: room(), start: StartPose::Dock },

@@ -164,12 +164,12 @@ fn stdio_both_revisions_of_the_native_s50() {
             assert_eq!(&catalog["model"], model);
             assert_eq!(catalog["robots"].as_array().unwrap().len(), 1, "a name means that robot");
             let slots = &catalog["slots"];
-            assert_eq!(slots["mcu"].is_string(), model == "roborock_s50");
-            if alias.is_some() {
-                assert_eq!(slots["ap"], "owner_ap");
-                if model == "roborock_s50" {
-                    assert_eq!(slots["mcu"], "owner_mcu");
-                }
+            if model != "roborock_s50" {
+                assert_eq!(slots, &json!({"ap": if alias.is_some() { "owner_ap" } else { "minimal_universal" }}));
+            } else if alias.is_some() {
+                assert_eq!(slots, &json!({"ap":"owner_ap","mcu":"owner_mcu"}));
+            } else {
+                assert_eq!(slots, &json!({"all":"minimal_universal"}));
             }
             let mut make =
                 json!({"model":model,"scene":plan["scene"],"slots":slots,"start_now":false});
@@ -267,7 +267,7 @@ fn discovery_and_policy_need_no_session() {
     let list = c.call("session_status", json!({}));
     assert_eq!(list, json!({"sessions":[]}));
     let catalog = c.call("sim_catalog", json!({}));
-    assert_eq!(catalog["slots"], json!({"ap":"sweepersim_fw_s50","mcu":"sweepersim_fw_s50"}));
+    assert_eq!(catalog["slots"], json!({"all":"minimal_universal"}));
     assert_eq!(
         c.call("sim_catalog", json!({"model":"switchbot_k10_plus"}))["error"]["code"],
         "invalid_argument"

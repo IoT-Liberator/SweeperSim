@@ -15,7 +15,7 @@ Over MCP this page is resource `sweepersim://guide`.
 ```sh
 cargo build --locked --release -p sweepersim-engine --bin sweepersim
 cargo build --locked --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
-cargo build --locked --release -p native-firmware-example
+cargo build --locked --release -p minimal-universal
 target/release/sweepersim mcp --robot roborock_s50 --workspace /path/to/firmware-project --allow-code
 ```
 
@@ -40,13 +40,14 @@ server speaks only over standard input and output and opens no network listener.
 
 ## The loop
 
-1. `sim_catalog`, then read `sweepersim://robot/roborock_s50/io` and
-   `sweepersim://abi/sil.h` (`resource_read` if the client has no resources).
+1. `sim_catalog`, then read `sweepersim://firmware-names` and
+   `sweepersim://abi/sweepersim_firmware.h` (`resource_read` if the client has no
+   resources).
 2. `firmware_template {"directory":"fw"}` writes a starter crate. Build it with
    `cargo build --release`.
-3. `firmware_register {"id":"mine","kind":"sil_library","path":"fw/target/release/libmy_firmware.dylib"}`
+3. `firmware_register {"id":"mine","kind":"firmware_library","path":"fw/target/release/libmy_firmware.dylib"}`
    (`.so` on Linux, `my_firmware.dll` on Windows).
-4. `session_create {"model":"roborock_s50","scene":"room","slots":{"ap":"mine","mcu":"mine"}}`.
+4. `session_create {"model":"roborock_s50","scene":"room","slots":{"all":"mine"}}`.
 5. `input_send {..., "kind":"button","button":"start","hold":"200ms"}`.
 6. `sim_run {..., "for_ms":60000, "until":[{"type":"contact"}]}`.
 7. `robot_state`, `console_read`, `events_read`, `telemetry_query`, `render`,
@@ -69,7 +70,7 @@ artifacts, scene and calls give the same results, and `session_status` returns a
 | --- | --- | --- |
 | `sim_catalog` | `model?` | Robots, sensors, what is not modelled, faults, scenes, artifacts, limits, permissions. |
 | `resource_read` | `uri`, `offset?`, `limit?` (characters; 24000, at most 32000) | Read a built-in document. |
-| `firmware_template` | `directory`, `variant?` `drive` (default), `dock` or `v2` | Write a starter crate into the workspace. |
+| `firmware_template` | `directory` | Write a starter crate into the workspace. |
 | `firmware_register` | `id`, `kind`, `path`, `kernel?` | Register a build. The file is read again at every new session. |
 | `scene_register` | `id`, and `scene` or `path` | Add a world. |
 | `session_create` | `model`, `scene`, `slots`, `start_now?` (true), `start_pose?`, `seed?` (0), `battery_soc?`, `link?`, `record_inputs?`, `strict?`; boards: `duration_ms?` (60000), `sync?` `parallel` (default) or `serial` | Open the one session, paused at time 0. |
@@ -131,10 +132,11 @@ Prompts: `write_firmware`, `debug_crash`, `bringup_linux`.
 
 ## Firmware
 
-Artifact kinds are `sil_library`, `node_library`, `mcu_image` and `linux_boot`.
-A session takes two `sil_library` artifacts (software in the loop) or a board.
+Artifact kinds are `firmware_library`, `node_library`, `mcu_image` and
+`linux_boot`. A session takes a `firmware_library` for each processor, or one
+in the slot `all`, or a board.
 
-**Software in the loop** (`sil_library`): a dynamic library called once per 1 ms
+**Software in the loop** (`firmware_library`): a dynamic library called once per 1 ms
 with sensor frames; no processor is emulated. It exports `s50_sil_v1_*` or the
 version 2 functions `sweepersim_sil_v2_*`. The same file may serve both slots. A
 version 1 library that also exports `s50_sil_io_v1_step` gets the board I/O
@@ -191,7 +193,7 @@ runs 10000 ms without `for_ms` and checks every 10 ms. A board takes only
 ## Models
 
 `roborock_s50` is the reference: boards, the demo libraries and the dock are its
-own. `roborock_s6_pure` and `xiaomi_mijia_g1_mjstg1` run your `sil_library`
+own. `roborock_s6_pure` and `xiaomi_mijia_g1_mjstg1` run your `firmware_library`
 artifacts. An owner's robot with one processor takes `slots` `{"ap": ...}` only,
 a library that accepts role 3; `sim_catalog` lists what it does not model. A
 non-zero `seed` re-draws the IMU noise (off in the built-in robots) and reaches

@@ -29,7 +29,7 @@ fn server(ws: &Scratch, extra: &[&str]) -> Client {
     args.extend_from_slice(extra);
     let mut c = Client::new(&args);
     let path = format!("libprobe{}", std::env::consts::DLL_SUFFIX);
-    c.ok("firmware_register", json!({"id":"probe","kind":"sil_library","path":path}));
+    c.ok("firmware_register", json!({"id":"probe","kind":"firmware_library","path":path}));
     c
 }
 

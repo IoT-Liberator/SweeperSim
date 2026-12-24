@@ -890,14 +890,15 @@ struct SessionChecks {
       let run = LinuxRun(bundled: bundled)
       precondition(run.physics.latest == nil && run.scanBeams.isEmpty)
       var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: bundled)
+      setup.wholeRobot = !board
       setup.libraryBoard = board
       run.apply(setup)
       let profile = run.robot
       let job: NativeRuntime.Job
       switch try run.setup.job(scene: scene, bundled: bundled) {
-      case .plugins(let m, let n, let command, _, let r):
-        precondition(m != nil && !board)
-        job = .plugins(mcu: m, navigation: n, sceneCommand: command, seconds: 0.6, robot: r)
+      case .firmware(let libraries, let command, _, let r):
+        precondition(libraries.map(\.slot) == ["all"] && !board)
+        job = .firmware(libraries, sceneCommand: command, seconds: 0.6, robot: r)
       case .board(var chosen):
         precondition(board)
         chosen.seconds = 0.7
@@ -926,21 +927,17 @@ struct SessionChecks {
       } else {
         precondition(run.log.contains { $0.contains("UART2 AP_TX=28 MCU_TX=7") })
       }
-      print("PROFILE_DEMO_OK", profile.value, board ? "board" : "sil", run.scanBeams.count)
+      print("PROFILE_DEMO_OK", profile.value, board ? "board" : "firmware", run.scanBeams.count)
     }
-    // Every robot of the list drives on the example without a firmware profile.
-    let anyRobot = libraries.appendingPathComponent(SetupFile.exampleAnyRobot)
+    // Every robot of the list drives on the example.
     for robot in RobotChoice.all {
       let run = LinuxRun(bundled: bundled)
-      var setup = SessionSetup(robot: robot, bundled: bundled)
-      setup[chosen: .mcuLibrary] = anyRobot
-      setup[chosen: .navigationLibrary] = anyRobot
-      run.apply(setup)
-      guard case .plugins(let m, let n, let command, _, let r) =
+      run.apply(SessionSetup(robot: robot, bundled: bundled))
+      guard case .firmware(let libraries, let command, _, let r) =
         try run.setup.job(scene: scene, bundled: bundled)
-      else { preconditionFailure("not a SIL job") }
+      else { preconditionFailure("not a firmware job") }
       run.launch(
-        .plugins(mcu: m, navigation: n, sceneCommand: command, seconds: 3, robot: r),
+        .firmware(libraries, sceneCommand: command, seconds: 3, robot: r),
         library: runtime, recordings: scratch.appendingPathComponent("recordings"))
       run.sendRobotKey("A")
       while run.running { try await Task.sleep(nanoseconds: 10_000_000) }

@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 /// A file a row asks for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum File {
+    /// One firmware library that is the whole robot.
+    RobotLibrary,
     McuLibrary,
     NavigationLibrary,
     McuImage,
@@ -22,7 +24,8 @@ pub enum File {
     LinuxImage,
 }
 impl File {
-    pub const ALL: [File; 6] = [
+    pub const ALL: [File; 7] = [
+        File::RobotLibrary,
         File::McuLibrary,
         File::NavigationLibrary,
         File::McuImage,
@@ -32,6 +35,7 @@ impl File {
     ];
     pub fn title(self) -> String {
         match self {
+            File::RobotLibrary => s::settings_robot_library(),
             File::McuLibrary => s::settings_mcu_library(),
             File::NavigationLibrary => s::settings_linux_library(),
             File::McuImage => s::settings_mcu_flash(),
@@ -43,6 +47,7 @@ impl File {
     /// What the screen says while a needed file is empty; the kernel never is.
     fn missing(self) -> String {
         match self {
+            File::RobotLibrary => s::error_no_robot_library(),
             File::McuLibrary => s::error_no_mcu_library(),
             File::NavigationLibrary => s::error_no_nav_library(),
             File::McuImage => s::error_no_flash(),
@@ -62,7 +67,14 @@ impl File {
     }
     /// Where the settings keep it.
     pub fn of_settings(self, cfg: &Settings) -> &PathBuf {
-        let all = [&cfg.mcu, &cfg.nav, &cfg.flash, &cfg.boot, &cfg.kernel];
+        let all = [
+            &cfg.whole,
+            &cfg.mcu,
+            &cfg.nav,
+            &cfg.flash,
+            &cfg.boot,
+            &cfg.kernel,
+        ];
         all.get(self as usize).copied().unwrap_or(&cfg.linux_image)
     }
 }
@@ -98,6 +110,7 @@ pub struct Row {
 pub enum Change<'a> {
     /// Line `.1` of the picker of row `.0`.
     Processor(usize, usize),
+    WholeRobot(bool),
     LibraryBoard(bool),
     /// A line of the robot list.
     Robot(usize),
@@ -113,17 +126,18 @@ pub struct Setup {
     own: Option<String>,
     /// The choices, also while the robot does not offer them.
     fills: [Fill; 2],
+    /// One library for the whole robot, where the robot offers it.
+    whole: bool,
     library_board: bool,
     pub map_saving: bool,
-    /// Where the example libraries are, and the profile of the SIL one.
-    examples: (PathBuf, Option<u32>),
+    /// Where the example libraries are.
+    examples: PathBuf,
 }
 
 impl Setup {
     /// The screen as `cfg` asks for it.
     pub fn new(cfg: &Settings) -> Result<Self> {
         let value = cfg.robot_value().to_owned();
-        let profile = profile_of(&Settings::native_library());
         let mut setup = Self {
             robot: crate::catalog::robot(&value)?,
             own: sweepersim_robots::by_name(&value)
@@ -131,9 +145,12 @@ impl Setup {
                 .then(|| value.clone()),
             value,
             fills: [Fill::Library; 2],
+            // Without a library for either processor, the whole robot's.
+            whole: !cfg.whole.as_os_str().is_empty()
+                || cfg.mcu.as_os_str().is_empty() && cfg.nav.as_os_str().is_empty(),
             library_board: cfg.board() && cfg.linux_library && cfg.flash.as_os_str().is_empty(),
             map_saving: cfg.map_saving,
-            examples: (crate::output(), profile),
+            examples: crate::output(),
         };
         if !cfg.flash.as_os_str().is_empty() {
             setup.fills[MOTION] = Fill::Image(0);
@@ -166,10 +183,19 @@ impl Setup {
         change: Change,
         path: impl Fn(File) -> PathBuf,
     ) -> Result<Vec<(File, PathBuf)>> {
-        let before = (self.value.clone(), self.fills, self.library_board);
+        let before = (
+            self.value.clone(),
+            self.fills,
+            self.whole,
+            self.library_board,
+        );
         let robot = match change {
             Change::Processor(row, option) => {
                 self.choose(row, option);
+                None
+            }
+            Change::WholeRobot(on) => {
+                self.whole = on;
                 None
             }
             Change::LibraryBoard(on) => {
@@ -190,7 +216,14 @@ impl Setup {
             }
             self.value = value;
         }
-        if before == (self.value.clone(), self.fills, self.library_board) {
+        if before
+            == (
+                self.value.clone(),
+                self.fills,
+                self.whole,
+                self.library_board,
+            )
+        {
             return Ok(Vec::new());
         }
         Ok(self.suggestions(path))
@@ -283,6 +316,14 @@ impl Setup {
     /// The files the chosen form of a slot takes, the needed one first.
     fn files(&self, slot: usize) -> Vec<File> {
         match self.effective()[slot] {
+            // One field for both, shown with the first row.
+            Fill::Library if self.is_whole() => {
+                if slot == MOTION {
+                    vec![File::RobotLibrary]
+                } else {
+                    Vec::new()
+                }
+            }
             Fill::Library => vec![[File::McuLibrary, File::NavigationLibrary][slot]],
             Fill::Image(_) => self.form(slot).map_or_else(Vec::new, |form| {
                 form.files.iter().filter_map(|f| File::of(f)).collect()
@@ -334,9 +375,22 @@ impl Setup {
         self.robot.libraries_only.as_deref()
     }
 
+    /// The engine takes one library as the whole robot, and both processors
+    /// are set to libraries.
+    pub fn offers_whole_robot(&self) -> bool {
+        self.effective() == [Fill::Library; 2]
+            && self.robot.choices.iter().any(|c| c.contains_key("all"))
+    }
+
+    /// One library is the whole robot.
+    pub fn is_whole(&self) -> bool {
+        self.whole && self.offers_whole_robot()
+    }
+
     /// Libraries may take the processors' places on the emulated board.
     pub fn offers_library_board(&self) -> bool {
         self.effective() == [Fill::Library; 2]
+            && !self.is_whole()
             && self
                 .robot
                 .choices
@@ -372,46 +426,44 @@ impl Setup {
     /// The library fields a change touches: those that are empty or hold an
     /// example that no longer fits get the one that does, if it is there.
     fn suggestions(&self, path: impl Fn(File) -> PathBuf) -> Vec<(File, PathBuf)> {
-        let (folder, profile) = &self.examples;
-        let [fw, any, board_linux] = [
+        let [any, board_mcu, board_linux] = [
+            "minimal_universal",
             "sweepersim_fw_s50",
-            "native_firmware_example",
             "sweepersim_node_s50_ap",
         ]
-        .map(|name| beside(folder, name));
+        .map(|name| beside(&self.examples, name));
         let board = self.is_board();
-        let sil = if *profile == Some(self.robot.profile) {
-            vec![&fw, &any]
-        } else {
-            vec![&any]
-        };
+        // The example is a whole robot, so it fits neither of two processors.
+        let single = self.processor(MOTION).is_none();
         let fitting = |file| match file {
-            File::McuLibrary if board => vec![&fw],
-            // The board examples have no part for one processor that does all.
-            _ if self.processor(MOTION).is_none() && file == File::NavigationLibrary => Vec::new(),
-            _ if board => vec![&board_linux],
-            _ => sil.clone(),
+            File::RobotLibrary => Some(&any),
+            File::McuLibrary => board.then_some(&board_mcu),
+            _ if single => (!board).then_some(&any),
+            _ => board.then_some(&board_linux),
         };
-        [File::McuLibrary, File::NavigationLibrary]
-            .into_iter()
-            .filter(|&file| self.shows(file))
-            .filter_map(|file| {
-                let current = path(file);
-                let fitting = fitting(file);
-                let example = [&fw, &any, &board_linux].contains(&&current);
-                let replace =
-                    current.as_os_str().is_empty() || example && !fitting.contains(&&current);
-                let new = fitting.into_iter().find(|f| f.is_file());
-                let new = new.cloned().unwrap_or_default();
-                (replace && new != current).then_some((file, new))
-            })
-            .collect()
+        [
+            File::RobotLibrary,
+            File::McuLibrary,
+            File::NavigationLibrary,
+        ]
+        .into_iter()
+        .filter(|&file| self.shows(file))
+        .filter_map(|file| {
+            let current = path(file);
+            let fitting = fitting(file);
+            let example = [&any, &board_mcu, &board_linux].contains(&&current);
+            let replace = current.as_os_str().is_empty() || example && fitting != Some(&current);
+            let new = fitting.filter(|f| f.is_file()).cloned().unwrap_or_default();
+            (replace && new != current).then_some((file, new))
+        })
+        .collect()
     }
 
     /// Put the robot, the choices and their files into `cfg`; the sentence for
     /// the first needed file that is empty.
     pub fn apply(&self, cfg: &mut Settings, path: impl Fn(File) -> PathBuf) -> Result<()> {
         [
+            cfg.whole,
             cfg.mcu,
             cfg.nav,
             cfg.flash,
@@ -436,19 +488,6 @@ impl Setup {
             .filter_map(|slot| self.files(slot).first().copied())
             .find(|&file| path(file).as_os_str().is_empty());
         empty.map_or(Ok(()), |file| Err(file.missing()))
-    }
-}
-
-/// The firmware profile a SIL library says it is for.
-fn profile_of(library: &Path) -> Option<u32> {
-    // SAFETY: an example library of this package, and the symbol has the type
-    // the firmware interface gives it.
-    unsafe {
-        let library = libloading::Library::new(library).ok()?;
-        let profile = library
-            .get::<unsafe extern "C" fn() -> u32>(b"sweepersim_fw_profile_v1\0")
-            .ok()?;
-        Some(profile())
     }
 }
 

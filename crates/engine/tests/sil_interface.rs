@@ -41,7 +41,7 @@ fn server(ws: &Scratch) -> Client {
     ]);
     for id in ["fw", "new", "old"] {
         let path = format!("lib{id}{}", std::env::consts::DLL_SUFFIX);
-        c.ok("firmware_register", json!({"id":id,"kind":"sil_library","path":path}));
+        c.ok("firmware_register", json!({"id":id,"kind":"firmware_library","path":path}));
     }
     c
 }
@@ -420,7 +420,7 @@ fn a_robot_starts_whatever_its_slots_are_called() {
         "--workspace", ws.0.to_str().unwrap(), "--allow-code",
     ]);
     let path = format!("libfw{}", std::env::consts::DLL_SUFFIX);
-    c.ok("firmware_register", json!({"id":"fw","kind":"sil_library","path":path}));
+    c.ok("firmware_register", json!({"id":"fw","kind":"firmware_library","path":path}));
     for (model, slots) in [
         ("synthetic_renamed", json!({"linux":"fw","motors":"fw"})),
         (DIRECT, json!({"linux":"fw"})),

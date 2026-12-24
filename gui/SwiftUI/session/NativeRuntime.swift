@@ -56,10 +56,16 @@ final class NativeRuntime: @unchecked Sendable {
     var linuxImage: String?
   }
 
+  /// A firmware library and the processor slot it fills, or `all`.
+  struct Library: Sendable, Equatable {
+    var slot: String
+    var path: String
+  }
+
   enum Job: Sendable {
     case board(Board)
-    /// One navigation library and, on distributed boards, a separate MCU role.
-    case plugins(mcu: String?, navigation: String, sceneCommand: String, seconds: Double, robot: String?)
+    /// Firmware libraries on this computer, without an emulated board.
+    case firmware([Library], sceneCommand: String, seconds: Double, robot: String?)
     /// The MCU alone, driven one command at a time: each command sent is
     /// answered by one line of JSON state.
     case bench(image: Data, ramKiB: Int, robot: String?)
@@ -89,9 +95,9 @@ final class NativeRuntime: @unchecked Sendable {
   private typealias SelectProcessor = @convention(c) (
     OpaquePointer, UInt32, UInt32, UnsafePointer<CChar>
   ) -> Int32
-  private typealias RunPlugins = @convention(c) (
-    OpaquePointer, UnsafePointer<CChar>?, UnsafePointer<CChar>, UnsafePointer<CChar>,
-    Double, OutputCallback, UnsafeMutableRawPointer?
+  private typealias RunFirmware = @convention(c) (
+    OpaquePointer, UnsafePointer<UnsafePointer<CChar>?>, UnsafePointer<UnsafePointer<CChar>?>, UInt32,
+    UnsafePointer<CChar>, Double, OutputCallback, UnsafeMutableRawPointer?
   ) -> Int32
   private typealias RunBench = @convention(c) (
     OpaquePointer, UnsafePointer<UInt8>?, Int, UInt32, OutputCallback, UnsafeMutableRawPointer?
@@ -125,7 +131,7 @@ final class NativeRuntime: @unchecked Sendable {
   private let library: UnsafeMutableRawPointer
   private let sendCommand: Send
   private let runBoard: RunBoard
-  private let runPlugins: RunPlugins
+  private let runFirmware: RunFirmware
   private let runBench: RunBench
   private let freeContext: Free
   private let lock = NSLock()
@@ -135,14 +141,14 @@ final class NativeRuntime: @unchecked Sendable {
 
   private init(
     library: UnsafeMutableRawPointer, context: OpaquePointer,
-    send: @escaping Send, board: @escaping RunBoard, plugins: @escaping RunPlugins,
+    send: @escaping Send, board: @escaping RunBoard, firmware: @escaping RunFirmware,
     bench: @escaping RunBench, free: @escaping Free
   ) {
     self.library = library
     self.context = context
     self.sendCommand = send
     self.runBoard = board
-    self.runPlugins = plugins
+    self.runFirmware = firmware
     self.runBench = bench
     self.freeContext = free
   }
@@ -301,14 +307,14 @@ final class NativeRuntime: @unchecked Sendable {
       let create = try symbol("sweepersim_native_create_v1", as: Create.self)
       let send = try symbol("sweepersim_native_send_v1", as: Send.self)
       let board = try symbol("sweepersim_native_run_oem_v1", as: RunBoard.self)
-      let plugins = try symbol("sweepersim_native_run_sil_v1", as: RunPlugins.self)
+      let firmware = try symbol("sweepersim_native_run_firmware_v1", as: RunFirmware.self)
       let bench = try symbol("sweepersim_native_run_bench_v1", as: RunBench.self)
       let free = try symbol("sweepersim_native_free_v1", as: Free.self)
       guard let context = create() else {
         throw RuntimeError(message: L.errorCannotStart)
       }
       return NativeRuntime(
-        library: handle, context: context, send: send, board: board, plugins: plugins,
+        library: handle, context: context, send: send, board: board, firmware: firmware,
         bench: bench, free: free)
     } catch {
       dlclose(handle)
@@ -399,7 +405,7 @@ final class NativeRuntime: @unchecked Sendable {
     }
     switch job {
     case .board: thread.name = "sweepersim-allwinner-r16"
-    case .plugins: thread.name = "sweepersim-sil"
+    case .firmware: thread.name = "sweepersim-firmware"
     case .bench: thread.name = "sweepersim-bench"
     }
     thread.qualityOfService = .userInitiated
@@ -485,17 +491,22 @@ final class NativeRuntime: @unchecked Sendable {
             }
           }
         }
-      case .plugins(let mcu, let navigation, let sceneCommand, let seconds, let robot):
+      case .firmware(let libraries, let sceneCommand, let seconds, let robot):
         if let robot {
-          guard let address = dlsym(library, "sweepersim_native_sil_robot_v1") else { return Int32(-1) }
+          guard let address = dlsym(library, "sweepersim_native_firmware_robot_v1") else { return Int32(-1) }
           let select = unsafeBitCast(address, to: SetText.self)
           let rc = robot.withCString { select(context, $0) }
           guard rc == 0 else { return rc }
         }
-        return withOptionalCString(mcu) { mcu in
-          navigation.withCString { navigation in
-            sceneCommand.withCString { scene in
-              runPlugins(context, mcu, navigation, scene, seconds, Self.forwardOutput, user)
+        let slots = libraries.map { strdup($0.slot) }
+        let paths = libraries.map { strdup($0.path) }
+        defer { (slots + paths).forEach { free($0) } }
+        return sceneCommand.withCString { scene in
+          slots.map { UnsafePointer($0) }.withUnsafeBufferPointer { slots in
+            paths.map { UnsafePointer($0) }.withUnsafeBufferPointer { paths in
+              runFirmware(
+                context, slots.baseAddress!, paths.baseAddress!, UInt32(libraries.count), scene, seconds,
+                Self.forwardOutput, user)
             }
           }
         }

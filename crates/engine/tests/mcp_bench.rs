@@ -64,9 +64,9 @@ fn discovery_needs_no_repository() {
     let bad = c.call("sim_catalog", json!({"CANNOT_ECHO":1}));
     assert!(!bad.to_string().contains("CANNOT_ECHO"));
     // Without launch options nothing touches files or runs client code.
-    c.fails("firmware_register", json!({"id":"x","kind":"sil_library","path":"x"}), "permission_denied");
+    c.fails("firmware_register", json!({"id":"x","kind":"firmware_library","path":"x"}), "permission_denied");
     c.fails("firmware_template", json!({"directory":"x"}), "permission_denied");
-    let key = c.session("room", "sweepersim_fw_s50", "sweepersim_fw_s50");
+    let key = c.demo("room");
     c.fails("render", json!({"session":key["session"],"save_as":"a.png"}), "permission_denied");
     c.fails("run_export", json!({"session":key["session"],"path":"a.ndjson"}), "permission_denied");
 }
@@ -75,7 +75,7 @@ fn discovery_needs_no_repository() {
 fn observe_evaluate_render_and_export() {
     let ws = Scratch::new("observe");
     let mut c = open_server(&ws);
-    let key = c.session("room", "native_firmware_example", "native_firmware_example");
+    let key = c.demo("room");
     let s = key["session"].clone();
     press(&mut c, &key);
     let step = c.ok("sim_step", with(&key, json!({"unit":"native_tick","count":100})));
@@ -140,7 +140,7 @@ fn observe_evaluate_render_and_export() {
 #[test]
 fn run_conditions_async_runs_and_the_turret_cap() {
     let mut c = Client::new(&[]);
-    let key = c.session("room", "native_firmware_example", "native_firmware_example");
+    let key = c.demo("room");
     let s = key["session"].clone();
     let still = c.ok("sim_run", with(&key, json!({"for_ms":5000,"until":[{"type":"stationary","for_ms":300}]})));
     assert_eq!(still["stop"]["condition"]["type"], "stationary", "{still}");
@@ -194,7 +194,7 @@ fn run_conditions_async_runs_and_the_turret_cap() {
 #[test]
 fn determinism() {
     let script = |c: &mut Client| {
-        let key = c.session("house", "native_firmware_example", "native_firmware_example");
+        let key = c.demo("house");
         let s = key["session"].clone();
         press(c, &key);
         c.ok("sim_run", with(&key, json!({"for_ms":15000})));
@@ -255,10 +255,10 @@ fn client_firmware_crashes_are_contained() {
     let mut c = open_server(&ws);
     for kind in ["good", "crash", "panic", "hang", "garbage", "status", "nocreate"] {
         let file = compile(&ws.0, kind);
-        register(&mut c, kind, "sil_library", &file);
+        register(&mut c, kind, "firmware_library", &file);
     }
     std::fs::write(ws.0.join("junk.so"), b"not a library").unwrap();
-    register(&mut c, "junk", "sil_library", "junk.so");
+    register(&mut c, "junk", "firmware_library", "junk.so");
 
     // The reporting firmware: console, pose, map and phase reach evaluation.
     let key = c.session("room", "good", "good");
@@ -362,10 +362,10 @@ fn workspace_limits_and_scenes() {
     }
     let mut c = open_server(&ws);
     for path in ["../lib.so", "link/lib.so", "/etc/hosts"] {
-        c.fails("firmware_register", json!({"id":"x","kind":"sil_library","path":path}), "permission_denied");
+        c.fails("firmware_register", json!({"id":"x","kind":"firmware_library","path":path}), "permission_denied");
     }
-    c.fails("firmware_register", json!({"id":"x","kind":"sil_library","path":"nothing"}), "not_found");
-    c.fails("firmware_register", json!({"id":"sweepersim_fw_s50","kind":"sil_library","path":"boot/Image"}), "invalid_argument");
+    c.fails("firmware_register", json!({"id":"x","kind":"firmware_library","path":"nothing"}), "not_found");
+    c.fails("firmware_register", json!({"id":"minimal_universal","kind":"firmware_library","path":"boot/Image"}), "invalid_argument");
     c.fails("firmware_template", json!({"directory":"link/t"}), "permission_denied");
     c.fails("firmware_register", json!({"id":"linux","kind":"linux_boot","path":"boot"}), "invalid_argument");
     std::fs::write(ws.0.join("boot/sid16.bin"), b"").unwrap();
@@ -398,10 +398,10 @@ fn workspace_limits_and_scenes() {
     let drawn = c.rpc("resources/read", json!({"uri":"sweepersim://scene/corridor"}));
     assert!(drawn["result"]["contents"][0]["text"].as_str().unwrap().contains('#'));
 
-    let key = c.session("corridor", "sweepersim_fw_s50", "sweepersim_fw_s50");
-    let second = c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"sweepersim_fw_s50","mcu":"sweepersim_fw_s50"}}), "limit_exceeded");
+    let key = c.demo("corridor");
+    let second = c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"all":"minimal_universal"}}), "limit_exceeded");
     assert!(second["hint"].as_str().unwrap().contains("s1"));
-    c.fails("batch_run", json!({"slots":{"ap":"sweepersim_fw_s50","mcu":"sweepersim_fw_s50"},"scenarios":[{"scene":"room","duration_ms":10}]}), "limit_exceeded");
+    c.fails("batch_run", json!({"slots":{"all":"minimal_universal"},"scenarios":[{"scene":"room","duration_ms":10}]}), "limit_exceeded");
     for _ in 0..64 {
         press(&mut c, &key);
     }
@@ -409,15 +409,15 @@ fn workspace_limits_and_scenes() {
     assert_eq!(c.call("sim_run", with(&key, json!({"for_ms":3600001})))["rpc_error"], -32602);
     assert_eq!(c.call("sim_step", with(&key, json!({"unit":"native_tick","count":10001})))["rpc_error"], -32602);
     c.ok("session_close", json!({"session":key["session"]}));
-    c.fails("batch_run", json!({"slots":{"ap":"sweepersim_fw_s50","mcu":"sweepersim_fw_s50"},
+    c.fails("batch_run", json!({"slots":{"all":"minimal_universal"},
         "scenarios":(0..5).map(|_| json!({"scene":"room","duration_ms":3600000})).collect::<Vec<_>>()}), "limit_exceeded");
-    c.fails("session_create", json!({"model":"roborock_s50","scene":"nowhere","slots":{"ap":"sweepersim_fw_s50","mcu":"sweepersim_fw_s50"}}), "invalid_argument");
-    c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"sweepersim_fw_s50"}}), "processor_missing");
+    c.fails("session_create", json!({"model":"roborock_s50","scene":"nowhere","slots":{"all":"minimal_universal"}}), "invalid_argument");
+    c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"minimal_universal"}}), "processor_missing");
 
     // A created session starts on request; the dock scenes load.
     for scene in ["dock_room", "house_dock", "house"] {
         let made = c.ok("session_create", json!({"model":"roborock_s50","scene":scene,"start_now":false,
-            "slots":{"ap":"sweepersim_fw_s50","mcu":"sweepersim_fw_s50"}}));
+            "slots":{"all":"minimal_universal"}}));
         let key = json!({"session":made["session"],"generation":made["generation"]});
         assert_eq!(made["state"], "created");
         c.fails("sim_run", with(&key, json!({})), "invalid_state");
@@ -435,7 +435,7 @@ fn other_public_models() {
     let ws = Scratch::new("models");
     let mut c = open_server(&ws);
     let file = compile(&ws.0, "good");
-    register(&mut c, "good", "sil_library", &file);
+    register(&mut c, "good", "firmware_library", &file);
     for model in ["roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"] {
         assert_eq!(c.ok("sim_catalog", json!({"model":model}))["model"], model);
         let made = c.ok("session_create", json!({"model":model,"scene":"room","slots":{"ap":"good","mcu":"good"}}));

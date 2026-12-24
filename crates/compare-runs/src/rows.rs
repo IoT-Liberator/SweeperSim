@@ -7,7 +7,8 @@ pub struct Run {
     pub name: String,
     /// A program of the build under test.
     pub program: String,
-    /// `{}` stands for this run's file in that build's output directory.
+    /// `{}` stands for this run's file in that build's output directory,
+    /// `{build}` for the build.
     pub args: Vec<String>,
     /// The recordings compared, by extension. `out` is stdout.
     pub files: &'static [&'static str],
@@ -32,13 +33,13 @@ fn run(
     }
 }
 
-/// All rows. `libs` holds the example libraries both builds load; `out`
-/// receives the files the runs need.
-pub fn rows(libs: &Path, out: &Path, seed: u64) -> io::Result<Vec<Run>> {
+/// All rows. `out` receives the files the runs need. `{build}` in an argument
+/// is the build under test, so that each loads the libraries it built.
+pub fn rows(out: &Path, seed: u64) -> io::Result<Vec<Run>> {
     let repo = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
     let text = |path: &Path| path.to_string_lossy().into_owned();
-    let lib = |name| text(&library(libs, name));
-    let room = text(&repo.join("examples/native-firmware/scenes/room.json"));
+    let lib = |name| text(&library(Path::new("{build}"), name));
+    let room = text(&repo.join("scenes/room.json"));
     let echo_bin = text(&out.join("echo.bin"));
     fs::write(&echo_bin, echo::echo())?;
     // A walled 4 x 3 m room with the S50's station, the robot facing it.
@@ -70,12 +71,10 @@ pub fn rows(libs: &Path, out: &Path, seed: u64) -> io::Result<Vec<Run>> {
         }
         let model = text(&out.join(format!("noisy-{dir}.sdf")));
         fs::write(&model, noisy)?;
-        for (kind, firmware, scene, seconds) in [
-            ("native", "native_firmware_example", &room, "8"),
-            ("dock", "dock_firmware_example", &dock, "12"),
-        ] {
-            let firmware = lib(firmware);
+        for (kind, scene, seconds) in [("room", &room, "8"), ("dock", &dock, "12")] {
+            let firmware = lib("minimal_universal");
             let time = format!("{seconds}s");
+            let whole = format!("all=library:{firmware}");
             rows.push(run(
                 format!("L-{robot}-{kind}"),
                 "sweepersim",
@@ -85,10 +84,8 @@ pub fn rows(libs: &Path, out: &Path, seed: u64) -> io::Result<Vec<Run>> {
                     &model,
                     "--scene",
                     scene,
-                    "--mcu-library",
-                    &firmware,
-                    "--navigation-library",
-                    &firmware,
+                    "--processor",
+                    &whole,
                     "--for",
                     &time,
                     "--pace",
@@ -99,12 +96,12 @@ pub fn rows(libs: &Path, out: &Path, seed: u64) -> io::Result<Vec<Run>> {
                     "--seed",
                     &seed,
                     "--record-inputs",
-                    "{}.tape",
+                    "{}.rec",
                 ],
-                &["out", "err", "tape"],
+                &["out", "err", "rec"],
                 "\"events_skipped\":0,",
             ));
-            let args = ["sil", robot, &firmware, scene, seconds, "{}.tlm"];
+            let args = ["firmware", robot, &firmware, scene, seconds, "{}.tlm"];
             rows.push(run(
                 format!("L-{robot}-{kind}-app"),
                 "examples/same-call",

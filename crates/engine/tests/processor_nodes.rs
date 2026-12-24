@@ -33,7 +33,7 @@ fn command() -> Command {
     c.args(["run", "--robot", "roborock_s50", "--scene"])
         .arg(
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../examples/native-firmware/scenes/room.json"),
+                .join("../../scenes/room.json"),
         )
         .args(["--trace", "--for", "1250ms"])
         .env("SWEEPERSIM_UNICORN_WORKER", "no-worker-needed");
@@ -289,32 +289,6 @@ fn board_abi_inherits_each_unused_argument_independently() {
 }
 
 #[test]
-#[ignore = "build the firmware workspace examples"]
-fn a_renamed_s50_keeps_its_profile() {
-    let temp = Scratch::new();
-    let robot = temp.0.join("mine.sdf");
-    let sdf = include_str!("../../../robots/s50/robot.sdf");
-    let renamed = sdf.replace("<model name=\"roborock_s50\">", "<model name=\"my_s50\">");
-    assert_ne!(renamed, sdf);
-    fs::write(&robot, renamed).unwrap();
-    let library = plugin("sweepersim_fw_s50");
-    let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
-        .arg("run")
-        .arg("--robot")
-        .arg(&robot)
-        .arg("--scene")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-firmware/scenes/room.json"))
-        .arg("--navigation-library")
-        .arg(&library)
-        .arg("--mcu-library")
-        .arg(&library)
-        .args(["--for", "200ms"])
-        .output()
-        .unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-}
-
-#[test]
 fn an_app_cannot_mix_the_processors_of_a_tightly_coupled_robot() {
     let temp = Scratch::new();
     let copy = temp.0.join("tight.sdf");
@@ -403,7 +377,7 @@ fn two_robots_in_turn() {
             robot: RobotModel { id: "roborock_s50".into(), sdf, model_config: None },
             scene: SceneConfig {
                 asset: Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../examples/native-firmware/scenes/room.json"),
+                    .join("../../scenes/room.json"),
                 start: StartPose::Dock,
             },
             slots: [("ap", "sweepersim_node_s50_ap"), ("mcu", "sweepersim_fw_s50")]
@@ -443,7 +417,7 @@ fn a_robot_nobody_named() {
         command.args(["run", "--for", "100ms", "--robot"]).arg(&robot);
         command.arg("--scene").arg(
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../examples/native-firmware/scenes/room.json"),
+                .join("../../scenes/room.json"),
         );
         for (flag, path) in slots {
             command.arg(flag).arg(path);

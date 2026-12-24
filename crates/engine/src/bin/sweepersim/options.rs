@@ -10,9 +10,9 @@
 //! start = [0.8, 1.2, 0.0]          # optional, x y yaw; default: the scene's
 //! # magnetic_field_ut = [20, 0, -44]  # optional override for the emulated AP
 //! [processors.mcu]
-//! native = "libnative_firmware_example.dylib"   # or vendor = / custom = IMAGE
+//! native = "libminimal_universal.dylib"   # or vendor = / custom = IMAGE
 //! [processors.ap]
-//! native = "libnative_firmware_example.dylib"   # or vendor = / custom = ROOT, kernel = IMAGE
+//! native = "libminimal_universal.dylib"   # or vendor = / custom = ROOT, kernel = IMAGE
 //! [run]
 //! for = "600s"
 //! pace = "max"                     # realtime, max or a factor such as 2

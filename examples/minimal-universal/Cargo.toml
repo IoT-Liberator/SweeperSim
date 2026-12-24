@@ -7,7 +7,9 @@ license = "Apache-2.0"
 description = "The smallest useful firmware: one library that is the whole robot, for any robot"
 
 [lib]
-crate-type = ["cdylib"]
+# The rlib only lets the engine's tests depend on this package, so that Cargo
+# builds the library before they run.
+crate-type = ["cdylib", "rlib"]
 test = false
 
 [dependencies]

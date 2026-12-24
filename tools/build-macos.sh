@@ -61,8 +61,8 @@ cargo build "${cargo_args[@]}" -p sweepersim-engine --bin sweepersim-bench --lib
 cargo build "${cargo_args[@]}" --manifest-path firmware/Cargo.toml --lib \
   -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
 # The SIL example without a firmware profile, for the robots that are not the S50.
-cargo build "${cargo_args[@]}" -p native-firmware-example
-examples=(libsweepersim_fw_s50 libsweepersim_node_s50_ap libnative_firmware_example)
+cargo build "${cargo_args[@]}" -p minimal-universal
+examples=(libsweepersim_fw_s50 libsweepersim_node_s50_ap libminimal_universal)
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
 cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker
@@ -91,8 +91,7 @@ mkdir -p "$app/Contents/Resources/scenes/default"
 install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,furniture.xml} \
   "$app/Contents/Resources/scenes/default/"
 # "Small room (example)" of the session screen.
-mkdir -p "$app/Contents/Resources/scenes/example"
-install -m 644 examples/native-firmware/scenes/room.json "$app/Contents/Resources/scenes/example/"
+install -m 644 scenes/room.json "$app/Contents/Resources/scenes/"
 # The robot descriptions keep their places under robots/: the default scene
 # names its station as ../../robots/s50/dock.sdf. A reused bundle is emptied
 # of them first. The app draws its own meshes.

@@ -25,11 +25,11 @@ fn one_library_drives_every_robot() {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("firmware_libraries");
     std::fs::create_dir_all(&directory).unwrap();
     let file = library(&directory, "../examples/minimal-universal/minimal.c");
-    let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-firmware/scenes/room.json");
+    let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
     for robot in ["roborock_s50", "roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"] {
         let text = directory.join(format!("{robot}.txt"));
         let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
-            .args(["run", "--robot", robot, "--for", "2s", "--pace", "max", "--scene"])
+            .args(["run", "--robot", robot, "--for", "2s", "--press-start-at", "200ms", "--pace", "max", "--scene"])
             .arg(&room)
             .arg("--processor")
             .arg(format!("all=library:{}", file.display()))
@@ -49,7 +49,7 @@ fn run_whole(name: &str, time: &str) -> (std::process::Output, String) {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&directory).unwrap();
     let file = library(&directory, &format!("engine/tests/firmware/{name}.c"));
-    let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/native-firmware/scenes/room.json");
+    let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
     let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
         .args(["run", "--for", time, "--pace", "max", "--trace", "--scene"])
         .arg(&room)

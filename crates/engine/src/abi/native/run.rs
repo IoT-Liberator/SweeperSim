@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sweepersim_native_board_robot_v1(ctx: *mut c_void, name
 /// ctx must be a live create result. A non-null name is a NUL-terminated
 /// UTF-8 robot ID or SDF file path borrowed for this call.
 #[no_mangle]
-pub unsafe extern "C" fn sweepersim_native_sil_robot_v1(ctx: *mut c_void, name: *const c_char) -> c_int {
+pub unsafe extern "C" fn sweepersim_native_firmware_robot_v1(ctx: *mut c_void, name: *const c_char) -> c_int {
     let Some(session) = (unsafe { ctx.cast::<Session>().as_ref() }) else { return ERROR };
     catch_unwind(AssertUnwindSafe(|| {
         let mut inbox = session.lock();
@@ -225,42 +225,56 @@ pub unsafe extern "C" fn sweepersim_native_sil_robot_v1(ctx: *mut c_void, name: 
             let Ok(robot) = sil::native::Graph::resolve(Some(name)) else { return ERROR };
             Some(robot)
         };
-        inbox.sil_robot = choice;
+        inbox.firmware_robot = choice;
         OK
     })).unwrap_or(ERROR)
 }
 
-/// Run trusted native plugins synchronously. A direct AP uses a NULL or empty
-/// MCU path. All other paths and the lidar command are NUL-terminated UTF-8.
-/// Zero seconds runs continuously until quit. The caller owns all pointers.
+/// Run firmware libraries until quit, in the caller's thread. `slots` and
+/// `libraries` are `count` strings each: a processor slot of the robot, or
+/// `all`, and the file that fills it. All strings, the lidar command among
+/// them, are NUL-terminated UTF-8. Zero seconds runs continuously. The caller
+/// owns all pointers.
+///
+/// # Safety
+/// ctx is live; `slots` and `libraries` hold `count` strings; output is not
+/// null.
 #[no_mangle]
-pub unsafe extern "C" fn sweepersim_native_run_sil_v1(
+pub unsafe extern "C" fn sweepersim_native_run_firmware_v1(
     ctx: *mut c_void,
-    mcu: *const c_char,
-    nav: *const c_char,
+    slots: *const *const c_char,
+    libraries: *const *const c_char,
+    count: u32,
     scene: *const c_char,
     seconds: f64,
     output: Option<OutputFn>,
     user: *mut c_void,
 ) -> c_int {
     let session = unsafe { ctx.cast::<Session>().as_ref() };
-    run_session(session, output, user, "SIL_ERROR", |session, out| {
+    run_session(session, output, user, "FIRMWARE_ERROR", |session, out| {
         session.lock().processors.require_unset()?;
-        let mcu = if mcu.is_null() || unsafe { *mcu == 0 } { None } else {
-            Some(unsafe { path(mcu, "mcuLibrary")? })
-        };
-        let nav = unsafe { path(nav, "navigationLibrary")? };
+        if slots.is_null() || libraries.is_null() || !(1..=8).contains(&count) {
+            return Err("processors: 1 to 8 slots with their libraries".into());
+        }
+        let filled = (0..count as usize)
+            .map(|i| {
+                // SAFETY: both arrays hold `count` pointers.
+                let (slot, library) = unsafe { (*slots.add(i), *libraries.add(i)) };
+                let slot = unsafe { text(slot, "slot", MAX_PATH) }?.to_owned();
+                Ok((slot, unsafe { path(library, "library") }?))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         let scene = scene_command(unsafe { text(scene, "sceneCommand", MAX_SCENE)? })?;
         let seconds = duration(seconds)?;
         if seconds.is_some_and(|n| n > 86400.0) {
             return Err("seconds must be in 0..86400".into());
         }
         let mut control = || session.next();
-        let robot = match session.lock().sil_robot.take() {
+        let robot = match session.lock().firmware_robot.take() {
             Some(robot) => robot,
             None => sil::native::Graph::resolve(None)?,
         };
-        let graph = sil::native::Graph::new(robot, mcu, nav)?;
+        let graph = sil::native::Graph::of(robot, &filled)?;
         session.record(false, |recorder| sil::run_in_process(&graph, &scene, seconds, recorder, out, &mut control))
     })
 }

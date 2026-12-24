@@ -33,7 +33,8 @@ impl Paths {
         std::fs::copy(&self.library, self.workspace.join(&name))
             .map_err(|e| format!("cannot copy {}: {e} (is sweep-firmware built?)", self.library.display()))?;
         let mut server = Server::start(&self.sweepersim, &self.workspace)?;
-        server.tool("firmware_register", serde_json::json!({"id": "sweep", "kind": "sil_library", "path": name}))?;
+        server
+            .tool("firmware_register", serde_json::json!({"id": "sweep", "kind": "firmware_library", "path": name}))?;
         Ok(server)
     }
 }

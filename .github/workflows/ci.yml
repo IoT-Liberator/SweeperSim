@@ -27,8 +27,8 @@ jobs:
           for package in sweepersim-fw-ap sweepersim-fw-kernel sweepersim-fw-s50 sweepersim-node-s50-ap verify-sweepersim-fw; do
             cargo fmt --manifest-path firmware/Cargo.toml -p "$package" --check
           done
-          cargo fmt -p native-firmware-example -p sweepersim-s50-serial-link -p sweepersim-robots -p sweepersim-compare-runs -p sweepersim-licences --check
-          cargo fmt -p sweepersim-firmware -p minimal-universal -p sweepersim-sil -p v2-firmware-example -p dock-firmware-example -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
+          cargo fmt -p sweepersim-s50-serial-link -p sweepersim-robots -p sweepersim-compare-runs -p sweepersim-licences --check
+          cargo fmt -p sweepersim-firmware -p minimal-universal -p sweepersim-sil -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
           cargo fmt --manifest-path examples/sweep-s50/Cargo.toml -p sweep-core -p sweep-firmware -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do
             cargo fmt --manifest-path "$manifest/Cargo.toml" --check
@@ -58,7 +58,6 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
           cargo test --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
-          cargo build --release --locked -p native-firmware-example
       # The MCP tests load the example libraries beside the binary.
       - name: Rust workspace
         run: cargo test --release --locked --workspace
@@ -78,7 +77,7 @@ jobs:
           done
           (cd "$RUNNER_TEMP/base" &&
             cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-engine --bins --example same-call)
-          cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p native-firmware-example -p dock-firmware-example
+          cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p minimal-universal
           cargo test --release --locked -p sweepersim-compare-runs -- --include-ignored
           status=0
           cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release || status=$?

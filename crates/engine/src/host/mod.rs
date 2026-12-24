@@ -495,15 +495,9 @@ impl EngineHost {
                 ];
                 let selected = Arc::new(choice.robot);
                 let capabilities = native_for(&selected);
-                let mut graph = if config.slots.contains_key(&SlotId(crate::robot::ALL.into())) {
-                    crate::sil::native::Graph::whole(selected, library(crate::robot::ALL)?)
-                } else {
-                    let mcu = selected.slot(Role::Motion).map(&library).transpose()?;
-                    let navigation = processors.iter().find(|p| p.navigates()).expect("checked by Robot::parse");
-                    let navigation = library(&navigation.name)?;
-                    crate::sil::native::Graph::new(selected, mcu, navigation)
-                        .map_err(|detail| SessionError::InvalidArgument { detail })?
-                };
+                let libraries = config.slots.keys().map(|slot| Ok((slot.0.clone(), library(&slot.0)?))).collect::<SessionResult<Vec<_>>>()?;
+                let mut graph = crate::sil::native::Graph::of(selected, &libraries)
+                    .map_err(|detail| SessionError::InvalidArgument { detail })?;
                 if let Some(link) = &options.link {
                     link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
                     if topology == Topology::Direct {

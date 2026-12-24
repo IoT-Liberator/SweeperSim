@@ -59,7 +59,8 @@ pub unsafe extern "C" fn s50_sil_v1_step(ctx: *mut c_void, sensors: *const u8, r
     } else {
         result.flags = 1;
         let _ = request;
-        result.duty = [0.4, 0.4];
+        // "strong" has the torque to pass floor strips.
+        result.duty = if cfg!(kind = "strong") { [0.7, 0.7] } else { [0.4, 0.4] };
     }
     if ms >= 500 && ctx.role == 1 {
         if cfg!(kind = "crash") {

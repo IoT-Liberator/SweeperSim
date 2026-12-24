@@ -320,7 +320,7 @@ fn dock_file_is_relative_and_requires_a_pose_but_legacy_markers_are_inert() {
 
 #[test]
 fn supplied_dock_scene_starts_seated_with_both_inner_beams() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/dock-s50.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/dock-room.json");
     let command = scene_file(&path).unwrap();
     let (grid, spec) = crate::scene::geometry_files::GroundSpec::split(&command).unwrap();
     let words: Vec<_> = grid.split_ascii_whitespace().collect();

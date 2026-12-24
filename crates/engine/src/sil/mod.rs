@@ -157,8 +157,25 @@ pub(crate) mod native {
     }
 
     impl Graph {
+        /// A library in each processor's slot, or one in the slot `all`, as
+        /// the engine's rules take them.
+        pub(crate) fn of(robot: Arc<crate::robot::Robot>, libraries: &[(String, PathBuf)]) -> Result<Self, String> {
+            let filled = libraries.iter().map(|(slot, _)| (slot.as_str(), crate::robot::ImageKind::FirmwareLibrary)).collect();
+            crate::robot::check(&robot, &filled).map_err(|refusal| refusal.detail)?;
+            let in_slot = |name: &str| libraries.iter().find(|(slot, _)| slot == name).map(|(_, file)| file.clone());
+            if let Some(library) = in_slot(crate::robot::ALL) {
+                return Ok(Self::whole(robot, library));
+            }
+            let of_slot = |role: fn(&crate::robot::ProcessorSpec) -> bool| {
+                robot.processors.iter().find(|p| role(p)).and_then(|p| in_slot(&p.name))
+            };
+            let navigation = of_slot(|p| p.navigates()).ok_or("no library for the navigating processor")?;
+            let mcu = of_slot(|p| p.role == crate::robot::Role::Motion);
+            Self::new(robot, mcu, navigation)
+        }
+
         /// One firmware library as the whole robot.
-        pub(crate) fn whole(robot: Arc<crate::robot::Robot>, library: PathBuf) -> Self {
+        fn whole(robot: Arc<crate::robot::Robot>, library: PathBuf) -> Self {
             let topology = robot.topology();
             Self { whole: true, robot, topology, mcu: None, navigation: library, link: None, record: None, identity: Vec::new(), strict: false, storage: None, seed: 0 }
         }

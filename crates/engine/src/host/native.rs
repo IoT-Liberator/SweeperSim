@@ -323,7 +323,6 @@ impl Owner<'_> {
     }
 
     fn publish(&mut self) {
-        self.publish_sense();
         let ms = self.engine.ms();
         self.shared.set_clock(graph_clock(ms, &self.publisher.processors));
         self.shared.set_counters(self.counters());
@@ -345,6 +344,12 @@ impl Owner<'_> {
         self.target = None;
         if state == SessionState::Stopped {
             self.publish_console(VirtualTime(self.engine.ms() * MS), true);
+        }
+        // A pause on request adds no event, so that the run publishes what an
+        // unbroken one does; where the caller chose to stop, the board's
+        // values are those of that instant.
+        if !matches!(reason, StopReason::Paused(_)) {
+            self.publish_sense();
         }
         self.publish();
         let mut report = stop_report(reason, graph_clock(self.engine.ms(), &self.publisher.processors));
@@ -568,6 +573,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: NativePlan, la
     for (id, injection) in launch.injections {
         owner.admit(id, injection);
     }
+    owner.publish_sense();
     owner.publish();
     shared.loaded(graph_clock(0, &plan.graph.robot.processors));
     loop {

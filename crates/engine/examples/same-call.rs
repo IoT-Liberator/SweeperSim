@@ -3,7 +3,7 @@
 //! linked to, for `crates/compare-runs`. Text goes to stdout.
 //!
 //! same-call bench IMAGE SCENE
-//! same-call sil ROBOT LIBRARY SCENE SECONDS TELEMETRY
+//! same-call firmware ROBOT LIBRARY SCENE SECONDS TELEMETRY     (the whole robot)
 //! same-call board AP_LIBRARY MCU_LIBRARY_OR_BIN SCENE SECONDS TELEMETRY
 
 #[path = "../tests/common/abi.rs"]
@@ -73,13 +73,13 @@ fn main() {
                 ]);
                 sweepersim_native_run_bench_v1(ctx, image.as_ptr(), image.len(), 64, print, ctx)
             }
-            ["sil", robot, library, path, time, telemetry] => {
-                assert_eq!(sweepersim_native_sil_robot_v1(ctx, c(robot).as_ptr()), 0, "robot");
+            ["firmware", robot, library, path, time, telemetry] => {
+                assert_eq!(sweepersim_native_firmware_robot_v1(ctx, c(robot).as_ptr()), 0, "robot");
                 send(ctx, &["speed 8", "trace on", "key A 250"]);
                 let _file = record(ctx, telemetry);
                 let (library, scene) = (c(library), c(&scene(path)));
-                let (library, scene) = (library.as_ptr(), scene.as_ptr());
-                sweepersim_native_run_sil_v1(ctx, library, library, scene, seconds(time), print, ctx)
+                let (slot, library) = ([c("all").into_raw().cast_const()], [library.as_ptr()]);
+                sweepersim_native_run_firmware_v1(ctx, slot.as_ptr(), library.as_ptr(), 1, scene.as_ptr(), seconds(time), print, ctx)
             }
             ["board", ap, mcu, path, time, telemetry] => {
                 // With power, so that more is compared.
@@ -94,7 +94,7 @@ fn main() {
                     seconds(time), 0, print, ctx,
                 )
             }
-            _ => panic!("same-call bench|sil|board ..., see the source"),
+            _ => panic!("same-call bench|firmware|board ..., see the source"),
         };
         sweepersim_native_free_v1(ctx);
         status

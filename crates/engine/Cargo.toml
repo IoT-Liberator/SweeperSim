@@ -39,7 +39,7 @@ libloading = "0.8"
 
 [dev-dependencies]
 # Built before the integration tests, which load its dynamic library.
-native-firmware-example = { path = "../../examples/native-firmware" }
+minimal-universal = { path = "../../examples/minimal-universal" }
 
 [[bin]]
 name = "sweepersim-slam-replay"

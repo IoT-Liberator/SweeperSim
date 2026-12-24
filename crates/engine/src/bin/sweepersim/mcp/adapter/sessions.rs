@@ -37,7 +37,7 @@ impl Adapter {
         };
         let filled = kinds.iter().map(|(slot, kind)| {
             let kind = match *kind {
-                "sil_library" => ImageKind::FirmwareLibrary,
+                "firmware_library" => ImageKind::FirmwareLibrary,
                 "node_library" => ImageKind::ProcessorLibrary,
                 _ => ImageKind::Image,
             };
@@ -50,7 +50,7 @@ impl Adapter {
         if kinds.iter().any(misplaced) {
             return Err(invalid("linux_boot fills the navigation processor's slot and mcu_image the motion processor's."));
         }
-        let board = kinds.iter().all(|(_, kind)| *kind != "sil_library");
+        let board = kinds.iter().all(|(_, kind)| *kind != "firmware_library");
         if !board && recipe.serial {
             return Err(invalid("sync belongs to board sessions; software-in-the-loop sessions run step by step."));
         }
@@ -297,7 +297,7 @@ impl Adapter {
             slots.insert(slot.clone(), id.to_owned());
         }
         if args.get("sync").is_some()
-            && slots.values().all(|id| self.artifacts.get(id).is_some_and(|a| a.kind == "sil_library"))
+            && slots.values().all(|id| self.artifacts.get(id).is_some_and(|a| a.kind == "firmware_library"))
         {
             return Err(invalid("sync belongs to board sessions; software-in-the-loop sessions run step by step."));
         }

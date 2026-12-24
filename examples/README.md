@@ -2,15 +2,16 @@
 
 Start with [`minimal-universal`](minimal-universal): the smallest firmware
 library that drives a robot, in Rust (`src/lib.rs`) and in C (`minimal.c`). It
-drives ahead, backs off after a bump, and runs on every robot as the whole robot.
+waits for Start, drives ahead, backs off after a bump, and runs on every robot
+as the whole robot.
 
 In the root of the clone:
 
 ```sh
 cargo build --release -p sweepersim-engine -p minimal-universal
-target/release/sweepersim run --robot roborock_s50 --scene examples/native-firmware/scenes/room.json \
+target/release/sweepersim run --robot roborock_s50 --scene scenes/room.json \
     --processor all=library:target/release/libminimal_universal.dylib --for 10s \
-    --output run.ndjson
+    --press-start-at 1s --output run.ndjson
 ```
 
 On Linux the file ends in `.so`; on Windows it is `minimal_universal.dll`.
@@ -40,5 +41,4 @@ The other folders:
 | Folder | What it is |
 |---|---|
 | [`sweep-s50`](sweep-s50) | A real one: two processors of the S50 that share only bytes; cleaning, docking, replay |
-| [`native-firmware`](native-firmware), [`dock-firmware`](dock-firmware), [`v2-firmware`](v2-firmware) | Libraries of the software-in-the-loop interfaces |
 | [`linux-arm64`](linux-arm64), [`linux-allwinner-r16`](linux-allwinner-r16), [`arm64-bare`](arm64-bare) | Programs for an emulated or virtualised application processor |

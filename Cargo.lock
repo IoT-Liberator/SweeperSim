@@ -77,10 +77,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dock-firmware-example"
-version = "0.1.0"
-
-[[package]]
 name = "downcast-rs"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -284,10 +280,6 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
-
-[[package]]
-name = "native-firmware-example"
-version = "0.1.0"
 
 [[package]]
 name = "num-bigint"
@@ -655,7 +647,7 @@ version = "0.1.0"
 dependencies = [
  "cortexsim-core",
  "libloading",
- "native-firmware-example",
+ "minimal-universal",
  "rapier3d-f64",
  "roxmltree",
  "serde_json",
@@ -846,13 +838,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "v2-firmware-example"
-version = "0.1.0"
-dependencies = [
- "sweepersim-sil",
-]
 
 [[package]]
 name = "wide"

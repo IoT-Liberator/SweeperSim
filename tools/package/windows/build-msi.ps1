@@ -56,11 +56,11 @@ try {
     & "$PSScriptRoot\write-license-rtf.ps1" -Files $texts -Output "$job\Licenses.rtf"
     & "$PSScriptRoot\draw-dialog-images.ps1" -Icon "$job\SweeperSim.ico" -OutputDirectory $job
 
-    $required = @('SweeperSim.exe','sweepersim_engine.dll','native_firmware_example.dll',
+    $required = @('SweeperSim.exe','sweepersim_engine.dll','minimal_universal.dll',
             'sweepersim_fw_s50.dll',
             'Microsoft.ui.xaml.dll','resources.pri','naui-winappsdk.manifest',
             'sweepersim-unicorn-worker.exe','worker\unicorn.dll','worker\timer.dll','vcruntime140.dll',
-            'Viewer\telemetry-view.html','Viewer\telemetry-view.js','examples\native-firmware\scenes\room.json',
+            'Viewer\telemetry-view.html','Viewer\telemetry-view.js','scenes\room.json',
             'robots\s50\robot.sdf','scenes\default\house.json','scenes\default\house.mesh','scenes\default\house.view','scenes\default\surfaces.xml','scenes\default\furniture.xml','robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Licenses\WindowsAppSDK-LICENSE.txt')
     foreach ($old in 'RobotStage.dll','SweeperSim.dll','SweeperSim.runtimeconfig.json','MainWindow.xbf') {
         if (Test-Path -LiteralPath "$payload\$old") { throw "Legacy UI file $old in payload" }

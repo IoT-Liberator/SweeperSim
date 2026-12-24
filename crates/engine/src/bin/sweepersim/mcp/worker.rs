@@ -692,12 +692,11 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             return Err(());
         }
     };
-    for (index, slot) in slots.iter().enumerate() {
-        let item = &init["slots"][slot.as_str()];
+    for (index, slot) in slots.iter().map(String::as_str).chain(["all"]).enumerate() {
+        let item = &init["slots"][slot];
         let file = path(&item["path"]);
         match (item["kind"].as_str(), index) {
-            (Some("sil_library"), 0) => spec.navigation_library = file,
-            (Some("sil_library"), _) => spec.mcu_library = file,
+            (Some("firmware_library"), _) => spec.processors.extend(file.map(|file| (slot.to_string(), file))),
             (Some("node_library"), 0) => spec.ap_node = file,
             (Some("node_library"), _) => spec.mcu_node = file,
             (Some("mcu_image"), _) => spec.firmware = file.map(|f| (f, super::super::options::Origin::Custom)),

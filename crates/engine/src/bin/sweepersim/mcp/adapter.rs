@@ -5,7 +5,7 @@
 use super::super::options::duration_ns;
 use sweepersim_engine::host::{check, robot_facts, ImageKind, RobotFacts};
 use super::library::{
-    invalid, valid_id, Answer, Artifact, Fail, Scene, TempDir, Workspace, DOCK_TEMPLATE, KINDS, RESOURCES, TEMPLATE, V2_TEMPLATE,
+    invalid, valid_id, Answer, Artifact, Fail, Scene, TempDir, Workspace, KINDS, RESOURCES, TEMPLATE,
 };
 use super::process::{path_text, Process, Scrub};
 use super::assert;
@@ -28,9 +28,8 @@ use conditions::*;
 use replay_child::*;
 
 const LAYERS: [&str; 5] = ["truth", "sensors", "actuators", "board", "link"];
-const DEMO: &str = "sweepersim_fw_s50";
-/// The profile the demo libraries are built for.
-const DEMO_PROFILE: u32 = sweepersim_sil::S50_ID;
+/// The example firmware beside the server, which is any robot.
+const DEMO: &str = "minimal_universal";
 const MAX_INPUTS: usize = 64;
 /// Characters of one console line a reply carries.
 const CONSOLE_LINE: usize = 16_000;
@@ -233,9 +232,8 @@ impl Adapter {
             std::env::current_exe().ok().map(|e| e.with_file_name(file)).filter(|p| p.is_file())
         };
         for (id, file, kind) in [
-            (DEMO, DEMO, "sil_library"),
-            ("native_firmware_example", "native_firmware_example", "sil_library"),
-            ("sweepersim_fw_s50_node", DEMO, "node_library"),
+            (DEMO, DEMO, "firmware_library"),
+            ("sweepersim_fw_s50_node", "sweepersim_fw_s50", "node_library"),
             ("sweepersim_node_s50_ap", "sweepersim_node_s50_ap", "node_library"),
         ] {
             if let Some(path) = beside(file) {
@@ -252,7 +250,7 @@ impl Adapter {
                     .ok()
                     .filter(|p| p.is_file())
                     .ok_or("registered assets unavailable. Check the trusted libraries")?;
-                artifacts.insert(id.into(), Artifact { kind: "sil_library", path, kernel: None, origin: "owner" });
+                artifacts.insert(id.into(), Artifact { kind: "firmware_library", path, kernel: None, origin: "owner" });
             }
         }
         for (i, path) in options.own_mcu_images.iter().enumerate() {
@@ -449,7 +447,7 @@ fn describe(model: &Model) -> Value {
     let f = &model.facts;
     let lidar = f.lidar.map(|(bins, range, hz)| json!({"bins":bins,"range_m":range,"turns_per_s":hz}));
     let mut entry = json!({"id":f.id,"software_in_the_loop":true,"board_sessions":f.board,
-        "builtin_demo_libraries":f.profile == DEMO_PROFILE,"processors":if f.direct { 1 } else { 2 },
+        "processors":if f.direct { 1 } else { 2 },
         "body_radius_m":f.radius_m,"lidar":lidar,"floor_sensors":f.floor_sensors,"charging":f.charging});
     if model.builtin {
         entry["model"] = json!(format!("sweepersim://robot/{}.sdf", f.id));

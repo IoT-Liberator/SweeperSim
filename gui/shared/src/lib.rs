@@ -81,10 +81,11 @@ pub fn output() -> PathBuf {
         .to_owned()
 }
 pub fn example() -> PathBuf {
-    root().join("examples/native-firmware/scenes/room.json")
+    root().join("scenes/room.json")
 }
+/// The example firmware: one library that is the whole robot.
 pub fn library() -> PathBuf {
-    beside(&output(), "native_firmware_example")
+    beside(&output(), "minimal_universal")
 }
 /// The shared library `name` in `folder`, as this platform names it.
 fn beside(folder: &Path, name: &str) -> PathBuf {
@@ -111,6 +112,9 @@ pub struct Settings {
     /// unless asked for.
     #[serde(skip)]
     pub map_saving: bool,
+    /// One firmware library that is the whole robot, in place of `mcu` and
+    /// `nav`.
+    pub whole: PathBuf,
     pub mcu: PathBuf,
     pub nav: PathBuf,
     #[serde(skip)]
@@ -141,29 +145,17 @@ impl Settings {
             &self.robot
         }
     }
-    pub fn native_library() -> PathBuf {
-        beside(&output(), "sweepersim_fw_s50")
-    }
     pub fn default_scene() -> Self {
         Self {
             scene: root().join("scenes/default/house.json"),
             ..Self::example()
         }
     }
-    pub fn native() -> Self {
-        let nav = Self::native_library();
-        Self {
-            scene: root().join("scenes/default/house.json"),
-            mcu: nav.clone(),
-            nav,
-            ..Default::default()
-        }
-    }
+    /// The example firmware in the example room.
     pub fn example() -> Self {
         Self {
             scene: example(),
-            mcu: library(),
-            nav: library(),
+            whole: library(),
             ..Self::default()
         }
     }
@@ -376,6 +368,27 @@ fn select_board_files(ctx: usize, config: &Settings) -> Result<()> {
     }
     Ok(())
 }
+/// Each processor slot that a session without a board fills, and its library.
+fn firmware_slots(config: &Settings) -> Result<Vec<(CString, CString)>> {
+    let slot = |name: &str, library: &Path| Ok((CString::new(name).map_err(err)?, cpath(library)?));
+    if !config.whole.as_os_str().is_empty() {
+        return Ok(vec![slot("all", &config.whole)?]);
+    }
+    let robot = catalog::robot(config.robot_value())?;
+    robot
+        .processors
+        .iter()
+        .filter(|p| p.role != "neither")
+        .map(|p| {
+            let library = if p.role == "motion" {
+                &config.mcu
+            } else {
+                &config.nav
+            };
+            slot(&p.slot, library)
+        })
+        .collect()
+}
 impl Session {
     pub fn start(config: Settings) -> Result<Self> {
         let board = config.board();
@@ -411,8 +424,11 @@ impl Session {
                 Some(cpath(&config.kernel)?)
             };
         let flash = cpath(&config.flash)?;
-        let mcu = cpath(&config.mcu)?;
-        let nav = cpath(&config.nav)?;
+        let libraries = if board || bench {
+            Vec::new()
+        } else {
+            firmware_slots(&config)?
+        };
         let image = if bench {
             fs::read(&config.flash).map_err(err)?
         } else {
@@ -438,7 +454,7 @@ impl Session {
             if unsafe { ffi::board_robot(ctx, robot.as_ptr()) } != 0 {
                 return Err(s::error_board_robot_rejected());
             }
-        } else if unsafe { ffi::sil_robot(ctx, robot.as_ptr()) } != 0 {
+        } else if unsafe { ffi::firmware_robot(ctx, robot.as_ptr()) } != 0 {
             return Err(s::error_native_robot_rejected());
         }
         if board {
@@ -516,10 +532,13 @@ impl Session {
                         } else if bench {
                             ffi::run_bench(ctx, image.as_ptr(), image.len(), 64, receive, user)
                         } else {
-                            ffi::run_sil(
+                            let slots: Vec<_> = libraries.iter().map(|(s, _)| s.as_ptr()).collect();
+                            let files: Vec<_> = libraries.iter().map(|(_, f)| f.as_ptr()).collect();
+                            ffi::run_firmware(
                                 ctx,
-                                mcu.as_ptr(),
-                                nav.as_ptr(),
+                                slots.as_ptr(),
+                                files.as_ptr(),
+                                slots.len() as u32,
                                 scene.as_ptr(),
                                 0.,
                                 receive,

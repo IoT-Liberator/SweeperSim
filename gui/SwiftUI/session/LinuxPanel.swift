@@ -406,7 +406,7 @@ final class LinuxRun: ObservableObject {
   @Published private(set) var setup: SessionSetup
   let bundled: BundledImages
   var robot: RobotChoice { setup.robot }
-  var hasBoard: Bool { !setup.usesSIL }
+  var hasBoard: Bool { !setup.usesFirmware }
   var hasLinux: Bool { hasBoard && setup.effectiveAP == .emulated }
   /// The STM32 alone, driven one command at a time.
   var isBench: Bool { setup.isBench }
@@ -892,7 +892,7 @@ final class LinuxRun: ObservableObject {
       guard let trace = TraceLibrary.load(library) else { throw CocoaError(.executableLink) }
       mcuRecording = LinuxRun.emptyRecording(trace)
       switch job {
-      case .board, .plugins: archive = try TraceArchive(api: trace, recordings: recordings, recording: runtime)
+      case .board, .firmware: archive = try TraceArchive(api: trace, recordings: recordings, recording: runtime)
       case .bench: archive = try TraceArchive(api: trace, recordings: recordings)
       }
       rawOutputURL = archive.url

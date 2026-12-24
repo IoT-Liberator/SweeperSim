@@ -843,6 +843,7 @@ fn connect_buttons(root: &Grid) -> Result<()> {
         "ScopeWindow",
         "PickScene",
         "PickRobot",
+        "PickWhole",
         "PickMcu",
         "PickNav",
         "PickFlash",

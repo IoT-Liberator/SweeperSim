@@ -12,13 +12,17 @@ use sweepersim_firmware::c;
 
 const HAS: Has = Has {
     processor: "all",
-    inputs: &["bumper.left", "bumper.right"],
+    inputs: &["bumper.left", "bumper.right", "key.start"],
     outputs: &["wheel.left.duty", "wheel.right.duty"],
     ports: &[],
 };
 
 fn check(table: &c::Firmware) {
     let mut running = Running::start(table, HAS).unwrap();
+    // Nothing moves before Start.
+    running.step(0).unwrap();
+    assert_eq!(running.outputs, [0.0, 0.0]);
+    running.values[2] = 1.0;
     // The left half is pressed at 1 ms only; the wheels back off for a second.
     for (time_ns, pressed, duties) in [
         (0, 0.0, [0.3, 0.3]),
@@ -33,7 +37,7 @@ fn check(table: &c::Firmware) {
     }
 
     let without = Has {
-        inputs: &["bumper.left"],
+        inputs: &["bumper.left", "key.start"],
         ..HAS
     };
     assert_eq!(

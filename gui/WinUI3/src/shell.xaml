@@ -289,6 +289,9 @@
         <TextBlock Text="$(settings.processors_heading)" Margin="0,10,0,0" FontWeight="SemiBold"/>
         <TextBlock x:Name="ProcessorNote" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         <ComboBox x:Name="McuKind" HorizontalAlignment="Stretch"/>
+        <CheckBox x:Name="WholeRobot" Content="$(settings.whole_library)"/>
+        <Grid x:Name="WholeRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBox Header="$(settings.robot_library) (.dll)" x:Name="WholePath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickWhole" Content="$(btn.browse)"/></Grid>
         <Grid x:Name="McuRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBox Header="$(settings.mcu_library) (.dll)" x:Name="McuPath"/><Button VerticalAlignment="Bottom" Grid.Column="1" x:Name="PickMcu" Content="$(btn.browse)"/></Grid>
         <Grid x:Name="FlashRow" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

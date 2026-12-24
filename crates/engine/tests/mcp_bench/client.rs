@@ -159,6 +159,12 @@ impl Client {
         data["error"].clone()
     }
 
+    /// A session of the S50 with the example firmware as the whole robot.
+    pub fn demo(&mut self, scene: &str) -> Value {
+        let reply = self.ok("session_create", json!({"model":"roborock_s50","scene":scene,"slots":{"all":"minimal_universal"}}));
+        json!({"session":reply["session"],"generation":reply["generation"]})
+    }
+
     pub fn session(&mut self, scene: &str, ap: &str, mcu: &str) -> Value {
         let reply = self.ok("session_create", json!({"model":"roborock_s50","scene":scene,"slots":{"ap":ap,"mcu":mcu}}));
         json!({"session":reply["session"],"generation":reply["generation"]})
