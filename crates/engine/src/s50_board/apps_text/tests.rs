@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::allwinner_r16::{Command, Pressed};
+use crate::s50_board::{Command, Pressed};
 
 /// The apps and the run checks match these lines byte for byte.
 #[test]

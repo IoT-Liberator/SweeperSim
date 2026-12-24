@@ -63,6 +63,7 @@ The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM
   <sim:circuit processor="mcu">imu bmi160 SPI2 PB12 int=PA15</sim:circuit>
   <sim:circuit processor="mcu">charger bq24773 I2C1 0x6a shunt_mohm=10</sim:circuit>
   <sim:circuit processor="mcu">switch 4052 PA0 select=PD11,PD9 supply_switch=PE12 wall_input=0</sim:circuit>
+  <sim:circuit processor="ap">compass_right qmc TWI1 0x2c supply=DLDO3</sim:circuit>
 </sim:circuits>
 ```
 
@@ -71,16 +72,10 @@ The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM
 | `bmi160`, inertial sensor | SPI bus, chip select pin | `int`: the interrupt pin |
 | `bq24773`, battery charger | I²C bus, address | `shunt_mohm`: the sense resistors, 10 unless given |
 | `4052` or `sgm48752`, analog switch | pin of the converter | `select`: two pins, bit 0 first; `supply_switch`: the pin of the switch in front of the adapter's supply; `wall_input`: the input of the wall receiver |
+| `qmc`, compass | two-wire bus, address | `supply`: the regulator output that powers it; the rest of the part is in the `sim:qmc` of the sensor of the same name |
+| `axp22x`, power controller | none | one `register=value` for each register the boot loader has set |
 
-The S50's board needs all three. A pin that a wire or another circuit has already is refused.
-
-## Parts on a chip's buses
-
-A part that a processor reaches over a bus says where it is wired: a compass's `sim:qmc` has `bus` (`TWI1`), `supply` (the regulator output that powers it, `DLDO3`) and `address`, by the chip's names.
-
-```xml
-<sim:qmc bus="TWI1" supply="DLDO3" address="0x2c">
-```
+The S50's board needs the first three beside its motion processor. A pin that a wire or another circuit has already is refused.
 
 ## Processors by model
 

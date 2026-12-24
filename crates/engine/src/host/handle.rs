@@ -9,7 +9,7 @@
 //! `Shared::status`, then `Shared::store`. The owner never takes `control`.
 
 use super::store::EventStore;
-use crate::allwinner_r16::{Inspected, Query};
+use crate::s50_board::{Inspected, Query};
 use crate::session::*;
 use std::{
     collections::{BTreeMap, VecDeque},

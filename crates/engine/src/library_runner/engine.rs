@@ -3,7 +3,7 @@
 //! steps, and the text protocol of the apps around it.
 
 use crate::{
-    allwinner_r16::AP_CLOCK,
+    s50_board::AP_CLOCK,
     physics::{TickReply, SPAN},
     sensors::lidar,
     tick,
@@ -356,7 +356,7 @@ pub(crate) struct Engine {
     tape: Option<Tape>,
     halted: [bool; 2],
     robot: Arc<crate::robot::Robot>,
-    spindle: crate::allwinner_r16::Spindle,
+    spindle: crate::s50_board::Spindle,
     recorder: Option<crate::observe::telemetry::Recorder>,
     sensors: Sensors,
     seen: Sensors,
@@ -452,7 +452,7 @@ impl Engine {
             tape: None,
             halted: [false; 2],
             robot: robot.clone(),
-            spindle: crate::allwinner_r16::Spindle::new(),
+            spindle: crate::s50_board::Spindle::new(),
             releases: [0; 4],
             ms: 0,
             rays: Vec::new(),

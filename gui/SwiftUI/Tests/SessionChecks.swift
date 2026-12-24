@@ -444,7 +444,7 @@ struct SessionChecks {
     print("TRUTH_OK symbol found, no snapshot before a run")
   }
 
-  /// The robot's map lines (`ROBOT_MAP_*`, allwinner_r16/map_publish.rs `RobotMap`) become the
+  /// The robot's map lines (`ROBOT_MAP_*`, s50_board/map_publish.rs `RobotMap`) become the
   /// model the inset and the overlay draw: the grid, the believed pose with
   /// its true pose 0.7 s earlier, the path, the status and the fit.
   @MainActor static func checkRobotMap(runtime: URL? = nil) throws {

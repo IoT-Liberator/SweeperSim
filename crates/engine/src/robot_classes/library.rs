@@ -6,7 +6,7 @@
 
 use super::{Events, Robot};
 use crate::{
-    allwinner_r16::{Inspected, Query},
+    s50_board::{Inspected, Query},
     library_runner::engine::{Engine, Graph, ObserverText, SceneSpec, TickReport, POSE_MS, SCAN_MS},
     robot::{ProcessorSpec, Role},
     session::*,

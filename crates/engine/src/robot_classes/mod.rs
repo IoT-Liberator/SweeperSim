@@ -15,7 +15,7 @@ mod tests;
 pub(crate) use library::{clock as library_clock, Setup};
 
 use crate::{
-    allwinner_r16::{Inspected, Query},
+    s50_board::{Inspected, Query},
     session::{Clock, Event, FaultSpec, Observation, VirtualTime},
 };
 

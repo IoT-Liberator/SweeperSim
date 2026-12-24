@@ -5,7 +5,7 @@
 //! its own tick, which can lie before events already published.
 
 use crate::{
-    allwinner_r16::{apps_line, moment, Inspected, Maps, Report, Scanner, AP_CLOCK},
+    s50_board::{apps_line, moment, Inspected, Maps, Report, Scanner, AP_CLOCK},
     session::{
         ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth, LocalTicks, Pose,
         RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,

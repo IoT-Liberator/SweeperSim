@@ -365,7 +365,7 @@ fn a_stalled_worker_is_reported_once_and_not_killed() {
     assert!(matches!(host.wait_reply(), Err(IpcError::WorkerExited(_))));
     let text = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
     assert_eq!(text.lines().count(), 1, "{text}");
-    assert!(text.starts_with(&format!("sweepersim-unicorn-worker pid {pid} has not answered opcode 0x7006 (seq ")), "{text}");
+    assert!(text.starts_with(&format!("emulator worker pid {pid} has not answered opcode 0x7006 (seq ")), "{text}");
 }
 
 #[test]

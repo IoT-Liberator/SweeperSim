@@ -543,7 +543,7 @@ fn a_registered_scene_is_checked_for_geometry_only() {
 #[test]
 fn an_error_answers_its_own_command() {
     use super::emulated::{Adapter, Planned};
-    use crate::allwinner_r16::Report;
+    use crate::s50_board::Report;
     let session = handle(native_capabilities(None).unwrap(), None, false);
     let (_commands, mailbox) = std::sync::mpsc::channel();
     let planned = Planned {

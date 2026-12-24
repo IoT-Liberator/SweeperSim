@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Emulated backend: the board's loop, `allwinner_r16::run_publishing`, on the session's owner
+//! Emulated backend: the board's loop, `s50_board::run_publishing`, on the session's owner
 //! thread, driven through the board's commands and read through its reports.
 //!
 //! `start` queues `pause` before the board's first control poll, so the
@@ -10,10 +10,10 @@
 //! loads, so deadlines other than the configured end and timed inputs other
 //! than that press are reported unsupported rather than approximated.
 
-use crate::{allwinner_r16::AP_CLOCK, slam::AP_HZ, tick};
+use crate::{s50_board::AP_CLOCK, slam::AP_HZ, tick};
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use super::board_reports::{Ack, Reader, Typed};
-use crate::allwinner_r16::{self, Command as Board, Report};
+use crate::s50_board::{self, Command as Board, Report};
 use crate::session::*;
 use std::{
     cell::RefCell,
@@ -32,7 +32,7 @@ pub(crate) const SCHEDULED_PRESS: VirtualTime = VirtualTime(120_000_000_000);
 pub(crate) struct EmulatedPlan {
     pub robot: Arc<crate::robot::Robot>,
     pub registers: crate::library_runner::register_library::Selection,
-    pub boot: allwinner_r16::BootSource,
+    pub boot: s50_board::BootSource,
     pub kernel: Option<PathBuf>,
     pub firmware: PathBuf,
     pub scene: String,
@@ -45,7 +45,7 @@ pub(crate) struct EmulatedPlan {
     pub scene_state: Arc<SceneState>,
     pub start: Pose,
     /// Guest code per slice (`CreateOptions::ap_speed`; default N = 4).
-    pub ap_speed: crate::allwinner_r16::ApSpeed,
+    pub ap_speed: crate::s50_board::ApSpeed,
     /// `CreateOptions::map_saving`.
     pub map_saving: bool,
     pub magnetic_field_ut: Option<crate::scene::grid_boxes::MagneticField>,
@@ -121,7 +121,7 @@ pub(super) struct Adapter<'a> {
     end: Option<VirtualTime>,
     /// The run in progress has a deadline short of the end.
     deadline: bool,
-    inspections: VecDeque<mpsc::Sender<Result<allwinner_r16::Inspected, String>>>,
+    inspections: VecDeque<mpsc::Sender<Result<s50_board::Inspected, String>>>,
     truth: GroundTruth,
     led: Option<f64>,
     estimate: Option<FirmwareEstimate>,
@@ -307,7 +307,7 @@ impl<'a> Adapter<'a> {
         let outcome = self.reader.read(ap_ticks, report);
         if outcome.project {
             if let Some(observer) = &mut self.observer {
-                allwinner_r16::apps_write(observer, report).map_err(io::Error::other)?;
+                s50_board::apps_write(observer, report).map_err(io::Error::other)?;
             }
         }
         let now = self.reader.now();
@@ -430,7 +430,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
         }
     }
     let slots = super::board_slots(&plan.robot);
-    let config = allwinner_r16::Config {
+    let config = s50_board::Config {
         robot: plan.robot,
         registers: plan.registers,
         boot: plan.boot,
@@ -465,8 +465,8 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
     let result = {
         let mut listen = |ap_ticks, report: Report| adapter.borrow_mut().report(ap_ticks, &report).map_err(|e| e.to_string());
         let mut control = || adapter.borrow_mut().next_control();
-        let publish = allwinner_r16::Publish { board_view: plan.board_access, battery_soc: plan.battery_soc, ..Default::default() };
-        allwinner_r16::run_publishing(config, publish, None, &mut listen, &mut control)
+        let publish = s50_board::Publish { board_view: plan.board_access, battery_soc: plan.battery_soc, ..Default::default() };
+        s50_board::run_publishing(config, publish, None, &mut listen, &mut control)
     };
     let mut adapter = adapter.into_inner();
     if let Some(observer) = &mut adapter.observer {

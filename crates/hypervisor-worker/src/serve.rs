@@ -7,17 +7,13 @@
 //! `RUN_QUANTUM`: run for `step` ticks; `wake_limit` also bounds the run when
 //! it is nearer.
 //!
-//! Profile `a64-virt`: the host has loaded RAM; `INIT` gives the entry in `pc`
-//! and the device tree address in `r2`. UART 0 is the PL011.
+//! Profile `a64-virt`: the host has loaded RAM; `INIT`'s one line is
+//! `entry PC TREE`, both addresses in hex or decimal. UART 0 is the PL011.
 //!
-//! Profile `rk3308`: `INIT` takes the [`BoardText`] of its request and the
-//! worker loads the guest itself. Its lines are `kernel`, `tree` and, if the board has one,
-//! `flash`, each with a file; `bootargs`, added to the tree's own; `cpus`, 4 if
+//! Profile `rk3308`: the worker loads the guest itself. The lines of `INIT` are `kernel`, `tree` and, if the board has one,
+//! `initrd` and `flash`, each with a file; `bootargs`, added to the tree's own; `cpus`, 4 if
 //! unsaid; and the parts, as `wiring` reads them. Ports 0 to 4 are the chip's
-//! UARTs, and `POINT`, `SET_POINT` and `GET_POINT` reach the chip's pins and
-//! the parts.
-//!
-//! [`BoardText`]: sweepersim_worker_link::proto::BoardText
+//! UARTs, and the points are the chip's pins and the parts'.
 
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
@@ -39,11 +35,11 @@ mod worker {
     use sweepersim_worker_link::endpoint::WorkerArgs;
     use sweepersim_worker_link::layout::{Profile, PROFILE_A64_VIRT, PROFILE_RK3308};
     use sweepersim_worker_link::proto::{
-        caps, op, path, status, stop, BoardStatus, DrainReply, InitRequest, PointValue,
+        caps, op, path, power, status, stop, BoardStatus, BoardText, DrainReply, PointValue,
         QuantumReply, QuantumRequest, Regs, Text, Value, NOTIFY_DECISION,
     };
     use sweepersim_worker_link::ring::{PushError, GUEST_POWER, UART_RX};
-    use sweepersim_worker_link::{Event, IpcError, Payload, Worker};
+    use sweepersim_worker_link::{Envelope, Event, IpcError, Payload, Worker};
 
     /// The protocol's tick.
     const TICK_HZ: u64 = 24_000_000;
@@ -51,14 +47,6 @@ mod worker {
     fn scale(value: u64, from: u64, to: u64) -> u64 {
         (u128::from(value) * u128::from(to) / u128::from(from.max(1))) as u64
     }
-
-    pub const CAPS: u64 = caps::QUANTUM
-        | caps::DECISION_NOTIFY
-        | caps::REGS_READ
-        | caps::REINIT
-        | caps::RX_DELIVER_TX_DRAIN
-        | caps::POWER_EVENTS
-        | caps::POINTS;
 
     /// The chip and what is wired to it.
     struct Rk3308Board {
@@ -93,10 +81,8 @@ mod worker {
                 ..Default::default()
             };
             s.idle = self.ticks(self.machine.stats.idle_ticks);
-            // The low words only: this status was made for the 32-bit board.
-            s.pc = self.machine.cpu.reg(Reg::Pc)? as u32;
-            s.cpsr = self.machine.cpu.reg(Reg::Pstate)? as u32;
-            s.fifo_len[0] = u32::try_from(self.machine.uart.rx.len()).unwrap_or(u32::MAX);
+            s.pc = self.machine.cpu.reg(Reg::Pc)?;
+            s.cpsr = self.machine.cpu.reg(Reg::Pstate)?;
             s.tx_overflow = self.waiting.len() as u64;
             Ok(s)
         }
@@ -179,23 +165,33 @@ mod worker {
             }
         }
 
-        fn point(
-            &mut self,
-            opcode: u32,
-            request: &PointValue,
-            name: &str,
-        ) -> Result<PointValue, String> {
+        /// What stands on a point; open where there is none.
+        fn value(&self, point: u32) -> Value {
+            let read = |board: &Rk3308Board| board.wiring.get(&board.chip(), point).ok();
+            self.board.as_ref().and_then(read).unwrap_or(Value::Open)
+        }
+
+        fn set(&mut self, point: u32, value: &Value) -> Result<(), String> {
             let board = self.board.as_mut().ok_or("this board has no points")?;
             let mut chip = board.chip.lock().unwrap_or_else(|e| e.into_inner());
-            Ok(match opcode {
-                op::POINT => PointValue::new(board.wiring.point(name)?, &Value::Open),
-                op::SET_POINT => {
-                    let value = request.value().ok_or("a value of an unknown kind")?;
-                    board.wiring.set(&mut chip, request.point, &value)?;
-                    PointValue::new(request.point, &value)
-                }
-                _ => PointValue::new(request.point, &board.wiring.get(&chip, request.point)?),
-            })
+            board.wiring.set(&mut chip, point, value)
+        }
+
+        /// Look a point up, put a value on it or read it.
+        fn point(&mut self, opcode: u32, command: &Envelope) -> Result<PointValue, String> {
+            let board = self.board.as_ref().ok_or("this board has no points")?;
+            if opcode == op::POINT {
+                let name = command.get::<Text>().as_string();
+                return Ok(PointValue::new(board.wiring.point(&name)?, &Value::Open));
+            }
+            let request: PointValue = command.get();
+            if opcode == op::GET_POINT {
+                let value = board.wiring.get(&board.chip(), request.point)?;
+                return Ok(PointValue::new(request.point, &value));
+            }
+            let value = request.value().ok_or("a value of an unknown kind")?;
+            self.set(request.point, &value)?;
+            Ok(PointValue::new(request.point, &value))
         }
 
         fn quantum(
@@ -206,6 +202,9 @@ mod worker {
             let mut reply = QuantumReply::zeroed();
             reply.path = path::SLICE;
             self.deliver(worker)?;
+            for set in request.sets() {
+                self.set(set.point, &set.value().ok_or("a value of an unknown kind")?)?;
+            }
             if request.flags & NOTIFY_DECISION != 0 {
                 worker.decide(path::SLICE);
             }
@@ -225,9 +224,15 @@ mod worker {
                         reply.stop = stop::REQUESTED;
                         self.ended = Some(end);
                         let tick = self.ticks(self.machine.now());
-                        let value = u32::from(end == Stop::Reset);
+                        let asked = if end == Stop::Reset {
+                            power::RESET
+                        } else {
+                            power::OFF
+                        };
+                        // What the guest wrote before it ended comes first.
+                        self.collect();
                         self.waiting
-                            .push_back(Event::new(tick, GUEST_POWER, 0, value));
+                            .push_back(Event::new(tick, GUEST_POWER, asked, 0));
                     }
                     Err(fault) => {
                         reply.stop = stop::FAULT;
@@ -240,6 +245,7 @@ mod worker {
             }
             self.flush(worker)?;
             reply.status = self.status()?;
+            reply.read_points(request, |point| self.value(point));
             Ok(reply)
         }
 
@@ -265,12 +271,27 @@ mod worker {
         }
     }
 
-    fn open(worker: &Worker, init: &InitRequest) -> Result<Guest, String> {
+    /// A number as the board's text writes it.
+    fn number(word: &str) -> Option<u64> {
+        word.strip_prefix("0x").map_or_else(
+            || word.parse().ok(),
+            |hex| u64::from_str_radix(hex, 16).ok(),
+        )
+    }
+
+    fn open(worker: &Worker, text: &str) -> Result<Guest, String> {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let ["entry", pc, tree] = words[..] else {
+            return Err("expected the line entry PC TREE".into());
+        };
+        let (Some(pc), Some(tree)) = (number(pc), number(tree)) else {
+            return Err(format!("unreadable {text:?}"));
+        };
         let (host, len) = worker.ram();
         // SAFETY: the shared region outlives the machine, which is dropped
         // before the worker; the host writes RAM only between commands.
         let mut machine = unsafe { Machine::over(Native::new()?, host, len)? };
-        linux::start(&mut machine.cpu, u64::from(init.pc), u64::from(init.r2))?;
+        linux::start(&mut machine.cpu, pc, tree)?;
         Ok(Guest {
             machine,
             board: None,
@@ -284,6 +305,7 @@ mod worker {
         // SAFETY: as in `open`.
         let mut machine = unsafe { Machine::over_map(Native::new()?, host, len, rk3308::MAP)? };
         let (mut kernel, mut tree, mut flash, mut bootargs) = (None, None, None, "");
+        let mut initrd = None;
         let mut cpus = 4;
         let mut parts = Vec::new();
         for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -291,6 +313,7 @@ mod worker {
             match key {
                 "kernel" => kernel = Some(rest),
                 "tree" => tree = Some(rest),
+                "initrd" => initrd = Some(rest),
                 "flash" => flash = Some(rest),
                 "bootargs" => bootargs = rest,
                 "cpus" => cpus = rest.parse().map_err(|_| format!("cpus {rest}"))?,
@@ -327,7 +350,15 @@ mod worker {
             .unwrap_or_default();
         let bootargs = format!("{own} {bootargs}");
         let memory = rk3308::LINUX_BASE..rk3308::RAM_BASE + len as u64;
-        linux::load_with_tree(&mut machine, memory, &kernel, &tree, None, bootargs.trim())?;
+        let initrd = initrd.map(|path| read("initrd", Some(path))).transpose()?;
+        linux::load_with_tree(
+            &mut machine,
+            memory,
+            &kernel,
+            &tree,
+            initrd.as_deref(),
+            bootargs.trim(),
+        )?;
         Ok(Guest {
             machine,
             board: Some(Rk3308Board { chip, wiring }),
@@ -338,7 +369,7 @@ mod worker {
 
     /// Serve the host until it sends `SHUTDOWN` or goes away.
     pub fn serve(args: &WorkerArgs) -> Result<(), IpcError> {
-        let mut worker = Worker::attach(args, CAPS, accept)?;
+        let mut worker = Worker::attach(args, caps::BOARD, accept)?;
         let mut guest: Option<Guest> = None;
         loop {
             let command = *worker.next()?;
@@ -362,10 +393,11 @@ mod worker {
                 }
                 worker.set_generation(command.generation);
                 drop(guest.take());
+                let text = command.get::<BoardText>().as_string();
                 let opened = if worker.profile().id == PROFILE_RK3308 {
-                    open_rk3308(&worker, &command.get::<InitRequest>().board.as_string())
+                    open_rk3308(&worker, &text)
                 } else {
-                    open(&worker, &command.get())
+                    open(&worker, &text)
                 };
                 match opened.and_then(|mut g| Ok((g.status()?, g))) {
                     Ok((reply, opened)) => {
@@ -397,13 +429,10 @@ mod worker {
                     Ok(regs) => worker.reply(status::OK, &regs)?,
                     Err(e) => worker.reply_text(status::ENGINE_ERROR, &e)?,
                 },
-                op::POINT | op::SET_POINT | op::GET_POINT => {
-                    let name = command.get::<Text>().as_string();
-                    match guest.point(opcode, &command.get(), &name) {
-                        Ok(reply) => worker.reply(status::OK, &reply)?,
-                        Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
-                    }
-                }
+                op::POINT | op::SET_POINT | op::GET_POINT => match guest.point(opcode, &command) {
+                    Ok(reply) => worker.reply(status::OK, &reply)?,
+                    Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
+                },
                 _ => worker.reply_empty(status::UNSUPPORTED)?,
             }
         }

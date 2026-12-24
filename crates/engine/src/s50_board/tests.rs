@@ -696,9 +696,11 @@ fn robot_map_lines_say_changes_once_and_send_only_new_path_points() {
 #[test]
 fn the_power_controller_reads_back_as_one_s50_does() {
     let mut p = sweepersim_chip_allwinner_r16::axp::Axp22x::default();
-    for (reg, value) in power_controller().options {
+    let described = &crate::robot::s50().circuits;
+    let (_, pmic) = described.iter().find(|(_, circuit)| circuit.part == "axp22x").unwrap();
+    for (reg, value) in &pmic.options {
         let byte = |text: &str| u8::from_str_radix(&text[2..], 16).unwrap();
-        p.start_at(byte(&reg), byte(&value));
+        p.start_at(byte(reg), byte(value));
     }
     // Ordered as Linux's 20 PMIC regulators, excluding regulator.0 (dummy).
     // Each tuple is (enabled, selector voltage in mV). The kernel uses

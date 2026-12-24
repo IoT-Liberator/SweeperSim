@@ -19,3 +19,17 @@ pub use pulses::Pulses;
 pub use reflective::Reflective;
 pub use sgm48752::Sgm48752;
 pub use vl6180::Vl6180;
+
+/// The quantities of a part that have points, `NAME.quantity`, in the order
+/// their point numbers follow.
+pub fn quantities(part: &str) -> &'static [&'static str] {
+    match part {
+        "icm43600" => &["accel", "gyro"],
+        "vl6180" => &["range"],
+        "sgm48752" => &["in0", "in1", "in2", "in3", "in4", "in5", "in6", "in7"],
+        "reflective" => &["reflection"],
+        "camsense_x2" => &["ranges"],
+        "pulses" => &["rate"],
+        _ => &[],
+    }
+}
