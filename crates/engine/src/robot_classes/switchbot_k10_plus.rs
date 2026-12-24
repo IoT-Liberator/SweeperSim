@@ -19,6 +19,7 @@ mod wiring;
 use super::{library::LibraryRobot, Class, ClassOptions, Processors, Robot as Session, SessionOption, Setup};
 use crate::{
     session::{SlotId, SlotImage},
+    observe::readouts::Readouts,
     physics::disturbances::Disturbance,
     processor::{Happened, Level, Processor, Value},
     robot::{self, Robot},
@@ -168,9 +169,11 @@ impl SwitchbotK10Plus {
     /// that its description calls `processor`, the pack at `charge`.
     pub(crate) fn open(
         robot: Arc<Robot>, mut chip: Box<dyn Processor>, processor: &str, room: &Room, charge: Option<f64>,
+        readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
         let wiring = Wiring::resolve(&robot, chip.as_ref(), processor)?;
         let mut world = World::new(robot.clone());
+        world.publish_to(readouts);
         let surveyed = world.survey(0, room)?;
         if !surveyed.has_place_for(&robot) {
             return Err("scene start overlaps obstacle or boundary".into());

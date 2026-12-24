@@ -19,7 +19,7 @@ pub(crate) use stepped::Timed;
 
 use crate::{
     dock::Charging,
-    observe::latest_io,
+    observe::{latest_io, readouts::Readouts},
     physics::{self, PhysicsHandle, Reply, Request},
     robot::Robot,
     scene::geometry_files::GroundSpec,
@@ -127,6 +127,8 @@ pub(crate) struct World {
     pub(crate) body: Option<Body>,
     pub(crate) switches: switches_and_keys::SwitchesAndKeys,
     pub(crate) charging: Option<Charging>,
+    /// Where a viewer reads this body; one of its own until its owner says.
+    readouts: Option<Arc<Readouts>>,
     /// The motors' sense: what flows and turns.
     pub(crate) motors: motors::Feedback,
     /// The wheel duty over the span that runs, and when it was last looked at
@@ -148,6 +150,7 @@ impl World {
     pub(crate) fn new(robot: Arc<Robot>) -> Self {
         Self {
             motors: motors::Feedback::new(robot.clone(), 0),
+            readouts: None,
             mean: Default::default(),
             seen_at: 0,
             wall: None,
@@ -161,6 +164,18 @@ impl World {
             charging: None,
             table: None,
             room: false,
+        }
+    }
+
+    /// Publish to `readouts`, said before the body first moves.
+    pub(crate) fn publish_to(&mut self, readouts: Arc<Readouts>) {
+        self.readouts = Some(readouts);
+    }
+
+    /// The row of the instant [`Self::take_live`] gave, completed by its MCU.
+    pub(crate) fn publish_live(&self, row: latest_io::RobotLiveV1) {
+        if let Some(readouts) = &self.readouts {
+            readouts.live.publish(row);
         }
     }
 
@@ -234,7 +249,8 @@ impl World {
     /// The body moves from now on.
     pub(crate) fn start(&mut self, now: u64, out: &dyn Outputs) -> Readings {
         if self.physics.is_none() {
-            self.physics = Some(PhysicsHandle::with_robot(self.robot.clone(), self.standalone));
+            let readouts = self.readouts.get_or_insert_default().clone();
+            self.physics = Some(PhysicsHandle::with_robot(self.robot.clone(), readouts, self.standalone));
         }
         let mut changes = Vec::new();
         self.motors = self.connect_motors(now, out, &mut changes);

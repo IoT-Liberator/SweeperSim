@@ -39,7 +39,10 @@ impl World {
         }
         self.integrate_charging(0, 0., out, &mut changes);
         at(0, changes, &mut timed);
-        let physics = self.physics.get_or_insert_with(|| PhysicsHandle::with_robot(self.robot.clone(), false));
+        let physics = self.physics.get_or_insert_with(|| {
+            let readouts = self.readouts.get_or_insert_default().clone();
+            PhysicsHandle::with_robot(self.robot.clone(), readouts, false)
+        });
         if record {
             physics.send(Request::Record);
         }

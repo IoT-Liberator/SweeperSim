@@ -123,7 +123,7 @@ fn open_sending(sends: Vec<(u64, u8)>) -> (SwitchbotK10Plus, Script) {
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let ground = Default::default();
     let room = Room { width: 80, height: 60, cell: 0.05, at: [2., 1.5, 0.], grid: &grid, edge: None, ground: &ground };
-    let class = SwitchbotK10Plus::open(robot, Box::new(chip), "linux", &room, None).unwrap();
+    let class = SwitchbotK10Plus::open(robot, Box::new(chip), "linux", &room, None, Default::default()).unwrap();
     (class, script)
 }
 

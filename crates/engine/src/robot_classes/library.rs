@@ -82,7 +82,7 @@ impl LibraryRobot {
         let Processors::Libraries(graph) = &setup.processors else {
             return Err("this board's chips run no firmware libraries here".into());
         };
-        let engine = Engine::open(graph, &setup.scene, setup.battery_soc)?;
+        let engine = Engine::open(graph, &setup.scene, setup.battery_soc, setup.readouts.clone())?;
         Ok(Self {
             engine,
             processors: graph.robot.processors.clone(),

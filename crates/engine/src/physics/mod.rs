@@ -32,7 +32,7 @@ pub(crate) mod soft;
 use crate::{
     sensors::imu,
     sensors::lidar,
-    observe::physics_history as history,
+    observe::{physics_history as history, readouts::Readouts},
     robot,
     observe::latest_io,
     scene::grid_boxes,
@@ -81,10 +81,10 @@ pub struct PhysicsHandle {
 impl PhysicsHandle {
     #[cfg(test)]
     pub fn new() -> Self {
-        Self::with_robot(robot::s50().clone(), false)
+        Self::with_robot(robot::s50().clone(), Default::default(), false)
     }
 
-    pub(crate) fn with_robot(robot: std::sync::Arc<robot::Robot>, bench: bool) -> Self {
+    pub(crate) fn with_robot(robot: std::sync::Arc<robot::Robot>, readouts: std::sync::Arc<Readouts>, bench: bool) -> Self {
         let (req_tx, req_rx) = mpsc::sync_channel::<Request>(0);
         let (rep_tx, rep_rx) = mpsc::sync_channel::<Reply>(0);
 
@@ -93,12 +93,8 @@ impl PhysicsHandle {
             .spawn(move || {
                 let mut worker = Worker::with_model(&robot.model);
                 worker.cleaning = robot.motor_feedback.as_ref().and_then(|m| m.cleaning);
-                worker.truth = true_pose::Writer::begin();
-                let ring = if bench { &history::BENCH_HISTORY } else { &history::ROBOT_HISTORY };
-                worker.viewer = Some(Viewer::new(
-                    ring, crate::observe::soft_skin::slot(bench), worker.truth.identity().0,
-                    (!bench).then_some(&latest_io::ROBOT),
-                ));
+                worker.truth = true_pose::Writer::begin(readouts.truth.clone());
+                worker.viewer = Some(Viewer::new(readouts, worker.truth.identity().0, !bench));
                 loop {
                     let Ok(req) = req_rx.recv() else { break };
                     let shutdown = matches!(req, Request::Shutdown);

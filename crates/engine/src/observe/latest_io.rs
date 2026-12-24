@@ -90,23 +90,14 @@ const WORDS: usize = 23;
 
 /// A sequence lock like truth's. All payload accesses are atomic, even a
 /// copy discarded after a collision. A new run immediately hides old data.
+#[derive(Default)]
 pub(crate) struct Slot {
     owner: AtomicU32,
     stamp: AtomicU64,
     data: [AtomicU64; WORDS],
 }
 
-pub(crate) static ROBOT: Slot = Slot::new();
-
 impl Slot {
-    pub(crate) const fn new() -> Self {
-        Self {
-            owner: AtomicU32::new(0),
-            stamp: AtomicU64::new(0),
-            data: [const { AtomicU64::new(0) }; WORDS],
-        }
-    }
-
     pub(crate) fn begin(&self, run: u32) {
         self.owner.fetch_max(run, Ordering::AcqRel);
     }
@@ -151,10 +142,6 @@ impl Slot {
     }
 }
 
-pub(crate) fn publish(row: RobotLiveV1) {
-    ROBOT.publish(row);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,7 +179,7 @@ mod tests {
         assert_eq!(offset_of!(RobotLiveV1, raw_gyro), 160);
         assert_eq!(offset_of!(RobotLiveV1, imu_hz), 172);
         assert_eq!(offset_of!(RobotLiveV1, rays), 176);
-        let slot = Slot::new();
+        let slot = Slot::default();
         assert_eq!(slot.read(), None);
         slot.begin(1);
         slot.publish(sample(1, 1));
@@ -214,7 +201,7 @@ mod tests {
     #[test]
     fn concurrent_readers_see_only_complete_ordered_samples() {
         const STEPS: u64 = 50_000;
-        let slot = Slot::new();
+        let slot = Slot::default();
         slot.begin(7);
         let start = Barrier::new(4);
         thread::scope(|scope| {

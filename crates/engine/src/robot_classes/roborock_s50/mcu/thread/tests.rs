@@ -101,7 +101,7 @@ fn the_mcu_half_echoes_alone() {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let scene = format!("lidar 80 60 0.05 2 1.5 0 {grid}");
-    let mut half = McuThread::open(&image, None, crate::robot::s50().clone(), &scene, false, None).unwrap();
+    let mut half = McuThread::open(&image, None, crate::robot::s50().clone(), &scene, false, None, Default::default()).unwrap();
     std::fs::remove_file(image).unwrap();
     let still = Table { driven: false, rpm: 0.0 };
     half.step(72_000, ApInputs::default(), still).unwrap();

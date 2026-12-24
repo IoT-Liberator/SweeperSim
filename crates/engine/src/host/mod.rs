@@ -534,6 +534,8 @@ struct Built {
     plan: session_loop::RobotPlan,
     capabilities: Capabilities,
     start: Pose,
+    /// The MCU alone, whose readouts in the application are the bench's.
+    mcu_alone: bool,
 }
 
 impl EngineHost {
@@ -619,12 +621,13 @@ impl EngineHost {
                 let battery_soc = config.battery_soc;
                 let initial = crate::robot_classes::library_clock(0, &processors);
                 let class = crate::robot_classes::class_of(graph.robot.board.as_deref());
-                let setup = move || crate::robot_classes::Setup {
+                let setup = move |readouts| crate::robot_classes::Setup {
                     processors: crate::robot_classes::Processors::Libraries(graph.clone()),
                     scene: spec.clone(),
                     end: None,
                     sample_ms,
                     scene_state: scene_state.clone(),
+                    readouts,
                     battery_soc,
                     trace: false,
                     observer: None,
@@ -640,7 +643,7 @@ impl EngineHost {
                     initial,
                     scheduled: None,
                 };
-                Ok(Built { mode, processors, floors, plan, capabilities, start })
+                Ok(Built { mode, processors, floors, plan, capabilities, start, mcu_alone: false })
             }
             // Chips a session steps and paces: one processor that does both, or
             // the board's MCU without its Linux processor. A pair of them runs
@@ -703,7 +706,7 @@ impl EngineHost {
         let floors = robot.floor_names();
         let (seed, battery_soc) = (config.seed, config.battery_soc);
         let class = crate::robot_classes::class_of(robot.board.as_deref());
-        let setup = move || crate::robot_classes::Setup {
+        let setup = move |readouts| crate::robot_classes::Setup {
             processors: crate::robot_classes::Processors::Images {
                 robot: robot.clone(),
                 images: images.clone(),
@@ -713,6 +716,7 @@ impl EngineHost {
             end: None,
             sample_ms,
             scene_state: scene_state.clone(),
+            readouts,
             battery_soc,
             trace: false,
             observer: None,
@@ -732,7 +736,7 @@ impl EngineHost {
             initial: at_time_zero(),
             scheduled: None,
         };
-        Ok(Built { mode, processors, floors, plan, capabilities, start })
+        Ok(Built { mode, processors, floors, plan, capabilities, start, mcu_alone: alone })
     }
 
     fn build_emulated(
@@ -816,7 +820,7 @@ impl EngineHost {
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
         let (seed, battery_soc) = (config.seed, config.battery_soc);
         let chosen = (config.coupling == Coupling::Parallel, config.board);
-        let setup = move || {
+        let setup = move |readouts| {
             let (parallel, board) = chosen;
             crate::robot_classes::Setup {
                 processors: crate::robot_classes::Processors::Images { robot: robot.clone(), images: images.clone(), seed },
@@ -824,6 +828,7 @@ impl EngineHost {
                 end: None,
                 sample_ms: 200,
                 scene_state: scene_state.clone(),
+                readouts,
                 battery_soc,
                 trace: false,
                 observer: None,
@@ -851,7 +856,7 @@ impl EngineHost {
             initial: at_time_zero(),
             scheduled,
         };
-        Ok(Built { mode, processors, floors, plan, capabilities, start })
+        Ok(Built { mode, processors, floors, plan, capabilities, start, mcu_alone: false })
     }
 
     /// `create` with a receiver of the observer text projection of the run:
@@ -897,6 +902,10 @@ impl EngineHost {
             initial,
             start: built.start,
             observer,
+            readouts: match role {
+                SessionRole::Application => crate::observe::readouts::application(built.mcu_alone),
+                SessionRole::Independent => Default::default(),
+            },
             processors: built.processors,
             floors: built.floors,
         }));

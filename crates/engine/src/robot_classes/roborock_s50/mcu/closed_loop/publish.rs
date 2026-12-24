@@ -75,7 +75,7 @@ impl McuHalf {
                     rec.power(row.ticks, body.duty, &self.world.motors, board, &self.chip);
                 }
             }
-            latest_io::publish(row);
+            self.world.publish_live(row);
         }
     }
 }

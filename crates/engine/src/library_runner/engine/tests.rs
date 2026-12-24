@@ -70,7 +70,7 @@ fn firmware_engine(name: &str) -> (Engine, Arc<crate::robot::Robot>) {
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let spec = SceneSpec::parse(&format!("lidar 80 60 0.05 2 1.5 0.3 {grid}")).unwrap();
     let graph = Graph::of(robot.clone(), &[("all".to_string(), library.clone())]).unwrap();
-    let engine = Engine::open(&graph, &spec, None).unwrap();
+    let engine = Engine::open(&graph, &spec, None, Default::default()).unwrap();
     std::fs::remove_file(library).unwrap();
     (engine, robot)
 }
@@ -129,7 +129,7 @@ fn pair(library: &std::path::Path) -> Graph {
 fn two_libraries_talk_through_their_ports() {
     let library = crate::library_runner::firmware::test_library("talk");
     let graph = pair(&library);
-    let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None).unwrap();
+    let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None, Default::default()).unwrap();
     std::fs::remove_file(library).unwrap();
     let mut printed = Vec::new();
     for ms in 0..60 {
@@ -148,7 +148,7 @@ fn a_recording_of_firmware_replays() {
     let mut graph = pair(&library);
     graph.record =
         Some(crate::host::RecordInputs { path: file.clone(), from_ms: 0, to_ms: None, max_bytes: 1 << 20, slot: None });
-    let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None).unwrap();
+    let mut engine = Engine::open(&graph, &SceneSpec::parse(&room()).unwrap(), None, Default::default()).unwrap();
     for _ in 0..60 {
         engine.tick().unwrap();
     }
@@ -213,7 +213,7 @@ fn pause_step_and_resume_are_answered_without_a_trace() {
     let library = crate::library_runner::firmware::test_library("talk");
     let mut lines = ["pause", "step", "resume", "quit"].into_iter();
     let mut said = Vec::new();
-    worker(&pair(&library), &room(), None, None, &mut said, &mut |_| Ok(lines.next().map(String::from))).unwrap();
+    worker(&pair(&library), &room(), None, None, Default::default(), &mut said, &mut |_| Ok(lines.next().map(String::from))).unwrap();
     std::fs::remove_file(library).unwrap();
     let said = String::from_utf8(said).unwrap();
     let answers: Vec<&str> = said.lines().filter(|line| line.starts_with("CONTROL_")).collect();

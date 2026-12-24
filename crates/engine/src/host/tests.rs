@@ -84,7 +84,7 @@ const FAILS_ON_INPUT: Class = class(|setup| fake(setup, FakeFault::Input));
 const FAILS_TO_CLOSE: Class = class(|setup| fake(setup, FakeFault::Closing));
 
 fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
-    let setup = || {
+    let setup = |readouts| {
         let robot = Arc::new(crate::robot::s50().clone().as_ref().clone());
         let config = SceneConfig { asset: "unused".into(), start: StartPose::Dock };
         Setup {
@@ -93,6 +93,7 @@ fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
             end: None,
             sample_ms: 1,
             scene_state: Arc::new(SceneState { revision: 0, config, objects: Vec::new() }),
+            readouts,
             battery_soc: None,
             trace: false,
             observer: None,
@@ -146,6 +147,7 @@ fn handle_planned(capabilities: Capabilities, end: Option<u64>, plan: RobotPlan)
         initial: clock(0),
         start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
         observer: None,
+        readouts: Default::default(),
         processors: crate::robot::resolve_value("roborock_s50").unwrap().robot.processors,
         floors: Vec::new(),
     })

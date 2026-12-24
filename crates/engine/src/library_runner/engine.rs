@@ -27,6 +27,7 @@ use crate::robot::Role;
 use crate::library_runner::link::{Link, LinkConfig};
 use crate::library_runner::recording::Tape;
 use std::sync::Arc;
+use crate::observe::readouts::Readouts;
 
 /// Immutable wiring for one robot in one world. Each launch or reset
 /// loads every library afresh.
@@ -381,17 +382,23 @@ pub(crate) struct Engine {
 
 impl Engine {
     /// Load the graph's libraries into a world. `soc` is the pack's charge at
-    /// time zero for the board model.
-    pub(crate) fn open(graph: &Graph, scene: &SceneSpec, soc: Option<f64>) -> Result<Self, String> {
-        Self::load(graph, scene, None, soc)
+    /// time zero for the board model; `readouts` is where its physics publishes.
+    pub(crate) fn open(
+        graph: &Graph,
+        scene: &SceneSpec,
+        soc: Option<f64>,
+        readouts: Arc<Readouts>,
+    ) -> Result<Self, String> {
+        Self::load(graph, scene, None, soc, readouts)
     }
 
     fn open_recorded(
         graph: &Graph,
         scene: &SceneSpec,
         recorder: Option<crate::observe::telemetry::Recorder>,
+        readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
-        Self::load(graph, scene, recorder, None)
+        Self::load(graph, scene, recorder, None, readouts)
     }
 
     fn load(
@@ -399,6 +406,7 @@ impl Engine {
         scene: &SceneSpec,
         recorder: Option<crate::observe::telemetry::Recorder>,
         soc: Option<f64>,
+        readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
         // Two processors are wired to each other; one has nobody to talk to.
         let link = match graph.libraries.len() {
@@ -432,7 +440,7 @@ impl Engine {
                 written.storage(slot as u8, firmware.storage())?;
             }
         }
-        let mut engine = Self::world(&graph.robot, scene, recorder, processors, soc)?;
+        let mut engine = Self::world(&graph.robot, scene, recorder, processors, soc, readouts)?;
         engine.tape = tape;
         engine.link = link.map(Link::new);
         if graph.seed != 0 {
@@ -443,9 +451,10 @@ impl Engine {
 
     fn world(
         robot: &Arc<crate::robot::Robot>, scene: &SceneSpec, recorder: Option<crate::observe::telemetry::Recorder>,
-        processors: Vec<Firmware>, soc: Option<f64>,
+        processors: Vec<Firmware>, soc: Option<f64>, readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
         let mut world = World::new(robot.clone());
+        world.publish_to(readouts);
         let room = world.survey(0, &scene.room())?;
         if !room.has_place_for(robot) {
             return Err("scene start overlaps obstacle or boundary".into());
@@ -777,6 +786,7 @@ pub(super) fn worker(
     scene: &str,
     seconds: Option<f64>,
     recorder: Option<crate::observe::telemetry::Recorder>,
+    readouts: Arc<Readouts>,
     out: &mut dyn Write,
     control: &mut dyn FnMut(bool) -> Result<Option<String>, String>,
 ) -> Result<(), String> {
@@ -786,7 +796,7 @@ pub(super) fn worker(
         }
     }
     let scene = SceneSpec::parse(scene)?;
-    let mut engine = Engine::open_recorded(graph, &scene, recorder)?;
+    let mut engine = Engine::open_recorded(graph, &scene, recorder, readouts)?;
     let mut text = ObserverText::default();
     let mut wall = Instant::now();
     let mut origin = 0;

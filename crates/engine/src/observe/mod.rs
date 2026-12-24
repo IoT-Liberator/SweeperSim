@@ -4,6 +4,7 @@
 
 pub mod latest_io;
 pub mod physics_history;
+pub mod readouts;
 pub(crate) mod soft_skin;
 pub(crate) mod telemetry;
 pub mod true_pose;

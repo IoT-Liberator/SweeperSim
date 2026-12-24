@@ -46,36 +46,29 @@ pub(super) fn record_step(sequence: u64) -> bool {
 pub(super) struct Viewer {
     pub(super) recording: bool,
     pub(super) captured: Option<Box<Captured>>,
-    pub(super) history: &'static history::History,
-    pub(super) skins: &'static crate::observe::soft_skin::Slot,
+    /// Where the steps, the skin and the live row go.
+    pub(super) readouts: std::sync::Arc<Readouts>,
     pub(super) sequence: u64,
     pub(super) velocity: Option<[f64; 3]>,
-    /// Only robot workers have an inspector. A standalone MCU bench can
-    /// take the process-wide truth slot without taking these readings.
-    pub(super) inspector: Option<&'static latest_io::Slot>,
+    /// Only robot workers publish live rows; an MCU alone publishes the rest.
+    pub(super) live: bool,
     pub(super) boundary: Option<latest_io::RobotLiveV1>,
     /// Acquisition counter at the last stop, independent of the ray stream.
     pub(super) sweep_start: u64,
 }
 
 impl Viewer {
-    pub(super) fn new(
-        history: &'static history::History,
-        skins: &'static crate::observe::soft_skin::Slot,
-        run: u32,
-        inspector: Option<&'static latest_io::Slot>,
-    ) -> Self {
-        history.begin(run);
-        skins.begin(run);
-        if let Some(slot) = inspector {
-            slot.begin(run);
+    pub(super) fn new(readouts: std::sync::Arc<Readouts>, run: u32, live: bool) -> Self {
+        readouts.history.begin(run);
+        readouts.skin.begin(run);
+        if live {
+            readouts.live.begin(run);
         }
         Self {
-            history,
-            skins,
+            readouts,
             sequence: 0,
             velocity: None,
-            inspector,
+            live,
             boundary: None,
             recording: false,
             captured: None,

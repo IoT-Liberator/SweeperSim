@@ -21,6 +21,7 @@ pub(crate) const IMAGE_BUTTONS: [&str; 2] = ["start", "dock"];
 
 use crate::{
     library_runner::engine::{Graph, SceneSpec},
+    observe::readouts::Readouts,
     processor::{Inspect, Inspected},
     robot::Robot as Description,
     session::{
@@ -56,6 +57,8 @@ pub(crate) struct Setup {
     /// Ground-truth and actuator samples are published at this interval.
     pub sample_ms: u64,
     pub scene_state: Arc<SceneState>,
+    /// Where the robot's physics publishes what a viewer reads.
+    pub readouts: Arc<Readouts>,
     pub battery_soc: Option<f64>,
     pub trace: bool,
     /// The apps' observer text goes here.

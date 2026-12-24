@@ -179,7 +179,7 @@ impl Running {
         let halves = Halves::open(&config, publish, options.telemetry.take(), |telemetry| {
             let Motion { firmware, library, trace_duty } = &motion;
             let robot = config.robot.clone();
-            let mcu = McuThread::open(firmware, library.as_deref(), robot, &config.scene, *trace_duty, telemetry)?;
+            let mcu = McuThread::open(firmware, library.as_deref(), robot, &config.scene, *trace_duty, telemetry, setup.readouts.clone())?;
             Ok(Box::new(mcu) as Box<dyn Mcu>)
         })?;
         let map_dir = std::env::var_os("SWEEPERSIM_MAP_DUMP").map(Into::into);

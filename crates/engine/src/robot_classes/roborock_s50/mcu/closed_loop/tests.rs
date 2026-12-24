@@ -574,7 +574,7 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
 
     let without = trial(None);
     // A private slot keeps other tests' simultaneous workers independent.
-    let slot = &latest_io::Slot::new();
+    let slot = &latest_io::Slot::default();
     let with = thread::scope(|scope| {
         let (hold, done) = mpsc::channel::<()>();
         let reader = scope.spawn(move || {

@@ -72,7 +72,7 @@ impl Running {
             end: setup.end,
         })?;
         let mut class = SwitchbotK10Plus::open(
-            robot.clone(), Box::new(chip), &slot, &setup.scene.room(), setup.battery_soc,
+            robot.clone(), Box::new(chip), &slot, &setup.scene.room(), setup.battery_soc, setup.readouts.clone(),
         )?;
         class.reseed(*seed);
         let sample_step = setup.sample_ms.max(1) * tick::PER_MS;

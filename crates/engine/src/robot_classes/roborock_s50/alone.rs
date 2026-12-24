@@ -98,6 +98,7 @@ impl Alone {
             Err(error) => return Err(error),
         };
         half.world.standalone = true;
+        half.world.publish_to(setup.readouts.clone());
         let lines = bench.desk.zip(out).map(|(desk, out)| Lines {
             desk,
             out,

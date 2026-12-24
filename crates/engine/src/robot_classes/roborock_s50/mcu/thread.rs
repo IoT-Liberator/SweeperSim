@@ -8,6 +8,7 @@ use crate::processor::{Inspect, Inspected};
 use crate::{
     processor::{Processor, Value},
     library_runner::engine::SceneSpec,
+    observe::readouts::Readouts,
     sensors::lidar::Table,
     McuHalf, Options,
 };
@@ -43,6 +44,7 @@ impl McuThread {
         firmware: &Path, library: Option<&Path>, robot: std::sync::Arc<crate::robot::Robot>,
         scene: &str, trace_duty: bool,
         recorder: Option<crate::observe::telemetry::Recorder>,
+        readouts: std::sync::Arc<Readouts>,
     ) -> Result<Self, String> {
         let library = library.map(Path::to_owned);
         let opts = Options {
@@ -63,7 +65,7 @@ impl McuThread {
         let join = thread::Builder::new()
             .name("sweepersim-stm32".into())
             .spawn(move || {
-                let mut bench = match initialize(&opts, library.as_deref(), &scene, robot) {
+                let mut bench = match initialize(&opts, library.as_deref(), &scene, robot, readouts) {
                     Ok(bench) => bench,
                     Err(error) => {
                         let _ = startup.send(Err(error));
@@ -242,7 +244,13 @@ fn advance(rx: ApInputs, bench: &mut McuHalf, opts: &Options, ticks: u64) -> Res
     Ok(())
 }
 
-fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::sync::Arc<crate::robot::Robot>) -> Result<McuHalf, String> {
+fn initialize(
+    opts: &Options,
+    processor: Option<&Path>,
+    line: &str,
+    robot: std::sync::Arc<crate::robot::Robot>,
+    readouts: std::sync::Arc<Readouts>,
+) -> Result<McuHalf, String> {
     let scene = SceneSpec::parse(line)?;
     let mut bench = if let Some(path) = processor {
         use crate::library_runner::register_library::{RegisterLibrary, MCU, S50};
@@ -256,6 +264,7 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
         let bytes = std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?;
         McuHalf::boot(opts, &bytes, robot)?
     };
+    bench.world.publish_to(readouts);
     bench.drive(0.0, 0.0);
     bench.attach_scene((scene.width, scene.height, scene.cell), &scene.grid, scene.start, scene.edge, &scene.ground)?;
     // Match the initial live lidar snapshot, consuming no simulated time.

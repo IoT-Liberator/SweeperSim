@@ -9,6 +9,7 @@
 //! `Shared::status`, then `Shared::store`. The owner never takes `control`.
 
 use super::{session_loop::RobotPlan, store::EventStore};
+use crate::observe::readouts::Readouts;
 use crate::processor::{Inspect, Inspected};
 use crate::session::*;
 use std::{
@@ -41,6 +42,7 @@ pub(crate) struct Launch {
     /// Inputs admitted before `start`, in admission order.
     pub injections: Vec<(u64, Injection)>,
     pub observer: Option<Box<dyn Write + Send>>,
+    pub readouts: Arc<Readouts>,
 }
 
 /// Run-rate bookkeeping. Wall quantities are diagnostics only.
@@ -295,6 +297,8 @@ struct Control {
 }
 
 pub(crate) struct Handle {
+    /// What a viewer reads of the runs of this session.
+    readouts: Arc<Readouts>,
     id: SessionId,
     role: SessionRole,
     mode: RunMode,
@@ -351,6 +355,7 @@ pub(crate) struct HandleParts {
     pub initial: Clock,
     pub start: Pose,
     pub observer: Option<Box<dyn Write + Send>>,
+    pub readouts: Arc<Readouts>,
     pub processors: Vec<crate::robot::ProcessorSpec>,
     pub floors: Vec<String>,
 }
@@ -368,6 +373,7 @@ impl Handle {
         let shared = Arc::new(Shared::new(key, clock, scene.clone(), parts.start, pace, &parts.processors, limit));
         Self {
             lanes: crate::robot::lanes(&parts.processors),
+            readouts: parts.readouts,
             floors: parts.floors,
             id: parts.id,
             role: parts.role,
@@ -572,6 +578,7 @@ impl Session for Handle {
             trace: status.trace,
             injections: std::mem::take(&mut control.early),
             observer: control.observer.take(),
+            readouts: self.readouts.clone(),
         };
         drop(status);
         let (mailbox, inbox) = mpsc::channel();
@@ -816,6 +823,11 @@ impl Session for Handle {
             channel_counts: Vec::new(),
             counters: status.metrics.counters.clone(),
         })
+    }
+
+    fn readouts(&self, key: SessionKey) -> SessionResult<Arc<Readouts>> {
+        drop(self.check(key)?);
+        Ok(self.readouts.clone())
     }
 
     fn events(&self, key: SessionKey, query: EventQuery) -> SessionResult<EventPage> {

@@ -2,6 +2,7 @@
 //! The exports a viewer reads while a run is going.
 
 use super::*;
+use crate::observe::readouts::application;
 
 /// The simulation's true state, as the physics worker last published it
 /// (see `observe/true_pose.rs`): a read-only side channel that nothing in the simulation
@@ -9,9 +10,9 @@ use super::*;
 /// field the caller has set to its `sizeof` (144). Returns 0 with the
 /// snapshot stored; `NO_SNAPSHOT` (4), storing nothing, when the newest run
 /// has not published yet or the call lost a race with the writer (ask again);
-/// 1 for invalid input; -1 on panic. A copy is never torn. Process-wide, with
-/// no session handle: the snapshot is the newest physics worker's, so one run
-/// at a time is meaningful. Callable from any thread at any rate.
+/// 1 for invalid input; -1 on panic. A copy is never torn. No session handle:
+/// the snapshot is that of the program's own session, so one run at a time is
+/// meaningful. Callable from any thread at any rate.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_truth_v1(out: *mut crate::observe::true_pose::TruthV1) -> c_int {
     catch_unwind(|| {
@@ -19,7 +20,7 @@ pub unsafe extern "C" fn sweepersim_native_truth_v1(out: *mut crate::observe::tr
         if out.size != crate::observe::true_pose::SIZE {
             return ERROR;
         }
-        match crate::observe::true_pose::latest() {
+        match application(false).truth() {
             Some(t) => {
                 *out = t;
                 OK
@@ -38,12 +39,12 @@ pub unsafe extern "C" fn sweepersim_native_truth_v1(out: *mut crate::observe::tr
 /// with its size field initialized, exclusively held for this call.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_robot_live_v1(out: *mut crate::observe::latest_io::RobotLiveV1) -> c_int {
-    use crate::observe::latest_io::{ROBOT, SIZE};
+    use crate::observe::latest_io::SIZE;
     catch_unwind(|| {
         if out.is_null() || !out.is_aligned() || unsafe { ptr::addr_of!((*out).size).read() } != SIZE {
             return ERROR;
         }
-        let Some(row) = ROBOT.read() else { return NO_SNAPSHOT };
+        let Some(row) = application(false).live() else { return NO_SNAPSHOT };
         unsafe { out.write(row) };
         OK
     })
@@ -79,7 +80,12 @@ pub(super) unsafe fn soft_output(out: *mut f32, capacity: u32, write: impl FnOnc
 /// for capacity * 10 floats. Capacity is in triangles.
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_soft_v1(run: u32, epoch: u32, out: *mut f32, capacity: u32) -> c_int {
-    unsafe { soft_output(out, capacity, |dst| crate::observe::soft_skin::read(run, epoch, dst)) }
+    let read = |dst: &mut [f32]| {
+        // Whichever of the two drew the run.
+        let drawn = [false, true].into_iter().map(|bench| application(bench).soft_skin(run, epoch, dst));
+        drawn.into_iter().find(|&n| n != -1).unwrap_or(-1)
+    };
+    unsafe { soft_output(out, capacity, read) }
 }
 
 /// Undeformed geometry of a soft XML file before a run. Same format and
@@ -143,15 +149,15 @@ pub unsafe extern "C" fn sweepersim_native_physics_v1(
 ) -> c_int {
     use crate::observe::physics_history as history;
     catch_unwind(|| {
-        let ring = match source {
-            0 => &history::ROBOT_HISTORY,
-            1 => &history::BENCH_HISTORY,
+        let readouts = match source {
+            0 => application(false),
+            1 => application(true),
             _ => return -1,
         };
         if out.is_null() || dropped.is_null() || capacity == 0 || unsafe { (*out).size } != history::SIZE {
             return -1;
         }
-        let (count, lost) = ring.read(run, after, capacity as usize, |i, row| unsafe { out.add(i).write(row) });
+        let (count, lost) = readouts.forces(run, after, capacity as usize, |i, row| unsafe { out.add(i).write(row) });
         unsafe { dropped.write(lost) };
         count as c_int
     })

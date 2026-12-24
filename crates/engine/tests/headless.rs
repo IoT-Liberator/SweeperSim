@@ -36,23 +36,6 @@ use std::{
 const MS: u64 = 1_000_000;
 const S: u64 = 1_000_000_000;
 
-/// The true-state slot (`sweepersim_engine::truth`) belongs to the newest physics
-/// run of the process: a run that starts silences the one before it. So a
-/// test that follows the slot through a whole run cannot share the process
-/// with another test that starts a run, and no per-run bookkeeping can save
-/// it (the watched run itself goes mute). Every test that runs a session in
-/// this process holds the lock shared; the one that reads the slot holds it
-/// exclusively, so the others still run side by side.
-static RUNS: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-fn runs_shared() -> std::sync::RwLockReadGuard<'static, ()> {
-    RUNS.read().unwrap_or_else(|e| e.into_inner())
-}
-
-fn runs_alone() -> std::sync::RwLockWriteGuard<'static, ()> {
-    RUNS.write().unwrap_or_else(|e| e.into_inner())
-}
-
 fn example_library() -> PathBuf {
     let programs = Path::new(env!("CARGO_BIN_EXE_sweepersim")).parent().unwrap();
     files::built(programs, "minimal_universal")
@@ -325,6 +308,11 @@ fn events(session: &dyn Session) -> Vec<(VirtualTime, Event)> {
 /// Create, press Start at `press_at`, run to the end; return the events.
 fn native_run(host: &EngineHost, end_s: u64, press_at: u64) -> Vec<(VirtualTime, Event)> {
     let session = host.create(SessionRole::Independent, CreateSession::Config(native_config(end_s))).unwrap();
+    finish(host, session, end_s, press_at)
+}
+
+/// Runs a created session to its end with one press, and closes it.
+fn finish(host: &EngineHost, session: Arc<dyn Session>, end_s: u64, press_at: u64) -> Vec<(VirtualTime, Event)> {
     let key = session.info().unwrap().key;
     session.inject(key, press(press_at)).unwrap();
     session.start(key).unwrap();
@@ -338,7 +326,6 @@ fn native_run(host: &EngineHost, end_s: u64, press_at: u64) -> Vec<(VirtualTime,
 
 #[test]
 fn native_deadlines_steps_and_inputs_land_exactly() {
-    let _runs = runs_shared();
     let host = EngineHost::new(HostSettings::default());
     let session = host.create(SessionRole::Independent, CreateSession::Config(native_config(30))).unwrap();
     let key = session.info().unwrap().key;
@@ -381,7 +368,6 @@ fn native_deadlines_steps_and_inputs_land_exactly() {
 
 #[test]
 fn a_long_native_step_can_be_paused() {
-    let _runs = runs_shared();
     let host = EngineHost::new(HostSettings::default());
     let session: Arc<dyn Session> = host.create(SessionRole::Independent, CreateSession::Config(native_config(3600))).unwrap();
     let key = session.info().unwrap().key;
@@ -404,7 +390,6 @@ fn a_long_native_step_can_be_paused() {
 
 #[test]
 fn pausing_a_native_session_changes_nothing_it_publishes() {
-    let _runs = runs_shared();
     let host = EngineHost::new(HostSettings::default());
     let straight = native_run(&host, 60, S);
     let session = host.create(SessionRole::Independent, CreateSession::Config(native_config(60))).unwrap();
@@ -425,68 +410,46 @@ fn pausing_a_native_session_changes_nothing_it_publishes() {
     assert_eq!(events(session.as_ref()), straight);
 }
 
-/// The true-state slot is a side channel: a thread reading it as fast as it
+/// A session's true state is a side channel: a thread reading it as fast as it
 /// can, for the whole run, leaves every event the session publishes as it
-/// was, and what it reads is a coherent, advancing stream. It holds the run
-/// lock exclusively (see `RUNS`): the slot follows the newest run only.
+/// was, and what it reads is a coherent, advancing stream.
 #[test]
 fn a_reader_polling_the_true_state_changes_nothing_a_session_publishes() {
-    let _runs = runs_alone();
     use std::sync::atomic::{AtomicBool, Ordering};
     let host = EngineHost::new(HostSettings::default());
     let alone = native_run(&host, 20, S);
+    let session = host.create(SessionRole::Independent, CreateSession::Config(native_config(20))).unwrap();
+    let readouts = session.readouts(session.info().unwrap().key).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let reader = {
         let stop = stop.clone();
         std::thread::spawn(move || {
-            // The slot is one per process: other tests of this binary publish
-            // into it while this one runs, so what is coherent is a single
-            // run's own stream, not the order of whatever came last. Keep the
-            // ordering, the first pose and the progress per run id.
-            struct Run {
-                last: (u64, u64),
-                first: [f64; 3],
-                moved: bool,
-                reads: u64,
-            }
-            let mut runs = std::collections::HashMap::<u32, Run>::new();
+            let (mut last, mut first, mut moved, mut reads) = ((0, 0), None, false, 0u64);
             while !stop.load(Ordering::Relaxed) {
-                if let Some(t) = sweepersim_engine::truth::latest() {
+                if let Some(t) = readouts.truth() {
                     assert_eq!((t.abi, t.size), (1, 144));
                     let key = (t.sequence, t.ticks);
                     assert!(t.pose.iter().all(|v| v.is_finite()));
                     assert_eq!(t.ticks % 180_000, 0, "a snapshot is taken at the start of a 2.5 ms step");
-                    let run = runs.entry(t.run).or_insert(Run { last: key, first: t.pose, moved: false, reads: 0 });
-                    assert!(key >= run.last, "run {}: {key:?} after {:?}", t.run, run.last);
-                    run.moved |= (run.first[0] - t.pose[0]).hypot(run.first[1] - t.pose[1]) > 0.05;
-                    run.last = key;
-                    run.reads += 1;
+                    assert!(key >= last, "{key:?} after {last:?}");
+                    let start = *first.get_or_insert(t.pose);
+                    moved |= (start[0] - t.pose[0]).hypot(start[1] - t.pose[1]) > 0.05;
+                    last = key;
+                    reads += 1;
                 }
             }
-            // Per run: (id, reads, last sequence, last ticks, moved). The
-            // slot still holds the end of the run before this one when the
-            // reader starts, so a run seen once is no evidence of anything.
-            let mut seen: Vec<_> = runs.iter().map(|(id, r)| (*id, r.reads, r.last.0, r.last.1, r.moved)).collect();
-            seen.sort();
-            seen
+            (reads, last.0, moved)
         })
     };
-    let watched = native_run(&host, 20, S);
+    let watched = finish(&host, session, 20, S);
     stop.store(true, Ordering::Relaxed);
-    let seen = reader.join().unwrap();
+    let (reads, sequence, moved) = reader.join().unwrap();
     assert_eq!(alone, watched, "a reader of the true state changed what the session published");
-    // Some single run was read more than a thousand times, was seen
-    // advancing coherently past 7000 steps (the watched run is 8000), and
-    // the robot moved in it.
-    assert!(
-        seen.iter().any(|&(_, reads, sequence, _, moved)| reads > 1000 && sequence > 7000 && moved),
-        "no run was read advancing past 7000 steps with the robot moving; per run (id, reads, sequence, ticks, moved): {seen:?}"
-    );
+    assert!(reads > 1000 && sequence > 7000 && moved, "reads {reads}, sequence {sequence}, moved {moved}");
 }
 
 #[test]
 fn two_native_sessions_at_once_match_their_solo_runs() {
-    let _runs = runs_shared();
     let host = Arc::new(EngineHost::new(HostSettings::default()));
     let solo: Vec<_> = [S, 3 * S].iter().map(|&at| native_run(&host, 90, at)).collect();
     let results = Arc::new(Mutex::new(BTreeMap::new()));
@@ -575,7 +538,6 @@ fn vendor_images_through_sweepersim_match_the_reference_run() {
 #[test]
 #[ignore = "needs the private OEM images; see the module documentation"]
 fn a_native_session_beside_an_emulated_one_matches_its_solo_run() {
-    let _runs = runs_shared();
     let p = private();
     let reference = std::fs::read_to_string(std::env::var_os("SWEEPERSIM_REF_60_LOG").expect("set SWEEPERSIM_REF_60_LOG")).unwrap();
     let host = Arc::new(EngineHost::new(HostSettings {
@@ -614,7 +576,6 @@ fn a_native_session_beside_an_emulated_one_matches_its_solo_run() {
 #[test]
 #[ignore = "needs the private OEM images; see the module documentation"]
 fn two_emulated_sessions_at_once_each_match_their_solo_run() {
-    let _runs = runs_shared();
     // Both boards would write the same map file names into one directory.
     assert!(std::env::var_os("SWEEPERSIM_MAP_DUMP").is_none(), "unset SWEEPERSIM_MAP_DUMP for this test");
     let p = private();
@@ -696,4 +657,31 @@ fn the_names_of_one_robot_are_listed() {
     }
     let g1 = names("xiaomi_mijia_g1_mjstg1");
     assert!(g1.contains(" wheel.left.duty ") && !g1.contains("wall_follow.code"), "{g1}");
+}
+
+#[test]
+fn two_sessions_two_histories() {
+    let host = EngineHost::new(HostSettings::default());
+    let create = || host.create(SessionRole::Independent, CreateSession::Config(native_config(2))).unwrap();
+    let (first, second) = (create(), create());
+    // The last simulated millisecond each history reaches.
+    let reached = |session: &dyn Session, ms: u64| {
+        let key = session.info().unwrap().key;
+        session.start(key).unwrap();
+        let until = RunUntil { deadline: Some(VirtualTime(ms * MS)), ..RunUntil::default() };
+        wait(session, session.run_until(key, until).unwrap());
+    };
+    reached(first.as_ref(), 1000);
+    reached(second.as_ref(), 400);
+    let history = |session: &dyn Session| {
+        let readouts = session.readouts(session.info().unwrap().key).unwrap();
+        let mut rows = Vec::new();
+        readouts.forces(0, 0, sweepersim_engine::physics_history::CAPACITY, |_, row| rows.push(row));
+        rows
+    };
+    let (a, b) = (history(first.as_ref()), history(second.as_ref()));
+    let ms = |ticks: u64| ticks / 72_000;
+    assert!(ms(a.last().expect("the first session's history").ticks) >= 990, "{}", ms(a.last().unwrap().ticks));
+    assert!(ms(b.last().expect("the second session's history").ticks) <= 400);
+    assert_ne!(a[0].run, b[0].run);
 }
