@@ -12,6 +12,8 @@
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <Grid x:Name="SessionBar" ColumnSpacing="8" MinHeight="40">
   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <TextBlock x:Name="Notice" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"/>
   <Button x:Name="Settings" ToolTipService.ToolTip="$(settings.title) (%OPEN%)" AccessKey="O">
    <Button.KeyboardAccelerators><KeyboardAccelerator Key="%OPEN.key%" Modifiers="%OPEN.modifiers%"/></Button.KeyboardAccelerators>
    <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock x:Name="RobotName" Text="$(robot.title)"/><FontIcon Glyph="&#xE70D;" FontSize="12"/></StackPanel>
@@ -308,6 +310,7 @@
         <TextBlock x:Name="FileWarning" TextWrapping="Wrap" FontSize="12"/>
         <CheckBox x:Name="MapSaving" Content="$(settings.map_saving)"/>
         <CheckBox x:Name="LibraryBoard" Content="$(settings.library_board)"/>
+        <TextBlock x:Name="LibraryBoardNote" Text="$(settings.library_board_note)" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         <Grid x:Name="BoardActions" ColumnSpacing="10">
 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 <TextBlock Text="$(settings.paths.save_tip)" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

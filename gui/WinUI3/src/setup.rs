@@ -268,6 +268,7 @@ impl Screen {
         self.show("WholeRobot", setup.offers_whole_robot())?;
         self.set_checked("WholeRobot", setup.is_whole())?;
         self.show("LibraryBoard", setup.offers_library_board())?;
+        self.show("LibraryBoardNote", setup.offers_library_board())?;
         self.set_checked("LibraryBoard", setup.library_board())?;
         self.show("BoardActions", setup.is_board())?;
         self.show("Power", setup.is_board())

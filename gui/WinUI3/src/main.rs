@@ -310,26 +310,32 @@ impl Screen {
         self.shown_run = (self.sim.running(), self.sim.paused);
         self.update_panels()?;
         self.refresh_panels()?;
+        self.block("Notice", self.warning())?;
+        self.show("Notice", !self.warning().is_empty())?;
         self.show_title();
         Ok(())
     }
-    /// Starts the session that waits for the stopped one.
+    /// What went wrong, if anything did.
+    fn warning(&self) -> &str {
+        if self.problem.is_empty() {
+            &self.sim.error
+        } else {
+            &self.problem
+        }
+    }
+    /// Starts the session that waits for the stopped one and shows the one
+    /// that has started.
     pub(crate) fn start_pending(&mut self) -> Result<()> {
-        if let Some(cfg) = self.pending.take() {
-            self.problem.clear();
-            match Session::start(cfg) {
-                Ok(session) => {
-                    self.sim = session;
-                    self.show("Placement", false)?;
-                    for id in ["Velocity", "Turn"] {
-                        get::<Slider>(&self.root, id)?.SetValue2(0.)?;
-                    }
-                    self.scene_view = Default::default();
-                    self.scene_canvas.load(&self.sim);
-                    if self.sim.config.bench() {
-                        self.click("Focus")?;
-                    }
-                }
+        if !self.busy() {
+            if let Some(cfg) = self.pending.take() {
+                self.problem.clear();
+                self.opening = Some(Opening::new(cfg));
+            }
+        }
+        if let Some((_, opened)) = self.opening.as_ref().and_then(Opening::take) {
+            self.opening = None;
+            match opened {
+                Ok(opened) => self.show_session(opened)?,
                 Err(e) => self.problem = e,
             }
         }
