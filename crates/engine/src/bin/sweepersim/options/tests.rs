@@ -103,3 +103,14 @@ fn flags_override_the_file_and_reject_unknown_names() {
     assert!(parse(&["--warp".to_string(), "9".to_string()]).is_err());
     assert!(parse(&["--for".to_string()]).is_err());
 }
+
+#[test]
+fn a_misspelt_option_names_the_nearest_one() {
+    let said = |args: &[&str]| parse(&args.iter().map(ToString::to_string).collect::<Vec<_>>()).unwrap_err();
+    let processor = "unknown option --proccessor; did you mean --processor?";
+    assert_eq!(said(&["--proccessor", "all=library:x"]), processor);
+    assert_eq!(said(&["--trce"]), "unknown option --trce; did you mean --trace?");
+    assert_eq!(said(&["--trce", "--for", "1s"]), "unknown option --trce; did you mean --trace?");
+    assert_eq!(said(&["--zzzzzzzz=1"]), "unknown option --zzzzzzzz");
+    assert_eq!(said(&["--for"]), "--for needs a value");
+}

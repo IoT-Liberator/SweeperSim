@@ -1,7 +1,7 @@
 # Names in the firmware interface
 
 This page is written from the engine's table (`crates/engine/src/sil/names.rs`); a test compares them.
-A published name never changes meaning.
+A published name never changes meaning. `sweepersim names --robot ID` lists what one robot has.
 
 A processor has only what it has on the real board: the motion processor everything but the lidar,
 the navigating one the lidar and its motor; one processor for both, and `all`, everything. A robot

@@ -227,7 +227,7 @@ version 2, refused with a sentence.
 
 ## Moving older firmware
 
-SweeperSim 0.2.0 has one firmware interface. It no longer loads libraries that export `s50_sil_v1_*`, `s50_sil_io_v1_step` or `sweepersim_sil_v2_*`. Your control code stays; the layer that talks to the simulator changes.
+SweeperSim has one firmware interface. It no longer loads libraries that export `s50_sil_v1_*`, `s50_sil_io_v1_step` or `sweepersim_sil_v2_*`. Your control code stays; the layer that talks to the simulator changes.
 
 ### Steps for everyone
 

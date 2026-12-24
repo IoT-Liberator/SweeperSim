@@ -32,7 +32,7 @@ fn one_library_drives_every_robot() {
             .arg(&room)
             .arg("--processor")
             .arg(format!("all=library:{}", file.display()))
-            .arg("--legacy-text")
+            .arg("--observer-text")
             .arg(&text)
             .output()
             .unwrap();
@@ -115,4 +115,22 @@ fn a_robot_is_offered_the_firmware_made_for_it() {
     assert_eq!(offered("builtin:roborock_s50"), slots(&[("ap", &pair), ("mcu", &pair)]));
     assert_eq!(offered("roborock_s6_pure"), slots(&[("all", &any)]));
     assert_eq!(offered("xiaomi_mijia_g1_mjstg1"), slots(&[("all", &any)]));
+}
+
+/// A library for the whole robot in one processor's slot: the answer says where it goes.
+#[test]
+fn a_library_for_the_whole_robot_is_pointed_to_its_slot() {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_robot");
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = library(&directory, "../examples/minimal-universal/minimal.c");
+    let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
+        .args(["run", "--for", "1s", "--scene"])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json"))
+        .arg("--processor")
+        .arg(format!("mcu=library:{}", file.display()))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(2), "{said}");
+    assert!(said.contains("is for the whole robot: give it as --processor all=library:"), "{said}");
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the interfaces before 0.2.0 left behind, known here and nowhere else,
+//! What earlier interfaces left behind, known here and nowhere else,
 //! so that an old library or recording is refused with a sentence that says so.
 use std::{io::Read, path::Path};
 

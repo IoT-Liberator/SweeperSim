@@ -412,10 +412,8 @@ pub(crate) fn value(robot: &Robot, source: Source, sensors: &Sensors, view: &Boa
 }
 
 /// The figures of `robot` with their values: what its body is, the same for
-/// every processor. `bauds` are the speeds of one
-/// processor's ports by name.
+/// every processor. `bauds` are the speeds of one processor's ports by name.
 pub(crate) fn figures(robot: &Robot, bauds: &[(&str, u32)]) -> Vec<(String, &'static str, f64)> {
-    // What the robot's body is, every processor may know.
     let lidar = robot.lidar;
     let power = robot.charging.as_ref().map(|side| &side.power);
     let circuit = robot.power_circuit.as_ref();
@@ -464,7 +462,7 @@ fn page() -> String {
     let mut page = String::from(
         "# Names in the firmware interface\n\n\
          This page is written from the engine's table (`crates/engine/src/sil/names.rs`); a test compares them.\n\
-         A published name never changes meaning.\n\n\
+         A published name never changes meaning. `sweepersim names --robot ID` lists what one robot has.\n\n\
          A processor has only what it has on the real board: the motion processor everything but the lidar,\n\
          the navigating one the lidar and its motor; one processor for both, and `all`, everything. A robot\n\
          lists only what its description gives it. Names starting `cliff_` and `wall_follow` begin with the\n\

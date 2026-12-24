@@ -85,7 +85,7 @@ pub(crate) struct Outcome {
     /// The scheduled Start/Clean press: `Ok` when the key reached the
     /// board, `Err` with the board's reason when the press failed.
     pub scheduled_press: Option<Result<(), String>>,
-    /// The line belongs in the legacy text projection.
+    /// The line belongs in the observer text projection.
     pub project: bool,
 }
 

@@ -16,8 +16,6 @@ pub const PROFILE_S50: u32 = 1;
 pub const ROLE_MCU: u32 = 1;
 /// `SWEEPERSIM_ROLE_AP`.
 pub const ROLE_AP: u32 = 2;
-/// `SWEEPERSIM_ROLE_DIRECT_AP`.
-pub const ROLE_DIRECT_AP: u32 = 3;
 
 structs! {
     "SweeperSimRegisterBus" RegisterBus {

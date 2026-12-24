@@ -81,12 +81,12 @@ impl<W: Write> Writer<W> {
         header: &[(&str, String)],
         robots: &[&c::Robot],
     ) -> io::Result<Self> {
+        let signal = "name\tunit\tflags\tmin\tmax\tscale\toffset\tx\ty\tz\troll\tpitch\tyaw";
         let mut text = format!(
             "format=crates/firmware/src/recording.rs\n\
              columns.figure=name\tunit\tvalue\n\
-             columns.input=name\tunit\tflags\tmin\tmax\tscale\toffset\tx\ty\tz\troll\tpitch\tyaw\n\
-             columns.output={}\n",
-            "name\tunit\tflags\tmin\tmax\tscale\toffset\tx\ty\tz\troll\tpitch\tyaw"
+             columns.input={signal}\n\
+             columns.output={signal}\n"
         );
         for (key, value) in header {
             let _ = writeln!(text, "{key}={}", value.replace(['\n', '\r'], " "));

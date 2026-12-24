@@ -40,7 +40,7 @@ pub(crate) struct Launch {
     pub trace: bool,
     /// Inputs admitted before `start`, in admission order.
     pub injections: Vec<(u64, Injection)>,
-    pub legacy: Option<Box<dyn Write + Send>>,
+    pub observer: Option<Box<dyn Write + Send>>,
 }
 
 /// A backend's plan: validated configuration, ready to load on `start`.
@@ -254,7 +254,7 @@ struct Control {
     owner: Option<JoinHandle<()>>,
     /// Inputs admitted before `start`.
     early: Vec<(u64, Injection)>,
-    legacy: Option<Box<dyn Write + Send>>,
+    observer: Option<Box<dyn Write + Send>>,
 }
 
 pub(crate) struct Handle {
@@ -313,7 +313,7 @@ pub(crate) struct HandleParts {
     pub plan: Box<dyn Plan>,
     pub initial: Clock,
     pub start: Pose,
-    pub legacy: Option<Box<dyn Write + Send>>,
+    pub observer: Option<Box<dyn Write + Send>>,
     pub processors: Vec<crate::robot::ProcessorSpec>,
     pub floors: Vec<String>,
 }
@@ -359,7 +359,7 @@ impl Handle {
             config: Arc::new(parts.config),
             plan: parts.plan,
             shared,
-            control: Mutex::new(Control { mailbox: None, owner: None, early: Vec::new(), legacy: parts.legacy }),
+            control: Mutex::new(Control { mailbox: None, owner: None, early: Vec::new(), observer: parts.observer }),
             initial: parts.initial,
             start: parts.start,
             scene,
@@ -554,7 +554,7 @@ impl Session for Handle {
             pace: status.pace,
             trace: status.trace,
             injections: std::mem::take(&mut control.early),
-            legacy: control.legacy.take(),
+            observer: control.observer.take(),
         };
         drop(status);
         let (mailbox, inbox) = mpsc::channel();

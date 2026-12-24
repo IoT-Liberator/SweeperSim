@@ -24,7 +24,7 @@ pub fn exit(code: i32, message: impl Into<String>) -> Exit {
     Exit { code, message: message.into() }
 }
 
-const USAGE: &str = concat!(
+const RUN_USAGE: &str = concat!(
     "\
 sweepersim run [--config FILE.toml|FILE.json] [options]
   Run one independent session headless to a virtual deadline and write its
@@ -57,7 +57,7 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
   --trace                    optional producers: MCU bus events (emulated), lidar frames (firmware libraries)
   --sample-interval DURATION ground-truth sample interval with firmware libraries (default 200ms)
   --output FILE              events and summary (default stdout)
-  --legacy-text FILE         the observer text the apps read
+  --observer-text FILE       the pose and the lidar's rays as text lines
   --wall-limit DURATION      pause and give up after this much wall time (exit 1)
   --pause-at TIME --pause-hold DURATION   diagnostic: pause once, wait, resume
   sessions of firmware libraries (docs/firmware-interface.md):
@@ -71,11 +71,16 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
                              ID is ",
     sweepersim_robots::id_list!(),
     "\n                             (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file
-  --seed N --max-trace-bytes N
+  --seed N --max-trace-bytes N",
+);
+
+const OTHER_USAGE: &str = "\
 sweepersim replay RECORDING --processor SLOT=library:FILE ... [--json]
     one library for each processor of the recording
   Feed a recording to new builds and report the first step and output that differs
   (exit 0 same, 1 differs, 3 it cannot be replayed).
+sweepersim names [--robot ID|FILE]
+  The figures, inputs and outputs of the firmware interface that one robot has.
 sweepersim capabilities [--json]
   What each backend's adapter supports.
 sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--allow-code]] [--processor SLOT=library:FILE]...
@@ -85,8 +90,26 @@ sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--
   --unicorn-worker enable emulated Linux; --hang-timeout-s N bounds a silent firmware.
 sweepersim test
   Reserved, not implemented in this build.
-Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure."
-);
+Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure.";
+
+fn usage() -> String {
+    format!("{RUN_USAGE}\n{OTHER_USAGE}")
+}
+
+fn names(args: &[String]) -> Exit {
+    let robot = match args {
+        [] => environment_robot(),
+        [flag, value] if flag == "--robot" => Some(value.clone()),
+        _ => return exit(2, "usage: sweepersim names [--robot ID|FILE]"),
+    };
+    match sweepersim_engine::host::firmware_names(robot.as_deref()) {
+        Ok(text) => {
+            print!("{text}");
+            exit(0, "success")
+        }
+        Err(e) => exit(2, format!("configuration error: {e}")),
+    }
+}
 
 /// `SWEEPERSIM_ROBOT`, the robot of a command that names none.
 fn environment_robot() -> Option<String> {
@@ -164,10 +187,15 @@ fn capabilities(args: &[String]) -> Exit {
 
 fn dispatch(args: &[String]) -> Exit {
     match args.first().map(String::as_str) {
+        Some("run") if args.iter().any(|a| a == "--help" || a == "-h") => {
+            println!("{RUN_USAGE}");
+            exit(0, "success")
+        }
         Some("run") => match options::parse(&args[1..]) {
             Ok(spec) => run::run(spec),
             Err(message) => exit(2, format!("configuration error: {message}")),
         },
+        Some("names") => names(&args[1..]),
         Some("capabilities") => capabilities(&args[1..]),
         Some("replay") => replay::run(&args[1..]),
         Some("mcp") => mcp::serve(&args[1..]),
@@ -180,10 +208,10 @@ fn dispatch(args: &[String]) -> Exit {
             "sweepersim test is reserved (scenarios with assertions and JUnit output) and not implemented in this build",
         ),
         Some("--help" | "-h" | "help") => {
-            println!("{USAGE}");
+            println!("{}", usage());
             exit(0, "success")
         }
-        _ => exit(2, USAGE),
+        _ => exit(2, usage()),
     }
 }
 

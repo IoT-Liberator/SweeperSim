@@ -5,7 +5,9 @@ here=$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)
 export TMPDIR="$here/.work/tmp"
 mkdir -p "$TMPDIR"
 export CARGO_HOME="$here/.work/cargo"
-export CARGO_TARGET_DIR="$here/target"
+# Cargo's own target/ in each crate's workspace: a crate copied out of the
+# checkout does not build over the checkout's libraries.
+unset CARGO_TARGET_DIR
 # Your own MCU image, for the builds and tests that take one.
 export SWEEPERSIM_FIRMWARE="${SWEEPERSIM_FIRMWARE:-}"
 # The default scene.

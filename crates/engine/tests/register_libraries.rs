@@ -61,7 +61,7 @@ fn run(ap: &Path, mcu: Mcu, sync: &str) -> String {
     let result = command()
         .args(registers("ap", ap))
         .args(mcu)
-        .args(["--sync", sync, "--legacy-text"])
+        .args(["--sync", sync, "--observer-text"])
         .arg(&raw)
         .output()
         .unwrap();
@@ -506,5 +506,5 @@ fn a_library_is_named_for_what_it_is() {
     let text = alone(&firmware);
     assert!(text.contains("is a firmware library: give it as library:"), "{text}");
     let text = alone(&old);
-    assert!(text.contains("is a register library with the names used before 0.2.0"), "{text}");
+    assert!(text.contains("is a register library with names that SweeperSim no longer has"), "{text}");
 }

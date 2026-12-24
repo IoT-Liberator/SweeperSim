@@ -102,7 +102,7 @@ fn sweepersim_runs_the_native_example_for_minutes_deterministically() {
         let text = scratch(&format!("native-{run}.log"));
         let mut args = native_args(library, scene);
         args.extend(["--for", "180s", "--pace", "max", "--press-start-at", "1s"]);
-        args.extend(["--output", events.to_str().unwrap(), "--legacy-text", text.to_str().unwrap()]);
+        args.extend(["--output", events.to_str().unwrap(), "--observer-text", text.to_str().unwrap()]);
         let (code, stderr) = sweepersim(&args);
         assert_eq!(code, 0, "{stderr}");
         outputs.push((std::fs::read_to_string(&events).unwrap(), std::fs::read(&text).unwrap()));
@@ -112,7 +112,7 @@ fn sweepersim_runs_the_native_example_for_minutes_deterministically() {
     };
     let (first, second) = (&outputs[0], &outputs[1]);
     assert_eq!(records(&first.0), records(&second.0), "typed outputs differ between runs");
-    assert_eq!(first.1, second.1, "legacy text differs between runs");
+    assert_eq!(first.1, second.1, "observer text differs between runs");
 
     let summary = first.0.lines().last().unwrap();
     assert!(summary.contains("\"reason\":\"end\""), "{summary}");
@@ -562,7 +562,7 @@ fn vendor_images_through_sweepersim_match_the_reference_run() {
         "--scene", p.scene.to_str().unwrap(), "--unicorn-library", unicorn.to_str().unwrap(),
         "--shim-dir", p.unicorn.to_str().unwrap(), "--unicorn-worker", p.worker.to_str().unwrap(),
         "--for", "60s", "--pause-at", "30s", "--pause-hold", "2s",
-        "--output", events.to_str().unwrap(), "--legacy-text", text.to_str().unwrap(),
+        "--output", events.to_str().unwrap(), "--observer-text", text.to_str().unwrap(),
     ];
     let (code, stderr) = sweepersim(&args);
     assert_eq!(code, 0, "{stderr}");
@@ -590,9 +590,9 @@ fn a_native_session_beside_an_emulated_one_matches_its_solo_run() {
     ]
     .into_iter()
     .collect();
-    let legacy = Box::new(std::fs::File::create(&text).unwrap());
+    let observer = Box::new(std::fs::File::create(&text).unwrap());
     let emulated = host
-        .create_with(SessionRole::Independent, CreateSession::Config(config), CreateOptions { legacy_text: Some(legacy), ..CreateOptions::default() })
+        .create_with(SessionRole::Independent, CreateSession::Config(config), CreateOptions { observer_text: Some(observer), ..CreateOptions::default() })
         .unwrap();
     let key = emulated.info().unwrap().key;
     emulated.start(key).unwrap();
@@ -636,9 +636,9 @@ fn two_emulated_sessions_at_once_each_match_their_solo_run() {
         .into_iter()
         .map(|name| {
             let text = scratch(name);
-            let legacy = Box::new(std::fs::File::create(&text).unwrap());
+            let observer = Box::new(std::fs::File::create(&text).unwrap());
             let session = host
-                .create_with(SessionRole::Independent, CreateSession::Config(config()), CreateOptions { legacy_text: Some(legacy), ..CreateOptions::default() })
+                .create_with(SessionRole::Independent, CreateSession::Config(config()), CreateOptions { observer_text: Some(observer), ..CreateOptions::default() })
                 .unwrap();
             let key = session.info().unwrap().key;
             (session, key, text)
@@ -667,4 +667,30 @@ fn two_emulated_sessions_at_once_each_match_their_solo_run() {
         assert_eq!(guest_lines(&log), guest_lines(&reference), "{}", text.display());
     }
     assert_ne!(workers[0], workers[1], "each session has its own worker");
+}
+
+#[test]
+fn run_has_its_own_help() {
+    for args in [&["run", "--help"][..], &["run", "--for", "1s", "-h"]] {
+        let result = Command::new(env!("CARGO_BIN_EXE_sweepersim")).args(args).output().unwrap();
+        let said = String::from_utf8_lossy(&result.stdout);
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert!(said.starts_with("sweepersim run ") && said.contains("--processor SLOT=library:FILE"), "{said}");
+        assert!(!said.contains("sweepersim mcp"), "{said}");
+    }
+}
+
+#[test]
+fn the_names_of_one_robot_are_listed() {
+    let names = |robot: &str| {
+        let result = Command::new(env!("CARGO_BIN_EXE_sweepersim")).args(["names", "--robot", robot]).output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        String::from_utf8_lossy(&result.stdout).into_owned()
+    };
+    let s50 = names("roborock_s50");
+    for part in ["\nprocessor ap\n", "\nprocessor mcu\n", "\nprocessor all\n", " wall_follow.code ", " lidar.duty ", " wheel.track "] {
+        assert!(s50.contains(part), "{part}: {s50}");
+    }
+    let g1 = names("xiaomi_mijia_g1_mjstg1");
+    assert!(g1.contains(" wheel.left.duty ") && !g1.contains("wall_follow.code"), "{g1}");
 }

@@ -3,7 +3,8 @@
 Start with [`minimal-universal`](minimal-universal): the smallest firmware
 library that drives a robot, in Rust (`src/lib.rs`) and in C (`minimal.c`). It
 waits for Start, drives ahead, backs off after a bump, and runs on every robot
-as the whole robot.
+as the whole robot. The MCP tool `firmware_template` writes the same source
+as a new crate of your own.
 
 In the root of the clone:
 
@@ -16,9 +17,11 @@ target/release/sweepersim run --robot roborock_s50 --scene scenes/room.json \
 
 On Linux the file ends in `.so`; on Windows it is `minimal_universal.dll`.
 `run.ndjson` then holds what happened, one record on each line: the robot's
-true place (`"type":"truth"`) five times a second, its contacts, and last a
-summary that ends with `"exit_code":0`. To watch the robot, open the app and
-choose this library as the whole robot.
+true place (`"type":"truth"`) five times a second, each change of a signal such as
+`bumper.left`, and last a summary that ends with `"exit_code":0`. A truth
+record's `contacts` stay empty with firmware libraries. To watch the robot,
+[build and open the app](../README.md#quick-start) and choose this library as
+the whole robot.
 
 The same in C, run the same way:
 
@@ -27,9 +30,10 @@ cc -shared -fPIC -I crates/firmware/include examples/minimal-universal/minimal.c
 ```
 
 To make it yours, copy `minimal-universal` out of the repository. In its
-`Cargo.toml`, give `sweepersim-firmware` the path to your clone's
-`crates/firmware` and add an empty `[workspace]` section; then `cargo build
---release` there.
+`Cargo.toml`, give the package your own name and `sweepersim-firmware` the path
+to your clone's `crates/firmware`, and add an empty `[workspace]` section; then
+`cargo build --release` there. Change the name in `firmware!` too: messages use
+that one. `sweepersim names --robot ID` lists what a robot has.
 
 The interface itself is described in
 [`sweepersim_firmware.h`](../crates/firmware/include/sweepersim_firmware.h) and

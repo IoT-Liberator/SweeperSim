@@ -4,7 +4,7 @@
 
 use super::options::{Origin, RunSpec};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, robot_facts, robot_model, CreateOptions, EngineHost, HostSettings};
+use sweepersim_engine::host::{json, offered_firmware, robot_facts, robot_model, CreateOptions, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
@@ -161,12 +161,12 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
         Some(path) => Box::new(create_file(path)?),
         None => Box::new(BufWriter::new(io::stdout())),
     };
-    let legacy = match &spec.legacy_text {
+    let observer = match &spec.observer_text {
         Some(path) => Some(Box::new(create_file(path)?) as Box<dyn Write + Send>),
         None => None,
     };
     let end = config.end;
-    let (host, session) = open_session(&spec, &config, legacy)?;
+    let (host, session) = open_session(&spec, &config, observer)?;
     let info = session.info().map_err(admission)?;
     let key = info.key;
     let mut output = Output { out, cursor: None, written: 0, skipped: 0 };
@@ -214,7 +214,7 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
 fn open_session(
     spec: &RunSpec,
     config: &SessionConfig,
-    legacy: Option<Box<dyn Write + Send>>,
+    observer: Option<Box<dyn Write + Send>>,
 ) -> Result<(EngineHost, Arc<dyn Session>), Exit> {
     let host = EngineHost::new(HostSettings {
         unicorn_library: spec.unicorn_library.clone(),
@@ -228,7 +228,7 @@ fn open_session(
     }
     let session: Arc<dyn Session> = host
         .create_with(SessionRole::Independent, CreateSession::Config(config.clone()), CreateOptions {
-            legacy_text: legacy, ap_speed: spec.ap_speed, map_saving: spec.map_saving,
+            observer_text: observer, ap_speed: spec.ap_speed, map_saving: spec.map_saving,
             magnetic_field_ut: spec.magnetic_field_ut,
             battery_soc: None,
             board_access: false,
@@ -247,8 +247,16 @@ fn with_options(error: SessionError, spec: &RunSpec) -> Exit {
     if missing {
         // The navigating processor's slot comes first.
         let value = spec.robot.clone().or_else(super::environment_robot);
-        let filled = robot_model(value.as_deref())
-            .and_then(|model| robot_facts(value.as_deref().unwrap_or(&model.id)))
+        let value = value.or_else(|| robot_model(None).ok().map(|model| model.id)).unwrap_or_default();
+        let whole = spec.processors.values().filter(|given| !given.registers).find(|given| {
+            offered_firmware(&value, std::slice::from_ref(&given.file)).contains_key("all")
+        });
+        if let Some(given) = whole {
+            let file = given.file.display();
+            refused.message += &format!("; {file} is for the whole robot: give it as --processor all=library:{file}");
+            return refused;
+        }
+        let filled = robot_facts(&value)
             .is_ok_and(|facts| facts.slots.first().is_some_and(|slot| spec.processors.contains_key(slot)));
         refused.message += if !filled && spec.root.is_none() && spec.flash.is_none() {
             "; give --processor, --root or --flash"
@@ -435,6 +443,6 @@ mod tests {
     #[test]
     fn the_usage_states_the_rule_of_the_option() {
         let words = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(words(crate::USAGE).contains(&words(sweepersim_engine::host::ROBOT_RULE)));
+        assert!(words(crate::RUN_USAGE).contains(&words(sweepersim_engine::host::ROBOT_RULE)));
     }
 }

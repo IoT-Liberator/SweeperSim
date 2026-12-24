@@ -121,7 +121,7 @@ struct Adapter<'a> {
     parser: LineParser,
     /// The board's processors: the Linux one, then the MCU.
     slots: [String; 2],
-    legacy: Option<Box<dyn Write + Send>>,
+    observer: Option<Box<dyn Write + Send>>,
     partial: Vec<u8>,
     queue: VecDeque<String>,
     keys: VecDeque<u64>,
@@ -288,9 +288,9 @@ impl Adapter<'_> {
         let text = String::from_utf8_lossy(raw);
         let outcome = self.parser.parse(&text);
         if outcome.project {
-            if let Some(legacy) = &mut self.legacy {
-                legacy.write_all(raw)?;
-                legacy.write_all(b"\n")?;
+            if let Some(observer) = &mut self.observer {
+                observer.write_all(raw)?;
+                observer.write_all(b"\n")?;
             }
         }
         let floor = self.parser.floor();
@@ -393,8 +393,8 @@ impl Write for Sink<'_, '_> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        match &mut self.0.borrow_mut().legacy {
-            Some(legacy) => legacy.flush(),
+        match &mut self.0.borrow_mut().observer {
+            Some(observer) => observer.flush(),
             None => Ok(()),
         }
     }
@@ -453,7 +453,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
         mailbox,
         parser: LineParser::new(map_dir, slots.clone()),
         slots,
-        legacy: launch.legacy,
+        observer: launch.observer,
         partial: Vec::new(),
         // Hold at time zero once loaded.
         queue: std::iter::once("pause".to_string()).chain(faults).collect(),
@@ -486,8 +486,8 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
         allwinner_r16::run_publishing(config, publish, None, &mut sink, &mut control)
     };
     let mut adapter = adapter.into_inner();
-    if let Some(legacy) = &mut adapter.legacy {
-        let _ = legacy.flush();
+    if let Some(observer) = &mut adapter.observer {
+        let _ = observer.flush();
     }
     shared.set_counters(adapter.counters());
     let floor = adapter.parser.floor();

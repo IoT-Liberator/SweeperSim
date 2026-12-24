@@ -19,6 +19,7 @@ cd "$(dirname "$0")/.."
 # env.sh sets the checkout default. A working copy may have its own target.
 work_target=${CARGO_TARGET_DIR:-}
 source ./env.sh
+export CARGO_TARGET_DIR="$PWD/target"
 
 absolute() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$caller" "$1" ;; esac; }
 need() { [ $# -ge 2 ] && [ -n "$2" ] || { echo "$1 needs a value" >&2; exit 2; }; }

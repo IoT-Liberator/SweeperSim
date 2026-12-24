@@ -215,7 +215,9 @@ unsafe fn read(text: *const c_char) -> Option<String> {
 fn open_library(path: &Path, shown: &Path) -> Result<Library, String> {
     Library::open(path).map_err(|why| {
         let shown = shown.display().to_string();
-        let why = why.replace(&*path.to_string_lossy(), &shown);
+        // The loader names the path with its links resolved.
+        let loaded = std::fs::canonicalize(path).unwrap_or_else(|_| path.into());
+        let why = why.replace(&*loaded.to_string_lossy(), &shown).replace(&*path.to_string_lossy(), &shown);
         Message::LibraryLoad { file: &shown, why: &why }.text()
     })
 }

@@ -144,6 +144,7 @@ pub const TEMPLATE: &[(&str, &str)] = &[
     ("crates/firmware/src/recording.rs", text!("crates/firmware/src/recording.rs")),
     ("crates/firmware/src/registers.rs", text!("crates/firmware/src/registers.rs")),
     ("crates/firmware/include/sweepersim_firmware.h", text!("crates/firmware/include/sweepersim_firmware.h")),
+    ("crates/firmware/include/sweepersim_registers.h", text!("crates/firmware/include/sweepersim_registers.h")),
 ];
 
 /// A scene: the floor plan the server evaluates against, and the files the
@@ -704,5 +705,21 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TEMPLATE;
+
+    /// A file of the template that refers to a header of the interface has it.
+    #[test]
+    fn the_template_holds_every_header_it_names() {
+        for (name, text) in TEMPLATE {
+            for header in ["sweepersim_firmware.h", "sweepersim_registers.h"] {
+                let path = format!("crates/firmware/include/{header}");
+                assert!(!text.contains(header) || TEMPLATE.iter().any(|(n, _)| *n == path), "{name} names {header}");
+            }
+        }
     }
 }

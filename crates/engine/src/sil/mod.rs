@@ -52,7 +52,7 @@ pub(crate) mod native {
         time::{Duration, Instant},
     };
 
-    /// Observer cadence of the legacy text: rays every 40 ms, pose every 200 ms.
+    /// Observer cadence of the observer text: rays every 40 ms, pose every 200 ms.
     pub(crate) const SCAN_MS: u64 = 40;
     pub(crate) const POSE_MS: u64 = 200;
 
@@ -798,12 +798,12 @@ pub(crate) mod native {
     /// The observer lines of the text protocol: the latest world-space ray of
     /// every bin each 40 ms, and the pose with the ray count each 200 ms.
     #[derive(Default)]
-    pub(crate) struct LegacyText {
+    pub(crate) struct ObserverText {
         observer_rays: std::collections::BTreeMap<u64, String>,
         rays: u64,
     }
 
-    impl LegacyText {
+    impl ObserverText {
         pub(crate) fn after_tick(&mut self, report: &TickReport, out: &mut dyn Write) -> Result<(), String> {
             for ray in report.rays {
                 let mut row = String::with_capacity(96);
@@ -848,7 +848,7 @@ pub(crate) mod native {
         }
         let scene = SceneSpec::parse(scene)?;
         let mut engine = Engine::open_recorded(graph, &scene, recorder)?;
-        let mut text = LegacyText::default();
+        let mut text = ObserverText::default();
         let mut wall = Instant::now();
         let mut origin = 0;
         let mut speed = 1.0;

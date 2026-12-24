@@ -7,7 +7,7 @@
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use crate::session::*;
 use crate::robot::{ProcessorSpec, Role};
-use crate::sil::native::{Engine, Graph, LegacyText, SceneSpec, TickReport, POSE_MS, SCAN_MS};
+use crate::sil::native::{Engine, Graph, ObserverText, SceneSpec, TickReport, POSE_MS, SCAN_MS};
 use std::{
     io::Write,
     sync::{mpsc, Arc},
@@ -124,7 +124,7 @@ struct Publisher {
     cliff: u32,
     lidar: Vec<LidarRay>,
     lidar_frame: Option<Arc<[LidarRay]>>,
-    legacy: Option<(LegacyText, Box<dyn Write + Send>)>,
+    observer: Option<(ObserverText, Box<dyn Write + Send>)>,
     scene: Arc<SceneState>,
     /// The board view's values as last published.
     sense: std::collections::BTreeMap<Arc<str>, f64>,
@@ -256,7 +256,7 @@ impl Publisher {
                 shared.emit(end, StampTiming::Exact, None, Event::Sensor(sensor(&format!("wheel.{side}.pulses"), end, value)));
             }
         }
-        if let Some((text, out)) = &mut self.legacy {
+        if let Some((text, out)) = &mut self.observer {
             text.after_tick(report, out)?;
         }
         Ok(())
@@ -397,7 +397,7 @@ impl Owner<'_> {
             let at = Stamp { time: VirtualTime(now * MS), order: 0 };
             let release = Stamp { time: ns_of_tick(self.engine.release_tick(index)), order: 0 };
             self.shared.emit(at.time, StampTiming::Exact, None, Event::InjectionApplied(InjectionId(NonZeroU64::new(id).unwrap())));
-            if let Some((_, out)) = &mut self.publisher.legacy {
+            if let Some((_, out)) = &mut self.publisher.observer {
                 writeln!(out, "ACK key {hold_ms}ms").map_err(|e| e.to_string())?;
             }
             self.shared.injection(id, InjectionStatus::Applied { at, effects: vec![release] });
@@ -553,7 +553,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: NativePlan, la
             cliff: 0,
             lidar: Vec::new(),
             lidar_frame: None,
-            legacy: launch.legacy.map(|out| (LegacyText::default(), out)),
+            observer: launch.observer.map(|out| (ObserverText::default(), out)),
             scene: plan.scene_state.clone(),
             sense: Default::default(),
             link: Default::default(),

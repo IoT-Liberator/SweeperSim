@@ -38,7 +38,7 @@ pub struct McuInput {
     pub charging: bool,
     pub bin_removed: bool,
     pub wheel_drop: [bool; 2],
-    /// Raw pack voltage code.
+    /// The pack's voltage, V.
     pub battery_volts: f32,
     pub wheel_current: [f32; 2],
     pub ir: [IrEdge; 8],

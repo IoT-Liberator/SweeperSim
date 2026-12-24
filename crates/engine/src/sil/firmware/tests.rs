@@ -46,3 +46,17 @@ fn a_library_that_cannot_run_is_refused_with_a_sentence() {
     std::fs::remove_file(file).unwrap();
     std::fs::remove_file(other).unwrap();
 }
+
+/// The loader resolves the path it is given, as of `/var` on macOS: the file is
+/// still named as the user gave it.
+#[test]
+fn a_file_that_does_not_load_is_named_as_given() {
+    let directory = std::env::temp_dir().join(format!("sweepersim-load-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("inner")).unwrap();
+    let file = directory.join("inner").join("..").join("text");
+    std::fs::write(&file, "not a library").unwrap();
+    let said = open_library(&file, Path::new("notes.txt")).err().unwrap();
+    assert!(said.starts_with("notes.txt could not be loaded"), "{said}");
+    assert!(!said.contains(&format!("sweepersim-load-{}", std::process::id())), "{said}");
+    std::fs::remove_dir_all(directory).unwrap();
+}

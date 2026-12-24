@@ -49,10 +49,10 @@ pub struct HostSettings {
 /// Adapter-only options outside the contract.
 #[derive(Default)]
 pub struct CreateOptions {
-    /// Receives the legacy text projection of the run: the lines the v1
+    /// Receives the observer text projection of the run: the lines the v1
     /// entry points print, minus the replies to the adapter's own pause and
     /// trace commands. A migration aid for parity checks.
-    pub legacy_text: Option<Box<dyn Write + Send>>,
+    pub observer_text: Option<Box<dyn Write + Send>>,
     /// Emulated sessions only: how much guest code a 0.5 ms slice of AP time
     /// buys, as a multiple of the original model's (see `ApSpeed`; the default
     /// is 4, a native session refuses any other value).
@@ -367,6 +367,34 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
     })
 }
 
+/// The names of the firmware interface that the robot `value` names has: its
+/// figures, then each processor's inputs and outputs.
+pub fn firmware_names(value: Option<&str>) -> Result<String, String> {
+    use crate::sil::names;
+    let selected = chosen(value)?;
+    let robot = &selected.robot;
+    let mut text = format!("robot {}\nfigures\n", selected.id());
+    for (name, unit, value) in names::figures(robot, &[]) {
+        text += &format!("  {name} {value} {unit}\n");
+    }
+    let processors = crate::robot::lanes(&robot.processors)
+        .into_iter()
+        .filter_map(|lane| robot.processors.iter().find(|p| p.name == lane))
+        .map(|p| (p.name.as_str(), p.role))
+        .chain([(crate::robot::ALL, crate::robot::Role::Both)]);
+    for (processor, role) in processors {
+        text += &format!("processor {processor}\n");
+        for input in names::inputs(robot, role) {
+            text += &format!("  input  {} {}\n", input.name, input.unit);
+        }
+        for output in names::outputs(robot, role) {
+            let [low, high] = output.range;
+            text += &format!("  output {} {low} to {high} {}\n", output.name, output.unit);
+        }
+    }
+    Ok(text)
+}
+
 /// Which of `libraries` a robot is offered first, by slot: one made for its
 /// board that is each of its processors, else one for any board that is the
 /// whole robot. Each library says itself what it is for; nothing is offered
@@ -602,7 +630,7 @@ impl EngineHost {
             firmware.clone()
         };
         // Never locate a worker, Linux directory or shared emulator for a
-        // local AP. Empty legacy config fields are completely unused there.
+        // local AP. Empty observer config fields are completely unused there.
         let (boot, kernel, unicorn, shim, worker) = if registers.ap.is_some() {
             capabilities.input_landing = LandingSupport::NextBoundary { preloaded: vec![] };
             if options.ap_speed != ApSpeed::default() {
@@ -708,7 +736,7 @@ impl EngineHost {
             plan: built.plan,
             initial,
             start: built.start,
-            legacy: options.legacy_text,
+            observer: options.observer_text,
             processors: built.processors,
             floors: built.floors,
         }));
