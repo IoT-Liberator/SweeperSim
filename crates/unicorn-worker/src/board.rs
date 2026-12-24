@@ -524,7 +524,8 @@ impl Board {
                 let timer = self.engine.timer();
                 let next = if generic { next_deadline(&timer) } else { timer.deadline };
                 let next = soc_timer.map_or(next, |at| at.min(next));
-                let wake = next.min(request.wake_limit).max(timer.value);
+                let limit = if request.wake_limit == 0 { u64::MAX } else { request.wake_limit };
+                let wake = next.min(limit).max(timer.value);
                 reply.idle_jump = wake - timer.value;
                 self.idle += reply.idle_jump;
                 self.engine.set_ticks(wake);
