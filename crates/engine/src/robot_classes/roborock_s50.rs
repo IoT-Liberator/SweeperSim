@@ -6,6 +6,7 @@
 
 mod alone;
 mod events;
+mod halves;
 pub(crate) mod linux;
 pub(crate) mod link;
 pub(crate) mod mcu;

@@ -9,11 +9,15 @@ use crate::{
     library_runner::engine::SceneSpec,
     robot::Robot,
     robot_classes::{class_of, roborock_s50::Options, ClassOptions, Processors, Setup},
-    robot_classes::roborock_s50::linux::{AP_CLOCK, KEY_HOLD, PRESS_AT},
+    processor::allwinner_r16::AP_CLOCK,
+    robot_classes::roborock_s50::linux::KEY_HOLD,
     session::*,
     slam::AP_HZ,
 };
 use std::{collections::BTreeMap, io::Write, sync::Arc};
+
+/// When an unattended run presses Start/Clean.
+const PRESS_AT: VirtualTime = VirtualTime(120_000_000_000);
 
 pub(super) struct BoardRun {
     pub robot: Arc<Robot>,

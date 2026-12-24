@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-mod alone;
 
 use super::*;
+use crate::sensors::lidar::{LDS_DATA_RPM, LDS_NOMINAL_RPM};
 
 #[test]
 fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
@@ -13,7 +13,7 @@ fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
         library: None, paced_link: false,
         boot: BootSource::Directory(root.clone()), kernel: Some(file.clone()), scene: String::new(),
         magnetic_field_ut: None, unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(),
-        worker: None, end: None, auto_clean: false, realtime: false, parallel: true,
+        worker: None, end: None, press_at: None, realtime: false, parallel: true,
         trace: false, ap_speed: ApSpeed::default(), map_saving: false,
     };
     let synthetic = b"synthetic custom input";
@@ -73,7 +73,7 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
         library: None, paced_link: false,
         boot: BootSource::Directory(root.clone()), kernel: None, scene: String::new(), magnetic_field_ut: None,
         unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(), worker: None, end: None,
-        auto_clean: false, realtime: false, parallel: true, trace: false,
+        press_at: None, realtime: false, parallel: true, trace: false,
         ap_speed: ApSpeed::default(),
         map_saving: false,
     };
@@ -501,24 +501,6 @@ fn map_saving_is_seeded_right_after_the_data_partition_is_made() {
          mkdir -p /mnt/data/rockrobo\nprintf '1\\n' >/mnt/data/rockrobo/lab.cfg\nstart-services\n"
     );
     assert!(seed_map_saving(b"#!/bin/sh\nexit 0\n").unwrap_err().contains("app/start"));
-}
-
-#[test]
-fn ap_speed_is_exact_in_thousandths() {
-    assert_eq!(ApSpeed::default().slice_bytes(), 1_600_000);
-    assert_eq!(ApSpeed::default().to_string(), "4");
-    assert!(ApSpeed::default().is_default());
-    assert!(!ApSpeed::parse("1").unwrap().is_default());
-    assert_eq!(ApSpeed::parse("1").unwrap().slice_bytes(), 400_000);
-    for (text, bytes, shown) in [("1", 400_000, "1"), ("4", 1_600_000, "4"), ("1.5", 600_000, "1.5"), ("0.25", 100_000, "0.25"), ("2.125", 850_000, "2.125"), ("64", 25_600_000, "64")] {
-        let speed = ApSpeed::parse(text).unwrap();
-        assert_eq!((speed.slice_bytes(), speed.to_string().as_str()), (bytes, shown), "{text}");
-    }
-    assert!(ApSpeed::parse("4").unwrap().is_default());
-    assert!(ApSpeed::parse("4.000").unwrap().is_default());
-    for bad in ["0", "0.000", "64.001", "1.0005", "-1", "1e3", "", ".5", "5.", "x", "4x"] {
-        assert!(ApSpeed::parse(bad).is_err(), "{bad}");
-    }
 }
 
 #[test]

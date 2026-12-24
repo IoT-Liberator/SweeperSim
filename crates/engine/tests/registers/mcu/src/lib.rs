@@ -12,6 +12,9 @@ use sweepersim_firmware::registers::{
 };
 use sweepersim_s50_serial_link::{encode, Decoder};
 
+#[path = "../../slow.rs"]
+mod slow;
+
 const RCC: u32 = 0x4002_1000;
 const PA: u32 = 0x4001_0800;
 const PB: u32 = 0x4001_0c00;
@@ -26,6 +29,7 @@ const TXE: u32 = 1 << 7;
 
 #[derive(Default)]
 struct F103 {
+    slow: slow::Slow,
     configured: bool,
     idle: bool,
     decoder: Decoder,
@@ -115,6 +119,7 @@ impl F103 {
     }
 
     fn step(&mut self, bus: &Bus) -> Result<(), i32> {
+        self.slow.at(bus.ticks, bus.hz);
         if !self.configured {
             Self::configure(bus)?;
             self.configured = true;
@@ -153,7 +158,12 @@ pub extern "C" fn sweepersim_register_library_v1_create(profile: u32, role: u32)
     if sweepersim_register_library_v1_supports(profile, role) == 0 {
         return std::ptr::null_mut();
     }
-    Box::into_raw(Box::<F103>::default()).cast()
+    let slow = slow::Slow::from_env("SWEEPERSIM_TEST_MCU_DELAY_US");
+    Box::into_raw(Box::new(F103 {
+        slow,
+        ..F103::default()
+    }))
+    .cast()
 }
 
 /// # Safety

@@ -7,7 +7,8 @@ use crate::{
     physics::disturbances::Disturbance,
     processor::Inspected,
     robot_classes::roborock_s50::MapRequest,
-    robot_classes::roborock_s50::linux::{self, Command as Line, Report, AP_CLOCK, KEY_HOLD},
+    robot_classes::roborock_s50::linux::{self, Command as Line, Report, KEY_HOLD},
+    processor::allwinner_r16::AP_CLOCK,
     session::*,
     tick,
 };

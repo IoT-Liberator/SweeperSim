@@ -1,29 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! One scheduling slice of the application processor, and the loop over them.
+//! The application processor's part of a scheduling slice.
 
 use super::*;
-
-/// What a run keeps from one slice to the next, beside the half itself.
-pub(crate) struct Turns {
-    /// When the next progress report is due, in host time.
-    next_progress: Instant,
-    /// A wall-clock wait after an idle jump is settled only once the MCU has
-    /// caught up with it.
-    deferred: bool,
-}
-
-impl Turns {
-    /// For a half that has not run yet.
-    pub(crate) fn new(half: &LinuxHalf) -> Self {
-        Self { next_progress: half.start, deferred: false }
-    }
-}
 
 impl LinuxHalf {
     /// Only emulation advances virtual time. Work for the MCU already costs
     /// host time, so a slow interval is turned into at most one pacing batch
     /// of credit.
-    pub(super) fn commit_clock(&mut self, defer_sleep: bool) {
+    pub(crate) fn commit_clock(&mut self, defer_sleep: bool) {
         let ticks = self.ticks();
         let gap = self.link.sample_sync(ticks);
         if !self.realtime || defer_sleep {
@@ -50,18 +34,23 @@ impl LinuxHalf {
         self.pace_wall = due.max(now.checked_sub(batch).unwrap_or(now));
     }
 
-    /// Run the AP over one slice of `step` of its ticks and take in what it
-    /// sent. In parallel mode the MCU starts on the interval as soon as the AP
-    /// says it may. `Some`: the AP slept, and skipped that many ticks.
-    pub(super) fn quantum(&mut self, out: &mut Listener) -> Result<Option<u64>, String> {
+    /// Start the AP on the slice that ends where the half's clock stands.
+    /// `true`: it runs that far on its own, so the MCU may run beside it.
+    pub(crate) fn begin_slice(&mut self) -> Result<bool, String> {
         for (point, field) in self.points.compasses.iter().zip(self.compass.fields) {
             self.chip.set(*point, Value::Numbers(field.to_vec()));
         }
         let until = AP_CLOCK.tick(self.ticks);
-        if self.chip.begin(until)? >= until && self.parallel {
-            // From here to the next slice boundary both processors run.
-            self.launch()?;
-        }
+        Ok(self.chip.begin(until)? >= until)
+    }
+
+    /// Take in what the AP sent in the slice, giving `compass` the reads it
+    /// completed. `Some`: the AP slept, and skipped that many ticks.
+    pub(crate) fn finish_slice(
+        &mut self,
+        compass: &mut dyn FnMut(u64, u8, u8, Vec<u8>) -> Result<(), String>,
+        out: &mut Listener,
+    ) -> Result<Option<u64>, String> {
         let mut happened = std::mem::take(&mut self.happened);
         let finished = self.chip.finish(&mut happened);
         // A parallel launch already committed the peer to the next boundary.
@@ -92,7 +81,7 @@ impl LinuxHalf {
                     self.linux_tap.peripheral(AP_CLOCK.cycles(at), 13, status.into(), byte.into());
                 }
                 Happened::Transfer { since_reset, bus, sent, received } => {
-                    self.mcu.compass(AP_CLOCK.cycles(since_reset), bus, sent[0], received)?;
+                    compass(AP_CLOCK.cycles(since_reset), bus, sent[0], received)?;
                 }
                 Happened::Notice { line, ends } => {
                     self.tell(out, Report::Notice(line))?;
@@ -109,9 +98,8 @@ impl LinuxHalf {
         Ok(self.chip.get(self.points.slept).number().map(|ticks| ticks as u64))
     }
 
-    /// One slice, with what is due before it; `false` when the
-    /// run is over.
-    pub(crate) fn turn(&mut self, turns: &mut Turns, out: &mut Listener) -> Result<bool, String> {
+    /// What is due before a slice; `false` when the run is over.
+    pub(crate) fn begin_turn(&mut self, next_progress: &mut Instant, out: &mut Listener) -> Result<bool, String> {
         if self.quit || self.stop.is_some() {
             return Ok(false);
         }
@@ -122,11 +110,10 @@ impl LinuxHalf {
             self.pace_wall = Instant::now();
             self.pace_ticks = self.ticks();
         }
-        let manual = !self.auto_clean;
         let wall = Instant::now();
-        if wall >= turns.next_progress {
+        if wall >= *next_progress {
             self.progress(out)?;
-            turns.next_progress = wall + Duration::from_millis(350);
+            *next_progress = wall + Duration::from_millis(350);
         }
         self.dump_maps(out)?;
         if self.klog.as_ref().is_some_and(|klog| self.ticks() >= klog.at) {
@@ -136,42 +123,52 @@ impl LinuxHalf {
             }
         }
         self.publish_robot_map(out)?;
-        if self.ended() {
-            return Ok(false);
-        }
+        Ok(!self.ended())
+    }
 
-        // One slice of AP time, landing exactly on the scheduled key press.
-        let scheduled = self.auto_clean && self.clean.is_none();
-        let step = self.next_step();
+    /// Where the half's host time is counted from until it has run.
+    pub(crate) fn started(&self) -> Instant {
+        self.start
+    }
+
+    /// The AP tick of the unattended run's press, while it is still to be made.
+    pub(crate) fn press_due(&self) -> Option<u64> {
+        self.press_at.filter(|_| self.clean.is_none())
+    }
+
+    pub(crate) fn has_end(&self) -> bool {
+        self.target.is_some()
+    }
+
+    /// Put the half's clock `step` AP ticks on: the end of the slice to run.
+    pub(crate) fn commit_ticks(&mut self, step: u64) {
         self.ticks += step;
-        if scheduled && self.link.last.is_some() && self.ticks() >= CLEAN_AT {
-            self.press_clean(out)?;
-        }
+    }
 
-        // The MCU runs once the link is in use.
-        if manual
-            || self.link.last.is_some()
-            || self.tail_has(b"MCU_READY")
-            || self.ap_link.uart != 0
-        {
-            self.advance_mcu(false, out)?;
-            if turns.deferred {
-                self.commit_clock(false);
-                turns.deferred = false;
-            }
-            if self.chip.get(self.points.mcu) == Value::Level(true) {
-                while self.chip.waiting(self.points.mcu) < 32 {
-                    let Some(byte) = self.link.next_byte() else { break };
-                    self.chip.send(self.points.mcu, byte)?;
-                    if let Some(slam) = self.slam.as_mut() {
-                        slam.mcu_byte(self.ticks - step, byte);
-                    }
+    /// The motion half runs once the link is in use.
+    pub(crate) fn mcu_in_use(&mut self) -> bool {
+        self.press_at.is_none() || self.link.last.is_some() || self.tail_has(b"MCU_READY") || self.ap_link.uart != 0
+    }
+
+    /// Hand the guest what the MCU sent, while its receive queue has room, in
+    /// the slice of `step` ticks that is about to run.
+    pub(crate) fn receive_from_mcu(&mut self, step: u64) -> Result<(), String> {
+        if self.chip.get(self.points.mcu) == Value::Level(true) {
+            while self.chip.waiting(self.points.mcu) < 32 {
+                let Some(byte) = self.link.next_byte() else { break };
+                self.chip.send(self.points.mcu, byte)?;
+                if let Some(slam) = self.slam.as_mut() {
+                    slam.mcu_byte(self.ticks - step, byte);
                 }
             }
         }
+        Ok(())
+    }
 
-        // Frames exist only while the turntable turns, so the port needs
-        // no gate of its own beyond the guest's receive interrupt.
+    /// The same for the scanner's frames. They exist only while the turntable
+    /// turns, so the port needs no gate of its own beyond the guest's receive
+    /// interrupt.
+    pub(crate) fn receive_from_scanner(&mut self, step: u64) -> Result<(), String> {
         if self.chip.get(self.points.scanner) == Value::Level(true) {
             while self.chip.waiting(self.points.scanner) < 16 {
                 let Some(byte) = self.scene.frames.pop_front() else { break };
@@ -182,39 +179,32 @@ impl LinuxHalf {
                 }
             }
         }
-
-        if let Some(skipped) = self.quantum(out)? {
-            if self.realtime && self.link.last.is_some() && skipped > 0 {
-                turns.deferred = true;
-            }
-            self.commit_clock(turns.deferred);
-            return Ok(true);
-        }
-        self.commit_clock(false);
-        self.console(out)?;
-        Ok(true)
+        Ok(())
     }
 
-    /// After the last slice: the MCU's last interval, the totals and, after an
-    /// automatic press, how the run came out.
-    pub(crate) fn land(&mut self, out: &mut Listener) -> Result<(), String> {
-        let manual = !self.auto_clean;
-        let landed = self.collect(out);
+    /// The pacing of an idle jump of `skipped` ticks waits for the MCU.
+    pub(crate) fn paces_past(&self, skipped: u64) -> bool {
+        self.realtime && self.link.last.is_some() && skipped > 0
+    }
+
+    /// After the last slice, once `landed` says how the MCU's last interval
+    /// went: the totals and, after an automatic press, how the run came out.
+    pub(crate) fn land(&mut self, landed: Result<(), String>, out: &mut Listener) -> Result<(), String> {
         if let Some(stop) = self.stop.take() {
             return Err(format!("{stop} PC={:08x}", self.pc()));
         }
         landed?;
-        if manual || self.quit {
+        let Some(press_at) = self.press_at.filter(|_| !self.quit) else {
             self.totals(out)?;
             return self.progress(out);
-        }
+        };
         self.progress(out)?;
         let totals = Report::ScannerTotals { sent: self.scene.sent, skipped: self.scene.skipped, rays: self.scene.pose_rays };
         self.tell(out, totals)?;
         self.totals(out)?;
         self.progress(out)?;
-        if self.target.is_some_and(|target| target >= CLEAN_AT) && self.clean.is_none() {
-            return Err("the Start/Clean press at 120 s was never sent".into());
+        if self.target.is_some_and(|target| target >= press_at) && self.clean.is_none() {
+            return Err(format!("the Start/Clean press at {} s was never sent", press_at as f64 / HZ as f64));
         }
         if self.clean != Some(true) {
             let error = self.clean_error.clone();

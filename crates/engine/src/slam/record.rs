@@ -3,14 +3,14 @@
 //! the MCU's reports), with the true pose beside it for evaluation. The writers
 //! and the parser in this module define the format.
 //!
-//! [`Recorder`] is fed by the board loop (`robot_classes/roborock_s50/linux/board_loop.rs`) and only formats and
+//! [`Recorder`] is fed by the S50's Linux half and only formats and
 //! writes; it never feeds anything back into the run. [`read`] parses a
 //! recording into typed records.
 
 
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 use std::collections::{BTreeMap, VecDeque};
-use crate::robot_classes::roborock_s50::linux::AP_CLOCK;
+use crate::processor::allwinner_r16::AP_CLOCK;
 use std::fmt::Write as _;
 use std::io::Write;
 

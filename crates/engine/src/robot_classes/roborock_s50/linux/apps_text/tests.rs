@@ -26,8 +26,6 @@ fn the_apps_text_is_unchanged() {
     ] {
         assert_eq!(line(&report), text);
     }
-    assert_eq!(event_rows("[[1,2,3,4],[5,6,7,8]]"), Some(vec![[1, 2, 3, 4], [5, 6, 7, 8]]));
-    assert_eq!(event_rows("[[1,2,3]]"), None);
 }
 
 #[test]

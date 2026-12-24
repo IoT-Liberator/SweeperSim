@@ -16,7 +16,7 @@ mod store;
 pub(crate) use handle::Command;
 pub(crate) use session_loop::{drive, Commands, Done, Manner};
 /// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
-pub use crate::robot_classes::roborock_s50::linux::ApSpeed;
+pub use crate::processor::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
 
@@ -77,6 +77,10 @@ pub struct CreateOptions {
     /// view as signals under the names of `docs/firmware-names.md`, and allow any virtual time as a `run_until`
     /// deadline (the board pauses at the first AP slice at or after it).
     pub board_access: bool,
+    /// Emulated sessions only: the one time at which a Start/Clean press may be
+    /// asked for before the start, and at which it then lands exactly. A board
+    /// that boots Linux takes no other timed input but faults; none takes none.
+    pub start_press_at: Option<VirtualTime>,
 }
 
 pub use crate::library_runner::link::{LinkConfig, LinkFaultKind, LinkFaultRule};
@@ -233,12 +237,13 @@ fn native_for(robot: &Robot) -> Capabilities {
     }
 }
 
-/// What the emulated adapter implements for the robot `value` names.
-pub fn emulated_capabilities(value: Option<&str>) -> Result<Capabilities, String> {
-    Ok(emulated_for(&board_slots(&chosen(value)?.robot)))
+/// What the emulated adapter implements for the robot `value` names, when its
+/// Start/Clean press may be asked for at `start_press_at`.
+pub fn emulated_capabilities(value: Option<&str>, start_press_at: Option<VirtualTime>) -> Result<Capabilities, String> {
+    Ok(emulated_for(&board_slots(&chosen(value)?.robot), start_press_at))
 }
 
-fn emulated_for(names: &[String; 2]) -> Capabilities {
+fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTime>) -> Capabilities {
     use SessionOperation::*;
     let tx = ChannelKind::ByteStream(Direction::Tx);
     let rx = ChannelKind::ByteStream(Direction::Rx);
@@ -247,7 +252,7 @@ fn emulated_for(names: &[String; 2]) -> Capabilities {
             .into_iter()
             .collect(),
         deadlines: DeadlineSupport::ConfiguredEnd,
-        input_landing: LandingSupport::NextBoundary { preloaded: vec![crate::robot_classes::roborock_s50::linux::PRESS_AT] },
+        input_landing: LandingSupport::NextBoundary { preloaded: start_press_at.into_iter().collect() },
         pace_while_running: false,
         pace_factors: false,
         event_timing: StampTiming::Exact,
@@ -295,7 +300,7 @@ fn emulated_for(names: &[String; 2]) -> Capabilities {
 fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
     use SessionOperation::*;
     let mcu = names[1].as_str();
-    let whole = emulated_for(names);
+    let whole = emulated_for(names, None);
     let mut slot = slots(Execution::Emulated, names);
     slot.retain(|id, _| id.0 == mcu);
     // Only an image its owner calls their own can be read back.
@@ -810,7 +815,7 @@ impl EngineHost {
         let names = board_slots(&robot);
         let floors = robot.floor_names();
         let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];
-        let mut capabilities = emulated_for(&names);
+        let mut capabilities = emulated_for(&names, options.start_press_at);
         if options.board_access {
             capabilities.deadlines = DeadlineSupport::Any { resolution: VirtualDuration(500_000) };
         }
@@ -874,12 +879,12 @@ impl EngineHost {
         }
         let spec = crate::library_runner::engine::SceneSpec::parse(&scene)
             .map_err(|detail| SessionError::InvalidArgument { detail })?;
-        // A board that boots Linux presses Start/Clean itself; a library in
-        // its place takes presses as they come.
-        let scheduled = (!ap_is_library).then_some(session_loop::Scheduled {
-            at: crate::robot_classes::roborock_s50::linux::PRESS_AT,
+        // A board that boots Linux takes its one timed press before the start;
+        // a library in its place takes presses as they come.
+        let scheduled = options.start_press_at.filter(|_| !ap_is_library).map(|at| session_loop::Scheduled {
+            at,
             button: "start",
-            refusal: "the board schedules only one Start/Clean press, at 120 s",
+            refusal: format!("the board schedules only one Start/Clean press, at {} s", at.0 as f64 / 1e9),
         });
         let class = crate::robot_classes::class_of(robot.board.as_deref());
         let images: BTreeMap<String, SlotImage> =
@@ -1019,7 +1024,7 @@ fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
 fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
     let mut native = native_for(robot);
     if crate::robot::board_wired(robot) && robot.topology() == Topology::Distributed {
-        let emulated = emulated_for(&board_slots(robot));
+        let emulated = emulated_for(&board_slots(robot), None);
         native.channels.extend(emulated.channels);
         native.signals.extend(emulated.signals);
     }

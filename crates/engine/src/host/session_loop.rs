@@ -71,18 +71,18 @@ pub(crate) struct RobotPlan {
     pub end: Option<VirtualTime>,
     /// The clock at time zero.
     pub initial: Clock,
-    /// The press the robot makes by itself, when asked before the start.
+    /// The press the robot makes at a time of its own, when asked before the start.
     pub scheduled: Option<Scheduled>,
 }
 
 /// A press a robot schedules itself: it takes one, of one button, at one time.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Scheduled {
     pub at: VirtualTime,
     pub button: &'static str,
     /// Why any other button asked for at that time, or a second press, is not
     /// taken.
-    pub refusal: &'static str,
+    pub refusal: String,
 }
 
 impl RobotPlan {
@@ -99,12 +99,12 @@ impl RobotPlan {
         setup.end = self.end.map(|end| tick::from_ns(end.0));
         let mut injections = Vec::new();
         for (id, injection) in launch.injections {
-            match (&injection.input, injection.when, self.scheduled) {
+            match (&injection.input, injection.when, &self.scheduled) {
                 (Input::Button { id: button, .. }, Landing::At(at), Some(scheduled)) if at == scheduled.at => {
                     if button == scheduled.button && setup.scheduled.is_empty() {
                         setup.scheduled.push((id, injection));
                     } else {
-                        let detail = scheduled.refusal.into();
+                        let detail = scheduled.refusal.clone();
                         let error = SessionError::Unsupported { operation: "inject", detail };
                         shared.injection(id, InjectionStatus::Rejected(error));
                     }

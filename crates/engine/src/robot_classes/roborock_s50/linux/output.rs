@@ -165,7 +165,7 @@ impl LinuxHalf {
     }
 
     /// Scan complete console lines for milestones and guest faults.
-    pub(super) fn console(&mut self, out: &mut Listener) -> Result<(), String> {
+    pub(crate) fn console(&mut self, out: &mut Listener) -> Result<(), String> {
         let mut seen = 0;
         while let Some(length) = self.lines[seen..].iter().position(|&byte| byte == b'\n') {
             let text = printable(&self.lines[seen..seen + length]);
@@ -182,7 +182,7 @@ impl LinuxHalf {
             if milestone_line(line) {
                 self.tell(out, Report::Milestone(line.to_owned()))?;
             }
-            if self.auto_clean && line == "APP_DONE" && !self.services && self.stop.is_none() {
+            if self.press_at.is_some() && line == "APP_DONE" && !self.services && self.stop.is_none() {
                 self.services = true;
                 let at = self.seconds_now();
                 self.tell(out, Report::ServicesUp { at })?;
@@ -236,24 +236,11 @@ impl LinuxHalf {
         self.tell(out, Report::LinkTotals(totals))?;
         self.tell(out, Report::ClockTotals(clocks))?;
         // Host time only: how the worker was reached and what it cost.
-        self.tell(out, Report::Worker(Box::new(self.chip.report())))?;
-        if !self.parallel {
-            return Ok(());
-        }
-        // Host times vary from run to run; everything else here is a function
-        // of virtual time.
-        let coupling = Report::Coupling {
-            slices: self.launched,
-            with_ap_bytes: self.fed,
-            caught_up: self.caught_up,
-            ap_waited_s: self.waited.as_secs_f64(),
-            mcu_host_s: self.mcu_host.as_secs_f64(),
-        };
-        self.tell(out, coupling)
+        self.tell(out, Report::Worker(Box::new(self.chip.report())))
     }
 
     /// Tell the listener, at the half's present time.
-    pub(super) fn tell(&self, out: &mut Listener, report: Report) -> Result<(), String> {
+    pub(crate) fn tell(&self, out: &mut Listener, report: Report) -> Result<(), String> {
         out(self.ticks, report)
     }
 }

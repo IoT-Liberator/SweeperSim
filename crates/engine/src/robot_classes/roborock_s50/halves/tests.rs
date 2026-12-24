@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The Linux half with no motion chip behind it: a program in the R16's place
-//! and a script where the MCU would answer.
+//! The halves with no motion chip: a program in the R16's place and a script
+//! where the MCU would answer.
 
-use super::super::*;
+use super::*;
+use super::super::linux::BootSource;
+use crate::processor::allwinner_r16::ApSpeed;
+use crate::sensors::lidar::Table;
+use std::path::PathBuf;
 use crate::library_runner::register_library::PeripheralBus;
-use crate::processor::allwinner_r16::{Port, Program, R16};
+use crate::processor::allwinner_r16::{Port, Program};
 use crate::physics::disturbances::Disturbance;
 use crate::processor::Inspect;
 use std::sync::{Arc, Mutex};
@@ -99,7 +103,7 @@ impl Mcu for Scripted {
 }
 
 #[test]
-fn the_linux_half_runs_alone() {
+fn the_halves_run_without_a_motion_chip() {
     for parallel in [false, true] {
         let config = Config {
             robot: crate::robot::s50().clone(),
@@ -107,17 +111,13 @@ fn the_linux_half_runs_alone() {
             boot: BootSource::Directory(PathBuf::new()),
             kernel: None, scene: String::new(), magnetic_field_ut: None,
             unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(), worker: None, end: None,
-            auto_clean: false, realtime: false, parallel, trace: false,
+            press_at: None, realtime: false, parallel, trace: false,
             ap_speed: ApSpeed::default(), map_saving: false,
         };
-        let world = compass::WorldField::resolve(&config.scene, None).unwrap();
-        let compass = compass::Compass::new(&config.robot, world).unwrap();
-        let options = ChipOptions { beside: parallel, ..ChipOptions::default() };
-        let chip = R16::running(Box::new(Echo), &ap_circuits(&compass), options).unwrap();
         let asked = Arc::new(Mutex::new(Asked::default()));
         let mcu = Scripted { asked: asked.clone(), ticks: 0, begun: None };
-        let mut half =
-            LinuxHalf::with_processors(&config, Box::new(chip), Box::new(mcu), compass, String::new(), None).unwrap();
+        let half = LinuxHalf::scripted(&config, Box::new(Echo)).unwrap();
+        let mut halves = Halves::of(half, Box::new(mcu), parallel);
 
         let (mut lines, mut poses) = (Vec::new(), Vec::new());
         let mut listener = |_, report| {
@@ -128,12 +128,11 @@ fn the_linux_half_runs_alone() {
             }
             Ok(())
         };
-        let mut turns = Turns::new(&half);
-        // Past the first pose the half reports, 0.2 s in.
+        // Past the first pose the Linux half reports, 0.2 s in.
         for _ in 0..500 {
-            assert!(half.turn(&mut turns, &mut listener).unwrap());
+            assert!(halves.turn(&mut listener).unwrap());
         }
-        half.land(&mut listener).unwrap();
+        halves.land(&mut listener).unwrap();
 
         assert_eq!(lines, ["ok"]);
         assert_eq!(poses.first(), Some(&[1.0, 2.0, 0.5]));
@@ -142,6 +141,7 @@ fn the_linux_half_runs_alone() {
         assert_eq!(asked.intervals[0], MCU_BOOT);
         // Beside the AP the script is asked for an interval before the AP runs it.
         let linked: u64 = asked.intervals[1..].iter().sum();
-        assert!(linked.abs_diff(half.now()) <= AP_CLOCK.tick(PEER_QUANTUM), "{linked} against {}", half.now());
+        let now = halves.linux.now();
+        assert!(linked.abs_diff(now) <= AP_CLOCK.tick(PEER_QUANTUM), "{linked} against {now}");
     }
 }

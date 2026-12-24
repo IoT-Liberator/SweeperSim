@@ -1,29 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The S50's Linux half: the R16 running the OEM image or a register library
 //! in its place, the scanner it reads, its compass and console, and its end of
-//! the serial link to the motion controller, which it knows as an [`Mcu`] only.
-//! The robot's class turns it one slice at a time ([`LinuxHalf::turn`]).
+//! the serial link to the motion controller, of which it sees only the reports.
+//! The robot's class turns it with the motion half, one slice at a time.
 //!
 //! The architected 24 MHz counter is the only source of virtual time. Wall
 //! time can delay a commit, never advance it, so a run is reproducible on any
-//! host. The order of the steps in one scheduling slice is the order the OEM
-//! image was validated against: changing it changes what the guest sees.
-//!
-//! The AP and the MCU can be coupled in two ways. Serial: the AP executes a
-//! slice, then waits while the MCU runs the same interval with the bytes the
-//! AP just wrote. Only one of them ever works, and this is the timeline of
-//! the reference run. Parallel: the MCU runs the interval on its own thread
-//! while the AP executes the slice, and the two exchange bytes only at the
-//! slice boundary, so AP bytes reach the MCU one slice (0.5 ms) later. What
-//! is exchanged depends on virtual time alone, never on which thread
-//! finished first, so a parallel run is as reproducible as a serial one.
+//! host.
 
-mod ap_speed;
 mod apps_text;
 mod half;
 mod inputs;
 mod slices;
-mod mcu_steps;
+mod intake;
 mod output;
 mod boot_flash;
 mod boot_image;
@@ -38,13 +27,11 @@ mod mcu_link;
 mod report;
 mod taps;
 
-pub use ap_speed::*;
-pub(crate) use apps_text::{command as apps_command, event_rows, line as apps_line, write as apps_write, FAULT_USAGE};
+pub(crate) use apps_text::{command as apps_command, line as apps_line, write as apps_write, FAULT_USAGE};
 pub(crate) use half::LinuxHalf;
-pub(crate) use slices::Turns;
 pub(crate) use command::*;
 pub(crate) use console::McuLines;
-pub(crate) use lds::*;
+use lds::*;
 pub(crate) use map_publish::*;
 pub(crate) use report::*;
 
@@ -55,14 +42,14 @@ use mcu_link::*;
 use taps::*;
 
 use crate::processor::{
-    allwinner_r16::{Boot, Options as ChipOptions, WorkerConfig, R16, RAM, RAM_SIZE},
-    Happened, HostCost, Inspect, Inspected, Point, Processor, Reading, Value,
+    allwinner_r16::{ApSpeed, Boot, Options as ChipOptions, WorkerConfig, AP_CLOCK, R16, RAM, RAM_SIZE},
+    Happened, HostCost, Point, Processor, Reading, Value,
 };
 use crate::observe::telemetry::Recorder as Telemetry;
-use crate::robot_classes::roborock_s50::link::{ApInputs, FromMcu, Mcu, RaySample};
+use crate::robot_classes::roborock_s50::link::{ApInputs, FromMcu, RaySample};
 use crate::robot_classes::roborock_s50::linux::maps::{GuestMaps, Miss, PageCache, NAMES};
-use crate::sensors::lidar::Table;
-use crate::session::{VirtualDuration, VirtualTime};
+use crate::sensors::lidar::{Spindle, Table};
+use crate::session::VirtualDuration;
 use crate::slam::{record::{self as slam_record, Epochs, Recorder}, AP_HZ};
 use crate::tick;
 use std::collections::{BTreeMap, VecDeque};
@@ -71,27 +58,18 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The R16's counter, 24 MHz.
-pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
 const HZ: u64 = AP_HZ;
-/// AP time committed per scheduling slice, and the code budget that goes with
-/// it at `--ap-speed 1` (the scale of `ApSpeed`, not its default).
-const QUANTUM: u64 = 12_000;
-const SLICE_BYTES: i64 = 400_000;
-/// The MCU is stepped every 2 ms of AP time unless AP bytes are waiting.
-const PEER_QUANTUM: u64 = 48_000;
+/// AP time committed per scheduling slice.
+pub(crate) const QUANTUM: u64 = 12_000;
 /// Wall-clock pacing settles in batches of at least 20 ms of AP time.
 const PACE_QUANTUM: u64 = 480_000;
 /// MCU ticks (72 MHz) the motion firmware runs before the AP opens the link.
-const MCU_BOOT: u64 = 180_000_000;
-/// When an unattended run presses Start/Clean.
-pub(crate) const PRESS_AT: VirtualTime = VirtualTime(120_000_000_000);
-const CLEAN_AT: u64 = PRESS_AT.0 / 1_000_000_000 * HZ;
+pub(crate) const MCU_BOOT: u64 = 180_000_000;
 const SCAN_PERIOD: u64 = 960_000;
 const POSE_PERIOD: u64 = 4_800_000;
 /// How long a panel key is held.
 pub(crate) const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
-const KEY_MS: u32 = (KEY_HOLD.0 / 1_000_000) as u32;
+pub(crate) const KEY_MS: u32 = (KEY_HOLD.0 / 1_000_000) as u32;
 
 /// What the AP's Linux starts from.
 #[derive(Clone, Debug)]
@@ -122,8 +100,9 @@ pub(crate) struct Config {
     pub worker: Option<PathBuf>,
     /// The AP tick at which the run ends; `None` runs until it is stopped.
     pub end: Option<u64>,
-    /// Press Start/Clean at 120 s and check the service milestones at the end.
-    pub auto_clean: bool,
+    /// The AP tick of the Start/Clean press the run was given before its start:
+    /// such a run is unattended and checks the service milestones at its end.
+    pub press_at: Option<u64>,
     /// Never let committed AP time run ahead of the wall clock.
     pub realtime: bool,
     /// Run the MCU beside the AP instead of in turns with it.
@@ -148,26 +127,17 @@ fn input_banner(out: &mut Listener, digest: &str, custom: bool, boot: &BootSourc
 }
 
 impl LinuxHalf {
-    /// The half switched off at time zero, with what `publish` asks to see.
-    pub(crate) fn open(
-        config: &Config,
-        publish: Publish,
-        recorder: Option<Telemetry>,
-        open_mcu: impl OpenMcu,
-    ) -> Result<Self, String> {
-        let mut half = LinuxHalf::wired(config, recorder, open_mcu)?;
-        half.robot_map = publish.robot_map.map(|seconds| RobotMap::new(seconds, 0));
-        if publish.board_view || publish.battery_soc.is_some() {
-            half.mcu.configure(publish.battery_soc, publish.board_view)?;
-        }
+    /// Publish the robot's map and the slam record, as `publish` asks.
+    pub(crate) fn publish(&mut self, config: &Config, publish: Publish) -> Result<(), String> {
+        self.robot_map = publish.robot_map.map(|seconds| RobotMap::new(seconds, 0));
         if let Some((path, scene)) = &publish.record_slam {
             let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let mut header = slam_record::header_for(&config.robot, &config.robot.name, scene);
-            header.push(half.compass.world.header());
-            half.slam = Some(Recorder::new(std::io::BufWriter::new(file), &header)?);
-            half.scene.keep_ticks = true;
+            header.push(self.compass.world.header());
+            self.slam = Some(Recorder::new(std::io::BufWriter::new(file), &header)?);
+            self.scene.keep_ticks = true;
         }
-        Ok(half)
+        Ok(())
     }
 
     /// Say how the run is set up, before anything runs.

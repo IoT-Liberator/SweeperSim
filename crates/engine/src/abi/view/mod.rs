@@ -8,6 +8,7 @@ mod clock;
 mod electrical;
 mod map;
 pub mod rig;
+mod rows;
 mod scan;
 mod signals;
 mod trace;

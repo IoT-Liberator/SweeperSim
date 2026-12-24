@@ -14,6 +14,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
+    time::{Duration, Instant},
 };
 
 fn library_file(name: &str) -> PathBuf {
@@ -174,6 +175,46 @@ fn two_processor_libraries_and_a_real_thumb_echo() {
         .unwrap();
     assert_eq!(wrong.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("unsupported processor profile"));
+}
+
+/// What a parallel run of the two libraries records, without the lines that
+/// carry host time, and how long it took. `slow` delays one half's thread.
+fn recording(ap: &Path, mcu: &Path, slow: Option<&str>) -> (Vec<String>, Duration) {
+    let scratch = Scratch::new();
+    let raw = scratch.0.join("observer.txt");
+    let mut run = command();
+    run.args(registers("ap", ap)).args(registers("mcu", mcu)).args(["--sync", "parallel", "--observer-text"]).arg(&raw);
+    if let Some(half) = slow {
+        run.env(format!("SWEEPERSIM_TEST_{half}_DELAY_US"), "2000");
+    }
+    let began = Instant::now();
+    let result = run.output().unwrap();
+    let took = began.elapsed();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let events = String::from_utf8(result.stdout).unwrap();
+    let text = fs::read_to_string(raw).unwrap();
+    let host = ["CORE ", "CLOCK ", "IPC ", "SYNC ", "CPU "];
+    let events = events.lines().filter(|line| {
+        !line.starts_with(r#"{"record":"summary""#) && !host.iter().any(|h| line.contains(&format!(r#""text":"{h}"#)))
+    });
+    let text = text.lines().filter(|line| !host.iter().any(|h| line.starts_with(h)));
+    (events.chain(text).map(str::to_owned).collect(), took)
+}
+
+#[test]
+fn order_survives_a_slow_thread() {
+    let ap = library_file("s50_ap_registers");
+    let mcu = library_file("s50_mcu_registers");
+    let (quick, _) = recording(&ap, &mcu, None);
+    assert!(quick.iter().any(|line| line.starts_with("MCU_EVENTS [")));
+    for half in ["AP", "MCU"] {
+        let (slow, took) = recording(&ap, &mcu, Some(half));
+        // 1.25 s of the half's time, 2 ms of host time every 4 ms of it.
+        assert!(took >= Duration::from_millis(500), "the delay did not take: {half} {took:?}");
+        let differs = quick.iter().zip(&slow).position(|(a, b)| a != b);
+        assert_eq!(differs.map(|at| (&quick[at], &slow[at])), None, "slow {half}");
+        assert_eq!(slow.len(), quick.len(), "slow {half}");
+    }
 }
 
 #[test]
