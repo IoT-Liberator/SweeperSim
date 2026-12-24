@@ -11,11 +11,14 @@
 //! Docking is not modelled correctly: the dock's receivers and contacts show
 //! what another robot's optics would.
 
-mod wiring;
+mod session;
 #[cfg(test)]
 mod tests;
+mod wiring;
 
+use super::{library::LibraryRobot, Class, Processors, Robot as Session, Setup};
 use crate::{
+    physics::disturbances::Disturbance,
     processor::{Happened, Level, Processor, Value},
     robot::{self, Robot},
     sensors::{
@@ -28,6 +31,16 @@ use crate::{
 };
 use std::sync::Arc;
 use wiring::Wiring;
+
+pub(super) const CLASS: Class =
+    Class { board: "switchbot_k10_plus", emulated: true, register_libraries: false, open };
+
+fn open(setup: Setup) -> Result<Box<dyn Session>, String> {
+    Ok(match &setup.processors {
+        Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),
+        Processors::Images { .. } => Box::new(session::Running::open(setup)?),
+    })
+}
 
 /// The reference of the RK3308's converter, V: a full share of the motors'
 /// sense.
@@ -52,6 +65,17 @@ pub(crate) struct Truth {
     pub z_roll_pitch: [f64; 3],
 }
 
+/// What the body's sensors last showed the chip.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Sensed {
+    /// In the body's axes.
+    pub accel: [f64; 3],
+    pub gyro: [f64; 3],
+    /// Rising edges of the wheels' encoders.
+    pub pulses: [u64; 2],
+    pub bumpers: [bool; 2],
+}
+
 pub(crate) struct SwitchbotK10Plus {
     chip: Box<dyn Processor>,
     wiring: Wiring,
@@ -65,6 +89,9 @@ pub(crate) struct SwitchbotK10Plus {
     /// From the body's axes to the IMU's.
     mounting: [[f64; 3]; 3],
     truth: Truth,
+    sensed: Sensed,
+    floor_names: Vec<String>,
+    slices: u64,
     console: Vec<u8>,
     happened: Vec<Happened>,
 }
@@ -159,6 +186,9 @@ impl SwitchbotK10Plus {
             next_scan: 0,
             mounting: robot::rotation(pose),
             truth: Truth { pose: [room.at[0], room.at[1], room.at[2]], z_roll_pitch: [0.0; 3] },
+            sensed: Sensed::default(),
+            floor_names: robot.floor_names(),
+            slices: 0,
             console: Vec::new(),
             happened: Vec::new(),
         };
@@ -183,6 +213,29 @@ impl SwitchbotK10Plus {
         self.truth
     }
 
+    pub(crate) fn sensed(&self) -> Sensed {
+        self.sensed
+    }
+
+    pub(crate) fn floor_names(&self) -> Vec<String> {
+        self.floor_names.clone()
+    }
+
+    /// Slices the chip has run.
+    pub(crate) fn slices(&self) -> u64 {
+        self.slices
+    }
+
+    /// The noise of a session's seed, from now on.
+    pub(crate) fn reseed(&mut self, seed: u64) {
+        self.world.reseed(seed);
+    }
+
+    /// The console's line still being written.
+    pub(crate) fn unfinished_line(&mut self) -> Option<Vec<u8>> {
+        (!self.console.is_empty()).then(|| std::mem::take(&mut self.console))
+    }
+
     pub(crate) fn chip(&self) -> &dyn Processor {
         self.chip.as_ref()
     }
@@ -198,6 +251,7 @@ impl SwitchbotK10Plus {
         self.body_to(self.chip.now());
         let mark = until.min(self.world.next_event()).min(self.next_scan);
         let mark = mark.max(self.chip.now() + 1).min(until);
+        self.slices += 1;
         let ran = self.chip.begin(mark).and_then(|_| self.chip.finish(&mut self.happened));
         self.tell(out);
         let now = ran?;
@@ -212,8 +266,20 @@ impl SwitchbotK10Plus {
     }
 
     /// Something physical: a fault or a hand.
-    pub(crate) fn disturb(&mut self, disturbance: crate::physics::disturbances::Disturbance) {
-        self.world.disturb(disturbance);
+    pub(crate) fn disturb(&mut self, disturbance: Disturbance) -> Result<(), String> {
+        match disturbance {
+            Disturbance::Bin { removed } => {
+                let driven = Driven { chip: self.chip.as_ref(), wiring: &self.wiring };
+                let changes = self.world.set_bin(self.chip.now(), removed, &driven);
+                self.show(changes);
+            }
+            Disturbance::Cap { .. } => return Err("this robot has no switch under the scanner's cap".into()),
+            Disturbance::Link { .. } | Disturbance::Halt { .. } => {
+                return Err("this robot has one processor, and it cannot be halted".into())
+            }
+            other => self.world.disturb(other),
+        }
+        Ok(())
     }
 
     fn tell(&mut self, out: &mut Vec<Told>) {
@@ -285,8 +351,14 @@ impl SwitchbotK10Plus {
             let w = &self.wiring;
             let chip = self.chip.as_mut();
             match change {
-                Change::Encoder { wheel, high } => chip.set(w.encoders[wheel], Value::Level(high)),
-                Change::Bumper { side, closed } => level(chip, w.bumpers[side], closed),
+                Change::Encoder { wheel, high } => {
+                    self.sensed.pulses[wheel] += u64::from(high);
+                    chip.set(w.encoders[wheel], Value::Level(high));
+                }
+                Change::Bumper { side, closed } => {
+                    self.sensed.bumpers[side] = closed;
+                    level(chip, w.bumpers[side], closed);
+                }
                 Change::Floor { sensor, missing } => {
                     let (point, floor_v, dark_v) = w.floor[sensor];
                     chip.set(point, Value::Numbers(vec![if missing { dark_v } else { floor_v }]));
@@ -321,6 +393,7 @@ impl SwitchbotK10Plus {
 
     /// What the IMU, as it is mounted, measures of the body's motion.
     fn motion(&mut self, accel: [f64; 3], gyro: [f64; 3]) {
+        (self.sensed.accel, self.sensed.gyro) = (accel, gyro);
         let m = self.mounting;
         let turned = |v: [f64; 3]| (0..3).map(|i| m[0][i] * v[0] + m[1][i] * v[1] + m[2][i] * v[2]).collect();
         self.chip.set(self.wiring.imu_accel, Value::Numbers(turned(accel)));

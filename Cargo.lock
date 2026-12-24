@@ -683,6 +683,7 @@ dependencies = [
  "serde_json",
  "sweepersim-chip-allwinner-r16",
  "sweepersim-chip-rockchip-rk3308",
+ "sweepersim-cpu",
  "sweepersim-firmware",
  "sweepersim-hypervisor-worker",
  "sweepersim-parts",

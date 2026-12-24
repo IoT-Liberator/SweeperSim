@@ -5,7 +5,7 @@
 
 use super::{library::LibraryRobot, Class, Robot, Setup};
 
-pub(super) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, open };
+pub(super) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, open };
 
 fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
     Ok(Box::new(LibraryRobot::open(setup)?))

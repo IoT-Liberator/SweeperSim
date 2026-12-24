@@ -4,9 +4,9 @@
 //! Every value comes straight from the runner, so stamps are exact and two runs
 //! with the same inputs publish the same events.
 
-use super::{Advanced, Happening, Observed, Robot};
+use super::{Advanced, Happening, Observed, Processors, Robot, Setup};
 use crate::{
-    library_runner::engine::{Engine, Graph, ObserverText, SceneSpec, TickReport, POSE_MS, SCAN_MS},
+    library_runner::engine::{Engine, ObserverText, TickReport, POSE_MS, SCAN_MS},
     processor::{Inspect, Inspected},
     robot::{ProcessorSpec, Role},
     session::*,
@@ -16,21 +16,6 @@ use std::{io::Write, num::NonZeroU64, sync::Arc};
 
 const MS: u64 = 1_000_000;
 const BUTTONS: [&str; 3] = ["start", "dock", "spot"];
-
-/// What a session gives its robot.
-pub(crate) struct Setup {
-    pub graph: Graph,
-    pub scene: SceneSpec,
-    /// The tick at which the run ends, if it does.
-    pub end: Option<u64>,
-    /// Ground-truth and actuator samples are published at this interval.
-    pub sample_ms: u64,
-    pub scene_state: Arc<SceneState>,
-    pub battery_soc: Option<f64>,
-    pub trace: bool,
-    /// The apps' observer text goes here.
-    pub observer: Option<Box<dyn Write + Send>>,
-}
 
 /// The clock of a robot with libraries for `processors` after `ms` ticks.
 pub(crate) fn clock(ms: u64, processors: &[ProcessorSpec]) -> Clock {
@@ -91,11 +76,14 @@ pub(super) struct LibraryRobot {
 
 impl LibraryRobot {
     pub(super) fn open(setup: Setup) -> Result<Self, String> {
-        let engine = Engine::open(&setup.graph, &setup.scene, setup.battery_soc)?;
+        let Processors::Libraries(graph) = &setup.processors else {
+            return Err("this board's chips run no firmware libraries here".into());
+        };
+        let engine = Engine::open(graph, &setup.scene, setup.battery_soc)?;
         Ok(Self {
             engine,
-            processors: setup.graph.robot.processors.clone(),
-            floors: setup.graph.robot.floor_names(),
+            processors: graph.robot.processors.clone(),
+            floors: graph.robot.floor_names(),
             scene: setup.scene_state,
             sample_ms: setup.sample_ms,
             trace: setup.trace,

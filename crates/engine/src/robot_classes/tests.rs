@@ -31,8 +31,8 @@ fn library_robot(model: &str) -> Box<dyn Robot> {
     let scene = SceneSpec::parse(&format!("lidar 80 60 0.05 2 1.5 0 {grid}")).unwrap();
     let config = SceneConfig { asset: "unused".into(), start: StartPose::Dock };
     let scene_state = std::sync::Arc::new(SceneState { revision: 0, config, objects: Vec::new() });
-    let setup = Setup { graph, scene, end: None, sample_ms: 10, scene_state, battery_soc: None, trace: false, observer: None };
-    let class = class_of(setup.graph.robot.board.as_deref());
+    let setup = Setup { processors: Processors::Libraries(graph), scene, end: None, sample_ms: 10, scene_state, battery_soc: None, trace: false, observer: None };
+    let class = class_of(setup.robot().board.as_deref());
     let opened = (class.open)(setup).unwrap();
     std::fs::remove_file(library).unwrap();
     opened

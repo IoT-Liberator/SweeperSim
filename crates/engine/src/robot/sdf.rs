@@ -275,7 +275,8 @@ impl Robot {
             track: 2.0 * left_y,
             model: mechanical,
         };
-        if super::board_wired(&robot) {
+        // The S50's board has its figures read and checked with the description.
+        if super::board_wired(&robot) && robot.topology() == Topology::Distributed {
             crate::s50_wiring::pinout::Pinout::resolve(&robot)?;
             robot.power_circuit = robot.charging.is_some()
                 .then(|| crate::s50_wiring::power::PowerCircuit::parse(model.node))

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{s50_board::{LinuxChip, Options, R16}, stm32f103::F103, Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value};
+use super::{allwinner_r16::{LinuxChip, Options, R16}, stm32f103::F103, Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value};
 use crate::{processor::stm32f103::VDDA, tick::PER_MS};
 
 /// Our own F103 image: enable USART2 and PB0, then for every received byte
