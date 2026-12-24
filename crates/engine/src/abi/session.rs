@@ -295,8 +295,7 @@ fn open(config: &Value) -> Result<Open, String> {
         robot_map: map.clone(),
         state_lines: true,
     };
-    let session = host.create_attached(SessionRole::Application, session, attach).sentence()?;
-    let states = session.info().sentence()?.capabilities.drive;
+    let (session, states) = host.create_attached(SessionRole::Application, session, attach).sentence()?;
     Ok(Open {
         states,
         host,

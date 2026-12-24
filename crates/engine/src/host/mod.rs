@@ -891,16 +891,17 @@ impl EngineHost {
         config: SessionConfig,
         observer: Option<Box<dyn Write + Send>>,
     ) -> SessionResult<Arc<dyn Session>> {
-        self.create_attached(role, config, Attach { observer, ..Default::default() })
+        self.create_attached(role, config, Attach { observer, ..Default::default() }).map(|(session, _)| session)
     }
 
-    /// `create` with everything a caller can put on a session.
+    /// `create` with everything a caller can put on a session; also whether it
+    /// runs the board's MCU alone.
     pub(crate) fn create_attached(
         &self,
         role: SessionRole,
         config: SessionConfig,
         attach: Attach,
-    ) -> SessionResult<Arc<dyn Session>> {
+    ) -> SessionResult<(Arc<dyn Session>, bool)> {
         let built = self.build(&config, &attach)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
@@ -944,7 +945,7 @@ impl EngineHost {
         if role == SessionRole::Application {
             registry.application = Some(serial);
         }
-        Ok(handle)
+        Ok((handle, built.mcu_alone))
     }
 }
 
