@@ -12,7 +12,7 @@
 //! Once stopped the board remains inspectable until EOF or quit.
 use crate::robot::Robot;
 use std::sync::Arc;
-use crate::{Bench, Options};
+use crate::{McuHalf, Options};
 use crate::processor::stm32f103::serial_base;
 use std::fmt::Write as _;
 use std::io::{self, BufRead, Write};
@@ -33,7 +33,7 @@ pub(crate) fn quoted(value: &str, out: &mut String) {
 }
 
 fn snapshot(
-    bench: &Bench,
+    bench: &McuHalf,
     loaded: bool,
     error: Option<&str>,
     worker_snapshot: Option<&crate::physics::Snapshot>,
@@ -215,14 +215,14 @@ impl TimedStep {
 
     fn run(
         self,
-        bench: &mut Bench,
+        bench: &mut McuHalf,
         end: u64,
-        mut advance: impl FnMut(&mut Bench, u64) -> Result<(), String>,
+        mut advance: impl FnMut(&mut McuHalf, u64) -> Result<(), String>,
     ) -> Result<(), String> {
         let start = bench.ticks;
         for (offset, bytes) in self.groups {
             // The checked step end bounds every offset. Only release bytes
-            // once the MCU has reached their source slice. Bench owns serial
+            // once the MCU has reached their source slice. McuHalf owns serial
             // spacing and any outstanding RX deadline from earlier input.
             let at = start + offset;
             while bench.ticks < at {
@@ -313,7 +313,7 @@ fn parse(line: &str) -> Option<Command> {
 }
 
 pub(crate) fn serve(opts: &Options, robot: Arc<Robot>) -> io::Result<()> {
-    // Bench::load may read a firmware frame from stdin before the first command.
+    // McuHalf::load may read a firmware frame from stdin before the first command.
     let commands = std::iter::once_with(|| io::stdin().lock().lines()).flatten();
     serve_stream(opts, robot, None, commands, &mut io::stdout().lock())
 }
@@ -326,12 +326,12 @@ pub(crate) fn serve_stream(
     out: &mut dyn Write,
 ) -> io::Result<()> {
     let boot = match firmware {
-        Some(data) => Bench::boot(opts, data, robot.clone()),
-        None => Bench::load(opts, robot.clone()),
+        Some(data) => McuHalf::boot(opts, data, robot.clone()),
+        None => McuHalf::load(opts, robot.clone()),
     };
     let (mut bench, mut halted) = match boot {
         Ok(bench) => (bench, None),
-        Err(e) => (Bench::for_robot(robot).map_err(io::Error::other)?, Some(e)),
+        Err(e) => (McuHalf::for_robot(robot).map_err(io::Error::other)?, Some(e)),
     };
     bench.world.standalone = true;
     let loaded = halted.is_none();

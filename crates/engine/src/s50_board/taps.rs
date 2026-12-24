@@ -29,7 +29,7 @@ pub(super) struct Tap {
 
 impl Tap {
     /// Keeps the frame's events and reports a batch once enough have gathered.
-    pub(super) fn take(&mut self, frame: &Frame) -> Option<Report> {
+    pub(super) fn take(&mut self, frame: &FromMcu) -> Option<Report> {
         if !self.on {
             return None;
         }

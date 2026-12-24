@@ -11,7 +11,7 @@ fn service_input_is_an_explicit_separate_bench_command() {
 
 #[test]
 fn panel_loader_blink_is_independent_of_the_raw_compare_observer() {
-    let mut b = Bench::default();
+    let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     b.chip.mcu.rustcpu_init(0x2001_0000, crate::FLASH, crate::FLASH_SIZE, 64 * 1024);
     let m = &b.chip.mcu;
@@ -31,7 +31,7 @@ fn panel_loader_blink_is_independent_of_the_raw_compare_observer() {
 
 #[test]
 fn bin_state_is_explicit_and_persistent() {
-    let mut b = Bench::default();
+    let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     crate::s50_wiring::switches::restore(&mut b.chip, &b.pinout, &b.robot, &b.world.switches);
     assert!(!b.chip.mcu.gpio_read_input(2, 13));
@@ -49,7 +49,7 @@ fn step_rx_preserves_byte_order_and_enqueue_time() {
         panic!("expected step-rx");
     };
     assert_eq!(n, 36000);
-    let mut bench = Bench::default();
+    let mut bench = McuHalf::default();
     bench.ticks = 123;
     bench.enqueue(bench.ticks, bytes);
     assert_eq!(bench.next_rx, Some(123));
@@ -89,7 +89,7 @@ fn timed_rx_releases_at_mapped_ap_ticks_in_fifo_order() {
     };
     assert_eq!(step.ticks, 144000);
     assert_eq!(step.groups.len(), 3);
-    let mut bench = Bench::default();
+    let mut bench = McuHalf::default();
     bench.ticks = 123;
     let end = bench.ticks + step.ticks;
     let mut boundaries = Vec::new();
@@ -124,7 +124,7 @@ fn timed_rx_preserves_prior_backlog_and_scheduled_spacing() {
     else {
         panic!("expected timed step");
     };
-    let mut bench = Bench::default();
+    let mut bench = McuHalf::default();
     bench.ticks = 100;
     bench.enqueue(100, vec![0x01, 0x02]);
     // A prior serial transfer has already reserved the next RX slot.

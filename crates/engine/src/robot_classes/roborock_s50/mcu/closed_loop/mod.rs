@@ -19,7 +19,7 @@ use crate::{
     processor::stm32f103::F103,
     s50_wiring,
     world::World,
-    Bench,
+    McuHalf,
     tick::PER_MS,
 };
 use sweepersim_s50_serial_link::Tlv7;
@@ -43,7 +43,7 @@ pub struct Motion {
     pub(crate) unplug_encoder: [bool; 2],
     floor: s50_wiring::floor::Floor,
     pub wall: Wall,
-    pub inputs: crate::bench::switch_inputs::Inputs,
+    pub inputs: crate::robot_classes::roborock_s50::mcu::switch_inputs::Inputs,
     /// First boundary at or after the firmware reported ready: the origin
     /// of the synthetic controller's schedule.
     controller: Option<u64>,

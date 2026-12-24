@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{Bench, Options, CHAR_TICKS, USART2};
+use crate::{McuHalf, Options, CHAR_TICKS, USART2};
 
 const USART1: u32 = 0x4001_3800;
 
-fn setup() -> (Bench, Options) {
-    let mut bench = Bench::default();
+fn setup() -> (McuHalf, Options) {
+    let mut bench = McuHalf::default();
     let m = &mut bench.chip.mcu;
     m.init();
     m.periph_write(0x4002_1018, 4, 1 << 14);

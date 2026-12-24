@@ -5,17 +5,17 @@ use crate::s50_board::AP_CLOCK;
 use super::*;
 
 impl Board {
-    pub(super) fn request(&mut self, ticks: u64, rx: ApInputs, out: &mut Listener) -> Result<Frame, String> {
+    pub(super) fn request(&mut self, ticks: u64, rx: ApInputs, out: &mut Listener) -> Result<FromMcu, String> {
         let began = Instant::now();
-        let frame = self.peer.step(ticks, rx, self.scene.table())?;
+        let frame = self.mcu.step(ticks, rx, self.scene.table())?;
         self.waited += began.elapsed();
         self.mcu_host += Duration::from_nanos(frame.host_ns);
         self.link.note(&frame, self.ticks, out)?;
         Ok(frame)
     }
 
-    pub(super) fn press(&mut self, key: char, out: &mut Listener) -> Result<Frame, String> {
-        let frame = self.peer.button(key, KEY_MS)?;
+    pub(super) fn press(&mut self, key: char, out: &mut Listener) -> Result<FromMcu, String> {
+        let frame = self.mcu.button(key, KEY_MS)?;
         self.link.note(&frame, self.ticks, out)?;
         self.trace(&frame, out)?;
         Ok(frame)
@@ -41,7 +41,7 @@ impl Board {
     }
 
     /// Take in what the MCU sent and reported over a finished interval.
-    pub(super) fn trace(&mut self, frame: &Frame, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn trace(&mut self, frame: &FromMcu, out: &mut Listener) -> Result<(), String> {
         self.tap.epochs = self.link.epochs();
         if let Some(events) = self.tap.take(frame) {
             self.tell(out, events)?;
@@ -58,7 +58,7 @@ impl Board {
         Ok(())
     }
 
-    pub(super) fn absorb(&mut self, state: &Frame, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn absorb(&mut self, state: &FromMcu, out: &mut Listener) -> Result<(), String> {
         self.link.receive(state, self.ticks, out)?;
         self.trace(state, out)?;
         self.link.replies = state.replies;
@@ -80,7 +80,7 @@ impl Board {
     }
 
     /// Serial coupling.
-    pub(super) fn step_mcu(&mut self, force: bool, out: &mut Listener) -> Result<Option<Frame>, String> {
+    pub(super) fn step_mcu(&mut self, force: bool, out: &mut Listener) -> Result<Option<FromMcu>, String> {
         let now = self.ticks();
         if self.link.last.is_none() {
             self.open_link(now, out)?;
@@ -140,7 +140,7 @@ impl Board {
         let began = Instant::now();
         let frame = match self.held.take() {
             Some(frame) => frame,
-            None => self.peer.finish()?,
+            None => self.mcu.finish()?,
         };
         self.waited += began.elapsed();
         self.mcu_host += Duration::from_nanos(frame.host_ns);
@@ -210,13 +210,13 @@ impl Board {
         self.link.tx += pending.uart as u64;
         self.launched += 1;
         self.fed += u64::from(pending.uart != 0);
-        self.peer.begin(AP_CLOCK.tick(end) - AP_CLOCK.tick(last), pending, self.scene.table())?;
+        self.mcu.begin(AP_CLOCK.tick(end) - AP_CLOCK.tick(last), pending, self.scene.table())?;
         self.link.last = Some(end);
         self.flying = true;
         Ok(())
     }
 
-    pub(super) fn observe(&mut self, frame: &Frame, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn observe(&mut self, frame: &FromMcu, out: &mut Listener) -> Result<(), String> {
         let now = self.ticks();
         let drive = match self.chip.get(self.points.scanner_motor) {
             Value::Share(share) => Some(share),
@@ -268,7 +268,7 @@ impl Board {
         Ok(())
     }
 
-    pub(super) fn advance_peer(&mut self, force: bool, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn advance_mcu(&mut self, force: bool, out: &mut Listener) -> Result<(), String> {
         if self.parallel {
             return self.settle(force, out);
         }
@@ -281,7 +281,7 @@ impl Board {
     /// The scheduled Start/Clean press of an unattended run.
     pub(super) fn press_clean(&mut self, out: &mut Listener) -> Result<(), String> {
         // Commit the residual AP interval before changing the GPIO.
-        self.advance_peer(true, out)?;
+        self.advance_mcu(true, out)?;
         let at = self.seconds_now();
         match self.press('A', out) {
             Ok(frame) => {

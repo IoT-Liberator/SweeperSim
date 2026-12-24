@@ -265,7 +265,7 @@ fn run_options_separate_simultaneous_recorders_and_worker_paths() {
             // Both writers are live at this barrier, with independent files.
             barrier.wait();
             assert_eq!(r.extended(), extended);
-            let mut bench = crate::Bench::default();
+            let mut bench = crate::McuHalf::default();
             bench.chip.boot(&[], 64);
             r.digital(0, u32::from(extended));
             r.power(0, [0.; 2], &crate::sensors::motors::Feedback::default(), None, &bench.chip);

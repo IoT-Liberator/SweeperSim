@@ -35,10 +35,10 @@ mod tick;
 mod world;
 
 pub use bench::commands;
-pub(crate) use bench::{Bench, Options, CHAR_TICKS};
+pub(crate) use robot_classes::roborock_s50::mcu::{McuHalf, Options, CHAR_TICKS};
 pub(crate) use processor::stm32f103::FLASH_SIZE;
 #[cfg(test)]
-pub(crate) use bench::USART2;
+pub(crate) use robot_classes::roborock_s50::mcu::USART2;
 #[cfg(test)]
 pub(crate) use processor::stm32f103::FLASH;
 

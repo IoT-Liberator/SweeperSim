@@ -5,11 +5,11 @@
 use crate::{
     processor::{Processor, Reading, Value},
     s50_wiring::circuits::ImuPoints,
-    tick, Bench, Options,
+    tick, McuHalf, Options,
 };
 use sweepersim_parts::bmi160::{ACCEL_PER_COUNT, GYRO_PER_COUNT};
 
-impl Bench {
+impl McuHalf {
     fn imu_number(&self, point: impl FnOnce(ImuPoints) -> crate::processor::Point) -> Option<f64> {
         self.points.imu.and_then(|imu| self.chip.get(point(imu)).number())
     }

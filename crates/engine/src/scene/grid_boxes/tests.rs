@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::bench::switch_inputs::unsupported;
+use crate::robot_classes::roborock_s50::mcu::switch_inputs::unsupported;
 use std::time::Instant;
 
 /// Tiny xorshift64* generator so tests are deterministic without crates.

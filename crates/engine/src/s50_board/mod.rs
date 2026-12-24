@@ -18,7 +18,6 @@
 //! S50's board, and every decision this loop makes, is here.
 
 pub(crate) mod maps;
-pub(crate) mod peer;
 mod compass;
 mod apps_text;
 mod command;
@@ -34,7 +33,7 @@ use crate::{slam::AP_HZ, tick};
 
 /// The R16's counter, 24 MHz.
 pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
-use crate::s50_board::peer::{ApInputs, Frame, Peer, RaySample};
+use crate::robot_classes::roborock_s50::mcu::thread::{ApInputs, FromMcu, McuThread, RaySample};
 pub(crate) use apps_text::{event_rows, line as apps_line, write as apps_write};
 pub(crate) use report::*;
 pub(crate) use command::*;
@@ -161,7 +160,7 @@ impl Board {
         let mut board = Board::wired(config, recorder)?;
         board.robot_map = publish.robot_map.map(|seconds| RobotMap::new(seconds, 0));
         if publish.board_view || publish.battery_soc.is_some() {
-            board.peer.configure(publish.battery_soc, publish.board_view)?;
+            board.mcu.configure(publish.battery_soc, publish.board_view)?;
         }
         if let Some((path, scene)) = &publish.record_slam {
             let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;

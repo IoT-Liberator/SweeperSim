@@ -17,7 +17,7 @@ fn power(mcu: &s50_stm32::Mcu, duty: f64) {
 
 #[test]
 fn robot_live_dock_masks_follow_visibility_and_clear_on_detach() {
-    let mut b = Bench::default();
+    let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     let mut sample = |x: f64, yaw: f64, attached: bool| {
         let spec = if attached { crate::dock::fixture([1., 1.5, 0.]) } else { Default::default() };
@@ -39,13 +39,13 @@ fn robot_live_dock_masks_follow_visibility_and_clear_on_detach() {
 
 #[test]
 fn robot_live_dock_contact_pilot_and_current_are_independent() {
-    let mut b = Bench::default();
+    let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     let grid = ".".repeat(3600);
     let pose = [1.232, 1.5, std::f64::consts::PI];
     let station = crate::dock::fixture([1., 1.5, 0.]);
     b.attach_scene((60, 60, 0.05), &grid, pose, None, &station).unwrap();
-    let sample = |b: &mut Bench, ms: u64| {
+    let sample = |b: &mut McuHalf, ms: u64| {
         run(b, ms * PER_MS);
         let row = b.take_robot_live().unwrap();
         let battery = &b.world.charging.as_ref().unwrap().battery;
@@ -97,7 +97,7 @@ fn robot_live_dock_contact_pilot_and_current_are_independent() {
 #[test]
 fn observing_dock_ir_does_not_change_the_pin_timeline() {
     let trial = |observe: bool| {
-        let mut b = Bench::default();
+        let mut b = McuHalf::default();
         b.chip.boot(&[], 64);
         b.attach_scene(
             (60, 60, 0.05), &".".repeat(3600), [1.232, 1.5, std::f64::consts::PI],
@@ -127,7 +127,7 @@ fn observing_dock_ir_does_not_change_the_pin_timeline() {
 
 #[test]
 fn cold_bench_has_idle_shunts_before_first_drive() {
-    let mut b = Bench::default();
+    let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     b.connect_power();
     assert!(b.motion.is_none());
@@ -138,10 +138,10 @@ fn cold_bench_has_idle_shunts_before_first_drive() {
 
 #[test]
 fn adc3_motor_currents_follow_the_powered_bridges() {
-    let mut b = Bench::default();
+    let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     b.drive(0.0, 0.0);
-    let sample = |b: &mut Bench| {
+    let sample = |b: &mut McuHalf| {
         run(b, b.ticks + physics::SPAN);
         let gpio = b.chip.mcu.sys().p.gpio.borrow();
         // ADC3 regular ranks 1..5, left, right, fan, main, side.
@@ -202,7 +202,7 @@ fn adc3_motor_currents_follow_the_powered_bridges() {
 
 #[test]
 fn fan_pulses_reach_tim8_and_reset_between_spans() {
-    let mut b = Bench::default();
+    let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     b.drive(0.0, 0.0);
     let m = &b.chip.mcu;
@@ -215,7 +215,7 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     m.periph_write(0x4001_341c, 4, 1 << 8); // TIM8 CH4, every rising edge
     m.periph_write(0x4001_3420, 4, 1 << 12);
     m.periph_write(0x4001_3400, 4, 1);
-    let captures = |b: &mut Bench, duty| {
+    let captures = |b: &mut McuHalf, duty| {
         b.chip.mcu.periph_write(0x4000_0c38, 4, duty);
         let end = b.ticks + 10 * PER_MS;
         let mut pulses = 0;
@@ -266,7 +266,7 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
         end: 1_210_000 * PER_MS,
     };
-    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.0);
     let mut wire = sweepersim_s50_serial_link::Decoder::default();
     let (mut close, mut running) = (0, 0);
@@ -315,12 +315,12 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
 }
 
 /// A bench driving at a wall 0.25 m ahead, without firmware.
-fn bench() -> Bench {
+fn bench() -> McuHalf {
     bench_tracing(false)
 }
 
-fn bench_tracing(trace_duty: bool) -> Bench {
-    let mut bench = Bench::default();
+fn bench_tracing(trace_duty: bool) -> McuHalf {
+    let mut bench = McuHalf::default();
     bench.world.trace_duty = trace_duty;
     bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
@@ -338,7 +338,7 @@ fn bench_tracing(trace_duty: bool) -> Bench {
 
 /// Run the bench to `end` as advance_batch does, minus the CPU: act at
 /// every deadline.
-fn run(bench: &mut Bench, end: u64) {
+fn run(bench: &mut McuHalf, end: u64) {
     while bench.ticks < end {
         bench.advance_motion(true);
         let deadline = bench.deadline(end);
@@ -385,7 +385,7 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
 }
 
 /// The IMU of the description beside the bench's chip, as `start_mcu` puts it.
-fn fit_imu(bench: &mut Bench) {
+fn fit_imu(bench: &mut McuHalf) {
     let circuit = bench.pinout.circuits.iter().find(|c| c.part == "bmi160").unwrap().clone();
     bench.chip.attach(&circuit).unwrap();
     bench.points = crate::s50_wiring::circuits::Points::of(&bench.chip, &bench.pinout.circuits);
@@ -456,7 +456,7 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
 /// board's does.
 fn applied(at: u64, length: u64, spans: u64) -> Vec<[f64; 2]> {
     const CCR4: u32 = 0x4000_0440;
-    let mut bench = Bench::default();
+    let mut bench = McuHalf::default();
     bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
     power(&bench.chip.mcu, 0.0);
@@ -610,7 +610,7 @@ fn the_duty_trace_belongs_to_its_bench() {
     assert!(text.lines().filter(|l| l.starts_with("S ")).count() >= 25, "{text}");
     assert!(other.0.lock().unwrap().is_empty());
     // The untraced bench ran the same physics: same pose as the traced.
-    let pose = |b: &Bench| b.world.body.as_ref().unwrap().pose.pose;
+    let pose = |b: &McuHalf| b.world.body.as_ref().unwrap().pose.pose;
     assert_eq!(pose(&traced), pose(&quiet));
     assert!(quiet.world.body.as_ref().unwrap().trace.is_none());
 }
@@ -697,7 +697,7 @@ fn a_recorded_trace_replays_to_the_printed_pose() {
     ignore = "fixture recorded with the release profile: unoptimised builds differ in the last printed digit (sin_cos is lowered differently); run with --release"
 )]
 fn the_committed_trace_replays_to_the_printed_pose() {
-    let trace = include_str!("../../../testdata/duty-trace-bench.txt");
+    let trace = include_str!("../../../../../testdata/duty-trace-bench.txt");
     let report = crate::physics::duty_replay::replay(trace, None, crate::robot::s50().clone()).unwrap();
     #[cfg(not(any(
         all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
@@ -745,7 +745,7 @@ fn a_constant_duty_reaches_the_physics_unchanged() {
     assert!(seen.len() >= 40 && seen.iter().all(|d| *d == [0.6; 2]), "{seen:?}");
 }
 
-fn pending(bench: &Bench) -> (Vec<physics::Event>, Vec<physics::Event>) {
+fn pending(bench: &McuHalf) -> (Vec<physics::Event>, Vec<physics::Event>) {
     let phy = bench.world.physics.as_ref().unwrap();
     let physics::Reply::Snapshot(snap) = phy.send(physics::Request::LidarFlushSnapshot(bench.ticks)) else {
         panic!()
@@ -802,7 +802,7 @@ fn a_restart_drops_the_queue_and_keeps_the_schedule() {
     run(&mut bench, 700 * physics::SPAN);
     power(&bench.chip.mcu, 0.0);
     run(&mut bench, 760 * physics::SPAN + 12_345);
-    let grid = |b: &Bench| b.world.body.as_ref().map(|b| (b.next, b.started)).unwrap();
+    let grid = |b: &McuHalf| b.world.body.as_ref().map(|b| (b.next, b.started)).unwrap();
     let before = grid(&bench);
     assert_eq!(bench.motion.as_ref().unwrap().inputs.bumper(), 0b11);
     bench.restart_motion();
@@ -835,9 +835,9 @@ struct Stop {
 /// `until` holds or `end`; the bumper events seen in the queue (each
 /// once, with the span it came from) and every stop.
 fn watch(
-    bench: &mut Bench,
+    bench: &mut McuHalf,
     end: u64,
-    until: impl Fn(&Bench) -> bool,
+    until: impl Fn(&McuHalf) -> bool,
 ) -> (Vec<(u64, physics::Event)>, Vec<Stop>) {
     let mut events: Vec<(u64, physics::Event)> = Vec::new();
     let mut stops = Vec::new();
@@ -927,7 +927,7 @@ fn attach_clearance_uses_the_board_profiles_collision_height() {
     std::fs::write(&soft, r#"<soft><upholstery center="1.5 1.5 0.20" size="1 1 0.10"/></soft>"#).unwrap();
     let ground = crate::scene::geometry_files::GroundSpec { soft: Some(soft.clone()), ..Default::default() };
     let attach = |robot| {
-        let mut b = Bench::for_robot(robot).unwrap();
+        let mut b = McuHalf::for_robot(robot).unwrap();
         b.chip.boot(&[], 64);
         b.attach_scene((3, 3, 1.), ".........", [1.5, 1.5, 0.], None, &ground)
     };
@@ -963,7 +963,7 @@ fn a_scene_with_a_mesh_is_refused_where_the_body_has_no_room() {
     std::fs::write(&mesh, format!("mesh1 40 40 0.05 {grid}\n2\n{}\n{}\n{}\n0\n", floor.join("\n"), walls.len(), walls.join("\n")))
         .unwrap();
     let ground = crate::scene::geometry_files::GroundSpec { mesh: Some(mesh), surface: None, soft: None, dock: None };
-    let mut bench = Bench::default();
+    let mut bench = McuHalf::default();
     bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
     // The shell would reach into the box.

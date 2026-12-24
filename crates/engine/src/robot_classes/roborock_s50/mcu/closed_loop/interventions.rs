@@ -4,7 +4,7 @@
 use super::*;
 use crate::world::Change;
 
-impl Bench {
+impl McuHalf {
     /// Real boots start here before the first instruction. Synthetic
     /// benches that create an MCU by hand also enter on their first drive.
     pub(crate) fn connect_power(&mut self) {
@@ -79,7 +79,7 @@ impl Bench {
 }
 
 #[cfg(test)]
-impl Bench {
+impl McuHalf {
     /// Bring the charging side to `at` and show it.
     pub(crate) fn sample_power(&mut self, at: u64, load_ma: f64) {
         let mut changes = Vec::new();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{physics, robot::Robot, Bench};
+use crate::{physics, robot::Robot, McuHalf};
 
 const S50: &str = include_str!("../../../../../robots/s50/robot.sdf");
 
@@ -9,7 +9,7 @@ fn swapped_encoder_pins_swap_the_wheels() {
         .replace("\"encoder_left\">mcu:PE9<", "\"encoder_left\">mcu:PE11 <")
         .replace("\"encoder_right\">mcu:PE11<", "\"encoder_right\">mcu:PE9<")
         .replace("mcu:PE11 <", "mcu:PE11<");
-    let mut bench = Bench::for_robot(Robot::parse(&swapped).unwrap().into()).unwrap();
+    let mut bench = McuHalf::for_robot(Robot::parse(&swapped).unwrap().into()).unwrap();
     bench.chip.mcu.init();
     bench.drive(0.0, 0.0);
     let left = physics::Event { tick: bench.ticks, signal: physics::Signal::Encoder { wheel: 0, high: true } };
@@ -59,7 +59,7 @@ fn floor_sensors_keep_their_pins_by_name() {
         .replace(sensor("cliff_front_right"), "")
         .replace(right, &format!("{right}{rear}"))
         .replace("<sim:wire signal=\"cliff_front_right\">mcu:PA4</sim:wire>", "<sim:wire signal=\"cliff_rear\">mcu:PB0</sim:wire>");
-    let mut bench = Bench::for_robot(Robot::parse(&changed).unwrap().into()).unwrap();
+    let mut bench = McuHalf::for_robot(Robot::parse(&changed).unwrap().into()).unwrap();
     bench.chip.mcu.init();
     bench.drive(0.0, 0.0);
     // The emitters lit: port D's clock, then PD15 high.

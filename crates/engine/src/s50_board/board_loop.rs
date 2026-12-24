@@ -93,7 +93,7 @@ impl Board {
                     self.linux_tap.peripheral(AP_CLOCK.cycles(at), 13, status.into(), byte.into());
                 }
                 Happened::Transfer { since_reset, bus, sent, received } => {
-                    self.peer.compass(AP_CLOCK.cycles(since_reset), bus, sent[0], received)?;
+                    self.mcu.compass(AP_CLOCK.cycles(since_reset), bus, sent[0], received)?;
                 }
                 Happened::Notice { line, ends } => {
                     self.tell(out, Report::Notice(line))?;
@@ -155,7 +155,7 @@ impl Board {
             || self.tail_has(b"MCU_READY")
             || self.ap_link.uart != 0
         {
-            self.advance_peer(false, out)?;
+            self.advance_mcu(false, out)?;
             if turns.deferred {
                 self.commit_clock(false);
                 turns.deferred = false;

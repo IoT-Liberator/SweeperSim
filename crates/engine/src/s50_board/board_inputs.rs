@@ -13,7 +13,7 @@ const CONSOLE_INPUT: usize = 65_536;
 impl Board {
     /// Press panel key `A`, `B` or `C`.
     pub(crate) fn key(&mut self, key: char, out: &mut Listener) -> Result<(), String> {
-        self.advance_peer(true, out)?;
+        self.advance_mcu(true, out)?;
         let frame = self.press(key, out)?;
         self.link.receive(&frame, self.ticks, out)?;
         self.observe(&frame, out)?;
@@ -45,9 +45,9 @@ impl Board {
         // Before the link opens there is no interval to close, and opening it
         // here would shift the link.
         if self.link.last.is_some() {
-            self.advance_peer(true, out)?;
+            self.advance_mcu(true, out)?;
         }
-        self.peer.disturb(change)?;
+        self.mcu.disturb(change)?;
         let at_ns = tick::ns(AP_CLOCK.tick(self.ticks));
         self.tell(out, Report::Disturbance { record: record(spec, ending), at_ns })
     }
@@ -80,8 +80,8 @@ impl Board {
     /// an interval that runs beside the AP is kept for the next slice.
     pub(crate) fn inspect(&mut self, what: Inspect) -> Result<Inspected, String> {
         if self.flying && self.held.is_none() {
-            self.held = Some(self.peer.finish()?);
+            self.held = Some(self.mcu.finish()?);
         }
-        self.peer.inspect(what)?.inspected.unwrap_or_else(|| Err("no answer".into()))
+        self.mcu.inspect(what)?.inspected.unwrap_or_else(|| Err("no answer".into()))
     }
 }

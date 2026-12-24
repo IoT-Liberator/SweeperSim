@@ -7,7 +7,7 @@ use crate::processor::{Inspect, Inspected};
 use crate::{
     processor::{Processor, Value},
     sensors::lidar::Table,
-    Bench, Options,
+    McuHalf, Options,
 };
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender};
@@ -17,7 +17,7 @@ use std::time::Instant;
 pub use crate::sensors::lidar::Ray as RaySample;
 
 #[derive(Debug, Default)]
-pub struct Frame {
+pub struct FromMcu {
     pub ticks: u64,
     pub events: Vec<[u64; 4]>,
     pub resets: Vec<(u64, &'static str)>,
@@ -89,7 +89,7 @@ impl ApInputs {
         batch
     }
 
-    fn advance(self, bench: &mut Bench, opts: &Options, ticks: u64) -> Result<(), String> {
+    fn advance(self, bench: &mut McuHalf, opts: &Options, ticks: u64) -> Result<(), String> {
         let end = bench.ticks.checked_add(ticks).ok_or("tick count overflow")?;
         if self.has_edges() {
             let start = bench.ticks;
@@ -146,16 +146,16 @@ enum Message {
     Configure { battery_soc: Option<f64>, sense: bool },
 }
 
-pub struct Peer {
+pub struct McuThread {
     tx: Option<SyncSender<Message>>,
-    rx: Receiver<Result<Frame, String>>,
+    rx: Receiver<Result<FromMcu, String>>,
     join: Option<JoinHandle<()>>,
 }
 
-impl Peer {
+impl McuThread {
     /// Boot and attach the scene without advancing the MCU clock. The AP
     /// explicitly supplies the initial 180,000,000-tick boot interval.
-    pub fn open_processor(
+    pub fn open(
         firmware: &Path, registers: &crate::library_runner::register_library::Selection, robot: std::sync::Arc<crate::robot::Robot>,
         scene: &str, trace_duty: bool,
         recorder: Option<crate::observe::telemetry::Recorder>,
@@ -249,15 +249,15 @@ impl Peer {
         Ok(peer)
     }
 
-    pub(crate) fn inspect(&mut self, query: Inspect) -> Result<Frame, String> {
+    pub(crate) fn inspect(&mut self, query: Inspect) -> Result<FromMcu, String> {
         self.request(Command::Inspect(query))
     }
 
-    pub fn step(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<Frame, String> {
+    pub fn step(&mut self, ticks: u64, rx: ApInputs, table: Table) -> Result<FromMcu, String> {
         self.request(Command::Step { ticks, rx, table })
     }
 
-    pub fn button(&mut self, key: char, ms: u32) -> Result<Frame, String> {
+    pub fn button(&mut self, key: char, ms: u32) -> Result<FromMcu, String> {
         let index = match key.to_ascii_uppercase() {
             'A' => 0,
             'B' => 1,
@@ -274,7 +274,7 @@ impl Peer {
     }
 
     /// Wait for the interval `begin` started.
-    pub fn finish(&mut self) -> Result<Frame, String> {
+    pub fn finish(&mut self) -> Result<FromMcu, String> {
         self.rx
             .recv()
             .map_err(|_| "sweepersim-stm32 stopped before replying".to_string())?
@@ -307,13 +307,13 @@ impl Peer {
             .map_err(|_| "sweepersim-stm32 stopped".to_string())
     }
 
-    fn request(&mut self, command: Command) -> Result<Frame, String> {
+    fn request(&mut self, command: Command) -> Result<FromMcu, String> {
         self.send(command)?;
         self.finish()
     }
 }
 
-impl Drop for Peer {
+impl Drop for McuThread {
     fn drop(&mut self) {
         // Disconnecting wakes the idle worker. One still finishing an
         // interval leaves its reply in the channel and then sees the same.
@@ -373,12 +373,12 @@ impl<'a> Scene<'a> {
     }
 }
 
-fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::sync::Arc<crate::robot::Robot>) -> Result<Bench, String> {
+fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::sync::Arc<crate::robot::Robot>) -> Result<McuHalf, String> {
     let (line, ground) = crate::scene::geometry_files::GroundSpec::split(line)?;
     let scene = Scene::parse(line).ok_or("expected lidar W H CELL X Y YAW GRID [X1 Y1 X2 Y2] [mesh=PATH] [surface=PATH]")?;
     let mut bench = if let Some(path) = processor {
         use crate::library_runner::register_library::{RegisterLibrary, MCU, S50};
-        let mut b = Bench::for_robot(robot)?;
+        let mut b = McuHalf::for_robot(robot)?;
         b.world.trace_duty = opts.trace_duty;
         // Trusted native code selected by this slot, no image or CPU.
         b.chip.library = Some(unsafe { RegisterLibrary::load(path, S50, MCU)? });
@@ -386,7 +386,7 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
         b
     } else {
         let bytes = std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?;
-        Bench::boot(opts, &bytes, robot)?
+        McuHalf::boot(opts, &bytes, robot)?
     };
     bench.drive(0.0, 0.0);
     bench.attach_scene((scene.width, scene.height, scene.cell), scene.grid, scene.at, scene.edge, &ground)?;
@@ -407,10 +407,10 @@ fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected, String> {
     }
 }
 
-fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame, String> {
+fn execute(bench: &mut McuHalf, opts: &Options, command: Command) -> Result<FromMcu, String> {
     // A read changes nothing, not even the per-interval bookkeeping.
     if let Command::Inspect(query) = &command {
-        return Ok(Frame { ticks: bench.ticks, inspected: Some(inspect(&bench.chip, *query)), ..Frame::default() });
+        return Ok(FromMcu { ticks: bench.ticks, inspected: Some(inspect(&bench.chip, *query)), ..FromMcu::default() });
     }
     if let Some(motion) = &mut bench.motion {
         motion.reports.clear();
@@ -439,7 +439,7 @@ fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame,
         bench.next_panel = bench.ticks.saturating_add(100 * crate::tick::PER_MS);
         crate::s50_wiring::lamps::high_pct(&bench.chip, &bench.pinout)
     });
-    Ok(Frame {
+    Ok(FromMcu {
         ticks: bench.ticks,
         events: std::mem::take(&mut bench.events),
         resets: std::mem::take(&mut bench.resets),

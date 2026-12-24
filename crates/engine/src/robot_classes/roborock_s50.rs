@@ -4,6 +4,7 @@
 //! and register libraries on their buses, run on the board (`crate::s50_board`).
 
 mod events;
+pub(crate) mod mcu;
 mod session;
 
 use super::{library::LibraryRobot, Class, Processors, Robot, Setup};

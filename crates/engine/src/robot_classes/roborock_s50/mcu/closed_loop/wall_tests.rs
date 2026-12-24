@@ -30,7 +30,7 @@ fn select(mcu: &Mcu, pd9: bool, pd11: bool) {
 
 #[test]
 fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
-    let mut b = Bench::default();
+    let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     b.attach_scene((60, 60, 0.05), &".".repeat(3600),
         [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
@@ -70,10 +70,10 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
 
 #[test]
 fn a_scene_changes_the_supply_but_never_reseeds_the_pack_or_the_clock() {
-    let mut b = Bench::default();
+    let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     b.drive(0., 0.);
-    let adc = |b: &Bench| b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(0, 6).unwrap();
+    let adc = |b: &McuHalf| b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(0, 6).unwrap();
     let initial = adc(&b);
     let grid = ".".repeat(3600);
     let at = [1.232, 1.5, std::f64::consts::PI];
@@ -165,7 +165,7 @@ fn a_model_without_the_response_leaves_the_pin_alone() {
 
 /// Run the bench to `end` as advance_batch does, minus the CPU: act at
 /// every deadline, on batches of at most 128 ticks like the board's.
-fn run(bench: &mut Bench, end: u64) {
+fn run(bench: &mut McuHalf, end: u64) {
     while bench.ticks < end {
         bench.advance_motion(true);
         let deadline = bench.deadline(end).min(bench.ticks + 128);
@@ -176,7 +176,7 @@ fn run(bench: &mut Bench, end: u64) {
 
 #[test]
 fn the_ray_reaches_pa0_through_the_events_in_the_wall_phase() {
-    let mut bench = Bench::default();
+    let mut bench = McuHalf::default();
     bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
     let grid: String = (0..40)
@@ -212,7 +212,7 @@ fn the_ray_reaches_pa0_through_the_events_in_the_wall_phase() {
 
 #[test]
 fn robot_live_ledge_and_wall_match_the_analog_pins_in_both_phases() {
-    let mut bench = Bench::default();
+    let mut bench = McuHalf::default();
     bench.chip.boot(&[], 64);
     let grid: String = (0..40 * 40)
         .map(|n| if n < 40 { '#' } else { '.' })

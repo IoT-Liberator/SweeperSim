@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Integrated flat-floor control for the switches, motor protection and pack.
 //! Only the MCU drives the bridges. All reports come from its USART2 wire.
-use crate::{Bench, Options, tick::PER_MS};
+use crate::{McuHalf, Options, tick::PER_MS};
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 
 #[test]
@@ -20,7 +20,7 @@ fn flat_cleaning_for_thirty_minutes() {
         ram_kib: 64,
         end: 1_810_000 * PER_MS,
     };
-    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.);
     let mut wire = Decoder::default();
     let mut reports = [0u32; 256];

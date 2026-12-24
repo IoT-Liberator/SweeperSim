@@ -3,7 +3,7 @@
 //! physical gearbox, the other opens only its optical return to the MCU.
 use crate::{
     physics::{Reply, Request},
-    Bench, Options, tick::PER_MS,
+    McuHalf, Options, tick::PER_MS,
 };
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 
@@ -20,7 +20,7 @@ fn run(locked: bool, target: f32) {
         // physical jam. The disconnected control only needs the short window.
         end: if locked { 910_000 * PER_MS } else { 24_000 * PER_MS },
     };
-    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(target, 0.);
     let side = 1;
     let mut wire = Decoder::default();
@@ -153,7 +153,7 @@ fn real_mcu_no_translation_with_spinning_tyres() {
         ram_kib: 64,
         end: 24_000 * PER_MS,
     };
-    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.20, 0.);
     assert!(matches!(
         b.world.physics.as_ref().unwrap().send(Request::NoTraction),

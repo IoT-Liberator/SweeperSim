@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 
-fn synthetic_board() -> (Bench, Options) {
+fn synthetic_board() -> (McuHalf, Options) {
     let opts = Options {
         external: true,
         image: Default::default(),
@@ -19,7 +19,7 @@ fn synthetic_board() -> (Bench, Options) {
         program.extend_from_slice(&op.to_le_bytes());
     }
     program.extend_from_slice(&0x4001_0808u32.to_le_bytes());
-    (Bench::boot(&opts, &program, crate::robot::s50().clone()).unwrap(), opts)
+    (McuHalf::boot(&opts, &program, crate::robot::s50().clone()).unwrap(), opts)
 }
 
 #[test]
@@ -107,4 +107,27 @@ fn scene_accepts_optional_finite_edge_only() {
         assert!(Scene::parse(&format!("{line}{suffix}")).is_none());
     }
     assert!(Scene::parse("step 123").is_none());
+}
+
+#[path = "../../../../../tests/common/echo.rs"]
+mod echo;
+
+/// The motion half runs with nothing on the other end of its serial link: what
+/// it is sent comes back in its report.
+#[test]
+fn the_mcu_half_echoes_alone() {
+    let image = std::env::temp_dir().join(format!("sweepersim-echo-{}.bin", std::process::id()));
+    std::fs::write(&image, echo::echo()).unwrap();
+    let wall = "#".repeat(80);
+    let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
+    let scene = format!("lidar 80 60 0.05 2 1.5 0 {grid}");
+    let mut half = McuThread::open(&image, &Default::default(), crate::robot::s50().clone(), &scene, false, None).unwrap();
+    std::fs::remove_file(image).unwrap();
+    let still = Table { driven: false, rpm: 0.0 };
+    half.step(72_000, ApInputs::default(), still).unwrap();
+    let mut sent = ApInputs::default();
+    sent.byte(0, b'x');
+    let report = half.step(720_000, sent.take(0), still).unwrap();
+    assert!(report.events.iter().any(|&[_, channel, byte, _]| (channel, byte) == (2, b'x'.into())), "{:?}", report.events);
+    assert_eq!(report.ticks, 792_000);
 }

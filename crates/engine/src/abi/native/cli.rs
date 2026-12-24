@@ -52,7 +52,7 @@ pub(super) fn run_from(
                 record_slam = Some(PathBuf::from(args.next().filter(|v| !v.is_empty()).ok_or("--record-slam FILE")?));
             }
             // Per physics span: the duty applied, the pose after it, and
-            // whether the duty changed inside it, on stderr (see bench/closed_loop).
+            // whether the duty changed inside it, on stderr (see robot_classes/roborock_s50/mcu/closed_loop).
             "--trace-duty" => trace_duty = true,
             // The robot's own map every SECONDS of virtual time (s50_board::RobotMap).
             "--robot-map" => {

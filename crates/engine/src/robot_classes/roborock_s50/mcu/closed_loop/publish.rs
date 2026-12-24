@@ -4,7 +4,7 @@
 use super::*;
 use crate::processor::{Processor, Reading, Value};
 
-impl Bench {
+impl McuHalf {
     /// What stands at the board's pins, for a viewer.
     pub(crate) fn board_signals(&self) -> Vec<crate::library_runner::names::Published> {
         let Some(m) = &self.motion else { return Vec::new() };

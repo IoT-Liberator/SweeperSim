@@ -4,13 +4,13 @@
 use crate::{
     s50_wiring::floor,
     sensors::board_view::{self, ChargingSide, Readings, Switched},
-    Bench,
+    McuHalf,
 };
 use crate::pins::Board;
 
 /// `wall` is the wall receiver's code, `wheel_current_a` and `fan_tach_hz`
 /// what the motors' sense shows.
-pub(crate) fn view(bench: &Bench, wall: Option<u16>, wheel_current_a: [f64; 2], fan_tach_hz: u32) -> Board {
+pub(crate) fn view(bench: &McuHalf, wall: Option<u16>, wheel_current_a: [f64; 2], fan_tach_hz: u32) -> Board {
     let chip = &bench.chip;
     let keys = &bench.world.switches;
     board_view::view(Readings {

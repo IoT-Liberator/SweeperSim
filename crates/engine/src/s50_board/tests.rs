@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::robot_classes::roborock_s50::mcu::thread::FromMcu;
 
 #[test]
 fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
@@ -342,10 +343,10 @@ fn the_scanner_uart_goes_out_in_bursts() {
 
 #[test]
 fn mcu_events_leave_in_batches_only_when_asked() {
-    let frame = |ticks: u64, events: &[[u64; 4]]| Frame {
+    let frame = |ticks: u64, events: &[[u64; 4]]| FromMcu {
         ticks,
         events: events.to_vec(),
-        ..Frame::default()
+        ..FromMcu::default()
     };
     let mut tap = Tap::default();
     assert_eq!(said(tap.take(&frame(TAP_PERIOD, &[[5, 2, 0xaa, 0]]))), None);
@@ -522,7 +523,7 @@ fn ap_speed_is_exact_in_thousandths() {
 #[test]
 fn processor_uart_serializes_tx_writes_and_keeps_later_idle_gaps() {
     let mut link = Link { wire: Some(0), ..Link::default() };
-    let frame = Frame { events: vec![[100, 2, 7, 0], [228, 2, 9, 0], [2500, 2, 6, 0]], ..Frame::default() };
+    let frame = FromMcu { events: vec![[100, 2, 7, 0], [228, 2, 9, 0], [2500, 2, 6, 0]], ..FromMcu::default() };
     link.receive(&frame, 0, &mut |_, _| Ok(())).unwrap();
     for (now, expected) in [(724, None), (725, Some(7)), (1349, None), (1350, Some(9)),
                             (3124, None), (3125, Some(6))] {

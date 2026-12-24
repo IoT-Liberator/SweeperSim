@@ -851,7 +851,7 @@ fn grid_depth(plan: &(usize, usize, f64, Vec<u8>), [x, y]: [f64; 2]) -> f64 {
 fn the_solvers_walls_lie_on_the_cells_the_lidar_reads() {
     // The scene is attached after the robot has driven on the empty
     // plane, so the map transform turns and shifts the world, as
-    // bench/closed_loop computes it.
+    // the motion half's closed loop computes it.
     let plan = cluttered();
     let (pw, ph, cell, grid) = plan.clone();
     let mut w = Worker::new();

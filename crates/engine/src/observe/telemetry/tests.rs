@@ -58,7 +58,7 @@ fn qmc_events_use_init_scales_and_both_clocks_across_reset() {
 #[test]
 fn board_pairs_actual_ticks_with_power_only_when_requested() {
     for enabled in [false, true] {
-        let mut b = crate::Bench::default();
+        let mut b = crate::McuHalf::default();
         b.chip.boot(&[], 64);
         b.drive(0., 0.);
         b.world.physics.as_ref().unwrap().send(crate::physics::Request::Record);
@@ -137,7 +137,7 @@ fn signed_windings_shunts_and_reset_order_are_preserved() {
 
 #[test]
 fn dock_contact_pilot_rated_and_gated_input_are_distinct() {
-    let mut b = crate::Bench::default();
+    let mut b = crate::McuHalf::default();
     b.chip.boot(&[], 64);
     b.attach_scene((60, 60, 0.05), &".".repeat(3600),
         [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
@@ -145,7 +145,7 @@ fn dock_contact_pilot_rated_and_gated_input_are_distinct() {
     let feedback = crate::sensors::motors::Feedback::default();
     let (tx, _rx) = mpsc::sync_channel(1);
     let mut r = Recorder::new(tx, true);
-    let mut at = |b: &mut crate::Bench, ms| {
+    let mut at = |b: &mut crate::McuHalf, ms| {
         let tick = ms * crate::tick::PER_MS;
         b.sample_power(tick, 0.);
         let pos = r.bytes.len();

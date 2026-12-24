@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exercise the real suspension and scanner link. The test rig acts on
 //! mechanics only. The MCU chooses its own debounce and protection.
-use crate::{physics::{Event, Reply, Request, Signal}, Bench, Options, tick::PER_MS};
+use crate::{physics::{Event, Reply, Request, Signal}, McuHalf, Options, tick::PER_MS};
 
-fn pins(b: &Bench) -> [bool; 4] {
+fn pins(b: &McuHalf) -> [bool; 4] {
     [(3, 2), (3, 1), (3, 0), (2, 13)].map(|(p, n)| b.chip.mcu.gpio_read_input(p, n))
 }
 
 #[test]
 fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
-    let mut b = Bench::default();
+    let mut b = McuHalf::default();
     b.chip.boot(&[], 64);
     b.drive(0., 0.);
     b.advance_motion(true);
@@ -74,7 +74,7 @@ fn real_mcu_switches_and_protection() {
         ram_kib: 64,
         end: 15_000 * PER_MS,
     };
-    let mut b = Bench::load(&opts, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.);
     let mut wire = sweepersim_s50_serial_link::Decoder::default();
     let mut changes: [Vec<(u64, u16)>; 4] = Default::default();

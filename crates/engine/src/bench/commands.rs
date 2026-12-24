@@ -2,9 +2,9 @@
 //! What the `sweepersim-bench` program calls: its bench probe and the other modes it
 //! dispatches to.
 
-pub use super::Options;
+pub use crate::robot_classes::roborock_s50::mcu::Options;
 pub use crate::robot::{Robot, RULE as ROBOT_RULE};
-use crate::{bench::line_protocol, Bench};
+use crate::{bench::line_protocol, McuHalf};
 use std::{
     ffi::{OsStr, OsString},
     sync::Arc,
@@ -21,7 +21,7 @@ pub fn probe(opts: &Options, robot: Arc<Robot>) -> Result<(), String> {
     if opts.live {
         return line_protocol::serve(opts, robot).map_err(|e| e.to_string());
     }
-    let mut bench = Bench::load(opts, robot)?;
+    let mut bench = McuHalf::load(opts, robot)?;
     if let Err(e) = bench.run(opts) {
         if opts.trace {
             eprintln!("registers={:x?}", bench.chip.mcu.rustcpu_regs());
@@ -39,13 +39,11 @@ pub fn probe(opts: &Options, robot: Arc<Robot>) -> Result<(), String> {
 }
 
 /// `sweepersim-bench --allwinner-r16-native`.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub fn allwinner_r16_native(robot: Arc<Robot>) -> Result<(), String> {
     crate::abi::native::cli(robot)
 }
 
 /// `sweepersim-bench --replay-duty`: false when the replay differs from the trace.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub fn duty_replay(robot: Arc<Robot>) -> Result<bool, String> {
     crate::physics::duty_replay::cli(robot)
 }

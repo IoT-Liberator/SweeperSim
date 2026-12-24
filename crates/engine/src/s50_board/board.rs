@@ -137,7 +137,7 @@ pub(crate) struct Board {
     pub(super) floors: Vec<String>,
     /// The board view's values as last printed.
     pub(super) sensed: BTreeMap<std::sync::Arc<str>, f64>,
-    pub(super) peer: Peer,
+    pub(super) mcu: McuThread,
     pub(super) link: Link,
     pub(super) scene: Scene,
     pub(super) compass: compass::Compass,
@@ -175,7 +175,7 @@ pub(crate) struct Board {
     /// The MCU is running an interval whose reply has not been collected.
     pub(super) flying: bool,
     /// Its reply, taken in early to read the MCU.
-    pub(super) held: Option<Frame>,
+    pub(super) held: Option<FromMcu>,
     /// Intervals started beside an AP slice, and how many carried AP bytes.
     pub(super) launched: u64,
     pub(super) fed: u64,
@@ -202,9 +202,9 @@ impl Board {
         } else {
             Self::open_linux(config, &mut recorder, world, options)?
         };
-        let peer = Peer::open_processor(&config.firmware, &config.registers, config.robot.clone(),
+        let mcu = McuThread::open(&config.firmware, &config.registers, config.robot.clone(),
             &config.scene, config.trace_duty, recorder)?;
-        Self::with_processors(config, Box::new(chip), peer, compass, image_sha256, target)
+        Self::with_processors(config, Box::new(chip), mcu, compass, image_sha256, target)
     }
 
     pub(super) fn open_linux(
@@ -256,7 +256,7 @@ impl Board {
     }
 
     pub(super) fn with_processors(
-        config: &Config, chip: Box<dyn LinuxChip>, peer: Peer, compass: compass::Compass,
+        config: &Config, chip: Box<dyn LinuxChip>, mcu: McuThread, compass: compass::Compass,
         image_sha256: String, target: Option<u64>,
     ) -> Result<Self, String> {
         let now = Instant::now();
@@ -279,7 +279,7 @@ impl Board {
             floors: config.robot.floor_names(),
             robot_map_cost: PublishCost::default(),
             sensed: BTreeMap::new(),
-            peer,
+            mcu,
             link: Link {
                 wire: (config.registers.ap.is_some() || config.registers.mcu.is_some()).then_some(0),
                 ..Link::default()

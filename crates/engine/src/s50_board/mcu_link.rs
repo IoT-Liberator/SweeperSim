@@ -64,7 +64,7 @@ impl Link {
     }
 
     /// Bookkeeping common to every MCU reply.
-    pub(super) fn note(&mut self, frame: &Frame, now: u64, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn note(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), String> {
         self.mcu_ticks = frame.ticks;
         self.inactive = frame.rx_inactive;
         for (tick, source) in &frame.resets {
@@ -80,7 +80,7 @@ impl Link {
         Ok(())
     }
 
-    pub(super) fn relay(&mut self, frame: &Frame, now: u64, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn relay(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), String> {
         for event in frame.events.iter().filter(|event| event[1] == 1) {
             let byte = event[2] as u8;
             if byte != b'\n' {
@@ -100,7 +100,7 @@ impl Link {
     }
 
     /// Show the MCU console and queue its UART2 bytes for the AP.
-    pub(super) fn receive(&mut self, frame: &Frame, now: u64, out: &mut Listener) -> Result<(), String> {
+    pub(super) fn receive(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), String> {
         self.relay(frame, now, out)?;
         for event in frame.events.iter().filter(|event| event[1] == 2) {
             let due = if let Some(free) = &mut self.wire {

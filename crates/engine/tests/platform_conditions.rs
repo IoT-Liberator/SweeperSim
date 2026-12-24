@@ -58,11 +58,13 @@ const PERMITTED: &[(&str, &str)] = &[
     ("gui/shared/tests/gettext.rs", "UI"),
     ("gui/WinUI3/src/main.rs", "UI"),
     // Known, not justified by the above: reference numbers recorded per
-    // system, one mechanical test recorded on macOS only, and the MCU bench,
-    // which goes away as a whole.
+    // system and one mechanical test recorded on macOS only.
     ("crates/engine/src/physics/tests.rs", "reference numbers"),
     ("crates/engine/src/physics/tests/mats.rs", "macOS test"),
-    ("crates/engine/src/bench/", "MCU bench"),
+    (
+        "crates/engine/src/robot_classes/roborock_s50/mcu/closed_loop/tests.rs",
+        "reference numbers",
+    ),
 ];
 
 /// Whether a line of source asks which operating system it is built for or

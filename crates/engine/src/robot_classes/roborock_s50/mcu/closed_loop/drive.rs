@@ -6,7 +6,7 @@ use super::*;
 use crate::processor::{Processor, Value};
 use crate::{s50_wiring::outputs::Driven, world::{Change, Readings, Room}};
 
-impl Bench {
+impl McuHalf {
     /// What the chip drives, for the world to ask.
     pub(crate) fn outputs<'a>(
         chip: &'a F103, pinout: &'a s50_wiring::pinout::Pinout, power: &'a Option<s50_wiring::power::PowerSection>,
