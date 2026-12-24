@@ -27,6 +27,12 @@ pub trait Bus {
     fn read(&mut self, address: u64, size: u8, now: u64) -> Option<u64>;
     /// `false`: nothing answers at this address.
     fn write(&mut self, address: u64, size: u8, value: u64, now: u64) -> bool;
+    /// Whether the last read or write changed nothing but the device it was
+    /// made to: no interrupt line, nothing that falls due, nothing for a bus
+    /// master to move. A board may then let the CPU go on at once.
+    fn quiet(&self) -> bool {
+        false
+    }
     /// The level of the bus's interrupt line.
     fn irq(&self) -> bool {
         false

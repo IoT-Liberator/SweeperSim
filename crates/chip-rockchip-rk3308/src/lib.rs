@@ -528,6 +528,16 @@ impl Rk3308 {
             .min()
     }
 
+    /// The interrupt line of the GPIO bank whose data or pad register is at
+    /// `address`; `None` for any other register. An access to one of these two
+    /// changes no other line, schedules nothing and gives no bus master work.
+    pub fn pad_interrupt(&self, address: u64) -> Option<bool> {
+        match decode(address)? {
+            (Block::Gpio(n), gpio::DATA | gpio::PADS) => Some(self.gpio[n].irq()),
+            _ => None,
+        }
+    }
+
     /// The level of shared peripheral interrupt `spi`, one of [`INTERRUPTS`].
     pub fn irq(&self, spi: u32) -> bool {
         match spi {

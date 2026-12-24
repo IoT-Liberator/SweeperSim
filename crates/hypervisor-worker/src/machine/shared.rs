@@ -59,7 +59,9 @@ pub(super) struct Shared {
 
 impl Shared {
     pub(super) fn lock(&self) -> MutexGuard<'_, Devices> {
-        self.devices.lock().unwrap_or_else(|e| e.into_inner())
+        let mut devices = self.devices.lock().unwrap_or_else(|e| e.into_inner());
+        devices.stats.locks += 1;
+        devices
     }
 }
 
@@ -135,7 +137,8 @@ impl Devices {
         wake.notify_all();
     }
 
-    /// A device access of CPU `cpu`; for a read, what it reads.
+    /// A device access of CPU `cpu`: what it reads, or 0 for a write, and
+    /// whether it was quiet, as [`Bus::quiet`] says.
     pub(super) fn access(
         &mut self,
         cpu: usize,
@@ -143,7 +146,7 @@ impl Devices {
         size: u8,
         access: Access,
         pc: u64,
-    ) -> Result<u64, String> {
+    ) -> Result<(u64, bool), String> {
         let within = |base: u64, size: u64| (base..base + size).contains(&address);
         let now = self.now;
         let value = if within(self.map.gic, GIC_SIZE) {
@@ -177,8 +180,13 @@ impl Devices {
                 }
             }
         };
-        self.transfer();
-        Ok(value)
+        let own = within(self.map.gic, GIC_SIZE)
+            || self.map.pl011.is_some_and(|base| within(base, 0x1000));
+        let quiet = !own && self.extra.as_ref().is_some_and(|bus| bus.quiet());
+        if !quiet {
+            self.transfer();
+        }
+        Ok((value, quiet))
     }
 
     /// PSCI, the subset Linux uses to start its CPUs and to end.
