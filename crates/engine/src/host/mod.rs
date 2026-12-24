@@ -12,7 +12,7 @@
 mod handle;
 pub mod json;
 /// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
-pub use crate::allwinner_r16::ApSpeed;
+pub use crate::s50_board::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
 pub(crate) mod lines;
@@ -590,10 +590,10 @@ impl EngineHost {
                 return unsupported("create", "Map saving applies only to an emulated Linux");
             }
             // Never read: a local AP boots nothing.
-            let none = crate::allwinner_r16::BootSource::Directory(PathBuf::new());
+            let none = crate::s50_board::BootSource::Directory(PathBuf::new());
             (none, None, PathBuf::new(), PathBuf::new(), PathBuf::new())
         } else {
-            use crate::allwinner_r16::BootSource;
+            use crate::s50_board::BootSource;
             let (boot, kernel) = match artifacts(ap_slot) {
                 ImageArtifacts::BootDirectory { root, kernel } => {
                     existing(root, "AP boot directory")?;

@@ -3,14 +3,14 @@
 
 use super::*;
 
-pub(super) fn cli_config(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(allwinner_r16::Config, allwinner_r16::Publish), String> {
+pub(super) fn cli_config(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(s50_board::Config, s50_board::Publish), String> {
     config_from(std::env::args_os().skip(1), robot)
 }
 
 pub(super) fn config_from(
     args: impl Iterator<Item = std::ffi::OsString>,
     robot: std::sync::Arc<crate::robot::Robot>,
-) -> Result<(allwinner_r16::Config, allwinner_r16::Publish), String> {
+) -> Result<(s50_board::Config, s50_board::Publish), String> {
     let mut args = args.peekable();
     let mut root = None;
     let mut flash = None;
@@ -29,9 +29,9 @@ pub(super) fn config_from(
     let mut trace = false;
     let mut trace_duty = false;
     let mut record_slam: Option<PathBuf> = None;
-    let mut ap_speed = allwinner_r16::ApSpeed::default();
+    let mut ap_speed = s50_board::ApSpeed::default();
     let mut map_saving = false;
-    let mut publish = allwinner_r16::Publish::default();
+    let mut publish = s50_board::Publish::default();
     while let Some(arg) = args.next() {
         let flag = arg.to_str().ok_or("invalid option encoding")?;
         match flag {
@@ -56,10 +56,10 @@ pub(super) fn config_from(
             // Per physics span: the duty applied, the pose after it, and
             // whether the duty changed inside it, on stderr (see bench/closed_loop).
             "--trace-duty" => trace_duty = true,
-            // The robot's own map every SECONDS of virtual time (allwinner_r16::RobotMap).
+            // The robot's own map every SECONDS of virtual time (s50_board::RobotMap).
             "--robot-map" => {
                 let value = args.next().and_then(|v| v.into_string().ok()).unwrap_or_default();
-                publish.robot_map = allwinner_r16::robot_map_period(&value).map_err(|e| format!("--{e}"))?;
+                publish.robot_map = s50_board::robot_map_period(&value).map_err(|e| format!("--{e}"))?;
             }
             // Unattended runs go as fast as the host allows unless asked.
             "--pace" => {
@@ -82,7 +82,7 @@ pub(super) fn config_from(
             // model's 400,000 bytes.
             "--ap-speed" => {
                 let value = args.next().and_then(|v| v.into_string().ok()).ok_or("--ap-speed N")?;
-                ap_speed = allwinner_r16::ApSpeed::parse(&value)?;
+                ap_speed = s50_board::ApSpeed::parse(&value)?;
             }
             "--seconds" => {
                 let value = args.next().ok_or("--seconds N")?;
@@ -122,12 +122,12 @@ pub(super) fn config_from(
         (Some(file), None) | (None, Some(file)) => self::scene_file(&file)?,
         _ => return Err("--scene SCENE.json or --scene-command FILE required".into()),
     };
-    let config = allwinner_r16::Config {
+    let config = s50_board::Config {
         robot,
         nodes: Default::default(),
         boot: match (root, flash) {
-            (Some(root), None) => allwinner_r16::BootSource::Directory(root),
-            (None, Some(image)) => allwinner_r16::BootSource::Flash(image),
+            (Some(root), None) => s50_board::BootSource::Directory(root),
+            (None, Some(image)) => s50_board::BootSource::Flash(image),
             _ => return Err("one of --root DIR or --flash FILE is required".into()),
         },
         kernel,
@@ -185,6 +185,6 @@ pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(), Stri
     // EOF is not quit: unattended boot tests commonly use /dev/null.
     let mut next = || rx.try_recv().ok();
     let mut stdout = io::stdout().lock();
-    allwinner_r16::run_publishing(config, publish, None, &mut stdout, &mut next).map_err(|e| e.to_string())?;
+    s50_board::run_publishing(config, publish, None, &mut stdout, &mut next).map_err(|e| e.to_string())?;
     stdout.flush().map_err(|e| e.to_string())
 }

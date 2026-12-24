@@ -9,7 +9,7 @@
 //! A trace leaves out the spans with duty 0 0, no change inside and a pose
 //! equal to the last printed one; they are replayed as zero-duty spans from
 //! the gaps between ticks, and must leave the pose where it was.
-use crate::{bench::closed_loop, physics, allwinner_r16::peer, Bench};
+use crate::{bench::closed_loop, physics, s50_board::peer, Bench};
 
 /// What a replay found.
 #[derive(Debug, Default, PartialEq)]

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Emulated backend: today's board loop, `allwinner_r16::run_publishing`, on the session's owner
+//! Emulated backend: today's board loop, `s50_board::run_publishing`, on the session's owner
 //! thread, driven only through its existing control commands and read only
 //! through its text lines.
 //!
@@ -11,10 +11,10 @@
 //! loads, so deadlines other than the configured end and timed inputs other
 //! than that press are reported unsupported rather than approximated.
 
-use crate::{allwinner_r16::AP_CLOCK, slam::AP_HZ, tick};
+use crate::{s50_board::AP_CLOCK, slam::AP_HZ, tick};
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use super::lines::{Ack, LineParser, Typed};
-use crate::allwinner_r16;
+use crate::s50_board;
 use crate::session::*;
 use std::{
     cell::RefCell,
@@ -33,7 +33,7 @@ pub(crate) const SCHEDULED_PRESS: VirtualTime = VirtualTime(120_000_000_000);
 pub(crate) struct EmulatedPlan {
     pub robot: Arc<crate::robot::Robot>,
     pub nodes: crate::sil::processor_nodes::Selection,
-    pub boot: allwinner_r16::BootSource,
+    pub boot: s50_board::BootSource,
     pub kernel: Option<PathBuf>,
     pub firmware: PathBuf,
     pub scene: String,
@@ -46,7 +46,7 @@ pub(crate) struct EmulatedPlan {
     pub scene_state: Arc<SceneState>,
     pub start: Pose,
     /// Guest code per slice (`CreateOptions::ap_speed`; default N = 4).
-    pub ap_speed: crate::allwinner_r16::ApSpeed,
+    pub ap_speed: crate::s50_board::ApSpeed,
     /// `CreateOptions::map_saving`.
     pub map_saving: bool,
     pub magnetic_field_ut: Option<crate::scene::grid_boxes::MagneticField>,
@@ -92,7 +92,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The board's control line for a fault (see `allwinner_r16::Fault`).
+/// The board's control line for a fault (see `s50_board::Fault`).
 fn fault_line(id: u64, at: Option<VirtualTime>, spec: &FaultSpec) -> String {
     let number = |v: Option<u64>| v.map_or_else(|| "-".to_string(), |v| v.to_string());
     let target = match &spec.target {
@@ -427,7 +427,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
         }
     }
     let slots = super::board_slots(&plan.robot);
-    let config = allwinner_r16::Config {
+    let config = s50_board::Config {
         robot: plan.robot,
         nodes: plan.nodes,
         boot: plan.boot,
@@ -482,8 +482,8 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
     let result = {
         let mut sink = Sink(&adapter);
         let mut control = || adapter.borrow_mut().next_control();
-        let publish = allwinner_r16::Publish { board_view: plan.board_access, battery_soc: plan.battery_soc, ..Default::default() };
-        allwinner_r16::run_publishing(config, publish, None, &mut sink, &mut control)
+        let publish = s50_board::Publish { board_view: plan.board_access, battery_soc: plan.battery_soc, ..Default::default() };
+        s50_board::run_publishing(config, publish, None, &mut sink, &mut control)
     };
     let mut adapter = adapter.into_inner();
     if let Some(legacy) = &mut adapter.legacy {

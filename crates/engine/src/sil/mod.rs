@@ -84,7 +84,7 @@ pub(super) fn run_in_process(
 
 pub(crate) mod native {
     use crate::{
-    allwinner_r16::AP_CLOCK,
+    s50_board::AP_CLOCK,
     tick,
     sensors::lidar::{self, Lidar},
     physics::{PhysicsHandle, Reply, Request, TickReply, SPAN},
@@ -482,7 +482,7 @@ pub(crate) mod native {
         strict: bool,
         halted: [bool; 2],
         robot: Arc<crate::robot::Robot>,
-        spindle: crate::allwinner_r16::Spindle,
+        spindle: crate::s50_board::Spindle,
         /// The wheels' drop switches, wall code and floor bits at the end of
         /// the last tick, for the board view.
         drops: [bool; 2],
@@ -620,7 +620,7 @@ pub(crate) mod native {
                 strict: false,
                 halted: [false; 2],
                 robot: robot.clone(),
-                spindle: crate::allwinner_r16::Spindle::new(),
+                spindle: crate::s50_board::Spindle::new(),
                 drops: [false; 2],
                 wall: None,
                 request: Actuation::default(),

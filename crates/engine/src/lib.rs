@@ -20,8 +20,8 @@ pub mod host;
 mod observe;
 mod physics;
 mod processor;
-// The emulated R16 board.
-mod allwinner_r16;
+// The S50's board around its Linux chip.
+mod s50_board;
 mod robot;
 mod s50_wiring;
 mod scene;
