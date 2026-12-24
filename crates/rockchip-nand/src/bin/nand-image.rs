@@ -42,7 +42,10 @@ fn convert(logical: &Path, raw: &Path) -> io::Result<u64> {
 
         let mut same = Same(BufReader::new(File::open(logical)?));
         let report = read(geometry, BufReader::new(File::open(raw)?), &mut same)?;
-        if report.sectors * 512 != expected || !report.wrong_counts.is_empty() {
+        if report.sectors * 512 != expected
+            || !report.wrong_counts.is_empty()
+            || !report.written_open_superblocks.is_empty()
+        {
             return Err(io::Error::other("the raw image does not read back"));
         }
         Ok(report.sectors)
