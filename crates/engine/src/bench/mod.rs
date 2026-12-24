@@ -273,7 +273,7 @@ impl Bench {
             }
         }
         if self.imu_due().is_some_and(|at| self.ticks >= at) {
-            self.sample_imu(opts);
+            self.feed_imu(opts);
         }
         self.publish_robot_live();
         self.watch_pins();

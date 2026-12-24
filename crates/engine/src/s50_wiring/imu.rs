@@ -31,7 +31,7 @@ impl Bench {
     }
 
     /// The due sample. Without the live loop, the two readings are test words.
-    pub(crate) fn sample_imu(&mut self, opts: &Options) {
+    pub(crate) fn feed_imu(&mut self, opts: &Options) {
         let before = self.imu_samples();
         let latches = self.chip.get(self.points.imu_latches) == Value::Level(true);
         let data = bosch::stats(self.chip.mcu.sys()).data_bytes;
