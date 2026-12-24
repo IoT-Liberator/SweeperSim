@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The ICM-43600 through its registers, in the order InvenSense's Linux driver
 //! for it uses them.
 
