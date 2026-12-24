@@ -24,6 +24,7 @@ mod processor;
 // The emulated R16 board.
 mod allwinner_r16;
 mod robot;
+mod robot_classes;
 mod s50_wiring;
 mod scene;
 mod sensors;

@@ -29,7 +29,8 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 | `processor/` | Emulated chips behind one interface, `Processor`: time, named points, serial ports, registers and memory; `stm32f103/` is the S50's motor MCU, `allwinner_r16/` its Linux chip, emulated or stood in for by a firmware library. |
 | `bench/` | The emulated MCU bench and its run loop; `closed_loop/` couples it to the physics; the line protocol and UART terminal. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
-| `host/` | Sessions on the `session` contract, run on their own threads. |
+| `host/` | Sessions on the `session` contract, run on their own threads; `session_loop.rs` drives a robot class. |
+| `robot_classes/` | One class for each robot model, opened by the board its description names and driven through `Robot`. |
 | `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history, telemetry. |
 | `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. |
 | `world/` | The robot's body in its room and the parts no chip holds (switches, battery, motor sense), in values: what the electronics drive goes in, what changed comes out. |

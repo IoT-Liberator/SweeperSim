@@ -16,7 +16,7 @@ pub use crate::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
 pub(crate) mod board_reports;
-mod native;
+mod session_loop;
 mod store;
 mod emulated;
 
@@ -564,14 +564,18 @@ impl EngineHost {
                 graph.seed = config.seed;
                 graph.record = options.record.clone();
                 graph.identity = identity;
-                let plan = native::NativePlan {
-                    graph,
-                    scene: spec,
+                let battery_soc = options.battery_soc;
+                let initial = crate::robot_classes::library_clock(0, &processors);
+                let setup = move || crate::robot_classes::Setup {
+                    graph: graph.clone(),
+                    scene: spec.clone(),
                     sample_ms,
-                    end: config.end,
-                    scene_state,
-                    battery_soc: options.battery_soc,
+                    scene_state: scene_state.clone(),
+                    battery_soc,
+                    trace: false,
+                    observer: None,
                 };
+                let plan = session_loop::RobotPlan { setup: Box::new(setup), end: config.end, initial };
                 Ok(Built { mode, processors, floors, plan: Box::new(plan), capabilities, start })
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
@@ -719,7 +723,7 @@ impl EngineHost {
             detail: "session identifiers exhausted".into(),
         })?;
         let initial = match built.mode {
-            RunMode::Native => native::graph_clock(0, &built.processors),
+            RunMode::Native => crate::robot_classes::library_clock(0, &built.processors),
             _ => Clock {
                 committed: VirtualTime(0),
                 frontier: Frontier::Coherent,
