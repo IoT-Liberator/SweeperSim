@@ -5,13 +5,14 @@ use adw::prelude::*;
 use gtk::glib;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::{
     collections::HashMap,
     ffi::{c_void, CString},
     ptr,
 };
 use sweepersim_gui_shared::{
-    robot_model::{Mat4, Model, Vec3, MAX_ID},
+    robot_model::{self, Mat4, Model, Vec3, MAX_ID},
     scene_overlay,
     scene_view::{Projection, SceneView},
     Physics, Result, Session,
@@ -40,7 +41,7 @@ pub struct Renderer {
     vbo: u32,
     ebo: u32,
     images: HashMap<usize, u32>,
-    pub model: Option<Model>,
+    pub model: Option<Arc<Model>>,
     locations: HashMap<&'static str, i32>,
     mesh_version: u64,
     pub frames: u64,
@@ -171,6 +172,7 @@ impl Renderer {
     }
     /// The scene: its mesh, the run's robot standing in it, drawn with `robot`,
     /// and what lies and moves over the mesh, all sharing one depth buffer.
+    /// False while the robot's model is still being read.
     pub fn scene(
         &mut self,
         robot: &mut Renderer,
@@ -179,7 +181,7 @@ impl Renderer {
         mesh: &[[f32; 9]],
         view: SceneView,
         (w, h): (f64, f64),
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let projection = Projection::new(run, view, w, h);
         let camera = projection.deep();
         let dark = adw::StyleManager::default().is_dark();
@@ -200,8 +202,8 @@ impl Renderer {
             self.attributes(true);
             gl::DrawArrays(gl::TRIANGLES, 0, mesh.len() as i32);
             robot.bind();
-            robot.load(run.view.motion.model.clamp(1, MAX_ID))?;
-            if let Some(model) = &robot.model {
+            let read = robot.load(run.view.motion.model.clamp(1, MAX_ID))?;
+            if let Some(model) = robot.model.as_ref().filter(|_| read) {
                 robot.draw(camera, projection.eye(), &model.in_scene(run)?);
             }
             self.bind();
@@ -216,9 +218,10 @@ impl Renderer {
             self.attributes(true);
             gl::DrawArrays(gl::TRIANGLES, 0, over.len() as i32);
             self.end();
+            Ok(read)
         }
-        Ok(())
     }
+    /// False while the model is still being read.
     pub fn stage(
         &mut self,
         c: Camera,
@@ -226,7 +229,7 @@ impl Renderer {
         p: &Physics,
         live: bool,
         time: [f64; 2],
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let id = if c.model != 0 {
             c.model
         } else {
@@ -234,21 +237,25 @@ impl Renderer {
         };
         unsafe {
             self.begin();
-            self.load(id)?;
-            if let Some(model) = &self.model {
+            let read = self.load(id)?;
+            if let Some(model) = self.model.as_ref().filter(|_| read) {
                 let frame = c.frame(model, aspect, p, live, time, true)?;
                 self.draw(frame.camera, frame.eye, &frame.links);
             }
             self.end();
+            Ok(read)
         }
-        Ok(())
     }
-    /// Puts robot `id` in this renderer's buffers, which must be bound.
-    unsafe fn load(&mut self, id: u32) -> Result<()> {
+    /// Puts robot `id` in this renderer's buffers, which must be bound, once
+    /// its model is read.
+    unsafe fn load(&mut self, id: u32) -> Result<bool> {
         if self.model.as_ref().is_some_and(|m| m.id == id) {
-            return Ok(());
+            return Ok(true);
         }
-        let model = Model::load(id)?;
+        let Some(model) = robot_model::shared(id) else {
+            return Ok(false);
+        };
+        let model = model?;
         gl::ActiveTexture(gl::TEXTURE0);
         gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
         gl::BufferData(
@@ -290,7 +297,7 @@ impl Renderer {
             gl::GenerateMipmap(gl::TEXTURE_2D);
         }
         self.model = Some(model);
-        Ok(())
+        Ok(true)
     }
     /// Draws the loaded robot's parts where `links` puts its joints.
     unsafe fn draw(&self, camera: Mat4, eye: Vec3, links: &[Option<Mat4>; 18]) {
@@ -368,11 +375,15 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
         let (renderer, robot) = storage.as_mut().unwrap();
         let w = a.width().max(1);
         let h = a.height().max(1);
+        let mut read = true;
         if let Some(robot) = robot {
             if let Some(run) = &st.run {
                 let size = (w as f64, h as f64);
                 match renderer.scene(robot, run, st.version, &st.mesh, st.view, size) {
-                    Ok(()) => st.mesh_frames += 1,
+                    Ok(robot_read) => {
+                        read = robot_read;
+                        st.mesh_frames += 1;
+                    }
                     Err(msg) => st.problem = msg,
                 }
             }
@@ -384,12 +395,22 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
                 .as_ref()
                 .map_or([0.; 2], |e| st.preview.seconds(st.camera, e));
             match renderer.stage(st.camera, w as f32 / h as f32, &p, live, seconds) {
-                Ok(()) => {
+                Ok(true) => {
                     st.frames += 1;
                     st.drawn = renderer.model.as_ref().unwrap().id;
                 }
+                Ok(false) => read = false,
                 Err(msg) => st.problem = msg,
             }
+        }
+        // Again when the model that is being read may be there.
+        if !read {
+            let again = a.downgrade();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || {
+                if let Some(a) = again.upgrade() {
+                    a.queue_render();
+                }
+            });
         }
         glib::Propagation::Stop
     });

@@ -2,18 +2,16 @@
 //! Direct3D 11 off-screen renderer for the scene and the articulated model.
 //! COM handles retain their resources. Graphics calls stay on the WinUI thread.
 use crate::stage::{Group, Uniforms};
-use std::path::{Path, PathBuf};
+use sweepersim_gui_shared::robot_model::Image;
 use windows::Win32::{
-    Foundation::{E_FAIL, E_INVALIDARG, GENERIC_READ, HMODULE},
+    Foundation::{E_FAIL, E_INVALIDARG, HMODULE},
     Graphics::{
         Direct3D::{Fxc::*, *},
         Direct3D11::*,
         Dxgi::Common::*,
-        Imaging::*,
     },
-    System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
 };
-use windows_core::{s, Error, Result, HSTRING, PCSTR};
+use windows_core::{s, Error, Result, PCSTR};
 const COLOR: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 const DEPTH: DXGI_FORMAT = DXGI_FORMAT_D24_UNORM_S8_UINT;
 const STRIDE: u32 = 52;
@@ -210,25 +208,12 @@ impl Renderer {
         }
     }
 
-    fn image(&self, path: &Path) -> Result<ID3D11ShaderResourceView> {
+    fn image(&self, image: &Image) -> Result<ID3D11ShaderResourceView> {
+        let (w, h) = (image.width, image.height);
+        if w == 0 || h == 0 || w > 8192 || h > 8192 || image.pixels.len() != (w * h * 4) as usize {
+            return Err(E_INVALIDARG.into());
+        }
         unsafe {
-            let wic: IWICImagingFactory =
-                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-            let decoder = wic.CreateDecoderFromFilename(
-                &HSTRING::from(path.as_os_str()),
-                None,
-                GENERIC_READ,
-                WICDecodeMetadataCacheOnDemand,
-            )?;
-            let frame = decoder.GetFrame(0)?;
-            let (mut w, mut h) = (0, 0);
-            frame.GetSize(&mut w, &mut h)?;
-            if w == 0 || h == 0 || w > 8192 || h > 8192 {
-                return Err(E_INVALIDARG.into());
-            }
-            let rgba = WICConvertBitmapSource(&GUID_WICPixelFormat32bppRGBA, &frame)?;
-            let mut pixels = vec![0; (w * h * 4) as usize];
-            rgba.CopyPixels(std::ptr::null(), w * 4, &mut pixels)?;
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: w,
                 Height: h,
@@ -243,8 +228,14 @@ impl Renderer {
                 ..Default::default()
             };
             let texture = output(|p| self.device.CreateTexture2D(&desc, None, Some(p)))?;
-            self.context
-                .UpdateSubresource(&texture, 0, None, pixels.as_ptr().cast(), w * 4, 0);
+            self.context.UpdateSubresource(
+                &texture,
+                0,
+                None,
+                image.pixels.as_ptr().cast(),
+                w * 4,
+                0,
+            );
             let view = output(|p| {
                 self.device
                     .CreateShaderResourceView(&texture, None, Some(p))
@@ -258,9 +249,9 @@ impl Renderer {
         data: &[u8],
         indices: &[u8],
         groups: Vec<Group>,
-        files: &[PathBuf],
+        images: &[&Image],
     ) -> Result<()> {
-        self.mesh = Some(self.build(data, indices, groups, files)?);
+        self.mesh = Some(self.build(data, indices, groups, images)?);
         Ok(())
     }
     /// The articulated robot drawn into the scene.
@@ -269,9 +260,9 @@ impl Renderer {
         data: &[u8],
         indices: &[u8],
         groups: Vec<Group>,
-        files: &[PathBuf],
+        images: &[&Image],
     ) -> Result<()> {
-        self.robot = Some(self.build(data, indices, groups, files)?);
+        self.robot = Some(self.build(data, indices, groups, images)?);
         Ok(())
     }
     fn build(
@@ -279,7 +270,7 @@ impl Renderer {
         data: &[u8],
         indices: &[u8],
         groups: Vec<Group>,
-        files: &[PathBuf],
+        images: &[&Image],
     ) -> Result<Mesh> {
         let count = data.len() / STRIDE as usize;
         let n = indices.len() / 4;
@@ -295,7 +286,7 @@ impl Renderer {
                     || (g.start as usize + g.count as usize) > n
                     || g.count % 3 != 0
                     || g.texture < -1
-                    || (g.texture >= 0 && g.texture as usize >= files.len())
+                    || (g.texture >= 0 && g.texture as usize >= images.len())
             })
             || indices
                 .chunks_exact(4)
@@ -319,9 +310,9 @@ impl Renderer {
                 Some(indices),
             )?)
         };
-        let textures = files
+        let textures = images
             .iter()
-            .map(|path| self.image(path))
+            .map(|image| self.image(image))
             .collect::<Result<Vec<_>>>()?;
         Ok(Mesh {
             vertex,

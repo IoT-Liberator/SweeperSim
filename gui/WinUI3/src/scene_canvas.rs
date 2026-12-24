@@ -115,7 +115,13 @@ impl SceneCanvas {
                     .stage
                     .scene(&self.mesh, mat, eye, x, y, dark, Some(s), &overlay)
                 {
-                    Ok(bitmap) => self.cache = Some((key, bitmap)),
+                    Ok(bitmap) => {
+                        // Drawn without the robot: not to be kept.
+                        if self.stage.waiting {
+                            key.clear();
+                        }
+                        self.cache = Some((key, bitmap));
+                    }
                     Err(e) => self.error = e,
                 }
             }
