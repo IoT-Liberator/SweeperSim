@@ -121,6 +121,9 @@ impl Analog for SwitchOutput {
     fn millivolts(&self, high: &dyn Fn(Pin) -> bool) -> u32 {
         let [low, second] = self.select;
         let part = self.part.part();
-        millivolts(part.volts(self.output, high(low), high(second)))
+        millivolts(
+            part.volts(self.output, high(low), high(second))
+                .unwrap_or(0.0),
+        )
     }
 }

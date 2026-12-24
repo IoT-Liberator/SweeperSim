@@ -13,8 +13,7 @@
 use crate::robot::Robot;
 use std::sync::Arc;
 use crate::{Bench, Options};
-use crate::processor::{stm32f103::serial_base, Processor, Value};
-use s50_stm32::peripherals::bosch;
+use crate::processor::stm32f103::serial_base;
 use std::fmt::Write as _;
 use std::io::{self, BufRead, Write};
 
@@ -45,15 +44,12 @@ fn snapshot(
             bench.chip.mcu.live_regs(),
             bench.chip.mcu.periph_read(0xe000_ed08, 4),
             bench.chip.mcu.rcc_clocks_hz()[1],
-            bosch::stats(bench.chip.mcu.sys()).data_bytes,
+            bench.imu_data_bytes(),
         )
     } else {
         (vec![0; 23], 0, 0, 0)
     };
-    let edges = match bench.chip.get(bench.points.imu_edges) {
-        Value::Number(n) => n as u64,
-        _ => 0,
-    };
+    let edges = bench.imu_edges();
     out.clear();
     write!(out, "{{\"ticks\":{},\"regs\":[", bench.ticks).unwrap();
     for (i, reg) in regs.iter().enumerate() {

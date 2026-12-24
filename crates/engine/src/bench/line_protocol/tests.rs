@@ -12,7 +12,7 @@ fn service_input_is_an_explicit_separate_bench_command() {
 #[test]
 fn panel_loader_blink_is_independent_of_the_raw_compare_observer() {
     let mut b = Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     b.chip.mcu.rustcpu_init(0x2001_0000, crate::FLASH, crate::FLASH_SIZE, 64 * 1024);
     let m = &b.chip.mcu;
     m.periph_write(0x4002_1018, 4, 9);
@@ -32,7 +32,7 @@ fn panel_loader_blink_is_independent_of_the_raw_compare_observer() {
 #[test]
 fn bin_state_is_explicit_and_persistent() {
     let mut b = Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     crate::s50_wiring::switches::restore(&mut b.chip, &b.pinout, &b.robot, &b.switches_and_keys);
     assert!(!b.chip.mcu.gpio_read_input(2, 13));
     for (command, expected) in [("bin out", true), ("bin out", true), ("bin in", false)] {

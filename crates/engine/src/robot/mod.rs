@@ -58,6 +58,8 @@ pub struct Robot {
     pub processors: Vec<ProcessorSpec>,
     /// The figures of the S50's charging circuit, on its board only.
     pub(crate) power_circuit: Option<crate::s50_wiring::power::PowerCircuit>,
+    /// `sim:circuits`: the parts beside a processor, each with its slot.
+    pub circuits: Vec<(String, sweepersim_parts::Circuit)>,
     /// `sim:wires`: where each signal of the board meets a processor.
     pub wires: std::collections::BTreeMap<String, Wire>,
     /// Whether emulated and library processors may never be mixed; `None`

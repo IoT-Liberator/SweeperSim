@@ -62,7 +62,6 @@
       <sim:wire signal="lamp_1">mcu:PB3/TIM2_CH2</sim:wire>
       <sim:wire signal="lamp_2">mcu:PC7/TIM8_CH2</sim:wire>
       <sim:wire signal="lamp_3">mcu:PB11/TIM2_CH4</sim:wire>
-      <sim:wire signal="imu_ready">mcu:PA15</sim:wire>
       <sim:wire signal="application_idle">mcu:PA12</sim:wire>
       <sim:wire signal="application_link">mcu:USART2</sim:wire>
       <sim:wire signal="service_console">mcu:USART1</sim:wire>
@@ -71,14 +70,18 @@
       <sim:wire signal="cap" active="low">mcu:PD0</sim:wire>
       <sim:wire signal="bin_out" active="high">mcu:PC13</sim:wire>
       <sim:wire signal="charger_contact">mcu:PE3</sim:wire>
-      <sim:wire signal="supply_switch">mcu:PE12</sim:wire>
-      <sim:wire signal="analog_switch">mcu:PA0</sim:wire>
-      <sim:wire signal="analog_select_0" active="low">mcu:PD9</sim:wire>
-      <sim:wire signal="analog_select_1" active="low">mcu:PD11</sim:wire>
       <sim:wire signal="dock_receiver_left">mcu:PC6</sim:wire>
       <sim:wire signal="dock_receiver_top">mcu:PE0</sim:wire>
       <sim:wire signal="dock_receiver_right">mcu:PB5</sim:wire>
     </sim:wires>
+    <!-- Parts beside a processor: name, part, the chip's places, options.
+         The switch's wall_input is the input the wall receiver is on, and
+         the S50's supply switch changes what its inputs show. -->
+    <sim:circuits>
+      <sim:circuit processor="mcu">imu bmi160 SPI2 PB12 int=PA15</sim:circuit>
+      <sim:circuit processor="mcu">charger bq24773 I2C1 0x6a shunt_mohm=10</sim:circuit>
+      <sim:circuit processor="mcu">switch 4052 PA0 select=PD11,PD9 supply_switch=PE12 wall_input=0</sim:circuit>
+    </sim:circuits>
     <self_collide>false</self_collide>
     <link name="chassis">
       <!-- Chassis without wheels, bumper, turret cap and front caster. Total robot mass 3.5 kg [official, measured by weighing], including wheels and bumper. Centre of mass of the whole robot [x, y, z]: 0.02 0 0.045 [estimate: ahead of the axle, the robot rests on the front caster]. The chassis mass, centre and inertia are derived so that the assembly reproduces them: the other parts are subtracted from the whole-robot values, each with its own inertia and the parallel-axis term about the common centre of mass. Products of inertia are neglected. -->
@@ -926,13 +929,11 @@
            remains the absolute limit of the cells. -->
       <sim:battery_feedback>
         <!-- Multiplexer levels below are in analog_select_0, analog_select_1
-             order; sim:wires gives the wall's. The switched sense circuit is
+             order; the switch circuit gives the wall's. The switched sense circuit is
              inferred. Charger interface matches TI bq24773 (10 mΩ assumed). -->
         <sim:id_phase>0 1</sim:id_phase>
         <sim:current_phase>1 0</sim:current_phase>
         <sim:voltage_phase>1 1</sim:voltage_phase>
-        <sim:charger_bus>1</sim:charger_bus>
-        <sim:charger_address>0x6a</sim:charger_address>
         <!-- Assumed retained calendar, firmware's initialized marker in
              BKP_DR1 and unmeasured LSE. No host clock. -->
         <sim:rtc_marker>0xa5a5</sim:rtc_marker>

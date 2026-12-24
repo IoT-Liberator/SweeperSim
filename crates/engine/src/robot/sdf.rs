@@ -233,8 +233,13 @@ impl Robot {
             return Err("at most eight floor sensors".into());
         }
         let wires = wires(&model)?;
+        let circuits = circuits(&model)?;
+        if let Some((slot, circuit)) = circuits.iter().find(|(slot, _)| !processors.iter().any(|p| p.name == *slot)) {
+            return Err(format!("sim:circuits: {}: there is no processor {slot}", circuit.name));
+        }
         let mut robot = Self {
             wires,
+            circuits,
             power_circuit: None,
             name,
             pitch: std::f64::consts::TAU * wheel / ticks,
@@ -291,6 +296,20 @@ fn wires(model: &Element) -> Result<std::collections::BTreeMap<String, Wire>, St
         }
     }
     Ok(all)
+}
+
+/// `sim:circuits`: one `sim:circuit` for each part beside a processor.
+fn circuits(model: &Element) -> Result<Vec<(String, sweepersim_parts::Circuit)>, String> {
+    let circuit: (&str, &[&str]) = ("circuit", &["processor"]);
+    let Some(list) = declaration(model, "circuits", &[], Some(circuit))? else { return Ok(Vec::new()) };
+    list.elements()
+        .map(|item| {
+            let slot = item.node.attribute("processor").ok_or_else(|| format!("{}: needs processor", item.path))?;
+            let line = item.node.text().unwrap_or_default();
+            let circuit = sweepersim_parts::Circuit::parse(line).map_err(|e| format!("{}: {e}", item.path))?;
+            Ok((slot.to_string(), circuit))
+        })
+        .collect()
 }
 
 /// What a description without `sim:processors` is told to add.

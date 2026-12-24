@@ -10,7 +10,7 @@ fn pins(b: &Bench) -> [bool; 4] {
 #[test]
 fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     let mut b = Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     b.drive(0., 0.);
     b.advance_motion(true);
     assert_eq!(pins(&b), [false, false, true, false]);
@@ -44,7 +44,7 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     b.advance_motion(true);
     assert_eq!(pins(&b), [true, true, false, true]);
     b.press_cap(1);
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     b.restart_motion();
     assert_eq!(pins(&b), [true, true, false, true]);
     assert_eq!(b.deadline(3 * PER_MS), b.ticks); // physical snapshot is due immediately

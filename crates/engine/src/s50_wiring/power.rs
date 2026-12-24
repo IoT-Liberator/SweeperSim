@@ -4,8 +4,8 @@
 
 use crate::{
     dock::{self, Dock},
-    processor::{stm32f103::F103, Circuit, Point, Processor, Value},
-    s50_wiring::{circuits::Points, code, pinout::Pinout},
+    processor::{stm32f103::F103, Point, Processor, Reading, Value},
+    s50_wiring::{circuits::ChargerPoints, code, pinout::Pinout},
     sensors::battery::{self, ChargeLimits},
     tick,
 };
@@ -20,8 +20,6 @@ pub(crate) struct PowerCircuit {
     /// Select levels in which the analog switch passes on the pack ID, the
     /// adapter's current and the adapter's voltage.
     pub phases: [[bool; 2]; 3],
-    bus: u32,
-    address: u8,
     rtc_epoch: u32,
     rtc_hz: u32,
     rtc_marker: u16,
@@ -72,17 +70,13 @@ impl PowerCircuit {
             input_scale_a: figure("input_scale_a")?,
             rtc_marker: integer("rtc_marker")?.try_into().map_err(|_| "invalid rtc_marker")?,
             phases: [phase("id_phase")?, phase("current_phase")?, phase("voltage_phase")?],
-            bus: integer("charger_bus")?,
-            address: integer("charger_address")?.try_into().map_err(|_| "invalid charger_address")?,
             rtc_epoch: integer("rtc_epoch")?,
             rtc_hz: integer("rtc_hz")?,
         };
         if circuit.phases.iter().enumerate().any(|(i, v)| circuit.phases[..i].contains(v))
-            || !matches!(circuit.bus, 1 | 2)
-            || circuit.address > 127
             || circuit.rtc_hz == 0
         {
-            return Err("battery_feedback: invalid mux, I2C bus, address or RTC rate".into());
+            return Err("battery_feedback: invalid mux or RTC rate".into());
         }
         Ok(circuit)
     }
@@ -168,11 +162,9 @@ pub(crate) struct PowerSection {
     sense: [Point; 3],
     /// Select levels of the wall, pack ID, adapter current and adapter voltage.
     phases: [[bool; 2]; 4],
-    bus: u32,
-    address: u8,
     circuit: PowerCircuit,
     /// The charger's set points.
-    points: Points,
+    points: ChargerPoints,
     backup: BackupDomain,
 }
 
@@ -181,7 +173,7 @@ impl PowerSection {
         cfg: battery::Config,
         circuit: PowerCircuit,
         pinout: &Pinout,
-        points: Points,
+        points: ChargerPoints,
     ) -> Result<Self, String> {
         let [id, current, voltage] = circuit.phases;
         if cfg.pack_id_v > circuit.adc_v {
@@ -194,8 +186,6 @@ impl PowerSection {
             charging: dock::Charging::new(cfg),
             points,
             backup: BackupDomain::powered(circuit.rtc_epoch, circuit.rtc_marker, circuit.rtc_hz),
-            bus: circuit.bus,
-            address: circuit.address,
             contact: pinout.charger_contact,
             supply_switch: pinout.supply_switch,
             receivers: pinout.dock_receivers,
@@ -231,16 +221,12 @@ impl PowerSection {
         settle_adc(mcu);
         mcu.sys().p.board_clock(tick::PER_SECOND as u32);
         mcu.sys().p.restore_backup(mcu.sys(), self.backup.clone());
-        chip.attach(Circuit::Charger { bus: self.bus, address: self.address });
         self.sample(chip, now, 0.);
     }
 
     /// Integrate the pack to `now` and put what it shows at the pins.
     pub(crate) fn sample(&mut self, chip: &mut dyn Processor, now: u64, motors_ma: f64) {
-        let number = |point| match chip.get(point) {
-            Value::Number(n) => Some(n),
-            _ => None,
-        };
+        let number = |point| chip.get(point).number();
         let limits = ChargeLimits {
             charge_a: number(self.points.charge_current).unwrap_or(0.),
             voltage_v: number(self.points.charge_voltage).unwrap_or(0.),
@@ -265,16 +251,16 @@ impl PowerSection {
 
     /// The dock receivers' levels as the board sees them.
     pub(crate) fn receivers(&self, chip: &dyn Processor) -> [bool; 3] {
-        self.receivers.map(|at| chip.get(at) == Value::Level(true))
+        self.receivers.map(|at| chip.get(at).high())
     }
 
     /// Rated voltage at the contacts, as the board sees it.
     pub(crate) fn contact(&self, chip: &dyn Processor) -> bool {
-        chip.get(self.contact) == Value::Level(true)
+        chip.get(self.contact).high()
     }
 
     pub(crate) fn supply_on(&self, chip: &dyn Processor) -> bool {
-        chip.get(self.supply_switch) == Value::Level(true)
+        chip.get(self.supply_switch).high()
     }
 
     /// The pack's sense lines as they stand: voltage, current, temperature.

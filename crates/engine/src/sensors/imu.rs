@@ -5,21 +5,8 @@
 //! Bosch registers to the decoded UART2 type-7 accelerometer and gyro fields.
 
 pub const GRAVITY: f64 = 9.80665;
-pub(crate) const ACCEL_PER_COUNT: f64 = GRAVITY / 16_384.0;
-// SPI2 register 0x43 = 0x00. With a stationary start the OEM report gives
-// 1.0914927721 rad/s for 1024 raw counts. Use that observed gain, leaving
-// bias estimation and orientation fusion to the MCU.
-pub(crate) const GYRO_PER_COUNT: f64 = 0.001_065_910_91;
-
-/// Quantize one sample at DRDY. Input is specific force including the
-/// stationary +g along Z, and angular velocity in radians per second.
-/// Output follows bosch::load_sample order (gyro first, then accel).
-pub fn bosch_raw(accel_m_s2: [f64; 3], gyro_rad_s: [f64; 3]) -> ([i16; 3], [i16; 3]) {
-    // Rust float-to-integer casts saturate at the signed register limits.
-    let gyro = gyro_rad_s.map(|value| (value / GYRO_PER_COUNT).round() as i16);
-    let accel = accel_m_s2.map(|value| (value / ACCEL_PER_COUNT).round() as i16);
-    (gyro, accel)
-}
+pub(crate) use sweepersim_parts::bmi160::{ACCEL_PER_COUNT, GYRO_PER_COUNT};
+pub use sweepersim_parts::bmi160::counts as bosch_raw;
 
 /// Rim speed of a drive wheel, m/s, above which it counts as turning for
 /// the vibration. About one encoder pitch (0.84 mm) per second: a wheel

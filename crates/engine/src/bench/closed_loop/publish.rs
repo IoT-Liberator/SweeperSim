@@ -2,7 +2,7 @@
 //! What the bench shows to observers.
 
 use super::*;
-use crate::processor::{Processor, Value};
+use crate::processor::{Processor, Reading, Value};
 
 impl Bench {
     /// What stands at the board's pins, for a viewer.
@@ -44,14 +44,21 @@ impl Bench {
             }
             let [a, b] = self.pinout.wall_phase;
             let wall = f64::from(2 * u8::from(a) + u8::from(b));
-            if m.wall.code.is_some() && self.chip.get(self.points.switch_selected) == Value::Number(wall) {
+            let selected = self.points.switch.and_then(|switch| self.chip.get(switch.selected).number());
+            if m.wall.code.is_some() && selected == Some(wall) {
                 row.flags |= latest_io::WALL_SELECTED;
             }
         }
-        if let Value::Motion { gyro, accel } = self.chip.get(self.points.imu_motion) {
-            row.raw_gyro = gyro;
-            row.raw_accel = accel;
-            let Value::Number(hz) = self.chip.get(self.points.imu_rate) else { return Some(row); };
+        let imu = self.points.imu;
+        let rate = imu.and_then(|imu| self.chip.get(imu.rate).number());
+        let words = imu.and_then(|imu| match self.chip.get(imu.counts) {
+            Value::Numbers(n) if n.len() == 6 => Some(n),
+            _ => None,
+        });
+        if let Some(words) = words {
+            row.raw_gyro = std::array::from_fn(|i| words[i] as i16);
+            row.raw_accel = std::array::from_fn(|i| words[3 + i] as i16);
+            let Some(hz) = rate else { return Some(row); };
             row.imu_hz = hz as u32;
             row.flags |= latest_io::IMU_VALID;
         }

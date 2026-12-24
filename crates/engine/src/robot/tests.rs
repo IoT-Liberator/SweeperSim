@@ -622,6 +622,7 @@ fn processors_must_make_a_wiring_the_engine_knows() {
 fn a_slot_name_cannot_take_the_engines_signals() {
     let named = |name: &str| {
         let renamed = BUILT_IN.replace("name=\"mcu\"", &format!("name=\"{name}\""));
+        let renamed = renamed.replace("processor=\"mcu\"", &format!("processor=\"{name}\""));
         Robot::parse(&renamed.replace(">mcu:", &format!(">{name}:")))
     };
     for name in ["motor", "navigation", "panel", "lidar", "sense", "link", "world", "engine"] {
@@ -678,7 +679,8 @@ fn a_robot_without_an_stm32_has_battery_switches_and_sensors() {
     };
     cut(&mut text, "<sim:processors", "</sim:processors>");
     cut(&mut text, "<sim:wires>", "</sim:wires>");
-    for tag in ["charger_bus", "charger_address", "rtc_marker", "rtc_epoch", "rtc_hz", "id_phase", "current_phase",
+    cut(&mut text, "<sim:circuits>", "</sim:circuits>");
+    for tag in ["rtc_marker", "rtc_epoch", "rtc_hz", "id_phase", "current_phase",
                 "voltage_phase", "adc_v", "pack_scale_v", "discharge_a_per_v", "charge_a_per_v", "input_scale_v",
                 "input_scale_a"] {
         cut(&mut text, &format!("<sim:{tag}>"), &format!("</sim:{tag}>"));

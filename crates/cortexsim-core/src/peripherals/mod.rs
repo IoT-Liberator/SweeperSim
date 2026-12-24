@@ -2,7 +2,6 @@
 pub mod rcc;
 pub mod bootloader;
 pub mod spi;
-pub mod bosch;
 pub mod usart;
 pub mod systick;
 pub mod gpio;
@@ -131,6 +130,7 @@ pub trait Peripheral {
     fn otg_host_attach(&mut self, _sys: &System, _present: bool) -> bool { false }
     fn rtc_clock(&mut self, _rate: Option<(u32, u32)>) {}
     fn i2c_device(&mut self, _address: u8, _device: Option<crate::ext_devices::I2cDeviceEntry>) {}
+    fn spi_slave(&mut self, _slave: std::rc::Rc<std::cell::RefCell<dyn crate::ext_devices::SpiSlave>>) {}
     /// Host-side I2C slave transactions (this peripheral addressed as slave).
     /// Defaults: unhandled (NACK / no data).
     fn i2c_slave_start(&mut self, _sys: &System, _addr: u16, _is_read: bool) -> bool { false }    fn i2c_slave_write(&mut self, _sys: &System, _byte: u8) -> bool { false }
@@ -1260,6 +1260,33 @@ impl Peripherals {
     }
 
     /// I2C base address for a 1-based channel number (F103: I2C1/2 only).
+    /// Connect a board device to SPI1 to SPI3, selected while `port`/`pin` is
+    /// driven low. It stays until the peripherals are built again.
+    pub fn spi_slave(
+        &self,
+        sys: &System,
+        bus: u32,
+        (port, pin): (u8, u8),
+        slave: std::rc::Rc<std::cell::RefCell<dyn crate::ext_devices::SpiSlave>>,
+    ) {
+        let base = match bus {
+            1 => 0x4001_3000,
+            2 => 0x4000_3800,
+            3 => 0x4000_3c00,
+            _ => return,
+        };
+        if let Some(slot) = self.bus.borrow().get(base) {
+            slot.peripheral.borrow_mut().spi_slave(slave.clone());
+        }
+        let low = self.gpio.borrow().output_level([port.into(), pin.into()]) == Some(false);
+        if low {
+            slave.borrow_mut().cs_changed(sys, true);
+        }
+        self.gpio.borrow_mut().add_write_callback(gpio::Pin::new(port, pin), move |sys, high| {
+            slave.borrow_mut().cs_changed(sys, !high);
+        });
+    }
+
     fn i2c_base(channel: u32) -> Option<u32> {
         match channel {
             1 => Some(0x4000_5400),

@@ -14,7 +14,7 @@ pub(crate) mod switch_inputs;
 pub(crate) mod service_console;
 pub mod commands;
 
-use crate::processor::{stm32f103::{serial_base, F103}, Circuit, Happened, Point, Processor, ResetCause, Value};
+use crate::processor::{stm32f103::{serial_base, F103}, Happened, Point, Processor, Reading, ResetCause, Value};
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use crate::{
     sensors::switches_and_keys,
@@ -26,7 +26,6 @@ use crate::{
     s50_wiring,
     tick,
 };
-use s50_stm32::peripherals::bosch;
 use std::{path::PathBuf, sync::Arc};
 
 use crate::processor::stm32f103::FLASH_SIZE;
@@ -136,9 +135,19 @@ impl Bench {
     }
 
     pub(crate) fn for_robot(robot: Arc<robot::Robot>) -> Result<Self, String> {
+        let mut bench = Self::unfitted(robot)?;
+        // The IMU joins when the chip starts, unless the probe leaves it out.
+        for circuit in bench.pinout.circuits.iter().filter(|c| c.part != "bmi160") {
+            bench.chip.attach(circuit)?;
+        }
+        bench.points = s50_wiring::circuits::Points::of(&bench.chip, &bench.pinout.circuits);
+        Ok(bench)
+    }
+
+    fn unfitted(robot: Arc<robot::Robot>) -> Result<Self, String> {
         let chip = F103::default();
         Ok(Self {
-            points: s50_wiring::circuits::Points::of(&chip)?,
+            points: Default::default(),
             pinout: Arc::new(s50_wiring::pinout::Pinout::resolve(&robot)?),
             custom_serial: Default::default(),
             recording: Default::default(),
@@ -183,21 +192,23 @@ impl Bench {
         }
         let mut bench = Self::for_robot(robot)?;
         bench.trace_duty = opts.trace_duty;
-        bench.start_mcu(opts, bytes);
+        bench.start_mcu(opts, bytes)?;
         Ok(bench)
     }
 
     /// Power the chip with an image, empty for library firmware, and put the
     /// board's inputs around it.
-    pub(crate) fn start_mcu(&mut self, opts: &Options, flash: &[u8]) {
+    pub(crate) fn start_mcu(&mut self, opts: &Options, flash: &[u8]) -> Result<(), String> {
         if opts.imu {
-            // Without the live loop the probe stops after two readings.
-            let limit = (!opts.live).then_some(4);
-            self.chip.attach(Circuit::Imu { ready: self.pinout.imu_ready, limit });
+            for circuit in self.pinout.circuits.iter().filter(|c| c.part == "bmi160") {
+                self.chip.attach(circuit)?;
+            }
+            self.points = s50_wiring::circuits::Points::of(&self.chip, &self.pinout.circuits);
         }
         self.chip.boot(flash, opts.ram_kib);
         self.announce_image(opts);
         self.drive_board();
+        Ok(())
     }
 
     fn announce_image(&self, opts: &Options) {
@@ -355,7 +366,7 @@ impl Bench {
                     self.queue_version(self.ticks + tick::PER_MS);
                 }
                 if opts.imu {
-                    self.start_imu(self.ticks);
+                    self.start_imu(opts, self.ticks);
                 }
             }
         } else if port == link.point {
@@ -428,11 +439,11 @@ impl Bench {
     pub(crate) fn processor_ready(&mut self, opts: &Options, at: u64) {
         self.ready = Some(at);
         s50_wiring::switches::idle_keys(&mut self.chip, &self.pinout);
-        if opts.imu { self.start_imu(at); }
+        if opts.imu { self.start_imu(opts, at); }
     }
 
     pub(crate) fn serial_enabled(&self) -> bool {
-        self.chip.get(self.pinout.application_link.point) == Value::Level(true)
+        self.chip.get(self.pinout.application_link.point).high()
     }
 
     pub(crate) fn advance_batch(&mut self, opts: &Options, end: u64) -> Result<(), String> {
@@ -551,13 +562,16 @@ impl Bench {
                     return Err("expected 48 KiB RAM failure was absent".into());
                 }
                 if opts.imu {
-                    let stats = bosch::stats(self.chip.mcu.sys());
-                    let Value::Number(edges) = self.chip.get(self.points.imu_edges) else { unreachable!() };
+                    let edges = self.imu_edges();
+                    let count = |point: fn(s50_wiring::circuits::ImuPoints) -> Point| {
+                        self.points.imu.and_then(|imu| self.chip.get(point(imu)).number()).unwrap_or(0.)
+                    };
+                    let (id_reads, status_reads) = (count(|imu| imu.identity_reads), count(|imu| imu.status_reads));
                     println!(
                         "SPI2 id_reads={} status_reads={} EXTI15={} data_bytes={:?}",
-                        stats.id_reads, stats.status_reads, edges, self.sample_counts
+                        id_reads, status_reads, edges, self.sample_counts
                     );
-                    if stats.id_reads == 0 || edges != 2.0 || self.sample_counts != [0, 12, 24] {
+                    if id_reads == 0. || edges != 2 || self.sample_counts != [0, 12, 24] {
                         return Err("unexpected DRDY or SPI2 transfer sequence".into());
                     }
                     println!("IMU_TRANSFER_OK");

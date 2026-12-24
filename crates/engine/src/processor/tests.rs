@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{stm32f103::F103, Circuit, Happened, PointKind, Processor, ResetCause, Value};
-use crate::tick::PER_MS;
+use super::{stm32f103::F103, Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value};
+use crate::{processor::stm32f103::VDDA, tick::PER_MS};
 
 /// Our own F103 image: enable USART2 and PB0, then for every received byte
 /// echo it and toggle PB0.
@@ -75,15 +75,13 @@ fn the_f103_echoes_and_toggles() {
     assert!(chip.read(0x1000_0000, 4).is_err());
 }
 
-#[test]
-fn a_charge_limit_is_a_point() {
-    let mut chip = F103::default();
-    chip.boot(&guest(), 64);
-    chip.attach(Circuit::Charger { bus: 1, address: 0x6a });
-    let [current, voltage] =
-        ["charger.charge_current", "charger.charge_voltage"].map(|name| chip.point(name, PointKind::Circuit).unwrap());
-    assert_eq!(chip.get(current), Value::Number(0.));
-    // As firmware does it: the two set points, in one I²C1 write.
+fn circuit(line: &str) -> Circuit {
+    Circuit::parse(line).unwrap()
+}
+
+/// What firmware does to give the charger its two set points, in one I²C1
+/// write.
+fn program_charger(chip: &F103) {
     let mcu = &chip.mcu;
     for (register, bit) in [(0x4002_1018, 6), (0x4002_101c, 21)] {
         mcu.periph_write(register, 4, mcu.periph_read(register, 4) | (1 << bit));
@@ -97,12 +95,94 @@ fn a_charge_limit_is_a_point() {
         mcu.periph_write(0x4000_5410, 4, u32::from(byte));
     }
     mcu.periph_write(0x4000_5400, 4, 1 | (1 << 9));
-    assert_eq!(chip.get(current), Value::Number(1.472));
-    assert_eq!(chip.get(voltage), Value::Number(16.48));
-    // The charger runs from the pack: a reset of the chip leaves it programmed.
+}
+
+/// What firmware does to read the identity of the IMU on SPI2, selected by
+/// PB12.
+fn imu_identity(chip: &F103) -> u32 {
+    let mcu = &chip.mcu;
+    mcu.periph_write(0x4002_1018, 4, mcu.periph_read(0x4002_1018, 4) | (1 << 3));
+    mcu.periph_write(0x4002_101c, 4, mcu.periph_read(0x4002_101c, 4) | (1 << 14));
+    mcu.periph_write(0x4001_0c04, 4, 0x4443_4444);
+    mcu.periph_write(0x4001_0c10, 4, 1 << 12);
+    mcu.periph_write(0x4000_3800, 2, 0x0344);
+    mcu.periph_write(0x4001_0c14, 4, 1 << 12);
+    mcu.periph_write(0x4000_380c, 2, 0x80);
+    mcu.periph_read(0x4000_380c, 2);
+    mcu.periph_write(0x4000_380c, 2, 0);
+    let identity = mcu.periph_read(0x4000_380c, 2);
+    mcu.periph_write(0x4001_0c10, 4, 1 << 12);
+    identity
+}
+
+#[test]
+fn a_charge_limit_is_a_point() {
+    let mut chip = F103::default();
+    chip.boot(&guest(), 64);
+    chip.attach(&circuit("charger bq24773 I2C1 0x6a")).unwrap();
+    let [current, voltage] = ["charger.charge_current", "charger.charge_voltage"]
+        .map(|name| chip.point(name, PointKind::Circuit).unwrap());
+    assert_eq!(chip.get(current).number(), Some(0.));
+    program_charger(&chip);
+    assert_eq!(chip.get(current).number(), Some(1.472));
+    assert_eq!(chip.get(voltage).number(), Some(16.48));
+    // The charger runs from the pack: a reset of the chip leaves it programmed
+    // and on its bus.
     chip.reset(ResetCause::Software).unwrap();
-    chip.attach(Circuit::Charger { bus: 1, address: 0x6a });
-    assert_eq!(chip.get(current), Value::Number(1.472));
+    assert_eq!(chip.get(current).number(), Some(1.472));
+    program_charger(&chip);
+}
+
+#[test]
+fn a_circuit_answers_however_early_it_was_attached_and_after_a_reset() {
+    let switch = circuit("switch 4052 PA0 select=PB5,PB6");
+    for before in [true, false] {
+        let mut chip = F103::default();
+        let parts = [circuit("imu bmi160 SPI2 PB12 int=PA15"), circuit("charger bq24773 I2C1 0x6a"), switch.clone()];
+        if !before {
+            chip.boot(&guest(), 64);
+        }
+        parts.iter().for_each(|c| chip.attach(c).unwrap());
+        if before {
+            chip.boot(&guest(), 64);
+        }
+        let source = chip.point("switch.in0", PointKind::Circuit).unwrap();
+        chip.set(source, Value::Numbers(vec![VDDA / 2.]));
+        let output = chip.point("PA0", PointKind::Analog).unwrap();
+        let current = chip.point("charger.charge_current", PointKind::Circuit).unwrap();
+        for round in 0..2 {
+            assert_eq!(imu_identity(&chip), 0xd1, "{before} {round}");
+            program_charger(&chip);
+            assert_eq!(chip.get(current).number(), Some(1.472));
+            // The select lines as outputs, both low: the first input.
+            chip.mcu.periph_write(0x4002_1018, 4, chip.mcu.periph_read(0x4002_1018, 4) | (1 << 3));
+            chip.mcu.periph_write(0x4001_0c00, 4, 0x4224_4444);
+            assert_eq!(chip.get(output), Value::Share(0.5), "{before} {round}");
+            chip.reset(ResetCause::Software).unwrap();
+        }
+    }
+}
+
+#[test]
+fn circuits_that_cannot_be_are_refused_with_a_sentence() {
+    let mut chip = F103::default();
+    chip.attach(&circuit("imu bmi160 SPI2 PB12")).unwrap();
+    chip.attach(&circuit("imu bmi160 SPI2 PB12")).unwrap();
+    for (line, why) in [
+        ("imu bmi160 SPI1 PA4", "two parts called imu"),
+        ("other bmi160 SPI2 PB12", "other: two parts on SPI2 PB12"),
+        ("x icm43600 SPI1 PA4", "x: there is no part called icm43600"),
+        ("x bmi160 SPI4 PA4", "x: the STM32F103 has no SPI4 for it"),
+        ("x bq24773 I2C1", "x: bq24773 needs more places"),
+    ] {
+        assert_eq!(chip.attach(&circuit(line)).unwrap_err(), why);
+    }
+    // A second IMU on a select line of its own works.
+    chip.attach(&circuit("second bmi160 SPI2 PB11")).unwrap();
+    assert!(chip.point("second.accel", PointKind::Circuit).is_ok());
+    for name in ["charger.charge_voltage", "imu.motion"] {
+        assert_eq!(chip.point(name, PointKind::Circuit).unwrap_err(), format!("no point called {name}"));
+    }
 }
 
 #[test]
@@ -126,7 +206,7 @@ fn open_takes_away_what_the_board_put_there() {
     chip.boot(&guest(), 64);
     let pin = chip.point("PB5", PointKind::Pin).unwrap();
     for value in [Value::Level(true), Value::Share(0.5), Value::Level(true)] {
-        chip.set(pin, value);
+        chip.set(pin, value.clone());
         assert_eq!(chip.get(pin), value);
     }
     chip.set(pin, Value::Open);

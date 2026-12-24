@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::{processor::stm32f103::F103, s50_wiring::circuits::Points};
+use crate::{
+    s50_wiring::circuits::{s50_chip, ChargerPoints},
+};
 use s50_stm32::Mcu;
 use crate::{dock::fixture, robot};
 use rapier3d_f64::prelude::Pose;
@@ -17,8 +19,8 @@ fn pinout() -> Pinout {
     Pinout::resolve(robot::s50()).unwrap()
 }
 
-fn points() -> Points {
-    Points::of(&F103::default()).unwrap()
+fn points() -> ChargerPoints {
+    s50_chip().1.charger.unwrap()
 }
 
 fn power() -> PowerSection {
@@ -42,8 +44,7 @@ fn board_profile_controls_pins_and_phases() {
     let mut board = PowerSection::new(electrical(), parse(&xml).unwrap(), &moved, points()).unwrap();
     assert_eq!(board.switched([false, true], false), Some(0));
     assert!(board.switched([true, false], false).unwrap() > 0);
-    let mut chip = F103::default();
-    chip.mcu.init();
+    let (mut chip, _) = s50_chip();
     board.sample(&mut chip, 0, 0.);
     assert!(chip.mcu.sys().p.gpio.borrow().analog_pin_value(0, 1).unwrap() > 0);
     let shared = robot::Robot::parse(&S50.replace("<sim:id_phase>0 1", "<sim:id_phase>0 0")).unwrap();
@@ -54,8 +55,7 @@ fn board_profile_controls_pins_and_phases() {
 #[test]
 fn pilot_requires_unbroken_contact_and_gate_for_load() {
     let dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY).unwrap().unwrap();
-    let mut chip = F103::default();
-    chip.mcu.init();
+    let (mut chip, _) = s50_chip();
     let mut b = power();
     b.connect(&mut chip, 0);
     b.place(&mut chip, Some(&dock));
@@ -84,15 +84,14 @@ fn pilot_requires_unbroken_contact_and_gate_for_load() {
 #[test]
 fn mcu_reset_preserves_elapsed_time_on_the_external_dock() {
     let dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY).unwrap().unwrap();
-    let mut chip = F103::default();
-    chip.mcu.init();
+    let (mut chip, _) = s50_chip();
     let mut b = power();
     b.connect(&mut chip, 0);
     b.place(&mut chip, Some(&dock));
     b.charging.seated = true;
     b.sample(&mut chip, 10 * crate::tick::PER_MS, 0.);
     b.retain(&chip.mcu);
-    chip.mcu.init();
+    chip.boot(&[], 64);
     b.connect(&mut chip, 110 * crate::tick::PER_MS);
     assert_eq!(b.switched([true, true], false), Some(1303));
     assert!(!chip.mcu.gpio_read_input(4, 3));
@@ -105,8 +104,7 @@ fn mcu_reset_preserves_elapsed_time_on_the_external_dock() {
 fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
     let initial = circuit().rtc_epoch;
     let mut board = power();
-    let mut chip = F103::default();
-    chip.mcu.init();
+    let (mut chip, _) = s50_chip();
     board.connect(&mut chip, 0);
     let count = |m: &Mcu| (m.periph_read(0x4000_2818, 2) << 16) | m.periph_read(0x4000_281c, 2);
     chip.mcu.periph_write(0x4002_101c, 4, 3 << 27);
@@ -117,7 +115,7 @@ fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
     chip.mcu.step_batch(10 * 72_000_000 + 35_999_999);
     assert_eq!(count(&chip.mcu), initial + 10);
     board.retain(&chip.mcu);
-    chip.mcu.init();
+    chip.boot(&[], 64);
     board.connect(&mut chip, 755_999_999);
     for id in 1..=7 {
         assert_eq!(chip.mcu.periph_read(0x4000_6c00 + 4 * id, 2), 0x2300 + id);
@@ -126,7 +124,7 @@ fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
     assert_eq!(count(&chip.mcu), initial + 10);
     chip.mcu.step_batch(1);
     assert_eq!(count(&chip.mcu), initial + 11);
-    chip.mcu.init();
+    chip.boot(&[], 64);
     power().connect(&mut chip, 0);
     assert_eq!(count(&chip.mcu), initial);
     assert_eq!(chip.mcu.periph_read(0x4000_6c08, 2), 0);
@@ -134,8 +132,7 @@ fn backup_tests_preserve_dr_and_subsecond_phase_only_on_warm_reset() {
 
 #[test]
 fn backup_tests_watchdog_uses_virtual_seconds_even_on_hsi() {
-    let mut chip = F103::default();
-    chip.mcu.init();
+    let (mut chip, _) = s50_chip();
     power().connect(&mut chip, 0);
     let kr = 0x4000_3000;
     chip.mcu.periph_write(kr, 2, 0x5555);
@@ -152,8 +149,7 @@ fn backup_calendar_runs_at_virtual_seconds_and_survives_reset() {
         .unwrap()
         .unwrap();
     let mut board = power();
-    let mut chip = F103::default();
-    chip.mcu.init();
+    let (mut chip, _) = s50_chip();
     board.connect(&mut chip, 0);
     board.place(&mut chip, Some(&dock));
     let initial = circuit().rtc_epoch;
@@ -163,7 +159,7 @@ fn backup_calendar_runs_at_virtual_seconds_and_survives_reset() {
     }
     board.retain(&chip.mcu);
     assert_eq!(calendar(&chip.mcu), initial + 1);
-    chip.mcu.init();
+    chip.boot(&[], 64);
     board.connect(&mut chip, 1000 * crate::tick::PER_MS);
     board.retain(&chip.mcu);
     board.sample(&mut chip, 1000 * crate::tick::PER_MS, 0.);
@@ -172,8 +168,7 @@ fn backup_calendar_runs_at_virtual_seconds_and_survives_reset() {
 
 #[test]
 fn a_robot_without_a_pack_model_stands_off_the_dock() {
-    let mut chip = F103::default();
-    chip.mcu.init();
+    let (mut chip, _) = s50_chip();
     connect_without_pack(&mut chip, &pinout());
     let gpio = chip.mcu.sys().p.gpio.borrow();
     assert_eq!([2, 5, 6].map(|pin| gpio.analog_pin_value(0, pin).unwrap()), [2070, 106, 3608]);

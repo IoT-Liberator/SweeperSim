@@ -3,12 +3,11 @@
 //! image, or library firmware that drives the same peripherals.
 
 mod circuits;
-mod imu;
 mod outputs;
 mod place;
 
 use circuits::Circuits;
-use place::Pin;
+pub(crate) use circuits::VDDA;
 pub(crate) use place::{pin_of, point, resources, serial_base, serial_number, timer_channel};
 use place::Place;
 use outputs::peek;
@@ -93,7 +92,10 @@ impl F103 {
 
 impl Processor for F103 {
     fn point(&self, name: &str, kind: PointKind) -> Result<Point, String> {
-        point(name, kind)
+        match kind {
+            PointKind::Circuit => self.circuit_point(name),
+            _ => point(name, kind),
+        }
     }
 
     fn now(&self) -> u64 {
@@ -102,6 +104,7 @@ impl Processor for F103 {
 
     fn begin(&mut self, until: u64) -> Result<u64, String> {
         self.until = until;
+        self.advance_circuits();
         Ok(self.now)
     }
 
@@ -138,32 +141,32 @@ impl Processor for F103 {
             self.mcu.rustcpu_dma_pump();
         }
         self.now += u64::from(done);
-        self.mcu.take_events_into(&mut self.events);
-        let mut sensor_used = false;
+        let mut events = std::mem::take(&mut self.events);
+        self.mcu.take_events_into(&mut events);
+        let mut transfers = [false; 4];
         // The core shares a stop bit between AIRCR.SYSRESETREQ and the
         // two watchdogs. Only a watchdog emits a matching peripheral event.
         let mut cause = ResetCause::Software;
-        for event in self.events.drain(..) {
+        for event in events.drain(..) {
             match event {
                 VmEvent::WdogReset { which: 1 } => cause = ResetCause::Watchdog,
                 VmEvent::WdogReset { which: 2 } => cause = ResetCause::WindowWatchdog,
                 VmEvent::UartTx { usart, byte } => {
                     out.push(Happened::Byte { at: self.now, port: Place::Serial(usart).point(), byte })
                 }
-                VmEvent::ExtiEdge { line } => {
-                    if let Some(imu) = &mut self.circuits.imu {
-                        imu.edges += u64::from(u32::from(line) == imu.ready.pin);
-                    }
-                }
+                VmEvent::ExtiEdge { line } => self.count_edge(line),
                 VmEvent::SpiTransfer { channel, tx, rx, stamp } => {
-                    sensor_used |= channel == 2;
+                    transfers[usize::from(channel).min(3)] = true;
                     out.push(Happened::Transfer { since_reset: stamp, bus: channel, sent: tx, received: rx })
                 }
                 _ => {}
             }
         }
-        if let Some(imu) = self.circuits.imu.as_mut().filter(|_| sensor_used) {
-            imu.transaction(&self.mcu, self.now);
+        self.events = events;
+        for (bus, used) in transfers.into_iter().enumerate() {
+            if used {
+                self.after_transfer(bus as u8);
+            }
         }
         let reset = flags & 0x8000_0000 != 0;
         if reset {
@@ -214,7 +217,7 @@ impl Processor for F103 {
     fn set(&mut self, point: Point, value: Value) {
         let at = match Place::of(point) {
             Place::Pin(at) | Place::PinTimer(at, _) => at,
-            Place::Circuit(of) => return self.set_circuit(of, value),
+            Place::Circuit(circuit, quantity) => return self.set_circuit(circuit, quantity, value),
             // The chip alone drives these.
             Place::Timer(_) | Place::Serial(_) => return,
         };
@@ -235,7 +238,7 @@ impl Processor for F103 {
                 gpio.release_input_pin(port, pin);
                 gpio.set_analog(port, pin, 0xffff);
             }
-            Value::Number(_) | Value::Motion { .. } => {}
+            Value::Numbers(_) => {}
         }
     }
 
@@ -243,7 +246,7 @@ impl Processor for F103 {
         match Place::of(point) {
             Place::Pin(at) => outputs::level(&self.mcu, at),
             Place::Timer(out) => outputs::duty(&self.mcu, out),
-            Place::Circuit(of) => self.get_circuit(of),
+            Place::Circuit(circuit, quantity) => self.get_circuit(circuit, quantity),
             Place::PinTimer(at, out) => outputs::mean(&self.mcu, at, out),
             // Set up to talk: clocked, enabled both ways and a baud rate.
             Place::Serial(number) => {

@@ -55,7 +55,7 @@ fn qmc_events_use_init_scales_and_both_clocks_across_reset() {
 fn board_pairs_actual_ticks_with_power_only_when_requested() {
     for enabled in [false, true] {
         let mut b = crate::Bench::default();
-        b.chip.mcu.init();
+        b.chip.boot(&[], 64);
         b.drive(0., 0.);
         b.physics.as_ref().unwrap().send(crate::physics::Request::Record);
         let (tx, rx) = mpsc::sync_channel(4);
@@ -129,7 +129,7 @@ fn signed_windings_shunts_and_reset_order_are_preserved() {
 #[test]
 fn dock_contact_pilot_rated_and_gated_input_are_distinct() {
     let mut b = crate::Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     b.attach_scene((60, 60, 0.05), &".".repeat(3600),
         [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
     b.advance_motion(true);

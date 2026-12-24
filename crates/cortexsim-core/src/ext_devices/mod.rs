@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-pub mod bq24773;
 pub mod spi_flash;
 pub mod i2c_eeprom;
 pub mod usart_probe;
@@ -157,6 +156,12 @@ pub trait ExtDevice<A, T> {
     fn tx_complete(&self) -> bool { false }
     /// Called when the device's CS pin changes state (true = selected/CS low).
     fn cs_changed(&mut self, _sys: &crate::system::System, _selected: bool) {}
+}
+
+/// A device the board connects to an SPI bus after the CPU exists, selected by
+/// a chip select pin of its own.
+pub trait SpiSlave: ExtDevice<(), u8> {
+    fn selected(&self) -> bool;
 }
 
 // SAFETY: WASM is single-threaded; Rc/RefCell are safe

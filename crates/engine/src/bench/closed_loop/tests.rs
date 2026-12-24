@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::processor::{Circuit, Processor, Value};
+use crate::processor::{Processor, Value};
 
 /// Bridges on, both wheels forward at `duty` of TIM3's period.
 fn power(mcu: &s50_stm32::Mcu, duty: f64) {
@@ -18,7 +18,7 @@ fn power(mcu: &s50_stm32::Mcu, duty: f64) {
 #[test]
 fn robot_live_dock_masks_follow_visibility_and_clear_on_detach() {
     let mut b = Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     let mut sample = |x: f64, yaw: f64, attached: bool| {
         let spec = if attached { crate::dock::fixture([1., 1.5, 0.]) } else { Default::default() };
         b.attach_scene((120, 60, 0.05), &".".repeat(7200), [1.+x, 1.5, yaw], None, &spec).unwrap();
@@ -40,7 +40,7 @@ fn robot_live_dock_masks_follow_visibility_and_clear_on_detach() {
 #[test]
 fn robot_live_dock_contact_pilot_and_current_are_independent() {
     let mut b = Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     let grid = ".".repeat(3600);
     let pose = [1.232, 1.5, std::f64::consts::PI];
     let station = crate::dock::fixture([1., 1.5, 0.]);
@@ -98,7 +98,7 @@ fn robot_live_dock_contact_pilot_and_current_are_independent() {
 fn observing_dock_ir_does_not_change_the_pin_timeline() {
     let trial = |observe: bool| {
         let mut b = Bench::default();
-        b.chip.mcu.init();
+        b.chip.boot(&[], 64);
         b.attach_scene(
             (60, 60, 0.05), &".".repeat(3600), [1.232, 1.5, std::f64::consts::PI],
             None, &crate::dock::fixture([1., 1.5, 0.]),
@@ -128,7 +128,7 @@ fn observing_dock_ir_does_not_change_the_pin_timeline() {
 #[test]
 fn cold_bench_has_idle_shunts_before_first_drive() {
     let mut b = Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     b.connect_power();
     assert!(b.motion.is_none());
     let gpio = b.chip.mcu.sys().p.gpio.borrow();
@@ -139,7 +139,7 @@ fn cold_bench_has_idle_shunts_before_first_drive() {
 #[test]
 fn adc3_motor_currents_follow_the_powered_bridges() {
     let mut b = Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     b.drive(0.0, 0.0);
     let sample = |b: &mut Bench| {
         run(b, b.ticks + physics::SPAN);
@@ -203,7 +203,7 @@ fn adc3_motor_currents_follow_the_powered_bridges() {
 #[test]
 fn fan_pulses_reach_tim8_and_reset_between_spans() {
     let mut b = Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     b.drive(0.0, 0.0);
     let m = &b.chip.mcu;
     m.periph_write(0x4002_1018, 4, (1 << 13) | (1 << 6) | (1 << 4));
@@ -247,7 +247,7 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     assert!(captures(&mut b, 100).abs_diff(full / 8) <= 1);
     let rotor = b.motion.as_ref().unwrap().feedback.rotor_speed;
     b.ticks += PER_MS / 3;
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     b.restart_motion();
     assert_eq!(b.motion.as_ref().unwrap().feedback.rotor_speed, rotor);
     assert!(rotor[0] > 0.);
@@ -322,7 +322,7 @@ fn bench() -> Bench {
 fn bench_tracing(trace_duty: bool) -> Bench {
     let mut bench = Bench::default();
     bench.trace_duty = trace_duty;
-    bench.chip.mcu.init();
+    bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
     let grid: String = (0..40)
         .flat_map(|j| (0..40).map(move |i| (i, j)))
@@ -384,13 +384,19 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
     assert!((row.travel_mm - s.compression[0].max(s.compression[1])).abs() < 1e-9);
 }
 
+/// The IMU of the description beside the bench's chip, as `start_mcu` puts it.
+fn fit_imu(bench: &mut Bench) {
+    let circuit = bench.pinout.circuits.iter().find(|c| c.part == "bmi160").unwrap().clone();
+    bench.chip.attach(&circuit).unwrap();
+    bench.points = crate::s50_wiring::circuits::Points::of(&bench.chip, &bench.pinout.circuits);
+}
+
 #[test]
 fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     let mut bench = bench();
     // Opposed bridges, left reverse and right forward: positive yaw.
     bench.chip.mcu.periph_write(0x4001_180c, 4, 0);
-    bench.chip.attach(Circuit::Imu { ready: bench.pinout.imu_ready, limit: None });
-    s50_stm32::peripherals::bosch::enable(bench.chip.mcu.sys());
+    fit_imu(&mut bench);
     // A fresh device is suspended. Exercise the same SPI interface as
     // the MCU, configuring two normal, co-timed streams on INT1.
     let mcu = &bench.chip.mcu;
@@ -404,7 +410,8 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
         mcu.periph_write(0x4001_0c10, 4, 1 << 12);
     }
     mcu.step_batch((56 * PER_MS) as u32);
-    bench.chip.set(bench.points.imu_next_sample, Value::Number((6 * PER_MS) as f64));
+    let first = Value::Numbers(vec![(6 * PER_MS) as f64]);
+    bench.chip.set(bench.points.imu.unwrap().next_sample, first);
     let opts = crate::Options {
         live: true, external: true, imu: true, trace: false, trace_duty: false,
         image: Default::default(), ram_kib: 64, end: 160 * physics::SPAN,
@@ -450,7 +457,7 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
 fn applied(at: u64, length: u64, spans: u64) -> Vec<[f64; 2]> {
     const CCR4: u32 = 0x4000_0440;
     let mut bench = Bench::default();
-    bench.chip.mcu.init();
+    bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
     power(&bench.chip.mcu, 0.0);
     let end = spans * physics::SPAN;
@@ -529,6 +536,7 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
 
     let trial = |slot: Option<&latest_io::Slot>| {
         let mut bench = bench_tracing(true);
+        fit_imu(&mut bench);
         let sink = Sink::default();
         bench.motion.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
         let mut text = String::new();
@@ -538,7 +546,7 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
             if bench.ticks % (4 * physics::SPAN) == 0 {
                 let m = bench.motion.as_mut().unwrap();
                 let (g, a) = m.sensors(bench.physics.as_ref().unwrap());
-                s50_stm32::peripherals::bosch::load_sample(bench.chip.mcu.sys(), g, a);
+                bench.chip.with_imu("imu", |imu| imu.load(g, a));
             }
             if let Some(slot) = slot {
                 if let Some(row) = bench.take_robot_live() {
@@ -921,7 +929,7 @@ fn attach_clearance_uses_the_board_profiles_collision_height() {
     let ground = crate::scene::geometry_files::GroundSpec { soft: Some(soft.clone()), ..Default::default() };
     let attach = |robot| {
         let mut b = Bench::for_robot(robot).unwrap();
-        b.chip.mcu.init();
+        b.chip.boot(&[], 64);
         b.attach_scene((3, 3, 1.), ".........", [1.5, 1.5, 0.], None, &ground)
     };
     // A 15 cm gap admits the regular body. Raise only the test profile's
@@ -957,7 +965,7 @@ fn a_scene_with_a_mesh_is_refused_where_the_body_has_no_room() {
         .unwrap();
     let ground = crate::scene::geometry_files::GroundSpec { mesh: Some(mesh), surface: None, soft: None, dock: None };
     let mut bench = Bench::default();
-    bench.chip.mcu.init();
+    bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
     // The shell would reach into the box.
     let refused = bench.attach_scene((40, 40, 0.05), &grid, [1.1, 1.0, 0.0], None, &ground).unwrap_err();

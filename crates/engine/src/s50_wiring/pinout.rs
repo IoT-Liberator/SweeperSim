@@ -4,7 +4,7 @@
 //! ports of the STM32F103.
 
 use crate::{
-    processor::{stm32f103, Point, PointKind},
+    processor::{stm32f103, Circuit, Point, PointKind},
     robot::{Robot, Role, Wire},
 };
 use std::collections::BTreeMap;
@@ -68,6 +68,8 @@ pub(crate) struct Pinout {
     /// Driven by the application processor while it idles.
     pub application_idle: Point,
     pub application_link: Serial,
+    /// The parts beside the microcontroller, as the description states them.
+    pub circuits: Vec<Circuit>,
     pub service_console: Serial,
 }
 
@@ -91,16 +93,15 @@ const SIGNALS: &[(Kind, &[&str])] = &[
     (Kind::Pin, &[
         "encoder_left", "encoder_right", "motor_power", "fan_power", "fan_tach", "key_start", "key_home",
         "key_spot", "bumper_left", "bumper_right", "board_revision_0", "board_revision_1", "charger_contact",
-        "supply_switch", "dock_receiver_left", "dock_receiver_top", "dock_receiver_right", "imu_ready",
-        "application_idle",
+        "dock_receiver_left", "dock_receiver_top", "dock_receiver_right", "application_idle",
     ]),
     (Kind::Level, &[
         "wheel_left_direction", "wheel_right_direction", "main_brush_direction", "side_brush_direction",
-        "wheel_drop_left", "wheel_drop_right", "cap", "bin_out", "analog_select_0", "analog_select_1",
+        "wheel_drop_left", "wheel_drop_right", "cap", "bin_out",
     ]),
     (Kind::Analog, &[
         "wheel_left_current", "wheel_right_current", "fan_current", "main_brush_current", "side_brush_current",
-        "pack_voltage", "pack_current", "pack_temperature", "analog_switch",
+        "pack_voltage", "pack_current", "pack_temperature",
     ]),
     (Kind::Timer, &["wheel_left_pwm", "wheel_right_pwm", "fan_pwm", "main_brush_pwm", "side_brush_pwm"]),
     (Kind::PinTimer, &["floor_emitter", "lamp_0", "lamp_1", "lamp_2", "lamp_3"]),
@@ -125,7 +126,10 @@ impl Pinout {
             Ok::<_, String>(Serial { point: port, number })
         };
         let first_lamp = stm32f103::timer_channel(point("lamp_0")?).expect("a timer output");
-        let select = [level("analog_select_0")?, level("analog_select_1")?];
+        let processor = robot.slot(Role::Motion).ok_or("sim:circuits: the robot has no motion processor")?;
+        let circuits: Vec<Circuit> =
+            robot.circuits.iter().filter(|(slot, _)| slot == processor).map(|(_, c)| c.clone()).collect();
+        let board = board_places(&circuits, &placed)?;
         Ok(Self {
             encoders: [point("encoder_left")?, point("encoder_right")?],
             wheel_pwm: [point("wheel_left_pwm")?, point("wheel_right_pwm")?],
@@ -155,17 +159,68 @@ impl Pinout {
             lamps: [point("lamp_0")?, point("lamp_1")?, point("lamp_2")?, point("lamp_3")?],
             first_lamp_timer: first_lamp,
             charger_contact: point("charger_contact")?,
-            supply_switch: point("supply_switch")?,
-            analog_switch: point("analog_switch")?,
-            analog_select: select.map(|line| line.point),
-            wall_phase: select.map(|line| line.active_high),
+            supply_switch: board.supply_switch,
+            analog_switch: board.switch,
+            analog_select: board.select,
+            wall_phase: board.wall_phase,
             dock_receivers: [point("dock_receiver_left")?, point("dock_receiver_top")?, point("dock_receiver_right")?],
-            imu_ready: point("imu_ready")?,
+            imu_ready: board.imu_ready,
             application_idle: point("application_idle")?,
             application_link: port("application_link")?,
             service_console: port("service_console")?,
+            circuits,
         })
     }
+}
+
+/// The pins the board's own code needs of its circuits.
+struct BoardPlaces {
+    imu_ready: Point,
+    switch: Point,
+    /// The higher select line first, as the description's `select` names it
+    /// last.
+    select: [Point; 2],
+    wall_phase: [bool; 2],
+    supply_switch: Point,
+}
+
+/// Checks the circuits' places against the wires and each other: no pin twice.
+fn board_places(circuits: &[Circuit], wires: &BTreeMap<&str, (Point, Option<bool>)>) -> Result<BoardPlaces, String> {
+    let mut taken: BTreeMap<String, &str> = wires
+        .iter()
+        .flat_map(|(signal, &(point, _))| stm32f103::resources(point).into_iter().map(move |r| (r, *signal)))
+        .collect();
+    let mut claim = |circuit: &Circuit, at: &str, kind: PointKind| {
+        let refuse = |why: String| format!("sim:circuits: {}: {why}", circuit.name);
+        let point = stm32f103::point(at, kind).map_err(refuse)?;
+        for resource in stm32f103::resources(point) {
+            if let Some(other) = taken.insert(resource.clone(), "a circuit") {
+                return Err(refuse(format!("{other} is already on {resource}")));
+            }
+        }
+        Ok::<_, String>(point)
+    };
+    let of = |parts: &[&str], what: &str| {
+        circuits.iter().find(|c| parts.contains(&c.part.as_str())).ok_or_else(|| format!("sim:circuits: no {what}"))
+    };
+    let imu = of(&["bmi160"], "bmi160")?;
+    let switch = of(&["4052", "sgm48752"], "analog switch")?;
+    let listed = |why| format!("sim:circuits: {why}");
+    claim(imu, imu.place(1).map_err(listed)?, PointKind::Pin)?;
+    let imu_ready = claim(imu, imu.required("int").map_err(listed)?, PointKind::Pin)?;
+    let output = claim(switch, switch.place(0).map_err(listed)?, PointKind::Analog)?;
+    let (low, high) = switch
+        .required("select")
+        .map_err(listed)?
+        .split_once(',')
+        .ok_or_else(|| format!("sim:circuits: {}: select= takes two pins", switch.name))?;
+    let select = [claim(switch, high, PointKind::Pin)?, claim(switch, low, PointKind::Pin)?];
+    let supply_switch = claim(switch, switch.required("supply_switch").map_err(listed)?, PointKind::Pin)?;
+    let input = switch.required("wall_input").map_err(listed)?;
+    let input = input.parse::<u8>().ok().filter(|&i| i < 4)
+        .ok_or_else(|| format!("sim:circuits: {}: wall_input={input} is not 0 to 3", switch.name))?;
+    let wall_phase = [input & 2 != 0, input & 1 != 0];
+    Ok(BoardPlaces { imu_ready, switch: output, select, wall_phase, supply_switch })
 }
 
 /// Every wire's place and `active`, each checked against what its signal

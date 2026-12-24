@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::{processor::stm32f103::F103, robot, s50_wiring::circuits::Points};
+use crate::{processor::stm32f103::F103, robot, s50_wiring::circuits::{s50_chip, Points}};
 use s50_stm32::Mcu;
 
 const GPIOD_CRH: u32 = 0x4001_1404;
@@ -31,7 +31,7 @@ fn select(mcu: &Mcu, pd9: bool, pd11: bool) {
 #[test]
 fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
     let mut b = Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     b.attach_scene((60, 60, 0.05), &".".repeat(3600),
         [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
     b.advance_motion(true);
@@ -73,7 +73,7 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
 #[test]
 fn a_scene_changes_the_supply_but_never_reseeds_the_pack_or_the_clock() {
     let mut b = Bench::default();
-    b.chip.mcu.init();
+    b.chip.boot(&[], 64);
     b.drive(0., 0.);
     let adc = |b: &Bench| b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(0, 6).unwrap();
     let initial = adc(&b);
@@ -116,9 +116,7 @@ fn a_scene_changes_the_supply_but_never_reseeds_the_pack_or_the_clock() {
 
 #[test]
 fn the_code_is_on_the_pin_only_in_the_wall_phase() {
-    let mut chip = F103::default();
-    chip.mcu.init();
-    let points = Points::of(&chip).unwrap();
+    let (mut chip, points) = s50_chip();
     let mut wall = Wall::new(Some(response()));
     // No code yet: nothing to apply.
     select(&chip.mcu, false, false);
@@ -154,9 +152,10 @@ fn the_code_is_on_the_pin_only_in_the_wall_phase() {
 
 #[test]
 fn a_model_without_the_response_leaves_the_pin_alone() {
+    // No switch beside this chip: the pin shows what is put there.
     let mut chip = F103::default();
-    chip.mcu.init();
-    let points = Points::of(&chip).unwrap();
+    chip.boot(&[], 64);
+    let points = Points::default();
     chip.mcu.gpio_set_analog(0, 0, 777);
     let mut wall = Wall::new(None);
     wall.set(1794);
@@ -181,7 +180,7 @@ fn run(bench: &mut Bench, end: u64) {
 #[test]
 fn the_ray_reaches_pa0_through_the_events_in_the_wall_phase() {
     let mut bench = Bench::default();
-    bench.chip.mcu.init();
+    bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
     let grid: String = (0..40)
         .flat_map(|j| (0..40).map(move |i| (i, j)))
@@ -205,7 +204,7 @@ fn the_ray_reaches_pa0_through_the_events_in_the_wall_phase() {
     assert_eq!(pin(&bench.chip.mcu), Some(0));
     // A board that restarted holds nothing until the worker reports the
     // code again.
-    bench.chip.mcu.init();
+    bench.chip.boot(&[], 64);
     bench.restart_motion();
     assert_eq!(bench.motion.as_ref().unwrap().wall.code, None);
     select(&bench.chip.mcu, false, false);
@@ -217,7 +216,7 @@ fn the_ray_reaches_pa0_through_the_events_in_the_wall_phase() {
 #[test]
 fn robot_live_ledge_and_wall_match_the_analog_pins_in_both_phases() {
     let mut bench = Bench::default();
-    bench.chip.mcu.init();
+    bench.chip.boot(&[], 64);
     let grid: String = (0..40 * 40)
         .map(|n| if n < 40 { '#' } else { '.' })
         .collect();

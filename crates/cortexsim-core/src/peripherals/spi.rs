@@ -24,7 +24,8 @@ pub struct Spi {
     pub i2spr: u32,
     wave_counter: u16,
     devices: Vec<SpiDeviceEntry>,
-    bosch: Option<Rc<RefCell<super::bosch::Bosch>>>,
+    /// Devices the board connected after the CPU existed.
+    slaves: Vec<Rc<RefCell<dyn crate::ext_devices::SpiSlave>>>,
     /// DMA channel: 0=none, 2/3=SPI1_RX/TX, 4/5=SPI2_RX/TX
     dma_channel_tx: u8,
     dma_channel_rx: u8,
@@ -62,7 +63,6 @@ impl Spi {
             Some(Box::new(Self {
                 name: name.to_string(),
                 devices,
-                bosch: (name == "SPI2").then(|| super::bosch::attach(gpio)),
                 txe: true,
                 // DMA channels: 1-7 = DMA1, 8-12 = DMA2 (offset by 8)
                 dma_channel_tx: match name {
@@ -124,10 +124,9 @@ impl Spi {
     }
 
     fn active_device(&self, sys: &System) -> Option<Rc<RefCell<dyn ExtDevice<(), u8>>>> {
-        if let Some(sensor) = &self.bosch {
-            if sensor.borrow().selected() {
-                return Some(sensor.clone());
-            }
+        if let Some(slave) = self.slaves.iter().find(|s| s.borrow().selected()) {
+            let device: Rc<RefCell<dyn ExtDevice<(), u8>>> = slave.clone();
+            return Some(device);
         }
         let mut gpio = sys.p.gpio.borrow_mut();
         for d in &self.devices {
@@ -188,6 +187,10 @@ fn spi_crc_update(mut crc: u32, bytes: &[u8], poly: u32, bits: u32) -> u32 {
 }
 
 impl Peripheral for Spi {
+    fn spi_slave(&mut self, slave: Rc<RefCell<dyn crate::ext_devices::SpiSlave>>) {
+        self.slaves.push(slave);
+    }
+
     fn peek(&self, offset: u32) -> Option<u32> {
         match offset {
             0 => Some(self.cr1),
@@ -267,10 +270,10 @@ impl Peripheral for Spi {
                     self.txe = false;
                     let channel = self.spi_channel();
                     let stamp = sys.effective_instruction_count();
-                    // A selected on-board Bosch owns MISO synchronously. A previous
-                    // host injection on SPI2 must not override its response at
+                    // A selected on-board device owns MISO synchronously. A
+                    // previous host injection must not override its response at
                     // DR read time, or the trace would disagree with the guest.
-                    let onboard = self.bosch.as_ref().is_some_and(|imu| imu.borrow().selected());
+                    let onboard = self.slaves.iter().any(|s| s.borrow().selected());
                     // JS-hosted slave: discard stale queued responses
                     // (writes the guest never read — hardware overwrites
                     // RXBUF unread) and break the batch so the facade
@@ -385,15 +388,42 @@ impl Peripheral for Spi {
 
 #[cfg(test)]
 mod trace_tests {
-    use crate::peripherals::bosch;
+    use super::ExtDevice;
+    use crate::ext_devices::SpiSlave;
     use crate::system::{System, VmEvent};
     use crate::test_util::with_sys;
+    use std::{cell::RefCell, rc::Rc};
 
     const SPI2: u32 = 0x4000_3800;
     const PB: u32 = 0x4001_0C00;
 
+    /// Answers 0xd1 to every byte while selected.
+    #[derive(Default)]
+    struct Identity {
+        selected: bool,
+    }
+
+    impl ExtDevice<(), u8> for Identity {
+        fn connect_peripheral(&mut self, name: &str) -> String {
+            name.into()
+        }
+        fn cs_changed(&mut self, _: &System, selected: bool) {
+            self.selected = selected;
+        }
+        fn write(&mut self, _: &System, _: (), _: u8) {}
+        fn read(&mut self, _: &System, _: ()) -> u8 {
+            0xd1
+        }
+    }
+
+    impl SpiSlave for Identity {
+        fn selected(&self) -> bool {
+            self.selected
+        }
+    }
+
     fn select(sys: &System, cr1: u32) {
-        bosch::enable(sys);
+        sys.p.spi_slave(sys, 2, (1, 12), Rc::new(RefCell::new(Identity::default())));
         sys.p.write(sys, PB + 4, 4, 0x4443_4444);
         sys.p.write(sys, PB + 0x10, 4, 1 << 12);
         sys.p.write(sys, SPI2, 2, cr1);
@@ -408,64 +438,18 @@ mod trace_tests {
     }
 
     #[test]
-    fn inspector_does_not_trigger_irq_or_consume_bosch_response() {
-        let _held = crate::test_util::lock();
-        crate::init();
-        let sys = crate::sys();
-        select(sys, 0x0344 | (1 << 11));
-        sys.p.write(sys, SPI2 + 4, 2, 1);
-        sys.p.write(sys, SPI2 + 12, 2, 0x8000);
-        sys.p.nvic.borrow_mut().clear_pending(36);
-        for _ in 0..3 {
-            assert_eq!(crate::periph_peek(SPI2), Some(0x0B44));
-            assert_eq!(crate::periph_peek(SPI2 + 4), Some(1));
-            assert_eq!(crate::periph_peek(SPI2 + 8).unwrap() & 1, 1);
-            assert_eq!(crate::periph_peek(SPI2 + 12), None);
-            assert!(!sys.p.nvic.borrow().is_pending(36));
-        }
-        assert_eq!(sys.p.read(sys, SPI2 + 12, 2), 0x00D1);
-        assert_eq!(trace(sys).len(), 1);
-    }
-
-    #[test]
-    fn spi2_bosch_burst_keeps_all_dummy_bytes_miso_and_sub_batch_time() {
+    fn a_selected_device_owns_miso_and_each_byte_is_stamped() {
         with_sys(|sys| {
             select(sys, 0x0344);
-            bosch::load_sample(sys, [0x1234, -2, 0], [0x5678, -4, 5]);
-            let tx = [0x8C, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-            let rx = [0, 0x34, 0x12, 0xFE, 0xFF, 0, 0, 0x78, 0x56, 0xFC, 0xFF, 5, 0];
+            sys.spi_inject_miso(2, &[0xA5, 0x55]);
             let base = sys.instruction_count();
-            let mut observed = Vec::new();
-            for (i, &byte) in tx.iter().enumerate() {
+            for (i, byte) in [0x80, 0].into_iter().enumerate() {
                 sys.batch_progress_store(3 + 5 * i as u32);
-                sys.p.write(sys, SPI2 + 12, 2, byte as u32);
-                observed.push(sys.p.read(sys, SPI2 + 12, 2) as u8);
+                sys.p.write(sys, SPI2 + 12, 2, byte);
+                assert_eq!(sys.p.read(sys, SPI2 + 12, 2), 0xd1);
             }
             sys.batch_progress_store(0);
-            assert_eq!(observed, rx);
-            let records = trace(sys);
-            assert_eq!(records.len(), tx.len());
-            for (i, record) in records.into_iter().enumerate() {
-                assert_eq!(record, (2, vec![tx[i]], vec![rx[i]], base + 3 + 5 * i as u64));
-            }
-            assert!(trace(sys).is_empty());
-        });
-    }
-
-    #[test]
-    fn spi2_selected_bosch_owns_miso_and_records_the_shifted_crc() {
-        with_sys(|sys| {
-            select(sys, 0x0344 | (1 << 11));
-            sys.spi_inject_miso(2, &[0xA5, 0x55]);
-            sys.p.write(sys, SPI2 + 12, 2, 0x8000);
-            assert_eq!(sys.p.read(sys, SPI2 + 12, 2), 0x00D1);
-            sys.p.write(sys, SPI2, 2, 0x0344 | (1 << 12) | (1 << 13));
-            sys.p.write(sys, SPI2 + 12, 2, 0x42);
-            let records = trace(sys);
-            assert_eq!(records.len(), 2);
-            assert_eq!(records[0].1, [0x80, 0]);
-            assert_eq!(records[0].2, [0, 0xD1]);
-            assert_eq!(records[1].1, [0xFF]);
+            assert_eq!(trace(sys), [(2, vec![0x80], vec![0xd1], base + 3), (2, vec![0], vec![0xd1], base + 8)]);
         });
     }
 }

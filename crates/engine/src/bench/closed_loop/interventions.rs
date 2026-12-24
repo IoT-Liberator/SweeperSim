@@ -13,7 +13,9 @@ impl Bench {
         if let (Some(side), Some(circuit)) = (&self.robot.charging, &self.robot.power_circuit) {
             if self.power.is_none() {
                 // The description was checked against the pinout when read.
-                self.power = crate::s50_wiring::power::PowerSection::new(side.power.clone(), circuit.clone(), &self.pinout, self.points).ok();
+                self.power = self.points.charger.and_then(|charger| {
+                    crate::s50_wiring::power::PowerSection::new(side.power.clone(), circuit.clone(), &self.pinout, charger).ok()
+                });
             }
             let Some(board) = self.power.as_mut() else { return };
             board.connect(&mut self.chip, self.ticks);

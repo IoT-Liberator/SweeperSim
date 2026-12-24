@@ -2,7 +2,7 @@
 //! The wall-follow receiver on its analog pin.
 
 use crate::{
-    processor::{stm32f103::F103, Circuit, Processor, Value},
+    processor::{stm32f103::{F103, VDDA}, Processor, Value},
     robot,
     s50_wiring::{circuits::Points, pinout::Pinout},
 };
@@ -44,18 +44,19 @@ impl Wall {
         board: Option<&crate::s50_wiring::power::PowerSection>,
     ) {
         let response = self.response.as_ref();
-        let (bank, phase, wall) = if let Some(b) = board {
-            (Some(pinout.supply_switch), b.wall_phase(), self.code.or_else(|| response.map(|r| r.miss)))
+        let (phase, wall) = if let Some(b) = board {
+            (b.wall_phase(), self.code.or_else(|| response.map(|r| r.miss)))
         } else if response.is_some() {
-            (None, pinout.wall_phase, self.code)
+            (pinout.wall_phase, self.code)
         } else {
             return;
         };
-        chip.attach(Circuit::AnalogSwitch { output: pinout.analog_switch, select: pinout.analog_select, bank });
-        for (i, &source) in points.switch_sources.iter().enumerate() {
+        let Some(switch) = points.switch else { return };
+        for (i, &source) in switch.inputs.iter().enumerate() {
             let pair = [i & 2 != 0, i & 1 != 0];
             let level = if pair == phase { wall } else { board.and_then(|b| b.switched(pair, i & 4 != 0)) };
-            chip.set(source, level.map_or(Value::Open, |code| Value::Share(f64::from(code) / 4096.)));
+            let volts = level.map(|code| f64::from(code) / 4096. * VDDA);
+            chip.set(source, volts.map_or(Value::Open, |v| Value::Numbers(vec![v])));
         }
         self.dirty = false;
     }

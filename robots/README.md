@@ -52,7 +52,27 @@ An attribute or child element that these three do not define, or one of them giv
 </sim:wires>
 ```
 
-The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM3_CH4`), both for a pin that a timer also drives (`PB10/TIM2_CH3`), or a serial port (`USART2`). A signal for a direction, a switch or an analog select line has `active`: the level that runs the motor forward, that the switch gives when operated, or that the select line has while the wall is sampled. A floor sensor's wire has the sensor's name, one for each, up to eight. A description with the S50's board needs every signal of [`s50/robot.sdf`](s50/robot.sdf), where the list is. A signal the board does not have, a pin or timer output used twice, an analog signal on a pin without an ADC input and a timer output that cannot reach its pin are refused. The names of the brush outputs come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
+The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM3_CH4`), both for a pin that a timer also drives (`PB10/TIM2_CH3`), or a serial port (`USART2`). A signal for a direction or a switch has `active`: the level that runs the motor forward, or that the switch gives when operated. A floor sensor's wire has the sensor's name, one for each, up to eight. A description with the S50's board needs every signal of [`s50/robot.sdf`](s50/robot.sdf), where the list is. A signal the board does not have, a pin or timer output used twice, an analog signal on a pin without an ADC input and a timer output that cannot reach its pin are refused. The names of the brush outputs come from the order in which the vendor firmware drives them; the direction of rotation is unverified.
+
+## Circuits
+
+`sim:circuits` names the parts that answer a processor's firmware at once, one `sim:circuit` each: a name, the part, the processor's places it hangs on and its options.
+
+```xml
+<sim:circuits>
+  <sim:circuit processor="mcu">imu bmi160 SPI2 PB12 int=PA15</sim:circuit>
+  <sim:circuit processor="mcu">charger bq24773 I2C1 0x6a shunt_mohm=10</sim:circuit>
+  <sim:circuit processor="mcu">switch 4052 PA0 select=PD11,PD9 supply_switch=PE12 wall_input=0</sim:circuit>
+</sim:circuits>
+```
+
+| Part | Places | Options |
+| --- | --- | --- |
+| `bmi160`, inertial sensor | SPI bus, chip select pin | `int`: the interrupt pin |
+| `bq24773`, battery charger | I²C bus, address | `shunt_mohm`: the sense resistors, 10 unless given |
+| `4052` or `sgm48752`, analog switch | pin of the converter | `select`: two pins, bit 0 first; `supply_switch`: the pin of the switch in front of the adapter's supply; `wall_input`: the input of the wall receiver |
+
+The S50's board needs all three. A pin that a wire or another circuit has already is refused.
 
 ## Processors by model
 

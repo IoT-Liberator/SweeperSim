@@ -6,18 +6,18 @@
 /// One switch.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Sgm48752 {
-    /// Volts; inputs 0..4 belong to the first output.
-    inputs: [f64; 8],
+    /// Volts; inputs 0..4 belong to the first output. None: not connected.
+    inputs: [Option<f64>; 8],
 }
 
 impl Sgm48752 {
-    pub fn set_input(&mut self, input: usize, volts: f64) {
+    pub fn set_input(&mut self, input: usize, volts: Option<f64>) {
         self.inputs[input] = volts;
     }
 
     /// Volts on output 0 or 1. `low` and `high` are the select lines, bit 0 of
     /// the choice and bit 1.
-    pub fn volts(&self, output: usize, low: bool, high: bool) -> f64 {
+    pub fn volts(&self, output: usize, low: bool, high: bool) -> Option<f64> {
         self.inputs[output * 4 + usize::from(low) + 2 * usize::from(high)]
     }
 }

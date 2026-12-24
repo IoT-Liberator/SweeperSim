@@ -3,7 +3,7 @@
 //! shunts and tachometer put at their pins. Readback uses peripheral state
 //! only.
 use crate::{
-    processor::{Processor, Value},
+    processor::{Processor, Reading, Value},
     robot::Robot,
     s50_wiring::pinout::{Level, Pinout},
     sensors::motors::{Drive, Feedback, Load},

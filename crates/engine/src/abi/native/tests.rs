@@ -267,7 +267,7 @@ fn run_options_separate_simultaneous_recorders_and_worker_paths() {
             barrier.wait();
             assert_eq!(r.extended(), extended);
             let mut bench = crate::Bench::default();
-            bench.chip.mcu.init();
+            bench.chip.boot(&[], 64);
             r.digital(0, u32::from(extended));
             r.power(0, [0.; 2], &crate::sensors::motors::Feedback::default(), None, &bench.chip);
             Ok(())

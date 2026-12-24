@@ -34,40 +34,31 @@ pub(crate) enum PointKind {
     Circuit,
 }
 
-/// What stands at a point.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Value {
-    /// Nothing drives it.
-    Open,
-    /// A logic level.
-    Level(bool),
-    /// A part of the pin's rail or of a converter's full scale, 0 to 1: an
-    /// analog voltage or the share of time an output is high.
-    Share(f64),
-    /// A physical quantity, in the unit the point's name says.
-    Number(f64),
-    /// What an inertial sensor takes or holds, in its converter's counts.
-    Motion { gyro: [i16; 3], accel: [i16; 3] },
-}
+/// What stands at a point: a level, a share of the pin's rail or of a
+/// converter's full scale (an analog voltage, or the share of time an output
+/// is high), or a part's physical quantities in the unit its point names.
+pub(crate) use sweepersim_worker_link::proto::Value;
 
 /// A part beside a chip that answers its firmware at once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Circuit {
-    /// A BQ24773 battery charger on an I²C bus.
-    Charger { bus: u32, address: u8 },
-    /// A BMI160 inertial sensor on the second SPI, with its interrupt line at
-    /// `ready`. `limit`: how many samples it takes before it stops.
-    Imu { ready: Point, limit: Option<u64> },
-    /// An analog switch that puts one of eight sources on `output`: the two
-    /// `select` outputs choose one of four, and `bank`, when there is one, one
-    /// of the two sets of four.
-    AnalogSwitch { output: Point, select: [Point; 2], bank: Option<Point> },
+pub(crate) use sweepersim_parts::Circuit;
+
+pub(crate) trait Reading {
+    /// Whether a logic level stands here and it is high.
+    fn high(&self) -> bool;
+    /// The one quantity of a part's point.
+    fn number(&self) -> Option<f64>;
 }
 
-impl Value {
-    /// Whether a logic level stands here and it is high.
-    pub(crate) fn high(self) -> bool {
-        self == Self::Level(true)
+impl Reading for Value {
+    fn high(&self) -> bool {
+        *self == Self::Level(true)
+    }
+
+    fn number(&self) -> Option<f64> {
+        match self {
+            Self::Numbers(n) if n.len() == 1 => Some(n[0]),
+            _ => None,
+        }
     }
 }
 
@@ -98,8 +89,8 @@ pub(crate) enum Happened {
 pub(crate) trait Processor {
     /// The point that a place name of the description's `sim:wires` means,
     /// such as `PB1`, `TIM3_CH4`, `PB10/TIM2_CH3` or `USART2` on an STM32, or
-    /// a circuit's `imu.motion`. Refused when the chip has no such place or
-    /// the place is not of this kind.
+    /// `NAME.quantity` of a circuit beside the chip. Refused when the chip has
+    /// no such place or circuit, or the place is not of this kind.
     fn point(&self, name: &str, kind: PointKind) -> Result<Point, String>;
     /// The chip's time: where its latest slice stopped, also a failed one.
     fn now(&self) -> u64;

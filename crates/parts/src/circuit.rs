@@ -36,7 +36,12 @@ impl Circuit {
                 None => places.push(word.to_owned()),
             }
         }
-        Ok(Self { name: name.to_owned(), part: part.to_owned(), places, options })
+        Ok(Self {
+            name: name.to_owned(),
+            part: part.to_owned(),
+            places,
+            options,
+        })
     }
 
     pub fn place(&self, n: usize) -> Result<&str, String> {
@@ -45,19 +50,27 @@ impl Circuit {
     }
 
     pub fn option(&self, key: &str) -> Option<&str> {
-        self.options.iter().find(|(k, _)| k == key).map(|(_, value)| value.as_str())
+        self.options
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, value)| value.as_str())
     }
 
     pub fn required(&self, key: &str) -> Result<&str, String> {
-        self.option(key).ok_or_else(|| format!("{}: {} needs {key}=", self.name, self.part))
+        self.option(key)
+            .ok_or_else(|| format!("{}: {} needs {key}=", self.name, self.part))
     }
 }
 
 impl fmt::Display for Circuit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} {}", self.name, self.part)?;
-        self.places.iter().try_for_each(|place| write!(f, " {place}"))?;
-        self.options.iter().try_for_each(|(key, value)| write!(f, " {key}={value}"))
+        self.places
+            .iter()
+            .try_for_each(|place| write!(f, " {place}"))?;
+        self.options
+            .iter()
+            .try_for_each(|(key, value)| write!(f, " {key}={value}"))
     }
 }
 
@@ -69,10 +82,16 @@ mod tests {
     fn a_line_says_name_part_places_and_options() {
         let line = "switch sgm48752 PA0 select=PD11,PD9";
         let circuit = Circuit::parse(line).unwrap();
-        assert_eq!((circuit.name.as_str(), circuit.part.as_str()), ("switch", "sgm48752"));
+        assert_eq!(
+            (circuit.name.as_str(), circuit.part.as_str()),
+            ("switch", "sgm48752")
+        );
         assert_eq!(circuit.place(0), Ok("PA0"));
         assert_eq!(circuit.required("select"), Ok("PD11,PD9"));
-        assert_eq!(circuit.required("int"), Err("switch: sgm48752 needs int=".into()));
+        assert_eq!(
+            circuit.required("int"),
+            Err("switch: sgm48752 needs int=".into())
+        );
         assert_eq!(circuit.to_string(), line);
         assert!(Circuit::parse("lonely").is_err());
     }

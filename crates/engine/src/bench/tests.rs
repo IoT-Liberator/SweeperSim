@@ -5,7 +5,7 @@ use crate::{tick::PER_MS};
 
 fn bench() -> Bench {
     let mut bench = Bench::default();
-    bench.chip.mcu.init();
+    bench.chip.boot(&[], 64);
     bench
 }
 

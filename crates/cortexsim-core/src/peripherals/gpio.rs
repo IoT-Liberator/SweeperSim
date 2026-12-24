@@ -112,9 +112,6 @@ pub struct GpioPorts {
     /// When set, ADC channels mapped to the pin sample this voltage with an
     /// RC sample-and-hold instead of the injected simulation value.
     analog_states: [u16; NUM_PORTS * 16],
-    /// Control handle of the Bosch IMU, left here by the SPI2 constructor
-    /// for the system that is built around these ports.
-    pub(crate) imu: std::rc::Weak<std::cell::RefCell<super::bosch::Bosch>>,
 }
 
 impl Default for GpioPorts {
@@ -129,7 +126,6 @@ impl Default for GpioPorts {
             input_states: [0; NUM_PORTS],
             pending_transitions: Default::default(),
             analog_states: [0xFFFF; NUM_PORTS * 16],
-            imu: std::rc::Weak::new(),
         }
     }
 }

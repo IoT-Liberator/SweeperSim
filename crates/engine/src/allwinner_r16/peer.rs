@@ -370,7 +370,7 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
         b.trace_duty = opts.trace_duty;
         // Trusted native code selected by this slot, no image or CPU.
         b.chip.library = Some(unsafe { Node::load(path, S50, MCU)? });
-        b.start_mcu(opts, &[]);
+        b.start_mcu(opts, &[])?;
         b
     } else {
         let bytes = std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?;

@@ -18,9 +18,12 @@ chip changes belong in CortexSim first.
 
 ## Local differences
 
-Besides the SPDX header lines, two files differ. `src/peripherals/gpio.rs` has
-`release_input_pin`, so that a board can leave a pin undriven again. In
-`src/peripherals/adc.rs`
+Besides the SPDX header lines, these differ. The S50's parts are not here: the
+BMI160 (`peripherals/bosch.rs`) and the BQ24773 (`ext_devices/bq24773.rs`) are
+in `crates/parts`, and `peripherals/spi.rs` takes devices on any SPI bus
+(`SpiSlave`, `Peripherals::spi_slave`) instead of an IMU built into SPI2.
+`peripherals/gpio.rs` has `release_input_pin`, so that a board can leave a pin
+undriven again. In `peripherals/adc.rs`
 Starting a calibration aborts a conversion in flight; the S50's firmware needs
 this to wake its MCU from sleep. The rule is inferred from that firmware's
 behaviour, not documented by the chip vendor. Carry it over until upstream has

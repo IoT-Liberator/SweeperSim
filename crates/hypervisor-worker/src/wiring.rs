@@ -277,7 +277,11 @@ impl Wiring {
                 self.ranges[n].part().set_range(range);
             }
             Target::SwitchInput(n, input) => {
-                self.switches[n].part().set_input(input, numbers(1)?[0]);
+                let volts = match value {
+                    Value::Open => None,
+                    _ => Some(numbers(1)?[0]),
+                };
+                self.switches[n].part().set_input(input, volts);
             }
             Target::Reflection(n) => self.floors[n].part().set_reflection(numbers(1)?[0]),
             Target::Rate(n) => self.pulses[n].part().set_rate(numbers(1)?[0]),

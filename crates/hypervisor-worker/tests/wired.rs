@@ -68,7 +68,7 @@ fn a_switch_output_follows_its_select_pads() {
             select,
         }),
     );
-    switch.part().set_input(6, 0.9);
+    switch.part().set_input(6, Some(0.9));
     set(&mut c, GPIO1 + 0x04, 0b11);
     set(&mut c, GPIO1, 0b01);
     assert_eq!(convert(&mut c, 5, MS), counts(900));

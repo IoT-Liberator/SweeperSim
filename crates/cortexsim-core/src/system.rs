@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 use std::cell::RefCell;
 use std::cell::Cell;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::collections::HashMap;
 use crate::peripherals::{Peripherals, gpio::GpioPorts};
 use crate::ext_devices::ExtDevices;
@@ -354,8 +354,6 @@ pub struct WasmSystem {
     pub(crate) gpio_slew: Cell<u32>,
     /// Pin-change events: flat [port, pin, level, tcount] quads.
     pub(crate) gpio_pin_events: RefCell<Vec<u32>>,
-    /// Control handle of the board's Bosch IMU, if it has one.
-    pub(crate) imu: RefCell<Weak<RefCell<crate::peripherals::bosch::Bosch>>>,
     pub(crate) bootloader: RefCell<crate::peripherals::bootloader::State>,
     pub(crate) spi_flash_cs_changes: Cell<u32>,
     /// Loaded image windows ((flash_base, len), (ram_base, len)) once the
@@ -455,16 +453,14 @@ impl WasmSystem {
         });
         Self::register_software_spis(&p, &kept.software_spis, &kept.ext);
         Self::register_touchscreen_gpios(&p, &kept.ext);
-        let imu = p.gpio.borrow().imu.clone();
         let irq = p.nvic.borrow().shared.clone();
-        Self::build_with(kept, p, irq, imu)
+        Self::build_with(kept, p, irq)
     }
 
     fn build_with(
         kept: Kept,
         p: Rc<Peripherals>,
         irq: Rc<crate::peripherals::nvic::IrqShared>,
-        imu: Weak<RefCell<crate::peripherals::bosch::Bosch>>,
     ) -> Self {
         irq.primask.set(kept.intr_primask);
         irq.basepri.set(kept.intr_basepri);
@@ -506,7 +502,6 @@ impl WasmSystem {
             adc: kept.adc,
             gpio_slew: Cell::new(kept.gpio_slew),
             gpio_pin_events: RefCell::new(Vec::new()),
-            imu: RefCell::new(imu),
             bootloader: RefCell::new(Default::default()),
             spi_flash_cs_changes: Cell::new(kept.spi_flash_cs_changes),
             mem_ranges: Cell::new(None),
@@ -525,8 +520,7 @@ impl WasmSystem {
         let gpio = GpioPorts::default();
         let p = Rc::new(Peripherals::from_chip(chip, gpio, &kept.ext));
         let irq = p.nvic.borrow().shared.clone();
-        let imu = p.gpio.borrow().imu.clone();
-        let mut sys = Self::build_with(kept, p, irq, imu);
+        let mut sys = Self::build_with(kept, p, irq);
         sys.chip = Some(chip);
         sys.dbg_idcode.set(chip.idcode);
         sys.strict.on.set(true);

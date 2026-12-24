@@ -4,7 +4,7 @@
 //! ready; the bumper switches read high when closed.
 
 use crate::{
-    processor::{Point, Processor, Value},
+    processor::{Point, Processor, Reading, Value},
     robot::Robot,
     s50_wiring::pinout::Pinout,
     sensors::switches_and_keys::{SwitchesAndKeys, Change, Contact},
