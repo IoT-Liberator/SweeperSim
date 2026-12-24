@@ -42,6 +42,7 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/hypervisor-worker/src/serve.rs", "virtualisation"),
     ("crates/hypervisor-worker/tests/", "virtualisation"),
     ("crates/engine/src/processor/rk3308/tests.rs", "virtualisation"),
+    ("crates/engine/src/processor/tests.rs", "I/O"),
     // Threads.
     ("crates/unicorn-worker/src/main.rs", "threads"),
     // IPC: worker processes, shared memory and pipes.

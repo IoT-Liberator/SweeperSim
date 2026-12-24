@@ -247,23 +247,27 @@ impl R16 {
         Self::new(Box::new(library), options, circuits)
     }
 
-    /// A bare program at the start of RAM, entered in supervisor mode.
+    /// A bare program where a kernel is loaded, 32 KiB into RAM, entered in
+    /// supervisor mode.
     #[cfg(test)]
     pub(crate) fn program(
         worker: std::path::PathBuf, unicorn_lib: std::path::PathBuf, shim_dir: std::path::PathBuf, program: Vec<u8>,
+        options: Options,
     ) -> Result<Self, String> {
+        const PROGRAM: u32 = 0x8000;
         let config = WorkerConfig { program: worker, unicorn_lib, shim_dir, sid_file: None, flash: None };
         let boot = Boot {
-            pc: RAM,
+            pc: RAM + PROGRAM,
             r1: 0,
             r2: 0,
             cpsr: 0x1d3,
-            kernel_offset: 0,
-            kernel_len: 0,
+            kernel_offset: PROGRAM.into(),
+            // Its timer instructions are the worker's to find, as a kernel's are.
+            kernel_len: program.len() as u64,
             slice_budget: 0,
-            loads: vec![(0, program)],
+            loads: vec![(PROGRAM as usize, program)],
         };
-        Self::emulated(&config, boot, &[], Options::default())
+        Self::emulated(&config, boot, &[], options)
     }
 
     fn uart(port: Point) -> Option<usize> {
