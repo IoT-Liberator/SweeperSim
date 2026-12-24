@@ -17,6 +17,9 @@ use std::{num::NonZeroU64, sync::Arc};
 /// The board's memory and processor cores.
 const RAM_BYTES: u64 = 256 << 20;
 const CPUS: u32 = 4;
+/// The kernel's messages on its debug port, which is the console the session
+/// shows.
+const BOOTARGS: &str = "earlycon=uart8250,mmio32,0xff0c0000";
 /// The counter of the RK3308, which its clock is told in.
 const COUNTER_HZ: u64 = 24_000_000;
 /// How often observers are due a look.
@@ -51,7 +54,7 @@ impl Running {
             kernel: None,
             initrd: None,
             flash: Some(flash.clone()),
-            bootargs: String::new(),
+            bootargs: BOOTARGS.into(),
             cpus: CPUS,
             circuits: robot.circuits.iter().filter(|(of, _)| *of == slot).map(|(_, c)| c.clone()).collect(),
             end: setup.end,
