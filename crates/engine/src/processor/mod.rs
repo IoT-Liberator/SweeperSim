@@ -6,9 +6,11 @@
 //! the simulator's ticks; a chip that counts another clock converts.
 
 pub(crate) mod allwinner_r16;
+pub(crate) mod rk3308;
 pub(crate) mod stm32f103;
+pub(crate) mod worker;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::borrow::Cow;
 
@@ -16,6 +18,13 @@ use std::borrow::Cow;
 /// that named it knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Point(pub(crate) u32);
+
+/// A pin or port and the level that means its signal's sense.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Level {
+    pub point: Point,
+    pub active_high: bool,
+}
 
 /// What a caller wants of the place it names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,4 +143,18 @@ pub(crate) trait Processor {
     fn registers(&self) -> Vec<(&'static str, u64)>;
     /// Memory or peripheral registers, read without any effect on them.
     fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, String>;
+}
+
+/// What can be asked of an emulated processor without changing it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Inspect {
+    Registers,
+    /// Flash, RAM or peripheral registers, as [`Processor::read`] reads them.
+    Memory { from: u64, bytes: u32 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Inspected {
+    Registers(Vec<(&'static str, u64)>),
+    Memory(Vec<u8>),
 }

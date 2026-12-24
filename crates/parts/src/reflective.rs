@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! An infrared emitter and a phototransistor side by side, as a floor sensor
 //! uses them: the voltage is higher while the emitter is lit and something
 //! reflects it. The board gives the levels.

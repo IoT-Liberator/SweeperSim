@@ -1,4 +1,4 @@
-//! In-process Allwinner R16 (sun8i) board running the OEM Linux image.
+//! The S50's board around its Linux chip, running the OEM image.
 //!
 //! The architected 24 MHz counter is the only source of virtual time. Wall
 //! time can delay a commit, never advance it, so a run is reproducible on any
@@ -24,20 +24,19 @@ mod apps_text;
 mod command;
 mod report;
 
-use crate::allwinner_r16::maps::{GuestMaps, Miss, PageCache, NAMES};
+use crate::s50_board::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
-use crate::processor::{allwinner_r16::{LinuxChip, Options as ChipOptions, WorkerConfig, R16}, Happened, Point, Processor, Value};
+use crate::processor::{allwinner_r16::{Boot, LinuxChip, Options as ChipOptions, WorkerConfig, R16}, Happened, Point, Processor, Value};
 use crate::{slam::AP_HZ, tick};
 
 /// The R16's counter, 24 MHz.
 pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
-use crate::allwinner_r16::peer::{ApInputs, Frame, Peer, RaySample};
+use crate::s50_board::peer::{ApInputs, Frame, Peer, RaySample};
 pub(crate) use apps_text::{event_rows, line as apps_line, write as apps_write};
 pub(crate) use report::*;
 pub(crate) use command::*;
 pub(crate) use apps_text::commands as apps_commands;
 use crate::slam::record::{self as slam_record, Epochs, Recorder};
-use sweepersim_worker_link::proto::InitRequest;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -197,7 +196,10 @@ pub(super) fn run_publishing(
         input_banner(out, &board.image_sha256, config.kernel.is_some(), &config.boot, board.compass.world)?;
     }
     if config.registers.mcu.is_some() { out(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?; }
-    let result = board.explore(out, control);
+    let result = board.begin(out, control).and_then(|mut turns| {
+        while board.turn(&mut turns, out, control)? {}
+        board.land(out)
+    });
     let summary = board.summary(out);
     let recorded = board.slam.as_mut().map_or(Ok(()), |slam| slam.finish());
     let cost = &board.robot_map_cost;

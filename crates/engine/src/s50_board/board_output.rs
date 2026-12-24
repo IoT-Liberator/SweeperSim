@@ -103,7 +103,7 @@ impl Board {
         let maps = Maps {
             at,
             files,
-            busy_s: self.chip.counters().executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
+            busy_s: self.chip.counters().counters.executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
             idle_s: self.chip.counters().idle as f64 / HZ as f64,
             host_us: started.elapsed().as_micros(),
         };
@@ -122,16 +122,16 @@ impl Board {
             pc: status.pc,
             ap_ticks: self.ticks,
             wall_s: self.start.elapsed().as_secs_f64(),
-            irq: status.irq,
-            svc: status.exceptions[2],
-            uart2_tx: status.uart_tx[2],
+            irq: status.counters.irq,
+            svc: status.counters.exceptions[2],
+            uart2_tx: status.counters.uart_tx[2],
             mcu_rx: self.link.rx,
             tlv7: self.link.reports,
             sync_gap_us,
             sync_peak_us: self.link.sync_peak_us,
             idle_s: status.idle as f64 / HZ as f64,
             // Virtual seconds the guest CPU would need for the code it ran.
-            busy_s: status.executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
+            busy_s: status.counters.executed as f64 * QUANTUM as f64 / self.slice_bytes as f64 / HZ as f64,
             // Host seconds waiting on the worker, and the worker's own share.
             quanta: ipc.quanta,
             wait_s: ipc.wait.as_secs_f64(),
@@ -204,8 +204,8 @@ impl Board {
         }
         self.trace_linux(true, out)?;
         let totals = Report::CpuTotals {
-            irq: self.chip.counters().irq,
-            svc: self.chip.counters().exceptions[2],
+            irq: self.chip.counters().counters.irq,
+            svc: self.chip.counters().counters.exceptions[2],
             virtual_s: self.seconds_now(),
             wall_s: self.start.elapsed().as_secs_f64(),
         };

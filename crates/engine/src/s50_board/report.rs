@@ -76,7 +76,7 @@ pub(crate) enum Report {
     FaultApplied { id: u64, at_ns: u64 },
     /// The run stopped where `pause-at` asked.
     Deadline { ap_ticks: u64 },
-    Inspected(Result<super::Inspected, String>),
+    Inspected(Result<crate::processor::Inspected, String>),
     /// A command that cannot be done; `ticket` when it was console input.
     Refused { ticket: Option<u64>, why: String },
 }
@@ -98,7 +98,7 @@ pub(crate) struct Pressed {
 }
 
 pub(crate) struct Progress {
-    pub pc: u32,
+    pub pc: u64,
     pub ap_ticks: u64,
     pub wall_s: f64,
     pub irq: u64,

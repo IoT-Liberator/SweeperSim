@@ -22,11 +22,13 @@ doctest = false
 [dependencies]
 serde_json = "1.0.157"
 sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
+sweepersim-chip-rockchip-rk3308 = { path = "../chip-rockchip-rk3308" }
 s50-stm32 = { package = "cortexsim-core", path = "../cortexsim-core" }
 sweepersim-s50-serial-link = { path = "../s50-serial-link" }
 sweepersim-worker-link = { path = "../worker-link" }
 sweepersim-firmware = { path = "../firmware" }
 sweepersim-parts = { path = "../parts" }
+sweepersim-cpu = { path = "../cpu" }
 sweepersim-robots = { path = "../robots" }
 roxmltree = "0.14"
 rapier3d-f64 = "0.36.1"
@@ -38,6 +40,7 @@ sweepersim-strings = { path = "../strings" }
 libloading = "0.8"
 
 [dev-dependencies]
+sweepersim-hypervisor-worker = { path = "../hypervisor-worker" }
 # Built before the integration tests, which load its dynamic library.
 minimal-universal = { path = "../../examples/minimal-universal" }
 s50-ap-registers = { path = "tests/registers/ap" }

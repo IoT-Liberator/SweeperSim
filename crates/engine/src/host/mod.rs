@@ -12,11 +12,11 @@
 mod handle;
 pub mod json;
 /// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
-pub use crate::allwinner_r16::ApSpeed;
+pub use crate::s50_board::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
 pub(crate) mod board_reports;
-mod native;
+mod session_loop;
 mod store;
 mod emulated;
 
@@ -289,6 +289,50 @@ fn emulated_for(names: &[String; 2]) -> Capabilities {
     }
 }
 
+/// What a session of one virtualised processor implements. Its own image's
+/// registers and memory can be read.
+fn images_for(config: &SessionConfig) -> Capabilities {
+    use SessionOperation::*;
+    let slot = |image: &SlotImage| SlotCapabilities {
+        execution: Execution::Emulated,
+        instruction_step: StepSupport::Unsupported,
+        operations: match image {
+            SlotImage::Custom { .. } => [SlotOperation::Registers, SlotOperation::ReadPhysicalMemory].into(),
+            _ => BTreeSet::new(),
+        },
+    };
+    let tx = ChannelKind::ByteStream(Direction::Tx);
+    Capabilities {
+        operations: [Start, RunUntil, Resume, Pause, Stop, SetPace, Step, Observation, Metrics, Events, ConfigureTrace, Inject]
+            .into_iter()
+            .collect(),
+        deadlines: DeadlineSupport::Any { resolution: VirtualDuration(MS) },
+        input_landing: LandingSupport::Any { resolution: VirtualDuration(MS) },
+        pace_while_running: true,
+        pace_factors: true,
+        event_timing: StampTiming::Exact,
+        slots: config.slots.iter().map(|(id, image)| (id.clone(), slot(image))).collect(),
+        channels: config.slots.keys().map(|id| channel(&format!("{}.console", id.0), Some(&id.0), tx, false)).collect(),
+        signals: vec![
+            signal("wheel.left.duty", SignalLayer::Actuator, "1"),
+            signal("wheel.right.duty", SignalLayer::Actuator, "1"),
+        ],
+        focus_mcu: None,
+        peripheral_step: false,
+        world_step: false,
+        sync_step: true,
+        native_tick: false,
+        replay: false,
+        snapshots: BTreeSet::new(),
+        pins_drivable: BTreeSet::new(),
+        buttons: ["start", "dock"].into_iter().map(String::from).collect(),
+        world_edit: false,
+        fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
+        conditions: BTreeSet::new(),
+        matchers: BTreeSet::new(),
+    }
+}
+
 /// Check a scene's generated geometry as a session would load it: the mesh
 /// against its grid, each region of the surface file against the mesh's floor,
 /// and the soft bodies. Which surfaces a robot knows is checked when a session
@@ -555,29 +599,93 @@ impl EngineHost {
                     .map_err(|detail| SessionError::InvalidArgument { detail })?;
                 if let Some(link) = &options.link {
                     link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
-                    if topology == Topology::Direct {
-                        return unsupported("create", "a direct-AP robot has one processor and no processor link");
+                    if let Err(detail) = graph.join(link.clone()) {
+                        return unsupported("create", detail);
                     }
                 }
-                graph.link = options.link.clone();
                 graph.storage = options.storage.clone();
                 graph.seed = config.seed;
                 graph.record = options.record.clone();
                 graph.identity = identity;
-                let plan = native::NativePlan {
-                    graph,
-                    scene: spec,
+                let battery_soc = options.battery_soc;
+                let initial = crate::robot_classes::library_clock(0, &processors);
+                let setup = move || crate::robot_classes::Setup {
+                    processors: crate::robot_classes::Processors::Libraries(graph.clone()),
+                    scene: spec.clone(),
+                    end: None,
                     sample_ms,
-                    end: config.end,
-                    scene_state,
-                    battery_soc: options.battery_soc,
+                    scene_state: scene_state.clone(),
+                    battery_soc,
+                    trace: false,
+                    observer: None,
                 };
+                let plan = session_loop::RobotPlan { setup: Box::new(setup), end: config.end, initial };
                 Ok(Built { mode, processors, floors, plan: Box::new(plan), capabilities, start })
+            }
+            // One processor that does both runs behind its class; a pair of them on
+            // the board.
+            _ if topology == Topology::Direct => {
+                let robot = Arc::new(choice.robot);
+                self.build_images(config, robot, mode, spec, scene_state, options, start)
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
                 self.build_emulated(config, Arc::new(choice.robot), mode, command, start, scene_state, options, processors)
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_images(
+        &self,
+        config: &SessionConfig,
+        robot: Arc<Robot>,
+        mode: RunMode,
+        spec: crate::library_runner::engine::SceneSpec,
+        scene_state: Arc<SceneState>,
+        options: &CreateOptions,
+        start: Pose,
+    ) -> SessionResult<Built> {
+        if options.magnetic_field_ut.is_some() || options.board_access || options.map_saving || !options.ap_speed.is_default() {
+            return unsupported("create", "this robot takes no option of the S50's board");
+        }
+        let mut images = BTreeMap::new();
+        for (slot, image) in &config.slots {
+            let (SlotImage::Vendor { artifacts } | SlotImage::Custom { artifacts }) = image else {
+                unreachable!("the set was checked")
+            };
+            let ImageArtifacts::FlashImage(flash) = artifacts else {
+                return unsupported("create", format!("slot {} boots from a flash image", slot.0));
+            };
+            existing(flash, "flash image")?;
+            images.insert(slot.0.clone(), artifacts.clone());
+        }
+        let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
+        let capabilities = images_for(config);
+        let processors = robot.processors.clone();
+        let floors = robot.floor_names();
+        let (seed, battery_soc) = (config.seed, options.battery_soc);
+        let setup = move || crate::robot_classes::Setup {
+            processors: crate::robot_classes::Processors::Images {
+                robot: robot.clone(),
+                images: images.clone(),
+                seed,
+            },
+            scene: spec.clone(),
+            end: None,
+            sample_ms,
+            scene_state: scene_state.clone(),
+            battery_soc,
+            trace: false,
+            observer: None,
+        };
+        let initial = Clock {
+            committed: VirtualTime(0),
+            frontier: Frontier::Coherent,
+            slots: BTreeMap::new(),
+            physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::new(400).unwrap() },
+        };
+        let plan = session_loop::RobotPlan { setup: Box::new(setup), end: config.end, initial };
+        Ok(Built { mode, processors, floors, plan: Box::new(plan), capabilities, start })
     }
 
     fn build_emulated(
@@ -640,10 +748,10 @@ impl EngineHost {
                 return unsupported("create", "Map saving applies only to an emulated Linux");
             }
             // Never read: a local AP boots nothing.
-            let none = crate::allwinner_r16::BootSource::Directory(PathBuf::new());
+            let none = crate::s50_board::BootSource::Directory(PathBuf::new());
             (none, None, PathBuf::new(), PathBuf::new(), PathBuf::new())
         } else {
-            use crate::allwinner_r16::BootSource;
+            use crate::s50_board::BootSource;
             let (boot, kernel) = match artifacts(ap_slot) {
                 ImageArtifacts::BootDirectory { root, kernel } => {
                     existing(root, "AP boot directory")?;
@@ -719,7 +827,7 @@ impl EngineHost {
             detail: "session identifiers exhausted".into(),
         })?;
         let initial = match built.mode {
-            RunMode::Native => native::graph_clock(0, &built.processors),
+            RunMode::Native => crate::robot_classes::library_clock(0, &built.processors),
             _ => Clock {
                 committed: VirtualTime(0),
                 frontier: Frontier::Coherent,
@@ -789,7 +897,7 @@ fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
 
 fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
     let mut native = native_for(robot);
-    if crate::robot::board_wired(robot) {
+    if crate::robot::board_wired(robot) && robot.topology() == Topology::Distributed {
         let emulated = emulated_for(&board_slots(robot));
         native.channels.extend(emulated.channels);
         native.signals.extend(emulated.signals);

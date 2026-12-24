@@ -63,6 +63,7 @@ The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM
   <sim:circuit processor="mcu">imu bmi160 SPI2 PB12 int=PA15</sim:circuit>
   <sim:circuit processor="mcu">charger bq24773 I2C1 0x6a shunt_mohm=10</sim:circuit>
   <sim:circuit processor="mcu">switch 4052 PA0 select=PD11,PD9 supply_switch=PE12 wall_input=0</sim:circuit>
+  <sim:circuit processor="ap">compass_right qmc TWI1 0x2c supply=DLDO3</sim:circuit>
 </sim:circuits>
 ```
 
@@ -71,16 +72,10 @@ The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM
 | `bmi160`, inertial sensor | SPI bus, chip select pin | `int`: the interrupt pin |
 | `bq24773`, battery charger | I²C bus, address | `shunt_mohm`: the sense resistors, 10 unless given |
 | `4052` or `sgm48752`, analog switch | pin of the converter | `select`: two pins, bit 0 first; `supply_switch`: the pin of the switch in front of the adapter's supply; `wall_input`: the input of the wall receiver |
+| `qmc`, compass | two-wire bus, address | `supply`: the regulator output that powers it; the rest of the part is in the `sim:qmc` of the sensor of the same name |
+| `axp22x`, power controller | none | one `register=value` for each register the boot loader has set |
 
-The S50's board needs all three. A pin that a wire or another circuit has already is refused.
-
-## Parts on a chip's buses
-
-A part that a processor reaches over a bus says where it is wired: a compass's `sim:qmc` has `bus` (`TWI1`), `supply` (the regulator output that powers it, `DLDO3`) and `address`, by the chip's names.
-
-```xml
-<sim:qmc bus="TWI1" supply="DLDO3" address="0x2c">
-```
+The S50's board needs the first three beside its motion processor. A pin that a wire or another circuit has already is refused.
 
 ## Processors by model
 
@@ -110,6 +105,8 @@ Take `s50/robot.sdf` as the template. The SDF file is the source of truth for li
 2. One line in `registry.tsv`, with an ID that was never used (1, 2, 3 and 4 are taken) and the same number as `sim:profile`. The robot is now built in: `--robot name`, the MCP server and its resources.
 3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler names the places that need the case.
 4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `robots/test_meshes.py`.
+
+A board with its own electronics gets a class: a file in `crates/engine/src/robot_classes/` and its line in `CLASSES` there. Without one the robot runs firmware libraries.
 
 What stays specific, and only needs work if the new robot should have it: the sizes and figures the checks expect (`gui/SwiftUI/Tests/MechanicsChecks.swift`, the texture sizes in `robots/test_meshes.py` and `gui/shared/src/scene_check.rs`), the robot table in `README.md`, the built-in names in `docs/mcp.md` and `docs/firmware-interface.md`, and the table above.
 

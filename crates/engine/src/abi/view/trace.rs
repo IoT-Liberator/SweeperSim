@@ -4,7 +4,7 @@
 //! copy or platform-dependent wire layout is needed. See view-trace.h.
 mod archive;
 
-use crate::allwinner_r16::event_rows;
+use crate::s50_board::event_rows;
 use std::{ffi::c_void, fmt::Write, mem::size_of, ptr, slice, str};
 
 type Event = [u64; 4];

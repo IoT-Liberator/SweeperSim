@@ -45,11 +45,21 @@ const R16_IMAGES: &[ImageForm] = &[
     ImageForm { files: &["flash_image"], warning: Some(Message::ImageChanges), map_saving: false },
 ];
 
+const RK3308_IMAGES: &[ImageForm] =
+    &[ImageForm { files: &["flash_image"], warning: Some(Message::ImageChanges), map_saving: false }];
+
+/// Whether this computer's processor can run an ARM64 guest itself. Its
+/// permission to do so is found out when the guest starts.
+fn virtualises_arm64() -> bool {
+    use sweepersim_cpu::{probe_host, select, Choice, Guest};
+    select(Choice::Virtualize, Guest::Aarch64, probe_host(true, false)).is_ok()
+}
+
 fn known(chip: &str) -> Option<Chip> {
     let (core, linux, images): (_, _, &[ImageForm]) = match chip {
         "STM32F103" => (Some("Cortex-M3"), false, MCU_IMAGES),
         "Allwinner R16" => (Some("Cortex-A7"), true, R16_IMAGES),
-        "RK3308" => (Some("Cortex-A35"), true, &[]),
+        "RK3308" => (Some("Cortex-A35"), true, if virtualises_arm64() { RK3308_IMAGES } else { &[] }),
         other if other.starts_with("STM32") => (None, false, &[]),
         _ => return None,
     };
@@ -84,8 +94,11 @@ fn can_emulate(processor: &ProcessorSpec) -> Result<(), Refusal> {
         return Ok(());
     }
     let processor_name = sentence(the(processor));
-    let message = Message::ProcessorChipNotEmulated { processor: &processor_name, chip: &processor.chip };
-    refuse("chip_not_emulated", message.text())
+    let (processor, chip) = (&processor_name, &processor.chip);
+    if chip == "RK3308" {
+        return refuse("no_virtualisation", Message::ProcessorNotVirtualised { processor, chip }.text());
+    }
+    refuse("chip_not_emulated", Message::ProcessorChipNotEmulated { processor, chip }.text())
 }
 
 /// Whether any set of this robot's processors runs on an emulated board.
@@ -95,9 +108,9 @@ pub(crate) fn emulated(robot: &Robot) -> bool {
 
 /// Whether the engine has the wiring of this robot's board.
 pub(crate) fn board_wired(robot: &Robot) -> bool {
-    robot.board.as_deref() == Some("s50_mainboard")
-        && robot.slot(Role::Navigation).is_some()
-        && robot.slot(Role::Motion).is_some()
+    crate::robot_classes::class_of(robot.board.as_deref()).emulated
+        && (robot.slot(Role::Both).is_some()
+            || robot.slot(Role::Navigation).is_some() && robot.slot(Role::Motion).is_some())
 }
 
 /// The names of the processor slots: the navigating one, then the motion one.
@@ -175,6 +188,10 @@ pub fn check(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> Result<(), Re
     }
     if !board_wired(robot) {
         return refuse("board_not_emulated", board_refusal());
+    }
+    let registers = filled.values().any(|k| *k == ImageKind::RegisterLibrary);
+    if registers && !crate::robot_classes::class_of(robot.board.as_deref()).register_libraries {
+        return refuse("no_register_library", Message::ProcessorNoRegisterLibrary.text());
     }
     for processor in &slots {
         if filled.get(processor.name.as_str()) == Some(&ImageKind::Image) {

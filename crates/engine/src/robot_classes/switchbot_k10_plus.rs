@@ -1,0 +1,409 @@
+// SPDX-License-Identifier: Apache-2.0
+//! SwitchBot K10+. Its one processor, an RK3308 running Linux, drives the
+//! wheels and reads the sensors itself: this class runs it beside the body in
+//! its room and carries values between the two, on the session's thread.
+//!
+//! Each slice ends where the body next has something to do by itself, so that
+//! a change of the body reaches the chip's pins at its moment. A chip that the
+//! host's hardware runs may stop a little later; what was due in between is
+//! then applied at once.
+//!
+//! Docking is not modelled correctly: the dock's receivers and contacts show
+//! what another robot's optics would.
+
+mod session;
+#[cfg(test)]
+mod tests;
+mod wiring;
+
+use super::{library::LibraryRobot, Class, Processors, Robot as Session, Setup};
+use crate::{
+    physics::disturbances::Disturbance,
+    processor::{Happened, Level, Processor, Value},
+    robot::{self, Robot},
+    sensors::{
+        battery::ChargeLimits,
+        lidar,
+        switches_and_keys::{Contact, ContactState},
+    },
+    tick,
+    world::{Change, Outputs, Room, World},
+};
+use std::sync::Arc;
+use wiring::Wiring;
+
+pub(super) const CLASS: Class =
+    Class { board: "switchbot_k10_plus", emulated: true, register_libraries: false, open };
+
+fn open(setup: Setup) -> Result<Box<dyn Session>, String> {
+    Ok(match &setup.processors {
+        Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),
+        Processors::Images { .. } => Box::new(session::Running::open(setup)?),
+    })
+}
+
+/// The reference of the RK3308's converter, V: a full share of the motors'
+/// sense.
+const REFERENCE_V: f64 = 1.8;
+/// How often the scanner's measurements are handed to the scanner's model.
+const SCAN_STEP: u64 = 10 * tick::PER_MS;
+
+/// What the processor says about itself and its program.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Told {
+    /// A line of the program's console, without its end.
+    Console(Vec<u8>),
+    /// A line about the chip; `ends`: why the run cannot go on.
+    Notice { line: String, ends: Option<String> },
+}
+
+/// Where the body stands in the room's frame: the axle's x, y and yaw, then
+/// its height, roll and pitch.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Truth {
+    pub pose: [f64; 3],
+    pub z_roll_pitch: [f64; 3],
+}
+
+/// What the body's sensors last showed the chip.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Sensed {
+    /// In the body's axes.
+    pub accel: [f64; 3],
+    pub gyro: [f64; 3],
+    /// Rising edges of the wheels' encoders.
+    pub pulses: [u64; 2],
+    pub bumpers: [bool; 2],
+}
+
+pub(crate) struct SwitchbotK10Plus {
+    chip: Box<dyn Processor>,
+    wiring: Wiring,
+    world: World,
+    /// The measurement at each of the scanner's angles, mm; 0 for none.
+    ranges: Vec<f64>,
+    ranges_changed: bool,
+    /// The scanner's turns a minute while it is supplied.
+    rpm: f64,
+    next_scan: u64,
+    /// From the body's axes to the IMU's.
+    mounting: [[f64; 3]; 3],
+    truth: Truth,
+    sensed: Sensed,
+    floor_names: Vec<String>,
+    slices: u64,
+    console: Vec<u8>,
+    happened: Vec<Happened>,
+}
+
+/// What the chip drives, as the body asks for it.
+struct Driven<'a> {
+    chip: &'a dyn Processor,
+    wiring: &'a Wiring,
+}
+
+impl Driven<'_> {
+    fn asserted(&self, level: Level) -> bool {
+        self.chip.get(level.point) == Value::Level(level.active_high)
+    }
+
+    fn share(&self, point: crate::processor::Point) -> f64 {
+        match self.chip.get(point) {
+            Value::Share(share) => share,
+            _ => 0.0,
+        }
+    }
+
+    fn signed(&self, pwm: crate::processor::Point, forward: Level) -> f64 {
+        let duty = self.share(pwm);
+        if self.asserted(forward) { duty } else { -duty }
+    }
+}
+
+impl Outputs for Driven<'_> {
+    fn wheels(&self) -> [f64; 2] {
+        let w = self.wiring;
+        std::array::from_fn(|i| {
+            if self.asserted(w.wheel_power[i]) { self.signed(w.wheel_pwm[i], w.wheel_direction[i]) } else { 0.0 }
+        })
+    }
+    fn wheels_powered(&self) -> bool {
+        self.wiring.wheel_power.iter().any(|&power| self.asserted(power))
+    }
+    fn cleaning(&self) -> [f64; 3] {
+        let w = self.wiring;
+        let fan = if self.fan_powered() { self.share(w.fan_pwm) } else { 0.0 };
+        [fan, self.signed(w.brush_pwm[0], w.brush_direction[0]), self.signed(w.brush_pwm[1], w.brush_direction[1])]
+    }
+    fn fan_powered(&self) -> bool {
+        self.asserted(self.wiring.fan_power)
+    }
+    /// The floor sensors' model lights them itself, from their pins.
+    fn emitters_lit(&self) -> bool {
+        true
+    }
+    /// The charging side is not known: nothing asks for a charge.
+    fn charger(&self) -> (ChargeLimits, bool) {
+        Default::default()
+    }
+}
+
+fn level(chip: &mut dyn Processor, at: Level, asserted: bool) {
+    chip.set(at.point, Value::Level(asserted == at.active_high));
+}
+
+impl SwitchbotK10Plus {
+    /// The robot switched off at time zero in `room`, `chip` the processor
+    /// that its description calls `processor`, the pack at `charge`.
+    pub(crate) fn open(
+        robot: Arc<Robot>, mut chip: Box<dyn Processor>, processor: &str, room: &Room, charge: Option<f64>,
+    ) -> Result<Self, String> {
+        let wiring = Wiring::resolve(&robot, chip.as_ref(), processor)?;
+        let mut world = World::new(robot.clone());
+        let surveyed = world.survey(0, room)?;
+        if !surveyed.has_place_for(&robot) {
+            return Err("scene start overlaps obstacle or boundary".into());
+        }
+        let pose = robot.model.sensors.iter().find_map(|s| s.imu.is_some().then_some(s.pose)).unwrap_or_default();
+        let scanner = robot.scanner();
+        let bins = scanner.bins as usize;
+        // Every input rests until the body says otherwise.
+        let w = &wiring;
+        let switches = w.bumpers.iter().chain(&w.keys).chain(&w.wheel_drop).chain(&w.dock_receivers).chain(&w.resting);
+        for &at in switches.chain([&w.bin_out]) {
+            level(chip.as_mut(), at, false);
+        }
+        for &(point, floor_v, _) in &w.floor {
+            chip.set(point, Value::Numbers(vec![floor_v]));
+        }
+        let mut class = Self {
+            chip,
+            wiring,
+            world,
+            ranges: vec![0.0; bins],
+            ranges_changed: true,
+            rpm: scanner.hz * 60.0,
+            next_scan: 0,
+            mounting: robot::rotation(pose),
+            truth: Truth { pose: [room.at[0], room.at[1], room.at[2]], z_roll_pitch: [0.0; 3] },
+            sensed: Sensed::default(),
+            floor_names: robot.floor_names(),
+            slices: 0,
+            console: Vec::new(),
+            happened: Vec::new(),
+        };
+        class.motion([0.0, 0.0, 9.806_65], [0.0; 3]);
+        let driven = Driven { chip: class.chip.as_ref(), wiring: &class.wiring };
+        let mut changes = class.world.power_on(0, &driven);
+        if let Some(soc) = charge {
+            changes.extend(class.world.set_charge(soc, 0, &driven));
+        }
+        changes.extend(class.world.start(0, &driven));
+        changes.extend(class.world.enter(0, surveyed, &driven));
+        class.show(changes);
+        class.pack();
+        Ok(class)
+    }
+
+    pub(crate) fn now(&self) -> u64 {
+        self.chip.now()
+    }
+
+    pub(crate) fn truth(&self) -> Truth {
+        self.truth
+    }
+
+    pub(crate) fn sensed(&self) -> Sensed {
+        self.sensed
+    }
+
+    pub(crate) fn floor_names(&self) -> Vec<String> {
+        self.floor_names.clone()
+    }
+
+    /// Slices the chip has run.
+    pub(crate) fn slices(&self) -> u64 {
+        self.slices
+    }
+
+    /// The noise of a session's seed, from now on.
+    pub(crate) fn reseed(&mut self, seed: u64) {
+        self.world.reseed(seed);
+    }
+
+    /// The console's line still being written.
+    pub(crate) fn unfinished_line(&mut self) -> Option<Vec<u8>> {
+        (!self.console.is_empty()).then(|| std::mem::take(&mut self.console))
+    }
+
+    pub(crate) fn chip(&self) -> &dyn Processor {
+        self.chip.as_ref()
+    }
+
+    /// The signed duty of the wheels as the chip drives them now.
+    pub(crate) fn duty(&self) -> [f64; 2] {
+        Driven { chip: self.chip.as_ref(), wiring: &self.wiring }.wheels()
+    }
+
+    /// Run one slice, to `until` at most, and tell what the chip said, also
+    /// when the slice failed. Where it stopped.
+    pub(crate) fn run(&mut self, until: u64, out: &mut Vec<Told>) -> Result<u64, String> {
+        self.body_to(self.chip.now());
+        let mark = until.min(self.world.next_event()).min(self.next_scan);
+        let mark = mark.max(self.chip.now() + 1).min(until);
+        self.slices += 1;
+        let ran = self.chip.begin(mark).and_then(|_| self.chip.finish(&mut self.happened));
+        self.tell(out);
+        let now = ran?;
+        self.body_to(now);
+        Ok(now)
+    }
+
+    /// Hold the Power (0) or Home (1) key for `ms`.
+    pub(crate) fn press(&mut self, key: usize, ms: u64) {
+        let changes = self.world.press_key(key, self.chip.now(), ms);
+        self.show(changes);
+    }
+
+    /// Something physical: a fault or a hand.
+    pub(crate) fn disturb(&mut self, disturbance: Disturbance) -> Result<(), String> {
+        match disturbance {
+            Disturbance::Bin { removed } => {
+                let driven = Driven { chip: self.chip.as_ref(), wiring: &self.wiring };
+                let changes = self.world.set_bin(self.chip.now(), removed, &driven);
+                self.show(changes);
+            }
+            Disturbance::Cap { .. } => return Err("this robot has no switch under the scanner's cap".into()),
+            Disturbance::Link { .. } | Disturbance::Halt { .. } => {
+                return Err("this robot has one processor, and it cannot be halted".into())
+            }
+            other => self.world.disturb(other),
+        }
+        Ok(())
+    }
+
+    fn tell(&mut self, out: &mut Vec<Told>) {
+        for happened in self.happened.drain(..) {
+            match happened {
+                Happened::Byte { port, byte, .. } if port == self.wiring.console => {
+                    if byte == b'\n' {
+                        out.push(Told::Console(std::mem::take(&mut self.console)));
+                    } else if byte != b'\r' {
+                        self.console.push(byte);
+                    }
+                }
+                Happened::Notice { line, ends } => out.push(Told::Notice { line, ends }),
+                _ => {}
+            }
+        }
+    }
+
+    /// Bring the body to `now`, each thing it does at its own moment.
+    fn body_to(&mut self, now: u64) {
+        loop {
+            let next = self.world.next_event();
+            let at = next.min(now);
+            let driven = Driven { chip: self.chip.as_ref(), wiring: &self.wiring };
+            let changes = self.world.step(at, &driven);
+            self.show(changes);
+            if next >= now {
+                break;
+            }
+        }
+        self.scan(now);
+    }
+
+    /// Turn the scanner while the chip supplies it, and hand its model what
+    /// the beam met.
+    fn scan(&mut self, now: u64) {
+        let supplied = Driven { chip: self.chip.as_ref(), wiring: &self.wiring }.asserted(self.wiring.scanner_power);
+        let rate = self.rpm;
+        self.world.turn_scanner(now, lidar::Table { driven: supplied, rpm: if supplied { rate } else { 0.0 } });
+        if now < self.next_scan {
+            return;
+        }
+        self.next_scan = now + SCAN_STEP;
+        let (pose, z_roll_pitch, rays) = self.world.observe(now);
+        if let Some(pose) = pose {
+            self.truth.pose = pose;
+        }
+        if let Some(z_roll_pitch) = z_roll_pitch {
+            self.truth.z_roll_pitch = z_roll_pitch;
+        }
+        let bins = self.ranges.len();
+        let step = 360.0 / bins as f64;
+        for ray in rays {
+            // The beam's bearing, clockwise from forward, is the bin's.
+            let degrees = lidar::PHASE.to_degrees() + ray.bin as f64 * step - self.wiring.scanner_zero;
+            let at = (degrees.rem_euclid(360.0) / step).round() as usize % bins;
+            let millimetres = if ray.blocked { 0.0 } else { ray.distance * 1000.0 };
+            self.ranges_changed |= self.ranges[at] != millimetres;
+            self.ranges[at] = millimetres;
+        }
+        if std::mem::take(&mut self.ranges_changed) {
+            self.chip.set(self.wiring.scanner_ranges, Value::Numbers(self.ranges.clone()));
+        }
+    }
+
+    /// Put each change of the body at the chip's pins and parts.
+    fn show(&mut self, changes: Vec<Change>) {
+        for change in changes {
+            let w = &self.wiring;
+            let chip = self.chip.as_mut();
+            match change {
+                Change::Encoder { wheel, high } => {
+                    self.sensed.pulses[wheel] += u64::from(high);
+                    chip.set(w.encoders[wheel], Value::Level(high));
+                }
+                Change::Bumper { side, closed } => {
+                    self.sensed.bumpers[side] = closed;
+                    level(chip, w.bumpers[side], closed);
+                }
+                Change::Floor { sensor, missing } => {
+                    let (point, floor_v, dark_v) = w.floor[sensor];
+                    chip.set(point, Value::Numbers(vec![if missing { dark_v } else { floor_v }]));
+                }
+                Change::Contact(ContactState { contact, asserted }) => match contact {
+                    Contact::Key(i) => {
+                        if let Some(&at) = w.keys.get(i) {
+                            level(chip, at, asserted);
+                        }
+                    }
+                    Contact::WheelDrop(i) => level(chip, w.wheel_drop[i], asserted),
+                    Contact::BinOut => level(chip, w.bin_out, asserted),
+                    Contact::Cap => {}
+                },
+                Change::Receiver { side, high } => chip.set(w.dock_receivers[side].point, Value::Level(high)),
+                Change::MotorSense(sense) => {
+                    for (point, share) in w.currents.into_iter().zip(sense) {
+                        chip.set(point, Value::Numbers(vec![share * REFERENCE_V]));
+                    }
+                }
+                Change::Tach(high) => chip.set(w.fan_tach, Value::Level(high)),
+                Change::Supply { .. } => self.pack(),
+                Change::Span => {
+                    if let Some((_, accel, gyro)) = self.world.imu() {
+                        self.motion(accel, gyro);
+                    }
+                }
+                Change::CapPressed(_) | Change::Wall { .. } => {}
+            }
+        }
+    }
+
+    /// What the IMU, as it is mounted, measures of the body's motion.
+    fn motion(&mut self, accel: [f64; 3], gyro: [f64; 3]) {
+        (self.sensed.accel, self.sensed.gyro) = (accel, gyro);
+        let m = self.mounting;
+        let turned = |v: [f64; 3]| (0..3).map(|i| m[0][i] * v[0] + m[1][i] * v[1] + m[2][i] * v[2]).collect();
+        self.chip.set(self.wiring.imu_accel, Value::Numbers(turned(accel)));
+        self.chip.set(self.wiring.imu_gyro, Value::Numbers(turned(gyro)));
+    }
+
+    /// The pack's voltage behind its divider.
+    fn pack(&mut self) {
+        if let Some(volts) = self.world.charging.as_ref().map(|c| c.battery.terminal_v) {
+            self.chip.set(self.wiring.pack_voltage, Value::Numbers(vec![volts / self.wiring.pack_divider]));
+        }
+    }
+}

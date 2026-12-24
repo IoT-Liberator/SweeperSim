@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The K10+ as a session drives it: its virtualised processor booted from the
+//! flash image, and what the body does told as events. The processor runs on
+//! the host's own cores, so two runs of one input differ.
+
+use super::{SwitchbotK10Plus, Told, Truth};
+use crate::{
+    physics::{disturbances::Disturbance, SPAN},
+    processor::{rk3308, Inspect, Inspected},
+    robot::Role,
+    robot_classes::{Advanced, Happening, Observed, Processors, Robot, Setup},
+    session::*,
+    tick,
+};
+use std::{num::NonZeroU64, sync::Arc};
+
+/// The board's memory and processor cores.
+const RAM_BYTES: u64 = 256 << 20;
+const CPUS: u32 = 4;
+/// The kernel's messages on its debug port, which is the console the session
+/// shows.
+const BOOTARGS: &str = "earlycon=uart8250,mmio32,0xff0c0000";
+/// The counter of the RK3308, which its clock is told in.
+const COUNTER_HZ: u64 = 24_000_000;
+/// How often observers are due a look.
+const SHOW_STEP: u64 = 20 * tick::PER_MS;
+/// The session's buttons and the keys they are: Power starts a cleaning.
+const BUTTONS: [&str; 2] = ["start", "dock"];
+const CONSOLE: &str = "console";
+
+pub(super) struct Running {
+    class: SwitchbotK10Plus,
+    /// The processor's slot, as the description calls it.
+    slot: String,
+    scene: Arc<SceneState>,
+    sample_step: u64,
+    next_sample: u64,
+    end: Option<u64>,
+    told: Vec<Told>,
+}
+
+impl Running {
+    pub(super) fn open(setup: Setup) -> Result<Self, String> {
+        let Processors::Images { robot, images, seed } = &setup.processors else {
+            return Err("this class runs its processor's image".into());
+        };
+        let slot = robot.slot(Role::Both).ok_or("the robot has no processor that does both")?.to_string();
+        let Some(ImageArtifacts::FlashImage(flash)) = images.get(&slot) else {
+            return Err(format!("slot {slot} boots from a flash image"));
+        };
+        let chip = rk3308::Rk3308::open(rk3308::Config {
+            program: rk3308::locate(None)?,
+            ram_bytes: RAM_BYTES,
+            kernel: None,
+            initrd: None,
+            flash: Some(flash.clone()),
+            bootargs: BOOTARGS.into(),
+            cpus: CPUS,
+            circuits: robot.circuits.iter().filter(|(of, _)| *of == slot).map(|(_, c)| c.clone()).collect(),
+            end: setup.end,
+        })?;
+        let mut class = SwitchbotK10Plus::open(
+            robot.clone(), Box::new(chip), &slot, &setup.scene.room(), setup.battery_soc,
+        )?;
+        class.reseed(*seed);
+        let sample_step = setup.sample_ms.max(1) * tick::PER_MS;
+        Ok(Self {
+            class,
+            slot,
+            scene: setup.scene_state,
+            sample_step,
+            next_sample: sample_step,
+            end: setup.end,
+            told: Vec::new(),
+        })
+    }
+
+    fn truth(at: u64, Truth { pose: [x, y, yaw], z_roll_pitch: [z, roll, pitch] }: Truth) -> GroundTruth {
+        GroundTruth {
+            at: VirtualTime(tick::ns(at)),
+            pose: Pose { position_m: [x, y, z], rpy_rad: [roll, pitch, yaw] },
+            linear_velocity_m_s: None,
+            angular_velocity_rad_s: None,
+            wheels: Vec::new(),
+            contacts: Vec::new(),
+        }
+    }
+
+    fn console(&self) -> ChannelId {
+        ChannelId(format!("{}.{CONSOLE}", self.slot))
+    }
+
+    /// Tell what the processor said; the first reason it gave to end the run.
+    fn tell(&mut self, out: &mut Vec<Happening>) -> Option<String> {
+        let at = VirtualTime(tick::ns(self.class.now()));
+        let channel = self.console();
+        let mut ends = None;
+        for told in self.told.drain(..) {
+            let event = match told {
+                Told::Console(line) => Event::ConsoleLine { channel: channel.clone(), bytes: line },
+                Told::Notice { line, ends: why } => {
+                    ends = ends.or(why);
+                    Event::Log(line)
+                }
+            };
+            out.push(Happening::at(at, event));
+        }
+        ends
+    }
+
+    fn clock(&self) -> Clock {
+        let now = self.class.now();
+        let at = VirtualTime(tick::ns(now));
+        let domain = |ticks, rate| DomainClock { at, ticks, ticks_per_second: NonZeroU64::new(rate).unwrap() };
+        let cycles = (u128::from(now) * u128::from(COUNTER_HZ) / u128::from(tick::PER_SECOND)) as u64;
+        Clock {
+            committed: at,
+            frontier: Frontier::Coherent,
+            slots: [(SlotId(self.slot.clone()), domain(cycles, COUNTER_HZ))].into(),
+            physics: domain(now / SPAN, tick::PER_SECOND / SPAN),
+        }
+    }
+
+    fn sensors(&self, at: VirtualTime) -> Vec<SensorObservation> {
+        let sensor = |name: String, value| SensorObservation {
+            sensor: SensorId(name),
+            delivered: Stamp { time: at, order: 0 },
+            status: SensorStatus::Available,
+            value: Some(value),
+        };
+        let body = self.class.sensed();
+        let mut list = vec![sensor(
+            "imu".into(),
+            SensorValue::Imu { frame: "imu".into(), accel_m_s2: body.accel, gyro_rad_s: body.gyro },
+        )];
+        for (i, side) in ["left", "right"].into_iter().enumerate() {
+            let pulses = SensorValue::EncoderCount { pulses: body.pulses[i], rim_speed_m_s: 0.0 };
+            list.push(sensor(format!("wheel.{side}.pulses"), pulses));
+            list.push(sensor(format!("bumper.{side}"), SensorValue::Bumper(body.bumpers[i])));
+        }
+        list
+    }
+}
+
+impl Robot for Running {
+    fn step(&self) -> u64 {
+        tick::PER_MS
+    }
+
+    fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
+        let from = self.class.now();
+        let stop = ((from / tick::PER_MS + 1) * tick::PER_MS).min(until);
+        let before = self.class.sensed();
+        while self.class.now() < stop {
+            let ran = self.class.run(stop, &mut self.told);
+            if let Some(why) = self.tell(out) {
+                return Err(why);
+            }
+            ran?;
+        }
+        let now = self.class.now();
+        let at = VirtualTime(tick::ns(now));
+        let body = self.class.sensed();
+        for (i, side) in ["left", "right"].into_iter().enumerate() {
+            if body.bumpers[i] != before.bumpers[i] {
+                let value = SensorObservation {
+                    sensor: SensorId(format!("bumper.{side}")),
+                    delivered: Stamp { time: at, order: 0 },
+                    status: SensorStatus::Available,
+                    value: Some(SensorValue::Bumper(body.bumpers[i])),
+                };
+                out.push(Happening::at(at, Event::Sensor(value)));
+            }
+        }
+        if now >= self.next_sample && self.end.is_none_or(|end| now <= end) {
+            self.next_sample = (now / self.sample_step + 1) * self.sample_step;
+            out.push(Happening::at(at, Event::Truth(Self::truth(now, self.class.truth()))));
+            for (side, duty) in ["left", "right"].into_iter().zip(self.class.duty()) {
+                let id = SignalId(format!("wheel.{side}.duty"));
+                out.push(Happening::at(at, Event::Signal { id, value: duty }));
+            }
+        }
+        Ok(Advanced { now, show: from / SHOW_STEP != now / SHOW_STEP })
+    }
+
+    fn input(&mut self, input: &Input, ending: bool) -> Result<Option<u64>, String> {
+        match input {
+            Input::Button { id, hold } if !ending => {
+                let key = BUTTONS.iter().position(|b| b == id).ok_or("unknown button")?;
+                let ms = tick::from_ns(hold.0).div_ceil(tick::PER_MS).max(1);
+                self.class.press(key, ms);
+                Ok(Some(self.class.now() + ms * tick::PER_MS))
+            }
+            Input::Fault(spec) => {
+                let floors = self.class.floor_names();
+                let change = Disturbance::from_spec(spec, ending, &[self.slot.clone()], &floors)?;
+                self.class.disturb(change)?;
+                let lasts = spec.duration.filter(|_| !ending);
+                Ok(lasts.map(|d| self.class.now() + tick::from_ns(d.0).next_multiple_of(tick::PER_MS)))
+            }
+            _ => Err("only buttons and faults".into()),
+        }
+    }
+
+    /// Nothing here is produced only on request.
+    fn trace(&mut self, _on: bool) {}
+
+    fn observe(&self) -> Observed {
+        let now = self.class.now();
+        let at = VirtualTime(tick::ns(now));
+        let duty = self.class.duty();
+        Observed {
+            observation: Observation {
+                clock: self.clock(),
+                scene: self.scene.clone(),
+                truth: Self::truth(now, self.class.truth()),
+                sensors: self.sensors(at),
+                actuators: ["left", "right"]
+                    .into_iter()
+                    .zip(duty)
+                    .map(|(side, duty)| ActuatorState { channel: ChannelId(format!("wheel.{side}.duty")), duty })
+                    .collect(),
+                estimate: EstimateState::Unavailable { detail: "the robot's own estimate is not read".into() },
+            },
+            signals: Vec::new(),
+            counters: vec![("slices".into(), self.class.slices())],
+        }
+    }
+
+    fn inspect(&mut self, _slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
+        let chip = self.class.chip();
+        Ok(match what {
+            Inspect::Registers => Inspected::Registers(chip.registers()),
+            Inspect::Memory { from, bytes } => Inspected::Memory(chip.read(from, bytes as usize)?.into_owned()),
+        })
+    }
+
+    fn finish(&mut self, out: &mut Vec<Happening>) {
+        if let Some(line) = self.class.unfinished_line() {
+            let at = VirtualTime(tick::ns(self.class.now()));
+            out.push(Happening::at(at, Event::ConsoleLine { channel: self.console(), bytes: line }));
+        }
+    }
+}

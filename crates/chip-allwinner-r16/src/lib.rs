@@ -9,16 +9,18 @@
 //! These models run beside the CPU in `sweepersim-unicorn-worker`; they are our own
 //! work and `MIT OR Apache-2.0`, so the GPL-2.0-only worker may link them.
 
+use sweepersim_parts::Qmc;
 use sweepersim_worker_link::circuit::Circuit;
+use sweepersim_worker_link::proto::Value;
 use std::collections::{HashMap, VecDeque};
 
 pub mod arisc;
 pub mod axp;
+pub mod compass;
 pub mod disk;
 mod gic;
 pub mod image;
 pub mod mmc;
-pub mod qmc;
 #[cfg(test)]
 mod testing;
 pub mod timer;
@@ -42,9 +44,18 @@ const PIO_STRIDE: u32 = 0x24;
 const PIO_DATA: u32 = 0x10;
 const BANKS: std::ops::Range<u32> = 1..8;
 /// Point numbers: the pins from 0, 32 to a bank, then the PMIC's DLDO1 to
-/// DLDO4, then the circuits in the order they were wired.
+/// DLDO4, then the circuits in the order they were wired, then each serial
+/// port's receiver and the bytes waiting in it.
 pub const SUPPLY_POINTS: u32 = 0x100;
 pub const CIRCUIT_POINTS: u32 = 0x200;
+pub const SERIAL_POINTS: u32 = 0x300;
+pub const WAITING_POINTS: u32 = 0x340;
+/// The serial ports that have a receiver here, `UART0` to `UART2`.
+pub const SERIAL_PORTS: u32 = 3;
+/// PH0, where PWM0 comes out.
+const PH0: u32 = 7 * 32;
+/// The chip's counter, which its parts are timed by.
+const TICKS_PER_SECOND: u64 = 24_000_000;
 /// The chip's two-wire buses, `TWI0` to `TWI2`.
 pub const BUSES: u8 = 3;
 const CCU_BASE: u32 = 0x01c2_0000;
@@ -63,9 +74,14 @@ pub enum BoardOutput {
     Pin { point: u32, level: Option<bool> },
 }
 
-/// The number of the chip's own point `name`: a pin as `PG13`, or a supply as
-/// `pmic.dldo3`.
+/// The number of the chip's own point `name`: a pin as `PG13`, a supply as
+/// `pmic.dldo3`, a serial port's receiver as `UART2` or what waits in it as
+/// `UART2.waiting`.
 pub fn point(name: &str) -> Option<u32> {
+    if let Some(port) = name.strip_prefix("UART") {
+        let (port, base) = port.strip_suffix(".waiting").map_or((port, SERIAL_POINTS), |p| (p, WAITING_POINTS));
+        return port.parse::<u32>().ok().filter(|&n| n < SERIAL_PORTS).map(|n| base + n);
+    }
     if let Some(supply) = name.strip_prefix("pmic.dldo") {
         let n: u32 = supply.parse().ok().filter(|n| (1..5).contains(n))?;
         return Some(SUPPLY_POINTS + n - 1);
@@ -83,9 +99,9 @@ pub struct DeviceIo {
     pub gic: Gic,
     arisc: arisc::Arisc,
     timers: timer::Timers,
-    twi: [twi::Twi<qmc::Qmc>; BUSES as usize],
+    twi: [twi::Twi<Qmc>; BUSES as usize],
     /// The parts on those buses, by name, in the order they were wired.
-    circuits: Vec<(String, qmc::Compass)>,
+    circuits: Vec<(String, compass::Compass)>,
     tick: u64,
     /// Receive FIFOs the board fills: UART0 console input, UART1 LDS frames,
     /// UART2 bytes from the MCU.
@@ -112,13 +128,13 @@ impl DeviceIo {
         if circuit.part == "axp22x" {
             return self.start_pmic(circuit);
         }
-        let c = qmc::Compass::read(circuit)?;
-        let taken = |(name, o): &(String, qmc::Compass)| *name == circuit.name || (o.bus, o.address) == (c.bus, c.address);
+        let c = compass::Compass::read(circuit)?;
+        let taken = |(name, o): &(String, compass::Compass)| *name == circuit.name || (o.bus, o.address) == (c.bus, c.address);
         if self.circuits.iter().any(taken) {
             return Err(format!("{}: its name or place is taken", circuit.name));
         }
         let bus = &mut self.twi[usize::from(c.bus)];
-        bus.attach(c.address, qmc::Qmc::new(c.seed, c.trim, c.part), false);
+        bus.attach(c.address, Qmc::new(TICKS_PER_SECOND, c.seed, c.trim, c.part), false);
         self.circuits.push((circuit.name.clone(), c));
         self.power(self.circuits.len() - 1);
         Ok(())
@@ -146,6 +162,38 @@ impl DeviceIo {
         at.map(|at| CIRCUIT_POINTS + at as u32)
             .or_else(|| point(name))
             .ok_or_else(|| format!("no point called {name}"))
+    }
+
+    /// What stands on a point now, changing nothing: a driven pin's level (on
+    /// PH0 the share of time PWM0 holds it high), a supply in volts, whether a
+    /// serial port's receive interrupt is on and how many bytes wait in it. A
+    /// part's own points are inputs and read open.
+    pub fn value(&self, point: u32) -> Value {
+        let port = |base| point.checked_sub(base).filter(|&n| n < SERIAL_PORTS).map(|n| n as usize);
+        if let Some(port) = port(SERIAL_POINTS) {
+            return Value::Level(self.ier(port) & 1 != 0);
+        }
+        if let Some(port) = port(WAITING_POINTS) {
+            return Value::Numbers(vec![self.queues[port].len() as f64]);
+        }
+        if let Some(supply) = point.checked_sub(SUPPLY_POINTS).filter(|&n| n < 4) {
+            return Value::Numbers(vec![f64::from(self.dldo_outputs_mv()[supply as usize]) / 1000.0]);
+        }
+        if point == PH0 {
+            if let Some(share) = self.pwm0_high() {
+                return Value::Share(share);
+            }
+        }
+        let (bank, pin) = (point / 32, point % 32);
+        if !BANKS.contains(&bank) {
+            return Value::Open;
+        }
+        let (driven, high) = self.pins(bank);
+        if driven >> pin & 1 == 0 {
+            Value::Open
+        } else {
+            Value::Level(high >> pin & 1 != 0)
+        }
     }
 
     /// The time from which what [`Self::set`] puts on a point holds.
@@ -521,6 +569,7 @@ fn cpu_pll(khz: u32) -> Option<u32> {
 mod tests {
     const SPURIOUS: usize = 1023;
     use super::*;
+    use sweepersim_parts::qmc;
 
     #[test]
     fn qmc_trace_needs_six_guest_data_reads_and_keeps_each_chip_separate() {
@@ -529,7 +578,7 @@ mod tests {
         const CTL: u32 = TWI1 + 12;
         const STATUS: u32 = TWI1 + 16;
         let part = qmc::Characteristics {
-            noise_rms_ut: [0.; 3], offset_limit_ut: 0., min_mv: 0, ..qmc::TEST_PART
+            noise_rms_ut: [0.; 3], offset_limit_ut: 0., min_mv: 0, ..qmc::FAMILY_ESTIMATE
         };
         let mut io = DeviceIo::new();
         for (name, address, seed) in [("a", 44, 1), ("b", 45, 2)] {

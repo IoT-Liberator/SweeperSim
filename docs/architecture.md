@@ -26,14 +26,15 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 | Folder | Contents |
 | --- | --- |
 | `abi/` | The C interface of the desktop apps: `native/` sessions, `view/` presentation state. |
-| `processor/` | Emulated chips behind one interface, `Processor`: time, named points, serial ports, registers and memory; `stm32f103/` is the S50's motor MCU, `allwinner_r16/` its Linux chip, emulated or stood in for by a firmware library. |
+| `processor/` | Emulated chips behind one interface, `Processor`: time, named points, serial ports, registers and memory; `stm32f103/` is the S50's motor MCU, `allwinner_r16/` its Linux chip, emulated or stood in for by a firmware library; `rk3308/` the K10+'s, virtualised; `worker.rs` the client of a chip that runs in its own process. |
 | `bench/` | The emulated MCU bench and its run loop; `closed_loop/` couples it to the physics; the line protocol and UART terminal. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
-| `host/` | Sessions on the `session` contract, run on their own threads. |
+| `host/` | Sessions on the `session` contract, run on their own threads; `session_loop.rs` drives a robot class. |
+| `robot_classes/` | One class for each robot model, opened by the board its description names and driven through `Robot`. |
 | `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history, telemetry. |
 | `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. |
 | `world/` | The robot's body in its room and the parts no chip holds (switches, battery, motor sense), in values: what the electronics drive goes in, what changed comes out. |
-| `allwinner_r16/` | The S50's board around the Allwinner R16: boot image, scanner stream, console, maps, board loop, the link to the MCU. |
+| `s50_board/` | The S50's board around the Allwinner R16: boot image, scanner stream, console, maps, board loop, the link to the MCU. |
 | `robot/` | Robot models read from SDF, and which one is selected. |
 | `scene/` | The static world: grid walls, meshes, floor relief, scene files. |
 | `sensors/` | What the board senses at its pins: scanner, IMU, encoders, buttons, battery, motor read-back. |
@@ -45,7 +46,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 
 Virtual time is the only clock. The world advances in the same way for every kind of processor:
 
-1. The processor side runs up to the next step boundary: the emulated MCU (`bench`, clocked by `cortexsim-core`), the two boards (`allwinner_r16` and `sweepersim-unicorn-worker`, which drive the MCU bench), or one 1 ms call into each firmware library (`library_runner`).
+1. The processor side runs up to the next step boundary: the emulated MCU (`bench`, clocked by `cortexsim-core`), the two boards (`s50_board` and `sweepersim-unicorn-worker`, which drive the MCU bench), or one 1 ms call into each firmware library (`library_runner`).
 2. The world is asked to run to that moment (`world::World`, which reads what the electronics drive) and sends the physics thread the time and the wheel duties (`physics::PhysicsHandle`).
 3. The physics thread applies the drive motors, steps the rigid and soft bodies against the `scene` and the `dock`, and samples the scanner and IMU (`physics`, `sensors`).
 4. The reply carries plain data: encoder edges, scanner returns, IMU samples, bumper, cliff and dock state.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! ST VL6180, a time of flight range and light sensor on I2C, as far as its
 //! datasheet and `drivers/iio/light/vl6180.c` of Linux use it for single shot
 //! measurements. A measurement is ready at once, and the light level is zero.

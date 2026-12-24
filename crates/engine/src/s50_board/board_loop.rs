@@ -4,6 +4,15 @@
 use super::*;
 use crate::processor::Reading;
 
+/// What a run keeps from one slice to the next, beside the board itself.
+pub(super) struct Turns {
+    /// When the next progress report is due, in host time.
+    next_progress: Instant,
+    /// A wall-clock wait after an idle jump is settled only once the MCU has
+    /// caught up with it.
+    deferred: bool,
+}
+
 impl Board {
     /// Only emulation advances virtual time. Work for the MCU already costs
     /// host time, so a slow interval is turned into at most one pacing batch
@@ -94,110 +103,116 @@ impl Board {
         Ok(self.chip.slept())
     }
 
-    pub(super) fn explore(
-        &mut self,
-        out: &mut Listener,
-        control: &mut Control,
-    ) -> Result<(), String> {
-        let manual = !self.auto_clean;
-        let mut next_update = Instant::now();
-        // A wall-clock wait after an idle jump is settled only once the MCU
-        // has caught up with it.
-        let mut deferred = false;
-        self.start = next_update;
-        self.pace_wall = next_update;
+    /// Make ready for the first slice, with what was asked before it.
+    pub(super) fn begin(&mut self, out: &mut Listener, control: &mut Control) -> Result<Turns, String> {
+        let turns = Turns { next_progress: Instant::now(), deferred: false };
+        self.start = turns.next_progress;
+        self.pace_wall = turns.next_progress;
         self.pace_ticks = self.ticks();
         // What the observer asked for before the start holds from the first tick.
         self.poll_control(out, control)?;
+        Ok(turns)
+    }
 
-        while !self.quit && self.stop.is_none() {
-            let wall = Instant::now();
-            if wall >= next_update {
-                self.progress(out)?;
-                next_update = wall + Duration::from_millis(350);
+    /// One slice of the board, with what is due before it and the commands
+    /// that came in; `false` when the run is over.
+    pub(super) fn turn(&mut self, turns: &mut Turns, out: &mut Listener, control: &mut Control) -> Result<bool, String> {
+        if self.quit || self.stop.is_some() {
+            return Ok(false);
+        }
+        let manual = !self.auto_clean;
+        let wall = Instant::now();
+        if wall >= turns.next_progress {
+            self.progress(out)?;
+            turns.next_progress = wall + Duration::from_millis(350);
+        }
+        self.dump_maps(out)?;
+        if self.klog.as_ref().is_some_and(|klog| self.ticks() >= klog.at) {
+            let klog = self.klog.take().expect("checked");
+            for line in klog.lines(&self.chip.read(RAM.into(), RAM_SIZE)?) {
+                self.tell(out, Report::KernelMessage(line))?;
             }
-            self.dump_maps(out)?;
-            if self.klog.as_ref().is_some_and(|klog| self.ticks() >= klog.at) {
-                let klog = self.klog.take().expect("checked");
-                for line in klog.lines(&self.chip.read(RAM.into(), RAM_SIZE)?) {
-                    self.tell(out, Report::KernelMessage(line))?;
-                }
+        }
+        self.publish_robot_map(out)?;
+        if let Some(target) = self.target {
+            if (manual || self.services) && self.ticks() >= target {
+                return Ok(false);
             }
-            self.publish_robot_map(out)?;
-            if let Some(target) = self.target {
-                if (manual || self.services) && self.ticks() >= target {
-                    break;
-                }
-            }
-
-            self.apply_faults(out)?;
-            if self.pause_at.is_some_and(|at| self.ticks() >= at) {
-                self.pause_at = None;
-                self.tell(out, Report::Deadline { ap_ticks: self.ticks() })?;
-                self.command(Command::Pause, out)?;
-                self.poll_control(out, control)?;
-                continue;
-            }
-
-            // One slice of AP time, landing exactly on the scheduled key press.
-            let scheduled = self.auto_clean && self.clean.is_none();
-            let step = self.next_step();
-            self.ticks += step;
-            if scheduled && self.link.last.is_some() && self.ticks() >= CLEAN_AT {
-                self.press_clean(out)?;
-            }
-
-            // The MCU runs once the link is in use.
-            if manual
-                || self.link.last.is_some()
-                || self.tail_has(b"MCU_READY")
-                || self.ap_link.uart != 0
-            {
-                self.advance_peer(false, out)?;
-                if deferred {
-                    self.commit_clock(false);
-                    deferred = false;
-                }
-                if self.chip.get(self.points.mcu) == Value::Level(true) {
-                    while self.chip.waiting(self.points.mcu) < 32 {
-                        let Some(byte) = self.link.next_byte() else { break };
-                        self.chip.send(self.points.mcu, byte)?;
-                        if let Some(slam) = self.slam.as_mut() {
-                            slam.mcu_byte(self.ticks - step, byte);
-                        }
-                    }
-                }
-            }
-
-            self.poll_control(out, control)?;
-            if self.quit {
-                break;
-            }
-
-            // Frames exist only while the turntable turns, so the port needs
-            // no gate of its own beyond the guest's receive interrupt.
-            if self.chip.get(self.points.scanner) == Value::Level(true) {
-                while self.chip.waiting(self.points.scanner) < 16 {
-                    let Some(byte) = self.scene.frames.pop_front() else { break };
-                    self.chip.send(self.points.scanner, byte)?;
-                    self.linux_tap.scanner(self.ticks - step, step, byte);
-                    if let Some(slam) = self.slam.as_mut() {
-                        slam.lds_byte(self.ticks - step, byte, Epochs { ap: self.link.ap_epoch, mcu: self.link.mcu_epoch });
-                    }
-                }
-            }
-
-            if let Some(skipped) = self.quantum(out)? {
-                if self.realtime && self.link.last.is_some() && skipped > 0 {
-                    deferred = true;
-                }
-                self.commit_clock(deferred);
-                continue;
-            }
-            self.commit_clock(false);
-            self.console(out)?;
         }
 
+        self.apply_faults(out)?;
+        if self.pause_at.is_some_and(|at| self.ticks() >= at) {
+            self.pause_at = None;
+            self.tell(out, Report::Deadline { ap_ticks: self.ticks() })?;
+            self.command(Command::Pause, out)?;
+            self.poll_control(out, control)?;
+            return Ok(true);
+        }
+
+        // One slice of AP time, landing exactly on the scheduled key press.
+        let scheduled = self.auto_clean && self.clean.is_none();
+        let step = self.next_step();
+        self.ticks += step;
+        if scheduled && self.link.last.is_some() && self.ticks() >= CLEAN_AT {
+            self.press_clean(out)?;
+        }
+
+        // The MCU runs once the link is in use.
+        if manual
+            || self.link.last.is_some()
+            || self.tail_has(b"MCU_READY")
+            || self.ap_link.uart != 0
+        {
+            self.advance_peer(false, out)?;
+            if turns.deferred {
+                self.commit_clock(false);
+                turns.deferred = false;
+            }
+            if self.chip.get(self.points.mcu) == Value::Level(true) {
+                while self.chip.waiting(self.points.mcu) < 32 {
+                    let Some(byte) = self.link.next_byte() else { break };
+                    self.chip.send(self.points.mcu, byte)?;
+                    if let Some(slam) = self.slam.as_mut() {
+                        slam.mcu_byte(self.ticks - step, byte);
+                    }
+                }
+            }
+        }
+
+        self.poll_control(out, control)?;
+        if self.quit {
+            return Ok(false);
+        }
+
+        // Frames exist only while the turntable turns, so the port needs
+        // no gate of its own beyond the guest's receive interrupt.
+        if self.chip.get(self.points.scanner) == Value::Level(true) {
+            while self.chip.waiting(self.points.scanner) < 16 {
+                let Some(byte) = self.scene.frames.pop_front() else { break };
+                self.chip.send(self.points.scanner, byte)?;
+                self.linux_tap.scanner(self.ticks - step, step, byte);
+                if let Some(slam) = self.slam.as_mut() {
+                    slam.lds_byte(self.ticks - step, byte, Epochs { ap: self.link.ap_epoch, mcu: self.link.mcu_epoch });
+                }
+            }
+        }
+
+        if let Some(skipped) = self.quantum(out)? {
+            if self.realtime && self.link.last.is_some() && skipped > 0 {
+                turns.deferred = true;
+            }
+            self.commit_clock(turns.deferred);
+            return Ok(true);
+        }
+        self.commit_clock(false);
+        self.console(out)?;
+        Ok(true)
+    }
+
+    /// After the last slice: the MCU's last interval, the totals and, after an
+    /// automatic press, how the run came out.
+    pub(super) fn land(&mut self, out: &mut Listener) -> Result<(), String> {
+        let manual = !self.auto_clean;
         let landed = self.collect(out);
         if let Some(stop) = self.stop.take() {
             return Err(format!("{stop} PC={:08x}", self.chip.counters().pc));

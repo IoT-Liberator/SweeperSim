@@ -18,14 +18,14 @@ struct Fake {
 
 fn fake_owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, launch: Launch, fail: bool, panic: bool) {
     if fail {
-        return shared.fail("fake", "cannot load".into(), native::clock(0));
+        return shared.fail("fake", "cannot load".into(), clock(0));
     }
     // Inputs admitted before start land at time zero.
     for (id, _) in launch.injections {
         let at = Stamp { time: VirtualTime(0), order: 0 };
         shared.injection(id, InjectionStatus::Applied { at, effects: Vec::new() });
     }
-    shared.loaded(native::clock(0));
+    shared.loaded(clock(0));
     let (mut ms, mut target, mut running) = (0u64, None, false);
     loop {
         let command = if running {
@@ -49,15 +49,15 @@ fn fake_owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, launch: Launch,
                 }
                 Command::Pause(cause) => {
                     running = false;
-                    shared.land(SessionState::Paused, stop_report(StopReason::Paused(cause), native::clock(ms)), StampTiming::Exact);
+                    shared.land(SessionState::Paused, stop_report(StopReason::Paused(cause), clock(ms)), StampTiming::Exact);
                 }
                 Command::Stop => {
-                    shared.land(SessionState::Stopped, stop_report(StopReason::Stopped, native::clock(ms)), StampTiming::Exact);
+                    shared.land(SessionState::Stopped, stop_report(StopReason::Stopped, clock(ms)), StampTiming::Exact);
                     return;
                 }
                 Command::Step { count } => {
                     ms += u64::from(count.get());
-                    let mut report = stop_report(StopReason::StepCompleted, native::clock(ms));
+                    let mut report = stop_report(StopReason::StepCompleted, clock(ms));
                     report.completed_steps = count.get();
                     shared.land(SessionState::Paused, report, StampTiming::Exact);
                 }
@@ -71,11 +71,11 @@ fn fake_owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, launch: Launch,
         }
         if target == Some(ms) {
             running = false;
-            shared.land(SessionState::Paused, stop_report(StopReason::Deadline, native::clock(ms)), StampTiming::Exact);
+            shared.land(SessionState::Paused, stop_report(StopReason::Deadline, clock(ms)), StampTiming::Exact);
             continue;
         }
         ms += 1;
-        shared.set_clock(native::clock(ms));
+        shared.set_clock(clock(ms));
         std::thread::sleep(Duration::from_micros(200));
     }
 }
@@ -115,7 +115,7 @@ fn handle_with(capabilities: Capabilities, end: Option<u64>, fake: Fake) -> Hand
         config: config(end),
         capabilities,
         plan: Box::new(fake),
-        initial: native::clock(0),
+        initial: clock(0),
         start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
         observer: None,
         processors: crate::robot::resolve_value("roborock_s50").unwrap().robot.processors,
@@ -483,7 +483,7 @@ fn a_state_is_not_read_before_its_event_is_written() {
         let store = shared.store();
         let owner = shared.clone();
         let landing = std::thread::spawn(move || {
-            owner.land(state, stop_report(StopReason::Stopped, native::clock(0)), StampTiming::Exact);
+            owner.land(state, stop_report(StopReason::Stopped, clock(0)), StampTiming::Exact);
         });
         // Until the owner is seen to stop at the store with the status locked.
         let mut locked_since = None;
@@ -543,7 +543,7 @@ fn a_registered_scene_is_checked_for_geometry_only() {
 #[test]
 fn an_error_answers_its_own_command() {
     use super::emulated::{Adapter, Planned};
-    use crate::allwinner_r16::Report;
+    use crate::s50_board::Report;
     let session = handle(native_capabilities(None).unwrap(), None, false);
     let (_commands, mailbox) = std::sync::mpsc::channel();
     let planned = Planned {
@@ -572,4 +572,26 @@ fn an_error_answers_its_own_command() {
 fn an_emulated_session_stamps_exact_times() {
     let capabilities = super::emulated_for(&["ap".into(), "mcu".into()]);
     assert_eq!(capabilities.event_timing, StampTiming::Exact);
+}
+
+/// The clock of an S50 with libraries after `ms` steps.
+fn clock(ms: u64) -> Clock {
+    crate::robot_classes::library_clock(ms, &crate::robot::s50().processors)
+}
+
+#[test]
+fn board_ticks_map_to_nanoseconds_without_drift() {
+    let c = clock(1500);
+    assert_eq!(c.committed, VirtualTime(1_500_000_000));
+    assert_eq!(c.physics.ticks, 600);
+}
+
+/// A time asked for is reached: it rounds up to the robot's step.
+#[test]
+fn a_time_between_steps_rounds_up() {
+    use super::session_loop::on_step;
+    let step = crate::tick::PER_MS;
+    for (ns, ms) in [(0, 0), (1, 1), (1_000_000, 1), (1_000_001, 2), (2_000_000, 2), (2_000_005, 3)] {
+        assert_eq!(on_step(VirtualTime(ns), step), ms * step, "{ns} ns");
+    }
 }

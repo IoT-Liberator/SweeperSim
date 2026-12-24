@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::allwinner_r16::{Clocks, MapFile, Progress};
+use crate::s50_board::{Clocks, MapFile, Progress};
 
 fn reader() -> Reader {
     Reader::new(Some("/dumps".into()), ["ap".into(), "mcu".into()])
@@ -114,7 +114,7 @@ fn mcu_events_carry_their_own_time() {
     let mut p = reader();
     // Two lamp readings and a reset, all heard of at 1 s of AP time.
     let heard = 24_000_000;
-    let stamp = |typed: &[Typed]| (typed[0].time, typed[0].timing);
+    let stamp = |typed: &[Happening]| (typed[0].time, typed[0].timing);
     let first = p.read(heard, &Report::Lamp { pct: 1., mcu_ticks: 7, at: Some(36_000_000) });
     let second = p.read(heard, &Report::Lamp { pct: 2., mcu_ticks: 8, at: Some(43_200_000) });
     assert_eq!(stamp(&first.events), (VirtualTime(500_000_000), StampTiming::Exact));

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A square wave whose rate the board sets: a motor's tachometer or one
 //! channel of an encoder. The phase is kept in the caller's time unit, so a
 //! change of rate takes effect from the last [`Pulses::advance`] on.

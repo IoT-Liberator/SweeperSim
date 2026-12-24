@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Commands, replies and their payloads.
+//! Commands, replies and their payloads: one set for every emulator worker.
 //!
 //! Every command and every reply is an [`Envelope`]: a typed, versioned
 //! header and up to 4064 bytes of payload. The command space is open: an
@@ -50,7 +50,7 @@ impl Envelope {
     /// Store `value` as the payload.
     pub fn put<T: Payload>(&mut self, value: &T) {
         const { assert!(size_of::<T>() <= PAYLOAD_BYTES) };
-        let n = size_of::<T>();
+        let n = value.used().min(size_of::<T>());
         // SAFETY: T is plain data of at most PAYLOAD_BYTES (asserted at
         // compile time above), and the payload array is that long.
         unsafe { std::ptr::copy_nonoverlapping((value as *const T).cast::<u8>(), self.payload.as_mut_ptr().cast::<u8>(), n) };
@@ -124,6 +124,11 @@ impl Envelope {
 /// bit pattern is a valid value and every byte of it is initialised.
 pub unsafe trait Payload: Copy {
     const VERSION: u16;
+    /// The bytes that carry something; what follows them is left out and
+    /// reads as zero.
+    fn used(&self) -> usize {
+        size_of::<Self>()
+    }
     fn zeroed() -> Self {
         // SAFETY: all-zero is a valid value (trait contract).
         unsafe { std::mem::zeroed() }
@@ -209,16 +214,13 @@ pub mod caps {
     pub const REGS_READ: u64 = 1 << 2;
     pub const REINIT: u64 = 1 << 3;
     pub const RX_DELIVER_TX_DRAIN: u64 = 1 << 4;
-    /// The worker takes the slice's code budget from `InitRequest` (v2).
-    pub const SLICE_BUDGET: u64 = 1 << 5;
-    /// Unconditional ARISC service, queue and power events on the TX ring.
+    /// Unconditional power events, and the chip's service notices, on the TX ring.
     pub const POWER_EVENTS: u64 = 1 << 8;
-    /// `POINT`, `SET_POINT` and `GET_POINT`.
+    /// `POINT`, `SET_POINT` and `GET_POINT`, and the values a quantum sets and
+    /// watches.
     pub const POINTS: u64 = 1 << 11;
-    /// Required for the paired R16 board. Other users of the IPC may
-    /// request a smaller subset, e.g. a synthetic IPC test.
-    pub const ALLWINNER_R16_REQUIRED: u64 = QUANTUM | DECISION_NOTIFY | RX_DELIVER_TX_DRAIN | SLICE_BUDGET
-        | POINTS | POWER_EVENTS;
+    /// What every worker that runs a board answers.
+    pub const BOARD: u64 = QUANTUM | DECISION_NOTIFY | REGS_READ | REINIT | RX_DELIVER_TX_DRAIN | POWER_EVENTS | POINTS;
     // Reserved for debug operations; no worker sets them yet.
     pub const DEBUG_REGS_ALL: u64 = 1 << 16;
     pub const DEBUG_REGS_WRITE: u64 = 1 << 17;
@@ -229,6 +231,13 @@ pub mod caps {
     pub const DEBUG_TRANSLATE: u64 = 1 << 22;
     pub const DEBUG_CONTEXT: u64 = 1 << 23;
     pub const DEBUG_INSN_COUNT: u64 = 1 << 24;
+}
+
+/// The `port` of a `GUEST_POWER` event: what the guest asked for. Its `value`
+/// is the chip's own code for how it asked.
+pub mod power {
+    pub const OFF: u8 = 0;
+    pub const RESET: u8 = 1;
 }
 
 /// What a quantum did: `QuantumReply::path` and the published decision.
@@ -253,7 +262,7 @@ pub mod stop {
 
 /// `QuantumRequest::flags`.
 pub const NOTIFY_DECISION: u32 = 1;
-/// Include bus controller steps and supply changes in the TX ring.
+/// Include bus controller steps in the TX ring.
 pub const TRACE_BUS: u32 = 2;
 /// Report every read a circuit completed.
 pub const TRACE_READS: u32 = 4;
@@ -286,8 +295,10 @@ impl Text {
     }
 }
 
-/// The board a worker builds, as text: one [`crate::circuit::Circuit`] a
-/// line, and lines that name the guest's files, `flash FILE` among them.
+/// `INIT`: build (or rebuild, with a new generation) the engine over the RAM
+/// the host has loaded. The text is the board: one
+/// [`crate::circuit::Circuit`] a line, and lines that say what boots, as each
+/// worker names them.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoardText {
@@ -394,112 +405,133 @@ impl PointValue {
     }
 }
 
-/// `INIT`: build (or rebuild, with a new generation) the engine over the RAM
-/// the host has loaded, with the board's circuits.
+/// The most values one quantum sets, and the most points it watches.
+pub const QUANTUM_SETS: usize = 8;
+pub const WATCHED_POINTS: usize = 64;
+
+/// A [`Value`] of up to three numbers on a point, as a quantum carries it.
+/// [`PointValue`] takes longer ones.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct InitRequest {
-    /// Where the kernel image lies in RAM; the worker scans it once for the
-    /// counter and timer instructions it hooks.
-    pub kernel_offset: u64,
-    pub kernel_len: u64,
-    pub cpsr: u32,
-    pub r1: u32,
-    pub r2: u32,
-    pub pc: u32,
-    /// Version 2: code budget of one slice, in bytes. 0 (a version-1 host)
-    /// means the R16's default of 400,000. A worker that honours it
-    /// announces `caps::SLICE_BUDGET`.
-    pub slice_budget: u64,
-    pub board: BoardText,
+pub struct ShortValue {
+    pub point: u32,
+    kind: u32,
+    count: u32,
+    _pad: u32,
+    /// `f64` bits.
+    numbers: [u64; 3],
 }
 
-unsafe impl Payload for InitRequest {
-    const VERSION: u16 = 5;
+impl ShortValue {
+    /// Numbers past the third are left out.
+    pub fn new(point: u32, value: &Value) -> Self {
+        let mut all = Self { point, ..Self::default() };
+        let (kind, numbers): (u32, &[f64]) = match value {
+            Value::Open => (0, &[]),
+            Value::Level(level) => (1, &[f64::from(u8::from(*level))]),
+            Value::Share(share) => (2, &[*share]),
+            Value::Numbers(numbers) => (3, numbers),
+        };
+        all.kind = kind;
+        all.count = numbers.len().min(3) as u32;
+        for (to, from) in all.numbers.iter_mut().zip(numbers) {
+            *to = from.to_bits();
+        }
+        all
+    }
+
+    /// `None`: a kind this side does not know.
+    pub fn value(&self) -> Option<Value> {
+        let mut numbers = self.numbers.iter().take(self.count as usize).map(|&n| f64::from_bits(n));
+        match self.kind {
+            0 => Some(Value::Open),
+            1 => Some(Value::Level(numbers.next()? != 0.0)),
+            2 => Some(Value::Share(numbers.next()?)),
+            3 => Some(Value::Numbers(numbers.collect())),
+            _ => None,
+        }
+    }
 }
 
-/// `RUN_QUANTUM`: one iteration of the board loop from the receive FIFOs to
-/// the end of the execution (design note, section 3).
+/// `RUN_QUANTUM`: values to set, one stretch of the guest's time, and the
+/// points whose values the reply carries.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuantumRequest {
-    /// AP ticks to add to the counter first.
+    /// Ticks of the board's 24 MHz counter to add first.
     pub step: u64,
-    /// An idle jump never goes past this tick (the end of the run).
+    /// A sleeping guest is not woken later than this tick (the end of the
+    /// run); 0: no limit.
     pub wake_limit: u64,
     /// [`NOTIFY_DECISION`], [`TRACE_BUS`] and [`TRACE_READS`].
     pub flags: u32,
-    /// How many of `sets` hold.
+    /// How many of `sets` and of `watch` hold.
     pub set_count: u32,
-    /// Values put on points before the slice, so that they cost no round trip.
-    pub sets: [PointSet; QUANTUM_SETS],
+    pub watch_count: u32,
+    pub _pad: u32,
+    pub sets: [ShortValue; QUANTUM_SETS],
+    pub watch: [u32; WATCHED_POINTS],
 }
 
-/// The most values one quantum carries.
-pub const QUANTUM_SETS: usize = 8;
-
-/// Up to three numbers for the point numbered `point`, as `f64` bits.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PointSet {
-    pub point: u32,
-    pub count: u32,
-    pub numbers: [u64; 3],
+impl Default for QuantumRequest {
+    fn default() -> Self {
+        Self::zeroed()
+    }
 }
 
-impl PointSet {
-    pub fn new(point: u32, numbers: [f64; 3]) -> Self {
-        Self { point, count: 3, numbers: numbers.map(f64::to_bits) }
+impl QuantumRequest {
+    pub fn sets(&self) -> &[ShortValue] {
+        &self.sets[..(self.set_count as usize).min(QUANTUM_SETS)]
     }
 
-    pub fn values(&self) -> ([f64; 3], usize) {
-        (self.numbers.map(f64::from_bits), (self.count as usize).min(3))
+    pub fn watched(&self) -> &[u32] {
+        &self.watch[..(self.watch_count as usize).min(WATCHED_POINTS)]
     }
 }
 
 unsafe impl Payload for QuantumRequest {
     const VERSION: u16 = 3;
+    fn used(&self) -> usize {
+        std::mem::offset_of!(Self, watch) + self.watched().len() * size_of::<u32>()
+    }
 }
 
-/// SoC state the host reads between quanta, returned after every quantum.
+/// What the host reads of the board between quanta, beside the points it
+/// watches.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BoardStatus {
-    /// AP counter.
+    /// The board's counter.
     pub ticks: u64,
-    /// AP ticks skipped while the guest waited for an interrupt.
+    /// Ticks skipped while the guest waited for an interrupt.
     pub idle: u64,
+    pub pc: u64,
+    /// The processor's state register: CPSR, or PSTATE.
+    pub cpsr: u64,
+    /// TX events waiting in the worker because the ring was full.
+    pub tx_overflow: u64,
+    /// Not 0: the guest waits for an interrupt, so the next quantum may sleep
+    /// instead of running code. The worker alone knows the guest's ways.
+    pub may_sleep: u64,
+    pub counters: Counters,
+}
+
+/// What an emulator counts of its own work; zero where nothing does.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counters {
     /// Code budget used, in bytes.
     pub executed: u64,
     /// IRQ entries.
     pub irq: u64,
     /// Guest exceptions by number (2 is SVC).
     pub exceptions: [u64; 8],
-    /// Transmit-holding writes per UART.
-    pub uart_tx: [u64; 5],
-    /// TX events waiting in the worker because the ring was full.
-    pub tx_overflow: u64,
-    /// `f64` bits of the share of the PWM0 period PH0 is high.
-    pub pwm0_high_bits: u64,
-    pub pc: u32,
-    pub cpsr: u32,
-    /// Receive FIFO levels of UARTs 0 to 2.
-    pub fifo_len: [u32; 3],
-    /// Interrupt-enable registers of UARTs 0 to 2.
-    pub ier: [u32; 3],
-    /// 1 when PH0 carries PWM0 and `pwm0_high_bits` is meaningful.
-    pub pwm0_valid: u32,
-    pub _pad: u32,
+    /// Transmit-holding writes of the first eight serial ports.
+    pub uart_tx: [u64; 8],
 }
 
 unsafe impl Payload for BoardStatus {
-    const VERSION: u16 = 1;
-}
-
-impl BoardStatus {
-    pub fn pwm0_high(&self) -> Option<f64> {
-        (self.pwm0_valid != 0).then(|| f64::from_bits(self.pwm0_high_bits))
-    }
+    const VERSION: u16 = 2;
 }
 
 #[repr(C)]
@@ -524,13 +556,32 @@ pub struct QuantumReply {
     pub run_error: [u8; 256],
     /// Unmapped access or unhandled trap, worded likewise.
     pub fault: [u8; 256],
+    pub reading_count: u32,
+    pub _pad: u32,
+    /// The watched points' values, in the request's order.
+    pub readings: [ShortValue; WATCHED_POINTS],
 }
 
 unsafe impl Payload for QuantumReply {
-    const VERSION: u16 = 1;
+    const VERSION: u16 = 2;
+    fn used(&self) -> usize {
+        std::mem::offset_of!(Self, readings) + self.readings().len() * size_of::<ShortValue>()
+    }
 }
 
 impl QuantumReply {
+    pub fn readings(&self) -> &[ShortValue] {
+        &self.readings[..(self.reading_count as usize).min(WATCHED_POINTS)]
+    }
+
+    /// Answer a request's watched points with what `value` says of each.
+    pub fn read_points(&mut self, request: &QuantumRequest, mut value: impl FnMut(u32) -> Value) {
+        self.reading_count = request.watched().len() as u32;
+        for (reading, &point) in self.readings.iter_mut().zip(request.watched()) {
+            *reading = ShortValue::new(point, &value(point));
+        }
+    }
+
     fn text(bytes: &[u8], len: u32) -> Option<String> {
         let n = (len as usize).min(bytes.len());
         (n > 0).then(|| String::from_utf8_lossy(&bytes[..n]).into_owned())
@@ -600,33 +651,36 @@ mod tests {
     #[test]
     fn payloads_have_the_documented_sizes_and_no_padding() {
         // Sum of field sizes equals the struct size: nothing implicit.
-        assert_eq!(size_of::<InitRequest>(), 8 + 8 + 4 * 4 + 8 + 4008);
-        assert_eq!(size_of::<PointSet>(), 4 + 4 + 24);
-        assert!(size_of::<InitRequest>() <= PAYLOAD_BYTES);
-        assert_eq!(size_of::<QuantumRequest>(), 8 + 8 + 4 + 4 + QUANTUM_SETS * 32);
-        assert_eq!(size_of::<BoardStatus>(), 4 * 8 + 8 * 8 + 5 * 8 + 8 + 8 + 4 + 4 + 12 + 12 + 4 + 4);
-        assert_eq!(size_of::<QuantumReply>(), 192 + 4 + 4 + 8 + 8 + 8 + 4 + 4 + 256 + 256);
+        assert_eq!(size_of::<ShortValue>(), 4 * 4 + 3 * 8);
+        assert_eq!(size_of::<QuantumRequest>(), 8 + 8 + 4 * 4 + QUANTUM_SETS * 40 + WATCHED_POINTS * 4);
+        assert_eq!(size_of::<BoardStatus>(), 6 * 8 + size_of::<Counters>());
+        assert_eq!(size_of::<Counters>(), 8 * 18);
+        assert_eq!(size_of::<QuantumReply>(), 192 + 4 + 4 + 8 + 8 + 8 + 4 + 4 + 256 + 256 + 4 + 4 + WATCHED_POINTS * 40);
         assert_eq!(size_of::<Regs>(), 13 * 4 + 5 * 4 + 8 + 8 + 4 + 4);
         assert_eq!(size_of::<Text>(), 8 + 1024);
         assert!(size_of::<QuantumReply>() <= PAYLOAD_BYTES);
     }
 
     #[test]
-    fn shorter_and_longer_payloads_are_read_compatibly() {
+    fn only_what_is_used_crosses_and_the_rest_reads_zero() {
         let mut env = Envelope::new(op::RUN_QUANTUM);
-        let set = PointSet::new(7, [1.0, -0.0, 0.5]);
-        env.put(&QuantumRequest { step: 12_000, wake_limit: u64::MAX, flags: NOTIFY_DECISION, set_count: 1, sets: [set; 8] });
-        assert_eq!(env.version, 3);
-        assert_eq!(env.get::<QuantumRequest>().sets[7].values(), ([1.0, -0.0, 0.5], 3));
-        assert_eq!(env.get::<QuantumRequest>().step, 12_000);
+        let mut request = QuantumRequest { step: 12_000, set_count: 1, watch_count: 2, ..Default::default() };
+        request.sets[0] = ShortValue::new(7, &Value::Numbers(vec![1.0, -0.0, 0.5, 9.0]));
+        request.watch[..2].copy_from_slice(&[3, 4]);
+        env.put(&request);
+        assert_eq!((env.version, env.length as usize), (3, 16 + 16 + 320 + 8));
+        let got = env.get::<QuantumRequest>();
+        assert_eq!((got.step, got.watched()), (12_000, &[3, 4][..]));
+        assert_eq!(got.sets()[0].value(), Some(Value::Numbers(vec![1.0, -0.0, 0.5])));
+        let mut reply = QuantumReply::zeroed();
+        reply.read_points(&request, |point| if point == 3 { Value::Level(true) } else { Value::Open });
+        env.put(&reply);
+        assert_eq!(env.length as usize, size_of::<QuantumReply>() - (WATCHED_POINTS - 2) * 40);
+        let readings: Vec<_> = env.get::<QuantumReply>().readings().iter().map(|r| (r.point, r.value())).collect();
+        assert_eq!(readings, [(3, Some(Value::Level(true))), (4, Some(Value::Open))]);
         // An older peer sent only the first field.
         env.length = 8;
-        let old = env.get::<QuantumRequest>();
-        assert_eq!(old.sets, [PointSet::default(); 8]);
-        assert_eq!((old.step, old.wake_limit, old.set_count), (12_000, 0, 0));
-        // A newer peer sent more than we know.
-        env.length = 400;
-        assert_eq!(env.get::<QuantumRequest>().set_count, 1);
+        assert_eq!(env.get::<QuantumReply>().readings(), []);
     }
 
     #[test]
@@ -635,21 +689,15 @@ mod tests {
         let mut out = Envelope::new(op::INIT);
         out.seq = 9;
         out.generation = 2;
-        let mut init = InitRequest {
-            kernel_offset: 0x8000, kernel_len: 4, cpsr: 0x1d3, r1: 0x1029, r2: 0x4000_0100, pc: 0x4000_8000,
-            ..InitRequest::default()
-        };
-        assert!(init.board.set("compass qmc TWI1 0x2c"));
-        out.put(&init);
+        let mut board = BoardText::zeroed();
+        assert!(board.set("compass qmc TWI1 0x2c"));
+        out.put(&board);
         unsafe { out.write_shared(&mut *shared) };
         let mut back = Envelope::new(0);
         back.payload[505] = 0xdead;
         unsafe { Envelope::read_shared(&*shared, &mut back) };
         assert_eq!((back.opcode, back.seq, back.generation), (op::INIT, 9, 2));
-        assert_eq!((back.get::<InitRequest>().pc, back.version), (0x4000_8000, 5));
-        assert_eq!(back.get::<InitRequest>().board.as_string(), "compass qmc TWI1 0x2c");
-        back.length = 40; // the registers alone
-        assert_eq!(back.get::<InitRequest>().board.as_string(), "");
+        assert_eq!(back.get::<BoardText>().as_string(), "compass qmc TWI1 0x2c");
         assert_eq!(back.payload[505], 0, "unused payload is cleared, not left from before");
         let mut text = Envelope::new(0);
         text.put_text("UNMAPPED 1 0x100000 4 0x40000010 — ok");

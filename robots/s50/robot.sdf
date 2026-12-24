@@ -81,6 +81,16 @@
       <sim:circuit processor="mcu">imu bmi160 SPI2 PB12 int=PA15</sim:circuit>
       <sim:circuit processor="mcu">charger bq24773 I2C1 0x6a shunt_mohm=10</sim:circuit>
       <sim:circuit processor="mcu">switch 4052 PA0 select=PD11,PD9 supply_switch=PE12 wall_input=0</sim:circuit>
+      <sim:circuit processor="ap">compass_right qmc TWI1 0x2c supply=DLDO3</sim:circuit>
+      <sim:circuit processor="ap">compass_left qmc TWI1 0x2d supply=DLDO3</sim:circuit>
+      <!-- The AXP223 as the boot loader leaves it, register=value. The regulator
+           switches and voltage selectors reproduce the idle regulator readback on
+           one S50 [measured]; the input status is inferred from its power-supply
+           read during cleaning (ACIN present and usable, VBUS absent, battery
+           present and, at zero current, the direction bit Linux shows as battery
+           online). Both GPIO LDOs (0x90..0x93) are disabled: Linux displays their
+           reset selectors as 3.8 V even so. -->
+      <sim:circuit processor="ap">pmic axp22x 0x00=0xc4 0x01=0x20 0x10=0xff 0x12=0x18 0x13=0x80 0x15=0x1a 0x16=0x1a 0x1c=0x04 0x21=0x11 0x22=0x19 0x23=0x1b 0x24=0x19 0x25=0x0a 0x28=0x1a 0x29=0x12 0x2a=0x17 0x90=0x07 0x91=0x1f 0x92=0x07 0x93=0x1f</sim:circuit>
     </sim:circuits>
     <self_collide>false</self_collide>
     <link name="chassis">
@@ -340,7 +350,7 @@
            duration are assumed. -->
       <sensor name="compass_right" type="magnetometer">
         <pose>0.120 -0.085 0.015 0 0 0</pose>
-        <sim:qmc bus="TWI1" supply="DLDO3" address="0x2c">
+        <sim:qmc>
           <sim:trim measured="true">0 1 0</sim:trim>
           <sim:characteristics measured="false">
             <sim:noise_rms_ut>0.2 0.2 2</sim:noise_rms_ut>
@@ -356,7 +366,7 @@
       </sensor>
       <sensor name="compass_left" type="magnetometer">
         <pose>0.120 0.085 0.015 0 0 0</pose>
-        <sim:qmc bus="TWI1" supply="DLDO3" address="0x2d">
+        <sim:qmc>
           <sim:trim measured="true">0 -3 15</sim:trim>
           <sim:characteristics measured="false">
             <sim:noise_rms_ut>0.2 0.2 2</sim:noise_rms_ut>

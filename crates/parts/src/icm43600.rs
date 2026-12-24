@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! TDK InvenSense ICM-43600, a six axis IMU on I2C, as far as InvenSense's
 //! Linux driver for it (`inv_mpu`, `icm43600`) uses it: reset, the indirect
 //! register banks, the data registers, the FIFO's 16 byte packets and its
