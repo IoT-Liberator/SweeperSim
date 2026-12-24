@@ -109,11 +109,11 @@ fn panel_keys_trace_as_a_mask_of_the_pressed_keys() {
     bench.press_key(2, 250);
     bench.watch_pins();
     bench.ticks = 20 + 250 * PER_MS;
-    let due = bench.button.advance(bench.ticks);
+    let due = bench.switches_and_keys.advance(bench.ticks);
     crate::s50_wiring::switches::apply(&bench.mcu, &bench.pinout, due);
     bench.watch_pins();
     bench.ticks += 2 * PER_MS;
-    let due = bench.button.advance(bench.ticks);
+    let due = bench.switches_and_keys.advance(bench.ticks);
     crate::s50_wiring::switches::apply(&bench.mcu, &bench.pinout, due);
     bench.watch_pins();
     assert_eq!(

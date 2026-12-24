@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The serial link between the two processors, as the AP side holds it.
 
-use crate::{slam::AP_CLOCK, tick};
+use crate::{allwinner_r16::AP_CLOCK, tick};
 use super::*;
 
 /// The AP side of ttyS2: what has crossed the link and how far the two
@@ -44,7 +44,7 @@ impl Link {
     /// own boot before the link opened.
     pub(super) fn sample_sync(&mut self, now: u64) -> f64 {
         if self.last.is_some() {
-            let ap = i128::from(AP_CLOCK.tick(now - self.ap_epoch));
+            let ap = i128::from(AP_CLOCK.tick(now) - AP_CLOCK.tick(self.ap_epoch));
             let mcu = i128::from(self.mcu_ticks) - i128::from(self.mcu_epoch);
             self.sync_gap_us = (ap - mcu).abs() as f64 / (tick::PER_MS / 1000) as f64;
             self.sync_peak_us = self.sync_peak_us.max(self.sync_gap_us);

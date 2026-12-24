@@ -2,7 +2,7 @@
 //! Native AP peer. The caller owns virtual time; the MCU worker owns all
 //! board state and its existing, separately joined physics worker.
 
-use crate::slam::AP_CLOCK;
+use crate::allwinner_r16::AP_CLOCK;
 use crate::physics::{Reply, Request};
 use crate::{sensors::lidar::Table, Bench, Options};
 use sweepersim_worker_link::{ring, Event};
@@ -91,7 +91,7 @@ impl ApInputs {
             for event in self.events {
                 // Both clocks start at link-up. A pre-link latch is already
                 // present then. A shortened slice can end at a panel press.
-                let offset = AP_CLOCK.tick(event.tick.saturating_sub(self.from_ap));
+                let offset = AP_CLOCK.tick(event.tick).saturating_sub(AP_CLOCK.tick(self.from_ap));
                 let at = start + offset.min(ticks);
                 while bench.ticks < at {
                     bench.advance_batch(opts, at)?;
@@ -475,9 +475,9 @@ fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame,
         ready: bench.ready.is_some(),
         led_pwm_pct,
         panel_pct,
-        key_pressed: bench.button.any_key_pressed(),
-        key_count: bench.button.key_count,
-        last_key: bench.button.last_key,
+        key_pressed: bench.switches_and_keys.any_key_pressed(),
+        key_count: bench.switches_and_keys.key_count,
+        last_key: bench.switches_and_keys.last_key,
         sense: None,
         inspected: None,
         host_ns: 0,

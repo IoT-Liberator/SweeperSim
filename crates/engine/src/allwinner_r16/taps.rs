@@ -13,10 +13,10 @@ pub(super) const TAP_BATCH: usize = 512;
 /// encoders and the panel keys and bumper switches, as `[tick, channel, a, b]`
 /// with the channel numbers of the MCU bench:
 /// 1 USART1 TX byte, 2 USART2 TX byte, 3 USART2 RX byte, 4 SPI2 (MOSI, MISO),
-/// 5 IMU data-ready level, 6 left encoder PE9 level, 7 right encoder PE11
+/// 5 IMU data-ready level, 6 left encoder level, 7 right encoder
 /// level, 8 panel keys (mask: bit 0 Start/Clean, bit 1 Dock/Home, bit 2 Spot,
-/// set while pressed), 9 bumper switches (mask: bit 0 left PD8, bit 1 right
-/// PD10, set while pressed). Nothing is sent unless asked for, and the run does not depend on it.
+/// set while pressed), 9 bumper switches (mask: bit 0 left, bit 1 right,
+/// set while pressed). Nothing is sent unless asked for, and the run does not depend on it.
 #[derive(Default)]
 pub(super) struct Tap {
     pub(super) on: bool,

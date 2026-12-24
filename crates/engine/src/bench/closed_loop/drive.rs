@@ -8,7 +8,7 @@ impl Bench {
         if self.motion.is_none() {
             if self.power.is_none() { self.connect_power(); }
             s50_wiring::encoders::init(&self.mcu, &self.pinout);
-            s50_wiring::switches::restore(&self.mcu, &self.pinout, &self.robot, &self.button);
+            s50_wiring::switches::restore(&self.mcu, &self.pinout, &self.robot, &self.switches_and_keys);
             if self.physics.is_none() {
                 self.physics = Some(physics::PhysicsHandle::with_robot(self.robot.clone(), self.standalone_bench));
             }
@@ -145,15 +145,15 @@ impl Bench {
                     }
                 }
                 physics::Signal::Drop { side, lifted } => {
-                    s50_wiring::switches::apply(&self.mcu, &self.pinout, [self.button.wheel(side, lifted)]);
+                    s50_wiring::switches::apply(&self.mcu, &self.pinout, [self.switches_and_keys.wheel(side, lifted)]);
                     m.inputs.changes.push((now, format!("wheel {side} lifted {lifted}")));
                 }
                 physics::Signal::Cap { pressed } => {
-                    s50_wiring::switches::apply(&self.mcu, &self.pinout, [self.button.compression(pressed)]);
+                    s50_wiring::switches::apply(&self.mcu, &self.pinout, [self.switches_and_keys.compression(pressed)]);
                     m.inputs.changes.push((now, format!("cap compressed {pressed}")));
                 }
                 physics::Signal::Bin { removed } => {
-                    s50_wiring::switches::apply(&self.mcu, &self.pinout, [self.button.bin(removed)]);
+                    s50_wiring::switches::apply(&self.mcu, &self.pinout, [self.switches_and_keys.bin(removed)]);
                     m.inputs.changes.push((now, format!("bin removed {removed}")));
                 }
                 physics::Signal::Bumper { side, closed } => {
@@ -186,7 +186,7 @@ impl Bench {
             let mask = m.inputs.bumper();
             m.inputs
                 .changes
-                .push((now, format!("PD8/10  {} {}", mask & 1, mask >> 1)));
+                .push((now, format!("bumpers  {} {}", mask & 1, mask >> 1)));
         }
         if m.inputs.cliff() != cliff {
             s50_wiring::floor::update(&self.mcu, &self.pinout, &mut m.floor, m.inputs.ground());

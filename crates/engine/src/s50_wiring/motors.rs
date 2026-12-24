@@ -22,12 +22,7 @@ pub(crate) fn bridge_enabled(mcu: &Mcu, pinout: &Pinout) -> bool {
 /// The PWM fraction of a timer output; none while its timer is stopped or the
 /// channel disconnected, which supplies no power.
 fn pwm(mcu: &Mcu, out: TimerOut) -> Option<f64> {
-    let peek = |offset| mcu.periph_peek(out.base + offset).unwrap_or_default();
-    if peek(0) & 1 == 0 || peek(0x20) & (1 << (4 * (out.channel - 1))) == 0 {
-        return None;
-    }
-    let period = f64::from(peek(0x2c)) + 1.0;
-    Some((f64::from(peek(0x30 + 4 * out.channel)) / period).min(1.0))
+    out.enabled(mcu).then(|| out.compare_share(mcu))
 }
 
 /// Signed PWM fractions at the two wheel outputs. This is an electrical

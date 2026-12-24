@@ -5,7 +5,6 @@ use crate::s50_wiring::pinout::Serial;
 use s50_stm32::Mcu;
 use std::collections::VecDeque;
 
-
 #[derive(Default)]
 pub(crate) struct Terminal {
     wire: VecDeque<(u64, u8)>,

@@ -4,16 +4,52 @@
 //! chips is the process's.
 
 #[path = "common/files.rs"]
-#[allow(dead_code)] // the scratch directory is for other tests
 mod files;
 
-use std::{num::{NonZeroU64, NonZeroUsize}, path::Path, time::{Duration, Instant}};
+use std::{num::{NonZeroU64, NonZeroUsize}, path::{Path, PathBuf}, process::Command, time::{Duration, Instant}};
 use sweepersim_engine::host::{robot_model, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 
+/// The least a library with the extension is: it takes the board and asks for
+/// nothing.
+const LIBRARY: &str = r#"
+use std::ffi::c_void;
+#[no_mangle]
+pub extern "C" fn s50_sil_v1_create(_abi: u32, role: u32) -> *mut c_void {
+    role as usize as *mut c_void
+}
+#[no_mangle]
+pub extern "C" fn s50_sil_v1_step(_: *mut c_void, _: *const u8, _: *const u8, _: *mut u8) -> i32 {
+    0
+}
+#[no_mangle]
+pub extern "C" fn s50_sil_io_v1_step(
+    _: *mut c_void, _: *const u8, _: *const u8, _: *const u8, _: *const u8, _: *mut u8, _: *mut u8,
+) -> i32 {
+    0
+}
+#[no_mangle]
+pub extern "C" fn s50_sil_v1_destroy(_: *mut c_void) {}
+"#;
+
+fn compile(dir: &Path) -> PathBuf {
+    let source = dir.join("board.rs");
+    std::fs::write(&source, LIBRARY).unwrap();
+    let library = files::library(dir, "board");
+    let status = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+        .args(["--edition", "2021", "--crate-type", "cdylib", "-o"])
+        .arg(&library)
+        .arg(&source)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    library
+}
+
 #[test]
 fn a_library_run_builds_no_chip() {
-    let library = files::built_library("dock_firmware_example");
+    let scratch = files::Scratch::new();
+    let library = compile(&scratch.0);
     let slots = ["ap", "mcu"]
         .map(|slot| (SlotId(slot.into()), SlotImage::NativeLibrary { path: library.clone(), abi_version: 1 }));
     let end = VirtualTime(500_000_000);

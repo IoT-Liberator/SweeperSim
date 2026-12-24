@@ -19,10 +19,6 @@
 //! The worker is taken from `SWEEPERSIM_UNICORN_WORKER`, else from beside `sweepersim`
 //! in the same target directory.
 
-#[path = "common/files.rs"]
-#[allow(dead_code)] // the scratch directory is for other tests
-mod files;
-
 use sweepersim_engine::host::{robot_model, CreateOptions, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use std::{
@@ -55,7 +51,18 @@ fn runs_alone() -> std::sync::RwLockWriteGuard<'static, ()> {
 }
 
 fn example_library() -> PathBuf {
-    files::built_library("native_firmware_example")
+    let exe = std::env::current_exe().unwrap();
+    let deps = exe.parent().unwrap();
+    let name = format!("{}native_firmware_example{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+    // Cargo puts test executables in deps/ or build/<crate>/<hash>/out/.
+    // Use the example from this profile only, never a library from PATH.
+    let profile = deps.ancestors().find(|p| p.ends_with("build") || p.ends_with("deps"))
+        .and_then(Path::parent).unwrap_or(deps);
+    let path = [deps.join(&name), profile.join(&name)]
+        .into_iter()
+        .find(|p| p.exists())
+        .unwrap_or_else(|| panic!("{name} not built next to {}; build native-firmware-example", deps.display()));
+    path
 }
 
 fn room() -> PathBuf {

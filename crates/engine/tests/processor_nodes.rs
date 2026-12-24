@@ -6,7 +6,6 @@ mod abi;
 #[path = "common/echo.rs"]
 mod echo_image;
 #[path = "common/files.rs"]
-#[allow(dead_code)] // not every test uses every helper
 mod files;
 use abi::*;
 use echo_image::echo;

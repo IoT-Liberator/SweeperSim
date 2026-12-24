@@ -16,7 +16,6 @@ use search::Window;
 
 use crate::sensors::lidar::Sensor;
 use motion::{MotionExtent, Odometry};
-use crate::tick;
 use std::{
     collections::VecDeque,
     f64::consts::{PI, TAU},
@@ -24,7 +23,6 @@ use std::{
 
 pub const AP_HZ: u64 = 24_000_000;
 pub const MS: u64 = AP_HZ / 1000;
-pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
 pub const LDS_SLOTS: u8 = 90;
 
 pub fn wrap(yaw: f64) -> f64 {

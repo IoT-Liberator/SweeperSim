@@ -155,7 +155,7 @@ fn settle_adc(mcu: &Mcu) {
 
 /// The charger chip and the backup domain around the robot's charging side.
 /// The MCU may also set the clock.
-pub(crate) struct Power {
+pub(crate) struct PowerSection {
     pub(crate) charging: dock::Charging,
     contact: Pin,
     supply_switch: Pin,
@@ -171,7 +171,7 @@ pub(crate) struct Power {
     backup: BackupDomain,
 }
 
-impl Power {
+impl PowerSection {
     pub(crate) fn new(cfg: battery::Config, circuit: PowerCircuit, pinout: &Pinout) -> Result<Self, String> {
         let [id, current, voltage] = circuit.phases;
         if cfg.pack_id_v > circuit.adc_v {

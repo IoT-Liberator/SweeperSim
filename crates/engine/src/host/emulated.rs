@@ -11,7 +11,7 @@
 //! loads, so deadlines other than the configured end and timed inputs other
 //! than that press are reported unsupported rather than approximated.
 
-use crate::{slam::{AP_CLOCK, AP_HZ}, tick};
+use crate::{allwinner_r16::AP_CLOCK, slam::AP_HZ, tick};
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
 use super::lines::{Ack, LineParser, Typed};
 use crate::allwinner_r16;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The panel lamps: electrical high fractions of the four observed outputs.
 //! Never read an advancing timer or infer LED colour or optical brightness.
-use crate::s50_wiring::pinout::Pinout;
+use crate::s50_wiring::pinout::{Pinout, TimerOut};
 use s50_stm32::Mcu;
 
 const APB2: u32 = 0x4002_1018;
@@ -32,55 +32,45 @@ pub(crate) fn high_pct(m: &Mcu, pinout: &Pinout) -> [Option<f64>; 4] {
                 0.
             });
         }
-        let channel = out.channel - 1;
-        if config >> 2 != 2 || !enabled || m.tim_chan_pin(out.timer, channel as u8) != (at.port << 4 | at.pin) as i32 {
+        if config >> 2 != 2 || !enabled || !out.reaches(m, at) {
             return None;
         }
-        if advanced && m.periph_peek(out.base + 0x44)? & (1 << 15) == 0 {
+        if advanced && out.register(m, 0x44) & (1 << 15) == 0 {
             return None; // main output gate
         }
-        pwm(m, out.base, channel)
+        high_share(m, out).map(|share| 100. * share)
     })
 }
 
-/// The compare fraction of the first lamp's timer output, whatever its pin does.
+/// The compare share of the first lamp's timer output, whatever its pin does.
 pub(crate) fn first_compare_pct(m: &Mcu, pinout: &Pinout) -> Option<f64> {
     let out = pinout.lamps[0].1;
-    let arr = m.periph_peek(out.base + 0x2c).unwrap_or(0);
-    (arr > 0).then(|| {
-        let ccr = m.periph_peek(out.base + 0x30 + 4 * out.channel).unwrap_or(0);
-        (f64::from(ccr) / (f64::from(arr) + 1.0) * 100.0).clamp(0.0, 100.0)
-    })
+    (out.register(m, 0x2c) > 0).then(|| out.compare_share(m) * 100.0)
 }
 
-fn pwm(m: &Mcu, base: u32, ch: u32) -> Option<f64> {
-    let cr1 = m.periph_peek(base)?;
-    let ccer = m.periph_peek(base + 0x20)? >> (ch * 4);
-    let channel = m.periph_peek(base + 0x18 + (ch / 2) * 4)? >> (ch % 2 * 8);
-    if cr1 & 1 == 0 || ccer & 1 == 0 || channel & 3 != 0 {
+/// The share of a period in which an output compare channel commands high.
+fn high_share(m: &Mcu, out: TimerOut) -> Option<f64> {
+    let mode = out.mode(m);
+    if !out.enabled(m) || mode & 3 != 0 {
         return None;
     }
-    let mode = (channel >> 4) & 7;
-    let active = match mode {
+    let edge_aligned_up = out.register(m, 0) & 0x70 == 0;
+    let active = match (mode >> 4) & 7 {
         4 => 0.,
         5 => 1.,
-        6 | 7 if cr1 & 0x70 == 0 => {
-            // observed edge-aligned up-counting
-            let arr = m.periph_peek(base + 0x2c)?;
-            if arr == 0 {
+        pwm @ (6 | 7) if edge_aligned_up => {
+            if out.register(m, 0x2c) == 0 {
                 return None;
             }
-            let ccr = m.periph_peek(base + 0x34 + 4 * ch)?;
-            let duty = (f64::from(ccr) / (f64::from(arr) + 1.)).min(1.);
-            if mode == 6 {
-                duty
+            if pwm == 6 {
+                out.compare_share(m)
             } else {
-                1. - duty
+                1. - out.compare_share(m)
             }
         }
         _ => return None,
     };
-    Some(100. * if ccer & 2 == 0 { active } else { 1. - active })
+    Some(if out.inverted(m) { 1. - active } else { active })
 }
 
 #[cfg(test)]

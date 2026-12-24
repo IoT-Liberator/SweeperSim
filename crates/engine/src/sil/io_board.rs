@@ -6,7 +6,7 @@ use crate::{
     dock, physics, robot,
     s50_wiring::{code, floor, power::{self, PowerCircuit}},
     sensors::{
-        board_view::{self, Readings, Station, Switched},
+        board_view::{self, ChargingSide, Readings, Switched},
         battery::ChargeLimits,
         motors,
     },
@@ -16,7 +16,7 @@ use sweepersim_sil::io::{self, IrEdge, Outputs};
 
 /// The charging side with the board's circuit around it, and what they last
 /// showed.
-struct Charge {
+struct LibraryCharging {
     charging: dock::Charging,
     /// The S50's circuit, where the robot has it.
     circuit: Option<PowerCircuit>,
@@ -26,7 +26,7 @@ struct Charge {
     pack: [u16; 3],
 }
 
-impl Charge {
+impl LibraryCharging {
     /// The limits for a requested charge current.
     fn request(&mut self, charge_a: f64) {
         let voltage_v = self.charging.battery.cfg.charged_v;
@@ -43,7 +43,7 @@ impl Charge {
 }
 
 pub(crate) struct IoBoard {
-    power: Option<Charge>,
+    power: Option<LibraryCharging>,
     feedback: motors::Feedback,
     /// The sensor of each of the four receivers of the interface.
     slots: [Option<usize>; 4],
@@ -67,7 +67,7 @@ impl IoBoard {
         let mut feedback = motors::Feedback::new(robot.clone(), 0);
         feedback.sample(&motors::Drive::default(), &motors::Load::default());
         let power = robot.charging.as_ref().map(|side| {
-            let mut board = Charge {
+            let mut board = LibraryCharging {
                 charging: dock::Charging::new(side.power.clone()),
                 circuit: robot.power_circuit.clone(),
                 limits: ChargeLimits { charge_a: 0., voltage_v: 0., input_a: None },
@@ -243,7 +243,7 @@ impl IoBoard {
             wheel_current_a: self.winding_a,
             fan_tach_hz: self.feedback.fan_hz,
             switched: self.switched,
-            station: self.power.as_ref().map(|board| Station {
+            charging_side: self.power.as_ref().map(|board| ChargingSide {
                 charging: &board.charging,
                 contact: board.contact,
                 supply_on: self.charge_enabled(),
@@ -272,5 +272,19 @@ impl IoBoard {
     pub(crate) fn signals(&self, now: u64) -> Vec<(&'static str, &'static str, f64)> {
         let pulses = self.power.as_ref().map_or([0; 3], |b| b.charging.ir.falls);
         board_view::signals(&self.view(now), self.feedback.auxiliary, self.applied.led, pulses)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brush_and_fan_duty_is_resolved_to_a_thousandth() {
+        let mut board = IoBoard::new(robot::s50().clone(), None, None);
+        board.drive(&Outputs { fan: 0.4567, main_brush: -0.6124, side_brush: 1.7, ..Outputs::default() });
+        let drive = board.motor_drive([0.25, -0.25]);
+        assert_eq!(drive.cleaning, [0.457, -0.612, 1.0]);
+        assert_eq!((drive.wheels, drive.fan_powered), ([0.25, -0.25], true));
     }
 }

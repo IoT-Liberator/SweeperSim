@@ -9,7 +9,7 @@
 //! two runs of the same inputs publish the same stamps. `latest` also uses
 //! the wall-paced `CORE` progress lines and serves status and metrics only.
 
-use crate::{slam::AP_CLOCK, tick};
+use crate::{allwinner_r16::AP_CLOCK, tick};
 use crate::session::{
     ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth,
     LocalTicks, Pose, RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,

@@ -38,9 +38,9 @@ struct KeyPress {
     count: u32,
 }
 
-/// Pending cap contact and panel key presses.
+/// The switches' and keys' state.
 #[derive(Default)]
-pub struct Button {
+pub struct SwitchesAndKeys {
     /// Tick at which the cap contact should be released (None = idle).
     pub release_at: Option<u64>,
     /// The physical switches survive a reset of the MCU.
@@ -59,7 +59,7 @@ pub struct Button {
     pub key_count: u32,
 }
 
-impl Button {
+impl SwitchesAndKeys {
     fn cap_change(&self) -> Change {
         change(Contact::Cap, self.cap())
     }
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn reported_cap_follows_the_contact() {
-        let mut b = Button::default();
+        let mut b = SwitchesAndKeys::default();
         assert_eq!(b.compression(true), change(Contact::Cap, true));
         assert!(b.cap());
         b.press(0, 100);
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn contact_assert_and_release_timing() {
-        let mut btn = Button::default();
+        let mut btn = SwitchesAndKeys::default();
         assert!(!btn.pressed);
         assert!(btn.release_at.is_none());
 
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn extension_while_asserted() {
-        let mut btn = Button::default();
+        let mut btn = SwitchesAndKeys::default();
         btn.press(0, 100);
         assert_eq!(btn.count, 1);
         btn.press(50 * PER_MS, 200);
@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn idle_then_two_contacts() {
-        let mut btn = Button::default();
+        let mut btn = SwitchesAndKeys::default();
         // First contact event
         btn.press(0, 50);
         assert_eq!(btn.count, 1);

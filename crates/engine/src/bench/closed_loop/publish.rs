@@ -7,14 +7,8 @@ impl Bench {
     /// What stands at the board's pins, for a viewer.
     pub(crate) fn board_signals(&self) -> Vec<(&'static str, &'static str, f64)> {
         let Some(m) = &self.motion else { return Vec::new() };
-        let switched = crate::sensors::board_view::Switched {
-            bin_removed: self.button.bin_removed,
-            cap: self.button.cap(),
-            wheel_drop: self.button.lifted,
-        };
         let view = crate::s50_wiring::view::view(
-            &self.mcu, &self.pinout, &self.robot, self.ticks, self.power.as_ref(), m.wall.code, switched,
-            m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
+            self, m.wall.code, m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
         );
         let led = crate::s50_wiring::lamps::high_pct(&self.mcu, &self.pinout).map(|p| p.unwrap_or(0.0) / 100.0);
         let pulses = self.power.as_ref().map_or([0; 3], |b| b.charging.ir.falls);

@@ -9,6 +9,7 @@ pub(crate) fn code(share: f64) -> u16 {
 
 pub(crate) mod encoders;
 pub(crate) mod floor;
+mod imu;
 pub(crate) mod lamps;
 pub(crate) mod motors;
 pub(crate) mod pinout;

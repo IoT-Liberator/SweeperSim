@@ -84,7 +84,7 @@ pub(super) fn run_in_process(
 
 pub(crate) mod native {
     use crate::{
-    slam::AP_CLOCK,
+    allwinner_r16::AP_CLOCK,
     tick,
     sensors::lidar::{self, Lidar},
     physics::{PhysicsHandle, Reply, Request, TickReply, SPAN},

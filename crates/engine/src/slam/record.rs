@@ -10,7 +10,7 @@
 
 use sweepersim_s50_serial_link::{Decoder, Tlv7};
 use std::collections::{BTreeMap, VecDeque};
-use super::AP_CLOCK;
+use crate::allwinner_r16::AP_CLOCK;
 use std::fmt::Write as _;
 use std::io::Write;
 

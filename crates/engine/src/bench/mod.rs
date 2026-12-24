@@ -11,12 +11,12 @@ mod firmware_tests {
 pub(crate) mod closed_loop;
 pub(crate) mod line_protocol;
 pub(crate) mod switch_inputs;
-pub(crate) mod usart1_terminal;
+pub(crate) mod service_console;
 pub mod commands;
 
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use crate::{
-    sensors::button,
+    sensors::switches_and_keys,
     sensors::lidar,
     physics,
     robot,
@@ -70,12 +70,12 @@ pub(crate) struct Bench {
     pub(crate) ram_failure: bool,
     pub(crate) ready: Option<u64>,
     pub(crate) next_rx: Option<u64>,
-    pub(crate) service: usart1_terminal::Terminal,
+    pub(crate) service: service_console::Terminal,
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     pub(crate) next_panel: u64,
     pub(crate) rx: std::collections::VecDeque<u8>,
     pub(crate) motion: Option<closed_loop::Motion>,
-    pub(crate) power: Option<s50_wiring::power::Power>,
+    pub(crate) power: Option<s50_wiring::power::PowerSection>,
     /// Whether the motion this bench starts traces the duty of each span.
     pub(crate) trace_duty: bool,
     pub(crate) lidar: Option<lidar::Lidar>,
@@ -98,7 +98,7 @@ pub(crate) struct Bench {
     pub(crate) batch: Vec<VmEvent>,
     pub(crate) resets: Vec<(u64, &'static str)>,
     pub(crate) rx_inactive: usize,
-    pub(crate) button: button::Button,
+    pub(crate) switches_and_keys: switches_and_keys::SwitchesAndKeys,
     /// The turntable state of the interval being run, set by the board.
     pub(crate) table: Option<lidar::Table>,
     /// The STM32 this bench drives. It belongs to the bench and to the
@@ -177,7 +177,7 @@ impl Bench {
             batch: Default::default(),
             resets: Default::default(),
             rx_inactive: Default::default(),
-            button: Default::default(),
+            switches_and_keys: Default::default(),
             table: Default::default(),
             mcu: Default::default(),
             robot,
@@ -219,7 +219,7 @@ impl Bench {
             mcu.rustcpu_load(bytes, FLASH); // boot alias shares the main array
         }
         mcu.set_dbg_idcode(0x1001_6414); // synthetic F103 high-density (256 KiB)
-        s50_wiring::switches::restore(mcu, &self.pinout, &self.robot, &self.button);
+        s50_wiring::switches::restore(mcu, &self.pinout, &self.robot, &self.switches_and_keys);
         if let Some(level) = self.ap_idle {
             let idle = self.pinout.application_idle;
             mcu.gpio_set_input(idle.port, idle.pin, level);
@@ -298,7 +298,7 @@ impl Bench {
             }
         }
         // Apply any physical cap edge before expiring a coincident press.
-        s50_wiring::switches::apply(&self.mcu, &self.pinout, self.button.advance(self.ticks));
+        s50_wiring::switches::apply(&self.mcu, &self.pinout, self.switches_and_keys.advance(self.ticks));
         self.service.inject(&mut self.mcu, self.pinout.service_console, self.ticks)?;
         if self.next_rx.is_some_and(|at| self.ticks >= at) {
             let link = self.pinout.application_link;
@@ -340,11 +340,11 @@ impl Bench {
             // Use applied levels only, including encoder transitions between
             // two physics boundaries. Several edges can share the same tick.
             let mut bits = u32::from(keys) | (u32::from(bumpers) << 3)
-                | (u32::from(self.button.cap()) << 9) | (u32::from(self.button.bin_removed) << 10)
+                | (u32::from(self.switches_and_keys.cap()) << 9) | (u32::from(self.switches_and_keys.bin_removed) << 10)
                 | (u32::from(m.inputs.cliff()) << 12);
             for side in 0..2 {
                 bits |= u32::from(m.levels[side]) << (5 + side);
-                bits |= u32::from(self.button.lifted[side]) << (7 + side);
+                bits |= u32::from(self.switches_and_keys.lifted[side]) << (7 + side);
             }
             if let Some(board) = &self.power {
                 bits |= u32::from(board.charging.seated) << 11;
@@ -388,7 +388,7 @@ impl Bench {
             }
             if self.console.ends_with(READY) && self.ready.is_none() {
                 self.ready = Some(self.ticks);
-        s50_wiring::switches::idle_keys(&self.mcu, &self.pinout);
+                s50_wiring::switches::idle_keys(&self.mcu, &self.pinout);
                 if !opts.live {
                     println!(
                         "VTOR={:#010x} HCLK={} Hz",
@@ -462,7 +462,7 @@ impl Bench {
             .into_iter()
             .chain(self.next_rx)
             .chain(self.service.deadline())
-            .chain(self.button.release_at)
+            .chain(self.switches_and_keys.release_at)
             .chain(self.motion.as_ref().and_then(|m| m.next))
             .chain(self.power.as_ref().and_then(|b| b.charging.ir.next))
             .chain(self.power.as_ref().filter(|_| self.motion.is_none()).map(|b| b.charging.next_sample()))

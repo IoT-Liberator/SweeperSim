@@ -185,7 +185,7 @@ impl Recorder {
         ticks: u64,
         duty: [f64; 2],
         motors: &crate::sensors::motors::Feedback,
-        board: Option<&crate::s50_wiring::power::Power>,
+        board: Option<&crate::s50_wiring::power::PowerSection>,
         mcu: &s50_stm32::Mcu,
     ) {
         if !self.power_enabled || self.failure.is_some() {

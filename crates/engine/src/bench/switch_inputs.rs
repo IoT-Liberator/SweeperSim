@@ -32,7 +32,7 @@ impl Inputs {
     pub fn ground(&self) -> [bool; 8] {
         std::array::from_fn(|i| self.cliff & (1 << i) == 0)
     }
-    /// Bumper switches applied to PD8 (bit 0) and PD10 (bit 1).
+    /// The closed bumper switches: bit 0 left, bit 1 right.
     pub fn bumper(&self) -> u8 {
         self.bumper
     }

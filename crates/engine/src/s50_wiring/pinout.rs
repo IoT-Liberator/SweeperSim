@@ -35,6 +35,47 @@ pub(crate) struct TimerOut {
     pub channel: u32,
 }
 
+impl TimerOut {
+    /// The timer's register at `offset`.
+    pub(crate) fn register(self, mcu: &Mcu, offset: u32) -> u32 {
+        mcu.periph_peek(self.base + offset).unwrap_or_default()
+    }
+
+    /// The bits this channel has in the capture/compare enable register.
+    fn enable_bits(self, mcu: &Mcu) -> u32 {
+        self.register(mcu, 0x20) >> (4 * (self.channel - 1))
+    }
+
+    /// The counter runs and the channel's output is connected.
+    pub(crate) fn enabled(self, mcu: &Mcu) -> bool {
+        self.register(mcu, 0) & 1 != 0 && self.enable_bits(mcu) & 1 != 0
+    }
+
+    pub(crate) fn inverted(self, mcu: &Mcu) -> bool {
+        self.enable_bits(mcu) & 2 != 0
+    }
+
+    /// The channel's byte of its capture/compare mode register.
+    pub(crate) fn mode(self, mcu: &Mcu) -> u32 {
+        let channel = self.channel - 1;
+        (self.register(mcu, 0x18 + channel / 2 * 4) >> (channel % 2 * 8)) & 0xff
+    }
+
+    pub(crate) fn compare(self, mcu: &Mcu) -> u32 {
+        self.register(mcu, 0x30 + 4 * self.channel)
+    }
+
+    /// The compare value as a share of the period.
+    pub(crate) fn compare_share(self, mcu: &Mcu) -> f64 {
+        (f64::from(self.compare(mcu)) / (f64::from(self.register(mcu, 0x2c)) + 1.0)).min(1.0)
+    }
+
+    /// Whether the chip routes this output to `at` as it is configured now.
+    pub(crate) fn reaches(self, mcu: &Mcu, at: Pin) -> bool {
+        mcu.tim_chan_pin(self.timer, (self.channel - 1) as u8) == (at.port << 4 | at.pin) as i32
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Serial {
     pub base: u32,

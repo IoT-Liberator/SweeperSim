@@ -48,16 +48,16 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     b.restart_motion();
     assert_eq!(pins(&b), [true, true, false, true]);
     assert_eq!(b.deadline(3 * PER_MS), b.ticks); // physical snapshot is due immediately
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, b.button.advance(at + 1 + PER_MS));
-    assert!(!b.button.pressed && b.button.cap());
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, b.switches_and_keys.advance(at + 1 + PER_MS));
+    assert!(!b.switches_and_keys.pressed && b.switches_and_keys.cap());
     assert!(!b.mcu.gpio_read_input(3, 0));
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.button.compression(false)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.switches_and_keys.compression(false)]);
     assert!(b.mcu.gpio_read_input(3, 0));
     b.press_cap(1);
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.button.compression(true)]);
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.button.compression(false)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.switches_and_keys.compression(true)]);
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.switches_and_keys.compression(false)]);
     assert!(!b.mcu.gpio_read_input(3, 0));
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, b.button.advance(b.ticks + PER_MS));
+    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, b.switches_and_keys.advance(b.ticks + PER_MS));
     assert!(b.mcu.gpio_read_input(3, 0));
 }
 
@@ -116,7 +116,7 @@ fn real_mcu_switches_and_protection() {
             if (start - 100..start).contains(&ms) && drive.iter().all(|v| v.abs() > 0.) {
                 moving[i] = true;
             }
-            if (start..start + 1000).contains(&ms) && b.button.lifted[i] && drive == [0.; 2] {
+            if (start..start + 1000).contains(&ms) && b.switches_and_keys.lifted[i] && drive == [0.; 2] {
                 first_brake[i].get_or_insert(ms + 1);
             }
         }
@@ -130,7 +130,7 @@ fn real_mcu_switches_and_protection() {
         brushing |= (11500..12000).contains(&ms) && main;
         // The controller repeats the main request at 12.5 and 13 s.
         if (12600..13400).contains(&ms) {
-            assert_eq!(b.button.lifted, [true; 2]);
+            assert_eq!(b.switches_and_keys.lifted, [true; 2]);
             assert_ne!(b.motion.as_ref().unwrap().inputs.cliff(), 0);
             assert!(!main, "main bridge re-enabled at {ms} ms");
             inhibited = true;

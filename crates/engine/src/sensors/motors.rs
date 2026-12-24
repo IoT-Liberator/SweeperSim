@@ -70,7 +70,7 @@ impl Default for Load {
 
 /// What a sample leaves at the board's inputs.
 #[derive(Debug)]
-pub(crate) struct Sampled {
+pub(crate) struct MotorSense {
     /// Left wheel, right wheel, fan, main brush, side brush.
     pub sense: [f64; 5],
     /// The tachometer's new level, when it changed.
@@ -115,7 +115,7 @@ impl Feedback {
     }
 
     /// None for a robot that senses nothing of its motors.
-    pub(crate) fn sample(&mut self, drive: &Drive, load: &Load) -> Option<Sampled> {
+    pub(crate) fn sample(&mut self, drive: &Drive, load: &Load) -> Option<MotorSense> {
         let model = self.robot.motor_feedback.as_ref()?;
         let Drive { wheels: duty, cleaning, fan_powered } = *drive;
         let Load { winding_a, pack_v, brush_contact } = *load;
@@ -171,7 +171,7 @@ impl Feedback {
             self.tach.set_rate(f64::from(self.fan_hz));
             None
         };
-        Some(Sampled { sense: self.sense, tach })
+        Some(MotorSense { sense: self.sense, tach })
     }
 
     /// Run the tachometer to `now`: its new level, when it changed.

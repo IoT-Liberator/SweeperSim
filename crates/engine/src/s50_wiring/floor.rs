@@ -35,15 +35,11 @@ fn lit(mcu: &Mcu, pinout: &Pinout) -> bool {
     if !(9..=11).contains(&config) {
         return at.output(mcu);
     }
-    let timer = |offset| mcu.periph_peek(out.base + offset).unwrap_or_default();
-    let channel = out.channel - 1;
-    let enable = timer(0x20) >> (4 * channel);
-    let mode = (timer(0x18 + channel / 2 * 4) >> (channel % 2 * 8)) & 0x73;
-    let routed = mcu.tim_chan_pin(out.timer, channel as u8) == (at.port << 4 | at.pin) as i32;
-    if !routed || timer(0x00) & 1 == 0 || enable & 1 == 0 || mode != 0x60 {
+    let pwm1 = out.mode(mcu) & 0x73 == 0x60;
+    if !out.reaches(mcu, at) || !out.enabled(mcu) || !pwm1 {
         return false;
     }
-    (timer(0x24) < timer(0x34 + 4 * channel)) ^ (enable & 2 != 0)
+    (out.register(mcu, 0x24) < out.compare(mcu)) ^ out.inverted(mcu)
 }
 
 /// The order in which the board's view and the firmware interface give the

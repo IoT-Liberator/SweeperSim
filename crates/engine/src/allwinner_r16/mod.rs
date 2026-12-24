@@ -28,7 +28,10 @@ use processor::Processor;
 
 use crate::allwinner_r16::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
-use crate::{slam::{AP_CLOCK, AP_HZ}, tick};
+use crate::{slam::AP_HZ, tick};
+
+/// The R16's counter, 24 MHz.
+pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
 use crate::allwinner_r16::peer::{ApInputs, Frame, Peer, RaySample};
 use crate::allwinner_r16::worker::{Soc, WorkerConfig};
 use crate::slam::record::{self as slam_record, Epochs, Recorder};

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The board side of the microcontroller: requests, steps and what comes back.
 
-use crate::{slam::AP_CLOCK, tick};
+use crate::{allwinner_r16::AP_CLOCK, tick};
 use super::*;
 
 impl Board {
@@ -94,7 +94,7 @@ impl Board {
         let mut moved = None;
         if !pending.is_empty() {
             if delta > 0 {
-                moved = Some(self.request(AP_CLOCK.tick(delta), pending, out)?);
+                moved = Some(self.request(AP_CLOCK.tick(now) - AP_CLOCK.tick(last), pending, out)?);
             } else {
                 let state = self.request(0, pending, out)?;
                 if force {
@@ -109,7 +109,7 @@ impl Board {
         }
         let state = match moved {
             Some(state) => state,
-            None => self.request(AP_CLOCK.tick(delta), ApInputs::default(), out)?,
+            None => self.request(AP_CLOCK.tick(now) - AP_CLOCK.tick(last), ApInputs::default(), out)?,
         };
         self.link.last = Some(now);
         self.link.sample_sync(now);

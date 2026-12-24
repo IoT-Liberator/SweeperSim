@@ -7,8 +7,8 @@
 //! LiDAR ray-casting) runs on the persistent `sweepersim-physics` worker thread.
 //! This module keeps the MCU-side bookkeeping: sequence numbers, TLV
 //! reports, and the queue of input changes the worker has computed ahead.
-//! All `s50_stm32` peripheral writes happen here on the MCU thread, never
-//! on the worker.
+//! The chip is written only on the MCU thread, by `s50_wiring`, never by the
+//! worker.
 //!
 //! At each 2.5 ms boundary the worker integrates the span that starts there
 //! with the duties held, which are the time-weighted means of the drive

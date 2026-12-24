@@ -6,7 +6,7 @@
 use crate::{
     robot::Robot,
     s50_wiring::pinout::{Level, Pin, Pinout},
-    sensors::button::{Button, Change, Contact},
+    sensors::switches_and_keys::{SwitchesAndKeys, Change, Contact},
 };
 use s50_stm32::Mcu;
 
@@ -30,8 +30,8 @@ pub(crate) fn apply(mcu: &Mcu, pinout: &Pinout, changes: impl IntoIterator<Item 
 
 /// Explicit levels on every switch input and on the board revision straps,
 /// after power-up or a reset.
-pub(crate) fn restore(mcu: &Mcu, pinout: &Pinout, robot: &Robot, button: &Button) {
-    let mut all = button.switches().into_iter();
+pub(crate) fn restore(mcu: &Mcu, pinout: &Pinout, robot: &Robot, keys: &SwitchesAndKeys) {
+    let mut all = keys.switches().into_iter();
     apply(mcu, pinout, all.next()); // the cap
     drive_revision(mcu, pinout, robot);
     apply(mcu, pinout, all);

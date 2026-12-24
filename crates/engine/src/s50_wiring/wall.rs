@@ -33,7 +33,7 @@ impl Wall {
         self.code = Some(code);
     }
 
-    pub(crate) fn update(&mut self, mcu: &Mcu, pinout: &Pinout, board: Option<&crate::s50_wiring::power::Power>) {
+    pub(crate) fn update(&mut self, mcu: &Mcu, pinout: &Pinout, board: Option<&crate::s50_wiring::power::PowerSection>) {
         use s50_stm32::peripherals::gpio::AnalogMux;
         let response = self.response.as_ref();
         let pair = |at: Pin| [at.port, at.pin];

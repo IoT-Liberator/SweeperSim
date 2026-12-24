@@ -10,7 +10,7 @@ use super::*;
 pub enum Signal {
     /// The single optical channel of the left (0) or right (1) wheel.
     Encoder { wheel: usize, high: bool },
-    /// Left (PD8) or right (PD10) bumper switch.
+    /// Left or right bumper switch.
     Bumper { side: usize, closed: bool },
     /// Hanging suspension and physical scanner-cap compression.
     Drop { side: usize, lifted: bool },
@@ -121,7 +121,7 @@ pub struct Snapshot {
     /// Shell displacement seen by the left and right switch, mm.
     pub compression: [f64; 2],
     /// Floor sensors that see their light return: floor below and the
-    /// emitters on (PD15 at the latest step).
+    /// emitters on (as at the latest step).
     #[allow(dead_code)]
     pub returns: [bool; 4],
     /// Wheels hanging past their drop switch trigger.
@@ -144,8 +144,8 @@ pub enum Request {
     /// Enable recording from the first boundary, independent of UI readers.
     Record,
     /// Integrate the span `[now, now + SPAN)` with the duties read at `now`
-    /// and return its input changes. `illuminated` is PD15, the floor
-    /// sensors' emitters, at `now`.
+    /// and return its input changes. `illuminated` says whether the floor
+    /// sensors' emitters are on at `now`.
     Step {
         /// None is the mechanical input of a legacy trace or native rig.
         supply_v: Option<f64>,

@@ -6,8 +6,8 @@
 //! Experiment: step-rx-timed AP_TICKS AP_OFFSET HEX [AP_OFFSET HEX ...].
 //! Offsets are relative to the step start, in 24 MHz AP ticks, inclusive of the end.
 //! Output: one JSON line per request except quit.
-//! "lds-bumper PER_MS" asserts PD0 (LDS bumper contact, active-low) for PER_MS virtual milliseconds.
-//! "button PER_MS" presses KeyA (PD7, Start/Clean) for PER_MS virtual milliseconds.
+//! "lds-bumper PER_MS" closes the LDS bumper contact for PER_MS virtual milliseconds.
+//! "button PER_MS" presses KeyA (Start/Clean) for PER_MS virtual milliseconds.
 //! "key A|B|C PER_MS" presses the named panel key for PER_MS virtual milliseconds.
 //! Once stopped the board remains inspectable until EOF or quit.
 use crate::robot::Robot;
@@ -126,24 +126,24 @@ fn snapshot(
     } else {
         out.push_str("null");
     }
-    // ldsBumper: PD0 spring-suspended top-turret contact (active-low).
+    // ldsBumper: the spring-suspended top-turret contact.
     // Compression and the timed command are independent sources.
     write!(
         out,
         ",\"ldsBumper\":{{\"pressed\":{},\"count\":{},\"releaseAt\":{}}}",
-        bench.button.cap(),
-        bench.button.count,
-        bench.button.release_at.map_or_else(|| "null".to_string(), |t| t.to_string()),
+        bench.switches_and_keys.cap(),
+        bench.switches_and_keys.count,
+        bench.switches_and_keys.release_at.map_or_else(|| "null".to_string(), |t| t.to_string()),
     )
     .unwrap();
-    // button: panel key summary (KeyA=PD7 Start, KeyB=PB4 Home, KeyC=PE14 Spot).
-    // "button PER_MS" and "key A|B|C PER_MS" drive active-low momentary presses.
+    // button: panel key summary (KeyA Start, KeyB Home, KeyC Spot).
+    // "button PER_MS" and "key A|B|C PER_MS" drive momentary presses.
     write!(
         out,
         ",\"button\":{{\"anyPressed\":{},\"keyCount\":{},\"lastKey\":{}}}",
-        bench.button.any_key_pressed(),
-        bench.button.key_count,
-        bench.button.last_key.map_or("null".to_string(), |n| format!("\"{}\"", n)),
+        bench.switches_and_keys.any_key_pressed(),
+        bench.switches_and_keys.key_count,
+        bench.switches_and_keys.last_key.map_or("null".to_string(), |n| format!("\"{}\"", n)),
     )
     .unwrap();
     out.push_str("}\n");
@@ -160,10 +160,10 @@ enum Command {
     Lidar(usize, usize, f64, [f64; 3], String, Option<[f64; 4]>, crate::scene::geometry_files::GroundSpec),
     /// A command refused with its own reason.
     Bad(String),
-    /// lds-bumper PER_MS — assert the PD0 LDS bumper contact for PER_MS virtual milliseconds.
+    /// lds-bumper PER_MS — close the LDS bumper contact for PER_MS virtual milliseconds.
     LdsBumper(u64),
     Bin { removed: bool },
-    /// button PER_MS — press KeyA (PD7, Start/Clean) for PER_MS virtual milliseconds.
+    /// button PER_MS — press KeyA (Start/Clean) for PER_MS virtual milliseconds.
     Button(u64),
     /// key A|B|C PER_MS — press named panel key for PER_MS virtual milliseconds.
     Key(usize, u64),

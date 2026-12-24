@@ -13,7 +13,7 @@ pub(crate) struct Switched {
 }
 
 /// The charging side and what the board's inputs show of it.
-pub(crate) struct Station<'a> {
+pub(crate) struct ChargingSide<'a> {
     pub charging: &'a Charging,
     pub contact: bool,
     pub supply_on: bool,
@@ -30,7 +30,7 @@ pub(crate) struct Readings<'a> {
     pub wheel_current_a: [f64; 2],
     pub fan_tach_hz: u32,
     pub switched: Switched,
-    pub station: Option<Station<'a>>,
+    pub charging_side: Option<ChargingSide<'a>>,
 }
 
 pub(crate) fn view(r: Readings) -> Board {
@@ -50,18 +50,18 @@ pub(crate) fn view(r: Readings) -> Board {
         | set(io::CAP_PRESSED, r.switched.cap)
         | set(io::WHEEL_DROP_LEFT, r.switched.wheel_drop[0])
         | set(io::WHEEL_DROP_RIGHT, r.switched.wheel_drop[1]);
-    let Some(station) = r.station else { return view };
-    let charging = station.charging;
+    let Some(side) = r.charging_side else { return view };
+    let charging = side.charging;
     let battery = &charging.battery;
     view.flags |= io::BATTERY
-        | set(io::DOCK_PRESENT, station.contact)
+        | set(io::DOCK_PRESENT, side.contact)
         | set(io::DOCK_PILOT, charging.pilot_active)
-        | set(io::CHARGE_GATE, station.supply_on)
+        | set(io::CHARGE_GATE, side.supply_on)
         | set(io::CHARGING, battery.cell_a > 0.0)
         | set(io::BATTERY_CUT, battery.cut);
     view.ir_levels =
-        station.ir_levels.iter().enumerate().fold(0, |mask, (i, &high)| mask | (u32::from(high) << i));
-    view.battery_adc = station.pack;
+        side.ir_levels.iter().enumerate().fold(0, |mask, (i, &high)| mask | (u32::from(high) << i));
+    view.battery_adc = side.pack;
     view.battery_v = battery.terminal_v;
     view.battery_a = battery.cell_a;
     view.battery_c = battery.temp_c;
