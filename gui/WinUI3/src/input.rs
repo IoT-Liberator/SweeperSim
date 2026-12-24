@@ -5,11 +5,12 @@ use crate::panels;
 use crate::window::refresh_now;
 use crate::{access, get};
 use naui_windows::Canvas;
+use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
-use naui_winui3::Microsoft::UI::Xaml::RoutedEventHandler;
+use naui_winui3::Microsoft::UI::Xaml::{FocusState, RoutedEventHandler};
 use windows::Foundation::TypedEventHandler;
-use windows_core::Result;
+use windows_core::{Interface, Result};
 
 /// The keyboard: the UART0 field and the window's shortcuts.
 pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
@@ -55,11 +56,19 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
         } else {
             return Ok(());
         };
+        // Space is typed or presses what has the focus before it runs or pauses.
+        if command == "Play" && wants_space(&key.OriginalSource()?) {
+            return Ok(());
+        }
         if !key.Handled()? && !key.KeyStatus()?.WasKeyDown {
             access(|s| {
                 if get::<UIElement>(&s.root, "Setup")?.Visibility()? != Visibility::Visible {
                     s.click(command)?;
                     key.SetHandled(true)?;
+                    // The focus may have been on the page that left.
+                    if panels::VIEWS.contains(&command) {
+                        get::<Control>(&s.root, "Play")?.Focus(FocusState::Programmatic)?;
+                    }
                 }
                 Ok(())
             })?;
@@ -68,6 +77,14 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
         Ok(())
     }))?;
     Ok(())
+}
+
+/// Text fields, buttons and pickers use Space themselves.
+fn wants_space(source: &windows_core::IInspectable) -> bool {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::{ButtonBase, Selector};
+    source.cast::<TextBox>().is_ok()
+        || source.cast::<ButtonBase>().is_ok()
+        || source.cast::<Selector>().is_ok()
 }
 
 /// Every button sends its name to the screen.

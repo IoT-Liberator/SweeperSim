@@ -136,17 +136,19 @@ fn session_actions(
     actions.add(
         "play",
         "",
-        shortcuts::RUN_PAUSE,
+        "",
         Box::new(move || {
-            if w.upgrade()
+            // Not while a dialog is in front, as the session settings are.
+            let in_dialog = w
+                .upgrade()
                 .and_then(|w| gtk::prelude::GtkWindowExt::focus(&w))
-                .is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::Button>())
-            {
-                return;
+                .is_some_and(|f| f.ancestor(adw::Dialog::static_type()).is_some());
+            if !in_dialog {
+                s.borrow_mut().play()
             }
-            s.borrow_mut().play()
         }),
     );
+    run_on_space(win);
     let s = st.clone();
     actions.add(
         "step",
@@ -172,6 +174,18 @@ fn session_actions(
         shortcuts::STOP,
         Box::new(move || s.borrow_mut().stop()),
     );
+}
+
+/// An application accelerator would take Space before the focused widget does.
+/// This one acts only on a key that nothing else wanted: a text field types it
+/// and a focused button or switch is pressed.
+fn run_on_space(win: &adw::ApplicationWindow) {
+    let keys = gtk::ShortcutController::new();
+    keys.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string(shortcuts::RUN_PAUSE),
+        Some(gtk::NamedAction::new("win.play")),
+    ));
+    win.add_controller(keys);
 }
 
 /// The CSV exports.
