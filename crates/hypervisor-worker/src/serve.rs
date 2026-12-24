@@ -31,8 +31,8 @@ mod worker {
     use crate::{fdt, linux, rk3308, Native};
     use std::collections::VecDeque;
     use sweepersim_chip_rockchip_rk3308::{boot, Nand};
-    use sweepersim_rockchip_nand::Geometry;
     use sweepersim_cpu::vcpu::{Reg, Vcpu};
+    use sweepersim_rockchip_nand::Geometry;
     use sweepersim_worker_link::endpoint::WorkerArgs;
     use sweepersim_worker_link::layout::{Profile, PROFILE_A64_VIRT, PROFILE_RK3308};
     use sweepersim_worker_link::proto::{

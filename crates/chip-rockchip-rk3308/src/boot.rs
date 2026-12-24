@@ -42,11 +42,17 @@ fn partition(disk: &[u8]) -> Result<&[u8], String> {
     let (count, size) = (le32(header, 80)?.min(256), le32(header, 84)?);
     for n in 0..count {
         let entry = bytes(disk, table.saturating_add(n.saturating_mul(size)), 128)?;
-        let name = entry[56..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]]));
+        let name = entry[56..]
+            .chunks(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]));
         if name.take_while(|&c| c != 0).eq(PARTITION.encode_utf16()) {
             let (first, last) = (le64(entry, 32)?, le64(entry, 40)?);
             let length = last.saturating_sub(first).saturating_add(1);
-            return bytes(disk, first.saturating_mul(SECTOR), length.saturating_mul(SECTOR));
+            return bytes(
+                disk,
+                first.saturating_mul(SECTOR),
+                length.saturating_mul(SECTOR),
+            );
         }
     }
     Err(format!("flash image: no partition {PARTITION}"))
@@ -77,7 +83,9 @@ fn kernel(stored: &[u8]) -> Result<Cow<'_, [u8]>, String> {
     if !stored.starts_with(&lz4::MAGIC) {
         return Ok(Cow::Borrowed(stored));
     }
-    lz4::frame(stored).map(Cow::Owned).map_err(|e| format!("flash image: the packed kernel: {e}"))
+    lz4::frame(stored)
+        .map(Cow::Owned)
+        .map_err(|e| format!("flash image: the packed kernel: {e}"))
 }
 
 pub fn read(disk: &[u8]) -> Result<Boot<'_>, String> {
@@ -89,7 +97,8 @@ pub fn read(disk: &[u8]) -> Result<Boot<'_>, String> {
     if page == 0 {
         return Err("flash image: the boot image has no page size".into());
     }
-    let (kernel_size, ramdisk_size, second_size) = (le32(boot, 8)?, le32(boot, 16)?, le32(boot, 24)?);
+    let (kernel_size, ramdisk_size, second_size) =
+        (le32(boot, 8)?, le32(boot, 16)?, le32(boot, 24)?);
     let ramdisk_at = page + kernel_size.next_multiple_of(page);
     let second_at = ramdisk_at + ramdisk_size.next_multiple_of(page);
     Ok(Boot {
@@ -140,12 +149,21 @@ mod tests {
 
     #[test]
     fn the_kernel_and_its_tree_come_from_the_boot_partition() {
-        assert_eq!(read(&disk()), Ok(Boot { kernel: Cow::Borrowed(&b"kernel"[..]), tree: b"tree" }));
+        assert_eq!(
+            read(&disk()),
+            Ok(Boot {
+                kernel: Cow::Borrowed(&b"kernel"[..]),
+                tree: b"tree"
+            })
+        );
     }
 
     #[test]
     fn a_disk_without_them_says_what_is_missing() {
-        assert_eq!(read(&[0; 4096]), Err("flash image: no partition table".into()));
+        assert_eq!(
+            read(&[0; 4096]),
+            Err("flash image: no partition table".into())
+        );
         let mut cut = disk();
         cut.truncate(4 * SECTOR + 3000);
         assert!(read(&cut).unwrap_err().contains("cut short"));

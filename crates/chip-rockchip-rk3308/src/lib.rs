@@ -14,12 +14,12 @@
 //! outside the modelled blocks answers nothing, so the caller can name it.
 
 pub mod boot;
-mod lz4;
 mod cru;
 mod dma;
 mod gpio;
 mod grf;
 mod i2c;
+mod lz4;
 mod nand;
 mod nandc;
 mod pwm;
