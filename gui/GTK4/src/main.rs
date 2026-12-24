@@ -7,7 +7,7 @@ mod inspector;
 mod mcu_page;
 mod mechanics_page;
 mod menu;
-mod probe;
+mod self_test;
 mod renderer;
 mod simulation_page;
 mod widgets;
@@ -195,7 +195,7 @@ fn parse() -> Result<(Settings, bool, Option<String>), String> {
     if let Some(mode) = check.as_deref() {
         match mode {
             "native" | "bench" | "echo" => {
-                cfg = probe::fixture(mode)?;
+                cfg = self_test::fixture(mode)?;
             }
             "board" if cfg.board() => (),
             _ => {

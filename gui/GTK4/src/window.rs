@@ -4,7 +4,7 @@ use crate::dock::{analyzer, consoles, dock, Analyzer, Consoles, Dock};
 use crate::mcu_page::{focus_page, Focus};
 use crate::mechanics_page::{mechanics_page, Mechanics};
 use crate::menu::menu;
-use crate::probe;
+use crate::self_test;
 use crate::simulation_page::{
     robot_card, scene_key, scene_view, scope_controls, telemetry_card, RobotCard, ScenePane,
     TelemetryCard,
@@ -133,8 +133,8 @@ impl Ui {
         let mut version = 0;
         let mut stamp = None;
         let compact = Cell::new(None);
-        let mut probe = check.map(|mode| {
-            probe::Probe::new(
+        let mut self_test = check.map(|mode| {
+            self_test::SelfTest::new(
                 mode,
                 self.mech.models.clone(),
                 self.mech.subjects.clone(),
@@ -187,7 +187,7 @@ impl Ui {
                     self.refresh(&s);
                 }
             }
-            if let Some(test) = &mut probe {
+            if let Some(test) = &mut self_test {
                 test.tick(&state, &win);
             }
             glib::ControlFlow::Continue

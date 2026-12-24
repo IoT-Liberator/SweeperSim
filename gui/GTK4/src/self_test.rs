@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Instant;
 use sweepersim_gui_shared::Settings;
 use sweepersim_gui_shared::HZ;
-pub struct Probe {
+pub struct SelfTest {
     mode: String,
     models: Choice,
     subjects: Choice,
@@ -25,7 +25,7 @@ pub struct Probe {
     moved: bool,
     turned: bool,
 }
-impl Probe {
+impl SelfTest {
     pub fn new(
         mode: String,
         models: Choice,
