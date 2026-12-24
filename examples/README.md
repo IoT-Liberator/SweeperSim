@@ -44,6 +44,6 @@ The other folders:
 
 | Folder | What it is |
 |---|---|
-| [`sweep-s50`](sweep-s50) | A real one: two processors of the S50 that share only bytes; cleaning, docking, replay |
+| [`sweep`](sweep) | A real one: a core that knows no robot, and a target for the S50 (two processors that share only bytes) and the K10+ (one); cleaning, docking, replay |
 | [`linux-s50`](linux-s50) | Your own Linux program on the S50's emulated application processor |
 | [`linux-k10plus`](linux-k10plus) | A Linux program for the SwitchBot K10+'s application processor, run virtualised |

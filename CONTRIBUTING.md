@@ -30,8 +30,8 @@ The tests that need no image, as CI runs them:
 source ./env.sh
 # The MCP tests of the workspace load these example libraries.
 cargo test --release --locked --workspace
-cargo build --release --locked --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
-cargo test --release --locked --manifest-path examples/sweep-s50/Cargo.toml --target-dir target -- --include-ignored
+cargo build --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target
+cargo test --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
 ```
 
 Two physics fixture tests (the committed duty trace and the IMU sequence) were recorded with the release profile and are skipped in debug builds. The ignored tests need images that you dumped from your own robot, or a built Unicorn. They are never in the repository, and CI cannot supply them. In a pull request, say which tests you ran and which you could not.

@@ -30,8 +30,8 @@ use replay_child::*;
 const LAYERS: [&str; 5] = ["truth", "sensors", "actuators", "board", "link"];
 /// The example firmware beside the server, which is any robot.
 const DEMO: &str = "minimal_universal";
-/// The cleaning demo, for the robot it says it is made for.
-const SWEEP: &str = "sweep_firmware";
+/// The cleaning demo, each for the robot it says it is made for.
+const SWEEPS: [&str; 2] = ["sweep_s50", "sweep_k10plus"];
 const MAX_INPUTS: usize = 64;
 /// Characters of one console line a reply carries.
 const CONSOLE_LINE: usize = 16_000;
@@ -238,12 +238,17 @@ impl Adapter {
             let file = format!("{}{name}{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
             std::env::current_exe().ok().map(|e| e.with_file_name(file)).filter(|p| p.is_file())
         };
-        for (id, file, kind) in [
-            (DEMO, DEMO, "firmware_library"),
-            (SWEEP, SWEEP, "firmware_library"),
-        ] {
-            if let Some(path) = beside(file) {
-                artifacts.insert(id.to_owned(), Artifact { kind, path, kernel: None, tree: None, initrd: None, origin: "builtin" });
+        for id in SWEEPS.into_iter().chain([DEMO]) {
+            if let Some(path) = beside(id) {
+                let artifact = Artifact {
+                    kind: "firmware_library",
+                    path,
+                    kernel: None,
+                    tree: None,
+                    initrd: None,
+                    origin: "builtin",
+                };
+                artifacts.insert(id.to_owned(), artifact);
             }
         }
         for (slot, value) in &options.libraries {

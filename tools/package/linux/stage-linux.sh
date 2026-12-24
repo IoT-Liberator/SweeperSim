@@ -7,13 +7,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 [ $# -eq 1 ] || { echo "usage: $0 PREFIX" >&2; exit 2; }
-app=org.iotliberator.SweeperSim
+# The domain is iot-liberator.org; an application ID may not have a hyphen there.
+app=org.iot_liberator.SweeperSim
 files=$1
 bin=$files/lib/sweepersim
 licenses=$files/share/licenses/$app
 mkdir -p "$files/bin" "$files/share/applications" "$files/share/icons" \
  "$bin"/{worker,robots,scenes,tools/telemetry} "$licenses"
-install -m 755 target/release/{sweepersim-gtk,sweepersim-unicorn-worker,libsweepersim_engine.so,libsweep_firmware.so,libminimal_universal.so} "$bin/"
+install -m 755 target/release/{sweepersim-gtk,sweepersim-unicorn-worker,libsweepersim_engine.so,libsweep_s50.so,libsweep_k10plus.so,libminimal_universal.so} "$bin/"
 ln -s ../lib/sweepersim/sweepersim-gtk "$files/bin/sweepersim-gtk"
 install -m 644 "tools/package/linux/$app.desktop" "$files/share/applications/"
 cp -R gui/GTK4/icons/hicolor "$files/share/icons/"

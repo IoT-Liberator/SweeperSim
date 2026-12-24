@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SweeperSim
+Comment=Explore robot motion, sensors and MCU signals
+Exec=sweepersim-gtk
+Icon=org.iot_liberator.SweeperSim
+Terminal=false
+StartupNotify=true
+Categories=Development;Science;Robotics;
+Keywords=robot;simulation;embedded;electronics;

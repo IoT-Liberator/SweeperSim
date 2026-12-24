@@ -3,7 +3,7 @@
 # Package the release produced by tools/build-linux.sh on x86_64 Linux.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app=org.iotliberator.SweeperSim
+app=org.iot_liberator.SweeperSim
 version=$(cat VERSION)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $(uname -m) == x86_64 ]] || exit 2
 out=$PWD/target/dist

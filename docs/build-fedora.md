@@ -43,7 +43,7 @@ bundle=SweeperSim-$(cat VERSION)-linux-x86_64.flatpak
 cd target/dist
 sha256sum --check "$bundle.sha256"
 flatpak install --user "./$bundle"
-flatpak run org.iotliberator.SweeperSim
+flatpak run org.iot_liberator.SweeperSim
 ```
 
 The bundle uses the GNOME Platform 51 runtime from Flathub. It has Wayland or X11 and DRI access, no network and no general access to your home directory: choose your files in the file chooser.
@@ -66,7 +66,7 @@ bash tools/build-appimage.sh
 | `--self-test bench` | A small STM32 program on the MCU bench |
 | `--self-test echo` | A UART echo program on the emulated R16 (needs the worker) |
 
-Set `SWEEPERSIM_TEST_DARK=1` to run the native probe in the dark theme. An installed package takes the same options, for example `flatpak run org.iotliberator.SweeperSim --self-test native`.
+Set `SWEEPERSIM_TEST_DARK=1` to run the native probe in the dark theme. An installed package takes the same options, for example `flatpak run org.iot_liberator.SweeperSim --self-test native`.
 
 The board probe needs your own images and a saved preset. It presses Start at 120 simulated seconds and checks movement, sensors, map, consoles, pause, resume, stop and the electrical channels.
 

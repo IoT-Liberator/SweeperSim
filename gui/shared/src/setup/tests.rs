@@ -272,7 +272,7 @@ fn a_description_of_the_users_own_is_listed_or_refused() {
 fn libraries_are_suggested_for_a_change_that_wants_others() {
     let folder = std::env::temp_dir().join(format!("setup-{}-examples", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let [any, pair] = ["minimal_universal", "sweep_firmware"].map(|name| beside(&folder, name));
+    let [any, pair] = ["minimal_universal", "sweep_s50"].map(|name| beside(&folder, name));
     for file in [&any, &pair] {
         std::fs::write(file, b"").unwrap();
     }

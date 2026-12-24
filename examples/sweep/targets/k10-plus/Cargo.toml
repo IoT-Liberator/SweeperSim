@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "sweep-k10plus"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The sweep demo firmware for the SwitchBot K10+: one library that is the whole robot"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sweep-core = { path = "../../core" }
+sweep-interface = { path = "../../interface" }
+sweepersim-firmware = { path = "../../../../crates/firmware" }

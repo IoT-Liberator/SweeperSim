@@ -141,7 +141,7 @@ optional initramfs; it rewrites only the command line, the initramfs addresses
 and the memory node. It is a library only.
 
 `tests/rk3308.rs` runs a bare guest on the board. `tests/rk3308_linux.rs` boots
-a stock kernel and has its own drivers use the chip:
+a stock kernel on one, two and four CPUs and has its own drivers use the chip:
 
 ```sh
 VIRT_LINUX_IMAGE=/path/to/Image VIRT_LINUX_INIT=/path/to/init \

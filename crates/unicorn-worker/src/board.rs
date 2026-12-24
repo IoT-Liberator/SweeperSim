@@ -165,7 +165,7 @@ unsafe extern "C" fn read_io(_uc: Uc, offset: u64, _size: u32, context: *mut c_v
     result.into()
 }
 
-unsafe extern "C" fn write_io(uc: Uc, offset: u64, _size: u32, value: u64, context: *mut c_void) {
+unsafe extern "C" fn write_io(uc: Uc, offset: u64, size: u32, value: u64, context: *mut c_void) {
     let hooks = unsafe { &mut *context.cast::<Hooks>() };
     let address = (hooks.mmio_base + offset) as u32;
     let tick = unsafe { std::ptr::addr_of!((*hooks.timer).value).read() };
@@ -202,7 +202,7 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, _size: u32, value: u64, conte
         }
     } else {
         let sent = &mut hooks.sent;
-        hooks.io.write_output_at(address, value as u32, tick, &mut |output| {
+        hooks.io.write_output_at(address, size as u8, value as u32, tick, &mut |output| {
             sent.push(match output {
                 BoardOutput::Uart(port) => Event::uart_tx(tick, port, value as u8),
                 BoardOutput::Pin { point, level } => {

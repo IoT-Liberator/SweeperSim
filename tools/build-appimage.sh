@@ -6,7 +6,7 @@
 # APPIMAGETOOL names appimagetool, APPIMAGE_RUNTIME the type 2 runtime file.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app=org.iotliberator.SweeperSim
+app=org.iot_liberator.SweeperSim
 version=$(cat VERSION)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $(uname -m) == x86_64 ]] || exit 2
 : "${APPIMAGETOOL:?set APPIMAGETOOL}" "${APPIMAGE_RUNTIME:?set APPIMAGE_RUNTIME}"

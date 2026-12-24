@@ -340,7 +340,7 @@ fn about(root: &Grid) -> Result<()> {
     )))?;
     let file = std::env::temp_dir().join("sweepersim-about.png");
     let icon =
-        include_bytes!("../../GTK4/icons/hicolor/128x128/apps/org.iotliberator.SweeperSim.png");
+        include_bytes!("../../GTK4/icons/hicolor/128x128/apps/org.iot_liberator.SweeperSim.png");
     if std::fs::write(&file, icon).is_ok() {
         let uri = windows::Foundation::Uri::CreateUri(&HSTRING::from(file.as_os_str()))?;
         let image = BitmapImage::new()?;

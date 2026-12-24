@@ -174,6 +174,29 @@ fn received_bytes_reach_the_guest_and_a_new_generation_starts_clean() {
 
 #[test]
 #[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
+fn a_byte_stored_in_the_interrupt_controller_leaves_its_neighbours() {
+    let mut host = spawn(64);
+    load(&mut host, &[
+        0xE301_1420, // movw r1, #0x1420
+        0xE340_11C8, // movt r1, #0x01c8: r1 = priorities of interrupts 32..36
+        0xE304_2040, // movw r2, #0x4040
+        0xE344_2040, // movt r2, #0x4040
+        0xE581_2000, // str r2, [r1]
+        0xE581_2004, // str r2, [r1, #4]
+        0xE3A0_3080, // mov r3, #0x80
+        0xE5C1_3001, // strb r3, [r1, #1]
+        0xE591_4000, // ldr r4, [r1]
+        0xE591_5004, // ldr r5, [r1, #4]
+        HANG,
+    ]);
+    init(&mut host, 1);
+    quantum(&mut host);
+    let regs: Regs = host.call_empty(op::READ_REGS).unwrap().get();
+    assert_eq!([regs.r[4], regs.r[5]], [0x4040_8040, 0x4040_4040]);
+}
+
+#[test]
+#[ignore = "needs SWEEPERSIM_UNICORN_DIR with the patched Unicorn and its shims"]
 fn a_guest_fault_is_reported_with_the_in_process_wording() {
     let mut host = spawn(1 << 10);
     load(&mut host, &[

@@ -664,13 +664,13 @@ struct SessionChecks {
     let bundleURL = directory.appendingPathComponent("Test.bundle")
     try fm.createDirectory(at: bundleURL.appendingPathComponent("Contents"), withIntermediateDirectories: true)
     let info: [String: Any] = [
-      "CFBundleIdentifier": "org.iotliberator.sweepersim.scene-checks",
+      "CFBundleIdentifier": "org.iot-liberator.sweepersim.scene-checks",
       "DefaultScene": gridScene.path, "SceneReferences": [meshScene.path, gridScene.path],
     ]
     try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
       .write(to: bundleURL.appendingPathComponent("Contents/Info.plist"))
     let bundle = Bundle(url: bundleURL)!
-    let suite = "org.iotliberator.sweepersim.scene-checks.\(UUID().uuidString)"
+    let suite = "org.iot-liberator.sweepersim.scene-checks.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let library = SceneLibrary(bundle: bundle, defaults: defaults, environment: [:])
@@ -692,7 +692,7 @@ struct SessionChecks {
     let empty = directory.appendingPathComponent("Empty.bundle")
     try fm.createDirectory(at: empty.appendingPathComponent("Contents"), withIntermediateDirectories: true)
     try PropertyListSerialization.data(
-      fromPropertyList: ["CFBundleIdentifier": "org.iotliberator.sweepersim.empty"], format: .xml, options: 0
+      fromPropertyList: ["CFBundleIdentifier": "org.iot-liberator.sweepersim.empty"], format: .xml, options: 0
     ).write(to: empty.appendingPathComponent("Contents/Info.plist"))
     let fallback = SceneLibrary(
       bundle: Bundle(url: empty)!, defaults: UserDefaults(suiteName: suite + ".empty")!,

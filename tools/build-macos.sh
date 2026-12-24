@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Build the macOS app, SweeperSim.app. The default scene travels in the bundle.
 #   --app PATH.app       build this bundle instead
-#   --bundle-id ID       its CFBundleIdentifier (default org.iotliberator.sweepersim)
+#   --bundle-id ID       its CFBundleIdentifier (default org.iot-liberator.sweepersim)
 #   --name NAME          its CFBundleName (default SweeperSim)
 #   --scene FILE         the default scene (DefaultScene; default
 #                        $SWEEPERSIM_SCENE). A build never writes a scene file.
@@ -24,7 +24,7 @@ export CARGO_TARGET_DIR="$PWD/target"
 absolute() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$caller" "$1" ;; esac; }
 need() { [ $# -ge 2 ] && [ -n "$2" ] || { echo "$1 needs a value" >&2; exit 2; }; }
 app="$PWD/dist/SweeperSim.app"
-bundle_id=org.iotliberator.sweepersim
+bundle_id=org.iot-liberator.sweepersim
 name=SweeperSim
 scene=""
 extras=()
@@ -59,9 +59,9 @@ else
 fi
 cargo build "${cargo_args[@]}" -p sweepersim-engine --bin sweepersim-bench --lib
 # The demo firmware: the S50's, and the one for any other robot.
-cargo build "${cargo_args[@]}" --manifest-path examples/sweep-s50/Cargo.toml -p sweep-firmware
+cargo build "${cargo_args[@]}" --manifest-path examples/sweep/Cargo.toml -p sweep-s50 -p sweep-k10plus
 cargo build "${cargo_args[@]}" -p minimal-universal
-examples=(libsweep_firmware libminimal_universal)
+examples=(libsweep_s50 libsweep_k10plus libminimal_universal)
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
 cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker

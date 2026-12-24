@@ -77,6 +77,23 @@ fn a_shared_interrupt_goes_to_its_target_and_to_one_cpu_at_a_time() {
     assert_eq!(gic.best_for(1), 32);
 }
 
+/// Linux's `gic_set_affinity` stores one byte: the lines beside it keep
+/// their CPU, the console's among them.
+#[test]
+fn a_byte_stored_is_one_interrupts_target_or_priority() {
+    let mut gic = gic(2);
+    gic.write_by(0, 0x834, 0x0101_0101); // SPIs 52..55
+    gic.store_by(0, 0x833, 1, 0x02);
+    assert_eq!(gic.read_by(0, 0x834), 0x0101_0101);
+    assert_eq!(gic.read_by(0, 0x833) & 0xff, 0x02);
+    gic.write_by(0, 0x434, 0x4040_4040);
+    gic.store_by(0, 0x433, 1, 0x80);
+    assert_eq!(gic.read_by(0, 0x434), 0x4040_4040);
+    gic.write_by(1, 0x404, 0x4040_4040);
+    gic.store_by(1, 0x403, 1, 0x80);
+    assert_eq!(gic.read_by(1, 0x404), 0x4040_4040);
+}
+
 #[test]
 fn priorities_read_back_as_written() {
     let mut gic = gic(2);

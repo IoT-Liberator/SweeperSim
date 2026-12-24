@@ -226,7 +226,7 @@ fn main() -> glib::ExitCode {
         std::process::exit(2)
     });
     let app = adw::Application::builder()
-        .application_id("org.iotliberator.SweeperSim")
+        .application_id("org.iot_liberator.SweeperSim")
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.connect_activate(move |app| window::build(app, cfg.clone(), iso, check.clone()));

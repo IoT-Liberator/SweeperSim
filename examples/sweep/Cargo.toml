@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# The sweep demo firmware: its own workspace, like a firmware project of yours.
+[workspace]
+members = ["core", "interface", "targets/s50", "targets/k10-plus", "client"]
+resolver = "2"
