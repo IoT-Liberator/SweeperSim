@@ -5,29 +5,29 @@ use crate::{allwinner_r16::AP_CLOCK, tick};
 use super::*;
 
 impl Board {
-    pub(super) fn request(&mut self, ticks: u64, rx: ApInputs, out: &mut dyn Write) -> Result<Frame, String> {
+    pub(super) fn request(&mut self, ticks: u64, rx: ApInputs, out: &mut Listener) -> Result<Frame, String> {
         let began = Instant::now();
         let frame = self.peer.step(ticks, rx, self.scene.table())?;
         self.waited += began.elapsed();
         self.mcu_host += Duration::from_nanos(frame.host_ns);
-        self.link.note(&frame, out)?;
+        self.link.note(&frame, self.ticks, out)?;
         Ok(frame)
     }
 
-    pub(super) fn press(&mut self, key: char, out: &mut dyn Write) -> Result<Frame, String> {
+    pub(super) fn press(&mut self, key: char, out: &mut Listener) -> Result<Frame, String> {
         let frame = self.peer.button(key, KEY_MS)?;
-        self.link.note(&frame, out)?;
+        self.link.note(&frame, self.ticks, out)?;
         self.trace(&frame, out)?;
         Ok(frame)
     }
 
     /// Bring the MCU up to the AP's committed time. Returns the reply that
     /// carries new observations, if the MCU moved.
-    pub(super) fn open_link(&mut self, now: u64, out: &mut dyn Write) -> Result<(), String> {
+    pub(super) fn open_link(&mut self, now: u64, out: &mut Listener) -> Result<(), String> {
         // The MCU finishes its own reset before the AP opens the port.
         // What it sends meanwhile reaches nobody.
         let boot = self.request(MCU_BOOT, ApInputs::default(), out)?;
-        self.link.relay(&boot, out)?;
+        self.link.relay(&boot, self.ticks, out)?;
         self.trace(&boot, out)?;
         if !boot.ready || boot.events.iter().any(|event| event[1] == 3) {
             return Err("the MCU was not ready when the link opened".into());
@@ -40,45 +40,45 @@ impl Board {
     }
 
     /// Take in what the MCU sent and reported over a finished interval.
-    pub(super) fn trace(&mut self, frame: &Frame, out: &mut dyn Write) -> Result<(), String> {
-        if let Some(line) = self.tap.take(frame) {
-            say(out, line)?;
+    pub(super) fn trace(&mut self, frame: &Frame, out: &mut Listener) -> Result<(), String> {
+        self.tap.epochs = self.link.last.map(|_| (self.link.ap_epoch, self.link.mcu_epoch));
+        if let Some(events) = self.tap.take(frame) {
+            self.tell(out, events)?;
         }
         self.trace_linux(false, out)
     }
 
     /// Send the Linux serial events that are due (all of them when `force`).
-    pub(super) fn trace_linux(&mut self, force: bool, out: &mut dyn Write) -> Result<(), String> {
+    pub(super) fn trace_linux(&mut self, force: bool, out: &mut Listener) -> Result<(), String> {
         let clock = self.link.last.map(|_| (self.link.ap_epoch, self.link.mcu_epoch));
-        for line in self.linux_tap.lines(clock, self.ticks(), force) {
-            say(out, line)?;
+        for rows in self.linux_tap.batches(clock, self.ticks(), force) {
+            self.tell(out, Report::LinuxEvents(rows))?;
         }
         Ok(())
     }
 
-    pub(super) fn absorb(&mut self, state: &Frame, out: &mut dyn Write) -> Result<(), String> {
-        self.link.receive(state, out)?;
+    pub(super) fn absorb(&mut self, state: &Frame, out: &mut Listener) -> Result<(), String> {
+        self.link.receive(state, self.ticks, out)?;
         self.trace(state, out)?;
         self.link.replies = state.replies;
         self.link.reports = state.received;
         if self.tap.on {
             if let Some(panel) = state.panel_pct {
-                let [a, b, c, d] = panel.map(|v| v.map_or_else(|| "-".into(), |n| format!("{n:.1}")));
-                say(out, format!("PANEL_HIGH_PCT PB10={a} PB3={b} PC7={c} PB11={d} tick={}", state.ticks))?;
+                self.tell(out, Report::Panel { pct: panel, mcu_ticks: state.ticks })?;
             }
         }
         if let Some(pct) = state.led_pwm_pct {
             // At most 10 Hz of LED telemetry.
             if state.ticks.saturating_sub(self.link.led_tick) >= 7_200_000 {
                 self.link.led_tick = state.ticks;
-                say(out, format!("LED_PWM tim2_ch3_pct={pct:.1} tick={}", state.ticks))?;
+                self.tell(out, Report::Lamp { pct, mcu_ticks: state.ticks })?;
             }
         }
         Ok(())
     }
 
     /// Serial coupling.
-    pub(super) fn step_mcu(&mut self, force: bool, out: &mut dyn Write) -> Result<Option<Frame>, String> {
+    pub(super) fn step_mcu(&mut self, force: bool, out: &mut Listener) -> Result<Option<Frame>, String> {
         let now = self.ticks();
         if self.link.last.is_none() {
             self.open_link(now, out)?;
@@ -98,7 +98,7 @@ impl Board {
             } else {
                 let state = self.request(0, pending, out)?;
                 if force {
-                    self.link.receive(&state, out)?;
+                    self.link.receive(&state, self.ticks, out)?;
                     moved = Some(state);
                 }
             }
@@ -130,7 +130,7 @@ impl Board {
 
     /// Parallel coupling. Wait for the interval the MCU ran beside the last
     /// AP slice.
-    pub(super) fn collect(&mut self, out: &mut dyn Write) -> Result<(), String> {
+    pub(super) fn collect(&mut self, out: &mut Listener) -> Result<(), String> {
         if !self.flying {
             return Ok(());
         }
@@ -139,7 +139,7 @@ impl Board {
         let frame = self.peer.finish()?;
         self.waited += began.elapsed();
         self.mcu_host += Duration::from_nanos(frame.host_ns);
-        self.link.note(&frame, out)?;
+        self.link.note(&frame, self.ticks, out)?;
         self.absorb(&frame, out)?;
         self.observe(&frame, out)
     }
@@ -152,7 +152,7 @@ impl Board {
     /// the next interval. After an idle jump it is behind by the whole jump,
     /// and the AP may not continue without what the MCU sent meanwhile.
     /// `exact` is for a key press, which must land at the AP's time.
-    pub(super) fn settle(&mut self, exact: bool, out: &mut dyn Write) -> Result<(), String> {
+    pub(super) fn settle(&mut self, exact: bool, out: &mut Listener) -> Result<(), String> {
         let now = self.ticks();
         if self.link.last.is_none() {
             self.open_link(now, out)?;
@@ -211,15 +211,15 @@ impl Board {
         Ok(())
     }
 
-    pub(super) fn observe(&mut self, frame: &Frame, out: &mut dyn Write) -> Result<(), String> {
+    pub(super) fn observe(&mut self, frame: &Frame, out: &mut Listener) -> Result<(), String> {
         let now = self.ticks();
         let drive = match self.chip.get(self.points.scanner_motor) {
             Value::Share(share) => Some(share),
             _ => None,
         };
         let receiving = self.chip.get(self.points.scanner) == Value::Level(true);
-        for line in self.scene.spin(now, drive) {
-            say(out, line)?;
+        for report in self.scene.spin(now, drive) {
+            self.tell(out, report)?;
         }
         self.scene.ingest(&frame.rays, receiving);
         if let (Some([_, _, yaw]), Some([_, roll, pitch])) = (frame.pose, frame.z_roll_pitch) {
@@ -237,25 +237,23 @@ impl Board {
             self.scene.next_scan = (now / SCAN_PERIOD + 1) * SCAN_PERIOD;
             if !self.scene.scan.is_empty() {
                 let rays = self.scene.take_scan();
-                say(out, rays)?;
+                self.tell(out, Report::Scan(rays))?;
             }
         }
         if let Some(sense) = &frame.sense {
-            let mut line = format!("SENSE at_ns={}", tick::ns(frame.ticks));
-            let head = line.len();
-            for &(name, _, value) in sense {
-                if self.sensed.insert(name, value) != Some(value) {
-                    line.push_str(&format!(" {name}={value}"));
-                }
-            }
-            if line.len() > head {
-                say(out, line)?;
+            let changed: Vec<_> = sense
+                .iter()
+                .filter(|&&(name, _, value)| self.sensed.insert(name, value) != Some(value))
+                .map(|&(name, _, value)| (name, value))
+                .collect();
+            if !changed.is_empty() {
+                self.tell(out, Report::Sense { mcu_ticks: frame.ticks, values: changed })?;
             }
         }
         if now >= self.scene.next_pose {
-            if let Some([x, y, yaw]) = frame.pose {
+            if let Some(pose) = frame.pose {
                 let rays = std::mem::take(&mut self.scene.pose_rays);
-                say(out, format!("POSE x={x:.4} y={y:.4} yaw={yaw:.4} rays={rays}"))?;
+                self.tell(out, Report::Pose { pose, rays })?;
             }
             while self.scene.next_pose <= now {
                 self.scene.next_pose += POSE_PERIOD;
@@ -265,7 +263,7 @@ impl Board {
     }
 
     /// The faults whose time has come, at this slice boundary.
-    pub(super) fn apply_faults(&mut self, out: &mut dyn Write) -> Result<(), String> {
+    pub(super) fn apply_faults(&mut self, out: &mut Listener) -> Result<(), String> {
         while let Some(index) = self.faults.iter().position(|f| f.at <= self.ticks()) {
             let mut fault = self.faults.remove(index);
             // Before the link opens there is no interval to close, and
@@ -277,9 +275,10 @@ impl Board {
             let d = crate::physics::disturbances::Disturbance::from_spec(&fault.spec, ending, &[])?;
             self.peer.disturb(d)?;
             let ns = tick::ns(AP_CLOCK.tick(self.ticks()));
-            say(out, format!("{} at_ns={ns}", crate::physics::disturbances::record(&fault.spec, ending)))?;
+            let record = crate::physics::disturbances::record(&fault.spec, ending);
+            self.tell(out, Report::Disturbance { record, at_ns: ns })?;
             if let Some(id) = fault.id.take() {
-                say(out, format!("CONTROL_FAULT id={id} at_ns={ns}"))?;
+                self.tell(out, Report::FaultApplied { id, at_ns: ns })?;
                 if let Some(duration) = fault.spec.duration {
                     fault.at = self.ticks() + AP_CLOCK.cycles(tick::at_ns(duration.0)).max(1);
                     self.faults.push(fault);
@@ -289,7 +288,7 @@ impl Board {
         Ok(())
     }
 
-    pub(super) fn advance_peer(&mut self, force: bool, out: &mut dyn Write) -> Result<(), String> {
+    pub(super) fn advance_peer(&mut self, force: bool, out: &mut Listener) -> Result<(), String> {
         if self.parallel {
             return self.settle(force, out);
         }
@@ -300,30 +299,26 @@ impl Board {
     }
 
     /// The scheduled Start/Clean press of an unattended run.
-    pub(super) fn press_clean(&mut self, out: &mut dyn Write) -> Result<(), String> {
+    pub(super) fn press_clean(&mut self, out: &mut Listener) -> Result<(), String> {
         // Commit the residual AP interval before changing the GPIO.
         self.advance_peer(true, out)?;
         let at = self.seconds_now();
         match self.press('A', out) {
             Ok(frame) => {
                 let acked = frame.key_count > 0;
-                self.link.receive(&frame, out)?;
+                self.link.receive(&frame, self.ticks, out)?;
                 self.observe(&frame, out)?;
-                let last = frame.last_key.map_or("None".into(), |key| format!("'{key}'"));
-                // Field layout kept from the reference host; run checks hash it.
-                say(out, format!(
-                    "EXPLORE_BUTTON t_abs={at:.6} acked={} btn_field={{'anyPressed': {}, \
-                     'keyCount': {}, 'lastKey': {last}}} btn_error=None",
-                    python_bool(acked),
-                    python_bool(frame.key_pressed),
-                    frame.key_count,
-                ))?;
+                let keys = Pressed {
+                    acknowledged: acked,
+                    any_pressed: frame.key_pressed,
+                    count: frame.key_count,
+                    last: frame.last_key,
+                };
+                self.tell(out, Report::CleanPressed { at, outcome: Ok(keys) })?;
                 self.clean = Some(acked);
             }
             Err(error) => {
-                say(out, format!(
-                    "EXPLORE_BUTTON t_abs={at:.6} acked=False btn_field=None btn_error={error}"
-                ))?;
+                self.tell(out, Report::CleanPressed { at, outcome: Err(error.clone()) })?;
                 self.clean = Some(false);
                 self.clean_error = Some(error);
             }
@@ -331,7 +326,7 @@ impl Board {
         // The key reaching the GPIO does not establish movement; the run
         // check measures that separately.
         if self.clean != Some(true) {
-            say(out, "START_UNRESOLVED")?;
+            self.tell(out, Report::StartUnresolved)?;
         }
         Ok(())
     }

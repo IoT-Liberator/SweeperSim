@@ -20,6 +20,8 @@
 pub(crate) mod maps;
 pub(crate) mod peer;
 mod compass;
+mod apps_text;
+mod report;
 
 use crate::allwinner_r16::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
@@ -29,11 +31,12 @@ use crate::{slam::AP_HZ, tick};
 /// The R16's counter, 24 MHz.
 pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
 use crate::allwinner_r16::peer::{ApInputs, Frame, Peer, RaySample};
+pub(crate) use apps_text::{event_rows, line as apps_line, write as apps_write};
+pub(crate) use report::*;
 use crate::slam::record::{self as slam_record, Epochs, Recorder};
 use sweepersim_worker_link::proto::InitRequest;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -131,20 +134,14 @@ pub(super) struct Config {
     pub map_saving: bool,
 }
 
-fn say(out: &mut dyn Write, text: impl Into<String>) -> Result<(), String> {
-    // One write per line: the observer may be a callback into another runtime.
-    let mut line = text.into();
-    line.push('\n');
-    out.write_all(line.as_bytes()).map_err(|e| e.to_string())
-}
-
-fn input_banner(out: &mut dyn Write, digest: &str, custom: bool, boot: &BootSource, world: compass::WorldField) -> Result<(), String> {
+/// How the run was set up, as its first reports say it.
+fn input_banner(out: &mut Listener, digest: &str, custom: bool, boot: &BootSource, world: compass::WorldField) -> Result<(), String> {
     let source = if custom { "option" } else { "default" };
-    say(out, match boot {
+    out(0, Report::Setup(match boot {
         BootSource::Directory(_) => format!("Raw Image sha256={digest} source={source} · FEX · ATAGS · initramfs"),
         BootSource::Flash(_) => format!("Kernel sha256={digest} source=flash image"),
-    })?;
-    say(out, world.banner())
+    }))?;
+    out(0, Report::Setup(world.banner()))
 }
 
 /// A scheduled change to the world.
@@ -184,7 +181,7 @@ pub(super) fn run_publishing(
     config: Config,
     publish: Publish,
     recorder: Option<crate::observe::telemetry::Recorder>,
-    emit: &mut dyn Write,
+    out: &mut Listener,
     control: &mut dyn FnMut() -> Option<String>,
 ) -> Result<(), String> {
     let mut board = Board::open(&config, recorder)?;
@@ -202,15 +199,16 @@ pub(super) fn run_publishing(
     // The host field stays last: comparisons of runs drop it.
     // The speed is always stated, so a log says which speed made it.
     if config.nodes.ap.is_some() {
-        say(emit, "PROCESSOR ap=native-r16")?;
+        out(0, Report::Setup("PROCESSOR ap=native-r16".into()))?;
     } else {
         let speed = format!(" · AP speed {}x", config.ap_speed);
-        say(emit, format!("UNICORN 2.1.4 ARMv7-A Cortex-A7 · sun8i · 512 MiB · explore{speed} · sweepersim-unicorn-worker"))?;
-        input_banner(emit, &board.image_sha256, config.kernel.is_some(), &config.boot, board.compass.world)?;
+        let engine = format!("UNICORN 2.1.4 ARMv7-A Cortex-A7 · sun8i · 512 MiB · explore{speed} · sweepersim-unicorn-worker");
+        out(0, Report::Setup(engine))?;
+        input_banner(out, &board.image_sha256, config.kernel.is_some(), &config.boot, board.compass.world)?;
     }
-    if config.nodes.mcu.is_some() { say(emit, "PROCESSOR mcu=native-f103")?; }
-    let result = board.explore(emit, control);
-    let summary = board.summary(emit);
+    if config.nodes.mcu.is_some() { out(0, Report::Setup("PROCESSOR mcu=native-f103".into()))?; }
+    let result = board.explore(out, control);
+    let summary = board.summary(out);
     let recorded = board.slam.as_mut().map_or(Ok(()), |slam| slam.finish());
     let cost = &board.robot_map_cost;
     if cost.count > 0 {
@@ -223,7 +221,6 @@ pub(super) fn run_publishing(
             cost.peak.as_micros(),
         );
     }
-    emit.flush().map_err(|e| e.to_string())?;
     result.and(summary).and(recorded)
 }
 

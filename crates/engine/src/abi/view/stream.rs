@@ -5,7 +5,7 @@
 //! flagged clock, map or trace event once, in source order. See view-stream.h.
 mod trail;
 
-use crate::host::lines::trace_rows;
+use crate::allwinner_r16::event_rows;
 use std::{mem, ptr, slice, str};
 use trail::{Point, Trail};
 
@@ -308,7 +308,7 @@ impl Stream {
             }
             "MCU_EVENTS" | "LINUX_EVENTS" => {
                 out.kind = if kind == "MCU_EVENTS" { 7 } else { 8 };
-                if let Some(events) = trace_rows(body) {
+                if let Some(events) = event_rows(body) {
                     self.events = events;
                 }
             }

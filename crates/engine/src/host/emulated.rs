@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Emulated backend: today's board loop, `allwinner_r16::run_publishing`, on the session's owner
-//! thread, driven only through its existing control commands and read only
-//! through its text lines.
+//! thread, driven only through its existing control commands and read through
+//! its reports.
 //!
 //! `start` queues `pause` before the board's first control poll, so the
 //! board loads and holds at time zero, which is what the contract's Paused
@@ -13,8 +13,8 @@
 
 use crate::{allwinner_r16::AP_CLOCK, slam::AP_HZ, tick};
 use super::handle::{stop_report, Command, Launch, OwnerExit, Plan, Shared};
-use super::lines::{Ack, LineParser, Typed};
-use crate::allwinner_r16;
+use super::board_reports::{Ack, Reader, Typed};
+use crate::allwinner_r16::{self, Report};
 use crate::session::*;
 use std::{
     cell::RefCell,
@@ -118,11 +118,11 @@ fn fault_line(id: u64, at: Option<VirtualTime>, spec: &FaultSpec) -> String {
 struct Adapter<'a> {
     shared: &'a Shared,
     mailbox: mpsc::Receiver<Command>,
-    parser: LineParser,
+    reader: Reader,
     /// The board's processors: the Linux one, then the MCU.
     slots: [String; 2],
     legacy: Option<Box<dyn Write + Send>>,
-    partial: Vec<u8>,
+
     queue: VecDeque<String>,
     keys: VecDeque<u64>,
     uart: VecDeque<u64>,
@@ -144,11 +144,11 @@ struct Adapter<'a> {
 
 impl Adapter<'_> {
     fn clock(&self, committed: VirtualTime) -> Clock {
-        self.clock_at(committed, self.parser.mcu_ticks())
+        self.clock_at(committed, self.reader.mcu_ticks())
     }
 
     fn terminal_clock(&self, committed: VirtualTime) -> Clock {
-        self.clock_at(committed, self.parser.terminal_mcu_ticks())
+        self.clock_at(committed, self.reader.terminal_mcu_ticks())
     }
 
     fn clock_at(&self, committed: VirtualTime, mcu_ticks: u64) -> Clock {
@@ -172,10 +172,10 @@ impl Adapter<'_> {
 
     fn observation(&self) -> Observation {
         Observation {
-            clock: self.clock(self.parser.latest()),
+            clock: self.clock(self.reader.now()),
             scene: self.scene.clone(),
             truth: self.truth.clone(),
-            // The board's sensor deliveries are not in its text stream.
+            // The board does not report its sensor deliveries.
             sensors: Vec::new(),
             actuators: self
                 .led
@@ -280,20 +280,18 @@ impl Adapter<'_> {
 
     fn applied(&self, id: u64, at: VirtualTime) {
         let id_nz = InjectionId(NonZeroU64::new(id).unwrap());
-        self.shared.emit(at, StampTiming::NotBefore, None, Event::InjectionApplied(id_nz));
+        self.shared.emit(at, StampTiming::Exact, None, Event::InjectionApplied(id_nz));
         self.shared.injection(id, InjectionStatus::Applied { at: Stamp { time: at, order: 0 }, effects: Vec::new() });
     }
 
-    fn line(&mut self, raw: &[u8]) -> io::Result<()> {
-        let text = String::from_utf8_lossy(raw);
-        let outcome = self.parser.parse(&text);
+    fn report(&mut self, ap_ticks: u64, report: &Report) -> io::Result<()> {
+        let outcome = self.reader.read(ap_ticks, report);
         if outcome.project {
             if let Some(legacy) = &mut self.legacy {
-                legacy.write_all(raw)?;
-                legacy.write_all(b"\n")?;
+                allwinner_r16::apps_write(legacy, report).map_err(io::Error::other)?;
             }
         }
-        let floor = self.parser.floor();
+        let now = self.reader.now();
         let publish = outcome.events.iter().any(|t| matches!(t.event, Event::Truth(_) | Event::Estimate(_)));
         for typed in outcome.events {
             match &typed.event {
@@ -308,8 +306,8 @@ impl Adapter<'_> {
             self.shared.publish(self.observation());
         }
         if let Some(progress) = outcome.progress {
-            self.progress = progress.counters;
-            self.shared.set_clock(self.clock(self.parser.latest()));
+            self.progress = progress;
+            self.shared.set_clock(self.clock(now));
             self.shared.set_counters(self.counters());
         }
         if !outcome.totals.is_empty() {
@@ -324,9 +322,8 @@ impl Adapter<'_> {
         if let (Some(press), Some(id)) = (outcome.scheduled_press, self.scheduled) {
             self.scheduled = None;
             match press {
-                // The board presses at its first slice at or after 120 s;
-                // the line gives that time to the microsecond.
-                Ok(()) => self.applied(id, self.parser.floor()),
+                // The board presses at its first slice at or after 120 s.
+                Ok(()) => self.applied(id, now),
                 Err(detail) => {
                     let error = SessionError::BackendFailure { backend: "emulated".into(), detail };
                     self.shared.injection(id, InjectionStatus::Rejected(error));
@@ -348,20 +345,20 @@ impl Adapter<'_> {
                 };
                 self.deadline = false;
                 self.shared.publish(self.observation());
-                let report = stop_report(reason, self.clock(self.parser.latest()));
-                self.shared.land(SessionState::Paused, report, StampTiming::NotBefore);
+                let report = stop_report(reason, self.clock(now));
+                self.shared.land(SessionState::Paused, report, StampTiming::Exact);
             }
             Some(Ack::Key { .. }) => {
                 if let Some(id) = self.keys.pop_front() {
-                    self.applied(id, floor);
+                    self.applied(id, now);
                 }
             }
             Some(Ack::Uart0Queued(_)) => {
                 if let Some(id) = self.uart.pop_front() {
-                    self.applied(id, floor);
+                    self.applied(id, now);
                 }
             }
-            Some(Ack::Fault(id, at)) => self.applied(id, at.max(floor)),
+            Some(Ack::Fault(id, at)) => self.applied(id, at),
             Some(Ack::Inspect(answer)) => {
                 if let Some(reply) = self.inspections.pop_front() {
                     let _ = reply.send(answer);
@@ -376,27 +373,6 @@ impl Adapter<'_> {
             Some(Ack::Resumed | Ack::Trace(_)) | None => {}
         }
         Ok(())
-    }
-}
-
-struct Sink<'a, 'b>(&'b RefCell<Adapter<'a>>);
-
-impl Write for Sink<'_, '_> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let mut adapter = self.0.borrow_mut();
-        adapter.partial.extend_from_slice(bytes);
-        while let Some(end) = adapter.partial.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = adapter.partial.drain(..=end).collect();
-            adapter.line(&line[..end])?;
-        }
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        match &mut self.0.borrow_mut().legacy {
-            Some(legacy) => legacy.flush(),
-            None => Ok(()),
-        }
     }
 }
 
@@ -451,10 +427,10 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
     let adapter = RefCell::new(Adapter {
         shared,
         mailbox,
-        parser: LineParser::new(map_dir, slots.clone()),
+        reader: Reader::new(map_dir, slots.clone()),
         slots,
         legacy: launch.legacy,
-        partial: Vec::new(),
+
         // Hold at time zero once loaded.
         queue: std::iter::once("pause".to_string()).chain(faults).collect(),
         keys: VecDeque::new(),
@@ -480,32 +456,32 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
         progress: Vec::new(),
     });
     let result = {
-        let mut sink = Sink(&adapter);
+        let mut listen = |ap_ticks, report: Report| adapter.borrow_mut().report(ap_ticks, &report).map_err(|e| e.to_string());
         let mut control = || adapter.borrow_mut().next_control();
         let publish = allwinner_r16::Publish { board_view: plan.board_access, battery_soc: plan.battery_soc, ..Default::default() };
-        allwinner_r16::run_publishing(config, publish, None, &mut sink, &mut control)
+        allwinner_r16::run_publishing(config, publish, None, &mut listen, &mut control)
     };
     let mut adapter = adapter.into_inner();
     if let Some(legacy) = &mut adapter.legacy {
         let _ = legacy.flush();
     }
     shared.set_counters(adapter.counters());
-    let floor = adapter.parser.floor();
+    let now = adapter.reader.now();
     match result {
         Err(error) => {
-            let clock = adapter.terminal_clock(adapter.parser.latest());
+            let clock = adapter.terminal_clock(now);
             shared.fail("emulated", error, clock);
         }
         Ok(()) if adapter.quit => {
-            let report = stop_report(StopReason::Stopped, adapter.terminal_clock(adapter.parser.latest()));
-            shared.land(SessionState::Stopped, report, StampTiming::NotBefore);
+            let report = stop_report(StopReason::Stopped, adapter.terminal_clock(now));
+            shared.land(SessionState::Stopped, report, StampTiming::Exact);
         }
         Ok(()) => {
             // The board stopped at the first slice at or after its end.
-            let committed = adapter.end.map_or(floor, |end| end.max(floor));
+            let committed = adapter.end.map_or(now, |end| end.max(now));
             shared.publish(adapter.observation());
             let report = stop_report(StopReason::End, adapter.terminal_clock(committed));
-            shared.land(SessionState::Stopped, report, StampTiming::NotBefore);
+            shared.land(SessionState::Stopped, report, StampTiming::Exact);
         }
     }
 }

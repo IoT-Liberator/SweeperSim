@@ -15,7 +15,7 @@ pub mod json;
 pub use crate::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
-pub(crate) mod lines;
+pub(crate) mod board_reports;
 mod native;
 mod store;
 mod emulated;

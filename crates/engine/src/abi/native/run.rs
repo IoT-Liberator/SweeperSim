@@ -125,7 +125,10 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
             map_saving,
         };
         let mut next = || session.next();
-        session.record(power, |recorder| allwinner_r16::run_publishing(config, allwinner_r16::Publish::default(), recorder, out, &mut next))
+        let mut listen = |_, report| allwinner_r16::apps_write(out, &report);
+        session.record(power, |recorder| {
+            allwinner_r16::run_publishing(config, allwinner_r16::Publish::default(), recorder, &mut listen, &mut next)
+        })
     })
 }
 

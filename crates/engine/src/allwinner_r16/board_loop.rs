@@ -38,7 +38,7 @@ impl Board {
     /// Run the AP over one slice of `step` of its ticks and take in what it
     /// sent. In parallel mode the MCU starts on the interval as soon as the AP
     /// says it may. `Some`: the AP slept, and skipped that many ticks.
-    pub(super) fn quantum(&mut self, out: &mut dyn Write) -> Result<Option<u64>, String> {
+    pub(super) fn quantum(&mut self, out: &mut Listener) -> Result<Option<u64>, String> {
         for (point, field) in self.points.compasses.iter().zip(self.compass.fields) {
             self.chip.set(*point, Value::Numbers(field.to_vec()));
         }
@@ -80,7 +80,7 @@ impl Board {
                     self.peer.compass(AP_CLOCK.cycles(since_reset), bus, sent[0], received)?;
                 }
                 Happened::Notice { line, ends } => {
-                    say(out, line)?;
+                    self.tell(out, Report::Notice(line))?;
                     self.stop = ends.or(self.stop.take());
                 }
                 _ => {}
@@ -96,7 +96,7 @@ impl Board {
 
     pub(super) fn explore(
         &mut self,
-        out: &mut dyn Write,
+        out: &mut Listener,
         control: &mut dyn FnMut() -> Option<String>,
     ) -> Result<(), String> {
         let manual = !self.auto_clean;
@@ -120,7 +120,7 @@ impl Board {
             if self.klog.as_ref().is_some_and(|klog| self.ticks() >= klog.at) {
                 let klog = self.klog.take().expect("checked");
                 for line in klog.lines(&self.chip.read(RAM.into(), RAM_SIZE)?) {
-                    say(out, format!("KLOG {line}"))?;
+                    self.tell(out, Report::KernelMessage(line))?;
                 }
             }
             self.publish_robot_map(out)?;
@@ -133,7 +133,7 @@ impl Board {
             self.apply_faults(out)?;
             if self.pause_at.is_some_and(|at| self.ticks() >= at) {
                 self.pause_at = None;
-                say(out, format!("CONTROL_DEADLINE ticks={}", self.ticks()))?;
+                self.tell(out, Report::Deadline { ap_ticks: self.ticks() })?;
                 self.command("pause", out)?;
                 self.poll_control(out, control)?;
                 continue;
@@ -208,23 +208,21 @@ impl Board {
             return self.progress(out);
         }
         self.progress(out)?;
-        say(out, format!(
-            "LIDAR_FINAL sent={} skipped={} rays={}",
-            self.scene.sent, self.scene.skipped, self.scene.pose_rays
-        ))?;
+        let totals = Report::ScannerTotals { sent: self.scene.sent, skipped: self.scene.skipped, rays: self.scene.pose_rays };
+        self.tell(out, totals)?;
         self.totals(out)?;
         self.progress(out)?;
         if self.seconds.is_some_and(|s| s >= 120.0) && self.clean.is_none() {
             return Err("the Start/Clean press at 120 s was never sent".into());
         }
         if self.clean != Some(true) {
-            let error = self.clean_error.as_deref().map_or("None".into(), |e| format!("'{e}'"));
-            return say(out, format!("R16_UNRESOLVED explore btn_error={error}"));
+            let error = self.clean_error.clone();
+            return self.tell(out, Report::ExploreUnresolved(error));
         }
         let missing = (0..MILESTONES.len()).find(|i| self.milestones & (1 << i) == 0);
         if let Some(missing) = missing.filter(|_| self.scripted) {
             return Err(format!("Missing milestone {}", MILESTONES[missing]));
         }
-        say(out, "R16_OK explore")
+        self.tell(out, Report::ExploreOk)
     }
 }

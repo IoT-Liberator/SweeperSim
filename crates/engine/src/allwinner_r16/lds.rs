@@ -169,39 +169,36 @@ impl Scene {
         Table { driven: self.spindle.driven, rpm: self.spindle.rpm }
     }
 
-    /// Moves the turntable to `now` and words what changed, for the log.
-    pub(super) fn spin(&mut self, now: u64, drive: Option<f64>) -> Vec<String> {
+    /// Moves the turntable to `now` and reports what changed.
+    pub(super) fn spin(&mut self, now: u64, drive: Option<f64>) -> Vec<Report> {
         let (driven, scanning) = (self.spindle.driven, self.spindle.scanning());
         self.spindle.advance(now, drive);
         let at = now as f64 / HZ as f64;
         let rpm = self.spindle.rpm;
-        let mut lines = Vec::new();
+        let mut changes = Vec::new();
         if !self.told {
             self.told = true;
             if !self.spindle.scanning() {
-                lines.push(format!("LDS_DATA off t={at:.3} rpm={rpm:.1}"));
+                changes.push(Scanner::Data { on: false, rpm });
             }
         }
         if self.spindle.driven != driven {
-            lines.push(if driven {
-                format!("LDS_MOTOR off t={at:.3} rpm={rpm:.1}")
+            changes.push(if driven {
+                Scanner::MotorOff { rpm }
             } else {
-                format!("LDS_MOTOR on t={at:.3} drive={:.3}", self.spindle.drive)
+                Scanner::MotorOn { drive: self.spindle.drive }
             });
         }
         if self.spindle.scanning() != scanning {
-            let state = if scanning { "off" } else { "on" };
-            lines.push(format!("LDS_DATA {state} t={at:.3} rpm={rpm:.1}"));
+            changes.push(Scanner::Data { on: !scanning, rpm });
             self.next_speed = now;
         }
         if self.spindle.scanning() && now >= self.next_speed {
             self.next_speed = (now / HZ + 1) * HZ;
-            lines.push(format!(
-                "LDS_SPEED t={at:.3} rpm={rpm:.2} drive={:.4} sent={} skipped={}",
-                self.spindle.drive, self.sent, self.skipped
-            ));
+            let speed = Scanner::Speed { rpm, drive: self.spindle.drive, sent: self.sent, skipped: self.skipped };
+            changes.push(speed);
         }
-        lines
+        changes.into_iter().map(|change| Report::Scanner { at, change }).collect()
     }
 
     pub(super) fn ingest(&mut self, rays: &[RaySample], receiving: bool) {
@@ -243,23 +240,10 @@ impl Scene {
     }
 
     /// Observer rays in acquisition order, including across the wrap.
-    pub(super) fn take_scan(&mut self) -> String {
-        let mut rays: Vec<&RaySample> = self.scan.values().collect();
+    pub(super) fn take_scan(&mut self) -> Vec<RaySample> {
+        let mut rays: Vec<RaySample> = self.scan.values().copied().collect();
         rays.sort_by_key(|ray| ray.tick);
-        let mut text = String::from("SCAN_RAYS [");
-        for (i, ray) in rays.iter().enumerate() {
-            if i != 0 {
-                text.push(',');
-            }
-            let _ = write!(
-                text,
-                "[{},{},{:.8},{:.8},{:.8},{:.8},{}]",
-                ray.tick, ray.bin, ray.origin[0], ray.origin[1], ray.end[0], ray.end[1],
-                ray.distance
-            );
-        }
-        text.push(']');
         self.scan.clear();
-        text
+        rays
     }
 }

@@ -185,6 +185,7 @@ pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(), Stri
     // EOF is not quit: unattended boot tests commonly use /dev/null.
     let mut next = || rx.try_recv().ok();
     let mut stdout = io::stdout().lock();
-    allwinner_r16::run_publishing(config, publish, None, &mut stdout, &mut next).map_err(|e| e.to_string())?;
+    let mut listen = |_, report| allwinner_r16::apps_write(&mut stdout, &report);
+    allwinner_r16::run_publishing(config, publish, None, &mut listen, &mut next)?;
     stdout.flush().map_err(|e| e.to_string())
 }

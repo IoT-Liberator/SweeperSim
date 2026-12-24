@@ -53,30 +53,22 @@ impl Link {
     }
 
     /// Bookkeeping common to every MCU reply.
-    pub(super) fn note(&mut self, frame: &Frame, out: &mut dyn Write) -> Result<(), String> {
+    pub(super) fn note(&mut self, frame: &Frame, now: u64, out: &mut Listener) -> Result<(), String> {
         self.mcu_ticks = frame.ticks;
         self.inactive = frame.rx_inactive;
         for (tick, source) in &frame.resets {
             self.resets += 1;
             self.booting = true;
-            say(out, format!(
-                "MCU_RESET {source} t_mcu={:.6}s count={}",
-                *tick as f64 / tick::PER_SECOND as f64,
-                self.resets
-            ))?;
+            out(now, Report::McuReset { source, ticks: *tick, count: self.resets })?;
         }
         if self.booting && frame.ready {
             self.booting = false;
-            say(out, format!(
-                "MCU_READY_AFTER_RESET t_mcu={:.6}s UART2_RX_inactive={}",
-                frame.ticks as f64 / tick::PER_SECOND as f64,
-                self.inactive
-            ))?;
+            out(now, Report::McuReadyAfterReset { ticks: frame.ticks, inactive: self.inactive })?;
         }
         Ok(())
     }
 
-    pub(super) fn relay(&mut self, frame: &Frame, out: &mut dyn Write) -> Result<(), String> {
+    pub(super) fn relay(&mut self, frame: &Frame, now: u64, out: &mut Listener) -> Result<(), String> {
         for event in frame.events.iter().filter(|event| event[1] == 1) {
             let byte = event[2] as u8;
             if byte != b'\n' {
@@ -88,15 +80,15 @@ impl Link {
             let text = String::from_utf8_lossy(&self.console).trim().to_owned();
             self.console.clear();
             if !text.is_empty() && safe_mcu(&text) {
-                say(out, format!("STM32 {text}"))?;
+                out(now, Report::McuConsole(text))?;
             }
         }
         Ok(())
     }
 
     /// Show the MCU console and queue its UART2 bytes for the AP.
-    pub(super) fn receive(&mut self, frame: &Frame, out: &mut dyn Write) -> Result<(), String> {
-        self.relay(frame, out)?;
+    pub(super) fn receive(&mut self, frame: &Frame, now: u64, out: &mut Listener) -> Result<(), String> {
+        self.relay(frame, now, out)?;
         for event in frame.events.iter().filter(|event| event[1] == 2) {
             let due = if let Some(free) = &mut self.wire {
                 *free = (*free).max(event[0]) + crate::CHAR_TICKS;

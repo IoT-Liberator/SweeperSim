@@ -113,9 +113,14 @@ fn banner_digest_is_sha256_of_the_complete_buffer() {
     let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     let field = compass::WorldField::resolve("lidar 1 1 1 0 0 0 . magneticFieldUt=1,2,-3", None).unwrap();
     for (custom, source) in [(false, "default"), (true, "option")] {
-        let mut out = Vec::new();
-        input_banner(&mut out, &image_sha256(b"abc"), custom, &BootSource::Directory("boot".into()), field).unwrap();
-        assert_eq!(String::from_utf8(out).unwrap(), format!(
+        let mut out = String::new();
+        let mut listen = |_, report: Report| {
+            out += &apps_text::line(&report);
+            out.push('\n');
+            Ok(())
+        };
+        input_banner(&mut listen, &image_sha256(b"abc"), custom, &BootSource::Directory("boot".into()), field).unwrap();
+        assert_eq!(out, format!(
             "Raw Image sha256={expected} source={source} · FEX · ATAGS · initramfs\nMAGNETIC_FIELD_UT 1,2,-3 source=scene\n"
         ));
     }
@@ -204,7 +209,7 @@ fn cap_holes_keep_lds_slots_checksums_and_observer_ticks() {
     assert_eq!(scene.scan.len(), 360);
     assert_eq!(scene.scan.values().filter(|r| r.distance == 0.).count(), 21);
     assert_eq!(scene.scan[&355].tick, rays[715].tick);
-    let observer = scene.take_scan();
+    let observer = apps_text::line(&Report::Scan(scene.take_scan()));
     assert_eq!(observer.matches(",0]").count(), 21);
 }
 
@@ -244,7 +249,7 @@ fn scanner_groups_rays_and_keeps_the_newest_bearing() {
     newer.tick = 400;
     scene.ingest(&[ray(8, 1.0), ray(9, 1.0), ray(10, 1.0), newer], true);
     assert_eq!((scene.sent, scene.frames.len(), scene.pose_rays), (1, 22, 12));
-    let text = scene.take_scan();
+    let text = apps_text::line(&Report::Scan(scene.take_scan()));
     assert!(text.starts_with("SCAN_RAYS [[0,0,"));
     assert!(text.ends_with(",[400,1,0.00000000,0.00000000,0.00000000,0.00000000,2]]"));
     assert_eq!(text.matches("],[").count(), 10);
@@ -260,7 +265,7 @@ fn linux_power_and_bus_trace_uses_virtual_time_and_only_when_asked() {
     tap.peripheral(20, 14, 3, 3300);
     tap.peripheral(40, 13, 0x20, 0x18);
     assert_eq!(
-        tap.lines(Some((10, 1000)), 50, true),
+        linux_lines(&mut tap, Some((10, 1000)), 50, true),
         ["LINUX_EVENTS [[1030,14,3,3300],[1090,13,32,24]]"]
     );
 }
@@ -271,34 +276,34 @@ fn linux_serial_events_leave_on_the_mcu_clock_only_when_asked() {
     tap.uart0(false, 5, b'A');
     tap.scanner(0, QUANTUM, 0xfa);
     assert!(tap.held.is_empty() && tap.burst.is_none());
-    assert!(tap.lines(Some((0, 0)), 1 << 30, true).is_empty());
+    assert!(linux_lines(&mut tap, Some((0, 0)), 1 << 30, true).is_empty());
 
     tap.on = true;
     tap.uart0(false, 100, b'L');
     tap.uart0(true, 130, 0x0d);
     // Nothing can be put on the MCU's clock before the link opens.
-    assert!(tap.lines(None, 1 << 30, true).is_empty());
+    assert!(linux_lines(&mut tap, None, 1 << 30, true).is_empty());
     // AP tick 200 is MCU tick 1000, and 3 MCU ticks make one AP tick.
     assert_eq!(
-        tap.lines(Some((200, 1000)), 1 << 30, false),
+        linux_lines(&mut tap, Some((200, 1000)), 1 << 30, false),
         ["LINUX_EVENTS [[700,10,76,0],[790,11,13,0]]"]
     );
     // Not due again until a period or a batch.
     tap.uart0(false, 300, b'x');
-    assert!(tap.lines(Some((200, 1000)), 1 << 30, false).is_empty());
-    assert_eq!(tap.lines(Some((200, 1000)), 1 << 30, true), ["LINUX_EVENTS [[1300,10,120,0]]"]);
+    assert!(linux_lines(&mut tap, Some((200, 1000)), 1 << 30, false).is_empty());
+    assert_eq!(linux_lines(&mut tap, Some((200, 1000)), 1 << 30, true), ["LINUX_EVENTS [[1300,10,120,0]]"]);
     // Before the MCU existed is tick 0; a channel never goes back.
     let mut tap = LinuxTap { on: true, ..LinuxTap::default() };
     tap.uart0(false, 10, b'a');
     tap.uart0(false, 5, b'b');
     assert_eq!(
-        tap.lines(Some((200, 100)), 1 << 30, true),
+        linux_lines(&mut tap, Some((200, 100)), 1 << 30, true),
         ["LINUX_EVENTS [[0,10,97,0],[0,10,98,0]]"]
     );
     tap.uart0(false, 400, b'c');
     tap.uart0(false, 300, b'd');
     assert_eq!(
-        tap.lines(Some((200, 100)), 1 << 30, true),
+        linux_lines(&mut tap, Some((200, 100)), 1 << 30, true),
         ["LINUX_EVENTS [[700,10,99,0],[700,10,100,0]]"]
     );
 }
@@ -315,21 +320,21 @@ fn the_scanner_uart_goes_out_in_bursts() {
         tap.scanner(1000 + QUANTUM, QUANTUM, byte);
     }
     // Still open while a byte may yet come: nothing sent.
-    assert!(tap.lines(clock, 1000 + 2 * QUANTUM + QUANTUM, false).is_empty() && tap.burst.is_some());
+    assert!(linux_lines(&mut tap, clock, 1000 + 2 * QUANTUM + QUANTUM, false).is_empty() && tap.burst.is_some());
     // A slice without a byte, then another one: it is complete.
     let end = 1000 + 2 * QUANTUM;
     tap.scanner(end + 5 * QUANTUM, QUANTUM, 0xfa);
-    assert_eq!(tap.lines(clock, 1 << 30, true), ["LINUX_EVENTS [[3000,12,250,5],[255000,12,250,1]]"]);
+    assert_eq!(linux_lines(&mut tap, clock, 1 << 30, true), ["LINUX_EVENTS [[3000,12,250,5],[255000,12,250,1]]"]);
     // A burst holds at most 255 bytes (ticks never go back on a channel).
     for n in 0..300u32 {
         tap.scanner(0, QUANTUM, n as u8);
     }
-    assert_eq!(tap.lines(clock, 1 << 30, true), ["LINUX_EVENTS [[255000,12,0,255],[255000,12,255,45]]"]);
+    assert_eq!(linux_lines(&mut tap, clock, 1 << 30, true), ["LINUX_EVENTS [[255000,12,0,255],[255000,12,255,45]]"]);
     // Lines hold a batch each.
     for n in 0..(2 * TAP_BATCH + 7) as u64 {
         tap.uart0(false, n, 65);
     }
-    let lines = tap.lines(clock, 1 << 30, false);
+    let lines = linux_lines(&mut tap, clock, 1 << 30, false);
     let events: Vec<usize> = lines.iter().map(|l| l.matches("],[").count() + 1).collect();
     assert_eq!(events, [TAP_BATCH, TAP_BATCH, 7]);
     assert!(lines[0].starts_with("LINUX_EVENTS [[0,10,65,0],[3,10,65,0]"));
@@ -343,31 +348,30 @@ fn mcu_events_leave_in_batches_only_when_asked() {
         ..Frame::default()
     };
     let mut tap = Tap::default();
-    assert_eq!(tap.take(&frame(TAP_PERIOD, &[[5, 2, 0xaa, 0]])), None);
+    assert_eq!(said(tap.take(&frame(TAP_PERIOD, &[[5, 2, 0xaa, 0]]))), None);
     assert!(tap.held.is_empty());
 
     tap.on = true;
     // The first frame is due at once; later ones wait for the period.
     assert_eq!(
-        tap.take(&frame(TAP_PERIOD, &[[5, 2, 0xaa, 0], [9, 4, 0x80, 0xd1]])).as_deref(),
+        said(tap.take(&frame(TAP_PERIOD, &[[5, 2, 0xaa, 0], [9, 4, 0x80, 0xd1]]))).as_deref(),
         Some("MCU_EVENTS [[5,2,170,0],[9,4,128,209]]")
     );
-    assert_eq!(tap.take(&frame(TAP_PERIOD + 10, &[[TAP_PERIOD + 3, 6, 1, 0]])), None);
-    assert_eq!(tap.take(&frame(2 * TAP_PERIOD - 1, &[])), None);
+    assert_eq!(said(tap.take(&frame(TAP_PERIOD + 10, &[[TAP_PERIOD + 3, 6, 1, 0]]))), None);
+    assert_eq!(said(tap.take(&frame(2 * TAP_PERIOD - 1, &[]))), None);
     assert_eq!(
-        tap.take(&frame(2 * TAP_PERIOD, &[[2 * TAP_PERIOD, 7, 0, 0]])).as_deref(),
+        said(tap.take(&frame(2 * TAP_PERIOD, &[[2 * TAP_PERIOD, 7, 0, 0]]))).as_deref(),
         Some("MCU_EVENTS [[1440003,6,1,0],[2880000,7,0,0]]")
     );
     // A full batch does not wait, and a flush hands over the rest.
     let burst: Vec<[u64; 4]> = (0..TAP_BATCH as u64).map(|n| [n, 1, 65, 0]).collect();
     assert!(tap.take(&frame(2 * TAP_PERIOD + 1, &burst)).is_some());
-    assert_eq!(tap.take(&frame(2 * TAP_PERIOD + 2, &[[7, 3, 1, 0]])), None);
-    assert_eq!(tap.flush(0).as_deref(), Some("MCU_EVENTS [[7,3,1,0]]"));
-    assert_eq!(tap.flush(0), None);
+    assert_eq!(said(tap.take(&frame(2 * TAP_PERIOD + 2, &[[7, 3, 1, 0]]))), None);
+    assert_eq!(said(tap.flush(0)).as_deref(), Some("MCU_EVENTS [[7,3,1,0]]"));
+    assert_eq!(said(tap.flush(0)), None);
     // Keys and bumper switches travel as masks, like any other event.
     assert_eq!(
-        tap.take(&frame(4 * TAP_PERIOD, &[[3 * TAP_PERIOD, 8, 1, 0], [3 * TAP_PERIOD + 1, 9, 3, 0]]))
-            .as_deref(),
+        said(tap.take(&frame(4 * TAP_PERIOD, &[[3 * TAP_PERIOD, 8, 1, 0], [3 * TAP_PERIOD + 1, 9, 3, 0]]))).as_deref(),
         Some("MCU_EVENTS [[4320000,8,1,0],[4320001,9,3,0]]")
     );
 }
@@ -435,19 +439,19 @@ fn scanner_sends_only_while_the_turntable_turns() {
 #[test]
 fn turntable_changes_are_worded_once() {
     let mut scene = Scene::new();
-    assert_eq!(scene.spin(HZ, None), ["LDS_DATA off t=1.000 rpm=0.0"]);
-    assert!(scene.spin(HZ + 1, None).is_empty());
-    assert_eq!(scene.spin(2 * HZ, Some(0.99)), ["LDS_MOTOR on t=2.000 drive=0.990"]);
-    let lines = scene.spin(3 * HZ, Some(0.99));
+    assert_eq!(spin(&mut scene, HZ, None), ["LDS_DATA off t=1.000 rpm=0.0"]);
+    assert!(spin(&mut scene, HZ + 1, None).is_empty());
+    assert_eq!(spin(&mut scene, 2 * HZ, Some(0.99)), ["LDS_MOTOR on t=2.000 drive=0.990"]);
+    let lines = spin(&mut scene, 3 * HZ, Some(0.99));
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(lines[0].starts_with("LDS_DATA on t=3.000 rpm="));
     assert!(lines[1].starts_with("LDS_SPEED t=3.000 rpm="));
-    assert!(scene.spin(3 * HZ + HZ / 2, Some(0.99)).is_empty());
-    assert_eq!(scene.spin(4 * HZ, Some(0.99)).len(), 1);
-    let lines = scene.spin(4 * HZ + 1, None);
+    assert!(spin(&mut scene, 3 * HZ + HZ / 2, Some(0.99)).is_empty());
+    assert_eq!(spin(&mut scene, 4 * HZ, Some(0.99)).len(), 1);
+    let lines = spin(&mut scene, 4 * HZ + 1, None);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].starts_with("LDS_MOTOR off t=4.000 rpm="));
-    let lines = scene.spin(30 * HZ, None);
+    let lines = spin(&mut scene, 30 * HZ, None);
     assert_eq!(lines, ["LDS_DATA off t=30.000 rpm=0.0"]);
 }
 
@@ -519,14 +523,14 @@ fn ap_speed_is_exact_in_thousandths() {
 fn processor_uart_serializes_tx_writes_and_keeps_later_idle_gaps() {
     let mut link = Link { wire: Some(0), ..Link::default() };
     let frame = Frame { events: vec![[100, 2, 7, 0], [228, 2, 9, 0], [2500, 2, 6, 0]], ..Frame::default() };
-    link.receive(&frame, &mut Vec::new()).unwrap();
+    link.receive(&frame, 0, &mut |_, _| Ok(())).unwrap();
     for (now, expected) in [(724, None), (725, Some(7)), (1349, None), (1350, Some(9)),
                             (3124, None), (3125, Some(6))] {
         link.mcu_ticks = now;
         assert_eq!(link.next_byte(), expected);
     }
     let mut legacy = Link::default();
-    legacy.receive(&frame, &mut Vec::new()).unwrap();
+    legacy.receive(&frame, 0, &mut |_, _| Ok(())).unwrap();
     assert_eq!([legacy.next_byte(), legacy.next_byte(), legacy.next_byte()], [Some(7), Some(9), Some(6)]);
 }
 
@@ -741,4 +745,16 @@ fn the_power_controller_reads_back_as_one_s50_does() {
             700, 700, 1100, 3800, 3800, 700,
         ]
     );
+}
+
+fn said(report: Option<Report>) -> Option<String> {
+    report.map(|report| apps_text::line(&report))
+}
+
+fn linux_lines(tap: &mut LinuxTap, clock: Option<(u64, u64)>, now: u64, force: bool) -> Vec<String> {
+    tap.batches(clock, now, force).into_iter().map(|rows| apps_text::line(&Report::LinuxEvents(rows))).collect()
+}
+
+fn spin(scene: &mut Scene, now: u64, drive: Option<f64>) -> Vec<String> {
+    scene.spin(now, drive).iter().map(apps_text::line).collect()
 }

@@ -22,11 +22,14 @@ pub(super) struct Tap {
     pub(super) on: bool,
     pub(super) held: Vec<[u64; 4]>,
     pub(super) flushed: u64,
+    /// AP and MCU tick of the instant the link opened, once it has: where the
+    /// events stand on the board's clock.
+    pub(super) epochs: Option<(u64, u64)>,
 }
 
 impl Tap {
-    /// Keeps the frame's events and words a batch once enough have gathered.
-    pub(super) fn take(&mut self, frame: &Frame) -> Option<String> {
+    /// Keeps the frame's events and reports a batch once enough have gathered.
+    pub(super) fn take(&mut self, frame: &Frame) -> Option<Report> {
         if !self.on {
             return None;
         }
@@ -38,21 +41,9 @@ impl Tap {
         None
     }
 
-    pub(super) fn flush(&mut self, now: u64) -> Option<String> {
+    pub(super) fn flush(&mut self, now: u64) -> Option<Report> {
         self.flushed = self.flushed.max(now);
-        if self.held.is_empty() {
-            return None;
-        }
-        let mut line = String::with_capacity(13 + self.held.len() * 22);
-        line.push_str("MCU_EVENTS [");
-        for (i, [tick, channel, a, b]) in self.held.drain(..).enumerate() {
-            if i > 0 {
-                line.push(',');
-            }
-            write!(line, "[{tick},{channel},{a},{b}]").unwrap();
-        }
-        line.push(']');
-        Some(line)
+        (!self.held.is_empty()).then(|| Report::McuEvents { rows: std::mem::take(&mut self.held), epochs: self.epochs })
     }
 }
 
@@ -133,7 +124,7 @@ impl LinuxTap {
         }
     }
 
-    /// The lines to send, at most [`TAP_BATCH`] events each. `clock` is the
+    /// The batches to report, at most [`TAP_BATCH`] events each. `clock` is the
     /// link's `(AP tick, MCU tick)` pair of one instant, once the link is
     /// open: until then nothing can be put on the MCU's clock and everything
     /// waits. An AP instant is the MCU's `mcu + 3 (ap - ap_epoch)`; what
@@ -141,7 +132,7 @@ impl LinuxTap {
     /// 0. `now` is the AP time; an open burst waits until a whole slice has
     /// passed without a byte, unless `force`. Without `force`, nothing is
     /// sent before a batch or the period is due.
-    pub(super) fn lines(&mut self, clock: Option<(u64, u64)>, now: u64, force: bool) -> Vec<String> {
+    pub(super) fn batches(&mut self, clock: Option<(u64, u64)>, now: u64, force: bool) -> Vec<Vec<[u64; 4]>> {
         let Some((ap_epoch, mcu_epoch)) = clock.filter(|_| self.on) else { return Vec::new() };
         if self.burst.is_some_and(|(.., end)| force || now > end + 2 * QUANTUM) {
             self.close();
@@ -150,23 +141,17 @@ impl LinuxTap {
             return Vec::new();
         }
         self.flushed = self.flushed.max(now);
-        let mut lines = Vec::new();
         let held = std::mem::take(&mut self.held);
-        for chunk in held.chunks(TAP_BATCH) {
-            let mut line = String::with_capacity(14 + chunk.len() * 22);
-            line.push_str("LINUX_EVENTS [");
-            for (i, &[ap, channel, a, b]) in chunk.iter().enumerate() {
-                let mcu = i128::from(mcu_epoch) + 3 * (i128::from(ap) - i128::from(ap_epoch));
-                let slot = &mut self.sent[channel as usize - 10];
-                *slot = (*slot).max(mcu.max(0) as u64);
-                if i > 0 {
-                    line.push(',');
-                }
-                write!(line, "[{},{channel},{a},{b}]", *slot).unwrap();
-            }
-            line.push(']');
-            lines.push(line);
-        }
-        lines
+        held.chunks(TAP_BATCH)
+            .map(|chunk| {
+                let on_mcu_clock = |&[ap, channel, a, b]: &[u64; 4]| {
+                    let mcu = i128::from(mcu_epoch) + 3 * (i128::from(ap) - i128::from(ap_epoch));
+                    let slot = &mut self.sent[channel as usize - 10];
+                    *slot = (*slot).max(mcu.max(0) as u64);
+                    [*slot, channel, a, b]
+                };
+                chunk.iter().map(on_mcu_clock).collect()
+            })
+            .collect()
     }
 }

@@ -4,7 +4,7 @@
 //! copy or platform-dependent wire layout is needed. See view-trace.h.
 mod archive;
 
-use crate::host::lines::trace_rows;
+use crate::allwinner_r16::event_rows;
 use std::{ffi::c_void, fmt::Write, mem::size_of, ptr, slice, str};
 
 type Event = [u64; 4];
@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sweepersim_native_view_events_v1(
         (0 | 1, "MCU_EVENTS") | (0 | 2, "LINUX_EVENTS") => (),
         _ => return -1,
     }
-    let Some(rows) = trace_rows(body) else {
+    let Some(rows) = event_rows(body) else {
         return -1;
     };
     if !rows.is_empty() && rows.len() <= capacity as usize {
