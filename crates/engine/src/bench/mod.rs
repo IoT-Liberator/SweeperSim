@@ -14,6 +14,7 @@ pub(crate) mod switch_inputs;
 pub(crate) mod service_console;
 pub mod commands;
 
+use crate::processor::{stm32f103::{port_pin, Place, F103}, Happened, Point, Processor, Value};
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use crate::{
     sensors::switches_and_keys,
@@ -25,13 +26,12 @@ use crate::{
     s50_wiring,
     tick,
 };
-#[cfg(any(unix, windows))]
-use crate::sil::processor_nodes;
-use s50_stm32::{self as board, peripherals::bosch, system::VmEvent};
+use s50_stm32::peripherals::bosch;
 use std::{path::PathBuf, sync::Arc};
 
-pub(crate) const FLASH: u32 = 0x0800_0000;
-pub(crate) const FLASH_SIZE: u32 = 256 * 1024;
+use crate::processor::stm32f103::FLASH_SIZE;
+#[cfg(test)]
+use crate::processor::stm32f103::FLASH;
 #[cfg(test)]
 pub(crate) const USART2: u32 = 0x4000_4400;
 pub(crate) const READY: &[u8] = b"Rockrobo board initialization has finished";
@@ -56,8 +56,6 @@ pub(crate) struct Bench {
     pub(crate) robot: Arc<robot::Robot>,
     /// Where the robot's signals meet the MCU, from its description.
     pub(crate) pinout: Arc<s50_wiring::pinout::Pinout>,
-    #[cfg(any(unix, windows))]
-    pub(crate) processor: Option<processor_nodes::Node>,
     pub(crate) custom_serial: bool,
     pub(crate) recording: Option<telemetry::Recorder>,
     pub(crate) ticks: u64,
@@ -95,7 +93,7 @@ pub(crate) struct Bench {
     pub(crate) pins: [u8; 2],
     /// External PG13 driver persists through an MCU reset. None on a standalone bench.
     pub(crate) ap_idle: Option<bool>,
-    pub(crate) batch: Vec<VmEvent>,
+    pub(crate) happened: Vec<Happened>,
     pub(crate) resets: Vec<(u64, &'static str)>,
     pub(crate) rx_inactive: usize,
     pub(crate) switches_and_keys: switches_and_keys::SwitchesAndKeys,
@@ -103,7 +101,7 @@ pub(crate) struct Bench {
     pub(crate) table: Option<lidar::Table>,
     /// The STM32 this bench drives. It belongs to the bench and to the
     /// thread the bench runs on.
-    pub(crate) mcu: board::Mcu,
+    pub(crate) chip: F103,
 }
 
 #[cfg(test)]
@@ -141,8 +139,6 @@ impl Bench {
     pub(crate) fn for_robot(robot: Arc<robot::Robot>) -> Result<Self, String> {
         Ok(Self {
             pinout: Arc::new(s50_wiring::pinout::Pinout::resolve(&robot)?),
-            #[cfg(any(unix, windows))]
-            processor: Default::default(),
             custom_serial: Default::default(),
             recording: Default::default(),
             ticks: Default::default(),
@@ -174,12 +170,12 @@ impl Bench {
             events: Default::default(),
             pins: Default::default(),
             ap_idle: Default::default(),
-            batch: Default::default(),
+            happened: Default::default(),
             resets: Default::default(),
             rx_inactive: Default::default(),
             switches_and_keys: Default::default(),
             table: Default::default(),
-            mcu: Default::default(),
+            chip: Default::default(),
             robot,
         })
     }
@@ -188,41 +184,35 @@ impl Bench {
         if bytes.len() < 8 || bytes.len() > FLASH_SIZE as usize {
             return Err("Expected STM32 flash image with reset vectors".into());
         }
-        let sp = u32::from_le_bytes(bytes[..4].try_into().unwrap());
-        let pc = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-        if !opts.live {
+        let mut bench = Self::for_robot(robot)?;
+        bench.trace_duty = opts.trace_duty;
+        bench.start_mcu(opts, bytes);
+        Ok(bench)
+    }
+
+    /// Power the chip with an image, empty for library firmware, and put the
+    /// board's inputs around it.
+    pub(crate) fn start_mcu(&mut self, opts: &Options, flash: &[u8]) {
+        self.chip.boot(flash, opts.ram_kib, opts.imu);
+        self.announce_image(opts);
+        self.drive_board();
+    }
+
+    fn announce_image(&self, opts: &Options) {
+        if !opts.live && self.chip.runs_image() {
+            let (sp, pc) = self.chip.vectors();
             println!(
                 "S50 Cortex-M3 | flash=256 KiB SRAM={} KiB | SP={sp:#010x} reset={pc:#010x}",
                 opts.ram_kib
             );
         }
-        let mut bench = Self::for_robot(robot)?;
-        bench.trace_duty = opts.trace_duty;
-        bench.start_mcu(opts, bytes, sp, pc);
-        Ok(bench)
     }
 
-    /// Reset the MCU model and load an image. What the model kept across a
-    /// re-init when it was process-wide, it still keeps: see `Mcu::init`.
-    pub(crate) fn start_mcu(&mut self, opts: &Options, bytes: &[u8], sp: u32, pc: u32) {
-        if let Some(board) = &mut self.power {
-            board.retain(&self.mcu);
-        }
-        let mcu = &mut self.mcu;
-        mcu.init();
-        mcu.sys().p.board_clock(tick::PER_SECOND as u32);
-        if opts.imu {
-            bosch::enable(mcu.sys());
-        }
-        if !bytes.is_empty() {
-            mcu.rustcpu_init(sp, pc, FLASH_SIZE, 1024 * opts.ram_kib);
-            mcu.rustcpu_load(bytes, FLASH); // boot alias shares the main array
-        }
-        mcu.set_dbg_idcode(0x1001_6414); // synthetic F103 high-density (256 KiB)
-        s50_wiring::switches::restore(mcu, &self.pinout, &self.robot, &self.switches_and_keys);
+    /// What the board holds its chip's pins at after power-up or a reset.
+    fn drive_board(&mut self) {
+        s50_wiring::switches::restore(&mut self.chip, &self.pinout, &self.robot, &self.switches_and_keys);
         if let Some(level) = self.ap_idle {
-            let idle = self.pinout.application_idle;
-            mcu.gpio_set_input(idle.port, idle.pin, level);
+            self.chip.set(self.pinout.application_idle, Value::Level(level));
         }
         self.connect_power();
     }
@@ -230,43 +220,12 @@ impl Bench {
     // On the AP link the guest MCU owns its reset pin. Keep virtual time,
     // physical pose, bytes already on the wire and observer counters intact.
     pub(crate) fn system_reset(&mut self, opts: &Options, cause: &'static str) -> Result<(), String> {
-        let flags = self.mcu.periph_read(0x4002_1024, 4)
-            | (1 << 26)
-            | match cause {
-                "IWDG" => 1 << 29,
-                "WWDG" => 1 << 30,
-                _ => 1 << 28,
-            };
-        #[cfg(any(unix, windows))]
-        if let Some(node) = self.processor.as_mut() {
-            node.reset()?;
-            self.start_mcu(opts, &[], 0, 0);
-            return self.finish_reset(flags, cause);
+        if let Some(board) = &mut self.power {
+            board.retain(&self.chip.mcu);
         }
-        let flash = self.mcu.rustcpu_mem_read(FLASH, FLASH_SIZE);
-        let ram = self.mcu.rustcpu_mem_read(0x2000_0000, opts.ram_kib * 1024);
-        let sp = u32::from_le_bytes(flash[..4].try_into().unwrap());
-        let pc = u32::from_le_bytes(flash[4..8].try_into().unwrap());
-        if !opts.live {
-            println!(
-                "S50 Cortex-M3 | flash=256 KiB SRAM={} KiB | SP={sp:#010x} reset={pc:#010x}",
-                opts.ram_kib
-            );
-        }
-        // An unpopulated charging profile still has an MCU backup domain.
-        let bare = self.power.is_none().then(|| self.mcu.sys().p.backup_snapshot());
-        let profile = self.mcu.sys().p.flash_profile();
-        self.start_mcu(opts, &flash, sp, pc);
-        self.mcu.sys().p.restore_flash_profile(profile);
-        if let Some(saved) = bare {
-            self.mcu.sys().p.restore_backup(self.mcu.sys(), saved);
-        }
-        self.mcu.rustcpu_load(&ram, 0x2000_0000);
-        self.finish_reset(flags, cause)
-    }
-
-    pub(crate) fn finish_reset(&mut self, flags: u32, cause: &'static str) -> Result<(), String> {
-        self.mcu.rcc_reset_flags(flags);
+        self.chip.reset(cause)?;
+        self.announce_image(opts);
+        self.drive_board();
         if let Some(r) = &mut self.recording { r.reset(self.ticks); }
         self.resets.push((self.ticks, cause));
         self.ready = None;
@@ -293,25 +252,19 @@ impl Bench {
             self.advance_motion(opts.external);
         } else if let Some(board) = &mut self.power {
             if self.ticks >= board.charging.next_sample() {
-                board.sample(&self.mcu, self.ticks, 0.);
-                s50_wiring::wall::Wall::for_robot(&self.robot).update(&self.mcu, &self.pinout, Some(board));
+                board.sample(&mut self.chip, self.ticks, 0.);
+                s50_wiring::wall::Wall::for_robot(&self.robot).update(&self.chip.mcu, &self.pinout, Some(board));
             }
         }
         // Apply any physical cap edge before expiring a coincident press.
-        s50_wiring::switches::apply(&self.mcu, &self.pinout, self.switches_and_keys.advance(self.ticks));
-        self.service.inject(&mut self.mcu, self.pinout.service_console, self.ticks)?;
+        s50_wiring::switches::apply(&mut self.chip, &self.pinout, self.switches_and_keys.advance(self.ticks));
+        self.service.inject(&mut self.chip, self.pinout.service_console, self.ticks)?;
         if self.next_rx.is_some_and(|at| self.ticks >= at) {
-            let link = self.pinout.application_link;
             let b = self.rx.pop_front().unwrap();
             // Consume the wire deadline even when APB is stopped. Keep
             // pre-STOP bytes in DR and the ordinary live wire event below.
-            if self.mcu.pwr_mode() >= 2
-                || (opts.external
-                    && self.mcu.periph_peek(link.base + 12).unwrap_or_default() & 0x2004 != 0x2004)
-            {
+            if !self.chip.send(self.pinout.application_link.point, b)? {
                 self.rx_inactive += 1;
-            } else if !self.mcu.uart_rx_byte(link.base, b) {
-                return Err(format!("USART{} RX unavailable", link.number));
             }
             self.rx_count += 1;
             self.next_rx = (!self.rx.is_empty()).then_some(self.ticks + CHAR_TICKS);
@@ -333,9 +286,9 @@ impl Bench {
     /// so until then they count as released; a bumper switch is closed when
     /// the bench drives its pin high.
     pub(crate) fn watch_pins(&mut self) {
-        let mcu = &self.mcu;
-        let keys = if self.ready.is_some() { s50_wiring::switches::pressed_keys(mcu, &self.pinout) } else { 0 };
-        let bumpers = s50_wiring::switches::bumpers(mcu, &self.pinout);
+        let chip = &self.chip;
+        let keys = if self.ready.is_some() { s50_wiring::switches::pressed_keys(chip, &self.pinout) } else { 0 };
+        let bumpers = s50_wiring::switches::bumpers(chip, &self.pinout);
         if let (Some(rec), Some(m)) = (&mut self.recording, &self.motion) {
             // Use applied levels only, including encoder transitions between
             // two physics boundaries. Several edges can share the same tick.
@@ -360,13 +313,15 @@ impl Bench {
         }
     }
 
-    pub(crate) fn on_uart(&mut self, port: u8, byte: u8, opts: &Options) -> Result<(), String> {
-        let (console, link) = (self.pinout.service_console.number, self.pinout.application_link.number);
-        if opts.live && (port == console || port == link) {
-            self.events.push([self.ticks, port.into(), byte.into(), 0]);
+    pub(crate) fn on_uart(&mut self, port: Point, byte: u8, opts: &Options) -> Result<(), String> {
+        let (console, link) = (self.pinout.service_console, self.pinout.application_link);
+        if opts.live {
+            if let Some(wired) = [console, link].into_iter().find(|wired| wired.point == port) {
+                self.events.push([self.ticks, wired.number.into(), byte.into(), 0]);
+            }
         }
-        if port == console {
-            if self.custom_serial || !self.executing_image() { return Ok(()); }
+        if port == console.point {
+            if self.custom_serial || !self.chip.runs_image() { return Ok(()); }
             // Live console bytes belong to the current reply only. After READY
             // there is no further boot banner to detect.
             if opts.live && self.ready.is_some() {
@@ -388,12 +343,12 @@ impl Bench {
             }
             if self.console.ends_with(READY) && self.ready.is_none() {
                 self.ready = Some(self.ticks);
-                s50_wiring::switches::idle_keys(&self.mcu, &self.pinout);
+                s50_wiring::switches::idle_keys(&mut self.chip, &self.pinout);
                 if !opts.live {
                     println!(
                         "VTOR={:#010x} HCLK={} Hz",
-                        self.mcu.periph_read(0xe000ed08, 4),
-                        self.mcu.rcc_clocks_hz()[1]
+                        self.chip.mcu.periph_read(0xe000ed08, 4),
+                        self.chip.mcu.rcc_clocks_hz()[1]
                     );
                 }
                 if !opts.external {
@@ -403,7 +358,7 @@ impl Bench {
                     self.next_sample = Some(self.ticks + 6 * tick::PER_MS);
                 }
             }
-        } else if port == link {
+        } else if port == link.point {
             self.tx_count += 1;
             if let Some(frame) = self.wire.push(byte) {
                 if let Some(m) = &mut self.motion {
@@ -470,132 +425,104 @@ impl Bench {
             .fold(end, u64::min)
     }
 
-    // Keep CLI and desktop on the same board clock, IRQ and DMA paths.
-    pub(crate) fn executing_image(&self) -> bool {
-        #[cfg(any(unix, windows))]
-        if self.processor.is_some() { return false; }
-        true
-    }
-
-    pub(crate) fn processor_ready(&mut self, opts: &Options) {
-        self.ready = Some(self.ticks);
-        s50_wiring::switches::idle_keys(&self.mcu, &self.pinout);
-        if opts.imu { self.next_sample = Some(self.ticks + 6 * tick::PER_MS); }
+    pub(crate) fn processor_ready(&mut self, opts: &Options, at: u64) {
+        self.ready = Some(at);
+        s50_wiring::switches::idle_keys(&mut self.chip, &self.pinout);
+        if opts.imu { self.next_sample = Some(at + 6 * tick::PER_MS); }
     }
 
     pub(crate) fn serial_enabled(&self) -> bool {
-        let link = self.pinout.application_link;
-        link.clocked(&self.mcu)
-            && self.mcu.periph_peek(link.base + 12).unwrap_or_default() & 0x200c == 0x200c
-            && self.mcu.periph_peek(link.base + 8).unwrap_or_default() != 0
+        self.chip.get(self.pinout.application_link.point) == Value::Level(true)
     }
 
     pub(crate) fn advance_batch(&mut self, opts: &Options, end: u64) -> Result<(), String> {
         self.inject(opts)?;
         let deadline = self.deadline(end);
-        if self.executing_image() { self.mcu.rustcpu_dma_pump(); }
-        let budget = (deadline - self.ticks).min(128) as u32;
-        // Only the instruction source changes. The same scheduler still
-        // samples the board, advances peripherals and dispatches events.
-        #[cfg(any(unix, windows))]
-        let done = if let Some(node) = self.processor.as_mut() {
-            let ready = node.step(&mut processor_nodes::F103(&self.mcu), tick::PER_SECOND as u32, self.ticks, budget)?;
-            if ready && self.ready.is_none() {
-                if !self.serial_enabled() {
-                    return Err("processor declared ready with USART2 disabled".into());
-                }
-                self.processor_ready(opts);
+        let mut happened = std::mem::take(&mut self.happened);
+        // At most 128 ticks: replies are queued on that grid.
+        self.chip.begin(deadline.min(self.ticks + 128))?;
+        let stopped = self.chip.finish(&mut happened);
+        let before = self.ticks;
+        self.ticks = *stopped.as_ref().unwrap_or(&before);
+        // Library firmware that says it started must have its link set up.
+        if happened.first() == Some(&Happened::Ready) && self.ready.is_none() {
+            if !self.serial_enabled() {
+                return Err("processor declared ready with USART2 disabled".into());
             }
-            budget
-        } else { self.mcu.board_step(budget) };
-        #[cfg(not(any(unix, windows)))]
-        let done = self.mcu.board_step(budget);
-        let flags = self.mcu.process_batch(done);
-        if self.executing_image() { self.mcu.rustcpu_dma_pump(); }
-        self.ticks += u64::from(done);
-        if self.custom_serial && self.ready.is_none() && self.serial_enabled() {
-            self.processor_ready(opts);
+            self.processor_ready(opts, before);
         }
-        let mut batch = std::mem::take(&mut self.batch);
-        self.mcu.take_events_into(&mut batch);
-        // The core shares a stop bit between AIRCR.SYSRESETREQ and the
-        // two watchdogs. Only a watchdog emits a matching peripheral event.
-        let mut reset = "SYSRESETREQ";
+        if self.custom_serial && self.ready.is_none() && self.serial_enabled() {
+            self.processor_ready(opts, self.ticks);
+        }
+        let mut reset = None;
         let mut spi2 = false;
-        for event in batch.drain(..) {
+        for event in happened.drain(..) {
             match event {
-                VmEvent::WdogReset { which: 1 } => reset = "IWDG",
-                VmEvent::WdogReset { which: 2 } => reset = "WWDG",
-                VmEvent::UartTx { usart, byte } => self.on_uart(usart, byte, opts)?,
-                VmEvent::ExtiEdge { line }
-                    if u32::from(line) == self.pinout.imu_ready.pin && (opts.live || self.ready.is_some()) => {
+                Happened::Ready => {}
+                Happened::Reset { cause } => reset = Some(cause),
+                Happened::Byte { port, byte, .. } => self.on_uart(port, byte, opts)?,
+                Happened::Edge { line }
+                    if line == port_pin(self.pinout.imu_ready)[1] && (opts.live || self.ready.is_some()) => {
                     self.edges += 1
                 }
-                VmEvent::SpiTransfer {
-                    channel: 2,
-                    tx,
-                    rx,
-                    stamp,
-                } => {
+                Happened::Edge { .. } => {}
+                Happened::Transfer { stamp, bus: 2, sent, received } => {
                     spi2 = true;
                     if !opts.live { continue; }
-                    for (mosi, miso) in tx.into_iter().zip(rx) {
+                    for (mosi, miso) in sent.into_iter().zip(received) {
                         self.events.push([stamp, 4, mosi.into(), miso.into()]);
                     }
                 }
-                _ => {}
+                Happened::Transfer { .. } => {}
             }
         }
-        self.batch = batch;
+        self.happened = happened;
         if spi2 { self.imu_transaction(opts); }
-        if self.executing_image() && reset == "IWDG" {
-            if let Some(expiry) = self.mcu.sys().take_iwdg_diag() {
-                use std::io::Write;
-                let regs = self.mcu.rustcpu_regs();
-                let (lr, xpsr, primask, ipsr) = (regs[14], regs[16], regs[17], regs[19]);
-                let basepri = self.mcu.live_regs()[22];
-                // Peek ICSR once, without acknowledging either exception.
-                // An unsupported peek is unknown, not a clear pending bit.
-                let icsr = self.mcu.periph_peek(0xe000_ed04);
-                let systick_pending = icsr.map(|v| v & (1 << 26) != 0);
-                let pendsv_pending = icsr.map(|v| v & (1 << 28) != 0);
-                let _ = writeln!(
-                    std::io::stderr().lock(),
-                    "SWEEPERSIM_IWDG_DIAG {expiry} bench_tick={} pc={:#010x} lr={lr:#010x} \
-                     xpsr={xpsr:#010x} exception={ipsr} ipsr={ipsr} primask={primask:#x} \
-                     basepri={basepri:#x} systick_pending={systick_pending:?} \
-                     pendsv_pending={pendsv_pending:?} bench_hclk_hz={} \
-                     uart2_cr1={:x?} tx={} rx={} rx_pending={} rx_inactive={}",
-                    self.ticks,
-                    regs[15],
-                    self.mcu.rcc_clocks_hz()[1],
-                    self.mcu.periph_peek(self.pinout.application_link.base + 12),
-                    self.tx_count,
-                    self.rx_count,
-                    self.rx.len(),
-                    self.rx_inactive,
-                );
-            }
+        if reset == Some("IWDG") && self.chip.runs_image() {
+            self.report_watchdog();
         }
-        if self.executing_image() {
-            let fault = self.mcu.rustcpu_fault();
-            if !fault.is_empty() {
-                return Err(format!("CPU fault {fault:x?}"));
-            }
-        }
-        if flags & 0x80000000 != 0 {
+        stopped?;
+        if let Some(cause) = reset {
             if opts.external {
-                return self.system_reset(opts, reset);
+                return self.system_reset(opts, cause);
             }
-            return Err(format!("MCU reset {reset}"));
-        }
-        if done == 0 {
-            return Err("CPU stopped".into());
+            return Err(format!("MCU reset {cause}"));
         }
         if opts.live && self.ram_failure {
             return Err("RAM Test Failure".into());
         }
         Ok(())
+    }
+
+    /// Where the CPU stood when the independent watchdog expired.
+    fn report_watchdog(&self) {
+        let mcu = &self.chip.mcu;
+        let Some(expiry) = mcu.sys().take_iwdg_diag() else { return };
+        use std::io::Write;
+        let regs = mcu.rustcpu_regs();
+        let (lr, xpsr, primask, ipsr) = (regs[14], regs[16], regs[17], regs[19]);
+        let basepri = mcu.live_regs()[22];
+        // Peek ICSR once, without acknowledging either exception.
+        // An unsupported peek is unknown, not a clear pending bit.
+        let icsr = mcu.periph_peek(0xe000_ed04);
+        let systick_pending = icsr.map(|v| v & (1 << 26) != 0);
+        let pendsv_pending = icsr.map(|v| v & (1 << 28) != 0);
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "SWEEPERSIM_IWDG_DIAG {expiry} bench_tick={} pc={:#010x} lr={lr:#010x} \
+             xpsr={xpsr:#010x} exception={ipsr} ipsr={ipsr} primask={primask:#x} \
+             basepri={basepri:#x} systick_pending={systick_pending:?} \
+             pendsv_pending={pendsv_pending:?} bench_hclk_hz={} \
+             uart2_cr1={:x?} tx={} rx={} rx_pending={} rx_inactive={}",
+            self.ticks,
+            regs[15],
+            mcu.rcc_clocks_hz()[1],
+            mcu.periph_peek(Place::serial_base(self.pinout.application_link.number) + 12),
+            self.tx_count,
+            self.rx_count,
+            self.rx.len(),
+            self.rx_inactive,
+        );
     }
 
     pub(crate) fn run(&mut self, opts: &Options) -> Result<(), String> {
@@ -605,7 +532,7 @@ impl Bench {
                 eprintln!(
                     "t={} pc={:08x} uart1={} uart2={}",
                     self.ticks,
-                    self.mcu.rustcpu_pc(),
+                    self.chip.mcu.rustcpu_pc(),
                     self.console.len(),
                     self.tx_count
                 );
@@ -627,7 +554,7 @@ impl Bench {
                     return Err("expected 48 KiB RAM failure was absent".into());
                 }
                 if opts.imu {
-                    let stats = bosch::stats(self.mcu.sys());
+                    let stats = bosch::stats(self.chip.mcu.sys());
                     println!(
                         "SPI2 id_reads={} status_reads={} EXTI15={} data_bytes={:?}",
                         stats.id_reads, stats.status_reads, self.edges, self.sample_counts

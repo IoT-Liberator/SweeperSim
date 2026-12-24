@@ -3,145 +3,70 @@
 //! `sim:wires` of the description, resolved to pins, timer outputs and serial
 //! ports of the STM32F103.
 
-use crate::robot::{Robot, Role, Wire};
-use s50_stm32::{peripherals::gpio::parse_pin_name, Mcu};
+use crate::{
+    processor::{stm32f103::Place, Point},
+    robot::{Robot, Role, Wire},
+};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Pin {
-    /// 0 is port A.
-    pub port: u32,
-    pub pin: u32,
-}
-
-impl Pin {
-    /// The register at `offset` in this pin's GPIO port.
-    pub(crate) fn register(self, offset: u32) -> u32 {
-        0x4001_0800 + 0x400 * self.port + offset
-    }
-
-    /// The level the port's output register holds for this pin.
-    pub(crate) fn output(self, mcu: &Mcu) -> bool {
-        mcu.periph_peek(self.register(0x0c)).unwrap_or_default() & (1 << self.pin) != 0
-    }
-}
-
-/// One compare channel of a timer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TimerOut {
-    pub base: u32,
-    pub timer: u8,
-    /// 1 to 4.
-    pub channel: u32,
-}
-
-impl TimerOut {
-    /// The timer's register at `offset`.
-    pub(crate) fn register(self, mcu: &Mcu, offset: u32) -> u32 {
-        mcu.periph_peek(self.base + offset).unwrap_or_default()
-    }
-
-    /// The bits this channel has in the capture/compare enable register.
-    fn enable_bits(self, mcu: &Mcu) -> u32 {
-        self.register(mcu, 0x20) >> (4 * (self.channel - 1))
-    }
-
-    /// The counter runs and the channel's output is connected.
-    pub(crate) fn enabled(self, mcu: &Mcu) -> bool {
-        self.register(mcu, 0) & 1 != 0 && self.enable_bits(mcu) & 1 != 0
-    }
-
-    pub(crate) fn inverted(self, mcu: &Mcu) -> bool {
-        self.enable_bits(mcu) & 2 != 0
-    }
-
-    /// The channel's byte of its capture/compare mode register.
-    pub(crate) fn mode(self, mcu: &Mcu) -> u32 {
-        let channel = self.channel - 1;
-        (self.register(mcu, 0x18 + channel / 2 * 4) >> (channel % 2 * 8)) & 0xff
-    }
-
-    pub(crate) fn compare(self, mcu: &Mcu) -> u32 {
-        self.register(mcu, 0x30 + 4 * self.channel)
-    }
-
-    /// The compare value as a share of the period.
-    pub(crate) fn compare_share(self, mcu: &Mcu) -> f64 {
-        (f64::from(self.compare(mcu)) / (f64::from(self.register(mcu, 0x2c)) + 1.0)).min(1.0)
-    }
-
-    /// Whether the chip routes this output to `at` as it is configured now.
-    pub(crate) fn reaches(self, mcu: &Mcu, at: Pin) -> bool {
-        mcu.tim_chan_pin(self.timer, (self.channel - 1) as u8) == (at.port << 4 | at.pin) as i32
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Serial {
-    pub base: u32,
+    pub point: Point,
+    /// The number the S50's recordings give the port.
     pub number: u8,
-}
-
-impl Serial {
-    /// Whether the port's bus clock is on. USART1 is on APB2; the others are
-    /// on APB1.
-    pub(crate) fn clocked(self, mcu: &Mcu) -> bool {
-        let (register, bit) = match self.number {
-            1 => (0x4002_1018, 14),
-            n => (0x4002_101c, 15 + n),
-        };
-        mcu.periph_peek(register).unwrap_or_default() & (1 << bit) != 0
-    }
 }
 
 /// An output or input and the level that means the signal's sense.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Level {
-    pub pin: Pin,
+    pub point: Point,
     pub active_high: bool,
 }
 
 /// Pairs are left then right; the currents and power outputs say their order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Pinout {
-    pub encoders: [Pin; 2],
-    pub wheel_pwm: [TimerOut; 2],
+    pub encoders: [Point; 2],
+    pub wheel_pwm: [Point; 2],
     /// Active runs the motor forward.
     pub wheel_direction: [Level; 2],
-    pub motor_power: Pin,
-    pub fan_power: Pin,
-    pub fan_pwm: TimerOut,
+    pub motor_power: Point,
+    pub fan_power: Point,
+    pub fan_pwm: Point,
     /// Main brush, side brush.
-    pub brush_pwm: [TimerOut; 2],
+    pub brush_pwm: [Point; 2],
     pub brush_direction: [Level; 2],
-    pub fan_tach: Pin,
+    pub fan_tach: Point,
     /// Left wheel, right wheel, fan, main brush, side brush.
-    pub currents: [Pin; 5],
+    pub currents: [Point; 5],
     /// Voltage, current and temperature of the pack.
-    pub pack: [Pin; 3],
+    pub pack: [Point; 3],
     /// One for each floor sensor of the description, in its order.
-    pub floor: Vec<Pin>,
-    pub floor_emitter: (Pin, TimerOut),
+    pub floor: Vec<Point>,
+    /// The strobe's pin.
+    pub floor_emitter: Point,
     /// Start, Home, Spot.
-    pub keys: [Pin; 3],
-    pub bumpers: [Pin; 2],
+    pub keys: [Point; 3],
+    pub bumpers: [Point; 2],
     pub wheel_drop: [Level; 2],
     pub cap: Level,
     pub bin_out: Level,
-    pub revision: [Pin; 2],
-    pub lamps: [(Pin, TimerOut); 4],
-    pub charger_contact: Pin,
-    pub supply_switch: Pin,
+    pub revision: [Point; 2],
+    pub lamps: [Point; 4],
+    /// Register base and channel of the first lamp's timer output.
+    pub first_lamp_timer: (u32, u32),
+    pub charger_contact: Point,
+    pub supply_switch: Point,
     /// The input that the wall receiver and the charging side share.
-    pub analog_switch: Pin,
-    pub analog_select: [Pin; 2],
+    pub analog_switch: Point,
+    pub analog_select: [Point; 2],
     /// Levels of the two select lines while the wall is sampled.
     pub wall_phase: [bool; 2],
     /// Left, top and right.
-    pub dock_receivers: [Pin; 3],
-    pub imu_ready: Pin,
+    pub dock_receivers: [Point; 3],
+    pub imu_ready: Point,
     /// Driven by the application processor while it idles.
-    pub application_idle: Pin,
+    pub application_idle: Point,
     pub application_link: Serial,
     pub service_console: Serial,
 }
@@ -182,103 +107,14 @@ const SIGNALS: &[(Kind, &[&str])] = &[
     (Kind::Serial, &["application_link", "service_console"]),
 ];
 
-#[derive(Clone, Copy)]
-enum Place {
-    Pin(Pin),
-    Timer(TimerOut),
-    PinTimer(Pin, TimerOut),
-    Serial(Serial),
-}
-
-impl std::fmt::Display for Pin {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "P{}{}", char::from(b'A' + self.port as u8), self.pin)
+/// What no second signal may use.
+fn resources(place: Place) -> Vec<String> {
+    match place {
+        Place::Pin(pin) => vec![pin.to_string()],
+        Place::Timer(out) => vec![out.to_string()],
+        Place::PinTimer(pin, out) => vec![pin.to_string(), out.to_string()],
+        Place::Serial(number) => vec![format!("USART{number}")],
     }
-}
-
-impl std::fmt::Display for TimerOut {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "TIM{}_CH{}", self.timer, self.channel)
-    }
-}
-
-impl Place {
-    /// What no second signal may use.
-    fn taken(self) -> Vec<String> {
-        match self {
-            Self::Pin(pin) => vec![pin.to_string()],
-            Self::Timer(out) => vec![out.to_string()],
-            Self::PinTimer(pin, out) => vec![pin.to_string(), out.to_string()],
-            Self::Serial(port) => vec![format!("USART{}", port.number)],
-        }
-    }
-}
-
-/// ADC inputs of the STM32F103: PA0 to PA7, PB0, PB1 and PC0 to PC5.
-fn has_adc(at: Pin) -> bool {
-    at.pin < [8, 2, 6, 0, 0, 0, 0][at.port as usize]
-}
-
-/// Whether the STM32F103 can route the timer output to the pin, by default or
-/// remapped.
-fn reaches(out: TimerOut, at: Pin) -> bool {
-    let pins: &[&str] = match (out.timer, out.channel) {
-        (2, 1) => &["PA0", "PA15"],
-        (2, 2) => &["PA1", "PB3"],
-        (2, 3) => &["PA2", "PB10"],
-        (2, 4) => &["PA3", "PB11"],
-        (3, 1) => &["PA6", "PB4", "PC6"],
-        (3, 2) => &["PA7", "PB5", "PC7"],
-        (3, 3) => &["PB0", "PC8"],
-        (3, 4) => &["PB1", "PC9"],
-        (4, 1) => &["PB6", "PD12"],
-        (4, 2) => &["PB7", "PD13"],
-        (4, 3) => &["PB8", "PD14"],
-        (4, 4) => &["PB9", "PD15"],
-        (5, 1) => &["PA0"],
-        (5, 2) => &["PA1"],
-        (5, 3) => &["PA2"],
-        (5, 4) => &["PA3"],
-        (8, 1) => &["PC6"],
-        (8, 2) => &["PC7"],
-        (8, 3) => &["PC8"],
-        (8, 4) => &["PC9"],
-        _ => &[],
-    };
-    pins.contains(&at.to_string().as_str())
-}
-
-fn pin(name: &str) -> Option<Pin> {
-    parse_pin_name(name).map(|(port, pin)| Pin { port: port.into(), pin: pin.into() })
-}
-
-fn timer_out(name: &str) -> Option<TimerOut> {
-    let (timer, channel) = name.strip_prefix("TIM")?.split_once("_CH")?;
-    let (timer, channel): (u8, u32) = (timer.parse().ok()?, channel.parse().ok()?);
-    let base = match timer {
-        2 => 0x4000_0000,
-        3 => 0x4000_0400,
-        4 => 0x4000_0800,
-        5 => 0x4000_0c00,
-        8 => 0x4001_3400,
-        _ => return None,
-    };
-    (1..=4).contains(&channel).then_some(TimerOut { base, timer, channel })
-}
-
-fn pin_and_timer(name: &str) -> Option<(Pin, TimerOut)> {
-    let (at, timer) = name.split_once('/')?;
-    Some((pin(at)?, timer_out(timer)?))
-}
-
-fn serial(name: &str) -> Option<Serial> {
-    let (number, base) = match name {
-        "USART1" => (1, 0x4001_3800),
-        "USART2" => (2, 0x4000_4400),
-        "USART3" => (3, 0x4000_4800),
-        _ => return None,
-    };
-    Some(Serial { base, number })
 }
 
 impl Pinout {
@@ -288,61 +124,56 @@ impl Pinout {
         }
         let placed = places(robot)?;
         let get = |signal: &str| placed.get(signal).copied().ok_or_else(|| format!("sim:wires: no wire for {signal}"));
-        let at = |signal: &str| match get(signal)?.0 {
-            Place::Pin(pin) => Ok::<_, String>(pin),
-            _ => unreachable!("{signal} is a pin"),
-        };
+        let point = |signal: &str| Ok::<_, String>(get(signal)?.0.point());
         let level = |signal: &str| {
-            Ok::<_, String>(Level { pin: at(signal)?, active_high: get(signal)?.1.expect("a level has active") })
+            Ok::<_, String>(Level { point: point(signal)?, active_high: get(signal)?.1.expect("a level has active") })
         };
-        let out = |signal: &str| match get(signal)?.0 {
-            Place::Timer(out) => Ok::<_, String>(out),
-            _ => unreachable!("{signal} is a timer output"),
+        let port = |signal: &str| match get(signal)?.0 {
+            Place::Serial(number) => Ok::<_, String>(Serial { point: Place::Serial(number).point(), number }),
+            _ => unreachable!("{signal} is a serial port"),
         };
         let both = |signal: &str| match get(signal)?.0 {
             Place::PinTimer(pin, out) => Ok::<_, String>((pin, out)),
             _ => unreachable!("{signal} is a pin with a timer output"),
         };
-        let port = |signal: &str| match get(signal)?.0 {
-            Place::Serial(port) => Ok::<_, String>(port),
-            _ => unreachable!("{signal} is a serial port"),
-        };
+        let (_, first_lamp) = both("lamp_0")?;
         let select = [level("analog_select_0")?, level("analog_select_1")?];
         Ok(Self {
-            encoders: [at("encoder_left")?, at("encoder_right")?],
-            wheel_pwm: [out("wheel_left_pwm")?, out("wheel_right_pwm")?],
+            encoders: [point("encoder_left")?, point("encoder_right")?],
+            wheel_pwm: [point("wheel_left_pwm")?, point("wheel_right_pwm")?],
             wheel_direction: [level("wheel_left_direction")?, level("wheel_right_direction")?],
-            motor_power: at("motor_power")?,
-            fan_power: at("fan_power")?,
-            fan_pwm: out("fan_pwm")?,
-            brush_pwm: [out("main_brush_pwm")?, out("side_brush_pwm")?],
+            motor_power: point("motor_power")?,
+            fan_power: point("fan_power")?,
+            fan_pwm: point("fan_pwm")?,
+            brush_pwm: [point("main_brush_pwm")?, point("side_brush_pwm")?],
             brush_direction: [level("main_brush_direction")?, level("side_brush_direction")?],
-            fan_tach: at("fan_tach")?,
+            fan_tach: point("fan_tach")?,
             currents: [
-                at("wheel_left_current")?,
-                at("wheel_right_current")?,
-                at("fan_current")?,
-                at("main_brush_current")?,
-                at("side_brush_current")?,
+                point("wheel_left_current")?,
+                point("wheel_right_current")?,
+                point("fan_current")?,
+                point("main_brush_current")?,
+                point("side_brush_current")?,
             ],
-            pack: [at("pack_voltage")?, at("pack_current")?, at("pack_temperature")?],
-            floor: robot.floor_sensors().map(|s| at(&s.name)).collect::<Result<_, _>>()?,
-            floor_emitter: both("floor_emitter")?,
-            keys: [at("key_start")?, at("key_home")?, at("key_spot")?],
-            bumpers: [at("bumper_left")?, at("bumper_right")?],
+            pack: [point("pack_voltage")?, point("pack_current")?, point("pack_temperature")?],
+            floor: robot.floor_sensors().map(|s| point(&s.name)).collect::<Result<_, _>>()?,
+            floor_emitter: Place::Pin(both("floor_emitter")?.0).point(),
+            keys: [point("key_start")?, point("key_home")?, point("key_spot")?],
+            bumpers: [point("bumper_left")?, point("bumper_right")?],
             wheel_drop: [level("wheel_drop_left")?, level("wheel_drop_right")?],
             cap: level("cap")?,
             bin_out: level("bin_out")?,
-            revision: [at("board_revision_0")?, at("board_revision_1")?],
-            lamps: [both("lamp_0")?, both("lamp_1")?, both("lamp_2")?, both("lamp_3")?],
-            charger_contact: at("charger_contact")?,
-            supply_switch: at("supply_switch")?,
-            analog_switch: at("analog_switch")?,
-            analog_select: select.map(|line| line.pin),
+            revision: [point("board_revision_0")?, point("board_revision_1")?],
+            lamps: [point("lamp_0")?, point("lamp_1")?, point("lamp_2")?, point("lamp_3")?],
+            first_lamp_timer: (first_lamp.base(), first_lamp.channel),
+            charger_contact: point("charger_contact")?,
+            supply_switch: point("supply_switch")?,
+            analog_switch: point("analog_switch")?,
+            analog_select: select.map(|line| line.point),
             wall_phase: select.map(|line| line.active_high),
-            dock_receivers: [at("dock_receiver_left")?, at("dock_receiver_top")?, at("dock_receiver_right")?],
-            imu_ready: at("imu_ready")?,
-            application_idle: at("application_idle")?,
+            dock_receivers: [point("dock_receiver_left")?, point("dock_receiver_top")?, point("dock_receiver_right")?],
+            imu_ready: point("imu_ready")?,
+            application_idle: point("application_idle")?,
             application_link: port("application_link")?,
             service_console: port("service_console")?,
         })
@@ -363,18 +194,19 @@ fn places(robot: &Robot) -> Result<BTreeMap<&str, (Place, Option<bool>)>, String
             .ok_or_else(|| refuse("the board has no such signal".into()))?;
         let name = at.strip_prefix(processor).and_then(|at| at.strip_prefix(':'))
             .ok_or_else(|| refuse(format!("expected {processor}:PLACE, not {at:?}")))?;
-        let place = match kind {
-            Kind::Pin | Kind::Level | Kind::Analog => pin(name).map(Place::Pin),
-            Kind::Timer => timer_out(name).map(Place::Timer),
-            Kind::PinTimer => pin_and_timer(name).map(|(pin, out)| Place::PinTimer(pin, out)),
-            Kind::Serial => serial(name).map(Place::Serial),
-        }
-        .ok_or_else(|| refuse(format!("{name:?} is not a place for it")))?;
+        let place = Place::parse(name)
+            .filter(|place| match kind {
+                Kind::Pin | Kind::Level | Kind::Analog => matches!(place, Place::Pin(_)),
+                Kind::Timer => matches!(place, Place::Timer(_)),
+                Kind::PinTimer => matches!(place, Place::PinTimer(..)),
+                Kind::Serial => matches!(place, Place::Serial(_)),
+            })
+            .ok_or_else(|| refuse(format!("{name:?} is not a place for it")))?;
         match place {
-            Place::Pin(at) if kind == Kind::Analog && !has_adc(at) => {
+            Place::Pin(at) if kind == Kind::Analog && !at.has_adc() => {
                 return Err(refuse(format!("{at} has no ADC input")));
             }
-            Place::PinTimer(at, out) if !reaches(out, at) => {
+            Place::PinTimer(at, out) if !out.reaches(at) => {
                 return Err(refuse(format!("{out} does not reach {at}")));
             }
             _ => {}
@@ -384,7 +216,7 @@ fn places(robot: &Robot) -> Result<BTreeMap<&str, (Place, Option<bool>)>, String
             (false, Some(_)) => return Err(refuse("active means nothing here".into())),
             _ => {}
         }
-        for resource in place.taken() {
+        for resource in resources(place) {
             if let Some(other) = taken.insert(resource.clone(), signal) {
                 return Err(format!("sim:wires: {other} and {signal} are both on {resource}"));
             }

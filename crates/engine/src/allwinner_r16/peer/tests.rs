@@ -27,8 +27,8 @@ fn pg13_same_tick_pulse_latches_exti_and_held_level_survives_reset() {
     let (mut bench, opts) = synthetic_board();
     const EXTI: u32 = 0x4001_0400;
     const LINE: u32 = 1 << 12;
-    bench.mcu.periph_write(EXTI, 4, LINE);
-    bench.mcu.periph_write(EXTI + 12, 4, LINE); // falling only
+    bench.chip.mcu.periph_write(EXTI, 4, LINE);
+    bench.chip.mcu.periph_write(EXTI + 12, 4, LINE); // falling only
     let mut ap = ApInputs::default();
     for high in [true, false, true] {
         ap.push(Event::mcu_idle(400, high), 0);
@@ -37,14 +37,14 @@ fn pg13_same_tick_pulse_latches_exti_and_held_level_survives_reset() {
     assert_eq!(ap.uart, 0);
     ap.take(400).advance(&mut bench, &opts, 0).unwrap();
     assert_eq!(bench.ticks, 0);
-    assert!(bench.mcu.gpio_read_input(0, 12));
-    assert_ne!(bench.mcu.periph_read(EXTI + 20, 4) & LINE, 0);
+    assert!(bench.chip.mcu.gpio_read_input(0, 12));
+    assert_ne!(bench.chip.mcu.periph_read(EXTI + 20, 4) & LINE, 0);
     bench.system_reset(&opts, "SYSRESETREQ").unwrap();
-    assert!(bench.mcu.gpio_read_input(0, 12));
-    assert_eq!(bench.mcu.periph_read(EXTI + 20, 4) & LINE, 0);
+    assert!(bench.chip.mcu.gpio_read_input(0, 12));
+    assert_eq!(bench.chip.mcu.periph_read(EXTI + 20, 4) & LINE, 0);
     ap.push(Event::mcu_idle(400, false), 0);
     ap.take(400).advance(&mut bench, &opts, 0).unwrap();
-    assert!(!bench.mcu.gpio_read_input(0, 12));
+    assert!(!bench.chip.mcu.gpio_read_input(0, 12));
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn pg13_preserves_timer_offsets_and_uart_order_in_both_transport_phases() {
         ap.take(12_000 + phase).advance(&mut bench, &opts, 1200).unwrap();
         assert!(ap.is_empty());
         assert_eq!(bench.events, [[144, 3, 41, 0], [144 + crate::CHAR_TICKS, 3, 42, 0]]);
-        assert!(!bench.mcu.gpio_read_input(0, 12));
+        assert!(!bench.chip.mcu.gpio_read_input(0, 12));
     }
 }
 
@@ -76,8 +76,8 @@ fn pg13_at_the_parallel_boundary_preserves_the_interior_high_interval() {
     ap.take(24_000).advance(&mut bench, &opts, 288).unwrap();
     // Just before the boundary the CPU saw high. At it, the input
     // is low, before the MCU executes another instruction.
-    assert_ne!(bench.mcu.rustcpu_regs()[1] & (1 << 12), 0);
-    assert!(!bench.mcu.gpio_read_input(0, 12));
+    assert_ne!(bench.chip.mcu.rustcpu_regs()[1] & (1 << 12), 0);
+    assert!(!bench.chip.mcu.gpio_read_input(0, 12));
     assert_eq!(bench.ticks, 288);
 }
 

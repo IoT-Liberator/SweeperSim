@@ -54,9 +54,9 @@ fn run(locked: bool, target: f32) {
         while b.ticks < end {
             b.advance_batch(&opts, end).unwrap();
         }
-        let raw = b.mcu.sys().p.gpio.borrow().analog_pin_value(2, 2).unwrap();
+        let raw = b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(2, 2).unwrap();
         let ma = u32::from(raw) * 1320 / 4096;
-        let duty = crate::s50_wiring::motors::read_drive(&b.mcu, &b.pinout);
+        let duty = crate::s50_wiring::motors::read_drive(&b.chip, &b.pinout);
         if ms >= 5000 {
             samples += 1;
             high += u32::from(ma >= 780);
@@ -167,7 +167,7 @@ fn real_mcu_no_translation_with_spinning_tyres() {
         while b.ticks < (ms + 20) * PER_MS {
             b.advance_batch(&opts, (ms + 20) * PER_MS).unwrap();
         }
-        let raw = b.mcu.sys().p.gpio.borrow().analog_pin_value(2, 2).unwrap();
+        let raw = b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(2, 2).unwrap();
         peak_ma = peak_ma.max(u32::from(raw) * 1320 / 4096);
         for [_, ch, byte, _] in b.events.drain(..) {
             if ch != 2 {

@@ -4,7 +4,7 @@ use crate::{tick::PER_MS};
 
 fn bench() -> Bench {
     let mut bench = Bench::default();
-    bench.mcu.init();
+    bench.chip.mcu.init();
     bench
 }
 
@@ -24,7 +24,7 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     let mut b = Bench::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
     let other = Bench::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
     let regs = 0x4002_2000;
-    let m = &mut b.mcu;
+    let m = &mut b.chip.mcu;
     let mut profile = m.sys().p.flash_profile();
     profile.options[4] = 0x807f; // protect 0x7000..0x7fff
     profile.synthetic_uid = [9, 8, 7];
@@ -40,7 +40,7 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     b.ticks += 3_780;
     for cause in ["SYSRESETREQ", "IWDG", "WWDG"] {
         b.system_reset(&opts, cause).unwrap();
-        let m = &b.mcu;
+        let m = &b.chip.mcu;
         assert_eq!(m.periph_read(regs + 16, 4), 128);
         assert_eq!(m.periph_read(regs + 32, 4), 0xffff_ff7f);
         assert_eq!(m.rustcpu_mem_read(0x1fff_f7e8, 4), 9u32.to_le_bytes());
@@ -49,7 +49,7 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
         assert_eq!(m.rustcpu_mem_read(FLASH + 0x3e800, 2), 0x1234u16.to_le_bytes());
     }
     let fresh = Bench::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
-    for m in [&other.mcu, &fresh.mcu] {
+    for m in [&other.chip.mcu, &fresh.chip.mcu] {
         assert_eq!(m.rustcpu_mem_read(FLASH + 0x3e800, 2), [0xff; 2]);
         assert_eq!(m.periph_read(regs + 32, 4), u32::MAX);
         assert_ne!(m.rustcpu_mem_read(0x1fff_f7e8, 4), 9u32.to_le_bytes());
@@ -67,7 +67,7 @@ fn backup_tests_software_and_watchdog_reset_relock_the_backed_calendar() {
     let mut b = Bench::boot(&opts, &vectors, crate::robot::s50().clone()).unwrap();
     let csr = 0x4002_1024;
     for (cause, flag) in [("SYSRESETREQ", 28), ("IWDG", 29), ("WWDG", 30)] {
-        let m = &b.mcu;
+        let m = &b.chip.mcu;
         m.periph_write(csr, 4, 1 << 24); // acknowledge previous flags
         m.periph_write(0x4002_101c, 4, 3 << 27);
         m.periph_write(0x420e_0020, 4, 1);
@@ -77,7 +77,7 @@ fn backup_tests_software_and_watchdog_reset_relock_the_backed_calendar() {
         let div = m.periph_read(0x4000_2814, 2);
         b.ticks += 10_000_000;
         b.system_reset(&opts, cause).unwrap();
-        let m = &b.mcu;
+        let m = &b.chip.mcu;
         assert_eq!(m.periph_read(csr, 4) >> 26, 1 | (1 << (flag - 26)));
         assert_eq!(m.periph_read(0x4000_7000, 4) & (1 << 8), 0);
         m.periph_write(0x4000_6c0c, 2, 0xffff);
@@ -96,7 +96,7 @@ fn pin_events(bench: &Bench, channel: u64) -> Vec<[u64; 4]> {
 fn panel_keys_trace_as_a_mask_of_the_pressed_keys() {
     let mut bench = bench();
     bench.ready = Some(1);
-    crate::s50_wiring::switches::idle_keys(&bench.mcu, &bench.pinout);
+    crate::s50_wiring::switches::idle_keys(&mut bench.chip, &bench.pinout);
     bench.ticks = 10;
     bench.watch_pins();
     assert!(pin_events(&bench, 8).is_empty(), "idle keys are not pressed");
@@ -110,11 +110,11 @@ fn panel_keys_trace_as_a_mask_of_the_pressed_keys() {
     bench.watch_pins();
     bench.ticks = 20 + 250 * PER_MS;
     let due = bench.switches_and_keys.advance(bench.ticks);
-    crate::s50_wiring::switches::apply(&bench.mcu, &bench.pinout, due);
+    crate::s50_wiring::switches::apply(&mut bench.chip, &bench.pinout, due);
     bench.watch_pins();
     bench.ticks += 2 * PER_MS;
     let due = bench.switches_and_keys.advance(bench.ticks);
-    crate::s50_wiring::switches::apply(&bench.mcu, &bench.pinout, due);
+    crate::s50_wiring::switches::apply(&mut bench.chip, &bench.pinout, due);
     bench.watch_pins();
     assert_eq!(
         pin_events(&bench, 8),
@@ -137,7 +137,7 @@ fn bumper_switches_trace_as_a_mask_with_left_in_bit_0() {
     assert!(pin_events(&bench, 9).is_empty());
     for (tick, pin, closed) in [(5, 10, true), (6, 8, true), (7, 10, false), (9, 8, false)] {
         bench.ticks = tick;
-        bench.mcu.gpio_set_input(3, pin, closed);
+        bench.chip.mcu.gpio_set_input(3, pin, closed);
         bench.watch_pins();
     }
     assert_eq!(

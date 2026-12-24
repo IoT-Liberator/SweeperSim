@@ -10,7 +10,7 @@ impl Bench {
         let view = crate::s50_wiring::view::view(
             self, m.wall.code, m.feedback.winding_a.unwrap_or_default(), m.feedback.fan_hz,
         );
-        let led = crate::s50_wiring::lamps::high_pct(&self.mcu, &self.pinout).map(|p| p.unwrap_or(0.0) / 100.0);
+        let led = crate::s50_wiring::lamps::high_pct(&self.chip, &self.pinout).map(|p| p.unwrap_or(0.0) / 100.0);
         let pulses = self.power.as_ref().map_or([0; 3], |b| b.charging.ir.falls);
         crate::sensors::board_view::signals(&view, m.feedback.auxiliary, led, pulses)
     }
@@ -25,8 +25,7 @@ impl Bench {
         row.cliff = m.inputs.cliff().into();
         // The analog source array is passive. Reading an ADC register
         // instead could acknowledge a conversion. Rank order LF RF LB RB.
-        let gpio = self.mcu.sys().p.gpio.borrow();
-        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = crate::s50_wiring::floor::readings(&self.mcu, &self.pinout, &self.robot) {
+        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = crate::s50_wiring::floor::readings(&self.chip, &self.pinout, &self.robot) {
             row.cliff_adc = [lf, rf, lb, rb];
             row.flags |= latest_io::CLIFF_ADC;
         }
@@ -34,7 +33,7 @@ impl Bench {
             row.flags |= latest_io::dock_flags(board.charging.ir.masks);
             // active() tracks a configured station even with all beams dark.
             let c = &board.charging;
-            row.flags |= latest_io::dock_power_flags(c.seated, c.pilot_active, board.contact(&self.mcu), c.battery.cell_a);
+            row.flags |= latest_io::dock_power_flags(c.seated, c.pilot_active, board.contact(&self.chip), c.battery.cell_a);
         }
         if m.wall.response.is_some() {
             row.flags |= latest_io::HAS_WALL;
@@ -42,6 +41,7 @@ impl Bench {
                 row.wall = code.into();
                 row.flags |= latest_io::WALL_VALID;
             }
+            let gpio = self.chip.mcu.sys().p.gpio.borrow();
             if m.wall.code.is_some() && gpio.analog_mux.as_ref().is_some_and(|mux| {
                 mux.select.map(|p| gpio.output_level(p)) == self.pinout.wall_phase.map(Some)
             }) {
@@ -51,7 +51,7 @@ impl Bench {
         if let Some((gyro, accel)) = m.imu_sample {
             row.raw_gyro = gyro;
             row.raw_accel = accel;
-            let stream = s50_stm32::peripherals::bosch::stream(self.mcu.sys());
+            let stream = s50_stm32::peripherals::bosch::stream(self.chip.mcu.sys());
             let Some(period) = stream.period.filter(|_| !stream.starting) else { return Some(row); };
             row.imu_hz = (1000 * PER_MS).div_ceil(period) as u32;
             row.flags |= latest_io::IMU_VALID;
@@ -64,7 +64,7 @@ impl Bench {
             if let (Some(rec), Some(m)) = (&mut self.recording, &mut self.motion) {
                 if let Some(pair) = m.captured.take() {
                     rec.sample(&pair.physics, &pair.truth, &row);
-                    rec.power(row.ticks, m.duty, &m.feedback, self.power.as_ref(), &self.mcu);
+                    rec.power(row.ticks, m.duty, &m.feedback, self.power.as_ref(), &self.chip);
                 }
             }
             latest_io::publish(row);

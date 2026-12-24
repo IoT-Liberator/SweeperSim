@@ -19,6 +19,7 @@ mod messages {
 pub mod host;
 mod observe;
 mod physics;
+mod processor;
 // The emulated R16 board.
 mod allwinner_r16;
 mod robot;
@@ -31,9 +32,12 @@ pub mod slam;
 mod tick;
 
 pub use bench::commands;
-pub(crate) use bench::{Bench, Options, CHAR_TICKS, FLASH_SIZE};
+pub(crate) use bench::{Bench, Options, CHAR_TICKS};
+pub(crate) use processor::stm32f103::FLASH_SIZE;
 #[cfg(test)]
-pub(crate) use bench::{FLASH, USART2};
+pub(crate) use bench::USART2;
+#[cfg(test)]
+pub(crate) use processor::stm32f103::FLASH;
 
 // The library's Rust interface keeps its short paths.
 pub use observe::latest_io as robot_live;

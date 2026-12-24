@@ -186,7 +186,7 @@ impl Recorder {
         duty: [f64; 2],
         motors: &crate::sensors::motors::Feedback,
         board: Option<&crate::s50_wiring::power::PowerSection>,
-        mcu: &s50_stm32::Mcu,
+        chip: &dyn crate::processor::Processor,
     ) {
         if !self.power_enabled || self.failure.is_some() {
             return;
@@ -215,8 +215,8 @@ impl Recorder {
             let b = &board.charging.battery;
             flags |= PACK
                 | u32::from(board.charging.seated) * SEATED
-                | u32::from(board.contact(mcu)) * RATED
-                | u32::from(board.supply_on(mcu)) * GATE
+                | u32::from(board.contact(chip)) * RATED
+                | u32::from(board.supply_on(chip)) * GATE
                 | u32::from(board.charging.pilot_active) * PILOT
                 | u32::from(b.detector_v.is_some()) * DETECTOR
                 | u32::from(b.cut) * CUT;

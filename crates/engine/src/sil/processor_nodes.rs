@@ -166,20 +166,3 @@ pub(crate) struct Selection {
     /// A custom MCU image paired with a local AP signals UART readiness electrically.
     pub custom_serial: bool,
 }
-
-pub(crate) struct F103<'a>(pub &'a s50_stm32::Mcu);
-impl PeripheralBus for F103<'_> {
-    fn read(&mut self, addr: u32, width: u32) -> Result<u32, i32> {
-        if !matches!(addr, 0x4000_0000..=0x4001_ffff | 0x4002_1000..=0x4002_13ff) {
-            return Err(-1);
-        }
-        Ok(self.0.periph_read(addr, width))
-    }
-    fn write(&mut self, addr: u32, width: u32, value: u32) -> Result<(), i32> {
-        if !matches!(addr, 0x4000_0000..=0x4001_ffff | 0x4002_1000..=0x4002_13ff) {
-            return Err(-1);
-        }
-        self.0.periph_write(addr, width, value);
-        Ok(())
-    }
-}

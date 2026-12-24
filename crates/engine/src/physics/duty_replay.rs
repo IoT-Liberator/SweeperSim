@@ -74,7 +74,7 @@ pub(crate) fn replay(
 ) -> Result<Report, String> {
     let (first, printed) = lines(trace)?;
     let mut bench = Bench::for_robot(robot)?;
-    bench.mcu.init();
+    bench.chip.mcu.init();
     bench.drive(0.0, 0.0);
     if let Some(line) = scene {
         let (line, ground) = crate::scene::geometry_files::GroundSpec::split(line)?;

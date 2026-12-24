@@ -17,7 +17,7 @@ fn power(mcu: &s50_stm32::Mcu, duty: f64) {
 #[test]
 fn robot_live_dock_masks_follow_visibility_and_clear_on_detach() {
     let mut b = Bench::default();
-    b.mcu.init();
+    b.chip.mcu.init();
     let mut sample = |x: f64, yaw: f64, attached: bool| {
         let spec = if attached { crate::dock::fixture([1., 1.5, 0.]) } else { Default::default() };
         b.attach_scene((120, 60, 0.05), &".".repeat(7200), [1.+x, 1.5, yaw], None, &spec).unwrap();
@@ -39,7 +39,7 @@ fn robot_live_dock_masks_follow_visibility_and_clear_on_detach() {
 #[test]
 fn robot_live_dock_contact_pilot_and_current_are_independent() {
     let mut b = Bench::default();
-    b.mcu.init();
+    b.chip.mcu.init();
     let grid = ".".repeat(3600);
     let pose = [1.232, 1.5, std::f64::consts::PI];
     let station = crate::dock::fixture([1., 1.5, 0.]);
@@ -62,7 +62,7 @@ fn robot_live_dock_contact_pilot_and_current_are_independent() {
     // Bare MCU only. Program the model's charger DACs through I2C1,
     // then close the S50 supply gate through GPIOE. Do not patch the
     // contact, charger state, sampled current or generated live flags.
-    let mcu = &b.mcu;
+    let mcu = &b.chip.mcu;
     for (reg, bit) in [(0x4002_1018, 6), (0x4002_101c, 21)] {
         mcu.periph_write(reg, 4, mcu.periph_read(reg, 4) | (1 << bit));
     }
@@ -97,7 +97,7 @@ fn robot_live_dock_contact_pilot_and_current_are_independent() {
 fn observing_dock_ir_does_not_change_the_pin_timeline() {
     let trial = |observe: bool| {
         let mut b = Bench::default();
-        b.mcu.init();
+        b.chip.mcu.init();
         b.attach_scene(
             (60, 60, 0.05), &".".repeat(3600), [1.232, 1.5, std::f64::consts::PI],
             None, &crate::dock::fixture([1., 1.5, 0.]),
@@ -111,8 +111,8 @@ fn observing_dock_ir_does_not_change_the_pin_timeline() {
                     assert_eq!(row.flags & 0x0fff_1000, 0x0231_1000);
                 }
             }
-            let levels = [(2, 6), (4, 0), (1, 5), (4, 3)].map(|(p, n)| b.mcu.gpio_read_input(p, n));
-            let adc = [2, 5, 6].map(|n| b.mcu.sys().p.gpio.borrow().analog_pin_value(0, n));
+            let levels = [(2, 6), (4, 0), (1, 5), (4, 3)].map(|(p, n)| b.chip.mcu.gpio_read_input(p, n));
+            let adc = [2, 5, 6].map(|n| b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(0, n));
             pins.push((b.ticks, levels, adc));
             b.ticks = b.deadline(end);
         }
@@ -127,10 +127,10 @@ fn observing_dock_ir_does_not_change_the_pin_timeline() {
 #[test]
 fn cold_bench_has_idle_shunts_before_first_drive() {
     let mut b = Bench::default();
-    b.mcu.init();
+    b.chip.mcu.init();
     b.connect_power();
     assert!(b.motion.is_none());
-    let gpio = b.mcu.sys().p.gpio.borrow();
+    let gpio = b.chip.mcu.sys().p.gpio.borrow();
     let levels = [(2, 1), (2, 2), (2, 0), (2, 3), (0, 3)].map(|(p, n)| gpio.analog_pin_value(p, n));
     assert_eq!(levels, [Some(0); 5]);
 }
@@ -138,17 +138,17 @@ fn cold_bench_has_idle_shunts_before_first_drive() {
 #[test]
 fn adc3_motor_currents_follow_the_powered_bridges() {
     let mut b = Bench::default();
-    b.mcu.init();
+    b.chip.mcu.init();
     b.drive(0.0, 0.0);
     let sample = |b: &mut Bench| {
         run(b, b.ticks + physics::SPAN);
-        let gpio = b.mcu.sys().p.gpio.borrow();
+        let gpio = b.chip.mcu.sys().p.gpio.borrow();
         // ADC3 regular ranks 1..5, left, right, fan, main, side.
         [(2, 1), (2, 2), (2, 0), (2, 3), (0, 3)].map(|(p, n)| gpio.analog_pin_value(p, n))
     };
     assert_eq!(sample(&mut b), [Some(0); 5]);
-    power(&b.mcu, 0.5);
-    let m = &b.mcu;
+    power(&b.chip.mcu, 0.5);
+    let m = &b.chip.mcu;
     m.periph_write(0x4002_101c, 4, 0b1110); // TIM3/4/5
     m.periph_write(0x4001_180c, 4, 4); // PE2 fan power, left wheel reversed
     m.periph_write(0x4000_043c, 4, 250);
@@ -179,32 +179,32 @@ fn adc3_motor_currents_follow_the_powered_bridges() {
         let code = (duty * v / 12. * 4096. / 1.32).round() as u16;
         assert!(startup[i].unwrap().abs_diff(code) <= 1);
     }
-    b.mcu.periph_write(0x4000_0820, 4, 0x100); // disable main only
-    b.mcu.periph_write(0x4000_083c, 4, 100);
-    b.mcu.periph_write(0x4000_0c00, 4, 0); // stop fan timer
+    b.chip.mcu.periph_write(0x4000_0820, 4, 0x100); // disable main only
+    b.chip.mcu.periph_write(0x4000_083c, 4, 100);
+    b.chip.mcu.periph_write(0x4000_0c00, 4, 0); // stop fan timer
     let turning = sample(&mut b);
     assert_eq!(&turning[2..4], &[Some(0), Some(0)]);
     assert!(turning[4] > startup[4]);
     // Same PWM but moving wheels now generate opposing EMF.
     assert!(turning[0] < startup[0] && turning[1] < startup[1]);
-    b.mcu.periph_write(0x4000_0c00, 4, 1);
-    b.mcu.periph_write(0x4001_080c, 4, 0); // PA11 drops both bridges
+    b.chip.mcu.periph_write(0x4000_0c00, 4, 1);
+    b.chip.mcu.periph_write(0x4001_080c, 4, 0); // PA11 drops both bridges
     let last = sample(&mut b);
     assert_eq!(&last[3..], &[Some(0), Some(0)]);
     assert!(last[2] > Some(0));
     let fan_only = sample(&mut b);
     assert!(fan_only[2] > Some(0));
     assert_eq!(fan_only, [Some(0), Some(0), fan_only[2], Some(0), Some(0)]);
-    b.mcu.periph_write(0x4001_180c, 4, 0);
+    b.chip.mcu.periph_write(0x4001_180c, 4, 0);
     assert_eq!(sample(&mut b), [Some(0); 5]);
 }
 
 #[test]
 fn fan_pulses_reach_tim8_and_reset_between_spans() {
     let mut b = Bench::default();
-    b.mcu.init();
+    b.chip.mcu.init();
     b.drive(0.0, 0.0);
-    let m = &b.mcu;
+    let m = &b.chip.mcu;
     m.periph_write(0x4002_1018, 4, (1 << 13) | (1 << 6) | (1 << 4));
     m.periph_write(0x4002_101c, 4, 1 << 3);
     m.periph_write(0x4001_180c, 4, 4);
@@ -215,16 +215,17 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     m.periph_write(0x4001_3420, 4, 1 << 12);
     m.periph_write(0x4001_3400, 4, 1);
     let captures = |b: &mut Bench, duty| {
-        b.mcu.periph_write(0x4000_0c38, 4, duty);
+        b.chip.mcu.periph_write(0x4000_0c38, 4, duty);
         let end = b.ticks + 10 * PER_MS;
         let mut pulses = 0;
+        let mut events = Vec::new();
         while b.ticks < end {
             b.advance_motion(true);
             let next = b.deadline(end).min(b.ticks + 128);
-            b.mcu.step_batch((next - b.ticks) as u32);
+            b.chip.mcu.step_batch((next - b.ticks) as u32);
             b.ticks = next;
-            b.mcu.take_events_into(&mut b.batch);
-            pulses += b.batch.iter().filter(|e| matches!(e, s50_stm32::system::VmEvent::TimCapture { tim: 8, ch: 3, .. })).count();
+            b.chip.mcu.take_events_into(&mut events);
+            pulses += events.iter().filter(|e| matches!(e, s50_stm32::system::VmEvent::TimCapture { tim: 8, ch: 3, .. })).count();
         }
         pulses
     };
@@ -238,19 +239,19 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
     let speed = b.motion.as_ref().unwrap().feedback.fan_hz;
     assert!(full > half && (full as f64 - f64::from(speed) / 100.).abs() <= 1.);
     // Change diagnostic capture prescaler with the rotor still turning.
-    b.mcu.periph_write(0x4001_3420, 4, 0);
+    b.chip.mcu.periph_write(0x4001_3420, 4, 0);
     assert_eq!(captures(&mut b, 100), 0);
-    b.mcu.periph_write(0x4001_341c, 4, 0x0d00);
-    b.mcu.periph_write(0x4001_3420, 4, 1 << 12);
+    b.chip.mcu.periph_write(0x4001_341c, 4, 0x0d00);
+    b.chip.mcu.periph_write(0x4001_3420, 4, 1 << 12);
     assert!(captures(&mut b, 100).abs_diff(full / 8) <= 1);
     let rotor = b.motion.as_ref().unwrap().feedback.rotor_speed;
     b.ticks += PER_MS / 3;
-    b.mcu.init();
+    b.chip.mcu.init();
     b.restart_motion();
     assert_eq!(b.motion.as_ref().unwrap().feedback.rotor_speed, rotor);
     assert!(rotor[0] > 0.);
-    assert!(!b.mcu.gpio_read_input(2, 9));
-    assert_eq!(b.mcu.sys().p.gpio.borrow().analog_pin_value(2, 0), Some(0));
+    assert!(!b.chip.mcu.gpio_read_input(2, 9));
+    assert_eq!(b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(2, 0), Some(0));
 }
 
 /// Keep a close right-wall return throughout a complete current window.
@@ -299,7 +300,7 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
                     status[i] |= v[4];
                 }
                 if field.kind == 0x52 && v[5] != 0 && v[2..4] != [0, 0] {
-                    let gpio = b.mcu.sys().p.gpio.borrow();
+                    let gpio = b.chip.mcu.sys().p.gpio.borrow();
                     if gpio.analog_pin_value(2, 0) > Some(0) && gpio.analog_pin_value(0, 3) > Some(0) {
                         running += 1;
                     }
@@ -320,7 +321,7 @@ fn bench() -> Bench {
 fn bench_tracing(trace_duty: bool) -> Bench {
     let mut bench = Bench::default();
     bench.trace_duty = trace_duty;
-    bench.mcu.init();
+    bench.chip.mcu.init();
     bench.drive(0.0, 0.0);
     let grid: String = (0..40)
         .flat_map(|j| (0..40).map(move |i| (i, j)))
@@ -329,8 +330,8 @@ fn bench_tracing(trace_duty: bool) -> Bench {
     bench
         .attach_scene((40, 40, 0.05), &grid, [1.95 - 0.1765 - 0.25, 1.0, 0.0], None, &Default::default())
         .unwrap();
-    power(&bench.mcu, 0.6);
-    assert!(crate::s50_wiring::motors::read_drive(&bench.mcu, &bench.pinout) == [0.6; 2]);
+    power(&bench.chip.mcu, 0.6);
+    assert!(crate::s50_wiring::motors::read_drive(&bench.chip, &bench.pinout) == [0.6; 2]);
     bench
 }
 
@@ -351,13 +352,13 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
     run(&mut bench, 80 * physics::SPAN);
     // A change exactly at the boundary distinguishes the electrical
     // command from the preceding span's mean used to drive the solver.
-    bench.mcu.periph_write(0x4000_0440, 4, 125);
+    bench.chip.mcu.periph_write(0x4000_0440, 4, 125);
     bench.advance_motion(true);
     let row = bench.take_robot_live().unwrap();
     assert!(bench.take_robot_live().is_none());
     assert_eq!(row.ticks, bench.ticks);
     assert_eq!(row.duty, [0.125, 0.6]);
-    assert_eq!(row.duty, crate::s50_wiring::motors::read_drive(&bench.mcu, &bench.pinout));
+    assert_eq!(row.duty, crate::s50_wiring::motors::read_drive(&bench.chip, &bench.pinout));
     assert_eq!(bench.motion.as_ref().unwrap().duty, [0.6; 2]);
     assert!(row.rim.iter().all(|v| *v > 0.0) && row.velocity[0] > 0.0);
     assert_eq!(row.bumper, 0);
@@ -367,13 +368,13 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
         assert!(rises > 0);
         assert_eq!(count, rises as u64);
     }
-    bench.mcu.periph_write(0x4000_0440, 4, 600);
+    bench.chip.mcu.periph_write(0x4000_0440, 4, 600);
     run(&mut bench, 800 * physics::SPAN);
     bench.advance_motion(true);
     let row = bench.take_robot_live().unwrap();
     assert_eq!(row.bumper, 0b11);
     for (i, pin) in [8, 10].into_iter().enumerate() {
-        assert_eq!(row.bumper & (1 << i) != 0, bench.mcu.gpio_read_input(3, pin));
+        assert_eq!(row.bumper & (1 << i) != 0, bench.chip.mcu.gpio_read_input(3, pin));
     }
     let physics::Reply::Snapshot(s) = bench.physics.as_ref().unwrap().send(physics::Request::Snapshot) else {
         panic!()
@@ -386,11 +387,11 @@ fn robot_live_tracks_bridge_commands_delivered_edges_and_pressed_bumper() {
 fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     let mut bench = bench();
     // Opposed bridges, left reverse and right forward: positive yaw.
-    bench.mcu.periph_write(0x4001_180c, 4, 0);
-    s50_stm32::peripherals::bosch::enable(bench.mcu.sys());
+    bench.chip.mcu.periph_write(0x4001_180c, 4, 0);
+    s50_stm32::peripherals::bosch::enable(bench.chip.mcu.sys());
     // A fresh device is suspended. Exercise the same SPI interface as
     // the MCU, configuring two normal, co-timed streams on INT1.
-    let mcu = &bench.mcu;
+    let mcu = &bench.chip.mcu;
     mcu.periph_write(0x4001_0c04, 4, 0x4443_4444);
     mcu.periph_write(0x4001_0c10, 4, 1 << 12);
     mcu.periph_write(0x4000_3800, 2, 0x0344);
@@ -423,7 +424,7 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     assert!(row.rim[0] < 0.0 && row.rim[1] > 0.0 && row.velocity[1] > 0.0);
     assert!(row.raw_gyro[2] > 0);
     // The test alone selects the BMI160 on PB12 and clocks out 0x0c..17.
-    let mcu = &bench.mcu;
+    let mcu = &bench.chip.mcu;
     mcu.periph_write(0x4001_0c04, 4, 0x4443_4444);
     mcu.periph_write(0x4001_0c10, 4, 1 << 12);
     mcu.periph_write(0x4000_3800, 2, 0x0344);
@@ -446,18 +447,18 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
 fn applied(at: u64, length: u64, spans: u64) -> Vec<[f64; 2]> {
     const CCR4: u32 = 0x4000_0440;
     let mut bench = Bench::default();
-    bench.mcu.init();
+    bench.chip.mcu.init();
     bench.drive(0.0, 0.0);
-    power(&bench.mcu, 0.0);
+    power(&bench.chip.mcu, 0.0);
     let end = spans * physics::SPAN;
     let mut seen = Vec::new();
     let mut last = None;
     while bench.ticks < end {
         if bench.ticks == at {
-            bench.mcu.periph_write(CCR4, 4, 1000);
+            bench.chip.mcu.periph_write(CCR4, 4, 1000);
         }
         if bench.ticks == at + length {
-            bench.mcu.periph_write(CCR4, 4, 0);
+            bench.chip.mcu.periph_write(CCR4, 4, 0);
         }
         bench.advance_motion(true);
         let m = bench.motion.as_ref().unwrap();
@@ -534,7 +535,7 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
             if bench.ticks % (4 * physics::SPAN) == 0 {
                 let m = bench.motion.as_mut().unwrap();
                 let (g, a) = m.sensors(bench.physics.as_ref().unwrap());
-                s50_stm32::peripherals::bosch::load_sample(bench.mcu.sys(), g, a);
+                s50_stm32::peripherals::bosch::load_sample(bench.chip.mcu.sys(), g, a);
             }
             if let Some(slot) = slot {
                 if let Some(row) = bench.take_robot_live() {
@@ -610,14 +611,14 @@ fn recorded(writes: &[(u64, u32, u32)], end: u64) -> String {
     let mut bench = bench_tracing(true);
     // Without a scene, bench() has attached none: this is the bench as
     // `applied` has it, with the left bridge at 0.
-    power(&bench.mcu, 0.0);
+    power(&bench.chip.mcu, 0.0);
     let sink = Sink::default();
     bench.motion.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
     let mut pending = writes.iter().peekable();
     while bench.ticks < end {
         while pending.peek().is_some_and(|w| w.0 <= bench.ticks) {
             let &(_, address, value) = pending.next().unwrap();
-            bench.mcu.periph_write(address, 4, value);
+            bench.chip.mcu.periph_write(address, 4, value);
         }
         bench.advance_motion(true);
         let edge = pending.peek().map_or(end, |w| w.0);
@@ -789,7 +790,7 @@ fn a_restart_drops_the_queue_and_keeps_the_schedule() {
     // Into the wall, then stop at an instant inside a span with
     // changes still queued.
     run(&mut bench, 700 * physics::SPAN);
-    power(&bench.mcu, 0.0);
+    power(&bench.chip.mcu, 0.0);
     run(&mut bench, 760 * physics::SPAN + 12_345);
     let m = bench.motion.as_ref().unwrap();
     let (next, started) = (m.next, m.started);
@@ -841,7 +842,7 @@ fn watch(
         }
         stops.push(Stop {
             tick: bench.ticks,
-            pins: [bench.mcu.gpio_read_input(3, 8), bench.mcu.gpio_read_input(3, 10)],
+            pins: [bench.chip.mcu.gpio_read_input(3, 8), bench.chip.mcu.gpio_read_input(3, 10)],
         });
         let deadline = bench.deadline(end);
         assert!(deadline > bench.ticks);
@@ -888,8 +889,8 @@ fn a_bumper_contact_reaches_the_pins_at_its_stamped_tick() {
         pressed[side] = event.tick;
     }
     // (c) Back away: both wheels reverse. The releases arrive the same way.
-    bench.mcu.periph_write(ODR, 4, 0x10);
-    assert_eq!(crate::s50_wiring::motors::read_drive(&bench.mcu, &bench.pinout), [-0.6; 2]);
+    bench.chip.mcu.periph_write(ODR, 4, 0x10);
+    assert_eq!(crate::s50_wiring::motors::read_drive(&bench.chip, &bench.pinout), [-0.6; 2]);
     let from = bench.ticks;
     let (events, stops) = watch(&mut bench, from + 1200 * physics::SPAN, |b| b.motion.as_ref().unwrap().inputs.bumper() == 0);
     assert_eq!(bench.motion.as_ref().unwrap().inputs.bumper(), 0, "the robot backed off the wall");
@@ -917,7 +918,7 @@ fn attach_clearance_uses_the_board_profiles_collision_height() {
     let ground = crate::scene::geometry_files::GroundSpec { soft: Some(soft.clone()), ..Default::default() };
     let attach = |robot| {
         let mut b = Bench::for_robot(robot).unwrap();
-        b.mcu.init();
+        b.chip.mcu.init();
         b.attach_scene((3, 3, 1.), ".........", [1.5, 1.5, 0.], None, &ground)
     };
     // A 15 cm gap admits the regular body. Raise only the test profile's
@@ -953,7 +954,7 @@ fn a_scene_with_a_mesh_is_refused_where_the_body_has_no_room() {
         .unwrap();
     let ground = crate::scene::geometry_files::GroundSpec { mesh: Some(mesh), surface: None, soft: None, dock: None };
     let mut bench = Bench::default();
-    bench.mcu.init();
+    bench.chip.mcu.init();
     bench.drive(0.0, 0.0);
     // The shell would reach into the box.
     let refused = bench.attach_scene((40, 40, 0.05), &grid, [1.1, 1.0, 0.0], None, &ground).unwrap_err();

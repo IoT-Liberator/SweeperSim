@@ -13,6 +13,7 @@
 use crate::robot::Robot;
 use std::sync::Arc;
 use crate::{Bench, Options};
+use crate::processor::stm32f103::Place;
 use s50_stm32::peripherals::bosch;
 use std::fmt::Write as _;
 use std::io::{self, BufRead, Write};
@@ -41,10 +42,10 @@ fn snapshot(
 ) {
     let (regs, vtor, hclk, data) = if loaded {
         (
-            bench.mcu.live_regs(),
-            bench.mcu.periph_read(0xe000_ed08, 4),
-            bench.mcu.rcc_clocks_hz()[1],
-            bosch::stats(bench.mcu.sys()).data_bytes,
+            bench.chip.mcu.live_regs(),
+            bench.chip.mcu.periph_read(0xe000_ed08, 4),
+            bench.chip.mcu.rcc_clocks_hz()[1],
+            bosch::stats(bench.chip.mcu.sys()).data_bytes,
         )
     } else {
         (vec![0; 23], 0, 0, 0)
@@ -61,8 +62,8 @@ fn snapshot(
     out.push_str("],\"peripherals\":[");
     let mut first = true;
     for (port, offsets) in [
-        (bench.pinout.service_console.base, &[0, 8, 12, 16, 20][..]),
-        (bench.pinout.application_link.base, &[0, 8, 12, 16, 20][..]),
+        (Place::serial_base(bench.pinout.service_console.number), &[0, 8, 12, 16, 20][..]),
+        (Place::serial_base(bench.pinout.application_link.number), &[0, 8, 12, 16, 20][..]),
         (0x4000_3800, &[8, 0, 4][..]),
     ] {
         for &offset in offsets {
@@ -70,7 +71,7 @@ fn snapshot(
                 out.push(',');
             }
             first = false;
-            if let Some(value) = loaded.then(|| bench.mcu.periph_peek(port + offset)).flatten() {
+            if let Some(value) = loaded.then(|| bench.chip.mcu.periph_peek(port + offset)).flatten() {
                 write!(out, "{value}").unwrap();
             } else {
                 out.push_str("null");
@@ -78,14 +79,14 @@ fn snapshot(
         }
     }
     // The first lamp's compare value. Only valid when the board is loaded.
-    let led_pwm_pct = loaded.then(|| crate::s50_wiring::lamps::first_compare_pct(&bench.mcu, &bench.pinout)).flatten();
+    let led_pwm_pct = loaded.then(|| crate::s50_wiring::lamps::first_compare_pct(&bench.chip, &bench.pinout)).flatten();
     write!(out, "],\"vtor\":{vtor},\"hclk\":{hclk},\"ready\":{},\"version\":{},\"replies\":{},\"dataBytes\":{data},\"edges\":{},",
         bench.ready.is_some(), bench.version, bench.replies, bench.edges).unwrap();
     match led_pwm_pct {
         Some(pct) => write!(out, "\"ledPwmPct\":{pct:.1},").unwrap(),
         None => out.push_str("\"ledPwmPct\":null,"),
     }
-    let panel = if loaded { crate::s50_wiring::lamps::high_pct(&bench.mcu, &bench.pinout) } else { [None; 4] };
+    let panel = if loaded { crate::s50_wiring::lamps::high_pct(&bench.chip, &bench.pinout) } else { [None; 4] };
     out.push_str("\"panelHighPct\":[");
     for (i, pct) in panel.into_iter().enumerate() {
         if i > 0 { out.push(','); }
@@ -359,7 +360,7 @@ pub(crate) fn serve_stream(
                 Some(Command::Drive(v, w)) if !opts.external => bench.drive(v, w),
                 Some(Command::Rx(bytes)) if opts.external => bench.enqueue(bench.ticks,bytes),
                 Some(Command::ServiceRx(bytes)) => {
-                    command_error = bench.service.enqueue(&bench.mcu, bench.pinout.service_console, bench.ticks, bytes).err();
+                    command_error = bench.service.enqueue(&bench.chip, bench.pinout.service_console, bench.ticks, bytes).err();
                 }
                 Some(Command::Lidar(w,h,cell,at,grid,edge,ground)) => {
                     // The scene's placement is where the chassis stands now,

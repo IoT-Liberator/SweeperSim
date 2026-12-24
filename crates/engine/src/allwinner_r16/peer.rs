@@ -4,7 +4,11 @@
 
 use crate::allwinner_r16::AP_CLOCK;
 use crate::physics::{Reply, Request};
-use crate::{sensors::lidar::Table, Bench, Options};
+use crate::{
+    processor::{Processor, Value},
+    sensors::lidar::Table,
+    Bench, Options,
+};
 use sweepersim_worker_link::{ring, Event};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender};
@@ -98,8 +102,7 @@ impl ApInputs {
                 }
                 if event.kind == ring::MCU_IDLE {
                     bench.ap_idle = Some(event.value != 0);
-                    let idle = bench.pinout.application_idle;
-                    bench.mcu.gpio_set_input(idle.port, idle.pin, event.value != 0);
+                    bench.chip.set(bench.pinout.application_idle, Value::Level(event.value != 0));
                 } else {
                     free = free.max(bench.ticks);
                     bench.enqueue(free, [event.value as u8]);
@@ -366,8 +369,8 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
         let mut b = Bench::for_robot(robot)?;
         b.trace_duty = opts.trace_duty;
         // Trusted native code selected by this slot, no image or CPU.
-        b.processor = Some(unsafe { Node::load(path, S50, MCU)? });
-        b.start_mcu(opts, &[], 0, 0);
+        b.chip.library = Some(unsafe { Node::load(path, S50, MCU)? });
+        b.start_mcu(opts, &[]);
         b
     } else {
         let bytes = std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?;
@@ -383,39 +386,19 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
 
 /// Read the emulated microcontroller without changing it: `regs`, or
 /// `mem ADDRESS BYTES` of flash, SRAM or the peripheral window.
-fn inspect(bench: &Bench, query: &str) -> Result<String, String> {
-    if bench.processor.is_some() {
+fn inspect(chip: &dyn Processor, query: &str) -> Result<String, String> {
+    let registers = chip.registers();
+    if registers.is_empty() {
         return Err("no processor is emulated in this slot".into());
     }
     let words: Vec<&str> = query.split_ascii_whitespace().collect();
     match words[..] {
-        ["regs"] => {
-            const NAMES: [&str; 20] = ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12",
-                "sp", "lr", "pc", "xpsr", "primask", "control", "ipsr"];
-            let registers = bench.mcu.rustcpu_regs();
-            Ok(NAMES.iter().zip(registers).map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(","))
-        }
+        ["regs"] => Ok(registers.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(",")),
         ["mem", address, bytes] => {
             let (Ok(address), Ok(bytes)) = (address.parse::<u32>(), bytes.parse::<u32>()) else {
                 return Err("expected mem ADDRESS BYTES".into());
             };
-            let end = u64::from(address) + u64::from(bytes);
-            let inside = |low: u64, size: u64| u64::from(address) >= low && end <= low + size;
-            let memory = inside(0x0800_0000, 256 << 10) || inside(0x2000_0000, 64 << 10);
-            let registers = inside(0x4000_0000, 0x2_0000) || inside(0x4002_1000, 0x400);
-            if bytes == 0 || bytes > 4096 || !(memory || registers) {
-                return Err("readable: up to 4096 bytes of flash, SRAM or peripheral registers".into());
-            }
-            let values = if memory {
-                bench.mcu.rustcpu_mem_read(address, bytes)
-            } else {
-                (address..address + bytes)
-                    .map(|a| {
-                        let word = bench.mcu.periph_peek(a & !3).ok_or_else(|| format!("no readable register at {a:#010x}"))?;
-                        Ok((word >> (8 * (a & 3))) as u8)
-                    })
-                    .collect::<Result<Vec<u8>, String>>()?
-            };
+            let values = chip.read(address.into(), bytes as usize)?;
             Ok(values.iter().map(|b| format!("{b:02x}")).collect())
         }
         _ => Err("expected regs or mem ADDRESS BYTES".into()),
@@ -425,7 +408,7 @@ fn inspect(bench: &Bench, query: &str) -> Result<String, String> {
 fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame, String> {
     // A read changes nothing, not even the per-interval bookkeeping.
     if let Command::Inspect(query) = &command {
-        return Ok(Frame { ticks: bench.ticks, inspected: Some(inspect(bench, query)), ..Frame::default() });
+        return Ok(Frame { ticks: bench.ticks, inspected: Some(inspect(&bench.chip, query)), ..Frame::default() });
     }
     if let Some(motion) = &mut bench.motion {
         motion.reports.clear();
@@ -455,12 +438,12 @@ fn execute(bench: &mut Bench, opts: &Options, command: Command) -> Result<Frame,
     let Reply::Observation { pose, z_roll_pitch, rays } = phy.send(Request::Observe(bench.ticks)) else {
         return Err("unexpected physics observation reply".into());
     };
-    let led_pwm_pct = crate::s50_wiring::lamps::first_compare_pct(&bench.mcu, &bench.pinout);
+    let led_pwm_pct = crate::s50_wiring::lamps::first_compare_pct(&bench.chip, &bench.pinout);
     // Sample at an existing batch boundary. This observer is independent
     // of TIM2 initialization, so GPIO use in the loader remains visible.
     let panel_pct = (bench.ticks >= bench.next_panel).then(|| {
         bench.next_panel = bench.ticks.saturating_add(100 * crate::tick::PER_MS);
-        crate::s50_wiring::lamps::high_pct(&bench.mcu, &bench.pinout)
+        crate::s50_wiring::lamps::high_pct(&bench.chip, &bench.pinout)
     });
     Ok(Frame {
         ticks: bench.ticks,

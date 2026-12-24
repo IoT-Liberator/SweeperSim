@@ -71,7 +71,7 @@ fn flat_cleaning_for_thirty_minutes() {
                     0x50 | 0x52 | 0x53 => {
                         assert_eq!(v[4], 0, "motor {:02x} at tick {tick}", field.kind);
                         if field.kind == 0x52 && v[5] != 0 && v[2..4] != [0, 0] {
-                            let gpio = b.mcu.sys().p.gpio.borrow();
+                            let gpio = b.chip.mcu.sys().p.gpio.borrow();
                             if gpio.analog_pin_value(2, 0) > Some(0)
                                 && gpio.analog_pin_value(0, 3) > Some(0)
                             {

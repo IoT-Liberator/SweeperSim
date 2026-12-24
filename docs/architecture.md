@@ -26,6 +26,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware 
 | Folder | Contents |
 | --- | --- |
 | `abi/` | The C interface of the desktop apps: `native/` sessions, `view/` presentation state. |
+| `processor/` | Emulated chips behind one interface, `Processor`: time, named points, serial ports, registers and memory; `stm32f103/` is the S50's motor MCU. |
 | `bench/` | The emulated MCU bench and its run loop; `closed_loop/` couples it to the physics; the line protocol and UART terminal. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
 | `host/` | Sessions on the `session` contract, run on their own threads. |

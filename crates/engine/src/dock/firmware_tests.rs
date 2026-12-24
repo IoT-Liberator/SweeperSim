@@ -69,14 +69,14 @@ fn real_mcu_reseat_and_sectors() {
     }
     eprintln!(
         "sources={sources:?} sectors={reports:?} PE12={}",
-        b.mcu.gpio_read_output(4, 12)
+        b.chip.mcu.gpio_read_output(4, 12)
     );
     assert_eq!(
         reports,
         [[1, 3, 2], [4; 3], [8; 3], [0; 3], [1, 3, 2]].map(Some)
     );
     assert_eq!(sources, [1, 0, 3, 1]);
-    assert!(b.mcu.gpio_read_output(4, 12));
+    assert!(b.chip.mcu.gpio_read_output(4, 12));
 }
 
 /// Back away and return on encoder-controlled wheel drive alone.
@@ -132,7 +132,7 @@ fn real_mcu_drive_off_and_back() {
     }
     eprintln!("drive sources={sources:?}");
     assert_eq!(sources, [1, 0, 3, 1]);
-    assert!(b.mcu.gpio_read_output(4, 12));
+    assert!(b.chip.mcu.gpio_read_output(4, 12));
 }
 
 /// Only normal UART speed and status requests. The MCU chooses

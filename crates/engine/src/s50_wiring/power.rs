@@ -4,7 +4,8 @@
 
 use crate::{
     dock::{self, Dock},
-    s50_wiring::{code, pinout::{Pin, Pinout}},
+    processor::{stm32f103::F103, Point, Processor, Value},
+    s50_wiring::{code, pinout::Pinout},
     sensors::battery::{self, ChargeLimits},
     tick,
 };
@@ -137,12 +138,17 @@ pub(crate) fn charger_steps(charge_a: f64, voltage_v: f64) -> ChargeLimits {
 /// Present the idle shunt, voltage and temperature of a robot without a pack
 /// model: one off-dock triplet from the pilot UART2 log, which stays as the
 /// simulated wheels turn.
-pub(crate) fn connect_without_pack(mcu: &Mcu, pinout: &Pinout) {
-    settle_adc(mcu);
+pub(crate) fn connect_without_pack(chip: &mut F103, pinout: &Pinout) {
+    settle_adc(&chip.mcu);
     // ADC1 ranks 6 and 5, ADC3 rank 7.
     for (at, code) in pinout.pack.into_iter().zip([3608, 106, 2070]) {
-        mcu.gpio_set_analog(at.port, at.pin, code);
+        set_code(chip, at, code);
     }
+}
+
+/// Put what reads as the 12-bit `code` at an analog input.
+fn set_code(chip: &mut dyn Processor, at: Point, code: u16) {
+    chip.set(at, Value::Share(f64::from(code) / 4096.));
 }
 
 /// Call after board reset, before the MCU starts its ADC scan.
@@ -157,11 +163,11 @@ fn settle_adc(mcu: &Mcu) {
 /// The MCU may also set the clock.
 pub(crate) struct PowerSection {
     pub(crate) charging: dock::Charging,
-    contact: Pin,
-    supply_switch: Pin,
-    receivers: [Pin; 3],
+    contact: Point,
+    supply_switch: Point,
+    receivers: [Point; 3],
     /// Voltage, current and temperature sense lines.
-    sense: [Pin; 3],
+    sense: [Point; 3],
     /// Select levels of the wall, pack ID, adapter current and adapter voltage.
     phases: [[bool; 2]; 4],
     bus: u32,
@@ -195,15 +201,15 @@ impl PowerSection {
         })
     }
 
-    pub(crate) fn place(&mut self, mcu: &Mcu, station: Option<&Dock>) {
+    pub(crate) fn place(&mut self, chip: &mut dyn Processor, station: Option<&Dock>) {
         if self.charging.place(station) {
-            self.idle_receivers(mcu);
+            self.idle_receivers(chip);
         }
     }
 
-    fn idle_receivers(&mut self, mcu: &Mcu) {
+    fn idle_receivers(&mut self, chip: &mut dyn Processor) {
         for at in self.receivers {
-            mcu.gpio_set_input(at.port, at.pin, true);
+            chip.set(at, Value::Level(true));
         }
         self.charging.ir.idle();
     }
@@ -215,8 +221,9 @@ impl PowerSection {
     }
 
     /// Only for a fresh peripheral map. Scene changes never enter here.
-    pub(crate) fn connect(&mut self, mcu: &Mcu, now: u64) {
-        self.idle_receivers(mcu);
+    pub(crate) fn connect(&mut self, chip: &mut F103, now: u64) {
+        self.idle_receivers(chip);
+        let mcu = &chip.mcu;
         settle_adc(mcu);
         mcu.sys().p.board_clock(tick::PER_SECOND as u32);
         mcu.sys().p.restore_backup(mcu.sys(), self.backup.clone());
@@ -230,48 +237,50 @@ impl PowerSection {
                 name: "bq24773".into(),
             }),
         );
-        self.sample(mcu, now, 0.);
+        self.sample(chip, now, 0.);
     }
 
     /// Integrate the pack to `now` and put what it shows at the pins.
-    pub(crate) fn sample(&mut self, mcu: &Mcu, now: u64, motors_ma: f64) {
+    pub(crate) fn sample(&mut self, chip: &mut dyn Processor, now: u64, motors_ma: f64) {
         let limits = self.charger.borrow().limits(now);
         let limits = ChargeLimits { charge_a: limits.charge_a, voltage_v: limits.voltage_v, input_a: limits.input_a };
-        let contact = self.charging.sample(now, motors_ma, limits, self.supply_on(mcu));
-        mcu.gpio_set_input(self.contact.port, self.contact.pin, contact);
+        let contact = self.charging.sample(now, motors_ma, limits, self.supply_on(chip));
+        chip.set(self.contact, Value::Level(contact));
         let levels = self.circuit.pack(&self.charging.battery);
         for (at, level) in self.sense.into_iter().zip(levels) {
-            mcu.gpio_set_analog(at.port, at.pin, level.into());
+            set_code(chip, at, level);
         }
     }
 
     /// Put the receivers' outputs at `now` at their pins.
-    pub(crate) fn drive_receivers(&mut self, mcu: &Mcu, now: u64) {
+    pub(crate) fn drive_receivers(&mut self, chip: &mut dyn Processor, now: u64) {
         for (at, level) in self.receivers.into_iter().zip(self.charging.ir.drive(now)) {
             if let Some(high) = level {
-                mcu.gpio_set_input(at.port, at.pin, high);
+                chip.set(at, Value::Level(high));
             }
         }
     }
 
     /// The dock receivers' levels as the board sees them.
-    pub(crate) fn receivers(&self, mcu: &Mcu) -> [bool; 3] {
-        self.receivers.map(|at| mcu.gpio_read_input(at.port, at.pin))
+    pub(crate) fn receivers(&self, chip: &dyn Processor) -> [bool; 3] {
+        self.receivers.map(|at| chip.get(at) == Value::Level(true))
     }
 
     /// Rated voltage at the contacts, as the board sees it.
-    pub(crate) fn contact(&self, mcu: &Mcu) -> bool {
-        mcu.gpio_read_input(self.contact.port, self.contact.pin)
+    pub(crate) fn contact(&self, chip: &dyn Processor) -> bool {
+        chip.get(self.contact) == Value::Level(true)
     }
 
-    pub(crate) fn supply_on(&self, mcu: &Mcu) -> bool {
-        mcu.gpio_read_output(self.supply_switch.port, self.supply_switch.pin)
+    pub(crate) fn supply_on(&self, chip: &dyn Processor) -> bool {
+        chip.get(self.supply_switch) == Value::Level(true)
     }
 
     /// The pack's sense lines as they stand: voltage, current, temperature.
-    pub(crate) fn pack_levels(&self, mcu: &Mcu) -> [u16; 3] {
-        let gpio = mcu.sys().p.gpio.borrow();
-        self.sense.map(|at| gpio.analog_pin_value(at.port as _, at.pin as _).unwrap_or(0))
+    pub(crate) fn pack_levels(&self, chip: &dyn Processor) -> [u16; 3] {
+        self.sense.map(|at| match chip.get(at) {
+            Value::Share(share) => code(share),
+            _ => 0,
+        })
     }
 
     /// The wall's select phase.

@@ -4,13 +4,13 @@
 use crate::{physics::{Event, Reply, Request, Signal}, Bench, Options, tick::PER_MS};
 
 fn pins(b: &Bench) -> [bool; 4] {
-    [(3, 2), (3, 1), (3, 0), (2, 13)].map(|(p, n)| b.mcu.gpio_read_input(p, n))
+    [(3, 2), (3, 1), (3, 0), (2, 13)].map(|(p, n)| b.chip.mcu.gpio_read_input(p, n))
 }
 
 #[test]
 fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     let mut b = Bench::default();
-    b.mcu.init();
+    b.chip.mcu.init();
     b.drive(0., 0.);
     b.advance_motion(true);
     assert_eq!(pins(&b), [false, false, true, false]);
@@ -44,21 +44,21 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
     b.advance_motion(true);
     assert_eq!(pins(&b), [true, true, false, true]);
     b.press_cap(1);
-    b.mcu.init();
+    b.chip.mcu.init();
     b.restart_motion();
     assert_eq!(pins(&b), [true, true, false, true]);
     assert_eq!(b.deadline(3 * PER_MS), b.ticks); // physical snapshot is due immediately
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, b.switches_and_keys.advance(at + 1 + PER_MS));
+    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, b.switches_and_keys.advance(at + 1 + PER_MS));
     assert!(!b.switches_and_keys.pressed && b.switches_and_keys.cap());
-    assert!(!b.mcu.gpio_read_input(3, 0));
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.switches_and_keys.compression(false)]);
-    assert!(b.mcu.gpio_read_input(3, 0));
+    assert!(!b.chip.mcu.gpio_read_input(3, 0));
+    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, [b.switches_and_keys.compression(false)]);
+    assert!(b.chip.mcu.gpio_read_input(3, 0));
     b.press_cap(1);
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.switches_and_keys.compression(true)]);
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, [b.switches_and_keys.compression(false)]);
-    assert!(!b.mcu.gpio_read_input(3, 0));
-    crate::s50_wiring::switches::apply(&b.mcu, &b.pinout, b.switches_and_keys.advance(b.ticks + PER_MS));
-    assert!(b.mcu.gpio_read_input(3, 0));
+    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, [b.switches_and_keys.compression(true)]);
+    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, [b.switches_and_keys.compression(false)]);
+    assert!(!b.chip.mcu.gpio_read_input(3, 0));
+    crate::s50_wiring::switches::apply(&mut b.chip, &b.pinout, b.switches_and_keys.advance(b.ticks + PER_MS));
+    assert!(b.chip.mcu.gpio_read_input(3, 0));
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn real_mcu_switches_and_protection() {
             levels = pins(&b);
             eprintln!("{} ms drop L/R, cap and bin GPIO={levels:?}", ms + 1);
         }
-        let drive = crate::s50_wiring::motors::read_drive(&b.mcu, &b.pinout);
+        let drive = crate::s50_wiring::motors::read_drive(&b.chip, &b.pinout);
         for (i, start) in [5000, 7000].into_iter().enumerate() {
             if (start - 100..start).contains(&ms) && drive.iter().all(|v| v.abs() > 0.) {
                 moving[i] = true;
@@ -122,7 +122,7 @@ fn real_mcu_switches_and_protection() {
         }
         // A stopped brush is a guest output. Check TIM4 channel 2 and
         // bridge enable independently of the simulated shunt input.
-        let reg = |at| b.mcu.periph_peek(at).unwrap_or_default();
+        let reg = |at| b.chip.mcu.periph_peek(at).unwrap_or_default();
         let main = reg(0x4001_080c) & (1 << 11) != 0
             && reg(0x4000_0800) & 1 != 0
             && reg(0x4000_0820) & (1 << 4) != 0

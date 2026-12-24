@@ -24,16 +24,16 @@ pub fn probe(opts: &Options, robot: Arc<Robot>) -> Result<(), String> {
     let mut bench = Bench::load(opts, robot)?;
     if let Err(e) = bench.run(opts) {
         if opts.trace {
-            eprintln!("registers={:x?}", bench.mcu.rustcpu_regs());
+            eprintln!("registers={:x?}", bench.chip.mcu.rustcpu_regs());
             for a in [
                 0xe000ed08, 0xe000ed20, 0xe000e014, 0x4000440c, 0x40004414, 0x40021000, 0x40021004,
                 0x40001000, 0x40001028, 0x4000102c, 0x4002006c, 0x40020070, 0x40020080, 0x40020084,
                 0x40010400, 0x40010408, 0x40010414,
             ] {
-                eprintln!("{a:08x} {:08x}", bench.mcu.periph_read(a, 4))
+                eprintln!("{a:08x} {:08x}", bench.chip.mcu.periph_read(a, 4))
             }
         }
-        return Err(format!("t={} pc={:#010x}: {e}", bench.ticks, bench.mcu.rustcpu_pc()));
+        return Err(format!("t={} pc={:#010x}: {e}", bench.ticks, bench.chip.mcu.rustcpu_pc()));
     }
     Ok(())
 }

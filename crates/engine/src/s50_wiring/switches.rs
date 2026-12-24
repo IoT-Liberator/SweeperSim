@@ -4,71 +4,75 @@
 //! ready; the bumper switches read high when closed.
 
 use crate::{
+    processor::{Point, Processor, Value},
     robot::Robot,
-    s50_wiring::pinout::{Level, Pin, Pinout},
+    s50_wiring::pinout::Pinout,
     sensors::switches_and_keys::{SwitchesAndKeys, Change, Contact},
 };
-use s50_stm32::Mcu;
 
-fn set(mcu: &Mcu, at: Pin, high: bool) {
-    mcu.gpio_set_input(at.port, at.pin, high);
+fn set(chip: &mut dyn Processor, at: Point, high: bool) {
+    chip.set(at, Value::Level(high));
+}
+
+fn high(chip: &dyn Processor, at: Point) -> bool {
+    chip.get(at) == Value::Level(true)
 }
 
 /// Show these contacts at the inputs.
-pub(crate) fn apply(mcu: &Mcu, pinout: &Pinout, changes: impl IntoIterator<Item = Change>) {
+pub(crate) fn apply(chip: &mut dyn Processor, pinout: &Pinout, changes: impl IntoIterator<Item = Change>) {
     for Change { contact, asserted } in changes {
-        let drive = |line: Level| set(mcu, line.pin, asserted == line.active_high);
-        match contact {
+        let (at, active_high) = match contact {
             // The panel keys are active low.
-            Contact::Key(i) => set(mcu, pinout.keys[i], !asserted),
-            Contact::Cap => drive(pinout.cap),
-            Contact::WheelDrop(i) => drive(pinout.wheel_drop[i]),
-            Contact::BinOut => drive(pinout.bin_out),
-        }
+            Contact::Key(i) => (pinout.keys[i], false),
+            Contact::Cap => (pinout.cap.point, pinout.cap.active_high),
+            Contact::WheelDrop(i) => (pinout.wheel_drop[i].point, pinout.wheel_drop[i].active_high),
+            Contact::BinOut => (pinout.bin_out.point, pinout.bin_out.active_high),
+        };
+        set(chip, at, asserted == active_high);
     }
 }
 
 /// Explicit levels on every switch input and on the board revision straps,
 /// after power-up or a reset.
-pub(crate) fn restore(mcu: &Mcu, pinout: &Pinout, robot: &Robot, keys: &SwitchesAndKeys) {
+pub(crate) fn restore(chip: &mut dyn Processor, pinout: &Pinout, robot: &Robot, keys: &SwitchesAndKeys) {
     let mut all = keys.switches().into_iter();
-    apply(mcu, pinout, all.next()); // the cap
-    drive_revision(mcu, pinout, robot);
-    apply(mcu, pinout, all);
+    apply(chip, pinout, all.next()); // the cap
+    drive_revision(chip, pinout, robot);
+    apply(chip, pinout, all);
 }
 
 /// The optional revision straps, sampled before the board is ready.
-pub(crate) fn drive_revision(mcu: &Mcu, pinout: &Pinout, robot: &Robot) {
+pub(crate) fn drive_revision(chip: &mut dyn Processor, pinout: &Pinout, robot: &Robot) {
     if let Some(code) = robot.switches.and_then(|s| s.revision) {
         for (i, at) in pinout.revision.into_iter().enumerate() {
-            set(mcu, at, code & (1 << i) != 0);
+            set(chip, at, code & (1 << i) != 0);
         }
     }
 }
 
 /// All three panel key inputs idle (high).
-pub(crate) fn idle_keys(mcu: &Mcu, pinout: &Pinout) {
+pub(crate) fn idle_keys(chip: &mut dyn Processor, pinout: &Pinout) {
     for at in pinout.keys {
-        set(mcu, at, true);
+        set(chip, at, true);
     }
 }
 
 /// The pressed keys as their inputs show them: bit 0 Start.
-pub(crate) fn pressed_keys(mcu: &Mcu, pinout: &Pinout) -> u8 {
+pub(crate) fn pressed_keys(chip: &dyn Processor, pinout: &Pinout) -> u8 {
     pinout.keys.iter()
         .enumerate()
-        .fold(0, |mask, (i, at)| mask | u8::from(!mcu.gpio_read_input(at.port, at.pin)) << i)
+        .fold(0, |mask, (i, &at)| mask | u8::from(!high(chip, at)) << i)
 }
 
-pub(crate) fn set_bumper(mcu: &Mcu, pinout: &Pinout, side: usize, closed: bool) {
-    set(mcu, pinout.bumpers[side], closed);
+pub(crate) fn set_bumper(chip: &mut dyn Processor, pinout: &Pinout, side: usize, closed: bool) {
+    set(chip, pinout.bumpers[side], closed);
 }
 
 /// The closed bumper switches as their inputs show them: bit 0 left.
-pub(crate) fn bumpers(mcu: &Mcu, pinout: &Pinout) -> u8 {
+pub(crate) fn bumpers(chip: &dyn Processor, pinout: &Pinout) -> u8 {
     pinout.bumpers.iter()
         .enumerate()
-        .fold(0, |mask, (i, at)| mask | u8::from(mcu.gpio_read_input(at.port, at.pin)) << i)
+        .fold(0, |mask, (i, &at)| mask | u8::from(high(chip, at)) << i)
 }
 
 #[cfg(test)]

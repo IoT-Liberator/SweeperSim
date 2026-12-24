@@ -267,9 +267,9 @@ fn run_options_separate_simultaneous_recorders_and_worker_paths() {
             barrier.wait();
             assert_eq!(r.extended(), extended);
             let mut bench = crate::Bench::default();
-            bench.mcu.init();
+            bench.chip.mcu.init();
             r.digital(0, u32::from(extended));
-            r.power(0, [0.; 2], &crate::sensors::motors::Feedback::default(), None, &bench.mcu);
+            r.power(0, [0.; 2], &crate::sensors::motors::Feedback::default(), None, &bench.chip);
             Ok(())
         }).unwrap();
         unsafe { sweepersim_native_free_v1(ctx) };

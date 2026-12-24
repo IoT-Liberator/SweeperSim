@@ -9,17 +9,17 @@ impl Bench {
     pub(crate) fn connect_power(&mut self) {
         // A standalone bench can run conversions before drive() sets up
         // motion. Present the idle shunts and tach level from power-on.
-        crate::s50_wiring::motors::connect(&self.mcu, &self.pinout, self.ticks, self.robot.clone());
+        crate::s50_wiring::motors::connect(&mut self.chip, &self.pinout, self.ticks, self.robot.clone());
         if let (Some(side), Some(circuit)) = (&self.robot.charging, &self.robot.power_circuit) {
             if self.power.is_none() {
                 // The description was checked against the pinout when read.
                 self.power = crate::s50_wiring::power::PowerSection::new(side.power.clone(), circuit.clone(), &self.pinout).ok();
             }
             let Some(board) = self.power.as_mut() else { return };
-            board.connect(&self.mcu, self.ticks);
-            Wall::for_robot(&self.robot).update(&self.mcu, &self.pinout, Some(board));
+            board.connect(&mut self.chip, self.ticks);
+            Wall::for_robot(&self.robot).update(&self.chip.mcu, &self.pinout, Some(board));
         } else {
-            crate::s50_wiring::power::connect_without_pack(&self.mcu, &self.pinout);
+            crate::s50_wiring::power::connect_without_pack(&mut self.chip, &self.pinout);
         }
     }
 }
@@ -35,18 +35,18 @@ impl Bench {
             }]);
             self.deliver(self.ticks);
         } else {
-            crate::s50_wiring::switches::apply(&self.mcu, &self.pinout, [self.switches_and_keys.bin(removed)]);
+            crate::s50_wiring::switches::apply(&mut self.chip, &self.pinout, [self.switches_and_keys.bin(removed)]);
         }
     }
 
     pub(crate) fn press_cap(&mut self, ms: u64) {
         let change = self.switches_and_keys.press(self.ticks, ms);
-        crate::s50_wiring::switches::apply(&self.mcu, &self.pinout, change);
+        crate::s50_wiring::switches::apply(&mut self.chip, &self.pinout, change);
     }
 
     pub(crate) fn press_key(&mut self, index: usize, ms: u64) {
         let change = self.switches_and_keys.press_key(index, self.ticks, ms);
-        crate::s50_wiring::switches::apply(&self.mcu, &self.pinout, change);
+        crate::s50_wiring::switches::apply(&mut self.chip, &self.pinout, change);
     }
 
     /// A change to the world or a fault. Switches the board owns are set
@@ -58,7 +58,7 @@ impl Bench {
             Cap { pressed: true } => self.press_cap(u32::MAX.into()),
             Cap { pressed: false } => {
                 self.switches_and_keys.release_at = Some(self.ticks);
-                crate::s50_wiring::switches::apply(&self.mcu, &self.pinout, self.switches_and_keys.advance(self.ticks));
+                crate::s50_wiring::switches::apply(&mut self.chip, &self.pinout, self.switches_and_keys.advance(self.ticks));
             }
             other => {
                 if let Some(phy) = &self.physics {
@@ -72,7 +72,7 @@ impl Bench {
     pub(crate) fn set_battery_soc(&mut self, soc: f64) {
         if let Some(board) = &mut self.power {
             board.charging.battery.soc = soc;
-            board.sample(&self.mcu, self.ticks, 0.0);
+            board.sample(&mut self.chip, self.ticks, 0.0);
         }
     }
 }

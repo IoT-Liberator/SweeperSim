@@ -3,18 +3,19 @@
 //! is one count. The MCU determines its sign from the motor direction outputs
 //! at the ISR. Do not synthesize quadrature or write the MCU's counters or IRQ
 //! masks.
-use crate::s50_wiring::pinout::Pinout;
-use s50_stm32::Mcu;
+use crate::{
+    processor::{Processor, Value},
+    s50_wiring::pinout::Pinout,
+};
 
 /// Drive both inputs low before any pulses are scheduled.
-pub(crate) fn init(mcu: &Mcu, pinout: &Pinout) {
-    set_level(mcu, pinout, 0, false);
-    set_level(mcu, pinout, 1, false);
+pub(crate) fn init(chip: &mut dyn Processor, pinout: &Pinout) {
+    set_level(chip, pinout, 0, false);
+    set_level(chip, pinout, 1, false);
 }
 
 /// Set one physical level at the current virtual time. The GPIO/AFIO/EXTI
 /// models apply edge selection and masks programmed by the guest.
-pub(crate) fn set_level(mcu: &Mcu, pinout: &Pinout, channel: usize, high: bool) {
-    let at = pinout.encoders[channel];
-    mcu.gpio_set_input(at.port, at.pin, high);
+pub(crate) fn set_level(chip: &mut dyn Processor, pinout: &Pinout, channel: usize, high: bool) {
+    chip.set(pinout.encoders[channel], Value::Level(high));
 }

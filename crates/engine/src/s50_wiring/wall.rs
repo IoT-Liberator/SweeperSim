@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The wall-follow receiver on its analog pin.
 
-use crate::{robot, s50_wiring::pinout::{Pin, Pinout}};
+use crate::{robot, s50_wiring::pinout::Pinout};
+use crate::processor::stm32f103::port_pin;
 use s50_stm32::Mcu;
 
 /// A single analog switch serves the wall receiver and the battery board.
@@ -36,7 +37,7 @@ impl Wall {
     pub(crate) fn update(&mut self, mcu: &Mcu, pinout: &Pinout, board: Option<&crate::s50_wiring::power::PowerSection>) {
         use s50_stm32::peripherals::gpio::AnalogMux;
         let response = self.response.as_ref();
-        let pair = |at: Pin| [at.port, at.pin];
+        let pair = port_pin;
         let output = pair(pinout.analog_switch);
         let select = pinout.analog_select.map(pair);
         let (bank, phase, wall) = if let Some(b) = board {
