@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The wall-follow receiver on its analog pin.
 
-use crate::{robot, s50_wiring::pinout::Pinout};
-use crate::processor::stm32f103::port_pin;
-use s50_stm32::Mcu;
+use crate::{
+    processor::{stm32f103::F103, Circuit, Processor, Value},
+    robot,
+    s50_wiring::{circuits::Points, pinout::Pinout},
+};
 
 /// A single analog switch serves the wall receiver and the battery board.
 /// Changes to physical sources update its table. GPIO writes select the
@@ -34,26 +36,27 @@ impl Wall {
         self.code = Some(code);
     }
 
-    pub(crate) fn update(&mut self, mcu: &Mcu, pinout: &Pinout, board: Option<&crate::s50_wiring::power::PowerSection>) {
-        use s50_stm32::peripherals::gpio::AnalogMux;
+    pub(crate) fn update(
+        &mut self,
+        chip: &mut F103,
+        pinout: &Pinout,
+        points: &Points,
+        board: Option<&crate::s50_wiring::power::PowerSection>,
+    ) {
         let response = self.response.as_ref();
-        let pair = port_pin;
-        let output = pair(pinout.analog_switch);
-        let select = pinout.analog_select.map(pair);
         let (bank, phase, wall) = if let Some(b) = board {
-            (Some(pair(pinout.supply_switch)), b.wall_phase(), self.code.or_else(|| response.map(|r| r.miss)))
+            (Some(pinout.supply_switch), b.wall_phase(), self.code.or_else(|| response.map(|r| r.miss)))
         } else if response.is_some() {
             (None, pinout.wall_phase, self.code)
         } else {
             return;
         };
-        let levels = [false, true].map(|gate| {
-            std::array::from_fn(|i| {
-                let pair = [i & 2 != 0, i & 1 != 0];
-                if pair == phase { wall } else { board.and_then(|b| b.switched(pair, gate)) }
-            })
-        });
-        mcu.sys().p.gpio.borrow_mut().analog_mux = Some(AnalogMux { output, select, bank, levels });
+        chip.attach(Circuit::AnalogSwitch { output: pinout.analog_switch, select: pinout.analog_select, bank });
+        for (i, &source) in points.switch_sources.iter().enumerate() {
+            let pair = [i & 2 != 0, i & 1 != 0];
+            let level = if pair == phase { wall } else { board.and_then(|b| b.switched(pair, i & 4 != 0)) };
+            chip.set(source, level.map_or(Value::Open, |code| Value::Share(f64::from(code) / 4096.)));
+        }
         self.dirty = false;
     }
 }

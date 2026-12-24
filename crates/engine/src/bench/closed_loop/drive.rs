@@ -70,7 +70,7 @@ impl Bench {
             board.sample(&mut self.chip, self.ticks, m.feedback.load_ma);
             board.place(&mut self.chip, scan.dock.as_ref());
             board.sample(&mut self.chip, self.ticks, m.feedback.load_ma);
-            m.wall.update(&self.chip.mcu, &self.pinout, Some(board));
+            m.wall.update(&mut self.chip, &self.pinout, &self.points, Some(board));
         }
         m.inputs.edge = edge;
         let phy = self.physics.as_ref().expect("physics worker");
@@ -94,7 +94,7 @@ impl Bench {
         self.drive(0.0, 0.0);
         if let (Some(m), Some(old)) = (&mut self.motion, previous) {
             if let Some(board) = &mut self.power {
-                m.wall.update(&self.chip.mcu, &self.pinout, Some(board));
+                m.wall.update(&mut self.chip, &self.pinout, &self.points, Some(board));
             }
             m.body = old.body;
             // A board-only reset removes power, while the rotors keep moving.
@@ -178,7 +178,7 @@ impl Bench {
                 }
             }
         }
-        if m.wall.dirty { m.wall.update(&self.chip.mcu, &self.pinout, self.power.as_ref()); }
+        if m.wall.dirty { m.wall.update(&mut self.chip, &self.pinout, &self.points, self.power.as_ref()); }
         if let Some(board) = &mut self.power {
             // At a span boundary Step may still supply visibility for this tick.
             if m.next.is_some_and(|t| t > now) { board.drive_receivers(&mut self.chip, now); }

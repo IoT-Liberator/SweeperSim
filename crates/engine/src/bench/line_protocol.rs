@@ -13,7 +13,7 @@
 use crate::robot::Robot;
 use std::sync::Arc;
 use crate::{Bench, Options};
-use crate::processor::stm32f103::Place;
+use crate::processor::{stm32f103::Place, Processor, Value};
 use s50_stm32::peripherals::bosch;
 use std::fmt::Write as _;
 use std::io::{self, BufRead, Write};
@@ -50,6 +50,10 @@ fn snapshot(
     } else {
         (vec![0; 23], 0, 0, 0)
     };
+    let edges = match bench.chip.get(bench.points.imu_edges) {
+        Value::Number(n) => n as u64,
+        _ => 0,
+    };
     out.clear();
     write!(out, "{{\"ticks\":{},\"regs\":[", bench.ticks).unwrap();
     for (i, reg) in regs.iter().enumerate() {
@@ -81,7 +85,7 @@ fn snapshot(
     // The first lamp's compare value. Only valid when the board is loaded.
     let led_pwm_pct = loaded.then(|| crate::s50_wiring::lamps::first_compare_pct(&bench.chip, &bench.pinout)).flatten();
     write!(out, "],\"vtor\":{vtor},\"hclk\":{hclk},\"ready\":{},\"version\":{},\"replies\":{},\"dataBytes\":{data},\"edges\":{},",
-        bench.ready.is_some(), bench.version, bench.replies, bench.edges).unwrap();
+        bench.ready.is_some(), bench.version, bench.replies, edges).unwrap();
     match led_pwm_pct {
         Some(pct) => write!(out, "\"ledPwmPct\":{pct:.1},").unwrap(),
         None => out.push_str("\"ledPwmPct\":null,"),

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! An emulated chip, as the code around it sees it: it runs up to a moment,
 //! takes and shows values at named points and talks over its serial ports.
-//! Wheels, sensors and other chips are the caller's business. All times are
+//! The circuits that must answer its firmware at once live beside it and
+//! publish points too; everything else is the caller's business. All times are
 //! the simulator's ticks; a chip that counts another clock converts.
 
 pub(crate) mod stm32f103;
@@ -10,7 +11,8 @@ mod tests;
 
 use std::borrow::Cow;
 
-/// A pin, a timer output or a serial port, as the chip that named it knows it.
+/// A pin, a timer output, a serial port or a value of a circuit, as the chip
+/// that named it knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Point(pub(crate) u32);
 
@@ -24,14 +26,30 @@ pub(crate) enum Value {
     /// A part of the pin's rail or of a converter's full scale, 0 to 1: an
     /// analog voltage or the share of time an output is high.
     Share(f64),
+    /// A physical quantity, in the unit the point's name says.
+    Number(f64),
+    /// What an inertial sensor takes or holds, in its converter's counts.
+    Motion { gyro: [i16; 3], accel: [i16; 3] },
+}
+
+/// A part beside a chip that answers its firmware at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Circuit {
+    /// A BQ24773 battery charger on an I²C bus.
+    Charger { bus: u32, address: u8 },
+    /// A BMI160 inertial sensor on the second SPI, with its interrupt line at
+    /// `ready`. `limit`: how many samples it takes before it stops.
+    Imu { ready: Point, limit: Option<u64> },
+    /// An analog switch that puts one of eight sources on `output`: the two
+    /// `select` outputs choose one of four, and `bank`, when there is one, one
+    /// of the two sets of four.
+    AnalogSwitch { output: Point, select: [Point; 2], bank: Option<Point> },
 }
 
 /// What left a chip, or happened to it, during a slice.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Happened {
     Byte { at: u64, port: Point, byte: u8 },
-    /// An external interrupt line took an edge.
-    Edge { line: u32 },
     /// Words exchanged with a device on a synchronous bus of the chip, at the
     /// chip's own instruction count.
     Transfer { stamp: u64, bus: u8, sent: Vec<u8>, received: Vec<u8> },

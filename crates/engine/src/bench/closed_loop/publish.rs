@@ -2,6 +2,7 @@
 //! What the bench shows to observers.
 
 use super::*;
+use crate::processor::{Processor, Value};
 
 impl Bench {
     /// What stands at the board's pins, for a viewer.
@@ -41,19 +42,17 @@ impl Bench {
                 row.wall = code.into();
                 row.flags |= latest_io::WALL_VALID;
             }
-            let gpio = self.chip.mcu.sys().p.gpio.borrow();
-            if m.wall.code.is_some() && gpio.analog_mux.as_ref().is_some_and(|mux| {
-                mux.select.map(|p| gpio.output_level(p)) == self.pinout.wall_phase.map(Some)
-            }) {
+            let [a, b] = self.pinout.wall_phase;
+            let wall = f64::from(2 * u8::from(a) + u8::from(b));
+            if m.wall.code.is_some() && self.chip.get(self.points.switch_selected) == Value::Number(wall) {
                 row.flags |= latest_io::WALL_SELECTED;
             }
         }
-        if let Some((gyro, accel)) = m.imu_sample {
+        if let Value::Motion { gyro, accel } = self.chip.get(self.points.imu_motion) {
             row.raw_gyro = gyro;
             row.raw_accel = accel;
-            let stream = s50_stm32::peripherals::bosch::stream(self.chip.mcu.sys());
-            let Some(period) = stream.period.filter(|_| !stream.starting) else { return Some(row); };
-            row.imu_hz = (1000 * PER_MS).div_ceil(period) as u32;
+            let Value::Number(hz) = self.chip.get(self.points.imu_rate) else { return Some(row); };
+            row.imu_hz = hz as u32;
             row.flags |= latest_io::IMU_VALID;
         }
         Some(row)

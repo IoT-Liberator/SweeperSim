@@ -114,6 +114,7 @@ fn resources(place: Place) -> Vec<String> {
         Place::Timer(out) => vec![out.to_string()],
         Place::PinTimer(pin, out) => vec![pin.to_string(), out.to_string()],
         Place::Serial(number) => vec![format!("USART{number}")],
+        Place::Circuit(_) => unreachable!("no wire ends at a circuit's value"),
     }
 }
 

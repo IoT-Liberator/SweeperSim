@@ -4,18 +4,16 @@
 
 use crate::{
     dock::{self, Dock},
-    processor::{stm32f103::F103, Point, Processor, Value},
-    s50_wiring::{code, pinout::Pinout},
+    processor::{stm32f103::F103, Circuit, Point, Processor, Value},
+    s50_wiring::{circuits::Points, code, pinout::Pinout},
     sensors::battery::{self, ChargeLimits},
     tick,
 };
 use roxmltree::Node;
 use s50_stm32::{
-    ext_devices::{bq24773::Charger, I2cDeviceEntry},
     peripherals::rtc::BackupDomain,
     Mcu,
 };
-use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PowerCircuit {
@@ -173,12 +171,18 @@ pub(crate) struct PowerSection {
     bus: u32,
     address: u8,
     circuit: PowerCircuit,
-    charger: Rc<RefCell<Charger>>,
+    /// The charger's set points.
+    points: Points,
     backup: BackupDomain,
 }
 
 impl PowerSection {
-    pub(crate) fn new(cfg: battery::Config, circuit: PowerCircuit, pinout: &Pinout) -> Result<Self, String> {
+    pub(crate) fn new(
+        cfg: battery::Config,
+        circuit: PowerCircuit,
+        pinout: &Pinout,
+        points: Points,
+    ) -> Result<Self, String> {
         let [id, current, voltage] = circuit.phases;
         if cfg.pack_id_v > circuit.adc_v {
             return Err("battery_feedback: pack_id_v is above the converter's reference".into());
@@ -188,7 +192,7 @@ impl PowerSection {
         }
         Ok(Self {
             charging: dock::Charging::new(cfg),
-            charger: Rc::new(RefCell::new(Charger::new(tick::PER_SECOND))),
+            points,
             backup: BackupDomain::powered(circuit.rtc_epoch, circuit.rtc_marker, circuit.rtc_hz),
             bus: circuit.bus,
             address: circuit.address,
@@ -227,23 +231,21 @@ impl PowerSection {
         settle_adc(mcu);
         mcu.sys().p.board_clock(tick::PER_SECOND as u32);
         mcu.sys().p.restore_backup(mcu.sys(), self.backup.clone());
-        self.charger.borrow_mut().rebase(now, mcu.sys().instruction_count());
-        mcu.sys().p.i2c_device(
-            self.bus,
-            self.address,
-            Some(I2cDeviceEntry {
-                address: self.address,
-                device: self.charger.clone(),
-                name: "bq24773".into(),
-            }),
-        );
+        chip.attach(Circuit::Charger { bus: self.bus, address: self.address });
         self.sample(chip, now, 0.);
     }
 
     /// Integrate the pack to `now` and put what it shows at the pins.
     pub(crate) fn sample(&mut self, chip: &mut dyn Processor, now: u64, motors_ma: f64) {
-        let limits = self.charger.borrow().limits(now);
-        let limits = ChargeLimits { charge_a: limits.charge_a, voltage_v: limits.voltage_v, input_a: limits.input_a };
+        let number = |point| match chip.get(point) {
+            Value::Number(n) => Some(n),
+            _ => None,
+        };
+        let limits = ChargeLimits {
+            charge_a: number(self.points.charge_current).unwrap_or(0.),
+            voltage_v: number(self.points.charge_voltage).unwrap_or(0.),
+            input_a: number(self.points.input_current),
+        };
         let contact = self.charging.sample(now, motors_ma, limits, self.supply_on(chip));
         chip.set(self.contact, Value::Level(contact));
         let levels = self.circuit.pack(&self.charging.battery);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{stm32f103::F103, Happened, Processor, Value};
+use super::{stm32f103::F103, Circuit, Happened, Processor, Value};
 use crate::tick::PER_MS;
 
 /// Our own F103 image: enable USART2 and PB0, then for every received byte
@@ -66,9 +66,39 @@ fn any_chip_echoes_and_toggles(chip: &mut dyn Processor, port: &str, pin: &str) 
 #[test]
 fn the_f103_echoes_and_toggles() {
     let mut chip = F103::default();
-    chip.boot(&guest(), 64, false);
+    chip.boot(&guest(), 64);
     any_chip_echoes_and_toggles(&mut chip, "USART2", "PB0");
     assert_eq!(chip.registers().len(), 20);
     assert_eq!(&*chip.read(0x0800_0000, 4).unwrap(), 0x2001_0000u32.to_le_bytes());
     assert!(chip.read(0x1000_0000, 4).is_err());
+}
+
+#[test]
+fn a_charge_limit_is_a_point() {
+    let mut chip = F103::default();
+    chip.boot(&guest(), 64);
+    chip.attach(Circuit::Charger { bus: 1, address: 0x6a });
+    let [current, voltage] =
+        ["charger.charge_current", "charger.charge_voltage"].map(|name| chip.point(name).unwrap());
+    assert_eq!(chip.get(current), Value::Number(0.));
+    // As firmware does it: the two set points, in one I²C1 write.
+    let mcu = &chip.mcu;
+    for (register, bit) in [(0x4002_1018, 6), (0x4002_101c, 21)] {
+        mcu.periph_write(register, 4, mcu.periph_read(register, 4) | (1 << bit));
+    }
+    mcu.periph_write(0x4000_5400, 4, 1 | (1 << 8));
+    mcu.periph_read(0x4000_5414, 4);
+    mcu.periph_write(0x4000_5410, 4, 0x6a << 1);
+    mcu.periph_read(0x4000_5414, 4);
+    mcu.periph_read(0x4000_5418, 4);
+    for byte in [10].into_iter().chain(1472_u16.to_le_bytes()).chain(16480_u16.to_le_bytes()) {
+        mcu.periph_write(0x4000_5410, 4, u32::from(byte));
+    }
+    mcu.periph_write(0x4000_5400, 4, 1 | (1 << 9));
+    assert_eq!(chip.get(current), Value::Number(1.472));
+    assert_eq!(chip.get(voltage), Value::Number(16.48));
+    // The charger runs from the pack: a reset of the chip leaves it programmed.
+    chip.reset("SYSRESETREQ").unwrap();
+    chip.attach(Circuit::Charger { bus: 1, address: 0x6a });
+    assert_eq!(chip.get(current), Value::Number(1.472));
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::processor::{Circuit, Processor, Value};
 
 /// Bridges on, both wheels forward at `duty` of TIM3's period.
 fn power(mcu: &s50_stm32::Mcu, duty: f64) {
@@ -388,6 +389,7 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     let mut bench = bench();
     // Opposed bridges, left reverse and right forward: positive yaw.
     bench.chip.mcu.periph_write(0x4001_180c, 4, 0);
+    bench.chip.attach(Circuit::Imu { ready: bench.pinout.imu_ready, limit: None });
     s50_stm32::peripherals::bosch::enable(bench.chip.mcu.sys());
     // A fresh device is suspended. Exercise the same SPI interface as
     // the MCU, configuring two normal, co-timed streams on INT1.
@@ -402,7 +404,7 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
         mcu.periph_write(0x4001_0c10, 4, 1 << 12);
     }
     mcu.step_batch((56 * PER_MS) as u32);
-    bench.next_sample = Some(6 * PER_MS);
+    bench.chip.set(bench.points.imu_next_sample, Value::Number((6 * PER_MS) as f64));
     let opts = crate::Options {
         live: true, external: true, imu: true, trace: false, trace_duty: false,
         image: Default::default(), ram_kib: 64, end: 160 * physics::SPAN,
@@ -411,6 +413,7 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     while bench.ticks < opts.end {
         bench.inject(&opts).unwrap();
         bench.ticks = bench.deadline(opts.end);
+        bench.chip.skip_to(bench.ticks);
     }
     bench.advance_motion(true);
     let row = bench.take_robot_live().unwrap();

@@ -75,9 +75,6 @@ pub struct Motion {
     seq: u8,
     pub accel: [f64; 3],
     pub gyro: [f64; 3],
-    /// Last pair returned for the SPI2 latch. None before the first DRDY
-    /// after startup or a board reset, even if the body is at rest.
-    pub(crate) imu_sample: Option<([i16; 3], [i16; 3])>,
     /// Only the mechanical half is known when the step returns. Finish it
     /// after the board applies all input changes due at this tick.
     live: Option<latest_io::RobotLiveV1>,
@@ -110,7 +107,6 @@ impl Motion {
             seq: Default::default(),
             accel: Default::default(),
             gyro: Default::default(),
-            imu_sample: Default::default(),
             live: Default::default(),
             captured: Default::default(),
             reports: Default::default(),
@@ -140,7 +136,6 @@ impl Motion {
             physics::Reply::Imu { raw, accel, gyro } => {
                 self.accel = accel;
                 self.gyro = gyro;
-                self.imu_sample = Some(raw);
                 raw
             }
             _ => unreachable!(),

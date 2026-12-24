@@ -7,6 +7,7 @@ pub(crate) fn code(share: f64) -> u16 {
     (share * 4096.).round().clamp(0., 4095.) as u16
 }
 
+pub(crate) mod circuits;
 pub(crate) mod encoders;
 pub(crate) mod floor;
 mod imu;

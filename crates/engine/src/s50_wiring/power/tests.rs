@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::processor::stm32f103::F103;
+use crate::{processor::stm32f103::F103, s50_wiring::circuits::Points};
 use s50_stm32::Mcu;
 use crate::{dock::fixture, robot};
 use rapier3d_f64::prelude::Pose;
@@ -17,8 +17,12 @@ fn pinout() -> Pinout {
     Pinout::resolve(robot::s50()).unwrap()
 }
 
+fn points() -> Points {
+    Points::of(&F103::default()).unwrap()
+}
+
 fn power() -> PowerSection {
-    PowerSection::new(electrical(), circuit(), &pinout()).unwrap()
+    PowerSection::new(electrical(), circuit(), &pinout(), points()).unwrap()
 }
 
 fn parse(xml: &str) -> Result<PowerCircuit, String> {
@@ -35,7 +39,7 @@ fn board_profile_controls_pins_and_phases() {
     assert!(parse(&xml).is_err(), "two sources in one phase");
     let xml = xml.replace("<sim:current_phase>1 0", "<sim:current_phase>0 1");
     let moved = Pinout::resolve(&robot::Robot::parse(&xml).unwrap()).unwrap();
-    let mut board = PowerSection::new(electrical(), parse(&xml).unwrap(), &moved).unwrap();
+    let mut board = PowerSection::new(electrical(), parse(&xml).unwrap(), &moved, points()).unwrap();
     assert_eq!(board.switched([false, true], false), Some(0));
     assert!(board.switched([true, false], false).unwrap() > 0);
     let mut chip = F103::default();
@@ -43,7 +47,7 @@ fn board_profile_controls_pins_and_phases() {
     board.sample(&mut chip, 0, 0.);
     assert!(chip.mcu.sys().p.gpio.borrow().analog_pin_value(0, 1).unwrap() > 0);
     let shared = robot::Robot::parse(&S50.replace("<sim:id_phase>0 1", "<sim:id_phase>0 0")).unwrap();
-    let wall = PowerSection::new(electrical(), shared.power_circuit.clone().unwrap(), &pinout());
+    let wall = PowerSection::new(electrical(), shared.power_circuit.clone().unwrap(), &pinout(), points());
     assert!(wall.err().is_some_and(|why| why.contains("the wall shares")));
 }
 

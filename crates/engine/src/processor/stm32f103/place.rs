@@ -99,7 +99,58 @@ pub(crate) enum Place {
     PinTimer(Pin, TimerOut),
     /// USART1 to USART3.
     Serial(u8),
+    Circuit(CircuitPoint),
 }
+
+/// What the circuits beside the chip publish.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CircuitPoint {
+    ChargeCurrent,
+    ChargeVoltage,
+    /// Open when the charger does not limit its input.
+    InputCurrent,
+    /// What the IMU takes when set, and holds.
+    ImuMotion,
+    /// When the next sample is due. Setting it starts the sample clock.
+    ImuNextSample,
+    /// Whether the due sample takes a new reading.
+    ImuLatches,
+    /// Whether the IMU drives its interrupt output.
+    ImuInterrupting,
+    ImuRate,
+    ImuSamples,
+    /// Interrupt edges the chip has taken from the IMU.
+    ImuEdges,
+    /// The source on the analog switch's output, 0 to 3 within its bank.
+    SwitchSelected,
+    /// Source 0 to 7, four times the bank plus the two select levels.
+    SwitchSource(u8),
+}
+
+const CIRCUIT_POINTS: [(&str, CircuitPoint); 19] = {
+    use CircuitPoint::*;
+    [
+        ("charger.charge_current", ChargeCurrent),
+        ("charger.charge_voltage", ChargeVoltage),
+        ("charger.input_current", InputCurrent),
+        ("imu.motion", ImuMotion),
+        ("imu.next_sample", ImuNextSample),
+        ("imu.latches", ImuLatches),
+        ("imu.interrupting", ImuInterrupting),
+        ("imu.rate", ImuRate),
+        ("imu.samples", ImuSamples),
+        ("imu.edges", ImuEdges),
+        ("analog_switch.selected", SwitchSelected),
+        ("analog_switch.0", SwitchSource(0)),
+        ("analog_switch.1", SwitchSource(1)),
+        ("analog_switch.2", SwitchSource(2)),
+        ("analog_switch.3", SwitchSource(3)),
+        ("analog_switch.4", SwitchSource(4)),
+        ("analog_switch.5", SwitchSource(5)),
+        ("analog_switch.6", SwitchSource(6)),
+        ("analog_switch.7", SwitchSource(7)),
+    ]
+};
 
 fn pin(name: &str) -> Option<Pin> {
     parse_pin_name(name).map(|(port, pin)| Pin { port: port.into(), pin: pin.into() })
@@ -112,8 +163,11 @@ fn timer_out(name: &str) -> Option<TimerOut> {
 }
 
 impl Place {
-    /// `PB1`, `TIM3_CH4`, `PB10/TIM2_CH3` or `USART2`.
+    /// `PB1`, `TIM3_CH4`, `PB10/TIM2_CH3`, `USART2` or a circuit's name.
     pub(crate) fn parse(name: &str) -> Option<Self> {
+        if let Some(&(_, point)) = CIRCUIT_POINTS.iter().find(|(known, _)| *known == name) {
+            return Some(Self::Circuit(point));
+        }
         if let Some((at, out)) = name.split_once('/') {
             return Some(Self::PinTimer(pin(at)?, timer_out(out)?));
         }
@@ -131,6 +185,9 @@ impl Place {
             Self::Timer(o) => 1 << 16 | out(o) << 8,
             Self::PinTimer(at, o) => 2 << 16 | out(o) << 8 | pin(at),
             Self::Serial(number) => 3 << 16 | u32::from(number),
+            Self::Circuit(of) => {
+                4 << 16 | CIRCUIT_POINTS.iter().position(|(_, p)| *p == of).expect("listed") as u32
+            }
         })
     }
 
@@ -141,7 +198,8 @@ impl Place {
             0 => Self::Pin(at),
             1 => Self::Timer(out),
             2 => Self::PinTimer(at, out),
-            _ => Self::Serial(point.0 as u8),
+            3 => Self::Serial(point.0 as u8),
+            _ => Self::Circuit(CIRCUIT_POINTS[(point.0 & 0xffff) as usize].1),
         }
     }
 

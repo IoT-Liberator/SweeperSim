@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::robot;
+use crate::{processor::stm32f103::F103, robot, s50_wiring::circuits::Points};
 use s50_stm32::Mcu;
 
 const GPIOD_CRH: u32 = 0x4001_1404;
@@ -36,9 +36,9 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
         [1.232, 1.5, std::f64::consts::PI], None, &crate::dock::fixture([1., 1.5, 0.])).unwrap();
     b.advance_motion(true);
     assert!(b.power.as_ref().unwrap().charging.seated);
-    let mcu = &b.chip.mcu;
     b.motion.as_mut().unwrap().wall.set(2759);
-    b.motion.as_mut().unwrap().wall.update(mcu, &b.pinout, b.power.as_ref());
+    b.motion.as_mut().unwrap().wall.update(&mut b.chip, &b.pinout, &b.points, b.power.as_ref());
+    let mcu = &b.chip.mcu;
     select(mcu, false, false);
     assert_eq!(pin(mcu), Some(2759));
     select(mcu, false, true);
@@ -50,17 +50,17 @@ fn mux_changes_on_gpio_writes_without_an_intervening_batch() {
     assert_eq!(pin(mcu), Some(1303));
     let board = b.power.as_mut().unwrap();
     board.sample(&mut b.chip, 150 * PER_MS, 0.);
-    let mcu = &b.chip.mcu;
     let wall = &mut b.motion.as_mut().unwrap().wall;
-    wall.update(mcu, &b.pinout, Some(board));
+    wall.update(&mut b.chip, &b.pinout, &b.points, Some(board));
+    let mcu = &b.chip.mcu;
     assert_eq!(pin(mcu), Some(4095));
     mcu.periph_write(0x4002_1018, 4, mcu.periph_read(0x4002_1018, 4) | (1 << 6));
     mcu.periph_write(0x4001_1804, 4, 0x4442_4444);
     mcu.periph_write(0x4001_1810, 4, 1 << 12);
     assert!((2220..=2230).contains(&pin(mcu).unwrap()));
     board.sample(&mut b.chip, 153 * PER_MS, 0.);
+    wall.update(&mut b.chip, &b.pinout, &b.points, Some(board));
     let mcu = &b.chip.mcu;
-    wall.update(mcu, &b.pinout, Some(board));
     select(mcu, true, false);
     assert!(matches!(pin(mcu), Some(1..=4094)));
     select(mcu, false, false);
@@ -116,13 +116,14 @@ fn a_scene_changes_the_supply_but_never_reseeds_the_pack_or_the_clock() {
 
 #[test]
 fn the_code_is_on_the_pin_only_in_the_wall_phase() {
-    let mut mcu = Mcu::default();
-    mcu.init();
+    let mut chip = F103::default();
+    chip.mcu.init();
+    let points = Points::of(&chip).unwrap();
     let mut wall = Wall::new(Some(response()));
     // No code yet: nothing to apply.
-    select(&mcu, false, false);
-    wall.update(&mcu, &pinout(), None);
-    assert_eq!(pin(&mcu), None);
+    select(&chip.mcu, false, false);
+    wall.update(&mut chip, &pinout(), &points, None);
+    assert_eq!(pin(&chip.mcu), None);
     wall.set(1794);
     // The MCU's three-way selector and the fourth combination, in the
     // firmware's order and out of it.
@@ -134,34 +135,35 @@ fn the_code_is_on_the_pin_only_in_the_wall_phase() {
         (false, false, Some(1794)),
         (true, true, None),
     ] {
-        select(&mcu, pd9, pd11);
-        wall.update(&mcu, &pinout(), None);
-        assert_eq!(pin(&mcu), want, "PD9 {pd9} PD11 {pd11}");
+        select(&chip.mcu, pd9, pd11);
+        wall.update(&mut chip, &pinout(), &points, None);
+        assert_eq!(pin(&chip.mcu), want, "PD9 {pd9} PD11 {pd11}");
     }
     // A new code while in the phase is applied at once, and held after
     // the next update with the same inputs.
-    select(&mcu, false, false);
+    select(&chip.mcu, false, false);
     wall.set(1500);
-    wall.update(&mcu, &pinout(), None);
-    wall.update(&mcu, &pinout(), None);
-    assert_eq!(pin(&mcu), Some(1500));
+    wall.update(&mut chip, &pinout(), &points, None);
+    wall.update(&mut chip, &pinout(), &points, None);
+    assert_eq!(pin(&chip.mcu), Some(1500));
     // The pins as inputs, as at reset: the MCU drives no select.
-    mcu.periph_write(GPIOD_CRH, 4, 0x4444_4444);
-    wall.update(&mcu, &pinout(), None);
-    assert_eq!(pin(&mcu), None);
+    chip.mcu.periph_write(GPIOD_CRH, 4, 0x4444_4444);
+    wall.update(&mut chip, &pinout(), &points, None);
+    assert_eq!(pin(&chip.mcu), None);
 }
 
 #[test]
 fn a_model_without_the_response_leaves_the_pin_alone() {
-    let mut mcu = Mcu::default();
-    mcu.init();
-    mcu.gpio_set_analog(0, 0, 777);
+    let mut chip = F103::default();
+    chip.mcu.init();
+    let points = Points::of(&chip).unwrap();
+    chip.mcu.gpio_set_analog(0, 0, 777);
     let mut wall = Wall::new(None);
     wall.set(1794);
     for (pd9, pd11) in [(false, false), (true, false), (true, true), (false, true)] {
-        select(&mcu, pd9, pd11);
-        wall.update(&mcu, &pinout(), None);
-        assert_eq!(pin(&mcu), Some(777));
+        select(&chip.mcu, pd9, pd11);
+        wall.update(&mut chip, &pinout(), &points, None);
+        assert_eq!(pin(&chip.mcu), Some(777));
     }
 }
 

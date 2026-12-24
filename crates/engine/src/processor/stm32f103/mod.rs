@@ -2,9 +2,13 @@
 //! The STM32F103 behind [`Processor`]: the emulated core running a flash
 //! image, or library firmware that drives the same peripherals.
 
+mod circuits;
+mod imu;
 mod outputs;
 mod place;
 
+use circuits::Circuits;
+use place::Pin;
 pub(crate) use place::Place;
 
 use super::{Happened, Point, Processor, Value};
@@ -12,7 +16,7 @@ use crate::{
     sil::processor_nodes::{Node, PeripheralBus},
     tick,
 };
-use s50_stm32::{peripherals::bosch, system::VmEvent, Mcu};
+use s50_stm32::{system::VmEvent, Mcu};
 use std::borrow::Cow;
 
 pub(crate) const FLASH: u32 = 0x0800_0000;
@@ -26,7 +30,7 @@ pub(crate) struct F103 {
     /// Library firmware in place of the CPU.
     pub(crate) library: Option<Node>,
     ram_kib: u32,
-    imu: bool,
+    circuits: Circuits,
     now: u64,
     until: u64,
     events: Vec<VmEvent>,
@@ -38,7 +42,7 @@ impl Default for F103 {
             mcu: Mcu::default(),
             library: None,
             ram_kib: 64,
-            imu: false,
+            circuits: Circuits::default(),
             now: 0,
             until: 0,
             events: Vec::new(),
@@ -47,11 +51,10 @@ impl Default for F103 {
 }
 
 impl F103 {
-    /// Power the chip with `flash`, empty for library firmware, and `imu` on
-    /// its second SPI. Also the start of a new program: see [`Mcu::init`] for
-    /// what stays.
-    pub(crate) fn boot(&mut self, flash: &[u8], ram_kib: u32, imu: bool) {
-        (self.ram_kib, self.imu) = (ram_kib, imu);
+    /// Power the chip with `flash`, empty for library firmware. Also the
+    /// start of a new program: see [`Mcu::init`] for what stays.
+    pub(crate) fn boot(&mut self, flash: &[u8], ram_kib: u32) {
+        self.ram_kib = ram_kib;
         self.power_on(flash);
     }
 
@@ -59,15 +62,19 @@ impl F103 {
         let mcu = &mut self.mcu;
         mcu.init();
         mcu.sys().p.board_clock(tick::PER_SECOND as u32);
-        if self.imu {
-            bosch::enable(mcu.sys());
-        }
         if !flash.is_empty() {
             let word = |at: usize| u32::from_le_bytes(flash[at..at + 4].try_into().unwrap());
             mcu.rustcpu_init(word(0), word(4), FLASH_SIZE, 1024 * self.ram_kib);
             mcu.rustcpu_load(flash, FLASH); // boot alias shares the main array
         }
         mcu.set_dbg_idcode(0x1001_6414); // synthetic F103 high-density (256 KiB)
+        self.power_circuits();
+    }
+
+    /// Let time pass for a board test that runs no CPU.
+    #[cfg(test)]
+    pub(crate) fn skip_to(&mut self, tick: u64) {
+        self.now = tick;
     }
 
     /// Whether the emulated core runs an image.
@@ -113,6 +120,7 @@ impl Processor for F103 {
         }
         self.now += u64::from(done);
         self.mcu.take_events_into(&mut self.events);
+        let mut sensor_used = false;
         // The core shares a stop bit between AIRCR.SYSRESETREQ and the
         // two watchdogs. Only a watchdog emits a matching peripheral event.
         let mut cause = "SYSRESETREQ";
@@ -123,12 +131,20 @@ impl Processor for F103 {
                 VmEvent::UartTx { usart, byte } => {
                     out.push(Happened::Byte { at: self.now, port: Place::Serial(usart).point(), byte })
                 }
-                VmEvent::ExtiEdge { line } => out.push(Happened::Edge { line: line.into() }),
+                VmEvent::ExtiEdge { line } => {
+                    if let Some(imu) = &mut self.circuits.imu {
+                        imu.edges += u64::from(u32::from(line) == imu.ready.pin);
+                    }
+                }
                 VmEvent::SpiTransfer { channel, tx, rx, stamp } => {
+                    sensor_used |= channel == 2;
                     out.push(Happened::Transfer { stamp, bus: channel, sent: tx, received: rx })
                 }
                 _ => {}
             }
+        }
+        if let Some(imu) = self.circuits.imu.as_mut().filter(|_| sensor_used) {
+            imu.transaction(&self.mcu, self.now);
         }
         let reset = flags & 0x8000_0000 != 0;
         if reset {
@@ -174,16 +190,16 @@ impl Processor for F103 {
     }
 
     fn set(&mut self, point: Point, value: Value) {
-        let (Place::Pin(at) | Place::PinTimer(at, _)) = Place::of(point) else {
-            unreachable!("only pins are driven from outside")
+        let at = match Place::of(point) {
+            Place::Pin(at) | Place::PinTimer(at, _) => at,
+            Place::Circuit(of) => return self.set_circuit(of, value),
+            _ => unreachable!("a pin or a circuit is driven from outside"),
         };
         match value {
             Value::Level(high) => self.mcu.gpio_set_input(at.port, at.pin, high),
-            Value::Share(share) => {
-                let code = (share * 4096.).round().clamp(0., 4095.) as u16;
-                self.mcu.gpio_set_analog(at.port, at.pin, code.into());
-            }
+            Value::Share(share) => self.mcu.gpio_set_analog(at.port, at.pin, code(share).into()),
             Value::Open => self.mcu.gpio_set_analog(at.port, at.pin, 0xffff),
+            Value::Number(_) | Value::Motion { .. } => unreachable!("a pin takes a level or a share"),
         }
     }
 
@@ -191,6 +207,7 @@ impl Processor for F103 {
         match Place::of(point) {
             Place::Pin(at) => outputs::level(&self.mcu, at),
             Place::Timer(out) => outputs::duty(&self.mcu, out),
+            Place::Circuit(of) => self.get_circuit(of),
             Place::PinTimer(at, out) => outputs::mean(&self.mcu, at, out),
             // Set up to talk: clocked, enabled both ways and a baud rate.
             Place::Serial(number) => {
@@ -256,11 +273,9 @@ impl Processor for F103 {
     }
 }
 
-/// The port and pin numbers of a pin's point, for the circuits that hang on the
-/// chip's GPIO block.
-pub(crate) fn port_pin(point: Point) -> [u32; 2] {
-    let (Place::Pin(at) | Place::PinTimer(at, _)) = Place::of(point) else { unreachable!("a pin") };
-    [at.port, at.pin]
+/// The 12-bit reading of a voltage at `share` of the converter's full scale.
+fn code(share: f64) -> u16 {
+    (share * 4096.).round().clamp(0., 4095.) as u16
 }
 
 /// Whether a serial port's bus clock is on. USART1 is on APB2; the others are

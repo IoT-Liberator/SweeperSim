@@ -14,7 +14,7 @@ pub(crate) mod switch_inputs;
 pub(crate) mod service_console;
 pub mod commands;
 
-use crate::processor::{stm32f103::{port_pin, Place, F103}, Happened, Point, Processor, Value};
+use crate::processor::{stm32f103::{Place, F103}, Circuit, Happened, Point, Processor, Value};
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use crate::{
     sensors::switches_and_keys,
@@ -56,6 +56,8 @@ pub(crate) struct Bench {
     pub(crate) robot: Arc<robot::Robot>,
     /// Where the robot's signals meet the MCU, from its description.
     pub(crate) pinout: Arc<s50_wiring::pinout::Pinout>,
+    /// What the circuits beside the chip publish.
+    pub(crate) points: s50_wiring::circuits::Points,
     pub(crate) custom_serial: bool,
     pub(crate) recording: Option<telemetry::Recorder>,
     pub(crate) ticks: u64,
@@ -80,12 +82,9 @@ pub(crate) struct Bench {
     pub(crate) physics: Option<physics::PhysicsHandle>,
     /// Route the standalone MCU bench's viewer samples separately from the robot.
     pub(crate) standalone_bench: bool,
-    pub(crate) next_sample: Option<u64>,
+    /// The IMU's interrupt line at the last look.
     pub(crate) imu_level: bool,
-    pub(crate) imu_range_warning: bool,
-    pub(crate) samples: usize,
     pub(crate) sample_counts: Vec<u64>,
-    pub(crate) edges: usize,
     pub(crate) events: Vec<[u64; 4]>,
     /// Panel keys and bumper switches as the MCU's pins showed them at the
     /// last look, one bit per key or switch, set while pressed. Read only to
@@ -137,7 +136,9 @@ impl Bench {
     }
 
     pub(crate) fn for_robot(robot: Arc<robot::Robot>) -> Result<Self, String> {
+        let chip = F103::default();
         Ok(Self {
+            points: s50_wiring::circuits::Points::of(&chip)?,
             pinout: Arc::new(s50_wiring::pinout::Pinout::resolve(&robot)?),
             custom_serial: Default::default(),
             recording: Default::default(),
@@ -161,12 +162,8 @@ impl Bench {
             lidar: Default::default(),
             physics: Default::default(),
             standalone_bench: Default::default(),
-            next_sample: Default::default(),
             imu_level: Default::default(),
-            imu_range_warning: Default::default(),
-            samples: Default::default(),
             sample_counts: Default::default(),
-            edges: Default::default(),
             events: Default::default(),
             pins: Default::default(),
             ap_idle: Default::default(),
@@ -175,7 +172,7 @@ impl Bench {
             rx_inactive: Default::default(),
             switches_and_keys: Default::default(),
             table: Default::default(),
-            chip: Default::default(),
+            chip,
             robot,
         })
     }
@@ -193,7 +190,12 @@ impl Bench {
     /// Power the chip with an image, empty for library firmware, and put the
     /// board's inputs around it.
     pub(crate) fn start_mcu(&mut self, opts: &Options, flash: &[u8]) {
-        self.chip.boot(flash, opts.ram_kib, opts.imu);
+        if opts.imu {
+            // Without the live loop the probe stops after two readings.
+            let limit = (!opts.live).then_some(4);
+            self.chip.attach(Circuit::Imu { ready: self.pinout.imu_ready, limit });
+        }
+        self.chip.boot(flash, opts.ram_kib);
         self.announce_image(opts);
         self.drive_board();
     }
@@ -229,9 +231,7 @@ impl Bench {
         if let Some(r) = &mut self.recording { r.reset(self.ticks); }
         self.resets.push((self.ticks, cause));
         self.ready = None;
-        self.next_sample = None;
         self.imu_level = false;
-        self.samples = 0;
         self.console.clear();
         self.wire = Decoder::default();
         self.version = false;
@@ -253,7 +253,7 @@ impl Bench {
         } else if let Some(board) = &mut self.power {
             if self.ticks >= board.charging.next_sample() {
                 board.sample(&mut self.chip, self.ticks, 0.);
-                s50_wiring::wall::Wall::for_robot(&self.robot).update(&self.chip.mcu, &self.pinout, Some(board));
+                s50_wiring::wall::Wall::for_robot(&self.robot).update(&mut self.chip, &self.pinout, &self.points, Some(board));
             }
         }
         // Apply any physical cap edge before expiring a coincident press.
@@ -272,7 +272,7 @@ impl Bench {
                 self.events.push([self.ticks, 3, b.into(), 0]);
             }
         }
-        if self.next_sample.is_some_and(|at| self.ticks >= at) {
+        if self.imu_due().is_some_and(|at| self.ticks >= at) {
             self.sample_imu(opts);
         }
         self.publish_robot_live();
@@ -355,7 +355,7 @@ impl Bench {
                     self.queue_version(self.ticks + tick::PER_MS);
                 }
                 if opts.imu {
-                    self.next_sample = Some(self.ticks + 6 * tick::PER_MS);
+                    self.start_imu(self.ticks);
                 }
             }
         } else if port == link.point {
@@ -413,7 +413,7 @@ impl Bench {
     /// boundaries and queued input changes are deadlines too, so that each
     /// happens exactly at its tick.
     pub(crate) fn deadline(&self, end: u64) -> u64 {
-        self.next_sample
+        self.imu_due()
             .into_iter()
             .chain(self.next_rx)
             .chain(self.service.deadline())
@@ -428,7 +428,7 @@ impl Bench {
     pub(crate) fn processor_ready(&mut self, opts: &Options, at: u64) {
         self.ready = Some(at);
         s50_wiring::switches::idle_keys(&mut self.chip, &self.pinout);
-        if opts.imu { self.next_sample = Some(at + 6 * tick::PER_MS); }
+        if opts.imu { self.start_imu(at); }
     }
 
     pub(crate) fn serial_enabled(&self) -> bool {
@@ -461,11 +461,6 @@ impl Bench {
                 Happened::Ready => {}
                 Happened::Reset { cause } => reset = Some(cause),
                 Happened::Byte { port, byte, .. } => self.on_uart(port, byte, opts)?,
-                Happened::Edge { line }
-                    if line == port_pin(self.pinout.imu_ready)[1] && (opts.live || self.ready.is_some()) => {
-                    self.edges += 1
-                }
-                Happened::Edge { .. } => {}
                 Happened::Transfer { stamp, bus: 2, sent, received } => {
                     spi2 = true;
                     if !opts.live { continue; }
@@ -477,7 +472,8 @@ impl Bench {
             }
         }
         self.happened = happened;
-        if spi2 { self.imu_transaction(opts); }
+        // The firmware's talk with the IMU can move its interrupt line.
+        if spi2 { self.watch_imu_line(opts.live); }
         if reset == Some("IWDG") && self.chip.runs_image() {
             self.report_watchdog();
         }
@@ -549,17 +545,18 @@ impl Bench {
                 }
                 return Err("unexpected RAM test failure".into());
             }
-            if self.version && (!opts.imu || self.samples == 4) {
+            if self.version && (!opts.imu || self.imu_samples() == 4) {
                 if opts.ram_kib == 48 {
                     return Err("expected 48 KiB RAM failure was absent".into());
                 }
                 if opts.imu {
                     let stats = bosch::stats(self.chip.mcu.sys());
+                    let Value::Number(edges) = self.chip.get(self.points.imu_edges) else { unreachable!() };
                     println!(
                         "SPI2 id_reads={} status_reads={} EXTI15={} data_bytes={:?}",
-                        stats.id_reads, stats.status_reads, self.edges, self.sample_counts
+                        stats.id_reads, stats.status_reads, edges, self.sample_counts
                     );
-                    if stats.id_reads == 0 || self.edges != 2 || self.sample_counts != [0, 12, 24] {
+                    if stats.id_reads == 0 || edges != 2.0 || self.sample_counts != [0, 12, 24] {
                         return Err("unexpected DRDY or SPI2 transfer sequence".into());
                     }
                     println!("IMU_TRANSFER_OK");
