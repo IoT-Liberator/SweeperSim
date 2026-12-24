@@ -112,7 +112,6 @@ pub(crate) fn slider() -> gtk::Scale {
 
 pub(crate) fn area(
     s: &Shared,
-    areas: &mut Vec<gtk::DrawingArea>,
     name: &str,
     f: impl Fn(&State, &Session, &gtk::cairo::Context, f64, f64) + 'static,
 ) -> gtk::DrawingArea {
@@ -129,7 +128,6 @@ pub(crate) fn area(
             f(&v, e, c, w as f64, h as f64);
         }
     });
-    areas.push(a.clone());
     a
 }
 

@@ -7,6 +7,7 @@ mod inspector;
 mod mcu_page;
 mod mechanics_page;
 mod menu;
+mod refresh;
 mod renderer;
 mod self_test;
 mod simulation_page;

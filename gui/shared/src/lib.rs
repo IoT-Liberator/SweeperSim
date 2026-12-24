@@ -11,6 +11,7 @@ pub mod geometry;
 mod paths;
 pub mod readouts;
 pub mod reference;
+pub mod refresh;
 pub mod robot_model;
 pub mod scene;
 pub mod scene_overlay;

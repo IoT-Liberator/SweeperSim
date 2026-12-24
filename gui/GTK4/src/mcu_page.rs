@@ -96,12 +96,10 @@ pub(crate) fn focus_page(
     sc.set_min_content_width(289);
     sc.set_hexpand(false);
     layout.append(&sc);
-    let wire = area(
-        state,
-        areas,
-        &s::mcu_node_signal_paths(),
-        |s, e, c, w, h| draw::wiring(c, e, w, h, s.bus),
-    );
+    let wire = area(state, &s::mcu_node_signal_paths(), |s, e, c, w, h| {
+        draw::wiring(c, e, w, h, s.bus)
+    });
+    areas.push(wire.clone());
     let diagram = bx(V, 0);
     diagram.add_css_class("card");
     let heading = bx(H, 6);
@@ -145,9 +143,10 @@ pub(crate) fn focus_page(
     back.add_css_class("caption-heading");
     open.append(&back);
     context.append(&open);
-    let mini = area(state, areas, &s::mcu_room_context(), |_, e, c, w, h| {
+    let mini = area(state, &s::mcu_room_context(), |_, e, c, w, h| {
         draw::scene(c, e, SceneView::default(), w, h, false)
     });
+    areas.push(mini.clone());
     mini.set_content_height(135);
     context.append(&mini);
     right.append(&context);

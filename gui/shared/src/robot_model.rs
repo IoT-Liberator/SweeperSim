@@ -59,7 +59,7 @@ pub fn triangle(data: &mut Vec<[f32; 9]>, tri: &[f32], rgb: [f32; 3]) {
 }
 
 use std::f32::consts::PI;
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Camera {
     pub yaw: f32,
     pub tilt: f32,
@@ -202,7 +202,7 @@ impl Model {
 }
 /// Local preview controls only advance the example model. Live joint time
 /// always comes from the same runtime history as the physics inspector.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Preview {
     pub enabled: [bool; 2],
     pub slow: bool,

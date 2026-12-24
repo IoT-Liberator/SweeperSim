@@ -40,6 +40,8 @@ pub struct Session {
     pub view: View,
     pub linux: VecDeque<String>,
     pub stm: VecDeque<String>,
+    /// Lines the two consoles have been given, also those they dropped.
+    pub(crate) printed: u64,
     stream: stream::Stream,
     trace: trace::Trace,
     pub events: VecDeque<Event>,
@@ -240,6 +242,7 @@ impl Session {
             live: Live::default(),
             linux: Default::default(),
             stm: Default::default(),
+            printed: 0,
             stream: stream::Stream::new(bins)?,
             trace: trace::Trace::new()?,
             events: Default::default(),
@@ -537,8 +540,15 @@ impl Session {
             self.trail.extend(points.iter().map(|p| (p[0], p[1])));
         }
         match packet.kind() {
-            1 => bounded(&mut self.linux, packet.text().into(), 500),
-            2 => bounded(&mut self.stm, packet.text().into(), 500),
+            kind @ (1 | 2) => {
+                let lines = if kind == 1 {
+                    &mut self.linux
+                } else {
+                    &mut self.stm
+                };
+                bounded(lines, packet.text().into(), 500);
+                self.printed += 1;
+            }
             3 => {
                 self.core.extend(
                     packet

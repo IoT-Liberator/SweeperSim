@@ -4,10 +4,10 @@ use crate::dock::{analyzer, consoles, dock, Analyzer, Consoles, Dock};
 use crate::mcu_page::{focus_page, Focus};
 use crate::mechanics_page::{mechanics_page, Mechanics};
 use crate::menu::menu;
+use crate::refresh::Choices;
 use crate::self_test;
 use crate::simulation_page::{
-    robot_card, scene_key, scene_view, scope_controls, telemetry_card, RobotCard, ScenePane,
-    TelemetryCard,
+    robot_card, scene_view, scope_controls, telemetry_card, RobotCard, ScenePane, TelemetryCard,
 };
 use crate::widgets::{action, bx, combo, label, pad, scroll, strs, update_text};
 use crate::{Shared, State};
@@ -20,6 +20,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 use sweepersim_gui_shared::choices;
+use sweepersim_gui_shared::refresh::{Pace, Shown};
 use sweepersim_gui_shared::robot_model;
 use sweepersim_gui_shared::robot_model::MAX_ID;
 use sweepersim_gui_shared::shortcuts;
@@ -47,7 +48,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     let shell = shell(&state, &win);
     let pages = &shell.pages;
     let mut areas = Vec::new();
-    let pane = scene_view(&state, pages, &mut areas, iso);
+    let pane = scene_view(&state, pages, iso);
     let card = robot_card(&state, &mut areas);
     let telemetry = telemetry_card(&state, &win, &card.details);
     scope_controls(&state, &win, &pane.extra);
@@ -111,7 +112,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
 }
 
 /// The widgets the timer reads and refreshes.
-struct Ui {
+pub(crate) struct Ui {
     shell: Shell,
     pane: ScenePane,
     card: RobotCard,
@@ -126,12 +127,14 @@ struct Ui {
 }
 
 impl Ui {
+    /// Polls the session and draws what changed: from a timer, and while a run
+    /// moves at each frame of the window.
     fn run(self, state: Shared, win: adw::ApplicationWindow, check: Option<String>) {
         let weak = win.downgrade();
         let mut last = Instant::now();
-        let mut refresh = last;
         let mut version = 0;
-        let mut stamp = None;
+        let mut pace = Pace::default();
+        let mut preview = None;
         let compact = Cell::new(None);
         let mut self_test = check.map(|mode| {
             self_test::SelfTest::new(
@@ -145,54 +148,82 @@ impl Ui {
                 self.mech.plate.clone(),
             )
         });
-        glib::timeout_add_local(std::time::Duration::from_millis(32), move || {
+        // True while the run moves.
+        let turn = Rc::new(RefCell::new(move || {
             let Some(win) = weak.upgrade() else {
-                return glib::ControlFlow::Break;
+                return None;
             };
             let now = Instant::now();
             if version != state.borrow().version {
                 version = state.borrow().version;
-                stamp = None;
                 self.new_session(&state);
             }
             self.arrange(&win, &compact);
-            {
+            let moving = {
                 let mut s = state.borrow_mut();
                 s.poll((now - last).as_secs_f64().min(0.1));
                 last = now;
                 if s.closing && !s.run.as_ref().is_some_and(|e| e.running()) {
                     drop(s);
                     win.close();
-                    return glib::ControlFlow::Break;
+                    return None;
                 }
                 self.enable(&mut s);
-                if self.mech.stage.is_mapped() {
+                let choices = Choices::of(&s, &self, compact.get() == Some(true));
+                let due = pace.due(choices, s.run.as_ref().map(Shown::of), now);
+                if due.scene {
+                    self.pane.mesh_area.queue_render();
+                    self.pane.canvas.queue_draw();
+                }
+                // A preview turns its rollers without a run.
+                let turning = Some(s.preview);
+                if due.scene || preview != turning {
+                    preview = turning;
                     self.mech.stage.queue_render();
                 }
-                let area = &self.pane.mesh_area;
-                if area.is_mapped() {
-                    let key = scene_key(&s, &area);
-                    if stamp != Some(key) {
-                        area.queue_render();
-                        stamp = Some(key);
-                    }
-                }
-                for area in &self.areas {
-                    if area.is_mapped() {
+                if due.rest {
+                    for area in &self.areas {
                         area.queue_draw();
                     }
-                }
-                if (now - refresh).as_millis() > 120 {
-                    refresh = now;
                     self.refresh(&s);
                 }
-            }
+                s.run.as_ref().is_some_and(|e| e.running() && !e.paused)
+            };
             if let Some(test) = &mut self_test {
                 test.tick(&state, &win);
+            }
+            Some(moving)
+        }));
+        let window = win.downgrade();
+        let ticking = Rc::new(Cell::new(false));
+        glib::timeout_add_local(std::time::Duration::from_millis(32), move || {
+            let Some(moving) = (turn.borrow_mut())() else {
+                return glib::ControlFlow::Break;
+            };
+            if let Some(win) = window.upgrade().filter(|_| moving && !ticking.get()) {
+                ticking.set(true);
+                let (turn, ticking) = (turn.clone(), ticking.clone());
+                win.add_tick_callback(move |_, _| {
+                    if (turn.borrow_mut())() == Some(true) {
+                        glib::ControlFlow::Continue
+                    } else {
+                        ticking.set(false);
+                        glib::ControlFlow::Break
+                    }
+                });
             }
             glib::ControlFlow::Continue
         });
         win.present();
+    }
+
+    /// The pages in front: of the window, of the analyzer and of the narrow dock.
+    pub(crate) fn visible_pages(&self) -> [Option<glib::GString>; 3] {
+        [
+            self.shell.pages.visible_child_name(),
+            self.analyzer.trace.visible_child_name(),
+            self.dock.narrow.visible_child_name(),
+        ]
     }
 
     /// The controls after a session was replaced.
