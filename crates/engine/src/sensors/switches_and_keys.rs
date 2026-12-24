@@ -91,10 +91,14 @@ impl SwitchesAndKeys {
         started.then(|| state(Contact::Key(idx), true))
     }
 
-    /// The next tick at which a timed press ends.
-    pub(crate) fn next_release(&self) -> Option<u64> {
-        let keys = self.keys.iter().filter(|k| k.pressed).filter_map(|k| k.release_at);
-        keys.chain(self.release_at.filter(|_| self.pressed)).min()
+    /// The tick at which a timed press of the cap ends.
+    pub(crate) fn next_cap_release(&self) -> Option<u64> {
+        self.release_at.filter(|_| self.pressed)
+    }
+
+    /// The next tick at which a panel key is let go.
+    pub(crate) fn next_key_release(&self) -> Option<u64> {
+        self.keys.iter().filter(|k| k.pressed).filter_map(|k| k.release_at).min()
     }
 
     /// Release the cap contact and the panel keys whose time has come.

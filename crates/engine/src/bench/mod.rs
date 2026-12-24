@@ -401,11 +401,16 @@ impl Bench {
     /// boundaries and queued input changes are deadlines too, so that each
     /// happens exactly at its tick.
     pub(crate) fn deadline(&self, end: u64) -> u64 {
+        // The S50's board ends a batch at every change of the body and of the cap.
+        // A panel key's release and a tachometer edge it sees at the end of the
+        // batch they fall in, at most 128 ticks later: its recordings are made
+        // of those batches.
+        let due = self.world.due();
         self.imu_due()
             .into_iter()
             .chain(self.next_rx)
             .chain(self.service.deadline())
-            .fold(end.min(self.world.next_event()), u64::min)
+            .fold(end.min(due.body).min(due.cap), u64::min)
     }
 
     pub(crate) fn processor_ready(&mut self, opts: &Options, at: u64) {
