@@ -11,6 +11,11 @@ collide with each other. A contact uses the smaller of the two friction
 coefficients. Contacts are computed afresh each step, so points do not travel
 round with a turning wheel.
 
+Beside an edge of a box, a contact is computed with the piece of the box within
+half a metre of the part. Parry's tolerances are too fine for coordinates of tens of
+metres: with whole floor boxes, a part that only touched one was now and then
+taken for centimetres deep in it, and the robot was thrown into the air.
+
 - **Wheels and castor roller.** A rolling part is a 20 µm wide tread, which
   keeps only rim contacts, plus a shoulder cylinder of the full width, 0.5 mm
   smaller in radius. The narrow tread avoids scrub in a turn on the spot. The
