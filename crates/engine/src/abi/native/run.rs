@@ -2,7 +2,7 @@
 //! The exports that run a session on the caller's thread.
 
 use super::*;
-use crate::{robot::ImageKind, robot_classes::Emulation, session::{ImageArtifacts, SlotImage}};
+use crate::{robot::ImageKind, robot_classes::roborock_s50::Options as BoardOptions, session::{ImageArtifacts, SlotImage}};
 
 // All native modes share the same one-shot session. A busy attempt does
 // not consume the session or its queued commands.
@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
         let [ap_slot, mcu_slot] = crate::host::board_slots(&robot);
         // Linux and the MCU each run on their own thread at the same time, and
         // the AP at the default speed: the C ABI v1 has no such parameters.
-        let mut emulation = Emulation { parallel: true, map_saving, ..Default::default() };
+        let mut board = BoardOptions { parallel: true, map_saving, ..Default::default() };
         let ap = match processors.ap {
             Processor::Library(path) => SlotImage::RegisterLibrary { path },
             ap => {
@@ -104,9 +104,9 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
                     (Some(image), None) => ImageArtifacts::FlashImage(image),
                     (None, kernel) => ImageArtifacts::BootDirectory { root: unsafe { path(root, "root")? }, kernel },
                 };
-                emulation.unicorn = unsafe { path(unicorn_lib, "unicornLib")? };
-                emulation.shim = unsafe { path(shim_dir, "shimDir")? };
-                emulation.worker = options.worker;
+                board.unicorn = unsafe { path(unicorn_lib, "unicornLib")? };
+                board.shim = unsafe { path(shim_dir, "shimDir")? };
+                board.worker = options.worker;
                 SlotImage::Vendor { artifacts }
             }
         };
@@ -117,11 +117,11 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
             Processor::Image(image) => SlotImage::Custom { artifacts: raw(image) },
             Processor::Inherit => SlotImage::Vendor { artifacts: raw(unsafe { path(firmware, "firmware")? }) },
         };
-        emulation.scene = scene_command(unsafe { text(scene_command_ptr, "sceneCommand", MAX_SCENE)? })?;
+        board.scene = scene_command(unsafe { text(scene_command_ptr, "sceneCommand", MAX_SCENE)? })?;
         let run = BoardRun {
             robot,
             images: [(ap_slot, ap), (mcu_slot, mcu)].into(),
-            emulation,
+            options: board,
             seconds: duration(seconds)?,
             unattended: auto_clean != 0,
             // The desktop shows the robot at its own speed, never faster.
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
         let out = *out;
         session.record(power, |recorder| {
             let mut run = run;
-            run.emulation.telemetry = recorder;
+            run.options.telemetry = recorder;
             run.run(|| session.next(), out)
         })
     })

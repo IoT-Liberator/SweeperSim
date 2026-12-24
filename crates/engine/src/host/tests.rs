@@ -98,7 +98,7 @@ fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
             observer: None,
             pace: Pace::Maximum,
             scheduled: Vec::new(),
-            emulation: Default::default(),
+            options: Default::default(),
         }
     };
     RobotPlan {

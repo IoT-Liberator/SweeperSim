@@ -1,4 +1,6 @@
-//! The S50's board around its Linux chip, running the OEM image.
+// SPDX-License-Identifier: Apache-2.0
+//! The S50's board around its Linux chip, running the OEM image: what the
+//! robot's class turns one slice at a time ([`Board::turn`]).
 //!
 //! The architected 24 MHz counter is the only source of virtual time. Wall
 //! time can delay a commit, never advance it, so a run is reproducible on any
@@ -14,68 +16,65 @@
 //! is exchanged depends on virtual time alone, never on which thread
 //! finished first, so a parallel run is as reproducible as a serial one.
 //!
-//! The AP is a [`LinuxChip`]: a processor like the MCU. Everything about the
-//! S50's board, and every decision this loop makes, is here.
+//! The AP is a [`LinuxChip`]: a processor like the MCU.
 
-pub(crate) mod maps;
-mod compass;
+mod ap_speed;
 mod apps_text;
+mod board;
+mod board_inputs;
+mod board_loop;
+mod board_mcu;
+mod board_output;
+mod boot_flash;
+mod boot_image;
 mod command;
+mod compass;
+mod console;
+mod lds;
+mod map_publish;
+pub(crate) mod maps;
+mod mcu_link;
 mod report;
+mod taps;
 
-use crate::s50_board::maps::{GuestMaps, Miss, PageCache, NAMES};
-use crate::sensors::lidar::Table;
+pub use ap_speed::*;
+pub(crate) use apps_text::{command as apps_command, event_rows, line as apps_line, write as apps_write, FAULT_USAGE};
+pub(crate) use board::Board;
+pub(crate) use board_loop::Turns;
+pub(crate) use command::*;
+pub(crate) use lds::*;
+pub(crate) use map_publish::*;
+pub(crate) use report::*;
+
+use board::*;
+use boot_image::*;
+use console::*;
+use mcu_link::*;
+use taps::*;
+
 use crate::processor::{
     allwinner_r16::{Boot, LinuxChip, Options as ChipOptions, WorkerConfig, R16},
     Happened, Inspect, Inspected, Point, Processor, Value,
 };
-use crate::{session::{VirtualDuration, VirtualTime}, slam::AP_HZ, tick};
-
-/// The R16's counter, 24 MHz.
-pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
 use crate::robot_classes::roborock_s50::mcu::thread::{ApInputs, FromMcu, McuThread, RaySample};
-pub(crate) use apps_text::{event_rows, line as apps_line, write as apps_write};
-pub(crate) use report::*;
-pub(crate) use command::*;
-pub(crate) use apps_text::{command as apps_command, FAULT_USAGE};
-use crate::slam::record::{self as slam_record, Epochs, Recorder};
+use crate::s50_board::maps::{GuestMaps, Miss, PageCache, NAMES};
+use crate::sensors::lidar::Table;
+use crate::session::{VirtualDuration, VirtualTime};
+use crate::slam::{record::{self as slam_record, Epochs, Recorder}, AP_HZ};
+use crate::tick;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-mod ap_speed;
-mod boot_flash;
-mod boot_image;
-mod console;
-mod lds;
-mod taps;
-mod mcu_link;
-mod map_publish;
-mod board;
-mod board_output;
-mod board_mcu;
-mod board_inputs;
-mod board_loop;
-pub use ap_speed::*;
-use boot_image::*;
-use console::*;
-pub(crate) use lds::*;
-use taps::*;
-use mcu_link::*;
-pub(crate) use map_publish::*;
-pub(crate) use board::Board;
-pub(crate) use board_loop::Turns;
-use board::*;
-
-const HZ: u64 = 24_000_000;
+/// The R16's counter, 24 MHz.
+pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
+const HZ: u64 = AP_HZ;
 /// AP time committed per scheduling slice, and the code budget that goes with
 /// it at `--ap-speed 1` (the scale of `ApSpeed`, not its default).
 const QUANTUM: u64 = 12_000;
 const SLICE_BYTES: i64 = 400_000;
-
-
 /// The MCU is stepped every 2 ms of AP time unless AP bytes are waiting.
 const PEER_QUANTUM: u64 = 48_000;
 /// Wall-clock pacing settles in batches of at least 20 ms of AP time.
@@ -87,12 +86,6 @@ pub(crate) const PRESS_AT: VirtualTime = VirtualTime(120_000_000_000);
 const CLEAN_AT: u64 = PRESS_AT.0 / 1_000_000_000 * HZ;
 const SCAN_PERIOD: u64 = 960_000;
 const POSE_PERIOD: u64 = 4_800_000;
-
-
-
-
-
-
 const RAM: u32 = 0x4000_0000;
 const RAM_SIZE: usize = 512 << 20;
 /// How long a panel key is held.

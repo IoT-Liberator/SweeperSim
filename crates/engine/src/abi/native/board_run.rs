@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A run of the S50's chips for the callers that speak in lines: its class,
-//! driven by a session's loop on the caller's thread.
+//! driven by a session's loop on the caller's thread. It goes with the old C
+//! functions, which the apps will leave for sessions.
 
 use super::lines::Lines;
 use crate::{
     host::{drive, Manner},
     library_runner::engine::SceneSpec,
     robot::Robot,
-    robot_classes::{class_of, Emulation, Processors, Setup},
+    robot_classes::{class_of, roborock_s50::Options, ClassOptions, Processors, Setup},
     s50_board::{AP_CLOCK, KEY_HOLD, PRESS_AT},
     session::*,
     slam::AP_HZ,
@@ -18,7 +19,7 @@ pub(super) struct BoardRun {
     pub robot: Arc<Robot>,
     /// What fills the two slots of the board.
     pub images: BTreeMap<String, SlotImage>,
-    pub emulation: Emulation,
+    pub options: Options,
     /// Virtual seconds; `None` runs until `quit`.
     pub seconds: Option<f64>,
     /// Press Start/Clean at 120 s and check the service milestones at the end.
@@ -39,14 +40,14 @@ impl BoardRun {
             Some(s) if !s.is_finite() || !(0.0..=1e9).contains(&s) => return Err("invalid virtual duration".into()),
             seconds => seconds.map(|s| AP_CLOCK.tick((s * AP_HZ as f64) as u64)),
         };
-        let scene = SceneSpec::parse(&self.emulation.scene)?;
+        let scene = SceneSpec::parse(&self.options.scene)?;
         let config = SceneConfig { asset: Default::default(), start: StartPose::Dock };
         let scene_state = Arc::new(SceneState { revision: 0, config, objects: Vec::new() });
         let press = Input::Button { id: "start".into(), hold: KEY_HOLD };
         let scheduled = self.unattended.then(|| (u64::MAX, Injection { when: Landing::At(PRESS_AT), input: press }));
         let floors = self.robot.floor_names();
         let [_, motion] = crate::host::board_slots(&self.robot);
-        let lines = Lines::new(next, out.clone(), floors, SlotId(motion), self.emulation.robot_map.clone());
+        let lines = Lines::new(next, out.clone(), floors, SlotId(motion), self.options.robot_map.clone());
         let class = class_of(self.robot.board.as_deref());
         let pace = if self.realtime { Pace::RealTime } else { Pace::Maximum };
         let setup = Setup {
@@ -60,7 +61,7 @@ impl BoardRun {
             observer: Some(Box::new(out)),
             pace,
             scheduled: scheduled.into_iter().collect(),
-            emulation: self.emulation,
+            options: ClassOptions::RoborockS50(self.options),
         };
         drive(setup, class, Manner { backend: "emulated", self_paced: true, live_inputs: true }, lines)
     }

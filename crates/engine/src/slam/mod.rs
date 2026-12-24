@@ -21,7 +21,7 @@ use std::{
     f64::consts::{PI, TAU},
 };
 
-pub const AP_HZ: u64 = 24_000_000;
+pub const AP_HZ: u64 = crate::processor::allwinner_r16::HZ;
 pub const MS: u64 = AP_HZ / 1000;
 pub const LDS_SLOTS: u8 = 90;
 

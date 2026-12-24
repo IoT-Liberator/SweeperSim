@@ -6,7 +6,7 @@ use crate::{
     host::{Command, Commands, Done},
     physics::disturbances::Disturbance,
     processor::Inspected,
-    robot_classes::MapRequest,
+    robot_classes::roborock_s50::MapRequest,
     s50_board::{self, Command as Line, Report, AP_CLOCK, KEY_HOLD},
     session::*,
     tick,
@@ -179,3 +179,6 @@ impl<L: FnMut() -> Option<String>, W: Write> Commands for Lines<L, W> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

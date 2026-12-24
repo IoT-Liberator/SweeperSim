@@ -9,15 +9,16 @@
 //! robot, with a process-wide limit on the map dump directory.
 
 mod handle;
+pub mod json;
+mod session_loop;
+mod store;
+
 pub(crate) use handle::Command;
 pub(crate) use session_loop::{drive, Commands, Done, Manner};
-pub mod json;
 /// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
 pub use crate::s50_board::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
-mod session_loop;
-mod store;
 
 use crate::session::*;
 use crate::robot::{ProcessorSpec, Role, Robot, Topology};
@@ -630,7 +631,7 @@ impl EngineHost {
                     observer: None,
                     pace: Pace::Maximum,
                     scheduled: Vec::new(),
-                    emulation: Default::default(),
+                    options: Default::default(),
                 };
                 let plan = session_loop::RobotPlan {
                     setup: Box::new(setup),
@@ -711,7 +712,7 @@ impl EngineHost {
             observer: None,
             pace: Pace::Maximum,
             scheduled: Vec::new(),
-            emulation: Default::default(),
+            options: Default::default(),
         };
         let plan = session_loop::RobotPlan {
             setup: Box::new(setup),
@@ -813,10 +814,10 @@ impl EngineHost {
         let images: BTreeMap<String, SlotImage> =
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
         let (seed, battery_soc) = (config.seed, options.battery_soc);
-        let emulation = (config.coupling == Coupling::Parallel, options.ap_speed, options.map_saving,
+        let chosen = (config.coupling == Coupling::Parallel, options.ap_speed, options.map_saving,
             options.magnetic_field_ut, options.board_access);
         let setup = move || {
-            let (parallel, speed, map_saving, magnetic_field_ut, board_view) = emulation;
+            let (parallel, speed, map_saving, magnetic_field_ut, board_view) = chosen;
             crate::robot_classes::Setup {
                 processors: crate::robot_classes::Processors::Images { robot: robot.clone(), images: images.clone(), seed },
                 scene: spec.clone(),
@@ -828,7 +829,7 @@ impl EngineHost {
                 observer: None,
                 pace: Pace::Maximum,
                 scheduled: Vec::new(),
-                emulation: crate::robot_classes::Emulation {
+                options: crate::robot_classes::ClassOptions::RoborockS50(crate::robot_classes::roborock_s50::Options {
                     scene: scene.clone(),
                     unicorn: unicorn.clone(),
                     shim: shim.clone(),
@@ -839,7 +840,7 @@ impl EngineHost {
                     magnetic_field_ut,
                     board_view,
                     ..Default::default()
-                },
+                }),
             }
         };
         let plan = session_loop::RobotPlan {

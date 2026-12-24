@@ -5,7 +5,10 @@
 
 mod events;
 pub(crate) mod mcu;
+mod options;
 mod session;
+
+pub(crate) use options::{MapRequest, Options};
 
 use super::{library::LibraryRobot, Class, Processors, Robot, Setup};
 

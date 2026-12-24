@@ -357,7 +357,7 @@ fn magnetic_command_round_trips_with_all_geometry_and_accepts_a_headless_overrid
     std::fs::write(&file, "lidar 1 1 1 0 0 0 . mesh=m magneticFieldUt=1.0000000000000002,-0,-3 soft=b surface=s\n").unwrap();
     let args = ["--root", "r", "--firmware", "f", "--unicorn-library", "u", "--shim-dir", "d", "--scene-command"];
     let parse = |extra: Vec<OsString>| run_from(args.iter().map(OsString::from)
-        .chain([file.clone().into_os_string()]).chain(extra), crate::robot::s50().clone()).map(|run| run.emulation);
+        .chain([file.clone().into_os_string()]).chain(extra), crate::robot::s50().clone()).map(|run| run.options);
     let scene = parse(vec![]).unwrap();
     assert!(scene.magnetic_field_ut.is_none());
     let (grid, extras) = crate::scene::geometry_files::SceneExtras::split(&scene.scene).unwrap();

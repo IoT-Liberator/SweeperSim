@@ -2,7 +2,7 @@
 //! `sweepersim-bench --allwinner-r16-native`: the same run from a command line.
 
 use super::*;
-use crate::{robot_classes::Emulation, session::{ImageArtifacts, SlotImage}};
+use crate::{robot_classes::roborock_s50::Options, session::{ImageArtifacts, SlotImage}};
 
 pub(super) fn run_from(
     args: impl Iterator<Item = std::ffi::OsString>,
@@ -130,7 +130,7 @@ pub(super) fn run_from(
     };
     let firmware = ImageArtifacts::Raw(firmware.ok_or("--firmware FILE required")?);
     let [ap, mcu] = crate::host::board_slots(&robot);
-    let emulation = Emulation {
+    let options = Options {
         scene,
         unicorn: unicorn_lib.ok_or("--unicorn-library FILE required")?,
         shim: shim_dir.ok_or("--shim-dir DIR required")?,
@@ -144,12 +144,12 @@ pub(super) fn run_from(
         ..Default::default()
     };
     if let Some(period) = robot_map {
-        emulation.robot_map.ask(Some(period));
+        options.robot_map.ask(Some(period));
     }
     Ok(BoardRun {
         robot,
         images: [(ap, SlotImage::Vendor { artifacts: boot }), (mcu, SlotImage::Vendor { artifacts: firmware })].into(),
-        emulation,
+        options,
         seconds,
         unattended: auto_clean,
         realtime,

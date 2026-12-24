@@ -5,7 +5,6 @@
 //! session drives the robot it opens through [`Robot`].
 
 mod custom;
-mod emulation;
 mod library;
 mod mijia_g1;
 pub(crate) mod roborock_s50;
@@ -14,7 +13,6 @@ mod switchbot_k10_plus;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use emulation::{Emulation, MapRequest};
 pub(crate) use library::clock as library_clock;
 
 use crate::{
@@ -60,8 +58,15 @@ pub(crate) struct Setup {
     /// Presses the robot makes by itself at their time, with their tickets:
     /// those its session's capabilities let be asked for before the start.
     pub scheduled: Vec<(u64, Injection)>,
-    /// How emulated chips are run; a robot without them ignores it.
-    pub emulation: Emulation,
+    /// What only one class takes; the others refuse it.
+    pub options: ClassOptions,
+}
+
+#[derive(Default)]
+pub(crate) enum ClassOptions {
+    #[default]
+    None,
+    RoborockS50(roborock_s50::Options),
 }
 
 impl Setup {

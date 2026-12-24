@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use super::roborock_s50::Options;
 use crate::{
     library_runner::engine::{Graph, SceneSpec},
     robot::ImageKind,
-    session::{ImageArtifacts, Pace, SceneConfig, SceneState, SlotImage, StartPose},
+    session::{ImageArtifacts, Pace, SceneConfig, SceneState, SlotId, SlotImage, StartPose},
 };
 
 /// Each model's description names its class; any other board gets the plain one.
@@ -40,15 +41,15 @@ fn setup(processors: Processors) -> Setup {
         observer: None,
         pace: Pace::Maximum,
         scheduled: Vec::new(),
-        emulation: emulation(),
+        options: ClassOptions::RoborockS50(options()),
     }
 }
 
 /// Emulated chips with nothing to run them on: the scene only.
-fn emulation() -> Emulation {
+fn options() -> Options {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
-    Emulation { scene: format!("lidar 80 60 0.05 2 1.5 0 {grid}"), ..Default::default() }
+    Options { scene: format!("lidar 80 60 0.05 2 1.5 0 {grid}"), ..Default::default() }
 }
 
 /// `model` with one test library as the whole robot.
@@ -140,4 +141,15 @@ fn every_model_has_its_class() {
             }
         }
     }
+}
+
+/// A read names its processor: the S50's board reads the motion one only.
+#[test]
+fn an_inspection_reads_the_slot_it_names() {
+    let robot = std::sync::Arc::new(crate::robot::resolve_value("roborock_s50").unwrap().robot);
+    let images = ["ap", "mcu"].map(|slot| (slot.to_string(), image(slot, ImageKind::RegisterLibrary)));
+    let processors = Processors::Images { robot: robot.clone(), images: images.into(), seed: 0 };
+    let mut opened = (class_of(robot.board.as_deref()).open)(setup(processors)).unwrap();
+    let why = opened.inspect(&SlotId("ap".into()), Inspect::Registers).unwrap_err();
+    assert!(why.contains("slot ap"), "{why}");
 }

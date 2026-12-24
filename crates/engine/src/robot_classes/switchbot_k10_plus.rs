@@ -16,7 +16,7 @@ mod session;
 mod tests;
 mod wiring;
 
-use super::{library::LibraryRobot, Class, Processors, Robot as Session, Setup};
+use super::{library::LibraryRobot, Class, ClassOptions, Processors, Robot as Session, Setup};
 use crate::{
     physics::disturbances::Disturbance,
     processor::{Happened, Level, Processor, Value},
@@ -36,6 +36,9 @@ pub(super) const CLASS: Class =
     Class { board: "switchbot_k10_plus", emulated: true, register_libraries: false, open };
 
 fn open(setup: Setup) -> Result<Box<dyn Session>, String> {
+    if !matches!(setup.options, ClassOptions::None) {
+        return Err("this robot takes no option of the S50's board".into());
+    }
     Ok(match &setup.processors {
         Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),
         Processors::Images { .. } => Box::new(session::Running::open(setup)?),

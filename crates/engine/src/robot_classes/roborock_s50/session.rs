@@ -7,7 +7,10 @@
 use super::events::Reader;
 use crate::{
     processor::{Inspect, Inspected},
-    robot_classes::{Advanced, Happening, InputError, MapRequest, Observed, Processors, Robot, Setup},
+    robot_classes::{
+        roborock_s50::{MapRequest, Options},
+        Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup,
+    },
     s50_board::{self, Board, BootSource, Config, Listener, Publish, Report, Turns, AP_CLOCK},
     session::*,
     slam::AP_HZ,
@@ -123,41 +126,52 @@ fn config(setup: &Setup) -> Result<Config, String> {
             _ => return Err("the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet".into()),
         }
     };
-    let emulation = &setup.emulation;
+    let options = options(setup)?;
     Ok(Config {
         robot: robot.clone(),
         registers: crate::library_runner::register_library::Selection { ap: ap_library, mcu: mcu_library, custom_serial },
         boot,
         kernel,
         firmware,
-        scene: emulation.scene.clone(),
-        unicorn_lib: emulation.unicorn.clone(),
-        shim_dir: emulation.shim.clone(),
-        worker: emulation.worker.clone(),
+        scene: options.scene.clone(),
+        unicorn_lib: options.unicorn.clone(),
+        shim_dir: options.shim.clone(),
+        worker: options.worker.clone(),
         // The first AP tick at or after it.
         end: setup.end.map(|end| AP_CLOCK.cycles(end + AP_CLOCK.tick(1) - 1)),
         auto_clean: !setup.scheduled.is_empty(),
         realtime: setup.pace == Pace::RealTime,
-        parallel: emulation.parallel,
+        parallel: options.parallel,
         trace: setup.trace,
-        trace_duty: emulation.trace_duty,
-        ap_speed: emulation.speed,
-        map_saving: emulation.map_saving,
-        magnetic_field_ut: emulation.magnetic_field_ut,
+        trace_duty: options.trace_duty,
+        ap_speed: options.speed,
+        map_saving: options.map_saving,
+        magnetic_field_ut: options.magnetic_field_ut,
     })
+}
+
+/// How this robot's chips are to be run.
+fn options(setup: &Setup) -> Result<&Options, String> {
+    match &setup.options {
+        ClassOptions::RoborockS50(options) => Ok(options),
+        ClassOptions::None => Err("the S50's chips run only as a session or a command line says".into()),
+    }
 }
 
 impl Running {
     pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
         let config = config(&setup)?;
         let slots = crate::host::board_slots(&config.robot);
+        let ClassOptions::RoborockS50(mut options) = std::mem::take(&mut setup.options) else {
+            unreachable!("config read them")
+        };
         let publish = Publish {
-            robot_map: setup.emulation.robot_map.take().flatten(),
-            record_slam: setup.emulation.record_slam.take(),
-            board_view: setup.emulation.board_view,
+            robot_map: options.robot_map.take().flatten(),
+            record_slam: options.record_slam.take(),
+            board_view: options.board_view,
             battery_soc: setup.battery_soc,
         };
-        let board = Board::open(&config, publish, setup.emulation.telemetry.take())?;
+        let board = Board::open(&config, publish, options.telemetry.take())?;
         let turns = Turns::new(&board);
         let map_dir = std::env::var_os("SWEEPERSIM_MAP_DUMP").map(Into::into);
         let ticket = setup.scheduled.first().map(|(ticket, _)| *ticket);
@@ -188,7 +202,7 @@ impl Running {
             },
             opening: Vec::new(),
             end: setup.end,
-            map_request: setup.emulation.robot_map.clone(),
+            map_request: options.robot_map.clone(),
             closed: false,
             failed: false,
         };
