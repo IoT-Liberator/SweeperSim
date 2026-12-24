@@ -14,6 +14,7 @@
 //! outside the modelled blocks answers nothing, so the caller can name it.
 
 pub mod boot;
+mod lz4;
 mod cru;
 mod dma;
 mod gpio;

@@ -3,6 +3,9 @@
 //! `boot` partition of its GUID partition table holds an Android boot image,
 //! whose second stage is a Rockchip resource image with the device tree.
 
+use crate::lz4;
+use std::borrow::Cow;
+
 const SECTOR: usize = 512;
 const PARTITION: &str = "boot";
 const TREE: &str = "rk-kernel.dtb";
@@ -10,7 +13,8 @@ const TREE: &str = "rk-kernel.dtb";
 /// The arm64 `Image` and the device tree it boots with.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Boot<'a> {
-    pub kernel: &'a [u8],
+    /// Unpacked, where the image holds it in an LZ4 frame.
+    pub kernel: Cow<'a, [u8]>,
     pub tree: &'a [u8],
 }
 
@@ -69,6 +73,13 @@ fn resource<'a>(image: &'a [u8], wanted: &str) -> Result<&'a [u8], String> {
     Err(format!("flash image: the resources have no {wanted}"))
 }
 
+fn kernel(stored: &[u8]) -> Result<Cow<'_, [u8]>, String> {
+    if !stored.starts_with(&lz4::MAGIC) {
+        return Ok(Cow::Borrowed(stored));
+    }
+    lz4::frame(stored).map(Cow::Owned).map_err(|e| format!("flash image: the packed kernel: {e}"))
+}
+
 pub fn read(disk: &[u8]) -> Result<Boot<'_>, String> {
     let boot = partition(disk)?;
     if boot.get(..8) != Some(b"ANDROID!") {
@@ -82,7 +93,7 @@ pub fn read(disk: &[u8]) -> Result<Boot<'_>, String> {
     let ramdisk_at = page + kernel_size.next_multiple_of(page);
     let second_at = ramdisk_at + ramdisk_size.next_multiple_of(page);
     Ok(Boot {
-        kernel: bytes(boot, page, kernel_size)?,
+        kernel: kernel(bytes(boot, page, kernel_size)?)?,
         tree: resource(bytes(boot, second_at, second_size)?, TREE)?,
     })
 }
@@ -129,7 +140,7 @@ mod tests {
 
     #[test]
     fn the_kernel_and_its_tree_come_from_the_boot_partition() {
-        assert_eq!(read(&disk()), Ok(Boot { kernel: b"kernel", tree: b"tree" }));
+        assert_eq!(read(&disk()), Ok(Boot { kernel: Cow::Borrowed(&b"kernel"[..]), tree: b"tree" }));
     }
 
     #[test]

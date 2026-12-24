@@ -378,7 +378,7 @@ mod worker {
         let mut disk = Vec::new();
         sweepersim_rockchip_nand::read(Geometry::RK3308_256MIB, raw, &mut disk).map_err(failed)?;
         let boot = boot::read(&disk)?;
-        Ok((boot.kernel.to_vec(), boot.tree.to_vec()))
+        Ok((boot.kernel.into_owned(), boot.tree.to_vec()))
     }
 
     /// Serve the host until it sends `SHUTDOWN` or goes away.
