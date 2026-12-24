@@ -162,6 +162,8 @@ pub struct AppSession {
     ended: Mutex<Option<RunState>>,
     /// The run towards a [`Milestone`], while one may be under way.
     awaited: Mutex<Option<RunTicket>>,
+    /// Tracing was asked for before the start.
+    trace_from_start: AtomicBool,
     /// The run was paused on request, which its text says.
     paused: AtomicBool,
     /// The text is an MCU's state, which holds no other lines.
@@ -240,6 +242,7 @@ impl AppSession {
             telemetry: Mutex::new(writer),
             ended: Mutex::new(None),
             awaited: Mutex::new(None),
+            trace_from_start: AtomicBool::new(false),
             paused: AtomicBool::new(false),
         })
     }
@@ -281,7 +284,11 @@ impl AppSession {
     /// Load the robot and stand paused at time zero.
     pub fn start(&self) -> Result<(), String> {
         let key = self.info()?.key;
-        self.session.start(key).sentence().map(drop)
+        self.session.start(key).sentence()?;
+        if self.trace_from_start.swap(false, Ordering::Relaxed) {
+            self.set_trace(true)?;
+        }
+        Ok(())
     }
 
     /// Put a line of the run's text that answers a command.
@@ -353,9 +360,15 @@ impl AppSession {
         self.session.set_pace(key, pace).sentence()
     }
 
-    /// Tell the MCU's transfers, or stop telling them.
+    /// Tell the MCU's transfers, or stop telling them. Before the start it is
+    /// kept and asked of the run once that stands: a session started as traced
+    /// tells nothing of what an emulated Linux does.
     pub fn set_trace(&self, on: bool) -> Result<(), String> {
         let info = self.info()?;
+        if info.state == SessionState::Created {
+            self.trace_from_start.store(on, Ordering::Relaxed);
+            return Ok(());
+        }
         self.session.configure_trace(info.key, on).sentence()?;
         if info.mode != RunMode::Native {
             self.say(Report::Tracing(on));

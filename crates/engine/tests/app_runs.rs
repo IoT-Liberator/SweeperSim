@@ -263,3 +263,16 @@ fn stopping_tells_that_the_recording_did_not_close() {
     assert!(ended["error"].as_str().is_some_and(|why| why.contains("telemetry")), "{ended}");
     assert_eq!(session.command(&json!("info")).unwrap(), ended);
 }
+
+#[test]
+fn a_board_traced_before_its_start_lists_what_linux_did() {
+    let library = |name| json!({"register_library": built(&build_dir(), name)});
+    let mut session = Session::open(&json!({"robot": "roborock_s50", "scene": scene(), "pace": "maximum",
+        "end_ns": 2_000_000_000u64,
+        "slots": {"ap": library("s50_ap_registers"), "mcu": library("s50_mcu_registers")}}))
+    .unwrap();
+    session.command(&json!({"trace": true})).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!("resume")).unwrap();
+    line(&mut session, &mut String::new(), |l| l.starts_with("LINUX_EVENTS "));
+}
