@@ -32,8 +32,9 @@ typedef struct sweepersim_session sweepersim_session;
    emulated processor, or null), processors, choices and offered:
    an object from slot to the library of examples_json that the robot is
    offered first, each library saying itself what it is for.
-   geometry, in metres and radians of the model frame: radius, bumper_coverage,
-   bumper_trigger, wheels (left, right), rangers, lidar, imu, dock_receivers,
+   geometry, in metres and radians of the model frame: radius, height,
+   bumper_coverage, bumper_trigger, wheels (left, right), rangers, lidar
+   (position, turret_radius, samples in a turn), imu, dock_receivers,
    main_brush (null without one, or under an attached mop that covers it:
    position, width, rpm), side_brushes (position, sweep_radius, rpm_normal,
    rpm_wall_follow) and drive_limits ([m/s, rad/s], or null).

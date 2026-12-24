@@ -94,6 +94,7 @@ fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Valu
 fn geometry(g: &Geometry) -> Value {
     json!({
         "radius": g.radius,
+        "height": g.height,
         "bumper_coverage": g.bumper_coverage,
         "bumper_trigger": g.bumper_trigger,
         "wheels": g.wheels.map(|w| json!({"position": w.position, "radius": w.radius, "width": w.width,
@@ -101,7 +102,8 @@ fn geometry(g: &Geometry) -> Value {
         "rangers": g.rangers.iter().map(|r| json!({"name": r.name, "kind": match r.kind {
                 RangerKind::Floor => "floor", RangerKind::Wall => "wall", RangerKind::Proximity => "proximity" },
             "position": r.position, "yaw": r.yaw, "trigger": r.trigger})).collect::<Vec<_>>(),
-        "lidar": g.lidar.map(|l| json!({"position": l.position, "turret_radius": l.turret_radius})),
+        "lidar": g.lidar.map(|l| json!({"position": l.position, "turret_radius": l.turret_radius,
+            "samples": l.samples})),
         "imu": g.imu,
         "dock_receivers": g.dock_receivers,
         "main_brush": g.main_brush.map(|b| json!({"position": b.position, "width": b.width, "rpm": b.rpm})),

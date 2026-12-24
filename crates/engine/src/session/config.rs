@@ -81,6 +81,8 @@ pub struct RobotModel {
 pub struct Geometry {
     /// Radius of the shell with its bumper released.
     pub radius: f64,
+    /// How high the body reaches.
+    pub height: f64,
     /// Width of the front arc that moves with the bumper.
     pub bumper_coverage: f64,
     /// Shell travel that closes a bumper switch.
@@ -147,6 +149,8 @@ pub enum RangerKind {
 pub struct Lidar {
     pub position: [f64; 3],
     pub turret_radius: Option<f64>,
+    /// How many ranges a turn gives.
+    pub samples: usize,
 }
 
 /// Catalog entry for a model, including its active MCU and instrument wiring.

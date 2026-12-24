@@ -48,6 +48,7 @@ impl Robot {
         };
         let sensor = |name: &str| model.sensors.iter().find(|s| s.name == name);
         Geometry {
+            height: self.height(),
             radius: self.radius,
             bumper_coverage: model.bumper_coverage,
             bumper_trigger: model.bumper_trigger,
@@ -85,7 +86,8 @@ impl Robot {
                     trigger: s.threshold,
                 })
                 .collect(),
-            lidar: sensor("lds").map(|s| Lidar {
+            lidar: sensor("lds").zip(self.lidar).map(|(s, scanner)| Lidar {
+                samples: scanner.bins as usize,
                 position: placed(s),
                 turret_radius: cylinder(&model.links[s.link], "turret").map(|(radius, _)| radius),
             }),
