@@ -61,7 +61,7 @@ const TRIALS: [Trial; 7] = [
     Trial {
         name: "open motor winding",
         fault: "wheel_free",
-        target: "wheel_left",
+        target: "wheel.left",
         lasts_ms: None,
         says: "motor_fault",
         stops_within_ms: 3000,
@@ -69,7 +69,7 @@ const TRIALS: [Trial; 7] = [
     Trial {
         name: "lost encoder",
         fault: "encoder_disconnected",
-        target: "wheel_right",
+        target: "wheel.right",
         lasts_ms: None,
         says: "motor_fault",
         stops_within_ms: 12000,
@@ -85,7 +85,7 @@ const TRIALS: [Trial; 7] = [
     Trial {
         name: "stuck bumper",
         fault: "bumper_stuck",
-        target: "bumper_left",
+        target: "bumper.left",
         lasts_ms: None,
         says: "bumper_stuck",
         stops_within_ms: 7000,

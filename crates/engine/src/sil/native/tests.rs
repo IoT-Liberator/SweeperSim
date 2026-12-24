@@ -30,13 +30,14 @@ fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
         scan.advance((72e6 / scanner.hz).ceil() as u64, |_| lidar::Placement::level([0.;3], scanner.forward));
         let (_, rows) = scan.take_delta();
         assert_eq!(rows.len(), count);
-        let mut input = Sensors::default();
+        let mut given = Vec::new();
         let mut misses = 0;
         for batch in rows.chunks(3) {
-            super::deliver(batch, &mut input, scanner).unwrap();
-            assert_eq!(input.ray_count as usize, batch.len());
-            for (src, delivered) in batch.iter().zip(input.rays.iter()) {
-                assert_eq!(src.tick, delivered.tick);
+            given.clear();
+            super::beams(batch, scanner, 0.0, &mut given).unwrap();
+            assert_eq!(given.len(), batch.len());
+            for (src, delivered) in batch.iter().zip(&given) {
+                assert_eq!(crate::sil::link::ns(src.tick), delivered.time_ns);
                 if delivered.metres == 0. { misses += 1; }
                 assert_eq!(src.blocked, delivered.metres == 0.);
             }
@@ -46,20 +47,15 @@ fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
 }
 
 #[test]
-fn rays_reach_the_libraries_as_local_bearings() {
+fn a_ray_out_of_the_scanners_range_is_refused() {
     let ray = |bin: u64, distance: f64| lidar::Ray {
         blocked: false,
         tick: 40_000 * (bin + 1), bin, origin: [0.0; 2], end: [1.0, 0.0], distance,
     };
-    let mut sensors = Sensors::default();
-    let deliver = |rays: &[lidar::Ray], s: &mut Sensors| super::deliver(rays, s, lidar::Sensor::REFERENCE);
-    deliver(&[ray(0, 1.5), ray(90, 0.0)], &mut sensors).unwrap();
-    assert_eq!(sensors.ray_count, 2);
-    assert_eq!(sensors.rays[1].metres, 0.0);
-    assert!((sensors.rays[0].angle + 98.4f64.to_radians()).abs() < 1e-15);
-    assert!(deliver(&[ray(360, 1.0)], &mut sensors).is_err());
-    assert!(deliver(&[ray(1, 6.5)], &mut sensors).is_err());
-    assert!(deliver(&vec![ray(1, 1.0); 9], &mut sensors).is_err());
+    let beams = |rays: &[lidar::Ray]| super::beams(rays, lidar::Sensor::REFERENCE, 0.0, &mut Vec::new());
+    beams(&vec![ray(1, 1.0); 9]).unwrap();
+    assert!(beams(&[ray(360, 1.0)]).is_err());
+    assert!(beams(&[ray(1, 6.5)]).is_err());
     let mut row = String::new();
     ray_row(&ray(3, 0.25), &mut row);
     assert_eq!(row, "[160000,3,0.00000000,0.00000000,1.00000000,0.00000000,0.25]");

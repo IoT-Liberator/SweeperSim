@@ -67,3 +67,27 @@ Codes are 12-bit converter codes, 0 to 4095. `sweepersim_read` gives the unit sh
 | `battery.current.charge` | A | for one code |
 | `battery.current.discharge` | A | for one code |
 | `battery.temperature.beta` | K | of the NTC |
+
+## The smallest duty that moves a wheel
+
+A wheel stands still while the motor's torque is below the friction of its gearbox: below the duty
+`friction × resistance / (torque per ampere × supply)`, or for a description without a motor model
+`friction / stall torque`. Rolling, the casters and the floor add to that,
+and a turn on the spot takes more than straight driving, so start above the figure.
+
+| Robot | Gearbox friction alone |
+|---|---|
+| `roborock_s50` | 0.15 (at 15.6 V) |
+| `roborock_s6_pure` | 0.15 |
+| `xiaomi_mijia_g1_mjstg1` | 0.15 |
+
+## The wall sensor
+
+`wall_follow.code` is one beam from the side of the robot. The code rises as the wall comes closer, but
+nothing to see reads lower than a wall at the far end of the range.
+
+| Robot | Looks | Touching the shell | At the end of its range | Nothing there |
+|---|---|---|---|---|
+| `roborock_s50` | 64 degrees to the right of straight ahead | 3415 | 1188 at 55 mm from the shell | 1023 |
+| `roborock_s6_pure` | no wall sensor | | | |
+| `xiaomi_mijia_g1_mjstg1` | no wall sensor | | | |

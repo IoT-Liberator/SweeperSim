@@ -22,8 +22,6 @@ pub(crate) const PORT_BYTES: usize = 16 << 10;
 const CONSOLE_BYTES: usize = 1 << 20;
 /// The function a firmware library exports.
 pub(crate) const EXPORT: &[u8] = b"sweepersim_firmware\0";
-/// What the libraries of the interfaces before 0.2.0 export.
-const OUTDATED: [&[u8]; 3] = [b"s50_sil_v1_create\0", b"sweepersim_sil_v2_create\0", b"s50_sil_io_v1_step\0"];
 /// A copy of a library that no other processor loads, so that its statics are
 /// its own and start fresh. Removed with this value.
 struct PrivateCopy(PathBuf);
@@ -146,7 +144,7 @@ impl Loaded {
             let has = |name: &[u8]| library.symbol(name).is_ok();
             if has(b"sweepersim_register_library_v1_supports\0") {
                 Message::LibraryIsRegisters { file }.text()
-            } else if OUTDATED.iter().any(|name| has(name)) {
+            } else if crate::sil::outdated::FIRMWARE.iter().any(|name| has(name)) {
                 Message::LibraryOutdated { file }.text()
             } else {
                 Message::LibraryUnknown { file }.text()

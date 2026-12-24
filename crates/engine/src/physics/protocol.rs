@@ -180,7 +180,7 @@ pub enum Request {
     /// grid that does not hit every boundary (1 ms against 2.5 ms) sends
     /// the `Tick` at the boundary instant itself.
     ///
-    /// The native path (`sil.rs`) passes in `duty` what its MCU plugin
+    /// A firmware session (`sil`) passes in `duty` what its motion library
     /// returns for the step: one value per step, not a PWM waveform, so no
     /// averaging over the span applies there. The averaging of
     /// `bench/closed_loop` belongs to the emulated board, whose outputs are
@@ -283,7 +283,7 @@ pub struct TickReply {
     pub rays: Vec<lidar::Ray>,
 }
 
-/// What the software-in-the-loop board model needs beyond the tick.
+/// What the board model of a firmware session needs beyond the tick.
 #[derive(Debug, Default)]
 pub struct BoardStep {
     /// Input changes of the steps since the last one was taken.

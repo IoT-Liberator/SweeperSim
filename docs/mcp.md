@@ -82,12 +82,12 @@ artifacts, scene and calls give the same results, and `session_status` returns a
 | `sim_step` | `session`, `generation`, `unit:"native_tick"`, `count?` (1, at most 10000) | Advance by steps of 1 ms. |
 | `sim_run` | `session`, `generation`, `for_ms?`, `until?`, `wait?` (true) | Advance until the time passes or a condition holds. |
 | `sim_pause` | `session` | Stop a run started with `wait:false`. |
-| `input_send` | `session`, `generation`, `kind` `button`, `uart` or `fault` | Press `start`, `dock`, `spot` or `lds_bumper` for `hold` (required, such as `200ms`, at most 1h); send `text` or `bytes_hex` (1..512 bytes) to a board; or a [fault](#faults-and-world-changes). `at_ms?` defaults to now. |
+| `input_send` | `session`, `generation`, `kind` `button`, `uart` or `fault` | Press `start`, `dock`, `spot` or `cap` for `hold` (required, such as `200ms`, at most 1h); send `text` or `bytes_hex` (1..512 bytes) to a board; or a [fault](#faults-and-world-changes). `at_ms?` defaults to now. |
 | `mcu_inspect` | `session`, `generation`, `what` `registers` or `memory`, `address?`, `bytes?` (at most 4096) | Read the MCU of a paused board. |
 | `robot_state` | `session`, `layers?` of `truth`, `sensors`, `actuators`, `board`, `link` (all) | The latest state. Ground truth is separate from what the firmware sees. |
 | `events_read` | `session` or `run`, `after?`, `limit?` (100, at most 500), `kinds?` | Paged events; pass `next` as `after`. |
 | `console_read` | `session` or `run`, `after?`, `limit?` (50, at most 500), `contains?` | Printed lines; without `after`, the last ones. |
-| `telemetry_query` | `session` or `run`, `fields?` (x, y, yaw, wheel_left, wheel_right, bumper), `from_ms?`, `to_ms?`, `max_points?` (100, at most 2000) | Decimated samples, one per 10 ms. Board sessions have only the true pose. |
+| `telemetry_query` | `session` or `run`, `fields?` (x, y, yaw, wheel.left.speed, wheel.right.speed, bumper), `from_ms?`, `to_ms?`, `max_points?` (100, at most 2000) | Decimated samples, one per 10 ms. Board sessions have only the true pose. |
 | `render` | `session` or `run`, `view?` `top` (default), `coverage`, `scan`, `map`; `format?` `png` (default) or `svg`; `max_px?` (640; 64..1600, png only); `save_as?` | A picture. An SVG over 200000 bytes needs `save_as`. |
 | `run_evaluate` | `session` or `run`, `radius_m?` (0.02..1), `assert?` | Metrics and pass or fail. |
 | `run_compare` | `a`, `b` (run ids or the open session) | Metrics side by side and where the paths diverged. |
@@ -121,11 +121,10 @@ stays readable, and `session_reset` loads the current build again.
 ## Resources
 
 `resources/list` and `sim_catalog` name them all. Besides this guide they are:
-`sweepersim://firmware-interface`; `sweepersim://robot/roborock_s50/io`;
-`sweepersim://linux-boot`; the ABI headers and Rust types under
-`sweepersim://abi/`; example libraries under `sweepersim://example/`;
-`sweepersim://abi/sweepersim_registers.h`; the robot descriptions
-(`sweepersim://robot/<id>.sdf`); the dock
+`sweepersim://firmware-interface`; `sweepersim://firmware-names`, every name a
+robot can list; `sweepersim://linux-boot`; the two C headers under
+`sweepersim://abi/`; example libraries under `sweepersim://example/`; the robot
+descriptions (`sweepersim://robot/<id>.sdf`); the dock
 (`sweepersim://dock/roborock_s50.sdf`); and the [scenes](#scenes).
 
 Prompts: `write_firmware`, `debug_crash`, `bringup_linux`.
@@ -207,12 +206,12 @@ now). `session_replay` repeats them, batch scenarios take them (`faults`, or
 | `place` | `robot` | Put down, or moved (kidnap), to `x`, `y`, `yaw` of the scene |
 | `push` | `robot` | `force_x`, `force_y` newtons in the scene frame, at most 100 |
 | `bin_removed` | `bin` | The bin switch |
-| `cap_pressed` | `lidar_cap` | The turret cap switch |
-| `wheel_stall` | `wheel_left`, `wheel_right` | Gearbox clamped: stall current, no rotation |
+| `cap_pressed` | `cap` | The turret cap switch |
+| `wheel_stall` | `wheel.left`, `wheel.right` | Gearbox clamped: stall current, no rotation |
 | `wheel_free` | same | Motor winding open: no torque, no current |
 | `encoder_disconnected` | same | No pulses |
-| `bumper_stuck` | `bumper_left`, `bumper_right` | Reads `closed` (default 1) or 0 |
-| `sensor_dark`, `sensor_blocked` | `cliff_0`..`cliff_3`, `wall`, `dock_ir_left`, `dock_ir_top`, `dock_ir_right`, `lidar` | Nothing received, or something at point-blank range (infrared receivers and lidar: nothing either way) |
+| `bumper_stuck` | `bumper.left`, `bumper.right` | Reads `closed` (default 1) or 0 |
+| `sensor_dark`, `sensor_blocked` | a floor sensor's name (such as `cliff_front_left`), `wall_follow`, `dock_ir.left`, `dock_ir.top`, `dock_ir.right`, `lidar` | Nothing received, or something at point-blank range (infrared receivers and lidar: nothing either way) |
 | `imu_bias` | `imu` | `gyro_x..z` rad/s, `accel_x..z` m/s^2 added |
 | `imu_noise` | `imu` | White noise `gyro_rms`, `accel_rms` from `seed` |
 | `processor_halt` | `ap`, `mcu` | That library is not called (firmware libraries) |
@@ -267,7 +266,7 @@ of the reachable floor (a disc of radius 0.175 m by default for built-in robots,
 the body, not the brush), distance, bumper and cliff events, odometry error of
 `@pose`, the map of `@map`, pose relative to the dock, time per `@phase`. These
 are estimates from the floor plan, not measurements of a real robot. With the
-board I/O extension or on a board, `battery` reports the state of charge,
+a robot with a charging side or on a board, `battery` reports the state of charge,
 charging time and dock contact; the pack's figures are the model's.
 
 `map` has `occupied_precision`, `free_accuracy` and `wall_recall` (ratios) and
@@ -296,7 +295,7 @@ of these, and each result says what was `seen`.
 | `{console, op?, value?, from_ms?, to_ms?}` | the count of printed lines holding the text, by default at least 1 |
 | `{still_after_ms, tolerance_m?}` | from then to the end it moves at most 0.01 m and turns at most 0.05 rad; the run must go on past that time |
 | `{pose_within: {x, y, radius_m, yaw?, yaw_tolerance_rad?}}` | it ends there |
-| `{docked: true}`, `{charging: true}` | the dock contacts or the charger are so at the end; fails without the board I/O extension or a board |
+| `{docked: true}`, `{charging: true}` | the dock contacts or the charger are so at the end; fails on a robot without a charging side |
 | `{phase_order: [names]}` | the `@phase` lines appear in this order (others may lie between) |
 
 ### Batches

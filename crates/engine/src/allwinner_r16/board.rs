@@ -82,6 +82,8 @@ pub(super) struct Board {
     pub(super) robot_map_cost: PublishCost,
     /// Changes scheduled in AP ticks.
     pub(super) faults: Vec<Fault>,
+    /// The floor sensors a fault may name.
+    pub(super) floors: Vec<String>,
     /// Pause at the first slice at or after this AP tick.
     pub(super) pause_at: Option<u64>,
     /// The board view's values as last printed.
@@ -228,6 +230,7 @@ impl Board {
             map_dump: if config.registers.ap.is_none() { MapDump::from_env() } else { None },
             klog: if config.registers.ap.is_none() { KlogGrep::from_env() } else { None },
             robot_map: None,
+            floors: config.robot.floor_names(),
             robot_map_cost: PublishCost::default(),
             faults: Vec::new(),
             pause_at: None,

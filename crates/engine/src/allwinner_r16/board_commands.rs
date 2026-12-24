@@ -63,7 +63,7 @@ impl Board {
                 }
                 Err(error) => say(out, format!("CONTROL_ERROR expected {error}"))?,
             },
-            ["fault", words @ ..] => match Fault::parse(words) {
+            ["fault", words @ ..] => match Fault::parse(words, &self.floors) {
                 Some(fault) => self.faults.push(fault),
                 None => say(out, "CONTROL_ERROR expected fault ID AT_NS|- DUR_NS|- KIND TARGET on|off [NAME=N]")?,
             },

@@ -271,6 +271,7 @@ pub(crate) struct Handle {
     scene: Arc<SceneState>,
     /// The processor slots, the navigating one first.
     lanes: Vec<String>,
+    floors: Vec<String>,
 }
 
 pub(crate) fn initial_observation(clock: Clock, scene: Arc<SceneState>, start: Pose) -> Observation {
@@ -314,6 +315,7 @@ pub(crate) struct HandleParts {
     pub start: Pose,
     pub legacy: Option<Box<dyn Write + Send>>,
     pub processors: Vec<crate::robot::ProcessorSpec>,
+    pub floors: Vec<String>,
 }
 
 impl Handle {
@@ -349,6 +351,7 @@ impl Handle {
         });
         Self {
             lanes: crate::robot::lanes(&parts.processors),
+            floors: parts.floors,
             id: parts.id,
             role: parts.role,
             mode: parts.mode,
@@ -833,7 +836,7 @@ impl Session for Handle {
             }
         }
         if let Input::Fault(spec) = &request.input {
-            if let Err(detail) = crate::physics::disturbances::Disturbance::from_spec(spec, false, &self.lanes) {
+            if let Err(detail) = crate::physics::disturbances::Disturbance::from_spec(spec, false, &self.lanes, &self.floors) {
                 return invalid(detail);
             }
         }

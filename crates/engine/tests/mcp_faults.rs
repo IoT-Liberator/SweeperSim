@@ -79,30 +79,30 @@ fn actuators_and_faults_reach_the_pins() {
     assert!(b.state()["sensors"]["lidar"]["rays_angle_rad_range_m"].as_array().unwrap().len() > 10);
 
     // A stalled wheel draws more; an open winding draws nothing.
-    b.fault("wheel_stall", "wheel_left", json!({"for_ms":300}));
-    b.fault("wheel_free", "wheel_right", json!({"for_ms":300}));
+    b.fault("wheel_stall", "wheel.left", json!({"for_ms":300}));
+    b.fault("wheel_free", "wheel.right", json!({"for_ms":300}));
     b.run(200);
     assert!(b.board("wheel.left.current").abs() > 2.0 * running, "stall");
     assert_eq!(b.board("wheel.right.current"), 0.0);
     b.run(400);
 
     // A disconnected encoder: the wheel turns, no pulses arrive.
-    b.fault("encoder_disconnected", "wheel_left", json!({}));
+    b.fault("encoder_disconnected", "wheel.left", json!({}));
     b.run(20);
-    let before = b.state()["sensors"]["encoder.left"].clone();
+    let before = b.state()["sensors"]["wheel.left.pulses"].clone();
     b.run(300);
-    let after = b.state()["sensors"]["encoder.left"].clone();
+    let after = b.state()["sensors"]["wheel.left.pulses"].clone();
     assert_eq!(before["pulses"], after["pulses"]);
     assert_eq!(after["rim_speed_m_s"], 0.0);
-    b.fault("encoder_disconnected", "wheel_left", json!({"active":false}));
+    b.fault("encoder_disconnected", "wheel.left", json!({"active":false}));
     b.press("dock"); // stop
     b.run(500);
 
     // Floor, wall, bumper, IMU, scanner.
     let floor = b.board("cliff_front_left.code");
-    b.fault("sensor_dark", "cliff_0", json!({}));
-    b.fault("sensor_blocked", "wall", json!({}));
-    b.fault("bumper_stuck", "bumper_right", json!({}));
+    b.fault("sensor_dark", "cliff_front_left", json!({}));
+    b.fault("sensor_blocked", "wall_follow", json!({}));
+    b.fault("bumper_stuck", "bumper.right", json!({}));
     b.fault("imu_bias", "imu", json!({"values":{"gyro_z":0.5}}));
     b.fault("sensor_dark", "lidar", json!({}));
     b.run(300);
@@ -110,11 +110,11 @@ fn actuators_and_faults_reach_the_pins() {
     assert!(b.board("wall_follow.code") > 3000.0);
     let state = b.state();
     assert_eq!(state["sensors"]["bumper.right"]["pressed"], true);
-    assert_eq!(state["sensors"]["cliff.0"]["no_floor"], true);
+    assert_eq!(state["sensors"]["cliff_front_left.drop"]["no_floor"], true);
     assert!((state["sensors"]["imu"]["gyro_rad_s"][2].as_f64().unwrap() - 0.5).abs() < 0.05);
     let rays = state["sensors"]["lidar"]["rays_angle_rad_range_m"].as_array().unwrap().clone();
     assert!(!rays.is_empty() && rays.iter().all(|r| r[1] == 0.0), "{rays:?}");
-    for (fault, target) in [("sensor_dark", "cliff_0"), ("sensor_blocked", "wall"), ("bumper_stuck", "bumper_right"),
+    for (fault, target) in [("sensor_dark", "cliff_front_left"), ("sensor_blocked", "wall_follow"), ("bumper_stuck", "bumper.right"),
         ("imu_bias", "imu"), ("sensor_dark", "lidar")]
     {
         b.fault(fault, target, json!({"active":false}));
@@ -126,7 +126,7 @@ fn actuators_and_faults_reach_the_pins() {
     // Bin and cap.
     b.run(300);
     b.fault("bin_removed", "bin", json!({}));
-    b.fault("cap_pressed", "lidar_cap", json!({"for_ms":100}));
+    b.fault("cap_pressed", "cap", json!({"for_ms":100}));
     b.run(20);
     assert_eq!(b.board("bin.removed"), 1.0);
     assert_eq!(b.board("cap.pressed"), 1.0);
@@ -146,13 +146,13 @@ fn actuators_and_faults_reach_the_pins() {
     b.run(1000);
     assert_eq!(b.board("wheel.left.hanging"), 1.0);
     assert_eq!(b.board("wheel.right.hanging"), 1.0);
-    assert_eq!(b.state()["sensors"]["cliff.3"]["no_floor"], true);
+    assert_eq!(b.state()["sensors"]["cliff_side_right.drop"]["no_floor"], true);
     let to = [1.0, 2.0];
     b.fault("place", "robot", json!({"values":{"x":to[0],"y":to[1],"yaw":1.0}}));
     b.run(1000);
     assert!(apart(b.position(), to) < 0.03, "{:?}", b.position());
     assert_eq!(b.board("wheel.left.hanging"), 0.0);
-    assert_eq!(b.state()["sensors"]["cliff.3"]["no_floor"], false);
+    assert_eq!(b.state()["sensors"]["cliff_side_right.drop"]["no_floor"], false);
 
     // A place inside a wall is refused.
     let refused = b.c.call("input_send", with(&b.key, json!({"kind":"fault","fault":"place","target":"robot","values":{"x":0,"y":0,"yaw":0}})));
@@ -191,7 +191,7 @@ fn a_seated_robot_charges_when_enabled_and_discharges_otherwise() {
     assert!((b.board("battery.cell.current") - 1.472).abs() < 1e-9);
     assert!(b.board("battery.soc") > soc + 0.003);
     // A dark receiver hears nothing while the others do.
-    b.fault("sensor_dark", "dock_ir_left", json!({}));
+    b.fault("sensor_dark", "dock_ir.left", json!({}));
     b.run(100);
     let (left, top) = (b.board("dock_ir.left.pulses"), b.board("dock_ir.top.pulses"));
     b.run(500);

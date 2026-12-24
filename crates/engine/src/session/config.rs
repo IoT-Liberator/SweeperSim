@@ -118,7 +118,7 @@ pub struct RobotDescriptor {
     pub scenes: Vec<SceneConfig>,
     pub signals: Vec<super::SignalDescriptor>,
     pub geometry: Geometry,
-    /// The number firmware libraries are told.
+    /// The number recordings carry.
     pub profile: u32,
     /// The processor slots, the navigating one first.
     pub processors: Vec<ProcessorInfo>,

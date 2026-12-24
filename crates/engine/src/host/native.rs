@@ -115,7 +115,8 @@ struct Pending {
 /// Publishes typed results of the ticks; owns nothing of the engine.
 struct Publisher {
     processors: Vec<ProcessorSpec>,
-    cliffs: usize,
+    /// The floor sensors' names, in the order of the floor bits.
+    floors: Vec<String>,
     sample_ms: u64,
     trace: bool,
     keys: u32,
@@ -169,13 +170,13 @@ impl Publisher {
     fn sensors(&self, at: VirtualTime, s: &crate::sil::native::Sensors) -> Vec<SensorObservation> {
         let mut list = vec![
             sensor("imu", at, SensorValue::Imu { frame: "imu".into(), accel_m_s2: s.accel, gyro_rad_s: s.gyro }),
-            sensor("encoder.left", at, SensorValue::EncoderCount { pulses: s.pulses[0], rim_speed_m_s: s.wheels[0] }),
-            sensor("encoder.right", at, SensorValue::EncoderCount { pulses: s.pulses[1], rim_speed_m_s: s.wheels[1] }),
+            sensor("wheel.left.pulses", at, SensorValue::EncoderCount { pulses: s.pulses[0], rim_speed_m_s: s.wheels[0] }),
+            sensor("wheel.right.pulses", at, SensorValue::EncoderCount { pulses: s.pulses[1], rim_speed_m_s: s.wheels[1] }),
             sensor("bumper.left", at, SensorValue::Bumper(bit(s.bumper, 0))),
             sensor("bumper.right", at, SensorValue::Bumper(bit(s.bumper, 1))),
         ];
-        for i in 0..self.cliffs {
-            list.push(sensor(&format!("cliff.{i}"), at, SensorValue::Cliff(bit(s.cliff, i))));
+        for (i, name) in self.floors.iter().enumerate() {
+            list.push(sensor(&format!("{name}.drop"), at, SensorValue::Cliff(bit(s.cliff, i))));
         }
         if let Some(rays) = &self.lidar_frame {
             list.push(sensor("lidar", at, SensorValue::LidarFrame { frame: "lidar".into(), rays: rays.clone() }));
@@ -191,8 +192,8 @@ impl Publisher {
             truth: self.truth(ms, engine.pose(), engine.z_roll_pitch()),
             sensors: self.sensors(at, engine.sensors()),
             actuators: vec![
-                ActuatorState { channel: ChannelId("motor.left".into()), duty: duty[0] },
-                ActuatorState { channel: ChannelId("motor.right".into()), duty: duty[1] },
+                ActuatorState { channel: ChannelId("wheel.left.duty".into()), duty: duty[0] },
+                ActuatorState { channel: ChannelId("wheel.right.duty".into()), duty: duty[1] },
             ],
             estimate: EstimateState::Unavailable {
                 detail: "a firmware library reports no estimate".into(),
@@ -223,17 +224,17 @@ impl Publisher {
                 shared.emit(end, StampTiming::Exact, None, Event::Sensor(value));
             }
         }
-        for i in 0..self.cliffs {
+        for (i, name) in self.floors.iter().enumerate() {
             if bit(s.cliff ^ self.cliff, i) {
-                let value = sensor(&format!("cliff.{i}"), end, SensorValue::Cliff(bit(s.cliff, i)));
+                let value = sensor(&format!("{name}.drop"), end, SensorValue::Cliff(bit(s.cliff, i)));
                 shared.emit(end, StampTiming::Exact, None, Event::Sensor(value));
             }
         }
         self.bumper = s.bumper;
         self.cliff = s.cliff;
-        for ray in s.rays[..s.ray_count as usize].iter() {
+        for ray in report.given {
             self.lidar.push(LidarRay {
-                at: ns_of_tick(ray.tick),
+                at: VirtualTime(ray.time_ns),
                 angle_rad: ray.angle,
                 range_m: (ray.metres > 0.0).then_some(ray.metres),
             });
@@ -252,7 +253,7 @@ impl Publisher {
             signal(shared, end, "wheel.right.duty", report.duty[1]);
             for (i, side) in ["left", "right"].iter().enumerate() {
                 let value = SensorValue::EncoderCount { pulses: s.pulses[i], rim_speed_m_s: s.wheels[i] };
-                shared.emit(end, StampTiming::Exact, None, Event::Sensor(sensor(&format!("encoder.{side}"), end, value)));
+                shared.emit(end, StampTiming::Exact, None, Event::Sensor(sensor(&format!("wheel.{side}.pulses"), end, value)));
             }
         }
         if let Some((text, out)) = &mut self.legacy {
@@ -388,7 +389,7 @@ impl Owner<'_> {
                 continue;
             };
             let index = match button.as_str() {
-                "lds_bumper" => 3,
+                "cap" => 3,
                 name => BUTTONS.iter().position(|b| *b == name).ok_or("unknown button")?,
             };
             let hold_ms = ceil_ms(VirtualTime(hold.0)).max(1);
@@ -409,7 +410,7 @@ impl Owner<'_> {
     fn fault(&mut self, now: u64, id: Option<u64>, spec: FaultSpec) {
         let ending = id.is_none();
         let at = VirtualTime(now * MS);
-        let applied = crate::physics::disturbances::Disturbance::from_spec(&spec, ending, &self.engine.lanes()).and_then(|d| self.engine.disturb(d));
+        let applied = crate::physics::disturbances::Disturbance::from_spec(&spec, ending, &self.engine.lanes(), &self.engine.floors()).and_then(|d| self.engine.disturb(d));
         if let Err(detail) = applied {
             if let Some(id) = id {
                 let error = SessionError::Unsupported { operation: "inject", detail };
@@ -544,7 +545,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: NativePlan, la
         engine,
         publisher: Publisher {
             processors: plan.graph.robot.processors.clone(),
-            cliffs: plan.graph.robot.cliff.len(),
+            floors: plan.graph.robot.floor_names(),
             sample_ms: plan.sample_ms,
             trace: launch.trace,
             keys: 0,

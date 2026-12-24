@@ -42,6 +42,7 @@ pub(super) fn build_input(
     scene: &Scene,
     radius: f64,
     slots: &[String],
+    floors: &[String],
 ) -> Answer<Value> {
     // No argument is dropped without a word.
     let takes: &[&str] = match args["kind"].as_str() {
@@ -56,10 +57,10 @@ pub(super) fn build_input(
             .hint(format!("It takes: {}.", takes.join(", "))));
     }
     let mut input = if args["kind"] == "fault" {
-        fault_input(args, scene, radius, slots)?
+        fault_input(args, scene, radius, slots, floors)?
     } else if args["kind"] == "uart" {
         if !board {
-            return Err(Fail::new("unsupported", "Software-in-the-loop libraries have no UART input.")
+            return Err(Fail::new("unsupported", "Firmware libraries have no UART input.")
                 .hint("UART bytes reach the application processor of board sessions only."));
         }
         let bytes = uart_bytes(args)?;
@@ -69,9 +70,9 @@ pub(super) fn build_input(
         let hold = args["hold"].as_str().ok_or_else(|| invalid("A button input needs hold, such as \"200ms\"."))?;
         let ns = hold.parse::<u64>().or_else(|_| duration_ns(hold)).ok().filter(|n| (1..=3_600_000_000_000).contains(n));
         let ns = ns.ok_or_else(|| invalid("hold must be a positive duration with a unit, such as 200ms, at most 1h."))?;
-        if board && button == "lds_bumper" {
+        if board && button == "cap" {
             // The cap switch of a board is a contact held for a time.
-            json!({"fault":"cap_pressed","target":"lidar_cap","for_ms":ns.div_ceil(1_000_000)})
+            json!({"fault":"cap_pressed","target":"cap","for_ms":ns.div_ceil(1_000_000)})
         } else {
             json!({"button":button,"hold_ns":ns})
         }
@@ -109,20 +110,15 @@ pub(super) fn check_conditions(until: &[Value], board: bool) -> Answer<()> {
 }
 
 /// The worker's form of a fault input, checked against the floor plan.
-pub(super) fn fault_input(args: &Value, scene: &Scene, radius: f64, slots: &[String]) -> Answer<Value> {
+pub(super) fn fault_input(args: &Value, scene: &Scene, radius: f64, slots: &[String], floors: &[String]) -> Answer<Value> {
     let fault = args["fault"].as_str().ok_or_else(|| invalid("A fault input needs fault and target; sim_catalog lists them."))?;
     let target = args["target"].as_str().ok_or_else(|| invalid("A fault input needs target."))?;
     let kinds = sweepersim_engine::host::fault_kinds();
-    let (_, targets, names) = kinds.iter().find(|k| k.0 == fault).ok_or_else(|| {
+    let (_, listed, names) = kinds.iter().find(|k| k.0 == fault).ok_or_else(|| {
         let known: Vec<&str> = kinds.iter().map(|k| k.0).collect();
         invalid("Unknown fault.").hint(format!("Faults: {}.", known.join(", ")))
     })?;
-    // A halt names one of the robot's processors.
-    let targets: Vec<&str> = if fault == "processor_halt" {
-        slots.iter().map(String::as_str).collect()
-    } else {
-        targets.to_vec()
-    };
+    let targets = sweepersim_engine::host::fault_targets(fault, listed, slots, floors);
     if !targets.contains(&target) {
         return Err(invalid("This fault has no such target.").hint(format!("Targets: {}.", targets.join(", "))));
     }

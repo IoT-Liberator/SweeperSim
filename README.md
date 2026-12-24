@@ -25,7 +25,7 @@
 - It does not include the tool that prepares a vendor Linux system for emulation. Without your own prepared directory, or a flash image given to the command line or MCP (`--flash`), the Allwinner R16 is not emulated.
 - It does not connect to, flash or control a real robot.
 - It is not a calibrated model. Many physical values in `robots/` are estimates and are marked as such in the files.
-- It is not a sandbox for untrusted firmware or plugins. See [SECURITY.md](SECURITY.md).
+- It is not a sandbox for untrusted firmware. See [SECURITY.md](SECURITY.md).
 
 ## Quick start
 

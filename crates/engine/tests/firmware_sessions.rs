@@ -90,7 +90,7 @@ fn a_direct_ap_robot_from_a_file_has_the_same_tools_and_says_what_is_not_modelle
     press(&mut c, &key);
     run(&mut c, &key, 4000);
     let state = c.ok("robot_state", json!({"session":key["session"]}));
-    assert!(state["sensors"]["lidar"].is_object() && state["sensors"].get("cliff.3").is_some(), "{state}");
+    assert!(state["sensors"]["lidar"].is_object() && state["sensors"].get("cliff_side_right.drop").is_some(), "{state}");
     assert!(state["board"].get("cliff_front_left.code").is_none() && state["board"].get("battery.voltage").is_none(), "{state}");
     assert!(state["board"].get("wheel.left.hanging").is_some());
     let text = console(&mut c, &key);

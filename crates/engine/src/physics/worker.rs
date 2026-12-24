@@ -27,7 +27,7 @@ pub(super) struct Span {
 // ── worker state (lives on the physics thread) ─────────────────────
 
 /// Kept private to this worker until the controller supplies matching inputs.
-/// The board and plugin paths complete the live row at different instants.
+/// The board and library paths complete the live row at different instants.
 #[derive(Debug)]
 pub struct Captured {
     pub physics: history::PhysicsV1,
@@ -598,7 +598,7 @@ impl Worker {
             }
             // Switches the board owns; see the board models.
             Bin { .. } | Cap { .. } => {}
-            // Only a software-in-the-loop session has the link.
+            // Only a firmware session has the link.
             Link { .. } | Halt { .. } => {}
         }
     }

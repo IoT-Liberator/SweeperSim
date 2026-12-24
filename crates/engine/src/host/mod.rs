@@ -102,6 +102,12 @@ pub fn fault_kinds() -> &'static [(&'static str, &'static [&'static str], &'stat
     crate::physics::disturbances::KINDS
 }
 
+/// The targets of a fault of `kind`, whose list in [`fault_kinds`] is
+/// `listed`, on a robot with these processor slots and floor sensors.
+pub fn fault_targets<'a>(kind: &str, listed: &[&'a str], slots: &'a [String], floors: &'a [String]) -> Vec<&'a str> {
+    crate::physics::disturbances::targets(kind, listed, slots, floors)
+}
+
 fn all_faults() -> BTreeSet<String> {
     fault_kinds().iter().map(|k| k.0.to_string()).collect()
 }
@@ -217,8 +223,8 @@ fn native_for(robot: &Robot) -> Capabilities {
         replay: false,
         snapshots: BTreeSet::new(),
         pins_drivable: BTreeSet::new(),
-        // The turret cap's switch is an input of software in the loop only.
-        buttons: buttons().into_iter().chain(["lds_bumper".into()]).collect(),
+        // The turret cap's switch is an input of firmware sessions only.
+        buttons: buttons().into_iter().chain(["cap".into()]).collect(),
         world_edit: false,
         fault_kinds: all_faults(),
         conditions: BTreeSet::new(),
@@ -276,7 +282,7 @@ fn emulated_for(names: &[String; 2]) -> Capabilities {
         pins_drivable: BTreeSet::new(),
         buttons: buttons(),
         world_edit: false,
-        // The processor link and halts are software-in-the-loop models.
+        // The processor link and halts belong to firmware sessions.
         fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
         conditions: BTreeSet::new(),
         matchers: BTreeSet::new(),
@@ -319,7 +325,7 @@ pub const ROBOT_RULE: &str = crate::robot::RULE;
 #[derive(Clone, Debug, PartialEq)]
 pub struct RobotFacts {
     pub id: String,
-    /// The number firmware libraries are told.
+    /// The number recordings carry.
     pub profile: u32,
     /// The processor slots: the navigating one, then the motion one.
     pub slots: Vec<String>,
@@ -331,7 +337,8 @@ pub struct RobotFacts {
     pub radius_m: f64,
     /// Bins per turn, maximum range (m) and turns per second.
     pub lidar: Option<(u64, f64, f64)>,
-    pub floor_sensors: usize,
+    /// Their names, in the description's order.
+    pub floor_sensors: Vec<String>,
     pub charging: bool,
     pub bin_switch: bool,
     pub cap_switch: bool,
@@ -351,7 +358,7 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         direct: robot.topology() == Topology::Direct,
         radius_m: robot.radius,
         lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),
-        floor_sensors: robot.cliff.len(),
+        floor_sensors: robot.floor_names(),
         charging: robot.charging.is_some(),
         bin_switch: robot.switches.is_some(),
         cap_switch: robot.model.lds_cap_trigger.is_some(),
@@ -433,6 +440,7 @@ fn existing(path: &Path, what: &str) -> SessionResult<()> {
 struct Built {
     mode: RunMode,
     processors: Vec<ProcessorSpec>,
+    floors: Vec<String>,
     plan: Box<dyn handle::Plan>,
     capabilities: Capabilities,
     start: Pose,
@@ -469,6 +477,7 @@ impl EngineHost {
         let robot = &choice.robot;
         let topology = robot.topology();
         let processors = robot.processors.clone();
+        let floors = robot.floor_names();
         if let Some(end) = config.end {
             if end.0 == 0 || end.0 > 86_400 * 1000 * MS {
                 return invalid("the end of the timeline must lie in (0, 86400 s]");
@@ -535,7 +544,7 @@ impl EngineHost {
                     scene_state,
                     battery_soc: options.battery_soc,
                 };
-                Ok(Built { mode, processors, plan: Box::new(plan), capabilities, start })
+                Ok(Built { mode, processors, floors, plan: Box::new(plan), capabilities, start })
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
                 self.build_emulated(config, Arc::new(choice.robot), mode, command, start, scene_state, options, processors)
@@ -556,6 +565,7 @@ impl EngineHost {
     ) -> SessionResult<Built> {
         use crate::sil::register_library::{Selection};
         let names = board_slots(&robot);
+        let floors = robot.floor_names();
         let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];
         let mut capabilities = emulated_for(&names);
         if options.board_access {
@@ -650,7 +660,7 @@ impl EngineHost {
             battery_soc: options.battery_soc,
             board_access: options.board_access,
         };
-        Ok(Built { mode, processors, plan: Box::new(plan), capabilities, start })
+        Ok(Built { mode, processors, floors, plan: Box::new(plan), capabilities, start })
     }
 
     /// `create` with adapter-only options.
@@ -700,6 +710,7 @@ impl EngineHost {
             start: built.start,
             legacy: options.legacy_text,
             processors: built.processors,
+            floors: built.floors,
         }));
         registry.sessions.insert(serial, handle.clone());
         if role == SessionRole::Application {

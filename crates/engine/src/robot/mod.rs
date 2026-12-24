@@ -176,6 +176,11 @@ impl Robot {
         }
     }
 
+    /// Their names, which fault targets and sensor events use.
+    pub(crate) fn floor_names(&self) -> Vec<String> {
+        self.floor_sensors().map(|s| s.name.clone()).collect()
+    }
+
     /// The floor sensors, in the description's order.
     pub(crate) fn floor_sensors(&self) -> impl Iterator<Item = &Sensor> {
         self.model.sensors.iter().filter(|s| s.name.starts_with("cliff_"))
@@ -230,7 +235,7 @@ fn rotate(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
 #[derive(Clone, Debug)]
 pub struct Model {
     pub name: String,
-    /// `sim:profile`: the number firmware libraries, recordings and the
+    /// `sim:profile`: the number recordings and the
     /// physics history carry; 0 when the file gives none.
     pub profile: u32,
     /// The first link is the root of the kinematic tree, the chassis.

@@ -272,7 +272,7 @@ impl Board {
                 self.advance_peer(true, out)?;
             }
             let ending = fault.id.is_none();
-            let d = crate::physics::disturbances::Disturbance::from_spec(&fault.spec, ending, &[])?;
+            let d = crate::physics::disturbances::Disturbance::from_spec(&fault.spec, ending, &[], &self.floors)?;
             self.peer.disturb(d)?;
             let ns = tick::ns(AP_CLOCK.tick(self.ticks()));
             say(out, format!("{} at_ns={ns}", crate::physics::disturbances::record(&fault.spec, ending)))?;

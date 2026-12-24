@@ -119,6 +119,7 @@ fn handle_with(capabilities: Capabilities, end: Option<u64>, fake: Fake) -> Hand
         start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
         legacy: None,
         processors: crate::robot::resolve_value("roborock_s50").unwrap().robot.processors,
+        floors: Vec::new(),
     })
 }
 

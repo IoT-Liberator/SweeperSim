@@ -623,7 +623,7 @@ robot_model = "Robot model"
 processors_heading = "3 · Processors"
 emulated_cpu = "Emulated, from a boot directory"
 emulated_mcu = "Emulated, from a flash image"
-native_library = "Native library"
+native_library = "Firmware library"
 not_simulated = "Not simulated (MCU bench)"
 whole_library = "One library for the whole robot"
 robot_library = "Robot library"
@@ -703,7 +703,7 @@ view_unreadable = { args = { file = "str", detail = "str" }, text = "{file} cann
 catalog_format = "The engine lists its robots in another format."
 no_linux_image = "Choose a Linux flash image."
 flash_too_large = { args = { size = "int" }, text = "The image is larger than the MCU flash ({size} KiB)." }
-library_path = "The native library path is invalid."
+library_path = "The library path is invalid."
 scene_unreadable = { args = { file = "str" }, text = "The scene {file} cannot be read." }
 telemetry_late = "Telemetry must be attached before the run starts."
 live_stream = "Cannot read the live stream."

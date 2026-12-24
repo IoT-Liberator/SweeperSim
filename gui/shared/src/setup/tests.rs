@@ -74,12 +74,12 @@ fn slots_come_from_the_catalog() {
         [
             (
                 "Processor wheels".to_owned(),
-                "Native library".to_owned(),
+                "Firmware library".to_owned(),
                 vec![File::McuLibrary]
             ),
             (
                 "Processor brain · XY1".to_owned(),
-                "Native library".to_owned(),
+                "Firmware library".to_owned(),
                 vec![File::NavigationLibrary]
             ),
         ]

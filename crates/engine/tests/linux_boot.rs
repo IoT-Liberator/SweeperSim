@@ -142,7 +142,7 @@ fn a_mainline_kernel_boots_drives_and_powers_off() {
     server.call("input_send", json!({"kind":"button","button":"start","hold":"250ms"}));
     server.run_to("init: never printed", 20_000);
     let samples = server.call("telemetry_query",
-        json!({"fields":["x","y","yaw","duty_left","duty_right","bumper"],"max_points":80}));
+        json!({"fields":["x","y","yaw","wheel.left.duty","wheel.right.duty","bumper"],"max_points":80}));
     eprintln!("-- telemetry {samples}");
     let moved = server.pose();
     let distance = (moved[0] - start[0]).hypot(moved[1] - start[1]);

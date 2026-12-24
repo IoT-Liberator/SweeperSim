@@ -27,7 +27,7 @@ impl Adapter {
             "docks":["sweepersim://dock/roborock_s50.sdf"],
             "names":"sweepersim://firmware-names lists every figure, input and output; a processor is given those of its robot that are wired to it.",
             "faults":sweepersim_engine::host::fault_kinds().iter().map(|(kind, targets, values)| {
-                let targets = if *kind == "processor_halt" { json!(model.facts.slots) } else { json!(targets) };
+                let targets = sweepersim_engine::host::fault_targets(kind, targets, &model.facts.slots, &model.facts.floor_sensors);
                 json!({"fault":kind,"targets":targets,"values":values})
             }).collect::<Vec<_>>(),
             "not_modeled":["magnetometer for firmware libraries","breakpoints","dust collection","communication faults between emulated processors on a board"],
@@ -160,7 +160,7 @@ impl Adapter {
         let record = self.record(args)?;
         let names: Vec<&str> = match args["fields"].as_array() {
             Some(list) => list.iter().filter_map(Value::as_str).collect(),
-            None => vec!["x", "y", "yaw", "wheel_left", "wheel_right", "bumper"],
+            None => vec!["x", "y", "yaw", "wheel.left.speed", "wheel.right.speed", "bumper"],
         };
         let columns: Vec<usize> = names
             .iter()

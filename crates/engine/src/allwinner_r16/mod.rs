@@ -166,7 +166,7 @@ struct Fault {
 }
 
 impl Fault {
-    fn parse(words: &[&str]) -> Option<Self> {
+    fn parse(words: &[&str], floors: &[String]) -> Option<Self> {
         use crate::session::{FaultSpec, FaultTarget, FaultValue, VirtualDuration};
         let [id, at, duration, kind, target, active, values @ ..] = words else { return None };
         let optional = |w: &str| if w == "-" { Some(None) } else { w.parse::<u64>().ok().map(Some) };
@@ -181,7 +181,7 @@ impl Fault {
             parameters,
             duration: optional(duration)?.map(VirtualDuration),
         };
-        crate::physics::disturbances::Disturbance::from_spec(&spec, false, &[]).ok()?;
+        crate::physics::disturbances::Disturbance::from_spec(&spec, false, &[], floors).ok()?;
         Some(Self { id: Some(id.parse().ok()?), at: optional(at)?.map_or(0, |ns| AP_CLOCK.cycles(tick::at_ns(ns))), spec })
     }
 }

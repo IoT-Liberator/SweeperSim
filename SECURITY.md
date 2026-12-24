@@ -6,7 +6,7 @@
 
 If the form is unavailable, open an issue titled **Request for a private security contact** with only the question “How can I reach a maintainer privately?” Wait for a private channel before sharing details.
 
-Include the commit, operating system and version, robot model, run mode (emulated or native) and observed impact. Describe the component involved: the application, the engine, the shared-memory link to the worker, the loading of images or native plugins, or the recording and export of runs. A short example using synthetic data is ideal.
+Include the commit, operating system and version, robot model, run mode (emulated or native) and observed impact. Describe the component involved: the application, the engine, the shared-memory link to the worker, the loading of images or firmware and register libraries, or the recording and export of runs. A short example using synthetic data is ideal.
 
 **Keep private data out of every report, including private advisories.** The repository contains no vendor firmware and none may be added. Do not attach firmware, flash or memory dumps, Linux images, keys, serial numbers, tokens, Wi-Fi details, account data or maps of a private home. Use invented values in examples.
 
@@ -14,7 +14,7 @@ Include the commit, operating system and version, robot model, run mode (emulate
 
 SweeperSim runs images that you supply from your own devices. Those images can contain secrets. Treat them, the runs and the exports as private data on your own computer.
 
-Native logic loaded for fast runs is a trusted local plugin. It is **not** sandboxed. Load only libraries that you built or trust.
+A firmware library or a register library runs as your own program code. It is **not** sandboxed. Load only libraries that you built or trust.
 
 The simulator does not connect to a real robot. It is not a security boundary for untrusted firmware.
 

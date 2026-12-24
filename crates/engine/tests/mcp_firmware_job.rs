@@ -130,7 +130,7 @@ impl Minimal {
     let s = key["session"].clone();
     press(&mut c, &key);
     c.ok("sim_run", with(&key, json!({"for_ms":2000})));
-    let wheels = c.ok("telemetry_query", json!({"session":s,"fields":["duty_left","wheel_left","x"],"max_points":6}));
+    let wheels = c.ok("telemetry_query", json!({"session":s,"fields":["wheel.left.duty","wheel.left.speed","x"],"max_points":6}));
     assert!(wheels["rows"].as_array().unwrap().last().unwrap()[2].as_f64().unwrap() > 0.05);
 
     // Sensors, the first contact, the picture.

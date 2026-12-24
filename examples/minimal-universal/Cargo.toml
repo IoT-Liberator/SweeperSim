@@ -10,7 +10,6 @@ description = "The smallest useful firmware: one library that is the whole robot
 # The rlib only lets the engine's tests depend on this package, so that Cargo
 # builds the library before they run.
 crate-type = ["cdylib", "rlib"]
-test = false
 
 [dependencies]
 sweepersim-firmware = { path = "../../crates/firmware" }

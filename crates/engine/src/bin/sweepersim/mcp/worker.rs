@@ -157,7 +157,11 @@ fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) -> Option<Val
         Event::Sensor(s) => {
             let id = s.sensor.0.as_str();
             let Some(SensorValue::Bumper(active) | SensorValue::Cliff(active)) = s.value else { return None };
-            let (kind, which) = id.split_once('.')?;
+            // A floor sensor's signal is its name with `.drop`.
+            let (kind, which) = match id.strip_suffix(".drop") {
+                Some(sensor) => ("cliff", sensor),
+                None => id.split_once('.')?,
+            };
             json!({"kind":kind,"which":which,"active":active})
         }
         Event::Channel { id, value: ChannelValue::Digital(level) } if id.0.starts_with("panel.key.") => {
@@ -289,11 +293,12 @@ impl Worker {
             self.pose = [pose.position_m[0], pose.position_m[1], pose.rpy_rad[2]];
             if !self.board && !obs.actuators.is_empty() {
                 let (mut duty, mut pulses, mut bumper, mut cliff) = ([0.0; 2], [0u64; 2], 0u32, 0u32);
+                let mut floors = 0u32;
                 let (mut gyro, mut accel) = ([0.0; 3], [0.0; 3]);
                 for a in &obs.actuators {
                     match a.channel.0.as_str() {
-                        "motor.left" => duty[0] = a.duty,
-                        "motor.right" => duty[1] = a.duty,
+                        "wheel.left.duty" => duty[0] = a.duty,
+                        "wheel.right.duty" => duty[1] = a.duty,
                         _ => {}
                     }
                 }
@@ -301,7 +306,7 @@ impl Worker {
                     let id = s.sensor.0.as_str();
                     match s.value.as_ref() {
                         Some(SensorValue::EncoderCount { pulses: p, rim_speed_m_s }) => {
-                            let i = usize::from(id == "encoder.right");
+                            let i = usize::from(id == "wheel.right.pulses");
                             pulses[i] = *p;
                             self.wheels[i] = *rim_speed_m_s;
                         }
@@ -310,10 +315,10 @@ impl Worker {
                             gyro = *gyro_rad_s;
                         }
                         Some(SensorValue::Bumper(true)) => bumper |= if id == "bumper.left" { 1 } else { 2 },
-                        Some(SensorValue::Cliff(true)) => {
-                            if let Some(i) = id.strip_prefix("cliff.").and_then(|n| n.parse::<u32>().ok()) {
-                                cliff |= 1 << i.min(31);
-                            }
+                        // One bit for each floor sensor, in the order they come.
+                        Some(SensorValue::Cliff(on)) => {
+                            cliff |= u32::from(*on) << floors.min(31);
+                            floors += 1;
                         }
                         Some(SensorValue::LidarFrame { rays: frame, .. }) => {
                             if frame.last().is_some_and(|r| r.at.0 > self.last_ray_at) {

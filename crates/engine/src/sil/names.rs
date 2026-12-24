@@ -495,7 +495,62 @@ fn page() -> String {
     section("Output", "Range", outputs);
     let figures = FIGURES.iter().map(|r| [r.pattern.to_string(), r.unit.into(), r.meaning.into()]).collect();
     section("Figure", "Unit", figures);
+    built_in(&mut page);
     page
+}
+
+/// What the numbers come to on the built-in robots, from their descriptions.
+#[cfg(test)]
+fn built_in(page: &mut String) {
+    use std::fmt::Write as _;
+    page.push_str(
+        "\n## The smallest duty that moves a wheel\n\n\
+         A wheel stands still while the motor's torque is below the friction of its gearbox: below the duty\n\
+         `friction × resistance / (torque per ampere × supply)`, or for a description without a motor model\n\
+         `friction / stall torque`. Rolling, the casters and the floor add to that,\n\
+         and a turn on the spot takes more than straight driving, so start above the figure.\n\n\
+         | Robot | Gearbox friction alone |\n|---|---|\n",
+    );
+    let robots: Vec<_> = sweepersim_robots::ROBOTS
+        .iter()
+        .map(|entry| (entry.name, crate::robot::resolve_value(entry.name).unwrap().robot.clone()))
+        .collect();
+    for (name, robot) in &robots {
+        let drive = robot.model.joints.iter().find(|j| j.name == "drive_left");
+        // Without a motor model, the duty is a share of the joint's stall torque.
+        let figure = drive.and_then(|drive| match robot.model.wheel_motor {
+            Some(motor) => {
+                let duty = drive.friction * motor.resistance_ohm / (motor.torque_nm_per_a * motor.reference_v);
+                Some(format!("{duty:.2} (at {} V)", motor.reference_v))
+            }
+            None => drive.effort.map(|stall| format!("{:.2}", drive.friction / stall)),
+        });
+        let _ = writeln!(page, "| `{name}` | {} |", figure.unwrap_or_else(|| "no drive".into()));
+    }
+    page.push_str(
+        "\n## The wall sensor\n\n\
+         `wall_follow.code` is one beam from the side of the robot. The code rises as the wall comes closer, but\n\
+         nothing to see reads lower than a wall at the far end of the range.\n\n\
+         | Robot | Looks | Touching the shell | At the end of its range | Nothing there |\n|---|---|---|---|---|\n",
+    );
+    for (name, robot) in &robots {
+        let Some((sensor, wall)) = robot.model.sensors.iter().find_map(|s| s.wall.as_ref().map(|w| (s, w))) else {
+            let _ = writeln!(page, "| `{name}` | no wall sensor | | | |");
+            continue;
+        };
+        let degrees = sensor.pose[5].to_degrees();
+        let side = if degrees < 0.0 { "right" } else { "left" };
+        let last = wall.counts.len() - 1;
+        let _ = writeln!(
+            page,
+            "| `{name}` | {:.0} degrees to the {side} of straight ahead | {} | {} at {:.0} mm from the shell | {} |",
+            degrees.abs(),
+            wall.near,
+            wall.counts[last],
+            last as f64 * wall.spacing,
+            wall.miss,
+        );
+    }
 }
 
 #[cfg(test)]

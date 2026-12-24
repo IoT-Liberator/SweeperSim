@@ -11,9 +11,9 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
 
-/// A library of `mcp_bench/plugin.rs`: `good` drives straight ahead for ever.
+/// A library of `mcp_bench/faulty.rs`: `good` drives straight ahead for ever.
 fn compile(dir: &Path, kind: &str) -> String {
-    client::compile_firmware(dir, "mcp_bench/plugin.rs", kind, Some(&format!("kind=\"{kind}\"")))
+    client::compile_firmware(dir, "mcp_bench/faulty.rs", kind, Some(&format!("kind=\"{kind}\"")))
 }
 
 fn server(ws: &Scratch, kinds: &[&str]) -> Client {

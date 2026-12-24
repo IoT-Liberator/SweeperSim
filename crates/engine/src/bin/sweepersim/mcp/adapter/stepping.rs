@@ -37,6 +37,11 @@ impl Adapter {
         model.map_or_else(Vec::new, |m| m.facts.slots.clone())
     }
 
+    pub(super) fn floor_sensors(&self) -> Vec<String> {
+        let model = self.current.as_ref().and_then(|l| self.models.iter().find(|m| m.facts.id == l.recipe.model));
+        model.map_or_else(Vec::new, |m| m.facts.floor_sensors.clone())
+    }
+
     pub(super) fn send_input(&mut self, input: Value) -> Answer<String> {
         let live = self.current.as_mut().expect("checked by the caller");
         if live.tickets.len() >= MAX_INPUTS {

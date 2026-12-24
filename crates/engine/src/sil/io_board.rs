@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The parts around a firmware library that asked for the board I/O
-//! extension: its outputs drive the station, pack, charger, motors and floor
-//! receivers, and their values are what it reads.
+//! The parts around a firmware library: its outputs drive the station, pack,
+//! charger, motors and floor receivers, and their values are what it reads.
 use crate::{
     dock, physics, robot,
     s50_wiring::{code, floor, power::{self, PowerCircuit}},
@@ -62,8 +61,6 @@ pub(crate) struct IoBoard {
     ir_levels: [bool; 3],
     winding_a: [f64; 2],
     applied: Outputs,
-    /// The `io::NO_*` bits of a robot that is not the S50's board.
-    absent: u32,
 }
 
 impl IoBoard {
@@ -87,25 +84,9 @@ impl IoBoard {
             board.sample(0, 0.0, false);
             board
         });
-        let mut absent = 0;
-        if robot.topology() == crate::robot::Topology::Direct {
-            absent = io::NO_CLIFF_ADC | io::NO_WALL_ADC | io::NO_SCANNER_MOTOR;
-            for (missing, bit) in [
-                (power.is_none(), io::NO_DOCK_IR),
-                (robot.model.wheel_motor.is_none(), io::NO_CURRENTS),
-                (robot.motor_feedback.is_none(), io::NO_FAN_TACH),
-                (robot.switches.is_none(), io::NO_BIN_SWITCH),
-                (robot.model.lds_cap_trigger.is_none(), io::NO_CAP_SWITCH),
-            ] {
-                if missing {
-                    absent |= bit;
-                }
-            }
-        }
         let slots = floor::slots(&robot);
         Self {
             robot,
-            absent,
             power,
             feedback,
             slots,
@@ -232,20 +213,14 @@ impl IoBoard {
         self.cliff_adc = self.slots.map(|sensor| sensor.map_or(0, |i| floor::reading(cliff & (1 << i) == 0, true)));
         self.switched.wheel_drop = wheel_drop;
         self.switched.cap = cap || self.cap_physical;
-        let mut view = self.view();
-        // Keep the newest edges if a step ever holds more than fit.
+        let view = self.view();
         self.taken.clear();
         self.taken.append(&mut self.edges);
-        let skip = self.taken.len().saturating_sub(view.ir_edges.len());
-        for (slot, edge) in view.ir_edges.iter_mut().zip(self.taken.iter().copied().skip(skip)) {
-            *slot = edge;
-            view.edge_count += 1;
-        }
         view
     }
 
     fn view(&self) -> io::Board {
-        let mut view = board_view::view(Readings {
+        board_view::view(Readings {
             cliff_adc: self.cliff_adc,
             wall_adc: self.wall.unwrap_or(0),
             wheel_current_a: self.winding_a,
@@ -258,23 +233,7 @@ impl IoBoard {
                 ir_levels: board.charging.ir.levels(),
                 pack: board.pack,
             }),
-        });
-        if self.absent != 0 {
-            view.flags |= self.absent;
-            if self.absent & io::NO_CLIFF_ADC != 0 {
-                view.cliff_adc = [0; 4];
-            }
-            if self.absent & io::NO_WALL_ADC != 0 {
-                view.wall_adc = 0;
-            }
-            if self.absent & io::NO_CURRENTS != 0 {
-                view.wheel_current_a = [0.0; 2];
-            }
-            if self.absent & io::NO_FAN_TACH != 0 {
-                view.fan_tach_hz = 0;
-            }
-        }
-        view
+        })
     }
 
     pub(crate) fn signals(&self) -> Vec<names::Published> {

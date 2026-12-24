@@ -43,8 +43,16 @@ pub fn built(dir: &Path, name: &str) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let beside = library(dir, name);
     let file = beside.file_name().expect("a library name");
-    let entries = |dir: PathBuf| fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
-    let outputs = entries(dir.join("build")).flat_map(entries).map(|hash| hash.join("out").join(file));
+    let entries = |dir: PathBuf| {
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+    };
+    let outputs = entries(dir.join("build"))
+        .flat_map(entries)
+        .map(|hash| hash.join("out").join(file));
     let time = |path: &Path| fs::metadata(path).and_then(|m| m.modified()).ok();
     let newest = outputs
         .chain([dir.join("deps").join(file)])
@@ -53,12 +61,21 @@ pub fn built(dir: &Path, name: &str) -> PathBuf {
     match newest {
         Some((when, path)) if time(&beside).map_or(true, |have| have < when) => {
             // Tests run side by side: put it there whole or not at all.
-            let part = dir.join(format!(".{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            let part = dir.join(format!(
+                ".{name}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
             fs::copy(&path, &part).unwrap();
             fs::rename(&part, &beside).unwrap();
         }
         _ => {}
     }
-    assert!(beside.is_file(), "Cargo built no {} under {}", file.to_string_lossy(), dir.display());
+    assert!(
+        beside.is_file(),
+        "Cargo built no {} under {}",
+        file.to_string_lossy(),
+        dir.display()
+    );
     beside
 }

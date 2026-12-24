@@ -106,7 +106,7 @@ cargo test --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir 
 `--fault AT_S,FAULT,TARGET[,FOR_S]`, repeatable; without `FOR_S` the fault stays.
 
 ```sh
-target/release/sweep-client run --scene room --for 60 --fault 15,wheel_free,wheel_left
+target/release/sweep-client run --scene room --for 60 --fault 15,wheel_free,wheel.left
 target/release/sweep-client run --scene room --for 60 --fault 15,sensor_blocked,lidar,10
 target/release/sweep-client run --scene room --for 60 --fault 15,link_silence,link_both,5
 target/release/sweep-client run --scene room --for 60 --fault 15,processor_halt,mcu,5
@@ -122,7 +122,7 @@ values, such as `link_drop` with a `probability`, are in `tour`
 Record what the library was given and what it answered, from the start:
 
 ```sh
-target/release/sweep-client run --scene room --for 40 --fault 15,wheel_free,wheel_left --record 25 --name fail
+target/release/sweep-client run --scene room --for 40 --fault 15,wheel_free,wheel.left --record 25 --name fail
 ```
 
 Feed the recording to the current build, without the simulator:

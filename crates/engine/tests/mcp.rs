@@ -209,7 +209,7 @@ fn stdio_both_revisions_of_the_native_s50() {
             let before = c.call("sim_step", call_args(plan["before"].clone()));
             assert_eq!(before["clock"]["committed_ns"], plan["delivery_ns"]);
             let initial = c.call("robot_state", read.clone());
-            for side in ["motor.left", "motor.right"] {
+            for side in ["wheel.left.duty", "wheel.right.duty"] {
                 assert_eq!(initial["actuators"][side].as_f64(), Some(0.0));
             }
             let ticket = c.call("input_send", call_args(plan["press"].clone()));
@@ -226,7 +226,7 @@ fn stdio_both_revisions_of_the_native_s50() {
             let observation = c.call("robot_state", read.clone());
             assert_eq!(observation["clock"]["committed_ns"], plan["stop_ns"]);
             assert!(observation["sensors"]["imu"]["accel_m_s2"].is_array());
-            assert!(observation["actuators"]["motor.left"].is_number());
+            assert!(observation["actuators"]["wheel.left.duty"].is_number());
             assert_eq!(observation["truth"]["at_ns"], plan["stop_ns"]);
             let dx = |i: usize| {
                 observation["truth"]["position_m"][i].as_f64().unwrap()

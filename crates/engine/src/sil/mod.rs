@@ -13,6 +13,7 @@
 pub(crate) mod io_board;
 pub(crate) mod firmware;
 pub(crate) mod link;
+mod outdated;
 pub mod names;
 pub mod register_library;
 pub(crate) mod recording;
@@ -55,7 +56,7 @@ pub(crate) mod native {
     pub(crate) const SCAN_MS: u64 = 40;
     pub(crate) const POSE_MS: u64 = 200;
 
-    pub use crate::pins::{Ray, Sensors};
+    pub use crate::pins::Sensors;
     use crate::pins;
     use crate::robot::Role;
     use crate::sil::link::{Link, LinkConfig};
@@ -293,6 +294,8 @@ pub(crate) mod native {
         pub z_roll_pitch: [f64; 3],
         /// Rays acquired during the tick, in scene coordinates.
         pub rays: &'a [lidar::Ray],
+        /// The rays the libraries were given in this tick.
+        pub given: &'a [sweepersim_firmware::c::Ray],
     }
 
     /// What one step's libraries drive: the wheels' duty, the board's other
@@ -509,7 +512,6 @@ pub(crate) mod native {
             engine.take_board(0, [0.0; 2]);
             engine.board.advance(0);
             engine.rays = first.rays;
-            deliver(&engine.rays, &mut engine.sensors, engine.scanner)?;
             Ok(engine)
         }
 
@@ -582,6 +584,10 @@ pub(crate) mod native {
         }
 
         /// The robot's processor slots, the navigating one first.
+        pub(crate) fn floors(&self) -> Vec<String> {
+            self.robot.floor_names()
+        }
+
         pub(crate) fn lanes(&self) -> Vec<String> {
             crate::robot::lanes(&self.robot.processors)
         }
@@ -737,14 +743,13 @@ pub(crate) mod native {
             self.rays.extend_from_slice(&last.rays);
             self.board.advance(end);
             let moved = Instant::now();
-            deliver(&self.rays, &mut self.sensors, self.scanner)?;
             let observed = Instant::now();
             let profile = &mut self.profile;
             profile.ticks += 1;
             profile.physics += moved - decided;
             profile.libraries += decided - began;
             profile.lidar += observed - moved;
-            profile.rays += u64::from(self.sensors.ray_count);
+            profile.rays += self.beams.len() as u64;
             self.ms = ms + 1;
             Ok(TickReport {
                 ms,
@@ -754,30 +759,9 @@ pub(crate) mod native {
                 pose: self.pose,
                 z_roll_pitch: self.z_roll_pitch,
                 rays: &self.rays,
+                given: &self.beams,
             })
         }
-    }
-
-    /// The libraries' view of the rays: local bearing and range only.
-    fn deliver(rays: &[lidar::Ray], sensors: &mut Sensors, scanner: lidar::Sensor) -> Result<(), String> {
-        sensors.ray_count = 0;
-        sensors.rays = [Ray::default(); 8];
-        for ray in rays {
-            if sensors.ray_count as usize == sensors.rays.len() {
-                return Err("invalid lidar ray batch".into());
-            }
-            let metres = ray.distance;
-            if ray.bin >= scanner.bins || ray.bin > u32::MAX as u64 || !(0.0..=scanner.range).contains(&metres) {
-                return Err("invalid lidar measurement".into());
-            }
-            sensors.rays[sensors.ray_count as usize] = Ray {
-                tick: ray.tick, metres,
-                // The nominal bearing of the S50, without its sector correction.
-                angle: -98.4_f64.to_radians() - std::f64::consts::TAU * ray.bin as f64 / scanner.bins as f64,
-            };
-            sensors.ray_count += 1;
-        }
-        Ok(())
     }
 
     /// The rays as firmware is given them: from the lens, with the beam's real

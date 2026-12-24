@@ -216,7 +216,7 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
                     };
                     (now == wanted, format!("{name} is {now} at the end{place}"))
                 }
-                None => (false, "this session models no dock contacts or charger (a library with the board I/O extension, or a board)".into()),
+                None => (false, "this session models no dock contacts or charger (its description has no charging side)".into()),
             }
         }
         _ => {

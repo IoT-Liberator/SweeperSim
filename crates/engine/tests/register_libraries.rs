@@ -16,7 +16,7 @@ use std::{
     process::Command,
 };
 
-fn plugin(name: &str) -> PathBuf {
+fn library_file(name: &str) -> PathBuf {
     let dir = env::var_os("SWEEPERSIM_REGISTERS_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -102,8 +102,8 @@ fn trace(text: &str, channel: u64) -> Vec<(u64, u64)> {
 #[test]
 fn two_processor_libraries_and_a_real_thumb_echo() {
     let temp = Scratch::new();
-    let ap = plugin("s50_ap_registers");
-    let mcu = plugin("s50_mcu_registers");
+    let ap = library_file("s50_ap_registers");
+    let mcu = library_file("s50_mcu_registers");
     let frame = temp.0.join("echo.bin");
     fs::write(&frame, echo()).unwrap();
     let mut baseline = None;
@@ -251,12 +251,12 @@ fn board_abi_inherits_each_unused_argument_independently() {
                     session,
                     ap,
                     2,
-                    cpath(&plugin("s50_ap_registers")).as_ptr()
+                    cpath(&library_file("s50_ap_registers")).as_ptr()
                 ),
                 0
             );
             let path = if kind == 2 {
-                cpath(&plugin("s50_mcu_registers"))
+                cpath(&library_file("s50_mcu_registers"))
             } else {
                 image.clone()
             };
@@ -378,7 +378,7 @@ fn two_robots_in_turn() {
     let edited = temp.0.join("edited.sdf");
     let sdf = include_str!("../../../robots/s50/robot.sdf");
     fs::write(&edited, sdf.replace("</sdf>", "<!-- edited -->\n</sdf>")).unwrap();
-    let slot = |name: &str| SlotImage::RegisterLibrary { path: plugin(name) };
+    let slot = |name: &str| SlotImage::RegisterLibrary { path: library_file(name) };
     let host = EngineHost::new(Default::default());
     for sdf in [PathBuf::from("builtin:roborock_s50"), edited] {
         let config = SessionConfig {
@@ -414,7 +414,7 @@ fn a_robot_nobody_named() {
     let temp = Scratch::new();
     let image = temp.0.join("echo.bin");
     fs::write(&image, echo()).unwrap();
-    let (mcu, ap) = (plugin("s50_mcu_registers"), plugin("s50_ap_registers"));
+    let (mcu, ap) = (library_file("s50_mcu_registers"), library_file("s50_ap_registers"));
     let sdf = include_str!("../../../robots/s50/robot.sdf")
         .replace("<model name=\"roborock_s50\">", "<model name=\"nobody\">");
     let run_text = |name: &str, text: &str, slots: &[String]| {
@@ -434,7 +434,7 @@ fn a_robot_nobody_named() {
         let text = sdf.replace("tightly_coupled=\"false\"", &format!("tightly_coupled=\"{coupling}\""));
         run_text(coupling, &text, slots)
     };
-    let firmware = ["--processor".into(), format!("all=library:{}", plugin("minimal_universal").display())];
+    let firmware = ["--processor".into(), format!("all=library:{}", library_file("minimal_universal").display())];
     let both = |ap_slot: &str, mcu_slot: &str| [registers(ap_slot, &ap), registers(mcu_slot, &mcu)].concat();
     let mixed = |ap_slot: &str| {
         let image = ["--custom-firmware".to_string(), image.display().to_string()];
@@ -480,7 +480,7 @@ fn a_library_is_named_for_what_it_is() {
     let mut compiler = Command::new(if cfg!(windows) { "clang" } else { "cc" });
     compiler.args(["-shared", "-fPIC", "-o"]).arg(&old).arg(&source);
     assert!(compiler.status().unwrap().success());
-    let (registers_library, firmware) = (plugin("s50_mcu_registers"), plugin("minimal_universal"));
+    let (registers_library, firmware) = (library_file("s50_mcu_registers"), library_file("minimal_universal"));
     let said = |slot: &str, kind: &str, file: &Path| {
         let out = command()
             .arg("--processor")

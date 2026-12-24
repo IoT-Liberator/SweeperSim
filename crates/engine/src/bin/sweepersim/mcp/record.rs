@@ -10,8 +10,9 @@ use std::sync::Arc;
 /// Columns of a sample row, in the worker's order. Board sessions fill the
 /// first four only.
 pub const COLUMNS: [&str; 15] = [
-    "t_ms", "x", "y", "yaw", "duty_left", "duty_right", "wheel_left", "wheel_right", "pulses_left", "pulses_right",
-    "bumper", "cliff", "gyro_z", "accel_x", "accel_y",
+    "t_ms", "x", "y", "yaw", "wheel.left.duty", "wheel.right.duty", "wheel.left.speed", "wheel.right.speed",
+    "wheel.left.pulses", "wheel.right.pulses",
+    "bumper", "cliff", "imu.gyro.z", "imu.accel.x", "imu.accel.y",
 ];
 const MAX_EVENTS: usize = 100_000;
 const MAX_LINES: usize = 20_000;
@@ -413,7 +414,7 @@ impl Record {
         });
         let mut energy = json!({"modeled": battery.is_some(), "duty_seconds": round(effort), "note": "sum of |duty| over time"});
         if battery.is_none() {
-            energy["note"] = json!("no battery in this session (needs the board I/O extension or a board); sum of |duty| over time");
+            energy["note"] = json!("no battery in this session (the description has no charging side); sum of |duty| over time");
         }
         let mut metrics = json!({
             "duration_s": round(duration),

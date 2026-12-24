@@ -65,7 +65,7 @@ type Destroy = unsafe extern "C" fn(*mut c_void);
 /// Why `path`, which lacks the functions, is not a register library.
 fn other_kind(library: &Library, path: &Path) -> String {
     let file = &path.display().to_string();
-    if library.symbol(b"sweepersim_node_v1_supports\0").is_ok() {
+    if library.symbol(crate::sil::outdated::REGISTERS).is_ok() {
         Message::LibraryRegistersOutdated { file }.text()
     } else if library.symbol(crate::sil::firmware::EXPORT).is_ok() {
         Message::LibraryIsFirmware { file }.text()

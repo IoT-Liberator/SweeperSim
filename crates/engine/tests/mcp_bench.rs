@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 fn compile(dir: &Path, kind: &str) -> String {
-    client::compile_firmware(dir, "mcp_bench/plugin.rs", kind, Some(&format!("kind=\"{kind}\"")))
+    client::compile_firmware(dir, "mcp_bench/faulty.rs", kind, Some(&format!("kind=\"{kind}\"")))
 }
 
 fn register(c: &mut Client, id: &str, kind: &str, path: &str) {
@@ -76,7 +76,7 @@ fn observe_evaluate_render_and_export() {
     assert!(run["summary"]["bumps"].is_u64());
 
     let state = c.ok("robot_state", json!({"session":s}));
-    for field in ["imu", "encoder.left", "bumper.right", "cliff.0", "lidar"] {
+    for field in ["imu", "wheel.left.pulses", "bumper.right", "cliff_front_left.drop", "lidar"] {
         assert!(state["sensors"][field].is_object(), "{field}: {state}");
     }
     // At rest on z, a level robot reads about one g.
@@ -84,8 +84,8 @@ fn observe_evaluate_render_and_export() {
     let only = c.ok("robot_state", json!({"session":s,"layers":["truth"]}));
     assert!(only.get("sensors").is_none());
 
-    let t = c.ok("telemetry_query", json!({"session":s,"fields":["x","y","duty_left","bumper"],"from_ms":0,"to_ms":1000,"max_points":10}));
-    assert_eq!(t["columns"], json!(["t_ms","x","y","duty_left","bumper"]));
+    let t = c.ok("telemetry_query", json!({"session":s,"fields":["x","y","wheel.left.duty","bumper"],"from_ms":0,"to_ms":1000,"max_points":10}));
+    assert_eq!(t["columns"], json!(["t_ms","x","y","wheel.left.duty","bumper"]));
     assert!((5..=11).contains(&t["rows"].as_array().unwrap().len()), "{t}");
     c.fails("telemetry_query", json!({"session":s,"fields":["nope"]}), "invalid_argument");
 
@@ -144,7 +144,7 @@ fn run_conditions_async_runs_and_the_turret_cap() {
     assert_eq!(near["advanced_ms"], 10);
     c.fails("sim_run", with(&key, json!({"until":[{"type":"position","x":1.0}]})), "invalid_argument");
 
-    let cap = c.ok("input_send", with(&key, json!({"kind":"button","button":"lds_bumper","hold":"20ms"})));
+    let cap = c.ok("input_send", with(&key, json!({"kind":"button","button":"cap","hold":"20ms"})));
     c.ok("sim_step", with(&key, json!({"unit":"native_tick","count":30})));
     let status = c.ok("session_status", json!({"session":s,"input_tickets":[cap["ticket"]]}));
     assert_eq!(status["inputs"][0]["status"], "applied", "{status}");
@@ -425,7 +425,7 @@ fn workspace_limits_and_scenes() {
     }
 }
 
-/// The other public models drive a client's library in software in the loop.
+/// The other public models drive a client's library with no chip emulated.
 #[test]
 fn other_public_models() {
     let ws = Scratch::new("models");

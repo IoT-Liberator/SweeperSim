@@ -41,7 +41,7 @@ const MAX_RUNS: usize = 32;
 const MAX_ARTIFACTS: usize = 32;
 const MAX_SCENES: usize = 32;
 const MAX_SCENARIOS: usize = 32;
-const BUTTONS: [&str; 4] = ["start", "dock", "spot", "lds_bumper"];
+const BUTTONS: [&str; 4] = ["start", "dock", "spot", "cap"];
 
 #[derive(Clone, Default)]
 struct Options {
@@ -370,7 +370,8 @@ impl Adapter {
         if at.is_some_and(|at| at < now) {
             return Err(invalid(format!("at_ms is in the past: virtual time is {now} ms.")));
         }
-        let input = build_input(args, &["session", "generation", "kind"], board, &scene, radius, &slots)?;
+        let floors = self.floor_sensors();
+        let input = build_input(args, &["session", "generation", "kind"], board, &scene, radius, &slots, &floors)?;
         let ticket = self.send_input(input)?;
         let mut reply = envelope(self.current.as_ref().expect("open"));
         reply["ticket"] = json!(ticket);
@@ -450,7 +451,7 @@ fn describe(model: &Model) -> Value {
     let lidar = f.lidar.map(|(bins, range, hz)| json!({"bins":bins,"range_m":range,"turns_per_s":hz}));
     let mut entry = json!({"id":f.id,"firmware_libraries":true,"board_sessions":f.board,
         "processors":if f.direct { 1 } else { 2 },
-        "body_radius_m":f.radius_m,"lidar":lidar,"floor_sensors":f.floor_sensors,"charging":f.charging});
+        "body_radius_m":f.radius_m,"lidar":lidar,"floor_sensors":f.floor_sensors.len(),"charging":f.charging});
     if model.builtin {
         entry["model"] = json!(format!("sweepersim://robot/{}.sdf", f.id));
     } else {

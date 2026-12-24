@@ -5,7 +5,7 @@
 use crate::messages::Message;
 use crate::sil::firmware::Loaded;
 use std::path::{Path, PathBuf};
-use sweepersim_firmware::recording::{self, Recording};
+use sweepersim_firmware::recording::{Recording};
 
 /// The first output that is not what was recorded.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,9 +40,7 @@ pub fn recorded_processors(recording: &Path) -> Option<Vec<String>> {
 /// a result, not an error.
 pub fn replay(recording: &Path, libraries: &[(String, PathBuf)]) -> Result<Report, String> {
     let shown = |e: std::io::Error| format!("{}: {e}", recording.display());
-    let mut start = [0; 8];
-    std::io::Read::read_exact(&mut std::fs::File::open(recording).map_err(shown)?, &mut start).map_err(shown)?;
-    if &start == recording::OUTDATED_MAGIC {
+    if crate::sil::outdated::recording(recording) {
         return Err(Message::LibraryRecordingOutdated.text());
     }
     let recording = Recording::open(recording).map_err(shown)?;
