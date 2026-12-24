@@ -715,7 +715,7 @@ pub fn menu(
     let menu = gio::Menu::new();
     let main = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
-        .tooltip_text(&s::menu_main_tip("F10"))
+        .tooltip_text(&s::menu_main_tip(&shortcuts::label(shortcuts::MAIN_MENU)))
         .menu_model(&menu)
         .build();
     let actions = Actions { app, win, menu };
@@ -756,22 +756,29 @@ fn session_actions(
     side: &adw::OverlaySplitView,
 ) {
     let win = actions.win;
-    for (i, name) in ["sim", "focus", "mechanics"].iter().enumerate() {
+    for (name, key) in [
+        ("sim", shortcuts::SIMULATION),
+        ("focus", shortcuts::MCU_FOCUS),
+        ("mechanics", shortcuts::MECHANICS),
+    ] {
         let p = pages.clone();
-        let n = *name;
         actions.add(
             name,
             "",
-            &format!("<Control>{}", i + 1),
-            Box::new(move || p.set_visible_child_name(n)),
+            key,
+            Box::new(move || p.set_visible_child_name(name)),
         );
     }
-    for ch in ['A', 'B', 'C'] {
+    for (ch, key) in [
+        ('A', shortcuts::PANEL_KEY_A),
+        ('B', shortcuts::PANEL_KEY_B),
+        ('C', shortcuts::PANEL_KEY_C),
+    ] {
         let s = st.clone();
         actions.add(
             &format!("key-{ch}"),
             "",
-            &format!("<Alt>{ch}"),
+            key,
             Box::new(move || s.borrow_mut().key(ch)),
         );
     }
@@ -780,7 +787,7 @@ fn session_actions(
     actions.add(
         "open",
         &s::menu_open_scene(),
-        "<Control>o",
+        shortcuts::OPEN_SCENE,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 let state = s.clone();
@@ -798,7 +805,7 @@ fn session_actions(
     actions.add(
         "settings",
         &s::menu_session_settings(),
-        "<Control>comma",
+        shortcuts::SESSION_SETTINGS,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 settings(&s, &w)
@@ -809,14 +816,14 @@ fn session_actions(
     actions.add(
         "sidebar",
         &s::menu_show_robot(),
-        "<Control>i",
+        shortcuts::ROBOT_SIDEBAR,
         Box::new(move || b.set_show_sidebar(!b.shows_sidebar())),
     );
     let inspector = inspector_action(st, win);
     actions.add(
         "inspect",
         &s::menu_inspector_window(),
-        "<Control><Shift>i",
+        shortcuts::INSPECTOR,
         Box::new(move || inspector.emit_clicked()),
     );
     let s = st.clone();
@@ -824,7 +831,7 @@ fn session_actions(
     actions.add(
         "play",
         "",
-        "space",
+        shortcuts::RUN_PAUSE,
         Box::new(move || {
             if w.upgrade()
                 .and_then(|w| gtk::prelude::GtkWindowExt::focus(&w))
@@ -836,12 +843,17 @@ fn session_actions(
         }),
     );
     let s = st.clone();
-    actions.add("step", "", "F8", Box::new(move || s.borrow_mut().advance()));
+    actions.add(
+        "step",
+        "",
+        shortcuts::STEP,
+        Box::new(move || s.borrow_mut().advance()),
+    );
     let s = st.clone();
     actions.add(
         "restart",
         "",
-        "<Control>r",
+        shortcuts::RESTART,
         Box::new(move || {
             let mut s = s.borrow_mut();
             let opt = s.settings.clone();
@@ -852,7 +864,7 @@ fn session_actions(
     actions.add(
         "stop",
         &s::menu_stop_session(),
-        "<Control>period",
+        shortcuts::STOP,
         Box::new(move || s.borrow_mut().stop()),
     );
 }
@@ -944,7 +956,7 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     actions.add(
         "quit",
         &s::menu_quit(),
-        "<Control>q",
+        shortcuts::QUIT,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
                 w.close()
@@ -955,7 +967,7 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     actions.add(
         "menu",
         "",
-        "F10",
+        shortcuts::MAIN_MENU,
         Box::new(move || {
             if let Some(b) = m.upgrade() {
                 b.popup()
@@ -966,21 +978,42 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
     actions.add(
         "shortcuts",
         &s::menu_shortcuts(),
-        "<Control>question",
+        shortcuts::SHORTCUTS,
         Box::new(move || {
             if let Some(w) = w.upgrade() {
+                let view = [
+                    shortcuts::SIMULATION,
+                    shortcuts::MCU_FOCUS,
+                    shortcuts::MECHANICS,
+                ];
+                let panel = [
+                    shortcuts::PANEL_KEY_A,
+                    shortcuts::PANEL_KEY_B,
+                    shortcuts::PANEL_KEY_C,
+                ];
+                // `Ctrl+1 / 2 / 3`: the modifier once for a run of keys.
+                let row = |keys: [&str; 3]| {
+                    let [a, b, c] = keys;
+                    format!(
+                        "{} / {} / {}",
+                        shortcuts::label(a),
+                        shortcuts::key(b),
+                        shortcuts::key(c)
+                    )
+                };
+                let one = shortcuts::label;
                 let body = [
-                    (s::shortcut_space().as_str(), s::cmd_run_or_pause()),
-                    ("F8", s::cmd_step()),
-                    ("Ctrl + R", s::cmd_reset()),
-                    ("Ctrl + .", s::cmd_stop()),
-                    ("Ctrl + 1 / 2 / 3", s::shortcut_switch_view()),
-                    ("Ctrl + I", s::shortcut_robot_sidebar()),
-                    ("Ctrl + Shift + I", s::inspector_short()),
-                    ("Alt + A / B / C", s::shortcut_physical_keys()),
-                    ("Ctrl + O", s::open_panel_title()),
-                    ("Ctrl + ,", s::settings_title()),
-                    ("F10", s::menu_main()),
+                    (one(shortcuts::RUN_PAUSE), s::cmd_run_or_pause()),
+                    (one(shortcuts::STEP), s::cmd_step()),
+                    (one(shortcuts::RESTART), s::cmd_reset()),
+                    (one(shortcuts::STOP), s::cmd_stop()),
+                    (row(view), s::shortcut_switch_view()),
+                    (one(shortcuts::ROBOT_SIDEBAR), s::shortcut_robot_sidebar()),
+                    (one(shortcuts::INSPECTOR), s::inspector_short()),
+                    (row(panel), s::shortcut_physical_keys()),
+                    (one(shortcuts::OPEN_SCENE), s::open_panel_title()),
+                    (one(shortcuts::SESSION_SETTINGS), s::settings_title()),
+                    (one(shortcuts::MAIN_MENU), s::menu_main()),
                 ]
                 .map(|(key, what)| format!("{key}    {what}"))
                 .join("\n");

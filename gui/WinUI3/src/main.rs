@@ -36,22 +36,52 @@ fn shell_markup() -> String {
             format!("<ComboBoxItem Content=\"{title}\"/>")
         })
         .collect();
-    with_choices(s::xaml(include_str!("shell.xaml"))).replace(
+    filled(s::xaml(include_str!("shell.xaml"))).replace(
         "<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->",
         &items,
     )
 }
-/// The markup with the shared lists in the pickers that offer them.
-fn with_choices(markup: String) -> String {
-    use sweepersim_gui_shared::choices;
+/// The markup with the shared lists in the pickers that offer them, and the
+/// shared shortcuts where it names them.
+fn filled(markup: String) -> String {
+    use sweepersim_gui_shared::{choices, shortcuts};
     let items = |labels: Vec<String>| -> String {
         let item = |label| format!("<ComboBoxItem Content=\"{label}\"/>");
         labels.iter().map(item).collect()
     };
-    markup
+    let mut markup = markup
         .replace("<!-- SPEEDS -->", &items(choices::speed_labels()))
         .replace("<!-- SPANS -->", &items(choices::span_labels()))
-        .replace("<!-- STEPS -->", &items(choices::step_labels()))
+        .replace("<!-- STEPS -->", &items(choices::step_labels()));
+    for (name, accelerator) in [
+        ("OPEN", shortcuts::OPEN_SCENE),
+        ("STOP", shortcuts::STOP),
+        ("RESTART", shortcuts::RESTART),
+        ("STEP", shortcuts::STEP),
+        ("SIMULATION", shortcuts::SIMULATION),
+        ("MCU_FOCUS", shortcuts::MCU_FOCUS),
+        ("MECHANICS", shortcuts::MECHANICS),
+        ("KEY_A", shortcuts::PANEL_KEY_A),
+        ("KEY_B", shortcuts::PANEL_KEY_B),
+        ("KEY_C", shortcuts::PANEL_KEY_C),
+        ("INSPECTOR", shortcuts::INSPECTOR),
+        ("ANALYZER", shortcuts::ANALYZER_WINDOW),
+    ] {
+        // XAML calls Alt the menu key.
+        let held: Vec<&str> = shortcuts::modifiers(accelerator)
+            .map(|m| if m == "Alt" { "Menu" } else { m })
+            .collect();
+        let held = if held.is_empty() {
+            "None".to_owned()
+        } else {
+            held.join(",")
+        };
+        markup = markup
+            .replace(&format!("%{name}%"), &shortcuts::label(accelerator))
+            .replace(&format!("%{name}.key%"), &shortcuts::key(accelerator))
+            .replace(&format!("%{name}.modifiers%"), &held);
+    }
+    markup
 }
 fn get<T: Interface>(root: &Grid, name: &str) -> Result<T> {
     root.FindName(&HSTRING::from(name))?.cast()

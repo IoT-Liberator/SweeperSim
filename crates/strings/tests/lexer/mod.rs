@@ -129,8 +129,8 @@ pub fn markup(source: &str) -> Vec<Literal> {
                     let end = rest[at..].find(')').map_or(rest.len(), |e| at + e + 1);
                     rest.replace_range(at..end, "");
                 }
-                // Key names and file types in parentheses are not translated.
-                for start in ["(Ctrl+", "(Alt+", "(F", "(Space)", "(Esc)", "(.dll)"] {
+                // Key names, shortcuts to be filled in and file types in parentheses are not translated.
+                for start in ["(Ctrl+", "(Alt+", "(F", "(Space)", "(Esc)", "(.dll)", "(%"] {
                     if let Some(at) = rest.find(start) {
                         let end = rest[at..].find(')').map_or(rest.len(), |e| at + e + 1);
                         rest.replace_range(at..end, "");

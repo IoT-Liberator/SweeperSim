@@ -75,7 +75,7 @@ Limits: single items inside a drawing are not focus targets on Windows and Fedor
 | Space | Run, pause, resume |
 | Ctrl+. | Stop |
 | Ctrl+R | Restart the session |
-| F10 | Step |
+| F8 | Step |
 | Ctrl+1, Ctrl+2, Ctrl+3 | Simulation, MCU Focus, Mechanics |
 | Ctrl+O | Session settings |
 | Alt+A, Alt+B, Alt+C | Physical keys |

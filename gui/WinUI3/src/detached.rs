@@ -24,7 +24,7 @@ impl Detached {
                 include_str!("inspector.xaml"),
             )
         };
-        let root: Grid = XamlReader::Load(&HSTRING::from(with_choices(s::xaml(markup))))?.cast()?;
+        let root: Grid = XamlReader::Load(&HSTRING::from(filled(s::xaml(markup))))?.cast()?;
         let win = ui.window(&title, w, h).map_err(fail)?;
         let plot = if scope {
             let plot = ui.canvas().map_err(fail)?;

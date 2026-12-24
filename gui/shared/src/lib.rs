@@ -18,6 +18,7 @@ pub mod scene_view;
 pub mod session;
 pub mod settings;
 pub mod setup;
+pub mod shortcuts;
 mod stream;
 pub mod strings;
 pub mod timeline;

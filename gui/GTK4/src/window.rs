@@ -436,9 +436,18 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
     step.set_icon_name("media-skip-forward-symbolic");
     reset.set_icon_name("view-refresh-symbolic");
     for (b, title) in [
-        (&play, s::cmd_run_pause_tip(&s::shortcut_space())),
-        (&step, s::cmd_tip(&s::cmd_step(), "F8")),
-        (&reset, s::cmd_tip(&s::cmd_reset(), "Ctrl+R")),
+        (
+            &play,
+            s::cmd_run_pause_tip(&shortcuts::label(shortcuts::RUN_PAUSE)),
+        ),
+        (
+            &step,
+            s::cmd_tip(&s::cmd_step(), &shortcuts::label(shortcuts::STEP)),
+        ),
+        (
+            &reset,
+            s::cmd_tip(&s::cmd_reset(), &shortcuts::label(shortcuts::RESTART)),
+        ),
     ] {
         b.set_tooltip_text(Some(&title));
         header.pack_start(b);
@@ -675,13 +684,25 @@ fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> RobotCard {
     pad(&keys, 4);
     keys.append(&label(&s::shortcut_physical_keys(), "caption"));
     let mut key_buttons = vec![];
-    for (ch, txt) in [
-        ('A', format!("A   {}", s::keys_start())),
-        ('B', format!("B   {}", s::keys_dock())),
-        ('C', format!("C   {}", s::keys_spot())),
+    for (ch, txt, key) in [
+        (
+            'A',
+            format!("A   {}", s::keys_start()),
+            shortcuts::PANEL_KEY_A,
+        ),
+        (
+            'B',
+            format!("B   {}", s::keys_dock()),
+            shortcuts::PANEL_KEY_B,
+        ),
+        (
+            'C',
+            format!("C   {}", s::keys_spot()),
+            shortcuts::PANEL_KEY_C,
+        ),
     ] {
         let b = action(state, &txt, move |s| s.key(ch));
-        b.set_tooltip_text(Some(&format!("{txt} · Alt+{ch}")));
+        b.set_tooltip_text(Some(&format!("{txt} · {}", shortcuts::label(key))));
         b.remove_css_class("flat");
         b.add_css_class("caption-heading");
         b.set_hexpand(true);

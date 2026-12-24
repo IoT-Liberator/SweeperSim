@@ -22,7 +22,7 @@ use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
     channel_name, choices,
     robot_model::{self, MAX_ID, ROBOTS},
-    scene, Session, Settings, CHANNEL_COUNT, HZ,
+    scene, shortcuts, Session, Settings, CHANNEL_COUNT, HZ,
 };
 
 type Shared = Rc<RefCell<State>>;

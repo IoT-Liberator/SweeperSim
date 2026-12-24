@@ -12,15 +12,15 @@
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <Grid x:Name="SessionBar" ColumnSpacing="8" MinHeight="40">
   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-  <Button x:Name="Settings" ToolTipService.ToolTip="$(settings.title) (Ctrl+O)" AccessKey="O">
-   <Button.KeyboardAccelerators><KeyboardAccelerator Key="O" Modifiers="Control"/></Button.KeyboardAccelerators>
+  <Button x:Name="Settings" ToolTipService.ToolTip="$(settings.title) (%OPEN%)" AccessKey="O">
+   <Button.KeyboardAccelerators><KeyboardAccelerator Key="%OPEN.key%" Modifiers="%OPEN.modifiers%"/></Button.KeyboardAccelerators>
    <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock x:Name="RobotName" Text="$(robot.title)"/><FontIcon Glyph="&#xE70D;" FontSize="12"/></StackPanel>
   </Button>
   <CommandBar Grid.Column="1" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" Background="Transparent" HorizontalAlignment="Left" VerticalAlignment="Center">
    <AppBarButton x:Name="Play" Label="$(cmd.pause)" AccessKey="P" ToolTipService.ToolTip="$(cmd.run_or_pause) (Space)"><AppBarButton.Icon><FontIcon x:Name="PlayIcon" Glyph="&#xE769;"/></AppBarButton.Icon></AppBarButton>
-<AppBarButton x:Name="Stop" Icon="Stop" Label="$(cmd.stop)" AccessKey="X" ToolTipService.ToolTip="$(cmd.stop) (Ctrl+.)"></AppBarButton>
-<AppBarButton x:Name="Restart" Icon="Refresh" Label="$(cmd.reset)" AccessKey="R" ToolTipService.ToolTip="$(cmd.reset) (Ctrl+R)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="R" Modifiers="Control"/></AppBarButton.KeyboardAccelerators></AppBarButton>
-<AppBarButton x:Name="Step" Icon="Next" Label="$(cmd.step)" AccessKey="S" ToolTipService.ToolTip="$(cmd.step) (F10)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="F10"/></AppBarButton.KeyboardAccelerators></AppBarButton>
+<AppBarButton x:Name="Stop" Icon="Stop" Label="$(cmd.stop)" AccessKey="X" ToolTipService.ToolTip="$(cmd.stop) (%STOP%)"></AppBarButton>
+<AppBarButton x:Name="Restart" Icon="Refresh" Label="$(cmd.reset)" AccessKey="R" ToolTipService.ToolTip="$(cmd.reset) (%RESTART%)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="%RESTART.key%" Modifiers="%RESTART.modifiers%"/></AppBarButton.KeyboardAccelerators></AppBarButton>
+<AppBarButton x:Name="Step" Icon="Next" Label="$(cmd.step)" AccessKey="S" ToolTipService.ToolTip="$(cmd.step) (%STEP%)"><AppBarButton.KeyboardAccelerators><KeyboardAccelerator Key="%STEP.key%" Modifiers="%STEP.modifiers%"/></AppBarButton.KeyboardAccelerators></AppBarButton>
   </CommandBar>
   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
   <ComboBox x:Name="Speed" AccessKey="V" ToolTipService.ToolTip="$(cmd.speed) (Alt+V)" AutomationProperties.Name="$(cmd.speed_long)" SelectedIndex="2"><!-- SPEEDS --></ComboBox>
@@ -29,9 +29,9 @@
  </Grid>
  <NavigationView Grid.Row="1" x:Name="Nav" PaneDisplayMode="Auto" ExpandedModeThresholdWidth="1580" CompactModeThresholdWidth="1110" IsPaneOpen="False" OpenPaneLength="184" CompactPaneLength="48" IsSettingsVisible="True" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="True" IsTitleBarAutoPaddingEnabled="False" AlwaysShowHeader="False">
  <NavigationView.MenuItems>
- <NavigationViewItem x:Name="Sim" Content="$(screen.simulation)" Icon="AllApps" ToolTipService.ToolTip="$(screen.simulation) (Ctrl+1)"/>
-<NavigationViewItem x:Name="Focus" Content="$(screen.mcu_focus)" Icon="Setting" ToolTipService.ToolTip="$(screen.mcu_focus) (Ctrl+2)"/>
-<NavigationViewItem x:Name="Mech" Content="$(screen.mechanics)" Icon="Repair" ToolTipService.ToolTip="$(screen.mechanics) (Ctrl+3)"/>
+ <NavigationViewItem x:Name="Sim" Content="$(screen.simulation)" Icon="AllApps" ToolTipService.ToolTip="$(screen.simulation) (%SIMULATION%)"/>
+<NavigationViewItem x:Name="Focus" Content="$(screen.mcu_focus)" Icon="Setting" ToolTipService.ToolTip="$(screen.mcu_focus) (%MCU_FOCUS%)"/>
+<NavigationViewItem x:Name="Mech" Content="$(screen.mechanics)" Icon="Repair" ToolTipService.ToolTip="$(screen.mechanics) (%MECHANICS%)"/>
  </NavigationView.MenuItems>
  <Grid Padding="6,0,0,0" ColumnSpacing="10">
  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -136,14 +136,14 @@
     <Grid x:Name="Twin" Height="218" AutomationProperties.Name="$(robot.sensors)"/>
     <StackPanel x:Name="RobotKeys" Orientation="Horizontal" Spacing="6" Padding="10,6">
      <TextBlock Text="$(shortcut.physical_keys)" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
-     <Button x:Name="Start" Content="A   $(keys.start)" ToolTipService.ToolTip="$(keys.start) (Alt+A)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="A" Modifiers="Menu"/></Button.KeyboardAccelerators></Button>
-<Button x:Name="Home" Content="B   $(keys.dock)" ToolTipService.ToolTip="$(keys.dock) (Alt+B)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="B" Modifiers="Menu"/></Button.KeyboardAccelerators></Button>
-<Button x:Name="Spot" Content="C   $(keys.spot)" ToolTipService.ToolTip="$(keys.spot) (Alt+C)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="C" Modifiers="Menu"/></Button.KeyboardAccelerators></Button>
+     <Button x:Name="Start" Content="A   $(keys.start)" ToolTipService.ToolTip="$(keys.start) (%KEY_A%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_A.key%" Modifiers="%KEY_A.modifiers%"/></Button.KeyboardAccelerators></Button>
+<Button x:Name="Home" Content="B   $(keys.dock)" ToolTipService.ToolTip="$(keys.dock) (%KEY_B%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_B.key%" Modifiers="%KEY_B.modifiers%"/></Button.KeyboardAccelerators></Button>
+<Button x:Name="Spot" Content="C   $(keys.spot)" ToolTipService.ToolTip="$(keys.spot) (%KEY_C%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%KEY_C.key%" Modifiers="%KEY_C.modifiers%"/></Button.KeyboardAccelerators></Button>
     </StackPanel>
    </StackPanel>
    <StackPanel x:Name="Telemetry" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,8" Spacing="4">
     <Grid><TextBlock Text="$(telemetry.title)" VerticalAlignment="Center" Margin="4,0" FontWeight="SemiBold"/>
-     <Button x:Name="InspectWindow" HorizontalAlignment="Right" Content="$(inspector.full)  ›" Style="{ThemeResource SubtleButtonStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" ToolTipService.ToolTip="$(inspector.full) (Ctrl+Shift+I)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="I" Modifiers="Control,Shift"/></Button.KeyboardAccelerators></Button>
+     <Button x:Name="InspectWindow" HorizontalAlignment="Right" Content="$(inspector.full)  ›" Style="{ThemeResource SubtleButtonStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" ToolTipService.ToolTip="$(inspector.full) (%INSPECTOR%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%INSPECTOR.key%" Modifiers="%INSPECTOR.modifiers%"/></Button.KeyboardAccelerators></Button>
     </Grid>
     <Grid RowSpacing="5" ColumnSpacing="5"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid Grid.Column="0" Grid.Row="0" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
@@ -262,7 +262,7 @@
       <Grid Grid.Row="2">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Slider x:Name="Review" AutomationProperties.Name="$(analyzer.history)" Maximum="1000" Value="1000" Margin="4,0,10,0"/>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><TextBlock x:Name="CursorTime" VerticalAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12"/><Button x:Name="Live" Content="$(analyzer.latest)" ToolTipService.ToolTip="$(analyzer.return_latest)"/><Button x:Name="ScopeWindow" Content="$(btn.expand)" ToolTipService.ToolTip="$(analyzer.separate) (Ctrl+Shift+L)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="L" Modifiers="Control,Shift"/></Button.KeyboardAccelerators></Button><Button x:Name="ExportEvents" Content="CSV" ToolTipService.ToolTip="$(analyzer.export_tip)"/></StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><TextBlock x:Name="CursorTime" VerticalAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12"/><Button x:Name="Live" Content="$(analyzer.latest)" ToolTipService.ToolTip="$(analyzer.return_latest)"/><Button x:Name="ScopeWindow" Content="$(btn.expand)" ToolTipService.ToolTip="$(analyzer.separate) (%ANALYZER%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%ANALYZER.key%" Modifiers="%ANALYZER.modifiers%"/></Button.KeyboardAccelerators></Button><Button x:Name="ExportEvents" Content="CSV" ToolTipService.ToolTip="$(analyzer.export_tip)"/></StackPanel>
       </Grid>
     </Grid>
   </Grid>

@@ -68,15 +68,6 @@ Adwaita Sans
 <Control>period
 <Control>q
 <Control>question
-Ctrl + R
-Ctrl + .
-Ctrl + 1 / 2 / 3
-Ctrl + I
-Ctrl + Shift + I
-Alt + A / B / C
-Ctrl + O
-Ctrl + ,
-Ctrl+R
 # The licence holder.
 IoT Liberator
 # Errors of the GTK command line (terminal output).
@@ -114,3 +105,16 @@ main.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
 readouts.rs|XYZ          µT
 readouts.rs|IMU   Hz  
+# Accelerators and key names as GTK and XAML write them.
+shortcuts.rs|<Control>1
+shortcuts.rs|<Control>2
+shortcuts.rs|<Control>3
+shortcuts.rs|<Control><Shift>l
+shortcuts.rs|<Alt>a
+shortcuts.rs|<Alt>b
+shortcuts.rs|<Alt>c
+shortcuts.rs|Control
+shortcuts.rs|Ctrl
+main.rs|Alt
+main.rs|Menu
+main.rs|None
