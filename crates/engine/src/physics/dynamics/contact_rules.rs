@@ -219,13 +219,15 @@ impl PhysicsHooks for Hooks {
 /// On a turning wheel a kept point travels round with the tread, so the
 /// floor's push acts off the axle and turns the wheel on (by about 1 % of
 /// its speed at 5 rad/s), and when the wheel is the pair's first shape the
-/// kept normal tilts with it and pushes the robot along. This dispatcher
+/// kept normal tilts with it and pushes the robot along. So this dispatcher
 /// has every contact computed afresh at every step; the old points remain
-/// only to carry their impulses over. It also computes a contact beside the
-/// edge of a box with the piece of the box near the part (see
-/// [`beside_an_edge`]). Everything else falls through to the default
-/// dispatcher.
-pub(super) struct FreshContacts;
+/// only to carry their impulses over.
+///
+/// Beside the edge of a box it computes the contact with only the piece of the
+/// box near the part (see [`beside_an_edge`]).
+///
+/// Everything else falls through to the default dispatcher.
+pub(super) struct RobotContacts;
 
 /// [`beside_an_edge`] keeps a box for one to two of these past a part, m. The
 /// piece ends on multiples of it: one that moved with each rounding of the
@@ -243,8 +245,8 @@ const KEPT: f64 = 0.25;
 /// only touched the box or was clear of it, and the solver threw the robot
 /// into the air. What lies farther off cannot change the contact, so a piece
 /// about the size of the part gives the same one without the rounding. A part
-/// that reaches out of the box on one side only lies on a face, where 48
-/// million contacts showed no such error.
+/// that reaches past the box on one axis only lies on a face, and the whole
+/// box serves there.
 fn beside_an_edge(half: Vector, part: &Aabb, prediction: Real) -> Option<(Cuboid, Vector)> {
     let (half, mins, maxs) = (half.to_array(), part.mins.to_array(), part.maxs.to_array());
     let reaches_out = |&i: &usize| mins[i] - prediction < -half[i] || maxs[i] + prediction > half[i];
@@ -257,7 +259,7 @@ fn beside_an_edge(half: Vector, part: &Aabb, prediction: Real) -> Option<(Cuboid
     Some((Cuboid::new((high - low) / 2.0), (low + high) / 2.0))
 }
 
-impl QueryDispatcher for FreshContacts {
+impl QueryDispatcher for RobotContacts {
     fn intersection_test(
         &self,
         _: &Pose,
@@ -321,7 +323,7 @@ impl QueryDispatcher for FreshContacts {
     }
 }
 
-impl PersistentQueryDispatcher<ContactManifoldData, ContactData> for FreshContacts {
+impl PersistentQueryDispatcher<ContactManifoldData, ContactData> for RobotContacts {
     fn contact_manifolds(
         &self,
         pos12: &Pose,

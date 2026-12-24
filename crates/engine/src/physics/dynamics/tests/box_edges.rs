@@ -74,7 +74,7 @@ fn a_shoulder_clear_of_a_long_box_is_not_deep_inside_it() {
     let mut manifold = query::ContactManifold::new();
     manifold.local_n1 = Vector::new(-0.17695592445621136, -0.6799549812807656, 0.7115812140798274);
     let mut manifolds = vec![manifold];
-    FreshContacts
+    RobotContacts
         .chain(DefaultQueryDispatcher)
         .contact_manifolds(&pose, &shoulder, &floor, 0.02, &mut manifolds, &mut None)
         .unwrap();
@@ -144,7 +144,8 @@ fn on_a_flat_floor_no_robot_rises_or_gains_more_than_its_motors_give() {
         let drive = &drive;
         let runs: Vec<_> = robots()
             .into_iter()
-            // In these runs every robot meets a seam where a wrong contact shows.
+            // In these runs every robot meets a seam where a wrong contact shows:
+            // some are thrown up, others only gain energy.
             .map(|model| scope.spawn(move || {
                 let runs: Vec<_> = (18..27).map(|number| drive(&model, number)).collect();
                 (model.name, runs)
