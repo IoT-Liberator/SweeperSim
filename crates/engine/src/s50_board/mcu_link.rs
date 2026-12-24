@@ -14,8 +14,7 @@ pub(super) struct Link {
     /// Keep the register trace intact, but serialize arrival at the AP.
     /// None preserves the original emulator-to-emulator schedule.
     pub(super) wire: Option<u64>,
-    /// Partial MCU USART1 line.
-    pub(super) console: Vec<u8>,
+    pub(super) console: McuLines,
     /// AP tick the MCU has been stepped to. `None` until the link opens.
     pub(super) last: Option<u64>,
     pub(super) ap_epoch: u64,
@@ -82,18 +81,9 @@ impl Link {
 
     pub(super) fn relay(&mut self, frame: &FromMcu, now: u64, out: &mut Listener) -> Result<(), String> {
         for event in frame.events.iter().filter(|event| event[1] == 1) {
-            let byte = event[2] as u8;
-            if byte != b'\n' {
-                self.console.push(byte);
-                if self.console.len() < 4096 {
-                    continue;
-                }
-            }
-            let text = String::from_utf8_lossy(&self.console).trim().to_owned();
-            self.console.clear();
-            if !text.is_empty() && safe_mcu(&text) {
+            if let Some(text) = self.console.push(event[2] as u8) {
                 let at = self.moment(event[0]);
-            out(now, Report::McuConsole { text, at })?;
+                out(now, Report::McuConsole { text, at })?;
             }
         }
         Ok(())

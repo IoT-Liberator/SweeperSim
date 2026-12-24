@@ -443,6 +443,24 @@ fn other_public_models() {
     }
 }
 
+#[test]
+fn the_mcu_alone_runs_and_steps() {
+    let ws = Scratch::new("alone");
+    std::fs::write(ws.0.join("echo.bin"), echo_image::echo()).unwrap();
+    let mut c = open_server(&ws);
+    register(&mut c, "echo", "mcu_image", "echo.bin");
+    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"mcu":"echo"}}));
+    assert_eq!(made["mode"], "board");
+    let key = json!({"session":made["session"],"generation":made["generation"]});
+    let step = c.ok("sim_step", with(&key, json!({"unit":"native_tick","count":100})));
+    assert_eq!(step["clock"]["committed_ns"], "100000000", "{step}");
+    let run = c.ok("sim_run", with(&key, json!({"for_ms":1000})));
+    assert_eq!(run["clock"]["committed_ns"], "1100000000", "{run}");
+    assert_eq!(run["stop"]["reason"], "time", "{run}");
+    let state = c.ok("robot_state", json!({"session":made["session"]}));
+    assert!(state["board"]["battery.voltage"].is_number(), "{state}");
+}
+
 /// Processor slots chosen one by one: register libraries and an emulated MCU image.
 #[test]
 fn board_sessions() {

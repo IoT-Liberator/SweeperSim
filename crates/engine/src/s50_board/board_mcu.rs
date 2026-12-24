@@ -246,11 +246,7 @@ impl Board {
             }
         }
         if let Some(sense) = &frame.sense {
-            let changed: Vec<_> = sense
-                .iter()
-                .filter(|(name, _, value)| self.sensed.insert(name.clone(), *value) != Some(*value))
-                .map(|(name, _, value)| (name.clone(), *value))
-                .collect();
+            let changed = crate::library_runner::names::changed(&mut self.sensed, sense);
             if !changed.is_empty() {
                 let at = self.link.moment(frame.ticks);
                 self.tell(out, Report::Sense { mcu_ticks: frame.ticks, values: changed, at })?;

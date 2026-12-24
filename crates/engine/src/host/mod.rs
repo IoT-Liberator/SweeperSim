@@ -22,6 +22,7 @@ pub use crate::robot::ImageKind;
 
 use crate::session::*;
 use crate::robot::{ProcessorSpec, Role, Robot, Topology};
+use crate::robot_classes::RAW_MCU_IMAGE_ONLY;
 use handle::{Handle, HandleParts};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -286,6 +287,36 @@ fn emulated_for(names: &[String; 2]) -> Capabilities {
         fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
         conditions: BTreeSet::new(),
         matchers: BTreeSet::new(),
+    }
+}
+
+/// What a session of the emulated board's MCU alone implements, with the slot
+/// names `names` and the chip `image`.
+fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
+    use SessionOperation::*;
+    let mcu = names[1].as_str();
+    let whole = emulated_for(names);
+    let mut slot = slots(Execution::Emulated, names);
+    slot.retain(|id, _| id.0 == mcu);
+    // Only an image its owner calls their own can be read back.
+    if matches!(image, SlotImage::Custom { .. }) {
+        let operations = &mut slot.get_mut(&SlotId(mcu.into())).expect("the MCU's slot").operations;
+        operations.extend([SlotOperation::Registers, SlotOperation::ReadPhysicalMemory]);
+    }
+    Capabilities {
+        operations: [Start, RunUntil, Resume, Pause, Stop, SetPace, Step, Observation, Metrics, Events, ConfigureTrace, Inject]
+            .into_iter()
+            .collect(),
+        deadlines: DeadlineSupport::Any { resolution: VirtualDuration(MS) },
+        input_landing: LandingSupport::Any { resolution: VirtualDuration(MS) },
+        pace_while_running: true,
+        pace_factors: true,
+        sync_step: true,
+        slots: slot,
+        channels: whole.channels.into_iter().filter(|c| c.domain == Domain::Slot(SlotId(mcu.into()))).collect(),
+        signals: vec![signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%")],
+        fault_kinds: BTreeSet::new(),
+        ..whole
     }
 }
 
@@ -648,9 +679,13 @@ impl EngineHost {
                 };
                 Ok(Built { mode, processors, floors, plan, capabilities, start })
             }
-            // One processor that does both runs behind its class; a pair of them on
-            // the board.
-            _ if topology == Topology::Direct => {
+            // Chips a session steps and paces: one processor that does both, or
+            // the board's MCU without its Linux processor. A pair of them runs
+            // on the board.
+            _ if topology == Topology::Direct
+                || (topology == Topology::Distributed
+                    && !config.slots.contains_key(&SlotId(board_slots(&choice.robot)[0].clone()))) =>
+            {
                 let robot = Arc::new(choice.robot);
                 self.build_images(config, robot, mode, spec, scene_state, options, start)
             }
@@ -671,33 +706,45 @@ impl EngineHost {
         options: &CreateOptions,
         start: Pose,
     ) -> SessionResult<Built> {
+        let names = board_slots(&robot);
+        // The board's MCU without its Linux processor.
+        let alone = robot.topology() == Topology::Distributed;
         // Board access asks for any deadline, which this session has anyway.
         if options.magnetic_field_ut.is_some() || options.map_saving || !options.ap_speed.is_default() {
-            return unsupported("create", "this robot takes no option of the S50's board");
-        }
-        let mut images = BTreeMap::new();
-        for (slot, image) in &config.slots {
-            let (SlotImage::Vendor { artifacts } | SlotImage::Custom { artifacts }) = image else {
-                unreachable!("the set was checked")
+            let detail = if alone {
+                "the MCU alone takes no option of the Linux processor"
+            } else {
+                "this robot takes no option of the S50's board"
             };
-            match artifacts {
-                ImageArtifacts::FlashImage(flash) => existing(flash, "flash image")?,
-                ImageArtifacts::Kernel { image, tree, initrd } => {
+            return unsupported("create", detail);
+        }
+        for (slot, image) in &config.slots {
+            match (alone, image.artifacts()) {
+                (true, Some(ImageArtifacts::Raw(firmware))) => existing(firmware, "MCU image")?,
+                (true, _) => return unsupported("create", RAW_MCU_IMAGE_ONLY),
+                (false, Some(ImageArtifacts::FlashImage(flash))) => existing(flash, "flash image")?,
+                (false, Some(ImageArtifacts::Kernel { image, tree, initrd })) => {
                     existing(image, "kernel image")?;
                     existing(tree, "device tree")?;
                     if let Some(initrd) = initrd {
                         existing(initrd, "initial RAM disk")?;
                     }
                 }
-                _ => {
+                (false, _) => {
                     let detail = format!("slot {} boots from a flash image, or from a kernel and its device tree", slot.0);
                     return unsupported("create", detail);
                 }
             }
-            images.insert(slot.0.clone(), image.clone());
         }
+        let images: BTreeMap<String, SlotImage> =
+            config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
         let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
-        let capabilities = images_for(config);
+        let (capabilities, backend) = if alone {
+            (alone_for(&names, &config.slots[&SlotId(names[1].clone())]), "emulated")
+        } else {
+            (images_for(config), "robot")
+        };
+        let board_view = options.board_access;
         let processors = robot.processors.clone();
         let floors = robot.floor_names();
         let (seed, battery_soc) = (config.seed, options.battery_soc);
@@ -717,12 +764,15 @@ impl EngineHost {
             observer: None,
             pace: Pace::Maximum,
             scheduled: Vec::new(),
-            options: Default::default(),
+            options: crate::robot_classes::ClassOptions::RoborockS50(crate::robot_classes::roborock_s50::Options {
+                board_view,
+                ..Default::default()
+            }),
         };
         let plan = session_loop::RobotPlan {
             setup: Box::new(setup),
             class,
-            manner: Manner { backend: "robot", self_paced: false, live_inputs: false },
+            manner: Manner { backend, self_paced: false, live_inputs: false },
             end: config.end,
             initial: at_time_zero(),
             scheduled: None,
@@ -770,7 +820,7 @@ impl EngineHost {
         };
         if !mcu_is_library {
             let ImageArtifacts::Raw(firmware) = artifacts(mcu_slot) else {
-                return unsupported("create", "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet");
+                return unsupported("create", RAW_MCU_IMAGE_ONLY);
             };
             existing(firmware, "MCU image")?;
         }
@@ -975,7 +1025,6 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
             .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())
             .collect(),
         libraries_only: (!crate::robot::emulated(robot)).then(crate::robot::board_refusal),
-        mcu_bench: crate::robot::bench(robot).is_ok(),
     }
 }
 

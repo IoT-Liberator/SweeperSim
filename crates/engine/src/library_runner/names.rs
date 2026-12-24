@@ -5,11 +5,20 @@
 //! session publishes have these names. A published name never changes meaning.
 
 use crate::robot::{Robot, Role};
+use std::collections::BTreeMap;
 use crate::pins::{self as io, Board, Sensors};
 use crate::s50_wiring::floor;
 
 /// Name, unit and value of one published signal.
 pub(crate) type Published = (std::sync::Arc<str>, &'static str, f64);
+
+/// The values of `now` that differ from the ones `seen` last, which it keeps.
+pub(crate) fn changed(seen: &mut BTreeMap<std::sync::Arc<str>, f64>, now: &[Published]) -> Vec<(std::sync::Arc<str>, f64)> {
+    now.iter()
+        .filter(|(name, _, value)| seen.insert(name.clone(), *value) != Some(*value))
+        .map(|(name, _, value)| (name.clone(), *value))
+        .collect()
+}
 
 /// Where the value of an input comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

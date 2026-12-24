@@ -64,15 +64,13 @@ fn switch_edges_are_ordered_and_a_held_contact_survives_reset() {
 #[test]
 #[ignore = "requires SWEEPERSIM_FIRMWARE"]
 fn real_mcu_switches_and_protection() {
+    let run_ticks = 15_000 * PER_MS;
     let opts = Options {
-        live: true,
         external: false,
-        imu: true,
         trace: false,
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
-        end: 15_000 * PER_MS,
     };
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
     b.drive(0.05, 0.);
@@ -83,7 +81,7 @@ fn real_mcu_switches_and_protection() {
     let mut brushing = false;
     let mut inhibited = false;
     let mut levels = pins(&b);
-    for ms in 0..opts.end / PER_MS {
+    for ms in 0..run_ticks / PER_MS {
         let rig = |req| assert!(matches!(b.world.physics.as_ref().unwrap().send(req), Reply::Ok));
         match ms {
             4000 => b.press_cap(5), // shorter than debounce

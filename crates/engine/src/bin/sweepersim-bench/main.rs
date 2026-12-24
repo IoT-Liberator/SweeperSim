@@ -1,38 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `sweepersim-bench`: the command line of the MCU bench, the live line protocol and the
-//! modes the desktop apps and tools start.
+//! `sweepersim-bench`: the MCU alone behind its line protocol, and the modes the
+//! desktop apps and tools start.
 
-use sweepersim_engine::commands::{self, Options, Robot, ROBOT_RULE};
+use sweepersim_engine::commands::{self, Live, Robot, ROBOT_RULE};
 use std::sync::Arc;
 use std::{env, process::ExitCode};
 
-fn parse_options() -> Result<Option<Options>, String> {
+fn parse_options() -> Result<Option<Live>, String> {
     let mut args = env::args().skip(1);
-    let mut ram_kib = 64;
-    let mut end = 180_000_000;
     let mut image = env::var_os("SWEEPERSIM_FIRMWARE");
     let mut trace = false;
-    let mut imu = false;
     let mut live = false;
     let mut external = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--sram" => {
-                ram_kib = args
-                    .next()
-                    .and_then(|s| s.parse().ok())
-                    .filter(|n| matches!(n, 48 | 64))
-                    .ok_or("--sram 48|64")?
-            }
-            "--ticks" => {
-                end = args
-                    .next()
-                    .and_then(|s| s.parse().ok())
-                    .ok_or("--ticks N")?
-            }
             "--firmware" => image = Some(args.next().ok_or("--firmware FILE")?.into()),
             "--trace" => trace = true,
-            "--imu" => imu = true,
             "--live" => live = true,
             "--external" => external = true,
             // `main` resolved it.
@@ -41,14 +24,12 @@ fn parse_options() -> Result<Option<Options>, String> {
             }
             "--help" | "-h" => {
                 println!(
-                    "sweepersim-bench [--live] [--firmware FILE] [--robot ID|FILE] [--sram 48|64] [--imu] [--ticks N] [--trace]\n\
+                    "sweepersim-bench --live [--firmware FILE] [--robot ID|FILE] [--external] [--trace]\n\
                     --robot ID|FILE: robot model, also SWEEPERSIM_ROBOT (the option wins). Default: the built-in Roborock S50. {}\n\
-                    --live: state, step N, version, drive MPS RAD_S, lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH] [surface=PATH], lds-bumper MS, bin in|out, quit. The BMI160 IMU is modelled.\n\
+                    --live: the MCU alone. state, step N, version, drive MPS RAD_S, lidar W H CELL X Y YAW GRID [AX AY BX BY] [mesh=PATH] [surface=PATH], lds-bumper MS, bin in|out, quit. The BMI160 IMU is modelled.\n\
                     lds-bumper MS: assert PD0 (spring-suspended LDS top-turret contact, active-low) for MS virtual ms; firmware emits TLV 0x25.\n\
-                    --live --firmware -: stdin starts with a u32 LE length and the firmware bytes.\n\
-                    --live --external: use rx HEX for AP bytes instead of the synthetic controller.\n\
-                    64 KiB: boot and request MCU version, optionally exercise SPI2 via PA15.\n\
-                    48 KiB: negative control, the vendor firmware's RAM test must fail.\n\
+                    --firmware -: stdin starts with a u32 LE length and the firmware bytes.\n\
+                    --external: use rx HEX for AP bytes instead of the stand-in for the Linux processor.\n\
                     FILE defaults to SWEEPERSIM_FIRMWARE. No Linux guest or device access.",
                     ROBOT_RULE
                 );
@@ -57,28 +38,16 @@ fn parse_options() -> Result<Option<Options>, String> {
             _ => return Err(format!("unknown option {arg}")),
         }
     }
-    if external && !live {
-        return Err("--external requires --live".into());
+    if !live {
+        return Err("give --live, --allwinner-r16-native or --replay-duty (see --help)".into());
     }
-    let image = image
-        .or_else(|| live.then(Default::default))
-        .ok_or("Set SWEEPERSIM_FIRMWARE or pass --firmware FILE")?
-        .into();
-    Ok(Some(Options {
-        external,
-        image,
-        ram_kib,
-        end,
-        imu: imu || live,
-        trace,
-        trace_duty: false,
-        live,
-    }))
+    let image = image.unwrap_or_default().into();
+    Ok(Some(Live { image, external, trace }))
 }
 
 fn run_mcu(robot: Arc<Robot>) -> ExitCode {
     let run = || match parse_options()? {
-        Some(opts) => commands::probe(&opts, robot),
+        Some(how) => commands::live(&how, robot),
         None => Ok(()),
     };
     match run() {

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use std::sync::Mutex;
+
+#[path = "../../../tests/common/echo.rs"]
+mod echo;
 
 #[test]
 fn service_input_is_an_explicit_separate_bench_command() {
@@ -80,69 +84,59 @@ fn timed_rx_validates_the_whole_fifo_before_release() {
     }
 }
 
-#[test]
-fn timed_rx_releases_at_mapped_ap_ticks_in_fifo_order() {
-    let Some(Command::TimedStep(step)) =
-        parse("step-rx-timed 48000 12000 00ab 12000 ff 36000 12 48000 34")
-    else {
-        panic!("expected timed step");
-    };
-    assert_eq!(step.ticks, 144000);
-    assert_eq!(step.groups.len(), 3);
-    let mut bench = McuHalf::default();
-    bench.ticks = 123;
-    let end = bench.ticks + step.ticks;
-    let mut boundaries = Vec::new();
-    // Observe the real enqueue path without running firmware. Leave RX
-    // undrained so later releases must retain the first serial deadline.
-    step.run(&mut bench, end, |bench, until| {
-        boundaries.push((bench.ticks, until, bench.next_rx, bench.rx.len()));
-        bench.ticks = until;
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(
-        boundaries,
-        [
-            (123, 36123, None, 0),
-            (36123, 108123, Some(36123), 3),
-            (108123, 144123, Some(36123), 4),
-        ]
-    );
-    assert_eq!(bench.ticks, end);
-    assert_eq!(bench.next_rx, Some(36123));
-    assert_eq!(
-        bench.rx.iter().copied().collect::<Vec<_>>(),
-        [0, 0xab, 0xff, 0x12, 0x34]
-    );
+/// What goes onto the link, `[tick, byte]`, in each reply to `lines` of a chip
+/// whose far end the lines are.
+fn received(lines: &[&str]) -> Vec<Vec<[u64; 2]>> {
+    #[derive(Clone, Default)]
+    struct Replies(Arc<Mutex<Vec<u8>>>);
+    impl Write for Replies {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().write(bytes)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let replies = Replies::default();
+    let chip = Chip { image: Image::Bytes(echo::echo()), ram_kib: 64, external: true, trace: false };
+    let lines = lines.iter().map(|line| Ok(line.to_string())).collect::<Vec<_>>().into_iter();
+    run(chip, crate::robot::s50().clone(), lines, replies.clone()).unwrap();
+    let text = String::from_utf8(replies.0.lock().unwrap().clone()).unwrap();
+    text.lines()
+        .map(|reply| {
+            let reply: serde_json::Value = serde_json::from_str(reply).unwrap();
+            assert_eq!(reply["error"], serde_json::Value::Null);
+            reply["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|event| event[1] == 3)
+                .map(|event| [event[0].as_u64().unwrap(), event[2].as_u64().unwrap()])
+                .collect()
+        })
+        .collect()
 }
 
 #[test]
-fn timed_rx_preserves_prior_backlog_and_scheduled_spacing() {
-    let Some(Command::TimedStep(step)) =
-        parse("step-rx-timed 20 0 a0 0 a1a2 10 b0 10 b1 20 c0")
-    else {
-        panic!("expected timed step");
-    };
-    let mut bench = McuHalf::default();
-    bench.ticks = 100;
-    bench.enqueue(100, vec![0x01, 0x02]);
-    // A prior serial transfer has already reserved the next RX slot.
-    bench.next_rx = Some(500);
-    let end = bench.ticks + step.ticks;
-    step.run(&mut bench, end, |bench, until| {
-        assert_eq!(bench.next_rx, Some(500));
-        assert_eq!(bench.rx.len(), if until == 130 { 5 } else { 7 });
-        bench.ticks = until;
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(bench.ticks, 160);
-    assert_eq!(bench.next_rx, Some(500));
-    assert_eq!(
-        bench.rx.iter().copied().collect::<Vec<_>>(),
-        [0x01, 0x02, 0xa0, 0xa1, 0xa2, 0xb0, 0xb1, 0xc0]
-    );
+fn timed_rx_releases_at_mapped_ap_ticks_in_fifo_order() {
+    let replies = received(&[
+        "step 100",
+        "step-rx-timed 48000 12000 00ab 12000 ff 36000 12 48000 34",
+        "step 1000",
+    ]);
+    let spaced = |at: u64, n: u64| [100 + at + n * crate::CHAR_TICKS, [0, 0xab, 0xff][n as usize]];
+    assert_eq!(replies[0], [] as [[u64; 2]; 0]);
+    assert_eq!(replies[1], [spaced(36000, 0), spaced(36000, 1), spaced(36000, 2), [108100, 0x12]]);
+    // Released at the step's last tick: it goes out in the next one.
+    assert_eq!(replies[2], [[144100, 0x34]]);
+}
+
+#[test]
+fn timed_rx_keeps_the_spacing_of_what_is_already_queued() {
+    let replies = received(&["step-rx 100 0102", "step-rx-timed 1000 0 a0 0 a1"]);
+    let gap = crate::CHAR_TICKS;
+    assert_eq!(replies[0], [[0, 1]]);
+    assert_eq!(replies[1], [[gap, 2], [2 * gap, 0xa0], [3 * gap, 0xa1]]);
 }
 
 #[test]
@@ -155,7 +149,7 @@ fn a_scene_command_carries_its_geometry_words() {
     assert_eq!(ground.mesh.unwrap(), std::path::Path::new("/a b/c.mesh"));
     let Some(Command::Lidar(.., ground)) = parse("lidar 1 1 1 0 0 0 .") else { panic!("expected lidar") };
     assert!(ground.is_empty());
-    let Some(Command::Bad(reason)) = parse("lidar 1 1 1 0 0 0 . mesh=a mesh=b") else { panic!("expected a refusal") };
+    let Some(Command::Refused(reason)) = parse("lidar 1 1 1 0 0 0 . mesh=a mesh=b") else { panic!("expected a refusal") };
     assert!(reason.contains("twice"), "{reason}");
     // Words with = in other commands are not geometry.
     assert!(parse("drive 0.1 mesh=a").is_none());

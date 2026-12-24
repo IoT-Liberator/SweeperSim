@@ -42,6 +42,7 @@ pub(crate) use apps_text::{command as apps_command, event_rows, line as apps_lin
 pub(crate) use board::Board;
 pub(crate) use board_loop::Turns;
 pub(crate) use command::*;
+pub(crate) use console::McuLines;
 pub(crate) use lds::*;
 pub(crate) use map_publish::*;
 pub(crate) use report::*;

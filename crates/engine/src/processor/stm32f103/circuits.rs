@@ -24,8 +24,7 @@ use sweepersim_parts::{Bmi160, Bq24773, Sgm48752};
 pub(crate) const VDDA: f64 = 3.3;
 
 const IMU: &[&str] = &[
-    "accel", "gyro", "counts", "next_sample", "limit", "latches", "interrupting", "rate", "samples", "edges",
-    "data_bytes", "identity_reads", "status_reads",
+    "accel", "gyro", "counts", "next_sample", "latches", "interrupting", "rate", "samples", "edges", "data_bytes",
 ];
 const CHARGER: &[&str] = &["charge_current", "charge_voltage", "input_current"];
 const SWITCH: &[&str] = &["in0", "in1", "in2", "in3", "in4", "in5", "in6", "in7", "selected"];
@@ -318,8 +317,6 @@ impl F103 {
                 match (IMU[usize::from(quantity)], numbers) {
                     ("accel", &[x, y, z]) => part.set_accel([x, y, z]),
                     ("gyro", &[x, y, z]) => part.set_gyro([x, y, z]),
-                    ("next_sample", &[at]) => part.start(at as u64),
-                    ("limit", &[samples]) => part.set_limit(Some(samples as u64)),
                     // The rest is read only.
                     _ => {}
                 }
@@ -351,9 +348,7 @@ impl F103 {
                     "rate" => one(part.rate(since).map(|hz| hz as f64)),
                     "samples" => one(Some(part.samples() as f64)),
                     "edges" => one(Some(*edges as f64)),
-                    "data_bytes" => one(Some(part.reads().data_bytes as f64)),
-                    "identity_reads" => one(Some(part.reads().identity as f64)),
-                    "status_reads" => one(Some(part.reads().status as f64)),
+                    "data_bytes" => one(Some(part.data_bytes() as f64)),
                     _ => Value::Open,
                 }
             }

@@ -44,7 +44,6 @@ pub struct Robot {
     /// Every set of processors a session may fill, by slot.
     pub choices: Vec<BTreeMap<String, Kind>>,
     pub libraries_only: Option<String>,
-    pub mcu_bench: bool,
     /// The example libraries the robot is offered first, by slot.
     pub offered: BTreeMap<String, std::path::PathBuf>,
 }

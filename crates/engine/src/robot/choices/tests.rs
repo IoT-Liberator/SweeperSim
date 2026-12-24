@@ -11,13 +11,14 @@ fn a_renamed_copy_has_the_same_sets_and_coupling_takes_the_mixed_ones() {
     let pair = |ap, mcu| vec![("ap", ap), ("mcu", mcu)];
     let mut robot = (**crate::robot::s50()).clone();
     let whole = vec![(ALL, L)];
-    let all = [pair(I, I), pair(I, P), pair(P, I), pair(P, P), pair(L, L), whole.clone()];
+    let alone = vec![("mcu", I)];
+    let all = [pair(I, I), pair(I, P), pair(P, I), pair(P, P), pair(L, L), whole.clone(), alone.clone()];
     assert_eq!(sets(&robot), all);
     robot.name = "nobody".into();
     assert_eq!(sets(&robot), all);
     for coupling in [Some(true), None] {
         robot.tightly_coupled = coupling;
-        assert_eq!(sets(&robot), [pair(I, I), pair(P, P), pair(L, L), whole.clone()]);
+        assert_eq!(sets(&robot), [pair(I, I), pair(P, P), pair(L, L), whole.clone(), alone.clone()]);
     }
 }
 
@@ -90,10 +91,10 @@ fn a_processor_is_not_called_after_its_role() {
     use ImageKind::{Image as I, RegisterLibrary as P};
     let mut robot = (**crate::robot::s50()).clone();
     robot.processors[0].chip = "unknown".into();
-    assert_eq!(said(&robot, &[("mcu", I)]), "Nothing is given for processor ap.");
+    assert_eq!(said(&robot, &[("mcu", P)]), "Nothing is given for processor ap.");
     // The description may say that it runs Linux.
     robot.processors[0].linux = true;
-    assert_eq!(said(&robot, &[("mcu", I)]), "Nothing is given for the Linux CPU (slot ap).");
+    assert_eq!(said(&robot, &[("mcu", P)]), "Nothing is given for the Linux CPU (slot ap).");
     assert_eq!(
         said(&robot, &[("ap", I), ("mcu", P)]),
         "The Linux CPU cannot be emulated here (chip unknown): give it a register library."

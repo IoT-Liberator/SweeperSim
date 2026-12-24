@@ -29,15 +29,6 @@ pub fn counts(accel: [f64; 3], gyro: [f64; 3]) -> ([i16; 3], [i16; 3]) {
     )
 }
 
-/// How often the firmware has read what.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Reads {
-    pub identity: u64,
-    pub status: u64,
-    /// Single register reads in 0x0c..=0x17, not samples.
-    pub data_bytes: u64,
-}
-
 const GYR: u8 = 0x40;
 const ACC: u8 = 0x80;
 const STATUS: usize = 0x1b;
@@ -81,7 +72,8 @@ pub struct Bmi160 {
     command: Option<u8>,
     regs: [u8; 128],
     miso: u8,
-    reads: Reads,
+    /// Single register reads in 0x0c..=0x17, not samples.
+    data_bytes: u64,
     epoch: u64,
     modes: [u8; 2],
     ready_at: [u64; 2],
@@ -90,13 +82,10 @@ pub struct Bmi160 {
     shadow: [u8; 15],
     /// Specific force and angular rate that the part feels.
     motion: ([f64; 3], [f64; 3]),
-    /// The board's sample clock runs.
-    started: bool,
     next: Option<u64>,
     /// The level it holds its interrupt line at.
     line: bool,
     samples: u64,
-    limit: Option<u64>,
     latched: Option<([i16; 3], [i16; 3])>,
 }
 
@@ -109,7 +98,7 @@ impl Bmi160 {
             command: None,
             regs: [0; 128],
             miso: 0,
-            reads: Reads::default(),
+            data_bytes: 0,
             epoch: 0,
             modes: [0; 2],
             ready_at: [0; 2],
@@ -117,11 +106,9 @@ impl Bmi160 {
             shadow_id: [0; 2],
             shadow: [0; 15],
             motion: ([0.0, 0.0, GRAVITY], [0.0; 3]),
-            started: false,
             next: None,
             line: false,
             samples: 0,
-            limit: None,
             latched: None,
         };
         part.reset(0);
@@ -130,9 +117,9 @@ impl Bmi160 {
 
     /// Power the part anew: its registers and clock start over.
     pub fn power_up(&mut self, since: u64) {
-        let (motion, limit) = (self.motion, self.limit);
+        let motion = self.motion;
         *self = Self::new(self.hz);
-        (self.motion, self.limit) = (motion, limit);
+        self.motion = motion;
         self.reset(since);
     }
 
@@ -157,8 +144,9 @@ impl Bmi160 {
         self.miso
     }
 
-    pub fn reads(&self) -> Reads {
-        self.reads
+    /// Data registers read one by one since the part was powered.
+    pub fn data_bytes(&self) -> u64 {
+        self.data_bytes
     }
 
     /// Specific force in m/s^2 (+g upward at rest) and angular rate in rad/s,
@@ -174,17 +162,6 @@ impl Bmi160 {
     fn stream(&mut self, since: u64) -> Stream {
         self.settle(since);
         self.configured()
-    }
-
-    /// Start the sample clock: the first sample is due at `at`.
-    pub fn start(&mut self, at: u64) {
-        self.started = true;
-        self.next = Some(at);
-    }
-
-    /// Stop after this many samples, none for no end.
-    pub fn set_limit(&mut self, limit: Option<u64>) {
-        self.limit = limit;
     }
 
     /// When the next sample is due.
@@ -230,17 +207,10 @@ impl Bmi160 {
         self.line
     }
 
-    fn under_limit(&self) -> bool {
-        self.limit.map_or(true, |limit| self.samples < limit)
-    }
-
     /// After the firmware talked to the part. Reading DATA clears the pulse;
     /// changing power, output enable, polarity or the interrupt map also
     /// affects the line.
     pub fn transaction(&mut self, now: u64, since: u64) {
-        if !self.started {
-            return;
-        }
         let stream = self.stream(since);
         let Some(period) = stream.period else {
             self.line = false;
@@ -250,7 +220,7 @@ impl Bmi160 {
         if !stream.asserted || stream.irq_high.is_none() {
             self.line = stream.irq_high == Some(false);
         }
-        if self.next.is_none() && self.under_limit() {
+        if self.next.is_none() {
             self.next = Some(now + period);
         }
     }
@@ -288,7 +258,7 @@ impl Bmi160 {
         } else {
             period - period / 2
         };
-        self.next = self.under_limit().then_some(now + delta);
+        self.next = Some(now + delta);
     }
 
     /// Unscaled words straight into the data registers, for tests of the bus
@@ -465,9 +435,8 @@ impl Bmi160 {
             return 0;
         }
         match addr {
-            0 => self.reads.identity += 1,
             0x0c..=0x17 => {
-                self.reads.data_bytes += 1;
+                self.data_bytes += 1;
                 let i = usize::from(addr >= 0x12);
                 if self.shadow_id[i] == self.sample_id[i] {
                     self.regs[STATUS] &= ![GYR, ACC][i];
@@ -476,7 +445,6 @@ impl Bmi160 {
                 return self.shadow[addr - 0x0c];
             }
             0x18..=0x1a => return self.shadow[addr - 0x0c],
-            STATUS => self.reads.status += 1,
             _ => {}
         }
         self.regs[addr]

@@ -177,7 +177,7 @@ impl McuHalf {
     /// Run the world to the current tick and show what changed.
     pub fn advance_motion(&mut self, external: bool) {
         let now = self.ticks;
-        let ready = self.ready.is_some();
+        let answered = self.version;
         let changes = self.world.step(now, &Self::outputs(&self.chip, &self.pinout, &self.power));
         let span = changes.contains(&Change::Span);
         let resting = self.motion.is_none() && changes.iter().any(|c| matches!(c, Change::Supply { .. }));
@@ -191,7 +191,7 @@ impl McuHalf {
         let Some(m) = &mut self.motion else { return };
         s50_wiring::floor::update(&mut self.chip, &self.pinout, &mut m.floor, m.inputs.ground());
         // Real firmware initialization and speed commands. No Linux process.
-        if !span || external || !ready {
+        if !span || external || !answered {
             return;
         }
         let t = now - *m.controller.get_or_insert(now);

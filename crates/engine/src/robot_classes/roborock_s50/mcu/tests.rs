@@ -12,8 +12,8 @@ fn bench() -> McuHalf {
 #[test]
 fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     let opts = Options {
-        external: true, image: Default::default(), ram_kib: 64, end: 0,
-        imu: false, trace: false, trace_duty: false, live: true,
+        external: true, image: Default::default(), ram_kib: 64,
+        trace: false, trace_duty: false,
     };
     // Synthetic image. STRH r1,[r0] is the only instruction we run.
     let mut image = vec![0xff; 0x8100];
@@ -40,7 +40,7 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     m.step_batch(3_779);
     b.ticks += 3_780;
     for cause in [ResetCause::Software, ResetCause::Watchdog, ResetCause::WindowWatchdog] {
-        b.system_reset(&opts, cause).unwrap();
+        b.system_reset(cause).unwrap();
         let m = &b.chip.mcu;
         assert_eq!(m.periph_read(regs + 16, 4), 128);
         assert_eq!(m.periph_read(regs + 32, 4), 0xffff_ff7f);
@@ -60,8 +60,8 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
 #[test]
 fn backup_tests_software_and_watchdog_reset_relock_the_backed_calendar() {
     let opts = Options {
-        external: true, image: Default::default(), ram_kib: 64, end: 0,
-        imu: false, trace: false, trace_duty: false, live: true,
+        external: true, image: Default::default(), ram_kib: 64,
+        trace: false, trace_duty: false,
     };
     // A synthetic vector table suffices. No image or instruction fetch.
     let vectors = [0x2001_0000u32.to_le_bytes(), (FLASH + 9).to_le_bytes()].concat();
@@ -77,7 +77,7 @@ fn backup_tests_software_and_watchdog_reset_relock_the_backed_calendar() {
         m.step_batch(10_000_000);
         let div = m.periph_read(0x4000_2814, 2);
         b.ticks += 10_000_000;
-        b.system_reset(&opts, cause).unwrap();
+        b.system_reset(cause).unwrap();
         let m = &b.chip.mcu;
         assert_eq!(m.periph_read(csr, 4) >> 26, 1 | (1 << (flag - 26)));
         assert_eq!(m.periph_read(0x4000_7000, 4) & (1 << 8), 0);
@@ -166,8 +166,8 @@ fn a_key_release_and_a_tachometer_edge_move_no_batch() {
     const TIM4: u32 = 0x4000_0800;
     const TIM5: u32 = 0x4000_0c00;
     let opts = Options {
-        external: true, image: Default::default(), ram_kib: 64, end: 0,
-        imu: false, trace: false, trace_duty: false, live: true,
+        external: true, image: Default::default(), ram_kib: 64,
+        trace: false, trace_duty: false,
     };
     let end = 8 * PER_MS;
     // The tick after every batch, with the fan running and keys pressed or not.

@@ -3,20 +3,27 @@
 //! navigates. Firmware libraries take their places here; its emulated chips,
 //! and register libraries on their buses, run on the board (`crate::s50_board`).
 
+mod alone;
 mod events;
 pub(crate) mod mcu;
 mod options;
 mod session;
 
-pub(crate) use options::{MapRequest, Options};
+pub(crate) use options::{Bench, Desk, MapRequest, Options};
 
 use super::{library::LibraryRobot, Class, Processors, Robot, Setup};
 
-pub(super) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, open };
+/// The robot's buttons and the panel keys they are.
+const BUTTONS: [(&str, char); 3] = [("start", 'A'), ("dock", 'B'), ("spot", 'C')];
+
+pub(crate) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, open };
 
 fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
     Ok(match &setup.processors {
         Processors::Libraries(_) => Box::new(LibraryRobot::open(setup)?),
+        Processors::Images { robot, images, .. } if !images.contains_key(&crate::host::board_slots(robot)[0]) => {
+            Box::new(alone::Alone::open(setup)?)
+        }
         Processors::Images { .. } => Box::new(session::Running::open(setup)?),
     })
 }
