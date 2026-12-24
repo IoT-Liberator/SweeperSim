@@ -84,7 +84,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     let st = state.clone();
     win.connect_close_request(move |_| {
         let mut s = st.borrow_mut();
-        if s.run.as_ref().is_some_and(|e| e.running()) {
+        if s.busy() {
             s.closing = true;
             s.stop();
             glib::Propagation::Stop
@@ -163,7 +163,7 @@ impl Ui {
                 let mut s = state.borrow_mut();
                 s.poll((now - last).as_secs_f64().min(0.1));
                 last = now;
-                if s.closing && !s.run.as_ref().is_some_and(|e| e.running()) {
+                if s.closing && !s.busy() {
                     drop(s);
                     win.close();
                     return None;

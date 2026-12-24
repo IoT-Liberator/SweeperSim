@@ -13,11 +13,10 @@ use naui_winui3::Microsoft::UI::Dispatching::DispatcherQueueTimer;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
-use std::time::Instant;
+use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::Session;
-use sweepersim_gui_shared::Settings;
+use sweepersim_gui_shared::{Opened, Opening, Settings};
 use windows::Foundation::TimeSpan;
 use windows::Foundation::TypedEventHandler;
 use windows_core::IInspectable;
@@ -123,7 +122,48 @@ pub(crate) fn refresh_now() -> Result<()> {
     redraw()
 }
 
+/// The window before its first session has started.
+struct Starting {
+    opening: Opening,
+    screen: Box<dyn FnOnce(Opened) -> Result<()>>,
+}
+thread_local! {static STARTING: RefCell<Option<Starting>> = const{RefCell::new(None)};}
+
+/// Make the screen once the first session is there. Without one there is
+/// nothing to show: say why and end.
+fn start() -> Result<()> {
+    let taken = STARTING.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let (_, opened) = slot.as_ref()?.opening.take()?;
+        Some((slot.take()?.screen, opened))
+    });
+    match taken {
+        Some((screen, Ok(opened))) => screen(opened),
+        Some((_, Err(why))) => {
+            report(&why);
+            std::process::exit(1)
+        }
+        None => Ok(()),
+    }
+}
+
+fn report(why: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let (why, title) = (HSTRING::from(why), HSTRING::from("SweeperSim"));
+    unsafe {
+        MessageBoxW(
+            None,
+            windows_core::PCWSTR(why.as_ptr()),
+            windows_core::PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 fn tick() -> Result<()> {
+    if STARTING.with(|slot| slot.borrow().is_some()) {
+        return start();
+    }
     let mut finish = false;
     access(|s| {
         finish = s.update()?;
@@ -169,28 +209,84 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
     connect_choices(&root)?;
     connect_pointer(&canvas);
     win.on_close_request(|| {
+        let mut held = false;
         let _ = access(|s| {
+            held = true;
             s.closing = true;
-            s.sim.stop();
+            s.stop();
             Ok(())
         });
-        naui_core::CloseResponse::KeepOpen
+        if held {
+            naui_core::CloseResponse::KeepOpen
+        } else {
+            naui_core::CloseResponse::Close
+        }
     });
     let cfg = session_settings(test)?;
-    let mut screen = Screen {
-        ui: ui.clone(),
-        inspector: None,
-        analyzer: None,
-        win: win.clone(),
+    let test = test.map(str::to_owned);
+    let (ui, window, started) = (ui.clone(), win.clone(), timer.clone());
+    let screen = Box::new(move |opened: Opened| {
+        let parts = Parts {
+            ui,
+            win: window,
+            root,
+            canvas,
+            signals,
+            detail,
+            compare,
+            timer: started,
+        };
+        show_screen(parts, opened, test.as_deref(), preview)
+    });
+    STARTING.with(|slot| {
+        slot.replace(Some(Starting {
+            opening: Opening::new(cfg),
+            screen,
+        }))
+    });
+    win.show();
+    timer.Start()
+}
+
+/// What the window is made of before it has a session.
+struct Parts {
+    ui: Ui,
+    win: Window,
+    root: Grid,
+    canvas: Canvas,
+    signals: Canvas,
+    detail: Canvas,
+    compare: [Canvas; 3],
+    timer: DispatcherQueueTimer,
+}
+
+fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) -> Result<()> {
+    let Parts {
+        ui,
+        win,
         root,
         canvas,
-        sim: Session::start(cfg).map_err(fail)?,
+        signals,
+        detail,
+        compare,
+        timer,
+    } = parts;
+    let mut screen = Screen {
+        ui,
+        inspector: None,
+        analyzer: None,
+        win,
+        root,
+        canvas,
+        sim: opened.session,
         view: 0,
-        timer: timer.clone(),
+        timer,
         test: test.map(|_| 0),
         begin: Instant::now(),
         closing: false,
         pending: None,
+        opening: None,
+        jobs: Vec::new(),
         signals,
         detail,
         scale: (0., 0.02),
@@ -221,7 +317,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         console_end: [0.; 2],
         compare,
     };
-    screen.scene_canvas.load(&screen.sim);
+    screen.scene_canvas.load(opened.mesh);
     screen.select_view()?;
     if preview {
         screen.sim.key('A');
@@ -239,8 +335,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         screen.click("Focus")?;
     }
     SCREEN.with(|slot| slot.replace(Some(screen)));
-    win.show();
-    timer.Start()
+    refresh_now()
 }
 
 /// The drawing surfaces in their places: the sidebar's detail, the scene and

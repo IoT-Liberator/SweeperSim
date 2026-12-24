@@ -313,14 +313,36 @@ impl Screen {
                     return Ok(s::settings_goes_on());
                 }
                 "Cancel" | "Back" => self.settings_page(false)?,
-                "Example" => self.populate(&Settings::default_scene())?,
-                "SaveBoard" => {
-                    self.read_settings()?.save(&profile()).map_err(fail)?;
-                    self.show("SavedRow", true)?;
-                    self.show("ConfirmRemoval", false)?;
-                    return Ok(s::settings_paths_saved());
+                "Example" => {
+                    let mut cfg = Settings::default_scene();
+                    cfg.fill_offered();
+                    self.populate(&cfg)?
                 }
-                "LoadBoard" => self.populate(&Settings::load(&profile()).map_err(fail)?)?,
+                "SaveBoard" => {
+                    let cfg = self.read_settings()?;
+                    let file = profile();
+                    self.off_thread(
+                        move || cfg.save(&file),
+                        |screen, saved| {
+                            if let Err(e) = saved {
+                                return screen.hint(&e);
+                            }
+                            screen.show("SavedRow", true)?;
+                            screen.show("ConfirmRemoval", false)?;
+                            screen.hint(&s::settings_paths_saved())
+                        },
+                    );
+                }
+                "LoadBoard" => {
+                    let file = profile();
+                    self.off_thread(
+                        move || load_board(&file),
+                        |screen, loaded| match loaded {
+                            Ok(cfg) => screen.populate(&cfg),
+                            Err(e) => screen.hint(&e),
+                        },
+                    );
+                }
                 "Forget" => {
                     self.show("SavedRow", false)?;
                     self.show("ConfirmRemoval", true)?;

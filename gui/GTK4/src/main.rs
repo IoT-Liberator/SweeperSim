@@ -19,7 +19,7 @@ use gtk::{gio, glib};
 use renderer::Camera;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{robot_model, scene, Session, Settings, HZ};
+use sweepersim_gui_shared::{robot_model, Opened, Opening, Session, Settings, HZ};
 
 pub(crate) type Shared = Rc<RefCell<State>>;
 pub(crate) struct State {
@@ -28,6 +28,8 @@ pub(crate) struct State {
     pub(crate) view: SceneView,
     pub(crate) camera: Camera,
     pub(crate) pending: Option<Settings>,
+    /// The session that is starting.
+    pub(crate) opening: Option<Opening>,
     pub(crate) closing: bool,
     pub(crate) problem: String,
     pub(crate) version: u64,
@@ -57,6 +59,7 @@ impl State {
             },
             camera: Default::default(),
             pending: None,
+            opening: None,
             closing: false,
             problem: String::new(),
             version: 0,
@@ -81,6 +84,12 @@ impl State {
     pub(crate) fn start(&mut self, opts: Settings) {
         self.settings = opts.repeat();
         self.problem.clear();
+        self.opening = Some(Opening::new(opts));
+    }
+    /// Show the session that was starting, or why there is none.
+    fn opened(&mut self, cfg: Settings, opened: Result<Opened, String>) {
+        self.opening = None;
+        self.settings = cfg.repeat();
         self.mesh.clear();
         self.version += 1;
         self.cursor = u64::MAX;
@@ -91,13 +100,13 @@ impl State {
         self.view.pan = (0., 0.);
         self.view.zoom = 1.;
         self.view.angle = 0.;
-        match Session::start(opts) {
-            Ok(e) => {
-                match scene::mesh(&e.config.scene, &e.scene) {
+        match opened {
+            Ok(opened) => {
+                match opened.mesh {
                     Ok(mesh) => self.mesh = mesh,
                     Err(_) => self.problem = s::error_mesh_unavailable(),
                 }
-                self.run = Some(e);
+                self.run = Some(opened.session);
             }
             Err(message) => {
                 self.problem = message;
@@ -105,17 +114,21 @@ impl State {
             }
         }
     }
+    /// A run goes on or a session is starting.
+    pub(crate) fn busy(&self) -> bool {
+        self.opening.is_some() || self.run.as_ref().is_some_and(|e| e.running())
+    }
     pub(crate) fn restart(&mut self, opts: Settings) {
-        if let Some(e) = self.run.as_mut().filter(|e| e.running()) {
+        if self.busy() {
+            self.stop();
             self.pending = Some(opts);
-            e.stop();
         } else {
-            self.run = None;
             self.start(opts)
         }
     }
     pub(crate) fn play(&mut self) {
-        if let Some(e) = self.run.as_mut().filter(|e| e.running()) {
+        if self.opening.is_some() {
+        } else if let Some(e) = self.run.as_mut().filter(|e| e.running()) {
             e.toggle()
         } else {
             self.restart(self.settings.clone())
@@ -123,6 +136,9 @@ impl State {
     }
     pub(crate) fn stop(&mut self) {
         self.pending = None;
+        if let Some(opening) = &mut self.opening {
+            opening.stop();
+        }
         if let Some(e) = &mut self.run {
             e.stop();
         }
@@ -149,10 +165,13 @@ impl State {
             }
             self.preview.advance(self.camera, e, dt);
         }
-        if self.pending.is_some() && !self.run.as_ref().is_some_and(|e| e.running()) {
-            let opts = self.pending.take().unwrap();
-            self.run = None;
-            self.start(opts)
+        if let Some((cfg, opened)) = self.opening.as_ref().and_then(Opening::take) {
+            self.opened(cfg, opened);
+        }
+        if !self.busy() {
+            if let Some(opts) = self.pending.take() {
+                self.start(opts);
+            }
         }
     }
 }

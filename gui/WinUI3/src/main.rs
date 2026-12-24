@@ -27,8 +27,11 @@ use naui_winui3::Microsoft::UI::{
 };
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{Session, Settings};
+use sweepersim_gui_shared::{background::Pending, Opened, Opening, Session, Settings};
 use windows_core::{IInspectable, Interface, Result, HSTRING};
+
+/// Work done off the window's thread; true once its value has been taken.
+pub(crate) type Job = Box<dyn FnMut(&mut Screen) -> Result<bool>>;
 
 pub(crate) fn get<T: Interface>(root: &Grid, name: &str) -> Result<T> {
     root.FindName(&HSTRING::from(name))?.cast()
@@ -47,6 +50,9 @@ pub(crate) struct Screen {
     pub(crate) begin: Instant,
     pub(crate) closing: bool,
     pub(crate) pending: Option<Settings>,
+    /// The session that is starting.
+    pub(crate) opening: Option<Opening>,
+    pub(crate) jobs: Vec<Job>,
     pub(crate) signals: Canvas,
     pub(crate) detail: Canvas,
     pub(crate) scale: (f64, f64),
@@ -93,14 +99,54 @@ pub(crate) fn fail(e: impl std::fmt::Display) -> windows_core::Error {
 }
 impl Screen {
     pub(crate) fn replace(&mut self, cfg: Settings) {
+        self.stop();
         self.pending = Some(cfg);
+    }
+    pub(crate) fn stop(&mut self) {
+        self.pending = None;
+        if let Some(opening) = &mut self.opening {
+            opening.stop();
+        }
         self.sim.stop();
+    }
+    /// A run goes on or a session is starting.
+    pub(crate) fn busy(&self) -> bool {
+        self.opening.is_some() || self.sim.running()
+    }
+    /// Do `work` off the window's thread, then `then` with its value on it.
+    pub(crate) fn off_thread<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce() -> T + Send + 'static,
+        then: impl FnOnce(&mut Screen, T) -> Result<()> + 'static,
+    ) {
+        let pending = Pending::run(work);
+        let mut then = Some(then);
+        self.jobs.push(Box::new(move |screen| {
+            let Some(value) = pending.take() else {
+                return Ok(false);
+            };
+            if let Some(then) = then.take() {
+                then(screen, value)?;
+            }
+            Ok(true)
+        }));
+    }
+    fn finish_jobs(&mut self) -> Result<()> {
+        for mut job in std::mem::take(&mut self.jobs) {
+            if job(self)? {
+                self.show_changes()?;
+            } else {
+                self.jobs.push(job);
+            }
+        }
+        Ok(())
     }
     pub(crate) fn click(&mut self, cmd: &str) -> Result<()> {
         match cmd {
+            "Play" if self.opening.is_some() => {}
             "Play" if !self.sim.running() => self.replace(self.sim.config.repeat()),
             "Play" => self.sim.toggle(),
-            "Stop" => self.sim.stop(),
+            "Stop" => self.stop(),
             "Step" => self
                 .sim
                 .advance(sweepersim_gui_shared::choices::STEPS[self.pick("Duration")?]),
@@ -241,12 +287,11 @@ impl Screen {
         if self.view == 2 {
             self.update_preview(delta)?;
         }
-        if self.closing && !self.sim.running() {
+        if self.closing && !self.busy() {
             return Ok(true);
         }
-        if !self.sim.running() {
-            self.start_pending()?;
-        }
+        self.finish_jobs()?;
+        self.start_pending()?;
         let run = (self.sim.running(), self.sim.paused);
         if run != self.shown_run || self.refresh.elapsed().as_millis() > 145 {
             self.show_changes()?;
@@ -290,17 +335,24 @@ impl Screen {
         }
         Ok(())
     }
+    fn show_session(&mut self, opened: Opened) -> Result<()> {
+        self.sim = opened.session;
+        self.show("Placement", false)?;
+        for id in ["Velocity", "Turn"] {
+            get::<Slider>(&self.root, id)?.SetValue2(0.)?;
+        }
+        self.scene_view = Default::default();
+        self.scene_canvas.load(opened.mesh);
+        if self.sim.config.bench() {
+            self.click("Focus")?;
+        }
+        Ok(())
+    }
     pub(crate) fn show_title(&self) {
-        let s = &self.sim;
-        let warning = if self.problem.is_empty() {
-            &s.error
-        } else {
-            &self.problem
-        };
         self.win.set_title(&format!(
             "SweeperSim   ·   {}    {}",
-            s.status_line(),
-            warning
+            self.sim.status_line(),
+            self.warning()
         ));
     }
 }

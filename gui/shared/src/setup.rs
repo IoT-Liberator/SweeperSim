@@ -458,7 +458,7 @@ impl Setup {
             // An example that came with the app gives way; the reader's stays.
             let example = current.parent() == Some(&self.examples);
             let replace = current.as_os_str().is_empty() || example && fitting != Some(&current);
-            let new = fitting.filter(|f| f.is_file()).cloned().unwrap_or_default();
+            let new = fitting.cloned().unwrap_or_default();
             (replace && new != current).then_some((file, new))
         })
         .collect()

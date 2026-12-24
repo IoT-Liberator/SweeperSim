@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Where the program's files are.
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
+/// The folder of the files that come with the program, looked for once.
 pub fn root() -> PathBuf {
-    let dir = std::env::current_exe().unwrap();
-    let dir = dir.parent().unwrap();
-    if dir.join("robots/s50/robot").is_dir() {
-        return dir.to_owned();
-    }
-    std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_owned()
+    static ROOT: OnceLock<PathBuf> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        let program = std::env::current_exe().unwrap();
+        let beside = program.parent().unwrap();
+        if beside.join("robots/s50/robot").is_dir() {
+            return beside.to_owned();
+        }
+        // In a build tree: target/<profile>/<program>.
+        program.ancestors().nth(3).unwrap().to_owned()
+    })
+    .clone()
 }
 /// The installed application tree is read-only under Flatpak.
 pub fn check_output() -> PathBuf {

@@ -3,7 +3,7 @@ use super::*;
 use naui_core::Bitmap;
 use sweepersim_gui_shared::{
     diagrams::{self, Ink, Surface, P},
-    scene, scene_overlay,
+    scene_overlay,
     scene_view::{Projection, SceneView},
 };
 
@@ -62,9 +62,9 @@ impl SceneCanvas {
     pub fn loaded(&self) -> bool {
         !self.mesh.is_empty() && self.cache.is_some() && self.error.is_empty()
     }
-    pub fn load(&mut self, s: &Session) {
+    pub fn load(&mut self, mesh: std::result::Result<Vec<[f32; 9]>, String>) {
         *self = Self::default();
-        match scene::mesh(&s.config.scene, &s.scene) {
+        match mesh {
             Ok(m) => self.mesh = m,
             Err(e) => self.error = e,
         }

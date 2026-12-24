@@ -63,6 +63,9 @@ unsafe extern "C" {
 }
 
 pub struct Bench(NonNull<c_void>);
+// SAFETY: the engine's bench view is owned by this value alone and keeps
+// nothing of the thread that made it.
+unsafe impl Send for Bench {}
 impl Drop for Bench {
     fn drop(&mut self) {
         unsafe { sweepersim_native_view_bench_free_v1(self.0.as_ptr()) }

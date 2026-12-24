@@ -53,6 +53,9 @@ pub struct Trace {
     partial: bool,
     scratch: Vec<Row>,
 }
+// SAFETY: the engine's trace is owned by this value alone and keeps nothing of
+// the thread that made it; the scratch rows are refilled by each call.
+unsafe impl Send for Trace {}
 impl Drop for Trace {
     fn drop(&mut self) {
         unsafe { sweepersim_native_view_trace_free_v1(self.handle.as_ptr()) }
