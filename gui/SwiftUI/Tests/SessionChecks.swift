@@ -832,7 +832,9 @@ struct SessionChecks {
       ],
       unicornLibrary: frameworks.appendingPathComponent("libunicorn.2.dylib"),
       shimDirectory: frameworks, seconds: 6)
-    let run = LinuxRun()
+    // The window of an app built with these images: it asks for the robot's map.
+    let run = LinuxRun(bundled: BundledImages(firmware: firmware, linuxRoot: root, frameworks: frameworks))
+    precondition(run.hasLinux)
     // The robot's own MCU reports its pins from the reset on.
     run.traceMCU = true
     run.launch(
@@ -1213,6 +1215,8 @@ struct SessionChecks {
     precondition(run.running && state.ticks == 0)
     print("RESTART_OK")
 
+    // Turned about: at its start the robot faces its dock.
+    try await start(at: [sceneFile.start[0], sceneFile.start[1], sceneFile.start[2] + .pi])
     try await drive(0.18, 0)
     try await step(72_000_000 * 5)
     let straight = run.mcuRecording.reports.last!
