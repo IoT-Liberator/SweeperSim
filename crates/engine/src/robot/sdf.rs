@@ -299,14 +299,14 @@ fn wires(model: &Element) -> Result<std::collections::BTreeMap<String, Wire>, St
 }
 
 /// `sim:circuits`: one `sim:circuit` for each part beside a processor.
-fn circuits(model: &Element) -> Result<Vec<(String, sweepersim_parts::Circuit)>, String> {
+fn circuits(model: &Element) -> Result<Vec<(String, sweepersim_worker_link::circuit::Circuit)>, String> {
     let circuit: (&str, &[&str]) = ("circuit", &["processor"]);
     let Some(list) = declaration(model, "circuits", &[], Some(circuit))? else { return Ok(Vec::new()) };
     list.elements()
         .map(|item| {
             let slot = item.node.attribute("processor").ok_or_else(|| format!("{}: needs processor", item.path))?;
             let line = item.node.text().unwrap_or_default();
-            let circuit = sweepersim_parts::Circuit::parse(line).map_err(|e| format!("{}: {e}", item.path))?;
+            let circuit: sweepersim_worker_link::circuit::Circuit = line.trim().parse().map_err(|e| format!("{}: {e}", item.path))?;
             Ok((slot.to_string(), circuit))
         })
         .collect()

@@ -128,7 +128,7 @@ impl Hung {
                 part: Rc::new(OnSpi(RefCell::new(Bmi160::new(tick::PER_SECOND)))),
                 bus: bus(circuit, "SPI", 3)?,
                 select: pin(circuit, circuit.place(1)?)?,
-                ready: circuit.option("int").map(|at| pin(circuit, at)).transpose()?,
+                ready: circuit.option("int").ok().map(|at| pin(circuit, at)).transpose()?,
                 driven: false,
                 edges: 0,
                 range_warned: false,
@@ -150,14 +150,14 @@ impl Hung {
                 }
             }
             "4052" | "sgm48752" => {
-                let select = circuit.required("select")?;
+                let select = circuit.option("select")?;
                 let (low, high) = select.split_once(',')
                     .ok_or_else(|| refuse("select= takes two pins".into()))?;
                 Self::Switch {
                     part: Sgm48752::default(),
                     output: pin(circuit, circuit.place(0)?)?,
                     select: [pin(circuit, low)?, pin(circuit, high)?],
-                    supply_switch: circuit.option("supply_switch").map(|at| pin(circuit, at)).transpose()?,
+                    supply_switch: circuit.option("supply_switch").ok().map(|at| pin(circuit, at)).transpose()?,
                 }
             }
             part => return Err(refuse(format!("there is no part called {part}"))),

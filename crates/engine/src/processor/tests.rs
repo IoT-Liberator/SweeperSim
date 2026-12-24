@@ -76,7 +76,7 @@ fn the_f103_echoes_and_toggles() {
 }
 
 fn circuit(line: &str) -> Circuit {
-    Circuit::parse(line).unwrap()
+    line.parse().unwrap()
 }
 
 /// What firmware does to give the charger its two set points, in one I²C1

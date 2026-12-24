@@ -9,6 +9,7 @@
 //! Everything here is `MIT OR Apache-2.0`, so both the Apache-2.0 host and the
 //! GPL-2.0-only worker may link it.
 
+pub mod circuit;
 pub mod endpoint;
 pub mod layout;
 pub mod lifetime;

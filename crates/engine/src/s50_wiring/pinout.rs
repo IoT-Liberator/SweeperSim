@@ -207,16 +207,16 @@ fn board_places(circuits: &[Circuit], wires: &BTreeMap<&str, (Point, Option<bool
     let switch = of(&["4052", "sgm48752"], "analog switch")?;
     let listed = |why| format!("sim:circuits: {why}");
     claim(imu, imu.place(1).map_err(listed)?, PointKind::Pin)?;
-    let imu_ready = claim(imu, imu.required("int").map_err(listed)?, PointKind::Pin)?;
+    let imu_ready = claim(imu, imu.option("int").map_err(listed)?, PointKind::Pin)?;
     let output = claim(switch, switch.place(0).map_err(listed)?, PointKind::Analog)?;
     let (low, high) = switch
-        .required("select")
+        .option("select")
         .map_err(listed)?
         .split_once(',')
         .ok_or_else(|| format!("sim:circuits: {}: select= takes two pins", switch.name))?;
     let select = [claim(switch, high, PointKind::Pin)?, claim(switch, low, PointKind::Pin)?];
-    let supply_switch = claim(switch, switch.required("supply_switch").map_err(listed)?, PointKind::Pin)?;
-    let input = switch.required("wall_input").map_err(listed)?;
+    let supply_switch = claim(switch, switch.option("supply_switch").map_err(listed)?, PointKind::Pin)?;
+    let input = switch.option("wall_input").map_err(listed)?;
     let input = input.parse::<u8>().ok().filter(|&i| i < 4)
         .ok_or_else(|| format!("sim:circuits: {}: wall_input={input} is not 0 to 3", switch.name))?;
     let wall_phase = [input & 2 != 0, input & 1 != 0];

@@ -40,7 +40,7 @@ pub(crate) enum PointKind {
 pub(crate) use sweepersim_worker_link::proto::Value;
 
 /// A part beside a chip that answers its firmware at once.
-pub(crate) use sweepersim_parts::Circuit;
+pub(crate) use sweepersim_worker_link::circuit::Circuit;
 
 pub(crate) trait Reading {
     /// Whether a logic level stands here and it is high.
