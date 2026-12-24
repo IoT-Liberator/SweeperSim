@@ -8,7 +8,7 @@ use crate::{
     readouts::reading,
     reference::Reference,
     scene_view::{Projection, SceneView},
-    timeline::Lane,
+    timeline::{Lane, Plot},
     Live, Session,
 };
 use std::f64::consts::{PI, TAU};
@@ -94,6 +94,12 @@ pub trait Surface {
     fn text(&mut self, a: P, s: &str, size: f64, c: Ink, align: f64);
     /// Advance width of a line of text, to size the plate behind it.
     fn width(&mut self, s: &str, size: f64) -> f64;
+    /// Joined segments, one for each pair of neighbouring points.
+    fn polyline(&mut self, points: &[P], c: Ink, t: f64) {
+        for pair in points.windows(2) {
+            self.line(pair[0], pair[1], c, t)
+        }
+    }
     /// One rounded polygon, so that a translucent fill is painted only once.
     fn plate(&mut self, (x, y): P, w: f64, h: f64, c: Ink) {
         let r = (w.min(h) * 0.45).clamp(0., 8.);
@@ -955,6 +961,70 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     } else {
         p.center(w / 2., h / 2. - 8., &s::map_move_further(), Muted)
     }
+}
+/// The physics history: each quantity in a band of its own, left and right.
+pub fn history(p: &mut impl Surface, plots: &[Plot], w: f64, h: f64) {
+    let band = h / plots.len().max(1) as f64;
+    for (i, plot) in plots.iter().enumerate() {
+        let middle = (i as f64 + 0.5) * band;
+        let top = middle - band / 2.;
+        p.line((8., middle), (w - 8., middle), Grid, 1.);
+        p.label(12., top + 5., &plot.title, Text);
+        p.text(
+            (w - 12., top + 5.),
+            &format!("±{:.2}", plot.scale),
+            12.,
+            Muted,
+            1.,
+        );
+        let step = (w - 24.) / (plot.samples.len() - 1) as f64;
+        for (side, ink) in [Blue, Gold].into_iter().enumerate() {
+            let line: Vec<P> = plot
+                .samples
+                .iter()
+                .enumerate()
+                .map(|(k, v)| {
+                    let y = middle - v[side] / plot.scale * band * 4. / 13.;
+                    (12. + k as f64 * step, y)
+                })
+                .collect();
+            p.polyline(&line, ink, 1.6);
+        }
+    }
+}
+/// The scanner's current rays around the robot, which faces up, to `range`
+/// metres from the centre.
+pub fn laser(p: &mut impl Surface, s: &Session, w: f64, h: f64, range: f64) {
+    let size = (w.min(h) * 0.46).max(1.);
+    let scale = size / range;
+    let (x, y) = (w * 0.5, h * 0.5);
+    for n in 1..=4 {
+        let r = size * n as f64 / 4.;
+        p.arc((x, y), r, 0., TAU, Grid, 1., false);
+        p.label(x + 3., y - r - 14., &format!("{:.2} m", r / scale), Muted);
+    }
+    for i in 0..12 {
+        let (sn, cs) = (i as f64 * TAU / 12.).sin_cos();
+        p.line((x, y), (x + cs * size, y + sn * size), Grid, 1.);
+    }
+    let (sn, cs) = s.live.yaw.sin_cos();
+    for ray in s.active_rays() {
+        let [a, b, u, v, d] = ray.points;
+        if d <= 0. {
+            continue;
+        }
+        let (dx, dy) = (
+            scale * (sn * (u - a) - cs * (v - b)),
+            -scale * (cs * (u - a) + sn * (v - b)),
+        );
+        // A ray beyond the range stops at the outer circle, without its echo.
+        let k = (size / dx.hypot(dy)).min(1.);
+        p.line((x, y), (x + dx * k, y + dy * k), Ray, 0.55);
+        if k == 1. {
+            p.disc((x + dx, y + dy), 1.8, Gold);
+        }
+    }
+    p.disc((x, y), 5., Blue);
 }
 #[cfg(test)]
 mod tests {

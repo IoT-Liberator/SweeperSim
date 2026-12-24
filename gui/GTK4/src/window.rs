@@ -955,11 +955,11 @@ fn mechanics_page(
     stack.add_titled(&stage_shell, Some("model"), "3D model");
     let charts = bx(V, 6);
     let chartrow = bx(H, 8);
-    let plots = area(state, areas, &s::physics_history(), |s, e, c, w, h| {
-        draw::plots(c, e, w, h, s.cursor, s.plot_span)
+    let history = area(state, areas, &s::physics_history(), |s, e, c, w, h| {
+        draw::history(c, e, w, h, s.cursor, s.plot_span)
     });
-    plots.add_css_class("card");
-    chartrow.append(&plots);
+    history.add_css_class("card");
+    chartrow.append(&history);
     let joints = label("", "monospace");
     joints.set_selectable(true);
     pad(&joints, 12);

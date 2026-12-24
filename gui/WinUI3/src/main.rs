@@ -238,7 +238,7 @@ impl Screen {
             return;
         }
         if self.view == 2 && self.chart {
-            self.graphs(p);
+            self.history_plots(p);
             return;
         }
         let s = &self.sim;

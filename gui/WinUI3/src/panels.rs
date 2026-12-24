@@ -8,8 +8,6 @@ use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, UIElement, Visibility};
 use sweepersim_gui_shared::diagrams;
 use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 3] = ["Sim", "Focus", "Mech"];
-const BLUE: Color = Color::rgb(32, 134, 226);
-const GOLD: Color = Color::rgb(223, 138, 39);
 impl Screen {
     pub(crate) fn checked(&self, key: &str) -> Result<bool> {
         get::<ToggleButton>(&self.root, key)?.IsChecked()?.Value()
@@ -405,39 +403,11 @@ impl Screen {
             self.bus,
         )
     }
-    pub fn graphs(&self, p: &mut Painter) {
+    pub fn history_plots(&self, p: &mut Painter) {
         let (w, h) = (p.width(), p.height());
-        for (i, plot) in self
+        let plots = self
             .sim
-            .plots(self.history, 5 * HZ as u64, w as usize)
-            .into_iter()
-            .enumerate()
-        {
-            let y = (i as f64 + 0.5) * h / 4.;
-            p.text(
-                &format!("{}      ±{:.2}", plot.title, plot.scale),
-                Point::new(12., y - h / 8. + 8.),
-                13.,
-                self.ink(),
-            );
-            p.line(
-                Point::new(8., y),
-                Point::new(w - 8., y),
-                Color::rgb(149, 155, 168),
-                0.5,
-            );
-            let count = plot.samples.len();
-            for (j, col) in [BLUE, GOLD].into_iter().enumerate() {
-                let at = |k: usize| {
-                    Point::new(
-                        12. + k as f64 * (w - 24.) / (count - 1) as f64,
-                        y - plot.samples[k][j] / plot.scale * h / 13.,
-                    )
-                };
-                for k in 1..count {
-                    p.line(at(k - 1), at(k), col, 1.5);
-                }
-            }
-        }
+            .plots(self.history, 5 * HZ as u64, w.max(2.) as usize);
+        diagrams::history(&mut scene_canvas::Fluent(p, self.dark()), &plots, w, h)
     }
 }
