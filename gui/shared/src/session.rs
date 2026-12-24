@@ -823,6 +823,7 @@ mod trace_demand_tests {
 mod run_tests {
     use super::*;
     use crate::self_test::{Act, Script, Test};
+    use crate::test_libraries::built;
     use std::{
         thread,
         time::{Duration, Instant},
@@ -924,7 +925,7 @@ mod run_tests {
 
     fn libraries() -> Settings {
         in_room(Settings {
-            whole: crate::library(),
+            whole: built("minimal_universal"),
             ..Settings::default()
         })
     }
@@ -955,11 +956,10 @@ mod run_tests {
 
     #[test]
     fn a_board_of_register_libraries_takes_console_text_and_stops() {
-        let beside = |name| crate::beside(&output(), name);
         let cfg = in_room(Settings {
             linux_library: true,
-            nav: beside("s50_ap_registers"),
-            mcu: beside("s50_mcu_registers"),
+            nav: built("s50_ap_registers"),
+            mcu: built("s50_mcu_registers"),
             ..Settings::default()
         });
         let mut s = Session::start(cfg).unwrap();
@@ -983,7 +983,7 @@ mod run_tests {
         fs::write(&idle, [0, 0, 1, 0x20, 9, 0, 0, 8, 0xfe, 0xe7]).unwrap();
         let mut s = Session::start(in_room(Settings {
             linux_library: true,
-            nav: crate::beside(&output(), "s50_ap_registers"),
+            nav: built("s50_ap_registers"),
             flash: idle.clone(),
             ..Settings::default()
         }))

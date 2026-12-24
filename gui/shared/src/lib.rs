@@ -25,6 +25,8 @@ pub mod setup;
 pub mod shortcuts;
 mod stream;
 pub mod strings;
+#[cfg(test)]
+mod test_libraries;
 pub mod timeline;
 mod trace;
 mod units;
