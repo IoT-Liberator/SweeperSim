@@ -99,11 +99,11 @@ On Linux the same tests need only access to `/dev/kvm`
 
 `sweepersim-hypervisor-worker --shm NAME --session HEX ...` speaks the worker protocol of
 `sweepersim-worker-link` with the profile `a64-virt`: the host loads RAM, `INIT` gives
-the entry point and the device tree address, and each `RUN_QUANTUM` runs the
+the entry point and the device tree address in one line, and each `RUN_QUANTUM` runs the
 guest for a number of 24 MHz ticks. Nothing runs between requests.
 
 With the profile `rk3308` the worker loads the guest itself: `INIT` takes a text
-that names the kernel, the device tree and the flash file, the number of CPUs and
+that names the kernel, the device tree, the initial RAM disk and the flash file, the number of CPUs and
 what is wired to which pad, bus and converter input (the format is at the top of
 `src/wiring.rs`). Serial bytes of UARTs 0 to 4 travel as events, and `POINT`,
 `SET_POINT` and `GET_POINT` reach pads, PWM channels, converter inputs and the

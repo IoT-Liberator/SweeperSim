@@ -11,7 +11,7 @@
 //! `entry PC TREE`, both addresses in hex or decimal. UART 0 is the PL011.
 //!
 //! Profile `rk3308`: the worker loads the guest itself. The lines of `INIT` are `kernel`, `tree` and, if the board has one,
-//! `flash`, each with a file; `bootargs`, added to the tree's own; `cpus`, 4 if
+//! `initrd` and `flash`, each with a file; `bootargs`, added to the tree's own; `cpus`, 4 if
 //! unsaid; and the parts, as `wiring` reads them. Ports 0 to 4 are the chip's
 //! UARTs, and the points are the chip's pins and the parts'.
 
@@ -229,6 +229,8 @@ mod worker {
                         } else {
                             power::OFF
                         };
+                        // What the guest wrote before it ended comes first.
+                        self.collect();
                         self.waiting
                             .push_back(Event::new(tick, GUEST_POWER, asked, 0));
                     }
@@ -303,6 +305,7 @@ mod worker {
         // SAFETY: as in `open`.
         let mut machine = unsafe { Machine::over_map(Native::new()?, host, len, rk3308::MAP)? };
         let (mut kernel, mut tree, mut flash, mut bootargs) = (None, None, None, "");
+        let mut initrd = None;
         let mut cpus = 4;
         let mut parts = Vec::new();
         for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -310,6 +313,7 @@ mod worker {
             match key {
                 "kernel" => kernel = Some(rest),
                 "tree" => tree = Some(rest),
+                "initrd" => initrd = Some(rest),
                 "flash" => flash = Some(rest),
                 "bootargs" => bootargs = rest,
                 "cpus" => cpus = rest.parse().map_err(|_| format!("cpus {rest}"))?,
@@ -346,7 +350,15 @@ mod worker {
             .unwrap_or_default();
         let bootargs = format!("{own} {bootargs}");
         let memory = rk3308::LINUX_BASE..rk3308::RAM_BASE + len as u64;
-        linux::load_with_tree(&mut machine, memory, &kernel, &tree, None, bootargs.trim())?;
+        let initrd = initrd.map(|path| read("initrd", Some(path))).transpose()?;
+        linux::load_with_tree(
+            &mut machine,
+            memory,
+            &kernel,
+            &tree,
+            initrd.as_deref(),
+            bootargs.trim(),
+        )?;
         Ok(Guest {
             machine,
             board: Some(Rk3308Board { chip, wiring }),
