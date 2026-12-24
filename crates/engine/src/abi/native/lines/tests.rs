@@ -30,7 +30,7 @@ fn reader(lines: &[&str]) -> (Lines<impl FnMut() -> Option<String>, Said>, Said)
     let mut queue: VecDeque<String> = lines.iter().map(|line| line.to_string()).collect();
     let said = Said::default();
     let mut reader = Lines::new(move || queue.pop_front(), said.clone(), Vec::new(), SlotId("mcu".into()), Default::default());
-    assert!(matches!(reader.try_next(NOW), Ok(Command::Run { deadline: None })));
+    assert!(matches!(reader.try_next(NOW), Ok(Command::Run(RunUntil { deadline: None, reaching: None }))));
     (reader, said)
 }
 
@@ -42,7 +42,7 @@ fn a_run_pauses_and_resumes_and_keeps_a_pause_time_given_meanwhile() {
     assert_eq!(said.take(), "");
     reader.done(Done::Paused);
     assert_eq!(said.take(), "CONTROL_PAUSE on\n");
-    let Ok(Command::Run { deadline }) = reader.try_next(NOW) else { panic!("no run") };
+    let Ok(Command::Run(RunUntil { deadline, .. })) = reader.try_next(NOW) else { panic!("no run") };
     assert_eq!(deadline, Some(VirtualTime(5)));
     assert_eq!(said.take(), "CONTROL_PAUSE off\n");
     assert!(matches!(reader.try_next(NOW), Err(TryRecvError::Empty)));

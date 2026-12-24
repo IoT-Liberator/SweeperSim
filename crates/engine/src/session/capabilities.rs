@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::{
+    Milestone,
     ChannelDescriptor, ChannelId, ChannelKind, Direction, SignalDescriptor, SlotId, StampTiming,
     StepUnit, VirtualDuration, VirtualTime,
 };
@@ -29,6 +30,7 @@ pub enum InjectionTarget {
     Button,
     Bus(ChannelId),
     Fault(String),
+    Drive,
 }
 
 /// Session operations an adapter implements for a backend. Operations
@@ -96,6 +98,10 @@ pub struct Capabilities {
     pub native_tick: bool,
     pub buttons: BTreeSet<String>,
     pub fault_kinds: BTreeSet<String>,
+    /// The robot can be driven by hand.
+    pub drive: bool,
+    /// What a run can wait for.
+    pub milestones: BTreeSet<Milestone>,
 }
 
 impl Capabilities {
@@ -121,6 +127,7 @@ impl Capabilities {
                     && channel.kind == ChannelKind::ByteStream(Direction::Rx)
             }),
             InjectionTarget::Fault(kind) => self.fault_kinds.contains(kind),
+            InjectionTarget::Drive => self.drive,
         }
     }
 }

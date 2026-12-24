@@ -86,6 +86,12 @@ pub enum Input {
         spacing: Option<VirtualDuration>,
     },
     Fault(FaultSpec),
+    /// Drive a robot by hand, as its navigating processor would ask: held to
+    /// the description's speeds, and nothing but zeros brakes.
+    Drive {
+        forward_m_s: f64,
+        yaw_rad_s: f64,
+    },
 }
 
 /// The capability a request needs. The host also validates concrete IDs and
@@ -96,6 +102,7 @@ impl Input {
             Self::Button { .. } => InjectionTarget::Button,
             Self::Bus { channel, .. } => InjectionTarget::Bus(channel.clone()),
             Self::Fault(fault) => InjectionTarget::Fault(fault.kind.clone()),
+            Self::Drive { .. } => InjectionTarget::Drive,
         }
     }
 }

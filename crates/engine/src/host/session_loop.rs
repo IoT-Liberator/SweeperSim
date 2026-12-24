@@ -209,6 +209,8 @@ struct Owner<'a> {
     pacer: Pacer,
     /// Run target and whether it is the end of the timeline.
     target: Option<(u64, bool)>,
+    /// What the run waits for, and how many of them there had been.
+    awaited: Option<(Milestone, u64)>,
     end: Option<u64>,
     running: bool,
     last_publish: Instant,
@@ -233,6 +235,7 @@ impl<'a> Owner<'a> {
             pending: Vec::new(),
             pacer: Pacer { pace, base_wall: Instant::now(), base: 0 },
             target: None,
+            awaited: None,
             end: None,
             running: false,
             last_publish: Instant::now(),
@@ -307,6 +310,7 @@ impl<'a> Owner<'a> {
     fn land(&mut self, state: SessionState, reason: StopReason, steps: u32) {
         self.running = false;
         self.target = None;
+        self.awaited = None;
         if state == SessionState::Stopped {
             if let Err(error) = self.close() {
                 return self.fail(error);
@@ -424,7 +428,8 @@ impl<'a> Owner<'a> {
 
     fn handle(&mut self, command: Command) -> bool {
         match command {
-            Command::Run { deadline } => {
+            Command::Run(RunUntil { deadline, reaching }) => {
+                self.awaited = reaching.map(|milestone| (milestone, self.robot.seek(milestone)));
                 let deadline = deadline.map(|d| on_step(d, self.robot.step()));
                 self.target = match (deadline, self.end) {
                     (Some(d), Some(e)) if d >= e => Some((e, true)),
@@ -489,6 +494,8 @@ impl<'a> Owner<'a> {
                         self.fail(error);
                         return false;
                     }
+                    // Where the robot now stands is read without a step.
+                    self.publish(false);
                 }
             }
             Command::SetPace(pace) => {
@@ -551,6 +558,10 @@ impl<'a> Owner<'a> {
                 }
             }
             if !self.running {
+                continue;
+            }
+            if self.awaited.is_some_and(|(milestone, before)| self.robot.count(milestone) > before) {
+                self.land(SessionState::Paused, StopReason::Reached, 0);
                 continue;
             }
             if let Some((target, end)) = self.target {

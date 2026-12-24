@@ -23,6 +23,7 @@ use crate::{
     session::{ImageArtifacts, Pace, SceneConfig, SceneState, SlotImage, StartPose, VirtualTime},
     tick, McuHalf,
 };
+use crate::session::RunUntil;
 use std::{
     collections::VecDeque,
     fmt::Write as _,
@@ -367,7 +368,7 @@ impl<I: Iterator<Item = io::Result<String>>> Commands for Reader<I> {
             }
         };
         self.desk.leave(command);
-        Some(Loop::Run { deadline: Some(VirtualTime(tick::ns(end))) })
+        Some(Loop::Run(RunUntil { deadline: Some(VirtualTime(tick::ns(end))), ..RunUntil::default() }))
     }
 }
 

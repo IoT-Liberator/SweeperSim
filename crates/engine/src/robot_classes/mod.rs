@@ -25,7 +25,7 @@ use crate::{
     processor::{Inspect, Inspected},
     robot::Robot as Description,
     session::{
-        Event, Injection, Input, LocalTicks, Observation, Pace, SceneState, SessionError, SlotId, SlotImage, StampTiming,
+        Event, Injection, Input, LocalTicks, Milestone, Observation, Pace, SceneState, SessionError, SlotId, SlotImage, StampTiming,
         VirtualTime,
     },
 };
@@ -144,6 +144,15 @@ pub(crate) struct Observed {
 pub(crate) trait Robot {
     /// The grid on which inputs land and runs end, in ticks. It never changes.
     fn step(&self) -> u64;
+    /// How many of `milestone` there have been.
+    fn count(&self, _milestone: Milestone) -> u64 {
+        0
+    }
+    /// A run begins that waits for the next `milestone`: bring it about, and
+    /// return the count to go past.
+    fn seek(&mut self, milestone: Milestone) -> u64 {
+        self.count(milestone)
+    }
     /// Go on, by one step at least and to `until` at most; a sleeping chip may
     /// pass `until`, never the end in [`Setup`]. `out` holds what happened,
     /// also when this fails.

@@ -14,7 +14,8 @@ use crate::{
     bench::line_protocol::{self, Command},
     processor::{Inspect, Inspected},
     robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup},
-    library_runner::names::changed,
+    library_runner::{engine::SceneSpec, names::changed},
+    physics::disturbances::Disturbance,
     robot_classes::roborock_s50::linux::{McuLines, Report},
     processor::allwinner_r16::AP_CLOCK,
     session::*,
@@ -29,6 +30,8 @@ pub(super) struct Alone {
     /// The session's name of the slot the chip fills.
     slot: String,
     scene: Arc<SceneState>,
+    /// The room a placed robot is put in.
+    room: SceneSpec,
     /// What a session hears of the run.
     reader: Reader,
     truth: GroundTruth,
@@ -148,6 +151,7 @@ impl Alone {
             reader: Reader::new(None, crate::host::board_slots(setup.robot()), None),
             slot,
             scene: setup.scene_state.clone(),
+            room: scene.clone(),
             truth,
             led: None,
             tracing: setup.trace,
@@ -248,7 +252,18 @@ impl Alone {
         }
     }
 
+    /// Stand the robot at `[x, y, yaw]` of its room.
+    fn place(&mut self, at: [f64; 3]) -> Result<(), InputError> {
+        let room = &self.room;
+        let size = (room.width, room.height, room.cell);
+        self.half.attach_scene(size, &room.grid, at, room.edge, &room.ground).map_err(InputError::refused)?;
+        let [x, y, yaw] = at;
+        self.truth.pose = Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] };
+        Ok(())
+    }
+
     /// Tell a session what the chip did since the last look.
+
     fn report(&mut self, out: &mut Vec<Happening>) -> bool {
         let half = &mut self.half;
         let ap_ticks = AP_CLOCK.cycles(half.ticks);
@@ -344,10 +359,32 @@ impl Robot for Alone {
             Input::Button { id, hold } if !ending => {
                 let key = BUTTONS.iter().position(|(name, _)| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
                 self.half.press_key(key, hold.0.div_ceil(1_000_000));
-                Ok(None)
             }
-            _ => Err(InputError::refused("the MCU alone takes the panel's buttons only")),
+            Input::Drive { forward_m_s, yaw_rad_s } => {
+                let [v, w] = self.half.robot.drive_limits.unwrap_or([f64::INFINITY; 2]);
+                self.half.drive(forward_m_s.clamp(-v, v) as f32, yaw_rad_s.clamp(-w, w) as f32);
+            }
+            Input::Fault(spec) => match Disturbance::from_spec(spec, ending, &[], &[]) {
+                Ok(Disturbance::Place(at)) => self.place(at)?,
+                _ => return Err(InputError::refused("the MCU alone can only be placed")),
+            },
+            _ => return Err(InputError::refused("the MCU alone takes the panel's buttons, drives and a place")),
         }
+        Ok(None)
+    }
+
+    fn count(&self, milestone: Milestone) -> u64 {
+        match milestone {
+            Milestone::McuReply => self.half.replies,
+            Milestone::ImuRead => self.half.imu_data_bytes(),
+        }
+    }
+
+    fn seek(&mut self, milestone: Milestone) -> u64 {
+        if milestone == Milestone::McuReply && self.half.version {
+            self.half.queue_version(self.half.ticks);
+        }
+        self.count(milestone)
     }
 
     fn settle(&mut self, _out: &mut Vec<Happening>) {

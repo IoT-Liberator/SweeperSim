@@ -176,6 +176,8 @@ fn native_for(robot: &Robot) -> Capabilities {
         // The turret cap's switch is an input of firmware sessions only.
         buttons: buttons().into_iter().chain(["cap".into()]).collect(),
         fault_kinds: all_faults(),
+        drive: false,
+        milestones: BTreeSet::new(),
     }
 }
 
@@ -226,6 +228,8 @@ fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTime>) -> Cap
         buttons: buttons(),
         // The processor link and halts belong to firmware sessions.
         fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
+        drive: false,
+        milestones: BTreeSet::new(),
     }
 }
 
@@ -254,7 +258,10 @@ fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
         slots: slot,
         channels: whole.channels.into_iter().filter(|c| c.domain == Domain::Slot(SlotId(mcu.into()))).collect(),
         signals: vec![signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%")],
-        fault_kinds: BTreeSet::new(),
+        // Placed by hand, in a scene with room.
+        fault_kinds: ["place".to_string()].into(),
+        drive: true,
+        milestones: [Milestone::McuReply, Milestone::ImuRead].into(),
         ..whole
     }
 }
@@ -296,6 +303,8 @@ fn images_for(config: &SessionConfig) -> Capabilities {
             .into_iter()
             .filter(|k| !k.starts_with("link_") && k != "processor_halt" && k != "cap_pressed")
             .collect(),
+        drive: false,
+        milestones: BTreeSet::new(),
     }
 }
 
@@ -724,7 +733,7 @@ impl EngineHost {
         let plan = session_loop::RobotPlan {
             setup: Box::new(setup),
             class,
-            manner: Manner { backend, self_paced: false, live_inputs: false },
+            manner: Manner { backend, self_paced: false, live_inputs: alone },
             end: config.end,
             initial: at_time_zero(),
             scheduled: None,

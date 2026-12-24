@@ -52,10 +52,22 @@ pub enum FaultKind {
     ProcessorReset,
 }
 
+/// Something a robot does that a run can wait for.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Milestone {
+    /// Its motion processor's next answer to a version request. A run that
+    /// waits for one asks, once the processor has answered before.
+    McuReply,
+    /// The next time its motion processor reads the IMU.
+    ImuRead,
+}
+
 /// Where a run stops; with nothing set it is open-ended.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RunUntil {
     pub deadline: Option<VirtualTime>,
+    /// Stop at the next of these, if it comes before the deadline.
+    pub reaching: Option<Milestone>,
 }
 
 /// A generation-scoped token. Wait deadlines and cancellation belong to the
@@ -86,6 +98,8 @@ pub enum StopReason {
     Deadline,
     /// Execution reached the configured end of the timeline.
     End,
+    /// The awaited [`Milestone`] came.
+    Reached,
     Paused(PauseCause),
     Stopped,
     StepCompleted,

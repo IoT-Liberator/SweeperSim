@@ -24,7 +24,7 @@ use std::{
 /// Work for the owner thread. The handle has already validated it against
 /// the state it saw; the owner re-checks what only it can know.
 pub(crate) enum Command {
-    Run { deadline: Option<VirtualTime> },
+    Run(RunUntil),
     Pause(PauseCause),
     Stop,
     Step { count: NonZeroU32 },
@@ -485,7 +485,11 @@ impl Handle {
         }
     }
 
-    fn admit_run(&self, key: SessionKey, deadline: Option<VirtualTime>) -> SessionResult<RunTicket> {
+    fn admit_run(&self, key: SessionKey, request: RunUntil) -> SessionResult<RunTicket> {
+        let RunUntil { deadline, reaching } = request;
+        if let Some(milestone) = reaching.filter(|m| !self.capabilities.milestones.contains(m)) {
+            return unsupported("run_until", format!("this session's robot cannot wait for {milestone:?}"));
+        }
         let control = lock(&self.control);
         let mut status = self.check(key)?;
         if status.state != SessionState::Paused {
@@ -527,7 +531,7 @@ impl Handle {
         status.metrics.running(true);
         drop(status);
         self.shared.emit(committed, self.capabilities.event_timing, None, Event::State(SessionState::Running));
-        self.send(&control, Command::Run { deadline })?;
+        self.send(&control, Command::Run(request))?;
         Ok(ticket)
     }
 
@@ -603,7 +607,7 @@ impl Session for Handle {
 
     fn run_until(&self, key: SessionKey, request: RunUntil) -> SessionResult<RunTicket> {
         self.supports(SessionOperation::RunUntil, "run_until")?;
-        self.admit_run(key, request.deadline)
+        self.admit_run(key, request)
     }
 
     fn poll_run(&self, ticket: RunTicket) -> SessionResult<RunProgress> {
@@ -652,7 +656,7 @@ impl Session for Handle {
 
     fn resume(&self, key: SessionKey) -> SessionResult<RunTicket> {
         self.supports(SessionOperation::Resume, "resume")?;
-        self.admit_run(key, None)
+        self.admit_run(key, RunUntil::default())
     }
 
     fn stop(&self, key: SessionKey) -> SessionResult<StopReport> {

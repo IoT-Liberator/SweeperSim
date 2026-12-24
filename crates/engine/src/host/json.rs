@@ -359,6 +359,7 @@ pub fn stop_reason(reason: &StopReason) -> String {
         StopReason::Deadline => "deadline".into(),
         StopReason::End => "end".into(),
         StopReason::Paused(cause) => format!("paused:{}", format!("{cause:?}").to_lowercase()),
+        StopReason::Reached => "reached".into(),
         StopReason::Stopped => "stopped".into(),
         StopReason::StepCompleted => "step_completed".into(),
         StopReason::Failed(_) => "failed".into(),
