@@ -38,6 +38,11 @@ impl Board {
         Ok(true)
     }
 
+    /// Whether the robot has the parts for [`Self::disturb`] to change.
+    pub(crate) fn check_fault(&self, spec: &FaultSpec, ending: bool) -> Result<(), String> {
+        Disturbance::from_spec(spec, ending, &[], &self.floors).map(drop)
+    }
+
     /// Change the world or a part as `spec` says; `ending`: undo what had a
     /// duration.
     pub(crate) fn disturb(&mut self, spec: &FaultSpec, ending: bool, out: &mut Listener) -> Result<(), String> {

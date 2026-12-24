@@ -8,14 +8,11 @@ use crate::{
     library_runner::engine::SceneSpec,
     robot::Robot,
     robot_classes::{class_of, Emulation, Processors, Setup},
-    s50_board::AP_CLOCK,
+    s50_board::{AP_CLOCK, KEY_HOLD, PRESS_AT},
     session::*,
     slam::AP_HZ,
 };
 use std::{collections::BTreeMap, io::Write, sync::Arc};
-
-/// When an unattended run presses Start/Clean.
-const PRESS_AT: VirtualTime = VirtualTime(120_000_000_000);
 
 pub(super) struct BoardRun {
     pub robot: Arc<Robot>,
@@ -45,7 +42,7 @@ impl BoardRun {
         let scene = SceneSpec::parse(&self.emulation.scene)?;
         let config = SceneConfig { asset: Default::default(), start: StartPose::Dock };
         let scene_state = Arc::new(SceneState { revision: 0, config, objects: Vec::new() });
-        let press = Input::Button { id: "start".into(), hold: VirtualDuration(250_000_000) };
+        let press = Input::Button { id: "start".into(), hold: KEY_HOLD };
         let scheduled = self.unattended.then(|| (u64::MAX, Injection { when: Landing::At(PRESS_AT), input: press }));
         let floors = self.robot.floor_names();
         let [_, motion] = crate::host::board_slots(&self.robot);

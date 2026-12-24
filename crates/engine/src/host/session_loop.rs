@@ -4,7 +4,7 @@
 
 use super::handle::{stop_report, Command, Launch, OwnerExit, Shared};
 use crate::{
-    robot_classes::{Class, Happening, Robot, Setup},
+    robot_classes::{Class, Happening, InputError, Robot, Setup},
     session::*,
     tick,
 };
@@ -71,9 +71,18 @@ pub(crate) struct RobotPlan {
     pub end: Option<VirtualTime>,
     /// The clock at time zero.
     pub initial: Clock,
-    /// Times at which the robot presses a button by itself, when asked before
-    /// the start.
-    pub preloaded: Vec<VirtualTime>,
+    /// The press the robot makes by itself, when asked before the start.
+    pub scheduled: Option<Scheduled>,
+}
+
+/// A press a robot schedules itself: it takes one, of one button, at one time.
+#[derive(Clone, Copy)]
+pub(crate) struct Scheduled {
+    pub at: VirtualTime,
+    pub button: &'static str,
+    /// Why any other button asked for at that time, or a second press, is not
+    /// taken.
+    pub refusal: &'static str,
 }
 
 impl RobotPlan {
@@ -88,11 +97,21 @@ impl RobotPlan {
         setup.observer = launch.observer;
         setup.pace = launch.pace;
         setup.end = self.end.map(|end| tick::from_ns(end.0));
-        let (scheduled, injections): (Vec<_>, Vec<_>) = launch.injections.into_iter().partition(|(_, injection)| {
-            matches!((&injection.input, injection.when),
-                (Input::Button { .. }, Landing::At(at)) if self.preloaded.contains(&at))
-        });
-        setup.scheduled = scheduled;
+        let mut injections = Vec::new();
+        for (id, injection) in launch.injections {
+            match (&injection.input, injection.when, self.scheduled) {
+                (Input::Button { id: button, .. }, Landing::At(at), Some(scheduled)) if at == scheduled.at => {
+                    if button == scheduled.button && setup.scheduled.is_empty() {
+                        setup.scheduled.push((id, injection));
+                    } else {
+                        let detail = scheduled.refusal.into();
+                        let error = SessionError::Unsupported { operation: "inject", detail };
+                        shared.injection(id, InjectionStatus::Rejected(error));
+                    }
+                }
+                _ => injections.push((id, injection)),
+            }
+        }
         let (class, manner, end, initial) = (self.class, self.manner, self.end, self.initial.clone());
         let pace = if manner.self_paced { Pace::Maximum } else { launch.pace };
         std::thread::Builder::new().name("sweepersim-robot".into()).spawn(move || {
@@ -270,10 +289,12 @@ impl<'a> Owner<'a> {
         }
     }
 
-    fn close(&mut self) {
+    /// An error: what the robot could not close.
+    fn close(&mut self) -> Result<(), String> {
         let mut happened = Vec::new();
-        self.robot.finish(&mut happened);
+        let closed = self.robot.finish(&mut happened);
         self.emit(happened);
+        closed
     }
 
     fn settle(&mut self) {
@@ -286,7 +307,9 @@ impl<'a> Owner<'a> {
         self.running = false;
         self.target = None;
         if state == SessionState::Stopped {
-            self.close();
+            if let Err(error) = self.close() {
+                return self.fail(error);
+            }
         } else {
             if matches!(reason, StopReason::Deadline) {
                 self.commands.done(Done::DeadlineReached { at: time_of(self.now) });
@@ -323,15 +346,17 @@ impl<'a> Owner<'a> {
     }
 
     /// Apply inputs, and end faults, that are due before the next step.
-    fn apply_due(&mut self) {
+    fn apply_due(&mut self) -> Result<(), String> {
         while self.pending.first().is_some_and(|p| p.at <= self.now) {
             let Pending { id, input, .. } = self.pending.remove(0);
-            self.apply(id, input);
+            self.apply(id, input)?;
         }
+        Ok(())
     }
 
     /// Apply `input` now; without an `id`, end it: its duration has run out.
-    fn apply(&mut self, id: Option<u64>, input: Input) {
+    /// An error: the robot failed while it took it.
+    fn apply(&mut self, id: Option<u64>, input: Input) -> Result<(), String> {
         let ending = id.is_none();
         let at = time_of(self.now);
         let mut happened = Vec::new();
@@ -339,13 +364,13 @@ impl<'a> Owner<'a> {
         self.emit(happened);
         let lasts = match applied {
             Ok(lasts) => lasts,
-            Err(detail) => {
+            Err(InputError::Refused(error)) => {
                 if let Some(id) = id {
-                    let error = SessionError::Unsupported { operation: "inject", detail };
                     self.shared.injection(id, InjectionStatus::Rejected(error));
                 }
-                return;
+                return Ok(());
             }
+            Err(InputError::Failed(error)) => return Err(error),
         };
         let fault = match &input {
             Input::Fault(spec) => {
@@ -354,7 +379,7 @@ impl<'a> Owner<'a> {
             }
             _ => false,
         };
-        let Some(id) = id else { return };
+        let Some(id) = id else { return Ok(()) };
         self.commands.done(Done::Applied { id, at });
         let effects = lasts.map(|end| Stamp { time: time_of(end), order: 0 }).into_iter().collect();
         if let (true, Some(end)) = (fault, lasts) {
@@ -362,6 +387,7 @@ impl<'a> Owner<'a> {
         }
         self.shared.emit(at, StampTiming::Exact, None, Event::InjectionApplied(InjectionId(NonZeroU64::new(id).unwrap())));
         self.shared.injection(id, InjectionStatus::Applied { at: Stamp { time: at, order: 0 }, effects });
+        Ok(())
     }
 
     /// The farthest the robot may go on its own: the run's target, its end or
@@ -374,13 +400,17 @@ impl<'a> Owner<'a> {
     }
 
     fn advance(&mut self, steps: u64) -> Result<(), String> {
-        self.apply_due();
+        self.apply_due()?;
         let mut happened = Vec::new();
         let advanced = self.robot.advance(self.until(steps), &mut happened);
         // What happened is told also when the step failed: it may say why.
         self.emit(happened);
         let advanced = advanced?;
         self.now = advanced.now;
+        if let Some((id, detail)) = advanced.refused {
+            let error = SessionError::BackendFailure { backend: self.manner.backend.into(), detail };
+            self.shared.injection(id, InjectionStatus::Rejected(error));
+        }
         if advanced.show {
             // Observations at sample boundaries, clock and counters at most
             // every PUBLISH_EVERY of wall time.
@@ -454,7 +484,10 @@ impl<'a> Owner<'a> {
             Command::Inject { id, injection } => {
                 self.admit(id, injection);
                 if self.manner.live_inputs && !self.running {
-                    self.apply_due();
+                    if let Err(error) = self.apply_due() {
+                        self.fail(error);
+                        return false;
+                    }
                 }
             }
             Command::SetPace(pace) => {
@@ -477,7 +510,8 @@ impl<'a> Owner<'a> {
 
     fn fail(&mut self, error: String) {
         self.running = false;
-        self.close();
+        // The first failure is the one to report.
+        let _ = self.close();
         let seen = self.robot.observe();
         self.shared.set_counters(seen.counters);
         self.shared.fail(self.manner.backend, error, seen.observation.clock);

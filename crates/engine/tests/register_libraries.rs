@@ -514,3 +514,48 @@ fn a_library_is_named_for_what_it_is() {
     let text = alone(&old);
     assert!(text.contains("is a register library with names that SweeperSim no longer has"), "{text}");
 }
+
+unsafe extern "C" fn keep(user: Ctx, bytes: *const u8, len: usize) {
+    let out = unsafe { &mut *user.cast::<Vec<u8>>() };
+    out.extend_from_slice(unsafe { std::slice::from_raw_parts(bytes, len) });
+}
+
+/// A robot that fails while it takes an input fails its run: an MCU that never
+/// gets ready cannot take a panel key.
+#[test]
+fn a_press_that_fails_the_board_fails_the_run() {
+    let temp = Scratch::new();
+    // Reset vectors and a branch to itself.
+    let idle = temp.0.join("idle.bin");
+    fs::write(&idle, [0x00, 0x00, 0x01, 0x20, 0x09, 0x00, 0x00, 0x08, 0xfe, 0xe7]).unwrap();
+    let cpath = |p: &Path| std::ffi::CString::new(p.to_str().unwrap()).unwrap();
+    let scene = std::ffi::CString::new("lidar 1 1 4 2 2 0 .").unwrap();
+    let mut bytes = Vec::<u8>::new();
+    let status = unsafe {
+        let session = sweepersim_native_create_v1();
+        let ap = sweepersim_engine::registers::AP;
+        let library = cpath(&library_file("s50_ap_registers"));
+        assert_eq!(sweepersim_native_processor_v1(session, ap, 2, library.as_ptr()), 0);
+        for line in ["pause", "key A", "resume", "quit"] {
+            assert_eq!(sweepersim_native_send_v1(session, line.as_ptr(), line.len()), 0);
+        }
+        let status = sweepersim_native_run_oem_v1(
+            session,
+            std::ptr::null(),
+            std::ptr::null(),
+            cpath(&idle).as_ptr(),
+            scene.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0.5,
+            0,
+            keep,
+            (&mut bytes as *mut Vec<u8>).cast(),
+        );
+        sweepersim_native_free_v1(session);
+        status
+    };
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains("R16_NATIVE_ERROR the MCU was not ready when the link opened"), "{text}");
+    assert_eq!(status, 1, "{text}");
+}

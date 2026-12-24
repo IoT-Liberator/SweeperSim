@@ -21,7 +21,10 @@ use crate::{
     library_runner::engine::{Graph, SceneSpec},
     processor::{Inspect, Inspected},
     robot::Robot as Description,
-    session::{Event, Injection, Input, LocalTicks, Observation, Pace, SceneState, SlotId, SlotImage, StampTiming, VirtualTime},
+    session::{
+        Event, Injection, Input, LocalTicks, Observation, Pace, SceneState, SessionError, SlotId, SlotImage, StampTiming,
+        VirtualTime,
+    },
 };
 use std::{collections::BTreeMap, io::Write, sync::Arc};
 
@@ -93,6 +96,25 @@ pub(crate) struct Advanced {
     pub now: u64,
     /// Observers are due a look at this moment.
     pub show: bool,
+    /// An input the robot was to apply by itself and could not: its ticket
+    /// and why.
+    pub refused: Option<(u64, String)>,
+}
+
+/// Why an input did not take effect.
+#[derive(Debug)]
+pub(crate) enum InputError {
+    /// It is not taken, and nothing changed.
+    Refused(SessionError),
+    /// The robot failed while it took it: the run cannot go on.
+    Failed(String),
+}
+
+impl InputError {
+    /// Refused: this robot has no such input.
+    pub(crate) fn refused(detail: impl Into<String>) -> Self {
+        Self::Refused(SessionError::Unsupported { operation: "inject", detail: detail.into() })
+    }
 }
 
 /// A robot as it stands.
@@ -113,8 +135,8 @@ pub(crate) trait Robot {
     fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String>;
     /// Apply `input` now, or with `ending` end one that had a duration; the
     /// tick at which it ends by itself, if it does. `out` holds what it made
-    /// happen. An error refuses the input and changes nothing.
-    fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, String>;
+    /// happen, also on failure.
+    fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, InputError>;
     /// Tell what is held back to be told later: what happened while the robot
     /// was made, events gathered in batches. Asked before the session says the
     /// robot is loaded, when a run stops and before tracing goes off.
@@ -124,8 +146,9 @@ pub(crate) trait Robot {
     fn observe(&self) -> Observed;
     /// Read an emulated processor without changing it.
     fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, String>;
-    /// The run is over or has failed: what was still under way.
-    fn finish(&mut self, out: &mut Vec<Happening>);
+    /// The run is over or has failed: what was still under way. An error: what
+    /// could not be closed, and with it the run failed.
+    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String>;
 }
 
 /// What the program knows of a model: the one place that chooses by a board.

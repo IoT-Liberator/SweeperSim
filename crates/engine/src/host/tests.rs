@@ -3,11 +3,11 @@
 //! owner that advances virtual time in 1 ms ticks.
 
 use super::handle::{stop_report, Handle, HandleParts};
-use super::session_loop::RobotPlan;
+use super::session_loop::{RobotPlan, Scheduled};
 use super::*;
 use crate::{
     processor::{Inspect, Inspected},
-    robot_classes::{Advanced, Class, Happening, Observed, Processors, Robot, Setup},
+    robot_classes::{Advanced, Class, Happening, InputError, Observed, Processors, Robot, Setup},
 };
 use std::{
     num::{NonZeroU32, NonZeroU64},
@@ -18,7 +18,7 @@ use std::{
 /// A robot that only passes time, 1 ms at each step.
 struct FakeRobot {
     ms: u64,
-    panics: bool,
+    fault: FakeFault,
     scene: Arc<SceneState>,
 }
 
@@ -28,14 +28,17 @@ impl Robot for FakeRobot {
     }
 
     fn advance(&mut self, _until: u64, _out: &mut Vec<Happening>) -> Result<Advanced, String> {
-        assert!(!self.panics, "backend bug");
+        assert!(self.fault != FakeFault::Panics, "backend bug");
         self.ms += 1;
         std::thread::sleep(Duration::from_micros(200));
-        Ok(Advanced { now: self.ms * crate::tick::PER_MS, show: false })
+        Ok(Advanced { now: self.ms * crate::tick::PER_MS, show: false, refused: None })
     }
 
-    fn input(&mut self, _input: &Input, _ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, String> {
-        Ok(None)
+    fn input(&mut self, _input: &Input, _ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
+        match self.fault {
+            FakeFault::Input => Err(InputError::Failed("the board stopped".into())),
+            _ => Ok(None),
+        }
     }
 
     fn trace(&mut self, _on: bool) {}
@@ -50,16 +53,35 @@ impl Robot for FakeRobot {
         Err("nothing to read".into())
     }
 
-    fn finish(&mut self, _out: &mut Vec<Happening>) {}
+    fn finish(&mut self, _out: &mut Vec<Happening>) -> Result<(), String> {
+        match self.fault {
+            FakeFault::Closing => Err("the recording could not be written".into()),
+            _ => Ok(()),
+        }
+    }
 }
 
-fn fake(setup: Setup, panics: bool) -> Result<Box<dyn Robot>, String> {
-    Ok(Box::new(FakeRobot { ms: 0, panics, scene: setup.scene_state }))
+/// What goes wrong with a fake robot.
+#[derive(Clone, Copy, PartialEq)]
+enum FakeFault {
+    Nothing,
+    Panics,
+    Input,
+    Closing,
 }
 
-const RUNS: Class = Class { board: "", emulated: false, register_libraries: false, open: |setup| fake(setup, false) };
-const FAILS_TO_LOAD: Class = Class { board: "", emulated: false, register_libraries: false, open: |_| Err("cannot load".into()) };
-const PANICS: Class = Class { board: "", emulated: false, register_libraries: false, open: |setup| fake(setup, true) };
+fn fake(setup: Setup, fault: FakeFault) -> Result<Box<dyn Robot>, String> {
+    Ok(Box::new(FakeRobot { ms: 0, fault, scene: setup.scene_state }))
+}
+
+const fn class(open: fn(Setup) -> Result<Box<dyn Robot>, String>) -> Class {
+    Class { board: "", emulated: false, register_libraries: false, open }
+}
+const RUNS: Class = class(|setup| fake(setup, FakeFault::Nothing));
+const FAILS_TO_LOAD: Class = class(|_| Err("cannot load".into()));
+const PANICS: Class = class(|setup| fake(setup, FakeFault::Panics));
+const FAILS_ON_INPUT: Class = class(|setup| fake(setup, FakeFault::Input));
+const FAILS_TO_CLOSE: Class = class(|setup| fake(setup, FakeFault::Closing));
 
 fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
     let setup = || {
@@ -85,7 +107,7 @@ fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
         manner: Manner { backend: "fake", self_paced: false, live_inputs: true },
         end: end.map(|ms| VirtualTime(ms * MS)),
         initial: clock(0),
-        preloaded: Vec::new(),
+        scheduled: None,
     }
 }
 
@@ -107,13 +129,17 @@ fn handle(capabilities: Capabilities, end: Option<u64>, fail: bool) -> Handle {
 }
 
 fn handle_with(capabilities: Capabilities, end: Option<u64>, class: &'static Class) -> Handle {
+    handle_planned(capabilities, end, plan(class, end))
+}
+
+fn handle_planned(capabilities: Capabilities, end: Option<u64>, plan: RobotPlan) -> Handle {
     Handle::new(HandleParts {
         id: SessionId::from_serial(7).unwrap(),
         role: SessionRole::Independent,
         mode: RunMode::Native,
         config: config(end),
         capabilities,
-        plan: plan(class, end),
+        plan,
         initial: clock(0),
         start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
         observer: None,
@@ -565,4 +591,57 @@ fn a_time_between_steps_rounds_up() {
     for (ns, ms) in [(0, 0), (1, 1), (1_000_000, 1), (1_000_001, 2), (2_000_000, 2), (2_000_005, 3)] {
         assert_eq!(on_step(VirtualTime(ns), step), ms * step, "{ns} ns");
     }
+}
+
+/// The failure of a session, as its stop report says it.
+fn failure(report: &StopReport) -> String {
+    match &report.reason {
+        StopReason::Failed(SessionError::BackendFailure { detail, .. }) => detail.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// A robot that fails while it takes an input fails the run: it is not a
+/// refusal of the input.
+#[test]
+fn an_input_that_fails_the_robot_fails_the_run() {
+    let session = handle_with(native_capabilities(None).unwrap(), Some(1000), &FAILS_ON_INPUT);
+    session.start(key(0)).unwrap();
+    let press = Input::Button { id: "start".into(), hold: VirtualDuration(MS) };
+    session.inject(key(0), Injection { when: Landing::NextBoundary, input: press }).unwrap();
+    let report = session.stop(key(0)).unwrap();
+    assert_eq!(failure(&report), "the board stopped");
+    assert_eq!(session.info().unwrap().state, SessionState::Failed);
+}
+
+/// What could not be closed at the end of a run fails it.
+#[test]
+fn a_run_that_cannot_be_closed_fails() {
+    let session = handle_with(native_capabilities(None).unwrap(), Some(1000), &FAILS_TO_CLOSE);
+    session.start(key(0)).unwrap();
+    let report = session.stop(key(0)).unwrap();
+    assert_eq!(failure(&report), "the recording could not be written");
+    assert_eq!(session.info().unwrap().state, SessionState::Failed);
+}
+
+/// The press a board makes by itself is the only input it takes for that
+/// time: another button, or the same again, is refused with the reason.
+#[test]
+fn only_the_scheduled_press_is_left_to_the_robot() {
+    let scheduled = Scheduled { at: VirtualTime(20 * MS), button: "start", refusal: "one press only" };
+    let mut capabilities = emulated_capabilities(None).unwrap();
+    capabilities.input_landing = LandingSupport::NextBoundary { preloaded: vec![scheduled.at] };
+    let mut plan = plan(&RUNS, Some(1000));
+    plan.scheduled = Some(scheduled);
+    let session = handle_planned(capabilities, Some(1000), plan);
+    let press = |id: &str| {
+        let input = Input::Button { id: id.into(), hold: VirtualDuration(MS) };
+        session.inject(key(0), Injection { when: Landing::At(scheduled.at), input }).unwrap()
+    };
+    let tickets = [press("start"), press("dock"), press("start")];
+    session.start(key(0)).unwrap();
+    let refused = InjectionStatus::Rejected(SessionError::Unsupported { operation: "inject", detail: "one press only".into() });
+    let status = tickets.map(|ticket| session.poll_injection(ticket).unwrap());
+    // The robot says itself when it has made the first.
+    assert_eq!(status, [InjectionStatus::Pending, refused.clone(), refused]);
 }

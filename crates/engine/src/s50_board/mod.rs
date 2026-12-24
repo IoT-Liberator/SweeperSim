@@ -29,7 +29,7 @@ use crate::processor::{
     allwinner_r16::{Boot, LinuxChip, Options as ChipOptions, WorkerConfig, R16},
     Happened, Inspect, Inspected, Point, Processor, Value,
 };
-use crate::{slam::AP_HZ, tick};
+use crate::{session::{VirtualDuration, VirtualTime}, slam::AP_HZ, tick};
 
 /// The R16's counter, 24 MHz.
 pub(crate) const AP_CLOCK: tick::Clock = tick::Clock::new(AP_HZ);
@@ -82,7 +82,9 @@ const PEER_QUANTUM: u64 = 48_000;
 const PACE_QUANTUM: u64 = 480_000;
 /// MCU ticks (72 MHz) the board firmware runs before the AP opens the link.
 const MCU_BOOT: u64 = 180_000_000;
-const CLEAN_AT: u64 = 120 * HZ;
+/// When an unattended run presses Start/Clean.
+pub(crate) const PRESS_AT: VirtualTime = VirtualTime(120_000_000_000);
+const CLEAN_AT: u64 = PRESS_AT.0 / 1_000_000_000 * HZ;
 const SCAN_PERIOD: u64 = 960_000;
 const POSE_PERIOD: u64 = 4_800_000;
 
@@ -93,7 +95,9 @@ const POSE_PERIOD: u64 = 4_800_000;
 
 const RAM: u32 = 0x4000_0000;
 const RAM_SIZE: usize = 512 << 20;
-const KEY_MS: u32 = 250;
+/// How long a panel key is held.
+pub(crate) const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
+const KEY_MS: u32 = (KEY_HOLD.0 / 1_000_000) as u32;
 
 /// What the AP's Linux starts from.
 #[derive(Clone, Debug)]

@@ -22,6 +22,8 @@ pub(super) struct Outcome {
     pub progress: Option<Vec<(String, u64)>>,
     /// Counters of the run's closing reports.
     pub totals: Vec<(String, u64)>,
+    /// The scheduled press could not be made: the session's ticket and why.
+    pub refused: Option<(u64, String)>,
 }
 
 pub(super) struct Reader {
@@ -176,8 +178,11 @@ impl Reader {
             Report::Maps(maps) => out.events.extend(self.estimate(maps)),
             Report::CleanPressed { outcome, .. } => {
                 out.events.push(self.log(report));
-                if let (Ok(_), Some(ticket)) = (outcome, self.scheduled.take().and_then(NonZeroU64::new)) {
-                    out.events.push(self.event(Event::InjectionApplied(InjectionId(ticket))));
+                if let Some(ticket) = self.scheduled.take().and_then(NonZeroU64::new) {
+                    match outcome {
+                        Ok(_) => out.events.push(self.event(Event::InjectionApplied(InjectionId(ticket)))),
+                        Err(why) => out.refused = Some((ticket.get(), why.clone())),
+                    }
                 }
             }
             Report::CpuTotals { irq, svc, .. } => {

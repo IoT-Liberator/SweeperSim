@@ -7,7 +7,7 @@
 use super::events::Reader;
 use crate::{
     processor::{Inspect, Inspected},
-    robot_classes::{Advanced, Happening, MapRequest, Observed, Processors, Robot, Setup},
+    robot_classes::{Advanced, Happening, InputError, MapRequest, Observed, Processors, Robot, Setup},
     s50_board::{self, Board, BootSource, Config, Listener, Publish, Report, Turns, AP_CLOCK},
     session::*,
     slam::AP_HZ,
@@ -33,6 +33,8 @@ struct Told {
     progress: Vec<(String, u64)>,
     /// A new truth or estimate waits to be looked at.
     show: bool,
+    /// The scheduled press that could not be made, until it is told.
+    refused: Option<(u64, String)>,
 }
 
 impl Told {
@@ -51,6 +53,7 @@ impl Told {
             }
         }
         out.extend(outcome.events);
+        self.refused = outcome.refused.or(self.refused.take());
         if let Some(progress) = outcome.progress {
             self.progress = progress;
         }
@@ -181,6 +184,7 @@ impl Running {
                 totals: Vec::new(),
                 progress: Vec::new(),
                 show: false,
+                refused: None,
             },
             opening: Vec::new(),
             end: setup.end,
@@ -274,28 +278,32 @@ impl Robot for Running {
             return Err(error);
         }
         let show = std::mem::take(&mut self.told.show);
-        Ok(Advanced { now: self.board.now(), show })
+        Ok(Advanced { now: self.board.now(), show, refused: self.told.refused.take() })
     }
 
-    fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, String> {
+    fn input(&mut self, input: &Input, ending: bool, out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
         match input {
             Input::Button { id, .. } if !ending => {
-                let (_, key) = BUTTONS.iter().find(|(name, _)| name == id).ok_or("unknown button")?;
-                self.drive(out, |board, listener| board.key(*key, listener))?;
+                let (_, key) =
+                    BUTTONS.iter().find(|(name, _)| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
+                self.drive(out, |board, listener| board.key(*key, listener)).map_err(InputError::Failed)?;
                 Ok(None)
             }
             Input::Bus { bytes, .. } if !bytes.is_empty() => {
-                if !self.drive(out, |board, listener| board.type_on_console(bytes, listener))? {
-                    return Err("UART0 input queue full".into());
+                let taken = self.drive(out, |board, listener| board.type_on_console(bytes, listener));
+                if !taken.map_err(InputError::Failed)? {
+                    let detail = "UART0 input queue full".into();
+                    return Err(InputError::Refused(SessionError::InvalidArgument { detail }));
                 }
                 Ok(None)
             }
             Input::Fault(spec) => {
-                self.drive(out, |board, listener| board.disturb(spec, ending, listener))?;
+                self.board.check_fault(spec, ending).map_err(InputError::refused)?;
+                self.drive(out, |board, listener| board.disturb(spec, ending, listener)).map_err(InputError::Failed)?;
                 let lasts = spec.duration.filter(|_| !ending);
                 Ok(lasts.map(|d| self.board.now() + AP_CLOCK.tick(AP_CLOCK.cycles(tick::at_ns(d.0)).max(1))))
             }
-            _ => Err("empty or unsupported input".into()),
+            _ => Err(InputError::refused("empty or unsupported input")),
         }
     }
 
@@ -341,15 +349,16 @@ impl Robot for Running {
         }
     }
 
-    /// The MCU is read, whatever slot is named: it is the only one a session may ask.
-    fn inspect(&mut self, _slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
+    /// The motion processor only: the board reads no other.
+    fn inspect(&mut self, slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
+        if slot.0 != self.told.slots[1] {
+            return Err(format!("the processor in slot {} cannot be inspected", slot.0));
+        }
         self.board.inspect(what)
     }
 
-    fn finish(&mut self, out: &mut Vec<Happening>) {
+    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
         self.board.asked_to_quit();
-        if let Err(error) = self.close(out) {
-            out.push(Happening::at(self.told.reader.now(), Event::Log(error)));
-        }
+        self.close(out)
     }
 }

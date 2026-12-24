@@ -4,7 +4,7 @@
 //! Every value comes straight from the runner, so stamps are exact and two runs
 //! with the same inputs publish the same events.
 
-use super::{Advanced, Happening, Observed, Processors, Robot, Setup};
+use super::{Advanced, Happening, InputError, Observed, Processors, Robot, Setup};
 use crate::{
     library_runner::engine::{Engine, ObserverText, TickReport, POSE_MS, SCAN_MS},
     processor::{Inspect, Inspected},
@@ -224,22 +224,26 @@ impl Robot for LibraryRobot {
         self.console(sent, false, out);
         out.extend(self.engine.take_link_log().into_iter().map(|line| Happening::at(sent, Event::Log(format!("LINK {line}")))));
         let ms = self.engine.ms();
-        Ok(Advanced { now: ms * tick::PER_MS, show: ms % self.sample_ms == 0 || ms % POSE_MS == 0 })
+        Ok(Advanced { now: ms * tick::PER_MS, show: ms % self.sample_ms == 0 || ms % POSE_MS == 0, refused: None })
     }
 
-    fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, String> {
-        match input {
-            Input::Button { id, hold } if !ending => self.press(id, tick::from_ns(hold.0)).map(Some),
-            Input::Fault(spec) => {
-                let (lanes, floors) = (self.engine.lanes(), self.engine.floors());
-                let change = crate::physics::disturbances::Disturbance::from_spec(spec, ending, &lanes, &floors)?;
-                self.engine.disturb(change)?;
-                let lasts = spec.duration.filter(|_| !ending);
-                let step = tick::PER_MS;
-                Ok(lasts.map(|d| self.engine.ms() * step + tick::from_ns(d.0).next_multiple_of(step).max(step)))
+    fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
+        // Nothing an input does here fails the robot: it is taken or refused.
+        let mut take = || -> Result<Option<u64>, String> {
+            match input {
+                Input::Button { id, hold } if !ending => self.press(id, tick::from_ns(hold.0)).map(Some),
+                Input::Fault(spec) => {
+                    let (lanes, floors) = (self.engine.lanes(), self.engine.floors());
+                    let change = crate::physics::disturbances::Disturbance::from_spec(spec, ending, &lanes, &floors)?;
+                    self.engine.disturb(change)?;
+                    let lasts = spec.duration.filter(|_| !ending);
+                    let step = tick::PER_MS;
+                    Ok(lasts.map(|d| self.engine.ms() * step + tick::from_ns(d.0).next_multiple_of(step).max(step)))
+                }
+                _ => Err("only buttons and faults".into()),
             }
-            _ => Err("only buttons and faults".into()),
-        }
+        };
+        take().map_err(InputError::refused)
     }
 
     fn observe(&self) -> Observed {
@@ -280,8 +284,9 @@ impl Robot for LibraryRobot {
         Err("no processor is emulated".into())
     }
 
-    fn finish(&mut self, out: &mut Vec<Happening>) {
+    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
         let at = VirtualTime(self.engine.ms() * MS);
         self.console(at, true, out);
+        Ok(())
     }
 }

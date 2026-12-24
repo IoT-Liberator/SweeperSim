@@ -8,7 +8,7 @@ use crate::{
     physics::{disturbances::Disturbance, SPAN},
     processor::{rk3308, Inspect, Inspected},
     robot::Role,
-    robot_classes::{Advanced, Happening, Observed, Processors, Robot, Setup},
+    robot_classes::{Advanced, Happening, InputError, Observed, Processors, Robot, Setup},
     session::*,
     tick,
 };
@@ -182,26 +182,30 @@ impl Robot for Running {
                 out.push(Happening::at(at, Event::Signal { id, value: duty }));
             }
         }
-        Ok(Advanced { now, show: from / SHOW_STEP != now / SHOW_STEP })
+        Ok(Advanced { now, show: from / SHOW_STEP != now / SHOW_STEP, refused: None })
     }
 
-    fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, String> {
-        match input {
-            Input::Button { id, hold } if !ending => {
-                let key = BUTTONS.iter().position(|b| b == id).ok_or("unknown button")?;
-                let ms = tick::from_ns(hold.0).div_ceil(tick::PER_MS).max(1);
-                self.class.press(key, ms);
-                Ok(Some(self.class.now() + ms * tick::PER_MS))
+    fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
+        // Nothing an input does here fails the robot: it is taken or refused.
+        let mut take = || -> Result<Option<u64>, String> {
+            match input {
+                Input::Button { id, hold } if !ending => {
+                    let key = BUTTONS.iter().position(|b| b == id).ok_or("unknown button")?;
+                    let ms = tick::from_ns(hold.0).div_ceil(tick::PER_MS).max(1);
+                    self.class.press(key, ms);
+                    Ok(Some(self.class.now() + ms * tick::PER_MS))
+                }
+                Input::Fault(spec) => {
+                    let floors = self.class.floor_names();
+                    let change = Disturbance::from_spec(spec, ending, &[self.slot.clone()], &floors)?;
+                    self.class.disturb(change)?;
+                    let lasts = spec.duration.filter(|_| !ending);
+                    Ok(lasts.map(|d| self.class.now() + tick::from_ns(d.0).next_multiple_of(tick::PER_MS)))
+                }
+                _ => Err("only buttons and faults".into()),
             }
-            Input::Fault(spec) => {
-                let floors = self.class.floor_names();
-                let change = Disturbance::from_spec(spec, ending, &[self.slot.clone()], &floors)?;
-                self.class.disturb(change)?;
-                let lasts = spec.duration.filter(|_| !ending);
-                Ok(lasts.map(|d| self.class.now() + tick::from_ns(d.0).next_multiple_of(tick::PER_MS)))
-            }
-            _ => Err("only buttons and faults".into()),
-        }
+        };
+        take().map_err(InputError::refused)
     }
 
     /// Nothing here is produced only on request.
@@ -237,10 +241,11 @@ impl Robot for Running {
         })
     }
 
-    fn finish(&mut self, out: &mut Vec<Happening>) {
+    fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String> {
         if let Some(line) = self.class.unfinished_line() {
             let at = VirtualTime(tick::ns(self.class.now()));
             out.push(Happening::at(at, Event::ConsoleLine { channel: self.console(), bytes: line }));
         }
+        Ok(())
     }
 }

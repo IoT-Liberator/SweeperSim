@@ -245,7 +245,7 @@ fn emulated_for(names: &[String; 2]) -> Capabilities {
             .into_iter()
             .collect(),
         deadlines: DeadlineSupport::ConfiguredEnd,
-        input_landing: LandingSupport::NextBoundary { preloaded: vec![VirtualTime(120_000 * MS)] },
+        input_landing: LandingSupport::NextBoundary { preloaded: vec![crate::s50_board::PRESS_AT] },
         pace_while_running: false,
         pace_factors: false,
         event_timing: StampTiming::Exact,
@@ -638,7 +638,7 @@ impl EngineHost {
                     manner: Manner { backend: "robot", self_paced: false, live_inputs: false },
                     end: config.end,
                     initial,
-                    preloaded: Vec::new(),
+                    scheduled: None,
                 };
                 Ok(Built { mode, processors, floors, plan, capabilities, start })
             }
@@ -719,7 +719,7 @@ impl EngineHost {
             manner: Manner { backend: "robot", self_paced: false, live_inputs: false },
             end: config.end,
             initial: at_time_zero(),
-            preloaded: Vec::new(),
+            scheduled: None,
         };
         Ok(Built { mode, processors, floors, plan, capabilities, start })
     }
@@ -802,10 +802,13 @@ impl EngineHost {
         }
         let spec = crate::library_runner::engine::SceneSpec::parse(&scene)
             .map_err(|detail| SessionError::InvalidArgument { detail })?;
-        let preloaded = match &capabilities.input_landing {
-            LandingSupport::NextBoundary { preloaded } => preloaded.clone(),
-            _ => Vec::new(),
-        };
+        // A board that boots Linux presses Start/Clean itself; a library in
+        // its place takes presses as they come.
+        let scheduled = (!ap_is_library).then_some(session_loop::Scheduled {
+            at: crate::s50_board::PRESS_AT,
+            button: "start",
+            refusal: "the board schedules only one Start/Clean press, at 120 s",
+        });
         let class = crate::robot_classes::class_of(robot.board.as_deref());
         let images: BTreeMap<String, SlotImage> =
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
@@ -845,7 +848,7 @@ impl EngineHost {
             manner: Manner { backend: "emulated", self_paced: true, live_inputs: true },
             end: config.end,
             initial: at_time_zero(),
-            preloaded,
+            scheduled,
         };
         Ok(Built { mode, processors, floors, plan, capabilities, start })
     }

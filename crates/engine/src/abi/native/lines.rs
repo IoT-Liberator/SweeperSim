@@ -7,7 +7,7 @@ use crate::{
     physics::disturbances::Disturbance,
     processor::Inspected,
     robot_classes::MapRequest,
-    s50_board::{self, Command as Line, Report, AP_CLOCK},
+    s50_board::{self, Command as Line, Report, AP_CLOCK, KEY_HOLD},
     session::*,
     tick,
 };
@@ -18,9 +18,6 @@ use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
     time::Duration,
 };
-
-/// How long a panel key of a line is held.
-const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
 
 pub(super) struct Lines<L, W> {
     /// The next line, if one is there.
