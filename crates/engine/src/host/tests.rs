@@ -566,3 +566,10 @@ fn an_error_answers_its_own_command() {
     adapter.report(0, &Report::Refused { ticket: None, why: "expected pause-at NS".into() }).unwrap();
     assert!(session.shared().status().injections.get(&5).is_none());
 }
+
+/// What a session says of its stamps is what its events do.
+#[test]
+fn an_emulated_session_stamps_exact_times() {
+    let capabilities = super::emulated_for(&["ap".into(), "mcu".into()]);
+    assert_eq!(capabilities.event_timing, StampTiming::Exact);
+}

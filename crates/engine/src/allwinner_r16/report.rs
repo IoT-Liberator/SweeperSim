@@ -5,6 +5,15 @@
 
 use super::RaySample;
 
+/// The board's moment of the MCU tick `mcu`, in simulator ticks, given the AP
+/// and MCU tick of the instant the link opened; unknown before that. `at` in a
+/// report is this moment.
+pub(crate) fn moment(epochs: Option<(u64, u64)>, mcu: u64) -> Option<u64> {
+    let (ap_epoch, mcu_epoch) = epochs?;
+    let ticks = i128::from(super::AP_CLOCK.tick(ap_epoch)) + i128::from(mcu) - i128::from(mcu_epoch);
+    Some(ticks.max(0) as u64)
+}
+
 /// Whoever listens to a run.
 pub(crate) type Listener<'a> = dyn FnMut(u64, Report) -> Result<(), String> + 'a;
 
@@ -16,12 +25,12 @@ pub(crate) enum Report {
     /// A console line that marks progress, shown again by itself.
     Milestone(String),
     /// A status line of the MCU's console.
-    McuConsole(String),
-    McuReset { source: &'static str, ticks: u64, count: u64 },
+    McuConsole { text: String, at: Option<u64> },
+    McuReset { source: &'static str, ticks: u64, count: u64, at: Option<u64> },
     McuReadyAfterReset { ticks: u64, inactive: u64 },
     /// The share of time each panel lamp's pin is high, at an MCU tick.
     Panel { pct: [Option<f64>; 4], mcu_ticks: u64 },
-    Lamp { pct: f64, mcu_ticks: u64 },
+    Lamp { pct: f64, mcu_ticks: u64, at: Option<u64> },
     /// `[MCU tick, channel, a, b]`, the channels of [`super::Tap`].
     McuEvents { rows: Vec<[u64; 4]>, epochs: Option<(u64, u64)> },
     /// `[MCU tick, channel, a, b]`, the channels of [`super::LinuxTap`].
@@ -31,7 +40,7 @@ pub(crate) enum Report {
     /// The newest ray of every bearing since the last one.
     Scan(Vec<RaySample>),
     /// Sensor values that changed, at an MCU tick.
-    Sense { mcu_ticks: u64, values: Vec<(std::sync::Arc<str>, f64)> },
+    Sense { mcu_ticks: u64, values: Vec<(std::sync::Arc<str>, f64)>, at: Option<u64> },
     /// Where the robot is, and the rays taken since the last pose.
     Pose { pose: [f64; 3], rays: u64 },
     /// A fault or a hand has changed something.

@@ -105,3 +105,27 @@ fn mcu_events_and_maps_become_channel_events_and_raw_estimates() {
     assert_eq!(estimate.raw[0].digest, "fnv1a64:00ff00ff00ff00ff");
     assert_eq!(estimate.raw[0].file.as_deref(), Some(std::path::Path::new("/dumps/GridMap-00030.0.bin")));
 }
+
+/// An event of the MCU is stamped with its own moment, not with the moment the
+/// board heard of it; one whose moment is unknown says only that it is not
+/// before the start.
+#[test]
+fn mcu_events_carry_their_own_time() {
+    let mut p = reader();
+    // Two lamp readings and a reset, all heard of at 1 s of AP time.
+    let heard = 24_000_000;
+    let stamp = |typed: &[Typed]| (typed[0].time, typed[0].timing);
+    let first = p.read(heard, &Report::Lamp { pct: 1., mcu_ticks: 7, at: Some(36_000_000) });
+    let second = p.read(heard, &Report::Lamp { pct: 2., mcu_ticks: 8, at: Some(43_200_000) });
+    assert_eq!(stamp(&first.events), (VirtualTime(500_000_000), StampTiming::Exact));
+    assert_eq!(stamp(&second.events), (VirtualTime(600_000_000), StampTiming::Exact));
+    let reset = p.read(heard, &Report::McuReset { source: "IWDG", ticks: 9, count: 1, at: Some(72_000) });
+    assert_eq!(stamp(&reset.events), (VirtualTime(1_000_000), StampTiming::Exact));
+    let line = p.read(heard, &Report::McuConsole { text: "boot".into(), at: Some(144_000) });
+    assert_eq!(stamp(&line.events), (VirtualTime(2_000_000), StampTiming::Exact));
+    let values = vec![("sense.wall.adc".into(), 3.0)];
+    let sense = p.read(heard, &Report::Sense { mcu_ticks: 9, values, at: Some(216_000) });
+    assert_eq!(stamp(&sense.events), (VirtualTime(3_000_000), StampTiming::Exact));
+    let unknown = p.read(heard, &Report::McuConsole { text: "boot".into(), at: None });
+    assert_eq!(stamp(&unknown.events), (VirtualTime(0), StampTiming::NotBefore));
+}

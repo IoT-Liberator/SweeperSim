@@ -152,8 +152,8 @@ pub(crate) fn line(report: &Report) -> String {
         | Report::RobotMap(line)
         | Report::Notice(line) => line.clone(),
         Report::Console(text) => format!("UART0 {text}"),
-        Report::McuConsole(text) => format!("STM32 {text}"),
-        Report::McuReset { source, ticks, count } => {
+        Report::McuConsole { text, .. } => format!("STM32 {text}"),
+        Report::McuReset { source, ticks, count, .. } => {
             format!("MCU_RESET {source} t_mcu={:.6}s count={count}", mcu_seconds(*ticks))
         }
         Report::McuReadyAfterReset { ticks, inactive } => {
@@ -163,7 +163,7 @@ pub(crate) fn line(report: &Report) -> String {
             let [a, b, c, d] = pct.map(|v| v.map_or_else(|| "-".into(), |n| format!("{n:.1}")));
             format!("PANEL_HIGH_PCT PB10={a} PB3={b} PC7={c} PB11={d} tick={mcu_ticks}")
         }
-        Report::Lamp { pct, mcu_ticks } => format!("LED_PWM tim2_ch3_pct={pct:.1} tick={mcu_ticks}"),
+        Report::Lamp { pct, mcu_ticks, .. } => format!("LED_PWM tim2_ch3_pct={pct:.1} tick={mcu_ticks}"),
         Report::McuEvents { rows, .. } => events("MCU_EVENTS", rows),
         Report::LinuxEvents(rows) => events("LINUX_EVENTS", rows),
         Report::Scanner { at, change } => match *change {
@@ -192,7 +192,7 @@ pub(crate) fn line(report: &Report) -> String {
             text.push(']');
             text
         }
-        Report::Sense { mcu_ticks, values } => {
+        Report::Sense { mcu_ticks, values, .. } => {
             let mut line = format!("SENSE at_ns={}", tick::ns(*mcu_ticks));
             for (name, value) in values {
                 let _ = write!(line, " {name}={value}");

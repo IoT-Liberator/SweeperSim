@@ -40,6 +40,17 @@ impl Link {
         self.queue.pop_front().map(|(_, byte)| byte)
     }
 
+    /// The AP and MCU tick of the instant the link opened, once known.
+    pub(super) fn epochs(&self) -> Option<(u64, u64)> {
+        // The MCU has run its own start by then, so its tick there is not zero.
+        (self.mcu_epoch != 0).then_some((self.ap_epoch, self.mcu_epoch))
+    }
+
+    /// The board's moment of an MCU tick.
+    pub(super) fn moment(&self, mcu: u64) -> Option<u64> {
+        moment(self.epochs(), mcu)
+    }
+
     /// Elapsed AP time against acknowledged MCU time, excluding the MCU's
     /// own boot before the link opened.
     pub(super) fn sample_sync(&mut self, now: u64) -> f64 {
@@ -59,7 +70,8 @@ impl Link {
         for (tick, source) in &frame.resets {
             self.resets += 1;
             self.booting = true;
-            out(now, Report::McuReset { source, ticks: *tick, count: self.resets })?;
+            let at = self.moment(*tick);
+            out(now, Report::McuReset { source, ticks: *tick, count: self.resets, at })?;
         }
         if self.booting && frame.ready {
             self.booting = false;
@@ -80,7 +92,8 @@ impl Link {
             let text = String::from_utf8_lossy(&self.console).trim().to_owned();
             self.console.clear();
             if !text.is_empty() && safe_mcu(&text) {
-                out(now, Report::McuConsole(text))?;
+                let at = self.moment(event[0]);
+            out(now, Report::McuConsole { text, at })?;
             }
         }
         Ok(())

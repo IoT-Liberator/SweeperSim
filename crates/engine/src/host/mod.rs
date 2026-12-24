@@ -249,7 +249,7 @@ fn emulated_for(names: &[String; 2]) -> Capabilities {
         input_landing: LandingSupport::NextBoundary { preloaded: vec![VirtualTime(120_000 * MS)] },
         pace_while_running: false,
         pace_factors: false,
-        event_timing: StampTiming::NotBefore,
+        event_timing: StampTiming::Exact,
         slots: slots(Execution::Emulated, names),
         channels: vec![
             channel(&on_slots("ap.uart0.tx", names), Some(&names[0]), tx, false),

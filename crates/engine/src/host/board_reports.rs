@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What a session makes of the board's reports: its events, the answers to its
-//! commands, its counters and its clock. Each event is stamped with the board's
-//! virtual time of the moment it happened.
+//! commands, its counters and its clock. An event is stamped with the board's
+//! virtual time of the moment it happened: what the MCU did, with the moment of
+//! its own tick, which can lie before events already published.
 
 use crate::{
-    allwinner_r16::{apps_line, Inspected, Maps, Report, Scanner, AP_CLOCK},
+    allwinner_r16::{apps_line, moment, Inspected, Maps, Report, Scanner, AP_CLOCK},
     session::{
         ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth, LocalTicks, Pose,
         RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,
@@ -109,6 +110,15 @@ impl Reader {
         self.event(Event::Log(apps_line(report)))
     }
 
+    /// `typed`, at the board's moment `at` (simulator ticks). Where that is
+    /// unknown, it happened at some time and no later: not before the start.
+    fn dated(typed: Typed, at: Option<u64>) -> Typed {
+        match at {
+            Some(at) => Typed { time: VirtualTime(tick::ns(at)), ..typed },
+            None => Typed { time: VirtualTime(0), timing: StampTiming::NotBefore, ..typed },
+        }
+    }
+
     fn signal(&self, id: &str, value: f64) -> Typed {
         self.event(Event::Signal { id: SignalId(super::on_slots(id, &self.slots)), value })
     }
@@ -147,9 +157,9 @@ impl Reader {
                 typed.time = VirtualTime(*at_ns);
                 out.events.push(typed);
             }
-            Report::Sense { values, .. } => {
+            Report::Sense { values, at, .. } => {
                 out.project = false;
-                out.events.extend(values.iter().map(|(name, value)| self.signal(name, *value)));
+                out.events.extend(values.iter().map(|(name, value)| Self::dated(self.signal(name, *value), *at)));
             }
             Report::Inspected(answer) => {
                 out.project = false;
@@ -185,8 +195,9 @@ impl Reader {
                 }
                 out.events.push(self.event(Event::ConsoleLine { channel: self.channel("ap.uart0.tx"), bytes: text.as_bytes().to_vec() }));
             }
-            Report::McuConsole(text) => {
-                out.events.push(self.event(Event::ConsoleLine { channel: self.channel("mcu.usart1.tx"), bytes: text.as_bytes().to_vec() }));
+            Report::McuConsole { text, at } => {
+                let line = self.event(Event::ConsoleLine { channel: self.channel("mcu.usart1.tx"), bytes: text.as_bytes().to_vec() });
+                out.events.push(Self::dated(line, *at));
             }
             Report::Pose { pose: [x, y, yaw], rays } => {
                 out.events.push(self.event(Event::Truth(GroundTruth {
@@ -211,18 +222,18 @@ impl Reader {
                 };
                 out.events.extend(signals.iter().map(|&(id, value)| self.signal(id, value)));
             }
-            Report::Lamp { pct, mcu_ticks } => {
+            Report::Lamp { pct, mcu_ticks, at } => {
                 self.mcu_ticks = self.mcu_ticks.max(*mcu_ticks);
                 let mut typed = self.signal("mcu.led.pwm_pct", rounded(*pct, 1));
                 typed.local = self.mcu_local(*mcu_ticks);
-                out.events.push(typed);
+                out.events.push(Self::dated(typed, *at));
             }
             Report::McuEvents { rows, epochs } => out.events = self.mcu_events(rows, *epochs),
-            Report::McuReset { source, ticks, .. } => {
+            Report::McuReset { source, ticks, at, .. } => {
                 let kind = if matches!(*source, "IWDG" | "WWDG") { FaultKind::WatchdogReset } else { FaultKind::ProcessorReset };
                 let mut typed = self.event(Event::Fault { slot: Some(SlotId(self.slots[1].clone())), kind, detail: apps_line(report) });
                 typed.local = self.mcu_local(*ticks);
-                out.events.push(typed);
+                out.events.push(Self::dated(typed, *at));
             }
             Report::Maps(maps) => out.events.extend(self.estimate(maps)),
             Report::CleanPressed { outcome, .. } => {
@@ -290,12 +301,8 @@ impl Reader {
             };
             self.mcu_ticks = self.mcu_ticks.max(at);
             let mut event = self.event(Event::Channel { id: self.channel(id), value });
-            if let Some((ap_epoch, mcu_epoch)) = epochs {
-                let sim = i128::from(AP_CLOCK.tick(ap_epoch)) + i128::from(at) - i128::from(mcu_epoch);
-                event.time = VirtualTime(tick::ns(sim.max(0) as u64));
-            }
             event.local = self.mcu_local(at);
-            typed.push(event);
+            typed.push(Self::dated(event, moment(epochs, at)));
         }
         typed
     }

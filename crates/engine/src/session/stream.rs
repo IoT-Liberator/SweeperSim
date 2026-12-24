@@ -43,7 +43,9 @@ pub struct ChannelDescriptor {
     pub can_inject: bool,
 }
 
-/// Event time and deterministic tie-breaker within the generation.
+/// Event time and deterministic tie-breaker within the generation. `order` is
+/// the order of publication, not of time: an event that was heard of late can
+/// be earlier than the one before it.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Stamp {
     pub time: VirtualTime,

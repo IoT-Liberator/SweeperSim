@@ -27,6 +27,9 @@ impl Board {
         // The MCU finishes its own reset before the AP opens the port.
         // What it sends meanwhile reaches nobody.
         let boot = self.request(MCU_BOOT, ApInputs::default(), out)?;
+        // Known before the boot's lines are relayed, so that they carry their
+        // own moments; the link is open only once `last` is set.
+        (self.link.ap_epoch, self.link.mcu_epoch) = (now, boot.ticks);
         self.link.relay(&boot, self.ticks, out)?;
         self.trace(&boot, out)?;
         if !boot.ready || boot.events.iter().any(|event| event[1] == 3) {
@@ -34,14 +37,12 @@ impl Board {
         }
         self.link.startup = boot.events.iter().filter(|event| event[1] == 2).count() as u64;
         self.link.last = Some(now);
-        self.link.ap_epoch = now;
-        self.link.mcu_epoch = boot.ticks;
         Ok(())
     }
 
     /// Take in what the MCU sent and reported over a finished interval.
     pub(super) fn trace(&mut self, frame: &Frame, out: &mut Listener) -> Result<(), String> {
-        self.tap.epochs = self.link.last.map(|_| (self.link.ap_epoch, self.link.mcu_epoch));
+        self.tap.epochs = self.link.epochs();
         if let Some(events) = self.tap.take(frame) {
             self.tell(out, events)?;
         }
@@ -71,7 +72,8 @@ impl Board {
             // At most 10 Hz of LED telemetry.
             if state.ticks.saturating_sub(self.link.led_tick) >= 7_200_000 {
                 self.link.led_tick = state.ticks;
-                self.tell(out, Report::Lamp { pct, mcu_ticks: state.ticks })?;
+                let at = self.link.moment(state.ticks);
+                self.tell(out, Report::Lamp { pct, mcu_ticks: state.ticks, at })?;
             }
         }
         Ok(())
@@ -247,7 +249,8 @@ impl Board {
                 .map(|(name, _, value)| (name.clone(), *value))
                 .collect();
             if !changed.is_empty() {
-                self.tell(out, Report::Sense { mcu_ticks: frame.ticks, values: changed })?;
+                let at = self.link.moment(frame.ticks);
+                self.tell(out, Report::Sense { mcu_ticks: frame.ticks, values: changed, at })?;
             }
         }
         if now >= self.scene.next_pose {
