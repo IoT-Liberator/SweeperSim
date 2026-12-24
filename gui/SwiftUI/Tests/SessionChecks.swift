@@ -974,6 +974,36 @@ struct SessionChecks {
     }
   }
 
+  /// A run that fails leaves its sentence in the recording made for it, whether
+  /// it failed to open or to load.
+  @MainActor static func checkRecordedFailures(runtime: URL) async throws {
+    let fm = FileManager.default
+    let scratch = fm.temporaryDirectory.appendingPathComponent("failures \(UUID().uuidString)")
+    try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: scratch) }
+    let empty = scratch.appendingPathComponent("library")
+    try Data("x".utf8).write(to: empty)
+    let room = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    for (name, scene) in [("open", scratch.appendingPathComponent("no house")), ("load", room)] {
+      let recordings = scratch.appendingPathComponent(name)
+      let run = LinuxRun()
+      run.launch(
+        SessionRequest(
+          kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(empty)]),
+        library: runtime, recordings: recordings)
+      try await until { !run.running }
+      let sentence = run.failure!
+      // The recording is closed by the thread that writes it.
+      func recorded() -> String {
+        let files = (try? fm.contentsOfDirectory(at: recordings, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "stdout" }
+          .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
+      }
+      try await until { recorded().contains(sentence) }
+    }
+    print("RECORDED_FAILURES_OK")
+  }
+
   // MARK: The MCU bench
 
   @MainActor static func benchIdle(_ run: LinuxRun) async throws {
@@ -1024,6 +1054,8 @@ struct SessionChecks {
     precondition(run.isBench && run.hasBoard && !run.hasLinux)
     launchBench(run, image: flash, scene: house, library: runtime)
     try await benchIdle(run)
+    // The bench keeps no recording of its states: they have no end.
+    precondition(run.rawOutputURL == nil, "the bench records")
     precondition(run.running && run.paused && run.failure == nil, run.failure ?? "bench")
     precondition(run.bench!.ticks == 0 && run.bench!.regs[15] == 0x0800_0008)
     precondition(run.bench!.regs[13] == 0x2001_0000 && run.benchCanPlace)
@@ -1304,10 +1336,15 @@ struct SessionChecks {
     if args.count >= 2 { try checkSoftSkin(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkScenes(runtime: URL(fileURLWithPath: args[1])) }
     try checkSessionSetup()
+    if let viewLibrary { try checkEveryChoiceOpens(runtime: viewLibrary) }
     if let viewLibrary { try await checkProcessorSelection(runtime: viewLibrary) }
+    if let viewLibrary { try await checkRecordedFailures(runtime: viewLibrary) }
     if let viewLibrary { try await checkBench(runtime: viewLibrary) }
     // With the runtime library alone, only the checks that need no firmware.
-    guard args.count >= 3 else { return }
+    guard args.count >= 3 else {
+      print("SKIPPED the board and MCU firmware checks: SWEEPERSIM_FIRMWARE is not set")
+      return
+    }
     if args.count == 7 {
       try await checkBoard(
         frameworks: URL(fileURLWithPath: args[3]), root: args[4], firmware: args[2],
