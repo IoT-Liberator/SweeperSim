@@ -157,3 +157,55 @@ fn a_bench_hands_out_its_world() {
     let world: &crate::world::World = &bench.world;
     assert!(world.switches.bin_removed && world.is_moving() && world.charging.is_some());
 }
+
+/// The S50 bench's batches, and with them its recordings, do not move for a
+/// panel key's release or for the fan's tachometer: it sees both at the end of
+/// its batch.
+#[test]
+fn a_key_release_and_a_tachometer_edge_move_no_batch() {
+    const TIM4: u32 = 0x4000_0800;
+    const TIM5: u32 = 0x4000_0c00;
+    let opts = Options {
+        external: true, image: Default::default(), ram_kib: 64, end: 0,
+        imu: false, trace: false, trace_duty: false, live: true,
+    };
+    let end = 8 * PER_MS;
+    // The tick after every batch, with the fan running and keys pressed or not.
+    let stops = |fan: bool, key: bool| {
+        // Firmware that only loops: a batch needs a processor that runs.
+        let mut image = vec![0; 16];
+        image[0..4].copy_from_slice(&0x2001_0000u32.to_le_bytes());
+        image[4..8].copy_from_slice(&(FLASH + 9).to_le_bytes());
+        image[8..10].copy_from_slice(&0xe7feu16.to_le_bytes());
+        let mut b = Bench::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
+        b.drive(0.0, 0.0);
+        if fan {
+            // The fan and both brushes at 60 %, powered.
+            let m = &mut b.chip.mcu;
+            m.periph_write(0x4002_1018, 4, m.periph_read(0x4002_1018, 4) | (1 << 2) | (1 << 4) | (1 << 6));
+            m.periph_write(0x4002_101c, 4, 0b1100);
+            m.periph_write(0x4001_080c, 4, 1 << 11);
+            m.periph_write(0x4001_180c, 4, 4);
+            for timer in [TIM4, TIM5] {
+                m.periph_write(timer + 0x2c, 4, 99);
+                m.periph_write(timer + 0x20, 4, 0x110);
+                m.periph_write(timer + 0x38, 4, 60);
+                m.periph_write(timer + 0x3c, 4, 60);
+                m.periph_write(timer, 4, 1);
+            }
+        }
+        if key {
+            b.press_key(0, 1);
+        }
+        let mut seen = Vec::new();
+        while b.ticks < end {
+            b.advance_batch(&opts, end).unwrap();
+            seen.push(b.ticks);
+        }
+        assert_eq!(b.world.motors.fan_hz > 0, fan);
+        seen
+    };
+    let quiet = stops(false, false);
+    assert_eq!(stops(false, true), quiet, "a key's release");
+    assert_eq!(stops(true, false), quiet, "the tachometer's edges");
+}

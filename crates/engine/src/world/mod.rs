@@ -102,6 +102,18 @@ impl Surveyed {
     }
 }
 
+/// The next tick of each thing the world does by itself; `u64::MAX`: none.
+pub(crate) struct Due {
+    /// The physics' spans and the changes they computed, the station's events
+    /// and pulses, the battery of a body at rest.
+    pub body: u64,
+    /// The end of a timed press of the scanner's cap, and of the panel keys.
+    pub cap: u64,
+    pub keys: u64,
+    /// The fan tachometer's next edge.
+    pub tachometer: u64,
+}
+
 pub(crate) struct World {
     robot: Arc<Robot>,
     /// The body of a chip alone on the bench shows its viewer samples apart
@@ -161,22 +173,31 @@ impl World {
     }
 
     /// The next tick at which the world has something to do by itself, which
-    /// its owner steps it at or before; `u64::MAX` when there is none: the
-    /// physics' spans and changes, the station's events and pulses, the
-    /// battery of a body at rest, timed presses and the tachometer's edges.
+    /// its owner steps it at or before; `u64::MAX` when there is none.
     pub(crate) fn next_event(&self) -> u64 {
+        let due = self.due();
+        due.body.min(due.cap).min(due.keys).min(due.tachometer)
+    }
+
+    /// What [`Self::next_event`] is made of, for an owner that chooses at which
+    /// of these it stops exactly.
+    pub(crate) fn due(&self) -> Due {
         let charging = self.charging.as_ref();
         let body = self.body.as_ref();
-        body.and_then(|b| b.next)
+        let physics = body.and_then(|b| b.next)
             .into_iter()
             .chain(body.and_then(|b| b.pending.front()).map(|e| e.tick))
             .chain(self.ahead.front().map(|e| e.tick))
             .chain(charging.and_then(|c| c.ir.next))
             .chain(charging.filter(|_| body.is_none()).map(Charging::next_sample))
-            .chain(self.switches.next_release())
-            .chain(self.motors.tach_due())
-            .min()
-            .unwrap_or(u64::MAX)
+            .min();
+        let never = |tick: Option<u64>| tick.unwrap_or(u64::MAX);
+        Due {
+            body: never(physics),
+            cap: never(self.switches.next_cap_release()),
+            keys: never(self.switches.next_key_release()),
+            tachometer: never(self.motors.tach_due()),
+        }
     }
 
     /// Run to `now`, which is not past [`Self::next_event`].
