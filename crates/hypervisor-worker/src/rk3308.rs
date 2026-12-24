@@ -10,6 +10,9 @@ use sweepersim_cpu::vcpu::Vcpu;
 use sweepersim_cpu::Bus;
 
 pub const RAM_BASE: u64 = 0;
+/// Where Linux's memory starts: what lies below is the firmware's, and the
+/// product's tree puts its crash log there.
+pub const LINUX_BASE: u64 = RAM_BASE + 0x20_0000;
 pub const MAP: Map = Map {
     ram: RAM_BASE,
     gic: 0xff58_1000,

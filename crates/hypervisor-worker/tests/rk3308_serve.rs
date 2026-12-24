@@ -154,8 +154,8 @@ fn a_host_boots_the_board_and_reaches_its_pins_serial_ports_and_parts() {
     assert_eq!(reply.status, status::BAD_REQUEST);
 
     let mut out = Vec::new();
-    until(&mut host, &mut out, 1);
-    assert_eq!(out, b">");
+    until(&mut host, &mut out, 2);
+    assert_eq!(out, [b'>', 0x20]);
     assert_eq!(get(&mut host, "UART2"), Value::Level(false), "it polls");
     assert_eq!(get(&mut host, "GPIO0_A5"), Value::Open);
     assert_eq!(get(&mut host, "PWM5"), Value::Open);
@@ -169,9 +169,9 @@ fn a_host_boots_the_board_and_reaches_its_pins_serial_ports_and_parts() {
     );
     host.rx().push(Event::uart_rx(UART2, b'g')).unwrap();
     // The host's two voltages, the pad, and the scanner's packet head.
-    until(&mut host, &mut out, 6);
+    until(&mut host, &mut out, 7);
     // Half of full scale; the floor sensor's emitter is dark: 0.2 V of 1.8.
-    assert_eq!(out[1..], [128, 28, 1, 0x55, 0xaa]);
+    assert_eq!(out[2..], [128, 28, 1, 0x55, 0xaa]);
     assert_eq!(get(&mut host, "GPIO0_A5"), Value::Level(true));
     assert_eq!(get(&mut host, "PWM5"), Value::Share(0.25));
     assert_eq!(get(&mut host, "GPIO1_A2"), Value::Level(true));

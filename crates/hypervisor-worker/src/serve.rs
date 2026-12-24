@@ -288,8 +288,6 @@ mod worker {
         let (host, len) = worker.ram();
         // SAFETY: as in `open`.
         let mut machine = unsafe { Machine::over_map(Native::new()?, host, len, rk3308::MAP)? };
-        // A new generation starts from empty memory.
-        machine.ram().fill(0);
         let (mut kernel, mut tree, mut flash, mut bootargs) = (None, None, None, "");
         let mut cpus = 4;
         let mut parts = Vec::new();
@@ -333,7 +331,7 @@ mod worker {
             .map(|v| String::from_utf8_lossy(v).trim_end_matches('\0').to_owned())
             .unwrap_or_default();
         let bootargs = format!("{own} {bootargs}");
-        let memory = rk3308::RAM_BASE..rk3308::RAM_BASE + len as u64;
+        let memory = rk3308::LINUX_BASE..rk3308::RAM_BASE + len as u64;
         linux::load_with_tree(&mut machine, memory, &kernel, &tree, None, bootargs.trim())?;
         Ok(Guest {
             machine,

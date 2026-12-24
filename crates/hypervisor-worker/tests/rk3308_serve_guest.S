@@ -56,6 +56,10 @@ Lcode:
     ldr     x23, =UART1
     mov     w0, #'>'
     send
+    // Which 64 KiB it runs in: above the firmware's memory.
+    adr     x0, Lcode
+    lsr     x0, x0, #16
+    send
     // Wait for the host: it sets the points first.
     receive x20
 
