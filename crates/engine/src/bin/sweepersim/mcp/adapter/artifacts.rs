@@ -71,7 +71,12 @@ impl Adapter {
         let kind = KINDS.into_iter().find(|k| args["kind"] == *k).expect("schema enum");
         let path = self.workspace.existing(args["path"].as_str().unwrap_or(""))?;
         let mut kernel = None;
-        let disk_image = kind == "linux_boot" && path.is_file();
+        let (mut tree, mut initrd) = (None, None);
+        let direct_kernel = kind == "linux_boot" && args.get("tree").is_some();
+        if !direct_kernel && (args.get("tree").is_some() || args.get("initrd").is_some()) {
+            return Err(invalid("tree and initrd go with a linux_boot artifact whose path is a kernel."));
+        }
+        let disk_image = kind == "linux_boot" && path.is_file() && !direct_kernel;
         if disk_image {
             if args.get("kernel").is_some() {
                 return Err(invalid("A flash image holds its own kernel; kernel goes with a boot directory."));
@@ -80,6 +85,12 @@ impl Adapter {
             if beside.is_some_and(|file| std::fs::symlink_metadata(file).is_ok()) {
                 return Err(Fail::new("permission_denied", "Device identity files are not accepted; remove sid16.bin."));
             }
+        } else if direct_kernel {
+            if !path.is_file() || args.get("kernel").is_some() {
+                return Err(invalid("With tree, path is your own arm64 Image; kernel goes with a boot directory."));
+            }
+            tree = Some(self.workspace.existing(args["tree"].as_str().unwrap_or(""))?);
+            initrd = args["initrd"].as_str().map(|file| self.workspace.existing(file)).transpose()?;
         } else if kind == "linux_boot" {
             if !path.is_dir() {
                 return Err(invalid("A linux_boot artifact is a flash image file, or a directory with params, fex.bin, flat.cpio and app/start."));
@@ -107,7 +118,7 @@ impl Adapter {
         if self.artifacts.len() >= MAX_ARTIFACTS && !self.artifacts.contains_key(id) {
             return Err(Fail::new("limit_exceeded", "Too many artifacts; reuse an id."));
         }
-        let artifact = Artifact { kind, path, kernel, origin: "client" };
+        let artifact = Artifact { kind, path, kernel, tree, initrd, origin: "client" };
         let dir = TempDir::new().map_err(|_| Fail::new("backend_failure", "Cannot create a temporary directory."))?;
         let (_, digest) = artifact.snapshot(&dir.0, "check")?;
         self.artifacts.insert(id.to_owned(), artifact);

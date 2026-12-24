@@ -51,8 +51,14 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
     if spec.flash.is_some() && (spec.root.is_some() || spec.linux_image.is_some()) {
         return Err(config_error("--flash replaces --root and --linux-image"));
     }
-    if spec.linux_image.is_some() && spec.root.is_none() {
-        return Err(config_error("--linux-image needs --root DIR"));
+    if spec.linux_image.is_some() && spec.root.is_none() && spec.device_tree.is_none() {
+        return Err(config_error("--linux-image needs --root DIR or --device-tree FILE"));
+    }
+    if spec.device_tree.is_some() && (spec.linux_image.is_none() || spec.root.is_some() || spec.flash.is_some()) {
+        return Err(config_error("--device-tree goes with --linux-image, without --root or --flash"));
+    }
+    if spec.initrd.is_some() && spec.device_tree.is_none() {
+        return Err(config_error("--initrd goes with --device-tree"));
     }
     let mut slots = BTreeMap::new();
     if let Some((root, origin)) = &spec.root {
@@ -62,6 +68,9 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
         slots.insert(ap, image(ImageArtifacts::BootDirectory { root: root.clone(), kernel }, origin));
     } else if let Some((flash, origin)) = &spec.flash {
         slots.insert(ap, image(ImageArtifacts::FlashImage(flash.clone()), origin));
+    } else if let (Some(kernel), Some(tree)) = (&spec.linux_image, &spec.device_tree) {
+        let artifacts = ImageArtifacts::Kernel { image: kernel.clone(), tree: tree.clone(), initrd: spec.initrd.clone() };
+        slots.insert(ap, image(artifacts, &Origin::Custom));
     }
     if let Some((path, origin)) = &spec.firmware {
         slots.insert(mcu, image(ImageArtifacts::Raw(path.clone()), origin));

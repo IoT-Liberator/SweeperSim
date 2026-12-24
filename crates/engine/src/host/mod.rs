@@ -653,10 +653,20 @@ impl EngineHost {
             let (SlotImage::Vendor { artifacts } | SlotImage::Custom { artifacts }) = image else {
                 unreachable!("the set was checked")
             };
-            let ImageArtifacts::FlashImage(flash) = artifacts else {
-                return unsupported("create", format!("slot {} boots from a flash image", slot.0));
-            };
-            existing(flash, "flash image")?;
+            match artifacts {
+                ImageArtifacts::FlashImage(flash) => existing(flash, "flash image")?,
+                ImageArtifacts::Kernel { image, tree, initrd } => {
+                    existing(image, "kernel image")?;
+                    existing(tree, "device tree")?;
+                    if let Some(initrd) = initrd {
+                        existing(initrd, "initial RAM disk")?;
+                    }
+                }
+                _ => {
+                    let detail = format!("slot {} boots from a flash image, or from a kernel and its device tree", slot.0);
+                    return unsupported("create", detail);
+                }
+            }
             images.insert(slot.0.clone(), artifacts.clone());
         }
         let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));

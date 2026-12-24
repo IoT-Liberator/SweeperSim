@@ -45,15 +45,17 @@ impl Running {
             return Err("this class runs its processor's image".into());
         };
         let slot = robot.slot(Role::Both).ok_or("the robot has no processor that does both")?.to_string();
-        let Some(ImageArtifacts::FlashImage(flash)) = images.get(&slot) else {
-            return Err(format!("slot {slot} boots from a flash image"));
+        let (kernel, initrd, flash) = match images.get(&slot) {
+            Some(ImageArtifacts::FlashImage(flash)) => (None, None, Some(flash.clone())),
+            Some(ImageArtifacts::Kernel { image, tree, initrd }) => (Some((image.clone(), tree.clone())), initrd.clone(), None),
+            _ => return Err(format!("slot {slot} boots from a flash image, or from a kernel and its device tree")),
         };
         let chip = rk3308::Rk3308::open(rk3308::Config {
             program: rk3308::locate(None)?,
             ram_bytes: RAM_BYTES,
-            kernel: None,
-            initrd: None,
-            flash: Some(flash.clone()),
+            kernel,
+            initrd,
+            flash,
             bootargs: BOOTARGS.into(),
             cpus: CPUS,
             circuits: robot.circuits.iter().filter(|(of, _)| *of == slot).map(|(_, c)| c.clone()).collect(),

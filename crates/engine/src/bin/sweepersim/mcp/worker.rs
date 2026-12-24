@@ -706,6 +706,11 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
                 spec.processors.extend(file.map(|file| (slot.to_string(), super::super::options::Filled { registers, file })));
             }
             (Some("mcu_image"), _) => spec.firmware = file.map(|f| (f, super::super::options::Origin::Custom)),
+            (Some("linux_boot"), _) if item["tree"].is_string() => {
+                spec.linux_image = file;
+                spec.device_tree = path(&item["tree"]);
+                spec.initrd = path(&item["initrd"]);
+            }
             (Some("linux_boot"), _) if item["kernel"].is_null() => {
                 spec.flash = file.map(|f| (f, super::super::options::Origin::Custom));
             }
@@ -716,7 +721,10 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             _ => {}
         }
     }
-    let board = spec.processors.values().any(|p| p.registers) || spec.root.is_some() || spec.flash.is_some();
+    let board = spec.processors.values().any(|p| p.registers)
+        || spec.root.is_some()
+        || spec.flash.is_some()
+        || spec.device_tree.is_some();
     let config = match session_config(&spec) {
         Ok(config) => config,
         Err(e) => {

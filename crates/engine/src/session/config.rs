@@ -43,6 +43,13 @@ pub enum ImageArtifacts {
     },
     /// A whole-disk flash image the Linux board boots from, reads and writes.
     FlashImage(PathBuf),
+    /// One's own program on a chip that boots it directly: an arm64 `Image`,
+    /// its device tree and, optionally, an initial RAM disk.
+    Kernel {
+        image: PathBuf,
+        tree: PathBuf,
+        initrd: Option<PathBuf>,
+    },
 }
 
 /// Robot assets and backend-independent identity.
