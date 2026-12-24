@@ -603,9 +603,6 @@ impl Session for Handle {
 
     fn run_until(&self, key: SessionKey, request: RunUntil) -> SessionResult<RunTicket> {
         self.supports(SessionOperation::RunUntil, "run_until")?;
-        if !request.conditions.is_empty() || !request.stop_on_faults.is_empty() {
-            return unsupported("run_until", "stop conditions need the condition engine (migration step 3)");
-        }
         self.admit_run(key, request.deadline)
     }
 
@@ -758,7 +755,7 @@ impl Session for Handle {
 
     fn step(&self, key: SessionKey, unit: StepUnit, count: NonZeroU32) -> SessionResult<StopReport> {
         self.supports(SessionOperation::Step, "step")?;
-        if self.capabilities.step_support(&unit) == StepSupport::Unsupported {
+        if !self.capabilities.steps(unit) {
             return unsupported("step", format!("{unit:?} is not a step unit of this backend"));
         }
         let control = lock(&self.control);
@@ -784,7 +781,7 @@ impl Session for Handle {
             .ok_or(SessionError::InvalidState { state: Some(status.state), detail: "step ended without a report".into() })
     }
 
-    fn observation(&self, key: SessionKey, _request: ObservationRequest) -> SessionResult<Arc<Observation>> {
+    fn observation(&self, key: SessionKey) -> SessionResult<Arc<Observation>> {
         self.supports(SessionOperation::Observation, "observation")?;
         Ok(self.check(key)?.observation.clone())
     }
@@ -836,22 +833,19 @@ impl Session for Handle {
         self.shared.store().query(&query)
     }
 
-    fn configure_trace(&self, key: SessionKey, config: TraceConfig) -> SessionResult<()> {
+    fn configure_trace(&self, key: SessionKey, on: bool) -> SessionResult<()> {
         self.supports(SessionOperation::ConfigureTrace, "configure_trace")?;
-        if config.filter != EventFilter::default() {
-            return unsupported("configure_trace", "trace switches all optional producers together for now");
-        }
         let control = lock(&self.control);
         let mut status = self.check(key)?;
         match status.state {
             SessionState::Created => {
-                status.trace = config.enabled;
+                status.trace = on;
                 Ok(())
             }
             SessionState::Paused | SessionState::Running => {
-                status.trace = config.enabled;
+                status.trace = on;
                 drop(status);
-                self.send(&control, Command::Trace(config.enabled))
+                self.send(&control, Command::Trace(on))
             }
             state => invalid_state(state, "the session no longer runs"),
         }
@@ -859,10 +853,9 @@ impl Session for Handle {
 
     fn inject(&self, key: SessionKey, request: Injection) -> SessionResult<InjectionTicket> {
         self.supports(SessionOperation::Inject, "inject")?;
-        for target in request.input.targets() {
-            if !self.capabilities.supports_input(&target) {
-                return unsupported("inject", format!("{target:?} is not an input of this backend"));
-            }
+        let target = request.input.target();
+        if !self.capabilities.supports_input(&target) {
+            return unsupported("inject", format!("{target:?} is not an input of this backend"));
         }
         if let Input::Fault(spec) = &request.input {
             if let Err(detail) = crate::physics::disturbances::Disturbance::from_spec(spec, false, &self.lanes, &self.floors) {
@@ -932,24 +925,6 @@ impl Session for Handle {
             .ok_or(SessionError::InvalidArgument { detail: "unknown injection".into() })
     }
 
-    fn faults(&self, key: SessionKey) -> SessionResult<Vec<FaultInstance>> {
-        drop(self.check(key)?);
-        // No backend accepts fault injection yet, so none is active.
-        Ok(Vec::new())
-    }
-
-    fn pins(&self, _key: SessionKey, _ids: &[ChannelId]) -> SessionResult<Vec<PinState>> {
-        unsupported("pins", "pin state is not published by today's backends")
-    }
-
-    fn stop_points(&self, _key: SessionKey) -> SessionResult<Vec<StopPoint>> {
-        unsupported("stop_points", "stop points need the condition engine")
-    }
-
-    fn edit_stop_points(&self, _key: SessionKey, _edits: &[StopPointEdit]) -> SessionResult<Vec<StopPoint>> {
-        unsupported("edit_stop_points", "stop points need the condition engine")
-    }
-
     fn cpu_state(&self, key: SessionKey, slot: &SlotId) -> SessionResult<CpuState> {
         let Inspected::Registers(values) = self.inspect(key, slot, SlotOperation::Registers, "cpu_state", Inspect::Registers)? else {
             return Err(SessionError::BackendFailure { backend: "emulated".into(), detail: "the board read no registers".into() });
@@ -970,50 +945,4 @@ impl Session for Handle {
         }
     }
 
-    fn peripherals(&self, _key: SessionKey, _slot: &SlotId) -> SessionResult<Vec<PeripheralDescriptor>> {
-        unsupported("peripherals", "processor inspection is not routed to the live owner yet")
-    }
-
-    fn read_peripheral(&self, _key: SessionKey, _slot: &SlotId, _id: &str) -> SessionResult<PeripheralState> {
-        unsupported("read_peripheral", "processor inspection is not routed to the live owner yet")
-    }
-
-    fn disassemble(
-        &self,
-        _key: SessionKey,
-        _slot: &SlotId,
-        _at: Option<Address>,
-        _before: u32,
-        _count: NonZeroU32,
-    ) -> SessionResult<Vec<Instruction>> {
-        unsupported("disassemble", "no decoder is attached")
-    }
-
-    fn symbols(&self, _key: SessionKey, _slot: &SlotId, _query: SymbolQuery, _limit: NonZeroU32) -> SessionResult<Vec<Symbol>> {
-        unsupported("symbols", "no symbol tables are loaded")
-    }
-
-    fn snapshots(&self, _key: SessionKey) -> SessionResult<Vec<SnapshotInfo>> {
-        unsupported("snapshots", "no snapshot method yet")
-    }
-
-    fn save_snapshot(&self, _key: SessionKey, _request: SnapshotRequest) -> SessionResult<SnapshotInfo> {
-        unsupported("save_snapshot", "no snapshot method yet")
-    }
-
-    fn restore_snapshot(&self, _key: SessionKey, _id: SnapshotId) -> SessionResult<SessionInfo> {
-        unsupported("restore_snapshot", "no snapshot method yet")
-    }
-
-    fn delete_snapshot(&self, _key: SessionKey, _id: SnapshotId) -> SessionResult<()> {
-        unsupported("delete_snapshot", "no snapshot method yet")
-    }
-
-    fn record_header(&self, _key: SessionKey) -> SessionResult<RecordHeader> {
-        unsupported("record_header", "the run record and its input digests are not written yet")
-    }
-
-    fn export(&self, _key: SessionKey, _kind: ExportKind, _writer: &mut dyn Write) -> SessionResult<ExportReport> {
-        unsupported("export", "use events with a cursor; bounded exports are not written yet")
-    }
 }

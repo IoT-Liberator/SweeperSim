@@ -293,7 +293,7 @@ impl Worker {
         let info = self.info().map_err(|e| failure(&e))?;
         let mut row = Value::Null;
         let mut rays = Vec::new();
-        if let Ok(obs) = self.session.observation(self.key, ObservationRequest::default()) {
+        if let Ok(obs) = self.session.observation(self.key) {
             let pose = obs.truth.pose;
             self.pose = [pose.position_m[0], pose.position_m[1], pose.rpy_rad[2]];
             if !self.board && !obs.actuators.is_empty() {
@@ -377,7 +377,7 @@ impl Worker {
 
     /// The observation exactly as the libraries are given it, and truth.
     fn observation(&self) -> Value {
-        let Ok(obs) = self.session.observation(self.key, ObservationRequest::default()) else {
+        let Ok(obs) = self.session.observation(self.key) else {
             return Value::Null;
         };
         let p = obs.truth.pose;
@@ -763,7 +763,7 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
     });
     let end = config.end;
     let created = host
-        .create(SessionRole::Independent, CreateSession::Config(config))
+        .create(SessionRole::Independent, config)
         .and_then(|session| session.info().map(|info| (session, info)));
     match created {
         Ok((session, info)) => Ok(Worker {

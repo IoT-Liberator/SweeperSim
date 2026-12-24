@@ -33,7 +33,7 @@ fn a_library_run_builds_no_chip() {
     };
     let before = s50_stm32::mcus_built();
     let host = EngineHost::new(HostSettings::default());
-    let session = host.create(SessionRole::Independent, CreateSession::Config(config)).unwrap();
+    let session = host.create(SessionRole::Independent, config).unwrap();
     let key = session.info().unwrap().key;
     session.start(key).unwrap();
     let ticket = session.run_until(key, RunUntil { deadline: Some(end), ..RunUntil::default() }).unwrap();

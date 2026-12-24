@@ -261,7 +261,7 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
 
 /// The sums of a run that begins where `session` stands.
 fn moved(config: &SessionConfig, session: &dyn Session, key: SessionKey) -> Result<Moved, Exit> {
-    let start = session.observation(key, ObservationRequest::default()).map_err(admission)?.truth.pose;
+    let start = session.observation(key).map_err(admission)?.truth.pose;
     let pose = [start.position_m[0], start.position_m[1], start.rpy_rad[2]];
     let source = config.robot.sdf.to_string_lossy();
     let robot = robot_facts(source.strip_prefix("builtin:").unwrap_or(&source)).map_err(config_error)?;
@@ -285,7 +285,7 @@ fn open_session(
         std::fs::create_dir_all(dir).map_err(|e| config_error(format!("{}: {e}", dir.display())))?;
     }
     let session: Arc<dyn Session> = host
-        .create_observed(SessionRole::Independent, CreateSession::Config(config.clone()), observer)
+        .create_observed(SessionRole::Independent, config.clone(), observer)
         .map_err(|error| with_options(error, spec))?;
     Ok((host, session))
 }
@@ -391,8 +391,7 @@ fn drive(
     output: &mut Output,
 ) -> Result<StopReport, Exit> {
     if spec.trace {
-        let trace = TraceConfig { filter: EventFilter::default(), enabled: true };
-        session.configure_trace(key, trace).map_err(admission)?;
+        session.configure_trace(key, true).map_err(admission)?;
     }
     let press = spec.press_start_at.map(|at| {
         let hold = spec.press_hold.unwrap_or(VirtualDuration(250_000_000));

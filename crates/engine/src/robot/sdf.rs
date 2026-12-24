@@ -288,11 +288,12 @@ impl Robot {
     }
 }
 
-/// The middle of `sim:charging_contacts`, ahead of the axle.
+/// The middle of `sim:charging_contacts`, ahead of the axle, where the
+/// description gives their places.
 fn contacts_ahead(model: &Element, shell_x: f64) -> Result<Option<f64>, String> {
     let Ok(pads) = model.sim("sensors").and_then(|s| s.sim("charging_contacts")) else { return Ok(None) };
-    let (left, right) = (pads.sim("left")?.numbers::<3>()?, pads.sim("right")?.numbers::<3>()?);
-    Ok(Some(shell_x + (left[0] + right[0]) / 2.0))
+    let (Ok(left), Ok(right)) = (pads.sim("left"), pads.sim("right")) else { return Ok(None) };
+    Ok(Some(shell_x + (left.numbers::<3>()?[0] + right.numbers::<3>()?[0]) / 2.0))
 }
 
 /// The two speed limits of `sim:actuators_and_dynamics`, where it gives both.

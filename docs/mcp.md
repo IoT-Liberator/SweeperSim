@@ -300,7 +300,8 @@ are against the pose of the seated robot, facing the station with its charging
 contacts on the station's: both are 0 when perfectly docked.
 `from_station_origin_m` and `from_station_outward_heading_rad` are against the
 station's own origin. `dock` is null without a station in the scene, and on a
-robot without charging contacts.
+robot whose description does not place its
+charging contacts.
 
 ### Assertions
 

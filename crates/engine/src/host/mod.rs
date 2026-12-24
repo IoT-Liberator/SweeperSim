@@ -128,7 +128,6 @@ fn slots(execution: Execution, names: &[String; 2]) -> BTreeMap<SlotId, SlotCapa
         .map(|slot| {
             let caps = SlotCapabilities {
                 execution,
-                instruction_step: StepSupport::Unsupported,
                 operations: BTreeSet::new(),
             };
             (SlotId(slot.clone()), caps)
@@ -145,7 +144,6 @@ fn native_for(robot: &Robot) -> Capabilities {
     use SessionOperation::*;
     let library = SlotCapabilities {
         execution: Execution::Native,
-        instruction_step: StepSupport::Unsupported,
         operations: BTreeSet::new(),
     };
     Capabilities {
@@ -172,20 +170,12 @@ fn native_for(robot: &Robot) -> Capabilities {
             signal("wheel.right.duty", SignalLayer::Actuator, "1"),
         ],
         focus_mcu: robot.slot(Role::Motion).map(|name| SlotId(name.into())),
-        peripheral_step: false,
         // A control tick contains four physics integrations.
-        world_step: false,
         sync_step: true,
         native_tick: true,
-        replay: false,
-        snapshots: BTreeSet::new(),
-        pins_drivable: BTreeSet::new(),
         // The turret cap's switch is an input of firmware sessions only.
         buttons: buttons().into_iter().chain(["cap".into()]).collect(),
-        world_edit: false,
         fault_kinds: all_faults(),
-        conditions: BTreeSet::new(),
-        matchers: BTreeSet::new(),
     }
 }
 
@@ -231,19 +221,11 @@ fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTime>) -> Cap
             signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%"),
         ],
         focus_mcu: Some(SlotId(names[1].clone())),
-        peripheral_step: false,
-        world_step: false,
         sync_step: false,
         native_tick: false,
-        replay: false,
-        snapshots: BTreeSet::new(),
-        pins_drivable: BTreeSet::new(),
         buttons: buttons(),
-        world_edit: false,
         // The processor link and halts belong to firmware sessions.
         fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
-        conditions: BTreeSet::new(),
-        matchers: BTreeSet::new(),
     }
 }
 
@@ -283,7 +265,6 @@ fn images_for(config: &SessionConfig) -> Capabilities {
     use SessionOperation::*;
     let slot = |image: &SlotImage| SlotCapabilities {
         execution: Execution::Emulated,
-        instruction_step: StepSupport::Unsupported,
         operations: match image {
             SlotImage::Custom { .. } => [SlotOperation::Registers, SlotOperation::ReadPhysicalMemory].into(),
             _ => BTreeSet::new(),
@@ -306,23 +287,15 @@ fn images_for(config: &SessionConfig) -> Capabilities {
             signal("wheel.right.duty", SignalLayer::Actuator, "1"),
         ],
         focus_mcu: None,
-        peripheral_step: false,
-        world_step: false,
         sync_step: true,
         native_tick: false,
-        replay: false,
-        snapshots: BTreeSet::new(),
-        pins_drivable: BTreeSet::new(),
         buttons: crate::robot_classes::IMAGE_BUTTONS.into_iter().map(String::from).collect(),
-        world_edit: false,
         // One processor: no link, nothing to halt, and no switch under the
         // scanner's cap.
         fault_kinds: all_faults()
             .into_iter()
             .filter(|k| !k.starts_with("link_") && k != "processor_halt" && k != "cap_pressed")
             .collect(),
-        conditions: BTreeSet::new(),
-        matchers: BTreeSet::new(),
     }
 }
 
@@ -885,12 +858,9 @@ impl EngineHost {
     pub fn create_observed(
         &self,
         role: SessionRole,
-        request: CreateSession,
+        config: SessionConfig,
         observer: Option<Box<dyn Write + Send>>,
     ) -> SessionResult<Arc<dyn Session>> {
-        let CreateSession::Config(config) = request else {
-            return unsupported("create", "replay needs the run record (migration step 6)");
-        };
         let built = self.build(&config)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
@@ -1015,8 +985,8 @@ impl SessionHost for EngineHost {
         }).collect()
     }
 
-    fn create(&self, role: SessionRole, request: CreateSession) -> SessionResult<Arc<dyn Session>> {
-        self.create_observed(role, request, None)
+    fn create(&self, role: SessionRole, config: SessionConfig) -> SessionResult<Arc<dyn Session>> {
+        self.create_observed(role, config, None)
     }
 
     fn list(&self) -> SessionResult<Vec<SessionInfo>> {

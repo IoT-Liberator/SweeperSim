@@ -72,7 +72,7 @@ fn alone(temp: &Scratch, firmware: &[u8]) -> (EngineHost, std::sync::Arc<dyn Ses
         end: None,
     };
     let host = EngineHost::new(Default::default());
-    let session = host.create(SessionRole::Independent, CreateSession::Config(config)).unwrap();
+    let session = host.create(SessionRole::Independent, config).unwrap();
     let key = session.info().unwrap().key;
     session.start(key).unwrap();
     (host, session, key)
@@ -139,7 +139,7 @@ fn the_stand_in_says_that_it_gives_up() {
 fn the_mcu_alone_steps_and_paces() {
     let temp = Scratch::new();
     let (host, session, key) = alone(&temp, &echo());
-    session.configure_trace(key, TraceConfig { filter: EventFilter::default(), enabled: true }).unwrap();
+    session.configure_trace(key, true).unwrap();
 
     let step = session.step(key, StepUnit::SyncBoundary, NonZeroU32::new(10).unwrap()).unwrap();
     assert_eq!((step.completed_steps, step.clock.committed), (10, VirtualTime(10 * MS)));
