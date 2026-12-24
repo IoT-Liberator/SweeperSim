@@ -363,6 +363,34 @@ impl Screen {
     }
 }
 
+/// The work area of the main screen in layout units, less a title bar.
+fn screen_room() -> (f64, f64) {
+    use windows::Win32::{
+        Foundation::RECT,
+        UI::HiDpi::GetDpiForSystem,
+        UI::WindowsAndMessaging::{
+            SystemParametersInfoW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        },
+    };
+    let mut area = RECT::default();
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(std::ptr::from_mut(&mut area).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    let scale = f64::from(unsafe { GetDpiForSystem() }.max(96)) / 96.;
+    if read.is_err() {
+        return (f64::INFINITY, f64::INFINITY);
+    }
+    (
+        f64::from(area.right - area.left) / scale,
+        f64::from(area.bottom - area.top) / scale - 32.,
+    )
+}
+
 fn main() -> naui_core::Result<()> {
     let test = std::env::args().find_map(|s| match s.as_str() {
         "--self-test" => Some("native"),
@@ -372,7 +400,10 @@ fn main() -> naui_core::Result<()> {
         _ => None,
     });
     naui_windows::run(naui_core::Settings::new("SweeperSim"), move |ui| {
-        let win = ui.window("SweeperSim", 1440., 900.)?;
+        // The Mac app's size and minimum, each within what the screen leaves.
+        let (width, height) = screen_room();
+        let win = ui.window("SweeperSim", width.min(1440.), height.min(900.))?;
+        win.set_min_size(width.min(1100.), height.min(700.));
         let canvas = ui.canvas()?;
         build(ui, win, canvas, test)
             .map_err(|e| naui_core::Error::new("start WinUI", e.to_string()))
