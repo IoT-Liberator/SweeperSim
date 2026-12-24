@@ -21,10 +21,8 @@ impl Screen {
             || !self.sim.error.is_empty()
             || !self.problem.is_empty()
         {
-            eprintln!(
-                "WinUI test failed at {step} {} {}",
-                self.problem, self.sim.error
-            );
+            let (problem, error) = (&self.problem, &self.sim.error);
+            eprintln!("WinUI test failed at {step} {problem} {error}");
             std::process::exit(2);
         }
         match self.script {
