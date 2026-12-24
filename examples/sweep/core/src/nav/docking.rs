@@ -6,12 +6,14 @@ impl Ap {
     pub(super) fn start_home(&mut self) {
         self.flush();
         self.dock_tries = 0;
+        self.home_fails = 0;
         self.go(State::Home);
     }
 
     pub(super) fn staging(&self) -> (f32, f32) {
         if self.home_known {
-            (self.home.x - 0.45 * cosf(self.home.th), self.home.y - 0.45 * sinf(self.home.th))
+            let back = self.body.radius + 0.2735;
+            (self.home.x - back * cosf(self.home.th), self.home.y - back * sinf(self.home.th))
         } else {
             (self.home.x, self.home.y)
         }
@@ -28,6 +30,12 @@ impl Ap {
                 }
             }
             if !ok {
+                self.home_fails += 1;
+                if self.home_fails > HOME_TRIES {
+                    self.home_fails = 0;
+                    self.fail(Failure::Stuck);
+                    return;
+                }
                 // walled in by marks we made: forget them and try again later
                 for f in self.map.flags.iter_mut() {
                     *f &= !(NOGO | BUMP);

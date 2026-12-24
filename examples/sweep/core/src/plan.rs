@@ -54,6 +54,11 @@ impl Planner {
         }
     }
 
+    /// Whether the last search, if it went everywhere, found a way to `c`.
+    pub fn reached(&self, c: usize) -> bool {
+        self.stamp[c] == self.gen
+    }
+
     /// Nearest (by travel) cell satisfying `goal`; fills `path` from the start
     /// to it. `optimistic` allows driving through unknown cells.
     pub fn search(

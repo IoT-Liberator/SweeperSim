@@ -15,7 +15,7 @@ fn events(s: &mut Session) -> Result<Vec<String>> {
 pub fn summary(m: &Value) -> String {
     let n = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
     format!(
-        "{:.0} s virtual, {:.1} m driven, {:.0} % of the reachable floor covered, {} bumps, {} falls\n\
+        "{:.0} s virtual, {:.1} m driven, {:.0} % of the reachable floor covered, {} bumps, {} floor sensor events\n\
          pose error {:.0} mm rms; docked: {}, charging: {}, battery {:.0} %",
         n(&m["duration_s"]),
         n(&m["distance_m"]),

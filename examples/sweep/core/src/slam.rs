@@ -5,6 +5,7 @@ use crate::geom::*;
 use crate::io::Ray;
 use crate::map::*;
 use crate::proto::{flag, Status};
+use crate::robot::Body;
 
 pub const SCAN_MAX: usize = 400;
 

@@ -18,6 +18,23 @@ pub const NOGO: u8 = 16;
 /// Wall following has passed here.
 pub const TRACED: u8 = 32;
 
+/// The clearance that keeps the middle of a cell `reach` metres or more from
+/// that of a solid one, with 5 mm to spare where the wall runs along the grid.
+pub fn clearance_for(reach: f32) -> u8 {
+    let mut units = ceilf((reach + 0.005) / RES * 3.0) as u8;
+    // A 3-4 distance reads up to 5 % long off the grid's axes: raise it past
+    // every cell that is in truth nearer.
+    let cells = (reach / RES) as u8 + 1;
+    for a in 0..=cells {
+        for b in 0..=a {
+            if hypotf(a.into(), b.into()) * RES < reach {
+                units = units.max(3 * a + b + 1);
+            }
+        }
+    }
+    units
+}
+
 pub struct Map {
     /// Clearance below which the body would touch. Clearance is a 3-4 chamfer
     /// distance: 3 units per cell.

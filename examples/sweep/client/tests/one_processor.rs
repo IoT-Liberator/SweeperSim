@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The whole-robot library of `targets/k10-plus` on a robot that is neither of
 //! the two targets' own: one processor, no battery, charger or dock. It is the
-//! engine's synthetic test robot, given the board the library is for. Needs what
-//! the other end-to-end tests need.
+//! engine's synthetic test robot, given the board the library is for and a
+//! smaller body. Needs what the other end-to-end tests need.
 use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
@@ -18,7 +18,9 @@ fn one_library_runs_a_one_processor_robot_from_its_description() {
     let described =
         std::fs::read_to_string(checkout.join("crates/engine/tests/firmware_sessions/synthetic-direct-ap.sdf"))
             .unwrap()
-            .replacen("<sim:processors", "<sim:board>switchbot_k10_plus</sim:board>\n    <sim:processors", 1);
+            .replacen("<sim:processors", "<sim:board>switchbot_k10_plus</sim:board>\n    <sim:processors", 1)
+            // and a small body: one that brushes the wall if the clearance is cut short
+            .replacen("<radius>0.172</radius>", "<radius>0.1336</radius>", 1);
     let (robot, output) = (folder.join("robot.sdf"), folder.join("run.ndjson"));
     std::fs::write(&robot, described).unwrap();
     let library = paths.library.with_file_name(format!(

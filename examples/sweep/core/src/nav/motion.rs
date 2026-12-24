@@ -144,10 +144,10 @@ impl Ap {
             v = v.min(0.1);
         }
         let front = self.front_range();
-        if front < 0.3 {
+        if front < self.body.front() + 0.1235 {
             v = v.min(0.09);
         }
-        if front < self.body.radius + 0.04 && v > 0.0 {
+        if front < self.body.front() + 0.04 && v > 0.0 {
             // something in the way: if the path bends, turn first
             if fabsf(err) < 0.3 {
                 return Follow::Blocked;
@@ -183,12 +183,6 @@ impl Ap {
                 let (x, y) = centre(g);
                 self.map.mark_disc(x, y, 0.12, SKIP);
                 self.goal_fails = 0;
-                let p = self.slam.pose;
-                if p.dist(self.refused_at.x, self.refused_at.y) < 0.1 {
-                    self.refusals += 1;
-                } else {
-                    (self.refusals, self.refused_at) = (1, p);
-                }
                 self.say("skip_target", 0.0);
             }
         }

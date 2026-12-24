@@ -6,7 +6,7 @@
 //! `targets/`. A name the robot does not list is read as 0 and not driven, if
 //! the core can do without it.
 use std::fmt::Write as _;
-use sweep_core::{map, proto::Frame, Ap, Body, IrEdge, Mcu, McuInput, Pack, Ray};
+use sweep_core::{map, proto::Frame, Ap, Body, IrEdge, Mcu, McuInput, Pack, Ray, Wheel};
 use sweepersim_firmware::{Input, Output, Port, Refusal, Robot, Step};
 
 /// The motion half's sensors and drives.
@@ -86,6 +86,7 @@ fn body(robot: &Robot) -> Result<Body, Refusal> {
     let turn = std::f64::consts::TAU * robot.figure("wheel.radius")?;
     Ok(Body {
         radius: robot.figure("body.radius")? as f32,
+        x: robot.figure("body.x")? as f32,
         track: robot.figure("wheel.track")? as f32,
         pulse_m: (turn / robot.figure("wheel.pulses_per_turn")?) as f32,
         cliff,
@@ -224,8 +225,8 @@ fn map_line(ap: &Ap, line: &mut String) {
 }
 
 impl Motor {
-    pub fn new(robot: &Robot, pack: Pack) -> Result<Self, Refusal> {
-        let mcu = Box::new(Mcu::new(body(robot)?, pack));
+    pub fn new(robot: &Robot, wheel: Wheel, pack: Pack) -> Result<Self, Refusal> {
+        let mcu = Box::new(Mcu::new(body(robot)?, wheel, pack));
         Ok(Self { mcu, wiring: Box::new(wiring(robot)?), step_ns: robot.step_ns() })
     }
 

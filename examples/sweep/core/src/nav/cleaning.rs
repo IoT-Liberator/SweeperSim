@@ -45,6 +45,18 @@ impl Ap {
         n
     }
 
+    /// Floor the map knows the body could stand on, not yet covered, that no
+    /// way leads to from here; m².
+    pub(super) fn cut_off(&mut self) -> f32 {
+        self.map.update_clearance();
+        let start = cell_at(self.slam.pose.x, self.slam.pose.y);
+        // a search without a goal goes everywhere there is a way to
+        self.plan.search(&self.map, start, false, |_, _| false);
+        let left = self
+            .count(|m, c| m.free(c) && m.clr[c] >= m.clr_body && m.flags[c] & COVERED == 0 && !self.plan.reached(c));
+        left as f32 * RES * RES
+    }
+
     /// Pick what to clean next: the room we are in, else the nearest one with
     /// floor left, else unexplored edges, else home.
     pub(super) fn select(&mut self) {
@@ -67,10 +79,9 @@ impl Ap {
             if self.route(false, Self::frontier) {
                 self.go_keep(State::ToFrontier);
             } else {
-                if self.refusals >= 3 && self.slam.pose.dist(self.refused_at.x, self.refused_at.y) < 0.1 {
-                    // every way from here was refused: say what is left, m²
-                    let left = self.count(|m, c| m.free(c) && m.clr[c] >= m.clr_body && m.flags[c] & COVERED == 0);
-                    self.say("stuck", left as f32 * RES * RES);
+                let cut_off = self.cut_off();
+                if cut_off > CUT_OFF_M2 {
+                    self.say("stuck", cut_off);
                 } else {
                     self.say("cleaning_done", self.slam.travelled);
                 }
@@ -133,7 +144,7 @@ impl Ap {
                 }
             }
         }
-        if front < self.body.radius + 0.06 {
+        if front < self.body.front() + 0.06 {
             self.cmd_w = 1.1;
             self.wall_touched = true;
         } else if near.0 < 0.40 {
@@ -149,7 +160,7 @@ impl Ap {
         } else {
             self.cmd_v = 0.12;
         }
-        self.map.mark_disc(p.x, p.y, 0.22, TRACED);
+        self.map.mark_disc(p.x, p.y, self.body.radius + 0.0435, TRACED);
         let walked = self.slam.travelled - self.wall_dist0;
         if walked > 2.5 && p.dist(self.wall_start.x, self.wall_start.y) < 0.3 {
             self.say("wall_loop", walked);

@@ -14,12 +14,16 @@ pub enum Failure {
     Lidar,
     /// A bumper switch stays closed. Ends when it opens.
     Bumper,
+    /// No way to where it has to go. Start tries again.
+    Stuck,
 }
 
 impl Ap {
     pub(super) fn mark_contact(&mut self, angle: f32, radius: f32, bit: u8) {
         let p = self.slam.pose;
-        self.map.mark_disc(p.x + radius * cosf(p.th + angle), p.y + radius * sinf(p.th + angle), 0.04, bit);
+        // `radius` is measured from the outline's centre
+        let (x, y) = p.apply(self.body.x, 0.0);
+        self.map.mark_disc(x + radius * cosf(p.th + angle), y + radius * sinf(p.th + angle), 0.04, bit);
     }
 
     /// Stop and stay stopped.
@@ -28,6 +32,10 @@ impl Ap {
             self.resume = self.state;
         }
         self.flush();
+        let value = match why {
+            Failure::Stuck => self.cut_off(),
+            _ => f32::from(self.st.faults),
+        };
         self.failure = why;
         self.release_ms = 0;
         self.say(
@@ -35,8 +43,9 @@ impl Ap {
                 Failure::Motor => "motor_fault",
                 Failure::Lidar => "lidar_blind",
                 Failure::Bumper => "bumper_stuck",
+                Failure::Stuck => "stuck",
             },
-            self.st.faults as f32,
+            value,
         );
         self.go(State::Fault);
     }
@@ -44,7 +53,7 @@ impl Ap {
     /// In [`State::Fault`], every 10 ms.
     pub(super) fn safe_stop(&mut self) {
         let over = match self.failure {
-            Failure::Motor => false,
+            Failure::Motor | Failure::Stuck => false,
             Failure::Lidar => self.now - self.echo_at < 500_000 && self.now - self.echo_since > 1_000_000,
             Failure::Bumper => {
                 self.release_ms = if self.st.bumper == 0 { self.release_ms + 10 } else { 0 };

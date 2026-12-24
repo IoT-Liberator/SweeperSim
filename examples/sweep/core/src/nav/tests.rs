@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Both halves on the desk: the test plays the motor controller's pins.
 use super::*;
-use crate::{Mcu, McuInput, Pack};
+use crate::{Mcu, McuInput, Wheel};
 use std::boxed::Box;
 extern crate std;
 
@@ -19,7 +19,7 @@ impl Bench {
     fn new() -> Self {
         Bench {
             ap: Ap::boxed(Body::example(), Pack::example()),
-            mcu: Mcu::new(Body::example(), Pack::example()),
+            mcu: Mcu::new(Body::example(), Wheel::example(), Pack::example()),
             ms: 0,
             pins: McuInput::default(),
             cut: false,
@@ -146,31 +146,136 @@ fn lanes_are_as_far_apart_as_the_body_is_wide_enough_for() {
     }
 }
 
-#[test]
-fn the_planner_keeps_a_body_of_any_size_off_the_walls() {
-    for radius in [0.1765, 0.124, 0.16] {
-        let ap = Ap::boxed(Body { radius, ..Body::example() }, Pack::example());
-        // a chamfer unit is a third of a cell
-        let kept = ap.map.clr_body as f32 * RES / 3.0;
-        assert!(kept >= radius, "radius {radius}: {kept}");
+/// Body radii from 0.10 to 0.25 m, half a millimetre apart.
+fn every_radius() -> impl Iterator<Item = f32> {
+    (200..=500).map(|i| i as f32 * 0.0005)
+}
+
+fn robot(radius: f32, x: f32) -> Box<Ap> {
+    Ap::boxed(Body { radius, x, ..Body::example() }, Pack::example())
+}
+
+/// Floor seen free from `(x0, y0)` to `(x1, y1)`.
+fn floor(ap: &mut Ap, x0: f32, y0: f32, x1: f32, y1: f32) {
+    let ((i0, j0), (i1, j1)) = (to_cell(x0, y0), to_cell(x1, y1));
+    for j in j0..=j1 {
+        for i in i0..=i1 {
+            ap.map.lo[idx(i, j)] = -20;
+        }
+    }
+    (ap.map.min_i, ap.map.min_j) = (ap.map.min_i.min(i0), ap.map.min_j.min(j0));
+    (ap.map.max_i, ap.map.max_j) = (ap.map.max_i.max(i1), ap.map.max_j.max(j1));
+}
+
+/// A wall one cell thick along `x`, but for `door` metres about `y = 0`.
+fn wall_across(ap: &mut Ap, x: f32, door: f32) {
+    for j in -40..40 {
+        let y = (j as f32 + 0.5) * RES;
+        if fabsf(y) > door / 2.0 {
+            ap.map.lo[cell_at(x, y)] = 20;
+        }
     }
 }
 
 #[test]
-fn the_floor_stamped_as_free_stays_under_the_body() {
-    let mut ap = Ap::boxed(Body::example(), Pack::example());
-    ap.map.stamp_free(0.0, 0.0, 0.124);
-    let (i, j) = to_cell(0.0, 0.0);
-    assert_eq!((ap.map.lo[idx(i + 2, j)], ap.map.lo[idx(i + 3, j)]), (-1, 0));
+fn the_clearance_is_never_less_than_the_body() {
+    for radius in every_radius() {
+        let mut ap = robot(radius, 0.0);
+        floor(&mut ap, -1.0, -1.0, 1.0, 1.0);
+        let wall = cell_at(0.0, 0.0);
+        ap.map.lo[wall] = 20;
+        ap.map.update_clearance();
+        let (wx, wy) = centre(wall);
+        let (i0, j0, i1, j1) = ap.map.bounds();
+        let mut nearest = f32::MAX;
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                let c = idx(i, j);
+                if ap.map.clr[c] >= ap.map.clr_body {
+                    nearest = nearest.min(hypotf(centre(c).0 - wx, centre(c).1 - wy));
+                }
+            }
+        }
+        assert!(nearest >= radius, "radius {radius}: {nearest}");
+        // straight out from a wall there is room to spare
+        let straight = ap.map.clr_body.div_ceil(3) as f32 * RES;
+        assert!(straight >= radius + 0.005, "radius {radius}: {straight}");
+    }
 }
 
-/// Give up `targets` places, each refused three times from where the robot stands.
-fn refuse(ap: &mut Ap, targets: i32) {
-    for k in 0..targets {
-        for _ in 0..3 {
-            ap.goal = cell_at(1.0 + k as f32, 0.0);
-            ap.blocked();
+/// Drive the planner's way through a doorway, the narrowest it takes, and ask
+/// the reflex at every point of it, looking at the walls of the map.
+#[test]
+fn the_reflex_lets_the_robot_through_wherever_the_planner_sends_it() {
+    let mut ap = robot(0.1, 0.0);
+    for radius in every_radius() {
+        ap.init(Body { radius, ..Body::example() }, Pack::example());
+        ap.map.clear();
+        let mut door = 0.1;
+        let goal = loop {
+            floor(&mut ap, -1.0, -1.5, 2.0, 1.5);
+            wall_across(&mut ap, 0.5, door);
+            ap.slam.pose = Pose { x: 0.0, y: 0.6, th: 0.0 };
+            if ap.route(false, |_, c| centre(c).0 > 1.0 && fabsf(centre(c).1) < 0.05) {
+                break ap.goal;
+            }
+            door += RES;
+            assert!(door < 1.0, "radius {radius}: no way through");
+        };
+        ap.now = 1_000_000;
+        let mut seen = 0;
+        for c in (0..CELLS).filter(|&c| ap.map.lo[c] > 8) {
+            if seen < ap.slam.live.len() {
+                ap.slam.live[seen] = (centre(c).0, centre(c).1, ap.now);
+                seen += 1;
+            }
         }
+        ap.goal_deadline = u64::MAX;
+        for k in 0..ap.plan.path_len - 1 {
+            let (from, to) = (ap.plan.path_point(k), ap.plan.path_point((k + 3).min(ap.plan.path_len - 1)));
+            ap.slam.pose = Pose { x: from.0, y: from.1, th: atan2f(to.1 - from.1, to.0 - from.0) };
+            ap.path_k = k;
+            assert!(ap.follow() != Follow::Blocked, "radius {radius}, door {door}, at {from:?} towards {goal}");
+        }
+    }
+}
+
+#[test]
+fn a_body_that_sits_ahead_of_or_behind_its_axle_is_kept_where_it_is() {
+    for x in [-0.04, 0.03] {
+        let mut ap = robot(0.15, x);
+        assert!(ap.map.clr_body as f32 * RES / 3.0 >= 0.15 + fabsf(x) + 0.005, "x {x}: {}", ap.map.clr_body);
+        // a bump ahead is marked ahead of the outline, not of the axle
+        ap.mark_contact(0.0, 0.175, BUMP);
+        let marked: std::vec::Vec<f32> =
+            (0..CELLS).filter(|&c| ap.map.flags[c] & BUMP != 0).map(|c| centre(c).0).collect();
+        let mean = marked.iter().sum::<f32>() / marked.len() as f32;
+        assert!(fabsf(mean - (x + 0.175)) < 0.015, "x {x}: {mean}");
+        ap.stamp_body();
+        let (ahead, behind) = (cell_at(x + 0.13, 0.0), cell_at(x - 0.13, 0.0));
+        assert_eq!((ap.map.lo[ahead], ap.map.lo[behind]), (-1, -1), "x {x}");
+        assert_eq!(ap.map.lo[cell_at(x + 0.19 * x.signum(), 0.0)], 0, "x {x}");
+    }
+}
+
+#[test]
+fn distances_that_keep_clear_of_the_body_follow_its_size() {
+    let mut ap = robot(0.124, 0.0);
+    ap.home_known = true;
+    assert!((ap.staging().0 + 0.124 + 0.2735).abs() < 1e-3, "{:?}", ap.staging());
+    // wall following: the floor about the body counts as traced
+    ap.wall();
+    assert!(ap.map.flags[cell_at(0.14, 0.0)] & TRACED != 0);
+    assert!(ap.map.flags[cell_at(0.19, 0.0)] & TRACED == 0);
+    // and it slows as something comes near the outline, not near the lidar
+    for (gap, slowed) in [(0.1, true), (0.14, false)] {
+        floor(&mut ap, -1.0, -1.0, 2.0, 1.0);
+        ap.slam.pose = Pose::default();
+        assert!(ap.route(false, |_, c| centre(c).0 > 1.0 && fabsf(centre(c).1) < 0.05));
+        ap.now = 1_000_000;
+        ap.slam.live[0] = (0.124 + gap, 0.0, ap.now);
+        assert!(ap.follow() == Follow::Running);
+        assert_eq!(ap.cmd_v <= 0.09, slowed, "{gap} ahead: {}", ap.cmd_v);
     }
 }
 
@@ -178,19 +283,58 @@ fn said(ap: &mut Ap) -> std::vec::Vec<&'static str> {
     core::iter::from_fn(|| ap.poll_event().map(|e| e.what)).collect()
 }
 
+/// A room about the robot, swept, and a second one behind a wall with `door`
+/// metres of doorway.
+fn two_rooms(door: f32) -> Box<Ap> {
+    let mut ap = robot(0.176, 0.0);
+    floor(&mut ap, -1.0, -1.0, 3.0, 1.0);
+    wall_across(&mut ap, 1.0, door);
+    for x in [-1.05, 3.05] {
+        wall_across(&mut ap, x, 0.0);
+    }
+    for i in -21..62 {
+        ap.map.lo[cell_at(i as f32 * RES, -1.05)] = 20;
+        ap.map.lo[cell_at(i as f32 * RES, 1.05)] = 20;
+    }
+    for x in [-0.6, -0.1, 0.4, 0.9] {
+        ap.map.mark_disc(x, 0.0, 1.2, COVERED | TRACED);
+    }
+    ap
+}
+
 #[test]
-fn a_robot_that_is_refused_every_way_is_stuck_and_not_done() {
-    let mut b = Bench::new();
-    refuse(&mut b.ap, 3);
-    b.ap.select();
-    let events = said(&mut b.ap);
+fn a_robot_shut_off_from_floor_it_knows_is_stuck_and_not_done() {
+    let mut ap = two_rooms(0.0);
+    ap.select();
+    let events = said(&mut ap);
     assert!(events.contains(&"stuck") && !events.contains(&"cleaning_done"), "{events:?}");
 }
 
 #[test]
-fn a_target_given_up_on_the_way_does_not_spoil_the_job() {
-    let mut b = Bench::new();
-    refuse(&mut b.ap, 1);
-    b.ap.select();
-    assert!(said(&mut b.ap).contains(&"cleaning_done"));
+fn a_robot_that_has_swept_all_it_can_reach_is_done() {
+    let mut ap = two_rooms(0.0);
+    for x in [1.6, 2.1, 2.6] {
+        ap.map.mark_disc(x, 0.0, 1.2, COVERED | TRACED);
+    }
+    ap.select();
+    let events = said(&mut ap);
+    assert!(events.contains(&"cleaning_done") && !events.contains(&"stuck"), "{events:?}");
+}
+
+#[test]
+fn a_robot_that_finds_no_way_home_stops_and_says_it_is_stuck() {
+    let mut ap = two_rooms(0.0);
+    ap.home = Pose { x: 2.5, y: 0.0, th: 0.0 };
+    ap.home_known = true;
+    ap.start_home();
+    for _ in 0..100 {
+        if ap.state == State::Home {
+            ap.drive_home();
+            ap.flush();
+        }
+    }
+    assert_eq!((ap.state, ap.failure), (State::Fault, Failure::Stuck));
+    let events = said(&mut ap);
+    let asked = events.iter().filter(|&&e| e == "home_unreachable").count();
+    assert!(events.contains(&"stuck") && asked <= 5, "{asked}: {events:?}");
 }

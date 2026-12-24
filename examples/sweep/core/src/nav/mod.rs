@@ -7,6 +7,7 @@ use crate::io::*;
 use crate::map::*;
 use crate::plan::*;
 use crate::proto::{self, flag, Command, Decoder, Message, Status};
+use crate::robot::{Body, Pack};
 use crate::slam::*;
 use core::f32::consts::{FRAC_PI_2, PI};
 
@@ -29,6 +30,11 @@ const CRUMBS: usize = 256;
 const STATUS_TIMEOUT_US: u64 = 200_000;
 /// Commands the motor controller may leave unacknowledged.
 const UNACKED_MAX: u16 = 30;
+/// So much known floor that no way leads to is more than the odd corner behind
+/// furniture: the robot is shut off from it, m².
+const CUT_OFF_M2: f32 = 1.0;
+/// Times no way home is found before the robot gives up.
+const HOME_TRIES: u32 = 3;
 
 /// What the robot reports: a phase it enters, or something that happened.
 #[derive(Clone, Copy, Debug)]
@@ -154,9 +160,6 @@ pub struct Ap {
     goal_deadline: u64,
     goal_fails: u32,
     last_goal: usize,
-    /// Targets given up one after another from where the robot stands.
-    refusals: u32,
-    refused_at: Pose,
     pub room: u8,
     wall_start: Pose,
     wall_dist0: f32,
@@ -164,6 +167,8 @@ pub struct Ap {
     wall_touched: bool,
     wall_tries: u32,
     dock_tries: u32,
+    /// Times no way home was found since it was asked for.
+    home_fails: u32,
     reloc_tries: u32,
     reloc_from: State,
     drop_ms: u32,
@@ -228,9 +233,7 @@ impl Ap {
         self.failure = Failure::Motor;
         self.decoder = Decoder::new();
         self.slam.init();
-        // the body with 8 mm to spare, in the grid's 3 units per cell; to the
-        // nearest unit, as cutting off would let a small body touch the walls
-        self.map.clr_body = ((body.radius + 0.008) / RES * 3.0 + 0.5) as u8;
+        self.map.clr_body = clearance_for(body.reach());
         self.map.clear();
         self.plan.init();
         self.queue = [Manoeuvre { step: Step::None, amount: 0.0 }; 4];
@@ -238,6 +241,13 @@ impl Ap {
         self.events = [Event { what: "", value: 0.0, phase: false }; EVENTS];
         self.goal = usize::MAX;
         self.last_goal = usize::MAX;
+    }
+
+    /// The floor under the body is floor the lidar need not see.
+    fn stamp_body(&mut self) {
+        let p = self.slam.pose;
+        let (x, y) = p.apply(self.body.x, 0.0);
+        self.map.stamp_free(x, y, self.body.radius);
     }
 
     /// The floor around the body that counts as cleaned once it was there.
@@ -500,7 +510,6 @@ impl Ap {
         self.resumed = false;
         self.low_battery = false;
         self.wall_tries = 0;
-        self.refusals = 0;
         self.go(State::Survey);
     }
 
@@ -634,9 +643,8 @@ impl Ap {
             self.map.mark_disc(p.x, p.y, self.clean_radius(), COVERED);
         }
         if self.cmd_v != 0.0 || self.cmd_w != 0.0 || self.state.driving() {
-            let p = self.slam.pose;
             if !matches!(self.state, State::Lifted | State::Relocalize) && (self.now / 1000) % 200 < 10 {
-                self.map.stamp_free(p.x, p.y, self.body.radius);
+                self.stamp_body();
             }
         }
         self.health();
