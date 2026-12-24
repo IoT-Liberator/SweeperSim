@@ -22,6 +22,7 @@ doctest = false
 [dependencies]
 serde_json = "1.0.157"
 sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
+sweepersim-chip-rockchip-rk3308 = { path = "../chip-rockchip-rk3308" }
 s50-stm32 = { package = "cortexsim-core", path = "../cortexsim-core" }
 sweepersim-s50-serial-link = { path = "../s50-serial-link" }
 sweepersim-worker-link = { path = "../worker-link" }
@@ -38,6 +39,7 @@ sweepersim-strings = { path = "../strings" }
 libloading = "0.8"
 
 [dev-dependencies]
+sweepersim-hypervisor-worker = { path = "../hypervisor-worker" }
 # Built before the integration tests, which load its dynamic library.
 native-firmware-example = { path = "../../examples/native-firmware" }
 

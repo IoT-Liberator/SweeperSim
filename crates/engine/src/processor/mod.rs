@@ -6,6 +6,9 @@
 //! the simulator's ticks; a chip that counts another clock converts.
 
 pub(crate) mod allwinner_r16;
+/// The K10+'s class opens it.
+#[allow(dead_code)]
+pub(crate) mod rk3308;
 pub(crate) mod stm32f103;
 pub(crate) mod worker;
 #[cfg(test)]

@@ -188,6 +188,19 @@ impl Client {
         value.ok_or_else(|| "GET_POINT: a value of an unknown kind".into())
     }
 
+    /// Watch these points from the next quantum on.
+    pub fn watch(&mut self, points: &[u32]) -> Result<(), String> {
+        if points.len() > WATCHED_POINTS {
+            return Err(format!("a quantum watches at most {WATCHED_POINTS} points"));
+        }
+        if self.watch != points {
+            self.watch.clear();
+            self.watch.extend_from_slice(points);
+            self.values.resize(points.len(), Value::Open);
+        }
+        Ok(())
+    }
+
     /// What stands on a watched point.
     pub fn value(&self, point: u32) -> Value {
         let at = self.watch.iter().position(|&p| p == point);
