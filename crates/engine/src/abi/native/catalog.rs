@@ -41,6 +41,7 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(
             Ok(robots) => {
                 match examples {
                     Ok(examples) => {
+                        let examples = crate::host::read_firmware(&examples);
                         let robots: Vec<Value> = robots.iter().map(|r| robot(r, &examples)).collect();
                         (OK, json!({"version": 1, "robots": robots}).to_string())
                     }
@@ -55,7 +56,7 @@ pub unsafe extern "C" fn sweepersim_catalog_v1(
     .unwrap_or(PANIC)
 }
 
-fn robot(r: &RobotDescriptor, examples: &[PathBuf]) -> Value {
+fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Value {
     let offered: serde_json::Map<String, Value> = crate::host::offered_firmware(&r.model.sdf.to_string_lossy(), examples)
         .into_iter()
         .map(|(slot, file)| (slot, Value::from(file.to_string_lossy())))

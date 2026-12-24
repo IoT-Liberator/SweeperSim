@@ -101,7 +101,8 @@ fn a_robot_is_offered_the_firmware_made_for_it() {
     let any = saying(&directory, "any", "0", "all");
     let pair = saying(&directory, "pair", "\"s50_mainboard\"", "ap mcu");
     let libraries = [directory.join("not-there"), any.clone(), pair.clone()];
-    let offered = |robot: &str| sweepersim_engine::host::offered_firmware(robot, &libraries);
+    let read = sweepersim_engine::host::read_firmware(&libraries);
+    let offered = |robot: &str| sweepersim_engine::host::offered_firmware(robot, &read);
     let slots = |names: &[(&str, &Path)]| names.iter().map(|(s, f)| (s.to_string(), f.to_path_buf())).collect();
     assert_eq!(offered("roborock_s50"), slots(&[("ap", &pair), ("mcu", &pair)]));
     // As the catalog names a built-in robot.
