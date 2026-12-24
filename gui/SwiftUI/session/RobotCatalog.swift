@@ -144,14 +144,45 @@ enum RobotCatalog {
   /// The engine that lists the robots: the app's own; checks and tools name theirs.
   nonisolated(unsafe) static var library = ViewRuntime.bundled
 
-  /// The geometry of the robot that `--robot value` selects, as its description
-  /// is now.
-  static func geometry(of value: String) -> Result<RobotGeometry, Error> {
-    Result {
+  /// The built-in robots, read once: a read parses every description and loads
+  /// the example libraries, too long for a thread that answers clicks.
+  static let builtIn: Result<[Robot], Error> = Result {
+    guard let library else { throw Failure(errorDescription: L.errorRobotDescription) }
+    return try read(library: library)
+  }
+
+  /// A robot's name as `robot::resolve` compares it: lower case, `_` as `-`.
+  static func key(_ name: String) -> String {
+    name.lowercased().replacingOccurrences(of: "_", with: "-")
+  }
+
+  /// The descriptions of the user's own, as read last.
+  private static let ownLock = NSLock()
+  nonisolated(unsafe) private static var own = [String: Result<Robot, Error>]()
+
+  /// What the engine lists for `--robot value`: a built-in robot from `builtIn`,
+  /// a description of the user's own as it was read last.
+  static func robot(_ value: String) throws -> Robot {
+    if let robot = try builtIn.get().first(where: { key($0.name) == key(value) }) { return robot }
+    if let kept = ownLock.withLock({ own[value] }) { return try kept.get() }
+    return try reread(value)
+  }
+
+  /// Read the user's description `value` from its file: the app does this off
+  /// the thread that draws, at its start and before each session.
+  @discardableResult static func reread(_ value: String) throws -> Robot {
+    let result = Result {
       guard let library, let robot = try read(library: library, extra: [value]).last
       else { throw Failure(errorDescription: L.errorRobotDescription) }
-      return robot.geometry
+      return robot
     }
+    ownLock.withLock { own[value] = result }
+    return try result.get()
+  }
+
+  /// The drawn figures of the robot that `--robot value` selects.
+  static func geometry(of value: String) -> Result<RobotGeometry, Error> {
+    Result { try robot(value).geometry }
   }
 }
 
@@ -169,7 +200,7 @@ extension RobotCatalog {
     let selected = modelChoice(arguments: arguments, environment: environment)
     if selected == nil && arguments.contains("--robot") { return nil }
     let choice = selected ?? RobotRecord.first.name
-    let id = choice.lowercased().replacingOccurrences(of: "_", with: "-")
+    let id = key(choice)
     for model in MechanicsModel.allCases {
       let name = model.record.name.replacingOccurrences(of: "_", with: "-")
       if id == name { return robots.appendingPathComponent(model.file + "/robot.sdf") }

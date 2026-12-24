@@ -60,6 +60,8 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   /// What the Step control advances the MCU bench by, in 72 MHz ticks.
   @Published var benchStepTicks: UInt64 = 1
   private var starting: Task<Void, Never>?
+  /// A description of the user's own is being read for a session about to start.
+  private var rereading = false
   /// Set by the dock while the analyzer is on screen.
   @Published var analyzerVisible = false
   @Published var showTrail = true
@@ -81,7 +83,11 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   var panelButtons: [RobotPanel.PhysicalButton] { (try? panel.get().physicalButtons) ?? [] }
   /// The drawn figures of the chosen robot.
   var geometry: Result<RobotGeometry, Error> { run.geometry }
-  var brushControls: BrushControls? { run.brushes.controls }
+  var brushControls: BrushControls? {
+    // Read anew with the robot's description.
+    _ = run.geometry
+    return run.brushes.controls
+  }
   let lens = SceneCamera()
   let analyzer = AnalyzerState()
 
@@ -147,6 +153,17 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   }
 
   private func startRun() {
+    guard run.robot.file != nil else { return launchRun() }
+    guard !rereading else { return }
+    rereading = true
+    Task {
+      await run.rereadOwnRobot()
+      rereading = false
+      launchRun()
+    }
+  }
+
+  private func launchRun() {
     run.start()
     // The bench has nothing else to show than the MCU.
     if run.isBench && run.running { screen = .mcuFocus }

@@ -65,6 +65,9 @@ Limits: single items inside a drawing are not focus targets on Windows and Fedor
 | ⌥⌘0 | Show or hide the inspector |
 | ⌥⌘M, ⌥⌘L | Show or hide MCU, Linux channels |
 | ⌘O | Open scene (while stopped) |
+| ⌘W | Close the window, which quits the app |
+| ⌘Q | Quit |
+| ⌘H | Hide the app |
 | Return, Esc | Confirm or close a sheet |
 | ←, →, Return, Esc | Focused physics timeline: step, pin, leave |
 
@@ -83,6 +86,7 @@ Limits: single items inside a drawing are not focus targets on Windows and Fedor
 | Ctrl+Shift+I, Ctrl+Shift+L | Inspector window, analyzer window |
 | Enter | Send the UART0 command |
 | Esc | Leave settings without applying |
+| Alt+F4 | Close the window, which quits the app (provided by Windows) |
 
 A focused control handles its keys first.
 

@@ -57,9 +57,10 @@ func checkDrawnSensors(runtime: URL) throws {
   print("DRAWN_SENSORS_OK drawn_sensors_are_where_the_sdf_puts_them, \(robots.count) robots")
 }
 
-/// A description of the user's own: drawn as it is at every session, its
-/// shell where a moved axle puts it, a commented-out part left out.
-@MainActor func checkEditedRobot(runtime: URL) throws {
+/// A description of the user's own: read off the drawing thread and drawn as
+/// it was read before each session, its shell where a moved axle puts it, a
+/// commented-out part left out.
+@MainActor func checkEditedRobot(runtime: URL) async throws {
   let file = FileManager.default.temporaryDirectory.appendingPathComponent("edited-\(UUID().uuidString).sdf")
   defer { try? FileManager.default.removeItem(at: file) }
   let original = try String(contentsOfFile: "robots/s50/robot.sdf", encoding: .utf8)
@@ -70,12 +71,19 @@ func checkDrawnSensors(runtime: URL) throws {
   run.apply(setup)
   precondition(try! run.geometry.get().radius == 0.1765)
 
+  // A session takes what was read and does not go to the file itself.
+  try FileManager.default.removeItem(at: file)
+  run.launchBench(image: Data(), robot: nil, library: runtime, scene: nil)
+  precondition((try? run.geometry.get()) != nil, "a session read the description where it draws")
+  run.stop()
+
   var edited = original.replacingOccurrences(of: "<radius>0.1765</radius>", with: "<radius>0.18</radius>")
   for side in ["0.1195", "-0.1195"] {
     edited = edited.replacingOccurrences(of: "<pose>0 \(side) 0.035", with: "<pose>0.015 \(side) 0.035")
   }
   edited = edited.replacingOccurrences(of: "<sim:main_brush>", with: "<!-- <sim:side_brushes/> --><sim:main_brush>")
   try Data(edited.utf8).write(to: file)
+  await run.rereadOwnRobot()
   run.launchBench(image: Data(), robot: nil, library: runtime, scene: nil)
   let robot = try run.geometry.get()
   precondition(robot.radius == 0.18, "an edited robot is still drawn with radius \(robot.radius)")
