@@ -73,6 +73,10 @@ CI does this on every pull request. If a change is meant to alter recordings, sa
 
 By opening a pull request you agree that your contribution is released under the licence of the part it changes, as [NOTICE](NOTICE) lists them: Apache-2.0 unless it says otherwise. Do not copy GPL code into the application or the engine. If you are unsure where a change belongs, ask in a discussion first.
 
+## Where to start
+
+The [known limits](docs/physics-models.md#known-limits) of the simulated robots are open work.
+
 ## Adding a robot
 
 See [robots/README.md](robots/README.md#adding-a-robot).
