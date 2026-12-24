@@ -32,7 +32,7 @@
  <NavigationView Grid.Row="1" x:Name="Nav" PaneDisplayMode="Auto" ExpandedModeThresholdWidth="1580" CompactModeThresholdWidth="1110" IsPaneOpen="False" OpenPaneLength="184" CompactPaneLength="48" IsSettingsVisible="True" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="True" IsTitleBarAutoPaddingEnabled="False" AlwaysShowHeader="False">
  <NavigationView.MenuItems>
  <NavigationViewItem x:Name="Sim" Content="$(screen.simulation)" Icon="AllApps" ToolTipService.ToolTip="$(screen.simulation) (%SIMULATION%)"/>
-<NavigationViewItem x:Name="Focus" Content="$(screen.mcu_focus)" Icon="Setting" ToolTipService.ToolTip="$(screen.mcu_focus) (%MCU_FOCUS%)"/>
+<NavigationViewItem x:Name="Focus" Content="$(screen.mcu_focus)" ToolTipService.ToolTip="$(screen.mcu_focus) (%MCU_FOCUS%)"><NavigationViewItem.Icon><FontIcon Glyph="&#xE950;"/></NavigationViewItem.Icon></NavigationViewItem>
 <NavigationViewItem x:Name="Mech" Content="$(screen.mechanics)" Icon="Repair" ToolTipService.ToolTip="$(screen.mechanics) (%MECHANICS%)"/>
  </NavigationView.MenuItems>
  <Grid Padding="6,0,0,0" ColumnSpacing="10">
