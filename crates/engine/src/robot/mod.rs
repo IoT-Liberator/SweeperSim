@@ -350,8 +350,12 @@ pub struct Sensor {
     pub wall: Option<WallResponse>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Qmc {
+    /// The bus of its chip it sits on and the supply that powers it, by the
+    /// chip's names.
+    pub bus: String,
+    pub supply: String,
     pub address: u8,
     pub trim: [i8; 3],
     pub seed: u64,

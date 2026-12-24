@@ -37,9 +37,9 @@ pub const GUEST_POWER: u8 = 7;
 /// AP PG13 changed level. The tick is in the same 24 MHz domain as UART_TX.
 /// Keep the port outside the UART range, also for older UART-only observers.
 pub const MCU_IDLE: u8 = 8;
-/// One complete guest XYZ read. A single slot guarantees that ring
-/// saturation immediately before Z cannot split a sample.
-pub const QMC_READ: u8 = 9;
+/// A read the guest completed from a circuit. `port` is the circuit's point
+/// number and `data` its `len` bytes: the part says what they are.
+pub const BUS_READ: u8 = 9;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,32 +47,42 @@ pub struct Event {
     pub tick: u64,
     pub kind: u8,
     pub port: u8,
-    pub _pad: u16,
+    /// Bytes of `data` in use.
+    pub len: u8,
+    pub _pad: u8,
     pub value: u32,
+    pub data: [u8; 8],
 }
 
 impl Event {
-    /// The named u16 field at byte 10 is part of the slot, not implicit
-    /// padding. Store the Z word there and X,Y in value. Port packs slot
-    /// (bit 7), conversion mode (6:5), range code (4:3), status (2:0).
-    pub fn qmc_read(tick: u64, slot: u8, meta: u8, xyz: [u8; 6]) -> Self {
-        Self {
-            tick, kind: QMC_READ, port: (slot << 7) | meta,
-            _pad: u16::from_le_bytes([xyz[4], xyz[5]]),
-            value: u32::from_le_bytes([xyz[0], xyz[1], xyz[2], xyz[3]]),
-        }
+    /// An event that carries one number.
+    pub fn new(tick: u64, kind: u8, port: u8, value: u32) -> Self {
+        Self { tick, kind, port, value, ..Self::default() }
+    }
+
+    /// Up to eight bytes of a [`BUS_READ`].
+    pub fn bus_read(tick: u64, point: u8, bytes: &[u8]) -> Self {
+        let mut event = Self::new(tick, BUS_READ, point, 0);
+        event.len = bytes.len().min(event.data.len()) as u8;
+        event.data[..usize::from(event.len)].copy_from_slice(&bytes[..usize::from(event.len)]);
+        event
+    }
+
+    /// The bytes of a [`BUS_READ`].
+    pub fn bytes(&self) -> &[u8] {
+        &self.data[..usize::from(self.len).min(self.data.len())]
     }
 
     pub fn mcu_idle(tick: u64, high: bool) -> Self {
-        Self { tick, kind: MCU_IDLE, port: 13, _pad: 0, value: u32::from(high) }
+        Self::new(tick, MCU_IDLE, 13, u32::from(high))
     }
 
     pub fn uart_tx(tick: u64, port: u8, byte: u8) -> Self {
-        Self { tick, kind: UART_TX, port, _pad: 0, value: byte.into() }
+        Self::new(tick, UART_TX, port, byte.into())
     }
 
     pub fn uart_rx(port: u8, byte: u8) -> Self {
-        Self { tick: 0, kind: UART_RX, port, _pad: 0, value: byte.into() }
+        Self::new(0, UART_RX, port, byte.into())
     }
 }
 
@@ -389,27 +399,26 @@ mod tests {
 
     #[test]
     fn layout_is_fixed() {
-        assert_eq!(SLOT_BYTES, 16);
+        assert_eq!(SLOT_BYTES, 24);
         assert_eq!(HEADER_BYTES, 192);
-        assert_eq!(ring_bytes(4), 192 + 64);
+        assert_eq!(ring_bytes(4), 192 + 96);
     }
 
     #[test]
-    fn qmc_preserves_all_words_across_pressure_and_gpio() {
-        assert_eq!(std::mem::offset_of!(Event, _pad), 10);
+    fn a_read_keeps_its_bytes_across_pressure() {
+        assert_eq!(std::mem::offset_of!(Event, data), 16);
         let ring = OwnedRing::new(2).unwrap();
         let (mut tx, mut rx) = ring.split().unwrap();
-        let first = Event::qmc_read(8, 0, 0x29, [1, 2, 3, 4, 5, 6]);
-        let second = Event::qmc_read(9, 1, 0x41, [7, 8, 9, 10, 0, 128]);
+        let first = Event::bus_read(8, 0, &[1, 2, 3, 4, 5, 6, 7]);
+        let second = Event::bus_read(9, 1, &[7, 8, 9, 10, 0, 128, 3]);
         tx.push(first).unwrap();
         tx.push(Event::mcu_idle(9, true)).unwrap();
         assert_eq!(tx.push(second), Err(PushError::Full(second)));
         let a = rx.pop().unwrap().unwrap();
-        assert_eq!((a.tick, a.kind, a.port, a.value, a._pad), (8, 9, 0x29, 0x04030201, 0x0605));
+        assert_eq!((a.tick, a.kind, a.port, a.bytes()), (8, BUS_READ, 0, &[1, 2, 3, 4, 5, 6, 7][..]));
         tx.push(second).unwrap();
         assert_eq!(rx.pop().unwrap(), Some(Event::mcu_idle(9, true)));
-        let b = rx.pop().unwrap().unwrap();
-        assert_eq!((b.tick, b.kind, b.port, b.value, b._pad), (9, 9, 0xc1, 0x0a090807, 0x8000));
+        assert_eq!(rx.pop().unwrap(), Some(second));
         assert_eq!(rx.pop().unwrap(), None);
     }
 
@@ -509,7 +518,7 @@ mod tests {
                 let mut overflow = std::collections::VecDeque::new();
                 let mut overflowed = 0u64;
                 for n in 0..COUNT {
-                    let event = Event { tick: n, kind: UART_TX, port: (n % 5) as u8, _pad: 0, value: (n * 7) as u32 };
+                    let event = Event::new(n, UART_TX, (n % 5) as u8, (n * 7) as u32);
                     while let Some(&waiting) = overflow.front() {
                         if tx.push(waiting).is_err() {
                             break;

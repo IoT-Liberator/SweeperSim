@@ -7,3 +7,4 @@ license = "MIT OR Apache-2.0"
 description = "Models of the Allwinner R16 internal peripherals the OEM image uses: GIC, UARTs, PWM0 and register storage"
 
 [dependencies]
+sweepersim-worker-link = { path = "../worker-link" }

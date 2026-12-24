@@ -46,7 +46,8 @@ enum Batch {
 pub(crate) struct Recorder {
     tx: SyncSender<Batch>,
     power_enabled: bool,
-    qmc: [(u8, [f64; 4]); 2],
+    /// Each compass: bus, address and gains; address 0 for none.
+    qmc: [(u8, u8, [f64; 4]); 2],
     bytes: Vec<u8>,
     sent: u64,
     index: Vec<(u64, u64)>,
@@ -96,7 +97,7 @@ impl Recorder {
         Self {
             tx,
             power_enabled,
-            qmc: [(0, [0.; 4]); 2],
+            qmc: [(0, 0, [0.; 4]); 2],
             bytes: Vec::with_capacity(BLOCK),
             sent: 16,
             index: Vec::new(),
@@ -240,27 +241,28 @@ impl Recorder {
         self.power_enabled
     }
 
-    pub(crate) fn qmc_sources(&mut self, init: &sweepersim_worker_link::proto::InitRequest) {
+    pub(crate) fn qmc_sources(&mut self, circuits: &[sweepersim_worker_link::circuit::Circuit]) {
         self.qmc = std::array::from_fn(|i| {
-            (init.compass_addr[i], init.compass_params[i].gains_bits.map(f64::from_bits))
+            let compass = circuits.get(i).and_then(|c| sweepersim_chip_allwinner_r16::qmc::Compass::read(c).ok());
+            compass.map_or((0, 0, [0.; 4]), |c| (c.bus, c.address, c.part.counts_per_ut))
         });
     }
 
-    /// A completed read of the compass at `address`: `record` is its mode,
+    /// A completed read of the compass at `address` on `bus`: `record` is its mode,
     /// range and status in one byte, then X, Y and Z. The frame timestamp is
     /// MCU delivery time; the AP clock has a different origin and phase, so
     /// retain its exact tick `at` in the payload.
-    pub(crate) fn qmc_read(&mut self, ticks: u64, at: u64, address: u8, record: &[u8]) {
+    pub(crate) fn qmc_read(&mut self, ticks: u64, at: u64, bus: u8, address: u8, record: &[u8]) {
         if !self.extended() || self.failure.is_some() {
             return;
         }
-        let slot = self.qmc.iter().position(|&(a, _)| a == address && (1..128).contains(&a));
+        let slot = self.qmc.iter().position(|&(b, a, _)| (b, a) == (bus, address) && a != 0);
         let read = slot.zip(<[u8; 7]>::try_from(record).ok()).filter(|(_, [meta, ..])| meta >> 5 <= 2);
         let Some((slot, [meta, xyz @ ..])) = read else {
             self.failure = Some("invalid QMC source, mode or gain");
             return;
         };
-        let gain = self.qmc[slot].1[usize::from((meta >> 3) & 3)];
+        let gain = self.qmc[slot].2[usize::from((meta >> 3) & 3)];
         if !(gain > 0. && gain.is_finite()) {
             self.failure = Some("invalid QMC source, mode or gain");
             return;

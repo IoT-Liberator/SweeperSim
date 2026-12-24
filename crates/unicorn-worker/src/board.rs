@@ -7,7 +7,8 @@
 use crate::engine::{Dispatch, Engine, InvalidateCode, Ram, RegRead, Stop, TimerState, Uc, CPSR, LR, PC, R0, R1, R2, SP, SPSR};
 use sweepersim_cpu::{CpuBackend, Limit};
 use sweepersim_chip_allwinner_r16::{arisc::Arisc, disk::Disk, mmc::GuestMemory, BoardOutput, DeviceIo};
-use sweepersim_worker_link::proto::{path, stop, BoardStatus, InitRequest, Payload, QuantumReply, QuantumRequest, Regs, TRACE_POWER_BUS, TRACE_QMC_READ};
+use sweepersim_worker_link::circuit::Circuit;
+use sweepersim_worker_link::proto::{path, stop, BoardStatus, InitRequest, Payload, QuantumReply, QuantumRequest, Regs, TRACE_BUS, TRACE_READS};
 use sweepersim_worker_link::ring::{Drainer, PushError, Pusher, ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, TWI_ACK, UART_RX};
 use sweepersim_worker_link::Event;
 use std::cell::UnsafeCell;
@@ -56,8 +57,8 @@ const UNPACKED_WINDOW: usize = 0x0300_0000 - 0x8000;
 struct Hooks {
     io: DeviceIo,
     low: *mut [u8],
-    trace_power_bus: bool,
-    trace_qmc: bool,
+    trace_bus: bool,
+    trace_reads: bool,
     sid_ram: Ram,
     sid_seeded: bool,
     dispatch: Dispatch,
@@ -143,16 +144,20 @@ unsafe extern "C" fn read_io(_uc: Uc, offset: u64, _size: u32, context: *mut c_v
     let hooks = unsafe { &mut *context.cast::<Hooks>() };
     let address = (hooks.mmio_base + offset) as u32;
     let result = hooks.io.read(address);
-    if hooks.trace_qmc {
-        if let Some((slot, meta, xyz)) = hooks.io.observed_qmc(address, result) {
+    if hooks.trace_reads {
+        if let Some((point, meta, xyz)) = hooks.io.completed_read(address, result) {
             let tick = unsafe { std::ptr::addr_of!((*hooks.timer).value).read() };
-            hooks.sent.push(Event::qmc_read(tick, slot, meta, xyz));
+            let mut bytes = [meta; 7];
+            bytes[1..].copy_from_slice(&xyz);
+            hooks.sent.push(Event::bus_read(tick, point, &bytes));
         }
     }
-    if hooks.trace_power_bus {
-        if let Some((status, byte)) = hooks.io.twi_ack(address, result) {
+    if hooks.trace_bus {
+        if let Some((bus, status, byte)) = hooks.io.twi_ack(address, result) {
             let tick = unsafe { std::ptr::addr_of!((*hooks.timer).value).read() };
-            hooks.sent.push(Event { tick, kind: TWI_ACK, port: status, value: byte.into(), _pad: 0 });
+            let mut event = Event::new(tick, TWI_ACK, status, byte.into());
+            event.data[0] = bus;
+            hooks.sent.push(event);
         }
     }
     result.into()
@@ -167,26 +172,26 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, _size: u32, value: u64, conte
         let mut memory = Dma { uc, ram: hooks.ram, invalidate };
         hooks.io.write_emmc(address, value as u32, &mut memory);
     } else if Arisc::handles(address) {
-        let old = hooks.trace_power_bus.then(|| hooks.io.dldo_outputs_mv());
+        let old = hooks.trace_bus.then(|| hooks.io.dldo_outputs_mv());
         // The worker is single-threaded. Unicorn is inside this callback
         // and cannot access SRAM while the message is being processed.
         let effects = hooks.io.write_arisc(address, value as u32, unsafe { &mut *hooks.low });
         if let Some(old) = old {
             for (index, value) in hooks.io.dldo_outputs_mv().into_iter().enumerate() {
                 if value != old[index] {
-                    hooks.sent.push(Event { tick, kind: DLDO_MV, port: index as u8 + 1, value, _pad: 0 });
+                    hooks.sent.push(Event::new(tick, DLDO_MV, index as u8 + 1, value));
                 }
             }
         }
         // These events are part of the run log even when tracing is off.
         if let Some((port, status)) = effects.service {
-            hooks.sent.push(Event { tick, kind: ARISC_SERVICE, port, value: status.into(), _pad: 0 });
+            hooks.sent.push(Event::new(tick, ARISC_SERVICE, port, status.into()));
         }
         if let Some((port, value)) = effects.overflow {
-            hooks.sent.push(Event { tick, kind: ARISC_OVERFLOW, port, value, _pad: 0 });
+            hooks.sent.push(Event::new(tick, ARISC_OVERFLOW, port, value));
         }
         if let Some((port, value)) = effects.power {
-            hooks.sent.push(Event { tick, kind: GUEST_POWER, port, value, _pad: 0 });
+            hooks.sent.push(Event::new(tick, GUEST_POWER, port, value));
             // Return from this execution so the normal flush/DRAIN path
             // delivers the reason. The host ends the run at this reply.
             let stop = hooks.stop;
@@ -292,6 +297,7 @@ impl Board {
         shim_dir: &Path,
         sid_file: Option<&Path>,
         flash: Option<Disk>,
+        circuits: &[Circuit],
         ram: Ram,
         mmio: (u64, u64),
         init: &InitRequest,
@@ -323,23 +329,9 @@ impl Board {
         };
         let sid_enabled = io.sid_words().is_some();
         let mut io = io;
-        let parts = init.compass_params.map(|p| sweepersim_chip_allwinner_r16::qmc::Characteristics {
-            noise_rms_ut: p.noise_ut_bits.map(f64::from_bits),
-            offset_limit_ut: f64::from_bits(p.offset_ut_bits),
-            counts_per_ut: p.gains_bits.map(f64::from_bits),
-            self_test_ut: p.self_test_ut_bits.map(f64::from_bits),
-            trim_step: f64::from_bits(p.trim_step_bits),
-            self_test_us: p.self_test_us,
-            min_mv: p.min_mv,
-        });
-        // A shorter INIT can still describe a board with no compass. A
-        // populated v3 slot lacks its model and would ACK with the rail off.
-        for (address, part) in init.compass_addr.into_iter().zip(parts) {
-            if address != 0 && part.min_mv == 0 {
-                return Err("compass requires INIT v4 sensor parameters; rebuild the host".into());
-            }
+        for circuit in circuits {
+            io.wire(circuit)?;
         }
-        io.install_compasses(init.compass_addr, init.compass_seed, init.compass_trim, parts);
         let invalidate = match flash {
             Some(disk) => {
                 io.attach_emmc(disk);
@@ -350,8 +342,8 @@ impl Board {
         let hooks = Box::new(UnsafeCell::new(Hooks {
             io,
             low: engine.low_ptr(),
-            trace_power_bus: false,
-            trace_qmc: false,
+            trace_bus: false,
+            trace_reads: false,
             sid_ram: ram,
             sid_seeded: false,
             dispatch: engine.dispatch,
@@ -394,9 +386,13 @@ impl Board {
         &mut self.hooks.get_mut().io
     }
 
-    /// What the host mirrors between quanta. `drained` reports, and clears,
-    /// the UART0 receive FIFO having been emptied by the guest.
-    pub fn status(&mut self, drained: bool) -> BoardStatus {
+    /// The number of a part's point.
+    pub fn point(&mut self, name: &str) -> Result<u32, String> {
+        self.io().point(name)
+    }
+
+    /// What the host mirrors between quanta.
+    pub fn status(&mut self) -> BoardStatus {
         let pc = self.engine.reg(PC).unwrap_or(0);
         let cpsr = self.engine.reg(CPSR).unwrap_or(0);
         let (ticks, idle, executed, irq, waiting) =
@@ -418,7 +414,7 @@ impl Board {
             fifo_len: [0, 1, 2].map(|port| u32::try_from(io.queues[port].len()).unwrap_or(u32::MAX)),
             ier: [0, 1, 2].map(|port| io.ier(port)),
             pwm0_valid: pwm0.is_some().into(),
-            uart0_drained: (drained && std::mem::take(&mut io.uart0_drained)).into(),
+            _pad: 0,
         }
     }
 
@@ -468,16 +464,21 @@ impl Board {
         let mut reply = QuantumReply::zeroed();
         let ticks = self.engine.ticks() + request.step;
         self.engine.set_ticks(ticks);
-        self.hooks.get_mut().trace_power_bus = request.flags & TRACE_POWER_BUS != 0;
-        self.hooks.get_mut().trace_qmc = request.flags & TRACE_QMC_READ != 0;
-        self.io().set_fields(ticks, request.compass_ut_bits.map(|v| v.map(f64::from_bits)));
+        self.hooks.get_mut().trace_bus = request.flags & TRACE_BUS != 0;
+        self.hooks.get_mut().trace_reads = request.flags & TRACE_READS != 0;
+        let io = self.io();
+        io.set_time(ticks);
+        for set in request.sets.iter().take(request.set_count as usize) {
+            let (numbers, count) = set.values();
+            io.set(set.point, &numbers[..count]);
+        }
         self.deliver(rx)?;
 
         let timer = self.engine.timer();
         let generic = self.generic;
         let io = self.io();
         for port in 0..3 {
-            if request.rx_line_mask & (1 << port) != 0 && io.ier(port) & 1 != 0 && !io.queues[port].is_empty() {
+            if io.ier(port) & 1 != 0 && !io.queues[port].is_empty() {
                 io.gic.line(UART_IRQ + port, true);
             }
         }
@@ -532,7 +533,7 @@ impl Board {
             }
         }
         self.flush(tx)?;
-        reply.status = self.status(true);
+        reply.status = self.status();
         Ok(reply)
     }
 

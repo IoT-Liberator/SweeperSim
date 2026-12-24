@@ -82,7 +82,11 @@ impl Points {
             mcu: chip.point("UART2", Serial)?,
             mcu_idle: chip.point("PG13", PointKind::Pin)?,
             scanner_motor: chip.point("PH0", PointKind::PwmPin)?,
-            compasses: compasses.names.iter().map(|name| chip.point(name, Circuit)).collect::<Result<_, _>>()?,
+            compasses: compasses
+                .circuits
+                .iter()
+                .map(|c| chip.point(&format!("{}.field", c.name), Circuit))
+                .collect::<Result<_, _>>()?,
             supplies: [
                 chip.point("DLDO1", Circuit)?,
                 chip.point("DLDO2", Circuit)?,
@@ -190,10 +194,9 @@ impl Board {
         let options = ChipOptions { end: target, beside: config.parallel, trace_reads: trace_qmc };
         let (chip, compass, image_sha256) = if let Some(path) = config.nodes.ap.as_deref() {
             if config.auto_clean { return Err("a local AP has no OEM service schedule".into()); }
-            let mut init = InitRequest::default();
-            let compass = compass::Compass::new(&config.robot.model, &mut init, world)?;
-            if let Some(recorder) = &mut recorder { recorder.qmc_sources(&init); }
-            (R16::library(path, &init, compass.names.clone(), options)?, compass, String::new())
+            let compass = compass::Compass::new(&config.robot.model, world)?;
+            if let Some(recorder) = &mut recorder { recorder.qmc_sources(&compass.circuits); }
+            (R16::library(path, &compass.circuits, options)?, compass, String::new())
         } else {
             Self::open_linux(config, &mut recorder, world, options)?
         };
@@ -224,14 +227,13 @@ impl Board {
 
         let program = crate::processor::allwinner_r16::locate(config.worker.as_deref())?;
         let worker = WorkerConfig {
-            trace_qmc: options.trace_reads,
             program,
             unicorn_lib: config.unicorn_lib.clone(),
             shim_dir: config.shim_dir.clone(),
             sid_file: beside.join("sid16.bin").is_file().then(|| beside.join("sid16.bin")),
             flash,
         };
-        let mut init = InitRequest {
+        let init = InitRequest {
             kernel_offset: boot.kernel_offset as u64,
             kernel_len: boot.kernel.len() as u64,
             cpsr: 0x1d3,
@@ -241,13 +243,13 @@ impl Board {
             slice_budget: config.ap_speed.slice_bytes() as u64,
             ..InitRequest::default()
         };
-        let compass = compass::Compass::new(&config.robot.model, &mut init, world)?;
+        let compass = compass::Compass::new(&config.robot.model, world)?;
         if let Some(recorder) = recorder {
-            recorder.qmc_sources(&init);
+            recorder.qmc_sources(&compass.circuits);
         }
         let mut loads = vec![(boot.kernel_offset, boot.kernel)];
         loads.extend(boot.loads);
-        let chip = R16::emulated(&worker, loads, init, compass.names.clone(), options)?;
+        let chip = R16::emulated(&worker, loads, init, &compass.circuits, options)?;
         Ok((chip, compass, image_sha256))
     }
 

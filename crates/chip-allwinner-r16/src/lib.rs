@@ -9,6 +9,7 @@
 //! These models run beside the CPU in `sweepersim-unicorn-worker`; they are our own
 //! work and `MIT OR Apache-2.0`, so the GPL-2.0-only worker may link them.
 
+use sweepersim_worker_link::circuit::Circuit;
 use std::collections::{HashMap, VecDeque};
 
 pub mod arisc;
@@ -30,8 +31,12 @@ const UART_BASE: u32 = 0x01c2_8000;
 const UART_STRIDE: u32 = 0x400;
 const UART_PORTS: usize = 5;
 const UART_IRQ: usize = 32;
-const TWI1: u32 = 0x01c2_b000;
-const TWI_IRQ: usize = 39;
+/// TWI0, TWI1 and TWI2, one window each.
+const TWI_BASE: u32 = 0x01c2_ac00;
+const TWI_STRIDE: u32 = 0x400;
+const TWI_IRQ: usize = 38;
+/// The chip's two-wire buses, `TWI0` to `TWI2`.
+pub const BUSES: u8 = 3;
 const CCU_BASE: u32 = 0x01c2_0000;
 /// Port H configuration word 0; PH0 is its low nibble.
 const PH_CFG0: u32 = 0x01c2_0800 + 7 * 0x24;
@@ -54,8 +59,9 @@ pub struct DeviceIo {
     pub gic: Gic,
     arisc: arisc::Arisc,
     timers: timer::Timers,
-    twi: twi::Twi<qmc::Qmc>,
-    compasses: [u8; 2],
+    twi: [twi::Twi<qmc::Qmc>; BUSES as usize],
+    /// The parts on those buses, by name, in the order they were wired.
+    circuits: Vec<(String, qmc::Compass)>,
     tick: u64,
     /// Receive FIFOs the board fills: UART0 console input, UART1 LDS frames,
     /// UART2 bytes from the MCU.
@@ -65,8 +71,6 @@ pub struct DeviceIo {
     // Independent of the receive cause and the interrupt controller's
     // active state. A THR write drains immediately in this model.
     thre: [bool; UART_PORTS],
-    /// A read emptied the UART0 receive FIFO since the board last looked.
-    pub uart0_drained: bool,
     reg: HashMap<u32, u32>,
     sid: Option<[u32; 4]>,
     /// Controller 2 with its card; without one its registers are plain
@@ -79,42 +83,58 @@ impl DeviceIo {
         Self::default()
     }
 
-    /// Wiring comes from the selected SDF. Zero denotes an empty slot.
-    pub fn install_compasses(
-        &mut self,
-        addresses: [u8; 2],
-        seeds: [u64; 2],
-        trims: [[i8; 3]; 2],
-        parts: [qmc::Characteristics; 2],
-    ) {
-        self.compasses = addresses;
-        for (i, address) in addresses.into_iter().enumerate() {
-            if address != 0 {
-                self.twi.attach(address, qmc::Qmc::new(seeds[i], trims[i], parts[i]), false);
-            }
+    /// Put a circuit on its bus.
+    pub fn wire(&mut self, circuit: &Circuit) -> Result<(), String> {
+        let c = qmc::Compass::read(circuit)?;
+        let taken = |(name, o): &(String, qmc::Compass)| *name == circuit.name || (o.bus, o.address) == (c.bus, c.address);
+        if self.circuits.iter().any(taken) {
+            return Err(format!("{}: its name or place is taken", circuit.name));
         }
-        self.power_compasses();
+        let bus = &mut self.twi[usize::from(c.bus)];
+        bus.attach(c.address, qmc::Qmc::new(c.seed, c.trim, c.part), false);
+        self.circuits.push((circuit.name.clone(), c));
+        self.power(self.circuits.len() - 1);
+        Ok(())
     }
 
-    pub fn set_fields(&mut self, tick: u64, fields: [[f64; 3]; 2]) {
+    /// The number of the point `name`: for a compass `NAME.field`, its place
+    /// in the order of wiring.
+    pub fn point(&self, name: &str) -> Result<u32, String> {
+        let part = name.strip_suffix(".field");
+        let at = self.circuits.iter().position(|(n, _)| Some(n.as_str()) == part);
+        at.map(|at| at as u32).ok_or_else(|| format!("no point called {name}"))
+    }
+
+    /// The time from which what [`Self::set`] puts on a point holds.
+    pub fn set_time(&mut self, tick: u64) {
         self.tick = tick;
-        for (address, field) in self.compasses.into_iter().zip(fields) {
-            if let Some(chip) = self.twi.target(address) {
-                chip.set_field(tick, field);
-            }
+    }
+
+    /// What a part measures, on its point and in its own axes: for a compass
+    /// the field in microtesla.
+    pub fn set(&mut self, point: u32, numbers: &[f64]) {
+        let (Some((_, c)), Ok(field)) = (self.circuits.get(point as usize), <[f64; 3]>::try_from(numbers)) else { return };
+        if let Some(chip) = self.twi[usize::from(c.bus)].target(c.address) {
+            chip.set_field(self.tick, field);
         }
     }
 
     /// Called only after the guest fetched a DATA byte. No extra reads,
     /// latching, conversions, acknowledgements or clock advancement.
-    pub fn observed_qmc(&mut self, addr: u32, result: u32) -> Option<(u8, u8, [u8; 6])> {
-        if addr != TWI1 + 8 {
-            return None;
-        }
-        let (address, chip) = self.twi.receiver()?;
+    /// The point number of the part, how it measured and what was read.
+    pub fn completed_read(&mut self, addr: u32, result: u32) -> Option<(u8, u8, [u8; 6])> {
+        let (bus, 8) = Self::twi_register(addr)? else { return None };
+        let (address, chip) = self.twi[usize::from(bus)].receiver()?;
         let (meta, xyz) = chip.observed_byte(result as u8)?;
-        let slot = self.compasses.iter().position(|&a| a == address)?;
-        Some((slot as u8, meta, xyz))
+        let circuit = self.circuits.iter().position(|(_, c)| (c.bus, c.address) == (bus, address))?;
+        Some((circuit as u8, meta, xyz))
+    }
+
+    /// The bus and register offset of an address in a TWI window.
+    fn twi_register(addr: u32) -> Option<(u8, u32)> {
+        let off = addr.checked_sub(TWI_BASE)?;
+        let bus = off / TWI_STRIDE;
+        (bus < u32::from(BUSES)).then_some((bus as u8, off % TWI_STRIDE))
     }
 
     pub fn dldo3_mv(&self) -> u32 {
@@ -125,14 +145,14 @@ impl DeviceIo {
         self.arisc.axp.dldo_outputs_mv()
     }
 
-    fn power_compasses(&mut self) {
-        let supply = self.dldo3_mv();
-        for address in self.compasses {
-            if let Some(chip) = self.twi.target(address) {
-                let powered = supply >= chip.min_mv();
-                chip.power(powered);
-                self.twi.set_power(address, powered);
-            }
+    /// Put the part wired `circuit`th on or off its supply's present voltage.
+    fn power(&mut self, circuit: usize) {
+        let (_, c) = &self.circuits[circuit];
+        let powered = self.dldo_outputs_mv()[usize::from(c.supply - 1)] >= c.part.min_mv;
+        let bus = &mut self.twi[usize::from(c.bus)];
+        if let Some(chip) = bus.target(c.address) {
+            chip.power(powered);
+            bus.set_power(c.address, powered);
         }
     }
 
@@ -158,12 +178,16 @@ impl DeviceIo {
     /// Borrow the CPU's physical SRAM only for an ARISC doorbell or control
     /// write. Deliver power changes before the next guest bus access.
     pub fn write_arisc(&mut self, addr: u32, value: u32, low: &mut [u8]) -> arisc::Effects {
-        let before = self.dldo3_mv();
+        let before = self.dldo_outputs_mv();
         let clock = self.arisc.cpu_khz();
         let effects = self.arisc.write(addr, value, low);
         self.gic.line(arisc::IRQ, self.arisc.irq());
-        if self.dldo3_mv() != before {
-            self.power_compasses();
+        let after = self.dldo_outputs_mv();
+        for circuit in 0..self.circuits.len() {
+            let supply = usize::from(self.circuits[circuit].1.supply - 1);
+            if before[supply] != after[supply] {
+                self.power(circuit);
+            }
         }
         if clock != self.arisc.cpu_khz() {
             if let Some(pll) = self.arisc.cpu_khz().and_then(cpu_pll) {
@@ -173,11 +197,12 @@ impl DeviceIo {
         effects
     }
 
-    /// If this read acknowledged a TWI interrupt, expose its bus state for
-    /// tracing without reading a second byte from any FIFO.
-    pub fn twi_ack(&self, addr: u32, result: u32) -> Option<(u8, u8)> {
-        (addr == GIC_BASE + 0x100c && result == TWI_IRQ as u32)
-            .then(|| (self.twi.read(16) as u8, self.twi.read(8) as u8))
+    /// If this read acknowledged a TWI interrupt, expose the bus and its
+    /// state for tracing without reading a second byte from any FIFO.
+    pub fn twi_ack(&self, addr: u32, result: u32) -> Option<(u8, u8, u8)> {
+        let bus = (result as usize).checked_sub(TWI_IRQ)?;
+        let twi = self.twi.get(bus).filter(|_| addr == GIC_BASE + 0x100c)?;
+        Some((bus as u8, twi.read(16) as u8, twi.read(8) as u8))
     }
 
     pub fn with_sid_file(path: &std::path::Path) -> Result<Self, String> {
@@ -258,8 +283,8 @@ impl DeviceIo {
                 return sid[((addr - SID_BASE) / 4) as usize];
             }
         }
-        if (TWI1..TWI1 + 0x400).contains(&addr) {
-            return self.twi.read(addr - TWI1);
+        if let Some((bus, off)) = Self::twi_register(addr) {
+            return self.twi[usize::from(bus)].read(off);
         }
         if let Some(emmc) = self.emmc.as_mut().filter(|_| mmc::Mmc::handles(addr)) {
             return emmc.read(addr);
@@ -297,7 +322,6 @@ impl DeviceIo {
                     let byte = self.queues[port].pop_front().unwrap_or(0);
                     if self.queues[port].is_empty() {
                         self.gic.line(UART_IRQ + port, self.thre[port]);
-                        self.uart0_drained |= port == 0;
                     }
                     return byte.into();
                 }
@@ -354,9 +378,10 @@ impl DeviceIo {
     }
 
     pub fn write_at(&mut self, addr: u32, value: u32, tick: u64) -> Option<usize> {
-        if (TWI1..TWI1 + 0x400).contains(&addr) {
-            self.twi.write(addr - TWI1, value, tick);
-            self.gic.line(TWI_IRQ, self.twi.irq());
+        if let Some((bus, off)) = Self::twi_register(addr) {
+            let twi = &mut self.twi[usize::from(bus)];
+            twi.write(off, value, tick);
+            self.gic.line(TWI_IRQ + usize::from(bus), twi.irq());
             return None;
         }
         if timer::Timers::handles(addr) {
@@ -370,7 +395,9 @@ impl DeviceIo {
             // be pending when the guest writes EOI for its predecessor.
             if addr == GIC_BASE + 0x1010 {
                 match (value & 1023) as usize {
-                    TWI_IRQ => self.gic.line(TWI_IRQ, self.twi.irq()),
+                    irq if (TWI_IRQ..TWI_IRQ + usize::from(BUSES)).contains(&irq) => {
+                        self.gic.line(irq, self.twi[irq - TWI_IRQ].irq());
+                    }
                     mmc::IRQ => self.gic.line(mmc::IRQ, self.emmc.as_ref().is_some_and(|m| m.irq())),
                     arisc::IRQ => self.gic.line(arisc::IRQ, self.arisc.irq()),
                     irq if (timer::IRQ..timer::IRQ + 2).contains(&irq) => self.update_timer_irqs(),
@@ -434,6 +461,7 @@ mod tests {
 
     #[test]
     fn qmc_trace_needs_six_guest_data_reads_and_keeps_each_chip_separate() {
+        const TWI1: u32 = TWI_BASE + TWI_STRIDE;
         const DATA: u32 = TWI1 + 8;
         const CTL: u32 = TWI1 + 12;
         const STATUS: u32 = TWI1 + 16;
@@ -441,10 +469,14 @@ mod tests {
             noise_rms_ut: [0.; 3], offset_limit_ut: 0., min_mv: 0, ..qmc::TEST_PART
         };
         let mut io = DeviceIo::new();
-        io.install_compasses([44,45], [1,2], [[0;3];2], [part;2]);
-        io.set_fields(0, [[10.,-5.,1.], [1.,4.,-7.]]);
+        for (name, address, seed) in [("a", 44, 1), ("b", 45, 2)] {
+            io.wire(&testing::compass(name, 1, address, 3, seed, [0; 3], part)).unwrap();
+        }
+        io.set_time(0);
+        io.set(0, &[10., -5., 1.]);
+        io.set(1, &[1., 4., -7.]);
         for (addr, ctl) in [(44, 0x1d), (45, 0x0d)] {
-            let chip = io.twi.target(addr).unwrap();
+            let chip = io.twi[1].target(addr).unwrap();
             chip.start(false);
             chip.write(9, 0);
             chip.write(ctl, 0);
@@ -466,17 +498,17 @@ mod tests {
                 let last = i + 1 == n;
                 io.write_at(CTL, if last { 0x48 } else { 0x4c }, tick);
                 assert_eq!(io.read(STATUS), if last { 0x58 } else { 0x50 });
-                assert_eq!(io.observed_qmc(STATUS, 0), None);
+                assert_eq!(io.completed_read(STATUS, 0), None);
                 if i == skip { continue; }
                 let result = io.read(DATA);
                 actual.push(result as u8);
-                if let Some(record) = io.observed_qmc(DATA, result) {
+                if let Some(record) = io.completed_read(DATA, result) {
                     assert_eq!(i, 5);
                     assert_eq!(record.2.as_slice(), actual);
                     assert_eq!(observed.replace(record), None);
                 }
                 assert_eq!(io.read(DATA), result);
-                assert_eq!(io.observed_qmc(DATA, result), None);
+                assert_eq!(io.completed_read(DATA, result), None);
             }
             io.write_at(CTL, 0x58, tick);
             observed.map(|(slot, meta, bytes)| {
@@ -594,7 +626,6 @@ mod tests {
             assert_eq!(io.read(base), expected);
         }
         assert!(!io.gic.pending_active(33));
-        assert!(!io.uart0_drained);
         assert_eq!(io.read(base + 0x84), 0);
     }
 
@@ -693,7 +724,6 @@ mod tests {
         assert!(io.gic.pending_active(32));
         assert_eq!(io.write(UART_BASE, b'>'.into()), Some(0));
         assert_eq!(io.read(UART_BASE), b'x'.into());
-        assert!(io.uart0_drained);
         assert!(!io.gic.pending_active(32));
         // Ports without a transport still answer as an idle transmitter.
         let spare = UART_BASE + 4 * UART_STRIDE;

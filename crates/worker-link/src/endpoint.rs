@@ -151,11 +151,9 @@ fn require_capabilities(available: u64, required: u64) -> Result<(), IpcError> {
         (caps::REINIT, "REINIT"),
         (caps::RX_DELIVER_TX_DRAIN, "RX_DELIVER_TX_DRAIN"),
         (caps::SLICE_BUDGET, "SLICE_BUDGET"),
-        (caps::COMPASS, "COMPASS"),
-        (caps::COMPASS_PARAMS, "COMPASS_PARAMS"),
         (caps::POWER_EVENTS, "POWER_EVENTS"),
-        (caps::QMC_READ, "QMC_READ"),
         (caps::MCU_IDLE, "MCU_IDLE"),
+        (caps::POINTS, "POINTS"),
         (caps::DEBUG_REGS_ALL, "DEBUG_REGS_ALL"),
         (caps::DEBUG_REGS_WRITE, "DEBUG_REGS_WRITE"),
         (caps::DEBUG_CP15, "DEBUG_CP15"),
@@ -904,35 +902,14 @@ mod tests {
 
     #[test]
     fn capability_mismatch_names_the_missing_features() {
-        let required = caps::SLICE_BUDGET | caps::COMPASS | caps::COMPASS_PARAMS | caps::POWER_EVENTS;
+        let required = caps::SLICE_BUDGET | caps::POINTS | caps::POWER_EVENTS;
         require_capabilities(required | caps::REGS_READ, required).unwrap();
         let why = require_capabilities(0x3f, required).unwrap_err().to_string();
-        assert!(why.contains("COMPASS, COMPASS_PARAMS, POWER_EVENTS"), "{why}");
+        assert!(why.contains("POWER_EVENTS, POINTS"), "{why}");
         assert!(why.contains("Rebuild sweepersim-unicorn-worker"), "{why}");
         assert!(!why.contains("SLICE_BUDGET"), "{why}");
         let unknown = require_capabilities(0, 1 << 63).unwrap_err().to_string();
         assert!(unknown.contains("0x8000000000000000"), "{unknown}");
-    }
-
-    #[test]
-    fn qmc_read_is_required_only_for_the_extended_recorder() {
-        let board = caps::ALLWINNER_R16_REQUIRED;
-        require_capabilities(board, board).unwrap();
-        let extended = board | caps::QMC_READ;
-        let why = require_capabilities(board, extended).unwrap_err().to_string();
-        assert!(why.contains("(QMC_READ)"), "{why}");
-        require_capabilities(extended, board).unwrap();
-        require_capabilities(extended, extended).unwrap();
-    }
-
-    #[test]
-    fn pre_gpio_compass_worker_reports_only_missing_idle_line() {
-        let compass_worker = 0x1ff;
-        let paired = caps::ALLWINNER_R16_REQUIRED;
-        let why = require_capabilities(compass_worker, paired).unwrap_err().to_string();
-        assert!(why.contains("MCU_IDLE"), "{why}");
-        assert!(!why.contains("COMPASS"), "{why}");
-        require_capabilities(paired, paired).unwrap();
     }
 
     /// A named segment as `Host::spawn` makes it, without a child process.

@@ -10,8 +10,8 @@
 //! Profile `a64-virt`: the host has loaded RAM; `INIT` gives the entry in `pc`
 //! and the device tree address in `r2`. UART 0 is the PL011.
 //!
-//! Profile `rk3308`: `INIT` takes a [`BoardText`] and the worker loads the
-//! guest itself. Its lines are `kernel`, `tree` and, if the board has one,
+//! Profile `rk3308`: `INIT` takes the [`BoardText`] of its request and the
+//! worker loads the guest itself. Its lines are `kernel`, `tree` and, if the board has one,
 //! `flash`, each with a file; `bootargs`, added to the tree's own; `cpus`, 4 if
 //! unsaid; and the parts, as `wiring` reads them. Ports 0 to 4 are the chip's
 //! UARTs, and `POINT`, `SET_POINT` and `GET_POINT` reach the chip's pins and
@@ -39,7 +39,7 @@ mod worker {
     use sweepersim_worker_link::endpoint::WorkerArgs;
     use sweepersim_worker_link::layout::{Profile, PROFILE_A64_VIRT, PROFILE_RK3308};
     use sweepersim_worker_link::proto::{
-        caps, op, path, status, stop, BoardStatus, BoardText, DrainReply, InitRequest, PointValue,
+        caps, op, path, status, stop, BoardStatus, DrainReply, InitRequest, PointValue,
         QuantumReply, QuantumRequest, Regs, Text, Value, NOTIFY_DECISION,
     };
     use sweepersim_worker_link::ring::{PushError, GUEST_POWER, UART_RX};
@@ -226,13 +226,8 @@ mod worker {
                         self.ended = Some(end);
                         let tick = self.ticks(self.machine.now());
                         let value = u32::from(end == Stop::Reset);
-                        self.waiting.push_back(Event {
-                            tick,
-                            kind: GUEST_POWER,
-                            port: 0,
-                            _pad: 0,
-                            value,
-                        });
+                        self.waiting
+                            .push_back(Event::new(tick, GUEST_POWER, 0, value));
                     }
                     Err(fault) => {
                         reply.stop = stop::FAULT;
@@ -368,7 +363,7 @@ mod worker {
                 worker.set_generation(command.generation);
                 drop(guest.take());
                 let opened = if worker.profile().id == PROFILE_RK3308 {
-                    open_rk3308(&worker, &command.get::<BoardText>().as_string())
+                    open_rk3308(&worker, &command.get::<InitRequest>().board.as_string())
                 } else {
                     open(&worker, &command.get())
                 };

@@ -4,7 +4,8 @@
 //! It counts 24 MHz and runs a fixed budget of guest code per slice.
 //!
 //! Points: `UART0` to `UART2`, `PG13`, `PH0` (PWM0 where the program routes it
-//! there), `DLDO1` to `DLDO4` and the QMC compasses on TWI1 by the names they were opened with.
+//! there), `DLDO1` to `DLDO4` and, of each compass it was opened with,
+//! `NAME.field` in microtesla.
 
 mod library;
 mod worker;
@@ -15,11 +16,13 @@ use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
 use std::borrow::Cow;
 use std::path::Path;
-use sweepersim_chip_allwinner_r16::DeviceIo;
+use sweepersim_chip_allwinner_r16::{qmc, DeviceIo};
+use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::{
-    path, BoardStatus, InitRequest, QuantumReply, QuantumRequest, NOTIFY_DECISION, TRACE_POWER_BUS, TRACE_QMC_READ,
+    path, BoardStatus, InitRequest, PointSet, QuantumReply, QuantumRequest, NOTIFY_DECISION, QUANTUM_SETS, TRACE_BUS,
+    TRACE_READS,
 };
-use sweepersim_worker_link::ring::{ARISC_OVERFLOW, ARISC_SERVICE, DLDO_MV, GUEST_POWER, MCU_IDLE, QMC_READ, TWI_ACK, UART_TX};
+use sweepersim_worker_link::ring::{ARISC_OVERFLOW, BUS_READ, ARISC_SERVICE, DLDO_MV, GUEST_POWER, MCU_IDLE, TWI_ACK, UART_TX};
 use sweepersim_worker_link::Event;
 
 pub(crate) const HZ: u64 = 24_000_000;
@@ -38,6 +41,8 @@ const COMPASS: u32 = 0x300;
 
 /// What runs the chip's program.
 trait Core {
+    /// The number of a part's point.
+    fn point(&mut self, name: &str) -> Result<u32, String>;
     fn status(&self) -> &BoardStatus;
     fn ram(&self) -> &[u8];
     /// What left the chip during the last slice, in order.
@@ -78,14 +83,20 @@ pub(crate) struct Options {
     pub trace_reads: bool,
 }
 
+/// A compass the chip was opened with.
+struct Wired {
+    name: String,
+    bus: u8,
+    address: u8,
+    /// What it measures, held from slice to slice.
+    field: PointSet,
+}
+
 pub(crate) struct R16 {
     core: Box<dyn Core>,
     options: Options,
     trace: bool,
-    compasses: Vec<String>,
-    /// Microtesla in each compass's frame, in slot order.
-    fields: [[u64; 3]; 2],
-    addresses: [u8; 2],
+    compasses: Vec<Wired>,
     pg13: bool,
     /// The tick of the chip's last reset: its counter restarts there.
     base: u64,
@@ -95,45 +106,48 @@ pub(crate) struct R16 {
 }
 
 impl R16 {
-    fn new(core: Box<dyn Core>, options: Options, compasses: Vec<String>, init: &InitRequest) -> Self {
-        Self {
-            core,
-            options,
-            trace: false,
-            compasses,
-            fields: [[0; 3]; 2],
-            addresses: init.compass_addr,
-            pg13: false,
-            base: 0,
-            slept: None,
-            idle: false,
-        }
+    fn new(mut core: Box<dyn Core>, options: Options, circuits: &[Circuit]) -> Result<Self, String> {
+        let compasses = circuits
+            .iter()
+            .map(|circuit| {
+                let part = qmc::Compass::read(circuit)?;
+                let point = core.point(&format!("{}.field", circuit.name))?;
+                let field = PointSet::new(point, [0.0; 3]);
+                Ok(Wired { name: circuit.name.clone(), bus: part.bus, address: part.address, field })
+            })
+            .collect::<Result<_, String>>()?;
+        Ok(Self { core, options, trace: false, compasses, pg13: false, base: 0, slept: None, idle: false })
     }
 
-    /// The emulated chip, booting what `loads` puts into its RAM as `init` says.
+    /// The emulated chip, booting what `loads` puts into its RAM as `init`
+    /// says, with `circuits` on its board.
     pub(crate) fn emulated(
-        worker: &WorkerConfig, loads: Vec<(usize, Vec<u8>)>, init: InitRequest, compasses: Vec<String>, options: Options,
+        worker: &WorkerConfig, loads: Vec<(usize, Vec<u8>)>, mut init: InitRequest, circuits: &[Circuit], options: Options,
     ) -> Result<Self, String> {
+        if circuits.len() > QUANTUM_SETS {
+            return Err(format!("the R16 board takes at most {QUANTUM_SETS} circuits"));
+        }
+        let mut board: String = circuits.iter().map(|circuit| format!("{circuit}\n")).collect();
+        if let Some(image) = &worker.flash {
+            let image = image.to_str().filter(|path| !path.contains('\n'));
+            board += &format!("flash {}\n", image.ok_or("the flash image's path is not one line of text")?);
+        }
+        if !init.board.set(&board) {
+            return Err("the board's description does not fit the worker's command".into());
+        }
         let soc = worker::Soc::boot(worker, loads, init)?;
-        Ok(Self::new(Box::new(soc), options, compasses, &init))
+        Self::new(Box::new(soc), options, circuits)
     }
 
     /// The firmware library at `path` in the chip's place.
-    pub(crate) fn library(path: &Path, init: &InitRequest, compasses: Vec<String>, options: Options) -> Result<Self, String> {
+    pub(crate) fn library(path: &Path, circuits: &[Circuit], options: Options) -> Result<Self, String> {
         let mut io = DeviceIo::new();
-        let parts = init.compass_params.map(|p| sweepersim_chip_allwinner_r16::qmc::Characteristics {
-            noise_rms_ut: p.noise_ut_bits.map(f64::from_bits),
-            offset_limit_ut: f64::from_bits(p.offset_ut_bits),
-            counts_per_ut: p.gains_bits.map(f64::from_bits),
-            self_test_ut: p.self_test_ut_bits.map(f64::from_bits),
-            trim_step: f64::from_bits(p.trim_step_bits),
-            self_test_us: p.self_test_us,
-            min_mv: p.min_mv,
-        });
-        io.install_compasses(init.compass_addr, init.compass_seed, init.compass_trim, parts);
+        for circuit in circuits {
+            io.wire(circuit)?;
+        }
         // SAFETY: the user names this library as the processor to run.
         let library = unsafe { library::Library::load(path, io)? };
-        Ok(Self::new(Box::new(library), options, compasses, init))
+        Self::new(Box::new(library), options, circuits)
     }
 
     /// A bare program at the start of RAM, entered in supervisor mode.
@@ -142,7 +156,6 @@ impl R16 {
         worker: std::path::PathBuf, unicorn_lib: std::path::PathBuf, shim_dir: std::path::PathBuf, program: Vec<u8>,
     ) -> Result<Self, String> {
         let config = WorkerConfig {
-            trace_qmc: false,
             program: worker,
             unicorn_lib,
             shim_dir,
@@ -150,7 +163,7 @@ impl R16 {
             flash: None,
         };
         let init = InitRequest { cpsr: 0x1d3, pc: RAM, ..InitRequest::default() };
-        Self::emulated(&config, vec![(0, program)], init, Vec::new(), Options::default())
+        Self::emulated(&config, vec![(0, program)], init, &[], Options::default())
     }
 
     fn uart(port: Point) -> Option<usize> {
@@ -174,17 +187,16 @@ impl R16 {
                 self.pg13 = event.value != 0;
                 Happened::Pin { at, pin: PG13, value: Value::Level(self.pg13) }
             }
-            QMC_READ => {
-                let [a, b, c, d] = event.value.to_le_bytes();
-                let [e, f] = event._pad.to_le_bytes();
+            BUS_READ => {
+                let part = self.compasses.iter().find(|c| c.field.point == u32::from(event.port))?;
                 Happened::Transfer {
                     since_reset: at - self.base,
-                    bus: 1,
-                    sent: vec![self.addresses[usize::from(event.port >> 7)]],
-                    received: vec![event.port & 0x7f, a, b, c, d, e, f],
+                    bus: part.bus,
+                    sent: vec![part.address],
+                    received: event.bytes().to_vec(),
                 }
             }
-            TWI_ACK => Happened::BusState { at, bus: 1, status: event.port, byte: event.value as u8 },
+            TWI_ACK => Happened::BusState { at, bus: event.data[0], status: event.port, byte: event.value as u8 },
             DLDO_MV => Happened::Pin {
                 at,
                 pin: Point(DLDO + u32::from(event.port)),
@@ -232,7 +244,7 @@ impl Processor for R16 {
             PointKind::Pwm | PointKind::PwmPin => (name == "PH0").then_some(PH0),
             PointKind::Serial => numbered("UART", 0..UARTS).map(|n| Point(UART + n)),
             PointKind::Circuit => numbered("DLDO", 1..5).map(|n| Point(DLDO + n)).or_else(|| {
-                self.compasses.iter().position(|c| c == name).map(|at| Point(COMPASS + at as u32))
+                self.compasses.iter().position(|c| name.strip_suffix(".field") == Some(c.name.as_str())).map(|at| Point(COMPASS + at as u32))
             }),
             PointKind::Analog => None,
         }
@@ -253,15 +265,18 @@ impl Processor for R16 {
         let certain = !self.after_wfi();
         let ask = self.options.beside && !certain;
         let step = CLOCK.cycles(until - self.base).saturating_sub(self.core.status().ticks);
+        let mut sets = [PointSet::default(); QUANTUM_SETS];
+        for (set, compass) in sets.iter_mut().zip(&self.compasses) {
+            *set = compass.field;
+        }
         self.core.begin(&QuantumRequest {
             step,
             wake_limit: self.options.end.unwrap_or(u64::MAX),
             flags: (if ask { NOTIFY_DECISION } else { 0 })
-                | (if self.trace { TRACE_POWER_BUS } else { 0 })
-                | (if self.options.trace_reads { TRACE_QMC_READ } else { 0 }),
-            // A port's line follows its FIFO and the guest's enable bit.
-            rx_line_mask: 0b111,
-            compass_ut_bits: self.fields,
+                | (if self.trace { TRACE_BUS } else { 0 })
+                | (if self.options.trace_reads { TRACE_READS } else { 0 }),
+            set_count: self.compasses.len() as u32,
+            sets,
         })?;
         let runs = certain || (ask && self.core.decision()? == Some(path::SLICE));
         Ok(if runs { until } else { now })
@@ -293,10 +308,10 @@ impl Processor for R16 {
     }
 
     fn set(&mut self, point: Point, value: Value) {
-        let slot = point.0.checked_sub(COMPASS).and_then(|n| self.fields.get_mut(n as usize));
-        if let (Some(slot), Value::Numbers(field)) = (slot, value) {
+        let compass = point.0.checked_sub(COMPASS).and_then(|n| self.compasses.get_mut(n as usize));
+        if let (Some(compass), Value::Numbers(field)) = (compass, value) {
             if let Ok(field) = <[f64; 3]>::try_from(field) {
-                *slot = field.map(f64::to_bits);
+                compass.field = PointSet::new(compass.field.point, field);
             }
         }
     }
@@ -373,7 +388,7 @@ mod tests {
     fn board_notices_log_virtual_time_and_only_power_stops_the_run() {
         let mut lines = Vec::new();
         let mut said = |kind, port, value| {
-            let event = Event { tick: HZ / 2, kind, port, value, _pad: 0 };
+            let event = Event::new(HZ / 2, kind, port, value);
             let Some(Happened::Notice { line, ends }) = notice(&event) else { panic!("no notice") };
             lines.push(line);
             ends

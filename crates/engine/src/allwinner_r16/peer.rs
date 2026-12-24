@@ -140,8 +140,8 @@ enum Command {
 
 enum Message {
     Board(Command),
-    /// A compass read the AP completed: its AP tick, address and record.
-    Compass(u64, u8, Vec<u8>),
+    /// A compass read the AP completed: its AP tick, bus, address and record.
+    Compass(u64, u8, u8, Vec<u8>),
     Disturb(crate::physics::disturbances::Disturbance),
     Configure { battery_soc: Option<f64>, sense: bool },
 }
@@ -214,9 +214,9 @@ impl Peer {
                             continue;
                         }
                         Message::Board(command) => command,
-                        Message::Compass(at, address, record) => {
+                        Message::Compass(at, bus, address, record) => {
                             if let Some(r) = &mut bench.recording {
-                                r.qmc_read(bench.ticks, at, address, &record);
+                                r.qmc_read(bench.ticks, at, bus, address, &record);
                             }
                             continue;
                         }
@@ -282,8 +282,8 @@ impl Peer {
 
     /// A one-way record on the same ordered channel. It advances neither
     /// board, does not consume a frame reply and drains even on final stop.
-    pub(crate) fn compass(&mut self, at: u64, address: u8, record: Vec<u8>) -> Result<(), String> {
-        self.dispatch(Message::Compass(at, address, record))
+    pub(crate) fn compass(&mut self, at: u64, bus: u8, address: u8, record: Vec<u8>) -> Result<(), String> {
+        self.dispatch(Message::Compass(at, bus, address, record))
     }
 
     /// One-way, on the same ordered channel as the board's intervals.

@@ -18,19 +18,23 @@ fn power_row(record: &[u8]) -> (u32, [f32; 18]) {
 
 #[test]
 fn qmc_events_use_init_scales_and_both_clocks_across_reset() {
-    use sweepersim_worker_link::proto::InitRequest;
-    let mut init = InitRequest { compass_addr: [44, 45], ..InitRequest::default() };
-    init.compass_params[0].gains_bits = [100., 25., 16.66, 10.].map(f64::to_bits);
-    init.compass_params[1].gains_bits = [51., 23., 14., 9.].map(f64::to_bits);
+    let circuits = [("right", "0x2c", "100,25,16.66,10"), ("left", "0x2d", "51,23,14,9")].map(|(name, address, gains)| {
+        format!(
+            "{name} qmc TWI1 {address} supply=DLDO3 seed=1 trim=0,0,0 noise_ut=1,1,1 offset_ut=1 \
+             counts_per_ut={gains} self_test_ut=1,1,1 trim_step=0.02 self_test_us=1 min_mv=1"
+        )
+        .parse()
+        .unwrap()
+    });
     let a = [0x2d, 1, 2, 0, 128, 255, 255];
     let b = [0x51, 255, 255, 0, 127, 3, 5];
     for enabled in [false, true] {
         let (tx, _rx) = mpsc::sync_channel(4);
         let mut r = Recorder::new(tx, enabled);
-        r.qmc_sources(&init);
-        r.qmc_read(10, 1 << 33, 44, &a);
+        r.qmc_sources(&circuits);
+        r.qmc_read(10, 1 << 33, 1, 44, &a);
         r.reset(10);
-        r.qmc_read(10, 1 << 34, 45, &b);
+        r.qmc_read(10, 1 << 34, 1, 45, &b);
         assert_eq!(r.failure, None);
         if !enabled {
             assert_eq!(&r.bytes[..4], &[4, 0, 0, 0]);

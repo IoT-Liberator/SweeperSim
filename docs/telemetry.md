@@ -137,9 +137,9 @@ PE3 on the S50), `gate`, `pilot`, `detector` (detector voltage valid) and
 reading. `pilot` can be set while PE3 is low, and PE3 can be high before the
 gate lets current flow.
 
-**Compass.** One record per complete guest read of TWI1 registers 0 to 5 on the
-emulated R16; partial and unread conversions are not recorded, and no reading is
-derived from the chassis yaw. It needs a worker with the `QMC_READ` capability.
+**Compass.** One record per complete guest read of a compass's registers 0 to 5
+on the emulated R16 (TWI1 on the S50); partial and unread conversions are not
+recorded, and no reading is derived from the chassis yaw.
 On the S50 model `qmc0` is the right sensor (0x2c) and `qmc1` the left (0x2d).
 The record tick is delivery to the MCU recorder, so reads can share a tick;
 `ap_tick` is the exact 24 MHz AP tick of the read of Z high. The two clocks

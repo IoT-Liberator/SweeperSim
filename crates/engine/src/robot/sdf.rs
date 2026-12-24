@@ -455,7 +455,13 @@ impl Qmc {
         {
             return Err(format!("{}: expected positive noise and gains and a nonnegative offset limit", c.path));
         }
+        let named = |key: &str| {
+            let value = chip.node.attribute(key).filter(|v| !v.is_empty() && !v.contains(char::is_whitespace));
+            value.map(str::to_owned).ok_or_else(|| format!("{}: expected {key}=\"NAME\"", chip.path))
+        };
         Ok(Self {
+            bus: named("bus")?,
+            supply: named("supply")?,
             address,
             trim: values.map(|v| v as i8),
             seed: sensor.sim("noise_seed")?.noise_seed()?,

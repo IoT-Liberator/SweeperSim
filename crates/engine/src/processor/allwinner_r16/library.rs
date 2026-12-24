@@ -6,7 +6,7 @@ use super::{Core, IpcStats, HZ};
 use crate::sil::processor_nodes::{Node, PeripheralBus, AP, S50};
 use std::path::Path;
 use sweepersim_chip_allwinner_r16::{BoardOutput, DeviceIo};
-use sweepersim_worker_link::proto::{path, BoardStatus, QuantumReply, QuantumRequest, TRACE_QMC_READ};
+use sweepersim_worker_link::proto::{path, BoardStatus, QuantumReply, QuantumRequest, TRACE_READS};
 use sweepersim_worker_link::Event;
 
 pub(super) struct Library {
@@ -20,7 +20,7 @@ struct Port {
     io: DeviceIo,
     tick: u64,
     sent: Vec<Event>,
-    trace_qmc: bool,
+    trace_reads: bool,
 }
 
 impl Port {
@@ -36,7 +36,7 @@ impl Port {
             0x01c2_0800..=0x01c2_0bff | // PIO
             0x01c2_1400..=0x01c2_17ff | // PWM
             0x01c2_8000..=0x01c2_8bff | // UART 0..2
-            0x01c2_b000..=0x01c2_b3ff => Ok(()), // TWI1
+            0x01c2_ac00..=0x01c2_b7ff => Ok(()), // TWI0..2
             _ => Err(-1),
         }
     }
@@ -53,9 +53,11 @@ impl PeripheralBus for Port {
     fn read(&mut self, addr: u32, width: u32) -> Result<u32, i32> {
         Self::address(addr, width)?;
         let value = self.io.read(addr);
-        if self.trace_qmc {
-            if let Some((slot, meta, xyz)) = self.io.observed_qmc(addr, value) {
-                self.sent.push(Event::qmc_read(self.tick, slot, meta, xyz));
+        if self.trace_reads {
+            if let Some((point, meta, xyz)) = self.io.completed_read(addr, value) {
+                let mut bytes = [meta; 7];
+                bytes[1..].copy_from_slice(&xyz);
+                self.sent.push(Event::bus_read(self.tick, point, &bytes));
             }
         }
         Ok(value & Self::mask(width))
@@ -77,12 +79,16 @@ impl Library {
     /// As [`Node::load`]: the library at `path` is trusted native code.
     pub(super) unsafe fn load(path: &Path, io: DeviceIo) -> Result<Self, String> {
         let node = unsafe { Node::load(path, S50, AP)? };
-        let port = Port { io, tick: 0, sent: Vec::new(), trace_qmc: false };
+        let port = Port { io, tick: 0, sent: Vec::new(), trace_reads: false };
         Ok(Self { node, status: BoardStatus::default(), port, reply: None })
     }
 }
 
 impl Core for Library {
+    fn point(&mut self, name: &str) -> Result<u32, String> {
+        self.port.io.point(name)
+    }
+
     fn status(&self) -> &BoardStatus {
         &self.status
     }
@@ -108,9 +114,12 @@ impl Core for Library {
         let port = &mut self.port;
         port.tick = start;
         port.sent.clear();
-        port.io.uart0_drained = false;
-        port.trace_qmc = request.flags & TRACE_QMC_READ != 0;
-        port.io.set_fields(start, request.compass_ut_bits.map(|axes| axes.map(f64::from_bits)));
+        port.trace_reads = request.flags & TRACE_READS != 0;
+        port.io.set_time(start);
+        for set in request.sets.iter().take(request.set_count as usize) {
+            let (numbers, count) = set.values();
+            port.io.set(set.point, &numbers[..count]);
+        }
         self.node.step(port, HZ as u32, start, request.step as u32)?;
         let io = &port.io;
         let duty = io.pwm0_high();
@@ -121,7 +130,6 @@ impl Core for Library {
             ier: std::array::from_fn(|p| io.ier(p)),
             pwm0_valid: u32::from(duty.is_some()),
             pwm0_high_bits: duty.unwrap_or(0.).to_bits(),
-            uart0_drained: u32::from(io.uart0_drained),
             ..Default::default()
         };
         // Same observer snapshot as a committed slice. No guest instruction,
@@ -167,7 +175,7 @@ mod tests {
     use super::*;
     #[test]
     fn processor_ap_uses_registers_not_memory_or_automatic_power() {
-        let mut port = Port { io: DeviceIo::new(), tick: 123, sent: Vec::new(), trace_qmc: false };
+        let mut port = Port { io: DeviceIo::new(), tick: 123, sent: Vec::new(), trace_reads: false };
         assert_eq!(port.io.dldo3_mv(), 0);
         const UART2: u32 = 0x01c2_8800;
         assert!(port.write(UART2 + 1, 1, 1).is_err());

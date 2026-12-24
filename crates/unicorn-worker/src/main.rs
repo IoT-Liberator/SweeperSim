@@ -22,7 +22,8 @@ use board::{Board, Decide};
 use engine::Ram;
 use sweepersim_worker_link::endpoint::{Decider, WorkerArgs};
 use sweepersim_worker_link::layout::{Profile, PROFILE_ALLWINNER_R16};
-use sweepersim_worker_link::proto::{caps, op, status, DrainReply, InitRequest, QuantumRequest, NOTIFY_DECISION};
+use sweepersim_worker_link::circuit::Circuit;
+use sweepersim_worker_link::proto::{caps, op, status, DrainReply, InitRequest, PointValue, QuantumRequest, Text, Value, NOTIFY_DECISION};
 use sweepersim_worker_link::{IpcError, Worker};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -33,10 +34,8 @@ const CAPS: u64 = caps::QUANTUM
     | caps::REINIT
     | caps::RX_DELIVER_TX_DRAIN
     | caps::SLICE_BUDGET
-    | caps::COMPASS
-    | caps::COMPASS_PARAMS
+    | caps::POINTS
     | caps::POWER_EVENTS
-    | caps::QMC_READ
     | caps::MCU_IDLE;
 
 const _: () = assert!(CAPS & caps::ALLWINNER_R16_REQUIRED == caps::ALLWINNER_R16_REQUIRED);
@@ -51,20 +50,16 @@ struct Options {
     unicorn_lib: PathBuf,
     shim_dir: PathBuf,
     sid_file: Option<PathBuf>,
-    /// The flash image behind the eMMC, read and written in place.
-    flash: Option<PathBuf>,
 }
 
 fn options(rest: &[String]) -> Result<Options, String> {
     let mut args = rest.iter();
     let (mut unicorn_lib, mut shim_dir, mut sid_file) = (None, None, None);
-    let mut flash = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--unicorn-library" => unicorn_lib = args.next().map(PathBuf::from),
             "--shim-dir" => shim_dir = args.next().map(PathBuf::from),
             "--sid-file" => sid_file = args.next().map(PathBuf::from),
-            "--flash" => flash = args.next().map(PathBuf::from),
             _ => return Err(format!("unknown option {arg}")),
         }
     }
@@ -72,8 +67,20 @@ fn options(rest: &[String]) -> Result<Options, String> {
         unicorn_lib: unicorn_lib.ok_or("--unicorn-library FILE required")?,
         shim_dir: shim_dir.ok_or("--shim-dir DIR required")?,
         sid_file,
-        flash,
     })
+}
+
+/// What the text of `INIT` puts on the board: circuits, and the flash image
+/// behind the eMMC, read and written in place.
+fn board_text(text: &str) -> Result<(Vec<Circuit>, Option<Disk>), String> {
+    let (mut circuits, mut flash) = (Vec::new(), None);
+    for line in text.lines().filter(|l| !l.is_empty()) {
+        match line.strip_prefix("flash ") {
+            Some(image) => flash = Some(Disk::open(std::path::Path::new(image), true)?),
+            None => circuits.push(line.parse()?),
+        }
+    }
+    Ok((circuits, flash))
 }
 
 /// The quantum thread runs at least at user-initiated quality of service
@@ -218,17 +225,13 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
                 // The old engine closes before the new one maps the same RAM.
                 drop(board.take());
                 let init: InitRequest = command.get();
-                let opened = opts
-                    .flash
-                    .as_deref()
-                    .map(|image| Disk::open(image, true))
-                    .transpose()
-                    .and_then(|disk| unsafe {
-                        Board::open(&opts.unicorn_lib, &opts.shim_dir, opts.sid_file.as_deref(), disk, ram, mmio, &init)
-                    });
+                let opened = board_text(&init.board.as_string()).and_then(|(circuits, disk)| unsafe {
+                    let (unicorn, shims, sid) = (&opts.unicorn_lib, &opts.shim_dir, opts.sid_file.as_deref());
+                    Board::open(unicorn, shims, sid, disk, &circuits, ram, mmio, &init)
+                });
                 match opened {
                     Ok(mut opened) => {
-                        let status = opened.status(false);
+                        let status = opened.status();
                         board = Some(opened);
                         worker.reply(status::OK, &status)?;
                     }
@@ -259,7 +262,7 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
                 };
                 match board.deliver(&mut worker.rx()) {
                     Ok(()) => {
-                        let status = board.status(false);
+                        let status = board.status();
                         worker.reply(status::OK, &status)?;
                     }
                     Err(e) => worker.reply_text(status::BAD_REQUEST, &e)?,
@@ -280,6 +283,14 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
                 Some(Ok(regs)) => worker.reply(status::OK, &regs)?,
                 Some(Err(e)) => worker.reply_text(status::ENGINE_ERROR, &e)?,
             },
+            op::POINT => {
+                let name = command.get::<Text>().as_string();
+                match board.as_mut().map(|board| board.point(&name)) {
+                    None => worker.reply_empty(status::NOT_INITIALIZED)?,
+                    Some(Ok(point)) => worker.reply(status::OK, &PointValue::new(point, &Value::Open))?,
+                    Some(Err(e)) => worker.reply_text(status::BAD_REQUEST, &e)?,
+                }
+            }
             op::SHUTDOWN => {
                 drop(board.take());
                 worker.reply_empty(status::OK)?;

@@ -629,6 +629,9 @@ dependencies = [
 [[package]]
 name = "sweepersim-chip-allwinner-r16"
 version = "0.1.0"
+dependencies = [
+ "sweepersim-worker-link",
+]
 
 [[package]]
 name = "sweepersim-chip-rockchip-rk3308"

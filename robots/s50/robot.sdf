@@ -340,7 +340,7 @@
            duration are assumed. -->
       <sensor name="compass_right" type="magnetometer">
         <pose>0.120 -0.085 0.015 0 0 0</pose>
-        <sim:qmc address="0x2c">
+        <sim:qmc bus="TWI1" supply="DLDO3" address="0x2c">
           <sim:trim measured="true">0 1 0</sim:trim>
           <sim:characteristics measured="false">
             <sim:noise_rms_ut>0.2 0.2 2</sim:noise_rms_ut>
@@ -356,7 +356,7 @@
       </sensor>
       <sensor name="compass_left" type="magnetometer">
         <pose>0.120 0.085 0.015 0 0 0</pose>
-        <sim:qmc address="0x2d">
+        <sim:qmc bus="TWI1" supply="DLDO3" address="0x2d">
           <sim:trim measured="true">0 -3 15</sim:trim>
           <sim:characteristics measured="false">
             <sim:noise_rms_ut>0.2 0.2 2</sim:noise_rms_ut>

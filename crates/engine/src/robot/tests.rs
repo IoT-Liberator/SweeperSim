@@ -260,7 +260,7 @@ fn qmc_characteristics_and_seed_are_per_sensor() {
         .replacen("0.2 0.2 2</sim:noise_rms_ut>", "1 2 3</sim:noise_rms_ut>", 1)
         .replacen("2400</sim:min_mv>", "2600</sim:min_mv>", 1);
     let robot = Robot::parse(&custom).unwrap();
-    let mut parts = robot.model.sensors.iter().filter_map(|s| s.qmc);
+    let mut parts = robot.model.sensors.iter().filter_map(|s| s.qmc.clone());
     let right = parts.next().unwrap();
     let left = parts.next().unwrap();
     assert_eq!((right.seed, left.seed), (24345, 24346));

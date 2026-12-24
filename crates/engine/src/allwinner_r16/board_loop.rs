@@ -39,7 +39,7 @@ impl Board {
     /// says it may. `Some`: the AP slept, and skipped that many ticks.
     pub(super) fn quantum(&mut self, out: &mut dyn Write) -> Result<Option<u64>, String> {
         for (point, field) in self.points.compasses.iter().zip(self.compass.fields) {
-            self.chip.set(*point, Value::Numbers(field.map(f64::from_bits).to_vec()));
+            self.chip.set(*point, Value::Numbers(field.to_vec()));
         }
         let until = AP_CLOCK.tick(self.ticks);
         if self.chip.begin(until)? >= until && self.parallel {
@@ -72,8 +72,8 @@ impl Board {
                 Happened::BusState { at, status, byte, .. } => {
                     self.linux_tap.peripheral(AP_CLOCK.cycles(at), 13, status.into(), byte.into());
                 }
-                Happened::Transfer { since_reset, sent, received, .. } => {
-                    self.peer.compass(AP_CLOCK.cycles(since_reset), sent[0], received)?;
+                Happened::Transfer { since_reset, bus, sent, received } => {
+                    self.peer.compass(AP_CLOCK.cycles(since_reset), bus, sent[0], received)?;
                 }
                 Happened::Notice { line, ends } => {
                     say(out, line)?;

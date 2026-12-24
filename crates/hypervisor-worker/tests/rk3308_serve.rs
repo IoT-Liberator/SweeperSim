@@ -12,7 +12,7 @@ use sweepersim_hypervisor_worker::fdt;
 use sweepersim_worker_link::endpoint::{Host, SpawnOptions};
 use sweepersim_worker_link::layout::Profile;
 use sweepersim_worker_link::proto::{
-    op, status, stop, BoardText, Payload, PointValue, QuantumReply, QuantumRequest, Text, Value,
+    op, status, stop, InitRequest, Payload, PointValue, QuantumReply, QuantumRequest, Text, Value,
 };
 use sweepersim_worker_link::ring::UART_TX;
 use sweepersim_worker_link::Event;
@@ -76,9 +76,9 @@ scanner camsense_x2 UART1 supply=GPIO1_A2
 
 fn init(host: &mut Host, generation: u32, board: &str) -> (u32, String) {
     host.set_generation(generation);
-    let mut text = BoardText::zeroed();
-    text.set(board);
-    let reply = host.call(op::INIT, &text).unwrap();
+    let mut request = InitRequest::default();
+    request.board.set(board);
+    let reply = host.call(op::INIT, &request).unwrap();
     (reply.status, reply.text())
 }
 

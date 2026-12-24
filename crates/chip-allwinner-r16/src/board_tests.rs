@@ -8,21 +8,23 @@ const FRAME: usize = 0x53000;
 const OFFSET: u32 = 0x13000;
 const IAR: u32 = GIC_BASE + 0x100c;
 const EOI: u32 = GIC_BASE + 0x1010;
+const TWI1: u32 = TWI_BASE + TWI_STRIDE;
 const CTL: u32 = TWI1 + 12;
 const DATA: u32 = TWI1 + 8;
+
+/// Two compasses on TWI1 behind DLDO3.
+fn wire(io: &mut DeviceIo, trim: [[i8; 3]; 2], parts: [qmc::Characteristics; 2]) {
+    for (name, address, seed, trim, part) in [("right", 0x2c, 4, trim[0], parts[0]), ("left", 0x2d, 5, trim[1], parts[1])] {
+        io.wire(&testing::compass(name, 1, address, 3, seed, trim, part)).unwrap();
+    }
+}
 
 fn board() -> (DeviceIo, Vec<u8>) {
     let mut io = DeviceIo::new();
     let mut low = vec![0; arisc::LOW_SIZE];
-    io.install_compasses(
-        [0x2c, 0x2d],
-        [4, 5],
-        [[0, 1, 0], [0, -3, 15]],
-        [qmc::TEST_PART; 2],
-    );
     io.write(GIC_BASE, 1);
     io.write(GIC_BASE + 0x1000, 1);
-    io.write(GIC_BASE + 0x104, 1 << 7);
+    io.write(GIC_BASE + 0x104, 0b111 << 6);
     io.write(GIC_BASE + 0x108, 1 << 17);
     io.write_arisc(0x01f0_1c00, 1, &mut low);
     assert_eq!(io.read(BOX + 0x188), OFFSET);
@@ -55,11 +57,11 @@ fn interrupt(io: &mut DeviceIo, status: u8) -> u8 {
     let id = io.read(IAR);
     assert_eq!(id, 39);
     let sample = io.twi_ack(IAR, id).unwrap();
-    assert_eq!(sample.0, status);
+    assert_eq!((sample.0, sample.1), (1, status));
     assert_eq!(io.read(TWI1 + 16), u32::from(status));
     assert_ne!(io.read(CTL) & 8, 0);
     io.write(CTL, 0x40);
-    sample.1
+    sample.2
 }
 
 fn next(io: &mut DeviceIo, command: u32) {
@@ -115,6 +117,7 @@ fn read<const N: usize>(io: &mut DeviceIo, address: u8, reg: u8) -> [u8; N] {
 #[test]
 fn arisc_powers_both_compasses_and_irq39_delivers_samples() {
     let (mut io, mut low) = board();
+    wire(&mut io, [[0, 1, 0], [0, -3, 15]], [qmc::TEST_PART; 2]);
     assert_eq!(io.dldo3_mv(), 0);
     for address in [0x2c, 0x2d] {
         start(&mut io, address, false);
@@ -136,7 +139,10 @@ fn arisc_powers_both_compasses_and_irq39_delivers_samples() {
         stop(&mut io);
     }
     let field = [[30., 0., -40.], [-30., 0., -40.]];
-    io.set_fields(120_000, field);
+    io.set_time(120_000);
+    for (circuit, field) in field.iter().enumerate() {
+        io.set(circuit as u32, field);
+    }
     for (address, sign) in [(0x2c, 1), (0x2d, -1)] {
         assert_eq!(read::<1>(&mut io, address, 6), [1]);
         let xyz = read::<6>(&mut io, address, 0);
@@ -157,7 +163,7 @@ fn shared_rail_respects_each_compass_supply_requirement() {
     let (mut io, mut low) = board();
     let mut parts = [qmc::TEST_PART; 2];
     parts[1].min_mv = 2600;
-    io.install_compasses([0x2c, 0x2d], [4, 5], [[0; 3]; 2], parts);
+    wire(&mut io, [[0; 3]; 2], parts);
     for (selector, mv, right, left) in [
         (16, 2300, false, false),
         (17, 2400, true, false),
@@ -193,4 +199,23 @@ fn dvfs_pll_and_voltage_read_back_together() {
     assert_eq!(out, 1_200_000);
     send(&mut io, &mut low, 0x80, &[0x10001, 0x2d, 0x23]);
     assert_eq!(600 + u32::from(low[FRAME + 32]) * 20, 1360);
+}
+
+#[test]
+fn a_part_answers_on_the_bus_it_is_wired_to() {
+    let (mut io, mut low) = board();
+    let compass = testing::compass("other", 0, 0x2c, 3, 1, [0; 3], qmc::TEST_PART);
+    io.wire(&compass).unwrap();
+    assert!(io.wire(&compass).is_err(), "one part per place");
+    send(&mut io, &mut low, 0x81, &[0x10002, 0x2d, 0x1217, 26, 0x38]);
+    start(&mut io, 0x2c, false);
+    stop(&mut io);
+    const TWI0: u32 = TWI_BASE;
+    io.write(TWI0 + 12, 0xe0);
+    assert_eq!(io.read(IAR), 38);
+    assert_eq!(io.twi_ack(IAR, 38).map(|ack| (ack.0, ack.1)), Some((0, 8)));
+    io.write(TWI0 + 8, 0x2c << 1);
+    io.write(TWI0 + 12, 0x40);
+    io.write(TWI0 + 12, 0x48);
+    assert_eq!(io.read(TWI0 + 16), 0x18);
 }

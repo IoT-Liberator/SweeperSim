@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
 
 pub const SHM_MAGIC: u64 = 0x494F_544C_4942_0001;
 /// A worker refuses a segment of another major version.
-pub const ABI_MAJOR: u16 = 1;
+pub const ABI_MAJOR: u16 = 2;
 /// Raised for additions an older peer can ignore.
-pub const ABI_MINOR: u16 = 6;
+pub const ABI_MINOR: u16 = 0;
 pub const HEADER_BYTES: u64 = 4096;
 /// Guest RAM starts on this boundary inside the segment.
 pub const RAM_ALIGN: u64 = 64 * 1024;
@@ -457,7 +457,7 @@ mod tests {
         assert_eq!(layout.ram.offset % RAM_ALIGN, 0);
         assert_eq!(layout.ram.size, 512 << 20);
         assert_eq!(layout.total_size % RAM_ALIGN, 0);
-        assert!(layout.total_size - layout.ram.size < 3 << 20);
+        assert!(layout.total_size - layout.ram.size < 4 << 20);
         assert_eq!(size_of::<Envelope>(), 4096);
     }
 

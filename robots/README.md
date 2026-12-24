@@ -74,6 +74,14 @@ The place follows the processor's slot name: a pin (`PE9`), a timer output (`TIM
 
 The S50's board needs all three. A pin that a wire or another circuit has already is refused.
 
+## Parts on a chip's buses
+
+A part that a processor reaches over a bus says where it is wired: a compass's `sim:qmc` has `bus` (`TWI1`), `supply` (the regulator output that powers it, `DLDO3`) and `address`, by the chip's names.
+
+```xml
+<sim:qmc bus="TWI1" supply="DLDO3" address="0x2c">
+```
+
 ## Processors by model
 
 | Model | Processors | Basis |

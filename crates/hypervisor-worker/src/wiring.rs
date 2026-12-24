@@ -23,6 +23,7 @@ use crate::wired::{FloorSensor, SwitchOutput, Wired};
 use std::collections::BTreeSet;
 use sweepersim_chip_rockchip_rk3308::{Pin, Rk3308};
 use sweepersim_parts::{CamsenseX2, Icm43600, Pulses, Reflective, Sgm48752, Vl6180};
+use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::Value;
 
 /// Converter inputs and their reference.
@@ -76,27 +77,14 @@ pub struct Wiring {
 impl Wiring {
     /// Put the part one line describes on `chip`.
     pub fn add(&mut self, chip: &mut Rk3308, line: &str) -> Result<(), String> {
-        let mut words = line.split_whitespace();
-        let (Some(name), Some(kind)) = (words.next(), words.next()) else {
-            return Err(format!("{line:?}: a part needs a name and a kind"));
-        };
+        let circuit: Circuit = line.parse()?;
+        let (name, kind) = (circuit.name.as_str(), circuit.part.as_str());
         let dotted = format!("{name}.");
         if self.points.iter().any(|(p, _)| p.starts_with(&dotted)) {
             return Err(format!("two parts called {name}"));
         }
-        let (places, options): (Vec<&str>, Vec<&str>) = words.partition(|w| !w.contains('='));
-        let option = |key: &str| {
-            options
-                .iter()
-                .find_map(|o| o.strip_prefix(key)?.strip_prefix('='))
-                .ok_or(format!("{name}: {kind} needs {key}="))
-        };
-        let place = |n: usize| {
-            places
-                .get(n)
-                .copied()
-                .ok_or(format!("{name}: {kind} needs more places"))
-        };
+        let option = |key: &str| circuit.option(key);
+        let place = |n: usize| circuit.place(n);
         match kind {
             "icm43600" => {
                 let (bus, address) = self.i2c(place(0)?, place(1)?)?;

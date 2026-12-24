@@ -8,7 +8,9 @@
 
 use super::Core;
 use sweepersim_worker_link::endpoint::{SpawnOptions, WakeKind};
-use sweepersim_worker_link::proto::{caps, op, status, BoardStatus, Envelope, InitRequest, QuantumReply, QuantumRequest};
+use sweepersim_worker_link::proto::{
+    caps, op, status, BoardStatus, Envelope, InitRequest, Payload, PointValue, QuantumReply, QuantumRequest, Text,
+};
 use sweepersim_worker_link::{Event, Host, Profile, PushError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -40,7 +42,6 @@ pub(crate) fn locate(explicit: Option<&Path>) -> Result<PathBuf, String> {
 }
 
 pub(crate) struct WorkerConfig {
-    pub trace_qmc: bool,
     pub program: PathBuf,
     pub unicorn_lib: PathBuf,
     pub shim_dir: PathBuf,
@@ -95,15 +96,9 @@ impl Soc {
         if let Some(path) = &config.sid_file {
             opts.args.extend(["--sid-file".into(), path.clone().into()]);
         }
-        if let Some(image) = &config.flash {
-            opts.args.extend(["--flash".into(), image.clone().into()]);
-        }
         // The worker is built with the host; one that cannot take the slice
         // budget would silently run every speed at 1x.
         opts.required_caps = caps::ALLWINNER_R16_REQUIRED;
-        if config.trace_qmc {
-            opts.required_caps |= caps::QMC_READ;
-        }
         // Tuning knobs for measurements; the defaults (20 µs spins, then
         // sleep) are the product's. Spinning longer trades a core for a few
         // per cent of speed.
@@ -155,6 +150,13 @@ impl Soc {
 }
 
 impl Core for Soc {
+    fn point(&mut self, name: &str) -> Result<u32, String> {
+        let mut text = Text::zeroed();
+        text.set(name);
+        let reply = self.host.call(op::POINT, &text).map_err(|e| e.to_string())?;
+        Ok(Self::check(reply, "POINT")?.get::<PointValue>().point)
+    }
+
     fn status(&self) -> &BoardStatus {
         &self.status
     }
