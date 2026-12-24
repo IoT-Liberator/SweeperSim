@@ -144,6 +144,18 @@ struct SessionChecks {
     print("ROBOTS_READ_ONCE_OK \(robots.count) robots and their figures from the first read")
   }
 
+  /// The run hands the window a batch every 50 ms. One that brings nothing
+  /// publishes nothing: each publication has the window built again.
+  @MainActor static func checkQuietRun(api: TraceLibrary) {
+    let run = LinuxRun(trace: api)
+    var published = 0
+    let watch = run.objectWillChange.sink { published += 1 }
+    run.apply(LinuxOutput.Batch())
+    watch.cancel()
+    precondition(published == 0, "An empty batch published \(published) times")
+    print("QUIET_RUN_OK an empty batch publishes nothing")
+  }
+
   /// The Linux serial lines and the panel keys, as the analyzer's lanes get
   /// them: synthetic `LINUX_EVENTS` and `MCU_EVENTS` lines through the run's
   /// own reader into its recording. Real traffic is the engine's.
@@ -1241,6 +1253,7 @@ struct SessionChecks {
       try checkFrontWordIsClear(runtime: viewLibrary)
       try checkLinuxOutput(api: trace)
       try checkRobotsReadOnce()
+      checkQuietRun(api: trace)
       try checkLinuxEvents(api: trace)
       try checkTraceRetention(api: trace)
       try checkBenchView(api: trace)

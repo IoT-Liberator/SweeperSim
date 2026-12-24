@@ -995,7 +995,8 @@ final class LinuxRun: ObservableObject {
   func apply(_ batch: LinuxOutput.Batch) {
     appendConsole(batch.linux.lines, mcu: batch.mcu.lines,
       linuxTotal: batch.linux.total, mcuTotal: batch.mcu.total)
-    if failure == nil { failure = batch.engineError }
+    // A write, even of the same value, has its readers built again.
+    if failure == nil, let error = batch.engineError { failure = error }
     for request in batch.brushRequests { brushes.request(request) }
     if let values = batch.core {
       counters = values
