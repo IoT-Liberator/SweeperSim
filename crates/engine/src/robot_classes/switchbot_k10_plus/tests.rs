@@ -224,3 +224,17 @@ fn firmware_libraries_are_given_the_station_the_pack_and_the_motors() {
         assert!(outputs.iter().any(|o| o == name), "{name}");
     }
 }
+
+/// The engine offers the processor its flash image, where this computer can
+/// virtualise it, and firmware libraries, but no register library.
+#[test]
+fn the_engine_offers_the_image_or_libraries() {
+    use crate::robot::{choices, image_forms, ImageKind};
+    let robot = Robot::parse(DESCRIPTION).unwrap();
+    assert_eq!(crate::robot_classes::class_of(robot.board.as_deref()).board, "switchbot_k10_plus");
+    let sets = choices(&robot);
+    let offered = |kind| sets.iter().any(|set| set.get("linux") == Some(&kind));
+    assert_eq!(offered(ImageKind::Image), !image_forms("RK3308").is_empty());
+    assert!(offered(ImageKind::FirmwareLibrary));
+    assert!(!offered(ImageKind::RegisterLibrary));
+}
