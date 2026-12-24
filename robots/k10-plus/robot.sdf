@@ -17,8 +17,9 @@
     <!-- Where each signal of the board meets the Linux processor: pads as in
          the device tree of the product. A signal with `active` is at that
          level when it is asserted: a switch operated, a supply on, a wheel
-         going forward. Unconfirmed: the polarity of the wheels and of the
-         brushes, which switch input each current is on and which pad each of
+         going forward. The right wheel is mirrored: with
+         both directions read the same way the applications report slip.
+         Unconfirmed: the polarity of the brushes, which switch input each current is on and which pad each of
          the two bumper switches has. -->
     <sim:wires>
       <sim:wire signal="encoder_left">linux:GPIO4_B2</sim:wire>
@@ -26,7 +27,7 @@
       <sim:wire signal="wheel_left_pwm">linux:PWM5</sim:wire>
       <sim:wire signal="wheel_right_pwm">linux:PWM6</sim:wire>
       <sim:wire signal="wheel_left_direction" active="high">linux:GPIO4_D6</sim:wire>
-      <sim:wire signal="wheel_right_direction" active="high">linux:GPIO4_D5</sim:wire>
+      <sim:wire signal="wheel_right_direction" active="low">linux:GPIO4_D5</sim:wire>
       <sim:wire signal="wheel_left_power" active="high">linux:GPIO1_A5</sim:wire>
       <sim:wire signal="wheel_right_power" active="high">linux:GPIO1_A6</sim:wire>
       <sim:wire signal="main_brush_pwm">linux:PWM4</sim:wire>

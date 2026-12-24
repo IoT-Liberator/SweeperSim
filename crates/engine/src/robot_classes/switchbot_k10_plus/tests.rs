@@ -122,12 +122,13 @@ fn run(class: &mut SwitchbotK10Plus, seconds: f64) {
 }
 
 fn drive(script: &Script, left: f64, right: f64) {
-    for (power, direction, pwm, duty) in [
-        ("GPIO1_A5", "GPIO4_D6", "PWM5", left),
-        ("GPIO1_A6", "GPIO4_D5", "PWM6", right),
+    // The right motor is mirrored: its direction pin is low going forward.
+    for (power, direction, forward_is_high, pwm, duty) in [
+        ("GPIO1_A5", "GPIO4_D6", true, "PWM5", left),
+        ("GPIO1_A6", "GPIO4_D5", false, "PWM6", right),
     ] {
         script.put(power, Value::Level(true));
-        script.put(direction, Value::Level(duty >= 0.0));
+        script.put(direction, Value::Level((duty >= 0.0) == forward_is_high));
         script.put(pwm, Value::Share(duty.abs()));
     }
 }
