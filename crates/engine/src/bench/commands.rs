@@ -15,7 +15,6 @@ use std::{
 pub struct Live {
     /// The raw flash image; `-` reads it from standard input, behind its length.
     pub image: PathBuf,
-    pub ram_kib: u32,
     /// The lines put the Linux processor's bytes on the link themselves.
     pub external: bool,
     pub trace: bool,
@@ -32,7 +31,7 @@ pub fn robot(args: &[OsString], env: Option<&OsStr>) -> Result<Arc<Robot>, Strin
 pub fn live(how: &Live, robot: Arc<Robot>) -> Result<(), String> {
     let chip = line_protocol::Chip {
         image: line_protocol::Image::File(how.image.clone()),
-        ram_kib: how.ram_kib,
+        ram_kib: 64,
         external: how.external,
         trace: how.trace,
     };

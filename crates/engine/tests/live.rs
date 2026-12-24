@@ -112,7 +112,7 @@ fn state_step_pause_and_invalid_command() {
 #[ignore = "requires a private M4.0.0 image at SWEEPERSIM_FIRMWARE"]
 fn live_continues_after_version_and_reports_only_new_traffic() {
     let output = session(
-        &["--sram", "64"],
+        &[],
         &["step 200000000", "state", "version", "step 2000000"],
     );
     let boot = &output[0];
