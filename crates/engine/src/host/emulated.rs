@@ -485,8 +485,9 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
             shared.land(SessionState::Stopped, report, StampTiming::Exact);
         }
         Ok(()) => {
-            // The board stopped at the first slice at or after its end.
-            let committed = adapter.end.map_or(now, |end| end.max(now));
+            // The board stops at the first slice at or after its end; the run
+            // that reached its end stands there.
+            let committed = adapter.end.unwrap_or(now);
             shared.publish(adapter.observation());
             let report = stop_report(StopReason::End, adapter.terminal_clock(committed));
             shared.land(SessionState::Stopped, report, StampTiming::Exact);

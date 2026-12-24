@@ -35,7 +35,8 @@ fn command() -> Command {
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../scenes/room.json"),
         )
-        .args(["--trace", "--for", "1250ms"])
+        // An end between two of the board's slices.
+        .args(["--trace", "--for", "1250100us"])
         .env("SWEEPERSIM_UNICORN_WORKER", "no-worker-needed");
     c
 }
@@ -79,6 +80,10 @@ fn run(ap: &Path, mcu: Mcu, sync: &str) -> String {
         .next()
         .unwrap();
     let events = String::from_utf8(result.stdout).unwrap();
+    // A finished run stands exactly at the time asked for, not at the slice
+    // past it.
+    let summary = events.lines().last().unwrap();
+    assert!(summary.contains(r#""committed_ns":1250100000,"#), "{summary}");
     assert!(events
         .lines()
         .last()
