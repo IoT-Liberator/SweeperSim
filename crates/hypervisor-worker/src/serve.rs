@@ -30,7 +30,8 @@ mod worker {
     use crate::wiring::Wiring;
     use crate::{fdt, linux, rk3308, Native};
     use std::collections::VecDeque;
-    use sweepersim_chip_rockchip_rk3308::Nand;
+    use sweepersim_chip_rockchip_rk3308::{boot, Nand};
+    use sweepersim_rockchip_nand::Geometry;
     use sweepersim_cpu::vcpu::{Reg, Vcpu};
     use sweepersim_worker_link::endpoint::WorkerArgs;
     use sweepersim_worker_link::layout::{Profile, PROFILE_A64_VIRT, PROFILE_RK3308};
@@ -341,7 +342,11 @@ mod worker {
             let path = path.ok_or(format!("the board needs a {what} line"))?;
             std::fs::read(path).map_err(|e| format!("{path}: {e}"))
         };
-        let (kernel, tree) = (read("kernel", kernel)?, read("tree", tree)?);
+        let (kernel, tree) = match (kernel, tree, flash) {
+            // As the boot loader does: from the flash chip's own boot partition.
+            (None, None, Some(flash)) => boot_partition(flash)?,
+            _ => (read("kernel", kernel)?, read("tree", tree)?),
+        };
         let own = fdt::Tree::parse(&tree)?
             .root
             .child("chosen")
@@ -365,6 +370,15 @@ mod worker {
             waiting: VecDeque::new(),
             ended: None,
         })
+    }
+
+    fn boot_partition(flash: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+        let failed = |e: std::io::Error| format!("{flash}: {e}");
+        let raw = std::io::BufReader::new(std::fs::File::open(flash).map_err(failed)?);
+        let mut disk = Vec::new();
+        sweepersim_rockchip_nand::read(Geometry::RK3308_256MIB, raw, &mut disk).map_err(failed)?;
+        let boot = boot::read(&disk)?;
+        Ok((boot.kernel.to_vec(), boot.tree.to_vec()))
     }
 
     /// Serve the host until it sends `SHUTDOWN` or goes away.

@@ -707,6 +707,7 @@ dependencies = [
  "sweepersim-chip-rockchip-rk3308",
  "sweepersim-cpu",
  "sweepersim-parts",
+ "sweepersim-rockchip-nand",
  "sweepersim-worker-link",
 ]
 

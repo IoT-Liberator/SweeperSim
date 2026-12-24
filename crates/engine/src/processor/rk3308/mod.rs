@@ -35,9 +35,10 @@ pub(crate) fn locate(explicit: Option<&Path>) -> Result<PathBuf, String> {
 pub(crate) struct Config {
     pub program: PathBuf,
     pub ram_bytes: u64,
-    /// An arm64 `Image`, its device tree and, optionally, an initial RAM disk.
-    pub kernel: PathBuf,
-    pub tree: PathBuf,
+    /// An arm64 `Image` and its device tree; without them, the ones in the
+    /// flash chip's boot partition.
+    pub kernel: Option<(PathBuf, PathBuf)>,
+    /// An initial RAM disk, if any.
     pub initrd: Option<PathBuf>,
     /// The flash chip's image, read and written in place.
     pub flash: Option<PathBuf>,
@@ -55,7 +56,10 @@ impl Config {
             let text = path.to_str().filter(|text| !text.contains('\n'));
             text.map(|text| format!("{key} {text}\n")).ok_or_else(|| format!("the {key}'s path is not one line of text"))
         };
-        let mut board = file("kernel", &self.kernel)? + &file("tree", &self.tree)?;
+        let mut board = String::new();
+        if let Some((kernel, tree)) = &self.kernel {
+            board += &(file("kernel", kernel)? + &file("tree", tree)?);
+        }
         for (key, path) in [("initrd", &self.initrd), ("flash", &self.flash)] {
             if let Some(path) = path {
                 board += &file(key, path)?;

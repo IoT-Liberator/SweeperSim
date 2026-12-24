@@ -109,8 +109,7 @@ fn the_rk3308_adapter_reaches_pins_serial_ports_parts_and_memory() {
     let mut chip = Rk3308::open(Config {
         program: worker(),
         ram_bytes: RAM,
-        kernel: files.file("Image", guest()),
-        tree: files.file("tree.dtb", &fdt::build(RAM, 1, "", None)),
+        kernel: Some((files.file("Image", guest()), files.file("tree.dtb", &fdt::build(RAM, 1, "", None)))),
         initrd: None,
         flash: None,
         bootargs: String::new(),
@@ -240,8 +239,7 @@ fn a_stock_linux_boots_on_the_rk3308_adapter_and_powers_off() {
     let mut chip = Rk3308::open(Config {
         program: worker(),
         ram_bytes: 256 << 20,
-        kernel: files.file("Image", &file_of("VIRT_LINUX_IMAGE")),
-        tree: files.file("tree.dtb", &console_tree()),
+        kernel: Some((files.file("Image", &file_of("VIRT_LINUX_IMAGE")), files.file("tree.dtb", &console_tree()))),
         initrd: Some(files.file("initrd", &sweepersim_hypervisor_worker::linux::initramfs(&init, &[]))),
         flash: None,
         bootargs: "console=ttyS2,1500000 rdinit=/init".into(),

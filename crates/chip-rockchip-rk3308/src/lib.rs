@@ -13,6 +13,7 @@
 //! A register the drivers do not use reads zero and ignores writes; an address
 //! outside the modelled blocks answers nothing, so the caller can name it.
 
+pub mod boot;
 mod cru;
 mod dma;
 mod gpio;
