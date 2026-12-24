@@ -11,7 +11,7 @@ sudo dnf install gtk4-devel libadwaita-devel mesa-libGL-devel libepoxy-devel \
   tar gzip curl
 ```
 
-Use a graphical Fedora session, or Fedora under WSL2 with WSLg. Keep the checkout on a Linux filesystem, in a path without spaces or colons: Unicorn's configure step stops otherwise. The first build downloads Cargo crates and the Unicorn 2.1.4 source.
+Rust 1.90 or later is needed. Use a graphical Fedora session, or Fedora under WSL2 with WSLg. Where Mesa cannot use the graphics card under WSLg (no Direct3D 12 driver), everything is drawn in software and the app answers slowly. Keep the checkout on a Linux filesystem, in a path without spaces or colons: Unicorn's configure step stops otherwise. The first build downloads Cargo crates and the Unicorn 2.1.4 source.
 
 ## Build
 
@@ -27,7 +27,7 @@ target/release/sweepersim-gtk
 | `--test` | Run the checks below |
 | `--run [options]` | Start the app; give it last, the rest goes to the app |
 
-The build uses one Cargo job unless you set `CARGO_BUILD_JOBS`. Keep the app beside `libsweepersim_engine.so`, as the build leaves them in `target/release`.
+A first build with `--test` takes about 15 minutes and 2 GB of disk. The build uses one Cargo job unless you set `CARGO_BUILD_JOBS`. Keep the app beside `libsweepersim_engine.so`, as the build leaves them in `target/release`.
 
 ## Package
 
@@ -58,7 +58,7 @@ bash tools/build-appimage.sh
 
 ## Test
 
-`--test` runs the model and scene validator, the engine's view tests, the shared-code and worker tests, the firmware verifier, a C interface check and the app's probes. The probes need a display.
+`--test` runs the model and scene validator, the engine's view and default-scene tests, the shared-code and worker tests, a C interface check and the app's probes. The probes need a display.
 
 | Probe | What it drives |
 | --- | --- |

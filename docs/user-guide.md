@@ -9,7 +9,7 @@ To build them: macOS in the [README](../README.md), [Windows](build-windows.md),
 | | macOS | Windows and Fedora |
 | --- | --- | --- |
 | At launch | Nothing runs. Choose **Run**. | A session is already running. |
-| Default session | The bundled S50 example libraries, or the emulated board if the app was built with your images | The small example firmware library |
+| Default session | The bundled S50 example libraries, or the emulated board if the app was built with your images | The S50 sweep example library, for both processors |
 | Scene | Default scene | Default scene |
 
 Then press **A · Start / Clean**. The physical keys work only while a session runs.
@@ -61,7 +61,7 @@ A session starts once every file its choices need is chosen.
 | Choice | macOS | Windows and Fedora |
 | --- | --- | --- |
 | Register library for one processor, emulation for the other | Yes | Yes |
-| Run two register libraries on the emulated S50 board | **Connect the libraries through the emulated board** | The same. The packages carry no example for the Linux processor: browse to your own |
+| Run two register libraries on the emulated S50 board | **Connect the libraries through the emulated board** | The same. The apps bring no example register library: browse to your own |
 | **Map saving** on the emulated R16 (the robot keeps its map) | Yes | Yes |
 | Record to a chosen file | No, runs are recorded automatically | Yes |
 
@@ -145,8 +145,8 @@ dist/SweeperSim.app/Contents/MacOS/SweeperSim --robot s6-pure
 | Option | Meaning |
 | --- | --- |
 | `--scene FILE` | Scene |
-| `--mcu FILE`, `--nav FILE` | Native libraries |
-| `--s50` | Start from the S50 example libraries and the default house |
+| `--library FILE` | One library for the whole robot |
+| `--mcu FILE`, `--nav FILE` | One library for each processor |
 | `--flash FILE` (`--firmware`) | STM32 image; alone it starts the MCU bench |
 | `--boot DIR` (`--linux-root`) | Linux directory; with `--flash`, the emulated board |
 | `--kernel FILE` | Kernel instead of the directory's `Image` |
@@ -157,7 +157,7 @@ dist/SweeperSim.app/Contents/MacOS/SweeperSim --robot s6-pure
 | `--isometric` | Start in the isometric view |
 | `--self-test NAME` | [Test probes](build-fedora.md#test) |
 
-`--s50` and `--last-board` replace the whole session, so put them first.
+`--last-board` replaces the whole session, so put it first.
 
 ```sh
 target/release/sweepersim-gtk --scene ROOM.json --flash STM32.bin --boot BOOT_DIR
