@@ -356,7 +356,7 @@
         </limit>
         <dynamics>
           <damping>0.039706</damping>
-          <friction>0.16</friction>
+          <friction>0.06</friction>
         </dynamics>
       </axis>
       <sim:rotor_inertia>0.00035</sim:rotor_inertia>
@@ -442,7 +442,7 @@
         </limit>
         <dynamics>
           <damping>0.039706</damping>
-          <friction>0.16</friction>
+          <friction>0.06</friction>
         </dynamics>
       </axis>
       <sim:rotor_inertia>0.00035</sim:rotor_inertia>
@@ -729,26 +729,21 @@
         </sim:electrical_channels>
       </sim:docking_ir_system>
     </sim:sensors>
-    <!-- The wheel motors with their gears, seen from the axle. The friction at
-         the axle above rests on the measured ratio of pressed to free wheel
-         current and on the estimated grip of the tyres. The resistance rests on
-         nothing measured: it is chosen so that, with that friction and the full
-         scale below, which give the measured pair of currents, the wheels still
-         reach 0.27 m/s. The constants are estimates that give 11.33 rad/s at
-         14.4 V; the 0.45 Nm above caps the torque. -->
+    <!-- The wheel motors with their gears, seen from the axle: unconfirmed,
+         chosen to give the 0.45 Nm and 11.33 rad/s above at 14.4 V. -->
     <sim:wheel_motor>
-      <sim:resistance_ohm>28</sim:resistance_ohm>
+      <sim:resistance_ohm>40.7</sim:resistance_ohm>
       <sim:back_emf_v_per_rad_s>1.27</sim:back_emf_v_per_rad_s>
       <sim:torque_nm_per_a>1.27</sim:torque_nm_per_a>
       <sim:reference_v>14.4</sim:reference_v>
     </sim:wheel_motor>
     <!-- Motor currents reach the converter's 1.8 V through full scales in mA.
-         The wheels' is such that a wheel rolling freely reads the 0.28 V
-         measured on a K10+. The others are unconfirmed: the fan reads about
+         The wheels' is such that a wheel rolling freely reads about 0.1 V, which
+         is what a K10+ reads driving straight. The others are unconfirmed: the fan reads about
          0.3 V, the main brush 0.1 V and the side brush 0.06 V at any duty. The
          tachometer is an estimate too. -->
     <sim:motor_feedback>
-      <sim:current_ma>813 813 6000 9000 4400</sim:current_ma>
+      <sim:current_ma>850 850 6000 9000 4400</sim:current_ma>
       <sim:fan_counts>683 683</sim:fan_counts>
       <sim:main_brush_counts>228 228</sim:main_brush_counts>
       <sim:side_brush_counts>137 137</sim:side_brush_counts>
