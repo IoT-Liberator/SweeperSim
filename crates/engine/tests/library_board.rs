@@ -26,6 +26,9 @@ fn a_library_run_builds_no_chip() {
         pace: Pace::Maximum,
         coupling: Coupling::Parallel,
         recording: RecordingConfig { max_trace_bytes: NonZeroU64::new(1 << 30).unwrap(), signal_interval: None },
+        battery_soc: None,
+        board: Default::default(),
+        libraries: Default::default(),
         end: Some(end),
     };
     let before = s50_stm32::mcus_built();

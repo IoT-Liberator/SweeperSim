@@ -4,7 +4,7 @@
 //! Every value comes straight from the runner, so stamps are exact and two runs
 //! with the same inputs publish the same events.
 
-use super::{Advanced, Happening, InputError, Observed, Processors, Robot, Setup};
+use super::{Advanced, Happening, InputError, Observed, Processors, Robot, SessionOption, Setup};
 use crate::{
     library_runner::engine::{Engine, ObserverText, TickReport, POSE_MS, SCAN_MS},
     processor::{Inspect, Inspected},
@@ -16,6 +16,9 @@ use std::{io::Write, num::NonZeroU64, sync::Arc};
 
 const MS: u64 = 1_000_000;
 const BUTTONS: [&str; 3] = ["start", "dock", "spot"];
+/// What a session of firmware libraries takes beside its libraries' own
+/// options.
+pub(crate) const TAKES: &[SessionOption] = &[SessionOption::Seed, SessionOption::SampleInterval];
 
 /// The clock of a robot with libraries for `processors` after `ms` ticks.
 pub(crate) fn clock(ms: u64, processors: &[ProcessorSpec]) -> Clock {

@@ -89,23 +89,6 @@ fn pg13_uart_only_keeps_existing_interval_start_and_backlog_deadline() {
     assert_eq!(bench.events, [[36, 3, 40, 0], [661, 3, 41, 0], [1286, 3, 42, 0]]);
 }
 
-#[test]
-fn scene_accepts_optional_finite_edge_only() {
-    let line = "lidar 2 1 0.5 0.25 0.25 0 .#";
-    let scene = Scene::parse(line).unwrap();
-    assert_eq!((scene.width, scene.height), (2, 1));
-    assert_eq!(scene.grid, ".#");
-    assert_eq!(scene.edge, None);
-    assert_eq!(
-        Scene::parse(&format!("{line} 0 1 2 3")).unwrap().edge,
-        Some([0.0, 1.0, 2.0, 3.0])
-    );
-    for suffix in [" 0", " 0 1 2 NaN", " 0 1 2 3 extra"] {
-        assert!(Scene::parse(&format!("{line}{suffix}")).is_none());
-    }
-    assert!(Scene::parse("step 123").is_none());
-}
-
 #[path = "../../../../../tests/common/echo.rs"]
 mod echo;
 

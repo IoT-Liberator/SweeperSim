@@ -5,7 +5,7 @@
 //! session drives the robot it opens through [`Robot`].
 
 mod custom;
-mod library;
+pub(crate) mod library;
 mod mijia_g1;
 pub(crate) mod roborock_s50;
 mod roborock_s6_pure;
@@ -163,6 +163,28 @@ pub(crate) trait Robot {
     fn finish(&mut self, out: &mut Vec<Happening>) -> Result<(), String>;
 }
 
+/// An option of a session that only some of what can run takes. A session in
+/// which nothing reads one refuses it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SessionOption {
+    /// The seed of the body's noise.
+    Seed,
+    /// How often ground-truth and actuator samples are published.
+    SampleInterval,
+    /// Two chips taking turns instead of running beside each other.
+    SerialCoupling,
+    /// The guest code a slice of an emulated Linux buys.
+    Speed,
+    /// The phone app's "Map saving" of an emulated Linux.
+    MapSaving,
+    /// The magnetic field an emulated Linux reads.
+    MagneticField,
+    /// The sensor view and the free deadlines of a test bench.
+    BoardAccess,
+    /// The one press an emulated Linux is given before its start.
+    TimedPress,
+}
+
 /// What the program knows of a model: the one place that chooses by a board.
 pub(crate) struct Class {
     /// The `sim:board` of its descriptions.
@@ -171,6 +193,10 @@ pub(crate) struct Class {
     pub emulated: bool,
     /// A register library can take an emulated processor's place.
     pub register_libraries: bool,
+    /// What a session of the board's own processors takes, given the robot
+    /// and what fills its slots. Sessions of firmware libraries are alike
+    /// on every board ([`library::TAKES`]).
+    pub takes: fn(&Description, &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption],
     pub open: fn(Setup) -> Result<Box<dyn Robot>, String>,
 }
 

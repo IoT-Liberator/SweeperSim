@@ -14,7 +14,7 @@ fn scene_command_round_trip() {
     assert_eq!(scene.start, [0.25, 0.25, 1.5]);
     assert_eq!(scene.edge, Some([0.0, 1.0, 2.0, 1.0]));
     assert_eq!(SceneSpec::parse("lidar 1 1 1 0 0 0 .").unwrap().edge, None);
-    for bad in ["", "scene 1 1 1 0 0 0 .", "lidar 1 1 1 0 0 0", "lidar 1 1 1 0 0 0 . 1 2 3 4 5"] {
+    for bad in ["", "step 123", "scene 1 1 1 0 0 0 .", "lidar 1 1 1 0 0 0", "lidar 1 1 1 0 0 0 . 1", "lidar 1 1 1 0 0 0 . 1 2 3 NaN", "lidar 1 1 1 0 0 0 . 1 2 3 4 5"] {
         assert!(SceneSpec::parse(bad).is_err(), "{bad}");
     }
 }

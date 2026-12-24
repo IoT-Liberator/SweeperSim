@@ -22,7 +22,7 @@
 #[path = "common/files.rs"]
 mod files;
 
-use sweepersim_engine::host::{robot_model, CreateOptions, EngineHost, HostSettings};
+use sweepersim_engine::host::{robot_model, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
@@ -266,6 +266,9 @@ fn native_config(end_s: u64) -> SessionConfig {
         pace: Pace::Maximum,
         coupling: Coupling::Parallel,
         recording: RecordingConfig { max_trace_bytes: NonZeroU64::new(1 << 30).unwrap(), signal_interval: None },
+        battery_soc: None,
+        board: Default::default(),
+        libraries: Default::default(),
         end: Some(VirtualTime(end_s * S)),
     }
 }
@@ -592,7 +595,7 @@ fn a_native_session_beside_an_emulated_one_matches_its_solo_run() {
     .collect();
     let observer = Box::new(std::fs::File::create(&text).unwrap());
     let emulated = host
-        .create_with(SessionRole::Independent, CreateSession::Config(config), CreateOptions { observer_text: Some(observer), ..CreateOptions::default() })
+        .create_observed(SessionRole::Independent, CreateSession::Config(config), Some(observer))
         .unwrap();
     let key = emulated.info().unwrap().key;
     emulated.start(key).unwrap();
@@ -638,7 +641,7 @@ fn two_emulated_sessions_at_once_each_match_their_solo_run() {
             let text = scratch(name);
             let observer = Box::new(std::fs::File::create(&text).unwrap());
             let session = host
-                .create_with(SessionRole::Independent, CreateSession::Config(config()), CreateOptions { observer_text: Some(observer), ..CreateOptions::default() })
+                .create_observed(SessionRole::Independent, CreateSession::Config(config()), Some(observer))
                 .unwrap();
             let key = session.info().unwrap().key;
             (session, key, text)

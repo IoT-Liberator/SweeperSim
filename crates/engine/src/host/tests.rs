@@ -75,7 +75,7 @@ fn fake(setup: Setup, fault: FakeFault) -> Result<Box<dyn Robot>, String> {
 }
 
 const fn class(open: fn(Setup) -> Result<Box<dyn Robot>, String>) -> Class {
-    Class { board: "", emulated: false, register_libraries: false, open }
+    Class { board: "", emulated: false, register_libraries: false, takes: |_, _| &[], open }
 }
 const RUNS: Class = class(|setup| fake(setup, FakeFault::Nothing));
 const FAILS_TO_LOAD: Class = class(|_| Err("cannot load".into()));
@@ -120,6 +120,9 @@ fn config(end: Option<u64>) -> SessionConfig {
         pace: Pace::Maximum,
         coupling: Coupling::Parallel,
         recording: RecordingConfig { max_trace_bytes: NonZeroU64::new(1 << 20).unwrap(), signal_interval: None },
+        battery_soc: None,
+        board: Default::default(),
+        libraries: Default::default(),
         end: end.map(|ms| VirtualTime(ms * MS)),
     }
 }
@@ -415,9 +418,12 @@ fn configuration_is_validated_before_anything_loads() {
     assert_eq!(session.info().unwrap().mode, RunMode::VendorEmulated);
     // The AP speed is for an emulated AP; a native session refuses it.
     assert!(ApSpeed::parse("4").unwrap().is_default() && ApSpeed::default().to_string() == "4");
-    let slower = || CreateOptions { ap_speed: ApSpeed::parse("1").unwrap(), ..CreateOptions::default() };
-    assert!(equipped.create_with(SessionRole::Independent, CreateSession::Config(emulated.clone()), slower()).is_ok());
-    match equipped.create_with(SessionRole::Independent, CreateSession::Config(native_config(&scene, &library)), slower()) {
+    let slower = |mut config: SessionConfig| {
+        config.board.ap_speed = ApSpeed::parse("1").unwrap();
+        equipped.create(SessionRole::Independent, CreateSession::Config(config))
+    };
+    assert!(slower(emulated.clone()).is_ok());
+    match slower(native_config(&scene, &library)) {
         Err(SessionError::InvalidArgument { detail }) => assert!(detail.contains("AP speed"), "{detail}"),
         other => panic!("{:?}", other.map(|_| ())),
     }
@@ -657,4 +663,84 @@ fn a_virtualised_processor_offers_its_keys_and_no_cap_fault() {
     assert!(!capabilities.fault_kinds.contains("cap_pressed"));
     assert!(capabilities.fault_kinds.contains("bin_removed"), "{:?}", capabilities.fault_kinds);
     assert_eq!(capabilities.buttons, ["dock", "start"].map(String::from).into());
+}
+
+#[test]
+fn an_unused_seed_is_refused() {
+    let scene = scene_file("seed");
+    let any = scene.clone();
+    let host = EngineHost::new(HostSettings {
+        unicorn_library: Some(any.clone()),
+        shim_dir: Some(std::env::temp_dir()),
+        unicorn_worker: Some(any.clone()),
+    });
+    let mut emulated = native_config(&scene, &any);
+    emulated.slots.insert(SlotId("ap".into()), SlotImage::Vendor {
+        artifacts: ImageArtifacts::BootDirectory { root: std::env::temp_dir(), kernel: None },
+    });
+    emulated.slots.insert(SlotId("mcu".into()), SlotImage::Vendor { artifacts: ImageArtifacts::Raw(any.clone()) });
+    emulated.seed = 7;
+    match host.create(SessionRole::Independent, CreateSession::Config(emulated)) {
+        Err(SessionError::Unsupported { detail, .. }) => assert!(detail.contains("seed"), "{detail}"),
+        other => panic!("a seed nothing reads was taken: {:?}", other.map(|_| ())),
+    }
+    let _ = std::fs::remove_file(scene);
+}
+
+#[test]
+fn an_option_nothing_reads_is_refused_by_name() {
+    let scene = scene_file("options");
+    let host = EngineHost::new(HostSettings {
+        unicorn_library: Some(scene.clone()),
+        shim_dir: Some(std::env::temp_dir()),
+        unicorn_worker: Some(scene.clone()),
+    });
+    let refused = |config: SessionConfig, names: &str| {
+        match host.create(SessionRole::Independent, CreateSession::Config(config)) {
+            Err(SessionError::Unsupported { detail, .. } | SessionError::InvalidArgument { detail }) => {
+                assert!(detail.contains(names), "{names}: {detail}")
+            }
+            other => panic!("{names}: {:?}", other.map(|_| ())),
+        }
+    };
+    let native = native_config(&scene, &scene);
+    let mut emulated = native.clone();
+    emulated.slots.insert(SlotId("ap".into()), SlotImage::Vendor {
+        artifacts: ImageArtifacts::BootDirectory { root: std::env::temp_dir(), kernel: None },
+    });
+    emulated.slots.insert(SlotId("mcu".into()), SlotImage::Vendor { artifacts: ImageArtifacts::Raw(scene.clone()) });
+    let interval = |mut config: SessionConfig| {
+        config.recording.signal_interval = Some(VirtualDuration(10 * MS));
+        config
+    };
+    refused(interval(emulated.clone()), "sample interval");
+    let mut serial = native.clone();
+    serial.coupling = Coupling::Serial;
+    refused(serial, "serial coupling");
+    let mut bench = native.clone();
+    bench.board.board_access = true;
+    refused(bench, "board access");
+    let mut pressed = native.clone();
+    pressed.board.start_press_at = Some(VirtualTime(20 * MS));
+    refused(pressed, "timed press");
+    let mut library = emulated.clone();
+    library.slots.insert(SlotId("ap".into()), SlotImage::RegisterLibrary { path: scene.clone() });
+    library.board.magnetic_field_ut = Some("20,0,-44".parse().unwrap());
+    refused(library, "magnetic field");
+
+    // A robot with one processor takes the seed and the interval, and a
+    // caller that asks every board for the same leaves it what it takes.
+    let mut single = interval(config(Some(1000)));
+    single.robot = robot_model(Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/k10-plus/robot.sdf"))).unwrap();
+    single.scene.asset = scene.clone();
+    let flash = SlotImage::Custom { artifacts: ImageArtifacts::FlashImage(scene.clone()) };
+    single.slots.insert(SlotId("linux".into()), flash);
+    single.seed = 7;
+    request_board_features(&mut single, true, VirtualTime(20 * MS));
+    assert_eq!(single.board, BoardOptions::default());
+    assert!(host.create(SessionRole::Independent, CreateSession::Config(single)).is_ok());
+    let mut board = emulated;
+    request_board_features(&mut board, true, VirtualTime(20 * MS));
+    assert!(board.board.board_access && board.board.start_press_at.is_some());
+    let _ = std::fs::remove_file(scene);
 }

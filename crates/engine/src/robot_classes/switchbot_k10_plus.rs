@@ -16,8 +16,9 @@ mod session;
 mod tests;
 mod wiring;
 
-use super::{library::LibraryRobot, Class, ClassOptions, Processors, Robot as Session, Setup};
+use super::{library::LibraryRobot, Class, ClassOptions, Processors, Robot as Session, SessionOption, Setup};
 use crate::{
+    session::{SlotId, SlotImage},
     physics::disturbances::Disturbance,
     processor::{Happened, Level, Processor, Value},
     robot::{self, Robot},
@@ -29,12 +30,18 @@ use crate::{
     tick,
     world::{Change, Outputs, Room, World},
 };
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 use sweepersim_chip_rockchip_rk3308 as chip;
 use wiring::Wiring;
 
 pub(super) const CLASS: Class =
-    Class { board: "switchbot_k10_plus", emulated: true, register_libraries: false, open };
+    Class { board: "switchbot_k10_plus", emulated: true, register_libraries: false, takes, open };
+
+/// The one processor is virtualised: its body draws seeded noise and its
+/// samples come at the interval asked for.
+fn takes(_: &Robot, _: &BTreeMap<SlotId, SlotImage>) -> &'static [SessionOption] {
+    &[SessionOption::Seed, SessionOption::SampleInterval]
+}
 
 fn open(setup: Setup) -> Result<Box<dyn Session>, String> {
     if !matches!(setup.options, ClassOptions::None) {

@@ -9,7 +9,7 @@
 //! A trace leaves out the spans with duty 0 0, no change inside and a pose
 //! equal to the last printed one; they are replayed as zero-duty spans from
 //! the gaps between ticks, and must leave the pose where it was.
-use crate::{robot_classes::roborock_s50::mcu::thread, physics, world::{self, Outputs, Room, World}};
+use crate::{library_runner::engine::SceneSpec, physics, world::{self, Outputs, World}};
 
 /// What a replay found.
 #[derive(Debug, Default, PartialEq)]
@@ -89,10 +89,8 @@ pub(crate) fn replay(
     let mut world = World::new(robot);
     world.start(0, &Unpowered);
     if let Some(line) = scene {
-        let (line, ground) = crate::scene::geometry_files::GroundSpec::split(line)?;
-        let s = thread::Scene::parse(line).ok_or("expected lidar W H CELL X Y YAW GRID [X1 Y1 X2 Y2] [mesh=PATH] [surface=PATH]")?;
-        let room = Room { width: s.width, height: s.height, cell: s.cell, at: s.at, grid: s.grid, edge: s.edge, ground: &ground };
-        let room = world.survey(0, &room)?;
+        let spec = SceneSpec::parse(line)?;
+        let room = world.survey(0, &spec.room())?;
         world.enter(0, room, &Unpowered);
     }
     let phy = world.physics.as_ref().expect("a moving body");

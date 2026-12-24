@@ -7,6 +7,7 @@ use crate::processor::allwinner_r16::AP_CLOCK;
 use crate::processor::{Inspect, Inspected};
 use crate::{
     processor::{Processor, Value},
+    library_runner::engine::SceneSpec,
     sensors::lidar::Table,
     McuHalf, Options,
 };
@@ -241,58 +242,8 @@ fn advance(rx: ApInputs, bench: &mut McuHalf, opts: &Options, ticks: u64) -> Res
     Ok(())
 }
 
-pub(crate) struct Scene<'a> {
-    pub width: usize,
-    pub height: usize,
-    pub cell: f64,
-    pub at: [f64; 3],
-    pub grid: &'a str,
-    pub edge: Option<[f64; 4]>,
-}
-
-impl<'a> Scene<'a> {
-    pub(crate) fn parse(line: &'a str) -> Option<Self> {
-        let mut args = line.split_ascii_whitespace();
-        if args.next()? != "lidar" {
-            return None;
-        }
-        let width = args.next()?.parse().ok()?;
-        let height = args.next()?.parse().ok()?;
-        let cell = args.next()?.parse().ok()?;
-        let at = [
-            args.next()?.parse().ok()?,
-            args.next()?.parse().ok()?,
-            args.next()?.parse().ok()?,
-        ];
-        let grid = args.next()?;
-        let edge = if let Some(first) = args.next() {
-            let edge: [f64; 4] = [
-                first.parse().ok()?,
-                args.next()?.parse().ok()?,
-                args.next()?.parse().ok()?,
-                args.next()?.parse().ok()?,
-            ];
-            if !edge.iter().all(|n| n.is_finite()) {
-                return None;
-            }
-            Some(edge)
-        } else {
-            None
-        };
-        args.next().is_none().then_some(Self {
-            width,
-            height,
-            cell,
-            at,
-            grid,
-            edge,
-        })
-    }
-}
-
 fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::sync::Arc<crate::robot::Robot>) -> Result<McuHalf, String> {
-    let (line, ground) = crate::scene::geometry_files::GroundSpec::split(line)?;
-    let scene = Scene::parse(line).ok_or("expected lidar W H CELL X Y YAW GRID [X1 Y1 X2 Y2] [mesh=PATH] [surface=PATH]")?;
+    let scene = SceneSpec::parse(line)?;
     let mut bench = if let Some(path) = processor {
         use crate::library_runner::register_library::{RegisterLibrary, MCU, S50};
         let mut b = McuHalf::for_robot(robot)?;
@@ -306,7 +257,7 @@ fn initialize(opts: &Options, processor: Option<&Path>, line: &str, robot: std::
         McuHalf::boot(opts, &bytes, robot)?
     };
     bench.drive(0.0, 0.0);
-    bench.attach_scene((scene.width, scene.height, scene.cell), scene.grid, scene.at, scene.edge, &ground)?;
+    bench.attach_scene((scene.width, scene.height, scene.cell), &scene.grid, scene.start, scene.edge, &scene.ground)?;
     // Match the initial live lidar snapshot, consuming no simulated time.
     bench.world.observe(bench.ticks);
     Ok(bench)

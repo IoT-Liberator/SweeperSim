@@ -464,6 +464,9 @@ fn two_robots_in_turn() {
                 max_trace_bytes: std::num::NonZeroU64::new(1 << 20).unwrap(),
                 signal_interval: None,
             },
+            battery_soc: None,
+            board: Default::default(),
+            libraries: Default::default(),
             end: Some(VirtualTime(200_000_000)),
         };
         let session = host

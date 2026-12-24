@@ -10,12 +10,13 @@
 
 mod handle;
 pub mod json;
+mod options;
 mod session_loop;
 mod store;
 
 pub(crate) use handle::Command;
 pub(crate) use session_loop::{drive, Commands, Done, Manner};
-/// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
+/// Guest code per AP slice, for emulated sessions (`BoardOptions::ap_speed`).
 pub use crate::processor::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
@@ -47,59 +48,10 @@ pub struct HostSettings {
     pub unicorn_worker: Option<PathBuf>,
 }
 
-/// Adapter-only options outside the contract.
-#[derive(Default)]
-pub struct CreateOptions {
-    /// Receives the observer text projection of the run: the lines the v1
-    /// entry points print, minus the replies to the adapter's own pause and
-    /// trace commands. A migration aid for parity checks.
-    pub observer_text: Option<Box<dyn Write + Send>>,
-    /// Emulated sessions only: how much guest code a 0.5 ms slice of AP time
-    /// buys, as a multiple of the original model's (see `ApSpeed`; the default
-    /// is 4, a native session refuses any other value).
-    pub ap_speed: ApSpeed,
-    /// Emulated sessions only: the phone app's "Map saving" on the robot's
-    /// fresh data partition. Off by default.
-    pub map_saving: bool,
-    /// Optional headless override of the scene's field in microtesla.
-    pub magnetic_field_ut: Option<MagneticField>,
-    /// The pack's state of charge at time zero, 0..1; none is the model's.
-    pub battery_soc: Option<f64>,
-    /// Native sessions of a two-processor robot: the processor link instead
-    /// of same-step delivery.
-    pub link: Option<LinkConfig>,
-    /// Native sessions: record what each library is given and returns.
-    pub record: Option<RecordInputs>,
-    /// Native sessions: the directory where the slots' persistent storage is
-    /// read from and written back to.
-    pub storage: Option<PathBuf>,
-    /// Emulated sessions only, for a test bench: publish the board's sensor
-    /// view as signals under the names of `docs/firmware-names.md`, and allow any virtual time as a `run_until`
-    /// deadline (the board pauses at the first AP slice at or after it).
-    pub board_access: bool,
-    /// Emulated sessions only: the one time at which a Start/Clean press may be
-    /// asked for before the start, and at which it then lands exactly. A board
-    /// that boots Linux takes no other timed input but faults; none takes none.
-    pub start_press_at: Option<VirtualTime>,
-}
-
 pub use crate::library_runner::link::{LinkConfig, LinkFaultKind, LinkFaultRule};
+pub use options::request_board_features;
+pub use crate::session::RecordInputs;
 pub use crate::library_runner::engine::replay::{recorded_processors, replay, Difference as ReplayDifference, Report as ReplayReport};
-
-/// A recording of what the libraries are given and answer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RecordInputs {
-    pub path: PathBuf,
-    /// First step (1 ms) recorded. A replay starts its libraries fresh, so
-    /// only a recording from 0 reproduces a stateful firmware.
-    pub from_ms: u64,
-    /// First step not recorded.
-    pub to_ms: Option<u64>,
-    /// Recording ends at the first step boundary past this size.
-    pub max_bytes: u64,
-    /// Only the steps of one slot, 0 AP or 1 MCU.
-    pub slot: Option<u8>,
-}
 
 /// The fault and disturbance kinds, each with its targets and numeric
 /// parameters, for `Input::Fault` with a `FaultTarget::ModelPart`.
@@ -593,8 +545,8 @@ impl EngineHost {
         self.registry.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn build(&self, config: &SessionConfig, options: &CreateOptions) -> SessionResult<Built> {
-        if options.battery_soc.is_some_and(|soc| !(0.0..=1.0).contains(&soc)) {
+    fn build(&self, config: &SessionConfig) -> SessionResult<Built> {
+        if config.battery_soc.is_some_and(|soc| !(0.0..=1.0).contains(&soc)) {
             return invalid("the battery's state of charge lies in 0..1");
         }
         // A session's model belongs to it: read it once.
@@ -607,8 +559,7 @@ impl EngineHost {
         let filled = config.slots.iter().map(|(slot, image)| (slot.0.as_str(), kind_of(image))).collect();
         check_set(&choice.robot, &filled)?;
         let Some(mode) = config.mode() else { return invalid("no processor slot is filled") };
-        if mode != RunMode::Native
-            && (options.link.is_some() || options.record.is_some() || options.storage.is_some())
+        if mode != RunMode::Native && config.libraries != LibraryOptions::default()
         {
             return unsupported("create", "link, storage and recordings belong to sessions of firmware libraries");
         }
@@ -640,15 +591,7 @@ impl EngineHost {
                     Some(interval) if interval.0 >= MS && interval.0 % MS == 0 => interval.0 / MS,
                     Some(_) => return invalid("native samples are whole milliseconds"),
                 };
-                if options.magnetic_field_ut.is_some() {
-                    return invalid("the magnetic field override requires an emulated AP");
-                }
-                if !options.ap_speed.is_default() {
-                    return invalid("the AP speed applies to an emulated AP; a native session has none");
-                }
-                if options.map_saving {
-                    return invalid("Map saving applies to an emulated AP; a native session has none");
-                }
+                options::check(&choice.robot, config)?;
                 let hash = |bytes: &[u8]| format!("fnv1a64:{:016x}", crate::fnv1a64(bytes));
                 let scene_bytes = std::fs::read(&config.scene.asset)
                     .map_err(|e| SessionError::InvalidArgument { detail: format!("scene: {e}") })?;
@@ -663,17 +606,17 @@ impl EngineHost {
                 let libraries = config.slots.keys().map(|slot| Ok((slot.0.clone(), library(&slot.0)?))).collect::<SessionResult<Vec<_>>>()?;
                 let mut graph = crate::library_runner::engine::Graph::of(selected, &libraries)
                     .map_err(|detail| SessionError::InvalidArgument { detail })?;
-                if let Some(link) = &options.link {
+                if let Some(link) = &config.libraries.link {
                     link.check().map_err(|detail| SessionError::InvalidArgument { detail })?;
                     if let Err(detail) = graph.join(link.clone()) {
                         return unsupported("create", detail);
                     }
                 }
-                graph.storage = options.storage.clone();
+                graph.storage = config.libraries.storage.clone();
                 graph.seed = config.seed;
-                graph.record = options.record.clone();
+                graph.record = config.libraries.record.clone();
                 graph.identity = identity;
-                let battery_soc = options.battery_soc;
+                let battery_soc = config.battery_soc;
                 let initial = crate::robot_classes::library_clock(0, &processors);
                 let class = crate::robot_classes::class_of(graph.robot.board.as_deref());
                 let setup = move || crate::robot_classes::Setup {
@@ -707,10 +650,10 @@ impl EngineHost {
                     && !config.slots.contains_key(&SlotId(board_slots(&choice.robot)[0].clone()))) =>
             {
                 let robot = Arc::new(choice.robot);
-                self.build_images(config, robot, mode, spec, scene_state, options, start)
+                self.build_images(config, robot, mode, spec, scene_state, start)
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
-                self.build_emulated(config, Arc::new(choice.robot), mode, command, start, scene_state, options, processors)
+                self.build_emulated(config, Arc::new(choice.robot), mode, spec, command, start, scene_state, processors)
             }
         }
     }
@@ -723,21 +666,12 @@ impl EngineHost {
         mode: RunMode,
         spec: crate::library_runner::engine::SceneSpec,
         scene_state: Arc<SceneState>,
-        options: &CreateOptions,
         start: Pose,
     ) -> SessionResult<Built> {
         let names = board_slots(&robot);
         // The board's MCU without its Linux processor.
         let alone = robot.topology() == Topology::Distributed;
-        // Board access asks for any deadline, which this session has anyway.
-        if options.magnetic_field_ut.is_some() || options.map_saving || !options.ap_speed.is_default() {
-            let detail = if alone {
-                "the MCU alone takes no option of the Linux processor"
-            } else {
-                "this robot takes no option of the S50's board"
-            };
-            return unsupported("create", detail);
-        }
+        options::check(&robot, config)?;
         for (slot, image) in &config.slots {
             match (alone, image.artifacts()) {
                 (true, Some(ImageArtifacts::Raw(firmware))) => existing(firmware, "MCU image")?,
@@ -764,10 +698,10 @@ impl EngineHost {
         } else {
             (images_for(config), "robot")
         };
-        let board_view = options.board_access;
+        let board_view = config.board.board_access;
         let processors = robot.processors.clone();
         let floors = robot.floor_names();
-        let (seed, battery_soc) = (config.seed, options.battery_soc);
+        let (seed, battery_soc) = (config.seed, config.battery_soc);
         let class = crate::robot_classes::class_of(robot.board.as_deref());
         let setup = move || crate::robot_classes::Setup {
             processors: crate::robot_classes::Processors::Images {
@@ -806,17 +740,18 @@ impl EngineHost {
         config: &SessionConfig,
         robot: Arc<Robot>,
         mode: RunMode,
+        spec: crate::library_runner::engine::SceneSpec,
         scene: String,
         start: Pose,
         scene_state: Arc<SceneState>,
-        options: &CreateOptions,
         processors: Vec<ProcessorSpec>,
     ) -> SessionResult<Built> {
         let names = board_slots(&robot);
         let floors = robot.floor_names();
         let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];
-        let mut capabilities = emulated_for(&names, options.start_press_at);
-        if options.board_access {
+        options::check(&robot, config)?;
+        let mut capabilities = emulated_for(&names, config.board.start_press_at);
+        if config.board.board_access {
             capabilities.deadlines = DeadlineSupport::Any { resolution: VirtualDuration(500_000) };
         }
         // Only an image its owner calls their own can be read back.
@@ -848,13 +783,6 @@ impl EngineHost {
         // Never locate a worker, Linux directory or shared emulator for a
         // local AP. Empty observer config fields are completely unused there.
         let (unicorn, shim, worker) = if ap_is_library {
-            capabilities.input_landing = LandingSupport::NextBoundary { preloaded: vec![] };
-            if options.ap_speed != ApSpeed::default() {
-                return unsupported("create", "AP speed budgets apply only to emulation");
-            }
-            if options.map_saving {
-                return unsupported("create", "Map saving applies only to an emulated Linux");
-            }
             (PathBuf::new(), PathBuf::new(), None)
         } else {
             match artifacts(ap_slot) {
@@ -877,11 +805,8 @@ impl EngineHost {
         if let Pace::Factor(_) = config.pace {
             return unsupported("create", "the board paces at 1x or not at all");
         }
-        let spec = crate::library_runner::engine::SceneSpec::parse(&scene)
-            .map_err(|detail| SessionError::InvalidArgument { detail })?;
-        // A board that boots Linux takes its one timed press before the start;
-        // a library in its place takes presses as they come.
-        let scheduled = options.start_press_at.filter(|_| !ap_is_library).map(|at| session_loop::Scheduled {
+        // A board that boots Linux takes its one timed press before the start.
+        let scheduled = config.board.start_press_at.map(|at| session_loop::Scheduled {
             at,
             button: "start",
             refusal: format!("the board schedules only one Start/Clean press, at {} s", at.0 as f64 / 1e9),
@@ -889,11 +814,10 @@ impl EngineHost {
         let class = crate::robot_classes::class_of(robot.board.as_deref());
         let images: BTreeMap<String, SlotImage> =
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
-        let (seed, battery_soc) = (config.seed, options.battery_soc);
-        let chosen = (config.coupling == Coupling::Parallel, options.ap_speed, options.map_saving,
-            options.magnetic_field_ut, options.board_access);
+        let (seed, battery_soc) = (config.seed, config.battery_soc);
+        let chosen = (config.coupling == Coupling::Parallel, config.board);
         let setup = move || {
-            let (parallel, speed, map_saving, magnetic_field_ut, board_view) = chosen;
+            let (parallel, board) = chosen;
             crate::robot_classes::Setup {
                 processors: crate::robot_classes::Processors::Images { robot: robot.clone(), images: images.clone(), seed },
                 scene: spec.clone(),
@@ -911,10 +835,10 @@ impl EngineHost {
                     shim: shim.clone(),
                     worker: worker.clone(),
                     parallel,
-                    speed,
-                    map_saving,
-                    magnetic_field_ut,
-                    board_view,
+                    speed: board.ap_speed,
+                    map_saving: board.map_saving,
+                    magnetic_field_ut: board.magnetic_field_ut,
+                    board_view: board.board_access,
                     ..Default::default()
                 }),
             }
@@ -930,17 +854,19 @@ impl EngineHost {
         Ok(Built { mode, processors, floors, plan, capabilities, start })
     }
 
-    /// `create` with adapter-only options.
-    pub fn create_with(
+    /// `create` with a receiver of the observer text projection of the run:
+    /// the lines the old C functions print, minus the replies to a caller's
+    /// own pause and trace commands.
+    pub fn create_observed(
         &self,
         role: SessionRole,
         request: CreateSession,
-        options: CreateOptions,
+        observer: Option<Box<dyn Write + Send>>,
     ) -> SessionResult<Arc<dyn Session>> {
         let CreateSession::Config(config) = request else {
             return unsupported("create", "replay needs the run record (migration step 6)");
         };
-        let built = self.build(&config, &options)?;
+        let built = self.build(&config)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
             return Err(SessionError::InvalidState {
@@ -970,7 +896,7 @@ impl EngineHost {
             plan: built.plan,
             initial,
             start: built.start,
-            observer: options.observer_text,
+            observer,
             processors: built.processors,
             floors: built.floors,
         }));
@@ -1061,7 +987,7 @@ impl SessionHost for EngineHost {
     }
 
     fn create(&self, role: SessionRole, request: CreateSession) -> SessionResult<Arc<dyn Session>> {
-        self.create_with(role, request, CreateOptions::default())
+        self.create_observed(role, request, None)
     }
 
     fn list(&self) -> SessionResult<Vec<SessionInfo>> {
