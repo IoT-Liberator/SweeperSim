@@ -109,11 +109,7 @@ private struct SceneContent: View {
         let _ = source.attach(run.truth)
         let _ = source.push(pose, scene: "\(sceneFile.source) \(run.robot.value)")
         let at = pose ?? sceneFile.start
-        let camera = SceneProjection(
-          sceneFile: sceneFile, size: proxy.size, pose: at, quarter: lens.quarter, overhead: lens.overhead,
-          zoom: clampZoom(lens.zoom * pinch),
-          pan: CGSize(width: lens.pan.width + drag.width, height: lens.pan.height + drag.height),
-          follow: lens.follow && pose != nil, fixedCentre: lens.fixedCentre)
+        let camera = camera(sceneFile, proxy.size)
         let history = ScanHistory()
         let _ = history.setTrail(run.poseTrail)
         let _ = history.setBeams(run.scanBeams)
@@ -130,29 +126,6 @@ private struct SceneContent: View {
           .id("\(run.robot.value) \(run.robotReadings)")
           .frame(width: proxy.size.width, height: proxy.size.height)
           .allowsHitTesting(false)
-          if let dock = sceneFile.dock {
-            FollowShift(source: source, camera: camera, sample: at) { shifted in
-              Label(L.mechDock, systemImage: "bolt.fill")
-                .font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 3)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                .position(shifted.project(dock[0], dock[1], 0.1))
-                .allowsHitTesting(false)
-            }
-          }
-          // The robot's room numbers, where the dock's label is drawn too.
-          if ui.showRobotMap, let rooms = run.robotMap.rooms, let fit = run.robotMap.fit {
-            FollowShift(source: source, camera: camera, sample: at) { shifted in
-              ForEach(rooms.labels, id: \.id) { label in
-                let at = fit.scene(rooms.centreMM(label))
-                Text("\(label.id)").font(.caption.weight(.bold).monospacedDigit())
-                  .padding(.horizontal, 6).padding(.vertical, 3)
-                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                  .position(shifted.project(at.x, at.y, 0.1))
-                  .accessibilityLabel(Text("\(L.mapRooms) \(label.id)"))
-              }
-              .allowsHitTesting(false)
-            }
-          }
           Color.clear.contentShape(Rectangle())
             .gesture(
               DragGesture(minimumDistance: 3)
@@ -177,6 +150,13 @@ private struct SceneContent: View {
         .clipped()
       }
       .backgroundExtensionEffect()
+      // Above the effect, not under it: the copy the effect makes of its content
+      // did not paint a label again after the view changed, until something else
+      // changed it.
+      .overlay {
+        GeometryReader { proxy in labels(sceneFile, camera(sceneFile, proxy.size)) }
+          .clipped().allowsHitTesting(false)
+      }
     } else if let problem = ui.planProblem {
       ContentUnavailableView {
         Label(L.statusNoScene, systemImage: "house.slash")
@@ -189,6 +169,41 @@ private struct SceneContent: View {
       }
     } else {
       ProgressView(L.sceneLoading).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+  }
+
+  private func camera(_ sceneFile: SceneFile, _ size: CGSize) -> SceneProjection {
+    SceneProjection(
+      sceneFile: sceneFile, size: size, pose: pose ?? sceneFile.start, quarter: lens.quarter,
+      overhead: lens.overhead, zoom: clampZoom(lens.zoom * pinch),
+      pan: CGSize(width: lens.pan.width + drag.width, height: lens.pan.height + drag.height),
+      follow: lens.follow && pose != nil, fixedCentre: lens.fixedCentre)
+  }
+
+  /// The dock's name and the robot's room numbers, where the scene has them.
+  private func labels(_ sceneFile: SceneFile, _ camera: SceneProjection) -> some View {
+    let at = pose ?? sceneFile.start
+    return ZStack {
+      if let dock = sceneFile.dock {
+        FollowShift(source: source, camera: camera, sample: at) { shifted in
+          Label(L.mechDock, systemImage: "bolt.fill")
+            .font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 3)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .position(shifted.project(dock[0], dock[1], 0.1))
+        }
+      }
+      if ui.showRobotMap, let rooms = run.robotMap.rooms, let fit = run.robotMap.fit {
+        FollowShift(source: source, camera: camera, sample: at) { shifted in
+          ForEach(rooms.labels, id: \.id) { label in
+            let at = fit.scene(rooms.centreMM(label))
+            Text("\(label.id)").font(.caption.weight(.bold).monospacedDigit())
+              .padding(.horizontal, 6).padding(.vertical, 3)
+              .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+              .position(shifted.project(at.x, at.y, 0.1))
+              .accessibilityLabel(Text("\(L.mapRooms) \(label.id)"))
+          }
+        }
+      }
     }
   }
 
