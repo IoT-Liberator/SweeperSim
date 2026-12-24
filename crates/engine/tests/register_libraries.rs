@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! End-to-end processor slot checks. Build the public demos first as described
-//! in firmware/README.md. No Linux, worker, device or vendor files are used.
+//! Register libraries in the processor slots, with the two of
+//! `tests/registers`. No Linux, worker, device or vendor files are used.
 #[path = "common/abi.rs"]
 mod abi;
 #[path = "common/echo.rs"]
@@ -17,7 +17,7 @@ use std::{
 };
 
 fn plugin(name: &str) -> PathBuf {
-    let dir = env::var_os("SWEEPERSIM_NODE_EXAMPLE_DIR")
+    let dir = env::var_os("SWEEPERSIM_REGISTERS_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             Path::new(env!("CARGO_BIN_EXE_sweepersim"))
@@ -40,14 +40,27 @@ fn command() -> Command {
     c
 }
 
-fn run(ap: &Path, mode: &str, mcu: &Path, sync: &str) -> String {
+/// The arguments that put a register library into `slot`.
+fn registers(slot: &str, file: &Path) -> [String; 2] {
+    ["--processor".into(), format!("{slot}=registers:{}", file.display())]
+}
+
+/// What drives the microcontroller: a register library, or a raw image.
+enum Mcu<'a> {
+    Library(&'a Path),
+    Image(&'a Path),
+}
+
+fn run(ap: &Path, mcu: Mcu, sync: &str) -> String {
     let scratch = Scratch::new();
     let raw = scratch.0.join("observer.txt");
+    let mcu = match mcu {
+        Mcu::Library(file) => registers("mcu", file),
+        Mcu::Image(file) => ["--custom-firmware".into(), file.display().to_string()],
+    };
     let result = command()
-        .arg("--ap-node")
-        .arg(ap)
-        .arg(mode)
-        .arg(mcu)
+        .args(registers("ap", ap))
+        .args(mcu)
         .args(["--sync", sync, "--legacy-text"])
         .arg(&raw)
         .output()
@@ -87,16 +100,15 @@ fn trace(text: &str, channel: u64) -> Vec<(u64, u64)> {
 }
 
 #[test]
-#[ignore = "build the firmware workspace examples"]
 fn two_processor_libraries_and_a_real_thumb_echo() {
     let temp = Scratch::new();
-    let ap = plugin("sweepersim_node_s50_ap");
-    let mcu = plugin("sweepersim_fw_s50");
+    let ap = plugin("s50_ap_registers");
+    let mcu = plugin("s50_mcu_registers");
     let frame = temp.0.join("echo.bin");
     fs::write(&frame, echo()).unwrap();
     let mut baseline = None;
     for sync in ["serial", "parallel"] {
-        let text = run(&ap, "--mcu-node", &mcu, sync);
+        let text = run(&ap, Mcu::Library(&mcu), sync);
         assert!(text.contains("UART2 AP_TX=28 MCU_TX=7 pending=0 AP_pending=0"));
         let rx = trace(&text, 3);
         assert_eq!(rx.len(), 28);
@@ -143,7 +155,7 @@ fn two_processor_libraries_and_a_real_thumb_echo() {
             assert_eq!(observation, serial);
         }
     }
-    let text = run(&ap, "--custom-firmware", &frame, "serial");
+    let text = run(&ap, Mcu::Image(&frame), "serial");
     let rx = trace(&text, 3);
     let tx = trace(&text, 2);
     assert_eq!(rx.len(), 6);
@@ -151,10 +163,8 @@ fn two_processor_libraries_and_a_real_thumb_echo() {
     assert!(rx.iter().zip(tx).all(|(r, t)| r.0 < t.0 && r.1 == t.1));
     assert!(trace(&text, 6).is_empty() && trace(&text, 7).is_empty());
     let wrong = command()
-        .arg("--ap-node")
-        .arg(&mcu)
-        .arg("--mcu-node")
-        .arg(&ap)
+        .args(registers("ap", &mcu))
+        .args(registers("mcu", &ap))
         .output()
         .unwrap();
     assert_eq!(wrong.status.code(), Some(3));
@@ -169,7 +179,7 @@ fn cli_rejects_conflicting_slot_owners_before_loading_any_artifact() {
         ["--navigation-library", "b"],
     ] {
         let rejected = command()
-            .args(["--ap-node", "a", "--mcu-node", "b"])
+            .args(["--processor", "ap=registers:a", "--processor", "mcu=registers:b"])
             .args(extra)
             .output()
             .unwrap();
@@ -184,7 +194,6 @@ unsafe extern "C" fn collect(user: *mut std::ffi::c_void, data: *const u8, count
 // Link the C ABI from the same runtime as the desktop. Every launch here
 // uses a local AP so a failed path selection must never find Linux assets.
 #[test]
-#[ignore = "build the firmware workspace examples"]
 fn board_abi_inherits_each_unused_argument_independently() {
     use std::{ffi::CString, ptr::null};
     let scene = CString::new(format!("lidar 40 40 0.1 2 2 0 {}", ".".repeat(1600))).unwrap();
@@ -235,19 +244,19 @@ fn board_abi_inherits_each_unused_argument_independently() {
                     1
                 );
             }
-            let ap = sweepersim_engine::nodes::AP;
-            let mcu = sweepersim_engine::nodes::MCU;
+            let ap = sweepersim_engine::registers::AP;
+            let mcu = sweepersim_engine::registers::MCU;
             assert_eq!(
                 sweepersim_native_processor_v1(
                     session,
                     ap,
                     2,
-                    cpath(&plugin("sweepersim_node_s50_ap")).as_ptr()
+                    cpath(&plugin("s50_ap_registers")).as_ptr()
                 ),
                 0
             );
             let path = if kind == 2 {
-                cpath(&plugin("sweepersim_fw_s50"))
+                cpath(&plugin("s50_mcu_registers"))
             } else {
                 image.clone()
             };
@@ -302,7 +311,7 @@ fn an_app_cannot_mix_the_processors_of_a_tightly_coupled_robot() {
     unsafe {
         let session = sweepersim_native_create_v1();
         assert_eq!(sweepersim_native_board_robot_v1(session, cpath(&copy).as_ptr()), 0);
-        let ap = sweepersim_engine::nodes::AP;
+        let ap = sweepersim_engine::registers::AP;
         assert_eq!(sweepersim_native_processor_v1(session, ap, 2, library.as_ptr()), 0);
         let null = std::ptr::null();
         let status = sweepersim_native_run_oem_v1(
@@ -363,14 +372,13 @@ fn a_bench_uses_the_robot_it_was_given() {
 }
 
 #[test]
-#[ignore = "build the firmware workspace examples"]
 fn two_robots_in_turn() {
     use sweepersim_engine::{host::EngineHost, session::*};
     let temp = Scratch::new();
     let edited = temp.0.join("edited.sdf");
     let sdf = include_str!("../../../robots/s50/robot.sdf");
     fs::write(&edited, sdf.replace("</sdf>", "<!-- edited -->\n</sdf>")).unwrap();
-    let slot = |name: &str| SlotImage::ProcessorLibrary { path: plugin(name), abi_version: 1 };
+    let slot = |name: &str| SlotImage::RegisterLibrary { path: plugin(name), abi_version: 1 };
     let host = EngineHost::new(Default::default());
     for sdf in [PathBuf::from("builtin:roborock_s50"), edited] {
         let config = SessionConfig {
@@ -380,7 +388,7 @@ fn two_robots_in_turn() {
                     .join("../../scenes/room.json"),
                 start: StartPose::Dock,
             },
-            slots: [("ap", "sweepersim_node_s50_ap"), ("mcu", "sweepersim_fw_s50")]
+            slots: [("ap", "s50_ap_registers"), ("mcu", "s50_mcu_registers")]
                 .map(|(id, name)| (SlotId(id.into()), slot(name)))
                 .into(),
             seed: 0,
@@ -402,63 +410,101 @@ fn two_robots_in_turn() {
 }
 
 #[test]
-#[ignore = "build the firmware workspace examples"]
 fn a_robot_nobody_named() {
     let temp = Scratch::new();
     let image = temp.0.join("echo.bin");
     fs::write(&image, echo()).unwrap();
-    let (library, ap) = (plugin("sweepersim_fw_s50"), plugin("sweepersim_node_s50_ap"));
+    let (mcu, ap) = (plugin("s50_mcu_registers"), plugin("s50_ap_registers"));
     let sdf = include_str!("../../../robots/s50/robot.sdf")
         .replace("<model name=\"roborock_s50\">", "<model name=\"nobody\">");
-    let run_text = |name: &str, text: &str, slots: [(&str, &Path); 2]| {
+    let run_text = |name: &str, text: &str, slots: &[String]| {
         let robot = temp.0.join(format!("{name}.sdf"));
         fs::write(&robot, text).unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_sweepersim"));
-        command.args(["run", "--for", "100ms", "--robot"]).arg(&robot);
-        command.arg("--scene").arg(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../scenes/room.json"),
-        );
-        for (flag, path) in slots {
-            command.arg(flag).arg(path);
-        }
-        let out = command.output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
+            .args(["run", "--for", "100ms", "--robot"])
+            .arg(&robot)
+            .arg("--scene")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json"))
+            .args(slots)
+            .output()
+            .unwrap();
         (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
     };
-    let run = |coupling: &str, slots: [(&str, &Path); 2]| {
-        let text = sdf.replace(
-            "tightly_coupled=\"false\"",
-            &format!("tightly_coupled=\"{coupling}\""),
-        );
+    let run = |coupling: &str, slots: &[String]| {
+        let text = sdf.replace("tightly_coupled=\"false\"", &format!("tightly_coupled=\"{coupling}\""));
         run_text(coupling, &text, slots)
     };
-    let libraries = [("--navigation-library", &*library), ("--mcu-library", &*library)];
-    let nodes = [("--ap-node", &*ap), ("--mcu-node", &*library)];
-    let mixed = [("--ap-node", &*ap), ("--custom-firmware", &*image)];
+    let firmware = ["--processor".into(), format!("all=library:{}", plugin("minimal_universal").display())];
+    let both = |ap_slot: &str, mcu_slot: &str| [registers(ap_slot, &ap), registers(mcu_slot, &mcu)].concat();
+    let mixed = |ap_slot: &str| {
+        let image = ["--custom-firmware".to_string(), image.display().to_string()];
+        [registers(ap_slot, &ap), image].concat()
+    };
     for coupling in ["false", "true", "unknown"] {
-        for slots in [libraries, nodes] {
-            let (code, said) = run(coupling, slots);
+        for slots in [firmware.to_vec(), both("ap", "mcu")] {
+            let (code, said) = run(coupling, &slots);
             assert_eq!(code, Some(0), "{coupling}: {said}");
         }
     }
-    let (code, said) = run("false", mixed);
+    let (code, said) = run("false", &mixed("ap"));
     assert_eq!(code, Some(0), "{said}");
     for coupling in ["true", "unknown"] {
-        let (code, said) = run(coupling, mixed);
+        let (code, said) = run(coupling, &mixed("ap"));
         assert_eq!(code, Some(2), "{said}");
         assert!(said.contains("[tightly_coupled]"), "{said}");
     }
     // The slot names are the description's, on the emulated board too.
-    for slots in [nodes, mixed] {
-        let renamed = sdf
-            .replace("sim:processor name=\"ap\"", "sim:processor name=\"linux\"")
-            .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"");
-        let (code, said) = run_text("renamed", &renamed, slots);
+    let renamed = sdf
+        .replace("sim:processor name=\"ap\"", "sim:processor name=\"linux\"")
+        .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"");
+    for slots in [both("linux", "motors"), mixed("linux")] {
+        let (code, said) = run_text("renamed", &renamed, &slots);
         assert_eq!(code, Some(0), "{said}");
     }
 
     // What is missing, and the options that give it.
-    let (code, said) = run("false", [("--ap-node", &*ap), ("--max-trace-bytes", Path::new("1000000"))]);
+    let (code, said) = run("false", &registers("ap", &ap));
     assert_eq!(code, Some(2), "{said}");
     assert!(said.contains("Nothing is given for the MCU (slot mcu). [processor_missing]; give --mcu-library"), "{said}");
+}
+
+/// A library given as the other kind is named for what it is, and one with the
+/// names used before is told what changed.
+#[test]
+fn a_library_is_named_for_what_it_is() {
+    let temp = Scratch::new();
+    let old = temp.0.join(format!("old{}", env::consts::DLL_SUFFIX));
+    let source = temp.0.join("old.c");
+    let export = if cfg!(windows) { "__declspec(dllexport) " } else { "" };
+    fs::write(&source, format!("{export}int sweepersim_node_v1_supports(void) {{ return 1; }}\n")).unwrap();
+    let mut compiler = Command::new(if cfg!(windows) { "clang" } else { "cc" });
+    compiler.args(["-shared", "-fPIC", "-o"]).arg(&old).arg(&source);
+    assert!(compiler.status().unwrap().success());
+    let (registers_library, firmware) = (plugin("s50_mcu_registers"), plugin("minimal_universal"));
+    let said = |slot: &str, kind: &str, file: &Path| {
+        let out = command()
+            .arg("--processor")
+            .arg(format!("{slot}={kind}:{}", file.display()))
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let file = registers_library.display();
+    let text = said("all", "library", &registers_library);
+    assert!(text.contains(&format!("{file} is a register library: give it as registers:{file}.")), "{text}");
+    let echo_bin = temp.0.join("echo.bin");
+    fs::write(&echo_bin, echo()).unwrap();
+    let alone = |file: &Path| {
+        let out = command()
+            .args(registers("ap", file))
+            .arg("--custom-firmware")
+            .arg(&echo_bin)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let text = alone(&firmware);
+    assert!(text.contains("is a firmware library: give it as library:"), "{text}");
+    let text = alone(&old);
+    assert!(text.contains("is a register library with the names used before 0.2.0"), "{text}");
 }

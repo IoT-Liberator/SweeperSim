@@ -1,0 +1,10 @@
+[package]
+name = "s50-driver"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "What the S50's application processor does in the Linux example: scanner, serial link, driving"
+
+[dependencies]
+sweepersim-s50-serial-link = { path = "../../../crates/s50-serial-link" }

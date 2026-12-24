@@ -15,7 +15,7 @@ yourself. SweeperSim ships no kernel and no binaries.
 | `board.dts` | The device tree: CPU, GIC, timer, three UARTs, memory |
 | `build-init.sh` | Builds a static `armv7-unknown-linux-musleabihf` program |
 | `package.sh` | Makes the boot directory from a program and `board.dtb` |
-| `init/` | The example PID 1; its control logic is [`firmware/ap`](../../firmware/ap), the same code the tests run in process |
+| `init/` | The example PID 1; its control logic is [`driver/`](driver) |
 
 ## Three steps
 
@@ -60,17 +60,21 @@ copy `Image` into the repository root:
 cargo build --release -p sweepersim-engine --bin sweepersim
 tools/unicorn/build.sh
 cargo build --release -p sweepersim-unicorn-worker
-cargo build --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50
+cargo build --release -p s50-mcu-registers
 cp /path/to/work/Image .
 target/release/sweepersim mcp --robot roborock_s50 --workspace . --allow-code \
     --unicorn-library .work/unicorn/macos/libunicorn.2.dylib --shim-dir .work/unicorn/macos
 ```
 
+The MCU here is the engine's stand-in, a register library
+(`crates/engine/tests/registers/mcu`); your own, or your MCU image, fits the
+same slot.
+
 Then over MCP:
 
 ```
 firmware_register {"id":"linux","kind":"linux_boot","path":"boot","kernel":"Image"}
-firmware_register {"id":"mcu","kind":"node_library","path":"target/release/libsweepersim_fw_s50.dylib"}
+firmware_register {"id":"mcu","kind":"register_library","path":"target/release/libs50_mcu_registers.dylib"}
 session_create    {"model":"roborock_s50","scene":"house","slots":{"ap":"linux","mcu":"mcu"},"duration_ms":60000}
 sim_run           {..., "until":[{"type":"console","text":"init: ready, press Start"}]}
 input_send        {..., "kind":"button","button":"start","hold":"250ms"}

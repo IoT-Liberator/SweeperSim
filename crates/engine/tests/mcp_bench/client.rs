@@ -165,6 +165,16 @@ impl Client {
         json!({"session":reply["session"],"generation":reply["generation"]})
     }
 
+    /// Copies the two register libraries of `tests/registers` into the
+    /// workspace and registers them.
+    pub fn register_libraries(&mut self, ws: &Scratch) {
+        for (id, name) in [("ap_registers", "s50_ap_registers"), ("mcu_registers", "s50_mcu_registers")] {
+            let file = format!("{id}{}", std::env::consts::DLL_SUFFIX);
+            std::fs::copy(library(name), ws.0.join(&file)).unwrap();
+            self.ok("firmware_register", json!({"id":id,"kind":"register_library","path":file}));
+        }
+    }
+
     pub fn session(&mut self, scene: &str, ap: &str, mcu: &str) -> Value {
         let reply = self.ok("session_create", json!({"model":"roborock_s50","scene":scene,"slots":{"ap":ap,"mcu":mcu}}));
         json!({"session":reply["session"],"generation":reply["generation"]})

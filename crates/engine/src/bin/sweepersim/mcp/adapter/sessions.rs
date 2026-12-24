@@ -38,7 +38,7 @@ impl Adapter {
         let filled = kinds.iter().map(|(slot, kind)| {
             let kind = match *kind {
                 "firmware_library" => ImageKind::FirmwareLibrary,
-                "node_library" => ImageKind::ProcessorLibrary,
+                "register_library" => ImageKind::RegisterLibrary,
                 _ => ImageKind::Image,
             };
             (*slot, kind)

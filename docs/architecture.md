@@ -19,7 +19,7 @@
 | `crates/robots` | The list of built-in robots, generated from `robots/registry.tsv`. |
 | `crates/s50-serial-link` | `sweepersim-s50-serial-link`: the serial protocol between the two processors. |
 
-Outside `crates`: `robots/` (SDF models), `examples/` and `firmware/` (firmware for the interface), `gui/` (the desktop apps), `crates/compare-runs` (the program that compares two builds on the reference runs, see [CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)).
+Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interface and programs for the emulated chips), `gui/` (the desktop apps), `crates/compare-runs` (the program that compares two builds on the reference runs, see [CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)).
 
 ## Folders of `crates/engine/src`
 

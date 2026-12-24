@@ -29,14 +29,14 @@ The tests that need no image, as CI runs them:
 ```sh
 source ./env.sh
 # The MCP tests of the workspace load these example libraries.
-cargo build --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
 cargo test --release --locked --workspace
-cargo test --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
+cargo build --release --locked --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
+cargo test --release --locked --manifest-path examples/sweep-s50/Cargo.toml --target-dir target -- --include-ignored
 ```
 
 Two physics fixture tests (the committed duty trace and the IMU sequence) were recorded with the release profile and are skipped in debug builds. The ignored tests need images that you dumped from your own robot, or a built Unicorn. They are never in the repository, and CI cannot supply them. In a pull request, say which tests you ran and which you could not.
 
-CI checks the formatting of the firmware examples, the sweep demo, the app crates and several workspace crates; the `format` job in [`ci.yml`](.github/workflows/ci.yml) has the commands. After a dependency change, run `python3 tools/third-party-notices.py`.
+CI checks the formatting of the examples, the app crates and several workspace crates; the `format` job in [`ci.yml`](.github/workflows/ci.yml) has the commands. After a dependency change, run `python3 tools/third-party-notices.py`.
 
 Where tests go in `sweepersim-engine`: unit tests are in `<module>/tests.rs`, declared `#[cfg(test)] mod tests;` (a block under 100 lines may stay at the end of its module).
 Firmware benches are `<module>/firmware_tests*`, never in a product file.
@@ -49,8 +49,7 @@ A change must not alter what the simulator records unless it says so. `sweepersi
 source ./env.sh
 git worktree add ../base "$(git merge-base origin/main HEAD)"
 (cd ../base && cargo build --release --locked --target-dir "$OLDPWD/target/base" -p sweepersim-engine --bins --example same-call)
-cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p minimal-universal
-cargo build --release --locked --manifest-path firmware/Cargo.toml -p sweepersim-fw-s50 -p sweepersim-node-s50-ap --target-dir target
+cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p minimal-universal -p s50-ap-registers -p s50-mcu-registers
 cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release
 ```
 

@@ -821,11 +821,17 @@ slot_idle = { args = { slot = "str" }, text = "Nothing runs on processor {slot} 
 slot_unknown = { args = { slot = "str", slots = "str" }, text = "The robot has no processor {slot}. Its processors: {slots}." }
 all_alone = "\"all\" is the whole robot: give nothing else beside it."
 missing = { args = { processor = "str" }, text = "Nothing is given for {processor}." }
-chip_not_emulated = { args = { processor = "str", chip = "str" }, text = "{processor} cannot be emulated here (chip {chip}): give it a processor library." }
+chip_not_emulated = { args = { processor = "str", chip = "str" }, text = "{processor} cannot be emulated here (chip {chip}): give it a register library." }
 board_not_emulated = "This robot's board cannot be emulated: it runs firmware libraries only."
-mixed_firmware_library = "Firmware libraries cannot be combined with emulated processors or processor libraries: use them for every processor or for none."
-coupled = { args = { first = "str", second = "str" }, text = "{first} and {second} of this robot must run the same way, because they are tightly coupled: emulate both or give both a processor library." }
-coupling_unknown = { args = { first = "str", second = "str" }, text = "It is not known how tightly {first} and {second} of this robot are coupled, so they must run the same way: emulate both or give both a processor library." }
+mixed_firmware_library = "Firmware libraries cannot be combined with emulated processors or register libraries: use them for every processor or for none."
+coupled = { args = { first = "str", second = "str" }, text = "{first} and {second} of this robot must run the same way, because they are tightly coupled: emulate both or give both a register library." }
+coupling_unknown = { args = { first = "str", second = "str" }, text = "It is not known how tightly {first} and {second} of this robot are coupled, so they must run the same way: emulate both or give both a register library." }
+
+[engine.library]
+registers_outdated = { args = { file = "str" }, text = "{file} is a register library with the names used before 0.2.0. Rebuild it with sweepersim_registers.h; only names changed." }
+is_firmware = { args = { file = "str" }, text = "{file} is a firmware library: give it as library:{file}." }
+is_registers = { args = { file = "str" }, text = "{file} is a register library: give it as registers:{file}." }
+not_registers = { args = { file = "str" }, text = "{file} does not export sweepersim_register_library_v1_supports, so it is not a register library." }
 
 [engine.image]
 changes = { text = "The robot probably changes this file. Keep a backup of the original image.", comment = "Shown when a flash image the robot writes to is chosen" }

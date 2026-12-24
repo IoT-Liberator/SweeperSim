@@ -32,7 +32,7 @@ const AP_HZ: u64 = 24_000_000;
 
 pub(crate) struct EmulatedPlan {
     pub robot: Arc<crate::robot::Robot>,
-    pub nodes: crate::sil::processor_nodes::Selection,
+    pub registers: crate::sil::register_library::Selection,
     pub boot: allwinner_r16::BootSource,
     pub kernel: Option<PathBuf>,
     pub firmware: PathBuf,
@@ -63,7 +63,7 @@ impl Plan for EmulatedPlan {
     ) -> io::Result<JoinHandle<()>> {
         let plan = EmulatedPlan {
             robot: self.robot.clone(),
-            nodes: self.nodes.clone(),
+            registers: self.registers.clone(),
             boot: self.boot.clone(),
             kernel: self.kernel.clone(),
             firmware: self.firmware.clone(),
@@ -429,7 +429,7 @@ fn owner(shared: &Shared, mailbox: mpsc::Receiver<Command>, plan: EmulatedPlan, 
     let slots = super::board_slots(&plan.robot);
     let config = allwinner_r16::Config {
         robot: plan.robot,
-        nodes: plan.nodes,
+        registers: plan.registers,
         boot: plan.boot,
         kernel: plan.kernel,
         firmware: plan.firmware,

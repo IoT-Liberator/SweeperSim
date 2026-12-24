@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A small replacement for one F103 core, using only the host's MMIO callbacks.
-use super::wire::{NodeBusV1, MCU, NODE_ABI, READY, S50};
+//! A register library in place of the S50's drive microcontroller: it answers
+//! a version request on USART2 with a made-up presence field, reports Start
+//! and the bumper, and turns a speed request into a fixed duty by its sign.
+//! No feedback control.
+use s50_driver::link;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use sweepersim_fw_ap::link;
+use sweepersim_firmware::registers::{
+    Bus, RegisterBus, PROFILE_S50 as S50, READY, ROLE_MCU as MCU,
+};
 use sweepersim_s50_serial_link::{encode, Decoder};
 
 const RCC: u32 = 0x4002_1000;
@@ -31,7 +36,7 @@ struct F103 {
 }
 
 impl F103 {
-    fn configure(bus: &NodeBusV1) -> Result<(), i32> {
+    fn configure(bus: &Bus) -> Result<(), i32> {
         // Modelled 8 MHz HSE × 9, PCLK1 = 36 MHz. Enable GPIO A/B/D/E, TIM3, USART2.
         bus.store(RCC, 4, (1 << 24) | (1 << 16) | 1)?;
         bus.store(RCC + 4, 4, (7 << 18) | (1 << 16) | (4 << 8) | 2)?;
@@ -56,7 +61,7 @@ impl F103 {
         bus.store(TIM3, 4, 1)
     }
 
-    fn drive(bus: &NodeBusV1, left: i8, right: i8) -> Result<(), i32> {
+    fn drive(bus: &Bus, left: i8, right: i8) -> Result<(), i32> {
         // Three demonstration levels per wheel. PE4 is active in reverse.
         let bit = |pin, set| 1u32 << if set { pin } else { pin + 16 };
         bus.store(PE + BSRR, 4, bit(7, left > 0) | bit(4, right < 0))?;
@@ -65,7 +70,7 @@ impl F103 {
         bus.store(PA + BSRR, 4, bit(11, left != 0 || right != 0))
     }
 
-    fn receive(&mut self, bus: &NodeBusV1, byte: u8) -> Result<(), i32> {
+    fn receive(&mut self, bus: &Bus, byte: u8) -> Result<(), i32> {
         let Some(frame) = self.decoder.push(byte) else {
             return Ok(());
         };
@@ -94,7 +99,7 @@ impl F103 {
 
     /// Report the Start key (PD7, low while pressed) and the bumper switches
     /// (PD8 and PD10, high while closed) when they change.
-    fn watch_panel(&mut self, bus: &NodeBusV1) -> Result<(), i32> {
+    fn watch_panel(&mut self, bus: &Bus) -> Result<(), i32> {
         let pins = bus.load(PD + IDR, 4)?;
         let released = pins & (1 << 7) != 0;
         self.armed |= released;
@@ -109,7 +114,7 @@ impl F103 {
         Ok(())
     }
 
-    fn step(&mut self, bus: &NodeBusV1) -> Result<(), i32> {
+    fn step(&mut self, bus: &Bus) -> Result<(), i32> {
         if !self.configured {
             Self::configure(bus)?;
             self.configured = true;
@@ -139,13 +144,13 @@ impl F103 {
 }
 
 #[no_mangle]
-pub extern "C" fn sweepersim_node_v1_supports(profile: u32, role: u32) -> u32 {
+pub extern "C" fn sweepersim_register_library_v1_supports(profile: u32, role: u32) -> u32 {
     u32::from((profile, role) == (S50, MCU))
 }
 
 #[no_mangle]
-pub extern "C" fn sweepersim_node_v1_create(profile: u32, role: u32) -> *mut c_void {
-    if sweepersim_node_v1_supports(profile, role) == 0 {
+pub extern "C" fn sweepersim_register_library_v1_create(profile: u32, role: u32) -> *mut c_void {
+    if sweepersim_register_library_v1_supports(profile, role) == 0 {
         return std::ptr::null_mut();
     }
     Box::into_raw(Box::<F103>::default()).cast()
@@ -155,21 +160,25 @@ pub extern "C" fn sweepersim_node_v1_create(profile: u32, role: u32) -> *mut c_v
 /// The caller owns a valid node, exclusively borrowed for this call. The bus
 /// and its callbacks must remain live for the duration of this call only.
 #[no_mangle]
-pub unsafe extern "C" fn sweepersim_node_v1_step(ctx: *mut c_void, bus: *const NodeBusV1) -> i32 {
-    if ctx.is_null() || bus.is_null() {
+pub unsafe extern "C" fn sweepersim_register_library_v1_step(
+    ctx: *mut c_void,
+    bus: *const RegisterBus,
+) -> i32 {
+    if ctx.is_null() {
         return -1;
     }
-    let bus = unsafe { &*bus };
-    if bus.abi != NODE_ABI
-        || bus.size < size_of::<NodeBusV1>() as u32
-        || sweepersim_node_v1_supports(bus.profile, bus.role) == 0
+    // SAFETY: the bus of the running step.
+    let Some(bus) = (unsafe { Bus::of(bus) }) else {
+        return -1;
+    };
+    if sweepersim_register_library_v1_supports(bus.profile, bus.role) == 0
         || bus.hz != 72_000_000
         || bus.budget == 0
     {
         return -1;
     }
     match catch_unwind(AssertUnwindSafe(|| {
-        unsafe { &mut *ctx.cast::<F103>() }.step(bus)
+        unsafe { &mut *ctx.cast::<F103>() }.step(&bus)
     })) {
         Ok(Ok(())) => READY,
         Ok(Err(_)) => -2,
@@ -180,12 +189,11 @@ pub unsafe extern "C" fn sweepersim_node_v1_step(ctx: *mut c_void, bus: *const N
 /// # Safety
 /// Pass a live context exactly once, after its final step, or pass null.
 #[no_mangle]
-pub unsafe extern "C" fn sweepersim_node_v1_destroy(ctx: *mut c_void) {
+pub unsafe extern "C" fn sweepersim_register_library_v1_destroy(ctx: *mut c_void) {
     if !ctx.is_null() {
         unsafe { drop(Box::from_raw(ctx.cast::<F103>())) };
     }
 }
 
 #[cfg(test)]
-#[path = "node_tests.rs"]
 mod tests;

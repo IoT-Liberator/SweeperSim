@@ -3,32 +3,20 @@
 version = 4
 
 [[package]]
-name = "sweepersim-fw-ap"
+name = "s50-driver"
 version = "0.1.0"
 dependencies = [
- "sweepersim-fw-kernel",
  "sweepersim-s50-serial-link",
-]
-
-[[package]]
-name = "sweepersim-fw-kernel"
-version = "0.1.0"
-dependencies = [
- "sweepersim-sil",
 ]
 
 [[package]]
 name = "sweepersim-linux-init"
 version = "0.1.0"
 dependencies = [
- "sweepersim-fw-ap",
+ "s50-driver",
  "sweepersim-s50-serial-link",
 ]
 
 [[package]]
 name = "sweepersim-s50-serial-link"
-version = "0.1.0"
-
-[[package]]
-name = "sweepersim-sil"
 version = "0.1.0"

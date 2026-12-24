@@ -569,7 +569,7 @@ impl EngineHost {
         options: &CreateOptions,
         processors: Vec<ProcessorSpec>,
     ) -> SessionResult<Built> {
-        use crate::sil::processor_nodes::{Selection, NODE_ABI};
+        use crate::sil::register_library::{Selection, VERSION};
         let names = board_slots(&robot);
         let [ap_slot, mcu_slot] = [names[0].as_str(), names[1].as_str()];
         let mut capabilities = emulated_for(&names);
@@ -581,26 +581,26 @@ impl EngineHost {
             let operations = &mut capabilities.slots.get_mut(&SlotId(mcu_slot.into())).unwrap().operations;
             operations.extend([SlotOperation::Registers, SlotOperation::ReadPhysicalMemory]);
         }
-        let mut node = |name: &str| -> SessionResult<Option<PathBuf>> {
+        let mut library = |name: &str| -> SessionResult<Option<PathBuf>> {
             let id = SlotId(name.into());
-            let SlotImage::ProcessorLibrary { path, abi_version } = &config.slots[&id] else {
+            let SlotImage::RegisterLibrary { path, abi_version } = &config.slots[&id] else {
                 return Ok(None);
             };
-            if *abi_version != NODE_ABI {
+            if *abi_version != VERSION {
                 return unsupported("create", format!("{name} processor ABI v{abi_version}"));
             }
-            existing(path, &format!("{name} processor library"))?;
+            existing(path, &format!("{name} register library"))?;
             capabilities.slots.get_mut(&id).unwrap().execution = Execution::Native;
             Ok(Some(path.clone()))
         };
-        let ap = node(ap_slot)?;
+        let ap = library(ap_slot)?;
         let custom_serial = ap.is_some() && matches!(config.slots[&SlotId(mcu_slot.into())], SlotImage::Custom { .. });
-        let nodes = Selection { ap, mcu: node(mcu_slot)?, custom_serial };
+        let registers = Selection { ap, mcu: library(mcu_slot)?, custom_serial };
         let artifacts = |name: &str| match &config.slots[&SlotId(name.into())] {
             SlotImage::Vendor { artifacts } | SlotImage::Custom { artifacts } => artifacts,
             _ => unreachable!("a processor slot has no boot image"),
         };
-        let firmware = if nodes.mcu.is_some() {
+        let firmware = if registers.mcu.is_some() {
             PathBuf::new()
         } else {
             let ImageArtifacts::Raw(firmware) = artifacts(mcu_slot) else {
@@ -611,7 +611,7 @@ impl EngineHost {
         };
         // Never locate a worker, Linux directory or shared emulator for a
         // local AP. Empty legacy config fields are completely unused there.
-        let (boot, kernel, unicorn, shim, worker) = if nodes.ap.is_some() {
+        let (boot, kernel, unicorn, shim, worker) = if registers.ap.is_some() {
             capabilities.input_landing = LandingSupport::NextBoundary { preloaded: vec![] };
             if options.ap_speed != ApSpeed::default() {
                 return unsupported("create", "AP speed budgets apply only to emulation");
@@ -650,7 +650,7 @@ impl EngineHost {
         }
         let plan = emulated::EmulatedPlan {
             robot,
-            nodes,
+            registers,
             boot,
             kernel,
             firmware,
@@ -730,7 +730,7 @@ impl EngineHost {
 fn kind_of(image: &SlotImage) -> ImageKind {
     match image {
         SlotImage::Vendor { .. } | SlotImage::Custom { .. } => ImageKind::Image,
-        SlotImage::ProcessorLibrary { .. } => ImageKind::ProcessorLibrary,
+        SlotImage::RegisterLibrary { .. } => ImageKind::RegisterLibrary,
         SlotImage::NativeLibrary { .. } => ImageKind::FirmwareLibrary,
     }
 }

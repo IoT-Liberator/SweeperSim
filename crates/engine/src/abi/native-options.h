@@ -23,7 +23,7 @@ int32_t sweepersim_native_run_options_v1(void *ctx,uint32_t power,const char *wo
 /* Optional Emulated board override per processor before sweepersim_native_run_oem_v1.
    role 1 = the MCU, 2 = the Linux processor. kind 0 and NULL reset that role to inherited
    run arguments. kind 1 = custom flash image or Linux kernel. kind 2 =
-   trusted local MMIO library (node.h), not a SIL navigation library.
+   trusted register library (sweepersim_registers.h), not a firmware library.
    For kinds 1 and 2, path_utf8 is NUL terminated and copied. Like run_options
    this setter never opens files. Status codes are the same as above.
    A replaced MCU ignores firmware. A replaced AP ignores kernel. An AP
@@ -51,7 +51,7 @@ int32_t sweepersim_native_board_robot_v1(void *ctx,const char *model_utf8);
    linux (each null where unknown), and images: the forms its image comes in,
    each with files (flash, boot_directory, kernel, flash_image; the first is
    needed), warning (or null) and map_saving. A choice is one permitted set:
-   an object from slot to image, processor_library or firmware_library.
+   an object from slot to image, register_library or firmware_library.
    Returns 0, or 1 with the reason passed to out. */
 int32_t sweepersim_catalog_v1(const char *extra_json, const char *examples_json,
     void (*out)(void *user, const uint8_t *bytes, size_t len), void *user);

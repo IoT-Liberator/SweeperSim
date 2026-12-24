@@ -55,7 +55,7 @@ enum RobotCatalog {
   /// What may fill a processor slot.
   enum Kind: String, Decodable {
     case image
-    case processorLibrary = "processor_library"
+    case registerLibrary = "register_library"
     case firmwareLibrary = "firmware_library"
   }
   /// One form of an emulated processor's image.

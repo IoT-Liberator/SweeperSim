@@ -372,7 +372,8 @@ fn workspace_limits_and_scenes() {
     c.fails("firmware_register", json!({"id":"linux","kind":"linux_boot","path":"boot","kernel":"boot/Image"}), "permission_denied");
     std::fs::remove_file(ws.0.join("boot/sid16.bin")).unwrap();
     c.ok("firmware_register", json!({"id":"linux","kind":"linux_boot","path":"boot","kernel":"boot/Image"}));
-    let refused = c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"linux","mcu":"sweepersim_fw_s50_node"}}), "unsupported");
+    c.register_libraries(&ws);
+    let refused = c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"linux","mcu":"mcu_registers"}}), "unsupported");
     assert!(refused["hint"].as_str().unwrap().contains("--unicorn-library"));
     // A linux_boot artifact that is a file is a flash image.
     std::fs::create_dir_all(ws.0.join("disk")).unwrap();
@@ -384,7 +385,7 @@ fn workspace_limits_and_scenes() {
     c.ok("firmware_register", json!({"id":"disk","kind":"linux_boot","path":"disk/emmc.img"}));
     // An identity file put beside it later is refused when a session starts.
     std::fs::write(ws.0.join("disk/sid16.bin"), b"").unwrap();
-    c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"disk","mcu":"sweepersim_fw_s50_node"}}), "permission_denied");
+    c.fails("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"ap":"disk","mcu":"mcu_registers"}}), "permission_denied");
     std::fs::remove_file(ws.0.join("disk/sid16.bin")).unwrap();
 
     let scene = c.ok("scene_register", json!({"id":"corridor","scene":{"width_m":3,"height_m":1,"walls":[[1.4,0,1.6,0.3]],
@@ -447,17 +448,17 @@ fn other_public_models() {
     }
 }
 
-/// Processor slots chosen one by one: native nodes and an emulated MCU image.
+/// Processor slots chosen one by one: register libraries and an emulated MCU image.
 #[test]
 fn board_sessions() {
     let ws = Scratch::new("board");
     std::fs::write(ws.0.join("echo.bin"), echo_image::echo()).unwrap();
-    library("sweepersim_node_s50_ap");
     let mut c = open_server(&ws);
     register(&mut c, "echo", "mcu_image", "echo.bin");
-    for mcu in ["sweepersim_fw_s50_node", "echo"] {
+    c.register_libraries(&ws);
+    for mcu in ["mcu_registers", "echo"] {
         let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","duration_ms":1250,"sync":"serial",
-            "slots":{"ap":"sweepersim_node_s50_ap","mcu":mcu}}));
+            "slots":{"ap":"ap_registers","mcu":mcu}}));
         assert_eq!(made["mode"], "board");
         let key = json!({"session":made["session"],"generation":made["generation"]});
         // A board steps too: it pauses at the first processor slice at or

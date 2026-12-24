@@ -400,11 +400,11 @@ fn configuration_is_validated_before_anything_loads() {
     }
     assert_eq!(session.info().unwrap().capabilities.deadlines, DeadlineSupport::ConfiguredEnd);
     // Creating an unstarted graph needs no image contents or worker launch.
-    let node = SlotImage::ProcessorLibrary { path: library.clone(), abi_version: 1 };
+    let filled = SlotImage::RegisterLibrary { path: library.clone(), abi_version: 1 };
     for (local_ap, local_mcu) in [(true, false), (false, true), (true, true)] {
         let mut graph = emulated.clone();
-        if local_ap { graph.slots.insert(SlotId("ap".into()), node.clone()); }
-        if local_mcu { graph.slots.insert(SlotId("mcu".into()), node.clone()); }
+        if local_ap { graph.slots.insert(SlotId("ap".into()), filled.clone()); }
+        if local_mcu { graph.slots.insert(SlotId("mcu".into()), filled.clone()); }
         let provider = if local_ap { &host } else { &equipped };
         let created = provider.create(SessionRole::Independent, CreateSession::Config(graph)).unwrap();
         let info = created.info().unwrap();
@@ -416,10 +416,10 @@ fn configuration_is_validated_before_anything_loads() {
         }
     }
     let mut aggregate = native_config(&scene, &library);
-    aggregate.slots.insert(SlotId("mcu".into()), node);
+    aggregate.slots.insert(SlotId("mcu".into()), filled);
     expect_refusal(&host, aggregate, "mixed_firmware_library");
     let mut powered = emulated.clone();
-    powered.slots.insert(SlotId("ap".into()), SlotImage::ProcessorLibrary { path: library.clone(), abi_version: 2 });
+    powered.slots.insert(SlotId("ap".into()), SlotImage::RegisterLibrary { path: library.clone(), abi_version: 2 });
     expect_error(&host, powered, true);
 
     let mut paced = emulated.clone();

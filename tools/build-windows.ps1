@@ -25,7 +25,6 @@ try {
     if(!$UiOnly){
         Invoke-BuildStep 'cargo.exe' (@('build','-p','sweepersim-engine','-p','minimal-universal','-p','sweepersim-unicorn-worker')+$flags)
         Invoke-BuildStep 'cargo.exe' (@('build','--manifest-path','examples/sweep-s50/Cargo.toml','-p','sweep-firmware','--target-dir','target')+$flags)
-        Invoke-BuildStep 'cargo.exe' (@('build','--workspace','--manifest-path','firmware/Cargo.toml','--target-dir','target')+$flags)
         & "$PSScriptRoot\unicorn\build.ps1" -Offline:$Offline
     }
     $version=(Get-Content "$root\VERSION" -Raw).Trim()
@@ -61,7 +60,6 @@ try {
             $env:LIB=$oldLib
             $env:PATH=$probePath
         }
-        Invoke-BuildStep "$root\target\release\verify-sweepersim-fw.exe" @()
         foreach($mode in '--self-test','--bench-test','--echo-test'){
             $probe=Start-Process -FilePath $app -ArgumentList $mode -WorkingDirectory $target -WindowStyle Hidden -PassThru
             if(!$probe.WaitForExit(90000)){

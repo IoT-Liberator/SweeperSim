@@ -262,14 +262,8 @@ fn a_description_of_the_users_own_is_listed_or_refused() {
 fn libraries_are_suggested_for_a_change_that_wants_others() {
     let folder = std::env::temp_dir().join(format!("setup-{}-examples", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let [any, pair, mcu, ap] = [
-        "minimal_universal",
-        "sweep_firmware",
-        "sweepersim_fw_s50",
-        "sweepersim_node_s50_ap",
-    ]
-    .map(|name| beside(&folder, name));
-    for file in [&any, &pair, &mcu] {
+    let [any, pair] = ["minimal_universal", "sweep_firmware"].map(|name| beside(&folder, name));
+    for file in [&any, &pair] {
         std::fs::write(file, b"").unwrap();
     }
     let offers = |slots: &[(&str, &PathBuf)]| {
@@ -293,17 +287,14 @@ fn libraries_are_suggested_for_a_change_that_wants_others() {
     };
     let empty = Path::new("");
     let own = Path::new("own");
-    // Each processor on the board: the register examples, where they are.
+    // On the board there is no example: a register library is the reader's.
     let suggested = setup.change(Change::LibraryBoard(true), holds(&pair, own));
-    assert_eq!(suggested.unwrap(), [(File::McuLibrary, mcu.clone())]);
+    assert_eq!(suggested.unwrap(), [(File::McuLibrary, PathBuf::new())]);
     // Without the board, what is offered; the reader's own library stays.
-    let suggested = setup.change(Change::LibraryBoard(false), holds(&mcu, own));
+    let suggested = setup.change(Change::LibraryBoard(false), holds(empty, own));
     assert_eq!(suggested.unwrap(), [(File::McuLibrary, pair.clone())]);
-    std::fs::write(&ap, b"").unwrap();
-    let suggested = setup.change(Change::LibraryBoard(true), holds(own, empty));
-    assert_eq!(suggested.unwrap(), [(File::NavigationLibrary, ap.clone())]);
     // Nothing changed, so a field the reader emptied stays empty.
-    let suggested = setup.change(Change::LibraryBoard(true), none);
+    let suggested = setup.change(Change::LibraryBoard(false), none);
     assert_eq!(suggested.unwrap(), []);
     // A robot that no library is made for takes the whole-robot example.
     setup.change(Change::LibraryBoard(false), none).unwrap();

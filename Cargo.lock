@@ -503,6 +503,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "s50-ap-registers"
+version = "0.1.0"
+dependencies = [
+ "s50-driver",
+ "sweepersim-firmware",
+ "sweepersim-s50-serial-link",
+]
+
+[[package]]
+name = "s50-driver"
+version = "0.1.0"
+dependencies = [
+ "sweepersim-s50-serial-link",
+]
+
+[[package]]
+name = "s50-mcu-registers"
+version = "0.1.0"
+dependencies = [
+ "s50-driver",
+ "sweepersim-firmware",
+ "sweepersim-s50-serial-link",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -650,6 +675,8 @@ dependencies = [
  "minimal-universal",
  "rapier3d-f64",
  "roxmltree",
+ "s50-ap-registers",
+ "s50-mcu-registers",
  "serde_json",
  "sweepersim-chip-allwinner-r16",
  "sweepersim-firmware",

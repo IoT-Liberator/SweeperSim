@@ -25,7 +25,7 @@ use crate::{
     observe::telemetry,
 };
 #[cfg(any(unix, windows))]
-use crate::sil::processor_nodes;
+use crate::sil::register_library;
 use s50_stm32::{self as board, peripherals::bosch, system::VmEvent};
 use std::{path::PathBuf, sync::Arc};
 
@@ -54,7 +54,7 @@ pub struct Options {
 pub(crate) struct Bench {
     pub(crate) robot: Arc<robot::Robot>,
     #[cfg(any(unix, windows))]
-    pub(crate) processor: Option<processor_nodes::Node>,
+    pub(crate) processor: Option<register_library::RegisterLibrary>,
     pub(crate) custom_serial: bool,
     pub(crate) recording: Option<telemetry::Recorder>,
     pub(crate) ticks: u64,
@@ -233,8 +233,8 @@ impl Bench {
                 _ => 1 << 28,
             };
         #[cfg(any(unix, windows))]
-        if let Some(node) = self.processor.as_mut() {
-            node.reset()?;
+        if let Some(library) = self.processor.as_mut() {
+            library.reset()?;
             self.start_mcu(opts, &[], 0, 0);
             return self.finish_reset(flags, cause);
         }
@@ -500,8 +500,8 @@ impl Bench {
         // Only the instruction source changes. The same scheduler still
         // samples the board, advances peripherals and dispatches events.
         #[cfg(any(unix, windows))]
-        let done = if let Some(node) = self.processor.as_mut() {
-            let ready = node.step(&mut processor_nodes::F103(&self.mcu), 72_000_000, self.ticks, budget)?;
+        let done = if let Some(library) = self.processor.as_mut() {
+            let ready = library.step(&mut register_library::F103(&self.mcu), 72_000_000, self.ticks, budget)?;
             if ready && self.ready.is_none() {
                 if !self.serial_enabled() {
                     return Err("processor declared ready with USART2 disabled".into());

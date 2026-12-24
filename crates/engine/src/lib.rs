@@ -38,7 +38,7 @@ pub use observe::latest_io as robot_live;
 pub use observe::physics_history;
 pub use observe::true_pose as truth;
 pub use sil::names::is_board_signal;
-pub use sil::processor_nodes as nodes;
+pub use sil::register_library as registers;
 pub use sweepersim_sil::tape as sil_tape;
 pub use slam::record as slam_record;
 

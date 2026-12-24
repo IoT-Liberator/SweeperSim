@@ -9,7 +9,7 @@ publish = false
 [workspace]
 
 [dependencies]
-sweepersim-fw-ap = { path = "../../../firmware/ap" }
+s50-driver = { path = "../driver" }
 sweepersim-s50-serial-link = { path = "../../../crates/s50-serial-link" }
 
 [profile.release]

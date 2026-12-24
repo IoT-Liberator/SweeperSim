@@ -26,7 +26,6 @@ pkgs=(-p sweepersim-engine -p minimal-universal)
 if ((build_board)); then pkgs+=(-p sweepersim-unicorn-worker); fi
 cargo build "${cargo_args[@]}" "${pkgs[@]}"
 cargo build "${cargo_args[@]}" --manifest-path examples/sweep-s50/Cargo.toml -p sweep-firmware --target-dir target
-cargo build "${cargo_args[@]}" --workspace --manifest-path firmware/Cargo.toml --target-dir target
 if ((build_board)); then
     bash tools/unicorn/build.sh
 fi
@@ -45,7 +44,6 @@ if ((test_ui)); then
     gcc -std=c11 -Wall -Wextra -Werror crates/engine/tests/view_abi.c -Ltarget/release -lsweepersim_engine -lm \
         -Wl,-rpath,'$ORIGIN' -o target/release/test-view
     target/release/test-view crates/engine/tests/view-slice.mesh
-    target/release/verify-sweepersim-fw
     target/release/sweepersim-gtk --self-test native
     target/release/sweepersim-gtk --self-test bench
     if ((build_board)); then target/release/sweepersim-gtk --self-test echo; fi

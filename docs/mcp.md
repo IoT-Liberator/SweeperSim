@@ -14,7 +14,7 @@ Over MCP this page is resource `sweepersim://guide`.
 
 ```sh
 cargo build --locked --release -p sweepersim-engine --bin sweepersim
-cargo build --locked --release --manifest-path firmware/Cargo.toml --target-dir target -p sweepersim-fw-s50 -p sweepersim-node-s50-ap
+cargo build --locked --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target -p sweep-firmware
 cargo build --locked --release -p minimal-universal
 target/release/sweepersim mcp --robot roborock_s50 --workspace /path/to/firmware-project --allow-code
 ```
@@ -124,7 +124,7 @@ stays readable, and `session_reset` loads the current build again.
 `sweepersim://firmware-interface`; `sweepersim://robot/roborock_s50/io`;
 `sweepersim://linux-boot`; the ABI headers and Rust types under
 `sweepersim://abi/`; example libraries under `sweepersim://example/`;
-`sweepersim://firmware/README.md`; the robot descriptions
+`sweepersim://abi/sweepersim_registers.h`; the robot descriptions
 (`sweepersim://robot/<id>.sdf`); the dock
 (`sweepersim://dock/roborock_s50.sdf`); and the [scenes](#scenes).
 
@@ -132,7 +132,7 @@ Prompts: `write_firmware`, `debug_crash`, `bringup_linux`.
 
 ## Firmware
 
-Artifact kinds are `firmware_library`, `node_library`, `mcu_image` and
+Artifact kinds are `firmware_library`, `register_library`, `mcu_image` and
 `linux_boot`. A session takes a `firmware_library` for each processor, or one
 in the slot `all`, or a board.
 
@@ -150,8 +150,8 @@ charger. There is no magnetometer. Standard error is the console. The `@pose`,
 
 | Slot | Kinds |
 | --- | --- |
-| `ap` | `node_library` (native code on the Allwinner R16 register bus), `linux_boot` (your Linux on the emulated R16) |
-| `mcu` | `node_library` (on the STM32F103 register bus), `mcu_image` (raw flash image, emulated Cortex-M3) |
+| `ap` | `register_library` (a library on the Allwinner R16 register bus), `linux_boot` (your Linux on the emulated R16) |
+| `mcu` | `register_library` (on the STM32F103 register bus), `mcu_image` (raw flash image, emulated Cortex-M3) |
 
 `sim_run` without `for_ms` runs a board to its `duration_ms`; with `for_ms`, or
 `sim_step`, it pauses at the first processor slice at or after that time. Board

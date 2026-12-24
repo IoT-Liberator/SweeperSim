@@ -82,13 +82,11 @@ const COMMON: &[Resource] = &[
     resource!("sweepersim://abi/sil_tape.rs", "Recording reader", "text/x-rust", "Std-only reader of input recordings, to copy into a unit test.", text!("crates/sweepersim-sil/src/sil_tape.rs")),
     resource!("sweepersim://abi/sil_contract/io.rs", "Board I/O Rust types", "text/x-rust", "Board, Outputs and IrEdge of the extension.", text!("crates/sweepersim-sil/src/sil_contract/io.rs")),
     resource!("sweepersim://abi/sil_contract.rs", "SIL v1 Rust types", "text/x-rust", "Sensors, Ray and Actuation as Rust repr(C) structs.", text!("crates/sweepersim-sil/src/sil_contract.rs")),
-    resource!("sweepersim://abi/node.h", "Processor node v1 C header", "text/x-c", "A native replacement for one processor, working on its registers.", text!("crates/sweepersim-sil/include/node.h")),
-    resource!("sweepersim://abi/node_contract.rs", "Processor node v1 Rust types", "text/x-rust", "The node bus as Rust types.", text!("crates/sweepersim-sil/src/node_contract.rs")),
     resource!("sweepersim://abi/sweepersim_firmware.h", "Firmware C header", "text/x-c", "The function a firmware library exports, what it is given and what it sets.", text!("crates/firmware/include/sweepersim_firmware.h")),
+    resource!("sweepersim://abi/sweepersim_registers.h", "Register library C header", "text/x-c", "The four functions of a register library, which drives an emulated chip's registers in place of its firmware.", text!("crates/firmware/include/sweepersim_registers.h")),
     resource!("sweepersim://firmware-names", "Firmware names", "text/markdown", "Every figure, input and output a robot can list, with unit, sign and range.", text!("docs/firmware-names.md")),
     resource!("sweepersim://example/src/lib.rs", "Example firmware", "text/x-rust", "The smallest useful firmware: the whole robot in one library, any robot.", text!("examples/minimal-universal/src/lib.rs")),
     resource!("sweepersim://example/minimal.c", "Example firmware in C", "text/x-c", "The same firmware in C.", text!("examples/minimal-universal/minimal.c")),
-    resource!("sweepersim://firmware/README.md", "Firmware builds and boards", "text/markdown", "Processor node example, stream format and CPU boundary signals.", text!("firmware/README.md")),
 ];
 
 const DOCK_RESOURCE: Resource = resource!("sweepersim://dock/roborock_s50.sdf", "S50 dock model", "application/xml", "Geometry of the charging dock.", DOCK);
@@ -599,7 +597,7 @@ fn file_digest(path: &Path) -> std::io::Result<String> {
     }
 }
 
-pub const KINDS: [&str; 4] = ["firmware_library", "node_library", "mcu_image", "linux_boot"];
+pub const KINDS: [&str; 4] = ["firmware_library", "register_library", "mcu_image", "linux_boot"];
 
 #[derive(Clone)]
 pub struct Artifact {

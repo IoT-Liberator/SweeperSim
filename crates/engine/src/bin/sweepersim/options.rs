@@ -58,6 +58,14 @@ pub enum Origin {
     Custom,
 }
 
+/// What `--processor` puts in a slot.
+#[derive(Clone, Debug)]
+pub struct Filled {
+    /// A register library, else a firmware library.
+    pub registers: bool,
+    pub file: PathBuf,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct RunSpec {
     pub robot: Option<String>,
@@ -74,10 +82,8 @@ pub struct RunSpec {
     pub scene: Option<PathBuf>,
     pub start: Option<[f64; 3]>,
     pub magnetic_field_ut: Option<sweepersim_engine::host::MagneticField>,
-    pub mcu_node: Option<PathBuf>,
-    pub ap_node: Option<PathBuf>,
     /// `--processor SLOT=library:FILE`, by slot.
-    pub processors: BTreeMap<String, PathBuf>,
+    pub processors: BTreeMap<String, Filled>,
     pub mcu_library: Option<PathBuf>,
     pub navigation_library: Option<PathBuf>,
     pub root: Option<(PathBuf, Origin)>,
@@ -278,14 +284,14 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
                 other => triple(&text(&other)?)?,
             })
         }
-        "mcu_node" | "processors.mcu.node" => spec.mcu_node = Some(path(&value)?),
-        "ap_node" | "processors.ap.node" => spec.ap_node = Some(path(&value)?),
         "processor" => {
             let given = text(&value)?;
-            let (slot, file) = given
-                .split_once("=library:")
-                .ok_or_else(|| format!("processor SLOT=library:FILE, not {given}"))?;
-            if spec.processors.insert(slot.into(), path(&Value::Text(file.into()))?).is_some() {
+            let parts = given.split_once('=').and_then(|(slot, what)| Some((slot, what.split_once(':')?)));
+            let Some((slot, (kind @ ("library" | "registers"), file))) = parts else {
+                return Err(format!("processor SLOT=library:FILE or SLOT=registers:FILE, not {given}"));
+            };
+            let filled = Filled { registers: kind == "registers", file: path(&Value::Text(file.into()))? };
+            if spec.processors.insert(slot.into(), filled).is_some() {
                 return Err(format!("processor {slot} is given twice"));
             }
         }

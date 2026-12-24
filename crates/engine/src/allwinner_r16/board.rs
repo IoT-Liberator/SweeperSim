@@ -145,7 +145,7 @@ impl Board {
         };
         let world = compass::WorldField::resolve(&config.scene, config.magnetic_field_ut)?;
         let trace_qmc = recorder.as_ref().is_some_and(|r| r.extended());
-        let (soc, compass, image_sha256) = if let Some(path) = config.nodes.ap.as_deref() {
+        let (soc, compass, image_sha256) = if let Some(path) = config.registers.ap.as_deref() {
             if config.auto_clean { return Err("a local AP has no OEM service schedule".into()); }
             let mut init = InitRequest::default();
             let compass = compass::Compass::new(&config.robot.model, &mut init, world)?;
@@ -154,7 +154,7 @@ impl Board {
         } else {
             Self::open_linux(config, &mut recorder, world, trace_qmc)?
         };
-        let peer = Peer::open_processor(&config.firmware, &config.nodes, config.robot.clone(),
+        let peer = Peer::open_processor(&config.firmware, &config.registers, config.robot.clone(),
             &config.scene, config.trace_duty, recorder)?;
         Self::with_processors(config, soc, peer, compass, image_sha256, target, trace_qmc)
     }
@@ -225,8 +225,8 @@ impl Board {
             console_out: VecDeque::new(),
             page_cache: PageCache::default(),
             maps: None,
-            map_dump: if config.nodes.ap.is_none() { MapDump::from_env() } else { None },
-            klog: if config.nodes.ap.is_none() { KlogGrep::from_env() } else { None },
+            map_dump: if config.registers.ap.is_none() { MapDump::from_env() } else { None },
+            klog: if config.registers.ap.is_none() { KlogGrep::from_env() } else { None },
             robot_map: None,
             robot_map_cost: PublishCost::default(),
             faults: Vec::new(),
@@ -234,7 +234,7 @@ impl Board {
             sensed: BTreeMap::new(),
             peer,
             link: Link {
-                wire: (config.nodes.ap.is_some() || config.nodes.mcu.is_some()).then_some(0),
+                wire: (config.registers.ap.is_some() || config.registers.mcu.is_some()).then_some(0),
                 ..Link::default()
             },
             scene: Scene::new(),

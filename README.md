@@ -34,7 +34,7 @@ git clone https://github.com/IoT-Liberator/SweeperSim.git
 cd SweeperSim
 ```
 
-The demo uses the default house in [`scenes/default`](scenes/default/) and the example controllers in [`firmware/`](firmware/). It needs no image from any robot. The first build downloads Rust crates and the Unicorn source archive and takes several minutes.
+The demo uses the default house in [`scenes/default`](scenes/default/) and runs the cleaning demo of [`examples/sweep-s50`](examples/sweep-s50/). It needs no image from any robot. The first build downloads Rust crates and the Unicorn source archive and takes several minutes.
 
 ### macOS (Apple silicon, macOS 26 or later)
 
@@ -52,14 +52,14 @@ To run the same demo without the window:
 ```sh
 source ./env.sh
 cargo build --release --locked -p sweepersim-engine --lib --bin sweepersim
-cargo build --release --locked --manifest-path firmware/Cargo.toml -p sweepersim-fw-s50 --lib
-fw=target/release/libsweepersim_fw_s50.dylib
+cargo build --release --locked --manifest-path examples/sweep-s50/Cargo.toml -p sweep-firmware --target-dir target
+fw=target/release/libsweep_firmware.dylib
 target/release/sweepersim run --scene scenes/default/house.json \
-  --mcu-library "$fw" --navigation-library "$fw" \
+  --processor ap=library:$fw --processor mcu=library:$fw \
   --for 20s --press-start-at 200ms --pace max --output demo.ndjson
 ```
 
-The last line of `demo.ndjson` is the run's summary. The same run works on Linux with `libsweepersim_fw_s50.so` and on Windows with `target\release\sweepersim.exe` and `sweepersim_fw_s50.dll`.
+The last line of `demo.ndjson` is the run's summary. The same run works on Linux with `libsweep_firmware.so` and on Windows with `target\release\sweepersim.exe` and `sweep_firmware.dll`.
 
 ### Windows x64
 
@@ -79,7 +79,7 @@ To write a controller, start from one of these:
 | --- | --- |
 | [`examples/minimal-universal`](examples/minimal-universal/) | The smallest firmware, in Rust and in C, for any robot: start here ([how](examples/README.md)) |
 | [`examples/sweep-s50`](examples/sweep-s50/) | A complete cleaning robot on the S50's two processors, with tests |
-| [`firmware/`](firmware/README.md) | S50 controllers for the processor slots and for a real Linux |
+| [`examples/linux-allwinner-r16`](examples/linux-allwinner-r16/) | Your own Linux program on the emulated application processor |
 | `firmware_template` in [MCP](docs/mcp.md) | A new crate of your own, written for you |
 
 ## Supported robots

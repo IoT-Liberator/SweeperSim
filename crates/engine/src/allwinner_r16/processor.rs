@@ -2,7 +2,7 @@
 //! Two CPU backends for the same AP scheduling boundary. The local backend
 //! owns only peripheral state, no guest memory, OS, or emulator process.
 use super::{path, InitRequest, QuantumReply, QuantumRequest, Soc, HZ, TRACE_QMC_READ};
-use crate::{sil::processor_nodes::{Node, PeripheralBus, AP, S50}, allwinner_r16::worker::IpcStats};
+use crate::{sil::register_library::{RegisterLibrary, PeripheralBus, AP, S50}, allwinner_r16::worker::IpcStats};
 use ::sweepersim_chip_allwinner_r16::{BoardOutput, DeviceIo};
 use sweepersim_worker_link::{proto::BoardStatus, Event};
 use std::path::Path;
@@ -13,7 +13,7 @@ pub(super) enum Processor {
 }
 
 pub(super) struct Local {
-    node: Node,
+    library: RegisterLibrary,
     status: BoardStatus,
     port: Port,
     reply: Option<QuantumReply>,
@@ -88,7 +88,7 @@ impl Local {
             start,
             request.compass_ut_bits.map(|axes| axes.map(f64::from_bits)),
         );
-        self.node
+        self.library
             .step(port, HZ as u32, start, request.step as u32)?;
         let io = &port.io;
         let duty = io.pwm0_high();
@@ -121,7 +121,7 @@ impl Local {
 }
 impl Processor {
     pub fn local(path: &Path, init: &InitRequest) -> Result<Self, String> {
-        let node = unsafe { Node::load(path, S50, AP)? };
+        let library = unsafe { RegisterLibrary::load(path, S50, AP)? };
         let mut io = DeviceIo::new();
         let parts = init.compass_params.map(|p| ::sweepersim_chip_allwinner_r16::qmc::Characteristics {
             noise_rms_ut: p.noise_ut_bits.map(f64::from_bits),
@@ -145,7 +145,7 @@ impl Processor {
             trace_qmc: false,
         };
         Ok(Self::Local(Box::new(Local {
-            node,
+            library,
             status: BoardStatus::default(),
             port,
             reply: None,

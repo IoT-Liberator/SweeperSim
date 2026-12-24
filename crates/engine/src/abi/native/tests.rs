@@ -172,7 +172,7 @@ fn telemetry_closes_the_descriptor_before_returning_even_on_panic() {
 #[test]
 fn processor_choices_are_per_role_atomic_and_prestart_only() {
     use super::{Processor, sweepersim_native_processor_v1 as select};
-    use crate::sil::processor_nodes::{AP, MCU};
+    use crate::sil::register_library::{AP, MCU};
     use std::{ffi::CString, ptr::null};
     let s = Session::default();
     let ctx = (&s as *const Session).cast_mut().cast();
@@ -180,7 +180,7 @@ fn processor_choices_are_per_role_atomic_and_prestart_only() {
     unsafe {
         assert_eq!(select(ctx, AP, 2, name.as_ptr()), OK);
         assert_eq!(select(ctx, MCU, 1, name.as_ptr()), OK);
-        assert!(s.lock().processors.nodes().custom_serial);
+        assert!(s.lock().processors.registers().custom_serial);
         assert_eq!(select(ctx, MCU, 0, name.as_ptr()), ERROR);
         assert_eq!(select(ctx, AP, 9, name.as_ptr()), ERROR);
         assert_eq!(select(ctx, 3, 1, name.as_ptr()), ERROR);
@@ -190,9 +190,9 @@ fn processor_choices_are_per_role_atomic_and_prestart_only() {
         assert!(matches!(s.lock().processors.mcu, Processor::Image(ref path) if path == Path::new("demo")));
         assert!(s.lock().processors.require_unset().is_err());
         assert_eq!(select(ctx, MCU, 0, null()), OK);
-        let nodes = s.lock().processors.nodes();
-        assert_eq!(nodes.ap.as_deref(), Some(Path::new("demo")));
-        assert!(!nodes.custom_serial && nodes.mcu.is_none());
+        let registers = s.lock().processors.registers();
+        assert_eq!(registers.ap.as_deref(), Some(Path::new("demo")));
+        assert!(!registers.custom_serial && registers.mcu.is_none());
         assert_eq!(select(ctx, AP, 0, null()), OK);
         assert!(s.lock().processors.require_unset().is_ok());
         s.lock().started = true;

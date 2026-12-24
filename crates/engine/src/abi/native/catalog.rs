@@ -69,7 +69,7 @@ fn robot(r: &RobotDescriptor, examples: &[PathBuf]) -> Value {
         set.iter().map(|(slot, kind)| {
             let kind = match kind {
                 ImageKind::Image => "image",
-                ImageKind::ProcessorLibrary => "processor_library",
+                ImageKind::RegisterLibrary => "register_library",
                 ImageKind::FirmwareLibrary => "firmware_library",
             };
             (slot.0.clone(), Value::from(kind))

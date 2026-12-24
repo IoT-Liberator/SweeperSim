@@ -3,12 +3,20 @@
 //! bytes `FA`, `A0 + slot`, speed in 1/64 rpm, four returns of distance and
 //! strength, checksum. A slot is four of the 360 bearings.
 
-use sweepersim_fw_kernel::abi::Ray;
-
 /// Bearing of bin 0 and the direction of the sweep, the simulator's S50
 /// convention: `angle = -98.4 deg - bin * 1 deg`, zero straight ahead,
 /// positive to the left.
 const PHASE_DEGREES: f64 = 98.4;
+
+/// One return: the bearing's bin, how far, and the bearing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ray {
+    pub bin: u32,
+    /// 0 without a return.
+    pub metres: f64,
+    /// Radians from straight ahead, positive to the left.
+    pub angle: f64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Packet {
@@ -24,9 +32,7 @@ impl Packet {
         core::array::from_fn(|i| {
             let bin = u32::from(self.slot) * 4 + i as u32;
             Ray {
-                tick: 0,
                 bin,
-                reserved: 0,
                 metres: self.distance_mm[i].map_or(0.0, |mm| f64::from(mm) / 1000.0),
                 angle: (-PHASE_DEGREES - f64::from(bin)).to_radians(),
             }

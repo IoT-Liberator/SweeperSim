@@ -32,12 +32,12 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
   --scene FILE               scene JSON, or a file with the `lidar ...` command
   --start X,Y,YAW            start pose in scene metres/radians (default: the scene's)
   native mode:
-    --processor SLOT=library:FILE  a firmware library; SLOT all is the whole robot
     --navigation-library FILE  SIL v1 navigation
     --mcu-library FILE         SIL v1 motor controller
-  board mode (S50 processor slots can be replaced independently):
-    --ap-node FILE            local R16 processor library instead of --root and --linux-image
-    --mcu-node FILE           local F103 processor library instead of --firmware
+  libraries in the processor slots:
+    --processor SLOT=library:FILE    a firmware library; SLOT all is the whole robot
+    --processor SLOT=registers:FILE  a register library instead of that processor's
+                                     emulated image (S50)
   emulated mode:
     --root DIR               Linux boot directory (Image, params, fex.bin, flat.cpio, app/start)
     --linux-image FILE       boot another raw kernel from the same directory (own image)

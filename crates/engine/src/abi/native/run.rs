@@ -85,8 +85,8 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
         };
         check_board(&robot, &processors)?;
         let power = options.board_power();
-        let nodes = processors.nodes();
-        let (boot, kernel, unicorn_lib, shim_dir, worker) = if nodes.ap.is_some() {
+        let registers = processors.registers();
+        let (boot, kernel, unicorn_lib, shim_dir, worker) = if registers.ap.is_some() {
             // Never read: a library boots nothing.
             (allwinner_r16::BootSource::Directory(PathBuf::new()), None, PathBuf::new(), PathBuf::new(), None)
         } else {
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
             Processor::Inherit => unsafe { path(firmware, "firmware")? },
         };
         let config = allwinner_r16::Config {
-            robot, nodes, boot, kernel, firmware, unicorn_lib, shim_dir, worker,
+            robot, registers, boot, kernel, firmware, unicorn_lib, shim_dir, worker,
             scene: scene_command(unsafe { text(scene_command_ptr, "sceneCommand", MAX_SCENE)? })?,
             magnetic_field_ut: None,
             seconds: duration(seconds)?,
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sweepersim_native_run_oem_v1(
 /// The engine's rules for the processors an app selected for the board.
 fn check_board(robot: &crate::robot::Robot, selected: &BoardOverrides) -> Result<(), String> {
     let kind = |processor: &Processor| match processor {
-        Processor::Library(_) => ImageKind::ProcessorLibrary,
+        Processor::Library(_) => ImageKind::RegisterLibrary,
         _ => ImageKind::Image,
     };
     let names = crate::robot::lanes(&robot.processors);

@@ -131,7 +131,7 @@ pub struct Setup {
     whole: Option<bool>,
     library_board: bool,
     pub map_saving: bool,
-    /// Where the examples of the emulated board are.
+    /// Where the example libraries are.
     examples: PathBuf,
 }
 
@@ -403,7 +403,7 @@ impl Setup {
                 .robot
                 .choices
                 .iter()
-                .any(|c| c.values().all(|k| *k == Kind::ProcessorLibrary))
+                .any(|c| c.values().all(|k| *k == Kind::RegisterLibrary))
     }
 
     pub fn library_board(&self) -> bool {
@@ -434,17 +434,15 @@ impl Setup {
     /// The library fields a change touches: those that are empty or hold an
     /// example that no longer fits get the one that does, if it is there.
     fn suggestions(&self, path: impl Fn(File) -> PathBuf) -> Vec<(File, PathBuf)> {
-        let [board_mcu, board_linux] = ["sweepersim_fw_s50", "sweepersim_node_s50_ap"]
-            .map(|name| beside(&self.examples, name));
         let board = self.is_board();
-        let single = self.processor(MOTION).is_none();
         let offered = |slot: &str| self.robot.offered.get(slot);
         let of = |processor: usize| self.processor(processor).and_then(|p| offered(&p.slot));
+        // On the emulated board the fields take register libraries, of which
+        // there is no example.
         let fitting = |file| match file {
             File::RobotLibrary => offered("all"),
-            File::McuLibrary if board => Some(&board_mcu),
+            _ if board => None,
             File::McuLibrary => of(MOTION),
-            _ if board => Some(&board_linux).filter(|_| !single),
             _ => of(LINUX),
         };
         [

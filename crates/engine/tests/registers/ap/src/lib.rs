@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Minimal polling AP example. No map, pose, wheel commands or navigation
+//! A register library in place of the S50's application processor, polling. No map, pose, wheel commands or navigation
 //! logic from the host. A framed response triggers one short bench exercise.
 use core::ffi::c_void;
-use sweepersim_fw_ap::{lds, link};
+use s50_driver::{lds, link};
+use sweepersim_firmware::registers::{Bus, RegisterBus, PROFILE_S50 as S50, READY, ROLE_AP as AP};
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
-use sweepersim_sil::node_contract as wire;
-use wire::{NodeBusV1, AP, NODE_ABI, READY, S50};
 
 const UART1: u32 = 0x01c2_8400;
 const UART2: u32 = 0x01c2_8800;
@@ -22,14 +21,14 @@ struct Demo {
 }
 
 impl Demo {
-    fn send(bus: &NodeBusV1, bytes: &[u8]) -> Result<(), i32> {
+    fn send(bus: &Bus, bytes: &[u8]) -> Result<(), i32> {
         for b in bytes {
             bus.store(UART2, 4, u32::from(*b))?;
         }
         Ok(())
     }
 
-    fn step(&mut self, bus: &NodeBusV1) -> Result<(), i32> {
+    fn step(&mut self, bus: &Bus) -> Result<(), i32> {
         if bus.ticks == 0 {
             // PG13 output low (active), PH0 PWM0, period 1000, 60% high.
             bus.store(PG + 4, 4, 1 << 20)?;
@@ -72,32 +71,35 @@ impl Demo {
 }
 
 #[no_mangle]
-pub extern "C" fn sweepersim_node_v1_supports(profile: u32, role: u32) -> u32 {
+pub extern "C" fn sweepersim_register_library_v1_supports(profile: u32, role: u32) -> u32 {
     u32::from((profile, role) == (S50, AP))
 }
 #[no_mangle]
-pub extern "C" fn sweepersim_node_v1_create(profile: u32, role: u32) -> *mut c_void {
-    if sweepersim_node_v1_supports(profile, role) == 0 {
+pub extern "C" fn sweepersim_register_library_v1_create(profile: u32, role: u32) -> *mut c_void {
+    if sweepersim_register_library_v1_supports(profile, role) == 0 {
         return core::ptr::null_mut();
     }
     Box::into_raw(Box::new(Demo::default())).cast()
 }
 /// # Safety
-/// Both pointers must be valid, the context exclusive and bus borrowed per node.h.
+/// Both pointers must be valid, the context exclusive and bus borrowed as sweepersim_registers.h says.
 #[no_mangle]
-pub unsafe extern "C" fn sweepersim_node_v1_step(ctx: *mut c_void, bus: *const NodeBusV1) -> i32 {
-    if ctx.is_null() || bus.is_null() {
+pub unsafe extern "C" fn sweepersim_register_library_v1_step(
+    ctx: *mut c_void,
+    bus: *const RegisterBus,
+) -> i32 {
+    if ctx.is_null() {
         return -1;
     }
-    let bus = unsafe { &*bus };
-    if bus.abi != NODE_ABI
-        || bus.size != core::mem::size_of::<NodeBusV1>() as u32
-        || sweepersim_node_v1_supports(bus.profile, bus.role) == 0
-    {
+    // SAFETY: the bus of the running step.
+    let Some(bus) = (unsafe { Bus::of(bus) }) else {
+        return -1;
+    };
+    if sweepersim_register_library_v1_supports(bus.profile, bus.role) == 0 {
         return -1;
     }
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-        (&mut *ctx.cast::<Demo>()).step(bus)
+        (&mut *ctx.cast::<Demo>()).step(&bus)
     })) {
         Ok(Ok(())) => READY,
         Ok(Err(code)) => code,
@@ -107,7 +109,7 @@ pub unsafe extern "C" fn sweepersim_node_v1_step(ctx: *mut c_void, bus: *const N
 /// # Safety
 /// ctx is the previously returned context, no longer in use.
 #[no_mangle]
-pub unsafe extern "C" fn sweepersim_node_v1_destroy(ctx: *mut c_void) {
+pub unsafe extern "C" fn sweepersim_register_library_v1_destroy(ctx: *mut c_void) {
     if !ctx.is_null() {
         unsafe { drop(Box::from_raw(ctx.cast::<Demo>())) }
     }

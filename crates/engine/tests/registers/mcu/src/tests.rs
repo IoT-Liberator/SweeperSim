@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::wire;
 use std::collections::{BTreeMap, VecDeque};
+use std::ffi::c_void;
+use sweepersim_firmware::registers::ROLE_AP;
+use sweepersim_firmware::registers::VERSION;
 
 #[derive(Default)]
 struct Fixture {
@@ -38,10 +40,10 @@ unsafe extern "C" fn write(ctx: *mut c_void, addr: u32, width: u32, value: u32) 
 }
 
 impl Fixture {
-    fn bus(&mut self) -> NodeBusV1 {
-        NodeBusV1 {
-            abi: NODE_ABI,
-            size: size_of::<NodeBusV1>() as u32,
+    fn bus(&mut self) -> RegisterBus {
+        RegisterBus {
+            version: VERSION,
+            size: size_of::<RegisterBus>() as u32,
             profile: S50,
             role: MCU,
             hz: 72_000_000,
@@ -57,7 +59,10 @@ impl Fixture {
         self.rx.extend(bytes);
         let mut bus = self.bus();
         for _ in 0..bytes.len() + 8 {
-            assert_eq!(unsafe { sweepersim_node_v1_step(node, &bus) }, READY);
+            assert_eq!(
+                unsafe { sweepersim_register_library_v1_step(node, &bus) },
+                READY
+            );
             bus.ticks += 128;
         }
     }
@@ -77,25 +82,31 @@ fn request(v: f32, w: f32) -> Vec<u8> {
 
 #[test]
 fn rejects_other_profiles_and_bus_errors() {
-    assert_eq!(sweepersim_node_v1_supports(S50, MCU), 1);
-    assert!(sweepersim_node_v1_create(wire::K10_PLUS, MCU).is_null());
-    assert!(sweepersim_node_v1_create(S50, wire::AP).is_null());
-    let node = sweepersim_node_v1_create(S50, MCU);
+    assert_eq!(sweepersim_register_library_v1_supports(S50, MCU), 1);
+    assert!(sweepersim_register_library_v1_create(S50 + 1, MCU).is_null());
+    assert!(sweepersim_register_library_v1_create(S50, ROLE_AP).is_null());
+    let node = sweepersim_register_library_v1_create(S50, MCU);
     let mut f = Fixture::default();
     let mut bus = f.bus();
     unsafe {
-        assert_eq!(sweepersim_node_v1_step(node, std::ptr::null()), -1);
-        assert_eq!(sweepersim_node_v1_step(std::ptr::null_mut(), &bus), -1);
+        assert_eq!(
+            sweepersim_register_library_v1_step(node, std::ptr::null()),
+            -1
+        );
+        assert_eq!(
+            sweepersim_register_library_v1_step(std::ptr::null_mut(), &bus),
+            -1
+        );
         bus.size -= 1;
-        assert_eq!(sweepersim_node_v1_step(node, &bus), -1);
+        assert_eq!(sweepersim_register_library_v1_step(node, &bus), -1);
         bus.size += 1;
-        bus.abi += 1;
-        assert_eq!(sweepersim_node_v1_step(node, &bus), -1);
+        bus.version += 1;
+        assert_eq!(sweepersim_register_library_v1_step(node, &bus), -1);
         assert!(f.regs.is_empty());
         f.fail = true;
-        assert_eq!(sweepersim_node_v1_step(node, &f.bus()), -2);
-        sweepersim_node_v1_destroy(node);
-        sweepersim_node_v1_destroy(std::ptr::null_mut());
+        assert_eq!(sweepersim_register_library_v1_step(node, &f.bus()), -2);
+        sweepersim_register_library_v1_destroy(node);
+        sweepersim_register_library_v1_destroy(std::ptr::null_mut());
     }
 }
 
@@ -103,8 +114,8 @@ fn rejects_other_profiles_and_bus_errors() {
 fn separate_decoders_and_synthetic_uart_reply() {
     let mut a = Fixture::default();
     let mut b = Fixture::default();
-    let x = sweepersim_node_v1_create(S50, MCU);
-    let y = sweepersim_node_v1_create(S50, MCU);
+    let x = sweepersim_register_library_v1_create(S50, MCU);
+    let y = sweepersim_register_library_v1_create(S50, MCU);
     let (begin, end) = sweepersim_s50_serial_link::VERSION_REQUEST.split_at(3);
     a.send(x, begin);
     b.send(y, end);
@@ -115,15 +126,15 @@ fn separate_decoders_and_synthetic_uart_reply() {
     assert_eq!(a.regs[&(TIM3 + 0x20)], 0x1100);
     assert_eq!(a.pwm(), (0, 0));
     unsafe {
-        sweepersim_node_v1_destroy(x);
-        sweepersim_node_v1_destroy(y)
+        sweepersim_register_library_v1_destroy(x);
+        sweepersim_register_library_v1_destroy(y)
     }
 }
 
 #[test]
 fn signed_outputs_bad_crc_and_idle_interlock() {
     let mut f = Fixture::default();
-    let node = sweepersim_node_v1_create(S50, MCU);
+    let node = sweepersim_register_library_v1_create(S50, MCU);
     let start = request(1., 0.);
     let mut invalid = start.clone();
     *invalid.last_mut().unwrap() ^= 1;
@@ -150,13 +161,13 @@ fn signed_outputs_bad_crc_and_idle_interlock() {
     assert_eq!(f.pwm(), (360, 360));
     f.send(node, &request(f32::NAN, 0.));
     assert_eq!(f.pwm(), (0, 0));
-    unsafe { sweepersim_node_v1_destroy(node) }
+    unsafe { sweepersim_register_library_v1_destroy(node) }
 }
 
 #[test]
 fn start_and_bumpers_are_reported_once_per_change() {
     let mut f = Fixture::default();
-    let node = sweepersim_node_v1_create(S50, MCU);
+    let node = sweepersim_register_library_v1_create(S50, MCU);
     // Nothing before the key was ever seen released.
     f.send(node, &[]);
     assert!(f.tx.is_empty());
@@ -179,5 +190,5 @@ fn start_and_bumpers_are_reported_once_per_change() {
         panel(&mut f, (1 << 7) | (1 << 8)),
         encode(&[link::PANEL, 2, 0, 1])
     );
-    unsafe { sweepersim_node_v1_destroy(node) }
+    unsafe { sweepersim_register_library_v1_destroy(node) }
 }

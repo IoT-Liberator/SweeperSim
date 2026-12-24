@@ -1,0 +1,17 @@
+[package]
+name = "s50-ap-registers"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Test material: a register library in place of the S50's application processor"
+
+[lib]
+# The rlib only lets the engine's tests depend on this package, so that Cargo
+# builds the library before they run.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sweepersim-firmware = { path = "../../../../firmware" }
+s50-driver = { path = "../../../../../examples/linux-allwinner-r16/driver" }
+sweepersim-s50-serial-link = { path = "../../../../s50-serial-link" }

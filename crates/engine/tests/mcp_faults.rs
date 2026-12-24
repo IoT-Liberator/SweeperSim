@@ -1,5 +1,5 @@
 //! The board view, faults and world changes through MCP, on software in the
-//! loop and on a board with native processor nodes, and who may read back an
+//! loop and on a board with register libraries, and who may read back an
 //! emulated processor. Build the firmware artifacts first (docs/mcp.md).
 
 #[path = "mcp_bench/client.rs"]
@@ -236,12 +236,12 @@ fn a_seated_robot_charges_when_enabled_and_discharges_otherwise() {
 #[test]
 fn boards_take_the_same_faults_and_show_their_pins() {
     let ws = Scratch::new("boardfaults");
-    library("sweepersim_node_s50_ap");
     let mut c = server(&ws, &[]);
+    c.register_libraries(&ws);
     let mut digests = Vec::new();
     for split in [false, true] {
         let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"dock_room","duration_ms":3000,"sync":"serial",
-            "battery_soc":0.4,"slots":{"ap":"sweepersim_node_s50_ap","mcu":"sweepersim_fw_s50_node"}}));
+            "battery_soc":0.4,"slots":{"ap":"ap_registers","mcu":"mcu_registers"}}));
         let key = json!({"session":made["session"],"generation":made["generation"]});
         c.ok("input_send", with(&key, json!({"kind":"fault","fault":"bin_removed","target":"bin","at_ms":500})));
         c.ok("input_send", with(&key, json!({"kind":"fault","fault":"lift","target":"robot","at_ms":1000,"for_ms":1000})));
@@ -291,15 +291,15 @@ fn echo() -> Vec<u8> {
 #[test]
 fn only_an_image_the_owner_declared_can_be_read_back() {
     let ws = Scratch::new("inspect");
-    library("sweepersim_node_s50_ap");
     std::fs::write(ws.0.join("mine.bin"), echo()).unwrap();
     std::fs::write(ws.0.join("other.bin"), echo()).unwrap();
     let own = ws.0.join("mine.bin");
     let mut c = server(&ws, &["--own-mcu-image", own.to_str().unwrap()]);
+    c.register_libraries(&ws);
     c.ok("firmware_register", json!({"id":"other","kind":"mcu_image","path":"other.bin"}));
     for (mcu, allowed) in [("owner_mcu_image", true), ("other", false)] {
         let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","duration_ms":1000,"sync":"serial",
-            "slots":{"ap":"sweepersim_node_s50_ap","mcu":mcu}}));
+            "slots":{"ap":"ap_registers","mcu":mcu}}));
         let key = json!({"session":made["session"],"generation":made["generation"]});
         c.ok("sim_run", with(&key, json!({"for_ms":100})));
         let registers = with(&key, json!({"what":"registers"}));

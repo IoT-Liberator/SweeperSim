@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The C functions the apps call, as `processor_nodes` and `same-call` do.
+//! The C functions the apps call, as `register_library` and `same-call` do.
 use std::ffi::{c_char, c_void};
 
 pub type Ctx = *mut c_void;

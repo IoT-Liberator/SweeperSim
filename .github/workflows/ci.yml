@@ -24,11 +24,8 @@ jobs:
       # Not every engine crate is rustfmt clean yet; these are, and stay so.
       - name: Check formatting
         run: |
-          for package in sweepersim-fw-ap sweepersim-fw-kernel sweepersim-fw-s50 sweepersim-node-s50-ap verify-sweepersim-fw; do
-            cargo fmt --manifest-path firmware/Cargo.toml -p "$package" --check
-          done
           cargo fmt -p sweepersim-s50-serial-link -p sweepersim-robots -p sweepersim-compare-runs -p sweepersim-licences --check
-          cargo fmt -p sweepersim-firmware -p minimal-universal -p sweepersim-sil -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
+          cargo fmt -p sweepersim-firmware -p minimal-universal -p s50-driver -p s50-ap-registers -p s50-mcu-registers -p sweepersim-sil -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
           cargo fmt --manifest-path examples/sweep-s50/Cargo.toml -p sweep-core -p sweep-firmware -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do
             cargo fmt --manifest-path "$manifest/Cargo.toml" --check
@@ -50,20 +47,12 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: test-${{ matrix.os }}-${{ hashFiles('Cargo.lock', 'firmware/Cargo.lock', 'examples/sweep-s50/Cargo.lock') }}
+          key: test-${{ matrix.os }}-${{ hashFiles('Cargo.lock', 'examples/sweep-s50/Cargo.lock') }}
           restore-keys: test-${{ matrix.os }}-
       # No test here needs a vendor image; those that do are ignored.
-      - name: Firmware examples
-        shell: bash
-        run: |
-          cargo build --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
-          cargo test --release --locked --manifest-path firmware/Cargo.toml --workspace --target-dir target
       # The MCP tests load the example libraries beside the binary.
       - name: Rust workspace
         run: cargo test --release --locked --workspace
-      # Ignored by default because they need the example libraries built above.
-      - name: Processor slots
-        run: cargo test --release --locked -p sweepersim-engine --test processor_nodes -- --ignored
       # A change records what origin/main records on the reference runs, unless
       # a commit of it says `Recordings-change: ROWS (why)` (CONTRIBUTING.md).
       - name: Same recordings as main
@@ -77,7 +66,7 @@ jobs:
           done
           (cd "$RUNNER_TEMP/base" &&
             cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-engine --bins --example same-call)
-          cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p minimal-universal
+          cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p minimal-universal -p s50-ap-registers -p s50-mcu-registers
           cargo test --release --locked -p sweepersim-compare-runs -- --include-ignored
           status=0
           cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release || status=$?

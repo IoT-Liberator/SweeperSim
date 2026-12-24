@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! PID 1 of the SweeperSim Linux example, and the whole user space: it mounts
 //! what it needs, spins the laser scanner, talks to the demo MCU on UART2 and
-//! runs the shared AP logic (`firmware/ap`). Console commands: `status`,
+//! runs the shared AP logic (`../driver`). Console commands: `status`,
 //! `poweroff`, `help`.
 
 mod sys;
 
-use sweepersim_fw_ap::{Driver, Event};
+use s50_driver::{Driver, Event};
 use sweepersim_s50_serial_link::VERSION_REQUEST;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -72,7 +72,7 @@ impl System {
 
     /// Stop the wheels and the turntable, then cut the power.
     fn shut_down(&mut self) -> io::Error {
-        let stop = sweepersim_fw_ap::link::velocity(0.0, 0.0);
+        let stop = s50_driver::link::velocity(0.0, 0.0);
         let _ = self.mcu.write_all(&stop);
         // Give the MCU the request before the idle line makes it drop input.
         let _ = sys::wait(&mut [], 100);

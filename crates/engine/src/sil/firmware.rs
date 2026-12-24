@@ -6,6 +6,7 @@ use super::native::Library;
 use super::names::{self, Sink, Source};
 use super::recording::Tape;
 use super::link::ns;
+use crate::messages::Message;
 use crate::robot::{Robot, Role};
 use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
@@ -138,9 +139,13 @@ impl Loaded {
         let file = path.display();
         let copy = PrivateCopy::of(path)?;
         let library = open_library(&copy.0, path)?;
-        let export = library
-            .symbol(EXPORT)
-            .map_err(|_| format!("{file} does not export sweepersim_firmware, so it is not a firmware library."))?;
+        let export = library.symbol(EXPORT).map_err(|_| {
+            if library.symbol(b"sweepersim_register_library_v1_supports\0").is_ok() {
+                Message::LibraryIsRegisters { file: &file.to_string() }.text()
+            } else {
+                format!("{file} does not export sweepersim_firmware, so it is not a firmware library.")
+            }
+        })?;
         // SAFETY: the symbol has the type the interface gives it; the first two
         // fields of the table are there in every version.
         let table = unsafe {

@@ -10,15 +10,10 @@ extension SessionChecks {
     let scratch = fm.temporaryDirectory.appendingPathComponent("setup \(UUID().uuidString)")
     try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: scratch) }
-    for name in [SetupFile.exampleBoardMCU, SetupFile.exampleBoardAP] {
-      try Data().write(to: scratch.appendingPathComponent(name))
-    }
     let full = BundledImages(
       firmware: "/images/flash", linuxRoot: "/images/linux", frameworks: scratch)
     let bare = BundledImages(firmware: nil, linuxRoot: "", frameworks: scratch)
     let empty = BundledImages(firmware: nil, linuxRoot: nil, frameworks: scratch.appendingPathComponent("none"))
-    let demo = scratch.appendingPathComponent(SetupFile.exampleBoardMCU)
-    let demoAP = scratch.appendingPathComponent(SetupFile.exampleBoardAP)
     let s50 = RobotChoice.resolve(nil)
     precondition(s50.emulatedBoard && s50.value == "roborock_s50")
     // What the engine offers of the examples beside it: the cleaning demo to
@@ -79,19 +74,20 @@ extension SessionChecks {
     // Emulated STM32 with a navigation library on the board.
     var mixed = SessionSetup(robot: s50, bundled: full)
     mixed.choose(ap: .library)
-    b = try board(mixed, full)
-    precondition(b.ap == .library(demoAP) && b.mcu == nil && b.firmware == "/images/flash" && !b.mapSaving)
+    // A register library is the user's own.
+    precondition(mixed.refusal(full) == L.errorNoNavLibrary)
     mixed[chosen: .navigationLibrary] = ap
     mixed.mapSaving = true
     b = try board(mixed, full)
-    precondition(b.ap == .library(ap) && !b.mapSaving)
+    precondition(b.ap == .library(ap) && b.mcu == nil && b.firmware == "/images/flash" && !b.mapSaving)
 
     // MCU library with the emulated R16.
     var library = SessionSetup(robot: s50, bundled: full)
     library.mcu = .library
-    b = try board(library, full)
-    precondition(b.ap == nil && b.mcu == .library(demo) && b.root == "/images/linux")
+    precondition(library.refusal(full) == L.errorNoMcuLibrary)
     library[chosen: .mcuLibrary] = stm
+    b = try board(library, full)
+    precondition(b.ap == nil && b.mcu == .library(stm) && b.root == "/images/linux")
     library[chosen: .kernel] = kernel
     b = try board(library, full)
     precondition(b.ap == .image(kernel) && b.mcu == .library(stm))
@@ -110,8 +106,11 @@ extension SessionChecks {
     job = try firmware(two, bare)
     precondition(job.0 == ["ap": ap.path, "mcu": stm.path])
     two.libraryBoard = true
+    precondition(two.refusal(bare) != nil)
+    two[chosen: .navigationLibrary] = ap
+    two[chosen: .mcuLibrary] = stm
     b = try board(two, bare)
-    precondition(b.ap == .library(demoAP) && b.mcu == .library(demo) && b.root == "" && b.firmware == "")
+    precondition(b.ap == .library(ap) && b.mcu == .library(stm) && b.root == "" && b.firmware == "")
 
     // The bench: the STM32 image alone.
     var bench = SessionSetup(robot: s50, bundled: full)
@@ -133,7 +132,7 @@ extension SessionChecks {
     missing.choose(ap: .emulated)
     precondition(missing.refusal(bare)!.contains("boot directory"))
     missing[chosen: .bootDirectory] = linux
-    precondition(missing.refusal(bare) == nil)  // MCU library, emulated R16.
+    precondition(missing.refusal(bare) == L.errorNoMcuLibrary)  // With the emulated R16.
     missing.mcu = .emulated
     precondition(missing.refusal(bare)!.contains("flash image"))
     missing.choose(ap: .none)
@@ -252,7 +251,7 @@ extension SessionChecks {
     var next = run.setup
     next.mcu = .library
     run.apply(next)
-    precondition(run.localMCU && run.mcuFile == SetupFile.exampleBoardMCU)
+    precondition(run.localMCU && run.mcuFile == nil)
     next.choose(ap: .library)
     run.apply(next)
     precondition(!run.hasBoard && !run.hasLinux && run.mcuFile == nil)

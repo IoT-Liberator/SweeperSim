@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Processor plugins use local peripheral transactions. They never see the
+//! Register libraries take the place of one processor's firmware on an
+//! emulated board and work on that processor's registers. They never see the
 //! world's body state, motor integration, map, or the other CPU's registers.
+use crate::messages::Message;
 use crate::sil::native::Library;
-pub use sweepersim_sil::node_contract::*;
+pub use sweepersim_firmware::registers::{PROFILE_S50 as S50, ROLE_AP as AP, ROLE_MCU as MCU, VERSION};
+use sweepersim_firmware::registers::{RegisterBus, READY};
 use std::{
     ffi::c_void,
     panic::{catch_unwind, AssertUnwindSafe},
@@ -56,12 +59,24 @@ impl<B: PeripheralBus> Access<'_, B> {
 
 type Supports = unsafe extern "C" fn(u32, u32) -> u32;
 type Create = unsafe extern "C" fn(u32, u32) -> *mut c_void;
-type Step = unsafe extern "C" fn(*mut c_void, *const NodeBusV1) -> i32;
+type Step = unsafe extern "C" fn(*mut c_void, *const RegisterBus) -> i32;
 type Destroy = unsafe extern "C" fn(*mut c_void);
+
+/// Why `path`, which lacks the functions, is not a register library.
+fn other_kind(library: &Library, path: &Path) -> String {
+    let file = &path.display().to_string();
+    if library.symbol(b"sweepersim_node_v1_supports\0").is_ok() {
+        Message::LibraryRegistersOutdated { file }.text()
+    } else if library.symbol(crate::sil::firmware::EXPORT).is_ok() {
+        Message::LibraryIsFirmware { file }.text()
+    } else {
+        Message::LibraryNotRegisters { file }.text()
+    }
+}
 
 /// Each slot owns its library and context. Construct, step and drop on one
 /// owner thread, including for two slots using the very same library.
-pub struct Node {
+pub struct RegisterLibrary {
     _library: Library,
     profile: u32,
     role: u32,
@@ -71,8 +86,8 @@ pub struct Node {
     destroy: Destroy,
 }
 
-impl Node {
-    /// Load a trusted local processor plugin conforming to node.h.
+impl RegisterLibrary {
+    /// Load a trusted register library (`sweepersim_registers.h`).
     ///
     /// # Safety
     /// The caller trusts this in-process library to implement the declared
@@ -80,17 +95,19 @@ impl Node {
     pub unsafe fn load(path: &Path, profile: u32, role: u32) -> Result<Self, String> {
         let library = Library::open(path)?;
         unsafe {
-            let supports: Supports =
-                std::mem::transmute(library.symbol(b"sweepersim_node_v1_supports\0")?);
+            let Ok(supports) = library.symbol(b"sweepersim_register_library_v1_supports\0") else {
+                return Err(other_kind(&library, path));
+            };
+            let supports: Supports = std::mem::transmute(supports);
             if supports(profile, role) != 1 {
                 return Err(format!(
                     "unsupported processor profile {profile} role {role}"
                 ));
             }
-            let create: Create = std::mem::transmute(library.symbol(b"sweepersim_node_v1_create\0")?);
-            let step: Step = std::mem::transmute(library.symbol(b"sweepersim_node_v1_step\0")?);
+            let create: Create = std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_create\0")?);
+            let step: Step = std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_step\0")?);
             let destroy: Destroy =
-                std::mem::transmute(library.symbol(b"sweepersim_node_v1_destroy\0")?);
+                std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_destroy\0")?);
             let ctx = create(profile, role);
             if ctx.is_null() {
                 return Err(format!("processor {role} creation failed"));
@@ -127,9 +144,9 @@ impl Node {
         budget: u32,
     ) -> Result<bool, String> {
         let mut access = Access { bus, error: None };
-        let local = NodeBusV1 {
-            abi: NODE_ABI,
-            size: std::mem::size_of::<NodeBusV1>() as u32,
+        let local = RegisterBus {
+            version: VERSION,
+            size: std::mem::size_of::<RegisterBus>() as u32,
             profile: self.profile,
             role: self.role,
             hz,
@@ -153,7 +170,7 @@ impl Node {
         }
     }
 }
-impl Drop for Node {
+impl Drop for RegisterLibrary {
     fn drop(&mut self) {
         unsafe { (self.destroy)(self.ctx) }
     }

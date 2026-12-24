@@ -37,7 +37,7 @@ const PROMPTS: [(&str, &str, &str); 3] = [
     ("debug_crash", "Find why a firmware crashed, hung or misbehaved.",
      "A SweeperSim session failed. Read session_status (failure.details.console_tail), console_read, events_read and telemetry_query around last_committed_ns, and render the top view. Form one hypothesis, add a console line that would disprove it, rebuild, session_replay the run, and compare with run_compare."),
     ("bringup_linux", "Package firmware for the emulated board and debug its boot.",
-     "Read resources sweepersim://linux-boot (what your kernel must satisfy) and sweepersim://firmware/README.md. sim_catalog shows whether emulated Linux is available. Register your own kernel and boot directory with firmware_register (kind linux_boot) and an MCU image (kind mcu_image), create a board session with duration_ms, then sim_run with a console condition for your boot banner and read events_read kinds [\"console\",\"uart\",\"fault\"]."),
+     "Read resources sweepersim://linux-boot (what your kernel must satisfy). sim_catalog shows whether emulated Linux is available. Register your own kernel and boot directory with firmware_register (kind linux_boot) and an MCU image (kind mcu_image), create a board session with duration_ms, then sim_run with a console condition for your boot banner and read events_read kinds [\"console\",\"uart\",\"fault\"]."),
 ];
 
 pub fn serve(args: &[String]) -> Exit {

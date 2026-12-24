@@ -40,6 +40,8 @@ libloading = "0.8"
 [dev-dependencies]
 # Built before the integration tests, which load its dynamic library.
 minimal-universal = { path = "../../examples/minimal-universal" }
+s50-ap-registers = { path = "tests/registers/ap" }
+s50-mcu-registers = { path = "tests/registers/mcu" }
 
 [[bin]]
 name = "sweepersim-slam-replay"

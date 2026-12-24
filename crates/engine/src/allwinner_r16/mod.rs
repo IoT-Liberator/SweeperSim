@@ -102,7 +102,7 @@ pub(super) enum BootSource {
 
 pub(super) struct Config {
     pub robot: std::sync::Arc<crate::robot::Robot>,
-    pub nodes: crate::sil::processor_nodes::Selection,
+    pub registers: crate::sil::register_library::Selection,
     pub boot: BootSource,
     /// Raw ARM Image linked for this board, used as supplied, with a boot
     /// directory only.
@@ -206,14 +206,14 @@ pub(super) fn run_publishing(
     }
     // The host field stays last: comparisons of runs drop it.
     // The speed is always stated, so a log says which speed made it.
-    if config.nodes.ap.is_some() {
+    if config.registers.ap.is_some() {
         say(emit, "PROCESSOR ap=native-r16")?;
     } else {
         let speed = format!(" · AP speed {}x", config.ap_speed);
         say(emit, format!("UNICORN 2.1.4 ARMv7-A Cortex-A7 · sun8i · 512 MiB · explore{speed} · sweepersim-unicorn-worker"))?;
         input_banner(emit, &board.image_sha256, config.kernel.is_some(), &config.boot, board.compass.world)?;
     }
-    if config.nodes.mcu.is_some() { say(emit, "PROCESSOR mcu=native-f103")?; }
+    if config.registers.mcu.is_some() { say(emit, "PROCESSOR mcu=native-f103")?; }
     let result = board.explore(emit, control);
     let summary = board.summary(emit);
     let recorded = board.slam.as_mut().map_or(Ok(()), |slam| slam.finish());

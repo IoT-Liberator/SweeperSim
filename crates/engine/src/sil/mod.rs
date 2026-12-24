@@ -60,7 +60,7 @@ pub(crate) mod codec;
 pub(crate) mod firmware;
 pub(crate) mod link;
 pub mod names;
-pub mod processor_nodes;
+pub mod register_library;
 pub(crate) mod recording;
 pub fn run(robot: std::sync::Arc<crate::robot::Robot>) -> Result<(), String> {
     native::run(robot)

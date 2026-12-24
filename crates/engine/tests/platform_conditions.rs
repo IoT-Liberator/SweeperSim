@@ -22,6 +22,7 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/engine/src/sil/mod.rs", "I/O"),
     ("crates/engine/src/sil/firmware.rs", "I/O"),
     ("crates/engine/tests/firmware_libraries.rs", "I/O"),
+    ("crates/engine/tests/register_libraries.rs", "I/O"),
     ("crates/engine/tests/firmware/same_core.c", "I/O"),
     ("crates/engine/tests/interfaces_agree.rs", "I/O"),
     ("crates/engine/src/abi/native/lifecycle.rs", "I/O"),
@@ -38,7 +39,6 @@ const PERMITTED: &[(&str, &str)] = &[
     ("crates/unicorn-worker/Cargo.toml", "I/O"),
     ("crates/unicorn-worker/src/engine.rs", "I/O"),
     ("crates/unicorn-worker/tests/worker.rs", "I/O"),
-    ("firmware/verify/src/library.rs", "I/O"),
     // I/O: virtualisation, which also depends on the computer's processor.
     ("crates/cpu/src/select.rs", "virtualisation"),
     ("crates/hypervisor-worker/src/lib.rs", "virtualisation"),
@@ -118,7 +118,7 @@ fn visit(dir: &Path, files: &mut Vec<PathBuf>) {
 fn only_the_listed_files_depend_on_the_operating_system() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    for top in ["crates", "examples", "firmware", "gui", "tools"] {
+    for top in ["crates", "examples", "gui", "tools"] {
         visit(&root.join(top), &mut files);
     }
     let (mut unlisted, mut used) = (Vec::new(), BTreeSet::new());

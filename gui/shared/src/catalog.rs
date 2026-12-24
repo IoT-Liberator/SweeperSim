@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, ffi::CString};
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Image,
-    ProcessorLibrary,
+    RegisterLibrary,
     FirmwareLibrary,
 }
 

@@ -111,10 +111,16 @@ pub fn rows(out: &Path, seed: u64) -> io::Result<Vec<Run>> {
             ));
         }
     }
-    let ap = lib("sweepersim_node_s50_ap");
-    for (row, flag, mcu) in [
-        ("N", "--mcu-node", lib("sweepersim_fw_s50")),
-        ("M", "--custom-firmware", echo_bin.clone()),
+    let ap = lib("s50_ap_registers");
+    let registers = |slot: &str, file: &str| format!("{slot}=registers:{file}");
+    for (row, flag, given, mcu) in [
+        (
+            "N",
+            "--processor",
+            registers("mcu", &lib("s50_mcu_registers")),
+            lib("s50_mcu_registers"),
+        ),
+        ("M", "--custom-firmware", echo_bin.clone(), echo_bin.clone()),
     ] {
         for sync in ["serial", "parallel"] {
             rows.push(run(
@@ -124,10 +130,10 @@ pub fn rows(out: &Path, seed: u64) -> io::Result<Vec<Run>> {
                     "run",
                     "--scene",
                     &room,
-                    "--ap-node",
-                    &ap,
+                    "--processor",
+                    &registers("ap", &ap),
                     flag,
-                    &mcu,
+                    &given,
                     "--sync",
                     sync,
                     "--for",

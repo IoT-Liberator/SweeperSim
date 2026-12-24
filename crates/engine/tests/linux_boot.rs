@@ -6,7 +6,7 @@
 //! ```sh
 //! SWEEPERSIM_LINUX_BOOT=boot            # directory made by package.sh
 //! SWEEPERSIM_LINUX_KERNEL=Image         # or zImage, from build-kernel.sh
-//! SWEEPERSIM_MCU_NODE=libsweepersim_fw_s50.dylib
+//! SWEEPERSIM_MCU_REGISTERS=libs50_mcu_registers.dylib
 //! SWEEPERSIM_UNICORN_DIR=.work/unicorn/macos      # Unicorn and shims
 //! cargo test --release -p sweepersim-engine --test linux_boot -- --ignored --nocapture
 //! ```
@@ -97,17 +97,17 @@ fn console(server: &mut Server) -> String {
 }
 
 #[test]
-#[ignore = "needs a built kernel and boot directory, the MCU node and SWEEPERSIM_UNICORN_DIR"]
+#[ignore = "needs a built kernel and boot directory, the MCU register library and SWEEPERSIM_UNICORN_DIR"]
 fn a_mainline_kernel_boots_drives_and_powers_off() {
     let (boot, kernel) = (needed("SWEEPERSIM_LINUX_BOOT"), needed("SWEEPERSIM_LINUX_KERNEL"));
-    let (node, unicorn) = (needed("SWEEPERSIM_MCU_NODE"), needed("SWEEPERSIM_UNICORN_DIR"));
+    let (mcu, unicorn) = (needed("SWEEPERSIM_MCU_REGISTERS"), needed("SWEEPERSIM_UNICORN_DIR"));
     let workspace = std::env::temp_dir().join(format!("sweepersim-linux-{}", std::process::id()));
     std::fs::create_dir_all(workspace.join("boot/app")).unwrap();
     for name in ["params", "fex.bin", "flat.cpio", "app/start"] {
         std::fs::copy(boot.join(name), workspace.join("boot").join(name)).unwrap();
     }
     std::fs::copy(kernel, workspace.join("kernel")).unwrap();
-    std::fs::copy(node, workspace.join("mcu-node")).unwrap();
+    std::fs::copy(mcu, workspace.join("mcu-registers")).unwrap();
 
     let library = unicorn.join(if cfg!(windows) { "unicorn.dll" } else { "libunicorn.2.dylib" });
     let mut process = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
@@ -127,7 +127,7 @@ fn a_mainline_kernel_boots_drives_and_powers_off() {
     server.initialize();
 
     server.call("firmware_register", json!({"id":"linux","kind":"linux_boot","path":"boot","kernel":"kernel"}));
-    server.call("firmware_register", json!({"id":"mcu","kind":"node_library","path":"mcu-node"}));
+    server.call("firmware_register", json!({"id":"mcu","kind":"register_library","path":"mcu-registers"}));
     let created = server.call("session_create", json!({"model":"roborock_s50","scene":"house",
         "slots":{"ap":"linux","mcu":"mcu"},"duration_ms":60000}));
     eprintln!("-- session_create {created}");

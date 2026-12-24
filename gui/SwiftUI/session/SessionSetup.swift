@@ -86,7 +86,7 @@ struct RobotChoice: Hashable {
 
   /// Libraries may take the processors' places on the emulated board.
   var boardLibraries: Bool {
-    engine?.choices.contains { $0.values.allSatisfy { $0 == .processorLibrary } } ?? false
+    engine?.choices.contains { $0.values.allSatisfy { $0 == .registerLibrary } } ?? false
   }
 
   /// Some of the engine's sets run on an emulated board.
@@ -129,8 +129,7 @@ enum ApSource: CaseIterable {
   }
 }
 
-/// What the app bundle brings: the images recorded at build time and the
-/// example libraries.
+/// What the app bundle brings: the images recorded at build time.
 struct BundledImages: Equatable {
   var firmware: String?
   var linuxRoot: String?
@@ -147,12 +146,6 @@ struct BundledImages: Equatable {
       linuxRoot: bundle.object(forInfoDictionaryKey: "AllwinnerR16LinuxRoot") as? String,
       frameworks: bundle.privateFrameworksURL)
   }
-
-  func example(_ name: String) -> URL? {
-    guard let file = frameworks?.appendingPathComponent(name),
-      FileManager.default.isReadableFile(atPath: file.path) else { return nil }
-    return file
-  }
 }
 
 /// A file the session needs.
@@ -161,10 +154,6 @@ enum SetupFile: String, CaseIterable, Decodable {
   case mcuImage = "flash"
   case bootDirectory = "boot_directory"
   case linuxImage = "flash_image"
-
-  /// The examples that stand in for the processors of the S50's board.
-  static let exampleBoardMCU = "libsweepersim_fw_s50.dylib"
-  static let exampleBoardAP = "libsweepersim_node_s50_ap.dylib"
 }
 
 /// A line of the Linux processor's picker: an image comes in one of its forms.
@@ -196,7 +185,7 @@ struct SessionSetup: Equatable {
   private var linuxImage: URL?
   /// The form of the Linux image chosen; nil takes the engine's first.
   private var linuxForm: RobotCatalog.Form?
-  /// Board processor libraries (node.h).
+  /// Register libraries on the emulated board.
   private var mcuNode: URL?
   private var apNode: URL?
   /// Firmware libraries, per robot.
@@ -323,14 +312,12 @@ struct SessionSetup: Equatable {
     func offered(_ slot: String?) -> URL? {
       slot.flatMap { robot.engine?.offered[$0] }.map { URL(fileURLWithPath: $0) }
     }
-    let single = robot.motion == nil
+    // On the emulated board the fields take register libraries, of which there
+    // is no example.
     return switch slot {
     case .robotLibrary: offered("all")
-    case .mcuLibrary:
-      usesFirmware ? offered(robot.motion?.slot) : bundled.example(SetupFile.exampleBoardMCU)
-    case .navigationLibrary:
-      usesFirmware
-        ? offered(robot.linux?.slot) : single ? nil : bundled.example(SetupFile.exampleBoardAP)
+    case .mcuLibrary: usesFirmware ? offered(robot.motion?.slot) : nil
+    case .navigationLibrary: usesFirmware ? offered(robot.linux?.slot) : nil
     case .mcuImage: bundled.firmware.map { URL(fileURLWithPath: $0) }
     case .bootDirectory: bundled.linuxRoot.map { URL(fileURLWithPath: $0, isDirectory: true) }
     case .linuxImage, .kernel: nil

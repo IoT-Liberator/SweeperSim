@@ -696,9 +696,10 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
         let item = &init["slots"][slot];
         let file = path(&item["path"]);
         match (item["kind"].as_str(), index) {
-            (Some("firmware_library"), _) => spec.processors.extend(file.map(|file| (slot.to_string(), file))),
-            (Some("node_library"), 0) => spec.ap_node = file,
-            (Some("node_library"), _) => spec.mcu_node = file,
+            (Some(kind @ ("firmware_library" | "register_library")), _) => {
+                let registers = kind == "register_library";
+                spec.processors.extend(file.map(|file| (slot.to_string(), super::super::options::Filled { registers, file })));
+            }
             (Some("mcu_image"), _) => spec.firmware = file.map(|f| (f, super::super::options::Origin::Custom)),
             (Some("linux_boot"), _) if item["kernel"].is_null() => {
                 spec.flash = file.map(|f| (f, super::super::options::Origin::Custom));
@@ -710,7 +711,7 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
             _ => {}
         }
     }
-    let board = spec.ap_node.is_some() || spec.root.is_some() || spec.flash.is_some();
+    let board = spec.processors.values().any(|p| p.registers) || spec.root.is_some() || spec.flash.is_some();
     let config = match session_config(&spec) {
         Ok(config) => config,
         Err(e) => {

@@ -23,7 +23,7 @@ pub enum SlotImage {
     Custom { artifacts: ImageArtifacts },
     NativeLibrary { path: PathBuf, abi_version: u32 },
     /// A CPU replacement using its board bus, distinct from aggregate SIL.
-    ProcessorLibrary { path: PathBuf, abi_version: u32 },
+    RegisterLibrary { path: PathBuf, abi_version: u32 },
 }
 
 /// Emulated input with an explicit kind. A boot manifest names all assets and
@@ -233,7 +233,7 @@ fn classify_images<'a>(images: impl IntoIterator<Item = &'a SlotImage>) -> Optio
     for image in images {
         match image {
             SlotImage::NativeLibrary { .. } => native = true,
-            SlotImage::ProcessorLibrary { .. } => processor = true,
+            SlotImage::RegisterLibrary { .. } => processor = true,
             SlotImage::Vendor { .. } => vendor = true,
             SlotImage::Custom { .. } => custom = true,
         }

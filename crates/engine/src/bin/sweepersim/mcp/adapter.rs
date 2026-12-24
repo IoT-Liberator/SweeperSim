@@ -154,7 +154,7 @@ fn error_fail(error: &Value, scrub: &Scrub) -> Fail {
     let fail = Fail::new(code, scrub.error(error["message"].as_str().unwrap_or("Backend operation failed.")));
     match code {
         "firmware_error" => fail.hint(
-            "The library was rejected or returned an error. It must export s50_sil_v1_create/step/destroy (or sweepersim_node_v1_*), create must return non-null for its role, step must return 0, and Actuation must keep abi and size, use only flags 1 and 2, and hold finite values with duty in -1..1. See resource sweepersim://abi/sil.h.",
+            "The library was rejected or returned an error. It must export s50_sil_v1_create/step/destroy (or sweepersim_register_library_v1_*), create must return non-null for its role, step must return 0, and Actuation must keep abi and size, use only flags 1 and 2, and hold finite values with duty in -1..1. See resource sweepersim://abi/sil.h.",
         ),
         _ => fail,
     }
@@ -236,8 +236,6 @@ impl Adapter {
         for (id, file, kind) in [
             (DEMO, DEMO, "firmware_library"),
             (SWEEP, SWEEP, "firmware_library"),
-            ("sweepersim_fw_s50_node", "sweepersim_fw_s50", "node_library"),
-            ("sweepersim_node_s50_ap", "sweepersim_node_s50_ap", "node_library"),
         ] {
             if let Some(path) = beside(file) {
                 artifacts.insert(id.to_owned(), Artifact { kind, path, kernel: None, origin: "builtin" });

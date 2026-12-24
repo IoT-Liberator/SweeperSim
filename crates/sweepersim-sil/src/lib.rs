@@ -2,7 +2,6 @@
 //! The whole interface between the simulator and a firmware under software in
 //! the loop: the C headers in `include/`, the `repr(C)` structs of `sil.h` ([`Sensors`], [`io::Board`], the v2
 //! [`v2::Config`], [`v2::Input`] and [`v2::Output`]), the reader of recordings
-//! ([`tape`]), the processor node bus ([`node_contract`]) and a small helper for
 //! the processor link ([`link`]). Without the `std` feature (on by default) the
 //! crate is `no_std` and the recording reader is absent. No dependencies. The contract is `docs/firmware-interface.md`.
 //!
@@ -24,7 +23,6 @@ mod sil_contract;
 pub use sil_contract::*;
 
 /// The processor node bus, `node.h`.
-pub mod node_contract;
 
 /// The reader (and writer) of recordings.
 #[cfg(feature = "std")]

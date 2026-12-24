@@ -1,21 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The S50 application processor's side of the demo, independent of how its
-//! bytes travel. The same code runs as a native node in process
-//! (`firmware/s50-ap`) and as PID 1 of a Linux system on the emulated R16
-//! (`examples/linux-allwinner-r16/init`).
+//! The S50 application processor's side of the Linux example, independent of
+//! how its bytes travel: PID 1 of the emulated R16 (`../init`) runs it.
 //!
-//! It parses the laser scanner's packets, speaks to the demo MCU over the
-//! S50 frame format and drives through the same navigation policy as the
-//! software-in-the-loop demo (`sweepersim-fw-kernel`).
+//! It parses the laser scanner's packets, speaks to the MCU over the S50 frame
+//! format and drives.
 #![forbid(unsafe_code)]
 
+mod drive;
 pub mod lds;
 pub mod link;
 
-use sweepersim_fw_kernel::{
-    abi::{Actuation, Sensors, ABI, NAVIGATION, TICKS_PER_MS},
-    Board, Controller,
-};
+use drive::{ahead, Contacts, Policy};
 
 /// What `Driver` learned from a byte.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,13 +24,14 @@ pub enum Event {
 /// The navigation loop of the AP: feed it the bytes of both serial ports and
 /// call [`Driver::cycle`]; send what it returns to the MCU.
 pub struct Driver {
-    controller: Controller,
+    policy: Policy,
     mcu: sweepersim_s50_serial_link::Decoder,
     scanner: lds::Parser,
-    sensors: Sensors,
+    contacts: Contacts,
+    /// The last packet's rays, until a cycle has seen them.
+    rays: Option<[lds::Ray; 4]>,
     command: (f64, f64),
     sent: Option<(f64, f64)>,
-    last_ms: u64,
     pub packets: u64,
     pub frames: u64,
     /// Nearest return within 26 degrees of straight ahead since the caller
@@ -46,17 +42,13 @@ pub struct Driver {
 impl Default for Driver {
     fn default() -> Self {
         Self {
-            controller: Controller::new(Board::S50, NAVIGATION).expect("S50 navigates on its AP"),
+            policy: Default::default(),
             mcu: Default::default(),
             scanner: Default::default(),
-            sensors: Sensors {
-                abi: ABI,
-                size: core::mem::size_of::<Sensors>() as u32,
-                ..Default::default()
-            },
+            contacts: Default::default(),
+            rays: None,
             command: (0.0, 0.0),
             sent: None,
-            last_ms: 0,
             packets: 0,
             frames: 0,
             nearest_ahead: None,
@@ -75,16 +67,16 @@ impl Driver {
     pub fn scanner_byte(&mut self, byte: u8, now_ms: u64) -> Option<Vec<u8>> {
         let packet = self.scanner.push(byte)?;
         self.packets += 1;
-        for (i, ray) in packet.rays().into_iter().enumerate() {
+        let rays = packet.rays();
+        for ray in rays {
             if ray.metres > 0.0
                 && ahead(ray.angle)
                 && self.nearest_ahead.is_none_or(|n| ray.metres < n)
             {
                 self.nearest_ahead = Some(ray.metres);
             }
-            self.sensors.rays[i] = ray;
         }
-        self.sensors.ray_count = 4;
+        self.rays = Some(rays);
         self.cycle(now_ms)
     }
 
@@ -93,8 +85,10 @@ impl Driver {
         let frame = self.mcu.push(byte)?;
         self.frames += 1;
         if let Some((keys, bumpers)) = link::panel(&frame) {
-            self.sensors.keys = keys.into();
-            self.sensors.bumper = (bumpers != 0).into();
+            self.contacts = Contacts {
+                keys,
+                bumped: bumpers != 0,
+            };
             return Some(Event::Panel { keys, bumpers });
         }
         link::acknowledges(&frame).then_some(Event::McuPresent)
@@ -104,24 +98,15 @@ impl Driver {
     /// the frame to send when the requested velocity changes. Call it after a
     /// panel report and at least every 20 ms, so that timed manoeuvres end.
     pub fn cycle(&mut self, now_ms: u64) -> Option<Vec<u8>> {
-        self.sensors.tick = now_ms.saturating_mul(TICKS_PER_MS);
-        self.sensors.dt = now_ms.saturating_sub(self.last_ms).max(1) as f64 / 1000.0;
-        self.last_ms = now_ms;
-        let out = self.controller.step(&self.sensors, &Actuation::default());
-        self.sensors.ray_count = 0;
-        // A refused measurement stops the robot.
-        self.command = out.map_or((0.0, 0.0), |out| (out.linear, out.angular));
+        let rays = self.rays.take();
+        let rays = rays.as_ref().map_or(&[][..], |rays| rays);
+        self.command = self.policy.speed(now_ms, self.contacts, rays);
         if self.sent == Some(self.command) {
             return None;
         }
         self.sent = Some(self.command);
         Some(link::velocity(self.command.0 as f32, self.command.1 as f32))
     }
-}
-
-fn ahead(angle: f64) -> bool {
-    let bearing = angle.rem_euclid(core::f64::consts::TAU);
-    bearing.min(core::f64::consts::TAU - bearing) < 0.45
 }
 
 #[cfg(test)]
