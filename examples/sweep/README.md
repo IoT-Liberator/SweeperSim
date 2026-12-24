@@ -1,12 +1,19 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-# sweep: a demo firmware for a two-processor robot vacuum
+# sweep: a demo firmware for robot vacuums
 
 A small sweeping firmware to read, run and break: the
 [firmware interface](../../crates/firmware/include/sweepersim_firmware.h), a
-serial port between the two processors, faults, recording and replay.
+serial port between two processors, faults, recording and replay.
 
-It runs as the simulator's `roborock_s50`: an application processor (AP) with
-the lidar, and a motor controller (MCU) with everything else.
+It is one core with a target for each robot:
+
+| Target | Robot | How it is put together |
+|---|---|---|
+| `targets/s50` | Roborock S50 | one library for both: application processor (AP) with the lidar and a motor controller (MCU) with everything else, joined by a serial line |
+| `targets/k10-plus` | SwitchBot K10+ | one Linux processor does everything, so one library is the whole robot |
+
+The commands and the client below are for the S50.
+
 
 ## From a fresh clone to a robot that cleans and docks
 
@@ -16,7 +23,7 @@ takes several minutes). In the root of the clone:
 
 ```sh
 cargo build --release -p sweepersim-engine --bin sweepersim
-cargo build --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
+cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
 target/release/sweep-client quickstart
 ```
 
@@ -45,16 +52,24 @@ Pictures of a run in the default house:
 
 | Path | What |
 |---|---|
-| `core/` | the firmware: `no_std`, no clock, no I/O, no allocation |
+| `core/` | the firmware, which knows no robot: `no_std`, no clock, no I/O, no allocation |
 | `core/src/mcu.rs` | motor half: wheel loop, reflexes, motor faults, link watchdog, charger |
 | `core/src/proto.rs` | the protocol between the two halves |
 | `core/src/nav/` | navigation half: `mod` (state machine), `motion`, `cleaning`, `docking`, `safety`, `recover` |
 | `core/src/{map,plan,slam,dock}.rs` | grid, paths and rooms, scan matching, station infrared |
-| `firmware/` | the only code that knows the simulator: one library for both processors |
+| `interface/` | the only code that knows the simulator: the two halves on the firmware interface |
+| `targets/` | one firmware for each robot: what it is made of and what is only its own |
 | `client/` | `sweep-client`, a small MCP client |
 
 Read `core/src/io.rs` and `proto.rs` first, then `mcu.rs` (short), then
 `nav/mod.rs`.
+
+**To add a robot**, copy `targets/s50` if its two halves are two processors, or
+`targets/k10-plus` if one processor does everything, and add it to `Cargo.toml`.
+Change the board it is for (`sim:board` of its description), the processors it
+can be and its battery pack. Everything else comes from the names and figures the
+simulator lists for the robot (`sweepersim names --robot FILE`); what a robot
+does not list, such as a dock or a battery voltage, it does without.
 
 **The two halves share only bytes.** Each gets only what its processor has on
 the board, so the MCU derives wheel speeds from the encoder pulses. The MCU
@@ -64,8 +79,9 @@ same code would work over a UART. They carry counters and states, not events,
 so a lost message needs no retransmission.
 
 **Dimensions come from the simulator**, in the figures and places of the robot
-given at start (`firmware/src/lib.rs`, `body`). The battery thresholds are those
-of the simulator's S50 model, not measurements of a robot.
+given at start (`interface/src/lib.rs`, `body`); the distance between cleaning
+lanes follows the body's width. The battery thresholds are each target's own,
+and none is a measurement of a robot.
 
 ## When it stops
 
@@ -80,7 +96,7 @@ of the simulator's S50 model, not measurements of a robot.
 | Cliff or bumper | MCU | no forward motion | it clears |
 
 It goes home when nothing is left to clean, on the Dock key, or when the
-battery is low (below 13.5 V). After a low-battery return it charges and resumes
+battery is low (below 13.5 V on the S50). After a low-battery return it charges and resumes
 once.
 
 ## Change the core
@@ -88,8 +104,8 @@ once.
 Edit, build, run again; the server reads the library anew for every session.
 
 ```sh
-cargo test  --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
-cargo build --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
+cargo test  --release --manifest-path examples/sweep/Cargo.toml --target-dir target
+cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
 target/release/sweep-client run --scene room --for 60
 ```
 
@@ -98,7 +114,7 @@ The unit tests run both halves on the desk, without the simulator
 end-to-end tests (`client/tests/demo.rs`), as CI does:
 
 ```sh
-cargo test --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target -- --include-ignored
+cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
 ```
 
 ## Inject faults
@@ -129,8 +145,8 @@ Feed the recording to the current build, without the simulator:
 
 ```sh
 SWEEP_RECORDING="$PWD/target/release/sweep-demo/out/fail.rec" \
-  cargo test --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target \
-  -p sweep-firmware --test replay -- --nocapture
+  cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target \
+  -p sweep-s50 --test replay -- --nocapture
 ```
 
 The test names the first step, processor and output that differ. The world does
@@ -148,5 +164,6 @@ something.
 - The direction of a wheel is taken from the motor command.
 - Resuming after a charge is tested on the desk only: charging takes hours of
   virtual time.
-- It was never run on a real robot, and is not meant to be. Only the S50 model
-  has been run; one-processor robots are not supported.
+- It was never run on a real robot, and is not meant to be. The K10+ target has
+  no client of its own: its robot is not yet among the built-in ones, so it is
+  run with `sweepersim run --robot FILE --processor all=library:FILE`.

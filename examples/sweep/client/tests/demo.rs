@@ -5,8 +5,8 @@
 //!
 //! ```sh
 //! cargo build --release -p sweepersim-engine --bin sweepersim
-//! cargo build --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target
-//! cargo test --release --manifest-path examples/sweep-s50/Cargo.toml --target-dir target -- --ignored
+//! cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
+//! cargo test --release --manifest-path examples/sweep/Cargo.toml --target-dir target -- --ignored
 //! ```
 use serde_json::Value;
 use std::path::Path;
@@ -40,7 +40,7 @@ fn it_cleans_returns_and_charges_and_the_recording_replays() {
     // the same build must answer the recorded inputs bit for bit
     let recording = Recording::open(paths.workspace.join("out/start.rec")).unwrap();
     // SAFETY: the table is a static of this program.
-    let table = unsafe { &*sweep_firmware::sweepersim_firmware() };
+    let table = unsafe { &*sweep_s50::sweepersim_firmware() };
     let libraries = vec![Some(table); recording.processors().len()];
     let replay = recording.replay(&libraries).unwrap();
     assert_eq!(replay.difference, None);

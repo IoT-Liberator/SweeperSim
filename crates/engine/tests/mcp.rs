@@ -160,12 +160,12 @@ fn stdio_both_revisions_of_the_native_s50() {
             assert_eq!(catalog["robots"].as_array().unwrap().len(), 1, "a name means that robot");
             let slots = &catalog["slots"];
             let sweep = Path::new(env!("CARGO_BIN_EXE_sweepersim"))
-                .with_file_name(format!("{}sweep_firmware{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX))
+                .with_file_name(format!("{}sweep_s50{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX))
                 .exists();
             if alias.is_some() {
                 assert_eq!(slots, &json!({"all":"owner_all"}));
             } else if sweep && model == "roborock_s50" {
-                assert_eq!(slots, &json!({"ap":"sweep_firmware","mcu":"sweep_firmware"}));
+                assert_eq!(slots, &json!({"ap":"sweep_s50","mcu":"sweep_s50"}));
             } else {
                 assert_eq!(slots, &json!({"all":"minimal_universal"}));
             }
@@ -267,7 +267,7 @@ fn discovery_and_policy_need_no_session() {
     let list = c.call("session_status", json!({}));
     assert_eq!(list, json!({"sessions":[]}));
     let catalog = c.call("sim_catalog", json!({}));
-    assert!(catalog["slots"] == json!({"all":"minimal_universal"}) || catalog["slots"]["ap"] == "sweep_firmware");
+    assert!(catalog["slots"] == json!({"all":"minimal_universal"}) || catalog["slots"]["ap"] == "sweep_s50");
     assert_eq!(
         c.call("sim_catalog", json!({"model":"switchbot_k10_plus"}))["error"]["code"],
         "invalid_argument"

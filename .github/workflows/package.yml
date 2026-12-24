@@ -20,7 +20,7 @@ jobs:
             .work/cargo/registry
             .work/unicorn
             target
-          key: package-macos-${{ hashFiles('Cargo.lock', 'examples/sweep-s50/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
+          key: package-macos-${{ hashFiles('Cargo.lock', 'examples/sweep/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
           restore-keys: package-macos-
       - run: brew install xcodegen ninja pkg-config
       - name: Build the app
@@ -63,7 +63,7 @@ jobs:
             ~/.cargo/registry
             ~/.nuget/packages
             .work/unicorn
-          key: package-windows-${{ hashFiles('Cargo.lock', 'examples/sweep-s50/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
+          key: package-windows-${{ hashFiles('Cargo.lock', 'examples/sweep/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
           restore-keys: package-windows-
       - name: Build WinUI and the MSI
         shell: pwsh
@@ -101,7 +101,7 @@ jobs:
             ~/.cargo/registry
             .work/unicorn
             target
-          key: package-linux-${{ hashFiles('Cargo.lock', 'examples/sweep-s50/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
+          key: package-linux-${{ hashFiles('Cargo.lock', 'examples/sweep/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
           restore-keys: package-linux-
       - name: Build the GTK4 app
         run: bash tools/build-linux.sh

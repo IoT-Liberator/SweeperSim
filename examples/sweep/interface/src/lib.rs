@@ -1,48 +1,50 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The only code that knows the simulator: it turns what a processor is given
-//! into the inputs of `sweep-core` and back, and carries the bytes of the two
-//! halves over the port between them. One library serves both processors.
+//! The only code that knows the simulator: the two halves of `sweep-core` on
+//! the firmware interface. [`Motor`] turns what the robot lists into the motion
+//! half's inputs and back, [`Navigator`] does the same for the lidar half. Each
+//! answers with the bytes for the other; carrying them is for the firmware in
+//! `targets/`. A name the robot does not list is read as 0 and not driven, if
+//! the core can do without it.
 use std::fmt::Write as _;
-use sweep_core::{map, Ap, Body, IrEdge, Mcu, McuInput, Pack, Ray};
-use sweepersim_firmware::{firmware, Firmware, Input, Output, Port, Refusal, Robot, Step};
+use sweep_core::{map, proto::Frame, Ap, Body, IrEdge, Mcu, McuInput, Pack, Ray};
+use sweepersim_firmware::{Input, Output, Port, Refusal, Robot, Step};
 
-/// The S50's pack, as the simulator's model of it behaves: it disconnects near
-/// 20 % charge, and 13.5 V under load is about 30 %.
-const PACK: Pack = Pack { charge_a: 1.472, low_v: 13.5, charged_v: 16.0 };
-
-/// The motion processor's sensors and drives.
+/// The motion half's sensors and drives.
 struct Wiring {
     pulses: [Input; 2],
     accel: [Input; 3],
     gyro_z: Input,
     bumper: [Input; 2],
     cliff: Vec<Input>,
-    keys: [Input; 3],
-    cap: Input,
-    dock: [Input; 2],
-    charging: Input,
-    bin: Input,
+    keys: [Option<Input>; 3],
+    cap: Option<Input>,
+    dock: [Option<Input>; 2],
+    charging: Option<Input>,
+    bin: Option<Input>,
     hanging: [Input; 2],
-    battery: Input,
-    current: [Input; 2],
-    receivers: [Input; 3],
+    battery: Option<Input>,
+    current: [Option<Input>; 2],
+    receivers: [Option<Input>; 3],
     /// Wheels, brushes and fan, in the order of `McuOutput`.
     drives: [Output; 5],
-    charger: [Output; 2],
-    led: Output,
+    charger: [Option<Output>; 2],
+    led: Option<Output>,
 }
 
-enum Half {
-    Ap { ap: Box<Ap>, lidar: Lidar, scanner: Output, line: String },
-    Mcu { mcu: Box<Mcu>, wiring: Box<Wiring> },
-}
-
-struct Sweep {
-    half: Half,
-    /// The port to the other half, and the console.
-    peer: Port,
-    console: Port,
+/// The motion half: everything but the lidar.
+pub struct Motor {
+    mcu: Box<Mcu>,
+    wiring: Box<Wiring>,
     step_ns: u64,
+}
+
+/// The navigating half: the lidar, where to go, and what is reported.
+pub struct Navigator {
+    ap: Box<Ap>,
+    lidar: Lidar,
+    scanner: Output,
+    console: Port,
+    line: String,
 }
 
 /// Where the scanner's lens is when it measures, from the figures of the lidar
@@ -94,6 +96,7 @@ fn body(robot: &Robot) -> Result<Body, Refusal> {
 fn wiring(robot: &Robot) -> Result<Wiring, Refusal> {
     let input = |name: &str| robot.input(name);
     let output = |name: &str| robot.output(name);
+    let find = |name: &str| robot.find_input(name);
     let cliff = robot.inputs().filter(|(name, _)| name.starts_with("cliff_") && name.ends_with(".drop"));
     Ok(Wiring {
         pulses: [input("wheel.left.pulses")?, input("wheel.right.pulses")?],
@@ -101,15 +104,15 @@ fn wiring(robot: &Robot) -> Result<Wiring, Refusal> {
         gyro_z: input("imu.gyro.z")?,
         bumper: [input("bumper.left")?, input("bumper.right")?],
         cliff: cliff.map(|(_, input)| input).collect(),
-        keys: [input("key.start")?, input("key.dock")?, input("key.spot")?],
-        cap: input("cap.pressed")?,
-        dock: [input("dock.present")?, input("dock.pilot")?],
-        charging: input("charger.charging")?,
-        bin: input("bin.removed")?,
+        keys: [find("key.start"), find("key.dock"), find("key.spot")],
+        cap: find("cap.pressed"),
+        dock: [find("dock.present"), find("dock.pilot")],
+        charging: find("charger.charging"),
+        bin: find("bin.removed"),
         hanging: [input("wheel.left.hanging")?, input("wheel.right.hanging")?],
-        battery: input("battery.voltage")?,
-        current: [input("wheel.left.current")?, input("wheel.right.current")?],
-        receivers: [input("dock_ir.left.level")?, input("dock_ir.top.level")?, input("dock_ir.right.level")?],
+        battery: find("battery.voltage"),
+        current: [find("wheel.left.current"), find("wheel.right.current")],
+        receivers: [find("dock_ir.left.level"), find("dock_ir.top.level"), find("dock_ir.right.level")],
         drives: [
             output("wheel.left.duty")?,
             output("wheel.right.duty")?,
@@ -117,14 +120,15 @@ fn wiring(robot: &Robot) -> Result<Wiring, Refusal> {
             output("side_brush.duty")?,
             output("fan.duty")?,
         ],
-        charger: [output("charger.gate")?, output("charger.current")?],
-        led: output("led.0")?,
+        charger: [robot.find_output("charger.gate"), robot.find_output("charger.current")],
+        led: robot.find_output("led.0"),
     })
 }
 
 fn mcu_input(step: &Step, step_ns: u64, w: &Wiring) -> McuInput {
-    let bits = |inputs: &[Input]| {
-        inputs.iter().enumerate().fold(0, |bits, (i, input)| bits | (u32::from(step.is_on(*input)) << i))
+    let on = |input: Option<Input>| input.is_some_and(|input| step.is_on(input));
+    let bits = |inputs: &mut dyn Iterator<Item = bool>| {
+        inputs.enumerate().fold(0, |bits, (i, on)| bits | (u32::from(on) << i))
     };
     let mut given = McuInput {
         t_us: step.time_ns() / 1000,
@@ -132,20 +136,24 @@ fn mcu_input(step: &Step, step_ns: u64, w: &Wiring) -> McuInput {
         pulses: w.pulses.map(|input| step.raw(input) as u64),
         accel: w.accel.map(|input| step.read(input) as f32),
         gyro_z: step.read(w.gyro_z) as f32,
-        bumper: bits(&w.bumper),
-        cliff: bits(&w.cliff),
-        keys: bits(&w.keys),
-        cap_pressed: step.is_on(w.cap),
-        dock_present: w.dock.iter().any(|input| step.is_on(*input)),
-        charging: step.is_on(w.charging),
-        bin_removed: step.is_on(w.bin),
+        bumper: bits(&mut w.bumper.iter().map(|input| step.is_on(*input))),
+        cliff: bits(&mut w.cliff.iter().map(|input| step.is_on(*input))),
+        keys: bits(&mut w.keys.into_iter().map(on)),
+        cap_pressed: on(w.cap),
+        dock_present: w.dock.into_iter().any(on),
+        charging: on(w.charging),
+        bin_removed: on(w.bin),
         wheel_drop: w.hanging.map(|input| step.is_on(input)),
-        battery_volts: step.read(w.battery) as f32,
-        wheel_current: Some(w.current.map(|input| step.read(input) as f32)),
+        battery_volts: w.battery.map_or(0.0, |input| step.read(input) as f32),
+        wheel_current: match w.current {
+            [Some(left), Some(right)] => Some([left, right].map(|input| step.read(input) as f32)),
+            _ => None,
+        },
         ..McuInput::default()
     };
     let mut edges: Vec<IrEdge> = (0u8..)
         .zip(w.receivers)
+        .filter_map(|(receiver, input)| Some((receiver, input?)))
         .flat_map(|(receiver, input)| {
             step.changes(input).map(move |change| IrEdge {
                 t_us: change.time_ns / 1000,
@@ -215,60 +223,51 @@ fn map_line(ap: &Ap, line: &mut String) {
     line.push('\n');
 }
 
-impl Firmware for Sweep {
-    fn start(robot: &Robot) -> Result<Self, Refusal> {
-        // The other processor's port tells which half this one is.
-        let (half, peer) = match robot.find_port("ap") {
-            Some(peer) => {
-                (Half::Mcu { mcu: Box::new(Mcu::new(body(robot)?, PACK)), wiring: Box::new(wiring(robot)?) }, peer)
-            }
-            None => {
-                let ap = Ap::boxed(body(robot)?, PACK);
-                let scanner = robot.output("lidar.duty")?;
-                (
-                    Half::Ap { ap, lidar: Lidar::of(robot)?, scanner, line: String::with_capacity(1 << 19) },
-                    robot.port("mcu")?,
-                )
-            }
-        };
-        Ok(Self { half, peer, console: robot.port("console")?, step_ns: robot.step_ns() })
+impl Motor {
+    pub fn new(robot: &Robot, pack: Pack) -> Result<Self, Refusal> {
+        let mcu = Box::new(Mcu::new(body(robot)?, pack));
+        Ok(Self { mcu, wiring: Box::new(wiring(robot)?), step_ns: robot.step_ns() })
     }
 
-    fn step(&mut self, step: &mut Step) -> Result<(), Refusal> {
-        let t_us = step.time_ns() / 1000;
-        let received = step.received(self.peer);
-        let frame = match &mut self.half {
-            Half::Ap { ap, lidar, scanner, line } => {
-                ap.receive(t_us, received);
-                let rays: Vec<Ray> = step.rays().iter().map(|ray| lidar.ray(ray)).collect();
-                let o = ap.step(t_us, &rays);
-                step.set(*scanner, o.scanner.into());
-                report(ap, line, t_us / 1000);
-                step.send(self.console, line.as_bytes());
-                o.tx
-            }
-            Half::Mcu { mcu, wiring } => {
-                mcu.receive(t_us, received);
-                let o = mcu.step(&mcu_input(step, self.step_ns, wiring));
-                let drives = [o.duty[0], o.duty[1], o.main_brush, o.side_brush, o.fan];
-                for (output, value) in wiring.drives.into_iter().zip(drives) {
-                    step.set(output, value.into());
-                }
-                for (output, value) in wiring.charger.into_iter().zip([f32::from(o.charge_a > 0.0), o.charge_a]) {
-                    step.set(output, value.into());
-                }
-                step.set(wiring.led, o.led.into());
-                o.tx
-            }
-        };
-        if let Some(frame) = frame {
-            // A full port drops the message; the next one carries the same state.
-            if step.room(self.peer) >= frame.bytes().len() {
-                step.send(self.peer, frame.bytes());
+    /// Takes the bytes of the navigating half, steps, and returns those for it.
+    pub fn step(&mut self, step: &mut Step, received: &[u8]) -> Option<Frame> {
+        self.mcu.receive(step.time_ns() / 1000, received);
+        let w = &self.wiring;
+        let o = self.mcu.step(&mcu_input(step, self.step_ns, w));
+        let drives = [o.duty[0], o.duty[1], o.main_brush, o.side_brush, o.fan];
+        for (output, value) in w.drives.into_iter().zip(drives) {
+            step.set(output, value.into());
+        }
+        let charger = [f32::from(o.charge_a > 0.0), o.charge_a];
+        for (output, value) in w.charger.into_iter().zip(charger).chain([(w.led, o.led)]) {
+            if let Some(output) = output {
+                step.set(output, value.into());
             }
         }
-        Ok(())
+        o.tx
     }
 }
 
-firmware!(Sweep, name: "sweep", boards: "s50_mainboard", processors: "ap mcu");
+impl Navigator {
+    pub fn new(robot: &Robot, pack: Pack) -> Result<Self, Refusal> {
+        Ok(Self {
+            ap: Ap::boxed(body(robot)?, pack),
+            lidar: Lidar::of(robot)?,
+            scanner: robot.output("lidar.duty")?,
+            console: robot.port("console")?,
+            line: String::with_capacity(1 << 19),
+        })
+    }
+
+    /// Takes the bytes of the motion half, steps, and returns those for it.
+    pub fn step(&mut self, step: &mut Step, received: &[u8]) -> Option<Frame> {
+        let t_us = step.time_ns() / 1000;
+        self.ap.receive(t_us, received);
+        let rays: Vec<Ray> = step.rays().iter().map(|ray| self.lidar.ray(ray)).collect();
+        let o = self.ap.step(t_us, &rays);
+        step.set(self.scanner, o.scanner.into());
+        report(&mut self.ap, &mut self.line, t_us / 1000);
+        step.send(self.console, self.line.as_bytes());
+        o.tx
+    }
+}

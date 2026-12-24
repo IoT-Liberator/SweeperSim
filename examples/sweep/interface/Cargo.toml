@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "sweep-interface"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The two halves of the sweep demo firmware on the simulator's firmware interface"
+
+[dependencies]
+sweep-core = { path = "../core", features = ["alloc"] }
+sweepersim-firmware = { path = "../../../crates/firmware" }
