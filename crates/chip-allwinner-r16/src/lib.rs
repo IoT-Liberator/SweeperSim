@@ -461,17 +461,18 @@ impl DeviceIo {
         (BANKS.contains(&bank) && register <= PIO_DATA && register % 4 == 0).then_some(bank)
     }
 
-    /// Store a guest write and tell `out` what left the chip by it: a byte on
-    /// a transmit line, or each pin it changed, observed at the store.
-    pub fn write_output_at(&mut self, addr: u32, value: u32, tick: u64, out: &mut dyn FnMut(BoardOutput)) {
+    /// Store a guest write of `width` bytes and tell `out` what left the chip
+    /// by it: a byte on a transmit line, or each pin it changed, observed at
+    /// the store.
+    pub fn write_output_at(&mut self, addr: u32, width: u8, value: u32, tick: u64, out: &mut dyn FnMut(BoardOutput)) {
         let Some(bank) = Self::bank(addr) else {
-            if let Some(port) = self.write_at(addr, value, tick) {
+            if let Some(port) = self.store(addr, width, value, tick) {
                 out(BoardOutput::Uart(port as u8));
             }
             return;
         };
         let (driven, high) = self.pins(bank);
-        self.write_at(addr, value, tick);
+        self.store(addr, width, value, tick);
         let (now_driven, now_high) = self.pins(bank);
         let mut changed = (driven ^ now_driven) | (high ^ now_high);
         while changed != 0 {
@@ -489,6 +490,12 @@ impl DeviceIo {
     }
 
     pub fn write_at(&mut self, addr: u32, value: u32, tick: u64) -> Option<usize> {
+        self.store(addr, 4, value, tick)
+    }
+
+    /// As [`DeviceIo::write_at`] for a store of `width` bytes, which the
+    /// interrupt controller tells apart.
+    fn store(&mut self, addr: u32, width: u8, value: u32, tick: u64) -> Option<usize> {
         if let Some((bus, off)) = Self::twi_register(addr) {
             let twi = &mut self.twi[usize::from(bus)];
             twi.write(off, value, tick);
@@ -501,7 +508,7 @@ impl DeviceIo {
             return None;
         }
         if (GIC_BASE..GIC_BASE + 0x2000).contains(&addr) {
-            self.gic.write(addr - GIC_BASE, value);
+            self.gic.store_by(0, addr - GIC_BASE, width, value);
             // These are level sources. A newly completed byte can already
             // be pending when the guest writes EOI for its predecessor.
             if addr == GIC_BASE + 0x1010 {
@@ -638,7 +645,7 @@ mod tests {
 
     fn outputs(io: &mut DeviceIo, addr: u32, value: u32) -> Vec<BoardOutput> {
         let mut out = Vec::new();
-        io.write_output_at(addr, value, 0, &mut |output| out.push(output));
+        io.write_output_at(addr, 4, value, 0, &mut |output| out.push(output));
         out
     }
 

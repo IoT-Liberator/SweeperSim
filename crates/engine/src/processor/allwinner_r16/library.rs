@@ -96,7 +96,7 @@ impl PeripheralBus for Port {
         Self::address(addr, width)?;
         let value = value & Self::mask(width);
         let (tick, sent) = (self.tick, &mut self.sent);
-        self.io.write_output_at(addr, value, tick, &mut |output| {
+        self.io.write_output_at(addr, width as u8, value, tick, &mut |output| {
             sent.push(match output {
                 BoardOutput::Uart(port) => Event::uart_tx(tick, port, value as u8),
                 BoardOutput::Pin { point, level } => Event::pin(tick, point, &level.map_or(Value::Open, Value::Level)),
