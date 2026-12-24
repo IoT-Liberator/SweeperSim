@@ -26,6 +26,30 @@ impl Drop for Scratch {
     }
 }
 
+/// Compiles a C source against the firmware headers into the library `out`.
+#[allow(dead_code)]
+pub fn compile_c_library(source: &Path, out: &Path) {
+    let headers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../firmware/include");
+    let mut compiler = std::process::Command::new(if cfg!(windows) { "clang" } else { "cc" });
+    // Code in a Windows library can always be moved; clang refuses the option there.
+    compiler.args(if cfg!(windows) {
+        &["-shared"][..]
+    } else {
+        &["-shared", "-fPIC"]
+    });
+    compiler
+        .arg("-I")
+        .arg(headers)
+        .arg("-o")
+        .arg(out)
+        .arg(source);
+    assert!(
+        compiler.status().unwrap().success(),
+        "{} does not compile",
+        source.display()
+    );
+}
+
 pub fn library(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!(
         "{}{name}{}",

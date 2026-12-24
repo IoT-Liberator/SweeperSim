@@ -475,11 +475,12 @@ fn a_library_is_named_for_what_it_is() {
     let temp = Scratch::new();
     let old = temp.0.join(format!("old{}", env::consts::DLL_SUFFIX));
     let source = temp.0.join("old.c");
-    let export = if cfg!(windows) { "__declspec(dllexport) " } else { "" };
-    fs::write(&source, format!("{export}int sweepersim_node_v1_supports(void) {{ return 1; }}\n")).unwrap();
-    let mut compiler = Command::new(if cfg!(windows) { "clang" } else { "cc" });
-    compiler.args(["-shared", "-fPIC", "-o"]).arg(&old).arg(&source);
-    assert!(compiler.status().unwrap().success());
+    fs::write(
+        &source,
+        "#include \"sweepersim_firmware.h\"\nSWEEPERSIM_EXPORT int sweepersim_node_v1_supports(void) { return 1; }\n",
+    )
+    .unwrap();
+    files::compile_c_library(&source, &old);
     let (registers_library, firmware) = (library_file("s50_mcu_registers"), library_file("minimal_universal"));
     let said = |slot: &str, kind: &str, file: &Path| {
         let out = command()

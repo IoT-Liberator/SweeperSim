@@ -3,18 +3,16 @@
 
 use std::{path::Path, process::Command};
 
+#[path = "common/files.rs"]
+#[allow(dead_code)]
+mod files;
+
 /// A C source, relative to `crates/`, as a library.
 fn library(directory: &Path, source: &str) -> std::path::PathBuf {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let name = Path::new(source).file_stem().unwrap().to_str().unwrap();
     let out = directory.join(format!("{name}{}", std::env::consts::DLL_SUFFIX));
-    let mut compiler = Command::new(if cfg!(windows) { "clang" } else { "cc" });
-    compiler.args(["-shared", "-I"]).arg(crates.join("firmware/include"));
-    if cfg!(unix) {
-        compiler.arg("-fPIC");
-    }
-    compiler.arg("-o").arg(&out).arg(crates.join(source));
-    assert!(compiler.status().unwrap().success());
+    files::compile_c_library(&crates.join(source), &out);
     out
 }
 
@@ -90,12 +88,7 @@ fn saying(directory: &Path, name: &str, boards: &str, processors: &str) -> std::
     );
     std::fs::write(&source, text).unwrap();
     let out = directory.join(format!("{name}{}", std::env::consts::DLL_SUFFIX));
-    let mut compiler = Command::new(if cfg!(windows) { "clang" } else { "cc" });
-    compiler.args(["-shared", "-I"]).arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../firmware/include"));
-    if cfg!(unix) {
-        compiler.arg("-fPIC");
-    }
-    assert!(compiler.arg("-o").arg(&out).arg(&source).status().unwrap().success());
+    files::compile_c_library(&source, &out);
     out
 }
 
