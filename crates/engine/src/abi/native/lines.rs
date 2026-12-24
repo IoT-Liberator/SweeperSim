@@ -7,7 +7,7 @@ use crate::{
     physics::disturbances::Disturbance,
     processor::Inspected,
     robot_classes::roborock_s50::MapRequest,
-    s50_board::{self, Command as Line, Report, AP_CLOCK, KEY_HOLD},
+    robot_classes::roborock_s50::linux::{self, Command as Line, Report, AP_CLOCK, KEY_HOLD},
     session::*,
     tick,
 };
@@ -58,7 +58,7 @@ impl<L: FnMut() -> Option<String>, W: Write> Lines<L, W> {
 
     fn say(&mut self, report: Report) {
         // A reader that is gone takes the run with it at the board's next line.
-        let _ = s50_board::apps_write(&mut self.out, &report);
+        let _ = linux::apps_write(&mut self.out, &report);
     }
 
     fn refuse(&mut self, why: &str) {
@@ -104,7 +104,7 @@ impl<L: FnMut() -> Option<String>, W: Write> Lines<L, W> {
             }
             Line::Fault { id, at_ns, spec } => {
                 if Disturbance::from_spec(&spec, false, &[], &self.floors).is_err() {
-                    self.refuse(s50_board::FAULT_USAGE);
+                    self.refuse(linux::FAULT_USAGE);
                     return None;
                 }
                 let when = match at_ns.map(VirtualTime) {
@@ -140,7 +140,7 @@ impl<L: FnMut() -> Option<String>, W: Write> Commands for Lines<L, W> {
         }
         loop {
             let line = (self.lines)().ok_or(TryRecvError::Empty)?;
-            match s50_board::apps_command(&line) {
+            match linux::apps_command(&line) {
                 None => {}
                 Some(Err(why)) => self.refuse(&why),
                 Some(Ok(line)) => {

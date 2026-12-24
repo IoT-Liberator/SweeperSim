@@ -54,7 +54,7 @@ fn a_fault_is_answered_with_the_number_of_its_line() {
     let Ok(Command::Inject { id, injection }) = reader.try_next(NOW) else { panic!("no fault") };
     assert_eq!(injection.when, Landing::At(VirtualTime(2_000_000)));
     assert!(matches!(reader.try_next(NOW), Err(TryRecvError::Empty)));
-    assert_eq!(said.take(), format!("CONTROL_ERROR {}\n", s50_board::FAULT_USAGE));
+    assert_eq!(said.take(), format!("CONTROL_ERROR {}\n", linux::FAULT_USAGE));
     reader.done(Done::Applied { id, at: VirtualTime(2_000_000) });
     assert_eq!(said.take(), "CONTROL_FAULT id=9 at_ns=2000000\n");
     // Said once.

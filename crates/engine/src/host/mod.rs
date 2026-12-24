@@ -16,7 +16,7 @@ mod store;
 pub(crate) use handle::Command;
 pub(crate) use session_loop::{drive, Commands, Done, Manner};
 /// Guest code per AP slice, for emulated sessions (`CreateOptions::ap_speed`).
-pub use crate::s50_board::ApSpeed;
+pub use crate::robot_classes::roborock_s50::linux::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
 
@@ -247,7 +247,7 @@ fn emulated_for(names: &[String; 2]) -> Capabilities {
             .into_iter()
             .collect(),
         deadlines: DeadlineSupport::ConfiguredEnd,
-        input_landing: LandingSupport::NextBoundary { preloaded: vec![crate::s50_board::PRESS_AT] },
+        input_landing: LandingSupport::NextBoundary { preloaded: vec![crate::robot_classes::roborock_s50::linux::PRESS_AT] },
         pace_while_running: false,
         pace_factors: false,
         event_timing: StampTiming::Exact,
@@ -861,7 +861,7 @@ impl EngineHost {
         // A board that boots Linux presses Start/Clean itself; a library in
         // its place takes presses as they come.
         let scheduled = (!ap_is_library).then_some(session_loop::Scheduled {
-            at: crate::s50_board::PRESS_AT,
+            at: crate::robot_classes::roborock_s50::linux::PRESS_AT,
             button: "start",
             refusal: "the board schedules only one Start/Clean press, at 120 s",
         });

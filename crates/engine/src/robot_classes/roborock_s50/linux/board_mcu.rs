@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The board side of the microcontroller: requests, steps and what comes back.
 
-use crate::s50_board::AP_CLOCK;
+use crate::robot_classes::roborock_s50::linux::AP_CLOCK;
 use super::*;
 
 impl Board {

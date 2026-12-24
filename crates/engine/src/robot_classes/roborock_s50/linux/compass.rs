@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn compass_mounts_rotate_with_all_three_physics_angles() {
-        let mut robot = Robot::parse(include_str!("../../../../robots/s50/robot.sdf")).unwrap();
+        let mut robot = Robot::parse(include_str!("../../../../../../robots/s50/robot.sdf")).unwrap();
         let mut sensors = robot.model.sensors.iter_mut().filter(|s| s.qmc.is_some());
         assert!(sensors.next().unwrap().pose[1] < 0.0);
         let left = sensors.next().unwrap();
@@ -232,7 +232,7 @@ mod tests {
         const TWI0: u32 = 0x01c2_ac00;
         const TWI1: u32 = 0x01c2_b000;
         // The right compass declared on TWI0, and both behind a supply that is on.
-        let sdf = include_str!("../../../../robots/s50/robot.sdf")
+        let sdf = include_str!("../../../../../../robots/s50/robot.sdf")
             .replacen("qmc TWI1 0x2c supply=DLDO3", "qmc TWI0 0x2c supply=DLDO1", 1)
             .replacen("qmc TWI1 0x2d supply=DLDO3", "qmc TWI1 0x2d supply=DLDO1", 1);
         let world = WorldField::resolve("lidar 1 1 1 0 0 0 .", None).unwrap();

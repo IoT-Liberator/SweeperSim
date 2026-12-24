@@ -22,7 +22,6 @@ mod physics;
 mod pins;
 mod processor;
 // The S50's board around its Linux chip.
-mod s50_board;
 mod robot;
 mod robot_classes;
 mod s50_wiring;

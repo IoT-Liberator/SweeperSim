@@ -57,7 +57,7 @@ use crate::processor::{
 };
 use crate::observe::telemetry::Recorder as Telemetry;
 use crate::robot_classes::roborock_s50::link::{ApInputs, FromMcu, Mcu, RaySample};
-use crate::s50_board::maps::{GuestMaps, Miss, PageCache, NAMES};
+use crate::robot_classes::roborock_s50::linux::maps::{GuestMaps, Miss, PageCache, NAMES};
 use crate::sensors::lidar::Table;
 use crate::session::{VirtualDuration, VirtualTime};
 use crate::slam::{record::{self as slam_record, Epochs, Recorder}, AP_HZ};

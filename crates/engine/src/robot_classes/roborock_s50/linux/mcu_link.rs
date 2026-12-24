@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The serial link between the two processors, as the AP side holds it.
 
-use crate::{s50_board::AP_CLOCK, tick};
+use crate::tick;
 use super::*;
 
 /// The AP side of ttyS2: what has crossed the link and how far the two

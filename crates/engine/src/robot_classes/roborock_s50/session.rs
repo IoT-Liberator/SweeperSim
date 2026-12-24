@@ -11,7 +11,7 @@ use crate::{
         roborock_s50::{MapRequest, Options},
         Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup,
     },
-    s50_board::{self, Board, BootSource, Config, Listener, Publish, Report, Turns, AP_CLOCK},
+    robot_classes::roborock_s50::linux::{self, Board, BootSource, Config, Listener, Publish, Report, Turns, AP_CLOCK},
     session::*,
     slam::AP_HZ,
     tick,
@@ -42,7 +42,7 @@ impl Told {
         let outcome = self.reader.read(ap_ticks, report);
         // The board view is published as signals only.
         if let (Some(observer), false) = (&mut self.observer, matches!(report, Report::Sense { .. })) {
-            s50_board::apps_write(observer, report)?;
+            linux::apps_write(observer, report)?;
         }
         for happening in &outcome.events {
             match &happening.event {
