@@ -295,8 +295,10 @@ fn places_that_cannot_be_are_refused_when_looked_up() {
 /// and the patched Unicorn of `SWEEPERSIM_UNICORN_DIR`.
 fn r16(program: Vec<u8>, options: Options) -> R16 {
     let worker = std::env::var_os("SWEEPERSIM_UNICORN_WORKER").map(Into::into).unwrap_or_else(|| {
+        // Cargo keeps test programs in deps/ or in build/PACKAGE/HASH/out/.
+        let name = format!("sweepersim-unicorn-worker{}", std::env::consts::EXE_SUFFIX);
         let exe = std::env::current_exe().unwrap();
-        exe.parent().unwrap().parent().unwrap().join(format!("sweepersim-unicorn-worker{}", std::env::consts::EXE_SUFFIX))
+        exe.ancestors().map(|folder| folder.join(&name)).find(|file| file.is_file()).expect("build the worker first")
     });
     let dir = std::path::PathBuf::from(std::env::var_os("SWEEPERSIM_UNICORN_DIR").expect("set SWEEPERSIM_UNICORN_DIR"));
     let library = dir.join(if cfg!(windows) { "unicorn.dll" } else { "libunicorn.2.dylib" });
