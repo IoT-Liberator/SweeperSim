@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::strings as s;
-use crate::{ffi::*, HZ};
+use crate::{background::Pending, ffi::*, HZ};
 use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -22,6 +22,8 @@ pub struct View {
     pub room_labels: Vec<RoomLabel>,
     pub electrical: Electrical,
     offset: u64,
+    /// The next piece of the recording, being read.
+    reading: Option<Pending<std::io::Result<Vec<u8>>>>,
     pub marks: [VecDeque<Mark>; 2],
     ranges: [Span; 2],
 }
@@ -50,6 +52,7 @@ impl View {
             room_cells: Vec::new(),
             room_labels: Vec::new(),
             offset: 0,
+            reading: None,
             electrical: Electrical {
                 size: size_of::<Electrical>() as u32,
                 ..Default::default()
@@ -269,7 +272,7 @@ impl View {
     pub(crate) fn finish_power(&mut self, path: &Path) -> std::io::Result<()> {
         while self.electrical.available & 8 == 0 {
             let before = self.offset;
-            self.read_power(path)?;
+            self.add_power(&recorded(path, self.offset)?)?;
             if self.offset == before {
                 return Err(std::io::Error::other(s::fault_incomplete_power_stream()));
             }
@@ -279,25 +282,49 @@ impl View {
         }
         Ok(())
     }
+    /// Follow the recording without waiting for it: take the piece that was
+    /// read, else ask for the next one.
     pub(crate) fn read_power(&mut self, path: &Path) -> std::io::Result<()> {
         if self.electrical.available & 8 != 0 {
             return Ok(());
         }
-        let mut file = std::fs::File::open(path)?;
-        file.seek(SeekFrom::Start(self.offset))?;
-        let mut chunk = vec![0u8; 524288];
-        let n = file.read(&mut chunk)?;
-        if n > 0 {
-            if unsafe { view_telemetry(self.ptr, chunk.as_ptr(), n as u32) } != 0 {
-                return Err(std::io::Error::other(s::fault_invalid_tlm2_stream()));
+        match &self.reading {
+            Some(reading) => {
+                if let Some(chunk) = reading.take() {
+                    self.reading = None;
+                    self.add_power(&chunk?)?;
+                }
             }
-            self.offset += n as u64;
-            unsafe {
-                view_electrical(self.ptr, &mut self.electrical);
+            None => {
+                let (path, offset) = (path.to_owned(), self.offset);
+                self.reading = Some(Pending::run(move || recorded(&path, offset)));
             }
         }
         Ok(())
     }
+    fn add_power(&mut self, chunk: &[u8]) -> std::io::Result<()> {
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        if unsafe { view_telemetry(self.ptr, chunk.as_ptr(), chunk.len() as u32) } != 0 {
+            return Err(std::io::Error::other(s::fault_invalid_tlm2_stream()));
+        }
+        self.offset += chunk.len() as u64;
+        unsafe {
+            view_electrical(self.ptr, &mut self.electrical);
+        }
+        Ok(())
+    }
+}
+
+/// The recording's bytes from `offset` on, up to a piece of 512 KiB.
+fn recorded(path: &Path, offset: u64) -> std::io::Result<Vec<u8>> {
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut chunk = vec![0; 524288];
+    let n = file.read(&mut chunk)?;
+    chunk.truncate(n);
+    Ok(chunk)
 }
 
 #[cfg(test)]

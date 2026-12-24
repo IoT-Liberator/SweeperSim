@@ -2,8 +2,36 @@
 //! A robot's 3D model: its joints' poses, the camera round it and the preview.
 pub use crate::assets::*;
 use crate::strings as s;
-use crate::{ffi::*, root, Result};
+use crate::{background::Pending, ffi::*, root, Result};
 pub use glam::{Mat4, Vec3};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
+
+enum Slot {
+    Reading(Pending<Result<Arc<Model>>>),
+    Read(Result<Arc<Model>>),
+}
+
+/// The model of robot `id`, read off the thread that draws and kept: `None`
+/// until it is there. The first call starts the reading.
+pub fn shared(id: u32) -> Option<Result<Arc<Model>>> {
+    static MODELS: Mutex<BTreeMap<u32, Slot>> = Mutex::new(BTreeMap::new());
+    let mut models = MODELS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let slot = models
+        .entry(id)
+        .or_insert_with(|| Slot::Reading(Pending::run(move || Model::load(id).map(Arc::new))));
+    if let Slot::Reading(reading) = slot {
+        *slot = Slot::Read(reading.take()?);
+    }
+    match slot {
+        Slot::Read(model) => Some(model.clone()),
+        Slot::Reading(_) => None,
+    }
+}
 
 impl Model {
     pub fn load(id: u32) -> Result<Self> {
@@ -59,7 +87,7 @@ pub fn triangle(data: &mut Vec<[f32; 9]>, tri: &[f32], rgb: [f32; 3]) {
 }
 
 use std::f32::consts::PI;
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Camera {
     pub yaw: f32,
     pub tilt: f32,
@@ -202,7 +230,7 @@ impl Model {
 }
 /// Local preview controls only advance the example model. Live joint time
 /// always comes from the same runtime history as the physics inspector.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Preview {
     pub enabled: [bool; 2],
     pub slow: bool,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Additional native windows observe the same session. Only the main window polls it.
 use super::*;
+use crate::input::{connect_picker, connect_slider};
 use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 pub struct Detached {
     win: Window,
@@ -54,6 +55,15 @@ impl Detached {
         } else {
             None
         };
+        let (pickers, slider): (&[&str], _) = if scope {
+            (&["Channels", "Span"], "Review")
+        } else {
+            (&["Inspector"], "Seek")
+        };
+        for name in pickers {
+            connect_picker(&root, name)?;
+        }
+        connect_slider(&root, slider)?;
         win.native_window().SetContent(&root)?;
         set_icon(&win)?;
         win.show();

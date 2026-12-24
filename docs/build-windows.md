@@ -4,8 +4,8 @@ The app is in `gui/WinUI3` (Rust, WinUI 3, Direct3D 11 with a WARP fallback).
 
 ## Prerequisites
 
-- Stable Rust for `x86_64-pc-windows-msvc`.
-- Visual Studio 2022 Build Tools (17.x) with the x64 C++ tools, a Windows SDK and CMake.
+- Stable Rust, 1.90 or later, for `x86_64-pc-windows-msvc`.
+- Visual Studio 2022 Build Tools (17.x) with the x64 C++ tools, a Windows SDK and CMake. A newer Visual Studio alone is not enough: the script looks for 17.x.
 - Git, used to patch Unicorn.
 - A .NET SDK, only to build the MSI (CI uses .NET 10; WiX 5.0.2 comes from NuGet).
 - Network access for the first build: Cargo crates, the Windows App SDK parts, the Unicorn 2.1.4 source and the WiX packages.
@@ -30,7 +30,7 @@ If Windows refuses to run local scripts, start it as
 | `-Offline` | Use only what an earlier build downloaded |
 | `-UiOnly` | Rebuild only the app; reuses the engine, firmware examples and worker in `target\release` and the Unicorn libraries in `.work\unicorn\win-x64` |
 
-The app is `target\winui\SweeperSim.exe`. The build uses one Cargo job. `-UiOnly` after an engine interface change gives a mismatched app: build without it.
+The app is `target\winui\SweeperSim.exe`. A first build with `-Test` takes about 10 minutes and 3 GB of disk. The build uses one Cargo job. `-UiOnly` after an engine interface change gives a mismatched app: build without it.
 
 ## Package
 
@@ -43,7 +43,7 @@ The app is `target\winui\SweeperSim.exe`. The build uses one Cargo job. `-UiOnly
 
 ## Test
 
-`-Test` needs a desktop session: it opens real windows. It runs a three-second headless run, the worker and shared-code tests, the firmware verifier and three probes of the app:
+`-Test` needs a desktop session: it opens real windows. It runs a three-second headless run, the worker and shared-code tests and three probes of the app:
 
 | Probe | What it drives |
 | --- | --- |

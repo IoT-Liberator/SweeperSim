@@ -3,6 +3,7 @@
 
 use crate::controls::{choose, settings};
 use crate::inspector::inspector_action;
+use crate::widgets::off_thread;
 use crate::Shared;
 use adw::prelude::*;
 use gtk::gio;
@@ -135,17 +136,19 @@ fn session_actions(
     actions.add(
         "play",
         "",
-        shortcuts::RUN_PAUSE,
+        "",
         Box::new(move || {
-            if w.upgrade()
+            // Not while a dialog is in front, as the session settings are.
+            let in_dialog = w
+                .upgrade()
                 .and_then(|w| gtk::prelude::GtkWindowExt::focus(&w))
-                .is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::Button>())
-            {
-                return;
+                .is_some_and(|f| f.ancestor(adw::Dialog::static_type()).is_some());
+            if !in_dialog {
+                s.borrow_mut().play()
             }
-            s.borrow_mut().play()
         }),
     );
+    run_on_space(win);
     let s = st.clone();
     actions.add(
         "step",
@@ -173,6 +176,18 @@ fn session_actions(
     );
 }
 
+/// An application accelerator would take Space before the focused widget does.
+/// This one acts only on a key that nothing else wanted: a text field types it
+/// and a focused button or switch is pressed.
+fn run_on_space(win: &adw::ApplicationWindow) {
+    let keys = gtk::ShortcutController::new();
+    keys.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string(shortcuts::RUN_PAUSE),
+        Some(gtk::NamedAction::new("win.play")),
+    ));
+    win.add_controller(keys);
+}
+
 /// The CSV exports.
 fn export_actions(actions: &Actions, st: &Shared) {
     let win = actions.win;
@@ -190,16 +205,26 @@ fn export_actions(actions: &Actions, st: &Shared) {
                 if let Some(w) = w.upgrade() {
                     let state = state.clone();
                     choose(&w, &title, false, true, move |path| {
-                        use std::io::Write;
-                        let mut s = state.borrow_mut();
-                        if let Some(e) = &s.run {
-                            let data = e.csv(rays, s.mcu, s.linux, s.review);
-                            if let Err(error) = std::fs::File::create_new(path)
-                                .and_then(|mut f| f.write_all(data.as_bytes()))
-                            {
-                                s.problem = error.to_string();
-                            }
-                        }
+                        let data = {
+                            let s = state.borrow();
+                            s.run
+                                .as_ref()
+                                .map(|e| e.csv(rays, s.mcu, s.linux, s.review))
+                        };
+                        let Some(data) = data else { return };
+                        let state = state.clone();
+                        off_thread(
+                            move || {
+                                use std::io::Write;
+                                std::fs::File::create_new(path)
+                                    .and_then(|mut f| f.write_all(data.as_bytes()))
+                            },
+                            move |written| {
+                                if let Err(error) = written {
+                                    state.borrow_mut().problem = error.to_string();
+                                }
+                            },
+                        );
                     });
                 }
             }),

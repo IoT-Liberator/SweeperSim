@@ -36,16 +36,21 @@ pub struct Settings {
     pub start_at: Option<f64>,
     /// What `--robot` takes; empty means the default robot.
     pub robot: String,
+    /// The empty library fields are still to get the robot's example ones.
+    #[serde(skip)]
+    pub offer: bool,
 }
 /// The scenes that ship with the simulator.
 pub fn scenes() -> [(String, PathBuf); 2] {
     [
-        (
-            s::settings_scene_default(),
-            root().join("scenes/default/house.json"),
-        ),
+        (s::settings_scene_default(), house()),
         (s::settings_scene_room(), example()),
     ]
+}
+/// The scene a session opens with. Its parts are joined one by one, so that the
+/// path reads in the platform's own way.
+fn house() -> PathBuf {
+    root().join("scenes").join("default").join("house.json")
 }
 impl Settings {
     /// What the engine is given for the chosen robot.
@@ -58,23 +63,35 @@ impl Settings {
     }
     /// The default scene, the robot with the firmware it is offered.
     pub fn default_scene() -> Self {
-        let mut cfg = Self {
-            scene: root().join("scenes/default/house.json"),
+        Self {
+            scene: house(),
+            offer: true,
             ..Self::default()
-        };
-        if let Ok(robot) = crate::catalog::robot(cfg.robot_value()) {
-            let offered = |slot: &str| robot.offered.get(slot).cloned().unwrap_or_default();
-            cfg.whole = offered("all");
-            for processor in &robot.processors {
-                let library = if processor.role == "motion" {
-                    &mut cfg.mcu
-                } else {
-                    &mut cfg.nav
-                };
-                *library = offered(&processor.slot);
-            }
         }
-        cfg
+    }
+    /// Fill the empty library fields with the robot's examples, where they
+    /// were asked for. It may read the robots.
+    pub fn fill_offered(&mut self) {
+        if !std::mem::take(&mut self.offer) {
+            return;
+        }
+        let Ok(robot) = crate::catalog::robot(self.robot_value()) else {
+            return;
+        };
+        let fill = |field: &mut PathBuf, slot: &str| {
+            if field.as_os_str().is_empty() {
+                *field = robot.offered.get(slot).cloned().unwrap_or_default();
+            }
+        };
+        fill(&mut self.whole, "all");
+        for processor in &robot.processors {
+            let library = if processor.role == "motion" {
+                &mut self.mcu
+            } else {
+                &mut self.nav
+            };
+            fill(library, &processor.slot);
+        }
     }
     /// The smallest example firmware in the example room.
     pub fn example() -> Self {

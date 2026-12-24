@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::widgets::{button, bx, label, pad, scroll};
+use crate::widgets::{button, bx, label, off_thread, pad, scroll};
 use crate::{profile, Shared};
 use adw::prelude::*;
 use gtk::gio;
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use sweepersim_gui_shared::setup::{Change, File, Setup};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::Settings;
+use sweepersim_gui_shared::{catalog, Settings};
 
 // Keep selectors on the same GTK surface as the 3D viewport. No transient
 // grab can be stranded when WSLg restores focus to a GLArea.
@@ -88,12 +88,14 @@ struct Processors {
     /// The lines last drawn: of the two processors, then of the robot list.
     drawn: Rc<RefCell<[Vec<String>; 3]>>,
     /// Where the engine's refusal of a robot goes.
-    hint: gtk::Label,
+    error: gtk::Label,
     files: Rc<Vec<(File, gtk::ListBox, adw::EntryRow)>>,
     warning: gtk::Label,
     map_saving: gtk::CheckButton,
     whole_robot: gtk::CheckButton,
     library_board: gtk::CheckButton,
+    /// What the emulated board needs of the libraries.
+    library_board_note: gtk::Label,
     /// What only a board has.
     board_only: Vec<gtk::Widget>,
 }
@@ -102,7 +104,7 @@ impl Processors {
     fn new(
         win: &adw::ApplicationWindow,
         form: &gtk::Box,
-        hint: gtk::Label,
+        error: gtk::Label,
         board_only: Vec<gtk::Widget>,
     ) -> Self {
         form.append(&label(&s::settings_robot_heading(), "heading"));
@@ -146,6 +148,9 @@ impl Processors {
         form.append(&whole_robot);
         let library_board = gtk::CheckButton::with_label(&s::settings_library_board());
         form.append(&library_board);
+        let library_board_note = label(&s::settings_library_board_note(), "caption");
+        library_board_note.set_wrap(true);
+        form.append(&library_board_note);
         let this = Self {
             setup: Default::default(),
             updating: Default::default(),
@@ -153,12 +158,13 @@ impl Processors {
             note,
             pickers,
             drawn: Default::default(),
-            hint,
+            error,
             files: Rc::new(files),
             warning,
             map_saving,
             whole_robot,
             library_board,
+            library_board_note,
             board_only,
         };
         let p = this.clone();
@@ -175,7 +181,15 @@ impl Processors {
                 false,
                 false,
                 move |path| {
-                    p.change(Change::RobotFile(&path.to_string_lossy()));
+                    let value = path.to_string_lossy().into_owned();
+                    let (p, read) = (p.clone(), value.clone());
+                    off_thread(
+                        move || catalog::read(&read),
+                        move |read| match read {
+                            Ok(()) => p.change(Change::RobotFile(&value)),
+                            Err(e) => p.error.set_label(&e),
+                        },
+                    );
                 },
             );
         }));
@@ -233,7 +247,7 @@ impl Processors {
                     }
                 }
             }
-            Err(e) => self.hint.set_label(&e),
+            Err(e) => self.error.set_label(&e),
         }
         self.updating.set(false);
         self.show();
@@ -295,6 +309,8 @@ impl Processors {
         self.whole_robot.set_visible(setup.offers_whole_robot());
         self.whole_robot.set_active(setup.is_whole());
         self.library_board.set_visible(setup.offers_library_board());
+        self.library_board_note
+            .set_visible(setup.offers_library_board());
         self.library_board.set_active(setup.library_board());
         for widget in &self.board_only {
             widget.set_visible(setup.is_board());
@@ -309,27 +325,36 @@ fn saved_paths(
     win: &adw::ApplicationWindow,
     save_row: &adw::ActionRow,
     hint: &gtk::Label,
+    error: &gtk::Label,
     saved: &adw::ActionRow,
     saved_group: &gtk::ListBox,
     cfg: Rc<impl Fn() -> Result<Settings, String> + 'static>,
 ) {
-    let note = hint.clone();
+    let (note, failed) = (hint.clone(), error.clone());
     let present = saved_group.downgrade();
-    let save = button(&s::settings_paths_save(), move || {
-        match cfg().and_then(|cfg| cfg.save(&profile())) {
-            Ok(()) => {
-                note.set_label(&s::settings_paths_saved());
-                if let Some(row) = present.upgrade() {
-                    row.set_visible(true)
-                }
-            }
-            Err(e) => note.set_label(&e),
+    let save = button(&s::settings_paths_save(), move || match cfg() {
+        Ok(cfg) => {
+            let (note, failed) = (note.clone(), failed.clone());
+            let (present, file) = (present.clone(), profile());
+            off_thread(
+                move || cfg.save(&file),
+                move |saved| match saved {
+                    Ok(()) => {
+                        note.set_label(&s::settings_paths_saved());
+                        if let Some(row) = present.upgrade() {
+                            row.set_visible(true)
+                        }
+                    }
+                    Err(e) => failed.set_label(&e),
+                },
+            );
         }
+        Err(e) => failed.set_label(&e),
     });
     save.set_valign(gtk::Align::Center);
     save.remove_css_class("flat");
     save_row.add_suffix(&save);
-    let note = hint.clone();
+    let (note, failed) = (hint.clone(), error.clone());
     let present = saved_group.downgrade();
     let window = win.downgrade();
     let forget = button(&s::settings_paths_remove(), move || {
@@ -343,24 +368,36 @@ fn saved_paths(
         question.set_default_response(Some("keep"));
         question.set_close_response("keep");
         question.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-        let note = note.clone();
+        let (note, failed) = (note.clone(), failed.clone());
         let present = present.clone();
         question.connect_response(Some("remove"), move |_, _| {
-            match std::fs::remove_file(profile()) {
-                Ok(()) => {
-                    note.set_label(&s::settings_paths_removed());
-                    if let Some(row) = present.upgrade() {
-                        row.set_visible(false)
+            let (note, failed) = (note.clone(), failed.clone());
+            let (present, file) = (present.clone(), profile());
+            off_thread(
+                move || std::fs::remove_file(file),
+                move |removed| match removed {
+                    Ok(()) => {
+                        note.set_label(&s::settings_paths_removed());
+                        if let Some(row) = present.upgrade() {
+                            row.set_visible(false)
+                        }
                     }
-                }
-                Err(e) => note.set_label(&e.to_string()),
-            }
+                    Err(e) => failed.set_label(&e.to_string()),
+                },
+            );
         });
         question.present(Some(&win));
     });
     forget.set_valign(gtk::Align::Center);
     forget.add_css_class("destructive-action");
     saved.add_suffix(&forget);
+}
+
+/// The saved board paths, with their robot read for the form.
+fn load_board(file: &std::path::Path) -> Result<Settings, String> {
+    let cfg = Settings::load(file)?;
+    catalog::robot(cfg.robot_value())?;
+    Ok(cfg)
 }
 
 /// The house's picker.
@@ -393,6 +430,10 @@ fn link_house(house: &gtk::DropDown, scene: &adw::EntryRow) {
 }
 
 pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
+    // The robots are read with the first session; the form lists them.
+    if !catalog::ready() {
+        return;
+    }
     let dialog = adw::Dialog::builder()
         .title(&s::settings_title())
         .content_height(650)
@@ -417,10 +458,17 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     let power = gtk::CheckButton::with_label(&s::settings_record_power());
     let hint = label(&s::settings_record_hint(), "caption");
     hint.set_wrap(true);
+    // Under the header, in sight wherever the form is scrolled to.
+    let error = label("", "error");
+    error.set_wrap(true);
+    error.set_visible(false);
+    pad(&error, 12);
+    error.connect_label_notify(|error| error.set_visible(!error.label().is_empty()));
+    toolbar.add_top_bar(&error);
     let processors = Processors::new(
         win,
         &form,
-        hint.clone(),
+        error.clone(),
         vec![power.clone().upcast(), save_group.clone().upcast()],
     );
     let (_, record) = path_row(win, &form, &s::settings_new_recording(), false, true);
@@ -428,19 +476,19 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     form.append(&save_group);
     form.append(&hint);
     let fill = {
-        let (p, scene, record, power, hint) = (
+        let (p, scene, record, power, error) = (
             processors.clone(),
             scene.clone(),
             record.clone(),
             power.clone(),
-            hint.clone(),
+            error.clone(),
         );
         Rc::new(move |opts: &Settings| {
             scene.set_text(&opts.scene.to_string_lossy());
             record.set_text(&opts.record.to_string_lossy());
             power.set_active(opts.power);
             if let Err(e) = p.load(opts) {
-                hint.set_label(&e);
+                error.set_label(&e);
             }
         })
     };
@@ -466,18 +514,33 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     saved_group.append(&saved);
     form.append(&saved_group);
     saved_group.set_visible(profile().is_file());
-    let note = hint.clone();
-    let load = button(&s::btn_load(), move || match Settings::load(&profile()) {
-        Ok(cfg) => {
-            fill(&cfg);
-            note.set_label(&s::settings_paths_loaded());
-        }
-        Err(e) => note.set_label(&e),
+    let (note, failed) = (hint.clone(), error.clone());
+    let load = button(&s::btn_load(), move || {
+        let (note, fill, file) = (note.clone(), fill.clone(), profile());
+        let failed = failed.clone();
+        off_thread(
+            move || load_board(&file),
+            move |loaded| match loaded {
+                Ok(cfg) => {
+                    fill(&cfg);
+                    note.set_label(&s::settings_paths_loaded());
+                }
+                Err(e) => failed.set_label(&e),
+            },
+        );
     });
     load.set_valign(gtk::Align::Center);
     load.remove_css_class("flat");
     saved.add_suffix(&load);
-    saved_paths(win, &save_row, &hint, &saved, &saved_group, get.clone());
+    saved_paths(
+        win,
+        &save_row,
+        &hint,
+        &error,
+        &saved,
+        &saved_group,
+        get.clone(),
+    );
     let close = dialog.downgrade();
     bar.pack_start(&button(&s::btn_cancel(), move || {
         if let Some(d) = close.upgrade() {
@@ -487,14 +550,19 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     bar.set_show_end_title_buttons(false);
     let d = dialog.downgrade();
     let s = st.clone();
-    let apply = button(&s::btn_start_session(), move || match get() {
-        Ok(opts) => {
-            if let Some(d) = d.upgrade() {
-                d.close();
+    let apply = button(&s::btn_start_session(), move || {
+        match {
+            error.set_label("");
+            get()
+        } {
+            Ok(opts) => {
+                if let Some(d) = d.upgrade() {
+                    d.close();
+                }
+                s.borrow_mut().restart(opts)
             }
-            s.borrow_mut().restart(opts)
+            Err(e) => error.set_label(&e),
         }
-        Err(e) => hint.set_label(&e),
     });
     apply.remove_css_class("flat");
     apply.add_css_class("suggested-action");

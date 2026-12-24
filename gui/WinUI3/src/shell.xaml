@@ -12,6 +12,8 @@
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <Grid x:Name="SessionBar" ColumnSpacing="8" MinHeight="40">
   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <TextBlock x:Name="Notice" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"/>
   <Button x:Name="Settings" ToolTipService.ToolTip="$(settings.title) (%OPEN%)" AccessKey="O">
    <Button.KeyboardAccelerators><KeyboardAccelerator Key="%OPEN.key%" Modifiers="%OPEN.modifiers%"/></Button.KeyboardAccelerators>
    <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock x:Name="RobotName" Text="$(robot.title)"/><FontIcon Glyph="&#xE70D;" FontSize="12"/></StackPanel>
@@ -30,7 +32,7 @@
  <NavigationView Grid.Row="1" x:Name="Nav" PaneDisplayMode="Auto" ExpandedModeThresholdWidth="1580" CompactModeThresholdWidth="1110" IsPaneOpen="False" OpenPaneLength="184" CompactPaneLength="48" IsSettingsVisible="True" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="True" IsTitleBarAutoPaddingEnabled="False" AlwaysShowHeader="False">
  <NavigationView.MenuItems>
  <NavigationViewItem x:Name="Sim" Content="$(screen.simulation)" Icon="AllApps" ToolTipService.ToolTip="$(screen.simulation) (%SIMULATION%)"/>
-<NavigationViewItem x:Name="Focus" Content="$(screen.mcu_focus)" Icon="Setting" ToolTipService.ToolTip="$(screen.mcu_focus) (%MCU_FOCUS%)"/>
+<NavigationViewItem x:Name="Focus" Content="$(screen.mcu_focus)" ToolTipService.ToolTip="$(screen.mcu_focus) (%MCU_FOCUS%)"><NavigationViewItem.Icon><FontIcon Glyph="&#xE950;"/></NavigationViewItem.Icon></NavigationViewItem>
 <NavigationViewItem x:Name="Mech" Content="$(screen.mechanics)" Icon="Repair" ToolTipService.ToolTip="$(screen.mechanics) (%MECHANICS%)"/>
  </NavigationView.MenuItems>
  <Grid Padding="6,0,0,0" ColumnSpacing="10">
@@ -83,7 +85,7 @@
         <Button x:Name="Label" Content="$(mech.label)"/><Button x:Name="Fit" Content="$(view.fit_short)"/>
       </StackPanel>
    </ScrollViewer>
-   <Grid x:Name="DiagramTitle" Visibility="Collapsed" Padding="12,9"><TextBlock Text="$(bench.title)" FontWeight="SemiBold"/><TextBlock HorizontalAlignment="Right" Text="$(status.sync_ok)" FontSize="12"/></Grid>
+   <Grid x:Name="DiagramTitle" Visibility="Collapsed" Padding="12,9"><TextBlock x:Name="DiagramName" FontWeight="SemiBold"/><TextBlock x:Name="DiagramBeside" HorizontalAlignment="Right" FontSize="12"/></Grid>
    <Grid Grid.Row="1" x:Name="Surface" AutomationProperties.Name="$(menu.scene)"/>
    <Grid Grid.Row="1" x:Name="FloorBar" VerticalAlignment="Top" Padding="12,10">
     <StackPanel x:Name="Overlays" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Top">
@@ -146,32 +148,32 @@
      <Button x:Name="InspectWindow" HorizontalAlignment="Right" Content="$(inspector.full)  ›" Style="{ThemeResource SubtleButtonStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" ToolTipService.ToolTip="$(inspector.full) (%INSPECTOR%)"><Button.KeyboardAccelerators><KeyboardAccelerator Key="%INSPECTOR.key%" Modifiers="%INSPECTOR.modifiers%"/></Button.KeyboardAccelerators></Button>
     </Grid>
     <Grid RowSpacing="5" ColumnSpacing="5"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <Grid Grid.Column="0" Grid.Row="0" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+    <Grid Grid.Column="0" Grid.Row="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(telemetry.position)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value0" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail0" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
-<Grid Grid.Column="1" Grid.Row="0" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+<Grid Grid.Column="1" Grid.Row="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(telemetry.velocity)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value1" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
-<Grid Grid.Column="2" Grid.Row="0" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+<Grid Grid.Column="2" Grid.Row="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(telemetry.wheel_pwm)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value2" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail2" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
-<Grid Grid.Column="0" Grid.Row="1" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+<Grid Grid.Column="0" Grid.Row="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(telemetry.encoders)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value3" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail3" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
-<Grid Grid.Column="1" Grid.Row="1" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+<Grid Grid.Column="1" Grid.Row="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(sensor.imu) · SPI2" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value4" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail4" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
-<Grid Grid.Column="2" Grid.Row="1" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,4">
+<Grid Grid.Column="2" Grid.Row="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
   <StackPanel><TextBlock Text="$(telemetry.lidar)" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value5" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail5" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
@@ -308,6 +310,7 @@
         <TextBlock x:Name="FileWarning" TextWrapping="Wrap" FontSize="12"/>
         <CheckBox x:Name="MapSaving" Content="$(settings.map_saving)"/>
         <CheckBox x:Name="LibraryBoard" Content="$(settings.library_board)"/>
+        <TextBlock x:Name="LibraryBoardNote" Text="$(settings.library_board_note)" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         <Grid x:Name="BoardActions" ColumnSpacing="10">
 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 <TextBlock Text="$(settings.paths.save_tip)" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

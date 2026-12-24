@@ -216,6 +216,19 @@ impl Setup {
         // A refused robot changes nothing; another one keeps the choices.
         if let Some(value) = robot {
             self.robot = crate::catalog::robot(&value)?;
+            // With no library of the reader's, one for the whole robot or two
+            // is again as the new robot's examples are.
+            let own = [
+                File::RobotLibrary,
+                File::McuLibrary,
+                File::NavigationLibrary,
+            ]
+            .into_iter()
+            .map(&path)
+            .any(|p| !p.as_os_str().is_empty() && p.parent() != Some(&self.examples));
+            if !own && value != self.value {
+                self.whole = None;
+            }
             if sweepersim_robots::by_name(&value).is_none() {
                 self.own = Some(value.clone());
             }
@@ -456,7 +469,7 @@ impl Setup {
             // An example that came with the app gives way; the reader's stays.
             let example = current.parent() == Some(&self.examples);
             let replace = current.as_os_str().is_empty() || example && fitting != Some(&current);
-            let new = fitting.filter(|f| f.is_file()).cloned().unwrap_or_default();
+            let new = fitting.cloned().unwrap_or_default();
             (replace && new != current).then_some((file, new))
         })
         .collect()

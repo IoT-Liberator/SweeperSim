@@ -13,20 +13,23 @@ fn line(c: &Context, a: P, b: P) {
 
 struct Cairo<'a>(&'a Context, bool);
 impl Cairo<'_> {
-    fn color(&self, c: Ink) {
+    /// Starts a shape: nothing of the path before it, not even the point the
+    /// last text ended at, joins this one.
+    fn begin(&self, c: Ink) {
+        self.0.new_path();
         let [r, g, b] = c.rgb(self.1).map(|n| n as f64 / 255.);
         self.0.set_source_rgba(r, g, b, c.alpha())
     }
 }
 impl Surface for Cairo<'_> {
     fn line(&mut self, a: P, b: P, c: Ink, t: f64) {
-        self.color(c);
+        self.begin(c);
         self.0.set_line_width(t);
         line(self.0, a, b);
         let _ = self.0.stroke();
     }
     fn polyline(&mut self, points: &[P], c: Ink, t: f64) {
-        self.color(c);
+        self.begin(c);
         self.0.set_line_width(t);
         for &(x, y) in points {
             self.0.line_to(x, y)
@@ -34,17 +37,17 @@ impl Surface for Cairo<'_> {
         let _ = self.0.stroke();
     }
     fn rect(&mut self, (x, y): P, w: f64, h: f64, c: Ink) {
-        self.color(c);
+        self.begin(c);
         self.0.rectangle(x, y, w, h);
         let _ = self.0.fill();
     }
     fn disc(&mut self, (x, y): P, r: f64, c: Ink) {
-        self.color(c);
+        self.begin(c);
         self.0.arc(x, y, r, 0., TAU);
         let _ = self.0.fill();
     }
     fn polygon(&mut self, v: &[P], c: Ink) {
-        self.color(c);
+        self.begin(c);
         for &(x, y) in v {
             self.0.line_to(x, y)
         }
@@ -56,7 +59,7 @@ impl Surface for Cairo<'_> {
         self.0.text_extents(s).map_or(0., |m| m.x_advance())
     }
     fn text(&mut self, (x, y): P, s: &str, size: f64, c: Ink, align: f64) {
-        self.color(c);
+        self.begin(c);
         self.0.set_font_size(size);
         let dx = if align == 0. {
             0.

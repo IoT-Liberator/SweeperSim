@@ -19,7 +19,7 @@ Every app has **Simulation**, **MCU Focus** and **Mechanics**, and session setti
 | Session settings | Sheet | Page over the window | Dialog |
 | Side column | Inspector, on Simulation | Sidebar | Overlay sidebar |
 | Consoles and analyzer | Dock, height adjustable | Dock of fixed height; in a small window it can be hidden | Resizable pane |
-| Narrow window | Window at least 1100 × 700. The dock becomes tabs when it is under 880 wide or 190 high | Below 1110 wide the sidebar moves under the scene; dock becomes pages, also below 735 high | Below 1090 wide the sidebar folds, the switcher moves to the bottom, the dock becomes tabs and Speed, Step and Restart are hidden |
+| Narrow window | Window at least 1100 × 700. The dock becomes tabs when it is under 880 wide or 190 high | Window at least 1100 × 700, less on a smaller screen. Below 1110 wide the sidebar moves under the scene; dock becomes pages, also below 735 high | Window at least 790 × 640. Below 1090 wide the sidebar folds, the switcher moves to the bottom and the dock becomes tabs |
 
 ## Values and states
 
@@ -75,7 +75,7 @@ Limits: single items inside a drawing are not focus targets on Windows and Fedor
 
 | Keys | Action |
 | --- | --- |
-| Space | Run, pause, resume |
+| Space | Run, pause, resume (not with a button, picker or text field focused) |
 | Ctrl+. | Stop |
 | Ctrl+R | Restart the session |
 | F8 | Step |

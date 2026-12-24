@@ -2,8 +2,9 @@
 //! One run of the engine: starting it, commanding it and collecting what it prints.
 use crate::strings as s;
 use crate::{
-    assets, bench, choices, cpath, engine_view::View, err, ffi, geometry, output, reference, root,
-    scene::Scene, scene_view::SceneView, settings::Settings, stream, trace, Live, Result, HZ,
+    assets, background::Pending, bench, catalog, choices, cpath, engine_view::View, err, ffi,
+    geometry, output, reference, root, scene, scene::Scene, scene_view::SceneView,
+    settings::Settings, stream, trace, Live, Result, HZ,
 };
 use serde_json::Value;
 use std::{
@@ -40,6 +41,8 @@ pub struct Session {
     pub view: View,
     pub linux: VecDeque<String>,
     pub stm: VecDeque<String>,
+    /// Lines the two consoles have been given, also those they dropped.
+    pub(crate) printed: u64,
     stream: stream::Stream,
     trace: trace::Trace,
     pub events: VecDeque<Event>,
@@ -65,6 +68,70 @@ pub struct Session {
     pub speed: f64,
     pub clean: bool,
 }
+/// A session that has started, and the display mesh of its scene.
+pub struct Opened {
+    pub session: Session,
+    pub mesh: Result<Vec<[f32; 9]>>,
+}
+
+/// A session starting off the thread that draws.
+pub struct Opening {
+    work: Pending<(Settings, Result<Opened>)>,
+    stop: bool,
+}
+
+impl Opening {
+    /// Read the robots again, fill in the offered libraries and start.
+    pub fn new(mut cfg: Settings) -> Self {
+        let work = Pending::run(move || {
+            let opened = catalog::read(cfg.robot_value()).and_then(|()| {
+                cfg.fill_offered();
+                let session = Session::start(cfg.clone())?;
+                let mesh = scene::mesh(&session.config.scene, &session.scene);
+                Ok(Opened { session, mesh })
+            });
+            (cfg, opened)
+        });
+        Self { work, stop: false }
+    }
+    /// The session is to end as soon as it has started.
+    pub fn stop(&mut self) {
+        self.stop = true;
+    }
+    /// The settings as they were started with and the session or why there is
+    /// none, once; `None` while it starts.
+    pub fn take(&self) -> Option<(Settings, Result<Opened>)> {
+        let (cfg, mut opened) = self.work.take()?;
+        if let (true, Ok(opened)) = (self.stop, &mut opened) {
+            opened.session.stop();
+        }
+        Some((cfg, opened))
+    }
+}
+
+#[cfg(test)]
+mod opening_tests {
+    use super::*;
+
+    #[test]
+    fn a_session_that_cannot_start_says_why_and_has_its_libraries() {
+        let opening = Opening::new(Settings {
+            scene: PathBuf::from("no-such-scene.json"),
+            ..Settings::default_scene()
+        });
+        let (cfg, opened) = std::iter::repeat_with(|| {
+            thread::sleep(std::time::Duration::from_millis(10));
+            opening.take()
+        })
+        .take(6000)
+        .flatten()
+        .next()
+        .expect("the start never finished");
+        assert!(opened.is_err());
+        assert!(!cfg.offer);
+    }
+}
+
 fn mark_tracing(gaps: &mut Vec<(u64, Option<u64>)>, on: bool, now: u64) {
     match gaps.last_mut() {
         Some(gap) if on && gap.1.is_none() => gap.1 = Some(now.max(gap.0)),
@@ -240,6 +307,7 @@ impl Session {
             live: Live::default(),
             linux: Default::default(),
             stm: Default::default(),
+            printed: 0,
             stream: stream::Stream::new(bins)?,
             trace: trace::Trace::new()?,
             events: Default::default(),
@@ -537,8 +605,15 @@ impl Session {
             self.trail.extend(points.iter().map(|p| (p[0], p[1])));
         }
         match packet.kind() {
-            1 => bounded(&mut self.linux, packet.text().into(), 500),
-            2 => bounded(&mut self.stm, packet.text().into(), 500),
+            kind @ (1 | 2) => {
+                let lines = if kind == 1 {
+                    &mut self.linux
+                } else {
+                    &mut self.stm
+                };
+                bounded(lines, packet.text().into(), 500);
+                self.printed += 1;
+            }
             3 => {
                 self.core.extend(
                     packet

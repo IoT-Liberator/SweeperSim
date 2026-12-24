@@ -87,9 +87,10 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
     }));
     logic.append(&horizontal(&logic_header));
 
-    let lines = area(state, areas, &s::analyzer_title(), |s, e, c, w, h| {
+    let lines = area(state, &s::analyzer_title(), |s, e, c, w, h| {
         draw::logic(c, e, w, h, s.review, s.span, s.mcu, s.linux)
     });
+    areas.push(lines.clone());
     lines.set_content_height(205);
     trace.add_titled(&scroll(&lines), Some("logic"), &s::analyzer_title());
     let bytes = gtk::TextView::builder()

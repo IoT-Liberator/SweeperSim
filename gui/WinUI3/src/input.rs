@@ -2,12 +2,15 @@
 //! What the keyboard, the buttons and the pointer do.
 
 use crate::panels;
+use crate::window::refresh_now;
 use crate::{access, get};
 use naui_windows::Canvas;
+use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
-use naui_winui3::Microsoft::UI::Xaml::RoutedEventHandler;
-use windows_core::Result;
+use naui_winui3::Microsoft::UI::Xaml::{FocusState, RoutedEventHandler};
+use windows::Foundation::TypedEventHandler;
+use windows_core::{Interface, Result};
 
 /// The keyboard: the UART0 field and the window's shortcuts.
 pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
@@ -17,6 +20,7 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
         if let Some(key) = args.as_ref() {
             if key.Key()?.0 == 13 && !key.KeyStatus()?.WasKeyDown {
                 access(|s| s.click("Send"))?;
+                refresh_now()?;
                 key.SetHandled(true)?;
             }
         }
@@ -41,7 +45,7 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
                 }
                 Ok(())
             })?;
-            return Ok(());
+            return refresh_now();
         }
         let command = if ctrl && (49..=51).contains(&vk) {
             panels::VIEWS[(vk - 49) as usize]
@@ -52,18 +56,35 @@ pub(crate) fn connect_keys(root: &Grid) -> Result<()> {
         } else {
             return Ok(());
         };
+        // Space is typed or presses what has the focus before it runs or pauses.
+        if command == "Play" && wants_space(&key.OriginalSource()?) {
+            return Ok(());
+        }
         if !key.Handled()? && !key.KeyStatus()?.WasKeyDown {
             access(|s| {
                 if get::<UIElement>(&s.root, "Setup")?.Visibility()? != Visibility::Visible {
                     s.click(command)?;
                     key.SetHandled(true)?;
+                    // The focus may have been on the page that left.
+                    if panels::VIEWS.contains(&command) {
+                        get::<Control>(&s.root, "Play")?.Focus(FocusState::Programmatic)?;
+                    }
                 }
                 Ok(())
             })?;
+            refresh_now()?;
         }
         Ok(())
     }))?;
     Ok(())
+}
+
+/// Text fields, buttons and pickers use Space themselves.
+fn wants_space(source: &windows_core::IInspectable) -> bool {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::{ButtonBase, Selector};
+    source.cast::<TextBox>().is_ok()
+        || source.cast::<ButtonBase>().is_ok()
+        || source.cast::<Selector>().is_ok()
 }
 
 /// Every button sends its name to the screen.
@@ -127,9 +148,85 @@ pub(crate) fn connect_buttons(root: &Grid) -> Result<()> {
         "Label",
     ] {
         get::<ButtonBase>(root, name)?.Click(&RoutedEventHandler::new(move |_, _| {
-            access(|s| s.click(name))
+            access(|s| s.click(name))?;
+            refresh_now()
         }))?;
     }
+    Ok(())
+}
+
+/// Every switch, picker and slider the panels follow shows its effect at once.
+pub(crate) fn connect_choices(root: &Grid) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ButtonBase;
+    use naui_winui3::Microsoft::UI::Xaml::Controls::{
+        NavigationView, NavigationViewSelectionChangedEventArgs,
+    };
+    for name in [
+        "Trail",
+        "LiDAR",
+        "Contacts",
+        "Zones",
+        "Brushes",
+        "RobotLayer",
+        "Iso",
+        "Overhead",
+        "Follow",
+        "MainRoll",
+        "SideRoll",
+        "SlowRoll",
+        "LogicTab",
+        "BytesTab",
+        "McuDomain",
+        "LinuxDomain",
+        "WholeRobot",
+        "MapSaving",
+        "LibraryBoard",
+    ] {
+        get::<ButtonBase>(root, name)?.Click(&RoutedEventHandler::new(|_, _| refresh_now()))?;
+    }
+    for name in [
+        "Speed",
+        "Bus",
+        "Models",
+        "Subject",
+        "ChartMode",
+        "MapMode",
+        "Inspector",
+        "DockPage",
+        "Span",
+        "House",
+        "Robot",
+        "McuKind",
+        "ApKind",
+        "Power",
+    ] {
+        connect_picker(root, name)?;
+    }
+    for name in ["Seek", "Review"] {
+        connect_slider(root, name)?;
+    }
+    get::<NavigationView>(root, "Nav")?.SelectionChanged(&TypedEventHandler::<
+        NavigationView,
+        NavigationViewSelectionChangedEventArgs,
+    >::new(|_, _| refresh_now()))?;
+    Ok(())
+}
+
+pub(crate) fn connect_picker(root: &Grid, name: &str) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::Selector;
+    use naui_winui3::Microsoft::UI::Xaml::Controls::SelectionChangedEventHandler;
+    get::<Selector>(root, name)?
+        .SelectionChanged(&SelectionChangedEventHandler::new(|_, _| refresh_now()))?;
+    Ok(())
+}
+
+pub(crate) fn connect_slider(root: &Grid, name: &str) -> Result<()> {
+    use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::{
+        RangeBase, RangeBaseValueChangedEventHandler,
+    };
+    get::<RangeBase>(root, name)?.ValueChanged(&RangeBaseValueChangedEventHandler::new(
+        |_, _| refresh_now(),
+    ))?;
     Ok(())
 }
 

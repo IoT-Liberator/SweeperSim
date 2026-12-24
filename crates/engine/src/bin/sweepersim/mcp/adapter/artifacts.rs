@@ -2,7 +2,7 @@
 //! Models, firmware artifacts, templates and scenes of this server.
 
 use super::*;
-use sweepersim_engine::host::{offered_firmware, recorded_processors};
+use sweepersim_engine::host::{offered_firmware, read_firmware, recorded_processors};
 
 impl Adapter {
     pub(super) fn model(&self, id: &Value) -> Answer<&Model> {
@@ -21,7 +21,7 @@ impl Adapter {
         // Else what the engine offers of the examples beside the server.
         let examples: Vec<PathBuf> =
             SWEEPS.iter().chain([&DEMO]).filter_map(|id| self.artifacts.get(*id)).map(|a| a.path.clone()).collect();
-        let offered = offered_firmware(&model.source, &examples).into_iter().filter_map(|(slot, file)| {
+        let offered = offered_firmware(&model.source, &read_firmware(&examples)).into_iter().filter_map(|(slot, file)| {
             let id = self.artifacts.iter().find(|(_, a)| a.path == file)?.0;
             Some((slot, json!(id)))
         });

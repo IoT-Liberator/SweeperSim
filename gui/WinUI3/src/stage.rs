@@ -2,9 +2,11 @@
 //! WinUI rendering adapter. Geometry, camera framing and joint poses come from gui/shared.
 use super::gpu::Renderer;
 use naui_core::{Bitmap, Painter, Rect};
+use std::sync::Arc;
+use sweepersim_gui_shared::robot_model::Image;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    robot_model::{Camera, Mat4, Model, MAX_ID},
+    robot_model::{self, Camera, Mat4, Model, MAX_ID},
     Result, Session,
 };
 
@@ -36,7 +38,9 @@ fn dx(e: windows_core::Error) -> String {
 #[derive(Default)]
 pub struct Stage {
     gpu: Option<Renderer>,
-    model: Option<Model>,
+    model: Option<Arc<Model>>,
+    /// The scene last drawn lacks its robot, whose model is still being read.
+    pub waiting: bool,
     pixels: Vec<u8>,
     pub camera: Camera,
     pub drawn: u32,
@@ -44,7 +48,7 @@ pub struct Stage {
     pub variation: usize,
 }
 /// The model as the renderer takes it: vertices, draw ranges and images.
-fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<std::path::PathBuf>) {
+fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<&Image>) {
     let n = model.vertices.len() / 32;
     let mut bytes = Vec::with_capacity(n * 52);
     for v in model.vertices.chunks_exact(32) {
@@ -52,10 +56,10 @@ fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<std::path::PathBuf>) {
         bytes.extend_from_slice(&[0; 20]);
         bytes.extend_from_slice(&v[24..]);
     }
-    let mut files = Vec::new();
+    let mut images = Vec::new();
     let mut textures = vec![-1; model.materials.len()];
-    for (i, &key) in model.images.keys().enumerate() {
-        files.push(model.images[&key].path.clone());
+    for (i, (&key, image)) in model.images.iter().enumerate() {
+        images.push(image);
         textures[key] = i as i32;
     }
     let groups: Vec<_> = model
@@ -76,23 +80,27 @@ fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<std::path::PathBuf>) {
             }
         })
         .collect();
-    (bytes, groups, files)
+    (bytes, groups, images)
 }
 impl Stage {
-    fn upload(&mut self, id: u32) -> Result<()> {
+    /// False while the model is still being read.
+    fn upload(&mut self, id: u32) -> Result<bool> {
         self.model = None;
-        let model = Model::load(id)?;
+        let Some(model) = robot_model::shared(id) else {
+            return Ok(false);
+        };
+        let model = model?;
         if self.gpu.is_none() {
             self.gpu = Some(Renderer::new().map_err(dx)?);
         }
-        let (bytes, groups, files) = prepare(&model);
+        let (bytes, groups, images) = prepare(&model);
         self.gpu
             .as_mut()
             .unwrap()
-            .upload(&bytes, &model.indices, groups, &files)
+            .upload(&bytes, &model.indices, groups, &images)
             .map_err(dx)?;
         self.model = Some(model);
-        Ok(())
+        Ok(true)
     }
     pub fn render(
         &mut self,
@@ -119,8 +127,8 @@ impl Stage {
         } else {
             m.model.clamp(1, MAX_ID)
         };
-        if self.model.as_ref().is_none_or(|a| a.id != id) {
-            self.upload(id)?;
+        if self.model.as_ref().is_none_or(|a| a.id != id) && !self.upload(id)? {
+            return Ok(());
         }
         let model = self.model.as_ref().unwrap();
         let seconds = preview.seconds(c, s);
@@ -164,19 +172,22 @@ impl Stage {
     }
 }
 impl Stage {
-    /// The robot's joints in the scene, loading its model on first use.
-    fn robot(&mut self, s: &Session) -> Result<[[f32; 16]; 32]> {
+    /// The robot's joints in the scene, once its model is read.
+    fn robot(&mut self, s: &Session) -> Result<Option<[[f32; 16]; 32]>> {
         let id = s.view.motion.model.clamp(1, MAX_ID);
         if self.model.as_ref().is_none_or(|m| m.id != id) {
-            let model = Model::load(id)?;
-            let (bytes, mut groups, files) = prepare(&model);
+            let Some(model) = robot_model::shared(id) else {
+                return Ok(None);
+            };
+            let model = model?;
+            let (bytes, mut groups, images) = prepare(&model);
             // A negative alpha marks the preview's ground shadow, which is
             // painted in the background colour and would hide the floor.
             groups.retain(|g| g.color[3] >= -1.);
             self.gpu
                 .as_mut()
                 .unwrap()
-                .upload_robot(&bytes, &model.indices, groups, &files)
+                .upload_robot(&bytes, &model.indices, groups, &images)
                 .map_err(dx)?;
             self.model = Some(model);
         }
@@ -187,7 +198,7 @@ impl Stage {
                 *joint = mat.to_cols_array();
             }
         }
-        Ok(joints)
+        Ok(Some(joints))
     }
     #[allow(clippy::too_many_arguments)]
     pub fn scene(
@@ -225,15 +236,17 @@ impl Stage {
                 [0.96, 0.97, 0.98, 1.]
             },
         };
-        let robot = match run {
-            Some(run) => Some(Uniforms {
-                joints: self.robot(run)?,
-                projection: world.projection,
-                eye: world.eye,
-                background: world.background,
-            }),
+        let joints = match run {
+            Some(run) => self.robot(run)?,
             None => None,
         };
+        self.waiting = run.is_some() && joints.is_none();
+        let robot = joints.map(|joints| Uniforms {
+            joints,
+            projection: world.projection,
+            eye: world.eye,
+            background: world.background,
+        });
         world.joints = [Mat4::IDENTITY.to_cols_array(); 32];
         self.pixels.resize((w * h * 4) as usize, 0);
         self.gpu

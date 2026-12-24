@@ -135,8 +135,36 @@ pub trait Surface {
     fn center(&mut self, x: f64, y: f64, s: &str, c: Ink) {
         self.text((x, y), s, 12., c, 0.5)
     }
-    fn rounded(&mut self, (x, y): P, w: f64, h: f64, c: Ink) {
-        let r = (w.min(h) * 0.45).clamp(0., 8.);
+    /// `text` from `x`, smaller where it would not fit in `room`.
+    fn fitted(&mut self, x: f64, y: f64, text: &str, room: f64, c: Ink) {
+        let width = self.width(text, 12.);
+        let size = 12. * (room / width).clamp(0.7, 1.);
+        self.text((x, y), text, size, c, 0.);
+    }
+    /// `text` centred on `x`, in as many lines as `room` asks for.
+    fn paragraph(&mut self, x: f64, y: f64, room: f64, text: &str, c: Ink) {
+        let mut line = String::new();
+        let mut y = y;
+        for word in text.split_whitespace() {
+            let longer = if line.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{line} {word}")
+            };
+            if !line.is_empty() && self.width(&longer, 12.) > room {
+                self.center(x, y, &line, c);
+                y += 16.;
+                line = word.to_owned();
+            } else {
+                line = longer;
+            }
+        }
+        self.center(x, y, &line, c);
+    }
+    fn rounded(&mut self, at: P, w: f64, h: f64, c: Ink) {
+        self.rounded_by(at, w, h, (w.min(h) * 0.45).clamp(0., 8.), c)
+    }
+    fn rounded_by(&mut self, (x, y): P, w: f64, h: f64, r: f64, c: Ink) {
         self.rect((x + r, y), w - 2. * r, h, c);
         self.rect((x, y + r), w, h - 2. * r, c);
         for x in [x + r, x + w - r] {
@@ -146,8 +174,11 @@ pub trait Surface {
         }
     }
     fn card(&mut self, x: f64, y: f64, w: f64, h: f64, outline: Ink, body: Ink) {
-        self.rounded((x, y), w, h, outline);
-        self.rounded((x + 1., y + 1.), w - 2., h - 2., body)
+        // The inner corners share the outer ones' centres, or the body would
+        // cut through the outline there.
+        let r = (w.min(h) * 0.45).clamp(1., 8.);
+        self.rounded_by((x, y), w, h, r, outline);
+        self.rounded_by((x + 1., y + 1.), w - 2., h - 2., r - 1., body)
     }
     fn arc(&mut self, (x, y): P, r: f64, start: f64, end: f64, c: Ink, t: f64, dashed: bool) {
         let p = |i: f64| {
@@ -475,9 +506,16 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
             if active { color } else { Edge },
             if active { Body } else { Card },
         );
-        p.label(a + 9., yy - 15., &name, if active { color } else { Text });
+        let room = side - 16.;
+        p.fitted(
+            a + 9.,
+            yy - 15.,
+            &name,
+            room,
+            if active { color } else { Text },
+        );
         if hh >= 32. {
-            p.label(
+            p.fitted(
                 a + 9.,
                 yy + 2.,
                 if side < 127. && i == 3 {
@@ -487,6 +525,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
                 } else {
                     &desc
                 },
+                room,
                 Muted,
             )
         }
@@ -542,16 +581,12 @@ pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, spa
             continue;
         }
         p.rect((0., y), w, step, Tile);
-        p.label(
-            8.,
-            y,
-            if linux {
-                "LINUX  ·  R16"
-            } else {
-                "MCU  ·  STM32"
-            },
-            if linux { Gold } else { Blue },
-        );
+        let (processor, ink) = if linux {
+            (s::term_linux_cpu(), Gold)
+        } else {
+            (s::term_mcu(), Blue)
+        };
+        p.label(8., y, &processor, ink);
         y += step;
         for (i, lane) in rows.enumerate() {
             let color = [Blue, Gold, Green, Red, Muted][i % 5];
@@ -655,9 +690,10 @@ fn map(
 ) {
     let m = s.view.map;
     if m.width == 0 || m.height == 0 || s.view.grid.is_empty() {
-        p.center(
+        p.paragraph(
             left + w / 2.,
-            top + h / 2. - 8.,
+            top + h / 2. - 16.,
+            w - 16.,
             if s.config.board() {
                 s::map_waiting()
             } else {
@@ -963,13 +999,35 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     }
 }
 /// The physics history: each quantity in a band of its own, left and right.
+/// The time axis under the plots: how long before the last sample.
+fn time_axis(p: &mut impl Surface, seconds: f64, w: f64, h: f64) {
+    let places = if seconds < 1. { 2 } else { 1 };
+    for i in 0..=4 {
+        let at = f64::from(i) / 4.;
+        let label = if i == 4 {
+            "0 s".to_owned()
+        } else {
+            format!("−{:.places$} s", seconds * (1. - at))
+        };
+        p.text((12. + (w - 24.) * at, h - 15.), &label, 11., Muted, at);
+    }
+}
 pub fn history(p: &mut impl Surface, plots: &[Plot], w: f64, h: f64) {
-    let band = h / plots.len().max(1) as f64;
+    if let Some(plot) = plots.first() {
+        time_axis(p, plot.seconds, w, h);
+    }
+    let band = (h - 18.).max(0.) / plots.len().max(1) as f64;
     for (i, plot) in plots.iter().enumerate() {
         let middle = (i as f64 + 0.5) * band;
         let top = middle - band / 2.;
         p.line((8., middle), (w - 8., middle), Grid, 1.);
         p.label(12., top + 5., &plot.title, Text);
+        let mut x = 12. + p.width(&plot.title, 12.) + 14.;
+        for (key, ink) in plot.keys.iter().zip([Blue, Gold]) {
+            p.rect((x, top + 11.), 10., 3., ink);
+            p.label(x + 14., top + 5., key, Muted);
+            x += 14. + p.width(key, 12.) + 12.;
+        }
         p.text(
             (w - 12., top + 5.),
             &format!("±{:.2}", plot.scale),
@@ -1086,6 +1144,34 @@ mod tests {
                 "{}: {rows} rows {step:.1} px apart",
                 robot.name
             );
+        }
+    }
+    #[test]
+    fn the_history_names_its_lines_and_its_time() {
+        struct Texts(Vec<String>);
+        impl Surface for Texts {
+            fn line(&mut self, _: P, _: P, _: Ink, _: f64) {}
+            fn rect(&mut self, _: P, _: f64, _: f64, _: Ink) {}
+            fn disc(&mut self, _: P, _: f64, _: Ink) {}
+            fn polygon(&mut self, _: &[P], _: Ink) {}
+            fn text(&mut self, _: P, text: &str, _: f64, _: Ink, _: f64) {
+                self.0.push(text.to_owned());
+            }
+            fn width(&mut self, text: &str, size: f64) -> f64 {
+                text.chars().count() as f64 * size * 0.55
+            }
+        }
+        let plot = Plot {
+            title: "Wheel speed".into(),
+            keys: ["L".into(), "R".into()],
+            samples: vec![[0., 0.]; 2],
+            seconds: 5.,
+            scale: 1.,
+        };
+        let mut drawn = Texts(Vec::new());
+        history(&mut drawn, &[plot], 400., 200.);
+        for word in ["L", "R", "−5.0 s", "0 s"] {
+            assert!(drawn.0.iter().any(|t| t == word), "{word}: {:?}", drawn.0);
         }
     }
     #[test]

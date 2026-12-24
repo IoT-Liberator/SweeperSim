@@ -11,6 +11,20 @@ use std::cell::Cell;
 use std::rc::Rc;
 use sweepersim_gui_shared::Session;
 
+/// Do `work` off the thread that draws, then `then` with its value on it.
+pub(crate) fn off_thread<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+    then: impl FnOnce(T) + 'static,
+) {
+    let work = gtk::gio::spawn_blocking(work);
+    glib::spawn_future_local(async move {
+        match work.await {
+            Ok(value) => then(value),
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    });
+}
+
 pub(crate) fn bx(o: gtk::Orientation, spacing: i32) -> gtk::Box {
     gtk::Box::new(o, spacing)
 }
@@ -112,7 +126,6 @@ pub(crate) fn slider() -> gtk::Scale {
 
 pub(crate) fn area(
     s: &Shared,
-    areas: &mut Vec<gtk::DrawingArea>,
     name: &str,
     f: impl Fn(&State, &Session, &gtk::cairo::Context, f64, f64) + 'static,
 ) -> gtk::DrawingArea {
@@ -129,7 +142,6 @@ pub(crate) fn area(
             f(&v, e, c, w as f64, h as f64);
         }
     });
-    areas.push(a.clone());
     a
 }
 

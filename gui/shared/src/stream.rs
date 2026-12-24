@@ -74,6 +74,9 @@ unsafe extern "C" {
     fn sweepersim_native_view_stream_free_v1(stream: *mut c_void);
 }
 pub struct Stream(NonNull<c_void>);
+// SAFETY: the engine's stream is owned by this value alone and keeps nothing
+// of the thread that made it.
+unsafe impl Send for Stream {}
 pub struct Packet<'a> {
     raw: Raw,
     _borrow: PhantomData<(&'a mut Stream, &'a str)>,

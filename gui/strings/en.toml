@@ -143,7 +143,6 @@ local_mcu = "Local MCU"
 no_scene = "No scene"
 tick = "tick"
 mode_board = "Linux CPU + MCU"
-sync_ok = "Simulation stays in sync"
 window = { args = { window = "str" }, text = "{window} · SweeperSim" }
 
 [status.sync]
@@ -628,7 +627,7 @@ not_simulated = "Not simulated (MCU bench)"
 whole_library = "One library for the whole robot"
 robot_library = "Robot library"
 library_board = "Connect the libraries through the emulated board"
-library_board_note = "Off: the libraries talk to the simulator directly. On: each stands in for its processor on the emulated board."
+library_board_note = "Off: the libraries talk to the simulator directly. On: each stands in for its processor on the emulated board, and must be a register library. SweeperSim brings no example of one."
 mcu_library = "MCU library"
 kernel = "Linux kernel (optional)"
 kernel_default = "From the boot directory"

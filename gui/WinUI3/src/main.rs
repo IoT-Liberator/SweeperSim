@@ -27,8 +27,11 @@ use naui_winui3::Microsoft::UI::{
 };
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{Session, Settings};
+use sweepersim_gui_shared::{background::Pending, Opened, Opening, Session, Settings};
 use windows_core::{IInspectable, Interface, Result, HSTRING};
+
+/// Work done off the window's thread; true once its value has been taken.
+pub(crate) type Job = Box<dyn FnMut(&mut Screen) -> Result<bool>>;
 
 pub(crate) fn get<T: Interface>(root: &Grid, name: &str) -> Result<T> {
     root.FindName(&HSTRING::from(name))?.cast()
@@ -47,6 +50,9 @@ pub(crate) struct Screen {
     pub(crate) begin: Instant,
     pub(crate) closing: bool,
     pub(crate) pending: Option<Settings>,
+    /// The session that is starting.
+    pub(crate) opening: Option<Opening>,
+    pub(crate) jobs: Vec<Job>,
     pub(crate) signals: Canvas,
     pub(crate) detail: Canvas,
     pub(crate) scale: (f64, f64),
@@ -62,6 +68,8 @@ pub(crate) struct Screen {
     pub(crate) scene_view: sweepersim_gui_shared::scene_view::SceneView,
     pub(crate) scene_canvas: scene_canvas::SceneCanvas,
     pub(crate) refresh: Instant,
+    /// Running and paused, as the panels last showed them.
+    pub(crate) shown_run: (bool, bool),
     pub(crate) frames: usize,
     pub(crate) stage: stage::Stage,
     pub(crate) drag: Option<Point>,
@@ -91,14 +99,54 @@ pub(crate) fn fail(e: impl std::fmt::Display) -> windows_core::Error {
 }
 impl Screen {
     pub(crate) fn replace(&mut self, cfg: Settings) {
+        self.stop();
         self.pending = Some(cfg);
+    }
+    pub(crate) fn stop(&mut self) {
+        self.pending = None;
+        if let Some(opening) = &mut self.opening {
+            opening.stop();
+        }
         self.sim.stop();
+    }
+    /// A run goes on or a session is starting.
+    pub(crate) fn busy(&self) -> bool {
+        self.opening.is_some() || self.sim.running()
+    }
+    /// Do `work` off the window's thread, then `then` with its value on it.
+    pub(crate) fn off_thread<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce() -> T + Send + 'static,
+        then: impl FnOnce(&mut Screen, T) -> Result<()> + 'static,
+    ) {
+        let pending = Pending::run(work);
+        let mut then = Some(then);
+        self.jobs.push(Box::new(move |screen| {
+            let Some(value) = pending.take() else {
+                return Ok(false);
+            };
+            if let Some(then) = then.take() {
+                then(screen, value)?;
+            }
+            Ok(true)
+        }));
+    }
+    fn finish_jobs(&mut self) -> Result<()> {
+        for mut job in std::mem::take(&mut self.jobs) {
+            if job(self)? {
+                self.show_changes()?;
+            } else {
+                self.jobs.push(job);
+            }
+        }
+        Ok(())
     }
     pub(crate) fn click(&mut self, cmd: &str) -> Result<()> {
         match cmd {
+            "Play" if self.opening.is_some() => {}
             "Play" if !self.sim.running() => self.replace(self.sim.config.repeat()),
             "Play" => self.sim.toggle(),
-            "Stop" => self.sim.stop(),
+            "Stop" => self.stop(),
             "Step" => self
                 .sim
                 .advance(sweepersim_gui_shared::choices::STEPS[self.pick("Duration")?]),
@@ -239,60 +287,108 @@ impl Screen {
         if self.view == 2 {
             self.update_preview(delta)?;
         }
-        if self.closing && !self.sim.running() {
+        if self.closing && !self.busy() {
             return Ok(true);
         }
-        if !self.sim.running() {
-            self.start_pending()?;
-        }
-        if self.refresh.elapsed().as_millis() > 145 {
-            self.refresh = Instant::now();
-            self.update_panels()?;
-            self.refresh_panels()?;
-        }
-        if self.refresh.elapsed().as_millis() < 35 {
-            self.show_title();
+        self.finish_jobs()?;
+        self.start_pending()?;
+        let run = (self.sim.running(), self.sim.paused);
+        if run != self.shown_run || self.refresh.elapsed().as_millis() > 145 {
+            self.show_changes()?;
         }
         if let Some(step) = self.test {
             return self.test_step(step);
         }
         Ok(false)
     }
-    /// Starts the session that waits for the stopped one.
+    /// The panels, the other windows and the title, as they are now.
+    pub(crate) fn show_changes(&mut self) -> Result<()> {
+        if self.view == 2 {
+            self.update_preview(0.)?;
+        }
+        self.refresh = Instant::now();
+        self.shown_run = (self.sim.running(), self.sim.paused);
+        self.update_panels()?;
+        self.refresh_panels()?;
+        self.block("Notice", self.warning())?;
+        self.show("Notice", !self.warning().is_empty())?;
+        self.show_title();
+        Ok(())
+    }
+    /// What went wrong, if anything did.
+    fn warning(&self) -> &str {
+        if self.problem.is_empty() {
+            &self.sim.error
+        } else {
+            &self.problem
+        }
+    }
+    /// Starts the session that waits for the stopped one and shows the one
+    /// that has started.
     pub(crate) fn start_pending(&mut self) -> Result<()> {
-        if let Some(cfg) = self.pending.take() {
-            self.problem.clear();
-            match Session::start(cfg) {
-                Ok(session) => {
-                    self.sim = session;
-                    self.show("Placement", false)?;
-                    for id in ["Velocity", "Turn"] {
-                        get::<Slider>(&self.root, id)?.SetValue2(0.)?;
-                    }
-                    self.scene_view = Default::default();
-                    self.scene_canvas.load(&self.sim);
-                    if self.sim.config.bench() {
-                        self.click("Focus")?;
-                    }
-                }
+        if !self.busy() {
+            if let Some(cfg) = self.pending.take() {
+                self.problem.clear();
+                self.opening = Some(Opening::new(cfg));
+            }
+        }
+        if let Some((_, opened)) = self.opening.as_ref().and_then(Opening::take) {
+            self.opening = None;
+            match opened {
+                Ok(opened) => self.show_session(opened)?,
                 Err(e) => self.problem = e,
             }
         }
         Ok(())
     }
+    fn show_session(&mut self, opened: Opened) -> Result<()> {
+        self.sim = opened.session;
+        self.show("Placement", false)?;
+        for id in ["Velocity", "Turn"] {
+            get::<Slider>(&self.root, id)?.SetValue2(0.)?;
+        }
+        self.scene_view = Default::default();
+        self.scene_canvas.load(opened.mesh);
+        if self.sim.config.bench() {
+            self.click("Focus")?;
+        }
+        Ok(())
+    }
     pub(crate) fn show_title(&self) {
-        let s = &self.sim;
-        let warning = if self.problem.is_empty() {
-            &s.error
-        } else {
-            &self.problem
-        };
         self.win.set_title(&format!(
             "SweeperSim   ·   {}    {}",
-            s.status_line(),
-            warning
+            self.sim.status_line(),
+            self.warning()
         ));
     }
+}
+
+/// The work area of the main screen in layout units, less a title bar.
+fn screen_room() -> (f64, f64) {
+    use windows::Win32::{
+        Foundation::RECT,
+        UI::HiDpi::GetDpiForSystem,
+        UI::WindowsAndMessaging::{
+            SystemParametersInfoW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        },
+    };
+    let mut area = RECT::default();
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(std::ptr::from_mut(&mut area).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    let scale = f64::from(unsafe { GetDpiForSystem() }.max(96)) / 96.;
+    if read.is_err() {
+        return (f64::INFINITY, f64::INFINITY);
+    }
+    (
+        f64::from(area.right - area.left) / scale,
+        f64::from(area.bottom - area.top) / scale - 32.,
+    )
 }
 
 fn main() -> naui_core::Result<()> {
@@ -304,7 +400,10 @@ fn main() -> naui_core::Result<()> {
         _ => None,
     });
     naui_windows::run(naui_core::Settings::new("SweeperSim"), move |ui| {
-        let win = ui.window("SweeperSim", 1440., 900.)?;
+        // The Mac app's size and minimum, each within what the screen leaves.
+        let (width, height) = screen_room();
+        let win = ui.window("SweeperSim", width.min(1440.), height.min(900.))?;
+        win.set_min_size(width.min(1100.), height.min(700.));
         let canvas = ui.canvas()?;
         build(ui, win, canvas, test)
             .map_err(|e| naui_core::Error::new("start WinUI", e.to_string()))

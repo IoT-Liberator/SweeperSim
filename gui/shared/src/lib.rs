@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Portable desktop session and view adapters for Rust frontends.
 mod assets;
+pub mod background;
 mod bench;
 pub mod catalog;
 pub mod choices;
@@ -11,6 +12,7 @@ pub mod geometry;
 mod paths;
 pub mod readouts;
 pub mod reference;
+pub mod refresh;
 pub mod robot_model;
 pub mod scene;
 pub mod scene_overlay;
@@ -27,7 +29,7 @@ mod trace;
 mod units;
 pub use ffi::{Electrical, Live, Map, Mark, Physics, Signals, Truth};
 pub use paths::{check_output, example, library, output, root};
-pub use session::{Event, Ray, Session};
+pub use session::{Event, Opened, Opening, Ray, Session};
 pub use settings::{scenes, Settings};
 use std::{ffi::CString, path::Path};
 pub use timeline::{channel_name, CHANNEL_COUNT};

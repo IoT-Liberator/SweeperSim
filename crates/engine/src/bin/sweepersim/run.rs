@@ -4,7 +4,7 @@
 
 use super::options::{Origin, RunSpec};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, offered_firmware, robot_facts, robot_model, CreateOptions, EngineHost, HostSettings};
+use sweepersim_engine::host::{json, offered_firmware, read_firmware, robot_facts, robot_model, CreateOptions, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
@@ -258,7 +258,7 @@ fn with_options(error: SessionError, spec: &RunSpec) -> Exit {
         let value = spec.robot.clone().or_else(super::environment_robot);
         let value = value.or_else(|| robot_model(None).ok().map(|model| model.id)).unwrap_or_default();
         let whole = spec.processors.values().filter(|given| !given.registers).find(|given| {
-            offered_firmware(&value, std::slice::from_ref(&given.file)).contains_key("all")
+            offered_firmware(&value, &read_firmware(std::slice::from_ref(&given.file))).contains_key("all")
         });
         if let Some(given) = whole {
             let file = given.file.display();

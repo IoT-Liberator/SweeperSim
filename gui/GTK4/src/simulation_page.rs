@@ -8,52 +8,30 @@ use crate::widgets::{
     action, area, button, bx, check_button, combo, flex, gestures, label, pad, toggle,
 };
 use crate::window::page;
-use crate::{Shared, State};
+use crate::Shared;
 use adw::prelude::*;
 use gtk::glib;
 use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
+use sweepersim_gui_shared::refresh::{Shown, NUMBERS};
 use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::shortcuts;
 use sweepersim_gui_shared::strings as s;
 
-/// What the scene's mesh shows: it is redrawn when this changes.
-pub(crate) fn scene_key(s: &State, area: &gtk::GLArea) -> impl PartialEq + Copy {
-    // What moves: the robot, its rays and trail, soft bodies and its map.
-    let run = s.run.as_ref().map_or((0, 0, 0, 0), |e| {
-        (
-            e.live.sequence,
-            e.view.motion.sequence,
-            e.view.map.revision,
-            e.view.stats.brush_seconds.to_bits(),
-        )
-    });
-    (
-        s.view,
-        run,
-        area.width(),
-        area.height(),
-        adw::StyleManager::default().is_dark(),
-    )
-}
-
 pub(crate) struct ScenePane {
     pub(crate) page: gtk::Box,
     pub(crate) mesh_area: gtk::GLArea,
+    /// The 2D scene drawn over the mesh.
+    pub(crate) canvas: gtk::DrawingArea,
     pub(crate) card: gtk::Box,
     pub(crate) extra: gtk::Box,
     pub(crate) percent: gtk::Label,
 }
 
 /// The Simulation page's scene and the controls over it.
-pub(crate) fn scene_view(
-    state: &Shared,
-    pages: &adw::ViewStack,
-    areas: &mut Vec<gtk::DrawingArea>,
-    iso: bool,
-) -> ScenePane {
+pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> ScenePane {
     let page = page(pages, "sim", &s::screen_simulation());
-    let canvas = area(state, areas, &s::scene_hint(), |s, e, c, w, h| {
+    let canvas = area(state, &s::scene_hint(), |s, e, c, w, h| {
         // With a mesh under it, the canvas leaves out what the mesh's renderer draws.
         let mut view = s.view;
         view.solid = s.mesh_frames > 0 && !s.mesh.is_empty() && matches!(view.map, 0 | 2);
@@ -163,6 +141,7 @@ pub(crate) fn scene_view(
     ScenePane {
         page,
         mesh_area,
+        canvas,
         card: scene,
         extra,
         percent,
@@ -192,9 +171,10 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
     row.append(&label(&s::robot_sensors_from(), "caption"));
     robot.append(&row);
     robot.append(&gtk::Separator::new(H));
-    let twin = area(state, areas, &s::robot_sensor_area(), |_, e, c, w, h| {
+    let twin = area(state, &s::robot_sensor_area(), |_, e, c, w, h| {
         draw::twin(c, e, w, h)
     });
+    areas.push(twin.clone());
     twin.set_content_height(217);
     robot.append(&twin);
     let keys = bx(H, 3);
@@ -277,7 +257,8 @@ pub(crate) fn telemetry_card(
         let detail = label("", "caption");
         detail.add_css_class("secondary");
         for l in [&value, &detail] {
-            l.set_ellipsize(gtk::pango::EllipsizeMode::End)
+            l.set_wrap(true);
+            l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         }
         cell.append(&label(&key, "caption"));
         cell.append(&value);
@@ -385,18 +366,25 @@ pub fn scope_button(
         w.set_content(Some(&content));
         let a = area.downgrade();
         let st = state.clone();
-        glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        let mut drawn = None;
+        glib::timeout_add_local(NUMBERS, move || {
             let Some(area) = a.upgrade() else {
                 return glib::ControlFlow::Break;
             };
             if area.is_mapped() {
-                if let Some(e) = &mut st.borrow_mut().run {
+                let mut ui = st.borrow_mut();
+                let version = ui.version;
+                if let Some(e) = &mut ui.run {
                     if !laser && mode.selected() == 2 {
                         e.request_reference();
                     }
-                    label.set_label(&e.scope_summary(laser));
+                    let shown = Some((version, mode.selected(), Shown::of(e)));
+                    if drawn != shown {
+                        drawn = shown;
+                        label.set_label(&e.scope_summary(laser));
+                        area.queue_draw();
+                    }
                 }
-                area.queue_draw();
             }
             glib::ControlFlow::Continue
         });

@@ -315,3 +315,17 @@ fn libraries_are_suggested_for_a_change_that_wants_others() {
     let suggested = setup.change(Change::WholeRobot(true), none);
     assert_eq!(suggested.unwrap(), [(File::RobotLibrary, any.clone())]);
 }
+
+#[test]
+fn another_robot_starts_with_the_library_made_for_it() {
+    // As the screen of a session that had the two example libraries.
+    let example = |file: File| crate::output().join(file.title());
+    let mut setup = built_in();
+    setup.whole = Some(false);
+    setup.change(Change::Robot(1), example).unwrap();
+    assert_eq!(setup.whole, None);
+    // The reader's own libraries keep the choice.
+    setup.whole = Some(false);
+    setup.change(Change::Robot(0), full).unwrap();
+    assert_eq!(setup.whole, Some(false));
+}
