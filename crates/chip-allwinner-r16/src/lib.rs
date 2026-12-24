@@ -9,17 +9,18 @@
 //! These models run beside the CPU in `sweepersim-unicorn-worker`; they are our own
 //! work and `MIT OR Apache-2.0`, so the GPL-2.0-only worker may link them.
 
+use sweepersim_parts::Qmc;
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::Value;
 use std::collections::{HashMap, VecDeque};
 
 pub mod arisc;
 pub mod axp;
+pub mod compass;
 pub mod disk;
 mod gic;
 pub mod image;
 pub mod mmc;
-pub mod qmc;
 #[cfg(test)]
 mod testing;
 pub mod timer;
@@ -53,6 +54,8 @@ pub const WAITING_POINTS: u32 = 0x340;
 pub const SERIAL_PORTS: u32 = 3;
 /// PH0, where PWM0 comes out.
 const PH0: u32 = 7 * 32;
+/// The chip's counter, which its parts are timed by.
+const TICKS_PER_SECOND: u64 = 24_000_000;
 /// The chip's two-wire buses, `TWI0` to `TWI2`.
 pub const BUSES: u8 = 3;
 const CCU_BASE: u32 = 0x01c2_0000;
@@ -96,9 +99,9 @@ pub struct DeviceIo {
     pub gic: Gic,
     arisc: arisc::Arisc,
     timers: timer::Timers,
-    twi: [twi::Twi<qmc::Qmc>; BUSES as usize],
+    twi: [twi::Twi<Qmc>; BUSES as usize],
     /// The parts on those buses, by name, in the order they were wired.
-    circuits: Vec<(String, qmc::Compass)>,
+    circuits: Vec<(String, compass::Compass)>,
     tick: u64,
     /// Receive FIFOs the board fills: UART0 console input, UART1 LDS frames,
     /// UART2 bytes from the MCU.
@@ -125,13 +128,13 @@ impl DeviceIo {
         if circuit.part == "axp22x" {
             return self.start_pmic(circuit);
         }
-        let c = qmc::Compass::read(circuit)?;
-        let taken = |(name, o): &(String, qmc::Compass)| *name == circuit.name || (o.bus, o.address) == (c.bus, c.address);
+        let c = compass::Compass::read(circuit)?;
+        let taken = |(name, o): &(String, compass::Compass)| *name == circuit.name || (o.bus, o.address) == (c.bus, c.address);
         if self.circuits.iter().any(taken) {
             return Err(format!("{}: its name or place is taken", circuit.name));
         }
         let bus = &mut self.twi[usize::from(c.bus)];
-        bus.attach(c.address, qmc::Qmc::new(c.seed, c.trim, c.part), false);
+        bus.attach(c.address, Qmc::new(TICKS_PER_SECOND, c.seed, c.trim, c.part), false);
         self.circuits.push((circuit.name.clone(), c));
         self.power(self.circuits.len() - 1);
         Ok(())
@@ -566,6 +569,7 @@ fn cpu_pll(khz: u32) -> Option<u32> {
 mod tests {
     const SPURIOUS: usize = 1023;
     use super::*;
+    use sweepersim_parts::qmc;
 
     #[test]
     fn qmc_trace_needs_six_guest_data_reads_and_keeps_each_chip_separate() {
@@ -574,7 +578,7 @@ mod tests {
         const CTL: u32 = TWI1 + 12;
         const STATUS: u32 = TWI1 + 16;
         let part = qmc::Characteristics {
-            noise_rms_ut: [0.; 3], offset_limit_ut: 0., min_mv: 0, ..qmc::TEST_PART
+            noise_rms_ut: [0.; 3], offset_limit_ut: 0., min_mv: 0, ..qmc::FAMILY_ESTIMATE
         };
         let mut io = DeviceIo::new();
         for (name, address, seed) in [("a", 44, 1), ("b", 45, 2)] {

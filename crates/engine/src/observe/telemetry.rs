@@ -243,7 +243,7 @@ impl Recorder {
 
     pub(crate) fn qmc_sources(&mut self, circuits: &[sweepersim_worker_link::circuit::Circuit]) {
         self.qmc = std::array::from_fn(|i| {
-            let compass = circuits.get(i).and_then(|c| sweepersim_chip_allwinner_r16::qmc::Compass::read(c).ok());
+            let compass = circuits.get(i).and_then(|c| sweepersim_chip_allwinner_r16::compass::Compass::read(c).ok());
             compass.map_or((0, 0, [0.; 4]), |c| (c.bus, c.address, c.part.counts_per_ut))
         });
     }

@@ -146,7 +146,7 @@ impl Compass {
 mod tests {
     use super::*;
     use std::f64::consts::FRAC_PI_2;
-    use sweepersim_chip_allwinner_r16::{qmc::Compass as CompassPart, DeviceIo};
+    use sweepersim_chip_allwinner_r16::{compass::Compass as CompassPart, DeviceIo};
 
     #[test]
     fn compass_mounts_rotate_with_all_three_physics_angles() {

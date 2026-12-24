@@ -17,7 +17,7 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::collections::BTreeMap;
 use sweepersim_chip_allwinner_r16::{
-    self as chip, qmc, CIRCUIT_POINTS, SERIAL_POINTS, SERIAL_PORTS, SUPPLY_POINTS, WAITING_POINTS,
+    self as chip, compass, CIRCUIT_POINTS, SERIAL_POINTS, SERIAL_PORTS, SUPPLY_POINTS, WAITING_POINTS,
 };
 use sweepersim_worker_link::circuit::Circuit;
 use sweepersim_worker_link::proto::{
@@ -199,7 +199,7 @@ impl R16 {
             .filter(|circuit| circuit.part == "qmc")
             .enumerate()
             .map(|(at, circuit)| {
-                let part = qmc::Compass::read(circuit)?;
+                let part = compass::Compass::read(circuit)?;
                 // A part's point number follows its place in the wiring.
                 let field = ShortValue::new(CIRCUIT_POINTS + at as u32, &Value::Numbers(vec![0.0; 3]));
                 Ok(Wired { name: circuit.name.clone(), bus: part.bus, address: part.address, field })

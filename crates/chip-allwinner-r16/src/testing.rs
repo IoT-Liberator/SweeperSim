@@ -33,7 +33,7 @@ impl Drop for TempDir {
 
 /// A compass as a circuit, with the noise, offset and supply limit of `part`.
 pub fn compass(
-    name: &str, bus: u8, address: u8, supply: u8, seed: u64, trim: [i8; 3], part: crate::qmc::Characteristics,
+    name: &str, bus: u8, address: u8, supply: u8, seed: u64, trim: [i8; 3], part: sweepersim_parts::qmc::Characteristics,
 ) -> sweepersim_worker_link::circuit::Circuit {
     sweepersim_worker_link::circuit::Circuit::new(name, "qmc", &[&format!("TWI{bus}"), &format!("{address:#04x}")])
         .with("supply", format_args!("DLDO{supply}"))

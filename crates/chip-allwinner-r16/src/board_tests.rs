@@ -13,7 +13,7 @@ const CTL: u32 = TWI1 + 12;
 const DATA: u32 = TWI1 + 8;
 
 /// Two compasses on TWI1 behind DLDO3.
-fn wire(io: &mut DeviceIo, trim: [[i8; 3]; 2], parts: [qmc::Characteristics; 2]) {
+fn wire(io: &mut DeviceIo, trim: [[i8; 3]; 2], parts: [sweepersim_parts::qmc::Characteristics; 2]) {
     for (name, address, seed, trim, part) in [("right", 0x2c, 4, trim[0], parts[0]), ("left", 0x2d, 5, trim[1], parts[1])] {
         io.wire(&testing::compass(name, 1, address, 3, seed, trim, part)).unwrap();
     }
@@ -117,7 +117,7 @@ fn read<const N: usize>(io: &mut DeviceIo, address: u8, reg: u8) -> [u8; N] {
 #[test]
 fn arisc_powers_both_compasses_and_irq39_delivers_samples() {
     let (mut io, mut low) = board();
-    wire(&mut io, [[0, 1, 0], [0, -3, 15]], [qmc::TEST_PART; 2]);
+    wire(&mut io, [[0, 1, 0], [0, -3, 15]], [sweepersim_parts::qmc::FAMILY_ESTIMATE; 2]);
     assert_eq!(io.dldo3_mv(), 0);
     for address in [0x2c, 0x2d] {
         start(&mut io, address, false);
@@ -161,7 +161,7 @@ fn arisc_powers_both_compasses_and_irq39_delivers_samples() {
 #[test]
 fn shared_rail_respects_each_compass_supply_requirement() {
     let (mut io, mut low) = board();
-    let mut parts = [qmc::TEST_PART; 2];
+    let mut parts = [sweepersim_parts::qmc::FAMILY_ESTIMATE; 2];
     parts[1].min_mv = 2600;
     wire(&mut io, [[0; 3]; 2], parts);
     for (selector, mv, right, left) in [
@@ -204,7 +204,7 @@ fn dvfs_pll_and_voltage_read_back_together() {
 #[test]
 fn a_part_answers_on_the_bus_it_is_wired_to() {
     let (mut io, mut low) = board();
-    let compass = testing::compass("other", 0, 0x2c, 3, 1, [0; 3], qmc::TEST_PART);
+    let compass = testing::compass("other", 0, 0x2c, 3, 1, [0; 3], sweepersim_parts::qmc::FAMILY_ESTIMATE);
     io.wire(&compass).unwrap();
     assert!(io.wire(&compass).is_err(), "one part per place");
     send(&mut io, &mut low, 0x81, &[0x10002, 0x2d, 0x1217, 26, 0x38]);
