@@ -8,7 +8,7 @@
 
 use sweepersim_worker_link::endpoint::{SpawnOptions, WakeKind};
 use sweepersim_worker_link::proto::{
-    caps, op, status, BoardStatus, BoardText, Envelope, Payload, PointValue, QuantumReply, QuantumRequest, Text, Value,
+    caps, op, status, BoardStatus, BoardText, Envelope, PointValue, QuantumReply, QuantumRequest, Value,
     WATCHED_POINTS,
 };
 use sweepersim_worker_link::{Event, Host, Profile, PushError};
@@ -165,14 +165,6 @@ impl Client {
             status::ENGINE_ERROR | status::BAD_REQUEST | status::STALE_GENERATION => Err(reply.text()),
             code => Err(format!("{what}: {}", status::name(code))),
         }
-    }
-
-    /// The worker's number for the point `name`.
-    pub fn point(&mut self, name: &str) -> Result<u32, String> {
-        let mut text = Text::zeroed();
-        text.set(name);
-        let reply = self.host.call(op::POINT, &text).map_err(|e| e.to_string())?;
-        Ok(Self::check(reply, "POINT")?.get::<PointValue>().point)
     }
 
     /// Put on a point what a quantum cannot carry, such as a whole scan.

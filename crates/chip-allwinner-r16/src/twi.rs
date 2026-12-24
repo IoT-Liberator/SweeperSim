@@ -13,7 +13,7 @@ pub trait Target {
     fn stop(&mut self);
 }
 
-impl Target for crate::qmc::Qmc {
+impl Target for sweepersim_parts::Qmc {
     fn start(&mut self, read: bool) {
         self.start(read)
     }
