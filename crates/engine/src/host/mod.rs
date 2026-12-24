@@ -8,12 +8,14 @@
 //! capabilities. Several sessions can exist in one process, each with its own
 //! robot, with a process-wide limit on the map dump directory.
 
+mod app_session;
 mod handle;
 pub mod json;
 mod options;
 mod session_loop;
 mod store;
 
+pub use app_session::{AppSession, Recording, RunState};
 pub(crate) use handle::Command;
 pub(crate) use crate::robot_classes::roborock_s50::MapRequest;
 pub(crate) use session_loop::{drive, Commands, Done, Manner};
