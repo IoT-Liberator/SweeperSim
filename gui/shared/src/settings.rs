@@ -43,12 +43,14 @@ pub struct Settings {
 /// The scenes that ship with the simulator.
 pub fn scenes() -> [(String, PathBuf); 2] {
     [
-        (
-            s::settings_scene_default(),
-            root().join("scenes/default/house.json"),
-        ),
+        (s::settings_scene_default(), house()),
         (s::settings_scene_room(), example()),
     ]
+}
+/// The scene a session opens with. Its parts are joined one by one, so that the
+/// path reads in the platform's own way.
+fn house() -> PathBuf {
+    root().join("scenes").join("default").join("house.json")
 }
 impl Settings {
     /// What the engine is given for the chosen robot.
@@ -62,7 +64,7 @@ impl Settings {
     /// The default scene, the robot with the firmware it is offered.
     pub fn default_scene() -> Self {
         Self {
-            scene: root().join("scenes/default/house.json"),
+            scene: house(),
             offer: true,
             ..Self::default()
         }
