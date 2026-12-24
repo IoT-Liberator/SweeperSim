@@ -4,9 +4,8 @@
 
 use std::{path::Path, process::Command};
 
-/// What `sweepersim run` says to these images, none of which exists. A computer
-/// that cannot virtualise an ARM64 processor says so before it looks at them.
-fn refused(images: &[&str], expected: &str) {
+/// How `sweepersim run` ends with these images, and what it says.
+fn run(images: &[&str]) -> (Option<i32>, String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
         .args(["run", "--for", "1s", "--robot"])
@@ -16,8 +15,14 @@ fn refused(images: &[&str], expected: &str) {
         .args(images)
         .output()
         .unwrap();
-    let said = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{said}");
+    (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// These images, none of which exists, are refused. A computer that cannot
+/// virtualise an ARM64 processor says so before it looks at them.
+fn refused(images: &[&str], expected: &str) {
+    let (code, said) = run(images);
+    assert_eq!(code, Some(2), "{said}");
     assert!(said.contains(expected) || said.contains("[no_virtualisation]"), "{said}");
 }
 
@@ -28,4 +33,13 @@ fn it_boots_from_a_flash_image_or_a_kernel() {
     let here = env!("CARGO_BIN_EXE_sweepersim");
     refused(&["--linux-image", here, "--device-tree", "no.dtb"], "device tree no.dtb does not exist");
     refused(&["--device-tree", "no.dtb"], "--device-tree goes with --linux-image");
+}
+
+/// Files that are there reach the processor, which finds no kernel in them.
+#[test]
+fn its_images_reach_the_processor() {
+    let here = env!("CARGO_BIN_EXE_sweepersim");
+    let (code, said) = run(&["--linux-image", here, "--device-tree", here]);
+    let reached = code == Some(3) && !said.contains("takes no option");
+    assert!(reached || said.contains("[no_virtualisation]"), "{code:?} {said}");
 }
