@@ -1,0 +1,773 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The SwitchBot K10+, as far as it is known. Confirmed by the maker: mass,
+     diameter, height, battery, 30 W, 2500 Pa, one side brush on the right, the
+     mop cloth over the main brush. Positions come from a photograph of the
+     inside (8 mm either way). Everything not said to be confirmed is an
+     estimate that has to be measured on a robot: nothing here was. The radio
+     and Wi-Fi parts are confirmed by a teardown. REP-103 frame, SI units; the
+     origin is the centre of the shell at floor level. -->
+<sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
+  <model name="switchbot_k10_plus">
+    <sim:profile>5</sim:profile>
+    <sim:board>switchbot_k10_plus</sim:board>
+    <sim:processors tightly_coupled="false">
+      <sim:processor name="linux" chip="Rockchip RK3308" role="both"/>
+      <sim:processor name="radio" chip="RTL8762C" role="neither"/>
+    </sim:processors>
+    <!-- Where each signal of the board meets the Linux processor: pads as in
+         the device tree of the product. A signal with `active` is at that
+         level when it is asserted: a switch operated, a supply on, a wheel
+         going forward. Unconfirmed: the polarity of the wheels and of the
+         brushes, which switch input each current is on and which pad each of
+         the two bumper switches has. -->
+    <sim:wires>
+      <sim:wire signal="encoder_left">linux:GPIO4_B2</sim:wire>
+      <sim:wire signal="encoder_right">linux:GPIO4_B3</sim:wire>
+      <sim:wire signal="wheel_left_pwm">linux:PWM5</sim:wire>
+      <sim:wire signal="wheel_right_pwm">linux:PWM6</sim:wire>
+      <sim:wire signal="wheel_left_direction" active="high">linux:GPIO4_D6</sim:wire>
+      <sim:wire signal="wheel_right_direction" active="high">linux:GPIO4_D5</sim:wire>
+      <sim:wire signal="wheel_left_power" active="high">linux:GPIO1_A5</sim:wire>
+      <sim:wire signal="wheel_right_power" active="high">linux:GPIO1_A6</sim:wire>
+      <sim:wire signal="main_brush_pwm">linux:PWM4</sim:wire>
+      <sim:wire signal="main_brush_direction" active="high">linux:GPIO1_A7</sim:wire>
+      <sim:wire signal="side_brush_pwm">linux:PWM3</sim:wire>
+      <sim:wire signal="side_brush_direction" active="high">linux:GPIO1_B0</sim:wire>
+      <sim:wire signal="fan_pwm">linux:PWM1</sim:wire>
+      <sim:wire signal="fan_tach">linux:GPIO0_C4</sim:wire>
+      <sim:wire signal="fan_power" active="high">linux:GPIO1_C3</sim:wire>
+      <sim:wire signal="wheel_left_current">linux:switch.in4</sim:wire>
+      <sim:wire signal="wheel_right_current">linux:switch.in0</sim:wire>
+      <sim:wire signal="fan_current">linux:switch.in1</sim:wire>
+      <sim:wire signal="main_brush_current">linux:switch.in5</sim:wire>
+      <sim:wire signal="side_brush_current">linux:switch.in6</sim:wire>
+      <sim:wire signal="pack_voltage">linux:switch.in7</sim:wire>
+      <sim:wire signal="cliff_front_left">linux:cliff_front_left.reflection</sim:wire>
+      <sim:wire signal="cliff_front_right">linux:cliff_front_right.reflection</sim:wire>
+      <sim:wire signal="cliff_side_left">linux:cliff_side_left.reflection</sim:wire>
+      <sim:wire signal="cliff_side_right">linux:cliff_side_right.reflection</sim:wire>
+      <sim:wire signal="bumper_left" active="low">linux:GPIO1_A4</sim:wire>
+      <sim:wire signal="bumper_right" active="low">linux:GPIO1_A3</sim:wire>
+      <sim:wire signal="key_start" active="low">linux:GPIO0_A6</sim:wire>
+      <sim:wire signal="key_home" active="low">linux:GPIO1_C6</sim:wire>
+      <sim:wire signal="wheel_drop_left" active="low">linux:GPIO4_B6</sim:wire>
+      <sim:wire signal="wheel_drop_right" active="low">linux:GPIO4_B7</sim:wire>
+      <sim:wire signal="bin_out" active="high">linux:GPIO1_C5</sim:wire>
+      <sim:wire signal="drag_cloth" active="low">linux:GPIO1_B1</sim:wire>
+      <sim:wire signal="water_tank" active="low">linux:GPIO1_B2</sim:wire>
+      <sim:wire signal="dock_supply" active="low">linux:GPIO4_D4</sim:wire>
+      <sim:wire signal="dock_receiver_left" active="low">linux:GPIO1_C1</sim:wire>
+      <sim:wire signal="dock_receiver_right" active="low">linux:GPIO1_C2</sim:wire>
+      <sim:wire signal="dock_receiver_rear" active="low">linux:GPIO2_B5</sim:wire>
+      <sim:wire signal="unidentified_input" active="low">linux:GPIO1_D0</sim:wire>
+      <sim:wire signal="scanner_power" active="high">linux:GPIO1_A2</sim:wire>
+      <sim:wire signal="service_console">linux:UART2</sim:wire>
+    </sim:wires>
+    <!-- Parts beside the processor: name, part, the chip's places, options.
+         Unconfirmed: the voltages of the floor sensors (`dark`, `floor`), the
+         divider in front of the pack's voltage, the scanner module and the
+         bearing its angles start at (`zero`, degrees clockwise from forward).
+         The clock (HYM8563, I2C1 0x51) and the wall ranger (VL6180, I2C1 0x29,
+         fitted or not) are left out: the applications start without them. -->
+    <sim:circuits>
+      <sim:circuit processor="linux">imu icm43600 I2C2 0x69 int=GPIO4_D0</sim:circuit>
+      <sim:circuit processor="linux">switch sgm48752 SARADC_IN4 SARADC_IN5 select=GPIO1_A0,GPIO1_A1 pack_divider=11</sim:circuit>
+      <sim:circuit processor="linux">cliff_side_right reflective SARADC_IN0 emitter=GPIO2_B4 dark=0.2 floor=1.4</sim:circuit>
+      <sim:circuit processor="linux">cliff_front_right reflective SARADC_IN1 emitter=GPIO2_C0 dark=0.2 floor=1.4</sim:circuit>
+      <sim:circuit processor="linux">cliff_front_left reflective SARADC_IN2 emitter=GPIO2_C0 dark=0.2 floor=1.4</sim:circuit>
+      <sim:circuit processor="linux">cliff_side_left reflective SARADC_IN3 emitter=GPIO2_B4 dark=0.2 floor=1.4</sim:circuit>
+      <sim:circuit processor="linux">scanner camsense_x2 UART1 supply=GPIO1_A2 zero=0</sim:circuit>
+    </sim:circuits>
+    <self_collide>false</self_collide>
+    <link name="chassis">
+      <inertial>
+        <pose>0.012563 0 0.038153 0 0 0</pose>
+        <mass>1.93</mass>
+        <inertia>
+          <ixx>0.006592</ixx>
+          <iyy>0.008017</iyy>
+          <izz>0.011895</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <collision name="body">
+        <pose>-0.00375 0 0.0445 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.12025</radius>
+            <length>0.063</length>
+          </cylinder>
+        </geometry>
+      </collision>
+      <collision name="turret">
+        <pose>0 0 0.084 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.038</radius>
+            <length>0.016</length>
+          </cylinder>
+        </geometry>
+      </collision>
+      <sensor name="imu" type="imu">
+        <!-- The chip is mounted face down (unconfirmed, as are its axes). -->
+        <pose>0.005 0 0.032 3.141593 0 0</pose>
+        <always_on>true</always_on>
+        <update_rate>100</update_rate>
+        <imu>
+          <!-- Figures typical of the part class. Noise has to stay on: the applications
+             wait for ever on readings that are exactly zero. -->
+          <sim:noise_enabled>true</sim:noise_enabled>
+          <angular_velocity>
+            <x>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.001202</stddev>
+                <bias_stddev>0.00005</bias_stddev>
+              </noise>
+            </x>
+            <y>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.001202</stddev>
+                <bias_stddev>0.00005</bias_stddev>
+              </noise>
+            </y>
+            <z>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.001202</stddev>
+                <bias_stddev>0.00005</bias_stddev>
+              </noise>
+            </z>
+          </angular_velocity>
+          <linear_acceleration>
+            <x>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.012728</stddev>
+                <bias_stddev>0.0005</bias_stddev>
+              </noise>
+            </x>
+            <y>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.012728</stddev>
+                <bias_stddev>0.0005</bias_stddev>
+              </noise>
+            </y>
+            <z>
+              <noise type="gaussian">
+                <mean>0</mean>
+                <stddev>0.012728</stddev>
+                <bias_stddev>0.0005</bias_stddev>
+              </noise>
+            </z>
+          </linear_acceleration>
+        </imu>
+        <sim:vibration>
+          <sim:enabled>false</sim:enabled>
+          <sim:active_rms>0.980665</sim:active_rms>
+          <sim:rest_rms>0.0196133</sim:rest_rms>
+        </sim:vibration>
+      </sensor>
+      <sensor name="lds" type="lidar">
+        <pose>0 0 0.084 0 0 0</pose>
+        <sim:lens_offset>0.01792 90</sim:lens_offset>
+        <sim:receiver_xy>0.012 0.014</sim:receiver_xy>
+        <sim:cap_radius>0.0362</sim:cap_radius>
+        <sim:blind_sector_deg>60 13</sim:blind_sector_deg>
+        <sim:blind_sector_deg>180 13</sim:blind_sector_deg>
+        <sim:blind_sector_deg>300 13</sim:blind_sector_deg>
+        <always_on>true</always_on>
+        <update_rate>5.2</update_rate>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>400</samples>
+              <resolution>1</resolution>
+              <min_angle>-3.141592</min_angle>
+              <max_angle>3.125885</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.1</min>
+            <max>8</max>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>0</mean>
+            <stddev>0.015</stddev>
+          </noise>
+        </lidar>
+      </sensor>
+      <sensor name="cliff_front_left" type="lidar">
+        <pose>0.105 0.05 0.013 0 1.570796 0</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.005</min>
+            <max>0.12</max>
+          </range>
+        </lidar>
+        <sim:threshold_trigger>0.08</sim:threshold_trigger>
+      </sensor>
+      <sensor name="cliff_front_right" type="lidar">
+        <pose>0.105 -0.05 0.013 0 1.570796 0</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.005</min>
+            <max>0.12</max>
+          </range>
+        </lidar>
+        <sim:threshold_trigger>0.08</sim:threshold_trigger>
+      </sensor>
+      <sensor name="cliff_side_left" type="lidar">
+        <pose>0.022 0.105 0.013 0 1.570796 0</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.005</min>
+            <max>0.12</max>
+          </range>
+        </lidar>
+        <sim:threshold_trigger>0.08</sim:threshold_trigger>
+      </sensor>
+      <sensor name="cliff_side_right" type="lidar">
+        <pose>0.022 -0.105 0.013 0 1.570796 0</pose>
+        <always_on>true</always_on>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.005</min>
+            <max>0.12</max>
+          </range>
+        </lidar>
+        <sim:threshold_trigger>0.08</sim:threshold_trigger>
+      </sensor>
+    </link>
+    <link name="hub_left">
+      <pose>0 0.0775 0.03 0 0 0</pose>
+      <inertial>
+        <mass>0.0733</mass>
+        <inertia>
+          <ixx>0.000012</ixx>
+          <iyy>0.000012</iyy>
+          <izz>0.000012</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+    </link>
+    <link name="wheel_left">
+      <pose>0 0.0775 0.03 0 0 0</pose>
+      <inertial>
+        <mass>0.0367</mass>
+        <inertia>
+          <ixx>0.000026</ixx>
+          <iyy>0.00005</iyy>
+          <izz>0.000026</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <collision name="tyre">
+        <pose>0 0 0 1.570796 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.03</radius>
+            <length>0.02</length>
+          </cylinder>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1</mu>
+              <mu2>1</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+    </link>
+    <joint name="suspension_left" type="prismatic">
+      <parent>chassis</parent>
+      <child>hub_left</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-0.011</lower>
+          <upper>0.009</upper>
+        </limit>
+        <dynamics>
+          <spring_stiffness>450</spring_stiffness>
+          <spring_reference>-0.018111</spring_reference>
+          <damping>15</damping>
+        </dynamics>
+      </axis>
+      <sim:wheel_drop_switch_trigger>-0.009</sim:wheel_drop_switch_trigger>
+    </joint>
+    <joint name="drive_left" type="revolute">
+      <parent>hub_left</parent>
+      <child>wheel_left</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit>
+          <lower>-10000000000000000</lower>
+          <upper>10000000000000000</upper>
+          <effort>0.45</effort>
+          <velocity>11.3333</velocity>
+        </limit>
+        <dynamics>
+          <damping>0.039706</damping>
+          <friction>0.06</friction>
+        </dynamics>
+      </axis>
+      <sim:rotor_inertia>0.00035</sim:rotor_inertia>
+      <sim:encoder>
+        <sim:type>hall_single_channel</sim:type>
+        <!-- 0.31 mm a pulse: unconfirmed. -->
+        <sim:ticks_per_wheel_revolution>610</sim:ticks_per_wheel_revolution>
+        <sim:sample_rate_hz>50</sim:sample_rate_hz>
+      </sim:encoder>
+    </joint>
+    <link name="hub_right">
+      <pose>0 -0.0775 0.03 0 0 0</pose>
+      <inertial>
+        <mass>0.0733</mass>
+        <inertia>
+          <ixx>0.000012</ixx>
+          <iyy>0.000012</iyy>
+          <izz>0.000012</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+    </link>
+    <link name="wheel_right">
+      <pose>0 -0.0775 0.03 0 0 0</pose>
+      <inertial>
+        <mass>0.0367</mass>
+        <inertia>
+          <ixx>0.000026</ixx>
+          <iyy>0.00005</iyy>
+          <izz>0.000026</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <collision name="tyre">
+        <pose>0 0 0 1.570796 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.03</radius>
+            <length>0.02</length>
+          </cylinder>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1</mu>
+              <mu2>1</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+    </link>
+    <joint name="suspension_right" type="prismatic">
+      <parent>chassis</parent>
+      <child>hub_right</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-0.011</lower>
+          <upper>0.009</upper>
+        </limit>
+        <dynamics>
+          <spring_stiffness>450</spring_stiffness>
+          <spring_reference>-0.018111</spring_reference>
+          <damping>15</damping>
+        </dynamics>
+      </axis>
+      <sim:wheel_drop_switch_trigger>-0.009</sim:wheel_drop_switch_trigger>
+    </joint>
+    <joint name="drive_right" type="revolute">
+      <parent>hub_right</parent>
+      <child>wheel_right</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit>
+          <lower>-10000000000000000</lower>
+          <upper>10000000000000000</upper>
+          <effort>0.45</effort>
+          <velocity>11.3333</velocity>
+        </limit>
+        <dynamics>
+          <damping>0.039706</damping>
+          <friction>0.06</friction>
+        </dynamics>
+      </axis>
+      <sim:rotor_inertia>0.00035</sim:rotor_inertia>
+      <sim:encoder>
+        <sim:type>hall_single_channel</sim:type>
+        <!-- 0.31 mm a pulse: unconfirmed. -->
+        <sim:ticks_per_wheel_revolution>610</sim:ticks_per_wheel_revolution>
+        <sim:sample_rate_hz>50</sim:sample_rate_hz>
+      </sim:encoder>
+    </joint>
+    <link name="front_bumper">
+      <inertial>
+        <pose>0.078941 0 0.043 0 0 0</pose>
+        <mass>0.12</mass>
+        <inertia>
+          <ixx>0.000923</ixx>
+          <iyy>0.000175</iyy>
+          <izz>0.001097</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <collision name="shell">
+        <pose>0 0 0.043 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.124</radius>
+            <length>0.062</length>
+          </cylinder>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="front_bumper_slide" type="prismatic">
+      <parent>chassis</parent>
+      <child>front_bumper</child>
+      <axis>
+        <xyz>1 0 0</xyz>
+        <limit>
+          <lower>-0.0075</lower>
+          <upper>0</upper>
+        </limit>
+        <dynamics>
+          <spring_stiffness>360</spring_stiffness>
+          <spring_reference>0.0009722222</spring_reference>
+          <damping>9</damping>
+        </dynamics>
+      </axis>
+      <sim:trigger_displacement>0.0035</sim:trigger_displacement>
+      <sim:angular_coverage_rad>3.141593</sim:angular_coverage_rad>
+      <sim:left_switch_angle_range>0 1.570796</sim:left_switch_angle_range>
+      <sim:right_switch_angle_range>-1.570796 0</sim:right_switch_angle_range>
+    </joint>
+    <link name="lds_cap">
+      <pose>0 0 0.092 0 0 0</pose>
+      <inertial>
+        <mass>0.02</mass>
+        <inertia>
+          <ixx>0.000007</ixx>
+          <iyy>0.000007</iyy>
+          <izz>0.000014</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <collision name="cap">
+        <pose>0 0 -0.001 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.038</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="lds_cap_press" type="prismatic">
+      <parent>chassis</parent>
+      <child>lds_cap</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-0.0025</lower>
+          <upper>0</upper>
+        </limit>
+        <dynamics>
+          <spring_stiffness>700</spring_stiffness>
+          <spring_reference>0</spring_reference>
+        </dynamics>
+      </axis>
+      <sim:trigger_displacement>0.0012</sim:trigger_displacement>
+      <sim:trigger_directions>omnidirectional_xy_and_top_z</sim:trigger_directions>
+    </joint>
+    <link name="caster_fork">
+      <pose>0.082 0 0.022 0 0 0</pose>
+      <inertial>
+        <mass>0.005</mass>
+        <inertia>
+          <ixx>0.0000003</ixx>
+          <iyy>0.0000003</iyy>
+          <izz>0.0000003</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+    </link>
+    <joint name="caster_swivel" type="revolute">
+      <parent>chassis</parent>
+      <child>caster_fork</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-10000000000000000</lower>
+          <upper>10000000000000000</upper>
+        </limit>
+        <dynamics>
+          <damping>0.0001</damping>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name="caster_wheel">
+      <pose>0.074 0 0.011 0 0 0</pose>
+      <inertial>
+        <mass>0.005</mass>
+        <inertia>
+          <ixx>0.000000185</ixx>
+          <iyy>0.000000302</iyy>
+          <izz>0.000000185</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <collision name="roller">
+        <pose>0 0 0 1.570796 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.011</radius>
+            <length>0.009</length>
+          </cylinder>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>0.5</mu>
+              <mu2>0.5</mu2>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+    </link>
+    <joint name="caster_axle" type="revolute">
+      <parent>caster_fork</parent>
+      <child>caster_wheel</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit>
+          <lower>-10000000000000000</lower>
+          <upper>10000000000000000</upper>
+        </limit>
+      </axis>
+    </joint>
+    <sim:floor_friction>
+      <sim:laminate_wood>
+        <sim:mu_static>0.68</sim:mu_static>
+        <sim:mu_kinetic>0.58</sim:mu_kinetic>
+      </sim:laminate_wood>
+      <sim:dry_tile>
+        <sim:mu_static>0.78</sim:mu_static>
+        <sim:mu_kinetic>0.64</sim:mu_kinetic>
+      </sim:dry_tile>
+      <sim:wet_tile_mop>
+        <sim:mu_static>0.28</sim:mu_static>
+        <sim:mu_kinetic>0.22</sim:mu_kinetic>
+      </sim:wet_tile_mop>
+      <sim:low_pile_carpet>
+        <sim:mu_static>0.85</sim:mu_static>
+        <sim:mu_kinetic>0.75</sim:mu_kinetic>
+      </sim:low_pile_carpet>
+      <sim:caster_and_brushes>
+        <sim:mu_static>0.05</sim:mu_static>
+        <sim:mu_kinetic>0.03</sim:mu_kinetic>
+      </sim:caster_and_brushes>
+      <sim:wet_mop_cloth>
+        <sim:mu_static>0.25</sim:mu_static>
+        <sim:mu_kinetic>0.2</sim:mu_kinetic>
+      </sim:wet_mop_cloth>
+      <sim:metal>
+        <sim:mu_static>0.6</sim:mu_static>
+        <sim:mu_kinetic>0.5</sim:mu_kinetic>
+      </sim:metal>
+      <sim:concrete>
+        <sim:mu_static>0.75</sim:mu_static>
+        <sim:mu_kinetic>0.6</sim:mu_kinetic>
+      </sim:concrete>
+    </sim:floor_friction>
+    <sim:track_width>0.155</sim:track_width>
+    <sim:actuators_and_dynamics>
+      <sim:nominal_voltage>14.4</sim:nominal_voltage>
+      <sim:max_linear_velocity_firmware>0.27</sim:max_linear_velocity_firmware>
+      <sim:max_angular_velocity>1.6</sim:max_angular_velocity>
+      <sim:max_climbable_step>0.02</sim:max_climbable_step>
+    </sim:actuators_and_dynamics>
+    <sim:cleaning_mechanisms>
+      <sim:main_brush>
+        <sim:position>-0.065 0 0.01</sim:position>
+        <sim:width>0.125</sim:width>
+        <sim:diameter>0.036</sim:diameter>
+        <sim:rpm>1350</sim:rpm>
+        <sim:floating_deck_travel>0.006</sim:floating_deck_travel>
+      </sim:main_brush>
+      <sim:side_brush>
+        <sim:position>0.074 -0.072 0.007</sim:position>
+        <sim:sweep_radius>0.062</sim:sweep_radius>
+        <sim:rpm_normal>140</sim:rpm_normal>
+        <sim:rpm_wall_follow>310</sim:rpm_wall_follow>
+      </sim:side_brush>
+      <sim:mop_module>
+        <sim:attached>false</sim:attached>
+        <sim:disables_main_brush>true</sim:disables_main_brush>
+        <sim:position>-0.065 0 0.002</sim:position>
+        <sim:mass_plate_and_wipe>0.05</sim:mass_plate_and_wipe>
+        <sim:contact_width>0.145</sim:contact_width>
+        <sim:contact_length>0.085</sim:contact_length>
+        <sim:normal_downforce>2.2</sim:normal_downforce>
+      </sim:mop_module>
+    </sim:cleaning_mechanisms>
+    <sim:sensors>
+      <sim:charging_contacts>
+        <sim:size>0.02 0.012</sim:size>
+        <sim:left>0.095 0.03 0</sim:left>
+        <sim:right>0.095 -0.03 0</sim:right>
+      </sim:charging_contacts>
+      <!-- The station and docking are not modelled correctly: these places and
+           apertures are another robot's pattern, so that the body has them. -->
+      <sim:docking_ir_system>
+        <sim:max_detection_range>3</sim:max_detection_range>
+        <sim:receivers>
+          <sim:front_center>
+            <sim:position>0.123 0 0.048</sim:position>
+            <sim:yaw_rad>0</sim:yaw_rad>
+            <sim:fov_rad>1.047198</sim:fov_rad>
+          </sim:front_center>
+          <sim:front_left>
+            <sim:position>0.106 0.061 0.048</sim:position>
+            <sim:yaw_rad>0.523599</sim:yaw_rad>
+            <sim:fov_rad>1.047198</sim:fov_rad>
+          </sim:front_left>
+          <sim:front_right>
+            <sim:position>0.106 -0.061 0.048</sim:position>
+            <sim:yaw_rad>-0.523599</sim:yaw_rad>
+            <sim:fov_rad>1.047198</sim:fov_rad>
+          </sim:front_right>
+        </sim:receivers>
+        <sim:top_omnidirectional_beacon>
+          <sim:position>0 0 0.092</sim:position>
+          <sim:fov_rad>6.283185</sim:fov_rad>
+        </sim:top_omnidirectional_beacon>
+        <sim:electrical_channels>
+          <sim:front_left>
+            <sim:position>0.12 0.015 0.048</sim:position>
+            <sim:yaw_rad>0</sim:yaw_rad>
+            <sim:fov_rad>1.047198</sim:fov_rad>
+            <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
+            <sim:range>3</sim:range>
+          </sim:front_left>
+          <sim:top>
+            <sim:position>0 0 0.092</sim:position>
+            <sim:yaw_rad>0</sim:yaw_rad>
+            <sim:fov_rad>6.283185307179586</sim:fov_rad>
+            <sim:vertical_fov_rad>1.570796</sim:vertical_fov_rad>
+            <sim:range>1.5</sim:range>
+          </sim:top>
+          <sim:front_right>
+            <sim:position>0.12 -0.015 0.048</sim:position>
+            <sim:yaw_rad>0</sim:yaw_rad>
+            <sim:fov_rad>1.047198</sim:fov_rad>
+            <sim:vertical_fov_rad>1.047198</sim:vertical_fov_rad>
+            <sim:range>3</sim:range>
+          </sim:front_right>
+        </sim:electrical_channels>
+      </sim:docking_ir_system>
+    </sim:sensors>
+    <!-- What the applications read as motor currents, as 12-bit shares of the
+         converter's 1.8 V: 0.3 V for a wheel or the fan, 0.1 V for the main
+         brush, 0.06 V for the side brush, at any duty. The scales in mA, which
+         only load the battery, and the tachometer are estimates too. -->
+    <sim:motor_feedback>
+      <sim:current_ma>1800 1800 6000 9000 4400</sim:current_ma>
+      <sim:wheel_counts>683 683</sim:wheel_counts>
+      <sim:fan_counts>683 683</sim:fan_counts>
+      <sim:main_brush_counts>228 228</sim:main_brush_counts>
+      <sim:side_brush_counts>137 137</sim:side_brush_counts>
+      <sim:fan_tach_hz>1000</sim:fan_tach_hz>
+    </sim:motor_feedback>
+    <sim:power_and_battery>
+      <sim:chemistry>Li-Ion_4S1P_18650</sim:chemistry>
+      <sim:capacity_mah>3200</sim:capacity_mah>
+      <sim:capacity_wh>46.08</sim:capacity_wh>
+      <sim:voltage_nominal>14.4</sim:voltage_nominal>
+      <sim:voltage_full>16.8</sim:voltage_full>
+      <sim:voltage_cutoff>12.8</sim:voltage_cutoff>
+      <sim:return_to_dock_soc_threshold>0.15</sim:return_to_dock_soc_threshold>
+      <sim:power_consumption_watts>
+        <sim:idle_standby>1.8</sim:idle_standby>
+        <sim:driving_only_no_suction>9.5</sim:driving_only_no_suction>
+        <sim:mode_quiet>16</sim:mode_quiet>
+        <sim:mode_standard>22</sim:mode_standard>
+        <sim:mode_strong>26</sim:mode_strong>
+        <sim:mode_max>30</sim:mode_max>
+      </sim:power_consumption_watts>
+      <!-- A four-cell pack: the curve and the thermal figures are estimates. -->
+      <sim:battery_feedback>
+        <sim:initial_soc>0.85</sim:initial_soc>
+        <sim:nominal_soc>0.5</sim:nominal_soc>
+        <sim:knee_soc>0.85</sim:knee_soc>
+        <sim:knee_v>15.665</sim:knee_v>
+        <sim:charged_v>16.48</sim:charged_v>
+        <sim:resistance_ohm>0.3</sim:resistance_ohm>
+        <sim:charger_efficiency>0.9</sim:charger_efficiency>
+        <sim:ambient_c>25</sim:ambient_c>
+        <sim:thermal_k_per_w>8</sim:thermal_k_per_w>
+        <sim:thermal_tau_s>900</sim:thermal_tau_s>
+        <sim:ntc_beta_k>3950</sim:ntc_beta_k>
+        <sim:pack_id_v>2.8</sim:pack_id_v>
+      </sim:battery_feedback>
+    </sim:power_and_battery>
+  </model>
+</sdf>

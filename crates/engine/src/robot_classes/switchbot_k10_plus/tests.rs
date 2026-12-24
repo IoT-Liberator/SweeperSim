@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The class with a scripted processor in the RK3308's place.
+
+use super::*;
+use crate::processor::{Point, PointKind, ResetCause};
+use std::{borrow::Cow, cell::RefCell, rc::Rc};
+
+const DESCRIPTION: &str = include_str!("../../../../../robots/k10-plus/robot.sdf");
+
+/// What stands on the stand-in's points, by name, and how often each changed
+/// level.
+#[derive(Default)]
+struct Points {
+    names: Vec<String>,
+    values: Vec<Value>,
+    changes: Vec<u32>,
+}
+
+#[derive(Clone, Default)]
+struct Script(Rc<RefCell<Points>>);
+
+impl Script {
+    fn at(&self, name: &str) -> usize {
+        let mut points = self.0.borrow_mut();
+        points.names.iter().position(|n| n == name).unwrap_or_else(|| {
+            points.names.push(name.into());
+            points.values.push(Value::Open);
+            points.changes.push(0);
+            points.names.len() - 1
+        })
+    }
+    fn put(&self, name: &str, value: Value) {
+        let at = self.at(name);
+        self.0.borrow_mut().values[at] = value;
+    }
+    fn seen(&self, name: &str) -> Value {
+        let at = self.at(name);
+        self.0.borrow().values[at].clone()
+    }
+    fn numbers(&self, name: &str) -> Vec<f64> {
+        match self.seen(name) {
+            Value::Numbers(numbers) => numbers,
+            other => panic!("{name} shows {other:?}"),
+        }
+    }
+    fn changes(&self, name: &str) -> u32 {
+        let at = self.at(name);
+        self.0.borrow().changes[at]
+    }
+}
+
+struct StandIn {
+    script: Script,
+    now: u64,
+    until: u64,
+}
+
+impl Processor for StandIn {
+    fn point(&self, name: &str, _: PointKind) -> Result<Point, String> {
+        Ok(Point(self.script.at(name) as u32))
+    }
+    fn now(&self) -> u64 {
+        self.now
+    }
+    fn begin(&mut self, until: u64) -> Result<u64, String> {
+        self.until = until;
+        Ok(self.now)
+    }
+    fn finish(&mut self, _: &mut Vec<Happened>) -> Result<u64, String> {
+        self.now = self.now.max(self.until);
+        Ok(self.now)
+    }
+    fn reset(&mut self, _: ResetCause) -> Result<(), String> {
+        Ok(())
+    }
+    fn set(&mut self, point: Point, value: Value) {
+        let mut points = self.script.0.borrow_mut();
+        let at = point.0 as usize;
+        if matches!(value, Value::Level(_)) && points.values[at] != value {
+            points.changes[at] += 1;
+        }
+        points.values[at] = value;
+    }
+    fn get(&self, point: Point) -> Value {
+        self.script.0.borrow().values[point.0 as usize].clone()
+    }
+    fn send(&mut self, _: Point, _: u8) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn waiting(&self, _: Point) -> usize {
+        0
+    }
+    fn frame_ticks(&self, _: Point) -> Option<u64> {
+        None
+    }
+    fn registers(&self) -> Vec<(&'static str, u64)> {
+        Vec::new()
+    }
+    fn read(&self, _: u64, _: usize) -> Result<Cow<'_, [u8]>, String> {
+        Err("no memory".into())
+    }
+}
+
+/// A walled room of 4 by 3 m, the robot in its middle heading along x.
+fn open() -> (SwitchbotK10Plus, Script) {
+    let robot = Arc::new(Robot::parse(DESCRIPTION).unwrap());
+    let script = Script::default();
+    let chip = StandIn { script: script.clone(), now: 0, until: 0 };
+    let wall = "#".repeat(80);
+    let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
+    let ground = Default::default();
+    let room = Room { width: 80, height: 60, cell: 0.05, at: [2., 1.5, 0.], grid: &grid, edge: None, ground: &ground };
+    let class = SwitchbotK10Plus::open(robot, Box::new(chip), "linux", &room, None).unwrap();
+    (class, script)
+}
+
+fn run(class: &mut SwitchbotK10Plus, seconds: f64) {
+    let until = class.now() + (seconds * tick::PER_SECOND as f64) as u64;
+    while class.now() < until {
+        class.run(until, &mut Vec::new()).unwrap();
+    }
+}
+
+fn drive(script: &Script, left: f64, right: f64) {
+    for (power, direction, pwm, duty) in [
+        ("GPIO1_A5", "GPIO4_D6", "PWM5", left),
+        ("GPIO1_A6", "GPIO4_D5", "PWM6", right),
+    ] {
+        script.put(power, Value::Level(true));
+        script.put(direction, Value::Level(duty >= 0.0));
+        script.put(pwm, Value::Share(duty.abs()));
+    }
+}
+
+#[test]
+fn a_switched_off_robot_shows_its_resting_inputs() {
+    let (_, script) = open();
+    // Active low switches and keys, and the dust bin in place.
+    for pad in ["GPIO1_A3", "GPIO1_A4", "GPIO0_A6", "GPIO1_C6", "GPIO4_B6", "GPIO4_B7"] {
+        assert_eq!(script.seen(pad), Value::Level(true), "{pad}");
+    }
+    assert_eq!(script.seen("GPIO1_C5"), Value::Level(false));
+    assert_eq!(script.numbers("cliff_front_left.reflection"), [1.4]);
+    let pack = script.numbers("switch.in7")[0];
+    assert!((1.3..1.6).contains(&pack), "{pack}");
+    // The IMU is face down.
+    assert!(script.numbers("imu.accel")[2] < -9.0);
+}
+
+#[test]
+fn duty_on_the_pwm_pins_moves_the_body_and_its_sensors_say_so() {
+    let (mut class, script) = open();
+    drive(&script, 0.6, 0.6);
+    run(&mut class, 1.0);
+    let x = class.truth().pose[0];
+    assert!(x > 2.1, "{x}");
+    for encoder in ["GPIO4_B2", "GPIO4_B3"] {
+        // 0.31 mm a pulse, two edges each, over at least 10 cm.
+        assert!(script.changes(encoder) > 500, "{encoder}: {}", script.changes(encoder));
+    }
+    assert!(script.numbers("switch.in4")[0] > 0.25, "the left wheel's current");
+}
+
+#[test]
+fn a_supplied_scanner_is_given_the_room() {
+    let (mut class, script) = open();
+    run(&mut class, 0.5);
+    let dark = script.numbers("scanner.ranges");
+    assert_eq!(dark.len(), 400);
+    assert!(dark.iter().all(|&mm| mm == 0.0), "an unsupplied scanner measures nothing");
+    script.put("GPIO1_A2", Value::Level(true));
+    run(&mut class, 0.5);
+    let ranges = script.numbers("scanner.ranges");
+    let seen: Vec<f64> = ranges.iter().copied().filter(|&mm| mm > 0.0).collect();
+    assert!(seen.len() > 300, "{}", seen.len());
+    // Ahead 2 m to the wall, behind 2 m, to the sides 1.5 m, at the angles
+    // beside the posts that hold the scanner's cap.
+    for (angle, wall) in [(0, 1950.0), (100, 1450.0), (200, 1950.0), (288, 1465.0)] {
+        let near: Vec<f64> = (angle..angle + 5).map(|a| ranges[a % 400]).filter(|&mm| mm > 0.0).collect();
+        let mean = near.iter().sum::<f64>() / near.len() as f64;
+        assert!((mean - wall).abs() < 120.0, "angle {angle}: {mean} mm, wall at {wall}");
+    }
+}
+
+#[test]
+fn a_wall_ahead_closes_the_bumper() {
+    let (mut class, script) = open();
+    drive(&script, 0.8, 0.8);
+    run(&mut class, 9.0);
+    for bumper in ["GPIO1_A3", "GPIO1_A4"] {
+        assert_eq!(script.seen(bumper), Value::Level(false), "{bumper}, x {}", class.truth().pose[0]);
+    }
+}
+
+#[test]
+fn a_key_is_at_its_pin_for_as_long_as_it_is_held() {
+    let (mut class, script) = open();
+    class.press(0, 300);
+    assert_eq!(script.seen("GPIO0_A6"), Value::Level(false));
+    run(&mut class, 0.29);
+    assert_eq!(script.seen("GPIO0_A6"), Value::Level(false));
+    run(&mut class, 0.02);
+    assert_eq!(script.seen("GPIO0_A6"), Value::Level(true));
+}

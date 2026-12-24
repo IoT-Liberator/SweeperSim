@@ -12,6 +12,8 @@
 //! what another robot's optics would.
 
 mod wiring;
+#[cfg(test)]
+mod tests;
 
 use crate::{
     processor::{Happened, Level, Processor, Value},
