@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::processor::Processor;
 
 /// Bridges on, both wheels forward at `duty` of TIM3's period.
 fn power(mcu: &s50_stm32::Mcu, duty: f64) {

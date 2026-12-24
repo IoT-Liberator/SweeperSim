@@ -34,7 +34,6 @@ impl Robot {
     }
 
     pub(crate) fn geometry(&self) -> Geometry {
-
         let model = &self.model;
         let at = |link: &Link, pose: &[f64; 6]| {
             let offset = rotate(&rotation(link.pose), [pose[0], pose[1], pose[2]]);

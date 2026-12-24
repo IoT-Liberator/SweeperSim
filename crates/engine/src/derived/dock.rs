@@ -2,7 +2,7 @@
 //! Where a seated robot stands at a station, and how far a pose is from it.
 
 use super::wrap;
-use crate::dock::numbers;
+use crate::dock::contacts_out;
 
 /// A station in a scene and the pose a seated robot has in front of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,7 +28,7 @@ impl Berth {
     /// A seated robot faces the station with its contacts on the station's.
     pub fn new(description: &str, station: [f64; 3], contacts_ahead_m: f64) -> Result<Self, String> {
         let [x, y, yaw] = station;
-        let ahead = contacts_x(description)? + contacts_ahead_m;
+        let ahead = contacts_out(description)? + contacts_ahead_m;
         let seated = [x + ahead * yaw.cos(), y + ahead * yaw.sin(), wrap(yaw + std::f64::consts::PI)];
         Ok(Self { station, seated })
     }
@@ -44,19 +44,8 @@ impl Berth {
     }
 }
 
-/// How far out from the station's origin its two contacts are.
-fn contacts_x(description: &str) -> Result<f64, String> {
-    let document = roxmltree::Document::parse(description).map_err(|e| format!("dock: {e}"))?;
-    let contacts = document
-        .descendants()
-        .find(|n| n.tag_name().name() == "contacts")
-        .ok_or("missing dock contacts")?;
-    Ok((numbers::<3>(contacts, "left")?[0] + numbers::<3>(contacts, "right")?[0]) / 2.0)
-}
-
 #[cfg(test)]
 mod tests {
-
     use super::*;
 
     const STATION: &str = include_str!("../../../../robots/s50/dock.sdf");

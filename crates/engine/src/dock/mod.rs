@@ -153,10 +153,7 @@ impl Dock {
                 size,
             })
         };
-        let contacts = root
-            .children()
-            .find(|n| n.tag_name().name() == "contacts")
-            .ok_or("missing dock contacts")?;
+        let contacts = contacts(root)?;
         let supply = numbers(root, "supply")?;
         let station = Self {
             base,
@@ -164,7 +161,7 @@ impl Dock {
             beacon: crate::dock::ir_paths::Beacon::parse(root, base, robot.shell_x)?,
             upright: block("upright")?,
             plate: block("plate")?,
-            springs: [numbers(contacts, "left")?, numbers(contacts, "right")?],
+            springs: springs(contacts)?,
             size: numbers(contacts, "size")?,
             travel: numbers::<1>(contacts, "travel")?[0],
             min_compression: numbers::<1>(contacts, "min_compression")?[0],
@@ -190,6 +187,24 @@ impl Dock {
         Ok(Some(station))
     }
 
+}
+
+/// The `contacts` of a station's model.
+fn contacts<'a, 'd>(model: roxmltree::Node<'a, 'd>) -> Result<roxmltree::Node<'a, 'd>, String> {
+    Ok(model.children().find(|n| n.tag_name().name() == "contacts").ok_or("missing dock contacts")?)
+}
+
+/// Where the two sprung contacts are, from the station's origin.
+fn springs(contacts: roxmltree::Node) -> Result<[[f64; 3]; 2], String> {
+    Ok([numbers(contacts, "left")?, numbers(contacts, "right")?])
+}
+
+/// How far out from the station's origin its two contacts are, from its SDF.
+pub(crate) fn contacts_out(description: &str) -> Result<f64, String> {
+    let document = roxmltree::Document::parse(description).map_err(|e| format!("dock: {e}"))?;
+    let model = document.root_element().children().find(|n| n.has_tag_name("model")).ok_or("dock model missing")?;
+    let [left, right] = springs(contacts(model)?)?;
+    Ok((left[0] + right[0]) / 2.0)
 }
 
 #[cfg(test)]

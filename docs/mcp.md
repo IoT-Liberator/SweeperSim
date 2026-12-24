@@ -206,6 +206,10 @@ artifacts. An owner's robot with one processor takes that slot only;
 `sim_catalog` lists what it does not model. A non-zero `seed` re-draws the IMU
 noise (off in the built-in robots) and is told to the libraries.
 
+An option the chosen robot does not use is refused by name: a non-zero `seed` on
+an emulated S50, `sync: "serial"` on a K10+ or on an S50 whose microcontroller
+runs alone.
+
 ## Faults and world changes
 
 `input_send {"kind":"fault","fault":F,"target":T}`, with `values`, `at_ms`

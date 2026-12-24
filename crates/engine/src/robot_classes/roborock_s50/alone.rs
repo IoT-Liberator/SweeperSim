@@ -263,7 +263,6 @@ impl Alone {
     }
 
     /// Tell a session what the chip did since the last look.
-
     fn report(&mut self, out: &mut Vec<Happening>) -> bool {
         let half = &mut self.half;
         let ap_ticks = AP_CLOCK.cycles(half.ticks);

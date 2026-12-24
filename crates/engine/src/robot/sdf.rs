@@ -245,6 +245,7 @@ impl Robot {
         if let Some((slot, circuit)) = circuits.iter().find(|(slot, _)| missing(slot)) {
             return Err(format!("sim:circuits: {}: there is no processor {slot}", circuit.name));
         }
+        let pads = charging_pads(&model)?;
         let mut robot = Self {
             wires,
             circuits,
@@ -253,7 +254,7 @@ impl Robot {
             pitch: std::f64::consts::TAU * wheel / ticks,
             radius,
             shell_x: -axle,
-            contacts_ahead_m: contacts_ahead(&model, -axle)?,
+            contacts_ahead_m: pads.map(|[left, right]| (left[0] + right[0]) / 2.0 - axle),
             drive_limits: drive_limits(&model)?,
             cliff,
             lidar,
@@ -263,12 +264,11 @@ impl Robot {
             switches: model.sim("sensors").and_then(|s| s.sim("switches")).ok()
                 .map(Switches::parse).transpose()?,
             charging: crate::sensors::battery::Config::parse(model.node)?.map(|power| {
-                let pads = model.sim("sensors")?.sim("charging_contacts")?;
                 Ok::<_, String>(crate::dock::RobotSide {
                     power,
                     receivers: crate::dock::ir_paths::Receivers::parse(model.node)?,
-                    pads: [pads.sim("left")?.numbers()?, pads.sim("right")?.numbers()?],
-                    pad_size: pads.sim("size")?.numbers()?,
+                    pads: pads.ok_or("sim:charging_contacts: needs left and right")?,
+                    pad_size: model.sim("sensors")?.sim("charging_contacts")?.sim("size")?.numbers()?,
                 })
             }).transpose()?,
             board,
@@ -288,12 +288,11 @@ impl Robot {
     }
 }
 
-/// The middle of `sim:charging_contacts`, ahead of the axle, where the
-/// description gives their places.
-fn contacts_ahead(model: &Element, shell_x: f64) -> Result<Option<f64>, String> {
+/// The two places of `sim:charging_contacts`, where the description gives both.
+fn charging_pads(model: &Element) -> Result<Option<[[f64; 3]; 2]>, String> {
     let Ok(pads) = model.sim("sensors").and_then(|s| s.sim("charging_contacts")) else { return Ok(None) };
     let (Ok(left), Ok(right)) = (pads.sim("left"), pads.sim("right")) else { return Ok(None) };
-    Ok(Some(shell_x + (left.numbers::<3>()?[0] + right.numbers::<3>()?[0]) / 2.0))
+    Ok(Some([left.numbers()?, right.numbers()?]))
 }
 
 /// The two speed limits of `sim:actuators_and_dynamics`, where it gives both.
