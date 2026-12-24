@@ -115,13 +115,15 @@ impl Library {
     }
 
     pub(super) fn running(program: Box<dyn Program>, circuits: &[Circuit]) -> Result<Self, String> {
-        Ok(Self {
-            program,
-            circuits: circuits.to_vec(),
-            status: BoardStatus::default(),
-            port: Port::wired(circuits)?,
-            reply: None,
-        })
+        let port = Port::wired(circuits)?;
+        let status = Self::at_power_on(&port.io);
+        Ok(Self { program, circuits: circuits.to_vec(), status, port, reply: None })
+    }
+}
+
+impl Library {
+    fn at_power_on(io: &DeviceIo) -> BoardStatus {
+        BoardStatus { supplies_mv: io.dldo_outputs_mv(), ..BoardStatus::default() }
     }
 }
 
@@ -174,6 +176,7 @@ impl Core for Library {
             ier: std::array::from_fn(|p| io.ier(p)),
             pwm0_valid: u32::from(duty.is_some()),
             pwm0_high_bits: duty.unwrap_or(0.).to_bits(),
+            supplies_mv: io.dldo_outputs_mv(),
             ..Default::default()
         };
         // Same observer snapshot as a committed slice. No guest instruction,
@@ -203,7 +206,7 @@ impl Core for Library {
 
     fn restart(&mut self) -> Result<(), String> {
         self.port = Port::wired(&self.circuits)?;
-        self.status = BoardStatus::default();
+        self.status = Self::at_power_on(&self.port.io);
         self.reply = None;
         self.program.reset()
     }
@@ -221,7 +224,7 @@ impl Core for Library {
 mod tests {
     use super::*;
     use crate::processor::{allwinner_r16::{Options, R16}, tests::any_chip_echoes_and_toggles};
-    use crate::processor::{Happened, PointKind, Processor};
+    use crate::processor::{Happened, PointKind, Processor, Value};
     use crate::tick::PER_MS;
 
     /// Drive PG13 low and listen on UART2 at the first step, then echo every
@@ -273,6 +276,16 @@ mod tests {
             let port = chip.point("UART2", PointKind::Serial).unwrap();
             chip.send(port, 7).unwrap();
         }
+    }
+
+    #[test]
+    fn a_supply_is_read_at_any_time() {
+        let pmic: Circuit = "pmic axp22x 0x12=0x18 0x15=0x1a 0x16=0x1a".parse().unwrap();
+        let library = Library::running(Box::new(Echo), std::slice::from_ref(&pmic)).unwrap();
+        let chip = R16::new(Box::new(library), Options::default(), &[pmic]).unwrap();
+        let rail = |name| chip.get(chip.point(name, PointKind::Circuit).unwrap());
+        assert_eq!(rail("pmic.dldo1"), Value::Numbers(vec![3.3]));
+        assert_eq!(rail("pmic.dldo3"), Value::Numbers(vec![0.0]));
     }
 
     #[test]

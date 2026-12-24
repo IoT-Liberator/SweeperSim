@@ -253,7 +253,7 @@ pub mod stop {
 
 /// `QuantumRequest::flags`.
 pub const NOTIFY_DECISION: u32 = 1;
-/// Include bus controller steps and supply changes in the TX ring.
+/// Include bus controller steps in the TX ring.
 pub const TRACE_BUS: u32 = 2;
 /// Report every read a circuit completed.
 pub const TRACE_READS: u32 = 4;
@@ -489,6 +489,8 @@ pub struct BoardStatus {
     pub ier: [u32; 3],
     /// 1 when PH0 carries PWM0 and `pwm0_high_bits` is meaningful.
     pub pwm0_valid: u32,
+    /// The regulator outputs DLDO1 to DLDO4, mV.
+    pub supplies_mv: [u32; 4],
     pub _pad: u32,
 }
 
@@ -604,8 +606,8 @@ mod tests {
         assert_eq!(size_of::<PointSet>(), 4 + 4 + 24);
         assert!(size_of::<InitRequest>() <= PAYLOAD_BYTES);
         assert_eq!(size_of::<QuantumRequest>(), 8 + 8 + 4 + 4 + QUANTUM_SETS * 32);
-        assert_eq!(size_of::<BoardStatus>(), 4 * 8 + 8 * 8 + 5 * 8 + 8 + 8 + 4 + 4 + 12 + 12 + 4 + 4);
-        assert_eq!(size_of::<QuantumReply>(), 192 + 4 + 4 + 8 + 8 + 8 + 4 + 4 + 256 + 256);
+        assert_eq!(size_of::<BoardStatus>(), 4 * 8 + 8 * 8 + 5 * 8 + 8 + 8 + 4 + 4 + 12 + 12 + 4 + 16 + 4);
+        assert_eq!(size_of::<QuantumReply>(), 208 + 4 + 4 + 8 + 8 + 8 + 4 + 4 + 256 + 256);
         assert_eq!(size_of::<Regs>(), 13 * 4 + 5 * 4 + 8 + 8 + 4 + 4);
         assert_eq!(size_of::<Text>(), 8 + 1024);
         assert!(size_of::<QuantumReply>() <= PAYLOAD_BYTES);

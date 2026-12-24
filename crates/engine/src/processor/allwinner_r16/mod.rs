@@ -5,7 +5,7 @@
 //!
 //! Points: `UART0` to `UART2`, the pins `PB0` to `PH31`, `PH0` also as the
 //! share of time it is high where PWM0 drives it, `pmic.dldo1` to
-//! `pmic.dldo4` in volts while tracing and, of each compass it was opened
+//! `pmic.dldo4` in volts and, of each compass it was opened
 //! with, `NAME.field` in microtesla.
 
 mod library;
@@ -67,7 +67,7 @@ pub(crate) trait LinuxChip: Processor {
     fn slept(&self) -> Option<u64>;
     fn cost(&self) -> IpcStats;
     fn describe(&self) -> String;
-    /// Report bus and supply activity from the next slice on.
+    /// Report bus activity from the next slice on.
     fn trace(&mut self, on: bool);
 }
 
@@ -322,6 +322,9 @@ impl Processor for R16 {
         let status = self.core.status();
         match point {
             PH0 if status.pwm0_high().is_some() => status.pwm0_high().map_or(Value::Open, Value::Share),
+            Point(n) if (SUPPLY_POINTS..SUPPLY_POINTS + 4).contains(&n) => {
+                Value::Numbers(vec![f64::from(status.supplies_mv[(n - SUPPLY_POINTS) as usize]) / 1000.0])
+            }
             _ => match Self::uart(point) {
                 Some(port) => Value::Level(status.ier[port] & 1 != 0),
                 None => self.driven.get(&point.0).cloned().unwrap_or(Value::Open),

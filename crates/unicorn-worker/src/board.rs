@@ -172,16 +172,14 @@ unsafe extern "C" fn write_io(uc: Uc, offset: u64, _size: u32, value: u64, conte
         let mut memory = Dma { uc, ram: hooks.ram, invalidate };
         hooks.io.write_emmc(address, value as u32, &mut memory);
     } else if Arisc::handles(address) {
-        let old = hooks.trace_bus.then(|| hooks.io.dldo_outputs_mv());
+        let old = hooks.io.dldo_outputs_mv();
         // The worker is single-threaded. Unicorn is inside this callback
         // and cannot access SRAM while the message is being processed.
         let effects = hooks.io.write_arisc(address, value as u32, unsafe { &mut *hooks.low });
-        if let Some(old) = old {
-            for (index, value) in hooks.io.dldo_outputs_mv().into_iter().enumerate() {
-                if value != old[index] {
-                    let volts = Value::Numbers(vec![f64::from(value) / 1000.0]);
-                    hooks.sent.push(Event::pin(tick, SUPPLY_POINTS + index as u32, &volts));
-                }
+        for (index, value) in hooks.io.dldo_outputs_mv().into_iter().enumerate() {
+            if value != old[index] {
+                let volts = Value::Numbers(vec![f64::from(value) / 1000.0]);
+                hooks.sent.push(Event::pin(tick, SUPPLY_POINTS + index as u32, &volts));
             }
         }
         // These events are part of the run log even when tracing is off.
@@ -406,6 +404,7 @@ impl Board {
         let hooks = self.hooks.get_mut();
         let io = &mut hooks.io;
         let pwm0 = io.pwm0_high();
+        let supplies_mv = io.dldo_outputs_mv();
         BoardStatus {
             ticks,
             idle,
@@ -420,6 +419,7 @@ impl Board {
             fifo_len: [0, 1, 2].map(|port| u32::try_from(io.queues[port].len()).unwrap_or(u32::MAX)),
             ier: [0, 1, 2].map(|port| io.ier(port)),
             pwm0_valid: pwm0.is_some().into(),
+            supplies_mv,
             _pad: 0,
         }
     }
