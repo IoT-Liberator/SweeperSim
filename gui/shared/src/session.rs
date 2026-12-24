@@ -931,7 +931,9 @@ mod run_tests {
 
     #[test]
     fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
-        let file = std::env::temp_dir().join(format!("shared-run-{}.tlm", std::process::id()));
+        let file = std::env::temp_dir()
+            .join(std::process::id().to_string())
+            .with_extension("tlm");
         let mut s = Session::start(Settings {
             record: file.clone(),
             ..libraries()
@@ -969,6 +971,28 @@ mod run_tests {
         wait(&mut s, |s| !s.paused);
         end(&mut s);
         assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
+    }
+
+    #[test]
+    fn a_run_that_fails_ends_and_says_why() {
+        // Reset vectors and a branch to itself: an MCU that never gets ready
+        // cannot take a panel key.
+        let idle = std::env::temp_dir()
+            .join(std::process::id().to_string())
+            .with_extension("idle");
+        fs::write(&idle, [0, 0, 1, 0x20, 9, 0, 0, 8, 0xfe, 0xe7]).unwrap();
+        let mut s = Session::start(in_room(Settings {
+            linux_library: true,
+            nav: crate::beside(&output(), "s50_ap_registers"),
+            flash: idle.clone(),
+            ..Settings::default()
+        }))
+        .unwrap();
+        s.key('A');
+        wait(&mut s, |s| !s.running());
+        assert_eq!(s.status, Some(1));
+        assert!(s.error.contains("the MCU was not ready"), "{}", s.error);
+        fs::remove_file(idle).unwrap();
     }
 
     #[test]

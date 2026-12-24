@@ -69,7 +69,11 @@ impl EngineRun {
             .name("sweepersim-text".into())
             .spawn(move || read(&reader.0, &reader.1))
             .map_err(|e| e.to_string())?;
-        first(&run)?;
+        if let Err(why) = first(&run) {
+            // Its text ends with it, and so does the thread that reads it.
+            let _ = run.stop();
+            return Err(why);
+        }
         thread::Builder::new()
             .name("sweepersim-control".into())
             .spawn(move || control(&run, &asked, &told))
