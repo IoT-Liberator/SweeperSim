@@ -60,7 +60,8 @@ int32_t sweepersim_catalog_v1(const char *extra_json, const char *examples_json,
         {"firmware_library": file} },
      "host": {"unicorn_library": file, "shim_dir": dir, "unicorn_worker": file}
              (all optional; an emulated Linux needs the first two),
-     "pace": "real_time" (default), "maximum" or a factor of real time,
+     "pace": "real_time" (default), "maximum" or a factor of real time (1 is
+             "real_time"),
      "map_saving": false,
      "end_ns": virtual time at which the run ends (optional),
      "signal_interval_ms": interval of samples (optional),
@@ -75,7 +76,7 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
      "resume" | "pause"
      {"run_until": "mcu_reply" | "imu_read"}   pauses when it comes
      {"step": ns}               run that long and return when paused
-     {"pace": "real_time" | "maximum" | factor}
+     {"pace": "real_time" | "maximum" | factor}   a factor of 1 is real time
      {"input": {"button": {"id": "start"|"dock"|"spot"|"cap", "hold_ms": n}}}
      {"input": {"drive": [m_per_s, rad_per_s]}}
      {"input": {"place": [x_m, y_m, yaw_rad]}}

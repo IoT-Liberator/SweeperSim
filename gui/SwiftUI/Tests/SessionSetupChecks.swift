@@ -296,4 +296,71 @@ extension SessionChecks {
     precondition(reopened().current?.path == standard.path)
     print("SESSION_SETUP_OK preselection, every combination's job, refusals, robot change, houses, persistence")
   }
+
+  /// Every set the screen offers, written as a run writes it, is one the
+  /// engine opens. The files are stand-ins: opening reads none.
+  @MainActor static func checkEveryChoiceOpens(runtime: URL) throws {
+    let fm = FileManager.default
+    let scratch = fm.temporaryDirectory.appendingPathComponent("opens \(UUID().uuidString)")
+    try fm.createDirectory(at: scratch.appendingPathComponent("linux"), withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: scratch) }
+    let file = scratch.appendingPathComponent("file")
+    try Data("x".utf8).write(to: file)
+    let library = try NativeRuntime.open(library: runtime)
+    let trace = TraceLibrary.load(runtime)!
+    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let bundled = BundledImages(
+      firmware: file.path, linuxRoot: scratch.appendingPathComponent("linux").path,
+      frameworks: runtime.deletingLastPathComponent())
+    var opened = 0
+    for robot in RobotChoice.all {
+      var setups = [SessionSetup]()
+      for processors in robot.offered {
+        var setup = SessionSetup(robot: robot, bundled: bundled)
+        setup.mcu = processors.mcu
+        setup.ap = processors.ap
+        for option in setup.apOptions where option.source == setup.effectiveAP {
+          var chosen = setup
+          chosen.choose(option)
+          setups.append(chosen)
+          if chosen.offersWholeRobot {
+            chosen.wholeRobot = false
+            setups.append(chosen)
+            chosen.wholeRobot = true
+            setups.append(chosen)
+          }
+          chosen.wholeRobot = false
+          chosen.libraryBoard = true
+          if chosen.offersLibraryBoard { setups.append(chosen) }
+        }
+      }
+      for var setup in setups {
+        // The bundled MCU image first, then the user's own.
+        for own in [false, true] {
+          for slot in setup.mcuFiles + setup.linuxFiles {
+            if slot == .mcuImage {
+              setup[chosen: slot] = own ? file : nil
+            } else if slot != .bootDirectory && slot != .kernel {
+              setup[chosen: slot] = file
+            }
+          }
+          let request = try setup.request(scene: scene, bundled: bundled)
+          let archive = try TraceArchive(
+            api: trace, recordings: scratch.appendingPathComponent("recordings"),
+            telemetry: request.kind != .bench)
+          let configuration = try request.configuration(pace: 1, recordDescriptor: archive.descriptor)
+          do {
+            let session = try EngineSession(library, configuration: configuration)
+            try session.command(.pace(1))
+          } catch {
+            preconditionFailure(
+              "\(String(decoding: configuration, as: UTF8.self)): \(error.localizedDescription)")
+          }
+          opened += 1
+        }
+      }
+    }
+    precondition(opened > RobotChoice.all.count)
+    print("CHOICES_OPEN_OK \(opened) configurations")
+  }
 }

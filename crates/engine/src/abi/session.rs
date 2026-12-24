@@ -68,9 +68,10 @@ fn pace(value: &Value) -> Result<Pace, String> {
     match (value.as_str(), value.as_f64()) {
         (Some("real_time"), _) => Ok(Pace::RealTime),
         (Some("maximum"), _) => Ok(Pace::Maximum),
-        (None, Some(factor)) if factor >= 0.001 && factor.is_finite() => {
-            Ok(Pace::Factor(NonZeroU64::new((factor * 1000.0).round() as u64).ok_or("no such pace")?))
-        }
+        (None, Some(factor)) if factor >= 0.001 && factor.is_finite() => match (factor * 1000.0).round() as u64 {
+            1000 => Ok(Pace::RealTime),
+            thousandths => Ok(Pace::Factor(NonZeroU64::new(thousandths).ok_or("no such pace")?)),
+        },
         _ => Err("no such pace".into()),
     }
 }

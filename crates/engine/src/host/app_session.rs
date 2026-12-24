@@ -227,8 +227,7 @@ impl AppSession {
             robot_map: map.clone(),
             state_lines: true,
         };
-        let session = host.create_attached(SessionRole::Application, config, attach).sentence()?;
-        let states = session.info().sentence()?.capabilities.drive;
+        let (session, states) = host.create_attached(SessionRole::Application, config, attach).sentence()?;
         Ok(Self {
             states,
             host,

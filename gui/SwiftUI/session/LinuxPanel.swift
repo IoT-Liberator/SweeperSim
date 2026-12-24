@@ -334,9 +334,10 @@ final class LinuxOutput: @unchecked Sendable {
     }
   }
 
-  /// Archive and interpret what `next` gives, until it gives nil. A text that
-  /// cannot be kept is still read to its end, or the run would wait for ever.
-  func read(archive: TraceArchive, next: () throws -> Data?) {
+  /// Archive and interpret what `next` gives, until it gives nil, then archive
+  /// the line `last` has, if any. A text that cannot be kept is still read to
+  /// its end, or the run would wait for ever.
+  func read(archive: TraceArchive, next: () throws -> Data?, last: () -> String? = { nil }) {
     var framer = LinuxLineFramer()
     var failure: String?
     do {
@@ -353,6 +354,11 @@ final class LinuxOutput: @unchecked Sendable {
       framer.finish(emit: consume)
     } catch {
       failure = error.localizedDescription
+    }
+    if let line = last() {
+      do { try archive.write(contentsOf: Data((line + "\n").utf8)) } catch {
+        failure = failure ?? error.localizedDescription
+      }
     }
     do { try archive.close() } catch {
       failure = [failure, error.localizedDescription].compactMap { $0 }.joined(separator: "; ")
@@ -415,6 +421,8 @@ final class LinuxOutput: @unchecked Sendable {
 private final class SessionLink: @unchecked Sendable {
   /// Set and dropped on the control queue only.
   var session: EngineSession?
+  /// Why a command the run started with failed. The control queue's too.
+  var failure: String?
 }
 
 @MainActor @Observable
@@ -871,7 +879,9 @@ final class LinuxRun {
   /// What the run's thread brings back once its session stands.
   private struct Opened: @unchecked Sendable {
     let session: EngineSession
-    let archive: TraceArchive
+    let api: TraceLibrary
+    /// The bench keeps none: its states have no end.
+    let archive: TraceArchive?
     let truth: TruthReader?
     let physics: PhysicsReader?
     let live: RobotLiveReader?
@@ -911,28 +921,38 @@ final class LinuxRun {
     if !isBenchRun { first.append(.resume) }
     let bench = isBenchRun
     control.async { [weak self, first] in
+      var archive: TraceArchive?
       do {
         let runtime = try NativeRuntime.open(library: library)
         guard let trace = TraceLibrary.load(library) else { throw CocoaError(.executableLink) }
-        let archive = try TraceArchive(
-          api: trace, recordings: try recordings ?? Recordings.directory(), telemetry: !bench)
+        if !bench {
+          archive = try TraceArchive(
+            api: trace, recordings: try recordings ?? Recordings.directory(), telemetry: true)
+        }
         // The readers are made before the run: what is published by then
         // belongs to the run before it.
         let (truth, physics, live) = (
           runtime.truthReader(), runtime.physicsReader(bench: bench), bench ? nil : runtime.robotLiveReader())
         let session = try EngineSession(
-          runtime, configuration: request.configuration(pace: pace, recordDescriptor: archive.descriptor))
+          runtime, configuration: request.configuration(pace: pace, recordDescriptor: archive?.descriptor))
         link.session = session
-        let opened = Opened(session: session, archive: archive, truth: truth, physics: physics, live: live)
+        let opened = Opened(
+          session: session, api: trace, archive: archive, truth: truth, physics: physics, live: live)
         DispatchQueue.main.async {
           MainActor.assumeIsolated { self?.opened(opened, link: link, library: library) }
         }
         for command in first { try session.command(command) }
       } catch {
-        // End a text that is being read, then let the session go.
-        _ = try? link.session?.command(.stop)
-        link.session = nil
         let message = error.localizedDescription
+        if let session = link.session {
+          // The reader of the text records why, after what the run said.
+          link.failure = message
+          // End that text, then let the session go.
+          _ = try? session.command(.stop)
+          link.session = nil
+        } else {
+          try? archive?.write(contentsOf: Data((message + "\n").utf8))
+        }
         DispatchQueue.main.async {
           MainActor.assumeIsolated { self?.fail(link, message) }
         }
@@ -961,36 +981,36 @@ final class LinuxRun {
     physics.attach(library: library)
     truth = opened.truth
     physicsReader = opened.physics
-    rawOutputURL = opened.archive.url
-    if isBenchRun {
-      recording = LinuxRun.emptyRecording(opened.archive.api)
-      readBench(opened, link: link)
-    } else {
+    rawOutputURL = opened.archive?.url
+    recording = LinuxRun.emptyRecording(opened.api)
+    if let archive = opened.archive {
       robotLive.attach(opened.live)
       brushes.attach(physics.shared)
-      recording = LinuxRun.emptyRecording(opened.archive.api)
-      readText(opened, link: link)
+      readText(opened.session, archive: archive, link: link)
+    } else {
+      readBench(opened.session, link: link)
     }
   }
 
   /// The robot's text, read on a thread of its own and collected from here.
-  private func readText(_ opened: Opened, link: SessionLink) {
-    let output = LinuxOutput(trace: opened.archive.api)
+  private func readText(_ session: EngineSession, archive: TraceArchive, link: SessionLink) {
+    let output = LinuxOutput(trace: archive.api)
     let control = control
-    let (session, archive) = (opened.session, opened.archive)
     // The reader only writes into the collector. Archiving and parsing
     // happen on its thread, so a slow disk or layout never holds the lock
     // the simulation needs.
     let reader = Thread { [weak self] in
-      output.read(archive: archive, next: session.read)
-      // The text has ended: close the recording and ask how the run did.
-      control.async {
-        let result = Result { try session.command(.stop) }
-        DispatchQueue.main.async {
-          MainActor.assumeIsolated {
-            guard let self, self.link === link else { return }
-            self.ended = result
-          }
+      var result: Result<SessionReply, Error>?
+      // Once the text has ended, ask how the run did and record a failure.
+      output.read(archive: archive, next: session.read) {
+        let (reply, refused) = control.sync { (Result { try session.command(.stop) }, link.failure) }
+        result = reply
+        return refused ?? Self.problem(reply)
+      }
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let self, self.link === link else { return }
+          self.ended = result
         }
       }
     }
@@ -1029,12 +1049,16 @@ final class LinuxRun {
     }
   }
 
-  private func finish(_ result: Result<SessionReply, Error>, outputFailed: Bool) {
-    let problem: String?
+  /// Why the run did not end well, nil when it did.
+  nonisolated private static func problem(_ result: Result<SessionReply, Error>) -> String? {
     switch result {
-    case .success(let reply): problem = reply.error
-    case .failure(let error): problem = error.localizedDescription
+    case .success(let reply): reply.error
+    case .failure(let error): error.localizedDescription
     }
+  }
+
+  private func finish(_ result: Result<SessionReply, Error>, outputFailed: Bool) {
+    let problem = Self.problem(result)
     if let problem {
       if failure == nil { failure = problem }
       appendConsole([problem], mcu: [])
@@ -1055,33 +1079,41 @@ final class LinuxRun {
   /// The bench's states, one line each, read on a thread of its own. It hands
   /// over the next only when the last is shown, so a fast run waits for the
   /// window and not the other way round.
-  private func readBench(_ opened: Opened, link: SessionLink) {
+  private func readBench(_ session: EngineSession, link: SessionLink) {
     let control = control
-    let (session, archive) = (opened.session, opened.archive)
     let reader = Thread { [weak self] in
       let shown = DispatchSemaphore(value: 0)
       let decoder = JSONDecoder()
       var framer = LinuxLineFramer()
       var first = true
-      while let data = try? session.read() {
-        try? archive.write(contentsOf: data)
-        var states = [Result<Snapshot, Error>]()
-        framer.push(data) { line in states.append(Result { try decoder.decode(Snapshot.self, from: Data(line.utf8)) }) }
-        guard !states.isEmpty else { continue }
-        let starts = first
-        first = false
+      do {
+        while let data = try session.read() {
+          var states = [Result<Snapshot, Error>]()
+          framer.push(data) { line in states.append(Result { try decoder.decode(Snapshot.self, from: Data(line.utf8)) }) }
+          guard !states.isEmpty else { continue }
+          let starts = first
+          first = false
+          DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+              for (i, state) in states.enumerated() {
+                guard let self, self.link === link else { break }
+                self.takeBench(state, first: starts && i == 0)
+              }
+            }
+            shown.signal()
+          }
+          shown.wait()
+        }
+      } catch {
+        let message = error.localizedDescription
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
-            for (i, state) in states.enumerated() {
-              guard let self, self.link === link else { break }
-              self.takeBench(state, first: starts && i == 0)
-            }
+            guard let self, self.link === link else { return }
+            self.failBench(message)
           }
-          shown.signal()
         }
-        shown.wait()
+        return
       }
-      try? archive.close()
       control.async {
         let result = Result { try session.command(.stop) }
         DispatchQueue.main.async {
