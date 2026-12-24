@@ -43,7 +43,7 @@ struct SweeperSimApp: App {
       // There is one window and closing it quits, so the Window menu has no
       // entry that would open it.
       CommandGroup(replacing: .singleWindowList) {}
-      if let ui { SceneCommands(scenes: ui.scenes, run: ui.run) }
+      SceneCommands(scenes: .shared, run: ui?.run)
       CommandGroup(replacing: .appInfo) {
         Button(L.aboutItem(app: L.appName)) { AboutPanel.show() }
       }
