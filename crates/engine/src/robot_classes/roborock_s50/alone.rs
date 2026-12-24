@@ -28,6 +28,9 @@ pub(super) struct Alone {
     opts: mcu::Options,
     lines: Option<Lines>,
     state: Option<StateText>,
+    /// The fault the chip of an app's bench stopped on. The bench stays, with
+    /// the chip to be read, and does not run on.
+    halted: Option<String>,
     /// The session's name of the slot the chip fills.
     slot: String,
     scene: Arc<SceneState>,
@@ -174,6 +177,7 @@ impl Alone {
             opts,
             lines,
             state,
+            halted: None,
             reader: Reader::new(None, crate::host::board_slots(setup.robot()), None),
             slot,
             scene: setup.scene_state.clone(),
@@ -280,7 +284,7 @@ impl Alone {
 
     /// Write a line of the chip's state at its present tick; where the robot
     /// stands then, if it moves.
-    fn write_state(&mut self, failure: Option<&str>) -> Option<[f64; 3]> {
+    fn write_state(&mut self) -> Option<[f64; 3]> {
         let Some(state) = &mut self.state else { return None };
         let half = &mut self.half;
         let snapshot = half.world.is_moving().then(|| {
@@ -292,7 +296,7 @@ impl Alone {
         });
         let refused = state.refused.take();
         let mut text = String::new();
-        let error = failure.or(refused.as_deref());
+        let error = self.halted.as_deref().or(refused.as_deref());
         line_protocol::snapshot(half, true, error, snapshot.as_ref(), &mut text);
         // A reader that is gone takes nothing from the run.
         let _ = state.out.write_all(text.as_bytes());
@@ -368,7 +372,7 @@ impl Alone {
         }
         self.next_sample = half.ticks.saturating_add(self.sample_ticks);
         let pose = match self.state {
-            Some(_) => self.write_state(None),
+            Some(_) => self.write_state(),
             None => {
                 let (pose, _, _) = half.world.observe(half.ticks);
                 if half.world.has_room() {
@@ -419,11 +423,15 @@ impl Robot for Alone {
             return Ok(Advanced { now, show: false, refused: None });
         }
         let end = until.min((self.half.ticks / tick::PER_MS + 1) * tick::PER_MS);
-        while self.half.ticks < end {
+        while self.halted.is_none() && self.half.ticks < end {
             if let Err(error) = self.half.advance_batch(&self.opts, end) {
-                self.report(out);
-                self.write_state(Some(&error));
-                return Err(error);
+                // Only an app's bench outlives its chip.
+                if self.state.is_none() {
+                    self.report(out);
+                    return Err(error);
+                }
+                self.halted = Some(error);
+                self.write_state();
             }
         }
         let show = self.report(out);
@@ -446,7 +454,7 @@ impl Robot for Alone {
             },
             _ => return Err(InputError::refused("the MCU alone takes the panel's buttons, drives and a place")),
         }
-        self.write_state(None);
+        self.write_state();
         Ok(None)
     }
 
@@ -469,8 +477,12 @@ impl Robot for Alone {
         self.release();
         self.reply();
         if self.state.as_ref().is_some_and(|state| state.written != Some(self.half.ticks)) {
-            self.write_state(None);
+            self.write_state();
         }
+    }
+
+    fn halted(&self) -> bool {
+        self.halted.is_some()
     }
 
     fn trace(&mut self, on: bool) {

@@ -100,6 +100,8 @@ pub enum StopReason {
     End,
     /// The awaited [`Milestone`] came.
     Reached,
+    /// The robot's chip stopped on a fault and stays to be read.
+    Halted,
     Paused(PauseCause),
     Stopped,
     StepCompleted,

@@ -168,6 +168,10 @@ pub(crate) trait Robot {
     /// robot is loaded, when a run stops and before tracing goes off.
     fn settle(&mut self, _out: &mut Vec<Happening>) {}
     fn trace(&mut self, on: bool);
+    /// A chip stopped on a fault and the robot does not run on: the run pauses.
+    fn halted(&self) -> bool {
+        false
+    }
     /// All values as they stand. Changes nothing.
     fn observe(&self) -> Observed;
     /// Read an emulated processor without changing it.

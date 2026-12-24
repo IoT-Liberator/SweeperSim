@@ -7,6 +7,8 @@ extern crate sweepersim_engine;
 mod c_session;
 #[path = "common/files.rs"]
 mod files;
+#[path = "common/images.rs"]
+mod images;
 #[path = "common/talker.rs"]
 mod talker_image;
 
@@ -190,6 +192,44 @@ fn a_library_run_that_is_traced_lists_its_keys() {
     // The key's row, on press and on release.
     line(&mut session, &mut text, |l| l.starts_with("MCU_EVENTS [[") && l.ends_with(",8,1,0]]"));
     line(&mut session, &mut text, |l| l.starts_with("MCU_EVENTS [[") && l.ends_with(",8,0,0]]"));
+}
+
+/// The S50's MCU alone, running `image`.
+fn alone_with(temp: &Scratch, pace: &str, image: Vec<u8>) -> Value {
+    let mut config = alone(temp);
+    fs::write(temp.0.join("mcu.bin"), image).unwrap();
+    config["pace"] = json!(pace);
+    config
+}
+
+fn state_line(session: &mut Session, text: &mut String) -> Value {
+    serde_json::from_str(&line(session, text, |_| true)).unwrap()
+}
+
+#[test]
+fn a_bench_whose_mcu_halts_stays_open_and_says_why() {
+    let temp = Scratch::new();
+    let mut session = Session::open(&alone_with(&temp, "maximum", images::halting())).unwrap();
+    session.command(&json!("start")).unwrap();
+    let mut text = String::new();
+    let reply = session.command(&json!({"step": 1_000_000})).unwrap();
+    assert_eq!(reply["state"], "paused", "{reply}");
+    let halted = loop {
+        let state = state_line(&mut session, &mut text);
+        if !state["error"].is_null() {
+            break state;
+        }
+    };
+    assert_eq!(halted["regs"].as_array().unwrap().len(), 23);
+    // It answers what is asked of it, and does not run on.
+    for command in [json!({"step": 1_000_000}), json!({"input": {"drive": [0.1, 0.0]}}), json!("resume"), json!("info")] {
+        session.command(&command).unwrap_or_else(|why| panic!("{command}: {why}"));
+    }
+    while session.command(&json!("info")).unwrap()["state"] != "paused" {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(state_line(&mut session, &mut text)["error"], halted["error"]);
+    assert_eq!(session.command(&json!("stop")).unwrap()["state"], "stopped");
 }
 
 /// A recording that cannot be written is told when the run is stopped.

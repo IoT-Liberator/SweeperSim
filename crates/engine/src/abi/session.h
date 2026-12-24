@@ -86,7 +86,10 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
      "info"
      "stop"                     end the run, close its files and its text
    The reply is {"state": "created"|"paused"|"running"|"stopped"|"failed",
-   "robot": name, "ns": virtual time reached, "error": sentence or null}. */
+   "robot": name, "ns": virtual time reached, "error": sentence or null}.
+   "error" says why the run failed, or why its recording did not close. An MCU
+   alone whose chip stops on a fault does not fail: it pauses, and each line of
+   its state says why. */
 int32_t sweepersim_command_v1(sweepersim_session *session, const char *command_json,
     sweepersim_write reply, void *user);
 
