@@ -13,6 +13,7 @@ pub(crate) mod worker;
 pub(crate) mod tests;
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 /// A pin, a PWM output, a serial port or a value of a circuit, as the chip
 /// that named it knows it.
@@ -102,6 +103,21 @@ pub(crate) enum Happened {
     Reset { cause: ResetCause },
 }
 
+/// What running a chip has cost the host, for a run's closing account.
+/// Nothing its firmware sees depends on it.
+#[derive(Default)]
+pub(crate) struct HostCost {
+    /// How the emulation is reached.
+    pub describe: String,
+    pub quanta: u64,
+    /// Host time from posting a quantum to holding its reply.
+    pub wait: Duration,
+    /// Of that, the time the emulator itself spent.
+    pub worker: Duration,
+    /// Extra round trips for a full ring of events.
+    pub saturated: u64,
+}
+
 pub(crate) trait Processor {
     /// The point that a place name of the description's `sim:wires` means,
     /// such as `PB1`, `TIM3_CH4`, `PB10/TIM2_CH3` or `USART2` on an STM32, or
@@ -143,6 +159,10 @@ pub(crate) trait Processor {
     fn registers(&self) -> Vec<(&'static str, u64)>;
     /// Memory or peripheral registers, read without any effect on them.
     fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, String>;
+    /// The host's cost so far; nothing for a chip that does not count it.
+    fn report(&self) -> HostCost {
+        HostCost::default()
+    }
 }
 
 /// What can be asked of an emulated processor without changing it.

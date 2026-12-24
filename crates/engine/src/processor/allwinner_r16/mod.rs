@@ -7,13 +7,19 @@
 //! share of time it is high, driven by PWM0 or by the program, `pmic.dldo1` to
 //! `pmic.dldo4` in volts and, of each compass it was opened
 //! with, `NAME.field` in microtesla.
+//!
+//! What the emulation counts, as of the last slice: `cpu.irq` and `cpu.svc`
+//! exceptions, `cpu.executed` bytes of code, `cpu.idle` ticks slept, `cpu.slept`
+//! the ticks the last slice skipped, open when it did not sleep, and
+//! `UART2.sent` bytes, likewise for each port. `bus.trace` set high reports bus
+//! activity from the next slice on.
 
 mod library;
 #[cfg(test)]
 pub(crate) use library::{Port, Program};
 
 use super::worker::{Client, IpcStats, Start};
-use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
+use super::{Happened, HostCost, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
 use std::borrow::Cow;
 use std::path::Path;
@@ -40,6 +46,15 @@ const UARTS: u32 = SERIAL_PORTS;
 const PH0: Point = Point(7 * 32);
 /// PH0 as the share of time it is high, whichever way the program drives it.
 const PH0_SHARE: Point = Point(u32::MAX);
+/// The emulation's counters and switches, beside the points of the board.
+const IRQS: Point = Point(u32::MAX - 16);
+const SVCS: Point = Point(u32::MAX - 15);
+const EXECUTED: Point = Point(u32::MAX - 14);
+const IDLE: Point = Point(u32::MAX - 13);
+const SLEPT: Point = Point(u32::MAX - 12);
+const TRACE: Point = Point(u32::MAX - 11);
+/// Bytes a port has sent: this and the port's number.
+const SENT: u32 = u32::MAX - 8;
 const DIRECTORY_PROGRAM: &str = "sweepersim-unicorn-worker";
 
 /// Where the worker that emulates the chip is.
@@ -96,19 +111,6 @@ trait Core {
     fn restart(&mut self) -> Result<(), String>;
     fn cost(&self) -> IpcStats;
     fn describe(&self) -> String;
-}
-
-/// What a run reports about the chip that runs Linux, beside driving it.
-pub(crate) trait LinuxChip: Processor {
-    /// Counters of the emulation, as of the last slice.
-    fn counters(&self) -> &BoardStatus;
-    /// The ticks of its own clock that the last slice skipped, if the chip
-    /// spent it asleep.
-    fn slept(&self) -> Option<u64>;
-    fn cost(&self) -> IpcStats;
-    fn describe(&self) -> String;
-    /// Report bus activity from the next slice on.
-    fn trace(&mut self, on: bool);
 }
 
 impl Core for Client {
@@ -313,6 +315,22 @@ impl R16 {
     }
 }
 
+/// A counter or switch of the emulation by its name.
+fn counter(name: &str) -> Option<Point> {
+    Some(match name {
+        "cpu.irq" => IRQS,
+        "cpu.svc" => SVCS,
+        "cpu.executed" => EXECUTED,
+        "cpu.idle" => IDLE,
+        "cpu.slept" => SLEPT,
+        "bus.trace" => TRACE,
+        _ => {
+            let port = name.strip_prefix("UART")?.strip_suffix(".sent")?.parse::<u32>().ok()?;
+            Point(SENT + (port < UARTS).then_some(port)?)
+        }
+    })
+}
+
 /// The chip's words about its coprocessor and its power controller.
 fn notice(event: &Event) -> Option<Happened> {
     let (tick, port, value) = (event.tick, event.port, event.value);
@@ -354,6 +372,7 @@ impl Processor for R16 {
                 .map(|n| Point(UART + n)),
             PointKind::Circuit => chip::point(name)
                 .filter(|n| (SUPPLY_POINTS..CIRCUIT_POINTS).contains(n))
+                .or_else(|| counter(name).map(|point| point.0))
                 .or_else(|| {
                     let part = name.strip_suffix(".field")?;
                     self.compasses.iter().find(|c| c.name == part).map(|c| c.field.point)
@@ -423,6 +442,9 @@ impl Processor for R16 {
     }
 
     fn set(&mut self, point: Point, value: Value) {
+        if point == TRACE {
+            self.trace = value == Value::Level(true);
+        }
         let compass = self.compasses.iter_mut().find(|c| c.field.point == point.0);
         if let (Some(compass), Value::Numbers(field)) = (compass, value) {
             if let Ok(field) = <[f64; 3]>::try_from(field) {
@@ -432,7 +454,16 @@ impl Processor for R16 {
     }
 
     fn get(&self, point: Point) -> Value {
+        let count = |n: u64| Value::Numbers(vec![n as f64]);
+        let status = self.core.status();
         match point {
+            IRQS => count(status.counters.irq),
+            SVCS => count(status.counters.exceptions[2]),
+            EXECUTED => count(status.counters.executed),
+            IDLE => count(status.idle),
+            SLEPT => self.slept.map_or(Value::Open, count),
+            TRACE => Value::Level(self.trace),
+            Point(n) if n >= SENT && n < SENT + UARTS => count(status.counters.uart_tx[(n - SENT) as usize]),
             PH0_SHARE => match self.core.value(PH0.0) {
                 Value::Level(high) => Value::Share(f64::from(u8::from(high))),
                 driven => driven,
@@ -479,27 +510,10 @@ impl Processor for R16 {
             .map(Cow::Borrowed)
             .ok_or_else(|| format!("no memory at {from:#x}+{bytes}"))
     }
-}
 
-impl LinuxChip for R16 {
-    fn counters(&self) -> &BoardStatus {
-        self.core.status()
-    }
-
-    fn slept(&self) -> Option<u64> {
-        self.slept
-    }
-
-    fn cost(&self) -> IpcStats {
-        self.core.cost()
-    }
-
-    fn describe(&self) -> String {
-        self.core.describe()
-    }
-
-    fn trace(&mut self, on: bool) {
-        self.trace = on;
+    fn report(&self) -> HostCost {
+        let IpcStats { quanta, wait, worker, saturated } = self.core.cost();
+        HostCost { describe: self.core.describe(), quanta, wait, worker, saturated }
     }
 }
 

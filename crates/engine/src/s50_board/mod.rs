@@ -15,8 +15,6 @@
 //! slice boundary, so AP bytes reach the MCU one slice (0.5 ms) later. What
 //! is exchanged depends on virtual time alone, never on which thread
 //! finished first, so a parallel run is as reproducible as a serial one.
-//!
-//! The AP is a [`LinuxChip`]: a processor like the MCU.
 
 mod ap_speed;
 mod apps_text;
@@ -54,8 +52,8 @@ use mcu_link::*;
 use taps::*;
 
 use crate::processor::{
-    allwinner_r16::{Boot, LinuxChip, Options as ChipOptions, WorkerConfig, R16},
-    Happened, Inspect, Inspected, Point, Processor, Value,
+    allwinner_r16::{Boot, Options as ChipOptions, WorkerConfig, R16},
+    Happened, HostCost, Inspect, Inspected, Point, Processor, Reading, Value,
 };
 use crate::observe::telemetry::Recorder as Telemetry;
 use crate::robot_classes::roborock_s50::link::{ApInputs, FromMcu, Mcu, RaySample};

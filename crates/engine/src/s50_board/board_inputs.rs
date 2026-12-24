@@ -61,7 +61,7 @@ impl Board {
     pub(crate) fn set_tracing(&mut self, on: bool) {
         self.tap.on = on;
         self.linux_tap.on = on;
-        self.chip.trace(on);
+        self.chip.set(self.points.bus_trace, Value::Level(on));
     }
 
     /// The run stands here: report the events gathered so far. The wall time

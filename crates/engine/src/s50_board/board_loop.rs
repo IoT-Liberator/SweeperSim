@@ -2,7 +2,6 @@
 //! One scheduling slice of the application processor, and the loop over them.
 
 use super::*;
-use crate::processor::Reading;
 
 /// What a run keeps from one slice to the next, beside the board itself.
 pub(crate) struct Turns {
@@ -68,7 +67,7 @@ impl Board {
         // A parallel launch already committed the peer to the next boundary.
         // Match that actual lead (possibly a shortened slice) on both wires.
         let phase = self.link.last.unwrap_or(0).saturating_sub(self.ticks);
-        self.ticks = self.chip.counters().ticks;
+        self.ticks = AP_CLOCK.cycles(self.chip.now());
         for event in happened.drain(..) {
             match event {
                 Happened::Byte { at, port, byte } if port == self.points.console => {
@@ -107,7 +106,7 @@ impl Board {
         self.console_pending &= !drained;
         self.drain_uart0(drained, out)?;
         finished?;
-        Ok(self.chip.slept())
+        Ok(self.chip.get(self.points.slept).number().map(|ticks| ticks as u64))
     }
 
     /// One slice of the board, with what is due before it; `false` when the
@@ -202,7 +201,7 @@ impl Board {
         let manual = !self.auto_clean;
         let landed = self.collect(out);
         if let Some(stop) = self.stop.take() {
-            return Err(format!("{stop} PC={:08x}", self.chip.counters().pc));
+            return Err(format!("{stop} PC={:08x}", self.pc()));
         }
         landed?;
         if manual || self.quit {

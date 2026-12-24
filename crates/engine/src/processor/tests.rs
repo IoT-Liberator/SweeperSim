@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{allwinner_r16::{LinuxChip, Options, R16}, stm32f103::F103, Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value};
+use super::{allwinner_r16::{Options, R16}, stm32f103::F103, Circuit, Happened, PointKind, Processor, Reading, ResetCause, Value};
 use crate::{processor::stm32f103::VDDA, tick::PER_MS};
 
 /// Our own F103 image: enable USART2 and PB0, then for every received byte
@@ -359,12 +359,13 @@ fn the_r16_promises_nothing_while_its_guest_may_sleep() {
         assert_eq!(chip.begin(PER_MS / 2).unwrap(), PER_MS / 2, "it runs code");
         // The timer's instructions cost a few ticks of their own.
         assert!(chip.finish(&mut out).unwrap() >= PER_MS / 2);
-        assert_eq!(chip.slept(), None);
+        let slept = chip.point("cpu.slept", PointKind::Circuit).unwrap();
+        assert_eq!(chip.get(slept), Value::Open);
         assert_eq!(chip.begin(PER_MS).unwrap(), chip.now(), "it may sleep");
         let stopped = chip.finish(&mut out).unwrap();
         // The timer wakes it, 2 ms after it was armed in the first 0.5 ms.
         assert!(stopped > 2 * PER_MS && stopped < 3 * PER_MS, "{stopped}");
-        assert!(chip.slept().is_some_and(|skipped| skipped > 0));
+        assert!(chip.get(slept).number().is_some_and(|skipped| skipped > 0.0));
     }
 }
 
@@ -374,7 +375,7 @@ fn the_r16_says_that_its_worker_died_and_keeps_its_time() {
     let mut chip = r16(linux_guest(), Options::default());
     chip.begin(PER_MS).unwrap();
     chip.finish(&mut Vec::new()).unwrap();
-    let pid = chip.describe().split_once("pid=").unwrap().1.split(' ').next().unwrap().to_owned();
+    let pid = chip.report().describe.split_once("pid=").unwrap().1.split(' ').next().unwrap().to_owned();
     let kill = if cfg!(windows) { ("taskkill", ["/F", "/PID"]) } else { ("kill", ["-9", "--"]) };
     assert!(std::process::Command::new(kill.0).args(kill.1).arg(pid).status().unwrap().success());
     // Posting may still succeed; the end of the slice cannot.

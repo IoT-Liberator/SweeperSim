@@ -3,7 +3,7 @@
 //! tick at which the board made it; one that happened at another moment says
 //! when itself. Times in seconds or nanoseconds are the board's virtual time.
 
-use super::RaySample;
+use super::{HostCost, RaySample};
 
 /// The board's moment of the MCU tick `mcu`, in simulator ticks, given the AP
 /// and MCU tick of the instant the link opened; unknown before that. `at` in a
@@ -63,7 +63,7 @@ pub(crate) enum Report {
     CpuTotals { irq: u64, svc: u64, virtual_s: f64, wall_s: f64 },
     LinkTotals(LinkTotals),
     ClockTotals(Clocks),
-    Worker(Box<WorkerTotals>),
+    Worker(Box<HostCost>),
     Coupling { slices: u64, with_ap_bytes: u64, caught_up: u64, ap_waited_s: f64, mcu_host_s: f64 },
 
     // The answers to the commands of a run.
@@ -152,12 +152,4 @@ pub(crate) struct Clocks {
     pub sync_gap_us: f64,
     pub sync_peak_us: f64,
     pub sleep_gap_peak_us: f64,
-}
-
-pub(crate) struct WorkerTotals {
-    pub describe: String,
-    pub quanta: u64,
-    pub wait: std::time::Duration,
-    pub worker: std::time::Duration,
-    pub saturated: u64,
 }

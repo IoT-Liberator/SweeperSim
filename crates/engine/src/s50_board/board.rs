@@ -76,6 +76,15 @@ pub(super) struct Points {
     pub(super) compasses: Vec<Point>,
     /// DLDO1 to DLDO4.
     supplies: [Point; 4],
+    /// What the emulation counts.
+    pub(super) irqs: Point,
+    pub(super) svcs: Point,
+    pub(super) executed: Point,
+    pub(super) idle: Point,
+    pub(super) slept: Point,
+    pub(super) mcu_sent: Point,
+    /// Set high for bus events.
+    pub(super) bus_trace: Point,
 }
 
 impl Points {
@@ -97,6 +106,13 @@ impl Points {
                 chip.point("pmic.dldo3", Circuit)?,
                 chip.point("pmic.dldo4", Circuit)?,
             ],
+            irqs: chip.point("cpu.irq", Circuit)?,
+            svcs: chip.point("cpu.svc", Circuit)?,
+            executed: chip.point("cpu.executed", Circuit)?,
+            idle: chip.point("cpu.idle", Circuit)?,
+            slept: chip.point("cpu.slept", Circuit)?,
+            mcu_sent: chip.point("UART2.sent", Circuit)?,
+            bus_trace: chip.point("bus.trace", Circuit)?,
         })
     }
 
@@ -114,7 +130,7 @@ pub(super) fn board_circuits(compass: &compass::Compass) -> Vec<sweepersim_worke
 pub(crate) struct Board {
     pub(super) image_sha256: String,
     /// The AP.
-    pub(super) chip: Box<dyn LinuxChip>,
+    pub(super) chip: Box<dyn Processor>,
     /// Where the AP meets the rest of the board.
     pub(super) points: Points,
     /// The AP's events of one slice; kept for its storage.
@@ -263,14 +279,14 @@ impl Board {
     }
 
     pub(super) fn with_processors(
-        config: &Config, chip: Box<dyn LinuxChip>, mcu: Box<dyn Mcu>, compass: compass::Compass,
+        config: &Config, chip: Box<dyn Processor>, mcu: Box<dyn Mcu>, compass: compass::Compass,
         image_sha256: String, target: Option<u64>,
     ) -> Result<Self, String> {
         let now = Instant::now();
         let points = Points::of(chip.as_ref(), &compass)?;
         Ok(Self {
             image_sha256,
-            ticks: chip.counters().ticks,
+            ticks: AP_CLOCK.cycles(chip.now()),
             slice_bytes: config.ap_speed.slice_bytes(),
             chip,
             points,
@@ -328,6 +344,16 @@ impl Board {
 
     pub(super) fn ticks(&self) -> u64 {
         self.ticks
+    }
+
+    /// One of the AP's counters.
+    pub(super) fn count(&self, point: Point) -> u64 {
+        self.chip.get(point).number().map_or(0, |n| n as u64)
+    }
+
+    /// Where the AP's program stands; 0 where no CPU is emulated.
+    pub(super) fn pc(&self) -> u64 {
+        self.chip.registers().into_iter().find(|(name, _)| *name == "pc").map_or(0, |(_, pc)| pc)
     }
 
     pub(super) fn seconds_now(&self) -> f64 {
