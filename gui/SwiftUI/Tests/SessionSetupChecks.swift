@@ -279,7 +279,7 @@ extension SessionChecks {
     precondition(House.smallRoom.url(resources: nil)!.path.hasSuffix("scenes/room.json"))
 
     // Persistence: a house picked here is remembered as any opened scene.
-    let suite = "org.iotliberator.sweepersim.setup-checks.\(UUID().uuidString)"
+    let suite = "org.iot-liberator.sweepersim.setup-checks.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     func reopened() -> SceneLibrary {

@@ -7,7 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 [ $# -eq 1 ] || { echo "usage: $0 PREFIX" >&2; exit 2; }
-app=org.iotliberator.SweeperSim
+# The domain is iot-liberator.org; an application ID may not have a hyphen there.
+app=org.iot_liberator.SweeperSim
 files=$1
 bin=$files/lib/sweepersim
 licenses=$files/share/licenses/$app

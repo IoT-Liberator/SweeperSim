@@ -19,9 +19,9 @@ The extra channels exist for board runs only; firmware library runs write
 
 On macOS each run gets `linux-UUID.tlm` beside its console text
 `linux-UUID.stdout` in
-`~/Library/Application Support/org.iotliberator.sweepersim/recordings/`. Another
+`~/Library/Application Support/org.iot-liberator.sweepersim/recordings/`. Another
 folder, first match wins: the variable `SWEEPERSIM_RECORDINGS_DIR` at launch;
-`defaults write org.iotliberator.sweepersim RecordingsDirectory /path/to/folder`;
+`defaults write org.iot-liberator.sweepersim RecordingsDirectory /path/to/folder`;
 `SWEEPERSIM_RECORDINGS_DIR` set while building the app.
 
 ```sh
@@ -53,7 +53,7 @@ sections) after checking every record and the index. With `--stream` it writes
 CSV.
 
 ```sh
-run="$HOME/Library/Application Support/org.iotliberator.sweepersim/recordings/linux-UUID"
+run="$HOME/Library/Application Support/org.iot-liberator.sweepersim/recordings/linux-UUID"
 python3 tools/telemetry/telemetry.py "$run.tlm"
 python3 tools/telemetry/telemetry.py --list-channels
 python3 tools/telemetry/telemetry.py "$run.tlm" --start 5 --end 25 --stream sample \

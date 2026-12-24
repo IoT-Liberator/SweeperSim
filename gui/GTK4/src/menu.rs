@@ -250,7 +250,7 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
                     .version(env!("CARGO_PKG_VERSION"))
                     .copyright(&s::about_copyright("2026"))
                     .license_type(gtk::License::Apache20)
-                    .application_icon("org.iotliberator.SweeperSim")
+                    .application_icon("org.iot_liberator.SweeperSim")
                     .build()
                     .present(Some(&w))
             }
