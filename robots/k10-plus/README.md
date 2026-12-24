@@ -35,6 +35,7 @@ The last column names what the figure sets in `robot.sdf`; "a check" sets nothin
 | Way for each encoder pulse | 0.31 mm (0.29 to 0.33), 44 readings | simulator | `ticks_per_wheel_revolution` |
 | Scanner speed | 312 rpm (a turn every 192 ms, 99 %: 203 ms), 5060 readings | room | `update_rate` |
 | Scanner points a turn | 400 | logs | `samples` |
+| Scanner angle zero | 124.4 degrees clockwise from forward, within a few degrees: in the software's scans, ahead is at 55 degrees | room, simulator | `zero` of the scanner |
 | Wall sensor reading | 15, constant, 7006 readings | logs | the sensor is left out |
 | Vertical acceleration while running | 10.0 m/s² (9.1 to 11.0), 7030 readings | logs | not modelled |
 | Gyro bias | about 0.9 on two axes, unit not known, 81 readings | logs | not modelled |
