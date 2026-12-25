@@ -5,6 +5,7 @@
 //! session drives the robot it opens through [`Robot`].
 
 mod custom;
+mod image_lock;
 pub(crate) mod library;
 mod mijia_g1;
 pub(crate) mod roborock_s50;

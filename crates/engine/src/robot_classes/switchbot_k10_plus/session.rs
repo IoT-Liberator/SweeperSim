@@ -9,7 +9,7 @@ use crate::{
     processor::{rk3308, Inspect, Inspected},
     robot::Role,
     robot::Robot as Description,
-    robot_classes::{Advanced, Happening, InputError, Observed, Processors, Robot, Setup, IMAGE_BUTTONS},
+    robot_classes::{image_lock::ImageLock, Advanced, Happening, InputError, Observed, Processors, Robot, Setup, IMAGE_BUTTONS},
     session::*,
     tick,
 };
@@ -47,6 +47,8 @@ pub(super) struct Running {
     next_sample: u64,
     end: Option<u64>,
     told: Vec<Told>,
+    /// The flash image the guest writes to; freed after the worker is gone.
+    _image: Option<ImageLock>,
 }
 
 impl Running {
@@ -60,6 +62,7 @@ impl Running {
             Some(ImageArtifacts::Kernel { image, tree, initrd }) => (Some((image.clone(), tree.clone())), initrd.clone(), None),
             _ => return Err(format!("slot {slot} boots from a flash image, or from a kernel and its device tree")),
         };
+        let image = flash.as_deref().map(ImageLock::take).transpose()?;
         let chip = rk3308::Rk3308::open(rk3308::Config {
             program: rk3308::locate(None)?,
             ram_bytes: RAM_BYTES,
@@ -84,6 +87,7 @@ impl Running {
             next_sample: sample_step,
             end: setup.end,
             told: Vec::new(),
+            _image: image,
         })
     }
 

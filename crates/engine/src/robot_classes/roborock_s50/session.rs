@@ -8,6 +8,7 @@ use crate::{
     observe::readouts::Readouts,
     processor::{allwinner_r16::AP_CLOCK, Inspect, Inspected},
     robot_classes::{
+        image_lock::ImageLock,
         roborock_s50::{MapRequest, Options},
         Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup,
     },
@@ -113,6 +114,8 @@ pub(super) struct Running {
     /// The Linux half has given its totals: the run is over.
     closed: bool,
     failed: bool,
+    /// The flash image the guest writes to; freed after the worker is gone.
+    _image: Option<ImageLock>,
 }
 
 /// What the MCU half runs.
@@ -191,6 +194,10 @@ impl Running {
     pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
         let (config, motion) = config(&setup)?;
         let slots = crate::host::board_slots(&config.robot);
+        let image = match &config.boot {
+            BootSource::Flash(image) => Some(ImageLock::take(image)?),
+            BootSource::Directory(_) => None,
+        };
         let ClassOptions::RoborockS50(mut options) = std::mem::take(&mut setup.options) else {
             unreachable!("config read them")
         };
@@ -238,6 +245,7 @@ impl Running {
             map_request: options.robot_map.clone(),
             closed: false,
             failed: false,
+            _image: image,
         };
         let mut opening = Vec::new();
         running.drive(&mut opening, |halves, listener| {
