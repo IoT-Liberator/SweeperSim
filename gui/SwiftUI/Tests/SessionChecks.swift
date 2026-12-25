@@ -829,6 +829,40 @@ struct SessionChecks {
     print("QUIT_OK the recording is whole when the quit is answered, loading and running")
   }
 
+  /// Lost physics samples are counted apart from the other rows that were
+  /// lost: the engine's own loss mark, and what a long run no longer keeps.
+  @MainActor static func checkLostRows(runtime: URL) async throws {
+    var mark = sweepersim_mark_v1()
+    mark.kind = UInt32(SWEEPERSIM_MARK_LOSS)
+    mark.value = 5
+    var translation = RunTranslation(run: 1)
+    var told = RunUpdate()
+    translation.take(marks: [mark], &told)
+    precondition(told.eventsLost == 5 && told.samplesLost == 0, "\(told.eventsLost) events, \(told.samplesLost) samples")
+
+    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let library = runtime.deletingLastPathComponent().appendingPathComponent("libminimal_universal.dylib")
+    let request = SessionRequest(
+      kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)], seconds: 60)
+    let session = try EngineSession(NativeRuntime.open(library: runtime), configuration: request.configuration(pace: 0, record: nil))
+    try session.command(.start)
+    try session.command(.resume)
+    try await until(within: 120) { (try? session.command(.info).ns) ?? 0 >= 60_000_000_000 }
+    var update = RunUpdate()
+    try translation.collect(session, into: Snapshots(), &update)
+    let steps = Int(update.physics.last!.sequence)
+    precondition(
+      update.samplesLost > 0 && update.samplesLost == steps - update.physics.count,
+      "\(update.samplesLost) samples lost of \(steps), \(update.physics.count) here, \(update.eventsLost) events")
+    let run = LinuxRun()
+    run.physics.attach(library: runtime)
+    run.apply(update)
+    run.apply(told)
+    precondition(
+      run.physics.dropped == UInt64(update.samplesLost) && run.physics.eventsLost == UInt64(update.eventsLost + 5))
+    print("LOST_ROWS_OK \(update.samplesLost) samples and \(update.eventsLost + 5) events, apart")
+  }
+
   /// A run of the app and the same run on the command line record the same
   /// lines; only the summary's times differ.
   @MainActor static func checkRecordingEqualsCommandLine(runtime: URL, command: URL) async throws {
@@ -883,10 +917,10 @@ struct SessionChecks {
     }
   }
 
-  @MainActor static func until(line: UInt = #line, _ condition: () -> Bool) async throws {
+  @MainActor static func until(within: Double = 30, line: UInt = #line, _ condition: () -> Bool) async throws {
     let start = ProcessInfo.processInfo.systemUptime
     while !condition() {
-      precondition(ProcessInfo.processInfo.systemUptime - start < 30, "timed out, line \(line)")
+      precondition(ProcessInfo.processInfo.systemUptime - start < within, "timed out, line \(line)")
       try await Task.sleep(nanoseconds: 5_000_000)
     }
   }
@@ -1185,6 +1219,7 @@ struct SessionChecks {
     if let viewLibrary { try checkEveryChoiceOpens(runtime: viewLibrary) }
     if let viewLibrary { try await checkProcessorSelection(runtime: viewLibrary) }
     if let viewLibrary { try await checkRecordedFailures(runtime: viewLibrary) }
+    if let viewLibrary { try await checkLostRows(runtime: viewLibrary) }
     if let viewLibrary { try await checkFilesClosedAtQuit(runtime: viewLibrary) }
     if let viewLibrary, let command = ProcessInfo.processInfo.environment["SWEEPERSIM_CLI"] {
       try await checkRecordingEqualsCommandLine(runtime: viewLibrary, command: URL(fileURLWithPath: command))

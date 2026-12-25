@@ -666,7 +666,7 @@ final class LinuxRun {
   func apply(_ update: RunUpdate) {
     appendConsole(update.linux.lines, mcu: update.mcu.lines,
       linuxTotal: update.linux.total, mcuTotal: update.mcu.total)
-    physics.append(update.physics, lost: update.lost)
+    physics.append(update.physics, lost: update.samplesLost, eventsLost: update.eventsLost)
     brushes.collect(physics)
     // Only the emulated board takes a key at its own time; a library's keys
     // are those the window sent.

@@ -36,8 +36,10 @@ struct PhysicsV1: Sendable, Equatable {
 @MainActor final class PhysicsHistory: ObservableObject {
   static let capacity = 48_000
   @Published private(set) var revision = 0
-  /// Samples and events the run told that never reached the history.
+  /// Samples the run told that never reached the history.
   private var missed: UInt64 = 0
+  /// Rows of the run other than samples that were lost, told beside them.
+  private(set) var eventsLost: UInt64 = 0
   private(set) var shared: NativeView?
   var count: Int { Int(shared?.summary.count ?? 0) }
   var dropped: UInt64 { (shared?.summary.dropped ?? 0) + missed }
@@ -51,10 +53,15 @@ struct PhysicsV1: Sendable, Equatable {
   func clear() {
     shared?.clear()
     missed = 0
+    eventsLost = 0
     revision += 1
   }
 
-  func append(_ samples: [PhysicsV1], lost: Int) {
+  func append(_ samples: [PhysicsV1], lost: Int, eventsLost events: Int = 0) {
+    if events > 0 {
+      eventsLost += UInt64(events)
+      revision += 1
+    }
     guard let shared, !samples.isEmpty || lost > 0 else { return }
     // The view takes at most its own capacity at once.
     for start in stride(from: 0, to: samples.count, by: Self.capacity) {

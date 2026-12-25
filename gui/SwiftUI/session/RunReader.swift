@@ -46,8 +46,10 @@ struct RunUpdate: Sendable {
   /// The span of MCU ticks in which transfers were lost.
   var transfersLost: (from: UInt64, to: UInt64)?
   var physics = [PhysicsV1]()
-  /// Physics samples, and events of the run, that were lost.
-  var lost = 0
+  /// Physics samples that were lost.
+  var samplesLost = 0
+  /// Rows of everything else told that were lost, the engine's own included.
+  var eventsLost = 0
   var progress: sweepersim_progress_v1?
   var bench: BenchState?
   /// The last of the run, with where it then stood.
@@ -120,13 +122,13 @@ struct RunTranslation {
     try collectPoses(session, &update)
     try collectPhysics(session, snapshots, &update)
     var signalled = [sweepersim_signal_v1]()
-    update.lost += try session.history(SWEEPERSIM_READ_SIGNALS, &signalCursor, &signalRows) { signalled += $0 }
+    update.eventsLost += try session.history(SWEEPERSIM_READ_SIGNALS, &signalCursor, &signalRows) { signalled += $0 }
     var marked = [sweepersim_mark_v1]()
-    update.lost += try session.history(SWEEPERSIM_READ_MARKS, &markCursor, &markRows) { marked += $0 }
+    update.eventsLost += try session.history(SWEEPERSIM_READ_MARKS, &markCursor, &markRows) { marked += $0 }
     var pins = [sweepersim_pin_v1]()
     let pinsLost = try session.history(SWEEPERSIM_READ_PINS, &pinCursor, &pinRows) { pins += $0 }
     var lines = [sweepersim_console_v1]()
-    update.lost += try session.history(SWEEPERSIM_READ_CONSOLE, &consoleCursor, &consoleRows) { lines += $0 }
+    update.eventsLost += try session.history(SWEEPERSIM_READ_CONSOLE, &consoleCursor, &consoleRows) { lines += $0 }
     // The names come after the rows whose ids they hold.
     _ = try session.history(SWEEPERSIM_READ_NAMES, &nameCursor, &nameRows) { rows in
       for row in rows {
@@ -136,6 +138,7 @@ struct RunTranslation {
     }
     take(signals: signalled, &update)
     take(marks: marked, &update)
+    update.eventsLost += pinsLost
     take(pins: pins, lost: pinsLost, &update)
     take(console: lines, &update)
     try collectStates(session, snapshots, &update)
@@ -143,7 +146,8 @@ struct RunTranslation {
 
   private mutating func collectPoses(_ session: EngineSession, _ update: inout RunUpdate) throws {
     var newest: sweepersim_pose_v1?
-    update.lost += try session.history(SWEEPERSIM_READ_POSES, &poseCursor, &poseRows) { newest = $0.last }
+    // Only the newest pose is shown: the ones before it are not missed.
+    _ = try session.history(SWEEPERSIM_READ_POSES, &poseCursor, &poseRows) { newest = $0.last }
     update.pose = newest
     if let rows = try session.latest(SWEEPERSIM_READ_TRAIL, &trailRevision, &trailRows) {
       update.trail = rows.map { CGPoint(x: $0.x, y: $0.y) }
@@ -154,7 +158,7 @@ struct RunTranslation {
     throws
   {
     var samples = [PhysicsV1]()
-    update.lost += try session.history(SWEEPERSIM_READ_PHYSICS, &physicsCursor, &physicsRows) { rows in
+    update.samplesLost += try session.history(SWEEPERSIM_READ_PHYSICS, &physicsCursor, &physicsRows) { rows in
       for row in rows {
         // Steps counted anew are another world's.
         if row.sequence <= sequence { epoch += 1 }
@@ -181,13 +185,13 @@ struct RunTranslation {
     }
   }
 
-  private func take(marks rows: [sweepersim_mark_v1], _ update: inout RunUpdate) {
+  func take(marks rows: [sweepersim_mark_v1], _ update: inout RunUpdate) {
     for row in rows {
       switch row.kind {
       case SWEEPERSIM_MARK_KEY where Int(row.id) < channels.count:
         update.keys.append((channels[Int(row.id)], row.value != 0))
       case SWEEPERSIM_MARK_PAUSED: update.paused = true
-      case SWEEPERSIM_MARK_LOSS: update.lost += Int(row.value)
+      case SWEEPERSIM_MARK_LOSS: update.eventsLost += Int(row.value)
       default: break
       }
     }
