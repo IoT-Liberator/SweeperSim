@@ -47,7 +47,8 @@ pub(super) fn build_input(
     // No argument is dropped without a word.
     let takes: &[&str] = match args["kind"].as_str() {
         Some("fault") => &["fault", "target", "values", "active", "at_ms", "for_ms"],
-        Some("uart") => &["text", "bytes_hex", "at_ms"],
+        Some("uart") => &["port", "text", "bytes_hex", "at_ms"],
+        Some("drive") => &["forward_m_s", "yaw_rad_s", "at_ms"],
         _ => &["button", "hold", "at_ms"],
     };
     let unused = args.as_object().into_iter().flatten().map(|(k, _)| k.as_str())
@@ -63,8 +64,18 @@ pub(super) fn build_input(
             return Err(Fail::new("unsupported", "Firmware libraries have no UART input.")
                 .hint("UART bytes reach the application processor of board sessions only."));
         }
-        let bytes = uart_bytes(args)?;
-        json!({"bytes":bytes})
+        let mut input = json!({"bytes":uart_bytes(args)?});
+        if let Some(port) = args.get("port") {
+            input["port"] = port.clone();
+        }
+        input
+    } else if args["kind"] == "drive" {
+        if !board {
+            return Err(Fail::new("unsupported", "Firmware libraries drive their own wheels.")
+                .hint("Speeds are asked of the microcontroller alone in a board session."));
+        }
+        let speed = |name: &str| args[name].as_f64().ok_or_else(|| invalid("A drive input needs forward_m_s and yaw_rad_s."));
+        json!({"forward_m_s":speed("forward_m_s")?,"yaw_rad_s":speed("yaw_rad_s")?})
     } else {
         let button = args["button"].as_str().ok_or_else(|| invalid("A button input needs button."))?;
         let hold = args["hold"].as_str().ok_or_else(|| invalid("A button input needs hold, such as \"200ms\"."))?;

@@ -461,6 +461,29 @@ fn the_mcu_alone_runs_and_steps() {
     assert!(state["board"]["battery.voltage"].is_number(), "{state}");
 }
 
+#[test]
+fn the_mcu_alone_is_driven_and_given_bytes() {
+    let ws = Scratch::new("driven");
+    std::fs::write(ws.0.join("echo.bin"), echo_image::echo()).unwrap();
+    let mut c = open_server(&ws);
+    register(&mut c, "echo", "mcu_image", "echo.bin");
+    let made = c.ok("session_create", json!({"model":"roborock_s50","scene":"room","slots":{"mcu":"echo"}}));
+    let key = json!({"session":made["session"],"generation":made["generation"]});
+    c.ok("sim_run", with(&key, json!({"for_ms":100})));
+    let inputs = [
+        json!({"kind":"drive","forward_m_s":0.1,"yaw_rad_s":0.0}),
+        json!({"kind":"uart","port":"mcu.usart2.rx","bytes_hex":"c3"}),
+        json!({"kind":"fault","fault":"bin_removed","target":"bin"}),
+    ];
+    let tickets: Vec<Value> = inputs.iter().map(|input| c.ok("input_send", with(&key, input.clone()))["ticket"].clone()).collect();
+    c.ok("sim_run", with(&key, json!({"for_ms":100})));
+    let status = c.ok("session_status", json!({"session":made["session"],"input_tickets":tickets}));
+    for input in status["inputs"].as_array().unwrap() {
+        assert_eq!(input["status"], "applied", "{status}");
+    }
+    c.fails("input_send", with(&key, json!({"kind":"uart","text":"x"})), "unsupported");
+}
+
 /// Processor slots chosen one by one: register libraries and an emulated MCU image.
 #[test]
 fn board_sessions() {
