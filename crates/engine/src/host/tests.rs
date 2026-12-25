@@ -783,4 +783,14 @@ fn parts_that_only_stand_in_are_not_the_robots() {
     let k10 = listed.iter().find(|r| r.model.id == "switchbot_k10_plus").unwrap();
     assert!(k10.geometry.dock_receivers.is_empty());
     assert_eq!(robot_facts("switchbot_k10_plus").unwrap().contacts_ahead_m, None);
+    // A firmware library has its own pack, and nothing of a station.
+    let names = firmware_names(Some("switchbot_k10_plus")).unwrap();
+    for name in ["dock_ir.", "dock.", "adapter.", "charger."] {
+        assert!(!names.contains(name), "{name} in {names}");
+    }
+    assert!(names.contains("input  battery.voltage"), "{names}");
+    let s50 = firmware_names(Some("roborock_s50")).unwrap();
+    for name in ["dock_ir.top.level", "dock.present", "adapter.voltage", "charger.gate", "charger.charging"] {
+        assert!(s50.contains(name), "{name} is missing");
+    }
 }

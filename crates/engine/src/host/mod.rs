@@ -386,7 +386,10 @@ pub struct RobotFacts {
     pub lidar: Option<(u64, f64, f64)>,
     /// Their names, in the description's order.
     pub floor_sensors: Vec<String>,
+    pub battery: bool,
+    /// A station charges it, through contacts of its own.
     pub charging: bool,
+    pub dock_ir: bool,
     pub bin_switch: bool,
     pub cap_switch: bool,
     pub wheel_currents: bool,
@@ -411,7 +414,9 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         radius_m: robot.radius,
         lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),
         floor_sensors: robot.floor_names(),
-        charging: robot.charging.is_some(),
+        battery: robot.charging.is_some(),
+        charging: crate::library_runner::names::contacts(robot),
+        dock_ir: crate::library_runner::names::receivers(robot),
         bin_switch: robot.switches.is_some(),
         cap_switch: robot.model.lds_cap_trigger.is_some(),
         wheel_currents: robot.model.wheel_motor.is_some(),

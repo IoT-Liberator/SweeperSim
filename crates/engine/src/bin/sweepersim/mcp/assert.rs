@@ -217,7 +217,7 @@ fn evaluate(record: &Record, metrics: &Value, a: &Value, result: &mut Map<String
                     };
                     (now == wanted, format!("{name} is {now} at the end{place}"))
                 }
-                None => (false, "this session models no dock contacts or charger (its description has no charging side)".into()),
+                None => (false, "this session models no dock contacts or charger (its description places no charging contacts of its own)".into()),
             }
         }
         _ => {

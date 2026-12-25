@@ -260,24 +260,20 @@ fn a_key_is_at_its_pin_for_as_long_as_it_is_held() {
     assert_eq!(script.seen("GPIO0_A6"), Value::Level(true));
 }
 
-/// Firmware written for the K10+ is given its dock, battery, charger, bin and
-/// wheel currents.
+/// Firmware written for the K10+ is given its battery, bin and wheel currents,
+/// and nothing of a station: the places of its contacts and receivers only
+/// stand in.
 #[test]
-fn firmware_libraries_are_given_the_station_the_pack_and_the_motors() {
+fn firmware_libraries_are_given_the_pack_and_the_motors() {
     use crate::library_runner::names;
     let robot = Robot::parse(DESCRIPTION).unwrap();
     let inputs: Vec<_> = names::inputs(&robot, Role::Both).into_iter().map(|i| i.name.to_string()).collect();
-    for name in [
-        "dock.present", "dock.pilot", "dock_ir.left.level", "dock_ir.top.level", "dock_ir.right.level",
-        "battery.voltage", "adapter.voltage", "charger.charging", "bin.removed", "wheel.left.current",
-        "wheel.right.current",
-    ] {
+    for name in ["battery.voltage", "bin.removed", "wheel.left.current", "wheel.right.current"] {
         assert!(inputs.iter().any(|i| i == name), "{name}");
     }
-    let outputs: Vec<_> = names::outputs(&robot, Role::Both).into_iter().map(|o| o.name.to_string()).collect();
-    for name in ["charger.gate", "charger.current"] {
-        assert!(outputs.iter().any(|o| o == name), "{name}");
-    }
+    let outputs = names::outputs(&robot, Role::Both).into_iter().map(|o| o.name.to_string());
+    let station = |name: &String| ["dock", "adapter.", "charger."].iter().any(|part| name.starts_with(part));
+    assert_eq!(inputs.into_iter().chain(outputs).find(station), None);
 }
 
 /// The engine offers the processor its flash image, where this computer can

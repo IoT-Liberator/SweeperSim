@@ -323,7 +323,7 @@ of these, and each result says what was `seen`.
 | `{console, op?, value?, from_ms?, to_ms?}` | the count of printed lines holding the text, by default at least 1 |
 | `{still_after_ms, tolerance_m?}` | from then to the end it moves at most 0.01 m and turns at most 0.05 rad; the run must go on past that time |
 | `{pose_within: {x, y, radius_m, yaw?, yaw_tolerance_rad?}}` | it ends there |
-| `{docked: true}`, `{charging: true}` | the dock contacts or the charger are so at the end; fails on a robot without a charging side |
+| `{docked: true}`, `{charging: true}` | the dock contacts or the charger are so at the end; fails on a robot without charging contacts of its own |
 | `{phase_order: [names]}` | the `@phase` lines appear in this order (others may lie between) |
 
 ### Batches

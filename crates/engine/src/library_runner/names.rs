@@ -199,6 +199,17 @@ fn floor_sensors(robot: &Robot) -> impl Iterator<Item = &str> {
     sensors.filter(|name| name.starts_with("cliff_"))
 }
 
+/// Whether the robot charges through contacts of its own: places that only
+/// stand in are not the robot's, and nothing is told of what hangs on them.
+pub(crate) fn contacts(robot: &Robot) -> bool {
+    robot.charging.is_some() && robot.contacts_ahead_m.is_some()
+}
+
+/// Whether the robot has dock infrared receivers of its own.
+pub(crate) fn receivers(robot: &Robot) -> bool {
+    robot.charging.is_some() && !robot.model.dock_receivers.is_empty()
+}
+
 /// Whether the robot has the part behind `source`.
 fn has(robot: &Robot, source: Source) -> bool {
     let wall = |s: &crate::robot::Sensor| s.name == "wall_follow" && s.wall.is_some();
@@ -210,8 +221,9 @@ fn has(robot: &Robot, source: Source) -> bool {
         WallCode => robot.model.sensors.iter().any(wall),
         Cap => robot.model.lds_cap_trigger.is_some(),
         Bin => robot.switches.is_some(),
-        IrLevel(_) | Pilot | Present | AdapterVoltage | AdapterCurrent | BatteryVoltage | BatteryCurrent
-        | BatteryTemperature | Charging => robot.charging.is_some(),
+        BatteryVoltage | BatteryCurrent | BatteryTemperature => robot.charging.is_some(),
+        IrLevel(_) => receivers(robot),
+        Pilot | Present | AdapterVoltage | AdapterCurrent | Charging => contacts(robot),
         FanTach => robot.motor_feedback.is_some(),
         Pulses(_) | Hanging(_) | Bumper(_) | FloorDrop(_) | Key(_) => true,
     }
@@ -285,7 +297,7 @@ pub(crate) fn outputs(robot: &Robot, role: Role) -> Vec<Output> {
         for (name, &sink) in expand(row.pattern).into_iter().zip(row.kinds) {
             let has = match sink {
                 Sink::Lidar => robot.lidar.is_some(),
-                Sink::ChargerGate | Sink::ChargerCurrent => robot.charging.is_some(),
+                Sink::ChargerGate | Sink::ChargerCurrent => contacts(robot),
                 Sink::Led(_) => crate::robot::board_wired(robot),
                 Sink::WheelDuty(_) | Sink::MainBrush | Sink::SideBrush | Sink::Fan => true,
             };
@@ -399,7 +411,9 @@ pub(crate) fn published(
     if view.flags & io::BATTERY != 0 {
         let truth = [view.battery_soc, f64::from(u8::from(view.flags & io::BATTERY_CUT != 0)), view.battery_a, view.battery_c];
         all.extend(TRUE_BATTERY.iter().zip(truth).map(|(&(name, unit), value)| (name.into(), unit, value)));
-        all.extend(RECEIVED_PULSES.iter().zip(pulses).map(|(name, n)| ((*name).into(), "count", n as f64)));
+        if receivers(robot) {
+            all.extend(RECEIVED_PULSES.iter().zip(pulses).map(|(name, n)| ((*name).into(), "count", n as f64)));
+        }
     }
     all
 }

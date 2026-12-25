@@ -21,7 +21,7 @@ The directory name is only a path. `--robot`, the C interfaces and the MCP serve
 
 The S6 Pure, the MJSTG1 and the K10+ have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations. The look of the K10+ and of its station is estimated from published pictures and manuals, not measured.
 
-`sim:charging_contacts` and `sim:docking_ir_system` may say `stand_in="true"`: their places are another robot's, there for the body's sake. Such a robot shows no receivers and no distance to a station.
+`sim:charging_contacts` and `sim:docking_ir_system` may say `stand_in="true"`: their places are another robot's, there for the body's sake. Such a robot shows no receivers and no distance to a station, and its firmware libraries are given no input or output that hangs on them: no `dock_ir.*`, or no `dock.*`, `adapter.*` and `charger.*`.
 
 ## Processors, board and profile
 
