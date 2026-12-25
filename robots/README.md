@@ -15,9 +15,9 @@ robots/NAME/
 | `s50` | 1 | `roborock_s50` | Roborock S50 |
 | `s6-pure` | 2 | `roborock_s6_pure` | Roborock S6 Pure |
 | `mjstg1` | 4 | `xiaomi_mijia_g1_mjstg1` | Xiaomi Mijia G1 (MJSTG1) |
-| [`k10-plus`](k10-plus/README.md) | 5 | | SwitchBot K10+ |
+| [`k10-plus`](k10-plus/README.md) | 5 | `switchbot_k10_plus` | SwitchBot K10+ |
 
-The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. The K10+ has no mesh and is not built in: `--robot robots/k10-plus/robot.sdf` loads it. ID 3 is taken: never reuse it.
+The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. The K10+ has no mesh and is drawn from its collision shapes. ID 3 is taken: never reuse it.
 
 The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations.
 

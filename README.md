@@ -89,6 +89,7 @@ To write a controller, start from one of these:
 | Roborock S50 | Yes | Yes | Yes |
 | Roborock S6 Pure | Yes | No | No |
 | Xiaomi Mijia G1 | Yes | No | No |
+| SwitchBot K10+ | Yes | It has no MCU | On a Mac with Apple silicon, from your flash image |
 
 Each robot has its own directory in [`robots/`](robots/README.md): description, meshes, processors and how to add one.
 

@@ -48,7 +48,7 @@ processors have a port to each other, named after the other one.
 | Robot | Processors | With libraries in |
 | --- | --- | --- |
 | `roborock_s50`, `roborock_s6_pure`, `xiaomi_mijia_g1_mjstg1` | `ap`, `mcu` | both, or one in `all` |
-| a robot whose one application processor drives the wheels | one | that one |
+| `switchbot_k10_plus`, or a description of your own whose one application processor drives the wheels | one | that one |
 
 A description of your own states its processors in `sim:processors`; see
 [robots](../robots/README.md). Its slot names are the ones you give.

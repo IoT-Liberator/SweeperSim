@@ -18,6 +18,8 @@ Then press **A · Start / Clean**. The physical keys work only while a session r
 
 - **Simulation.** The house, the robot and the scanner. Below: the Linux UART0 console, the STM32 USART1 console (read-only) and the logic analyzer. At the side: the robot's sensors, its keys and six telemetry tiles.
 - **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when firmware libraries run without an emulated board.
+A screen shows what the robot and the chosen processors have. A robot with one processor, such as the [K10+](../robots/k10-plus/README.md), has no MCU Focus, MCU console, MCU lanes or MCU clock, and its keys are the ones its description names. The robot map and typing at the Linux console need a run that offers them: the S50's emulated Linux does, the K10+'s does not.
+
 - **Mechanics.** The 3D robot and dock: orbit, zoom, top, underside and label views, brush preview. Robots and their models are listed in [`robots/`](../robots/README.md).
 
 Physics history (wheel speed, suspension, wheel load, roll and pitch, sampled at 400 Hz) is the **Physics** tab of the analyzer on macOS and a view on the Mechanics screen on Windows and Fedora.
@@ -51,6 +53,7 @@ Open them from the robot's name (macOS, Windows), the **Simulation** menu (macOS
 1. **Scene:** Default scene, Small room (example) or another scene file ([scene format](scene-format.md)).
 2. **Robot:** a built-in model, or a robot description (`.sdf`) of your own: **Browse…** beside the list on Windows and Fedora, `--robot FILE` on macOS. The description decides what can be emulated.
 3. **Processors:**
+   - A robot with one processor (the K10+'s RK3308): a firmware library, or **Emulated, from a flash image**, on a computer that can virtualise an ARM64 processor. It has no MCU file.
    - The MCU (STM32F103 on the S50): a firmware library or a register library, or **Emulated, from a flash image**.
    - The Linux processor (Allwinner R16 on the S50): a firmware library or a register library, **Emulated, from a Linux boot directory** or **from a flash image**, or **Not simulated (MCU bench)**.
 
@@ -83,6 +86,7 @@ Dump images only from a device you own, and keep them outside the checkout. None
 - **STM32F103 flash image.** Choose **Emulated, from a flash image** for the MCU and browse to the image.
 - **Linux on the R16.** Choose **Emulated, from a Linux boot directory** and a prepared directory that holds `Image`, `params`, `fex.bin`, `flat.cpio` and `app/start`. A kernel file overrides `Image`. The tool that prepares a vendor system is not part of this repository.
 - **Your own controller.** Build a firmware library that implements the [firmware interface](firmware-interface.md) (`.dylib`, `.so` or `.dll`) and choose it as the robot library, or one for each processor. Start from [`examples/sweep`](../examples/sweep/) or [`examples/minimal-universal`](../examples/minimal-universal/).
+- **K10+ flash image.** The RK3308 boots it and probably writes to it: choose a copy. [The K10+ page](../robots/k10-plus/README.md#in-an-app) says what the file is.
 - **Your own Linux.** See [`examples/linux-s50`](../examples/linux-s50/) and [Linux boot](linux-boot.md).
 
 On macOS you can also set these when you build. The paths are written into the local app bundle, and the app then starts with the emulated board:
