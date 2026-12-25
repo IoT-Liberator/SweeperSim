@@ -38,8 +38,10 @@ private func bumperText(_ mask: UInt32?) -> String? {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = "\(name)-\(run.bench?.ticks ?? 0).csv"
     panel.allowedContentTypes = [.commaSeparatedText]
-    if panel.runModal() == .OK, let url = panel.url { try csv.write(to: url, atomically: true, encoding: .utf8) }
-  } catch { run.failure = error.localizedDescription }
+    if panel.runModal() == .OK, let url = panel.url {
+      Task { if let failed = await writeCSV(csv, to: url) { run.failure = failed } }
+    }
+  } catch { run.failure = L.errorCsv(detail: error.localizedDescription) }
 }
 
 private func bytes(_ n: Int) -> String { "\(n) B" }

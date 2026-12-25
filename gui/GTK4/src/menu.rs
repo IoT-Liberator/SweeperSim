@@ -221,7 +221,7 @@ fn export_actions(actions: &Actions, st: &Shared) {
                             },
                             move |written| {
                                 if let Err(error) = written {
-                                    state.borrow_mut().problem = error.to_string();
+                                    state.borrow_mut().problem = s::error_csv(&error.to_string());
                                 }
                             },
                         );
