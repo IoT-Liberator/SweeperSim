@@ -300,7 +300,9 @@ fn centre(window: HWND) -> Result<()> {
     // SAFETY: the window is this program's and lives.
     unsafe {
         GetWindowRect(window, &mut own)?;
-        let x = area.left + ((area.right - area.left) - (own.right - own.left)).max(0) / 2;
+        // A window as wide as the screen has its unseen borders outside it on both
+        // sides; one as high keeps its title bar inside.
+        let x = area.left + ((area.right - area.left) - (own.right - own.left)) / 2;
         let y = area.top + ((area.bottom - area.top) - (own.bottom - own.top)).max(0) / 2;
         SetWindowPos(
             window,

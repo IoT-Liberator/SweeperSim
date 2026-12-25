@@ -106,6 +106,11 @@ impl Screen {
         self.stop();
         self.pending = Some(cfg);
     }
+    /// Start over, with the settings that wait for the run to end if any do.
+    fn again(&mut self) {
+        let next = self.pending.take();
+        self.replace(next.unwrap_or_else(|| self.settings.repeat()));
+    }
     pub(crate) fn stop(&mut self) {
         self.pending = None;
         if let Some(opening) = &mut self.opening {
@@ -147,11 +152,14 @@ impl Screen {
     }
     pub(crate) fn click(&mut self, cmd: &str) -> Result<()> {
         match cmd {
-            "Play" => match play(self.opening.as_ref(), Some(&self.sim)) {
-                Play::Toggle => self.sim.toggle(),
-                Play::Next => self.replace(self.settings.repeat()),
-                Play::Nothing => {}
-            },
+            "Play" => {
+                let next = self.pending.is_some() || self.closing;
+                match play(self.opening.as_ref(), Some(&self.sim), next) {
+                    Play::Toggle => self.sim.toggle(),
+                    Play::Next => self.again(),
+                    Play::Nothing => {}
+                }
+            }
             "Stop" => self.stop(),
             "Step" => self
                 .sim
@@ -212,7 +220,7 @@ impl Screen {
             "Start" => self.sim.key('A'),
             "Home" => self.sim.key('B'),
             "Spot" => self.sim.key('C'),
-            "Restart" => self.replace(self.settings.repeat()),
+            "Restart" => self.again(),
             "Send" => {
                 let input = get::<TextBox>(&self.root, "Input")?;
                 self.sim.uart(&input.Text()?.to_string());

@@ -740,17 +740,28 @@ fn a_scene_that_cannot_be_read_is_named() {
 #[test]
 fn a_click_while_a_run_ends_asks_for_the_next_one() {
     let mut s = Session::start(libraries()).unwrap();
-    assert_eq!(play(None, Some(&s)), Play::Toggle);
+    assert_eq!(play(None, Some(&s), false), Play::Toggle);
     s.stop();
     // Not ended yet: no poll has told so.
     assert!(s.running());
-    assert_eq!(play(None, Some(&s)), Play::Next);
+    assert_eq!(play(None, Some(&s), false), Play::Next);
+    // Settings that wait for the end of the run are not lost to a click.
+    assert_eq!(play(None, Some(&s), true), Play::Nothing);
     wait(&mut s, |s| !s.running());
-    assert_eq!(play(None, Some(&s)), Play::Next);
+    assert_eq!(play(None, Some(&s), false), Play::Next);
     let mut opening = Opening::new(libraries());
-    assert_eq!(play(Some(&opening), Some(&s)), Play::Nothing);
+    assert_eq!(play(Some(&opening), Some(&s), false), Play::Nothing);
     opening.stop();
-    assert_eq!(play(Some(&opening), Some(&s)), Play::Next);
+    assert_eq!(play(Some(&opening), Some(&s), false), Play::Next);
+}
+
+#[test]
+fn a_halted_chip_stays_paused_when_it_is_asked_to_run() {
+    let mut s = bench();
+    s.take(mcu_row(MCU_HALTED, "the chip stopped"));
+    s.toggle();
+    assert!(s.paused);
+    end(&mut s);
 }
 
 #[test]

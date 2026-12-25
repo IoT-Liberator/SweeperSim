@@ -15,14 +15,16 @@ pub enum Play {
     Toggle,
     /// Start a run, once the one that is ending has ended.
     Next,
-    /// A run is starting and will run.
+    /// A run is starting or waits for the one before it, and will run.
     Nothing,
 }
 
 /// The click of an app with the session that is starting, if any, and the one
-/// it has, if any.
-pub fn play(opening: Option<&Opening>, run: Option<&Session>) -> Play {
+/// it has, if any. `next` says that the app has what follows this run already:
+/// other settings, or its own end.
+pub fn play(opening: Option<&Opening>, run: Option<&Session>, next: bool) -> Play {
     match (opening, run) {
+        _ if next => Play::Nothing,
         (Some(opening), _) if !opening.stop => Play::Nothing,
         (None, Some(run)) if run.takes_commands() => Play::Toggle,
         _ => Play::Next,
