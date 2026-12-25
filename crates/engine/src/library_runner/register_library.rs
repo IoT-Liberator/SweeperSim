@@ -67,7 +67,7 @@ fn other_kind(library: &Library, path: &Path) -> String {
     let file = &path.display().to_string();
     if library.symbol(crate::library_runner::outdated::REGISTERS).is_ok() {
         Message::LibraryRegistersOutdated { file }.text()
-    } else if library.symbol(crate::library_runner::firmware::EXPORT).is_ok() {
+    } else if library.symbol(crate::library_runner::loaded::EXPORT).is_ok() {
         Message::LibraryIsFirmware { file }.text()
     } else {
         Message::LibraryNotRegisters { file }.text()
