@@ -1,104 +1,157 @@
 // SPDX-License-Identifier: Apache-2.0
-//! One session through the C functions the apps call, on the engine this is
-//! linked to, for `crates/compare-runs`. Text goes to stdout.
+//! One run through the C functions the Mac app calls (`session.h`), on the
+//! engine this is linked to, for `crates/compare-runs`. Text goes to stdout.
 //!
 //! same-call bench IMAGE SCENE
 //! same-call firmware ROBOT LIBRARY SCENE SECONDS TELEMETRY     (the whole robot)
 //! same-call board AP_LIBRARY MCU_LIBRARY_OR_BIN SCENE SECONDS TELEMETRY
 
-#[path = "../tests/common/abi.rs"]
-mod abi;
 extern crate sweepersim_engine;
 
-use abi::*;
-use std::{ffi::CString, fs::File, io::Write, ptr::null};
+use serde_json::{json, Value};
+use std::{
+    ffi::{c_char, c_void, CString},
+    fs::File,
+    io::Write,
+};
 
-unsafe extern "C" fn print(_: Ctx, bytes: *const u8, len: usize) {
-    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
-    std::io::stdout().write_all(bytes).expect("stdout");
+type Output = unsafe extern "C" fn(*mut c_void, *const u8, usize);
+
+extern "C" {
+    fn sweepersim_open_v1(config: *const c_char, session: *mut *mut c_void, refusal: Output, user: *mut c_void) -> i32;
+    fn sweepersim_command_v1(session: *mut c_void, command: *const c_char, reply: Output, user: *mut c_void) -> i32;
+    fn sweepersim_read_v1(
+        session: *mut c_void, kind: u32, after: u64, rows: *mut c_void, capacity: u32, next: *mut u64,
+    ) -> i32;
+    fn sweepersim_close_v1(session: *mut c_void);
 }
 
-unsafe extern "C" fn collect(user: Ctx, bytes: *const u8, len: usize) {
+unsafe extern "C" fn collect(user: *mut c_void, bytes: *const u8, len: usize) {
     let out = unsafe { &mut *user.cast::<Vec<u8>>() };
     out.extend_from_slice(unsafe { std::slice::from_raw_parts(bytes, len) });
 }
 
-fn c(text: &str) -> CString {
-    CString::new(text).expect("no NUL in an argument")
+fn c(value: &Value) -> CString {
+    CString::new(value.to_string()).expect("JSON holds no NUL")
 }
 
-unsafe fn send(ctx: Ctx, commands: &[&str]) {
-    for command in commands {
-        assert_eq!(unsafe { sweepersim_native_send_v1(ctx, command.as_ptr(), command.len()) }, 0, "{command}");
+#[derive(Clone, Copy)]
+struct Session(*mut c_void);
+
+// SAFETY: `session.h` lets one thread read while another commands.
+unsafe impl Send for Session {}
+
+impl Session {
+    fn open(config: &Value) -> Self {
+        let (mut session, mut why) = (std::ptr::null_mut(), Vec::<u8>::new());
+        let user = (&mut why as *mut Vec<u8>).cast();
+        let status = unsafe { sweepersim_open_v1(c(config).as_ptr(), &mut session, collect, user) };
+        assert_eq!(status, 0, "{}", String::from_utf8_lossy(&why));
+        Self(session)
+    }
+
+    fn command(self, command: Value) -> Value {
+        let mut reply = Vec::<u8>::new();
+        let user = (&mut reply as *mut Vec<u8>).cast();
+        let status = unsafe { sweepersim_command_v1(self.0, c(&command).as_ptr(), collect, user) };
+        assert_eq!(status, 0, "{command}: {}", String::from_utf8_lossy(&reply));
+        serde_json::from_slice(&reply).expect("a reply")
+    }
+
+    /// Copy the run's text to stdout until the run ends.
+    fn read(self) {
+        let (mut after, mut bytes) = (0, vec![0_u8; 1 << 16]);
+        loop {
+            let (mut next, capacity) = (0, bytes.len() as u32);
+            let count =
+                unsafe { sweepersim_read_v1(self.0, 1, after, bytes.as_mut_ptr().cast(), capacity, &mut next) };
+            assert!(count >= 0, "reading the text");
+            if count == 0 {
+                return;
+            }
+            std::io::stdout().write_all(&bytes[..count as usize]).expect("stdout");
+            after = next;
+        }
     }
 }
 
-/// The returned file must stay open until the run has returned.
-unsafe fn record(ctx: Ctx, path: &str) -> File {
+/// Lend the run a new file to record into, which stays open until it is closed.
+fn record(config: &mut Value, path: &str) -> File {
     let file = File::create(path).expect("telemetry file");
     #[cfg(unix)]
-    let status = unsafe { sweepersim_native_record_v1(ctx, std::os::fd::AsRawFd::as_raw_fd(&file)) };
-    #[cfg(windows)]
-    let status = unsafe {
-        sweepersim_native_record_handle_v1(ctx, std::os::windows::io::AsRawHandle::as_raw_handle(&file))
-    };
-    assert_eq!(status, 0, "telemetry");
+    {
+        config["record_descriptor"] = json!(std::os::fd::AsRawFd::as_raw_fd(&file));
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = config;
+        panic!("recordings are compared on macOS and Linux");
+    }
     file
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    let seconds = |text: &str| text.parse::<f64>().expect("SECONDS");
-    // The scene becomes the engine's command as it does in the apps.
-    let scene = |path: &str| {
-        let mut out = Vec::<u8>::new();
-        let status = unsafe {
-            sweepersim_native_scene_command_v1(c(path).as_ptr(), collect, (&mut out as *mut Vec<u8>).cast())
-        };
-        let out = String::from_utf8(out).expect("scene command");
-        assert_eq!(status, 0, "{out}");
-        out
+    let nanoseconds = |text: &str| (text.parse::<f64>().expect("SECONDS") * 1e9) as u64;
+    let config = |robot: &str, scene: &str, slots: Value| {
+        json!({"robot": robot, "scene": scene, "slots": slots, "pace": "maximum"})
     };
-    let status = unsafe {
-        let ctx = sweepersim_native_create_v1();
-        let status = match words[..] {
-            ["bench", image, path] => {
-                let image = std::fs::read(image).expect("IMAGE");
-                let scene = scene(path);
-                send(ctx, &[
-                    &scene, "step 36000000", "version", "step 7200000", "state", "button 100", "step 14400000",
-                    "drive 0.2 0.5", "step 360000000", "key B 50", "lds-bumper 20", "bin out", "step 7200000",
-                    "bin in", "step 7200000", "quit",
-                ]);
-                sweepersim_native_run_bench_v1(ctx, image.as_ptr(), image.len(), 64, print, ctx)
-            }
-            ["firmware", robot, library, path, time, telemetry] => {
-                assert_eq!(sweepersim_native_firmware_robot_v1(ctx, c(robot).as_ptr()), 0, "robot");
-                send(ctx, &["speed 8", "trace on", "key A 250"]);
-                let _file = record(ctx, telemetry);
-                let (library, scene) = (c(library), c(&scene(path)));
-                let (slot, library) = ([c("all").into_raw().cast_const()], [library.as_ptr()]);
-                sweepersim_native_run_firmware_v1(ctx, slot.as_ptr(), library.as_ptr(), 1, scene.as_ptr(), seconds(time), print, ctx)
-            }
-            ["board", ap, mcu, path, time, telemetry] => {
-                // With power, so that more is compared.
-                assert_eq!(sweepersim_native_run_options_v1(ctx, 1, null()), 0, "options");
-                let kind = if mcu.ends_with(".bin") { 1 } else { 2 };
-                assert_eq!(sweepersim_native_processor_v1(ctx, 2, 2, c(ap).as_ptr()), 0, "AP");
-                assert_eq!(sweepersim_native_processor_v1(ctx, 1, kind, c(mcu).as_ptr()), 0, "MCU");
-                send(ctx, &["trace on"]);
-                let _file = record(ctx, telemetry);
-                sweepersim_native_run_oem_v1(
-                    ctx, null(), null(), null(), c(&scene(path)).as_ptr(), null(), null(),
-                    seconds(time), 0, print, ctx,
-                )
-            }
-            _ => panic!("same-call bench|firmware|board ..., see the source"),
-        };
-        sweepersim_native_free_v1(ctx);
-        status
+    let (session, commands, _file) = match words[..] {
+        ["bench", image, scene] => {
+            let mut config = config("roborock_s50", scene, json!({"mcu": {"image": image}}));
+            config["signal_interval_ms"] = json!(20);
+            let button = |id: &str, hold: u64| json!({"input": {"button": {"id": id, "hold_ms": hold}}});
+            let step = |ns: u64| json!({"step": ns});
+            let commands = vec![
+                json!("start"),
+                step(500_000_000),
+                button("start", 100),
+                step(200_000_000),
+                json!({"input": {"drive": [0.2, 0.5]}}),
+                step(5_000_000_000),
+                button("dock", 50),
+                step(100_000_000),
+                json!({"input": {"place": [1.0, 1.2, 0.0]}}),
+                step(100_000_000),
+                json!("stop"),
+            ];
+            (Session::open(&config), commands, None)
+        }
+        ["firmware", robot, library, scene, seconds, telemetry] => {
+            let mut config = config(robot, scene, json!({"all": {"firmware_library": library}}));
+            config["end_ns"] = json!(nanoseconds(seconds));
+            let file = record(&mut config, telemetry);
+            let commands = vec![
+                json!({"trace": true}),
+                json!("start"),
+                json!({"input": {"button": {"id": "start", "hold_ms": 250}}}),
+                json!("resume"),
+            ];
+            (Session::open(&config), commands, Some(file))
+        }
+        ["board", ap, mcu, scene, seconds, telemetry] => {
+            let kind = if mcu.ends_with(".bin") { "image" } else { "register_library" };
+            let mut config = config("roborock_s50", scene, json!({"ap": {"register_library": ap}, "mcu": {kind: mcu}}));
+            config["end_ns"] = json!(nanoseconds(seconds));
+            // With power, so that more is compared.
+            std::env::set_var("SWEEPERSIM_TELEMETRY_POWER", "1");
+            let file = record(&mut config, telemetry);
+            let commands = vec![json!({"trace": true}), json!("start"), json!("resume")];
+            (Session::open(&config), commands, Some(file))
+        }
+        _ => panic!("same-call bench|firmware|board ..., see the source"),
     };
+    let reader = std::thread::spawn(move || session.read());
+    for command in commands {
+        session.command(command);
+    }
+    reader.join().expect("the reader");
+    let ended = session.command(json!("stop"));
+    unsafe { sweepersim_close_v1(session.0) };
     std::io::stdout().flush().expect("stdout");
-    std::process::exit(status);
+    if let Some(why) = ended["error"].as_str() {
+        eprintln!("{why}");
+        std::process::exit(1);
+    }
 }

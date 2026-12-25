@@ -27,6 +27,10 @@ pub(super) struct Alone {
     half: McuHalf,
     opts: mcu::Options,
     lines: Option<Lines>,
+    state: Option<StateText>,
+    /// The fault the chip of an app's bench stopped on. The bench stays, with
+    /// the chip to be read, and does not run on.
+    halted: Option<String>,
     /// The session's name of the slot the chip fills.
     slot: String,
     scene: Arc<SceneState>,
@@ -44,6 +48,19 @@ pub(super) struct Alone {
     /// its values as last told.
     next_sense: Option<u64>,
     sensed: BTreeMap<std::sync::Arc<str>, f64>,
+}
+
+/// The chip's state for an app, a line of JSON at each sample, pause and input,
+/// in the form of the bench protocol's replies. Each tells what happened since
+/// the line before it.
+struct StateText {
+    out: Box<dyn Write + Send>,
+    /// How many of the chip's events a session has been told.
+    told: usize,
+    /// The chip's tick at the last line.
+    written: Option<u64>,
+    /// Why the robot could not be put into its scene, until a line says it.
+    refused: Option<String>,
 }
 
 /// What the lines ask and how they are answered.
@@ -75,14 +92,20 @@ impl Alone {
             Some(ImageArtifacts::Raw(path)) => path.clone(),
             _ => return Err(crate::robot_classes::RAW_MCU_IMAGE_ONLY.into()),
         };
-        let (bench, board_view) = match std::mem::take(&mut setup.options) {
-            ClassOptions::RoborockS50(options) => (options.bench, options.board_view),
-            ClassOptions::None => (None, false),
+        let (bench, board_view, state_lines) = match std::mem::take(&mut setup.options) {
+            ClassOptions::RoborockS50(options) => (options.bench, options.board_view, options.state_lines),
+            ClassOptions::None => (None, false, false),
         };
         let (bench, out) = match bench {
             Some(bench) => (bench, setup.observer.take()),
             None => (Bench::default(), None),
         };
+        let mut state = setup.observer.take().filter(|_| state_lines).map(|out| StateText {
+            out,
+            told: 0,
+            written: None,
+            refused: None,
+        });
         let opts = mcu::Options {
             external: bench.external,
             image,
@@ -90,11 +113,7 @@ impl Alone {
             trace: bench.trace,
             trace_duty: false,
         };
-        let booted = match &bench.firmware {
-            Some(bytes) => McuHalf::boot(&opts, bytes, robot.clone()),
-            None => McuHalf::load(&opts, robot.clone()),
-        };
-        let (mut half, failed) = match booted {
+        let (mut half, failed) = match McuHalf::load(&opts, robot.clone()) {
             Ok(half) => (half, None),
             // Lines are still answered, each with the reason.
             Err(error) if bench.desk.is_some() => (McuHalf::for_robot(robot)?, Some(error)),
@@ -122,14 +141,23 @@ impl Alone {
             }
             None => {
                 half.drive(0.0, 0.0);
-                half.attach_scene(
+                let placed = half.attach_scene(
                     (scene.width, scene.height, scene.cell),
                     &scene.grid,
                     scene.start,
                     scene.edge,
                     &scene.ground,
-                )?;
-                half.world.observe(half.ticks);
+                );
+                match (placed, &mut state) {
+                    (Ok(()), _) => {}
+                    // An app is told why and keeps the chip, without a scene.
+                    (Err(refused), Some(state)) => state.refused = Some(refused),
+                    (Err(refused), None) => return Err(refused),
+                }
+                // A look takes the rays; an app's first line keeps them.
+                if state.is_none() {
+                    half.world.observe(half.ticks);
+                }
                 if let Some(soc) = setup.battery_soc {
                     half.set_battery_soc(soc);
                 }
@@ -148,6 +176,8 @@ impl Alone {
             half,
             opts,
             lines,
+            state,
+            halted: None,
             reader: Reader::new(None, crate::host::board_slots(setup.robot()), None),
             slot,
             scene: setup.scene_state.clone(),
@@ -252,6 +282,38 @@ impl Alone {
         }
     }
 
+    /// Write a line of the chip's state at its present tick; where the robot
+    /// stands then, if it moves.
+    fn write_state(&mut self) -> Option<[f64; 3]> {
+        let Some(state) = &mut self.state else { return None };
+        let half = &mut self.half;
+        let snapshot = half.world.is_moving().then(|| {
+            let snapshot = half.world.snapshot(half.ticks);
+            if let Some(m) = &mut half.motion {
+                m.inputs.set_compression(snapshot.compression);
+            }
+            snapshot
+        });
+        let refused = state.refused.take();
+        let mut text = String::new();
+        let error = self.halted.as_deref().or(refused.as_deref());
+        line_protocol::snapshot(half, true, error, snapshot.as_ref(), &mut text);
+        // A reader that is gone takes nothing from the run.
+        let _ = state.out.write_all(text.as_bytes());
+        state.written = Some(half.ticks);
+        state.told = 0;
+        half.events.clear();
+        half.resets.clear();
+        if let Some(m) = &mut half.motion {
+            m.reports.clear();
+            m.inputs.changes.clear();
+        }
+        if half.world.has_room() {
+            half.world.clear_scan();
+        }
+        snapshot.map(|snapshot| snapshot.pose)
+    }
+
     /// Stand the robot at `[x, y, yaw]` of its room.
     fn place(&mut self, at: [f64; 3]) -> Result<(), InputError> {
         let room = &self.room;
@@ -266,11 +328,22 @@ impl Alone {
     fn report(&mut self, out: &mut Vec<Happening>) -> bool {
         let half = &mut self.half;
         let ap_ticks = AP_CLOCK.cycles(half.ticks);
-        let rows = std::mem::take(&mut half.events);
-        if let Some(m) = &mut half.motion {
-            m.reports.clear();
-            m.inputs.changes.clear();
-        }
+        // Where the chip's state is told as lines, they keep the events until
+        // the next one.
+        let rows = match &mut self.state {
+            Some(state) => {
+                let rows = half.events[state.told..].to_vec();
+                state.told = half.events.len();
+                rows
+            }
+            None => {
+                if let Some(m) = &mut half.motion {
+                    m.reports.clear();
+                    m.inputs.changes.clear();
+                }
+                std::mem::take(&mut half.events)
+            }
+        };
         let console = u64::from(half.pinout.service_console.number);
         for &[at, channel, byte, _] in &rows {
             if let Some(text) = (channel == console).then(|| self.console.push(byte as u8)).flatten() {
@@ -298,10 +371,17 @@ impl Alone {
             return false;
         }
         self.next_sample = half.ticks.saturating_add(self.sample_ticks);
-        let (pose, _, _) = half.world.observe(half.ticks);
-        if half.world.has_room() {
-            half.world.clear_scan();
-        }
+        let pose = match self.state {
+            Some(_) => self.write_state(),
+            None => {
+                let (pose, _, _) = half.world.observe(half.ticks);
+                if half.world.has_room() {
+                    half.world.clear_scan();
+                }
+                pose
+            }
+        };
+        let half = &mut self.half;
         let at = VirtualTime(tick::ns(half.ticks));
         if let Some([x, y, yaw]) = pose {
             self.truth.at = at;
@@ -319,11 +399,11 @@ impl Alone {
 }
 
 impl Robot for Alone {
-    /// The lines count in ticks, a session in milliseconds.
+    /// The lines and an app's bench count in ticks, a session in milliseconds.
     fn step(&self) -> u64 {
-        match self.lines {
-            Some(_) => 1,
-            None => tick::PER_MS,
+        match self.lines.is_some() || self.state.is_some() {
+            true => 1,
+            false => tick::PER_MS,
         }
     }
 
@@ -343,10 +423,15 @@ impl Robot for Alone {
             return Ok(Advanced { now, show: false, refused: None });
         }
         let end = until.min((self.half.ticks / tick::PER_MS + 1) * tick::PER_MS);
-        while self.half.ticks < end {
+        while self.halted.is_none() && self.half.ticks < end {
             if let Err(error) = self.half.advance_batch(&self.opts, end) {
-                self.report(out);
-                return Err(error);
+                // Only an app's bench outlives its chip.
+                if self.state.is_none() {
+                    self.report(out);
+                    return Err(error);
+                }
+                self.halted = Some(error);
+                self.write_state();
             }
         }
         let show = self.report(out);
@@ -369,6 +454,7 @@ impl Robot for Alone {
             },
             _ => return Err(InputError::refused("the MCU alone takes the panel's buttons, drives and a place")),
         }
+        self.write_state();
         Ok(None)
     }
 
@@ -390,6 +476,13 @@ impl Robot for Alone {
         self.begin();
         self.release();
         self.reply();
+        if self.state.as_ref().is_some_and(|state| state.written != Some(self.half.ticks)) {
+            self.write_state();
+        }
+    }
+
+    fn halted(&self) -> bool {
+        self.halted.is_some()
     }
 
     fn trace(&mut self, on: bool) {

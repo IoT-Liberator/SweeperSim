@@ -97,6 +97,7 @@ fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
             battery_soc: None,
             trace: false,
             observer: None,
+            telemetry: None,
             pace: Pace::Maximum,
             scheduled: Vec::new(),
             options: Default::default(),
@@ -147,6 +148,7 @@ fn handle_planned(capabilities: Capabilities, end: Option<u64>, plan: RobotPlan)
         initial: clock(0),
         start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
         observer: None,
+        telemetry: None,
         readouts: Default::default(),
         processors: crate::robot::resolve_value("roborock_s50").unwrap().robot.processors,
         floors: Vec::new(),
@@ -547,7 +549,13 @@ fn the_catalog_lists_every_robot_with_its_geometry() {
     let kinds = |i: usize| listed[i].geometry.rangers.iter().map(|r| r.kind).collect::<Vec<_>>();
     assert_eq!(kinds(0), [Floor, Floor, Floor, Floor, Wall]);
     assert_eq!(kinds(2), [Floor, Floor, Floor, Floor, Proximity, Proximity, Proximity, Proximity]);
-    assert_eq!([0, 1, 2].map(|i| listed[i].geometry.side_brushes), [1, 1, 2]);
+    assert_eq!([0, 1, 2].map(|i| listed[i].geometry.side_brushes.len()), [1, 1, 2]);
+    let brush = |i: usize| listed[i].geometry.main_brush.map(|b| (b.position, b.width, b.rpm));
+    assert_eq!(brush(0), Some(([0.0, 0.0, 0.012], 0.168, 1300.0)));
+    let side = listed[2].geometry.side_brushes[0];
+    assert_eq!((side.position, side.sweep_radius), ([0.094, 0.108, 0.008], 0.072));
+    assert_eq!((side.rpm_normal, side.rpm_wall_follow), (130.0, 280.0));
+    assert_eq!(s50.drive_limits, Some([0.3, 1.5]));
     assert_eq!(listed[2].geometry.lidar, None);
 }
 

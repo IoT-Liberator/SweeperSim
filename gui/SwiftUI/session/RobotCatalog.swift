@@ -25,6 +25,15 @@ struct RobotGeometry: Decodable {
     let turretRadius: Double?
   }
 
+  struct MainBrush: Decodable {
+    let position: [Double]
+    let width, rpm: Double
+  }
+  struct SideBrush: Decodable {
+    let position: [Double]
+    let sweepRadius, rpmNormal, rpmWallFollow: Double
+  }
+
   let radius, bumperCoverage, bumperTrigger: Double
   /// Left, right.
   let wheels: [Wheel]
@@ -32,7 +41,12 @@ struct RobotGeometry: Decodable {
   let lidar: Lidar?
   let imu: [Double]?
   let dockReceivers: [[Double]]
-  let sideBrushes: Int
+  /// Nil without one, or under an attached mop that covers it.
+  let mainBrush: MainBrush?
+  /// Left before right.
+  let sideBrushes: [SideBrush]
+  /// m/s forward and rad/s of turn.
+  let driveLimits: [Double]?
 
   /// Where the shell's centre is for a pose, which is the drive axle's.
   func shellCentre(x: Double, y: Double, yaw: Double) -> CGPoint {
@@ -193,17 +207,5 @@ extension RobotCatalog {
       return arguments[option + 1]
     }
     return environment.flatMap { $0.isEmpty ? nil : $0 }
-  }
-
-  static func modelURL(arguments: [String], environment: String?, robots: URL) -> URL? {
-    let selected = modelChoice(arguments: arguments, environment: environment)
-    if selected == nil && arguments.contains("--robot") { return nil }
-    let choice = selected ?? RobotRecord.first.name
-    let id = key(choice)
-    for model in MechanicsModel.allCases {
-      let name = model.record.name.replacingOccurrences(of: "_", with: "-")
-      if id == name { return robots.appendingPathComponent(model.file + "/robot.sdf") }
-    }
-    return URL(fileURLWithPath: choice)
   }
 }

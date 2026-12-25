@@ -135,15 +135,6 @@ fn files(folder: &Path, sizes: &[(u32, u32)]) {
 }
 fn check(folder: &Path, id: u32, name: &str, sizes: Option<[&[(u32, u32)]; 2]>) {
     let sdf = folder.join("robot.sdf");
-    let bins = assets::lidar_samples(&sdf).unwrap();
-    if id == 3 {
-        assert_eq!(bins, 400);
-        for n in 0..400 {
-            assert_eq!(assets::ray_index(Some(n), bins), Some(n as usize));
-        }
-    }
-    assert_eq!(assets::ray_index(Some(bins as u64), bins), None);
-    assert_eq!(assets::ray_index(None, bins), None);
     let mut pivots_in_files = BTreeSet::new();
     for (i, part) in ["robot", "dock"].into_iter().enumerate() {
         let mesh = folder.join(part);
@@ -157,7 +148,7 @@ fn check(folder: &Path, id: u32, name: &str, sizes: Option<[&[(u32, u32)]; 2]>) 
             assert_eq!(key == "Dock", part == "dock", "{name} / {key} in {part}");
         }
     }
-    let model = Model::read(folder, id).unwrap();
+    let model = Model::read(folder, id, Default::default()).unwrap();
     let expected = pivots(&sdf);
     assert_eq!(pivots_in_files.len(), expected.len());
     assert_eq!(

@@ -50,16 +50,7 @@ try {
             if ($summary.record -ne 'summary' -or $summary.virtual_s -ne 3 -or $summary.exit_code -ne 0 -or
                     $summary.events_skipped -ne 0 -or $summary.events_written -le 0) { throw 'Incomplete headless run' }
         } finally { $env:SWEEPERSIM_UNICORN_DIR=$oldWorkerDir }
-        $oldLib=$env:LIB
-        $probePath=$env:PATH
-        try {
-            $env:LIB="$root\target\release;$oldLib"
-            $env:PATH="$root\target\release;$probePath"
-            Invoke-BuildStep 'cargo.exe' (@('test','--manifest-path','gui/shared/Cargo.toml','--lib')+$flags)
-        } finally {
-            $env:LIB=$oldLib
-            $env:PATH=$probePath
-        }
+        Invoke-BuildStep 'cargo.exe' (@('test','--manifest-path','gui/shared/Cargo.toml')+$flags)
         foreach($mode in '--self-test','--bench-test','--echo-test'){
             $probe=Start-Process -FilePath $app -ArgumentList $mode -WorkingDirectory $target -WindowStyle Hidden -PassThru
             if(!$probe.WaitForExit(90000)){

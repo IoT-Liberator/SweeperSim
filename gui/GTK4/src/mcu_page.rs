@@ -19,6 +19,8 @@ pub(crate) struct Focus {
     pub(crate) cpu: gtk::Label,
     pub(crate) registers_rows: Vec<(gtk::Box, gtk::Label, gtk::Label)>,
     pub(crate) bench: gtk::Box,
+    /// The bench's forward and turn setpoints.
+    pub(crate) setpoints: [gtk::Scale; 2],
     pub(crate) counts: Vec<gtk::Label>,
     pub(crate) diagram: gtk::Box,
     /// The diagram's title and what runs beside the MCU.
@@ -62,7 +64,7 @@ pub(crate) fn focus_page(
     more.set_halign(gtk::Align::Start);
     registers.append(&more);
     left.append(&registers);
-    let bench = bench(state, win);
+    let (bench, setpoints) = bench(state, win);
     left.append(&bench);
     let peripherals = bx(V, 3);
     peripherals.add_css_class("card");
@@ -160,6 +162,7 @@ pub(crate) fn focus_page(
         cpu,
         registers_rows,
         bench,
+        setpoints,
         counts,
         diagram,
         heading: (title, beside),
@@ -167,7 +170,7 @@ pub(crate) fn focus_page(
     }
 }
 
-pub fn bench(state: &Shared, win: &adw::ApplicationWindow) -> gtk::Box {
+fn bench(state: &Shared, win: &adw::ApplicationWindow) -> (gtk::Box, [gtk::Scale; 2]) {
     let b = bx(V, 6);
     b.append(&label(&s::bench_title(), "heading"));
     let r = bx(H, 6);
@@ -186,6 +189,7 @@ pub fn bench(state: &Shared, win: &adw::ApplicationWindow) -> gtk::Box {
             }
         }));
     }
+    // The session that opens sets their ranges.
     let forward = gtk::Scale::with_range(H, -300., 300., 10.);
     let turn = gtk::Scale::with_range(H, -1.5, 1.5, 0.05);
     for (name, widget) in [
@@ -259,5 +263,5 @@ pub fn bench(state: &Shared, win: &adw::ApplicationWindow) -> gtk::Box {
         });
         dlg.present(Some(&win));
     }));
-    b
+    (b, [forward, turn])
 }

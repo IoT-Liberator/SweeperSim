@@ -1,38 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native runtime ABI v1. A session belongs to its creator. Run synchronously
-//! on a worker thread; send may be called concurrently, including from output.
-//! Stop producers and join the run thread before freeing the session exactly
-//! once. All input pointers must remain readable for the duration of the call.
-//! Output bytes are borrowed only until the callback returns. The callback
-//! must not unwind, free the session, or retain the byte pointer.
+//! The board's command line, and the C readers of what a run publishes.
 //!
-//! Status: 0 = success, 1 = invalid input or runtime error, 2 = busy/full
-//! (retry send without discarding the command), 3 = closed, -1 = panic.
-use crate::{robot_classes::roborock_s50::linux, bench::line_protocol, library_runner, FLASH_SIZE};
+//! Status of a reader: 0 = success, 1 = invalid input, 4 = nothing published
+//! yet, -1 = panic.
+use crate::robot_classes::roborock_s50::linux;
 use std::{
-    collections::VecDeque,
     ffi::{c_char, c_int, c_void, CStr},
-    fs::File,
     io::{self, BufRead, Read, Write},
     panic::{catch_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
     ptr,
-    sync::{mpsc, Condvar, Mutex},
+    sync::mpsc,
 };
 
-mod session;
 mod arguments;
-mod catalog;
-mod lifecycle;
-mod run;
 mod readers;
 mod board_run;
 mod lines;
 mod cli;
-use session::*;
 // The unit tests call the exports by name.
 #[cfg(test)]
-use {lifecycle::*, readers::*};
+use readers::*;
 use arguments::*;
 pub(crate) use cli::*;
 use board_run::BoardRun;
@@ -44,8 +32,6 @@ const QUEUE_CAPACITY: usize = 256;
 const MAX_PATH: usize = 4096;
 const OK: c_int = 0;
 const ERROR: c_int = 1;
-const BUSY: c_int = 2;
-const CLOSED: c_int = 3;
 const PANIC: c_int = -1;
 const NO_SNAPSHOT: c_int = 4;
 

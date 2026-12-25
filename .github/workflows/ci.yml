@@ -61,9 +61,8 @@ jobs:
           base=$(git merge-base origin/main HEAD)
           git worktree add "$RUNNER_TEMP/base" "$base"
           # A base from before the caller existed gets this one.
-          for file in examples/same-call.rs tests/common/abi.rs; do
-            [ -f "$RUNNER_TEMP/base/crates/engine/$file" ] || install -D "crates/engine/$file" "$RUNNER_TEMP/base/crates/engine/$file"
-          done
+          caller=crates/engine/examples/same-call.rs
+          [ -f "$RUNNER_TEMP/base/$caller" ] || install -D "$caller" "$RUNNER_TEMP/base/$caller"
           (cd "$RUNNER_TEMP/base" &&
             cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-engine --bins --example same-call &&
             { cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers || echo "The base has no libraries for the reference runs."; })

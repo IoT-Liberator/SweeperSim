@@ -96,6 +96,7 @@ impl RobotPlan {
         let mut setup = (self.setup)(launch.readouts);
         setup.trace = launch.trace;
         setup.observer = launch.observer;
+        setup.telemetry = launch.telemetry;
         setup.pace = launch.pace;
         setup.end = self.end.map(|end| tick::from_ns(end.0));
         let mut injections = Vec::new();
@@ -576,6 +577,10 @@ impl<'a> Owner<'a> {
             }
             if let Err(error) = self.advance(u64::MAX) {
                 return self.fail(error);
+            }
+            if self.robot.halted() {
+                self.land(SessionState::Paused, StopReason::Halted, 0);
+                continue;
             }
             let slept = self.pacer.wait(self.now);
             if !slept.is_zero() {

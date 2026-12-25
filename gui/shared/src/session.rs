@@ -2,20 +2,36 @@
 //! One run of the engine: starting it, commanding it and collecting what it prints.
 use crate::strings as s;
 use crate::{
-    assets, background::Pending, bench, catalog, choices, cpath, engine_view::View, err, ffi,
-    geometry, output, reference, root, scene, scene::Scene, scene_view::SceneView,
-    settings::Settings, stream, trace, Live, Result, HZ,
+    background::Pending,
+    bench,
+    catalog::{self, Robot},
+    choices,
+    engine_run::{Command, EngineRun, Update},
+    engine_view::View,
+    err, ffi, geometry, output, reference, root, scene,
+    scene::Scene,
+    scene_view::SceneView,
+    settings::Settings,
+    stream, trace, Live, Result, HZ,
 };
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, VecDeque},
-    ffi::CString,
     fs,
     io::{Read, Seek, SeekFrom},
-    path::{Path, PathBuf},
-    sync::mpsc,
-    thread,
+    path::PathBuf,
 };
+use sweepersim_engine::{
+    host::{AppSession, HostSettings, Recording},
+    session::{ImageArtifacts, Input, Milestone, Pace, SlotId, SlotImage, VirtualDuration},
+};
+
+/// How long the MCU alone runs between two tellings of its state.
+const BENCH_SAMPLE: VirtualDuration = VirtualDuration(20_000_000);
+/// One control tick of firmware libraries.
+const TICK: VirtualDuration = VirtualDuration(1_000_000);
+/// How long a panel key is held.
+const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 pub struct Event(pub u64, pub usize, pub u64, pub u64);
@@ -26,9 +42,7 @@ pub struct Ray {
     pub points: [f64; 5],
 }
 pub struct Session {
-    ctx: usize,
-    worker: Option<thread::JoinHandle<i32>>,
-    rx: mpsc::Receiver<Vec<u8>>,
+    engine: EngineRun,
     partial: Vec<u8>,
     before: u32,
     pub config: Settings,
@@ -36,7 +50,6 @@ pub struct Session {
     pub geometry: geometry::Geometry,
     pub scene: Scene,
     pub reference: reference::Reference,
-    pub scene_command: String,
     pub live: Live,
     pub view: View,
     pub linux: VecDeque<String>,
@@ -60,11 +73,12 @@ pub struct Session {
     pub stopping: bool,
     pub status: Option<i32>,
     pub error: String,
-    pub step: u64,
     pub bench: Value,
     pub(crate) bench_view: Option<bench::Bench>,
-    pub pending: usize,
-    pub until: Option<(&'static str, u64)>,
+    /// A step of the MCU alone has been asked and not yet taken.
+    pub stepping: bool,
+    /// The MCU alone runs until a reply or data byte.
+    pub awaiting: bool,
     pub speed: f64,
     pub clean: bool,
 }
@@ -112,6 +126,7 @@ impl Opening {
 #[cfg(test)]
 mod opening_tests {
     use super::*;
+    use std::thread;
 
     #[test]
     fn a_session_that_cannot_start_says_why_and_has_its_libraries() {
@@ -143,12 +158,6 @@ fn mark_tracing(gaps: &mut Vec<(u64, Option<u64>)>, on: bool, now: u64) {
         _ => {}
     }
 }
-unsafe extern "C" fn receive(user: usize, p: *const u8, n: usize) {
-    if n != 0 && !p.is_null() {
-        let sink = unsafe { &*(user as *const mpsc::Sender<Vec<u8>>) };
-        let _ = sink.send(unsafe { std::slice::from_raw_parts(p, n) }.to_vec());
-    }
-}
 pub(crate) unsafe extern "C" fn collect(user: usize, p: *const u8, n: usize) {
     if n != 0 && !p.is_null() {
         unsafe {
@@ -167,55 +176,88 @@ fn snapshot() -> Live {
         Live::default()
     }
 }
-struct Context(usize);
-impl Drop for Context {
-    fn drop(&mut self) {
-        unsafe { ffi::free(self.0) }
-    }
-}
-/// What the board takes besides the boot directory and the MCU's image.
-fn select_board_files(ctx: usize, config: &Settings) -> Result<()> {
-    // Roles and kinds of `sweepersim_native_processor_v1` (native-options.h).
-    const MCU: u32 = 1;
-    const LINUX: u32 = 2;
-    const LIBRARY: u32 = 2;
-    let mut status = 0;
-    if config.linux_library {
-        status |= unsafe { ffi::processor(ctx, LINUX, LIBRARY, cpath(&config.nav)?.as_ptr()) };
-    }
-    if config.flash.as_os_str().is_empty() {
-        status |= unsafe { ffi::processor(ctx, MCU, LIBRARY, cpath(&config.mcu)?.as_ptr()) };
-    }
-    if !config.linux_image.as_os_str().is_empty() {
-        status |= unsafe { ffi::board_flash(ctx, cpath(&config.linux_image)?.as_ptr()) };
-    }
-    if status != 0 {
-        return Err(s::error_processor_files_rejected());
-    }
-    Ok(())
-}
-/// Each processor slot that a session without a board fills, and its library.
-fn firmware_slots(config: &Settings) -> Result<Vec<(CString, CString)>> {
-    let slot = |name: &str, library: &Path| Ok((CString::new(name).map_err(err)?, cpath(library)?));
-    if !config.whole.as_os_str().is_empty() {
-        return Ok(vec![slot("all", &config.whole)?]);
-    }
-    let robot = crate::catalog::robot(config.robot_value())?;
-    robot
+/// What fills each processor slot of `robot` for the choices of `config`.
+fn slots(config: &Settings, robot: &Robot) -> Result<BTreeMap<SlotId, SlotImage>> {
+    let motion = robot.processors.iter().find(|p| p.role == "motion");
+    let linux = robot
         .processors
         .iter()
-        .filter(|p| p.role != "neither")
-        .map(|p| {
-            let library = if p.role == "motion" {
-                &config.mcu
+        .find(|p| p.role != "motion" && p.role != "neither");
+    let library = |path: &PathBuf| SlotImage::RegisterLibrary { path: path.clone() };
+    let vendor = |artifacts| SlotImage::Vendor { artifacts };
+    let raw = |path: &PathBuf| vendor(ImageArtifacts::Raw(path.clone()));
+    let mut slots = BTreeMap::new();
+    let mut fill = |slot: &str, image: SlotImage| {
+        slots.insert(SlotId(slot.into()), image);
+    };
+    if config.board() {
+        if let Some(p) = linux {
+            let image = if config.linux_library {
+                library(&config.nav)
+            } else if !config.linux_image.as_os_str().is_empty() {
+                vendor(ImageArtifacts::FlashImage(config.linux_image.clone()))
             } else {
-                &config.nav
+                // Another kernel than the one of the boot directory.
+                let kernel = (!config.kernel.as_os_str().is_empty()
+                    && config.kernel != config.boot.join("Image"))
+                .then(|| config.kernel.clone());
+                vendor(ImageArtifacts::BootDirectory {
+                    root: config.boot.clone(),
+                    kernel,
+                })
             };
-            slot(&p.slot, library)
-        })
-        .collect()
+            fill(&p.slot, image);
+        }
+        if let Some(p) = motion {
+            let image = if config.flash.as_os_str().is_empty() {
+                library(&config.mcu)
+            } else {
+                raw(&config.flash)
+            };
+            fill(&p.slot, image);
+        }
+    } else if config.bench() {
+        if let Some(p) = motion {
+            fill(&p.slot, raw(&config.flash));
+        }
+    } else {
+        let firmware = |path: &PathBuf| SlotImage::FirmwareLibrary { path: path.clone() };
+        if !config.whole.as_os_str().is_empty() {
+            fill("all", firmware(&config.whole));
+        } else {
+            for p in robot.processors.iter().filter(|p| p.role != "neither") {
+                let path = if p.role == "motion" {
+                    &config.mcu
+                } else {
+                    &config.nav
+                };
+                fill(&p.slot, firmware(path));
+            }
+        }
+    }
+    Ok(slots)
+}
+/// Where the emulated Linux finds its ARM emulator and worker.
+fn host() -> HostSettings {
+    let dir = if cfg!(windows) || output().join("worker").is_dir() {
+        output().join("worker")
+    } else {
+        root().join(".work/unicorn/linux")
+    };
+    let (unicorn, worker) = if cfg!(windows) {
+        ("unicorn.dll", "sweepersim-unicorn-worker.exe")
+    } else {
+        ("libunicorn.so.2", "sweepersim-unicorn-worker")
+    };
+    HostSettings {
+        unicorn_library: Some(dir.join(unicorn)),
+        shim_dir: Some(dir),
+        unicorn_worker: Some(output().join(worker)),
+    }
 }
 impl Session {
+    /// Open the run `config` asks for and start it. It may wait for the
+    /// engine, the files and the robot's libraries.
     pub fn start(config: Settings) -> Result<Self> {
         let board = config.board();
         let bench = config.bench();
@@ -223,87 +265,41 @@ impl Session {
         let scene = Scene::read(&config.scene)?;
         let value = config.robot_value();
         let geometry = geometry::read(value)?;
-        let robot = CString::new(value).map_err(err)?;
-        let description = sweepersim_robots::by_name(value).map_or_else(
-            || PathBuf::from(value),
-            |r| root().join("robots").join(r.dir).join("robot.sdf"),
-        );
-        let bins = assets::lidar_samples(&description)?;
-        let mut bytes = Vec::<u8>::new();
-        if unsafe {
-            ffi::scene_command(
-                cpath(&config.scene)?.as_ptr(),
-                collect,
-                (&mut bytes as *mut Vec<u8>) as usize,
-            )
-        } != 0
-        {
-            return Err(String::from_utf8_lossy(&bytes).into_owned());
+        let robot = catalog::robot(value)?;
+        let bins = geometry.lidar.as_ref().map_or(0, |l| l.samples);
+        let mut asked = AppSession::config(value, config.scene.clone(), slots(&config, &robot)?)?;
+        asked.board.map_saving = board && config.map_saving;
+        if bench {
+            asked.recording.signal_interval = Some(BENCH_SAMPLE);
         }
-        let command = String::from_utf8(bytes).map_err(err)?;
-        let scene_line = CString::new(command.as_bytes()).map_err(err)?;
-        let root_dir = cpath(&config.boot)?;
-        let kernel =
-            if config.kernel.as_os_str().is_empty() || config.kernel == config.boot.join("Image") {
-                None
-            } else {
-                Some(cpath(&config.kernel)?)
-            };
-        let flash = cpath(&config.flash)?;
-        let libraries = if board || bench {
-            Vec::new()
-        } else {
-            firmware_slots(&config)?
-        };
-        let image = if bench {
-            fs::read(&config.flash).map_err(err)?
-        } else {
-            vec![]
-        };
-        let dir = if cfg!(windows) || output().join("worker").is_dir() {
-            output().join("worker")
-        } else {
-            root().join(".work/unicorn/linux")
-        };
-        let lib = cpath(&dir.join(if cfg!(windows) {
-            "unicorn.dll"
-        } else {
-            "libunicorn.so.2"
-        }))?;
-        let shims = cpath(&dir)?;
-        let ctx = unsafe { ffi::create() };
-        if ctx == 0 {
-            return Err(s::fault_cannot_allocate_session());
-        }
-        let guard = Context(ctx);
-        if board || bench {
-            if unsafe { ffi::board_robot(ctx, robot.as_ptr()) } != 0 {
-                return Err(s::error_board_robot_rejected());
+        let host = if board { host() } else { Default::default() };
+        let (capture, record) = RunCapture::create(&config)?;
+        let before = snapshot().run;
+        let run = AppSession::open(asked, host, record)?;
+        let engine = EngineRun::start(run, |run| {
+            if !bench {
+                run.set_trace(true)?;
+                if board {
+                    run.tell_robot_map(Some(2.));
+                }
             }
-        } else if unsafe { ffi::firmware_robot(ctx, robot.as_ptr()) } != 0 {
-            return Err(s::error_native_robot_rejected());
-        }
-        if board {
-            select_board_files(ctx, &config)?;
-        }
-        if board && config.map_saving && unsafe { ffi::board_map_saving(ctx, 1) } != 0 {
-            return Err(s::error_map_saving_rejected());
-        }
-        let capture = RunCapture::attach(&guard, &config)?;
-        let (tx, rx) = mpsc::channel::<Vec<u8>>();
-        let mut s = Self {
-            ctx,
-            worker: None,
-            rx,
+            run.start()?;
+            // The bench waits at reset.
+            if !bench {
+                run.resume()?;
+            }
+            Ok(())
+        })?;
+        Ok(Self {
+            engine,
             partial: vec![],
-            before: snapshot().run,
+            before,
             view: View::new(scene.soft.is_some()),
             scene,
             reference: reference::Reference::default(),
             config,
             capture,
             geometry,
-            scene_command: command.clone(),
             live: Live::default(),
             linux: Default::default(),
             stm: Default::default(),
@@ -323,148 +319,103 @@ impl Session {
             stopping: false,
             status: None,
             error: String::new(),
-            step: 0,
             bench: Value::Null,
             bench_view: bench.then(bench::Bench::new).transpose()?,
-            pending: 0,
-            until: None,
+            stepping: false,
+            awaiting: false,
             speed: 1.,
             clean: false,
-        };
-        std::mem::forget(guard);
-        s.send(if bench { &command } else { "trace on" });
-        if board {
-            s.send("robot-map 2");
-        }
-        s.worker = Some(
-            thread::Builder::new()
-                .name("SweeperSim".into())
-                .spawn(move || {
-                    let user = (&tx as *const mpsc::Sender<Vec<u8>>) as usize;
-                    unsafe {
-                        if board {
-                            ffi::run_oem(
-                                ctx,
-                                root_dir.as_ptr(),
-                                kernel.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
-                                flash.as_ptr(),
-                                scene_line.as_ptr(),
-                                lib.as_ptr(),
-                                shims.as_ptr(),
-                                0.,
-                                0,
-                                receive,
-                                user,
-                            )
-                        } else if bench {
-                            ffi::run_bench(ctx, image.as_ptr(), image.len(), 64, receive, user)
-                        } else {
-                            let slots: Vec<_> = libraries.iter().map(|(s, _)| s.as_ptr()).collect();
-                            let files: Vec<_> = libraries.iter().map(|(_, f)| f.as_ptr()).collect();
-                            ffi::run_firmware(
-                                ctx,
-                                slots.as_ptr(),
-                                files.as_ptr(),
-                                slots.len() as u32,
-                                scene_line.as_ptr(),
-                                0.,
-                                receive,
-                                user,
-                            )
-                        }
-                    }
-                })
-                .map_err(err)?,
-        );
-        Ok(s)
+        })
     }
     pub fn running(&self) -> bool {
-        self.worker.is_some()
+        self.status.is_none()
     }
     /// Record the MCU's transfers only while a view that draws them is on
     /// screen, or while the user records the run. Call with what the frontend
     /// shows; a bench always records.
     pub fn set_tracing(&mut self, on_screen: bool) {
         let on = on_screen || !self.config.record.as_os_str().is_empty();
-        if self.config.bench() || on == self.tracing || !self.running() {
+        if self.config.bench() || on == self.tracing {
             return;
         }
-        if self.send(if on { "trace on" } else { "trace off" }) {
+        if self.send(Command::Trace(on)) {
             let now = self.live.ticks.max(self.events.back().map_or(0, |e| e.0));
             mark_tracing(&mut self.gaps, on, now);
             self.tracing = on;
         }
     }
-    fn send(&mut self, cmd: &str) -> bool {
+    /// Hand `command` to the run; false once it is to end.
+    fn send(&mut self, command: Command) -> bool {
         if self.stopping || self.status.is_some() {
             return false;
         }
-        let code = unsafe { ffi::send(self.ctx, cmd.as_ptr(), cmd.len()) };
-        if code != 0 {
-            if code != 3 {
-                self.error = s::error_command_rejected(&code.to_string());
-            }
-            return false;
-        }
-        self.stopping = cmd == "quit";
-        if self.config.bench() && !self.stopping {
-            self.pending += 1;
-        }
+        self.stopping = matches!(command, Command::Stop);
+        self.engine.send(command);
         true
     }
     pub fn toggle(&mut self) {
+        // A run's text says whether it is paused; the bench's does not.
+        let pause = !self.paused;
         if self.config.bench() {
-            self.until = None;
-            self.paused = !self.paused;
-        } else {
-            self.send(if self.paused { "resume" } else { "pause" });
+            self.awaiting = false;
+            self.paused = pause;
         }
+        self.send(if pause {
+            Command::Pause
+        } else {
+            Command::Resume
+        });
     }
     pub fn advance(&mut self, ticks: u64) {
-        if self.config.bench() {
-            self.paused = true;
-            self.until = None;
-            if self.pending == 0 {
-                self.send(&format!("step {ticks}"));
-            }
-        } else if !self.config.board() {
-            if !self.paused {
-                self.send("pause");
-            }
-            self.send("step");
+        if self.config.board() {
+            return;
+        }
+        if !self.paused {
+            self.send(Command::Pause);
+        }
+        if !self.config.bench() {
+            self.send(Command::Step(TICK));
+            return;
+        }
+        self.paused = true;
+        self.awaiting = false;
+        if !self.stepping {
+            let length = VirtualDuration(ticks * 1_000 / (HZ as u64 / 1_000_000));
+            self.stepping = self.send(Command::Step(length));
         }
     }
     pub fn key(&mut self, key: char) {
         if self.config.bench() {
             return;
         }
-        let board = self.config.board();
-        if self.send(&format!("key {key}{}", if board { "" } else { " 250" })) && !board {
-            let code = match key {
-                'A' => 1,
-                'B' => 2,
-                'C' => 3,
-                _ => return,
-            };
-            match self.view.accepted(code) {
-                Ok(clean) => self.clean = clean,
-                Err(e) => self.error = e,
-            }
-        }
+        let (button, code) = match key {
+            'A' => ("start", 1),
+            'B' => ("dock", 2),
+            'C' => ("spot", 3),
+            _ => return,
+        };
+        let input = Input::Button {
+            id: button.into(),
+            hold: KEY_HOLD,
+        };
+        // A board's own text says which brushes a key starts.
+        self.send(if self.config.board() {
+            Command::Input(input)
+        } else {
+            Command::Key(input, code)
+        });
     }
     pub fn uart(&mut self, text: &str) {
         if self.config.board() {
-            for bytes in format!("{text}\r").as_bytes().chunks(480) {
-                let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-                self.send(&format!("uart0 {hex}"));
-            }
+            self.send(Command::Type(format!("{text}\r").into_bytes()));
         }
     }
+    /// Take what the run has told since the last call.
     pub fn poll(&mut self) {
         if self.status.is_some() {
             return;
         }
-        self.drain();
+        self.take_updates();
         let bench = self.config.bench();
         if !bench {
             let r = snapshot();
@@ -492,53 +443,54 @@ impl Session {
             self.config.start_at = None;
             self.key('A');
         }
-        if bench && self.pending == 0 && !self.paused && self.error.is_empty() {
-            if self.until.is_some_and(|(k, v)| {
-                self.bench[k].as_u64().unwrap_or(0) > v
-                    && (k != "replies" || self.bench["version"] == true)
-            }) {
-                self.paused = true;
-                self.until = None;
-            } else {
-                self.send(&format!("step {}", (2400000. * self.speed) as u64));
+    }
+    fn take_updates(&mut self) {
+        while let Ok(update) = self.engine.updates.try_recv() {
+            match update {
+                Update::Text(bytes) => self.take_text(bytes),
+                Update::TextEnded => self.engine.send(Command::Finish),
+                Update::Refused(why) => self.error = why,
+                Update::Accepted(code) => match self.view.accepted(code) {
+                    Ok(clean) => self.clean = clean,
+                    Err(e) => self.error = e,
+                },
+                Update::Stepped => self.stepping = false,
+                Update::Reached => {
+                    self.awaiting = false;
+                    self.paused = true;
+                }
+                Update::Ended(why) => {
+                    self.status = Some(i32::from(why.is_some()));
+                    if let Some(why) = why.filter(|_| self.error.is_empty()) {
+                        self.error = why;
+                    }
+                }
             }
-        }
-        if self.worker.as_ref().is_some_and(|w| w.is_finished()) {
-            self.finish();
         }
     }
-    fn finish(&mut self) {
-        if let Some(worker) = self.worker.take() {
-            let code = worker.join().unwrap_or(-1);
-            self.status = Some(code);
-            self.drain();
-            if code != 0 && self.error.is_empty() {
-                self.error = s::error_engine_stopped(&code.to_string());
-            }
+    fn take_text(&mut self, bytes: Vec<u8>) {
+        self.partial.extend(bytes);
+        let mut start = 0;
+        while let Some(n) = self.partial[start..].iter().position(|b| *b == b'\n') {
+            let text = String::from_utf8_lossy(&self.partial[start..start + n]).into_owned();
+            self.line(text.trim_end_matches('\r'));
+            start += n + 1;
         }
-    }
-    fn drain(&mut self) {
-        while let Ok(bytes) = self.rx.try_recv() {
-            self.partial.extend(bytes);
-            let mut start = 0;
-            while let Some(n) = self.partial[start..].iter().position(|b| *b == b'\n') {
-                let text = String::from_utf8_lossy(&self.partial[start..start + n]).into_owned();
-                self.line(text.trim_end_matches('\r'));
-                start += n + 1;
-            }
-            if start > 0 {
-                self.partial.drain(..start);
-            }
+        if start > 0 {
+            self.partial.drain(..start);
         }
     }
     fn line(&mut self, line: &str) {
         if self.config.bench() && line.starts_with('{') {
             if let Ok(data) = serde_json::from_str::<Value>(line) {
-                self.pending = self.pending.saturating_sub(1);
                 if let Some(msg) = data["error"].as_str() {
                     self.error = msg.into();
                     self.paused = true;
-                    return;
+                    // The first line of a run that could not be put into its
+                    // scene still holds the chip.
+                    if !self.bench.is_null() {
+                        return;
+                    }
                 }
                 let r = &mut self.live;
                 let m = &data["motion"];
@@ -649,7 +601,6 @@ impl Session {
                 self.clean = self.view.accepted(packet.brush())?;
             }
             14 => self.paused = packet.paused(),
-            15 => self.step = packet.step(),
             16 => self.error = packet.text().to_owned(),
             _ => {}
         }
@@ -664,13 +615,11 @@ pub(crate) fn bounded<T>(queue: &mut VecDeque<T>, value: T, limit: usize) {
 }
 impl Drop for Session {
     fn drop(&mut self) {
-        self.send("quit");
-        self.finish();
-        unsafe { ffi::free(self.ctx) }
+        self.send(Command::Stop);
     }
 }
 
-/// Snapshot the file and electrical option before starting the background run.
+/// The file and electrical option of the run's recording.
 pub(crate) struct RunCapture {
     path: PathBuf,
     pub(crate) power: bool,
@@ -683,47 +632,20 @@ impl RunCapture {
             b"RSimTLM1"
         }
     }
-    fn attach(context: &Context, config: &Settings) -> Result<Self> {
+    /// Make the new file where one is asked for.
+    fn create(config: &Settings) -> Result<(Self, Option<Recording>)> {
         let power = config.board() && config.power;
-        let worker = config
-            .board()
-            .then(|| {
-                cpath(&output().join(if cfg!(windows) {
-                    "sweepersim-unicorn-worker.exe"
-                } else {
-                    "sweepersim-unicorn-worker"
-                }))
-            })
-            .transpose()?;
-        // native-options.h copies the path into this session. The process
-        // environment and other runs are unaffected.
-        let ptr = worker.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
-        let rc = unsafe { ffi::run_options(context.0, u32::from(power), ptr) };
-        if rc != 0 {
-            return Err(s::error_options_rejected(&rc.to_string()));
-        }
         let path = config.record.clone();
+        let mut record = None;
         if !path.as_os_str().is_empty() {
             let file = fs::OpenOptions::new()
                 .create_new(true)
                 .write(true)
                 .open(&path)
                 .map_err(err)?;
-            #[cfg(unix)]
-            let rc = {
-                use std::os::fd::AsRawFd;
-                unsafe { ffi::record(context.0, file.as_raw_fd()) }
-            };
-            #[cfg(windows)]
-            let rc = {
-                use std::os::windows::io::AsRawHandle;
-                unsafe { ffi::record_handle(context.0, file.as_raw_handle() as usize) }
-            };
-            if rc != 0 {
-                return Err(s::error_cannot_attach_recording());
-            }
+            record = Some(Recording { file, power });
         }
-        Ok(Self { path, power })
+        Ok((Self { path, power }, record))
     }
 }
 impl RunCapture {
@@ -774,12 +696,24 @@ impl Session {
             .is_some_and(|x| (x - v / 1000.).abs() < 1e-5)
             && cmd[1].as_f64().is_some_and(|x| (x - yaw).abs() < 1e-5)
     }
+    /// The pose of the MCU alone is changed while it is paused.
     pub fn pause_for_pose(&mut self) {
         if self.config.bench() {
+            if !self.paused {
+                self.send(Command::Pause);
+            }
             self.paused = true;
-            self.until = None;
+            self.awaiting = false;
         }
     }
+    /// The most a setpoint of the bench may ask for: mm/s and rad/s.
+    pub fn drive_range(&self) -> (f64, f64) {
+        self.geometry
+            .drive_limits
+            .map_or((300., 1.5), |[v, w]| (v * 1000., w))
+    }
+    /// The bench's setpoints, held to the robot's limits. A paused bench
+    /// starts, since nothing moves otherwise.
     pub fn drive(&mut self, forward_mm_s: f64, yaw_rad_s: f64, brake: bool) {
         if !self.config.bench()
             || !self.running()
@@ -788,26 +722,35 @@ impl Session {
         {
             return;
         }
-        self.until = None;
-        if brake {
-            self.send("drive 0 0");
+        self.awaiting = false;
+        let [v, w] = self.geometry.drive_limits.unwrap_or([f64::INFINITY; 2]);
+        let (forward, yaw) = if brake {
+            (0., 0.)
         } else {
+            ((forward_mm_s / 1000.).clamp(-v, v), yaw_rad_s.clamp(-w, w))
+        };
+        self.send(Command::Input(Input::Drive {
+            forward_m_s: forward,
+            yaw_rad_s: yaw,
+        }));
+        if !brake && self.paused && (forward != 0. || yaw != 0.) {
             self.paused = false;
-            let v = forward_mm_s.clamp(-300., 300.) / 1000.;
-            let w = yaw_rad_s.clamp(-1.5, 1.5);
-            self.send(&format!("drive {v} {w}"));
+            self.send(Command::Resume);
         }
     }
     pub fn until_next(&mut self, version: bool) {
         if !self.config.bench() {
             return;
         }
-        let key = if version { "replies" } else { "dataBytes" };
-        self.until = Some((key, self.bench[key].as_u64().unwrap_or(0)));
-        if version && self.bench["version"] == true {
-            self.send("version");
+        let milestone = if version {
+            Milestone::McuReply
+        } else {
+            Milestone::ImuRead
+        };
+        if self.send(Command::RunUntil(milestone)) {
+            self.awaiting = true;
+            self.paused = false;
         }
-        self.paused = false;
     }
     pub fn console(&self, linux: bool) -> String {
         let lines = if linux { &self.linux } else { &self.stm };
@@ -829,15 +772,18 @@ impl Session {
 }
 impl Session {
     pub fn stop(&mut self) {
-        self.send("quit");
+        self.send(Command::Stop);
     }
     pub fn set_speed(&mut self, index: usize) {
         if let Some(&v) = choices::speeds().get(index) {
             if !self.config.board() && self.speed != v {
                 self.speed = v;
-                if !self.config.bench() {
-                    self.send(&format!("speed {v}"));
-                }
+                let thousandths = std::num::NonZeroU64::new((v * 1000.).round() as u64);
+                let pace = match thousandths {
+                    Some(n) if v != 1. => Pace::Factor(n),
+                    _ => Pace::RealTime,
+                };
+                self.send(Command::Pace(pace));
             }
         }
     }
@@ -851,109 +797,12 @@ impl Session {
     }
     pub fn place(&mut self, x: f64, y: f64, yaw: f64) {
         if self.paused && self.config.bench() {
-            let mut words: Vec<_> = self
-                .scene_command
-                .split_whitespace()
-                .map(str::to_owned)
-                .collect();
-            if words.len() >= 7 {
-                words[4] = x.to_string();
-                words[5] = y.to_string();
-                words[6] = yaw.to_string();
-                self.send(&words.join(" "));
-                self.trail.clear();
-                self.view.clear_coverage();
-            }
+            self.send(Command::Input(Input::place(x, y, yaw)));
+            self.trail.clear();
+            self.view.clear_coverage();
         }
     }
 }
-#[cfg(test)]
-mod recording_tests {
-    use super::*;
-    #[test]
-    fn standard_board_recording_is_tlm1() {
-        let cfg = Settings {
-            boot: "board".into(),
-            ..Settings::default()
-        };
-        let ctx = Context(unsafe { ffi::create() });
-        let capture = RunCapture::attach(&ctx, &cfg).unwrap();
-        assert_eq!(capture.magic(), b"RSimTLM1");
-    }
-
-    #[test]
-    fn concurrent_captures_keep_start_options() {
-        let env =
-            || ["SWEEPERSIM_TELEMETRY_POWER", "SWEEPERSIM_UNICORN_WORKER"].map(std::env::var_os);
-        let before = env();
-        let both = std::sync::Barrier::new(2);
-        let run = |power| {
-            both.wait();
-            let root = std::env::temp_dir().join(format!(
-                "desktop-options-{}-{power}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            ));
-            fs::create_dir(&root).unwrap();
-            let mut cfg = Settings {
-                boot: root.clone(),
-                record: root.join("test.tlm"),
-                power,
-                ..Settings::default()
-            };
-            let ctx = Context(unsafe { ffi::create() });
-            let capture = RunCapture::attach(&ctx, &cfg).unwrap();
-            cfg.power = !power;
-            cfg.record.clear();
-            // The native recorder opens before the board validates duration.
-            // Rejection here precedes boot input access and worker creation.
-            let invalid = c"missing".as_ptr();
-            let mut diagnostic = Vec::<u8>::new();
-            let rc = unsafe {
-                ffi::run_oem(
-                    ctx.0,
-                    invalid,
-                    std::ptr::null(),
-                    invalid,
-                    c"lidar 2 2 1 1 1 0 ....".as_ptr(),
-                    invalid,
-                    invalid,
-                    1.0e10,
-                    0,
-                    collect,
-                    (&mut diagnostic as *mut Vec<u8>) as usize,
-                )
-            };
-            assert_ne!(rc, 0);
-            assert!(String::from_utf8_lossy(&diagnostic).contains("invalid virtual duration"));
-            drop(ctx);
-            let bytes = fs::read(&capture.path).unwrap();
-            assert_eq!(
-                capture.magic(),
-                if power { b"RSimTLM2" } else { b"RSimTLM1" }
-            );
-            assert_eq!(&bytes[..8], capture.magic());
-            assert!(bytes.ends_with(b"RSimIDX1"));
-            capture.verify().unwrap();
-            let wrong = RunCapture {
-                path: capture.path.clone(),
-                power: !power,
-            };
-            assert!(wrong.verify().is_err());
-            fs::remove_file(capture.path).unwrap();
-            fs::remove_dir(root).unwrap();
-        };
-        std::thread::scope(|s| {
-            s.spawn(|| run(false));
-            s.spawn(|| run(true));
-        });
-        assert_eq!(env(), before);
-    }
-}
-
 #[cfg(test)]
 mod trace_demand_tests {
     use super::mark_tracing;
@@ -967,5 +816,222 @@ mod trace_demand_tests {
         mark_tracing(&mut gaps, true, 9);
         mark_tracing(&mut gaps, false, 3);
         assert_eq!(gaps, [(5, Some(9)), (9, None)]);
+    }
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::*;
+    use crate::self_test::{Act, Script, Test};
+    use crate::test_libraries::built;
+    use std::{
+        thread,
+        time::{Duration, Instant},
+    };
+
+    fn repository(file: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(file)
+    }
+
+    fn in_room(cfg: Settings) -> Settings {
+        Settings {
+            scene: repository("scenes/room.json"),
+            ..cfg
+        }
+    }
+
+    /// Poll until `done`, as an app's timer does.
+    fn wait(s: &mut Session, done: impl Fn(&Session) -> bool) {
+        let begun = Instant::now();
+        while !done(s) {
+            assert!(begun.elapsed() < Duration::from_secs(60), "{}", s.error);
+            thread::sleep(Duration::from_millis(5));
+            s.poll();
+        }
+    }
+
+    fn end(s: &mut Session) {
+        s.stop();
+        wait(s, |s| !s.running());
+    }
+
+    fn bench() -> Session {
+        let cfg = crate::settings::fixture("bench").unwrap();
+        Session::start(in_room(cfg)).unwrap()
+    }
+
+    /// The test the apps run on themselves, through the session alone.
+    #[test]
+    fn the_bench_steps_places_drives_and_brakes() {
+        let mut s = bench();
+        let mut script = Script::new(Test::Bench);
+        let begun = Instant::now();
+        loop {
+            assert!(
+                begun.elapsed() < Duration::from_secs(60),
+                "step {}: {}",
+                script.step,
+                s.error
+            );
+            thread::sleep(Duration::from_millis(50));
+            s.poll();
+            assert_eq!(s.error, "", "step {}", script.step);
+            match script.next(&mut s, false) {
+                Some(Act::Step(size)) => s.advance(choices::STEPS[size]),
+                Some(Act::Place([x, y, yaw])) => {
+                    s.pause_for_pose();
+                    s.place(x, y, yaw);
+                }
+                Some(Act::Drive(speed)) => s.drive(speed, 0., false),
+                Some(Act::Brake) => s.drive(0., 0., true),
+                Some(Act::Stop) => s.stop(),
+                Some(Act::Pass(_)) => break,
+                _ => {}
+            }
+        }
+        assert_eq!(s.status, Some(0));
+    }
+
+    #[test]
+    fn a_bench_waits_for_a_data_byte_and_pauses() {
+        let mut s = bench();
+        wait(&mut s, Session::has_registers);
+        s.until_next(false);
+        assert!(s.awaiting && !s.paused);
+        // This image reads nothing: pausing ends the wait.
+        s.toggle();
+        wait(&mut s, |s| s.paused && !s.awaiting);
+        end(&mut s);
+    }
+
+    #[test]
+    fn a_command_does_not_wait_for_the_run_and_a_dropped_run_neither() {
+        let mut s = bench();
+        wait(&mut s, Session::has_registers);
+        // The engine takes nothing more until it is released, which happens
+        // only after the calls have returned.
+        let (release, held) = std::sync::mpsc::channel();
+        s.engine.send(Command::Hold(held));
+        let (returned, calls) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            for _ in 0..4 {
+                s.advance(choices::STEPS[5]);
+            }
+            s.drive(100., 0., false);
+            s.toggle();
+            s.set_speed(0);
+            drop(s);
+            let _ = returned.send(());
+        });
+        calls
+            .recv_timeout(Duration::from_secs(60))
+            .expect("a call waited for the engine");
+        drop(release);
+    }
+
+    fn libraries() -> Settings {
+        in_room(Settings {
+            whole: built("minimal_universal"),
+            ..Settings::default()
+        })
+    }
+
+    #[test]
+    fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
+        let file = std::env::temp_dir()
+            .join(std::process::id().to_string())
+            .with_extension("tlm");
+        let mut s = Session::start(Settings {
+            record: file.clone(),
+            ..libraries()
+        })
+        .unwrap();
+        wait(&mut s, |s| s.live.sequence > 0);
+        s.toggle();
+        wait(&mut s, |s| s.paused);
+        s.advance(1);
+        s.toggle();
+        wait(&mut s, |s| !s.paused);
+        s.key('A');
+        s.set_speed(4);
+        end(&mut s);
+        assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
+        s.verify_recording(false).unwrap();
+        fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn a_board_of_register_libraries_takes_console_text_and_stops() {
+        let cfg = in_room(Settings {
+            linux_library: true,
+            nav: built("s50_ap_registers"),
+            mcu: built("s50_mcu_registers"),
+            ..Settings::default()
+        });
+        let mut s = Session::start(cfg).unwrap();
+        wait(&mut s, |s| s.live.sequence > 0);
+        s.uart("help");
+        s.toggle();
+        wait(&mut s, |s| s.paused);
+        s.toggle();
+        wait(&mut s, |s| !s.paused);
+        end(&mut s);
+        assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
+    }
+
+    #[test]
+    fn a_run_that_fails_ends_and_says_why() {
+        // Reset vectors and a branch to itself: an MCU that never gets ready
+        // cannot take a panel key.
+        let idle = std::env::temp_dir()
+            .join(std::process::id().to_string())
+            .with_extension("idle");
+        fs::write(&idle, [0, 0, 1, 0x20, 9, 0, 0, 8, 0xfe, 0xe7]).unwrap();
+        let mut s = Session::start(in_room(Settings {
+            linux_library: true,
+            nav: built("s50_ap_registers"),
+            flash: idle.clone(),
+            ..Settings::default()
+        }))
+        .unwrap();
+        s.key('A');
+        wait(&mut s, |s| !s.running());
+        assert_eq!(s.status, Some(1));
+        assert!(s.error.contains("the MCU was not ready"), "{}", s.error);
+        fs::remove_file(idle).unwrap();
+    }
+
+    #[test]
+    fn nothing_of_one_run_reaches_the_next() {
+        let mut first = Session::start(libraries()).unwrap();
+        wait(&mut first, |s| s.live.sequence > 0);
+        // The first run goes on, telling its text, while the next one runs.
+        let mut next = bench();
+        wait(&mut next, Session::has_registers);
+        let begun = Instant::now();
+        wait(&mut next, |_| begun.elapsed() > Duration::from_secs(1));
+        assert!(next.running() && next.paused, "{}", next.error);
+        assert_eq!((next.live.ticks, next.scans, next.printed), (0, 0, 0));
+        assert!(next.core.is_empty(), "{:?}", next.core);
+        end(&mut next);
+        end(&mut first);
+    }
+
+    #[test]
+    fn a_run_stopped_before_it_has_opened_ends() {
+        let mut opening = Opening::new(libraries());
+        opening.stop();
+        let (_, opened) = std::iter::repeat_with(|| {
+            thread::sleep(Duration::from_millis(5));
+            opening.take()
+        })
+        .take(6000)
+        .flatten()
+        .next()
+        .expect("the start never finished");
+        let mut session = opened.unwrap().session;
+        wait(&mut session, |s| !s.running());
     }
 }

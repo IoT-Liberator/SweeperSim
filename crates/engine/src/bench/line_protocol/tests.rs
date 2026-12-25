@@ -98,9 +98,12 @@ fn received(lines: &[&str]) -> Vec<Vec<[u64; 2]>> {
         }
     }
     let replies = Replies::default();
-    let chip = Chip { image: Image::Bytes(echo::echo()), ram_kib: 64, external: true, trace: false };
+    let image = std::env::temp_dir().join(format!("sweepersim-lines-{}-{:?}.bin", std::process::id(), std::thread::current().id()));
+    std::fs::write(&image, echo::echo()).unwrap();
+    let chip = Chip { image: image.clone(), ram_kib: 64, external: true, trace: false };
     let lines = lines.iter().map(|line| Ok(line.to_string())).collect::<Vec<_>>().into_iter();
     run(chip, crate::robot::s50().clone(), lines, replies.clone()).unwrap();
+    std::fs::remove_file(image).unwrap();
     let text = String::from_utf8(replies.0.lock().unwrap().clone()).unwrap();
     text.lines()
         .map(|reply| {

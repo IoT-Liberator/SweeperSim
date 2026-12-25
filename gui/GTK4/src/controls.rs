@@ -337,7 +337,7 @@ fn saved_paths(
             let (note, failed) = (note.clone(), failed.clone());
             let (present, file) = (present.clone(), profile());
             off_thread(
-                move || cfg.save(&file),
+                move || cfg.check().and_then(|()| cfg.save(&file)),
                 move |saved| match saved {
                     Ok(()) => {
                         note.set_label(&s::settings_paths_saved());
@@ -501,8 +501,7 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
         };
         processors.apply(&mut cfg)?;
         cfg.power = cfg.board() && power.is_active();
-        cfg.check()?;
-        Ok(cfg)
+        Ok::<_, String>(cfg)
     });
     let saved = adw::ActionRow::builder()
         .title(&s::settings_paths_title())
@@ -513,7 +512,16 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     saved_group.set_selection_mode(gtk::SelectionMode::None);
     saved_group.append(&saved);
     form.append(&saved_group);
-    saved_group.set_visible(profile().is_file());
+    saved_group.set_visible(false);
+    let (present, file) = (saved_group.downgrade(), profile());
+    off_thread(
+        move || file.is_file(),
+        move |there| {
+            if let Some(group) = present.upgrade() {
+                group.set_visible(there)
+            }
+        },
+    );
     let (note, failed) = (hint.clone(), error.clone());
     let load = button(&s::btn_load(), move || {
         let (note, fill, file) = (note.clone(), fill.clone(), profile());
@@ -551,18 +559,24 @@ pub(crate) fn settings(st: &Shared, win: &adw::ApplicationWindow) {
     let d = dialog.downgrade();
     let s = st.clone();
     let apply = button(&s::btn_start_session(), move || {
-        match {
-            error.set_label("");
-            get()
-        } {
-            Ok(opts) => {
-                if let Some(d) = d.upgrade() {
-                    d.close();
+        error.set_label("");
+        let cfg = match get() {
+            Ok(cfg) => cfg,
+            Err(e) => return error.set_label(&e),
+        };
+        let (d, s, error) = (d.clone(), s.clone(), error.clone());
+        off_thread(
+            move || cfg.check().map(|()| cfg),
+            move |checked| match checked {
+                Ok(opts) => {
+                    if let Some(d) = d.upgrade() {
+                        d.close();
+                    }
+                    s.borrow_mut().restart(opts)
                 }
-                s.borrow_mut().restart(opts)
-            }
-            Err(e) => error.set_label(&e),
-        }
+                Err(e) => error.set_label(&e),
+            },
+        );
     });
     apply.remove_css_class("flat");
     apply.add_css_class("suggested-action");

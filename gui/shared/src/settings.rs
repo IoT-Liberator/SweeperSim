@@ -112,7 +112,7 @@ impl Settings {
         !self.board() && !self.flash.as_os_str().is_empty()
     }
     /// The files of a board: what boots Linux or stands in for it, and the
-    /// MCU's image or library.
+    /// MCU's image or library where the robot has an MCU of its own.
     pub fn validate_board(&self) -> Result<()> {
         let linux = if self.linux_library {
             self.nav.is_file()
@@ -121,7 +121,10 @@ impl Settings {
         } else {
             self.linux_image.is_file()
         };
-        let mcu = if self.flash.as_os_str().is_empty() {
+        let robot = crate::catalog::robot(self.robot_value())?;
+        let mcu = if !robot.processors.iter().any(|p| p.role == "motion") {
+            true
+        } else if self.flash.as_os_str().is_empty() {
             self.mcu.is_file()
         } else {
             self.flash.is_file()
@@ -289,4 +292,31 @@ pub fn fixture(name: &str) -> Result<Settings> {
     code.extend_from_slice(&0xe7feu16.to_le_bytes());
     fs::write(&cfg.flash, code).map_err(|e| e.to_string())?;
     Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_robot_with_one_processor_needs_no_microcontroller_file() {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let scene = repository.join("scenes/room.json");
+        let k10 = Settings {
+            robot: repository
+                .join("robots/k10-plus/robot.sdf")
+                .to_string_lossy()
+                .into_owned(),
+            linux_image: scene.clone(),
+            scene: scene.clone(),
+            ..Settings::default()
+        };
+        assert_eq!(k10.validate_board(), Ok(()));
+        // A board with a microcontroller of its own still asks for it.
+        let s50 = Settings {
+            robot: "roborock_s50".into(),
+            ..k10
+        };
+        assert!(s50.validate_board().is_err());
+    }
 }

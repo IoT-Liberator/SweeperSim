@@ -101,7 +101,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     self.run = run
     self.scenes = scenes
     panel = SpecData.load("robot-s50")
-    run.brushes.controls = run.modelURL.flatMap { try? BrushControls(url: $0) }
+    run.brushes.controls = (try? run.geometry.get()).map(BrushControls.init)
     let stored = UserDefaults.standard.double(forKey: Self.dockHeightKey)
     dockHeight = stored > 0 ? stored : Self.defaultDockHeight
     // The scene opens from above and does not chase the robot until asked.

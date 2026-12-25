@@ -27,7 +27,7 @@ target/release/sweepersim-gtk
 | `--test` | Run the checks below |
 | `--run [options]` | Start the app; give it last, the rest goes to the app |
 
-A first build with `--test` takes about 15 minutes and 2 GB of disk. The build uses one Cargo job unless you set `CARGO_BUILD_JOBS`. Keep the app beside `libsweepersim_engine.so`, as the build leaves them in `target/release`.
+A first build with `--test` takes about 15 minutes and 2 GB of disk. The build uses one Cargo job unless you set `CARGO_BUILD_JOBS`.
 
 ## Package
 

@@ -295,6 +295,40 @@ fn charging_pads(model: &Element) -> Result<Option<[[f64; 3]; 2]>, String> {
     Ok(Some([left.numbers()?, right.numbers()?]))
 }
 
+/// The main brush that sweeps: a drawing takes its place and width.
+fn main_brush(model: &Element) -> Option<crate::session::MainBrush> {
+    let tools = model.sim("cleaning_mechanisms").ok()?;
+    let says = |e: &Element, tag| e.sim(tag).is_ok_and(|v| v.node.text().is_some_and(|t| t.trim() == "true"));
+    let covered = tools.sim("mop_module").is_ok_and(|mop| says(&mop, "attached") && says(&mop, "disables_main_brush"));
+    let brush = tools.sim("main_brush").ok().filter(|_| !covered)?;
+    let positive = |tag| brush.sim_num(tag).ok().filter(|n| *n > 0.0);
+    Some(crate::session::MainBrush {
+        position: brush.sim("position").ok()?.numbers().ok()?,
+        width: positive("width")?,
+        rpm: positive("rpm")?,
+    })
+}
+
+/// The side brushes: one of `sim:side_brush`, or a pair of `sim:side_brushes`.
+fn side_brushes(model: &Element) -> Vec<crate::session::SideBrush> {
+    let Ok(tools) = model.sim("cleaning_mechanisms") else { return Vec::new() };
+    let mut brushes = Vec::new();
+    for brush in ["side_brush", "side_brushes"].iter().filter_map(|tag| tools.sim(tag).ok()) {
+        let positive = |tag| brush.sim_num(tag).ok().filter(|n| *n > 0.0);
+        let (Some(sweep_radius), Some(rpm_normal), Some(rpm_wall_follow)) =
+            (positive("sweep_radius"), positive("rpm_normal"), positive("rpm_wall_follow"))
+        else {
+            continue;
+        };
+        for place in ["position", "left_position", "right_position"] {
+            if let Some(position) = brush.sim(place).ok().and_then(|p| p.numbers().ok()) {
+                brushes.push(crate::session::SideBrush { position, sweep_radius, rpm_normal, rpm_wall_follow });
+            }
+        }
+    }
+    brushes
+}
+
 /// The two speed limits of `sim:actuators_and_dynamics`, where it gives both.
 fn drive_limits(model: &Element) -> Result<Option<[f64; 2]>, String> {
     let Ok(drives) = model.sim("actuators_and_dynamics") else { return Ok(None) };
@@ -610,7 +644,8 @@ impl Model {
             encoder_ticks,
             encoder_rate,
             dock_receivers: dock_receivers(&model)?,
-            side_brushes: if model.sim("cleaning_mechanisms").and_then(|m| m.sim("side_brushes")).is_ok() { 2 } else { 1 },
+            main_brush: main_brush(&model),
+            side_brushes: side_brushes(&model),
             lds_cap_trigger,
             floor_friction: floor_friction(&model)?,
         })

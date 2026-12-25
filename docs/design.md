@@ -90,7 +90,7 @@ Simulated time alone fixes each interval. A half sees only what the other finish
 
 ## One way to build
 
-`SessionConfig` → `create` reads the SDF text once, picks the class with one `match` on `board`, and checks → `start` lets that class load the text and open its engines. The Mac app does this through five C functions (catalog, open, command, read, close); its C drawing helpers stay. MCP keeps one process per session, to contain a crash.
+`SessionConfig` → `create` reads the SDF text once, picks the class with one `match` on `board`, and checks → `start` lets that class load the text and open its engines. The Mac app does this through five C functions (catalog, open, command, read, close), the GTK and WinUI apps through the same session in Rust; the C drawing helpers stay. MCP keeps one process per session, to contain a crash.
 
 `choices` lists the permitted sets of processors, from the class, the SDF and what this computer can run. Apps draw the list and hold no rule. The engine refuses the rest with one sentence and a stable code.
 

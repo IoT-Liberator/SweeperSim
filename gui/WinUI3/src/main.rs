@@ -344,13 +344,22 @@ impl Screen {
     fn show_session(&mut self, opened: Opened) -> Result<()> {
         self.sim = opened.session;
         self.show("Placement", false)?;
-        for id in ["Velocity", "Turn"] {
-            get::<Slider>(&self.root, id)?.SetValue2(0.)?;
-        }
+        self.drive_sliders()?;
         self.scene_view = Default::default();
         self.scene_canvas.load(opened.mesh);
         if self.sim.config.bench() {
             self.click("Focus")?;
+        }
+        Ok(())
+    }
+    /// Both setpoints at rest, within what the session's robot takes.
+    pub(crate) fn drive_sliders(&self) -> Result<()> {
+        let (forward, turn) = self.sim.drive_range();
+        for (id, most) in [("Velocity", forward), ("Turn", turn)] {
+            let slider = get::<Slider>(&self.root, id)?;
+            slider.SetValue2(0.)?;
+            slider.SetMinimum(-most)?;
+            slider.SetMaximum(most)?;
         }
         Ok(())
     }

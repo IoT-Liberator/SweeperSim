@@ -6,6 +6,7 @@ mod bench;
 pub mod catalog;
 pub mod choices;
 pub mod diagrams;
+mod engine_run;
 mod engine_view;
 mod ffi;
 pub mod geometry;
@@ -24,6 +25,8 @@ pub mod setup;
 pub mod shortcuts;
 mod stream;
 pub mod strings;
+#[cfg(test)]
+mod test_libraries;
 pub mod timeline;
 mod trace;
 mod units;
@@ -32,6 +35,8 @@ pub use paths::{check_output, example, library, output, root};
 pub use session::{Event, Opened, Opening, Ray, Session};
 pub use settings::{scenes, Settings};
 use std::{ffi::CString, path::Path};
+// The declarations of `ffi` are found in the engine linked here.
+use sweepersim_engine as _;
 pub use timeline::{channel_name, CHANNEL_COUNT};
 pub const HZ: f64 = 72_000_000.;
 pub type Result<T> = std::result::Result<T, String>;

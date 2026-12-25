@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A run of the S50's chips for the callers that speak in lines: its class,
-//! driven by a session's loop on the caller's thread. It goes with the old C
-//! functions, which the apps will leave for sessions.
+//! A run of the S50's chips for the board's command line, which speaks in
+//! lines: its class, driven by a session's loop on the caller's thread.
 
 use super::lines::Lines;
 use crate::{
@@ -31,6 +30,7 @@ pub(super) struct BoardRun {
     /// Never let committed time run ahead of the wall clock.
     pub realtime: bool,
     pub trace: bool,
+    pub telemetry: Option<crate::observe::telemetry::Recorder>,
 }
 
 impl BoardRun {
@@ -64,6 +64,7 @@ impl BoardRun {
             battery_soc: None,
             trace: self.trace,
             observer: Some(Box::new(out)),
+            telemetry: self.telemetry,
             pace,
             scheduled: scheduled.into_iter().collect(),
             options: ClassOptions::RoborockS50(self.options),

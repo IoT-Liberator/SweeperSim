@@ -30,7 +30,7 @@ pub fn robot(args: &[OsString], env: Option<&OsStr>) -> Result<Arc<Robot>, Strin
 /// output, until `quit` or the end of the input.
 pub fn live(how: &Live, robot: Arc<Robot>) -> Result<(), String> {
     let chip = line_protocol::Chip {
-        image: line_protocol::Image::File(how.image.clone()),
+        image: how.image.clone(),
         ram_kib: 64,
         external: how.external,
         trace: how.trace,

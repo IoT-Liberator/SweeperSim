@@ -176,7 +176,7 @@ impl Running {
             board_view: options.board_view,
             battery_soc: setup.battery_soc,
         };
-        let halves = Halves::open(&config, publish, options.telemetry.take(), |telemetry| {
+        let halves = Halves::open(&config, publish, setup.telemetry.take(), |telemetry| {
             let Motion { firmware, library, trace_duty } = &motion;
             let robot = config.robot.clone();
             let mcu = McuThread::open(firmware, library.as_deref(), robot, &config.scene, *trace_duty, telemetry, setup.readouts.clone())?;

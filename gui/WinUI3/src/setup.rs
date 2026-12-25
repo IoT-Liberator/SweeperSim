@@ -312,16 +312,22 @@ impl Screen {
                 .map_err(fail)?;
         }
         cfg.power = cfg.board() && self.pick("Power")? == 1;
-        cfg.check().map_err(fail)?;
         Ok(cfg)
     }
-    pub fn settings_page(&self, active: bool) -> Result<()> {
+    pub fn settings_page(&mut self, active: bool) -> Result<()> {
         for id in ["SessionBar", "Nav", "SessionDock"] {
             self.show(id, !active)?;
         }
         self.show("Setup", active)?;
         self.show("ConfirmRemoval", false)?;
-        self.show("SavedRow", active && profile().is_file())?;
+        self.show("SavedRow", false)?;
+        if active {
+            let file = profile();
+            self.off_thread(
+                move || file.is_file(),
+                |screen, there| screen.show("SavedRow", there),
+            );
+        }
         if active {
             use naui_winui3::Microsoft::UI::Xaml::FocusState;
             let _ = get::<Control>(&self.root, "House")?.Focus(FocusState::Programmatic);
@@ -429,7 +435,7 @@ impl Screen {
                     let cfg = self.read_settings()?;
                     let file = profile();
                     self.off_thread(
-                        move || cfg.save(&file),
+                        move || cfg.check().and_then(|()| cfg.save(&file)),
                         |screen, saved| {
                             if let Err(e) = saved {
                                 return screen.hint(&e);
@@ -474,8 +480,17 @@ impl Screen {
                 }
                 "Apply" => {
                     let cfg = self.read_settings()?;
-                    self.settings_page(false)?;
-                    self.replace(cfg);
+                    self.off_thread(
+                        move || cfg.check().map(|()| cfg),
+                        |screen, checked| match checked {
+                            Ok(cfg) => {
+                                screen.settings_page(false)?;
+                                screen.replace(cfg);
+                                Ok(())
+                            }
+                            Err(e) => screen.hint(&e),
+                        },
+                    );
                 }
                 "PickRobot" => self.pick_robot()?,
                 _ => {

@@ -125,6 +125,8 @@ pub(crate) fn refresh_now() -> Result<()> {
 /// The window before its first session has started.
 struct Starting {
     opening: Opening,
+    /// The window was asked to close: it does once the session is over.
+    closing: bool,
     screen: Box<dyn FnOnce(Opened) -> Result<()>>,
 }
 thread_local! {static STARTING: RefCell<Option<Starting>> = const{RefCell::new(None)};}
@@ -135,11 +137,23 @@ fn start() -> Result<()> {
     let taken = STARTING.with(|slot| {
         let mut slot = slot.borrow_mut();
         let (_, opened) = slot.as_ref()?.opening.take()?;
-        Some((slot.take()?.screen, opened))
+        let starting = slot.take()?;
+        Some((starting.screen, starting.closing, opened))
     });
     match taken {
-        Some((screen, Ok(opened))) => screen(opened),
-        Some((_, Err(why))) => {
+        Some((screen, closing, Ok(opened))) => {
+            screen(opened)?;
+            if closing {
+                access(|s| {
+                    s.closing = true;
+                    s.stop();
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        }
+        Some((_, true, Err(_))) => std::process::exit(0),
+        Some((_, false, Err(why))) => {
             report(&why);
             std::process::exit(1)
         }
@@ -221,6 +235,16 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
             s.stop();
             Ok(())
         });
+        // Nor does it go while its first session starts.
+        if !held {
+            STARTING.with(|slot| {
+                if let Some(starting) = slot.borrow_mut().as_mut() {
+                    starting.closing = true;
+                    starting.opening.stop();
+                    held = true;
+                }
+            });
+        }
         if held {
             naui_core::CloseResponse::KeepOpen
         } else {
@@ -246,6 +270,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
     STARTING.with(|slot| {
         slot.replace(Some(Starting {
             opening: Opening::new(cfg),
+            closing: false,
             screen,
         }))
     });
@@ -323,6 +348,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         compare,
     };
     screen.scene_canvas.load(opened.mesh);
+    screen.drive_sliders()?;
     screen.select_view()?;
     if preview {
         screen.sim.key('A');

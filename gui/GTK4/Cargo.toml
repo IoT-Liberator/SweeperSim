@@ -23,5 +23,9 @@ debug = 0
 opt-level = 2
 codegen-units = 16
 
+# The engine and what it is made of, as optimized as in its own workspace.
+[profile.release.package."*"]
+opt-level = 3
+
 [profile.release.package.gtk4]
 opt-level = 0

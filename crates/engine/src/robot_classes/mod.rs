@@ -21,7 +21,7 @@ pub(crate) const IMAGE_BUTTONS: [&str; 2] = ["start", "dock"];
 
 use crate::{
     library_runner::engine::{Graph, SceneSpec},
-    observe::readouts::Readouts,
+    observe::{readouts::Readouts, telemetry::Recorder},
     processor::{Inspect, Inspected},
     robot::Robot as Description,
     session::{
@@ -63,6 +63,8 @@ pub(crate) struct Setup {
     pub trace: bool,
     /// The apps' observer text goes here.
     pub observer: Option<Box<dyn Write + Send>>,
+    /// Where telemetry is recorded.
+    pub telemetry: Option<Recorder>,
     /// The wall-clock pace asked for, for a robot that holds it by itself.
     pub pace: Pace,
     /// Presses the robot makes by itself at their time, with their tickets:
@@ -166,6 +168,10 @@ pub(crate) trait Robot {
     /// robot is loaded, when a run stops and before tracing goes off.
     fn settle(&mut self, _out: &mut Vec<Happening>) {}
     fn trace(&mut self, on: bool);
+    /// A chip stopped on a fault and the robot does not run on: the run pauses.
+    fn halted(&self) -> bool {
+        false
+    }
     /// All values as they stand. Changes nothing.
     fn observe(&self) -> Observed;
     /// Read an emulated processor without changing it.

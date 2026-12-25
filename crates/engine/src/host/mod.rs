@@ -8,13 +8,16 @@
 //! capabilities. Several sessions can exist in one process, each with its own
 //! robot, with a process-wide limit on the map dump directory.
 
+mod app_session;
 mod handle;
 pub mod json;
 mod options;
 mod session_loop;
 mod store;
 
+pub use app_session::{AppSession, Recording, RunState};
 pub(crate) use handle::Command;
+pub(crate) use crate::robot_classes::roborock_s50::MapRequest;
 pub(crate) use session_loop::{drive, Commands, Done, Manner};
 /// Guest code per AP slice, for emulated sessions (`BoardOptions::ap_speed`).
 pub use crate::processor::allwinner_r16::ApSpeed;
@@ -529,6 +532,19 @@ fn at_time_zero() -> Clock {
     }
 }
 
+/// What a caller puts on a session beside its configuration.
+#[derive(Default)]
+pub(crate) struct Attach {
+    /// Receives the run's text.
+    pub observer: Option<Box<dyn Write + Send>>,
+    /// Records the run's telemetry.
+    pub telemetry: Option<crate::observe::telemetry::Recorder>,
+    /// Asks an emulated Linux to tell the robot's own map.
+    pub robot_map: MapRequest,
+    /// The MCU alone tells its state as lines of text.
+    pub state_lines: bool,
+}
+
 struct Built {
     mode: RunMode,
     processors: Vec<ProcessorSpec>,
@@ -549,7 +565,7 @@ impl EngineHost {
         self.registry.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn build(&self, config: &SessionConfig) -> SessionResult<Built> {
+    fn build(&self, config: &SessionConfig, attach: &Attach) -> SessionResult<Built> {
         if config.battery_soc.is_some_and(|soc| !(0.0..=1.0).contains(&soc)) {
             return invalid("the battery's state of charge lies in 0..1");
         }
@@ -633,6 +649,7 @@ impl EngineHost {
                     battery_soc,
                     trace: false,
                     observer: None,
+                    telemetry: None,
                     pace: Pace::Maximum,
                     scheduled: Vec::new(),
                     options: Default::default(),
@@ -655,10 +672,11 @@ impl EngineHost {
                     && !config.slots.contains_key(&SlotId(board_slots(&choice.robot)[0].clone()))) =>
             {
                 let robot = Arc::new(choice.robot);
-                self.build_images(config, robot, mode, spec, scene_state, start)
+                self.build_images(config, robot, mode, spec, scene_state, start, attach.state_lines)
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
-                self.build_emulated(config, Arc::new(choice.robot), mode, spec, command, start, scene_state, processors)
+                let map = attach.robot_map.clone();
+                self.build_emulated(config, Arc::new(choice.robot), mode, spec, command, start, scene_state, processors, map)
             }
         }
     }
@@ -672,6 +690,7 @@ impl EngineHost {
         spec: crate::library_runner::engine::SceneSpec,
         scene_state: Arc<SceneState>,
         start: Pose,
+        state_lines: bool,
     ) -> SessionResult<Built> {
         let names = board_slots(&robot);
         // The board's MCU without its Linux processor.
@@ -722,10 +741,11 @@ impl EngineHost {
             battery_soc,
             trace: false,
             observer: None,
+            telemetry: None,
             pace: Pace::Maximum,
             scheduled: Vec::new(),
             options: if alone {
-                ClassOptions::RoborockS50(roborock_s50::Options { board_view, ..Default::default() })
+                ClassOptions::RoborockS50(roborock_s50::Options { board_view, state_lines, ..Default::default() })
             } else {
                 ClassOptions::None
             },
@@ -751,6 +771,7 @@ impl EngineHost {
         start: Pose,
         scene_state: Arc<SceneState>,
         processors: Vec<ProcessorSpec>,
+        robot_map: MapRequest,
     ) -> SessionResult<Built> {
         let names = board_slots(&robot);
         let floors = robot.floor_names();
@@ -834,9 +855,11 @@ impl EngineHost {
                 battery_soc,
                 trace: false,
                 observer: None,
+                telemetry: None,
                 pace: Pace::Maximum,
                 scheduled: Vec::new(),
                 options: ClassOptions::RoborockS50(roborock_s50::Options {
+                    robot_map: robot_map.clone(),
                     scene: scene.clone(),
                     unicorn: unicorn.clone(),
                     shim: shim.clone(),
@@ -862,15 +885,26 @@ impl EngineHost {
     }
 
     /// `create` with a receiver of the observer text projection of the run:
-    /// the lines the old C functions print, minus the replies to a caller's
-    /// own pause and trace commands.
+    /// the lines the apps draw from, minus the replies to a caller's own pause
+    /// and trace commands.
     pub fn create_observed(
         &self,
         role: SessionRole,
         config: SessionConfig,
         observer: Option<Box<dyn Write + Send>>,
     ) -> SessionResult<Arc<dyn Session>> {
-        let built = self.build(&config)?;
+        self.create_attached(role, config, Attach { observer, ..Default::default() }).map(|(session, _)| session)
+    }
+
+    /// `create` with everything a caller can put on a session; also whether it
+    /// runs the board's MCU alone.
+    pub(crate) fn create_attached(
+        &self,
+        role: SessionRole,
+        config: SessionConfig,
+        attach: Attach,
+    ) -> SessionResult<(Arc<dyn Session>, bool)> {
+        let built = self.build(&config, &attach)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
             return Err(SessionError::InvalidState {
@@ -900,7 +934,8 @@ impl EngineHost {
             plan: built.plan,
             initial,
             start: built.start,
-            observer,
+            observer: attach.observer,
+            telemetry: attach.telemetry,
             readouts: match role {
                 SessionRole::Application => crate::observe::readouts::application(built.mcu_alone),
                 SessionRole::Independent => Default::default(),
@@ -912,7 +947,7 @@ impl EngineHost {
         if role == SessionRole::Application {
             registry.application = Some(serial);
         }
-        Ok(handle)
+        Ok((handle, built.mcu_alone))
     }
 }
 

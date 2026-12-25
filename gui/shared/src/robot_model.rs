@@ -36,7 +36,16 @@ pub fn shared(id: u32) -> Option<Result<Arc<Model>>> {
 impl Model {
     pub fn load(id: u32) -> Result<Self> {
         let robot = by_id(id).ok_or(s::error_unknown_model())?;
-        Self::read(&root().join("robots").join(robot.dir), id)
+        let geometry = crate::catalog::robot(robot.name)?.geometry;
+        let figures = Figures {
+            rpm: [
+                geometry.main_brush.map_or(0., |b| b.rpm),
+                geometry.side_brushes.first().map_or(0., |b| b.rpm_normal),
+            ],
+            radius: (geometry.radius * 1000.) as f32,
+            height: (geometry.height * 1000.) as f32,
+        };
+        Self::read(&root().join("robots").join(robot.dir), id, figures)
     }
     pub fn pose(
         &self,
@@ -62,8 +71,8 @@ impl Model {
                 p,
                 (live && p.sequence != 0) as u32,
                 self.pivots.as_ptr().cast(),
-                self.rpm[0],
-                self.rpm[1],
+                self.figures.rpm[0],
+                self.figures.rpm[1],
                 seconds[0],
                 seconds[1],
                 out.as_mut_ptr().cast(),
@@ -168,9 +177,9 @@ impl Camera {
             1 if tower => (710., 364. * a + 352. * b, 146.),
             1 => (640., 209. * a + 460. * b, 45.),
             0 => (
-                model.radius * 2.7,
-                138. * a + model.radius * 2.46 * b,
-                model.height / 2.,
+                model.figures.radius * 2.7,
+                138. * a + model.figures.radius * 2.46 * b,
+                model.figures.height / 2.,
             ),
             _ if tower => (387., 370. * a + 375. * b, 158.),
             _ => (244., 151. * a + 245. * b, 48.),

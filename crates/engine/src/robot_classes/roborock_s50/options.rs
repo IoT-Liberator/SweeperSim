@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! How the S50's emulated chips are run: what a session or a command line chose.
 
-use crate::{bench::line_protocol::Command, observe::telemetry::Recorder, processor::allwinner_r16::ApSpeed, scene::grid_boxes::MagneticField};
+use crate::{bench::line_protocol::Command, processor::allwinner_r16::ApSpeed, scene::grid_boxes::MagneticField};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -32,7 +32,10 @@ pub(crate) struct Options {
     /// the scene.
     pub record_slam: Option<(PathBuf, String)>,
     pub robot_map: MapRequest,
-    pub telemetry: Option<Recorder>,
+    /// The MCU alone tells its state on the observer, a line of JSON at each
+    /// sample, pause and input.
+    pub state_lines: bool,
+
     /// How the MCU runs when it runs alone.
     pub bench: Option<Bench>,
 }
@@ -43,15 +46,13 @@ pub(crate) struct Bench {
     /// Someone else is on the serial link.
     pub external: bool,
     pub trace: bool,
-    /// The image in memory; else the slot's file.
-    pub firmware: Option<Vec<u8>>,
     /// Where the bench protocol's lines wait, if they drive the run.
     pub desk: Option<Desk>,
 }
 
 impl Default for Bench {
     fn default() -> Self {
-        Self { ram_kib: 64, external: false, trace: false, firmware: None, desk: None }
+        Self { ram_kib: 64, external: false, trace: false, desk: None }
     }
 }
 

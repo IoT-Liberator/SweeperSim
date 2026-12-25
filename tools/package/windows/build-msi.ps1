@@ -56,7 +56,7 @@ try {
     & "$PSScriptRoot\write-license-rtf.ps1" -Files $texts -Output "$job\Licenses.rtf"
     & "$PSScriptRoot\draw-dialog-images.ps1" -Icon "$job\SweeperSim.ico" -OutputDirectory $job
 
-    $required = @('SweeperSim.exe','sweepersim_engine.dll','minimal_universal.dll','sweep_s50.dll','sweep_k10plus.dll',
+    $required = @('SweeperSim.exe','minimal_universal.dll','sweep_s50.dll','sweep_k10plus.dll',
             'Microsoft.ui.xaml.dll','resources.pri','naui-winappsdk.manifest',
             'sweepersim-unicorn-worker.exe','worker\unicorn.dll','worker\timer.dll','vcruntime140.dll',
             'Viewer\telemetry-view.html','Viewer\telemetry-view.js','scenes\room.json',

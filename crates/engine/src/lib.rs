@@ -40,11 +40,10 @@ mod test_files;
 
 pub use bench::commands;
 pub(crate) use robot_classes::roborock_s50::mcu::{McuHalf, Options, CHAR_TICKS};
-pub(crate) use processor::stm32f103::FLASH_SIZE;
 #[cfg(test)]
 pub(crate) use robot_classes::roborock_s50::mcu::USART2;
 #[cfg(test)]
-pub(crate) use processor::stm32f103::FLASH;
+pub(crate) use processor::stm32f103::{FLASH, FLASH_SIZE};
 
 // The library's Rust interface keeps its short paths.
 pub use observe::latest_io as robot_live;

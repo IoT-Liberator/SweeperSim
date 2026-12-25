@@ -334,12 +334,8 @@ struct SessionSetup: Equatable {
     init(_ text: String) { errorDescription = text }
   }
 
-  /// What the engine is asked to run. `scene` is the engine's scene command;
-  /// `read` supplies the bench's flash image.
-  func job(
-    scene: String, bundled: BundledImages,
-    read: (URL) throws -> Data = { try Data(contentsOf: $0) }
-  ) throws -> NativeRuntime.Job {
+  /// What the engine is asked to run in `scene`.
+  func request(scene: URL, bundled: BundledImages) throws -> SessionRequest {
     func need(_ slot: SetupFile, _ reason: String) throws -> URL {
       guard let url = file(slot, bundled), url.isFileURL else { throw Refusal(reason) }
       return url
@@ -351,58 +347,58 @@ struct SessionSetup: Equatable {
     guard robot.engine != nil else {
       throw Refusal(robot.problem ?? L.errorRobotDescription)
     }
+    var request = SessionRequest(kind: .board, robot: robot.value, scene: scene, slots: [:])
     if usesFirmware {
-      var libraries = [NativeRuntime.Library]()
+      request.kind = .firmware
       if usesWholeRobot {
-        libraries.append(.init(slot: "all", path: try need(.robotLibrary, L.errorNoRobotLibrary).path))
+        request.slots["all"] = .firmwareLibrary(try need(.robotLibrary, L.errorNoRobotLibrary))
       } else {
         if let motion = robot.motion {
-          libraries.append(.init(slot: motion.slot, path: try need(.mcuLibrary, noMCU).path))
+          request.slots[motion.slot] = .firmwareLibrary(try need(.mcuLibrary, noMCU))
         }
         if let linux = robot.linux {
-          libraries.append(.init(slot: linux.slot, path: try need(.navigationLibrary, noNavigation).path))
+          request.slots[linux.slot] = .firmwareLibrary(try need(.navigationLibrary, noNavigation))
         }
       }
-      return .firmware(libraries, sceneCommand: scene, seconds: 0, robot: robot.value)
+      return request
+    }
+    // The maker's image of the bundle, or the user's own.
+    func mcuFlash() throws -> SlotFile {
+      if let mcuImage { return .image(mcuImage) }
+      return .vendorImage(try need(.mcuImage, noFlash))
     }
     if isBench {
-      return .bench(image: try read(need(.mcuImage, noFlash)), ramKiB: 64, robot: robot.value)
+      request.kind = .bench
+      if let motion = robot.motion { request.slots[motion.slot] = try mcuFlash() }
+      return request
     }
 
     let frameworks = bundled.frameworks ?? URL(fileURLWithPath: "/")
-    var apSlot: NativeRuntime.Processor?
-    var root = bundled.linuxRoot ?? ""
-    var image: String?
-    if effectiveAP == .library {
-      apSlot = .library(try need(.navigationLibrary, noNavigation))
-    } else {
-      if linuxFiles.contains(.linuxImage) {
-        image = try need(.linuxImage, L.errorNoLinuxImage).path
-        root = ""
+    request.unicornLibrary = frameworks.appendingPathComponent("libunicorn.2.dylib")
+    request.shimDirectory = frameworks
+    request.mapSaving = mapSaving && offersMapSaving
+    if let linux = robot.linux {
+      if effectiveAP == .library {
+        request.slots[linux.slot] = .registerLibrary(try need(.navigationLibrary, noNavigation))
+      } else if linuxFiles.contains(.linuxImage) {
+        request.slots[linux.slot] = .flashImage(try need(.linuxImage, L.errorNoLinuxImage))
       } else {
-        root = try need(.bootDirectory, L.errorNoBoot).path
+        request.slots[linux.slot] = .bootDirectory(
+          try need(.bootDirectory, L.errorNoBoot),
+          kernel: linuxFiles.contains(.kernel) ? self[chosen: .kernel] : nil)
       }
-      if linuxFiles.contains(.kernel) { apSlot = self[chosen: .kernel].map { .image($0) } }
     }
-    var mcuSlot: NativeRuntime.Processor?
-    if effectiveMCU == .library {
-      mcuSlot = .library(try need(.mcuLibrary, noMCU))
-    } else if let mcuImage {
-      mcuSlot = .image(mcuImage)
-    } else if bundled.firmware == nil {
-      throw Refusal(noFlash)
+    if let motion = robot.motion {
+      request.slots[motion.slot] = effectiveMCU == .library
+        ? .registerLibrary(try need(.mcuLibrary, noMCU)) : try mcuFlash()
     }
-    return .board(NativeRuntime.Board(
-      root: root, kernel: nil, firmware: bundled.firmware ?? "", sceneCommand: scene,
-      unicornLibrary: frameworks.appendingPathComponent("libunicorn.2.dylib").path,
-      shimDirectory: frameworks.path, ap: apSlot, mcu: mcuSlot, robot: robot.value,
-      mapSaving: mapSaving && offersMapSaving, linuxImage: image))
+    return request
   }
 
   /// Why a session cannot start, nil when it can.
   func refusal(_ bundled: BundledImages) -> String? {
     do {
-      _ = try job(scene: "", bundled: bundled, read: { _ in Data() })
+      _ = try request(scene: URL(fileURLWithPath: "/"), bundled: bundled)
       return nil
     } catch { return error.localizedDescription }
   }

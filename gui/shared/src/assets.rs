@@ -76,7 +76,14 @@ pub struct Model {
     pub materials: Vec<Material>,
     pub images: BTreeMap<usize, Image>,
     pub pivots: [[f32; 3]; 18],
+    pub figures: Figures,
+}
+/// What a drawing takes from the robot's description beside its mesh.
+#[derive(Clone, Copy, Default)]
+pub struct Figures {
+    /// Of the main and the side brushes.
     pub rpm: [f64; 2],
+    /// Millimetres, as the mesh.
     pub radius: f32,
     pub height: f32,
 }
@@ -215,46 +222,15 @@ impl Mesh {
     }
 }
 impl Model {
-    /// Read a robot's directory: `robot.sdf`, the mesh in `robot/` and, where
-    /// there is one, the station's mesh in `dock/`.
-    pub fn read(folder: &Path, id: u32) -> Result<Self> {
-        let robot = by_id(id).ok_or(s::error_unknown_model())?;
+    /// Read a robot's directory: the mesh in `robot/` and, where there is
+    /// one, the station's mesh in `dock/`.
+    pub fn read(folder: &Path, id: u32, figures: Figures) -> Result<Self> {
         let mut meta = mesh(&folder.join("robot"), id)?;
         let dock = folder.join("dock");
         if dock.is_dir() {
             meta.join(mesh(&dock, id)?);
         }
         let pivots = BONES.map(|key| meta.pivots.get(key).copied().unwrap_or_default());
-        let xml = fs::read_to_string(folder.join("robot.sdf")).map_err(err)?;
-        let doc = roxmltree::Document::parse(&xml).map_err(err)?;
-        let get = |tag: &str, group: &str, name: &str, index: usize| -> Result<f64> {
-            doc.descendants()
-                .find(|e| {
-                    e.tag_name().name() == tag
-                        && (group.is_empty() || e.attribute("name") == Some(group))
-                })
-                .and_then(|e| e.descendants().find(|e| e.tag_name().name() == name))
-                .and_then(|e| e.text())
-                .and_then(|s| s.split_ascii_whitespace().nth(index))
-                .and_then(|n| n.parse().ok())
-                .ok_or_else(|| s::error_missing_part(&name.to_string()))
-        };
-        let rpm = [
-            get("main_brush", "", "rpm", 0)?,
-            get(
-                if robot.side_brushes == 2 {
-                    "side_brushes"
-                } else {
-                    "side_brush"
-                },
-                "",
-                "rpm_normal",
-                0,
-            )?,
-        ];
-        let radius = get("collision", "shell", "radius", 0)? as f32 * 1000.;
-        let height = (get("collision", "body", "pose", 2)? * 1000.
-            + get("collision", "body", "length", 0)? * 500.) as f32;
         Ok(Self {
             id,
             vertices: meta.vertices,
@@ -263,28 +239,9 @@ impl Model {
             materials: meta.materials,
             images: meta.images,
             pivots,
-            rpm,
-            radius,
-            height,
+            figures,
         })
     }
-}
-pub fn lidar_samples(file: &Path) -> Result<usize> {
-    let s = fs::read_to_string(file).map_err(err)?;
-    let doc = roxmltree::Document::parse(&s).map_err(err)?;
-    let Some(lds) = doc
-        .descendants()
-        .find(|q| q.has_tag_name("sensor") && q.attribute("name") == Some("lds"))
-    else {
-        return Ok(0);
-    };
-    lds.descendants()
-        .find(|q| q.has_tag_name("horizontal"))
-        .and_then(|h| h.children().find(|c| c.has_tag_name("samples")))
-        .and_then(|n| n.text())
-        .and_then(|s| s.trim().parse::<usize>().ok())
-        .filter(|&n| (1..=65536).contains(&n))
-        .ok_or_else(|| s::fault_invalid_lidar_sample_count())
 }
 pub fn ray_index(index: Option<u64>, samples: usize) -> Option<usize> {
     index

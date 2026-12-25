@@ -4,6 +4,26 @@
 use super::*;
 use crate::observe::readouts::application;
 
+/// A caller's `write` callback as a writer.
+#[derive(Clone, Copy)]
+struct Output {
+    callback: OutputFn,
+    user: *mut c_void,
+}
+
+impl Write for Output {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if !bytes.is_empty() {
+            unsafe { (self.callback)(self.user, bytes.as_ptr(), bytes.len()) };
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// The simulation's true state, as the physics worker last published it
 /// (see `observe/true_pose.rs`): a read-only side channel that nothing in the simulation
 /// waits for or depends on. `out` points to an `SweeperSimTruthV1` whose `size`

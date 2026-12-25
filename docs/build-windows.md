@@ -28,9 +28,9 @@ If Windows refuses to run local scripts, start it as
 | `-Extended` | Like `-Test`, with the tests of the whole Rust workspace |
 | `-Package` | Build the MSI |
 | `-Offline` | Use only what an earlier build downloaded |
-| `-UiOnly` | Rebuild only the app; reuses the engine, firmware examples and worker in `target\release` and the Unicorn libraries in `.work\unicorn\win-x64` |
+| `-UiOnly` | Rebuild only the app, the engine in it; reuses the firmware examples and worker in `target\release` and the Unicorn libraries in `.work\unicorn\win-x64` |
 
-The app is `target\winui\SweeperSim.exe`. A first build with `-Test` takes about 10 minutes and 3 GB of disk. The build uses one Cargo job. `-UiOnly` after an engine interface change gives a mismatched app: build without it.
+The app is `target\winui\SweeperSim.exe`. A first build with `-Test` takes about 10 minutes and 3 GB of disk. The build uses one Cargo job. `-UiOnly` after a change between the engine and the worker or the example libraries gives a mismatched app: build without it.
 
 ## Package
 

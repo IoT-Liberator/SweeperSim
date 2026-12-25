@@ -257,3 +257,37 @@ fn a_stock_linux_boots_on_the_rk3308_adapter_and_powers_off() {
     let (_, ends) = run(&mut chip, uart, 60_000, |_| false);
     assert_eq!(ends.as_deref(), Some("guest requested power-off"));
 }
+
+#[test]
+#[ignore = "creates a VM and needs the built worker"]
+fn a_run_an_app_starts_keeps_its_text_open() {
+    use crate::{host::AppSession, session::*};
+    let files = Files::new("app");
+    let kernel = ImageArtifacts::Kernel {
+        image: files.file("Image", guest()),
+        tree: files.file("tree.dtb", &fdt::build(256 << 20, 4, "", None)),
+        initrd: None,
+    };
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let robot = repository.join("robots/k10-plus/robot.sdf");
+    let slots = [(SlotId("linux".into()), SlotImage::Custom { artifacts: kernel })];
+    let config = AppSession::config(robot.to_str().unwrap(), repository.join("scenes/room.json"), slots.into()).unwrap();
+    std::env::set_var("SWEEPERSIM_HYPERVISOR_WORKER", worker());
+    let run = std::sync::Arc::new(AppSession::open(config, Default::default(), None).unwrap());
+    run.start().unwrap();
+    run.resume().unwrap();
+    let (ended, end) = std::sync::mpsc::channel();
+    let reader = run.clone();
+    std::thread::spawn(move || {
+        let (mut after, mut out) = (0, vec![0; 4096]);
+        while let Some(count @ 1..) = reader.read(after, &mut out) {
+            after += count as u64;
+        }
+        let _ = ended.send(());
+    });
+    let open = end.recv_timeout(std::time::Duration::from_secs(2));
+    assert!(open.is_err(), "the text ended while the run goes: {:?}", run.state());
+    assert_eq!(run.state().unwrap().state, SessionState::Running);
+    assert_eq!(run.stop().unwrap().error, None);
+    end.recv_timeout(std::time::Duration::from_secs(10)).expect("the text ends with the run");
+}

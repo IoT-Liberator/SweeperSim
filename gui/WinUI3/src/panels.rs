@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
-    AppBarButton, NavigationView, Primitives::ToggleButton,
+    AppBarButton, Control, NavigationView, Primitives::ToggleButton,
 };
-use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, UIElement, Visibility};
+use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, FocusState, UIElement, Visibility};
 use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 3] = ["Sim", "Focus", "Mech"];
 impl Screen {
@@ -41,6 +41,8 @@ impl Screen {
                     self.view = i;
                     get::<ComboBox>(&self.root, "Inspector")?.SetSelectedIndex([1, 4, 0][i])?;
                     self.show("Extras", false)?;
+                    // Space runs and pauses, not the menu item.
+                    get::<Control>(&self.root, "Play")?.Focus(FocusState::Programmatic)?;
                 }
             }
         }
