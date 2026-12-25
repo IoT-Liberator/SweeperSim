@@ -347,8 +347,8 @@ impl Ui {
             ..
         } = &self.consoles;
         let Analyzer { bytes, cursor, .. } = &self.analyzer;
-        notice.set_label(&s.problem);
-        notice.set_visible(!s.problem.is_empty());
+        notice.set_label(s.warning());
+        notice.set_visible(!s.warning().is_empty());
         if let Some(e) = &s.run {
             let phase = e.phase();
             play.set_icon_name(if e.running() && !e.paused {

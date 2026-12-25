@@ -45,7 +45,7 @@ impl Choices {
             plot_span: s.plot_span,
             channels: (s.mcu, s.linux, s.bus),
             step: s.step,
-            problem: s.problem.clone(),
+            problem: s.warning().to_owned(),
             drawn: s.drawn,
             meshed: s.mesh_frames > 0,
             dark: adw::StyleManager::default().is_dark(),

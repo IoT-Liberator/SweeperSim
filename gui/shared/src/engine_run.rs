@@ -45,7 +45,8 @@ pub(crate) enum Update {
     TextEnded,
     Refused(String),
     Accepted(u32),
-    Stepped,
+    /// A step is over; the run has reached this many nanoseconds.
+    Stepped(u64),
     /// What a run was waiting for has come, or the run was paused first.
     Reached,
     /// The run is over, with why it failed.
@@ -125,7 +126,7 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
                 Command::Stop => run.stop().map(drop),
                 Command::Step(length) => {
                     let done = run.step(length);
-                    let _ = told.send(Update::Stepped);
+                    let _ = told.send(Update::Stepped(run.state().map_or(0, |s| s.ns)));
                     done
                 }
                 Command::RunUntil(milestone) => {

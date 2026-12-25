@@ -23,6 +23,7 @@ pub mod session;
 pub mod settings;
 pub mod setup;
 pub mod shortcuts;
+mod speed;
 mod stream;
 pub mod strings;
 #[cfg(test)]

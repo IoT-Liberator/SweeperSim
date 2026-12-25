@@ -478,6 +478,13 @@ final class LinuxRun {
     didSet { if paused != oldValue { effectiveSpeed = nil } }
   }
   private(set) var effectiveSpeed: Double?
+  /// The speed the label shows: the one reached when it falls short of the one
+  /// asked for. Less than a twentieth short is the measure's own error.
+  var shownSpeed: Double? {
+    let asked = isBenchRun ? benchSpeed : 1
+    // No speed asked for: as fast as it goes.
+    return effectiveSpeed.map { asked > 0 && $0 >= asked * 0.95 ? asked : $0 }
+  }
   private(set) var syncLagging: Bool?
   private(set) var syncGapMs: Double?
 
@@ -600,6 +607,7 @@ final class LinuxRun {
     syncLagging = nil
     syncGapMs = nil
     effectiveSpeed = nil
+    speedMeasure = nil
     phase = L.phaseReady
     failure = nil
     livePose = nil
@@ -628,14 +636,19 @@ final class LinuxRun {
   private(set) var benchBusy = false
   /// Emulated time per real time of a running bench, as far as the Mac keeps up.
   var benchSpeed = 1.0 {
-    didSet { if benchSpeed != oldValue, isBenchRun { send(.pace(benchSpeed)) } }
+    didSet {
+      guard benchSpeed != oldValue, isBenchRun else { return }
+      send(.pace(benchSpeed))
+      speedMeasure = nil
+      effectiveSpeed = nil
+    }
   }
   private var benchRequest: (request: SessionRequest, library: URL)?
   private var benchPoll: Task<Void, Never>?
   /// The ticks a step is to bring the bench to.
   private var benchStepEnd: UInt64?
   /// Where the last measure of the speed began: wall seconds and ticks.
-  private var benchMeasure: (wall: Double, ticks: UInt64)?
+  private var speedMeasure: (wall: Double, ticks: UInt64)?
   private var benchLines = 0
   private var benchHouse = false
   private var isBenchRun = false
@@ -658,7 +671,7 @@ final class LinuxRun {
     phase = L.phaseRunning
     benchBusy = true
     awake.hold(true)
-    benchMeasure = nil
+    speedMeasure = nil
     send(.pace(benchSpeed))
     send(goal.map { .runUntil($0) } ?? .resume)
     watchBench()
@@ -762,17 +775,17 @@ final class LinuxRun {
     }
     counters["virtual"] = String(Double(state.ticks) / 72e6)
     bench = state
-    measureBench(state.ticks)
+    measureSpeed(state.ticks)
     finishStep()
   }
 
-  private func measureBench(_ ticks: UInt64) {
-    guard !paused else { return benchMeasure = nil }
+  private func measureSpeed(_ ticks: UInt64) {
+    guard !paused else { return speedMeasure = nil }
     let now = ProcessInfo.processInfo.systemUptime
-    guard let since = benchMeasure else { return benchMeasure = (now, ticks) }
-    if now - since.wall >= 0.35 {
+    guard let since = speedMeasure else { return speedMeasure = (now, ticks) }
+    if now - since.wall >= 1 {
       effectiveSpeed = Double(ticks - since.ticks) / 72e6 / (now - since.wall)
-      benchMeasure = (now, ticks)
+      speedMeasure = (now, ticks)
     }
   }
 
@@ -1028,6 +1041,8 @@ final class LinuxRun {
         // Include the last steps before detaching, even after the text ends.
         if let sample = truth?.read() { brushes.samples.record(sample) }
         physics.drain(physicsReader)
+        // An emulated board's own text says what it reaches.
+        if !boardRun, !stopping, let ticks = physics.latest?.ticks { measureSpeed(ticks) }
         if !outputFinished {
           let batch = output.take()
           apply(batch)
