@@ -70,6 +70,12 @@ fn a_sound_mesh_is_drawn_from_its_files() {
     assert_eq!(model.robot.manifest.parts.len(), 4);
     assert_eq!(model.robot.textures["diffuse-0.png"].pixels.len(), 8 * 4 * 4);
     assert!(model.station.is_some());
+    // The largest texture, shown by two materials, is within both limits.
+    let folder = Folder::new("largest");
+    png(&folder.0.join("robot/big.png"), 4096, 4096, true);
+    folder.texture("big.png");
+    folder.texture("big.png");
+    assert_eq!(folder.model().fault, None);
 }
 
 #[test]
