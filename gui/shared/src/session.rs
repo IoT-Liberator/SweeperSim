@@ -153,6 +153,7 @@ impl Session {
             }
             Ok(())
         })?;
+        capture.started = true;
         Ok(Self {
             engine,
             news,

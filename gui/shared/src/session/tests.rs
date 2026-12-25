@@ -551,6 +551,20 @@ fn a_recording_takes_two_new_files_or_none_and_names_the_one_in_the_way() {
 }
 
 #[test]
+fn a_run_that_does_not_open_leaves_no_recording() {
+    let dir = Scratch::new();
+    let library = dir.file("no-library");
+    fs::write(&library, b"text").unwrap();
+    let cfg = Settings {
+        record: dir.file("x.tlm"),
+        whole: library,
+        ..libraries()
+    };
+    assert!(Session::start(cfg).is_err());
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+}
+
+#[test]
 fn a_place_into_a_wall_is_told_each_time_and_the_bench_runs_on() {
     // The house has what a robot cannot be put into; the plain room takes any pose.
     let cfg = crate::settings::fixture("bench").unwrap();

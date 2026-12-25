@@ -39,11 +39,24 @@ pub(crate) fn check_free(telemetry: &Path) -> Result<()> {
     }
 }
 
-/// The files of a run's recording, made before it starts.
+/// The files of a run's recording, made before it starts and removed again if
+/// it does not.
 pub(crate) struct Capture {
     pub path: PathBuf,
     pub power: bool,
+    /// The run has started: its files stay.
+    pub started: bool,
     events: Option<fs::File>,
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        if !self.started && !self.path.as_os_str().is_empty() {
+            for file in [self.path.clone(), events_file(&self.path)] {
+                let _ = fs::remove_file(file);
+            }
+        }
+    }
 }
 
 fn create(path: &Path) -> Result<fs::File> {
@@ -75,6 +88,7 @@ impl Capture {
             Self {
                 path,
                 power,
+                started: false,
                 events,
             },
             record,
