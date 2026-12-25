@@ -41,8 +41,8 @@ impl Session {
                     ("PRIMASK".into(), self.register("primask")),
                 ]);
             }
-            if let Some(value) = self.value("vtor") {
-                v.push(("VTOR".into(), format!("0x{value:08X}")));
+            if self.value("vtor").is_some() {
+                v.push(("VTOR".into(), self.register("vtor")));
             }
         } else {
             let r = self.live;
@@ -79,8 +79,10 @@ impl Session {
                 format!("{shown:12}  {}", self.register(name))
             })
             .collect::<Vec<_>>();
+        if self.value("vtor").is_some() {
+            rows.push(format!("{:12}  {}", "VTOR", self.register("vtor")));
+        }
         for (value, label) in [
-            (self.value("vtor"), "VTOR".to_owned()),
             (self.bench_figure(self.mcu.replies), s::mcu_report_replies()),
             (
                 self.bench_figure(self.mcu.imu_bytes),
