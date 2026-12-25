@@ -10,9 +10,10 @@ pub struct Run {
     /// `{}` stands for this run's file in that build's output directory,
     /// `{build}` for the build.
     pub args: Vec<String>,
-    /// The recordings compared, by extension. `out` is stdout.
+    /// The recordings compared, by extension. `out` is stdout, `ev` events
+    /// that a program writes to its own file.
     pub files: &'static [&'static str],
-    /// What the last line of a whole `out` contains.
+    /// What the last line of a whole `out` or `ev` contains.
     pub last: &'static str,
 }
 
@@ -101,13 +102,13 @@ pub fn rows(out: &Path, seed: u64) -> io::Result<Vec<Run>> {
                 &["out", "err", "rec"],
                 "\"events_skipped\":0,",
             ));
-            let args = ["firmware", robot, &firmware, scene, seconds, "{}.tlm"];
+            let args = ["firmware", robot, &firmware, scene, seconds, "{}.ev", "{}.tlm"];
             rows.push(run(
                 format!("L-{robot}-{kind}-app"),
                 "examples/same-call",
                 &args,
-                &["out", "err", "tlm"],
-                "",
+                &["ev", "err", "tlm"],
+                "\"events_skipped\":0,",
             ));
         }
     }
@@ -146,28 +147,28 @@ pub fn rows(out: &Path, seed: u64) -> io::Result<Vec<Run>> {
                 "\"events_skipped\":0,",
             ));
         }
-        let args = ["board", &ap, &mcu, &room, "2", "{}.tlm"];
+        let args = ["board", &ap, &mcu, &room, "2", "{}.ev", "{}.tlm"];
         rows.push(run(
             format!("{row}-app"),
             "examples/same-call",
             &args,
-            &["out", "tlm"],
-            "SYNC ",
+            &["ev", "tlm"],
+            "\"events_skipped\":0,",
         ));
     }
-    let args = ["bench", &echo_bin, &room];
+    let args = ["bench", &echo_bin, &room, "{}.ev"];
     rows.push(run(
         "B-mcu-alone".into(),
         "examples/same-call",
         &args,
-        &["out"],
-        "\"error\":null",
+        &["ev", "out"],
+        "\"events_skipped\":0,",
     ));
     let trace = text(&repo.join("crates/engine/testdata/duty-trace-bench.txt"));
-    let args = ["--replay-duty", &trace];
+    let args = [trace.as_str()];
     rows.push(run(
         "D-duty".into(),
-        "sweepersim-bench",
+        "examples/duty-replay",
         &args,
         &["out"],
         "REPLAY ",

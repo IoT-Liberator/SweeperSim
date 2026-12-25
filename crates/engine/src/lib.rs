@@ -59,6 +59,7 @@ pub use library_runner::names::is_board_signal;
 pub use sweepersim_parts::bmi160::counts as imu_counts;
 pub use library_runner::register_library as registers;
 pub use slam::record as slam_record;
+pub use physics::duty_replay::replay_s50 as replay_duty;
 
 /// FNV-1a 64, the identity of files named in a recording. Not a security hash.
 pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {

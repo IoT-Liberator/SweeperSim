@@ -44,8 +44,3 @@ pub fn live(how: &Live, robot: Arc<Robot>) -> Result<(), String> {
 pub fn allwinner_r16_native(robot: Arc<Robot>) -> Result<(), String> {
     crate::abi::native::cli(robot)
 }
-
-/// `sweepersim-bench --replay-duty`: false when the replay differs from the trace.
-pub fn duty_replay(robot: Arc<Robot>) -> Result<bool, String> {
-    crate::physics::duty_replay::cli(robot)
-}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Replay of a duty trace (`--trace-duty`) into the physics alone: no MCU
+//! Replay of a duty trace (`world/duty_trace.rs`) into the physics alone: no MCU
 //! firmware, no AP. The statement it checks is that the physics' outputs
 //! are a function of the per-span duty and supply, the scene and the robot
 //! model, and of nothing else (not thread timing, request order or the
@@ -10,6 +10,7 @@
 //! equal to the last printed one; they are replayed as zero-duty spans from
 //! the gaps between ticks, and must leave the pose where it was.
 use crate::{library_runner::engine::SceneSpec, physics, world::{self, Outputs, World}};
+use std::fmt::Write as _;
 
 /// What a replay found.
 #[derive(Debug, Default, PartialEq)]
@@ -150,29 +151,17 @@ fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option
     }
 }
 
-/// `sweepersim-bench --replay-duty TRACE [--scene SCENE.json]`: true when every pose
-/// matched.
-pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<bool, String> {
-    let mut args = std::env::args_os().skip(1);
-    let (mut trace, mut scene) = (None, None);
-    while let Some(arg) = args.next() {
-        match arg.to_str() {
-            Some("--replay-duty") => trace = args.next(),
-            Some("--scene") => scene = args.next(),
-            _ => return Err(format!("unknown option {}", arg.to_string_lossy())),
-        }
-    }
-    let trace = trace.ok_or("--replay-duty TRACE [--scene SCENE.json]")?;
-    let text = std::fs::read_to_string(&trace).map_err(|e| format!("{}: {e}", std::path::Path::new(&trace).display()))?;
-    let scene = match scene {
-        Some(path) => Some(crate::scene::json::scene_file(std::path::Path::new(&path))?),
-        None => None,
-    };
-    let report = replay(&text, scene.as_deref(), robot)?;
+/// Replay `trace` with the S50 on an empty floor: a line for each pose and one
+/// for the totals, and whether every pose matched the trace.
+pub fn replay_s50(trace: &str) -> Result<(String, bool), String> {
+    let robot = crate::robot::resolve(&[], None)?.robot;
+    let report = replay(trace, None, std::sync::Arc::new(robot))?;
+    let mut lines = String::new();
     for pose in &report.poses {
-        println!("POSE {pose:?}");
+        writeln!(lines, "POSE {pose:?}").unwrap();
     }
-    println!(
+    writeln!(
+        lines,
         "REPLAY spans={} elided={} mismatches={} max_dev_x_um={:.4} max_dev_y_um={:.4} max_dev_yaw_nrad={:.4}",
         report.spans,
         report.elided,
@@ -180,9 +169,10 @@ pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<bool, St
         report.max_deviation[0] * 1e6,
         report.max_deviation[1] * 1e6,
         report.max_deviation[2] * 1e9
-    );
+    )
+    .unwrap();
     if let Some((tick, want, got)) = &report.first {
-        println!("REPLAY first mismatch at tick {tick}: trace {want} | replay {got}");
+        writeln!(lines, "REPLAY first mismatch at tick {tick}: trace {want} | replay {got}").unwrap();
     }
-    Ok(report.mismatches == 0)
+    Ok((lines, report.mismatches == 0))
 }

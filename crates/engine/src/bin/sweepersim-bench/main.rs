@@ -39,7 +39,7 @@ fn parse_options() -> Result<Option<Live>, String> {
         }
     }
     if !live {
-        return Err("give --live, --allwinner-r16-native or --replay-duty (see --help)".into());
+        return Err("give --live or --allwinner-r16-native (see --help)".into());
     }
     let image = image.unwrap_or_default().into();
     Ok(Some(Live { image, external, trace }))
@@ -73,16 +73,6 @@ fn main() -> std::process::ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("R16_NATIVE_ERROR {err}");
-                ExitCode::FAILURE
-            }
-        };
-    }
-    if std::env::args_os().any(|arg| arg == "--replay-duty") {
-        return match commands::duty_replay(robot) {
-            Ok(true) => ExitCode::SUCCESS,
-            Ok(false) => ExitCode::FAILURE,
-            Err(err) => {
-                eprintln!("REPLAY_ERROR {err}");
                 ExitCode::FAILURE
             }
         };

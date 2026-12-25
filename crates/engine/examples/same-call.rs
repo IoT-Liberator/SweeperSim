@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One run through the C functions the Mac app calls (`session.h`), on the
-//! engine this is linked to, for `crates/compare-runs`. Text goes to stdout.
+//! engine this is linked to, for `crates/compare-runs`. The engine records the
+//! run's events into EVENTS; the MCU alone also prints its last state and
+//! registers, a row in hexadecimal on each line.
 //!
-//! same-call bench IMAGE SCENE
-//! same-call firmware ROBOT LIBRARY SCENE SECONDS TELEMETRY     (the whole robot)
-//! same-call board AP_LIBRARY MCU_LIBRARY_OR_BIN SCENE SECONDS TELEMETRY
+//! same-call bench IMAGE SCENE EVENTS
+//! same-call firmware ROBOT LIBRARY SCENE SECONDS EVENTS TELEMETRY     (the whole robot)
+//! same-call board AP_LIBRARY MCU_LIBRARY_OR_BIN SCENE SECONDS EVENTS TELEMETRY
 
 extern crate sweepersim_engine;
 
@@ -23,6 +25,7 @@ extern "C" {
     fn sweepersim_read_v1(
         session: *mut c_void, kind: u32, after: u64, rows: *mut c_void, capacity: u32, next: *mut u64,
     ) -> i32;
+    fn sweepersim_wait_v1(session: *mut c_void, after: u64, now: *mut u64) -> i32;
     fn sweepersim_close_v1(session: *mut c_void);
 }
 
@@ -37,9 +40,6 @@ fn c(value: &Value) -> CString {
 
 #[derive(Clone, Copy)]
 struct Session(*mut c_void);
-
-// SAFETY: `session.h` lets one thread read while another commands.
-unsafe impl Send for Session {}
 
 impl Session {
     fn open(config: &Value) -> Self {
@@ -58,33 +58,46 @@ impl Session {
         serde_json::from_slice(&reply).expect("a reply")
     }
 
-    /// Copy the run's text to stdout until the run ends.
-    fn read(self) {
-        let (mut after, mut bytes) = (0, vec![0_u8; 1 << 16]);
+    /// Wait until the run has ended.
+    fn finished(self) {
+        let mut after = 0;
         loop {
-            let (mut next, capacity) = (0, bytes.len() as u32);
-            let count =
-                unsafe { sweepersim_read_v1(self.0, 1, after, bytes.as_mut_ptr().cast(), capacity, &mut next) };
-            assert!(count >= 0, "reading the text");
-            if count == 0 {
-                return;
+            let mut now = after;
+            match unsafe { sweepersim_wait_v1(self.0, after, &mut now) } {
+                0 => return,
+                1 => after = now,
+                status => panic!("waiting for the run: {status}"),
             }
-            std::io::stdout().write_all(&bytes[..count as usize]).expect("stdout");
-            after = next;
+        }
+    }
+
+    /// Print the rows of a latest state, each of `bytes` bytes.
+    fn print_state(self, kind: u32, bytes: usize) {
+        // Aligned as `session.h` asks, and larger than any state of the MCU.
+        let mut rows = vec![0_u64; 1 << 13];
+        let capacity = (rows.len() * 8 / bytes) as u32;
+        let mut next = 0;
+        let count =
+            unsafe { sweepersim_read_v1(self.0, kind, 0, rows.as_mut_ptr().cast(), capacity, &mut next) };
+        assert!(count >= 0, "reading rows of kind {kind}");
+        let all: Vec<u8> = rows.iter().flat_map(|word| word.to_le_bytes()).collect();
+        for row in all.chunks_exact(bytes).take(count as usize) {
+            println!("{}", row.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
         }
     }
 }
 
-/// Lend the run a new file to record into, which stays open until it is closed.
-fn record(config: &mut Value, path: &str) -> File {
-    let file = File::create(path).expect("telemetry file");
+/// Lend the run a new file to record into, named `key` in the configuration,
+/// which stays open until it is closed.
+fn record(config: &mut Value, key: &str, path: &str) -> File {
+    let file = File::create(path).expect("a new file");
     #[cfg(unix)]
     {
-        config["record_descriptor"] = json!(std::os::fd::AsRawFd::as_raw_fd(&file));
+        config[key] = json!(std::os::fd::AsRawFd::as_raw_fd(&file));
     }
     #[cfg(not(unix))]
     {
-        let _ = config;
+        let _ = (config, key);
         panic!("recordings are compared on macOS and Linux");
     }
     file
@@ -97,14 +110,16 @@ fn main() {
     let config = |robot: &str, scene: &str, slots: Value| {
         json!({"robot": robot, "scene": scene, "slots": slots, "pace": "maximum"})
     };
-    let (session, commands, _file) = match words[..] {
-        ["bench", image, scene] => {
+    let (session, commands, _files) = match words[..] {
+        ["bench", image, scene, events] => {
             let mut config = config("roborock_s50", scene, json!({"mcu": {"image": image}}));
             config["signal_interval_ms"] = json!(20);
+            let events = record(&mut config, "events_descriptor", events);
             let button = |id: &str, hold: u64| json!({"input": {"button": {"id": id, "hold_ms": hold}}});
             let step = |ns: u64| json!({"step": ns});
             let commands = vec![
                 json!("start"),
+                json!({"trace": true}),
                 step(500_000_000),
                 button("start", 100),
                 step(200_000_000),
@@ -114,39 +129,49 @@ fn main() {
                 step(100_000_000),
                 json!({"input": {"place": [1.0, 1.2, 0.0]}}),
                 step(100_000_000),
-                json!("stop"),
             ];
-            (Session::open(&config), commands, None)
+            (Session::open(&config), commands, vec![events])
         }
-        ["firmware", robot, library, scene, seconds, telemetry] => {
+        ["firmware", robot, library, scene, seconds, events, telemetry] => {
             let mut config = config(robot, scene, json!({"all": {"firmware_library": library}}));
             config["end_ns"] = json!(nanoseconds(seconds));
-            let file = record(&mut config, telemetry);
+            let files = vec![
+                record(&mut config, "events_descriptor", events),
+                record(&mut config, "record_descriptor", telemetry),
+            ];
             let commands = vec![
-                json!({"trace": true}),
                 json!("start"),
+                json!({"trace": true}),
                 json!({"input": {"button": {"id": "start", "hold_ms": 250}}}),
                 json!("resume"),
             ];
-            (Session::open(&config), commands, Some(file))
+            (Session::open(&config), commands, files)
         }
-        ["board", ap, mcu, scene, seconds, telemetry] => {
+        ["board", ap, mcu, scene, seconds, events, telemetry] => {
             let kind = if mcu.ends_with(".bin") { "image" } else { "register_library" };
             let mut config = config("roborock_s50", scene, json!({"ap": {"register_library": ap}, "mcu": {kind: mcu}}));
             config["end_ns"] = json!(nanoseconds(seconds));
             // With power, so that more is compared.
             std::env::set_var("SWEEPERSIM_TELEMETRY_POWER", "1");
-            let file = record(&mut config, telemetry);
-            let commands = vec![json!({"trace": true}), json!("start"), json!("resume")];
-            (Session::open(&config), commands, Some(file))
+            let files = vec![
+                record(&mut config, "events_descriptor", events),
+                record(&mut config, "record_descriptor", telemetry),
+            ];
+            let commands = vec![json!("start"), json!({"trace": true}), json!("resume")];
+            (Session::open(&config), commands, files)
         }
         _ => panic!("same-call bench|firmware|board ..., see the source"),
     };
-    let reader = std::thread::spawn(move || session.read());
     for command in commands {
         session.command(command);
     }
-    reader.join().expect("the reader");
+    if words[0] == "bench" {
+        // `session.h`: SWEEPERSIM_READ_MCU and SWEEPERSIM_READ_REGISTERS.
+        session.print_state(18, std::mem::size_of::<sweepersim_engine::host::McuRow>());
+        session.print_state(19, std::mem::size_of::<sweepersim_engine::host::ValueRow>());
+    } else {
+        session.finished();
+    }
     let ended = session.command(json!("stop"));
     unsafe { sweepersim_close_v1(session.0) };
     std::io::stdout().flush().expect("stdout");
