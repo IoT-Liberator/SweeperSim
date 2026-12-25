@@ -49,7 +49,7 @@ The interface is English. Every text of the three apps, and of the engine's refu
 | Windows | Automation names on controls and drawing surfaces; a spoken sensor summary; access keys on the command bar; settings messages are a polite live region |
 | Fedora | Accessible labels on drawing areas; a spoken sensor summary; tooltips; the 3D view takes arrows, `+`, `-` and Home; Escape closes the Mechanics selectors |
 
-Limits: single items inside a drawing are not focus targets on Windows and Fedora. No app reads the reduced-motion setting. The drawings of Windows and Fedora do not change for high-contrast themes. Screen readers, text scaling and high contrast have no automated test.
+What is missing is in [known limits](known-limits.md#apps).
 
 ## Keyboard shortcuts
 

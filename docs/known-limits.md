@@ -1,0 +1,58 @@
+# Known limits
+
+Where the simulator differs from real robots, or stops short. Each line is a place to start contributing; [CONTRIBUTING](../CONTRIBUTING.md) says how.
+
+## Physics
+
+- On floors made of a mesh a robot gains small amounts of energy, and may lift by up to about 11 mm.
+- The S50 and the S6 Pure lift on the soft rug.
+- The drive motors have no driver current limit.
+- Soft bodies have one contact per collider and load path, and no constant volume, fabric tension or beads. Stiff input or a teleport into a body has no stability guarantee.
+- The fan and brushes have no pressure or filter sensor, debris or tangling.
+
+## Scanner
+
+- Ranges have no noise. A K10+ at rest spreads 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m.
+- Glass is a wall to every scanner. A K10+'s beam goes through a shower's glass except head-on, and its map shows reflections beyond the walls.
+
+## Roborock S50
+
+- The station's pad and spring places, pilot voltage, infrared beam sectors and timing are estimates, and the layout of the receivers is a hypothesis.
+- The station's infrared has no carrier, reflections or gain control.
+- The emulated Allwinner R16 has one core; the real one has four.
+- With the microcontroller alone and the stand-in for Linux, the original firmware may go on pushing after a bump and ignore commands to stop or back off. The cause is not known.
+
+## SwitchBot K10+
+
+- It loiters at walls and corners, and may stop there with a fault.
+- It does not drive back out of a shower over a sill 13 mm above the shower's floor, which a real one crosses.
+- Its inertial sensor is quieter than the robot's: vertical acceleration spreads over 9.8 to 10.2 m/s², not 9.1 to 11.0, and the gyro has almost no bias.
+- Its software may read a full pack as low, and then refuse to start.
+- Docking and charging are not modelled.
+- Its radio chip (RTL8762C) is not emulated.
+- Its original programs run only on a Mac with Apple silicon: the Linux and Windows packages carry no virtualisation helper, and the KVM backend for ARM64 Linux has never been run ([what works](../crates/hypervisor-worker/README.md#what-works)).
+- A run of its original programs gives no robot map, its console takes no typing and its transfers are not traced.
+- Two runs of the same input differ: its processor runs on the computer's own cores, in real time.
+
+## Other robots
+
+- The S6 Pure and the Xiaomi Mijia G1 run firmware libraries only: neither chip nor station is simulated.
+
+## Demo firmware (`examples/sweep`)
+
+- It cleans slowly and incompletely; room splitting and wall following are weak. It drives at most 0.22 m/s on every robot.
+- Map and dock position are forgotten at a restart. Spot, the dust bin and the wall sensor are not used.
+- A clamped wheel and a lost encoder look the same to it. Only a completely blind lidar is detected.
+- It takes the direction of a wheel from the motor command.
+- Resuming after a charge is tested on the desk only. The K10+ target has no client of its own.
+
+## Linux examples
+
+- `linux-s50`: `poweroff` is untested. The one run that reached stopping ended with PID 1 taking an illegal instruction and a kernel panic; the cause is not known.
+- `linux-k10plus`: `build-kernel.sh` with `kernel.config` is untested; the guest has been booted with a distribution's ARM64 kernel (Debian 13, 6.12).
+
+## Apps
+
+- On Windows and Fedora, single items inside a drawing are not focus targets, and drawings do not change for high-contrast themes.
+- No app reads the reduced-motion setting.
+- Screen readers, text scaling and high contrast have no automated test.

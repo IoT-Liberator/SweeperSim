@@ -16,8 +16,7 @@ target/release/sweepersim-hypervisor-worker boot --kernel /path/to/work/Image --
 On macOS the program needs the hypervisor entitlement: run it through
 `crates/hypervisor-worker/sign-run.sh target/release/sweepersim-hypervisor-worker boot ...`.
 
-Known limit: `build-kernel.sh` with `kernel.config` is untested; the guest has
-been booted with a distribution's ARM64 kernel (Debian 13, 6.12).
+What is untested is in [known limits](../../docs/known-limits.md#linux-examples).
 
 The init also takes commands on the console that load a module, read and write
 files and talk to I2C and SPI device nodes; the RK3308 test uses them (see
