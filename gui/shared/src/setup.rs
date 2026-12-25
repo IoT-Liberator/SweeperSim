@@ -5,7 +5,6 @@
 use crate::strings as s;
 use crate::{
     assets::ROBOTS,
-    beside,
     catalog::{Form, Kind, Processor, Robot},
     Result, Settings,
 };
