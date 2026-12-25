@@ -186,7 +186,8 @@ struct SessionSetup: Equatable {
   private var mcuImage: URL?
   private var bootDirectory: URL?
   private var kernel: URL?
-  private var linuxImage: URL?
+  /// The Linux image chosen, per robot: an image is a robot's own.
+  private var linuxImage = [RobotChoice: URL]()
   /// The form of the Linux image chosen; nil takes the engine's first.
   private var linuxForm: RobotCatalog.Form?
   /// Register libraries on the emulated board.
@@ -294,7 +295,7 @@ struct SessionSetup: Equatable {
       case .navigationLibrary: usesFirmware ? navigationFirmware[robot] : apNode
       case .mcuImage: mcuImage
       case .bootDirectory: bootDirectory
-      case .linuxImage: linuxImage
+      case .linuxImage: linuxImage[robot]
       case .kernel: kernel
       }
     }
@@ -306,7 +307,7 @@ struct SessionSetup: Equatable {
         if usesFirmware { navigationFirmware[robot] = newValue } else { apNode = newValue }
       case .mcuImage: mcuImage = newValue
       case .bootDirectory: bootDirectory = newValue
-      case .linuxImage: linuxImage = newValue
+      case .linuxImage: linuxImage[robot] = newValue
       case .kernel: kernel = newValue
       }
     }

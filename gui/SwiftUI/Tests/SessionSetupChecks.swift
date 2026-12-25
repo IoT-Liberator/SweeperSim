@@ -389,6 +389,16 @@ extension SessionChecks {
     } else {
       precondition(k10.engine?.librariesOnly != nil && one.apOptions.count == 1)
     }
+    // A Linux image is a robot's own: another robot is not offered it.
+    let first = RobotChoice.all[0]
+    let own = image.appendingPathExtension("own")
+    var swapped = SessionSetup(robot: first, bundled: full)
+    swapped[chosen: .linuxImage] = own
+    swapped.robot = k10
+    precondition(swapped[chosen: .linuxImage] == nil)
+    swapped[chosen: .linuxImage] = image
+    swapped.robot = first
+    precondition(swapped[chosen: .linuxImage] == own)
     // A form whose needed file the app does not know has no files, and is not offered.
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase

@@ -370,3 +370,28 @@ fn a_form_with_a_file_the_app_does_not_know_is_not_offered() {
     linux.images.insert(0, unknown);
     assert_eq!(s50.rows()[1].options.len(), before);
 }
+
+#[test]
+fn a_linux_image_stays_with_its_robot() {
+    let line = |name| ROBOTS.iter().position(|r| r.name == name).unwrap();
+    let (s50, k10) = (line("roborock_s50"), line("switchbot_k10_plus"));
+    // The image's field holds `text`, the others nothing.
+    let holds = |text: &'static str| {
+        move |file| match file {
+            File::LinuxImage => PathBuf::from(text),
+            _ => PathBuf::new(),
+        }
+    };
+    let image = |text: &str| (File::LinuxImage, PathBuf::from(text));
+    let mut setup = built_in();
+    let to_k10 = setup.change(Change::Robot(k10), holds("s50.img")).unwrap();
+    assert!(to_k10.contains(&image("")));
+    let back = setup.change(Change::Robot(s50), holds("k10.img")).unwrap();
+    assert!(back.contains(&image("s50.img")));
+    // The settings keep it for the next time the screen is opened.
+    let mut cfg = Settings::default();
+    let _ = setup.apply(&mut cfg, holds("s50.img"));
+    let mut again = Setup::new(&cfg).unwrap();
+    let to_k10 = again.change(Change::Robot(k10), holds("s50.img")).unwrap();
+    assert!(to_k10.contains(&image("k10.img")));
+}
