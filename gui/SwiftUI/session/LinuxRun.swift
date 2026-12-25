@@ -420,10 +420,12 @@ final class LinuxRun {
     refused: (@MainActor (String) -> Void)? = nil
   ) {
     guard let link else { return }
+    let snapshots = snapshots
     control.async { [weak self] in
       // A run that did not open has said why.
       guard let session = link.session else { return }
       let result = Result { try session.command(command) }
+      snapshots?.hurry()
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self, self.link === link else { return }

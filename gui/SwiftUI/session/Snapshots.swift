@@ -39,6 +39,7 @@ final class Snapshots: @unchecked Sendable {
   private var skin = [Float]()
   private var skinRevision = 0
   private var registersWanted = false
+  private var hurried = false
   private var skinWanted = false
   /// Where the floor's brushes collect the true poses.
   private var brushes: BrushSamples?
@@ -73,6 +74,16 @@ final class Snapshots: @unchecked Sendable {
     locked {
       skin = triangles
       skinRevision += 1
+    }
+  }
+
+  /// A command has been done: what it left is wanted at once.
+  func hurry() { locked { hurried = true } }
+  /// Whether `hurry` was called since the last look.
+  func takeHurry() -> Bool {
+    locked {
+      defer { hurried = false }
+      return hurried
     }
   }
 

@@ -275,8 +275,8 @@ struct RunTranslation {
 /// finished update and takes the next one only when that is shown, so a slow
 /// window costs it rows and never holds the run.
 struct RunReader {
-  /// The window is handed something at most this often, in seconds, and the
-  /// states a frame draws are read this often.
+  /// The window is handed something at most this often, in seconds, but for
+  /// what a command leaves, and the states a frame draws are read this often.
   static let interval = 0.05, frame = 0.008
 
   let session: EngineSession
@@ -308,7 +308,7 @@ struct RunReader {
         }
         try translation.refresh(session, into: snapshots, &update)
         let now = ProcessInfo.processInfo.systemUptime
-        owed = running && now - handed < Self.interval
+        owed = running && !snapshots.takeHurry() && now - handed < Self.interval
         guard running, !owed else { continue }
         try translation.collect(session, into: snapshots, &update)
         hand(update)
