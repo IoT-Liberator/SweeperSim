@@ -267,7 +267,7 @@ impl Camera {
         gl_depth: bool,
     ) -> Result<Frame> {
         let mut c = self;
-        if !model.station {
+        if model.station.is_none() {
             c.subject = 0;
         }
         let plate = model
@@ -288,15 +288,6 @@ impl Camera {
             ),
             _ => (244., 151. * a + 245. * b, 48.),
         };
-        let height = (w / aspect).max(h).max(140.) / c.zoom;
-        let target = if c.plate { plate } else { Vec3::Z * z };
-        let projection = if gl_depth {
-            Mat4::perspective_rh_gl
-        } else {
-            Mat4::perspective_rh
-        };
-        let camera = projection(2. * (height / 2600.).atan(), aspect, 300., 3200.)
-            * Mat4::look_at_rh(target + eye * 1300., target, eye.cross(right));
         let stand = Mat4::from_translation(if c.subject == 1 {
             -right * 106.
         } else {
@@ -307,7 +298,33 @@ impl Camera {
         } else {
             Vec3::ZERO
         }) * Mat4::from_rotation_z(PI - 1.42);
-
+        let mut height = (w / aspect).max(h).max(140.);
+        let mut target = if c.plate { plate } else { Vec3::Z * z };
+        if let Some(station) = model.station.filter(|_| c.subject != 0 && !c.plate) {
+            // The picture's height that holds the station, seen from 1300 mm.
+            let need = |target: Vec3| {
+                (0..8).fold(0f32, |most, corner| {
+                    let at = std::array::from_fn(|k| station[corner >> k & 1][k]);
+                    let from = dock.transform_point3(Vec3::from_array(at)) - target;
+                    let across = from.dot(right).abs() / aspect;
+                    let along = from.dot(eye.cross(right)).abs().max(across);
+                    most.max(2. * along * 1300. / (1300. - from.dot(eye)))
+                }) * 1.05
+            };
+            // One that does not fit is looked at higher up, and from as far as it needs.
+            if need(target) > height {
+                target.z = target.z.max(station[1].z / 2.);
+                height = height.max(need(target));
+            }
+        }
+        let height = height / c.zoom;
+        let projection = if gl_depth {
+            Mat4::perspective_rh_gl
+        } else {
+            Mat4::perspective_rh
+        };
+        let camera = projection(2. * (height / 2600.).atan(), aspect, 300., 3200.)
+            * Mat4::look_at_rh(target + eye * 1300., target, eye.cross(right));
         let links = std::array::from_fn(|j| {
             if (c.subject != 1 && (j == 12) != (c.subject == 2)) || (!beam && matches!(j, 4 | 15)) {
                 None
@@ -418,15 +435,73 @@ mod tests {
         .unwrap();
         let k10 = Model::load(k10.to_str().unwrap()).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
-        assert!(!own.station && own.plate.is_none());
+        assert!(own.station.is_none() && own.plate.is_none());
         assert!((reach(&own, "Bumper") - 190.3).abs() < 1.);
         assert_eq!(name_of(file.to_str().unwrap()), "nobody.sdf");
 
         let robots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots");
         let shipped = Model::load(robots.join("s50/robot.sdf").to_str().unwrap()).unwrap();
-        assert!(shipped.station && shipped.plate.is_some() && !shipped.images.is_empty());
+        assert!(shipped.station.is_some() && shipped.plate.is_some() && !shipped.images.is_empty());
         for bone in ["Bumper", "Scanner", "Left", "Right", "SideA", "Main"] {
             assert!(k10.parts.iter().any(|p| p.bone == bone), "no {bone}");
+        }
+    }
+
+    fn shipped_model(dir: &str) -> Model {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../robots")
+            .join(dir)
+            .join("robot.sdf");
+        Model::load(file.to_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn every_view_holds_the_station_whole() {
+        for robot in &ROBOTS {
+            let model = shipped_model(robot.dir);
+            if model.station.is_none() {
+                continue;
+            }
+            for (subject, mode, aspect) in [1, 2]
+                .iter()
+                .flat_map(|&s| [0, 1, 2].map(move |m| (s, m)))
+                .flat_map(|(s, m)| [1., 1.6, 2.2].map(move |a| (s, m, a)))
+            {
+                let mut camera = Camera {
+                    subject,
+                    ..Default::default()
+                };
+                camera.preset(mode);
+                let frame = camera
+                    .frame(&model, aspect, &Default::default(), false, [0.; 2], false)
+                    .unwrap();
+                for part in model
+                    .parts
+                    .iter()
+                    .filter(|p| ["Dock", "Case"].contains(&p.bone.as_str()))
+                {
+                    let joint = BONES.iter().position(|b| *b == part.bone).unwrap();
+                    let Some(link) = frame.links[joint] else {
+                        continue;
+                    };
+                    let place = frame.camera * link;
+                    let start = part.first_index * 4;
+                    for index in model.indices[start..start + part.index_count * 4].chunks_exact(4)
+                    {
+                        let at = u32::from_le_bytes(index.try_into().unwrap()) as usize * 32;
+                        let point = std::array::from_fn(|k| {
+                            let from = at + 4 * k;
+                            f32::from_le_bytes(model.vertices[from..from + 4].try_into().unwrap())
+                        });
+                        let seen = place.project_point3(Vec3::from_array(point));
+                        assert!(
+                            seen.x.abs() <= 1. && seen.y.abs() <= 1.,
+                            "{}: subject {subject}, view {mode}, aspect {aspect}: {seen}",
+                            robot.name
+                        );
+                    }
+                }
+            }
         }
     }
 

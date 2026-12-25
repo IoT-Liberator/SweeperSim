@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A robot as the desktop renderers hold it: the meshes the engine read and
 //! checked, joined.
+use glam::Vec3;
 use std::{collections::BTreeMap, sync::Arc};
 use sweepersim_engine::view::Mesh;
 pub use sweepersim_engine::view::{Image, Material, Part, Plate, BONES};
@@ -9,8 +10,9 @@ pub struct Model {
     /// The number the run's samples of this robot carry.
     pub id: u32,
     pub plate: Option<Plate>,
-    /// There is a station beside the robot.
-    pub station: bool,
+    /// The corners of the box round the station beside the robot, millimetres;
+    /// none without one.
+    pub station: Option<[Vec3; 2]>,
     pub vertices: Vec<u8>,
     pub indices: Vec<u8>,
     pub parts: Vec<Part>,
@@ -43,7 +45,7 @@ impl Model {
         let mut model = Self {
             id,
             plate: robot.manifest.plate,
-            station: station.is_some(),
+            station: station.as_ref().map(bounds),
             vertices: Vec::new(),
             indices: Vec::new(),
             parts: Vec::new(),
@@ -104,6 +106,16 @@ impl Model {
         }
         self.indices = indices;
     }
+}
+fn bounds(mesh: &Mesh) -> [Vec3; 2] {
+    mesh.vertices()
+        .chunks_exact(32)
+        .map(|v| {
+            Vec3::from_array(std::array::from_fn(|k| {
+                f32::from_le_bytes(v[4 * k..4 * k + 4].try_into().unwrap())
+            }))
+        })
+        .fold([Vec3::MAX, Vec3::MIN], |[lo, hi], p| [lo.min(p), hi.max(p)])
 }
 pub fn ray_index(index: Option<u64>, samples: usize) -> Option<usize> {
     index

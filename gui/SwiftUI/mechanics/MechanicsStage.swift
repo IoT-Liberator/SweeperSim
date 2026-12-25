@@ -134,7 +134,7 @@ struct OrbitCamera: Equatable {
     let back = V(cos(a) * cos(e), sin(a) * cos(e), sin(e))
     let up = simd_cross(back, right)
     let horizontal = V(cos(a), sin(a), 0)
-    let centre: V
+    var centre: V
     if orbit.label, let plate = robot.plate {
       centre = plate
     } else if subject == .dock {
@@ -142,8 +142,6 @@ struct OrbitCamera: Equatable {
     } else {
       centre = V(0.009, robot.aside, robot.centre)
     }
-    lens.simdTransform = simd_float4x4(columns: (
-      SIMD4(right, 0), SIMD4(up, 0), SIMD4(back, 0), SIMD4(centre + back * 1.1, 1)))
     robotStand.isHidden = subject == .dock
     dockStand.isHidden = subject == .robot
     robotStand.simdPosition = subject == .pair ? -right * 0.106 : .zero
@@ -167,7 +165,29 @@ struct OrbitCamera: Equatable {
       width = 0.29
       height = 0.19 + 0.06 * tilt
     }
-    let visible = max(width / aspect, height)
+    var visible = max(width / aspect, height)
+    if let station = robot.station, subject != .robot, !orbit.label {
+      let (low, high) = station.boundingBox
+      let corners = (0..<8).map { corner in
+        station.simdConvertPosition(V(Float(corner & 1 == 0 ? low.x : high.x),
+          Float(corner & 2 == 0 ? low.y : high.y), Float(corner & 4 == 0 ? low.z : high.z)), to: nil)
+      }
+      // The picture's height that holds the station, seen from the lens.
+      func need(_ target: V) -> Double {
+        corners.reduce(0) { most, corner in
+          let from = corner - target
+          let along = max(Double(abs(simd_dot(from, up))), Double(abs(simd_dot(from, right))) / aspect)
+          return max(most, 2 * along * 1.1 / (1.1 - Double(simd_dot(from, back))))
+        } * 1.05
+      }
+      // One that does not fit is looked at higher up, and from as far as it needs.
+      if need(centre) > visible {
+        centre.z = max(centre.z, corners.map(\.z).max()! / 2)
+        visible = max(visible, need(centre))
+      }
+    }
+    lens.simdTransform = simd_float4x4(columns: (
+      SIMD4(right, 0), SIMD4(up, 0), SIMD4(back, 0), SIMD4(centre + back * 1.1, 1)))
     lens.camera?.fieldOfView = 360 / .pi * atan(visible / (2.2 * orbit.zoom))
   }
 }

@@ -101,6 +101,38 @@ extension SessionChecks {
       precondition(!dock.isHidden && !rig.root.parent!.isHidden)
     }
     print("MECHANICS_OK 3 meshes, 3 docks, drive, suspension, castor, bumper, cap, scanner, brushes, rest")
+    try checkStationsInView(runtime: runtime)
+  }
+
+  /// Every station is in the picture as a whole, whatever its size.
+  @MainActor private static func checkStationsInView(runtime: URL) throws {
+    var stations = 0
+    for record in RobotRecord.all {
+      let mesh = try RobotMesh.read(record.description, library: runtime)
+      let rig = try MechanicsRig(mesh: mesh, dark: false, library: runtime)
+      guard let station = rig.station else { continue }
+      stations += 1
+      let stage = MechanicsStage(robot: rig, dark: false)
+      let (low, high) = station.boundingBox
+      for subject in [MechanicsSubject.pair, .dock] {
+        for camera in [OrbitCamera(), .overhead(subject, underside: false), .overhead(subject, underside: true)] {
+          for aspect in [1.0, 1.6, 2.2] {
+            stage.frame(camera, subject, aspect: aspect)
+            let half = tan(Double(stage.lens.camera!.fieldOfView) * .pi / 360)
+            for corner in 0..<8 {
+              let at = V(Float(corner & 1 == 0 ? low.x : high.x), Float(corner & 2 == 0 ? low.y : high.y),
+                Float(corner & 4 == 0 ? low.z : high.z))
+              let world = station.simdConvertPosition(at, to: nil)
+              let seen = stage.lens.simdTransform.inverse * SIMD4(world, 1)
+              precondition(Double(abs(seen.y / seen.z)) <= half && Double(abs(seen.x / seen.z)) <= half * aspect,
+                "\(record.directory): the station leaves the picture, \(subject), aspect \(aspect), at \(at)")
+            }
+          }
+        }
+      }
+    }
+    precondition(stations == RobotRecord.all.count)
+    print("STATIONS_OK \(stations) stations whole in every standard view")
   }
 
   /// A robot of the user's own is drawn as itself: from the collision shapes of
