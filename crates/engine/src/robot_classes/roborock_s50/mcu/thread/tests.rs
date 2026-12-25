@@ -6,7 +6,6 @@ fn synthetic_board() -> (McuHalf, Options) {
         external: true,
         image: Default::default(),
         ram_kib: 64,
-        trace_duty: false,
     };
     // A hand-assembled Thumb loop that samples GPIOA_IDR into r1.
     let mut program = 0x2001_0000u32.to_le_bytes().to_vec();

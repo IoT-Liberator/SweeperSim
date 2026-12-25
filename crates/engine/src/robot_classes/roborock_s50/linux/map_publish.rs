@@ -19,13 +19,13 @@ impl MapDump {
     }
 }
 
-/// What a run prints beyond the lines of the reference runs. Kept apart from
+/// What a run tells beyond its events. Kept apart from
 /// [`Config`], which the session host fills field by field. All of it is off
-/// unless asked for, so a run that asks for nothing prints what it always did.
+/// unless asked for.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Publish {
-    /// Print the robot's own map every this many virtual seconds
-    /// (`--robot-map SECONDS`; the `robot-map` command changes it later).
+    /// Read the robot's own map every this many virtual seconds, until an app
+    /// asks otherwise.
     pub robot_map: Option<f64>,
     /// Write the slam-record file at this path (`--record-slam`), with the
     /// base name of the scene file for its header.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Replay of a duty trace (`world/duty_trace.rs`) into the physics alone: no MCU
+//! Replay of a duty trace (what a body was given at each span) into the physics alone: no MCU
 //! firmware, no AP. The statement it checks is that the physics' outputs
 //! are a function of the per-span duty and supply, the scene and the robot
 //! model, and of nothing else (not thread timing, request order or the
@@ -9,8 +9,16 @@
 //! A trace leaves out the spans with duty 0 0, no change inside and a pose
 //! equal to the last printed one; they are replayed as zero-duty spans from
 //! the gaps between ticks, and must leave the pose where it was.
-use crate::{library_runner::engine::SceneSpec, physics, world::{self, Outputs, World}};
+use crate::{library_runner::engine::SceneSpec, physics, world::{Outputs, World}};
 use std::fmt::Write as _;
+
+/// The pose as a trace prints it: x and y to the micrometre, yaw to
+/// 10 nrad. The settling of a robot at rest moves the last digits of the
+/// double around.
+pub(crate) fn pose_text(pose: [f64; 3]) -> String {
+    let fixed = |v: f64, scale: f64| (v * scale).round() as i64 as f64 / scale;
+    format!("{:.6} {:.6} {:.8}", fixed(pose[0], 1e6), fixed(pose[1], 1e6), fixed(pose[2], 1e8))
+}
 
 /// What a replay found.
 #[derive(Debug, Default, PartialEq)]
@@ -96,11 +104,11 @@ pub(crate) fn replay(
     }
     let phy = world.physics.as_ref().expect("a moving body");
     let mut report = Report::default();
-    let mut text = world::pose_text([0.0; 3]);
+    let mut text = pose_text([0.0; 3]);
     let mut at = first;
     let mut supply_v = None;
     let compare = |report: &mut Report, start: u64, want: &str, want_pose: Option<[f64; 3]>, got: [f64; 3]| {
-        let got_text = world::pose_text(got);
+        let got_text = pose_text(got);
         report.poses.push(got);
         #[cfg(test)]
         {

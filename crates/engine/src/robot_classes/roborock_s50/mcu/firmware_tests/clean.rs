@@ -13,7 +13,6 @@ fn flat_cleaning_for_thirty_minutes() {
     let run_ticks = 1_810_000 * PER_MS;
     let opts = Options {
         external: false,
-        trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
     };

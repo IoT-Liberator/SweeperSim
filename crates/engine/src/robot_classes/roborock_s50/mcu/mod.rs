@@ -50,8 +50,6 @@ pub struct Options {
     /// The raw flash image.
     pub image: PathBuf,
     pub ram_kib: u32,
-    /// Trace the duty applied to each physics span (`world/duty_trace.rs`).
-    pub trace_duty: bool,
 }
 
 pub(crate) struct McuHalf {
@@ -167,7 +165,6 @@ impl McuHalf {
             return Err("Expected STM32 flash image with reset vectors".into());
         }
         let mut bench = Self::for_robot(robot)?;
-        bench.world.trace_duty = opts.trace_duty;
         bench.start_mcu(opts, bytes)?;
         Ok(bench)
     }

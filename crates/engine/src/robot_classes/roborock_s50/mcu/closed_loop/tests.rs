@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+mod duty_trace;
+use duty_trace::DutyTrace;
 
 /// Bridges on, both wheels forward at `duty` of TIM3's period.
 fn power(mcu: &s50_stm32::Mcu, duty: f64) {
@@ -262,7 +264,7 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
 fn cleaning_at_a_close_wall_has_no_motor_errors() {
     let run_ticks = 1_210_000 * PER_MS;
     let opts = crate::Options {
-        external: false, trace_duty: false,
+        external: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
     };
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
@@ -315,12 +317,7 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
 
 /// A bench driving at a wall 0.25 m ahead, without firmware.
 fn bench() -> McuHalf {
-    bench_tracing(false)
-}
-
-fn bench_tracing(trace_duty: bool) -> McuHalf {
     let mut bench = McuHalf::default();
-    bench.world.trace_duty = trace_duty;
     bench.chip.boot(&[], 64);
     bench.drive(0.0, 0.0);
     let grid: String = (0..40)
@@ -333,6 +330,14 @@ fn bench_tracing(trace_duty: bool) -> McuHalf {
     power(&bench.chip.mcu, 0.6);
     assert!(crate::s50_wiring::motors::read_drive(&bench.chip, &bench.pinout) == [0.6; 2]);
     bench
+}
+
+/// A [`bench`] whose duty trace goes to the sink.
+fn traced_bench() -> (McuHalf, Sink) {
+    let mut bench = bench();
+    let sink = Sink::default();
+    bench.world.body.as_mut().unwrap().watch = Some(Box::new(DutyTrace::new(sink.clone())));
+    (bench, sink)
 }
 
 /// Run the bench to `end` as advance_batch does, minus the CPU: act at
@@ -415,7 +420,7 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     bench.chip.with_imu(&name, |imu| imu.transaction(0, since));
     let run_ticks = 160 * physics::SPAN;
     let opts = crate::Options {
-        external: true, trace_duty: false,
+        external: true,
         image: Default::default(), ram_kib: 64, 
     };
     // Exercise the real latch and DRDY scheduler without running a CPU.
@@ -538,10 +543,8 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
     use std::{sync::mpsc, thread};
 
     let trial = |slot: Option<&latest_io::Slot>| {
-        let mut bench = bench_tracing(true);
+        let (mut bench, sink) = traced_bench();
         fit_imu(&mut bench);
-        let sink = Sink::default();
-        bench.world.body.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
         let mut text = String::new();
         let end = 800 * physics::SPAN;
         while bench.ticks < end {
@@ -597,14 +600,9 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
 
 #[test]
 fn the_duty_trace_belongs_to_its_bench() {
-    let (mut traced, mut quiet) = (bench_tracing(true), bench_tracing(false));
-    let sink = Sink::default();
-    let other = Sink::default();
-    traced.world.body.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
-    assert!(quiet.world.body.as_ref().unwrap().trace.is_none());
+    let ((mut traced, sink), mut quiet) = (traced_bench(), bench());
     // A second traced bench with its own sink must not see these lines.
-    let mut third = bench_tracing(true);
-    third.world.body.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(other.clone());
+    let (_third, other) = traced_bench();
     run(&mut traced, 30 * physics::SPAN);
     run(&mut quiet, 30 * physics::SPAN);
     let text = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
@@ -615,18 +613,15 @@ fn the_duty_trace_belongs_to_its_bench() {
     // The untraced bench ran the same physics: same pose as the traced.
     let pose = |b: &McuHalf| b.world.body.as_ref().unwrap().pose.pose;
     assert_eq!(pose(&traced), pose(&quiet));
-    assert!(quiet.world.body.as_ref().unwrap().trace.is_none());
 }
 
 /// A bench without a scene whose drive registers follow `writes`
 /// (tick, address, value), traced, run to `end`; the trace it printed.
 fn recorded(writes: &[(u64, u32, u32)], end: u64) -> String {
-    let mut bench = bench_tracing(true);
+    let (mut bench, sink) = traced_bench();
     // Without a scene, bench() has attached none: this is the bench as
     // `applied` has it, with the left bridge at 0.
     power(&bench.chip.mcu, 0.0);
-    let sink = Sink::default();
-    bench.world.body.as_mut().unwrap().trace.as_mut().unwrap().out = Box::new(sink.clone());
     let mut pending = writes.iter().peekable();
     while bench.ticks < end {
         while pending.peek().is_some_and(|w| w.0 <= bench.ticks) {

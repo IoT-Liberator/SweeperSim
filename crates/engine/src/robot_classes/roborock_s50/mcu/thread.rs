@@ -51,7 +51,6 @@ impl McuThread {
             external: true,
             image: firmware.to_owned(),
             ram_kib: 64,
-            trace_duty: false,
         };
         let scene = scene.to_owned();
         // One request is outstanding at most. Room for it and for its reply
@@ -254,7 +253,6 @@ fn initialize(
     let mut bench = if let Some(path) = processor {
         use crate::library_runner::register_library::{RegisterLibrary, MCU, S50};
         let mut b = McuHalf::for_robot(robot)?;
-        b.world.trace_duty = opts.trace_duty;
         // Trusted native code selected by this slot, no image or CPU.
         b.chip.library = Some(unsafe { RegisterLibrary::load(path, S50, MCU)? });
         b.start_mcu(opts, &[])?;

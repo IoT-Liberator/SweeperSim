@@ -68,7 +68,7 @@ jobs:
             if [ -f crates/engine/examples/duty-replay.rs ]; then
               cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-engine --example duty-replay
             else
-              # A base whose `sweepersim-bench` replays duty traces.
+              # For a base with `sweepersim-bench`; goes once main has crates/engine/examples/duty-replay.rs.
               mkdir -p "$GITHUB_WORKSPACE/target/base/release/examples" &&
               printf '#!/bin/sh\nexec "${0%%/*}/../sweepersim-bench" --replay-duty "$1"\n' > "$GITHUB_WORKSPACE/target/base/release/examples/duty-replay" &&
               chmod +x "$GITHUB_WORKSPACE/target/base/release/examples/duty-replay"

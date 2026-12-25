@@ -13,7 +13,6 @@ fn bench() -> McuHalf {
 fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     let opts = Options {
         external: true, image: Default::default(), ram_kib: 64,
-        trace_duty: false,
     };
     // Synthetic image. STRH r1,[r0] is the only instruction we run.
     let mut image = vec![0xff; 0x8100];
@@ -61,7 +60,6 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
 fn backup_tests_software_and_watchdog_reset_relock_the_backed_calendar() {
     let opts = Options {
         external: true, image: Default::default(), ram_kib: 64,
-        trace_duty: false,
     };
     // A synthetic vector table suffices. No image or instruction fetch.
     let vectors = [0x2001_0000u32.to_le_bytes(), (FLASH + 9).to_le_bytes()].concat();
@@ -167,7 +165,6 @@ fn a_key_release_and_a_tachometer_edge_move_no_batch() {
     const TIM5: u32 = 0x4000_0c00;
     let opts = Options {
         external: true, image: Default::default(), ram_kib: 64,
-        trace_duty: false,
     };
     let end = 8 * PER_MS;
     // The tick after every batch, with the fan running and keys pressed or not.
