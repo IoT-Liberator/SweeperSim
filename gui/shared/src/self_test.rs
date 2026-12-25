@@ -97,7 +97,7 @@ impl Script {
             1 if s
                 .consoles
                 .linux
-                .iter()
+                .lines()
                 .any(|line| line.contains("SweeperSim"))
                 && s.counts()[10] >= 8
                 && s.counts()[11] >= 8 =>
@@ -152,7 +152,7 @@ impl Script {
                 && r.pulses[0] > 0
                 && r.pulses[1] > 0
                 && r.imu_hz > 0
-                && s.scans > 0
+                && s.has_scanned()
                 && !s.map.grid.is_empty()
                 && !s.consoles.linux.is_empty()
                 && !s.consoles.stm.is_empty() =>

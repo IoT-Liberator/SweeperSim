@@ -26,8 +26,10 @@ pub(crate) struct News {
     pub pins: Vec<PinRow>,
     pub console: Vec<ConsoleRow>,
     pub physics: Vec<PhysicsRow>,
-    /// Rows of the histories that were gone before they were read.
-    pub lost: u64,
+    /// Physics samples, and rows of the other histories, that were gone before
+    /// they were read.
+    pub samples_lost: u64,
+    pub events_lost: u64,
     pub trail: Option<Vec<[f64; 2]>>,
     pub truth: Option<TruthRow>,
     pub live: Option<LiveRow>,
@@ -64,7 +66,10 @@ impl News {
             self.counters.is_some(),
             self.progress.is_some(),
         ];
-        self.lost == 0 && histories == [0; 6] && !latest.contains(&true)
+        self.samples_lost == 0
+            && self.events_lost == 0
+            && histories == [0; 6]
+            && !latest.contains(&true)
     }
 }
 
@@ -194,7 +199,7 @@ impl Reader {
     }
 
     fn read(&mut self, run: &AppSession) -> News {
-        let mut lost = 0;
+        let (mut lost, mut samples_lost) = (0, 0);
         let marks = self
             .marks
             .take(&mut lost, |after, out| run.marks(after, out));
@@ -207,7 +212,7 @@ impl Reader {
             .take(&mut lost, |after, out| run.console(after, out));
         let physics = self
             .physics
-            .take(&mut lost, |after, out| run.physics(after, out));
+            .take(&mut samples_lost, |after, out| run.physics(after, out));
         // After the rows, so that it holds every id they give.
         let names = self.names.take(&mut 0, |after, out| run.names(after, out));
         News {
@@ -217,7 +222,8 @@ impl Reader {
             pins,
             console,
             physics,
-            lost,
+            samples_lost,
+            events_lost: lost,
             trail: self.trail.take(|after, out| run.trail(after, out)),
             truth: self.truth.one(|after, out| run.truth(after, out)),
             live: self.live.one(|after, out| run.live(after, out)),

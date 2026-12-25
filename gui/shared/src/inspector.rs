@@ -10,6 +10,13 @@ fn rows(rows: &[(String, String)]) -> String {
         .join("\n")
 }
 impl Session {
+    /// What was lost beside the physics samples, if anything was.
+    fn lost_events(&self) -> String {
+        match self.events_lost {
+            0 => String::new(),
+            n => format!("   {}", s::inspector_events_lost(n)),
+        }
+    }
     pub fn report(&self, tab: u32, tick: u64) -> String {
         let r = self.live;
         let p = self.motion.cursor(tick);
@@ -71,10 +78,11 @@ impl Session {
                     ),
                 ];
                 format!(
-                    "T+{:.4} s  ·  {}   {}\n\n{}\n\n{:14}{:>7}{:>10}\n{}",
+                    "T+{:.4} s  ·  {}   {}{}\n\n{}\n\n{:14}{:>7}{:>10}\n{}",
                     p.ns as f64 / 1e9,
                     s::physics_samples(self.motion.stats().count.into()),
-                    s::physics_samples_lost(self.lost.into()),
+                    s::physics_samples_lost(self.samples_lost.into()),
+                    self.lost_events(),
                     rows(&single),
                     "",
                     s::inspector_label_left(),
@@ -128,7 +136,10 @@ impl Session {
                     s::inspector_label_encoders(),
                     format!("{} / {}", r.pulses[0], r.pulses[1]),
                 ),
-                (s::inspector_label_travel(), format!("{:.3} m", r.travel_mm)),
+                (
+                    s::inspector_label_travel(),
+                    format!("{} mm", units::millimetres(r.travel_mm)),
+                ),
                 (
                     s::inspector_label_lidar(),
                     format!("{} rpm", units::rpm(r.rpm)),
@@ -158,7 +169,6 @@ impl Session {
                             s::telemetry_rays(r.rays.into())
                         )
                     ),
-                    (s::inspector_label_scan_batches(), self.scans.to_string()),
                     (
                         s::inspector_label_bearing(),
                         format!("{}°", units::degrees(t.head + t.pose[2]))

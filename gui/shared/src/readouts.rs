@@ -182,11 +182,12 @@ impl Session {
             .join(", ")
     }
     pub fn console_count(&self, linux: bool) -> String {
-        if linux {
-            s::panel_console_count(self.consoles.linux.len() as u64)
+        let console = if linux {
+            &self.consoles.linux
         } else {
-            s::panel_console_count(self.consoles.stm.len() as u64)
-        }
+            &self.consoles.stm
+        };
+        s::panel_console_count(console.len() as u64)
     }
     pub fn cursor_time(&self, review: u64) -> String {
         format!("{:.3} ms", self.timeline_end(review) * 1000.)
@@ -231,10 +232,9 @@ impl Session {
     pub fn scope_summary(&self, laser: bool) -> String {
         if laser {
             return format!(
-                "{} rpm   ·   {}   ·   {}",
+                "{} rpm   ·   {}",
                 units::rpm(self.live.rpm),
-                s::inspector_current_rays(self.active_rays().count() as u64),
-                s::inspector_scans(self.scans as u64)
+                s::inspector_current_rays(self.active_rays().count() as u64)
             );
         }
         let m = &self.map;

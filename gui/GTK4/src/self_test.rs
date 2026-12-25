@@ -68,7 +68,7 @@ impl SelfTest {
         if self.at.elapsed().as_millis() < 160 {
             return;
         }
-        let (r, ticks, paused, stopped, frames, drawn, scans, history) = {
+        let (r, ticks, paused, stopped, frames, drawn, scanned, history) = {
             let step = self.script.as_ref().map_or(self.step, |x| x.step as usize);
             let st = s.borrow();
             if !st.warning().is_empty() {
@@ -83,7 +83,7 @@ impl SelfTest {
                 !e.running(),
                 st.frames,
                 st.drawn,
-                e.scans,
+                e.has_scanned(),
                 e.motion.stats().count,
             )
         };
@@ -170,7 +170,7 @@ impl SelfTest {
             }
         }
         match self.step {
-            0 if history > 5 && scans > 0 => {
+            0 if history > 5 && scanned => {
                 self.start.emit_clicked();
                 self.next()
             }

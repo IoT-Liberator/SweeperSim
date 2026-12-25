@@ -491,7 +491,7 @@ electrical = "Electrical"
 new_recording = "Choose a new recording with electrical channels in Session settings."
 no_counters = "No Linux CPU counters yet"
 current_rays = { args = { n = "int" }, plural = "n", one = "{n} ray", other = "{n} rays" }
-scans = { args = { n = "int" }, plural = "n", one = "{n} scan", other = "{n} scans" }
+events_lost = { args = { n = "int" }, plural = "n", one = "{n} event lost", other = "{n} events lost" }
 short = "Inspector"
 toggle = "Show or hide the inspector"
 
@@ -520,7 +520,6 @@ travel = "Travel"
 gyroscope = "Gyroscope"
 acceleration = "Acceleration"
 body = "Body"
-scan_batches = "Scan batches"
 bearing = "Bearing"
 plane = "Plane"
 bin = "Bin"

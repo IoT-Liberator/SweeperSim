@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The MCU's registers and the traffic of its buses, as the apps print them.
-use crate::{strings as s, timeline::channel_name, Session, HZ};
+use crate::{strings as s, text, timeline::channel_name, Session, HZ};
 use sweepersim_engine::host::MCU_VERSION;
 
 impl Session {
@@ -12,7 +12,7 @@ impl Session {
     fn value(&self, name: &str) -> Option<u64> {
         self.registers
             .iter()
-            .find(|row| row.name.split(|&b| b == 0).next() == Some(name.as_bytes()))
+            .find(|row| text(&row.name) == name)
             .map(|row| row.value)
     }
     /// The register `name` in hexadecimal.

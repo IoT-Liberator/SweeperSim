@@ -56,6 +56,7 @@ pub use observe::physics_history;
 pub use observe::readouts::Readouts;
 pub use observe::true_pose as truth;
 pub use library_runner::names::is_board_signal;
+pub use sweepersim_parts::bmi160::counts as imu_counts;
 pub use library_runner::register_library as registers;
 pub use slam::record as slam_record;
 

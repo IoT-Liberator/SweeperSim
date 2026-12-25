@@ -1,50 +1,105 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The two consoles an app shows: the Linux console and the MCU's service
-//! terminal, put together from the console rows.
-use std::collections::{BTreeMap, VecDeque};
-use sweepersim_engine::host::ConsoleRow;
+//! terminal, put together from the rows of their channels.
+use std::{borrow::Cow, collections::VecDeque};
+use sweepersim_engine::host::{ConsoleRow, PinRow};
 
 /// The lines each console holds.
 const LINES: usize = 500;
+/// The bytes after which a line is taken as ended.
+const LINE_BYTES: usize = 4096;
+
+#[derive(Default)]
+pub(crate) struct Console {
+    ended: VecDeque<String>,
+    /// The bytes of the line that has not ended, a prompt for one.
+    waiting: Vec<u8>,
+}
+
+fn line(bytes: &[u8]) -> Cow<'_, str> {
+    let end = bytes
+        .iter()
+        .rposition(|b| !matches!(b, b'\r' | b'\n'))
+        .map_or(0, |last| last + 1);
+    String::from_utf8_lossy(&bytes[..end])
+}
+
+impl Console {
+    fn push(&mut self, bytes: &[u8], ends: bool) {
+        self.waiting.extend_from_slice(bytes);
+        if ends || self.waiting.len() >= LINE_BYTES {
+            if self.ended.len() >= LINES {
+                self.ended.pop_front();
+            }
+            self.ended.push_back(line(&self.waiting).into_owned());
+            self.waiting.clear();
+        }
+    }
+
+    /// The lines, the one that waits for its end last.
+    pub(crate) fn lines(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        let waiting = (!self.waiting.is_empty()).then(|| line(&self.waiting));
+        self.ended
+            .iter()
+            .map(|line| Cow::from(line.as_str()))
+            .chain(waiting)
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.ended.len() + usize::from(!self.waiting.is_empty())
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Consoles {
-    pub linux: VecDeque<String>,
-    pub stm: VecDeque<String>,
-    /// Lines the two consoles have been given, also those they dropped.
-    pub printed: u64,
-    /// The bytes of a line that goes on, by channel.
-    partial: BTreeMap<u32, Vec<u8>>,
+    pub linux: Console,
+    pub stm: Console,
+    /// Grows whenever a console's text does.
+    pub revision: u64,
 }
 
 impl Consoles {
-    /// `channels` names the channel ids of the rows.
+    /// The console fed by the channel `name`, which is `slot.pin` or the pin
+    /// alone.
+    fn of(&mut self, name: &str) -> Option<&mut Console> {
+        let pin = |pin: &str| {
+            name.strip_suffix(pin)
+                .is_some_and(|slot| slot.is_empty() || slot.ends_with('.'))
+        };
+        if pin("uart0.tx") {
+            Some(&mut self.linux)
+        } else if pin("usart1.tx") {
+            Some(&mut self.stm)
+        } else {
+            None
+        }
+    }
+
+    fn add(&mut self, channel: u32, channels: &[String], bytes: &[u8], ends: bool) {
+        let name = channels.get(channel as usize).map_or("", String::as_str);
+        if let Some(console) = self.of(name) {
+            console.push(bytes, ends);
+            self.revision += 1;
+        }
+    }
+
+    /// Take console rows; `channels` names their channel ids.
     pub(crate) fn take(&mut self, rows: &[ConsoleRow], channels: &[String]) {
         for row in rows {
-            let name = channels
-                .get(row.channel as usize)
-                .map_or("", String::as_str);
-            let lines = if name.ends_with(".uart0.tx") {
-                &mut self.linux
-            } else if name.ends_with(".usart1.tx") {
-                &mut self.stm
-            } else {
-                continue;
-            };
-            let held = self.partial.entry(row.channel).or_default();
-            held.extend_from_slice(&row.bytes[..usize::from(row.length).min(row.bytes.len())]);
-            if row.ends == 0 {
-                continue;
-            }
-            let line = String::from_utf8_lossy(held)
-                .trim_end_matches(['\r', '\n'])
-                .to_owned();
-            held.clear();
-            if lines.len() >= LINES {
-                lines.pop_front();
-            }
-            lines.push_back(line);
-            self.printed += 1;
+            let bytes = &row.bytes[..usize::from(row.length).min(row.bytes.len())];
+            self.add(row.channel, channels, bytes, row.ends != 0);
+        }
+    }
+
+    /// Take the bytes a console's channel sent, from pin rows.
+    pub(crate) fn take_bytes(&mut self, rows: &[PinRow], channels: &[String]) {
+        for row in rows {
+            let byte = row.value as u8;
+            self.add(row.channel, channels, &[byte], byte == b'\n');
         }
     }
 }
@@ -76,9 +131,12 @@ mod tests {
             ],
             &channels,
         );
+        fn shown(console: &Console) -> Vec<Cow<'_, str>> {
+            console.lines().collect()
+        }
         assert_eq!(
-            (consoles.linux, consoles.stm, consoles.printed),
-            (["abcd".to_owned()].into(), ["m".to_owned()].into(), 2)
+            (shown(&consoles.linux), shown(&consoles.stm)),
+            (vec!["abcd".into()], vec!["m".into()])
         );
     }
 }
