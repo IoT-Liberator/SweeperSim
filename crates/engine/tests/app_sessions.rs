@@ -240,3 +240,44 @@ fn a_traced_run_is_read_as_histories() {
     let keys: Vec<u32> = pins.iter().filter(|p| name(CHANNEL_NAMES, p.channel) == "panel.keys").map(|p| p.value).collect();
     assert_eq!(keys, [1, 0]);
 }
+
+/// What `session` holds of a latest state of `kind`, which has something.
+fn latest<T: Copy>(session: &Session, kind: u32, empty: T, capacity: usize) -> Vec<T> {
+    let mut rows = vec![empty; capacity];
+    let (count, revision) = session.take(kind, 0, &mut rows).unwrap_or_else(|| panic!("kind {kind} is refused"));
+    assert!(count > 0 && revision > 0, "kind {kind} has nothing");
+    // The same revision again: nothing is written.
+    assert_eq!(session.take(kind, revision, &mut rows), Some((0, revision)), "kind {kind}");
+    rows.truncate(count);
+    rows
+}
+
+#[test]
+fn a_library_run_is_read_as_latest_states() {
+    use sweepersim_engine::host::{DerivedRow, ProgressRow, RayRow, ValueRow};
+    use sweepersim_engine::host::{PhysicsV1, RobotLiveV1, TruthV1};
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let library = files::built(&files::build_dir(), "minimal_universal");
+    let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum", "end_ns": 3_000_000_000u64,
+        "slots": {"all": {"firmware_library": library}}});
+    let mut session = Session::open(&config).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!("resume")).unwrap();
+    let mut news = 0;
+    while let Some(now) = session.wait(news) {
+        news = now;
+    }
+    let truth = latest(&session, 9, TruthV1::default(), 1)[0];
+    let live = latest(&session, 10, RobotLiveV1::default(), 1)[0];
+    let steps: Vec<PhysicsV1> = session.history(11, PhysicsV1::default());
+    let scan = latest(&session, 13, RayRow::default(), 4096);
+    let progress = latest(&session, 16, ProgressRow::default(), 1)[0];
+    let counters = latest(&session, 17, ValueRow::default(), 256);
+    let derived = latest(&session, 21, DerivedRow::default(), 1)[0];
+    assert!(truth.sequence > 0 && live.sequence > 0 && live.run == truth.run);
+    assert_eq!(steps.len() as u64, steps.last().unwrap().sequence, "no step is missing");
+    assert!(scan.windows(2).all(|pair| pair[0].bin < pair[1].bin) && scan.len() > 100, "{}", scan.len());
+    assert_eq!(progress.ns, 3_000_000_000);
+    assert!(counters.iter().any(|row| row.name.starts_with(b"ticks\0") && row.value == 3000));
+    assert!(derived.reachable_m2 > 1.0 && derived.covered_m2 > 0.0 && derived.ns == 3_000_000_000);
+}

@@ -136,6 +136,8 @@ pub struct Snapshot {
     pub pending: Vec<Event>,
     /// Pre-rendered lidar JSON fragment (empty when no scene loaded).
     pub lidar_json: String,
+    /// The samples of `lidar_json`.
+    pub rays: Vec<lidar::Ray>,
 }
 
 // ── request / reply protocol ────────────────────────────────────────

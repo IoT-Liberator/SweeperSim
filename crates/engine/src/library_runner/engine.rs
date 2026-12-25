@@ -726,7 +726,7 @@ pub(crate) fn ray_row(ray: &lidar::Ray, out: &mut String) {
 /// bumpers (id 9) that the libraries read.
 #[derive(Default)]
 pub(crate) struct ObserverText {
-    observer_rays: std::collections::BTreeMap<u64, String>,
+    observer_rays: std::collections::BTreeMap<u64, lidar::Ray>,
     rays: u64,
     /// Keys and bumpers as of the latest tick.
     inputs: [u32; 2],
@@ -745,17 +745,24 @@ impl ObserverText {
         }
         self.inputs = inputs;
         for ray in report.rays {
-            let mut row = String::with_capacity(96);
-            ray_row(ray, &mut row);
             // World-space rows stay on the observer side.
-            self.observer_rays.insert(ray.bin, row);
+            self.observer_rays.insert(ray.bin, *ray);
         }
         self.rays += report.rays.len() as u64;
         let elapsed = report.ms + 1;
         if elapsed % SCAN_MS == 0 {
             // Emit the latest world-space measurement for every bin
             // observed in this interval, including misses.
-            let recent: Vec<&str> = self.observer_rays.values().map(String::as_str).collect();
+            let sweep: Vec<lidar::Ray> = self.observer_rays.values().copied().collect();
+            posted.scan(&sweep);
+            let recent: Vec<String> = sweep
+                .iter()
+                .map(|ray| {
+                    let mut row = String::with_capacity(96);
+                    ray_row(ray, &mut row);
+                    row
+                })
+                .collect();
             writeln!(out, "SCAN_RAYS [{}]", recent.join(","))
                 .map_err(|e| e.to_string())?;
             out.flush().map_err(|e| e.to_string())?;

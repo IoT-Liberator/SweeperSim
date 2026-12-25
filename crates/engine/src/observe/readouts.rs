@@ -38,6 +38,19 @@ impl Readouts {
         self.history.read(run, after, capacity, copy)
     }
 
+    /// The soft bodies' triangles of the newest step, if published since the
+    /// revision `after`.
+    pub(crate) fn soft_skin_since(&self, after: u64, out: &mut [[f32; 10]]) -> Option<crate::host::Taken> {
+        let unchanged = crate::host::Taken { count: 0, next: after };
+        let revision = self.skin.revision();
+        let Some(truth) = self.truth().filter(|_| revision != after) else { return Some(unchanged) };
+        match self.skin.read(truth.run, truth.epoch, out.as_flattened_mut()) {
+            -2 => None,
+            count if count < 0 => Some(unchanged),
+            count => Some(crate::host::Taken { count: count as usize, next: revision }),
+        }
+    }
+
     /// The soft bodies' triangles of the step (`run`, `epoch`), as
     /// `sweepersim_native_soft_v1` describes.
     pub fn soft_skin(&self, run: u32, epoch: u32, out: &mut [f32]) -> i32 {

@@ -10,8 +10,8 @@
 //! and a run waits for none of them.
 
 use crate::{
-    host::rows::*,
-    host::{board_slots, feed::Feed, handle::Handle, Attach, EngineHost, HostSettings, Taken},
+    host::{rows::*, PhysicsV1, RobotLiveV1, TruthV1},
+    host::{board_slots, derived_state::Derived, feed::Feed, handle::Handle, latest::Latest, Attach, EngineHost, HostSettings, Taken},
     observe::readouts::Readouts,
     observe::telemetry,
     robot_classes::roborock_s50::{
@@ -28,7 +28,7 @@ use std::{
     num::NonZeroU64,
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Arc, Condvar, Mutex, MutexGuard,
     },
     time::{Duration, Instant},
@@ -186,6 +186,18 @@ impl Drop for RunText {
     }
 }
 
+/// The latest states that the session makes when they are read.
+#[derive(Default)]
+struct States {
+    truth: Latest<TruthV1>,
+    live: Latest<RobotLiveV1>,
+    progress: Latest<ProgressRow>,
+    counters: Latest<Vec<ValueRow>>,
+    derived: Latest<DerivedRow>,
+    /// Made on the first read of the derived values.
+    sums: Option<Derived>,
+}
+
 /// The file a run's telemetry is written into.
 pub struct Recording {
     pub file: File,
@@ -212,6 +224,11 @@ pub struct AppSession {
     readouts: Arc<Readouts>,
     /// The processor slots, by which channels are named.
     slots: [String; 2],
+    latest: Mutex<States>,
+    /// The physics worker whose steps were last read.
+    physics_run: AtomicU32,
+    /// The configuration's scene and robot, which derived values are made of.
+    config: SessionConfig,
     map: crate::host::MapRequest,
     telemetry: Mutex<Option<telemetry::Writer>>,
     /// Where the run stood when it was stopped.
@@ -289,6 +306,7 @@ impl AppSession {
         };
         let source = config.robot.sdf.to_string_lossy().into_owned();
         let model = crate::host::chosen(Some(source.strip_prefix("builtin:").unwrap_or(&source)));
+        let kept = config.clone();
         let (session, states) = host.create_attached(SessionRole::Application, config, attach).sentence()?;
         let slots = board_slots(&model?.robot);
         let capabilities = session.info().sentence()?.capabilities;
@@ -301,6 +319,9 @@ impl AppSession {
         Ok(Self {
             readouts,
             slots,
+            latest: Mutex::default(),
+            physics_run: AtomicU32::new(0),
+            config: kept,
             states,
             host,
             session,
@@ -343,11 +364,10 @@ impl AppSession {
         lock(&self.feed).poses(&self.session.shared().store, after, out)
     }
 
-    /// Give `copy` the whole trail of the poses and its revision, if it has
-    /// changed since the revision `after` (0 at first): a latest state.
-    pub fn trail<T>(&self, after: u64, copy: impl FnOnce(&[[f64; 2]]) -> T) -> Option<(u64, T)> {
-        let mut feed = lock(&self.feed);
-        feed.trail(&self.session.shared().store, after).map(|(revision, points)| (revision, copy(points)))
+    /// The whole trail of the poses, thinned where it is old: a latest state of
+    /// at most [`TRAIL_POINTS`](crate::host::TRAIL_POINTS) points.
+    pub fn trail(&self, after: u64, out: &mut [[f64; 2]]) -> Option<Taken> {
+        lock(&self.feed).trail(&self.session.shared().store, after, out)
     }
 
     /// New values of the signals: a history.
@@ -384,6 +404,131 @@ impl AppSession {
     /// row read before has used.
     pub fn names(&self, after: u64, out: &mut [NameRow]) -> Option<Taken> {
         lock(&self.feed).names(after, out)
+    }
+
+    /// Where the robot truly is and where its scanner points: a latest state.
+    pub fn truth(&self, after: u64, out: &mut [TruthV1]) -> Option<Taken> {
+        let mut states = lock(&self.latest);
+        if let Some(row) = self.readouts.truth() {
+            states.truth.set(row);
+        }
+        states.truth.read(after, out, std::slice::from_ref)
+    }
+
+    /// What the firmware is given and what it commands: a latest state.
+    pub fn live(&self, after: u64, out: &mut [RobotLiveV1]) -> Option<Taken> {
+        let mut states = lock(&self.latest);
+        if let Some(row) = self.readouts.live() {
+            states.live.set(row);
+        }
+        states.live.read(after, out, std::slice::from_ref)
+    }
+
+    /// The steps of the physics, each with its contact forces: a history.
+    pub fn physics(&self, after: u64, out: &mut [PhysicsV1]) -> Option<Taken> {
+        let run = self.physics_run.load(Ordering::Relaxed);
+        let (count, lost) = self.readouts.forces(run, after, out.len(), |i, row| out[i] = row);
+        if let Some(row) = out[..count].first() {
+            self.physics_run.store(row.run, Ordering::Relaxed);
+        }
+        Some(Taken { count, next: after + lost + count as u64 })
+    }
+
+    /// The triangles of the soft bodies, each a kind and three corners: a
+    /// latest state.
+    pub fn soft_skin(&self, after: u64, out: &mut [[f32; 10]]) -> Option<Taken> {
+        self.readouts.soft_skin_since(after, out)
+    }
+
+    /// The newest sample of every bearing of the scanner: a latest state.
+    pub fn scan(&self, after: u64, out: &mut [RayRow]) -> Option<Taken> {
+        self.readouts.posted.read_scan(after, out)
+    }
+
+    /// The robot's own map, a [`MapHead`] and its cells as bytes: a latest
+    /// state, told while [`tell_robot_map`](Self::tell_robot_map) asks for it.
+    pub fn robot_map(&self, after: u64, out: &mut [u8]) -> Option<Taken> {
+        self.readouts.posted.read_map(after, out)
+    }
+
+    /// The path the robot believes it has driven, in its map's metres: a latest
+    /// state.
+    pub fn robot_path(&self, after: u64, out: &mut [[f64; 2]]) -> Option<Taken> {
+        self.readouts.posted.read_path(after, out)
+    }
+
+    /// Take in where the run stands. A session that is gone keeps what it had.
+    fn look(&self, states: &mut States) {
+        let Ok(info) = self.info() else { return };
+        let metrics = |query| self.session.metrics(info.key, query).ok();
+        let (Some(run), Some(latest)) = (metrics(MetricsQuery::Run), metrics(MetricsQuery::Latest)) else { return };
+        let speed = latest.real_time_ratio.filter(|_| info.state == SessionState::Running);
+        let gap = self.readouts.posted.read_gap();
+        let flags = u32::from(speed.is_some()) * PROGRESS_SPEED
+            | u32::from(gap.is_some()) * PROGRESS_GAP
+            | u32::from(gap.is_some_and(|(_, lagging)| lagging)) * PROGRESS_LAGGING;
+        states.progress.set(ProgressRow {
+            ns: info.clock.committed.0,
+            wall_s: run.wall_ns as f64 / 1e9,
+            speed: speed.unwrap_or_default(),
+            gap_ms: gap.map_or(0.0, |(gap, _)| gap),
+            flags,
+            reserved: 0,
+        });
+        states.counters.set(run.counters.iter().map(|(name, value)| ValueRow::new(name, *value)).collect());
+    }
+
+    /// The virtual and the wall clock: a latest state.
+    pub fn progress(&self, after: u64, out: &mut [ProgressRow]) -> Option<Taken> {
+        let mut states = lock(&self.latest);
+        self.look(&mut states);
+        states.progress.read(after, out, std::slice::from_ref)
+    }
+
+    /// What the engine and the chips count, by name: a latest state.
+    pub fn counters(&self, after: u64, out: &mut [ValueRow]) -> Option<Taken> {
+        let mut states = lock(&self.latest);
+        self.look(&mut states);
+        states.counters.read(after, out, Vec::as_slice)
+    }
+
+    /// An MCU alone, its chip and the link: a latest state.
+    pub fn mcu(&self, after: u64, out: &mut [McuRow]) -> Option<Taken> {
+        self.readouts.posted.read_mcu(after, out)
+    }
+
+    /// The registers of an MCU alone, by name: a latest state.
+    pub fn registers(&self, after: u64, out: &mut [ValueRow]) -> Option<Taken> {
+        self.readouts.posted.read_registers(after, out)
+    }
+
+    /// The motion reports of an MCU alone: a history.
+    pub fn reports(&self, after: u64, out: &mut [ReportRow]) -> Option<Taken> {
+        self.readouts.posted.read_reports(after, out)
+    }
+
+    /// Distance, speed, slip, swept floor and the way to the station: a latest
+    /// state. The first call reads the scene.
+    pub fn derived(&self, after: u64, out: &mut [DerivedRow]) -> Option<Taken> {
+        let mut states = lock(&self.latest);
+        if states.sums.is_none() {
+            let source = self.config.robot.sdf.to_string_lossy();
+            states.sums = Derived::new(&self.config, source.strip_prefix("builtin:").unwrap_or(&source)).ok();
+        }
+        let States { sums, derived, .. } = &mut *states;
+        if let Some(sums) = sums {
+            let mut poses = [PoseRow::default(); 64];
+            loop {
+                let taken = lock(&self.feed).poses(&self.session.shared().store, sums.pose_after, &mut poses)?;
+                poses[..taken.count].iter().for_each(|pose| sums.pose(pose));
+                sums.pose_after = taken.next;
+                if taken.count < poses.len() {
+                    break;
+                }
+            }
+            derived.set(sums.row(&self.readouts));
+        }
+        derived.read(after, out, std::slice::from_ref)
     }
 
     /// Where the run stood when [`stop`](Self::stop) ended it.
@@ -553,6 +698,8 @@ impl AppSession {
         let info = self.info()?;
         self.session.stop(info.key).sentence()?;
         let mut ended = self.state()?;
+        // Where the run stands can be asked only while the session is there.
+        self.look(&mut lock(&self.latest));
         let key = self.info()?.key;
         // Held while the session goes, so that nobody asks it where it stands.
         let mut cache = lock(&self.ended);

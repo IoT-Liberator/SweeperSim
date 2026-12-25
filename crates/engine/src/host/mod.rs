@@ -9,9 +9,11 @@
 //! robot, with a process-wide limit on the map dump directory.
 
 mod app_session;
+mod derived_state;
 mod feed;
 mod handle;
 mod history;
+pub(crate) mod lag;
 mod latest;
 mod pulse;
 mod rows;
@@ -23,6 +25,7 @@ mod session_loop;
 mod store;
 
 pub use app_session::{AppSession, Recording, RunState};
+pub use crate::observe::{latest_io::RobotLiveV1, physics_history::PhysicsV1, true_pose::TruthV1};
 pub use history::Taken;
 pub use rows::*;
 pub(crate) use posted::Posted;
@@ -34,6 +37,7 @@ pub use crate::processor::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
 
+use crate::derived::Berth;
 use crate::session::*;
 use crate::robot::{ProcessorSpec, Role, Robot, Topology};
 use crate::robot_classes::{roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
@@ -522,6 +526,14 @@ pub fn scene_station(asset: &Path) -> SessionResult<Option<(String, [f64; 3])>> 
         text.map(|text| (text, placed.at)).map_err(|e| invalid_scene(format!("dock {}: {e}", placed.file.display())))
     };
     spec.ground.dock.map(read).transpose()
+}
+
+/// Where the robot `robot` names stands seated in the scene's station, if the
+/// scene has one and the robot has charging contacts.
+pub fn scene_berth(asset: &Path, robot: &str) -> Result<Option<Berth>, String> {
+    let ahead = robot_facts(robot)?.contacts_ahead_m;
+    let station = scene_station(asset).map_err(|e| e.to_string())?;
+    station.zip(ahead).map(|((description, at), ahead)| Berth::new(&description, at, ahead)).transpose()
 }
 
 fn existing(path: &Path, what: &str) -> SessionResult<()> {

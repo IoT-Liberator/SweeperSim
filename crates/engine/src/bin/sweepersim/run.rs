@@ -4,7 +4,7 @@
 
 use super::options::{Origin, RunSpec, START_PRESS_AT};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, offered_firmware, read_firmware, robot_facts, scene_station, request_board_features, robot_model, EngineHost, HostSettings};
+use sweepersim_engine::host::{json, offered_firmware, read_firmware, robot_facts, scene_berth, request_board_features, robot_model, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use sweepersim_engine::derived::{Berth, Travel};
 use std::{
@@ -263,10 +263,9 @@ fn moved(config: &SessionConfig, session: &dyn Session, key: SessionKey) -> Resu
     let start = session.observation(key).map_err(admission)?.truth.pose;
     let pose = [start.position_m[0], start.position_m[1], start.rpy_rad[2]];
     let source = config.robot.sdf.to_string_lossy();
-    let robot = robot_facts(source.strip_prefix("builtin:").unwrap_or(&source)).map_err(config_error)?;
-    let station = scene_station(&config.scene.asset).map_err(admission)?;
-    let berth = station.zip(robot.contacts_ahead_m).map(|((description, at), ahead)| Berth::new(&description, at, ahead));
-    Ok(Moved { travel: Travel::from(pose), pose, berth: berth.transpose().map_err(config_error)? })
+    let value = source.strip_prefix("builtin:").unwrap_or(&source);
+    let berth = scene_berth(&config.scene.asset, value).map_err(config_error)?;
+    Ok(Moved { travel: Travel::from(pose), pose, berth })
 }
 
 /// The engine host and its one session, as the run specification asks.

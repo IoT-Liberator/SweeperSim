@@ -285,3 +285,36 @@ fn a_board_traced_before_its_start_lists_what_linux_did() {
     session.command(&json!("resume")).unwrap();
     line(&mut session, &mut String::new(), |l| l.starts_with("LINUX_EVENTS "));
 }
+
+#[test]
+fn an_mcu_alone_is_read_as_rows() {
+    use sweepersim_engine::host::{McuRow, NameRow, PinRow, RayRow, ValueRow, MCU_HALTED};
+    use sweepersim_engine::host::{RobotLiveV1, TruthV1};
+    let temp = Scratch::new();
+    let mut session = Session::open(&alone(&temp)).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!({"step": 500_000_000})).unwrap();
+    fn latest<T: Copy>(session: &Session, kind: u32, rows: &mut [T]) -> usize {
+        session.take(kind, 0, rows).unwrap_or_else(|| panic!("kind {kind} is refused")).0
+    }
+    let mut mcu = [McuRow::default()];
+    assert_eq!(latest(&session, 18, &mut mcu), 1);
+    assert_eq!((mcu[0].tick, mcu[0].flags & MCU_HALTED, mcu[0].why[0]), (36_000_000, 0, 0));
+    let mut registers = vec![ValueRow::default(); 256];
+    let count = latest(&session, 19, &mut registers);
+    for name in [&b"pc\0"[..], b"vtor\0", b"usart1.sr\0", b"spi2.cr1\0"] {
+        assert!(registers[..count].iter().any(|row| row.name.starts_with(name)), "{name:?}");
+    }
+    let mut truth = [TruthV1::default()];
+    let mut live = [RobotLiveV1::default()];
+    assert_eq!((latest(&session, 9, &mut truth), latest(&session, 10, &mut live)), (1, 1));
+    assert_eq!(live[0].run, truth[0].run);
+    assert!(latest(&session, 13, &mut vec![RayRow::default(); 4096]) > 0);
+    // The talker's bytes, on a channel that has a name.
+    let pins: Vec<PinRow> = session.history(6, PinRow::default());
+    let names: Vec<NameRow> = session.history(8, NameRow::default());
+    let console = names.iter().find(|row| row.name.starts_with(b"mcu.usart1.tx\0")).expect("the console has a name");
+    let sent: Vec<u8> = pins.iter().filter(|row| row.channel == console.id).map(|row| row.value as u8).collect();
+    assert_eq!(sent, b"boot ok\n");
+    session.command(&json!("stop")).unwrap();
+}

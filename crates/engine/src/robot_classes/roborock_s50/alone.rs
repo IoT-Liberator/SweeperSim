@@ -11,9 +11,10 @@ use super::{
     BUTTONS,
 };
 use crate::{
+    host::{McuRow, ReportRow, ValueRow, MCU_HALTED, MCU_READY, MCU_VERSION},
     observe::readouts::Readouts,
     bench::line_protocol::{self, Command},
-    processor::{Inspect, Inspected},
+    processor::{Inspect, Inspected, Processor},
     robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup},
     library_runner::{engine::SceneSpec, names::changed},
     physics::disturbances::Disturbance,
@@ -51,6 +52,8 @@ pub(super) struct Alone {
     sensed: BTreeMap<std::sync::Arc<str>, f64>,
     /// What an app reads beside the events.
     readouts: Arc<Readouts>,
+    /// Why the last thing asked could not be done, for an app.
+    refused: Option<String>,
 }
 
 /// The chip's state for an app, a line of JSON at each sample, pause and input,
@@ -64,6 +67,24 @@ struct StateText {
     written: Option<u64>,
     /// Why the robot could not be put into its scene, until a line says it.
     refused: Option<String>,
+}
+
+/// Post the motion reports the chip has sent since they were last cleared.
+fn post_reports(posted: &crate::host::Posted, half: &McuHalf) {
+    let Some(motion) = &half.motion else { return };
+    for (tick, report) in &motion.reports {
+        let wide = |values: [f32; 3]| values.map(f64::from);
+        posted.report(ReportRow {
+            ns: tick::ns(*tick),
+            ms: report.mcu_ms as u32,
+            reserved: 0,
+            wheels: report.wheels,
+            accel: wide(report.accel_xyz),
+            gyro: wide(report.gyro_xyz),
+            attitude: report.quaternion_xyzw.map(f64::from),
+            filtered_counts: f64::from(report.filtered_mean_counts),
+        });
+    }
 }
 
 /// What the lines ask and how they are answered.
@@ -194,6 +215,7 @@ impl Alone {
             next_sense: board_view.then_some(0),
             sensed: BTreeMap::new(),
             readouts: setup.readouts.clone(),
+            refused: None,
         })
     }
 
@@ -299,9 +321,16 @@ impl Alone {
             snapshot
         });
         let refused = state.refused.take();
+        if refused.is_some() {
+            self.refused.clone_from(&refused);
+        }
         let mut text = String::new();
         let error = self.halted.as_deref().or(refused.as_deref());
         line_protocol::snapshot(half, true, error, snapshot.as_ref(), &mut text);
+        if let Some(snapshot) = &snapshot {
+            self.readouts.posted.scan(&snapshot.rays);
+        }
+        post_reports(&self.readouts.posted, half);
         // A reader that is gone takes nothing from the run.
         let _ = state.out.write_all(text.as_bytes());
         state.written = Some(half.ticks);
@@ -316,6 +345,45 @@ impl Alone {
             half.world.clear_scan();
         }
         snapshot.map(|snapshot| snapshot.pose)
+    }
+
+    /// Post the chip's state at its present tick.
+    fn post_state(&self) {
+        let posted = &self.readouts.posted;
+        if !posted.is_kept() {
+            return;
+        }
+        let half = &self.half;
+        let why = self.halted.as_deref().or(self.refused.as_deref());
+        let flags = u32::from(half.ready.is_some()) * MCU_READY
+            | u32::from(half.version) * MCU_VERSION
+            | u32::from(self.halted.is_some()) * MCU_HALTED;
+        let lamp = crate::s50_wiring::lamps::first_compare_pct(&half.chip, &half.pinout);
+        let lamps = crate::s50_wiring::lamps::high_pct(&half.chip, &half.pinout);
+        let row = McuRow {
+            ns: tick::ns(half.ticks),
+            tick: half.ticks,
+            replies: half.replies,
+            imu_bytes: half.imu_data_bytes(),
+            imu_edges: half.imu_edges(),
+            link_missed: half.rx_inactive as u64,
+            console_missed: half.service.inactive as u64,
+            resets: half.resets.len() as u64,
+            flags,
+            hclk_hz: half.chip.mcu.rcc_clocks_hz()[1],
+            lamp_pct: lamp.unwrap_or(-1.0),
+            lamps_pct: lamps.map(|pct| pct.unwrap_or(-1.0)),
+            why: crate::host::text(why.unwrap_or_default()),
+        };
+        let mut registers: Vec<ValueRow> = Processor::registers(&half.chip)
+            .into_iter()
+            .map(|(name, value)| ValueRow::new(name, value))
+            .collect();
+        registers.push(ValueRow::new("vtor", u64::from(half.chip.mcu.periph_read(0xe000_ed08, 4))));
+        for (name, value) in line_protocol::peripheral_words(half, true) {
+            registers.extend(value.map(|value| ValueRow::new(&name, u64::from(value))));
+        }
+        posted.mcu(row, registers);
     }
 
     /// Stand the robot at `[x, y, yaw]` of its room.
@@ -341,6 +409,7 @@ impl Alone {
                 rows
             }
             None => {
+                post_reports(&self.readouts.posted, half);
                 if let Some(m) = &mut half.motion {
                     m.reports.clear();
                     m.inputs.changes.clear();
@@ -379,7 +448,8 @@ impl Alone {
         let pose = match self.state {
             Some(_) => self.write_state(),
             None => {
-                let (pose, _, _) = half.world.observe(half.ticks);
+                let (pose, _, rays) = half.world.observe(half.ticks);
+                self.readouts.posted.scan(&rays);
                 if half.world.has_room() {
                     half.world.clear_scan();
                 }
@@ -399,6 +469,7 @@ impl Alone {
             let report = Report::Lamp { pct, mcu_ticks: half.ticks, at: Some(half.ticks) };
             out.extend(self.reader.read(ap_ticks, &report).events);
         }
+        self.post_state();
         true
     }
 }
@@ -460,6 +531,7 @@ impl Robot for Alone {
             _ => return Err(InputError::refused("the MCU alone takes the panel's buttons, drives and a place")),
         }
         self.write_state();
+        self.post_state();
         Ok(None)
     }
 
@@ -486,6 +558,7 @@ impl Robot for Alone {
         if self.state.as_ref().is_some_and(|state| stands || state.written != Some(self.half.ticks)) {
             self.write_state();
         }
+        self.post_state();
     }
 
     fn halted(&self) -> bool {

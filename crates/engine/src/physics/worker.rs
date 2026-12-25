@@ -50,25 +50,23 @@ pub(super) struct Viewer {
     pub(super) readouts: std::sync::Arc<Readouts>,
     pub(super) sequence: u64,
     pub(super) velocity: Option<[f64; 3]>,
-    /// Only robot workers publish live rows; an MCU alone publishes the rest.
-    pub(super) live: bool,
+    /// The worker of an MCU alone, whose steps say so and are not recorded.
+    pub(super) bench: bool,
     pub(super) boundary: Option<latest_io::RobotLiveV1>,
     /// Acquisition counter at the last stop, independent of the ray stream.
     pub(super) sweep_start: u64,
 }
 
 impl Viewer {
-    pub(super) fn new(readouts: std::sync::Arc<Readouts>, run: u32, live: bool) -> Self {
+    pub(super) fn new(readouts: std::sync::Arc<Readouts>, run: u32, bench: bool) -> Self {
         readouts.history.begin(run);
         readouts.skin.begin(run);
-        if live {
-            readouts.live.begin(run);
-        }
+        readouts.live.begin(run);
         Self {
             readouts,
             sequence: 0,
             velocity: None,
-            live,
+            bench,
             boundary: None,
             recording: false,
             captured: None,

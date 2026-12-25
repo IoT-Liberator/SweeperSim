@@ -66,10 +66,7 @@ impl Names {
         }
         let id = names.len() as u32;
         names.push(name.into());
-        let mut row = NameRow { list, id, ..NameRow::default() };
-        let length = name.len().min(row.name.len() - 1);
-        row.name[..length].copy_from_slice(&name.as_bytes()[..length]);
-        self.rows.push(row);
+        self.rows.push(NameRow { list, id, name: text(name) });
         id
     }
 }
@@ -164,9 +161,9 @@ impl Feed {
         self.poses.rows.read(after, out)
     }
 
-    pub(super) fn trail(&mut self, store: &Mutex<EventStore>, after: u64) -> Option<(u64, &[[f64; 2]])> {
+    pub(super) fn trail(&mut self, store: &Mutex<EventStore>, after: u64, out: &mut [[f64; 2]]) -> Option<Taken> {
         self.pull_poses(store);
-        self.trail.since(after).map(|(revision, trail)| (revision, trail.points.as_slice()))
+        self.trail.read(after, out, |trail| &trail.points)
     }
 
     pub(super) fn signals(&mut self, store: &Mutex<EventStore>, after: u64, out: &mut [SignalRow]) -> Option<Taken> {

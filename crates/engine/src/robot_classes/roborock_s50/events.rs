@@ -243,7 +243,8 @@ impl Reader {
             | Report::FaultApplied { .. }
             | Report::Inspected(_)
             | Report::Deadline { .. }
-            | Report::RobotMapEvery(_) => {}
+            | Report::RobotMapEvery(_)
+            | Report::MapRead(_) => {}
         }
         out
     }

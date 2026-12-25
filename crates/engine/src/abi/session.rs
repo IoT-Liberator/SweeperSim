@@ -3,7 +3,7 @@
 //! documented in `session.h`. The catalog is in `catalog.rs`.
 
 use crate::{
-    host::{AppSession, HostSettings, Recording, RunState, Taken, TRAIL_POINTS},
+    host::{AppSession, HostSettings, Recording, RunState, Taken},
     session::*,
 };
 use serde_json::{json, Value};
@@ -27,6 +27,19 @@ const READ_MARKS: u32 = 5;
 const READ_PINS: u32 = 6;
 const READ_CONSOLE: u32 = 7;
 const READ_NAMES: u32 = 8;
+const READ_TRUTH: u32 = 9;
+const READ_LIVE: u32 = 10;
+const READ_PHYSICS: u32 = 11;
+const READ_SOFT_SKIN: u32 = 12;
+const READ_SCAN: u32 = 13;
+const READ_ROBOT_MAP: u32 = 14;
+const READ_ROBOT_PATH: u32 = 15;
+const READ_PROGRESS: u32 = 16;
+const READ_COUNTERS: u32 = 17;
+const READ_MCU: u32 = 18;
+const READ_REGISTERS: u32 = 19;
+const READ_REPORTS: u32 = 20;
+const READ_DERIVED: u32 = 21;
 const PANICKED: &str = "the engine panicked";
 
 type WriteFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
@@ -258,11 +271,11 @@ pub unsafe extern "C" fn sweepersim_command_v1(
     unsafe { answer(reply, user, run) }
 }
 
-/// The rows of a history, into the caller's buffer.
+/// Rows of a kind, into the caller's buffer.
 ///
 /// # Safety
 /// `rows` holds `capacity` rows of `T`.
-unsafe fn history<T>(
+unsafe fn typed<T>(
     rows: *mut c_void,
     capacity: u32,
     read: impl FnOnce(&mut [T]) -> Option<Taken>,
@@ -298,20 +311,26 @@ pub unsafe extern "C" fn sweepersim_read_v1(
                 let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<u8>(), capacity as usize) };
                 open.read(after, out).map(|count| (count, after + count as u64))
             }
-            READ_POSES => unsafe { history(rows, capacity, |out| open.poses(after, out)) },
-            READ_SIGNALS => unsafe { history(rows, capacity, |out| open.signals(after, out)) },
-            READ_MARKS => unsafe { history(rows, capacity, |out| open.marks(after, out)) },
-            READ_PINS => unsafe { history(rows, capacity, |out| open.pins(after, out)) },
-            READ_CONSOLE => unsafe { history(rows, capacity, |out| open.console(after, out)) },
-            READ_NAMES => unsafe { history(rows, capacity, |out| open.names(after, out)) },
-            READ_TRAIL if capacity as usize >= TRAIL_POINTS => {
-                let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<[f64; 2]>(), capacity as usize) };
-                let copied = open.trail(after, |points| {
-                    out[..points.len()].copy_from_slice(points);
-                    points.len()
-                });
-                Some(copied.map_or((0, after), |(revision, count)| (count, revision)))
-            }
+            READ_POSES => unsafe { typed(rows, capacity, |out| open.poses(after, out)) },
+            READ_TRAIL => unsafe { typed(rows, capacity, |out| open.trail(after, out)) },
+            READ_SIGNALS => unsafe { typed(rows, capacity, |out| open.signals(after, out)) },
+            READ_MARKS => unsafe { typed(rows, capacity, |out| open.marks(after, out)) },
+            READ_PINS => unsafe { typed(rows, capacity, |out| open.pins(after, out)) },
+            READ_CONSOLE => unsafe { typed(rows, capacity, |out| open.console(after, out)) },
+            READ_NAMES => unsafe { typed(rows, capacity, |out| open.names(after, out)) },
+            READ_TRUTH => unsafe { typed(rows, capacity, |out| open.truth(after, out)) },
+            READ_LIVE => unsafe { typed(rows, capacity, |out| open.live(after, out)) },
+            READ_PHYSICS => unsafe { typed(rows, capacity, |out| open.physics(after, out)) },
+            READ_SOFT_SKIN => unsafe { typed(rows, capacity, |out| open.soft_skin(after, out)) },
+            READ_SCAN => unsafe { typed(rows, capacity, |out| open.scan(after, out)) },
+            READ_ROBOT_MAP => unsafe { typed(rows, capacity, |out| open.robot_map(after, out)) },
+            READ_ROBOT_PATH => unsafe { typed(rows, capacity, |out| open.robot_path(after, out)) },
+            READ_PROGRESS => unsafe { typed(rows, capacity, |out| open.progress(after, out)) },
+            READ_COUNTERS => unsafe { typed(rows, capacity, |out| open.counters(after, out)) },
+            READ_MCU => unsafe { typed(rows, capacity, |out| open.mcu(after, out)) },
+            READ_REGISTERS => unsafe { typed(rows, capacity, |out| open.registers(after, out)) },
+            READ_REPORTS => unsafe { typed(rows, capacity, |out| open.reports(after, out)) },
+            READ_DERIVED => unsafe { typed(rows, capacity, |out| open.derived(after, out)) },
             _ => None,
         };
         let Some((count, after)) = read else { return -1 };

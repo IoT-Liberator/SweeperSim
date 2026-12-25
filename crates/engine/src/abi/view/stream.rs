@@ -4,7 +4,7 @@
 //! It has no reference to a view, recorder or engine. Forward an explicitly
 //! flagged clock, map or trace event once, in source order. See view-stream.h.
 use super::rows::event_rows;
-use crate::host::trail::{Point, Trail};
+use crate::host::{lag::Lag, trail::{Point, Trail}};
 use std::{mem, ptr, slice, str};
 
 const DISPLAY: u32 = 1;
@@ -98,32 +98,18 @@ struct Gauges {
     paused: bool,
     anchor: Option<(f64, f64)>,
     speed: Option<f64>,
-    lagging: bool,
-    streak: u32,
+    lag: Lag,
 }
 impl Gauges {
     fn observe(&mut self, body: &str, out: &mut Line) {
         if let Some(gap) = number(body, "sync_gap_us") {
             out.flags |= SYNC;
             out.sync_gap_ms = gap / 1000.;
-            // 3 ms is six 0.5 ms coupling quanta. Require three consecutive
-            // reports on the opposite side to enter or leave the warning.
-            let above = out.sync_gap_ms.abs() > 3.;
-            if above == self.lagging {
-                self.streak = 0
-            } else {
-                self.streak += 1;
-                if self.streak == 3 {
-                    self.lagging = above;
-                    self.streak = 0;
-                }
-            }
-            if self.lagging {
+            if self.lag.observe(out.sync_gap_ms) {
                 out.flags |= LAGGING;
             }
         } else {
-            self.lagging = false;
-            self.streak = 0;
+            self.lag = Lag::default();
         }
         if !self.paused {
             if let (Some(t), Some(w)) = (number(body, "virtual"), number(body, "wall")) {

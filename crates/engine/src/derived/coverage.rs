@@ -81,24 +81,42 @@ impl FloorPlan<'_> {
     /// reached.
     pub fn swept(&self, path: impl Iterator<Item = (f64, f64, f64)>, radius: f64) -> Vec<Option<f64>> {
         let mut first = vec![None; self.width * self.height];
-        let r = (radius / self.cell).ceil() as i64;
         let mut last = [f64::MAX; 2];
-        for (t, x, y) in path {
-            if (x - last[0]).hypot(y - last[1]) < self.cell / 2.0 {
-                continue;
-            }
-            last = [x, y];
-            let (cx, cy) = ((x / self.cell) as i64, (y / self.cell) as i64);
-            for j in (cy - r).max(0)..=(cy + r).min(self.height as i64 - 1) {
-                for i in (cx - r).max(0)..=(cx + r).min(self.width as i64 - 1) {
-                    let dx = (i as f64 + 0.5) * self.cell - x;
-                    let dy = (j as f64 + 0.5) * self.cell - y;
-                    if dx * dx + dy * dy <= radius * radius {
-                        first[j as usize * self.width + i as usize].get_or_insert(t);
+        for point in path {
+            self.sweep(&mut first, &mut last, point, radius, |_| {});
+        }
+        first
+    }
+
+    /// Take [`swept`](Self::swept) on by one point of the path, `last` being the
+    /// last point that marked: `new` is told each cell reached for the first
+    /// time.
+    pub fn sweep(
+        &self,
+        first: &mut [Option<f64>],
+        last: &mut [f64; 2],
+        (t, x, y): (f64, f64, f64),
+        radius: f64,
+        mut new: impl FnMut(usize),
+    ) {
+        if (x - last[0]).hypot(y - last[1]) < self.cell / 2.0 {
+            return;
+        }
+        *last = [x, y];
+        let r = (radius / self.cell).ceil() as i64;
+        let (cx, cy) = ((x / self.cell) as i64, (y / self.cell) as i64);
+        for j in (cy - r).max(0)..=(cy + r).min(self.height as i64 - 1) {
+            for i in (cx - r).max(0)..=(cx + r).min(self.width as i64 - 1) {
+                let dx = (i as f64 + 0.5) * self.cell - x;
+                let dy = (j as f64 + 0.5) * self.cell - y;
+                if dx * dx + dy * dy <= radius * radius {
+                    let at = j as usize * self.width + i as usize;
+                    if first[at].is_none() {
+                        first[at] = Some(t);
+                        new(at);
                     }
                 }
             }
         }
-        first
     }
 }

@@ -54,6 +54,8 @@ pub(crate) enum Report {
     Maps(Box<Maps>),
     /// A line of the robot's own map, worded in [`super::RobotMap`].
     RobotMap(String),
+    /// The robot's own map as values, for which there is no line.
+    MapRead(Box<super::MapRead>),
     KernelMessage(String),
     /// What a chip says about itself.
     Notice(String),

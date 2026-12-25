@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One value as it last stood, with a revision that says whether it changed.
 
+use super::history::Taken;
+
 #[derive(Default)]
 pub(crate) struct Latest<T> {
     value: T,
@@ -16,10 +18,17 @@ impl<T> Latest<T> {
         }
     }
 
-    /// The revision and the value, if it changed since the revision `after`
-    /// (0 at first).
-    pub(crate) fn since(&self, after: u64) -> Option<(u64, &T)> {
-        (self.revision != after).then_some((self.revision, &self.value))
+    /// Copy the value's rows into `out`, if it changed since the revision
+    /// `after` (0 at first). `next` is the revision now, and the rows are
+    /// copied only when it differs from `after`. `None` when `out` is too
+    /// short for them.
+    pub(crate) fn read<R: Copy>(&self, after: u64, out: &mut [R], rows: impl FnOnce(&T) -> &[R]) -> Option<Taken> {
+        if self.revision == after {
+            return Some(Taken { count: 0, next: after });
+        }
+        let rows = rows(&self.value);
+        out.get_mut(..rows.len())?.copy_from_slice(rows);
+        Some(Taken { count: rows.len(), next: self.revision })
     }
 }
 

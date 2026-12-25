@@ -203,6 +203,177 @@ typedef struct {
     char name[56]; /* UTF-8, ended by a zero byte */
 } sweepersim_name_v1;
 
+/* Latest state, one sweepersim_truth_v1: where the robot truly is. */
+#define SWEEPERSIM_READ_TRUTH 9u
+typedef struct {
+    uint32_t abi, size;  /* 1 and sizeof */
+    uint32_t run, epoch; /* the physics worker; how often it put the robot anew */
+    uint64_t sequence;   /* physics steps, from 1 */
+    uint64_t ticks;      /* virtual time, 1/72000000 s */
+    double pose[3];      /* axle middle x, y and heading */
+    double z, roll, pitch;
+    double scanner[2];   /* the turntable's axis */
+    double head, rpm;    /* the beam's bearing from the heading; turns a minute */
+    double bin, scanner_z, floor_z;
+    uint32_t flags;      /* 1 there is a scanner, 2 it turns */
+    uint32_t bins;       /* samples in a turn */
+} sweepersim_truth_v1;
+
+/* Latest state, one sweepersim_live_v1: what the firmware is given and what it
+   commands. Pairs are left, right; triples x, y, z. A field means something
+   only where its flag is set. */
+#define SWEEPERSIM_READ_LIVE 10u
+#define SWEEPERSIM_LIVE_SCANNER 1u
+#define SWEEPERSIM_LIVE_SCANNER_TURNS 2u
+#define SWEEPERSIM_LIVE_WALL 4u          /* there is a wall sensor */
+#define SWEEPERSIM_LIVE_WALL_VALID 8u
+#define SWEEPERSIM_LIVE_IMU 16u
+#define SWEEPERSIM_LIVE_WALL_SELECTED 32u
+#define SWEEPERSIM_LIVE_CLIFF_ADC 64u
+#define SWEEPERSIM_LIVE_LIBRARY 128u     /* the firmware is a library */
+#define SWEEPERSIM_LIVE_CLIFF_FIRST 256u /* and three bits on: ranks fitted */
+#define SWEEPERSIM_LIVE_DOCK_IR 4096u    /* bits 16, 20, 24: left, top, right */
+#define SWEEPERSIM_LIVE_DOCK_POWER 8192u
+#define SWEEPERSIM_LIVE_DOCK_SEATED 16384u
+#define SWEEPERSIM_LIVE_DOCK_PILOT 32768u
+#define SWEEPERSIM_LIVE_DOCK_RATED 268435456u
+#define SWEEPERSIM_LIVE_CHARGING 536870912u
+typedef struct {
+    uint32_t abi, size, run, epoch;
+    uint64_t sequence, ticks;  /* as in sweepersim_truth_v1 */
+    double velocity[2];        /* axle forward m/s, turn rad/s */
+    double rim[2], duty[2];    /* tyre speed m/s, motor duty -1..1 */
+    uint64_t pulses[2];        /* encoder edges given to the firmware */
+    double travel_mm;          /* the bumper's */
+    double pose[3], rpm;
+    uint32_t flags, bumper, cliff, wall; /* a bit a side or rank */
+    uint16_t cliff_adc[4];     /* front left, right; side left, right */
+    int16_t raw_gyro[3], raw_accel[3];   /* the IMU's registers */
+    uint32_t imu_hz;
+    uint64_t rays;             /* bearings sampled since the last stop */
+} sweepersim_live_v1;
+
+/* History of sweepersim_physics_v1: the steps of the physics, 400 a virtual
+   second. Body axes: +x forward, +y left, +z up. */
+#define SWEEPERSIM_READ_PHYSICS 11u
+typedef struct {
+    uint32_t abi, size, run, epoch;
+    uint64_t sequence, ticks;
+    double roll, pitch;
+    double accel[3];       /* specific force, m/s2 */
+    double yaw_rate;
+    double suspension[2], compression[2];  /* m */
+    double angle[2], speed[2], rim[2], load[2]; /* rad, rad/s, m/s, N */
+    double swivel, roller; /* rad */
+    double bumper, cap;    /* m, negative when pressed */
+    double head, rpm;
+    uint32_t flags;        /* 1 scanner, 2 it turns, 4 and 8 a wheel slips,
+        16 a cap, 32 a roller, 64 an MCU alone */
+    uint32_t model;        /* the description's sim:profile */
+} sweepersim_physics_v1;
+
+/* Latest state of sweepersim_triangle_v1: the soft bodies as they lie. */
+#define SWEEPERSIM_READ_SOFT_SKIN 12u
+typedef struct {
+    float kind;
+    float corners[9];
+} sweepersim_triangle_v1;
+
+/* Latest state of sweepersim_ray_v1: the newest sample of every bearing of the
+   scanner, in the order of the bearings; none while it stands. At most
+   SWEEPERSIM_SCAN_RAYS. */
+#define SWEEPERSIM_READ_SCAN 13u
+#define SWEEPERSIM_SCAN_RAYS 4096u
+typedef struct {
+    uint64_t ns;
+    uint32_t bin, reserved;
+    double from[2], to[2]; /* where the light left and ended */
+    double metres;         /* 0 without an echo */
+} sweepersim_ray_v1;
+
+/* Latest state, in bytes: a sweepersim_map_v1 and then width * height pairs of
+   bytes, a cell's class (0 unknown, 1 wall, 2 floor, 3 other) and its room (0
+   none), row by row from the lowest. The robot's own map, told while the
+   "robot_map" command asks for it; at most SWEEPERSIM_MAP_BYTES. */
+#define SWEEPERSIM_READ_ROBOT_MAP 14u
+#define SWEEPERSIM_MAP_BYTES 2097224u
+#define SWEEPERSIM_MAP_OK 0u
+#define SWEEPERSIM_MAP_EMPTY 1u      /* no cell is known yet */
+#define SWEEPERSIM_MAP_NONE 2u       /* the robot has made none */
+#define SWEEPERSIM_MAP_UNREADABLE 3u /* not this time: the rest is as before */
+typedef struct {
+    uint64_t ns;
+    uint32_t status, pose_valid;
+    double x, y, yaw;         /* where the robot believes it is, its map's m */
+    double left, bottom, cell; /* the first cell's lower left corner; its side */
+    uint32_t width, height;
+} sweepersim_map_v1;
+
+/* Latest state of sweepersim_point_v1: the path the robot believes it drove, in
+   its map's metres; at most SWEEPERSIM_PATH_POINTS. */
+#define SWEEPERSIM_READ_ROBOT_PATH 15u
+#define SWEEPERSIM_PATH_POINTS 65536u
+
+/* Latest state, one sweepersim_progress_v1. */
+#define SWEEPERSIM_READ_PROGRESS 16u
+#define SWEEPERSIM_PROGRESS_SPEED 1u   /* speed is known */
+#define SWEEPERSIM_PROGRESS_GAP 2u     /* there are two processors' clocks */
+#define SWEEPERSIM_PROGRESS_LAGGING 4u /* and they lag */
+typedef struct {
+    uint64_t ns;
+    double wall_s; /* time spent running */
+    double speed;  /* virtual seconds in each of the last */
+    double gap_ms; /* between the processors' clocks */
+    uint32_t flags, reserved;
+} sweepersim_progress_v1;
+
+/* Latest state of sweepersim_value_v1: what the engine and the chips count,
+   and for SWEEPERSIM_READ_REGISTERS the registers of an MCU alone; at most
+   SWEEPERSIM_VALUES. */
+#define SWEEPERSIM_READ_COUNTERS 17u
+#define SWEEPERSIM_VALUES 256u
+typedef struct {
+    char name[56]; /* UTF-8, ended by a zero byte */
+    uint64_t value;
+} sweepersim_value_v1;
+
+/* Latest state, one sweepersim_mcu_v1: a motion processor run on its own. Its
+   transfers are SWEEPERSIM_READ_PINS. */
+#define SWEEPERSIM_READ_MCU 18u
+#define SWEEPERSIM_MCU_READY 1u
+#define SWEEPERSIM_MCU_VERSION 2u /* it has answered for its version */
+#define SWEEPERSIM_MCU_HALTED 4u
+typedef struct {
+    uint64_t ns, tick;           /* tick: its own clock, 72 MHz */
+    uint64_t replies, imu_bytes, imu_edges;
+    uint64_t link_missed, console_missed, resets;
+    uint32_t flags, hclk_hz;
+    double lamp_pct, lamps_pct[4]; /* -1 where nothing drives it */
+    char why[160]; /* why it halted or refused what was asked */
+} sweepersim_mcu_v1;
+
+#define SWEEPERSIM_READ_REGISTERS 19u /* sweepersim_value_v1 */
+
+/* History of sweepersim_report_v1: the motion reports of an MCU alone. */
+#define SWEEPERSIM_READ_REPORTS 20u
+typedef struct {
+    uint64_t ns;
+    uint32_t ms, reserved; /* its own millisecond */
+    int32_t wheels[2];
+    double accel[3], gyro[3], attitude[4]; /* m/s2, rad/s, x y z w */
+    double filtered_counts;
+} sweepersim_report_v1;
+
+/* Latest state, one sweepersim_derived_v1: what the run adds up to. */
+#define SWEEPERSIM_READ_DERIVED 21u
+typedef struct {
+    uint64_t ns;
+    double distance_m, speed_m_s, top_speed_m_s, stationary_s;
+    double slip_s;                   /* a drive wheel slipped */
+    double covered_m2, reachable_m2; /* floor under the body */
+    double dock_m, dock_rad;         /* from seated; -1 without a station */
+} sweepersim_derived_v1;
+
 /* Fill rows with up to capacity rows of `kind` (for the text, bytes) from the
    cursor `after`, and store the next cursor or the revision in *next, as
    above. Returns how many rows, -1 for invalid arguments, a cursor no read has

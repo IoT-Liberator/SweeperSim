@@ -79,6 +79,10 @@ impl Told {
                 self.pins(rows);
             }
             Report::LinuxEvents(rows) => self.pins(rows),
+            Report::Scan(rays) => self.readouts.posted.scan(rays),
+            Report::Scanner { change: linux::Scanner::Data { on: false, .. }, .. } => self.readouts.posted.no_scan(),
+            Report::Progress(progress) => self.readouts.posted.gap(progress.sync_gap_us / 1e3),
+            Report::MapRead(read) => self.readouts.posted.map(read),
             _ => {}
         }
     }

@@ -15,6 +15,8 @@ const SLIPPING: u32 = 0b1100;
 pub struct Travel {
     last: (f64, f64, f64),
     pub distance_m: f64,
+    /// Over the latest step.
+    pub speed_m_s: f64,
     pub top_speed_m_s: f64,
     pub stationary_s: f64,
     /// The sum of the two drives' |duty| over time.
@@ -23,7 +25,7 @@ pub struct Travel {
 
 impl Travel {
     pub fn from(start: [f64; 3]) -> Self {
-        Self { last: (0.0, start[0], start[1]), distance_m: 0.0, top_speed_m_s: 0.0, stationary_s: 0.0, duty_seconds: 0.0 }
+        Self { last: (0.0, start[0], start[1]), distance_m: 0.0, speed_m_s: 0.0, top_speed_m_s: 0.0, stationary_s: 0.0, duty_seconds: 0.0 }
     }
 
     /// The robot is at `(x, y)` at `t_ms`, its drives at `duty`.
@@ -32,6 +34,7 @@ impl Travel {
         let dt = (t_ms - self.last.0) / 1e3;
         self.distance_m += step;
         if dt > 0.0 {
+            self.speed_m_s = step / dt;
             self.top_speed_m_s = self.top_speed_m_s.max(step / dt);
             if step / dt < STILL_M_S {
                 self.stationary_s += dt;
