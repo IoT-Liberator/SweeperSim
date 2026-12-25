@@ -602,8 +602,9 @@ impl Session {
                         .map(|(key, value)| (key.into(), value.into())),
                 );
                 self.core.remove("clock_gap");
-                if let Some(speed) = packet.speed() {
-                    self.rate.told(speed);
+                match packet.speed() {
+                    Some(speed) => self.rate.told(speed),
+                    None => self.rate.rest(),
                 }
                 if let Some((gap, lagging)) = packet.sync() {
                     let state = if lagging {
@@ -892,6 +893,18 @@ mod run_tests {
     fn bench() -> Session {
         let cfg = crate::settings::fixture("bench").unwrap();
         Session::start(in_room(cfg)).unwrap()
+    }
+
+    #[test]
+    fn a_status_line_without_a_speed_leaves_no_speed_on_the_label() {
+        let mut s = bench();
+        s.line("CORE virtual=1 wall=1");
+        s.line("CORE virtual=1.5 wall=2.5");
+        assert!(s.rate.known());
+        s.line("CONTROL_PAUSE on");
+        s.line("CORE virtual=1.5 wall=3");
+        assert!(!s.rate.known());
+        end(&mut s);
     }
 
     /// The test the apps run on themselves, through the session alone.
