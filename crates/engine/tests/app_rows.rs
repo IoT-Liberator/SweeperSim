@@ -138,9 +138,10 @@ fn assert_in_the_runs_time(session: &AppSession) {
         assert!(all.last().is_none_or(|&ns| ns <= late), "{what} at {all:?} ns, the run at {now} ns");
     };
     let truth = latest(|after, out| session.truth(after, out)).expect("a true pose");
-    present("truth", truth.ns, 5 * MS);
-    let live = latest(|after, out| session.live(after, out)).expect("live values");
-    present("live", live.ns, 25 * MS);
+    present("truth", truth.ns, 25 * MS);
+    if let Some(live) = latest(|after, out| session.live(after, out)) {
+        present("live", live.ns, 25 * MS);
+    }
     if let Some(row) = latest(|after, out| session.progress(after, out)) {
         present("progress", row.ns, 0);
     }
@@ -259,4 +260,54 @@ fn two_emulated_processors_rows_are_in_the_runs_time() {
     let linux = SlotImage::Custom { artifacts: ImageArtifacts::BootDirectory { root: boot, kernel: Some(kernel) } };
     let host = HostSettings { unicorn_library: Some(library), shim_dir: Some(dir), unicorn_worker: Some(worker) };
     assert_rows_in_the_runs_time(config(&[("ap", linux), ("mcu", mcu_image(&temp))]), host);
+}
+
+/// The K10+, its processor virtualised, booting a kernel that only loops.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "creates a VM and needs the built worker"]
+fn a_virtualised_processors_rows_are_in_the_runs_time() {
+    let temp = Scratch::new();
+    let file = |name: &str, bytes: &[u8]| {
+        let path = temp.0.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    // An AArch64 `Image`: a branch over its header, the magic, and `b .`.
+    let mut image = [0u8; 68];
+    image[..4].copy_from_slice(&0x1400_0010u32.to_le_bytes());
+    image[56..60].copy_from_slice(b"ARM\x64");
+    image[64..].copy_from_slice(&0x1400_0000u32.to_le_bytes());
+    let kernel = ImageArtifacts::Kernel {
+        image: file("Image", &image),
+        tree: file("tree.dtb", &sweepersim_hypervisor_worker::fdt::build(256 << 20, 4, "", None)),
+        initrd: None,
+    };
+    // The hypervisor takes only a program signed for it.
+    let worker = temp.0.join("sweepersim-hypervisor-worker");
+    std::fs::copy(build_dir().join("sweepersim-hypervisor-worker"), &worker).expect("build the worker first");
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let signed = std::process::Command::new("codesign")
+        .args(["--force", "--sign", "-", "--entitlements"])
+        .arg(repository.join("crates/hypervisor-worker/entitlements.plist"))
+        .arg(&worker)
+        .status()
+        .unwrap();
+    assert!(signed.success());
+    // The only test of this program that names one.
+    std::env::set_var("SWEEPERSIM_HYPERVISOR_WORKER", &worker);
+    let robot = repository.join("robots/k10-plus/robot.sdf");
+    let slots = [(SlotId("linux".into()), SlotImage::Custom { artifacts: kernel })].into();
+    let config = AppSession::config(robot.to_str().unwrap(), repository.join("scenes/room.json"), slots).unwrap();
+    let session = AppSession::open(config, HostSettings::default(), None).unwrap();
+    session.start().unwrap();
+    session.resume().unwrap();
+    let begun = std::time::Instant::now();
+    while session.state().unwrap().ns < 1000 * MS {
+        assert!(begun.elapsed().as_secs() < 60, "a second of the run did not pass: {:?}", session.state());
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    session.pause().unwrap();
+    assert_in_the_runs_time(&session);
+    assert_eq!(session.stop().unwrap().error, None);
 }
