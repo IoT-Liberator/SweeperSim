@@ -2,6 +2,8 @@
 
 [`robot.sdf`](robot.sdf) describes the K10+ for the simulator. This page says how its figures are obtained and what each rests on, so that any owner can repeat the measurements on their own robot and improve them. The purpose is interoperability: running the robot's own software, and other software, against a faithful model of the body. What the simulated robot does differently is in the [known limits](../../docs/physics-models.md#known-limits).
 
+The look of the robot and of its station in the apps (`robot/`, `dock/`) is estimated from published pictures and manuals, not measured. The station is only drawn: nothing simulates it.
+
 ## Method
 
 1. **Parts.** Photograph the board and look its chips up in their data sheets. The maker's specification gives mass, size, battery and suction.
