@@ -94,6 +94,8 @@ pub(crate) struct McuHalf {
     pub(crate) ap_idle: Option<bool>,
     pub(crate) happened: Vec<Happened>,
     pub(crate) resets: Vec<(u64, &'static str)>,
+    /// Every reset the firmware has asked for.
+    pub(crate) reset_count: u64,
     pub(crate) rx_inactive: usize,
     /// The STM32 this bench drives. It belongs to the bench and to the
     /// thread the bench runs on.
@@ -170,6 +172,7 @@ impl McuHalf {
             ap_idle: Default::default(),
             happened: Default::default(),
             resets: Default::default(),
+            reset_count: 0,
             rx_inactive: Default::default(),
             chip,
             robot,
@@ -426,6 +429,7 @@ impl McuHalf {
         }
         stopped?;
         if let Some(cause) = reset {
+            self.reset_count += 1;
             if opts.external {
                 return self.system_reset(cause);
             }

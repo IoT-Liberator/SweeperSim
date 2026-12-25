@@ -318,3 +318,43 @@ fn an_mcu_alone_is_read_as_rows() {
     assert_eq!(sent, b"boot ok\n");
     session.command(&json!("stop")).unwrap();
 }
+
+/// The McuRow of `session` as it stands.
+fn mcu(session: &Session) -> sweepersim_engine::host::McuRow {
+    let mut row = [sweepersim_engine::host::McuRow::default()];
+    assert_eq!(session.take(18, 0, &mut row).map(|taken| taken.0), Some(1));
+    row[0]
+}
+
+fn why(session: &Session) -> String {
+    let why = mcu(session).why;
+    String::from_utf8_lossy(&why[..why.iter().position(|&b| b == 0).unwrap()]).into_owned()
+}
+
+#[test]
+fn an_mcu_alone_counts_the_resets_its_firmware_asks_for() {
+    let temp = Scratch::new();
+    let mut session = Session::open(&alone_with(&temp, "maximum", images::resetting())).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!({"step": 10_000_000})).unwrap();
+    assert!(why(&session).contains("SYSRESETREQ"), "{}", why(&session));
+    assert_eq!(mcu(&session).resets, 1);
+    session.command(&json!("stop")).unwrap();
+}
+
+#[test]
+fn why_holds_what_the_last_command_was_refused_for() {
+    let temp = Scratch::new();
+    let mut config = alone(&temp);
+    config["scene"] = json!(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default/house.json"));
+    let mut session = Session::open(&config).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!({"input": {"place": [0.0, 0.0, 0.0]}})).unwrap_err();
+    assert!(why(&session).contains("no floor"), "{}", why(&session));
+    // A line of state says nothing of it and leaves it.
+    session.command(&json!({"step": 100_000_000})).unwrap();
+    assert!(why(&session).contains("no floor"), "{}", why(&session));
+    session.command(&json!({"input": {"drive": [0.0, 0.0]}})).unwrap();
+    assert_eq!(why(&session), "");
+    session.command(&json!("stop")).unwrap();
+}

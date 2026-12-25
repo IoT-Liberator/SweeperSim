@@ -52,7 +52,8 @@ pub(super) struct Alone {
     sensed: BTreeMap<std::sync::Arc<str>, f64>,
     /// What an app reads beside the events.
     readouts: Arc<Readouts>,
-    /// Why the last thing asked could not be done, for an app.
+    /// What the last command was refused for, for an app; the next one that
+    /// succeeds clears it.
     refused: Option<String>,
 }
 
@@ -347,6 +348,26 @@ impl Alone {
         snapshot.map(|snapshot| snapshot.pose)
     }
 
+    /// Do what `input` asks of the chip and its body.
+    fn take(&mut self, input: &Input, ending: bool) -> Result<(), InputError> {
+        match input {
+            Input::Button { id, hold } if !ending => {
+                let key = BUTTONS.iter().position(|(name, _)| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
+                self.half.press_key(key, hold.0.div_ceil(1_000_000));
+            }
+            Input::Drive { forward_m_s, yaw_rad_s } => {
+                let [v, w] = self.half.robot.drive_limits.unwrap_or([f64::INFINITY; 2]);
+                self.half.drive(forward_m_s.clamp(-v, v) as f32, yaw_rad_s.clamp(-w, w) as f32);
+            }
+            Input::Fault(spec) => match Disturbance::from_spec(spec, ending, &[], &[]) {
+                Ok(Disturbance::Place(at)) => self.place(at)?,
+                _ => return Err(InputError::refused("the MCU alone can only be placed")),
+            },
+            _ => return Err(InputError::refused("the MCU alone takes the panel's buttons, drives and a place")),
+        }
+        Ok(())
+    }
+
     /// Post the chip's state at its present tick.
     fn post_state(&self) {
         let posted = &self.readouts.posted;
@@ -368,7 +389,7 @@ impl Alone {
             imu_edges: half.imu_edges(),
             link_missed: half.rx_inactive as u64,
             console_missed: half.service.inactive as u64,
-            resets: half.resets.len() as u64,
+            resets: half.reset_count,
             flags,
             hclk_hz: half.chip.mcu.rcc_clocks_hz()[1],
             lamp_pct: lamp.unwrap_or(-1.0),
@@ -515,24 +536,16 @@ impl Robot for Alone {
     }
 
     fn input(&mut self, input: &Input, ending: bool, _out: &mut Vec<Happening>) -> Result<Option<u64>, InputError> {
-        match input {
-            Input::Button { id, hold } if !ending => {
-                let key = BUTTONS.iter().position(|(name, _)| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
-                self.half.press_key(key, hold.0.div_ceil(1_000_000));
-            }
-            Input::Drive { forward_m_s, yaw_rad_s } => {
-                let [v, w] = self.half.robot.drive_limits.unwrap_or([f64::INFINITY; 2]);
-                self.half.drive(forward_m_s.clamp(-v, v) as f32, yaw_rad_s.clamp(-w, w) as f32);
-            }
-            Input::Fault(spec) => match Disturbance::from_spec(spec, ending, &[], &[]) {
-                Ok(Disturbance::Place(at)) => self.place(at)?,
-                _ => return Err(InputError::refused("the MCU alone can only be placed")),
-            },
-            _ => return Err(InputError::refused("the MCU alone takes the panel's buttons, drives and a place")),
+        let taken = self.take(input, ending);
+        self.refused = match &taken {
+            Err(InputError::Refused(why)) => Some(why.to_string()),
+            _ => None,
+        };
+        if taken.is_ok() {
+            self.write_state();
         }
-        self.write_state();
         self.post_state();
-        Ok(None)
+        taken.map(|()| None)
     }
 
     fn count(&self, milestone: Milestone) -> u64 {
