@@ -214,11 +214,8 @@ fn export_actions(actions: &Actions, st: &Shared) {
                         let Some(data) = data else { return };
                         let state = state.clone();
                         off_thread(
-                            move || {
-                                use std::io::Write;
-                                std::fs::File::create_new(path)
-                                    .and_then(|mut f| f.write_all(data.as_bytes()))
-                            },
+                            // The dialog has asked before it names a file that is there.
+                            move || std::fs::write(path, data),
                             move |written| {
                                 if let Err(error) = written {
                                     state.borrow_mut().problem = s::error_csv(&error.to_string());
