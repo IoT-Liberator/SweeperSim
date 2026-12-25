@@ -36,12 +36,9 @@ examples/linux-s50/package.sh "$init" /path/to/work/board.dtb boot
 or, without it, builds the standard library from the toolchain's sources and
 links with `zig cc`.
 
-## Known limit
-
-`poweroff` is untested. Booting, the serial ports, the scanner, the MCU link and
-driving have been run on the emulator; the one run that reached stopping ended
-with PID 1 taking an illegal instruction and a kernel panic. The cause is not
-known.
+Booting, the serial ports, the scanner, the MCU link and driving have been run
+on the emulator. For what has not, see
+[known limits](../../docs/known-limits.md#linux-examples).
 
 ## Your own program
 

@@ -198,14 +198,5 @@ something.
 
 ## What it does not do
 
-- It cleans slowly and incompletely. Room splitting and wall following are
-  weak; a house is not finished in a quarter of an hour.
-- Nothing is kept in persistent storage: map and dock position are forgotten
-  at a restart. Spot and the dust bin are ignored; the wall sensor is not used.
-- A clamped wheel and a lost encoder look the same to it. Only a completely
-  blind lidar is detected, not a partly covered one.
-- The direction of a wheel is taken from the motor command.
-- Resuming after a charge is tested on the desk only: charging takes hours of
-  virtual time.
-- It was never run on a real robot, and is not meant to be. The K10+ target has
-  no client of its own.
+It was never run on a real robot, and is not meant to be. What it does badly is
+in [known limits](../../docs/known-limits.md#demo-firmware-examplessweep).

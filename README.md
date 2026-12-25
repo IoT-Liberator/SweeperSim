@@ -4,9 +4,9 @@
 [![Sponsor d3vi1](https://img.shields.io/badge/%E2%99%A5_Sponsor-d3vi1-D8452F?style=flat-square)](https://github.com/sponsors/d3vi1)
 [![Discussions](https://img.shields.io/badge/Ask_a_question-Discussions-7A2450?style=flat-square)](https://github.com/IoT-Liberator/SweeperSim/discussions)
 
-**Develop, observe and test robot-vacuum firmware without a robot on the floor.** SweeperSim runs a robot vacuum's MCU firmware, and with a prepared image its Linux system, in step against a simulated house with physics, a lidar and the robot's sensors. It is for firmware developers, reverse engineers and anyone who wants to test changes to a robot before they reach the hardware.
+**Develop, observe and test robot-vacuum firmware without a robot on the floor.** SweeperSim is a robot vacuum simulator: firmware runs against simulated hardware in a simulated house with physics, a lidar and the robot's sensors. The firmware is your own, built for your computer, or a robot's original image on an emulated or virtualised chip. It is for firmware developers, reverse engineers and anyone who wants to test changes to a robot before they reach the hardware.
 
-**You bring the firmware.** The repository contains no vendor firmware. The demo runs open example controllers. See [Use your own firmware](#use-your-own-firmware).
+**You bring the original firmware.** The repository contains none. The demo runs open example controllers, so a first run needs no robot. See [Use your own firmware](#use-your-own-firmware).
 
 ## What it does
 
@@ -15,19 +15,38 @@
 - Includes [a complete demo firmware](examples/sweep/) that maps, cleans room by room, returns to its dock and charges, with its own test client.
 - Boots [a stock Linux kernel](examples/linux-s50/) on the emulated Allwinner R16.
 - Gives firmware developers and agents a test bench over [MCP](docs/mcp.md) and [one firmware interface](docs/firmware-interface.md).
-- Runs your own STM32F103 firmware on an emulated Cortex-M3, and with a prepared Linux directory the Allwinner R16 beside it.
+- Runs your own STM32F103 firmware on an emulated Cortex-M3, and with a prepared Linux directory or a flash image the Allwinner R16 beside it.
+- Runs a SwitchBot K10+'s programs from your own flash image, on a Mac with Apple silicon.
+- Draws a robot you describe yourself, from its meshes or its collision shapes.
 - Shows the MCU's UART, SPI and GPIO traffic, lets you press the robot's buttons, pause and step.
-- Records runs as [telemetry](docs/telemetry.md) you can open in a browser or export.
+- Records runs as events, and in the desktop apps as [telemetry](docs/telemetry.md) you can open in a browser or export.
 
 ## What it does not do
 
 - It contains no vendor firmware and no tool to dump it from a robot.
-- It does not include the tool that prepares a vendor Linux system for emulation. Without your own prepared directory, or a flash image given to the command line or MCP (`--flash`), the Allwinner R16 is not emulated.
+- It does not include the tool that prepares a vendor Linux system for emulation. The Allwinner R16 is emulated only with a prepared directory or a flash image of your own.
 - It does not connect to, flash or control a real robot.
 - It is not a calibrated model. Many physical values in `robots/` are estimates and are marked as such in the files.
 - It is not a sandbox for untrusted firmware. See [SECURITY.md](SECURITY.md).
 
+Where it differs from real robots or stops short: [known limits](docs/known-limits.md).
+
+## Download
+
+Packages of each [release](https://github.com/IoT-Liberator/SweeperSim/releases):
+
+| System | Package |
+| --- | --- |
+| macOS 26 or later, Apple silicon | `.dmg` |
+| Windows 10 (build 19041) or later, x64 | `.msi` |
+| Linux x86_64 with GNOME Platform 51 | `.flatpak` |
+| Linux x86_64 with a glibc as new as Fedora 45's | `.AppImage` |
+
+The packages are not signed with a developer certificate; the release notes say how to check and open them. They hold the desktop app. The command line and the MCP server are built from source.
+
 ## Quick start
+
+To build and run from source:
 
 ```sh
 git clone https://github.com/IoT-Liberator/SweeperSim.git
@@ -38,7 +57,7 @@ The demo uses the default house in [`scenes/default`](scenes/default/) and runs 
 
 ### macOS (Apple silicon, macOS 26 or later)
 
-Install Xcode, then `brew install rust xcodegen cmake ninja pkg-config`.
+Install Xcode and [Homebrew](https://brew.sh), then `brew install rust xcodegen cmake ninja pkg-config`.
 
 ```sh
 tools/build-macos.sh
@@ -63,15 +82,17 @@ The last line of `demo.ndjson` is the run's summary. The same run works on Linux
 
 ### Windows x64
 
-Follow [Build on Windows](docs/build-windows.md). A session is running when the app opens: press **A · Start / Clean**.
+You need Rust, Visual Studio 2022 Build Tools and Git. Follow [Build on Windows](docs/build-windows.md). A session is running when the app opens: press **A · Start / Clean**.
 
 ### Fedora x86_64
 
-Follow [Build on Fedora](docs/build-fedora.md). The [user guide](docs/user-guide.md) describes all three apps.
+Install the packages listed in [Build on Fedora](docs/build-fedora.md), then run `bash tools/build-linux.sh` and `target/release/sweepersim-gtk`. A session is running when the app opens: press **A · Start / Clean**.
+
+The [user guide](docs/user-guide.md) describes all three apps.
 
 ## Use your own firmware
 
-Dump images only from a device you own, and keep them outside the checkout. None are included, and none may be added. The [user guide](docs/user-guide.md#use-your-own-firmware-and-images) says how to give the apps your STM32 image, a prepared Linux directory or your own controller library.
+Dump images only from a device you own, and keep them outside the checkout. None are included, and none may be added. The [user guide](docs/user-guide.md#use-your-own-firmware-and-images) says how to give the apps your STM32 image, a prepared Linux directory, a flash image or your own controller library.
 
 To write a controller, start from one of these:
 
@@ -81,6 +102,8 @@ To write a controller, start from one of these:
 | [`examples/sweep`](examples/sweep/) | A complete cleaning robot, for the S50's two processors and the K10+'s one, with tests |
 | [`examples/linux-s50`](examples/linux-s50/) | Your own Linux program on the emulated application processor |
 | `firmware_template` in [MCP](docs/mcp.md) | A new crate of your own, written for you |
+
+Firmware written for SweeperSim 0.1: [moving it to 0.2.0](docs/moving-older-firmware.md).
 
 ## Supported robots
 
@@ -95,7 +118,7 @@ Each robot has its own directory in [`robots/`](robots/README.md): description, 
 
 ## How it works
 
-The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with libadwaita on Fedora. The engine is written in Rust. [CortexSim](crates/cortexsim-core/UPSTREAM.md) runs the S50's Cortex-M3. Linux runs in the Unicorn ARM emulator, in a separate process. Rapier simulates the physics. The emulators and the physics advance on one virtual clock, so the same inputs give the same run on the same build and platform. Floating-point results can differ between platforms.
+The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with libadwaita on Fedora. The engine is written in Rust. [CortexSim](crates/cortexsim-core/UPSTREAM.md) runs the S50's Cortex-M3. The S50's Linux runs in the Unicorn ARM emulator and the K10+'s on the computer's own cores, each in a separate process. Rapier simulates the physics. The emulators and the physics advance on one virtual clock, so the same inputs give the same run on the same build and platform. Floating-point results can differ between platforms, and a virtualised processor follows the real clock: its runs differ from one another.
 
 ## Documentation
 
@@ -107,8 +130,8 @@ The desktop app uses SwiftUI on macOS, WinUI 3 on Windows x64 and GTK4 with liba
 | Boot your own Linux | [Linux boot](docs/linux-boot.md) |
 | Describe a house or a robot | [Scene format](docs/scene-format.md), [physics models](docs/physics-models.md), [robots](robots/README.md) |
 | Read recordings | [Telemetry](docs/telemetry.md) |
-| Change the code | [Contributing](CONTRIBUTING.md), [module map](docs/architecture.md), [planned design](docs/design.md), [interface guidelines](docs/interface-guidelines.md) |
-| See what differs from real robots | [Known limits](docs/physics-models.md#known-limits) |
+| Change the code | [Contributing](CONTRIBUTING.md), [architecture](docs/architecture.md), [interface guidelines](docs/interface-guidelines.md) |
+| See what differs from real robots | [Known limits](docs/known-limits.md) |
 
 ## Licensing
 

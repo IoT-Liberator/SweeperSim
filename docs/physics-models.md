@@ -24,7 +24,7 @@ coordinates of tens of metres, and the floor's boxes are longer than that.
 - **Drive motors.** Torque is `duty × effort − damping × speed`. With a
   `sim:wheel_motor` on the emulated MCU path it is `Kt × (duty × V − Ke × ω) / R`
   at the loaded pack voltage; zero duty brakes, a disconnected bridge coasts.
-  Gear dry friction is separate. No driver current limit is modelled.
+  Gear dry friction is separate.
 
 ## Floor, walls and relief
 
@@ -105,10 +105,8 @@ material defaults are all estimates. The LiDAR, wall-follow sensor and dock
 infrared see the deformed surface; the apps get it at 50 Hz. A board restart
 keeps position and dents, a full reset restores them.
 
-Limits: one contact per collider and load path; no constant volume, fabric
-tension or beads; skin vertices inside a robot part are only moved out of it.
-The model is meant for vacuum-robot speeds and furniture sizes. Stiff input or
-a teleport into a body has no stability guarantee.
+Skin vertices inside a robot part are only moved out of it. The model is meant
+for vacuum-robot speeds and furniture sizes.
 
 ### Measuring a material
 
@@ -143,8 +141,7 @@ the start time, when the robot closes its charge gate.
 highest bit first, as pulses on three receiver inputs. A receiver sees an
 emitter when each is inside the other's aperture and range and nothing in the
 scene blocks the line. A shield lets each inner beam reach only
-`centre_overlap / 2` past the centre line. A pulse that has started keeps its width. Carrier, reflections
-and gain control are not modelled.
+`centre_overlap / 2` past the centre line. A pulse that has started keeps its width.
 
 Pad and spring positions, stroke, pilot, beam sectors and timing are estimates.
 The S50 receiver layout is a hypothesis from the patent family CN108879809B;
@@ -189,22 +186,6 @@ current. Direction lines reverse the brushes.
 All values are estimates: inertia, stall current, speeds under load, gear loss,
 brush load and tachometer pulses per turn (see the
 [S50 SDF](../robots/s50/robot.sdf)). Brush turning directions are not verified.
-There is no pressure or filter sensor, debris or tangling. Recorded brush and
-fan signals are listed in [telemetry.md](telemetry.md).
+Recorded brush and fan signals are listed in [telemetry.md](telemetry.md).
 
-## Known limits
-
-What the simulated robots do differently from real ones. Each line is a place to start contributing.
-
-- On floors made of a mesh a robot gains small amounts of energy, and may lift by up to about 11 mm.
-- The S50 and the S6 Pure lift on the soft rug.
-- The K10+ loiters at walls and corners, and may stop there with a fault.
-- The K10+ does not drive back out of a shower over a sill 13 mm above the shower's floor, which a real one crosses.
-- The K10+'s inertial sensor is quieter than the robot's: vertical acceleration spreads over 9.8 to 10.2 m/s², not 9.1 to 11.0, and the gyro has almost no bias.
-- Glass is a wall to every scanner. A K10+'s beam goes through a shower's glass except head-on, and its map shows reflections beyond the walls.
-- Scanner ranges have no noise; a K10+'s at rest spread 3.8 mm at 0.6 to 0.9 m and 7.5 mm at 2 to 3 m.
-- The K10+'s software may read a full pack as low, and then refuse to start.
-- The K10+'s docking and charging are not modelled.
-- Two runs of the same input differ on the K10+: its processor runs on the computer's own cores, in real time.
-- The K10+'s image runs only on a Mac with Apple silicon: the packages for Linux and Windows carry no virtualisation helper.
-- The K10+'s run tells no robot map, its console takes no typing and its transfers are not traced.
+What differs from real robots is in [known limits](known-limits.md).
