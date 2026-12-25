@@ -246,7 +246,10 @@ impl Screen {
         let rows = setup.rows();
         let count = rows.len();
         for name in ["McuKind", "ApKind"] {
-            self.show(name, false)?;
+            // Hiding a list closes it, so one that stays is left alone.
+            if !(0..count).any(|i| combo(i, count) == name) {
+                self.show(name, false)?;
+            }
         }
         for (i, row) in rows.into_iter().enumerate() {
             let name = combo(i, count);
