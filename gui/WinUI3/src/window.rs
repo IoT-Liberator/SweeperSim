@@ -16,7 +16,7 @@ use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{Opened, Opening, Settings};
+use sweepersim_gui_shared::{leave_if_library_stuck, Opened, Opening, Settings};
 use windows::Foundation::TimeSpan;
 use windows::Foundation::TypedEventHandler;
 use windows::Win32::Foundation::HWND;
@@ -155,13 +155,20 @@ fn start() -> Result<()> {
             }
             Ok(())
         }
-        Some((_, true, _, Err(_))) => std::process::exit(0),
+        Some((_, true, _, Err(_))) => exit(0),
         Some((_, false, owner, Err(why))) => {
             report(owner, &why);
-            std::process::exit(1)
+            exit(1)
         }
         None => Ok(()),
     }
+}
+
+/// End the program from where no session is left, also where a stuck library
+/// would keep the exit handlers waiting.
+pub(crate) fn exit(code: i32) -> ! {
+    leave_if_library_stuck(code);
+    std::process::exit(code)
 }
 
 fn report(owner: HWND, why: &str) {
@@ -197,6 +204,8 @@ fn tick() -> Result<()> {
         if let Some(mut s) = SCREEN.with(|slot| slot.take()) {
             s.close_panels();
             s.timer.Stop()?;
+            // The session is over and its files are closed.
+            leave_if_library_stuck(0);
             s.win.close();
         }
     }

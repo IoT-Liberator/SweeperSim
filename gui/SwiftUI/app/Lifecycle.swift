@@ -10,9 +10,20 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    guard let run, run.running else { return .terminateNow }
+    guard let run, run.running else {
+      Self.leaveIfLibraryStuck()
+      return .terminateNow
+    }
     for window in sender.windows { window.orderOut(nil) }
-    run.shutDown(within: Self.limit) { sender.reply(toApplicationShouldTerminate: true) }
+    run.shutDown(within: Self.limit) {
+      Self.leaveIfLibraryStuck()
+      sender.reply(toApplicationShouldTerminate: true)
+    }
     return .terminateLater
+  }
+
+  private static func leaveIfLibraryStuck() {
+    guard let library = RobotCatalog.library else { return }
+    NativeRuntime.leaveIfLibraryStuck(library: library)
   }
 }

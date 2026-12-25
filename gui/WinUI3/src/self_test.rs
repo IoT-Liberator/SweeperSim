@@ -23,7 +23,7 @@ impl Screen {
         {
             let (problem, error) = (&self.problem, &self.sim.error);
             eprintln!("WinUI test failed at {step} {problem} {error}");
-            std::process::exit(2);
+            crate::window::exit(2);
         }
         match self.script {
             Some(_) => self.script_step(),
