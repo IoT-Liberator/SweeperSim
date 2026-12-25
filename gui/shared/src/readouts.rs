@@ -113,11 +113,8 @@ impl Session {
             let mark = if self.linux.is_empty() { "…" } else { "✓" };
             parts.push(format!("{mark} {}", s::term_linux_cpu()));
         }
-        let multiplier = format!("{:.2}×", self.speed);
-        if let Some(speed) = self.core.get("run_speed") {
-            parts.push(speed.clone())
-        } else if !self.config.board() {
-            parts.push(multiplier)
+        if !self.config.board() || self.rate.known() {
+            parts.push(format!("{:.2}×", self.rate.shown(self.speed)))
         }
         if let Some(gap) = self.core.get("clock_gap") {
             parts.push(gap.clone())

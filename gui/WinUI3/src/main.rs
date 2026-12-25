@@ -44,6 +44,8 @@ pub(crate) struct Screen {
     pub(crate) root: Grid,
     pub(crate) canvas: Canvas,
     pub(crate) sim: Session,
+    /// The settings last started with, also when they were refused.
+    pub(crate) settings: Settings,
     pub(crate) view: usize,
     pub(crate) timer: DispatcherQueueTimer,
     pub(crate) test: Option<u32>,
@@ -144,7 +146,7 @@ impl Screen {
     pub(crate) fn click(&mut self, cmd: &str) -> Result<()> {
         match cmd {
             "Play" if self.opening.is_some() => {}
-            "Play" if !self.sim.running() => self.replace(self.sim.config.repeat()),
+            "Play" if !self.sim.running() => self.replace(self.settings.repeat()),
             "Play" => self.sim.toggle(),
             "Stop" => self.stop(),
             "Step" => self
@@ -206,7 +208,7 @@ impl Screen {
             "Start" => self.sim.key('A'),
             "Home" => self.sim.key('B'),
             "Spot" => self.sim.key('C'),
-            "Restart" => self.replace(self.sim.config.repeat()),
+            "Restart" => self.replace(self.settings.repeat()),
             "Send" => {
                 let input = get::<TextBox>(&self.root, "Input")?;
                 self.sim.uart(&input.Text()?.to_string());
@@ -332,8 +334,9 @@ impl Screen {
                 self.opening = Some(Opening::new(cfg));
             }
         }
-        if let Some((_, opened)) = self.opening.as_ref().and_then(Opening::take) {
+        if let Some((cfg, opened)) = self.opening.as_ref().and_then(Opening::take) {
             self.opening = None;
+            self.settings = cfg;
             match opened {
                 Ok(opened) => self.show_session(opened)?,
                 Err(e) => self.problem = e,
@@ -372,16 +375,12 @@ impl Screen {
     }
 }
 
-/// The work area of the main screen in layout units, less a title bar.
-fn screen_room() -> (f64, f64) {
-    use windows::Win32::{
-        Foundation::RECT,
-        UI::HiDpi::GetDpiForSystem,
-        UI::WindowsAndMessaging::{
-            SystemParametersInfoW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-        },
+/// The part of the main screen that the taskbar leaves, in pixels.
+pub(crate) fn work_area() -> Option<windows::Win32::Foundation::RECT> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     };
-    let mut area = RECT::default();
+    let mut area = windows::Win32::Foundation::RECT::default();
     let read = unsafe {
         SystemParametersInfoW(
             SPI_GETWORKAREA,
@@ -390,14 +389,19 @@ fn screen_room() -> (f64, f64) {
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         )
     };
+    read.is_ok().then_some(area)
+}
+
+/// The work area of the main screen in layout units, less a title bar.
+fn screen_room() -> (f64, f64) {
+    use windows::Win32::UI::HiDpi::GetDpiForSystem;
     let scale = f64::from(unsafe { GetDpiForSystem() }.max(96)) / 96.;
-    if read.is_err() {
-        return (f64::INFINITY, f64::INFINITY);
-    }
-    (
-        f64::from(area.right - area.left) / scale,
-        f64::from(area.bottom - area.top) / scale - 32.,
-    )
+    work_area().map_or((f64::INFINITY, f64::INFINITY), |area| {
+        (
+            f64::from(area.right - area.left) / scale,
+            f64::from(area.bottom - area.top) / scale - 32.,
+        )
+    })
 }
 
 fn main() -> naui_core::Result<()> {

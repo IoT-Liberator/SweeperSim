@@ -1,11 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use naui_winui3::Microsoft::UI::Dispatching::{DispatcherQueue, DispatcherQueueHandler};
 use naui_winui3::Microsoft::UI::Xaml::Controls::{
     AppBarButton, Control, NavigationView, Primitives::ToggleButton,
 };
 use naui_winui3::Microsoft::UI::Xaml::{ElementTheme, FocusState, UIElement, Visibility};
 use windows::Foundation::{IReference, PropertyValue};
 pub const VIEWS: [&str; 3] = ["Sim", "Focus", "Mech"];
+/// Space runs and pauses, not the menu item. NavigationView focuses the item
+/// after it has told the choice, so the focus is asked once the click is over.
+fn focus_play_after_the_click() -> Result<()> {
+    DispatcherQueue::GetForCurrentThread()?.TryEnqueue(&DispatcherQueueHandler::new(|| {
+        access(|s| {
+            get::<Control>(&s.root, "Play")?.Focus(FocusState::Programmatic)?;
+            Ok(())
+        })
+    }))?;
+    Ok(())
+}
+
 impl Screen {
     pub(crate) fn checked(&self, key: &str) -> Result<bool> {
         get::<ToggleButton>(&self.root, key)?.IsChecked()?.Value()
@@ -41,8 +54,7 @@ impl Screen {
                     self.view = i;
                     get::<ComboBox>(&self.root, "Inspector")?.SetSelectedIndex([1, 4, 0][i])?;
                     self.show("Extras", false)?;
-                    // Space runs and pauses, not the menu item.
-                    get::<Control>(&self.root, "Play")?.Focus(FocusState::Programmatic)?;
+                    focus_play_after_the_click()?;
                 }
             }
         }

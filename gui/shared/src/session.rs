@@ -12,6 +12,7 @@ use crate::{
     scene::Scene,
     scene_view::SceneView,
     settings::Settings,
+    speed::Speed,
     stream, trace, Live, Result, HZ,
 };
 use serde_json::Value;
@@ -20,6 +21,7 @@ use std::{
     fs,
     io::{Read, Seek, SeekFrom},
     path::PathBuf,
+    time::Instant,
 };
 use sweepersim_engine::{
     host::{AppSession, HostSettings, Recording},
@@ -73,13 +75,18 @@ pub struct Session {
     pub stopping: bool,
     pub status: Option<i32>,
     pub error: String,
+    /// The fault the user ended: the ending run's telling of it is not shown.
+    dismissed: String,
     pub bench: Value,
     pub(crate) bench_view: Option<bench::Bench>,
     /// A step of the MCU alone has been asked and not yet taken.
     pub stepping: bool,
+    /// The MCU tick the last step of a run of libraries came to.
+    stepped_to: u64,
     /// The MCU alone runs until a reply or data byte.
     pub awaiting: bool,
     pub speed: f64,
+    pub(crate) rate: Speed,
     pub clean: bool,
 }
 /// A session that has started, and the display mesh of its scene.
@@ -319,11 +326,14 @@ impl Session {
             stopping: false,
             status: None,
             error: String::new(),
+            dismissed: String::new(),
             bench: Value::Null,
             bench_view: bench.then(bench::Bench::new).transpose()?,
             stepping: false,
+            stepped_to: 0,
             awaiting: false,
             speed: 1.,
+            rate: Speed::default(),
             clean: false,
         })
     }
@@ -434,7 +444,18 @@ impl Session {
                 self.live = r;
             }
         }
+        // The published row is of the last span of physics; a step may have gone
+        // on past it.
+        self.live.ticks = self.live.ticks.max(self.stepped_to);
         self.view.poll(bench, &self.live);
+        // An emulated board's own text says what it reaches.
+        if !self.config.board() {
+            if self.running() && !self.paused && !self.stopping {
+                self.rate.sample(Instant::now(), self.live.ticks);
+            } else {
+                self.rate.rest();
+            }
+        }
         if self
             .config
             .start_at
@@ -454,7 +475,12 @@ impl Session {
                     Ok(clean) => self.clean = clean,
                     Err(e) => self.error = e,
                 },
-                Update::Stepped => self.stepping = false,
+                Update::Stepped(ns) => {
+                    self.stepping = false;
+                    if !self.config.bench() {
+                        self.stepped_to = ns * (HZ as u64 / 1_000_000) / 1_000;
+                    }
+                }
                 Update::Reached => {
                     self.awaiting = false;
                     self.paused = true;
@@ -466,6 +492,9 @@ impl Session {
                     }
                 }
             }
+        }
+        if self.error == self.dismissed {
+            self.error.clear();
         }
     }
     fn take_text(&mut self, bytes: Vec<u8>) {
@@ -572,10 +601,10 @@ impl Session {
                         .fields()
                         .map(|(key, value)| (key.into(), value.into())),
                 );
-                self.core.remove("run_speed");
                 self.core.remove("clock_gap");
-                if let Some(speed) = packet.speed() {
-                    self.core.insert("run_speed".into(), format!("{speed:.2}×"));
+                match packet.speed() {
+                    Some(speed) => self.rate.told(speed),
+                    None => self.rate.rest(),
                 }
                 if let Some((gap, lagging)) = packet.sync() {
                     let state = if lagging {
@@ -772,12 +801,16 @@ impl Session {
 }
 impl Session {
     pub fn stop(&mut self) {
+        if !self.error.is_empty() {
+            self.dismissed = std::mem::take(&mut self.error);
+        }
         self.send(Command::Stop);
     }
     pub fn set_speed(&mut self, index: usize) {
         if let Some(&v) = choices::speeds().get(index) {
             if !self.config.board() && self.speed != v {
                 self.speed = v;
+                self.rate.rest();
                 let thousandths = std::num::NonZeroU64::new((v * 1000.).round() as u64);
                 let pace = match thousandths {
                     Some(n) if v != 1. => Pace::Factor(n),
@@ -860,6 +893,18 @@ mod run_tests {
     fn bench() -> Session {
         let cfg = crate::settings::fixture("bench").unwrap();
         Session::start(in_room(cfg)).unwrap()
+    }
+
+    #[test]
+    fn a_status_line_without_a_speed_leaves_no_speed_on_the_label() {
+        let mut s = bench();
+        s.line("CORE virtual=1 wall=1");
+        s.line("CORE virtual=1.5 wall=2.5");
+        assert!(s.rate.known());
+        s.line("CONTROL_PAUSE on");
+        s.line("CORE virtual=1.5 wall=3");
+        assert!(!s.rate.known());
+        end(&mut s);
     }
 
     /// The test the apps run on themselves, through the session alone.
@@ -1001,6 +1046,39 @@ mod run_tests {
         assert_eq!(s.status, Some(1));
         assert!(s.error.contains("the MCU was not ready"), "{}", s.error);
         fs::remove_file(idle).unwrap();
+    }
+
+    #[test]
+    fn the_time_follows_every_step() {
+        let mut s = Session::start(libraries()).unwrap();
+        wait(&mut s, |s| s.live.sequence > 0);
+        s.toggle();
+        wait(&mut s, |s| s.paused);
+        // The first step sets out from where the run really stands.
+        s.advance(1);
+        wait(&mut s, |s| s.stepped_to > 0);
+        for _ in 0..5 {
+            let before = s.stepped_to;
+            s.advance(1);
+            wait(&mut s, |s| s.stepped_to > before);
+            assert_eq!(s.stepped_to, before + 72_000);
+            // The published rows are the process's, so other runs of the tests
+            // may add theirs.
+            assert!(s.live.ticks >= s.stepped_to);
+        }
+        end(&mut s);
+    }
+
+    #[test]
+    fn a_stop_takes_the_fault_with_it() {
+        let mut s = Session::start(libraries()).unwrap();
+        s.error = "fault".into();
+        s.stop();
+        assert_eq!(s.error, "");
+        // What the ending run says of it again is not shown again.
+        s.error = "fault".into();
+        wait(&mut s, |s| !s.running());
+        assert_eq!(s.error, "");
     }
 
     #[test]

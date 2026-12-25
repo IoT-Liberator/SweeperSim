@@ -46,6 +46,9 @@ mod protocol;
 mod readings;
 mod worker;
 mod room;
+mod spare;
+#[cfg(test)]
+pub(crate) use spare::{COLD as COLD_BODIES, SPARE};
 mod views;
 mod requests;
 pub use protocol::*;
@@ -87,24 +90,12 @@ impl PhysicsHandle {
     pub(crate) fn with_robot(robot: std::sync::Arc<robot::Robot>, readouts: std::sync::Arc<Readouts>, bench: bool) -> Self {
         let (req_tx, req_rx) = mpsc::sync_channel::<Request>(0);
         let (rep_tx, rep_rx) = mpsc::sync_channel::<Reply>(0);
-
-        let join = thread::Builder::new()
-            .name("sweepersim-physics".into())
-            .spawn(move || {
-                let mut worker = Worker::with_model(&robot.model);
-                worker.cleaning = robot.motor_feedback.as_ref().and_then(|m| m.cleaning);
-                worker.truth = true_pose::Writer::begin(readouts.truth.clone());
-                worker.viewer = Some(Viewer::new(readouts, worker.truth.identity().0, bench));
-                loop {
-                    let Ok(req) = req_rx.recv() else { break };
-                    let shutdown = matches!(req, Request::Shutdown);
-                    let _ = rep_tx.send(worker.handle(req));
-                    if shutdown {
-                        break;
-                    }
-                }
-            })
-            .expect("failed to spawn sweepersim-physics thread");
+        let waiting = spare::SPARE.take_or_spawn(&robot.model);
+        let model = robot.model.clone();
+        let join = waiting.run(spare::Run { robot, readouts, bench, requests: req_rx, replies: rep_tx });
+        if crate::ahead::on() {
+            spare::SPARE.prepare(model);
+        }
 
         Self {
             tx: req_tx,

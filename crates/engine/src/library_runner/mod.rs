@@ -12,6 +12,7 @@ pub(crate) mod engine;
 pub(crate) mod io_board;
 pub(crate) mod firmware;
 pub(crate) mod link;
+pub(crate) mod loaded;
 mod outdated;
 pub mod names;
 pub mod register_library;

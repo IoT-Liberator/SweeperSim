@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::beside;
 
 /// A copy of the S50's description, changed, in a file of its own.
 fn description(name: &str, change: impl Fn(String) -> String) -> String {

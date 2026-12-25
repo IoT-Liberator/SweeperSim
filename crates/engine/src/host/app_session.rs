@@ -320,6 +320,7 @@ impl AppSession {
 
     /// Make and validate a session, without starting it.
     pub fn open(config: SessionConfig, host: HostSettings, record: Option<Recording>) -> Result<Self, String> {
+        crate::ahead::turn_on();
         let robot = config.robot.id.clone();
         let host = EngineHost::new(host);
         let text = Arc::new(Text::default());

@@ -179,6 +179,14 @@ impl Settings {
         if self.board() {
             self.validate_board()?;
         }
+        let absent = crate::setup::File::ALL
+            .into_iter()
+            .map(|file| file.of_settings(self))
+            .chain([&self.scene])
+            .find(|path| !path.as_os_str().is_empty() && !path.exists());
+        if let Some(path) = absent {
+            return Err(s::error_missing_file(&path.display().to_string()));
+        }
         if !self.scene.is_file() {
             return Err(s::error_no_scene());
         }
@@ -318,5 +326,26 @@ mod tests {
             ..k10
         };
         assert!(s50.validate_board().is_err());
+    }
+
+    #[test]
+    fn a_chosen_file_that_is_not_there_is_named() {
+        let absent = PathBuf::from("no-such-file");
+        for cfg in [
+            Settings {
+                whole: absent.clone(),
+                ..Settings::example()
+            },
+            Settings {
+                scene: absent.clone(),
+                ..Settings::example()
+            },
+            Settings {
+                flash: absent.clone(),
+                ..Settings::example()
+            },
+        ] {
+            assert_eq!(cfg.check().unwrap_err(), "no-such-file does not exist.");
+        }
     }
 }

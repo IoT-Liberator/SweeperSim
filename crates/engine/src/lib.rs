@@ -8,6 +8,7 @@ compile_error!("the simulator runs on macOS, Linux and Windows");
 
 // The desktop apps' C interface.
 mod abi;
+mod ahead;
 mod bench;
 pub mod derived;
 mod dock;

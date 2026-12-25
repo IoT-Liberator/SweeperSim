@@ -84,6 +84,10 @@ impl State {
     pub(crate) fn start(&mut self, opts: Settings) {
         self.settings = opts.repeat();
         self.problem.clear();
+        if let Some(e) = &mut self.run {
+            // Also an ended run's fault goes with it.
+            e.stop();
+        }
         self.opening = Some(Opening::new(opts));
     }
     /// Show the session that was starting, or why there is none.
@@ -112,6 +116,13 @@ impl State {
                 self.problem = message;
                 self.run = None;
             }
+        }
+    }
+    /// What went wrong, if anything did.
+    pub(crate) fn warning(&self) -> &str {
+        match &self.run {
+            Some(run) if self.problem.is_empty() => &run.error,
+            _ => &self.problem,
         }
     }
     /// A run goes on or a session is starting.
@@ -159,9 +170,6 @@ impl State {
             e.refresh_view(self.view, self.cursor);
             if self.inspector.is_some() && e.config.power {
                 let _ = e.electrical();
-            }
-            if !e.error.is_empty() {
-                self.problem = e.error.clone();
             }
             self.preview.advance(self.camera, e, dt);
         }

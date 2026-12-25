@@ -71,7 +71,7 @@ impl SelfTest {
         let (r, paused, stopped, frames, drawn, scans, history) = {
             let step = self.script.as_ref().map_or(self.step, |x| x.step as usize);
             let st = s.borrow();
-            if !st.problem.is_empty() {
+            if !st.warning().is_empty() {
                 eprintln!("UI test failed at step {step}");
                 std::process::exit(2)
             }

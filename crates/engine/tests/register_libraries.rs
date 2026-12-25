@@ -174,7 +174,9 @@ fn two_processor_libraries_and_a_real_thumb_echo() {
         .output()
         .unwrap();
     assert_eq!(wrong.status.code(), Some(3));
-    assert!(String::from_utf8_lossy(&wrong.stderr).contains("unsupported processor profile"));
+    let said = String::from_utf8_lossy(&wrong.stderr);
+    let refusal = format!("{} is not a register library for the Linux CPU of this robot.", mcu.display());
+    assert!(said.contains(&refusal), "{said}");
 }
 
 /// What a parallel run of the two libraries records, without the lines that
@@ -490,7 +492,8 @@ fn a_library_is_named_for_what_it_is() {
     };
     let file = registers_library.display();
     let text = said("all", "library", &registers_library);
-    assert!(text.contains(&format!("{file} is a register library: give it as registers:{file}.")), "{text}");
+    let other = format!("{file} is a register library, not a firmware library. Use it as a register library.");
+    assert!(text.contains(&other), "{text}");
     let echo_bin = temp.0.join("echo.bin");
     fs::write(&echo_bin, echo()).unwrap();
     let alone = |file: &Path| {
@@ -503,7 +506,8 @@ fn a_library_is_named_for_what_it_is() {
         String::from_utf8_lossy(&out.stderr).into_owned()
     };
     let text = alone(&firmware);
-    assert!(text.contains("is a firmware library: give it as library:"), "{text}");
+    let other = "is a firmware library, not a register library. Use it as a firmware library.";
+    assert!(text.contains(other), "{text}");
     let text = alone(&old);
     assert!(text.contains("is a register library with names that SweeperSim no longer has"), "{text}");
 }

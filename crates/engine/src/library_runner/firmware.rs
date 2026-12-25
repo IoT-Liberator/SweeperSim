@@ -2,7 +2,7 @@
 //! The simulator's side of the firmware interface: one library loaded for one
 //! processor, its private copy, what it is told of the robot, and its steps.
 
-use super::engine::Library;
+use super::loaded::{self, read, Loaded};
 use super::names::{self, Sink, Source};
 use super::recording::Tape;
 use super::link::ns;
@@ -10,7 +10,6 @@ use crate::messages::Message;
 use crate::robot::{Robot, Role};
 use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use sweepersim_firmware::c;
 use crate::pins::{Board, IrEdge, Sensors};
 
@@ -20,33 +19,6 @@ const STORAGE_BYTES: usize = 65536;
 pub(crate) const PORT_BYTES: usize = 16 << 10;
 /// Bytes the console takes in every step.
 const CONSOLE_BYTES: usize = 1 << 20;
-/// The function a firmware library exports.
-pub(crate) const EXPORT: &[u8] = b"sweepersim_firmware\0";
-/// A copy of a library that no other processor loads, so that its statics are
-/// its own and start fresh. Removed with this value.
-struct PrivateCopy(PathBuf);
-
-impl PrivateCopy {
-    fn of(library: &Path) -> Result<Self, String> {
-        static NUMBER: AtomicU64 = AtomicU64::new(0);
-        let name = format!(
-            "sweepersim-{}-{}{}",
-            std::process::id(),
-            NUMBER.fetch_add(1, Ordering::Relaxed),
-            std::env::consts::DLL_SUFFIX
-        );
-        let copy = Self(std::env::temp_dir().join(name));
-        std::fs::copy(library, &copy.0).map_err(|e| format!("{}: {e}", library.display()))?;
-        Ok(copy)
-    }
-}
-
-impl Drop for PrivateCopy {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
 /// What `start` is given, at fixed addresses until `stop` has returned.
 struct Told {
     robot: c::Robot,
@@ -125,55 +97,6 @@ pub(crate) struct Wire<'a> {
     pub room: usize,
 }
 
-/// A library of the firmware interface, loaded from a copy of its own.
-pub(crate) struct Loaded {
-    pub(crate) table: c::Firmware,
-    // Declared in this order: unloaded before its file is removed.
-    _library: Library,
-    /// Kept only where a loaded file cannot be removed.
-    _copy: Option<PrivateCopy>,
-}
-
-impl Loaded {
-    pub(crate) fn open(path: &Path) -> Result<Self, String> {
-        let file = path.display();
-        let copy = PrivateCopy::of(path)?;
-        let library = open_library(&copy.0, path)?;
-        let export = library.symbol(EXPORT).map_err(|_| {
-            let file = &file.to_string();
-            let has = |name: &[u8]| library.symbol(name).is_ok();
-            if has(b"sweepersim_register_library_v1_supports\0") {
-                Message::LibraryIsRegisters { file }.text()
-            } else if crate::library_runner::outdated::FIRMWARE.iter().any(|name| has(name)) {
-                Message::LibraryOutdated { file }.text()
-            } else {
-                Message::LibraryUnknown { file }.text()
-            }
-        })?;
-        // SAFETY: the symbol has the type the interface gives it; the first two
-        // fields of the table are there in every version.
-        let table = unsafe {
-            let export: unsafe extern "C" fn() -> *const c::Firmware = std::mem::transmute(export);
-            let table = export();
-            if table.is_null() {
-                return Err(format!("{file}: sweepersim_firmware returned nothing."));
-            }
-            let size = table.cast::<u32>().read() as usize;
-            let version = table.cast::<u32>().add(1).read();
-            if version != c::VERSION {
-                let message =
-                    Message::LibraryVersion { file: &file.to_string(), version: version.into(), own: c::VERSION.into() };
-                return Err(message.text());
-            }
-            if size < std::mem::size_of::<c::Firmware>() {
-                return Err(format!("{file}: its description of itself is cut short."));
-            }
-            table.read()
-        };
-        Ok(Self { table, _library: library, _copy: cfg!(windows).then_some(copy) })
-    }
-}
-
 /// One library running as one processor.
 pub(crate) struct Firmware {
     processor: String,
@@ -204,39 +127,12 @@ fn sentence(error: &[u8; c::ERROR_BYTES]) -> String {
     String::from_utf8_lossy(&error[..end]).into_owned()
 }
 
-/// A string of the library's; `None` for a null pointer.
-///
-/// # Safety
-/// `text` is null or ends in a zero byte.
-unsafe fn read(text: *const c_char) -> Option<String> {
-    (!text.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy().into_owned())
-}
-
-fn open_library(path: &Path, shown: &Path) -> Result<Library, String> {
-    Library::open(path).map_err(|why| {
-        let shown = shown.display().to_string();
-        // The loader names the path with its links resolved.
-        let loaded = std::fs::canonicalize(path).unwrap_or_else(|_| path.into());
-        let why = why.replace(&*loaded.to_string_lossy(), &shown).replace(&*path.to_string_lossy(), &shown);
-        Message::LibraryLoad { file: &shown, why: &why }.text()
-    })
-}
-
-/// What the library at `path` says it is for: its boards (none means any) and
-/// the processors it can be. `None` if it is no firmware library.
-pub(crate) fn made_for(path: &Path) -> Option<(Option<String>, String)> {
-    let loaded = Loaded::open(path).ok()?;
-    // SAFETY: the strings of the table live while the library is loaded.
-    let (boards, processors) = unsafe { (read(loaded.table.boards), read(loaded.table.processors)) };
-    Some((boards, processors.unwrap_or_default()))
-}
-
 impl Firmware {
     /// Loads a private copy of `path`, checks that it is for this robot and
     /// processor, and powers it up. `keep` receives the flash at the end.
     pub(crate) fn start(path: &Path, seat: &Seat, keep_in: Option<PathBuf>) -> Result<Self, String> {
         let file = path.display();
-        let loaded = Loaded::open(path)?;
+        let loaded = loaded::take(path)?;
         let table = loaded.table;
         // SAFETY: the strings of the table live while the library is loaded.
         let (name, boards, processors) = unsafe { (read(table.name), read(table.boards), read(table.processors)) };
@@ -503,6 +399,7 @@ fn tell(seat: &Seat, inputs: &[names::Input], outputs: &[names::Output]) -> Told
 /// Builds `tests/firmware/NAME.c` as a library of the calling test's own.
 #[cfg(test)]
 pub(crate) fn test_library(name: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
     static NUMBER: AtomicU64 = AtomicU64::new(0);
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let out = std::env::temp_dir().join(format!(
