@@ -61,9 +61,9 @@ fn told(session: &AppSession) -> BTreeMap<&'static str, Vec<f64>> {
     put("marks", marks.iter().filter(|r| r.kind != 1).flat_map(|r| [f64::from(r.kind), r.value]).collect());
     put("pins", pins.iter().flat_map(|r| [r.tick as f64, name(1, r.channel), f64::from(r.value)]).collect());
     put("console", console.iter().flat_map(|r| r.bytes[..usize::from(r.length)].iter().map(|&b| f64::from(b))).collect());
-    put("truth", rows(|a, o| once(a, session.truth(a, o))).iter().flat_map(|r| [r.pose[0], r.pose[1], r.pose[2], r.ticks as f64]).collect());
-    put("live", rows(|a, o| once(a, session.live(a, o))).iter().flat_map(|r| [r.pose[0], r.pose[1], r.ticks as f64]).collect());
-    put("physics", rows(|a, o| session.physics(a, o)).iter().flat_map(|r| [r.ticks as f64, r.roll, r.yaw_rate]).collect());
+    put("truth", rows(|a, o| once(a, session.truth(a, o))).iter().flat_map(|r| [r.pose[0], r.pose[1], r.pose[2], r.ns as f64]).collect());
+    put("live", rows(|a, o| once(a, session.live(a, o))).iter().flat_map(|r| [r.pose[0], r.pose[1], r.ns as f64]).collect());
+    put("physics", rows(|a, o| session.physics(a, o)).iter().flat_map(|r| [r.ns as f64, r.roll, r.yaw_rate]).collect());
     put("soft", rows(|a, o| once(a, session.soft_skin(a, o))).iter().flatten().map(|&v| f64::from(v)).collect());
     put("scan", rows(|a, o| once(a, session.scan(a, o))).iter().flat_map(|r| [f64::from(r.bin), r.to[0], r.to[1]]).collect());
     put("map", rows(|a, o| once(a, session.robot_map(a, o))).iter().map(|&b: &u8| f64::from(b)).collect());

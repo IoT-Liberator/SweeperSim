@@ -255,7 +255,7 @@ fn latest<T: Copy>(session: &Session, kind: u32, empty: T, capacity: usize) -> V
 #[test]
 fn a_library_run_is_read_as_latest_states() {
     use sweepersim_engine::host::{DerivedRow, ProgressRow, RayRow, ValueRow};
-    use sweepersim_engine::host::{PhysicsV1, RobotLiveV1, TruthV1};
+    use sweepersim_engine::host::{LiveRow, PhysicsRow, TruthRow};
     let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
     let library = files::built(&files::build_dir(), "minimal_universal");
     let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum", "end_ns": 3_000_000_000u64,
@@ -267,14 +267,18 @@ fn a_library_run_is_read_as_latest_states() {
     while let Some(now) = session.wait(news) {
         news = now;
     }
-    let truth = latest(&session, 9, TruthV1::default(), 1)[0];
-    let live = latest(&session, 10, RobotLiveV1::default(), 1)[0];
-    let steps: Vec<PhysicsV1> = session.history(11, PhysicsV1::default());
+    let truth = latest(&session, 9, TruthRow::default(), 1)[0];
+    let live = latest(&session, 10, LiveRow::default(), 1)[0];
+    let steps: Vec<PhysicsRow> = session.history(11, PhysicsRow::default());
     let scan = latest(&session, 13, RayRow::default(), 4096);
     let progress = latest(&session, 16, ProgressRow::default(), 1)[0];
     let counters = latest(&session, 17, ValueRow::default(), 256);
     let derived = latest(&session, 21, DerivedRow::default(), 1)[0];
-    assert!(truth.sequence > 0 && live.sequence > 0 && live.run == truth.run);
+    assert!(truth.sequence > 0 && live.sequence > 0);
+    // One time base: nanoseconds of virtual time, in every row.
+    let last = steps.last().unwrap();
+    assert_eq!((truth.ns, last.ns), (truth.sequence * 2_500_000 - 2_500_000, last.sequence * 2_500_000 - 2_500_000));
+    assert!(live.ns <= 3_000_000_000 && live.ns > 2_900_000_000, "{}", live.ns);
     assert_eq!(steps.len() as u64, steps.last().unwrap().sequence, "no step is missing");
     assert!(scan.windows(2).all(|pair| pair[0].bin < pair[1].bin) && scan.len() > 100, "{}", scan.len());
     assert_eq!(progress.ns, 3_000_000_000);

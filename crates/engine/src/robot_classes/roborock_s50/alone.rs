@@ -392,6 +392,8 @@ impl Alone {
             resets: half.reset_count,
             flags,
             hclk_hz: half.chip.mcu.rcc_clocks_hz()[1],
+            tick_hz: tick::PER_SECOND as u32,
+            reserved: 0,
             lamp_pct: lamp.unwrap_or(-1.0),
             lamps_pct: lamps.map(|pct| pct.unwrap_or(-1.0)),
             why: crate::host::text(why.unwrap_or_default()),

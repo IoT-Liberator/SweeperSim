@@ -10,7 +10,7 @@
 //! and a run waits for none of them.
 
 use crate::{
-    host::{rows::*, verdict, Closing, EventFile, PhysicsV1, RobotLiveV1, TruthV1},
+    host::{rows::*, verdict, Closing, EventFile},
     host::{board_slots, derived_state::Derived, feed::Feed, handle::Handle, latest::Latest, Attach, EngineHost, HostSettings, Taken},
     observe::readouts::Readouts,
     observe::{telemetry, true_pose},
@@ -214,8 +214,8 @@ fn record(
 /// The latest states that the session makes when they are read.
 #[derive(Default)]
 struct States {
-    truth: Latest<TruthV1>,
-    live: Latest<RobotLiveV1>,
+    truth: Latest<TruthRow>,
+    live: Latest<LiveRow>,
     progress: Latest<ProgressRow>,
     counters: Latest<Vec<ValueRow>>,
     derived: Latest<DerivedRow>,
@@ -435,30 +435,31 @@ impl AppSession {
     }
 
     /// Where the robot truly is and where its scanner points: a latest state.
-    pub fn truth(&self, after: u64, out: &mut [TruthV1]) -> Option<Taken> {
+    pub fn truth(&self, after: u64, out: &mut [TruthRow]) -> Option<Taken> {
         let mut states = lock(&self.latest);
         if let Some(row) = self.readouts.truth() {
-            states.truth.set(row);
+            states.truth.set(row.into());
         }
         states.truth.read(after, out, std::slice::from_ref)
     }
 
     /// What the firmware is given and what it commands: a latest state.
-    pub fn live(&self, after: u64, out: &mut [RobotLiveV1]) -> Option<Taken> {
+    pub fn live(&self, after: u64, out: &mut [LiveRow]) -> Option<Taken> {
         let mut states = lock(&self.latest);
         if let Some(row) = self.readouts.live() {
-            states.live.set(row);
+            states.live.set(row.into());
         }
         states.live.read(after, out, std::slice::from_ref)
     }
 
     /// The steps of the physics, each with its contact forces: a history.
-    pub fn physics(&self, after: u64, out: &mut [PhysicsV1]) -> Option<Taken> {
-        let run = self.physics_run.load(Ordering::Relaxed);
-        let (count, lost) = self.readouts.forces(run, after, out.len(), |i, row| out[i] = row);
-        if let Some(row) = out[..count].first() {
-            self.physics_run.store(row.run, Ordering::Relaxed);
-        }
+    pub fn physics(&self, after: u64, out: &mut [PhysicsRow]) -> Option<Taken> {
+        let mut run = self.physics_run.load(Ordering::Relaxed);
+        let (count, lost) = self.readouts.forces(run, after, out.len(), |i, row| {
+            run = row.run;
+            out[i] = row.into();
+        });
+        self.physics_run.store(run, Ordering::Relaxed);
         Some(Taken { count, next: after + lost + count as u64 })
     }
 

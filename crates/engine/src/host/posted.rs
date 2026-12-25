@@ -86,7 +86,14 @@ impl Posted {
     pub(crate) fn pins(&self, rows: &[[u64; 4]], ns: impl Fn(u64) -> u64) {
         let Some(mut state) = self.kept() else { return };
         for &[tick, number, value, reply] in rows {
-            let row = PinRow { ns: ns(tick), tick, channel: number as u32, value: value as u32, reply: reply as u32, reserved: 0 };
+            let row = PinRow {
+                ns: ns(tick),
+                tick,
+                channel: number as u32,
+                value: value as u32,
+                reply: reply as u32,
+                tick_hz: tick::PER_SECOND as u32,
+            };
             state.pins.push(row);
         }
     }

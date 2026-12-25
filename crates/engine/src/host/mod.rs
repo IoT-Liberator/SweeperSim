@@ -26,7 +26,6 @@ mod session_loop;
 mod store;
 
 pub use app_session::{AppSession, Recording, RunState};
-pub use crate::observe::{latest_io::RobotLiveV1, physics_history::PhysicsV1, true_pose::TruthV1};
 pub use event_file::{verdict, Closing, EventFile};
 pub use history::Taken;
 pub use rows::*;
