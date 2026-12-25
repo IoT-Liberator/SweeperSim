@@ -476,7 +476,9 @@ impl Robot for Alone {
         self.begin();
         self.release();
         self.reply();
-        if self.state.as_ref().is_some_and(|state| state.written != Some(self.half.ticks)) {
+        // A halted chip stands at one tick, and says so each time it is asked to run.
+        let stands = self.halted.is_some();
+        if self.state.as_ref().is_some_and(|state| stands || state.written != Some(self.half.ticks)) {
             self.write_state();
         }
     }

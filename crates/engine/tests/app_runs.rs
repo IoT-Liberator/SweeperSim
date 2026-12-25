@@ -117,8 +117,12 @@ fn the_mcu_alone_tells_its_state_after_every_command() {
     session.command(&json!("resume")).unwrap();
     session.command(&json!("pause")).unwrap();
     session.command(&json!({"input": {"place": [1.0, 1.0, 0.0]}})).unwrap();
-    while state()["lidar"]["pose"] != json!([1.0, 1.0, 0.0]) {}
+    // The run answered the place, so its last state shows it, to a rounding
+    // that differs between platforms.
     let ended = session.command(&json!("stop")).unwrap();
+    let last: Value = serde_json::from_str(&lines.iter().last().unwrap()).unwrap();
+    let pose: [f64; 3] = serde_json::from_value(last["lidar"]["pose"].clone()).unwrap();
+    assert!(pose.iter().zip([1.0, 1.0, 0.0]).all(|(is, set)| (is - set).abs() < 1e-9), "{pose:?}");
     assert_eq!(ended["error"], Value::Null);
 }
 
@@ -212,24 +216,28 @@ fn a_bench_whose_mcu_halts_stays_open_and_says_why() {
     let temp = Scratch::new();
     let mut session = Session::open(&alone_with(&temp, "maximum", images::halting())).unwrap();
     session.command(&json!("start")).unwrap();
-    let mut text = String::new();
+    let lines = session.lines();
+    let state = |wait| lines.recv_timeout(Duration::from_millis(wait)).ok().map(|l| serde_json::from_str::<Value>(&l).unwrap());
     let reply = session.command(&json!({"step": 1_000_000})).unwrap();
     assert_eq!(reply["state"], "paused", "{reply}");
     let halted = loop {
-        let state = state_line(&mut session, &mut text);
+        let state = state(60_000).expect("no more states");
         if !state["error"].is_null() {
             break state;
         }
     };
     assert_eq!(halted["regs"].as_array().unwrap().len(), 23);
     // It answers what is asked of it, and does not run on.
-    for command in [json!({"step": 1_000_000}), json!({"input": {"drive": [0.1, 0.0]}}), json!("resume"), json!("info")] {
+    for command in [json!({"step": 1_000_000}), json!({"input": {"drive": [0.1, 0.0]}}), json!("info")] {
         session.command(&command).unwrap_or_else(|why| panic!("{command}: {why}"));
     }
+    while state(200).is_some() {}
+    // An app that shows it running again hears that it is not.
+    session.command(&json!("resume")).unwrap();
+    assert_eq!(state(60_000).expect("nothing says that it is halted")["error"], halted["error"]);
     while session.command(&json!("info")).unwrap()["state"] != "paused" {
         thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(state_line(&mut session, &mut text)["error"], halted["error"]);
     assert_eq!(session.command(&json!("stop")).unwrap()["state"], "stopped");
 }
 
