@@ -8,7 +8,7 @@
 
 ## Build and test
 
-See [Build on Windows](docs/build-windows.md) and [Build on Fedora](docs/build-fedora.md). Where things are: [module map](docs/architecture.md). Rules for the apps: [interface guidelines](docs/interface-guidelines.md).
+See [Build on Windows](docs/build-windows.md) and [Build on Fedora](docs/build-fedora.md). Where things are: [architecture](docs/architecture.md). Rules for the apps: [interface guidelines](docs/interface-guidelines.md).
 
 On a Mac (macOS 26 or later) install what the [README](README.md#quick-start) lists; `ninja` is optional, `patch` is needed. The first build needs the network for Cargo crates and the Unicorn 2.1.4 source archive; offline builds reuse the source or the archive in `.work/unicorn/`.
 
@@ -76,7 +76,7 @@ By opening a pull request you agree that your contribution is released under the
 
 ## Where to start
 
-The [known limits](docs/physics-models.md#known-limits) of the simulated robots are open work.
+The [known limits](docs/known-limits.md) are open work.
 
 ## Adding a robot
 
