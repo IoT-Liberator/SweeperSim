@@ -38,7 +38,7 @@ struct RunRecording {
     (eventsDescriptor, telemetryDescriptor) = (-1, -1)
   }
 
-  /// No run was opened on them.
+  /// No run started on them.
   mutating func discard() {
     close()
     try? FileManager.default.removeItem(at: events)

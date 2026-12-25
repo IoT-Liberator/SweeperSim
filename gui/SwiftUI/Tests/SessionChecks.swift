@@ -774,8 +774,7 @@ struct SessionChecks {
     }
   }
 
-  /// A run that does not open leaves no recording; one that does not load
-  /// leaves what the engine wrote of it.
+  /// A run that does not open or does not load leaves no recording.
   @MainActor static func checkRecordedFailures(runtime: URL) async throws {
     let fm = FileManager.default
     let scratch = fm.temporaryDirectory.appendingPathComponent("failures \(UUID().uuidString)")
@@ -793,13 +792,8 @@ struct SessionChecks {
         library: runtime, recordings: recordings)
       try await until { !run.running }
       precondition(run.phase == L.phaseError && run.failure != nil, run.phase)
-      func files() -> [URL] {
-        (try? fm.contentsOfDirectory(at: recordings, includingPropertiesForKeys: nil)) ?? []
-      }
-      let written = files().filter { $0.pathExtension == "jsonl" }
-        .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
-      print("FAILED_RUN \(name): \(run.failure!) | \(files().count) files, \(written.utf8.count) B")
-      if name == "open" { precondition(files().isEmpty, "a run that never opened left a recording") }
+      let files = (try? fm.contentsOfDirectory(at: recordings, includingPropertiesForKeys: nil)) ?? []
+      precondition(files.isEmpty && run.rawOutputURL == nil, "\(name): a run that did not start left \(files)")
     }
     print("RECORDED_FAILURES_OK")
   }

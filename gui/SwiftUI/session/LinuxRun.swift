@@ -54,8 +54,6 @@ private struct SetupError: LocalizedError {
 private final class SessionLink: @unchecked Sendable {
   /// Set and dropped on the control queue only.
   var session: EngineSession?
-  /// Why a command the run started with failed. The control queue's too.
-  var failure: String?
 }
 
 /// An action that happens once, whoever asks first.
@@ -558,14 +556,11 @@ final class LinuxRun {
         for command in first { try session.command(command) }
       } catch {
         let message = error.localizedDescription
-        if let session = link.session {
-          // The reader of the run ends the recording and says why.
-          link.failure = message
-          _ = try? session.command(.stop)
-          link.session = nil
-        } else {
-          files?.discard()
-        }
+        // A run that did not start leaves no recording: the stop closes its
+        // files first.
+        _ = try? link.session?.command(.stop)
+        link.session = nil
+        files?.discard()
         DispatchQueue.main.async {
           MainActor.assumeIsolated { self?.fail(link, message) }
         }
@@ -582,6 +577,7 @@ final class LinuxRun {
     running = false
     paused = false
     snapshots = nil
+    rawOutputURL = nil
     robotLive.attach(nil)
     phase = L.phaseError
     failure = message
@@ -609,11 +605,7 @@ final class LinuxRun {
     let thread = Thread { [weak self] in
       reader.read {
         // Once nothing more comes, ask how the run did.
-        control.sync {
-          let reply = Result { try session.command(.stop) }
-          if let refused = link.failure { return .failure(SetupError(errorDescription: refused)) }
-          return reply
-        }
+        control.sync { Result { try session.command(.stop) } }
       } show: { [weak self] update in
         guard let self, self.link === link else { return }
         self.apply(update)
