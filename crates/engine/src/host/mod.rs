@@ -65,6 +65,9 @@ pub struct HostSettings {
 }
 
 pub use crate::library_runner::link::{LinkConfig, LinkFaultKind, LinkFaultRule};
+pub use crate::library_runner::stuck_library::{
+    declare_stuck_library, leave_if_library_stuck, set_library_load_limit, stuck_library, LIBRARY_LOAD_LIMIT,
+};
 pub use options::request_board_features;
 pub use crate::session::RecordInputs;
 pub use crate::library_runner::engine::replay::{recorded_processors, replay, Difference as ReplayDifference, Report as ReplayReport};
@@ -918,6 +921,8 @@ impl EngineHost {
         config: SessionConfig,
         attach: Attach,
     ) -> SessionResult<Arc<Handle>> {
+        crate::library_runner::stuck_library::check()
+            .map_err(|detail| SessionError::BackendFailure { backend: "robot".into(), detail })?;
         let built = self.build(&config, &attach)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {

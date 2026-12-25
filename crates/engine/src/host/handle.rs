@@ -9,6 +9,7 @@
 //! `Shared::status`, then `Shared::store`. The owner never takes `control`.
 
 use super::{pulse::Pulse, session_loop::RobotPlan, store::EventStore};
+use crate::library_runner::stuck_library;
 use crate::observe::{readouts::Readouts, telemetry::Recorder};
 use crate::processor::{Inspect, Inspected};
 use crate::session::*;
@@ -542,7 +543,7 @@ impl Handle {
             let _ = mailbox.send(Command::Stop);
         }
         if let Some(owner) = control.owner.take() {
-            let _ = owner.join();
+            let _ = stuck_library::join(owner);
         }
     }
 
@@ -576,6 +577,7 @@ impl Session for Handle {
 
     fn start(&self, key: SessionKey) -> SessionResult<SessionInfo> {
         self.supports(SessionOperation::Start, "start")?;
+        stuck_library::check().map_err(|detail| SessionError::BackendFailure { backend: format!("{:?}", self.mode), detail })?;
         let mut control = lock(&self.control);
         let status = self.check(key)?;
         if status.state != SessionState::Created {
