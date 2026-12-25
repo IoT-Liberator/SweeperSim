@@ -639,18 +639,24 @@ struct SessionChecks {
       recordings: recordings)
     precondition(run.running, run.log.joined(separator: "\n"))
     func virtual() -> Double { run.virtualSeconds ?? 0 }
-    while run.running && virtual() < 1 { try await Task.sleep(nanoseconds: 20_000_000) }
+    try await until(within: 600) { !run.running || virtual() >= 1 }
     run.togglePause()
     precondition(run.paused)
-    // Output already in flight may still arrive; after that the clock stands.
-    try await Task.sleep(nanoseconds: 400_000_000)
-    let frozen = virtual()
-    try await Task.sleep(nanoseconds: 500_000_000)
-    precondition(run.running && virtual() == frozen)
+    // Output already in flight may still arrive: the clock stands once two
+    // looks, a quarter of a second apart, find it where it was.
+    var frozen = -1.0
+    var looked = ProcessInfo.processInfo.systemUptime
+    try await until(within: 60) {
+      let now = ProcessInfo.processInfo.systemUptime
+      guard now - looked >= 0.25 else { return false }
+      defer { (frozen, looked) = (virtual(), now) }
+      return virtual() == frozen
+    }
+    precondition(run.running)
     run.sendRobotKey("A")
     run.sendUART0("echo native")
     run.togglePause()
-    while run.running { try await Task.sleep(nanoseconds: 20_000_000) }
+    try await until(within: 600) { !run.running }
     let recorded = run.rawOutputURL!
     let telemetry = recorded.deletingPathExtension().appendingPathExtension("tlm")
     defer {
@@ -665,6 +671,15 @@ struct SessionChecks {
     ]
     let missing = expected.filter { !text.contains($0) }
     precondition(missing.isEmpty, "\(missing)")
+    // Nothing advanced while it was paused: it went on where it had paused.
+    let states = try text.split(separator: "\n").filter { $0.contains(#""type":"state""#) }.map {
+      try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any]
+    }
+    func time(_ line: [String: Any]) -> UInt64 { (line["t_ns"] as! NSNumber).uint64Value }
+    let pause = states.firstIndex { $0["state"] as? String == "paused" && time($0) > 0 }!
+    precondition(
+      states[pause + 1]["state"] as? String == "running" && time(states[pause]) == time(states[pause + 1]),
+      "\(states[pause]) then \(states[pause + 1])")
     // Nothing has started the scanner's motor this early, so it measures nothing.
     precondition(virtual() >= 6 && run.livePose != nil)
     precondition(run.scanner == .stopped && run.scanBeams.isEmpty)
@@ -738,7 +753,7 @@ struct SessionChecks {
       run.apply(other)
       precondition(run.setup == setup)
       if !board { run.sendRobotKey("A") }
-      while run.running { try await Task.sleep(nanoseconds: 10_000_000) }
+      try await until(within: 120) { !run.running }
       precondition(run.failure == nil && run.phase == L.phaseFinished, run.failure ?? run.phase)
       if !board {
         let upper = 359
@@ -762,7 +777,7 @@ struct SessionChecks {
       job.seconds = 3
       run.launch(job, library: runtime, recordings: scratch.appendingPathComponent("recordings"))
       run.sendRobotKey("A")
-      while run.running { try await Task.sleep(nanoseconds: 10_000_000) }
+      try await until(within: 120) { !run.running }
       precondition(run.failure == nil && run.phase == L.phaseFinished, run.failure ?? run.phase)
       let moved = run.livePose.map { hypot($0.x - 2, $0.y - 2) } ?? 0
       let hits = run.scanBeams.filter { $0.distance > 0 }.count
@@ -966,9 +981,7 @@ struct SessionChecks {
 
   @MainActor static func benchIdle(_ run: LinuxRun) async throws {
     // Loading, a step or a run in flight; a failed bench is not running.
-    while run.running && (run.bench == nil || run.benchBusy) {
-      try await Task.sleep(nanoseconds: 5_000_000)
-    }
+    try await until { !run.running || (run.bench != nil && !run.benchBusy) }
   }
 
   @MainActor static func until(within: Double = 30, line: UInt = #line, _ condition: () -> Bool) async throws {
@@ -1041,9 +1054,12 @@ struct SessionChecks {
     run.togglePause()
     precondition(run.paused && run.phase == L.phasePaused)
     try await benchIdle(run)
+    // One step from a paused bench is one tick: nothing ran in between.
+    let paused = run.bench!.ticks
+    run.stepBench(1)
+    try await benchIdle(run)
     let frozen = run.bench!.ticks
-    try await Task.sleep(nanoseconds: 100_000_000)
-    precondition(run.bench!.ticks == frozen)
+    precondition(frozen == paused + 1, "\(paused) then \(frozen)")
 
     // A drive command starts a paused bench; the brake does not.
     run.driveBench(0.18, 0)
@@ -1073,9 +1089,10 @@ struct SessionChecks {
     precondition(run.failure == nil && run.paused)
 
     // Nothing answers a version request here, so this run is paused by hand.
+    let before = run.bench!.ticks
     run.runBench(until: .reply)
     precondition(run.benchUntil == .reply && !run.paused)
-    try await Task.sleep(nanoseconds: 60_000_000)
+    try await until { run.bench!.ticks > before }
     run.togglePause()
     try await benchIdle(run)
     precondition(run.benchUntil == nil && run.paused)
