@@ -150,15 +150,13 @@ struct SessionChecks {
     precondition(tape.channels[.bumper]!.map(\.a) == [3,1] && tape.count(.tx) == 2)
     tape.append(rows: rows([[100,1,65,0], [100,1,13,0], [100,1,10,0], [100,1,66,0], [100,12,249,230]]))
     precondition(tape.all.map(\.id) == [11,12] && tape.count(.bumper) == 0 && tape.count(.tx) == 0)
-    precondition(tape.consoleLines == ["A"] && tape.partial == "B")
     tape.append(rows: rows([[101,1,67,0], [101,1,10,0]]))
-    precondition(tape.consoleLines == ["A","BC"] && tape.partial.isEmpty)
     precondition(tape.all.count == tape.channels.values.reduce(0) { $0 + $1.count })
     let last = Recording(api: api)
     last.limit = 1
     last.append(rows: rows([[100,2,1,0], [100,4,0,1]]))
     precondition(last.total == 2 && last.all.count == last.channels.values.reduce(0) { $0 + $1.count })
-    print("TRACE_RETENTION_OK same-tick 2/2, stable IDs, bumper and console")
+    print("TRACE_RETENTION_OK same-tick 2/2, stable IDs and bumper")
   }
 
   static func rows(_ rows: [[UInt64]]) -> [TraceLibrary.Row] {
@@ -681,7 +679,8 @@ struct SessionChecks {
     try checkTelemetry(telemetry, drdy: traced.channels[.drdy]!, keys: traced.channels[.keys] ?? [])
     // The console channel carries the text of the MCU log lines.
     let spoken = Set(run.mcuLog.map { $0.trimmingCharacters(in: .whitespaces) })
-    let first = traced.consoleLines.first?.trimmingCharacters(in: .whitespaces) ?? ""
+    let wire = String(decoding: traced.channels[.console]!.map(\.a), as: UTF8.self)
+    let first = wire.split(whereSeparator: \.isNewline).first?.trimmingCharacters(in: .whitespaces) ?? ""
     precondition(spoken.contains(first), first + " / " + (run.mcuLog.first ?? ""))
     precondition(traced.all.first!.tick < 72_000 && traced.all.last!.tick > 5 * 72_000_000)
     let bounded = Recording(api: traced.api)
@@ -861,6 +860,61 @@ struct SessionChecks {
     precondition(
       run.physics.dropped == UInt64(update.samplesLost) && run.physics.eventsLost == UInt64(update.eventsLost + 5))
     print("LOST_ROWS_OK \(update.samplesLost) samples and \(update.eventsLost + 5) events, apart")
+  }
+
+  /// The consoles from their rows: the MCU alone tells its terminal byte by
+  /// byte, a prompt included; the others tell lines.
+  @MainActor static func checkConsoleRows() {
+    func name(_ text: String) -> sweepersim_name_v1 {
+      var row = sweepersim_name_v1()
+      row.list = UInt32(SWEEPERSIM_CHANNEL_NAMES)
+      withUnsafeMutableBytes(of: &row.name) { $0.copyBytes(from: Array(text.utf8)) }
+      return row
+    }
+    func pins(_ text: String) -> [sweepersim_pin_v1] {
+      text.utf8.map {
+        var row = sweepersim_pin_v1()
+        row.value = UInt32($0)
+        return row
+      }
+    }
+    func line(_ text: String, ends: Bool) -> sweepersim_console_v1 {
+      var row = sweepersim_console_v1()
+      row.length = UInt16(text.utf8.count)
+      row.ends = ends ? 1 : 0
+      withUnsafeMutableBytes(of: &row.bytes) { $0.copyBytes(from: Array(text.utf8)) }
+      return row
+    }
+    let run = LinuxRun()
+    var alone = RunTranslation(run: 1, byteTerminal: true)
+    alone.take(names: [name("mcu.usart1.tx")][...])
+    func tell(_ text: String) {
+      var update = RunUpdate()
+      alone.take(pins: pins(text), lost: 0, &update)
+      // Its console rows say the same lines a second time.
+      alone.take(console: [line(String(text.prefix(16)), ends: true)], &update)
+      run.apply(update)
+    }
+    tell("ab\r\nmsh >")
+    precondition(run.mcuLog == ["ab", "msh >"] && run.mcuLogRevision == 2, "\(run.mcuLog)")
+    run.apply(RunUpdate())
+    precondition(run.mcuLog == ["ab", "msh >"])
+    tell("x")
+    precondition(run.mcuLog == ["ab", "msh >x"] && run.mcuLogRevision == 2, "\(run.mcuLog)")
+    tell("\nmsh >")
+    precondition(run.mcuLog == ["ab", "msh >x", "msh >"] && run.mcuLogRevision == 3, "\(run.mcuLog)")
+    // A line is taken as ended at 4096 bytes, the waiting prompt's included.
+    tell(String(repeating: "y", count: 4096) + "\n")
+    precondition(run.mcuLog.count == 4 && run.mcuLog[2].utf8.count == 4096 && run.mcuLog[3] == "yyyyy", "\(run.mcuLog.count)")
+
+    var board = RunTranslation(run: 2)
+    board.take(names: [name("mcu.usart1.tx")][...])
+    let boardRun = LinuxRun()
+    var update = RunUpdate()
+    board.take(console: [line("ab", ends: false), line("cd\r\n", ends: true), line("ef", ends: false)], &update)
+    boardRun.apply(update)
+    precondition(boardRun.mcuLog == ["abcd"], "\(boardRun.mcuLog)")
+    print("CONSOLE_ROWS_OK lines from rows, the MCU alone's waiting one included")
   }
 
   /// A run of the app and the same run on the command line record the same
@@ -1093,7 +1147,7 @@ struct SessionChecks {
     try await goal(.reply)
     precondition(run.paused && state.version && state.ready)
     precondition(state.register("vtor") == 0x0800_8800 && state.hclk == 72_000_000)
-    precondition(run.mcuRecording.consoleLines.contains { $0.contains("Full RAM Test OK") })
+    precondition(run.mcuLog.contains { $0.contains("Full RAM Test OK") })
     let registers = portRegisters.map { state.register($0) }
     precondition(registers.allSatisfy { $0 != nil })
     precondition([2, 7, 11].allSatisfy { registers[$0] != 0 })
@@ -1220,6 +1274,7 @@ struct SessionChecks {
     if let viewLibrary { try checkEveryChoiceOpens(runtime: viewLibrary) }
     if let viewLibrary { try await checkProcessorSelection(runtime: viewLibrary) }
     if let viewLibrary { try await checkRecordedFailures(runtime: viewLibrary) }
+    checkConsoleRows()
     if let viewLibrary { try await checkLostRows(runtime: viewLibrary) }
     if let viewLibrary { try await checkFilesClosedAtQuit(runtime: viewLibrary) }
     if let viewLibrary, let command = ProcessInfo.processInfo.environment["SWEEPERSIM_CLI"] {

@@ -153,8 +153,6 @@ final class Recording {
   let scan: ScanHistory
   private(set) var all = [Transfer]()
   private(set) var channels = [Channel: [Transfer]]()
-  private(set) var consoleLines = [String]()
-  private(set) var partial = ""
   private(set) var total = 0
   var limit: Int?
   var wide = false
@@ -183,10 +181,5 @@ final class Recording {
       all.append(row)
       channels[row.channel, default: []].append(row)
     }
-    let bytes = UnsafeBufferPointer(start: span.console, count: Int(span.bytes))
-    let text = String(decoding: bytes, as: UTF8.self)
-    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-    consoleLines.append(contentsOf: lines.dropLast().map(String.init))
-    partial = String(lines.last ?? "")
   }
 }

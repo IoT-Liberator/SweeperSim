@@ -24,6 +24,58 @@ struct ConsoleWindow: Sendable {
   }
 }
 
+/// What a console panel shows: the newest lines, the one that waits for its
+/// end last.
+struct ShownConsole {
+  private(set) var lines = [String]()
+  /// How many lines there have been, the waiting one included.
+  private(set) var total = 0
+  private var waits = false
+
+  /// Add `ended` lines, the newest of `count`; `waiting` is the unfinished
+  /// line after them, empty for none and nil for the one there was.
+  mutating func append(_ ended: [String], of count: Int? = nil, waiting: String? = nil) {
+    guard !ended.isEmpty || waiting != nil else { return }
+    var kept: String?
+    if waits {
+      kept = lines.removeLast()
+      total -= 1
+    }
+    // Lines that ended took the waiting one with them.
+    let last = waiting ?? (ended.isEmpty ? kept : nil)
+    waits = last?.isEmpty == false
+    lines += ended
+    total += count ?? ended.count
+    if waits, let last {
+      lines.append(last)
+      total += 1
+    }
+    if lines.count > ConsoleWindow.limit { lines.removeFirst(lines.count - ConsoleWindow.limit) }
+  }
+}
+
+/// The MCU's service terminal as an MCU alone sends it, byte by byte.
+struct ByteTerminal {
+  /// The bytes after which a line is taken as ended.
+  private static let longest = 4096
+  private var bytes = [UInt8]()
+
+  /// The line that has not ended.
+  var waiting: String {
+    var line = bytes[...]
+    while line.last == 13 || line.last == 10 { line = line.dropLast() }
+    return String(decoding: line, as: UTF8.self)
+  }
+
+  mutating func take(_ byte: UInt8, into ended: inout ConsoleWindow) {
+    bytes.append(byte)
+    if byte == 10 || bytes.count >= Self.longest {
+      ended.append(waiting)
+      bytes = []
+    }
+  }
+}
+
 /// What a run has told since the window was last handed something: finished
 /// values, and nil for what has not changed.
 struct RunUpdate: Sendable {
@@ -31,6 +83,9 @@ struct RunUpdate: Sendable {
   var trail: [CGPoint]?
   var linux = ConsoleWindow()
   var mcu = ConsoleWindow()
+  /// The line of the MCU alone that waits for its end, a prompt for one, empty
+  /// where none does; nil while it has not changed.
+  var mcuWaiting: String?
   var beams: [Beam]?
   /// The beams are the turn an MCU alone shows at a standstill.
   var previewScan = false
@@ -92,12 +147,17 @@ struct RunTranslation {
   private var bench: BenchState?
   private var map = RobotMapModel()
   private var partial = [UInt32: [UInt8]]()
+  /// Set for an MCU alone, whose terminal is put together from its pin rows.
+  private var terminal: ByteTerminal?
   private var lidarOn: Bool?
   private var lidarRPM: Double?
   private var epoch: UInt32 = 0, sequence: UInt64 = 0
   private var lastTick: UInt64 = 0
 
-  init(run: UInt32) { self.run = run }
+  init(run: UInt32, byteTerminal: Bool = false) {
+    self.run = run
+    terminal = byteTerminal ? ByteTerminal() : nil
+  }
 
   /// The states that change faster than the window is told, into `snapshots`.
   mutating func refresh(_ session: EngineSession, into snapshots: Snapshots, _ update: inout RunUpdate) throws {
@@ -130,18 +190,22 @@ struct RunTranslation {
     var lines = [sweepersim_console_v1]()
     update.eventsLost += try session.history(SWEEPERSIM_READ_CONSOLE, &consoleCursor, &consoleRows) { lines += $0 }
     // The names come after the rows whose ids they hold.
-    _ = try session.history(SWEEPERSIM_READ_NAMES, &nameCursor, &nameRows) { rows in
-      for row in rows {
-        let name = rowText(row.name)
-        if row.list == SWEEPERSIM_SIGNAL_NAMES { signals.append(name) } else { channels.append(name) }
-      }
-    }
+    var named = [sweepersim_name_v1]()
+    _ = try session.history(SWEEPERSIM_READ_NAMES, &nameCursor, &nameRows) { named += $0 }
+    take(names: named[...])
     take(signals: signalled, &update)
     take(marks: marked, &update)
     update.eventsLost += pinsLost
     take(pins: pins, lost: pinsLost, &update)
     take(console: lines, &update)
     try collectStates(session, snapshots, &update)
+  }
+
+  mutating func take(names rows: ArraySlice<sweepersim_name_v1>) {
+    for row in rows {
+      let name = rowText(row.name)
+      if row.list == SWEEPERSIM_SIGNAL_NAMES { signals.append(name) } else { channels.append(name) }
+    }
   }
 
   private mutating func collectPoses(_ session: EngineSession, _ update: inout RunUpdate) throws {
@@ -208,17 +272,23 @@ struct RunTranslation {
     return pins.first { name == $0.0 || name.hasSuffix("." + $0.0) }?.1
   }
 
-  private mutating func take(pins rows: [sweepersim_pin_v1], lost: Int, _ update: inout RunUpdate) {
+  mutating func take(pins rows: [sweepersim_pin_v1], lost: Int, _ update: inout RunUpdate) {
     let named = channels.map { Self.channel($0) }
     update.transfers = rows.compactMap { row in
       guard Int(row.channel) < named.count, let channel = named[Int(row.channel)] else { return nil }
+      if channel == .console, terminal != nil {
+        terminal!.take(UInt8(truncatingIfNeeded: row.value), into: &update.mcu)
+        update.mcuWaiting = terminal!.waiting
+      }
       return TraceLibrary.Row(tick: row.tick, channel: UInt64(channel.rawValue), a: UInt64(row.value), b: UInt64(row.reply))
     }
     if lost > 0, let first = rows.first { update.transfersLost = (lastTick, first.tick) }
     if let last = rows.last { lastTick = last.tick }
   }
 
-  private mutating func take(console rows: [sweepersim_console_v1], _ update: inout RunUpdate) {
+  mutating func take(console rows: [sweepersim_console_v1], _ update: inout RunUpdate) {
+    // An MCU alone has told these lines byte by byte.
+    guard terminal == nil else { return }
     for row in rows {
       var line = partial[row.channel] ?? []
       withUnsafeBytes(of: row.bytes) { line += $0.prefix(Int(row.length)) }

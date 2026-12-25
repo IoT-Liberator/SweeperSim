@@ -107,11 +107,15 @@ final class LinuxRun {
     setup = next
     if robotChanged { readRobot() }
   }
-  private(set) var log = [String]()
-  private(set) var mcuLog = [String]()   // "STM32 " prefixed lines from the run
+  private var linuxConsole = ShownConsole()
+  private var mcuConsole = ShownConsole()
+  /// The lines of the Linux console and of the MCU's service terminal, and how
+  /// many each has had.
+  var log: [String] { linuxConsole.lines }
+  var mcuLog: [String] { mcuConsole.lines }
+  var logRevision: Int { linuxConsole.total }
+  var mcuLogRevision: Int { mcuConsole.total }
   private(set) var rawOutputURL: URL?
-  private(set) var logRevision = 0
-  private(set) var mcuLogRevision = 0
   /// Simulated seconds the run has reached.
   private(set) var virtualSeconds: Double?
   private(set) var phase = L.phaseReady
@@ -237,10 +241,8 @@ final class LinuxRun {
   private var runs: UInt32 = 0
 
   func clear() {
-    log = []
-    mcuLog = []
-    logRevision = 0
-    mcuLogRevision = 0
+    linuxConsole = ShownConsole()
+    mcuConsole = ShownConsole()
     if !running {
       rawOutputURL = nil
     }
@@ -449,7 +451,7 @@ final class LinuxRun {
           case .failure(let error):
             if let refused { refused(error.localizedDescription) } else {
               self.failure = error.localizedDescription
-              self.appendConsole([error.localizedDescription], mcu: [])
+              self.linuxConsole.append([error.localizedDescription])
             }
           }
         }
@@ -488,7 +490,7 @@ final class LinuxRun {
       clear()
       phase = L.phaseError
       failure = error.localizedDescription
-      appendConsole([error.localizedDescription], mcu: [])
+      linuxConsole.append([error.localizedDescription])
     }
   }
 
@@ -577,7 +579,7 @@ final class LinuxRun {
     robotLive.attach(nil)
     phase = L.phaseError
     failure = message
-    appendConsole([message], mcu: [])
+    linuxConsole.append([message])
   }
 
   private func opened(_ opened: Opened, link: SessionLink, library: URL) {
@@ -596,7 +598,7 @@ final class LinuxRun {
   /// The run's rows, read on a thread of their own and taken from there.
   private func read(_ session: EngineSession, _ snapshots: Snapshots, link: SessionLink) {
     let control = control
-    var reader = RunReader(session: session, snapshots: snapshots, translation: RunTranslation(run: runs))
+    var reader = RunReader(session: session, snapshots: snapshots, translation: RunTranslation(run: runs, byteTerminal: isBenchRun))
     let thread = Thread { [weak self] in
       reader.read {
         // Once nothing more comes, ask how the run did.
@@ -627,7 +629,7 @@ final class LinuxRun {
     let problem = Self.problem(result)
     if let problem {
       if failure == nil { failure = problem }
-      appendConsole([problem], mcu: [])
+      linuxConsole.append([problem])
     }
     // A run that stopped and still has an error could not be recorded whole.
     var outputFailed = readFailed
@@ -643,24 +645,13 @@ final class LinuxRun {
       : (problem != nil ? L.phaseError : (stopping ? L.phaseStopped : L.phaseFinished))
   }
 
-  private func appendConsole(_ linux: [String], mcu: [String],
-    linuxTotal: Int? = nil, mcuTotal: Int? = nil
-  ) {
-    let limit = ConsoleWindow.limit
-    if !linux.isEmpty {
-      logRevision += linuxTotal ?? linux.count
-      log = Array(log.suffix(max(0, limit - linux.count))) + Array(linux.suffix(limit))
-    }
-    if !mcu.isEmpty {
-      mcuLogRevision += mcuTotal ?? mcu.count
-      mcuLog = Array(mcuLog.suffix(max(0, limit - mcu.count))) + Array(mcu.suffix(limit))
-    }
-  }
-
   /// Show what the run's reader hands over.
   func apply(_ update: RunUpdate) {
-    appendConsole(update.linux.lines, mcu: update.mcu.lines,
-      linuxTotal: update.linux.total, mcuTotal: update.mcu.total)
+    // A call that changes nothing would still rebuild the console's view.
+    if update.linux.total > 0 { linuxConsole.append(update.linux.lines, of: update.linux.total) }
+    if update.mcu.total > 0 || update.mcuWaiting != nil {
+      mcuConsole.append(update.mcu.lines, of: update.mcu.total, waiting: update.mcuWaiting)
+    }
     physics.append(update.physics, lost: update.samplesLost, eventsLost: update.eventsLost)
     brushes.collect(physics)
     // Only the emulated board takes a key at its own time; a library's keys
@@ -700,7 +691,7 @@ final class LinuxRun {
     }
     if let state = update.bench, isBenchRun { receive(bench: state) }
     if update.paused && isBenchRun { benchPaused() }
-    if let problem = update.failure { appendConsole([L.errorOutput(detail: problem)], mcu: []) }
+    if let problem = update.failure { linuxConsole.append([L.errorOutput(detail: problem)]) }
     if let ended = update.ended { finish(ended, readFailed: update.failure != nil) }
   }
 
