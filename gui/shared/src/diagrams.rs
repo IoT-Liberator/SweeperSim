@@ -4,14 +4,15 @@ use crate::strings as s;
 use crate::units;
 use crate::{
     choices,
-    geometry::{Geometry, Part},
+    geometry::{Drawn, Geometry, Part},
     readouts::reading,
     reference::Reference,
     scene_view::{Projection, SceneView},
     timeline::{Lane, Plot},
-    Live, Session,
+    Session,
 };
 use std::f64::consts::{PI, TAU};
+use sweepersim_engine::host::LiveRow;
 pub type P = (f64, f64);
 pub type Rgb = [u8; 3];
 #[derive(Clone, Copy)]
@@ -225,7 +226,7 @@ fn crosses((a, b): (P, P), (x0, y0, x1, y1): (f64, f64, f64, f64)) -> bool {
     from <= to
 }
 /// The robot from above with its sensors, their values and FRONT.
-fn sensors(p: &mut impl Surface, g: &Geometry, live: Live, w: f64, h: f64) {
+fn sensors(p: &mut impl Surface, g: &Geometry, live: LiveRow, w: f64, h: f64) {
     if w < 250. || h < 150. {
         return;
     }
@@ -370,7 +371,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
     );
     p.center(x, y - 19., "72 MHz", Muted);
     for (i, key) in ["PC", "SP"].iter().enumerate() {
-        let v = s.register([15, 13][i]);
+        let v = s.register(["pc", "sp"][i]);
         if v != "—" {
             p.center(x, y + 7. + 17. * i as f64, &format!("{key} {v}"), Text)
         }
@@ -378,7 +379,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
     p.center(
         x,
         y + 43.,
-        &format!("{} {}", s::mcu_tick(), s.live.ticks),
+        &format!("{} {}", s::mcu_tick(), s.ticks()),
         Text,
     );
     p.center(x, y + 65., &s.phase(), Green);
@@ -392,13 +393,13 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
         "GPIO · {} mm",
         (s.geometry.bumper_trigger * 1e4).round() / 10.
     );
-    let events = |i: usize| s.counts[i].to_string();
+    let events = |i: usize| s.counts()[i].to_string();
     let rows = [
         (
             "Allwinner R16".to_owned(),
             s::mcu_node_linux_cpu("UART0"),
             "USART2",
-            format!("{} / {}", s.counts[2], s.counts[3]),
+            format!("{} / {}", s.counts()[2], s.counts()[3]),
             matches!(bus, 2 | 3 | 10 | 11 | 12),
         ),
         (
@@ -424,9 +425,8 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
             "LED".to_owned(),
             format!("TIM2 · {}", s::mcu_unconfirmed()),
             "PWM",
-            s.bench["ledPwmPct"]
-                .as_f64()
-                .map(|n| format!("{n:.1} %"))
+            (s.has_registers() && s.mcu.lamp_pct >= 0.)
+                .then(|| format!("{:.1} %", s.mcu.lamp_pct))
                 .or_else(|| s.core.get("led_pwm").cloned())
                 .unwrap_or_else(|| "—".into()),
             false,
@@ -442,21 +442,21 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
             s::mcu_node_left_motor(),
             "TIM3 · PWM".to_owned(),
             "PWM",
-            duty(s.live.duty_l),
+            duty(s.live.duty[0]),
             bus == 6,
         ),
         (
             s::mcu_node_right_motor(),
             "TIM3 · PWM".to_owned(),
             "PWM",
-            duty(s.live.duty_r),
+            duty(s.live.duty[1]),
             bus == 7,
         ),
         (
             s::mcu_node_encoders(),
             encoders,
             "EXTI",
-            format!("{} / {}", s.live.left, s.live.right),
+            format!("{} / {}", s.live.pulses[0], s.live.pulses[1]),
             matches!(bus, 6 | 7),
         ),
         (
@@ -688,8 +688,8 @@ fn map(
     h: f64,
     walls_only: bool,
 ) {
-    let m = s.view.map;
-    if m.width == 0 || m.height == 0 || s.view.grid.is_empty() {
+    let m = &s.map;
+    if m.is_empty() {
         p.paragraph(
             left + w / 2.,
             top + h / 2. - 16.,
@@ -704,25 +704,24 @@ fn map(
         );
         return;
     }
-    let z = ((w - 16.) / m.width as f64).min((h - 16.) / m.height as f64);
-    let (sn, cs) = m.angle.sin_cos();
+    let (width, height) = (f64::from(m.head.width), f64::from(m.head.height));
+    let z = ((w - 16.) / width).min((h - 16.) / height);
     let at = |x: f64, y: f64| {
         if let Some(pr) = projection {
-            pr.at(cs * x - sn * y + m.tx, sn * x + cs * y + m.ty, 0.)
+            let (x, y) = m.place(x, y);
+            pr.at(x, y, 0.)
         } else {
             (
-                left + w / 2. + (512. + x * 20. - m.x as f64 - m.width as f64 / 2.) * z,
-                top + h / 2. - (512. + y * 20. - m.y as f64 - m.height as f64 / 2.) * z,
+                left + w / 2. + ((x - m.head.left) / m.head.cell - width / 2.) * z,
+                top + h / 2. - ((y - m.head.bottom) / m.head.cell - height / 2.) * z,
             )
         }
     };
     // Floor cells of a room are coded from 8 up.
-    let mut grid = s.view.grid.clone();
+    let mut grid = m.grid.clone();
     for (i, v) in grid.iter_mut().enumerate() {
         if *v >= 2 {
-            let room = s
-                .view
-                .room(m.x + i as u32 % m.width, m.y + i as u32 / m.width);
+            let room = m.room(i);
             if room != 0 {
                 *v = 7 + room;
             }
@@ -731,8 +730,11 @@ fn map(
     cells(
         p,
         &grid,
-        m.width as usize,
-        |x, y| at((x + m.x as f64 - 512.) / 20., (y + m.y as f64 - 512.) / 20.),
+        m.head.width as usize,
+        |x, y| {
+            let (x, y) = m.corner(x, y);
+            at(x, y)
+        },
         |v| match v {
             1 => Some(if walls_only { Blue } else { Text }),
             2 if !walls_only => Some(Sea),
@@ -740,21 +742,22 @@ fn map(
             _ => None,
         },
     );
-    for pair in s.view.route.windows(2) {
-        let pos = |n: usize| at(pair[n][0] as f64 / 1000., pair[n][1] as f64 / 1000.);
-        p.line(pos(0), pos(1), Blue, 1.7)
+    for pair in m.path.windows(2) {
+        p.line(
+            at(pair[0][0], pair[0][1]),
+            at(pair[1][0], pair[1][1]),
+            Blue,
+            1.7,
+        )
     }
-    let r = s.view.rooms;
-    for label in &s.view.room_labels {
-        let (x, y) = at(
-            (f64::from(r.x + label.column) + 0.5 - 512.) / 20.,
-            (f64::from(r.y + label.row) + 0.5 - 512.) / 20.,
-        );
+    for label in &m.labels {
+        let (x, y) = m.corner(f64::from(label.column) + 0.5, f64::from(label.row) + 0.5);
+        let (x, y) = at(x, y);
         p.rounded((x - 8., y - 8.), 16., 16., Card);
         p.text((x, y - 7.), &label.id.to_string(), 11., Text, 0.5);
     }
-    if m.flags & 1 != 0 {
-        p.disc(at(m.x_mm / 1000., m.y_mm / 1000.), 4., Gold)
+    if m.head.pose_valid == 1 {
+        p.disc(at(m.head.x, m.head.y), 4., Gold)
     }
     if w > 400. {
         p.label(16., h - 24., &s.scope_summary(false), Text)
@@ -810,12 +813,12 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         }
     }
     if f.map >= 2 {
-        if s.view.map.flags & 4 != 0 {
+        if s.map.fitted() {
             map(p, s, Some(&pr), (0., 0.), w, h, false)
         } else {
             p.label(14., h - 26., &s::map_move_further(), Muted)
         }
-    } else if f.robot && s.view.map.flags & 4 != 0 && !(f.solid && f.iso) {
+    } else if f.robot && s.map.fitted() && !(f.solid && f.iso) {
         map(p, s, Some(&pr), (0., 0.), w, h, true)
     }
     if f.segments {
@@ -829,7 +832,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     // A solid renderer drew the trail, the rays and the robot with depth.
     if f.coverage && !f.solid {
         let at = |q: [f32; 3]| pr.at(q[0] as f64, q[1] as f64, q[2] as f64);
-        for (i, marks) in s.view.marks.iter().enumerate() {
+        for (i, marks) in s.motion.marks.iter().enumerate() {
             for (a, b) in marks
                 .iter()
                 .zip(marks.iter().skip(1))
@@ -844,7 +847,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     }
     if f.rays && !f.solid {
         for ray in s.active_rays() {
-            let [x, y, a, b, d] = ray.points;
+            let ([x, y], [a, b], d) = (ray.from, ray.to, ray.metres);
             p.line(flat(x, y), flat(a, b), Ray, 0.55);
             if d > 0. {
                 p.disc(flat(a, b), 1.2, Gold)
@@ -852,7 +855,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         }
     }
     if f.trail && !f.solid {
-        for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {
+        for (&[x, y], &[u, v]) in s.trail.iter().zip(s.trail.iter().skip(1)) {
             p.line(flat(x, y), flat(u, v), Blue, 2.4)
         }
     }
@@ -866,10 +869,11 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         p.label(c.0 + 9., c.1 - 20., &s::mech_dock(), Green)
     }
     let r = s.live;
-    let (x, y) = s.geometry.shell_centre(r.x, r.y, r.yaw);
+    let [px, py, yaw] = r.pose;
+    let (x, y) = s.geometry.shell_centre(px, py, yaw);
     let (x, y) = flat(x, y);
     let radius = (s.geometry.radius * pr.z).max(6.);
-    let a = -r.yaw - pr.angle;
+    let a = -yaw - pr.angle;
     let at = |q: f64, t: f64| (x + radius * q * t.cos(), y + radius * pr.tilt * q * t.sin());
     let ring: [P; 48] = std::array::from_fn(|i| at(1., i as f64 * TAU / 48.));
     if !f.solid {
@@ -907,7 +911,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         p.label(
             px + 7.,
             py + 5.,
-            &format!("BUMP · {:.2} s", r.ticks as f64 / crate::HZ),
+            &format!("BUMP · {:.2} s", r.ns as f64 / 1e9),
             Red,
         )
     }
@@ -949,7 +953,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
 pub fn inset(s: &Session, w: f64, h: f64) -> Option<(f64, f64, f64, f64)> {
     (w > 535. && h > 310.).then(|| {
         let width = (w * 0.29).clamp(190., 268.);
-        let height = if s.view.grid.is_empty() {
+        let height = if s.map.grid.is_empty() {
             79.
         } else {
             (h * 0.42).min(225.)
@@ -987,12 +991,12 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
         |x, y| flat(x * s.scene.cell, y * s.scene.cell),
         |v| (v == b'#').then_some(wall),
     );
-    for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {
+    for (&[x, y], &[u, v]) in s.trail.iter().zip(s.trail.iter().skip(1)) {
         p.line(flat(x, y), flat(u, v), Green, 2.)
     }
     if pane == 0 {
-        p.disc(flat(s.live.x, s.live.y), 4., Green)
-    } else if s.view.map.flags & 4 != 0 {
+        p.disc(flat(s.live.pose[0], s.live.pose[1]), 4., Green)
+    } else if s.map.fitted() {
         map(p, s, Some(&pr), (0., 0.), w, h, true)
     } else {
         p.center(w / 2., h / 2. - 8., &s::map_move_further(), Muted)
@@ -1065,9 +1069,9 @@ pub fn laser(p: &mut impl Surface, s: &Session, w: f64, h: f64, range: f64) {
         let (sn, cs) = (i as f64 * TAU / 12.).sin_cos();
         p.line((x, y), (x + cs * size, y + sn * size), Grid, 1.);
     }
-    let (sn, cs) = s.live.yaw.sin_cos();
+    let (sn, cs) = s.live.pose[2].sin_cos();
     for ray in s.active_rays() {
-        let [a, b, u, v, d] = ray.points;
+        let ([a, b], [u, v], d) = (ray.from, ray.to, ray.metres);
         if d <= 0. {
             continue;
         }
@@ -1115,7 +1119,7 @@ mod tests {
             let geometry = crate::geometry::read(robot.name).unwrap();
             let mut drawn = Recorded::default();
             let height = twin_height(&geometry);
-            sensors(&mut drawn, &geometry, Live::default(), 420., height);
+            sensors(&mut drawn, &geometry, LiveRow::default(), 420., height);
             let (x, y) = drawn.front;
             for &(a, b) in &drawn.lines {
                 for i in 0..=400 {

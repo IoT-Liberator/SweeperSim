@@ -238,7 +238,7 @@ fn rotate(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
 
 /// The mechanical description of a robot as its SDF file gives it. Poses
 /// are `[x, y, z, roll, pitch, yaw]`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     pub name: String,
     /// `sim:profile`: the number recordings and the
@@ -278,7 +278,7 @@ pub struct Model {
     pub floor_friction: Vec<(String, [f64; 2])>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Link {
     pub name: String,
     /// Link frame in the model frame.
@@ -291,7 +291,7 @@ pub struct Link {
     pub collisions: Vec<Collision>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Collision {
     pub name: String,
     /// Shape frame in the link frame. A cylinder's axis is the frame's Z.
@@ -315,7 +315,7 @@ pub enum JointKind {
     Fixed,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Joint {
     pub name: String,
     pub kind: JointKind,
@@ -347,7 +347,7 @@ pub struct Joint {
     pub rotor_inertia: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Sensor {
     pub name: String,
     /// The SDF sensor type, such as `imu` or `lidar`.

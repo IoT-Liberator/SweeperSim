@@ -5,6 +5,7 @@
 //! Each vertex is a point in scene metres, a zero normal (drawn unlit) and a colour.
 use crate::{
     diagrams::Ink,
+    geometry::Drawn,
     scene_view::{Projection, SceneView},
     Session,
 };
@@ -68,7 +69,7 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
     // The scanner's plane; without a scanner the map lies with the trail.
     let plane = s.geometry.lidar.as_ref().map_or(TRAIL, |l| l.position[2]);
     let px = 1. / pr.z;
-    for v in &s.view.soft[..s.view.triangles] {
+    for v in &s.soft {
         let tri = [1, 4, 7].map(|i| [v[i] as f64, v[i + 1] as f64, v[i + 2] as f64]);
         // The macOS skin: brown sack or grey upholstery, shaded flat per facet.
         let cloth: [u8; 3] = match (v[0] == 1., dark) {
@@ -97,7 +98,7 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
     }
     if f.coverage {
         let at = |q: [f32; 3]| [q[0] as f64, q[1] as f64, q[2] as f64 + 0.002];
-        for (i, marks) in s.view.marks.iter().enumerate() {
+        for (i, marks) in s.motion.marks.iter().enumerate() {
             for (a, b) in marks
                 .iter()
                 .zip(marks.iter().skip(1))
@@ -115,7 +116,7 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
         }
     }
     if f.trail {
-        for (&(x, y), &(u, v)) in s.trail.iter().zip(s.trail.iter().skip(1)) {
+        for (&[x, y], &[u, v]) in s.trail.iter().zip(s.trail.iter().skip(1)) {
             // Blue is the robot's own map and path while they are shown.
             let ink = if f.robot { Ink::Green } else { Ink::Blue };
             m.line([x, y, TRAIL], [u, v, TRAIL], 2.4 * px, ink)
@@ -126,7 +127,7 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
     }
     if f.rays {
         for ray in s.active_rays() {
-            let [x, y, a, b, d] = ray.points;
+            let ([x, y], [a, b], d) = (ray.from, ray.to, ray.metres);
             // Start outside the body: hundreds of rays meeting at the turret
             // would otherwise cover the robot.
             let length = (a - x).hypot(b - y);
@@ -142,39 +143,38 @@ pub fn triangles(s: &Session, f: SceneView, pr: &Projection, dark: bool) -> Vec<
     }
     // In the isometric view the robot's map lies at the height its scanner
     // sees, so that the scene hides it as it hides everything else.
-    let map = s.view.map;
-    if f.robot && f.iso && map.flags & 4 != 0 && map.width != 0 {
-        let (sn, cs) = map.angle.sin_cos();
-        let place =
-            |x: f64, y: f64, z: f64| [cs * x - sn * y + map.tx, sn * x + cs * y + map.ty, z];
-        let cell = |v: u32| (f64::from(v) - 512.) / 20.;
-        for (i, _) in s.view.grid.iter().enumerate().filter(|(_, v)| **v == 1) {
-            let (x, y) = (
-                cell(map.x + i as u32 % map.width),
-                cell(map.y + i as u32 / map.width),
-            );
-            let (u, v) = (x + 0.05, y + 0.05);
+    let map = &s.map;
+    if f.robot && f.iso && map.fitted() && map.head.width != 0 {
+        let place = |x: f64, y: f64, z: f64| {
+            let (x, y) = map.place(x, y);
+            [x, y, z]
+        };
+        let width = map.head.width as usize;
+        for (i, _) in map.grid.iter().enumerate().filter(|(_, v)| **v == 1) {
+            let (x, y) = map.corner((i % width) as f64, (i / width) as f64);
+            let (u, v) = (x + map.head.cell, y + map.head.cell);
             m.quad(
                 [(x, y), (u, y), (u, v), (x, v)].map(|(x, y)| place(x, y, plane)),
                 Ink::Blue,
             );
         }
-        let metres = |p: [f32; 2]| place(f64::from(p[0]) / 1000., f64::from(p[1]) / 1000., TRAIL);
-        for pair in s.view.route.windows(2) {
+        let metres = |p: [f64; 2]| place(p[0], p[1], TRAIL);
+        for pair in map.path.windows(2) {
             m.line(metres(pair[0]), metres(pair[1]), 1.7 * px, Ink::Blue);
         }
-        if map.flags & 1 != 0 {
-            let [x, y, _] = place(f64::from(map.x_mm) / 1000., f64::from(map.y_mm) / 1000., 0.);
+        if map.head.pose_valid == 1 {
+            let [x, y, _] = place(map.head.x, map.head.y, 0.);
             m.disc([x, y, plane], 4. * px, Ink::Gold);
         }
     }
     let r = s.live;
     if f.contacts && r.bumper != 0 {
-        let (x, y) = s.geometry.shell_centre(r.x, r.y, r.yaw);
+        let [px0, py0, yaw] = r.pose;
+        let (x, y) = s.geometry.shell_centre(px0, py0, yaw);
         // Just outside the shell, so that it does not hide the arc.
         let radius = s.geometry.radius + 0.0055;
         let at = |i: f64| {
-            let (sn, cs) = (r.yaw - FRAC_PI_2 + std::f64::consts::PI * i / 24.).sin_cos();
+            let (sn, cs) = (yaw - FRAC_PI_2 + std::f64::consts::PI * i / 24.).sin_cos();
             [x + radius * cs, y + radius * sn, 0.07]
         };
         for i in 0..24 {

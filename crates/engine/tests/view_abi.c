@@ -63,10 +63,6 @@ int main(int argc, char **argv) {
     assert(range.first==4 && range.end==36004);
     assert(sweepersim_native_view_sweeps_v1(v,UINT64_MAX,1,36003,&sweep,1,&range)==1);
     assert(sweep.tick==row.ticks && sweep.az>sweep.bz && sweep.tz!=0);
-    uint64_t revision=range.revision;
-    assert(!sweepersim_native_view_clear_coverage_v1(v));
-    assert(!sweepersim_native_view_sweeps_v1(v,UINT64_MAX,0,0,NULL,0,&range));
-    assert(!range.end && range.revision!=revision);
     for (int i=0;i<8;i++) {
         char text[128];
         assert(!sweepersim_native_view_observe_3d_v1(v,100+i,1,1,0,0,0,0));

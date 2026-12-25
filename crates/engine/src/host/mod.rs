@@ -451,7 +451,7 @@ pub struct ExampleFirmware {
 /// library is left out.
 pub fn read_firmware(libraries: &[PathBuf]) -> Vec<ExampleFirmware> {
     let read = |file: &PathBuf| {
-        let (boards, processors) = crate::library_runner::firmware::made_for(file)?;
+        let (boards, processors) = crate::library_runner::loaded::made_for(file)?;
         Some(ExampleFirmware { file: file.clone(), boards, processors })
     };
     libraries.iter().filter_map(read).collect()

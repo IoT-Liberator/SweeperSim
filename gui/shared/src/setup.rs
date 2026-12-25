@@ -5,11 +5,11 @@
 use crate::strings as s;
 use crate::{
     assets::ROBOTS,
-    beside,
-    catalog::{Form, Kind, Processor, Robot},
+    catalog::{Form, Processor, Robot},
     Result, Settings,
 };
 use std::path::{Path, PathBuf};
+use sweepersim_engine::host::ImageKind;
 
 /// A file a row asks for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -278,7 +278,7 @@ impl Setup {
         let sets = self.robot.choices.iter().map(|choice| {
             [MOTION, LINUX].map(
                 |slot| match self.processor(slot).map(|p| choice.get(&p.slot)) {
-                    Some(Some(Kind::Image)) => Fill::Image(0),
+                    Some(Some(ImageKind::Image)) => Fill::Image(0),
                     Some(None) if slot == LINUX && !choice.contains_key("all") => Fill::Bench,
                     _ => Fill::Library,
                 },
@@ -414,7 +414,7 @@ impl Setup {
                 .robot
                 .choices
                 .iter()
-                .any(|c| c.values().all(|k| *k == Kind::RegisterLibrary))
+                .any(|c| c.values().all(|k| *k == ImageKind::RegisterLibrary))
     }
 
     pub fn library_board(&self) -> bool {

@@ -14,17 +14,16 @@ pub const NUMBERS: Duration = Duration::from_millis(100);
 /// What of a session reaches the screen: equal while none of it changed.
 #[derive(Clone, PartialEq)]
 pub struct Shown {
-    epoch: u32,
     ticks: u64,
     pose: [u64; 3],
     motion: u64,
-    map: (u64, u32, u64),
+    map: u64,
     brush: u64,
     /// Lines the two consoles have been given.
-    printed: u64,
+    consoles: u64,
     counts: [u64; 13],
     last_event: Option<u64>,
-    scans: u64,
+    rays: (usize, Option<u64>),
     trail: (usize, Option<(u64, u64)>),
     core: BTreeMap<String, String>,
     error: String,
@@ -37,30 +36,25 @@ pub struct Shown {
 impl Shown {
     pub fn of(s: &Session) -> Self {
         Self {
-            epoch: s.live.epoch,
-            ticks: s.live.ticks,
-            pose: [s.live.x, s.live.y, s.live.yaw].map(f64::to_bits),
-            motion: s.view.motion.sequence,
-            map: (
-                s.view.map.revision,
-                s.view.map.points,
-                s.view.rooms.revision,
-            ),
-            brush: s.view.stats.brush_seconds.to_bits(),
-            printed: s.printed,
-            counts: s.counts,
-            last_event: s.events.back().map(|e| e.0),
-            scans: s.scans,
+            ticks: s.ticks(),
+            pose: s.live.pose.map(f64::to_bits),
+            motion: s.motion.latest.sequence,
+            map: s.map.revision,
+            brush: s.motion.stats().brush_seconds.to_bits(),
+            consoles: s.consoles.revision,
+            counts: s.transfers.counts,
+            last_event: s.transfers.events.back().map(|e| e.0),
+            rays: (s.rays.len(), s.rays.iter().map(|ray| ray.ns).max()),
             trail: (
                 s.trail.len(),
-                s.trail.back().map(|p| (p.0.to_bits(), p.1.to_bits())),
+                s.trail.last().map(|p| (p[0].to_bits(), p[1].to_bits())),
             ),
             core: s.core.clone(),
             error: s.error.clone(),
             reference: discriminant(&s.reference),
-            electrical: (s.view.electrical.count, s.view.electrical.tick),
+            electrical: (s.power.latest.count, s.power.latest.tick),
             bench: (s.stepping, s.awaiting),
-            gaps: s.gaps.len(),
+            gaps: s.transfers.gaps.len(),
         }
     }
 }

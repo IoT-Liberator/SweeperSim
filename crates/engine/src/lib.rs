@@ -8,6 +8,7 @@ compile_error!("the simulator runs on macOS, Linux and Windows");
 
 // The desktop apps' C interface.
 mod abi;
+mod ahead;
 mod bench;
 pub mod derived;
 mod dock;
@@ -39,6 +40,10 @@ mod world;
 mod test_files;
 
 pub use bench::commands;
+/// What a drawing of a run takes beside its rows.
+pub mod view {
+    pub use crate::abi::view::*;
+}
 pub(crate) use robot_classes::roborock_s50::mcu::{McuHalf, Options, CHAR_TICKS};
 #[cfg(test)]
 pub(crate) use robot_classes::roborock_s50::mcu::USART2;
@@ -51,6 +56,7 @@ pub use observe::physics_history;
 pub use observe::readouts::Readouts;
 pub use observe::true_pose as truth;
 pub use library_runner::names::is_board_signal;
+pub use sweepersim_parts::bmi160::counts as imu_counts;
 pub use library_runner::register_library as registers;
 pub use slam::record as slam_record;
 

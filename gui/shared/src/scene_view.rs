@@ -66,7 +66,7 @@ impl Projection {
             * f.zoom)
             .max(0.01);
         let (x, y) = if f.follow && s.live.sequence > 0 {
-            (s.live.x, s.live.y)
+            (s.live.pose[0], s.live.pose[1])
         } else {
             (a / 2., b / 2.)
         };

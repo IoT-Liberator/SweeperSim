@@ -4,66 +4,8 @@
 //! centre of the shell at floor level.
 use crate::strings as s;
 use crate::Result;
-use serde::Deserialize;
 use std::f64::consts::FRAC_PI_4;
-
-#[derive(Clone, Deserialize)]
-pub struct Geometry {
-    pub radius: f64,
-    /// How high the body reaches.
-    pub height: f64,
-    pub bumper_coverage: f64,
-    pub bumper_trigger: f64,
-    /// Left, right.
-    pub wheels: [Wheel; 2],
-    pub rangers: Vec<Ranger>,
-    pub lidar: Option<Lidar>,
-    pub imu: Option<[f64; 3]>,
-    pub dock_receivers: Vec<[f64; 3]>,
-    /// None without one, or under an attached mop that covers it.
-    pub main_brush: Option<MainBrush>,
-    pub side_brushes: Vec<SideBrush>,
-    /// The fastest the maker's firmware drives: m/s forward and rad/s of turn.
-    pub drive_limits: Option<[f64; 2]>,
-}
-#[derive(Clone, Copy, Deserialize)]
-pub struct MainBrush {
-    pub rpm: f64,
-}
-#[derive(Clone, Copy, Deserialize)]
-pub struct SideBrush {
-    pub rpm_normal: f64,
-}
-#[derive(Clone, Deserialize)]
-pub struct Wheel {
-    pub position: [f64; 3],
-    pub radius: f64,
-    pub width: f64,
-    pub ticks_per_rev: f64,
-    pub sample_hz: Option<f64>,
-}
-#[derive(Clone, Copy, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum RangerKind {
-    Floor,
-    Wall,
-    Proximity,
-}
-/// A floor, wall or proximity sensor.
-#[derive(Clone, Deserialize)]
-pub struct Ranger {
-    pub name: String,
-    pub kind: RangerKind,
-    pub position: [f64; 3],
-    pub yaw: f64,
-}
-#[derive(Clone, Deserialize)]
-pub struct Lidar {
-    pub position: [f64; 3],
-    pub turret_radius: Option<f64>,
-    /// How many ranges a turn gives.
-    pub samples: usize,
-}
+pub use sweepersim_engine::session::{Geometry, Lidar, Ranger, RangerKind, Wheel};
 
 /// The sensor channels are bound by the order of the description: floor
 /// sensors left front, right front, left side, right side; wheels left, right.
@@ -92,16 +34,22 @@ pub fn read(value: &str) -> Result<Geometry> {
     Ok(crate::catalog::robot(value)?.geometry)
 }
 
-impl Geometry {
+/// What the drawings work out from the geometry.
+pub trait Drawn {
     /// Where the shell's centre is for a pose, which is the drive axle's.
-    pub fn shell_centre(&self, x: f64, y: f64, yaw: f64) -> (f64, f64) {
+    fn shell_centre(&self, x: f64, y: f64, yaw: f64) -> (f64, f64);
+    /// One callout per part the robot has: left column, then right, each from
+    /// the front to the back.
+    fn callouts(&self) -> Vec<Callout>;
+}
+
+impl Drawn for Geometry {
+    fn shell_centre(&self, x: f64, y: f64, yaw: f64) -> (f64, f64) {
         let axle = self.wheels[0].position[0];
         (x - axle * yaw.cos(), y - axle * yaw.sin())
     }
 
-    /// One callout per part the robot has: left column, then right, each from
-    /// the front to the back.
-    pub fn callouts(&self) -> Vec<Callout> {
+    fn callouts(&self) -> Vec<Callout> {
         let mut all = Vec::new();
         // A part on the centre line goes left, the scanner right.
         let mut add = |name: String, part: Part, at: [f64; 2]| {

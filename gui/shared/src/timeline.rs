@@ -38,7 +38,13 @@ impl Session {
     pub fn byte_rows(&self, review: u64, mcu: bool, linux: bool) -> String {
         // Newest first. An unrecorded span is a line of its own between the
         // transfers on either side of it.
-        let mut spans = self.gaps.iter().rev().filter(|g| g.0 <= review).peekable();
+        let mut spans = self
+            .transfers
+            .gaps
+            .iter()
+            .rev()
+            .filter(|g| g.0 <= review)
+            .peekable();
         let ms = |tick: u64| tick as f64 / (HZ / 1000.);
         let words = |g: &(u64, Option<u64>)| match g.1 {
             Some(to) => {
@@ -52,6 +58,7 @@ impl Session {
         };
         let mut lines = Vec::new();
         for v in self
+            .transfers
             .events
             .iter()
             .rev()
@@ -84,17 +91,21 @@ impl Session {
             return u64::MAX;
         }
         let end = self
-            .live
-            .ticks
-            .max(self.events.back().map(|e| e.0).unwrap_or(0));
-        let begin = self.events.front().map(|e| e.0).unwrap_or(0).min(end);
+            .ticks()
+            .max(self.transfers.events.back().map(|e| e.0).unwrap_or(0));
+        let begin = self
+            .transfers
+            .events
+            .front()
+            .map(|e| e.0)
+            .unwrap_or(0)
+            .min(end);
         begin + ((end - begin) as f64 * position.max(0.)) as u64
     }
     pub fn lanes(&self, review: u64, span: f64, mcu: bool, linux: bool) -> Vec<Lane> {
         let end = review.min(
-            self.live
-                .ticks
-                .max(self.events.back().map(|e| e.0).unwrap_or(0)),
+            self.ticks()
+                .max(self.transfers.events.back().map(|e| e.0).unwrap_or(0)),
         );
         let range = ((span * HZ) as u64).max(1);
         let start = end.saturating_sub(range);
@@ -104,7 +115,7 @@ impl Session {
         let mut markers: [Vec<(f64, u64)>; CHANNEL_COUNT] = Default::default();
         let mut last: [Option<(u64, u64)>; CHANNEL_COUNT] = Default::default();
         let mut older = 0;
-        for e in self.events.iter().rev() {
+        for e in self.transfers.events.iter().rev() {
             if e.0 < start {
                 older += 1;
                 if older > LOOKBACK {
@@ -136,6 +147,7 @@ impl Session {
                     // Not one from before an unrecorded span.
                     .filter(|&(tick, _)| {
                         !self
+                            .transfers
                             .gaps
                             .iter()
                             .any(|g| g.0 < end && g.1.is_none_or(|to| to > tick))
@@ -145,6 +157,7 @@ impl Session {
                 linux: i >= 10,
                 markers: std::mem::take(&mut markers[i]),
                 gaps: self
+                    .transfers
                     .gaps
                     .iter()
                     .filter(|g| g.0 < end && g.1.unwrap_or(end) > start)
@@ -163,13 +176,14 @@ impl Session {
         if position >= 1. {
             return u64::MAX;
         }
-        let t = self.view.stats;
+        let t = self.motion.stats();
         t.first + (t.last.saturating_sub(t.first) as f64 * position.max(0.)) as u64
     }
     pub fn recent(&self, channel: usize) -> String {
         let mut lines = vec![channel_name(channel)];
         lines.extend(
-            self.events
+            self.transfers
+                .events
                 .iter()
                 .rev()
                 .filter(|v| v.1 == channel)
@@ -197,9 +211,9 @@ pub struct Plot {
 }
 impl Session {
     pub fn plots(&self, tick: u64, span: u64, sample_count: usize) -> Vec<Plot> {
-        let end = tick.min(self.view.stats.last);
+        let end = tick.min(self.motion.stats().last);
         let samples = self
-            .view
+            .motion
             .history(end.saturating_sub(span), end, sample_count);
         if samples.len() < 2 {
             return Vec::new();
@@ -218,9 +232,9 @@ impl Session {
             let pairs: Vec<_> = samples
                 .iter()
                 .map(|r| match i {
-                    0 => [r.speed_l, r.speed_r],
-                    1 => [r.spring_l * 1e3, r.spring_r * 1e3],
-                    2 => [r.load_l, r.load_r],
+                    0 => r.speed,
+                    1 => r.suspension.map(|m| m * 1e3),
+                    2 => r.load,
                     _ => [r.roll.to_degrees(), r.pitch.to_degrees()],
                 })
                 .collect();
@@ -235,7 +249,7 @@ impl Session {
                 title: name.clone(),
                 keys,
                 samples: pairs,
-                seconds: (samples[samples.len() - 1].ticks - samples[0].ticks) as f64 / HZ,
+                seconds: (samples[samples.len() - 1].ns - samples[0].ns) as f64 / 1e9,
                 scale: max,
             });
         }

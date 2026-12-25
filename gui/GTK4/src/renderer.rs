@@ -15,7 +15,7 @@ use sweepersim_gui_shared::{
     robot_model::{self, Mat4, Model, Vec3, MAX_ID},
     scene_overlay,
     scene_view::{Projection, SceneView},
-    Physics, Result, Session,
+    PhysicsRow, Result, Session,
 };
 #[link(name = "GL")]
 unsafe extern "C" {
@@ -202,7 +202,7 @@ impl Renderer {
             self.attributes(true);
             gl::DrawArrays(gl::TRIANGLES, 0, mesh.len() as i32);
             robot.bind();
-            let read = robot.load(run.view.motion.model.clamp(1, MAX_ID))?;
+            let read = robot.load(run.motion.latest.model.clamp(1, MAX_ID))?;
             if let Some(model) = robot.model.as_ref().filter(|_| read) {
                 robot.draw(camera, projection.eye(), &model.in_scene(run)?);
             }
@@ -226,7 +226,7 @@ impl Renderer {
         &mut self,
         c: Camera,
         aspect: f32,
-        p: &Physics,
+        p: &PhysicsRow,
         live: bool,
         time: [f64; 2],
     ) -> Result<bool> {
@@ -388,7 +388,7 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
                 }
             }
         } else {
-            let p = st.run.as_ref().map(|e| e.view.motion).unwrap_or_default();
+            let p = st.run.as_ref().map(|e| e.motion.latest).unwrap_or_default();
             let live = st.run.as_ref().is_some_and(|e| e.running());
             let seconds = st
                 .run

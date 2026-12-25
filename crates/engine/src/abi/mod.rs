@@ -7,4 +7,4 @@
 mod catalog;
 pub(crate) mod native;
 mod session;
-mod view;
+pub(crate) mod view;

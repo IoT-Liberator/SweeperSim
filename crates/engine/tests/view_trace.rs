@@ -49,7 +49,6 @@ extern "C" {
         keep: u64,
         span: *mut Span,
     ) -> i32;
-    fn sweepersim_native_view_trace_counts_v1(t: Handle, out: *mut u64) -> i32;
     fn sweepersim_native_view_trace_csv_v1(
         format: u32,
         p: *const c_void,
@@ -122,9 +121,6 @@ fn batch_larger_than_retention_same_tick_console_and_two_sessions() {
             events[..3],
             [[99, 1, 65, 0], [99, 1, 13, 0], [99, 1, 66, 0]]
         );
-        let mut counters = [0u64; 15];
-        assert_eq!(sweepersim_native_view_trace_counts_v1(a, counters.as_mut_ptr()), 0);
-        assert_eq!((counters[1], counters[9], counters[12]), (3, 1, 230));
         let mut next = [[100, 1, 10, 0]];
         assert_eq!(
             sweepersim_native_view_trace_push_v1(a, next.as_mut_ptr(), 1, 0x1ffe, 4, 2, &mut span),

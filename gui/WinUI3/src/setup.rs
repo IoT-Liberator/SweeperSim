@@ -424,7 +424,7 @@ impl Screen {
         let result = (|| -> Result<String> {
             match cmd {
                 "Settings" => {
-                    self.populate(&self.sim.config.repeat())?;
+                    self.populate(&self.settings.repeat())?;
                     self.settings_page(true)?;
                     return Ok(s::settings_goes_on());
                 }

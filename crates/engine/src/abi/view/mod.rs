@@ -7,15 +7,21 @@ mod bench;
 mod clock;
 mod electrical;
 mod map;
-pub mod rig;
+mod rig;
 mod rows;
 mod scan;
 mod signals;
 mod trace;
 mod stream;
 use crate::tick;
+use crate::host::PhysicsRow;
 use crate::observe::physics_history::{PhysicsV1, SIZE};
-use electrical::{Electrical, Stream};
+use electrical::Stream;
+pub use electrical::{Compass, Electrical};
+pub use rig::rig_pose;
+pub use scan::reference_slice;
+pub use signals::Signals;
+pub use trace::events_csv;
 use crate::derived::RoomLabel;
 use map::{Map, MapInfo, RoomsInfo};
 use std::collections::VecDeque;
@@ -30,13 +36,13 @@ const SWEEPS: usize = 36_000;
 pub struct Stats {
     abi: u32,
     size: u32,
-    count: u32,
-    model: u32,
-    first: u64,
-    last: u64,
-    dropped: u64,
-    sequence: u64,
-    brush_seconds: f64,
+    pub count: u32,
+    pub model: u32,
+    pub first: u64,
+    pub last: u64,
+    pub dropped: u64,
+    pub sequence: u64,
+    pub brush_seconds: f64,
 }
 
 #[repr(C)]
@@ -56,11 +62,11 @@ pub struct Sweep {
 pub struct Sweep3 {
     abi: u32,
     size: u32,
-    tick: u64,
-    a: [f32; 3],
-    b: [f32; 3],
-    tip: [f32; 3],
-    join: u32,
+    pub tick: u64,
+    pub a: [f32; 3],
+    pub b: [f32; 3],
+    pub tip: [f32; 3],
+    pub join: u32,
 }
 impl Sweep3 {
     fn flat(self) -> Sweep {
@@ -80,9 +86,9 @@ impl Sweep3 {
 pub struct Range {
     abi: u32,
     size: u32,
-    revision: u64,
-    first: u64,
-    end: u64,
+    pub revision: u64,
+    pub first: u64,
+    pub end: u64,
 }
 
 #[derive(Default)]
@@ -141,13 +147,15 @@ impl View {
         self.rows.push_back(p);
         self.times.push_back(self.seconds);
     }
-    fn clear_coverage(&mut self) {
+    pub fn clear_coverage(&mut self) {
         self.sweeps.clear();
         self.revision = self.revision.wrapping_add(1);
         self.first = 0;
         self.last_time = None;
     }
-    fn observe(&mut self, t: f64, x: f64, y: f64, yaw: f64, pose: [f64; 3]) {
+    /// The robot was at `(x, y, yaw)` at `t` seconds, `pose` high, rolled and
+    /// pitched: the brushes paint where they swept while cleaning.
+    pub fn observe(&mut self, t: f64, x: f64, y: f64, yaw: f64, pose: [f64; 3]) {
         let tick = (t * tick::PER_SECOND as f64).round() as u64;
         let Some(i) = self
             .rows
@@ -225,6 +233,96 @@ impl View {
         }
         self.sweeps
             .push_back((tick, draw(b.hub), b.other.map(draw)));
+    }
+}
+
+impl View {
+    /// Take in physics steps.
+    pub fn push_rows(&mut self, rows: &[PhysicsRow]) {
+        for row in rows {
+            self.push(PhysicsV1::from(row));
+        }
+    }
+
+    /// Up to `n` of the steps between two MCU ticks, evenly spaced.
+    pub fn history(&self, start: u64, end: u64, n: usize) -> Vec<PhysicsRow> {
+        self.sampled(start, end, n).map(PhysicsRow::from).collect()
+    }
+
+    /// The newest step at or before the MCU tick, else the oldest held.
+    pub fn cursor(&self, tick: u64) -> Option<PhysicsRow> {
+        self.at(tick).map(PhysicsRow::from)
+    }
+
+    fn sampled(&self, start: u64, end: u64, n: usize) -> impl Iterator<Item = PhysicsV1> + '_ {
+        let lo = self.rows.partition_point(|p| p.ticks < start);
+        let hi = self.rows.partition_point(|p| p.ticks <= end).max(lo);
+        let n = (hi - lo).min(n);
+        (0..n).map(move |i| self.rows[if n == 1 { hi - 1 } else { lo + i * (hi - lo - 1) / (n - 1) }])
+    }
+
+    fn at(&self, tick: u64) -> Option<PhysicsV1> {
+        let n = self.rows.partition_point(|p| p.ticks <= tick);
+        self.rows.get(n.saturating_sub(1)).copied()
+    }
+
+    pub fn stats(&self) -> Stats {
+        let last = self.rows.back().copied().unwrap_or_default();
+        Stats {
+            abi: 1,
+            size: size_of::<Stats>() as u32,
+            count: self.rows.len() as u32,
+            model: last.model,
+            first: self.rows.front().map_or(0, |p| p.ticks),
+            last: last.ticks,
+            dropped: self.dropped,
+            sequence: last.sequence,
+            brush_seconds: self.seconds,
+        }
+    }
+
+    /// What a key the robot took does to the brushes (0 nothing, 1 toggles,
+    /// 2 stops, 3 and 4 start them); whether they run afterwards.
+    pub fn clean_command(&mut self, command: u32) -> Option<bool> {
+        match command {
+            0 => {}
+            1 => self.request_cleaning(!self.clean),
+            2 => self.request_cleaning(false),
+            3 | 4 => self.request_cleaning(true),
+            _ => return None,
+        }
+        Some(self.clean)
+    }
+
+    /// The brush marks of one side up to the MCU tick: what is held and where
+    /// the marks from `offset` on begin in it.
+    fn span(&self, tick: u64, side: u32, offset: u64) -> (Range, usize) {
+        let end = if side == 1 && self.sweeps.back().is_some_and(|p| p.2.is_none()) {
+            0
+        } else {
+            self.sweeps.partition_point(|p| p.0 <= tick)
+        };
+        let start = offset.saturating_sub(self.first).min(end as u64) as usize;
+        let size = size_of::<Range>() as u32;
+        (Range { abi: 1, size, revision: self.revision, first: self.first, end: self.first + end as u64 }, start)
+    }
+
+    /// The marks of `side` (0 left, 1 right) from the number `offset` on, up
+    /// to the MCU tick.
+    pub fn sweeps(&self, tick: u64, side: u32, offset: u64) -> (Range, Vec<Sweep3>) {
+        let (range, start) = self.span(tick, side, offset);
+        let end = (range.end - range.first) as usize;
+        let marks = self.sweeps.range(start..end).filter_map(|(_, a, b)| if side == 0 { Some(*a) } else { *b });
+        (range, marks.collect())
+    }
+
+    /// Take in the next bytes of a telemetry recording; false if they are none.
+    pub fn feed_telemetry(&mut self, bytes: &[u8]) -> bool {
+        self.stream.feed(bytes).is_some()
+    }
+
+    pub fn electrical(&self) -> Electrical {
+        self.stream.latest()
     }
 }
 
@@ -318,17 +416,7 @@ api!(sweepersim_native_view_cleaning_v1(v,active:u32){
     v.request_cleaning(active!=0);
     0
 });
-api!(sweepersim_native_view_clean_command_v1(v,command:u32){
-    match command {
-        0 => (),
-        1 => v.request_cleaning(!v.clean),
-        2 => v.request_cleaning(false),
-        3 | 4 => v.request_cleaning(true),
-        _ => return -1,
-    }
-    i32::from(v.clean)
-});
-api!(sweepersim_native_view_clear_coverage_v1(v){v.clear_coverage();0});
+api!(sweepersim_native_view_clean_command_v1(v,command:u32){v.clean_command(command).map_or(-1,i32::from)});
 api!(sweepersim_native_view_push_v1(v,rows:*const PhysicsV1,count:u32,dropped:u64){
     if count==0{return 0}
     if rows.is_null() || count as usize>LIMIT{return -1}
@@ -340,30 +428,23 @@ api!(sweepersim_native_view_push_v1(v,rows:*const PhysicsV1,count:u32,dropped:u6
 });
 api!(sweepersim_native_view_history_v1(v,start:u64,end:u64,out:*mut PhysicsV1,capacity:u32){
     if out.is_null() || capacity==0 || unsafe{(*out).size}!=SIZE || start>end{return -1}
-    let lo=v.rows.partition_point(|p|p.ticks<start);
-    let hi=v.rows.partition_point(|p|p.ticks<=end);
-    let n=(hi-lo).min(capacity as usize);
-    for i in 0..n {
-        let j=if n==1{hi-1}else{lo+i*(hi-lo-1)/(n-1)};
-        unsafe{out.add(i).write(v.rows[j])}
+    let mut n=0;
+    for row in v.sampled(start,end,capacity as usize) {
+        unsafe{out.add(n).write(row)}
+        n+=1;
     }
     n as i32
 });
 api!(sweepersim_native_view_cursor_v1(v,tick:u64,out:*mut PhysicsV1){
     if out.is_null() || unsafe{(*out).size}!=SIZE{return -1}
-    if v.rows.is_empty(){return 0}
-    let n=v.rows.partition_point(|p|p.ticks<=tick);
-    unsafe{out.write(v.rows[n.saturating_sub(1)])}
+    let Some(row)=v.at(tick) else{return 0};
+    unsafe{out.write(row)}
     1
 });
 api!(sweepersim_native_view_stats_v1(v,out:*mut Stats){
     let size=size_of::<Stats>() as u32;
     if out.is_null() || unsafe{(*out).size}!=size{return -1}
-    let last=v.rows.back().copied().unwrap_or_default();
-    let data=Stats{abi:1,size,count:v.rows.len() as u32,model:last.model,
-        first:v.rows.front().map_or(0,|p|p.ticks),last:last.ticks,dropped:v.dropped,
-        sequence:last.sequence,brush_seconds:v.seconds};
-    unsafe{out.write(data)}
+    unsafe{out.write(v.stats())}
     0
 });
 api!(sweepersim_native_view_observe_v1(v,t:f64,x:f64,y:f64,yaw:f64){
@@ -434,11 +515,11 @@ api!(sweepersim_native_view_brush_time_v1(v,tick:u64,out:*mut f64){
 });
 api!(sweepersim_native_view_telemetry_v1(v,data:*const u8,len:u32){
     if data.is_null()||len>4*1024*1024{return -1}
-    if v.stream.feed(unsafe{std::slice::from_raw_parts(data,len as usize)}).is_some(){0}else{-1}
+    if v.feed_telemetry(unsafe{std::slice::from_raw_parts(data,len as usize)}){0}else{-1}
 });
 api!(sweepersim_native_view_electrical_v1(v,out:*mut Electrical){
     if out.is_null()||unsafe{(*out).size}!=size_of::<Electrical>() as u32{return -1}
-    unsafe{out.write(v.stream.latest())}
+    unsafe{out.write(v.electrical())}
     0
 });
 api!(sweepersim_native_view_observe_3d_v1(v,t:f64,x:f64,y:f64,yaw:f64,z:f64,roll:f64,pitch:f64){
@@ -449,10 +530,9 @@ api!(sweepersim_native_view_observe_3d_v1(v,t:f64,x:f64,y:f64,yaw:f64,z:f64,roll
 api!(sweepersim_native_view_sweeps_v1(v,tick:u64,side:u32,offset:u64,out:*mut Sweep3,cap:u32,info:*mut Range){
     if side>1||info.is_null()||unsafe{(*info).size}!=size_of::<Range>() as u32||
         (cap!=0&&(out.is_null()||unsafe{(*out).size}!=size_of::<Sweep3>() as u32)){return -1}
-    let end=if side==1&&v.sweeps.back().is_some_and(|p|p.2.is_none()){0}
-        else {v.sweeps.partition_point(|p|p.0<=tick)};
-    let start=offset.saturating_sub(v.first).min(end as u64) as usize;
-    unsafe{info.write(Range{abi:1,size:size_of::<Range>() as u32,revision:v.revision,first:v.first,end:v.first+end as u64})}
+    let (range,start)=v.span(tick,side,offset);
+    let end=(range.end-range.first) as usize;
+    unsafe{info.write(range)}
     let n=(end-start).min(cap as usize);
     for (i,(_,a,b)) in v.sweeps.range(start..start+n).enumerate(){
         let row=if side==0{*a}else if let Some(q)=b{*q}else{return -1};

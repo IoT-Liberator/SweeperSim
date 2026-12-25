@@ -2,7 +2,7 @@
 //! Register libraries take the place of one processor's firmware on an
 //! emulated board and work on that processor's registers. They never see the
 //! world's body state, motor integration, map, or the other CPU's registers.
-use crate::messages::Message;
+use crate::messages::{Message, Term};
 use crate::library_runner::engine::Library;
 pub use sweepersim_firmware::registers::{PROFILE_S50 as S50, ROLE_AP as AP, ROLE_MCU as MCU, VERSION};
 use sweepersim_firmware::registers::{RegisterBus, READY};
@@ -67,7 +67,7 @@ fn other_kind(library: &Library, path: &Path) -> String {
     let file = &path.display().to_string();
     if library.symbol(crate::library_runner::outdated::REGISTERS).is_ok() {
         Message::LibraryRegistersOutdated { file }.text()
-    } else if library.symbol(crate::library_runner::firmware::EXPORT).is_ok() {
+    } else if library.symbol(crate::library_runner::loaded::EXPORT).is_ok() {
         Message::LibraryIsFirmware { file }.text()
     } else {
         Message::LibraryNotRegisters { file }.text()
@@ -100,9 +100,9 @@ impl RegisterLibrary {
             };
             let supports: Supports = std::mem::transmute(supports);
             if supports(profile, role) != 1 {
-                return Err(format!(
-                    "unsupported processor profile {profile} role {role}"
-                ));
+                let processor = if role == AP { Term::LinuxCpu } else { Term::Mcu }.text();
+                let file = &path.display().to_string();
+                return Err(Message::LibraryRegistersOther { file, processor }.text());
             }
             let create: Create = std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_create\0")?);
             let step: Step = std::mem::transmute(library.symbol(b"sweepersim_register_library_v1_step\0")?);

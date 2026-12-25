@@ -4,27 +4,27 @@
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Compass {
-    tick: u64,
-    ap: u64,
-    gain: f64,
-    x: i16,
-    y: i16,
-    z: i16,
-    addr: u8,
-    meta: u8,
+    pub tick: u64,
+    pub ap: u64,
+    pub gain: f64,
+    pub x: i16,
+    pub y: i16,
+    pub z: i16,
+    pub addr: u8,
+    pub meta: u8,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Electrical {
     abi: u32,
     pub(super) size: u32,
-    epoch: u32,
-    flags: u32,
-    count: u32,
-    available: u32,
-    tick: u64,
-    values: [f32; 18],
-    compass: [Compass; 2],
+    pub epoch: u32,
+    pub flags: u32,
+    pub count: u32,
+    pub available: u32,
+    pub tick: u64,
+    pub values: [f32; 18],
+    pub compass: [Compass; 2],
 }
 #[derive(Default)]
 pub(super) struct Stream {

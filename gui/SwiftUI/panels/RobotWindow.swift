@@ -260,7 +260,7 @@ struct SyncChip: View {
         element(L.termMcu, run.running ? .ok : .idle)
         element(L.termLinuxCpu, nil)
         Text(L.statusNotSimulated).foregroundStyle(.secondary)
-        if run.running, let speed = run.effectiveSpeed {
+        if run.running, let speed = run.shownSpeed {
           Text(String(format: "%.2f×", speed)).monospacedDigit().bold()
         }
       }
@@ -280,7 +280,7 @@ struct SyncChip: View {
       element(L.termLinuxCpu, verdict)
       if verdict == .lagging { Text(L.statusSyncLagging).foregroundStyle(Theme.danger) }
       if run.running {
-        if let speed = run.effectiveSpeed {
+        if let speed = run.shownSpeed {
           Text(String(format: "%.2f×", speed)).monospacedDigit().bold()
         } else {
           Text(L.sensorValueNoSignal).foregroundStyle(.secondary)

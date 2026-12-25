@@ -3,7 +3,7 @@
 //! order, and find the first output that differs. Open loop: the world does
 //! not react to what the new build commands.
 use crate::messages::Message;
-use crate::library_runner::firmware::Loaded;
+use crate::library_runner::loaded::Loaded;
 use std::path::{Path, PathBuf};
 use sweepersim_firmware::recording::{Recording};
 

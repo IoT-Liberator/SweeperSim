@@ -112,6 +112,13 @@ final class LinuxRun {
     didSet { if paused != oldValue { effectiveSpeed = nil } }
   }
   private(set) var effectiveSpeed: Double?
+  /// The speed the label shows: the one reached when it falls short of the one
+  /// asked for. Less than a twentieth short is the measure's own error.
+  var shownSpeed: Double? {
+    let asked = isBenchRun ? benchSpeed : 1
+    // No speed asked for: as fast as it goes.
+    return effectiveSpeed.map { asked > 0 && $0 >= asked * 0.95 ? asked : $0 }
+  }
   private(set) var syncLagging: Bool?
   private(set) var syncGapMs: Double?
 
@@ -264,7 +271,11 @@ final class LinuxRun {
   private(set) var benchBusy = false
   /// Emulated time per real time of a running bench, as far as the Mac keeps up.
   var benchSpeed = 1.0 {
-    didSet { if benchSpeed != oldValue, isBenchRun { send(.pace(benchSpeed)) } }
+    didSet {
+      guard benchSpeed != oldValue, isBenchRun else { return }
+      send(.pace(benchSpeed))
+      effectiveSpeed = nil
+    }
   }
   private var benchRequest: (request: SessionRequest, library: URL)?
   /// The ticks a step is to bring the bench to.

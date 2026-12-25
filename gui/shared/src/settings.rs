@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the next session takes, and the saved paths of an emulated board.
+use crate::setup::File;
 use crate::strings as s;
-use crate::{err, example, library, root, Result};
+use crate::{err, example, library, recording, root, Result};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -169,12 +170,33 @@ impl Settings {
             ..self.clone()
         }
     }
+    /// Whether the run these settings ask for takes `file`: a library chosen
+    /// for another kind of run stays in the settings.
+    fn takes(&self, file: File) -> bool {
+        let whole = !self.whole.as_os_str().is_empty();
+        match file {
+            File::RobotLibrary => !self.board() && !self.bench(),
+            File::McuLibrary if self.board() => self.flash.as_os_str().is_empty(),
+            File::NavigationLibrary if self.board() => self.linux_library,
+            File::McuLibrary | File::NavigationLibrary => !self.bench() && !whole,
+            File::McuImage | File::BootDirectory | File::Kernel | File::LinuxImage => true,
+        }
+    }
     pub fn check(&self) -> Result<()> {
         let robot = crate::catalog::robot(self.robot_value())?;
         if self.board() || self.bench() {
             if let Some(why) = robot.libraries_only {
                 return Err(why);
             }
+        }
+        let absent = File::ALL
+            .into_iter()
+            .filter(|file| self.takes(*file))
+            .map(|file| file.of_settings(self))
+            .chain([&self.scene])
+            .find(|path| !path.as_os_str().is_empty() && !path.exists());
+        if let Some(path) = absent {
+            return Err(s::error_missing_file(&path.display().to_string()));
         }
         if self.board() {
             self.validate_board()?;
@@ -200,9 +222,7 @@ impl Settings {
         if self.bench() && !self.record.as_os_str().is_empty() {
             return Err(s::error_bench_no_record());
         }
-        if self.record.exists() {
-            return Err(s::error_new_recording());
-        }
+        recording::check_free(&self.record)?;
         Ok(())
     }
 }
@@ -318,5 +338,34 @@ mod tests {
             ..k10
         };
         assert!(s50.validate_board().is_err());
+    }
+
+    #[test]
+    fn a_chosen_file_that_is_not_there_is_named() {
+        let absent = PathBuf::from("no-such-file");
+        for cfg in [
+            Settings {
+                whole: absent.clone(),
+                ..Settings::example()
+            },
+            Settings {
+                scene: absent.clone(),
+                ..Settings::example()
+            },
+            Settings {
+                flash: absent.clone(),
+                ..Settings::example()
+            },
+        ] {
+            assert_eq!(cfg.check().unwrap_err(), "no-such-file does not exist.");
+        }
+    }
+
+    #[test]
+    fn a_file_the_run_does_not_take_may_be_gone() {
+        let mut bench = fixture("bench").unwrap();
+        bench.scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+        bench.whole = "no-such-file".into();
+        bench.check().unwrap();
     }
 }

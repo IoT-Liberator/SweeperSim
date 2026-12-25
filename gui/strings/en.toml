@@ -488,7 +488,7 @@ electrical = "Electrical"
 new_recording = "Choose a new recording with electrical channels in Session settings."
 no_counters = "No Linux CPU counters yet"
 current_rays = { args = { n = "int" }, plural = "n", one = "{n} ray", other = "{n} rays" }
-scans = { args = { n = "int" }, plural = "n", one = "{n} scan", other = "{n} scans" }
+events_lost = { args = { n = "int" }, plural = "n", one = "{n} event lost", other = "{n} events lost" }
 short = "Inspector"
 toggle = "Show or hide the inspector"
 
@@ -517,7 +517,6 @@ travel = "Travel"
 gyroscope = "Gyroscope"
 acceleration = "Acceleration"
 body = "Body"
-scan_batches = "Scan batches"
 bearing = "Bearing"
 plane = "Plane"
 bin = "Bin"
@@ -636,7 +635,7 @@ map_saving = "Map saving"
 map_saving_note = "The robot keeps its map and divides it into rooms after a full cleaning that ends on the dock."
 goes_on = "The current simulation continues until you start a new session."
 new_recording = "New recording (optional)"
-record_hint = "Choose a new file, or leave it empty. Recordings are never overwritten."
+record_hint = "Choose a new file, or leave it empty. A recording is two files: the telemetry and, beside it, the run's events (.jsonl). Neither overwrites a file."
 record_power = "Record electrical channels"
 processor = { args = { slot = "str" }, text = "Processor {slot}", comment = "A processor nobody has identified" }
 mcu_flash = "MCU flash image"
@@ -671,6 +670,8 @@ no_mcu_library = "Choose an MCU library."
 no_nav_library = "Choose a Linux library."
 no_boot = "Choose a Linux boot directory."
 new_recording = "Choose a new recording file."
+recording_exists = { args = { file = "str" }, text = "{file} is already there. Choose a new recording file." }
+recording_not_made = { args = { file = "str", why = "str" }, text = "{file} cannot be made: {why}" }
 power_needs_record = "Electrical channels need an emulated run and a recording."
 bench_no_record = "The MCU bench cannot record."
 run_failed = "The simulation stopped"
@@ -693,6 +694,7 @@ library_path = "The library path is invalid."
 live_stream = "Cannot read the live stream."
 model = "The robot model cannot be read."
 no_libraries = "Choose the firmware libraries."
+missing_file = { args = { file = "str" }, text = "{file} does not exist." }
 no_files = "Choose the scene and the files of both processors."
 no_robot = "The engine lists no robot."
 grid_only = "This scene only has a 2D grid."
@@ -740,7 +742,6 @@ missing_recording_header_or_index = "Missing recording header or index"
 incomplete_session = "Incomplete session"
 unknown_synthetic_probe = "Unknown synthetic probe"
 missing_profile_folder = "Missing profile folder"
-path_is_not_utf_8 = "Path is not UTF-8"
 invalid_scene = "Invalid scene"
 joint_transform_failed = "Joint transform failed"
 display_mesh_too_large = "Display mesh too large"
@@ -753,24 +754,8 @@ unknown_link = "Unknown link"
 bad_mesh_span = "Bad mesh span"
 incomplete_mesh = "Incomplete mesh"
 bad_texture_path = "Bad texture path"
-cannot_create_bench_view = "Cannot create bench view"
-too_many_bench_rays = "Too many bench rays"
-bench_scan_abi_mismatch = "Bench scan ABI mismatch"
-bench_drive_abi_mismatch = "Bench drive ABI mismatch"
 reference_scan_interrupted = "Reference scan interrupted"
-invalid_reference_dimensions = "Invalid reference dimensions"
 cannot_slice_this_mesh = "Cannot slice this mesh"
-invalid_lidar_bin_count = "Invalid LiDAR bin count"
-stream_creation_failed = "Stream creation failed"
-live_line_too_large = "Live line too large"
-live_stream_abi_mismatch = "Live stream ABI mismatch"
-trace_creation_failed = "Trace creation failed"
-trace_line_too_large = "Trace line too large"
-malformed_trace_line = "Malformed trace line"
-trace_batch_too_large = "Trace batch too large"
-trace_abi_mismatch = "Trace ABI mismatch"
-invalid_console_span = "Invalid console span"
-invalid_cleaning_command = "Invalid cleaning command"
 incomplete_power_stream = "Incomplete power stream"
 missing_electrical_channels = "Missing electrical channels"
 invalid_tlm2_stream = "Invalid TLM2 stream"
@@ -813,8 +798,9 @@ version = { args = { file = "str", version = "int", own = "int" }, text = "{file
 board = { args = { name = "str", boards = "str", has = "str" }, text = "{name} is for the board {boards}; this robot has {has}." }
 processor = { args = { name = "str", can = "str", processor = "str" }, text = "{name} can be {can}, not {processor}." }
 registers_outdated = { args = { file = "str" }, text = "{file} is a register library with names that SweeperSim no longer has. Rebuild it with sweepersim_registers.h; only names changed." }
-is_firmware = { args = { file = "str" }, text = "{file} is a firmware library: give it as library:{file}." }
-is_registers = { args = { file = "str" }, text = "{file} is a register library: give it as registers:{file}." }
+is_firmware = { args = { file = "str" }, text = "{file} is a firmware library, not a register library. Use it as a firmware library." }
+is_registers = { args = { file = "str" }, text = "{file} is a register library, not a firmware library. Use it as a register library." }
+registers_other = { args = { file = "str", processor = "str" }, text = "{file} is not a register library for the {processor} of this robot.", comment = "processor is term.linux_cpu or term.mcu" }
 not_registers = { args = { file = "str" }, text = "{file} does not export sweepersim_register_library_v1_supports, so it is not a register library." }
 
 [engine.image]

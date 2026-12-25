@@ -178,6 +178,11 @@ typedef struct {
  * both use the same file. Threads of your own may run only while step runs and
  * must have ended when stop returns. Never let an exception or panic out.
  *
+ * A library is loaded on the thread that then calls it, so what runs at load
+ * time (static initialisers, DllMain) runs there too. SweeperSim also loads one
+ * only to ask what it is, and then calls sweepersim_firmware alone: neither
+ * loading nor that function may count on a start.
+ *
  * The library must be complete in one file: beside it only the system's own
  * libraries are found. C++ on Linux: build with -fno-gnu-unique. */
 SWEEPERSIM_EXPORT const SweeperSimFirmware *sweepersim_firmware(void);

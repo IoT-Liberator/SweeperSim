@@ -41,8 +41,13 @@ pub fn example() -> PathBuf {
 /// them a robot is offered.
 pub(crate) const EXAMPLES: [&str; 3] = ["sweep_s50", "sweep_k10plus", "minimal_universal"];
 /// The smallest example: one library that is the whole robot, for any robot.
+#[cfg(not(test))]
 pub fn library() -> PathBuf {
     beside(&output(), "minimal_universal")
+}
+#[cfg(test)]
+pub fn library() -> PathBuf {
+    crate::test_libraries::built("minimal_universal")
 }
 /// The shared library `name` in `folder`, as this platform names it.
 pub(crate) fn beside(folder: &Path, name: &str) -> PathBuf {

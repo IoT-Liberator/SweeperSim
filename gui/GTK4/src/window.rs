@@ -347,8 +347,8 @@ impl Ui {
             ..
         } = &self.consoles;
         let Analyzer { bytes, cursor, .. } = &self.analyzer;
-        notice.set_label(&s.problem);
-        notice.set_visible(!s.problem.is_empty());
+        notice.set_label(s.warning());
+        notice.set_visible(!s.warning().is_empty());
         if let Some(e) = &s.run {
             let phase = e.phase();
             play.set_icon_name(if e.running() && !e.paused {
@@ -378,7 +378,7 @@ impl Ui {
             joints.set_label(&e.report(0, s.cursor));
             title.set_label(&format!(
                 "{}  ·  {}",
-                robot_model::title(e.view.motion.model.clamp(1, MAX_ID)),
+                robot_model::title(e.motion.latest.model.clamp(1, MAX_ID)),
                 phase
             ));
             cpu.set_label(&format!("{}   ·   {}", e.mode_name(), phase));
@@ -394,7 +394,7 @@ impl Ui {
                 }
             }
             for (i, l) in counts.iter().enumerate() {
-                l.set_label(&e.counts[i + 1].to_string());
+                l.set_label(&e.counts()[i + 1].to_string());
             }
             recent.set_label(&e.transfers(s.bus));
             let preview = robot_model::Preview::active(s.camera, e);
