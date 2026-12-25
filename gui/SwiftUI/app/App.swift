@@ -14,10 +14,6 @@ struct SweeperSimApp: App {
     signal(SIGPIPE, SIG_IGN)
   }
 
-  private func shutDown() {
-    ui?.run.stop()
-  }
-
   /// The reads take seconds: they have a thread of their own.
   private func start() async {
     let process = ProcessInfo.processInfo
@@ -29,7 +25,10 @@ struct SweeperSimApp: App {
       return builtIn
     }.value
     switch read {
-    case .success: ui = RobotUI()
+    case .success:
+      let made = RobotUI()
+      app.run = made.run
+      ui = made
     case .failure(let error): failure = error.localizedDescription
     }
   }
@@ -50,10 +49,8 @@ struct SweeperSimApp: App {
           ProgressView().frame(minWidth: 1100, minHeight: 700).task { await start() }
         }
       }
-      .onDisappear { shutDown() }
-      .onReceive(
-        NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
-      ) { _ in shutDown() }
+      // The window may close while another panel keeps the app running.
+      .onDisappear { ui?.run.stop() }
     }
     .windowToolbarStyle(.unified)
     .defaultSize(width: 1440, height: 900)
@@ -69,8 +66,4 @@ struct SweeperSimApp: App {
       if let ui { RobotCommands(ui: ui) }
     }
   }
-}
-
-final class Lifecycle: NSObject, NSApplicationDelegate {
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

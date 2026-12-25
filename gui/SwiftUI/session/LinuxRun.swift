@@ -58,6 +58,16 @@ private final class SessionLink: @unchecked Sendable {
   var failure: String?
 }
 
+/// An action that happens once, whoever asks first.
+@MainActor private final class Once {
+  private var action: (@MainActor () -> Void)?
+  init(_ action: @escaping @MainActor () -> Void) { self.action = action }
+  func call() {
+    action?()
+    action = nil
+  }
+}
+
 @MainActor @Observable
 final class LinuxRun {
   /// The robot and its processors, as the session screen left them.
@@ -727,6 +737,23 @@ final class LinuxRun {
     send(.stop, refused: { [self] in failure = $0 })
     stopping = true
     phase = L.phaseStopping
+  }
+
+  /// Stop the run for good, and call `closed` once the engine has closed its
+  /// files, or after `limit` seconds. It comes on the main thread, also while
+  /// AppKit waits there for the answer to a quit; nothing waits for it.
+  func shutDown(within limit: TimeInterval, _ closed: @escaping @MainActor () -> Void) {
+    stop()
+    let answer = Once(closed)
+    let timer = Timer(timeInterval: limit, repeats: false) { _ in MainActor.assumeIsolated { answer.call() } }
+    RunLoop.main.add(timer, forMode: .common)
+    // Behind everything the engine has been told, the stop last.
+    control.async {
+      CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
+        MainActor.assumeIsolated { answer.call() }
+      }
+      CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
   }
 
   func sendRobotKey(_ key: String) {

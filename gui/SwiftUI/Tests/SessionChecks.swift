@@ -804,6 +804,37 @@ struct SessionChecks {
     print("RECORDED_FAILURES_OK")
   }
 
+  /// A quit is answered once the run's files are whole, during the load and
+  /// while it runs.
+  @MainActor static func checkFilesClosedAtQuit(runtime: URL) async throws {
+    let fm = FileManager.default
+    let scratch = fm.temporaryDirectory.appendingPathComponent("quit \(UUID().uuidString)")
+    try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: scratch) }
+    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let library = runtime.deletingLastPathComponent().appendingPathComponent("libminimal_universal.dylib")
+    for (name, seconds) in [("loading", 0.0), ("running", 0.5)] {
+      let recordings = scratch.appendingPathComponent(name)
+      let run = LinuxRun()
+      run.launch(
+        SessionRequest(kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)]),
+        library: runtime, recordings: recordings)
+      if seconds > 0 { try await until { (run.virtualSeconds ?? 0) >= seconds } }
+      var answers = [(summed: Bool, indexed: Bool)]()
+      run.shutDown(within: 20) {
+        let files = (try? fm.contentsOfDirectory(at: recordings, includingPropertiesForKeys: nil)) ?? []
+        func bytes(_ kind: String) -> Data {
+          files.first { $0.pathExtension == kind }.flatMap { try? Data(contentsOf: $0) } ?? Data()
+        }
+        let last = String(decoding: bytes("jsonl"), as: UTF8.self).split(separator: "\n").last ?? ""
+        answers.append((last.contains("\"exit_code\""), bytes("tlm").suffix(8).elementsEqual("RSimIDX1".utf8)))
+      }
+      try await until { !answers.isEmpty && !run.running }
+      precondition(answers.count == 1 && answers[0].summed && answers[0].indexed, "\(name): \(answers)")
+    }
+    print("QUIT_OK the recording is whole when the quit is answered, loading and running")
+  }
+
   /// A run of the app and the same run on the command line record the same
   /// lines; only the summary's times differ.
   @MainActor static func checkRecordingEqualsCommandLine(runtime: URL, command: URL) async throws {
@@ -1160,6 +1191,7 @@ struct SessionChecks {
     if let viewLibrary { try checkEveryChoiceOpens(runtime: viewLibrary) }
     if let viewLibrary { try await checkProcessorSelection(runtime: viewLibrary) }
     if let viewLibrary { try await checkRecordedFailures(runtime: viewLibrary) }
+    if let viewLibrary { try await checkFilesClosedAtQuit(runtime: viewLibrary) }
     if let viewLibrary, let command = ProcessInfo.processInfo.environment["SWEEPERSIM_CLI"] {
       try await checkRecordingEqualsCommandLine(runtime: viewLibrary, command: URL(fileURLWithPath: command))
     }
