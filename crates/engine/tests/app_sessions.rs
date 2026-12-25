@@ -281,3 +281,18 @@ fn a_library_run_is_read_as_latest_states() {
     assert!(counters.iter().any(|row| row.name.starts_with(b"ticks\0") && row.value == 3000));
     assert!(derived.reachable_m2 > 1.0 && derived.covered_m2 > 0.0 && derived.ns == 3_000_000_000);
 }
+
+/// `session.h` compiles on its own, and its layouts are the engine's.
+#[test]
+fn the_header_declares_the_layouts_of_the_engine() {
+    let temp = Scratch::new();
+    let compiler = if cfg!(windows) { "clang" } else { "cc" };
+    let status = std::process::Command::new(compiler)
+        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-c"])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/session_layouts.c"))
+        .arg("-o")
+        .arg(temp.0.join("layouts.o"))
+        .status()
+        .expect("a C compiler");
+    assert!(status.success());
+}

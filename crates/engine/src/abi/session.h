@@ -122,7 +122,7 @@ int32_t sweepersim_wait_v1(sweepersim_session *session, uint64_t after, uint64_t
    in nanoseconds since the start; places are the scene's metres, angles are
    radians counterclockwise. */
 
-/* Latest state, and not a kind of rows: the run's text, the lines an app draws
+/* Neither shape, but a stream of bytes: the run's text, the lines an app draws
    from. For an MCU alone, one line of JSON state at each sample, pause and
    input. Returns bytes; *next is after plus them. It waits until there is some
    and returns 0 when the run has ended and everything was read. Once somebody
@@ -276,6 +276,7 @@ typedef struct {
 
 /* Latest state of sweepersim_triangle_v1: the soft bodies as they lie. */
 #define SWEEPERSIM_READ_SOFT_SKIN 12u
+#define SWEEPERSIM_TRIANGLES 32768u /* at most */
 typedef struct {
     float kind;
     float corners[9];
