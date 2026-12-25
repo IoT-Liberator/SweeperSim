@@ -68,19 +68,22 @@ Codes are 12-bit converter codes, 0 to 4095. `sweepersim_read` gives the unit sh
 | `battery.current.discharge` | A | for one code |
 | `battery.temperature.beta` | K | of the NTC |
 
-## The smallest duty that moves a wheel
+## From duty to speed
 
 A wheel stands still while the motor's torque is below the friction of its gearbox: below the duty
 `friction × resistance / (torque per ampere × supply)`, or for a description without a motor model
 `friction / stall torque`. Rolling, the casters and the floor add to that,
 and a turn on the spot takes more than straight driving, so start above the figure.
+From there to a duty of 1 the speed rises about evenly up to the top speed, which is measured by a
+run of the simulator, both wheels at 1, straight ahead on the default floor, with the battery as a session
+starts it. A real robot may differ.
 
-| Robot | Gearbox friction alone |
-|---|---|
-| `roborock_s50` | 0.15 (at 15.6 V) |
-| `roborock_s6_pure` | 0.15 |
-| `xiaomi_mijia_g1_mjstg1` | 0.15 |
-| `switchbot_k10_plus` | 0.13 (at 14.4 V) |
+| Robot | Gearbox friction alone | Top speed at full duty |
+|---|---|---|
+| `roborock_s50` | 0.15 (at 15.6 V) | 0.42 m/s |
+| `roborock_s6_pure` | 0.15 | 0.42 m/s |
+| `xiaomi_mijia_g1_mjstg1` | 0.15 | 0.30 m/s |
+| `switchbot_k10_plus` | 0.13 (at 14.4 V) | 0.32 m/s |
 
 ## The wall sensor
 
