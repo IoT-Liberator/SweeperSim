@@ -164,62 +164,7 @@ impl Robot {
             if sensor.name().starts_with("cliff_") {
                 cliff.push([x - axle, y]);
             } else if sensor.name() == "lds" {
-                let bins = sensor.num("lidar/scan/horizontal/samples")?;
-                let hz = sensor.num("update_rate")?;
-                if !(hz > 0.0) || bins < 1.0 || bins.fract() != 0.0 {
-                    return Err("LiDAR needs a positive scan rate and a whole sample count".into());
-                }
-                for e in sensor.elements().filter(|e| e.node.tag_name().namespace() == Some(SIM)) {
-                    match e.node.tag_name().name() {
-                        "blind_bins" => {
-                            let [first, last] = e.numbers()?;
-                            if [first, last].iter().any(|b| b.fract() != 0. || !(0.0..bins).contains(b)) {
-                                return Err(format!("{}: expected two sample indices in 0..{bins}", e.path));
-                            }
-                            cap.fixed.push((first as u64, last as u64));
-                        }
-                        "blind_sector_deg" => {
-                            let [centre, width] = e.numbers()?;
-                            cap.posts.push((centre.to_radians(), 0.5 * width.to_radians()));
-                        }
-                        "cap_radius" => cap.radius = e.number()?,
-                        "receiver_xy" => cap.receiver = Some(e.numbers()?),
-                        _ => {}
-                    }
-                }
-                // Both are absent on a scanner whose head is not known to
-                // have them: the lens then sits on the axis, with no timing.
-                let lens = match sensor.sim("lens_offset") {
-                    Ok(e) => {
-                        let [radius, degrees] = e.numbers()?;
-                        if !(0.0..0.05).contains(&radius) {
-                            return Err("LiDAR lens offset must be under 50 mm".into());
-                        }
-                        [radius, degrees.to_radians()]
-                    }
-                    Err(_) => [0.0; 2],
-                };
-                let sector_time = match sensor.sim("sector_time") {
-                    Ok(e) => e.number()?,
-                    Err(_) => 0.0,
-                };
-                if cap.fixed.is_empty() && !cap.posts.is_empty() &&
-                    (cap.radius <= lens[0] || cap.receiver.is_some_and(|[x, y]| x.hypot(y) >= cap.radius)) {
-                    return Err("LiDAR transmitter and receiver must lie inside the support circle".into());
-                }
-                if !(0.0..0.01).contains(&sector_time) {
-                    return Err("LiDAR sector time must be under 10 ms".into());
-                }
-                lidar = Some(lidar::Sensor {
-                    enabled: true,
-                    forward: x - axle,
-                    range: sensor.num("lidar/range/max")?,
-                    range_min: sensor.num("lidar/range/min")?,
-                    hz,
-                    bins: bins as u64,
-                    lens,
-                    sector_time,
-                });
+                lidar = Some(scanner(&sensor, x - axle, &mut cap)?);
             }
         }
 
@@ -288,6 +233,67 @@ impl Robot {
         }
         Ok(robot)
     }
+}
+
+/// The scanner `lds`, `forward` of the drive axle. Its blind bins and posts and
+/// its cap go into `cap`.
+fn scanner(sensor: &Element, forward: f64, cap: &mut lidar::Cover) -> Result<lidar::Sensor, String> {
+    let bins = sensor.num("lidar/scan/horizontal/samples")?;
+    let hz = sensor.num("update_rate")?;
+    if !(hz > 0.0) || bins < 1.0 || bins.fract() != 0.0 {
+        return Err("LiDAR needs a positive scan rate and a whole sample count".into());
+    }
+    for e in sensor.elements().filter(|e| e.node.tag_name().namespace() == Some(SIM)) {
+        match e.node.tag_name().name() {
+            "blind_bins" => {
+                let [first, last] = e.numbers()?;
+                if [first, last].iter().any(|b| b.fract() != 0. || !(0.0..bins).contains(b)) {
+                    return Err(format!("{}: expected two sample indices in 0..{bins}", e.path));
+                }
+                cap.fixed.push((first as u64, last as u64));
+            }
+            "blind_sector_deg" => {
+                let [centre, width] = e.numbers()?;
+                cap.posts.push((centre.to_radians(), 0.5 * width.to_radians()));
+            }
+            "cap_radius" => cap.radius = e.number()?,
+            "receiver_xy" => cap.receiver = Some(e.numbers()?),
+            _ => {}
+        }
+    }
+    // Both are absent on a scanner whose head is not known to
+    // have them: the lens then sits on the axis, with no timing.
+    let lens = match sensor.sim("lens_offset") {
+        Ok(e) => {
+            let [radius, degrees] = e.numbers()?;
+            if !(0.0..0.05).contains(&radius) {
+                return Err("LiDAR lens offset must be under 50 mm".into());
+            }
+            [radius, degrees.to_radians()]
+        }
+        Err(_) => [0.0; 2],
+    };
+    let sector_time = match sensor.sim("sector_time") {
+        Ok(e) => e.number()?,
+        Err(_) => 0.0,
+    };
+    if cap.fixed.is_empty() && !cap.posts.is_empty() &&
+        (cap.radius <= lens[0] || cap.receiver.is_some_and(|[x, y]| x.hypot(y) >= cap.radius)) {
+        return Err("LiDAR transmitter and receiver must lie inside the support circle".into());
+    }
+    if !(0.0..0.01).contains(&sector_time) {
+        return Err("LiDAR sector time must be under 10 ms".into());
+    }
+    Ok(lidar::Sensor {
+        enabled: true,
+        forward,
+        range: sensor.num("lidar/range/max")?,
+        range_min: sensor.num("lidar/range/min")?,
+        hz,
+        bins: bins as u64,
+        lens,
+        sector_time,
+    })
 }
 
 /// The two places of `sim:charging_contacts`, where the description gives both.

@@ -18,49 +18,12 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         ..f
     };
     let pr = Projection::new(s, f, w, h);
-    let flat = |x, y| pr.at(x, y, 0.);
     if f.map == 1 {
         p.rect((0., 0.), w, h, Tile);
         return map(p, s, None, (0., 0.), w, h, false, None);
     }
     if !mesh || f.map == 3 {
-        p.rect((0., 0.), w, h, Backdrop);
-        for x in (0..w as usize).step_by(40) {
-            p.line((x as f64, 0.), (x as f64, h), Grid, 0.8)
-        }
-        for y in (0..h as usize).step_by(40) {
-            p.line((0., y as f64), (w, y as f64), Grid, 0.8)
-        }
-        let (a, b) = s.scene.extent();
-        p.polygon(
-            &[flat(0., 0.), flat(a, 0.), flat(a, b), flat(0., b)],
-            Ground,
-        );
-        if f.map == 3 {
-            match &s.reference {
-                Reference::Ready(slice) => cells(
-                    p,
-                    &slice.cells,
-                    slice.width,
-                    |x, y| flat(x * slice.cell, y * slice.cell),
-                    |v| match v {
-                        1 => Some(Gold),
-                        2 => Some(Body),
-                        _ => None,
-                    },
-                ),
-                Reference::Unavailable(e) => p.label(14., 100., e, Red),
-                _ => p.label(14., 100., &s::map_computing(), Muted),
-            }
-        } else {
-            cells(
-                p,
-                s.scene.grid.as_bytes(),
-                s.scene.width,
-                |x, y| flat(x * s.scene.cell, y * s.scene.cell),
-                |v| (v == b'#').then_some(Wall),
-            );
-        }
+        floor(p, s, f.map, &pr, w, h);
     }
     // Over a picture drawn with depth, the map leaves the robot in it bare.
     let under = f.solid.then(|| {
@@ -77,15 +40,76 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         map(p, s, Some(&pr), (0., 0.), w, h, true, under)
     }
     if f.segments {
-        for zone in s.scene.segments.iter().flatten() {
-            let (x, y) = flat(zone.x, zone.y);
-            let width = p.width(&zone.name, 12.) + 14.;
-            p.plate((x - width / 2., y - 3.), width, 21., Veil);
-            p.text((x, y), &zone.name, 12., Text, 0.5)
-        }
+        room_names(p, s, &pr);
     }
     // A solid renderer drew the trail, the rays and the robot with depth.
-    if f.coverage && !f.solid {
+    if !f.solid {
+        traces(p, s, f, &pr);
+    }
+    dock(p, s, f.solid, &pr);
+    robot(p, s, f, &pr, w, h);
+    scale_bar(p, &pr, w, h);
+    if f.map == 0 {
+        map_inset(p, s, w, h);
+    }
+}
+
+/// The grid of the backdrop and the floor, with the walls of the scene or, in
+/// map mode 3, those of the reference.
+fn floor(p: &mut impl Surface, s: &Session, mode: u32, pr: &Projection, w: f64, h: f64) {
+    let flat = |x, y| pr.at(x, y, 0.);
+    p.rect((0., 0.), w, h, Backdrop);
+    for x in (0..w as usize).step_by(40) {
+        p.line((x as f64, 0.), (x as f64, h), Grid, 0.8)
+    }
+    for y in (0..h as usize).step_by(40) {
+        p.line((0., y as f64), (w, y as f64), Grid, 0.8)
+    }
+    let (a, b) = s.scene.extent();
+    p.polygon(
+        &[flat(0., 0.), flat(a, 0.), flat(a, b), flat(0., b)],
+        Ground,
+    );
+    if mode == 3 {
+        match &s.reference {
+            Reference::Ready(slice) => cells(
+                p,
+                &slice.cells,
+                slice.width,
+                |x, y| flat(x * slice.cell, y * slice.cell),
+                |v| match v {
+                    1 => Some(Gold),
+                    2 => Some(Body),
+                    _ => None,
+                },
+            ),
+            Reference::Unavailable(e) => p.label(14., 100., e, Red),
+            _ => p.label(14., 100., &s::map_computing(), Muted),
+        }
+    } else {
+        cells(
+            p,
+            s.scene.grid.as_bytes(),
+            s.scene.width,
+            |x, y| flat(x * s.scene.cell, y * s.scene.cell),
+            |v| (v == b'#').then_some(Wall),
+        );
+    }
+}
+
+fn room_names(p: &mut impl Surface, s: &Session, pr: &Projection) {
+    for zone in s.scene.segments.iter().flatten() {
+        let (x, y) = pr.at(zone.x, zone.y, 0.);
+        let width = p.width(&zone.name, 12.) + 14.;
+        p.plate((x - width / 2., y - 3.), width, 21., Veil);
+        p.text((x, y), &zone.name, 12., Text, 0.5)
+    }
+}
+
+/// The swept floor, the scanner's rays and the trail.
+fn traces(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection) {
+    let flat = |x, y| pr.at(x, y, 0.);
+    if f.coverage {
         let at = |q: [f32; 3]| pr.at(q[0] as f64, q[1] as f64, q[2] as f64);
         for (i, marks) in s.motion.marks.iter().enumerate() {
             for (a, b) in marks
@@ -100,7 +124,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
             }
         }
     }
-    if f.rays && !f.solid {
+    if f.rays {
         for ray in s.active_rays() {
             let ([x, y], [a, b], d) = (ray.from, ray.to, ray.metres);
             p.line(flat(x, y), flat(a, b), Ray, 0.55);
@@ -109,20 +133,29 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
             }
         }
     }
-    if f.trail && !f.solid {
+    if f.trail {
         for (&[x, y], &[u, v]) in s.trail.iter().zip(s.trail.iter().skip(1)) {
             p.line(flat(x, y), flat(u, v), Blue, 2.4)
         }
     }
+}
+
+fn dock(p: &mut impl Surface, s: &Session, solid: bool, pr: &Projection) {
+    let flat = |x, y| pr.at(x, y, 0.);
     if let Some(q) = s.scene.dock.as_ref().filter(|v| v.len() >= 2) {
         let c = flat(q[0], q[1]);
-        if !f.solid {
+        if !solid {
             p.disc(c, (pr.z * 0.08).max(3.), Green);
         }
         let width = p.width(&s::mech_dock(), 12.) + 10.;
         p.plate((c.0 + 4., c.1 - 23.), width, 19., Veil);
         p.label(c.0 + 9., c.1 - 20., &s::mech_dock(), Green)
     }
+}
+
+/// The robot where it stands, with the mark and the time of a bump.
+fn robot(p: &mut impl Surface, s: &Session, f: SceneView, pr: &Projection, w: f64, h: f64) {
+    let flat = |x, y| pr.at(x, y, 0.);
     let r = s.live;
     let [px, py, yaw] = r.pose;
     let (x, y) = s.geometry.shell_centre(px, py, yaw);
@@ -170,6 +203,9 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
             Red,
         )
     }
+}
+
+fn scale_bar(p: &mut impl Surface, pr: &Projection, w: f64, h: f64) {
     let scale = [2., 1., 0.5, 0.25, 0.1, 0.05]
         .into_iter()
         .find(|q| q * pr.z < w * 0.18)
@@ -181,27 +217,29 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
         p.line((x, h - 23.), (x, h - 15.), Text, 1.)
     }
     p.label(w - 51., h - 27., &format!("{scale} m"), Text);
-    if f.map == 0 {
-        if let Some((left, top, width, height)) = inset(s, w, h) {
-            p.panel(left, top, width, height, Edge);
-            p.label(left + 12., top + 8., &s::map_title(), Text);
-            p.label(left + width - 45., top + 8., "SLAM", Muted);
-            p.line(
-                (left + 1., top + 31.),
-                (left + width - 2., top + 31.),
-                Grid,
-                1.,
-            );
-            map(
-                p,
-                s,
-                None,
-                (left + 1., top + 32.),
-                width - 2.,
-                height - 34.,
-                false,
-                None,
-            );
-        }
+}
+
+/// The robot's own map in its corner of the scene.
+fn map_inset(p: &mut impl Surface, s: &Session, w: f64, h: f64) {
+    if let Some((left, top, width, height)) = inset(s, w, h) {
+        p.panel(left, top, width, height, Edge);
+        p.label(left + 12., top + 8., &s::map_title(), Text);
+        p.label(left + width - 45., top + 8., "SLAM", Muted);
+        p.line(
+            (left + 1., top + 31.),
+            (left + width - 2., top + 31.),
+            Grid,
+            1.,
+        );
+        map(
+            p,
+            s,
+            None,
+            (left + 1., top + 32.),
+            width - 2.,
+            height - 34.,
+            false,
+            None,
+        );
     }
 }

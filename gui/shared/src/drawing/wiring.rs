@@ -12,6 +12,75 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
     let side = (w * 0.22).clamp(86., 155.);
     let gap = (w - chip) * 0.5 - side - 10.;
     let outer = x - chip / 2.;
+    mcu(p, s, x, y, h, chip);
+    for (i, (name, desc, kind, value, active)) in nodes(s, bus).into_iter().enumerate() {
+        let left = i < 4;
+        let dy = (h - 24.) / if left { 4. } else { 5. };
+        let yy = 12. + (if left { i } else { i - 4 } as usize) as f64 * dy + dy * 0.5;
+        let hh = (dy * 0.77).min(76.);
+        let (a, b, z) = if left {
+            (10., 10. + side, outer)
+        } else {
+            (w - side - 10., w - side - 10., w - outer)
+        };
+        let color = if i == 8 && s.live.bumper != 0 {
+            Red
+        } else if active {
+            Blue
+        } else {
+            Muted
+        };
+        if i == 3 {
+            for j in 0..10 {
+                let x = b + (z - b) * j as f64 / 10.;
+                p.line((x, yy), (x + (z - b) / 20., yy), color, 1.);
+            }
+        } else {
+            p.line((b, yy), (z, yy), color, if active { 3.8 } else { 1.6 });
+        }
+        if gap >= 62. {
+            p.center((b + z) * 0.5, yy - 32., kind, color);
+            if value.chars().count() as f64 * 7. < gap {
+                p.center((b + z) * 0.5, yy - 17., &value, color)
+            }
+        }
+        p.card(
+            a,
+            yy - hh * 0.5,
+            side,
+            hh,
+            if active { color } else { Edge },
+            if active { Body } else { Card },
+        );
+        let room = side - 16.;
+        p.fitted(
+            a + 9.,
+            yy - 15.,
+            &name,
+            room,
+            if active { color } else { Text },
+        );
+        if hh >= 32. {
+            p.fitted(
+                a + 9.,
+                yy + 2.,
+                if side < 127. && i == 3 {
+                    "TIM2 · ?"
+                } else if side < 119. && i == 2 {
+                    "A · B · C"
+                } else {
+                    &desc
+                },
+                room,
+                Muted,
+            )
+        }
+    }
+}
+
+/// The microcontroller in the middle: what runs on it and where it stands.
+fn mcu(p: &mut impl Surface, s: &Session, x: f64, y: f64, h: f64, chip: f64) {
+    let outer = x - chip / 2.;
     p.card(outer, 10., chip, h - 20., Edge, Tile);
     p.text(
         (x, y - 65.),
@@ -45,6 +114,13 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
         Text,
     );
     p.center(x, y + 65., &s.phase(), Green);
+}
+
+/// A part on a line of the microcontroller: its name, what it is, the kind of
+/// line, the value on it, and whether it hangs on the chosen bus.
+type Node = (String, String, &'static str, String, bool);
+
+fn nodes(s: &Session, bus: usize) -> [Node; 9] {
     let duty = |v: f64| format!("{} %", units::percent(v));
     let wheel = &s.geometry.wheels[0];
     let mut encoders = format!("{:.0} ppr", wheel.ticks_per_rev);
@@ -56,7 +132,7 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
         (s.geometry.bumper_trigger * 1e4).round() / 10.
     );
     let events = |i: usize| s.counts()[i].to_string();
-    let rows = [
+    [
         (
             "Allwinner R16".to_owned(),
             s::mcu_node_linux_cpu("UART0"),
@@ -128,68 +204,5 @@ pub fn wiring(p: &mut impl Surface, s: &Session, w: f64, h: f64, bus: usize) {
             reading(s.live, Part::Bumper),
             bus == 9,
         ),
-    ];
-    for (i, (name, desc, kind, value, active)) in rows.into_iter().enumerate() {
-        let left = i < 4;
-        let dy = (h - 24.) / if left { 4. } else { 5. };
-        let yy = 12. + (if left { i } else { i - 4 } as usize) as f64 * dy + dy * 0.5;
-        let hh = (dy * 0.77).min(76.);
-        let (a, b, z) = if left {
-            (10., 10. + side, outer)
-        } else {
-            (w - side - 10., w - side - 10., w - outer)
-        };
-        let color = if i == 8 && s.live.bumper != 0 {
-            Red
-        } else if active {
-            Blue
-        } else {
-            Muted
-        };
-        if i == 3 {
-            for j in 0..10 {
-                let x = b + (z - b) * j as f64 / 10.;
-                p.line((x, yy), (x + (z - b) / 20., yy), color, 1.);
-            }
-        } else {
-            p.line((b, yy), (z, yy), color, if active { 3.8 } else { 1.6 });
-        }
-        if gap >= 62. {
-            p.center((b + z) * 0.5, yy - 32., kind, color);
-            if value.chars().count() as f64 * 7. < gap {
-                p.center((b + z) * 0.5, yy - 17., &value, color)
-            }
-        }
-        p.card(
-            a,
-            yy - hh * 0.5,
-            side,
-            hh,
-            if active { color } else { Edge },
-            if active { Body } else { Card },
-        );
-        let room = side - 16.;
-        p.fitted(
-            a + 9.,
-            yy - 15.,
-            &name,
-            room,
-            if active { color } else { Text },
-        );
-        if hh >= 32. {
-            p.fitted(
-                a + 9.,
-                yy + 2.,
-                if side < 127. && i == 3 {
-                    "TIM2 · ?"
-                } else if side < 119. && i == 2 {
-                    "A · B · C"
-                } else {
-                    &desc
-                },
-                room,
-                Muted,
-            )
-        }
-    }
+    ]
 }
