@@ -133,20 +133,6 @@ pub(crate) fn stop_report(reason: StopReason, clock: Clock) -> StopReport {
 }
 
 impl Shared {
-    /// What a loop run without a session publishes into: nobody reads it but
-    /// the loop's caller.
-    pub(crate) fn detached(scene: Arc<SceneState>, processors: &[crate::robot::ProcessorSpec]) -> Self {
-        let key = SessionKey { id: SessionId::from_serial(1).expect("1 is a serial"), generation: Generation(0) };
-        let clock = Clock {
-            committed: VirtualTime(0),
-            frontier: Frontier::Coherent,
-            slots: Default::default(),
-            physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::MIN },
-        };
-        let start = Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] };
-        Self::new(key, clock, scene, start, Pace::Maximum, processors, 1 << 16)
-    }
-
     fn new(
         key: SessionKey,
         clock: Clock,

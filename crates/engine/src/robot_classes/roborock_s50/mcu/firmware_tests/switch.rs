@@ -67,7 +67,6 @@ fn real_mcu_switches_and_protection() {
     let run_ticks = 15_000 * PER_MS;
     let opts = Options {
         external: false,
-        trace: false,
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,

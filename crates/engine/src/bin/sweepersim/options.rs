@@ -29,7 +29,6 @@
 //! # map_saving = true              # emulated only: the phone app's "Map saving"; default off
 //! [output]
 //! events = "run.ndjson"            # "-" for stdout
-//! observer_text = "run.log"
 //! ```
 //!
 //! Relative paths in a file are relative to the file. Flags override it.
@@ -114,7 +113,6 @@ pub struct RunSpec {
     pub press_hold: Option<VirtualDuration>,
     pub trace: bool,
     pub output: Option<PathBuf>,
-    pub observer_text: Option<PathBuf>,
     /// `--send`, in the order given.
     pub send: Vec<Sent>,
     /// Record the registers of the run's images when it ends.
@@ -369,7 +367,6 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
             let target = text(&value)?;
             spec.output = Some(if target == "-" { PathBuf::from("-") } else { path(&value)? });
         }
-        "observer_text" | "output.observer_text" => spec.observer_text = Some(path(&value)?),
         "wall_limit" | "run.wall_limit" => spec.wall_limit = Some(Duration::from_nanos(time(&value)?)),
         "pause_at" | "run.pause_at" => spec.pause_at = Some(VirtualTime(time(&value)?)),
         "pause_hold" | "run.pause_hold" => spec.pause_hold = Some(Duration::from_nanos(time(&value)?)),

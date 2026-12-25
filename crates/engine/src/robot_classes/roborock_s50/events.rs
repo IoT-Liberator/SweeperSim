@@ -5,7 +5,7 @@
 //! before events already published.
 
 use crate::{
-    robot_classes::roborock_s50::linux::{apps_line, moment, Maps, Report, Scanner},
+    robot_classes::roborock_s50::linux::{report_line, moment, Maps, Report, Scanner},
     processor::allwinner_r16::AP_CLOCK,
     robot_classes::{
         roborock_s50::{BUTTONS, PIN_CHANNELS},
@@ -84,7 +84,7 @@ impl Reader {
     }
 
     fn log(&self, report: &Report) -> Happening {
-        self.event(Event::Log(apps_line(report)))
+        self.event(Event::Log(report_line(report)))
     }
 
     /// `typed`, at the half's moment `at` (simulator ticks). Where that is
@@ -175,7 +175,7 @@ impl Reader {
             Report::McuEvents { rows, epochs } => out.events = self.mcu_events(rows, *epochs),
             Report::McuReset { source, ticks, at, .. } => {
                 let kind = if matches!(*source, "IWDG" | "WWDG") { FaultKind::WatchdogReset } else { FaultKind::ProcessorReset };
-                let mut typed = self.event(Event::Fault { slot: Some(SlotId(self.slots[1].clone())), kind, detail: apps_line(report) });
+                let mut typed = self.event(Event::Fault { slot: Some(SlotId(self.slots[1].clone())), kind, detail: report_line(report) });
                 typed.local = self.mcu_local(*ticks);
                 out.events.push(Self::dated(typed, *at));
             }
@@ -240,9 +240,6 @@ impl Reader {
             // reader of those lines writes itself.
             Report::Paused(_)
             | Report::Tracing(_)
-            | Report::FaultApplied { .. }
-            | Report::Inspected(_)
-            | Report::Deadline { .. }
             | Report::RobotMapEvery(_)
             | Report::MapRead(_) => {}
         }

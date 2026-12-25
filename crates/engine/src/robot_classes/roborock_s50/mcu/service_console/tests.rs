@@ -16,7 +16,6 @@ fn setup() -> (McuHalf, Options) {
         external: true,
         image: Default::default(),
         ram_kib: 64,
-        trace: false,
         trace_duty: false,
     };
     (bench, opts)

@@ -5,7 +5,7 @@
 use crate::{
     processor::{Processor, Reading, Value},
     s50_wiring::circuits::ImuPoints,
-    McuHalf, Options,
+    McuHalf,
 };
 
 impl McuHalf {
@@ -31,11 +31,10 @@ impl McuHalf {
     }
 
     /// The due sample.
-    pub(crate) fn feed_imu(&mut self, opts: &Options) {
+    pub(crate) fn feed_imu(&mut self) {
         let Some(imu) = self.points.imu else { return };
         let before = self.imu_samples();
         let latches = self.chip.get(imu.latches).high();
-        let data = self.imu_data_bytes();
         let motion = match &mut self.motion {
             Some(m) if latches => self.world.imu().map(|(_, accel, gyro)| {
                 (m.accel, m.gyro) = (accel, gyro);
@@ -48,14 +47,9 @@ impl McuHalf {
             self.chip.set(imu.gyro, Value::Numbers(gyro.to_vec()));
         }
         self.chip.advance_circuits();
-        if self.imu_samples() > before {
-            if opts.trace {
-                eprintln!("t={} SPI2 sample phase={before} bytes={data}", self.ticks);
-            }
-            if latches && self.chip.get(imu.interrupting).high() {
-                if let (Some((gyro, accel)), Some(r)) = (self.imu_counts(), &mut self.recording) {
-                    r.imu(self.ticks, gyro, accel);
-                }
+        if self.imu_samples() > before && latches && self.chip.get(imu.interrupting).high() {
+            if let (Some((gyro, accel)), Some(r)) = (self.imu_counts(), &mut self.recording) {
+                r.imu(self.ticks, gyro, accel);
             }
         }
         self.watch_imu_line();

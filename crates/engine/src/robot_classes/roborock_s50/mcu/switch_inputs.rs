@@ -120,7 +120,7 @@ impl Inputs {
                 out.push(',')
             }
             write!(out, "{{\"tick\":{tick},\"text\":").unwrap();
-            crate::bench::line_protocol::quoted(text, out);
+            crate::robot_classes::roborock_s50::state_text::quoted(text, out);
             out.push('}');
         }
         out.push_str("]}");

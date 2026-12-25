@@ -196,11 +196,7 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
         Some(path) => Box::new(create_file(path)?),
         None => Box::new(BufWriter::new(io::stdout())),
     };
-    let observer = match &spec.observer_text {
-        Some(path) => Some(Box::new(create_file(path)?) as Box<dyn Write + Send>),
-        None => None,
-    };
-    let (host, session) = open_session(&spec, &config, observer)?;
+    let (host, session) = open_session(&spec, &config)?;
     let info = session.info().map_err(admission)?;
     let key = info.key;
     if spec.registers && readable(&info).next().is_none() {
@@ -271,7 +267,6 @@ fn moved(config: &SessionConfig, session: &dyn Session, key: SessionKey) -> Resu
 fn open_session(
     spec: &RunSpec,
     config: &SessionConfig,
-    observer: Option<Box<dyn Write + Send>>,
 ) -> Result<(EngineHost, Arc<dyn Session>), Exit> {
     let host = EngineHost::new(HostSettings {
         unicorn_library: spec.unicorn_library.clone(),
@@ -282,7 +277,7 @@ fn open_session(
         std::fs::create_dir_all(dir).map_err(|e| config_error(format!("{}: {e}", dir.display())))?;
     }
     let session: Arc<dyn Session> = host
-        .create_observed(SessionRole::Independent, config.clone(), observer)
+        .create(SessionRole::Independent, config.clone())
         .map_err(|error| with_options(error, spec))?;
     Ok((host, session))
 }

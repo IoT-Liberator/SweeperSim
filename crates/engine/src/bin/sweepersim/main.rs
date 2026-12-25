@@ -70,7 +70,6 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
                              for sweepersim-slam-replay
   --sample-interval DURATION ground-truth sample interval with firmware libraries (default 200ms)
   --output FILE              events and summary (default stdout)
-  --observer-text FILE       the pose and the lidar's rays as text lines
   --wall-limit DURATION      pause and give up after this much wall time (exit 1)
   --pause-at TIME --pause-hold DURATION   diagnostic: pause once, wait, resume
   sessions of firmware libraries (docs/firmware-interface.md):

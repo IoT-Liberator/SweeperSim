@@ -12,8 +12,9 @@ pub(crate) mod link;
 pub(crate) mod mcu;
 mod options;
 mod session;
+pub(crate) mod state_text;
 
-pub(crate) use options::{Bench, Desk, MapRequest, Options};
+pub(crate) use options::{MapRequest, Options};
 
 use super::{library::LibraryRobot, Class, Processors, Robot, SessionOption, Setup};
 use crate::{

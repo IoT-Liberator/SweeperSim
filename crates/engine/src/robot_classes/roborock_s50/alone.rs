@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The S50's MCU alone: the chip, the body and, where the Linux processor would
-//! be, a stand-in on the serial link. A session drives it by time. The lines of
-//! the bench protocol ([`crate::bench::line_protocol`]) drive it by ticks,
-//! change the scene and the switches as they go and read the chip back.
+//! be, a stand-in on the serial link. A session drives it by time.
 
 use super::{
     events::Reader,
     mcu::{self, McuHalf},
-    options::{Bench, Desk},
+    state_text,
     BUTTONS,
 };
 use crate::{
     host::{McuRow, ReportRow, ValueRow, MCU_HALTED, MCU_MOVES, MCU_READY, MCU_VERSION},
     observe::readouts::Readouts,
-    bench::line_protocol::{self, Command},
     processor::{Inspect, Inspected, Processor},
     robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup},
     library_runner::{engine::SceneSpec, names::changed},
@@ -23,12 +20,11 @@ use crate::{
     session::*,
     tick,
 };
-use std::{collections::{BTreeMap, VecDeque}, io::Write, num::NonZeroU64, sync::Arc};
+use std::{collections::BTreeMap, io::Write, num::NonZeroU64, sync::Arc};
 
 pub(super) struct Alone {
     half: McuHalf,
     opts: mcu::Options,
-    lines: Option<Lines>,
     state: Option<StateText>,
     /// The fault the chip of an app's bench stopped on. The bench stays, with
     /// the chip to be read, and does not run on.
@@ -59,9 +55,8 @@ pub(super) struct Alone {
     refused: Option<String>,
 }
 
-/// The chip's state for an app, a line of JSON at each sample, pause and input,
-/// in the form of the bench protocol's replies. Each tells what happened since
-/// the line before it.
+/// The chip's state for an app, a line of JSON at each sample, pause and input.
+/// Each tells what happened since the line before it.
 struct StateText {
     out: Box<dyn Write + Send>,
     /// How many of the chip's events a session has been told.
@@ -90,24 +85,6 @@ fn post_reports(posted: &crate::host::Posted, half: &McuHalf) {
     }
 }
 
-/// What the lines ask and how they are answered.
-struct Lines {
-    desk: Desk,
-    out: Box<dyn Write + Send>,
-    /// The chip took its image.
-    loaded: bool,
-    /// The run stopped on this; the chip stays to be read.
-    halted: Option<String>,
-    /// Why the last line could not be done.
-    refused: Option<String>,
-    /// Bytes still to be put on the link, each group at its tick.
-    releases: VecDeque<(u64, Vec<u8>)>,
-    /// The line asked the chip to run.
-    running: bool,
-    /// The last line waits for its reply.
-    owed: bool,
-}
-
 impl Alone {
     pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
         let Processors::Images { robot, images, .. } = &setup.processors else {
@@ -119,13 +96,9 @@ impl Alone {
             Some(ImageArtifacts::Raw(path)) => path.clone(),
             _ => return Err(crate::robot_classes::RAW_MCU_IMAGE_ONLY.into()),
         };
-        let (bench, board_view, state_lines) = match std::mem::take(&mut setup.options) {
-            ClassOptions::RoborockS50(options) => (options.bench, options.board_view, options.state_lines),
-            ClassOptions::None => (None, false, false),
-        };
-        let (bench, out) = match bench {
-            Some(bench) => (bench, setup.observer.take()),
-            None => (Bench::default(), None),
+        let (board_view, state_lines) = match std::mem::take(&mut setup.options) {
+            ClassOptions::RoborockS50(options) => (options.board_view, options.state_lines),
+            ClassOptions::None => (false, false),
         };
         let mut state = setup.observer.take().filter(|_| state_lines).map(|out| StateText {
             out,
@@ -133,62 +106,31 @@ impl Alone {
             written: None,
             refused: None,
         });
-        let opts = mcu::Options {
-            external: bench.external,
-            image,
-            ram_kib: bench.ram_kib,
-            trace: bench.trace,
-            trace_duty: false,
-        };
-        let (mut half, failed) = match McuHalf::load(&opts, robot.clone()) {
-            Ok(half) => (half, None),
-            // Lines are still answered, each with the reason.
-            Err(error) if bench.desk.is_some() => (McuHalf::for_robot(robot)?, Some(error)),
-            Err(error) => return Err(error),
-        };
+        let opts = mcu::Options { external: false, image, ram_kib: 64, trace_duty: false };
+        let mut half = McuHalf::load(&opts, robot)?;
         half.world.standalone = true;
         half.world.publish_to(setup.readouts.clone());
-        let lines = bench.desk.zip(out).map(|(desk, out)| Lines {
-            desk,
-            out,
-            loaded: failed.is_none(),
-            halted: failed,
-            refused: None,
-            releases: VecDeque::new(),
-            running: false,
-            owed: false,
-        });
         let scene = &setup.scene;
-        match &lines {
-            // The lines bring the scene and say when the body moves.
-            Some(lines) => {
-                if opts.external && lines.loaded {
-                    half.drive(0.0, 0.0);
-                }
-            }
-            None => {
-                half.drive(0.0, 0.0);
-                let placed = half.attach_scene(
-                    (scene.width, scene.height, scene.cell),
-                    &scene.grid,
-                    scene.start,
-                    scene.edge,
-                    &scene.ground,
-                );
-                match (placed, &mut state) {
-                    (Ok(()), _) => {}
-                    // An app is told why and keeps the chip, without a scene.
-                    (Err(refused), Some(state)) => state.refused = Some(refused),
-                    (Err(refused), None) => return Err(refused),
-                }
-                // A look takes the rays; an app's first line keeps them.
-                if state.is_none() {
-                    half.world.observe(half.ticks);
-                }
-                if let Some(soc) = setup.battery_soc {
-                    half.set_battery_soc(soc);
-                }
-            }
+        half.drive(0.0, 0.0);
+        let placed = half.attach_scene(
+            (scene.width, scene.height, scene.cell),
+            &scene.grid,
+            scene.start,
+            scene.edge,
+            &scene.ground,
+        );
+        match (placed, &mut state) {
+            (Ok(()), _) => {}
+            // An app is told why and keeps the chip, without a scene.
+            (Err(refused), Some(state)) => state.refused = Some(refused),
+            (Err(refused), None) => return Err(refused),
+        }
+        // A look takes the rays; an app's first text keeps them.
+        if state.is_none() {
+            half.world.observe(half.ticks);
+        }
+        if let Some(soc) = setup.battery_soc {
+            half.set_battery_soc(soc);
         }
         let [x, y, yaw] = scene.start;
         let truth = GroundTruth {
@@ -202,7 +144,6 @@ impl Alone {
         Ok(Self {
             half,
             opts,
-            lines,
             state,
             halted: None,
             reader: Reader::new(None, crate::host::board_slots(setup.robot()), None),
@@ -223,95 +164,6 @@ impl Alone {
         })
     }
 
-    /// Take up the line that waits at the desk, if one does.
-    fn begin(&mut self) {
-        let Some(lines) = &mut self.lines else { return };
-        let Some(command) = lines.desk.take() else { return };
-        let half = &mut self.half;
-        // A reply tells what happened since its line.
-        half.events.clear();
-        half.resets.clear();
-        if half.world.has_room() {
-            half.world.clear_scan();
-        }
-        if let Some(m) = &mut half.motion {
-            m.reports.clear();
-            m.inputs.changes.clear();
-        }
-        (lines.refused, lines.running, lines.owed) = (None, false, true);
-        if lines.halted.is_some() {
-            return;
-        }
-        let external = self.opts.external;
-        match command {
-            Command::State => {}
-            Command::Drive(v, w) if !external => half.drive(v, w),
-            Command::Rx(bytes) if external => half.enqueue(half.ticks, bytes),
-            Command::ServiceRx(bytes) => {
-                let port = half.pinout.service_console;
-                lines.refused = half.service.enqueue(&half.chip, port, half.ticks, bytes).err();
-            }
-            // The scene's placement is where the chassis stands now, also when
-            // the user has already driven on the empty plane.
-            Command::Lidar(width, height, cell, at, grid, edge, ground) => {
-                lines.refused = half.attach_scene((width, height, cell), &grid, at, edge, &ground).err();
-            }
-            Command::Bin { removed } if half.robot.switches.is_some() => half.set_bin_removed(removed),
-            Command::Bin { .. } => lines.refused = Some("robot has no bin switch".into()),
-            Command::LdsBumper(ms) => half.press_cap(ms),
-            Command::Button(ms) => half.press_key(0, ms),
-            Command::Key(index, ms) => half.press_key(index, ms),
-            Command::Version if !external => half.queue_version(half.ticks),
-            Command::Step(_, None) => lines.running = true,
-            // The bytes and the run they begin are one reply.
-            Command::Step(_, Some(bytes)) if external => {
-                half.enqueue(half.ticks, bytes);
-                lines.running = true;
-            }
-            Command::TimedStep(step) if external => {
-                lines.releases = step.releases(half.ticks);
-                lines.running = true;
-            }
-            Command::Refused(why) => lines.refused = Some(why),
-            _ => lines.refused = Some(line_protocol::EXPECTED.into()),
-        }
-    }
-
-    /// Put the bytes that are due on the link.
-    fn release(&mut self) {
-        let Some(lines) = &mut self.lines else { return };
-        while lines.releases.front().is_some_and(|&(at, _)| at <= self.half.ticks) {
-            let (_, bytes) = lines.releases.pop_front().expect("one is due");
-            self.half.enqueue(self.half.ticks, bytes);
-        }
-    }
-
-    /// Reply to the line, at the chip's present tick.
-    fn reply(&mut self) {
-        let Some(lines) = self.lines.as_mut().filter(|lines| lines.owed) else { return };
-        (lines.owed, lines.running) = (false, false);
-        let half = &mut self.half;
-        // A sweep does not wait for the CPU. Flush through the deadline without
-        // MCU interrupts or extra steps: the robot is told as it is at this
-        // tick, inside the physics span that is under way.
-        let snapshot = half.world.is_moving().then(|| {
-            let snapshot = half.world.snapshot(half.ticks);
-            if let Some(m) = &mut half.motion {
-                m.inputs.set_compression(snapshot.compression);
-            }
-            snapshot
-        });
-        if std::mem::take(&mut half.gave_up) {
-            eprintln!("{}", mcu::UNANSWERED);
-        }
-        let mut text = String::new();
-        let error = lines.halted.as_deref().or(lines.refused.as_deref());
-        line_protocol::snapshot(half, lines.loaded, error, snapshot.as_ref(), &mut text);
-        if let Err(error) = lines.out.write_all(text.as_bytes()).and_then(|()| lines.out.flush()) {
-            lines.desk.fail(error.to_string());
-        }
-    }
-
     /// Write a line of the chip's state at its present tick; where the robot
     /// stands then, if it moves.
     fn write_state(&mut self) -> Option<[f64; 3]> {
@@ -330,7 +182,7 @@ impl Alone {
         }
         let mut text = String::new();
         let error = self.halted.as_deref().or(refused.as_deref());
-        line_protocol::snapshot(half, true, error, snapshot.as_ref(), &mut text);
+        state_text::snapshot(half, true, error, snapshot.as_ref(), &mut text);
         if let Some(snapshot) = &snapshot {
             self.scanner_rpm = snapshot.scanner_hz.map(|hz| hz * 60.0);
             if !snapshot.preview.is_empty() {
@@ -443,7 +295,7 @@ impl Alone {
             registers.extend(regs.get(at).map(|&value| ValueRow::new(name, u64::from(value))));
         }
         registers.push(ValueRow::new("vtor", u64::from(half.chip.mcu.periph_read(0xe000_ed08, 4))));
-        for (name, value) in line_protocol::peripheral_words(half, true) {
+        for (name, value) in state_text::peripheral_words(half, true) {
             registers.extend(value.map(|value| ValueRow::new(&name, u64::from(value))));
         }
         posted.mcu(row, registers);
@@ -538,29 +390,15 @@ impl Alone {
 }
 
 impl Robot for Alone {
-    /// The lines and an app's bench count in ticks, a session in milliseconds.
+    /// An app's bench counts in ticks, a session in milliseconds.
     fn step(&self) -> u64 {
-        match self.lines.is_some() || self.state.is_some() {
+        match self.state.is_some() {
             true => 1,
             false => tick::PER_MS,
         }
     }
 
     fn advance(&mut self, until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
-        if self.lines.is_some() {
-            self.begin();
-            self.release();
-            let lines = self.lines.as_mut().expect("lines");
-            let mut now = until;
-            if lines.running && lines.halted.is_none() {
-                let limit = lines.releases.front().map_or(until, |&(at, _)| until.min(at));
-                match self.half.advance_batch(&self.opts, limit) {
-                    Ok(()) => now = self.half.ticks,
-                    Err(error) => lines.halted = Some(error),
-                }
-            }
-            return Ok(Advanced { now, show: false, refused: None });
-        }
         let end = until.min((self.half.ticks / tick::PER_MS + 1) * tick::PER_MS);
         while self.halted.is_none() && self.half.ticks < end {
             if let Err(error) = self.half.advance_batch(&self.opts, end) {
@@ -605,9 +443,6 @@ impl Robot for Alone {
     }
 
     fn settle(&mut self, _out: &mut Vec<Happening>) {
-        self.begin();
-        self.release();
-        self.reply();
         // A halted chip stands at one tick, and says so each time it is asked to run.
         let stands = self.halted.is_some();
         if self.state.as_ref().is_some_and(|state| stands || state.written != Some(self.half.ticks)) {
@@ -661,7 +496,7 @@ impl Robot for Alone {
         let mut seen = mcu::thread::inspect(&self.half.chip, what)?;
         // Beside the core's registers, those of the serial ports and the SPI.
         if let (true, Inspected::Registers(values)) = (registers, &mut seen) {
-            let ports = line_protocol::peripheral_words(&self.half, true);
+            let ports = state_text::peripheral_words(&self.half, true);
             values.extend(ports.into_iter().filter_map(|(name, value)| Some((name, u64::from(value?)))));
         }
         Ok(seen)

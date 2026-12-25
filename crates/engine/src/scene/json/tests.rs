@@ -2,112 +2,7 @@
 use super::*;
 
 #[test]
-fn soft_exports_reject_invalid_buffers_before_writing() {
-    let mut storage = [17_f32; 11];
-    let aligned = storage.as_mut_ptr();
-    let misaligned = aligned.cast::<u8>().wrapping_add(1).cast::<f32>();
-    let excess = crate::physics::soft::MAX_TRIANGLES as u32 + 1;
-    for (out, capacity, result) in [(ptr::null_mut(), 1, -1), (misaligned, 1, -1), (aligned, excess, -2)] {
-        unsafe {
-            assert_eq!(sweepersim_native_soft_v1(0, 0, out, capacity), result);
-            assert_eq!(sweepersim_native_soft_preview_v1(ptr::null(), out, capacity, None, ptr::null_mut()), result);
-        }
-    }
-    assert_eq!(storage, [17.; 11]);
-}
-
-#[test]
-fn soft_preview_reports_oversize_file_and_short_buffer() {
-    unsafe extern "C" fn collect(user: *mut c_void, bytes: *const u8, len: usize) {
-        let out = unsafe { &mut *user.cast::<Vec<u8>>() };
-        out.extend_from_slice(unsafe { std::slice::from_raw_parts(bytes, len) });
-    }
-    let file = std::env::temp_dir().join(format!("preview-{}.xml", std::process::id()));
-    let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
-    let mut xml = br#"<soft><sack center="1 1 0.25" size="1 1 0.64"/></soft>"#.to_vec();
-    let mut out = vec![0.; crate::physics::soft::MAX_TRIANGLES * crate::observe::soft_skin::STRIDE];
-    let mut message = Vec::<u8>::new();
-    let mut preview = |capacity| unsafe {
-        sweepersim_native_soft_preview_v1(
-            path.as_ptr(), out.as_mut_ptr(), capacity, Some(collect), (&mut message as *mut Vec<u8>).cast(),
-        )
-    };
-    std::fs::write(&file, &xml).unwrap();
-    assert_eq!(preview(1), -2);
-    let capacity = crate::physics::soft::MAX_TRIANGLES as u32;
-    assert!(preview(capacity) > 0);
-    // Keep the XML valid right up to and beyond the byte limit.
-    xml.resize(crate::physics::soft::MAX_FILE as usize + 1, b' ');
-    std::fs::write(&file, xml).unwrap();
-    assert_eq!(preview(capacity), -1);
-    std::fs::remove_file(&file).unwrap();
-    let text = String::from_utf8(message).unwrap();
-    assert!(text.contains(file.to_str().unwrap()) && text.contains("<soft>"), "{text}");
-}
-
-#[test]
-fn robot_live_rejects_bad_buffers_without_writing() {
-    use crate::observe::latest_io::RobotLiveV1;
-    let mut row = RobotLiveV1 { size: 144, sequence: 17, ..Default::default() };
-    let original = row;
-    unsafe {
-        assert_eq!(sweepersim_native_robot_live_v1(ptr::null_mut()), ERROR);
-        assert_eq!(sweepersim_native_robot_live_v1(&mut row), ERROR);
-        assert_eq!(sweepersim_native_robot_live_v1(ptr::addr_of_mut!(row).byte_add(1)), ERROR);
-    }
-    assert_eq!(row, original);
-}
-
-#[test]
-fn physics_history_rejects_bad_buffers_and_sources() {
-    use crate::observe::physics_history::{PhysicsV1, SIZE};
-    let mut row = PhysicsV1::default();
-    let mut dropped = 99;
-    unsafe {
-        assert_eq!(sweepersim_native_physics_v1(0, 0, 0, &mut row, 1, &mut dropped), -1);
-        row.size = SIZE;
-        assert_eq!(sweepersim_native_physics_v1(0, 0, 0, ptr::null_mut(), 1, &mut dropped), -1);
-        assert_eq!(sweepersim_native_physics_v1(0, 0, 0, &mut row, 0, &mut dropped), -1);
-        assert_eq!(sweepersim_native_physics_v1(0, 0, 0, &mut row, 1, ptr::null_mut()), -1);
-        assert_eq!(sweepersim_native_physics_v1(2, 0, 0, &mut row, 1, &mut dropped), -1);
-        assert_eq!(dropped, 99);
-    }
-}
-
-fn native_args(extra: &[&str]) -> Result<(), String> {
-    let base = ["--allwinner-r16-native", "--root", "r", "--firmware", "f", "--scene-command", "s", "--unicorn-library", "u", "--shim-dir", "d"];
-    run_from(base.iter().chain(extra).map(std::ffi::OsString::from), crate::robot::s50().clone()).map(drop)
-}
-
-#[test]
-fn the_native_parser_leaves_the_robot_to_the_program() {
-    // The scene file does not exist, so a parse that gets through the
-    // options stops with that error, never with an option error.
-    let scene_error = native_args(&[]).unwrap_err();
-    let missing = std::fs::read_to_string("s").unwrap_err();
-    assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
-    assert_eq!(scene_error, format!("s: {missing}"));
-    assert_eq!(native_args(&["--robot", "roborock-s6-pure"]).unwrap_err(), scene_error);
-    assert_eq!(native_args(&["--robot"]).unwrap_err(), "--robot ID|FILE");
-    assert_eq!(native_args(&["--robot", "roborock-s50", "--bogus"]).unwrap_err(), "unknown native option --bogus");
-}
-
-#[test]
-fn the_native_parser_takes_a_robot_map_period() {
-    let scene_error = native_args(&[]).unwrap_err();
-    for value in ["2", "0.1", "3600", "off"] {
-        assert_eq!(native_args(&["--robot-map", value]).unwrap_err(), scene_error, "{value}");
-    }
-    for bad in [&["--robot-map", "0"][..], &["--robot-map", "0.05"], &["--robot-map", "nan"], &["--robot-map"]] {
-        assert_eq!(native_args(bad).unwrap_err(), "--robot-map SECONDS (0.1 to 3600) or off", "{bad:?}");
-    }
-    assert_eq!(linux::robot_map_period("2.5"), Ok(Some(2.5)));
-    assert_eq!(linux::robot_map_period("off"), Ok(None));
-}
-
-#[cfg(unix)]
-#[test]
-fn dock_file_is_relative_and_requires_a_pose_but_legacy_markers_are_inert() {
+fn dock_file_is_relative_and_requires_a_pose_but_markers_alone_do_nothing() {
     let scene = r#"{"width":1,"height":1,"cell":4,"grid":".","dockApproach":[1,2,3],"dock":[0,1.5,0]}"#;
     let old = scene_from_json(scene).unwrap();
     let file = scene.replace('}', r#","dockFile":"base 1.sdf"}"#);
@@ -150,20 +45,11 @@ fn magnetic_scene_reaches_the_command() {
 }
 
 #[test]
-fn magnetic_command_round_trips_with_all_geometry_and_accepts_a_headless_override() {
-    use std::ffi::OsString;
-    #[cfg(unix)]
-    let invalid = <OsString as std::os::unix::ffi::OsStringExt>::from_vec(vec![0xff]);
-    #[cfg(windows)]
-    let invalid = <OsString as std::os::windows::ffi::OsStringExt>::from_wide(&[0xd800]);
+fn magnetic_command_round_trips_with_all_geometry() {
     let file = std::env::temp_dir().join(format!("magnetic-{}.cmd", std::process::id()));
     std::fs::write(&file, "lidar 1 1 1 0 0 0 . mesh=m magneticFieldUt=1.0000000000000002,-0,-3 soft=b surface=s\n").unwrap();
-    let args = ["--root", "r", "--firmware", "f", "--unicorn-library", "u", "--shim-dir", "d", "--scene-command"];
-    let parse = |extra: Vec<OsString>| run_from(args.iter().map(OsString::from)
-        .chain([file.clone().into_os_string()]).chain(extra), crate::robot::s50().clone()).map(|run| run.options);
-    let scene = parse(vec![]).unwrap();
-    assert!(scene.magnetic_field_ut.is_none());
-    let (grid, extras) = crate::scene::geometry_files::SceneExtras::split(&scene.scene).unwrap();
+    let command = scene_file(&file).unwrap();
+    let (grid, extras) = crate::scene::geometry_files::SceneExtras::split(&command).unwrap();
     assert_eq!(grid, "lidar 1 1 1 0 0 0 .");
     assert_eq!(extras.magnetic_field_ut.unwrap().to_string(), "1.0000000000000002,-0,-3");
     let ground = &extras.ground;
@@ -171,14 +57,8 @@ fn magnetic_command_round_trips_with_all_geometry_and_accepts_a_headless_overrid
     assert_eq!(ground.mesh, Some(dir.join("m")));
     assert_eq!(ground.surface, Some(dir.join("s")));
     assert_eq!(ground.soft, Some(dir.join("b")));
-    assert_eq!(crate::library_runner::engine::SceneSpec::parse(&scene.scene).unwrap().ground, *ground);
-    let override_config = parse(vec!["--magnetic-field-ut".into(), "0,1,-2".into()]).unwrap();
-    assert_eq!(override_config.scene, scene.scene);
-    assert_eq!(override_config.magnetic_field_ut.unwrap().to_string(), "0,1,-2");
-    for bad in [invalid, "1,2".into(), "0,NaN,0".into()] {
-        assert!(parse(vec!["--magnetic-field-ut".into(), bad]).is_err());
-    }
-    std::fs::remove_file(file).unwrap();
+    assert_eq!(crate::library_runner::engine::SceneSpec::parse(&command).unwrap().ground, *ground);
+    std::fs::remove_file(&file).unwrap();
 }
 
 #[test]
@@ -246,13 +126,8 @@ fn a_scene_file_names_its_geometry_relative_to_itself() {
 }
 
 #[test]
-fn validates_scene_and_duration() {
+fn a_scene_command_is_one_lidar_line() {
     assert!(scene_command("").is_err());
     assert!(scene_command("lidar 1 1 1 0 0 0 0\nquit").is_err());
     assert_eq!(scene_command("lidar 1 1 1 0 0 0 0\r\n").unwrap(), "lidar 1 1 1 0 0 0 0");
-    assert_eq!(duration(0.0).unwrap(), None);
-    assert_eq!(duration(0.5).unwrap(), Some(0.5));
-    assert!(duration(-1.0).is_err());
-    assert!(duration(f64::NAN).is_err());
-    assert!(duration(f64::INFINITY).is_err());
 }

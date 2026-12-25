@@ -262,7 +262,7 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
 fn cleaning_at_a_close_wall_has_no_motor_errors() {
     let run_ticks = 1_210_000 * PER_MS;
     let opts = crate::Options {
-        external: false, trace: false, trace_duty: false,
+        external: false, trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
     };
     let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
@@ -415,7 +415,7 @@ fn robot_live_turn_matches_drdy_and_all_six_spi2_registers() {
     bench.chip.with_imu(&name, |imu| imu.transaction(0, since));
     let run_ticks = 160 * physics::SPAN;
     let opts = crate::Options {
-        external: true, trace: false, trace_duty: false,
+        external: true, trace_duty: false,
         image: Default::default(), ram_kib: 64, 
     };
     // Exercise the real latch and DRDY scheduler without running a CPU.

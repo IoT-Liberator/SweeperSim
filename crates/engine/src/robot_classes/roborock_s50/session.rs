@@ -47,7 +47,7 @@ impl Told {
         self.post(report);
         // The board view is published as signals only.
         if let (Some(observer), false) = (&mut self.observer, matches!(report, Report::Sense { .. })) {
-            linux::apps_write(observer, report)?;
+            linux::write_report_line(observer, report)?;
         }
         for happening in &outcome.events {
             match &happening.event {
@@ -122,7 +122,6 @@ struct Motion {
     firmware: PathBuf,
     /// A register library in the F103's place.
     library: Option<PathBuf>,
-    trace_duty: bool,
 }
 
 /// The two halves as `setup`'s processors and options describe them.
@@ -179,7 +178,7 @@ fn config(setup: &Setup) -> Result<(Config, Motion), String> {
         map_saving: options.map_saving,
         magnetic_field_ut: options.magnetic_field_ut,
     };
-    Ok((linux, Motion { firmware, library: mcu_library, trace_duty: options.trace_duty }))
+    Ok((linux, Motion { firmware, library: mcu_library }))
 }
 
 /// How this robot's chips are to be run.
@@ -204,9 +203,9 @@ impl Running {
             battery_soc: setup.battery_soc,
         };
         let halves = Halves::open(&config, publish, setup.telemetry.take(), |telemetry| {
-            let Motion { firmware, library, trace_duty } = &motion;
+            let Motion { firmware, library } = &motion;
             let robot = config.robot.clone();
-            let mcu = McuThread::open(firmware, library.as_deref(), robot, &config.scene, *trace_duty, telemetry, setup.readouts.clone())?;
+            let mcu = McuThread::open(firmware, library.as_deref(), robot, &config.scene, telemetry, setup.readouts.clone())?;
             Ok(Box::new(mcu) as Box<dyn Mcu>)
         })?;
         let map_dir = std::env::var_os("SWEEPERSIM_MAP_DUMP").map(Into::into);

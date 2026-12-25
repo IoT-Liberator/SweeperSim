@@ -1,8 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The exports a viewer reads while a run is going.
+//!
+//! Status of a reader: 0 = success, 1 = invalid input, 4 = nothing published
+//! yet, -1 = panic.
 
-use super::*;
 use crate::observe::readouts::{application, latest_application};
+use std::{
+    ffi::{c_char, c_int, c_void, CStr},
+    io::{self, Write},
+    panic::{catch_unwind, AssertUnwindSafe},
+    path::Path,
+    ptr,
+};
+
+const MAX_PATH: usize = 4096;
+const OK: c_int = 0;
+const ERROR: c_int = 1;
+const PANIC: c_int = -1;
+const NO_SNAPSHOT: c_int = 4;
+
+type OutputFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
+
+/// # Safety
+/// `p` is null or a NUL-terminated string.
+unsafe fn text<'a>(p: *const c_char, name: &str, limit: usize) -> Result<&'a str, String> {
+    if p.is_null() {
+        return Err(format!("missing {name}"));
+    }
+    let bytes = unsafe { CStr::from_ptr(p) }.to_bytes();
+    if bytes.is_empty() || bytes.len() > limit {
+        return Err(format!("invalid {name} length (expected 1..={limit} bytes)"));
+    }
+    std::str::from_utf8(bytes).map_err(|_| format!("{name} is not UTF-8"))
+}
 
 /// A caller's `write` callback as a writer.
 #[derive(Clone, Copy)]
@@ -183,3 +213,6 @@ pub unsafe extern "C" fn sweepersim_native_physics_v1(
     })
     .unwrap_or(-2)
 }
+
+#[cfg(test)]
+mod tests;

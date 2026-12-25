@@ -615,7 +615,7 @@ impl AppSession {
         if self.states {
             return;
         }
-        let mut line = linux::apps_line(&report);
+        let mut line = linux::report_line(&report);
         line.push('\n');
         self.text.answer(line.as_bytes());
     }

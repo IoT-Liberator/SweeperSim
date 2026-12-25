@@ -37,7 +37,7 @@ bytes.
 ## Booting from a flash image
 
 Instead of a directory, one file holding the whole disk: `--flash FILE` on
-`sweepersim-bench` and `sweepersim`, or a `linux_boot` artifact that is a
+`sweepersim`, or a `linux_boot` artifact that is a
 file. The robot probably changes this file. Keep a backup of the original image.
 
 There is no Boot ROM and no U-Boot: the loader reads from the image, by its
@@ -59,7 +59,7 @@ The command line is the image's `bootargs` (written into `/chosen` of a
 device tree); ATAG guests get `maxcpus=1` added, there being one core. The
 kernel runs as it is, decompressing itself.
 
-A `sid16.bin` beside the image is used by `sweepersim-bench` and `sweepersim`,
+A `sid16.bin` beside the image is used by `sweepersim`,
 not accepted from an MCP client. There is no network. Two runs must not use one
 image at the same time; nothing prevents it.
 

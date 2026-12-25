@@ -36,17 +36,6 @@ pub(crate) struct Publish {
     pub battery_soc: Option<f64>,
 }
 
-/// `SECONDS` (0.1 to 3600) or `off`, for `--robot-map` and `robot-map`.
-pub(crate) fn robot_map_period(text: &str) -> Result<Option<f64>, String> {
-    if text == "off" {
-        return Ok(None);
-    }
-    match text.parse::<f64>() {
-        Ok(seconds) if (0.1..=3600.0).contains(&seconds) => Ok(Some(seconds)),
-        _ => Err("robot-map SECONDS (0.1 to 3600) or off".into()),
-    }
-}
-
 /// Side of the OEM application's square occupancy grid, in cells of 50 mm.
 pub(super) const GRID: usize = 1024;
 

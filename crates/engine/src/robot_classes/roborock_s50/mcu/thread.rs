@@ -42,7 +42,7 @@ impl McuThread {
     /// explicitly supplies the initial 180,000,000-tick boot interval.
     pub fn open(
         firmware: &Path, library: Option<&Path>, robot: std::sync::Arc<crate::robot::Robot>,
-        scene: &str, trace_duty: bool,
+        scene: &str,
         recorder: Option<crate::observe::telemetry::Recorder>,
         readouts: std::sync::Arc<Readouts>,
     ) -> Result<Self, String> {
@@ -51,8 +51,7 @@ impl McuThread {
             external: true,
             image: firmware.to_owned(),
             ram_kib: 64,
-            trace: false,
-            trace_duty,
+            trace_duty: false,
         };
         let scene = scene.to_owned();
         // One request is outstanding at most. Room for it and for its reply

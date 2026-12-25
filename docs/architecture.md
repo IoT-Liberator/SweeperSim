@@ -6,7 +6,7 @@
 
 | Crate | What it is |
 | --- | --- |
-| `crates/engine` | The engine: library `sweepersim_engine` and the programs `sweepersim-bench`, `sweepersim` (command line and MCP) and `sweepersim-slam-replay`. |
+| `crates/engine` | The engine: library `sweepersim_engine` and the programs `sweepersim` (command line and MCP) and `sweepersim-slam-replay`. |
 | `crates/firmware` | The firmware interface: the C headers, their types, a safe Rust layer, the recording format and the register library's types. The engine and firmware are both built against it. |
 | `crates/cortexsim-core` | Vendored Cortex-M emulator (STM32F103), changed [upstream](../crates/cortexsim-core/UPSTREAM.md). |
 | `crates/chip-allwinner-r16` | The application processor's peripherals. |
@@ -25,9 +25,8 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 
 | Folder | Contents |
 | --- | --- |
-| `abi/` | The C interface of the desktop apps: the robots, a session through five functions (`session.h`), `native/` readers of a run and the board's command line, `view/` presentation state. |
+| `abi/` | The C interface of the desktop apps: the robots, a session through five functions (`session.h`), `readers.rs`, the macOS app's readers of a run, `view/` presentation state. |
 | `processor/` | Emulated chips behind one interface, `Processor`: time, named points, serial ports, registers and memory; `stm32f103/` is the S50's motor MCU, `allwinner_r16/` its Linux chip, emulated or stood in for by a firmware library; `rk3308/` the K10+'s, virtualised; `worker.rs` the client of a chip that runs in its own process. |
-| `bench/` | The line protocol of the S50's MCU alone and what `sweepersim-bench` calls. |
 | `derived/` | What is worked out from a run's published data, the same for every caller: distance, speed, slip, floor swept, map and odometry error, docking error. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
 | `host/` | Sessions on the `session` contract, run on their own threads; `session_loop.rs` drives a robot class. |

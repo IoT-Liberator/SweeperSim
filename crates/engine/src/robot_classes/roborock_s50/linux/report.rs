@@ -75,10 +75,6 @@ pub(crate) enum Report {
     Uart0Queued { count: usize },
     Uart0Drained,
     RobotMapEvery(Option<f64>),
-    FaultApplied { id: u64, at_ns: u64 },
-    /// The run stopped where `pause-at` asked.
-    Deadline { ap_ticks: u64 },
-    Inspected(Result<crate::processor::Inspected, String>),
     /// A command that cannot be done.
     Refused { why: String },
 }

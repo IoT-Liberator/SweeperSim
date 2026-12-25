@@ -30,9 +30,8 @@ pub use event_file::{verdict, Closing, EventFile};
 pub use history::Taken;
 pub use rows::*;
 pub(crate) use posted::Posted;
-pub(crate) use handle::Command;
 pub(crate) use crate::robot_classes::roborock_s50::MapRequest;
-pub(crate) use session_loop::{drive, Commands, Done, Manner};
+pub(crate) use session_loop::Manner;
 /// Guest code per AP slice, for emulated sessions (`BoardOptions::ap_speed`).
 pub use crate::processor::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
@@ -919,19 +918,6 @@ impl EngineHost {
         Ok(Built { mode, processors, floors, plan, capabilities, start, mcu_alone: false })
     }
 
-    /// `create` with a receiver of the observer text projection of the run:
-    /// the lines the apps draw from, minus the replies to a caller's own pause
-    /// and trace commands.
-    pub fn create_observed(
-        &self,
-        role: SessionRole,
-        config: SessionConfig,
-        observer: Option<Box<dyn Write + Send>>,
-    ) -> SessionResult<Arc<dyn Session>> {
-        let (session, _) = self.create_attached(role, config, Attach { observer, ..Default::default() })?;
-        Ok(session)
-    }
-
     /// `create` with everything a caller can put on a session; also whether it
     /// runs the board's MCU alone.
     pub(crate) fn create_attached(
@@ -1066,7 +1052,8 @@ impl SessionHost for EngineHost {
     }
 
     fn create(&self, role: SessionRole, config: SessionConfig) -> SessionResult<Arc<dyn Session>> {
-        self.create_observed(role, config, None)
+        let (session, _) = self.create_attached(role, config, Attach::default())?;
+        Ok(session)
     }
 
     fn list(&self) -> SessionResult<Vec<SessionInfo>> {

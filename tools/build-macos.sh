@@ -57,7 +57,7 @@ if [ -n "$work" ]; then
 else
   unicorn="$PWD/.work/unicorn/macos"
 fi
-cargo build "${cargo_args[@]}" -p sweepersim-engine --bin sweepersim-bench --lib
+cargo build "${cargo_args[@]}" -p sweepersim-engine --lib
 # The demo firmware: the S50's, and the one for any other robot.
 cargo build "${cargo_args[@]}" --manifest-path examples/sweep/Cargo.toml -p sweep-s50 -p sweep-k10plus
 cargo build "${cargo_args[@]}" -p minimal-universal

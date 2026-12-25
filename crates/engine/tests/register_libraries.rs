@@ -9,9 +9,8 @@ use echo_image::echo;
 use files::Scratch;
 use std::{
     env, fs,
-    io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -54,53 +53,47 @@ enum Mcu<'a> {
 }
 
 fn run(ap: &Path, mcu: Mcu, sync: &str) -> String {
-    let scratch = Scratch::new();
-    let raw = scratch.0.join("observer.txt");
     let mcu = match mcu {
         Mcu::Library(file) => registers("mcu", file),
         Mcu::Image(file) => ["--custom-firmware".into(), file.display().to_string()],
     };
-    let result = command()
-        .args(registers("ap", ap))
-        .args(mcu)
-        .args(["--sync", sync, "--observer-text"])
-        .arg(&raw)
-        .output()
-        .unwrap();
+    let result = command().args(registers("ap", ap)).args(mcu).args(["--sync", sync]).output().unwrap();
     assert!(
         result.status.success(),
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let text = fs::read_to_string(raw).unwrap();
-    let committed = text
-        .split_once("\"mcu_committed_ticks\": ")
+    let events = String::from_utf8(result.stdout).unwrap();
+    let committed = events
+        .split_once("\\\"mcu_committed_ticks\\\": ")
         .unwrap()
         .1
         .split(',')
         .next()
         .unwrap();
-    let events = String::from_utf8(result.stdout).unwrap();
     // A finished run stands exactly at the time asked for, not at the slice
     // past it.
     let summary = events.lines().last().unwrap();
     assert!(summary.contains(r#""committed_ns":1250100000,"#), "{summary}");
-    assert!(events
-        .lines()
-        .last()
-        .unwrap()
-        .contains(&format!(r#""mcu":{{"ticks":{committed},"hz":72000000"#)));
-    text
+    assert!(summary.contains(&format!(r#""mcu":{{"ticks":{committed},"hz":72000000"#)));
+    events
 }
 
-fn trace(text: &str, channel: u64) -> Vec<(u64, u64)> {
-    text.lines()
-        .filter_map(|line| line.strip_prefix("MCU_EVENTS [["))
-        .flat_map(|line| line.trim_end_matches(']').split("],["))
-        .filter_map(|event| {
-            let mut fields = event.split(',').map(|s| s.parse::<u64>().unwrap());
-            let tick = fields.next().unwrap();
-            (fields.next().unwrap() == channel).then(|| (tick, fields.next().unwrap()))
+/// The records of `events`, read.
+fn records(events: &str) -> impl Iterator<Item = serde_json::Value> + '_ {
+    events.lines().map(|line| serde_json::from_str(line).unwrap())
+}
+
+/// The MCU's tick and the byte or level of each transfer on `channel`.
+fn trace(events: &str, channel: &str) -> Vec<(u64, u64)> {
+    records(events)
+        .filter(|record| record["channel"] == channel && record["type"] == "channel")
+        .map(|record| {
+            let value = match record["bytes"].as_str() {
+                Some(hex) => u64::from_str_radix(hex, 16).unwrap(),
+                None => u64::from(record["level"].as_bool().unwrap()),
+            };
+            (record["local"]["ticks"].as_u64().unwrap(), value)
         })
         .collect()
 }
@@ -116,24 +109,22 @@ fn two_processor_libraries_and_a_real_thumb_echo() {
     for sync in ["serial", "parallel"] {
         let text = run(&ap, Mcu::Library(&mcu), sync);
         assert!(text.contains("UART2 AP_TX=28 MCU_TX=7 pending=0 AP_pending=0"));
-        let rx = trace(&text, 3);
+        let rx = trace(&text, "mcu.usart2.rx");
         assert_eq!(rx.len(), 28);
         assert!(rx.windows(2).all(|p| p[1].0 - p[0].0 >= 625));
-        let tx = trace(&text, 2);
+        let tx = trace(&text, "mcu.usart2.tx");
         let demo: Vec<_> = tx.iter().map(|(_, b)| *b as u8).collect();
         assert_eq!(demo, sweepersim_s50_serial_link::encode(&[0xed, 1, 1]));
         assert!(rx[6].0 >= tx[0].0 + 7 * 625);
-        for side in [6, 7] {
+        for side in ["mcu.encoder.left", "mcu.encoder.right"] {
             let e = trace(&text, side);
             assert!(!e.is_empty());
             assert!(e.last().unwrap().0 < 180_000_000 + 72_000_000);
         }
-        let x: Vec<f64> = text
-            .lines()
-            .filter_map(|s| s.strip_prefix("POSE x="))
-            .map(|s| s.split_ascii_whitespace().next().unwrap().parse().unwrap())
+        let x: Vec<f64> = records(&text)
+            .filter_map(|record| record["truth"]["pose"]["x"].as_f64())
             .collect();
-        assert!(x.len() >= 4 && x[1] > x[0] && x[x.len() - 2] == x[x.len() - 1]);
+        assert!(x.len() >= 4 && x[1] > x[0] && (x[x.len() - 2] - x[x.len() - 1]).abs() < 1e-4, "{x:?}");
         assert!(text.contains("SCAN_RAYS ["));
         // The two schedulers may commit at different boundaries. Compare the
         // actual wire bytes and encoder edge counts, not rounded poses.
@@ -144,10 +135,10 @@ fn two_processor_libraries_and_a_real_thumb_echo() {
                 .collect::<Vec<_>>()
         };
         let observation = (
-            bytes(2),
-            bytes(3),
-            trace(&text, 6).len(),
-            trace(&text, 7).len(),
+            bytes("mcu.usart2.tx"),
+            bytes("mcu.usart2.rx"),
+            trace(&text, "mcu.encoder.left").len(),
+            trace(&text, "mcu.encoder.right").len(),
         );
         eprintln!(
             "{sync} wire={}/{} encoders={}/{} end_x={}",
@@ -162,12 +153,12 @@ fn two_processor_libraries_and_a_real_thumb_echo() {
         }
     }
     let text = run(&ap, Mcu::Image(&frame), "serial");
-    let rx = trace(&text, 3);
-    let tx = trace(&text, 2);
+    let rx = trace(&text, "mcu.usart2.rx");
+    let tx = trace(&text, "mcu.usart2.tx");
     assert_eq!(rx.len(), 6);
     assert_eq!(rx.len(), tx.len());
     assert!(rx.iter().zip(tx).all(|(r, t)| r.0 < t.0 && r.1 == t.1));
-    assert!(trace(&text, 6).is_empty() && trace(&text, 7).is_empty());
+    assert!(trace(&text, "mcu.encoder.left").is_empty() && trace(&text, "mcu.encoder.right").is_empty());
     let wrong = command()
         .args(registers("ap", &mcu))
         .args(registers("mcu", &ap))
@@ -182,10 +173,8 @@ fn two_processor_libraries_and_a_real_thumb_echo() {
 /// What a parallel run of the two libraries records, without the lines that
 /// carry host time, and how long it took. `slow` delays one half's thread.
 fn recording(ap: &Path, mcu: &Path, slow: Option<&str>) -> (Vec<String>, Duration) {
-    let scratch = Scratch::new();
-    let raw = scratch.0.join("observer.txt");
     let mut run = command();
-    run.args(registers("ap", ap)).args(registers("mcu", mcu)).args(["--sync", "parallel", "--observer-text"]).arg(&raw);
+    run.args(registers("ap", ap)).args(registers("mcu", mcu)).args(["--sync", "parallel"]);
     if let Some(half) = slow {
         run.env(format!("SWEEPERSIM_TEST_{half}_DELAY_US"), "2000");
     }
@@ -194,13 +183,11 @@ fn recording(ap: &Path, mcu: &Path, slow: Option<&str>) -> (Vec<String>, Duratio
     let took = began.elapsed();
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let events = String::from_utf8(result.stdout).unwrap();
-    let text = fs::read_to_string(raw).unwrap();
     let host = ["CORE ", "CLOCK ", "IPC ", "SYNC ", "CPU "];
     let events = events.lines().filter(|line| {
         !line.starts_with(r#"{"record":"summary""#) && !host.iter().any(|h| line.contains(&format!(r#""text":"{h}"#)))
     });
-    let text = text.lines().filter(|line| !host.iter().any(|h| line.starts_with(h)));
-    (events.chain(text).map(str::to_owned).collect(), took)
+    (events.map(str::to_owned).collect(), took)
 }
 
 #[test]
@@ -208,7 +195,7 @@ fn order_survives_a_slow_thread() {
     let ap = library_file("s50_ap_registers");
     let mcu = library_file("s50_mcu_registers");
     let (quick, _) = recording(&ap, &mcu, None);
-    assert!(quick.iter().any(|line| line.starts_with("MCU_EVENTS [")));
+    assert!(quick.iter().any(|line| line.contains(r#""channel":"mcu.usart2.rx""#)));
     for half in ["AP", "MCU"] {
         let (slow, took) = recording(&ap, &mcu, Some(half));
         // 1.25 s of the half's time, 2 ms of host time every 4 ms of it.
@@ -345,27 +332,28 @@ fn firmware_without_a_banner_runs() {
 }
 
 #[test]
-fn a_bench_uses_the_robot_it_was_given() {
+fn an_mcu_alone_runs_in_the_robot_it_was_given() {
     let temp = Scratch::new();
-    let sdf = include_str!("../../../robots/s50/robot.sdf");
-    let (head, rest) = sdf.split_once("<sim:switches>").unwrap();
-    let copy = temp.0.join("no-switches.sdf");
-    fs::write(&copy, head.to_string() + rest.split_once("</sim:switches>").unwrap().1).unwrap();
+    let copy = temp.0.join("renamed.sdf");
+    let sdf = include_str!("../../../robots/s50/robot.sdf")
+        .replace("sim:processor name=\"mcu\"", "sim:processor name=\"motors\"")
+        .replace(">mcu:", ">motors:")
+        .replace("processor=\"mcu\"", "processor=\"motors\"");
+    fs::write(&copy, sdf).unwrap();
     let image = temp.0.join("echo.bin");
     fs::write(&image, echo()).unwrap();
-    let mut bench = Command::new(env!("CARGO_BIN_EXE_sweepersim-bench"))
-        .arg("--live")
-        .arg("--firmware")
+    let out = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
+        .args(["run", "--for", "50ms", "--registers", "--custom-firmware"])
         .arg(&image)
         .arg("--robot")
         .arg(&copy)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
+        .arg("--scene")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json"))
+        .output()
         .unwrap();
-    bench.stdin.take().unwrap().write_all(b"bin out\nquit\n").unwrap();
-    let text = String::from_utf8(bench.wait_with_output().unwrap().stdout).unwrap();
-    assert!(text.contains("robot has no bin switch"), "{text}");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let events = String::from_utf8(out.stdout).unwrap();
+    assert!(events.contains(r#"{"record":"registers","slot":"motors""#), "{events}");
 }
 
 #[test]

@@ -117,7 +117,7 @@ fn banner_digest_is_sha256_of_the_complete_buffer() {
     for (custom, source) in [(false, "default"), (true, "option")] {
         let mut out = String::new();
         let mut listen = |_, report: Report| {
-            out += &apps_text::line(&report);
+            out += &report_lines::line(&report);
             out.push('\n');
             Ok(())
         };
@@ -211,7 +211,7 @@ fn cap_holes_keep_lds_slots_checksums_and_observer_ticks() {
     assert_eq!(scene.scan.len(), 360);
     assert_eq!(scene.scan.values().filter(|r| r.distance == 0.).count(), 21);
     assert_eq!(scene.scan[&355].tick, rays[715].tick);
-    let observer = apps_text::line(&Report::Scan(scene.take_scan()));
+    let observer = report_lines::line(&Report::Scan(scene.take_scan()));
     assert_eq!(observer.matches(",0]").count(), 21);
 }
 
@@ -251,7 +251,7 @@ fn scanner_groups_rays_and_keeps_the_newest_bearing() {
     newer.tick = 400;
     scene.ingest(&[ray(8, 1.0), ray(9, 1.0), ray(10, 1.0), newer], true);
     assert_eq!((scene.sent, scene.frames.len(), scene.pose_rays), (1, 22, 12));
-    let text = apps_text::line(&Report::Scan(scene.take_scan()));
+    let text = report_lines::line(&Report::Scan(scene.take_scan()));
     assert!(text.starts_with("SCAN_RAYS [[0,0,"));
     assert!(text.ends_with(",[400,1,0.00000000,0.00000000,0.00000000,0.00000000,2]]"));
     assert_eq!(text.matches("],[").count(), 10);
@@ -674,7 +674,6 @@ fn robot_map_lines_say_changes_once_and_send_only_new_path_points() {
     let mut long = info(1, 0, 0, 0.0, &[]);
     long[0x18..0x1c].copy_from_slice(&1000u32.to_le_bytes());
     assert!(map.lines(26.0, Ok((empty, long)))[1].ends_with(" path=8"));
-    assert_eq!(robot_map_period("0.09"), Err("robot-map SECONDS (0.1 to 3600) or off".into()));
 }
 
 #[test]
@@ -730,15 +729,15 @@ fn the_power_controller_reads_back_as_one_s50_does() {
 }
 
 fn said(report: Option<Report>) -> Option<String> {
-    report.map(|report| apps_text::line(&report))
+    report.map(|report| report_lines::line(&report))
 }
 
 fn linux_lines(tap: &mut LinuxTap, clock: Option<(u64, u64)>, now: u64, force: bool) -> Vec<String> {
-    tap.batches(clock, now, force).into_iter().map(|rows| apps_text::line(&Report::LinuxEvents(rows))).collect()
+    tap.batches(clock, now, force).into_iter().map(|rows| report_lines::line(&Report::LinuxEvents(rows))).collect()
 }
 
 fn spin(scene: &mut Scene, now: u64, drive: Option<f64>) -> Vec<String> {
-    scene.spin(now, drive).iter().map(apps_text::line).collect()
+    scene.spin(now, drive).iter().map(report_lines::line).collect()
 }
 
 #[test]

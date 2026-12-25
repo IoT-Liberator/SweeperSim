@@ -11,7 +11,6 @@ fn run(locked: bool, target: f32) {
     let run_ticks = if locked { 910_000 * PER_MS } else { 24_000 * PER_MS };
     let opts = Options {
         external: false,
-        trace: false,
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
@@ -142,7 +141,6 @@ fn real_mcu_no_translation_with_spinning_tyres() {
     let run_ticks = 24_000 * PER_MS;
     let opts = Options {
         external: false,
-        trace: false,
         trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,

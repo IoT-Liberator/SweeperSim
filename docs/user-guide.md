@@ -108,11 +108,14 @@ A value the engine does not report is shown as "no signal", "not modelled" or "â
 
 ### MCU bench
 
-The STM32 runs alone, without Linux. A stand-in on its serial link plays the Linux side: once the firmware has the link on, it asks for the version, at most 50 times, and drives from the answer on. Step by one instruction up to 200 ms, run to the next reply or the next IMU read, read all registers, drive the robot with forward and turn setpoints, and set its starting pose. Without a window, `sweepersim run` with only the MCU's image (`--firmware` or `--custom-firmware`) runs it as a session, and the apps' line protocol is a command:
+The STM32 runs alone, without Linux. A stand-in on its serial link plays the Linux side: once the firmware has the link on, it asks for the version, at most 50 times, and drives from the answer on. Step by one instruction up to 200 ms, run to the next reply or the next IMU read, read all registers, drive the robot with forward and turn setpoints, and set its starting pose. Without a window, `sweepersim run` with only the MCU's image (`--firmware` or `--custom-firmware`) runs it as a session:
 
 ```sh
-cargo run --release -p sweepersim-engine --bin sweepersim-bench -- --help
+cargo run --release -p sweepersim-engine --bin sweepersim -- run --custom-firmware mcu.bin \
+  --scene scenes/room.json --for 2s --trace --send mcu.usart1.rx=68656c70@1s --registers
 ```
+
+With `--trace` the recording holds the bytes on the serial ports, the SPI words, the data-ready pin and the encoder edges. `--send` puts bytes on the service console (`mcu.usart1.rx`, once the firmware has set its baud rate) or on the link (`mcu.usart2.rx`, beside the stand-in's own), and `--registers` records the core's registers and those of the serial ports and the SPI when the run ends, for an image given with `--custom-firmware`. To stop, step and look in between, use [MCP](mcp.md) (`mcu_inspect` reads registers and memory).
 
 ## Recording
 
