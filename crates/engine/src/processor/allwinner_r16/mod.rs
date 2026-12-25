@@ -20,7 +20,7 @@ pub use ap_speed::ApSpeed;
 #[cfg(test)]
 pub(crate) use library::{Port, Program};
 
-use super::worker::{Client, IpcStats, Start};
+use super::worker_client::{Client, IpcStats, Start};
 use super::{Happened, HostCost, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
 use std::borrow::Cow;
@@ -66,7 +66,7 @@ const DIRECTORY_PROGRAM: &str = "sweepersim-unicorn-worker";
 
 /// Where the worker that emulates the chip is.
 pub(crate) fn locate(explicit: Option<&Path>) -> Result<std::path::PathBuf, String> {
-    super::worker::locate(DIRECTORY_PROGRAM, explicit, "--unicorn-worker", "SWEEPERSIM_UNICORN_WORKER")
+    super::worker_client::locate(DIRECTORY_PROGRAM, explicit, "--unicorn-worker", "SWEEPERSIM_UNICORN_WORKER")
 }
 
 /// The points every slice reads: what [`Processor::get`] and

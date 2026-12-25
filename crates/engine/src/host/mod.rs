@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Engine host: the session registry and the loop that drives a session's robot
-//! behind the `session` contract, shared by the headless runner and, later, the
-//! app and the MCP server.
+//! Runs sessions: the registry of those that are open and the loop that drives
+//! the robot of each, behind the contract that [`crate::session`] defines. The
+//! apps, `sweepersim run` and the MCP server all come through here.
 //!
 //! Each session owns its robot on one thread (`sweepersim-robot`) behind a
 //! mailbox; client calls are validated against the published state and

@@ -8,7 +8,7 @@
 //! was opened with. A pad, PWM channel or port is read from the first slice
 //! after its point was asked for.
 
-use super::worker::{Client, Start};
+use super::worker_client::{Client, Start};
 use super::{Happened, Point, PointKind, Processor, ResetCause, Value};
 use crate::tick;
 use std::borrow::Cow;
@@ -28,7 +28,7 @@ const CLOCK: tick::Clock = tick::Clock::new(24_000_000);
 /// Where the worker is.
 pub(crate) fn locate(explicit: Option<&Path>) -> Result<PathBuf, String> {
     let variable = "SWEEPERSIM_HYPERVISOR_WORKER";
-    super::worker::locate("sweepersim-hypervisor-worker", explicit, variable, variable)
+    super::worker_client::locate("sweepersim-hypervisor-worker", explicit, variable, variable)
 }
 
 /// The board and what it boots.

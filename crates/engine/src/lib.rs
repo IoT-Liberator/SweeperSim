@@ -16,7 +16,7 @@ mod dock;
 mod messages {
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 }
-// Sessions behind the shared contract.
+// Runs sessions.
 pub mod host;
 mod observe;
 mod physics;
@@ -25,6 +25,7 @@ mod processor;
 mod robot_classes;
 mod scene;
 mod sensors;
+// What a session takes and says: types and traits.
 pub mod session;
 mod library_runner;
 pub mod slam;

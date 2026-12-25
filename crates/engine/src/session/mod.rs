@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Shared engine contract for UI, headless and MCP adapters.
+//! The contract of a session, types and traits only: what a caller says to the
+//! engine and reads from it. [`crate::host`] runs the sessions.
 //!
 //! The traits define a public Rust surface without exposing backend objects,
 //! the worker transport, or the Swift ABI. Implementations serialize requests
