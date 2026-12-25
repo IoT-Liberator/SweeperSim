@@ -733,11 +733,14 @@ pub(crate) struct ObserverText {
 }
 
 impl ObserverText {
-    pub(crate) fn after_tick(&mut self, report: &TickReport, trace: bool, out: &mut dyn Write) -> Result<(), String> {
+    pub(crate) fn after_tick(
+        &mut self, report: &TickReport, trace: bool, out: &mut dyn Write, posted: &crate::host::Posted,
+    ) -> Result<(), String> {
         let inputs = [report.seen.keys, report.seen.bumper];
         for ((id, value), old) in [8, 9].into_iter().zip(inputs).zip(self.inputs) {
             if trace && value != old {
                 writeln!(out, "MCU_EVENTS [[{},{id},{value},0]]", report.seen.tick).map_err(|e| e.to_string())?;
+                posted.pins(&[[report.seen.tick, id, u64::from(value), 0]], crate::tick::ns);
             }
         }
         self.inputs = inputs;

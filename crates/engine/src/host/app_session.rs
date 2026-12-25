@@ -10,9 +10,14 @@
 //! and a run waits for none of them.
 
 use crate::{
-    host::{feed::Feed, handle::Handle, Attach, EngineHost, HostSettings, PoseRow, Taken},
+    host::rows::*,
+    host::{board_slots, feed::Feed, handle::Handle, Attach, EngineHost, HostSettings, Taken},
+    observe::readouts::Readouts,
     observe::telemetry,
-    robot_classes::roborock_s50::linux::{self, Report},
+    robot_classes::roborock_s50::{
+        linux::{self, Report},
+        PIN_CHANNELS,
+    },
     session::*,
     tick,
 };
@@ -204,6 +209,9 @@ pub struct AppSession {
     robot: String,
     text: Arc<Text>,
     feed: Mutex<Feed>,
+    readouts: Arc<Readouts>,
+    /// The processor slots, by which channels are named.
+    slots: [String; 2],
     map: crate::host::MapRequest,
     telemetry: Mutex<Option<telemetry::Writer>>,
     /// Where the run stood when it was stopped.
@@ -279,14 +287,26 @@ impl AppSession {
             robot_map: map.clone(),
             state_lines: true,
         };
+        let source = config.robot.sdf.to_string_lossy().into_owned();
+        let model = crate::host::chosen(Some(source.strip_prefix("builtin:").unwrap_or(&source)));
         let (session, states) = host.create_attached(SessionRole::Application, config, attach).sentence()?;
+        let slots = board_slots(&model?.robot);
+        let capabilities = session.info().sentence()?.capabilities;
+        let feed = Feed::new(
+            capabilities.signals.iter().map(|signal| signal.id.0.as_str()),
+            capabilities.channels.iter().map(|channel| channel.id.0.as_str()),
+        );
+        let readouts = session.published();
+        readouts.posted.keep();
         Ok(Self {
+            readouts,
+            slots,
             states,
             host,
             session,
             robot,
             text,
-            feed: Mutex::default(),
+            feed: Mutex::new(feed),
             map,
             telemetry: Mutex::new(writer),
             ended: Mutex::new(None),
@@ -328,6 +348,42 @@ impl AppSession {
     pub fn trail<T>(&self, after: u64, copy: impl FnOnce(&[[f64; 2]]) -> T) -> Option<(u64, T)> {
         let mut feed = lock(&self.feed);
         feed.trail(&self.session.shared().store, after).map(|(revision, points)| (revision, copy(points)))
+    }
+
+    /// New values of the signals: a history.
+    pub fn signals(&self, after: u64, out: &mut [SignalRow]) -> Option<Taken> {
+        lock(&self.feed).signals(&self.session.shared().store, after, out)
+    }
+
+    /// Pauses, keys, faults and the like: a history.
+    pub fn marks(&self, after: u64, out: &mut [MarkRow]) -> Option<Taken> {
+        lock(&self.feed).marks(&self.session.shared().store, after, out)
+    }
+
+    /// Transfers on the buses and edges of the pins, told while the run is
+    /// traced and by an MCU alone at all times: a history.
+    pub fn pins(&self, after: u64, out: &mut [PinRow]) -> Option<Taken> {
+        let taken = self.readouts.posted.read_pins(after, out)?;
+        let mut feed = lock(&self.feed);
+        let mut ids = [None; PIN_CHANNELS.len()];
+        for row in &mut out[..taken.count] {
+            let number = (row.channel as usize).saturating_sub(1).min(PIN_CHANNELS.len() - 1);
+            row.channel = *ids[number].get_or_insert_with(|| {
+                feed.names.id(CHANNEL_NAMES, &crate::host::on_slots(PIN_CHANNELS[number], &self.slots))
+            });
+        }
+        Some(taken)
+    }
+
+    /// What the consoles and the engine wrote: a history.
+    pub fn console(&self, after: u64, out: &mut [ConsoleRow]) -> Option<Taken> {
+        lock(&self.feed).console(&self.session.shared().store, after, out)
+    }
+
+    /// The names that rows give by number: a history, which holds every id a
+    /// row read before has used.
+    pub fn names(&self, after: u64, out: &mut [NameRow]) -> Option<Taken> {
+        lock(&self.feed).names(after, out)
     }
 
     /// Where the run stood when [`stop`](Self::stop) ended it.

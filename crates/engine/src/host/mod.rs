@@ -18,12 +18,14 @@ mod rows;
 pub(crate) mod trail;
 pub mod json;
 mod options;
+mod posted;
 mod session_loop;
 mod store;
 
 pub use app_session::{AppSession, Recording, RunState};
 pub use history::Taken;
-pub use rows::{PoseRow, TRAIL_POINTS};
+pub use rows::*;
+pub(crate) use posted::Posted;
 pub(crate) use handle::Command;
 pub(crate) use crate::robot_classes::roborock_s50::MapRequest;
 pub(crate) use session_loop::{drive, Commands, Done, Manner};
@@ -946,7 +948,7 @@ impl EngineHost {
             observer: attach.observer,
             telemetry: attach.telemetry,
             readouts: match role {
-                SessionRole::Application => crate::observe::readouts::application(built.mcu_alone),
+                SessionRole::Application => crate::observe::readouts::open_application(built.mcu_alone),
                 SessionRole::Independent => Default::default(),
             },
             processors: built.processors,

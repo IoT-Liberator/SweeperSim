@@ -60,7 +60,7 @@ impl BoardRun {
             end,
             sample_ms: 200,
             scene_state,
-            readouts: crate::observe::readouts::application(false),
+            readouts: crate::observe::readouts::open_application(false),
             battery_soc: None,
             trace: self.trace,
             observer: Some(Box::new(out)),

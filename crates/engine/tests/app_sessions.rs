@@ -203,3 +203,40 @@ fn a_pose_keeps_its_precision() {
     let rounded = |v: f64| (v * 1e4).round() / 1e4;
     assert!((last.x - rounded(last.x)).abs() > 1e-7, "x {} has four decimals", last.x);
 }
+
+/// Keys, traced transfers, signals and the names of their ids, as `session.h`
+/// lays them out.
+#[test]
+fn a_traced_run_is_read_as_histories() {
+    use sweepersim_engine::host::{MarkRow, NameRow, PinRow, SignalRow, CHANNEL_NAMES, SIGNAL_NAMES};
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let library = files::built(&files::build_dir(), "minimal_universal");
+    let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum", "end_ns": 2_000_000_000u64,
+        "slots": {"all": {"firmware_library": library}}});
+    let mut session = Session::open(&config).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!({"trace": true})).unwrap();
+    session.command(&json!({"input": {"button": {"id": "start"}}})).unwrap();
+    session.command(&json!("resume")).unwrap();
+    let mut news = 0;
+    while let Some(now) = session.wait(news) {
+        news = now;
+    }
+    let marks: Vec<MarkRow> = session.history(5, MarkRow::default());
+    let signals: Vec<SignalRow> = session.history(4, SignalRow::default());
+    let pins: Vec<PinRow> = session.history(6, PinRow::default());
+    let names: Vec<NameRow> = session.history(8, NameRow::default());
+    let name = |list: u32, id: u32| {
+        let row = names.iter().find(|row| row.list == list && row.id == id).expect("every id has a name");
+        std::ffi::CStr::from_bytes_until_nul(&row.name).unwrap().to_str().unwrap()
+    };
+    let kinds: Vec<u32> = marks.iter().map(|mark| mark.kind).collect();
+    // Paused once loaded, stopped at the configured end.
+    assert_eq!((kinds.first(), kinds.last()), (Some(&2), Some(&3)), "{kinds:?}");
+    assert!([1, 5, 6, 8].iter().all(|kind| kinds.contains(kind)), "{kinds:?}");
+    let keys: Vec<(&str, f64)> = marks.iter().filter(|m| m.kind == 6).map(|m| (name(CHANNEL_NAMES, m.id), m.value)).collect();
+    assert_eq!(keys, [("panel.key.start", 1.0), ("panel.key.start", 0.0)]);
+    assert!(signals.iter().any(|s| name(SIGNAL_NAMES, s.signal) == "wheel.left.duty"));
+    let keys: Vec<u32> = pins.iter().filter(|p| name(CHANNEL_NAMES, p.channel) == "panel.keys").map(|p| p.value).collect();
+    assert_eq!(keys, [1, 0]);
+}

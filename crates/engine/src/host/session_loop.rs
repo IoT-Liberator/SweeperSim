@@ -515,6 +515,7 @@ impl<'a> Owner<'a> {
                     self.settle();
                 }
                 self.robot.trace(on);
+                self.shared.emit(time_of(self.now), StampTiming::Exact, None, Event::Tracing(on));
                 self.commands.done(Done::Traced(on));
             }
             Command::Inspect { slot, query, reply } => {

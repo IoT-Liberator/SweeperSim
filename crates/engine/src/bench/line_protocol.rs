@@ -390,7 +390,7 @@ pub(crate) fn run(
         end: None,
         sample_ms: 200,
         scene_state: Arc::new(SceneState { revision: 0, config, objects: Vec::new() }),
-        readouts: crate::observe::readouts::application(true),
+        readouts: crate::observe::readouts::open_application(true),
         battery_soc: None,
         trace: false,
         observer: Some(Box::new(out)),

@@ -140,6 +140,69 @@ typedef struct {
 #define SWEEPERSIM_TRAIL_POINTS 16384u
 typedef struct { double x, y; } sweepersim_point_v1;
 
+/* History of sweepersim_signal_v1: a signal's new value. `signal` is an id of
+   the list of signals. */
+#define SWEEPERSIM_READ_SIGNALS 4u
+typedef struct {
+    uint64_t ns;
+    uint32_t signal;
+    uint32_t reserved;
+    double value;
+} sweepersim_signal_v1;
+
+/* History of sweepersim_mark_v1: what happened to the run or to the robot. */
+#define SWEEPERSIM_READ_MARKS 5u
+#define SWEEPERSIM_MARK_RUNNING 1u /* the run goes on */
+#define SWEEPERSIM_MARK_PAUSED 2u
+#define SWEEPERSIM_MARK_STOPPED 3u /* the run has ended */
+#define SWEEPERSIM_MARK_FAILED 4u
+#define SWEEPERSIM_MARK_TRACING 5u /* value: 1 on, 0 off */
+#define SWEEPERSIM_MARK_KEY 6u /* id: the key's channel; value: 1 down or
+    taken by the firmware, 0 up or not taken */
+#define SWEEPERSIM_MARK_FAULT 7u /* a processor's fault; id: 0 processor, 1
+    kernel panic, 2 watchdog reset, 3 reset; the engine's console has why */
+#define SWEEPERSIM_MARK_INPUT 8u /* an input took effect; id: its number */
+typedef struct {
+    uint64_t ns;
+    uint32_t kind;
+    uint32_t id;
+    double value;
+} sweepersim_mark_v1;
+
+/* History of sweepersim_pin_v1: transfers on the buses and edges of the pins,
+   told while the run is traced and by an MCU alone at all times. */
+#define SWEEPERSIM_READ_PINS 6u
+typedef struct {
+    uint64_t ns;      /* 0 while the time of `tick` is not known */
+    uint64_t tick;    /* the motion processor's clock, 72 MHz */
+    uint32_t channel; /* an id of the list of channels */
+    uint32_t value;   /* the byte, the word or the level */
+    uint32_t reply;   /* what came back, or the transfer's second word */
+    uint32_t reserved;
+} sweepersim_pin_v1;
+
+/* History of sweepersim_console_v1: what the consoles and the engine wrote. A
+   line longer than one row goes on in the next rows of its channel. */
+#define SWEEPERSIM_READ_CONSOLE 7u
+typedef struct {
+    uint64_t ns;
+    uint32_t channel; /* an id of the list of channels */
+    uint16_t length;  /* bytes used */
+    uint16_t ends;    /* 1: the line ends after these bytes */
+    uint8_t bytes[48];
+} sweepersim_console_v1;
+
+/* History of sweepersim_name_v1: the names of the ids that rows give. It holds
+   every id of the rows read before, so read it after them. */
+#define SWEEPERSIM_READ_NAMES 8u
+#define SWEEPERSIM_SIGNAL_NAMES 0u
+#define SWEEPERSIM_CHANNEL_NAMES 1u
+typedef struct {
+    uint32_t list; /* SWEEPERSIM_*_NAMES */
+    uint32_t id;
+    char name[56]; /* UTF-8, ended by a zero byte */
+} sweepersim_name_v1;
+
 /* Fill rows with up to capacity rows of `kind` (for the text, bytes) from the
    cursor `after`, and store the next cursor or the revision in *next, as
    above. Returns how many rows, -1 for invalid arguments, a cursor no read has

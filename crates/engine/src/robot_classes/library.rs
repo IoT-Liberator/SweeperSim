@@ -7,6 +7,7 @@
 use super::{Advanced, Happening, InputError, Observed, Processors, Robot, SessionOption, Setup};
 use crate::{
     library_runner::engine::{Engine, ObserverText, TickReport, POSE_MS, SCAN_MS},
+    observe::readouts::Readouts,
     processor::{Inspect, Inspected},
     robot::{ProcessorSpec, Role},
     session::*,
@@ -75,6 +76,8 @@ pub(super) struct LibraryRobot {
     /// The duty of the latest tick.
     duty: [f64; 2],
     told: Told,
+    /// What an app reads beside the events.
+    readouts: Arc<Readouts>,
 }
 
 impl LibraryRobot {
@@ -93,6 +96,7 @@ impl LibraryRobot {
             observer: setup.observer.map(|out| (ObserverText::default(), out)),
             duty: [0.0; 2],
             told: Told::default(),
+            readouts: setup.readouts.clone(),
         })
     }
 
@@ -221,7 +225,7 @@ impl Robot for LibraryRobot {
         self.duty = report.duty;
         self.told.after(&report, &self.floors, self.sample_ms, self.trace, out);
         if let Some((text, observer)) = &mut self.observer {
-            text.after_tick(&report, self.trace, observer)?;
+            text.after_tick(&report, self.trace, observer, &self.readouts.posted)?;
         }
         let sent = VirtualTime(report.ms * MS);
         self.console(sent, false, out);

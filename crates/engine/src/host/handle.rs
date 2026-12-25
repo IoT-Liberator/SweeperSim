@@ -412,6 +412,11 @@ impl Handle {
         &self.shared
     }
 
+    /// What the runs of this session publish, also after its end.
+    pub(super) fn published(&self) -> Arc<Readouts> {
+        self.readouts.clone()
+    }
+
     fn inspect(
         &self, key: SessionKey, slot: &SlotId, operation: SlotOperation, name: &'static str, query: Inspect,
     ) -> SessionResult<Inspected> {

@@ -11,6 +11,7 @@ use super::{
     BUTTONS,
 };
 use crate::{
+    observe::readouts::Readouts,
     bench::line_protocol::{self, Command},
     processor::{Inspect, Inspected},
     robot_classes::{Advanced, ClassOptions, Happening, InputError, Observed, Processors, Robot, Setup},
@@ -48,6 +49,8 @@ pub(super) struct Alone {
     /// its values as last told.
     next_sense: Option<u64>,
     sensed: BTreeMap<std::sync::Arc<str>, f64>,
+    /// What an app reads beside the events.
+    readouts: Arc<Readouts>,
 }
 
 /// The chip's state for an app, a line of JSON at each sample, pause and input,
@@ -190,6 +193,7 @@ impl Alone {
             console: McuLines::default(),
             next_sense: board_view.then_some(0),
             sensed: BTreeMap::new(),
+            readouts: setup.readouts.clone(),
         })
     }
 
@@ -344,6 +348,7 @@ impl Alone {
                 std::mem::take(&mut half.events)
             }
         };
+        self.readouts.posted.pins(&rows, tick::ns);
         let console = u64::from(half.pinout.service_console.number);
         for &[at, channel, byte, _] in &rows {
             if let Some(text) = (channel == console).then(|| self.console.push(byte as u8)).flatten() {

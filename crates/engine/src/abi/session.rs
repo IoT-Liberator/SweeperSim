@@ -3,7 +3,7 @@
 //! documented in `session.h`. The catalog is in `catalog.rs`.
 
 use crate::{
-    host::{AppSession, HostSettings, PoseRow, Recording, RunState, TRAIL_POINTS},
+    host::{AppSession, HostSettings, Recording, RunState, Taken, TRAIL_POINTS},
     session::*,
 };
 use serde_json::{json, Value};
@@ -22,6 +22,11 @@ const PANIC: c_int = -1;
 const READ_TEXT: u32 = 1;
 const READ_POSES: u32 = 2;
 const READ_TRAIL: u32 = 3;
+const READ_SIGNALS: u32 = 4;
+const READ_MARKS: u32 = 5;
+const READ_PINS: u32 = 6;
+const READ_CONSOLE: u32 = 7;
+const READ_NAMES: u32 = 8;
 const PANICKED: &str = "the engine panicked";
 
 type WriteFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
@@ -253,6 +258,20 @@ pub unsafe extern "C" fn sweepersim_command_v1(
     unsafe { answer(reply, user, run) }
 }
 
+/// The rows of a history, into the caller's buffer.
+///
+/// # Safety
+/// `rows` holds `capacity` rows of `T`.
+unsafe fn history<T>(
+    rows: *mut c_void,
+    capacity: u32,
+    read: impl FnOnce(&mut [T]) -> Option<Taken>,
+) -> Option<(usize, u64)> {
+    // SAFETY: by the caller's promise.
+    let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<T>(), capacity as usize) };
+    read(out).map(|taken| (taken.count, taken.next))
+}
+
 /// See `session.h`.
 ///
 /// # Safety
@@ -279,10 +298,12 @@ pub unsafe extern "C" fn sweepersim_read_v1(
                 let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<u8>(), capacity as usize) };
                 open.read(after, out).map(|count| (count, after + count as u64))
             }
-            READ_POSES => {
-                let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<PoseRow>(), capacity as usize) };
-                open.poses(after, out).map(|taken| (taken.count, taken.next))
-            }
+            READ_POSES => unsafe { history(rows, capacity, |out| open.poses(after, out)) },
+            READ_SIGNALS => unsafe { history(rows, capacity, |out| open.signals(after, out)) },
+            READ_MARKS => unsafe { history(rows, capacity, |out| open.marks(after, out)) },
+            READ_PINS => unsafe { history(rows, capacity, |out| open.pins(after, out)) },
+            READ_CONSOLE => unsafe { history(rows, capacity, |out| open.console(after, out)) },
+            READ_NAMES => unsafe { history(rows, capacity, |out| open.names(after, out)) },
             READ_TRAIL if capacity as usize >= TRAIL_POINTS => {
                 let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<[f64; 2]>(), capacity as usize) };
                 let copied = open.trail(after, |points| {

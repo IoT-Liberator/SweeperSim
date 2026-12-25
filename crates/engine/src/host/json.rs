@@ -327,6 +327,8 @@ pub fn event(entry: &EventEntry) -> String {
             .str("kind", fault_kind(*kind))
             .str("detail", detail),
         Event::Log(text) => object.str("type", "log").str("text", text),
+        Event::Tracing(on) => object.str("type", "tracing").bool("on", *on),
+        Event::Key { button, acknowledged } => object.str("type", "key").str("button", button).bool("acknowledged", *acknowledged),
         Event::InjectionApplied(id) => object.str("type", "input_applied").int("injection", id.0.get()),
         Event::State(s) => object.str("type", "state").str("state", state(*s)),
         Event::Loss { source, channel, count } => object

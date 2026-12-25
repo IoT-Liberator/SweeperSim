@@ -87,6 +87,21 @@ impl Session {
         }
     }
 
+    /// Every row of a history of `kind`.
+    #[allow(dead_code)]
+    pub fn history<T: Copy>(&self, kind: u32, empty: T) -> Vec<T> {
+        let mut rows = vec![empty; 512];
+        let (mut all, mut cursor) = (Vec::new(), 0);
+        loop {
+            let (count, next) = self.take(kind, cursor, &mut rows).expect("a history");
+            if count == 0 {
+                return all;
+            }
+            all.extend_from_slice(&rows[..count]);
+            cursor = next;
+        }
+    }
+
     /// Rows of `kind` after the cursor `after`; how many, or `None` when the
     /// engine refuses the call.
     #[allow(dead_code)]

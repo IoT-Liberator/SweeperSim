@@ -3,71 +3,209 @@
 //! cursor of its own, when it is asked for: nothing is made of a kind nobody
 //! reads, and no run waits for a reader.
 
-use super::{history::{History, Taken}, latest::Latest, store::EventStore, trail::Trail, PoseRow};
-use crate::session::{Event, EventEntry};
+use super::{
+    history::{History, Taken},
+    latest::Latest,
+    rows::*,
+    store::EventStore,
+    trail::Trail,
+};
+use crate::session::{ChannelValue, Event, EventEntry, FaultKind, SessionState};
 use std::sync::Mutex;
 
-/// Poses held for a reader that lags.
-const POSES_HELD: usize = 1 << 16;
+/// Rows held for a reader that lags.
+const HELD: usize = 1 << 16;
 
-/// Give `take` the events from `next` on, and count in `lost` those the
-/// session no longer holds.
-fn pull(store: &Mutex<EventStore>, next: &mut u64, lost: impl FnOnce(u64), take: impl FnMut(&EventEntry)) {
-    let store = store.lock().unwrap_or_else(|e| e.into_inner());
-    let skipped;
-    (*next, skipped) = store.visit(*next, take);
-    if skipped > 0 {
-        // Told after the rows that could still be made, which are newer.
-        lost(skipped);
+/// What the console rows of the engine's own lines are filed under.
+const ENGINE: &str = "engine";
+
+/// Log lines that carry data for a program, which has its own rows.
+const DATA_LINES: [&str; 5] = ["SCAN_RAYS", "POSE ", "ROBOT_MAP_", "LINUX_EVENTS", "LINK "];
+
+/// A history made of the events.
+struct Drawn<T> {
+    /// The next event to look at.
+    next: u64,
+    rows: History<T>,
+}
+
+impl<T: Copy> Drawn<T> {
+    fn new() -> Self {
+        Self { next: 0, rows: History::new(HELD) }
+    }
+
+    /// Take in what the session has told since the last time, under the
+    /// store's lock. Rows of events the session no longer holds are lost.
+    fn pull(&mut self, store: &Mutex<EventStore>, mut make: impl FnMut(&EventEntry, &mut History<T>)) {
+        let store = store.lock().unwrap_or_else(|e| e.into_inner());
+        let (lost, events) = store.since(self.next);
+        if lost > 0 {
+            self.rows.lose(lost);
+        }
+        events.for_each(|entry| make(entry, &mut self.rows));
+        self.next = store.appended();
     }
 }
 
-/// Where the robot has been.
-struct Track {
-    next: u64,
-    poses: History<PoseRow>,
-    trail: Latest<Trail>,
+/// The names rows give by number: signals and channels, those the session
+/// declares first and others as they are met.
+pub(super) struct Names {
+    lists: [Vec<String>; 2],
+    rows: History<NameRow>,
+}
+
+impl Names {
+    fn new() -> Self {
+        Self { lists: Default::default(), rows: History::new(HELD) }
+    }
+
+    pub(super) fn id(&mut self, list: u32, name: &str) -> u32 {
+        let names = &mut self.lists[list as usize];
+        if let Some(id) = names.iter().position(|held| held == name) {
+            return id as u32;
+        }
+        let id = names.len() as u32;
+        names.push(name.into());
+        let mut row = NameRow { list, id, ..NameRow::default() };
+        let length = name.len().min(row.name.len() - 1);
+        row.name[..length].copy_from_slice(&name.as_bytes()[..length]);
+        self.rows.push(row);
+        id
+    }
 }
 
 pub(super) struct Feed {
-    track: Track,
+    poses: Drawn<PoseRow>,
+    trail: Latest<Trail>,
+    signals: Drawn<SignalRow>,
+    marks: Drawn<MarkRow>,
+    console: Drawn<ConsoleRow>,
+    pub(super) names: Names,
 }
 
-impl Default for Feed {
-    fn default() -> Self {
-        Self { track: Track { next: 0, poses: History::new(POSES_HELD), trail: Latest::default() } }
+fn fault_id(kind: FaultKind) -> u32 {
+    match kind {
+        FaultKind::Cpu => 0,
+        FaultKind::KernelPanic => 1,
+        FaultKind::WatchdogReset => 2,
+        FaultKind::ProcessorReset => 3,
     }
 }
 
-impl Track {
-    fn pull(&mut self, store: &Mutex<EventStore>) {
-        let Self { next, poses, trail } = self;
-        let mut made = Vec::new();
-        let mut gone = 0;
-        pull(store, next, |skipped| gone = skipped, |entry| {
-            if let Event::Truth(truth) = &entry.event {
-                let [x, y, _] = truth.pose.position_m;
-                made.push(PoseRow { ns: truth.at.0, x, y, yaw: truth.pose.rpy_rad[2] });
-            }
-        });
-        if gone > 0 {
-            poses.lose(gone);
+fn mark(entry: &EventEntry, names: &mut Names) -> Option<MarkRow> {
+    let (kind, id, value) = match &entry.event {
+        Event::State(SessionState::Running) => (MARK_RUNNING, 0, 0.0),
+        Event::State(SessionState::Paused) => (MARK_PAUSED, 0, 0.0),
+        Event::State(SessionState::Stopped) => (MARK_STOPPED, 0, 0.0),
+        Event::State(SessionState::Failed) => (MARK_FAILED, 0, 0.0),
+        Event::Tracing(on) => (MARK_TRACING, 0, f64::from(u8::from(*on))),
+        Event::Key { button, acknowledged } => {
+            let id = names.id(CHANNEL_NAMES, &format!("panel.key.{button}"));
+            (MARK_KEY, id, f64::from(u8::from(*acknowledged)))
         }
-        for row in made {
-            poses.push(row);
-            trail.update(|trail| trail.push([row.x, row.y]));
+        Event::Channel { id, value: ChannelValue::Digital(down) } if id.0.starts_with("panel.key.") => {
+            (MARK_KEY, names.id(CHANNEL_NAMES, &id.0), f64::from(u8::from(*down)))
+        }
+        Event::Fault { kind, .. } => (MARK_FAULT, fault_id(*kind), 0.0),
+        Event::InjectionApplied(id) => (MARK_INPUT, id.0.get() as u32, 0.0),
+        _ => return None,
+    };
+    Some(MarkRow { ns: entry.stamp.time.0, kind, id, value })
+}
+
+/// The rows of one console line, as many as its bytes need.
+fn console(ns: u64, channel: u32, line: &[u8], rows: &mut History<ConsoleRow>) {
+    let mut parts = line.chunks(48).peekable();
+    loop {
+        let part = parts.next().unwrap_or_default();
+        let ends = parts.peek().is_none();
+        let mut row = ConsoleRow { ns, channel, length: part.len() as u16, ends: u16::from(ends), ..Default::default() };
+        row.bytes[..part.len()].copy_from_slice(part);
+        rows.push(row);
+        if ends {
+            return;
         }
     }
 }
 
 impl Feed {
+    /// With the names the session declares.
+    pub(super) fn new<'a>(signals: impl Iterator<Item = &'a str>, channels: impl Iterator<Item = &'a str>) -> Self {
+        let mut names = Names::new();
+        signals.for_each(|name| {
+            names.id(SIGNAL_NAMES, name);
+        });
+        channels.for_each(|name| {
+            names.id(CHANNEL_NAMES, name);
+        });
+        Self {
+            poses: Drawn::new(),
+            trail: Latest::default(),
+            signals: Drawn::new(),
+            marks: Drawn::new(),
+            console: Drawn::new(),
+            names,
+        }
+    }
+
+    fn pull_poses(&mut self, store: &Mutex<EventStore>) {
+        let trail = &mut self.trail;
+        self.poses.pull(store, |entry, rows| {
+            if let Event::Truth(truth) = &entry.event {
+                let [x, y, _] = truth.pose.position_m;
+                rows.push(PoseRow { ns: truth.at.0, x, y, yaw: truth.pose.rpy_rad[2] });
+                trail.update(|trail| trail.push([x, y]));
+            }
+        });
+    }
+
     pub(super) fn poses(&mut self, store: &Mutex<EventStore>, after: u64, out: &mut [PoseRow]) -> Option<Taken> {
-        self.track.pull(store);
-        self.track.poses.read(after, out)
+        self.pull_poses(store);
+        self.poses.rows.read(after, out)
     }
 
     pub(super) fn trail(&mut self, store: &Mutex<EventStore>, after: u64) -> Option<(u64, &[[f64; 2]])> {
-        self.track.pull(store);
-        self.track.trail.since(after).map(|(revision, trail)| (revision, trail.points.as_slice()))
+        self.pull_poses(store);
+        self.trail.since(after).map(|(revision, trail)| (revision, trail.points.as_slice()))
+    }
+
+    pub(super) fn signals(&mut self, store: &Mutex<EventStore>, after: u64, out: &mut [SignalRow]) -> Option<Taken> {
+        let names = &mut self.names;
+        self.signals.pull(store, |entry, rows| {
+            if let Event::Signal { id, value } = &entry.event {
+                let signal = names.id(SIGNAL_NAMES, &id.0);
+                rows.push(SignalRow { ns: entry.stamp.time.0, signal, reserved: 0, value: *value });
+            }
+        });
+        self.signals.rows.read(after, out)
+    }
+
+    pub(super) fn marks(&mut self, store: &Mutex<EventStore>, after: u64, out: &mut [MarkRow]) -> Option<Taken> {
+        let names = &mut self.names;
+        self.marks.pull(store, |entry, rows| {
+            if let Some(row) = mark(entry, names) {
+                rows.push(row);
+            }
+        });
+        self.marks.rows.read(after, out)
+    }
+
+    pub(super) fn console(&mut self, store: &Mutex<EventStore>, after: u64, out: &mut [ConsoleRow]) -> Option<Taken> {
+        let names = &mut self.names;
+        self.console.pull(store, |entry, rows| {
+            let (channel, line) = match &entry.event {
+                Event::ConsoleLine { channel, bytes } => (channel.0.as_str(), bytes.as_slice()),
+                Event::Log(text) if !DATA_LINES.iter().any(|data| text.starts_with(data)) => (ENGINE, text.as_bytes()),
+                Event::Fault { detail, .. } => (ENGINE, detail.as_bytes()),
+                _ => return,
+            };
+            console(entry.stamp.time.0, names.id(CHANNEL_NAMES, channel), line, rows);
+        });
+        self.console.rows.read(after, out)
+    }
+
+    /// Every name a row has given so far.
+    pub(super) fn names(&self, after: u64, out: &mut [NameRow]) -> Option<Taken> {
+        self.names.rows.read(after, out)
     }
 }
