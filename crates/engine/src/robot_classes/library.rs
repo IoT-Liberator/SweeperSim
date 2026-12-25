@@ -4,7 +4,7 @@
 //! Every value comes straight from the runner, so stamps are exact and two runs
 //! with the same inputs publish the same events.
 
-use super::{Advanced, Happening, InputError, Observed, Processors, Robot, SessionOption, Setup};
+use super::{Advanced, Class, Happening, InputError, Observed, Processors, Robot, SessionOption, Setup};
 use crate::{
     library_runner::engine::{Drawing, Engine, TickReport, POSE_MS, SCAN_MS},
     observe::readouts::Readouts,
@@ -20,6 +20,16 @@ const BUTTONS: [&str; 3] = ["start", "dock", "spot"];
 /// What a session of firmware libraries takes beside its libraries' own
 /// options.
 pub(crate) const TAKES: &[SessionOption] = &[SessionOption::Seed, SessionOption::SampleInterval];
+
+/// The class of a board whose chips are not emulated: it runs firmware
+/// libraries in every place, and takes no register library.
+pub(super) const fn class(board: &'static str) -> Class {
+    Class { board, emulated: false, register_libraries: false, takes: |_, _| &[], open }
+}
+
+fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {
+    Ok(Box::new(LibraryRobot::open(setup)?))
+}
 
 /// The clock of a robot with libraries for `processors` after `ms` ticks.
 pub(crate) fn clock(ms: u64, processors: &[ProcessorSpec]) -> Clock {
