@@ -143,6 +143,17 @@ final class TraceLibrary: @unchecked Sendable {
   }
 }
 
+/// Writes off the main thread, which a slow disk would hold; the sentence of a
+/// failure.
+func writeCSV(_ csv: String, to url: URL) async -> String? {
+  await Task.detached(priority: .userInitiated) {
+    do {
+      try csv.write(to: url, atomically: true, encoding: .utf8)
+      return nil
+    } catch { return L.errorCsv(detail: error.localizedDescription) }
+  }.value
+}
+
 /// The transfers of one run. Display caches mirror the Rust-provided interval
 /// by ordinal, including simultaneous events on a single pin.
 final class Recording {

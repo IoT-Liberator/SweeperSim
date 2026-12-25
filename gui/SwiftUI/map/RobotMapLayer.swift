@@ -29,11 +29,11 @@ import simd
   init() {
     root.isHidden = true
     for node in [walls, other, path, pose] {
-      node.renderingOrder = 6
+      node.renderingOrder = SceneOrder.map
       root.addChildNode(node)
     }
     for node in tints {
-      node.renderingOrder = 5
+      node.renderingOrder = SceneOrder.roomTint
       root.addChildNode(node)
     }
   }

@@ -803,3 +803,78 @@ fn a_step_of_a_waiting_run_is_shown_at_once() {
     assert!(Stands::of(&s) != waiting);
     end(&mut s);
 }
+
+/// From above over a mesh the robot's own map is drawn flat over the picture:
+/// none of it lies on the robot.
+#[test]
+fn the_robots_map_is_not_drawn_over_the_robot() {
+    use crate::diagrams::{scene, Ink, Surface};
+    use crate::geometry::Drawn;
+    use crate::scene_view::{Projection, SceneView};
+    type P = (f64, f64);
+    #[derive(Default)]
+    struct Map(Vec<Vec<P>>);
+    impl Surface for Map {
+        fn line(&mut self, a: P, b: P, ink: Ink, _: f64) {
+            if matches!(ink, Ink::Blue) {
+                self.0.push(vec![a, b]);
+            }
+        }
+        fn rect(&mut self, _: P, _: f64, _: f64, _: Ink) {}
+        fn disc(&mut self, at: P, _: f64, ink: Ink) {
+            if matches!(ink, Ink::Gold) {
+                self.0.push(vec![at]);
+            }
+        }
+        fn polygon(&mut self, points: &[P], ink: Ink) {
+            if matches!(ink, Ink::Blue) {
+                self.0.push(points.to_vec());
+            }
+        }
+        fn text(&mut self, _: P, _: &str, _: f64, _: Ink, _: f64) {}
+        fn width(&mut self, text: &str, size: f64) -> f64 {
+            text.chars().count() as f64 * size * 0.55
+        }
+    }
+    let mut s = bench();
+    end(&mut s);
+    // Walls in every cell of 2 m round the robot, and a path across it.
+    let [x, y, _] = [1.0, 1.0, 0.0];
+    s.live.pose = [x, y, 0.0];
+    s.map.head.width = 40;
+    s.map.head.height = 40;
+    s.map.head.cell = 0.05;
+    s.map.head.fitted = 1;
+    s.map.head.pose_valid = 1;
+    s.map.head.x = x;
+    s.map.head.y = y;
+    s.map.grid = vec![1; 1600];
+    s.map.path = (0..=40).map(|i| [f64::from(i) * 0.05, y]).collect();
+    s.parts.robot_map = true;
+    let view = SceneView {
+        robot: true,
+        solid: true,
+        trail: false,
+        ..SceneView::default()
+    };
+    let mut drawn = Map::default();
+    scene(&mut drawn, &s, view, 600., 400., true);
+    assert!(drawn.0.len() > 40, "the map itself is there");
+    let projection = Projection::new(&s, view, 600., 400.);
+    let (centre_x, centre_y) = s.geometry.shell_centre(x, y, 0.);
+    let centre = projection.at(centre_x, centre_y, 0.);
+    let radius = s.geometry.radius * projection.z;
+    for shape in &drawn.0 {
+        let span = |of: fn(&P) -> f64| {
+            let values = shape.iter().map(of);
+            (
+                values.clone().fold(f64::MAX, f64::min),
+                values.fold(f64::MIN, f64::max),
+            )
+        };
+        let ((left, right), (top, bottom)) = (span(|p| p.0), span(|p| p.1));
+        let near = (centre.0.clamp(left, right), centre.1.clamp(top, bottom));
+        let distance = (near.0 - centre.0).hypot(near.1 - centre.1);
+        assert!(distance > radius / 2., "drawn over the robot: {shape:?}");
+    }
+}

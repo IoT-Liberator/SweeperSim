@@ -1,37 +1,68 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A flash image that a run writes to is that run's alone: another run, of this
 //! program or of another, is refused.
+//!
+//! The image may lie on a network system, whose locks can bar others from the
+//! bytes they cover, or which has none. So one byte far beyond the image is
+//! locked, and where that cannot be done the run goes on without a lock. The
+//! worker process reads and writes the image through its own handle.
 
 use crate::messages::Message;
-use std::{fs::File, io, path::Path};
+use std::{
+    fs::{File, OpenOptions},
+    io,
+    path::Path,
+};
+
+/// The byte that stands for the whole image.
+const LOCKED_BYTE: u64 = 1 << 62;
 
 /// Held for as long as the image is open for writing.
 pub(super) struct ImageLock(#[allow(dead_code)] File);
 
 impl ImageLock {
     pub(super) fn take(image: &Path) -> Result<Self, String> {
-        let failed = |e: io::Error| format!("{}: {e}", image.display());
-        let file = File::open(image).map_err(failed)?;
-        if !lock(&file).map_err(failed)? {
-            return Err(Message::ImageInUse { file: &image.display().to_string() }.text());
+        Self::take_with(image, lock)
+    }
+
+    /// `lock` answers false if another has the image.
+    fn take_with(image: &Path, lock: impl Fn(&File) -> io::Result<bool>) -> Result<Self, String> {
+        let name = image.display().to_string();
+        let file = OpenOptions::new().read(true).write(true).open(image).map_err(|e| match e.kind() {
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => Message::ImageReadOnly { file: &name }.text(),
+            _ => format!("{name}: {e}"),
+        })?;
+        if matches!(lock(&file), Ok(false)) {
+            return Err(Message::ImageInUse { file: &name }.text());
         }
         Ok(Self(file))
     }
 }
 
-/// Lock `file` for this handle; false if another has it.
-#[cfg(not(windows))]
+/// Lock [`LOCKED_BYTE`] for this handle; false if another has it.
+#[cfg(unix)]
 fn lock(file: &File) -> io::Result<bool> {
-    match file.try_lock() {
-        Ok(()) => Ok(true),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(false),
-        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    use std::os::fd::AsRawFd;
+    // SAFETY: `flock` is plain data.
+    let mut range: libc::flock = unsafe { std::mem::zeroed() };
+    range.l_type = libc::F_WRLCK as _;
+    range.l_start = LOCKED_BYTE as _;
+    range.l_len = 1;
+    // A lock of the open file, not of the process: a second run in this one is
+    // refused too.
+    // SAFETY: the descriptor is open while `file` lives, and `range` outlives
+    // the call, which does not wait.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &range) } == 0 {
+        return Ok(true);
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::EAGAIN | libc::EACCES) => Ok(false),
+        _ => Err(error),
     }
 }
 
-/// Lock one byte far beyond the image. A lock on Windows bars every other
-/// handle from the bytes it covers, and the worker process reads and writes the
-/// image through its own.
+/// Lock [`LOCKED_BYTE`] for this handle; false if another has it.
 #[cfg(windows)]
 fn lock(file: &File) -> io::Result<bool> {
     use std::{ffi::c_void, os::windows::io::AsRawHandle};
@@ -49,7 +80,7 @@ fn lock(file: &File) -> io::Result<bool> {
     }
     const EXCLUSIVE_WITHOUT_WAITING: u32 = 2 | 1;
     const LOCK_VIOLATION: i32 = 33;
-    let mut at = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 1 << 30, event: std::ptr::null_mut() };
+    let mut at = Overlapped { internal: 0, internal_high: 0, offset: LOCKED_BYTE as u32, offset_high: (LOCKED_BYTE >> 32) as u32, event: std::ptr::null_mut() };
     // SAFETY: the handle is open while `file` lives, and `at` outlives the call,
     // which does not wait.
     if unsafe { LockFileEx(file.as_raw_handle().cast(), EXCLUSIVE_WITHOUT_WAITING, 0, 1, 0, &mut at) } != 0 {
@@ -67,18 +98,75 @@ fn lock(file: &File) -> io::Result<bool> {
 mod tests {
     use super::*;
 
+    struct Image(std::path::PathBuf);
+
+    impl Image {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("sweepersim-image-{name}-{}", std::process::id()));
+            std::fs::write(&path, [1; 16]).unwrap();
+            Self(path)
+        }
+
+        fn writable(&self, writable: bool) {
+            let mut permissions = std::fs::metadata(&self.0).unwrap().permissions();
+            permissions.set_readonly(!writable);
+            std::fs::set_permissions(&self.0, permissions).unwrap();
+        }
+    }
+
+    impl Drop for Image {
+        fn drop(&mut self) {
+            self.writable(true);
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
     #[test]
     fn a_second_run_is_refused_until_the_first_ends() {
-        let image = std::env::temp_dir().join(format!("sweepersim-image-{}", std::process::id()));
-        std::fs::write(&image, [1; 16]).unwrap();
-        let first = ImageLock::take(&image).unwrap();
-        let refused = ImageLock::take(&image).err().expect("two runs hold one image");
-        assert!(refused.contains(image.to_str().unwrap()), "{refused}");
+        let image = Image::new("held");
+        let first = ImageLock::take(&image.0).unwrap();
+        let refused = ImageLock::take(&image.0).err().expect("two runs hold one image");
+        assert!(refused.contains(image.0.to_str().unwrap()), "{refused}");
         // Whoever holds it, the run's own processes read and write it.
-        std::fs::write(&image, [2; 16]).unwrap();
-        assert_eq!(std::fs::read(&image).unwrap(), [2; 16]);
+        std::fs::write(&image.0, [2; 16]).unwrap();
+        assert_eq!(std::fs::read(&image.0).unwrap(), [2; 16]);
         drop(first);
-        ImageLock::take(&image).unwrap();
-        std::fs::remove_file(&image).unwrap();
+        ImageLock::take(&image.0).unwrap();
+    }
+
+    /// A network system may enforce a lock: it must cover none of the image.
+    #[cfg(unix)]
+    #[test]
+    fn a_free_image_stays_free_to_lock_within_its_bytes() {
+        use std::os::fd::AsRawFd;
+        let image = Image::new("free");
+        let _held = ImageLock::take(&image.0).unwrap();
+        let other = File::open(&image.0).unwrap();
+        // SAFETY: `flock` is plain data.
+        let mut range: libc::flock = unsafe { std::mem::zeroed() };
+        range.l_type = libc::F_RDLCK as _;
+        range.l_len = 1 << 40;
+        // SAFETY: the descriptor is open and `range` outlives the call.
+        assert_eq!(unsafe { libc::fcntl(other.as_raw_fd(), libc::F_OFD_GETLK, &mut range) }, 0);
+        assert_eq!(i32::from(range.l_type), i32::from(libc::F_UNLCK));
+    }
+
+    #[test]
+    fn where_locking_is_not_supported_the_run_goes_on_without_a_lock() {
+        let image = Image::new("unsupported");
+        ImageLock::take_with(&image.0, |_| Err(io::ErrorKind::Unsupported.into())).unwrap();
+    }
+
+    #[test]
+    fn an_image_that_can_only_be_read_is_refused_by_name() {
+        let image = Image::new("read-only");
+        image.writable(false);
+        // Whoever may write it all the same (root) has nothing to be refused.
+        if std::fs::OpenOptions::new().write(true).open(&image.0).is_ok() {
+            return;
+        }
+        let refused = ImageLock::take(&image.0).err().expect("an image that cannot be written is taken");
+        assert!(refused.contains(image.0.to_str().unwrap()), "{refused}");
+        assert!(refused.contains("can only be read"), "{refused}");
     }
 }

@@ -40,9 +40,7 @@ pub(super) fn build_input(
     common: &[&str],
     board: bool,
     scene: &Scene,
-    radius: f64,
-    slots: &[String],
-    floors: &[String],
+    robot: &RobotFacts,
 ) -> Answer<Value> {
     // No argument is dropped without a word.
     let takes: &[&str] = match args["kind"].as_str() {
@@ -58,7 +56,7 @@ pub(super) fn build_input(
             .hint(format!("It takes: {}.", takes.join(", "))));
     }
     let mut input = if args["kind"] == "fault" {
-        fault_input(args, scene, radius, slots, floors)?
+        fault_input(args, scene, robot)?
     } else if args["kind"] == "uart" {
         if !board {
             return Err(Fail::new("unsupported", "Firmware libraries have no UART input.")
@@ -121,7 +119,7 @@ pub(super) fn check_conditions(until: &[Value], board: bool) -> Answer<()> {
 }
 
 /// The worker's form of a fault input, checked against the floor plan.
-pub(super) fn fault_input(args: &Value, scene: &Scene, radius: f64, slots: &[String], floors: &[String]) -> Answer<Value> {
+pub(super) fn fault_input(args: &Value, scene: &Scene, robot: &RobotFacts) -> Answer<Value> {
     let fault = args["fault"].as_str().ok_or_else(|| invalid("A fault input needs fault and target; sim_catalog lists them."))?;
     let target = args["target"].as_str().ok_or_else(|| invalid("A fault input needs target."))?;
     let kinds = sweepersim_engine::host::fault_kinds();
@@ -129,7 +127,11 @@ pub(super) fn fault_input(args: &Value, scene: &Scene, radius: f64, slots: &[Str
         let known: Vec<&str> = kinds.iter().map(|k| k.0).collect();
         invalid("Unknown fault.").hint(format!("Faults: {}.", known.join(", ")))
     })?;
-    let targets = sweepersim_engine::host::fault_targets(fault, listed, slots, floors);
+    let targets = sweepersim_engine::host::fault_targets(fault, listed, robot);
+    if targets.is_empty() {
+        return Err(Fail::new("unsupported", "This robot has nothing this fault acts on.")
+            .hint("sim_catalog faults lists what it has."));
+    }
     if !targets.contains(&target) {
         return Err(invalid("This fault has no such target.").hint(format!("Targets: {}.", targets.join(", "))));
     }
@@ -144,6 +146,7 @@ pub(super) fn fault_input(args: &Value, scene: &Scene, radius: f64, slots: &[Str
         let at = |k: &str| values[k].as_f64().ok_or_else(|| invalid("place needs values x, y and yaw."));
         let (x, y, _) = (at("x")?, at("y")?, at("yaw")?);
         // The body's disc must stand on open floor.
+        let radius = robot.radius_m;
         let clear = (0..16).all(|i| {
             let a = f64::from(i) * std::f64::consts::TAU / 16.0;
             Scene::open(scene.at(x + radius * a.cos(), y + radius * a.sin()))

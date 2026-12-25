@@ -4,8 +4,8 @@
 //! choices. It holds no rule of its own about any robot.
 use crate::strings as s;
 use crate::{
-    assets::ROBOTS,
     catalog::{Form, Processor, Robot},
+    robot_model::ROBOTS,
     Result, Settings,
 };
 use std::{

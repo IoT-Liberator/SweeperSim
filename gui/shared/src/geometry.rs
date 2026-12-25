@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn a_moved_axle_moves_the_drawn_shell() {
-        let mut robot = crate::assets::ROBOTS[0].sdf.to_string();
+        let mut robot = crate::robot_model::ROBOTS[0].sdf.to_string();
         for side in ["0.1195", "-0.1195"] {
             robot = robot.replace(
                 &format!("<pose>0 {side} 0.035"),
@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_renamed_wall_sensor_is_still_the_wall_sensor() {
-        let robot = crate::assets::ROBOTS[0]
+        let robot = crate::robot_model::ROBOTS[0]
             .sdf
             .replace("name=\"wall_follow\"", "name=\"side_eye\"");
         let file = std::env::temp_dir().join(format!("sweepersim-eye-{}.sdf", std::process::id()));
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn drawn_sensors_are_where_the_sdf_puts_them() {
-        for robot in crate::assets::ROBOTS {
+        for robot in crate::robot_model::ROBOTS {
             let sdf = roxmltree::Document::parse(robot.sdf).unwrap();
             let numbers = |node: roxmltree::Node| {
                 let text = node.text().unwrap();

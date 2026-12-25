@@ -28,7 +28,6 @@ try {
         & "$PSScriptRoot\unicorn\build.ps1" -Offline:$Offline
     }
     $version=(Get-Content "$root\VERSION" -Raw).Trim()
-    $env:SWEEPERSIM_VERSION=$version
     Invoke-BuildStep 'cargo.exe' (@('build','--manifest-path','gui/WinUI3/Cargo.toml')+$flags)
     $target="$root\target\winui"
     & "$PSScriptRoot\package\windows\stage-files.ps1" -Destination $target

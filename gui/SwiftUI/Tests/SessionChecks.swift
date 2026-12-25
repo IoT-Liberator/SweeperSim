@@ -57,6 +57,20 @@ struct SessionChecks {
     print("LIDAR_STATIONARY_OK 359 -> 0, newer tick retained")
   }
 
+  /// An export is written off the main thread, and one that cannot be written
+  /// says so in a sentence that names it as the export.
+  @MainActor static func checkCSVWrite() async {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("csv-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("a.csv")
+    let written = await writeCSV("tick\n1\n", to: file)
+    precondition(written == nil && (try? String(contentsOf: file, encoding: .utf8)) == "tick\n1\n")
+    let failed = await writeCSV("tick\n", to: folder.appendingPathComponent("missing/a.csv"))
+    precondition(failed?.hasPrefix(L.errorCsv(detail: "")) == true, failed ?? "a failed export is silent")
+    print("CSV_WRITE_OK")
+  }
+
   static func beam(_ tick: UInt64, _ bin: Int, _ metres: Double = 1) -> Beam {
     Beam(tick: tick, bin: bin, ox: 0, oy: 0, x: metres, y: 0, distance: metres)
   }
@@ -1289,8 +1303,10 @@ struct SessionChecks {
       try checkPinChannels(api: trace)
       try checkTraceRetention(api: trace)
       try checkBrushes(api: trace, runtime: viewLibrary)
+      try checkRobotOverFloor(runtime: viewLibrary)
       checkTrailShape()
     }
+    await checkCSVWrite()
     checkRobotMap()
     checkSceneCamera()
     checkMapLayer()

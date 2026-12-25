@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A robot's 3D model: its joints' poses, the camera round it and the preview.
-pub use crate::assets::*;
+pub use crate::joined_meshes::*;
 use crate::strings as s;
 use crate::{background::Pending, root, Result};
 pub use glam::{Mat4, Vec3};

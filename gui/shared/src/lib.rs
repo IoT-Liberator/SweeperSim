@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Portable desktop session and view adapters for Rust frontends.
-mod assets;
 pub mod background;
 pub mod catalog;
 pub mod choices;
@@ -10,6 +9,7 @@ mod electrical;
 mod engine_run;
 pub mod geometry;
 mod inspector;
+mod joined_meshes;
 mod launch;
 pub mod map;
 mod mcu_live;
@@ -45,6 +45,7 @@ pub use paths::{check_output, example, library, output, root};
 pub use session::Session;
 pub use settings::{scenes, Settings};
 pub use sweepersim_engine::host::{leave_if_library_stuck, PhysicsRow};
+pub use sweepersim_engine::VERSION;
 pub use timeline::{channel_name, CHANNEL_COUNT};
 
 /// The MCU's ticks in a second.

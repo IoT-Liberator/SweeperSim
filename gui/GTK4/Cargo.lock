@@ -1194,6 +1194,7 @@ name = "sweepersim-engine"
 version = "0.1.0"
 dependencies = [
  "cortexsim-core",
+ "libc",
  "libloading",
  "png",
  "rapier3d-f64",

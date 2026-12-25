@@ -35,12 +35,12 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
     --processor SLOT=library:FILE    a firmware library; SLOT all is the whole robot
     --processor SLOT=registers:FILE  a register library instead of that processor's
                                      emulated image (S50)
-  emulated mode:
+  emulated mode, from your own images (S50, and K10+ on a Mac with Apple silicon):
     --root DIR               Linux boot directory (Image, params, fex.bin, flat.cpio, app/start)
     --linux-image FILE       boot another raw kernel from the same directory (own image)
     --device-tree FILE       with --linux-image and without --root: boot an arm64 kernel and
-                             its device tree directly (RK3308)
-                             On a Mac, sign the RK3308's worker after each build:
+                             its device tree directly (as the K10+'s chip is booted)
+                             On a Mac, sign the K10+'s worker after each build:
                              codesign --force --sign - --entitlements
                              crates/hypervisor-worker/entitlements.plist
                              sweepersim-hypervisor-worker
@@ -105,6 +105,7 @@ sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--
   --workspace DIR names the only directory clients may read and write; --allow-code lets
   them run their own builds from it, with the owner's rights. --unicorn-library, --shim-dir,
   --unicorn-worker enable emulated Linux; --hang-timeout-s N bounds a silent firmware.
+sweepersim --version
 Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure.";
 
 fn usage() -> String {
@@ -215,6 +216,10 @@ fn dispatch(args: &[String]) -> Exit {
         }
         Some("--help" | "-h" | "help") => {
             println!("{}", usage());
+            exit(0, "success")
+        }
+        Some("--version") if args.len() == 1 => {
+            println!("sweepersim {}", sweepersim_engine::VERSION);
             exit(0, "success")
         }
         _ => exit(2, usage()),
