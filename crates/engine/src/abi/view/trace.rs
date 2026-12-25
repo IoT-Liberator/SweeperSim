@@ -2,8 +2,6 @@
 //! Shared capture policy for native trace viewers. Each viewer keeps one
 //! display cache, with stable absolute IDs assigned here. No second 2M-row
 //! copy or platform-dependent wire layout is needed. See view-trace.h.
-mod archive;
-
 use super::rows::event_rows;
 use std::{ffi::c_void, fmt::Write, mem::size_of, ptr, slice, str};
 
@@ -16,7 +14,6 @@ pub struct Trace {
     counts: [u64; 15],
     console: Vec<u8>,
     completed: usize,
-    last_position: Option<(f64, f64)>,
 }
 
 #[repr(C)]
@@ -159,21 +156,6 @@ pub unsafe extern "C" fn sweepersim_native_view_trace_counts_v1(
     }
     ptr::copy_nonoverlapping(t.counts.as_ptr(), totals, t.counts.len());
     0
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn sweepersim_native_view_trace_pose_v1(trace: *mut Trace, x: f64, y: f64) -> i32 {
-    let Some(t) = trace.as_mut() else { return -1 };
-    if !x.is_finite() || !y.is_finite() {
-        return -1;
-    }
-    if let Some((lx, ly)) = t.last_position {
-        if (x - lx).hypot(y - ly) < 0.002 {
-            return 0;
-        }
-    }
-    t.last_position = Some((x, y));
-    1
 }
 
 const CHANNELS: [&str; 15] = [
