@@ -814,3 +814,4 @@ no_station = { args = { why = "str" }, text = "{why} The station is not drawn." 
 [engine.image]
 changes = { text = "The robot probably changes this file. Keep a backup of the original image.", comment = "Shown when a flash image the robot writes to is chosen" }
 in_use = { args = { file = "str" }, text = "Another run has the flash image {file} open. Stop that run first, or choose a copy of the image." }
+read_only = { args = { file = "str" }, text = "The flash image {file} can only be read, and the robot writes to it. Allow writing to it, or choose a copy of the image." }
