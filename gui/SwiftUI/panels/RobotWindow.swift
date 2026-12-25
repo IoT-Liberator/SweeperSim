@@ -316,8 +316,9 @@ struct SyncChip: View {
 
 // MARK: - Status bar
 
-/// The motion processor's tick; a view of its own, which the live samples redraw.
-private struct McuTick: View {
+/// The run's time in the motion processor's ticks; a view of its own, which the
+/// live samples redraw.
+private struct RunTick: View {
   let run: RobotRun
   @ObservedObject var live: RobotLive
 
@@ -346,9 +347,8 @@ struct StatusBar: View {
       }
       Divider().frame(height: 12)
       HStack(spacing: 4) {
-        Text(L.statusLocalMcu)
-        Text("· " + L.statusTick)
-        McuTick(run: run, live: run.robotLive)
+        Text(L.mcuTick)
+        RunTick(run: run, live: run.robotLive)
       }
       Spacer()
       Text(L.statusModelledTime(clock: "72"))
