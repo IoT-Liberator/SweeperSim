@@ -75,6 +75,17 @@ impl Session {
         (!text.is_empty()).then_some(text)
     }
 
+    /// Rows of `kind` after the cursor `after`; how many, or `None` when the
+    /// engine refuses the call.
+    #[allow(dead_code)]
+    pub fn read_rows<T>(&self, kind: u32, after: u64, rows: &mut [T]) -> Option<usize> {
+        let mut next = after;
+        let count = unsafe {
+            sweepersim_read_v1(self.raw, kind, after, rows.as_mut_ptr().cast(), rows.len() as u32, &mut next)
+        };
+        usize::try_from(count).ok()
+    }
+
     /// The lines of the run's text from here on, read on a thread of their
     /// own as an app does: a text nobody reads holds the run and its commands.
     #[allow(dead_code)]

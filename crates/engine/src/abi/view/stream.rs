@@ -3,11 +3,9 @@
 //! Each handle owns its line storage, gauges, trail and current LiDAR turn.
 //! It has no reference to a view, recorder or engine. Forward an explicitly
 //! flagged clock, map or trace event once, in source order. See view-stream.h.
-mod trail;
-
 use super::rows::event_rows;
+use crate::host::trail::{Point, Trail};
 use std::{mem, ptr, slice, str};
-use trail::{Point, Trail};
 
 const DISPLAY: u32 = 1;
 const CLOCK: u32 = 2;

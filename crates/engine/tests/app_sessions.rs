@@ -117,3 +117,34 @@ fn every_choice_opens_with_its_own_robot() {
     }
     assert!(opened > robots.len(), "{opened} sets opened");
 }
+
+/// The rows of kind 2 (`session.h`): virtual time in nanoseconds, x, y, yaw.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Pose {
+    ns: u64,
+    x: f64,
+    y: f64,
+    yaw: f64,
+}
+
+#[test]
+fn a_pose_keeps_its_precision() {
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let library = files::built(&files::build_dir(), "minimal_universal");
+    let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum",
+        "slots": {"all": {"firmware_library": library}}});
+    let mut session = Session::open(&config).unwrap();
+    let lines = session.lines();
+    session.command(&json!("start")).unwrap();
+    let placed = [1.234567891, 1.000003219, 0.500004567];
+    session.command(&json!({"input": {"place": placed}})).unwrap();
+    session.command(&json!({"step": 1_000_000_000u64})).unwrap();
+    assert!(lines.recv_timeout(std::time::Duration::from_secs(30)).is_ok(), "no text");
+    let mut rows = [Pose::default(); 64];
+    let count = session.read_rows(2, 0, &mut rows).expect("poses are read as rows");
+    let last = rows[..count].last().expect("a second of a run has poses");
+    assert!((last.x - placed[0]).abs() < 1e-3 && last.ns > 0, "{} {}", last.x, last.ns);
+    let rounded = |v: f64| (v * 1e4).round() / 1e4;
+    assert!((last.x - rounded(last.x)).abs() > 1e-7, "x {} has four decimals", last.x);
+}

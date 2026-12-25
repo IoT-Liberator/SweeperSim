@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A run as a desktop app drives it: one session, and the text the app draws
-//! from. Opening and commanding may wait for the run, and `read` waits for
-//! text, so an app calls none of them on the thread that draws.
+//! A run as a desktop app drives it: one session, and what the app draws from,
+//! as typed rows and as text. Opening and commanding may wait for the run, and
+//! `read` waits for text, so an app calls none of them on the thread that draws.
 
 use crate::{
-    host::{Attach, EngineHost, HostSettings},
+    host::{rows::Rows, Attach, EngineHost, HostSettings, PoseRow},
     observe::telemetry,
     robot_classes::roborock_s50::linux::{self, Report},
     session::*,
@@ -156,6 +156,7 @@ pub struct AppSession {
     session: Arc<dyn Session>,
     robot: String,
     text: Arc<Text>,
+    rows: Mutex<Rows>,
     map: crate::host::MapRequest,
     telemetry: Mutex<Option<telemetry::Writer>>,
     /// Where the run stood when it was stopped.
@@ -238,6 +239,7 @@ impl AppSession {
             session,
             robot,
             text,
+            rows: Mutex::default(),
             map,
             telemetry: Mutex::new(writer),
             ended: Mutex::new(None),
@@ -258,6 +260,23 @@ impl AppSession {
     /// cursor that is not the reader's.
     pub fn read(&self, after: u64, out: &mut [u8]) -> Option<usize> {
         self.text.read(after, out)
+    }
+
+    /// The poses after the cursor `after`, which is 0 at first and then grows
+    /// by what each call returned; as many as there are, up to `out`. Never
+    /// waits for the run. `None` for a cursor that is not the reader's.
+    pub fn poses(&self, after: u64, out: &mut [PoseRow]) -> Option<usize> {
+        let mut rows = lock(&self.rows);
+        rows.pull(self.session.as_ref());
+        rows.poses(after, out)
+    }
+
+    /// Give `copy` the whole trail of the poses and its revision, if it has
+    /// changed since the revision `after` (0 at first). Never waits for the run.
+    pub fn trail<T>(&self, after: u64, copy: impl FnOnce(&[[f64; 2]]) -> T) -> Option<(u64, T)> {
+        let mut rows = lock(&self.rows);
+        rows.pull(self.session.as_ref());
+        rows.trail(after).map(|(revision, points)| (revision, copy(points)))
     }
 
     /// Where the run stood when [`stop`](Self::stop) ended it.
@@ -424,6 +443,8 @@ impl AppSession {
         let info = self.info()?;
         self.session.stop(info.key).sentence()?;
         let mut ended = self.state()?;
+        // What the run has told is kept before the session goes.
+        lock(&self.rows).pull(self.session.as_ref());
         let key = self.info()?.key;
         // Held while the session goes, so that nobody asks it where it stands.
         let mut cache = lock(&self.ended);

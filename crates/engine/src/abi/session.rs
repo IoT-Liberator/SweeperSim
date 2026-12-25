@@ -3,7 +3,7 @@
 //! documented in `session.h`. The catalog is in `catalog.rs`.
 
 use crate::{
-    host::{AppSession, HostSettings, Recording, RunState},
+    host::{AppSession, HostSettings, PoseRow, Recording, RunState, TRAIL_POINTS},
     session::*,
 };
 use serde_json::{json, Value};
@@ -20,6 +20,8 @@ const OK: c_int = 0;
 const FAILED: c_int = 1;
 const PANIC: c_int = -1;
 const READ_TEXT: u32 = 1;
+const READ_POSES: u32 = 2;
+const READ_TRAIL: u32 = 3;
 const PANICKED: &str = "the engine panicked";
 
 type WriteFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
@@ -268,13 +270,31 @@ pub unsafe extern "C" fn sweepersim_read_v1(
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: a live session, by the caller's promise.
         let Some(open) = (unsafe { session.cast::<AppSession>().as_ref() }) else { return -1 };
-        if kind != READ_TEXT || rows.is_null() || next.is_null() || capacity == 0 || capacity > i32::MAX as u32 {
+        if rows.is_null() || next.is_null() || capacity == 0 || capacity > i32::MAX as u32 {
             return -1;
         }
-        // SAFETY: `capacity` bytes, by the caller's promise.
-        let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<u8>(), capacity as usize) };
-        let Some(count) = open.read(after, out) else { return -1 };
-        unsafe { next.write(after + count as u64) };
+        // SAFETY (each): `capacity` rows of `kind`, by the caller's promise.
+        let read = match kind {
+            READ_TEXT => {
+                let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<u8>(), capacity as usize) };
+                open.read(after, out).map(|count| (count, after + count as u64))
+            }
+            READ_POSES => {
+                let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<PoseRow>(), capacity as usize) };
+                open.poses(after, out).map(|count| (count, after + count as u64))
+            }
+            READ_TRAIL if capacity as usize >= TRAIL_POINTS => {
+                let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<[f64; 2]>(), capacity as usize) };
+                let copied = open.trail(after, |points| {
+                    out[..points.len()].copy_from_slice(points);
+                    points.len()
+                });
+                Some(copied.map_or((0, after), |(revision, count)| (count, revision)))
+            }
+            _ => None,
+        };
+        let Some((count, after)) = read else { return -1 };
+        unsafe { next.write(after) };
         count as c_int
     }))
     .unwrap_or(-2)

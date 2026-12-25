@@ -97,13 +97,30 @@ int32_t sweepersim_command_v1(sweepersim_session *session, const char *command_j
 /* The run's text: the lines an app draws from. For an MCU alone, one line of
    JSON state at each sample, pause and input. */
 #define SWEEPERSIM_READ_TEXT 1u
+/* sweepersim_pose_v1 rows: where the robot truly is, in order of time. */
+#define SWEEPERSIM_READ_POSES 2u
+/* sweepersim_point_v1 rows: the whole trail of the poses, thinned where it is
+   old. The cursor is the trail's revision; capacity at least
+   SWEEPERSIM_TRAIL_POINTS. Returns 0 while the trail is the one at `after`. */
+#define SWEEPERSIM_READ_TRAIL 3u
+#define SWEEPERSIM_TRAIL_POINTS 16384u
+
+/* The layout of a row is part of the function's version: it changes only with
+   sweepersim_read_v1 becoming another function. */
+typedef struct {
+    uint64_t ns;      /* virtual time */
+    double x, y, yaw; /* axle middle in the scene, metres and radians */
+} sweepersim_pose_v1;
+typedef struct { double x, y; } sweepersim_point_v1;
 
 /* Fill rows with up to capacity rows of `kind` (for the text, bytes) that
    follow the cursor `after`, which is 0 at first and then the value the last
-   call stored in *next. Waits until there are some. Returns how many, 0 when
-   the run has ended and everything was read, -1 for invalid arguments, -2 if
-   the engine panicked. A text that is not read holds the run back, and with
-   it a command that waits for the run, such as "pause". */
+   call stored in *next; each kind has a cursor of its own. Returns how many, -1
+   for invalid arguments, -2 if the engine panicked. The text waits until there
+   is some and returns 0 when the run has ended and everything was read; a text
+   that is not read holds the run back, and with it a command that waits for the
+   run, such as "pause". The other kinds never wait and return 0 where there is
+   nothing new. */
 int32_t sweepersim_read_v1(sweepersim_session *session, uint32_t kind, uint64_t after,
     void *rows, uint32_t capacity, uint64_t *next);
 

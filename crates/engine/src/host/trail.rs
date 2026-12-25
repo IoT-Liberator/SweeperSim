@@ -7,10 +7,10 @@
 //! case the oldest finalized prefix is halved without thinning recent poses.
 
 pub type Point = [f64; 2];
-const LIMIT: usize = 16_384;
+pub(super) const LIMIT: usize = 16_384;
 const RECENT: usize = 1024;
 #[derive(Default)]
-pub(super) struct Trail {
+pub(crate) struct Trail {
     pub points: Vec<Point>,
     decided: usize,
     window: usize,
