@@ -198,10 +198,7 @@ impl Stage {
             return Ok(None);
         };
         if lacks {
-            let (bytes, mut groups, images) = prepare(&model);
-            // A negative alpha marks the preview's ground shadow, which is
-            // painted in the background colour and would hide the floor.
-            groups.retain(|g| g.color[3] >= -1.);
+            let (bytes, groups, images) = prepare(&model);
             self.gpu
                 .as_mut()
                 .unwrap()
