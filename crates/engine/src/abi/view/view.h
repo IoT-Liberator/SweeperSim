@@ -75,7 +75,6 @@ int32_t sweepersim_native_view_observe_v1(void *, double seconds, double x_m, do
 /* For synchronized sessions feed map in AP seconds and observe_3d in MCU seconds.
  * Use observe only if both clocks are the same. */
 int32_t sweepersim_native_view_observe_map_v1(void *, double seconds_ap, double x_m, double y_m, double yaw);
-int32_t sweepersim_native_view_clear_coverage_v1(void *);
 int32_t sweepersim_native_view_observe_3d_v1(void *, double seconds, double x_m, double y_m, double yaw,
     double floor_plus_z, double roll, double pitch);
 typedef struct {

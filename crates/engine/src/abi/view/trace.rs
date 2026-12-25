@@ -13,7 +13,6 @@ type Event = [u64; 4];
 pub struct Trace {
     first: u64,
     end: u64,
-    counts: [u64; 15],
     console: Vec<u8>,
     completed: usize,
     last_position: Option<(f64, f64)>,
@@ -110,12 +109,10 @@ pub unsafe extern "C" fn sweepersim_native_view_trace_push_v1(
     t.completed = 0;
     let mut n = 0;
     for i in 0..rows.len() {
-        let [_, channel, a, b] = rows[i];
+        let [_, channel, a, _] = rows[i];
         if !(1..=14).contains(&channel) || mask & (1 << channel) == 0 {
             continue;
         }
-        let total = &mut t.counts[channel as usize];
-        *total = total.saturating_add(if channel == 12 { b } else { 1 });
         rows[n] = rows[i];
         n += 1;
         if channel == 1 {
@@ -146,19 +143,6 @@ pub unsafe extern "C" fn sweepersim_native_view_trace_push_v1(
         bytes: t.console.len() as u64,
     });
     n as i32
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn sweepersim_native_view_trace_counts_v1(
-    trace: *const Trace,
-    totals: *mut u64,
-) -> i32 {
-    let Some(t) = trace.as_ref() else { return -1 };
-    if totals.is_null() {
-        return -1;
-    }
-    ptr::copy_nonoverlapping(t.counts.as_ptr(), totals, t.counts.len());
-    0
 }
 
 #[no_mangle]

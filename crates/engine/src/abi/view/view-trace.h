@@ -31,7 +31,6 @@ void sweepersim_native_view_trace_free_v1(void *trace);
    Initialize span.size. Cache new rows with IDs [end-count,end), evict IDs < first. */
 int32_t sweepersim_native_view_trace_push_v1(void *trace,SweeperSimTraceEventV1 *rows,uint32_t count,uint32_t mask,uint64_t limit,uint64_t keep,SweeperSimTraceSpanV1 *span);
 /* Cumulative accepted counts. Scanner counts bytes. Index 0 unused. */
-int32_t sweepersim_native_view_trace_counts_v1(void *trace,uint64_t totals[15]);
 int32_t sweepersim_native_view_trace_pose_v1(void *trace,double x_m,double y_m); /* 1 append, 0 skip */
 typedef void (*SweeperSimTraceWriteV1)(void *ctx,const uint8_t *utf8,uint32_t bytes);
 /* CSV 0 bench hex, 1 numeric, 2 motion. Synchronous callback. */

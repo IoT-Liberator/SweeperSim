@@ -417,7 +417,6 @@ api!(sweepersim_native_view_cleaning_v1(v,active:u32){
     0
 });
 api!(sweepersim_native_view_clean_command_v1(v,command:u32){v.clean_command(command).map_or(-1,i32::from)});
-api!(sweepersim_native_view_clear_coverage_v1(v){v.clear_coverage();0});
 api!(sweepersim_native_view_push_v1(v,rows:*const PhysicsV1,count:u32,dropped:u64){
     if count==0{return 0}
     if rows.is_null() || count as usize>LIMIT{return -1}
