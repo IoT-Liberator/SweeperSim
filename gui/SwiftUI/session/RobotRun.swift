@@ -226,6 +226,7 @@ final class RobotRun {
     recording = RobotRun.emptyRecording(recording.api)
     mcuTransfers = 0
     traceGaps = TraceGaps()
+    sessionZero = 0
     physics.clear()
     brushes.clear()
     liveLedPwmPct = nil
@@ -628,6 +629,7 @@ final class RobotRun {
         if let request = BrushRequest(channel: key.id) { brushes.request(request) }
       }
     }
+    if let zero = update.sessionZero, zero != sessionZero { sessionZero = zero }
     if let span = update.transfersLost {
       traceGaps.stop(at: span.from)
       traceGaps.start(at: span.to)

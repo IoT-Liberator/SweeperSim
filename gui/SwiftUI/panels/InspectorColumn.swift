@@ -123,7 +123,8 @@ struct BenchDrive: View {
           if let pose = run.livePose {
             x = pose.x
             y = pose.y
-            heading = pose.yaw * 180 / .pi
+            // To the field's one decimal; adding zero drops a minus before it.
+            heading = (Units.wrappedDegrees(pose.yaw) * 10).rounded() / 10 + 0.0
           }
           placing = true
         }
