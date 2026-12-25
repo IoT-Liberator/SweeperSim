@@ -18,7 +18,9 @@ if($IncludeAssets){
     $null=New-Item -ItemType Directory -Force -Path "$Destination\robots","$Destination\scenes","$Destination\Viewer"
     # Each robot's directory as in the checkout: descriptions and meshes.
     foreach($robot in Get-Content -LiteralPath "$root\robots\registry.tsv" | Where-Object { $_ -and $_ -notmatch '^#' } | ForEach-Object { ($_ -split "`t")[1] }){
-        Copy-Item -LiteralPath "$root\robots\$robot" -Destination "$Destination\robots" -Recurse -Force
+        $null=New-Item -ItemType Directory -Force -Path "$Destination\robots\$robot"
+        Get-ChildItem -LiteralPath "$root\robots\$robot" | Where-Object { $_.PSIsContainer -or $_.Extension -eq '.sdf' } |
+            Copy-Item -Destination "$Destination\robots\$robot" -Recurse -Force
     }
     $defaultScene = "$Destination\scenes\default"
     $null=New-Item -ItemType Directory -Force -Path $defaultScene

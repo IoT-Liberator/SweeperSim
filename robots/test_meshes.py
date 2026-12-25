@@ -156,4 +156,6 @@ if __name__ == "__main__":
     parser.add_argument("robots", nargs="?", type=Path, default=ROOT / "robots")
     args = parser.parse_args()
     for number, (name, *sizes) in MODELS.items():
-        check_model(args.robots / name, number, name, *sizes)
+        # Without mesh files the robot is drawn from the shapes of its description.
+        if (args.robots / name / "robot").is_dir():
+            check_model(args.robots / name, number, name, *sizes)

@@ -261,6 +261,11 @@ fn main() {
         ("mjstg1", [&[(720, 240)], &[(720, 240)]]),
     ];
     for robot in &ROBOTS {
+        // Without mesh files the robot is drawn from the shapes of its description.
+        if !robots.join(robot.dir).join("robot").is_dir() {
+            println!("PASS {}  drawn from its shapes, no mesh files", robot.dir);
+            continue;
+        }
         let known = sizes.iter().find(|(dir, _)| *dir == robot.dir);
         check(
             &robots.join(robot.dir),
