@@ -395,7 +395,8 @@ impl<'a> Owner<'a> {
         let fault = match &input {
             Input::Fault(spec) => {
                 if let Ok(Disturbance::Place([x, y, _])) = Disturbance::from_spec(spec, ending, &[], &[]) {
-                    self.readouts.posted.placed(x, y);
+                    let events = self.shared.store.lock().unwrap_or_else(|e| e.into_inner()).appended();
+                    self.readouts.posted.placed(x, y, events);
                 }
                 self.shared.emit(at, StampTiming::Exact, None, Event::Log(crate::physics::disturbances::record(spec, ending)));
                 true

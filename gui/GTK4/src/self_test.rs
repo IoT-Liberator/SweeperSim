@@ -68,7 +68,7 @@ impl SelfTest {
         if self.at.elapsed().as_millis() < 160 {
             return;
         }
-        let (r, paused, stopped, frames, drawn, scans, history) = {
+        let (r, ticks, paused, stopped, frames, drawn, scans, history) = {
             let step = self.script.as_ref().map_or(self.step, |x| x.step as usize);
             let st = s.borrow();
             if !st.warning().is_empty() {
@@ -78,12 +78,13 @@ impl SelfTest {
             let Some(e) = &st.run else { return };
             (
                 e.live,
+                e.ticks(),
                 e.paused,
                 !e.running(),
                 st.frames,
                 st.drawn,
                 e.scans,
-                e.view.stats.count,
+                e.motion.stats().count,
             )
         };
         if self.begin.elapsed().as_secs() > if self.mode == "board" { 3600 } else { 120 } {
@@ -173,7 +174,7 @@ impl SelfTest {
                 self.start.emit_clicked();
                 self.next()
             }
-            1 if r.left > 0 => {
+            1 if r.pulses[0] > 0 => {
                 self.pages.set_visible_child_name("focus");
                 self.next()
             }
@@ -186,13 +187,13 @@ impl SelfTest {
                 self.next()
             }
             4 if paused => {
-                self.held = r.ticks;
+                self.held = ticks;
                 self.next()
             }
             5..=34 => {
                 let i = (self.step - 5) / 3;
                 let wanted = MODEL_PICKS[i];
-                assert_eq!(r.ticks, self.held);
+                assert_eq!(ticks, self.held);
                 match (self.step - 5) % 3 {
                     0 => {
                         self.models.button.emit_clicked();
@@ -235,7 +236,7 @@ impl SelfTest {
                 self.play.emit_clicked();
                 self.next()
             }
-            40 if !paused && r.ticks > self.held => {
+            40 if !paused && ticks > self.held => {
                 self.stop.emit_clicked();
                 self.next()
             }

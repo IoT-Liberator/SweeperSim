@@ -50,8 +50,8 @@ impl Screen {
                 "{}  ·  {}",
                 sweepersim_gui_shared::robot_model::title(
                     self.sim
-                        .view
                         .motion
+                        .latest
                         .model
                         .clamp(1, sweepersim_gui_shared::robot_model::MAX_ID)
                 ),

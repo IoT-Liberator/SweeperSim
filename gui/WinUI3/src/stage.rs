@@ -121,7 +121,7 @@ impl Stage {
             (height * scale).round() as u32,
         );
         let c = self.camera;
-        let m = s.view.motion;
+        let m = s.motion.latest;
         let id = if c.model != 0 {
             c.model
         } else {
@@ -174,7 +174,7 @@ impl Stage {
 impl Stage {
     /// The robot's joints in the scene, once its model is read.
     fn robot(&mut self, s: &Session) -> Result<Option<[[f32; 16]; 32]>> {
-        let id = s.view.motion.model.clamp(1, MAX_ID);
+        let id = s.motion.latest.model.clamp(1, MAX_ID);
         if self.model.as_ref().is_none_or(|m| m.id != id) {
             let Some(model) = robot_model::shared(id) else {
                 return Ok(None);

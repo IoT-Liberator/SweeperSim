@@ -13,7 +13,6 @@ type Event = [u64; 4];
 pub struct Trace {
     first: u64,
     end: u64,
-    counts: [u64; 15],
     console: Vec<u8>,
     completed: usize,
     last_position: Option<(f64, f64)>,
@@ -110,12 +109,10 @@ pub unsafe extern "C" fn sweepersim_native_view_trace_push_v1(
     t.completed = 0;
     let mut n = 0;
     for i in 0..rows.len() {
-        let [_, channel, a, b] = rows[i];
+        let [_, channel, a, _] = rows[i];
         if !(1..=14).contains(&channel) || mask & (1 << channel) == 0 {
             continue;
         }
-        let total = &mut t.counts[channel as usize];
-        *total = total.saturating_add(if channel == 12 { b } else { 1 });
         rows[n] = rows[i];
         n += 1;
         if channel == 1 {
@@ -146,19 +143,6 @@ pub unsafe extern "C" fn sweepersim_native_view_trace_push_v1(
         bytes: t.console.len() as u64,
     });
     n as i32
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn sweepersim_native_view_trace_counts_v1(
-    trace: *const Trace,
-    totals: *mut u64,
-) -> i32 {
-    let Some(t) = trace.as_ref() else { return -1 };
-    if totals.is_null() {
-        return -1;
-    }
-    ptr::copy_nonoverlapping(t.counts.as_ptr(), totals, t.counts.len());
-    0
 }
 
 #[no_mangle]
@@ -211,6 +195,47 @@ pub(super) fn decimal(text: &mut String, v: f64) {
 
 pub(super) type WriteChunk = unsafe extern "C" fn(*mut c_void, *const u8, u32);
 
+const EVENTS_HEADER: &str = "tick,time_ms,channel,data,secondary\n";
+
+/// One transfer `[tick, channel, value, reply]` as CSV of `format` 0 (bytes in
+/// hexadecimal) or 1; false for a channel that is none.
+fn event_row(text: &mut String, format: u32, [tick, ch, a, b]: Event) -> bool {
+    if !(1..=14).contains(&ch) {
+        return false;
+    }
+    let name = match (format, ch) {
+        (0, 4) => "SPI2",
+        (0, 8) => "Panel keys",
+        _ => CHANNELS[ch as usize],
+    };
+    let _ = write!(text, "{tick},{:.6},{name},", tick as f64 / 72000.);
+    if format == 1 {
+        let _ = write!(text, "{a},{b}");
+    } else {
+        let _ = write!(text, "{a:02X},");
+        match ch {
+            4 | 13 => {
+                let _ = write!(text, "{b:02X}");
+            }
+            12 | 14 => {
+                let _ = write!(text, "{b}");
+            }
+            _ => (),
+        }
+    }
+    text.push('\n');
+    true
+}
+
+/// The transfers as the analyzer exports them.
+pub fn events_csv(rows: impl Iterator<Item = [u64; 4]>) -> Option<String> {
+    let mut text = EVENTS_HEADER.to_owned();
+    for row in rows {
+        event_row(&mut text, 1, row).then_some(())?;
+    }
+    Some(text)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_trace_csv_v1(
     format: u32,
@@ -225,7 +250,7 @@ pub unsafe extern "C" fn sweepersim_native_view_trace_csv_v1(
     }
     let mut text = match format {
         0 => "tick,model_ms,channel,byte_or_mosi_hex,miso_hex_or_burst_bytes\n",
-        1 => "tick,time_ms,channel,data,secondary\n",
+        1 => EVENTS_HEADER,
         2 => "uart2_end_tick,mcu_ms,left_count,right_count,ax_m_s2,ay_m_s2,az_m_s2,gx_rad_s,gy_rad_s,gz_rad_s,qx,qy,qz,qw,mean_filtered_counts\n",
         _ => return -1,
     }.to_owned();
@@ -239,33 +264,10 @@ pub unsafe extern "C" fn sweepersim_native_view_trace_csv_v1(
                     decimal(&mut text, v);
                 }
             }
-        } else {
-            let [tick, ch, a, b] = *rows.cast::<Event>().add(i);
-            if !(1..=14).contains(&ch) {
-                return -1;
-            }
-            let name = match (format, ch) {
-                (0, 4) => "SPI2",
-                (0, 8) => "Panel keys",
-                _ => CHANNELS[ch as usize],
-            };
-            let _ = write!(text, "{tick},{:.6},{name},", tick as f64 / 72000.);
-            if format == 1 {
-                let _ = write!(text, "{a},{b}");
-            } else {
-                let _ = write!(text, "{a:02X},");
-                match ch {
-                    4 | 13 => {
-                        let _ = write!(text, "{b:02X}");
-                    }
-                    12 | 14 => {
-                        let _ = write!(text, "{b}");
-                    }
-                    _ => (),
-                }
-            }
+            text.push('\n');
+        } else if !event_row(&mut text, format, *rows.cast::<Event>().add(i)) {
+            return -1;
         }
-        text.push('\n');
         if text.len() >= 64 * 1024 {
             write(ctx, text.as_ptr(), text.len() as u32);
             text.clear();

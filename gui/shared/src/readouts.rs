@@ -2,7 +2,16 @@
 //! A run's values as the apps print them. Front ends own widgets, never the wire format.
 use crate::strings as s;
 use crate::units;
-use crate::{geometry::Part, timeline::channel_name, Live, Session, HZ};
+use crate::{
+    geometry::{Drawn, Part},
+    speed,
+    timeline::channel_name,
+    Session, HZ,
+};
+use sweepersim_engine::{
+    host::{LiveRow, RayRow, MCU_VERSION},
+    view::Signals,
+};
 
 pub fn tile_titles() -> [String; 6] {
     [
@@ -16,16 +25,17 @@ pub fn tile_titles() -> [String; 6] {
 }
 
 /// The value drawn beside one part of the robot.
-pub fn reading(r: Live, part: Part) -> String {
-    let Some(s) = r.signals() else {
+pub fn reading(r: LiveRow, part: Part) -> String {
+    if r.sequence == 0 {
         return s::sensor_value_no_signal();
-    };
+    }
+    let s = Signals::from(&r);
     match part {
         Part::Cliff(i @ 0..4) => match s.cliff[i] {
             0 => s::sensor_value_not_modelled(),
             1 => s::sensor_value_no_signal(),
             3 => s::sensor_value_drop(),
-            _ if s.cliff_adc != 0 => format!("ADC {}", [r.fl, r.fr, r.sl, r.sr][i]),
+            _ if s.cliff_adc != 0 => format!("ADC {}", r.cliff_adc[i]),
             _ => s::sensor_value_floor(),
         },
         Part::Dock if s.ir != 0 => {
@@ -37,7 +47,7 @@ pub fn reading(r: Live, part: Part) -> String {
         Part::Bumper => s::sensor_value_clear(),
         Part::Imu if s.imu != 0 => format!("{} rad/s", units::radians_per_second(s.gyro[2])),
         Part::Imu => s::sensor_value_no_signal(),
-        Part::Wheel(i) => format!("{} %", units::percent([r.duty_l, r.duty_r][i])),
+        Part::Wheel(i) => format!("{} %", units::percent(r.duty[i])),
         Part::Wall => match s.wall {
             0 => s::sensor_value_not_modelled(),
             2 => format!("ADC {}", r.wall),
@@ -86,7 +96,7 @@ impl Session {
         (self.mode_name(), beside)
     }
     pub fn status_line(&self) -> String {
-        let t = self.live.ticks;
+        let t = self.ticks();
         let ms = t / (HZ as u64 / 1000);
         format!(
             "{}   ·   T+{:02}:{:02}.{:03}   ·   {} {}   ·   {}",
@@ -110,11 +120,15 @@ impl Session {
             parts.push(self.mode_name())
         }
         if self.config.board() {
-            let mark = if self.linux.is_empty() { "…" } else { "✓" };
+            let mark = if self.consoles.linux.is_empty() {
+                "…"
+            } else {
+                "✓"
+            };
             parts.push(format!("{mark} {}", s::term_linux_cpu()));
         }
-        if !self.config.board() || self.rate.known() {
-            parts.push(format!("{:.2}×", self.rate.shown(self.speed)))
+        if !self.config.board() || self.reached().is_some() {
+            parts.push(format!("{:.2}×", speed::shown(self.speed, self.reached())))
         }
         if let Some(gap) = self.core.get("clock_gap") {
             parts.push(gap.clone())
@@ -128,28 +142,34 @@ impl Session {
         }
         [
             (
-                format!("{} · {} m", units::metres(r.x), units::metres(r.y)),
-                s::telemetry_yaw(&units::degrees(r.yaw)),
+                format!(
+                    "{} · {} m",
+                    units::metres(r.pose[0]),
+                    units::metres(r.pose[1])
+                ),
+                s::telemetry_yaw(&units::degrees(r.pose[2])),
             ),
             (
-                format!("{} mm/s", units::millimetres_per_second(r.velocity)),
-                format!("{} rad/s", units::radians_per_second(r.angular)),
+                format!("{} mm/s", units::millimetres_per_second(r.velocity[0])),
+                format!("{} rad/s", units::radians_per_second(r.velocity[1])),
             ),
             (
                 format!(
                     "{} / {} %",
-                    units::percent(r.duty_l),
-                    units::percent(r.duty_r)
+                    units::percent(r.duty[0]),
+                    units::percent(r.duty[1])
                 ),
                 s::telemetry_left_right(),
             ),
-            (format!("{} / {}", r.left, r.right), s::telemetry_pulses()),
+            (
+                format!("{} / {}", r.pulses[0], r.pulses[1]),
+                s::telemetry_pulses(),
+            ),
             (
                 reading(r, Part::Imu),
-                self.bench["edges"]
-                    .as_u64()
+                self.bench_figure(self.mcu.imu_edges)
                     // A count is only true if the run was recorded throughout.
-                    .filter(|_| self.gaps.is_empty())
+                    .filter(|_| self.transfers.gaps.is_empty())
                     .map_or_else(|| format!("{} Hz", r.imu_hz), |n| format!("{n} DRDY")),
             ),
             (s::telemetry_rays(r.rays.into()), {
@@ -170,9 +190,20 @@ impl Session {
             .collect::<Vec<_>>()
             .join(", ")
     }
-    pub fn register(&self, n: usize) -> String {
-        self.bench["regs"][n]
-            .as_u64()
+    /// A figure of the MCU alone, once it has told any.
+    fn bench_figure(&self, value: u64) -> Option<u64> {
+        self.has_registers().then_some(value)
+    }
+    /// The register named `name`, as the engine names it.
+    fn value(&self, name: &str) -> Option<u64> {
+        self.registers
+            .iter()
+            .find(|row| row.name.split(|&b| b == 0).next() == Some(name.as_bytes()))
+            .map(|row| row.value)
+    }
+    /// The register `name` in hexadecimal.
+    pub fn register(&self, name: &str) -> String {
+        self.value(name)
             .map(|x| format!("0x{x:08X}"))
             .unwrap_or_else(|| "—".into())
     }
@@ -180,58 +211,70 @@ impl Session {
         let mut v = vec![
             (s::mcu_engine(), self.mode_name()),
             (s::mcu_clock(), format!("{} MHz", HZ as u64 / 1000000)),
-            (s::mcu_tick(), self.live.ticks.to_string()),
+            (s::mcu_tick(), self.ticks().to_string()),
             (s::sensor_imu(), format!("{} Hz", self.live.imu_hz)),
         ];
         if self.config.bench() || self.config.board() {
             v.extend([
-                ("PC".into(), self.register(15)),
-                ("SP".into(), self.register(13)),
-                ("LR".into(), self.register(14)),
+                ("PC".into(), self.register("pc")),
+                ("SP".into(), self.register("sp")),
+                ("LR".into(), self.register("lr")),
             ]);
             if self.has_registers() {
                 v.extend([
-                    ("xPSR".into(), self.register(16)),
-                    ("IPSR".into(), self.register(19)),
-                    ("PRIMASK".into(), self.register(17)),
+                    ("xPSR".into(), self.register("xpsr")),
+                    ("IPSR".into(), self.register("ipsr")),
+                    ("PRIMASK".into(), self.register("primask")),
                 ]);
             }
-            if let Some(value) = self.bench["vtor"].as_u64() {
+            if let Some(value) = self.value("vtor") {
                 v.push(("VTOR".into(), format!("0x{value:08X}")));
             }
         } else {
             let r = self.live;
             v.extend([
                 (s::sensor_lidar(), s::telemetry_rays(r.rays.into())),
-                (format!("{} L", s::telemetry_encoders()), r.left.to_string()),
+                (
+                    format!("{} L", s::telemetry_encoders()),
+                    r.pulses[0].to_string(),
+                ),
                 (
                     format!("{} R", s::telemetry_encoders()),
-                    r.right.to_string(),
+                    r.pulses[1].to_string(),
                 ),
             ]);
         }
         v
     }
     pub fn has_registers(&self) -> bool {
-        self.bench["regs"].is_array()
+        !self.registers.is_empty()
     }
     pub fn register_dump(&self) -> String {
-        let names = [
-            "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "SP",
-            "LR", "PC", "xPSR", "PRIMASK", "CONTROL", "IPSR", "MSP", "PSP", "BASEPRI",
+        const NAMES: [&str; 23] = [
+            "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "sp",
+            "lr", "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri",
         ];
-        let mut rows = names
+        let mut rows = NAMES
             .iter()
-            .enumerate()
-            .map(|(i, k)| format!("{k:12}  {}", self.register(i)))
+            .map(|&name| {
+                let shown = if name == "xpsr" {
+                    "xPSR".to_owned()
+                } else {
+                    name.to_uppercase()
+                };
+                format!("{shown:12}  {}", self.register(name))
+            })
             .collect::<Vec<_>>();
-        for (key, label) in [
-            ("vtor", "VTOR".to_owned()),
-            ("replies", s::mcu_report_replies()),
-            ("dataBytes", s::mcu_report_imu_bytes()),
-            ("edges", "DRDY".to_owned()),
+        for (value, label) in [
+            (self.value("vtor"), "VTOR".to_owned()),
+            (self.bench_figure(self.mcu.replies), s::mcu_report_replies()),
+            (
+                self.bench_figure(self.mcu.imu_bytes),
+                s::mcu_report_imu_bytes(),
+            ),
+            (self.bench_figure(self.mcu.imu_edges), "DRDY".to_owned()),
         ] {
-            if let Some(v) = self.bench[key].as_u64() {
+            if let Some(v) = value {
                 rows.push(format!("{label:12}  {v}"));
             }
         }
@@ -239,25 +282,25 @@ impl Session {
     }
     pub fn console_count(&self, linux: bool) -> String {
         if linux {
-            s::panel_console_count(self.linux.len() as u64)
+            s::panel_console_count(self.consoles.linux.len() as u64)
         } else {
-            s::panel_console_count(self.stm.len() as u64)
+            s::panel_console_count(self.consoles.stm.len() as u64)
         }
     }
     pub fn transfers(&self, bus: usize) -> String {
         let mut rows = vec![format!(
             "{}   ·   {}",
             channel_name(bus),
-            s::latest_events(self.counts[bus] as u64)
+            s::latest_events(self.transfers.counts[bus] as u64)
         )];
         if bus == 2 || bus == 3 {
-            rows.push(format!("RX · CH6    {:>14} B", self.counts[3]));
-            rows.push(format!("TX · CH7    {:>14} B", self.counts[2]));
-            if let Some(n) = self.bench["replies"].as_u64() {
+            rows.push(format!("RX · CH6    {:>14} B", self.transfers.counts[3]));
+            rows.push(format!("TX · CH7    {:>14} B", self.transfers.counts[2]));
+            if let Some(n) = self.bench_figure(self.mcu.replies) {
                 rows.push(format!("{:<11}{n:>15}", s::mcu_report_replies()))
             }
-            if let Some(v) = self.bench["version"].as_bool() {
-                let state = if v {
+            if let Some(flags) = self.bench_figure(u64::from(self.mcu.flags)) {
+                let state = if flags & u64::from(MCU_VERSION) != 0 {
                     s::mcu_report_received()
                 } else {
                     s::mcu_report_pending()
@@ -265,34 +308,30 @@ impl Session {
                 rows.push(format!("{:<11}{state:>15}", s::mcu_report_version()))
             }
         } else if matches!(bus, 4 | 5) {
-            for (name, k) in [
-                (s::mcu_report_imu_bytes(), "dataBytes"),
-                ("DRDY".to_owned(), "edges"),
+            for (name, value) in [
+                (s::mcu_report_imu_bytes(), self.mcu.imu_bytes),
+                ("DRDY".to_owned(), self.mcu.imu_edges),
             ] {
-                if let Some(v) = self.bench[k].as_u64() {
+                if let Some(v) = self.bench_figure(value) {
                     rows.push(format!("{name:<12}{v:>14}"))
                 }
             }
         }
         if self.config.bench() {
-            let offset = match bus {
-                1 => Some(0),
-                2 | 3 => Some(5),
-                4 | 5 => Some(10),
+            let port = match bus {
+                1 => Some("usart1.sr"),
+                2 | 3 => Some("usart2.sr"),
+                4 | 5 => Some("spi2.sr"),
                 _ => None,
             };
-            if let Some(i) = offset {
-                if let Some(sr) = self.bench["peripherals"][i].as_u64() {
+            if let Some(name) = port {
+                if let Some(sr) = self.value(name) {
                     rows.push(format!("SR              0x{sr:08X}"))
                 }
             }
         }
-        rows.push(format!(
-            "{:<11}{:>15}",
-            s::mcu_report_tick(),
-            self.live.ticks
-        ));
-        if self.counts[bus] == 0 {
+        rows.push(format!("{:<11}{:>15}", s::mcu_report_tick(), self.ticks()));
+        if self.transfers.counts[bus] == 0 {
             rows.push(s::mcu_latest_waiting())
         } else {
             rows.extend(
@@ -310,16 +349,15 @@ impl Session {
     }
     pub fn timeline_end(&self, review: u64) -> f64 {
         review.min(
-            self.live
-                .ticks
-                .max(self.events.back().map(|e| e.0).unwrap_or(0)),
+            self.ticks()
+                .max(self.transfers.events.back().map(|e| e.0).unwrap_or(0)),
         ) as f64
             / HZ
     }
     pub fn report(&self, tab: u32, tick: u64) -> String {
         let r = self.live;
-        let p = self.view.cursor(tick);
-        let t = self.view.truth;
+        let p = self.motion.cursor(tick);
+        let t = self.truth;
         match tab {
             0 => {
                 let [a, b, c] = [
@@ -359,28 +397,28 @@ impl Session {
                     (
                         s::inspector_label_angle() + " °",
                         2,
-                        p.angle_l.to_degrees() % 360.,
-                        p.angle_r.to_degrees() % 360.,
+                        p.angle[0].to_degrees() % 360.,
+                        p.angle[1].to_degrees() % 360.,
                     ),
                     (
                         s::inspector_label_speed() + " rad/s",
                         2,
-                        p.speed_l,
-                        p.speed_r,
+                        p.speed[0],
+                        p.speed[1],
                     ),
-                    (s::inspector_label_load() + " N", 3, p.load_l, p.load_r),
+                    (s::inspector_label_load() + " N", 3, p.load[0], p.load[1]),
                     (
                         s::inspector_label_springs() + " mm",
                         3,
-                        p.spring_l * 1e3,
-                        p.spring_r * 1e3,
+                        p.suspension[0] * 1e3,
+                        p.suspension[1] * 1e3,
                     ),
                 ];
                 format!(
                     "T+{:.4} s  ·  {}   {}\n\n{}\n\n{:14}{:>7}{:>10}\n{}",
-                    p.ticks as f64 / HZ,
-                    s::physics_samples(self.view.stats.count.into()),
-                    s::physics_samples_lost(self.view.stats.dropped.into()),
+                    p.ns as f64 / 1e9,
+                    s::physics_samples(self.motion.stats().count.into()),
+                    s::physics_samples_lost(self.lost.into()),
                     rows(&single),
                     "",
                     s::inspector_label_left(),
@@ -396,41 +434,45 @@ impl Session {
             1 => rows(&[
                 (
                     s::inspector_label_position(),
-                    format!("{}   {} m", units::metres(r.x), units::metres(r.y)),
+                    format!(
+                        "{}   {} m",
+                        units::metres(r.pose[0]),
+                        units::metres(r.pose[1])
+                    ),
                 ),
                 (
                     s::inspector_label_heading(),
-                    format!("{}°", units::degrees(r.yaw)),
+                    format!("{}°", units::degrees(r.pose[2])),
                 ),
                 (
                     s::inspector_label_velocity(),
-                    format!("{} mm/s", units::millimetres_per_second(r.velocity)),
+                    format!("{} mm/s", units::millimetres_per_second(r.velocity[0])),
                 ),
                 (
                     s::inspector_label_yaw_rate(),
-                    format!("{} rad/s", units::radians_per_second(r.angular)),
+                    format!("{} rad/s", units::radians_per_second(r.velocity[1])),
                 ),
                 (
                     s::inspector_label_wheel_pwm(),
                     format!(
                         "{} / {} %",
-                        units::percent(r.duty_l),
-                        units::percent(r.duty_r)
+                        units::percent(r.duty[0]),
+                        units::percent(r.duty[1])
                     ),
                 ),
                 (
                     s::inspector_label_rims(),
                     format!(
                         "{} / {} mm/s",
-                        units::millimetres_per_second(r.rim_l),
-                        units::millimetres_per_second(r.rim_r)
+                        units::millimetres_per_second(r.rim[0]),
+                        units::millimetres_per_second(r.rim[1])
                     ),
                 ),
                 (
                     s::inspector_label_encoders(),
-                    format!("{} / {}", r.left, r.right),
+                    format!("{} / {}", r.pulses[0], r.pulses[1]),
                 ),
-                (s::inspector_label_travel(), format!("{:.3} m", r.travel)),
+                (s::inspector_label_travel(), format!("{:.3} m", r.travel_mm)),
                 (
                     s::inspector_label_lidar(),
                     format!("{} rpm", units::rpm(r.rpm)),
@@ -442,15 +484,15 @@ impl Session {
                 rows(&[
                     (
                         s::inspector_label_gyroscope(),
-                        format!("{} {} {}", r.gx, r.gy, r.gz)
+                        format!("{} {} {}", r.raw_gyro[0], r.raw_gyro[1], r.raw_gyro[2])
                     ),
                     (
                         s::inspector_label_acceleration(),
-                        format!("{} {} {}", r.ax, r.ay, r.az)
+                        format!("{} {} {}", r.raw_accel[0], r.raw_accel[1], r.raw_accel[2])
                     ),
                     (
                         s::inspector_label_body(),
-                        format!("{:.2} {:.2} {:.2} m/s²", p.ax, p.ay, p.az)
+                        format!("{:.2} {:.2} {:.2} m/s²", p.accel[0], p.accel[1], p.accel[2])
                     ),
                     (
                         s::inspector_label_lidar(),
@@ -463,7 +505,7 @@ impl Session {
                     (s::inspector_label_scan_batches(), self.scans.to_string()),
                     (
                         s::inspector_label_bearing(),
-                        format!("{}°", units::degrees(t.head + t.yaw))
+                        format!("{}°", units::degrees(t.head + t.pose[2]))
                     ),
                     (s::inspector_label_plane(), format!("{:.4} m", t.scanner_z)),
                     (
@@ -494,7 +536,7 @@ impl Session {
                 if !self.capture.power {
                     return s::inspector_new_recording();
                 }
-                let e = self.view.electrical;
+                let e = self.power.latest;
                 let v = e.values;
                 let mut txt = format!(
                     "{} {} · {} · T+{:.3} s",
@@ -582,18 +624,21 @@ impl Session {
     }
     pub fn csv(&self, rays: bool, mcu: bool, linux: bool, tick: u64) -> String {
         if rays {
-            if let Some(bench) = &self.bench_view {
-                return bench.csv();
-            }
             let mut s = String::from("bin,tick,start_x_m,start_y_m,end_x_m,end_y_m,range_m\n");
-            for r in self.rays.values() {
-                let [a, b, c, d, e] = r.points;
-                s += &format!("{},{},{a},{b},{c},{d},{e}\n", r.bin, r.tick);
+            for r in &self.rays {
+                let ([a, b], [c, d]) = (r.from, r.to);
+                s += &format!(
+                    "{},{},{a},{b},{c},{d},{}\n",
+                    r.bin,
+                    crate::ticks(r.ns),
+                    r.metres
+                );
             }
             s
         } else {
-            crate::trace::csv(
-                self.events
+            crate::transfers::csv(
+                self.transfers
+                    .events
                     .iter()
                     .filter(|e| e.0 <= tick && if e.1 >= 10 { linux } else { mcu }),
             )
@@ -601,12 +646,12 @@ impl Session {
     }
 }
 impl Session {
-    pub fn active_rays(&self) -> impl Iterator<Item = &crate::Ray> {
-        self.rays.values().filter(move |ray| {
+    pub fn active_rays(&self) -> impl Iterator<Item = &RayRow> {
+        self.rays.iter().filter(move |ray| {
             self.live
-                .ticks
-                .checked_sub(ray.tick)
-                .is_some_and(|age| age <= crate::HZ as u64 / 2)
+                .ns
+                .checked_sub(ray.ns)
+                .is_some_and(|age| age <= 500_000_000)
         })
     }
     pub fn scope_summary(&self, laser: bool) -> String {
@@ -618,21 +663,25 @@ impl Session {
                 s::inspector_scans(self.scans as u64)
             );
         }
-        let m = self.view.map;
-        if self.view.grid.is_empty() {
+        let m = &self.map;
+        if m.grid.is_empty() {
             return s::map_waiting();
         }
-        let fit = if m.flags & 4 != 0 {
+        let fit = if m.fitted() {
             s::map_fit(
-                &format!("{:.2}", m.rms * 100.),
-                &format!("{:.2}", m.peak * 100.),
+                &format!("{:.2}", m.head.rms * 100.),
+                &format!("{:.2}", m.head.peak * 100.),
             )
         } else {
             s::map_move_further()
         };
         format!(
             "{}   ·   {fit}",
-            s::map_size(&m.width.to_string(), &m.height.to_string(), m.pairs.into())
+            s::map_size(
+                &m.head.width.to_string(),
+                &m.head.height.to_string(),
+                m.head.pairs.into()
+            )
         )
     }
 }
@@ -643,28 +692,24 @@ mod tests {
     use crate::strings as s;
     #[test]
     fn measured_pending_absent_and_unknown_are_distinct() {
-        assert_eq!(size_of::<crate::Signals>(), 208);
-        assert_eq!(size_of::<Live>(), 184);
-        let mut row = Live {
-            abi: 1,
-            size: 184,
+        let mut row = LiveRow {
             sequence: 1,
             flags: 1 << 8,
-            ..Live::default()
+            ..LiveRow::default()
         };
         assert_eq!(reading(row, Part::Cliff(0)), s::sensor_value_no_signal());
         assert_eq!(reading(row, Part::Cliff(1)), s::sensor_value_not_modelled());
-        assert_eq!(row.signals().unwrap().dock, [0; 4]);
+        assert_eq!(Signals::from(&row).dock, [0; 4]);
         row.flags |= 1 << 6 | 1 << 4 | 1 << 13 | 1 << 14 | 1 << 29 | 1 << 12 | 5 << 16;
-        row.fl = 318;
-        row.gz = 500;
-        assert_eq!(row.signals().unwrap().dock, [2, 1, 1, 2]);
+        row.cliff_adc[0] = 318;
+        row.raw_gyro[2] = 500;
+        assert_eq!(Signals::from(&row).dock, [2, 1, 1, 2]);
         assert_eq!(reading(row, Part::Cliff(0)), "ADC 318");
         assert_eq!(reading(row, Part::Dock), "5 · 0 · 0");
         assert!(reading(row, Part::Imu).ends_with("rad/s"));
         row.cliff = 1;
         assert_eq!(reading(row, Part::Cliff(0)), s::sensor_value_drop());
-        row.size = 0;
-        assert!(row.signals().is_none());
+        row.sequence = 0;
+        assert_eq!(reading(row, Part::Cliff(0)), s::sensor_value_no_signal());
     }
 }

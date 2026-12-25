@@ -390,13 +390,15 @@ impl AppSession {
     /// Where the robot has truly been: a history. `None` for a cursor no read
     /// has given.
     pub fn poses(&self, after: u64, out: &mut [PoseRow]) -> Option<Taken> {
-        lock(&self.feed).poses(&self.session.shared().store, after, out)
+        let placed = self.readouts.posted.placed_at();
+        lock(&self.feed).poses(&self.session.shared().store, placed, after, out)
     }
 
     /// The whole trail of the poses, thinned where it is old: a latest state of
     /// at most [`TRAIL_POINTS`](crate::host::TRAIL_POINTS) points.
     pub fn trail(&self, after: u64, out: &mut [[f64; 2]]) -> Option<Taken> {
-        lock(&self.feed).trail(&self.session.shared().store, after, out)
+        let placed = self.readouts.posted.placed_at();
+        lock(&self.feed).trail(&self.session.shared().store, placed, after, out)
     }
 
     /// New values of the signals: a history.

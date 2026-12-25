@@ -324,23 +324,27 @@ typedef struct {
 } sweepersim_triangle_v1;
 
 /* Latest state of sweepersim_ray_v1: the newest sample of every bearing of the
-   scanner, in the order of the bearings; none while its turntable stands. At
+   scanner, in the order of the bearings; none while its turntable stands, but
+   for the preview. At
    most SWEEPERSIM_SCAN_RAYS. */
 #define SWEEPERSIM_READ_SCAN 13u
 #define SWEEPERSIM_SCAN_RAYS 4096u
 typedef struct {
     uint64_t ns;
-    uint32_t bin, reserved; /* the bearing: which sample of the turn */
+    uint32_t bin; /* the bearing: which sample of the turn */
+    uint32_t preview; /* 1: of the full turn an MCU alone shows while its
+                         turntable stands at the start or after a placing */
     double from[2], to[2];  /* where the light left and ended */
     double metres;         /* 0 without an echo */
 } sweepersim_ray_v1;
 
-/* Latest state, in bytes: a sweepersim_map_v1 and then width * height pairs of
+/* Latest state, in bytes: a sweepersim_map_v1, then width * height pairs of
    bytes, a cell's class (0 unknown, 1 wall, 2 floor, 3 other) and its room (0
-   none), row by row from the lowest. The robot's own map, told while the
-   "robot_map" command asks for it; at most SWEEPERSIM_MAP_BYTES. */
+   none), row by row from the lowest, and then `rooms` sweepersim_room_v1, at
+   any alignment. The robot's own map, told while the "robot_map" command asks
+   for it; at most SWEEPERSIM_MAP_BYTES. */
 #define SWEEPERSIM_READ_ROBOT_MAP 14u
-#define SWEEPERSIM_MAP_BYTES 2097224u
+#define SWEEPERSIM_MAP_BYTES 2097808u
 #define SWEEPERSIM_MAP_OK 0u
 #define SWEEPERSIM_MAP_EMPTY 1u      /* no cell is known yet */
 #define SWEEPERSIM_MAP_NONE 2u       /* the robot has made none */
@@ -351,7 +355,18 @@ typedef struct {
     double x, y, yaw;         /* where the robot believes it is, its map's m */
     double left, bottom, cell; /* the first cell's lower left corner; its side */
     uint32_t width, height;
+    uint32_t pairs;  /* believed poses paired with true ones */
+    uint32_t fitted; /* 1: they give the fit that follows */
+    uint32_t rooms, reserved;
+    double angle, tx, ty; /* true = rotate(believed, angle) + (tx, ty) */
+    double rms, peak;     /* how far the paired poses stay apart, m */
+    char why[32];         /* UTF-8, ended by a zero byte: why it is unreadable */
 } sweepersim_map_v1;
+typedef struct {
+    uint32_t id;
+    uint32_t column, row; /* a cell of the room near its middle */
+    uint32_t cells;
+} sweepersim_room_v1;
 
 /* Latest state of sweepersim_point_v1: the path the robot believes it drove, in
    its map's metres; at most SWEEPERSIM_PATH_POINTS. */
@@ -387,6 +402,7 @@ typedef struct {
 #define SWEEPERSIM_MCU_READY 1u   /* its firmware listens on its serial port */
 #define SWEEPERSIM_MCU_VERSION 2u /* it has answered for its version */
 #define SWEEPERSIM_MCU_HALTED 4u
+#define SWEEPERSIM_MCU_MOVES 8u   /* it drives a body: what moves is told */
 typedef struct {
     uint64_t ns, tick;           /* tick: its own clock, at tick_hz */
     uint64_t replies;            /* to the question for its version */
@@ -398,6 +414,16 @@ typedef struct {
     uint32_t tick_hz, reserved;
     double lamp_pct, lamps_pct[4]; /* brightness, percent; -1 where nothing
         drives it */
+    double pose[3];      /* where it stands: x, y and heading */
+    double command[2];   /* the drive asked of it: m/s, rad/s */
+    double duty[2], rim[2];     /* left, right: motor duty -1..1, tyre m/s */
+    double accel[3], gyro[3];   /* what its IMU feels: m/s2, rad/s */
+    double scanner_rpm;  /* turns a minute; -1 without a scanner */
+    uint64_t pulses[2], reports; /* encoder edges given to it; motion reports */
+    uint32_t bumper, cliff;      /* a bit a closed switch; a bit a sensor
+        without floor */
+    int16_t reported[4]; /* the two bytes of the bumper and of the floor report
+        it last sent Linux; -1 for none */
     char why[160]; /* UTF-8, ended by a zero byte: why it halted, or why the
         last command was refused; empty after one that succeeded */
 } sweepersim_mcu_v1;

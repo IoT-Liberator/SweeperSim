@@ -39,6 +39,11 @@ impl Inputs {
     pub fn cliff(&self) -> u8 {
         self.cliff
     }
+    /// The bytes of the bumper and floor reports last sent Linux; -1 for none.
+    pub fn reported(&self) -> [i16; 4] {
+        let [a, b] = self.reported.map(|pair| pair.map_or([-1; 2], |pair| pair.map(i16::from)));
+        [a[0], a[1], b[0], b[1]]
+    }
     pub fn set_bumper(&mut self, side: usize, closed: bool) {
         self.bumper = (self.bumper & !(1 << side)) | (u8::from(closed) << side);
     }

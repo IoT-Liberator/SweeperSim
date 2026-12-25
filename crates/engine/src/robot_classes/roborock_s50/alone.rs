@@ -11,7 +11,7 @@ use super::{
     BUTTONS,
 };
 use crate::{
-    host::{McuRow, ReportRow, ValueRow, MCU_HALTED, MCU_READY, MCU_VERSION},
+    host::{McuRow, ReportRow, ValueRow, MCU_HALTED, MCU_MOVES, MCU_READY, MCU_VERSION},
     observe::readouts::Readouts,
     bench::line_protocol::{self, Command},
     processor::{Inspect, Inspected, Processor},
@@ -42,6 +42,8 @@ pub(super) struct Alone {
     reader: Reader,
     truth: GroundTruth,
     led: Option<f64>,
+    /// Turns a minute of the body's scanner, as last looked at.
+    scanner_rpm: Option<f64>,
     tracing: bool,
     sample_ticks: u64,
     next_sample: u64,
@@ -209,6 +211,7 @@ impl Alone {
             room: scene.clone(),
             truth,
             led: None,
+            scanner_rpm: None,
             tracing: setup.trace,
             sample_ticks: setup.sample_ms.saturating_mul(tick::PER_MS),
             next_sample: 0,
@@ -329,8 +332,15 @@ impl Alone {
         let error = self.halted.as_deref().or(refused.as_deref());
         line_protocol::snapshot(half, true, error, snapshot.as_ref(), &mut text);
         if let Some(snapshot) = &snapshot {
+            self.scanner_rpm = snapshot.scanner_hz.map(|hz| hz * 60.0);
+            if !snapshot.preview.is_empty() {
+                self.readouts.posted.preview(&snapshot.preview);
+            }
             self.readouts.posted.scan(&snapshot.rays);
         }
+        // What no look has told yet: the text keeps the events until the next
+        // line, the rows take them now.
+        self.readouts.posted.pins(&half.events[state.told..], tick::ns);
         post_reports(&self.readouts.posted, half);
         // A reader that is gone takes nothing from the run.
         let _ = state.out.write_all(text.as_bytes());
@@ -345,7 +355,11 @@ impl Alone {
         if half.world.has_room() {
             half.world.clear_scan();
         }
-        snapshot.map(|snapshot| snapshot.pose)
+        let pose = snapshot.map(|snapshot| snapshot.scene_pose);
+        if let Some([x, y, yaw]) = pose {
+            self.truth.pose = Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] };
+        }
+        pose
     }
 
     /// Do what `input` asks of the chip and its body.
@@ -376,12 +390,15 @@ impl Alone {
         }
         let half = &self.half;
         let why = self.halted.as_deref().or(self.refused.as_deref());
-        let flags = u32::from(half.ready.is_some()) * MCU_READY
+        let moves = half.motion.as_ref().zip(half.world.body.as_ref());
+        let [x, y, _] = self.truth.pose.position_m;
+        let flags = u32::from(moves.is_some()) * MCU_MOVES
+            | u32::from(half.ready.is_some()) * MCU_READY
             | u32::from(half.version) * MCU_VERSION
             | u32::from(self.halted.is_some()) * MCU_HALTED;
         let lamp = crate::s50_wiring::lamps::first_compare_pct(&half.chip, &half.pinout);
         let lamps = crate::s50_wiring::lamps::high_pct(&half.chip, &half.pinout);
-        let row = McuRow {
+        let mut row = McuRow {
             ns: tick::ns(half.ticks),
             tick: half.ticks,
             replies: half.replies,
@@ -396,12 +413,27 @@ impl Alone {
             reserved: 0,
             lamp_pct: lamp.unwrap_or(-1.0),
             lamps_pct: lamps.map(|pct| pct.unwrap_or(-1.0)),
+            pose: [x, y, self.truth.pose.rpy_rad[2]],
+            scanner_rpm: self.scanner_rpm.unwrap_or(-1.0),
             why: crate::host::text(why.unwrap_or_default()),
+            ..McuRow::default()
         };
+        if let Some((motion, body)) = moves {
+            row.command = motion.command.map(f64::from);
+            (row.duty, row.rim, row.accel, row.gyro) = (body.duty, body.wheels, motion.accel, motion.gyro);
+            (row.pulses, row.reports) = (motion.pulses, motion.received);
+            row.bumper = motion.inputs.bumper().into();
+            row.cliff = motion.inputs.cliff().into();
+            row.reported = motion.inputs.reported();
+        }
         let mut registers: Vec<ValueRow> = Processor::registers(&half.chip)
             .into_iter()
             .map(|(name, value)| ValueRow::new(name, value))
             .collect();
+        let regs = half.chip.mcu.live_regs();
+        for (name, at) in [("msp", 20), ("psp", 21), ("basepri", 22)] {
+            registers.extend(regs.get(at).map(|&value| ValueRow::new(name, u64::from(value))));
+        }
         registers.push(ValueRow::new("vtor", u64::from(half.chip.mcu.periph_read(0xe000_ed08, 4))));
         for (name, value) in line_protocol::peripheral_words(half, true) {
             registers.extend(value.map(|value| ValueRow::new(&name, u64::from(value))));

@@ -162,6 +162,34 @@ fn project(mesh: &MeshScene, w: usize, h: usize, scanner: f64) -> Option<Vec<u8>
     Some(cells)
 }
 
+/// The cells a map of `grid` (width x height, `cell` m each) is sliced into, or
+/// none for a size too large or empty.
+fn dimensions(width: u32, height: u32, cell: f64) -> Option<(u32, u32)> {
+    let dimension = |n: u32| (n as f64 * (cell / STEP)).next_down().ceil() as u32;
+    let (w, h) = (dimension(width), dimension(height));
+    let n = w as u64 * h as u64;
+    (n != 0 && n <= i32::MAX as u64).then_some((w, h))
+}
+
+/// The static LiDAR reference of the mesh in `file` at the scanner's height
+/// `scanner`: its width, height and cell side, and one byte a cell (0 unknown,
+/// 1 wall, 2 floor). `grid` is the scene's, `width` x `height` cells of `cell`.
+pub fn reference_slice(
+    file: &Path,
+    width: u32,
+    height: u32,
+    cell: f64,
+    grid: &str,
+    scanner: f64,
+) -> Option<(u32, u32, f64, Vec<u8>)> {
+    if !scanner.is_finite() || !cell.is_finite() || cell <= 0. || grid.len() as u64 != width as u64 * height as u64 {
+        return None;
+    }
+    let (w, h) = dimensions(width, height, cell)?;
+    let mesh = MeshScene::load(file, width as usize, height as usize, cell, grid).ok()?;
+    Some((w, h, STEP, project(&mesh, w as usize, h as usize, scanner)?))
+}
+
 /// # Safety
 /// Caller provides NUL-terminated UTF-8 strings and disjoint, aligned outputs.
 /// A null cell buffer and zero capacity query dimensions without file I/O.
@@ -186,12 +214,8 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
         {
             return -1;
         }
-        let dimension = |n: u32| (n as f64 * (cell / STEP)).next_down().ceil() as u32;
-        let (w, h) = (dimension(width), dimension(height));
+        let Some((w, h)) = dimensions(width, height, cell) else { return -1 };
         let n = w as u64 * h as u64;
-        if n == 0 || n > i32::MAX as u64 {
-            return -1;
-        }
         let spec = Scan {
             abi: 1,
             size: size_of::<Scan>() as u32,
@@ -213,15 +237,7 @@ pub unsafe extern "C" fn sweepersim_native_view_scan_v1(
         let Ok(grid) = unsafe { CStr::from_ptr(grid) }.to_str() else {
             return -1;
         };
-        if grid.len() as u64 != width as u64 * height as u64 {
-            return -1;
-        }
-        let Ok(mesh) =
-            MeshScene::load(Path::new(path), width as usize, height as usize, cell, grid)
-        else {
-            return -1;
-        };
-        let Some(cells) = project(&mesh, w as usize, h as usize, scanner) else {
+        let Some((.., cells)) = reference_slice(Path::new(path), width, height, cell, grid, scanner) else {
             return -1;
         };
         unsafe {

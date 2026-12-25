@@ -243,9 +243,9 @@ fn bench(state: &Shared, win: &adw::ApplicationWindow) -> (gtk::Box, [gtk::Scale
         let angle = gtk::SpinButton::with_range(-360., 360., 1.);
         let form = bx(V, 6);
         for (name, field, value) in [
-            (s::bench_x(), &x, r.x),
-            (s::bench_y(), &y, r.y),
-            (s::bench_heading(), &angle, r.yaw.to_degrees()),
+            (s::bench_x(), &x, r.pose[0]),
+            (s::bench_y(), &y, r.pose[1]),
+            (s::bench_heading(), &angle, r.pose[2].to_degrees()),
         ] {
             form.append(&label(&name, "caption"));
             field.set_digits(3);

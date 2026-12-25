@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The robot's motion as the views keep it: the physics steps, and the floor its
+//! brushes have swept.
+use std::collections::VecDeque;
+use sweepersim_engine::{
+    host::PhysicsRow,
+    view::{Stats, Sweep3, View},
+};
+
+/// The brush marks of one side, and where they stand among all of them.
+#[derive(Default)]
+struct Layer {
+    revision: u64,
+    first: u64,
+    end: u64,
+}
+
+#[derive(Default)]
+pub struct Motion {
+    view: View,
+    /// The newest step.
+    pub latest: PhysicsRow,
+    /// Left, right.
+    pub marks: [VecDeque<Sweep3>; 2],
+    layers: [Layer; 2],
+}
+
+impl Motion {
+    pub(crate) fn take(&mut self, rows: &[PhysicsRow]) {
+        self.view.push_rows(rows);
+        if let Some(row) = self.view.cursor(u64::MAX) {
+            self.latest = row;
+        }
+    }
+
+    /// Where the robot stands, which the brushes sweep as it moves on.
+    pub(crate) fn observe(&mut self, seconds: f64, [x, y, yaw]: [f64; 3], pose: [f64; 3]) {
+        self.view.observe(seconds, x, y, yaw, pose);
+    }
+
+    /// What a key the robot took does to the brushes; whether they run.
+    pub(crate) fn clean(&mut self, command: u32) -> Option<bool> {
+        self.view.clean_command(command)
+    }
+
+    pub fn stats(&self) -> Stats {
+        self.view.stats()
+    }
+
+    /// The newest step at or before the MCU tick.
+    pub fn cursor(&self, tick: u64) -> PhysicsRow {
+        self.view.cursor(tick).unwrap_or_default()
+    }
+
+    /// Up to `n` steps between two MCU ticks.
+    pub fn history(&self, start: u64, end: u64, n: usize) -> Vec<PhysicsRow> {
+        self.view.history(start, end, n.clamp(1, 48_000))
+    }
+
+    /// Bring the brush marks up to the MCU tick.
+    pub fn coverage(&mut self, tick: u64) {
+        for side in 0..2 {
+            let (range, _) = self.view.sweeps(tick, side as u32, u64::MAX);
+            let old = &self.layers[side];
+            let layer = &mut self.marks[side];
+            if old.revision != range.revision || range.first > old.end || range.end < old.end {
+                layer.clear();
+            } else if range.first > old.first {
+                layer.drain(0..((range.first - old.first) as usize).min(layer.len()));
+            }
+            let (_, new) = self
+                .view
+                .sweeps(tick, side as u32, range.first + layer.len() as u64);
+            layer.extend(new);
+            self.layers[side] = Layer {
+                revision: range.revision,
+                first: range.first,
+                end: range.end,
+            };
+        }
+    }
+
+    pub fn clear_coverage(&mut self) {
+        self.view.clear_coverage();
+    }
+}

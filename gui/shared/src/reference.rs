@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! On-demand reference scan. Session ownership prevents results crossing restarts.
 use crate::strings as s;
-use crate::{cpath, err, ffi, Result, Session};
-use std::{
-    ffi::CString,
-    sync::mpsc::{self, Receiver, TryRecvError},
-};
+use crate::{err, Result, Session};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use sweepersim_engine::view::reference_slice;
 
 pub struct Slice {
     pub width: usize,
@@ -43,50 +41,18 @@ impl Session {
                     self.scene.grid.clone(),
                 );
                 // The slice needs the robot's model, which the run's first sample names.
-                if self.view.motion.model == 0 {
+                if self.motion.latest.model == 0 {
                     return;
                 }
                 let height = self.geometry.lidar.as_ref().map(|l| l.position[2]);
                 let (tx, rx) = mpsc::channel();
                 let build = move || -> Result<Slice> {
-                    let path = cpath(&path)?;
-                    let grid = CString::new(grid).map_err(err)?;
                     let z = height.ok_or(s::error_no_lidar())?;
-                    let mut spec = ffi::Scan {
-                        size: std::mem::size_of::<ffi::Scan>() as u32,
-                        ..Default::default()
-                    };
-                    let run = |spec: &mut ffi::Scan, buf: &mut [u8]| unsafe {
-                        ffi::scan(
-                            path.as_ptr(),
-                            w,
-                            h,
-                            cell,
-                            grid.as_ptr(),
-                            z,
-                            spec,
-                            if buf.is_empty() {
-                                std::ptr::null_mut()
-                            } else {
-                                buf.as_mut_ptr()
-                            },
-                            buf.len() as u32,
-                        )
-                    };
-                    let n = run(&mut spec, &mut []);
-                    if n <= 0 || spec.abi != 1 || spec.width as u64 * spec.height as u64 != n as u64
-                    {
-                        return Err(s::fault_invalid_reference_dimensions());
-                    }
-                    let mut cells = Vec::new();
-                    cells.try_reserve_exact(n as usize).map_err(err)?;
-                    cells.resize(n as usize, 0u8);
-                    if run(&mut spec, &mut cells) != n {
-                        return Err(s::fault_cannot_slice_this_mesh());
-                    }
+                    let (width, _, cell, cells) = reference_slice(&path, w, h, cell, &grid, z)
+                        .ok_or_else(|| s::fault_cannot_slice_this_mesh())?;
                     Ok(Slice {
-                        width: spec.width as usize,
-                        cell: spec.cell,
+                        width: width as usize,
+                        cell,
                         cells,
                     })
                 };

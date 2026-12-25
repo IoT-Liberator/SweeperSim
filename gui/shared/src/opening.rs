@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A session starting off the thread that draws.
+use crate::{background::Pending, catalog, scene, session::Session, settings::Settings, Result};
+
+/// A session that has started, and the display mesh of its scene.
+pub struct Opened {
+    pub session: Session,
+    pub mesh: Result<Vec<[f32; 9]>>,
+}
+
+/// A session starting off the thread that draws.
+pub struct Opening {
+    work: Pending<(Settings, Result<Opened>)>,
+    stop: bool,
+}
+
+impl Opening {
+    /// Read the robots again, fill in the offered libraries and start.
+    pub fn new(mut cfg: Settings) -> Self {
+        let work = Pending::run(move || {
+            let opened = catalog::read(cfg.robot_value()).and_then(|()| {
+                cfg.fill_offered();
+                let session = Session::start(cfg.clone())?;
+                let mesh = scene::mesh(&session.config.scene, &session.scene);
+                Ok(Opened { session, mesh })
+            });
+            (cfg, opened)
+        });
+        Self { work, stop: false }
+    }
+    /// The session is to end as soon as it has started.
+    pub fn stop(&mut self) {
+        self.stop = true;
+    }
+    /// The settings as they were started with and the session or why there is
+    /// none, once; `None` while it starts.
+    pub fn take(&self) -> Option<(Settings, Result<Opened>)> {
+        let (cfg, mut opened) = self.work.take()?;
+        if let (true, Ok(opened)) = (self.stop, &mut opened) {
+            opened.session.stop();
+        }
+        Some((cfg, opened))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{path::PathBuf, thread};
+
+    #[test]
+    fn a_session_that_cannot_start_says_why_and_has_its_libraries() {
+        let opening = Opening::new(Settings {
+            scene: PathBuf::from("no-such-scene.json"),
+            ..Settings::default_scene()
+        });
+        let (cfg, opened) = std::iter::repeat_with(|| {
+            thread::sleep(std::time::Duration::from_millis(10));
+            opening.take()
+        })
+        .take(6000)
+        .flatten()
+        .next()
+        .expect("the start never finished");
+        assert!(opened.is_err());
+        assert!(!cfg.offer);
+    }
+}

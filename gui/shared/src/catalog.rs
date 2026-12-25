@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The engine's list of robots, version 1 (`sweepersim_catalog_v1`,
-//! session.h), read once and kept: a read parses every description and
-//! loads the example libraries, so it belongs off the thread that draws.
+//! The engine's list of robots, read once and kept: a read parses every
+//! description and loads the example libraries, so it belongs off the thread
+//! that draws.
 use crate::strings as s;
-use crate::{collect, ffi, geometry::Geometry, Result};
-use serde::Deserialize;
-use std::{collections::BTreeMap, ffi::CString, sync::Mutex};
+use crate::Result;
+use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
+use sweepersim_engine::{
+    host::{offered_firmware, read_firmware, EngineHost, ExampleFirmware, HostSettings, ImageKind},
+    session::{Geometry, RobotDescriptor, SessionHost},
+};
 
 /// The robots read so far, by their `--robot` value.
 static KEPT: Mutex<BTreeMap<String, Robot>> = Mutex::new(BTreeMap::new());
@@ -13,17 +16,8 @@ static KEPT: Mutex<BTreeMap<String, Robot>> = Mutex::new(BTreeMap::new());
 #[cfg(test)]
 thread_local!(static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
-/// What may fill a processor slot.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    Image,
-    RegisterLibrary,
-    FirmwareLibrary,
-}
-
 /// One form of an emulated processor's image.
-#[derive(Clone, Deserialize)]
+#[derive(Clone)]
 pub struct Form {
     /// `flash`, `boot_directory`, `kernel` or `flash_image`; the first is needed.
     pub files: Vec<String>,
@@ -31,7 +25,7 @@ pub struct Form {
     pub map_saving: bool,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone)]
 pub struct Processor {
     pub slot: String,
     /// The description's word: `navigation`, `motion` or `both`.
@@ -42,7 +36,7 @@ pub struct Processor {
     pub images: Vec<Form>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone)]
 pub struct Robot {
     /// What `--robot` takes for a built-in one.
     pub name: String,
@@ -51,16 +45,45 @@ pub struct Robot {
     pub geometry: Geometry,
     pub processors: Vec<Processor>,
     /// Every set of processors a session may fill, by slot.
-    pub choices: Vec<BTreeMap<String, Kind>>,
+    pub choices: Vec<BTreeMap<String, ImageKind>>,
     pub libraries_only: Option<String>,
     /// The example libraries the robot is offered first, by slot.
-    pub offered: BTreeMap<String, std::path::PathBuf>,
+    pub offered: BTreeMap<String, PathBuf>,
 }
 
-#[derive(Deserialize)]
-struct Catalog {
-    version: u32,
-    robots: Vec<Robot>,
+impl Robot {
+    fn new(r: RobotDescriptor, examples: &[ExampleFirmware]) -> Self {
+        let offered = offered_firmware(&r.model.sdf.to_string_lossy(), examples);
+        let processors = r.processors.iter().map(|p| Processor {
+            slot: p.slot.0.clone(),
+            role: p.role.into(),
+            chip: p.chip.clone(),
+            core: p.core.map(Into::into),
+            linux: p.linux,
+            images: p
+                .images
+                .iter()
+                .map(|i| Form {
+                    files: i.files.iter().map(|&file| file.into()).collect(),
+                    warning: i.warning.as_ref().map(|w| w.text().to_string()),
+                    map_saving: i.map_saving,
+                })
+                .collect(),
+        });
+        Self {
+            processors: processors.collect(),
+            choices: r
+                .choices
+                .into_iter()
+                .map(|set| set.into_iter().map(|(slot, kind)| (slot.0, kind)).collect())
+                .collect(),
+            libraries_only: r.libraries_only,
+            offered,
+            name: r.model.id,
+            profile: r.profile,
+            geometry: r.geometry,
+        }
+    }
 }
 
 /// The robot that `--robot value` selects: the one kept, else read now.
@@ -91,35 +114,24 @@ pub fn read(value: &str) -> Result<()> {
     #[cfg(test)]
     READS.with(|n| n.set(n.get() + 1));
     let own = sweepersim_robots::by_name(value).is_none();
-    let extra: &[&str] = if own { &[value] } else { &[] };
-    let extra = CString::new(serde_json::json!(extra).to_string()).map_err(|e| e.to_string())?;
+    let extra: Vec<PathBuf> = if own { vec![value.into()] } else { Vec::new() };
     let folder = crate::output();
     let examples = crate::EXAMPLES.map(|name| crate::beside(&folder, name));
-    let examples =
-        CString::new(serde_json::json!(examples).to_string()).map_err(|e| e.to_string())?;
-    let mut reply = Vec::<u8>::new();
-    if unsafe {
-        ffi::catalog(
-            extra.as_ptr(),
-            examples.as_ptr(),
-            collect,
-            (&mut reply as *mut Vec<u8>) as usize,
-        )
-    } != 0
-    {
-        return Err(String::from_utf8_lossy(&reply).into_owned());
-    }
-    let mut catalog: Catalog = serde_json::from_slice(&reply).map_err(|e| e.to_string())?;
-    if catalog.version != 1 {
-        return Err(s::error_catalog_format());
-    }
+    let listed = EngineHost::new(HostSettings::default())
+        .catalog(&extra)
+        .map_err(|e| e.to_string())?;
+    let examples = read_firmware(&examples);
+    let mut robots: Vec<Robot> = listed
+        .into_iter()
+        .map(|r| Robot::new(r, &examples))
+        .collect();
     let mut kept = lock();
     if own {
         // The file's robot comes after the built-in ones.
-        let robot = catalog.robots.pop().ok_or_else(|| s::error_no_robot())?;
+        let robot = robots.pop().ok_or_else(|| s::error_no_robot())?;
         kept.insert(value.to_owned(), robot);
     }
-    kept.extend(catalog.robots.into_iter().map(|r| (r.name.clone(), r)));
+    kept.extend(robots.into_iter().map(|r| (r.name.clone(), r)));
     Ok(())
 }
 

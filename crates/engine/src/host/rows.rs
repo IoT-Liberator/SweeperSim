@@ -4,6 +4,7 @@
 
 use super::trail::Point;
 use crate::{
+    derived::RoomLabel,
     observe::{latest_io::RobotLiveV1, physics_history::PhysicsV1, true_pose::TruthV1},
     tick,
 };
@@ -11,6 +12,13 @@ use std::mem::{offset_of, size_of};
 
 /// The most points a trail has.
 pub const TRAIL_POINTS: usize = super::trail::LIMIT;
+/// The most bytes of a map block, points of a path, samples of a scan,
+/// triangles of the soft bodies and named values.
+pub const MAP_BYTES: usize = size_of::<MapHead>() + 2 * 1024 * 1024 + 31 * 16;
+pub const PATH_POINTS: usize = 65536;
+pub const SCAN_RAYS: usize = 4096;
+pub const SOFT_TRIANGLES: usize = 32768;
+pub const VALUES: usize = 256;
 
 /// Where the robot's axle middle truly is, in the scene's metres and radians.
 #[repr(C)]
@@ -121,7 +129,8 @@ pub struct RayRow {
     pub ns: u64,
     /// Its bearing among the samples of a turn.
     pub bin: u32,
-    pub reserved: u32,
+    /// 1: of the full turn drawn for a turntable at a standstill.
+    pub preview: u32,
     /// Where the light left and where it ended.
     pub from: [f64; 2],
     pub to: [f64; 2],
@@ -134,8 +143,9 @@ pub const MAP_EMPTY: u32 = 1;
 pub const MAP_NONE: u32 = 2;
 pub const MAP_UNREADABLE: u32 = 3;
 
-/// The head of the robot's own map. `width * height` pairs of bytes follow:
-/// a cell's class and its room, row by row from the lowest.
+/// The head of the robot's own map. `width * height` pairs of bytes follow, a
+/// cell's class and its room, row by row from the lowest, and then `rooms`
+/// room labels of four `u32` each.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MapHead {
@@ -152,12 +162,42 @@ pub struct MapHead {
     pub cell: f64,
     pub width: u32,
     pub height: u32,
+    /// Poses paired with true ones, and whether they give a fit.
+    pub pairs: u32,
+    pub fitted: u32,
+    /// Room labels that follow the cells.
+    pub rooms: u32,
+    pub reserved: u32,
+    /// `true = rotate(believed, angle) + (tx, ty)`, and how far the paired
+    /// poses stay apart, m.
+    pub angle: f64,
+    pub tx: f64,
+    pub ty: f64,
+    pub rms: f64,
+    pub peak: f64,
+    /// Why the map could not be read: UTF-8, ended by a zero byte.
+    pub why: [u8; 32],
 }
 
 impl MapHead {
     pub(crate) fn bytes(&self) -> &[u8] {
         // SAFETY: repr(C) without padding, as its size says.
         unsafe { std::slice::from_raw_parts((self as *const Self).cast(), size_of::<Self>()) }
+    }
+
+    /// The head of a map block, its cells and the labels of its rooms; none
+    /// for bytes that are no block.
+    pub fn split(block: &[u8]) -> Option<(Self, &[u8], Vec<RoomLabel>)> {
+        let head = block.get(..size_of::<Self>())?;
+        // SAFETY: repr(C) of numbers and bytes: every content is a value.
+        let head: Self = unsafe { std::ptr::read_unaligned(head.as_ptr().cast()) };
+        let rest = &block[size_of::<Self>()..];
+        let cells = rest.get(..(head.width as usize).checked_mul(head.height as usize)?.checked_mul(2)?)?;
+        let labels = rest[cells.len()..].chunks_exact(16).take(head.rooms as usize).map(|label| {
+            let at = |i: usize| u32::from_ne_bytes(label[i * 4..i * 4 + 4].try_into().expect("four bytes"));
+            RoomLabel { id: at(0), column: at(1), row: at(2), cells: at(3) }
+        });
+        Some((head, cells, labels.collect()))
     }
 }
 
@@ -212,6 +252,8 @@ pub(crate) fn text<const N: usize>(name: &str) -> [u8; N] {
 pub const MCU_READY: u32 = 1;
 pub const MCU_VERSION: u32 = 2;
 pub const MCU_HALTED: u32 = 4;
+/// It drives a body: what moves is told.
+pub const MCU_MOVES: u32 = 8;
 
 /// A motion processor run on its own.
 #[repr(C)]
@@ -238,6 +280,27 @@ pub struct McuRow {
     /// high, percent; -1 where nothing drives it.
     pub lamp_pct: f64,
     pub lamps_pct: [f64; 4],
+    /// Where it stands: x, y and heading.
+    pub pose: [f64; 3],
+    /// The drive asked of it (m/s, rad/s), and of each wheel its motor duty
+    /// from -1 to 1 and its tyre speed, m/s.
+    pub command: [f64; 2],
+    pub duty: [f64; 2],
+    pub rim: [f64; 2],
+    /// What its IMU feels, m/s² and rad/s.
+    pub accel: [f64; 3],
+    pub gyro: [f64; 3],
+    /// Turns a minute of its scanner; -1 without one.
+    pub scanner_rpm: f64,
+    /// Encoder edges given to it, and motion reports it has made.
+    pub pulses: [u64; 2],
+    pub reports: u64,
+    /// A bit a bumper switch that is closed, and a floor sensor without floor.
+    pub bumper: u32,
+    pub cliff: u32,
+    /// The two bytes of the bumper report and of the floor report it last
+    /// sent Linux; -1 where it has sent none.
+    pub reported: [i16; 4],
     /// Why it halted or refused what was asked: UTF-8, ended by a zero byte.
     pub why: [u8; 160],
 }
@@ -246,7 +309,9 @@ impl Default for McuRow {
     fn default() -> Self {
         Self {
             ns: 0, tick: 0, replies: 0, imu_bytes: 0, imu_edges: 0, link_missed: 0, console_missed: 0, resets: 0,
-            flags: 0, hclk_hz: 0, tick_hz: 0, reserved: 0, lamp_pct: -1.0, lamps_pct: [-1.0; 4], why: [0; 160],
+            flags: 0, hclk_hz: 0, tick_hz: 0, reserved: 0, lamp_pct: -1.0, lamps_pct: [-1.0; 4], pose: [0.0; 3],
+            command: [0.0; 2], duty: [0.0; 2], rim: [0.0; 2], accel: [0.0; 3], gyro: [0.0; 3], scanner_rpm: -1.0,
+            pulses: [0; 2], reports: 0, bumper: 0, cliff: 0, reported: [-1; 4], why: [0; 160],
         }
     }
 }
@@ -286,10 +351,10 @@ pub struct DerivedRow {
     pub dock_rad: f64,
 }
 
-const _: () = assert!(size_of::<RayRow>() == 56 && size_of::<MapHead>() == 72 && size_of::<ProgressRow>() == 40);
-const _: () = assert!(size_of::<ValueRow>() == 64 && size_of::<McuRow>() == 280);
+const _: () = assert!(size_of::<RayRow>() == 56 && size_of::<MapHead>() == 160 && size_of::<ProgressRow>() == 40);
+const _: () = assert!(size_of::<ValueRow>() == 64 && size_of::<McuRow>() == 448);
 const _: () = assert!(size_of::<ReportRow>() == 112 && size_of::<DerivedRow>() == 80);
-const _: () = assert!(offset_of!(MapHead, left) == 40 && offset_of!(McuRow, lamp_pct) == 80);
+const _: () = assert!(offset_of!(MapHead, left) == 40 && offset_of!(MapHead, angle) == 88 && offset_of!(McuRow, lamp_pct) == 80 && offset_of!(McuRow, why) == 288);
 
 /// Where the robot truly is and where its scanner points.
 #[repr(C)]
@@ -418,6 +483,38 @@ impl From<PhysicsV1> for PhysicsRow {
         Self {
             ns: tick::ns(p.ticks),
             sequence: p.sequence,
+            roll: p.roll,
+            pitch: p.pitch,
+            accel: p.accel,
+            yaw_rate: p.yaw_rate,
+            suspension: p.suspension,
+            compression: p.compression,
+            angle: p.angle,
+            speed: p.speed,
+            rim: p.rim,
+            load: p.load,
+            swivel: p.swivel,
+            roller: p.roller,
+            bumper: p.bumper,
+            cap: p.cap,
+            head: p.head,
+            rpm: p.rpm,
+            flags: p.flags,
+            model: p.model,
+        }
+    }
+}
+
+/// The step as the physics wrote it: one run, not restarted.
+impl From<&PhysicsRow> for PhysicsV1 {
+    fn from(p: &PhysicsRow) -> Self {
+        Self {
+            abi: 1,
+            size: crate::observe::physics_history::SIZE,
+            run: 1,
+            epoch: 0,
+            sequence: p.sequence,
+            ticks: tick::from_ns(p.ns),
             roll: p.roll,
             pitch: p.pitch,
             accel: p.accel,

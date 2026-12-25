@@ -74,6 +74,8 @@ impl Names {
 pub(super) struct Feed {
     poses: Drawn<PoseRow>,
     trail: Latest<Trail>,
+    /// The placing of the robot the trail begins after.
+    trail_from: u64,
     signals: Drawn<SignalRow>,
     marks: Drawn<MarkRow>,
     console: Drawn<ConsoleRow>,
@@ -147,6 +149,7 @@ impl Feed {
         Self {
             poses: Drawn::new(),
             trail: Latest::default(),
+            trail_from: 0,
             signals: Drawn::new(),
             marks: Drawn::new(),
             console: Drawn::new(),
@@ -154,24 +157,39 @@ impl Feed {
         }
     }
 
-    fn pull_poses(&mut self, store: &Mutex<EventStore>) {
-        let trail = &mut self.trail;
+    /// The poses told since the last time, and the trail of those since the
+    /// robot was last put somewhere, after `placed` events.
+    fn pull_poses(&mut self, store: &Mutex<EventStore>, placed: u64) {
+        let (trail, from) = (&mut self.trail, &mut self.trail_from);
+        let mut anew = |trail: &mut Latest<Trail>, sequence: u64| {
+            if placed > *from && sequence >= placed {
+                *from = placed;
+                trail.update(|trail| {
+                    let held = !trail.points.is_empty();
+                    *trail = Trail::default();
+                    held
+                });
+            }
+        };
         self.poses.pull(store, |entry, rows| {
             if let Event::Truth(truth) = &entry.event {
                 let [x, y, _] = truth.pose.position_m;
                 rows.push(PoseRow { ns: truth.at.0, x, y, yaw: truth.pose.rpy_rad[2] });
+                anew(trail, entry.cursor.next);
                 trail.update(|trail| trail.push([x, y]));
             }
         });
+        // Placed, and nowhere since: there is no trail.
+        anew(trail, u64::MAX);
     }
 
-    pub(super) fn poses(&mut self, store: &Mutex<EventStore>, after: u64, out: &mut [PoseRow]) -> Option<Taken> {
-        self.pull_poses(store);
+    pub(super) fn poses(&mut self, store: &Mutex<EventStore>, placed: u64, after: u64, out: &mut [PoseRow]) -> Option<Taken> {
+        self.pull_poses(store, placed);
         self.poses.rows.read(after, out)
     }
 
-    pub(super) fn trail(&mut self, store: &Mutex<EventStore>, after: u64, out: &mut [[f64; 2]]) -> Option<Taken> {
-        self.pull_poses(store);
+    pub(super) fn trail(&mut self, store: &Mutex<EventStore>, placed: u64, after: u64, out: &mut [[f64; 2]]) -> Option<Taken> {
+        self.pull_poses(store, placed);
         self.trail.read(after, out, |trail| &trail.points)
     }
 
