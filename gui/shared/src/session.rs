@@ -388,7 +388,7 @@ impl Session {
                         self.clean = clean;
                     }
                 }
-                // Events the engine lost, which its rows stand for.
+                // What the engine itself lost, shown with what the reader did.
                 MARK_LOSS => self.lost += mark.value as u64,
                 _ => {}
             }
