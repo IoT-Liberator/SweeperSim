@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 """Invented per-delivery truth and a pose trace with deliberate publication delay."""
-import math
 from pathlib import Path
 import tempfile
 import unittest
@@ -26,12 +25,9 @@ class PlaybackTimingTest(unittest.TestCase):
             )
             truth = PoseSeries(read_record(record)[2])
             frame = alignment(truth.value[0], (0, 0, 0))
-            result = playback([], PublishedPoses(trace), truth, frame, 0, legacy=True)
+            result = playback([], PublishedPoses(trace), truth, frame, 0)
             self.assertEqual(result["reference_tick"]["n"], 1)
             self.assertLess(max(result["reference_tick"]["max"]), 1e-12)
-            legacy = result["legacy_delivery_tick"]["max"]
-            self.assertAlmostEqual(legacy[0], 0.04)
-            self.assertAlmostEqual(legacy[1], math.degrees(0.04))
             self.assertEqual(result["unscored"], 1)
 
 

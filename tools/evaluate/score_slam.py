@@ -6,8 +6,7 @@ Fix the rigid frame once from the first truth sample and uncorrected odometry
 interpolated at that same AP tick. At each recorded LDS delivery (one T row),
 take the latest valid, fresh pose already published. Primary error compares
 that pose with truth interpolated at its own pose_tick, with wrapped heading.
-Coverage and 60 s windows still use delivery time. The optional legacy
-diagnostic instead compares with truth at the LDS delivery tick.
+Coverage and 60 s windows use delivery time.
 """
 import argparse
 from bisect import bisect_right
@@ -70,27 +69,6 @@ class PoseSeries:
         elapsed = tick - self.ticks[left]
         interval = self.ticks[right] - self.ticks[left]
         return tuple(a + (b-a)/interval*elapsed for a,b in zip(self.value[left], self.value[right]))
-
-    def position_fit(self, scored, lag):
-        """Squared position residuals only, for the fixed-frame lag search."""
-        total = 0.0
-        ticks, values = self.ticks, self.value
-        count = len(ticks)
-        for tick, (x, y, _) in scored:
-            target = tick-lag
-            i = bisect_right(ticks, target)-1
-            if i < 0:
-                u, v, _ = values[0]
-            elif i+1 == count:
-                u, v, _ = values[-1]
-            else:
-                u, v, _ = values[i]
-                a, b, _ = values[i+1]
-                f = (target-ticks[i])/(ticks[i+1]-ticks[i])
-                u += f*(a-u)
-                v += f*(b-v)
-            total += (x-u)**2+(y-v)**2
-        return total
 
 
 def apply(pose, point):
@@ -313,21 +291,16 @@ class PublishedPoses:
         return i if i >= 0 and self.valid[i] and 0 <= tick-self.reference[i] <= .06*HZ else None
 
 
-def playback(turns, poses, truth, frame, motion_start, legacy=False):
+def playback(turns, poses, truth, frame, motion_start):
     first_valid = poses.ticks[poses.valid.index(True)]
     records = []
     base = 0
-    legacy_errors, lag_sample = [], []
-    for tick, pose in zip(truth.ticks, truth.value):
+    for tick in truth.ticks:
         base += tick >= first_valid
         i = poses.index(tick)
         if i is not None and truth.ticks[0] <= poses.reference[i] <= truth.ticks[-1]:
             estimate = align(frame, poses.poses[i])
             records.append((int(tick), error(estimate, truth.at(poses.reference[i])), poses.states[i]))
-            if legacy:
-                legacy_errors.append(error(estimate, pose))
-                if truth.ticks[0]+.25*HZ <= tick <= truth.ticks[-1]-.25*HZ:
-                    lag_sample.append((int(tick), estimate))
     ticks, r, state = map(list, zip(*records)) if records else ([], [], [])
     counts = Counter(t["outcome"] for t in turns)
     rejects = Counter(t["reason"] for t in turns if t["outcome"] == "rejected")
@@ -349,16 +322,6 @@ def playback(turns, poses, truth, frame, motion_start, legacy=False):
                         "predicted_or_lost":stats(e for e,s in zip(r,state) if s in ("predicted","lost")),
                         "first_300s_motion":stats(e for e,t in zip(r,ticks) if motion_start<=t<motion_start+300*HZ),
                         "last_300s":stats(e for e,t in zip(r,ticks) if t>=600*HZ)})
-    if legacy:
-        result["legacy_delivery_tick"] = stats(legacy_errors)
-        result["legacy_delivery_windows"] = by_window(ticks, legacy_errors)
-        if lag_sample:
-            best = min(range(-250,251,5),
-                       key=lambda ms:(truth.position_fit(lag_sample,ms*HZ/1000),abs(ms),ms))
-            lag_errors = [error(p,truth.at(t-best*HZ/1000)) for t,p in lag_sample]
-            result["legacy_delivery_best_lag_ms"] = best
-            result["legacy_delivery_lag_fit"] = stats(lag_errors)
-            result["legacy_delivery_lag_windows"] = by_window([t for t,_ in lag_sample], lag_errors)
     return result
 
 
@@ -430,7 +393,6 @@ def main():
     parser.add_argument("--poses",type=Path)
     parser.add_argument("--grids",type=Path)
     parser.add_argument("--vendor",action="store_true")
-    parser.add_argument("--legacy-delivery-tick", action="store_true")
     parser.add_argument("--plot",type=Path)
     parser.add_argument("--visible-cache",type=Path,help="JSON cache for repeated scoring of the same recording and scene")
     args = parser.parse_args()
@@ -456,7 +418,7 @@ def main():
         with args.trace.open() as stream:
             turns = list(csv.DictReader(stream))
         poses = PublishedPoses(args.poses)
-        result = playback(turns, poses, truth, frame, start, legacy=args.legacy_delivery_tick)
+        result = playback(turns, poses, truth, frame, start)
         result["maps"] = {str(t):grid_metrics(p.read_bytes(),house,frame,observed,t)
                           for t in range(60,901,60) if (p:=args.grids/f"{t}.bin").exists()}
         if args.vendor:
