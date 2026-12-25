@@ -235,10 +235,6 @@ final class LinuxRun {
   private var boardRun = false
   /// Counts the runs, so that samples of two are never taken for one.
   private var runs: UInt32 = 0
-  /// Set by the window while the MCU's registers are on screen.
-  var viewNeedsRegisters = true {
-    didSet { snapshots?.wantsRegisters = viewNeedsRegisters }
-  }
 
   func clear() {
     log = []
@@ -588,7 +584,6 @@ final class LinuxRun {
     guard self.link === link else { return }
     physics.attach(library: library)
     snapshots = opened.snapshots
-    opened.snapshots.wantsRegisters = viewNeedsRegisters
     rawOutputURL = opened.recording
     recording = LinuxRun.emptyRecording(opened.api)
     if !isBenchRun {

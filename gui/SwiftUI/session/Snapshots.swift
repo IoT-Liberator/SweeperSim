@@ -38,7 +38,6 @@ final class Snapshots: @unchecked Sendable {
   private var heldPhysics: PhysicsV1?
   private var skin = [Float]()
   private var skinRevision = 0
-  private var registersWanted = false
   private var hurried = false
   private var skinWanted = false
   /// Where the floor's brushes collect the true poses.
@@ -87,10 +86,6 @@ final class Snapshots: @unchecked Sendable {
     }
   }
 
-  var wantsRegisters: Bool {
-    get { locked { registersWanted } }
-    set { locked { registersWanted = newValue } }
-  }
   var wantsSkin: Bool {
     get { locked { skinWanted } }
     set { locked { skinWanted = newValue } }

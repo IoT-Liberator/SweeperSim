@@ -265,7 +265,7 @@ struct RunTranslation {
       if bench == nil { bench = BenchState(row: row) } else { bench?.row = row }
       told = true
     }
-    if bench != nil, snapshots.wantsRegisters,
+    if bench != nil,
       let rows = try session.latest(SWEEPERSIM_READ_REGISTERS, &registerRevision, &registerRows)
     {
       bench?.registers = Dictionary(rows.map { (rowText($0.name), $0.value) }) { _, last in last }

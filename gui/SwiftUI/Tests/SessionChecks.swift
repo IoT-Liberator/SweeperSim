@@ -966,6 +966,7 @@ struct SessionChecks {
     // The bench keeps no recording of its states: they have no end.
     precondition(run.rawOutputURL == nil, "the bench records")
     precondition(run.running && run.paused && run.failure == nil, run.failure ?? "bench")
+    // MCU Focus may open at any time: a paused bench has its registers.
     precondition(run.bench!.ticks == 0 && run.bench!.register("pc") == 0x0800_0008, "\(run.bench!.ticks) \(run.bench!.registers)")
     precondition(run.bench!.register("sp") == 0x2001_0000 && run.benchCanPlace)
     precondition(run.scanBeams.count == 360 && run.livePose != nil)
