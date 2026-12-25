@@ -60,6 +60,7 @@ pub const MARK_TRACING: u32 = 5;
 pub const MARK_KEY: u32 = 6;
 pub const MARK_FAULT: u32 = 7;
 pub const MARK_INPUT: u32 = 8;
+pub const MARK_LOSS: u32 = 9;
 
 /// Something that happened to the run or to the robot.
 #[repr(C)]

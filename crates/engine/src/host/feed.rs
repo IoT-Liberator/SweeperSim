@@ -10,7 +10,7 @@ use super::{
     store::EventStore,
     trail::Trail,
 };
-use crate::session::{ChannelValue, Event, EventEntry, FaultKind, SessionState};
+use crate::session::{ChannelValue, DropSource, Event, EventEntry, FaultKind, SessionState};
 use std::sync::Mutex;
 
 /// Rows held for a reader that lags.
@@ -89,6 +89,14 @@ fn fault_id(kind: FaultKind) -> u32 {
     }
 }
 
+fn loss_id(source: DropSource) -> u32 {
+    match source {
+        DropSource::Producer => 0,
+        DropSource::Recorder => 1,
+        DropSource::Subscriber => 2,
+    }
+}
+
 fn mark(entry: &EventEntry, names: &mut Names) -> Option<MarkRow> {
     let (kind, id, value) = match &entry.event {
         Event::State(SessionState::Running) => (MARK_RUNNING, 0, 0.0),
@@ -105,6 +113,7 @@ fn mark(entry: &EventEntry, names: &mut Names) -> Option<MarkRow> {
         }
         Event::Fault { kind, .. } => (MARK_FAULT, fault_id(*kind), 0.0),
         Event::InjectionApplied(id) => (MARK_INPUT, id.0.get() as u32, 0.0),
+        Event::Loss { source, count, .. } => (MARK_LOSS, loss_id(*source), *count as f64),
         _ => return None,
     };
     Some(MarkRow { ns: entry.stamp.time.0, kind, id, value })
@@ -204,5 +213,26 @@ impl Feed {
     /// Every name a row has given so far.
     pub(super) fn names(&self, after: u64, out: &mut [NameRow]) -> Option<Taken> {
         self.names.rows.read(after, out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::{Cursor, DropSource, Generation, SessionId, SessionKey, Stamp, VirtualTime};
+
+    #[test]
+    fn a_loss_is_a_mark() {
+        let session = SessionKey { id: SessionId::from_serial(1).unwrap(), generation: Generation(0) };
+        let entry = EventEntry {
+            cursor: Cursor { session, next: 0 },
+            stamp: Stamp { time: VirtualTime(5), order: 0 },
+            timing: Default::default(),
+            local: None,
+            event: Event::Loss { source: DropSource::Recorder, channel: None, count: 3 },
+        };
+        let row = mark(&entry, &mut Names::new()).expect("a mark");
+        assert_eq!((row.ns, row.kind, row.id), (5, 9, 1));
+        assert!((row.value - 3.0).abs() < 0.5);
     }
 }
