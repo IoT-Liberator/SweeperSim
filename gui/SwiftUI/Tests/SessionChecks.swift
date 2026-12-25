@@ -610,9 +610,15 @@ struct SessionChecks {
       }
       precondition(entry == entries && read(UInt16.self, index - 16) == 255)
     }
-    precondition(!keys.isEmpty && keyTicks == keys.map(\.tick) && keyLevels == keys.map(\.a))
+    // The file tells the motion processor's clock, which was some 2.5 s on when
+    // the run began; the rows tell the run's, with what came before at its start.
+    precondition(!keys.isEmpty && keyTicks.count == keys.count && keyLevels == keys.map(\.a))
+    let lead = keyTicks[0] - keys[0].tick
+    precondition(lead > 2 * hz && lead <= 5 * hz / 2, "\(lead)")
+    func inTheRun(_ tick: UInt64) -> UInt64 { tick > lead ? tick - lead : 0 }
+    precondition(keyTicks.map(inTheRun) == keys.map(\.tick))
     let rises = drdy.filter { $0.a == 1 }.map(\.tick)
-    precondition(!rises.isEmpty && imu == rises)
+    precondition(!rises.isEmpty && imu.map(inTheRun) == rises)
     // The samples pause once while the firmware powers up the gyro; from the
     // end of that start-up they come every 10 ms.
     let pauses = zip(imu, imu.dropFirst()).filter { $1 - $0 != hz / 100 }
@@ -623,7 +629,7 @@ struct SessionChecks {
       let firstStepAtOrAfter = (UInt64(i) * (hz / 60) + step - 1) / step
       precondition(tick == samples[0] + firstStepAtOrAfter * step)
     }
-    precondition(samples.last! + hz / 60 + step >= rises.last!)
+    precondition(samples.last! + hz / 60 + step >= imu.last!)
     print("TELEMETRY_OK \(samples.count) frames at 60 Hz, \(imu.count) IMU samples at 100 Hz, \(keyTicks.count) key transitions")
   }
 
