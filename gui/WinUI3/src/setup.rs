@@ -5,6 +5,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::Control;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton;
 use std::path::{Path, PathBuf};
 use sweepersim_gui_shared::catalog;
+use sweepersim_gui_shared::settings::{house_of, house_path};
 use sweepersim_gui_shared::setup::{Change, File, Setup};
 use windows::Foundation::{IReference, PropertyValue};
 use windows::Win32::{
@@ -146,13 +147,12 @@ impl Screen {
         let houses = sweepersim_gui_shared::scenes();
         let path = self.path("Scene")?;
         let now = self.pick("House")?;
-        if now != self.setup_house.get() && now < houses.len() {
-            path.SetText(&HSTRING::from(houses[now].1.as_os_str()))?;
-        } else {
-            let text = PathBuf::from(path.Text()?.to_string());
-            let found = houses.iter().position(|h| h.1 == text);
+        let text = path.Text()?.to_string();
+        let changed = now != self.setup_house.get();
+        match changed.then(|| house_path(&houses, now, &text)).flatten() {
+            Some(house) => path.SetText(&HSTRING::from(house.as_os_str()))?,
             // "Other scene file" stays chosen until a path is typed or browsed.
-            self.select("House", found.unwrap_or(houses.len()))?;
+            None => self.select("House", house_of(&houses, &text))?,
         }
         self.setup_house.set(self.pick("House")?);
         Ok(())
@@ -284,8 +284,7 @@ impl Screen {
     fn populate(&self, cfg: &Settings) -> Result<()> {
         *self.setup.borrow_mut() = Some(Setup::new(cfg).map_err(fail)?);
         let houses = sweepersim_gui_shared::scenes();
-        let house = houses.iter().position(|h| h.1 == cfg.scene);
-        let house = house.unwrap_or(houses.len());
+        let house = house_of(&houses, &cfg.scene.to_string_lossy());
         self.select("House", house)?;
         self.setup_house.set(house);
         self.path("Scene")?

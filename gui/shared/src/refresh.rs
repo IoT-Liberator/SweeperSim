@@ -11,6 +11,30 @@ use std::{
 /// How often numbers and the drawings beside the scene follow a run.
 pub const NUMBERS: Duration = Duration::from_millis(100);
 
+/// What a click changes and a window shows at once, however lately it drew its
+/// numbers: whether the run goes on, waits or is over, where a waiting run has
+/// come, and what went wrong.
+#[derive(Clone, Default, PartialEq)]
+pub struct Stands {
+    running: bool,
+    paused: bool,
+    status: Option<i32>,
+    at: u64,
+    error: String,
+}
+
+impl Stands {
+    pub fn of(s: &Session) -> Self {
+        Self {
+            running: s.running(),
+            paused: s.paused,
+            status: s.status,
+            at: if s.paused { s.ticks() } else { 0 },
+            error: s.error.clone(),
+        }
+    }
+}
+
 /// What of a session reaches the screen: equal while none of it changed.
 #[derive(Clone, PartialEq)]
 pub struct Shown {

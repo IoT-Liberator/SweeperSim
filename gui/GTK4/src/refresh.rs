@@ -3,6 +3,7 @@
 use crate::window::Ui;
 use crate::State;
 use gtk::glib::GString;
+use sweepersim_gui_shared::refresh::Stands;
 use sweepersim_gui_shared::robot_model::Camera;
 use sweepersim_gui_shared::scene_view::SceneView;
 
@@ -10,8 +11,7 @@ use sweepersim_gui_shared::scene_view::SceneView;
 #[derive(PartialEq)]
 pub(crate) struct Choices {
     version: u64,
-    /// Running, paused and the exit status.
-    run: Option<(bool, bool, Option<i32>)>,
+    run: Option<Stands>,
     view: SceneView,
     camera: Camera,
     preview: [bool; 3],
@@ -35,7 +35,7 @@ impl Choices {
         let [main, trace, dock] = ui.visible_pages();
         Self {
             version: s.version,
-            run: s.run.as_ref().map(|e| (e.running(), e.paused, e.status)),
+            run: s.run.as_ref().map(Stands::of),
             view: s.view,
             camera: s.camera,
             preview: [s.preview.enabled[0], s.preview.enabled[1], s.preview.slow],

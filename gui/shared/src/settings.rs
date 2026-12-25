@@ -48,6 +48,28 @@ pub fn scenes() -> [(String, PathBuf); 2] {
         (s::settings_scene_room(), example()),
     ]
 }
+/// The entry of the house list that stands for `path`: the house's place in
+/// `houses`, or the one after them, which is "Other scene file".
+pub fn house_of(houses: &[(String, PathBuf)], path: &str) -> usize {
+    let path = Path::new(path);
+    let found = houses.iter().position(|house| house.1 == path);
+    found.unwrap_or(houses.len())
+}
+/// What choosing the list's entry `chosen` writes into a path field that holds
+/// `path`: nothing if the field stands for that entry already, so that a list
+/// and a field that follow each other come to rest, and nothing for "Other
+/// scene file".
+pub fn house_path<'a>(
+    houses: &'a [(String, PathBuf)],
+    chosen: usize,
+    path: &str,
+) -> Option<&'a Path> {
+    let other = chosen != house_of(houses, path);
+    houses
+        .get(chosen)
+        .filter(|_| other)
+        .map(|house| house.1.as_path())
+}
 /// The scene a session opens with. Its parts are joined one by one, so that the
 /// path reads in the platform's own way.
 fn house() -> PathBuf {
@@ -317,6 +339,60 @@ pub fn fixture(name: &str) -> Result<Settings> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The settings' house list and path field, each following the other as a
+    /// toolkit tells it: a field being written is empty for a moment.
+    struct Form {
+        houses: Vec<(String, PathBuf)>,
+        chosen: usize,
+        path: String,
+        writes: u32,
+    }
+
+    impl Form {
+        fn choose(&mut self, entry: usize) {
+            if entry == self.chosen {
+                return;
+            }
+            self.chosen = entry;
+            let path = house_path(&self.houses, entry, &self.path);
+            if let Some(path) = path.map(|path| path.to_string_lossy().into_owned()) {
+                self.write(&path);
+            }
+        }
+
+        fn write(&mut self, path: &str) {
+            self.writes += 1;
+            assert!(self.writes < 8, "the list and the field write without end");
+            for text in ["", path] {
+                self.path = text.to_owned();
+                self.choose(house_of(&self.houses, text));
+            }
+        }
+    }
+
+    #[test]
+    fn the_house_list_and_the_scene_path_come_to_rest() {
+        let houses = [("a", "one/house.json"), ("b", "one/room.json")]
+            .map(|(name, path)| (name.to_owned(), PathBuf::from(path)))
+            .to_vec();
+        let mut form = Form {
+            houses,
+            chosen: 0,
+            path: "one/house.json".into(),
+            writes: 0,
+        };
+        // An entry of the list, a typed path of a house, one of no house.
+        form.choose(1);
+        assert_eq!((form.chosen, form.path.as_str()), (1, "one/room.json"));
+        form.write("elsewhere.json");
+        assert_eq!((form.chosen, form.path.as_str()), (2, "elsewhere.json"));
+        form.write("one/house.json");
+        assert_eq!((form.chosen, form.path.as_str()), (0, "one/house.json"));
+        // "Other scene file" writes nothing.
+        form.choose(2);
+        assert_eq!(form.path, "one/house.json");
+    }
 
     #[test]
     fn a_robot_with_one_processor_needs_no_microcontroller_file() {

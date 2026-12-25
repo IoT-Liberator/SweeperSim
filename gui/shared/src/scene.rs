@@ -26,12 +26,14 @@ pub struct Room {
 }
 impl Scene {
     pub fn read(path: &Path) -> Result<Self> {
-        let scene: Self = serde_json::from_slice(&fs::read(path).map_err(err)?).map_err(err)?;
+        let unreadable = |why: String| s::error_unreadable(&path.display().to_string(), &why);
+        let text = fs::read(path).map_err(|e| unreadable(err(e)))?;
+        let scene: Self = serde_json::from_slice(&text).map_err(|e| unreadable(err(e)))?;
         if scene.width.checked_mul(scene.height) != Some(scene.grid.len())
             || scene.grid.is_empty()
             || scene.cell <= 0.
         {
-            return Err(s::fault_invalid_scene());
+            return Err(unreadable(s::fault_invalid_scene()));
         }
         Ok(scene)
     }

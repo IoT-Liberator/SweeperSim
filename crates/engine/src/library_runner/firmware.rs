@@ -141,7 +141,7 @@ impl Firmware {
             let board = seat.robot.board.as_deref().unwrap_or("");
             if !boards.split_whitespace().any(|b| b == board) {
                 let has = if board.is_empty() { "none" } else { board };
-                return Err(Message::LibraryBoard { name: &name, boards: &boards, has }.text());
+                return Err(Message::LibraryBoard { file: &file.to_string(), boards: &boards, has }.text());
             }
         }
         let processors = processors.unwrap_or_default();
@@ -149,7 +149,7 @@ impl Firmware {
         let alone = crate::robot::lanes(&seat.robot.processors).len() == 1;
         if !processors.split_whitespace().any(|p| p == seat.processor || (alone && p == crate::robot::ALL)) {
             let can = processors.split_whitespace().collect::<Vec<_>>().join(" or ");
-            return Err(Message::LibraryProcessor { name: &name, can: &can, processor: seat.processor }.text());
+            return Err(Message::LibraryProcessor { file: &file.to_string(), can: &can, processor: seat.processor }.text());
         }
         let (Some(start), Some(_), Some(_)) = (table.start, table.step, table.stop) else {
             return Err(format!("{name} lacks a function: it needs start, step and stop."));

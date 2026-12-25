@@ -671,6 +671,7 @@ no_nav_library = "Choose a Linux library."
 no_boot = "Choose a Linux boot directory."
 new_recording = "Choose a new recording file."
 recording_exists = { args = { file = "str" }, text = "{file} is already there. Choose a new recording file." }
+unreadable = { args = { file = "str", why = "str" }, text = "{file} cannot be read: {why}" }
 recording_not_made = { args = { file = "str", why = "str" }, text = "{file} cannot be made: {why}" }
 power_needs_record = "Electrical channels need an emulated run and a recording."
 bench_no_record = "The MCU bench cannot record."
@@ -795,8 +796,8 @@ recording_outdated = "This recording has a format that SweeperSim no longer read
 unknown = { args = { file = "str" }, text = "{file} does not export sweepersim_firmware, so it is not a firmware library." }
 load = { args = { file = "str", why = "str" }, text = "{file} could not be loaded: {why}. A firmware library must be one complete file." }
 version = { args = { file = "str", version = "int", own = "int" }, text = "{file} was built for version {version} of the firmware interface; this SweeperSim has version {own}." }
-board = { args = { name = "str", boards = "str", has = "str" }, text = "{name} is for the board {boards}; this robot has {has}." }
-processor = { args = { name = "str", can = "str", processor = "str" }, text = "{name} can be {can}, not {processor}." }
+board = { args = { file = "str", boards = "str", has = "str" }, text = "{file} is for the board {boards}; this robot has {has}." }
+processor = { args = { file = "str", can = "str", processor = "str" }, text = "{file} can be {can}, not {processor}." }
 registers_outdated = { args = { file = "str" }, text = "{file} is a register library with names that SweeperSim no longer has. Rebuild it with sweepersim_registers.h; only names changed." }
 is_firmware = { args = { file = "str" }, text = "{file} is a firmware library, not a register library. Use it as a firmware library." }
 is_registers = { args = { file = "str" }, text = "{file} is a register library, not a firmware library. Use it as a register library." }

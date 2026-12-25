@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The one thread that reads a run: it waits for news, takes every row a view
-//! draws and hands the finished batch on. The thread that draws only takes
-//! batches. A reader that lags holds no run: the engine drops the oldest rows
-//! and counts them.
+//! draws and adds it to one place, which the thread that draws empties. What is
+//! taken is so never older than the last read, however long nothing was taken.
+//! Neither a drawing thread nor a reader that lags holds a run.
 use std::{
-    sync::{
-        mpsc::{sync_channel, Receiver, SyncSender},
-        Arc,
-    },
+    sync::{Arc, Mutex, MutexGuard, Weak},
     thread,
+    time::{Duration, Instant},
 };
 use sweepersim_engine::host::{
     AppSession, ConsoleRow, LiveRow, MarkRow, McuRow, NameRow, PhysicsRow, PinRow, ProgressRow,
@@ -16,8 +14,17 @@ use sweepersim_engine::host::{
     SOFT_TRIANGLES, TRAIL_POINTS, VALUES,
 };
 
-/// What a run has told since the batch before: rows for the histories, and for
-/// the latest states only those that changed.
+/// The reader starts its next read no sooner than this after the last, so that
+/// a run which always has something new does not keep it busy.
+const READ_EVERY: Duration = Duration::from_millis(8);
+/// The rows of each history that wait to be taken, but for the names, which all
+/// stay: beyond these the oldest go and are counted.
+const PINS_HELD: usize = 1 << 18;
+const SIGNALS_HELD: usize = 1 << 17;
+const ROWS_HELD: usize = 1 << 16;
+
+/// What a run has told since the last take: rows for the histories, and for the
+/// latest states only those that changed.
 #[derive(Default)]
 pub(crate) struct News {
     pub names: Vec<NameRow>,
@@ -44,44 +51,109 @@ pub(crate) struct News {
 }
 
 impl News {
-    fn is_empty(&self) -> bool {
-        let histories = [
-            self.names.len(),
-            self.marks.len(),
-            self.signals.len(),
-            self.pins.len(),
-            self.console.len(),
-            self.physics.len(),
-        ];
-        let latest = [
-            self.trail.is_some(),
-            self.truth.is_some(),
-            self.live.is_some(),
-            self.soft.is_some(),
-            self.scan.is_some(),
-            self.map.is_some(),
-            self.path.is_some(),
-            self.mcu.is_some(),
-            self.registers.is_some(),
-            self.counters.is_some(),
-            self.progress.is_some(),
-        ];
-        self.samples_lost == 0
-            && self.events_lost == 0
-            && histories == [0; 6]
-            && !latest.contains(&true)
+    /// Add what the run has told after this: its rows follow the others, and
+    /// its latest states replace theirs.
+    pub(crate) fn join(&mut self, newer: News) {
+        let News {
+            names,
+            marks,
+            signals,
+            pins,
+            console,
+            physics,
+            samples_lost,
+            events_lost,
+            trail,
+            truth,
+            live,
+            soft,
+            scan,
+            map,
+            path,
+            mcu,
+            registers,
+            counters,
+            progress,
+        } = newer;
+        self.names.extend(names);
+        self.samples_lost += samples_lost + append(&mut self.physics, physics, ROWS_HELD);
+        self.events_lost += events_lost
+            + append(&mut self.marks, marks, ROWS_HELD)
+            + append(&mut self.signals, signals, SIGNALS_HELD)
+            + append(&mut self.pins, pins, PINS_HELD)
+            + append(&mut self.console, console, ROWS_HELD);
+        replace(&mut self.trail, trail);
+        replace(&mut self.truth, truth);
+        replace(&mut self.live, live);
+        replace(&mut self.soft, soft);
+        replace(&mut self.scan, scan);
+        replace(&mut self.map, map);
+        replace(&mut self.path, path);
+        replace(&mut self.mcu, mcu);
+        replace(&mut self.registers, registers);
+        replace(&mut self.counters, counters);
+        replace(&mut self.progress, progress);
     }
 }
 
+fn replace<T>(held: &mut Option<T>, newer: Option<T>) {
+    if newer.is_some() {
+        *held = newer;
+    }
+}
+
+/// Append `rows`, drop the oldest beyond `most` and say how many went.
+fn append<T>(held: &mut Vec<T>, mut rows: Vec<T>, most: usize) -> u64 {
+    if held.is_empty() {
+        *held = std::mem::take(&mut rows);
+    } else {
+        held.append(&mut rows);
+    }
+    let gone = held.len().saturating_sub(most);
+    held.drain(..gone);
+    gone as u64
+}
+
+/// What has been read and not yet taken.
+#[derive(Default)]
+struct Held {
+    news: News,
+    /// The run has ended and everything of it has been added.
+    ended: bool,
+}
+
+/// The place the reading thread adds to and the drawing thread empties. The
+/// reader goes when this does.
+#[derive(Default)]
+pub(crate) struct Inbox(Arc<Mutex<Held>>);
+
+impl Inbox {
+    /// All that has come since the last call, and whether nothing follows.
+    /// Never waits for the run.
+    pub(crate) fn take(&self) -> (News, bool) {
+        let mut held = lock(&self.0);
+        (std::mem::take(&mut held.news), held.ended)
+    }
+
+    /// The reader has added the last of the run.
+    #[cfg(test)]
+    pub(crate) fn ended(&self) -> bool {
+        lock(&self.0).ended
+    }
+}
+
+fn lock(held: &Mutex<Held>) -> MutexGuard<'_, Held> {
+    held.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Start the reading of `run`, its soft bodies included if the scene has any.
-/// The batches end when the run does.
-pub(crate) fn start(run: Arc<AppSession>, soft: bool) -> std::io::Result<Receiver<News>> {
-    // One batch waits for the drawing thread; the next is read once it is taken.
-    let (told, news) = sync_channel(1);
+pub(crate) fn start(run: Arc<AppSession>, soft: bool) -> std::io::Result<Inbox> {
+    let inbox = Inbox::default();
+    let held = Arc::downgrade(&inbox.0);
     thread::Builder::new()
         .name("sweepersim-read".into())
-        .spawn(move || Reader::new(soft).follow(&run, &told))?;
-    Ok(news)
+        .spawn(move || Reader::new(soft).follow(&run, &held))?;
+    Ok(inbox)
 }
 
 /// The reader's cursors and revisions, and the buffers the rows are read into.
@@ -184,17 +256,22 @@ impl Reader {
         }
     }
 
-    fn follow(mut self, run: &AppSession, told: &SyncSender<News>) {
+    fn follow(mut self, run: &AppSession, held: &Weak<Mutex<Held>>) {
         let mut seen = 0;
         loop {
             let now = run.wait(seen);
+            let began = Instant::now();
             let news = self.read(run);
             // An app that let the run go takes nothing more.
-            if !news.is_empty() && told.send(news).is_err() {
-                return;
+            let Some(held) = held.upgrade() else { return };
+            {
+                let mut held = lock(&held);
+                held.news.join(news);
+                held.ended = now.is_none();
             }
             let Some(now) = now else { return };
             seen = now;
+            thread::sleep(READ_EVERY.saturating_sub(began.elapsed()));
         }
     }
 
@@ -239,5 +316,35 @@ impl Reader {
             counters: self.counters.take(|after, out| run.counters(after, out)),
             progress: self.progress.one(|after, out| run.progress(after, out)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_waits_is_joined_bounded_and_counted() {
+        let mark = |ns| MarkRow {
+            ns,
+            ..MarkRow::default()
+        };
+        let mut held = News {
+            marks: (0..ROWS_HELD as u64 - 1).map(mark).collect(),
+            truth: Some(TruthRow::default()),
+            events_lost: 1,
+            ..News::default()
+        };
+        held.join(News {
+            marks: vec![mark(1), mark(2), mark(3)],
+            samples_lost: 4,
+            ..News::default()
+        });
+        assert_eq!(held.marks.len(), ROWS_HELD);
+        assert_eq!(held.marks.first().map(|row| row.ns), Some(2));
+        assert_eq!(held.marks.last().map(|row| row.ns), Some(3));
+        assert_eq!((held.events_lost, held.samples_lost), (3, 4));
+        // A state that did not change stays.
+        assert!(held.truth.is_some());
     }
 }

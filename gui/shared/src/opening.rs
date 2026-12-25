@@ -8,6 +8,27 @@ pub struct Opened {
     pub mesh: Result<Vec<[f32; 9]>>,
 }
 
+/// What a click on Run and Pause does.
+#[derive(PartialEq, Debug)]
+pub enum Play {
+    /// Pause the run or let it go on.
+    Toggle,
+    /// Start a run, once the one that is ending has ended.
+    Next,
+    /// A run is starting and will run.
+    Nothing,
+}
+
+/// The click of an app with the session that is starting, if any, and the one
+/// it has, if any.
+pub fn play(opening: Option<&Opening>, run: Option<&Session>) -> Play {
+    match (opening, run) {
+        (Some(opening), _) if !opening.stop => Play::Nothing,
+        (None, Some(run)) if run.takes_commands() => Play::Toggle,
+        _ => Play::Next,
+    }
+}
+
 /// A session starting off the thread that draws.
 pub struct Opening {
     work: Pending<(Settings, Result<Opened>)>,

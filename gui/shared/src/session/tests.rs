@@ -4,7 +4,12 @@ use crate::readouts::reading;
 use crate::self_test::{Act, Script, Test};
 use crate::test_libraries::built;
 use crate::{
-    choices, engine_run::Command, opening::Opening, recording::Capture, settings::Settings,
+    choices,
+    engine_run::{Command, Update},
+    opening::{play, Opening, Play},
+    recording::Capture,
+    refresh::Stands,
+    settings::Settings,
 };
 use std::{fs, path::PathBuf};
 use std::{
@@ -13,8 +18,9 @@ use std::{
     time::{Duration, Instant},
 };
 use sweepersim_engine::{
-    host::{AppSession, MarkRow, NameRow, PinRow, MCU_MOVES},
-    session::{Pace, SlotId, SlotImage, VirtualTime},
+    host::{AppSession, LiveRow, MarkRow, NameRow, PinRow, MCU_MOVES},
+    robot_live,
+    session::{Pace, SlotId, SlotImage, VirtualDuration, VirtualTime},
 };
 
 fn repository(file: &str) -> PathBuf {
@@ -392,17 +398,39 @@ fn a_refusal_is_told_once_and_a_halted_chip_pauses_every_time() {
 }
 
 #[test]
-fn a_poll_leaves_what_came_after_the_two_batches_it_takes() {
-    let mut s = bench();
-    let (told, news) = std::sync::mpsc::sync_channel(3);
-    for _ in 0..3 {
-        told.send(News::default()).unwrap();
+fn one_poll_takes_everything_that_has_been_told() {
+    let mut s = Session::start(libraries()).unwrap();
+    wait(&mut s, |s| s.live.sequence > 0);
+    s.toggle();
+    wait(&mut s, |s| s.paused);
+    // Steps and an end nobody takes: all of it waits for the next poll.
+    let update = |s: &Session| {
+        let update = s.engine.updates.recv_timeout(Duration::from_secs(60));
+        update.expect("the engine did not answer")
+    };
+    let mut reached = 0;
+    for _ in 0..5 {
+        s.engine.send(Command::Step(VirtualDuration(1_000_000)));
+        reached = loop {
+            if let Update::Stepped(ns) = update(&s) {
+                break ns;
+            }
+        };
     }
-    s.news = news;
+    s.engine.send(Command::Stop);
+    s.ending = Some(loop {
+        if let Update::Ended(why) = update(&s) {
+            break why;
+        }
+    });
+    let begun = Instant::now();
+    while !s.news.ended() {
+        assert!(begun.elapsed() < Duration::from_secs(60), "not read");
+        thread::sleep(Duration::from_millis(5));
+    }
     s.poll();
-    assert!(s.news.try_recv().is_ok(), "the poll took every batch");
-    drop(told);
-    end(&mut s);
+    assert!(s.progress.ns >= reached, "{} of {reached}", s.progress.ns);
+    assert_eq!(s.status, Some(0));
 }
 
 #[test]
@@ -591,5 +619,156 @@ fn a_place_into_a_wall_is_told_each_time_and_the_bench_runs_on() {
         s.toggle();
         assert!(s.paused);
     }
+    end(&mut s);
+}
+
+#[test]
+fn each_figure_of_a_bench_has_one_source_whatever_a_batch_holds() {
+    let mut s = bench();
+    let told = LiveRow {
+        ns: 5,
+        sequence: 1,
+        flags: robot_live::CLIFF_ADC | robot_live::FIRST_CLIFF,
+        cliff_adc: [300, 0, 0, 0],
+        travel_mm: 8.86,
+        raw_gyro: [1, 2, 3],
+        ..LiveRow::default()
+    };
+    let mcu = McuRow {
+        flags: MCU_MOVES,
+        ns: 5,
+        ..McuRow::default()
+    };
+    let shown = |s: &Session| {
+        let travel = s.report(1, 0);
+        let travel = travel
+            .lines()
+            .find(|line| line.starts_with(&s::inspector_label_travel()))
+            .unwrap()
+            .to_owned();
+        (reading(s.live, Part::Cliff(0)), travel, s.live.raw_gyro)
+    };
+    let both = News {
+        live: Some(told),
+        mcu: Some(mcu),
+        ..News::default()
+    };
+    s.take(both);
+    let first = shown(&s);
+    assert!(first.1.ends_with("8.86 mm"), "{}", first.1);
+    for news in [
+        News {
+            mcu: Some(mcu),
+            ..News::default()
+        },
+        News {
+            live: Some(told),
+            ..News::default()
+        },
+    ] {
+        s.take(news);
+        assert_eq!(shown(&s), first);
+    }
+    end(&mut s);
+}
+
+#[test]
+fn a_refusal_goes_with_the_next_command_that_succeeds() {
+    let cfg = crate::settings::fixture("bench").unwrap();
+    let mut s = Session::start(Settings {
+        scene: repository("scenes/default/house.json"),
+        ..cfg
+    })
+    .unwrap();
+    wait(&mut s, Session::has_registers);
+    s.place(-100., -100., 0.);
+    wait(&mut s, |s| !s.error.is_empty());
+    s.drive(0., 0., true);
+    wait(&mut s, |s| s.error.is_empty());
+    s.place(-100., -100., 0.);
+    wait(&mut s, |s| !s.error.is_empty());
+    s.toggle();
+    wait(&mut s, |s| s.error.is_empty());
+    end(&mut s);
+}
+
+#[test]
+fn a_late_mark_of_a_step_does_not_say_the_run_goes_on() {
+    let mut s = Session::start(libraries()).unwrap();
+    wait(&mut s, |s| s.live.sequence > 0);
+    s.toggle();
+    wait(&mut s, |s| s.paused);
+    s.advance(1);
+    wait(&mut s, |s| s.stepped_to > 0 && s.under_way == 0);
+    // The step's "goes on" arrives after its end was told, alone.
+    s.take(News {
+        marks: vec![MarkRow {
+            ns: s.stepped_to - 1,
+            kind: MARK_RUNNING,
+            ..MarkRow::default()
+        }],
+        ..News::default()
+    });
+    assert!(s.paused);
+    end(&mut s);
+}
+
+#[test]
+fn the_vector_table_is_told_in_hexadecimal_wherever_it_is() {
+    let mut s = bench();
+    wait(&mut s, Session::has_registers);
+    let dump = s.register_dump();
+    let line = dump.lines().find(|line| line.starts_with("VTOR")).unwrap();
+    assert!(line.contains("0x"), "{line}");
+    end(&mut s);
+}
+
+#[test]
+fn a_scene_that_cannot_be_read_is_named() {
+    let dir = Scratch::new();
+    let file = dir.file("notes.txt");
+    fs::write(&file, b"some notes").unwrap();
+    let told = Session::start(Settings {
+        scene: file,
+        ..libraries()
+    })
+    .err()
+    .unwrap();
+    assert!(told.contains("notes.txt"), "{told}");
+}
+
+#[test]
+fn a_click_while_a_run_ends_asks_for_the_next_one() {
+    let mut s = Session::start(libraries()).unwrap();
+    assert_eq!(play(None, Some(&s)), Play::Toggle);
+    s.stop();
+    // Not ended yet: no poll has told so.
+    assert!(s.running());
+    assert_eq!(play(None, Some(&s)), Play::Next);
+    wait(&mut s, |s| !s.running());
+    assert_eq!(play(None, Some(&s)), Play::Next);
+    let mut opening = Opening::new(libraries());
+    assert_eq!(play(Some(&opening), Some(&s)), Play::Nothing);
+    opening.stop();
+    assert_eq!(play(Some(&opening), Some(&s)), Play::Next);
+}
+
+#[test]
+fn a_step_of_a_waiting_run_is_shown_at_once() {
+    let mut s = Session::start(libraries()).unwrap();
+    wait(&mut s, |s| s.live.sequence > 0);
+    let going = Stands::of(&s);
+    wait(&mut s, |s| s.ticks() > 72_000);
+    assert!(
+        Stands::of(&s) == going,
+        "a running run is drawn in its own time"
+    );
+    s.toggle();
+    wait(&mut s, |s| s.paused);
+    let waiting = Stands::of(&s);
+    let before = s.ticks();
+    s.advance(1);
+    wait(&mut s, |s| s.ticks() > before);
+    assert!(Stands::of(&s) != waiting);
     end(&mut s);
 }

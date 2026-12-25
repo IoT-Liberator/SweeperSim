@@ -34,10 +34,13 @@ fn a_library_that_cannot_run_is_refused_with_a_sentence() {
     let robot = crate::robot::s50().clone();
     let file = test_library("counter");
     let refused = |processor| Firmware::start(&file, &seat(&robot, processor, Role::Motion), None).err().unwrap();
-    assert_eq!(refused("all"), "counter can be ap or mcu, not all.");
+    assert_eq!(refused("all"), format!("{} can be ap or mcu, not all.", file.display()));
     let other = test_library("other_board");
     let said = Firmware::start(&other, &seat(&robot, "mcu", Role::Motion), None).err().unwrap();
-    assert_eq!(said, "other is for the board g1_mainboard; this robot has s50_mainboard.");
+    assert_eq!(
+        said,
+        format!("{} is for the board g1_mainboard; this robot has s50_mainboard.", other.display())
+    );
     let mut far = Firmware::start(&file, &seat(&robot, "mcu", Role::Motion), None).unwrap();
     // The eleventh step drives past the output's range.
     let (sensors, view) = (Sensors::default(), Board::default());

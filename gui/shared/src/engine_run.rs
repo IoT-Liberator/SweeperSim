@@ -38,6 +38,8 @@ pub(crate) enum Command {
 /// What the commands came to.
 pub(crate) enum Update {
     Refused(String),
+    /// The run has done what was asked of it.
+    Done,
     /// The run has taken this drive: m/s forward and rad/s of turn.
     Drove([f64; 2]),
     /// A step is over; the run has reached this many nanoseconds.
@@ -97,6 +99,8 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
             }
         };
         if let Some(command) = command {
+            // The app asks for the transfers by itself, not on a user's behalf.
+            let asked_by_user = !matches!(command, Command::Trace(_));
             let done = match command {
                 Command::Resume => run.resume(),
                 Command::Pause => run.pause(),
@@ -138,13 +142,18 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
                     Ok(())
                 }
             };
-            // A run that has ended takes nothing, and says why it ended.
-            if let Err(why) = done {
-                if run
-                    .state()
-                    .is_ok_and(|s| !matches!(s.state, SessionState::Stopped | SessionState::Failed))
-                {
-                    let _ = told.send(Update::Refused(why));
+            match done {
+                Ok(()) if asked_by_user => {
+                    let _ = told.send(Update::Done);
+                }
+                Ok(()) => {}
+                // A run that has ended takes nothing, and says why it ended.
+                Err(why) => {
+                    if run.state().is_ok_and(|s| {
+                        !matches!(s.state, SessionState::Stopped | SessionState::Failed)
+                    }) {
+                        let _ = told.send(Update::Refused(why));
+                    }
                 }
             }
         }
