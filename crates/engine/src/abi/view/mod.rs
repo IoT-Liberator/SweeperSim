@@ -15,7 +15,7 @@ use crate::host::PhysicsRow;
 use crate::observe::physics_history::{PhysicsV1, SIZE};
 use electrical::Stream;
 pub use electrical::{Compass, Electrical};
-pub use model::{robot_model, RobotMesh, RobotModel};
+pub use model::{robot_model, Image, Manifest, Material, Mesh, Part, Plate, RobotModel, BONES};
 pub use rig::rig_pose;
 pub use scan::reference_slice;
 pub use signals::Signals;

@@ -78,6 +78,7 @@ import simd
     glowing = light
     for lamp in lamps { lamp.material.emission.contents = light ? lamp.lit : lamp.unlit }
     bones["Beam"]?.isHidden = !light
+    bones["Indicator"]?.isHidden = !light
   }
 }
 

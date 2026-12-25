@@ -116,27 +116,21 @@ A board with its own electronics gets a class: a file in `crates/engine/src/robo
 
 All three apps draw a robot from the mesh files beside its description: `robot/` for the robot and, if there is one, `dock/` for its station. Without `robot/scene.json` the robot is drawn from the collision shapes of the description, in plain colours that tell the parts apart: bumper, scanner and its cap, wheels, castor, and the brushes that `sim:cleaning_mechanisms` places. Parts are told by the names of links (`front_bumper`, `lds_cap`, `hub_left`, `hub_right`, `wheel_left`, `wheel_right`, `caster_fork`, `caster_wheel`) and of shapes (`shell`, `turret`). No station is drawn then.
 
-The meshes do not take part in the simulation: change them freely.
+The meshes do not take part in the simulation: change them freely. A mesh file that breaks a rule below is not used, and the app says which file and why: a broken `robot/` leaves the robot drawn from its collision shapes, a broken `dock/` leaves the station out. A changed file is read again when a session starts, and whenever the app reads the robot anew.
 
 ## Changing a robot's meshes
 
-A mesh is three kinds of file, described below, so any 3D tool with a script for them will do.
+A mesh is a few files, described below, so any 3D tool with a script for them will do. [`examples/box-robot`](../examples/box-robot) is a small one to start from: a body, a bumper and two wheels, each a box. Copy its `robot/` beside a copy of `s50/robot.sdf`, whose `sim:profile` and pivots it has.
 
-1. Model the robot in millimetres, +X forward, +Y left, +Z up, with the origin of its description, all joints at rest. Give each part the bone it moves with (the table under "Pose contract"), and put each moving part where its link is in the description: that point is its pivot.
-2. Write `scene.json`, `mesh.bin` and the textures into `robots/NAME/robot/` (and `dock/`, with every part on the bone `Dock`).
-3. Look at it in an app, under Mechanics. For a built-in robot, check the files with the command below; it compares pivots with the description, triangle winding, normals and textures.
-
-```sh
-cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
-```
-
-The check also takes a directory laid out like `robots/`: append `-- /path/to/it`.
+1. Model the robot in millimetres, +X forward, +Y left, +Z up, with the origin of its description, all joints at rest. Give each part the bone it moves with (under "Bones"), and put each moving part where its link is in the description: that point is its pivot.
+2. Write `scene.json`, `mesh.bin` and the textures into `robots/NAME/robot/` (and `dock/` for a station, with every part on the bone `Dock`).
+3. Look at it in an app, under Mechanics. A built-in robot's meshes also pass the two checks below.
 
 ## Meshes, version 1
 
 | Directory | Vertices | Triangles | Parts | Materials | PNGs |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `s50/robot` | 164088 | 145293 | 59 | 28 | 1 |
+| `s50/robot` | 164088 | 145293 | 60 | 28 | 1 |
 | `s50/dock` | 24564 | 37942 | 6 | 6 | 1 |
 | `s6-pure/robot` | 204614 | 225858 | 58 | 30 | 2 |
 | `s6-pure/dock` | 25268 | 38942 | 8 | 8 | 1 |
@@ -147,13 +141,17 @@ The check also takes a directory laid out like `robots/`: append `-- /path/to/it
 
 ## File layout
 
-Each mesh directory numbers its vertices, materials and textures by itself. A reader loads `robot/`, adds `dock/` if it exists and keeps the parts in the order of their bone names (`gui/shared/src/assets.rs`, `gui/SwiftUI/mechanics/RobotMesh.swift`).
+Each mesh directory numbers its vertices, materials and textures by itself. One reader serves all three apps (`crates/engine/src/robot/mesh_file.rs`); it loads `robot/` and, if it exists, `dock/`.
 
-- `scene.json` contains numeric `id` (the robot's `sim:profile`), `version` (1), `vertexCount`, `indexCount`, `parts`, `materials` and `pivots`, and optionally `plate` and `backdrop`.
-- `mesh.bin` has no header. Read `vertexCount` little-endian records of eight float32 values each, in order x, y, z, nx, ny, nz, u, v. The remaining `indexCount` little-endian uint32 values are zero-based global vertex indices. Each triple is a counterclockwise triangle seen from the outside. Degenerate triangles are skipped.
-- Each part assigns a named `bone` and zero-based `material` to a range of indices. `firstIndex` counts indices from the beginning of the index array. Its byte position is `32 * vertexCount + 4 * firstIndex`. Draw `indexCount` indices from there.
-- Each material contains sRGB `color` (RGBA), `emission` (RGB), `metalness`, `roughness` and a relative PNG file name in `texture` or an explicit null. All values are normalized. Use top-left UV origin, clamp to edge and multiply the sampled color by the material color. The S50 lid UVs reach slightly beyond the edge. For transparent surfaces preserve alpha and draw after opaque surfaces.
+- `scene.json` is an object with `version` (1), `id`, `vertexCount`, `indexCount`, `parts`, `materials` and `pivots`, and optionally `plate` and `backdrop`. Any other key is refused, there as in a part or a material. `id` is the robot's `sim:profile`, 0 for a description without one.
+- `mesh.bin` has no header: `vertexCount` records of eight little-endian float32 values, x, y, z, nx, ny, nz, u, v, all finite, then `indexCount` little-endian uint32 values, zero-based indices into those records. Its length is exactly `32 * vertexCount + 4 * indexCount` bytes. Each three indices are a triangle, counterclockwise seen from outside. Give each vertex a normal of length 1.
+- `parts` is a list of `{"bone", "material", "firstIndex", "indexCount"}`: a bone, a place in `materials` counted from 0, and a run of indices, `firstIndex` counted from the first index. In the order of the list the runs cover all indices without gap or overlap: the first starts at 0, each next one where the one before ends, and each holds a multiple of three.
+- `pivots` maps a bone's name to the point `[x, y, z]` it turns or slides about. Every bone a part names needs one, also `Case` and `Dock` (`[0, 0, 0]`).
+- A material is `{"color", "emission", "metalness", "roughness", "texture"}`: `color` is sRGB with alpha, four numbers; `emission` three; each of these numbers and `metalness` and `roughness` is from 0 to 1. `texture` is null or the name of a PNG file in the same directory, such as `diffuse-0.png`, without any path. Use top-left UV origin, clamp to edge and multiply the sampled color by the material color. The S50 lid UVs reach slightly beyond the edge. Transparent surfaces keep their alpha and are drawn after opaque ones.
 - Roughness is one minus the shininess of a Blinn surface. Camera, light rig and floor shadows belong to each app. Text, logos and extrusions are part of the geometry or the textures.
+- `pivots`, `plate` and its size lie within 100 m of the origin.
+
+Size limits: `scene.json` 1 MiB; 5000000 vertices and 15000000 indices, at least one of each; a PNG file 16 MiB and 4096 by 4096 pixels; the textured materials of one mesh together 33554432 pixels, a texture counted once for each material that shows it.
 
 Optional, for the look; a reader may ignore all of it, as the GTK4 and WinUI 3 apps do:
 
@@ -170,9 +168,9 @@ Optional, for the look; a reader may ignore all of it, as the GTK4 and WinUI 3 a
 
 The Mac app shows your own rating plate from the SVG file that `SWEEPERSIM_LABEL_SVG` or the `LabelSVG` user default names.
 
-## Pose contract
+## Bones
 
-Use right-handed coordinates in millimetres, with +X forward, +Y left and +Z up. Each pivot is an absolute [x,y,z] point in the neutral pose. Apply deltas as in `gui/shared/src/assets.rs`. To rotate around pivot c, use c + R(p − c). Rotate normals without translation.
+A part moves with its bone, one of these names, as the engine poses the joints for all three apps (`crates/engine/src/abi/view/rig.rs`). To turn about the pivot c it uses c + R(p − c); normals turn without translation.
 
 | Bone | Transform before applying the robot's body pose |
 | --- | --- |
@@ -184,7 +182,26 @@ Use right-handed coordinates in millimetres, with +X forward, +Y left and +Z up.
 | Roller | Spin around +Y at Roller, then apply the Fork swivel |
 | Main | Spin around +Y at Main |
 | SideA, SideB | Spin around +Z at that hub. Negate the angle when its pivot has positive Y |
-| Scanner, Beam | Rotate around +Z at Scanner. Show Beam only in the live spinning state |
+| Scanner, Beam | Rotate around +Z at Scanner. Beam is shown only while the live scanner spins |
+| Indicator | As Case; shown only while the scanner's lamp is lit |
+| Ground, StationGround | None: flat things on the floor under the robot and its station, which stay |
 | Dock | Independent station frame, apply only the renderer's station placement |
 
-The robot body rolls around X, then pitches around Y, then takes its display position. Multiply travel in metres by 1000 once. Brush angles are motor-on seconds times RPM times π/30 radians, using the respective SDF speeds. SideB exists only for a robot with two side brushes, whose SideA is on the left. Cap, Scanner and Beam exist only for a robot with a scanner. The engine poses the joints for the renderers (`sweepersim_native_view_rig_v1`). Dock geometry already includes the local centring of the Mac stage, including the S50's 13 mm offset. Apply the display yaw and paired layout once.
+The robot body rolls around X, then pitches around Y, then takes its display position. Multiply travel in metres by 1000 once. Brush angles are motor-on seconds times RPM times π/30 radians, using the respective SDF speeds. SideB exists only for a robot with two side brushes, whose SideA is on the left. Cap, Scanner and Beam exist only for a robot with a scanner. Dock geometry already includes the local centring of the Mac stage, including the S50's 13 mm offset. Apply the display yaw and paired layout once.
+
+## Checks of the built-in robots
+
+The meshes under `robots/` are held to more than the rules above:
+
+```sh
+python3 robots/test_meshes.py
+cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
+```
+
+- The pivots are exactly those the description gives, within 0.001 mm, `Dock` only in `dock/`, and each has a part.
+- Every triangle has an area and faces where its normals point; every normal has length 1.
+- Every material is used. A directory holds `scene.json`, `mesh.bin` and its textures, nothing else.
+- Textures are 8-bit RGBA with an sRGB chunk, of the sizes the checks list, each used; a textured part's UVs span 0 to 1, with less than 0.01 beyond.
+- The robot has both a `robot/` and a `dock/`.
+
+Both take a directory laid out like `robots/` as an argument (`scene-check`: append `-- /path/to/it`).

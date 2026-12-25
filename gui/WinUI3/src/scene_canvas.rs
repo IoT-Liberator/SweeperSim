@@ -126,6 +126,9 @@ impl SceneCanvas {
                             key.clear();
                         }
                         self.cache = Some((key, bitmap));
+                        if let Some(why) = self.stage.problem.take() {
+                            self.error = why;
+                        }
                     }
                     Err(e) => self.error = e,
                 }

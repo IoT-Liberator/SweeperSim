@@ -8,14 +8,14 @@ import SceneKit
   private static let lit = 2
 
   /// Reads the model off the thread that draws, and puts it in `place` and its
-  /// lights in `world` once it is there.
+  /// lights in `world` once it is there. `then` gets why a mesh file is not drawn.
   static func show(_ description: URL, in place: SCNNode, lights world: SCNNode, dark: Bool,
-                   library: URL, then redraw: @escaping @MainActor () -> Void) {
+                   library: URL, then redraw: @escaping @MainActor (_ fault: String?) -> Void) {
     Task {
       let mesh = try? await Task.detached { try RobotMesh.read(description, library: library) }.value
       guard let mesh else { return }
       stand(mesh, in: place, lights: world, dark: dark)
-      redraw()
+      redraw(mesh.fault)
     }
   }
 

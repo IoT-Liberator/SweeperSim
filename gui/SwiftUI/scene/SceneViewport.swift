@@ -21,6 +21,8 @@ struct SceneViewport: NSViewRepresentable {
   var geometry: RobotGeometry?
   /// The description of the robot, whose model stands in the house.
   var robot: URL?
+  /// Gets why a mesh file of `robot` is not drawn.
+  var meshFault: (@MainActor (String?) -> Void)?
   var robotMap: RobotMapLayer.Input?
   var brushes: BrushLayer?
   var showMainBrush = false, showSideBrush = false
@@ -33,7 +35,9 @@ struct SceneViewport: NSViewRepresentable {
   private var theme: SceneTheme {
     colorScheme == .light ? .day : .night
   }
-  func makeNSView(context: Context) -> SCNView { MapRenderer(sceneFile: sceneFile, theme: theme, geometry: geometry, robot: robot) }
+  func makeNSView(context: Context) -> SCNView {
+    MapRenderer(sceneFile: sceneFile, theme: theme, geometry: geometry, robot: robot, meshFault: meshFault)
+  }
   func updateNSView(_ nsView: SCNView, context: Context) {
     guard let renderer = nsView as? MapRenderer else { return }
     renderer.show(onScreen: active)

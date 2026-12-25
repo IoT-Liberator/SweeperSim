@@ -5,7 +5,7 @@
 mod echo_image;
 #[path = "common/files.rs"]
 mod files;
-use sweepersim_engine::view::{robot_model, RobotMesh};
+use sweepersim_engine::view::robot_model;
 use echo_image::echo;
 use files::Scratch;
 use std::{
@@ -472,10 +472,10 @@ fn a_robot_nobody_named() {
     // Drawn as itself: from its own collision shapes, with no mesh beside it.
     let drawn = temp.0.join("renamed.sdf");
     let own = robot_model(&drawn).unwrap();
-    assert!(matches!(own.meshes[..], [RobotMesh::Made { .. }]));
+    assert!(own.station.is_none() && own.robot.textures.is_empty() && own.fault.is_none());
     assert!((own.radius - 176.5).abs() < 1e-6 && own.profile == 1);
     let shipped = robot_model(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots/s50/robot.sdf")).unwrap();
-    assert!(matches!(shipped.meshes[..], [RobotMesh::Files(_), RobotMesh::Files(_)]));
+    assert!(shipped.station.is_some() && !shipped.robot.textures.is_empty() && shipped.fault.is_none());
 
     // What is missing, and the options that give it.
     let (code, said) = run("false", &registers("ap", &ap));

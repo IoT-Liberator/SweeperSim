@@ -1,9 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Build a command-line exporter with the same model sources as the Mac UI.
+# Writes the meshes of the hand drawings in tools/pictures into OUTPUT_DIR,
+# laid out like robots/. The files under robots/ are the source: name another
+# directory to compare with them.
+#   tools/build/export-mechanics.sh OUTPUT_DIR
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
-destination=${1:-"$root/robots"}
+[ $# -eq 1 ] || { echo "usage: export-mechanics.sh OUTPUT_DIR" >&2; exit 2; }
+destination=$1
 mkdir -p "$root/.work" "$destination"
 work=$(mktemp -d "$root/.work/scene-export.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT

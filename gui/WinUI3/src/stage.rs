@@ -43,6 +43,8 @@ pub struct Stage {
     loaded: String,
     /// The scene last drawn lacks its robot, whose model is still being read.
     pub waiting: bool,
+    /// Why the scene last drawn has no robot.
+    pub problem: Option<String>,
     pixels: Vec<u8>,
     pub camera: Camera,
     pub drawn: u32,
@@ -61,7 +63,7 @@ fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<&Image>) {
     let mut images = Vec::new();
     let mut textures = vec![-1; model.materials.len()];
     for (i, (&key, image)) in model.images.iter().enumerate() {
-        images.push(image);
+        images.push(image.as_ref());
         textures[key] = i as i32;
     }
     let groups: Vec<_> = model
@@ -85,13 +87,27 @@ fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<&Image>) {
     (bytes, groups, images)
 }
 impl Stage {
-    /// False while the model is still being read.
-    fn upload(&mut self, value: &str) -> Result<bool> {
-        self.model = None;
+    /// The model to draw `--robot value` from, and whether the buffers lack
+    /// it; none while it is being read.
+    fn wanted(&self, value: &str) -> Result<Option<(Arc<Model>, bool)>> {
+        let held = self.model.as_ref().filter(|_| self.loaded == value);
         let Some(model) = robot_model::shared(value) else {
-            return Ok(false);
+            return Ok(held.map(|held| (held.clone(), false)));
         };
         let model = model?;
+        let lacks = !held.is_some_and(|held| Arc::ptr_eq(held, &model));
+        Ok(Some((model, lacks)))
+    }
+    /// False while the model is still being read.
+    fn upload(&mut self, value: &str) -> Result<bool> {
+        let Some((model, lacks)) = self.wanted(value)? else {
+            self.model = None;
+            return Ok(false);
+        };
+        if !lacks {
+            return Ok(true);
+        }
+        self.model = None;
         if self.gpu.is_none() {
             self.gpu = Some(Renderer::new().map_err(dx)?);
         }
@@ -130,7 +146,7 @@ impl Stage {
         let c = self.camera;
         let m = s.motion.latest;
         let value = robot_model::drawn(c, Some(s));
-        if (self.model.is_none() || self.loaded != value) && !self.upload(value)? {
+        if !self.upload(value)? {
             return Ok(());
         }
         let model = self.model.as_ref().unwrap();
@@ -178,11 +194,10 @@ impl Stage {
     /// The robot's joints in the scene, once its model is read.
     fn robot(&mut self, s: &Session) -> Result<Option<[[f32; 16]; 32]>> {
         let value = s.config.robot_value();
-        if self.model.is_none() || self.loaded != value {
-            let Some(model) = robot_model::shared(value) else {
-                return Ok(None);
-            };
-            let model = model?;
+        let Some((model, lacks)) = self.wanted(value)? else {
+            return Ok(None);
+        };
+        if lacks {
             let (bytes, mut groups, images) = prepare(&model);
             // A negative alpha marks the preview's ground shadow, which is
             // painted in the background colour and would hide the floor.
@@ -240,11 +255,16 @@ impl Stage {
                 [0.96, 0.97, 0.98, 1.]
             },
         };
-        let joints = match run {
-            Some(run) => self.robot(run)?,
+        // A robot that cannot be drawn leaves the house as it is.
+        let joints = match run.map(|run| self.robot(run)) {
+            Some(Ok(joints)) => joints,
+            Some(Err(why)) => {
+                self.problem = Some(why);
+                None
+            }
             None => None,
         };
-        self.waiting = run.is_some() && joints.is_none();
+        self.waiting = run.is_some() && joints.is_none() && self.problem.is_none();
         let robot = joints.map(|joints| Uniforms {
             joints,
             projection: world.projection,

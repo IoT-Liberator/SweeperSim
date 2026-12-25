@@ -16,6 +16,8 @@ crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
+png = "0.17"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
 sweepersim-chip-rockchip-rk3308 = { path = "../chip-rockchip-rk3308" }

@@ -41,6 +41,7 @@ pub struct Opening {
 impl Opening {
     /// Read the robots again, fill in the offered libraries and start.
     pub fn new(mut cfg: Settings) -> Self {
+        crate::robot_model::read_again();
         // No thread may start where a stuck library holds the loader.
         if let Some(why) = stuck_library() {
             let work = Pending::ready((cfg, Err(why.to_owned())));

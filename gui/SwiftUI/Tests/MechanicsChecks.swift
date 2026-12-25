@@ -136,4 +136,36 @@ extension SessionChecks {
     precondition(mesh.station == nil && manifest.pivots["SideA"] != nil && manifest.pivots["SideB"] == nil)
     print("ROBOT_NOBODY_NAMED_OK own description drawn from its shapes, K10+ told apart by colour")
   }
+
+  /// A mesh of the user's own that breaks a rule costs its files, not the
+  /// robot: it is drawn from its collision shapes, and the app is told why.
+  @MainActor static func checkBrokenMesh(runtime: URL) throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("robot.sdf")
+    try FileManager.default.copyItem(at: RobotRecord.first.description, to: file)
+    try FileManager.default.copyItem(at: URL(fileURLWithPath: "examples/box-robot/robot"),
+      to: folder.appendingPathComponent("robot"))
+    let manifest = folder.appendingPathComponent("robot/scene.json")
+    let sound = try String(contentsOf: manifest, encoding: .utf8)
+    let example = try RobotMesh.read(file, library: runtime)
+    precondition(example.fault == nil && example.robot.manifest.parts.count == 4, example.fault ?? "")
+    let broken = [
+      ("plate", "\"version\": 1,", "\"version\": 1, \"plate\": {\"center\": [0, 0], \"size\": [1]},"),
+      ("pivot", "\"Case\": [0, 0, 0]", "\"Case\": [0, 0, 0], \"SideA\": [0]"),
+      ("span", "\"firstIndex\": 36,", "\"firstIndex\": 9223372036854775807,"),
+      ("backdrop", "\"version\": 1,", "\"version\": 1, \"backdrop\": [[1e30, 0, 0], [0, 0, 0], [0, 0, 0]],"),
+    ]
+    for (name, sane, wrong) in broken {
+      precondition(sound.contains(sane), name)
+      try Data(sound.replacingOccurrences(of: sane, with: wrong).utf8).write(to: manifest)
+      let mesh = try RobotMesh.read(file, library: runtime)
+      let rig = try MechanicsRig(mesh: mesh, dark: true, library: runtime)
+      _ = MechanicsStage(robot: rig.staged, dark: true)
+      precondition(rig.station == nil && rig.bones["Scanner"] != nil, "\(name): not drawn from its shapes")
+      precondition(mesh.fault?.contains("scene.json") == true, "\(name): \(mesh.fault ?? "nothing said")")
+    }
+    print("BROKEN_MESH_OK drawn from shapes, each file named")
+  }
 }

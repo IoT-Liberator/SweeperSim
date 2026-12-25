@@ -2,42 +2,112 @@
 //! A robot's 3D model: its joints' poses, the camera round it and the preview.
 pub use crate::assets::*;
 use crate::strings as s;
-use crate::{background::Pending, err, root, Result};
+use crate::{background::Pending, root, Result};
 pub use glam::{Mat4, Vec3};
 use std::{
     collections::BTreeMap,
-    path::PathBuf,
-    sync::{Arc, Mutex},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, MutexGuard, Weak,
+    },
+    time::SystemTime,
 };
 use sweepersim_engine::{
     host::PhysicsRow,
-    view::{rig_pose, robot_model, RobotMesh},
+    view::{rig_pose, robot_model},
 };
 
-enum Slot {
-    Reading(Pending<Result<Arc<Model>>>),
-    Read(Result<Arc<Model>>),
+/// The files a model is read from, with their sizes and times.
+type Stamp = Vec<(PathBuf, u64, Option<SystemTime>)>;
+
+fn stamp(description: &Path) -> Stamp {
+    let folder = description.parent().unwrap_or(Path::new(""));
+    let mut files = vec![description.to_path_buf()];
+    for mesh in ["robot", "dock"] {
+        if let Ok(entries) = std::fs::read_dir(folder.join(mesh)) {
+            files.extend(entries.flatten().map(|e| e.path()));
+        }
+    }
+    files.sort();
+    files
+        .into_iter()
+        .filter_map(|file| {
+            let found = std::fs::metadata(&file).ok()?;
+            Some((file, found.len(), found.modified().ok()))
+        })
+        .collect()
 }
 
-/// The model of the robot that `--robot value` selects, read off the thread
-/// that draws and kept: `None` until it is there. The first call starts the
-/// reading.
-pub fn shared(value: &str) -> Option<Result<Arc<Model>>> {
-    static MODELS: Mutex<BTreeMap<String, Slot>> = Mutex::new(BTreeMap::new());
-    let mut models = MODELS
+/// What is known of one `--robot` value. The model itself belongs to whoever
+/// draws it, and goes with the last of them.
+#[derive(Default)]
+struct Slot {
+    /// The count of [`read_again`] at the last look at the files.
+    at: u64,
+    stamp: Stamp,
+    read: Option<Result<Weak<Model>>>,
+    reading: Option<Pending<(Stamp, Result<Arc<Model>>)>>,
+}
+
+impl Slot {
+    fn held(&self) -> Option<Result<Arc<Model>>> {
+        match self.read.as_ref()? {
+            Ok(model) => model.upgrade().map(Ok),
+            Err(why) => Some(Err(why.clone())),
+        }
+    }
+}
+
+static AGAIN: AtomicU64 = AtomicU64::new(0);
+
+fn slots() -> MutexGuard<'static, BTreeMap<String, Slot>> {
+    static SLOTS: Mutex<BTreeMap<String, Slot>> = Mutex::new(BTreeMap::new());
+    SLOTS
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let key = value.to_string();
-    let slot = models
-        .entry(key.clone())
-        .or_insert_with(|| Slot::Reading(Pending::run(move || Model::load(&key).map(Arc::new))));
-    if let Slot::Reading(reading) = slot {
-        *slot = Slot::Read(reading.take()?);
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Look at the files of every model again when it is next asked for: a session
+/// starts.
+pub fn read_again() {
+    AGAIN.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The model of the robot that `--robot value` selects: `None` until it is
+/// there. Files are looked at and read off the thread that draws; while a
+/// changed one is read, the model before it is returned.
+pub fn shared(value: &str) -> Option<Result<Arc<Model>>> {
+    let mut slots = slots();
+    let slot = slots.entry(value.to_string()).or_default();
+    if let Some((stamp, model)) = slot.reading.as_ref().and_then(Pending::take) {
+        slot.reading = None;
+        slot.stamp = stamp;
+        slot.read = Some(model.as_ref().map(Arc::downgrade).map_err(String::clone));
+        return Some(model);
     }
-    match slot {
-        Slot::Read(model) => Some(model.clone()),
-        Slot::Reading(_) => None,
+    let held = slot.held();
+    let now = AGAIN.load(Ordering::Relaxed);
+    if slot.reading.is_none() && (held.is_none() || slot.at != now) {
+        slot.at = now;
+        let (key, before, kept) = (value.to_string(), slot.stamp.clone(), held.clone());
+        slot.reading = Some(Pending::run(move || {
+            let found = stamp(&description(&key));
+            let model = match kept {
+                Some(kept) if found == before => kept,
+                _ => Model::load(&key).map(Arc::new),
+            };
+            (found, model)
+        }));
     }
+    held
+}
+
+/// Why a mesh file of the robot that `--robot value` selects is not drawn, of
+/// a model that is drawn now.
+pub fn fault(value: &str) -> Option<String> {
+    let held = slots().get(value)?.held()?;
+    held.ok()?.fault.clone()
 }
 
 /// The built-in robot that `--robot value` names.
@@ -76,30 +146,19 @@ pub fn drawn<'a>(camera: Camera, run: Option<&'a crate::Session>) -> &'a str {
 
 impl Model {
     pub fn load(value: &str) -> Result<Self> {
-        let description = description(value);
-        let found = robot_model(&description)?;
-        let folder = description.parent().unwrap_or(std::path::Path::new(""));
-        let mut meshes = Vec::with_capacity(2);
-        for mesh in &found.meshes {
-            meshes.push(match mesh {
-                RobotMesh::Files(half) => {
-                    let manifest = std::fs::read(half.join("scene.json")).map_err(err)?;
-                    let data = std::fs::read(half.join("mesh.bin")).map_err(err)?;
-                    parse(&manifest, data, half)?
-                }
-                RobotMesh::Made { manifest, data } => {
-                    parse(manifest.as_bytes(), data.clone(), folder)?
-                }
-            });
-        }
+        let found = robot_model(&description(value))?;
         let figures = Figures {
             rpm: found.rpm,
             radius: found.radius as f32,
             height: found.height as f32,
         };
-        let mut meshes = meshes.into_iter();
-        let robot = meshes.next().ok_or(s::error_unknown_model())?;
-        Ok(Self::new(found.profile, robot, meshes.next(), figures))
+        Ok(Self::new(
+            found.profile,
+            found.robot,
+            found.station,
+            figures,
+            found.fault,
+        ))
     }
     pub fn pose(
         &self,
@@ -363,5 +422,73 @@ mod tests {
         for bone in ["Bumper", "Scanner", "Left", "Right", "SideA", "Main"] {
             assert!(k10.parts.iter().any(|p| p.bone == bone), "no {bone}");
         }
+    }
+
+    /// A robot of the user's own: the S50's description beside a mesh of one
+    /// triangle, `x` millimetres ahead.
+    fn own_robot(name: &str, x: f32) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("sweepersim-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("robot")).unwrap();
+        std::fs::write(folder.join("robot.sdf"), ROBOTS[0].sdf).unwrap();
+        let manifest = r#"{"version": 1, "id": 1, "vertexCount": 3, "indexCount": 3,
+            "parts": [{"bone": "Case", "material": 0, "firstIndex": 0, "indexCount": 3}],
+            "materials": [{"color": [1, 1, 1, 1], "emission": [0, 0, 0], "metalness": 0, "roughness": 1, "texture": null}],
+            "pivots": {"Case": [0, 0, 0]}}"#;
+        std::fs::write(folder.join("robot/scene.json"), manifest).unwrap();
+        triangle_file(&folder, x);
+        folder.join("robot.sdf")
+    }
+
+    fn triangle_file(folder: &std::path::Path, x: f32) {
+        let mut data = Vec::new();
+        for at in [[x, 0., 0.], [x, 1., 0.], [x, 0., 1.]] {
+            data.extend(
+                at.into_iter()
+                    .chain([1., 0., 0., 0., 0.])
+                    .flat_map(f32::to_le_bytes),
+            );
+        }
+        data.extend([0u32, 1, 2].into_iter().flat_map(u32::to_le_bytes));
+        std::fs::write(folder.join("robot/mesh.bin"), data).unwrap();
+    }
+
+    fn until_read(value: &str) -> Result<Arc<Model>> {
+        for _ in 0..1000 {
+            if let Some(model) = shared(value) {
+                return model;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the model was not read");
+    }
+
+    #[test]
+    fn a_broken_mesh_of_ones_own_leaves_the_robot_drawn_from_its_shapes() {
+        let file = own_robot("broken", 100.);
+        let folder = file.parent().unwrap();
+        std::fs::write(folder.join("robot/mesh.bin"), b"short").unwrap();
+        let model = Model::load(file.to_str().unwrap());
+        std::fs::remove_dir_all(folder).unwrap();
+        let model = model.unwrap_or_else(|why| panic!("no model: {why}"));
+        assert!(reach(&model, "Bumper") > 170.);
+    }
+
+    #[test]
+    fn a_changed_mesh_is_read_again_and_what_nothing_shows_is_let_go() {
+        let file = own_robot("changed", 100.);
+        let folder = file.parent().unwrap();
+        let value = file.to_str().unwrap();
+        let first = until_read(value).unwrap();
+        assert!((reach(&first, "Case") - 100.).abs() < 0.01);
+        let held = Arc::downgrade(&first);
+        drop(first);
+        assert!(
+            held.upgrade().is_none(),
+            "a model that nothing shows is kept"
+        );
+        triangle_file(folder, 200.);
+        let second = until_read(value).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+        assert!((reach(&second, "Case") - 200.).abs() < 0.01);
     }
 }

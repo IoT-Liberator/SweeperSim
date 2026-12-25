@@ -53,6 +53,7 @@ private typealias V = SIMD3<Float>
       bone(part.bone).addChildNode(SCNNode(geometry: geometry))
     }
     bones["Beam"]?.isHidden = true
+    bones["Indicator"]?.isHidden = true
     if let artwork, let plate = manifest.plate { show(artwork, on: plate) }
   }
 

@@ -26,6 +26,7 @@ struct RobotWindow: View {
   var body: some View {
     // Read here, so that the window is told when the run fails.
     let failure = run.failure
+    let meshFault = run.meshFault
     VStack(spacing: 0) {
       ZStack {
         SimulationScreen(ui: ui, run: run)
@@ -65,6 +66,14 @@ struct RobotWindow: View {
       Button(L.btnOk) { run.failure = nil }
     } message: {
       Text(failure ?? "")
+    }
+    .alert(
+      L.errorModel,
+      isPresented: Binding(get: { meshFault != nil }, set: { if !$0 { run.meshFault = nil } })
+    ) {
+      Button(L.btnOk) { run.meshFault = nil }
+    } message: {
+      Text(meshFault ?? "")
     }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
       // Below this width the scene would be squeezed out: the inspector goes.

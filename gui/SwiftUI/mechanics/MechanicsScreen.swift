@@ -162,6 +162,7 @@ struct MechanicsScreen: View {
     guard let library = ViewRuntime.bundled else { failed = true; return }
     let mesh = try? await Task.detached { try RobotMesh.read(url, library: library) }.value
     guard !Task.isCancelled else { return }
+    if let mesh { run.drew(value, meshFault: mesh.fault) }
     rig = mesh.flatMap { try? MechanicsRig(mesh: $0, dark: scheme == .dark, library: library, artwork: RatingPlate.artwork) }
     loaded = value
     failed = rig == nil
