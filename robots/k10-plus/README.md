@@ -14,7 +14,7 @@ cargo run --release -p sweepersim-rockchip-nand --bin nand-image -- LOGICAL-IMAG
 
 The robot probably changes the file while it runs: choose a copy, and keep the original. Choose **Emulated, from a flash image**, pick the file, start the session and press **A · Start / Clean**. The panel has two keys, start and home. The image holds what is personal to your robot and home; so do the run's recordings.
 
-From a terminal: `sweepersim run --robot switchbot_k10_plus --scene ROOM.json --flash COPY`.
+From a terminal: `sweepersim run --robot switchbot_k10_plus --scene ROOM.json --flash COPY`. In a build from source, `sweepersim` runs the image through `sweepersim-hypervisor-worker` beside it, which you build and, on a Mac, sign yourself: [how](../../crates/hypervisor-worker/README.md#running-it).
 
 ## Method
 
