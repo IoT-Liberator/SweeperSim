@@ -6,7 +6,9 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
+#[allow(dead_code)] // Some test programs only name files.
 pub struct Scratch(pub PathBuf);
+#[allow(dead_code)]
 impl Scratch {
     pub fn new() -> Self {
         // Tests run side by side in one process, so a clock is not enough.

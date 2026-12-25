@@ -9,7 +9,7 @@
 use crate::scene::geometry_files::{Ground, GroundSpec};
 mod spindle;
 pub(crate) use spindle::*;
-use std::{f64::consts::TAU, fmt::Write, sync::Arc};
+use std::{f64::consts::TAU, sync::Arc};
 
 /// The angle, clockwise, from the scanner's zero direction (the robot's
 /// heading) to bin 0: 98.4 degrees, in radians. An assumed value for the
