@@ -272,7 +272,7 @@ fn app_actions(actions: &Actions, main: &gtk::MenuButton) {
                 adw::AboutDialog::builder()
                     .application_name(&s::app_name())
                     .developer_name("IoT Liberator")
-                    .version(env!("CARGO_PKG_VERSION"))
+                    .version(sweepersim_gui_shared::VERSION)
                     .copyright(&s::about_copyright("2026"))
                     .license_type(gtk::License::Apache20)
                     .application_icon("org.iot_liberator.SweeperSim")

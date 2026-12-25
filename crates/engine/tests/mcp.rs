@@ -116,6 +116,17 @@ impl Drop for Client {
     }
 }
 
+/// What the command line and MCP say they are is what `VERSION` says.
+#[test]
+fn the_version_is_the_one_in_the_version_file() {
+    let version = include_str!("../../../VERSION").trim();
+    let out = Command::new(env!("CARGO_BIN_EXE_sweepersim")).arg("--version").output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), format!("sweepersim {version}"));
+    let mut c = Client::new("roborock_s50");
+    let init = serde_json::from_str(include_str!("mcp/2025-11-25/initialize.json")).unwrap();
+    assert_eq!(c.rpc(init)["result"]["serverInfo"]["version"], version);
+}
+
 #[test]
 fn stdio_both_revisions_of_the_native_s50() {
     let spec: Value = serde_json::from_str(include_str!("mcp/contract.json")).unwrap();

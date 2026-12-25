@@ -108,7 +108,7 @@ struct Server {
 }
 
 fn info() -> Value {
-    json!({"name":"sweepersim","version":env!("CARGO_PKG_VERSION")})
+    json!({"name":"sweepersim","version":sweepersim_engine::VERSION})
 }
 
 fn capabilities() -> Value {

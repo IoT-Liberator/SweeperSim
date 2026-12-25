@@ -105,6 +105,7 @@ sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--
   --workspace DIR names the only directory clients may read and write; --allow-code lets
   them run their own builds from it, with the owner's rights. --unicorn-library, --shim-dir,
   --unicorn-worker enable emulated Linux; --hang-timeout-s N bounds a silent firmware.
+sweepersim --version
 Exit codes: 0 success, 1 deadline not reached, 2 configuration error, 3 run failure.";
 
 fn usage() -> String {
@@ -215,6 +216,10 @@ fn dispatch(args: &[String]) -> Exit {
         }
         Some("--help" | "-h" | "help") => {
             println!("{}", usage());
+            exit(0, "success")
+        }
+        Some("--version") if args.len() == 1 => {
+            println!("sweepersim {}", sweepersim_engine::VERSION);
             exit(0, "success")
         }
         _ => exit(2, usage()),

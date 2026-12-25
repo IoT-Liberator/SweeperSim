@@ -527,7 +527,7 @@ fn about(root: &Grid) -> Result<()> {
     use naui_winui3::Microsoft::UI::Xaml::{Controls::Image, Media::Imaging::BitmapImage};
     get::<TextBlock>(root, "AboutName")?.SetText(&HSTRING::from(format!(
         "SweeperSim {}",
-        option_env!("SWEEPERSIM_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+        sweepersim_gui_shared::VERSION
     )))?;
     let file = std::env::temp_dir().join("sweepersim-about.png");
     let icon =

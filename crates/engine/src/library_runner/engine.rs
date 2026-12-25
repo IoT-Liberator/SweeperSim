@@ -254,7 +254,7 @@ fn header(graph: &Graph, spec: &crate::host::RecordInputs, soc: Option<f64>) -> 
     });
     let slots: Vec<&str> = graph.libraries.iter().map(|l| l.0.as_str()).collect();
     let fixed = [
-        ("engine", env!("CARGO_PKG_VERSION").to_string()),
+        ("engine", crate::VERSION.to_string()),
         ("step_ns", "1000000".into()),
         ("robot", graph.robot.name.clone()),
         ("robot_id", graph.robot.model.profile.to_string()),
