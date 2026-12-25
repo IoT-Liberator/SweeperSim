@@ -716,6 +716,8 @@ final class LinuxRun {
   /// them. A paused bench starts, since nothing moves otherwise.
   func driveBench(_ speed: Double, _ turn: Double, resume: Bool = true) {
     guard isBenchRun, running, bench != nil else { return }
+    // Driving ends a wait for a reply or a data byte.
+    benchUntil = nil
     send(.drive(speed, turn), reply: { [self] _ in
       if resume && paused && (speed != 0 || turn != 0) { runBench() }
     })
