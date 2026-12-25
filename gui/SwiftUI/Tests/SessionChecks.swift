@@ -685,7 +685,9 @@ struct SessionChecks {
     precondition(run.scanner == .stopped && run.scanBeams.isEmpty)
     precondition(!run.mcuLog.isEmpty && run.liveLedPwmPct != nil)
     let traced = run.mcuRecording
-    precondition(text.contains(#""type":"tracing","on":true"#) && run.mcuTransfers == traced.total)
+    // Traced for the analyzer, recorded as a run that is not.
+    let asked = [#""type":"tracing""#, #""type":"channel""#, "MCU_EVENTS", "LINUX_EVENTS", "PANEL_HIGH_PCT"]
+    precondition(asked.filter(text.contains).isEmpty && run.mcuTransfers == traced.total)
     for channel in [Channel.console, .tx, .rx, .spi, .drdy] {
       let list = traced.channels[channel] ?? []
       precondition(!list.isEmpty, channel.title)
@@ -929,6 +931,18 @@ struct SessionChecks {
     board.take(console: [line("ab", ends: false), line("cd\r\n", ends: true), line("ef", ends: false)], &update)
     boardRun.apply(update)
     precondition(boardRun.mcuLog == ["abcd"], "\(boardRun.mcuLog)")
+    // A transfer says when on both clocks: what they differ by is where the
+    // run's time began. One from before it says nothing.
+    var at = sweepersim_pin_v1()
+    at.tick = 180_000_000
+    var early = RunUpdate()
+    board.take(pins: [at], lost: 0, &early)
+    (at.tick, at.ns) = (180_036_000, 1_000_000)
+    var later = RunUpdate()
+    board.take(pins: [at], lost: 0, &later)
+    precondition(early.sessionZero == nil && later.sessionZero == 179_964_000)
+    boardRun.apply(later)
+    precondition(boardRun.sessionZero == 179_964_000)
     print("CONSOLE_ROWS_OK lines from rows, the MCU alone's waiting one included")
   }
 

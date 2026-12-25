@@ -38,7 +38,7 @@ private extension PhysicsLane {
   func readout(_ sample: PhysicsV1) -> String {
     let v = value(sample)
     if digital { return v == 0 ? L.physicsNo : L.physicsYes }
-    let text = String(format: "%.3f", v)
+    let text = Units.fixed(v, 3)
     return text.count <= 8 ? text : String(format: "%.4g", v)
   }
 }
@@ -52,6 +52,8 @@ struct PhysicsPanel: View {
   let transfer: UInt64?
   let nameWidth, rowHeight: Double
   var trailing: Double = 8
+  /// The MCU's tick at which the run's time began.
+  var zero: Int64 = 0
   @FocusState private var focused: Bool
 
   var body: some View {
@@ -66,7 +68,7 @@ struct PhysicsPanel: View {
           if samples.isEmpty {
             VStack(spacing: 4) {
               losses
-              Text(window.end < oldest.ticks ? L.physicsHistoryFrom(time: String(format: "%.3f", Double(oldest.ticks) / Double(ticksPerMS))) : L.physicsEmptyWindow)
+              Text(window.end < oldest.ticks ? L.physicsHistoryFrom(time: Units.analyzerMilliseconds(oldest.ticks, zero: zero)) : L.physicsEmptyWindow)
             }
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -98,7 +100,7 @@ struct PhysicsPanel: View {
       Divider()
       AnalyzerPlayback(
         cursor: $cursor, span: span, last: last,
-        empty: latest == nil && transfer == nil ? L.sensorValueNoSignal : nil, physics: true)
+        empty: latest == nil && transfer == nil ? L.sensorValueNoSignal : nil, physics: true, zero: zero)
     }
   }
 
@@ -114,7 +116,7 @@ struct PhysicsPanel: View {
   private func plots(_ samples: [PhysicsV1], window: PhysicsWindow) -> some View {
     let current = window.current(samples)
     let scales = PhysicsWindow.scales(samples)
-    let ruler = AnalyzerRuler(start: window.start, span: window.span)
+    let ruler = AnalyzerRuler(start: window.start, span: window.span, zero: zero)
     return ScrollView(.vertical) {
       VStack(alignment: .leading, spacing: 0) {
         HStack {

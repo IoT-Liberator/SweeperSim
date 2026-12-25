@@ -326,7 +326,7 @@ impl Alone {
                 out.extend(self.reader.read(ap_ticks, &report).events);
             }
         }
-        if self.tracing && !rows.is_empty() {
+        if self.tracing && self.readouts.posted.traced_events() && !rows.is_empty() {
             // The chip's ticks are the session's.
             let report = Report::McuEvents { rows, epochs: Some((0, 0)) };
             out.extend(self.reader.read(ap_ticks, &report).events);

@@ -127,5 +127,23 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   precondition(sil["Cliff front-right"]?.text == "drop · bit 1")
   precondition(sil["Cliff front-left"]?.text == "floor · bit 0")
   precondition(sil["Cliff side-left"] == TwinReading.notModelled && sil["Wall follow"] == TwinReading.notModelled)
+  // A heading is within half a turn either way, and no zero has a minus.
+  let shown = [
+    Units.degrees(-348 * .pi / 180), Units.degrees(-.pi), Units.degrees(3 * .pi / 2),
+    Units.millimetresPerSecond(-0.0001), Units.millimetresPerSecond(-0.0001, signed: true),
+    Units.percent(-0.0001), Units.radiansPerSecond(-0.001), Units.metres(-0.001),
+    Units.millimetresPerSecond(-0.012), Units.analyzerMilliseconds(72_000, zero: 72_001),
+    Units.analyzerMilliseconds(180_036_000, zero: 179_964_000),
+  ]
+  precondition(shown == ["12.0", "180.0", "-90.0", "0", "+0", "0.0", "0.00", "0.00", "-12", "0.000", "1.000"], "\(shown)")
+
+  // In a robot run the motion processor's outputs are the live sample's.
+  s.ticks = 7_200
+  s.dutyL = -0.25
+  s.dutyR = 0.5
+  s.bumper = 2
+  let outputs = McuOutputs(bench: nil, sample: s)
+  precondition(outputs.ticks == 7_200 && outputs.duty == [-0.25, 0.5] && outputs.bumper == 2)
+  precondition(McuOutputs(bench: nil, sample: nil) == McuOutputs())
   print("ROBOT_LIVE_FORMATTING_OK 11 callouts, 6 tiles, signed wheels, ADC phases, SIL, missing models, stop")
 }

@@ -23,6 +23,8 @@ struct RunUpdate: Sendable {
   var map: RobotMapModel?
   /// MCU transfers, while the run is traced and on an MCU alone.
   var transfers = [TraceLibrary.Row]()
+  /// The MCU's tick at which the run's time began, once a transfer says it.
+  var sessionZero: Int64?
   /// The span of MCU ticks in which transfers were lost.
   var transfersLost: (from: UInt64, to: UInt64)?
   var physics = [PhysicsV1]()
@@ -206,6 +208,9 @@ struct RunTranslation {
         update.mcuWaiting = terminal!.waiting
       }
       return TraceLibrary.Row(tick: row.tick, channel: UInt64(channel.rawValue), a: UInt64(row.value), b: UInt64(row.reply))
+    }
+    if let row = rows.first(where: { $0.ns > 0 }) {
+      update.sessionZero = Int64(row.tick) - Int64(mcuTicks(ns: row.ns))
     }
     if lost > 0, let first = rows.first { update.transfersLost = (lastTick, first.tick) }
     if let last = rows.last { lastTick = last.tick }

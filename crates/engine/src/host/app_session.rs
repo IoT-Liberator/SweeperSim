@@ -411,14 +411,15 @@ impl AppSession {
         Ok(RunState { state: info.state, ns: info.clock.committed.0, error })
     }
 
-    /// Record the run into `out`, as the command line writes its output. It is
-    /// asked before the start, and closed by [`stop`](Self::stop).
+    /// Record the run into `out`, as the command line writes its output of an
+    /// untraced run, whether this one is traced or not. It is asked before the
+    /// start, and closed by [`stop`](Self::stop).
     pub fn record_events(&self, out: Box<dyn Write + Send>) -> Result<(), String> {
         let info = self.info()?;
         if info.state != SessionState::Created {
             return Err("a run is recorded from its start".into());
         }
-        let file = EventFile::begin(out, &info).map_err(|e| format!("writing events: {e}"))?;
+        let file = EventFile::begin(out, &info).map_err(|e| format!("writing events: {e}"))?.untraced();
         let (session, key, end) = (self.session.clone(), info.key, info.config.end);
         let writer = std::thread::Builder::new()
             .name("sweepersim-events".into())

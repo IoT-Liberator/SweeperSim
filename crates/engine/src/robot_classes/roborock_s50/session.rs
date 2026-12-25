@@ -51,7 +51,11 @@ impl Told {
                 _ => {}
             }
         }
-        out.extend(outcome.events);
+        // What a half reports only while it is traced.
+        let traced = matches!(report, Report::McuEvents { .. } | Report::LinuxEvents(_) | Report::Panel { .. });
+        if !traced || self.readouts.posted.traced_events() {
+            out.extend(outcome.events);
+        }
         self.refused = outcome.refused.or(self.refused.take());
         if let Some(progress) = outcome.progress {
             self.progress = progress;
