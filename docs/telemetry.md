@@ -17,8 +17,8 @@ are private data and no app deletes a finished one. `sweepersim run` and
 The extra channels exist for board runs only; firmware library runs write
 `RSimTLM1`. Linux and Windows ignore the environment variable.
 
-On macOS each run gets `linux-UUID.tlm` beside its console text
-`linux-UUID.stdout` in
+On macOS each run gets `linux-UUID.tlm` beside its recording
+`linux-UUID.jsonl`, the lines the command line writes, in
 `~/Library/Application Support/org.iot-liberator.sweepersim/recordings/`. Another
 folder, first match wins: the variable `SWEEPERSIM_RECORDINGS_DIR` at launch;
 `defaults write org.iot-liberator.sweepersim RecordingsDirectory /path/to/folder`;

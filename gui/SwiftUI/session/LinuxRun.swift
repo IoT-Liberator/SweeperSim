@@ -687,7 +687,6 @@ final class LinuxRun {
     if let row = update.pose, !isBenchRun {
       let pose = (x: row.x, y: row.y, yaw: row.yaw)
       if livePose.map({ $0 != pose }) ?? true { livePose = pose }
-      if phase == L.phaseWaitingForStart { phase = L.phaseExploring }
     }
     if let state = update.bench, isBenchRun { receive(bench: state) }
     if update.paused && isBenchRun { benchPaused() }
