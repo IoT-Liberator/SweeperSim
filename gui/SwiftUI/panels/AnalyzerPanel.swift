@@ -99,7 +99,7 @@ struct AnalyzerPanel: View {
   // MARK: Model
 
   private var lanes: [Lane] {
-    guard run.hasBoard else { return [] }
+    guard run.hasMCUViews else { return [] }
     var result = [Lane]()
     for (domain, specs) in laneSpecs {
       guard (domain == "mcu" && state.showMCU) || (domain == "linux" && state.showLinux)
@@ -148,7 +148,7 @@ struct AnalyzerPanel: View {
     VStack(spacing: 0) {
       AnalyzerHeader(run: run, state: state)
       Divider()
-      if !run.hasBoard || state.tab == .physics {
+      if !run.hasMCUViews || state.tab == .physics {
         PhysicsPanel(
           history: history, cursor: $state.cursor, span: state.span,
           transfer: recording.all.last?.tick, nameWidth: nameWidth, rowHeight: rowHeight,
@@ -256,8 +256,8 @@ private struct AnalyzerHeader: View {
 
   var body: some View {
     HStack(spacing: 8) {
-      Picker(L.analyzerView, selection: run.hasBoard ? $state.tab : .constant(.physics)) {
-        if run.hasBoard {
+      Picker(L.analyzerView, selection: run.hasMCUViews ? $state.tab : .constant(.physics)) {
+        if run.hasMCUViews {
           Text(L.analyzerTitle).tag(AnalyzerTab.logic)
           Text(L.analyzerBytes).tag(AnalyzerTab.bytes)
         }
@@ -276,7 +276,7 @@ private struct AnalyzerHeader: View {
       }
       .menuStyle(.borderlessButton).fixedSize().help(L.analyzerTimeSpan)
       .accessibilityLabel(Text(L.analyzerTimeSpan))
-      if !run.hasBoard || state.tab == .physics {
+      if !run.hasMCUViews || state.tab == .physics {
         Text(L.physicsRapier).font(.caption).foregroundStyle(.secondary)
       } else {
         ViewThatFits(in: .horizontal) {

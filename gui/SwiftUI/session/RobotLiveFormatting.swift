@@ -64,11 +64,14 @@ struct RobotReadings {
   private let rays: UInt64
   private let drdy: Int
   private let imu: TwinReading
+  /// The bus of the IMU on a motor controller; nil for a robot without one.
+  private let imuBus: String?
 
   init(
     api: TraceLibrary? = TraceLibrary.bundled, running: Bool, sample: RobotLiveV1?, pose: (x: Double, y: Double, yaw: Double)? = nil,
-    scanner: ScannerState? = nil, rays: Int = 0, drdy: Int = 0, bench: BenchState? = nil
+    scanner: ScannerState? = nil, rays: Int = 0, drdy: Int = 0, bench: BenchState? = nil, imuBus: String? = "SPI2"
   ) {
+    self.imuBus = imuBus
     self.bench = running ? bench : nil
     self.sample = running ? sample : nil
     self.signals = self.sample.flatMap { api?.signals($0) }
@@ -208,7 +211,8 @@ struct RobotReadings {
 
   private static func imuReading(_ sample: SignalInfo?) -> TwinReading {
     guard let s = sample, s.imu != 0 else { return .none }
-    let rate = "\(s.imuHz) Hz"
+    // A rate is shown where one is told.
+    let rate = s.imuHz > 0 ? "\(s.imuHz) Hz" : nil
     let gyro = [s.gyroX, s.gyroY, s.gyroZ]
     let accel = [s.accelX, s.accelY, s.accelZ]
     // At the minimum inspector width there are 18 monospace characters
@@ -223,7 +227,7 @@ struct RobotReadings {
       return symbol + (xyz.count > 16 ? "" : " ") + xyz
     }
     let g = axes(gyro), a = axes(accel)
-    let detail = L.sensorValueGyro(gyro: g, accel: a) + ", " + rate
+    let detail = [L.sensorValueGyro(gyro: g, accel: a), rate].compactMap { $0 }.joined(separator: ", ")
     let angular = compact("ω", gyro), linear = compact("a", accel)
     return TwinReading("\(angular)\n\(linear)", detail: detail, rate: rate)
   }
@@ -270,7 +274,7 @@ struct RobotReadings {
     }
     let z = signals.flatMap { $0.imu != 0 ? Units.radiansPerSecond($0.gyroZ) : nil }
     let imuNote = imu.rate.map { signals?.sil == 1 ? "Z rad/s · \($0)" : "Z rad/s · DRDY \($0)" }
-      ?? "Z rad/s · DRDY"
+      ?? (imuBus == nil ? "Z rad/s" : "Z rad/s · DRDY")
     let trace = drdy > 0 ? "\n" + L.sensorValueEdges(n: drdy) : ""
     let lidarValue = (rays > 0 || scanner != nil) ? L.telemetryRays(n: Int(clamping: rays)) : nil
     return [
@@ -280,7 +284,7 @@ struct RobotReadings {
         help: L.telemetryPhysicsTruth),
       TelemetryTile(title: L.telemetryWheelPwm, value: duty, note: L.telemetryLeftRight),
       TelemetryTile(title: L.telemetryEncoders, value: pulses, note: L.telemetryPulses),
-      TelemetryTile(title: L.telemetryImu(bus: "SPI2"), value: z, note: imuNote, help: imu.detail + trace),
+      TelemetryTile(title: imuBus.map { L.telemetryImu(bus: $0) } ?? L.sensorImu, value: z, note: imuNote, help: imu.detail + trace),
       TelemetryTile(title: L.telemetryLidar, value: lidarValue,
         note: scanner == nil ? L.telemetryRpmState : lidar.text,
         unavailable: lidar.state == .notModelled ? L.sensorValueNotModelled : L.sensorValueNoSignal),

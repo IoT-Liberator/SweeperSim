@@ -120,7 +120,7 @@ private struct SceneContent: View {
             showRays: ui.showLidar, showHits: ui.showLidar, showTrail: ui.showTrail,
             active: ui.screen == .simulation, source: source,
             softReader: run.snapshots, geometry: try? ui.geometry.get(), robot: run.robot.description,
-            robotMap: ui.showRobotMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
+            robotMap: ui.showRobotMap && run.tellsMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
             brushes: run.brushes, showMainBrush: ui.showMainBrush, showSideBrush: ui.showSideBrush
           )
           .id("\(run.robot.value) \(run.robotReadings)")
@@ -240,7 +240,7 @@ private struct SceneOverlays: View {
               .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10))
           }
           if ui.showMainBrush || ui.showSideBrush { brushLegend }
-          if ui.showRobotMap && run.robotMap.fit == nil {
+          if ui.showRobotMap && run.tellsMap && run.robotMap.fit == nil {
             Label(RobotMapText.alignment(run.robotMap), systemImage: "map")
               .font(.caption).foregroundStyle(.secondary)
               .padding(.horizontal, 8).padding(.vertical, 4)
@@ -255,7 +255,7 @@ private struct SceneOverlays: View {
       }
       Spacer(minLength: 0)
       HStack(alignment: .bottom) {
-        RobotMapInset(ui: ui, run: run)
+        if run.tellsMap { RobotMapInset(ui: ui, run: run) }
         Spacer(minLength: 0)
       }
     }
@@ -341,7 +341,11 @@ private struct LayerChips: View {
     Toggle(L.layerZones, isOn: .constant(false)).disabled(true).help(L.sceneNoZones)
   }
 
-  private var mapLayer: some View {
+  @ViewBuilder private var mapLayer: some View {
+    if run.tellsMap { mapToggle }
+  }
+
+  private var mapToggle: some View {
     Toggle(L.mapTitle, isOn: $ui.showRobotMap)
       .disabled(run.isBench)
       .help(run.isBench ? L.statusNotSimulated : "\(L.mapOverlayHelp)\n\(RobotMapText.alignment(run.robotMap))")

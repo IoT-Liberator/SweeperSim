@@ -64,7 +64,7 @@ cargo build "${cargo_args[@]}" -p minimal-universal
 examples=(libsweep_s50 libsweep_k10plus libminimal_universal)
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
-cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker
+cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker -p sweepersim-hypervisor-worker
 # The app's texts: its accessors, compiled with it, and the catalog of the bundle.
 cargo run "${cargo_args[@]}" -p sweepersim-strings -- gui/strings "$PWD/.work/strings"
 bash tools/swift-data.sh .work/strings/SharedData.swift
@@ -85,8 +85,6 @@ xcrun actool gui/SwiftUI/Assets.xcassets --compile "$app/Contents/Resources" --p
 
 xcrun xcstringstool compile "$PWD/.work/strings/Localizable.xcstrings" --output-directory "$app/Contents/Resources"
 
-# The interface reads its panel keys from gui/shared/data, which travels in the
-# bundle (see below).
 mkdir -p "$app/Contents/Resources/scenes/default"
 install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,furniture.xml} \
   "$app/Contents/Resources/scenes/default/"
@@ -110,9 +108,6 @@ source tools/unicorn/version.env
 rm -rf "$app/Contents/Resources/Licenses"
 cargo run "${cargo_args[@]}" -p sweepersim-licences -- "$app/Contents/Resources/Licenses" \
   --unicorn-archive "${work:-$PWD}/.work/unicorn/unicorn-$UNICORN_VERSION.tar.gz"
-install -m 644 gui/shared/data/robot-s50.json \
-  "$app/Contents/Resources/"
-
 # The Linux board runs inside the app. Unicorn and its three shims travel in
 # the bundle and resolve each other there, not through the checkout.
 install -m 755 "$CARGO_TARGET_DIR/release/libsweepersim_engine.dylib" "$frameworks/libsweepersim_engine.dylib"
@@ -129,6 +124,11 @@ done
 # never in the app. The runtime looks for it beside the app's executable.
 install -m 755 "${CARGO_TARGET_DIR:-target}/release/sweepersim-unicorn-worker" "$app/Contents/MacOS/sweepersim-unicorn-worker"
 codesign --force --sign - "$app/Contents/MacOS/sweepersim-unicorn-worker"
+# A processor that this computer's cores can run is run by this helper, which
+# macOS lets create a virtual machine only with its entitlement.
+install -m 755 "$CARGO_TARGET_DIR/release/sweepersim-hypervisor-worker" "$app/Contents/MacOS/sweepersim-hypervisor-worker"
+codesign --force --sign - --entitlements crates/hypervisor-worker/entitlements.plist \
+  "$app/Contents/MacOS/sweepersim-hypervisor-worker"
 
 # Finder launches do not inherit the checkout's environment, so the locations
 # of the user's own images are recorded at build time.

@@ -14,7 +14,7 @@ struct DockView: View {
       switch self {
       case .linux: run.hasLinux || run.isBench || run.hasBoard ? L.panelLinuxConsole : L.panelFirmwareConsole
       case .mcu: run.hasBoard ? L.panelMcuConsole : L.termMcu
-      case .analyzer: L.analyzerTitle
+      case .analyzer: run.motorController ? L.analyzerTitle : L.screenPhysics
       }
     }
   }
@@ -27,12 +27,12 @@ struct DockView: View {
         if compact {
           VStack(spacing: 0) {
             Picker(L.panelDock, selection: $tab) {
-              ForEach(Tab.allCases) { t in Text(t.title(run)).tag(t) }
+              ForEach(Tab.allCases.filter { $0 != .mcu || run.motorController }) { t in Text(t.title(run)).tag(t) }
             }
             .pickerStyle(.segmented).labelsHidden().padding(6)
             switch tab {
             case .linux: LinuxConsolePanel(run: run)
-            case .mcu: McuConsolePanel(run: run)
+            case .mcu: if run.motorController { McuConsolePanel(run: run) } else { LinuxConsolePanel(run: run) }
             case .analyzer: AnalyzerPanel(ui: ui, run: run, state: ui.analyzer)
             }
           }
@@ -41,8 +41,10 @@ struct DockView: View {
           HStack(spacing: 0) {
             LinuxConsolePanel(run: run).frame(width: console)
             Divider()
-            McuConsolePanel(run: run).frame(width: console)
-            Divider()
+            if run.motorController {
+              McuConsolePanel(run: run).frame(width: console)
+              Divider()
+            }
             AnalyzerPanel(ui: ui, run: run, state: ui.analyzer)
           }
         }

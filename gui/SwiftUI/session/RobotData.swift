@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// The panel keys of the S50, which its description does not have
-/// (`gui/shared/data/robot-s50.json`).
-struct RobotPanel: Decodable {
-  struct PhysicalButton: Decodable {
-    /// `start`, `dock` or `spot`.
-    let id, key, domain: String
-  }
-  let physicalButtons: [PhysicalButton]
+/// A panel key of a robot: `start`, `dock` or `spot`, pressed by A, B or C.
+struct PanelKey: Equatable {
+  let id, key: String
+  static let all = [PanelKey(id: "start", key: "A"), PanelKey(id: "dock", key: "B"), PanelKey(id: "spot", key: "C")]
 }
 
 /// One label of the robot twin with the point it guides to.
@@ -77,32 +73,5 @@ extension RobotGeometry {
     if let lidar { add(L.sensorLidar, .lidar, lidar.position[0], lidar.position[1], "lds") }
     let front = all.sorted { $0.target.x > $1.target.x }
     return front.filter { $0.side == .left } + front.filter { $0.side == .right }
-  }
-}
-
-enum SpecData {
-  enum Failure: LocalizedError {
-    case missing(String)
-    var errorDescription: String? {
-      switch self {
-      case .missing(let name):
-        return L.errorData(name: "\(name).json")
-      }
-    }
-  }
-
-  static func url(_ name: String) -> URL? {
-    Bundle.main.url(forResource: name, withExtension: "json")
-  }
-
-  static func load<T: Decodable>(_ name: String, as type: T.Type = T.self) -> Result<T, Error> {
-    guard let url = url(name) else { return .failure(Failure.missing(name)) }
-    do {
-      let decoder = JSONDecoder()
-      decoder.keyDecodingStrategy = .convertFromSnakeCase
-      return .success(try decoder.decode(T.self, from: Data(contentsOf: url)))
-    } catch {
-      return .failure(error)
-    }
   }
 }

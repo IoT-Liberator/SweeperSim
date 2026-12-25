@@ -66,6 +66,8 @@ struct RobotChoice: Hashable {
 
   /// The navigating processor, and the one that only drives, if there is one.
   var linux: RobotCatalog.Processor? { engine?.processors.first { $0.role != .motion } }
+  /// The forms of the Linux processor's image this app knows.
+  var linuxImages: [RobotCatalog.Form] { (linux?.images ?? []).filter { !$0.files.isEmpty } }
   var motion: RobotCatalog.Processor? { engine?.processors.first { $0.role == .motion } }
 
   /// The engine's sets as the screen's two pickers show them. One that leaves the
@@ -232,12 +234,13 @@ struct SessionSetup: Equatable {
     return ApSource.allCases.filter { source in offered.contains { $0.ap == source } }
       .flatMap { source in
         source == .emulated
-          ? (robot.linux?.images ?? []).map { LinuxOption(source: source, form: $0) }
+          ? robot.linuxImages.map { LinuxOption(source: source, form: $0) }
           : [LinuxOption(source: source)]
       }
   }
   private var linuxChoice: RobotCatalog.Form? {
-    guard effectiveAP == .emulated, let images = robot.linux?.images else { return nil }
+    guard effectiveAP == .emulated else { return nil }
+    let images = robot.linuxImages
     return images.first { $0 == linuxForm } ?? images.first
   }
   var linuxOption: LinuxOption { LinuxOption(source: effectiveAP, form: linuxChoice) }

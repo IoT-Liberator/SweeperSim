@@ -17,7 +17,7 @@ struct InspectorColumn: View {
     let readings = RobotReadings(
       running: run.running, sample: live.latest, pose: live.latest == nil ? run.livePose : nil, scanner: run.scanner,
       rays: run.scanBeamCount, drdy: run.imuReads,
-      bench: run.isBench ? run.bench : nil)
+      bench: run.isBench ? run.bench : nil, imuBus: run.motorController ? "SPI2" : nil)
     ScrollView {
       VStack(alignment: .leading, spacing: 20) {
         RobotTwinSection(robot: ui.geometry, readings: readings)
@@ -39,25 +39,18 @@ struct PhysicalButtons: View {
   let run: RobotRun
 
   private var enabled: Bool { run.running && !run.paused }
-  private func label(_ button: RobotPanel.PhysicalButton) -> String {
+  private func label(_ button: PanelKey) -> String {
     switch button.id {
     case "start": L.keysStart
     case "dock": L.keysDock
     default: L.keysSpot
     }
   }
-  private var buttons: [RobotPanel.PhysicalButton] {
-    if run.robot.emulatedBoard { return ui.panelButtons }
-    // The keys of a firmware session are logical inputs. No S50 switch or pin mapping applies.
-    return [("start", "A"), ("dock", "B"), ("spot", "C")].map { .init(id: $0.0, key: $0.1, domain: "sil") }
-  }
-
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       PanelHeader(title: run.hasBoard ? L.keysTitle : L.keysSoftware) { EmptyView() }
-      if !buttons.isEmpty {
-        HStack(spacing: 8) {
-          ForEach(buttons, id: \.id) { button in
+      HStack(spacing: 8) {
+          ForEach(run.panelKeys, id: \.id) { button in
             Button {
               run.sendRobotKey(button.key)
             } label: {
@@ -75,7 +68,6 @@ struct PhysicalButtons: View {
             .accessibilityLabel(Text(L.keysButton(label: label(button), key: button.key)))
           }
         }
-      }
     }
   }
 }

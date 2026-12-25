@@ -142,6 +142,8 @@ extension SessionChecks {
     precondition(SessionSetup(robot: s50, bundled: empty).refusal(empty) == nil)
     precondition(SessionSetup(robot: s50, bundled: full).refusal(full) == nil)
 
+    try checkOneProcessor(full: full, image: flash)
+
     // A robot change: libraries only, and the S50 finds its choices again.
     precondition(RobotChoice.all.map(\.title) == RobotRecord.all.map(\.title) && RobotChoice.all.count >= 3)
     var changed = SessionSetup(robot: s50, bundled: full)
@@ -360,5 +362,38 @@ extension SessionChecks {
     }
     precondition(opened > RobotChoice.all.count)
     print("CHOICES_OPEN_OK \(opened) configurations")
+  }
+
+  /// A robot with one processor takes a library or its image, and its run has
+  /// none of the views of a motor controller.
+  @MainActor static func checkOneProcessor(full: BundledImages, image: URL) throws {
+    let k10 = RobotChoice.resolve("switchbot_k10_plus")
+    precondition(k10.motion == nil && k10.engine?.buttons == ["start", "dock"])
+    let run = RobotRun(bundled: full)
+    var one = SessionSetup(robot: k10, bundled: full)
+    precondition(one.usesFirmware)
+    run.apply(one)
+    precondition(!run.motorController && !run.hasMCUViews && !run.tellsMap && !run.consoleTakesInput)
+    precondition(run.panelKeys.map(\.id) == ["start", "dock"])
+    // Where this computer cannot run the processor, no image is offered.
+    if let form = k10.linuxImages.first {
+      one.choose(one.apOptions.first { $0.source == .emulated }!)
+      precondition(one.linuxFiles == [.linuxImage] && one.flashWarning == nil)
+      precondition(one.refusal(full) != nil)
+      one[chosen: .linuxImage] = image
+      precondition(one.flashWarning == form.warning && form.warning != nil)
+      let request = try one.request(scene: image, bundled: full)
+      precondition(request.kind == .board && request.slots == [k10.linux!.slot: .flashImage(image)])
+      run.apply(one)
+      precondition(run.hasBoard && !run.hasMCUViews && !run.tellsMap && !run.consoleTakesInput)
+    } else {
+      precondition(k10.engine?.librariesOnly != nil && one.apOptions.count == 1)
+    }
+    // A form whose needed file the app does not know has no files, and is not offered.
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let unknown = try decoder.decode(RobotCatalog.Form.self, from: Data(
+      #"{"files":["a_new_kind","kernel"],"warning":null,"map_saving":false,"robot_map":false,"console_input":false}"#.utf8))
+    precondition(unknown.files.isEmpty)
   }
 }
