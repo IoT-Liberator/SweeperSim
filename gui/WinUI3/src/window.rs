@@ -19,6 +19,7 @@ use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{Opened, Opening, Settings};
 use windows::Foundation::TimeSpan;
 use windows::Foundation::TypedEventHandler;
+use windows::Win32::Foundation::HWND;
 use windows_core::IInspectable;
 use windows_core::Interface;
 use windows_core::Result;
@@ -127,6 +128,8 @@ struct Starting {
     opening: Opening,
     /// The window was asked to close: it does once the session is over.
     closing: bool,
+    /// The window, which a message about the start belongs to.
+    owner: HWND,
     screen: Box<dyn FnOnce(Opened) -> Result<()>>,
 }
 thread_local! {static STARTING: RefCell<Option<Starting>> = const{RefCell::new(None)};}
@@ -138,10 +141,10 @@ fn start() -> Result<()> {
         let mut slot = slot.borrow_mut();
         let (_, opened) = slot.as_ref()?.opening.take()?;
         let starting = slot.take()?;
-        Some((starting.screen, starting.closing, opened))
+        Some((starting.screen, starting.closing, starting.owner, opened))
     });
     match taken {
-        Some((screen, closing, Ok(opened))) => {
+        Some((screen, closing, _, Ok(opened))) => {
             screen(opened)?;
             if closing {
                 access(|s| {
@@ -152,16 +155,16 @@ fn start() -> Result<()> {
             }
             Ok(())
         }
-        Some((_, true, Err(_))) => std::process::exit(0),
-        Some((_, false, Err(why))) => {
-            report(&why);
+        Some((_, true, _, Err(_))) => std::process::exit(0),
+        Some((_, false, owner, Err(why))) => {
+            report(owner, &why);
             std::process::exit(1)
         }
         None => Ok(()),
     }
 }
 
-fn report(why: &str) {
+fn report(owner: HWND, why: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
     eprintln!("{why}");
     // A test has nobody to close a message.
@@ -171,7 +174,7 @@ fn report(why: &str) {
     let (why, title) = (HSTRING::from(why), HSTRING::from("SweeperSim"));
     unsafe {
         MessageBoxW(
-            None,
+            Some(owner),
             windows_core::PCWSTR(why.as_ptr()),
             windows_core::PCWSTR(title.as_ptr()),
             MB_OK | MB_ICONERROR,
@@ -267,15 +270,47 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         };
         show_screen(parts, opened, test.as_deref(), preview)
     });
+    let native = win.native_window().cast::<naui_winui3::IWindowNative>()?;
+    // SAFETY: the window made above lives.
+    let owner = unsafe { native.WindowHandle()? };
+    centre(owner)?;
     STARTING.with(|slot| {
         slot.replace(Some(Starting {
             opening: Opening::new(cfg),
             closing: false,
+            owner,
             screen,
         }))
     });
     win.show();
     timer.Start()
+}
+
+/// Put the window in the middle of the work area: placed by Windows' cascade, a
+/// window as high as the screen leaves its lower edge outside it.
+fn centre(window: HWND) -> Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    };
+    let Some(area) = crate::work_area() else {
+        return Ok(());
+    };
+    let mut own = windows::Win32::Foundation::RECT::default();
+    // SAFETY: the window is this program's and lives.
+    unsafe {
+        GetWindowRect(window, &mut own)?;
+        let x = area.left + ((area.right - area.left) - (own.right - own.left)).max(0) / 2;
+        let y = area.top + ((area.bottom - area.top) - (own.bottom - own.top)).max(0) / 2;
+        SetWindowPos(
+            window,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    }
 }
 
 /// What the window is made of before it has a session.
@@ -308,6 +343,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         win,
         root,
         canvas,
+        settings: opened.session.config.repeat(),
         sim: opened.session,
         view: 0,
         timer,
