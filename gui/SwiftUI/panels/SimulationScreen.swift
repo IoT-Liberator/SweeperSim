@@ -119,7 +119,7 @@ private struct SceneContent: View {
             emitted: history.last?.tick ?? 0,
             showRays: ui.showLidar, showHits: ui.showLidar, showTrail: ui.showTrail,
             active: ui.screen == .simulation, source: source,
-            softReader: run.snapshots, geometry: try? ui.geometry.get(),
+            softReader: run.snapshots, geometry: try? ui.geometry.get(), robot: run.robot.description,
             robotMap: ui.showRobotMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
             brushes: run.brushes, showMainBrush: ui.showMainBrush, showSideBrush: ui.showSideBrush
           )

@@ -12,7 +12,8 @@ struct RobotChoice: Hashable {
   /// The SDF model name.
   let model: String
   let title: String
-  let drawing: MechanicsModel
+  /// The description's file, beside which its mesh files lie.
+  let description: URL
   /// What the engine lists for it; nil when its description cannot be read,
   /// with the engine's reason.
   let engine: RobotCatalog.Robot?
@@ -26,7 +27,7 @@ struct RobotChoice: Hashable {
     self.value = value ?? record.name
     model = record.name
     title = record.title
-    drawing = MechanicsModel(rawValue: record.id) ?? .s50
+    description = record.description
     engine = listed.first { $0.name == record.name }
     key = record.name
   }
@@ -41,7 +42,7 @@ struct RobotChoice: Hashable {
     } catch { problem = error.localizedDescription }
     engine = listed
     model = listed?.name ?? value
-    drawing = listed.flatMap { MechanicsModel(rawValue: $0.profile) } ?? .s50
+    description = URL(fileURLWithPath: value)
     title = URL(fileURLWithPath: value).lastPathComponent
     key = value
   }

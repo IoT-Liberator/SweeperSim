@@ -25,6 +25,23 @@ struct OrbitCamera: Equatable {
   mutating func scale(_ factor: Double) { zoom = min(6, max(0.5, zoom * factor)) }
 }
 
+/// What the stage shows.
+@MainActor struct StagedRobot {
+  let root: SCNNode
+  let station: SCNNode?
+  /// Metres.
+  let radius, centre, aside: Float
+  let backdrop: [[Float]]?
+  let plate: SIMD3<Float>?
+}
+
+extension MechanicsRig {
+  var staged: StagedRobot {
+    StagedRobot(root: root, station: station, radius: radius, centre: centre, aside: aside,
+      backdrop: backdrop, plate: plate)
+  }
+}
+
 /// The dock is displayed beside the robot for inspection. Keep it outside
 /// the physics hierarchy: it must neither tilt with the chassis nor imply
 /// that the robot is seated or charging.
@@ -32,28 +49,22 @@ struct OrbitCamera: Equatable {
   private typealias V = SIMD3<Float>
   let scene = SCNScene()
   let lens = SCNNode()
-  private let rig: MechanicsRig
+  private let robot: StagedRobot
   private let robotStand = SCNNode(), dockStand = SCNNode()
   private let robotShadow = SCNNode(), dockShadow = SCNNode()
 
-  init(rig: MechanicsRig, dark: Bool) {
-    self.rig = rig
+  init(robot: StagedRobot, dark: Bool) {
+    self.robot = robot
     let world = scene.rootNode
     world.addChildNode(robotStand)
-    robotStand.addChildNode(rig.root)
+    robotStand.addChildNode(robot.root)
     robotStand.addChildNode(robotShadow)
-    let station: SCNNode
-    switch rig.modelID {
-    case .s50:
-      station = S50Dock.make()
-      station.simdPosition.x = 0.013
-    case .s6Pure: station = S6PureModel.dock()
-    case .mjstg1: station = MJSTG1Model.dock()
-    }
     dockStand.name = "dock_stand"
     world.addChildNode(dockStand)
-    dockStand.addChildNode(station)
-    dockStand.addChildNode(dockShadow)
+    if let station = robot.station {
+      dockStand.addChildNode(station)
+      dockStand.addChildNode(dockShadow)
+    }
 
     let camera = SCNCamera()
     camera.zNear = 0.35
@@ -92,9 +103,7 @@ struct OrbitCamera: Equatable {
     light(.omni, 255, 7550, V(0.65, 0.04, -0.54))
     light(.directional, 280, 6600, V(0.1, 0.87, -0.56))
 
-    // A lighter pool of light keeps the black S6 fingers visible beyond the rim.
-    let studio = rig.modelID == .s6Pure
-      ? [0x9ca9b9, 0x637387, 0x2b394e] : [0x505c6e, 0x2d3949, 0x19212f]
+    let studio = robot.backdrop.map { $0.map(Self.rgb) } ?? [0x505c6e, 0x2d3949, 0x19212f]
     let colours = dark ? studio : [0xf3f6fa, 0xdce3ec, 0xbfcbd9]
     let background = NSImage(size: NSSize(width: 1024, height: 768), flipped: false) { rect in
       let stops = colours.map { rgb in
@@ -126,10 +135,14 @@ struct OrbitCamera: Equatable {
       plane.simdPosition = V(x, 0, -0.001)
       parent.addChildNode(plane)
     }
-    let diameter = CGFloat(rig.radius) * 2
+    let diameter = CGFloat(robot.radius) * 2
     shadow(robotShadow, diameter * 1.44, diameter * 1.44, [0.95, 0.85, 0.80, 0.79, 0.55, 0.12, 0.05, 0])
     shadow(dockShadow, 0.265, 0.283, [0.92, 0.9, 0.47, 0.07, 0])
     shadow(dockShadow, 0.133, 0.238, [0.94, 0.88, 0.72, 0.17, 0], 0.034)
+  }
+
+  private static func rgb(_ colour: [Float]) -> Int {
+    colour.reduce(0) { $0 << 8 | Int(($1 * 255).rounded()) }
   }
 
   func frame(_ orbit: OrbitCamera, _ subject: MechanicsSubject, aspect: Double) {
@@ -139,13 +152,12 @@ struct OrbitCamera: Equatable {
     let up = simd_cross(back, right)
     let horizontal = V(cos(a), sin(a), 0)
     let centre: V
-    if orbit.label {
-      centre = S50Underside.plateCentre
+    if orbit.label, let plate = robot.plate {
+      centre = plate
     } else if subject == .dock {
       centre = V(0, 0, 0.048)
     } else {
-      let offset: Float = rig.modelID == .mjstg1 ? 0 : 0.009
-      centre = V(0.009, -offset, rig.centre)
+      centre = V(0.009, robot.aside, robot.centre)
     }
     lens.simdTransform = simd_float4x4(columns: (
       SIMD4(right, 0), SIMD4(up, 0), SIMD4(back, 0), SIMD4(centre + back * 1.1, 1)))
@@ -164,10 +176,10 @@ struct OrbitCamera: Equatable {
     switch subject {
     case .pair:
       width = 0.71
-      height = 0.41 + Double(rig.radius) * 0.81 * tilt
+      height = 0.41 + Double(robot.radius) * 0.81 * tilt
     case .robot:
-      width = Double(rig.radius) * 2.85
-      height = Double(rig.radius) * (2.28 + 0.81 * tilt)
+      width = Double(robot.radius) * 2.85
+      height = Double(robot.radius) * (2.28 + 0.81 * tilt)
     case .dock:
       width = 0.29
       height = 0.19 + 0.06 * tilt

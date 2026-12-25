@@ -199,30 +199,16 @@ func dockNode(_ dock: [Double]) -> SCNNode {
   return root
 }
 
+/// What moves with the robot in the house: the place of its model, then the
+/// heading arrow. Without a readable description only the arrow is drawn.
 func sceneRobot(_ geometry: RobotGeometry?) -> SCNNode {
   let root = SCNNode()
-  func disk(_ radius: Double, _ height: Double, _ z: Double, _ color: Int, _ x: Double = 0) {
-    let body = SCNCylinder(radius: radius, height: height)
-    body.radialSegmentCount = 64
-    body.materials = [surface(color)]
-    let node = SCNNode(geometry: body)
-    node.simdEulerAngles.x = .pi / 2
-    node.simdPosition = vec(x, 0, z)
-    root.addChildNode(node)
-  }
-  // Without a readable description only the heading arrow is drawn.
-  let radius = geometry?.radius ?? 0
-  // The node stands at the pose, the drive axle; the shell is centred on the origin.
+  root.name = "robot"
+  // The node stands at the pose, the drive axle; the model's origin is the shell's centre.
   let ahead = geometry.map { Double($0.shellCentre(x: 0, y: 0, yaw: 0).x) } ?? 0
-  if geometry != nil {
-    disk(radius, 0.064, 0.036, 0x162b42, ahead)
-    disk(radius - 0.0015, 0.019, 0.058, 0xd4e1f1, ahead)
-    disk(radius - 0.0075, 0.009, 0.072, 0xffffff, ahead)
-  }
-  if let lidar = geometry?.lidar, let turret = lidar.turretRadius {
-    disk(turret + 0.008, 0.014, 0.083, 0x284464, lidar.position[0] + ahead)
-    disk(turret, 0.0065, 0.09325, 0xff754b, lidar.position[0] + ahead)
-  }
+  let body = SCNNode()
+  body.simdPosition = vec(ahead, 0, 0)
+  root.addChildNode(body)
   var arrow = Mesh()
   arrow.quad(vec(0.31 + ahead, 0, 0.10), vec(0.202 + ahead, 0.061, 0.10), vec(0.221 + ahead, 0, 0.10), vec(0.202 + ahead, -0.061, 0.10))
   arrow.add(to: root, 0xffbd59)
