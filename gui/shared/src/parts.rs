@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+//! What of the window a run has. A view of something that the robot or the
+//! chosen forms of its processors do not have is not shown.
+use crate::{catalog::Robot, settings::Settings};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Parts {
+    /// A processor that only drives, with its console, diagram and clock.
+    pub motor_controller: bool,
+    /// The logic analyzer has lanes to draw.
+    pub analyzer: bool,
+    /// The run tells the robot's own map and the path it believes.
+    pub robot_map: bool,
+    /// The Linux console takes what is typed.
+    pub console_input: bool,
+    /// The panel keys A, B and C: start, dock and spot.
+    pub keys: [bool; 3],
+}
+
+impl Default for Parts {
+    /// Before a run: everything, as no robot has been run.
+    fn default() -> Self {
+        Self {
+            motor_controller: true,
+            analyzer: true,
+            robot_map: true,
+            console_input: true,
+            keys: [true; 3],
+        }
+    }
+}
+
+impl Parts {
+    pub(crate) fn of(robot: &Robot, config: &Settings) -> Self {
+        let motor_controller = robot.processors.iter().any(|p| p.role == "motion");
+        let board = config.board();
+        // The form of the emulated Linux's image that the settings name.
+        let file = if config.linux_image.as_os_str().is_empty() {
+            "boot_directory"
+        } else {
+            "flash_image"
+        };
+        let form = robot
+            .processors
+            .iter()
+            .filter(|p| p.role != "motion")
+            .flat_map(|p| &p.images)
+            .find(|form| form.files.iter().any(|f| f == file))
+            .filter(|_| board && !config.linux_library);
+        Self {
+            motor_controller,
+            // Firmware libraries tell their keys and bumpers.
+            analyzer: motor_controller || !board,
+            robot_map: form.is_some_and(|form| form.robot_map),
+            console_input: board
+                && (config.linux_library || form.is_some_and(|form| form.console_input)),
+            keys: ["start", "dock", "spot"].map(|key| robot.buttons.iter().any(|b| b == key)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn of(robot: &str, linux_image: &str) -> Parts {
+        let config = Settings {
+            robot: robot.into(),
+            linux_image: linux_image.into(),
+            ..Settings::default()
+        };
+        Parts::of(
+            &crate::catalog::robot(config.robot_value()).unwrap(),
+            &config,
+        )
+    }
+
+    #[test]
+    fn a_robot_without_a_motor_controller_has_none_of_its_views() {
+        let k10 = of("switchbot_k10_plus", "an-image");
+        assert_eq!(
+            (
+                k10.motor_controller,
+                k10.analyzer,
+                k10.robot_map,
+                k10.console_input
+            ),
+            (false, false, false, false)
+        );
+        assert_eq!(k10.keys, [true, true, false]);
+        // With a firmware library the analyzer has its keys and bumpers.
+        let library = of("switchbot_k10_plus", "");
+        assert!(library.analyzer && !library.motor_controller);
+    }
+
+    #[test]
+    fn a_board_with_two_processors_has_them_all() {
+        let s50 = of("roborock_s50", "an-image");
+        let has = Parts::default();
+        // Where the image is of the robot's own Linux.
+        assert_eq!(s50, has);
+        assert!(!of("roborock_s50", "").robot_map, "libraries tell no map");
+    }
+}

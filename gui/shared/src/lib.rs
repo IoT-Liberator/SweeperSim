@@ -16,6 +16,7 @@ mod mcu_live;
 mod mcu_readouts;
 pub mod motion;
 mod opening;
+pub mod parts;
 mod paths;
 mod reading;
 pub mod readouts;

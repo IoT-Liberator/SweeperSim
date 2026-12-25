@@ -23,6 +23,8 @@ pub struct Form {
     pub files: Vec<String>,
     pub warning: Option<String>,
     pub map_saving: bool,
+    pub robot_map: bool,
+    pub console_input: bool,
 }
 
 #[derive(Clone)]
@@ -47,6 +49,8 @@ pub struct Robot {
     /// Every set of processors a session may fill, by slot.
     pub choices: Vec<BTreeMap<String, ImageKind>>,
     pub libraries_only: Option<String>,
+    /// The panel keys, of `start`, `dock` and `spot`.
+    pub buttons: Vec<String>,
     /// The example libraries the robot is offered first, by slot.
     pub offered: BTreeMap<String, PathBuf>,
 }
@@ -67,6 +71,8 @@ impl Robot {
                     files: i.files.iter().map(|&file| file.into()).collect(),
                     warning: i.warning.as_ref().map(|w| w.text().to_string()),
                     map_saving: i.map_saving,
+                    robot_map: i.robot_map,
+                    console_input: i.console_input,
                 })
                 .collect(),
         });
@@ -78,6 +84,7 @@ impl Robot {
                 .map(|set| set.into_iter().map(|(slot, kind)| (slot.0, kind)).collect())
                 .collect(),
             libraries_only: r.libraries_only,
+            buttons: r.buttons.iter().map(|&key| key.into()).collect(),
             offered,
             name: r.model.id,
             profile: r.profile,

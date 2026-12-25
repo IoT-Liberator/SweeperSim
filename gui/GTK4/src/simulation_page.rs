@@ -218,6 +218,7 @@ pub(crate) fn robot_card(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> R
 }
 
 pub(crate) struct TelemetryCard {
+    pub(crate) titles: Vec<gtk::Label>,
     pub(crate) values: Vec<(gtk::Label, gtk::Label)>,
 }
 
@@ -245,8 +246,9 @@ pub(crate) fn telemetry_card(
         .row_spacing(5)
         .build();
     pad(&grid, 6);
+    let mut titles = Vec::new();
     let mut values = Vec::new();
-    for (i, key) in sweepersim_gui_shared::readouts::tile_titles()
+    for (i, key) in sweepersim_gui_shared::readouts::tile_titles(true)
         .into_iter()
         .enumerate()
     {
@@ -260,7 +262,9 @@ pub(crate) fn telemetry_card(
             l.set_wrap(true);
             l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         }
-        cell.append(&label(&key, "caption"));
+        let title = label(&key, "caption");
+        cell.append(&title);
+        titles.push(title);
         cell.append(&value);
         cell.append(&detail);
         grid.attach(&cell, i as i32 % 3, i as i32 / 3, 1, 1);
@@ -268,11 +272,16 @@ pub(crate) fn telemetry_card(
     }
     telemetry.append(&grid);
     details.append(&telemetry);
-    TelemetryCard { values }
+    TelemetryCard { titles, values }
 }
 
-/// The map choice and the scope windows, in the scene's options.
-pub(crate) fn scope_controls(state: &Shared, win: &adw::ApplicationWindow, extra: &gtk::Box) {
+/// The map choice and the scope windows, in the scene's options; returns what
+/// of them shows the robot's own map.
+pub(crate) fn scope_controls(
+    state: &Shared,
+    win: &adw::ApplicationWindow,
+    extra: &gtk::Box,
+) -> [gtk::Widget; 2] {
     let mode = combo(
         state,
         &[
@@ -286,12 +295,14 @@ pub(crate) fn scope_controls(state: &Shared, win: &adw::ApplicationWindow, extra
     );
     extra.append(&mode);
     let scopes = bx(H, 6);
-    for (name, laser) in [(&s::map_window(), false), (&s::map_scope(), true)] {
-        let b = scope_button(state, win, &name, laser);
+    let [map, _] = [(&s::map_window(), false), (&s::map_scope(), true)].map(|(name, laser)| {
+        let b = scope_button(state, win, name, laser);
         b.set_hexpand(true);
         scopes.append(&b);
-    }
+        b
+    });
     extra.append(&scopes);
+    [mode.upcast(), map.upcast()]
 }
 
 pub fn scope_button(

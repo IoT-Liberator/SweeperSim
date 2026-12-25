@@ -146,8 +146,8 @@ impl Session {
                 ),
             ]),
             2 => format!(
-                "IMU {} Hz\n{}",
-                r.imu_hz,
+                "{}\n{}",
+                format!("IMU {}", crate::readouts::rate(r.imu_hz)).trim_end(),
                 rows(&[
                     (
                         s::inspector_label_gyroscope(),

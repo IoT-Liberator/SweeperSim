@@ -172,6 +172,26 @@ fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
 }
 
 #[test]
+fn a_run_of_one_processor_says_nothing_of_a_motor_controller() {
+    let cfg = Settings {
+        robot: "switchbot_k10_plus".into(),
+        ..libraries()
+    };
+    let mut s = Session::start(cfg).unwrap();
+    assert!(!s.parts.motor_controller);
+    wait(&mut s, |s| s.live.sequence > 0);
+    s.key('A');
+    s.toggle();
+    wait(&mut s, |s| s.paused);
+    let mcu = crate::strings::term_mcu();
+    for line in [s.status_line(), s.sync_line(), s.clock_line()] {
+        assert!(!line.contains(&mcu) && !line.contains("MHz"), "{line}");
+    }
+    end(&mut s);
+    assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
+}
+
+#[test]
 fn a_board_of_register_libraries_takes_console_text_and_stops() {
     let cfg = in_room(Settings {
         linux_library: true,

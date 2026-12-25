@@ -133,10 +133,14 @@ impl Session {
         let mut lanes = Vec::new();
         for i in 1..CHANNEL_COUNT {
             let name = channel_name(i);
+            // The keys and bumpers, which firmware libraries tell too.
+            let inputs = i == 8 || i == 9;
             let available = if i >= 10 {
                 linux && self.config.board()
+            } else if self.parts.motor_controller {
+                mcu && (self.config.board() || self.config.bench() || inputs)
             } else {
-                mcu && (self.config.board() || self.config.bench() || i == 8 || i == 9)
+                mcu && inputs && !self.config.board()
             };
             if !available {
                 continue;

@@ -11,15 +11,30 @@ use sweepersim_engine::{
     view::Signals,
 };
 
-pub fn tile_titles() -> [String; 6] {
+/// The titles of [`Session::tiles`]; the IMU of a motor controller is named
+/// with its bus.
+pub fn tile_titles(motor_controller: bool) -> [String; 6] {
     [
         s::telemetry_position(),
         s::telemetry_velocity(),
         s::telemetry_wheel_pwm(),
         s::telemetry_encoders(),
-        s::telemetry_imu("SPI2"),
+        if motor_controller {
+            s::telemetry_imu("SPI2")
+        } else {
+            s::sensor_imu()
+        },
         s::telemetry_lidar(),
     ]
+}
+
+/// An IMU's sample rate, nothing where none is told.
+pub(crate) fn rate(hz: u32) -> String {
+    if hz == 0 {
+        String::new()
+    } else {
+        format!("{hz} Hz")
+    }
 }
 
 /// The value drawn beside one part of the robot.
@@ -89,18 +104,36 @@ impl Session {
     pub fn status_line(&self) -> String {
         let t = self.ticks();
         let ms = t / (HZ as u64 / 1000);
-        format!(
-            "{}   ·   T+{:02}:{:02}.{:03}   ·   {} {}   ·   {}",
+        let mut parts = vec![
             self.phase(),
-            ms / 60000,
-            ms / 1000 % 60,
-            ms % 1000,
-            s::mcu_tick(),
-            t,
-            self.mode_name()
+            format!("T+{:02}:{:02}.{:03}", ms / 60000, ms / 1000 % 60, ms % 1000),
+        ];
+        if self.parts.motor_controller {
+            parts.push(format!("{} {t}", s::mcu_tick()));
+        }
+        parts.push(self.mode_name());
+        parts.join("   ·   ")
+    }
+    /// The status bar's right end: the modelled clock of a motor controller
+    /// and the physics, then the scene.
+    pub fn clock_line(&self) -> String {
+        let scene = self.scene.name.clone().unwrap_or_else(s::menu_scene);
+        if !self.parts.motor_controller {
+            return scene;
+        }
+        format!(
+            "{}     {}  ·  {scene}",
+            s::status_modelled_time("72"),
+            s::status_sync_rapier()
         )
     }
     pub fn sync_line(&self) -> String {
+        // One processor: there is nothing to be in step with.
+        if !self.parts.motor_controller {
+            return self.reached().map_or_else(String::new, |reached| {
+                format!("{:.2}×", speed::shown(self.speed, Some(reached)))
+            });
+        }
         let mut parts = vec![];
         if self.live.sequence != 0 {
             parts.push(format!("✓ {}", s::status_sync_rapier()));
@@ -161,7 +194,8 @@ impl Session {
                 self.bench_figure(self.mcu.imu_edges)
                     // A count is only true if the run was recorded throughout.
                     .filter(|_| self.transfers.gaps.is_empty())
-                    .map_or_else(|| format!("{} Hz", r.imu_hz), |n| format!("{n} DRDY")),
+                    // A rate is shown where one is told.
+                    .map_or_else(|| rate(r.imu_hz), |n| format!("{n} DRDY")),
             ),
             (s::telemetry_rays(r.rays.into()), {
                 let rpm = units::rpm(r.rpm);

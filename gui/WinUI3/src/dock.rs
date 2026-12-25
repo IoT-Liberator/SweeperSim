@@ -81,6 +81,8 @@ impl Screen {
         self.show("DockPage", tabs && self.view != 2)?;
         self.show("Dock", self.view != 2 && (!tabs || page != 3))?;
         element("Dock")?.SetHeight(if short { 154. } else { 282. })?;
+        let parts = self.sim.parts;
+        let shown = [true, parts.motor_controller, parts.analyzer];
         for (i, key) in ["LinuxPanel", "McuPanel", "AnalyzerPanel"]
             .iter()
             .enumerate()
@@ -88,7 +90,7 @@ impl Screen {
             let item = element(key)?;
             Grid::SetColumn(&item, if tabs { 0 } else { i as i32 })?;
             Grid::SetColumnSpan(&item, if tabs { 3 } else { 1 })?;
-            self.show(key, !tabs || i == page)?;
+            self.show(key, shown[i] && (!tabs || i == page))?;
         }
         Ok(())
     }

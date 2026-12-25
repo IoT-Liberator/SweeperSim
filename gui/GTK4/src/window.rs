@@ -20,6 +20,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 use sweepersim_gui_shared::choices;
+use sweepersim_gui_shared::parts::Parts;
 use sweepersim_gui_shared::refresh::{Pace, Shown};
 use sweepersim_gui_shared::robot_model;
 use sweepersim_gui_shared::shortcuts;
@@ -50,7 +51,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     let pane = scene_view(&state, pages, iso);
     let card = robot_card(&state, &mut areas);
     let telemetry = telemetry_card(&state, &win, &card.details);
-    scope_controls(&state, &win, &pane.extra);
+    let maps = scope_controls(&state, &win, &pane.extra);
     let sidebar = adw::OverlaySplitView::builder()
         .content(&pane.card)
         .sidebar(&scroll(&card.details))
@@ -97,6 +98,7 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     let ui = Ui {
         shell,
         pane,
+        maps,
         card,
         telemetry,
         sidebar,
@@ -114,6 +116,8 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
 pub(crate) struct Ui {
     shell: Shell,
     pane: ScenePane,
+    /// What shows the robot's own map.
+    maps: [gtk::Widget; 2],
     card: RobotCard,
     telemetry: TelemetryCard,
     sidebar: adw::OverlaySplitView,
@@ -303,10 +307,47 @@ impl Ui {
             e.set_tracing(shown);
         }
         uart.set_sensitive(board);
+        self.show_parts(s.run.as_ref().map(|run| run.parts).unwrap_or_default());
         speed.set_sensitive(!board);
         step.set_sensitive(!board);
         for b in key_buttons {
             b.set_sensitive(!is_bench);
+        }
+    }
+
+    /// Show only what the run has; before the first one, everything.
+    fn show_parts(&self, parts: Parts) {
+        let Dock {
+            narrow,
+            bins,
+            slots,
+            ..
+        } = &self.dock;
+        let pages = &self.shell.pages;
+        let motor = parts.motor_controller;
+        pages.page(&self.focus.page).set_visible(motor);
+        if !motor && pages.visible_child_name().as_deref() == Some("focus") {
+            pages.set_visible_child_name("sim");
+        }
+        for (i, shown) in [(1, motor), (2, parts.analyzer)] {
+            narrow.page(&slots[i]).set_visible(shown);
+            bins[i].set_visible(shown);
+        }
+        self.consoles.mp.set_visible(motor);
+        self.analyzer.logic.set_visible(parts.analyzer);
+        self.analyzer.mcu.set_visible(motor);
+        for widget in &self.maps {
+            widget.set_visible(parts.robot_map);
+        }
+        self.consoles.typing.set_visible(parts.console_input);
+        for (button, shown) in self.card.key_buttons.iter().zip(parts.keys) {
+            button.set_visible(shown);
+        }
+        let titles = sweepersim_gui_shared::readouts::tile_titles(motor);
+        for (label, title) in self.telemetry.titles.iter().zip(titles) {
+            if label.label() != title {
+                label.set_label(&title);
+            }
         }
     }
 
@@ -356,13 +397,10 @@ impl Ui {
                 "media-playback-start-symbolic"
             });
             status.set_label(&e.status_line());
-            clock.set_label(&format!(
-                "{}     {}  ·  {}",
-                s::status_modelled_time("72"),
-                s::status_sync_rapier(),
-                e.scene.name.as_deref().unwrap_or(&s::menu_scene())
-            ));
-            sync.set_label(&e.sync_line());
+            clock.set_label(&e.clock_line());
+            let line = e.sync_line();
+            sync.set_visible(!line.is_empty());
+            sync.set_label(&line);
             percent.set_label(&format!("{:.0}%", s.view.zoom * 100.));
             for ((value, detail), (primary, secondary)) in values.iter().zip(e.tiles()) {
                 value.set_label(&primary);

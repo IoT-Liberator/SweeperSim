@@ -305,7 +305,14 @@ impl Setup {
             options.push((Fill::Library, s::settings_native_library()));
         }
         if has(Fill::Image(0)) {
-            for (i, form) in self.forms(slot).iter().enumerate() {
+            // A form whose needed file this app does not know is not offered.
+            let known = |form: &Form| form.files.first().is_some_and(|f| File::of(f).is_some());
+            for (i, form) in self
+                .forms(slot)
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| known(f))
+            {
                 let linux = form.files.iter().any(|f| f == "boot_directory");
                 let title = if linux {
                     s::settings_emulated_cpu()

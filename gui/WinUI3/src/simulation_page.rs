@@ -56,6 +56,8 @@ impl Screen {
             &get::<Grid>(&self.root, "Twin")?,
             &HSTRING::from(self.sim.sensor_summary()),
         )?;
+        let titles = sweepersim_gui_shared::readouts::tile_titles(self.sim.parts.motor_controller);
+        self.block("ImuTitle", &titles[4])?;
         for (i, (a, b)) in self.sim.tiles().iter().enumerate() {
             self.block(&format!("Value{i}"), a)?;
             self.block(&format!("Detail{i}"), b)?;

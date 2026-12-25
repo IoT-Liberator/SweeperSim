@@ -16,6 +16,7 @@ use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::CHANNEL_COUNT;
 
 pub(crate) struct Focus {
+    pub(crate) page: gtk::Box,
     pub(crate) cpu: gtk::Label,
     pub(crate) registers_rows: Vec<(gtk::Box, gtk::Label, gtk::Label)>,
     pub(crate) bench: gtk::Box,
@@ -159,6 +160,7 @@ pub(crate) fn focus_page(
     layout.append(&right);
     focus.append(&layout);
     Focus {
+        page: focus,
         cpu,
         registers_rows,
         bench,
