@@ -9,15 +9,20 @@
 //! robot, with a process-wide limit on the map dump directory.
 
 mod app_session;
+mod feed;
+mod handle;
+mod history;
+mod latest;
+mod pulse;
 mod rows;
 pub(crate) mod trail;
-mod handle;
 pub mod json;
 mod options;
 mod session_loop;
 mod store;
 
 pub use app_session::{AppSession, Recording, RunState};
+pub use history::Taken;
 pub use rows::{PoseRow, TRAIL_POINTS};
 pub(crate) use handle::Command;
 pub(crate) use crate::robot_classes::roborock_s50::MapRequest;
@@ -896,7 +901,8 @@ impl EngineHost {
         config: SessionConfig,
         observer: Option<Box<dyn Write + Send>>,
     ) -> SessionResult<Arc<dyn Session>> {
-        self.create_attached(role, config, Attach { observer, ..Default::default() }).map(|(session, _)| session)
+        let (session, _) = self.create_attached(role, config, Attach { observer, ..Default::default() })?;
+        Ok(session)
     }
 
     /// `create` with everything a caller can put on a session; also whether it
@@ -906,7 +912,7 @@ impl EngineHost {
         role: SessionRole,
         config: SessionConfig,
         attach: Attach,
-    ) -> SessionResult<(Arc<dyn Session>, bool)> {
+    ) -> SessionResult<(Arc<Handle>, bool)> {
         let built = self.build(&config, &attach)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {

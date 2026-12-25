@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sweepersim_read_v1(
             }
             READ_POSES => {
                 let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<PoseRow>(), capacity as usize) };
-                open.poses(after, out).map(|count| (count, after + count as u64))
+                open.poses(after, out).map(|taken| (taken.count, taken.next))
             }
             READ_TRAIL if capacity as usize >= TRAIL_POINTS => {
                 let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<[f64; 2]>(), capacity as usize) };
@@ -296,6 +296,26 @@ pub unsafe extern "C" fn sweepersim_read_v1(
         let Some((count, after)) = read else { return -1 };
         unsafe { next.write(after) };
         count as c_int
+    }))
+    .unwrap_or(-2)
+}
+
+/// See `session.h`.
+///
+/// # Safety
+/// `session` is a live result of open; `now` is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sweepersim_wait_v1(session: *mut c_void, after: u64, now: *mut u64) -> c_int {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: a live session, by the caller's promise.
+        let Some(open) = (unsafe { session.cast::<AppSession>().as_ref() }) else { return -1 };
+        if now.is_null() {
+            return -1;
+        }
+        let new = open.wait(after);
+        // SAFETY: writable, by the caller's promise.
+        unsafe { now.write(new.unwrap_or(after)) };
+        c_int::from(new.is_some())
     }))
     .unwrap_or(-2)
 }

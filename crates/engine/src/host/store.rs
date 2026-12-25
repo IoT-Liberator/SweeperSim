@@ -168,6 +168,14 @@ impl EventStore {
         Cursor { session: self.key, next }
     }
 
+    /// Give `take` every event from the sequence number `since` on: where the
+    /// next visit begins, and how many of them were no longer held.
+    pub(crate) fn visit(&self, since: u64, mut take: impl FnMut(&EventEntry)) -> (u64, u64) {
+        let from = since.clamp(self.oldest, self.appended);
+        self.entries.range((from - self.oldest) as usize..).for_each(|(entry, _)| take(entry));
+        (self.appended, self.oldest.saturating_sub(since))
+    }
+
     pub(crate) fn query(&self, query: &EventQuery) -> SessionResult<EventPage> {
         let oldest = self.cursor(self.oldest);
         let tail = self.cursor(self.appended);

@@ -8,7 +8,7 @@
 //! into [`Shared`] at its barriers. Lock order: `Handle::control`, then
 //! `Shared::status`, then `Shared::store`. The owner never takes `control`.
 
-use super::{session_loop::RobotPlan, store::EventStore};
+use super::{pulse::Pulse, session_loop::RobotPlan, store::EventStore};
 use crate::observe::{readouts::Readouts, telemetry::Recorder};
 use crate::processor::{Inspect, Inspected};
 use crate::session::*;
@@ -110,6 +110,8 @@ pub(crate) struct Shared {
     pub status: Mutex<Status>,
     pub changed: Condvar,
     pub store: Mutex<EventStore>,
+    /// Beats whenever a reader may find something new.
+    pub pulse: Pulse,
 }
 
 /// Wall span of `MetricsQuery::Latest`.
@@ -175,6 +177,7 @@ impl Shared {
             }),
             changed: Condvar::new(),
             store: Mutex::new(EventStore::new(key, event_limit, processors)),
+            pulse: Pulse::default(),
         }
     }
 
@@ -199,6 +202,7 @@ impl Shared {
         drop(status);
         self.emit(clock.committed, StampTiming::Exact, None, Event::State(SessionState::Paused));
         self.changed.notify_all();
+        self.pulse.beat();
     }
 
     pub(crate) fn set_clock(&self, clock: Clock) {
@@ -241,6 +245,7 @@ impl Shared {
         }
         drop(status);
         self.changed.notify_all();
+        self.pulse.beat();
     }
 
     pub(crate) fn fail(&self, backend: &str, detail: String, clock: Clock) {
@@ -261,6 +266,7 @@ impl Shared {
         status.metrics.running(false);
         drop(status);
         self.changed.notify_all();
+        self.pulse.end();
     }
 
     pub(crate) fn set_counters(&self, counters: Vec<(String, u64)>) {
@@ -402,7 +408,6 @@ impl Handle {
         self.id
     }
 
-    #[cfg(test)]
     pub(crate) fn shared(&self) -> &Arc<Shared> {
         &self.shared
     }
@@ -540,6 +545,7 @@ impl Handle {
         status.metrics.running(true);
         drop(status);
         self.shared.emit(committed, self.capabilities.event_timing, None, Event::State(SessionState::Running));
+        self.shared.pulse.beat();
         self.send(&control, Command::Run(request))?;
         Ok(ticket)
     }
@@ -567,6 +573,7 @@ impl Handle {
         status.destroyed = true;
         drop(status);
         self.shared.changed.notify_all();
+        self.shared.pulse.end();
     }
 }
 
@@ -733,6 +740,7 @@ impl Session for Handle {
         let mut store = self.shared.store();
         *store = store.restarted(key, limit);
         drop(store);
+        self.shared.pulse.reopen();
         drop(status);
         drop(control);
         if started {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What an app does with a robot, through the five C functions of
+//! What an app does with a robot, through the C functions of
 //! `src/abi/session.h`.
 extern crate sweepersim_engine;
 #[path = "common/c_session.rs"]
@@ -116,6 +116,61 @@ fn every_choice_opens_with_its_own_robot() {
         }
     }
     assert!(opened > robots.len(), "{opened} sets opened");
+}
+
+/// Nobody reads anything, the text included, and every command returns.
+#[test]
+fn a_run_nobody_reads_is_commanded_all_the_same() {
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let library = files::built(&files::build_dir(), "minimal_universal");
+    let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum",
+        "slots": {"all": {"firmware_library": library}}});
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut session = Session::open(&config).unwrap();
+        session.command(&json!("start")).unwrap();
+        session.command(&json!("resume")).unwrap();
+        // Long past what the text holds.
+        while session.command(&json!("info")).unwrap()["ns"].as_u64().unwrap() < 5_000_000_000 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        for command in [json!("pause"), json!({"step": 1_000_000}), json!("resume"), json!("stop")] {
+            session.command(&command).unwrap();
+        }
+        done.send(()).unwrap();
+    });
+    ended.recv_timeout(std::time::Duration::from_secs(120)).expect("a command waits for a reader");
+}
+
+/// One thread that waits and reads gets every pose and is told of the end.
+#[test]
+fn a_reader_that_waits_needs_no_polling() {
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let library = files::built(&files::build_dir(), "minimal_universal");
+    let config = json!({"robot": "roborock_s50", "scene": scene, "pace": "maximum", "end_ns": 2_000_000_000u64,
+        "slots": {"all": {"firmware_library": library}}});
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut session = Session::open(&config).unwrap();
+        session.command(&json!("start")).unwrap();
+        session.command(&json!("resume")).unwrap();
+        let mut rows = [Pose::default(); 8];
+        let (mut news, mut cursor, mut last) = (0, 0, 0);
+        while let Some(now) = session.wait(news) {
+            news = now;
+            loop {
+                let (count, next) = session.take(2, cursor, &mut rows).unwrap();
+                cursor = next;
+                if count == 0 {
+                    break;
+                }
+                last = rows[count - 1].ns;
+            }
+        }
+        done.send((cursor, last)).unwrap();
+    });
+    let (rows, last) = ended.recv_timeout(std::time::Duration::from_secs(120)).expect("the run did not end");
+    assert_eq!((rows, last), (10, 2_000_000_000));
 }
 
 /// The rows of kind 2 (`session.h`): virtual time in nanoseconds, x, y, yaw.

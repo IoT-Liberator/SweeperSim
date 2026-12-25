@@ -424,10 +424,17 @@ impl<'a> Owner<'a> {
             self.publish_signals(seen.signals);
             self.shared.publish(seen.observation);
         }
+        self.shared.pulse.beat();
         Ok(())
     }
 
     fn handle(&mut self, command: Command) -> bool {
+        let goes_on = self.obey(command);
+        self.shared.pulse.beat();
+        goes_on
+    }
+
+    fn obey(&mut self, command: Command) -> bool {
         match command {
             Command::Run(RunUntil { deadline, reaching }) => {
                 self.awaited = reaching.map(|milestone| (milestone, self.robot.seek(milestone)));

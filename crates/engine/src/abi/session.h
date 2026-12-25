@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* The C interface an app runs a robot through: five functions.
+/* The C interface an app runs a robot through: six functions.
 
    Text goes in as NUL-terminated UTF-8 and comes out through a `write`
    callback, which borrows the bytes for the call and must not unwind.
@@ -8,11 +8,25 @@
    show; -1 the engine panicked, and `write` has had a sentence too.
 
    Ownership and threads: open makes a session that the caller owns until
-   close. command may be called from any thread, one call at a time; read from
-   one thread of its own, also while a command is in progress. open, command,
-   read and close may wait for the run, so never call them on a thread that
-   draws or answers input. close only when no other call is in progress: the
-   "stop" command ends a waiting read. */
+   close. command may be called from any thread, one call at a time; wait and
+   read from one thread of their own, also while a command is in progress. open,
+   command, wait, read and close may wait for the run, so never call them on a
+   thread that draws or answers input. close only when no other call is in
+   progress: the "stop" command ends a waiting wait or read.
+
+   What an app draws comes in two shapes.
+   Histories are rows in order of time. A reader passes its cursor, 0 at first
+   and then the value the last read stored in *next; each kind has a cursor of
+   its own. A run waits for no reader: the oldest rows go, and *next - after -
+   rows returned is how many went, or more, when the reader lags.
+   Latest states are one row or one block with a revision. A reader passes the
+   revision it has, 0 at first. *next is the current one: the state is in the
+   buffer, and as long as returned, when *next differs from `after`; while it
+   is the same, nothing is written.
+   Ids in rows are indices into lists of names this interface gives.
+
+   The reading thread needs no polling: it calls wait, then reads what it
+   draws, and ends when wait returns 0. */
 #ifndef SWEEPERSIM_SESSION_V1_H
 #define SWEEPERSIM_SESSION_V1_H
 #include <stddef.h>
@@ -94,33 +108,43 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
 int32_t sweepersim_command_v1(sweepersim_session *session, const char *command_json,
     sweepersim_write reply, void *user);
 
-/* The run's text: the lines an app draws from. For an MCU alone, one line of
-   JSON state at each sample, pause and input. */
-#define SWEEPERSIM_READ_TEXT 1u
-/* sweepersim_pose_v1 rows: where the robot truly is, in order of time. */
-#define SWEEPERSIM_READ_POSES 2u
-/* sweepersim_point_v1 rows: the whole trail of the poses, thinned where it is
-   old. The cursor is the trail's revision; capacity at least
-   SWEEPERSIM_TRAIL_POINTS. Returns 0 while the trail is the one at `after`. */
-#define SWEEPERSIM_READ_TRAIL 3u
-#define SWEEPERSIM_TRAIL_POINTS 16384u
+/* Wait until the run may have something new since `after`, 0 at first, and
+   store in *now the value to wait after next. Returns 1; 0 once the run has
+   ended and nothing has come since `after`; -1 for invalid arguments, -2 if
+   the engine panicked. */
+int32_t sweepersim_wait_v1(sweepersim_session *session, uint64_t after, uint64_t *now);
 
 /* The layout of a row is part of the function's version: it changes only with
-   sweepersim_read_v1 becoming another function. */
+   sweepersim_read_v1 becoming another function. Every layout has a fixed size,
+   and a buffer of rows is aligned to 8 bytes. Times named ns are virtual time
+   in nanoseconds since the start; places are the scene's metres, angles are
+   radians counterclockwise. */
+
+/* Latest state, and not a kind of rows: the run's text, the lines an app draws
+   from. For an MCU alone, one line of JSON state at each sample, pause and
+   input. Returns bytes; *next is after plus them. It waits until there is some
+   and returns 0 when the run has ended and everything was read. Once somebody
+   has read it, the run waits for a text that lags, but no command does. */
+#define SWEEPERSIM_READ_TEXT 1u
+
+/* History of sweepersim_pose_v1: where the robot truly is. */
+#define SWEEPERSIM_READ_POSES 2u
 typedef struct {
-    uint64_t ns;      /* virtual time */
-    double x, y, yaw; /* axle middle in the scene, metres and radians */
+    uint64_t ns;
+    double x, y, yaw; /* axle middle */
 } sweepersim_pose_v1;
+
+/* Latest state of sweepersim_point_v1 rows: the whole trail of the poses,
+   thinned where it is old; capacity at least SWEEPERSIM_TRAIL_POINTS. */
+#define SWEEPERSIM_READ_TRAIL 3u
+#define SWEEPERSIM_TRAIL_POINTS 16384u
 typedef struct { double x, y; } sweepersim_point_v1;
 
-/* Fill rows with up to capacity rows of `kind` (for the text, bytes) that
-   follow the cursor `after`, which is 0 at first and then the value the last
-   call stored in *next; each kind has a cursor of its own. Returns how many, -1
-   for invalid arguments, -2 if the engine panicked. The text waits until there
-   is some and returns 0 when the run has ended and everything was read; a text
-   that is not read holds the run back, and with it a command that waits for the
-   run, such as "pause". The other kinds never wait and return 0 where there is
-   nothing new. */
+/* Fill rows with up to capacity rows of `kind` (for the text, bytes) from the
+   cursor `after`, and store the next cursor or the revision in *next, as
+   above. Returns how many rows, -1 for invalid arguments, a cursor no read has
+   given or a buffer too small for a latest state, -2 if the engine panicked.
+   Only the text waits. */
 int32_t sweepersim_read_v1(sweepersim_session *session, uint32_t kind, uint64_t after,
     void *rows, uint32_t capacity, uint64_t *next);
 

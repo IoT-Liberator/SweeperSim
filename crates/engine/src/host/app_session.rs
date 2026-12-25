@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A run as a desktop app drives it: one session, and what the app draws from,
 //! as typed rows and as text. Opening and commanding may wait for the run, and
-//! `read` waits for text, so an app calls none of them on the thread that draws.
+//! `wait` and `read` wait for something new, so an app calls none of them on the
+//! thread that draws.
+//!
+//! What is drawn comes in two shapes: histories, rows in order of time that a
+//! reader takes with a cursor, and latest states, one row or block with a
+//! revision that says whether it changed. Reading them never waits for the run,
+//! and a run waits for none of them.
 
 use crate::{
-    host::{rows::Rows, Attach, EngineHost, HostSettings, PoseRow},
+    host::{feed::Feed, handle::Handle, Attach, EngineHost, HostSettings, PoseRow, Taken},
     observe::telemetry,
     robot_classes::roborock_s50::linux::{self, Report},
     session::*,
@@ -23,7 +29,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Text held for a reader that lags, before the run waits for it.
+/// Text held before the run waits for its reader, if it has one, or drops
+/// lines, if nobody has read.
 const TEXT_HELD: usize = 1 << 18;
 /// How long an input may take to be taken before its call returns.
 const ANSWER: Duration = Duration::from_secs(5);
@@ -41,6 +48,12 @@ struct Held {
     /// How many bytes the reader has taken.
     taken: u64,
     ended: bool,
+    /// Somebody has read, so the run waits for the reader.
+    read: bool,
+    /// Commands that wait for the run, which then waits for no reader.
+    commands: u32,
+    /// Lines dropped because nobody read them.
+    lost: u64,
     /// Nobody will read: what is written is dropped.
     abandoned: bool,
 }
@@ -61,6 +74,7 @@ impl Text {
         if after != held.taken {
             return None;
         }
+        held.read = true;
         while held.bytes.is_empty() && !held.ended {
             held = self.changed.wait(held).unwrap_or_else(|e| e.into_inner());
         }
@@ -71,6 +85,50 @@ impl Text {
         held.taken += count as u64;
         self.changed.notify_all();
         Some(count)
+    }
+
+    /// Append a line the run tells, waiting for a reader that lags unless a
+    /// command waits for the run.
+    fn tell(&self, line: &[u8]) {
+        let mut held = self.lock();
+        while held.bytes.len() >= TEXT_HELD && held.read && held.commands == 0 && !held.abandoned {
+            held = self.changed.wait(held).unwrap_or_else(|e| e.into_inner());
+        }
+        if held.abandoned {
+        } else if held.bytes.len() >= TEXT_HELD && !held.read && held.commands == 0 {
+            held.lost += 1;
+        } else {
+            if held.lost > 0 {
+                let lost = format!("TEXT_LOST lines={}\n", std::mem::take(&mut held.lost));
+                held.bytes.extend(lost.bytes());
+            }
+            held.bytes.extend(line);
+        }
+        drop(held);
+        self.changed.notify_all();
+    }
+
+    /// Append the line that answers a command, which waits for nobody.
+    fn answer(&self, line: &[u8]) {
+        self.set(|held| {
+            if !held.abandoned {
+                held.bytes.extend(line);
+            }
+        });
+    }
+
+    /// Until the value goes, the run waits for no reader.
+    fn let_run(&self) -> LetRun<'_> {
+        self.set(|held| held.commands += 1);
+        LetRun(self)
+    }
+}
+
+struct LetRun<'a>(&'a Text);
+
+impl Drop for LetRun<'_> {
+    fn drop(&mut self) {
+        self.0.set(|held| held.commands -= 1);
     }
 }
 
@@ -86,24 +144,13 @@ impl TextWriter {
         Self { text, part: Vec::new() }
     }
 
-    fn write_line(&self, bytes: &[u8]) {
-        let mut held = self.text.lock();
-        while held.bytes.len() >= TEXT_HELD && !held.abandoned {
-            held = self.text.changed.wait(held).unwrap_or_else(|e| e.into_inner());
-        }
-        if !held.abandoned {
-            held.bytes.extend(bytes);
-        }
-        drop(held);
-        self.text.changed.notify_all();
-    }
 }
 
 impl Write for TextWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.part.extend_from_slice(bytes);
         if let Some(end) = self.part.iter().rposition(|&b| b == b'\n') {
-            self.write_line(&self.part[..=end]);
+            self.text.tell(&self.part[..=end]);
             self.part.drain(..=end);
         }
         Ok(bytes.len())
@@ -129,7 +176,7 @@ impl Write for RunText {
 
 impl Drop for RunText {
     fn drop(&mut self) {
-        self.0.write_line(&self.0.part);
+        self.0.text.tell(&self.0.part);
         self.0.text.set(|held| held.ended = true);
     }
 }
@@ -153,10 +200,10 @@ pub struct RunState {
 
 pub struct AppSession {
     host: EngineHost,
-    session: Arc<dyn Session>,
+    session: Arc<Handle>,
     robot: String,
     text: Arc<Text>,
-    rows: Mutex<Rows>,
+    feed: Mutex<Feed>,
     map: crate::host::MapRequest,
     telemetry: Mutex<Option<telemetry::Writer>>,
     /// Where the run stood when it was stopped.
@@ -239,7 +286,7 @@ impl AppSession {
             session,
             robot,
             text,
-            rows: Mutex::default(),
+            feed: Mutex::default(),
             map,
             telemetry: Mutex::new(writer),
             ended: Mutex::new(None),
@@ -262,21 +309,25 @@ impl AppSession {
         self.text.read(after, out)
     }
 
-    /// The poses after the cursor `after`, which is 0 at first and then grows
-    /// by what each call returned; as many as there are, up to `out`. Never
-    /// waits for the run. `None` for a cursor that is not the reader's.
-    pub fn poses(&self, after: u64, out: &mut [PoseRow]) -> Option<usize> {
-        let mut rows = lock(&self.rows);
-        rows.pull(self.session.as_ref());
-        rows.poses(after, out)
+    /// Wait until the run may have something new since `after` (0 at first) and
+    /// give the number to wait after next; `None` once the run has ended and
+    /// nothing has come since `after`. One thread that waits here and then reads
+    /// needs no polling.
+    pub fn wait(&self, after: u64) -> Option<u64> {
+        self.session.shared().pulse.wait(after)
+    }
+
+    /// Where the robot has truly been: a history. `None` for a cursor no read
+    /// has given.
+    pub fn poses(&self, after: u64, out: &mut [PoseRow]) -> Option<Taken> {
+        lock(&self.feed).poses(&self.session.shared().store, after, out)
     }
 
     /// Give `copy` the whole trail of the poses and its revision, if it has
-    /// changed since the revision `after` (0 at first). Never waits for the run.
+    /// changed since the revision `after` (0 at first): a latest state.
     pub fn trail<T>(&self, after: u64, copy: impl FnOnce(&[[f64; 2]]) -> T) -> Option<(u64, T)> {
-        let mut rows = lock(&self.rows);
-        rows.pull(self.session.as_ref());
-        rows.trail(after).map(|(revision, points)| (revision, copy(points)))
+        let mut feed = lock(&self.feed);
+        feed.trail(&self.session.shared().store, after).map(|(revision, points)| (revision, copy(points)))
     }
 
     /// Where the run stood when [`stop`](Self::stop) ended it.
@@ -317,11 +368,11 @@ impl AppSession {
         }
         let mut line = linux::apps_line(&report);
         line.push('\n');
-        // Never refused: the text takes what is written or drops it.
-        let _ = TextWriter::new(self.text.clone()).write_line(line.as_bytes());
+        self.text.answer(line.as_bytes());
     }
 
     pub fn pause(&self) -> Result<(), String> {
+        let _run = self.text.let_run();
         let info = self.info()?;
         if info.state == SessionState::Running {
             self.session.pause(info.key, PauseCause::Requested).sentence()?;
@@ -363,6 +414,7 @@ impl AppSession {
 
     /// Run `length` of virtual time and return when paused.
     pub fn step(&self, length: VirtualDuration) -> Result<(), String> {
+        let _run = self.text.let_run();
         let info = self.info()?;
         // To the tick: that many after where the run stands.
         let deadline = VirtualTime(tick::ns(tick::from_ns(info.clock.committed.0.saturating_add(length.0))));
@@ -404,6 +456,7 @@ impl AppSession {
     /// Give `input` and wait for its outcome, where one comes without a run
     /// that has yet to be resumed. Driving ends a wait for a [`Milestone`].
     pub fn input(&self, input: Input) -> Result<(), String> {
+        let _run = self.text.let_run();
         if matches!(input, Input::Drive { .. }) {
             self.stop_waiting()?;
         }
@@ -440,11 +493,10 @@ impl AppSession {
         if let Some(ended) = self.ended() {
             return Ok(ended);
         }
+        let _run = self.text.let_run();
         let info = self.info()?;
         self.session.stop(info.key).sentence()?;
         let mut ended = self.state()?;
-        // What the run has told is kept before the session goes.
-        lock(&self.rows).pull(self.session.as_ref());
         let key = self.info()?.key;
         // Held while the session goes, so that nobody asks it where it stands.
         let mut cache = lock(&self.ended);
@@ -480,22 +532,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_that_is_not_read_holds_its_writer_until_it_is_read_or_abandoned() {
+    fn a_text_that_lags_holds_its_writer_but_no_command() {
         let text = Arc::new(Text::default());
-        let writer = TextWriter::new(text.clone());
-        writer.write_line(&vec![b'x'; TEXT_HELD]);
-        let held = std::thread::spawn(move || writer.write_line(b"more\n"));
-        std::thread::sleep(Duration::from_millis(50));
-        assert!(!held.is_finished(), "the writer waits for the reader");
+        let full = vec![b'x'; TEXT_HELD];
+        // Nobody reads: what does not fit is dropped.
+        text.tell(&full);
+        text.tell(b"dropped\n");
         let mut out = vec![0; TEXT_HELD];
         assert_eq!(text.read(0, &mut out), Some(TEXT_HELD));
+        // The reader hears how much is missing.
+        text.tell(&full);
+        let mut after = TEXT_HELD as u64;
+        let lost = b"TEXT_LOST lines=1\n".len();
+        assert_eq!(text.read(after, &mut out), Some(TEXT_HELD));
+        assert_eq!(&out[..lost], b"TEXT_LOST lines=1\n");
+        after += TEXT_HELD as u64;
+        assert_eq!(text.read(after, &mut out), Some(lost));
+        after += lost as u64;
+        // Somebody reads now: the writer waits for the reader.
+        text.tell(&full);
+        let writer = text.clone();
+        let held = std::thread::spawn(move || writer.tell(b"more\n"));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!held.is_finished(), "the writer waits for the reader");
+        // A command lets it go on.
+        let run = text.let_run();
         held.join().unwrap();
-        assert_eq!(text.read(TEXT_HELD as u64, &mut out), Some(5));
+        drop(run);
+        assert_eq!(text.read(after, &mut out), Some(TEXT_HELD));
         // A cursor that is not the reader's is refused.
         assert_eq!(text.read(0, &mut out), None);
-        let writer = TextWriter::new(text.clone());
-        writer.write_line(&vec![b'x'; TEXT_HELD]);
         text.set(|held| held.abandoned = true);
-        writer.write_line(b"dropped\n");
+        text.tell(&full);
+        text.tell(b"dropped\n");
     }
 }
