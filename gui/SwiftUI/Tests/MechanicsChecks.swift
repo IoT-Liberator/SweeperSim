@@ -89,7 +89,7 @@ extension SessionChecks {
       _ = rig.display(s, running: false, time: (0, 0))
       precondition(!rig.glowing && rig.bones["Beam"]?.isHidden != false)
 
-      let stage = MechanicsStage(robot: rig.staged, dark: false)
+      let stage = MechanicsStage(robot: rig, dark: false)
       let dock = stage.scene.rootNode.childNode(withName: "dock_stand", recursively: false)!
       let bounds = dock.childNodes[0].boundingBox
       precondition((bounds.max.z - bounds.min.z) > 70 && (bounds.max.z - bounds.min.z) < 130)
@@ -162,7 +162,7 @@ extension SessionChecks {
       try Data(sound.replacingOccurrences(of: sane, with: wrong).utf8).write(to: manifest)
       let mesh = try RobotMesh.read(file, library: runtime)
       let rig = try MechanicsRig(mesh: mesh, dark: true, library: runtime)
-      _ = MechanicsStage(robot: rig.staged, dark: true)
+      _ = MechanicsStage(robot: rig, dark: true)
       precondition(rig.station == nil && rig.bones["Scanner"] != nil, "\(name): not drawn from its shapes")
       precondition(mesh.fault?.contains("scene.json") == true, "\(name): \(mesh.fault ?? "nothing said")")
     }

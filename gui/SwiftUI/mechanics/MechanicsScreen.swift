@@ -264,7 +264,7 @@ private struct MechanicsScene: NSViewRepresentable {
 
   init(rig: MechanicsRig, camera: Binding<OrbitCamera>, dark: Bool, brushes: BrushLayer) {
     self.brushes = brushes
-    stage = MechanicsStage(robot: rig.staged, dark: dark)
+    stage = MechanicsStage(robot: rig, dark: dark)
     self.rig = rig
     self.camera = camera
     super.init(frame: .zero, options: nil)

@@ -25,23 +25,6 @@ struct OrbitCamera: Equatable {
   mutating func scale(_ factor: Double) { zoom = min(6, max(0.5, zoom * factor)) }
 }
 
-/// What the stage shows.
-@MainActor struct StagedRobot {
-  let root: SCNNode
-  let station: SCNNode?
-  /// Metres.
-  let radius, centre, aside: Float
-  let backdrop: [[Float]]?
-  let plate: SIMD3<Float>?
-}
-
-extension MechanicsRig {
-  var staged: StagedRobot {
-    StagedRobot(root: root, station: station, radius: radius, centre: centre, aside: aside,
-      backdrop: backdrop, plate: plate)
-  }
-}
-
 /// The dock is displayed beside the robot for inspection. Keep it outside
 /// the physics hierarchy: it must neither tilt with the chassis nor imply
 /// that the robot is seated or charging.
@@ -49,11 +32,11 @@ extension MechanicsRig {
   private typealias V = SIMD3<Float>
   let scene = SCNScene()
   let lens = SCNNode()
-  private let robot: StagedRobot
+  private let robot: MechanicsRig
   private let robotStand = SCNNode(), dockStand = SCNNode()
   private let robotShadow = SCNNode(), dockShadow = SCNNode()
 
-  init(robot: StagedRobot, dark: Bool) {
+  init(robot: MechanicsRig, dark: Bool) {
     self.robot = robot
     let world = scene.rootNode
     world.addChildNode(robotStand)

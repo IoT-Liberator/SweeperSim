@@ -5,9 +5,6 @@ import SceneKit
 /// Broad studio panels reflected in the enamel, spun trim and dark optical
 /// glass. Evaluate per fragment so highlights travel as the viewer orbits.
 @MainActor enum StudioFinish {
-  /// Where a material keeps the amount its softboxes were given.
-  static let softboxKey = "softbox"
-
   /// Panoramic strip lights move across the glass and metal as the view orbits.
   static let studio = NSImage(size: NSSize(width: 256, height: 128), flipped: false) { rect in
     let levels: [CGFloat] = [0.09, 0.16, 0.92, 0.1, 0.55, 0.1, 0.8, 0.15, 0.88, 0.15, 0.85, 0.12, 0.09]
@@ -17,7 +14,6 @@ import SceneKit
   }
 
   static func softboxes(_ material: SCNMaterial, amount: Float) {
-    material.setValue(amount, forKey: softboxKey)
     material.shaderModifiers = [.surface: """
       #pragma body
       float3 ray = reflect(-_surface.view, _surface.normal);
