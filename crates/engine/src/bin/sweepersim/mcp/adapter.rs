@@ -368,15 +368,12 @@ impl Adapter {
     fn input_send(&mut self, args: &Value) -> Answer<Value> {
         let live = self.idle(args)?;
         let (board, scene) = (live.board, live.recipe.scene.clone());
-        let radius = self.clearance();
-        let slots = self.processor_slots();
         let now = self.current.as_ref().map_or(0, |l| l.record.t_ns / 1_000_000);
         let at = args["at_ms"].as_u64();
         if at.is_some_and(|at| at < now) {
             return Err(invalid(format!("at_ms is in the past: virtual time is {now} ms.")));
         }
-        let floors = self.floor_sensors();
-        let input = build_input(args, &["session", "generation", "kind"], board, &scene, radius, &slots, &floors)?;
+        let input = build_input(args, &["session", "generation", "kind"], board, &scene, &self.facts())?;
         let ticket = self.send_input(input)?;
         let mut reply = envelope(self.current.as_ref().expect("open"));
         reply["ticket"] = json!(ticket);

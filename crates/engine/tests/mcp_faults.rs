@@ -64,6 +64,37 @@ fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
+/// A fault is offered at the parts a robot has, the ones its firmware is told
+/// of, and at no others.
+#[test]
+fn each_robot_is_offered_the_faults_of_its_own_parts() {
+    // The other robots are served as a matter of course.
+    let mut c = Client::new(&["--robot", "switchbot_k10_plus"]);
+    let parts = [
+        ("wall_follow", "wall_follow.code"),
+        ("dock_ir.left", "dock_ir.left.level"),
+        ("dock_ir.top", "dock_ir.top.level"),
+        ("dock_ir.right", "dock_ir.right.level"),
+        ("lidar", "lidar.duty"),
+        ("imu", "imu.gyro.x"),
+        ("bin", "bin.removed"),
+        ("cap", "cap.pressed"),
+    ];
+    for robot in sweepersim_robots::ROBOTS {
+        let names = sweepersim_engine::host::firmware_names(Some(robot.name)).unwrap();
+        let facts = sweepersim_engine::host::robot_facts(robot.name).unwrap();
+        let catalog = c.ok("sim_catalog", json!({"model":robot.name}));
+        let faults = catalog["faults"].as_array().unwrap();
+        let offered = |target: &str| faults.iter().any(|f| f["targets"].as_array().unwrap().iter().any(|t| t == target));
+        for (target, name) in parts {
+            assert_eq!(offered(target), names.contains(name), "{}: {target}", robot.name);
+        }
+        // One processor has no link to disturb.
+        assert_eq!(offered("link_both"), !facts.direct, "{}", robot.name);
+        assert!(faults.iter().all(|f| !f["targets"].as_array().unwrap().is_empty()), "{}: {faults:?}", robot.name);
+    }
+}
+
 #[test]
 fn actuators_and_faults_reach_the_pins() {
     let ws = Scratch::new("faults");

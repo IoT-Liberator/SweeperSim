@@ -79,9 +79,22 @@ pub fn fault_kinds() -> &'static [(&'static str, &'static [&'static str], &'stat
 }
 
 /// The targets of a fault of `kind`, whose list in [`fault_kinds`] is
-/// `listed`, on a robot with these processor slots and floor sensors.
-pub fn fault_targets<'a>(kind: &str, listed: &[&'a str], slots: &'a [String], floors: &'a [String]) -> Vec<&'a str> {
-    crate::physics::disturbances::targets(kind, listed, slots, floors)
+/// `listed`, on `robot`: those of the parts it has.
+pub fn fault_targets<'a>(kind: &str, listed: &[&'a str], robot: &'a RobotFacts) -> Vec<&'a str> {
+    let has = |target: &&str| match *target {
+        "wall_follow" => robot.wall_follow,
+        "lidar" => robot.lidar.is_some(),
+        "imu" => robot.imu,
+        "bin" => robot.bin_switch,
+        "cap" => robot.cap_switch,
+        // One processor has no link to disturb.
+        _ if target.starts_with("dock_ir.") => robot.dock_ir,
+        _ if target.starts_with("link_") => !robot.direct,
+        _ => true,
+    };
+    let mut targets = crate::physics::disturbances::targets(kind, listed, &robot.slots, &robot.floor_sensors);
+    targets.retain(has);
+    targets
 }
 
 fn all_faults() -> BTreeSet<String> {
@@ -386,6 +399,8 @@ pub struct RobotFacts {
     pub lidar: Option<(u64, f64, f64)>,
     /// Their names, in the description's order.
     pub floor_sensors: Vec<String>,
+    pub wall_follow: bool,
+    pub imu: bool,
     pub battery: bool,
     /// A station charges it, through contacts of its own.
     pub charging: bool,
@@ -414,6 +429,8 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         radius_m: robot.radius,
         lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),
         floor_sensors: robot.floor_names(),
+        wall_follow: crate::library_runner::names::wall_sensor(robot),
+        imu: crate::library_runner::names::imu(robot),
         battery: robot.charging.is_some(),
         charging: crate::library_runner::names::contacts(robot),
         dock_ir: crate::library_runner::names::receivers(robot),

@@ -66,13 +66,11 @@ impl Adapter {
         let inputs = scenario["inputs"].as_array().cloned().unwrap_or_default();
         let board = self.current.as_ref().is_some_and(|l| l.board);
         let scene = self.current.as_ref().expect("open").recipe.scene.clone();
-        let radius = self.clearance();
-        let slots = self.processor_slots();
-        let floors = self.floor_sensors();
+        let robot = self.facts();
         // Faults and bytes carry their own virtual time into the session;
         // buttons are pressed when the run gets there.
         for fault in scenario["faults"].as_array().into_iter().flatten() {
-            self.send_input(fault_input(fault, &scene, radius, &slots, &floors)?)?;
+            self.send_input(fault_input(fault, &scene, &robot)?)?;
         }
         let mut buttons = Vec::new();
         for input in &inputs {
@@ -80,7 +78,7 @@ impl Adapter {
             if args["kind"] == "button" {
                 buttons.push(args);
             } else {
-                self.send_input(build_input(&args, &["kind"], board, &scene, radius, &slots, &floors)?)?;
+                self.send_input(build_input(&args, &["kind"], board, &scene, &robot)?)?;
             }
         }
         buttons.sort_by_key(|i| i["at_ms"].as_u64());
@@ -94,7 +92,7 @@ impl Adapter {
                 self.advance(Some(at - now(self)), Vec::new(), tick)?;
             }
             args.as_object_mut().expect("checked").remove("at_ms");
-            self.send_input(build_input(&args, &["kind"], board, &scene, radius, &slots, &floors)?)?;
+            self.send_input(build_input(&args, &["kind"], board, &scene, &robot)?)?;
         }
         if total > now(self) {
             self.advance(Some(total - now(self)), until, tick)?;
@@ -170,16 +168,15 @@ impl Adapter {
                 recipe.duration_ms = scenario["duration_ms"].as_u64();
             }
             let facts = &self.model(&json!(recipe.model))?.facts;
-            let (radius, slots, floors) = (facts.radius_m, facts.slots.clone(), facts.floor_sensors.clone());
             for fault in scenario["faults"].as_array().into_iter().flatten() {
-                fault_input(fault, &recipe.scene, radius, &slots, &floors)?;
+                fault_input(fault, &recipe.scene, facts)?;
             }
             let duration = scenario["duration_ms"].as_u64().unwrap_or(10_000);
             for input in scenario["inputs"].as_array().into_iter().flatten() {
                 if input["at_ms"].as_u64().is_some_and(|at| at > duration) {
                     return Err(invalid("An input's at_ms lies after its scenario's duration_ms."));
                 }
-                build_input(&as_input(input)?, &["kind"], board, &recipe.scene, radius, &slots, &floors)?;
+                build_input(&as_input(input)?, &["kind"], board, &recipe.scene, facts)?;
             }
             check_conditions(scenario["until"].as_array().map_or(&[], Vec::as_slice), board)?;
             assert::validate(scenario["assert"].as_array().map_or(&[], Vec::as_slice))?;

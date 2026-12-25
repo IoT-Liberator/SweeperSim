@@ -24,21 +24,20 @@ impl Adapter {
         Ok(done)
     }
 
-    /// The room a placed robot needs: its shell.
-    pub(super) fn clearance(&self) -> f64 {
-        let model = self.current.as_ref().and_then(|l| self.models.iter().find(|m| m.facts.id == l.recipe.model));
-        model.map_or(0.0, |m| m.facts.radius_m)
+    /// The robot of the open session.
+    fn open_robot(&self) -> Option<&RobotFacts> {
+        let live = self.current.as_ref()?;
+        self.models.iter().find(|m| m.facts.id == live.recipe.model).map(|m| &m.facts)
+    }
+
+    /// [`Self::open_robot`], where the caller has seen that a session is open.
+    pub(super) fn facts(&self) -> RobotFacts {
+        self.open_robot().expect("a session's robot is one of the server's").clone()
     }
 
     /// The processor slots of the open session's robot.
     pub(super) fn processor_slots(&self) -> Vec<String> {
-        let model = self.current.as_ref().and_then(|l| self.models.iter().find(|m| m.facts.id == l.recipe.model));
-        model.map_or_else(Vec::new, |m| m.facts.slots.clone())
-    }
-
-    pub(super) fn floor_sensors(&self) -> Vec<String> {
-        let model = self.current.as_ref().and_then(|l| self.models.iter().find(|m| m.facts.id == l.recipe.model));
-        model.map_or_else(Vec::new, |m| m.facts.floor_sensors.clone())
+        self.open_robot().map_or_else(Vec::new, |robot| robot.slots.clone())
     }
 
     pub(super) fn send_input(&mut self, input: Value) -> Answer<String> {

@@ -26,9 +26,9 @@ impl Adapter {
             "slot_roles":roles(&model.facts.slots, ["application processor: navigates, wired to the lidar", "microcontroller: the motors and everything else"]),
             "docks":["sweepersim://dock/roborock_s50.sdf"],
             "names":"sweepersim://firmware-names lists every figure, input and output; a processor is given those of its robot that are wired to it.",
-            "faults":sweepersim_engine::host::fault_kinds().iter().map(|(kind, targets, values)| {
-                let targets = sweepersim_engine::host::fault_targets(kind, targets, &model.facts.slots, &model.facts.floor_sensors);
-                json!({"fault":kind,"targets":targets,"values":values})
+            "faults":sweepersim_engine::host::fault_kinds().iter().filter_map(|(kind, targets, values)| {
+                let targets = sweepersim_engine::host::fault_targets(kind, targets, &model.facts);
+                (!targets.is_empty()).then(|| json!({"fault":kind,"targets":targets,"values":values}))
             }).collect::<Vec<_>>(),
             "not_modeled":["magnetometer for firmware libraries","breakpoints","dust collection","communication faults between emulated processors on a board"],
             "link":{"modes":["between two processors with a firmware library each: bytes at the port's speed, with faults"]},

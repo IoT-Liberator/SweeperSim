@@ -210,15 +210,22 @@ pub(crate) fn receivers(robot: &Robot) -> bool {
     robot.charging.is_some() && !robot.model.dock_receivers.is_empty()
 }
 
+pub(crate) fn wall_sensor(robot: &Robot) -> bool {
+    robot.model.sensors.iter().any(|s| s.name == "wall_follow" && s.wall.is_some())
+}
+
+pub(crate) fn imu(robot: &Robot) -> bool {
+    robot.model.sensors.iter().any(|s| s.kind == "imu")
+}
+
 /// Whether the robot has the part behind `source`.
 fn has(robot: &Robot, source: Source) -> bool {
-    let wall = |s: &crate::robot::Sensor| s.name == "wall_follow" && s.wall.is_some();
     match source {
         Current(_) => robot.model.wheel_motor.is_some(),
-        Gyro(_) | Accel(_) => robot.model.sensors.iter().any(|s| s.kind == "imu"),
+        Gyro(_) | Accel(_) => imu(robot),
         // The code at a pin is known only for a board that is wired here.
         FloorCode(_) => crate::robot::board_wired(robot),
-        WallCode => robot.model.sensors.iter().any(wall),
+        WallCode => wall_sensor(robot),
         Cap => robot.model.lds_cap_trigger.is_some(),
         Bin => robot.switches.is_some(),
         BatteryVoltage | BatteryCurrent | BatteryTemperature => robot.charging.is_some(),
