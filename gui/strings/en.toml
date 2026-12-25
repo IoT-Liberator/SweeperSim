@@ -697,6 +697,7 @@ library_path = "The library path is invalid."
 live_stream = "Cannot read the live stream."
 model = "The robot model cannot be read."
 no_libraries = "Choose the firmware libraries."
+missing_file = { args = { file = "str" }, text = "{file} does not exist." }
 no_files = "Choose the scene and the files of both processors."
 no_robot = "The engine lists no robot."
 grid_only = "This scene only has a 2D grid."
@@ -817,8 +818,9 @@ version = { args = { file = "str", version = "int", own = "int" }, text = "{file
 board = { args = { name = "str", boards = "str", has = "str" }, text = "{name} is for the board {boards}; this robot has {has}." }
 processor = { args = { name = "str", can = "str", processor = "str" }, text = "{name} can be {can}, not {processor}." }
 registers_outdated = { args = { file = "str" }, text = "{file} is a register library with names that SweeperSim no longer has. Rebuild it with sweepersim_registers.h; only names changed." }
-is_firmware = { args = { file = "str" }, text = "{file} is a firmware library: give it as library:{file}." }
-is_registers = { args = { file = "str" }, text = "{file} is a register library: give it as registers:{file}." }
+is_firmware = { args = { file = "str" }, text = "{file} is a firmware library, not a register library. Use it as a firmware library." }
+is_registers = { args = { file = "str" }, text = "{file} is a register library, not a firmware library. Use it as a register library." }
+registers_other = { args = { file = "str", processor = "str" }, text = "{file} is not a register library for the {processor} of this robot.", comment = "processor is term.linux_cpu or term.mcu" }
 not_registers = { args = { file = "str" }, text = "{file} does not export sweepersim_register_library_v1_supports, so it is not a register library." }
 
 [engine.image]
