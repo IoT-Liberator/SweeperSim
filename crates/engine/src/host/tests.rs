@@ -774,3 +774,13 @@ fn the_catalog_tells_the_keys_and_what_an_image_shows() {
         assert!(why.contains("RK3308") && why.contains("ARM64"), "{why}");
     }
 }
+
+/// The K10+'s description has another robot's charging contacts and dock
+/// receivers for its body's sake, and says so: no run is told of them.
+#[test]
+fn parts_that_only_stand_in_are_not_the_robots() {
+    let listed = EngineHost::new(HostSettings::default()).catalog(&[]).unwrap();
+    let k10 = listed.iter().find(|r| r.model.id == "switchbot_k10_plus").unwrap();
+    assert!(k10.geometry.dock_receivers.is_empty());
+    assert_eq!(robot_facts("switchbot_k10_plus").unwrap().contacts_ahead_m, None);
+}

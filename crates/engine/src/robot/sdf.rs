@@ -254,7 +254,9 @@ impl Robot {
             pitch: std::f64::consts::TAU * wheel / ticks,
             radius,
             shell_x: -axle,
-            contacts_ahead_m: pads.map(|[left, right]| (left[0] + right[0]) / 2.0 - axle),
+            contacts_ahead_m: pads
+                .filter(|_| !stands_in(&model, "charging_contacts"))
+                .map(|[left, right]| (left[0] + right[0]) / 2.0 - axle),
             drive_limits: drive_limits(&model)?,
             cliff,
             lidar,
@@ -472,8 +474,20 @@ fn processors(model: &Element) -> Result<(Vec<ProcessorSpec>, Option<bool>), Str
     Ok((all, tightly_coupled))
 }
 
-/// The `sim:position` of every `sim:docking_ir_system` receiver; none without one.
+/// Whether the `sim:sensors` element `part` says `stand_in="true"`: its places
+/// are another robot's, there for the body's sake, and the robot is not told
+/// as having them.
+fn stands_in(model: &Element, part: &str) -> bool {
+    let part = model.sim("sensors").and_then(|s| s.sim(part));
+    part.is_ok_and(|part| part.node.attribute("stand_in") == Some("true"))
+}
+
+/// The `sim:position` of every `sim:docking_ir_system` receiver that is the
+/// robot's own; none without one.
 fn dock_receivers(model: &Element) -> Result<Vec<[f64; 3]>, String> {
+    if stands_in(model, "docking_ir_system") {
+        return Ok(Vec::new());
+    }
     let Ok(list) = model.sim("sensors").and_then(|s| s.sim("docking_ir_system")).and_then(|s| s.sim("receivers")) else {
         return Ok(Vec::new());
     };

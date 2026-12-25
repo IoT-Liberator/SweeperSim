@@ -675,14 +675,15 @@
     <sim:sensors>
       <!-- The dust bin's switch. -->
       <sim:switches/>
-      <sim:charging_contacts>
+      <!-- The contacts' places are unconfirmed: they only stand in. -->
+      <sim:charging_contacts stand_in="true">
         <sim:size>0.02 0.012</sim:size>
         <sim:left>0.095 0.03 0</sim:left>
         <sim:right>0.095 -0.03 0</sim:right>
       </sim:charging_contacts>
       <!-- The station and docking are not modelled correctly: these places and
            apertures are another robot's pattern, so that the body has them. -->
-      <sim:docking_ir_system>
+      <sim:docking_ir_system stand_in="true">
         <sim:max_detection_range>3</sim:max_detection_range>
         <sim:receivers>
           <sim:front_center>

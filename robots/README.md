@@ -21,6 +21,8 @@ The directory name is only a path. `--robot`, the C interfaces and the MCP serve
 
 The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations.
 
+`sim:charging_contacts` and `sim:docking_ir_system` may say `stand_in="true"`: their places are another robot's, there for the body's sake. Such a robot shows no receivers and no distance to a station.
+
 ## Processors, board and profile
 
 Three `sim:` elements inside `<model>` say what the robot is made of:
