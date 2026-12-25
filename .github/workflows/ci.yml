@@ -60,13 +60,21 @@ jobs:
         run: |
           base=$(git merge-base origin/main HEAD)
           git worktree add "$RUNNER_TEMP/base" "$base"
-          # A base from before the caller existed gets this one.
+          # One caller drives both builds.
           caller=crates/engine/examples/same-call.rs
-          [ -f "$RUNNER_TEMP/base/$caller" ] || install -D "$caller" "$RUNNER_TEMP/base/$caller"
+          install -D "$caller" "$RUNNER_TEMP/base/$caller"
           (cd "$RUNNER_TEMP/base" &&
             cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-engine --bins --example same-call &&
+            if [ -f crates/engine/examples/duty-replay.rs ]; then
+              cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-engine --example duty-replay
+            else
+              # For a base with `sweepersim-bench`; goes once main has crates/engine/examples/duty-replay.rs.
+              mkdir -p "$GITHUB_WORKSPACE/target/base/release/examples" &&
+              printf '#!/bin/sh\nexec "${0%%/*}/../sweepersim-bench" --replay-duty "$1"\n' > "$GITHUB_WORKSPACE/target/base/release/examples/duty-replay" &&
+              chmod +x "$GITHUB_WORKSPACE/target/base/release/examples/duty-replay"
+            fi &&
             { cargo build --release --locked --target-dir "$GITHUB_WORKSPACE/target/base" -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers || echo "The base has no libraries for the reference runs."; })
-          cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers
+          cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call --example duty-replay -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers
           cargo test --release --locked -p sweepersim-compare-runs -- --include-ignored
           declared=$(git log --format='%(trailers:key=Recordings-change,valueonly)' "$base"..HEAD)
           cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release "$declared"

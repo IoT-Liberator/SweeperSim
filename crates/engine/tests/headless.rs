@@ -14,7 +14,7 @@
 //!
 //! where the boot directory is two levels above `SWEEPERSIM_FIRMWARE`, the Unicorn
 //! directory holds `libunicorn.2.dylib` and its shims, and the reference log
-//! is a 60 s `sweepersim-bench --allwinner-r16-native` run of the same images and the same scene
+//! is the events of a 60 s `sweepersim run` of the same images and the same scene
 //! (parallel, unpaced): a scene with a mesh gives other runs than its grid.
 //! The worker is taken from `SWEEPERSIM_UNICORN_WORKER`, else from beside `sweepersim`
 //! in the same target directory.
@@ -22,7 +22,7 @@
 #[path = "common/files.rs"]
 mod files;
 
-use sweepersim_engine::host::{robot_model, EngineHost, HostSettings};
+use sweepersim_engine::host::{robot_model, EngineHost, EventFile, HostSettings};
 use sweepersim_engine::session::*;
 use std::{
     collections::BTreeMap,
@@ -82,22 +82,20 @@ fn sweepersim_runs_the_native_example_for_minutes_deterministically() {
     let mut outputs = Vec::new();
     for run in 0..2 {
         let events = scratch(&format!("native-{run}.ndjson"));
-        let text = scratch(&format!("native-{run}.log"));
         let mut args = native_args(library, scene);
         args.extend(["--for", "180s", "--pace", "max", "--press-start-at", "1s"]);
-        args.extend(["--output", events.to_str().unwrap(), "--observer-text", text.to_str().unwrap()]);
+        args.extend(["--output", events.to_str().unwrap()]);
         let (code, stderr) = sweepersim(&args);
         assert_eq!(code, 0, "{stderr}");
-        outputs.push((std::fs::read_to_string(&events).unwrap(), std::fs::read(&text).unwrap()));
+        outputs.push(std::fs::read_to_string(&events).unwrap());
     }
     let records = |text: &str| -> Vec<String> {
         text.lines().filter(|l| !l.starts_with("{\"record\":\"summary\"")).map(String::from).collect()
     };
     let (first, second) = (&outputs[0], &outputs[1]);
-    assert_eq!(records(&first.0), records(&second.0), "typed outputs differ between runs");
-    assert_eq!(first.1, second.1, "observer text differs between runs");
+    assert_eq!(records(first), records(second), "recordings differ between runs");
 
-    let summary = first.0.lines().last().unwrap();
+    let summary = first.lines().last().unwrap();
     assert!(summary.contains("\"reason\":\"end\""), "{summary}");
     assert!(summary.contains("\"exit_code\":0"), "{summary}");
     assert!(summary.contains("\"events_skipped\":0"), "{summary}");
@@ -109,7 +107,7 @@ fn sweepersim_runs_the_native_example_for_minutes_deterministically() {
     assert_eq!(number_after(summary, "physics_requests"), 216_001.0);
     assert!(number_after(summary, "real_time_ratio") > 1.0, "{summary}");
     // The press landed at exactly 1 s and the robot then moved around.
-    let lines: Vec<&str> = first.0.lines().collect();
+    let lines: Vec<&str> = first.lines().collect();
     assert!(lines.iter().any(|l| l.contains("\"t_ns\":1000000000,") && l.contains("\"panel.key.start\"") && l.contains("\"level\":true")));
     assert!(lines.iter().any(|l| l.contains("\"t_ns\":1250000000,") && l.contains("\"panel.key.start\"") && l.contains("\"level\":false")));
     let truth: Vec<(f64, f64)> = lines
@@ -502,17 +500,33 @@ fn private() -> Private {
     }
 }
 
-/// Lines a run of the same inputs must reproduce: host-time lines and the
-/// worker's IPC line removed, the banner's last field (how the AP is
-/// hosted) dropped.
-fn guest_lines(text: &str) -> Vec<String> {
-    text.lines()
-        .filter(|l| !["CORE ", "CPU ", "SYNC ", "IPC "].iter().any(|prefix| l.starts_with(prefix)))
-        .map(|l| match l.strip_prefix("UNICORN ") {
-            Some(_) => l.rsplit_once(" · ").map_or(l, |(head, _)| head).to_string(),
-            None => l.to_string(),
+/// Events a run of the same inputs must reproduce: those that carry host time
+/// removed, and of the emulator's banner its last field (how the AP is hosted).
+fn guest_lines(recording: &str) -> Vec<String> {
+    let host = ["CORE ", "CPU ", "SYNC ", "IPC "];
+    recording
+        .lines()
+        .filter(|line| line.starts_with(r#"{"record":"event""#))
+        .filter(|line| !host.iter().any(|head| line.contains(&format!(r#""text":"{head}"#))))
+        .map(|line| {
+            // The number of an event counts those left out too.
+            let line = line.split_once(r#""t_ns":"#).map_or(line, |(_, rest)| rest);
+            match line.contains(r#""text":"UNICORN "#) {
+                true => line.rsplit_once(" · ").map_or(line, |(head, _)| head).to_string(),
+                false => line.to_string(),
+            }
         })
         .collect()
+}
+
+/// The recording of what `session` has published.
+fn recorded(session: &dyn Session) -> String {
+    let info = session.info().unwrap();
+    let mut bytes = Vec::new();
+    let mut file = EventFile::begin(&mut bytes, &info).unwrap();
+    file.take(session, info.key, |_| {}).unwrap();
+    drop(file);
+    String::from_utf8(bytes).unwrap()
 }
 
 #[test]
@@ -520,18 +534,18 @@ fn guest_lines(text: &str) -> Vec<String> {
 fn vendor_images_through_sweepersim_match_the_reference_run() {
     let p = private();
     let reference = std::fs::read_to_string(std::env::var_os("SWEEPERSIM_REF_60_LOG").expect("set SWEEPERSIM_REF_60_LOG")).unwrap();
-    let (events, text) = (scratch("vendor.ndjson"), scratch("vendor.log"));
+    let events = scratch("vendor.ndjson");
     let unicorn = p.unicorn.join(if cfg!(windows) { "unicorn.dll" } else { "libunicorn.2.dylib" });
     let args = [
         "run", "--root", p.root.to_str().unwrap(), "--firmware", p.firmware.to_str().unwrap(),
         "--scene", p.scene.to_str().unwrap(), "--unicorn-library", unicorn.to_str().unwrap(),
         "--shim-dir", p.unicorn.to_str().unwrap(), "--unicorn-worker", p.worker.to_str().unwrap(),
         "--for", "60s", "--pause-at", "30s", "--pause-hold", "2s",
-        "--output", events.to_str().unwrap(), "--observer-text", text.to_str().unwrap(),
+        "--output", events.to_str().unwrap(),
     ];
     let (code, stderr) = sweepersim(&args);
     assert_eq!(code, 0, "{stderr}");
-    assert_eq!(guest_lines(&std::fs::read_to_string(text).unwrap()), guest_lines(&reference));
+    assert_eq!(guest_lines(&std::fs::read_to_string(events).unwrap()), guest_lines(&reference));
 }
 
 #[test]
@@ -545,7 +559,6 @@ fn a_native_session_beside_an_emulated_one_matches_its_solo_run() {
         unicorn_worker: Some(p.worker.clone()),
     }));
     let solo = native_run(&host, 600, S);
-    let text = scratch("beside.log");
     let mut config = native_config(60);
     config.scene.asset = p.scene.clone();
     config.slots = [
@@ -554,19 +567,17 @@ fn a_native_session_beside_an_emulated_one_matches_its_solo_run() {
     ]
     .into_iter()
     .collect();
-    let observer = Box::new(std::fs::File::create(&text).unwrap());
-    let emulated = host
-        .create_observed(SessionRole::Independent, config, Some(observer))
-        .unwrap();
+    let emulated = host.create(SessionRole::Independent, config).unwrap();
     let key = emulated.info().unwrap().key;
     emulated.start(key).unwrap();
     let ticket = emulated.run_until(key, RunUntil { deadline: Some(VirtualTime(60 * S)), ..RunUntil::default() }).unwrap();
     // The native session runs its 600 s while the board runs its 60 s.
     let beside = native_run(&host, 600, S);
     assert_eq!(wait(emulated.as_ref(), ticket).reason, StopReason::End);
+    let events = recorded(emulated.as_ref());
     host.destroy(key).unwrap();
     assert_eq!(beside, solo);
-    assert_eq!(guest_lines(&std::fs::read_to_string(text).unwrap()), guest_lines(&reference));
+    assert_eq!(guest_lines(&events), guest_lines(&reference));
 }
 
 /// Two boards in one process at the same time: each emulated session starts
@@ -595,39 +606,34 @@ fn two_emulated_sessions_at_once_each_match_their_solo_run() {
         .collect();
         config
     };
-    let runs: Vec<_> = ["twin-a.log", "twin-b.log"]
-        .into_iter()
-        .map(|name| {
-            let text = scratch(name);
-            let observer = Box::new(std::fs::File::create(&text).unwrap());
-            let session = host
-                .create_observed(SessionRole::Independent, config(), Some(observer))
-                .unwrap();
+    let runs: Vec<_> = (0..2)
+        .map(|_| {
+            let session = host.create(SessionRole::Independent, config()).unwrap();
             let key = session.info().unwrap().key;
-            (session, key, text)
+            (session, key)
         })
         .collect();
     // Both run at once: each started before either is waited for.
     let tickets: Vec<_> = runs
         .iter()
-        .map(|(session, key, _)| {
+        .map(|(session, key)| {
             session.start(*key).unwrap();
             session.run_until(*key, RunUntil { deadline: Some(VirtualTime(60 * S)), ..RunUntil::default() }).unwrap()
         })
         .collect();
     let mut workers = Vec::new();
-    for ((session, key, text), ticket) in runs.iter().zip(tickets) {
+    for ((session, key), ticket) in runs.iter().zip(tickets) {
         assert_eq!(wait(session.as_ref(), ticket).reason, StopReason::End);
+        let events = recorded(session.as_ref());
         host.destroy(*key).unwrap();
-        let log = std::fs::read_to_string(text).unwrap();
-        let pid = log
+        let pid = events
             .lines()
-            .find_map(|line| line.strip_prefix("IPC sweepersim-unicorn-worker pid="))
+            .find_map(|line| Some(line.split_once("\"text\":\"IPC sweepersim-unicorn-worker pid=")?.1))
             .and_then(|rest| rest.split_whitespace().next())
             .map(String::from)
             .expect("an IPC line naming the worker");
         workers.push(pid);
-        assert_eq!(guest_lines(&log), guest_lines(&reference), "{}", text.display());
+        assert_eq!(guest_lines(&events), guest_lines(&reference));
     }
     assert_ne!(workers[0], workers[1], "each session has its own worker");
 }

@@ -190,7 +190,7 @@ fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) -> Option<Val
             json!({"kind":"input_applied","input":name})
         }
         Event::Fault { slot, detail, .. } => json!({"kind":"fault","slot":slot.as_ref().map(|s| &s.0),"text":detail}),
-        // The board's observer lines; the pose reaches the samples instead.
+        // A board logs its rays and poses; the poses reach the samples instead.
         Event::Log(text) if text.starts_with("SCAN_RAYS") || text.starts_with("POSE ") => return None,
         Event::Log(text) if text.starts_with("LINK ") => {
             let mut frame: Value = serde_json::from_str(&text["LINK ".len()..]).ok()?;
@@ -614,13 +614,16 @@ impl Worker {
     fn input(&mut self, command: &Value) {
         let input = match command["bytes"].as_array() {
             Some(bytes) => Input::Bus {
-                channel: ChannelId(format!("{}.uart0.rx", self.slots[0])),
+                channel: ChannelId(command["port"].as_str().map_or_else(|| format!("{}.uart0.rx", self.slots[0]), str::to_owned)),
                 bytes: bytes.iter().filter_map(Value::as_u64).map(|b| b as u8).collect(),
                 spacing: None,
             },
-            None => Input::Button {
-                id: command["button"].as_str().unwrap_or("").into(),
-                hold: VirtualDuration(command["hold_ns"].as_u64().unwrap_or(0)),
+            None => match command["forward_m_s"].as_f64() {
+                Some(forward_m_s) => Input::Drive { forward_m_s, yaw_rad_s: command["yaw_rad_s"].as_f64().unwrap_or(0.0) },
+                None => Input::Button {
+                    id: command["button"].as_str().unwrap_or("").into(),
+                    hold: VirtualDuration(command["hold_ns"].as_u64().unwrap_or(0)),
+                },
             },
         };
         let input = match command["fault"].as_str() {

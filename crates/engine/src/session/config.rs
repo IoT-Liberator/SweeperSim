@@ -215,7 +215,7 @@ pub enum StartPose {
 
 /// The options of an emulated board: of its Linux processor and of a test
 /// bench. A session without such a board refuses one that is set.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct BoardOptions {
     /// How much guest code a 0.5 ms slice of AP time buys, as a multiple of
     /// the original model's (see `ApSpeed`; the default is 4).
@@ -233,6 +233,11 @@ pub struct BoardOptions {
     /// start, and at which it then lands exactly. A board that boots Linux
     /// takes no other timed input but faults.
     pub start_press_at: Option<VirtualTime>,
+    /// Write what the Linux processor receives, with the true pose, to this
+    /// file, for `sweepersim-slam-replay`.
+    pub record_slam: Option<PathBuf>,
+    /// The MCU alone: nothing stands in for the Linux processor on its link.
+    pub without_stand_in: bool,
 }
 
 /// The options of a session of firmware libraries.

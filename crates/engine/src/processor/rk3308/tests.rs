@@ -260,7 +260,7 @@ fn a_stock_linux_boots_on_the_rk3308_adapter_and_powers_off() {
 
 #[test]
 #[ignore = "creates a VM and needs the built worker"]
-fn a_run_an_app_starts_keeps_its_text_open() {
+fn a_run_an_app_starts_goes_on_until_it_is_stopped() {
     use crate::{host::AppSession, session::*};
     let files = Files::new("app");
     let kernel = ImageArtifacts::Kernel {
@@ -279,15 +279,15 @@ fn a_run_an_app_starts_keeps_its_text_open() {
     let (ended, end) = std::sync::mpsc::channel();
     let reader = run.clone();
     std::thread::spawn(move || {
-        let (mut after, mut out) = (0, vec![0; 4096]);
-        while let Some(count @ 1..) = reader.read(after, &mut out) {
-            after += count as u64;
+        let mut after = 0;
+        while let Some(now) = reader.wait(after) {
+            after = now;
         }
         let _ = ended.send(());
     });
     let open = end.recv_timeout(std::time::Duration::from_secs(2));
-    assert!(open.is_err(), "the text ended while the run goes: {:?}", run.state());
+    assert!(open.is_err(), "the run ended while it should go on: {:?}", run.state());
     assert_eq!(run.state().unwrap().state, SessionState::Running);
     assert_eq!(run.stop().unwrap().error, None);
-    end.recv_timeout(std::time::Duration::from_secs(10)).expect("the text ends with the run");
+    end.recv_timeout(std::time::Duration::from_secs(10)).expect("the run ends when it is stopped");
 }

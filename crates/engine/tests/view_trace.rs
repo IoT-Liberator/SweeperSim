@@ -37,7 +37,6 @@ impl Span {
     }
 }
 extern "C" {
-    fn sweepersim_native_view_events_v1(p: *const u8, n: u32, k: u32, out: *mut Event, cap: u32) -> i32;
     fn sweepersim_native_view_trace_create_v1() -> Handle;
     fn sweepersim_native_view_trace_free_v1(t: Handle);
     fn sweepersim_native_view_trace_push_v1(
@@ -56,42 +55,6 @@ extern "C" {
         write: unsafe extern "C" fn(Handle, *const u8, u32),
         ctx: Handle,
     ) -> i32;
-}
-#[test]
-fn exact_wire_both_sides_and_rejected_inputs_do_not_mutate_output() {
-    let line = b"LINUX_EVENTS [[18446744073709551615,13,32,24], [17, 14,3,3300]]";
-    let mut out = [[0; 4]; 2];
-    unsafe {
-        for (kind, capacity, expected) in [(0, 0, 2), (1, 2, -1), (2, 1, 2)] {
-            assert_eq!(
-                sweepersim_native_view_events_v1(
-                    line.as_ptr(),
-                    line.len() as u32,
-                    kind,
-                    out.as_mut_ptr(),
-                    capacity
-                ),
-                expected
-            );
-            assert_eq!(out, [[0; 4]; 2]);
-        }
-        for bad in [
-            "MCU_EVENTS [[1,2,3]]",
-            "MCU_EVENTS [[1,2,3,4],]",
-            "MCU_EVENTS [[18446744073709551616,0,1,0]]",
-        ] {
-            assert_eq!(
-                sweepersim_native_view_events_v1(bad.as_ptr(), bad.len() as u32, 0, out.as_mut_ptr(), 2),
-                -1
-            );
-        }
-        assert_eq!(out, [[0; 4]; 2]);
-        assert_eq!(
-            sweepersim_native_view_events_v1(line.as_ptr(), line.len() as u32, 2, out.as_mut_ptr(), 2),
-            2
-        );
-        assert_eq!(out, [[u64::MAX, 13, 32, 24], [17, 14, 3, 3300]]);
-    }
 }
 #[test]
 fn batch_larger_than_retention_same_tick_console_and_two_sessions() {

@@ -37,7 +37,7 @@ if ((test_ui)); then
     if ((build_board)); then
         SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/linux" cargo test "${cargo_args[@]}" -p sweepersim-unicorn-worker -- --include-ignored --test-threads=1
     fi
-    cargo test "${cargo_args[@]}" -p sweepersim-engine --test view_rig --test view_trace --test view_stream
+    cargo test "${cargo_args[@]}" -p sweepersim-engine --test view_rig --test view_trace
     cargo test "${cargo_args[@]}" -p sweepersim-engine --lib default_scene
     cargo test "${cargo_args[@]}" --manifest-path gui/shared/Cargo.toml
     gcc -std=c11 -Wall -Wextra -Werror crates/engine/tests/view_abi.c -Ltarget/release -lsweepersim_engine -lm \

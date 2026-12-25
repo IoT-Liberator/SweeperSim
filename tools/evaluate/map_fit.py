@@ -55,7 +55,7 @@ def analyze(run, scene_path, fit_until=450, pose_lag="auto", truth_cache=None):
     grid-based percentage stays in each row as wall_agreement_grid_percent.
     The pose calibration and the position/heading errors do not use the wall
     truth; the best_transform search does (it maximises agreement with it)."""
-    run = Path(run); truth = poses(run / 'run.log'); sc = scene(scene_path)
+    run = Path(run); truth = poses(run / 'run.ndjson'); sc = scene(scene_path)
     wt = scene_truth(sc, scene_path, truth_cache)
     print('wall truth:', json.dumps(wt['info']), file=sys.stderr)
     dumps = []

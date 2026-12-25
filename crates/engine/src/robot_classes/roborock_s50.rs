@@ -12,8 +12,9 @@ pub(crate) mod link;
 pub(crate) mod mcu;
 mod options;
 mod session;
+mod peripheral_words;
 
-pub(crate) use options::{Bench, Desk, MapRequest, Options};
+pub(crate) use options::{MapRequest, Options};
 
 use super::{library::LibraryRobot, Class, Processors, Robot, SessionOption, Setup};
 use crate::{
@@ -28,9 +29,9 @@ fn takes(robot: &Description, images: &BTreeMap<SlotId, SlotImage>) -> &'static 
     use SessionOption::*;
     let [linux, _] = crate::host::board_slots(robot);
     match images.get(&SlotId(linux)) {
-        None => &[SampleInterval, BoardAccess],
+        None => &[SampleInterval, BoardAccess, StandIn],
         Some(SlotImage::RegisterLibrary { .. }) => &[SerialCoupling, BoardAccess],
-        Some(_) => &[SerialCoupling, BoardAccess, Speed, MapSaving, MagneticField, TimedPress],
+        Some(_) => &[SerialCoupling, BoardAccess, Speed, MapSaving, MagneticField, TimedPress, SlamRecording],
     }
 }
 

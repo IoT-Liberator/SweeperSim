@@ -94,7 +94,7 @@ The S50's board needs the first three beside its motion processor. A pin that a 
 
 Of the four panel lamp outputs, `lamp_0` to `lamp_3`, the MCU bench reports the share of a period each is commanded high (`panelHighPct`), which is not a light measurement; lamp colour, position and active polarity are unverified. PC8 is an output that has been observed high and PE13 a floating input; what they connect to is unknown.
 
-In `sweepersim-bench --live`, `service-rx HEX` queues bytes on USART1 at the programmed baud rate (8N1).
+`sweepersim run --send mcu.usart1.rx=HEX` queues bytes on USART1 of an MCU that runs alone, at the baud rate its firmware has set (8N1).
 
 ## The list
 

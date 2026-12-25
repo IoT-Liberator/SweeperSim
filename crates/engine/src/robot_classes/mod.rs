@@ -29,7 +29,7 @@ use crate::{
         VirtualTime,
     },
 };
-use std::{collections::BTreeMap, io::Write, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Why an emulated MCU does not take another kind of image.
 pub(crate) const RAW_MCU_IMAGE_ONLY: &str = "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet";
@@ -61,8 +61,6 @@ pub(crate) struct Setup {
     pub readouts: Arc<Readouts>,
     pub battery_soc: Option<f64>,
     pub trace: bool,
-    /// The apps' observer text goes here.
-    pub observer: Option<Box<dyn Write + Send>>,
     /// Where telemetry is recorded.
     pub telemetry: Option<Recorder>,
     /// The wall-clock pace asked for, for a robot that holds it by itself.
@@ -189,12 +187,16 @@ pub(crate) enum SessionOption {
     Seed,
     /// How often ground-truth and actuator samples are published.
     SampleInterval,
+    /// The stand-in on the link of an MCU without its Linux processor.
+    StandIn,
     /// Two chips taking turns instead of running beside each other.
     SerialCoupling,
     /// The guest code a slice of an emulated Linux buys.
     Speed,
     /// The phone app's "Map saving" of an emulated Linux.
     MapSaving,
+    /// The record of what an emulated Linux receives.
+    SlamRecording,
     /// The magnetic field an emulated Linux reads.
     MagneticField,
     /// The sensor view and the free deadlines of a test bench.

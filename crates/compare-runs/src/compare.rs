@@ -3,7 +3,7 @@
 use crate::rows::Run;
 use std::{fs, path::Path};
 
-/// The status lines that carry host times beside what must be the same.
+/// The logged status lines that carry host times beside what must be the same.
 const STATUS: [&str; 3] = ["CPU ", "IPC ", "SYNC "];
 const HOST: [&str; 8] = [
     "wall",
@@ -21,7 +21,9 @@ fn whole(run: &Run, ext: &str, bytes: &[u8]) -> bool {
         // Silence is a fair thing for firmware to say.
         "err" => true,
         "tlm" => bytes.starts_with(b"RSimTLM") && bytes.ends_with(b"RSimIDX1"),
-        "out" => bytes.strip_suffix(b"\n").is_some_and(|text| {
+        // Beside a recording of events, what a program prints is rows of values.
+        "out" if run.files.contains(&"ev") => bytes.ends_with(b"\n"),
+        "out" | "ev" => bytes.strip_suffix(b"\n").is_some_and(|text| {
             let last = text.rsplit(|&b| b == b'\n').next().unwrap_or(text);
             String::from_utf8_lossy(last).contains(run.last)
         }),
@@ -36,10 +38,6 @@ fn kept(ext: &str, line: &[u8]) -> Option<Vec<u8>> {
     if ext == "err" {
         return (!starts("sweepersim:")).then(|| line.to_vec());
     }
-    // Board text prints these by wall clock.
-    if starts("CORE ") || starts("CLOCK ") {
-        return None;
-    }
     let mut line = line.to_vec();
     let mut separator = b' ';
     if starts("{\"record\":\"summary\"") {
@@ -49,10 +47,7 @@ fn kept(ext: &str, line: &[u8]) -> Option<Vec<u8>> {
             line.drain(from..to);
         }
         separator = b',';
-    } else if !STATUS
-        .iter()
-        .any(|head| starts(head) || has(&format!("\"text\":\"{head}")))
-    {
+    } else if !STATUS.iter().any(|head| has(&format!("\"text\":\"{head}"))) {
         return Some(line);
     }
     let steady = |field: &&[u8]| {

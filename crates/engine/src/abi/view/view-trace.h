@@ -21,9 +21,6 @@ typedef struct {
     int32_t left,right;
     double values[11]; /* NaN for missing */
 } SweeperSimTraceMotionV1;
-/* Returns required count. NULL + 0 queries, short buffer untouched. Negative on
-   malformed input / different kind. kind 0 either, 1 MCU_EVENTS, 2 LINUX_EVENTS. */
-int32_t sweepersim_native_view_events_v1(const uint8_t *line,uint32_t bytes,uint32_t kind,SweeperSimTraceEventV1 *out,uint32_t capacity);
 void *sweepersim_native_view_trace_create_v1(void);
 void sweepersim_native_view_trace_free_v1(void *trace);
 /* Compacts rows in place, returns accepted count. Bit (1u<<channel) selects a

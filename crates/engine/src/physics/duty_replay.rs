@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Replay of a duty trace (`--trace-duty`) into the physics alone: no MCU
+//! Replay of a duty trace (what a body was given at each span) into the physics alone: no MCU
 //! firmware, no AP. The statement it checks is that the physics' outputs
 //! are a function of the per-span duty and supply, the scene and the robot
 //! model, and of nothing else (not thread timing, request order or the
@@ -9,7 +9,16 @@
 //! A trace leaves out the spans with duty 0 0, no change inside and a pose
 //! equal to the last printed one; they are replayed as zero-duty spans from
 //! the gaps between ticks, and must leave the pose where it was.
-use crate::{library_runner::engine::SceneSpec, physics, world::{self, Outputs, World}};
+use crate::{library_runner::engine::SceneSpec, physics, world::{Outputs, World}};
+use std::fmt::Write as _;
+
+/// The pose as a trace prints it: x and y to the micrometre, yaw to
+/// 10 nrad. The settling of a robot at rest moves the last digits of the
+/// double around.
+pub(crate) fn pose_text(pose: [f64; 3]) -> String {
+    let fixed = |v: f64, scale: f64| (v * scale).round() as i64 as f64 / scale;
+    format!("{:.6} {:.6} {:.8}", fixed(pose[0], 1e6), fixed(pose[1], 1e6), fixed(pose[2], 1e8))
+}
 
 /// What a replay found.
 #[derive(Debug, Default, PartialEq)]
@@ -95,11 +104,11 @@ pub(crate) fn replay(
     }
     let phy = world.physics.as_ref().expect("a moving body");
     let mut report = Report::default();
-    let mut text = world::pose_text([0.0; 3]);
+    let mut text = pose_text([0.0; 3]);
     let mut at = first;
     let mut supply_v = None;
     let compare = |report: &mut Report, start: u64, want: &str, want_pose: Option<[f64; 3]>, got: [f64; 3]| {
-        let got_text = world::pose_text(got);
+        let got_text = pose_text(got);
         report.poses.push(got);
         #[cfg(test)]
         {
@@ -150,29 +159,17 @@ fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option
     }
 }
 
-/// `sweepersim-bench --replay-duty TRACE [--scene SCENE.json]`: true when every pose
-/// matched.
-pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<bool, String> {
-    let mut args = std::env::args_os().skip(1);
-    let (mut trace, mut scene) = (None, None);
-    while let Some(arg) = args.next() {
-        match arg.to_str() {
-            Some("--replay-duty") => trace = args.next(),
-            Some("--scene") => scene = args.next(),
-            _ => return Err(format!("unknown option {}", arg.to_string_lossy())),
-        }
-    }
-    let trace = trace.ok_or("--replay-duty TRACE [--scene SCENE.json]")?;
-    let text = std::fs::read_to_string(&trace).map_err(|e| format!("{}: {e}", std::path::Path::new(&trace).display()))?;
-    let scene = match scene {
-        Some(path) => Some(crate::scene::json::scene_file(std::path::Path::new(&path))?),
-        None => None,
-    };
-    let report = replay(&text, scene.as_deref(), robot)?;
+/// Replay `trace` with the S50 on an empty floor: a line for each pose and one
+/// for the totals, and whether every pose matched the trace.
+pub fn replay_s50(trace: &str) -> Result<(String, bool), String> {
+    let robot = crate::robot::resolve(&[], None)?.robot;
+    let report = replay(trace, None, std::sync::Arc::new(robot))?;
+    let mut lines = String::new();
     for pose in &report.poses {
-        println!("POSE {pose:?}");
+        writeln!(lines, "POSE {pose:?}").unwrap();
     }
-    println!(
+    writeln!(
+        lines,
         "REPLAY spans={} elided={} mismatches={} max_dev_x_um={:.4} max_dev_y_um={:.4} max_dev_yaw_nrad={:.4}",
         report.spans,
         report.elided,
@@ -180,9 +177,10 @@ pub(crate) fn cli(robot: std::sync::Arc<crate::robot::Robot>) -> Result<bool, St
         report.max_deviation[0] * 1e6,
         report.max_deviation[1] * 1e6,
         report.max_deviation[2] * 1e9
-    );
+    )
+    .unwrap();
     if let Some((tick, want, got)) = &report.first {
-        println!("REPLAY first mismatch at tick {tick}: trace {want} | replay {got}");
+        writeln!(lines, "REPLAY first mismatch at tick {tick}: trace {want} | replay {got}").unwrap();
     }
-    Ok(report.mismatches == 0)
+    Ok((lines, report.mismatches == 0))
 }

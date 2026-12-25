@@ -111,7 +111,7 @@ jobs:
       - name: Run the image-free checks
         run: |
           cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
-          cargo test --release --locked -p sweepersim-engine --test view_rig --test view_trace --test view_stream
+          cargo test --release --locked -p sweepersim-engine --test view_rig --test view_trace
           LIBRARY_PATH="$PWD/target/release" LD_LIBRARY_PATH="$PWD/target/release" \
             cargo test --release --locked --manifest-path gui/shared/Cargo.toml --lib
           LIBRARY_PATH="$PWD/target/release" LD_LIBRARY_PATH="$PWD/target/release" \

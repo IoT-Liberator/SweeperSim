@@ -2,7 +2,6 @@
 //! Shared capture policy for native trace viewers. Each viewer keeps one
 //! display cache, with stable absolute IDs assigned here. No second 2M-row
 //! copy or platform-dependent wire layout is needed. See view-trace.h.
-use super::rows::event_rows;
 use std::{ffi::c_void, fmt::Write, mem::size_of, ptr, slice, str};
 
 type Event = [u64; 4];
@@ -32,36 +31,6 @@ struct Motion {
     left: i32,
     right: i32,
     values: [f64; 11],
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn sweepersim_native_view_events_v1(
-    line: *const u8,
-    bytes: u32,
-    kind: u32,
-    out: *mut Event,
-    capacity: u32,
-) -> i32 {
-    if line.is_null() || (capacity != 0 && out.is_null()) {
-        return -1;
-    }
-    let Ok(line) = str::from_utf8(slice::from_raw_parts(line, bytes as usize)) else {
-        return -1;
-    };
-    let Some((key, body)) = line.split_once(' ') else {
-        return -1;
-    };
-    match (kind, key) {
-        (0 | 1, "MCU_EVENTS") | (0 | 2, "LINUX_EVENTS") => (),
-        _ => return -1,
-    }
-    let Some(rows) = event_rows(body) else {
-        return -1;
-    };
-    if !rows.is_empty() && rows.len() <= capacity as usize {
-        ptr::copy_nonoverlapping(rows.as_ptr(), out, rows.len());
-    }
-    rows.len() as i32
 }
 
 #[no_mangle]

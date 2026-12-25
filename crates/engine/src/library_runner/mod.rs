@@ -4,9 +4,8 @@
 //! `docs/firmware-interface.md` is the contract of the libraries.
 //!
 //! The same [`engine::Engine`] backs headless sessions, which step it at any
-//! pace and read its typed results, and the apps, whose sessions also write the
-//! robot's `POSE x=... y=... yaw=... rays=...` (200 ms) and `SCAN_RAYS [...]`
-//! (40 ms) as text, which show the truth to the observer.
+//! pace and read its typed results, and the apps, which are also posted the
+//! latest scanner rays every 40 ms.
 
 pub(crate) mod engine;
 pub(crate) mod io_board;

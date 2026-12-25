@@ -134,9 +134,7 @@ pub struct Snapshot {
     /// thread still has to apply at the end of an interval.
     #[allow(dead_code)]
     pub pending: Vec<Event>,
-    /// Pre-rendered lidar JSON fragment (empty when no scene loaded).
-    pub lidar_json: String,
-    /// The samples of `lidar_json`.
+    /// The samples since the scan was last cleared.
     pub rays: Vec<lidar::Ray>,
     /// The turn it draws for a turntable at a standstill, if one is due.
     pub preview: Vec<lidar::Ray>,
@@ -253,7 +251,7 @@ pub enum Request {
 pub struct TickReply {
     pub captured: Option<Box<Captured>>,
     // `stimuli` exists only in test builds and `pose` is read only by this
-    // module's tests (the `sweepersim-bench` binary takes events and pose from other
+    // module's tests (the `sweepersim` binary takes events and pose from other
     // replies), `contact` and
     // `compression` by no consumer yet: native mode adopts them with the rest
     // of the reply.

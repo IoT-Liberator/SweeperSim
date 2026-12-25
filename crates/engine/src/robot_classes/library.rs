@@ -6,14 +6,14 @@
 
 use super::{Advanced, Happening, InputError, Observed, Processors, Robot, SessionOption, Setup};
 use crate::{
-    library_runner::engine::{Engine, ObserverText, TickReport, POSE_MS, SCAN_MS},
+    library_runner::engine::{Drawing, Engine, TickReport, POSE_MS, SCAN_MS},
     observe::readouts::Readouts,
     processor::{Inspect, Inspected},
     robot::{ProcessorSpec, Role},
     session::*,
     tick,
 };
-use std::{io::Write, num::NonZeroU64, sync::Arc};
+use std::{num::NonZeroU64, sync::Arc};
 
 const MS: u64 = 1_000_000;
 const BUTTONS: [&str; 3] = ["start", "dock", "spot"];
@@ -72,7 +72,7 @@ pub(super) struct LibraryRobot {
     scene: Arc<SceneState>,
     sample_ms: u64,
     trace: bool,
-    observer: Option<(ObserverText, Box<dyn Write + Send>)>,
+    drawing: Drawing,
     /// The duty of the latest tick.
     duty: [f64; 2],
     told: Told,
@@ -93,7 +93,7 @@ impl LibraryRobot {
             scene: setup.scene_state,
             sample_ms: setup.sample_ms,
             trace: setup.trace,
-            observer: setup.observer.map(|out| (ObserverText::default(), out)),
+            drawing: Drawing::default(),
             duty: [0.0; 2],
             told: Told::default(),
             readouts: setup.readouts.clone(),
@@ -146,9 +146,6 @@ impl LibraryRobot {
         };
         let hold_ms = ticks.div_ceil(tick::PER_MS).max(1);
         self.engine.press(index, hold_ms)?;
-        if let Some((_, out)) = &mut self.observer {
-            writeln!(out, "ACK key {hold_ms}ms").map_err(|e| e.to_string())?;
-        }
         Ok(self.engine.release_tick(index))
     }
 }
@@ -224,8 +221,8 @@ impl Robot for LibraryRobot {
         let report = self.engine.tick()?;
         self.duty = report.duty;
         self.told.after(&report, &self.floors, self.sample_ms, self.trace, out);
-        if let Some((text, observer)) = &mut self.observer {
-            text.after_tick(&report, self.trace, observer, &self.readouts.posted)?;
+        if self.readouts.posted.is_kept() {
+            self.drawing.after_tick(&report, self.trace, &self.readouts.posted);
         }
         let sent = VirtualTime(report.ms * MS);
         self.console(sent, false, out);

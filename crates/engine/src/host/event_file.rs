@@ -103,6 +103,21 @@ impl<W: Write> EventFile<W> {
         }
     }
 
+    /// Write the registers of the processor in `slot` as `state` has them.
+    pub fn registers(&mut self, slot: &SlotId, state: &CpuState) -> io::Result<()> {
+        let mut registers = json::Object::new();
+        for register in &state.registers {
+            registers = registers.int(&register.name, register.value);
+        }
+        let record = json::Object::new()
+            .str("record", "registers")
+            .str("slot", &slot.0)
+            .int("t_ns", state.at.0)
+            .raw("registers", &registers.finish())
+            .finish();
+        writeln!(self.out, "{record}")
+    }
+
     /// Events written, and events lost before they could be.
     pub fn counts(&self) -> (u64, u64) {
         (self.written, self.skipped)

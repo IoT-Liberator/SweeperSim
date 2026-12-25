@@ -4,8 +4,6 @@ use crate::{McuHalf, Options, tick::PER_MS};
 fn options() -> Options {
     Options {
         external: false,
-        trace: false,
-        trace_duty: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
     }

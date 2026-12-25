@@ -10,13 +10,24 @@
 //! inside that span; the queue applies it exactly at that tick, the owner of
 //! the world making that tick a deadline.
 
-use super::{duty_trace::DutyTrace, sample_motors, Change, Outputs, Readings, World};
+use super::{sample_motors, Change, Outputs, Readings, World};
 use crate::{
     observe::latest_io,
     physics::{self, Reply, Request, Signal},
     sensors::motors,
 };
 use std::collections::VecDeque;
+
+/// What a test records of each span of a body in motion.
+#[cfg(test)]
+pub(crate) trait SpanWatch: Send {
+    /// The boundary at `now`, with how often the duty changed over the span
+    /// that ends there and its mean.
+    fn boundary(&mut self, now: u64, changes: u32, mean: [f64; 2]);
+    /// The span that starts at `now`: its duty, the pose it leaves and its
+    /// supply.
+    fn span(&mut self, now: u64, duty: [f64; 2], pose: [f64; 3], supply_v: Option<f64>);
+}
 
 pub(crate) struct Body {
     /// Next physics boundary, and the first one: the span grid.
@@ -28,7 +39,8 @@ pub(crate) struct Body {
     /// Duties applied over the current span: the means of the previous one.
     pub(crate) duty: [f64; 2],
 
-    pub(crate) trace: Option<DutyTrace>,
+    #[cfg(test)]
+    pub(crate) watch: Option<Box<dyn SpanWatch>>,
     /// The robot as the latest snapshot saw it.
     pub(crate) pose: physics::Body,
     /// Rim speeds at the latest snapshot, m/s.
@@ -43,14 +55,15 @@ pub(crate) struct Body {
 
 impl Body {
     /// A body whose first span starts at `now`.
-    pub(super) fn new(trace: bool, now: u64) -> Self {
+    pub(super) fn new(now: u64) -> Self {
         Self {
             next: Some(now),
             started: None,
             pending: Default::default(),
             duty: Default::default(),
 
-            trace: trace.then(DutyTrace::default),
+            #[cfg(test)]
+            watch: None,
             pose: Default::default(),
             wheels: Default::default(),
             edge: None,
@@ -66,7 +79,10 @@ impl Body {
         self.next = old.next;
         self.started = old.started;
         self.edge = old.edge;
-        self.trace = old.trace;
+        #[cfg(test)]
+        {
+            self.watch = old.watch;
+        }
     }
 
     /// Queue input changes, keeping tick order; changes at the same tick
@@ -157,16 +173,15 @@ impl World {
         // terminal voltage, never an observer's last velocity snapshot.
         self.integrate_charging(now, load, out, changes);
         changes.push(Change::Span);
-        let Some(body) = &mut self.body else { return };
         // The span that starts here is driven with the mean duty over the
         // span that ends here, which is the one known: the physics runs a
         // span ahead. The first boundary has no span before it and takes the
         // duty it finds.
         let window = self.mean.boundary(now, sampled);
         let duty = window.mean.unwrap_or(sampled);
-        if let Some(trace) = &mut body.trace {
-            trace.first(now);
-            trace.close(window.changes, duty);
+        #[cfg(test)]
+        if let Some(watch) = self.body.as_mut().and_then(|body| body.watch.as_mut()) {
+            watch.boundary(now, window.changes, duty);
         }
         let illuminated = out.emitters_lit();
         let supply_v = self.span_supply(duty, out);
@@ -186,9 +201,10 @@ impl World {
             row
         });
         body.queue(step.events);
-        if let Some(trace) = &mut body.trace {
+        #[cfg(test)]
+        if let Some(watch) = &mut body.watch {
             let Reply::Pose(pose) = physics.send(Request::Pose) else { unreachable!() };
-            trace.pending = Some((now, duty, pose, supply_v));
+            watch.span(now, duty, pose, supply_v);
         }
         // New loads cause immediate sag, without integrating time twice.
         self.integrate_charging(now, load, out, changes);

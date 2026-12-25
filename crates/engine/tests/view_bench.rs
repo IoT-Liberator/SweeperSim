@@ -33,15 +33,6 @@ struct Scan {
     max: f64,
     beams: *const Ray,
 }
-#[repr(C)]
-#[derive(Default)]
-struct Drive {
-    abi: u32,
-    size: u32,
-    tick: u64,
-    duty: f64,
-    speed: f64,
-}
 extern "C" {
     fn sweepersim_native_view_bench_create_v1() -> Handle;
     fn sweepersim_native_view_bench_free_v1(s: Handle);
@@ -59,16 +50,6 @@ extern "C" {
         format: u32,
         write: unsafe extern "C" fn(Handle, *const u8, u32),
         ctx: Handle,
-    ) -> i32;
-    fn sweepersim_native_view_bench_drive_v1(
-        s: Handle,
-        tick: u64,
-        present: u32,
-        dl: f64,
-        dr: f64,
-        vl: f64,
-        vr: f64,
-        out: *mut Drive,
     ) -> i32;
 }
 struct Bench(Handle);
@@ -174,24 +155,4 @@ fn rendered_sweep_snapshot_never_mix_or_retain_deleted_bins() {
     assert!(unsafe { sweepersim_native_view_bench_scan_v1(b.0, 1, 0., 0., &bad, 1, &mut out) } < 0);
     assert_eq!(b.update(0, 0., &[]).count, 1);
     assert_eq!(b.update(2, 0., &[]).flags, 0);
-}
-#[test]
-fn one_drive_sample_per_complete_tick_per_handle() {
-    let a = Bench::new();
-    let b = Bench::new();
-    let mut v = Drive {
-        size: mem::size_of::<Drive>() as u32,
-        ..Drive::default()
-    };
-    let mut feed = |h, tick, bits| unsafe {
-        sweepersim_native_view_bench_drive_v1(h, tick, bits, 0.25, 0.75, -1., 2., &mut v)
-    };
-    for bits in 0..7 {
-        assert_eq!(feed(a.0, 7, bits), 0);
-    }
-    assert_eq!(feed(a.0, 7, 7), 1);
-    assert_eq!(feed(a.0, 7, 7), 0);
-    assert_eq!(feed(b.0, 7, 7), 1);
-    assert_eq!(feed(a.0, 8, 7), 1);
-    assert_eq!((v.abi, v.tick, v.duty, v.speed), (1, 8, 0.5, 0.5));
 }

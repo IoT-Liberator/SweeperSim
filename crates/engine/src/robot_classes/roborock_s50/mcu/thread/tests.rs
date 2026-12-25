@@ -6,8 +6,6 @@ fn synthetic_board() -> (McuHalf, Options) {
         external: true,
         image: Default::default(),
         ram_kib: 64,
-        trace: false,
-        trace_duty: false,
     };
     // A hand-assembled Thumb loop that samples GPIOA_IDR into r1.
     let mut program = 0x2001_0000u32.to_le_bytes().to_vec();
@@ -101,7 +99,7 @@ fn the_mcu_half_echoes_alone() {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let scene = format!("lidar 80 60 0.05 2 1.5 0 {grid}");
-    let mut half = McuThread::open(&image, None, crate::robot::s50().clone(), &scene, false, None, Default::default()).unwrap();
+    let mut half = McuThread::open(&image, None, crate::robot::s50().clone(), &scene, None, Default::default()).unwrap();
     std::fs::remove_file(image).unwrap();
     let still = Table { driven: false, rpm: 0.0 };
     half.step(72_000, ApInputs::default(), still).unwrap();

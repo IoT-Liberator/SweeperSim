@@ -69,16 +69,9 @@ pub(crate) enum Report {
     Coupling { slices: u64, with_ap_bytes: u64, caught_up: u64, ap_waited_s: f64, mcu_host_s: f64 },
 
     // The answers to the commands of a run.
-    Paused(bool),
-    Tracing(bool),
     Key { key: char, acknowledged: bool },
     Uart0Queued { count: usize },
     Uart0Drained,
-    RobotMapEvery(Option<f64>),
-    FaultApplied { id: u64, at_ns: u64 },
-    /// The run stopped where `pause-at` asked.
-    Deadline { ap_ticks: u64 },
-    Inspected(Result<crate::processor::Inspected, String>),
     /// A command that cannot be done.
     Refused { why: String },
 }

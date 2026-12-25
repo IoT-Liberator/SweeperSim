@@ -254,19 +254,6 @@ pub struct Ray {
     pub(crate) blocked: bool,
 }
 
-impl Ray {
-    fn append(&self, out: &mut String) {
-        let [ox, oy] = self.origin;
-        let [x, y] = self.end;
-        write!(
-            out,
-            "[{},{},{ox:.8},{oy:.8},{x:.8},{y:.8},{}]",
-            self.tick, self.bin, self.distance
-        )
-        .unwrap();
-    }
-}
-
 #[derive(Clone)]
 pub struct Lidar {
     /// A fault: the scanner turns and no echo comes back.
@@ -1002,20 +989,9 @@ impl Lidar {
         (self.pose, std::mem::take(&mut self.delta))
     }
 
-    /// A frozen full circle for placement while the simulation is paused.
-    /// This leaves the acquisition phase and total unchanged.
-    pub fn preview(&self, out: &mut String) {
-        out.push('[');
-        for bin in 0..self.sensor.bins * u64::from(self.sensor.enabled) {
-            if bin != 0 {
-                out.push(',');
-            }
-            self.sample(self.tick, bin, self.scanner, &self.placed).append(out);
-        }
-        out.push(']');
-    }
-
-    /// The samples of [`Self::preview`], while the scan is described with one.
+    /// A frozen full circle, for a turntable at a standstill and only until the
+    /// scan is first cleared. This leaves the acquisition phase and total
+    /// unchanged.
     pub(crate) fn preview_rays(&self) -> Vec<Ray> {
         let bins = self.sensor.bins * u64::from(self.sensor.enabled && self.initial);
         (0..bins).map(|bin| self.sample(self.tick, bin, self.scanner, &self.placed)).collect()
@@ -1028,27 +1004,6 @@ impl Lidar {
     /// The samples since the scan was last cleared.
     pub(crate) fn delta(&self) -> &[Ray] {
         &self.delta
-    }
-
-    pub fn describe(&self, out: &mut String) {
-        write!(
-            out,
-            r#","lidar":{{"total":{},"hz":{},"bins":{},"range":{},"pose":{:?},"rays":["#,
-            self.total, self.sensor.hz, self.sensor.bins, self.sensor.range, self.pose
-        )
-        .unwrap();
-        for (i, ray) in self.delta.iter().enumerate() {
-            if i != 0 {
-                out.push(',');
-            }
-            ray.append(out);
-        }
-        out.push(']');
-        if self.initial {
-            out.push_str(r#","preview":"#);
-            self.preview(out);
-        }
-        out.push('}');
     }
 }
 

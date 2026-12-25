@@ -29,7 +29,6 @@
 //! # map_saving = true              # emulated only: the phone app's "Map saving"; default off
 //! [output]
 //! events = "run.ndjson"            # "-" for stdout
-//! observer_text = "run.log"
 //! ```
 //!
 //! Relative paths in a file are relative to the file. Flags override it.
@@ -107,6 +106,8 @@ pub struct RunSpec {
     pub unicorn_worker: Option<PathBuf>,
     pub ap_speed: sweepersim_engine::host::ApSpeed,
     pub map_saving: bool,
+    /// Leave the MCU alone's link to what `--send` puts there.
+    pub no_stand_in: bool,
     pub serial: bool,
     pub pace: Option<Pace>,
     pub duration: Option<VirtualDuration>,
@@ -114,7 +115,11 @@ pub struct RunSpec {
     pub press_hold: Option<VirtualDuration>,
     pub trace: bool,
     pub output: Option<PathBuf>,
-    pub observer_text: Option<PathBuf>,
+    /// `--send`, in the order given.
+    pub send: Vec<Sent>,
+    /// Record the registers of the run's images when it ends.
+    pub registers: bool,
+    pub record_slam: Option<PathBuf>,
     pub wall_limit: Option<Duration>,
     pub pause_at: Option<VirtualTime>,
     pub pause_hold: Option<Duration>,
@@ -147,6 +152,30 @@ impl RunSpec {
         let max_bytes = self.record_max_mb.unwrap_or(256).clamp(1, 4096) << 20;
         Ok(Some(RecordInputs { path, from_ms: self.record_from_ms, to_ms: self.record_to_ms, max_bytes, slot: None }))
     }
+}
+
+/// Bytes for a serial port of the robot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sent {
+    pub channel: String,
+    pub bytes: Vec<u8>,
+    /// When to send them; else as the run starts.
+    pub at: Option<VirtualTime>,
+}
+
+/// `CHANNEL=HEX` or `CHANNEL=HEX@TIME`.
+pub fn sent(text: &str) -> Result<Sent, String> {
+    let usage = || format!("{text}: expected CHANNEL=HEX or CHANNEL=HEX@TIME");
+    let (channel, rest) = text.split_once('=').ok_or_else(usage)?;
+    let (hex, at) = match rest.split_once('@') {
+        Some((hex, at)) => (hex, Some(VirtualTime(duration_ns(at)?))),
+        None => (rest, None),
+    };
+    if channel.is_empty() || hex.is_empty() || hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(usage());
+    }
+    let bytes = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex digits")).collect();
+    Ok(Sent { channel: channel.into(), bytes, at })
 }
 
 /// `on`, or `baud=115200,latency=2ms,jitter=500us,seed=7`.
@@ -321,6 +350,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
         "unicorn_worker" | "host.unicorn_worker" => spec.unicorn_worker = Some(path(&value)?),
         "ap_speed" | "processors.ap.speed" => spec.ap_speed = sweepersim_engine::host::ApSpeed::parse(&text(&value)?)?,
         "map_saving" | "processors.ap.map_saving" => spec.map_saving = flag(&value)?,
+        "no_stand_in" | "processors.mcu.no_stand_in" => spec.no_stand_in = flag(&value)?,
         "sync" | "run.sync" => {
             spec.serial = match text(&value)?.as_str() {
                 "serial" => true,
@@ -333,11 +363,13 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
         "press_start_at" | "run.press_start_at" => spec.press_start_at = Some(VirtualTime(time(&value)?)),
         "press_hold" | "run.press_hold" => spec.press_hold = Some(VirtualDuration(time(&value)?)),
         "trace" | "run.trace" => spec.trace = flag(&value)?,
+        "send" => spec.send.push(sent(&text(&value)?)?),
+        "registers" | "run.registers" => spec.registers = flag(&value)?,
+        "record_slam" | "output.record_slam" => spec.record_slam = Some(path(&value)?),
         "output" | "output.events" => {
             let target = text(&value)?;
             spec.output = Some(if target == "-" { PathBuf::from("-") } else { path(&value)? });
         }
-        "observer_text" | "output.observer_text" => spec.observer_text = Some(path(&value)?),
         "wall_limit" | "run.wall_limit" => spec.wall_limit = Some(Duration::from_nanos(time(&value)?)),
         "pause_at" | "run.pause_at" => spec.pause_at = Some(VirtualTime(time(&value)?)),
         "pause_hold" | "run.pause_hold" => spec.pause_hold = Some(Duration::from_nanos(time(&value)?)),
@@ -357,7 +389,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
     Ok(())
 }
 
-const SWITCHES: [&str; 2] = ["trace", "map-saving"];
+const SWITCHES: [&str; 4] = ["trace", "map-saving", "registers", "no-stand-in"];
 
 /// The options the help of `run` lists, without their dashes.
 fn listed() -> impl Iterator<Item = &'static str> {

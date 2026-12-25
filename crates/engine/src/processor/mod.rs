@@ -175,6 +175,6 @@ pub(crate) enum Inspect {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Inspected {
-    Registers(Vec<(&'static str, u64)>),
+    Registers(Vec<(String, u64)>),
     Memory(Vec<u8>),
 }

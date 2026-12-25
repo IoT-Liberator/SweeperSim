@@ -6,10 +6,6 @@ publish = false
 license = "Apache-2.0"
 description = "Synchronous Rust emulation engine for the robot processors and sensors"
 
-[[bin]]
-name = "sweepersim-bench"
-path = "src/bin/sweepersim-bench/main.rs"
-
 # Headless runner on the Session contract.
 [[bin]]
 name = "sweepersim"

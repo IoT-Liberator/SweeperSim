@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The simulation engine: the MCU bench, the R16 board, firmware libraries,
-//! physics and the C interface of the desktop apps. The programs `sweepersim-bench`,
-//! `sweepersim` and `sweepersim-slam-replay` are thin callers of this library.
+//! physics and the C interface of the desktop apps. The programs `sweepersim` and `sweepersim-slam-replay` are thin callers of this library.
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 compile_error!("the simulator runs on macOS, Linux and Windows");
@@ -9,7 +8,6 @@ compile_error!("the simulator runs on macOS, Linux and Windows");
 // The desktop apps' C interface.
 mod abi;
 mod ahead;
-mod bench;
 pub mod derived;
 mod dock;
 /// The engine's sentences, generated from `gui/strings`.
@@ -39,7 +37,6 @@ mod world;
 #[allow(dead_code)]
 mod test_files;
 
-pub use bench::commands;
 /// What a drawing of a run takes beside its rows.
 pub mod view {
     pub use crate::abi::view::*;
@@ -48,7 +45,7 @@ pub(crate) use robot_classes::roborock_s50::mcu::{McuHalf, Options, CHAR_TICKS};
 #[cfg(test)]
 pub(crate) use robot_classes::roborock_s50::mcu::USART2;
 #[cfg(test)]
-pub(crate) use processor::stm32f103::{FLASH, FLASH_SIZE};
+pub(crate) use processor::stm32f103::FLASH;
 
 // The library's Rust interface keeps its short paths.
 pub use observe::latest_io as robot_live;
@@ -59,6 +56,7 @@ pub use library_runner::names::is_board_signal;
 pub use sweepersim_parts::bmi160::counts as imu_counts;
 pub use library_runner::register_library as registers;
 pub use slam::record as slam_record;
+pub use physics::duty_replay::replay_s50 as replay_duty;
 
 /// FNV-1a 64, the identity of files named in a recording. Not a security hash.
 pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {

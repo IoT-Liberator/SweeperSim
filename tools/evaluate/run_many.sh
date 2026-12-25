@@ -25,8 +25,6 @@ mkdir -p "$run_root/$name" || exit 1
 run_root=$(cd "$run_root" && pwd)
 out=$run_root/$name
 scene=$(cd "$project" && . ./env.sh >/dev/null 2>&1 && printf '%s' "$SWEEPERSIM_SCENE") || exit 1
-trace=0
-for arg in "$@"; do [ "$arg" != '--trace-mcu' ] || trace=1; done
 # Preserve the exact argument vector for the manifest, including whitespace.
 python3 - "$out/options.json" "$@" <<'PY'
 import json, sys
@@ -40,7 +38,7 @@ PY
 run_one() {
   seed=$1; shift; dir=$out/seed-$seed
   if ! mkdir "$dir" 2>/dev/null; then
-    if [ -f "$dir/exit-status.txt" ] && [ -f "$dir/metrics.json" ] && [ -f "$dir/offsets.json" ] && { [ "$trace" -eq 0 ] || [ -f "$dir/mcu-events.json" ]; }; then
+    if [ -f "$dir/exit-status.txt" ] && [ -f "$dir/metrics.json" ] && [ -f "$dir/offsets.json" ]; then
       echo "seed-$seed: already complete, skipped"
     else
       echo "seed-$seed: existing incomplete folder, left untouched" >&2
@@ -56,9 +54,6 @@ run_one() {
   SWEEPERSIM_PROJECT_ROOT="$project" SWEEPERSIM_RUN_ROOT="$out" SWEEPERSIM_SCENE="$dir/scene.json" "$script_dir/run_once.sh" "seed-$seed" "$binary" "$@"
   status=$?
   python3 "$script_dir/summarize_run.py" "$dir" || return 1
-  if [ "$trace" -eq 1 ]; then
-    python3 "$script_dir/mcu_events.py" "$dir/run.log" --json "$dir/mcu-events.json" > "$dir/mcu-events.txt" || return 1
-  fi
   return "$status"
 }
 first=1

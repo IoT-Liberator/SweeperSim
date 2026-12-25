@@ -14,7 +14,6 @@ use crate::processor::{Inspect, Inspected};
 use crate::session::*;
 use std::{
     collections::{BTreeMap, VecDeque},
-    io::Write,
     num::{NonZeroU32, NonZeroU64},
     sync::{mpsc, Arc, Condvar, Mutex, MutexGuard},
     thread::JoinHandle,
@@ -41,7 +40,6 @@ pub(crate) struct Launch {
     pub trace: bool,
     /// Inputs admitted before `start`, in admission order.
     pub injections: Vec<(u64, Injection)>,
-    pub observer: Option<Box<dyn Write + Send>>,
     pub telemetry: Option<Recorder>,
     pub readouts: Arc<Readouts>,
 }
@@ -133,20 +131,6 @@ pub(crate) fn stop_report(reason: StopReason, clock: Clock) -> StopReport {
 }
 
 impl Shared {
-    /// What a loop run without a session publishes into: nobody reads it but
-    /// the loop's caller.
-    pub(crate) fn detached(scene: Arc<SceneState>, processors: &[crate::robot::ProcessorSpec]) -> Self {
-        let key = SessionKey { id: SessionId::from_serial(1).expect("1 is a serial"), generation: Generation(0) };
-        let clock = Clock {
-            committed: VirtualTime(0),
-            frontier: Frontier::Coherent,
-            slots: Default::default(),
-            physics: DomainClock { at: VirtualTime(0), ticks: 0, ticks_per_second: NonZeroU64::MIN },
-        };
-        let start = Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] };
-        Self::new(key, clock, scene, start, Pace::Maximum, processors, 1 << 16)
-    }
-
     fn new(
         key: SessionKey,
         clock: Clock,
@@ -300,7 +284,6 @@ struct Control {
     owner: Option<JoinHandle<()>>,
     /// Inputs admitted before `start`.
     early: Vec<(u64, Injection)>,
-    observer: Option<Box<dyn Write + Send>>,
     telemetry: Option<Recorder>,
 }
 
@@ -362,7 +345,6 @@ pub(crate) struct HandleParts {
     pub plan: RobotPlan,
     pub initial: Clock,
     pub start: Pose,
-    pub observer: Option<Box<dyn Write + Send>>,
     pub telemetry: Option<Recorder>,
     pub readouts: Arc<Readouts>,
     pub processors: Vec<crate::robot::ProcessorSpec>,
@@ -395,7 +377,6 @@ impl Handle {
                 mailbox: None,
                 owner: None,
                 early: Vec::new(),
-                observer: parts.observer,
                 telemetry: parts.telemetry,
             }),
             initial: parts.initial,
@@ -568,8 +549,8 @@ impl Handle {
     pub(crate) fn destroy(&self) {
         let mut control = lock(&self.control);
         self.shut_down(&mut control);
-        // A run that never began holds these still: its text and its recording end here.
-        (control.observer, control.telemetry) = (None, None);
+        // A run that never began holds its recording still: it ends here.
+        control.telemetry = None;
         let mut status = self.shared.status();
         if !matches!(status.state, SessionState::Stopped | SessionState::Failed) {
             status.state = SessionState::Stopped;
@@ -604,7 +585,6 @@ impl Session for Handle {
             pace: status.pace,
             trace: status.trace,
             injections: std::mem::take(&mut control.early),
-            observer: control.observer.take(),
             telemetry: control.telemetry.take(),
             readouts: self.readouts.clone(),
         };
@@ -955,7 +935,7 @@ impl Session for Handle {
         let Inspected::Registers(values) = self.inspect(key, slot, SlotOperation::Registers, "cpu_state", Inspect::Registers)? else {
             return Err(SessionError::BackendFailure { backend: "emulated".into(), detail: "the board read no registers".into() });
         };
-        let registers = values.into_iter().map(|(name, value)| Register { name: name.into(), bits: 32, value }).collect();
+        let registers = values.into_iter().map(|(name, value)| Register { name, bits: 32, value }).collect();
         let at = self.check(key)?.clock.committed;
         Ok(CpuState { at, registers, halted: false, instructions: None, fault: None, exceptions: Vec::new(), clocks_hz: Vec::new() })
     }

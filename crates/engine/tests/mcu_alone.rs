@@ -256,6 +256,91 @@ fn the_mcu_alone_runs_until_its_next_reply() {
     host.destroy(key).unwrap();
 }
 
+/// `sweepersim run` with the image as the MCU's own, and what it wrote.
+fn command_line(temp: &Scratch, options: &[&str]) -> (Option<i32>, String, String) {
+    let image = temp.0.join("mcu.bin");
+    fs::write(&image, echo()).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_sweepersim"))
+        .args(["run", "--for", "100ms", "--trace", "--custom-firmware"])
+        .arg(&image)
+        .arg("--scene")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json"))
+        .args(options)
+        .output()
+        .unwrap();
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (out.status.code(), text(&out.stdout), text(&out.stderr))
+}
+
+#[test]
+fn the_command_line_sends_serial_bytes_and_records_registers() {
+    let temp = Scratch::new();
+    let options = ["--send", "mcu.usart2.rx=c3@20ms", "--registers"];
+    let (code, events, said) = command_line(&temp, &options);
+    assert_eq!(code, Some(0), "{said}");
+    let echoed = |line: &&str| line.contains("\"channel\":\"mcu.usart2.tx\",\"bytes\":\"c3\"");
+    assert!(events.lines().any(|line| echoed(&line)), "{said}");
+    let registers = events.lines().find(|line| line.starts_with("{\"record\":\"registers\""));
+    let registers = registers.expect("the registers of the MCU");
+    for name in ["\"slot\":\"mcu\"", "\"pc\":", "\"usart2.brr\":"] {
+        assert!(registers.contains(name), "{name}: {registers}");
+    }
+}
+
+#[test]
+fn the_command_line_refuses_bytes_no_port_takes() {
+    let temp = Scratch::new();
+    let (code, _, said) = command_line(&temp, &["--send", "mcu.spi2=00"]);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("is not an input"), "{said}");
+}
+
+#[test]
+fn the_service_console_takes_bytes_once_the_firmware_has_opened_it() {
+    let temp = Scratch::new();
+    // The echo image never programs USART1.
+    let (code, _, said) = command_line(&temp, &["--send", "mcu.usart1.rx=41@20ms"]);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("USART1 has no programmed baud rate"), "{said}");
+}
+
+#[test]
+fn a_time_not_before_the_end_is_refused_with_registers_too() {
+    let temp = Scratch::new();
+    for given in [&["--send", "mcu.usart2.rx=c3@5s"][..], &["--press-start-at", "5s"]] {
+        for registers in [&["--registers"][..], &[]] {
+            let (code, _, said) = command_line(&temp, &[given, registers].concat());
+            assert_eq!(code, Some(2), "{given:?} {said}");
+            assert!(said.contains("not before the end"), "{said}");
+        }
+    }
+    let (code, events, said) = command_line(&temp, &["--registers"]);
+    assert_eq!(code, Some(0), "{said}");
+    let header = events.lines().next().unwrap();
+    assert!(header.contains("\"end_ns\":100000000"), "{header}");
+}
+
+#[test]
+fn the_service_console_needs_a_time_for_its_bytes() {
+    let temp = Scratch::new();
+    let (code, _, said) = command_line(&temp, &["--send", "mcu.usart1.rx=41"]);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("mcu.usart1.rx=41@"), "{said}");
+}
+
+#[test]
+fn without_the_stand_in_the_link_carries_only_what_is_sent() {
+    let temp = Scratch::new();
+    let heard = |events: &str| events.lines().filter(|l| l.contains("\"channel\":\"mcu.usart2.rx\"")).count();
+    let (code, events, said) = command_line(&temp, &[]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(heard(&events) > 0, "the stand-in asked nothing");
+    let (code, events, said) = command_line(&temp, &["--no-stand-in", "--send", "mcu.usart2.rx=c3@20ms"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(heard(&events), 1, "{said}");
+    assert!(events.contains("\"channel\":\"mcu.usart2.tx\",\"bytes\":\"c3\""), "{said}");
+}
+
 #[test]
 fn the_row_of_registers_gives_addresses() {
     let temp = Scratch::new();

@@ -9,12 +9,10 @@
 //! All times are the simulator's ticks.
 
 mod body;
-mod duty_trace;
 mod stepped;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use duty_trace::pose_text;
 pub(crate) use stepped::Timed;
 
 use crate::{
@@ -26,6 +24,8 @@ use crate::{
     sensors::{battery::ChargeLimits, lidar, motors, switches_and_keys},
 };
 use body::Body;
+#[cfg(test)]
+pub(crate) use body::SpanWatch;
 use std::{collections::VecDeque, sync::Arc};
 
 /// What the robot's electronics drive. The world asks only when it needs a
@@ -119,8 +119,6 @@ pub(crate) struct World {
     /// The body of a chip alone on the bench shows its viewer samples apart
     /// from a robot's.
     pub(crate) standalone: bool,
-    /// Whether the body that starts moving traces the duty of each span.
-    pub(crate) trace_duty: bool,
     /// The physics thread, from the first time the body moves.
     pub(crate) physics: Option<PhysicsHandle>,
     /// The body in motion: its span grid and what is computed ahead.
@@ -157,7 +155,6 @@ impl World {
             ahead: VecDeque::new(),
             robot,
             standalone: false,
-            trace_duty: false,
             physics: None,
             body: None,
             switches: Default::default(),
@@ -255,7 +252,7 @@ impl World {
         let mut changes = Vec::new();
         self.motors = self.connect_motors(now, out, &mut changes);
         self.mean = Default::default();
-        self.body = Some(Body::new(self.trace_duty, now));
+        self.body = Some(Body::new(now));
         changes
     }
 

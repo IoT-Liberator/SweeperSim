@@ -13,7 +13,7 @@ use crate::{
     session::*,
     tick,
 };
-use std::{io::Write, num::NonZeroU64, sync::Arc};
+use std::{num::NonZeroU64, sync::Arc};
 use sweepersim_chip_rockchip_rk3308 as chip;
 
 /// The board's memory and processor cores.
@@ -47,12 +47,10 @@ pub(super) struct Running {
     next_sample: u64,
     end: Option<u64>,
     told: Vec<Told>,
-    /// The run's text, which ends when this is dropped: with the run.
-    _observer: Option<Box<dyn Write + Send>>,
 }
 
 impl Running {
-    pub(super) fn open(mut setup: Setup) -> Result<Self, String> {
+    pub(super) fn open(setup: Setup) -> Result<Self, String> {
         let Processors::Images { robot, images, seed } = &setup.processors else {
             return Err("this class runs its processor's image".into());
         };
@@ -86,7 +84,6 @@ impl Running {
             next_sample: sample_step,
             end: setup.end,
             told: Vec::new(),
-            _observer: setup.observer.take(),
         })
     }
 
@@ -249,7 +246,9 @@ impl Robot for Running {
     fn inspect(&mut self, _slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
         let chip = self.class.chip();
         Ok(match what {
-            Inspect::Registers => Inspected::Registers(chip.registers()),
+            Inspect::Registers => {
+                Inspected::Registers(chip.registers().into_iter().map(|(name, value)| (name.into(), value)).collect())
+            }
             Inspect::Memory { from, bytes } => Inspected::Memory(chip.read(from, bytes as usize)?.into_owned()),
         })
     }

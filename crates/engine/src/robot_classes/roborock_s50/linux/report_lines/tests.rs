@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::robot_classes::roborock_s50::linux::{Command, Pressed};
+use crate::robot_classes::roborock_s50::linux::Pressed;
 
 /// The apps and the run checks match these lines byte for byte.
 #[test]
@@ -26,13 +26,4 @@ fn the_apps_text_is_unchanged() {
     ] {
         assert_eq!(line(&report), text);
     }
-}
-
-#[test]
-fn console_input_is_given_in_hexadecimal() {
-    assert!(matches!(command("uart0 0a FF10"), Some(Ok(Command::Uart0 { bytes, .. })) if bytes == [0x0a, 0xff, 0x10]));
-    for wrong in ["uart0", "uart0 0", "uart0 zz"] {
-        assert_eq!(command(wrong).and_then(Result::err), Some("expected uart0 HEXBYTES".into()), "{wrong}");
-    }
-    assert!(command("  ").is_none());
 }

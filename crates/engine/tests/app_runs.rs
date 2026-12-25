@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Runs an app starts and commands through the C functions of
-//! `src/abi/session.h`, and the text it reads of them.
+//! `src/abi/session.h`, and the rows it reads of them.
 extern crate sweepersim_engine;
 #[allow(dead_code)]
 #[path = "common/c_session.rs"]
@@ -15,7 +15,8 @@ mod talker_image;
 use c_session::Session;
 use files::{built, build_dir, Scratch};
 use serde_json::{json, Value};
-use std::{fs, path::Path, sync::mpsc, thread, time::Duration};
+use std::{fs, path::Path, sync::mpsc, thread, time::{Duration, Instant}};
+use sweepersim_engine::host::{MarkRow, McuRow, NameRow, PinRow, ValueRow, CHANNEL_NAMES, MCU_HALTED};
 
 fn scene() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json")
@@ -35,114 +36,111 @@ fn alone(temp: &Scratch) -> Value {
         "slots": {"mcu": {"image": image}}})
 }
 
-/// The next line of the run's text that `wanted` takes.
-fn line(session: &mut Session, text: &mut String, wanted: impl Fn(&str) -> bool) -> String {
+/// Read until `seen` finds something, waiting for news between two looks.
+fn until<T>(session: &Session, seen: impl Fn(&Session) -> Option<T>) -> T {
+    let (begun, mut news) = (Instant::now(), 0);
     loop {
-        while let Some(end) = text.find('\n') {
-            let line: String = text.drain(..=end).collect();
-            if wanted(line.trim_end()) {
-                return line.trim_end().into();
-            }
+        if let Some(found) = seen(session) {
+            return found;
         }
-        *text += &session.text().expect("the text ended first");
+        assert!(begun.elapsed() < Duration::from_secs(60), "it did not come");
+        news = session.wait(news).unwrap_or(news);
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
+/// The MCU alone as its latest state has it, once that is as `wanted`.
+fn mcu_when(session: &Session, wanted: impl Fn(&McuRow) -> bool) -> McuRow {
+    until(session, |session| {
+        let mut row = [McuRow::default()];
+        session.take(18, 0, &mut row)?;
+        wanted(&row[0]).then_some(row[0])
+    })
+}
+
+/// Return once the run has ended and nothing of it is new.
+fn over(session: &Session) {
+    let (begun, mut news) = (Instant::now(), 0);
+    while let Some(now) = session.wait(news) {
+        news = now;
+        assert!(begun.elapsed() < Duration::from_secs(60), "the run did not end");
+    }
+}
+
+fn marks(session: &Session) -> Vec<MarkRow> {
+    session.history(5, MarkRow::default())
+}
+
 #[test]
-fn a_library_run_says_its_pauses_and_ends_its_text() {
+fn a_library_run_marks_its_pauses_and_keys_and_ends() {
     let mut session = Session::open(&libraries("real_time")).unwrap();
     assert_eq!(session.command(&json!("start")).unwrap()["state"], "paused");
     assert_eq!(session.command(&json!("resume")).unwrap()["state"], "running");
-    let mut text = String::new();
-    line(&mut session, &mut text, |l| l.starts_with("POSE "));
     assert_eq!(session.command(&json!("pause")).unwrap()["state"], "paused");
-    line(&mut session, &mut text, |l| l == "CONTROL_PAUSE on");
     session.command(&json!({"input": {"button": {"id": "start"}}})).unwrap();
     session.command(&json!("resume")).unwrap();
-    line(&mut session, &mut text, |l| l == "CONTROL_PAUSE off");
-    line(&mut session, &mut text, |l| l == "ACK key 250ms");
+    // The press (6), after the pause that was asked for (2).
+    let seen = until(&session, |s| Some(marks(s)).filter(|marks| marks.iter().any(|mark| mark.kind == 6)));
+    assert!(seen.iter().filter(|mark| mark.kind == 2).count() >= 2);
     let ended = session.command(&json!("stop")).unwrap();
     assert_eq!((&ended["state"], &ended["error"]), (&json!("stopped"), &Value::Null));
-    while session.text().is_some() {}
+    over(&session);
     // A run that has ended answers every command alike.
     assert_eq!(session.command(&json!("pause")).unwrap(), ended);
 }
 
 #[test]
-fn a_run_stopped_before_it_starts_has_no_text() {
+fn a_run_stopped_before_it_starts_has_nothing_to_wait_for() {
     let mut session = Session::open(&libraries("maximum")).unwrap();
     assert_eq!(session.command(&json!("stop")).unwrap()["state"], "stopped");
-    assert_eq!(session.text(), None);
+    over(&session);
 }
 
 #[test]
-fn a_waiting_read_ends_when_the_run_is_stopped_from_another_thread() {
+fn a_wait_ends_when_the_run_is_stopped_from_another_thread() {
     let mut session = Session::open(&libraries("real_time")).unwrap();
     session.command(&json!("start")).unwrap();
     let (done, ended) = mpsc::channel();
     let pointer = &mut session as *mut Session as usize;
     let reader = thread::spawn(move || {
-        // SAFETY: read and command may run at once, and the thread is joined
+        // SAFETY: wait and command may run at once, and the thread is joined
         // before the session goes.
-        let session = unsafe { &mut *(pointer as *mut Session) };
-        while session.text().is_some() {}
+        let session = unsafe { &*(pointer as *const Session) };
+        over(session);
         done.send(()).unwrap();
     });
     thread::sleep(Duration::from_millis(50));
     session.command(&json!("stop")).unwrap();
-    ended.recv_timeout(Duration::from_secs(10)).expect("the read did not end");
+    ended.recv_timeout(Duration::from_secs(10)).expect("the wait did not end");
     reader.join().unwrap();
 }
 
 #[test]
-fn the_mcu_alone_tells_its_state_after_every_command() {
+fn the_mcu_alone_shows_its_state_after_every_command() {
     let temp = Scratch::new();
     let mut session = Session::open(&alone(&temp)).unwrap();
     session.command(&json!("start")).unwrap();
-    let lines = session.lines();
-    let state = || -> Value {
-        serde_json::from_str(&lines.recv_timeout(Duration::from_secs(60)).expect("no more states")).unwrap()
+    assert_eq!(mcu_when(&session, |_| true).tick, 0);
+    let registers: Vec<ValueRow> = {
+        let mut rows = vec![ValueRow::default(); 64];
+        let (count, _) = session.take(19, 0, &mut rows).unwrap();
+        rows.truncate(count);
+        rows
     };
-    let first = state();
-    assert_eq!((&first["ticks"], &first["error"]), (&json!(0), &Value::Null));
-    assert_eq!(first["regs"].as_array().unwrap().len(), 23);
+    assert!(registers.len() > 23, "{}", registers.len());
     // To the tick: one, then what makes a millisecond.
     session.command(&json!({"step": 13})).unwrap();
-    let one = state()["ticks"].as_u64().unwrap();
-    assert!((1..20).contains(&one), "{one}");
+    let one = mcu_when(&session, |row| row.tick > 0).tick;
+    assert!(one < 20, "{one}");
     session.command(&json!({"step": 1_000_000})).unwrap();
-    let millisecond = state()["ticks"].as_u64().unwrap();
+    let millisecond = mcu_when(&session, |row| row.tick > one).tick;
     assert!((72_000..72_100).contains(&millisecond), "{millisecond}");
-    // Nothing but states, also around a pause.
     session.command(&json!("resume")).unwrap();
     session.command(&json!("pause")).unwrap();
     session.command(&json!({"input": {"place": [1.0, 1.0, 0.0]}})).unwrap();
-    // The run answered the place, so its last state shows it, to a rounding
-    // that differs between platforms.
-    let ended = session.command(&json!("stop")).unwrap();
-    let last: Value = serde_json::from_str(&lines.iter().last().unwrap()).unwrap();
-    let pose: [f64; 3] = serde_json::from_value(last["lidar"]["pose"].clone()).unwrap();
-    assert!(pose.iter().zip([1.0, 1.0, 0.0]).all(|(is, set)| (is - set).abs() < 1e-9), "{pose:?}");
-    assert_eq!(ended["error"], Value::Null);
-}
-
-#[test]
-fn the_states_of_an_mcu_alone_hold_every_ray_of_its_scanner() {
-    let temp = Scratch::new();
-    let mut session = Session::open(&alone(&temp)).unwrap();
-    session.command(&json!("start")).unwrap();
-    session.command(&json!({"step": 200_000_000})).unwrap();
-    session.command(&json!("stop")).unwrap();
-    let mut text = String::new();
-    while let Some(more) = session.text() {
-        text += &more;
-    }
-    let lidar: Vec<Value> =
-        text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["lidar"].take()).collect();
-    let told: u64 = lidar.iter().map(|l| l["rays"].as_array().unwrap().len() as u64).sum();
-    let total = lidar.last().unwrap()["total"].as_u64().unwrap();
-    assert!(lidar.len() > 8 && total > 0);
-    assert_eq!(told, total);
+    // A rounding that differs between platforms.
+    mcu_when(&session, |row| row.pose.iter().zip([1.0, 1.0, 0.0]).all(|(is, set)| (is - set).abs() < 1e-9));
+    assert_eq!(session.command(&json!("stop")).unwrap()["error"], Value::Null);
 }
 
 #[test]
@@ -150,7 +148,6 @@ fn an_mcu_alone_runs_until_its_imu_is_read_or_it_is_paused() {
     let temp = Scratch::new();
     let mut session = Session::open(&alone(&temp)).unwrap();
     session.command(&json!("start")).unwrap();
-    let _lines = session.lines();
     assert_eq!(session.command(&json!("resume")).unwrap()["state"], "running");
     assert_eq!(session.command(&json!({"pace": 1.0})).unwrap()["state"], "running");
     // The talker never reads an IMU: this waits until it is paused.
@@ -184,21 +181,6 @@ fn what_cannot_be_done_is_a_sentence() {
     assert!(!why.is_empty());
 }
 
-#[test]
-fn a_library_run_that_is_traced_lists_its_keys() {
-    let mut config = libraries("maximum");
-    config["end_ns"] = json!(2_000_000_000u64);
-    let mut session = Session::open(&config).unwrap();
-    session.command(&json!("start")).unwrap();
-    session.command(&json!({"trace": true})).unwrap();
-    session.command(&json!({"input": {"button": {"id": "start"}}})).unwrap();
-    session.command(&json!("resume")).unwrap();
-    let mut text = String::new();
-    // The key's row, on press and on release.
-    line(&mut session, &mut text, |l| l.starts_with("MCU_EVENTS [[") && l.ends_with(",8,1,0]]"));
-    line(&mut session, &mut text, |l| l.starts_with("MCU_EVENTS [[") && l.ends_with(",8,0,0]]"));
-}
-
 /// The S50's MCU alone, running `image`.
 fn alone_with(temp: &Scratch, pace: &str, image: Vec<u8>) -> Value {
     let mut config = alone(temp);
@@ -207,37 +189,24 @@ fn alone_with(temp: &Scratch, pace: &str, image: Vec<u8>) -> Value {
     config
 }
 
-fn state_line(session: &mut Session, text: &mut String) -> Value {
-    serde_json::from_str(&line(session, text, |_| true)).unwrap()
-}
-
 #[test]
 fn a_bench_whose_mcu_halts_stays_open_and_says_why() {
     let temp = Scratch::new();
     let mut session = Session::open(&alone_with(&temp, "maximum", images::halting())).unwrap();
     session.command(&json!("start")).unwrap();
-    let lines = session.lines();
-    let state = |wait| lines.recv_timeout(Duration::from_millis(wait)).ok().map(|l| serde_json::from_str::<Value>(&l).unwrap());
     let reply = session.command(&json!({"step": 1_000_000})).unwrap();
     assert_eq!(reply["state"], "paused", "{reply}");
-    let halted = loop {
-        let state = state(60_000).expect("no more states");
-        if !state["error"].is_null() {
-            break state;
-        }
-    };
-    assert_eq!(halted["regs"].as_array().unwrap().len(), 23);
+    let halted = mcu_when(&session, |row| row.flags & MCU_HALTED != 0);
+    assert_ne!(halted.why[0], 0);
     // It answers what is asked of it, and does not run on.
-    for command in [json!({"step": 1_000_000}), json!({"input": {"drive": [0.1, 0.0]}}), json!("info")] {
+    for command in [json!({"step": 1_000_000}), json!({"input": {"drive": [0.1, 0.0]}}), json!("resume"), json!("info")] {
         session.command(&command).unwrap_or_else(|why| panic!("{command}: {why}"));
     }
-    while state(200).is_some() {}
-    // An app that shows it running again hears that it is not.
-    session.command(&json!("resume")).unwrap();
-    assert_eq!(state(60_000).expect("nothing says that it is halted")["error"], halted["error"]);
     while session.command(&json!("info")).unwrap()["state"] != "paused" {
         thread::sleep(Duration::from_millis(5));
     }
+    let after = mcu_when(&session, |_| true);
+    assert_eq!((after.tick, after.why), (halted.tick, halted.why));
     assert_eq!(session.command(&json!("stop")).unwrap()["state"], "stopped");
 }
 
@@ -249,8 +218,7 @@ fn driving_ends_a_wait_for_a_reply() {
     session.command(&json!({"run_until": "mcu_reply"})).unwrap();
     session.command(&json!({"input": {"drive": [0.0, 0.0]}})).unwrap();
     // Past the reply, the run goes on.
-    let mut text = String::new();
-    while state_line(&mut session, &mut text)["replies"] == 0 {}
+    mcu_when(&session, |row| row.replies > 0);
     thread::sleep(Duration::from_millis(200));
     assert_eq!(session.command(&json!("info")).unwrap()["state"], "running");
     session.command(&json!("stop")).unwrap();
@@ -283,12 +251,17 @@ fn a_board_traced_before_its_start_lists_what_linux_did() {
     session.command(&json!({"trace": true})).unwrap();
     session.command(&json!("start")).unwrap();
     session.command(&json!("resume")).unwrap();
-    line(&mut session, &mut String::new(), |l| l.starts_with("LINUX_EVENTS "));
+    until(&session, |session| {
+        let pins: Vec<PinRow> = session.history(6, PinRow::default());
+        let names: Vec<NameRow> = session.history(8, NameRow::default());
+        let linux = |id| names.iter().any(|row| row.list == CHANNEL_NAMES && row.id == id && row.name.starts_with(b"ap."));
+        pins.iter().any(|row| linux(row.channel)).then_some(())
+    });
 }
 
 #[test]
 fn an_mcu_alone_is_read_as_rows() {
-    use sweepersim_engine::host::{McuRow, NameRow, PinRow, RayRow, ValueRow, MCU_HALTED};
+    use sweepersim_engine::host::RayRow;
     use sweepersim_engine::host::{LiveRow, TruthRow};
     let temp = Scratch::new();
     let mut session = Session::open(&alone(&temp)).unwrap();
@@ -352,7 +325,7 @@ fn why_holds_what_the_last_command_was_refused_for() {
     session.command(&json!("start")).unwrap();
     session.command(&json!({"input": {"place": [0.0, 0.0, 0.0]}})).unwrap_err();
     assert!(why(&session).contains("no floor"), "{}", why(&session));
-    // A line of state says nothing of it and leaves it.
+    // A step says nothing of it and leaves it.
     session.command(&json!({"step": 100_000_000})).unwrap();
     assert!(why(&session).contains("no floor"), "{}", why(&session));
     session.command(&json!({"input": {"drive": [0.0, 0.0]}})).unwrap();

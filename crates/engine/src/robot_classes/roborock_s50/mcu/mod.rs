@@ -47,12 +47,9 @@ pub struct Options {
     /// Someone else is at the far end of the serial link to the Linux
     /// processor; without, a stand-in here is.
     pub external: bool,
-    /// The raw flash image; `-` reads it from standard input, behind its length.
+    /// The raw flash image.
     pub image: PathBuf,
     pub ram_kib: u32,
-    pub trace: bool,
-    /// Trace the duty applied to each physics span (`--trace-duty`).
-    pub trace_duty: bool,
 }
 
 pub(crate) struct McuHalf {
@@ -114,23 +111,7 @@ impl McuHalf {
         if opts.image.as_os_str().is_empty() {
             return Err("Set SWEEPERSIM_FIRMWARE or pass --firmware FILE".into());
         }
-        let bytes = if opts.image.as_os_str() == "-" {
-            // The desktop app owns access to its selected file. Read exactly
-            // this frame, then hand the same stdin back to the line protocol.
-            use std::io::Read;
-            let mut input = std::io::stdin().lock();
-            let mut size = [0; 4];
-            input.read_exact(&mut size).map_err(|e| e.to_string())?;
-            let len = u32::from_le_bytes(size);
-            if len > FLASH_SIZE {
-                return Err("Image larger than STM32 flash".into());
-            }
-            let mut data = vec![0; len as usize];
-            input.read_exact(&mut data).map_err(|e| e.to_string())?;
-            data
-        } else {
-            std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?
-        };
+        let bytes = std::fs::read(&opts.image).map_err(|e| format!("{}: {e}", opts.image.display()))?;
         Self::boot(opts, &bytes, robot)
     }
 
@@ -184,7 +165,6 @@ impl McuHalf {
             return Err("Expected STM32 flash image with reset vectors".into());
         }
         let mut bench = Self::for_robot(robot)?;
-        bench.world.trace_duty = opts.trace_duty;
         bench.start_mcu(opts, bytes)?;
         Ok(bench)
     }
@@ -250,7 +230,7 @@ impl McuHalf {
             self.events.push([self.ticks, 3, b.into(), 0]);
         }
         if self.imu_due().is_some_and(|at| self.ticks >= at) {
-            self.feed_imu(opts);
+            self.feed_imu();
         }
         self.publish_robot_live();
         self.watch_pins();
@@ -310,17 +290,11 @@ impl McuHalf {
             self.tx_count += 1;
             if let Some(frame) = self.wire.push(byte) {
                 if let Some(m) = &mut self.motion {
-                    if let Some(bytes) = frame.special() {
-                        m.inputs.log(self.ticks, bytes);
-                    }
                     for field in frame.tlvs() {
-                        m.inputs.record(self.ticks, field.kind, field.value);
+                        m.inputs.record(field.kind, field.value);
                     }
                 }
                 for tlv in frame.tlvs() {
-                    if opts.trace {
-                        eprintln!("t={} type={} len={}", self.ticks, tlv.kind, tlv.value.len());
-                    }
                     // ProcessAck: respond only to a sequenced D0 requesting
                     // acknowledgement. The last byte must first leave the MCU.
                     if tlv.kind == 0xd0 && !opts.external {

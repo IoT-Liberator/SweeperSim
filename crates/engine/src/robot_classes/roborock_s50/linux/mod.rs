@@ -8,7 +8,7 @@
 //! time can delay a commit, never advance it, so a run is reproducible on any
 //! host.
 
-mod apps_text;
+mod report_lines;
 mod half;
 mod inputs;
 mod slices;
@@ -16,7 +16,6 @@ mod intake;
 mod output;
 mod boot_flash;
 mod boot_image;
-mod command;
 mod compass;
 mod console;
 mod lds;
@@ -27,9 +26,8 @@ mod mcu_link;
 mod report;
 mod taps;
 
-pub(crate) use apps_text::{command as apps_command, line as apps_line, write as apps_write, FAULT_USAGE};
+pub(crate) use report_lines::line as report_line;
 pub(crate) use half::LinuxHalf;
-pub(crate) use command::*;
 pub(crate) use console::McuLines;
 use lds::*;
 pub(crate) use map_publish::*;

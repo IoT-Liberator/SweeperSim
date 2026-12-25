@@ -24,19 +24,16 @@ fn one_library_drives_every_robot() {
     let file = library(&directory, "../examples/minimal-universal/minimal.c");
     let room = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
     for robot in ["roborock_s50", "roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"] {
-        let text = directory.join(format!("{robot}.txt"));
         let result = Command::new(env!("CARGO_BIN_EXE_sweepersim"))
             .args(["run", "--robot", robot, "--for", "2s", "--press-start-at", "200ms", "--pace", "max", "--scene"])
             .arg(&room)
             .arg("--processor")
             .arg(format!("all=library:{}", file.display()))
-            .arg("--observer-text")
-            .arg(&text)
             .output()
             .unwrap();
         assert!(result.status.success(), "{robot}: {}", String::from_utf8_lossy(&result.stderr));
-        let text = std::fs::read_to_string(text).unwrap();
-        let poses: Vec<_> = text.lines().filter_map(|line| line.strip_prefix("POSE ")?.split(" rays=").next()).collect();
+        let events = String::from_utf8_lossy(&result.stdout);
+        let poses: Vec<_> = events.lines().filter_map(|line| Some(line.split_once("\"pose\":")?.1.split_once('}')?.0)).collect();
         assert_ne!(poses.first(), poses.last(), "{robot} did not move: {poses:?}");
     }
 }

@@ -48,12 +48,13 @@ A change must not alter what the simulator records unless it says so. `sweepersi
 ```sh
 source ./env.sh
 git worktree add ../base "$(git merge-base origin/main HEAD)"
-(cd ../base && cargo build --release --locked --target-dir "$OLDPWD/target/base" -p sweepersim-engine --bins --example same-call -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers)
-cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers
+cp crates/engine/examples/same-call.rs ../base/crates/engine/examples/
+(cd ../base && cargo build --release --locked --target-dir "$OLDPWD/target/base" -p sweepersim-engine --bins --example same-call --example duty-replay -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers)
+cargo build --release --locked -p sweepersim-engine --lib --bins --example same-call --example duty-replay -p sweepersim-reference-firmware -p s50-ap-registers -p s50-mcu-registers
 cargo run --release --locked -p sweepersim-compare-runs -- target/base/release target/release
 ```
 
-Each build loads its own libraries: the reference firmware beside the tool
+Both builds are driven by the same caller, `examples/same-call.rs`. Each build loads its own libraries: the reference firmware beside the tool
 (`crates/compare-runs/firmware`), which uses every output unevenly and
 charges, and the two register libraries.
 
@@ -65,7 +66,7 @@ charges, and the two register libraries.
 | B | The S50's MCU alone with the same image | As M |
 | D | The committed duty recording replayed through physics, every pose | |
 
-L, N and M compare the events of `sweepersim run`, L also the values each library got and returned and what it printed; L, N, M and B the text and telemetry of the C functions the Mac app calls. Host times are left out. A run that fails or records only part is reported and never counts as the same.
+L, N and M compare the events of `sweepersim run`, L also the values each library got and returned and what it printed; L, N, M and B the events and telemetry of a run through the C functions the Mac app calls, B also the chip's last state and registers. Host times are left out. A run that fails or records only part is reported and never counts as the same.
 
 CI does this on every pull request. If a change is meant to alter recordings, say so in a commit trailer, `Recordings-change: L D (why)`: it accepts differences in the rows it names and no others; runs that fail are never accepted.
 

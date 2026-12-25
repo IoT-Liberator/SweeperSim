@@ -49,6 +49,8 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
                              The robot probably changes this file.
                              Keep a backup of the original image.
     --firmware FILE          vendor MCU flash image (or --custom-firmware FILE)
+    --no-stand-in            the MCU alone: nothing asks it for its version or drives it;
+                             its link carries only what --send puts there
     --unicorn-library FILE --shim-dir DIR          this host's ARM emulator
     --unicorn-worker FILE    the process that runs it (default: beside sweepersim)
     --magnetic-field-ut X,Y,Z  override the scene field in microtesla (+Z up)
@@ -62,9 +64,17 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
   --press-start-at TIME      press Start/Clean at a virtual time (emulated: 120s only)
   --press-hold DURATION      how long the button is held (default 250ms)
   --trace                    optional producers: MCU bus events (emulated), lidar frames (firmware libraries)
+  --send CHANNEL=HEX[@TIME]  bytes for a serial port, repeatable; the MCU alone takes them on
+                             mcu.usart1.rx (service console; with a time, as the firmware has
+                             set no baud rate at the start) and mcu.usart2.rx (the link to Linux),
+                             an emulated Linux on ap.uart0.rx, without a time
+  --registers                when the run ends, record the registers of each image of your own;
+                             with two emulated chips not together with --for, which stops them
+                             for good: end the run with --wall-limit
+  --record-slam FILE         emulated: record what Linux receives, with the true pose,
+                             for sweepersim-slam-replay
   --sample-interval DURATION ground-truth sample interval with firmware libraries (default 200ms)
   --output FILE              events and summary (default stdout)
-  --observer-text FILE       the pose and the lidar's rays as text lines
   --wall-limit DURATION      pause and give up after this much wall time (exit 1)
   --pause-at TIME --pause-hold DURATION   diagnostic: pause once, wait, resume
   sessions of firmware libraries (docs/firmware-interface.md):

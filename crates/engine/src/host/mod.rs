@@ -30,9 +30,8 @@ pub use event_file::{verdict, Closing, EventFile};
 pub use history::Taken;
 pub use rows::*;
 pub(crate) use posted::Posted;
-pub(crate) use handle::Command;
 pub(crate) use crate::robot_classes::roborock_s50::MapRequest;
-pub(crate) use session_loop::{drive, Commands, Done, Manner};
+pub(crate) use session_loop::Manner;
 /// Guest code per AP slice, for emulated sessions (`BoardOptions::ap_speed`).
 pub use crate::processor::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
@@ -45,7 +44,6 @@ use crate::robot_classes::{roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
 use handle::{Handle, HandleParts};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::Write,
     num::NonZeroU64,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -252,10 +250,12 @@ fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTime>) -> Cap
 }
 
 /// What a session of the emulated board's MCU alone implements, with the slot
-/// names `names` and the chip `image`.
-fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
+/// names `names` and the chip `image`; only its stand-in drives it.
+fn alone_for(names: &[String; 2], image: &SlotImage, stand_in: bool) -> Capabilities {
     use SessionOperation::*;
     let mcu = names[1].as_str();
+    let link = on_slots("mcu.usart2.rx", names);
+    let console = on_slots("mcu.usart1.rx", names);
     let whole = emulated_for(names, None);
     let mut slot = slots(Execution::Emulated, names);
     slot.retain(|id, _| id.0 == mcu);
@@ -274,11 +274,18 @@ fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
         pace_factors: true,
         sync_step: true,
         slots: slot,
-        channels: whole.channels.into_iter().filter(|c| c.domain == Domain::Slot(SlotId(mcu.into()))).collect(),
+        channels: whole
+            .channels
+            .into_iter()
+            .filter(|c| c.domain == Domain::Slot(SlotId(mcu.into())))
+            // The stand-in's link and the service console take bytes too.
+            .map(|c| ChannelDescriptor { can_inject: c.id.0 == link, ..c })
+            .chain([channel(&console, Some(mcu), ChannelKind::ByteStream(Direction::Rx), true)])
+            .collect(),
         signals: vec![signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%")],
-        // Placed by hand, in a scene with room.
-        fault_kinds: ["place".to_string()].into(),
-        drive: true,
+        // Placed by hand in a scene with room, and its own switches.
+        fault_kinds: ["place", "bin_removed", "cap_pressed"].map(String::from).into(),
+        drive: stand_in,
         milestones: [Milestone::McuReply, Milestone::ImuRead].into(),
         ..whole
     }
@@ -558,14 +565,10 @@ fn at_time_zero() -> Clock {
 /// What a caller puts on a session beside its configuration.
 #[derive(Default)]
 pub(crate) struct Attach {
-    /// Receives the run's text.
-    pub observer: Option<Box<dyn Write + Send>>,
     /// Records the run's telemetry.
     pub telemetry: Option<crate::observe::telemetry::Recorder>,
     /// Asks an emulated Linux to tell the robot's own map.
     pub robot_map: MapRequest,
-    /// The MCU alone tells its state as lines of text.
-    pub state_lines: bool,
 }
 
 struct Built {
@@ -575,8 +578,6 @@ struct Built {
     plan: session_loop::RobotPlan,
     capabilities: Capabilities,
     start: Pose,
-    /// The MCU alone, whose readouts in the application are the bench's.
-    mcu_alone: bool,
 }
 
 impl EngineHost {
@@ -671,7 +672,6 @@ impl EngineHost {
                     readouts,
                     battery_soc,
                     trace: false,
-                    observer: None,
                     telemetry: None,
                     pace: Pace::Maximum,
                     scheduled: Vec::new(),
@@ -685,7 +685,7 @@ impl EngineHost {
                     initial,
                     scheduled: None,
                 };
-                Ok(Built { mode, processors, floors, plan, capabilities, start, mcu_alone: false })
+                Ok(Built { mode, processors, floors, plan, capabilities, start })
             }
             // Chips a session steps and paces: one processor that does both, or
             // the board's MCU without its Linux processor. A pair of them runs
@@ -695,7 +695,7 @@ impl EngineHost {
                     && !config.slots.contains_key(&SlotId(board_slots(&choice.robot)[0].clone()))) =>
             {
                 let robot = Arc::new(choice.robot);
-                self.build_images(config, robot, mode, spec, scene_state, start, attach.state_lines)
+                self.build_images(config, robot, mode, spec, scene_state, start)
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
                 let map = attach.robot_map.clone();
@@ -713,7 +713,6 @@ impl EngineHost {
         spec: crate::library_runner::engine::SceneSpec,
         scene_state: Arc<SceneState>,
         start: Pose,
-        state_lines: bool,
     ) -> SessionResult<Built> {
         let names = board_slots(&robot);
         // The board's MCU without its Linux processor.
@@ -740,12 +739,12 @@ impl EngineHost {
         let images: BTreeMap<String, SlotImage> =
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
         let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
+        let (board_view, without_stand_in) = (config.board.board_access, config.board.without_stand_in);
         let (capabilities, backend) = if alone {
-            (alone_for(&names, &config.slots[&SlotId(names[1].clone())]), "emulated")
+            (alone_for(&names, &config.slots[&SlotId(names[1].clone())], !without_stand_in), "emulated")
         } else {
             (images_for(config), "robot")
         };
-        let board_view = config.board.board_access;
         let processors = robot.processors.clone();
         let floors = robot.floor_names();
         let (seed, battery_soc) = (config.seed, config.battery_soc);
@@ -763,12 +762,15 @@ impl EngineHost {
             readouts,
             battery_soc,
             trace: false,
-            observer: None,
             telemetry: None,
             pace: Pace::Maximum,
             scheduled: Vec::new(),
             options: if alone {
-                ClassOptions::RoborockS50(roborock_s50::Options { board_view, state_lines, ..Default::default() })
+                ClassOptions::RoborockS50(roborock_s50::Options {
+                    board_view,
+                    without_stand_in,
+                    ..Default::default()
+                })
             } else {
                 ClassOptions::None
             },
@@ -781,7 +783,7 @@ impl EngineHost {
             initial: at_time_zero(),
             scheduled: None,
         };
-        Ok(Built { mode, processors, floors, plan, capabilities, start, mcu_alone: alone })
+        Ok(Built { mode, processors, floors, plan, capabilities, start })
     }
 
     fn build_emulated(
@@ -831,7 +833,7 @@ impl EngineHost {
             existing(firmware, "MCU image")?;
         }
         // Never locate a worker, Linux directory or shared emulator for a
-        // local AP. Empty observer config fields are completely unused there.
+        // local AP.
         let (unicorn, shim, worker) = if ap_is_library {
             (PathBuf::new(), PathBuf::new(), None)
         } else {
@@ -865,9 +867,11 @@ impl EngineHost {
         let images: BTreeMap<String, SlotImage> =
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
         let (seed, battery_soc) = (config.seed, config.battery_soc);
-        let chosen = (config.coupling == Coupling::Parallel, config.board);
+        let chosen = (config.coupling == Coupling::Parallel, config.board.clone());
+        let scene_name = config.scene.asset.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let record_slam = config.board.record_slam.clone().map(|path| (path, scene_name));
         let setup = move |readouts| {
-            let (parallel, board) = chosen;
+            let (parallel, board) = chosen.clone();
             crate::robot_classes::Setup {
                 processors: crate::robot_classes::Processors::Images { robot: robot.clone(), images: images.clone(), seed },
                 scene: spec.clone(),
@@ -877,7 +881,6 @@ impl EngineHost {
                 readouts,
                 battery_soc,
                 trace: false,
-                observer: None,
                 telemetry: None,
                 pace: Pace::Maximum,
                 scheduled: Vec::new(),
@@ -890,6 +893,7 @@ impl EngineHost {
                     parallel,
                     speed: board.ap_speed,
                     map_saving: board.map_saving,
+                    record_slam: record_slam.clone(),
                     magnetic_field_ut: board.magnetic_field_ut,
                     board_view: board.board_access,
                     ..Default::default()
@@ -904,30 +908,16 @@ impl EngineHost {
             initial: at_time_zero(),
             scheduled,
         };
-        Ok(Built { mode, processors, floors, plan, capabilities, start, mcu_alone: false })
+        Ok(Built { mode, processors, floors, plan, capabilities, start })
     }
 
-    /// `create` with a receiver of the observer text projection of the run:
-    /// the lines the apps draw from, minus the replies to a caller's own pause
-    /// and trace commands.
-    pub fn create_observed(
-        &self,
-        role: SessionRole,
-        config: SessionConfig,
-        observer: Option<Box<dyn Write + Send>>,
-    ) -> SessionResult<Arc<dyn Session>> {
-        let (session, _) = self.create_attached(role, config, Attach { observer, ..Default::default() })?;
-        Ok(session)
-    }
-
-    /// `create` with everything a caller can put on a session; also whether it
-    /// runs the board's MCU alone.
+    /// `create` with everything a caller can put on a session.
     pub(crate) fn create_attached(
         &self,
         role: SessionRole,
         config: SessionConfig,
         attach: Attach,
-    ) -> SessionResult<(Arc<Handle>, bool)> {
+    ) -> SessionResult<Arc<Handle>> {
         let built = self.build(&config, &attach)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
@@ -958,12 +948,8 @@ impl EngineHost {
             plan: built.plan,
             initial,
             start: built.start,
-            observer: attach.observer,
             telemetry: attach.telemetry,
-            readouts: match role {
-                SessionRole::Application => crate::observe::readouts::open_application(built.mcu_alone),
-                SessionRole::Independent => Default::default(),
-            },
+            readouts: Default::default(),
             processors: built.processors,
             floors: built.floors,
         }));
@@ -971,7 +957,7 @@ impl EngineHost {
         if role == SessionRole::Application {
             registry.application = Some(serial);
         }
-        Ok((handle, built.mcu_alone))
+        Ok(handle)
     }
 }
 
@@ -1054,7 +1040,7 @@ impl SessionHost for EngineHost {
     }
 
     fn create(&self, role: SessionRole, config: SessionConfig) -> SessionResult<Arc<dyn Session>> {
-        self.create_observed(role, config, None)
+        Ok(self.create_attached(role, config, Attach::default())?)
     }
 
     fn list(&self) -> SessionResult<Vec<SessionInfo>> {

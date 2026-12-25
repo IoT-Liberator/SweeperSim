@@ -1,12 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A scene file (JSON) as the `lidar ...` command the engine takes.
 
-use crate::abi::native::{scene_command, MAX_SCENE};
 use std::{
     fs::File,
     io::Read,
     path::{Path, PathBuf},
 };
+
+/// The most bytes a scene file or its command may hold.
+const MAX_SCENE: usize = 16 * 1024 * 1024;
+
+/// `value` as one `lidar ...` command.
+fn scene_command(value: &str) -> Result<String, String> {
+    if value.len() > MAX_SCENE {
+        return Err(format!("scene command exceeds {MAX_SCENE} bytes"));
+    }
+    let line = value.trim_end_matches(['\r', '\n']);
+    if line.contains(['\r', '\n', '\0']) || line.split_ascii_whitespace().next() != Some("lidar") {
+        return Err("scene command must be a single line that starts with lidar".into());
+    }
+    Ok(line.to_owned())
+}
 
 pub(crate) fn read_bounded(path: &PathBuf) -> Result<String, String> {
     let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -216,3 +230,6 @@ pub(crate) fn scene_file(path: &Path) -> Result<String, String> {
         scene_from_json_in(&text, base).map_err(at)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -173,14 +173,8 @@ fn header_of_the_selected_model() {
     let lidar = crate::sensors::lidar::Lidar::new(40, 40, 0.5, &grid, [0.0; 3], 0, [10.0, 10.0, 0.0])
         .unwrap()
         .with_sensor(robot.scanner());
-    let mut out = String::new();
-    lidar.preview(&mut out);
-    let rays: Vec<Vec<f64>> = out
-        .trim_matches(|c| c == '[' || c == ']')
-        .split("],[")
-        .map(|r| r.split(',').map(|v| v.parse().unwrap()).collect())
-        .collect();
-    let angle = |n: usize| (rays[n][5] - rays[n][3]).atan2(rays[n][4] - rays[n][2]);
+    let rays = lidar.preview_rays();
+    let angle = |n: usize| (rays[n].end[1] - rays[n].origin[1]).atan2(rays[n].end[0] - rays[n].origin[0]);
     let step = (angle(1) - angle(0) + std::f64::consts::TAU).rem_euclid(std::f64::consts::TAU);
     assert!(step > std::f64::consts::PI, "bins must turn clockwise, step {step}");
 }

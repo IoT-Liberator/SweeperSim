@@ -222,7 +222,7 @@ fn the_true_state_is_published_at_every_step_and_changes_nothing() {
             now += SPAN;
         }
         let Reply::Snapshot(snap) = w.handle(Request::LidarFlushSnapshot(now)) else { panic!() };
-        (seen, heads, format!("{:?} {:?}", snap.pose, snap.lidar_json.len()))
+        (seen, heads, format!("{:?} {:?}", snap.pose, snap.rays.len()))
     };
     let (seen, heads, with) = run(true);
     let (_, _, without) = run(false);

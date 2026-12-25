@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 /// Where a worker's program `name` is: `explicit` (given by `option`), then the
 /// environment variable `variable`, then next to the running executable (beside
-/// `sweepersim-bench` in `target/release`; `Contents/MacOS` in the app bundle).
+/// `sweepersim` in `target/release`; `Contents/MacOS` in the app bundle).
 pub(crate) fn locate(name: &str, explicit: Option<&Path>, option: &str, variable: &str) -> Result<PathBuf, String> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let (path, source) = if let Some(path) = explicit {

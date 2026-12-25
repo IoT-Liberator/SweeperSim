@@ -84,19 +84,15 @@ fn diagonal_corner_and_maximum_range() {
 #[test]
 fn preview_is_frozen_and_absent_after_clear() {
     let mut map = scene();
-    let mut out = String::new();
-    map.describe(&mut out);
-    assert!(out.contains(r#""total":0"#));
-    assert!(out.contains(r#""rays":[],"preview":[[91,0,"#));
-    assert_eq!(out.matches("[91,").count(), 360);
+    assert_eq!((map.total, map.delta.len()), (0, 0));
+    let preview = map.preview_rays();
+    assert_eq!(preview.len(), 360);
+    assert!(preview.iter().all(|ray| ray.tick == 91));
     map.clear_delta();
     map.advance(91, still([0.0; 3]));
-    map.describe(&mut String::new());
     assert_eq!(map.total, 0);
     assert!(map.delta.is_empty());
-    out.clear();
-    map.describe(&mut out);
-    assert!(!out.contains("preview"));
+    assert!(map.preview_rays().is_empty());
 }
 
 #[test]

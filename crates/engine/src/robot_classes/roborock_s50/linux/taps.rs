@@ -58,14 +58,14 @@ pub(super) const LINUX_TAP_HOLD: usize = 1 << 21;
 /// MCU's 72 MHz clock (the MCU events' own, see [`LinuxTap::lines`]) and the
 /// channel numbers continuing those of [`Tap`]:
 /// 10 UART0 TX byte, the console as the guest wrote it (`a` the byte, `b` 0);
-/// 11 UART0 RX byte, what the observer's `uart0` command queued for the guest
+/// 11 UART0 RX byte, what was typed for the guest
 /// (`a` the byte, `b` 0);
 /// 12 scanner UART, the scanner's bytes handed to the guest's UART1 in one
 /// burst: consecutive 0.5 ms slices of AP time, at most 255 bytes (`a` the
 /// burst's first byte, `b` its byte count).
 /// 13 a two-wire controller's interrupt acknowledged (`a` status, `b` data register).
 /// 14 DLDO output transition (`a` supply number, `b` millivolts or 0 for off).
-/// Asked for with `trace on`, like the MCU's; nothing is recorded or printed
+/// Recorded only while the run is traced, like the MCU's; nothing is kept
 /// otherwise, and the run does not depend on it.
 #[derive(Default)]
 pub(super) struct LinuxTap {

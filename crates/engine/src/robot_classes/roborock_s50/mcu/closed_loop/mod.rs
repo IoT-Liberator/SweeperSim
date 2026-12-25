@@ -18,12 +18,10 @@ use crate::{
     observe::latest_io,
     processor::stm32f103::F103,
     s50_wiring,
-    world::World,
     McuHalf,
     tick::PER_MS,
 };
 use sweepersim_s50_serial_link::Tlv7;
-use std::fmt::Write as _;
 
 #[cfg(test)]
 mod wall_tests;
@@ -89,42 +87,6 @@ impl Motion {
     pub fn record(&mut self, tick: u64, report: Tlv7) {
         self.received += 1;
         self.reports.push((tick, report));
-    }
-    pub fn describe(&self, world: &World, out: &mut String) {
-        let body = world.body.as_ref().expect("a moving body");
-        let b = &body.pose;
-        write!(out,",\"motion\":{{\"command\":{:?},\"duty\":{:?},\"wheels\":{:?},\"pose\":{:?},\"z\":{:?},\"roll\":{:?},\"pitch\":{:?},\"pulses\":{:?},\"imuA\":{:?},\"imuG\":{:?},\"received\":{},\"reports\":[",
-            self.command,body.duty,body.wheels,b.pose,b.z,b.roll,b.pitch,self.pulses,self.accel,self.gyro,self.received).unwrap();
-        for (i, (tick, r)) in self.reports.iter().enumerate() {
-            if i > 0 {
-                out.push(',')
-            }
-            write!(
-                out,
-                "{{\"tick\":{tick},\"ms\":{},\"wheels\":{:?},\"values\":[",
-                r.mcu_ms, r.wheels
-            )
-            .unwrap();
-            for (n, v) in r
-                .accel_xyz
-                .iter()
-                .chain(&r.gyro_xyz)
-                .chain(&r.quaternion_xyzw)
-                .chain([&r.filtered_mean_counts])
-                .enumerate()
-            {
-                if n > 0 {
-                    out.push(',')
-                }
-                if v.is_finite() {
-                    write!(out, "{v}").unwrap();
-                } else {
-                    out.push_str("null")
-                }
-            }
-            out.push_str("]}");
-        }
-        out.push_str("]}");
     }
 }
 

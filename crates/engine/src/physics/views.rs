@@ -152,10 +152,6 @@ impl Worker {
             ],
             None => [0.0; 2],
         };
-        let mut lidar_json = String::new();
-        if let Some(scan) = self.lidar.as_ref().filter(|_| describe) {
-            scan.describe(&mut lidar_json);
-        }
         Snapshot {
             pose: body.pose,
             z: body.z,
@@ -176,7 +172,6 @@ impl Worker {
                 .as_ref()
                 .map(|sp| sp.events.iter().filter(|e| e.tick >= tick).copied().collect())
                 .unwrap_or_default(),
-            lidar_json,
             rays: self.lidar.as_ref().filter(|_| describe).map(|scan| scan.delta().to_vec()).unwrap_or_default(),
             preview: self.lidar.as_ref().filter(|_| describe).map(|scan| scan.preview_rays()).unwrap_or_default(),
             scene_pose: self.lidar.as_ref().map_or(body.pose, |scan| scan.to_scene(body.pose)),

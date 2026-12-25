@@ -42,7 +42,7 @@ impl McuThread {
     /// explicitly supplies the initial 180,000,000-tick boot interval.
     pub fn open(
         firmware: &Path, library: Option<&Path>, robot: std::sync::Arc<crate::robot::Robot>,
-        scene: &str, trace_duty: bool,
+        scene: &str,
         recorder: Option<crate::observe::telemetry::Recorder>,
         readouts: std::sync::Arc<Readouts>,
     ) -> Result<Self, String> {
@@ -51,8 +51,6 @@ impl McuThread {
             external: true,
             image: firmware.to_owned(),
             ram_kib: 64,
-            trace: false,
-            trace_duty,
         };
         let scene = scene.to_owned();
         // One request is outstanding at most. Room for it and for its reply
@@ -255,7 +253,6 @@ fn initialize(
     let mut bench = if let Some(path) = processor {
         use crate::library_runner::register_library::{RegisterLibrary, MCU, S50};
         let mut b = McuHalf::for_robot(robot)?;
-        b.world.trace_duty = opts.trace_duty;
         // Trusted native code selected by this slot, no image or CPU.
         b.chip.library = Some(unsafe { RegisterLibrary::load(path, S50, MCU)? });
         b.start_mcu(opts, &[])?;
@@ -272,6 +269,10 @@ fn initialize(
     Ok(bench)
 }
 
+fn named(registers: Vec<(&str, u64)>) -> Vec<(String, u64)> {
+    registers.into_iter().map(|(name, value)| (name.to_string(), value)).collect()
+}
+
 /// Read the emulated microcontroller without changing it.
 pub(crate) fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected, String> {
     let registers = chip.registers();
@@ -279,7 +280,7 @@ pub(crate) fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected,
         return Err("no processor is emulated in this slot".into());
     }
     match query {
-        Inspect::Registers => Ok(Inspected::Registers(registers)),
+        Inspect::Registers => Ok(Inspected::Registers(named(registers))),
         Inspect::Memory { from, bytes } => Ok(Inspected::Memory(chip.read(from, bytes as usize)?.into_owned())),
     }
 }
@@ -291,7 +292,6 @@ fn execute(bench: &mut McuHalf, opts: &Options, command: Command) -> Result<From
     }
     if let Some(motion) = &mut bench.motion {
         motion.reports.clear();
-        motion.inputs.changes.clear();
     }
     match command {
         Command::Inspect(_) => {}

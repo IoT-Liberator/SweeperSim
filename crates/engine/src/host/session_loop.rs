@@ -27,19 +27,6 @@ pub(crate) trait Commands {
     fn try_next(&mut self, now: VirtualTime) -> Result<Command, mpsc::TryRecvError>;
     /// Wait for one; `None`: nobody is left to send any.
     fn wait(&mut self, now: VirtualTime) -> Option<Command>;
-    /// The loop has done something that a command or an input asked.
-    fn done(&mut self, _done: Done) {}
-}
-
-/// What a loop tells the source of its commands.
-pub(crate) enum Done {
-    /// The input with this ticket has taken effect.
-    Applied { id: u64, at: VirtualTime },
-    /// The run has reached the deadline it was given.
-    DeadlineReached { at: VirtualTime },
-    /// The run stands still.
-    Paused,
-    Traced(bool),
 }
 
 /// A session's own commands: its handle validates them before it sends them.
@@ -96,7 +83,6 @@ impl RobotPlan {
     ) -> std::io::Result<JoinHandle<()>> {
         let mut setup = (self.setup)(launch.readouts);
         setup.trace = launch.trace;
-        setup.observer = launch.observer;
         setup.telemetry = launch.telemetry;
         setup.pace = launch.pace;
         setup.end = self.end.map(|end| tick::from_ns(end.0));
@@ -128,26 +114,6 @@ impl RobotPlan {
                 Err(error) => shared.fail(manner.backend, error, initial),
             }
         })
-    }
-}
-
-/// Run a robot on the calling thread, commanded by `commands`, until they stop
-/// it or its end is reached. An error is what the run failed with.
-pub(crate) fn drive(
-    setup: Setup,
-    class: &'static Class,
-    manner: Manner,
-    mut commands: impl Commands,
-) -> Result<(), String> {
-    let end = setup.end.map(time_of);
-    let shared = Shared::detached(setup.scene_state.clone(), &setup.robot().processors);
-    let readouts = setup.readouts.clone();
-    let robot = (class.open)(setup)?;
-    Owner::new(&shared, &mut commands, robot, readouts, manner, Pace::Maximum, end).run(Vec::new());
-    let status = shared.status();
-    match status.last_stop.as_ref().map(|stop| &stop.reason) {
-        Some(StopReason::Failed(SessionError::BackendFailure { detail, .. })) => Err(detail.clone()),
-        _ => Ok(()),
     }
 }
 
@@ -332,10 +298,8 @@ impl<'a> Owner<'a> {
             }
         } else {
             if matches!(reason, StopReason::Deadline) {
-                self.commands.done(Done::DeadlineReached { at: time_of(self.now) });
             }
             self.settle();
-            self.commands.done(Done::Paused);
         }
         // A pause on request adds no event, so that the run publishes what an
         // unbroken one does; where the caller chose to stop, the board's
@@ -404,7 +368,6 @@ impl<'a> Owner<'a> {
             _ => false,
         };
         let Some(id) = id else { return Ok(()) };
-        self.commands.done(Done::Applied { id, at });
         let effects = lasts.map(|end| Stamp { time: time_of(end), order: 0 }).into_iter().collect();
         if let (true, Some(end)) = (fault, lasts) {
             self.schedule(end, None, input);
@@ -534,7 +497,6 @@ impl<'a> Owner<'a> {
                 }
                 self.robot.trace(on);
                 self.shared.emit(time_of(self.now), StampTiming::Exact, None, Event::Tracing(on));
-                self.commands.done(Done::Traced(on));
             }
             Command::Inspect { slot, query, reply } => {
                 let _ = reply.send(self.robot.inspect(&slot, query));
