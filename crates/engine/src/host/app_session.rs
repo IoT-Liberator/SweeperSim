@@ -202,8 +202,13 @@ fn record(
     file.take(session, key, |_| {})?;
     let closing = Closing::of(session, key);
     let report = closing.info.as_ref().and_then(|info| info.last_stop.clone()).ok_or("the run ended without a report")?;
-    let (code, message) = verdict(&report, end, file.counts().1);
-    file.end(key, &closing, Some(&report), (code, &message)).map_err(|e| format!("writing events: {e}"))
+    let lost = file.counts().1;
+    let (code, message) = verdict(&report, end, lost);
+    file.end(key, &closing, Some(&report), (code, &message)).map_err(|e| format!("writing events: {e}"))?;
+    match lost {
+        0 => Ok(()),
+        _ => Err(format!("{lost} events were lost before the recording took them")),
+    }
 }
 
 /// The latest states that the session makes when they are read.

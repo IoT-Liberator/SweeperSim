@@ -37,8 +37,12 @@ impl Closing {
 
 /// What a run came to: the exit code and message a recording ends with.
 pub fn verdict(report: &StopReport, end: Option<VirtualTime>, skipped: u64) -> (i32, String) {
-    let reached = matches!(report.reason, StopReason::End | StopReason::Deadline)
-        && end.is_none_or(|end| report.clock.committed >= end);
+    // A run without an end is done when it is told to stop.
+    let reached = match report.reason {
+        StopReason::End | StopReason::Deadline => end.is_none_or(|end| report.clock.committed >= end),
+        StopReason::Stopped => end.is_none(),
+        _ => false,
+    };
     match &report.reason {
         StopReason::Failed(error) => (3, format!("run failure: {error}")),
         _ if skipped > 0 => (3, format!("run failure: {skipped} events were evicted before they were written")),
