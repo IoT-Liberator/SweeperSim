@@ -101,8 +101,7 @@ const fn all_resources() -> [Resource; COUNT] {
             uri: robot.resource_uri,
             name: robot.resource_name,
             mime: "application/xml",
-            // Only the default robot has boards.
-            description: if r == 0 { "Geometry, dynamics, sensor placement and board wiring." } else { "Runs firmware libraries only." },
+            description: "Geometry, dynamics, sensor placement and processors.",
             text: robot.sdf,
         };
         r += 1;

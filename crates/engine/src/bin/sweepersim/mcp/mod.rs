@@ -28,10 +28,10 @@ const CAPS: &str = "io.modelcontextprotocol/clientCapabilities";
 const MAX_LINE: usize = 64 * 1024;
 const INVALID: i32 = -32602;
 
-const INSTRUCTIONS: &str = "SweeperSim is a test bench for robot vacuum firmware (Roborock S50 and the robots the owner allows). Start with sim_catalog, then read resources sweepersim://guide and sweepersim://firmware-names (tool resource_read reads them too). sweepersim://firmware-interface is the full contract. Loop: firmware_template, build with cargo, firmware_register, session_create, input_send start, sim_run, run_evaluate, render; session_reset loads a rebuilt library.";
+const INSTRUCTIONS: &str = "SweeperSim is a test bench for robot vacuum firmware, on the robots its owner serves with --robot: the built-in Roborock S50 and S6 Pure, Xiaomi Mijia G1 and SwitchBot K10+, and descriptions of the owner's. Start with sim_catalog, then read resources sweepersim://guide and sweepersim://firmware-names (tool resource_read reads them too). sweepersim://firmware-interface is the full contract. Loop: firmware_template, build with cargo, firmware_register, session_create, input_send start, sim_run, run_evaluate, render; session_reset loads a rebuilt library.";
 
 const PROMPTS: [(&str, &str, &str); 3] = [
-    ("write_firmware", "Write firmware for the S50 from nothing.",
+    ("write_firmware", "Write a robot's firmware from nothing.",
      "Write vacuum robot firmware and test it on SweeperSim. 1. Call sim_catalog and resource_read sweepersim://guide, sweepersim://firmware-names and sweepersim://abi/sweepersim_firmware.h. 2. firmware_template, build it, firmware_register it. 3. Bring up in order, proving each with telemetry_query and render: wheels turn, odometry (print @pose), bumper reaction, cliff reaction, wall following, mapping (print @map), coverage, return to the dock (print @phase at each change). 4. Keep a batch_run suite with assertions over scenes room, house, house_dock and your own; run it after every change. Never claim a behaviour you have not seen in a run."),
     ("debug_crash", "Find why a firmware crashed, hung or misbehaved.",
      "A SweeperSim session failed. Read session_status (failure.details.console_tail), console_read, events_read and telemetry_query around last_committed_ns, and render the top view. Form one hypothesis, add a console line that would disprove it, rebuild, session_replay the run, and compare with run_compare."),
