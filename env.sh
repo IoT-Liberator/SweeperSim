@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # shellcheck shell=bash
 # Source before calling Cargo by hand: what it writes stays in the checkout,
-# except where CARGO_HOME or TMPDIR is set already.
+# except the Cargo cache where CARGO_HOME is set already.
 here=$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)
-export TMPDIR="${TMPDIR:-$here/.work/tmp}"
+export TMPDIR="$here/.work/tmp"
 mkdir -p "$TMPDIR"
 export CARGO_HOME="${CARGO_HOME:-$here/.work/cargo}"
 # Cargo's own target/ in each crate's workspace: a crate copied out of the
