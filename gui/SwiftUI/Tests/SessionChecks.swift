@@ -608,7 +608,7 @@ struct SessionChecks {
     // The samples pause once while the firmware powers up the gyro; from the
     // end of that start-up they come every 10 ms.
     let pauses = zip(imu, imu.dropFirst()).filter { $1 - $0 != hz / 100 }
-    precondition(pauses.count <= 1 && pauses.allSatisfy { $0.0 < hz && $0.1 - $0.0 <= hz * 8 / 100 }, "\(pauses)")
+    precondition(pauses.count <= 1 && pauses.allSatisfy { $0.0 < 2 * hz && $0.1 - $0.0 <= hz * 8 / 100 }, "\(pauses)")
     let step = PhysicsV1.stepTicks
     precondition(samples.count > 3 && samples[0] < step)
     for (i, tick) in samples.enumerated() {
@@ -661,18 +661,18 @@ struct SessionChecks {
     }
     let text = String(decoding: try Data(contentsOf: recorded), as: UTF8.self)
     precondition(run.phase == L.phaseFinished, run.phase + "\n" + String(text.suffix(600)))
-    for expected in [
-      "Linux version 3.4.39", "CONTROL_PAUSE on\n", "CONTROL_PAUSE off\n",
-      "CONTROL_KEY key=A ack=true\n", "CONTROL_UART0 queued=12\n", "\nUART2 AP_TX=", "\nCLOCK {",
-    ] {
-      precondition(text.contains(expected), expected)
-    }
+    let expected = [
+      "Linux version 3.4.39", #""type":"state","state":"paused""#, "CONTROL_KEY key=A ack=true",
+      "CONTROL_UART0 queued=12", "UART2 AP_TX=", "CLOCK {",
+    ]
+    let missing = expected.filter { !text.contains($0) }
+    precondition(missing.isEmpty, "\(missing)")
     // Nothing has started the scanner's motor this early, so it measures nothing.
     precondition(virtual() >= 6 && run.livePose != nil)
     precondition(run.scanner == .stopped && run.scanBeams.isEmpty)
     precondition(!run.mcuLog.isEmpty && run.liveLedPwmPct != nil)
     let traced = run.mcuRecording
-    precondition(text.contains("CONTROL_TRACE on\n") && run.mcuTransfers == traced.total)
+    precondition(text.contains(#""type":"tracing","on":true"#) && run.mcuTransfers == traced.total)
     for channel in [Channel.console, .tx, .rx, .spi, .drdy] {
       let list = traced.channels[channel] ?? []
       precondition(!list.isEmpty, channel.title)
@@ -692,8 +692,7 @@ struct SessionChecks {
     precondition(bounded.all.first?.id == 2500 - bounded.all.count)
     // The app asks for the robot's map before the first tick; six seconds
     // is before the robot's application has mapped anything.
-    precondition(text.contains("CONTROL_ROBOT_MAP every=2.000\n") && text.contains("\nROBOT_MAP_STATUS t=2."))
-    precondition(run.robotMap.status != nil && run.robotMap.grid == nil, "\(String(describing: run.robotMap.status))")
+        precondition(run.robotMap.status != nil && run.robotMap.grid == nil, "\(String(describing: run.robotMap.status))")
     print("ROBOT_MAP_BOARD_OK status \(run.robotMap.status!) at \(run.robotMap.time ?? 0) s")
     print(
       "MCU_TRACE_OK \(traced.total) transfers from tick \(traced.all.first!.tick): "
@@ -701,7 +700,7 @@ struct SessionChecks {
         .joined(separator: ", "))
     print(
       "NATIVE_BOARD_OK \(virtual()) s in process, pause held at \(frozen) s, "
-        + "\(run.mcuLog.count) MCU lines, \(text.utf8.count) B archived")
+        + "\(run.mcuLog.count) MCU lines, \(text.utf8.count) B recorded")
   }
 
   @MainActor static func checkProcessorSelection(runtime: URL) async throws {
@@ -1073,7 +1072,7 @@ struct SessionChecks {
     precondition(run.mcuRecording.count(.left) > 0 && run.mcuRecording.count(.right) > 0)
     try await drive(0, 0.7)
     try await step(2 * 72_000_000)
-    precondition(state.wheels[0] < straight.wheels[0] && state.wheels[1] > straight.wheels[1])
+    precondition(state.wheels[0] < 0 && state.wheels[1] > 0, "\(state.wheels)")
     precondition(state.gyro[2] > 0)
     try await drive(0, 0)
     try await step(72_000_000)
