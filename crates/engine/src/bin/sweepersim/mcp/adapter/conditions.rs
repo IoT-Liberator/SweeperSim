@@ -128,6 +128,10 @@ pub(super) fn fault_input(args: &Value, scene: &Scene, robot: &RobotFacts) -> An
         invalid("Unknown fault.").hint(format!("Faults: {}.", known.join(", ")))
     })?;
     let targets = sweepersim_engine::host::fault_targets(fault, listed, robot);
+    if targets.is_empty() {
+        return Err(Fail::new("unsupported", "This robot has nothing this fault acts on.")
+            .hint("sim_catalog faults lists what it has."));
+    }
     if !targets.contains(&target) {
         return Err(invalid("This fault has no such target.").hint(format!("Targets: {}.", targets.join(", "))));
     }
