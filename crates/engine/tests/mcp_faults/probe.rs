@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! A test library for both processors. It drives straight with every actuator
 //! on once Start is pressed; Dock stops the wheels, and Spot enables charging.
 use sweepersim_firmware::{firmware, Firmware, Input, Output, Refusal, Robot, Step};

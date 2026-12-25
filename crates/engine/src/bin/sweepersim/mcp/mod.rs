@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `sweepersim mcp`: the simulator as a test bench for robot firmware, served
 //! over standard input and output. This module is the wire layer; `adapter`
 //! holds the tools and `worker` the process each session runs in.

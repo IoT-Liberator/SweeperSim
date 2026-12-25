@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Sessions of firmware libraries over MCP and the command line: a direct-AP
 //! robot given by file, the processor link and its faults, and recording and
 //! replay.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! What the server keeps of one run, built from the chunks the worker sends,
 //! and the evaluation computed from it. Everything here is a function of
 //! virtual-time data, so equal runs give equal numbers.

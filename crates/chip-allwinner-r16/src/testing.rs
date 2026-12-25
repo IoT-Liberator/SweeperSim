@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Scratch files for tests.
 
 use std::path::PathBuf;

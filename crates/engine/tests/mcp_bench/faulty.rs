@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Test firmware, built by the bench tests with `--cfg kind="..."`. Every
 // variant drives forward; the faulty ones fail after 500 ms.
 use sweepersim_firmware::{firmware, Firmware, Input, Output, Port, Refusal, Robot, Step};

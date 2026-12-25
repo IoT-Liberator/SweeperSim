@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! A small MCP client over the server's standard input and output, shared by
 //! the bench tests. It checks every reply against the published schemas.
 #![allow(dead_code)]

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! How far wall points are from the true walls, and the rigid offset that fits
 //! them best. Plain geometry over the floor plan.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! SD/MMC controller 2 of the R16 (sun8i) with its internal DMA, and the eMMC
 //! card soldered to it.
 //!

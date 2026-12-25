@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Scheduled changes to the world and faults at the physical or electrical
 //! interface: one description used by native and board sessions. Times are
 //! virtual; nothing here reads a clock or draws an unseeded value.

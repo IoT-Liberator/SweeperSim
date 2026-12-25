@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `batch_run`: scenarios over the same pinned artifacts, each in a session of
 //! its own, several at a time if asked. The table is in the order of the
 //! scenarios and, but for host times, the same at any parallelism.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! A test library for every processor. After Start the navigating one asks
 //! for a slow forward drive over the wire, nine bytes with a checksum of its
 //! own, and the motion one drives what it last heard and answers with its step

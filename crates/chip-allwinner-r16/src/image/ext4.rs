@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Reading one file of an ext2, ext3 or ext4 file system, without its
 //! journal and without writing anything.
 

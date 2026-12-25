@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The checks of `run_evaluate` and `batch_run`. Each is one of a few kinds;
 //! each result says what was seen.
 

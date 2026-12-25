@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Start one local stdio process at a time. Use only the companion demo libraries.
 #[path = "common/files.rs"]
 mod files;

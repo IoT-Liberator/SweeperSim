@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! What a scene holds beside its walls: floor materials, raised strips and
 //! rugs, thin legs, low overhangs, drops and soft furniture. One form
 //! describes it all; `scene_register` reads it and `sweepersim://scene/<id>.json`

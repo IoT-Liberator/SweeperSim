@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! World authoring and reading, assertions, map error in metres, parallel
 //! batches, the version 2 template, docking figures and the rejection of
 //! arguments nothing uses. Build the public firmware artifacts into the same

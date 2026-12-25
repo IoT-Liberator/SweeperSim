@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The flash image behind the eMMC card: one open file, by sector.
 
 use std::fs::File;

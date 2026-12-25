@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! What the server can offer without a repository (documents, ABI headers,
 //! an example, robot and scene descriptions), what the client registers
 //! (firmware artifacts and scenes), and the workspace those files live in.

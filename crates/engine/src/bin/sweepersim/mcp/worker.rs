@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `sweepersim mcp-worker`: one session in its own process.
 //!
 //! The MCP server never loads client code. It starts this process for each

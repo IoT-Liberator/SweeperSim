@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The public default scene (`scenes/default`), a child module of `physics::tests`.
 // It needs no private material: these tests keep the map's station, soft
 // furniture, floor surfaces, rooms and start poses in place.

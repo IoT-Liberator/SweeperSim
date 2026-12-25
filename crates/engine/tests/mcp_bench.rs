@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Every tool of `sweepersim mcp` through the protocol, its limits, crash
 //! containment and determinism. Build the public firmware artifacts into the
 //! same target directory first (docs/mcp.md, Tests).

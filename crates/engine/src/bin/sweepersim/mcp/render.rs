@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Pictures of a run without a GUI: a small raster with a PNG encoder, and
 //! the same views as SVG.
 

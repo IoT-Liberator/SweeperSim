@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The server's side of one worker process: start it, send commands, collect
 //! chunks, and turn its death or silence into a structured error.
 

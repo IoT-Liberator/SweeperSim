@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What a boot loader takes from a whole-disk image: the kernel, the board
 //! description and the command line, all found by structure.
 //!

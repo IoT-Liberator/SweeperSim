@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The two A33 general-purpose timers, TMR0 and TMR1.
 //!
 //! Down counters with a reload value, an interrupt status latch and a shared

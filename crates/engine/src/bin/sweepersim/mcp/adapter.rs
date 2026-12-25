@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The tools: registrations, sessions, runs and what can be read back from
 //! them. Simulation happens in the worker process (see `worker`), through the
 //! same Session contract as `sweepersim run`.
