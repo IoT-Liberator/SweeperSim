@@ -726,7 +726,7 @@ impl Drawing {
         let inputs = [report.seen.keys, report.seen.bumper];
         for ((id, value), old) in [8, 9].into_iter().zip(inputs).zip(self.inputs) {
             if trace && value != old {
-                posted.pins(&[[report.seen.tick, id, u64::from(value), 0]], crate::tick::ns);
+                posted.pins(&[[report.seen.tick, id, u64::from(value), 0]]);
             }
         }
         self.inputs = inputs;

@@ -56,6 +56,11 @@ impl LinuxHalf {
         self.link.receive(frame, self.ticks, out)
     }
 
+    /// [`lead`](super::lead) of the link, once it has opened.
+    pub(crate) fn mcu_lead(&self) -> Option<i64> {
+        super::lead(self.link.epochs())
+    }
+
     /// The link opens at AP tick `now`, after the MCU ran its own start and
     /// reported `boot`. What it sent meanwhile reaches nobody.
     pub(crate) fn link_opened(&mut self, now: u64, boot: &FromMcu, out: &mut Listener) -> Result<(), String> {

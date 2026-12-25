@@ -24,7 +24,7 @@ use std::{
     num::NonZeroU64,
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
     },
     thread::JoinHandle,
@@ -70,6 +70,15 @@ struct States {
     sums: Option<Derived>,
 }
 
+#[derive(Default)]
+struct PhysicsRead {
+    /// The physics worker whose steps were last read.
+    run: u32,
+    /// Steps from before the run, which no row tells: a row's cursor counts
+    /// without them.
+    before_start: u64,
+}
+
 /// The file a run's telemetry is written into.
 pub struct Recording {
     pub file: File,
@@ -96,8 +105,8 @@ pub struct AppSession {
     /// The processor slots, by which channels are named.
     slots: [String; 2],
     latest: Mutex<States>,
-    /// The physics worker whose steps were last read.
-    physics_run: AtomicU32,
+    /// Where the reading of the physics' history stands.
+    physics: Mutex<PhysicsRead>,
     /// The configuration's scene and robot, which derived values are made of.
     config: SessionConfig,
     map: crate::host::MapRequest,
@@ -187,7 +196,7 @@ impl AppSession {
             readouts,
             slots,
             latest: Mutex::default(),
-            physics_run: AtomicU32::new(0),
+            physics: Mutex::default(),
             config: kept,
             host,
             session,
@@ -269,7 +278,8 @@ impl AppSession {
     pub fn truth(&self, after: u64, out: &mut [TruthRow]) -> Option<Taken> {
         let mut states = lock(&self.latest);
         if let Some(row) = self.readouts.truth() {
-            states.truth.set(row.into());
+            let ns = self.readouts.posted.run_ns(row.ticks);
+            states.truth.set(TruthRow { ns, ..row.into() });
         }
         states.truth.read(after, out, std::slice::from_ref)
     }
@@ -278,20 +288,35 @@ impl AppSession {
     pub fn live(&self, after: u64, out: &mut [LiveRow]) -> Option<Taken> {
         let mut states = lock(&self.latest);
         if let Some(row) = self.readouts.live() {
-            states.live.set(row.into());
+            let ns = self.readouts.posted.run_ns(row.ticks);
+            states.live.set(LiveRow { ns, ..row.into() });
         }
         states.live.read(after, out, std::slice::from_ref)
     }
 
     /// The steps of the physics, each with its contact forces: a history.
     pub fn physics(&self, after: u64, out: &mut [PhysicsRow]) -> Option<Taken> {
-        let mut run = self.physics_run.load(Ordering::Relaxed);
-        let (count, lost) = self.readouts.forces(run, after, out.len(), |i, row| {
-            run = row.run;
-            out[i] = row.into();
-        });
-        self.physics_run.store(run, Ordering::Relaxed);
-        Some(Taken { count, next: after + lost + count as u64 })
+        let mut read = lock(&self.physics);
+        loop {
+            let from = after + read.before_start;
+            let (mut run, mut kept, mut early) = (read.run, 0, 0);
+            let (_, lost) = self.readouts.forces(run, from, out.len(), |_, row| {
+                run = row.run;
+                match self.readouts.posted.since_start(row.ticks) {
+                    Some(ns) => {
+                        out[kept] = PhysicsRow { ns, ..row.into() };
+                        kept += 1;
+                    }
+                    None => early += 1,
+                }
+            });
+            read.run = run;
+            read.before_start += early;
+            // Where all of a batch came before the run, the next may not.
+            if kept > 0 || lost > 0 || early == 0 {
+                return Some(Taken { count: kept, next: after + lost + kept as u64 });
+            }
+        }
     }
 
     /// The triangles of the soft bodies, each a kind and three corners: a
