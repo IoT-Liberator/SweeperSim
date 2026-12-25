@@ -205,10 +205,13 @@ impl Renderer {
             self.attributes(true);
             gl::DrawArrays(gl::TRIANGLES, 0, mesh.len() as i32);
             robot.bind();
-            let read = robot.load(run.config.robot_value())?;
-            if let Some(model) = robot.model.as_ref().filter(|_| read) {
-                robot.draw(camera, projection.eye(), &model.in_scene(run)?);
-            }
+            // A robot that cannot be drawn leaves the house as it is.
+            let drawn = robot.load(run.config.robot_value()).and_then(|read| {
+                if let Some(model) = robot.model.as_ref().filter(|_| read) {
+                    robot.draw(camera, projection.eye(), &model.in_scene(run)?);
+                }
+                Ok(read)
+            });
             self.bind();
             gl::Disable(gl::BLEND);
             gl::BindBuffer(gl::ARRAY_BUFFER, self.ebo);
@@ -221,7 +224,7 @@ impl Renderer {
             self.attributes(true);
             gl::DrawArrays(gl::TRIANGLES, 0, over.len() as i32);
             self.end();
-            Ok(read)
+            drawn
         }
     }
     /// False while the model is still being read.
@@ -248,13 +251,14 @@ impl Renderer {
     /// Puts the robot of `--robot value` in this renderer's buffers, which must be bound, once
     /// its model is read.
     unsafe fn load(&mut self, value: &str) -> Result<bool> {
-        if self.model.is_some() && self.loaded == value {
-            return Ok(true);
-        }
         let Some(model) = robot_model::shared(value) else {
-            return Ok(false);
+            return Ok(self.model.is_some() && self.loaded == value);
         };
         let model = model?;
+        let held = self.model.as_ref().filter(|_| self.loaded == value);
+        if held.is_some_and(|held| Arc::ptr_eq(held, &model)) {
+            return Ok(true);
+        }
         gl::ActiveTexture(gl::TEXTURE0);
         gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
         gl::BufferData(

@@ -1,23 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the apps draw a robot from: the mesh files beside its description,
-//! else a mesh made from the description's collision shapes.
+//! else a mesh made from the description's collision shapes. The apps read no
+//! mesh files themselves.
+use crate::messages::Message;
 use crate::robot;
+pub use crate::robot::mesh_file::{Image, Manifest, Material, Mesh, Part, Plate, BONES};
 use serde_json::{json, Value};
 use std::ffi::{c_void, CStr};
 use std::os::raw::c_char;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::{Path, PathBuf};
-
-/// One mesh: the robot, or its station.
-pub enum RobotMesh {
-    /// A directory holding `scene.json`, `mesh.bin` and the textures.
-    Files(PathBuf),
-    Made { manifest: String, data: Vec<u8> },
-}
+use std::path::Path;
 
 pub struct RobotModel {
-    /// The robot's mesh and, where there is one, its station's.
-    pub meshes: Vec<RobotMesh>,
+    pub robot: Mesh,
+    /// The mesh of its station, where there is one.
+    pub station: Option<Mesh>,
     /// The number the run's samples of this robot carry.
     pub profile: u32,
     /// Of the shell and of the highest part above the floor, millimetres.
@@ -25,41 +22,69 @@ pub struct RobotModel {
     pub height: f64,
     /// Of the main and the side brushes.
     pub rpm: [f64; 2],
+    /// Why a mesh file is not drawn, for the user.
+    pub fault: Option<String>,
 }
 
 /// The model of the robot that the description file `description` describes.
+/// A mesh file that cannot be drawn costs the files, not the robot: it is then
+/// made from the collision shapes, and `fault` says why.
 pub fn robot_model(description: &Path) -> Result<RobotModel, String> {
     let value = description.to_str().ok_or("the path of the description is not text")?;
     let robot = robot::resolve_value(value)?.robot;
+    let profile = robot.model.profile;
     let folder = description.parent().unwrap_or(Path::new(""));
-    let mesh = folder.join("robot");
-    let meshes = if mesh.join("scene.json").is_file() {
-        let station = folder.join("dock");
-        let station = station.join("scene.json").is_file().then_some(station);
-        [Some(mesh), station].into_iter().flatten().map(RobotMesh::Files).collect()
-    } else {
-        let (manifest, data) = robot.model.mesh();
-        vec![RobotMesh::Made { manifest: manifest.to_string(), data }]
+    let described = |name: &str| {
+        let mesh = folder.join(name);
+        mesh.join("scene.json").is_file().then(|| Mesh::read(&mesh, profile))
+    };
+    let mut fault = None;
+    let files = match described("robot") {
+        Some(Ok(mesh)) => Some(mesh),
+        Some(Err(why)) => {
+            fault = Some(Message::MeshRobotFromShapes { why: &why }.text());
+            None
+        }
+        None => None,
+    };
+    let (mesh, station) = match files {
+        Some(mesh) => match described("dock") {
+            Some(Ok(station)) => (mesh, Some(station)),
+            Some(Err(why)) => {
+                fault = Some(Message::MeshNoStation { why: &why }.text());
+                (mesh, None)
+            }
+            None => (mesh, None),
+        },
+        // A station beside a made robot is not drawn.
+        None => {
+            let (manifest, data) = robot.model.mesh();
+            (Mesh::made(manifest.to_string().as_bytes(), data, profile)?, None)
+        }
     };
     let geometry = robot.geometry();
     Ok(RobotModel {
-        meshes,
-        profile: robot.model.profile,
+        robot: mesh,
+        station,
+        profile,
         radius: geometry.radius * 1000.0,
         height: geometry.height * 1000.0,
         rpm: [
             geometry.main_brush.map_or(0.0, |b| b.rpm),
             geometry.side_brushes.first().map_or(0.0, |b| b.rpm_normal),
         ],
+        fault,
     })
 }
 
 type Output = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
 /// Hands over a model: first a JSON text with `profile`, `radius`, `height`,
-/// `rpm` and `meshes`, each either `{"folder": ...}` or `{"made": manifest}`,
-/// then, in the same order, the data of each mesh that was made. Returns 0, or
-/// 1 after handing over why there is no model.
+/// `rpm`, `fault` (text or null) and `meshes`, the robot's and then, where
+/// there is one, the station's: each the fields of `scene.json` with
+/// `textures`, the file names. Then, for each mesh, its vertices with their
+/// indices and the file of each texture, in the order of the names. Returns 0,
+/// or 1 after handing over why there is no model.
 ///
 /// # Safety
 /// `description` must be a C string and `output` must accept `user`. The bytes
@@ -87,20 +112,22 @@ pub unsafe extern "C" fn sweepersim_native_view_model_v1(
         }
         Err(_) => return 1,
     };
-    let meshes: Vec<Value> = model
-        .meshes
+    let meshes: Vec<&Mesh> = std::iter::once(&model.robot).chain(&model.station).collect();
+    let described: Vec<Value> = meshes
         .iter()
-        .map(|mesh| match mesh {
-            RobotMesh::Files(folder) => json!({"folder": folder}),
-            RobotMesh::Made { manifest, .. } => json!({"made": serde_json::from_str::<Value>(manifest).unwrap_or_default()}),
+        .map(|mesh| {
+            let mut value = serde_json::to_value(&mesh.manifest).unwrap_or_default();
+            value["textures"] = json!(mesh.textures.keys().collect::<Vec<_>>());
+            value
         })
         .collect();
     let head = json!({"profile": model.profile, "radius": model.radius, "height": model.height,
-                      "rpm": model.rpm, "meshes": meshes});
+                      "rpm": model.rpm, "fault": model.fault, "meshes": described});
     give(head.to_string().as_bytes());
-    for mesh in &model.meshes {
-        if let RobotMesh::Made { data, .. } = mesh {
-            give(data);
+    for mesh in meshes {
+        give(&mesh.data);
+        for image in mesh.textures.values() {
+            give(&image.file);
         }
     }
     0

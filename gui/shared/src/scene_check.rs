@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Offline cross-platform check. Uses the production asset reader without loading the engine.
-#[allow(dead_code, unused_imports)]
-mod assets;
-mod strings;
-use assets::{Model, BONES, ROBOTS};
+//! Offline cross-platform check of the built-in robots' meshes, through the
+//! reader the apps use.
 use glam::DVec3;
 use roxmltree::Node;
 use std::{
@@ -11,6 +8,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use sweepersim_gui_shared::robot_model::{Model, BONES, ROBOTS};
 
 fn pose(n: Node<'_, '_>, key: &str) -> DVec3 {
     let Some(s) = n.children().find(|c| c.tag_name().name() == key) else {
@@ -137,7 +135,7 @@ fn files(folder: &Path, sizes: &[(u32, u32)]) {
     }
     assert_eq!(tex, named);
 }
-fn check(folder: &Path, id: u32, name: &str, sizes: Option<[&[(u32, u32)]; 2]>) {
+fn check(folder: &Path, name: &str, sizes: Option<[&[(u32, u32)]; 2]>) {
     let sdf = folder.join("robot.sdf");
     let mut pivots_in_files = BTreeSet::new();
     for (i, part) in ["robot", "dock"].into_iter().enumerate() {
@@ -152,7 +150,8 @@ fn check(folder: &Path, id: u32, name: &str, sizes: Option<[&[(u32, u32)]; 2]>) 
             assert_eq!(key == "Dock", part == "dock", "{name} / {key} in {part}");
         }
     }
-    let model = Model::read(folder, id, Default::default()).unwrap();
+    let model = Model::load(sdf.to_str().unwrap()).unwrap();
+    assert_eq!(model.fault, None, "{name}");
     let expected = pivots(&sdf);
     assert_eq!(pivots_in_files.len(), expected.len());
     assert_eq!(
@@ -262,11 +261,6 @@ fn main() {
     ];
     for robot in &ROBOTS {
         let known = sizes.iter().find(|(dir, _)| *dir == robot.dir);
-        check(
-            &robots.join(robot.dir),
-            robot.id,
-            robot.dir,
-            known.map(|k| k.1),
-        );
+        check(&robots.join(robot.dir), robot.dir, known.map(|k| k.1));
     }
 }

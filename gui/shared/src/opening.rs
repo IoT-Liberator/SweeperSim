@@ -40,6 +40,7 @@ pub struct Opening {
 impl Opening {
     /// Read the robots again, fill in the offered libraries and start.
     pub fn new(mut cfg: Settings) -> Self {
+        crate::robot_model::read_again();
         let work = Pending::run(move || {
             let opened = catalog::read(cfg.robot_value()).and_then(|()| {
                 cfg.fill_offered();

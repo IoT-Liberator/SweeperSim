@@ -3,7 +3,8 @@ import Foundation
 
 /// A robot as the engine says to draw it (`sweepersim_native_view_model_v1`):
 /// the mesh files beside its description, else a mesh made from its collision
-/// shapes. The format is described in `robots/README.md`.
+/// shapes. The engine reads and checks the files (`robots/README.md`); what it
+/// hands over is drawn as it is.
 struct RobotMesh: Sendable {
   struct Material: Decodable, Sendable {
     let color, emission: [Float]
@@ -26,7 +27,6 @@ struct RobotMesh: Sendable {
     let center, size: [Float]
   }
   struct Manifest: Decodable, Sendable {
-    let version: Int
     let vertexCount, indexCount: Int
     let parts: [Part]
     let materials: [Material]
@@ -34,11 +34,13 @@ struct RobotMesh: Sendable {
     let plate: Plate?
     /// The dark appearance's studio behind a robot that a plain one hides.
     let backdrop: [[Float]]?
+    /// The file names of its textures, in the order their contents follow.
+    let textures: [String]
   }
   /// One mesh: the robot, or its station.
   struct Half: Sendable {
     let manifest: Manifest
-    /// `mesh.bin`: the vertices, then the indices.
+    /// The vertices, then the indices, as `mesh.bin` has them.
     let data: Data
     /// The contents of each texture, by its file name.
     let textures: [String: Data]
@@ -52,6 +54,8 @@ struct RobotMesh: Sendable {
   let rpm: [Double]
   let robot: Half
   let station: Half?
+  /// Why a mesh file is not drawn.
+  let fault: String?
 
   struct Failure: LocalizedError {
     let errorDescription: String?
@@ -63,14 +67,11 @@ struct RobotMesh: Sendable {
   ) -> Int32
 
   private struct Head: Decodable {
-    struct Mesh: Decodable {
-      let folder: String?
-      let made: Manifest?
-    }
     let profile: UInt32
     let radius, height: Float
     let rpm: [Double]
-    let meshes: [Mesh]
+    let fault: String?
+    let meshes: [Manifest]
   }
 
   /// Reads files: never on the thread that draws.
@@ -96,41 +97,19 @@ struct RobotMesh: Sendable {
       throw Failure(errorDescription: replies.first.map { String(decoding: $0, as: UTF8.self) })
     }
     let head = try JSONDecoder().decode(Head.self, from: first)
-    var made = replies.dropFirst().makeIterator()
-    let halves = try head.meshes.map { mesh -> Half in
-      if let folder = mesh.folder {
-        let folder = URL(fileURLWithPath: folder, isDirectory: true)
-        let manifest = try JSONDecoder().decode(
-          Manifest.self, from: Data(contentsOf: folder.appendingPathComponent("scene.json")))
-        var textures = [String: Data]()
-        for name in Set(manifest.materials.compactMap(\.texture)) {
-          textures[name] = try Data(contentsOf: folder.appendingPathComponent(name))
-        }
-        return try checked(manifest, Data(contentsOf: folder.appendingPathComponent("mesh.bin")), textures)
-      }
-      guard let manifest = mesh.made, let data = made.next() else {
-        throw Failure(errorDescription: L.errorModel)
-      }
-      return try checked(manifest, data, [:])
+    var files = replies.dropFirst().makeIterator()
+    func next() throws -> Data {
+      guard let data = files.next() else { throw Failure(errorDescription: L.errorModel) }
+      return data
+    }
+    let halves = try head.meshes.map { manifest -> Half in
+      let data = try next()
+      var textures = [String: Data]()
+      for name in manifest.textures { textures[name] = try next() }
+      return Half(manifest: manifest, data: data, textures: textures)
     }
     guard let robot = halves.first, head.rpm.count == 2 else { throw Failure(errorDescription: L.errorModel) }
     return RobotMesh(profile: head.profile, radius: head.radius, height: head.height, rpm: head.rpm,
-      robot: robot, station: halves.dropFirst().first)
-  }
-
-  private static func checked(_ manifest: Manifest, _ data: Data, _ textures: [String: Data]) throws -> Half {
-    let vertices = manifest.vertexCount, indices = manifest.indexCount
-    guard manifest.version == 1, vertices > 0, vertices <= 5_000_000, indices >= 0, indices <= 15_000_000,
-      data.count == 32 * vertices + 4 * indices,
-      manifest.parts.allSatisfy({ part in
-        part.firstIndex >= 0 && part.indexCount > 0 && part.indexCount % 3 == 0
-          && part.firstIndex + part.indexCount <= indices && manifest.materials.indices.contains(part.material)
-          && manifest.pivots[part.bone]?.count == 3
-      }),
-      data.withUnsafeBytes({ bytes in
-        (0..<indices).allSatisfy { bytes.loadUnaligned(fromByteOffset: 32 * vertices + 4 * $0, as: UInt32.self) < vertices }
-      })
-    else { throw Failure(errorDescription: L.errorModel) }
-    return Half(manifest: manifest, data: data, textures: textures)
+      robot: robot, station: halves.dropFirst().first, fault: head.fault)
   }
 }

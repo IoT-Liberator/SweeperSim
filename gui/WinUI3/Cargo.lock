@@ -837,8 +837,10 @@ version = "0.1.0"
 dependencies = [
  "cortexsim-core",
  "libloading",
+ "png",
  "rapier3d-f64",
  "roxmltree 0.14.1",
+ "serde",
  "serde_json",
  "sweepersim-chip-allwinner-r16",
  "sweepersim-chip-rockchip-rk3308",
