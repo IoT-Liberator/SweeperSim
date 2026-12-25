@@ -40,6 +40,9 @@ The interface itself is described in
 the [`sweepersim-firmware`](../crates/firmware/src/lib.rs) crate; every name a
 robot can list is in [`docs/firmware-names.md`](../docs/firmware-names.md).
 
+The apps and packages bring the libraries that
+[`packaged-libraries.txt`](packaged-libraries.txt) names.
+
 The other folders:
 
 | Folder | What it is |

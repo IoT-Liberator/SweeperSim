@@ -14,7 +14,8 @@ bin=$files/lib/sweepersim
 licenses=$files/share/licenses/$app
 mkdir -p "$files/bin" "$files/share/applications" "$files/share/icons" \
  "$bin"/{worker,robots,scenes,tools/telemetry} "$licenses"
-install -m 755 target/release/{sweepersim-gtk,sweepersim-unicorn-worker,libsweep_s50.so,libsweep_k10plus.so,libminimal_universal.so} "$bin/"
+install -m 755 target/release/{sweepersim-gtk,sweepersim-unicorn-worker} "$bin/"
+for name in $(grep -v '^#' examples/packaged-libraries.txt); do install -m 755 "target/release/lib$name.so" "$bin/"; done
 ln -s ../lib/sweepersim/sweepersim-gtk "$files/bin/sweepersim-gtk"
 install -m 644 "tools/package/linux/$app.desktop" "$files/share/applications/"
 cp -R gui/GTK4/icons/hicolor "$files/share/icons/"
@@ -32,7 +33,7 @@ for robot in $(awk -F'\t' '!/^#/ && NF {print $2}' robots/registry.tsv); do
  done
 done
 mkdir -p "$bin/scenes/default"
-install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,furniture.xml} "$bin/scenes/default/"
+install -m 644 scenes/default/* "$bin/scenes/default/"
 install -m 644 scenes/room.json "$bin/scenes/"
 install -m 644 tools/telemetry/telemetry-view.{html,js} "$bin/tools/telemetry/"
 cargo run --release --locked -p sweepersim-licences -- "$licenses"

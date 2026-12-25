@@ -123,7 +123,9 @@ pub fn read(value: &str) -> Result<()> {
     let own = sweepersim_robot_catalog::by_name(value).is_none();
     let extra: Vec<PathBuf> = if own { vec![value.into()] } else { Vec::new() };
     let folder = crate::output();
-    let examples = crate::EXAMPLES.map(|name| crate::beside(&folder, name));
+    let examples: Vec<PathBuf> = crate::examples()
+        .map(|name| crate::beside(&folder, name))
+        .collect();
     let listed = EngineHost::new(HostSettings::default())
         .catalog(&extra)
         .map_err(|e| e.to_string())?;

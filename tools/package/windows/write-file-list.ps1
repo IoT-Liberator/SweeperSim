@@ -35,7 +35,7 @@ foreach ($file in $files) {
         $name -match '^robots\\[\w-]+\\(robot|dock)\\(scene\.json|mesh\.bin|diffuse-[0-9]+\.png)$' -or
         $name -match '^naui-winappsdk\.manifest$' -or
         $name -match '^robots\\[\w-]+\\[\w-]+\.sdf$' -or
-        $name -match '^scenes\\default\\(house\.(json|mesh|view)|(surfaces|furniture)\.xml)$' -or
+        $name -match '^scenes\\default\\[^\\]+$' -or
         $name -match '^scenes\\room\.json$' -or
         $name -match '^Viewer\\telemetry-view\.(html|js)$' -or
         $name -match '^worker\\(unicorn|timer)\.dll$' -or

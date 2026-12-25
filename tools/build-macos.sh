@@ -61,7 +61,8 @@ cargo build "${cargo_args[@]}" -p sweepersim-engine --lib
 # The demo firmware: the S50's, and the one for any other robot.
 cargo build "${cargo_args[@]}" --manifest-path examples/sweep/Cargo.toml -p sweep-s50 -p sweep-k10plus
 cargo build "${cargo_args[@]}" -p minimal-universal
-examples=(libsweep_s50 libsweep_k10plus libminimal_universal)
+examples=()
+for name in $(grep -v '^#' examples/packaged-libraries.txt); do examples+=("lib$name"); done
 # With --work, Unicorn and its shims are the workspace's.
 if [ -z "$work" ]; then bash tools/unicorn/build.sh; fi
 cargo build "${cargo_args[@]}" -p sweepersim-unicorn-worker -p sweepersim-hypervisor-worker
@@ -86,8 +87,7 @@ xcrun actool gui/SwiftUI/Assets.xcassets --compile "$app/Contents/Resources" --p
 xcrun xcstringstool compile "$PWD/.work/strings/Localizable.xcstrings" --output-directory "$app/Contents/Resources"
 
 mkdir -p "$app/Contents/Resources/scenes/default"
-install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,furniture.xml} \
-  "$app/Contents/Resources/scenes/default/"
+install -m 644 scenes/default/* "$app/Contents/Resources/scenes/default/"
 # "Small room (example)" of the session screen.
 install -m 644 scenes/room.json "$app/Contents/Resources/scenes/"
 # The robot descriptions keep their places under robots/: the default scene

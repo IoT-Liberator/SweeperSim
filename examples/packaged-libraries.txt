@@ -1,0 +1,4 @@
+# The example firmware libraries that the apps and packages bring, one name a line.
+sweep_s50
+sweep_k10plus
+minimal_universal

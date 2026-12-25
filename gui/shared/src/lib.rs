@@ -40,7 +40,7 @@ pub mod timeline;
 mod transfers;
 mod units;
 pub use opening::{play, Opened, Opening, Play};
-use paths::{beside, EXAMPLES};
+use paths::{beside, examples};
 pub use paths::{check_output, example, library, output, root};
 pub use session::Session;
 pub use settings::{scenes, Settings};

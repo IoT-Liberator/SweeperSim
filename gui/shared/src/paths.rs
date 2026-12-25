@@ -39,7 +39,11 @@ pub fn example() -> PathBuf {
 }
 /// The example firmware libraries the apps bring; the engine says which of
 /// them a robot is offered.
-pub(crate) const EXAMPLES: [&str; 3] = ["sweep_s50", "sweep_k10plus", "minimal_universal"];
+pub(crate) fn examples() -> impl Iterator<Item = &'static str> {
+    include_str!("../../../examples/packaged-libraries.txt")
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+}
 /// The smallest example: one library that is the whole robot, for any robot.
 #[cfg(not(test))]
 pub fn library() -> PathBuf {

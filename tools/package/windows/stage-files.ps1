@@ -12,7 +12,9 @@ foreach($item in Get-ChildItem -LiteralPath $sdk){
     Copy-Item -LiteralPath $item.FullName -Destination $dir -Recurse -Force
 }
 Copy-Item -LiteralPath "$from\sweepersim-winui.exe" -Destination "$Destination\SweeperSim.exe" -Force
-Copy-Item -LiteralPath "$root\target\release\minimal_universal.dll","$root\target\release\sweep_s50.dll","$root\target\release\sweep_k10plus.dll","$root\target\release\sweepersim-unicorn-worker.exe" -Destination $Destination -Force
+$libraries = Get-Content -LiteralPath "$root\examples\packaged-libraries.txt" | Where-Object { $_ -and $_ -notmatch '^#' }
+foreach($library in $libraries){ Copy-Item -LiteralPath "$root\target\release\$library.dll" -Destination $Destination -Force }
+Copy-Item -LiteralPath "$root\target\release\sweepersim-unicorn-worker.exe" -Destination $Destination -Force
 Copy-Item -LiteralPath "$root\.work\unicorn\win-x64\unicorn.dll","$root\.work\unicorn\win-x64\timer.dll" -Destination "$Destination\worker" -Force
 if($IncludeAssets){
     $null=New-Item -ItemType Directory -Force -Path "$Destination\robots","$Destination\scenes","$Destination\Viewer"
@@ -24,9 +26,7 @@ if($IncludeAssets){
     }
     $defaultScene = "$Destination\scenes\default"
     $null=New-Item -ItemType Directory -Force -Path $defaultScene
-    foreach($asset in 'house.json','house.mesh','house.view','surfaces.xml','furniture.xml'){
-        Copy-Item -LiteralPath "$root\scenes\default\$asset" -Destination $defaultScene -Force
-    }
+    Get-ChildItem -LiteralPath "$root\scenes\default" -File | Copy-Item -Destination $defaultScene -Force
     Copy-Item -LiteralPath "$root\scenes\room.json" -Destination "$Destination\scenes" -Force
     Copy-Item -LiteralPath "$root\tools\telemetry\telemetry-view.html","$root\tools\telemetry\telemetry-view.js" -Destination "$Destination\Viewer" -Force
 }

@@ -44,8 +44,11 @@ try {
             throw 'Windows Installer did not report the expected downgrade block'
         }
     }
-    foreach ($file in 'SweeperSim.exe','sweepersim-unicorn-worker.exe','worker\unicorn.dll',
-        'worker\timer.dll','naui-winappsdk.manifest','sweep_s50.dll','sweep_k10plus.dll', 'scenes\default\house.json', 'scenes\default\house.mesh', 'scenes\default\house.view', 'scenes\default\surfaces.xml', 'scenes\default\furniture.xml', 'robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Viewer\telemetry-view.js') {
+    $checkout = (Resolve-Path "$PSScriptRoot\..\..\..").Path
+    $libraries = Get-Content -LiteralPath "$checkout\examples\packaged-libraries.txt" | Where-Object { $_ -and $_ -notmatch '^#' } | ForEach-Object { "$_.dll" }
+    $defaultScene = Get-ChildItem -LiteralPath "$checkout\scenes\default" -File | ForEach-Object { "scenes\default\$($_.Name)" }
+    foreach ($file in @('SweeperSim.exe','sweepersim-unicorn-worker.exe','worker\unicorn.dll',
+        'worker\timer.dll','naui-winappsdk.manifest','robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Viewer\telemetry-view.js') + @($libraries) + @($defaultScene)) {
         if (!(Test-Path -LiteralPath "$appDir\$file")) { throw "Missing $file" }
     }
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)

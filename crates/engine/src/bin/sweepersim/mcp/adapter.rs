@@ -517,3 +517,17 @@ fn digest_of(record: &Record) -> String {
     }
     super::library::digest(text.as_bytes())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{DEMO, SWEEPS};
+
+    #[test]
+    fn the_examples_offered_are_those_the_packages_bring() {
+        let packaged: Vec<&str> = include_str!("../../../../../../examples/packaged-libraries.txt")
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .collect();
+        assert_eq!(packaged, SWEEPS.into_iter().chain([DEMO]).collect::<Vec<_>>());
+    }
+}
