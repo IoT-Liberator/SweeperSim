@@ -122,8 +122,9 @@ extension SessionChecks {
     rig.bones["Bumper"]!.enumerateChildNodes { node, _ in reach = max(reach, node.boundingBox.max.x) }
     precondition(abs(reach - 190.3) < 1, "the bumper reaches \(reach) mm")
 
-    // The K10+ has no mesh: its scanner, bumper and wheels are told apart by colour.
-    let other = URL(fileURLWithPath: "robots/k10-plus/robot.sdf")
+    // Without mesh files the K10+'s scanner, bumper and wheels are told apart by colour.
+    let other = folder.appendingPathComponent("k10.sdf")
+    try FileManager.default.copyItem(at: URL(fileURLWithPath: "robots/k10-plus/robot.sdf"), to: other)
     let mesh = try RobotMesh.read(other, library: runtime)
     let manifest = mesh.robot.manifest
     func colours(_ bone: String) -> Set<[Float]> {

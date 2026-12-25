@@ -17,9 +17,9 @@ robots/NAME/
 | `mjstg1` | 4 | `xiaomi_mijia_g1_mjstg1` | Xiaomi Mijia G1 (MJSTG1) |
 | [`k10-plus`](k10-plus/README.md) | 5 | `switchbot_k10_plus` | SwitchBot K10+ |
 
-The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. The K10+ has no mesh and is drawn from its collision shapes. ID 3 is taken: never reuse it.
+The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is taken: never reuse it.
 
-The S6 Pure and the MJSTG1 have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations.
+The S6 Pure, the MJSTG1 and the K10+ have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations. The look of the K10+ and of its station is estimated from published pictures and manuals, not measured.
 
 `sim:charging_contacts` and `sim:docking_ir_system` may say `stand_in="true"`: their places are another robot's, there for the body's sake. Such a robot shows no receivers and no distance to a station.
 
@@ -142,6 +142,8 @@ The check also takes a directory laid out like `robots/`: append `-- /path/to/it
 | `s6-pure/dock` | 25268 | 38942 | 8 | 8 | 1 |
 | `mjstg1/robot` | 182996 | 207252 | 49 | 18 | 1 |
 | `mjstg1/dock` | 26842 | 41746 | 8 | 8 | 1 |
+| `k10-plus/robot` | 122958 | 91090 | 48 | 26 | 1 |
+| `k10-plus/dock` | 63330 | 71688 | 12 | 12 | 1 |
 
 ## File layout
 
