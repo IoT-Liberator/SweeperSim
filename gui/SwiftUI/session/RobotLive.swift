@@ -2,8 +2,7 @@
 import Combine
 import Foundation
 
-/// C layout of sweepersim_native_robot_live_v1. One robot-run sample, independent
-/// of the bench, the pin trace and the rate at which stdout is collected.
+/// One robot-run sample in the layout the signal projection takes.
 struct RobotLiveV1: Sendable, Equatable {
   static let size: UInt32 = 184
   var abi: UInt32 = 0, size = RobotLiveV1.size, run: UInt32 = 0, epoch: UInt32 = 0
@@ -57,48 +56,24 @@ extension TraceLibrary {
   }
 }
 
-final class RobotLiveReader {
-  typealias Call = @convention(c) (UnsafeMutableRawPointer?) -> Int32
-  private let keepAlive: AnyObject
-  private let call: Call
-  private let previousRun: UInt32
-
-  /// Created before the worker starts. The library may still hold the
-  /// last sample of the preceding run while the new board boots.
-  init(keepAlive: AnyObject, call: @escaping Call) {
-    self.keepAlive = keepAlive
-    self.call = call
-    var previous = RobotLiveV1()
-    previousRun = call(&previous) == 0 ? previous.run : 0
-  }
-
-  func read() -> RobotLiveV1? {
-    var row = RobotLiveV1()
-    guard call(&row) == 0, row.abi == 1, row.size == RobotLiveV1.size,
-      row.run != 0, row.run != previousRun, row.sequence > 0 else { return nil }
-    return row
-  }
-}
-
 /// Only the inspector subscribes, and its numbers change ten times a second at
-/// most. Sampling does not wake the whole window or change the cadence at which
-/// LinuxRun drains output and sends control.
+/// most. Sampling does not wake the whole window.
 @MainActor final class RobotLive: ObservableObject {
   @Published private(set) var latest: RobotLiveV1?
   private var timer: AnyCancellable?
-  private var reader: RobotLiveReader?
+  private var snapshots: Snapshots?
 
-  func attach(_ reader: RobotLiveReader?) {
+  func attach(_ snapshots: Snapshots?) {
     timer = nil
-    self.reader = reader
+    self.snapshots = snapshots
     latest = nil
-    guard reader != nil else { return }
+    guard snapshots != nil else { return }
     timer = Timer.publish(every: 1.0 / 10, on: .main, in: .common)
       .autoconnect().sink { [weak self] _ in self?.sample() }
   }
 
   func sample() {
-    let next = reader?.read()
+    let next = snapshots?.live
     if next != latest { latest = next }
   }
 }

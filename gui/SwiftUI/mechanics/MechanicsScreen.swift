@@ -56,7 +56,7 @@ struct MechanicsScreen: View {
         MechanicsScene(rig: rig, camera: $camera, dark: scheme == .dark, subject: subject,
           sample: sample, brushes: run.brushes,
           previewDrive: brushPreview && !camera.label ? spinning : .off, slow: slow,
-          reader: subject != .dock && run.running && !run.paused && sample != nil ? run.physicsReader : nil,
+          reader: subject != .dock && run.running && !run.paused && sample != nil ? run.snapshots : nil,
           running: run.running && !run.paused)
           .id(ObjectIdentifier(rig))
           .accessibilityElement(children: .ignore)
@@ -225,7 +225,7 @@ private struct MechanicsScene: NSViewRepresentable {
   let brushes: BrushLayer
   let previewDrive: BrushDrive
   let slow: Bool
-  let reader: PhysicsReader?
+  let reader: Snapshots?
   let running: Bool
 
   func makeNSView(context: Context) -> MechanicsRenderer {
@@ -254,7 +254,7 @@ private struct MechanicsScene: NSViewRepresentable {
   private var subject = MechanicsSubject.robot
   private var camera: Binding<OrbitCamera>
   private var lastCamera: OrbitCamera?
-  private var reader: PhysicsReader?
+  private var reader: Snapshots?
   private var link: CADisplayLink?
   private var lastMotion = 0.0
 
@@ -335,7 +335,7 @@ private struct MechanicsScene: NSViewRepresentable {
   }
 
   func update(camera: OrbitCamera, subject: MechanicsSubject, sample: PhysicsV1?,
-    reader: PhysicsReader?, running: Bool, previewDrive: BrushDrive, slow: Bool) {
+    reader: Snapshots?, running: Bool, previewDrive: BrushDrive, slow: Bool) {
     self.reader = reader
     self.previewDrive = previewDrive
     previewRate = slow ? 0.1 : 1
@@ -370,7 +370,7 @@ private struct MechanicsScene: NSViewRepresentable {
       }
       previewTime = now
       moved = rig.display(nil, running: false, time: previewSeconds)
-    } else if let frame = reader?.read(), frame.model == rig.modelID.rawValue {
+    } else if let frame = reader?.physics, frame.model == rig.modelID.rawValue {
       moved = rig.display(frame, running: true, time: brushes.brushTimes(at: frame))
     }
     if previewDrive.needsFrames(changed: moved) {

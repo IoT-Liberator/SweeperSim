@@ -205,8 +205,3 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   static let benchSpeeds = SharedData.speeds
 }
 
-/// Plain-text rendering of values the run reports as strings.
-extension LinuxRun {
-  /// Simulated seconds, from the CORE counters.
-  var virtualSeconds: Double? { counters["virtual"].flatMap(Double.init) }
-}

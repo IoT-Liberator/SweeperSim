@@ -74,27 +74,17 @@ final class TraceLibrary: @unchecked Sendable {
   }
   private let library: UnsafeMutableRawPointer
   typealias Write = @convention(c) (UnsafeMutableRawPointer, UnsafePointer<UInt8>, UInt32) -> Void
-  private let parse: @convention(c) (UnsafePointer<UInt8>?, UInt32, UInt32, UnsafeMutableRawPointer?, UInt32) -> Int32
   let benchCreate: @convention(c) () -> OpaquePointer
   let benchFree: @convention(c) (OpaquePointer) -> Void
   let benchScan: @convention(c) (OpaquePointer, UInt32, Double, Double, UnsafeRawPointer?, UInt32, UnsafeMutableRawPointer) -> Int32
-  let benchDrive: @convention(c) (OpaquePointer, UInt64, UInt32, Double, Double, Double, Double, UnsafeMutableRawPointer) -> Int32
   private let benchCSV: @convention(c) (OpaquePointer, UInt32, Write, UnsafeMutableRawPointer) -> Int32
   let signalsCall: @convention(c) (UnsafeRawPointer, UnsafeMutableRawPointer) -> Int32
-  let streamCreate: @convention(c) (UInt32) -> OpaquePointer
-  let streamFree: @convention(c) (OpaquePointer) -> Void
-  let streamLine: @convention(c) (OpaquePointer, UnsafePointer<UInt8>?, UInt32, UnsafeMutableRawPointer) -> Int32
   let create: @convention(c) () -> OpaquePointer
   let free: @convention(c) (OpaquePointer) -> Void
   let push: @convention(c) (
     OpaquePointer, UnsafeMutableRawPointer?, UInt32, UInt32, UInt64, UInt64, UnsafeMutableRawPointer
   ) -> Int32
-  let pose: @convention(c) (OpaquePointer, Double, Double) -> Int32
   private let csv: @convention(c) (UInt32, UnsafeRawPointer?, UInt32, Write, UnsafeMutableRawPointer) -> Int32
-  let open: @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>, UInt32) -> OpaquePointer?
-  let handle: @convention(c) (OpaquePointer) -> Int
-  let write: @convention(c) (OpaquePointer, UnsafeRawPointer?, UInt32) -> Int32
-  let close: @convention(c) (OpaquePointer, UInt32) -> Int32
 
   static let bundled = ViewRuntime.bundled.flatMap(TraceLibrary.init)
   static func load(_ library: URL) -> TraceLibrary? {
@@ -111,41 +101,16 @@ final class TraceLibrary: @unchecked Sendable {
       benchCreate = try symbol("bench_create")
       benchFree = try symbol("bench_free")
       benchScan = try symbol("bench_scan")
-      benchDrive = try symbol("bench_drive")
       benchCSV = try symbol("bench_csv")
       signalsCall = try symbol("signals")
-      streamCreate = try symbol("stream_create")
-      streamFree = try symbol("stream_free")
-      streamLine = try symbol("stream_line")
-      parse = try symbol("events")
       create = try symbol("trace_create")
       free = try symbol("trace_free")
       push = try symbol("trace_push")
-      pose = try symbol("trace_pose")
       csv = try symbol("trace_csv")
-      open = try symbol("archive_open")
-      self.handle = try symbol("archive_handle")
-      write = try symbol("archive_write")
-      close = try symbol("archive_close")
     } catch { dlclose(handle); return nil }
     self.library = handle
   }
   deinit { dlclose(library) }
-
-  func events(_ line: String, kind: UInt32 = 0) -> [Row]? {
-    var utf8 = line
-    return utf8.withUTF8 { bytes in
-      // Even [0,0,0,0] takes nine bytes on the wire.
-      let capacity = bytes.count / 9
-      var rows = [Row](repeating: Row(), count: capacity)
-      let n = rows.withUnsafeMutableBytes {
-        parse(bytes.baseAddress, UInt32(bytes.count), kind, $0.baseAddress, UInt32(capacity))
-      }
-      guard n >= 0 && n <= capacity else { return nil }
-      rows.removeLast(capacity - Int(n))
-      return rows
-    }
-  }
 
   private func render(_ publish: (Write, UnsafeMutableRawPointer) -> Int32) throws -> String {
     var text = ""
@@ -173,7 +138,7 @@ final class TraceLibrary: @unchecked Sendable {
   }
 }
 
-/// One recording per reset. Display caches mirror the Rust-provided interval
+/// The transfers of one run. Display caches mirror the Rust-provided interval
 /// by ordinal, including simultaneous events on a single pin.
 final class Recording {
   let api: TraceLibrary?
@@ -186,13 +151,6 @@ final class Recording {
   deinit { if let trace { api?.free(trace) } }
 
   let scan: ScanHistory
-  private(set) var reports = [MotionReport]()
-  private(set) var path = [CGPoint]()
-  func appendMotion(_ motion: MotionState) {
-    reports.append(contentsOf: motion.reports)
-    let x = motion.pose[0], y = motion.pose[1]
-    if let trace, api?.pose(trace, x, y) == 1 { path.append(CGPoint(x: x, y: y)) }
-  }
   private(set) var all = [Transfer]()
   private(set) var channels = [Channel: [Transfer]]()
   private(set) var consoleLines = [String]()
@@ -201,11 +159,6 @@ final class Recording {
   var limit: Int?
   var wide = false
   func count(_ c: Channel) -> Int { channels[c]?.count ?? 0 }
-  func append(_ delta: [[UInt64]]) {
-    append(rows: delta.compactMap { e in
-      e.count == 4 ? TraceLibrary.Row(tick: e[0], channel: e[1], a: e[2], b: e[3]) : nil
-    })
-  }
   func append(rows: [TraceLibrary.Row]) {
     guard let api, let trace else { return }
     var batch = rows, span = TraceLibrary.Span()
@@ -235,60 +188,5 @@ final class Recording {
     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
     consoleLines.append(contentsOf: lines.dropLast().map(String.init))
     partial = String(lines.last ?? "")
-  }
-}
-
-/// A single background reader owns the archive; the engine takes its own copy
-/// of the telemetry descriptor. Swift passes raw chunks to Rust before GUI line framing.
-final class TraceArchive: @unchecked Sendable {
-  let api: TraceLibrary
-  let url: URL
-  private var archive: OpaquePointer?
-
-  /// The descriptor the engine records telemetry into, where the run has any.
-  private(set) var descriptor: Int32?
-
-  init(api: TraceLibrary, recordings: URL, telemetry: Bool = false) throws {
-    // A link the user chose is followed here; the engine refuses one swapped in later.
-    let root = recordings.standardizedFileURL.resolvingSymlinksInPath()
-    let stem = "linux-\(UUID().uuidString)"
-    guard let a = api.open(root.path, stem, telemetry ? 1 : 0) else { throw CocoaError(.fileWriteUnknown) }
-    if telemetry { descriptor = Int32(api.handle(a)) }
-    self.api = api
-    url = root.appendingPathComponent("\(stem).stdout")
-    archive = a
-  }
-  func write(contentsOf data: Data) throws {
-    guard let archive, data.withUnsafeBytes({ api.write(archive, $0.baseAddress, UInt32($0.count)) }) == 0
-    else { throw CocoaError(.fileWriteUnknown) }
-  }
-  func close() throws {
-    guard let a = archive else { return }
-    archive = nil
-    guard api.close(a,0) == 0 else { throw CocoaError(.fileWriteUnknown) }
-  }
-  deinit { try? close() }
-}
-
-/// Where runs are recorded: `SWEEPERSIM_RECORDINGS_DIR`, then the
-/// `RecordingsDirectory` user default, then the same key of the bundle, then
-/// `recordings` in the application's Application Support folder.
-enum Recordings {
-  static func directory(
-    environment: [String: String] = ProcessInfo.processInfo.environment,
-    defaults: UserDefaults = .standard, bundle: Bundle = .main
-  ) throws -> URL {
-    let chosen = [
-      environment["SWEEPERSIM_RECORDINGS_DIR"], defaults.string(forKey: "RecordingsDirectory"),
-      bundle.object(forInfoDictionaryKey: "RecordingsDirectory") as? String,
-    ].compactMap { $0 }.first { !$0.isEmpty }
-    if let chosen {
-      return URL(fileURLWithPath: (chosen as NSString).expandingTildeInPath, isDirectory: true)
-    }
-    let support = try FileManager.default.url(
-      for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-    return support
-      .appendingPathComponent(bundle.bundleIdentifier ?? "SweeperSim", isDirectory: true)
-      .appendingPathComponent("recordings", isDirectory: true)
   }
 }

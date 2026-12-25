@@ -106,7 +106,7 @@ private struct SceneContent: View {
   var body: some View {
     if let sceneFile = ui.sceneFile {
       GeometryReader { proxy in
-        let _ = source.attach(run.truth)
+        let _ = source.attach(run.snapshots)
         let _ = source.push(pose, scene: "\(sceneFile.source) \(run.robot.value)")
         let at = pose ?? sceneFile.start
         let camera = camera(sceneFile, proxy.size)
@@ -119,7 +119,7 @@ private struct SceneContent: View {
             emitted: history.last?.tick ?? 0,
             showRays: ui.showLidar, showHits: ui.showLidar, showTrail: ui.showTrail,
             active: ui.screen == .simulation, source: source,
-            softReader: run.physicsReader, geometry: try? ui.geometry.get(),
+            softReader: run.snapshots, geometry: try? ui.geometry.get(),
             robotMap: ui.showRobotMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
             brushes: run.brushes, showMainBrush: ui.showMainBrush, showSideBrush: ui.showSideBrush
           )

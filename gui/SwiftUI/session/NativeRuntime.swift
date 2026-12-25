@@ -22,8 +22,7 @@ final class Awake {
   deinit { hold(false) }
 }
 
-/// The engine's library, loaded: the readers of what a run publishes, and the
-/// symbols a session and a soft scene take.
+/// The engine's library, loaded: the symbols a session and a soft scene take.
 final class NativeRuntime: @unchecked Sendable {
   private struct RuntimeError: LocalizedError {
     let message: String
@@ -142,9 +141,7 @@ final class NativeRuntime: @unchecked Sendable {
   /// No session or worker. The same Rust loader reports XML errors in the
   /// scene picker and in the simulation. A soft scene needs both symbols.
   private static func preview(in handle: UnsafeMutableRawPointer, file: URL) throws -> [Float] {
-    guard let address = dlsym(handle, "sweepersim_native_soft_preview_v1"),
-      dlsym(handle, "sweepersim_native_soft_v1") != nil
-    else { throw RuntimeError(message: L.errorSoftBodies(detail: file.path)) }
+    guard let address = dlsym(handle, "sweepersim_native_soft_preview_v1") else { throw RuntimeError(message: L.errorSoftBodies(detail: file.path)) }
     let call = unsafeBitCast(address, to: Preview.self)
     let collected = Collected()
     let output = Output { data in collected.data.append(data) }
@@ -168,31 +165,5 @@ final class NativeRuntime: @unchecked Sendable {
   func softPreview(_ preview: SoftPreview) throws -> [Float] {
     if preview.matches(library) { return preview.triangles }
     return try Self.preview(in: library, file: preview.file)
-  }
-
-  /// The reader of the engine's true-state snapshot (`sweepersim_native_truth_v1`),
-  /// which describes the newest simulation in this library. nil when the
-  /// library has none; the scene then uses the POSE samples.
-  func truthReader() -> TruthReader? {
-    _ = dlerror()
-    guard let address = dlsym(library, "sweepersim_native_truth_v1") else { return nil }
-    return TruthReader(keepAlive: self, call: unsafeBitCast(address, to: TruthReader.Call.self))
-  }
-
-  /// nil when the library has none. Capture the previous run before start().
-  func robotLiveReader() -> RobotLiveReader? {
-    _ = dlerror()
-    guard let address = dlsym(library, "sweepersim_native_robot_live_v1") else { return nil }
-    return RobotLiveReader(keepAlive: self, call: unsafeBitCast(address, to: RobotLiveReader.Call.self))
-  }
-
-  /// Call before starting the session, while any published sample still
-  /// belongs to the preceding run. nil when the library has none.
-  func physicsReader(bench: Bool = false) -> PhysicsReader? {
-    _ = dlerror()
-    guard let address = dlsym(library, "sweepersim_native_physics_v1") else { return nil }
-    let soft = dlsym(library, "sweepersim_native_soft_v1").map { unsafeBitCast($0, to: PhysicsReader.SoftCall.self) }
-    return PhysicsReader(
-      keepAlive: self, call: unsafeBitCast(address, to: PhysicsReader.Call.self), bench: bench, soft: soft)
   }
 }

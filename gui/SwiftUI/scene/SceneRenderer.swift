@@ -5,7 +5,7 @@ import SwiftUI
 import simd
 
 /// World-space presentation only. The run's trail is already thinned by shape
-/// (`LinuxTrail`, at most `LinuxTrail.limit` points), so it is drawn as it is:
+/// (at most `SWEEPERSIM_TRAIL_POINTS` points), so it is drawn as it is:
 /// resampling it by index would join points metres apart with straight
 /// diagonals. A longer source (the bench's own history) keeps a full-resolution
 /// recent part and samples the older part at a stable, chunk-aligned boundary.
@@ -13,7 +13,7 @@ import simd
 /// per-frame work is bounded by that, not by the length of the run.
 enum TrailPresentation {
   static let chunkSize = 256
-  static let segmentLimit = LinuxTrail.limit
+  static let segmentLimit = Int(SWEEPERSIM_TRAIL_POINTS)
   static let recentSegments = 2048
   static let olderSegments = segmentLimit - recentSegments - chunkSize
 

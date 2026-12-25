@@ -88,39 +88,33 @@ extension SessionChecks {
     print("MAP_LAYER_OK registered walls, other, path, pose, four views, depth, flat top, geometry reuse")
   }
 
-  /// A synthetic division into two rooms, through the shared view, into the
-  /// model, the pictures and the map layer.
-  @MainActor static func checkRooms(runtime: URL?) throws {
-    func base64(_ bytes: [UInt8]) -> String { Data(bytes).base64EncodedString() }
-    // A 6 x 2 box of floor: three cells of room 1, then three of room 2.
-    let grid = "ROBOT_MAP_GRID t=1.000 x=500 y=600 w=6 h=2 cell_mm=50 size=1024 walls=0 free=12 rle=\(base64([2 << 6 | 11]))"
-    let rooms = "ROBOT_MAP_ROOMS t=2.000 x=500 y=600 w=6 h=2 cell_mm=50 size=1024 rooms=2 cells=12 rle=\(base64([1, 2, 2, 2, 1, 2, 2, 2]))"
+  /// A synthetic division into two rooms, into the model, the pictures and
+  /// the map layer.
+  @MainActor static func checkRooms() {
+    var head = sweepersim_map_v1()
+    head.status = SWEEPERSIM_MAP_OK
+    // A 6 x 2 box of floor at column 500, row 600: three cells of room 1, then
+    // three of room 2.
+    (head.left, head.bottom, head.cell, head.width, head.height) = (-0.6, 4.4, 0.05, 6, 2)
+    let divided: [[UInt8]] = (0..<12).map { [2, $0 % 6 < 3 ? 1 : 2] }
+    let whole: [[UInt8]] = (0..<12).map { _ in [2, 0] }
+    let labels = [
+      sweepersim_room_v1(id: 1, column: 1, row: 0, cells: 6), sweepersim_room_v1(id: 2, column: 4, row: 0, cells: 6),
+    ]
     var map = RobotMapModel()
-    if let runtime {
-      guard let view = NativeView(library: runtime, packaged: runtime) else { preconditionFailure("no view") }
-      func take(_ line: String) {
-        precondition(map.receive([.map(line, 2, grid: false, pose: false, status: false, pathCount: nil, reason: nil)], from: view), line)
-      }
-      take(grid)
-      precondition(map.grid != nil && map.rooms == nil)
-      take(rooms)
-      precondition(map.rooms?.labels.map(\.id) == [1, 2] && map.roomsRevision == 1, "\(String(describing: map.rooms))")
-      precondition(map.rooms?.room(column: 500, row: 600) == 1 && map.rooms?.room(column: 505, row: 601) == 2)
-      precondition(map.rooms?.room(column: 499, row: 600) == 0)
-      for label in map.rooms!.labels {
-        precondition(map.rooms!.room(column: 500 + label.column, row: 600 + label.row) == label.id)
-      }
-      take("ROBOT_MAP_ROOMS t=3.000 rooms=0")
-      precondition(map.rooms == nil && map.roomsRevision == 2 && map.grid != nil)
-      take(rooms)
-      precondition(map.rooms?.labels.count == 2)
-    } else {
-      map.grid = RobotMapGrid(t: 1, x: 500, y: 600, width: 6, height: 2, cells: Array(repeating: 2, count: 12), walls: 0, free: 12)
-      map.rooms = RobotMapRooms(
-        x: 500, y: 600, width: 6, height: 2, cells: [1, 1, 1, 2, 2, 2, 1, 1, 1, 2, 2, 2],
-        labels: [.init(id: 1, column: 1, row: 0, cells: 6), .init(id: 2, column: 4, row: 0, cells: 6)])
-      map.roomsRevision = 1
+    map.take(block: mapBlock(head, cells: whole))
+    precondition(map.grid != nil && map.rooms == nil)
+    map.take(block: mapBlock(head, cells: divided, rooms: labels))
+    precondition(map.rooms?.labels.map(\.id) == [1, 2] && map.roomsRevision == 1, "\(String(describing: map.rooms))")
+    precondition(map.rooms?.room(column: 500, row: 600) == 1 && map.rooms?.room(column: 505, row: 601) == 2)
+    precondition(map.rooms?.room(column: 499, row: 600) == 0)
+    for label in map.rooms!.labels {
+      precondition(map.rooms!.room(column: 500 + label.column, row: 600 + label.row) == label.id)
     }
+    map.take(block: mapBlock(head, cells: whole))
+    precondition(map.rooms == nil && map.roomsRevision == 2 && map.grid != nil && map.gridRevision == 1)
+    map.take(block: mapBlock(head, cells: divided, rooms: labels))
+    precondition(map.rooms?.labels.count == 2)
     map.status = .ok
     precondition(RobotMapText.line(map, running: true).contains("2 rooms"), RobotMapText.line(map, running: true))
     for scheme in [ColorScheme.light, .dark] {
@@ -142,7 +136,7 @@ extension SessionChecks {
     map.rooms = nil
     layer.update(.init(model: map, revision: 2), depth: top, colour: RobotMapPalette(.light).believed)
     precondition(layer.tints.allSatisfy { $0.geometry == nil })
-    print("MAP_ROOMS_OK \(runtime == nil ? "model" : "shared view and model"), pictures in both appearances, layer")
+    print("MAP_ROOMS_OK model, pictures in both appearances, layer")
   }
 
   /// Which views make the MCU's transfers be recorded, and how the spans

@@ -63,7 +63,7 @@ import SceneKit
       clearFloor()
     }
     guard requested else { return }
-    for frame in batch.frames where (frame.run, frame.epoch) == id {
+    for frame in batch.frames where frame.run == last.run {
       shared.view.observe(frame)
     }
     shared.collect(self, through: last)

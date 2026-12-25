@@ -2,8 +2,8 @@
 import Combine
 import Foundation
 
-/// The C layout of sweepersim_native_physics_v1, sampled at the beginning of each
-/// physics step. All left/right pairs follow the model's +Y / −Y convention.
+/// One physics step in the layout the view library takes, sampled at its
+/// beginning. All left/right pairs follow the model's +Y / −Y convention.
 struct PhysicsV1: Sendable, Equatable {
   static let size: UInt32 = 232
   static let stepTicks: UInt64 = 180_000
@@ -31,84 +31,16 @@ struct PhysicsV1: Sendable, Equatable {
   var hasRoller: Bool { flags & 32 != 0 }
 }
 
-/// Stateless calls on the runtime. Display reads neither advance the
-/// analyzer cursor nor copy the intervening samples. Holding the runtime
-/// here keeps its library loaded across the last render callback.
-final class PhysicsReader: @unchecked Sendable {
-  typealias Call = @convention(c) (
-    UInt32, UInt32, UInt64, UnsafeMutableRawPointer?, UInt32, UnsafeMutablePointer<UInt64>?
-  ) -> Int32
-
-  private let keepAlive: AnyObject
-  private let call: Call
-  private let source: UInt32
-  private let previousRun: UInt32
-  typealias SoftCall = @convention(c) (UInt32, UInt32, UnsafeMutablePointer<Float>?, UInt32) -> Int32
-  private let soft: SoftCall?
-
-  /// Created before starting the new worker. An earlier session may still
-  /// have a final snapshot in the same loaded library until then.
-  init(keepAlive: AnyObject, call: @escaping Call, bench: Bool, soft: SoftCall? = nil) {
-    self.soft = soft
-    self.keepAlive = keepAlive
-    self.call = call
-    source = bench ? 1 : 0
-    var previous = PhysicsV1()
-    var dropped: UInt64 = 0
-    let count = call(bench ? 1 : 0, 0, .max, &previous, 1, &dropped)
-    previousRun = count == 1 ? previous.run : 0
-  }
-
-  private func valid(_ row: PhysicsV1) -> Bool {
-    row.abi == 1 && row.size == PhysicsV1.size && row.run != 0 && row.run != previousRun
-      && row.sequence > 0 && (row.flags >> 6) & 1 == source
-  }
-
-  func read() -> PhysicsV1? {
-    var row = PhysicsV1()
-    var dropped: UInt64 = 0
-    return call(source, 0, .max, &row, 1, &dropped) == 1 && valid(row) ? row : nil
-  }
-
-  func preview(_ skin: NativeRuntime.SoftPreview) throws -> [Float] {
-    guard let runtime = keepAlive as? NativeRuntime else { return skin.triangles }
-    return try runtime.softPreview(skin)
-  }
-
-  /// Use the identity of this source's newest row. A concurrent reset or
-  /// publication can miss one frame but cannot substitute another world.
-  func readSoft(into data: inout [Float]) -> Int32 {
-    guard let soft, let row = read() else { return -1 }
-    return data.withUnsafeMutableBufferPointer {
-      soft(row.run, row.epoch, $0.baseAddress, UInt32($0.count / 10))
-    }
-  }
-
-  /// Copy at most one ring into reusable storage. Each consumer owns its
-  /// cursor. A race without a readable prefix leaves the cursor unchanged.
-  func copy(after last: PhysicsV1?, into rows: inout [PhysicsV1]) -> (count: Int, dropped: UInt64) {
-    if last == nil && read() == nil { return (0, 0) }
-    if rows.isEmpty { rows = Array(repeating: PhysicsV1(), count: 8192) }
-    var dropped: UInt64 = 0
-    let n = rows.withUnsafeMutableBufferPointer { buffer in
-      buffer[0].size = PhysicsV1.size
-      return Int(call(source, last?.run ?? 0, last?.sequence ?? 0, buffer.baseAddress,
-                      UInt32(buffer.count), &dropped))
-    }
-    guard n > 0, n <= rows.count, valid(rows[0]), valid(rows[n - 1]) else { return (0, 0) }
-    return (n, dropped)
-  }
-}
-
-/// Observable display cursor into the Rust view. Only the reusable read
-/// buffer lives here. The runtime owns retention, reset, range and drop rules.
+/// Observable display cursor into the Rust view, which owns retention, reset,
+/// range and drop rules.
 @MainActor final class PhysicsHistory: ObservableObject {
   static let capacity = 48_000
   @Published private(set) var revision = 0
-  private var batch = [PhysicsV1]()
+  /// Samples and events the run told that never reached the history.
+  private var missed: UInt64 = 0
   private(set) var shared: NativeView?
   var count: Int { Int(shared?.summary.count ?? 0) }
-  var dropped: UInt64 { shared?.summary.dropped ?? 0 }
+  var dropped: UInt64 { (shared?.summary.dropped ?? 0) + missed }
   var oldest: PhysicsV1? { shared?.oldest }
   var latest: PhysicsV1? { shared?.latest }
 
@@ -118,13 +50,18 @@ final class PhysicsReader: @unchecked Sendable {
 
   func clear() {
     shared?.clear()
+    missed = 0
     revision += 1
   }
 
-  func drain(_ reader: PhysicsReader?) {
-    guard let reader, let shared else { return }
-    let copied = reader.copy(after: latest, into: &batch)
-    guard shared.append(batch, count: copied.count, dropped: copied.dropped) else { return }
+  func append(_ samples: [PhysicsV1], lost: Int) {
+    guard let shared, !samples.isEmpty || lost > 0 else { return }
+    // The view takes at most its own capacity at once.
+    for start in stride(from: 0, to: samples.count, by: Self.capacity) {
+      let batch = Array(samples[start..<min(start + Self.capacity, samples.count)])
+      guard shared.append(batch, count: batch.count, dropped: 0) else { return }
+    }
+    missed += UInt64(lost)
     revision += 1
   }
 

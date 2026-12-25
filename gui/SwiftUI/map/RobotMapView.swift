@@ -3,7 +3,6 @@ import SwiftUI
 
 // The robot's own map (SLAM): pictures of its grid, the map in its own frame,
 // its walls and path laid over the scene.
-// The model is `RobotMapModel` in LinuxPanel.swift.
 
 enum RobotMapText {
   static func orientation(_ fit: RobotMapFit?) -> String {
@@ -44,7 +43,6 @@ enum RobotMapText {
     }
     if let rooms = map.rooms { parts.append(L.mapRoomCount(n: rooms.labels.count)) }
     parts.append(L.mapPathPoints(n: map.path.count))
-    if map.pathGap { parts.append(L.mapIncomplete) }
     if case .unreadable(let reason)? = map.status { parts.append(unreadable(reason)) }
     if let t = map.time { parts.append("T+ \(formatClock(t))") }
     return parts.joined(separator: " · ")

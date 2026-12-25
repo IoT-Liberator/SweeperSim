@@ -26,14 +26,17 @@ drawings=()
 for file in gui/SwiftUI/mechanics/*.swift; do
   case $file in */MechanicsScreen.swift) ;; *) drawings+=("$file") ;; esac
 done
-swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" \
-  gui/SwiftUI/session/{BenchState,EngineSession,Recording,NativeRuntime,NativeView,LinuxPanel,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,RobotLiveFormatting,PhysicsHistory,Units}.swift \
+swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" -import-objc-header crates/engine/src/abi/session.h \
+  gui/SwiftUI/session/{BenchState,EngineSession,Recording,RunRecording,Rows,RunReader,Snapshots,NativeRuntime,NativeView,LinuxRun,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,RobotLiveFormatting,PhysicsHistory,Units}.swift \
   gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,ReferenceScan,SceneCamera,BrushControls,BrushSamples,BrushFloor,BrushLayer}.swift \
   gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome,RobotTwin}.swift \
   "${drawings[@]}" \
-  gui/SwiftUI/map/{RobotMapLayer,RobotMapView,RobotMapComparison}.swift .work/strings/{Strings,SharedData}.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
+  gui/SwiftUI/map/{RobotMapModel,RobotMapLayer,RobotMapView,RobotMapComparison}.swift .work/strings/{Strings,SharedData}.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
   gui/SwiftUI/Tests/*.swift -o .work/session-checks
 if [ "$compile_only" = 1 ]; then exit 0; fi
+# The command line, whose recording of a run the app's must equal.
+cargo build --release --locked -p sweepersim-engine --bin sweepersim
+export SWEEPERSIM_CLI="${CARGO_TARGET_DIR:-$PWD/target}/release/sweepersim"
 set -o pipefail
 contents="$app/Contents"
 runtime="$contents/Frameworks/libsweepersim_engine.dylib"

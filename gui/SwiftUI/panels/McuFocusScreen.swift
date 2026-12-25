@@ -21,8 +21,8 @@ let peripheralNames = [
 ]
 
 
-private func bumperText(_ state: Snapshot?) -> String? {
-  guard let mask = state?.sensors?.bumper else { return nil }
+private func bumperText(_ state: BenchState?) -> String? {
+  guard let mask = state.flatMap({ $0.moves ? $0.bumper : nil }) else { return nil }
   switch mask & 3 {
   case 1: return L.mcuNodeLeftClosed
   case 2: return L.mcuNodeRightClosed
@@ -95,10 +95,10 @@ private struct CpuColumn: View {
 
   private var registers: [(String, String?)] {
     let s = run.bench
-    func reg(_ i: Int) -> String? { s.map { hex32($0.regs[i]) } }
+    func reg(_ name: String) -> String? { s?.register(name).map(hex32) }
     return [
-      ("PC", reg(15)), ("SP", reg(13)), ("LR", reg(14)), ("xPSR", reg(16)), ("IPSR", reg(19)),
-      ("PRIMASK", reg(17)), ("VTOR", s.map { hex32($0.vtor) }),
+      ("PC", reg("pc")), ("SP", reg("sp")), ("LR", reg("lr")), ("xPSR", reg("xpsr")), ("IPSR", reg("ipsr")),
+      ("PRIMASK", reg("primask")), ("VTOR", reg("vtor")),
     ]
   }
 
@@ -203,11 +203,11 @@ extension CpuColumn {
 }
 
 private struct AllRegisters: View {
-  let state: Snapshot
+  let state: BenchState
 
   private var rows: [(String, String)] {
-    zip(registerNames, state.regs).map { ($0, hex32($1)) }
-      + zip(peripheralNames, state.peripherals).map { ($0, $1.map(hex32) ?? "—") }
+    let named = Array(zip(registerNames, coreRegisters)) + Array(zip(peripheralNames, portRegisters))
+    return named.map { ($0, state.register($1).map(hex32) ?? "—") }
   }
 
   var body: some View {
@@ -260,7 +260,7 @@ private struct McuBench: View {
     let tx = traced ? bytes(rec.count(.tx)) + " ↑" : nil
     let uart2 = (rx != nil && tx != nil) ? rx! + tx! : nil
     let bench = run.isBench ? run.bench : nil
-    let duty = bench?.motion?.duty
+    let duty = bench.flatMap { $0.moves ? $0.duty : nil }
     let linuxChip = run.robot.linux?.chip ?? L.termLinuxCpu
     return [
       BenchNode(id: "allwinner-r16", side: .left, title: linuxChip,
@@ -400,8 +400,8 @@ private struct McuBench: View {
   private func chipValue(_ name: String) -> String? {
     guard let s = run.bench else { return nil }
     switch name {
-    case "PC": return hex32(s.regs[15])
-    case "SP": return hex32(s.regs[13])
+    case "PC": return s.register("pc").map(hex32)
+    case "SP": return s.register("sp").map(hex32)
     default: return String(s.ticks)
     }
   }
@@ -463,9 +463,9 @@ private struct PeripheralInspector: View {
   }
 
   /// The bench's last answer; nil for a robot run, which reports no such state.
-  private var state: Snapshot? { run.isBench ? run.bench : nil }
+  private var state: BenchState? { run.isBench ? run.bench : nil }
 
-  private func status(_ i: Int) -> String? { state?.peripherals[i].map(hex32) }
+  private func status(_ name: String) -> String? { state?.register(name).map(hex32) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -478,18 +478,18 @@ private struct PeripheralInspector: View {
           key: L.mcuReportVersion,
           value: state.map { $0.version ? "64 B · CRC OK" : L.mcuReportPending })
         KeyValueRow(key: L.mcuReportReplies, value: state.map { String($0.replies) })
-        KeyValueRow(key: "TLV 7", value: state.map { _ in String(run.mcuRecording.reports.count) })
+        KeyValueRow(key: "TLV 7", value: state.map { String($0.row.reports) })
         KeyValueRow(
           key: L.mcuReportRequests,
-          value: state?.motion.map {
-            "\(Units.millimetresPerSecond($0.command[0])) mm/s · \(Units.radiansPerSecond($0.command[1])) rad/s"
+          value: state.flatMap { $0.moves ? $0.command : nil }.map {
+            "\(Units.millimetresPerSecond($0[0])) mm/s · \(Units.radiansPerSecond($0[1])) rad/s"
           })
         KeyValueRow(key: L.mcuReportTick, value: state.map { String($0.ticks) })
-        if run.isBench { KeyValueRow(key: "SR", value: status(5)) }
+        if run.isBench { KeyValueRow(key: "SR", value: status("usart2.sr")) }
       case .usart1:
         KeyValueRow(key: "TX", value: n(.console))
         KeyValueRow(key: L.mcuLastLine, value: run.mcuLog.last)
-        if run.isBench { KeyValueRow(key: "SR", value: status(0)) }
+        if run.isBench { KeyValueRow(key: "SR", value: status("usart1.sr")) }
       case .spi2:
         KeyValueRow(key: L.mcuReportTransfers, value: n(.spi))
         KeyValueRow(key: "DRDY", value: n(.drdy, L.mcuReportEdges))
@@ -497,12 +497,12 @@ private struct PeripheralInspector: View {
         if !run.isBench { KeyValueRow(key: L.mcuReportImuRate, value: nil) }
         if run.isBench {
           KeyValueRow(key: L.mcuReportImuBytes, value: state.map { "\($0.dataBytes) B" })
-          KeyValueRow(key: "SR", value: status(10))
+          KeyValueRow(key: "SR", value: status("spi2.sr"))
         }
       case .timers:
         KeyValueRow(key: "TIM2 CH3 · LED", value: run.liveLedPwmPct.map { String(format: "%.1f %%", $0) })
-        KeyValueRow(key: "TIM3 · " + L.busLeft, value: state?.motion.map { Units.percent($0.duty[0]) + " %" })
-        KeyValueRow(key: "TIM3 · " + L.busRight, value: state?.motion.map { Units.percent($0.duty[1]) + " %" })
+        KeyValueRow(key: "TIM3 · " + L.busLeft, value: state.flatMap { $0.moves ? Units.percent($0.duty[0]) + " %" : nil })
+        KeyValueRow(key: "TIM3 · " + L.busRight, value: state.flatMap { $0.moves ? Units.percent($0.duty[1]) + " %" : nil })
       case .gpio:
         KeyValueRow(key: "PE9 · " + L.busLeft, value: n(.left, L.mcuReportEdges))
         KeyValueRow(key: "PE11 · " + L.busRight, value: n(.right, L.mcuReportEdges))

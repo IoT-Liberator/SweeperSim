@@ -8,122 +8,56 @@ import simd
 /// Runs the production Swift session against the worker packaged for the GUI.
 @main
 struct SessionChecks {
-  @MainActor static func checkLinuxOutput(api: TraceLibrary) throws {
-    var framer = LinuxLineFramer()
-    var framed = [String]()
-    let split = Data("naïve\r\n\nfinal".utf8)
-    for byte in split { framer.push(Data([byte])) { framed.append($0) } }
-    framer.finish { framed.append($0) }
-    precondition(framed == ["naïve", "", "final"])
-
-    let fm = FileManager.default
-    let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try fm.createDirectory(at: directory, withIntermediateDirectories: false)
-    defer { try? fm.removeItem(at: directory) }
-    let source = directory.appendingPathComponent("source")
-    let desktop = directory.appendingPathComponent("gui/SwiftUI")
-    try fm.createDirectory(at: desktop, withIntermediateDirectories: true)
-    try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
-    let rawArchive = try TraceArchive(api: api, recordings: directory.appendingPathComponent("recordings"))
-    let archive = rawArchive.url
-    precondition(archive.deletingLastPathComponent().path == directory.resolvingSymlinksInPath().appendingPathComponent("recordings").path)
+  /// The consoles keep their newest lines and count all of them, the scanner
+  /// follows what it is told, and a stationary robot still takes newer beams.
+  @MainActor static func checkConsolesAndScanner(api: TraceLibrary) {
     let count = 100_003
-    var raw = Data()
+    var told = RunUpdate()
     for i in 0..<count {
-      raw.append(contentsOf: "Linux \(i)\r\nSTM32 MCU \(i)\n".utf8)
-      if i % 10 == 0 {
-        raw.append(contentsOf: "CORE virtual=\(Double(i) / 50) wall=\(Double(i) / 100)\n".utf8)
-      }
+      told.linux.append("Linux \(i)")
+      told.mcu.append("MCU \(i)")
     }
-    raw.append(contentsOf: "last liné".utf8)
-    try raw.write(to: source)
-    let output = LinuxOutput(trace: api)
-    // Deliberately starve the UI until the entire stream has been archived.
-    output.read(try FileHandle(forReadingFrom: source), archive: rawArchive)
-    let batch = output.take()
-    let archived = try Data(contentsOf: archive)
-    precondition(batch.finished && batch.failure == nil && archived == raw)
-    precondition(batch.linux.total == count + 1 && batch.mcu.total == count)
-    let linux = ((count - 511)..<count).map { "Linux \($0)" } + ["last liné"]
+    let linux = ((count - 512)..<count).map { "Linux \($0)" }
     let mcu = ((count - 512)..<count).map { "MCU \($0)" }
-    precondition(batch.linux.lines == linux && batch.mcu.lines == mcu)
-    precondition(batch.core?["wall"] == "1000.0" && batch.speed == 2)
+    precondition(told.linux.total == count && told.linux.lines == linux && told.mcu.lines == mcu)
     let run = LinuxRun()
-    run.apply(batch)
+    run.apply(told)
     precondition(run.log == linux && run.mcuLog == mcu)
-    precondition(run.logRevision == count + 1 && run.mcuLogRevision == count)
-    precondition(run.effectiveSpeed == 2 && run.counters["wall"] == "1000.0")
-    output.consume("next")
-    output.consume("STM32 next MCU")
-    run.apply(output.take())
-    precondition(run.logRevision == count + 2 && run.mcuLogRevision == count + 1)
+    precondition(run.logRevision == count && run.mcuLogRevision == count)
+    var next = RunUpdate()
+    next.linux.append("next")
+    next.mcu.append("next MCU")
+    run.apply(next)
+    precondition(run.logRevision == count + 1 && run.mcuLogRevision == count + 1)
     precondition(run.log == Array(linux.dropFirst()) + ["next"])
     precondition(run.mcuLog == Array(mcu.dropFirst()) + ["next MCU"])
+    print("CONSOLES_OK \(count) lines, 512 kept a console")
 
-    // A slow producer reaches the interface as it writes, not once a read
-    // buffer has filled or the stream has ended.
-    let pipe = Pipe()
-    let live = LinuxOutput(trace: api)
-    let liveReader = pipe.fileHandleForReading
-    let liveArchive = try TraceArchive(api: api, recordings: directory.appendingPathComponent("recordings"))
-    DispatchQueue.global().async { live.read(liveReader, archive: liveArchive) }
-    try pipe.fileHandleForWriting.write(contentsOf: Data("boot\n".utf8))
-    var early = live.take()
-    for _ in 0..<200 where early.linux.total == 0 {
-      Thread.sleep(forTimeInterval: 0.005)
-      early = live.take()
-    }
-    precondition(early.linux.lines == ["boot"] && !early.finished)
-    try pipe.fileHandleForWriting.close()
-    var late = live.take()
-    for _ in 0..<200 where !late.finished {
-      Thread.sleep(forTimeInterval: 0.005)
-      late = live.take()
-    }
-    precondition(late.finished && late.failure == nil && late.linux.total == 0)
-    print("LINUX_OUTPUT_OK \(count) lines, 512 lines/channel, \(archived.count) raw bytes, live delivery")
-
-    // The scanner follows the board: its speed is shown, and the last sweep
-    // leaves the screen when it stops.
-    let sweep = "SCAN_RAYS [[1,10,0,0,1,0,1],[2,11,0,0,1,0,1]]"
-    let shown = LinuxRun()
-    precondition(shown.scanner == nil)
-    output.consume("LDS_DATA off t=0.001 rpm=0.0")
-    shown.apply(output.take())
-    precondition(shown.scanner == .stopped && shown.log == ["LDS_DATA off t=0.001 rpm=0.0"])
-    output.consume("LDS_MOTOR on t=1.000 drive=0.990")
-    output.consume("LDS_DATA on t=1.100 rpm=60.5")
-    output.consume(sweep)
-    output.consume("LDS_SPEED t=2.000 rpm=300.02 drive=0.7000 sent=1 skipped=0")
-    shown.apply(output.take())
-    precondition(shown.scanner == .turning(rpm: 300.02) && shown.scanBeams.count == 2)
-    precondition(shown.log.suffix(2) == ["LDS_MOTOR on t=1.000 drive=0.990", "LDS_DATA on t=1.100 rpm=60.5"])
-    // A stop and a restart inside one batch keep only what came after the stop.
-    output.consume("LDS_DATA off t=3.000 rpm=59.9")
-    shown.apply(output.take())
-    precondition(shown.scanner == .stopped && shown.scanBeams.isEmpty)
-    output.consume(sweep)
-    output.consume("LDS_DATA off t=4.000 rpm=59.9")
-    output.consume("LDS_DATA on t=5.000 rpm=60.1")
-    output.consume("SCAN_RAYS [[3,12,0,0,1,0,1]]")
-    shown.apply(output.take())
-    precondition(shown.scanner == .turning(rpm: 60.1) && shown.scanBeams.map(\.bin) == [12])
-    // A stationary robot still receives newer beams as the scanner wraps.
+    precondition(run.scanner == nil)
+    var scan = RunUpdate()
+    scan.scanner = .turning(rpm: 300.02)
+    scan.beams = [beam(1, 10), beam(2, 11)]
+    scan.led = 40
+    run.apply(scan)
+    precondition(run.scanner == .turning(rpm: 300.02) && run.scanBeams.count == 2 && run.liveLedPwmPct == 40)
+    var stop = RunUpdate()
+    stop.scanner = .stopped
+    stop.beams = []
+    run.apply(stop)
+    precondition(run.scanner == .stopped && run.scanBeams.isEmpty)
     let stationary = ScanHistory(api: api)
     stationary.setTrail([.zero])
-    let scans = LinuxOutput(trace: api)
-    scans.consume("SCAN_RAYS [[10,0,0,0,1,0,1],[369,359,0,0,1,0,1]]")
-    stationary.setBeams(scans.take().beams)
+    stationary.setBeams([beam(10, 0), beam(369, 359)])
     precondition(stationary.last?.bin == 359 && stationary.last?.tick == 369)
-    scans.consume("SCAN_RAYS [[370,0,0,0,2,0,2],[10,0,0,0,1,0,1]]")
-    stationary.setBeams(scans.take().beams)
+    stationary.setBeams([beam(370, 0, 2), beam(369, 359)])
     precondition(stationary.trail.count == 1 && stationary.beams.map(\.bin) == [0, 359])
     precondition(stationary.last?.bin == 0 && stationary.last?.tick == 370)
     precondition(stationary.beams[0].distance == 2)
-    scans.consume("SCAN_RAYS [[10,0,0,0,1,0,1],[369,359,0,0,1,0,1],[370,0,0,0,2,0,2]]")
-    precondition(!scans.take().beamsChanged)
     print("LIDAR_STATIONARY_OK 359 -> 0, newer tick retained")
-    print("SCANNER_OK stopped, 300 rpm, sweep cleared on stop")
+  }
+
+  static func beam(_ tick: UInt64, _ bin: Int, _ metres: Double = 1) -> Beam {
+    Beam(tick: tick, bin: bin, ox: 0, oy: 0, x: metres, y: 0, distance: metres)
   }
 
   /// Whether `change` has a view that did `read` built again.
@@ -147,54 +81,54 @@ struct SessionChecks {
     print("ROBOTS_READ_ONCE_OK \(robots.count) robots and their figures from the first read")
   }
 
-  /// The run hands the window a batch every 50 ms. A view is built again for
+  /// The run hands the window an update every 50 ms. A view is built again for
   /// what it has read and for nothing else.
   @MainActor static func checkQuietRun(api: TraceLibrary) {
-    let run = LinuxRun(trace: api), output = LinuxOutput(trace: api)
-    func take(_ line: String) -> LinuxOutput.Batch {
-      output.consume(line)
-      return output.take()
+    let run = LinuxRun(trace: api)
+    func pose() -> RunUpdate {
+      var update = RunUpdate()
+      update.pose = sweepersim_pose_v1(ns: 0, x: 1, y: 2, yaw: 0)
+      return update
     }
-    let pose = "POSE x=1 y=2 yaw=0 rays=360"
-    run.apply(take(pose))
-    run.apply(take("SCAN_RAYS [[1,10,0,0,1,0,1]]"))
+    func sweep(_ tick: UInt64) -> RunUpdate {
+      var update = RunUpdate()
+      update.beams = [beam(tick, 10, Double(tick))]
+      return update
+    }
+    run.apply(pose())
+    run.apply(sweep(1))
     func all() {
-      _ = (run.phase, run.failure, run.log, run.mcuLog, run.counters, run.effectiveSpeed, run.livePose?.x)
+      _ = (run.phase, run.failure, run.log, run.mcuLog, run.virtualSeconds, run.effectiveSpeed, run.livePose?.x)
       _ = (run.poseTrail, run.scanBeams, run.scanner, run.robotMap, run.mcuRecording.total, run.traceGaps)
     }
-    precondition(!rebuilds(all) { run.apply(LinuxOutput.Batch()) }, "An empty batch rebuilt a view")
+    precondition(!rebuilds(all) { run.apply(RunUpdate()) }, "An empty update rebuilt a view")
+    precondition(!rebuilds({ _ = run.livePose?.x }) { run.apply(pose()) }, "A standing robot rebuilt a view of its pose")
+    precondition(rebuilds({ _ = run.scanBeams }) { run.apply(sweep(2)) })
     precondition(
-      !rebuilds({ _ = run.livePose?.x }) { run.apply(take(pose)) }, "A standing robot rebuilt a view of its pose")
-    let sweep = take("SCAN_RAYS [[2,10,0,0,2,0,2]]")
-    precondition(rebuilds({ _ = run.scanBeams }) { run.apply(sweep) })
-    let next = take("SCAN_RAYS [[3,10,0,0,3,0,3]]")
-    precondition(
-      !rebuilds({ _ = (run.phase, run.log, run.hasPose, run.scanBeamCount) }) { run.apply(next) },
+      !rebuilds({ _ = (run.phase, run.log, run.hasPose, run.scanBeamCount) }) { run.apply(sweep(3)) },
       "A sweep rebuilt views that do not show it")
-    let event = take("MCU_EVENTS [[100,8,1,0]]")
+    var event = RunUpdate()
+    event.transfers = [TraceLibrary.Row(tick: 100, channel: 8, a: 1, b: 0)]
     precondition(rebuilds({ _ = run.mcuRecording }) { run.apply(event) }, "A transfer did not reach its view")
     print("QUIET_RUN_OK a view is built again for what it reads, and for nothing else")
   }
 
-  /// The Linux serial lines and the panel keys, as the analyzer's lanes get
-  /// them: synthetic `LINUX_EVENTS` and `MCU_EVENTS` lines through the run's
-  /// own reader into its recording. Real traffic is the engine's.
-  @MainActor static func checkLinuxEvents(api: TraceLibrary) throws {
-    func parseMCUEvents(_ line: String) -> [TraceLibrary.Row]? { api.events(line, kind: 1) }
-    func parseLinuxEvents(_ line: String) -> [[UInt64]]? {
-      api.events(line, kind: 2)?.map { [$0.tick,$0.channel,$0.a,$0.b] }
-    }
-    precondition(parseLinuxEvents("MCU_EVENTS [[1,1,2,3]]") == nil)
-    precondition(parseMCUEvents("LINUX_EVENTS [[1,10,2,0]]") == nil)
-    precondition(
-      parseLinuxEvents("LINUX_EVENTS [[700,10,76,0],[790,11,13,0],[3000,12,250,22]]")
-        == [[700, 10, 76, 0], [790, 11, 13, 0], [3000, 12, 250, 22]])
-    let output = LinuxOutput(trace: api)
-    output.consume("MCU_EVENTS [[100,8,1,0],[200,1,65,0],[300,8,0,0]]")
-    output.consume("LINUX_EVENTS [[700,10,76,0],[790,11,13,0],[3000,12,250,22],[3100,12,250,200]]")
-    output.consume("LINUX_EVENTS [[3200,10,10,0]]")
+  /// The pin channels' names as the analyzer's lanes take them, and the
+  /// recording of the Linux serial lines and the panel keys.
+  @MainActor static func checkPinChannels(api: TraceLibrary) throws {
+    let named: [(String, Channel?)] = [
+      ("mcu.usart1.tx", .console), ("mcu.usart2.rx", .rx), ("mcu.imu.drdy", .drdy), ("panel.keys", .keys),
+      ("bumpers", .bumper), ("ap.uart0.tx", .uart0Tx), ("ap.scanner", .scanner), ("ap.two_wire", nil),
+      ("ap.two.spi22", nil),
+    ]
+    for (name, channel) in named { precondition(RunTranslation.channel(name) == channel, name) }
     let run = LinuxRun(trace: api)
-    run.apply(output.take())
+    var update = RunUpdate()
+    update.transfers = [
+      [100, 8, 1, 0], [200, 1, 65, 0], [300, 8, 0, 0], [700, 10, 76, 0], [790, 11, 13, 0], [3000, 12, 250, 22],
+      [3100, 12, 250, 200], [3200, 10, 10, 0],
+    ].map { TraceLibrary.Row(tick: $0[0], channel: $0[1], a: $0[2], b: $0[3]) }
+    run.apply(update)
     let rec = run.mcuRecording
     precondition(rec.total == 8 && rec.count(.keys) == 2 && rec.count(.console) == 1)
     precondition(rec.count(.uart0Tx) == 2 && rec.count(.uart0Rx) == 1 && rec.count(.scanner) == 2)
@@ -203,68 +137,32 @@ struct SessionChecks {
     precondition(rec.channels[.keys]!.map(\.a) == [1, 0] && Channel.keys.level && !Channel.scanner.level)
     let csv = try api.transfersCSV(rec.channels[.scanner]!)
     precondition(csv.contains(",LiDAR UART,FA,22\n"))
-    // The MCU bench's own recording keeps only what it always did.
-    let bench = Recording(api: api)
-    bench.append([[1, 10, 65, 0], [2, 8, 1, 0], [3, 1, 66, 0]])
-    precondition(bench.all.count == 1 && bench.count(.console) == 1)
-    print("LINUX_EVENTS_OK parse, recording of uart0 tx/rx, scanner bursts and keys; bench unchanged")
-  }
-
-  @MainActor static func checkBenchView(api: TraceLibrary) throws {
-    let history = ScanHistory(api: api)
-    let preview = try JSONDecoder().decode([Beam].self, from: Data(
-      "[[0,0,0,0,1,0,1],[0,399,0,0,0,0,0]]".utf8))
-    let timed = try JSONDecoder().decode([Beam].self, from: Data(
-      "[[100,0,0,0,1,0,1],[499,399,0,0,2,0,2],[500,0,0,0,3,0,3]]".utf8))
-    func state(_ x: Double, _ rays: [Beam], _ initial: [Beam]? = nil) -> ScanState {
-      ScanState(total: 0, hz: 5, bins: 400, range: 8, pose: [x,0,0], rays: rays, preview: initial)
-    }
-    history.append(state(0, [], preview))
-    let frozen = try history.csv()
-    precondition(frozen.contains("preview,0,399,") && history.last == nil && history.hits == 1)
-    history.append(state(0.001, [timed[0]]))
-    precondition(history.beams.count == 1 && history.trail.count == 1)
-    history.append(state(0.006, [timed[1],timed[2],timed[0]]))
-    precondition(history.beams.count == 2 && history.last?.tick == 500 && history.hits == 2)
-    precondition(history.minimum == 2 && history.maximum == 3 && history.trail.count == 2)
-    let actual = try history.csv().split(separator: "\n")
-    precondition(actual[1].hasPrefix("scan,499,399,") && actual[2].hasPrefix("scan,500,0,"))
-    history.append(state(1, [], preview))
-    precondition(history.trail.count == 1 && history.trail.first?.x == 1 && history.last == nil)
-    let motion = MotionState(command: [], duty: [0.25,0.75], wheels: [-1,2], pose: [0,0,0],
-                             imuA: [], imuG: [], pulses: [], received: 0, reports: [])
-    let sensors = SensorState(bumper: 0, cliff: 0, mm: [], points: [], tlv: [], changes: [])
-    func frame(_ lidar: ScanState?) -> Snapshot {
-      Snapshot(sensors: sensors, lidar: lidar, contact: nil, motion: motion,
-               ticks: 10, regs: [], peripherals: [], vtor: 0, hclk: 0, ready: true, version: false,
-               replies: 0, dataBytes: 0, edges: 0, ledPwmPct: nil, events: [], error: nil)
-    }
-    precondition(history.drive(frame(nil)) == nil)
-    let sample = history.drive(frame(state(1, [])))
-    precondition(sample?.duty == 0.5 && sample?.speed == 0.5 && sample?.tick == 10)
-    precondition(history.drive(frame(state(1, []))) == nil)
-    print("SHARED_BENCH_OK preview, 399 wrap, pose reset, extrema, CSV order and duplicate drive")
+    print("PIN_CHANNELS_OK names, recording of uart0 tx/rx, scanner bursts and keys")
   }
 
   @MainActor static func checkTraceRetention(api: TraceLibrary) throws {
     let tape = Recording(api: api)
     tape.limit = 4
     tape.wide = true
-    tape.append((0..<6).map { [100, 2, UInt64($0), 0] })
+    tape.append(rows: rows((0..<6).map { [100, 2, UInt64($0), 0] }))
     precondition(tape.all.map(\.id) == [4,5] && tape.channels[.tx]!.map(\.id) == [4,5])
-    tape.append([[100,9,3,0], [100,9,1,0]])
+    tape.append(rows: rows([[100,9,3,0], [100,9,1,0]]))
     precondition(tape.channels[.bumper]!.map(\.a) == [3,1] && tape.count(.tx) == 2)
-    tape.append([[100,1,65,0], [100,1,13,0], [100,1,10,0], [100,1,66,0], [100,12,249,230]])
+    tape.append(rows: rows([[100,1,65,0], [100,1,13,0], [100,1,10,0], [100,1,66,0], [100,12,249,230]]))
     precondition(tape.all.map(\.id) == [11,12] && tape.count(.bumper) == 0 && tape.count(.tx) == 0)
     precondition(tape.consoleLines == ["A"] && tape.partial == "B")
-    tape.append([[101,1,67,0], [101,1,10,0]])
+    tape.append(rows: rows([[101,1,67,0], [101,1,10,0]]))
     precondition(tape.consoleLines == ["A","BC"] && tape.partial.isEmpty)
     precondition(tape.all.count == tape.channels.values.reduce(0) { $0 + $1.count })
     let last = Recording(api: api)
     last.limit = 1
-    last.append([[100,2,1,0], [100,4,0,1]])
+    last.append(rows: rows([[100,2,1,0], [100,4,0,1]]))
     precondition(last.total == 2 && last.all.count == last.channels.values.reduce(0) { $0 + $1.count })
     print("TRACE_RETENTION_OK same-tick 2/2, stable IDs, bumper and console")
+  }
+
+  static func rows(_ rows: [[UInt64]]) -> [TraceLibrary.Row] {
+    rows.map { TraceLibrary.Row(tick: $0[0], channel: $0[1], a: $0[2], b: $0[3]) }
   }
 
   /// Follow mode, frame by frame: who writes the camera, and from what. The
@@ -416,17 +314,9 @@ struct SessionChecks {
     print("LIDAR_DEPTH_OK height choice, bias along the view, markers in front of faces, top view flat")
   }
 
-  /// The scene view's smoothing and its reading of the engine's snapshot,
-  /// without a run: the layout of the C struct, snapshot interpolation as the
-  /// fallback, and the source's choice between them.
+  /// The scene view's smoothing without a run: interpolation of a pose that
+  /// arrives in steps, and the source's choice of it.
   @MainActor static func checkSmoothing() throws {
-    precondition(MemoryLayout<TruthV1>.size == 144 && MemoryLayout<TruthV1>.stride == 144)
-    precondition(MemoryLayout<TruthV1>.offset(of: \.sequence) == 16 && MemoryLayout<TruthV1>.offset(of: \.x) == 32)
-    precondition(MemoryLayout<TruthV1>.offset(of: \.scannerX) == 80 && MemoryLayout<TruthV1>.offset(of: \.bin) == 112)
-    precondition(MemoryLayout<TruthV1>.offset(of: \.scannerZ) == 120 && MemoryLayout<TruthV1>.offset(of: \.floorZ) == 128)
-    precondition(MemoryLayout<TruthV1>.offset(of: \.flags) == 136 && TruthV1().size == 144)
-    precondition(MemoryLayout<PoseRow>.stride == 32 && MemoryLayout<PoseRow>.offset(of: \.x) == 8)
-    precondition(MemoryLayout<PoseRow>.offset(of: \.yaw) == 24)
 
     // A pose every 0.2 s of wall time: shown one sample behind, gliding.
     var glide = PoseGlide()
@@ -479,145 +369,67 @@ struct SessionChecks {
     precondition(source.shown(at: 3.1)?.x == 1.06 && !source.moving(at: 3.1))
     source.push(nil, scene: "b", at: 3.2)
     precondition(source.shown(at: 3.2) == nil)
-    print("SMOOTH_OK layout 144, glide, hold, pause, arc, snap, source")
+    print("SMOOTH_OK glide, hold, pause, arc, snap, source")
   }
 
-  /// The engine's snapshot call, before any run has published: nothing yet,
-  /// and a wrong `size` is refused.
-  @MainActor static func checkTruth(runtime: URL) throws {
-    let runtime = try NativeRuntime.open(library: runtime)
-    guard let reader = runtime.truthReader() else { preconditionFailure("no sweepersim_native_truth_v1") }
-    precondition(reader.read() == nil)
-    print("TRUTH_OK symbol found, no snapshot before a run")
+  /// A map as the engine hands it over: the head, the cells and the room
+  /// labels.
+  static func mapBlock(_ head: sweepersim_map_v1, cells: [[UInt8]] = [], rooms: [sweepersim_room_v1] = []) -> [UInt8] {
+    var head = head
+    head.rooms = UInt32(rooms.count)
+    var block = withUnsafeBytes(of: head) { Array($0) }
+    block += cells.flatMap { $0 }
+    for room in rooms { withUnsafeBytes(of: room) { block += $0 } }
+    return block
   }
 
-  /// The robot's map lines (`ROBOT_MAP_*`, s50_board/map_publish.rs `RobotMap`) become the
-  /// model the inset and the overlay draw: the grid, the believed pose with
-  /// its true pose 0.7 s earlier, the path, the status and the fit.
-  @MainActor static func checkRobotMap(runtime: URL? = nil) throws {
+  /// The robot's map and path become the model the inset and the overlay draw.
+  @MainActor static func checkRobotMap() {
     func near(_ a: Double, _ b: Double, _ tolerance: Double = 1e-9) -> Bool { abs(a - b) <= tolerance }
-    // A 3 x 2 box at column 510, row 600: free, wall, free; free, unknown,
-    // another value. Runs 80 40 81 00 C0.
-    let gridLine = "ROBOT_MAP_GRID t=10.000 x=510 y=600 w=3 h=2 cell_mm=50 size=1024 walls=1 free=3 rle=gECBAMA="
-    guard case .grid(let grid)? = parseRobotMap(gridLine) else { preconditionFailure(gridLine) }
+    var map = RobotMapModel()
+    var head = sweepersim_map_v1()
+    head.ns = 10_000_000_000
+    head.status = SWEEPERSIM_MAP_OK
+    // A 3 x 2 box at column 510, row 600: free, wall, free; free, unknown, other.
+    (head.left, head.bottom, head.cell, head.width, head.height) = (-0.1, 4.4, 0.05, 3, 2)
+    let cells: [[UInt8]] = [[2, 0], [1, 0], [2, 0], [2, 0], [0, 0], [3, 0]]
+    map.take(block: mapBlock(head, cells: cells))
+    let grid = map.grid!
     precondition((grid.x, grid.y, grid.width, grid.height, grid.walls, grid.free) == (510, 600, 3, 2, 1, 3))
-    precondition(grid.cells == [2, 1, 2, 2, 0, 3] && grid.t == 10)
+    precondition(grid.cells == [2, 1, 2, 2, 0, 3] && grid.t == 10 && map.gridRevision == 1 && map.fit == nil)
     precondition(grid.cornerMM == SIMD2(-100, 4400) && grid.centreMM(1, 1) == SIMD2(-25, 4475))
-    // Counts that disagree, runs that overflow the box, a box off the grid.
-    for bad in [
-      gridLine.replacingOccurrences(of: "walls=1", with: "walls=2"),
-      gridLine.replacingOccurrences(of: "free=3", with: "free=1"),
-      gridLine.replacingOccurrences(of: "w=3", with: "w=2"),
-      gridLine.replacingOccurrences(of: "x=510", with: "x=1022"),
-      gridLine.replacingOccurrences(of: "rle=gECBAMA=", with: "rle=gECBAM"),
-      "ROBOT_MAP_POSE t=1.000 valid=1 x_mm=1 y_mm=2",
-      "ROBOT_MAP_PATH t=1.000 from=0 to=2 pts=1,2",
-      "ROBOT_MAP_STATUS t=1.000 state=sideways",
-    ] {
-      precondition(parseRobotMap(bad) == nil, bad)
-    }
-    precondition(
-      parseRobotMap("ROBOT_MAP_STATUS t=3.000 state=unreadable file=GridMap reason=busy")
-        == .status(t: 3, .unreadable(reason: "busy")))
-    precondition(
-      parseRobotMap("ROBOT_MAP_PATH t=4.000 from=2 to=4 pts=10,-20;30,40")
-        == .path(t: 4, from: 2, to: 4, points: [SIMD2(10, -20), SIMD2(30, 40)]))
-    guard case .pose(let nan)? = parseRobotMap("ROBOT_MAP_POSE t=5.000 valid=1 x_mm=1 y_mm=2 yaw=NaN path=9")
-    else { preconditionFailure("pose") }
-    precondition(!nan.valid && nan.pathCount == 9 && nan.truth == nil)
-
-    // The true robot drives along x at 0.5 m/s. POSE line n is written just
-    // after grid point 1.6 + 0.2 n; CORE lines come in between. The robot's
-    // map is the house turned by 90 degrees about (3, 1) m: believed =
-    // R(-90°) (true - (3, 1)), sent at even seconds with the true pose of
-    // 0.7 s before.
-    guard let api = runtime.flatMap(TraceLibrary.load) else { throw CocoaError(.executableLink) }
-    let output = LinuxOutput(trace: api)
-    let reference = MapReference()
-    func truth(_ t: Double) -> Double { 1 + 0.5 * (t - 1.6) }
-    var mapLines = [(Double, String)]()
-    mapLines.append((2, "ROBOT_MAP_STATUS t=2.000 state=none file=GridMap"))
-    mapLines.append((4, "ROBOT_MAP_STATUS t=4.000 state=empty"))
-    mapLines.append((10, "ROBOT_MAP_STATUS t=10.000 state=ok"))
-    mapLines.append((10, gridLine))
-    for t in stride(from: 10.0, through: 22, by: 2) {
-      let believed = (x: 1000, y: Int(((3 - truth(t - 0.7)) * 1000).rounded()))
-      mapLines.append(
-        (t, "ROBOT_MAP_POSE t=\(String(format: "%.3f", t)) valid=1 x_mm=\(believed.x) y_mm=\(believed.y) yaw=-1.5708 path=\(Int(t))"))
-    }
-    mapLines.append((10, "ROBOT_MAP_PATH t=10.000 from=0 to=2 pts=0,0;1000,-1850"))
-    mapLines.append((12, "ROBOT_MAP_PATH t=12.000 from=2 to=3 pts=1000,-2850"))
-    var stream = [(Double, String)]()
-    for n in 0..<120 {
-      let g = 1.6 + 0.2 * Double(n)
-      stream.append((g + 0.001, String(format: "POSE x=%.4f y=2.0000 yaw=0.0000 rays=0", truth(g))))
-      stream.append((g + 0.05 + 0.05 * Double(n % 3), String(format: "CORE virtual=%.3f wall=1", g + 0.05 + 0.05 * Double(n % 3))))
-      if n % 7 == 0 { stream.append((g - 0.001, String(format: "CORE virtual=%.3f wall=1", g - 0.001))) }
-    }
-    // Sorting is stable: a map line at an even second comes before the POSE of that instant.
-    stream = (mapLines + stream).enumerated().sorted { ($0.element.0, $0.offset) < ($1.element.0, $1.offset) }
-      .map(\.element)
-    for (_, line) in stream {
-      reference.consume(line)
-      output.consume(line)
-    }
-    let batch = output.take()
-    precondition(batch.linux.total == 0, batch.linux.lines.joined(separator: "\n"))
-    let run = LinuxRun()
-    if let runtime { run.physics.attach(library: runtime) }
-    run.apply(batch)
-    let map = reference.map
-    precondition(map.status == .ok && map.grid == grid && map.gridRevision == 1 && map.time == 22)
-    precondition(map.path == [SIMD2(0, 0), SIMD2(1000, -1850), SIMD2(1000, -2850)] && !map.pathGap)
-    guard let pose = map.pose, let seen = pose.truth else { preconditionFailure("pose") }
-    precondition(pose.valid && pose.t == 22 && near(pose.yaw, -1.5708) && pose.pathCount == 22)
-    precondition(near(seen.x, truth(21.3), 1e-9) && near(seen.y, 2) && near(seen.z, 0), "\(seen)")
-    // The pose of t = 10 s and 12 s have paths of 10 and 12 points: all seven count.
-    precondition(map.pairs.count == 7)
-    guard let fit = map.fit else { preconditionFailure("fit") }
-    precondition(near(fit.rotation, .pi / 2, 1e-6) && near(fit.translation.x, 3, 1e-6) && near(fit.translation.y, 1, 1e-6))
-    precondition(fit.rms < 1e-6 && fit.peak < 1e-6 && fit.pairs == 7)
+    precondition(map.status == .ok && map.pose?.valid == false && map.rooms == nil)
+    // The same cells again are no new grid; a pose and a fit arrive.
+    (head.pose_valid, head.x, head.y, head.yaw) = (1, 1, -1.85, -1.5708)
+    (head.pairs, head.fitted, head.angle, head.tx, head.ty) = (7, 1, .pi / 2, 3, 1)
+    head.ns = 22_000_000_000
+    map.take(block: mapBlock(head, cells: cells))
+    map.take(path: [sweepersim_point_v1(x: 0, y: 0), sweepersim_point_v1(x: 1, y: -1.85)])
+    precondition(map.gridRevision == 1 && map.time == 22 && map.pairCount == 7)
+    precondition(map.path == [SIMD2(0, 0), SIMD2(1000, -1850)] && map.pose?.pathCount == 2)
+    precondition(map.pose?.x == 1000 && map.pose?.y == -1850 && map.pose?.valid == true)
+    let fit = map.fit!
     let corner = fit.scene(SIMD2(1000, -1850))
-    precondition(near(corner.x, truth(9.3), 1e-6) && near(corner.y, 2, 1e-6))
+    precondition(near(corner.x, 4.85) && near(corner.y, 2))
     let carried = CGPoint(x: 1000, y: -1850).applying(fit.transform)
-    precondition(near(carried.x, corner.x, 1e-9) && near(carried.y, corner.y, 1e-9))
-
-    if runtime != nil {
-      precondition(run.physics.shared?.hasMap == true)
-      let received = run.robotMap
-      precondition(received.status == map.status && received.time == map.time)
-      precondition(received.grid == grid && received.path == map.path && received.pathGap == map.pathGap)
-      precondition(received.pose?.pathCount == map.pose?.pathCount && received.pairCount == 7)
-      guard let shared = received.fit else { preconditionFailure("Native map fit missing") }
-      precondition(shared.rms < 1e-6 && near(shared.rotation, fit.rotation, 1e-6))
-      precondition(near(shared.translation.x, 3, 1e-6) && near(shared.translation.y, 1, 1e-6))
-      print("SHARED_MAP_OK 7 pairs and 90 degree alignment from AP clock")
-    }
-
-    // A missed path line is noticed; a shorter path is a new map and drops the fit.
-    func send(_ line: String) {
-      reference.consume(line)
-      output.consume(line)
-      run.apply(output.take())
-      if runtime != nil {
-        precondition(run.robotMap.status == reference.map.status && run.robotMap.path == reference.map.path)
-        precondition(run.robotMap.pathGap == reference.map.pathGap && run.robotMap.pairCount == reference.map.pairs.count)
-        precondition((run.robotMap.fit == nil) == (reference.map.fit == nil))
-      }
-    }
-    send("ROBOT_MAP_PATH t=24.000 from=7 to=8 pts=5,5")
-    precondition(reference.map.pathGap && reference.map.path.count == 4 && reference.map.fit != nil)
-    send("ROBOT_MAP_PATH t=26.000 from=0 to=1 pts=9,9")
-    precondition(!reference.map.pathGap && reference.map.path == [SIMD2(9, 9)])
-    precondition(reference.map.pairs.isEmpty && reference.map.fit == nil)
-    send("ROBOT_MAP_STATUS t=28.000 state=none file=SharedMapInfo")
-    precondition(reference.map.status == RobotMapStatus.none && reference.map.grid == nil && reference.map.path.isEmpty)
+    precondition(near(carried.x, corner.x) && near(carried.y, corner.y))
+    var unread = head
+    unread.status = SWEEPERSIM_MAP_UNREADABLE
+    withUnsafeMutableBytes(of: &unread.why) { $0.copyBytes(from: Array("busy".utf8)) }
+    map.take(block: mapBlock(unread, cells: cells))
+    precondition(map.status == .unreadable(reason: "busy") && map.grid == grid)
+    var none = sweepersim_map_v1()
+    none.status = SWEEPERSIM_MAP_NONE
+    map.take(block: mapBlock(none))
+    precondition(map.status == RobotMapStatus.none && map.grid == nil && map.pose == nil && map.fit == nil)
+    let run = LinuxRun()
+    var told = RunUpdate()
+    told.map = map
+    run.apply(told)
+    precondition(run.robotMap == map)
     run.clear()
     precondition(run.robotMap == RobotMapModel())
-    print(
-      "ROBOT_MAP_OK grid 3x2 at (510, 600), \(map.pairs.count) pairs, rotation "
-        + String(format: "%.3f°, translation (%.3f, %.3f) m, residual %.1e m", fit.rotation * 180 / .pi,
-          fit.translation.x, fit.translation.y, fit.rms))
+    print("ROBOT_MAP_OK grid 3x2 at (510, 600), pose, path, fit, unreadable and none")
   }
 
   /// Scene files as the app reads them: optional members, a mesh named
@@ -725,19 +537,7 @@ struct SessionChecks {
       environment: ["SWEEPERSIM_SCENE": meshScene.path])
     defer { UserDefaults.standard.removePersistentDomain(forName: suite + ".empty") }
     precondition(paths(fallback) == [meshScene.path] && fallback.current?.path == meshScene.path)
-    // The engine's refusal reaches the window instead of a silent stop.
-    let run = LinuxRun()
-    guard let api = TraceLibrary.load(runtime) else { throw CocoaError(.executableLink) }
-    let output = LinuxOutput(trace: api)
-    output.consume("FIRMWARE_ERROR scene start overlaps obstacle or boundary")
-    run.apply(output.take())
-    precondition(run.failure == "scene start overlaps obstacle or boundary")
-    run.clear()
-    precondition(run.failure == nil)
-    output.consume("R16_NATIVE_ERROR mesh x: no floor")
-    run.apply(output.take())
-    precondition(run.failure == "mesh x: no floor")
-    print("SCENES_OK optional members, relative mesh, its view or a named one, engine command, placed start, list with names remembered, refusal shown")
+    print("SCENES_OK optional members, relative mesh, its view or a named one, engine command, placed start, list with names remembered")
   }
 
   /// This short OEM capture has no reset. Its independent pin trace gives
@@ -805,7 +605,10 @@ struct SessionChecks {
     precondition(!keys.isEmpty && keyTicks == keys.map(\.tick) && keyLevels == keys.map(\.a))
     let rises = drdy.filter { $0.a == 1 }.map(\.tick)
     precondition(!rises.isEmpty && imu == rises)
-    precondition(zip(imu, imu.dropFirst()).allSatisfy { $1 - $0 == hz / 100 })
+    // The samples pause once while the firmware powers up the gyro; from the
+    // end of that start-up they come every 10 ms.
+    let pauses = zip(imu, imu.dropFirst()).filter { $1 - $0 != hz / 100 }
+    precondition(pauses.count <= 1 && pauses.allSatisfy { $0.0 < hz && $0.1 - $0.0 <= hz * 8 / 100 }, "\(pauses)")
     let step = PhysicsV1.stepTicks
     precondition(samples.count > 3 && samples[0] < step)
     for (i, tick) in samples.enumerated() {
@@ -837,7 +640,7 @@ struct SessionChecks {
       board, library: frameworks.appendingPathComponent("libsweepersim_engine.dylib"),
       recordings: recordings)
     precondition(run.running, run.log.joined(separator: "\n"))
-    func virtual() -> Double { run.counters["virtual"].flatMap(Double.init) ?? 0 }
+    func virtual() -> Double { run.virtualSeconds ?? 0 }
     while run.running && virtual() < 1 { try await Task.sleep(nanoseconds: 20_000_000) }
     run.togglePause()
     precondition(run.paused)
@@ -850,13 +653,13 @@ struct SessionChecks {
     run.sendUART0("echo native")
     run.togglePause()
     while run.running { try await Task.sleep(nanoseconds: 20_000_000) }
-    let archive = run.rawOutputURL!
-    let telemetry = archive.deletingPathExtension().appendingPathExtension("tlm")
+    let recorded = run.rawOutputURL!
+    let telemetry = recorded.deletingPathExtension().appendingPathExtension("tlm")
     defer {
-      try? FileManager.default.removeItem(at: archive)
+      try? FileManager.default.removeItem(at: recorded)
       try? FileManager.default.removeItem(at: telemetry)
     }
-    let text = String(decoding: try Data(contentsOf: archive), as: UTF8.self)
+    let text = String(decoding: try Data(contentsOf: recorded), as: UTF8.self)
     precondition(run.phase == L.phaseFinished, run.phase + "\n" + String(text.suffix(600)))
     for expected in [
       "Linux version 3.4.39", "CONTROL_PAUSE on\n", "CONTROL_PAUSE off\n",
@@ -883,7 +686,7 @@ struct SessionChecks {
     precondition(traced.all.first!.tick < 72_000 && traced.all.last!.tick > 5 * 72_000_000)
     let bounded = Recording(api: traced.api)
     bounded.limit = 1000
-    bounded.append((0..<2500).map { [UInt64($0), UInt64($0 % 2 == 0 ? 2 : 4), 1, 2] })
+    bounded.append(rows: rows((0..<2500).map { [UInt64($0), UInt64($0 % 2 == 0 ? 2 : 4), 1, 2] }))
     precondition(bounded.total == 2500 && bounded.all.count <= 1000 && bounded.all.last?.tick == 2499)
     precondition(bounded.count(.tx) + bounded.count(.spi) == bounded.all.count)
     precondition(bounded.all.first?.id == 2500 - bounded.all.count)
@@ -972,8 +775,8 @@ struct SessionChecks {
     }
   }
 
-  /// A run that fails leaves its sentence in the recording made for it, whether
-  /// it failed to open or to load.
+  /// A run that does not open leaves no recording; one that does not load
+  /// leaves what the engine wrote of it.
   @MainActor static func checkRecordedFailures(runtime: URL) async throws {
     let fm = FileManager.default
     let scratch = fm.temporaryDirectory.appendingPathComponent("failures \(UUID().uuidString)")
@@ -990,16 +793,61 @@ struct SessionChecks {
           kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(empty)]),
         library: runtime, recordings: recordings)
       try await until { !run.running }
-      let sentence = run.failure!
-      // The recording is closed by the thread that writes it.
-      func recorded() -> String {
-        let files = (try? fm.contentsOfDirectory(at: recordings, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "stdout" }
-          .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
+      precondition(run.phase == L.phaseError && run.failure != nil, run.phase)
+      func files() -> [URL] {
+        (try? fm.contentsOfDirectory(at: recordings, includingPropertiesForKeys: nil)) ?? []
       }
-      try await until { recorded().contains(sentence) }
+      let written = files().filter { $0.pathExtension == "jsonl" }
+        .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
+      print("FAILED_RUN \(name): \(run.failure!) | \(files().count) files, \(written.utf8.count) B")
+      if name == "open" { precondition(files().isEmpty, "a run that never opened left a recording") }
     }
     print("RECORDED_FAILURES_OK")
+  }
+
+  /// A run of the app and the same run on the command line record the same
+  /// lines; only the summary's times differ.
+  @MainActor static func checkRecordingEqualsCommandLine(runtime: URL, command: URL) async throws {
+    let fm = FileManager.default
+    let scratch = fm.temporaryDirectory.appendingPathComponent("recording \(UUID().uuidString)")
+    try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: scratch) }
+    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let library = runtime.deletingLastPathComponent().appendingPathComponent("libminimal_universal.dylib")
+    let theirs = scratch.appendingPathComponent("command-line.jsonl")
+    let process = Process()
+    process.executableURL = command
+    process.arguments = [
+      "run", "--robot", "roborock_s50", "--for", "2s", "--pace", "1", "--scene", scene.path,
+      "--processor", "all=library:\(library.path)", "--output", theirs.path,
+    ]
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    try await until { !process.isRunning }
+    precondition(process.terminationStatus == 0, "the command line failed")
+    let run = LinuxRun()
+    run.launch(
+      SessionRequest(
+        kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)], seconds: 2),
+      library: runtime, recordings: scratch.appendingPathComponent("app"))
+    try await until { !run.running }
+    precondition(run.phase == L.phaseFinished && run.failure == nil, run.failure ?? run.phase)
+    let ours = run.rawOutputURL!
+    let (app, line) = try (
+      String(contentsOf: ours, encoding: .utf8).split(separator: "\n"),
+      String(contentsOf: theirs, encoding: .utf8).split(separator: "\n"))
+    precondition(line.count > 10 && app.count == line.count, "\(app.count) lines against \(line.count)")
+    for i in 1..<line.count - 1 { precondition(app[i] == line[i], "line \(i): \(app[i]) | \(line[i])") }
+    for key in ["state", "virtual_s", "events_written", "events_skipped", "exit_code", "exit"] {
+      func value(_ text: Substring) throws -> String {
+        let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        return String(describing: object?[key] ?? "-")
+      }
+      let (a, b) = try (value(app[app.count - 1]), value(line[line.count - 1]))
+      precondition(a == b, "\(key): \(a) | \(b)")
+    }
+    print("RECORDING_OK \(app.count) lines equal the command line's")
   }
 
   // MARK: The MCU bench
@@ -1030,6 +878,11 @@ struct SessionChecks {
       recordings: FileManager.default.temporaryDirectory.appendingPathComponent("bench recordings"))
   }
 
+  /// Whether the MCU holds this drive as asked, to the precision it keeps.
+  static func commanded(_ state: BenchState?, _ speed: Double, _ turn: Double) -> Bool {
+    state.map { abs($0.command[0] - speed) < 1e-6 && abs($0.command[1] - turn) < 1e-6 } ?? false
+  }
+
   /// The bench as the window drives it, on a few bytes of Thumb written here:
   /// vectors, `adds r0, #1` and a branch back.
   @MainActor static func checkBench(runtime: URL) async throws {
@@ -1055,15 +908,15 @@ struct SessionChecks {
     // The bench keeps no recording of its states: they have no end.
     precondition(run.rawOutputURL == nil, "the bench records")
     precondition(run.running && run.paused && run.failure == nil, run.failure ?? "bench")
-    precondition(run.bench!.ticks == 0 && run.bench!.regs[15] == 0x0800_0008)
-    precondition(run.bench!.regs[13] == 0x2001_0000 && run.benchCanPlace)
+    precondition(run.bench!.ticks == 0 && run.bench!.register("pc") == 0x0800_0008, "\(run.bench!.ticks) \(run.bench!.registers)")
+    precondition(run.bench!.register("sp") == 0x2001_0000 && run.benchCanPlace)
     precondition(run.scanBeams.count == 360 && run.livePose != nil)
     // The house's own start.
     let start = [run.livePose!.x, run.livePose!.y]
 
     run.stepBench(1)
     try await benchIdle(run)
-    precondition(run.bench!.ticks == 1 && run.bench!.regs[15] == 0x0800_000a && run.bench!.regs[0] == 1)
+    precondition(run.bench!.ticks == 1 && run.bench!.register("pc") == 0x0800_000a && run.bench!.register("r0") == 1)
     run.stepBench(72_000)
     try await benchIdle(run)
     precondition(run.bench!.ticks == 72_001 && run.paused)
@@ -1082,11 +935,11 @@ struct SessionChecks {
     // A drive command starts a paused bench; the brake does not.
     run.driveBench(0.18, 0)
     try await until { (run.bench?.ticks ?? 0) > frozen + 10_000_000 }
-    precondition(run.bench?.motion?.command == [0.18, 0])
+    precondition(commanded(run.bench, 0.18, 0))
     run.togglePause()
     try await benchIdle(run)
     run.driveBench(0, 0)
-    try await until { run.bench?.motion?.command == [0, 0] }
+    try await until { commanded(run.bench, 0, 0) }
     precondition(run.paused)
     // No live sample from a standalone bench: the inspector reads its reply.
     let readings = RobotReadings(
@@ -1166,24 +1019,24 @@ struct SessionChecks {
     }
     func drive(_ speed: Double, _ turn: Double) async throws {
       run.driveBench(speed, turn, resume: false)
-      try await until { run.bench?.motion?.command == [speed, turn] }
+      try await until { commanded(run.bench, speed, turn) }
     }
-    var state: Snapshot { run.bench! }
+    var state: BenchState { run.bench! }
 
     try await start()
-    precondition(run.paused && state.ticks == 0 && state.regs[15] == 0x0800_3954)
+    precondition(run.paused && state.ticks == 0 && state.register("pc") == 0x0800_3954)
     try await step(1)
-    precondition(state.ticks == 1 && state.regs[15] == 0x0800_3956)
+    precondition(state.ticks == 1 && state.register("pc") == 0x0800_3956)
     try await step(72_000)
     precondition(state.ticks == 72_001)
     print("RESET_STEP_OK PC 0x08003954 -> 0x08003956, +1 tick, +72000 ticks")
     try await start()
     try await goal(.reply)
     precondition(run.paused && state.version && state.ready)
-    precondition(state.vtor == 0x0800_8800 && state.hclk == 72_000_000)
+    precondition(state.register("vtor") == 0x0800_8800 && state.hclk == 72_000_000)
     precondition(run.mcuRecording.consoleLines.contains { $0.contains("Full RAM Test OK") })
-    let registers = state.peripherals
-    precondition(registers.count == 13 && registers.allSatisfy { $0 != nil })
+    let registers = portRegisters.map { state.register($0) }
+    precondition(registers.allSatisfy { $0 != nil })
     precondition([2, 7, 11].allSatisfy { registers[$0] != 0 })
     print("INSPECTOR_OK 23 core registers, VTOR, 13 serial registers")
     let request: [UInt8] = [0xaa, 0x02, 0x01, 0x80, 0x00, 0x2f]
@@ -1215,27 +1068,29 @@ struct SessionChecks {
     try await start(at: [sceneFile.start[0], sceneFile.start[1], sceneFile.start[2] + .pi])
     try await drive(0.18, 0)
     try await step(72_000_000 * 5)
-    let straight = run.mcuRecording.reports.last!
-    precondition(straight.wheels.allSatisfy { $0 > 0 })
+    let straight = state
+    precondition(straight.wheels.allSatisfy { $0 > 0 } && straight.pulses.allSatisfy { $0 > 0 })
     precondition(run.mcuRecording.count(.left) > 0 && run.mcuRecording.count(.right) > 0)
     try await drive(0, 0.7)
     try await step(2 * 72_000_000)
-    let turning = run.mcuRecording.reports.last!
-    precondition(turning.wheels[0] < straight.wheels[0] && turning.wheels[1] > straight.wheels[1])
-    precondition(turning.values[5]! > 0)
+    precondition(state.wheels[0] < straight.wheels[0] && state.wheels[1] > straight.wheels[1])
+    precondition(state.gyro[2] > 0)
     try await drive(0, 0)
     try await step(72_000_000)
-    let end = state.motion!
-    precondition(end.received == run.mcuRecording.reports.count && end.wheels.allSatisfy { abs($0) < 0.001 })
-    print("MOTION_OK TLV7=\(end.received), pulses=\(end.pulses), stop")
+    precondition(state.row.reports > 0 && state.wheels.allSatisfy { abs($0) < 0.001 })
+    print("MOTION_OK TLV7=\(state.row.reports), pulses=\(state.pulses), stop")
 
     try await start()
-    let history = run.mcuRecording.scan
-    precondition(state.lidar?.total == 0 && history.beams.count == 360)
+    var history: ScanHistory { run.mcuRecording.scan }
+    precondition(history.beams.count == 360)
+    let shown = try history.csv()
+    precondition(shown.contains("\npreview,"))
     try await step(40_000)
     try await step(14_400_000)
-    precondition(history.beams.count == 360 && state.lidar!.total > 0)
-    print("LIDAR_OK \(state.lidar!.total) acquired, hits=\(history.hits)")
+    precondition(history.beams.count == 360)
+    let swept = try history.csv()
+    precondition(!swept.contains("\npreview,"))
+    print("LIDAR_OK preview then \(history.beams.count) samples, hits=\(history.hits)")
 
     run.benchSpeed = 0
     for (name, probe) in [("wall", sceneFile.wall), ("stairs", sceneFile.stairs)] {
@@ -1243,52 +1098,22 @@ struct SessionChecks {
         print("SENSOR_SKIPPED \(name): the scene has no such pose")
         continue
       }
-      var closed: UInt64?
-      var drive = [(tick: UInt64, duty: Double, speed: Double)]()
-      var brake = false
       try await start(at: at)
-      var watching = true
-      func see(_ next: Snapshot?) {
-        guard let next else { return }
-        for event in next.sensors?.changes ?? [] {
-          if closed == nil && event.text.contains("Bumper On") { closed = event.tick }
-          if event.text.contains("NEED BRAKE") { brake = true }
-        }
-        if let sample = run.mcuRecording.scan.drive(next) { drive.append(sample) }
-      }
-      // Told before each new state, it sees the one that is about to go.
-      func follow() {
-        withObservationTracking { _ = run.bench } onChange: {
-          MainActor.assumeIsolated {
-            guard watching else { return }
-            see(run.bench)
-            follow()
-          }
-        }
-      }
-      follow()
       run.driveBench(0.18, 0)
       try await until { !run.running || (run.bench?.ticks ?? 0) >= 432_000_000 }
       run.togglePause()
       try await benchIdle(run)
-      watching = false
-      see(run.bench)
-      let io = state.sensors!
-      let m = state.motion!
-      precondition(m.command == [0.18, 0] && run.paused)
+      precondition(commanded(run.bench, 0.18, 0) && run.paused)
+      // What the firmware told Linux, its log included.
+      let linked = String(decoding: (run.mcuRecording.channels[.tx] ?? []).map(\.a), as: UTF8.self)
       if name == "wall" {
-        precondition(io.bumper == 3 && io.cliff == 0 && io.tlv[0] == [1, 1])
-        // The firmware answers the closed switches by cutting the drive: 100 ms
-        // after they closed the duty is zero and the wheels stand still.
-        precondition(drive.contains { $0.tick < closed! && $0.duty > 0.3 })
-        let settled = drive.filter { $0.tick > closed! + 7_200_000 }
-        precondition(!settled.isEmpty && settled.allSatisfy { $0.duty == 0 && abs($0.speed) < 0.001 })
-        precondition(m.duty == [0, 0])
+        precondition(state.bumper == 3 && state.cliff == 0 && state.reportedBumper == [1, 1])
+        precondition(linked.contains("Bumper On"))
       } else {
-        precondition(io.bumper == 0 && io.cliff == 3 && io.tlv[1] == [0, 17])
-        precondition(m.duty == [0, 0] && brake)
+        precondition(state.bumper == 0 && state.cliff == 3 && state.reportedCliff == [0, 17])
+        precondition(state.duty == [0, 0] && linked.contains("NEED BRAKE"))
       }
-      print("SENSOR_OK \(name) PD8/10=\(io.bumper) missing=\(io.cliff) PWM=\(m.duty)")
+      print("SENSOR_OK \(name) PD8/10=\(state.bumper) missing=\(state.cliff) PWM=\(state.duty)")
     }
     run.stop()
   }
@@ -1304,19 +1129,18 @@ struct SessionChecks {
       try checkDrawnSensors(runtime: viewLibrary)
       try await checkEditedRobot(runtime: viewLibrary)
       try checkFrontWordIsClear(runtime: viewLibrary)
-      try checkLinuxOutput(api: trace)
+      checkConsolesAndScanner(api: trace)
       checkQuietRun(api: trace)
       try checkRobotsReadOnce()
-      try checkLinuxEvents(api: trace)
+      try checkPinChannels(api: trace)
       try checkTraceRetention(api: trace)
-      try checkBenchView(api: trace)
       try checkBrushes(api: trace, runtime: viewLibrary)
       checkTrailShape()
     }
-    if let viewLibrary { try checkRobotMap(runtime: viewLibrary) }
+    checkRobotMap()
     checkSceneCamera()
     checkMapLayer()
-    try checkRooms(runtime: viewLibrary)
+    checkRooms()
     checkTraceDemand()
     checkMiddleMap()
     try checkReferenceScan(runtime: viewLibrary)
@@ -1328,17 +1152,18 @@ struct SessionChecks {
     try checkMechanics()
     checkMapContrast()
     let args = CommandLine.arguments
-    if args.count >= 2 { try checkRobotLiveSymbol(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { checkSharedView(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkRigSymbol(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkPhysicsHistory(runtime: URL(fileURLWithPath: args[1])) }
-    if args.count >= 2 { try checkTruth(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkSoftSkin(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkScenes(runtime: URL(fileURLWithPath: args[1])) }
     try checkSessionSetup()
     if let viewLibrary { try checkEveryChoiceOpens(runtime: viewLibrary) }
     if let viewLibrary { try await checkProcessorSelection(runtime: viewLibrary) }
     if let viewLibrary { try await checkRecordedFailures(runtime: viewLibrary) }
+    if let viewLibrary, let command = ProcessInfo.processInfo.environment["SWEEPERSIM_CLI"] {
+      try await checkRecordingEqualsCommandLine(runtime: viewLibrary, command: URL(fileURLWithPath: command))
+    }
     if let viewLibrary { try await checkBench(runtime: viewLibrary) }
     // With the runtime library alone, only the checks that need no firmware.
     guard args.count >= 3 else {

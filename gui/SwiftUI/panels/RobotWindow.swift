@@ -73,6 +73,7 @@ struct RobotWindow: View {
     .onAppear { ui.loadScene() }
     .onChange(of: run.running) { _, started in if started { ui.analyzer.cursor = nil } }
     .onChange(of: wantsTrace, initial: true) { _, wanted in run.viewNeedsTrace = wanted }
+    .onChange(of: ui.screen == .mcuFocus, initial: true) { _, shown in run.viewNeedsRegisters = shown }
   }
 
   /// The inspector belongs to the Simulation screen; its open state is kept

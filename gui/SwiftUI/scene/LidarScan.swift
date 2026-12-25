@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-struct Beam: Decodable, Sendable {
+struct Beam: Equatable, Sendable {
   let tick: UInt64
   let bin: Int
   let ox, oy, x, y, distance: Double
-  init(from decoder: Decoder) throws {
-    var a = try decoder.unkeyedContainer()
-    tick = try a.decode(UInt64.self)
-    bin = try a.decode(Int.self)
-    ox = try a.decode(Double.self)
-    oy = try a.decode(Double.self)
-    x = try a.decode(Double.self)
-    y = try a.decode(Double.self)
-    distance = try a.decode(Double.self)
+  init(tick: UInt64, bin: Int, ox: Double, oy: Double, x: Double, y: Double, distance: Double) {
+    (self.tick, self.bin, self.ox, self.oy, self.x, self.y, self.distance) = (tick, bin, ox, oy, x, y, distance)
   }
 
   init(_ ray: LiveRay) {
@@ -21,28 +14,20 @@ struct Beam: Decodable, Sendable {
     ox = ray.ox; oy = ray.oy; x = ray.x; y = ray.y; distance = ray.distance
   }
 }
-struct ScanState: Decodable, Sendable {
-  let total: UInt64
-  let hz, bins: Int
-  let range: Double
-  let pose: [Double]
-  let rays: [Beam]
-  let preview: [Beam]?
+/// A sample as the sweep projection takes it.
+struct LiveRay {
+  var tick: UInt64, bin: UInt32, reserved: UInt32
+  var ox, oy, x, y, distance: Double
 }
 
-/// Typed bench binding. The display caches one sweep and the points the
-/// shared reader publishes. Tick selection, preview handling, echo statistics,
-/// drive pairs and CSV conventions are owned by the Rust projection.
+/// One sweep as the scene draws it and the bench exports it. Tick selection,
+/// echo statistics and CSV conventions are owned by the Rust projection.
 final class ScanHistory {
   private struct Summary {
     var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride)
     var count: UInt32 = 0, hits: UInt32 = 0, last: UInt32 = 0, flags: UInt32 = 0
     var minimum = 0.0, maximum = 0.0
     var beams: UnsafePointer<LiveRay>?
-  }
-  private struct Drive {
-    var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride)
-    var tick: UInt64 = 0, duty = 0.0, speed = 0.0
   }
   private let api: TraceLibrary?
   private let bench: OpaquePointer?
@@ -59,12 +44,7 @@ final class ScanHistory {
   private(set) var maximum: Double?
 
   func setTrail(_ points: [CGPoint]) { trail = points }
-  func setBeams(_ measurements: [Beam]) { update(2, measurements, 0, 0) }
-  func append(_ state: ScanState) {
-    let x = state.pose[0], y = state.pose[1]
-    if let preview = state.preview { update(1, preview, x, y) }
-    if state.preview == nil || !state.rays.isEmpty { update(0, state.rays, x, y) }
-  }
+  func setBeams(_ measurements: [Beam], preview: Bool = false) { update(preview ? 1 : 2, measurements, 0, 0) }
   private func update(_ mode: UInt32, _ measurements: [Beam], _ x: Double, _ y: Double) {
     guard let api, let bench else { return }
     let input = measurements.compactMap { ray -> LiveRay? in
@@ -84,16 +64,6 @@ final class ScanHistory {
     last = data.flags & 8 == 0 ? nil : beams[Int(data.last)]
     if data.flags & 1 != 0 { trail.removeAll(keepingCapacity: true) }
     if data.flags & 2 != 0 { trail.append(CGPoint(x: x, y: y)) }
-  }
-  func drive(_ state: Snapshot) -> (tick: UInt64, duty: Double, speed: Double)? {
-    guard let api, let bench else { return nil }
-    var sample = Drive()
-    let m = state.motion
-    let present: UInt32 = (m != nil ? 1 : 0) | (state.sensors != nil ? 2 : 0) | (state.lidar != nil ? 4 : 0)
-    guard api.benchDrive(bench, state.ticks, present, m?.duty[0] ?? 0, m?.duty[1] ?? 0,
-                         m?.wheels[0] ?? 0, m?.wheels[1] ?? 0, &sample) == 1, sample.abi == 1
-    else { return nil }
-    return (sample.tick, sample.duty, sample.speed)
   }
   func csv() throws -> String {
     guard let api, let bench else { throw CocoaError(.executableLink) }

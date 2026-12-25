@@ -307,7 +307,6 @@ extension SessionChecks {
     let file = scratch.appendingPathComponent("file")
     try Data("x".utf8).write(to: file)
     let library = try NativeRuntime.open(library: runtime)
-    let trace = TraceLibrary.load(runtime)!
     let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
     let bundled = BundledImages(
       firmware: file.path, linuxRoot: scratch.appendingPathComponent("linux").path,
@@ -345,10 +344,9 @@ extension SessionChecks {
             }
           }
           let request = try setup.request(scene: scene, bundled: bundled)
-          let archive = try TraceArchive(
-            api: trace, recordings: scratch.appendingPathComponent("recordings"),
-            telemetry: request.kind != .bench)
-          let configuration = try request.configuration(pace: 1, recordDescriptor: archive.descriptor)
+          var files = try RunRecording(in: scratch.appendingPathComponent("recordings"))
+          defer { files.discard() }
+          let configuration = try request.configuration(pace: 1, record: request.kind == .bench ? nil : files)
           do {
             let session = try EngineSession(library, configuration: configuration)
             try session.command(.pace(1))

@@ -5,50 +5,57 @@ import Foundation
 /// timestamp measured on a physical S50.
 let ticksPerMS: UInt64 = 72_000
 
-struct MotionReport: Decodable, Sendable {
-  let tick, ms: UInt64
-  let wheels: [Int32]
-  // Acceleration [0..2], gyro [3..5], quaternion XYZW [6..9], filtered count [10].
-  let values: [Double?]
-}
-struct MotionState: Decodable, Sendable {
-  let command, duty, wheels, pose, imuA, imuG: [Double]
-  let pulses: [UInt64]
-  let received: UInt64
-  let reports: [MotionReport]
-}
+/// The registers of an MCU alone as the engine names them: the core's, in the
+/// order the views list them, and the serial and SPI ports'.
+let coreRegisters = [
+  "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12",
+  "sp", "lr", "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri",
+]
+let portRegisters = [
+  "usart1.sr", "usart1.brr", "usart1.cr1", "usart1.cr2", "usart1.cr3",
+  "usart2.sr", "usart2.brr", "usart2.cr1", "usart2.cr2", "usart2.cr3",
+  "spi2.sr", "spi2.cr1", "spi2.cr2",
+]
 
-struct SensorState: Decodable, Sendable {
-  struct Event: Decodable, Sendable {
-    let tick: UInt64
-    let text: String
+/// The MCU alone as it last stood: its row and, while a view shows them, its
+/// registers.
+struct BenchState: Sendable {
+  var row: sweepersim_mcu_v1
+  var registers: [String: UInt64] = [:]
+
+  var ticks: UInt64 { row.tick }
+  var moves: Bool { row.flags & SWEEPERSIM_MCU_MOVES != 0 }
+  var halted: Bool { row.flags & SWEEPERSIM_MCU_HALTED != 0 }
+  var ready: Bool { row.flags & SWEEPERSIM_MCU_READY != 0 }
+  var version: Bool { row.flags & SWEEPERSIM_MCU_VERSION != 0 }
+  var replies: UInt64 { row.replies }
+  var dataBytes: UInt64 { row.imu_bytes }
+  var edges: UInt64 { row.imu_edges }
+  var hclk: UInt32 { row.hclk_hz }
+  /// Why it halted, or why the last command was refused.
+  var why: String? {
+    let text = rowText(row.why)
+    return text.isEmpty ? nil : text
   }
-  let bumper, cliff: Int
-  let mm: [Double]
-  let points: [[Double]]
-  let tlv: [[UInt8]?]
-  let changes: [Event]
-}
-struct Snapshot: Decodable, Sendable {
-  let sensors: SensorState?
-  let lidar: ScanState?
-  let contact: Bool?
-  let motion: MotionState?
-  let ticks: UInt64
-  let regs: [UInt32]
-  let peripherals: [UInt32?]
-  let vtor: UInt32
-  let hclk: UInt32
-  let ready: Bool
-  let version: Bool
-  let replies: UInt64
-  let dataBytes: UInt64
-  let edges: UInt64
-  let ledPwmPct: Double?
-  let events: [[UInt64]]
-  let error: String?
+  var ledPwmPct: Double? { row.lamp_pct >= 0 ? row.lamp_pct : nil }
+  var scannerRPM: Double? { row.scanner_rpm >= 0 ? row.scanner_rpm : nil }
+
+  func register(_ name: String) -> UInt32? { registers[name].map { UInt32(truncatingIfNeeded: $0) } }
+
+  var pose: (x: Double, y: Double, yaw: Double) { (row.pose.0, row.pose.1, row.pose.2) }
+  var command: [Double] { [row.command.0, row.command.1] }
+  var duty: [Double] { [row.duty.0, row.duty.1] }
+  var wheels: [Double] { [row.rim.0, row.rim.1] }
+  var pulses: [UInt64] { [row.pulses.0, row.pulses.1] }
+  var accel: [Double] { [row.accel.0, row.accel.1, row.accel.2] }
+  var gyro: [Double] { [row.gyro.0, row.gyro.1, row.gyro.2] }
+  /// A bit a closed switch, and a bit a floor sensor without floor.
+  var bumper: UInt32 { row.bumper }
+  var cliff: UInt32 { row.cliff }
+  /// The bumper and floor reports it last sent Linux.
+  var reportedBumper: [Int16] { [row.reported.0, row.reported.1] }
+  var reportedCliff: [Int16] { [row.reported.2, row.reported.3] }
 }
 
 /// What "run until" waits for on the bench.
 enum BenchGoal: Sendable { case reply, imu }
-
