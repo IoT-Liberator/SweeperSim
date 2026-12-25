@@ -47,6 +47,8 @@ mod readings;
 mod worker;
 mod room;
 mod spare;
+#[cfg(test)]
+pub(crate) use spare::{COLD as COLD_BODIES, SPARE};
 mod views;
 mod requests;
 pub use protocol::*;
@@ -88,11 +90,12 @@ impl PhysicsHandle {
     pub(crate) fn with_robot(robot: std::sync::Arc<robot::Robot>, readouts: std::sync::Arc<Readouts>, bench: bool) -> Self {
         let (req_tx, req_rx) = mpsc::sync_channel::<Request>(0);
         let (rep_tx, rep_rx) = mpsc::sync_channel::<Reply>(0);
-        static SPARE: spare::Spare = spare::Spare::new();
-        let waiting = SPARE.take(&robot.model).unwrap_or_else(|| spare::Waiting::spawn(robot.model.clone()));
+        let waiting = spare::SPARE.take_or_spawn(&robot.model);
         let model = robot.model.clone();
         let join = waiting.run(spare::Run { robot, readouts, bench, requests: req_rx, replies: rep_tx });
-        SPARE.prepare(model);
+        if crate::ahead::on() {
+            spare::SPARE.prepare(model);
+        }
 
         Self {
             tx: req_tx,

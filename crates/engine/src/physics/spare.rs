@@ -17,7 +17,7 @@ pub(super) struct Run {
 
 /// A physics thread with the body of `model` settled, waiting for its run. It
 /// ends if it is dropped.
-pub(super) struct Waiting {
+pub(crate) struct Waiting {
     model: robot::Model,
     run: mpsc::Sender<Run>,
     thread: thread::JoinHandle<()>,
@@ -66,15 +66,31 @@ impl Waiting {
 }
 
 /// At most one thread that waits.
-pub(super) struct Spare(Mutex<Option<Waiting>>);
+pub(crate) struct Spare(Mutex<Option<Waiting>>);
+
+/// The one of the process.
+pub(crate) static SPARE: Spare = Spare::new();
+
+/// The bodies that a run had to settle itself.
+#[cfg(test)]
+pub(crate) static COLD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 impl Spare {
     pub(super) const fn new() -> Self {
         Self(Mutex::new(None))
     }
 
+    /// The waiting one if its body is of `model`, else a new one.
+    pub(super) fn take_or_spawn(&self, model: &robot::Model) -> Waiting {
+        self.take(model).unwrap_or_else(|| {
+            #[cfg(test)]
+            COLD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Waiting::spawn(model.clone())
+        })
+    }
+
     /// The waiting one, if its body is of `model`.
-    pub(super) fn take(&self, model: &robot::Model) -> Option<Waiting> {
+    pub(crate) fn take(&self, model: &robot::Model) -> Option<Waiting> {
         self.0
             .lock()
             .unwrap_or_else(|e| e.into_inner())
