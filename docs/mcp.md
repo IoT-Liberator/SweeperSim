@@ -83,7 +83,7 @@ cores (RK3308, under [Firmware](#firmware)) is the exception.
 | `sim_step` | `session`, `generation`, `unit:"native_tick"`, `count?` (1, at most 10000) | Advance by steps of 1 ms. |
 | `sim_run` | `session`, `generation`, `for_ms?`, `until?`, `wait?` (true) | Advance until the time passes or a condition holds. |
 | `sim_pause` | `session` | Stop a run started with `wait:false`. |
-| `input_send` | `session`, `generation`, `kind` `button`, `uart`, `drive` or `fault` | Press `start`, `dock`, `spot` or `cap` for `hold` (required, such as `200ms`, at most 1h); send `text` or `bytes_hex` (1..512 bytes) to a board, `port?` naming the input; ask the microcontroller alone to drive at `forward_m_s` and `yaw_rad_s`; or a [fault](#faults-and-world-changes). `at_ms?` defaults to now. |
+| `input_send` | `session`, `generation`, `kind` `button`, `uart`, `drive` or `fault` | Press `start`, `dock`, `spot` or `cap` for `hold` (required, such as `200ms`, at most 1h); send `text` or `bytes_hex` (1..512 bytes) to a board, `port?` naming the input; ask the microcontroller alone to drive at `forward_m_s` and `yaw_rad_s`, held to the robot's own limits; or a [fault](#faults-and-world-changes). `at_ms?` defaults to now. |
 | `mcu_inspect` | `session`, `generation`, `what` `registers` or `memory`, `address?`, `bytes?` (at most 4096) | Read the MCU of a paused board. |
 | `robot_state` | `session`, `layers?` of `truth`, `sensors`, `actuators`, `board`, `link` (all) | The latest state. Ground truth is separate from what the firmware sees. |
 | `events_read` | `session` or `run`, `after?`, `limit?` (100, at most 500), `kinds?` | Paged events; pass `next` as `after`. |

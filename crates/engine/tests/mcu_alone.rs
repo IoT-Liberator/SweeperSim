@@ -307,9 +307,11 @@ fn the_service_console_takes_bytes_once_the_firmware_has_opened_it() {
 #[test]
 fn a_time_not_before_the_end_is_refused_with_registers_too() {
     let temp = Scratch::new();
-    for given in [&["--send", "mcu.usart2.rx=c3@5s"][..], &["--press-start-at", "5s"]] {
+    // The run is 100 ms long, and an input lands at a whole millisecond.
+    let late = [["--send", "mcu.usart2.rx=c3@5s"], ["--send", "mcu.usart2.rx=c3@99500us"], ["--press-start-at", "5s"]];
+    for given in &late {
         for registers in [&["--registers"][..], &[]] {
-            let (code, _, said) = command_line(&temp, &[given, registers].concat());
+            let (code, _, said) = command_line(&temp, &[&given[..], registers].concat());
             assert_eq!(code, Some(2), "{given:?} {said}");
             assert!(said.contains("not before the end"), "{said}");
         }

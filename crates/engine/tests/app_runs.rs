@@ -36,15 +36,14 @@ fn alone(temp: &Scratch) -> Value {
         "slots": {"mcu": {"image": image}}})
 }
 
-/// Read until `seen` finds something, waiting for news between two looks.
+/// Look until `seen` finds something.
 fn until<T>(session: &Session, seen: impl Fn(&Session) -> Option<T>) -> T {
-    let (begun, mut news) = (Instant::now(), 0);
+    let begun = Instant::now();
     loop {
         if let Some(found) = seen(session) {
             return found;
         }
         assert!(begun.elapsed() < Duration::from_secs(60), "it did not come");
-        news = session.wait(news).unwrap_or(news);
         thread::sleep(Duration::from_millis(1));
     }
 }
@@ -58,13 +57,30 @@ fn mcu_when(session: &Session, wanted: impl Fn(&McuRow) -> bool) -> McuRow {
     })
 }
 
-/// Return once the run has ended and nothing of it is new.
-fn over(session: &Session) {
-    let (begun, mut news) = (Instant::now(), 0);
+/// Wait for news until there is none left to come.
+fn wait_out(session: &Session) {
+    let mut news = 0;
     while let Some(now) = session.wait(news) {
         news = now;
-        assert!(begun.elapsed() < Duration::from_secs(60), "the run did not end");
     }
+}
+
+/// Return once the run has ended and nothing of it is new.
+fn over(session: &mut Session) {
+    let at = std::ptr::from_mut(session) as usize;
+    let (done, ended) = mpsc::channel();
+    let waiter = thread::spawn(move || {
+        // SAFETY: wait may be called beside a command, and the thread is joined
+        // before the session goes.
+        wait_out(unsafe { &*(at as *const Session) });
+        let _ = done.send(());
+    });
+    let in_time = ended.recv_timeout(Duration::from_secs(60)).is_ok();
+    if !in_time {
+        let _ = session.command(&json!("stop"));
+    }
+    waiter.join().unwrap();
+    assert!(in_time, "the run did not end");
 }
 
 fn marks(session: &Session) -> Vec<MarkRow> {
@@ -84,7 +100,7 @@ fn a_library_run_marks_its_pauses_and_keys_and_ends() {
     assert!(seen.iter().filter(|mark| mark.kind == 2).count() >= 2);
     let ended = session.command(&json!("stop")).unwrap();
     assert_eq!((&ended["state"], &ended["error"]), (&json!("stopped"), &Value::Null));
-    over(&session);
+    over(&mut session);
     // A run that has ended answers every command alike.
     assert_eq!(session.command(&json!("pause")).unwrap(), ended);
 }
@@ -93,7 +109,7 @@ fn a_library_run_marks_its_pauses_and_keys_and_ends() {
 fn a_run_stopped_before_it_starts_has_nothing_to_wait_for() {
     let mut session = Session::open(&libraries("maximum")).unwrap();
     assert_eq!(session.command(&json!("stop")).unwrap()["state"], "stopped");
-    over(&session);
+    over(&mut session);
 }
 
 #[test]
@@ -105,8 +121,7 @@ fn a_wait_ends_when_the_run_is_stopped_from_another_thread() {
     let reader = thread::spawn(move || {
         // SAFETY: wait and command may run at once, and the thread is joined
         // before the session goes.
-        let session = unsafe { &*(pointer as *const Session) };
-        over(session);
+        wait_out(unsafe { &*(pointer as *const Session) });
         done.send(()).unwrap();
     });
     thread::sleep(Duration::from_millis(50));
