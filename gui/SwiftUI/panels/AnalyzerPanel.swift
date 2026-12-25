@@ -317,7 +317,7 @@ struct AnalyzerRuler: View {
     for _ in 0..<40 {
       let decimals = max(0, min(9, Int(ceil(-log10(step)))))
       func label(_ value: Double) -> String {
-        String(format: "%.*f %@", decimals, value, suffix)
+        "\(Units.fixed(value, decimals)) \(suffix)"
       }
       let widest = max((label(lo) as NSString).size(withAttributes: [.font: font]).width,
                        (label(hi) as NSString).size(withAttributes: [.font: font]).width)

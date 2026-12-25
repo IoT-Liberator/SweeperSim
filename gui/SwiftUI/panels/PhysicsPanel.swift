@@ -38,7 +38,7 @@ private extension PhysicsLane {
   func readout(_ sample: PhysicsV1) -> String {
     let v = value(sample)
     if digital { return v == 0 ? L.physicsNo : L.physicsYes }
-    let text = String(format: "%.3f", v)
+    let text = Units.fixed(v, 3)
     return text.count <= 8 ? text : String(format: "%.4g", v)
   }
 }

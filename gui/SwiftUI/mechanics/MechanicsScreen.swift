@@ -209,11 +209,9 @@ struct MechanicsScreen: View {
     .padding().frame(width: 300)
   }
 
-  private func degrees(_ radians: Double) -> String {
-    String(format: "%.1f°", radians.remainder(dividingBy: 2 * .pi) * 180 / .pi)
-  }
+  private func degrees(_ radians: Double) -> String { Units.degrees(radians) + "°" }
 
-  private func mm(_ metres: Double) -> String { String(format: "%+.2f mm", metres * 1_000) }
+  private func mm(_ metres: Double) -> String { Units.fixed(metres * 1_000, 2, signed: true) + " mm" }
 }
 
 private struct MechanicsScene: NSViewRepresentable {
