@@ -4,13 +4,17 @@
 
 mod coverage;
 mod dock;
+mod fit;
 mod map;
+mod rooms;
 mod track;
 mod walls;
 
 pub use coverage::FloorPlan;
 pub use dock::{Berth, DockError};
+pub use fit::{Fit, PoseFit};
 pub use map::{map_error, pose_error, to_scene, Alignment, FirmwareMap, MapError, PoseError, WallError};
+pub use rooms::{room_labels, RoomLabel};
 pub use track::{Slip, Travel};
 pub use walls::Walls;
 

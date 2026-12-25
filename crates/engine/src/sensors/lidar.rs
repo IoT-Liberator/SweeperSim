@@ -1015,6 +1015,16 @@ impl Lidar {
         out.push(']');
     }
 
+    /// The samples of [`Self::preview`], while the scan is described with one.
+    pub(crate) fn preview_rays(&self) -> Vec<Ray> {
+        let bins = self.sensor.bins * u64::from(self.sensor.enabled && self.initial);
+        (0..bins).map(|bin| self.sample(self.tick, bin, self.scanner, &self.placed)).collect()
+    }
+
+    pub(crate) fn hz(&self) -> f64 {
+        self.sensor.hz
+    }
+
     /// The samples since the scan was last cleared.
     pub(crate) fn delta(&self) -> &[Ray] {
         &self.delta

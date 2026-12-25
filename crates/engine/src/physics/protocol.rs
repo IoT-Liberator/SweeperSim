@@ -138,6 +138,12 @@ pub struct Snapshot {
     pub lidar_json: String,
     /// The samples of `lidar_json`.
     pub rays: Vec<lidar::Ray>,
+    /// The turn it draws for a turntable at a standstill, if one is due.
+    pub preview: Vec<lidar::Ray>,
+    /// `pose` in the scene, where there is one.
+    pub scene_pose: [f64; 3],
+    /// Turns a second of the scanner.
+    pub scanner_hz: Option<f64>,
 }
 
 // ── request / reply protocol ────────────────────────────────────────

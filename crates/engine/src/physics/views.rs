@@ -178,6 +178,9 @@ impl Worker {
                 .unwrap_or_default(),
             lidar_json,
             rays: self.lidar.as_ref().filter(|_| describe).map(|scan| scan.delta().to_vec()).unwrap_or_default(),
+            preview: self.lidar.as_ref().filter(|_| describe).map(|scan| scan.preview_rays()).unwrap_or_default(),
+            scene_pose: self.lidar.as_ref().map_or(body.pose, |scan| scan.to_scene(body.pose)),
+            scanner_hz: self.lidar.as_ref().map(|scan| scan.hz()),
         }
     }
 }

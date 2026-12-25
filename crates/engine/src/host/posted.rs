@@ -10,21 +10,50 @@ use super::{
     latest::Latest,
     rows::*,
 };
-use crate::{library_runner::engine::SceneSpec, robot_classes::roborock_s50::linux::MapRead, sensors::lidar::Ray, tick};
+use crate::{derived::{room_labels, PoseFit}, library_runner::engine::SceneSpec, robot_classes::roborock_s50::linux::MapRead, sensors::lidar::Ray, tick};
 use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
     Mutex, MutexGuard,
 };
 
+fn merge(held: &mut Vec<RayRow>, rays: &[Ray], preview: bool) -> bool {
+    let mut changed = false;
+    for ray in rays {
+        let row = RayRow {
+            ns: tick::ns(ray.tick),
+            bin: ray.bin as u32,
+            preview: u32::from(preview),
+            from: ray.origin,
+            to: ray.end,
+            metres: ray.distance,
+        };
+        match held.binary_search_by_key(&row.bin, |held| held.bin) {
+            Ok(i) if held[i].ns >= row.ns => continue,
+            Ok(i) => held[i] = row,
+            Err(i) => held.insert(i, row),
+        }
+        changed = true;
+    }
+    changed
+}
+
 /// Transfers and reports held for a reader that lags.
 const PINS_HELD: usize = 1 << 18;
 const REPORTS_HELD: usize = 1 << 14;
+/// Points of path the robot has driven before its pose says anything.
+const PATH_TO_PAIR: usize = 5;
 
 pub(crate) struct State {
     pins: History<PinRow>,
     reports: History<ReportRow>,
     /// The newest sample of every bearing, in their order.
     scan: Latest<Vec<RayRow>>,
+    /// The scan is the turn drawn at a standstill.
+    preview: bool,
+    /// The believed map's fit to the scene.
+    fit: PoseFit,
+    /// How many events came before the latest placing of the robot.
+    placed_at: u64,
     head: MapHead,
     /// The head and the cells, as bytes.
     map: Latest<Vec<u8>>,
@@ -48,6 +77,9 @@ impl Default for Posted {
             pins: History::new(PINS_HELD),
             reports: History::new(REPORTS_HELD),
             scan: Latest::default(),
+            preview: false,
+            fit: PoseFit::default(),
+            placed_at: 0,
             head: MapHead::default(),
             map: Latest::default(),
             path: Latest::default(),
@@ -107,31 +139,25 @@ impl Posted {
     /// Samples of the scanner: each replaces an older one of its bearing.
     pub(crate) fn scan(&self, rays: &[Ray]) {
         let Some(mut state) = self.kept() else { return };
-        state.scan.update(|held| {
-            let mut changed = false;
-            for ray in rays {
-                let row = RayRow {
-                    ns: tick::ns(ray.tick),
-                    bin: ray.bin as u32,
-                    reserved: 0,
-                    from: ray.origin,
-                    to: ray.end,
-                    metres: ray.distance,
-                };
-                match held.binary_search_by_key(&row.bin, |held| held.bin) {
-                    Ok(i) if held[i].ns >= row.ns => continue,
-                    Ok(i) => held[i] = row,
-                    Err(i) => held.insert(i, row),
-                }
-                changed = true;
-            }
-            changed
-        });
+        if !rays.is_empty() && state.preview {
+            state.preview = false;
+            state.scan.set(Vec::new());
+        }
+        state.scan.update(|held| merge(held, rays, false));
     }
 
-    /// The scanner has stopped: there is no scan.
+    /// A full turn drawn while the turntable stands: the scan until it turns.
+    pub(crate) fn preview(&self, rays: &[Ray]) {
+        let Some(mut state) = self.kept() else { return };
+        state.preview = true;
+        let mut turn = Vec::new();
+        merge(&mut turn, rays, true);
+        state.scan.set(turn);
+    }
+
+    /// The scanner has stopped: there is no scan, but for a preview.
     pub(crate) fn no_scan(&self) {
-        if let Some(mut state) = self.kept() {
+        if let Some(mut state) = self.kept().filter(|state| !state.preview) {
             state.scan.set(Vec::new());
         }
     }
@@ -141,11 +167,21 @@ impl Posted {
     pub(crate) fn map(&self, read: &MapRead) {
         const HEAD: usize = std::mem::size_of::<MapHead>();
         let Some(mut state) = self.kept() else { return };
-        let State { head, map, path, .. } = &mut *state;
+        let State { head, map, path, fit, .. } = &mut *state;
         let mut now = *head;
         now.status = read.status;
+        now.why = text(&read.why);
+        let none: &[[f64; 2]] = &[];
+        let points = read.path.as_deref().or((read.status == MAP_NONE).then_some(none));
+        // A shorter path is another map's.
+        if matches!(read.status, MAP_EMPTY | MAP_NONE) || points.is_some_and(|points| points.len() < path.peek().len()) {
+            fit.forget();
+        }
         if let Some((valid, [x, y, yaw])) = read.pose {
             (now.pose_valid, now.x, now.y, now.yaw) = (u32::from(valid), x, y, yaw);
+            if valid && points.is_some_and(|points| points.len() >= PATH_TO_PAIR) {
+                fit.pair(read.ns as f64 / 1e9, x, y);
+            }
         }
         if let Some(grid) = &read.grid {
             (now.left, now.bottom, now.cell) = (grid.left, grid.bottom, grid.cell);
@@ -159,23 +195,39 @@ impl Posted {
         if read.status == MAP_NONE {
             (now.pose_valid, now.x, now.y, now.yaw) = (0, 0.0, 0.0, 0.0);
         }
+        let solved = fit.fit();
+        now.pairs = fit.pairs() as u32;
+        now.fitted = u32::from(solved.is_some());
+        let solved = solved.unwrap_or_default();
+        (now.angle, now.tx, now.ty, now.rms, now.peak) = (solved.angle, solved.tx, solved.ty, solved.rms, solved.peak);
         map.update(|block| {
-            let other_cells = cells.is_some_and(|cells| block.get(HEAD..) != Some(cells));
-            if !block.is_empty() && now == *head && !other_cells {
-                return false;
-            }
-            now.ns = read.ns;
-            *head = now;
-            block.resize(block.len().max(HEAD), 0);
-            block[..HEAD].copy_from_slice(head.bytes());
+            let held = head.width as usize * head.height as usize * 2;
+            let other_cells = cells.is_some_and(|cells| block.get(HEAD..HEAD + held) != Some(cells));
             if let Some(cells) = cells.filter(|_| other_cells) {
-                block.truncate(HEAD);
+                let rooms: Vec<u8> = cells.chunks_exact(2).map(|cell| cell[1]).collect();
+                let labels = room_labels(&rooms, now.width as usize);
+                now.rooms = labels.len() as u32;
+                now.ns = read.ns;
+                block.clear();
+                block.extend_from_slice(now.bytes());
                 block.extend_from_slice(cells);
+                for label in labels {
+                    for v in [label.id, label.column, label.row, label.cells] {
+                        block.extend(v.to_ne_bytes());
+                    }
+                }
+            } else {
+                now.rooms = head.rooms;
+                if !block.is_empty() && (MapHead { ns: head.ns, ..now }) == *head {
+                    return false;
+                }
+                now.ns = read.ns;
+                block.resize(block.len().max(HEAD), 0);
+                block[..HEAD].copy_from_slice(now.bytes());
             }
+            *head = now;
             true
         });
-        let none: &[[f64; 2]] = &[];
-        let points = read.path.as_deref().or((read.status == MAP_NONE).then_some(none));
         if let Some(points) = points {
             path.update(|held| {
                 let changed = held != points;
@@ -198,16 +250,25 @@ impl Posted {
 
     /// The robot truly is at `pose` (x, y, heading).
     pub(crate) fn drove(&self, ns: u64, pose: [f64; 3]) {
-        if let Some(driven) = self.kept().as_mut().and_then(|state| state.driven.as_mut()) {
+        let Some(mut state) = self.kept() else { return };
+        state.fit.remember(ns as f64 / 1e9, pose[0], pose[1]);
+        if let Some(driven) = state.driven.as_mut() {
             driven.to(ns, pose);
         }
     }
 
-    /// The robot is put at `(x, y)`, which it did not drive to.
-    pub(crate) fn placed(&self, x: f64, y: f64) {
-        if let Some(driven) = self.kept().as_mut().and_then(|state| state.driven.as_mut()) {
+    /// The robot is put at `(x, y)`, which it did not drive to, after
+    /// `events` events of the run.
+    pub(crate) fn placed(&self, x: f64, y: f64, events: u64) {
+        let Some(mut state) = self.kept() else { return };
+        state.placed_at = events;
+        if let Some(driven) = state.driven.as_mut() {
             driven.place(x, y);
         }
+    }
+
+    pub(super) fn placed_at(&self) -> u64 {
+        self.lock().placed_at
     }
 
     /// Read the sums of the poses, once the run has begun.
@@ -269,6 +330,42 @@ mod tests {
     use super::*;
     use crate::robot_classes::roborock_s50::linux::MapGrid;
 
+    /// The believed map is the scene turned by a right angle and shifted;
+    /// a shorter path is another map's.
+    #[test]
+    fn a_believed_map_is_fitted_to_the_scene() {
+        let posted = Posted::default();
+        posted.keep();
+        let mut block = vec![0; 1 << 10];
+        let read = |ns: u64, x: f64, y: f64, points: usize| MapRead {
+            ns,
+            status: MAP_OK,
+            why: String::new(),
+            pose: Some((true, [x, y, 0.0])),
+            grid: None,
+            path: Some(vec![[0.0; 2]; points]),
+        };
+        // The robot drives along x at 0.5 m/s and tells, every two seconds,
+        // where it believed itself 0.7 s before.
+        let mut told = Vec::new();
+        for step in 0..120u64 {
+            posted.drove(step * 100_000_000, [0.05 * step as f64, 2.0, 0.0]);
+            if step % 20 == 19 {
+                let truly = 0.05 * (step as f64 - 7.0);
+                posted.map(&read(step * 100_000_000, 1.0, 3.0 - truly, 5 + told.len()));
+                told.push(step);
+            }
+        }
+        assert!(posted.read_map(0, &mut block).unwrap().count >= 160);
+        let head = posted.lock().head;
+        assert_eq!((head.pairs, head.fitted), (6, 1));
+        assert!((head.angle - std::f64::consts::FRAC_PI_2).abs() < 1e-9 && (head.tx - 3.0).abs() < 1e-9, "{head:?}");
+        assert!((head.ty - 1.0).abs() < 1e-9 && head.rms < 1e-9, "{head:?}");
+        posted.map(&read(13_000_000_000, 1.0, 1.0, 1));
+        let head = posted.lock().head;
+        assert_eq!((head.pairs, head.fitted), (0, 0));
+    }
+
     #[test]
     fn a_map_read_again_keeps_its_revision() {
         let posted = Posted::default();
@@ -277,6 +374,7 @@ mod tests {
         let read = |ns, cells: &[u8]| MapRead {
             ns,
             status: MAP_OK,
+            why: String::new(),
             pose: Some((true, [1.0, 2.0, 0.5])),
             grid: Some(MapGrid { left: 0.0, bottom: 0.0, cell: 0.05, width: 1, height: 1, cells: cells.to_vec() }),
             path: Some(vec![[1.0, 2.0]]),
@@ -290,6 +388,6 @@ mod tests {
         posted.map(&read(30, &[1, 0]));
         let changed = posted.read_map(first.next, &mut block).unwrap();
         assert_ne!(changed.next, first.next);
-        assert_eq!((&block[..8], &block[72..74]), (&30u64.to_ne_bytes()[..], &[1, 0][..]));
+        assert_eq!((&block[..8], &block[160..162]), (&30u64.to_ne_bytes()[..], &[1, 0][..]));
     }
 }
