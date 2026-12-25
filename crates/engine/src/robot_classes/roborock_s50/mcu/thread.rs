@@ -272,6 +272,10 @@ fn initialize(
     Ok(bench)
 }
 
+fn named(registers: Vec<(&str, u64)>) -> Vec<(String, u64)> {
+    registers.into_iter().map(|(name, value)| (name.to_string(), value)).collect()
+}
+
 /// Read the emulated microcontroller without changing it.
 pub(crate) fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected, String> {
     let registers = chip.registers();
@@ -279,7 +283,7 @@ pub(crate) fn inspect(chip: &dyn Processor, query: Inspect) -> Result<Inspected,
         return Err("no processor is emulated in this slot".into());
     }
     match query {
-        Inspect::Registers => Ok(Inspected::Registers(registers)),
+        Inspect::Registers => Ok(Inspected::Registers(named(registers))),
         Inspect::Memory { from, bytes } => Ok(Inspected::Memory(chip.read(from, bytes as usize)?.into_owned())),
     }
 }

@@ -195,6 +195,8 @@ pub(crate) enum SessionOption {
     Speed,
     /// The phone app's "Map saving" of an emulated Linux.
     MapSaving,
+    /// The record of what an emulated Linux receives.
+    SlamRecording,
     /// The magnetic field an emulated Linux reads.
     MagneticField,
     /// The sensor view and the free deadlines of a test bench.

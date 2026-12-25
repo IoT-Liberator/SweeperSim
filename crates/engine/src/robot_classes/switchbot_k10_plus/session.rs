@@ -249,7 +249,9 @@ impl Robot for Running {
     fn inspect(&mut self, _slot: &SlotId, what: Inspect) -> Result<Inspected, String> {
         let chip = self.class.chip();
         Ok(match what {
-            Inspect::Registers => Inspected::Registers(chip.registers()),
+            Inspect::Registers => {
+                Inspected::Registers(chip.registers().into_iter().map(|(name, value)| (name.into(), value)).collect())
+            }
             Inspect::Memory { from, bytes } => Inspected::Memory(chip.read(from, bytes as usize)?.into_owned()),
         })
     }

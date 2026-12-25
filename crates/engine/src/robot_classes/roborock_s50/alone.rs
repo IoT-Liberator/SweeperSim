@@ -377,7 +377,15 @@ impl Alone {
                 Ok(Disturbance::Place(at)) => self.place(at)?,
                 _ => return Err(InputError::refused("the MCU alone can only be placed")),
             },
-            _ => return Err(InputError::refused("the MCU alone takes the panel's buttons, drives and a place")),
+            Input::Bus { channel, bytes, .. } if channel.0.ends_with(".usart2.rx") => {
+                self.half.enqueue(self.half.ticks, bytes.iter().copied());
+            }
+            Input::Bus { bytes, .. } => {
+                let half = &mut self.half;
+                let port = half.pinout.service_console;
+                half.service.enqueue(&half.chip, port, half.ticks, bytes.clone()).map_err(InputError::refused)?;
+            }
+            _ => return Err(InputError::refused("the MCU alone takes the panel's buttons, drives, a place and serial bytes")),
         }
         Ok(())
     }
@@ -649,7 +657,14 @@ impl Robot for Alone {
         if slot.0 != self.slot {
             return Err(format!("the processor in slot {} cannot be inspected", slot.0));
         }
-        mcu::thread::inspect(&self.half.chip, what)
+        let registers = matches!(what, Inspect::Registers);
+        let mut seen = mcu::thread::inspect(&self.half.chip, what)?;
+        // Beside the core's registers, those of the serial ports and the SPI.
+        if let (true, Inspected::Registers(values)) = (registers, &mut seen) {
+            let ports = line_protocol::peripheral_words(&self.half, true);
+            values.extend(ports.into_iter().filter_map(|(name, value)| Some((name, u64::from(value?)))));
+        }
+        Ok(seen)
     }
 
     fn finish(&mut self, _out: &mut Vec<Happening>) -> Result<(), String> {

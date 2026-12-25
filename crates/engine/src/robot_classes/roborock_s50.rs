@@ -30,7 +30,7 @@ fn takes(robot: &Description, images: &BTreeMap<SlotId, SlotImage>) -> &'static 
     match images.get(&SlotId(linux)) {
         None => &[SampleInterval, BoardAccess],
         Some(SlotImage::RegisterLibrary { .. }) => &[SerialCoupling, BoardAccess],
-        Some(_) => &[SerialCoupling, BoardAccess, Speed, MapSaving, MagneticField, TimedPress],
+        Some(_) => &[SerialCoupling, BoardAccess, Speed, MapSaving, MagneticField, TimedPress, SlamRecording],
     }
 }
 

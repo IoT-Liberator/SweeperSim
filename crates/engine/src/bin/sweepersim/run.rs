@@ -114,6 +114,7 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
             ap_speed: spec.ap_speed,
             map_saving: spec.map_saving,
             magnetic_field_ut: spec.magnetic_field_ut,
+            record_slam: spec.record_slam.clone(),
             ..Default::default()
         },
         libraries: LibraryOptions { link, record, storage: spec.storage.clone() },
@@ -184,7 +185,13 @@ pub fn run(spec: RunSpec) -> Exit {
 }
 
 fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
-    let config = session_config(&spec)?;
+    let mut config = session_config(&spec)?;
+    let end = config.end;
+    // Registers are read from a paused session: the run pauses at its end
+    // instead of stopping there.
+    if spec.registers {
+        config.end = None;
+    }
     let out: Box<dyn Write> = match spec.output.as_ref().filter(|p| p.as_os_str() != "-") {
         Some(path) => Box::new(create_file(path)?),
         None => Box::new(BufWriter::new(io::stdout())),
@@ -193,17 +200,23 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
         Some(path) => Some(Box::new(create_file(path)?) as Box<dyn Write + Send>),
         None => None,
     };
-    let end = config.end;
     let (host, session) = open_session(&spec, &config, observer)?;
     let info = session.info().map_err(admission)?;
     let key = info.key;
+    if spec.registers && readable(&info).next().is_none() {
+        let _ = host.destroy(key);
+        return Err(config_error("--registers reads an image of your own (--custom-firmware)"));
+    }
     let moved = moved(&config, session.as_ref(), key)?;
     let file = EventFile::begin(out, &info).map_err(|e| failure(format!("writing events: {e}")))?;
     let mut output = Output { file, moved };
 
     let result = drive(&spec, session.as_ref(), key, end, &mut output);
     // Whatever happened, publish what was recorded and close the session.
-    let drained = output.drain(session.as_ref(), key);
+    let mut drained = output.drain(session.as_ref(), key);
+    if spec.registers && result.is_ok() && drained.is_ok() {
+        drained = registers(session.as_ref(), key, &info, &mut output);
+    }
     let closing = Closing::of(session.as_ref(), key);
     let _ = host.destroy(key);
     let (written, skipped) = output.file.counts();
@@ -227,6 +240,21 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
         output.moved.words(),
     );
     Ok(Exit { code, message })
+}
+
+/// The slots whose registers a session reads.
+fn readable(info: &SessionInfo) -> impl Iterator<Item = &SlotId> {
+    let slots = info.capabilities.slots.iter();
+    slots.filter(|(_, caps)| caps.operations.contains(&SlotOperation::Registers)).map(|(slot, _)| slot)
+}
+
+/// Record each readable processor's registers as they stand.
+fn registers(session: &dyn Session, key: SessionKey, info: &SessionInfo, output: &mut Output) -> Result<(), Exit> {
+    for slot in readable(info) {
+        let state = session.cpu_state(key, slot).map_err(failure)?;
+        output.file.registers(slot, &state).map_err(|e| failure(format!("writing events: {e}")))?;
+    }
+    Ok(())
 }
 
 /// The sums of a run that begins where `session` stands.
@@ -286,6 +314,16 @@ fn with_options(error: SessionError, spec: &RunSpec) -> Exit {
     refused
 }
 
+/// The first of the inputs that the run refused.
+fn rejected(session: &dyn Session, given: &[(&str, InjectionTicket)]) -> Result<(), Exit> {
+    for &(what, ticket) in given {
+        if let InjectionStatus::Rejected(error) = session.poll_injection(ticket).map_err(admission)? {
+            return Err(config_error(format!("{what} was rejected: {error}")));
+        }
+    }
+    Ok(())
+}
+
 /// Start, run to the deadline, and return the final stop report.
 fn drive(
     spec: &RunSpec,
@@ -301,13 +339,19 @@ fn drive(
         let hold = spec.press_hold.unwrap_or(VirtualDuration(250_000_000));
         Injection { when: Landing::At(at), input: Input::Button { id: "start".into(), hold } }
     });
-    let mut pending_press = None;
-    if let Some(press) = press.clone() {
-        pending_press = Some(session.inject(key, press).map_err(admission)?);
+    let sends = spec.send.iter().map(|sent| Injection {
+        when: sent.at.map_or(Landing::NextBoundary, Landing::At),
+        input: Input::Bus { channel: ChannelId(sent.channel.clone()), bytes: sent.bytes.clone(), spacing: None },
+    });
+    // Each input with what a refusal of it calls it.
+    let inputs = press.into_iter().map(|press| ("the Start/Clean press", press));
+    let mut given = Vec::new();
+    for (what, input) in inputs.chain(sends.map(|send| ("--send", send))) {
+        given.push((what, session.inject(key, input).map_err(admission)?));
     }
     let started = session.start(key).map_err(|e| exit(3, format!("run failure: the backend did not load: {e}")))?;
     debug_assert_eq!(started.state, SessionState::Paused);
-    let request = RunUntil { deadline: end, ..RunUntil::default() };
+    let request = RunUntil { deadline: end.filter(|_| spec.registers), ..RunUntil::default() };
     let mut ticket = session.run_until(key, request.clone()).map_err(admission)?;
     let began = Instant::now();
     let mut paused_once = false;
@@ -316,12 +360,7 @@ fn drive(
         let progress = session.poll_run(ticket).map_err(|e| exit(3, format!("run failure: {e}")))?;
         let clock = match progress {
             RunProgress::Complete(report) => {
-                if let Some(ticket) = pending_press {
-                    let status = session.poll_injection(ticket).map_err(admission)?;
-                    if let InjectionStatus::Rejected(error) = status {
-                        return Err(config_error(format!("the Start/Clean press was rejected: {error}")));
-                    }
-                }
+                rejected(session, &given)?;
                 return Ok(report);
             }
             RunProgress::Running(clock) => clock,
@@ -346,11 +385,9 @@ fn drive(
                 continue;
             }
         }
-        if let Some(ticket) = pending_press {
-            if let InjectionStatus::Rejected(error) = session.poll_injection(ticket).map_err(admission)? {
-                let _ = session.stop(key);
-                return Err(config_error(format!("the Start/Clean press was rejected: {error}")));
-            }
+        if let Err(refused) = rejected(session, &given) {
+            let _ = session.stop(key);
+            return Err(refused);
         }
         std::thread::sleep(POLL);
     }

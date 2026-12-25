@@ -62,6 +62,12 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
   --press-start-at TIME      press Start/Clean at a virtual time (emulated: 120s only)
   --press-hold DURATION      how long the button is held (default 250ms)
   --trace                    optional producers: MCU bus events (emulated), lidar frames (firmware libraries)
+  --send CHANNEL=HEX[@TIME]  bytes for a serial port, repeatable; the MCU alone takes them on
+                             mcu.usart1.rx (service console) and mcu.usart2.rx (the link to Linux),
+                             an emulated Linux on ap.uart0.rx, without a time
+  --registers                when the run ends, record the registers of each image of your own
+  --record-slam FILE         emulated: record what Linux receives, with the true pose,
+                             for sweepersim-slam-replay
   --sample-interval DURATION ground-truth sample interval with firmware libraries (default 200ms)
   --output FILE              events and summary (default stdout)
   --observer-text FILE       the pose and the lidar's rays as text lines

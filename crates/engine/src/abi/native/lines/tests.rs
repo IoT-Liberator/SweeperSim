@@ -67,7 +67,7 @@ fn an_inspection_is_answered_when_the_loop_has_read() {
     let (mut reader, said) = reader(&["inspect regs", "bogus"]);
     let Ok(Command::Inspect { slot, reply, .. }) = reader.try_next(NOW) else { panic!("no inspection") };
     assert_eq!(slot, SlotId("mcu".into()));
-    reply.send(Ok(Inspected::Registers(vec![("pc", 4)]))).unwrap();
+    reply.send(Ok(Inspected::Registers(vec![("pc".into(), 4)]))).unwrap();
     assert!(matches!(reader.try_next(NOW), Err(TryRecvError::Empty)));
     let text = said.take();
     assert!(text.starts_with("CONTROL_INSPECT ok pc=4\nCONTROL_ERROR expected key"), "{text}");

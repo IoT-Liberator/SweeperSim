@@ -22,11 +22,13 @@ fn taken(robot: &Robot, config: &SessionConfig) -> &'static [SessionOption] {
 /// Refuses an option that is set and that nothing in the session reads.
 pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> {
     use SessionOption::*;
-    let BoardOptions { ap_speed, map_saving, magnetic_field_ut, board_access, start_press_at } = config.board;
+    let BoardOptions { ap_speed, map_saving, magnetic_field_ut, board_access, start_press_at, ref record_slam } =
+        config.board;
     let asked = [
         (MagneticField, magnetic_field_ut.is_some()),
         (Speed, ap_speed != ApSpeed::default()),
         (MapSaving, map_saving),
+        (SlamRecording, record_slam.is_some()),
         (Seed, config.seed != 0),
         (SampleInterval, config.recording.signal_interval.is_some()),
         (SerialCoupling, config.coupling == Coupling::Serial),
@@ -60,6 +62,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
         SerialCoupling => {
             unsupported("create", "serial coupling takes turns between a board's two chips; this session has no two")
         }
+        SlamRecording => unsupported("create", "the SLAM record is of an emulated Linux; this session has none"),
         BoardAccess => unsupported("create", "board access belongs to an emulated board; this session has none"),
         TimedPress => {
             unsupported("create", "a timed press belongs to an emulated Linux; this session takes presses as they come")

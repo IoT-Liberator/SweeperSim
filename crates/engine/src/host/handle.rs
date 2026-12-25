@@ -955,7 +955,7 @@ impl Session for Handle {
         let Inspected::Registers(values) = self.inspect(key, slot, SlotOperation::Registers, "cpu_state", Inspect::Registers)? else {
             return Err(SessionError::BackendFailure { backend: "emulated".into(), detail: "the board read no registers".into() });
         };
-        let registers = values.into_iter().map(|(name, value)| Register { name: name.into(), bits: 32, value }).collect();
+        let registers = values.into_iter().map(|(name, value)| Register { name, bits: 32, value }).collect();
         let at = self.check(key)?.clock.committed;
         Ok(CpuState { at, registers, halted: false, instructions: None, fault: None, exceptions: Vec::new(), clocks_hz: Vec::new() })
     }

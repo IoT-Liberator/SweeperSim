@@ -256,6 +256,8 @@ fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTime>) -> Cap
 fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
     use SessionOperation::*;
     let mcu = names[1].as_str();
+    let link = on_slots("mcu.usart2.rx", names);
+    let console = on_slots("mcu.usart1.rx", names);
     let whole = emulated_for(names, None);
     let mut slot = slots(Execution::Emulated, names);
     slot.retain(|id, _| id.0 == mcu);
@@ -274,7 +276,14 @@ fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
         pace_factors: true,
         sync_step: true,
         slots: slot,
-        channels: whole.channels.into_iter().filter(|c| c.domain == Domain::Slot(SlotId(mcu.into()))).collect(),
+        channels: whole
+            .channels
+            .into_iter()
+            .filter(|c| c.domain == Domain::Slot(SlotId(mcu.into())))
+            // The stand-in's link and the service console take bytes too.
+            .map(|c| ChannelDescriptor { can_inject: c.id.0 == link, ..c })
+            .chain([channel(&console, Some(mcu), ChannelKind::ByteStream(Direction::Rx), true)])
+            .collect(),
         signals: vec![signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%")],
         // Placed by hand, in a scene with room.
         fault_kinds: ["place".to_string()].into(),
@@ -865,9 +874,11 @@ impl EngineHost {
         let images: BTreeMap<String, SlotImage> =
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
         let (seed, battery_soc) = (config.seed, config.battery_soc);
-        let chosen = (config.coupling == Coupling::Parallel, config.board);
+        let chosen = (config.coupling == Coupling::Parallel, config.board.clone());
+        let scene_name = config.scene.asset.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let record_slam = config.board.record_slam.clone().map(|path| (path, scene_name));
         let setup = move |readouts| {
-            let (parallel, board) = chosen;
+            let (parallel, board) = chosen.clone();
             crate::robot_classes::Setup {
                 processors: crate::robot_classes::Processors::Images { robot: robot.clone(), images: images.clone(), seed },
                 scene: spec.clone(),
@@ -890,6 +901,7 @@ impl EngineHost {
                     parallel,
                     speed: board.ap_speed,
                     map_saving: board.map_saving,
+                    record_slam: record_slam.clone(),
                     magnetic_field_ut: board.magnetic_field_ut,
                     board_view: board.board_access,
                     ..Default::default()
