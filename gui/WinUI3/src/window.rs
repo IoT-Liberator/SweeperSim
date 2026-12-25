@@ -367,7 +367,7 @@ fn show_screen(parts: Parts, opened: Opened, test: Option<&str>, preview: bool) 
         scene_view: Default::default(),
         scene_canvas: Default::default(),
         refresh: Instant::now(),
-        shown_run: (false, false),
+        shown_run: Default::default(),
         frames: 0,
         stage: Default::default(),
         drag: None,

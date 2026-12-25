@@ -27,7 +27,9 @@ use naui_winui3::Microsoft::UI::{
 };
 use std::{cell::RefCell, time::Instant};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{background::Pending, Opened, Opening, Session, Settings};
+use sweepersim_gui_shared::{
+    background::Pending, play, refresh::Stands, Opened, Opening, Play, Session, Settings,
+};
 use windows_core::{IInspectable, Interface, Result, HSTRING};
 
 /// Work done off the window's thread; true once its value has been taken.
@@ -70,8 +72,8 @@ pub(crate) struct Screen {
     pub(crate) scene_view: sweepersim_gui_shared::scene_view::SceneView,
     pub(crate) scene_canvas: scene_canvas::SceneCanvas,
     pub(crate) refresh: Instant,
-    /// Running and paused, as the panels last showed them.
-    pub(crate) shown_run: (bool, bool),
+    /// How the run stood when the panels last showed it.
+    pub(crate) shown_run: Stands,
     pub(crate) frames: usize,
     pub(crate) stage: stage::Stage,
     pub(crate) drag: Option<Point>,
@@ -145,9 +147,11 @@ impl Screen {
     }
     pub(crate) fn click(&mut self, cmd: &str) -> Result<()> {
         match cmd {
-            "Play" if self.opening.is_some() => {}
-            "Play" if !self.sim.running() => self.replace(self.settings.repeat()),
-            "Play" => self.sim.toggle(),
+            "Play" => match play(self.opening.as_ref(), Some(&self.sim)) {
+                Play::Toggle => self.sim.toggle(),
+                Play::Next => self.replace(self.settings.repeat()),
+                Play::Nothing => {}
+            },
             "Stop" => self.stop(),
             "Step" => self
                 .sim
@@ -294,8 +298,7 @@ impl Screen {
         }
         self.finish_jobs()?;
         self.start_pending()?;
-        let run = (self.sim.running(), self.sim.paused);
-        if run != self.shown_run || self.refresh.elapsed().as_millis() > 145 {
+        if Stands::of(&self.sim) != self.shown_run || self.refresh.elapsed().as_millis() > 145 {
             self.show_changes()?;
         }
         if let Some(step) = self.test {
@@ -309,7 +312,7 @@ impl Screen {
             self.update_preview(0.)?;
         }
         self.refresh = Instant::now();
-        self.shown_run = (self.sim.running(), self.sim.paused);
+        self.shown_run = Stands::of(&self.sim);
         self.update_panels()?;
         self.refresh_panels()?;
         self.block("Notice", self.warning())?;

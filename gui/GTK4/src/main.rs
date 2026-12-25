@@ -19,7 +19,7 @@ use gtk::{gio, glib};
 use renderer::Camera;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 use sweepersim_gui_shared::strings as s;
-use sweepersim_gui_shared::{robot_model, Opened, Opening, Session, Settings, HZ};
+use sweepersim_gui_shared::{play, robot_model, Opened, Opening, Play, Session, Settings, HZ};
 
 pub(crate) type Shared = Rc<RefCell<State>>;
 pub(crate) struct State {
@@ -138,11 +138,14 @@ impl State {
         }
     }
     pub(crate) fn play(&mut self) {
-        if self.opening.is_some() {
-        } else if let Some(e) = self.run.as_mut().filter(|e| e.running()) {
-            e.toggle()
-        } else {
-            self.restart(self.settings.clone())
+        match play(self.opening.as_ref(), self.run.as_ref()) {
+            Play::Toggle => {
+                if let Some(e) = &mut self.run {
+                    e.toggle()
+                }
+            }
+            Play::Next => self.restart(self.settings.clone()),
+            Play::Nothing => {}
         }
     }
     pub(crate) fn stop(&mut self) {
