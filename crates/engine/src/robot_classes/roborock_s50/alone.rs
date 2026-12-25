@@ -59,12 +59,6 @@ pub(super) struct Alone {
     refused: Option<String>,
 }
 
-/// The core's registers, in the order the live look gives them.
-const CORE_REGISTERS: [&str; 23] = [
-    "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "sp", "lr", "pc", "xpsr",
-    "primask", "control", "ipsr", "msp", "psp", "basepri",
-];
-
 /// The chip's state for an app, a line of JSON at each sample, pause and input,
 /// in the form of the bench protocol's replies. Each tells what happened since
 /// the line before it.
@@ -432,11 +426,14 @@ impl Alone {
             row.cliff = motion.inputs.cliff().into();
             row.reported = motion.inputs.reported();
         }
-        let mut registers: Vec<ValueRow> = CORE_REGISTERS
+        let mut registers: Vec<ValueRow> = Processor::registers(&half.chip)
             .into_iter()
-            .zip(half.chip.mcu.live_regs())
-            .map(|(name, value)| ValueRow::new(name, u64::from(value)))
+            .map(|(name, value)| ValueRow::new(name, value))
             .collect();
+        let regs = half.chip.mcu.live_regs();
+        for (name, at) in [("msp", 20), ("psp", 21), ("basepri", 22)] {
+            registers.extend(regs.get(at).map(|&value| ValueRow::new(name, u64::from(value))));
+        }
         registers.push(ValueRow::new("vtor", u64::from(half.chip.mcu.periph_read(0xe000_ed08, 4))));
         for (name, value) in line_protocol::peripheral_words(half, true) {
             registers.extend(value.map(|value| ValueRow::new(&name, u64::from(value))));

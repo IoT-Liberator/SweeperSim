@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Stateless, additive view ABI. All model/presentation transforms use neutral
 //! world-space vertices in millimetres. Layout and camera belong to the caller.
+use crate::host::PhysicsRow;
 use crate::observe::physics_history::{PhysicsV1, SIZE};
 use rapier3d_f64::glamx::{DMat4 as Mat, DVec3 as Vec3};
 use std::f64::consts::PI;
@@ -86,6 +87,43 @@ fn pose(f: &PhysicsV1, pivots: &Pivots, main: f64, side: f64) -> Output {
     m.map(|a| a.as_mat4().to_cols_array())
 }
 
+/// The joints of `model` as `frame` has them, and whether its scanner's lamp
+/// is lit; identity without a frame of that model.
+fn posed(model: u32, frame: Option<&PhysicsV1>, live: bool, pivots: &Pivots, main: f64, side: f64) -> Option<(Output, bool)> {
+    let mut light = false;
+    let mut matrices = [Mat::IDENTITY.as_mat4().to_cols_array(); COUNT];
+    if let Some(f) = frame {
+        if !finite(f) {
+            return None;
+        }
+        if f.model == model {
+            matrices = pose(f, pivots, main, side);
+            // The lamp is on the LiDAR turret.
+            let lamp = sweepersim_robots::by_id(model).is_none_or(|r| r.turret);
+            light = live && lamp && f.flags & 3 == 3;
+        }
+    }
+    matrices.iter().flatten().all(|v| v.is_finite()).then_some((matrices, light))
+}
+
+/// The joints of `model` in its own millimetres as the step `frame` has them,
+/// the brushes turned as far as `seconds` of running (main, side) at `rpm`, and
+/// whether the scanner's lamp is lit.
+pub fn rig_pose(
+    model: u32,
+    frame: &PhysicsRow,
+    live: bool,
+    pivots: &[[f32; 3]; 18],
+    rpm: [f64; 2],
+    seconds: [f64; 2],
+) -> Option<([[f32; 16]; 18], bool)> {
+    let [main, side] = [0, 1].map(|i| seconds[i] * rpm[i] * PI / 30.);
+    if !(1..=sweepersim_robots::MAX_ID).contains(&model) || !main.is_finite() || !side.is_finite() {
+        return None;
+    }
+    posed(model, Some(&PhysicsV1::from(frame)), live, pivots, main, side)
+}
+
 /// Returns 1 when Beam/Indicator should light, 0 otherwise, or -1 on invalid
 /// input without writing any output. A missing or foreign sample resets every
 /// bone. Preview callers supply a neutral PhysicsV1 with the selected model.
@@ -124,28 +162,16 @@ pub unsafe extern "C" fn sweepersim_native_view_rig_v1(
     if !main.is_finite() || !side.is_finite() || p.iter().flatten().any(|v| !v.is_finite()) {
         return -1;
     }
-    let mut light = false;
-    let mut matrices = [Mat::IDENTITY.as_mat4().to_cols_array(); COUNT];
+    let mut f = None;
     if !frame.is_null() {
         // Check the header before accessing the complete row.
         let header = unsafe { frame.cast::<[u32; 2]>().read_unaligned() };
         if header != [1, SIZE] {
             return -1;
         }
-        let f = unsafe { frame.read_unaligned() };
-        if !finite(&f) {
-            return -1;
-        }
-        if f.model == model {
-            matrices = pose(&f, &p, main, side);
-            // The lamp is on the LiDAR turret.
-            let lamp = sweepersim_robots::by_id(model).is_none_or(|r| r.turret);
-            light = live == 1 && lamp && f.flags & 3 == 3;
-        }
+        f = Some(unsafe { frame.read_unaligned() });
     }
-    if matrices.iter().flatten().any(|v| !v.is_finite()) {
-        return -1;
-    }
+    let Some((matrices, light)) = posed(model, f.as_ref(), live == 1, &p, main, side) else { return -1 };
     unsafe { out.cast::<Output>().write_unaligned(matrices) };
     i32::from(light)
 }

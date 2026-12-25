@@ -4,6 +4,7 @@
 
 use super::trail::Point;
 use crate::{
+    derived::RoomLabel,
     observe::{latest_io::RobotLiveV1, physics_history::PhysicsV1, true_pose::TruthV1},
     tick,
 };
@@ -11,6 +12,13 @@ use std::mem::{offset_of, size_of};
 
 /// The most points a trail has.
 pub const TRAIL_POINTS: usize = super::trail::LIMIT;
+/// The most bytes of a map block, points of a path, samples of a scan,
+/// triangles of the soft bodies and named values.
+pub const MAP_BYTES: usize = size_of::<MapHead>() + 2 * 1024 * 1024 + 31 * 16;
+pub const PATH_POINTS: usize = 65536;
+pub const SCAN_RAYS: usize = 4096;
+pub const SOFT_TRIANGLES: usize = 32768;
+pub const VALUES: usize = 256;
 
 /// Where the robot's axle middle truly is, in the scene's metres and radians.
 #[repr(C)]
@@ -175,6 +183,21 @@ impl MapHead {
     pub(crate) fn bytes(&self) -> &[u8] {
         // SAFETY: repr(C) without padding, as its size says.
         unsafe { std::slice::from_raw_parts((self as *const Self).cast(), size_of::<Self>()) }
+    }
+
+    /// The head of a map block, its cells and the labels of its rooms; none
+    /// for bytes that are no block.
+    pub fn split(block: &[u8]) -> Option<(Self, &[u8], Vec<RoomLabel>)> {
+        let head = block.get(..size_of::<Self>())?;
+        // SAFETY: repr(C) of numbers and bytes: every content is a value.
+        let head: Self = unsafe { std::ptr::read_unaligned(head.as_ptr().cast()) };
+        let rest = &block[size_of::<Self>()..];
+        let cells = rest.get(..(head.width as usize).checked_mul(head.height as usize)?.checked_mul(2)?)?;
+        let labels = rest[cells.len()..].chunks_exact(16).take(head.rooms as usize).map(|label| {
+            let at = |i: usize| u32::from_ne_bytes(label[i * 4..i * 4 + 4].try_into().expect("four bytes"));
+            RoomLabel { id: at(0), column: at(1), row: at(2), cells: at(3) }
+        });
+        Some((head, cells, labels.collect()))
     }
 }
 
@@ -460,6 +483,38 @@ impl From<PhysicsV1> for PhysicsRow {
         Self {
             ns: tick::ns(p.ticks),
             sequence: p.sequence,
+            roll: p.roll,
+            pitch: p.pitch,
+            accel: p.accel,
+            yaw_rate: p.yaw_rate,
+            suspension: p.suspension,
+            compression: p.compression,
+            angle: p.angle,
+            speed: p.speed,
+            rim: p.rim,
+            load: p.load,
+            swivel: p.swivel,
+            roller: p.roller,
+            bumper: p.bumper,
+            cap: p.cap,
+            head: p.head,
+            rpm: p.rpm,
+            flags: p.flags,
+            model: p.model,
+        }
+    }
+}
+
+/// The step as the physics wrote it: one run, not restarted.
+impl From<&PhysicsRow> for PhysicsV1 {
+    fn from(p: &PhysicsRow) -> Self {
+        Self {
+            abi: 1,
+            size: crate::observe::physics_history::SIZE,
+            run: 1,
+            epoch: 0,
+            sequence: p.sequence,
+            ticks: tick::from_ns(p.ns),
             roll: p.roll,
             pitch: p.pitch,
             accel: p.accel,

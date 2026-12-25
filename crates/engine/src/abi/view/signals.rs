@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Derived indicators for a single RobotLiveV1 sample. No new sensor reads.
-use crate::{sensors::imu, observe::latest_io::*};
+use crate::{host::LiveRow, sensors::imu, observe::latest_io::*};
 use std::mem::size_of;
 
 #[repr(C)]
@@ -8,23 +8,41 @@ use std::mem::size_of;
 pub struct Signals {
     abi: u32,
     size: u32,
-    sil: u32,
-    lidar: u32,
-    rays: u64,
-    imu: u32,
-    imu_hz: u32,
-    gyro: [f64; 3],
-    accel: [f64; 3],
-    wall: u32,
-    wall_selected: u32,
-    cliff_adc: u32,
-    cliff: [u32; 4],
-    bumper: [u32; 2],
-    wheel: [u32; 2],
-    ir: u32,
-    masks: [u32; 3],
-    sectors: [[u32; 4]; 3],
-    dock: [u32; 4],
+    pub sil: u32,
+    pub lidar: u32,
+    pub rays: u64,
+    pub imu: u32,
+    pub imu_hz: u32,
+    pub gyro: [f64; 3],
+    pub accel: [f64; 3],
+    pub wall: u32,
+    pub wall_selected: u32,
+    pub cliff_adc: u32,
+    pub cliff: [u32; 4],
+    pub bumper: [u32; 2],
+    pub wheel: [u32; 2],
+    pub ir: u32,
+    pub masks: [u32; 3],
+    pub sectors: [[u32; 4]; 3],
+    pub dock: [u32; 4],
+}
+
+/// What the sensors of a row tell; zero is not modelled.
+impl From<&LiveRow> for Signals {
+    fn from(row: &LiveRow) -> Self {
+        Self::from(&RobotLiveV1 {
+            sequence: row.sequence,
+            rim: row.rim,
+            flags: row.flags,
+            bumper: row.bumper,
+            cliff: row.cliff,
+            raw_gyro: row.raw_gyro,
+            raw_accel: row.raw_accel,
+            imu_hz: row.imu_hz,
+            rays: row.rays,
+            ..Default::default()
+        })
+    }
 }
 
 impl From<&RobotLiveV1> for Signals {
