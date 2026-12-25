@@ -43,7 +43,7 @@ impl Screen {
         )?;
         self.block("Recent", &self.sim.transfers(self.bus))?;
         for i in 1..13 {
-            self.block(&format!("Count{i}"), &self.sim.counts[i].to_string())?
+            self.block(&format!("Count{i}"), &self.sim.counts()[i].to_string())?
         }
         Ok(())
     }

@@ -102,12 +102,17 @@ impl SceneCanvas {
             for v in mat.to_cols_array() {
                 key.extend_from_slice(&v.to_le_bytes());
             }
-            for v in [r.x, r.y, r.yaw, s.view.stats.brush_seconds] {
+            for v in [
+                r.pose[0],
+                r.pose[1],
+                r.pose[2],
+                s.motion.stats().brush_seconds,
+            ] {
                 key.extend_from_slice(&v.to_le_bytes());
             }
             key.extend_from_slice(&x.to_le_bytes());
             key.extend_from_slice(&y.to_le_bytes());
-            key.extend_from_slice(&s.view.motion.sequence.to_le_bytes());
+            key.extend_from_slice(&s.motion.latest.sequence.to_le_bytes());
             key.push(u8::from(dark));
             key.extend_from_slice(&overlay);
             if self.cache.as_ref().is_none_or(|(k, _)| *k != key) {

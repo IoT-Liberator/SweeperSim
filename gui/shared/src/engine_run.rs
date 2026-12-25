@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A started run and the two threads that talk to the engine for it, so that
-//! the thread that draws only hands over commands and takes what has come.
-//! Every run has its own channels: nothing of one run reaches another.
+//! A started run and the thread that commands the engine for it, so that the
+//! thread that draws only hands over commands and takes what has come. Every run
+//! has its own channels: nothing of one run reaches another.
 use std::{
     sync::{
         mpsc::{channel, Receiver, RecvTimeoutError, Sender},
@@ -19,6 +19,7 @@ use sweepersim_engine::{
 pub(crate) enum Command {
     Resume,
     Pause,
+    /// End the run and say how it went.
     Stop,
     /// Run this long and pause.
     Step(VirtualDuration),
@@ -27,24 +28,18 @@ pub(crate) enum Command {
     Pace(Pace),
     Trace(bool),
     Input(Input),
-    /// A panel key whose brush `code` the app shows once the run takes it.
-    Key(Input, u32),
     /// Bytes for the console that takes them.
     Type(Vec<u8>),
-    /// The text has ended: end the run and say how it went.
-    Finish,
     /// Take nothing more until the sender of this is gone.
     #[cfg(test)]
     Hold(Receiver<()>),
 }
 
-/// What a run tells the app.
+/// What the commands came to.
 pub(crate) enum Update {
-    Text(Vec<u8>),
-    /// All of the text has been sent.
-    TextEnded,
     Refused(String),
-    Accepted(u32),
+    /// The run has taken this drive: m/s forward and rad/s of turn.
+    Drove([f64; 2]),
     /// A step is over; the run has reached this many nanoseconds.
     Stepped(u64),
     /// What a run was waiting for has come, or the run was paused first.
@@ -59,22 +54,16 @@ pub(crate) struct EngineRun {
 }
 
 impl EngineRun {
-    /// Start the threads of `run`, which is opened and not yet started, and
-    /// do `first` on the calling thread.
+    /// Start the thread that commands `run`, which is opened and not yet
+    /// started, and do `first` on the calling thread.
     pub(crate) fn start(
-        run: AppSession,
+        run: Arc<AppSession>,
         first: impl FnOnce(&AppSession) -> Result<(), String>,
     ) -> Result<Self, String> {
-        let run = Arc::new(run);
         let (commands, asked) = channel();
         let (told, updates) = channel();
-        let reader = (run.clone(), told.clone());
-        thread::Builder::new()
-            .name("sweepersim-text".into())
-            .spawn(move || read(&reader.0, &reader.1))
-            .map_err(|e| e.to_string())?;
         if let Err(why) = first(&run) {
-            // Its text ends with it, and so does the thread that reads it.
+            // Its reader ends with it.
             let _ = run.stop();
             return Err(why);
         }
@@ -90,18 +79,6 @@ impl EngineRun {
         // The thread is gone only after the run is over.
         let _ = self.commands.send(command);
     }
-}
-
-fn read(run: &AppSession, told: &Sender<Update>) {
-    let mut after = 0;
-    let mut buffer = vec![0; 64 * 1024];
-    while let Some(count @ 1..) = run.read(after, &mut buffer) {
-        after += count as u64;
-        // An app that let the run go takes nothing: the text is still read, so
-        // that the run can end.
-        let _ = told.send(Update::Text(buffer[..count].to_vec()));
-    }
-    let _ = told.send(Update::TextEnded);
 }
 
 fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
@@ -123,7 +100,11 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
             let done = match command {
                 Command::Resume => run.resume(),
                 Command::Pause => run.pause(),
-                Command::Stop => run.stop().map(drop),
+                Command::Stop => {
+                    let why = run.stop().map_or_else(Some, |state| state.error);
+                    let _ = told.send(Update::Ended(why));
+                    return;
+                }
                 Command::Step(length) => {
                     let done = run.step(length);
                     let _ = told.send(Update::Stepped(run.state().map_or(0, |s| s.ns)));
@@ -136,20 +117,25 @@ fn control(run: &AppSession, asked: &Receiver<Command>, told: &Sender<Update>) {
                 }
                 Command::Pace(pace) => run.set_pace(pace),
                 Command::Trace(on) => run.set_trace(on),
-                Command::Input(input) => run.input(input),
-                Command::Key(input, code) => run.input(input).map(|()| {
-                    let _ = told.send(Update::Accepted(code));
-                }),
+                Command::Input(input) => {
+                    let drive = match input {
+                        Input::Drive {
+                            forward_m_s,
+                            yaw_rad_s,
+                        } => Some([forward_m_s, yaw_rad_s]),
+                        _ => None,
+                    };
+                    run.input(input).map(|()| {
+                        if let Some(drive) = drive {
+                            let _ = told.send(Update::Drove(drive));
+                        }
+                    })
+                }
                 Command::Type(bytes) => run.type_console(bytes),
                 #[cfg(test)]
                 Command::Hold(released) => {
                     let _ = released.recv();
                     Ok(())
-                }
-                Command::Finish => {
-                    let why = run.stop().map_or_else(Some, |state| state.error);
-                    let _ = told.send(Update::Ended(why));
-                    return;
                 }
             };
             // A run that has ended takes nothing, and says why it ended.
@@ -202,7 +188,7 @@ mod tests {
             power: false,
         };
         let run = AppSession::open(config, Default::default(), Some(record)).unwrap();
-        let run = EngineRun::start(run, |run| run.start()).unwrap();
+        let run = EngineRun::start(Arc::new(run), |run| run.start()).unwrap();
         run.send(Command::Stop);
         let why = loop {
             match run
@@ -210,7 +196,6 @@ mod tests {
                 .recv_timeout(Duration::from_secs(60))
                 .expect("the run did not end")
             {
-                Update::TextEnded => run.send(Command::Finish),
                 Update::Ended(why) => break why,
                 _ => {}
             }

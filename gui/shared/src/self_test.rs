@@ -78,12 +78,12 @@ impl Script {
         Some(act)
     }
     fn bench(&mut self, s: &Session) -> Option<Act> {
-        let ticks = s.live.ticks;
+        let ticks = s.ticks();
         Some(match self.step {
             0 if s.has_registers() => Act::Step(3),
             1 if ticks == 72_000 => Act::Step(1),
             2 if ticks == 72_072 => Act::Place([1., 1.2, 0.]),
-            3 if s.paused && (s.live.x - 1.).abs() < 0.001 => Act::Drive(150.),
+            3 if s.paused && (s.live.pose[0] - 1.).abs() < 0.001 => Act::Drive(150.),
             4 if ticks > 72_072 && s.drive_confirmed(150., 0.) => Act::Brake,
             5 if s.drive_confirmed(0., 0.) => Act::Stop,
             6 if !s.running() => Act::Pass("STM32 bench 1 ms and 1 µs steps, pose, drive, brake"),
@@ -91,12 +91,16 @@ impl Script {
         })
     }
     fn echo(&mut self, s: &mut Session) -> Option<Act> {
-        let ticks = s.live.ticks;
+        let ticks = s.ticks();
         Some(match self.step {
-            0 if !s.stm.is_empty() && s.live.sequence != 0 => Act::Type("SweeperSim"),
-            1 if s.linux.iter().any(|line| line.contains("SweeperSim"))
-                && s.counts[10] >= 8
-                && s.counts[11] >= 8 =>
+            0 if !s.consoles.stm.is_empty() && s.live.sequence != 0 => Act::Type("SweeperSim"),
+            1 if s
+                .consoles
+                .linux
+                .iter()
+                .any(|line| line.contains("SweeperSim"))
+                && s.counts()[10] >= 8
+                && s.counts()[11] >= 8 =>
             {
                 Act::Play
             }
@@ -118,14 +122,14 @@ impl Script {
     }
     fn board(&mut self, s: &mut Session, model_shown: bool) -> Option<Act> {
         let r = s.live;
-        let seconds = r.ticks as f64 / HZ;
+        let seconds = s.ticks() as f64 / HZ;
         if seconds >= self.milestone as f64 {
             println!("Board T+{} s", self.milestone);
             self.milestone += 30;
         }
         if let Some((x, y, yaw)) = self.origin {
-            self.moved |= (r.x - x).hypot(r.y - y) > 0.05;
-            self.turned |= (r.yaw - yaw).abs() > 0.05;
+            self.moved |= (r.pose[0] - x).hypot(r.pose[1] - y) > 0.05;
+            self.turned |= (r.pose[2] - yaw).abs() > 0.05;
         }
         Some(match self.step {
             0 if seconds >= 30. => Act::Map(3),
@@ -139,26 +143,26 @@ impl Script {
                 _ => return None,
             },
             2 if seconds >= 120. => {
-                self.origin = Some((r.x, r.y, r.yaw));
+                self.origin = Some((r.pose[0], r.pose[1], r.pose[2]));
                 Act::Clean
             }
             3 if seconds >= 155.
                 && self.moved
                 && self.turned
-                && r.left > 0
-                && r.right > 0
+                && r.pulses[0] > 0
+                && r.pulses[1] > 0
                 && r.imu_hz > 0
                 && s.scans > 0
-                && !s.view.grid.is_empty()
-                && !s.linux.is_empty()
-                && !s.stm.is_empty() =>
+                && !s.map.grid.is_empty()
+                && !s.consoles.linux.is_empty()
+                && !s.consoles.stm.is_empty() =>
             {
                 Act::ShowMechanics
             }
             4 if model_shown => Act::Play,
-            5 if s.paused => return self.note_pause(r.ticks),
-            6 if s.paused && r.ticks == self.held => Act::Play,
-            7 if !s.paused && r.ticks > self.held => Act::Stop,
+            5 if s.paused => return self.note_pause(s.ticks()),
+            6 if s.paused && s.ticks() == self.held => Act::Play,
+            7 if !s.paused && s.ticks() > self.held => Act::Stop,
             8 if !s.running() => {
                 if !s.config.record.as_os_str().is_empty() {
                     s.verify_recording(s.config.power).expect("recording");

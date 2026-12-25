@@ -61,3 +61,39 @@ fn the_engine_alone_reads_descriptions() {
     }
     assert!(read.is_empty(), "{read:#?}");
 }
+
+/// What a view draws comes as the engine's Rust types: the portable code takes
+/// no C function of the engine.
+#[test]
+fn no_c_function_of_the_engine_is_declared() {
+    let mut found = Vec::new();
+    declarations(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut found,
+    );
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+fn declarations(folder: &Path, found: &mut Vec<String>) {
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            declarations(&path, found);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            let text = fs::read_to_string(&path).unwrap();
+            for (number, line) in text.lines().enumerate() {
+                if ["extern \"C\"", "link_name", "sweepersim_native"]
+                    .iter()
+                    .any(|mark| line.contains(mark))
+                {
+                    found.push(format!(
+                        "{}:{}: {}",
+                        path.display(),
+                        number + 1,
+                        line.trim()
+                    ));
+                }
+            }
+        }
+    }
+}

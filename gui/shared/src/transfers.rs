@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The transfers on the buses and the edges of the pins that the analyzer and
+//! the MCU's diagram draw, from the pin rows, and the spans in which none were
+//! asked for.
+use crate::timeline::CHANNEL_COUNT;
+use std::collections::VecDeque;
+use sweepersim_engine::{host::PinRow, view::events_csv};
+
+/// Rows retained for the analyzer, as many as the macOS app keeps: a busy board
+/// produces tens of thousands a second.
+const HISTORY: usize = 2_000_000;
+
+/// One transfer: the MCU tick, the analyzer's channel, the value and the reply.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Event(pub u64, pub usize, pub u64, pub u64);
+
+#[derive(Default)]
+pub(crate) struct Transfers {
+    pub events: VecDeque<Event>,
+    /// Transfers of each channel since the start.
+    pub counts: [u64; CHANNEL_COUNT],
+    /// The spans (MCU ticks) in which the run was not asked for transfers.
+    pub gaps: Vec<(u64, Option<u64>)>,
+}
+
+/// The analyzer's channel of the pin channel `name`, which is `slot.pin` or the
+/// pin alone; none it does not draw.
+fn channel(name: &str) -> Option<usize> {
+    const PINS: [&str; 12] = [
+        "usart1.tx",
+        "usart2.tx",
+        "usart2.rx",
+        "spi2",
+        "imu.drdy",
+        "encoder.left",
+        "encoder.right",
+        "panel.keys",
+        "bumpers",
+        "uart0.tx",
+        "uart0.rx",
+        "scanner",
+    ];
+    let at = PINS.iter().position(|pin| {
+        name.strip_suffix(pin)
+            .is_some_and(|slot| slot.is_empty() || slot.ends_with('.'))
+    })?;
+    Some(at + 1)
+}
+
+impl Transfers {
+    /// `channels` names the channel ids of the rows.
+    pub(crate) fn take(&mut self, rows: &[PinRow], channels: &[String]) {
+        for row in rows {
+            let name = channels
+                .get(row.channel as usize)
+                .map_or("", String::as_str);
+            let Some(channel) = channel(name) else {
+                continue;
+            };
+            // The scanner's bytes are told a burst at a time.
+            let count = if channel == 12 {
+                u64::from(row.reply)
+            } else {
+                1
+            };
+            self.counts[channel] = self.counts[channel].saturating_add(count);
+            if self.events.len() == HISTORY {
+                self.events.pop_front();
+            }
+            self.events
+                .push_back(Event(row.tick, channel, row.value.into(), row.reply.into()));
+        }
+    }
+
+    /// Note that transfers are asked for from the MCU tick `now`, or no more.
+    pub(crate) fn mark_tracing(&mut self, on: bool, now: u64) {
+        match self.gaps.last_mut() {
+            Some(gap) if on && gap.1.is_none() => gap.1 = Some(now.max(gap.0)),
+            Some(gap) if !on && gap.1.is_none() => {}
+            last if !on => {
+                let from = last.and_then(|g| g.1).unwrap_or(0).max(now);
+                self.gaps.push((from, None));
+            }
+            _ => {}
+        }
+    }
+
+    /// The tick of the newest transfer.
+    pub(crate) fn newest(&self) -> u64 {
+        self.events.back().map_or(0, |e| e.0)
+    }
+}
+
+pub(crate) fn csv<'a>(events: impl Iterator<Item = &'a Event>) -> String {
+    events_csv(events.map(|e| [e.0, e.1 as u64, e.2, e.3])).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unrecorded_spans_open_and_close_once() {
+        let mut transfers = Transfers::default();
+        transfers.mark_tracing(true, 1);
+        transfers.mark_tracing(false, 5);
+        transfers.mark_tracing(false, 7);
+        transfers.mark_tracing(true, 9);
+        transfers.mark_tracing(false, 3);
+        assert_eq!(transfers.gaps, [(5, Some(9)), (9, None)]);
+    }
+
+    #[test]
+    fn pins_are_counted_and_listed_by_the_channel_they_are_on() {
+        let channels = ["mcu.usart1.tx", "ap.scanner", "ap.supply", "bumpers"].map(String::from);
+        let row = |tick, channel, value, reply| PinRow {
+            tick,
+            channel,
+            value,
+            reply,
+            ..PinRow::default()
+        };
+        let mut transfers = Transfers::default();
+        transfers.take(
+            &[
+                row(1, 0, 65, 0),
+                row(2, 1, 1, 127),
+                row(3, 2, 0, 3300),
+                row(4, 3, 1, 0),
+            ],
+            &channels,
+        );
+        assert_eq!(
+            (
+                transfers.counts[1],
+                transfers.counts[12],
+                transfers.counts[9]
+            ),
+            (1, 127, 1)
+        );
+        assert_eq!(transfers.events.len(), 3);
+        let text = csv(transfers.events.iter());
+        assert_eq!(text.lines().count(), 4);
+        assert!(text.contains("LiDAR UART,1,127") && !text.contains("3300"));
+    }
+}

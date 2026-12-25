@@ -54,7 +54,7 @@ assets.rs|Ground
 assets.rs|Indicator
 settings.rs|The test firmware has started 
 # The kernel file of a boot directory.
-session.rs|Image
+launch.rs|Image
 # Toolkit names: a font and accelerators; key combinations of the GTK shortcut list.
 Adwaita Sans
 <Control>

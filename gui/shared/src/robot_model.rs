@@ -2,12 +2,13 @@
 //! A robot's 3D model: its joints' poses, the camera round it and the preview.
 pub use crate::assets::*;
 use crate::strings as s;
-use crate::{background::Pending, ffi::*, root, Result};
+use crate::{background::Pending, root, Result};
 pub use glam::{Mat4, Vec3};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
 };
+use sweepersim_engine::{host::PhysicsRow, view::rig_pose};
 
 enum Slot {
     Reading(Pending<Result<Arc<Model>>>),
@@ -49,13 +50,11 @@ impl Model {
     }
     pub fn pose(
         &self,
-        frame: &Physics,
+        frame: &PhysicsRow,
         live: bool,
         seconds: [f64; 2],
     ) -> Result<([Mat4; 18], bool)> {
-        let neutral = Physics {
-            abi: 1,
-            size: 232,
+        let neutral = PhysicsRow {
             model: self.id,
             ..Default::default()
         };
@@ -64,25 +63,16 @@ impl Model {
         } else {
             &neutral
         };
-        let mut out = [[0f32; 16]; 18];
-        let result = unsafe {
-            view_rig(
-                self.id,
-                p,
-                (live && p.sequence != 0) as u32,
-                self.pivots.as_ptr().cast(),
-                self.figures.rpm[0],
-                self.figures.rpm[1],
-                seconds[0],
-                seconds[1],
-                out.as_mut_ptr().cast(),
-                18,
-            )
-        };
-        if result < 0 {
-            return Err(s::fault_joint_transform_failed());
-        }
-        Ok((out.map(|a| Mat4::from_cols_array(&a)), result == 1))
+        let (out, light) = rig_pose(
+            self.id,
+            p,
+            live && p.sequence != 0,
+            &self.pivots,
+            self.figures.rpm,
+            seconds,
+        )
+        .ok_or_else(s::fault_joint_transform_failed)?;
+        Ok((out.map(|a| Mat4::from_cols_array(&a)), light))
     }
 }
 pub fn triangle(data: &mut Vec<[f32; 9]>, tri: &[f32], rgb: [f32; 3]) {
@@ -159,7 +149,7 @@ impl Camera {
         self,
         model: &Model,
         aspect: f32,
-        p: &Physics,
+        p: &PhysicsRow,
         live: bool,
         time: [f64; 2],
         gl_depth: bool,
@@ -228,11 +218,11 @@ impl Model {
             subject: 0,
             ..Default::default()
         };
-        let seconds = [s.view.stats.brush_seconds; 2];
-        let frame = robot.frame(self, 1., &s.view.motion, s.running(), seconds, false)?;
-        let live = s.live;
-        let world = Mat4::from_translation(Vec3::new(live.x as f32, live.y as f32, 0.))
-            * Mat4::from_rotation_z(live.yaw as f32)
+        let seconds = [s.motion.stats().brush_seconds; 2];
+        let frame = robot.frame(self, 1., &s.motion.latest, s.running(), seconds, false)?;
+        let [x, y, yaw] = s.live.pose.map(|v| v as f32);
+        let world = Mat4::from_translation(Vec3::new(x, y, 0.))
+            * Mat4::from_rotation_z(yaw)
             * Mat4::from_scale(Vec3::splat(0.001));
         Ok(frame.links.map(|link| link.map(|joint| world * joint)))
     }
@@ -259,7 +249,7 @@ impl Preview {
         self.elapsed = [0.; 2]
     }
     pub fn active(camera: Camera, s: &crate::Session) -> bool {
-        camera.model != 0 && camera.model != s.view.motion.model
+        camera.model != 0 && camera.model != s.motion.latest.model
     }
     pub fn advance(&mut self, camera: Camera, s: &crate::Session, dt: f64) {
         if Self::active(camera, s) {
@@ -274,7 +264,7 @@ impl Preview {
         if Self::active(camera, s) {
             self.elapsed
         } else {
-            [s.view.stats.brush_seconds; 2]
+            [s.motion.stats().brush_seconds; 2]
         }
     }
 }

@@ -167,9 +167,9 @@ impl Screen {
                 let (w, h) = self.sim.scene.extent();
                 let r = self.sim.live;
                 for (id, max, value) in [
-                    ("PosX", w, r.x),
-                    ("PosY", h, r.y),
-                    ("Heading", 360., r.yaw.to_degrees()),
+                    ("PosX", w, r.pose[0]),
+                    ("PosY", h, r.pose[1]),
+                    ("Heading", 360., r.pose[2].to_degrees()),
                 ] {
                     let field = get::<NumberBox>(&self.root, id)?;
                     field.SetMaximum(max)?;

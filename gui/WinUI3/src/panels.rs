@@ -148,8 +148,8 @@ impl Screen {
         self.show("RobotKeys", !bench)?;
         let model = self
             .sim
-            .view
             .motion
+            .latest
             .model
             .clamp(1, sweepersim_gui_shared::robot_model::MAX_ID);
         let name = sweepersim_gui_shared::robot_model::title(model);
