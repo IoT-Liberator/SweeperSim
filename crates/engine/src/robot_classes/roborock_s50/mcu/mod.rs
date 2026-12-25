@@ -290,11 +290,8 @@ impl McuHalf {
             self.tx_count += 1;
             if let Some(frame) = self.wire.push(byte) {
                 if let Some(m) = &mut self.motion {
-                    if let Some(bytes) = frame.special() {
-                        m.inputs.log(self.ticks, bytes);
-                    }
                     for field in frame.tlvs() {
-                        m.inputs.record(self.ticks, field.kind, field.value);
+                        m.inputs.record(field.kind, field.value);
                     }
                 }
                 for tlv in frame.tlvs() {

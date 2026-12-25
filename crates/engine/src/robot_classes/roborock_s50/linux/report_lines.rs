@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A [`Report`] as a line: the text of an app's run and of logged events.
+//! A [`Report`] as a line, for the events that log one.
 
 use super::{python_bool, Report, Scanner, MCU_BOOT};
 use crate::{
@@ -197,27 +197,14 @@ pub(crate) fn line(report: &Report) -> String {
             "SYNC parallel slices={slices} with_ap_bytes={with_ap_bytes} caught_up={caught_up} \
              ap_waited={ap_waited_s:.3}s mcu_host={mcu_host_s:.3}s"
         ),
-        Report::Paused(on) => format!("CONTROL_PAUSE {}", if *on { "on" } else { "off" }),
-        Report::Tracing(on) => format!("CONTROL_TRACE {}", if *on { "on" } else { "off" }),
         Report::Key { key, acknowledged } => format!("CONTROL_KEY key={key} ack={acknowledged}"),
         Report::Uart0Queued { count, .. } => format!("CONTROL_UART0 queued={count}"),
         Report::Uart0Drained => "CONTROL_UART0 drained".into(),
-        Report::RobotMapEvery(Some(seconds)) => format!("CONTROL_ROBOT_MAP every={seconds:.3}"),
-        Report::RobotMapEvery(None) => "CONTROL_ROBOT_MAP off".into(),
         Report::Refused { why, .. } => format!("CONTROL_ERROR {why}"),
     }
 }
 
 /// Write `report` as its line, in one write: the reader may be a callback into
 /// another runtime.
-pub(crate) fn write_line(out: &mut dyn std::io::Write, report: &Report) -> Result<(), String> {
-    if matches!(report, Report::MapRead(_)) {
-        return Ok(());
-    }
-    let mut text = line(report);
-    text.push('\n');
-    out.write_all(text.as_bytes()).map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
 mod tests;

@@ -30,9 +30,6 @@ pub(crate) struct Options {
     /// the scene.
     pub record_slam: Option<(PathBuf, String)>,
     pub robot_map: MapRequest,
-    /// The MCU alone tells its state on the observer, a line of JSON at each
-    /// sample, pause and input.
-    pub state_lines: bool,
     /// The MCU alone: nothing stands in for the Linux processor on its link.
     pub without_stand_in: bool,
 }

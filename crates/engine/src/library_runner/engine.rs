@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The robot with libraries for processors, on the shared physics in 1 ms
-//! steps, and the text protocol of the apps around it.
+//! steps.
 
 use crate::{
     processor::allwinner_r16::AP_CLOCK,
@@ -11,13 +11,11 @@ use crate::{
 };
 use std::{
     ffi::c_void,
-    fmt::Write as _,
-    io::Write,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-/// Observer cadence of the observer text: rays every 40 ms, pose every 200 ms.
+/// Rays are handed on every 40 ms, the pose is published every 200 ms.
 pub(crate) const SCAN_MS: u64 = 40;
 pub(crate) const POSE_MS: u64 = 200;
 
@@ -713,69 +711,35 @@ fn beams(
     Ok(())
 }
 
-/// World-space ray row of the observer text, as the scanner formats it.
-pub(crate) fn ray_row(ray: &lidar::Ray, out: &mut String) {
-    let [ox, oy] = ray.origin;
-    let [x, y] = ray.end;
-    let _ = write!(out, "[{},{},{ox:.8},{oy:.8},{x:.8},{y:.8},{}]", ray.tick, ray.bin, ray.distance);
-}
-
-/// The observer lines of the text protocol: the latest world-space ray of
-/// every bin each 40 ms, the pose with the ray count each 200 ms and, when
-/// traced, a row of `MCU_EVENTS` for each change of the keys (id 8) or the
-/// bumpers (id 9) that the libraries read.
+/// What an app draws of a tick beside the events: the latest world-space ray
+/// of every bin each 40 ms and, when traced, the pins of each change of the
+/// keys (id 8) or the bumpers (id 9) that the libraries read.
 #[derive(Default)]
-pub(crate) struct ObserverText {
-    observer_rays: std::collections::BTreeMap<u64, lidar::Ray>,
-    rays: u64,
+pub(crate) struct Drawing {
+    rays: std::collections::BTreeMap<u64, lidar::Ray>,
     /// Keys and bumpers as of the latest tick.
     inputs: [u32; 2],
 }
 
-impl ObserverText {
-    pub(crate) fn after_tick(
-        &mut self, report: &TickReport, trace: bool, out: &mut dyn Write, posted: &crate::host::Posted,
-    ) -> Result<(), String> {
+impl Drawing {
+    pub(crate) fn after_tick(&mut self, report: &TickReport, trace: bool, posted: &crate::host::Posted) {
         let inputs = [report.seen.keys, report.seen.bumper];
         for ((id, value), old) in [8, 9].into_iter().zip(inputs).zip(self.inputs) {
             if trace && value != old {
-                writeln!(out, "MCU_EVENTS [[{},{id},{value},0]]", report.seen.tick).map_err(|e| e.to_string())?;
                 posted.pins(&[[report.seen.tick, id, u64::from(value), 0]], crate::tick::ns);
             }
         }
         self.inputs = inputs;
         for ray in report.rays {
-            // World-space rows stay on the observer side.
-            self.observer_rays.insert(ray.bin, *ray);
+            self.rays.insert(ray.bin, *ray);
         }
-        self.rays += report.rays.len() as u64;
-        let elapsed = report.ms + 1;
-        if elapsed % SCAN_MS == 0 {
-            // Emit the latest world-space measurement for every bin
-            // observed in this interval, including misses.
-            let sweep: Vec<lidar::Ray> = self.observer_rays.values().copied().collect();
+        if (report.ms + 1) % SCAN_MS == 0 {
+            // The latest measurement of every bin observed in this interval,
+            // misses included.
+            let sweep: Vec<lidar::Ray> = self.rays.values().copied().collect();
             posted.scan(&sweep);
-            let recent: Vec<String> = sweep
-                .iter()
-                .map(|ray| {
-                    let mut row = String::with_capacity(96);
-                    ray_row(ray, &mut row);
-                    row
-                })
-                .collect();
-            writeln!(out, "SCAN_RAYS [{}]", recent.join(","))
-                .map_err(|e| e.to_string())?;
-            out.flush().map_err(|e| e.to_string())?;
-            self.observer_rays.clear();
+            self.rays.clear();
         }
-        if elapsed % POSE_MS == 0 {
-            let [x, y, yaw] = report.pose;
-            writeln!(out, "POSE x={x:.4} y={y:.4} yaw={yaw:.4} rays={}", self.rays)
-                .map_err(|e| e.to_string())?;
-            out.flush().map_err(|e| e.to_string())?;
-            self.rays = 0;
-        }
-        Ok(())
     }
 }
 

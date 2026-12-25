@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The S50 as a session drives it, with its two chips emulated or register
 //! libraries in their places: the halves are turned one slice at a time and what
-//! they report is told as events and, for the apps, as lines of text.
+//! they report is told as events and, for the apps, posted as readouts.
 
 use super::{events::Reader, halves::Halves, link::Mcu, mcu::thread::McuThread, BUTTONS};
 use crate::{
@@ -16,13 +16,11 @@ use crate::{
     slam::AP_HZ,
     tick,
 };
-use std::{io::Write, num::NonZeroU64, path::PathBuf, sync::Arc};
+use std::{num::NonZeroU64, path::PathBuf, sync::Arc};
 
 /// What the reports of the Linux half add up to.
 struct Told {
     reader: Reader,
-    /// The apps' text goes here.
-    observer: Option<Box<dyn Write + Send>>,
     scene: Arc<SceneState>,
     /// The processor slots: the Linux one, then the motion one.
     slots: [String; 2],
@@ -45,10 +43,6 @@ impl Told {
     fn report(&mut self, ap_ticks: u64, report: &Report, out: &mut Vec<Happening>) -> Result<(), String> {
         let outcome = self.reader.read(ap_ticks, report);
         self.post(report);
-        // The board view is published as signals only.
-        if let (Some(observer), false) = (&mut self.observer, matches!(report, Report::Sense { .. })) {
-            linux::write_report_line(observer, report)?;
-        }
         for happening in &outcome.events {
             match &happening.event {
                 Event::Truth(truth) => (self.truth, self.show) = (truth.clone(), true),
@@ -223,7 +217,6 @@ impl Running {
             halves,
             told: Told {
                 reader: Reader::new(map_dir, slots.clone(), ticket),
-                observer: setup.observer.take(),
                 truth: start,
                 scene: setup.scene_state.clone(),
                 slots,
@@ -286,9 +279,6 @@ impl Running {
         let landed = if failed { Ok(()) } else { self.drive(out, |halves, listener| halves.land(listener)) };
         let summary = self.drive(out, |halves, listener| halves.summary(listener));
         let recorded = self.halves.linux.finish_recording();
-        if let Some(observer) = &mut self.told.observer {
-            let _ = observer.flush();
-        }
         landed.and(summary).and(recorded)
     }
 

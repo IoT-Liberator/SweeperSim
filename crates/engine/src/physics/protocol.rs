@@ -134,9 +134,7 @@ pub struct Snapshot {
     /// thread still has to apply at the end of an interval.
     #[allow(dead_code)]
     pub pending: Vec<Event>,
-    /// Pre-rendered lidar JSON fragment (empty when no scene loaded).
-    pub lidar_json: String,
-    /// The samples of `lidar_json`.
+    /// The samples since the scan was last cleared.
     pub rays: Vec<lidar::Ray>,
     /// The turn it draws for a turntable at a standstill, if one is due.
     pub preview: Vec<lidar::Ray>,

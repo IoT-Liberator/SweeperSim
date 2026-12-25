@@ -56,9 +56,6 @@ fn a_ray_out_of_the_scanners_range_is_refused() {
     beams(&vec![ray(1, 1.0); 9]).unwrap();
     assert!(beams(&[ray(360, 1.0)]).is_err());
     assert!(beams(&[ray(1, 6.5)]).is_err());
-    let mut row = String::new();
-    ray_row(&ray(3, 0.25), &mut row);
-    assert_eq!(row, "[160000,3,0.00000000,0.00000000,1.00000000,0.00000000,0.25]");
 }
 
 /// The engine with one library of `tests/firmware` as the whole S50, in a

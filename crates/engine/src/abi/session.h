@@ -17,7 +17,7 @@
    An app lists the robots (catalog), opens a session for one, commands "start"
    and then "resume", draws what it reads, and commands "stop" before close.
 
-   What an app draws comes in two shapes, but for the text (below).
+   What an app draws comes in two shapes.
    Histories are rows in order of time. A reader passes its cursor, 0 at first
    and then the value the last read stored in *next; each kind has a cursor of
    its own. A run waits for no reader: the oldest rows go, and *next - after -
@@ -107,7 +107,7 @@ int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session
      {"trace": bool}            tell the MCU's transfers
      {"robot_map": seconds | null}   how often the robot's own map is told
      "info"
-     "stop"                     end the run, close its files and its text
+     "stop"                     end the run and close its files
    The reply is {"state": "created"|"paused"|"running"|"stopped"|"failed",
    "robot": name, "ns": virtual time reached, "error": sentence or null}.
    "error" says why the run failed, or, in the reply to "stop" and after, why
@@ -127,17 +127,8 @@ int32_t sweepersim_wait_v1(sweepersim_session *session, uint64_t after, uint64_t
    and a buffer of rows is aligned to 8 bytes. Times named ns are virtual time
    in nanoseconds since the start; places are the scene's metres, angles are
    radians counterclockwise, unless a row says otherwise. Fields named
-   reserved are 0. The capacity of a read counts rows, or bytes for the text
-   and the robot's map. */
-
-/* Neither shape, but a stream of bytes: the run's text, the lines an app draws
-   from. For an MCU alone, one line of JSON state at each sample, pause and
-   input. Returns bytes; *next is after plus them. It waits until there is some
-   and returns 0 when the run has ended and everything was read. `after` is 0
-   at first and then the last *next. Once somebody has read it, the run waits
-   for a text that lags, but no command does. An app that draws from the rows
-   does not read it. */
-#define SWEEPERSIM_READ_TEXT 1u
+   reserved are 0. The capacity of a read counts rows, or bytes for the robot's
+   map. */
 
 /* History of sweepersim_pose_v1: where the robot truly is. */
 #define SWEEPERSIM_READ_POSES 2u
@@ -451,11 +442,11 @@ typedef struct {
     double dock_m, dock_rad;         /* from seated; -1 without a station */
 } sweepersim_derived_v1;
 
-/* Fill rows with up to capacity rows of `kind` (for the text, bytes) from the
+/* Fill rows with up to capacity rows of `kind` from the
    cursor `after`, and store the next cursor or the revision in *next, as
-   above. Returns how many rows (bytes for the text and the map), -1 for
+   above. Returns how many rows (bytes for the map), -1 for
    invalid arguments, an unknown kind, a cursor no read has given or a buffer
-   too small for a latest state, -2 if the engine panicked. Only the text waits
+   too small for a latest state, -2 if the engine panicked. 
    for the run. */
 int32_t sweepersim_read_v1(sweepersim_session *session, uint32_t kind, uint64_t after,
     void *rows, uint32_t capacity, uint64_t *next);

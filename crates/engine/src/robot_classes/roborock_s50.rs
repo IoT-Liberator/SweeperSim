@@ -12,7 +12,7 @@ pub(crate) mod link;
 pub(crate) mod mcu;
 mod options;
 mod session;
-pub(crate) mod state_text;
+mod peripheral_words;
 
 pub(crate) use options::{MapRequest, Options};
 

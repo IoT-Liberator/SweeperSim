@@ -41,7 +41,6 @@ fn setup(processors: Processors) -> Setup {
         readouts: Default::default(),
         battery_soc: None,
         trace: false,
-        observer: None,
         telemetry: None,
         pace: Pace::Maximum,
         scheduled: Vec::new(),

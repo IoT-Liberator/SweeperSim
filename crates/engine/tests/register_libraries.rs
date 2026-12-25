@@ -11,10 +11,13 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use sweepersim_engine::{host::AppSession, session::*};
+use sweepersim_engine::{
+    host::{AppSession, McuRow, MCU_READY},
+    session::*,
+};
 
 fn library_file(name: &str) -> PathBuf {
     let dir = env::var_os("SWEEPERSIM_REGISTERS_DIR")
@@ -222,8 +225,31 @@ fn cli_rejects_conflicting_slot_owners_before_loading_any_artifact() {
     }
 }
 
+/// A run's recording, kept where the test reads it.
+#[derive(Clone, Default)]
+struct Recording(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Recording {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The MCU alone is up and nothing holds it.
+fn ready(run: &AppSession) -> Result<(), String> {
+    let mut rows = [McuRow::default()];
+    run.mcu(0, &mut rows).ok_or("no state of the MCU")?;
+    assert!(rows[0].flags & MCU_READY != 0, "not ready");
+    assert_eq!(rows[0].why[0], 0, "the MCU was refused something");
+    Ok(())
+}
+
 /// A session as an app drives it, run to its end or to the refusal of one of
-/// its calls; its text and why it failed.
+/// its calls; its recording and why it failed.
 fn app_run(
     robot: &str,
     slots: Vec<(&str, SlotImage)>,
@@ -235,21 +261,13 @@ fn app_run(
     let mut config = AppSession::config(robot, scene, slots)?;
     config.pace = Pace::Maximum;
     change(&mut config);
-    let run = Arc::new(AppSession::open(config, Default::default(), None)?);
-    let reader = {
-        let run = run.clone();
-        std::thread::spawn(move || {
-            let (mut text, mut buffer) = (Vec::new(), vec![0; 1 << 16]);
-            while let Some(count @ 1..) = run.read(text.len() as u64, &mut buffer) {
-                text.extend_from_slice(&buffer[..count]);
-            }
-            String::from_utf8(text).unwrap()
-        })
-    };
+    let run = AppSession::open(config, Default::default(), None)?;
+    let events = Recording::default();
+    run.record_events(Box::new(events.clone()))?;
     let driven = drive(&run);
     let ended = run.stop()?;
-    let text = reader.join().unwrap();
     driven?;
+    let text = String::from_utf8(events.0.lock().unwrap().clone()).unwrap();
     Ok((text, ended.error))
 }
 
@@ -324,11 +342,11 @@ fn firmware_without_a_banner_runs() {
     fs::write(&image, echo()).unwrap();
     let step = |run: &AppSession| {
         run.start()?;
-        run.step(VirtualDuration(10_000_000))
+        run.step(VirtualDuration(10_000_000))?;
+        ready(run)
     };
-    let (text, error) = app_run("roborock_s50", vec![("mcu", own(&image))], |_| {}, step).unwrap();
+    let (_, error) = app_run("roborock_s50", vec![("mcu", own(&image))], |_| {}, step).unwrap();
     assert_eq!(error, None);
-    assert!(text.contains("\"ready\":true") && text.contains("\"error\":null"), "{text}");
 }
 
 #[test]

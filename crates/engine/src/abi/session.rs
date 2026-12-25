@@ -21,7 +21,6 @@ use std::{
 const OK: c_int = 0;
 const FAILED: c_int = 1;
 const PANIC: c_int = -1;
-const READ_TEXT: u32 = 1;
 const READ_POSES: u32 = 2;
 const READ_TRAIL: u32 = 3;
 const READ_SIGNALS: u32 = 4;
@@ -319,10 +318,6 @@ pub unsafe extern "C" fn sweepersim_read_v1(
         }
         // SAFETY (each): `capacity` rows of `kind`, by the caller's promise.
         let read = match kind {
-            READ_TEXT => {
-                let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<u8>(), capacity as usize) };
-                open.read(after, out).map(|count| (count, after + count as u64))
-            }
             READ_POSES => unsafe { typed(rows, capacity, |out| open.poses(after, out)) },
             READ_TRAIL => unsafe { typed(rows, capacity, |out| open.trail(after, out)) },
             READ_SIGNALS => unsafe { typed(rows, capacity, |out| open.signals(after, out)) },

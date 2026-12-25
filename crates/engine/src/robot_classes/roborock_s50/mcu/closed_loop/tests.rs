@@ -545,7 +545,6 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
     let trial = |slot: Option<&latest_io::Slot>| {
         let (mut bench, sink) = traced_bench();
         fit_imu(&mut bench);
-        let mut text = String::new();
         let end = 800 * physics::SPAN;
         while bench.ticks < end {
             bench.advance_motion(true);
@@ -562,16 +561,11 @@ fn robot_live_concurrent_reader_changes_no_board_events_or_output_bytes() {
                 }
             }
             bench.watch_pins();
-            if bench.ticks % (40 * physics::SPAN) == 0 {
-                let m = bench.motion.as_ref().unwrap();
-                m.describe(&bench.world, &mut text);
-                m.inputs.describe(&crate::robot::s50().cliff, &mut text);
-            }
             bench.ticks = bench.deadline(end);
         }
         assert_eq!(bench.motion.as_ref().unwrap().inputs.bumper(), 3);
         let trace = sink.0.lock().unwrap().clone();
-        (bench.events, text, trace)
+        (bench.events, trace)
     };
 
     let without = trial(None);
@@ -780,13 +774,11 @@ fn queued_inputs_apply_at_their_ticks_across_interval_ends() {
     let (w, c) = (whole.motion.as_ref().unwrap(), cut.motion.as_ref().unwrap());
     // Encoder edges as the bench logged them, at their own ticks.
     assert_eq!(whole.events, cut.events);
-    assert_eq!(w.inputs.changes, c.inputs.changes);
     assert_eq!((w.pulses, w.inputs.bumper()), (c.pulses, c.inputs.bumper()));
     let edges = whole.events.iter().filter(|e| e[1] == 6 && e[2] == 1).count() as u64;
     println!(
-        "{ends} interval ends; {edges} left pulses, switches {:02b}, changes {:?}",
-        w.inputs.bumper(),
-        w.inputs.changes
+        "{ends} interval ends; {edges} left pulses, switches {:02b}",
+        w.inputs.bumper()
     );
     assert!(edges > 100 && edges == w.pulses[0]);
     assert_eq!(w.inputs.bumper(), 0b11, "the robot reached the wall");
@@ -916,7 +908,7 @@ fn a_bumper_contact_reaches_the_pins_at_its_stamped_tick() {
         assert!(stops.iter().filter(|s| s.tick < event.tick).all(|s| s.pins[side]));
         assert!(stops.iter().filter(|s| s.tick >= event.tick).all(|s| !s.pins[side]));
     }
-    println!("pressed at {pressed:?}, bumper changes {:?}", bench.motion.as_ref().unwrap().inputs.changes);
+    println!("pressed at {pressed:?}");
 }
 
 #[test]

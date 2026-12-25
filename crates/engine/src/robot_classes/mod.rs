@@ -29,7 +29,7 @@ use crate::{
         VirtualTime,
     },
 };
-use std::{collections::BTreeMap, io::Write, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Why an emulated MCU does not take another kind of image.
 pub(crate) const RAW_MCU_IMAGE_ONLY: &str = "the emulated MCU loads a raw flash image today; ELF and HEX are not wired yet";
@@ -61,8 +61,6 @@ pub(crate) struct Setup {
     pub readouts: Arc<Readouts>,
     pub battery_soc: Option<f64>,
     pub trace: bool,
-    /// The apps' observer text goes here.
-    pub observer: Option<Box<dyn Write + Send>>,
     /// Where telemetry is recorded.
     pub telemetry: Option<Recorder>,
     /// The wall-clock pace asked for, for a robot that holds it by itself.

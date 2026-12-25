@@ -236,12 +236,8 @@ impl Reader {
             | Report::Uart0Queued { .. }
             | Report::Uart0Drained
             | Report::Refused { .. } => out.events.push(self.log(report)),
-            // The replies of the apps' text to their own commands, which the
-            // reader of those lines writes itself.
-            Report::Paused(_)
-            | Report::Tracing(_)
-            | Report::RobotMapEvery(_)
-            | Report::MapRead(_) => {}
+            // Posted to an app as it stands.
+            Report::MapRead(_) => {}
         }
         out
     }

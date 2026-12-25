@@ -5,7 +5,7 @@
 use super::{
     events::Reader,
     mcu::{self, McuHalf},
-    state_text,
+    peripheral_words::peripheral_words,
     BUTTONS,
 };
 use crate::{
@@ -20,12 +20,13 @@ use crate::{
     session::*,
     tick,
 };
-use std::{collections::BTreeMap, io::Write, num::NonZeroU64, sync::Arc};
+use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
 
 pub(super) struct Alone {
     half: McuHalf,
     opts: mcu::Options,
-    state: Option<StateText>,
+    /// What an app's bench keeps between two looks; none without an app.
+    bench: Option<Bench>,
     /// The fault the chip of an app's bench stopped on. The bench stays, with
     /// the chip to be read, and does not run on.
     halted: Option<String>,
@@ -55,15 +56,13 @@ pub(super) struct Alone {
     refused: Option<String>,
 }
 
-/// The chip's state for an app, a line of JSON at each sample, pause and input.
-/// Each tells what happened since the line before it.
-struct StateText {
-    out: Box<dyn Write + Send>,
+/// Each look of an app's bench tells what happened since the one before.
+struct Bench {
     /// How many of the chip's events a session has been told.
     told: usize,
-    /// The chip's tick at the last line.
-    written: Option<u64>,
-    /// Why the robot could not be put into its scene, until a line says it.
+    /// The chip's tick at the last look.
+    looked: Option<u64>,
+    /// Why the robot could not be put into its scene, until a look says it.
     refused: Option<String>,
 }
 
@@ -100,13 +99,8 @@ impl Alone {
             ClassOptions::RoborockS50(options) => options,
             ClassOptions::None => Default::default(),
         };
-        let (board_view, state_lines) = (options.board_view, options.state_lines);
-        let mut state = setup.observer.take().filter(|_| state_lines).map(|out| StateText {
-            out,
-            told: 0,
-            written: None,
-            refused: None,
-        });
+        let board_view = options.board_view;
+        let mut bench = setup.readouts.posted.is_kept().then(|| Bench { told: 0, looked: None, refused: None });
         let opts = mcu::Options { external: options.without_stand_in, image, ram_kib: 64 };
         let mut half = McuHalf::load(&opts, robot)?;
         half.world.standalone = true;
@@ -120,14 +114,14 @@ impl Alone {
             scene.edge,
             &scene.ground,
         );
-        match (placed, &mut state) {
+        match (placed, &mut bench) {
             (Ok(()), _) => {}
             // An app is told why and keeps the chip, without a scene.
-            (Err(refused), Some(state)) => state.refused = Some(refused),
+            (Err(refused), Some(bench)) => bench.refused = Some(refused),
             (Err(refused), None) => return Err(refused),
         }
-        // A look takes the rays; an app's first text keeps them.
-        if state.is_none() {
+        // A look takes the rays; an app's first look keeps them.
+        if bench.is_none() {
             half.world.observe(half.ticks);
         }
         if let Some(soc) = setup.battery_soc {
@@ -145,7 +139,7 @@ impl Alone {
         Ok(Self {
             half,
             opts,
-            state,
+            bench,
             halted: None,
             reader: Reader::new(None, crate::host::board_slots(setup.robot()), None),
             slot,
@@ -165,25 +159,16 @@ impl Alone {
         })
     }
 
-    /// Write a line of the chip's state at its present tick; where the robot
-    /// stands then, if it moves.
-    fn write_state(&mut self) -> Option<[f64; 3]> {
-        let Some(state) = &mut self.state else { return None };
+    /// Look at the chip and its body at the present tick for an app; where the
+    /// robot stands then, if it moves.
+    fn look(&mut self) -> Option<[f64; 3]> {
+        let Some(bench) = &mut self.bench else { return None };
         let half = &mut self.half;
-        let snapshot = half.world.is_moving().then(|| {
-            let snapshot = half.world.snapshot(half.ticks);
-            if let Some(m) = &mut half.motion {
-                m.inputs.set_compression(snapshot.compression);
-            }
-            snapshot
-        });
-        let refused = state.refused.take();
+        let snapshot = half.world.is_moving().then(|| half.world.snapshot(half.ticks));
+        let refused = bench.refused.take();
         if refused.is_some() {
             self.refused.clone_from(&refused);
         }
-        let mut text = String::new();
-        let error = self.halted.as_deref().or(refused.as_deref());
-        state_text::snapshot(half, true, error, snapshot.as_ref(), &mut text);
         if let Some(snapshot) = &snapshot {
             self.scanner_rpm = snapshot.scanner_hz.map(|hz| hz * 60.0);
             if !snapshot.preview.is_empty() {
@@ -191,19 +176,15 @@ impl Alone {
             }
             self.readouts.posted.scan(&snapshot.rays);
         }
-        // What no look has told yet: the text keeps the events until the next
-        // line, the rows take them now.
-        self.readouts.posted.pins(&half.events[state.told..], tick::ns);
+        // What no report has told yet: the rows take it now.
+        self.readouts.posted.pins(&half.events[bench.told..], tick::ns);
         post_reports(&self.readouts.posted, half);
-        // A reader that is gone takes nothing from the run.
-        let _ = state.out.write_all(text.as_bytes());
-        state.written = Some(half.ticks);
-        state.told = 0;
+        bench.looked = Some(half.ticks);
+        bench.told = 0;
         half.events.clear();
         half.resets.clear();
         if let Some(m) = &mut half.motion {
             m.reports.clear();
-            m.inputs.changes.clear();
         }
         if half.world.has_room() {
             half.world.clear_scan();
@@ -302,7 +283,7 @@ impl Alone {
             .map(|(name, value)| ValueRow::new(name, value))
             .collect();
         registers.push(ValueRow::new("vtor", u64::from(half.chip.mcu.periph_read(0xe000_ed08, 4))));
-        for (name, value) in state_text::peripheral_words(half, true) {
+        for (name, value) in peripheral_words(half, true) {
             registers.extend(value.map(|value| ValueRow::new(&name, u64::from(value))));
         }
         posted.mcu(row, registers);
@@ -322,19 +303,17 @@ impl Alone {
     fn report(&mut self, out: &mut Vec<Happening>) -> bool {
         let half = &mut self.half;
         let ap_ticks = AP_CLOCK.cycles(half.ticks);
-        // Where the chip's state is told as lines, they keep the events until
-        // the next one.
-        let rows = match &mut self.state {
-            Some(state) => {
-                let rows = half.events[state.told..].to_vec();
-                state.told = half.events.len();
+        // An app's bench keeps the events until its next look.
+        let rows = match &mut self.bench {
+            Some(bench) => {
+                let rows = half.events[bench.told..].to_vec();
+                bench.told = half.events.len();
                 rows
             }
             None => {
                 post_reports(&self.readouts.posted, half);
                 if let Some(m) = &mut half.motion {
                     m.reports.clear();
-                    m.inputs.changes.clear();
                 }
                 std::mem::take(&mut half.events)
             }
@@ -367,8 +346,8 @@ impl Alone {
             return false;
         }
         self.next_sample = half.ticks.saturating_add(self.sample_ticks);
-        let pose = match self.state {
-            Some(_) => self.write_state(),
+        let pose = match self.bench {
+            Some(_) => self.look(),
             None => {
                 let (pose, _, rays) = half.world.observe(half.ticks);
                 self.readouts.posted.scan(&rays);
@@ -399,7 +378,7 @@ impl Alone {
 impl Robot for Alone {
     /// An app's bench counts in ticks, a session in milliseconds.
     fn step(&self) -> u64 {
-        match self.state.is_some() {
+        match self.bench.is_some() {
             true => 1,
             false => tick::PER_MS,
         }
@@ -410,12 +389,12 @@ impl Robot for Alone {
         while self.halted.is_none() && self.half.ticks < end {
             if let Err(error) = self.half.advance_batch(&self.opts, end) {
                 // Only an app's bench outlives its chip.
-                if self.state.is_none() {
+                if self.bench.is_none() {
                     self.report(out);
                     return Err(error);
                 }
                 self.halted = Some(error);
-                self.write_state();
+                self.look();
             }
         }
         let show = self.report(out);
@@ -429,7 +408,7 @@ impl Robot for Alone {
             _ => None,
         };
         if taken.is_ok() {
-            self.write_state();
+            self.look();
         }
         self.post_state();
         taken
@@ -452,8 +431,8 @@ impl Robot for Alone {
     fn settle(&mut self, _out: &mut Vec<Happening>) {
         // A halted chip stands at one tick, and says so each time it is asked to run.
         let stands = self.halted.is_some();
-        if self.state.as_ref().is_some_and(|state| stands || state.written != Some(self.half.ticks)) {
-            self.write_state();
+        if self.bench.as_ref().is_some_and(|bench| stands || bench.looked != Some(self.half.ticks)) {
+            self.look();
         }
         self.post_state();
     }
@@ -503,7 +482,7 @@ impl Robot for Alone {
         let mut seen = mcu::thread::inspect(&self.half.chip, what)?;
         // Beside the core's registers, those of the serial ports and the SPI.
         if let (true, Inspected::Registers(values)) = (registers, &mut seen) {
-            let ports = state_text::peripheral_words(&self.half, true);
+            let ports = peripheral_words(&self.half, true);
             values.extend(ports.into_iter().filter_map(|(name, value)| Some((name, u64::from(value?)))));
         }
         Ok(seen)

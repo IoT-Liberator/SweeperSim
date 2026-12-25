@@ -26,7 +26,7 @@ mod mcu_link;
 mod report;
 mod taps;
 
-pub(crate) use report_lines::{line as report_line, write_line as write_report_line};
+pub(crate) use report_lines::line as report_line;
 pub(crate) use half::LinuxHalf;
 pub(crate) use console::McuLines;
 use lds::*;

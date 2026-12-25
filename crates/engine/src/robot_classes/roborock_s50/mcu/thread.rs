@@ -292,7 +292,6 @@ fn execute(bench: &mut McuHalf, opts: &Options, command: Command) -> Result<From
     }
     if let Some(motion) = &mut bench.motion {
         motion.reports.clear();
-        motion.inputs.changes.clear();
     }
     match command {
         Command::Inspect(_) => {}

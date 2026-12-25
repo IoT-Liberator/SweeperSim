@@ -164,7 +164,7 @@ pub(crate) struct LinuxHalf {
     pub(super) target: Option<u64>,
     /// Last 512 bytes the guest wrote to UART0.
     pub(super) tail: VecDeque<u8>,
-    /// Current UART0 line for the observer's console.
+    /// Current UART0 line for the console.
     pub(super) echo: Vec<u8>,
     /// UART0 bytes the milestone scan has not seen yet.
     pub(super) lines: Vec<u8>,

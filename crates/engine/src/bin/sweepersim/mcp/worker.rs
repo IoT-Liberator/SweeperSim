@@ -190,7 +190,7 @@ fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) -> Option<Val
             json!({"kind":"input_applied","input":name})
         }
         Event::Fault { slot, detail, .. } => json!({"kind":"fault","slot":slot.as_ref().map(|s| &s.0),"text":detail}),
-        // The board's observer lines; the pose reaches the samples instead.
+        // A board logs its rays and poses; the poses reach the samples instead.
         Event::Log(text) if text.starts_with("SCAN_RAYS") || text.starts_with("POSE ") => return None,
         Event::Log(text) if text.starts_with("LINK ") => {
             let mut frame: Value = serde_json::from_str(&text["LINK ".len()..]).ok()?;

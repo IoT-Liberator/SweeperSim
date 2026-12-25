@@ -79,8 +79,8 @@ impl McuHalf {
             return;
         }
         let now = self.ticks;
-        let inputs = |m: &Option<Motion>| m.as_ref().map(|m| (m.inputs.bumper(), m.inputs.cliff()));
-        let mut before = inputs(&self.motion);
+        let cliffs = |m: &Option<Motion>| m.as_ref().map(|m| m.inputs.cliff());
+        let mut before = cliffs(&self.motion);
         for change in changes {
             match change {
                 Change::Encoder { wheel, high } => {
@@ -106,16 +106,8 @@ impl McuHalf {
                 Change::Wall { level } => {
                     if let Some(m) = &mut self.motion { m.wall.set(s50_wiring::code(level)); }
                 }
-                Change::CapPressed(pressed) => self.note(format!("cap compressed {pressed}")),
-                Change::Contact(change) => {
-                    use crate::sensors::switches_and_keys::Contact;
-                    s50_wiring::switches::apply(&mut self.chip, &self.pinout, [change]);
-                    match change.contact {
-                        Contact::WheelDrop(side) => self.note(format!("wheel {side} lifted {}", change.asserted)),
-                        Contact::BinOut => self.note(format!("bin removed {}", change.asserted)),
-                        Contact::Cap | Contact::Key(_) => {}
-                    }
-                }
+                Change::CapPressed(_) => {}
+                Change::Contact(change) => s50_wiring::switches::apply(&mut self.chip, &self.pinout, [change]),
                 Change::Supply { contact } => {
                     if let (Some(power), Some(charging)) = (&self.power, &self.world.charging) {
                         power.show(&mut self.chip, charging, contact);
@@ -131,46 +123,25 @@ impl McuHalf {
                     }
                 }
                 Change::Tach(high) => self.chip.set(self.pinout.fan_tach, Value::Level(high)),
-                // What was delivered before the span is noted on its own.
+                // What was delivered before the span is shown on its own.
                 Change::Span => {
-                    self.note_inputs(before);
-                    before = inputs(&self.motion);
+                    self.show_floor(before);
+                    before = cliffs(&self.motion);
                 }
             }
         }
-        self.note_inputs(before);
+        self.show_floor(before);
         if self.motion.as_ref().is_some_and(|m| m.wall.dirty) {
             self.update_wall();
         }
     }
 
-    fn note(&mut self, text: String) {
-        if let Some(m) = &mut self.motion {
-            m.inputs.changes.push((self.ticks, text));
-        }
-    }
-
-    /// Note how the bumper and floor inputs differ from `before`, and put the
-    /// floor receivers' new readings at their pins.
-    fn note_inputs(&mut self, before: Option<(u8, u8)>) {
-        let (Some(m), Some((bumper, cliff))) = (&mut self.motion, before) else { return };
-        if m.inputs.bumper() != bumper {
-            let mask = m.inputs.bumper();
-            m.inputs.changes.push((self.ticks, format!("bumpers  {} {}", mask & 1, mask >> 1)));
-        }
+    /// Put the floor receivers' new readings at their pins, if they differ
+    /// from `before`.
+    fn show_floor(&mut self, before: Option<u8>) {
+        let (Some(m), Some(cliff)) = (&mut self.motion, before) else { return };
         if m.inputs.cliff() != cliff {
             s50_wiring::floor::update(&mut self.chip, &self.pinout, &mut m.floor, m.inputs.ground());
-            let missing = m.inputs.cliff();
-            m.inputs.changes.push((
-                self.ticks,
-                format!(
-                    "ADC  LF RF LB RB  {} {} {} {}",
-                    missing & 1,
-                    (missing >> 1) & 1,
-                    (missing >> 2) & 1,
-                    missing >> 3
-                ),
-            ));
         }
     }
 

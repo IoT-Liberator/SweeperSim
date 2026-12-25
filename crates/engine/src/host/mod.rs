@@ -44,7 +44,6 @@ use crate::robot_classes::{roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
 use handle::{Handle, HandleParts};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::Write,
     num::NonZeroU64,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -566,14 +565,10 @@ fn at_time_zero() -> Clock {
 /// What a caller puts on a session beside its configuration.
 #[derive(Default)]
 pub(crate) struct Attach {
-    /// Receives the run's text.
-    pub observer: Option<Box<dyn Write + Send>>,
     /// Records the run's telemetry.
     pub telemetry: Option<crate::observe::telemetry::Recorder>,
     /// Asks an emulated Linux to tell the robot's own map.
     pub robot_map: MapRequest,
-    /// The MCU alone tells its state as lines of text.
-    pub state_lines: bool,
 }
 
 struct Built {
@@ -583,8 +578,6 @@ struct Built {
     plan: session_loop::RobotPlan,
     capabilities: Capabilities,
     start: Pose,
-    /// The MCU alone, whose readouts in the application are the bench's.
-    mcu_alone: bool,
 }
 
 impl EngineHost {
@@ -679,7 +672,6 @@ impl EngineHost {
                     readouts,
                     battery_soc,
                     trace: false,
-                    observer: None,
                     telemetry: None,
                     pace: Pace::Maximum,
                     scheduled: Vec::new(),
@@ -693,7 +685,7 @@ impl EngineHost {
                     initial,
                     scheduled: None,
                 };
-                Ok(Built { mode, processors, floors, plan, capabilities, start, mcu_alone: false })
+                Ok(Built { mode, processors, floors, plan, capabilities, start })
             }
             // Chips a session steps and paces: one processor that does both, or
             // the board's MCU without its Linux processor. A pair of them runs
@@ -703,7 +695,7 @@ impl EngineHost {
                     && !config.slots.contains_key(&SlotId(board_slots(&choice.robot)[0].clone()))) =>
             {
                 let robot = Arc::new(choice.robot);
-                self.build_images(config, robot, mode, spec, scene_state, start, attach.state_lines)
+                self.build_images(config, robot, mode, spec, scene_state, start)
             }
             RunMode::VendorEmulated | RunMode::CustomEmulated | RunMode::ProcessorGraph => {
                 let map = attach.robot_map.clone();
@@ -721,7 +713,6 @@ impl EngineHost {
         spec: crate::library_runner::engine::SceneSpec,
         scene_state: Arc<SceneState>,
         start: Pose,
-        state_lines: bool,
     ) -> SessionResult<Built> {
         let names = board_slots(&robot);
         // The board's MCU without its Linux processor.
@@ -771,14 +762,12 @@ impl EngineHost {
             readouts,
             battery_soc,
             trace: false,
-            observer: None,
             telemetry: None,
             pace: Pace::Maximum,
             scheduled: Vec::new(),
             options: if alone {
                 ClassOptions::RoborockS50(roborock_s50::Options {
                     board_view,
-                    state_lines,
                     without_stand_in,
                     ..Default::default()
                 })
@@ -794,7 +783,7 @@ impl EngineHost {
             initial: at_time_zero(),
             scheduled: None,
         };
-        Ok(Built { mode, processors, floors, plan, capabilities, start, mcu_alone: alone })
+        Ok(Built { mode, processors, floors, plan, capabilities, start })
     }
 
     fn build_emulated(
@@ -844,7 +833,7 @@ impl EngineHost {
             existing(firmware, "MCU image")?;
         }
         // Never locate a worker, Linux directory or shared emulator for a
-        // local AP. Empty observer config fields are completely unused there.
+        // local AP.
         let (unicorn, shim, worker) = if ap_is_library {
             (PathBuf::new(), PathBuf::new(), None)
         } else {
@@ -892,7 +881,6 @@ impl EngineHost {
                 readouts,
                 battery_soc,
                 trace: false,
-                observer: None,
                 telemetry: None,
                 pace: Pace::Maximum,
                 scheduled: Vec::new(),
@@ -920,17 +908,16 @@ impl EngineHost {
             initial: at_time_zero(),
             scheduled,
         };
-        Ok(Built { mode, processors, floors, plan, capabilities, start, mcu_alone: false })
+        Ok(Built { mode, processors, floors, plan, capabilities, start })
     }
 
-    /// `create` with everything a caller can put on a session; also whether it
-    /// runs the board's MCU alone.
+    /// `create` with everything a caller can put on a session.
     pub(crate) fn create_attached(
         &self,
         role: SessionRole,
         config: SessionConfig,
         attach: Attach,
-    ) -> SessionResult<(Arc<Handle>, bool)> {
+    ) -> SessionResult<Arc<Handle>> {
         let built = self.build(&config, &attach)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
@@ -961,7 +948,6 @@ impl EngineHost {
             plan: built.plan,
             initial,
             start: built.start,
-            observer: attach.observer,
             telemetry: attach.telemetry,
             readouts: Default::default(),
             processors: built.processors,
@@ -971,7 +957,7 @@ impl EngineHost {
         if role == SessionRole::Application {
             registry.application = Some(serial);
         }
-        Ok((handle, built.mcu_alone))
+        Ok(handle)
     }
 }
 
@@ -1054,8 +1040,7 @@ impl SessionHost for EngineHost {
     }
 
     fn create(&self, role: SessionRole, config: SessionConfig) -> SessionResult<Arc<dyn Session>> {
-        let (session, _) = self.create_attached(role, config, Attach::default())?;
-        Ok(session)
+        Ok(self.create_attached(role, config, Attach::default())?)
     }
 
     fn list(&self) -> SessionResult<Vec<SessionInfo>> {
