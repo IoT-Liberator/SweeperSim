@@ -27,7 +27,7 @@ sweepersim-worker-link = { path = "../worker-link" }
 sweepersim-firmware = { path = "../firmware" }
 sweepersim-parts = { path = "../parts" }
 sweepersim-cpu = { path = "../cpu" }
-sweepersim-robots = { path = "../robots" }
+sweepersim-robot-catalog = { path = "../robot-catalog" }
 roxmltree = "0.14"
 rapier3d-f64 = "0.36.1"
 

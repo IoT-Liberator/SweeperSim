@@ -769,7 +769,7 @@ dependencies = [
  "sweepersim-cpu",
  "sweepersim-firmware",
  "sweepersim-parts",
- "sweepersim-robots",
+ "sweepersim-robot-catalog",
  "sweepersim-s50-serial-link",
  "sweepersim-strings",
  "sweepersim-worker-link",
@@ -793,7 +793,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sweepersim-engine",
- "sweepersim-robots",
+ "sweepersim-robot-catalog",
  "sweepersim-strings",
 ]
 
@@ -802,7 +802,7 @@ name = "sweepersim-parts"
 version = "0.1.0"
 
 [[package]]
-name = "sweepersim-robots"
+name = "sweepersim-robot-catalog"
 version = "0.1.0"
 dependencies = [
  "roxmltree",

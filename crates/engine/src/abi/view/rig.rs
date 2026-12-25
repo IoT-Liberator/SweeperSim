@@ -99,7 +99,7 @@ fn posed(model: u32, frame: Option<&PhysicsV1>, live: bool, pivots: &Pivots, mai
         if f.model == model {
             matrices = pose(f, pivots, main, side);
             // The lamp is on the LiDAR turret.
-            let lamp = sweepersim_robots::by_id(model).is_none_or(|r| r.turret);
+            let lamp = sweepersim_robot_catalog::by_id(model).is_none_or(|r| r.turret);
             light = live && lamp && f.flags & 3 == 3;
         }
     }

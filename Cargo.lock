@@ -777,7 +777,7 @@ dependencies = [
  "sweepersim-firmware",
  "sweepersim-hypervisor-worker",
  "sweepersim-parts",
- "sweepersim-robots",
+ "sweepersim-robot-catalog",
  "sweepersim-s50-serial-link",
  "sweepersim-strings",
  "sweepersim-worker-link",
@@ -818,7 +818,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "sweepersim-robots"
+name = "sweepersim-robot-catalog"
 version = "0.1.0"
 dependencies = [
  "roxmltree",

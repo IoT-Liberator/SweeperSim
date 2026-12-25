@@ -86,7 +86,7 @@ sweepersim run [--config FILE.toml|FILE.json] [options]
     --record-from D --record-to D --record-max-mb N   bounds (default: all, at most 256 MiB)
   --robot ID|FILE            robot model, also SWEEPERSIM_ROBOT (the option wins; default roborock_s50).
                              ID is ",
-    sweepersim_robots::id_list!(),
+    sweepersim_robot_catalog::id_list!(),
     "\n                             (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file
   --seed N --max-trace-bytes N",
 );

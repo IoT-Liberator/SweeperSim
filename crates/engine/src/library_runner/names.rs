@@ -539,7 +539,7 @@ fn built_in(page: &mut String) {
          and a turn on the spot takes more than straight driving, so start above the figure.\n\n\
          | Robot | Gearbox friction alone |\n|---|---|\n",
     );
-    let robots: Vec<_> = sweepersim_robots::ROBOTS
+    let robots: Vec<_> = sweepersim_robot_catalog::ROBOTS
         .iter()
         .map(|entry| (entry.name, crate::robot::resolve_value(entry.name).unwrap().robot.clone()))
         .collect();

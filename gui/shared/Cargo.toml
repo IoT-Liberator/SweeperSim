@@ -15,7 +15,7 @@ roxmltree = "0.14"
 png = "0.17"
 crc32fast = "1"
 sweepersim-engine = { path = "../../crates/engine" }
-sweepersim-robots = { path = "../../crates/robots" }
+sweepersim-robot-catalog = { path = "../../crates/robot-catalog" }
 
 # Built beside the tests, which run them.
 [dev-dependencies]

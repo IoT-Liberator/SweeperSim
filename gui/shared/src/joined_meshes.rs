@@ -5,7 +5,7 @@ use glam::Vec3;
 use std::{collections::BTreeMap, sync::Arc};
 use sweepersim_engine::view::Mesh;
 pub use sweepersim_engine::view::{Image, Material, Part, Plate, BONES};
-pub use sweepersim_robots::{by_id, title, Entry, MAX_ID, ROBOTS};
+pub use sweepersim_robot_catalog::{by_id, title, Entry, MAX_ID, ROBOTS};
 pub struct Model {
     /// The number the run's samples of this robot carry.
     pub id: u32,

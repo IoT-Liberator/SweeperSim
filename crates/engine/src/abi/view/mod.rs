@@ -134,7 +134,7 @@ impl View {
         if self.last_time.is_some_and(|last| last >= t) {
             return;
         }
-        if sweepersim_robots::by_id(model).is_none() || !self.active[i] {
+        if sweepersim_robot_catalog::by_id(model).is_none() || !self.active[i] {
             self.last_time = None;
             return;
         }
@@ -302,7 +302,7 @@ struct Brush {
     rpm: f64,
 }
 fn brush(model: u32) -> &'static Brush {
-    use sweepersim_robots::ROBOTS;
+    use sweepersim_robot_catalog::ROBOTS;
     static DATA: [std::sync::OnceLock<Brush>; ROBOTS.len()] = [const { std::sync::OnceLock::new() }; ROBOTS.len()];
     let i = ROBOTS.iter().position(|r| r.id == model).expect("a built-in robot");
     let twin = ROBOTS[i].side_brushes == 2;

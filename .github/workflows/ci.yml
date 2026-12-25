@@ -24,7 +24,7 @@ jobs:
       # Not every engine crate is rustfmt clean yet; these are, and stay so.
       - name: Check formatting
         run: |
-          cargo fmt -p sweepersim-s50-serial-link -p sweepersim-robots -p sweepersim-compare-runs -p sweepersim-reference-firmware -p sweepersim-licences -p sweepersim-parts --check
+          cargo fmt -p sweepersim-s50-serial-link -p sweepersim-robot-catalog -p sweepersim-compare-runs -p sweepersim-reference-firmware -p sweepersim-licences -p sweepersim-parts --check
           cargo fmt -p sweepersim-firmware -p minimal-universal -p s50-driver -p s50-ap-registers -p s50-mcu-registers -p sweepersim-cpu -p sweepersim-chip-rockchip-rk3308 -p sweepersim-hypervisor-worker --check
           cargo fmt --manifest-path examples/sweep/Cargo.toml -p sweep-core -p sweep-interface -p sweep-s50 -p sweep-k10plus -p sweep-client --check
           for manifest in gui/shared gui/GTK4 gui/WinUI3; do

@@ -120,7 +120,7 @@ fn kept(value: &str) -> Option<Robot> {
 pub fn read(value: &str) -> Result<()> {
     #[cfg(test)]
     READS.with(|n| n.set(n.get() + 1));
-    let own = sweepersim_robots::by_name(value).is_none();
+    let own = sweepersim_robot_catalog::by_name(value).is_none();
     let extra: Vec<PathBuf> = if own { vec![value.into()] } else { Vec::new() };
     let folder = crate::output();
     let examples = crate::EXAMPLES.map(|name| crate::beside(&folder, name));
@@ -148,8 +148,8 @@ mod tests {
 
     #[test]
     fn the_robots_are_read_once() {
-        let value = sweepersim_robots::default_robot().name;
-        for robot in sweepersim_robots::ROBOTS {
+        let value = sweepersim_robot_catalog::default_robot().name;
+        for robot in sweepersim_robot_catalog::ROBOTS {
             self::robot(robot.name).unwrap();
         }
         self::robot(value).unwrap();

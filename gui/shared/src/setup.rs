@@ -146,7 +146,7 @@ impl Setup {
         let value = cfg.robot_value().to_owned();
         let mut setup = Self {
             robot: crate::catalog::robot(&value)?,
-            own: sweepersim_robots::by_name(&value)
+            own: sweepersim_robot_catalog::by_name(&value)
                 .is_none()
                 .then(|| value.clone()),
             value,
@@ -236,7 +236,7 @@ impl Setup {
             if !own && value != self.value {
                 self.whole = None;
             }
-            if sweepersim_robots::by_name(&value).is_none() {
+            if sweepersim_robot_catalog::by_name(&value).is_none() {
                 self.own = Some(value.clone());
             }
             if value != self.value {

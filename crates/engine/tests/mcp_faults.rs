@@ -81,7 +81,7 @@ fn each_robot_is_offered_the_faults_of_its_own_parts() {
         ("bin", "bin.removed"),
         ("cap", "cap.pressed"),
     ];
-    for robot in sweepersim_robots::ROBOTS {
+    for robot in sweepersim_robot_catalog::ROBOTS {
         let names = sweepersim_engine::host::firmware_names(Some(robot.name)).unwrap();
         let facts = sweepersim_engine::host::robot_facts(robot.name).unwrap();
         let catalog = c.ok("sim_catalog", json!({"model":robot.name}));

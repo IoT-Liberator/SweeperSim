@@ -59,7 +59,7 @@ The two halves of an emulated S50 exchange one report for each interval, and onl
 | `crates/cpu` | What a board needs from its CPU, and the choice between emulation and virtualisation. |
 | `crates/hypervisor-worker` | Runs an ARM guest on the host's hypervisor ([README](../crates/hypervisor-worker/README.md)): the K10+'s processor in a session. |
 | `crates/parts` | The parts on the boards that answer in physical values: sensors, chargers, scanners. They know no chip. |
-| `crates/robots` | The list of built-in robots, generated from `robots/registry.tsv`. |
+| `crates/robot-catalog` | The list of built-in robots, generated from `robots/registry.tsv`. |
 | `crates/s50-serial-link` | `sweepersim-s50-serial-link`: the serial protocol between the two processors. |
 | `crates/strings` | Turns `gui/strings/en.toml` into each app's and the engine's form. |
 | `crates/licences` | Writes a package's licence folder, with the worker's sources. |

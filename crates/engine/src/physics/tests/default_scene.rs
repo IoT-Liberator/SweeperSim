@@ -118,7 +118,7 @@ fn default_scene_keeps_its_station_soft_furniture_surfaces_and_rooms() {
 fn default_scene_loads_for_every_public_robot() {
     let spec = spec();
     // The default robot has the tests around this one.
-    for entry in &sweepersim_robots::ROBOTS[1..] {
+    for entry in &sweepersim_robot_catalog::ROBOTS[1..] {
         let robot = robot::Robot::parse(entry.sdf).unwrap();
         for at in [[6.775, 4.775, 0.0], spec.start] {
             let scan = lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, at, 0, [0.; 3])

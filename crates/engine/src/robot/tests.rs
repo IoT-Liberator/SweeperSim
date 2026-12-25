@@ -38,7 +38,7 @@ fn built_in_ids_are_the_sdf_model_names_in_any_spelling() {
 
 #[test]
 fn all_embedded_models_parse_through_the_resolver() {
-    assert_eq!(BUILT_INS.len(), sweepersim_robots::ROBOTS.len());
+    assert_eq!(BUILT_INS.len(), sweepersim_robot_catalog::ROBOTS.len());
     for (id, _) in BUILT_INS {
         assert_eq!(resolve(&args(&["s50", "--robot", id]), None).unwrap().id(), id);
     }
@@ -77,7 +77,7 @@ fn unknown_values_name_both_readings() {
         e,
         format!(
             "robot model nonsense: not a built-in model ({}) and not an existing file",
-            sweepersim_robots::ROBOTS.map(|r| r.name).join(", ")
+            sweepersim_robot_catalog::ROBOTS.map(|r| r.name).join(", ")
         )
     );
     assert!(resolve_value("no/such/file.sdf").unwrap_err().contains("not an existing file"));
@@ -120,7 +120,7 @@ fn the_help_rule_names_every_built_in() {
 #[test]
 fn builtin_model_ids_list_the_built_ins_default_first() {
     assert!(builtin_model_ids().starts_with(&["roborock_s50", "roborock_s6_pure", "xiaomi_mijia_g1_mjstg1"]));
-    assert_eq!(builtin_model_ids().len(), sweepersim_robots::ROBOTS.len());
+    assert_eq!(builtin_model_ids().len(), sweepersim_robot_catalog::ROBOTS.len());
     for id in builtin_model_ids() {
         assert_eq!(resolve_value(id).unwrap().id(), *id);
     }
@@ -592,11 +592,11 @@ fn a_description_without_processors_is_refused_with_the_lines_to_add() {
 
 #[test]
 fn every_built_in_states_its_profile_board_and_processors() {
-    for entry in sweepersim_robots::ROBOTS {
+    for entry in sweepersim_robot_catalog::ROBOTS {
         let robot = Robot::parse(entry.sdf).unwrap();
         assert_eq!(robot.model.profile, entry.id, "{}", entry.name);
         let board = robot.board.as_deref().expect(entry.name);
-        assert!(sweepersim_robots::by_name(board).is_none(), "{board} is a robot's name");
+        assert!(sweepersim_robot_catalog::by_name(board).is_none(), "{board} is a robot's name");
         // One processor that navigates and drives, or one for each.
         let pair = (robot.slot(Role::Navigation), robot.slot(Role::Motion));
         assert!(robot.slot(Role::Both).is_some() || pair == (Some("ap"), Some("mcu")), "{}", entry.name);
@@ -606,7 +606,7 @@ fn every_built_in_states_its_profile_board_and_processors() {
 /// The K10+ is a built-in robot, chosen by its model's name like the others.
 #[test]
 fn the_k10_plus_is_built_in() {
-    let entry = sweepersim_robots::by_name("switchbot_k10_plus").expect("in the registry");
+    let entry = sweepersim_robot_catalog::by_name("switchbot_k10_plus").expect("in the registry");
     assert_eq!((entry.id, entry.dir, entry.side_brushes, entry.turret), (5, "k10-plus", 1, true));
     let chosen = resolve_value("switchbot_k10_plus").unwrap();
     assert_eq!(chosen.source, "builtin:switchbot_k10_plus");

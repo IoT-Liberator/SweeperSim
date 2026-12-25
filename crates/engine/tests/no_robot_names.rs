@@ -9,7 +9,7 @@ use std::{fs, path::Path};
 /// The places that name the default robot, the first of the list, for a
 /// caller that names none: one in the engine, one in the Mac app.
 const ALLOWED: [(&str, &str); 2] = [
-    ("robots/src/lib.rs", "&ROBOTS[0]"),
+    ("robot-catalog/src/lib.rs", "&ROBOTS[0]"),
     ("mechanics/RobotRecord.swift", "RobotRecord.all[0]"),
 ];
 fn decides(line: &str) -> bool {
@@ -21,7 +21,7 @@ fn decides(line: &str) -> bool {
     let literal_name = line.split('"').skip(1).step_by(2).any(|literal| {
         let part = literal.trim_matches(['_', ' ']);
         let telling = part.len() >= 6 || part.len() >= 3 && part.contains(|c: char| c.is_ascii_digit());
-        sweepersim_robots::ROBOTS.iter().any(|r| {
+        sweepersim_robot_catalog::ROBOTS.iter().any(|r| {
             r.name == literal
                 || r.title == literal
                 || compares && telling && (r.name.contains(part) || r.title.contains(part))
@@ -114,7 +114,7 @@ fn the_check_reads_past_a_test_module_and_knows_the_ways_back() {
         r#"if robot.name == "roborock_s50" {"#,
         r#"name.starts_with("roborock")"#,
         "if facts.profile == 1 {",
-        "if f.profile == sweepersim_robots::ROBOTS[0].id {",
+        "if f.profile == sweepersim_robot_catalog::ROBOTS[0].id {",
         r#"if robot.name != "mine" {"#,
         "if robot.drawing == .s50 {",
         r#"if title == "Roborock S50" {"#,

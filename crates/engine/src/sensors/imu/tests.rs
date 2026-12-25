@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 
-const MODELS: [&str; sweepersim_robots::ROBOTS.len()] = {
-    let mut all = [""; sweepersim_robots::ROBOTS.len()];
+const MODELS: [&str; sweepersim_robot_catalog::ROBOTS.len()] = {
+    let mut all = [""; sweepersim_robot_catalog::ROBOTS.len()];
     let mut i = 0;
     while i < all.len() {
-        all[i] = sweepersim_robots::ROBOTS[i].sdf;
+        all[i] = sweepersim_robot_catalog::ROBOTS[i].sdf;
         i += 1;
     }
     all

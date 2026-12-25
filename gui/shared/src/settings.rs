@@ -84,7 +84,7 @@ impl Settings {
     /// What the engine is given for the chosen robot.
     pub fn robot_value(&self) -> &str {
         if self.robot.is_empty() {
-            sweepersim_robots::default_robot().name
+            sweepersim_robot_catalog::default_robot().name
         } else {
             &self.robot
         }

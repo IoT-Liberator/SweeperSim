@@ -210,7 +210,7 @@ impl Adapter {
         }
         let mut models: Vec<Model> = Vec::new();
         for value in robots {
-            let model = if sweepersim_robots::by_name(&value).is_some() {
+            let model = if sweepersim_robot_catalog::by_name(&value).is_some() {
                 let facts = robot_facts(&value).map_err(|_| "a built-in robot failed to load")?;
                 Model { facts, source: value, builtin: true }
             } else {
@@ -218,10 +218,10 @@ impl Adapter {
                     .canonicalize()
                     .ok()
                     .filter(|p| p.is_file())
-                    .ok_or(concat!("--robot takes ", sweepersim_robots::id_list!(), " or a robot description file"))?;
+                    .ok_or(concat!("--robot takes ", sweepersim_robot_catalog::id_list!(), " or a robot description file"))?;
                 let source = path_text(&path);
                 let facts = robot_facts(&source).map_err(|_| "the robot description file does not load")?;
-                if sweepersim_robots::by_name(&facts.id).is_some() {
+                if sweepersim_robot_catalog::by_name(&facts.id).is_some() {
                     return Err("a robot file must not carry the name of a built-in model");
                 }
                 Model { facts, source, builtin: false }

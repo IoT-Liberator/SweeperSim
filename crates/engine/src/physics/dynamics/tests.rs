@@ -1681,11 +1681,11 @@ fn four_thousand_steps_time_measurement() {
     assert!(best < 0.5, "{times:?}");
 }
 
-const MODELS: [&str; sweepersim_robots::ROBOTS.len()] = {
-    let mut all = [""; sweepersim_robots::ROBOTS.len()];
+const MODELS: [&str; sweepersim_robot_catalog::ROBOTS.len()] = {
+    let mut all = [""; sweepersim_robot_catalog::ROBOTS.len()];
     let mut i = 0;
     while i < all.len() {
-        all[i] = sweepersim_robots::ROBOTS[i].sdf;
+        all[i] = sweepersim_robot_catalog::ROBOTS[i].sdf;
         i += 1;
     }
     all

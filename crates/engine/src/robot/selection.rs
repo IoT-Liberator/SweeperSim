@@ -7,13 +7,13 @@ use super::*;
 /// The robot models embedded in the executable: canonical id (the SDF model
 /// name) and text, in the order of `robots/registry.tsv`. Selected by id,
 /// ignoring case and hyphen/underscore.
-pub(super) const BUILT_INS: [(&str, &str); sweepersim_robots::ROBOTS.len()] = built_ins();
+pub(super) const BUILT_INS: [(&str, &str); sweepersim_robot_catalog::ROBOTS.len()] = built_ins();
 
-const fn built_ins() -> [(&'static str, &'static str); sweepersim_robots::ROBOTS.len()] {
-    let mut all = [("", ""); sweepersim_robots::ROBOTS.len()];
+const fn built_ins() -> [(&'static str, &'static str); sweepersim_robot_catalog::ROBOTS.len()] {
+    let mut all = [("", ""); sweepersim_robot_catalog::ROBOTS.len()];
     let mut i = 0;
     while i < all.len() {
-        all[i] = (sweepersim_robots::ROBOTS[i].name, sweepersim_robots::ROBOTS[i].sdf);
+        all[i] = (sweepersim_robot_catalog::ROBOTS[i].name, sweepersim_robot_catalog::ROBOTS[i].sdf);
         i += 1;
     }
     all
@@ -40,7 +40,7 @@ pub fn builtin_model_ids() -> &'static [&'static str] {
 /// One-line rule of the option, for the help texts.
 pub const RULE: &str = concat!(
     "ID is ",
-    sweepersim_robots::id_list!(),
+    sweepersim_robot_catalog::id_list!(),
     " (case and -/_ ignored); a value with / or ending in .sdf is a file first, any other value an id first, then a file"
 );
 
@@ -117,7 +117,7 @@ pub fn resolve(args: &[OsString], env: Option<&OsStr>) -> Result<Selected, Strin
 
 /// What a caller that names no robot gets.
 pub(crate) fn default_id() -> &'static str {
-    sweepersim_robots::default_robot().name
+    sweepersim_robot_catalog::default_robot().name
 }
 
 /// The robot of the tests.

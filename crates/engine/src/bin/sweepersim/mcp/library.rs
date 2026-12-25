@@ -85,7 +85,7 @@ const COMMON: &[Resource] = &[
 
 const DOCK_RESOURCE: Resource = resource!("sweepersim://dock/roborock_s50.sdf", "S50 dock model", "application/xml", "Geometry of the charging dock.", DOCK);
 
-const COUNT: usize = COMMON.len() + sweepersim_robots::ROBOTS.len() + 1;
+const COUNT: usize = COMMON.len() + sweepersim_robot_catalog::ROBOTS.len() + 1;
 
 /// [`COMMON`], one description per robot, the dock.
 const fn all_resources() -> [Resource; COUNT] {
@@ -96,8 +96,8 @@ const fn all_resources() -> [Resource; COUNT] {
         i += 1;
     }
     let mut r = 0;
-    while r < sweepersim_robots::ROBOTS.len() {
-        let robot = &sweepersim_robots::ROBOTS[r];
+    while r < sweepersim_robot_catalog::ROBOTS.len() {
+        let robot = &sweepersim_robot_catalog::ROBOTS[r];
         all[i + r] = Resource {
             uri: robot.resource_uri,
             name: robot.resource_name,
