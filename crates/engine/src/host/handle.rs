@@ -53,6 +53,9 @@ pub(crate) struct Metrics {
     pub pace_wait: Duration,
     /// (virtual ns, active wall ns) samples, oldest first.
     samples: VecDeque<(u64, u64)>,
+    /// The (virtual ns, active wall ns) at the last start, resume or change of
+    /// pace: the latest speed is measured from what the run did after it.
+    measured_from: (u64, u64),
     pub counters: Vec<(String, u64)>,
 }
 
@@ -64,13 +67,33 @@ impl Metrics {
 
     pub(crate) fn running(&mut self, on: bool) {
         match (on, self.running_since) {
-            (true, None) => self.running_since = Some(Instant::now()),
+            (true, None) => {
+                self.measure_anew();
+                self.running_since = Some(Instant::now());
+            }
             (false, Some(since)) => {
                 self.active += since.elapsed();
                 self.running_since = None;
             }
             _ => {}
         }
+    }
+
+    /// The sample the latest speed is measured from: the newest that is
+    /// [`LATEST_WALL_NS`] old, of those in which the run has advanced since
+    /// the measure began. Without one there is no figure yet, so that what a
+    /// run takes to start is not held against its speed.
+    fn latest_base(&self, (virtual_ns, wall_ns): (u64, u64)) -> Option<(u64, u64)> {
+        let (from_virtual, from_wall) = self.measured_from;
+        let found = self.samples.iter().rev().find(|(v, w)| {
+            *v > from_virtual && *w > from_wall && *v < virtual_ns && *w + LATEST_WALL_NS <= wall_ns
+        });
+        found.copied()
+    }
+
+    pub(crate) fn measure_anew(&mut self) {
+        let reached = self.samples.back().map_or(0, |(v, _)| *v);
+        self.measured_from = (reached, self.active_ns());
     }
 
     pub(crate) fn sample(&mut self, virtual_ns: u64) {
@@ -751,6 +774,7 @@ impl Session for Handle {
             }
             SessionState::Paused | SessionState::Running if self.capabilities.pace_while_running => {
                 status.pace = pace;
+                status.metrics.measure_anew();
                 drop(status);
                 self.send(&control, Command::SetPace(pace))
             }
@@ -800,19 +824,15 @@ impl Session for Handle {
         let now = (status.clock.committed.0, status.metrics.active_ns());
         let samples = &status.metrics.samples;
         let from = match query {
-            MetricsQuery::Run => (0, 0),
-            // The last second of active wall time.
-            MetricsQuery::Latest => samples
-                .iter()
-                .rev()
-                .find(|(v, w)| *v < now.0 && *w + LATEST_WALL_NS <= now.1)
-                .copied()
-                .unwrap_or((0, 0)),
+            MetricsQuery::Run => Some((0, 0)),
+            MetricsQuery::Latest => status.metrics.latest_base(now),
             MetricsQuery::Trailing(span) => {
                 let floor = now.0.saturating_sub(span.0);
-                samples.iter().find(|(v, _)| *v >= floor).copied().unwrap_or((0, 0))
+                Some(samples.iter().find(|(v, _)| *v >= floor).copied().unwrap_or((0, 0)))
             }
         };
+        let measured = from.is_some();
+        let from = from.unwrap_or(now);
         let wall_ns = now.1.saturating_sub(from.1);
         let virtual_ns = now.0.saturating_sub(from.0);
         let store = self.shared.store();
@@ -821,7 +841,7 @@ impl Session for Handle {
             to: VirtualTime(now.0),
             wall_ns,
             pace_wait_ns: status.metrics.pace_wait.as_nanos() as u64,
-            real_time_ratio: (wall_ns > 0).then(|| virtual_ns as f64 / wall_ns as f64),
+            real_time_ratio: (measured && wall_ns > 0).then(|| virtual_ns as f64 / wall_ns as f64),
             domains: Vec::new(),
             event_count: store.appended(),
             drops: store.losses(),
@@ -953,4 +973,45 @@ impl Session for Handle {
         }
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const S: u64 = 1_000_000_000;
+
+    /// A run that was on for `active` seconds of wall time and is on again,
+    /// with its samples as (virtual, wall) seconds.
+    fn resumed(active: u64, samples: &[(u64, u64)]) -> Metrics {
+        let mut m = Metrics { active: Duration::from_secs(active), ..Metrics::default() };
+        m.running(true);
+        m.samples = samples.iter().map(|&(v, w)| (v * S, w * S)).collect();
+        m
+    }
+
+    #[test]
+    fn no_speed_is_measured_before_a_full_second_after_a_start_or_resume() {
+        // The one sample since the start is not a second old: what it took to
+        // start is not held against the run.
+        let m = resumed(0, &[(1, 1)]);
+        assert_eq!(m.latest_base((2 * S, S + S / 2)), None);
+        assert_eq!(m.latest_base((3 * S, 2 * S)), Some((S, S)));
+        // What was sampled before the pause is not measured from either.
+        let m = resumed(10, &[(8, 8), (9, 9), (10, 11)]);
+        assert_eq!(m.latest_base((11 * S, 11 * S + S / 2)), None);
+        assert_eq!(m.latest_base((12 * S, 12 * S)), Some((10 * S, 11 * S)));
+    }
+
+    #[test]
+    fn a_change_of_speed_begins_the_measure_anew() {
+        let mut m = resumed(0, &[(1, 1), (2, 2)]);
+        m.active = Duration::from_secs(3);
+        m.measure_anew();
+        // Published before the run went on.
+        m.samples.push_back((2 * S, 7 * S / 2));
+        assert_eq!(m.latest_base((4 * S, 9 * S / 2)), None);
+        m.samples.push_back((5 * S, 4 * S));
+        assert_eq!(m.latest_base((9 * S, 5 * S)), Some((5 * S, 4 * S)));
+    }
 }
