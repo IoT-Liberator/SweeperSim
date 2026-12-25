@@ -25,7 +25,6 @@ pub(crate) struct State {
     /// The newest sample of every bearing, in their order.
     scan: Latest<Vec<RayRow>>,
     head: MapHead,
-    cells: Vec<u8>,
     /// The head and the cells, as bytes.
     map: Latest<Vec<u8>>,
     path: Latest<Vec<[f64; 2]>>,
@@ -47,7 +46,6 @@ impl Default for Posted {
             reports: History::new(REPORTS_HELD),
             scan: Latest::default(),
             head: MapHead::default(),
-            cells: Vec::new(),
             map: Latest::default(),
             path: Latest::default(),
             mcu: Latest::default(),
@@ -127,34 +125,56 @@ impl Posted {
         }
     }
 
-    /// The robot's own map as read now. What could not be read keeps what was.
+    /// The robot's own map as read now. What could not be read keeps what was,
+    /// and what reads as it was is no change: the time alone is none.
     pub(crate) fn map(&self, read: &MapRead) {
+        const HEAD: usize = std::mem::size_of::<MapHead>();
         let Some(mut state) = self.kept() else { return };
-        let State { head, cells, map, path, .. } = &mut *state;
-        head.ns = read.ns;
-        head.status = read.status;
+        let State { head, map, path, .. } = &mut *state;
+        let mut now = *head;
+        now.status = read.status;
         if let Some((valid, [x, y, yaw])) = read.pose {
-            (head.pose_valid, head.x, head.y, head.yaw) = (u32::from(valid), x, y, yaw);
+            (now.pose_valid, now.x, now.y, now.yaw) = (u32::from(valid), x, y, yaw);
         }
         if let Some(grid) = &read.grid {
-            (head.left, head.bottom, head.cell) = (grid.left, grid.bottom, grid.cell);
-            (head.width, head.height) = (grid.width, grid.height);
-            cells.clone_from(&grid.cells);
+            (now.left, now.bottom, now.cell) = (grid.left, grid.bottom, grid.cell);
+            (now.width, now.height) = (grid.width, grid.height);
         }
+        let mut cells = read.grid.as_ref().map(|grid| grid.cells.as_slice());
         if matches!(read.status, MAP_EMPTY | MAP_NONE) {
-            (head.width, head.height) = (0, 0);
-            cells.clear();
+            (now.width, now.height) = (0, 0);
+            cells = Some(&[]);
         }
         if read.status == MAP_NONE {
-            (head.pose_valid, head.x, head.y, head.yaw) = (0, 0.0, 0.0, 0.0);
-            path.set(Vec::new());
+            (now.pose_valid, now.x, now.y, now.yaw) = (0, 0.0, 0.0, 0.0);
         }
-        if let Some(points) = &read.path {
-            path.set(points.clone());
+        map.update(|block| {
+            let other_cells = cells.is_some_and(|cells| block.get(HEAD..) != Some(cells));
+            if !block.is_empty() && now == *head && !other_cells {
+                return false;
+            }
+            now.ns = read.ns;
+            *head = now;
+            block.resize(block.len().max(HEAD), 0);
+            block[..HEAD].copy_from_slice(head.bytes());
+            if let Some(cells) = cells.filter(|_| other_cells) {
+                block.truncate(HEAD);
+                block.extend_from_slice(cells);
+            }
+            true
+        });
+        let none: &[[f64; 2]] = &[];
+        let points = read.path.as_deref().or((read.status == MAP_NONE).then_some(none));
+        if let Some(points) = points {
+            path.update(|held| {
+                let changed = held != points;
+                if changed {
+                    held.clear();
+                    held.extend_from_slice(points);
+                }
+                changed
+            });
         }
-        let mut block = head.bytes().to_vec();
-        block.extend_from_slice(cells);
-        map.set(block);
     }
 
     pub(crate) fn mcu(&self, row: McuRow, registers: Vec<ValueRow>) {
@@ -203,5 +223,35 @@ impl Posted {
 
     pub(super) fn read_registers(&self, after: u64, out: &mut [ValueRow]) -> Option<Taken> {
         self.lock().registers.read(after, out, Vec::as_slice)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::robot_classes::roborock_s50::linux::MapGrid;
+
+    #[test]
+    fn a_map_read_again_keeps_its_revision() {
+        let posted = Posted::default();
+        posted.keep();
+        let mut block = vec![0; 1 << 10];
+        let read = |ns, cells: &[u8]| MapRead {
+            ns,
+            status: MAP_OK,
+            pose: Some((true, [1.0, 2.0, 0.5])),
+            grid: Some(MapGrid { left: 0.0, bottom: 0.0, cell: 0.05, width: 1, height: 1, cells: cells.to_vec() }),
+            path: Some(vec![[1.0, 2.0]]),
+        };
+        posted.map(&read(10, &[2, 0]));
+        let first = posted.read_map(0, &mut block).unwrap();
+        let path = posted.read_path(0, &mut [[0.0; 2]]).unwrap();
+        posted.map(&read(20, &[2, 0]));
+        assert_eq!(posted.read_map(first.next, &mut block).unwrap().next, first.next);
+        assert_eq!(posted.read_path(path.next, &mut [[0.0; 2]]).unwrap().next, path.next);
+        posted.map(&read(30, &[1, 0]));
+        let changed = posted.read_map(first.next, &mut block).unwrap();
+        assert_ne!(changed.next, first.next);
+        assert_eq!((&block[..8], &block[72..74]), (&30u64.to_ne_bytes()[..], &[1, 0][..]));
     }
 }
