@@ -136,5 +136,14 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
     Units.analyzerMilliseconds(180_036_000, zero: 179_964_000),
   ]
   precondition(shown == ["12.0", "180.0", "-90.0", "0", "+0", "0.0", "0.00", "0.00", "-12", "0.000", "1.000"], "\(shown)")
+
+  // In a robot run the motion processor's outputs are the live sample's.
+  s.ticks = 7_200
+  s.dutyL = -0.25
+  s.dutyR = 0.5
+  s.bumper = 2
+  let outputs = McuOutputs(bench: nil, sample: s)
+  precondition(outputs.ticks == 7_200 && outputs.duty == [-0.25, 0.5] && outputs.bumper == 2)
+  precondition(McuOutputs(bench: nil, sample: nil) == McuOutputs())
   print("ROBOT_LIVE_FORMATTING_OK 11 callouts, 6 tiles, signed wheels, ADC phases, SIL, missing models, stop")
 }

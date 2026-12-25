@@ -31,6 +31,26 @@ struct TelemetryTile: Identifiable {
   var accessible: String { "\(value ?? unavailable), \(note)" }
 }
 
+/// What the views of the motion processor show of it: the bench's own state or,
+/// in a robot run, what the live sample carries.
+struct McuOutputs: Equatable {
+  var ticks: UInt64?
+  /// Left and right motor PWM, signed fractions.
+  var duty: [Double]?
+  /// Closed bumper switches, bit 0 left and bit 1 right.
+  var bumper: UInt32?
+
+  init() {}
+  init(bench: BenchState?, sample: RobotLiveV1?) {
+    if let bench {
+      ticks = bench.ticks
+      if bench.moves { (duty, bumper) = (bench.duty, bench.bumper) }
+    } else if let sample {
+      (ticks, duty, bumper) = (sample.ticks, [sample.dutyL, sample.dutyR], sample.bumper)
+    }
+  }
+}
+
 /// Both parts of the inspector use one sample. Without one, the position and
 /// scanner lines come from the run's poses and signals. Its history can outlive
 /// the run, so only accept it while the run is active.

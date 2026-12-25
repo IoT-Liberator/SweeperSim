@@ -141,6 +141,14 @@ final class RobotRun {
   }
   /// The spans of this run that were not recorded.
   private(set) var traceGaps = TraceGaps()
+  /// The MCU's tick at which the run's time began: an MCU that started before
+  /// it counts ahead.
+  private(set) var sessionZero: Int64 = 0
+  /// What the views of the motion processor show of it, with the robot's latest
+  /// live `sample`.
+  func mcuOutputs(_ sample: RobotLiveV1?) -> McuOutputs {
+    McuOutputs(bench: isBench ? bench : nil, sample: hasBoard ? sample : nil)
+  }
   private var mcuNow: UInt64 { max(physics.latest?.ticks ?? 0, recording.all.last?.tick ?? 0) }
   /// The traced transfers of this run, newest two million at most. Reading them
   /// makes the reader follow the recording as it grows.
