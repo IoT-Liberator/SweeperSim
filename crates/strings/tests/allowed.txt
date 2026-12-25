@@ -96,8 +96,8 @@ stage.rs|Direct3D floor probe did not reproduce the test triangle
 window.rs|<!-- ROBOTS: one item per built-in robot, filled in when loaded. -->
 window.rs|<ComboBoxItem Content=" "/>
 # Units beside values.
-readouts.rs|XYZ          µT
-readouts.rs|IMU   Hz  
+inspector.rs|XYZ          µT
+inspector.rs|IMU   Hz  
 # Accelerators and key names as GTK and XAML write them.
 shortcuts.rs|<Control>1
 shortcuts.rs|<Control>2
