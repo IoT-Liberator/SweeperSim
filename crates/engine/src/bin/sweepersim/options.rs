@@ -106,6 +106,8 @@ pub struct RunSpec {
     pub unicorn_worker: Option<PathBuf>,
     pub ap_speed: sweepersim_engine::host::ApSpeed,
     pub map_saving: bool,
+    /// Leave the MCU alone's link to what `--send` puts there.
+    pub no_stand_in: bool,
     pub serial: bool,
     pub pace: Option<Pace>,
     pub duration: Option<VirtualDuration>,
@@ -348,6 +350,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
         "unicorn_worker" | "host.unicorn_worker" => spec.unicorn_worker = Some(path(&value)?),
         "ap_speed" | "processors.ap.speed" => spec.ap_speed = sweepersim_engine::host::ApSpeed::parse(&text(&value)?)?,
         "map_saving" | "processors.ap.map_saving" => spec.map_saving = flag(&value)?,
+        "no_stand_in" | "processors.mcu.no_stand_in" => spec.no_stand_in = flag(&value)?,
         "sync" | "run.sync" => {
             spec.serial = match text(&value)?.as_str() {
                 "serial" => true,
@@ -386,7 +389,7 @@ fn set(spec: &mut RunSpec, name: &str, value: Value, base: &Path) -> Result<(), 
     Ok(())
 }
 
-const SWITCHES: [&str; 3] = ["trace", "map-saving", "registers"];
+const SWITCHES: [&str; 4] = ["trace", "map-saving", "registers", "no-stand-in"];
 
 /// The options the help of `run` lists, without their dashes.
 fn listed() -> impl Iterator<Item = &'static str> {

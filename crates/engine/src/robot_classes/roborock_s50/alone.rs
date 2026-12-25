@@ -96,17 +96,18 @@ impl Alone {
             Some(ImageArtifacts::Raw(path)) => path.clone(),
             _ => return Err(crate::robot_classes::RAW_MCU_IMAGE_ONLY.into()),
         };
-        let (board_view, state_lines) = match std::mem::take(&mut setup.options) {
-            ClassOptions::RoborockS50(options) => (options.board_view, options.state_lines),
-            ClassOptions::None => (false, false),
+        let options = match std::mem::take(&mut setup.options) {
+            ClassOptions::RoborockS50(options) => options,
+            ClassOptions::None => Default::default(),
         };
+        let (board_view, state_lines) = (options.board_view, options.state_lines);
         let mut state = setup.observer.take().filter(|_| state_lines).map(|out| StateText {
             out,
             told: 0,
             written: None,
             refused: None,
         });
-        let opts = mcu::Options { external: false, image, ram_kib: 64, trace_duty: false };
+        let opts = mcu::Options { external: options.without_stand_in, image, ram_kib: 64 };
         let mut half = McuHalf::load(&opts, robot)?;
         half.world.standalone = true;
         half.world.publish_to(setup.readouts.clone());
@@ -214,20 +215,30 @@ impl Alone {
         pose
     }
 
-    /// Do what `input` asks of the chip and its body.
-    fn take(&mut self, input: &Input, ending: bool) -> Result<(), InputError> {
+    /// Do what `input` asks of the chip and its body; the tick at which a fault
+    /// that lasts a time ends.
+    fn take(&mut self, input: &Input, ending: bool) -> Result<Option<u64>, InputError> {
+        let mut ends = None;
         match input {
             Input::Button { id, hold } if !ending => {
                 let key = BUTTONS.iter().position(|(name, _)| name == id).ok_or_else(|| InputError::refused("unknown button"))?;
                 self.half.press_key(key, hold.0.div_ceil(1_000_000));
             }
-            Input::Drive { forward_m_s, yaw_rad_s } => {
+            Input::Drive { forward_m_s, yaw_rad_s } if !self.opts.external => {
                 let [v, w] = self.half.robot.drive_limits.unwrap_or([f64::INFINITY; 2]);
                 self.half.drive(forward_m_s.clamp(-v, v) as f32, yaw_rad_s.clamp(-w, w) as f32);
             }
             Input::Fault(spec) => match Disturbance::from_spec(spec, ending, &[], &[]) {
                 Ok(Disturbance::Place(at)) => self.place(at)?,
-                _ => return Err(InputError::refused("the MCU alone can only be placed")),
+                Ok(change @ (Disturbance::Bin { .. } | Disturbance::Cap { .. })) => {
+                    if matches!(change, Disturbance::Bin { .. }) && self.half.robot.switches.is_none() {
+                        return Err(InputError::refused("robot has no bin switch"));
+                    }
+                    self.half.disturb(change);
+                    let lasts = spec.duration.filter(|_| !ending);
+                    ends = lasts.map(|d| self.half.ticks + tick::at_ns(d.0));
+                }
+                _ => return Err(InputError::refused("the MCU alone can be placed, and its bin and cap switches worked")),
             },
             Input::Bus { channel, bytes, .. } if channel.0.ends_with(".usart2.rx") => {
                 self.half.enqueue(self.half.ticks, bytes.iter().copied());
@@ -237,9 +248,9 @@ impl Alone {
                 let port = half.pinout.service_console;
                 half.service.enqueue(&half.chip, port, half.ticks, bytes.clone()).map_err(InputError::refused)?;
             }
-            _ => return Err(InputError::refused("the MCU alone takes the panel's buttons, drives, a place and serial bytes")),
+            _ => return Err(InputError::refused("the MCU alone takes no such input")),
         }
-        Ok(())
+        Ok(ends)
     }
 
     /// Post the chip's state at its present tick.
@@ -425,7 +436,7 @@ impl Robot for Alone {
             self.write_state();
         }
         self.post_state();
-        taken.map(|()| None)
+        taken
     }
 
     fn count(&self, milestone: Milestone) -> u64 {
@@ -436,7 +447,7 @@ impl Robot for Alone {
     }
 
     fn seek(&mut self, milestone: Milestone) -> u64 {
-        if milestone == Milestone::McuReply && self.half.version {
+        if milestone == Milestone::McuReply && self.half.version && !self.opts.external {
             self.half.queue_version(self.half.ticks);
         }
         self.count(milestone)

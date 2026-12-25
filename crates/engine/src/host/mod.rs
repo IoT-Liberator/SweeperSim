@@ -251,8 +251,8 @@ fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTime>) -> Cap
 }
 
 /// What a session of the emulated board's MCU alone implements, with the slot
-/// names `names` and the chip `image`.
-fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
+/// names `names` and the chip `image`; only its stand-in drives it.
+fn alone_for(names: &[String; 2], image: &SlotImage, stand_in: bool) -> Capabilities {
     use SessionOperation::*;
     let mcu = names[1].as_str();
     let link = on_slots("mcu.usart2.rx", names);
@@ -284,9 +284,9 @@ fn alone_for(names: &[String; 2], image: &SlotImage) -> Capabilities {
             .chain([channel(&console, Some(mcu), ChannelKind::ByteStream(Direction::Rx), true)])
             .collect(),
         signals: vec![signal(&on_slots("mcu.led.pwm_pct", names), SignalLayer::Actuator, "%")],
-        // Placed by hand, in a scene with room.
-        fault_kinds: ["place".to_string()].into(),
-        drive: true,
+        // Placed by hand in a scene with room, and its own switches.
+        fault_kinds: ["place", "bin_removed", "cap_pressed"].map(String::from).into(),
+        drive: stand_in,
         milestones: [Milestone::McuReply, Milestone::ImuRead].into(),
         ..whole
     }
@@ -748,12 +748,12 @@ impl EngineHost {
         let images: BTreeMap<String, SlotImage> =
             config.slots.iter().map(|(slot, image)| (slot.0.clone(), image.clone())).collect();
         let sample_ms = config.recording.signal_interval.map_or(200, |interval| (interval.0 / MS).max(1));
+        let (board_view, without_stand_in) = (config.board.board_access, config.board.without_stand_in);
         let (capabilities, backend) = if alone {
-            (alone_for(&names, &config.slots[&SlotId(names[1].clone())]), "emulated")
+            (alone_for(&names, &config.slots[&SlotId(names[1].clone())], !without_stand_in), "emulated")
         } else {
             (images_for(config), "robot")
         };
-        let board_view = config.board.board_access;
         let processors = robot.processors.clone();
         let floors = robot.floor_names();
         let (seed, battery_soc) = (config.seed, config.battery_soc);
@@ -776,7 +776,12 @@ impl EngineHost {
             pace: Pace::Maximum,
             scheduled: Vec::new(),
             options: if alone {
-                ClassOptions::RoborockS50(roborock_s50::Options { board_view, state_lines, ..Default::default() })
+                ClassOptions::RoborockS50(roborock_s50::Options {
+                    board_view,
+                    state_lines,
+                    without_stand_in,
+                    ..Default::default()
+                })
             } else {
                 ClassOptions::None
             },

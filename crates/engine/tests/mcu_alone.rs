@@ -300,3 +300,40 @@ fn the_service_console_takes_bytes_once_the_firmware_has_opened_it() {
     assert_eq!(code, Some(2), "{said}");
     assert!(said.contains("USART1 has no programmed baud rate"), "{said}");
 }
+
+#[test]
+fn a_time_not_before_the_end_is_refused_with_registers_too() {
+    let temp = Scratch::new();
+    for given in [&["--send", "mcu.usart2.rx=c3@5s"][..], &["--press-start-at", "5s"]] {
+        for registers in [&["--registers"][..], &[]] {
+            let (code, _, said) = command_line(&temp, &[given, registers].concat());
+            assert_eq!(code, Some(2), "{given:?} {said}");
+            assert!(said.contains("not before the end"), "{said}");
+        }
+    }
+    let (code, events, said) = command_line(&temp, &["--registers"]);
+    assert_eq!(code, Some(0), "{said}");
+    let header = events.lines().next().unwrap();
+    assert!(header.contains("\"end_ns\":100000000"), "{header}");
+}
+
+#[test]
+fn the_service_console_needs_a_time_for_its_bytes() {
+    let temp = Scratch::new();
+    let (code, _, said) = command_line(&temp, &["--send", "mcu.usart1.rx=41"]);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("mcu.usart1.rx=41@"), "{said}");
+}
+
+#[test]
+fn without_the_stand_in_the_link_carries_only_what_is_sent() {
+    let temp = Scratch::new();
+    let heard = |events: &str| events.lines().filter(|l| l.contains("\"channel\":\"mcu.usart2.rx\"")).count();
+    let (code, events, said) = command_line(&temp, &[]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(heard(&events) > 0, "the stand-in asked nothing");
+    let (code, events, said) = command_line(&temp, &["--no-stand-in", "--send", "mcu.usart2.rx=c3@20ms"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(heard(&events), 1, "{said}");
+    assert!(events.contains("\"channel\":\"mcu.usart2.tx\",\"bytes\":\"c3\""), "{said}");
+}

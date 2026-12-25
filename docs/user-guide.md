@@ -115,11 +115,13 @@ cargo run --release -p sweepersim-engine --bin sweepersim -- run --custom-firmwa
   --scene scenes/room.json --for 2s --trace --send mcu.usart1.rx=68656c70@1s --registers
 ```
 
-With `--trace` the recording holds the bytes on the serial ports, the SPI words, the data-ready pin and the encoder edges. `--send` puts bytes on the service console (`mcu.usart1.rx`, once the firmware has set its baud rate) or on the link (`mcu.usart2.rx`, beside the stand-in's own), and `--registers` records the core's registers and those of the serial ports and the SPI when the run ends, for an image given with `--custom-firmware`. To stop, step and look in between, use [MCP](mcp.md) (`mcu_inspect` reads registers and memory).
+With `--trace` the recording holds the bytes on the serial ports, the SPI words, the data-ready pin and the encoder edges. `--send` puts bytes on the service console (`mcu.usart1.rx`, once the firmware has set its baud rate) or on the link (`mcu.usart2.rx`, beside the stand-in's own). `--no-stand-in` leaves the link to you: nothing asks the firmware for its version or drives it, and the link carries only what `--send` puts there. `--registers` records the core's registers and those of the serial ports and the SPI when the run ends, for an image given with `--custom-firmware`. To stop, step and look in between, use [MCP](mcp.md) (`mcu_inspect` reads registers and memory).
 
 ## Recording
 
 macOS records every board and native-library run to its Application Support folder. Windows and Fedora record only when you choose a new file in session settings; the MCU bench cannot record there. Existing files are never overwritten. Electrical channels, file locations, the viewer and CSV tools are in [telemetry](telemetry.md). Fedora opens the viewer from **Recording viewer…** in the main menu.
+
+`sweepersim run --record-slam FILE` on an emulated Linux also writes what Linux receives from its sensors and the microcontroller, with the true pose. `sweepersim-slam-replay FILE` runs the simulator's own scan matcher over such a file and can write its poses, grids and rays (`sweepersim-slam-replay --help`).
 
 Recordings can contain data from your firmware and your home. Keep them private.
 

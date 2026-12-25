@@ -236,6 +236,8 @@ pub struct BoardOptions {
     /// Write what the Linux processor receives, with the true pose, to this
     /// file, for `sweepersim-slam-replay`.
     pub record_slam: Option<PathBuf>,
+    /// The MCU alone: nothing stands in for the Linux processor on its link.
+    pub without_stand_in: bool,
 }
 
 /// The options of a session of firmware libraries.

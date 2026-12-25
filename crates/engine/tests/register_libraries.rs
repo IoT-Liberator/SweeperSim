@@ -524,3 +524,38 @@ fn a_press_that_fails_the_board_fails_the_run() {
     let why = error.expect("a failed run");
     assert!(why.contains("the MCU was not ready when the link opened"), "{why} {text}");
 }
+
+/// Bytes without a time go in once the board has started.
+#[test]
+fn the_command_line_types_on_a_boards_console() {
+    let temp = Scratch::new();
+    let image = temp.0.join("echo.bin");
+    fs::write(&image, echo()).unwrap();
+    let out = command()
+        .args(registers("ap", &library_file("s50_ap_registers")))
+        .arg("--custom-firmware")
+        .arg(&image)
+        .args(["--send", "ap.uart0.rx=6c730a"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// A board with a Linux processor stops at its end and nowhere before, so there
+/// is no paused run to read registers from there.
+#[test]
+fn registers_at_the_end_of_a_boards_run_are_refused_by_name() {
+    let temp = Scratch::new();
+    let image = temp.0.join("echo.bin");
+    fs::write(&image, echo()).unwrap();
+    let out = command()
+        .args(registers("ap", &library_file("s50_ap_registers")))
+        .arg("--custom-firmware")
+        .arg(&image)
+        .arg("--registers")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(said.contains("--registers") && said.contains("--for"), "{said}");
+}

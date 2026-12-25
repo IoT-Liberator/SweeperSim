@@ -22,7 +22,7 @@ fn taken(robot: &Robot, config: &SessionConfig) -> &'static [SessionOption] {
 /// Refuses an option that is set and that nothing in the session reads.
 pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> {
     use SessionOption::*;
-    let BoardOptions { ap_speed, map_saving, magnetic_field_ut, board_access, start_press_at, ref record_slam } =
+    let BoardOptions { ap_speed, map_saving, magnetic_field_ut, board_access, start_press_at, ref record_slam, without_stand_in } =
         config.board;
     let asked = [
         (MagneticField, magnetic_field_ut.is_some()),
@@ -34,6 +34,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
         (SerialCoupling, config.coupling == Coupling::Serial),
         (BoardAccess, board_access),
         (TimedPress, start_press_at.is_some()),
+        (StandIn, without_stand_in),
     ];
     let takes = taken(robot, config);
     let Some((unused, _)) = asked.into_iter().find(|(option, set)| *set && !takes.contains(option)) else {
@@ -64,6 +65,7 @@ pub(super) fn check(robot: &Robot, config: &SessionConfig) -> SessionResult<()> 
         }
         SlamRecording => unsupported("create", "the SLAM record is of an emulated Linux; this session has none"),
         BoardAccess => unsupported("create", "board access belongs to an emulated board; this session has none"),
+        StandIn => unsupported("create", "only the MCU alone has a stand-in on its link"),
         TimedPress => {
             unsupported("create", "a timed press belongs to an emulated Linux; this session takes presses as they come")
         }

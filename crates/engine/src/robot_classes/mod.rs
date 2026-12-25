@@ -189,6 +189,8 @@ pub(crate) enum SessionOption {
     Seed,
     /// How often ground-truth and actuator samples are published.
     SampleInterval,
+    /// The stand-in on the link of an MCU without its Linux processor.
+    StandIn,
     /// Two chips taking turns instead of running beside each other.
     SerialCoupling,
     /// The guest code a slice of an emulated Linux buys.

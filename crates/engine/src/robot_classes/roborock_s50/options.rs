@@ -33,6 +33,8 @@ pub(crate) struct Options {
     /// The MCU alone tells its state on the observer, a line of JSON at each
     /// sample, pause and input.
     pub state_lines: bool,
+    /// The MCU alone: nothing stands in for the Linux processor on its link.
+    pub without_stand_in: bool,
 }
 
 /// What an app asks of a run while it goes: the robot's map every so many

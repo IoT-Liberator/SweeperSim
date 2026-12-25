@@ -29,7 +29,7 @@ fn takes(robot: &Description, images: &BTreeMap<SlotId, SlotImage>) -> &'static 
     use SessionOption::*;
     let [linux, _] = crate::host::board_slots(robot);
     match images.get(&SlotId(linux)) {
-        None => &[SampleInterval, BoardAccess],
+        None => &[SampleInterval, BoardAccess, StandIn],
         Some(SlotImage::RegisterLibrary { .. }) => &[SerialCoupling, BoardAccess],
         Some(_) => &[SerialCoupling, BoardAccess, Speed, MapSaving, MagneticField, TimedPress, SlamRecording],
     }

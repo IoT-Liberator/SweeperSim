@@ -90,6 +90,7 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
         None => StartPose::Dock,
         Some([x, y, yaw]) => StartPose::World(Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] }),
     };
+    check_times(spec)?;
     let trace_bytes = spec.max_trace_bytes.unwrap_or(DEFAULT_TRACE_BYTES);
     let link = spec.link_config().map_err(config_error)?;
     let record = spec.recording().map_err(config_error)?;
@@ -114,6 +115,7 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
             ap_speed: spec.ap_speed,
             map_saving: spec.map_saving,
             magnetic_field_ut: spec.magnetic_field_ut,
+            without_stand_in: spec.no_stand_in,
             record_slam: spec.record_slam.clone(),
             ..Default::default()
         },
@@ -121,6 +123,30 @@ pub fn session_config(spec: &RunSpec) -> Result<SessionConfig, Exit> {
     };
     request_board_features(&mut config, false, START_PRESS_AT);
     Ok(config)
+}
+
+/// What can be told of the inputs' times without the run: none of them at or
+/// after the end, and none for the service console without one, as the
+/// firmware has set no baud rate yet when the run starts.
+fn check_times(spec: &RunSpec) -> Result<(), Exit> {
+    for sent in &spec.send {
+        if sent.at.is_none() && sent.channel.ends_with(".usart1.rx") {
+            let hex: String = sent.bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+            return Err(config_error(format!(
+                "--send {channel}: the firmware has set no baud rate when the run starts; give a time, such as {channel}={hex}@1s",
+                channel = sent.channel
+            )));
+        }
+    }
+    let Some(end) = spec.duration else { return Ok(()) };
+    let sends = spec.send.iter().filter_map(|sent| sent.at.map(|at| ("--send", at)));
+    let press = spec.press_start_at.map(|at| ("--press-start-at", at));
+    for (option, at) in sends.chain(press) {
+        if at.0 >= end.0 {
+            return Err(config_error(format!("{option} at {:.3} s is not before the end of --for", at.0 as f64 / 1e9)));
+        }
+    }
+    Ok(())
 }
 
 fn create_file(path: &PathBuf) -> Result<BufWriter<File>, Exit> {
@@ -197,12 +223,20 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
         None => Box::new(BufWriter::new(io::stdout())),
     };
     let (host, session) = open_session(&spec, &config)?;
-    let info = session.info().map_err(admission)?;
+    let mut info = session.info().map_err(admission)?;
     let key = info.key;
     if spec.registers && readable(&info).next().is_none() {
         let _ = host.destroy(key);
         return Err(config_error("--registers reads an image of your own (--custom-firmware)"));
     }
+    if spec.registers && end.is_some() && info.capabilities.deadlines == DeadlineSupport::ConfiguredEnd {
+        let _ = host.destroy(key);
+        return Err(config_error(
+            "--registers reads a paused run, and two emulated chips stop for good at the end of --for: leave --for out and end the run with --wall-limit",
+        ));
+    }
+    // The header says the end asked for, also where the run pauses there.
+    Arc::make_mut(&mut info.config).end = end;
     let moved = moved(&config, session.as_ref(), key)?;
     let file = EventFile::begin(out, &info).map_err(|e| failure(format!("writing events: {e}")))?;
     let mut output = Output { file, moved };
@@ -309,6 +343,18 @@ fn with_options(error: SessionError, spec: &RunSpec) -> Exit {
     refused
 }
 
+fn give<'a>(
+    session: &dyn Session,
+    key: SessionKey,
+    inputs: Vec<(&'a str, Injection)>,
+    given: &mut Vec<(&'a str, InjectionTicket)>,
+) -> Result<(), Exit> {
+    for (what, input) in inputs {
+        given.push((what, session.inject(key, input).map_err(admission)?));
+    }
+    Ok(())
+}
+
 /// The first of the inputs that the run refused.
 fn rejected(session: &dyn Session, given: &[(&str, InjectionTicket)]) -> Result<(), Exit> {
     for &(what, ticket) in given {
@@ -338,14 +384,17 @@ fn drive(
         when: sent.at.map_or(Landing::NextBoundary, Landing::At),
         input: Input::Bus { channel: ChannelId(sent.channel.clone()), bytes: sent.bytes.clone(), spacing: None },
     });
-    // Each input with what a refusal of it calls it.
+    // Each input with what a refusal of it calls it. A timed one is given
+    // before the start; the others go in once the run stands.
     let inputs = press.into_iter().map(|press| ("the Start/Clean press", press));
+    let (timed, untimed): (Vec<_>, Vec<_>) = inputs
+        .chain(sends.map(|send| ("--send", send)))
+        .partition(|(_, input)| input.when != Landing::NextBoundary);
     let mut given = Vec::new();
-    for (what, input) in inputs.chain(sends.map(|send| ("--send", send))) {
-        given.push((what, session.inject(key, input).map_err(admission)?));
-    }
+    give(session, key, timed, &mut given)?;
     let started = session.start(key).map_err(|e| exit(3, format!("run failure: the backend did not load: {e}")))?;
     debug_assert_eq!(started.state, SessionState::Paused);
+    give(session, key, untimed, &mut given)?;
     let request = RunUntil { deadline: end.filter(|_| spec.registers), ..RunUntil::default() };
     let mut ticket = session.run_until(key, request.clone()).map_err(admission)?;
     let began = Instant::now();
