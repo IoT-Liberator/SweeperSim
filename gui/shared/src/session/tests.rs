@@ -1,14 +1,19 @@
 use super::*;
+use crate::geometry::Part;
+use crate::readouts::reading;
 use crate::self_test::{Act, Script, Test};
 use crate::test_libraries::built;
-use crate::{choices, engine_run::Command, opening::Opening, settings::Settings};
+use crate::{
+    choices, engine_run::Command, opening::Opening, recording::Capture, settings::Settings,
+};
 use std::{fs, path::PathBuf};
 use std::{
+    sync::atomic::{AtomicU32, Ordering},
     thread,
     time::{Duration, Instant},
 };
 use sweepersim_engine::{
-    host::AppSession,
+    host::{AppSession, MarkRow, NameRow, PinRow, MCU_MOVES},
     session::{Pace, SlotId, SlotImage, VirtualTime},
 };
 
@@ -140,11 +145,10 @@ fn libraries() -> Settings {
 
 #[test]
 fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
-    let file = std::env::temp_dir()
-        .join(std::process::id().to_string())
-        .with_extension("tlm");
+    let dir = Scratch::new();
+    let file = dir.file("run.tlm");
     let mut s = Session::start(Settings {
-        record: file.clone(),
+        record: file,
         ..libraries()
     })
     .unwrap();
@@ -159,7 +163,6 @@ fn a_run_of_libraries_records_pauses_steps_and_takes_a_key() {
     end(&mut s);
     assert_eq!((s.status, s.error.as_str()), (Some(0), ""));
     s.verify_recording(false).unwrap();
-    fs::remove_file(file).unwrap();
 }
 
 #[test]
@@ -185,14 +188,13 @@ fn a_board_of_register_libraries_takes_console_text_and_stops() {
 fn a_run_that_fails_ends_and_says_why() {
     // Reset vectors and a branch to itself: an MCU that never gets ready
     // cannot take a panel key.
-    let idle = std::env::temp_dir()
-        .join(std::process::id().to_string())
-        .with_extension("idle");
+    let dir = Scratch::new();
+    let idle = dir.file("idle.bin");
     fs::write(&idle, [0, 0, 1, 0x20, 9, 0, 0, 8, 0xfe, 0xe7]).unwrap();
     let mut s = Session::start(in_room(Settings {
         linux_library: true,
         nav: built("s50_ap_registers"),
-        flash: idle.clone(),
+        flash: idle,
         ..Settings::default()
     }))
     .unwrap();
@@ -200,7 +202,6 @@ fn a_run_that_fails_ends_and_says_why() {
     wait(&mut s, |s| !s.running());
     assert_eq!(s.status, Some(1));
     assert!(s.error.contains("the MCU was not ready"), "{}", s.error);
-    fs::remove_file(idle).unwrap();
 }
 
 #[test]
@@ -244,7 +245,8 @@ fn nothing_of_one_run_reaches_the_next() {
     let begun = Instant::now();
     wait(&mut next, |_| begun.elapsed() > Duration::from_secs(1));
     assert!(next.running() && next.paused, "{}", next.error);
-    assert_eq!((next.ticks(), next.scans, next.consoles.printed), (0, 0, 0));
+    assert_eq!((next.ticks(), next.consoles.revision), (0, 0));
+    assert!(!next.has_scanned());
     assert!(next.core.is_empty(), "{:?}", next.core);
     end(&mut next);
     end(&mut first);
@@ -278,7 +280,8 @@ fn told(events: &str) -> Vec<serde_json::Value> {
 
 #[test]
 fn a_run_records_the_events_the_engine_writes() {
-    let file = std::env::temp_dir().join(format!("record-{}.tlm", std::process::id()));
+    let dir = Scratch::new();
+    let file = dir.file("record.tlm");
     let events = file.with_extension("jsonl");
     let mut s = Session::start(Settings {
         record: file.clone(),
@@ -294,7 +297,7 @@ fn a_run_records_the_events_the_engine_writes() {
     assert_eq!(last["exit_code"], 0, "{last}");
 
     // The same run as the command line makes it, which ends at a given time.
-    let alone = std::env::temp_dir().join(format!("record-alone-{}.jsonl", std::process::id()));
+    let alone = dir.file("alone.jsonl");
     let cfg = libraries();
     let slots = [(
         SlotId("all".into()),
@@ -326,7 +329,267 @@ fn a_run_records_the_events_the_engine_writes() {
         expected.len()
     );
     assert_eq!(ours[..shared], expected[..shared]);
-    for file in [file, events, alone] {
-        let _ = fs::remove_file(file);
+}
+
+/// A new folder for a test's files, removed with them when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let name = format!(
+            "session-{}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let path = std::env::temp_dir().join(name);
+        fs::create_dir(&path).unwrap();
+        Self(path)
     }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn mcu_row(flags: u32, why: &str) -> News {
+    let mut row = McuRow {
+        flags,
+        ..McuRow::default()
+    };
+    row.why[..why.len()].copy_from_slice(why.as_bytes());
+    News {
+        mcu: Some(row),
+        ..News::default()
+    }
+}
+
+#[test]
+fn a_refusal_is_told_once_and_a_halted_chip_pauses_every_time() {
+    let mut s = bench();
+    s.take(mcu_row(0, "that is a wall"));
+    assert_eq!(s.error, "that is a wall");
+    s.error.clear();
+    s.paused = false;
+    s.take(mcu_row(0, "that is a wall"));
+    assert_eq!((s.paused, s.error.as_str()), (false, ""));
+    for _ in 0..2 {
+        s.paused = false;
+        s.take(mcu_row(MCU_HALTED, "the chip stopped"));
+        assert!(s.paused);
+    }
+    end(&mut s);
+}
+
+#[test]
+fn a_poll_leaves_what_came_after_the_two_batches_it_takes() {
+    let mut s = bench();
+    let (told, news) = std::sync::mpsc::sync_channel(3);
+    for _ in 0..3 {
+        told.send(News::default()).unwrap();
+    }
+    s.news = news;
+    s.poll();
+    assert!(s.news.try_recv().is_ok(), "the poll took every batch");
+    drop(told);
+    end(&mut s);
+}
+
+#[test]
+fn lost_events_are_not_told_as_lost_samples() {
+    let mut s = bench();
+    s.take(News {
+        marks: vec![MarkRow {
+            kind: MARK_LOSS,
+            value: 5.,
+            ..MarkRow::default()
+        }],
+        ..News::default()
+    });
+    let report = s.report(0, 0);
+    assert!(report.contains(&s::physics_samples_lost(0)), "{report}");
+    assert!(report.contains("5 events lost"), "{report}");
+    end(&mut s);
+}
+
+#[test]
+fn a_bench_shows_its_bumper_and_floor_sensors() {
+    let mut s = bench();
+    let mut row = McuRow {
+        flags: MCU_MOVES,
+        bumper: 1,
+        cliff: 0b10,
+        ..McuRow::default()
+    };
+    let told = |s: &mut Session, row| {
+        s.take(News {
+            mcu: Some(row),
+            ..News::default()
+        });
+        [Part::Bumper, Part::Cliff(0), Part::Cliff(1)].map(|part| reading(s.live, part))
+    };
+    assert_eq!(
+        told(&mut s, row),
+        [
+            s::sensor_value_contact(),
+            s::sensor_value_floor(),
+            s::sensor_value_drop()
+        ]
+    );
+    row.bumper = 0;
+    assert_eq!(told(&mut s, row)[0], s::sensor_value_clear());
+    // Without a body there is nothing to feel.
+    row.flags = 0;
+    assert_eq!(told(&mut s, row)[1], s::sensor_value_not_modelled());
+    end(&mut s);
+}
+
+#[test]
+fn a_console_line_is_shown_while_it_waits_for_its_end() {
+    let mut s = bench();
+    let mut name = NameRow {
+        list: CHANNEL_NAMES,
+        id: 40,
+        ..NameRow::default()
+    };
+    name.name[..13].copy_from_slice(b"mcu.usart1.tx");
+    let pins = |text: &str| {
+        text.bytes()
+            .map(|byte| PinRow {
+                channel: 40,
+                value: byte.into(),
+                ..PinRow::default()
+            })
+            .collect::<Vec<_>>()
+    };
+    s.take(News {
+        names: vec![name],
+        pins: pins("boot\r\n> "),
+        ..News::default()
+    });
+    assert_eq!(s.console(false), "boot\n> ");
+    assert_eq!(s.console_count(false), s::panel_console_count(2));
+    s.take(News {
+        pins: pins("go\n"),
+        ..News::default()
+    });
+    assert_eq!(s.console(false), "boot\n> go");
+    end(&mut s);
+}
+
+#[test]
+fn a_bench_shows_what_its_chip_writes_to_the_console() {
+    let echo = crate::settings::fixture("echo").unwrap();
+    let mut s = Session::start(in_room(Settings {
+        flash: echo.flash,
+        ..Settings::default()
+    }))
+    .unwrap();
+    s.toggle();
+    wait(&mut s, |s| {
+        s.console(false) == "The test firmware has started"
+    });
+    end(&mut s);
+}
+
+#[test]
+fn the_bumper_travel_is_shown_in_millimetres() {
+    let mut s = bench();
+    s.live.travel_mm = 2.5;
+    let report = s.report(1, 0);
+    let travel = report
+        .lines()
+        .find(|line| line.starts_with(&s::inspector_label_travel()))
+        .unwrap();
+    assert!(travel.ends_with("2.50 mm"), "{travel}");
+    end(&mut s);
+}
+
+#[test]
+fn a_recording_that_cannot_make_its_events_leaves_no_telemetry() {
+    let dir = Scratch::new();
+    fs::write(dir.file("x.jsonl"), b"kept").unwrap();
+    let told = Capture::create(&Settings {
+        record: dir.file("x.tlm"),
+        ..libraries()
+    })
+    .err()
+    .unwrap();
+    assert!(told.contains("x.jsonl"), "{told}");
+    assert!(!dir.file("x.tlm").exists());
+    assert_eq!(fs::read(dir.file("x.jsonl")).unwrap(), b"kept");
+}
+
+#[test]
+fn a_recording_takes_two_new_files_or_none_and_names_the_one_in_the_way() {
+    for (name, events) in [("x.tlm", "x.jsonl"), ("run.2", "run.2.jsonl")] {
+        for there in [name, events] {
+            let dir = Scratch::new();
+            fs::write(dir.file(there), b"kept").unwrap();
+            let cfg = Settings {
+                record: dir.file(name),
+                ..libraries()
+            };
+            let told = cfg.check().unwrap_err();
+            assert!(told.contains(there), "{told}");
+            let told = Session::start(cfg).err().unwrap();
+            assert!(told.contains(there), "{told}");
+            assert_eq!(fs::read(dir.file(there)).unwrap(), b"kept");
+            assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1, "{name}, {there}");
+        }
+    }
+}
+
+#[test]
+fn a_run_that_does_not_open_leaves_no_recording() {
+    let dir = Scratch::new();
+    let library = dir.file("no-library");
+    fs::write(&library, b"text").unwrap();
+    let cfg = Settings {
+        record: dir.file("x.tlm"),
+        whole: library,
+        ..libraries()
+    };
+    assert!(Session::start(cfg).is_err());
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+}
+
+#[test]
+fn a_place_into_a_wall_is_told_each_time_and_the_bench_runs_on() {
+    // The house has what a robot cannot be put into; the plain room takes any pose.
+    let cfg = crate::settings::fixture("bench").unwrap();
+    let mut s = Session::start(Settings {
+        scene: repository("scenes/default/house.json"),
+        ..cfg
+    })
+    .unwrap();
+    wait(&mut s, Session::has_registers);
+    for _ in 0..2 {
+        s.place(-100., -100., 0.);
+        wait(&mut s, |s| !s.error.is_empty());
+        // Running on: what the command and the row told of it is taken by now,
+        // and the row goes on saying why.
+        let run_on = |s: &mut Session| {
+            let before = s.ticks();
+            wait(s, |s| s.ticks() > before + 36_000_000);
+        };
+        s.toggle();
+        run_on(&mut s);
+        s.error.clear();
+        run_on(&mut s);
+        assert_eq!((s.paused, s.error.as_str()), (false, ""));
+        s.toggle();
+        assert!(s.paused);
+    }
+    end(&mut s);
 }

@@ -491,7 +491,7 @@ electrical = "Electrical"
 new_recording = "Choose a new recording with electrical channels in Session settings."
 no_counters = "No Linux CPU counters yet"
 current_rays = { args = { n = "int" }, plural = "n", one = "{n} ray", other = "{n} rays" }
-scans = { args = { n = "int" }, plural = "n", one = "{n} scan", other = "{n} scans" }
+events_lost = { args = { n = "int" }, plural = "n", one = "{n} event lost", other = "{n} events lost" }
 short = "Inspector"
 toggle = "Show or hide the inspector"
 
@@ -520,7 +520,6 @@ travel = "Travel"
 gyroscope = "Gyroscope"
 acceleration = "Acceleration"
 body = "Body"
-scan_batches = "Scan batches"
 bearing = "Bearing"
 plane = "Plane"
 bin = "Bin"
@@ -639,7 +638,7 @@ map_saving = "Map saving"
 map_saving_note = "The robot keeps its map and divides it into rooms after a full cleaning that ends on the dock."
 goes_on = "The current simulation continues until you start a new session."
 new_recording = "New recording (optional)"
-record_hint = "Choose a new file, or leave it empty. Recordings are never overwritten."
+record_hint = "Choose a new file, or leave it empty. A recording is two files: the telemetry and, beside it, the run's events (.jsonl). Neither overwrites a file."
 record_power = "Record electrical channels"
 processor = { args = { slot = "str" }, text = "Processor {slot}", comment = "A processor nobody has identified" }
 mcu_flash = "MCU flash image"
@@ -674,6 +673,8 @@ no_mcu_library = "Choose an MCU library."
 no_nav_library = "Choose a Linux library."
 no_boot = "Choose a Linux boot directory."
 new_recording = "Choose a new recording file."
+recording_exists = { args = { file = "str" }, text = "{file} is already there. Choose a new recording file." }
+recording_not_made = { args = { file = "str", why = "str" }, text = "{file} cannot be made: {why}" }
 power_needs_record = "Electrical channels need an emulated run and a recording."
 bench_no_record = "The MCU bench cannot record."
 run_failed = "The simulation stopped"

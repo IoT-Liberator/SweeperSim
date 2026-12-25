@@ -10,6 +10,7 @@ use crate::{
     geometry::{self, Geometry},
     launch,
     map::RobotMap,
+    mcu_live,
     motion::Motion,
     reading::{self, News},
     recording::Capture,
@@ -17,7 +18,7 @@ use crate::{
     scene::Scene,
     scene_view::SceneView,
     settings::Settings,
-    strings as s,
+    strings as s, text,
     transfers::Transfers,
     Result, HZ,
 };
@@ -43,6 +44,9 @@ const BENCH_SAMPLE: VirtualDuration = VirtualDuration(20_000_000);
 const TICK: VirtualDuration = VirtualDuration(1_000_000);
 /// How long a panel key is held.
 const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
+/// The most batches one poll takes: the one that waits and the one the reader
+/// holds. A reader that keeps up with the drawing thread cannot keep it here.
+const BATCHES: usize = 2;
 
 pub struct Session {
     engine: EngineRun,
@@ -68,12 +72,12 @@ pub struct Session {
     pub(crate) transfers: Transfers,
     /// The newest sample of every bearing of the scanner.
     pub rays: Vec<RayRow>,
-    pub scans: u64,
     pub trail: Vec<[f64; 2]>,
     /// The names that rows give by number: signals, channels.
     names: [Vec<String>; 2],
-    /// Rows the reader lost.
-    pub(crate) lost: u64,
+    /// Physics samples, and rows of everything else told, that were lost.
+    pub(crate) samples_lost: u64,
+    pub(crate) events_lost: u64,
     /// What the engine and the chips count, and how the run stands.
     pub core: BTreeMap<String, String>,
     counters: Vec<ValueRow>,
@@ -83,6 +87,8 @@ pub struct Session {
     /// The MCU alone and its registers.
     pub(crate) mcu: McuRow,
     pub(crate) registers: Vec<ValueRow>,
+    /// Why the MCU alone last halted or refused, as its row says it.
+    why: String,
     /// Whether the run is asked for the MCU's transfers.
     tracing: bool,
     /// The run has gone on once.
@@ -147,6 +153,7 @@ impl Session {
             }
             Ok(())
         })?;
+        capture.started = true;
         Ok(Self {
             engine,
             news,
@@ -166,16 +173,17 @@ impl Session {
             consoles: Consoles::default(),
             transfers: Transfers::default(),
             rays: Vec::new(),
-            scans: 0,
             trail: Vec::new(),
             names: Default::default(),
-            lost: 0,
+            samples_lost: 0,
+            events_lost: 0,
             core: BTreeMap::new(),
             counters: Vec::new(),
             progress: ProgressRow::default(),
             led: None,
             mcu: McuRow::default(),
             registers: Vec::new(),
+            why: String::new(),
             tracing: true,
             begun: false,
             paused: bench,
@@ -191,6 +199,11 @@ impl Session {
             speed: 1.,
             clean: false,
         })
+    }
+
+    /// The scanner has given samples, not only the preview of a turn.
+    pub fn has_scanned(&self) -> bool {
+        self.rays.iter().any(|ray| ray.preview == 0)
     }
 
     pub fn running(&self) -> bool {
@@ -294,7 +307,7 @@ impl Session {
         if self.status.is_some() {
             return;
         }
-        loop {
+        for _ in 0..BATCHES {
             match self.news.try_recv() {
                 Ok(news) => self.take(news),
                 Err(TryRecvError::Empty) => break,
@@ -349,21 +362,23 @@ impl Session {
     fn take(&mut self, news: News) {
         for row in &news.names {
             let list = &mut self.names[(row.list == CHANNEL_NAMES) as usize];
-            let end = row
-                .name
-                .iter()
-                .position(|&b| b == 0)
-                .unwrap_or(row.name.len());
             let id = row.id as usize;
             if list.len() <= id {
                 list.resize(id + 1, String::new());
             }
-            list[id] = String::from_utf8_lossy(&row.name[..end]).into_owned();
+            list[id] = text(&row.name).into_owned();
         }
         let channels = &self.names[CHANNEL_NAMES as usize];
         self.transfers.take(&news.pins, channels);
-        self.consoles.take(&news.console, channels);
-        self.lost += news.lost;
+        // The MCU alone tells its terminal byte by byte, a prompt included;
+        // the console rows of the others are its lines.
+        if self.config.bench() {
+            self.consoles.take_bytes(&news.pins, channels);
+        } else {
+            self.consoles.take(&news.console, channels);
+        }
+        self.samples_lost += news.samples_lost;
+        self.events_lost += news.events_lost;
         for mark in &news.marks {
             match mark.kind {
                 MARK_RUNNING if !self.config.bench() => {
@@ -389,7 +404,7 @@ impl Session {
                     }
                 }
                 // What the engine itself lost, shown with what the reader did.
-                MARK_LOSS => self.lost += mark.value as u64,
+                MARK_LOSS => self.events_lost += mark.value as u64,
                 _ => {}
             }
         }
@@ -406,10 +421,6 @@ impl Session {
             self.trail = trail;
         }
         if let Some(rays) = news.scan {
-            // A preview is no scan.
-            if rays.iter().any(|ray| ray.preview == 0) {
-                self.scans += 1;
-            }
             self.rays = rays;
         }
         self.map.take(news.map, news.path);
@@ -449,27 +460,17 @@ impl Session {
         self.core = self.counted();
     }
 
-    /// The state of an MCU alone, which has no live row of its own.
+    /// The state of an MCU alone, which has no live row of its own. A refusal
+    /// is told when it is new; a halted chip pauses however often it says so.
     fn take_mcu(&mut self, row: McuRow) {
         self.mcu = row;
-        self.live = LiveRow {
-            ns: row.ns,
-            sequence: row.tick + 1,
-            velocity: [(row.rim[0] + row.rim[1]) / 2., 0.],
-            rim: row.rim,
-            duty: row.duty,
-            pulses: row.pulses,
-            pose: row.pose,
-            ..LiveRow::default()
-        };
-        let end = row
-            .why
-            .iter()
-            .position(|&b| b == 0)
-            .unwrap_or(row.why.len());
-        if end > 0 {
-            self.error = String::from_utf8_lossy(&row.why[..end]).into_owned();
-            self.paused = true;
+        self.live = mcu_live::live_row(&row);
+        let why = text(&row.why);
+        if why != self.why {
+            self.why = why.into_owned();
+            if !self.why.is_empty() {
+                self.error.clone_from(&self.why);
+            }
         }
         self.paused |= row.flags & MCU_HALTED != 0;
     }
@@ -479,15 +480,7 @@ impl Session {
         let mut core = BTreeMap::new();
         if self.config.board() {
             for row in &self.counters {
-                let end = row
-                    .name
-                    .iter()
-                    .position(|&b| b == 0)
-                    .unwrap_or(row.name.len());
-                core.insert(
-                    String::from_utf8_lossy(&row.name[..end]).into_owned(),
-                    row.value.to_string(),
-                );
+                core.insert(text(&row.name).into_owned(), row.value.to_string());
             }
         }
         if self.progress.flags & PROGRESS_GAP != 0 {
@@ -638,17 +631,13 @@ impl Session {
     }
 
     pub fn console(&self, linux: bool) -> String {
-        let lines = if linux {
+        let console = if linux {
             &self.consoles.linux
         } else {
             &self.consoles.stm
         };
-        if !lines.is_empty() {
-            return lines
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join("\n");
+        if !console.is_empty() {
+            return console.lines().collect::<Vec<_>>().join("\n");
         }
         match (linux, self.config.board(), self.config.bench()) {
             (true, true, _) => s::console_waiting_linux(),

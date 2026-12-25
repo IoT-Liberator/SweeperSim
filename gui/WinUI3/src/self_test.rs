@@ -97,7 +97,7 @@ impl Screen {
         let s = &self.sim;
         let pick = get::<ComboBox>(&self.root, "Models")?;
         match step {
-            0 if self.frames > 1 && s.scans > 0 => self.click("Start")?,
+            0 if self.frames > 1 && s.has_scanned() => self.click("Start")?,
             1 if s.live.pulses[0] > 0 => self.click("Play")?,
             2..=11 if s.paused => {
                 if self.view != 2 {

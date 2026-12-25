@@ -9,8 +9,11 @@ pub mod diagrams;
 mod electrical;
 mod engine_run;
 pub mod geometry;
+mod inspector;
 mod launch;
 pub mod map;
+mod mcu_live;
+mod mcu_readouts;
 pub mod motion;
 mod opening;
 mod paths;
@@ -51,6 +54,11 @@ pub type Result<T> = std::result::Result<T, String>;
 /// time came from.
 pub(crate) fn ticks(ns: u64) -> u64 {
     (u128::from(ns) * HZ as u128).div_ceil(1_000_000_000) as u64
+}
+
+/// The text of a row's field, which a zero byte ends.
+pub(crate) fn text(field: &[u8]) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(field.split(|&b| b == 0).next().unwrap_or_default())
 }
 
 pub(crate) fn err(e: impl ToString) -> String {
