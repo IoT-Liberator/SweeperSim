@@ -17,6 +17,7 @@ use adw::prelude::*;
 use draw::SceneView;
 use gtk::{gio, glib};
 use renderer::Camera;
+use std::borrow::Cow;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{play, robot_model, Opened, Opening, Play, Session, Settings, HZ};
@@ -122,11 +123,20 @@ impl State {
         }
     }
     /// What went wrong, if anything did.
-    pub(crate) fn warning(&self) -> &str {
-        match &self.run {
+    pub(crate) fn warning(&self) -> Cow<'_, str> {
+        let said = match &self.run {
             Some(run) if self.problem.is_empty() => &run.error,
             _ => &self.problem,
+        };
+        if !said.is_empty() {
+            return said.into();
         }
+        // A robot drawn without its mesh files.
+        let run = self.run.as_ref();
+        run.and_then(|run| robot_model::fault(run.config.robot_value()))
+            .or_else(|| robot_model::fault(robot_model::drawn(self.camera, run)))
+            .unwrap_or_default()
+            .into()
     }
     /// A run goes on or a session is starting.
     pub(crate) fn busy(&self) -> bool {

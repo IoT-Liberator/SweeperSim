@@ -346,7 +346,7 @@ impl Ui {
             ..
         } = &self.consoles;
         let Analyzer { bytes, cursor, .. } = &self.analyzer;
-        notice.set_label(s.warning());
+        notice.set_label(&s.warning());
         notice.set_visible(!s.warning().is_empty());
         if let Some(e) = &s.run {
             let phase = e.phase();

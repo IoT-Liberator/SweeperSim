@@ -49,6 +49,15 @@ final class RobotRun {
     return setup.file(localMCU ? .mcuLibrary : .mcuImage, bundled)?.lastPathComponent
   }
   var modelName: String { robot.value }
+  /// Why a mesh file of a robot that was drawn is not, until it is read.
+  var meshFault: String?
+  @ObservationIgnored private var toldFaults = [String: String]()
+  /// `robot` was read for drawing: each reason is told once.
+  func drew(_ robot: String, meshFault fault: String?) {
+    guard toldFaults[robot] != fault else { return }
+    toldFaults[robot] = fault
+    if let fault { meshFault = fault }
+  }
   /// The drawn figures of the chosen robot, taken when it is chosen and again
   /// for every session.
   private(set) var geometry: Result<RobotGeometry, Error>
