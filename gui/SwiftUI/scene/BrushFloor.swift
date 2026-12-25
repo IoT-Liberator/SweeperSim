@@ -245,7 +245,7 @@ final class BrushFloor {
         material.writesToDepthBuffer = false
         material.readsFromDepthBuffer = !new.overhead
         material.diffuse.mipFilter = .linear
-        tile.node.renderingOrder = isSide ? 2 : 1
+        tile.node.renderingOrder = isSide ? SceneOrder.sideBrush : SceneOrder.mainBrush
         root.addChildNode(tile.node)
       }
       tile.update(material: material, palette: palette)

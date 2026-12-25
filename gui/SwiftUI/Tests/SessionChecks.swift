@@ -1303,6 +1303,7 @@ struct SessionChecks {
       try checkPinChannels(api: trace)
       try checkTraceRetention(api: trace)
       try checkBrushes(api: trace, runtime: viewLibrary)
+      try checkRobotOverFloor(runtime: viewLibrary)
       checkTrailShape()
     }
     await checkCSVWrite()

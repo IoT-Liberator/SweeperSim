@@ -212,5 +212,6 @@ func sceneRobot(_ geometry: RobotGeometry?) -> SCNNode {
   var arrow = Mesh()
   arrow.quad(vec(0.31 + ahead, 0, 0.10), vec(0.202 + ahead, 0.061, 0.10), vec(0.221 + ahead, 0, 0.10), vec(0.202 + ahead, -0.061, 0.10))
   arrow.add(to: root, 0xffbd59)
+  root.enumerateHierarchy { node, _ in node.renderingOrder = SceneOrder.robot }
   return root
 }

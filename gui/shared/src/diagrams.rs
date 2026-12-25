@@ -687,6 +687,8 @@ fn map(
     w: f64,
     h: f64,
     walls_only: bool,
+    // A disc of the scene, centre and radius, that the map is not drawn on.
+    under: Option<(P, f64)>,
 ) {
     let m = &s.map;
     if m.is_empty() {
@@ -706,6 +708,12 @@ fn map(
     }
     let (width, height) = (f64::from(m.head.width), f64::from(m.head.height));
     let z = ((w - 16.) / width).min((h - 16.) / height);
+    let hidden = |x: f64, y: f64| {
+        under.is_some_and(|((centre_x, centre_y), radius)| {
+            let (x, y) = m.place(x, y);
+            (x - centre_x).hypot(y - centre_y) < radius
+        })
+    };
     let at = |x: f64, y: f64| {
         if let Some(pr) = projection {
             let (x, y) = m.place(x, y);
@@ -727,6 +735,13 @@ fn map(
             }
         }
     }
+    for (i, v) in grid.iter_mut().enumerate() {
+        let (column, row) = (i % m.head.width as usize, i / m.head.width as usize);
+        let (x, y) = m.corner(column as f64 + 0.5, row as f64 + 0.5);
+        if hidden(x, y) {
+            *v = 0;
+        }
+    }
     cells(
         p,
         &grid,
@@ -743,6 +758,11 @@ fn map(
         },
     );
     for pair in m.path.windows(2) {
+        let [a, b] = [pair[0], pair[1]];
+        let ends = [a, b, [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.]];
+        if ends.iter().any(|&[x, y]| hidden(x, y)) {
+            continue;
+        }
         p.line(
             at(pair[0][0], pair[0][1]),
             at(pair[1][0], pair[1][1]),
@@ -752,11 +772,14 @@ fn map(
     }
     for label in &m.labels {
         let (x, y) = m.corner(f64::from(label.column) + 0.5, f64::from(label.row) + 0.5);
+        if hidden(x, y) {
+            continue;
+        }
         let (x, y) = at(x, y);
         p.rounded((x - 8., y - 8.), 16., 16., Card);
         p.text((x, y - 7.), &label.id.to_string(), 11., Text, 0.5);
     }
-    if m.head.pose_valid == 1 {
+    if m.head.pose_valid == 1 && !hidden(m.head.x, m.head.y) {
         p.disc(at(m.head.x, m.head.y), 4., Gold)
     }
     if w > 400. {
@@ -775,7 +798,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     let flat = |x, y| pr.at(x, y, 0.);
     if f.map == 1 {
         p.rect((0., 0.), w, h, Tile);
-        return map(p, s, None, (0., 0.), w, h, false);
+        return map(p, s, None, (0., 0.), w, h, false, None);
     }
     if !mesh || f.map == 3 {
         p.rect((0., 0.), w, h, Backdrop);
@@ -816,14 +839,19 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
             );
         }
     }
+    // Over a picture drawn with depth, the map leaves the robot in it bare.
+    let under = f.solid.then(|| {
+        let [x, y, yaw] = s.live.pose;
+        (s.geometry.shell_centre(x, y, yaw), s.geometry.radius)
+    });
     if f.map >= 2 {
         if s.map.fitted() {
-            map(p, s, Some(&pr), (0., 0.), w, h, false)
+            map(p, s, Some(&pr), (0., 0.), w, h, false, under)
         } else {
             p.label(14., h - 26., &s::map_move_further(), Muted)
         }
     } else if f.robot && s.map.fitted() && !(f.solid && f.iso) {
-        map(p, s, Some(&pr), (0., 0.), w, h, true)
+        map(p, s, Some(&pr), (0., 0.), w, h, true, under)
     }
     if f.segments {
         for zone in s.scene.segments.iter().flatten() {
@@ -949,6 +977,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
                 width - 2.,
                 height - 34.,
                 false,
+                None,
             );
         }
     }
@@ -974,7 +1003,7 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     }
     p.rect((0., 0.), w, h, Backdrop);
     if pane == 1 {
-        return map(p, s, None, (0., 0.), w, h, false);
+        return map(p, s, None, (0., 0.), w, h, false, None);
     }
     let f = SceneView {
         map: 1,
@@ -1001,7 +1030,7 @@ pub fn compare(p: &mut impl Surface, s: &Session, pane: usize, w: f64, h: f64) {
     if pane == 0 {
         p.disc(flat(s.live.pose[0], s.live.pose[1]), 4., Green)
     } else if s.map.fitted() {
-        map(p, s, Some(&pr), (0., 0.), w, h, true)
+        map(p, s, Some(&pr), (0., 0.), w, h, true, None)
     } else {
         p.center(w / 2., h / 2. - 8., &s::map_move_further(), Muted)
     }

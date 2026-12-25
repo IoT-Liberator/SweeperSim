@@ -213,4 +213,25 @@ extension SessionChecks {
     precondition(floor.tiles.isEmpty && layer.tips.tiles.isEmpty && floor.root.childNodes.isEmpty)
     print("BRUSH_FLOOR_OK 256 tiles per layer, raised floor, two-pass cap, wedges, depth, visibility and reset")
   }
+
+  /// The floor's marks and the robot's map lie under the robot: they are drawn
+  /// before its model, also from above, where they ignore the depth.
+  @MainActor static func checkRobotOverFloor(runtime: URL) throws {
+    let robot = sceneRobot(nil)
+    let mesh = try RobotMesh.read(RobotRecord.all[0].description, library: runtime)
+    SceneRobot.stand(mesh, in: robot.childNodes[0], lights: SCNNode(), dark: false)
+    let brushes = BrushLayer()
+    brushes.roller.band(SIMD3(0.25, 0.25, 0), SIMD3(0.25, 0.5, 0), SIMD3(0.75, 0.5, 0), SIMD3(0.75, 0.25, 0))
+    brushes.tips.stroke(SIMD3(0.25, 0.25, 0), SIMD3(0.75, 0.25, 0))
+    brushes.display(.init(dark: false, overhead: true), main: true, side: true)
+    func drawn(_ root: SCNNode) -> [SCNNode] { root.childNodes { node, _ in node.geometry != nil } }
+    let floor = (drawn(brushes.root) + RobotMapLayer().root.childNodes).map(\.renderingOrder)
+    let over = drawn(robot).map(\.renderingOrder)
+    precondition(floor.count > 2 && over.count > 1)
+    precondition(floor.max()! < over.min()!, "the floor is drawn over the robot: \(floor.max()!) \(over.min()!)")
+    precondition(SceneOrder.trail < SceneOrder.robot)
+    precondition([SceneOrder.fan, SceneOrder.rayOld, SceneOrder.rayNear, SceneOrder.rayNewest, SceneOrder.ring,
+                  SceneOrder.echo].allSatisfy { $0 > SceneOrder.robot })
+    print("ROBOT_OVER_FLOOR_OK")
+  }
 }

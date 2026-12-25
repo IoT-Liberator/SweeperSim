@@ -27,7 +27,10 @@ import SceneKit
     let model = SCNNode()
     model.simdScale = vec(0.001, 0.001, 0.001)
     for node in RobotNodes(mesh.robot, accent: accent, artwork: nil).bones.values { model.addChildNode(node) }
-    model.enumerateHierarchy { node, _ in node.categoryBitMask = lit }
+    model.enumerateHierarchy { node, _ in
+      node.categoryBitMask = lit
+      node.renderingOrder = SceneOrder.robot
+    }
     place.addChildNode(model)
     func light(_ kind: SCNLight.LightType, _ power: CGFloat, _ from: SIMD3<Float>) {
       let source = SCNLight()

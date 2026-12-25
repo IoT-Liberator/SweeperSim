@@ -4,6 +4,15 @@ import SceneKit
 import SwiftUI
 import simd
 
+/// What is drawn before what in the house. The floor's marks and the robot's
+/// map come before the robot: from above they ignore the depth, and drawn
+/// after it they would lie on it.
+enum SceneOrder {
+  static let mainBrush = 1, sideBrush = 2, trail = 3, roomTint = 4, map = 5
+  static let robot = 6
+  static let fan = 7, rayOld = 8, rayNear = 9, rayNewest = 10, ring = 11, echo = 12
+}
+
 /// World-space presentation only. The run's trail is already thinned by shape
 /// (at most `SWEEPERSIM_TRAIL_POINTS` points), so it is drawn as it is:
 /// resampling it by index would join points metres apart with straight
@@ -248,7 +257,10 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
       }
     }
     for (i, n) in layers.enumerated() {
-      n.renderingOrder = [3, 4, 5, 7, 1, 2, 6][i]
+      n.renderingOrder = [
+        SceneOrder.rayOld, SceneOrder.rayNear, SceneOrder.rayNewest, SceneOrder.echo, SceneOrder.trail, SceneOrder.fan,
+        SceneOrder.ring,
+      ][i]
       root.addChildNode(n)
     }
     // The end of the trail and the live beam are drawn by the frame driver.
