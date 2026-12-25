@@ -44,6 +44,7 @@ mod contact_rules;
 mod assembly;
 mod scene_colliders;
 mod drive_motor;
+mod step;
 mod contacts;
 mod interventions;
 #[cfg(test)]
