@@ -17,9 +17,12 @@ target/release/sweepersim run --robot roborock_s50 --scene scenes/room.json \
 
 On Linux the file ends in `.so`; on Windows it is `minimal_universal.dll`.
 `run.ndjson` then holds what happened, one record on each line: the robot's
-true place (`"type":"truth"`) five times a second, each change of a signal such as
-`bumper.left`, and last a summary that ends with `"exit_code":0`. A truth
-record's `contacts` stay empty with firmware libraries. To watch the robot,
+true place (`"type":"truth"`) five times a second, each change of a sensor such
+as the bumper (`"type":"sensor"`) and of an output (`"type":"signal"`), what the
+firmware printed (`"type":"console"`), and last a summary with `"exit_code":0`.
+A truth record's `contacts` stay empty with firmware libraries. The
+[firmware interface](../docs/firmware-interface.md#running-it) has the first
+things to look at and says what judges a run. To watch the robot,
 [build and open the app](../README.md#quick-start) and choose this library as
 the whole robot.
 
@@ -34,6 +37,17 @@ To make it yours, copy `minimal-universal` out of the repository. In its
 to your clone's `crates/firmware`, and add an empty `[workspace]` section; then
 `cargo build --release` there. Change the name in `firmware!` too: messages use
 that one. `sweepersim names --robot ID` lists what a robot has.
+
+For a robot of your own, copy [`box-robot`](box-robot) and give its
+`robot.sdf` to `--robot` in place of the name. Its description is the smallest
+one that runs ([what it must have](../robots/README.md#what-a-description-must-have)):
+
+```sh
+cp -r examples/box-robot myrobot
+target/release/sweepersim run --robot myrobot/robot.sdf --scene scenes/room.json \
+    --processor all=library:target/release/libminimal_universal.dylib --for 10s \
+    --press-start-at 1s --output run.ndjson
+```
 
 The interface itself is described in
 [`sweepersim_firmware.h`](../crates/firmware/include/sweepersim_firmware.h) and
