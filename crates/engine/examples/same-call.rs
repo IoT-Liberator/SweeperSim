@@ -58,6 +58,27 @@ impl Session {
         serde_json::from_slice(&reply).expect("a reply")
     }
 
+    /// Ask for the transfers and wait until the run says that it tells them:
+    /// else that word and the run that goes on could be recorded either way round.
+    fn trace(self) {
+        self.command(json!({"trace": true}));
+        let mut after = 0;
+        loop {
+            // `session.h`: a `sweepersim_mark_v1` row, TRACING.
+            let mut marks = [[0_u64; 3]; 64];
+            let (mut next, capacity) = (0, marks.len() as u32);
+            let count =
+                unsafe { sweepersim_read_v1(self.0, 5, 0, marks.as_mut_ptr().cast(), capacity, &mut next) };
+            assert!(count >= 0, "reading the marks");
+            if marks.iter().take(count as usize).any(|mark| mark[1] as u32 == 5) {
+                return;
+            }
+            let mut now = after;
+            assert_eq!(unsafe { sweepersim_wait_v1(self.0, after, &mut now) }, 1, "the run ended");
+            after = now;
+        }
+    }
+
     /// Wait until the run has ended.
     fn finished(self) {
         let mut after = 0;
@@ -163,7 +184,11 @@ fn main() {
         _ => panic!("same-call bench|firmware|board ..., see the source"),
     };
     for command in commands {
-        session.command(command);
+        if command == json!({"trace": true}) {
+            session.trace();
+        } else {
+            session.command(command);
+        }
     }
     if words[0] == "bench" {
         // `session.h`: SWEEPERSIM_READ_MCU and SWEEPERSIM_READ_REGISTERS.
