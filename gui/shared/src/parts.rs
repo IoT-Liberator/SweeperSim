@@ -31,6 +31,16 @@ impl Default for Parts {
 }
 
 impl Parts {
+    /// The map mode in effect where `chosen` is the reader's: the plain one in
+    /// a run that tells no map.
+    pub fn map_mode(&self, chosen: u32) -> u32 {
+        if self.robot_map {
+            chosen
+        } else {
+            0
+        }
+    }
+
     pub(crate) fn of(robot: &Robot, config: &Settings) -> Self {
         let motor_controller = robot.processors.iter().any(|p| p.role == "motion");
         let board = config.board();
@@ -91,6 +101,12 @@ mod tests {
         // With a firmware library the analyzer has its keys and bumpers.
         let library = of("switchbot_k10_plus", "");
         assert!(library.analyzer && !library.motor_controller);
+    }
+
+    #[test]
+    fn a_map_mode_holds_only_where_the_run_tells_a_map() {
+        assert_eq!(of("switchbot_k10_plus", "an-image").map_mode(1), 0);
+        assert_eq!(of("roborock_s50", "an-image").map_mode(1), 1);
     }
 
     #[test]

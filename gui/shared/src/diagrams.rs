@@ -767,11 +767,9 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     if h < 40. || w < 40. {
         return;
     }
-    // A run that tells no map is drawn as the scene alone.
-    let f = if s.parts.robot_map {
-        f
-    } else {
-        SceneView { map: 0, ..f }
+    let f = SceneView {
+        map: s.parts.map_mode(f.map),
+        ..f
     };
     let pr = Projection::new(s, f, w, h);
     let flat = |x, y| pr.at(x, y, 0.);

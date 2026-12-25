@@ -4,6 +4,7 @@
 use crate::scene_canvas;
 use crate::{get, Screen};
 use naui_core::Painter;
+use naui_winui3::Microsoft::UI::Xaml::Controls::ComboBox;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::ScrollViewer;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Slider;
@@ -77,12 +78,17 @@ impl Screen {
             f64::INFINITY
         })?;
         let tabs = compact || short;
-        let page = self.pick("DockPage")?;
+        let parts = self.sim.parts;
+        let shown = [true, parts.motor_controller, parts.analyzer];
+        // A chosen page that the run does not have gives way to the first one.
+        let mut page = self.pick("DockPage")?;
+        if shown.get(page) == Some(&false) {
+            get::<ComboBox>(&self.root, "DockPage")?.SetSelectedIndex(0)?;
+            page = 0;
+        }
         self.show("DockPage", tabs && self.view != 2)?;
         self.show("Dock", self.view != 2 && (!tabs || page != 3))?;
         element("Dock")?.SetHeight(if short { 154. } else { 282. })?;
-        let parts = self.sim.parts;
-        let shown = [true, parts.motor_controller, parts.analyzer];
         for (i, key) in ["LinuxPanel", "McuPanel", "AnalyzerPanel"]
             .iter()
             .enumerate()

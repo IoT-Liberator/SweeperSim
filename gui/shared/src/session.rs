@@ -569,7 +569,7 @@ impl Session {
     }
 
     pub fn refresh_view(&mut self, f: SceneView, tick: u64) {
-        if f.map == 3 {
+        if self.parts.map_mode(f.map) == 3 {
             self.request_reference()
         }
         if f.coverage {

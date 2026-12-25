@@ -34,6 +34,7 @@ pub(crate) fn scene_view(state: &Shared, pages: &adw::ViewStack, iso: bool) -> S
     let canvas = area(state, &s::scene_hint(), |s, e, c, w, h| {
         // With a mesh under it, the canvas leaves out what the mesh's renderer draws.
         let mut view = s.view;
+        view.map = e.parts.map_mode(view.map);
         view.solid = s.mesh_frames > 0 && !s.mesh.is_empty() && matches!(view.map, 0 | 2);
         draw::scene(c, e, view, w, h, view.solid)
     });

@@ -106,7 +106,8 @@ impl Screen {
         self.show("Telemetry", sim)?;
         self.show("Activity", focus)?;
         self.show("BenchStep", self.sim.config.bench())?;
-        self.show("Overlays", self.scene_view.map != 1)?;
+        let map = parts.map_mode(self.pick("MapMode")? as u32);
+        self.show("Overlays", map != 1)?;
         self.place_compare(sim)?;
         if !sim {
             self.show("Extras", false)?
@@ -118,6 +119,8 @@ impl Screen {
         self.show("MapMode", parts.robot_map)?;
         self.show("McuDomain", parts.motor_controller)?;
         self.show("DockMcu", parts.motor_controller)?;
+        self.show("DockAnalyzer", parts.analyzer)?;
+        self.show("RobotLayer", parts.robot_map)?;
         if sim {
             self.show_simulation()?;
         }
@@ -140,7 +143,7 @@ impl Screen {
             .set_tracing(docked || self.view == 1 || self.analyzer.is_some());
 
         self.chart = self.pick("ChartMode")? == 1;
-        self.scene_view.map = self.pick("MapMode")? as u32;
+        self.scene_view.map = map;
         self.scene_view.iso = self.checked("Iso")?;
         self.scene_view.trail = self.checked("Trail")?;
         self.scene_view.rays = self.checked("LiDAR")?;
