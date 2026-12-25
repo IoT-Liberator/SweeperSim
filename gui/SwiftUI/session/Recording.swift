@@ -27,7 +27,7 @@ enum Channel: Int, CaseIterable, Identifiable {
     case .drdy: return L.analyzerChannelDrdy
     case .left: return L.analyzerChannelEncoderLeft
     case .right: return L.analyzerChannelEncoderRight
-    case .keys: return L.analyzerChannelKeys
+    case .keys: return L.analyzerChannelButtons
     case .bumper: return L.analyzerChannelBumper
     case .uart0Tx: return "UART0 TX"
     case .uart0Rx: return "UART0 RX"
@@ -130,8 +130,16 @@ final class TraceLibrary: @unchecked Sendable {
   func raysCSV(_ bench: OpaquePointer) throws -> String {
     try render { write, destination in benchCSV(bench, 0, write, destination) }
   }
-  func transfersCSV(_ rows: [Transfer]) throws -> String {
-    try export(0,rows.map { Row(tick: $0.tick, channel: UInt64($0.channel.rawValue), a: UInt64($0.a), b: UInt64($0.b)) })
+  /// The transfers in the order of their ticks. A span of `gaps` is a row of
+  /// no channel, with the tick at which recording began again.
+  func transfersCSV(_ rows: [Transfer], gaps: TraceGaps = TraceGaps()) throws -> String {
+    var spans = gaps.gaps.map { Row(tick: $0.from, channel: 0, a: $0.to ?? 0, b: 0) }[...]
+    var all = [Row]()
+    for row in rows {
+      while let span = spans.first, span.tick <= row.tick { all.append(spans.removeFirst()) }
+      all.append(Row(tick: row.tick, channel: UInt64(row.channel.rawValue), a: UInt64(row.a), b: UInt64(row.b)))
+    }
+    return try export(0, all + spans)
   }
 }
 

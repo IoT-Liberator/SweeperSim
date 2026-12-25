@@ -138,6 +138,15 @@ struct SessionChecks {
     precondition(rec.channels[.keys]!.map(\.a) == [1, 0] && Channel.keys.level && !Channel.scanner.level)
     let csv = try api.transfersCSV(rec.channels[.scanner]!)
     precondition(csv.contains(",LiDAR UART,FA,22\n"))
+    // A span that was not recorded has its own row, between the transfers.
+    var gaps = TraceGaps()
+    gaps.stop(at: 144)
+    gaps.start(at: 216)
+    let marked = try api.transfersCSV(rec.channels[.keys]!, gaps: gaps).split(separator: "\n").dropFirst()
+    precondition(
+      marked.map { String($0) } == [
+        "100,0.001389,Buttons A·B·C,01,", "144,0.002000,Not recorded,216,", "300,0.004167,Buttons A·B·C,00,",
+      ], "\(marked)")
     print("PIN_CHANNELS_OK names, recording of uart0 tx/rx, scanner bursts and keys")
   }
 

@@ -723,7 +723,6 @@ size = "unexpected map size"
 [analyzer.channel]
 encoder_left = "PE9 · Left"
 encoder_right = "PE11 · Right"
-keys = "Panel keys"
 bumper = "Bumper"
 scanner = "LiDAR UART"
 drdy = "IMU · DRDY"

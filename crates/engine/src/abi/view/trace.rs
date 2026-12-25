@@ -120,7 +120,7 @@ const CHANNELS: [&str; 15] = [
     "IMU · DRDY",
     "PE9 · Left",
     "PE11 · Right",
-    "Keys A·B·C",
+    "Buttons A·B·C",
     "Bumper",
     "UART0 TX",
     "UART0 RX",
@@ -149,18 +149,25 @@ pub(super) type WriteChunk = unsafe extern "C" fn(*mut c_void, *const u8, u32);
 const EVENTS_HEADER: &str = "tick,time_ms,channel,data,secondary\n";
 
 /// One transfer `[tick, channel, value, reply]` as CSV of `format` 0 (bytes in
-/// hexadecimal) or 1; false for a channel that is none.
+/// hexadecimal) or 1; false for a channel that is none. Channel 0 is a span
+/// that was not recorded from `tick` on, `value` the tick at which recording
+/// began again, 0 while it has not.
 fn event_row(text: &mut String, format: u32, [tick, ch, a, b]: Event) -> bool {
-    if !(1..=14).contains(&ch) {
+    if ch > 14 {
         return false;
     }
     let name = match (format, ch) {
+        (_, 0) => "Not recorded",
         (0, 4) => "SPI2",
-        (0, 8) => "Panel keys",
         _ => CHANNELS[ch as usize],
     };
     let _ = write!(text, "{tick},{:.6},{name},", tick as f64 / 72000.);
-    if format == 1 {
+    if ch == 0 {
+        if a > 0 {
+            let _ = write!(text, "{a}");
+        }
+        text.push(',');
+    } else if format == 1 {
         let _ = write!(text, "{a},{b}");
     } else {
         let _ = write!(text, "{a:02X},");

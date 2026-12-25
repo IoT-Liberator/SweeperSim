@@ -218,6 +218,8 @@ impl Session {
                     .events
                     .iter()
                     .filter(|e| e.0 <= tick && if e.1 >= 10 { linux } else { mcu }),
+                &self.transfers.gaps,
+                tick,
             )
         }
     }
