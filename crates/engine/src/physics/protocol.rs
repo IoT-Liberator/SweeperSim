@@ -144,7 +144,7 @@ pub enum Request {
     /// and return its input changes. `illuminated` says whether the floor
     /// sensors' emitters are on at `now`.
     Step {
-        /// None is the mechanical input of a legacy trace or native rig.
+        /// None where no supply is modelled: the duties alone drive the wheels.
         supply_v: Option<f64>,
         now: u64,
         duty: [f64; 2],

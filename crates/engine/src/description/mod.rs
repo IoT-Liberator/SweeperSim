@@ -161,7 +161,7 @@ impl WheelMotor {
 pub struct MotorFeedback {
     /// Duty curves in ADC3 order for the fan, main brush and side brush.
     pub counts: [[f64; 2]; 3],
-    /// Legacy board descriptions without a wheel motor model.
+    /// The wheel motors' ADC levels, where the description has no model of them.
     pub wheel_counts: Option<[f64; 2]>,
     pub fan_tach_hz: f64,
     pub current_ma: Option<[f64; 5]>,

@@ -16,8 +16,8 @@ fn revision_strap_drives_both_levels_and_leaves_an_unwired_profile_alone() {
         drive_revision(&mut chip, &pinout, &Robot::parse(&model).unwrap());
         assert_eq!(levels(&chip), code);
     }
-    let legacy = Robot::parse(&S50.replace(tag, "")).unwrap();
-    drive_revision(&mut chip, &pinout, &legacy);
+    let unrevised = Robot::parse(&S50.replace(tag, "")).unwrap();
+    drive_revision(&mut chip, &pinout, &unrevised);
     assert_eq!(levels(&chip), 2);
 }
 

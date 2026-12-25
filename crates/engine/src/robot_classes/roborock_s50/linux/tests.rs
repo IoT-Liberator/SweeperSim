@@ -513,9 +513,9 @@ fn processor_uart_serializes_tx_writes_and_keeps_later_idle_gaps() {
         link.mcu_ticks = now;
         assert_eq!(link.next_byte(), expected);
     }
-    let mut legacy = Link::default();
-    legacy.receive(&frame, 0, &mut |_, _| Ok(())).unwrap();
-    assert_eq!([legacy.next_byte(), legacy.next_byte(), legacy.next_byte()], [Some(7), Some(9), Some(6)]);
+    let mut untimed = Link::default();
+    untimed.receive(&frame, 0, &mut |_, _| Ok(())).unwrap();
+    assert_eq!([untimed.next_byte(), untimed.next_byte(), untimed.next_byte()], [Some(7), Some(9), Some(6)]);
 }
 
 #[test]

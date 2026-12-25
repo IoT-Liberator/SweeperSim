@@ -4,6 +4,10 @@ The MCU emulator in this crate is copied from [CortexSim](https://github.com/IoT
 revision `2efcc8c0211e13b86a6b23caceb5b17e0daba968` (the package version alone
 does not identify it). Licence: MIT, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
+SweeperSim uses its Cortex-M3 emulation as the STM32F103; the models of other
+chip families come with it, unused. A change to a chip goes into CortexSim
+first and is copied here from there.
+
 | Upstream | Here | Upstream tree or blob ID |
 | --- | --- | --- |
 | crates/core/src | src | f7c719d4ea9d014c7ed7b05121b51d7ab86bdf22 |

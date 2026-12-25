@@ -51,7 +51,7 @@ pub fn serve(args: &[String]) -> Exit {
     let mut server = Server {
         adapter,
         tools: tools(),
-        legacy: Handshake::New,
+        handshake: Handshake::New,
         input: reader(),
         backlog: VecDeque::new(),
     };
@@ -102,7 +102,7 @@ enum Handshake {
 struct Server {
     adapter: Adapter,
     tools: Vec<Value>,
-    legacy: Handshake,
+    handshake: Handshake,
     input: Receiver<Line>,
     /// Lines read while a tool was executing, in order.
     backlog: VecDeque<Line>,
@@ -259,8 +259,8 @@ impl Server {
         }
         let method = req["method"].as_str().unwrap();
         let Some(id) = req.get("id") else {
-            if method == "notifications/initialized" && self.legacy == Handshake::Initialized {
-                self.legacy = Handshake::Ready;
+            if method == "notifications/initialized" && self.handshake == Handshake::Initialized {
+                self.handshake = Handshake::Ready;
             }
             return None;
         };
@@ -298,12 +298,12 @@ impl Server {
             if !meta[CAPS].is_object() {
                 return Some(error(id, INVALID));
             }
-        } else if method != "initialize" && self.legacy != Handshake::Ready {
+        } else if method != "initialize" && self.handshake != Handshake::Ready {
             return Some(invalid_params(id, "send initialize and notifications/initialized first, or the 2026-07-28 metadata in every request"));
         }
         let paged = p.get("cursor").is_some();
         let result = match method {
-            "initialize" if !modern && self.legacy == Handshake::New => {
+            "initialize" if !modern && self.handshake == Handshake::New => {
                 if !p["protocolVersion"].is_string()
                     || !p["capabilities"].is_object()
                     || !p["clientInfo"]["name"].is_string()
@@ -311,7 +311,7 @@ impl Server {
                 {
                     return Some(error(id, INVALID));
                 }
-                self.legacy = Handshake::Initialized;
+                self.handshake = Handshake::Initialized;
                 json!({"protocolVersion":LEGACY,"serverInfo":info(),"capabilities":capabilities(),"instructions":INSTRUCTIONS})
             }
             "server/discover" if modern => {

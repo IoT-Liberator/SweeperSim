@@ -31,8 +31,8 @@ fn pins(battery: &Battery) -> [u16; 3] {
 #[test]
 fn pilot_divider_is_optional_and_cannot_amplify() {
     let tag = "<sim:pilot_divider>4</sim:pilot_divider>";
-    let legacy = parse(&S50.replace(tag, "")).unwrap().unwrap();
-    assert!(legacy.pilot_divider.is_none());
+    let undivided = parse(&S50.replace(tag, "")).unwrap().unwrap();
+    assert!(undivided.pilot_divider.is_none());
     for value in ["0", "0.5", "NaN"] {
         let xml = S50.replace(tag, &format!("<sim:pilot_divider>{value}</sim:pilot_divider>"));
         assert!(parse(&xml).is_err());

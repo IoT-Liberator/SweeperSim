@@ -113,7 +113,8 @@ impl PowerCircuit {
         } else if let Some((v, divider)) = battery.detector_v.zip(battery.cfg.pilot_divider) {
             v / (divider * self.adc_v)
         } else {
-            // Legacy stations present the full supply immediately.
+            // A station without a detector voltage and a pilot divider
+            // presents the full supply at once.
             f64::from(v > 0.)
         })
     }

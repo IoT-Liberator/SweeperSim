@@ -226,13 +226,13 @@ fn powered_wheels_respond_to_sag_reverse_drive_brake_and_open_bridge() {
 fn missing_electrical_model_preserves_the_mechanical_path_exactly() {
     let mut model = s50();
     model.wheel_motor = None;
-    let mut legacy = Dynamics::new(&model, 0.7);
+    let mut mechanical = Dynamics::new(&model, 0.7);
     let mut fallback = Dynamics::new(&model, 0.7);
     for duty in [[0.; 2], [0.4; 2], [-0.5, 0.8], [0.; 2]] {
         for _ in 0..100 {
-            legacy.step(duty);
+            mechanical.step(duty);
             assert_eq!(fallback.step_powered(duty, 0.), [0.; 2]);
-            assert_eq!(legacy.state(), fallback.state());
+            assert_eq!(mechanical.state(), fallback.state());
         }
     }
 }

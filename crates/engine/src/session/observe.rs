@@ -4,9 +4,6 @@ use super::{
 };
 use std::sync::Arc;
 
-/// XY in metres in the named observation frame.
-pub type Point2 = [f64; 2];
-
 /// XYZ in metres and roll, pitch, yaw in radians. Truth uses scene axes;
 /// estimates carry their firmware map frame identifier.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,12 +17,6 @@ pub struct WheelState {
     pub wheel: String,
     pub angle_rad: f64,
     pub speed_rad_s: f64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ContactSelector {
-    Any,
-    Collider(String),
 }
 
 /// Physical contact from the solver, independent of bumper delivery.

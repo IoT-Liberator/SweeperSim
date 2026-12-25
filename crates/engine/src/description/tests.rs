@@ -187,7 +187,7 @@ fn wheel_current_and_torque_match_both_drive_joints_at_reference_voltage() {
 }
 
 #[test]
-fn wheel_motor_parameters_come_from_the_description_and_legacy_curves_still_parse() {
+fn wheel_motor_parameters_come_from_the_description_and_measured_counts_stand_without_one() {
     for text in &MODELS[1..] {
         assert!(Robot::parse(text).unwrap().model.wheel_motor.is_none());
     }
@@ -198,9 +198,9 @@ fn wheel_motor_parameters_come_from_the_description_and_legacy_curves_still_pars
     assert!(Robot::parse(&broken).unwrap_err().contains("resistance_ohm"));
     let broken = BUILT_IN.replace("current_ma>1320", "current_ma>0");
     assert!(Robot::parse(&broken).unwrap_err().contains("current_ma"));
-    let legacy = BUILT_IN.replace("sim:wheel_motor", "sim:unused")
+    let unmodelled = BUILT_IN.replace("sim:wheel_motor", "sim:unused")
         .replace("<sim:motor_feedback>", "<sim:motor_feedback><sim:wheel_counts>500 940</sim:wheel_counts>");
-    let robot = Robot::parse(&legacy).unwrap();
+    let robot = Robot::parse(&unmodelled).unwrap();
     assert!(robot.model.wheel_motor.is_none());
     assert_eq!(robot.motor_feedback.unwrap().wheel_counts, Some([500., 940.]));
 }
@@ -208,8 +208,8 @@ fn wheel_motor_parameters_come_from_the_description_and_legacy_curves_still_pars
 #[test]
 fn cleaning_parameters_are_optional_and_reject_invalid_loads() {
     let parsed = |xml: &str| Robot::parse(xml).unwrap().motor_feedback.unwrap();
-    let legacy = BUILT_IN.replace("sim:rotor_dynamics", "sim:unused");
-    assert!(parsed(&legacy).cleaning.is_none());
+    let unmodelled = BUILT_IN.replace("sim:rotor_dynamics", "sim:unused");
+    assert!(parsed(&unmodelled).cleaning.is_none());
     let spec = parsed(BUILT_IN).cleaning.unwrap();
     assert!((spec.speed[0] * spec.pulses_per_turn / std::f64::consts::TAU - 1800.).abs() < 1e-9);
     let bad = BUILT_IN.replace("restriction>0<", "restriction>1.1<");

@@ -186,7 +186,7 @@ pub(crate) fn scene_from_json_in(text: &str, base: &Path) -> Result<String, Stri
         let text = json_string(value).filter(|t| !t.is_empty()).ok_or_else(|| format!("scene {key} is not a path"))?;
         Ok(Some(PathBuf::from(text)))
     };
-    // A legacy dock marker alone remains inert. Only a file opts in.
+    // A `dock` pose alone is only a marker: a `dockFile` makes it a station.
     let station = if let Some(file) = path("dockFile")? {
         let coords = list("dock")?.ok_or("dockFile requires a dock pose")?;
         let [x, y, yaw] = coords.as_slice() else { return Err("expected dock [x,y,yaw]".into()) };

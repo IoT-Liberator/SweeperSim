@@ -117,8 +117,3 @@ fn bounds(mesh: &Mesh) -> [Vec3; 2] {
         })
         .fold([Vec3::MAX, Vec3::MIN], |[lo, hi], p| [lo.min(p), hi.max(p)])
 }
-pub fn ray_index(index: Option<u64>, samples: usize) -> Option<usize> {
-    index
-        .and_then(|n| usize::try_from(n).ok())
-        .filter(|&n| n < samples)
-}

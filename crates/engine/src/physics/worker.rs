@@ -365,8 +365,8 @@ impl Worker {
                 }
                 continue;
             }
-            // Native and legacy mechanical traces keep their original
-            // accumulated-rim-travel convention in both directions.
+            // Without a modelled supply the edges follow the rim travel,
+            // accumulated in both directions.
             let travel = (after.angle[i] - before.angle[i]).abs() * self.fit.wheel[i];
             // A solver that blew up must not count edges for ever.
             let travel = if travel.is_finite() && travel < 1.0 { travel } else { 0.0 };
