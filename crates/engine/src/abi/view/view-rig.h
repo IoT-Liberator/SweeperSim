@@ -11,7 +11,7 @@ enum SweeperSimRigBone {
     SweeperSimStationGround, SweeperSimIndicator, SweeperSimArmL, SweeperSimArmR, SweeperSimRigBoneCount
 };
 
-/* model 1..4. NULL frame or foreign model => identity for all 18.
+/* model is the number the run's samples of the robot carry. NULL frame or foreign model => identity for all 18.
  * For preview use a zeroed frame with abi=1, size=232 and model set.
  * live 0/1. Nominal brush RPM and cumulative active times non-negative.
  * pivots[18][3] is XYZ in mm from scene.json, absent entries zero.
