@@ -17,9 +17,9 @@ are private data and no app deletes a finished one. `sweepersim run` and
 The extra channels exist for board runs only; firmware library runs write
 `RSimTLM1`. Linux and Windows ignore the environment variable.
 
-On Linux and Windows the events of the run are written beside `NAME.tlm` as
-`NAME.jsonl`, in the format of `sweepersim run --output`; that file must be new
-too.
+On Linux and Windows a recording is two files: beside `NAME.tlm` the events of
+the run are written as `NAME.jsonl`, in the format of `sweepersim run --output`.
+A name without `.tlm` gets `.jsonl` added. Both files must be new.
 
 On macOS each run gets `linux-UUID.tlm` beside its console text
 `linux-UUID.stdout` in

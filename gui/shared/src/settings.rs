@@ -2,7 +2,7 @@
 //! What the next session takes, and the saved paths of an emulated board.
 use crate::setup::File;
 use crate::strings as s;
-use crate::{err, example, library, root, Result};
+use crate::{err, example, library, recording, root, Result};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -222,9 +222,7 @@ impl Settings {
         if self.bench() && !self.record.as_os_str().is_empty() {
             return Err(s::error_bench_no_record());
         }
-        if self.record.exists() {
-            return Err(s::error_new_recording());
-        }
+        recording::check_free(&self.record)?;
         Ok(())
     }
 }

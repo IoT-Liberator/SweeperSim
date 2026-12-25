@@ -9,12 +9,38 @@ use std::{
 };
 use sweepersim_engine::host::{AppSession, Recording};
 
-/// Where the events of a run recorded into `telemetry` go.
-pub(crate) fn events_file(telemetry: &Path) -> PathBuf {
-    telemetry.with_extension("jsonl")
+/// Where the events of a run recorded into `telemetry` go: `x.tlm` has `x.jsonl`
+/// beside it, any other name gets `.jsonl` added.
+fn events_file(telemetry: &Path) -> PathBuf {
+    if telemetry.extension().is_some_and(|kind| kind == "tlm") {
+        return telemetry.with_extension("jsonl");
+    }
+    let mut name = telemetry.as_os_str().to_owned();
+    name.push(".jsonl");
+    name.into()
+}
+
+fn there_already(file: &Path) -> String {
+    s::error_recording_exists(&file.display().to_string())
+}
+
+/// Neither file of a recording into `telemetry` is there; none is asked for
+/// where it is empty.
+pub(crate) fn check_free(telemetry: &Path) -> Result<()> {
+    if telemetry.as_os_str().is_empty() {
+        return Ok(());
+    }
+    match [telemetry.to_owned(), events_file(telemetry)]
+        .iter()
+        .find(|file| file.exists())
+    {
+        Some(file) => Err(there_already(file)),
+        None => Ok(()),
+    }
 }
 
 /// The files of a run's recording, made before it starts.
+#[derive(Debug)]
 pub(crate) struct Capture {
     pub path: PathBuf,
     pub power: bool,
@@ -26,7 +52,10 @@ fn create(path: &Path) -> Result<fs::File> {
         .create_new(true)
         .write(true)
         .open(path)
-        .map_err(err)
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => there_already(path),
+            _ => s::error_recording_not_made(&path.display().to_string(), &e.to_string()),
+        })
 }
 
 impl Capture {
@@ -36,11 +65,12 @@ impl Capture {
         let path = config.record.clone();
         let (mut record, mut events) = (None, None);
         if !path.as_os_str().is_empty() {
-            record = Some(Recording {
-                file: create(&path)?,
-                power,
-            });
-            events = Some(create(&events_file(&path))?);
+            let file = create(&path)?;
+            events = Some(create(&events_file(&path)).inspect_err(|_| {
+                // Both files or none.
+                let _ = fs::remove_file(&path);
+            })?);
+            record = Some(Recording { file, power });
         }
         Ok((
             Self {
