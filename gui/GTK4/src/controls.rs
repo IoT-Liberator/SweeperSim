@@ -9,6 +9,7 @@ use gtk::Orientation::Vertical as V;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use sweepersim_gui_shared::settings::{house_of, house_path};
 use sweepersim_gui_shared::setup::{Change, File, Setup};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{catalog, Settings};
@@ -416,16 +417,14 @@ fn link_house(house: &gtk::DropDown, scene: &adw::EntryRow) {
     let entry = scene.clone();
     let paths = houses.clone();
     house.connect_selected_notify(move |house| {
-        if let Some((_, path)) = paths.get(house.selected() as usize) {
+        let chosen = house.selected() as usize;
+        if let Some(path) = house_path(&paths, chosen, &entry.text()) {
             entry.set_text(&path.to_string_lossy());
         }
     });
     let house = house.clone();
     scene.connect_changed(move |scene| {
-        let found = houses
-            .iter()
-            .position(|h| h.1 == PathBuf::from(scene.text().as_str()));
-        house.set_selected(found.unwrap_or(houses.len()) as u32);
+        house.set_selected(house_of(&houses, &scene.text()) as u32);
     });
 }
 
