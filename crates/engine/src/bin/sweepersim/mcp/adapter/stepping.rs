@@ -24,6 +24,18 @@ impl Adapter {
         Ok(done)
     }
 
+    pub(super) fn sim_step(&mut self, args: &Value, tick: &mut Tick) -> Answer<Value> {
+        self.idle(args)?;
+        let count = args["count"].as_u64().unwrap_or(1);
+        let began = std::time::Instant::now();
+        self.advance(Some(count), Vec::new(), tick)?;
+        let spent = wall_ms(began);
+        let mut reply = envelope(self.current.as_ref().expect("open"));
+        reply["completed_steps"] = json!(count);
+        stamp(&mut reply, spent, count);
+        Ok(reply)
+    }
+
     /// The robot of the open session.
     fn open_robot(&self) -> Option<&RobotFacts> {
         let live = self.current.as_ref()?;
@@ -59,51 +71,6 @@ impl Adapter {
         self.exchange(command, &mut |_, _| false)?;
         self.current.as_mut().expect("still open").journal.push(input);
         Ok(ticket)
-    }
-
-    pub(super) fn status(&mut self, args: &Value) -> Answer<Value> {
-        if args.get("session").is_none() {
-            if args.get("wait_ms").is_some() {
-                return Err(invalid("wait_ms needs session."));
-            }
-            let sessions: Vec<Value> = self.current.iter().map(envelope).collect();
-            let runs: Vec<&str> = self.runs.iter().map(|(n, _)| n.as_str()).collect();
-            let mut reply = json!({"sessions":sessions});
-            if !runs.is_empty() {
-                reply["runs"] = json!(runs);
-            }
-            return Ok(reply);
-        }
-        self.live(args)?;
-        if let Some(wait) = args["wait_ms"].as_u64() {
-            let until = std::time::Instant::now() + Duration::from_millis(wait.min(60_000));
-            while self.current.as_ref().is_some_and(|l| l.running_from.is_some()) && std::time::Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(20));
-                self.pump();
-            }
-        }
-        let live = self.live(args)?;
-        let mut reply = envelope(live);
-        if let Some(ids) = args["input_tickets"].as_array() {
-            let mut inputs = Vec::new();
-            for id in ids {
-                let ticket = live.tickets.iter().find(|t| t["ticket"] == *id);
-                inputs.push(ticket.ok_or_else(|| Fail::new("unknown_ticket", "Input ticket does not belong to this session."))?.clone());
-            }
-            reply["inputs"] = Value::Array(inputs);
-        }
-        reply["digest"] = json!(digest_of(&live.record));
-        reply["artifacts"] = live.record.artifacts.clone();
-        if !live.last_stop.is_null() {
-            reply["stop"] = live.last_stop.clone();
-        }
-        if let Some(error) = &live.last_error {
-            reply["failure"] = error.clone();
-        }
-        if let Some((spent, advanced)) = live.last_wall {
-            stamp(&mut reply, spent, advanced);
-        }
-        Ok(reply)
     }
 
     pub(super) fn replay(&mut self, args: &Value, tick: &mut Tick) -> Answer<Value> {

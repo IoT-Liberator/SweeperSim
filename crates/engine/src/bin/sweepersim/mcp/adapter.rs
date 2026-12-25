@@ -15,9 +15,7 @@ use super::worker::CHUNK_MS;
 use serde_json::{json, Map, Value};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 
-#[path = "adapter/batch.rs"]
 mod batch;
-
 mod sessions;
 mod stepping;
 mod artifacts;
@@ -320,18 +318,6 @@ impl Adapter {
         }
         self.exchange(json!({"op":"start"}), tick)?;
         Ok(envelope(self.current.as_ref().expect("open")))
-    }
-
-    fn sim_step(&mut self, args: &Value, tick: &mut Tick) -> Answer<Value> {
-        self.idle(args)?;
-        let count = args["count"].as_u64().unwrap_or(1);
-        let began = std::time::Instant::now();
-        self.advance(Some(count), Vec::new(), tick)?;
-        let spent = wall_ms(began);
-        let mut reply = envelope(self.current.as_ref().expect("open"));
-        reply["completed_steps"] = json!(count);
-        stamp(&mut reply, spent, count);
-        Ok(reply)
     }
 
     fn sim_pause(&mut self, args: &Value) -> Answer<Value> {
