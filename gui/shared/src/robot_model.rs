@@ -2,29 +2,35 @@
 //! A robot's 3D model: its joints' poses, the camera round it and the preview.
 pub use crate::assets::*;
 use crate::strings as s;
-use crate::{background::Pending, root, Result};
+use crate::{background::Pending, err, root, Result};
 pub use glam::{Mat4, Vec3};
 use std::{
     collections::BTreeMap,
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
-use sweepersim_engine::{host::PhysicsRow, view::rig_pose};
+use sweepersim_engine::{
+    host::PhysicsRow,
+    view::{rig_pose, robot_model, RobotMesh},
+};
 
 enum Slot {
     Reading(Pending<Result<Arc<Model>>>),
     Read(Result<Arc<Model>>),
 }
 
-/// The model of robot `id`, read off the thread that draws and kept: `None`
-/// until it is there. The first call starts the reading.
-pub fn shared(id: u32) -> Option<Result<Arc<Model>>> {
-    static MODELS: Mutex<BTreeMap<u32, Slot>> = Mutex::new(BTreeMap::new());
+/// The model of the robot that `--robot value` selects, read off the thread
+/// that draws and kept: `None` until it is there. The first call starts the
+/// reading.
+pub fn shared(value: &str) -> Option<Result<Arc<Model>>> {
+    static MODELS: Mutex<BTreeMap<String, Slot>> = Mutex::new(BTreeMap::new());
     let mut models = MODELS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let key = value.to_string();
     let slot = models
-        .entry(id)
-        .or_insert_with(|| Slot::Reading(Pending::run(move || Model::load(id).map(Arc::new))));
+        .entry(key.clone())
+        .or_insert_with(|| Slot::Reading(Pending::run(move || Model::load(&key).map(Arc::new))));
     if let Slot::Reading(reading) = slot {
         *slot = Slot::Read(reading.take()?);
     }
@@ -34,19 +40,64 @@ pub fn shared(id: u32) -> Option<Result<Arc<Model>>> {
     }
 }
 
+/// The built-in robot that `--robot value` names.
+fn built_in(value: &str) -> Option<&'static Entry> {
+    let key = |name: &str| name.to_ascii_lowercase().replace('_', "-");
+    ROBOTS.iter().find(|r| key(r.name) == key(value))
+}
+
+/// The description's file of the robot that `--robot value` selects.
+fn description(value: &str) -> PathBuf {
+    match built_in(value) {
+        Some(robot) => root().join("robots").join(robot.dir).join("robot.sdf"),
+        None => PathBuf::from(value),
+    }
+}
+
+/// What the robot that `--robot value` selects is called.
+pub fn name_of(value: &str) -> String {
+    match built_in(value) {
+        Some(robot) => robot.title.to_string(),
+        None => description(value)
+            .file_name()
+            .map_or_else(|| value.to_string(), |n| n.to_string_lossy().into_owned()),
+    }
+}
+
+/// The robot a view shows: the one picked in the list, else the run's.
+pub fn drawn<'a>(camera: Camera, run: Option<&'a crate::Session>) -> &'a str {
+    match by_id(camera.model) {
+        Some(picked) => picked.name,
+        None => run.map_or(ROBOTS[0].name, |s| s.config.robot_value()),
+    }
+}
+
 impl Model {
-    pub fn load(id: u32) -> Result<Self> {
-        let robot = by_id(id).ok_or(s::error_unknown_model())?;
-        let geometry = crate::catalog::robot(robot.name)?.geometry;
+    pub fn load(value: &str) -> Result<Self> {
+        let description = description(value);
+        let found = robot_model(&description)?;
+        let folder = description.parent().unwrap_or(std::path::Path::new(""));
+        let mut meshes = Vec::with_capacity(2);
+        for mesh in &found.meshes {
+            meshes.push(match mesh {
+                RobotMesh::Files(half) => {
+                    let manifest = std::fs::read(half.join("scene.json")).map_err(err)?;
+                    let data = std::fs::read(half.join("mesh.bin")).map_err(err)?;
+                    parse(&manifest, data, half)?
+                }
+                RobotMesh::Made { manifest, data } => {
+                    parse(manifest.as_bytes(), data.clone(), folder)?
+                }
+            });
+        }
         let figures = Figures {
-            rpm: [
-                geometry.main_brush.map_or(0., |b| b.rpm),
-                geometry.side_brushes.first().map_or(0., |b| b.rpm_normal),
-            ],
-            radius: (geometry.radius * 1000.) as f32,
-            height: (geometry.height * 1000.) as f32,
+            rpm: found.rpm,
+            radius: found.radius as f32,
+            height: found.height as f32,
         };
-        Self::read(&root().join("robots").join(robot.dir), id, figures)
+        let mut meshes = meshes.into_iter();
+        let robot = meshes.next().ok_or(s::error_unknown_model())?;
+        Ok(Self::new(found.profile, robot, meshes.next(), figures))
     }
     pub fn pose(
         &self,
@@ -154,32 +205,30 @@ impl Camera {
         time: [f64; 2],
         gl_depth: bool,
     ) -> Result<Frame> {
-        let c = self;
-        let id = model.id;
+        let mut c = self;
+        if !model.station {
+            c.subject = 0;
+        }
+        let plate = model
+            .plate
+            .map_or(Vec3::ZERO, |p| Vec3::from_array(p.center));
         let (poses, beam) = model.pose(p, live, time)?;
         let (s, k) = c.yaw.sin_cos();
         let right = Vec3::new(-s, k, 0.);
         let front = Vec3::new(k, s, 0.);
         let eye = front * c.tilt.cos() + Vec3::Z * c.tilt.sin();
-        let tower = id == 3;
         let (a, b) = (c.tilt.cos().abs(), c.tilt.sin().abs());
         let (w, h, z) = match c.subject {
-            1 if tower => (710., 364. * a + 352. * b, 146.),
             1 => (640., 209. * a + 460. * b, 45.),
             0 => (
                 model.figures.radius * 2.7,
                 138. * a + model.figures.radius * 2.46 * b,
                 model.figures.height / 2.,
             ),
-            _ if tower => (387., 370. * a + 375. * b, 158.),
             _ => (244., 151. * a + 245. * b, 48.),
         };
         let height = (w / aspect).max(h).max(140.) / c.zoom;
-        let target = if c.plate {
-            Vec3::new(-84.5, 0., 14.5)
-        } else {
-            Vec3::Z * z
-        };
+        let target = if c.plate { plate } else { Vec3::Z * z };
         let projection = if gl_depth {
             Mat4::perspective_rh_gl
         } else {
@@ -188,12 +237,12 @@ impl Camera {
         let camera = projection(2. * (height / 2600.).atan(), aspect, 300., 3200.)
             * Mat4::look_at_rh(target + eye * 1300., target, eye.cross(right));
         let stand = Mat4::from_translation(if c.subject == 1 {
-            -right * if tower { 182. } else { 106. }
+            -right * 106.
         } else {
             Vec3::ZERO
         });
         let dock = Mat4::from_translation(if c.subject == 1 {
-            right * if tower { 170. } else { 196. } - front * if tower { 38. } else { 88. }
+            right * 196. - front * 88.
         } else {
             Vec3::ZERO
         }) * Mat4::from_rotation_z(PI - 1.42);
@@ -265,6 +314,52 @@ impl Preview {
             self.elapsed
         } else {
             [s.motion.stats().brush_seconds; 2]
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How far the parts of `bone` reach ahead, mm.
+    fn reach(model: &Model, bone: &str) -> f32 {
+        let mut far = f32::MIN;
+        for part in model.parts.iter().filter(|p| p.bone == bone) {
+            let start = part.first_index * 4;
+            for index in model.indices[start..start + part.index_count * 4].chunks_exact(4) {
+                let at = u32::from_le_bytes(index.try_into().unwrap()) as usize * 32;
+                far = far.max(f32::from_le_bytes(
+                    model.vertices[at..at + 4].try_into().unwrap(),
+                ));
+            }
+        }
+        far
+    }
+
+    #[test]
+    fn a_robot_of_ones_own_is_drawn_from_its_shapes() {
+        let folder = std::env::temp_dir().join(format!("sweepersim-drawn-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("nobody.sdf");
+        let sdf = ROBOTS[0]
+            .sdf
+            .replace("<model name=\"roborock_s50\">", "<model name=\"nobody\">")
+            .replace("<radius>0.1765</radius>", "<radius>0.19</radius>");
+        std::fs::write(&file, sdf).unwrap();
+        let own = Model::load(file.to_str().unwrap()).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(!own.station && own.plate.is_none());
+        assert!((reach(&own, "Bumper") - 190.3).abs() < 1.);
+        assert_eq!(name_of(file.to_str().unwrap()), "nobody.sdf");
+
+        let robots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots");
+        let shipped = Model::load(robots.join("s50/robot.sdf").to_str().unwrap()).unwrap();
+        assert!(shipped.station && shipped.plate.is_some() && !shipped.images.is_empty());
+        let k10 = robots.join("k10-plus/robot.sdf");
+        let k10 = Model::load(k10.to_str().unwrap()).unwrap();
+        for bone in ["Bumper", "Scanner", "Left", "Right", "SideA", "Main"] {
+            assert!(k10.parts.iter().any(|p| p.bone == bone), "no {bone}");
         }
     }
 }

@@ -241,7 +241,7 @@ impl Screen {
             }
             "Top" => self.stage.camera.preset(1),
             "Under" => self.stage.camera.preset(2),
-            "Label" => {
+            "Label" if self.stage.has_plate() => {
                 get::<ComboBox>(&self.root, "Subject")?.SetSelectedIndex(0)?;
                 self.stage.camera.preset(3);
             }

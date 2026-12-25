@@ -146,13 +146,7 @@ impl Screen {
         let bench = self.sim.config.bench();
         self.show("Bench", bench && running)?;
         self.show("RobotKeys", !bench)?;
-        let model = self
-            .sim
-            .motion
-            .latest
-            .model
-            .clamp(1, sweepersim_gui_shared::robot_model::MAX_ID);
-        let name = sweepersim_gui_shared::robot_model::title(model);
+        let name = sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value());
         get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
         for (name, enabled) in [
             ("Step", !board && running),

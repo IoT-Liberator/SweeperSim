@@ -126,7 +126,11 @@ fn files(folder: &Path, sizes: &[(u32, u32)]) {
     );
     let mut named = BTreeSet::new();
     for m in scene["materials"].as_array().unwrap() {
-        assert_eq!(m.as_object().unwrap().len(), 5);
+        const ALWAYS: [&str; 5] = ["color", "emission", "metalness", "roughness", "texture"];
+        const LOOK: [&str; 4] = ["specular", "reflection", "softbox", "lamp"];
+        let m = m.as_object().unwrap();
+        assert!(ALWAYS.iter().all(|k| m.contains_key(*k)));
+        assert!(m.keys().all(|k| ALWAYS.iter().chain(&LOOK).any(|a| a == k)));
         if let Some(name) = m["texture"].as_str() {
             named.insert(name.to_string());
         }

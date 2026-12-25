@@ -48,13 +48,7 @@ impl Screen {
             "RobotTitle",
             &format!(
                 "{}  ·  {}",
-                sweepersim_gui_shared::robot_model::title(
-                    self.sim
-                        .motion
-                        .latest
-                        .model
-                        .clamp(1, sweepersim_gui_shared::robot_model::MAX_ID)
-                ),
+                sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value()),
                 self.sim.phase()
             ),
         )?;
