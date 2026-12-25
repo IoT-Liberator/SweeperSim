@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One run of the engine as an app has it: starting it, commanding it, and what
-//! the views draw, taken from the batches its reader hands on.
+//! the views draw, taken from what its reader has read since the last take.
 use crate::{
     catalog, choices,
     consoles::Consoles,
@@ -12,7 +12,7 @@ use crate::{
     map::RobotMap,
     mcu_live,
     motion::Motion,
-    reading::{self, News},
+    reading::{self, Inbox, News},
     recording::Capture,
     reference::Reference,
     scene::Scene,
@@ -22,13 +22,7 @@ use crate::{
     transfers::Transfers,
     Result, HZ,
 };
-use std::{
-    collections::BTreeMap,
-    sync::{
-        mpsc::{Receiver, TryRecvError},
-        Arc,
-    },
-};
+use std::{collections::BTreeMap, sync::Arc};
 use sweepersim_engine::{
     host::{
         AppSession, LiveRow, McuRow, ProgressRow, RayRow, TruthRow, ValueRow, CHANNEL_NAMES,
@@ -44,13 +38,10 @@ const BENCH_SAMPLE: VirtualDuration = VirtualDuration(20_000_000);
 const TICK: VirtualDuration = VirtualDuration(1_000_000);
 /// How long a panel key is held.
 const KEY_HOLD: VirtualDuration = VirtualDuration(250_000_000);
-/// The most batches one poll takes: the one that waits and the one the reader
-/// holds. A reader that keeps up with the drawing thread cannot keep it here.
-const BATCHES: usize = 2;
 
 pub struct Session {
     engine: EngineRun,
-    news: Receiver<News>,
+    news: Inbox,
     /// The reader has ended: every row is in.
     read_out: bool,
     /// What the run came to, once the control thread has said.
@@ -62,6 +53,8 @@ pub struct Session {
     pub reference: Reference,
     /// What the firmware is given and commands, and where the robot stands.
     pub live: LiveRow,
+    /// The engine's own live row, which an MCU alone tells besides its row.
+    sensed: Option<LiveRow>,
     pub(crate) truth: TruthRow,
     pub motion: Motion,
     /// The triangles of the soft bodies, each a kind and three corners.
@@ -89,6 +82,8 @@ pub struct Session {
     pub(crate) registers: Vec<ValueRow>,
     /// Why the MCU alone last halted or refused, as its row says it.
     why: String,
+    /// The sentence of the last refused command, gone once another succeeds.
+    refused: String,
     /// Whether the run is asked for the MCU's transfers.
     tracing: bool,
     /// The run has gone on once.
@@ -165,6 +160,7 @@ impl Session {
             scene,
             reference: Reference::default(),
             live: LiveRow::default(),
+            sensed: None,
             truth: TruthRow::default(),
             motion: Motion::default(),
             soft: Vec::new(),
@@ -184,6 +180,7 @@ impl Session {
             mcu: McuRow::default(),
             registers: Vec::new(),
             why: String::new(),
+            refused: String::new(),
             tracing: true,
             begun: false,
             paused: bench,
@@ -208,6 +205,11 @@ impl Session {
 
     pub fn running(&self) -> bool {
         self.status.is_none()
+    }
+
+    /// The run goes on and has not been asked to end.
+    pub(crate) fn takes_commands(&self) -> bool {
+        self.running() && !self.stopping
     }
 
     /// The MCU's tick the run has reached.
@@ -237,7 +239,7 @@ impl Session {
 
     /// Hand `command` to the run; false once it is to end.
     fn send(&mut self, command: Command) -> bool {
-        if self.stopping || self.status.is_some() {
+        if !self.takes_commands() {
             return false;
         }
         self.stopping = matches!(command, Command::Stop);
@@ -307,17 +309,13 @@ impl Session {
         if self.status.is_some() {
             return;
         }
-        for _ in 0..BATCHES {
-            match self.news.try_recv() {
-                Ok(news) => self.take(news),
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.read_out = true;
-                    break;
-                }
-            }
-        }
+        let (news, read_out) = self.news.take();
+        // The answers are taken after the news, so that whatever was answered
+        // before a row of it was told is known when the row is read.
         self.take_updates();
+        self.take(news);
+        self.read_out = read_out;
+        self.finish();
         self.live.ns = self.live.ns.max(self.stepped_to);
         if self
             .config
@@ -332,7 +330,11 @@ impl Session {
     fn take_updates(&mut self) {
         while let Ok(update) = self.engine.updates.try_recv() {
             match update {
-                Update::Refused(why) => self.error = why,
+                Update::Refused(why) => {
+                    self.refused.clone_from(&why);
+                    self.error = why;
+                }
+                Update::Done => self.clear_refusal(),
                 Update::Drove(drive) => self.drove = Some(drive),
                 Update::Stepped(ns) => {
                     self.stepping = false;
@@ -348,6 +350,10 @@ impl Session {
                 Update::Ended(why) => self.ending = Some(why),
             }
         }
+    }
+
+    /// The run is over once its end is known and everything of it was taken.
+    fn finish(&mut self) {
         if let Some(why) = self.ending.clone().filter(|_| self.read_out) {
             self.status = Some(i32::from(why.is_some()));
             if let Some(why) = why.filter(|_| self.error.is_empty()) {
@@ -355,6 +361,13 @@ impl Session {
             }
         }
         if self.error == self.dismissed {
+            self.error.clear();
+        }
+    }
+
+    fn clear_refusal(&mut self) {
+        let refused = std::mem::take(&mut self.refused);
+        if !refused.is_empty() && self.error == refused {
             self.error.clear();
         }
     }
@@ -383,7 +396,9 @@ impl Session {
             match mark.kind {
                 MARK_RUNNING if !self.config.bench() => {
                     self.begun = true;
-                    if self.under_way == 0 {
+                    // A step's own mark may come after the step was told to be
+                    // over: it is older than where the step came to.
+                    if self.under_way == 0 && mark.ns >= self.stepped_to {
                         self.paused = false;
                     }
                 }
@@ -430,17 +445,25 @@ impl Session {
         if let Some(truth) = news.truth {
             self.truth = truth;
         }
+        let bench = self.config.bench();
         if let Some(live) = news.live {
-            self.live = live;
+            if bench {
+                self.sensed = Some(live);
+            } else {
+                self.live = live;
+            }
         }
-        let bench_moved = news.mcu.is_some() && self.config.bench();
+        let bench_moved = news.mcu.is_some() && bench;
         if let Some(mcu) = news.mcu {
             self.take_mcu(mcu);
+        }
+        if bench && (bench_moved || news.live.is_some()) {
+            self.live = mcu_live::live_row(&self.mcu, self.sensed.as_ref());
         }
         if let Some(registers) = news.registers {
             self.registers = registers;
         }
-        if self.config.bench() {
+        if bench {
             self.live.rays = self.rays.len() as u64;
             if bench_moved {
                 self.motion
@@ -460,19 +483,26 @@ impl Session {
         self.core = self.counted();
     }
 
-    /// The state of an MCU alone, which has no live row of its own. A refusal
-    /// is told when it is new; a halted chip pauses however often it says so.
+    /// The state of an MCU alone. Why it halted or refused is told when it is
+    /// new and goes when it says so no more; a halted chip pauses however often
+    /// it says so.
     fn take_mcu(&mut self, row: McuRow) {
         self.mcu = row;
-        self.live = mcu_live::live_row(&row);
+        let halted = row.flags & MCU_HALTED != 0;
         let why = text(&row.why);
         if why != self.why {
-            self.why = why.into_owned();
+            let gone = std::mem::replace(&mut self.why, why.into_owned());
             if !self.why.is_empty() {
                 self.error.clone_from(&self.why);
+                if !halted {
+                    self.refused.clone_from(&self.why);
+                }
+            } else if self.error == gone {
+                self.error.clear();
+                self.refused.clear();
             }
         }
-        self.paused |= row.flags & MCU_HALTED != 0;
+        self.paused |= halted;
     }
 
     /// The counters of a board, and what its diagrams say beside them.

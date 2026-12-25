@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The row of an MCU alone as the live row the views draw.
+//! The live row the views draw for an MCU alone. What its firmware is given,
+//! its sensors included, is the engine's live row; where it stands is the MCU's
+//! row, which is also told after a placing that no step of the physics follows.
+//! Without an engine's row, which only a board with a body has, the MCU's row
+//! says all there is.
 use sweepersim_engine::{
     host::{LiveRow, McuRow, MCU_MOVES},
     imu_counts, robot_live, truth,
@@ -8,7 +12,18 @@ use sweepersim_engine::{
 /// The floor sensors an MCU alone tells of.
 const FLOOR_SENSORS: u32 = 0b1111;
 
-pub(crate) fn live_row(row: &McuRow) -> LiveRow {
+pub(crate) fn live_row(row: &McuRow, sensed: Option<&LiveRow>) -> LiveRow {
+    if let Some(sensed) = sensed {
+        return LiveRow {
+            ns: sensed.ns.max(row.ns),
+            pose: row.pose,
+            ..*sensed
+        };
+    }
+    from_mcu(row)
+}
+
+fn from_mcu(row: &McuRow) -> LiveRow {
     let mut live = LiveRow {
         ns: row.ns,
         sequence: row.tick + 1,

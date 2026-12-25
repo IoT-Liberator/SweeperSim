@@ -38,7 +38,7 @@ mod test_libraries;
 pub mod timeline;
 mod transfers;
 mod units;
-pub use opening::{Opened, Opening};
+pub use opening::{play, Opened, Opening, Play};
 use paths::{beside, EXAMPLES};
 pub use paths::{check_output, example, library, output, root};
 pub use session::Session;
