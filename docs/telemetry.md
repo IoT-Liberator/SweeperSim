@@ -21,8 +21,8 @@ On Linux and Windows a recording is two files: beside `NAME.tlm` the events of
 the run are written as `NAME.jsonl`, in the format of `sweepersim run --output`.
 A name without `.tlm` gets `.jsonl` added. Both files must be new.
 
-On macOS each run gets `linux-UUID.tlm` beside its console text
-`linux-UUID.stdout` in
+On macOS each run gets `linux-UUID.tlm` beside its recording
+`linux-UUID.jsonl`, the lines the command line writes, in
 `~/Library/Application Support/org.iot-liberator.sweepersim/recordings/`. Another
 folder, first match wins: the variable `SWEEPERSIM_RECORDINGS_DIR` at launch;
 `defaults write org.iot-liberator.sweepersim RecordingsDirectory /path/to/folder`;

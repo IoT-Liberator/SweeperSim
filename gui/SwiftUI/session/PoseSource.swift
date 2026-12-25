@@ -3,65 +3,8 @@ import Foundation
 import QuartzCore
 import simd
 
-/// The simulation's true state as the engine publishes it (`SweeperSimTruthV1` in
-/// `crates/engine/src/observe/true_pose.rs`): one snapshot per 2.5 ms of virtual time,
-/// readable from any thread. The layout is the C struct's; `MemoryLayout`
-/// is checked against its 144 bytes in the session checks.
-struct TruthV1 {
-  var abi: UInt32 = 0
-  /// Set by the caller to `TruthV1.size` before the call.
-  var size: UInt32 = TruthV1.size
-  var run: UInt32 = 0
-  var epoch: UInt32 = 0
-  var sequence: UInt64 = 0
-  /// Virtual time, 72 MHz board ticks.
-  var ticks: UInt64 = 0
-  /// Axle midpoint and heading in scene metres and radians (not wrapped).
-  var x = 0.0, y = 0.0, yaw = 0.0
-  /// Height of the axle point, roll and pitch.
-  var z = 0.0, roll = 0.0, pitch = 0.0
-  /// The scanner turntable's axis in scene metres.
-  var scannerX = 0.0, scannerY = 0.0
-  /// The turntable's beam relative to the robot's heading, radians
-  /// counterclockwise, and its speed in rpm.
-  var head = 0.0, rpm = 0.0
-  /// The head's place among the scanner's samples, 0 up to `bins`.
-  var bin = 0.0
-  /// The scanner's optical plane at its axis, and the floor the robot
-  /// started on, in the mesh's own vertical frame (`z` counts from the floor).
-  var scannerZ = 0.0, floorZ = 0.0
-  var flags: UInt32 = 0
-  var bins: UInt32 = 0
-
-  static let size: UInt32 = 144
-  var hasHead: Bool { flags & 1 != 0 }
-  var spinning: Bool { flags & 2 != 0 }
-}
-
-/// Reads the engine's snapshot through the runtime library a run uses. It
-/// keeps that runtime alive, so the library stays loaded while a render
-/// thread may still call into it.
-final class TruthReader: @unchecked Sendable {
-  typealias Call = @convention(c) (UnsafeMutableRawPointer?) -> Int32
-  private let keepAlive: AnyObject
-  private let call: Call
-
-  init(keepAlive: AnyObject, call: Call) {
-    self.keepAlive = keepAlive
-    self.call = call
-  }
-
-  /// The latest snapshot; nil before the run has published one, or when the
-  /// call lost a race with the writer (the next call is the answer).
-  func read() -> TruthV1? {
-    var snapshot = TruthV1()
-    let status = withUnsafeMutablePointer(to: &snapshot) { call(UnsafeMutableRawPointer($0)) }
-    return status == 0 && snapshot.abi == 1 && snapshot.sequence > 0 ? snapshot : nil
-  }
-}
-
-/// Snapshot interpolation of a pose that arrives in steps, for a run whose
-/// engine has no true-state snapshot: the pose is shown one sample behind,
+/// Interpolation of a pose that arrives in steps, for a run without a true
+/// state: the pose is shown one sample behind,
 /// moving from the previous sample to the latest over the interval that
 /// separated their arrivals, and held at the latest when none comes. A
 /// sample far from the last one, or the start of a scene, snaps. Pure: the
@@ -135,10 +78,10 @@ struct PoseGlide {
 }
 
 /// Where the scene view puts the robot, the camera that follows it and the
-/// scanner's beam, frame by frame. Prefers the engine's own snapshot (true
-/// state at 400 Hz of virtual time, no latency, no smoothing); a run without
-/// one falls back to `PoseGlide` over the 5 Hz POSE samples. Safe to call
-/// from the main thread and from SceneKit's render thread.
+/// scanner's beam, frame by frame. Prefers the run's true state (no
+/// smoothing); a run without one falls back to `PoseGlide` over the pose
+/// samples. Safe to call from the main thread and from SceneKit's render
+/// thread.
 final class PoseSource: @unchecked Sendable {
   /// What to draw at one instant.
   struct Shown {
@@ -148,7 +91,7 @@ final class PoseSource: @unchecked Sendable {
     /// From the engine's snapshot, not from POSE samples.
     var live: Bool
     var head: Head?
-    var truth: TruthV1?
+    var truth: BrushTruth?
   }
   struct Head {
     var x, y: Double
@@ -163,11 +106,11 @@ final class PoseSource: @unchecked Sendable {
   static let quiet = 0.15
 
   private let lock = NSLock()
-  private var reader: TruthReader?
+  private var reader: Snapshots?
   private var glide = PoseGlide()
   private var scene = ""
   private var lastSequence: UInt64 = 0
-  private var lastRun: (UInt32, UInt32)?
+  private var lastRun: UInt32?
   private var lastPose = SIMD3<Double>.zero
   private var lastChange = -Double.infinity
   private var lastMove = -Double.infinity
@@ -181,7 +124,7 @@ final class PoseSource: @unchecked Sendable {
   }
 
   /// The reader of the run in progress; nil when none is.
-  func attach(_ new: TruthReader?) {
+  func attach(_ new: Snapshots?) {
     lock.lock()
     defer { lock.unlock() }
     if new !== reader {
@@ -230,10 +173,10 @@ final class PoseSource: @unchecked Sendable {
   func shown(at now: Double = CACurrentMediaTime(), beam: Bool = false) -> Shown? {
     lock.lock()
     defer { lock.unlock() }
-    if let reader, let t = reader.read() {
-      if lastRun.map({ $0 != (t.run, t.epoch) }) ?? true {
-        // Another run, or the world was reset: nothing carries over.
-        lastRun = (t.run, t.epoch)
+    if let reader, let t = reader.truth {
+      if lastRun != t.run {
+        // Another run: nothing carries over.
+        lastRun = t.run
         lastSequence = 0
         lastPose = SIMD3(t.x, t.y, t.yaw)
         lastMove = now
@@ -276,7 +219,7 @@ final class PoseSource: @unchecked Sendable {
   }
 
   private var lastBeamSpins: Bool {
-    guard let t = reader?.read() else { return false }
+    guard let t = reader?.truth else { return false }
     return t.hasHead && t.spinning
   }
 }

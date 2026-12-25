@@ -2,37 +2,6 @@
 import SceneKit
 import simd
 
-/// A fake publisher for the dynamic part of the test. The preview below
-/// goes through the actual library without starting a worker or a view.
-@MainActor private enum SkinFixture {
-  static var run: UInt32 = 3
-  static var epoch: UInt32 = 4
-  static var x: Float = 0.9
-  static var status: Int32 = 1
-
-  static let history: PhysicsReader.Call = { source, _, _, out, _, _ in
-    MainActor.assumeIsolated {
-      var row = PhysicsV1()
-      row.abi = 1
-      row.sequence = 9
-      row.run = run
-      row.epoch = epoch
-      row.flags = source << 6
-      out!.assumingMemoryBound(to: PhysicsV1.self).pointee = row
-      return 1
-    }
-  }
-
-  static let surface: PhysicsReader.SoftCall = { owner, reset, out, capacity in
-    MainActor.assumeIsolated {
-      precondition(owner == run && reset == epoch && capacity == 32_768)
-      let triangle: [Float] = [1, x, 2, 0.15, 1, 2, 0.1, 1, 2.1, 0.1]
-      triangle.withUnsafeBufferPointer { out!.update(from: $0.baseAddress!, count: $0.count) }
-      return status
-    }
-  }
-}
-
 extension SessionChecks {
   @MainActor static func checkSoftSkin(runtime url: URL) throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -62,10 +31,10 @@ extension SessionChecks {
 
     // On attachment the actual session's loader must replace the old
     // preview, even if it is still waiting for its first live sample.
-    let live = try NativeRuntime.open(library: url)
-    guard let source = live.physicsReader() else { preconditionFailure("Missing physics reader") }
+    let live = Snapshots(runtime: try NativeRuntime.open(library: url))
     try Data(xml.replacingOccurrences(of: "1.3 2", with: "1.4 2").utf8).write(to: file)
-    layer.reader = source
+    layer.reader = live
+    precondition(live.wantsSkin)
     let newMin = root.childNodes[0].boundingBox.min.x
     precondition(abs(newMin - bounds.min.x - 0.1) < 1e-5, "Stale pre-run preview")
     let oversized = xml + String(repeating: " ", count: 1 << 20)
@@ -81,24 +50,20 @@ extension SessionChecks {
     }
     print("SOFT_PREVIEW_OK attached runtime, updated scene, oversized XML, file and element diagnostics")
 
-    typealias F = SkinFixture
-    let reader = PhysicsReader(keepAlive: root, call: F.history, bench: false, soft: F.surface)
-    layer.reader = reader
-    precondition(!layer.refresh(), "An earlier run replaced the preview")
-    F.run += 1
+    let told = Snapshots()
+    layer.reader = told
+    precondition(!layer.refresh(), "A run that told nothing replaced the preview")
+    func triangle(_ x: Float) -> [Float] { [1, x, 2, 0.15, 1, 2, 0.1, 1, 2.1, 0.1] }
+    told.tell(skin: triangle(0.9))
     precondition(layer.refresh() && !layer.refresh())
     let node = root.childNodes[0]
     precondition(abs(node.boundingBox.min.x - 0.9) < 1e-6)
-    F.x = 0.84
-    F.status = -1
-    precondition(!layer.refresh() && abs(node.boundingBox.min.x - 0.9) < 1e-6)
-    F.epoch += 1
-    F.status = 1
+    told.tell(skin: triangle(0.84))
     precondition(layer.refresh() && abs(node.boundingBox.min.x - 0.84) < 1e-6)
     layer.reader = nil
     precondition(!layer.refresh() && node.geometry != nil)
     layer.show(nil, in: root)
     precondition(root.childNodes.isEmpty)
-    print("SOFT_SKIN_OK preview \(count) triangles, map coordinates, live fixture, stale, busy, reset, hold, clear")
+    print("SOFT_SKIN_OK preview \(count) triangles, map coordinates, told skin, hold, clear")
   }
 }

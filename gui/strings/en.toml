@@ -101,8 +101,6 @@ expand = "Expand"
 ready = "Ready"
 loading = "Loading"
 running = "Running"
-exploring = "Exploring"
-waiting_for_start = "Waiting for start (120 s)"
 paused = "Paused"
 stopping = "Stopping"
 stopped = "Stopped"
@@ -252,7 +250,6 @@ believed_path = "Believed path"
 rooms = "Robot's rooms"
 walls = "Robot's walls"
 free_space = "Robot's free space"
-incomplete = "path incomplete"
 wall_cells = { args = { n = "int" }, plural = "n", one = "{n} wall cell", other = "{n} wall cells" }
 room_count = { args = { n = "int" }, plural = "n", one = "{n} room", other = "{n} rooms" }
 path_points = { args = { n = "int" }, plural = "n", one = "{n} path point", other = "{n} path points" }
@@ -679,7 +676,6 @@ power_needs_record = "Electrical channels need an emulated run and a recording."
 bench_no_record = "The MCU bench cannot record."
 run_failed = "The simulation stopped"
 output = { args = { detail = "str" }, text = "The run's output cannot be read: {detail}" }
-registers_incomplete = "The register set is incomplete."
 library = { args = { detail = "str" }, text = "The library cannot be loaded: {detail}" }
 soft_bodies = { args = { detail = "str" }, text = "The soft bodies cannot be shown ({detail})." }
 data = { args = { name = "str" }, text = "A data file is missing or damaged: {name}." }

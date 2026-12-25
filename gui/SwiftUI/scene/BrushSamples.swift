@@ -5,13 +5,23 @@ import simd
 /// Only requests can be observed. A board acknowledgement is for the GPIO
 /// press. It carries no brush enable bits, duty, speed or cleaning mode.
 enum BrushRequest: UInt32 {
-  case startOrStop = 1, dock, spot, scheduledStart
+  case startOrStop = 1, dock, spot
 
   init?(key: String) {
     switch key {
     case "A": self = .startOrStop
     case "B": self = .dock
     case "C": self = .spot
+    default: return nil
+    }
+  }
+
+  /// The key of the mark channel `panel.key.NAME`.
+  init?(channel: String) {
+    switch channel.split(separator: ".").last {
+    case "start": self = .startOrStop
+    case "dock": self = .dock
+    case "spot": self = .spot
     default: return nil
     }
   }
@@ -22,10 +32,10 @@ enum BrushRequest: UInt32 {
 /// its own last sample even if the scene was hidden. No engine lock.
 final class BrushSamples: @unchecked Sendable {
   private let lock = NSLock()
-  private var frames = [TruthV1]()
+  private var frames = [BrushTruth]()
   private var overflow = false
 
-  func record(_ sample: TruthV1) {
+  func record(_ sample: BrushTruth) {
     lock.lock()
     defer { lock.unlock() }
     if let last = frames.last, last.run == sample.run, sample.sequence <= last.sequence { return }
@@ -36,14 +46,14 @@ final class BrushSamples: @unchecked Sendable {
     frames.append(sample)
   }
 
-  func take(through last: PhysicsV1? = nil) -> (frames: [TruthV1], gap: Bool) {
+  func take(through last: PhysicsV1? = nil) -> (frames: [BrushTruth], gap: Bool) {
     lock.lock()
     defer { lock.unlock() }
     defer { overflow = false }
     // Truth is published just before physics. A frame delivered during
     // the drain may already belong to the next batch.
     if let last, let i = frames.firstIndex(where: {
-      $0.run == last.run && $0.epoch == last.epoch && $0.ticks > last.ticks
+      $0.run == last.run && $0.ticks > last.ticks
     }) {
       let ready = Array(frames[..<i])
       frames.removeFirst(i)

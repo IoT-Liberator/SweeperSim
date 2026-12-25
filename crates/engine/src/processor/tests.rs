@@ -100,7 +100,9 @@ fn the_f103_echoes_and_toggles() {
     any_chip_echoes_and_toggles(&mut chip, 128, "USART2", "PB0");
     // Its receiver is off after the reset: the byte is lost.
     assert!(!chip.send(chip.point("USART2", PointKind::Serial).unwrap(), 1).unwrap());
-    assert_eq!(chip.registers().len(), 20);
+    assert_eq!(chip.registers().len(), 23);
+    // An address, without the Thumb bit that a vector carries.
+    assert!(chip.registers().iter().any(|&(name, pc)| name == "pc" && pc % 2 == 0 && pc >= 0x0800_0000));
     assert_eq!(&*chip.read(0x0800_0000, 4).unwrap(), 0x2001_0000u32.to_le_bytes());
     assert!(chip.read(0x1000_0000, 4).is_err());
 }

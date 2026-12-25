@@ -7,7 +7,7 @@ import SwiftUI
 
 struct RobotWindow: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject var analyzer: AnalyzerState
 
   init(ui: RobotUI) {
@@ -88,7 +88,7 @@ struct RobotWindow: View {
 
 struct RobotToolbar: ToolbarContent {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
 
   var body: some ToolbarContent {
     ToolbarItem(placement: .navigation) {
@@ -193,7 +193,7 @@ private func sceneStatus(_ scene: String?, _ phase: String) -> String {
 /// Speed choices. A robot run goes in real time only, so the rest are listed
 /// but unavailable, with the reason as a disabled line. The bench takes any.
 struct SpeedMenuItems: View {
-  @Bindable var run: LinuxRun
+  @Bindable var run: RobotRun
 
   var body: some View {
     if run.isBench {
@@ -229,7 +229,7 @@ struct BenchStepMenuItems: View {
 /// and the offset. Only one gap exists in the engine's output, so MCU and
 /// Linux share one verdict and Rapier has no signal.
 struct SyncChip: View {
-  let run: LinuxRun
+  let run: RobotRun
 
   private enum Verdict { case idle, unknown, ok, lagging }
   private var verdict: Verdict {
@@ -317,7 +317,7 @@ struct SyncChip: View {
 // MARK: - Status bar
 
 struct StatusBar: View {
-  let run: LinuxRun
+  let run: RobotRun
   /// The scene in use.
   var scene: String?
 

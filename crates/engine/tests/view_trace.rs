@@ -2,8 +2,8 @@
 //! ABI checks for the shared recorder. Synthetic data only.
 extern crate sweepersim_engine;
 use std::{
-    ffi::{c_char, c_void, CString},
-    fs, ptr, slice,
+    ffi::c_void,
+    ptr, slice,
 };
 
 type Event = [u64; 4];
@@ -49,7 +49,6 @@ extern "C" {
         keep: u64,
         span: *mut Span,
     ) -> i32;
-    fn sweepersim_native_view_trace_pose_v1(t: Handle, x: f64, y: f64) -> i32;
     fn sweepersim_native_view_trace_csv_v1(
         format: u32,
         p: *const c_void,
@@ -57,14 +56,6 @@ extern "C" {
         write: unsafe extern "C" fn(Handle, *const u8, u32),
         ctx: Handle,
     ) -> i32;
-    fn sweepersim_native_view_archive_open_v1(
-        root: *const c_char,
-        name: *const c_char,
-        telemetry: u32,
-    ) -> Handle;
-    fn sweepersim_native_view_archive_handle_v1(h: Handle) -> isize;
-    fn sweepersim_native_view_archive_write_v1(h: Handle, data: *const u8, n: u32) -> i32;
-    fn sweepersim_native_view_archive_close_v1(h: Handle, discard: u32) -> i32;
 }
 #[test]
 fn exact_wire_both_sides_and_rejected_inputs_do_not_mutate_output() {
@@ -151,15 +142,6 @@ fn batch_larger_than_retention_same_tick_console_and_two_sessions() {
             65_550
         );
         assert_eq!((span.first, span.end), (17, 65_553));
-        for (h, x, expected) in [
-            (a, 0., 1),
-            (a, 0.001, 0),
-            (a, 0.002, 1),
-            (a, f64::NAN, -1),
-            (b, 0.002, 1),
-        ] {
-            assert_eq!(sweepersim_native_view_trace_pose_v1(h, x, 0.), expected);
-        }
         sweepersim_native_view_trace_free_v1(a);
         sweepersim_native_view_trace_free_v1(b);
     }
@@ -192,62 +174,4 @@ fn both_existing_csv_dialects() {
     };
     assert!(render(0).ends_with("72000,1.000000,SPI2,02,FF\n144000,2.000000,Bumper,03,\n216000,3.000000,LiDAR UART,F9,204\n"));
     assert!(render(1).ends_with("72000,1.000000,SPI2 MOSI / MISO,2,255\n144000,2.000000,Bumper,3,0\n216000,3.000000,LiDAR UART,249,204\n"));
-}
-#[test]
-fn archive_preserves_raw_framing_keeps_existing_files_and_removes_only_failed_setup() {
-    let path = std::env::temp_dir().join(format!(
-        "sweepersim trace {} {}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&path).unwrap();
-    let root = CString::new(path.join("recordings").to_str().unwrap()).unwrap();
-    let dir = path.join("recordings");
-    unsafe {
-        let open = |name: &std::ffi::CStr, pair| {
-            sweepersim_native_view_archive_open_v1(root.as_ptr(), name.as_ptr(), pair)
-        };
-        let a = open(c"probe", 1);
-        assert!(!a.is_null());
-        assert_ne!(sweepersim_native_view_archive_handle_v1(a), -1);
-        assert!(open(c"probe", 1).is_null());
-        let data = b"\0\r\n\xfftrace";
-        for byte in data {
-            assert_eq!(sweepersim_native_view_archive_write_v1(a, byte, 1), 0);
-        }
-        assert_eq!(sweepersim_native_view_archive_close_v1(a, 0), 0);
-        assert_eq!(fs::read(dir.join("probe.stdout")).unwrap(), data);
-        assert!(dir.join("probe.tlm").is_file());
-        let b = open(c"old", 0);
-        assert_eq!(sweepersim_native_view_archive_handle_v1(b), -1);
-        assert_eq!(sweepersim_native_view_archive_close_v1(b, 0), 0);
-        assert!(dir.join("old.stdout").is_file() && !dir.join("old.tlm").exists());
-        assert_eq!(sweepersim_native_view_archive_close_v1(open(c"failed", 1), 1), 0);
-        assert!(!dir.join("failed.stdout").exists() && !dir.join("failed.tlm").exists());
-        fs::write(dir.join("busy.tlm"), b"keep").unwrap();
-        assert!(open(c"busy", 1).is_null());
-        assert_eq!(fs::read(dir.join("busy.tlm")).unwrap(), b"keep");
-        assert!(!dir.join("busy.stdout").exists());
-        assert!(open(c"../x", 0).is_null());
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::{symlink, PermissionsExt};
-            assert_eq!(
-                fs::metadata(dir.join("probe.stdout"))
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
-                0o600
-            );
-            fs::rename(&dir, path.join("elsewhere")).unwrap();
-            symlink(path.join("elsewhere"), &dir).unwrap();
-            assert!(open(c"redirect", 0).is_null());
-            assert!(!path.join("elsewhere/redirect.stdout").exists());
-        }
-    }
-    fs::remove_dir_all(&path).unwrap();
 }

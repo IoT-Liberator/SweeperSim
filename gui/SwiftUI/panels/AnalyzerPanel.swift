@@ -83,12 +83,12 @@ private func domainColor(_ id: String) -> Color {
 
 struct AnalyzerPanel: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject var state: AnalyzerState
   /// Its newest sample can be the end of the time axis.
   @ObservedObject private var history: PhysicsHistory
 
-  init(ui: RobotUI, run: LinuxRun, state: AnalyzerState) {
+  init(ui: RobotUI, run: RobotRun, state: AnalyzerState) {
     self.ui = ui
     self.run = run
     self.state = state
@@ -248,7 +248,7 @@ struct AnalyzerPanel: View {
 /// The tabs, the time span and the channel chips. A view of its own: what the
 /// run records does not change it.
 private struct AnalyzerHeader: View {
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject var state: AnalyzerState
 
   var body: some View {

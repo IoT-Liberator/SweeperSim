@@ -4,10 +4,10 @@ import SwiftUI
 /// The right column: the robot twin, the physical buttons and the telemetry.
 struct InspectorColumn: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject private var live: RobotLive
 
-  init(ui: RobotUI, run: LinuxRun) {
+  init(ui: RobotUI, run: RobotRun) {
     self.ui = ui
     self.run = run
     live = run.robotLive
@@ -36,7 +36,7 @@ struct InspectorColumn: View {
 
 struct PhysicalButtons: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
 
   private var enabled: Bool { run.running && !run.paused }
   private func label(_ button: RobotPanel.PhysicalButton) -> String {
@@ -82,7 +82,7 @@ struct PhysicalButtons: View {
 
 /// The MCU bench's setpoints and the robot's place in the scene.
 struct BenchDrive: View {
-  let run: LinuxRun
+  let run: RobotRun
   @State private var forward = 0.0
   @State private var turn = 0.0
   @State private var placing = false

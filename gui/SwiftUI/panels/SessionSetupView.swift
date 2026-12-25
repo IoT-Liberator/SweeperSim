@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// Nothing changes until "Start session".
 struct SessionSetupSheet: View {
   let ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject var scenes: SceneLibrary
   @Environment(\.dismiss) private var dismiss
   @State private var draft: SessionSetup
@@ -20,7 +20,7 @@ struct SessionSetupSheet: View {
   /// each of its own updates.
   private let robots: [RobotChoice]
 
-  init(ui: RobotUI, run: LinuxRun, scenes: SceneLibrary) {
+  init(ui: RobotUI, run: RobotRun, scenes: SceneLibrary) {
     self.ui = ui
     self.run = run
     self.scenes = scenes

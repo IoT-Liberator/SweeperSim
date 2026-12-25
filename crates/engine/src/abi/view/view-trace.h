@@ -31,18 +31,9 @@ void sweepersim_native_view_trace_free_v1(void *trace);
    Initialize span.size. Cache new rows with IDs [end-count,end), evict IDs < first. */
 int32_t sweepersim_native_view_trace_push_v1(void *trace,SweeperSimTraceEventV1 *rows,uint32_t count,uint32_t mask,uint64_t limit,uint64_t keep,SweeperSimTraceSpanV1 *span);
 /* Cumulative accepted counts. Scanner counts bytes. Index 0 unused. */
-int32_t sweepersim_native_view_trace_pose_v1(void *trace,double x_m,double y_m); /* 1 append, 0 skip */
 typedef void (*SweeperSimTraceWriteV1)(void *ctx,const uint8_t *utf8,uint32_t bytes);
 /* CSV 0 bench hex, 1 numeric, 2 motion. Synchronous callback. */
 int32_t sweepersim_native_view_trace_csv_v1(uint32_t format,const void *rows,uint32_t count,SweeperSimTraceWriteV1 write,void *ctx);
-
-/* Exclusive archive recordings/<stem>.stdout, optional sibling .tlm. The
-   directory is created on first use. The TLM fd/HANDLE is borrowed for record_v1/record_handle_v1.
-   Close consumes the archive. discard=1 only on failed setup, before run. */
-void *sweepersim_native_view_archive_open_v1(const char *recordings,const char *stem,uint32_t telemetry);
-intptr_t sweepersim_native_view_archive_handle_v1(void *archive);
-int32_t sweepersim_native_view_archive_write_v1(void *archive,const uint8_t *data,uint32_t bytes);
-int32_t sweepersim_native_view_archive_close_v1(void *archive,uint32_t discard);
 
 #ifdef __cplusplus
 }

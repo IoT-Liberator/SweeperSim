@@ -7,11 +7,13 @@ import simd
 /// Each record is ten floats: kind (1 sack, 2 upholstery), then A, B and C.
 @MainActor final class SoftSkinLayer {
   private let node = SCNNode()
-  private var buffer = [Float]()
+  private var revision = 0
   private var displayed = [Float]()
   private var preview: NativeRuntime.SoftPreview?
-  weak var reader: PhysicsReader? {
+  weak var reader: Snapshots? {
     didSet {
+      reader?.wantsSkin = preview != nil
+      if reader !== oldValue { revision = 0 }
       guard let reader, reader !== oldValue, let preview else { return }
       do {
         display(try reader.preview(preview))
@@ -29,12 +31,8 @@ import simd
     node.removeFromParentNode()
     node.geometry = nil
     displayed = []
-    guard let preview else {
-      buffer = []
-      return
-    }
+    guard let preview else { return }
     root.addChildNode(node)
-    if buffer.isEmpty { buffer = Array(repeating: 0, count: NativeRuntime.SoftPreview.capacity * 10) }
     display(preview.triangles)
   }
 
@@ -50,12 +48,12 @@ import simd
   /// Called on the existing 20 Hz scene watch, even with a still robot
   /// (foam may be recovering). A miss or a stopped run holds the last skin.
   func refresh() -> Bool {
-    guard !buffer.isEmpty, let reader else { return false }
-    let count = reader.readSoft(into: &buffer)
-    guard count >= 0, count <= NativeRuntime.SoftPreview.capacity else { return false }
-    let data = buffer.prefix(Int(count) * 10)
-    guard !displayed.elementsEqual(data) else { return false }
-    display(Array(data))
+    guard preview != nil, let reader else { return false }
+    let skin = reader.skinTriangles()
+    guard skin.revision != revision else { return false }
+    revision = skin.revision
+    guard displayed != skin.data else { return false }
+    display(skin.data)
     return true
   }
 

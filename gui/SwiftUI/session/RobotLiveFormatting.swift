@@ -32,12 +32,12 @@ struct TelemetryTile: Identifiable {
 }
 
 /// Both parts of the inspector use one sample. Without one, the position and
-/// scanner lines come from the run's printed state. Its history can outlive
+/// scanner lines come from the run's poses and signals. Its history can outlive
 /// the run, so only accept it while the run is active.
 struct RobotReadings {
   let sample: RobotLiveV1?
   /// The MCU bench publishes no live sample; its own reply stands in.
-  private let bench: Snapshot?
+  private let bench: BenchState?
   private let signals: SignalInfo?
   private let pose: (x: Double, y: Double, yaw: Double)?
   private let scanner: ScannerState?
@@ -47,7 +47,7 @@ struct RobotReadings {
 
   init(
     api: TraceLibrary? = TraceLibrary.bundled, running: Bool, sample: RobotLiveV1?, pose: (x: Double, y: Double, yaw: Double)? = nil,
-    scanner: ScannerState? = nil, rays: Int = 0, drdy: Int = 0, bench: Snapshot? = nil
+    scanner: ScannerState? = nil, rays: Int = 0, drdy: Int = 0, bench: BenchState? = nil
   ) {
     self.bench = running ? bench : nil
     self.sample = running ? sample : nil
@@ -76,33 +76,35 @@ struct RobotReadings {
 
   /// Closed bumper switches, bit 0 left and bit 1 right.
   var bumperContact: UInt32? {
-    sample?.bumper ?? bench?.sensors.map { UInt32(truncatingIfNeeded: $0.bumper) }
+    sample?.bumper ?? bench.flatMap { $0.moves ? $0.bumper : nil }
   }
 
-  private func benchReading(_ callout: TwinCallout, _ state: Snapshot) -> TwinReading {
+  private func benchReading(_ callout: TwinCallout, _ state: BenchState) -> TwinReading {
     switch callout.kind {
     case .lidar: return lidar
     case .dock, .wall, .proximity: return .notModelled
     case .cliff(let i):
-      guard i < 4, let io = state.sensors else { return .notModelled }
-      let drop = io.cliff >> i & 1 != 0
+      guard i < 4, state.moves else { return .notModelled }
+      let drop = state.cliff >> i & 1 != 0
       return TwinReading(drop ? L.sensorValueDrop : L.sensorValueFloor, drop ? .alert : .normal)
     case .bumper:
-      guard let io = state.sensors else { return .notModelled }
+      guard state.moves else { return .notModelled }
       let open = L.sensorValueOpen, closed = L.sensorValueClosed
-      let left = io.bumper & 1 == 0 ? open : closed
-      let right = io.bumper & 2 == 0 ? open : closed
-      return TwinReading(L.sensorValueSwitches(left: left, right: right), io.bumper != 0 ? .alert : .normal)
+      let left = state.bumper & 1 == 0 ? open : closed
+      let right = state.bumper & 2 == 0 ? open : closed
+      return TwinReading(L.sensorValueSwitches(left: left, right: right), state.bumper != 0 ? .alert : .normal)
     case .wheel(let i):
-      guard let m = state.motion else { return .notModelled }
-      let direction: UInt32 = m.wheels[i] > 0 ? 1 : m.wheels[i] < 0 ? 2 : 0
-      return wheel(direction, m.wheels[i], m.duty[i], m.pulses[i])
+      guard state.moves else { return .notModelled }
+      let speed = state.wheels[i]
+      let direction: UInt32 = speed > 0 ? 1 : speed < 0 ? 2 : 0
+      return wheel(direction, speed, state.duty[i], state.pulses[i])
     case .imu:
-      guard let m = state.motion, m.imuG.count == 3, m.imuA.count == 3 else { return .notModelled }
-      let g = String(format: "%.4f %.4f %.4f", m.imuG[0], m.imuG[1], m.imuG[2])
-      let a = String(format: "%.4f %.4f %.4f", m.imuA[0], m.imuA[1], m.imuA[2])
+      guard state.moves else { return .notModelled }
+      let gyro = state.gyro, accel = state.accel
+      let g = String(format: "%.4f %.4f %.4f", gyro[0], gyro[1], gyro[2])
+      let a = String(format: "%.4f %.4f %.4f", accel[0], accel[1], accel[2])
       return TwinReading(
-        String(format: "ω z %.2f\na z %.1f", m.imuG[2], m.imuA[2]),
+        String(format: "ω z %.2f\na z %.1f", gyro[2], accel[2]),
         detail: L.sensorValueGyro(gyro: g, accel: a) + ", " + L.sensorValueEdges(n: Int(clamping: state.edges)))
     }
   }
@@ -204,7 +206,7 @@ struct RobotReadings {
   }
 
   private var benchTiles: [TelemetryTile] {
-    let m = bench?.motion
+    let m = bench.flatMap { $0.moves ? $0 : nil }
     let yaw = pose.map { L.telemetryYaw(deg: Units.degrees($0.yaw)) } ?? L.telemetryPoseNote
     return [
       TelemetryTile(
@@ -212,7 +214,7 @@ struct RobotReadings {
         value: pose.map { "\(Units.metres($0.x)) · \(Units.metres($0.y)) m" }, note: yaw),
       TelemetryTile(
         title: L.telemetryVelocity,
-        value: m.map { "\(Units.millimetresPerSecond(($0.wheels[0] + $0.wheels[1]) / 2)) · \(Units.radiansPerSecond($0.imuG[2]))" },
+        value: m.map { "\(Units.millimetresPerSecond(($0.wheels[0] + $0.wheels[1]) / 2)) · \(Units.radiansPerSecond($0.gyro[2]))" },
         note: "mm/s · rad/s"),
       TelemetryTile(
         title: L.telemetryWheelPwm,
@@ -222,7 +224,7 @@ struct RobotReadings {
         title: L.telemetryEncoders, value: m.map { "\($0.pulses[0]) / \($0.pulses[1])" },
         note: L.telemetryPulses),
       TelemetryTile(
-        title: L.telemetryImu(bus: "SPI2"), value: m.map { Units.radiansPerSecond($0.imuG[2]) },
+        title: L.telemetryImu(bus: "SPI2"), value: m.map { Units.radiansPerSecond($0.gyro[2]) },
         note: "Z rad/s · DRDY \(bench?.edges ?? 0)"),
       TelemetryTile(
         title: L.telemetryLidar,
