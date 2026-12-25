@@ -102,7 +102,9 @@ pub fn rows(out: &Path, seed: u64) -> io::Result<Vec<Run>> {
                 &["out", "err", "rec"],
                 "\"events_skipped\":0,",
             ));
-            let args = ["firmware", robot, &firmware, scene, seconds, "{}.ev", "{}.tlm"];
+            let args = [
+                "firmware", robot, &firmware, scene, seconds, "{}.ev", "{}.tlm",
+            ];
             rows.push(run(
                 format!("L-{robot}-{kind}-app"),
                 "examples/same-call",

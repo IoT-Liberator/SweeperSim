@@ -47,10 +47,7 @@ fn kept(ext: &str, line: &[u8]) -> Option<Vec<u8>> {
             line.drain(from..to);
         }
         separator = b',';
-    } else if !STATUS
-        .iter()
-        .any(|head| has(&format!("\"text\":\"{head}")))
-    {
+    } else if !STATUS.iter().any(|head| has(&format!("\"text\":\"{head}"))) {
         return Some(line);
     }
     let steady = |field: &&[u8]| {
