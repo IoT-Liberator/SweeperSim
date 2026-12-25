@@ -40,7 +40,6 @@ pub(crate) fn check_free(telemetry: &Path) -> Result<()> {
 }
 
 /// The files of a run's recording, made before it starts.
-#[derive(Debug)]
 pub(crate) struct Capture {
     pub path: PathBuf,
     pub power: bool,

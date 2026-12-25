@@ -251,7 +251,7 @@ impl SelfTest {
                 ui.restart(Settings::example());
                 self.next();
             }
-            42 if !stopped && history > 5 && scans > 0 => {
+            42 if !stopped && history > 5 && scanned => {
                 self.stop.emit_clicked();
                 self.next();
             }

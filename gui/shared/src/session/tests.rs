@@ -549,3 +549,28 @@ fn a_recording_takes_two_new_files_or_none_and_names_the_one_in_the_way() {
         }
     }
 }
+
+#[test]
+fn a_place_into_a_wall_is_told_each_time_and_the_bench_runs_on() {
+    // The house has what a robot cannot be put into; the plain room takes any pose.
+    let cfg = crate::settings::fixture("bench").unwrap();
+    let mut s = Session::start(Settings {
+        scene: repository("scenes/default/house.json"),
+        ..cfg
+    })
+    .unwrap();
+    wait(&mut s, Session::has_registers);
+    for _ in 0..2 {
+        s.place(-100., -100., 0.);
+        wait(&mut s, |s| !s.error.is_empty());
+        s.error.clear();
+        // The row goes on saying why while the chip runs.
+        let before = s.ticks();
+        s.toggle();
+        wait(&mut s, |s| s.ticks() > before + 72_000_000);
+        assert_eq!((s.paused, s.error.as_str()), (false, ""));
+        s.toggle();
+        assert!(s.paused);
+    }
+    end(&mut s);
+}
