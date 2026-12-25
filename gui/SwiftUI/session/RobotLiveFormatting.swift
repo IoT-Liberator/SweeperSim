@@ -46,7 +46,7 @@ struct RobotReadings {
   private let imu: TwinReading
 
   init(
-    api: TraceLibrary? = TraceLibrary.bundled, running: Bool, sample: RobotLiveV1?, pose: (x: Double, y: Double, yaw: Double, rays: Int)? = nil,
+    api: TraceLibrary? = TraceLibrary.bundled, running: Bool, sample: RobotLiveV1?, pose: (x: Double, y: Double, yaw: Double)? = nil,
     scanner: ScannerState? = nil, rays: Int = 0, drdy: Int = 0, bench: Snapshot? = nil
   ) {
     self.bench = running ? bench : nil

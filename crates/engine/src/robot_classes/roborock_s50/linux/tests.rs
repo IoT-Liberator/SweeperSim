@@ -740,3 +740,18 @@ fn linux_lines(tap: &mut LinuxTap, clock: Option<(u64, u64)>, now: u64, force: b
 fn spin(scene: &mut Scene, now: u64, drive: Option<f64>) -> Vec<String> {
     scene.spin(now, drive).iter().map(apps_text::line).collect()
 }
+
+#[test]
+fn the_robot_map_reads_as_values_too() {
+    let believed = info(1, -982, -2200, 0.5, &[(10, 20), (30, -40)]);
+    let read = MapRead::of(8_000_000_000, &Ok((small_grid(), believed)));
+    let cells = read.grid.unwrap();
+    assert_eq!((cells.width, cells.height, cells.cells.len()), (70, 2, 280));
+    assert!((cells.left - (500.0 - 512.0) * 0.05).abs() < 1e-9);
+    assert_eq!(cells.cells.chunks_exact(2).filter(|cell| cell[0] == 2).count(), 70);
+    let (valid, [x, y, yaw]) = read.pose.unwrap();
+    assert!(valid && (x + 0.982).abs() < 1e-9 && (y + 2.2).abs() < 1e-9 && (yaw - 0.5).abs() < 1e-6);
+    assert_eq!(read.path.unwrap().len(), 2);
+    assert_eq!(MapRead::of(0, &Err(("GridMap", "absent"))).status, crate::host::MAP_NONE);
+    assert!(MapRead::of(0, &Err(("GridMap", "busy"))).grid.is_none());
+}

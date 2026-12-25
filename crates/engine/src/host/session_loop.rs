@@ -5,6 +5,7 @@
 use super::handle::{stop_report, Command, Launch, OwnerExit, Shared};
 use crate::observe::readouts::Readouts;
 use crate::{
+    physics::disturbances::Disturbance,
     robot_classes::{Class, Happening, InputError, Robot, Setup},
     session::*,
     tick,
@@ -115,11 +116,15 @@ impl RobotPlan {
             }
         }
         let (class, manner, end, initial) = (self.class, self.manner, self.end, self.initial.clone());
+        let readouts = setup.readouts.clone();
+        if readouts.posted.is_kept() {
+            readouts.posted.follow(&setup.scene, setup.robot().radius);
+        }
         let pace = if manner.self_paced { Pace::Maximum } else { launch.pace };
         std::thread::Builder::new().name("sweepersim-robot".into()).spawn(move || {
             let _exit = OwnerExit { shared: &shared, backend: manner.backend };
             match (class.open)(setup) {
-                Ok(robot) => Owner::new(&shared, &mut mailbox, robot, manner, pace, end).run(injections),
+                Ok(robot) => Owner::new(&shared, &mut mailbox, robot, readouts, manner, pace, end).run(injections),
                 Err(error) => shared.fail(manner.backend, error, initial),
             }
         })
@@ -136,8 +141,9 @@ pub(crate) fn drive(
 ) -> Result<(), String> {
     let end = setup.end.map(time_of);
     let shared = Shared::detached(setup.scene_state.clone(), &setup.robot().processors);
+    let readouts = setup.readouts.clone();
     let robot = (class.open)(setup)?;
-    Owner::new(&shared, &mut commands, robot, manner, Pace::Maximum, end).run(Vec::new());
+    Owner::new(&shared, &mut commands, robot, readouts, manner, Pace::Maximum, end).run(Vec::new());
     let status = shared.status();
     match status.last_stop.as_ref().map(|stop| &stop.reason) {
         Some(StopReason::Failed(SessionError::BackendFailure { detail, .. })) => Err(detail.clone()),
@@ -202,6 +208,8 @@ struct Owner<'a> {
     commands: &'a mut dyn Commands,
     manner: Manner,
     robot: Box<dyn Robot>,
+    /// Where an app's sums of the true poses are kept.
+    readouts: Arc<Readouts>,
     /// Where the robot stands.
     now: u64,
     /// The signals as last told.
@@ -222,6 +230,7 @@ impl<'a> Owner<'a> {
         shared: &'a Shared,
         commands: &'a mut dyn Commands,
         robot: Box<dyn Robot>,
+        readouts: Arc<Readouts>,
         manner: Manner,
         pace: Pace,
         end: Option<VirtualTime>,
@@ -231,6 +240,7 @@ impl<'a> Owner<'a> {
             commands,
             manner,
             robot,
+            readouts,
             now: 0,
             told: BTreeMap::new(),
             pending: Vec::new(),
@@ -255,6 +265,10 @@ impl<'a> Owner<'a> {
             if let Event::InjectionApplied(InjectionId(id)) = event {
                 let at = Stamp { time, order: 0 };
                 self.shared.injection(id.get(), InjectionStatus::Applied { at, effects: Vec::new() });
+            }
+            if let Event::Truth(truth) = &event {
+                let [x, y, _] = truth.pose.position_m;
+                self.readouts.posted.drove(truth.at.0, [x, y, truth.pose.rpy_rad[2]]);
             }
             self.shared.emit(time, timing, local, event);
         }
@@ -380,6 +394,9 @@ impl<'a> Owner<'a> {
         };
         let fault = match &input {
             Input::Fault(spec) => {
+                if let Ok(Disturbance::Place([x, y, _])) = Disturbance::from_spec(spec, ending, &[], &[]) {
+                    self.readouts.posted.placed(x, y);
+                }
                 self.shared.emit(at, StampTiming::Exact, None, Event::Log(crate::physics::disturbances::record(spec, ending)));
                 true
             }
@@ -424,10 +441,17 @@ impl<'a> Owner<'a> {
             self.publish_signals(seen.signals);
             self.shared.publish(seen.observation);
         }
+        self.shared.pulse.beat();
         Ok(())
     }
 
     fn handle(&mut self, command: Command) -> bool {
+        let goes_on = self.obey(command);
+        self.shared.pulse.beat();
+        goes_on
+    }
+
+    fn obey(&mut self, command: Command) -> bool {
         match command {
             Command::Run(RunUntil { deadline, reaching }) => {
                 self.awaited = reaching.map(|milestone| (milestone, self.robot.seek(milestone)));
@@ -508,6 +532,7 @@ impl<'a> Owner<'a> {
                     self.settle();
                 }
                 self.robot.trace(on);
+                self.shared.emit(time_of(self.now), StampTiming::Exact, None, Event::Tracing(on));
                 self.commands.done(Done::Traced(on));
             }
             Command::Inspect { slot, query, reply } => {

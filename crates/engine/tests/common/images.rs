@@ -56,3 +56,17 @@ pub fn answering_late() -> Vec<u8> {
     image.extend(frame);
     image
 }
+
+/// Asks for a reset of the chip at once.
+pub fn resetting() -> Vec<u8> {
+    let mut image = image(&[
+        0x4801, // ldr r0, =AIRCR
+        0x4902, // ldr r1, =VECTKEY | SYSRESETREQ
+        0x6001, // str r1, [r0]
+        0xe7fe, // b .
+    ]);
+    for word in [0xe000_ed0cu32, 0x05fa_0004] {
+        image.extend(word.to_le_bytes());
+    }
+    image
+}

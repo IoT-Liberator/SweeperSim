@@ -3,13 +3,15 @@
 //! documented in `session.h`. The catalog is in `catalog.rs`.
 
 use crate::{
-    host::{AppSession, HostSettings, Recording, RunState},
+    host::{AppSession, HostSettings, Recording, RunState, Taken},
     session::*,
 };
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     ffi::{c_char, c_int, c_void, CStr},
+    fs::File,
+    io::BufWriter,
     num::NonZeroU64,
     panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
@@ -20,6 +22,26 @@ const OK: c_int = 0;
 const FAILED: c_int = 1;
 const PANIC: c_int = -1;
 const READ_TEXT: u32 = 1;
+const READ_POSES: u32 = 2;
+const READ_TRAIL: u32 = 3;
+const READ_SIGNALS: u32 = 4;
+const READ_MARKS: u32 = 5;
+const READ_PINS: u32 = 6;
+const READ_CONSOLE: u32 = 7;
+const READ_NAMES: u32 = 8;
+const READ_TRUTH: u32 = 9;
+const READ_LIVE: u32 = 10;
+const READ_PHYSICS: u32 = 11;
+const READ_SOFT_SKIN: u32 = 12;
+const READ_SCAN: u32 = 13;
+const READ_ROBOT_MAP: u32 = 14;
+const READ_ROBOT_PATH: u32 = 15;
+const READ_PROGRESS: u32 = 16;
+const READ_COUNTERS: u32 = 17;
+const READ_MCU: u32 = 18;
+const READ_REGISTERS: u32 = 19;
+const READ_REPORTS: u32 = 20;
+const READ_DERIVED: u32 = 21;
 const PANICKED: &str = "the engine panicked";
 
 type WriteFn = unsafe extern "C" fn(*mut c_void, *const u8, usize);
@@ -76,24 +98,29 @@ fn pace(value: &Value) -> Result<Pace, String> {
     }
 }
 
-/// The caller's file to record into, where one is given.
-fn recording(config: &Value, board: bool) -> Result<Option<Recording>, String> {
-    let Some(descriptor) = config["record_descriptor"].as_i64() else { return Ok(None) };
+/// The caller's file named by `key` of the configuration, where one is given.
+fn descriptor(config: &Value, key: &str) -> Result<Option<File>, String> {
+    let Some(descriptor) = config[key].as_i64() else { return Ok(None) };
     #[cfg(unix)]
     {
         use std::os::fd::BorrowedFd;
         let descriptor = i32::try_from(descriptor).ok().filter(|d| *d >= 0).ok_or("no such file")?;
         // SAFETY: the caller lends an open descriptor for this call.
         let file = unsafe { BorrowedFd::borrow_raw(descriptor) }.try_clone_to_owned().map_err(|e| e.to_string())?;
-        // Power is recorded from an emulated board, where the launch asks.
-        let power = board && std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1");
-        Ok(Some(Recording { file: file.into(), power }))
+        Ok(Some(file.into()))
     }
     #[cfg(not(unix))]
     {
-        let _ = (descriptor, board);
+        let _ = descriptor;
         Err("this system takes no descriptor to record into".into())
     }
+}
+
+/// The telemetry file, where one is given.
+fn recording(config: &Value, board: bool) -> Result<Option<Recording>, String> {
+    // Power is recorded from an emulated board, where the launch asks.
+    let power = board && std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1");
+    Ok(descriptor(config, "record_descriptor")?.map(|file| Recording { file, power }))
 }
 
 fn open(config: &Value) -> Result<AppSession, String> {
@@ -117,7 +144,12 @@ fn open(config: &Value) -> Result<AppSession, String> {
         unicorn_worker: optional("unicorn_worker"),
     };
     let record = recording(config, session.mode() != Some(RunMode::Native))?;
-    AppSession::open(session, host, record)
+    let events = descriptor(config, "events_descriptor")?;
+    let session = AppSession::open(session, host, record)?;
+    if let Some(file) = events {
+        session.record_events(Box::new(BufWriter::new(file)))?;
+    }
+    Ok(session)
 }
 
 fn reply(session: &AppSession, state: &RunState) -> Value {
@@ -251,6 +283,20 @@ pub unsafe extern "C" fn sweepersim_command_v1(
     unsafe { answer(reply, user, run) }
 }
 
+/// Rows of a kind, into the caller's buffer.
+///
+/// # Safety
+/// `rows` holds `capacity` rows of `T`.
+unsafe fn typed<T>(
+    rows: *mut c_void,
+    capacity: u32,
+    read: impl FnOnce(&mut [T]) -> Option<Taken>,
+) -> Option<(usize, u64)> {
+    // SAFETY: by the caller's promise.
+    let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<T>(), capacity as usize) };
+    read(out).map(|taken| (taken.count, taken.next))
+}
+
 /// See `session.h`.
 ///
 /// # Safety
@@ -268,14 +314,60 @@ pub unsafe extern "C" fn sweepersim_read_v1(
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: a live session, by the caller's promise.
         let Some(open) = (unsafe { session.cast::<AppSession>().as_ref() }) else { return -1 };
-        if kind != READ_TEXT || rows.is_null() || next.is_null() || capacity == 0 || capacity > i32::MAX as u32 {
+        if rows.is_null() || next.is_null() || capacity == 0 || capacity > i32::MAX as u32 {
             return -1;
         }
-        // SAFETY: `capacity` bytes, by the caller's promise.
-        let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<u8>(), capacity as usize) };
-        let Some(count) = open.read(after, out) else { return -1 };
-        unsafe { next.write(after + count as u64) };
+        // SAFETY (each): `capacity` rows of `kind`, by the caller's promise.
+        let read = match kind {
+            READ_TEXT => {
+                let out = unsafe { std::slice::from_raw_parts_mut(rows.cast::<u8>(), capacity as usize) };
+                open.read(after, out).map(|count| (count, after + count as u64))
+            }
+            READ_POSES => unsafe { typed(rows, capacity, |out| open.poses(after, out)) },
+            READ_TRAIL => unsafe { typed(rows, capacity, |out| open.trail(after, out)) },
+            READ_SIGNALS => unsafe { typed(rows, capacity, |out| open.signals(after, out)) },
+            READ_MARKS => unsafe { typed(rows, capacity, |out| open.marks(after, out)) },
+            READ_PINS => unsafe { typed(rows, capacity, |out| open.pins(after, out)) },
+            READ_CONSOLE => unsafe { typed(rows, capacity, |out| open.console(after, out)) },
+            READ_NAMES => unsafe { typed(rows, capacity, |out| open.names(after, out)) },
+            READ_TRUTH => unsafe { typed(rows, capacity, |out| open.truth(after, out)) },
+            READ_LIVE => unsafe { typed(rows, capacity, |out| open.live(after, out)) },
+            READ_PHYSICS => unsafe { typed(rows, capacity, |out| open.physics(after, out)) },
+            READ_SOFT_SKIN => unsafe { typed(rows, capacity, |out| open.soft_skin(after, out)) },
+            READ_SCAN => unsafe { typed(rows, capacity, |out| open.scan(after, out)) },
+            READ_ROBOT_MAP => unsafe { typed(rows, capacity, |out| open.robot_map(after, out)) },
+            READ_ROBOT_PATH => unsafe { typed(rows, capacity, |out| open.robot_path(after, out)) },
+            READ_PROGRESS => unsafe { typed(rows, capacity, |out| open.progress(after, out)) },
+            READ_COUNTERS => unsafe { typed(rows, capacity, |out| open.counters(after, out)) },
+            READ_MCU => unsafe { typed(rows, capacity, |out| open.mcu(after, out)) },
+            READ_REGISTERS => unsafe { typed(rows, capacity, |out| open.registers(after, out)) },
+            READ_REPORTS => unsafe { typed(rows, capacity, |out| open.reports(after, out)) },
+            READ_DERIVED => unsafe { typed(rows, capacity, |out| open.derived(after, out)) },
+            _ => None,
+        };
+        let Some((count, after)) = read else { return -1 };
+        unsafe { next.write(after) };
         count as c_int
+    }))
+    .unwrap_or(-2)
+}
+
+/// See `session.h`.
+///
+/// # Safety
+/// `session` is a live result of open; `now` is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sweepersim_wait_v1(session: *mut c_void, after: u64, now: *mut u64) -> c_int {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: a live session, by the caller's promise.
+        let Some(open) = (unsafe { session.cast::<AppSession>().as_ref() }) else { return -1 };
+        if now.is_null() {
+            return -1;
+        }
+        let new = open.wait(after);
+        // SAFETY: writable, by the caller's promise.
+        unsafe { now.write(new.unwrap_or(after)) };
+        c_int::from(new.is_some())
     }))
     .unwrap_or(-2)
 }

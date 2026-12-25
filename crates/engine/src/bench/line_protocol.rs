@@ -50,6 +50,24 @@ pub(crate) fn quoted(value: &str, out: &mut String) {
     out.push('"');
 }
 
+/// SR, BRR and CR1 to CR3 of the service console's and the link's serial
+/// ports, then SR, CR1 and CR2 of the IMU's SPI: each by name, with its value
+/// while the chip is loaded and can be read without changing it.
+pub(crate) fn peripheral_words(bench: &McuHalf, loaded: bool) -> Vec<(String, Option<u32>)> {
+    const SERIAL: [(&str, u32); 5] = [("sr", 0), ("brr", 8), ("cr1", 12), ("cr2", 16), ("cr3", 20)];
+    const SPI: [(&str, u32); 3] = [("sr", 8), ("cr1", 0), ("cr2", 4)];
+    let port = |number| (format!("usart{number}"), serial_base(number), &SERIAL[..]);
+    [port(bench.pinout.service_console.number), port(bench.pinout.application_link.number), ("spi2".into(), 0x4000_3800, &SPI[..])]
+        .into_iter()
+        .flat_map(|(name, base, registers)| {
+            registers.iter().map(move |&(register, offset)| {
+                let value = loaded.then(|| bench.chip.mcu.periph_peek(base + offset)).flatten();
+                (format!("{name}.{register}"), value)
+            })
+        })
+        .collect()
+}
+
 pub(crate) fn snapshot(
     bench: &McuHalf,
     loaded: bool,
@@ -76,24 +94,14 @@ pub(crate) fn snapshot(
         }
         write!(out, "{reg}").unwrap();
     }
-    // SR, BRR, CR1/2/3 for USART1 and USART2, then SR, CR1/2 for SPI2.
     out.push_str("],\"peripherals\":[");
-    let mut first = true;
-    for (port, offsets) in [
-        (serial_base(bench.pinout.service_console.number), &[0, 8, 12, 16, 20][..]),
-        (serial_base(bench.pinout.application_link.number), &[0, 8, 12, 16, 20][..]),
-        (0x4000_3800, &[8, 0, 4][..]),
-    ] {
-        for &offset in offsets {
-            if !first {
-                out.push(',');
-            }
-            first = false;
-            if let Some(value) = loaded.then(|| bench.chip.mcu.periph_peek(port + offset)).flatten() {
-                write!(out, "{value}").unwrap();
-            } else {
-                out.push_str("null");
-            }
+    for (i, (_, value)) in peripheral_words(bench, loaded).into_iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        match value {
+            Some(value) => write!(out, "{value}").unwrap(),
+            None => out.push_str("null"),
         }
     }
     // The first lamp's compare value. Only valid when the board is loaded.
@@ -390,7 +398,7 @@ pub(crate) fn run(
         end: None,
         sample_ms: 200,
         scene_state: Arc::new(SceneState { revision: 0, config, objects: Vec::new() }),
-        readouts: crate::observe::readouts::application(true),
+        readouts: crate::observe::readouts::open_application(true),
         battery_soc: None,
         trace: false,
         observer: Some(Box::new(out)),

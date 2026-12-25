@@ -285,3 +285,77 @@ fn a_board_traced_before_its_start_lists_what_linux_did() {
     session.command(&json!("resume")).unwrap();
     line(&mut session, &mut String::new(), |l| l.starts_with("LINUX_EVENTS "));
 }
+
+#[test]
+fn an_mcu_alone_is_read_as_rows() {
+    use sweepersim_engine::host::{McuRow, NameRow, PinRow, RayRow, ValueRow, MCU_HALTED};
+    use sweepersim_engine::host::{LiveRow, TruthRow};
+    let temp = Scratch::new();
+    let mut session = Session::open(&alone(&temp)).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!({"step": 500_000_000})).unwrap();
+    fn latest<T: Copy>(session: &Session, kind: u32, rows: &mut [T]) -> usize {
+        session.take(kind, 0, rows).unwrap_or_else(|| panic!("kind {kind} is refused")).0
+    }
+    let mut mcu = [McuRow::default()];
+    assert_eq!(latest(&session, 18, &mut mcu), 1);
+    assert_eq!((mcu[0].tick, mcu[0].flags & MCU_HALTED, mcu[0].why[0]), (36_000_000, 0, 0));
+    let mut registers = vec![ValueRow::default(); 256];
+    let count = latest(&session, 19, &mut registers);
+    for name in [&b"pc\0"[..], b"vtor\0", b"usart1.sr\0", b"spi2.cr1\0"] {
+        assert!(registers[..count].iter().any(|row| row.name.starts_with(name)), "{name:?}");
+    }
+    let mut truth = [TruthRow::default()];
+    let mut live = [LiveRow::default()];
+    assert_eq!((latest(&session, 9, &mut truth), latest(&session, 10, &mut live)), (1, 1));
+    assert!(live[0].ns <= 500_000_000 && truth[0].ns <= 500_000_000 && truth[0].ns > 400_000_000);
+    assert!(latest(&session, 13, &mut vec![RayRow::default(); 4096]) > 0);
+    // The talker's bytes, on a channel that has a name.
+    let pins: Vec<PinRow> = session.history(6, PinRow::default());
+    let names: Vec<NameRow> = session.history(8, NameRow::default());
+    let console = names.iter().find(|row| row.name.starts_with(b"mcu.usart1.tx\0")).expect("the console has a name");
+    assert!(pins.iter().all(|row| row.tick_hz == 72_000_000 && mcu[0].tick_hz == row.tick_hz));
+    let sent: Vec<u8> = pins.iter().filter(|row| row.channel == console.id).map(|row| row.value as u8).collect();
+    assert_eq!(sent, b"boot ok\n");
+    session.command(&json!("stop")).unwrap();
+}
+
+/// The McuRow of `session` as it stands.
+fn mcu(session: &Session) -> sweepersim_engine::host::McuRow {
+    let mut row = [sweepersim_engine::host::McuRow::default()];
+    assert_eq!(session.take(18, 0, &mut row).map(|taken| taken.0), Some(1));
+    row[0]
+}
+
+fn why(session: &Session) -> String {
+    let why = mcu(session).why;
+    String::from_utf8_lossy(&why[..why.iter().position(|&b| b == 0).unwrap()]).into_owned()
+}
+
+#[test]
+fn an_mcu_alone_counts_the_resets_its_firmware_asks_for() {
+    let temp = Scratch::new();
+    let mut session = Session::open(&alone_with(&temp, "maximum", images::resetting())).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!({"step": 10_000_000})).unwrap();
+    assert!(why(&session).contains("SYSRESETREQ"), "{}", why(&session));
+    assert_eq!(mcu(&session).resets, 1);
+    session.command(&json!("stop")).unwrap();
+}
+
+#[test]
+fn why_holds_what_the_last_command_was_refused_for() {
+    let temp = Scratch::new();
+    let mut config = alone(&temp);
+    config["scene"] = json!(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/default/house.json"));
+    let mut session = Session::open(&config).unwrap();
+    session.command(&json!("start")).unwrap();
+    session.command(&json!({"input": {"place": [0.0, 0.0, 0.0]}})).unwrap_err();
+    assert!(why(&session).contains("no floor"), "{}", why(&session));
+    // A line of state says nothing of it and leaves it.
+    session.command(&json!({"step": 100_000_000})).unwrap();
+    assert!(why(&session).contains("no floor"), "{}", why(&session));
+    session.command(&json!({"input": {"drive": [0.0, 0.0]}})).unwrap();
+    assert_eq!(why(&session), "");
+    session.command(&json!("stop")).unwrap();
+}

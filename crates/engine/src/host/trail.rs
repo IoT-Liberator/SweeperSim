@@ -7,10 +7,10 @@
 //! case the oldest finalized prefix is halved without thinning recent poses.
 
 pub type Point = [f64; 2];
-const LIMIT: usize = 16_384;
+pub(super) const LIMIT: usize = 16_384;
 const RECENT: usize = 1024;
 #[derive(Default)]
-pub(super) struct Trail {
+pub(crate) struct Trail {
     pub points: Vec<Point>,
     decided: usize,
     window: usize,
@@ -72,5 +72,54 @@ impl Trail {
             }
         }
         along + distance(previous, b) <= 1.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cleaning of three hours at 5 Hz: lanes back and forth, with noise.
+    fn path() -> Vec<Point> {
+        let lane = |i: usize| {
+            let (k, s) = (i / 200, (i % 200) as f64 * 0.02);
+            let x = if k % 2 == 0 { s } else { 4.0 - s };
+            let noise = |f: f64| 0.003 * (i as f64 * f).sin();
+            [x + noise(1.7), k as f64 * 0.2 + noise(2.3)]
+        };
+        (0..54_000).map(lane).collect()
+    }
+
+    fn off_segment(p: Point, a: Point, b: Point) -> f64 {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let length = dx * dx + dy * dy;
+        let t = if length > 0. { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0., 1.) } else { 0. };
+        distance(p, [a[0] + dx * t, a[1] + dy * t])
+    }
+
+    #[test]
+    fn a_long_trail_stays_close_to_the_path_and_keeps_its_recent_part() {
+        let path = path();
+        let mut trail = Trail::default();
+        let mut distinct: Vec<Point> = Vec::new();
+        for &p in &path {
+            if trail.push(p) {
+                distinct.push(p);
+            }
+        }
+        let kept = &trail.points;
+        assert!(kept.len() <= LIMIT && kept.len() < distinct.len());
+        assert_eq!(kept[kept.len() - RECENT..], distinct[distinct.len() - RECENT..]);
+        // Every position is near the segment that replaces it.
+        let mut i = 0;
+        for &p in &distinct {
+            if kept.get(i + 1) == Some(&p) {
+                i += 1;
+            }
+            assert!(off_segment(p, kept[i], kept[(i + 1).min(kept.len() - 1)]) <= 0.02 + 1e-9, "{p:?}");
+        }
+        for pair in kept[..kept.len() - RECENT].windows(2) {
+            assert!(distance(pair[0], pair[1]) <= 1. + 1e-9);
+        }
     }
 }

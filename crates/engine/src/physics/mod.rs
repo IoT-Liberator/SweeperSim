@@ -94,7 +94,7 @@ impl PhysicsHandle {
                 let mut worker = Worker::with_model(&robot.model);
                 worker.cleaning = robot.motor_feedback.as_ref().and_then(|m| m.cleaning);
                 worker.truth = true_pose::Writer::begin(readouts.truth.clone());
-                worker.viewer = Some(Viewer::new(readouts, worker.truth.identity().0, !bench));
+                worker.viewer = Some(Viewer::new(readouts, worker.truth.identity().0, bench));
                 loop {
                     let Ok(req) = req_rx.recv() else { break };
                     let shutdown = matches!(req, Request::Shutdown);

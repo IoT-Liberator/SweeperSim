@@ -49,7 +49,8 @@ fn weight(entry: &EventEntry) -> usize {
         Event::Estimate(estimate) => estimate.frame.len() + estimate.raw.len() * 128,
         Event::Fault { detail, .. } => detail.len(),
         Event::Log(text) => text.len(),
-        Event::Contact(_) | Event::InjectionApplied(_) | Event::State(_) | Event::Loss { .. } => 0,
+        Event::Key { button, .. } => button.len(),
+        Event::Contact(_) | Event::InjectionApplied(_) | Event::State(_) | Event::Tracing(_) | Event::Loss { .. } => 0,
     };
     std::mem::size_of::<EventEntry>() + payload
 }
@@ -117,13 +118,14 @@ impl EventStore {
             Event::Channel { id, .. } => self.named(&id.0),
             Event::ConsoleLine { channel, .. } => self.named(&channel.0),
             Event::Signal { id, .. } => self.named(&id.0),
-            Event::Contact(_) | Event::Truth(_) | Event::Sensor(_) => Domain::World,
+            Event::Contact(_) | Event::Truth(_) | Event::Sensor(_) | Event::Key { .. } => Domain::World,
             Event::Estimate(_) => Domain::Slot(self.navigation.clone()),
             Event::Fault { slot: Some(slot), .. } => Domain::Slot(slot.clone()),
             Event::Fault { slot: None, .. }
             | Event::Log(_)
             | Event::InjectionApplied(_)
             | Event::State(_)
+            | Event::Tracing(_)
             | Event::Loss { .. } => Domain::Engine,
         }
     }
@@ -166,6 +168,14 @@ impl EventStore {
 
     fn cursor(&self, next: u64) -> Cursor {
         Cursor { session: self.key, next }
+    }
+
+    /// How many events from the sequence number `since` on are no longer
+    /// held, and those that are. The next look begins at [`Self::appended`].
+    pub(crate) fn since(&self, since: u64) -> (u64, impl Iterator<Item = &EventEntry>) {
+        let from = since.clamp(self.oldest, self.appended);
+        let held = self.entries.range((from - self.oldest) as usize..).map(|(entry, _)| entry);
+        (self.oldest.saturating_sub(since), held)
     }
 
     pub(crate) fn query(&self, query: &EventQuery) -> SessionResult<EventPage> {

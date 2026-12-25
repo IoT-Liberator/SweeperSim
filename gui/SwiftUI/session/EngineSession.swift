@@ -73,6 +73,13 @@ struct SessionRequest: Equatable, Sendable {
   }
 }
 
+/// A `sweepersim_pose_v1` row: where the robot truly is, in scene metres and
+/// radians at a virtual time.
+struct PoseRow: Equatable, Sendable {
+  var ns: UInt64 = 0
+  var x = 0.0, y = 0.0, yaw = 0.0
+}
+
 /// Where a run stands, as every command replies.
 struct SessionReply: Decodable, Sendable {
   let state: String
@@ -149,6 +156,9 @@ final class EngineSession: @unchecked Sendable {
   private let closeCall: Close
   private var cursor: UInt64 = 0
   private var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+  private var poseCursor: UInt64 = 0, trailRevision: UInt64 = 0
+  private var poseRows = [PoseRow](repeating: PoseRow(), count: 256)
+  private lazy var trailRows = [CGPoint](repeating: .zero, count: LinuxTrail.limit)
 
   init(_ library: NativeRuntime, configuration: Data) throws {
     let open = try library.symbol("sweepersim_open_v1", as: Open.self)
@@ -182,6 +192,33 @@ final class EngineSession: @unchecked Sendable {
     }
     guard status == 0 else { throw EngineRefusal(errorDescription: String(decoding: reply, as: UTF8.self)) }
     return try JSONDecoder().decode(SessionReply.self, from: reply)
+  }
+
+  /// Rows of `kind` after `cursor`, which moves on. `rows` holds them.
+  private func fill<Row>(_ kind: UInt32, _ cursor: inout UInt64, _ rows: inout [Row]) throws -> Int {
+    var next = cursor
+    let count = rows.withUnsafeMutableBytes {
+      readCall(handle, kind, cursor, $0.baseAddress!, UInt32($0.count / MemoryLayout<Row>.stride), &next)
+    }
+    guard count >= 0 else { throw EngineRefusal(errorDescription: L.errorLiveStream) }
+    cursor = next
+    return Int(count)
+  }
+
+  /// The newest pose the run has told since the last call, without waiting.
+  func newestPose() throws -> PoseRow? {
+    var newest: PoseRow?
+    while true {
+      let count = try fill(2, &poseCursor, &poseRows)
+      if count > 0 { newest = poseRows[count - 1] }
+      if count < poseRows.count { return newest }
+    }
+  }
+
+  /// The whole trail of the poses if it has changed since the last call.
+  func changedTrail() throws -> [CGPoint]? {
+    let count = try fill(3, &trailRevision, &trailRows)
+    return count > 0 ? Array(trailRows[..<count]) : nil
   }
 
   /// The next part of the run's text, waiting for it; nil once it has ended.

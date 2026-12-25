@@ -7,7 +7,10 @@
 use crate::{
     robot_classes::roborock_s50::linux::{apps_line, moment, Maps, Report, Scanner},
     processor::allwinner_r16::AP_CLOCK,
-    robot_classes::Happening,
+    robot_classes::{
+        roborock_s50::{BUTTONS, PIN_CHANNELS},
+        Happening,
+    },
     session::{
         ChannelId, ChannelValue, Domain, Event, FaultKind, FirmwareEstimate, GroundTruth, InjectionId, LocalTicks,
         Pose, RawEstimate, SignalId, SlotId, StampTiming, VirtualTime,
@@ -186,6 +189,12 @@ impl Reader {
                     }
                 }
             }
+            Report::Key { key, acknowledged } => {
+                out.events.push(self.log(report));
+                if let Some((button, _)) = BUTTONS.iter().find(|(_, of)| of == key) {
+                    out.events.push(self.event(Event::Key { button: (*button).into(), acknowledged: *acknowledged }));
+                }
+            }
             Report::CpuTotals { irq, svc, .. } => {
                 out.totals = vec![self.counter("ap.irq", *irq), self.counter("ap.svc", *svc)];
             }
@@ -224,7 +233,6 @@ impl Reader {
             | Report::ExploreOk
             | Report::ExploreUnresolved(_)
             | Report::Worker(_)
-            | Report::Key { .. }
             | Report::Uart0Queued { .. }
             | Report::Uart0Drained
             | Report::Refused { .. } => out.events.push(self.log(report)),
@@ -235,7 +243,8 @@ impl Reader {
             | Report::FaultApplied { .. }
             | Report::Inspected(_)
             | Report::Deadline { .. }
-            | Report::RobotMapEvery(_) => {}
+            | Report::RobotMapEvery(_)
+            | Report::MapRead(_) => {}
         }
         out
     }
@@ -245,16 +254,14 @@ impl Reader {
     fn mcu_events(&mut self, rows: &[[u64; 4]], epochs: Option<(u64, u64)>) -> Vec<Happening> {
         let mut typed = Vec::new();
         for &[at, number, a, b] in rows {
-            let (id, value) = match number {
-                1 => ("mcu.usart1.tx", ChannelValue::Bytes(vec![a as u8])),
-                2 => ("mcu.usart2.tx", ChannelValue::Bytes(vec![a as u8])),
-                3 => ("mcu.usart2.rx", ChannelValue::Bytes(vec![a as u8])),
-                4 => ("mcu.spi2", ChannelValue::SpiWords { bits: 8, mosi: a as u32, miso: b as u32 }),
-                5 => ("mcu.imu.drdy", ChannelValue::Digital(a != 0)),
-                6 => ("mcu.encoder.left", ChannelValue::Encoder { high: a != 0 }),
-                7 => ("mcu.encoder.right", ChannelValue::Encoder { high: a != 0 }),
+            let value = match number {
+                1..=3 => ChannelValue::Bytes(vec![a as u8]),
+                4 => ChannelValue::SpiWords { bits: 8, mosi: a as u32, miso: b as u32 },
+                5 => ChannelValue::Digital(a != 0),
+                6 | 7 => ChannelValue::Encoder { high: a != 0 },
                 _ => continue,
             };
+            let id = PIN_CHANNELS[number as usize - 1];
             self.mcu_ticks = self.mcu_ticks.max(at);
             let mut event = self.event(Event::Channel { id: self.channel(id), value });
             event.local = self.mcu_local(at);

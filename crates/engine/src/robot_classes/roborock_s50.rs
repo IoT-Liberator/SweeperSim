@@ -37,6 +37,14 @@ fn takes(robot: &Description, images: &BTreeMap<SlotId, SlotImage>) -> &'static 
 /// The robot's buttons and the panel keys they are.
 const BUTTONS: [(&str, char); 3] = [("start", 'A'), ("dock", 'B'), ("spot", 'C')];
 
+/// What the board's transfers and edges are on, in the order the two halves
+/// number them from 1; `ap.` and `mcu.` stand for the processors' slots.
+pub(crate) const PIN_CHANNELS: [&str; 14] = [
+    "mcu.usart1.tx", "mcu.usart2.tx", "mcu.usart2.rx", "mcu.spi2", "mcu.imu.drdy", "mcu.encoder.left",
+    "mcu.encoder.right", "panel.keys", "bumpers", "ap.uart0.tx", "ap.uart0.rx", "ap.scanner", "ap.two_wire",
+    "ap.supply",
+];
+
 pub(crate) const CLASS: Class = Class { board: "s50_mainboard", emulated: true, register_libraries: true, takes, open };
 
 fn open(setup: Setup) -> Result<Box<dyn Robot>, String> {

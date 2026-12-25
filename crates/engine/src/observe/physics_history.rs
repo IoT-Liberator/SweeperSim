@@ -115,6 +115,8 @@ pub(crate) struct History<const N: usize = CAPACITY> {
     publisher: AtomicU32,
     first: AtomicU64,
     last: AtomicU64,
+    /// Published steps in which a wheel slipped, over every run.
+    slipped: AtomicU64,
     slots: Box<[Slot]>,
 }
 
@@ -132,8 +134,14 @@ impl<const N: usize> History<N> {
             publisher: AtomicU32::new(0),
             first: AtomicU64::new(0),
             last: AtomicU64::new(0),
+            slipped: AtomicU64::new(0),
             slots: (0..N).map(|_| Slot::new()).collect(),
         }
+    }
+
+    /// Published steps in which a wheel slipped, also those no longer held.
+    pub(crate) fn slipped(&self) -> u64 {
+        self.slipped.load(Ordering::Relaxed)
     }
 
     /// Retire the old run immediately, even before the first sample.
@@ -159,6 +167,9 @@ impl<const N: usize> History<N> {
         }
         if self.newest.load(Ordering::Acquire) == row.run {
             self.slots[row.sequence as usize % N].store(row);
+            if crate::derived::Slip::slips(&row) {
+                self.slipped.fetch_add(1, Ordering::Relaxed);
+            }
             let fresh = self.publisher.load(Ordering::Relaxed) != row.run;
             if fresh {
                 self.first.store(row.sequence, Ordering::Relaxed);
