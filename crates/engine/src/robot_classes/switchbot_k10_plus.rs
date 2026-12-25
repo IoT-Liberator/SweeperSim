@@ -22,7 +22,7 @@ use crate::{
     observe::{latest_io, readouts::Readouts},
     physics::disturbances::Disturbance,
     processor::{Happened, Level, Processor, Value},
-    robot::{self, Robot},
+    description::{self, Robot},
     sensors::{
         battery::ChargeLimits,
         imu, lidar,
@@ -202,7 +202,7 @@ impl SwitchbotK10Plus {
             ranges_changed: true,
             rpm: scanner.hz * 60.0,
             next_scan: 0,
-            mounting: robot::rotation(pose),
+            mounting: description::rotation(pose),
             truth: Truth { pose: [room.at[0], room.at[1], room.at[2]], z_roll_pitch: [0.0; 3] },
             sensed: Sensed::default(),
             floor_names: robot.floor_names(),

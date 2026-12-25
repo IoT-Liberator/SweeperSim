@@ -6,7 +6,7 @@ use crate::session::{
     EventQuery, LocalTicks, LossCounts, SessionError, SessionKey, SessionResult, SlotId, Stamp,
     StampTiming, VirtualTime,
 };
-use crate::robot::ProcessorSpec;
+use crate::description::ProcessorSpec;
 use std::collections::VecDeque;
 
 pub(crate) struct EventStore {
@@ -252,7 +252,7 @@ mod tests {
     }
 
     fn store(limit: usize) -> EventStore {
-        let s50 = crate::robot::resolve_value("roborock_s50").unwrap();
+        let s50 = crate::description::resolve_value("roborock_s50").unwrap();
         EventStore::new(key(), limit, &s50.robot.processors)
     }
 
@@ -295,7 +295,7 @@ mod tests {
         let sdf = include_str!("../../../../robots/s50/robot.sdf")
             .replace(r#"name="ap""#, r#"name="linux""#)
             .replace(r#"processor="ap""#, r#"processor="linux""#);
-        let renamed = crate::robot::Robot::parse(&sdf).unwrap();
+        let renamed = crate::description::Robot::parse(&sdf).unwrap();
         let mut store = EventStore::new(key(), 1 << 20, &renamed.processors);
         let uart = ChannelId("linux.uart0.tx".into());
         store.push(

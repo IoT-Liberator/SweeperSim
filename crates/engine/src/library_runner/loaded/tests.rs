@@ -165,7 +165,7 @@ fn recorded(library: &Path, name: &str) -> Vec<u8> {
 
 /// What the command line does: the libraries in a world, with no app.
 fn started_without_an_app(library: &Path) {
-    let robot = crate::robot::resolve_value("roborock_s50").unwrap().robot;
+    let robot = crate::description::resolve_value("roborock_s50").unwrap().robot;
     let libraries = [("all".to_string(), library.to_path_buf())];
     let graph = Graph::of(std::sync::Arc::new(robot), &libraries).unwrap();
     let scene = format!("lidar 40 40 0.1 2 2 0 {}", ".".repeat(1600));
@@ -201,7 +201,7 @@ fn in_a_process_of_its_own() {
     // The other order: unprepared after prepared.
     awaited(&AHEAD, &library, 1);
     AHEAD.held().clear();
-    let robot = crate::robot::resolve_value("roborock_s50").unwrap().robot;
+    let robot = crate::description::resolve_value("roborock_s50").unwrap().robot;
     drop(crate::physics::SPARE.take(&robot.model));
     let before = cold();
     let again = recorded(&library, "again");

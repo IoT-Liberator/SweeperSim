@@ -16,7 +16,7 @@ impl Outputs for Forward {
 /// A second of driving without a chip: the body moves and its encoders say so.
 #[test]
 fn a_world_runs_alone() {
-    let mut world = World::new(crate::robot::s50().clone());
+    let mut world = World::new(crate::description::s50().clone());
     world.start(0, &Forward);
     let (mut now, mut edges) = (0, 0);
     while now < crate::tick::PER_SECOND {
@@ -58,7 +58,7 @@ fn run(world: &mut World, out: &dyn Outputs, end: u64, every: Option<u64>) -> Ve
 /// does, sees everything, on time.
 #[test]
 fn next_event_names_everything_the_world_has_to_do() {
-    let mut world = World::new(crate::robot::s50().clone());
+    let mut world = World::new(crate::description::s50().clone());
     world.start(0, &Sweeping);
     assert_eq!(world.next_event(), 0, "a body that starts has its first span to take");
     world.press_key(0, 0, 101);
@@ -66,7 +66,7 @@ fn next_event_names_everything_the_world_has_to_do() {
     let released = seen.iter().find(|(_, c)| matches!(c, Change::Contact(_))).map(|(at, _)| *at);
     assert_eq!(released, Some(101 * crate::tick::PER_MS));
     let edges = |seen: &[(u64, Change)]| seen.iter().filter(|(_, c)| matches!(c, Change::Tach(_))).count();
-    let mut often = World::new(crate::robot::s50().clone());
+    let mut often = World::new(crate::description::s50().clone());
     often.start(0, &Sweeping);
     let all = edges(&run(&mut often, &Sweeping, crate::tick::PER_SECOND, Some(128)));
     assert!(all > 2000 && edges(&seen) == all, "{} of {all} tachometer edges", edges(&seen));
@@ -75,7 +75,7 @@ fn next_event_names_everything_the_world_has_to_do() {
 /// A key held by a body at rest is let go on time too.
 #[test]
 fn a_press_ends_at_rest() {
-    let mut world = World::new(crate::robot::s50().clone());
+    let mut world = World::new(crate::description::s50().clone());
     world.press_key(2, 5, 20);
     assert_eq!(world.next_event(), 5 + 20 * crate::tick::PER_MS);
 }
@@ -94,7 +94,7 @@ fn enter(world: &mut World, now: u64, out: &dyn Outputs) -> Readings {
 #[test]
 fn the_scanner_keeps_its_turntable_in_a_new_room() {
     let still = lidar::Table { driven: false, rpm: 0. };
-    let mut world = World::new(crate::robot::s50().clone());
+    let mut world = World::new(crate::description::s50().clone());
     world.start(0, &Forward);
     world.turn_scanner(0, still);
     enter(&mut world, 0, &Forward);
@@ -107,7 +107,7 @@ fn the_scanner_keeps_its_turntable_in_a_new_room() {
 #[test]
 fn a_restart_reports_the_switches_that_stand() {
     use crate::sensors::switches_and_keys::{Contact, ContactState as State};
-    let mut world = World::new(crate::robot::s50().clone());
+    let mut world = World::new(crate::description::s50().clone());
     world.start(0, &Forward);
     world.set_bin(0, true, &Forward);
     world.press_cap(0, 1000);
@@ -125,7 +125,7 @@ fn one_tick_reports_in_order() {
         physics::{Event, Signal},
         sensors::switches_and_keys::{ContactState as State, Contact},
     };
-    let mut world = World::new(crate::robot::s50().clone());
+    let mut world = World::new(crate::description::s50().clone());
     world.power_on(0, &Forward);
     world.start(0, &Forward);
     world.step(0, &Forward);
@@ -155,7 +155,7 @@ fn one_tick_reports_in_order() {
 /// What was computed ahead for one room's station does not happen in the next.
 #[test]
 fn a_new_room_drops_the_old_stations_events() {
-    let mut world = World::new(crate::robot::s50().clone());
+    let mut world = World::new(crate::description::s50().clone());
     world.power_on(0, &Forward);
     world.start(0, &Forward);
     world.step(0, &Forward);
@@ -189,7 +189,7 @@ fn one_body_has_one_rule() {
     let duty = |ms: u64| if ms % 5 == 1 { 0.9 } else { 0. };
     let edges = |changes: &mut dyn Iterator<Item = Change>| changes.filter(|c| matches!(c, Change::Tach(_))).count();
 
-    let mut watched = World::new(crate::robot::s50().clone());
+    let mut watched = World::new(crate::description::s50().clone());
     watched.start(0, &Duty(0.));
     let mut pulses = 0;
     for ms in 0..1000 {
@@ -201,7 +201,7 @@ fn one_body_has_one_rule() {
         }
     }
 
-    let mut stepped = World::new(crate::robot::s50().clone());
+    let mut stepped = World::new(crate::description::s50().clone());
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let ground = Default::default();
@@ -234,7 +234,7 @@ fn one_body_has_one_rule() {
 #[test]
 fn receivers_follow_the_changes_queued_for_their_tick() {
     use crate::physics::{Event, Signal};
-    let mut world = World::new(crate::robot::s50().clone());
+    let mut world = World::new(crate::description::s50().clone());
     world.power_on(0, &Forward);
     world.start(0, &Forward);
     let ground = crate::dock::fixture([1., 1.5, 0.]);

@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn panel_observation_respects_mux_polarity_and_output_gates() {
-        let pinout = Pinout::resolve(crate::robot::s50()).unwrap();
+        let pinout = Pinout::resolve(crate::description::s50()).unwrap();
         let mut chip = F103::default();
         chip.mcu.init();
         let m = &chip.mcu;

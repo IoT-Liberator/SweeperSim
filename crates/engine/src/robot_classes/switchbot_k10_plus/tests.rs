@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::processor::{Point, PointKind, ResetCause};
-use crate::robot::Role;
+use crate::description::Role;
 use std::{borrow::Cow, cell::RefCell, rc::Rc};
 
 const DESCRIPTION: &str = include_str!("../../../../../robots/k10-plus/robot.sdf");
@@ -280,7 +280,7 @@ fn firmware_libraries_are_given_the_pack_and_the_motors() {
 /// virtualise it, and firmware libraries, but no register library.
 #[test]
 fn the_engine_offers_the_image_or_libraries() {
-    use crate::robot::{choices, image_forms, ImageKind};
+    use crate::description::{choices, image_forms, ImageKind};
     let robot = Robot::parse(DESCRIPTION).unwrap();
     assert_eq!(crate::robot_classes::class_of(robot.board.as_deref()).board, "k10_plus_mainboard");
     let sets = choices(&robot);

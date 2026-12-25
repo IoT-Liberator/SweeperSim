@@ -22,7 +22,7 @@ fn supplied_dock_scene_starts_seated_with_both_inner_beams() {
     let (grid, spec) = crate::scene::geometry_files::GroundSpec::split(&command).unwrap();
     let words: Vec<_> = grid.split_ascii_whitespace().collect();
     let at = [4, 5, 6].map(|i| words[i].parse().unwrap());
-    let robot = crate::robot::s50();
+    let robot = crate::description::s50();
     let scan = crate::sensors::lidar::Lidar::new(
         words[1].parse().unwrap(), words[2].parse().unwrap(), words[3].parse().unwrap(),
         words[7], at, 0, [0.; 3],

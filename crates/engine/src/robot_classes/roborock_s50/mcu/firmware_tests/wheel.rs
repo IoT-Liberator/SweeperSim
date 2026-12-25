@@ -14,7 +14,7 @@ fn run(locked: bool, target: f32) {
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
     };
-    let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::load(&opts, crate::description::s50().clone()).unwrap();
     b.drive(target, 0.);
     let side = 1;
     let mut wire = Decoder::default();
@@ -143,7 +143,7 @@ fn real_mcu_no_translation_with_spinning_tyres() {
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
     };
-    let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::load(&opts, crate::description::s50().clone()).unwrap();
     b.drive(0.20, 0.);
     assert!(matches!(
         b.world.physics.as_ref().unwrap().send(Request::NoTraction),

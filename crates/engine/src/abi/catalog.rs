@@ -2,7 +2,7 @@
 //! The robots as JSON, for the apps.
 
 use crate::host::{EngineHost, HostSettings};
-use crate::robot::ImageKind;
+use crate::description::ImageKind;
 use crate::session::{Geometry, RangerKind, RobotDescriptor, SessionHost};
 use serde_json::{json, Value};
 use std::{

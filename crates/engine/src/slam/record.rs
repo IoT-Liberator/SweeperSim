@@ -420,10 +420,10 @@ impl<W: Write> Recorder<W> {
 // ── The robot model's numbers, for the header ───────────────────────
 
 /// The `H` lines for a robot model and the scene file's base name.
-/// Everything comes from the model's public data (`robot::Robot`,
+/// Everything comes from the model's public data (`description::Robot`,
 /// `lidar::Sensor`, `lidar::PHASE`). The sector rule is
 /// `Sensor::sector_step`; only its time constant is written.
-pub fn header_for(robot: &crate::robot::Robot, model: &str, scene: &str) -> Vec<Vec<(String, String)>> {
+pub fn header_for(robot: &crate::description::Robot, model: &str, scene: &str) -> Vec<Vec<(String, String)>> {
     let kv = |pairs: Vec<(&str, String)>| -> Vec<(String, String)> {
         pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
     };
@@ -461,9 +461,9 @@ pub fn header_for(robot: &crate::robot::Robot, model: &str, scene: &str) -> Vec<
     ]));
     let joint = |name: &str| robot.model.joints.iter().find(|j| j.name == name);
     if let (Some(l), Some(r)) = (joint("drive_left"), joint("drive_right")) {
-        let per_count = |j: &crate::robot::Joint, ticks: f64| {
+        let per_count = |j: &crate::description::Joint, ticks: f64| {
             robot.model.links[j.child].collisions.iter().find_map(|c| match (c.name.as_str(), c.shape) {
-                ("tyre", crate::robot::Shape::Cylinder { radius, .. }) => Some(std::f64::consts::TAU * radius / ticks),
+                ("tyre", crate::description::Shape::Cylinder { radius, .. }) => Some(std::f64::consts::TAU * radius / ticks),
                 _ => None,
             })
         };

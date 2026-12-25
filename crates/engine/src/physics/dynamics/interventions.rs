@@ -89,7 +89,7 @@ impl Dynamics {
     /// Two newtons exceed the S50 spring's force at the estimated trigger.
     #[cfg(test)]
     pub(crate) fn press_cap(&mut self, pressed: bool) {
-        let cap = crate::robot::s50().model.links.iter().position(|l| l.name == "lds_cap").unwrap();
+        let cap = crate::description::s50().model.links.iter().position(|l| l.name == "lds_cap").unwrap();
         let body = &mut self.bodies[self.links[cap]];
         body.reset_forces(true);
         if pressed {

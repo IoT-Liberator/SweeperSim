@@ -73,7 +73,7 @@ pub(super) fn wall_ray(walls: &[dynamics::Block], origin: [f64; 3], direction: [
 /// the model's curve has it: linear between knots, the near code for a
 /// return nearer than the first knot after zero, the miss code for no
 /// return or one beyond the last knot.
-pub(super) fn wall_code(response: &robot::WallResponse, distance: Option<f64>) -> u16 {
+pub(super) fn wall_code(response: &description::WallResponse, distance: Option<f64>) -> u16 {
     let Some(mm) = distance.map(|d| d * 1000.0) else {
         return response.miss;
     };
@@ -92,7 +92,7 @@ pub(super) fn wall_code(response: &robot::WallResponse, distance: Option<f64>) -
 
 /// The receiver's output as a share of full scale, in the 4096 steps the
 /// description's curve is given in.
-pub(super) fn wall_level(response: &robot::WallResponse, distance: Option<f64>) -> f64 {
+pub(super) fn wall_level(response: &description::WallResponse, distance: Option<f64>) -> f64 {
     f64::from(wall_code(response, distance)) / 4096.
 }
 
@@ -136,7 +136,7 @@ pub(super) struct WallFit {
     /// circle (radius from interoperability analysis), m: subtracted from the ray length to give the reported
     /// distance.
     pub(super) edge: f64,
-    pub(super) response: robot::WallResponse,
+    pub(super) response: description::WallResponse,
 }
 
 /// Length of the part of the ray from `origin` along `look` (plan view, body
@@ -156,7 +156,7 @@ pub(super) fn edge_offset(origin: [f64; 3], look: [f64; 3], radius: f64) -> f64 
 }
 
 impl Fit {
-    pub(super) fn new(model: &robot::Model) -> Self {
+    pub(super) fn new(model: &description::Model) -> Self {
         let joint = |name: &str| model.joints.iter().find(|j| j.name == name);
         let drive = ["drive_left", "drive_right"].map(|n| joint(n).expect("checked by Model::parse"));
         let axle = [
@@ -169,14 +169,14 @@ impl Fit {
                 .collisions
                 .iter()
                 .find_map(|c| match (c.name.as_str(), c.shape) {
-                    ("tyre", robot::Shape::Cylinder { radius, .. }) => Some(radius),
+                    ("tyre", description::Shape::Cylinder { radius, .. }) => Some(radius),
                     _ => None,
                 })
                 .expect("checked by Model::parse")
         });
         let pitch = std::array::from_fn(|i| std::f64::consts::TAU * wheel[i] / model.encoder_ticks[i]);
         // A sensor's pose in the model frame, from its link's pose.
-        let place = |sensor: &robot::Sensor| {
+        let place = |sensor: &description::Sensor| {
             let link = model.links[sensor.link].pose;
             let frame = rotation(link[3], link[4], link[5]);
             let [x, y, z, roll, pitch, yaw] = sensor.pose;

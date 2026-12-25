@@ -10,7 +10,7 @@ use sweepersim_parts::Pulses;
 /// match the SDF full-duty shunt at rated speed and reference voltage.
 /// The returned amperes are winding current and input rail draw respectively.
 fn rotor_step(
-    speed: &mut f64, spec: &crate::robot::CleaningDrives, index: usize,
+    speed: &mut f64, spec: &crate::description::CleaningDrives, index: usize,
     [idle, full]: [f64; 2], duty: f64, supply: f64, contact: f64,
 ) -> (f64, f64) {
     let rated = spec.speed[index];
@@ -80,7 +80,7 @@ pub(crate) struct MotorSense {
 /// Current sources sampled on the physics grid. The tachometer is a faster
 /// signal, sampled at every batch of the caller, with its phase in ticks.
 pub(crate) struct Feedback {
-    pub(crate) robot: std::sync::Arc<crate::robot::Robot>,
+    pub(crate) robot: std::sync::Arc<crate::description::Robot>,
     pub(crate) fan_hz: u32,
     pub(crate) load_ma: f64,
     // Keep the commands and source values used at this boundary. Reading
@@ -96,12 +96,12 @@ pub(crate) struct Feedback {
 #[cfg(test)]
 impl Default for Feedback {
     fn default() -> Self {
-        Self::new(crate::robot::s50().clone(), 0)
+        Self::new(crate::description::s50().clone(), 0)
     }
 }
 
 impl Feedback {
-    pub(crate) fn new(robot: std::sync::Arc<crate::robot::Robot>, now: u64) -> Self {
+    pub(crate) fn new(robot: std::sync::Arc<crate::description::Robot>, now: u64) -> Self {
         Self {
             fan_hz: Default::default(),
             load_ma: Default::default(),

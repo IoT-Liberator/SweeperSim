@@ -4,7 +4,7 @@
 //! to a processor. `docs/firmware-names.md` is this table, and the signals a
 //! session publishes have these names. A published name never changes meaning.
 
-use crate::robot::{Robot, Role};
+use crate::description::{Robot, Role};
 use std::collections::BTreeMap;
 use crate::pins::{self as io, Board, Sensors};
 use crate::s50_wiring::floor;
@@ -224,7 +224,7 @@ fn has(robot: &Robot, source: Source) -> bool {
         Current(_) => robot.model.wheel_motor.is_some(),
         Gyro(_) | Accel(_) => imu(robot),
         // The code at a pin is known only for a board that is wired here.
-        FloorCode(_) => crate::robot::board_wired(robot),
+        FloorCode(_) => crate::description::board_wired(robot),
         WallCode => wall_sensor(robot),
         Cap => robot.model.lds_cap_trigger.is_some(),
         Bin => robot.switches.is_some(),
@@ -305,7 +305,7 @@ pub(crate) fn outputs(robot: &Robot, role: Role) -> Vec<Output> {
             let has = match sink {
                 Sink::Lidar => robot.lidar.is_some(),
                 Sink::ChargerGate | Sink::ChargerCurrent => contacts(robot),
-                Sink::Led(_) => crate::robot::board_wired(robot),
+                Sink::Led(_) => crate::description::board_wired(robot),
                 Sink::WheelDuty(_) | Sink::MainBrush | Sink::SideBrush | Sink::Fan => true,
             };
             if has && wired_to(role, Some(sink)) {
@@ -376,8 +376,8 @@ fn pose(robot: &Robot, source: Source) -> [f64; 6] {
         return [f64::NAN; 6];
     };
     let link = robot.model.links[sensor.link].pose;
-    let turn = crate::robot::rotation(link);
-    let own = crate::robot::rotation(sensor.pose);
+    let turn = crate::description::rotation(link);
+    let own = crate::description::rotation(sensor.pose);
     let at: [f64; 3] = std::array::from_fn(|i| link[i] + (0..3).map(|k| turn[i][k] * sensor.pose[k]).sum::<f64>());
     let m: [[f64; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| turn[i][k] * own[k][j]).sum()));
     // The description's frame is the shell's centre, `shell_x` ahead of the axle.
@@ -541,7 +541,7 @@ fn built_in(page: &mut String) {
     );
     let robots: Vec<_> = sweepersim_robot_catalog::ROBOTS
         .iter()
-        .map(|entry| (entry.name, crate::robot::resolve_value(entry.name).unwrap().robot.clone()))
+        .map(|entry| (entry.name, crate::description::resolve_value(entry.name).unwrap().robot.clone()))
         .collect();
     for (name, robot) in &robots {
         let drive = robot.model.joints.iter().find(|j| j.name == "drive_left");

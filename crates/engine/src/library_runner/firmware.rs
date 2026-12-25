@@ -7,7 +7,7 @@ use super::names::{self, Sink, Source};
 use super::recording::Tape;
 use super::link::ns;
 use crate::messages::Message;
-use crate::robot::{Robot, Role};
+use crate::description::{Robot, Role};
 use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
 use sweepersim_firmware::c;
@@ -41,7 +41,7 @@ fn keep(strings: &mut Vec<CString>, text: &str) -> *const c_char {
 /// Which processor a library is loaded for, and what surrounds it.
 pub(crate) struct Seat<'a> {
     pub robot: &'a Robot,
-    /// The slot's name, or [`crate::robot::ALL`].
+    /// The slot's name, or [`crate::description::ALL`].
     pub processor: &'a str,
     pub role: Role,
     pub seed: u64,
@@ -146,8 +146,8 @@ impl Firmware {
         }
         let processors = processors.unwrap_or_default();
         // With one processor, "all" is that one.
-        let alone = crate::robot::lanes(&seat.robot.processors).len() == 1;
-        if !processors.split_whitespace().any(|p| p == seat.processor || (alone && p == crate::robot::ALL)) {
+        let alone = crate::description::lanes(&seat.robot.processors).len() == 1;
+        if !processors.split_whitespace().any(|p| p == seat.processor || (alone && p == crate::description::ALL)) {
             let can = processors.split_whitespace().collect::<Vec<_>>().join(" or ");
             return Err(Message::LibraryProcessor { file: &file.to_string(), can: &can, processor: seat.processor }.text());
         }

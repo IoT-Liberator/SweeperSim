@@ -3,8 +3,8 @@
 //! else a mesh made from the description's collision shapes. The apps read no
 //! mesh files themselves.
 use crate::messages::Message;
-use crate::robot;
-pub use crate::robot::mesh_file::{Image, Manifest, Material, Mesh, Part, Plate, BONES};
+use crate::description;
+pub use crate::description::mesh_file::{Image, Manifest, Material, Mesh, Part, Plate, BONES};
 use serde_json::{json, Value};
 use std::ffi::{c_void, CStr};
 use std::os::raw::c_char;
@@ -31,7 +31,7 @@ pub struct RobotModel {
 /// made from the collision shapes, and `fault` says why.
 pub fn robot_model(description: &Path) -> Result<RobotModel, String> {
     let value = description.to_str().ok_or("the path of the description is not text")?;
-    let robot = robot::resolve_value(value)?.robot;
+    let robot = description::resolve_value(value)?.robot;
     let profile = robot.model.profile;
     let folder = description.parent().unwrap_or(Path::new(""));
     let described = |name: &str| {

@@ -159,7 +159,7 @@ fn recorder_resyncs_and_skips_special_frames() {
 /// scanner heading `yaw` leaves at `yaw - phase - n degrees` (clockwise).
 #[test]
 fn header_of_the_selected_model() {
-    let robot = crate::robot::s50();
+    let robot = crate::description::s50();
     let lines = header_for(robot, "m", "scene.json");
     let keys: BTreeMap<_, _> = lines.iter().flatten().cloned().collect();
     let num = |k: &str| keys[k].parse::<f64>().unwrap();

@@ -21,8 +21,8 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
     image[8..10].copy_from_slice(&0x8001u16.to_le_bytes());
     image[0x7000] = 0x12;
     image[0x8000] = 0x34;
-    let mut b = McuHalf::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
-    let other = McuHalf::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::boot(&opts, &image, crate::description::s50().clone()).unwrap();
+    let other = McuHalf::boot(&opts, &image, crate::description::s50().clone()).unwrap();
     let regs = 0x4002_2000;
     let m = &mut b.chip.mcu;
     let mut profile = m.sys().p.flash_profile();
@@ -48,7 +48,7 @@ fn warm_resets_preserve_only_this_boards_completed_flash_writes() {
         assert_eq!(m.rustcpu_mem_read(FLASH + 0x8000, 1), [0x34]);
         assert_eq!(m.rustcpu_mem_read(FLASH + 0x3e800, 2), 0x1234u16.to_le_bytes());
     }
-    let fresh = McuHalf::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
+    let fresh = McuHalf::boot(&opts, &image, crate::description::s50().clone()).unwrap();
     for m in [&other.chip.mcu, &fresh.chip.mcu] {
         assert_eq!(m.rustcpu_mem_read(FLASH + 0x3e800, 2), [0xff; 2]);
         assert_eq!(m.periph_read(regs + 32, 4), u32::MAX);
@@ -63,7 +63,7 @@ fn backup_tests_software_and_watchdog_reset_relock_the_backed_calendar() {
     };
     // A synthetic vector table suffices. No image or instruction fetch.
     let vectors = [0x2001_0000u32.to_le_bytes(), (FLASH + 9).to_le_bytes()].concat();
-    let mut b = McuHalf::boot(&opts, &vectors, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::boot(&opts, &vectors, crate::description::s50().clone()).unwrap();
     let csr = 0x4002_1024;
     for (cause, flag) in [(ResetCause::Software, 28), (ResetCause::Watchdog, 29), (ResetCause::WindowWatchdog, 30)] {
         let m = &b.chip.mcu;
@@ -174,7 +174,7 @@ fn a_key_release_and_a_tachometer_edge_move_no_batch() {
         image[0..4].copy_from_slice(&0x2001_0000u32.to_le_bytes());
         image[4..8].copy_from_slice(&(FLASH + 9).to_le_bytes());
         image[8..10].copy_from_slice(&0xe7feu16.to_le_bytes());
-        let mut b = McuHalf::boot(&opts, &image, crate::robot::s50().clone()).unwrap();
+        let mut b = McuHalf::boot(&opts, &image, crate::description::s50().clone()).unwrap();
         b.drive(0.0, 0.0);
         if fan {
             // The fan and both brushes at 60 %, powered.

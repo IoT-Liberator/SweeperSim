@@ -28,7 +28,7 @@
 //! torque line comes from the winding resistance, torque constant, back
 //! EMF and loaded supply, with the same friction and contact solver.
 
-use crate::robot::{JointKind, Model, Shape};
+use crate::description::{JointKind, Model, Shape};
 use rapier3d_f64::glamx::EulerRot;
 use rapier3d_f64::parry::query::details::NormalConstraints;
 use rapier3d_f64::parry::query::{
@@ -276,7 +276,7 @@ pub struct Dynamics {
     /// Axle midpoint at floor level, model frame.
     axle: Vector,
     wheels: [Wheel; 2],
-    wheel_motor: Option<crate::robot::WheelMotor>,
+    wheel_motor: Option<crate::description::WheelMotor>,
     suspension: [MultibodyJointHandle; 2],
     bumper: MultibodyJointHandle,
     bumper_link: usize,

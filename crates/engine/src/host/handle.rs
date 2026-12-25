@@ -161,7 +161,7 @@ impl Shared {
         scene: Arc<SceneState>,
         start: Pose,
         pace: Pace,
-        processors: &[crate::robot::ProcessorSpec],
+        processors: &[crate::description::ProcessorSpec],
         event_limit: usize,
     ) -> Self {
         let observation = Arc::new(initial_observation(clock.clone(), scene, start));
@@ -371,7 +371,7 @@ pub(crate) struct HandleParts {
     pub start: Pose,
     pub telemetry: Option<Recorder>,
     pub readouts: Arc<Readouts>,
-    pub processors: Vec<crate::robot::ProcessorSpec>,
+    pub processors: Vec<crate::description::ProcessorSpec>,
     pub floors: Vec<String>,
 }
 
@@ -387,7 +387,7 @@ impl Handle {
         let (clock, pace) = (parts.initial.clone(), parts.config.pace);
         let shared = Arc::new(Shared::new(key, clock, scene.clone(), parts.start, pace, &parts.processors, limit));
         Self {
-            lanes: crate::robot::lanes(&parts.processors),
+            lanes: crate::description::lanes(&parts.processors),
             readouts: parts.readouts,
             floors: parts.floors,
             id: parts.id,

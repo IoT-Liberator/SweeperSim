@@ -336,7 +336,7 @@ impl Ahead {
             let processors = loaded.made_for().1;
             let named = processors
                 .split_whitespace()
-                .filter(|p| *p != crate::robot::ALL);
+                .filter(|p| *p != crate::description::ALL);
             self.prepare(path, bytes, named.count().clamp(1, 2));
         }
         Ok(loaded)

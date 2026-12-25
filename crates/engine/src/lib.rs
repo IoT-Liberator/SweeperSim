@@ -9,6 +9,7 @@ compile_error!("the simulator runs on macOS, Linux and Windows");
 mod abi;
 mod ahead;
 pub mod derived;
+mod description;
 mod dock;
 /// The engine's sentences, generated from `gui/strings`.
 #[allow(dead_code)]
@@ -21,8 +22,6 @@ mod observe;
 mod physics;
 mod pins;
 mod processor;
-// Robot descriptions.
-mod robot;
 mod robot_classes;
 mod s50_wiring;
 mod scene;

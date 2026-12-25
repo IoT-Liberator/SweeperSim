@@ -77,8 +77,8 @@ impl Viewer {
 
 pub(super) struct Worker {
     /// The robot this body is built from.
-    pub(super) model: robot::Model,
-    pub(super) cleaning: Option<robot::CleaningDrives>,
+    pub(super) model: description::Model,
+    pub(super) cleaning: Option<description::CleaningDrives>,
     pub(super) fit: Fit,
     pub(super) dynamics: dynamics::Dynamics,
     pub(super) lidar: Option<lidar::Lidar>,
@@ -128,10 +128,10 @@ pub(super) struct Worker {
 impl Worker {
     #[cfg(test)]
     pub(super) fn new() -> Self {
-        Self::with_model(&robot::s50().model)
+        Self::with_model(&description::s50().model)
     }
 
-    pub(super) fn with_model(model: &robot::Model) -> Self {
+    pub(super) fn with_model(model: &description::Model) -> Self {
         let fit = Fit::new(model);
         let mut dynamics = dynamics::Dynamics::new(model, fit.floor_friction);
         for _ in 0..SETTLE {
@@ -165,7 +165,7 @@ impl Worker {
             imu: None,
             noise: imu::Noise::new(
                 model.sensors.iter().find_map(|s| s.imu),
-                model.sensors.iter().find_map(|s| s.imu).map_or(robot::IMU_SEED, |f| f.seed),
+                model.sensors.iter().find_map(|s| s.imu).map_or(description::IMU_SEED, |f| f.seed),
             ),
             seed_mix: 0,
             faults: Default::default(),
@@ -211,7 +211,7 @@ impl Worker {
 
     /// Approximate bristle engagement from the physical floor under the
     /// roller and rotating sweep. Independent of cliff inputs and commands.
-    pub(super) fn brush_contact(&self, spec: &robot::CleaningDrives) -> [f64; 2] {
+    pub(super) fn brush_contact(&self, spec: &description::CleaningDrives) -> [f64; 2] {
         let body = self.body();
         let turn = body.rotation();
         let axle = [body.pose[0], body.pose[1], body.z];

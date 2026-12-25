@@ -24,7 +24,7 @@ use crate::{
     library_runner::engine::{Graph, SceneSpec},
     observe::{readouts::Readouts, telemetry::Recorder},
     processor::{Inspect, Inspected},
-    robot::Robot as Description,
+    description::Robot as Description,
     session::{
         Event, Injection, Input, LocalTicks, Milestone, Observation, Pace, SceneState, SessionError, SlotId, SlotImage, StampTiming,
         VirtualTime,

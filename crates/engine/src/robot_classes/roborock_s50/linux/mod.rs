@@ -79,7 +79,7 @@ pub(crate) enum BootSource {
 }
 
 pub(crate) struct Config {
-    pub robot: std::sync::Arc<crate::robot::Robot>,
+    pub robot: std::sync::Arc<crate::description::Robot>,
     /// A register library in the R16's place; nothing boots then.
     pub library: Option<PathBuf>,
     /// Bytes from the MCU reach the AP no faster than the wire carries them.

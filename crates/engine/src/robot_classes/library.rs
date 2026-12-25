@@ -9,7 +9,7 @@ use crate::{
     library_runner::engine::{Drawing, Engine, TickReport, POSE_MS, SCAN_MS},
     observe::readouts::Readouts,
     processor::{Inspect, Inspected},
-    robot::{ProcessorSpec, Role},
+    description::{ProcessorSpec, Role},
     session::*,
     tick,
 };

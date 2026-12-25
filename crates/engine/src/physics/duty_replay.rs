@@ -92,7 +92,7 @@ impl Outputs for Unpowered {
 pub(crate) fn replay(
     trace: &str,
     scene: Option<&str>,
-    robot: std::sync::Arc<crate::robot::Robot>,
+    robot: std::sync::Arc<crate::description::Robot>,
 ) -> Result<Report, String> {
     let (first, printed) = lines(trace)?;
     let mut world = World::new(robot);
@@ -162,7 +162,7 @@ fn step(phy: &physics::PhysicsHandle, now: u64, duty: [f64; 2], supply_v: Option
 /// Replay `trace` with the S50 on an empty floor: a line for each pose and one
 /// for the totals, and whether every pose matched the trace.
 pub fn replay_s50(trace: &str) -> Result<(String, bool), String> {
-    let robot = crate::robot::resolve(&[], None)?.robot;
+    let robot = crate::description::resolve(&[], None)?.robot;
     let report = replay(trace, None, std::sync::Arc::new(robot))?;
     let mut lines = String::new();
     for pose in &report.poses {

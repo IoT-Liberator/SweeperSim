@@ -346,10 +346,10 @@ impl Lidar {
     /// stands now. A spec that names nothing leaves the grid scene as it is.
     #[cfg(test)]
     pub fn with_ground(self, spec: &GroundSpec) -> Result<Self, String> {
-        self.with_ground_for(spec, crate::robot::s50())
+        self.with_ground_for(spec, crate::description::s50())
     }
 
-    pub(crate) fn with_ground_for(mut self, spec: &GroundSpec, robot: &crate::robot::Robot) -> Result<Self, String> {
+    pub(crate) fn with_ground_for(mut self, spec: &GroundSpec, robot: &crate::description::Robot) -> Result<Self, String> {
         self.cap.clone_from(&robot.cap);
         if spec.is_empty() {
             return Ok(self);
@@ -574,10 +574,10 @@ impl Lidar {
     /// unknown cells and occupied cells exclude overlap. Tangency is allowed.
     #[cfg(test)]
     pub fn can_place(&self, pose: [f64; 3], radius: f64) -> bool {
-        self.can_place_for(pose, radius, &crate::robot::s50().model)
+        self.can_place_for(pose, radius, &crate::description::s50().model)
     }
 
-    pub(crate) fn can_place_for(&self, pose: [f64; 3], radius: f64, model: &crate::robot::Model) -> bool {
+    pub(crate) fn can_place_for(&self, pose: [f64; 3], radius: f64, model: &crate::description::Model) -> bool {
         let [x, y, _] = map_pose(self.start, pose);
         if let Some(dock) = &self.dock {
             // The caster rides onto the plate. Only the upright blocks
@@ -1007,8 +1007,8 @@ impl Lidar {
 
 /// Heights above the floor between which the chassis link's collision
 /// shapes lie, m: the band a mesh scene checks for room at a placement.
-pub(crate) fn body_band(model: &crate::robot::Model) -> [f64; 2] {
-    use crate::robot::Shape;
+pub(crate) fn body_band(model: &crate::description::Model) -> [f64; 2] {
+    use crate::description::Shape;
     let link = &model.links[0];
     let mut band = [f64::INFINITY, f64::NEG_INFINITY];
     for c in &link.collisions {

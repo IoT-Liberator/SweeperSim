@@ -11,13 +11,13 @@ const MODELS: [&str; sweepersim_robot_catalog::ROBOTS.len()] = {
     all
 };
 
-fn figures_of(text: &str) -> crate::robot::ImuNoise {
-    let model = crate::robot::Model::parse(text).unwrap();
+fn figures_of(text: &str) -> crate::description::ImuNoise {
+    let model = crate::description::Model::parse(text).unwrap();
     model.sensors.iter().find_map(|s| s.imu).unwrap()
 }
 
 /// The S50's figures with the noise and the vibration switched.
-fn switched(noise: bool, vibration: bool) -> Option<crate::robot::ImuNoise> {
+fn switched(noise: bool, vibration: bool) -> Option<crate::description::ImuNoise> {
     let mut f = figures_of(MODELS[0]);
     f.noise_enabled = noise;
     f.vibration.enabled = vibration;
@@ -62,14 +62,14 @@ fn the_seed_is_a_model_element_that_defaults_to_the_old_constant() {
     }
     let without = MODELS[0].replace("<sim:noise_seed>24301</sim:noise_seed>", "");
     assert_ne!(without, MODELS[0]);
-    assert_eq!(figures_of(&without).seed, crate::robot::IMU_SEED);
+    assert_eq!(figures_of(&without).seed, crate::description::IMU_SEED);
     for (text, seed) in [("1234", 1234), ("0xBEEF", 0xBEEF), (" 0 ", 0)] {
         let model = MODELS[0].replace("24301</sim:noise_seed>", &format!("{text}</sim:noise_seed>"));
         assert_eq!(figures_of(&model).seed, seed, "{text}");
     }
     for bad in ["-1", "1.5", "0x", "seed", ""] {
         let model = MODELS[0].replace("24301</sim:noise_seed>", &format!("{bad}</sim:noise_seed>"));
-        assert!(crate::robot::Model::parse(&model).is_err(), "{bad:?}");
+        assert!(crate::description::Model::parse(&model).is_err(), "{bad:?}");
     }
     // A different seed draws different values.
     let mut other = figures_of(MODELS[0]);
@@ -91,9 +91,9 @@ fn the_flags_come_from_the_model_file() {
     let on = Noise::new(Some(f), 7);
     assert!(on.enabled && on.vibration);
     let bad = MODELS[0].replace("<sim:enabled>false", "<sim:enabled>maybe");
-    assert!(crate::robot::Model::parse(&bad).is_err());
+    assert!(crate::description::Model::parse(&bad).is_err());
     let negative = MODELS[0].replace("<sim:rest_rms>0.0196133", "<sim:rest_rms>-1");
-    assert!(crate::robot::Model::parse(&negative).is_err());
+    assert!(crate::description::Model::parse(&negative).is_err());
 }
 
 #[test]

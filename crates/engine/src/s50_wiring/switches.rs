@@ -5,7 +5,7 @@
 
 use crate::{
     processor::{Point, Processor, Reading, Value},
-    robot::Robot,
+    description::Robot,
     s50_wiring::pinout::Pinout,
     sensors::switches_and_keys::{SwitchesAndKeys, ContactState, Contact},
 };

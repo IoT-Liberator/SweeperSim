@@ -2,7 +2,7 @@
 use super::*;
 
 fn names(id: &str, role: Role) -> Vec<String> {
-    let robot = crate::robot::resolve_value(id).unwrap().robot;
+    let robot = crate::description::resolve_value(id).unwrap().robot;
     let inputs = inputs(&robot, role).into_iter().map(|i| i.name.to_string());
     inputs.chain(outputs(&robot, role).into_iter().map(|o| o.name.to_string())).collect()
 }
@@ -60,7 +60,7 @@ fn the_page_and_the_header_use_the_table() {
 #[test]
 fn each_input_takes_its_own_field() {
     use crate::pins::{self as io, Board, Sensors};
-    let robot = crate::robot::s50().clone();
+    let robot = crate::description::s50().clone();
     let sensors = Sensors {
         pulses: [1, 2],
         raw_gyro: [3, 4, 5],
@@ -144,7 +144,7 @@ fn each_input_takes_its_own_field() {
 /// sensors sit and where the lidar is.
 #[test]
 fn every_processor_has_the_figures_of_the_body() {
-    let robot = crate::robot::resolve_value("roborock_s50").unwrap().robot;
+    let robot = crate::description::resolve_value("roborock_s50").unwrap().robot;
     let figures = figures(&robot, &[]);
     for name in ["cliff_front_left.x", "cliff_side_right.y", "lidar.x", "body.radius"] {
         assert!(figures.iter().any(|(n, _, _)| n == name), "{name}");

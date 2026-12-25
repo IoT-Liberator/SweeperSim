@@ -18,7 +18,7 @@ pub(crate) use options::{MapRequest, Options};
 
 use super::{library::LibraryRobot, Class, Processors, Robot, SessionOption, Setup};
 use crate::{
-    robot::Robot as Description,
+    description::Robot as Description,
     session::{SlotId, SlotImage},
 };
 use std::collections::BTreeMap;

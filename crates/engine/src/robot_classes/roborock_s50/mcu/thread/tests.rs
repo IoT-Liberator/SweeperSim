@@ -14,7 +14,7 @@ fn synthetic_board() -> (McuHalf, Options) {
         program.extend_from_slice(&op.to_le_bytes());
     }
     program.extend_from_slice(&0x4001_0808u32.to_le_bytes());
-    (McuHalf::boot(&opts, &program, crate::robot::s50().clone()).unwrap(), opts)
+    (McuHalf::boot(&opts, &program, crate::description::s50().clone()).unwrap(), opts)
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn the_mcu_half_echoes_alone() {
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let scene = format!("lidar 80 60 0.05 2 1.5 0 {grid}");
-    let mut half = McuThread::open(&image, None, crate::robot::s50().clone(), &scene, None, Default::default()).unwrap();
+    let mut half = McuThread::open(&image, None, crate::description::s50().clone(), &scene, None, Default::default()).unwrap();
     std::fs::remove_file(image).unwrap();
     let still = Table { driven: false, rpm: 0.0 };
     half.step(72_000, ApInputs::default(), still).unwrap();

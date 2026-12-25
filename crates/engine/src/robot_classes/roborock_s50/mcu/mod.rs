@@ -16,7 +16,7 @@ pub(crate) mod thread;
 use crate::processor::{stm32f103::{serial_base, F103}, Happened, Point, Processor, Reading, ResetCause, Value};
 use sweepersim_s50_serial_link::{Decoder, VERSION_REQUEST};
 use crate::{
-    robot,
+    description,
     world::World,
     observe::latest_io,
     observe::telemetry,
@@ -53,7 +53,7 @@ pub struct Options {
 }
 
 pub(crate) struct McuHalf {
-    pub(crate) robot: Arc<robot::Robot>,
+    pub(crate) robot: Arc<description::Robot>,
     /// Where the robot's signals meet the MCU, from its description.
     pub(crate) pinout: Arc<s50_wiring::pinout::Pinout>,
     /// What the circuits beside the chip publish.
@@ -102,12 +102,12 @@ pub(crate) struct McuHalf {
 #[cfg(test)]
 impl Default for McuHalf {
     fn default() -> Self {
-        Self::for_robot(robot::s50().clone()).expect("the built-in S50 is wired")
+        Self::for_robot(description::s50().clone()).expect("the built-in S50 is wired")
     }
 }
 
 impl McuHalf {
-    pub(crate) fn load(opts: &Options, robot: Arc<robot::Robot>) -> Result<Self, String> {
+    pub(crate) fn load(opts: &Options, robot: Arc<description::Robot>) -> Result<Self, String> {
         if opts.image.as_os_str().is_empty() {
             return Err("Set SWEEPERSIM_FIRMWARE or pass --firmware FILE".into());
         }
@@ -115,7 +115,7 @@ impl McuHalf {
         Self::boot(opts, &bytes, robot)
     }
 
-    pub(crate) fn for_robot(robot: Arc<robot::Robot>) -> Result<Self, String> {
+    pub(crate) fn for_robot(robot: Arc<description::Robot>) -> Result<Self, String> {
         let mut bench = Self::unfitted(robot)?;
         // The IMU joins when the chip starts.
         for circuit in bench.pinout.circuits.iter().filter(|c| c.part != "bmi160") {
@@ -125,7 +125,7 @@ impl McuHalf {
         Ok(bench)
     }
 
-    fn unfitted(robot: Arc<robot::Robot>) -> Result<Self, String> {
+    fn unfitted(robot: Arc<description::Robot>) -> Result<Self, String> {
         let chip = F103::default();
         Ok(Self {
             points: Default::default(),
@@ -160,7 +160,7 @@ impl McuHalf {
         })
     }
 
-    pub(crate) fn boot(opts: &Options, bytes: &[u8], robot: Arc<robot::Robot>) -> Result<Self, String> {
+    pub(crate) fn boot(opts: &Options, bytes: &[u8], robot: Arc<description::Robot>) -> Result<Self, String> {
         if bytes.len() < 8 || bytes.len() > FLASH_SIZE as usize {
             return Err("Expected STM32 flash image with reset vectors".into());
         }

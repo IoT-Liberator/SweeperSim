@@ -13,7 +13,7 @@ flowchart LR
   R <-->|"duty, sensor values"| L["LibraryRunner: firmware built for this computer"]
 ```
 
-- **Description** (`robot/`) holds every fact about a robot: mechanics, sensors, processors and their roles, board, pins and serial lines. It is data only.
+- **Description** (`description/`) holds every fact about a robot: mechanics, sensors, processors and their roles, board, pins and serial lines. It is data only.
 - **World** (`world/`) is the body in its room. It works in values, so a run without chips builds no chip.
 - **Processor** (`processor/`) is one chip: it runs up to a moment, takes and shows values at named points and talks over serial ports. A circuit that must answer the firmware at once lives beside the chip and publishes points too.
 - **LibraryRunner** (`library_runner/`) calls firmware libraries every millisecond. It is an engine, not a robot.
@@ -80,7 +80,7 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 | `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history, telemetry. |
 | `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. |
 | `world/` | The robot's body in its room and the parts no chip holds (switches, battery, motor sense), in values: what the electronics drive goes in, what changed comes out. |
-| `robot/` | Robot models read from SDF, and which one is selected. |
+| `description/` | Robot descriptions read from SDF, and which one is selected. |
 | `scene/` | The static world: grid walls, meshes, floor relief, scene files. |
 | `sensors/` | What the board senses at its pins: scanner, IMU, encoders, buttons, battery, motor read-back. |
 | `session/` | The engine contract: types and traits, no backend. |

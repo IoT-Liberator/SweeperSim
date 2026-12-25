@@ -5,7 +5,7 @@
 
 use crate::{
     processor::{stm32f103, Circuit, Level, Point, PointKind},
-    robot::{Robot, Role, Wire},
+    description::{Robot, Role, Wire},
 };
 use std::collections::BTreeMap;
 

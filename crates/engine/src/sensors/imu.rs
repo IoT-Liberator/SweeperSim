@@ -52,7 +52,7 @@ pub struct Noise {
     pub enabled: bool,
     /// The vibration applies.
     pub vibration: bool,
-    figures: crate::robot::ImuNoise,
+    figures: crate::description::ImuNoise,
     /// Per-axis bias drawn once, accelerometer then gyroscope.
     bias: [[f64; 3]; 2],
     seed: u64,
@@ -64,14 +64,14 @@ const VIBRATION: u64 = 1;
 const BIAS: u64 = 2;
 
 impl Noise {
-    pub fn new(figures: Option<crate::robot::ImuNoise>, seed: u64) -> Self {
-        let figures = figures.unwrap_or(crate::robot::ImuNoise {
+    pub fn new(figures: Option<crate::description::ImuNoise>, seed: u64) -> Self {
+        let figures = figures.unwrap_or(crate::description::ImuNoise {
             gyro_stddev: [0.0; 3],
             gyro_bias_stddev: [0.0; 3],
             accel_stddev: [0.0; 3],
             accel_bias_stddev: [0.0; 3],
             noise_enabled: false,
-            vibration: crate::robot::Vibration::default(),
+            vibration: crate::description::Vibration::default(),
             seed,
         });
         let mut noise = Self {
@@ -98,13 +98,13 @@ impl Noise {
 
     /// White noise of the given RMS on every axis, without bias.
     pub(crate) fn white(gyro_rms: f64, accel_rms: f64, seed: u64) -> Self {
-        let figures = crate::robot::ImuNoise {
+        let figures = crate::description::ImuNoise {
             gyro_stddev: [gyro_rms; 3],
             gyro_bias_stddev: [0.0; 3],
             accel_stddev: [accel_rms; 3],
             accel_bias_stddev: [0.0; 3],
             noise_enabled: true,
-            vibration: crate::robot::Vibration::default(),
+            vibration: crate::description::Vibration::default(),
             seed,
         };
         Self::new(Some(figures), seed)

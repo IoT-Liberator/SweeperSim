@@ -106,8 +106,8 @@ Of the four panel lamp outputs, `lamp_0` to `lamp_3`, the MCU bench reports the 
 
 Take `s50/robot.sdf` as the template. The SDF file is the source of truth for links, inertia, joints, motor limits and sensors; the `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. Use SI units and the REP-103 frame (+X forward, +Y left, +Z up), with the origin at the centre of the shell at floor level. Cite where each value comes from and mark what is estimated or unverified. Use public information and your own measurements, no firmware or material you may not share.
 
-1. Write `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf`, or choosing that file in an app, already runs and draws it, without any code change. See `crates/engine/src/robot/mod.rs` for what is read.
-2. To make it built in, add one line to `registry.tsv`, with an ID that no robot has had (1 to 5 are not free) and the same number as `sim:profile`. Then `--robot name` and the MCP server know it. Add the file to `MODELS` in `crates/engine/src/robot/tests.rs`, the robot to the sentence that names the built-in ones to an MCP client (`INSTRUCTIONS` in `crates/engine/src/bin/sweepersim/mcp/mod.rs`), and the robot to the tables here and in `README.md`, `docs/mcp.md` and `docs/firmware-interface.md`.
+1. Write `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf`, or choosing that file in an app, already runs and draws it, without any code change. See `crates/engine/src/description/mod.rs` for what is read.
+2. To make it built in, add one line to `registry.tsv`, with an ID that no robot has had (1 to 5 are not free) and the same number as `sim:profile`. Then `--robot name` and the MCP server know it. Add the file to `MODELS` in `crates/engine/src/description/tests.rs`, the robot to the sentence that names the built-in ones to an MCP client (`INSTRUCTIONS` in `crates/engine/src/bin/sweepersim/mcp/mod.rs`), and the robot to the tables here and in `README.md`, `docs/mcp.md` and `docs/firmware-interface.md`.
 3. Give it meshes, if you want it to look better than its collision shapes: see below. Their texture sizes go into `gui/shared/src/scene_check.rs` and `robots/test_meshes.py`, which check them.
 
 A board with its own electronics gets a class: a file in `crates/engine/src/robot_classes/` and its line in `CLASSES` there. Without one the robot runs firmware libraries.
@@ -141,7 +141,7 @@ A mesh is a few files, described below, so any 3D tool with a script for them wi
 
 ## File layout
 
-Each mesh directory numbers its vertices, materials and textures by itself. One reader serves all three apps (`crates/engine/src/robot/mesh_file.rs`); it loads `robot/` and, if it exists, `dock/`.
+Each mesh directory numbers its vertices, materials and textures by itself. One reader serves all three apps (`crates/engine/src/description/mesh_file.rs`); it loads `robot/` and, if it exists, `dock/`.
 
 - `scene.json` is an object with `version` (1), `id`, `vertexCount`, `indexCount`, `parts`, `materials` and `pivots`, and optionally `plate` and `backdrop`. Any other key is refused, there as in a part or a material. `id` is the robot's `sim:profile`, 0 for a description without one.
 - `mesh.bin` has no header: `vertexCount` records of eight little-endian float32 values, x, y, z, nx, ny, nz, u, v, all finite, then `indexCount` little-endian uint32 values, zero-based indices into those records. Its length is exactly `32 * vertexCount + 4 * indexCount` bytes. Each three indices are a triangle, counterclockwise seen from outside. Give each vertex a normal of length 1.

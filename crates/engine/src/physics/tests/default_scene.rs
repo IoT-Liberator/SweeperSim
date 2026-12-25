@@ -19,7 +19,7 @@ fn spec() -> crate::library_runner::engine::SceneSpec {
 fn scan(spec: &crate::library_runner::engine::SceneSpec, at: [f64; 3]) -> lidar::Lidar {
     lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, at, 0, [0.; 3])
         .unwrap()
-        .with_sensor(robot::s50().scanner())
+        .with_sensor(description::s50().scanner())
         .with_ground(&spec.ground)
         .unwrap()
 }
@@ -97,7 +97,7 @@ fn default_scene_keeps_its_station_soft_furniture_surfaces_and_rooms() {
     assert_eq!(soft.iter().map(|s| s.element()).collect::<Vec<_>>(), ["sack", "upholstery"]);
 
     let spec = spec();
-    let robot = robot::s50();
+    let robot = description::s50();
     // The bench's `start`, then the start of a run, on the station.
     for at in [[6.775, 4.775, 0.0], spec.start] {
         let scan = scan(&spec, at);
@@ -119,7 +119,7 @@ fn default_scene_loads_for_every_public_robot() {
     let spec = spec();
     // The default robot has the tests around this one.
     for entry in &sweepersim_robot_catalog::ROBOTS[1..] {
-        let robot = robot::Robot::parse(entry.sdf).unwrap();
+        let robot = description::Robot::parse(entry.sdf).unwrap();
         for at in [[6.775, 4.775, 0.0], spec.start] {
             let scan = lidar::Lidar::new(spec.width, spec.height, spec.cell, &spec.grid, at, 0, [0.; 3])
                 .unwrap()
@@ -240,7 +240,7 @@ fn travel(run: &mut mats::Run, start: [f64; 3], heading: f64, speed: f64, distan
 }
 
 fn ground(spec: &crate::library_runner::engine::SceneSpec) -> Arc<Ground> {
-    Ground::load_for(&spec.ground, spec.width, spec.height, spec.cell, &spec.grid, spec.start, robot::s50())
+    Ground::load_for(&spec.ground, spec.width, spec.height, spec.cell, &spec.grid, spec.start, description::s50())
         .unwrap()
         .expect("a scene with ground")
 }

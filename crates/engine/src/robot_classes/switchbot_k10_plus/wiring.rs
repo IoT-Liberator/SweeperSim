@@ -5,7 +5,7 @@
 
 use crate::{
     processor::{Level, Point, PointKind, Processor},
-    robot::{Robot, Wire},
+    description::{Robot, Wire},
 };
 use std::collections::BTreeMap;
 

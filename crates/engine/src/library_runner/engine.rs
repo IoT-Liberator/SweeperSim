@@ -22,7 +22,7 @@ pub(crate) const POSE_MS: u64 = 200;
 
 pub use crate::pins::Sensors;
 use crate::pins;
-use crate::robot::Role;
+use crate::description::Role;
 use crate::library_runner::link::{Link, LinkConfig};
 use crate::library_runner::stuck_library;
 use crate::library_runner::recording::Tape;
@@ -33,7 +33,7 @@ use crate::observe::readouts::Readouts;
 /// loads every library afresh.
 #[derive(Clone)]
 pub(crate) struct Graph {
-    pub robot: Arc<crate::robot::Robot>,
+    pub robot: Arc<crate::description::Robot>,
     /// Each processor that runs a library, the navigating one first: its
     /// name (or `all`), its role and the file.
     libraries: Vec<(String, Role, PathBuf)>,
@@ -52,13 +52,13 @@ pub(crate) struct Graph {
 impl Graph {
     /// A library in each processor's slot, or one in the slot `all`, as
     /// the engine's rules take them.
-    pub(crate) fn of(robot: Arc<crate::robot::Robot>, libraries: &[(String, PathBuf)]) -> Result<Self, String> {
-        let filled = libraries.iter().map(|(slot, _)| (slot.as_str(), crate::robot::ImageKind::FirmwareLibrary)).collect();
-        crate::robot::check(&robot, &filled).map_err(|refusal| refusal.detail)?;
+    pub(crate) fn of(robot: Arc<crate::description::Robot>, libraries: &[(String, PathBuf)]) -> Result<Self, String> {
+        let filled = libraries.iter().map(|(slot, _)| (slot.as_str(), crate::description::ImageKind::FirmwareLibrary)).collect();
+        crate::description::check(&robot, &filled).map_err(|refusal| refusal.detail)?;
         let in_slot = |name: &str| libraries.iter().find(|(slot, _)| slot == name).map(|(_, file)| file.clone());
-        let libraries = match in_slot(crate::robot::ALL) {
-            Some(file) => vec![(crate::robot::ALL.to_string(), Role::Both, file)],
-            None => crate::robot::lanes(&robot.processors)
+        let libraries = match in_slot(crate::description::ALL) {
+            Some(file) => vec![(crate::description::ALL.to_string(), Role::Both, file)],
+            None => crate::description::lanes(&robot.processors)
                 .into_iter()
                 .filter_map(|name| {
                     let role = robot.processors.iter().find(|p| p.name == name)?.role;
@@ -373,7 +373,7 @@ struct Wires<'a> {
     tape: Option<&'a mut Tape>,
     tick: u64,
     halted: [bool; 2],
-    robot: &'a crate::robot::Robot,
+    robot: &'a crate::description::Robot,
     rays: &'a [sweepersim_firmware::c::Ray],
     edges: &'a [pins::IrEdge],
 }
@@ -394,7 +394,7 @@ pub(crate) struct Engine {
     link: Option<Link>,
     tape: Option<Tape>,
     halted: [bool; 2],
-    robot: Arc<crate::robot::Robot>,
+    robot: Arc<crate::description::Robot>,
     spindle: lidar::Spindle,
     recorder: Option<crate::observe::telemetry::Recorder>,
     sensors: Sensors,
@@ -462,7 +462,7 @@ impl Engine {
     }
 
     fn world(
-        robot: &Arc<crate::robot::Robot>, scene: &SceneSpec, recorder: Option<crate::observe::telemetry::Recorder>,
+        robot: &Arc<crate::description::Robot>, scene: &SceneSpec, recorder: Option<crate::observe::telemetry::Recorder>,
         processors: Vec<Firmware>, soc: Option<f64>, readouts: Arc<Readouts>,
     ) -> Result<Self, String> {
         let mut world = World::new(robot.clone());
@@ -547,7 +547,7 @@ impl Engine {
     }
 
     pub(crate) fn lanes(&self) -> Vec<String> {
-        crate::robot::lanes(&self.robot.processors)
+        crate::description::lanes(&self.robot.processors)
     }
 
     /// A change to the world or a fault, from this instant on.
@@ -564,7 +564,7 @@ impl Engine {
                 }
             }
             crate::physics::disturbances::Disturbance::Halt { slot, on } => {
-                if slot == 1 && crate::robot::lanes(&self.robot.processors).len() == 1 {
+                if slot == 1 && crate::description::lanes(&self.robot.processors).len() == 1 {
                     return Err("this robot has one processor".into());
                 }
                 self.halted[slot] = on;

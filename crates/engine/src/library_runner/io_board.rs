@@ -3,7 +3,7 @@
 //! around the charger and the floor receivers, the outputs the firmware drives
 //! and what it reads of the parts.
 use crate::{
-    robot,
+    description,
     s50_wiring::{code, floor, power::{self, PowerCircuit}},
     sensors::{
         board_view::{self, ChargingSide, Readings, Switched},
@@ -39,7 +39,7 @@ impl Charger {
 }
 
 pub(crate) struct IoBoard {
-    robot: Arc<robot::Robot>,
+    robot: Arc<description::Robot>,
     charger: Option<Charger>,
     /// The sensor of each of the four receivers of the interface.
     slots: [Option<usize>; 4],
@@ -63,7 +63,7 @@ fn resolved(duty: f64) -> f64 {
 }
 
 impl IoBoard {
-    pub(crate) fn new(robot: Arc<robot::Robot>) -> Self {
+    pub(crate) fn new(robot: Arc<description::Robot>) -> Self {
         let charger = robot.charging.as_ref().map(|side| {
             let mut charger = Charger {
                 circuit: robot.power_circuit.clone(),
@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn brush_and_fan_duty_is_resolved_to_a_thousandth() {
-        let mut board = IoBoard::new(robot::s50().clone());
+        let mut board = IoBoard::new(description::s50().clone());
         board.drive([0.25, -0.25], &Outputs { fan: 0.4567, main_brush: -0.6124, side_brush: 1.7, ..Outputs::default() });
         assert_eq!(board.cleaning(), [0.457, -0.612, 1.0]);
         assert_eq!((board.wheels(), board.fan_powered()), ([0.25, -0.25], true));

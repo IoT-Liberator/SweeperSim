@@ -105,7 +105,7 @@ fn check(paths: &[&str], extensions: &[&str]) {
 
 #[test]
 fn engine_messages() {
-    check(&["crates/engine/src/robot/choices.rs"], &[".rs"]);
+    check(&["crates/engine/src/description/choices.rs"], &[".rs"]);
 }
 
 #[test]

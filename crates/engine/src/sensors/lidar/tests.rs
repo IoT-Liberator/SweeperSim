@@ -15,7 +15,7 @@ fn still(pose: [f64; 3]) -> impl Fn(u64) -> Placement {
     move |_| Placement::level(pose, 0.031)
 }
 
-fn enclosed(robot: &crate::robot::Robot, yaw: f64) -> Lidar {
+fn enclosed(robot: &crate::description::Robot, yaw: f64) -> Lidar {
     Lidar::new(5, 5, 1., "######...##...##...######", [2.5, 2.5, yaw], 0, [0.; 3])
         .unwrap().with_sensor(robot.scanner()).with_ground_for(&GroundSpec::default(), robot).unwrap()
 }
@@ -25,7 +25,7 @@ fn cap_shadows_keep_every_sample_in_body_coordinates() {
     for (name, expected) in [
         ("roborock_s50", [99..=105, 223..=230, 350..=355]),
     ] {
-        let robot = crate::robot::resolve_value(name).unwrap().robot;
+        let robot = crate::description::resolve_value(name).unwrap().robot;
         let sensor = robot.scanner();
         let blocked: Vec<_> = expected.into_iter().flatten().collect();
         for yaw in [0., 0.48, std::f64::consts::PI] {
@@ -298,7 +298,7 @@ fn a_zero_offset_reproduces_the_plain_ray_bit_for_bit() {
 
 #[test]
 fn the_s50_lens_shifts_the_bearing_as_the_geometry_predicts() {
-    let s50 = crate::robot::s50().scanner();
+    let s50 = crate::description::s50().scanner();
     let [radius, tilt] = s50.lens;
     assert_eq!((radius, tilt.to_degrees()), (0.020, 7.0));
     // Bin 0 looks along +x. The lens is `radius` from the axis, 7 degrees
@@ -348,7 +348,7 @@ fn a_ray_ends_on_the_first_occupied_face_from_the_lens() {
         cells[row * 10 + 6] = b'#';
         cells[row * 10 + 8] = b'#';
     }
-    let s50 = crate::robot::s50().scanner();
+    let s50 = crate::description::s50().scanner();
     let map = Lidar::new(10, 10, 1.0, std::str::from_utf8(&cells).unwrap(), [0.0; 3], 0, [0.0; 3])
         .unwrap()
         .with_sensor(s50);
@@ -374,7 +374,7 @@ fn a_ray_ends_on_the_first_occupied_face_from_the_lens() {
 
 #[test]
 fn no_ray_starts_inside_a_wall_when_the_robot_touches_it() {
-    let s50 = crate::robot::s50().scanner();
+    let s50 = crate::description::s50().scanner();
     // A wall on the east side of x = 5, solid in every row.
     let mut cells = vec![b'.'; 100];
     for row in 0..10 {
@@ -495,7 +495,7 @@ fn the_lens_offset_has_the_radius_and_tilt() {
 /// `yaw + beam_angle` instead differs by rounding (up to a few 1e-15 rad).
 #[test]
 fn a_lidar_ray_is_what_the_public_geometry_gives() {
-    let s50 = crate::robot::s50().scanner();
+    let s50 = crate::description::s50().scanner();
     let sensor = Sensor { range_min: 0.0, ..s50 };
     let map = scene().with_sensor(sensor);
     let mut naive_worst = 0.0_f64;
@@ -530,7 +530,7 @@ fn walled(mesh: bool) -> Lidar {
     use crate::scene::mesh::{tests::patch, MeshScene};
     let grid: String = (0..20).flat_map(|_| (0..20).map(|i| if i >= 16 { '#' } else { '.' })).collect();
     let map = Lidar::new(20, 20, 0.25, &grid, [1.0, 2.5, 0.0], 0, [0.0; 3]).unwrap();
-    let s50 = crate::robot::s50().scanner();
+    let s50 = crate::description::s50().scanner();
     let map = map.with_sensor(Sensor { range_min: 0.0, ..s50 });
     if !mesh {
         return map;
@@ -764,7 +764,7 @@ fn placement_in_a_mesh_scene_needs_floor_and_room_for_the_body() {
         .unwrap()
         .attach_ground(Some(Arc::new(ground)))
         .unwrap();
-    let band = body_band(&crate::robot::s50().model);
+    let band = body_band(&crate::description::s50().model);
     assert!(band[0] > 0.0 && band[0] < 0.02 && band[1] > 0.08, "{band:?}");
     assert!(map.can_place([0.0; 3], 0.1765));
     assert!(!map.can_place([0.9, 0.0, 0.0], 0.1765));

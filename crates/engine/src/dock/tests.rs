@@ -54,7 +54,7 @@ fn each_pad_needs_area_within_the_compressed_stroke() {
 #[test]
 fn a_station_is_only_a_body_for_a_robot_without_charging() {
     let robot =
-        robot::Robot::parse(include_str!("../../../../robots/s6-pure/robot.sdf")).unwrap();
+        description::Robot::parse(include_str!("../../../../robots/s6-pure/robot.sdf")).unwrap();
     let station = Dock::load_for(&fixture([0.; 3]), Pose::IDENTITY, &robot)
         .unwrap()
         .unwrap();
@@ -148,7 +148,7 @@ fn attaching_mid_bit_waits_for_a_real_falling_edge() {
 fn no_pilot_or_no_divider_preserves_direct_supply() {
     let mut dock = Dock::load(&fixture([0.; 3]), Pose::IDENTITY).unwrap().unwrap();
     for legacy_dock in [false, true] {
-        let mut cfg = robot::s50().charging.as_ref().unwrap().power.clone();
+        let mut cfg = description::s50().charging.as_ref().unwrap().power.clone();
         if legacy_dock {
             dock.pilot = None;
         } else {

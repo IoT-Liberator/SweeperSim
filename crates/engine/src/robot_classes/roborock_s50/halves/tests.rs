@@ -106,7 +106,7 @@ impl Mcu for Scripted {
 fn the_halves_run_without_a_motion_chip() {
     for parallel in [false, true] {
         let config = Config {
-            robot: crate::robot::s50().clone(),
+            robot: crate::description::s50().clone(),
             library: Some("unused".into()), paced_link: true,
             boot: BootSource::Directory(PathBuf::new()),
             kernel: None, scene: String::new(), magnetic_field_ut: None,

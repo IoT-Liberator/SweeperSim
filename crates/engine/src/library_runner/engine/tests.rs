@@ -22,7 +22,7 @@ fn scene_command_round_trip() {
 #[test]
 fn cap_holes_reach_the_firmware_as_timestamped_missing_echoes() {
     for (id, count, missing) in [("roborock_s50", 360, 21)] {
-        let robot = crate::robot::resolve_value(id).unwrap().robot;
+        let robot = crate::description::resolve_value(id).unwrap().robot;
         let scanner = robot.scanner();
         let mut scan = lidar::Lidar::new(5,5,1.,"######...##...##...######",
             [2.5,2.5,0.],0,[0.;3]).unwrap().with_sensor(scanner)
@@ -60,8 +60,8 @@ fn a_ray_out_of_the_scanners_range_is_refused() {
 
 /// The engine with one library of `tests/firmware` as the whole S50, in a
 /// walled 4 x 3 m room, at its middle and turned by 0.3 rad.
-fn firmware_engine(name: &str) -> (Engine, Arc<crate::robot::Robot>) {
-    let robot = crate::robot::s50().clone();
+fn firmware_engine(name: &str) -> (Engine, Arc<crate::description::Robot>) {
+    let robot = crate::description::s50().clone();
     let library = crate::library_runner::firmware::test_library(name);
     let wall = "#".repeat(80);
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
@@ -117,7 +117,7 @@ fn a_halted_processor_drives_nothing_then_goes_on() {
 /// The S50 with `library` in the slot of each processor.
 fn pair(library: &std::path::Path) -> Graph {
     let slots = ["ap", "mcu"].map(|slot| (slot.to_string(), library.to_path_buf()));
-    Graph::of(crate::robot::s50().clone(), &slots).unwrap()
+    Graph::of(crate::description::s50().clone(), &slots).unwrap()
 }
 
 /// One file in both slots: the navigating one prints what the motion one sends,

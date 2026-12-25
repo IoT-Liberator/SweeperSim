@@ -3,7 +3,7 @@ use super::*;
 use super::roborock_s50::Options;
 use crate::{
     library_runner::engine::{Graph, SceneSpec},
-    robot::ImageKind,
+    description::ImageKind,
     session::{ImageArtifacts, Pace, SceneConfig, SceneState, SlotId, SlotImage, StartPose},
 };
 
@@ -16,7 +16,7 @@ fn a_board_has_its_class() {
         ("xiaomi_mijia_g1_mjstg1", "g1_mainboard"),
         ("switchbot_k10_plus", "k10_plus_mainboard"),
     ] {
-        let robot = crate::robot::resolve_value(name).unwrap().robot;
+        let robot = crate::description::resolve_value(name).unwrap().robot;
         assert_eq!(class_of(robot.board.as_deref()).board, board, "{name}");
     }
     for unknown in [Some("my_board"), None] {
@@ -56,7 +56,7 @@ fn options() -> Options {
 
 /// `model` with one test library as the whole robot.
 fn library_robot(model: &str) -> Box<dyn Robot> {
-    let robot = std::sync::Arc::new(crate::robot::resolve_value(model).unwrap().robot);
+    let robot = std::sync::Arc::new(crate::description::resolve_value(model).unwrap().robot);
     let library = crate::library_runner::firmware::test_library("set_once");
     let graph = Graph::of(robot, &[("all".to_string(), library.clone())]).unwrap();
     let setup = setup(Processors::Libraries(graph));
@@ -119,9 +119,9 @@ fn image(slot: &str, kind: ImageKind) -> SlotImage {
 /// the class that emulates a board also runs it.
 #[test]
 fn every_model_has_its_class() {
-    for model in crate::robot::builtin_model_ids() {
-        let robot = std::sync::Arc::new(crate::robot::resolve_value(model).unwrap().robot);
-        for set in crate::robot::choices(&robot) {
+    for model in crate::description::builtin_model_ids() {
+        let robot = std::sync::Arc::new(crate::description::resolve_value(model).unwrap().robot);
+        for set in crate::description::choices(&robot) {
             let images: std::collections::BTreeMap<String, SlotImage> =
                 set.iter().map(|(&slot, &kind)| (slot.to_string(), image(slot, kind))).collect();
             let processors = match images.values().next() {
@@ -134,7 +134,7 @@ fn every_model_has_its_class() {
             let class = class_of(robot.board.as_deref());
             let mut setup = setup(processors);
             // The S50 board's options are not another robot's.
-            if robot.topology() == crate::robot::Topology::Direct {
+            if robot.topology() == crate::description::Topology::Direct {
                 setup.options = ClassOptions::None;
             }
             let opened = (class.open)(setup);
@@ -148,7 +148,7 @@ fn every_model_has_its_class() {
 /// A read names its processor: the S50's board reads the motion one only.
 #[test]
 fn an_inspection_reads_the_slot_it_names() {
-    let robot = std::sync::Arc::new(crate::robot::resolve_value("roborock_s50").unwrap().robot);
+    let robot = std::sync::Arc::new(crate::description::resolve_value("roborock_s50").unwrap().robot);
     let images = ["ap", "mcu"].map(|slot| (slot.to_string(), image(slot, ImageKind::RegisterLibrary)));
     let processors = Processors::Images { robot: robot.clone(), images: images.into(), seed: 0 };
     let mut opened = (class_of(robot.board.as_deref()).open)(setup(processors)).unwrap();

@@ -6,8 +6,8 @@ const TABLE: [f64; 12] = [
     4096.0, 3415.0, 2886.0, 2520.0, 2214.0, 1978.0, 1773.0, 1623.0, 1477.0, 1368.0, 1275.0, 1188.0,
 ];
 
-fn response() -> robot::WallResponse {
-    robot::s50().model.sensors.iter().find_map(|s| s.wall.clone()).expect("the S50 model has a wall response")
+fn response() -> description::WallResponse {
+    description::s50().model.sensors.iter().find_map(|s| s.wall.clone()).expect("the S50 model has a wall response")
 }
 
 /// The firmware's own conversion of a 20 ms mean, established by
@@ -34,7 +34,7 @@ fn in_room(at: [f64; 3]) -> Worker {
     let mut w = Worker::new();
     let scan = lidar::Lidar::new(80, 80, 0.05, &room, at, 0, [0.0; 3])
         .unwrap()
-        .with_sensor(robot::s50().scanner());
+        .with_sensor(description::s50().scanner());
     w.handle(Request::LoadLidar(Box::new(scan)));
     // What the bench's ContactUpdate does after a scene is attached.
     w.reading = w.read();
@@ -267,7 +267,7 @@ fn a_robot_at_rest_reports_its_code_once_and_the_queue_is_state() {
     assert!(walls(&events).is_empty());
     // A wall that appears after the robot stood still is reported.
     w.handle(Request::LoadLidar(Box::new(
-        lidar::Lidar::new(1, 1, 1.0, ".", [0.5, 0.5, 0.0], 0, [0.0; 3]).unwrap().with_sensor(robot::s50().scanner()),
+        lidar::Lidar::new(1, 1, 1.0, ".", [0.5, 0.5, 0.0], 0, [0.0; 3]).unwrap().with_sensor(description::s50().scanner()),
     )));
     let Reply::ContactUpdate(events) = w.handle(Request::ContactUpdate(7 * SPAN)) else { panic!() };
     assert_eq!(walls(&events), [(7 * SPAN, 1023)]);
@@ -275,7 +275,7 @@ fn a_robot_at_rest_reports_its_code_once_and_the_queue_is_state() {
 
 #[test]
 fn a_model_without_the_response_produces_no_wall_events() {
-    let s6 = robot::Robot::parse(include_str!("../../../../robots/s6-pure/robot.sdf")).unwrap();
+    let s6 = description::Robot::parse(include_str!("../../../../robots/s6-pure/robot.sdf")).unwrap();
     assert!(s6.model.sensors.iter().all(|s| s.wall.is_none()));
     let mut w = Worker::with_model(&s6.model);
     assert!(w.fit.wall.is_none());

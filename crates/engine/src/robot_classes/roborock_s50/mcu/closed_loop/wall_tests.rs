@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::{processor::stm32f103::F103, robot, s50_wiring::circuits::{s50_chip, Points}};
+use crate::{processor::stm32f103::F103, description, s50_wiring::circuits::{s50_chip, Points}};
 use s50_stm32::Mcu;
 
 const GPIOD_CRH: u32 = 0x4001_1404;
 const GPIOD_BSRR: u32 = 0x4001_1410;
 
-fn response() -> robot::WallResponse {
-    robot::s50().model.sensors.iter().find_map(|s| s.wall.clone()).unwrap()
+fn response() -> description::WallResponse {
+    description::s50().model.sensors.iter().find_map(|s| s.wall.clone()).unwrap()
 }
 
 fn pinout() -> crate::s50_wiring::pinout::Pinout {
-    crate::s50_wiring::pinout::Pinout::resolve(robot::s50()).unwrap()
+    crate::s50_wiring::pinout::Pinout::resolve(description::s50()).unwrap()
 }
 
 /// What PA0 carries: the analog source, none when unwired.

@@ -19,7 +19,7 @@ use crate::{
     dock::Charging,
     observe::{latest_io, readouts::Readouts},
     physics::{self, PhysicsHandle, Reply, Request},
-    robot::Robot,
+    description::Robot,
     scene::geometry_files::GroundSpec,
     sensors::{battery::ChargeLimits, lidar, motors, switches_and_keys},
 };

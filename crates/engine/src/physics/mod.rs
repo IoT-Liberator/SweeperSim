@@ -33,7 +33,7 @@ use crate::{
     sensors::imu,
     sensors::lidar,
     observe::{physics_history as history, readouts::Readouts},
-    robot,
+    description,
     observe::latest_io,
     scene::grid_boxes,
     observe::true_pose,
@@ -84,10 +84,10 @@ pub struct PhysicsHandle {
 impl PhysicsHandle {
     #[cfg(test)]
     pub fn new() -> Self {
-        Self::with_robot(robot::s50().clone(), Default::default(), false)
+        Self::with_robot(description::s50().clone(), Default::default(), false)
     }
 
-    pub(crate) fn with_robot(robot: std::sync::Arc<robot::Robot>, readouts: std::sync::Arc<Readouts>, bench: bool) -> Self {
+    pub(crate) fn with_robot(robot: std::sync::Arc<description::Robot>, readouts: std::sync::Arc<Readouts>, bench: bool) -> Self {
         let (req_tx, req_rx) = mpsc::sync_channel::<Request>(0);
         let (rep_tx, rep_rx) = mpsc::sync_channel::<Reply>(0);
         let waiting = spare::SPARE.take_or_spawn(&robot.model);

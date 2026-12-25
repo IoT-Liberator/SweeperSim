@@ -16,7 +16,7 @@ fn flat_cleaning_for_thirty_minutes() {
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(),
         ram_kib: 64,
     };
-    let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::load(&opts, crate::description::s50().clone()).unwrap();
     b.drive(0.05, 0.);
     let mut wire = Decoder::default();
     let mut reports = [0u32; 256];

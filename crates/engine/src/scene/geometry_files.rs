@@ -234,12 +234,12 @@ impl Ground {
         grid: &str,
         start: [f64; 3],
     ) -> Result<Option<Arc<Self>>, String> {
-        Self::load_for(spec, width, height, cell, grid, start, crate::robot::s50())
+        Self::load_for(spec, width, height, cell, grid, start, crate::description::s50())
     }
 
     pub(crate) fn load_for(
         spec: &GroundSpec, width: usize, height: usize, cell: f64, grid: &str,
-        start: [f64; 3], robot: &crate::robot::Robot,
+        start: [f64; 3], robot: &crate::description::Robot,
     ) -> Result<Option<Arc<Self>>, String> {
         if spec.is_empty() {
             return Ok(None);

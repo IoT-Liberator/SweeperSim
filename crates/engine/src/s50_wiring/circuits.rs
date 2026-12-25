@@ -86,7 +86,7 @@ impl Points {
 /// tests of the board without a bench.
 #[cfg(test)]
 pub(crate) fn s50_chip() -> (crate::processor::stm32f103::F103, Points) {
-    let robot = crate::robot::s50();
+    let robot = crate::description::s50();
     let circuits: Vec<Circuit> =
         robot.circuits.iter().filter(|(slot, _)| slot == "mcu").map(|(_, c)| c.clone()).collect();
     let mut chip = crate::processor::stm32f103::F103::default();

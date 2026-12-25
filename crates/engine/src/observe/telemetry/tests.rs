@@ -98,8 +98,8 @@ fn board_pairs_actual_ticks_with_power_only_when_requested() {
 fn signed_windings_shunts_and_reset_order_are_preserved() {
     let mut chip = crate::processor::stm32f103::F103::default();
     chip.mcu.init();
-    let pinout = crate::s50_wiring::pinout::Pinout::resolve(crate::robot::s50()).unwrap();
-    let mut feedback = crate::sensors::motors::Feedback::new(crate::robot::s50().clone(), 0);
+    let pinout = crate::s50_wiring::pinout::Pinout::resolve(crate::description::s50()).unwrap();
+    let mut feedback = crate::sensors::motors::Feedback::new(crate::description::s50().clone(), 0);
     chip.mcu.periph_write(0x4002_1018, 4, 1 << 6);
     chip.mcu.periph_write(0x4001_180c, 4, 4);
     chip.mcu.periph_write(0x4002_101c, 4, 1 << 3);

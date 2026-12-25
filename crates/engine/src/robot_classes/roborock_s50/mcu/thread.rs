@@ -41,7 +41,7 @@ impl McuThread {
     /// Boot and attach the scene without advancing the MCU clock. The AP
     /// explicitly supplies the initial 180,000,000-tick boot interval.
     pub fn open(
-        firmware: &Path, library: Option<&Path>, robot: std::sync::Arc<crate::robot::Robot>,
+        firmware: &Path, library: Option<&Path>, robot: std::sync::Arc<crate::description::Robot>,
         scene: &str,
         recorder: Option<crate::observe::telemetry::Recorder>,
         readouts: std::sync::Arc<Readouts>,
@@ -246,7 +246,7 @@ fn initialize(
     opts: &Options,
     processor: Option<&Path>,
     line: &str,
-    robot: std::sync::Arc<crate::robot::Robot>,
+    robot: std::sync::Arc<crate::description::Robot>,
     readouts: std::sync::Arc<Readouts>,
 ) -> Result<McuHalf, String> {
     let scene = SceneSpec::parse(line)?;

@@ -23,7 +23,7 @@ fn pack() -> Battery {
 
 /// The S50's thermistor, current and voltage lines of the pack.
 fn pins(battery: &Battery) -> [u16; 3] {
-    let circuit = crate::robot::s50().power_circuit.as_ref().unwrap();
+    let circuit = crate::description::s50().power_circuit.as_ref().unwrap();
     let [voltage, current, temperature] = circuit.pack(battery);
     [temperature, current, voltage]
 }

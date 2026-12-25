@@ -965,12 +965,12 @@ impl Matcher {
 pub fn recorded_geometry(
     header: &std::collections::BTreeMap<String, String>,
 ) -> Result<Geometry, String> {
-    use crate::{robot, slam::record};
+    use crate::{description, slam::record};
     let id = header.get("model").ok_or("missing model")?;
-    if !robot::builtin_model_ids().contains(&id.as_str()) {
+    if !description::builtin_model_ids().contains(&id.as_str()) {
         return Err(format!("unknown built-in model {id}"));
     }
-    let model = robot::resolve_value(id)?;
+    let model = description::resolve_value(id)?;
     let expected = record::header_for(&model.robot, id, "");
     for (key, value) in expected.iter().flatten() {
         if key == "scene" || (key == "lds_sector_time_s" && !header.contains_key(key)) {

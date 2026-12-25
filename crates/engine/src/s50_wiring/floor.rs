@@ -2,7 +2,7 @@
 //! The floor emitters' strobe and the receivers on their ADC pins.
 use crate::{
     processor::{Processor, Value},
-    robot::Robot,
+    description::Robot,
     s50_wiring::{code, pinout::Pinout},
 };
 use sweepersim_parts::Reflective;

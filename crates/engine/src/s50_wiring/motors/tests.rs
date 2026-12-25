@@ -29,7 +29,7 @@ fn cleaning_chip() -> F103 {
 fn the_pins_gate_and_sign_the_cleaning_motors() {
     let chip = cleaning_chip();
     let m = &chip.mcu;
-    let pinout = Pinout::resolve(crate::robot::s50()).unwrap();
+    let pinout = Pinout::resolve(crate::description::s50()).unwrap();
     let read = || (cleaning(&chip, &pinout), chip.get(pinout.fan_power).high());
     assert_eq!(read(), ([0.6; 3], true));
     m.periph_write(0x4001_080c, 4, (1 << 11) | (1 << 8));

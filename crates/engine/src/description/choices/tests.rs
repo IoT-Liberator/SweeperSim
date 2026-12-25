@@ -9,7 +9,7 @@ fn sets(robot: &Robot) -> Vec<Vec<(&str, ImageKind)>> {
 fn a_renamed_copy_has_the_same_sets_and_coupling_takes_the_mixed_ones() {
     use ImageKind::{FirmwareLibrary as L, Image as I, RegisterLibrary as P};
     let pair = |ap, mcu| vec![("ap", ap), ("mcu", mcu)];
-    let mut robot = (**crate::robot::s50()).clone();
+    let mut robot = (**crate::description::s50()).clone();
     let whole = vec![(ALL, L)];
     let alone = vec![("mcu", I)];
     let all = [pair(I, I), pair(I, P), pair(P, I), pair(P, P), pair(L, L), whole.clone(), alone.clone()];
@@ -24,7 +24,7 @@ fn a_renamed_copy_has_the_same_sets_and_coupling_takes_the_mixed_ones() {
 
 #[test]
 fn only_a_wired_board_with_a_known_chip_is_emulated() {
-    let s50 = crate::robot::s50();
+    let s50 = crate::description::s50();
     let filled = |kind| [("ap", kind), ("mcu", kind)].into();
     let code = |robot: &Robot, kind| check(robot, &filled(kind)).err().map(|r| r.code);
     let mut other = (**s50).clone();
@@ -38,7 +38,7 @@ fn only_a_wired_board_with_a_known_chip_is_emulated() {
 
 /// As the K10+: one processor that navigates and drives, and a radio.
 fn k10() -> Robot {
-    let mut robot = (**crate::robot::s50()).clone();
+    let mut robot = (**crate::description::s50()).clone();
     let processor = |name: &str, chip: &str, role| ProcessorSpec {
         name: name.into(),
         chip: chip.into(),
@@ -70,7 +70,7 @@ fn a_radio_is_left_empty_and_says_why() {
 #[test]
 fn a_refusal_says_what_is_missing_or_unknown() {
     use ImageKind::{FirmwareLibrary as L, Image as I, RegisterLibrary as P};
-    let mut robot = (**crate::robot::s50()).clone();
+    let mut robot = (**crate::description::s50()).clone();
     assert_eq!(said(&robot, &[("ap", I)]), "Nothing is given for the MCU (slot mcu).");
     let code = |filled: &[(&str, ImageKind)]| check(&robot, &filled.iter().copied().collect()).unwrap_err().code;
     assert_eq!(code(&[("ap", I)]), "processor_missing");
@@ -89,7 +89,7 @@ fn a_refusal_says_what_is_missing_or_unknown() {
 #[test]
 fn a_processor_is_not_called_after_its_role() {
     use ImageKind::{Image as I, RegisterLibrary as P};
-    let mut robot = (**crate::robot::s50()).clone();
+    let mut robot = (**crate::description::s50()).clone();
     robot.processors[0].chip = "unknown".into();
     assert_eq!(said(&robot, &[("mcu", P)]), "Nothing is given for processor ap.");
     // The description may say that it runs Linux.

@@ -7,7 +7,7 @@ fn off_dock_source_and_pack_first_minute() {
         external: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
     };
-    let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::load(&opts, crate::description::s50().clone()).unwrap();
     b.drive(0., 0.);
     let mut wire = sweepersim_s50_serial_link::Decoder::default();
     let mut sources = Vec::new();

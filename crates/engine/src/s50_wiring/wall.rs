@@ -4,14 +4,14 @@
 use crate::{
     dock::Charging,
     processor::Processor,
-    robot,
+    description,
     s50_wiring::{analog_switch, circuits::Points, pinout::Pinout, power::PowerSection},
 };
 
 /// What the wall receiver shows the analog switch it shares with the battery
 /// board.
 pub struct Wall {
-    pub(crate) response: Option<robot::WallResponse>,
+    pub(crate) response: Option<description::WallResponse>,
     pub(crate) code: Option<u16>,
     pub(crate) dirty: bool,
 }
@@ -23,11 +23,11 @@ impl Default for Wall {
 }
 
 impl Wall {
-    pub(crate) fn for_robot(robot: &robot::Robot) -> Self {
+    pub(crate) fn for_robot(robot: &description::Robot) -> Self {
         Self::new(robot.model.sensors.iter().find_map(|s| s.wall.clone()))
     }
 
-    pub fn new(response: Option<robot::WallResponse>) -> Self {
+    pub fn new(response: Option<description::WallResponse>) -> Self {
         Self { response, code: None, dirty: true }
     }
 

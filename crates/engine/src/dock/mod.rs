@@ -3,7 +3,7 @@
 //! is at floor level in the middle of the back edge, not the robot pose.
 pub(crate) mod ir_paths;
 
-use crate::{scene::geometry_files::GroundSpec, physics::Body, sensors::battery, robot};
+use crate::{scene::geometry_files::GroundSpec, physics::Body, sensors::battery, description};
 use rapier3d_f64::prelude::{Pose, Rotation, Vector};
 use roxmltree::Node;
 use std::path::PathBuf;
@@ -113,13 +113,13 @@ pub(crate) fn chassis(body: &Body, shell_x: f64) -> Pose {
 impl Dock {
     #[cfg(test)]
     pub fn load(spec: &GroundSpec, world_in_map: Pose) -> Result<Option<Self>, String> {
-        Self::load_for(spec, world_in_map, robot::s50())
+        Self::load_for(spec, world_in_map, description::s50())
     }
 
     pub(crate) fn load_for(
         spec: &GroundSpec,
         world_in_map: Pose,
-        robot: &robot::Robot,
+        robot: &description::Robot,
     ) -> Result<Option<Self>, String> {
         let Some(placement) = &spec.dock else {
             return Ok(None);

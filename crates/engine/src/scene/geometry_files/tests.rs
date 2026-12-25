@@ -193,7 +193,7 @@ fn floor_regions_load_with_the_scene_and_are_no_relief() {
     let ground = load(&files("alone", true, carpet)).unwrap().unwrap();
     assert!(ground.relief.is_none());
     assert_eq!(ground.regions.len(), 1);
-    assert_eq!(ground.regions[0].friction, crate::robot::s50().model.floor_friction.iter().find(|s| s.0 == "low_pile_carpet").unwrap().1[0]);
+    assert_eq!(ground.regions[0].friction, crate::description::s50().model.floor_friction.iter().find(|s| s.0 == "low_pile_carpet").unwrap().1[0]);
     // With relief beside them, the relief as before.
     let tiles = r#"<tiles zones="A" x="0" y="0" dx=".6" dy=".6" depth=".00006" span=".018" stagger="0"/>"#;
     let ground = load(&files("tiles", true, &format!("{tiles}{carpet}"))).unwrap().unwrap();

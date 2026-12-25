@@ -6,7 +6,7 @@ const S50: &str = include_str!("../../../../../robots/s50/robot.sdf");
 
 #[test]
 fn revision_strap_drives_both_levels_and_leaves_an_unwired_profile_alone() {
-    let pinout = Pinout::resolve(crate::robot::s50()).unwrap();
+    let pinout = Pinout::resolve(crate::description::s50()).unwrap();
     let mut chip = F103::default();
     chip.mcu.init();
     let tag = "<sim:revision>0</sim:revision>";
@@ -25,7 +25,7 @@ fn revision_strap_drives_both_levels_and_leaves_an_unwired_profile_alone() {
 fn contacts_reach_their_inputs() {
     let mut chip = F103::default();
     chip.mcu.init();
-    let robot = crate::robot::s50();
+    let robot = crate::description::s50();
     let pinout = Pinout::resolve(robot).unwrap();
     let mut button = SwitchesAndKeys::default();
     restore(&mut chip, &pinout, robot, &button);
@@ -45,7 +45,7 @@ fn contacts_reach_their_inputs() {
 
 #[test]
 fn switch_contacts_drive_the_described_inputs_at_their_active_level() {
-    let robot = crate::robot::s50();
+    let robot = crate::description::s50();
     let pinout = Pinout::resolve(robot).unwrap();
     let mut chip = F103::default();
     chip.mcu.init();

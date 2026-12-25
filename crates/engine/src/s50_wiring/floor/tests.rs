@@ -7,7 +7,7 @@ fn pd15_service_pwm_follows_remap_and_yields_to_gpio() {
     let mut chip = F103::default();
     chip.mcu.init();
     let mut floor = Floor::default();
-    let pinout = Pinout::resolve(crate::robot::s50()).unwrap();
+    let pinout = Pinout::resolve(crate::description::s50()).unwrap();
     let mut levels = |chip: &mut F103| {
         update(chip, &pinout, &mut floor, [true, false, true, true, true, true, true, true]);
         [(2, 5), (0, 4)].map(|(port, pin)| chip.mcu.sys().p.gpio.borrow().analog_pin_value(port, pin).unwrap())

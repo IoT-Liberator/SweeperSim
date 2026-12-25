@@ -35,11 +35,11 @@ pub(crate) use session_loop::Manner;
 /// Guest code per AP slice, for emulated sessions (`BoardOptions::ap_speed`).
 pub use crate::processor::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
-pub use crate::robot::ImageKind;
+pub use crate::description::ImageKind;
 
 use crate::derived::Berth;
 use crate::session::*;
-use crate::robot::{ProcessorSpec, Role, Robot, Topology};
+use crate::description::{ProcessorSpec, Role, Robot, Topology};
 use crate::robot_classes::{roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
 use handle::{Handle, HandleParts};
 use std::{
@@ -151,7 +151,7 @@ pub(crate) fn on_slots(id: &str, slots: &[String; 2]) -> String {
 
 /// The emulated board's two slots; its own names for a robot without them.
 pub(crate) fn board_slots(robot: &Robot) -> [String; 2] {
-    <[String; 2]>::try_from(crate::robot::lanes(&robot.processors)).unwrap_or_else(|_| ["ap".into(), "mcu".into()])
+    <[String; 2]>::try_from(crate::description::lanes(&robot.processors)).unwrap_or_else(|_| ["ap".into(), "mcu".into()])
 }
 
 fn slots(execution: Execution, names: &[String; 2]) -> BTreeMap<SlotId, SlotCapabilities> {
@@ -193,7 +193,7 @@ fn native_for(robot: &Robot) -> Capabilities {
             .iter()
             .map(|key| channel(&format!("panel.key.{key}"), None, ChannelKind::DigitalLine, false))
             // What a firmware library prints.
-            .chain(crate::robot::lanes(&robot.processors).iter().map(String::as_str).chain([crate::robot::ALL]).map(
+            .chain(crate::description::lanes(&robot.processors).iter().map(String::as_str).chain([crate::description::ALL]).map(
                 |slot| channel(&format!("{slot}.console"), None, ChannelKind::ByteStream(Direction::Tx), false),
             ))
             .collect(),
@@ -379,7 +379,7 @@ pub fn check_scene_geometry(
 }
 
 /// The one-line rule for a `--robot` value, for help texts.
-pub const ROBOT_RULE: &str = crate::robot::RULE;
+pub const ROBOT_RULE: &str = crate::description::RULE;
 
 /// What a test bench states about a robot model it was given.
 #[derive(Clone, Debug, PartialEq)]
@@ -418,13 +418,13 @@ pub struct RobotFacts {
 
 /// What the description `value` names says, for a test bench.
 pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
-    let choice = crate::robot::resolve_value(value)?;
+    let choice = crate::description::resolve_value(value)?;
     let robot = &choice.robot;
     Ok(RobotFacts {
         id: choice.id().to_string(),
         profile: robot.model.profile,
-        slots: crate::robot::lanes(&robot.processors),
-        board: crate::robot::emulated(robot),
+        slots: crate::description::lanes(&robot.processors),
+        board: crate::description::emulated(robot),
         direct: robot.topology() == Topology::Direct,
         radius_m: robot.radius,
         lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),
@@ -454,11 +454,11 @@ pub fn firmware_names(value: Option<&str>) -> Result<String, String> {
     for (name, unit, value) in names::figures(robot, &[]) {
         text += &format!("  {name} {value} {unit}\n");
     }
-    let processors = crate::robot::lanes(&robot.processors)
+    let processors = crate::description::lanes(&robot.processors)
         .into_iter()
         .filter_map(|lane| robot.processors.iter().find(|p| p.name == lane))
         .map(|p| (p.name.as_str(), p.role))
-        .chain([(crate::robot::ALL, crate::robot::Role::Both)]);
+        .chain([(crate::description::ALL, crate::description::Role::Both)]);
     for (processor, role) in processors {
         text += &format!("processor {processor}\n");
         for input in names::inputs(robot, role) {
@@ -494,9 +494,9 @@ pub fn read_firmware(libraries: &[PathBuf]) -> Vec<ExampleFirmware> {
 /// whole robot. Nothing is offered for a robot that does not load.
 pub fn offered_firmware(value: &str, libraries: &[ExampleFirmware]) -> BTreeMap<String, PathBuf> {
     let value = value.strip_prefix("builtin:").unwrap_or(value);
-    let Ok(choice) = crate::robot::resolve_value(value) else { return BTreeMap::new() };
+    let Ok(choice) = crate::description::resolve_value(value) else { return BTreeMap::new() };
     let robot = &choice.robot;
-    let lanes = crate::robot::lanes(&robot.processors);
+    let lanes = crate::description::lanes(&robot.processors);
     let is = |processors: &str, name: &str| processors.split_whitespace().any(|p| p == name);
     let for_this_board = libraries.iter().find(|library| {
         let board = robot.board.as_deref().unwrap_or_default();
@@ -508,15 +508,15 @@ pub fn offered_firmware(value: &str, libraries: &[ExampleFirmware]) -> BTreeMap<
     // With one processor, "all" is that one.
     let slot = match &lanes[..] {
         [only] => only.as_str(),
-        _ => crate::robot::ALL,
+        _ => crate::description::ALL,
     };
-    let whole = libraries.iter().find(|l| l.boards.is_none() && is(&l.processors, crate::robot::ALL));
+    let whole = libraries.iter().find(|l| l.boards.is_none() && is(&l.processors, crate::description::ALL));
     whole.map(|library| (slot.to_string(), library.file.clone())).into_iter().collect()
 }
 
 /// The robot `value` names, else the first of the registry.
-fn chosen(value: Option<&str>) -> Result<crate::robot::Selected, String> {
-    crate::robot::resolve_value(value.unwrap_or(crate::robot::default_id()))
+fn chosen(value: Option<&str>) -> Result<crate::description::Selected, String> {
+    crate::description::resolve_value(value.unwrap_or(crate::description::default_id()))
 }
 
 /// The model a session configuration carries for a `--robot` value: its id
@@ -525,7 +525,7 @@ pub fn robot_model(value: Option<&str>) -> Result<RobotModel, String> {
     chosen(value).map(|selected| model_of(&selected))
 }
 
-fn model_of(selected: &crate::robot::Selected) -> RobotModel {
+fn model_of(selected: &crate::description::Selected) -> RobotModel {
     RobotModel { id: selected.id().to_string(), sdf: PathBuf::from(&selected.source), model_config: None }
 }
 
@@ -620,7 +620,7 @@ impl EngineHost {
         }
         // A session's model belongs to it: read it once.
         let source = config.robot.sdf.to_string_lossy();
-        let choice = crate::robot::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source))
+        let choice = crate::description::resolve_value(source.strip_prefix("builtin:").unwrap_or(&source))
             .map_err(|detail| SessionError::InvalidArgument { detail })?;
         if choice.id() != config.robot.id {
             return unsupported("create", format!("robot id {} does not match its SDF {}", config.robot.id, source));
@@ -997,7 +997,7 @@ fn kind_of(image: &SlotImage) -> ImageKind {
 }
 
 fn check_set(robot: &Robot, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<()> {
-    crate::robot::check(robot, filled).map_err(|r| SessionError::Refused { code: r.code, detail: r.detail })
+    crate::description::check(robot, filled).map_err(|r| SessionError::Refused { code: r.code, detail: r.detail })
 }
 
 /// Whether the robot `value` names may run with `filled`, a kind for each
@@ -1008,8 +1008,8 @@ pub fn check(value: &str, filled: &BTreeMap<&str, ImageKind>) -> SessionResult<(
 }
 
 fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
-    let wired = crate::robot::board_wired(robot);
-    crate::robot::lanes(&robot.processors)
+    let wired = crate::description::board_wired(robot);
+    crate::description::lanes(&robot.processors)
         .into_iter()
         .filter_map(|name| robot.processors.iter().find(|p| p.name == name))
         .map(|p| ProcessorInfo {
@@ -1020,16 +1020,16 @@ fn processor_info(robot: &Robot) -> Vec<ProcessorInfo> {
                 Role::Navigation | Role::Neither => "navigation",
             },
             chip: (p.chip != "unknown").then(|| p.chip.clone()),
-            core: crate::robot::core(&p.chip),
-            linux: crate::robot::runs_linux(p),
-            images: if wired { crate::robot::image_forms(&p.chip) } else { &[] },
+            core: crate::description::core(&p.chip),
+            linux: crate::description::runs_linux(p),
+            images: if wired { crate::description::image_forms(&p.chip) } else { &[] },
         })
         .collect()
 }
 
 fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
     let mut native = native_for(robot);
-    if crate::robot::board_wired(robot) && robot.topology() == Topology::Distributed {
+    if crate::description::board_wired(robot) && robot.topology() == Topology::Distributed {
         let emulated = emulated_for(&board_slots(robot), None);
         native.channels.extend(emulated.channels);
         native.signals.extend(emulated.signals);
@@ -1047,11 +1047,11 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
         geometry: robot.geometry(),
         profile: robot.model.profile,
         processors: processor_info(robot),
-        choices: crate::robot::choices(robot)
+        choices: crate::description::choices(robot)
             .into_iter()
             .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())
             .collect(),
-        libraries_only: crate::robot::libraries_only(robot),
+        libraries_only: crate::description::libraries_only(robot),
         buttons: robot.buttons(),
     }
 }
@@ -1059,8 +1059,8 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
 impl SessionHost for EngineHost {
     fn catalog(&self, extra: &[PathBuf]) -> SessionResult<Vec<RobotDescriptor>> {
         let extra = extra.iter().map(|path| path.to_string_lossy());
-        crate::robot::builtin_model_ids().iter().map(|id| (*id).into()).chain(extra).map(|value| {
-            match crate::robot::resolve_value(&value) {
+        crate::description::builtin_model_ids().iter().map(|id| (*id).into()).chain(extra).map(|value| {
+            match crate::description::resolve_value(&value) {
                 Ok(found) => Ok(describe(model_of(&found), &found.robot)),
                 Err(message) => invalid(message),
             }

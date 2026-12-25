@@ -7,8 +7,8 @@ use super::{SwitchbotK10Plus, Told, Truth};
 use crate::{
     physics::{disturbances::Disturbance, SPAN},
     processor::{rk3308, Inspect, Inspected},
-    robot::Role,
-    robot::Robot as Description,
+    description::Role,
+    description::Robot as Description,
     robot_classes::{image_lock::ImageLock, Advanced, Happening, InputError, Observed, Processors, Robot, Setup, IMAGE_BUTTONS},
     session::*,
     tick,

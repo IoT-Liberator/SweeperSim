@@ -267,7 +267,7 @@ fn cleaning_at_a_close_wall_has_no_motor_errors() {
         external: false,
         image: std::env::var_os("SWEEPERSIM_FIRMWARE").unwrap().into(), ram_kib: 64,
     };
-    let mut b = McuHalf::load(&opts, crate::robot::s50().clone()).unwrap();
+    let mut b = McuHalf::load(&opts, crate::description::s50().clone()).unwrap();
     b.drive(0.05, 0.0);
     let mut wire = sweepersim_s50_serial_link::Decoder::default();
     let (mut close, mut running) = (0, 0);
@@ -665,7 +665,7 @@ fn write_the_duty_trace_fixture() {
 fn a_recorded_trace_replays_to_the_printed_pose() {
     let (writes, end) = scenario();
     let trace = recorded(&writes, end);
-    let report = crate::physics::duty_replay::replay(&trace, None, crate::robot::s50().clone()).unwrap();
+    let report = crate::physics::duty_replay::replay(&trace, None, crate::description::s50().clone()).unwrap();
     assert_eq!(report.mismatches, 0, "{report:?}");
     assert!(report.spans >= 330 && report.elided > 0, "{report:?}");
     // The pose does move: the pulses twist the robot, the drive moves it.
@@ -680,7 +680,7 @@ fn a_recorded_trace_replays_to_the_printed_pose() {
     }).unwrap();
     let other = trace.replacen(line, &line.replacen(" 0.7 0.4 ", " 0.7 0.41 ", 1), 1);
     assert_ne!(other, trace);
-    assert!(crate::physics::duty_replay::replay(&other, None, crate::robot::s50().clone()).unwrap().mismatches > 0);
+    assert!(crate::physics::duty_replay::replay(&other, None, crate::description::s50().clone()).unwrap().mismatches > 0);
 }
 
 #[test]
@@ -690,7 +690,7 @@ fn a_recorded_trace_replays_to_the_printed_pose() {
 )]
 fn the_committed_trace_replays_to_the_printed_pose() {
     let trace = include_str!("../../../../../testdata/duty-trace-bench.txt");
-    let report = crate::physics::duty_replay::replay(trace, None, crate::robot::s50().clone()).unwrap();
+    let report = crate::physics::duty_replay::replay(trace, None, crate::description::s50().clone()).unwrap();
     #[cfg(not(any(
         all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
         all(target_arch = "x86_64", target_os = "linux", target_env = "gnu")
@@ -923,10 +923,10 @@ fn attach_clearance_uses_the_board_profiles_collision_height() {
     };
     // A 15 cm gap admits the regular body. Raise only the test profile's
     // collision volume, retaining the same radius, start and room.
-    let mut high = crate::robot::resolve_value("roborock_s50").unwrap().robot;
+    let mut high = crate::description::resolve_value("roborock_s50").unwrap().robot;
     high.model.links[0].pose[2] += 0.12;
     let result = attach(high.into());
-    let regular = attach(crate::robot::s50().clone());
+    let regular = attach(crate::description::s50().clone());
     std::fs::remove_file(soft).unwrap();
     regular.unwrap();
     assert_eq!(result.unwrap_err(), "scene start overlaps obstacle or boundary");

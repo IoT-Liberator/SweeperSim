@@ -11,7 +11,7 @@ fn seat<'a>(robot: &'a Robot, processor: &'a str, role: Role) -> Seat<'a> {
 /// start.
 #[test]
 fn two_processors_share_no_static() {
-    let robot = crate::robot::s50().clone();
+    let robot = crate::description::s50().clone();
     let file = test_library("counter");
     let starts = |processor, role| {
         let mut firmware = Firmware::start(&file, &seat(&robot, processor, role), None).unwrap();
@@ -31,7 +31,7 @@ fn two_processors_share_no_static() {
 /// What a library says about itself or does wrong becomes one sentence.
 #[test]
 fn a_library_that_cannot_run_is_refused_with_a_sentence() {
-    let robot = crate::robot::s50().clone();
+    let robot = crate::description::s50().clone();
     let file = test_library("counter");
     let refused = |processor| Firmware::start(&file, &seat(&robot, processor, Role::Motion), None).err().unwrap();
     assert_eq!(refused("all"), format!("{} can be ap or mcu, not all.", file.display()));

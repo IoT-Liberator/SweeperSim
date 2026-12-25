@@ -85,7 +85,7 @@ const FAILS_TO_CLOSE: Class = class(|setup| fake(setup, FakeFault::Closing));
 
 fn plan(class: &'static Class, end: Option<u64>) -> RobotPlan {
     let setup = |readouts| {
-        let robot = Arc::new(crate::robot::s50().clone().as_ref().clone());
+        let robot = Arc::new(crate::description::s50().clone().as_ref().clone());
         let config = SceneConfig { asset: "unused".into(), start: StartPose::Dock };
         Setup {
             processors: Processors::Images { robot, images: BTreeMap::new(), seed: 0 },
@@ -148,7 +148,7 @@ fn handle_planned(capabilities: Capabilities, end: Option<u64>, plan: RobotPlan)
         start: Pose { position_m: [0.0; 3], rpy_rad: [0.0; 3] },
         telemetry: None,
         readouts: Default::default(),
-        processors: crate::robot::resolve_value("roborock_s50").unwrap().robot.processors,
+        processors: crate::description::resolve_value("roborock_s50").unwrap().robot.processors,
         floors: Vec::new(),
     })
 }
@@ -490,7 +490,7 @@ fn a_model_reports_its_canonical_id_and_source() {
 
 #[test]
 fn a_catalog_lists_only_the_channels_of_slots_the_robot_has() {
-    let mut robot = crate::robot::resolve_value("roborock_s50").unwrap().robot;
+    let mut robot = crate::description::resolve_value("roborock_s50").unwrap().robot;
     robot.processors[0].name = "linux".into();
     robot.processors[1].name = "motion".into();
     let listed = describe(robot_model(None).unwrap(), &robot);
@@ -535,7 +535,7 @@ fn the_catalog_lists_every_robot_with_its_geometry() {
     let file = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/robot.sdf"));
     let listed = EngineHost::new(HostSettings::default()).catalog(std::slice::from_ref(&file)).unwrap();
     let ids: Vec<&str> = listed.iter().map(|r| r.model.id.as_str()).collect();
-    let built_in = crate::robot::builtin_model_ids();
+    let built_in = crate::description::builtin_model_ids();
     assert_eq!(ids[..built_in.len()], *built_in);
     assert_eq!(ids[built_in.len()..], ["roborock_s50"]);
     assert_eq!(listed[built_in.len()].model.sdf, file);
@@ -581,7 +581,7 @@ fn an_emulated_session_stamps_exact_times() {
 
 /// The clock of an S50 with libraries after `ms` steps.
 fn clock(ms: u64) -> Clock {
-    crate::robot_classes::library_clock(ms, &crate::robot::s50().processors)
+    crate::robot_classes::library_clock(ms, &crate::description::s50().processors)
 }
 
 #[test]
@@ -742,7 +742,7 @@ fn an_option_nothing_reads_is_refused_by_name() {
     assert_eq!(single.board, BoardOptions::default());
     // Its processor runs only where the computer can virtualise an ARM64 one.
     let made = host.create(SessionRole::Independent, single).is_ok();
-    assert_eq!(made, crate::robot::virtualises_arm64());
+    assert_eq!(made, crate::description::virtualises_arm64());
     let mut board = emulated;
     request_board_features(&mut board, true, VirtualTime(20 * MS));
     assert!(board.board.board_access && board.board.start_press_at.is_some());
@@ -764,7 +764,7 @@ fn the_catalog_tells_the_keys_and_what_an_image_shows() {
     assert!(ap.images.iter().all(|form| form.robot_map && form.console_input));
     assert_eq!(k10.processors.len(), 1, "the radio is no processor to fill");
     let forms = k10.processors[0].images;
-    if crate::robot::virtualises_arm64() {
+    if crate::description::virtualises_arm64() {
         assert_eq!(forms.len(), 1);
         assert_eq!((forms[0].files, forms[0].robot_map, forms[0].console_input), (&["flash_image"][..], false, false));
         assert_eq!(k10.libraries_only, None);

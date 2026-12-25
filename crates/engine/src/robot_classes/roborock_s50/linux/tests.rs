@@ -9,7 +9,7 @@ fn explicitly_supplied_image_keeps_its_bytes_and_length_checks() {
     std::fs::create_dir_all(&root).unwrap();
     let file = root.join("custom");
     let config = Config {
-        robot: crate::robot::s50().clone(),
+        robot: crate::description::s50().clone(),
         library: None, paced_link: false,
         boot: BootSource::Directory(root.clone()), kernel: Some(file.clone()), scene: String::new(),
         magnetic_field_ut: None, unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(),
@@ -69,7 +69,7 @@ fn diagnostic_copy_in_the_stock_slot_is_refused() {
     let root = std::env::temp_dir().join(format!("sweepersim-synthetic-kernel-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let config = Config {
-        robot: crate::robot::s50().clone(),
+        robot: crate::description::s50().clone(),
         library: None, paced_link: false,
         boot: BootSource::Directory(root.clone()), kernel: None, scene: String::new(), magnetic_field_ut: None,
         unicorn_lib: PathBuf::new(), shim_dir: PathBuf::new(), worker: None, end: None,
@@ -176,7 +176,7 @@ fn ray(bin: u64, distance: f64) -> RaySample {
 
 #[test]
 fn cap_holes_keep_lds_slots_checksums_and_observer_ticks() {
-    let robot = crate::robot::resolve_value("roborock_s50").unwrap().robot;
+    let robot = crate::description::resolve_value("roborock_s50").unwrap().robot;
     let mut lidar = crate::sensors::lidar::Lidar::new(5, 5, 1., "######...##...##...######",
         [2.5, 2.5, 0.], 0, [0.; 3]).unwrap().with_sensor(robot.scanner())
         .with_ground_for(&crate::scene::geometry_files::GroundSpec::default(), &robot).unwrap();
@@ -679,7 +679,7 @@ fn robot_map_lines_say_changes_once_and_send_only_new_path_points() {
 #[test]
 fn the_power_controller_reads_back_as_one_s50_does() {
     let mut p = sweepersim_chip_allwinner_r16::axp::Axp22x::default();
-    let described = &crate::robot::s50().circuits;
+    let described = &crate::description::s50().circuits;
     let (_, pmic) = described.iter().find(|(_, circuit)| circuit.part == "axp22x").unwrap();
     for (reg, value) in &pmic.options {
         let byte = |text: &str| u8::from_str_radix(&text[2..], 16).unwrap();

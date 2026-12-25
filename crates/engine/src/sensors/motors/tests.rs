@@ -8,7 +8,7 @@ fn cleaning() -> Drive {
 
 #[test]
 fn a_fan_turns_without_a_chip() {
-    let mut f = Feedback::new(crate::robot::s50().clone(), 0);
+    let mut f = Feedback::new(crate::description::s50().clone(), 0);
     let drive = Drive { fan_powered: true, cleaning: [0.6, 0.0, 0.0], ..Default::default() };
     for _ in 0..400 {
         f.sample(&drive, &Load::default());
@@ -50,7 +50,7 @@ fn brush_reversal_draws_more_than_steady_running() {
 #[test]
 fn shaft_energy_obeys_voltage_under_load_and_when_disabled() {
     let mut f = Feedback::default();
-    let c = crate::robot::s50().motor_feedback.as_ref().unwrap().cleaning.unwrap();
+    let c = crate::description::s50().motor_feedback.as_ref().unwrap().cleaning.unwrap();
     let energy = |speed: [f64; 3]| (0..3).map(|i| 0.5 * c.inertia[i] * speed[i].powi(2)).sum::<f64>();
     let mut trial = |drive: &Drive, v, contact| {
         for _ in 0..500 {
@@ -79,12 +79,12 @@ fn shaft_energy_obeys_voltage_under_load_and_when_disabled() {
 
 #[test]
 fn shaft_stall_recovery_and_fan_airflow_use_separate_loads() {
-    let model = crate::robot::s50().motor_feedback.as_ref().unwrap();
+    let model = crate::description::s50().motor_feedback.as_ref().unwrap();
     let mut c = model.cleaning.unwrap();
     for i in 0..3 {
         let rated = model.counts[i].map(|n| n * model.current_ma.unwrap()[i+2] / 4096. / 1000.);
         let mut speed = 0.;
-        let mut run = |spec: &crate::robot::CleaningDrives, duty| {
+        let mut run = |spec: &crate::description::CleaningDrives, duty| {
             let mut amps = 0.;
             for _ in 0..1200 {
                 amps = rotor_step(&mut speed, spec, i, rated, duty, spec.reference_v, 1.).0;

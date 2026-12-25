@@ -2,7 +2,7 @@
 use super::{ChannelDescriptor, Pose, VirtualDuration, VirtualTime};
 use crate::{
     host::{ApSpeed, LinkConfig, MagneticField},
-    robot::ImageKind,
+    description::ImageKind,
 };
 use std::{collections::BTreeMap, num::NonZeroU64, path::PathBuf};
 

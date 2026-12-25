@@ -3,7 +3,7 @@
 //! Only the latest committed physics observation reaches the AP worker.
 //! The field is uniform, so a sensor's translation cancels out.
 
-use crate::robot::{rotation, Qmc, Robot, Role};
+use crate::description::{rotation, Qmc, Robot, Role};
 use crate::scene::grid_boxes::MagneticField;
 use sweepersim_worker_link::circuit::Circuit;
 

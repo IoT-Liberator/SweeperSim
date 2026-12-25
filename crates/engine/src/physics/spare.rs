@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// What a run gives the thread that will be its physics.
 pub(super) struct Run {
-    pub robot: std::sync::Arc<robot::Robot>,
+    pub robot: std::sync::Arc<description::Robot>,
     pub readouts: std::sync::Arc<Readouts>,
     pub bench: bool,
     pub requests: mpsc::Receiver<Request>,
@@ -18,13 +18,13 @@ pub(super) struct Run {
 /// A physics thread with the body of `model` settled, waiting for its run. It
 /// ends if it is dropped.
 pub(crate) struct Waiting {
-    model: robot::Model,
+    model: description::Model,
     run: mpsc::Sender<Run>,
     thread: thread::JoinHandle<()>,
 }
 
 impl Waiting {
-    pub(super) fn spawn(model: robot::Model) -> Self {
+    pub(super) fn spawn(model: description::Model) -> Self {
         let (run, given) = mpsc::channel::<Run>();
         let of = model.clone();
         let thread = thread::Builder::new()
@@ -81,7 +81,7 @@ impl Spare {
     }
 
     /// The waiting one if its body is of `model`, else a new one.
-    pub(super) fn take_or_spawn(&self, model: &robot::Model) -> Waiting {
+    pub(super) fn take_or_spawn(&self, model: &description::Model) -> Waiting {
         self.take(model).unwrap_or_else(|| {
             #[cfg(test)]
             COLD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -90,7 +90,7 @@ impl Spare {
     }
 
     /// The waiting one, if its body is of `model`.
-    pub(crate) fn take(&self, model: &robot::Model) -> Option<Waiting> {
+    pub(crate) fn take(&self, model: &description::Model) -> Option<Waiting> {
         self.0
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -98,7 +98,7 @@ impl Spare {
     }
 
     /// Settle a body of `model` for the next run.
-    pub(super) fn prepare(&self, model: robot::Model) {
+    pub(super) fn prepare(&self, model: description::Model) {
         let mut waiting = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if waiting.as_ref().map_or(true, |w| w.model != model) {
             *waiting = Some(Waiting::spawn(model));
@@ -112,8 +112,8 @@ mod tests {
 
     #[test]
     fn the_next_body_is_settled_ahead_for_the_same_model_alone() {
-        let s50 = robot::s50().model.clone();
-        let other = crate::robot::resolve_value("roborock_s6_pure")
+        let s50 = description::s50().model.clone();
+        let other = crate::description::resolve_value("roborock_s6_pure")
             .unwrap()
             .robot
             .model;
