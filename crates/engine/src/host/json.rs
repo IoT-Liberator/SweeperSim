@@ -283,11 +283,12 @@ pub fn estimate(estimate: &FirmwareEstimate) -> String {
         .finish()
 }
 
-/// One retained event as a record of the newline-delimited output.
-pub fn event(entry: &EventEntry) -> String {
+/// One retained event as a record of the newline-delimited output, which
+/// numbers it `seq`.
+pub fn event(entry: &EventEntry, seq: u64) -> String {
     let mut object = Object::new()
         .str("record", "event")
-        .int("seq", entry.cursor.next)
+        .int("seq", seq)
         .int("t_ns", entry.stamp.time.0)
         .str("timing", timing(entry.timing));
     if let Some(local) = &entry.local {

@@ -17,12 +17,23 @@ are private data and no app deletes a finished one. `sweepersim run` and
 The extra channels exist for board runs only; firmware library runs write
 `RSimTLM1`. Linux and Windows ignore the environment variable.
 
-On Linux and Windows a recording is two files: beside `NAME.tlm` the events of
-the run are written as `NAME.jsonl`, in the format of `sweepersim run --output`.
-A name without `.tlm` gets `.jsonl` added. Both files must be new.
+A recording is two files:
 
-On macOS each run gets `linux-UUID.tlm` beside its recording
-`linux-UUID.jsonl`, the lines the command line writes, in
+- `NAME.tlm` holds sampled state: pose, physics, wheels, IMU words, digital
+  levels, MCU resets and, with the extra channels, power and compass readings
+  (see [File format](#file-format)). It holds no bytes of a serial or SPI bus.
+- `NAME.jsonl` holds the run's events: what `sweepersim run --output` writes
+  without `--trace`, among them state changes, console and engine lines, signals,
+  poses, faults and inputs.
+
+What `--trace` adds (bus transfers, and the lidar frames of firmware libraries)
+is in neither file, whether or not an app's window shows it. To keep it, use
+`sweepersim run --trace --output`.
+
+On Linux and Windows a name without `.tlm` gets `.jsonl` added for the events.
+Both files must be new.
+
+On macOS each run gets `linux-UUID.tlm` and `linux-UUID.jsonl` in
 `~/Library/Application Support/org.iot-liberator.sweepersim/recordings/`. Another
 folder, first match wins: the variable `SWEEPERSIM_RECORDINGS_DIR` at launch;
 `defaults write org.iot-liberator.sweepersim RecordingsDirectory /path/to/folder`;

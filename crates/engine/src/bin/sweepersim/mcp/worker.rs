@@ -175,7 +175,7 @@ fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) -> Option<Val
         Event::Channel { id, value: ChannelValue::Bytes(bytes) } => json!({"kind":"uart","channel":id.0,
             "hex":bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()}),
         Event::Channel { .. } => {
-            let mut all: Value = serde_json::from_str(&host_json::event(entry)).ok()?;
+            let mut all: Value = serde_json::from_str(&host_json::event(entry, entry.cursor.next)).ok()?;
             let object = all.as_object_mut()?;
             for k in ["record", "seq", "t_ns", "type"] {
                 object.remove(k);

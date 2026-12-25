@@ -685,7 +685,9 @@ struct SessionChecks {
     precondition(run.scanner == .stopped && run.scanBeams.isEmpty)
     precondition(!run.mcuLog.isEmpty && run.liveLedPwmPct != nil)
     let traced = run.mcuRecording
-    precondition(text.contains(#""type":"tracing","on":true"#) && run.mcuTransfers == traced.total)
+    // Traced for the analyzer, recorded as a run that is not.
+    let asked = [#""type":"tracing""#, #""type":"channel""#, "MCU_EVENTS", "LINUX_EVENTS", "PANEL_HIGH_PCT"]
+    precondition(asked.filter(text.contains).isEmpty && run.mcuTransfers == traced.total)
     for channel in [Channel.console, .tx, .rx, .spi, .drdy] {
       let list = traced.channels[channel] ?? []
       precondition(!list.isEmpty, channel.title)

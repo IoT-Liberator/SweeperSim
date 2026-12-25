@@ -15,6 +15,11 @@ pub struct EventFile<W> {
     cursor: Option<Cursor>,
     written: u64,
     skipped: u64,
+    /// An app's recording, which does not say when its views began to trace
+    /// or ceased to.
+    untraced: bool,
+    /// Events left out for that: those after them are numbered without them.
+    left_out: u64,
 }
 
 /// How a session stood when its recording ended, asked while it was there.
@@ -68,9 +73,14 @@ impl<W: Write> EventFile<W> {
             .int("seed", config.seed)
             .raw("capabilities", &json::capabilities(&info.capabilities))
             .finish();
-        let mut file = Self { out, cursor: None, written: 0, skipped: 0 };
+        let mut file = Self { out, cursor: None, written: 0, skipped: 0, untraced: false, left_out: 0 };
         writeln!(file.out, "{header}")?;
         Ok(file)
+    }
+
+    /// The recording of an app's run, which is that of the run untraced.
+    pub(crate) fn untraced(self) -> Self {
+        Self { untraced: true, ..self }
     }
 
     /// Write every event published since the last call, and show each to `seen`.
@@ -93,7 +103,12 @@ impl<W: Write> EventFile<W> {
             self.skipped += page.skipped;
             for entry in &page.items {
                 seen(entry);
-                writeln!(self.out, "{}", json::event(entry)).map_err(|e| format!("writing events: {e}"))?;
+                if self.untraced && matches!(entry.event, Event::Tracing(_)) {
+                    self.left_out += 1;
+                    continue;
+                }
+                let line = json::event(entry, entry.cursor.next - self.left_out);
+                writeln!(self.out, "{line}").map_err(|e| format!("writing events: {e}"))?;
                 self.written += 1;
             }
             self.cursor = Some(page.next);
@@ -117,6 +132,10 @@ impl<W: Write> EventFile<W> {
         (code, message): (i32, &str),
     ) -> io::Result<()> {
         let Closing { info, whole, last } = closing;
+        let counted = |interval: &MetricsInterval| {
+            let event_count = interval.event_count - self.left_out;
+            json::metrics(&MetricsInterval { event_count, ..interval.clone() })
+        };
         let summary = json::Object::new()
             .str("record", "summary")
             .int("id", key.id.serial())
@@ -125,8 +144,8 @@ impl<W: Write> EventFile<W> {
             .num("virtual_s", info.as_ref().map_or(0.0, |i| i.clock.committed.0 as f64 / 1e9))
             .num("wall_s", whole.as_ref().map_or(0.0, |m| m.wall_ns as f64 / 1e9))
             .opt("real_time_ratio", whole.as_ref().and_then(|m| m.real_time_ratio).map(json::number))
-            .opt("run", whole.as_ref().map(json::metrics))
-            .opt("last_interval", last.as_ref().map(json::metrics))
+            .opt("run", whole.as_ref().map(counted))
+            .opt("last_interval", last.as_ref().map(counted))
             .int("events_written", self.written)
             .int("events_skipped", self.skipped)
             .int("exit_code", code)
