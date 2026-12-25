@@ -19,10 +19,8 @@ enum Units {
   static func percent(_ duty: Double) -> String { fixed(duty * 100, 1) }
   static func rpm(_ turns: Double) -> String { fixed(turns, 0) }
   static func millimetres(_ mm: Double) -> String { fixed(mm, 2) }
-  /// The time of the 72 MHz `tick` in a run whose time began at the tick `zero`.
-  static func analyzerMilliseconds(_ tick: UInt64, zero: Int64) -> String {
-    fixed((Double(tick) - Double(zero)) / 72_000, 3)
-  }
+  /// The time of the run's 72 MHz `tick`.
+  static func analyzerMilliseconds(_ tick: UInt64) -> String { fixed(Double(tick) / 72_000, 3) }
 
   /// `value` to so many places, and no minus before a zero.
   static func fixed(_ value: Double, _ places: Int, signed: Bool = false) -> String {

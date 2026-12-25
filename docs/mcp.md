@@ -1,4 +1,4 @@
-# SweeperSim as an MCP server: a test bench for robot firmware
+# SweeperSim as an MCP server: a test bench for robot firmware(default 10; boards get six times that). A start gets 30 s more, the time a library may take to load. A start gets 30 s more, the time a library may take to load. |
 
 `sweepersim mcp` lets an AI agent, or any MCP client, develop robot vacuum
 firmware: build and load libraries, drive simulated time, read what the firmware
@@ -6,7 +6,7 @@ sees, judge the result against ground truth and keep a regression suite. It runs
 headless on the same engine as `sweepersim run` and the apps. The contract of a
 firmware library (inputs, outputs, timing, the link between processors,
 recording and replay) is [firmware-interface.md](firmware-interface.md)
-(resource `sweepersim://firmware-interface`).
+(resource `sweepersim:(default 10; boards get six times that). A start gets 30 s more, the time a library may take to load. |/firmware-interface`).
 
 Over MCP this page is resource `sweepersim://guide`.
 
@@ -30,7 +30,7 @@ the server finds beside its executable.
 | `--processor SLOT=library:FILE` | The owner's firmware libraries, repeatable, offered as `owner_SLOT`. |
 | `--unicorn-library F --shim-dir D [--unicorn-worker F]` | Enables emulated Linux. |
 | `--own-mcu-image FILE` | An MCU image the owner declares their own (repeatable), offered as `owner_mcu_image`, `owner_mcu_image2`, ... Only these can be read back with `mcu_inspect`. |
-| `--hang-timeout-s N` | Real seconds without progress before a firmware is killed, 1..600 (default 10; boards get six times that). |
+| `--hang-timeout-s N` | Real seconds without progress before a firmware is killed, 1..600 (default 10; boards get six times that). A start gets 30 s more, the time a library may take to load. |
 
 `--allow-code` runs the client's code with the owner's user rights. Each session
 runs in its own process, with a cleared environment, so a crash or hang does not

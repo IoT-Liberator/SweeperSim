@@ -83,10 +83,13 @@ the examples is offered too; [mcp.md](mcp.md) has the tools. `sweepersim mcp
 - **Time stands still inside a step, so never wait there.** `delay` or a loop on
   the clock never ends: return, and look again in the next step.
 - **One thread.** All calls of a session's libraries come from one thread and
-  never overlap. Each library is loaded on that thread too, so what runs at load
-  time (static initialisers, `DllMain`) runs there. A library that is loaded only
-  to ask what it is gets a call of `sweepersim_firmware` alone: neither loading
-  nor that function may count on a `start`.
+  never overlap.
+- **Loading.** What runs at load time (static initialisers, `DllMain`) runs on a
+  thread of its own, before those calls. A library that is loaded only to ask
+  what it is gets a call of `sweepersim_firmware` alone: neither loading nor that
+  function may count on a `start`. A load may take 30 s; after that the start
+  fails, and no run can start until SweeperSim is restarted, as a load that does
+  not end holds the system's loader.
 - **Ownership.** The engine owns all memory. The robot's data and storage are
   valid from `start` to `stop`, the step's input and output only during the call.
 - **Statics start fresh** at every start and are not shared between processors:

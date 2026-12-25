@@ -211,7 +211,7 @@ fn dispatch(args: &[String]) -> Exit {
         Some("mcp") => mcp::serve(&args[1..]),
         // Started by `mcp` only: one session in its own process.
         Some("mcp-worker") => {
-            std::process::exit(if mcp::worker::serve() == ExitCode::SUCCESS { 0 } else { 3 })
+            mcp::worker::end(if mcp::worker::serve() == ExitCode::SUCCESS { 0 } else { 3 })
         }
         Some("--help" | "-h" | "help") => {
             println!("{}", usage());
@@ -230,5 +230,9 @@ fn main() -> ExitCode {
     if outcome.code != 0 {
         eprintln!("sweepersim: {}", outcome.message);
     }
-    ExitCode::from(outcome.code.clamp(0, 255) as u8)
+    let code = outcome.code.clamp(0, 255);
+    // What is still buffered would be lost by leaving without exit handlers.
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    sweepersim_engine::host::leave_if_library_stuck(code);
+    ExitCode::from(code as u8)
 }

@@ -36,8 +36,6 @@ struct Told {
     refused: Option<(u64, String)>,
     /// What an app reads beside the events.
     readouts: Arc<Readouts>,
-    /// The AP and MCU tick of the instant the link opened, once known.
-    epochs: Option<(u64, u64)>,
 }
 
 impl Told {
@@ -74,10 +72,10 @@ impl Told {
     fn post(&mut self, report: &Report) {
         match report {
             Report::McuEvents { rows, epochs } => {
-                self.epochs = *epochs;
-                self.pins(rows);
+                self.run_began(linux::lead(*epochs));
+                self.readouts.posted.pins(rows);
             }
-            Report::LinuxEvents(rows) => self.pins(rows),
+            Report::LinuxEvents(rows) => self.readouts.posted.pins(rows),
             Report::Scan(rays) => self.readouts.posted.scan(rays),
             Report::Scanner { change: linux::Scanner::Data { on: false, .. }, .. } => self.readouts.posted.no_scan(),
             Report::Progress(progress) => self.readouts.posted.gap(progress.sync_gap_us / 1e3),
@@ -86,9 +84,12 @@ impl Told {
         }
     }
 
-    fn pins(&self, rows: &[[u64; 4]]) {
-        let epochs = self.epochs;
-        self.readouts.posted.pins(rows, |at| linux::moment(epochs, at).map_or(0, tick::ns));
+    /// Date what the MCU's clock says from where the run began on it, once the
+    /// link tells.
+    fn run_began(&self, lead: Option<i64>) {
+        if let Some(lead) = lead {
+            self.readouts.posted.run_began_at(lead);
+        }
     }
 
     fn counters(&self) -> Vec<(String, u64)> {
@@ -207,6 +208,8 @@ impl Running {
             board_view: options.board_view,
             battery_soc: setup.battery_soc,
         };
+        // The MCU runs its own start before the link opens, as the run begins.
+        setup.readouts.posted.run_began_at(linux::MCU_BOOT as i64);
         let halves = Halves::open(&config, publish, setup.telemetry.take(), |telemetry| {
             let Motion { firmware, library } = &motion;
             let robot = config.robot.clone();
@@ -238,7 +241,6 @@ impl Running {
                 show: false,
                 refused: None,
                 readouts: setup.readouts.clone(),
-                epochs: None,
             },
             opening: Vec::new(),
             end: setup.end,
@@ -275,6 +277,7 @@ impl Running {
         if more && halves.linux.ended() {
             more = halves.turn(&mut listener)?;
         }
+        told.run_began(halves.linux.mcu_lead());
         if !more {
             self.close(out)?;
         }

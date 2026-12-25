@@ -138,7 +138,7 @@ enum RobotCatalog {
 
   /// Every built-in robot, then those `extra` names.
   static func read(library: URL, extra: [String] = []) throws -> [Robot] {
-    guard let handle = dlopen(library.path, RTLD_NOW | RTLD_LOCAL),
+    guard let handle = AppLibrary.handle(library),
       let address = dlsym(handle, "sweepersim_catalog_v1")
     else { throw Failure(errorDescription: dlerror().map { String(cString: $0) } ?? library.path) }
     let call = unsafeBitCast(address, to: Call.self)

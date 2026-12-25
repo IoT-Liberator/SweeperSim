@@ -10,7 +10,7 @@ use sweepersim_engine::{host::PinRow, view::events_csv};
 /// produces tens of thousands a second.
 const HISTORY: usize = 2_000_000;
 
-/// One transfer: the MCU tick, the analyzer's channel, the value and the reply.
+/// One transfer: the run's tick, the analyzer's channel, the value and the reply.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Event(pub u64, pub usize, pub u64, pub u64);
 
@@ -19,7 +19,7 @@ pub(crate) struct Transfers {
     pub events: VecDeque<Event>,
     /// Transfers of each channel since the start.
     pub counts: [u64; CHANNEL_COUNT],
-    /// The spans (MCU ticks) in which the run was not asked for transfers.
+    /// The spans (the run's ticks) in which the run was not asked for transfers.
     pub gaps: Vec<(u64, Option<u64>)>,
 }
 
@@ -67,12 +67,16 @@ impl Transfers {
             if self.events.len() == HISTORY {
                 self.events.pop_front();
             }
-            self.events
-                .push_back(Event(row.tick, channel, row.value.into(), row.reply.into()));
+            self.events.push_back(Event(
+                crate::ticks(row.ns),
+                channel,
+                row.value.into(),
+                row.reply.into(),
+            ));
         }
     }
 
-    /// Note that transfers are asked for from the MCU tick `now`, or no more.
+    /// Note that transfers are asked for from the tick `now` on, or no more.
     pub(crate) fn mark_tracing(&mut self, on: bool, now: u64) {
         match self.gaps.last_mut() {
             Some(gap) if on && gap.1.is_none() => gap.1 = Some(now.max(gap.0)),
@@ -91,13 +95,31 @@ impl Transfers {
     }
 }
 
-pub(crate) fn csv<'a>(events: impl Iterator<Item = &'a Event>) -> String {
-    events_csv(events.map(|e| [e.0, e.1 as u64, e.2, e.3])).unwrap_or_default()
+/// The transfers, in the order of their ticks, as the CSV the analyzer
+/// exports. A span that was not recorded up to `end` is a row of no channel,
+/// with the tick at which recording began again.
+pub(crate) fn csv<'a>(
+    events: impl Iterator<Item = &'a Event>,
+    gaps: &[(u64, Option<u64>)],
+    end: u64,
+) -> String {
+    let mut spans = gaps.iter().filter(|g| g.0 <= end).peekable();
+    let span = |&(from, to): &(u64, Option<u64>)| [from, 0, to.unwrap_or(0), 0];
+    let mut rows = Vec::new();
+    for e in events {
+        while let Some(gap) = spans.next_if(|g| g.0 <= e.0) {
+            rows.push(span(gap));
+        }
+        rows.push([e.0, e.1 as u64, e.2, e.3]);
+    }
+    rows.extend(spans.map(span));
+    events_csv(rows.into_iter()).unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::strings as s;
 
     #[test]
     fn unrecorded_spans_open_and_close_once() {
@@ -113,8 +135,8 @@ mod tests {
     #[test]
     fn pins_are_counted_and_listed_by_the_channel_they_are_on() {
         let channels = ["mcu.usart1.tx", "ap.scanner", "ap.supply", "bumpers"].map(String::from);
-        let row = |tick, channel, value, reply| PinRow {
-            tick,
+        let row = |ns, channel, value, reply| PinRow {
+            ns,
             channel,
             value,
             reply,
@@ -139,8 +161,28 @@ mod tests {
             (1, 127, 1)
         );
         assert_eq!(transfers.events.len(), 3);
-        let text = csv(transfers.events.iter());
+        // The run's tick, not the processor's: 3 ns are no whole tick.
+        assert_eq!(transfers.events.back().map(|e| e.0), Some(1));
+        let text = csv(transfers.events.iter(), &[], u64::MAX);
         assert_eq!(text.lines().count(), 4);
         assert!(text.contains("LiDAR UART,1,127") && !text.contains("3300"));
+    }
+
+    #[test]
+    fn the_csv_says_what_the_screens_say() {
+        let events = [Event(72_000, 8, 1, 0), Event(360_000, 9, 2, 0)];
+        let gaps = [(144_000, Some(288_000)), (432_000, None), (900_000, None)];
+        let text = csv(events.iter(), &gaps, 720_000);
+        let lines: Vec<_> = text.lines().skip(1).collect();
+        let (keys, gap) = (s::analyzer_channel_buttons(), s::analyzer_not_recorded());
+        assert_eq!(
+            lines,
+            [
+                format!("72000,1.000000,{keys},1,0"),
+                format!("144000,2.000000,{gap},288000,"),
+                format!("360000,5.000000,{},2,0", s::analyzer_channel_bumper()),
+                format!("432000,6.000000,{gap},,"),
+            ]
+        );
     }
 }

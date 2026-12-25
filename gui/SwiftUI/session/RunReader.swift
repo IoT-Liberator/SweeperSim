@@ -23,9 +23,7 @@ struct RunUpdate: Sendable {
   var map: RobotMapModel?
   /// MCU transfers, while the run is traced and on an MCU alone.
   var transfers = [TraceLibrary.Row]()
-  /// The MCU's tick at which the run's time began, once a transfer says it.
-  var sessionZero: Int64?
-  /// The span of MCU ticks in which transfers were lost.
+  /// The span of ticks in which transfers were lost.
   var transfersLost: (from: UInt64, to: UInt64)?
   var physics = [PhysicsV1]()
   /// Physics samples that were lost.
@@ -207,13 +205,11 @@ struct RunTranslation {
         terminal!.take(UInt8(truncatingIfNeeded: row.value), into: &update.mcu)
         update.mcuWaiting = terminal!.waiting
       }
-      return TraceLibrary.Row(tick: row.tick, channel: UInt64(channel.rawValue), a: UInt64(row.value), b: UInt64(row.reply))
+      return TraceLibrary.Row(
+        tick: mcuTicks(ns: row.ns), channel: UInt64(channel.rawValue), a: UInt64(row.value), b: UInt64(row.reply))
     }
-    if let row = rows.first(where: { $0.ns > 0 }) {
-      update.sessionZero = Int64(row.tick) - Int64(mcuTicks(ns: row.ns))
-    }
-    if lost > 0, let first = rows.first { update.transfersLost = (lastTick, first.tick) }
-    if let last = rows.last { lastTick = last.tick }
+    if lost > 0, let first = rows.first { update.transfersLost = (lastTick, mcuTicks(ns: first.ns)) }
+    if let last = rows.last { lastTick = mcuTicks(ns: last.ns) }
   }
 
   mutating func take(console rows: [sweepersim_console_v1], _ update: inout RunUpdate) {

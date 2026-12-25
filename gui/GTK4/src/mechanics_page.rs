@@ -61,6 +61,8 @@ pub(crate) fn mechanics_page(
     pad(&joints, 12);
     let jq = scroll(&joints);
     jq.set_min_content_width(345);
+    // As wide as its longest line, where the window has the room.
+    jq.set_propagate_natural_width(true);
     chartrow.append(&jq);
     charts.append(&chartrow);
     let ch = bx(H, 6);

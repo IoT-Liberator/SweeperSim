@@ -72,7 +72,8 @@ pub(crate) fn start(file: File, power: bool) -> Result<(Recorder, Writer), Strin
 impl Writer {
     /// Call after dropping the sole producer, including on an early stop.
     pub(crate) fn finish(self) -> Result<(), String> {
-        self.0.join().map_err(|_| "Telemetry writer panicked")?.map_err(|e| format!("Incomplete telemetry: {e}"))
+        let Some(written) = crate::library_runner::stuck_library::join(self.0) else { return Ok(()) };
+        written.map_err(|_| "Telemetry writer panicked")?.map_err(|e| format!("Incomplete telemetry: {e}"))
     }
 }
 

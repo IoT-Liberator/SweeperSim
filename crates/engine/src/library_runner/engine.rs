@@ -12,6 +12,7 @@ use crate::{
 use std::{
     ffi::c_void,
     path::{Path, PathBuf},
+    sync::mpsc::{self, RecvTimeoutError},
     time::{Duration, Instant},
 };
 
@@ -23,6 +24,7 @@ pub use crate::pins::Sensors;
 use crate::pins;
 use crate::robot::Role;
 use crate::library_runner::link::{Link, LinkConfig};
+use crate::library_runner::stuck_library;
 use crate::library_runner::recording::Tape;
 use std::sync::Arc;
 use crate::observe::readouts::Readouts;
@@ -101,12 +103,36 @@ fn loader_error() -> String {
     }
 }
 
+impl Library {
+    /// Load the file at `path`, which the user knows as `shown`; `refused` words
+    /// why the loader would not. A load that does not end within the limit of
+    /// [`stuck_library`] is left to its thread.
+    pub(crate) fn open(path: &Path, shown: &Path, refused: impl FnOnce(String) -> String) -> Result<Self, String> {
+        stuck_library::check()?;
+        let (done, loaded) = mpsc::channel();
+        let path = path.to_owned();
+        std::thread::Builder::new()
+            .name("sweepersim-loader".into())
+            .spawn(move || done.send(Self::load(&path)))
+            .map_err(|e| e.to_string())?;
+        match loaded.recv_timeout(stuck_library::limit()) {
+            Ok(loaded) => loaded.map_err(refused),
+            Err(RecvTimeoutError::Timeout) => Err(stuck_library::declare_stuck_library(shown).to_owned()),
+            Err(RecvTimeoutError::Disconnected) => Err(refused("the loader thread ended".into())),
+        }
+    }
+}
+
 #[cfg(unix)]
 pub(crate) struct Library(*mut c_void);
 
+// SAFETY: a handle of the loader is good on any thread.
+#[cfg(unix)]
+unsafe impl Send for Library {}
+
 #[cfg(unix)]
 impl Library {
-    pub(crate) fn open(path: &Path) -> Result<Self, String> {
+    fn load(path: &Path) -> Result<Self, String> {
         let path = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let name = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
         let handle = unsafe { dlopen(name.as_ptr(), 2) }; // RTLD_NOW | RTLD_LOCAL
@@ -127,14 +153,14 @@ impl Library {
 }
 
 #[cfg(windows)]
-pub(crate) struct Library(libloading::Library);
+pub(crate) struct Library(std::mem::ManuallyDrop<libloading::Library>);
 
 #[cfg(windows)]
 impl Library {
-    pub(crate) fn open(path: &Path) -> Result<Self, String> {
+    fn load(path: &Path) -> Result<Self, String> {
         let path = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
         // Only the libraries the user chose are loaded here.
-        unsafe { libloading::Library::new(&path) }.map(Self)
+        unsafe { libloading::Library::new(&path) }.map(|library| Self(std::mem::ManuallyDrop::new(library)))
             .map_err(|e| format!("{}: {e}", path.display()))
     }
 
@@ -144,10 +170,21 @@ impl Library {
     }
 }
 
-#[cfg(unix)]
 impl Drop for Library {
     fn drop(&mut self) {
-        unsafe { dlclose(self.0); }
+        if stuck_library::stuck_library().is_some() {
+            return;
+        }
+        #[cfg(unix)]
+        // SAFETY: the handle that load made, closed once.
+        unsafe {
+            dlclose(self.0);
+        }
+        #[cfg(windows)]
+        // SAFETY: dropped once, here.
+        unsafe {
+            std::mem::ManuallyDrop::drop(&mut self.0);
+        }
     }
 }
 
@@ -726,7 +763,7 @@ impl Drawing {
         let inputs = [report.seen.keys, report.seen.bumper];
         for ((id, value), old) in [8, 9].into_iter().zip(inputs).zip(self.inputs) {
             if trace && value != old {
-                posted.pins(&[[report.seen.tick, id, u64::from(value), 0]], crate::tick::ns);
+                posted.pins(&[[report.seen.tick, id, u64::from(value), 0]]);
             }
         }
         self.inputs = inputs;

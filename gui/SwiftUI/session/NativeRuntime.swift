@@ -22,6 +22,23 @@ final class Awake {
   deinit { hold(false) }
 }
 
+/// The app's own libraries, each opened once by path and never closed. A
+/// firmware library that hangs while it loads holds the system's loader for
+/// good, and whoever asks it to open or close anything after that waits with it.
+enum AppLibrary {
+  private static let lock = NSLock()
+  nonisolated(unsafe) private static var held = [String: UnsafeMutableRawPointer]()
+
+  /// The handle of the library at `url`; nil if the loader refuses it.
+  static func handle(_ url: URL) -> UnsafeMutableRawPointer? {
+    guard url.isFileURL else { return nil }
+    if let handle = lock.withLock({ held[url.path] }) { return handle }
+    guard let handle = dlopen(url.path, RTLD_NOW | RTLD_LOCAL) else { return nil }
+    lock.withLock { held[url.path] = handle }
+    return handle
+  }
+}
+
 /// The engine's library, loaded: the symbols a session and a soft scene take.
 final class NativeRuntime: @unchecked Sendable {
   private struct RuntimeError: LocalizedError {
@@ -60,18 +77,27 @@ final class NativeRuntime: @unchecked Sendable {
     self.library = library
   }
 
-  deinit { dlclose(library) }
-
   /// Pass the app bundle's `Frameworks/libsweepersim_engine.dylib`.
   static func open(library: URL) throws -> NativeRuntime {
     guard library.isFileURL else {
       throw RuntimeError(message: L.errorLibraryPath)
     }
-    guard let handle = dlopen(library.path, RTLD_NOW | RTLD_LOCAL) else {
+    guard let handle = AppLibrary.handle(library) else {
       let detail = dlerror().map { String(cString: $0) } ?? library.path
       throw RuntimeError(message: L.errorLibrary(detail: detail))
     }
     return NativeRuntime(library: handle)
+  }
+
+  /// Ends the app at once, without exit handlers, if a firmware library never
+  /// finished loading: those would wait for the system's loader. What is being
+  /// recorded has to be closed before.
+  static func leaveIfLibraryStuck(library: URL) {
+    typealias Leave = @convention(c) (Int32) -> Void
+    guard let runtime = try? open(library: library),
+      let leave = try? runtime.symbol("sweepersim_leave_if_library_stuck_v1", as: Leave.self)
+    else { return }
+    leave(0)
   }
 
   func symbol<T>(_ name: String, as type: T.Type) throws -> T {
@@ -123,10 +149,9 @@ final class NativeRuntime: @unchecked Sendable {
     }
 
     init(library url: URL, file: URL) throws {
-      guard url.isFileURL, let handle = dlopen(url.path, RTLD_NOW | RTLD_LOCAL) else {
+      guard let handle = AppLibrary.handle(url) else {
         throw RuntimeError(message: L.errorLibrary(detail: "\(file.path): \(url.path)"))
       }
-      defer { dlclose(handle) }
       xml = Version(file.path)
       runtime = Version.image(handle)
       triangles = try NativeRuntime.preview(in: handle, file: file)

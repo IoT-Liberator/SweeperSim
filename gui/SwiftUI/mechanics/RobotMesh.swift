@@ -75,10 +75,9 @@ struct RobotMesh: Sendable {
 
   /// Reads files: never on the thread that draws.
   static func read(_ description: URL, library: URL) throws -> RobotMesh {
-    guard let handle = dlopen(library.path, RTLD_NOW | RTLD_LOCAL) else {
+    guard let handle = AppLibrary.handle(library) else {
       throw Failure(errorDescription: dlerror().map { String(cString: $0) })
     }
-    defer { dlclose(handle) }
     guard let address = dlsym(handle, "sweepersim_native_view_model_v1") else {
       throw Failure(errorDescription: dlerror().map { String(cString: $0) })
     }

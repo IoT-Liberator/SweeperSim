@@ -263,7 +263,7 @@ pub(super) unsafe fn read(text: *const c_char) -> Option<String> {
 }
 
 fn open_library(path: &Path, shown: &Path) -> Result<Library, String> {
-    Library::open(path).map_err(|why| {
+    Library::open(path, shown, |why| {
         let shown = shown.display().to_string();
         // The loader names the path with its links resolved.
         let loaded = std::fs::canonicalize(path).unwrap_or_else(|_| path.into());

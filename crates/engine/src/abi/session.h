@@ -202,7 +202,7 @@ typedef struct {
                           millivolts, 0 for off */
 #define SWEEPERSIM_READ_PINS 6u
 typedef struct {
-    uint64_t ns;      /* 0 while the time of `tick` is not known */
+    uint64_t ns;      /* 0 for what happened before the start */
     uint64_t tick;    /* the motion processor's clock */
     uint32_t channel;
     uint32_t value;
@@ -456,6 +456,12 @@ int32_t sweepersim_read_v1(sweepersim_session *session, uint32_t kind, uint64_t 
 
 /* End the session and free it. NULL does nothing. */
 void sweepersim_close_v1(sweepersim_session *session);
+
+/* A firmware library that never finishes loading holds the system's loader, and
+   no run can start after it. Then this ends the process with `code` at once,
+   without its exit handlers, which would wait for the loader; else it does
+   nothing. Call it before the program ends, once the sessions are closed. */
+void sweepersim_leave_if_library_stuck_v1(int32_t code);
 
 #ifdef __cplusplus
 }

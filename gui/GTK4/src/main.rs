@@ -270,5 +270,7 @@ fn main() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.connect_activate(move |app| window::build(app, cfg.clone(), iso, check.clone()));
-    app.run_with_args(&["sweepersim-gtk"])
+    let code = app.run_with_args(&["sweepersim-gtk"]);
+    sweepersim_gui_shared::leave_if_library_stuck(0);
+    code
 }

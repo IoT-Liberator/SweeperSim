@@ -16,3 +16,4 @@ mod outdated;
 pub mod names;
 pub mod register_library;
 pub(crate) mod recording;
+pub(crate) mod stuck_library;

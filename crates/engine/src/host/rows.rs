@@ -88,7 +88,7 @@ pub struct MarkRow {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PinRow {
-    /// Zero while the time of the motion processor's tick is not known.
+    /// Zero for what happened before the start.
     pub ns: u64,
     /// The motion processor's own clock, at `tick_hz`.
     pub tick: u64,

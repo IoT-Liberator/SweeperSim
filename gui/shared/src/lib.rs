@@ -44,7 +44,7 @@ use paths::{beside, EXAMPLES};
 pub use paths::{check_output, example, library, output, root};
 pub use session::Session;
 pub use settings::{scenes, Settings};
-pub use sweepersim_engine::host::PhysicsRow;
+pub use sweepersim_engine::host::{leave_if_library_stuck, PhysicsRow};
 pub use timeline::{channel_name, CHANNEL_COUNT};
 
 /// The MCU's ticks in a second.

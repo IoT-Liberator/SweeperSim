@@ -11,6 +11,13 @@ impl<T: Send + 'static> Pending<T> {
         std::thread::spawn(move || sender.send(work()));
         Self(receiver)
     }
+    /// A value there is already, without a thread.
+    pub fn ready(value: T) -> Self {
+        let (sender, receiver) = channel();
+        // The receiver is here.
+        let _ = sender.send(value);
+        Self(receiver)
+    }
     /// The value, once; `None` while the work goes on.
     ///
     /// # Panics

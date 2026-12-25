@@ -27,9 +27,7 @@ struct ReferenceScan: Sendable {
     guard mesh.isFileURL, let w = UInt32(exactly: width), let h = UInt32(exactly: height),
           !grid.utf8.contains(0), !mesh.path.utf8.contains(0)
     else { throw CocoaError(.fileReadCorruptFile) }
-    guard library.isFileURL, let lib = dlopen(library.path, RTLD_LOCAL | RTLD_NOW)
-    else { throw CocoaError(.executableLoad) }
-    defer { dlclose(lib) }
+    guard let lib = AppLibrary.handle(library) else { throw CocoaError(.executableLoad) }
     guard let address = dlsym(lib, "sweepersim_native_view_scan_v1") else { throw CocoaError(.executableLoad) }
     let scan = unsafeBitCast(address, to: Scan.self)
     return try mesh.path.withCString { path in

@@ -2,6 +2,7 @@
 import AppKit
 import Combine
 import Foundation
+import Synchronization
 import Observation
 import simd
 
@@ -137,6 +138,15 @@ struct SessionChecks {
     precondition(rec.channels[.keys]!.map(\.a) == [1, 0] && Channel.keys.level && !Channel.scanner.level)
     let csv = try api.transfersCSV(rec.channels[.scanner]!)
     precondition(csv.contains(",LiDAR UART,FA,22\n"))
+    // A span that was not recorded has its own row, between the transfers.
+    var gaps = TraceGaps()
+    gaps.stop(at: 144)
+    gaps.start(at: 216)
+    let marked = try api.transfersCSV(rec.channels[.keys]!, gaps: gaps).split(separator: "\n").dropFirst()
+    precondition(
+      marked.map { String($0) } == [
+        "100,0.001389,Buttons A·B·C,01,", "144,0.002000,Not recorded,216,", "300,0.004167,Buttons A·B·C,00,",
+      ], "\(marked)")
     print("PIN_CHANNELS_OK names, recording of uart0 tx/rx, scanner bursts and keys")
   }
 
@@ -600,9 +610,15 @@ struct SessionChecks {
       }
       precondition(entry == entries && read(UInt16.self, index - 16) == 255)
     }
-    precondition(!keys.isEmpty && keyTicks == keys.map(\.tick) && keyLevels == keys.map(\.a))
+    // The file tells the motion processor's clock, which was some 2.5 s on when
+    // the run began; the rows tell the run's, with what came before at its start.
+    precondition(!keys.isEmpty && keyTicks.count == keys.count && keyLevels == keys.map(\.a))
+    let lead = keyTicks[0] - keys[0].tick
+    precondition(lead > 2 * hz && lead <= 5 * hz / 2, "\(lead)")
+    func inTheRun(_ tick: UInt64) -> UInt64 { tick > lead ? tick - lead : 0 }
+    precondition(keyTicks.map(inTheRun) == keys.map(\.tick))
     let rises = drdy.filter { $0.a == 1 }.map(\.tick)
-    precondition(!rises.isEmpty && imu == rises)
+    precondition(!rises.isEmpty && imu.map(inTheRun) == rises)
     // The samples pause once while the firmware powers up the gyro; from the
     // end of that start-up they come every 10 ms.
     let pauses = zip(imu, imu.dropFirst()).filter { $1 - $0 != hz / 100 }
@@ -613,7 +629,7 @@ struct SessionChecks {
       let firstStepAtOrAfter = (UInt64(i) * (hz / 60) + step - 1) / step
       precondition(tick == samples[0] + firstStepAtOrAfter * step)
     }
-    precondition(samples.last! + hz / 60 + step >= rises.last!)
+    precondition(samples.last! + hz / 60 + step >= imu.last!)
     print("TELEMETRY_OK \(samples.count) frames at 60 Hz, \(imu.count) IMU samples at 100 Hz, \(keyTicks.count) key transitions")
   }
 
@@ -931,18 +947,12 @@ struct SessionChecks {
     board.take(console: [line("ab", ends: false), line("cd\r\n", ends: true), line("ef", ends: false)], &update)
     boardRun.apply(update)
     precondition(boardRun.mcuLog == ["abcd"], "\(boardRun.mcuLog)")
-    // A transfer says when on both clocks: what they differ by is where the
-    // run's time began. One from before it says nothing.
-    var at = sweepersim_pin_v1()
-    at.tick = 180_000_000
-    var early = RunUpdate()
-    board.take(pins: [at], lost: 0, &early)
-    (at.tick, at.ns) = (180_036_000, 1_000_000)
-    var later = RunUpdate()
-    board.take(pins: [at], lost: 0, &later)
-    precondition(early.sessionZero == nil && later.sessionZero == 179_964_000)
-    boardRun.apply(later)
-    precondition(boardRun.sessionZero == 179_964_000)
+    // A transfer is listed at the run's time, not at its processor's tick.
+    var pin = sweepersim_pin_v1()
+    (pin.tick, pin.ns) = (180_036_000, 1_000_000)
+    var transfers = RunUpdate()
+    board.take(pins: [pin], lost: 0, &transfers)
+    precondition(transfers.transfers.map(\.tick) == [72_000], "\(transfers.transfers)")
     print("CONSOLE_ROWS_OK lines from rows, the MCU alone's waiting one included")
   }
 
@@ -1317,6 +1327,7 @@ struct SessionChecks {
     // With the runtime library alone, only the checks that need no firmware.
     guard args.count >= 3 else {
       print("SKIPPED the board and MCU firmware checks: SWEEPERSIM_FIRMWARE is not set")
+      if let viewLibrary { try await checkHungLibrary(runtime: viewLibrary) }
       return
     }
     if args.count == 7 {
@@ -1327,5 +1338,58 @@ struct SessionChecks {
     try await checkBenchFirmware(
       runtime: URL(fileURLWithPath: args[1]), image: URL(fileURLWithPath: args[2]),
       house: URL(fileURLWithPath: ProcessInfo.processInfo.environment["SWEEPERSIM_SCENE"]!))
+    // Last: the system's loader is held from here on.
+    if let viewLibrary { try await checkHungLibrary(runtime: viewLibrary) }
+  }
+
+  /// A firmware library that never returns from its constructor is named, and no
+  /// run starts after it. It ends the checks: the process leaves as the app does.
+  @MainActor static func checkHungLibrary(runtime: URL) async throws {
+    let temp = FileManager.default.temporaryDirectory.appendingPathComponent("hung-\(getpid())")
+    try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+    let source = temp.appendingPathComponent("hangs.c")
+    try "#include <unistd.h>\n__attribute__((constructor)) static void hang(void) { for (;;) pause(); }\n"
+      .write(to: source, atomically: true, encoding: .utf8)
+    let library = temp.appendingPathComponent("hangs.dylib")
+    let compiler = Process()
+    compiler.executableURL = URL(fileURLWithPath: "/usr/bin/cc")
+    compiler.arguments = ["-shared", "-o", library.path, source.path]
+    try compiler.run()
+    compiler.waitUntilExit()
+    precondition(compiler.terminationStatus == 0)
+    // A chip that halts at once.
+    let image = temp.appendingPathComponent("mcu.bin")
+    try Data([0, 0, 1, 0x20, 9, 0, 0, 8, 0, 0x20, 0, 0x47]).write(to: image)
+
+    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let hung = SessionRequest(
+      kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)], seconds: 1)
+    let next = SessionRequest(
+      kind: .bench, robot: "roborock_s50", scene: scene, slots: ["mcu": .image(image)], seconds: 0)
+    let done = Mutex<String?>(nil)
+    Thread.detachNewThread {
+      do {
+        let first = try EngineSession(NativeRuntime.open(library: runtime), configuration: hung.configuration(pace: 0, record: nil))
+        var why = "started"
+        do { try first.command(.start) } catch { why = error.localizedDescription }
+        try first.command(.stop)
+        do {
+          _ = try EngineSession(
+            NativeRuntime.open(library: runtime), configuration: next.configuration(pace: 0, record: nil))
+          why = "the next run was made"
+        } catch {
+          if error.localizedDescription != why { why = "the next run: \(error.localizedDescription)" }
+        }
+        done.withLock { $0 = why }
+      } catch { done.withLock { $0 = "failed: \(error)" } }
+    }
+    try await until(within: 90) { done.withLock { $0 } != nil }
+    let why = done.withLock { $0 }!
+    precondition(why.contains(library.path) && why.contains("still loading"), why)
+    print("HUNG_LIBRARY_OK named, and no run starts after it")
+    fflush(stdout)
+    try FileManager.default.removeItem(at: temp)
+    NativeRuntime.leaveIfLibraryStuck(library: runtime)
+    preconditionFailure("The checks did not leave")
   }
 }

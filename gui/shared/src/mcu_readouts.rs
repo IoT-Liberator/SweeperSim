@@ -139,7 +139,7 @@ impl Session {
                 }
             }
         }
-        rows.push(format!("{:<11}{:>15}", s::mcu_report_tick(), self.ticks()));
+        rows.push(format!("{:<11}{:>15}", s::mcu_tick(), self.ticks()));
         if self.transfers.counts[bus] == 0 {
             rows.push(s::mcu_latest_waiting())
         } else {

@@ -155,9 +155,6 @@ final class RobotRun {
   }
   /// The spans of this run that were not recorded.
   private(set) var traceGaps = TraceGaps()
-  /// The MCU's tick at which the run's time began: an MCU that started before
-  /// it counts ahead.
-  private(set) var sessionZero: Int64 = 0
   /// What the views of the motion processor show of it, with the robot's latest
   /// live `sample`.
   func mcuOutputs(_ sample: RobotLiveV1?) -> McuOutputs {
@@ -248,7 +245,6 @@ final class RobotRun {
     recording = RobotRun.emptyRecording(recording.api)
     mcuTransfers = 0
     traceGaps = TraceGaps()
-    sessionZero = 0
     physics.clear()
     brushes.clear()
     liveLedPwmPct = nil
@@ -651,7 +647,6 @@ final class RobotRun {
         if let request = BrushRequest(channel: key.id) { brushes.request(request) }
       }
     }
-    if let zero = update.sessionZero, zero != sessionZero { sessionZero = zero }
     if let span = update.transfersLost {
       traceGaps.stop(at: span.from)
       traceGaps.start(at: span.to)
