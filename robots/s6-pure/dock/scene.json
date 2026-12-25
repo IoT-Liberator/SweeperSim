@@ -126,7 +126,6 @@
       ],
       "metalness" : 0,
       "roughness" : 0.62,
-      "softbox" : 0.06,
       "specular" : 0.07,
       "texture" : null
     },

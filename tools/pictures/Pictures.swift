@@ -18,11 +18,10 @@ extension DrawnRig {
 
 private let half = CGSize(width: 800, height: 600)
 
-@MainActor private func picture(_ scene: SCNScene, _ camera: SCNNode, delegate: SCNSceneRendererDelegate? = nil) -> NSImage {
+@MainActor private func picture(_ scene: SCNScene, _ camera: SCNNode) -> NSImage {
   let renderer = SCNRenderer(device: nil, options: nil)
   renderer.scene = scene
   renderer.pointOfView = camera
-  renderer.delegate = delegate
   SCNTransaction.flush()
   return renderer.snapshot(atTime: 0, with: half, antialiasingMode: .multisampling4X)
 }
@@ -101,8 +100,13 @@ private let views: [(String, OrbitCamera, MechanicsSubject)] = [
   guard let scene = renderer.scene, let lens = renderer.pointOfView,
     let node = scene.rootNode.childNode(withName: "robot", recursively: true)
   else { throw CocoaError(.fileReadCorruptFile) }
+  // What the app's frame driver does before each frame.
+  let layout = FrameLayout(shown: nil, sample: SIMD2(pose[0], pose[1]), follows: false)
+  node.simdPosition = vec(layout.chassis)
+  node.simdOrientation = simd_quatf(angle: Float(pose[2]), axis: SIMD3(0, 0, 1))
+  lens.simdTransform = camera.matrix
   robot(node, scene.rootNode)
-  return picture(scene, lens, delegate: renderer.delegate)
+  return picture(scene, lens)
 }
 
 @MainActor private func footprint() -> Double {

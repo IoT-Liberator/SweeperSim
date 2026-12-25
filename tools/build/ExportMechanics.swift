@@ -216,7 +216,7 @@ private struct Group: Hashable {
     let reflection = m.reflective.contents is NSImage ? Float(m.reflective.intensity) : nil
     let entry = Material(color: color, emission: Array(glow.prefix(3)), metalness: 0,
                          roughness: roughness, texture: texture, specular: specular, reflection: reflection,
-                         softbox: m.value(forKey: StudioFinish.softboxKey) as? Float, lamp: lit[ObjectIdentifier(m)])
+                         softbox: m.shaderModifiers?[.surface] == nil ? nil : m.value(forKey: StudioFinish.softboxKey) as? Float, lamp: lit[ObjectIdentifier(m)])
     if let i = materials.firstIndex(of: entry) { return i }
     materials.append(entry)
     return materials.count - 1
