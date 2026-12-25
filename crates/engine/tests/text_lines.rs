@@ -27,10 +27,6 @@ const PERMITTED: &[(&str, &str)] = &[
     // The macOS app reads a run's text through `sweepersim_read_v1`.
     ("crates/engine/src/abi/session.h", "the macOS app"),
     ("crates/engine/tests/session_layouts.c", "the macOS app"),
-    // The macOS app decodes that text with these.
-    ("crates/engine/src/abi/view/stream.rs", "the macOS app"),
-    ("crates/engine/src/abi/view/view-stream.h", "the macOS app"),
-    ("crates/engine/tests/view_stream.rs", "the macOS app"),
     ("crates/engine/src/robot_classes/roborock_s50/alone.rs", "the macOS app"),
     ("crates/engine/src/abi/session.rs", "the macOS app"),
     ("crates/engine/src/robot_classes/roborock_s50/session.rs", "the macOS app"),

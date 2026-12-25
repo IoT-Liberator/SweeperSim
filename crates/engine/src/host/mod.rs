@@ -963,10 +963,7 @@ impl EngineHost {
             start: built.start,
             observer: attach.observer,
             telemetry: attach.telemetry,
-            readouts: match role {
-                SessionRole::Application => crate::observe::readouts::open_application(built.mcu_alone),
-                SessionRole::Independent => Default::default(),
-            },
+            readouts: Default::default(),
             processors: built.processors,
             floors: built.floors,
         }));

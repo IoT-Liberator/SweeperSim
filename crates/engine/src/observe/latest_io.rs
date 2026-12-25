@@ -7,7 +7,7 @@
 
 use std::sync::atomic::{fence, AtomicU32, AtomicU64, Ordering};
 
-/// C ABI of sweepersim_native_robot_live_v1. Native byte order. Pairs are L/R,
+/// The robot's live values as plain data, native byte order. Pairs are L/R,
 /// triples X/Y/Z, cliff ranks front L/R then side L/R. An absent field's
 /// zero storage is not a measurement; consult flags before interpreting it.
 #[repr(C)]

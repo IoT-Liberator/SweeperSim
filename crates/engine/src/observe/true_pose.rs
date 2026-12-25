@@ -30,9 +30,8 @@ use std::sync::{
     Arc,
 };
 
-/// The snapshot as the C ABI has it (`sweepersim_native_truth_v1`). Plain data:
-/// fixed layout, no pointers, no padding. A reader sets `size` to
-/// `sizeof(SweeperSimTruthV1)` (144) before the call.
+/// The snapshot: plain data of a fixed layout (144 bytes), no pointers, no
+/// padding.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TruthV1 {

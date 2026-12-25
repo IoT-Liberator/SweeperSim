@@ -2,12 +2,28 @@
 //! Typed bench projection: no file I/O, host clock or engine commands.
 //! Real sweeps, untimed preview and rendering snapshots have distinct lifetimes.
 //! See view-bench.h for the shared C binding.
-use super::{
-    stream::Ray,
-    trace::{decimal, WriteChunk},
-};
+use super::trace::{decimal, WriteChunk};
 use std::{ffi::c_void, fmt::Write, mem::size_of, slice};
 
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct Ray {
+    tick: u64,
+    bin: u32,
+    reserved: u32,
+    points: [f64; 5],
+}
+impl Ray {
+    /// One authoritative sample at each bearing for every presentation.
+    fn merge(self, beams: &mut Vec<Ray>) -> bool {
+        match beams.binary_search_by_key(&self.bin, |v| v.bin) {
+            Ok(i) if beams[i].tick >= self.tick => return false,
+            Ok(i) => beams[i] = self,
+            Err(i) => beams.insert(i, self),
+        }
+        true
+    }
+}
 const CLEAR: u32 = 1;
 const APPEND: u32 = 2;
 const PREVIEW: u32 = 4;
@@ -18,7 +34,6 @@ pub struct McuHalf {
     rays: Vec<Ray>,
     preview: bool,
     position: Option<(f64, f64)>,
-    drive_tick: Option<u64>,
 }
 #[repr(C)]
 pub struct Scan {
@@ -32,15 +47,6 @@ pub struct Scan {
     maximum: f64,
     beams: *const Ray,
 }
-#[repr(C)]
-pub struct Drive {
-    abi: u32,
-    size: u32,
-    tick: u64,
-    duty: f64,
-    speed: f64,
-}
-
 #[no_mangle]
 pub extern "C" fn sweepersim_native_view_bench_create_v1() -> *mut McuHalf {
     Box::into_raw(Box::new(McuHalf::default()))
@@ -134,41 +140,6 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
         beams: b.rays.as_ptr(),
     });
     0
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn sweepersim_native_view_bench_drive_v1(
-    handle: *mut McuHalf,
-    tick: u64,
-    present: u32,
-    dl: f64,
-    dr: f64,
-    vl: f64,
-    vr: f64,
-    out: *mut Drive,
-) -> i32 {
-    let Some(b) = handle.as_mut() else {
-        return -1;
-    };
-    if out.is_null() || (*out).size < size_of::<Drive>() as u32 {
-        return -1;
-    }
-    if present & 7 != 7 || b.drive_tick == Some(tick) {
-        return 0;
-    }
-    let (duty, speed) = ((dl + dr) / 2., (vl + vr) / 2.);
-    if !(duty.is_finite() && speed.is_finite()) {
-        return -1;
-    }
-    b.drive_tick = Some(tick);
-    out.write(Drive {
-        abi: 1,
-        size: size_of::<Drive>() as u32,
-        tick,
-        duty,
-        speed,
-    });
-    1
 }
 
 #[no_mangle]

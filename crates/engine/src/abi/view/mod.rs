@@ -4,15 +4,11 @@
 //! on that UI's thread. Addresses and nonoverlapping buffers must remain valid during
 //! the call. Outputs carry abi=1 and the caller initializes size before each request.
 mod bench;
-mod clock;
 mod electrical;
-mod map;
 mod rig;
-mod rows;
 mod scan;
 mod signals;
 mod trace;
-mod stream;
 use crate::tick;
 use crate::host::PhysicsRow;
 use crate::observe::physics_history::{PhysicsV1, SIZE};
@@ -22,8 +18,6 @@ pub use rig::rig_pose;
 pub use scan::reference_slice;
 pub use signals::Signals;
 pub use trace::events_csv;
-use crate::derived::RoomLabel;
-use map::{Map, MapInfo, RoomsInfo};
 use std::collections::VecDeque;
 use std::mem::size_of;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -47,18 +41,6 @@ pub struct Stats {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct Sweep {
-    abi: u32,
-    size: u32,
-    a: [f32; 2],
-    b: [f32; 2],
-    tip: [f32; 2],
-    join: u32,
-    reserved: u32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
 pub struct Sweep3 {
     abi: u32,
     size: u32,
@@ -67,20 +49,6 @@ pub struct Sweep3 {
     pub b: [f32; 3],
     pub tip: [f32; 3],
     pub join: u32,
-}
-impl Sweep3 {
-    fn flat(self) -> Sweep {
-        let xy = |p: [f32; 3]| [p[0], p[1]];
-        Sweep {
-            abi: 1,
-            size: size_of::<Sweep>() as u32,
-            a: xy(self.a),
-            b: xy(self.b),
-            tip: xy(self.tip),
-            join: self.join,
-            reserved: 0,
-        }
-    }
 }
 #[repr(C)]
 pub struct Range {
@@ -97,8 +65,6 @@ pub struct View {
     dropped: u64,
     clean: bool,
     seconds: f64,
-    map: Map,
-    clock: clock::Clock,
     active: VecDeque<bool>,
     previous: Option<([f64; 6], f64)>,
     times: VecDeque<f64>,
@@ -126,11 +92,9 @@ impl View {
                 self.rows.clear();
                 self.times.clear();
                 self.active.clear();
-                self.clock = clock::Clock::default();
                 self.clean = false;
                 self.seconds = 0.;
                 self.clear_coverage();
-                self.map = Map::default();
             } else if p.sequence <= q.sequence || p.ticks < q.ticks {
                 return;
             } else if self.clean && p.rim.iter().any(|v| v.abs() > 0.001) {
@@ -447,80 +411,12 @@ api!(sweepersim_native_view_stats_v1(v,out:*mut Stats){
     unsafe{out.write(v.stats())}
     0
 });
-api!(sweepersim_native_view_observe_v1(v,t:f64,x:f64,y:f64,yaw:f64){
-    if ![t,x,y,yaw].iter().all(|n|n.is_finite()){return -1}
-    v.map.remember(t,x,y);
-    v.observe(t,x,y,yaw,[0.;3]);
-    0
-});
-api!(sweepersim_native_view_map_line_v1(v,data:*const u8,len:u32){
-    if data.is_null() || len>4*1024*1024{return -1}
-    let Ok(line)=std::str::from_utf8(unsafe{std::slice::from_raw_parts(data,len as usize)}) else{return -1};
-    if v.map.parse(line).is_some(){0}else{-1}
-});
-api!(sweepersim_native_view_map_v1(v,out:*mut MapInfo){
-    if out.is_null() || unsafe{(*out).size}!=size_of::<MapInfo>() as u32{return -1}
-    unsafe{out.write(v.map.info())}
-    0
-});
-api!(sweepersim_native_view_cells_v1(v,out:*mut u8,cap:u32){
-    let cells=&v.map.cells;
-    if out.is_null()||cells.len()>cap as usize{return -1}
-    unsafe{std::ptr::copy_nonoverlapping(cells.as_ptr(),out,cells.len())}
-    cells.len() as i32
-});
-// The room plane: `out` says its box; the cells and the labels are copied
-// only if their capacity holds them all (`w * h` cells, `count` labels).
-api!(sweepersim_native_view_map_rooms_v1(v,out:*mut RoomsInfo,cells:*mut u8,cap:u32,labels:*mut RoomLabel,label_cap:u32){
-    if out.is_null() || unsafe{(*out).size}!=size_of::<RoomsInfo>() as u32{return -1}
-    unsafe{out.write(v.map.rooms())}
-    let (rooms,found)=(&v.map.room_cells,&v.map.labels);
-    if !cells.is_null() && rooms.len()<=cap as usize {unsafe{std::ptr::copy_nonoverlapping(rooms.as_ptr(),cells,rooms.len())}}
-    if !labels.is_null() && found.len()<=label_cap as usize {unsafe{std::ptr::copy_nonoverlapping(found.as_ptr(),labels,found.len())}}
-    0
-});
-api!(sweepersim_native_view_route_v1(v,out:*mut f32,cap:u32){
-    let route=&v.map.route;
-    if out.is_null()||route.len()>cap as usize{return -1}
-    unsafe{std::ptr::copy_nonoverlapping(route.as_ptr().cast::<f32>(),out,route.len()*2)}
-    route.len() as i32
-});
-fn marks(v: &View, tick: u64, side: u32, out: *mut Sweep, cap: u32) -> i32 {
-    if side > 1 || out.is_null() || cap == 0 || unsafe { (*out).size } != size_of::<Sweep>() as u32
-    {
-        return -1;
-    }
-    let end = v.sweeps.partition_point(|s| s.0 <= tick);
-    let start = end.saturating_sub(cap as usize);
-    for (i, (_, a, b)) in v.sweeps.iter().skip(start).take(end - start).enumerate() {
-        let item = if side == 0 {
-            *a
-        } else if let Some(q) = b {
-            *q
-        } else {
-            return 0;
-        };
-        unsafe { out.add(i).write(item.flat()) }
-    }
-    (end - start) as i32
-}
-api!(sweepersim_native_view_coverage_v1(v,out:*mut Sweep,cap:u32){marks(v,u64::MAX,0,out,cap)});
-api!(sweepersim_native_view_coverage_at_v1(v,tick:u64,side:u32,out:*mut Sweep,cap:u32){marks(v,tick,side,out,cap)});
 api!(sweepersim_native_view_brush_time_v1(v,tick:u64,out:*mut f64){
     if out.is_null(){return -1}
     if v.rows.is_empty(){return 0}
     let n=v.rows.partition_point(|p|p.ticks<=tick);
     unsafe{out.write(v.times[n.saturating_sub(1)])}
     1
-});
-api!(sweepersim_native_view_telemetry_v1(v,data:*const u8,len:u32){
-    if data.is_null()||len>4*1024*1024{return -1}
-    if v.feed_telemetry(unsafe{std::slice::from_raw_parts(data,len as usize)}){0}else{-1}
-});
-api!(sweepersim_native_view_electrical_v1(v,out:*mut Electrical){
-    if out.is_null()||unsafe{(*out).size}!=size_of::<Electrical>() as u32{return -1}
-    unsafe{out.write(v.electrical())}
-    0
 });
 api!(sweepersim_native_view_observe_3d_v1(v,t:f64,x:f64,y:f64,yaw:f64,z:f64,roll:f64,pitch:f64){
     if ![t,x,y,yaw,z,roll,pitch].iter().all(|n|n.is_finite()){return -1}
@@ -539,14 +435,4 @@ api!(sweepersim_native_view_sweeps_v1(v,tick:u64,side:u32,offset:u64,out:*mut Sw
         unsafe{out.add(i).write(row)}
     }
     n as i32
-});
-api!(sweepersim_native_view_observe_map_v1(v,ap_seconds:f64,x:f64,y:f64,yaw:f64){
-    if ![ap_seconds,x,y,yaw].iter().all(|n|n.is_finite()){return -1}
-    v.map.remember(ap_seconds,x,y);
-    0
-});
-api!(sweepersim_native_view_clock_line_v1(v,data:*const u8,len:u32){
-    if data.is_null() || len>4*1024*1024{return -1}
-    let Ok(line)=std::str::from_utf8(unsafe{std::slice::from_raw_parts(data,len as usize)}) else{return -1};
-    if v.clock.consume(line,&mut v.map).is_some(){0}else{-1}
 });
