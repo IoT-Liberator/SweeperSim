@@ -275,9 +275,9 @@ final class LinuxOutput: @unchecked Sendable {
     var core: [String: String]?
     var speed: Double?, gap: Double?, lagging: Bool?
     var engineError: String?
-    var pose: (x: Double, y: Double, yaw: Double, rays: Int)?
-    var trailChanged = false, beamsChanged = false
-    var trail = [CGPoint]()
+    var pose: PoseRow?
+    var beamsChanged = false
+    var trail: [CGPoint]?
     var beams = [Beam]()
     var scanner: ScannerState?
     /// MCU transfers since the last drain, while the run is traced.
@@ -296,14 +296,19 @@ final class LinuxOutput: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     var result = pending
-    if result.trailChanged {
-      result.trail = Array(UnsafeBufferPointer(start: latest.points, count: Int(latest.pointCount)))
-    }
     if result.beamsChanged {
       result.beams = UnsafeBufferPointer(start: latest.beams, count: Int(latest.beamCount)).map(Beam.init)
     }
     pending = Batch()
     return result
+  }
+
+  /// Hold what the run has told in rows since the last call.
+  func receive(pose: PoseRow?, trail: [CGPoint]?) {
+    update { batch in
+      if let pose { batch.pose = pose }
+      if let trail { batch.trail = trail }
+    }
   }
 
   private func update(_ body: (inout Batch) -> Void) {
@@ -391,7 +396,6 @@ final class LinuxOutput: @unchecked Sendable {
           pathCount: v.has(16384) ? Int(exactly: v.step) : nil, reason: v.values["reason"]))
       }
       if v.has(8) { batch.beamsChanged = true }
-      if v.has(16) { batch.trailChanged = true }
       if v.has(32) { batch.scanner = .turning(rpm: v.rpm) }
       if v.has(64) { batch.scanner = .stopped }
       if v.has(128) { batch.led = v.ledPct }
@@ -402,8 +406,6 @@ final class LinuxOutput: @unchecked Sendable {
         batch.speed = v.has(256) ? v.speed : nil
         batch.gap = v.has(512) ? v.syncGapMs : nil
         batch.lagging = v.has(512) ? v.has(1024) : nil
-      case 4:
-        if let n = Int(exactly: v.rays) { batch.pose = (v.x,v.y,v.yaw,n) }
       case 7, 8:
         batch.events.append(contentsOf: UnsafeBufferPointer(start: v.events, count: Int(v.eventCount)))
       case 13:
@@ -486,8 +488,8 @@ final class LinuxRun {
   /// the app could not start it; nil otherwise. The window shows it.
   var failure: String?
 
-  /// Current robot world pose from POSE lines. nil when no run has reported one.
-  private(set) var livePose: (x: Double, y: Double, yaw: Double, rays: Int)? {
+  /// Where the robot truly is. nil when no run has reported it.
+  private(set) var livePose: (x: Double, y: Double, yaw: Double)? {
     didSet { if hasPose != (livePose != nil) { hasPose = livePose != nil } }
   }
   /// Whether there is a pose, for a view that does not show where.
@@ -753,7 +755,7 @@ final class LinuxRun {
     // In a scene the pose is the scene's; the odometry frame is another.
     let pose = benchHouse ? state.lidar?.pose : state.motion?.pose
     if let pose, pose.count == 3 {
-      livePose = (pose[0], pose[1], pose[2], scanBeams.count)
+      livePose = (pose[0], pose[1], pose[2])
       let point = CGPoint(x: pose[0], y: pose[1])
       if poseTrail.last.map({ hypot($0.x - point.x, $0.y - point.y) >= 0.01 }) ?? true {
         poseTrail.append(point)
@@ -1004,9 +1006,16 @@ final class LinuxRun {
     let reader = Thread { [weak self] in
       var result: Result<SessionReply, Error>?
       // Once the text has ended, ask how the run did and record a failure.
-      output.read(archive: archive, next: session.read) {
+      let readRows = { output.receive(pose: try session.newestPose(), trail: try session.changedTrail()) }
+      output.read(archive: archive) {
+        let data = try session.read()
+        try readRows()
+        return data
+      } last: {
         let (reply, refused) = control.sync { (Result { try session.command(.stop) }, link.failure) }
         result = reply
+        // What the run told last, kept by the engine when it stopped.
+        try? readRows()
         return refused ?? Self.problem(reply)
       }
       DispatchQueue.main.async {
@@ -1190,9 +1199,10 @@ final class LinuxRun {
       recording.append(rows: batch.events)
       mcuTransfers = recording.total
     }
-    if let pose = batch.pose {
+    if let trail = batch.trail { poseTrail = trail }
+    if let row = batch.pose {
+      let pose = (x: row.x, y: row.y, yaw: row.yaw)
       if livePose.map({ $0 != pose }) ?? true { livePose = pose }
-      if batch.trailChanged { poseTrail = batch.trail }
       if phase == L.phaseWaitingForStart { phase = L.phaseExploring }
     }
   }
