@@ -563,11 +563,16 @@ fn a_place_into_a_wall_is_told_each_time_and_the_bench_runs_on() {
     for _ in 0..2 {
         s.place(-100., -100., 0.);
         wait(&mut s, |s| !s.error.is_empty());
-        s.error.clear();
-        // The row goes on saying why while the chip runs.
-        let before = s.ticks();
+        // Running on: what the command and the row told of it is taken by now,
+        // and the row goes on saying why.
+        let run_on = |s: &mut Session| {
+            let before = s.ticks();
+            wait(s, |s| s.ticks() > before + 36_000_000);
+        };
         s.toggle();
-        wait(&mut s, |s| s.ticks() > before + 72_000_000);
+        run_on(&mut s);
+        s.error.clear();
+        run_on(&mut s);
         assert_eq!((s.paused, s.error.as_str()), (false, ""));
         s.toggle();
         assert!(s.paused);
