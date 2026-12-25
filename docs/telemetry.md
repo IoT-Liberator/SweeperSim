@@ -95,6 +95,12 @@ the tick rate (u32, 72000000 per simulated second) and the sample target (u32,
 60 Hz). `RSimTLM2` adds kinds 5 to 7. Each record is kind (u16), payload length
 (u16), world epoch (u32), tick (u64), then the payload.
 
+The tick is the clock of the processor that records. In a firmware library run it
+is the run's time. On the emulated S50 board it is the microcontroller's, which
+has run its own 2.5 s start (180000000 ticks) when the run begins: its ticks are
+that far ahead, to within a millisecond, of the times in `NAME.jsonl`. The Linux
+and Windows inspectors mark such a time **MCU**.
+
 | Kind | Stream | Payload | Record bytes | Rate | MiB per simulated hour |
 | ---: | --- | --- | ---: | --- | ---: |
 | 1 | sample | `PhysicsV1`, `TruthV1`, `RobotLiveV1` (232, 144, 184 bytes) | 576 | 60 Hz | 118.65 |
