@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Physics threads and the one that waits for the next run: settling a body on
+//! the floor takes long enough to be felt at a start, so the next one of the
+//! model used last is settled ahead.
+
+use super::*;
+use std::sync::Mutex;
+
+/// What a run gives the thread that will be its physics.
+pub(super) struct Run {
+    pub robot: std::sync::Arc<robot::Robot>,
+    pub readouts: std::sync::Arc<Readouts>,
+    pub bench: bool,
+    pub requests: mpsc::Receiver<Request>,
+    pub replies: mpsc::SyncSender<Reply>,
+}
+
+/// A physics thread with the body of `model` settled, waiting for its run. It
+/// ends if it is dropped.
+pub(super) struct Waiting {
+    model: robot::Model,
+    run: mpsc::Sender<Run>,
+    thread: thread::JoinHandle<()>,
+}
+
+impl Waiting {
+    pub(super) fn spawn(model: robot::Model) -> Self {
+        let (run, given) = mpsc::channel::<Run>();
+        let of = model.clone();
+        let thread = thread::Builder::new()
+            .name("sweepersim-physics".into())
+            .spawn(move || {
+                let mut worker = Worker::with_model(&of);
+                let Ok(Run {
+                    robot,
+                    readouts,
+                    bench,
+                    requests,
+                    replies,
+                }) = given.recv()
+                else {
+                    return;
+                };
+                worker.cleaning = robot.motor_feedback.as_ref().and_then(|m| m.cleaning);
+                worker.truth = true_pose::Writer::begin(readouts.truth.clone());
+                worker.viewer = Some(Viewer::new(readouts, worker.truth.identity().0, !bench));
+                loop {
+                    let Ok(req) = requests.recv() else { break };
+                    let shutdown = matches!(req, Request::Shutdown);
+                    let _ = replies.send(worker.handle(req));
+                    if shutdown {
+                        break;
+                    }
+                }
+            })
+            .expect("failed to spawn sweepersim-physics thread");
+        Self { model, run, thread }
+    }
+
+    /// Give the thread its run.
+    pub(super) fn run(self, run: Run) -> thread::JoinHandle<()> {
+        // A thread that is gone says so at the first request.
+        let _ = self.run.send(run);
+        self.thread
+    }
+}
+
+/// At most one thread that waits.
+pub(super) struct Spare(Mutex<Option<Waiting>>);
+
+impl Spare {
+    pub(super) const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    /// The waiting one, if its body is of `model`.
+    pub(super) fn take(&self, model: &robot::Model) -> Option<Waiting> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take_if(|waiting| waiting.model == *model)
+    }
+
+    /// Settle a body of `model` for the next run.
+    pub(super) fn prepare(&self, model: robot::Model) {
+        let mut waiting = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if waiting.as_ref().map_or(true, |w| w.model != model) {
+            *waiting = Some(Waiting::spawn(model));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_next_body_is_settled_ahead_for_the_same_model_alone() {
+        let s50 = robot::s50().model.clone();
+        let other = crate::robot::resolve_value("roborock_s6_pure")
+            .unwrap()
+            .robot
+            .model;
+        let spare = Spare::new();
+        assert!(spare.take(&s50).is_none());
+        spare.prepare(s50.clone());
+        assert!(spare.take(&other).is_none());
+        assert!(spare.take(&s50).is_some());
+        assert!(spare.take(&s50).is_none());
+    }
+}
