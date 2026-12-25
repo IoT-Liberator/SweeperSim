@@ -1340,12 +1340,11 @@ struct SessionChecks {
     if let viewLibrary { try await checkHungLibrary(runtime: viewLibrary) }
   }
 
-  /// A firmware library that never returns from its constructor is named, and
-  /// the next run starts all the same.
+  /// A firmware library that never returns from its constructor is named, and no
+  /// run starts after it. It ends the checks: the process leaves as the app does.
   @MainActor static func checkHungLibrary(runtime: URL) async throws {
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent("hung-\(getpid())")
     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: temp) }
     let source = temp.appendingPathComponent("hangs.c")
     try "#include <unistd.h>\n__attribute__((constructor)) static void hang(void) { for (;;) pause(); }\n"
       .write(to: source, atomically: true, encoding: .utf8)
@@ -1372,15 +1371,23 @@ struct SessionChecks {
         var why = "started"
         do { try first.command(.start) } catch { why = error.localizedDescription }
         try first.command(.stop)
-        let second = try EngineSession(NativeRuntime.open(library: runtime), configuration: next.configuration(pace: 0, record: nil))
-        try second.command(.start)
-        try second.command(.stop)
+        do {
+          _ = try EngineSession(
+            NativeRuntime.open(library: runtime), configuration: next.configuration(pace: 0, record: nil))
+          why = "the next run was made"
+        } catch {
+          if error.localizedDescription != why { why = "the next run: \(error.localizedDescription)" }
+        }
         done.withLock { $0 = why }
       } catch { done.withLock { $0 = "failed: \(error)" } }
     }
     try await until(within: 90) { done.withLock { $0 } != nil }
     let why = done.withLock { $0 }!
     precondition(why.contains(library.path) && why.contains("still loading"), why)
-    print("HUNG_LIBRARY_OK named, and the next run starts")
+    print("HUNG_LIBRARY_OK named, and no run starts after it")
+    fflush(stdout)
+    try FileManager.default.removeItem(at: temp)
+    NativeRuntime.leaveIfLibraryStuck(library: runtime)
+    preconditionFailure("The checks did not leave")
   }
 }

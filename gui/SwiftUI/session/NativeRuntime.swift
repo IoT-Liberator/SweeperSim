@@ -22,30 +22,19 @@ final class Awake {
   deinit { hold(false) }
 }
 
-/// The app's own libraries, each opened once and never closed. A firmware
-/// library that hangs while it loads holds the system's loader for good, and
-/// whoever asks it to open or close anything after that waits with it.
+/// The app's own libraries, each opened once by path and never closed. A
+/// firmware library that hangs while it loads holds the system's loader for
+/// good, and whoever asks it to open or close anything after that waits with it.
 enum AppLibrary {
-  private struct File: Hashable {
-    let path: String
-    let inode: ino_t
-    let seconds: Int
-    let nanoseconds: Int
-  }
-
   private static let lock = NSLock()
-  nonisolated(unsafe) private static var held = [File: UnsafeMutableRawPointer]()
+  nonisolated(unsafe) private static var held = [String: UnsafeMutableRawPointer]()
 
   /// The handle of the library at `url`; nil if the loader refuses it.
   static func handle(_ url: URL) -> UnsafeMutableRawPointer? {
-    var info = stat()
-    guard url.isFileURL, stat(url.path, &info) == 0 else { return nil }
-    let file = File(
-      path: url.path, inode: info.st_ino, seconds: info.st_mtimespec.tv_sec,
-      nanoseconds: info.st_mtimespec.tv_nsec)
-    if let handle = lock.withLock({ held[file] }) { return handle }
+    guard url.isFileURL else { return nil }
+    if let handle = lock.withLock({ held[url.path] }) { return handle }
     guard let handle = dlopen(url.path, RTLD_NOW | RTLD_LOCAL) else { return nil }
-    lock.withLock { held[file] = handle }
+    lock.withLock { held[url.path] = handle }
     return handle
   }
 }
@@ -98,6 +87,17 @@ final class NativeRuntime: @unchecked Sendable {
       throw RuntimeError(message: L.errorLibrary(detail: detail))
     }
     return NativeRuntime(library: handle)
+  }
+
+  /// Ends the app at once, without exit handlers, if a firmware library never
+  /// finished loading: those would wait for the system's loader. What is being
+  /// recorded has to be closed before.
+  static func leaveIfLibraryStuck(library: URL) {
+    typealias Leave = @convention(c) (Int32) -> Void
+    guard let runtime = try? open(library: library),
+      let leave = try? runtime.symbol("sweepersim_leave_if_library_stuck_v1", as: Leave.self)
+    else { return }
+    leave(0)
   }
 
   func symbol<T>(_ name: String, as type: T.Type) throws -> T {

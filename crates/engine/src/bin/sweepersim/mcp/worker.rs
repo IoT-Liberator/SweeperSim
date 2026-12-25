@@ -222,7 +222,7 @@ impl Worker {
     fn send(&mut self, value: &Value) {
         // A closed pipe means the server is gone; there is nobody to tell.
         if writeln!(self.out, "{value}").and_then(|()| self.out.flush()).is_err() {
-            std::process::exit(0);
+            end(0);
         }
     }
 
@@ -797,6 +797,13 @@ fn open(init: &Value, console: Console, mut out: Box<dyn Write>) -> Result<Worke
     }
 }
 
+/// End the worker's process, also where a stuck library would keep the exit
+/// handlers waiting.
+pub fn end(code: i32) -> ! {
+    sweepersim_engine::host::leave_if_library_stuck(code);
+    std::process::exit(code)
+}
+
 /// Serve the MCP server until it closes standard input.
 pub fn serve() -> std::process::ExitCode {
     let out = protocol_output();
@@ -809,7 +816,7 @@ pub fn serve() -> std::process::ExitCode {
             }
         }
         // The server is gone: do not outlive it, even inside a firmware call.
-        std::process::exit(0);
+        end(0);
     });
     let Ok(init) = requests.recv() else { return std::process::ExitCode::SUCCESS };
     let console = Console { file: init["console"].as_str().and_then(|p| File::open(p).ok()), offset: 0 };

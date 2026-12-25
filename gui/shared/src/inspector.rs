@@ -205,10 +205,11 @@ impl Session {
                 let e = self.power.latest;
                 let v = e.values;
                 let mut txt = format!(
-                    "{} {} · {} · T+{:.3} s",
+                    "{} {} · {} · {} T+{:.3} s",
                     s::inspector_power_epoch(),
                     e.epoch,
                     s::physics_samples(e.count.into()),
+                    s::term_mcu(),
                     e.tick as f64 / HZ
                 );
                 if e.available & 1 != 0 {

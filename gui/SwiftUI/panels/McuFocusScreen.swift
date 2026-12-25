@@ -492,7 +492,7 @@ private struct PeripheralInspector: View {
           value: state.flatMap { $0.moves ? $0.command : nil }.map {
             "\(Units.millimetresPerSecond($0[0])) mm/s · \(Units.radiansPerSecond($0[1])) rad/s"
           })
-        KeyValueRow(key: L.mcuReportTick, value: outputs.ticks.map { String($0) })
+        KeyValueRow(key: L.mcuTick, value: outputs.ticks.map { String($0) })
         if run.isBench { KeyValueRow(key: "SR", value: status("usart2.sr")) }
       case .usart1:
         KeyValueRow(key: "TX", value: n(.console))

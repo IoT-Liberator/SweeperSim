@@ -12,13 +12,9 @@ use crate::{
 use std::{
     ffi::c_void,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc::{self, RecvTimeoutError},
-    },
+    sync::mpsc::{self, RecvTimeoutError},
     time::{Duration, Instant},
 };
-use crate::messages::Message;
 
 /// Rays are handed on every 40 ms, the pose is published every 200 ms.
 pub(crate) const SCAN_MS: u64 = 40;
@@ -28,6 +24,7 @@ pub use crate::pins::Sensors;
 use crate::pins;
 use crate::robot::Role;
 use crate::library_runner::link::{Link, LinkConfig};
+use crate::library_runner::stuck_library;
 use crate::library_runner::recording::Tape;
 use std::sync::Arc;
 use crate::observe::readouts::Readouts;
@@ -106,31 +103,21 @@ fn loader_error() -> String {
     }
 }
 
-/// How long a library may take to load.
-const LOAD_LIMIT_S: u64 = 10;
-
-/// A load has not ended in time. It may hold the system's loader for good, so
-/// nothing is unloaded from then on: that would wait behind it.
-static LOADER_HELD: AtomicBool = AtomicBool::new(false);
-
 impl Library {
     /// Load the file at `path`, which the user knows as `shown`; `refused` words
-    /// why the loader would not. A load that does not end within
-    /// [`LOAD_LIMIT_S`] is left to its thread.
+    /// why the loader would not. A load that does not end within the limit of
+    /// [`stuck_library`] is left to its thread.
     pub(crate) fn open(path: &Path, shown: &Path, refused: impl FnOnce(String) -> String) -> Result<Self, String> {
+        stuck_library::check()?;
         let (done, loaded) = mpsc::channel();
         let path = path.to_owned();
         std::thread::Builder::new()
             .name("sweepersim-loader".into())
             .spawn(move || done.send(Self::load(&path)))
             .map_err(|e| e.to_string())?;
-        match loaded.recv_timeout(Duration::from_secs(LOAD_LIMIT_S)) {
+        match loaded.recv_timeout(stuck_library::limit()) {
             Ok(loaded) => loaded.map_err(refused),
-            Err(RecvTimeoutError::Timeout) => {
-                LOADER_HELD.store(true, Ordering::Relaxed);
-                let file = &shown.display().to_string();
-                Err(Message::LibraryLoading { file, seconds: LOAD_LIMIT_S }.text())
-            }
+            Err(RecvTimeoutError::Timeout) => Err(stuck_library::declare_stuck_library(shown).to_owned()),
             Err(RecvTimeoutError::Disconnected) => Err(refused("the loader thread ended".into())),
         }
     }
@@ -185,7 +172,7 @@ impl Library {
 
 impl Drop for Library {
     fn drop(&mut self) {
-        if LOADER_HELD.load(Ordering::Relaxed) {
+        if stuck_library::stuck_library().is_some() {
             return;
         }
         #[cfg(unix)]

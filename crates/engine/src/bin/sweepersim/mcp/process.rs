@@ -4,6 +4,7 @@
 use super::library::{Fail, TempDir};
 use super::record::Record;
 use serde_json::{json, Value};
+use sweepersim_engine::host::LIBRARY_LOAD_LIMIT;
 use std::{
     io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
@@ -106,6 +107,8 @@ pub struct Process {
     scrub: Scrub,
     /// Longest silence accepted while a command is executing.
     limit: Duration,
+    /// How long the command in progress may go without progress.
+    allowed: Duration,
     /// When the command in progress last advanced, and where to.
     progress: (Instant, u64),
     /// Holds the scene, the artifact copies and the console.
@@ -143,7 +146,7 @@ impl Process {
         });
         let stdin = child.stdin.take();
         let progress = (Instant::now(), 0);
-        let mut process = Self { child, stdin, messages, console, console_sent: 0, scrub, limit, progress, _dir: dir };
+        let mut process = Self { child, stdin, messages, console, console_sent: 0, scrub, limit, allowed: limit, progress, _dir: dir };
         process.send(&init);
         Ok(process)
     }
@@ -157,6 +160,10 @@ impl Process {
     pub fn send(&mut self, command: &Value) {
         if command["op"] != "pause" {
             self.progress.0 = Instant::now();
+            // The libraries are loaded at the start, which the engine gives its
+            // own limit and its own sentence.
+            let loading = if command["op"] == "start" { LIBRARY_LOAD_LIMIT } else { Duration::ZERO };
+            self.allowed = self.limit + loading;
         }
         if let Some(stdin) = &mut self.stdin {
             let _ = writeln!(stdin, "{command}").and_then(|()| stdin.flush());
@@ -195,7 +202,7 @@ impl Process {
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     // The watchdog of a run nobody is waiting on.
-                    return if self.progress.0.elapsed() > self.limit { Err(self.hung(record)) } else { Ok(None) };
+                    return if self.progress.0.elapsed() > self.allowed { Err(self.hung(record)) } else { Ok(None) };
                 }
                 Err(mpsc::TryRecvError::Disconnected) => return Err(self.died(record)),
             }
@@ -225,7 +232,7 @@ impl Process {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(self.died(record)),
             }
-            if self.progress.0.elapsed() > self.limit {
+            if self.progress.0.elapsed() > self.allowed {
                 return Err(self.hung(record));
             }
         }
@@ -295,7 +302,7 @@ impl Process {
         let at = record.t_ns as f64 / 1e9;
         let message = format!(
             "The firmware made no progress for {} s of real time after {at:.3} s of virtual time and was killed.",
-            self.limit.as_secs()
+            self.allowed.as_secs()
         );
         self.crash(record, "firmware_hung", message, json!({}))
     }

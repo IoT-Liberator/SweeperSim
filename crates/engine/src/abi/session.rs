@@ -368,6 +368,12 @@ pub unsafe extern "C" fn sweepersim_wait_v1(session: *mut c_void, after: u64, no
 }
 
 /// See `session.h`.
+#[no_mangle]
+pub extern "C" fn sweepersim_leave_if_library_stuck_v1(code: c_int) {
+    crate::library_runner::stuck_library::leave_if_library_stuck(code);
+}
+
+/// See `session.h`.
 ///
 /// # Safety
 /// `session` is null or a result of open that nothing else is using.

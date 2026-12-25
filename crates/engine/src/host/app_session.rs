@@ -11,6 +11,7 @@
 use crate::{
     host::{rows::*, verdict, Closing, EventFile},
     host::{board_slots, derived_state::Derived, feed::Feed, handle::Handle, latest::Latest, Attach, EngineHost, HostSettings, Taken},
+    library_runner::stuck_library,
     observe::readouts::Readouts,
     observe::{telemetry, true_pose},
     robot_classes::roborock_s50::PIN_CHANNELS,
@@ -171,6 +172,7 @@ impl AppSession {
 
     /// Make and validate a session, without starting it.
     pub fn open(config: SessionConfig, host: HostSettings, record: Option<Recording>) -> Result<Self, String> {
+        stuck_library::check()?;
         crate::ahead::turn_on();
         let robot = config.robot.id.clone();
         let host = EngineHost::new(host);
@@ -595,8 +597,8 @@ impl AppSession {
         // Nothing follows: the recording takes what there is and ends.
         self.session.shared().pulse.end();
         let writer = lock(&self.events).take();
-        let events = writer.map_or(Ok(()), |writer| {
-            writer.join().unwrap_or_else(|_| Err("the events' writer panicked".into()))
+        let events = writer.and_then(stuck_library::join).map_or(Ok(()), |written| {
+            written.unwrap_or_else(|_| Err("the events' writer panicked".into()))
         });
         self.host.destroy(key).sentence()?;
         let writer = lock(&self.telemetry).take();
