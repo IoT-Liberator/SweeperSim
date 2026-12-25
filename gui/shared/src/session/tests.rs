@@ -809,7 +809,7 @@ fn a_step_of_a_waiting_run_is_shown_at_once() {
 /// none of it lies on the robot.
 #[test]
 fn the_robots_map_is_not_drawn_over_the_robot() {
-    use crate::diagrams::{scene, Ink, Surface};
+    use crate::drawing::{scene, Ink, Surface};
     use crate::geometry::Drawn;
     use crate::scene_view::{Projection, SceneView};
     type P = (f64, f64);

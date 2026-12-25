@@ -4,7 +4,7 @@
 //! marks, the trail, the dock, the rays, the robot's own map and its contacts.
 //! Each vertex is a point in scene metres, a zero normal (drawn unlit) and a colour.
 use crate::{
-    diagrams::Ink,
+    drawing::Ink,
     geometry::Drawn,
     scene_view::{Projection, SceneView},
     Session,

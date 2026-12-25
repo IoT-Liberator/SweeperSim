@@ -3,7 +3,7 @@ use gtk::cairo::Context;
 use std::f64::consts::TAU;
 pub use sweepersim_gui_shared::scene_view::SceneView;
 use sweepersim_gui_shared::{
-    diagrams::{self, Ink, Surface, P},
+    drawing::{self, Ink, Surface, P},
     Session,
 };
 fn line(c: &Context, a: P, b: P) {
@@ -79,13 +79,13 @@ fn painter(c: &Context) -> Cairo<'_> {
     Cairo(c, adw::StyleManager::default().is_dark())
 }
 pub fn scene(c: &Context, s: &Session, f: SceneView, w: f64, h: f64, mesh: bool) {
-    diagrams::scene(&mut painter(c), s, f, w, h, mesh)
+    drawing::scene(&mut painter(c), s, f, w, h, mesh)
 }
 pub fn twin(c: &Context, s: &Session, w: f64, h: f64) {
-    diagrams::twin(&mut painter(c), s, w, h)
+    drawing::twin(&mut painter(c), s, w, h)
 }
 pub fn wiring(c: &Context, s: &Session, w: f64, h: f64, bus: usize) {
-    diagrams::wiring(&mut painter(c), s, w, h, bus)
+    drawing::wiring(&mut painter(c), s, w, h, bus)
 }
 pub fn logic(
     c: &Context,
@@ -97,7 +97,7 @@ pub fn logic(
     mcu: bool,
     linux: bool,
 ) {
-    diagrams::logic(
+    drawing::logic(
         &mut painter(c),
         &s.lanes(review, span, mcu, linux),
         w,
@@ -107,7 +107,7 @@ pub fn logic(
     )
 }
 pub fn history(c: &Context, s: &Session, w: f64, h: f64, tick: u64, span: u64) {
-    diagrams::history(
+    drawing::history(
         &mut painter(c),
         &s.plots(tick, span, w.max(2.) as usize),
         w,
@@ -115,5 +115,5 @@ pub fn history(c: &Context, s: &Session, w: f64, h: f64, tick: u64, span: u64) {
     )
 }
 pub fn laser(c: &Context, s: &Session, w: f64, h: f64, range: f64) {
-    diagrams::laser(&mut painter(c), s, w, h, range)
+    drawing::laser(&mut painter(c), s, w, h, range)
 }

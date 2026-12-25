@@ -6,7 +6,7 @@ use naui_winui3::Microsoft::UI::Xaml::Automation::AutomationProperties;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::UIElement;
 use naui_winui3::Microsoft::UI::Xaml::Visibility;
-use sweepersim_gui_shared::diagrams;
+use sweepersim_gui_shared::drawing;
 use windows_core::Result;
 use windows_core::HSTRING;
 
@@ -16,7 +16,7 @@ impl Screen {
         use naui_winui3::Microsoft::UI::Xaml::{FrameworkElement, Thickness};
         let surface = get::<Grid>(&self.root, "Surface")?;
         let open = self.comparing()?;
-        let inset = diagrams::inset(&self.sim, surface.ActualWidth()?, surface.ActualHeight()?)
+        let inset = drawing::inset(&self.sim, surface.ActualWidth()?, surface.ActualHeight()?)
             .filter(|_| sim && self.scene_view.map == 0 && !open);
         if let Some((left, top, width, _)) = inset {
             get::<FrameworkElement>(&self.root, "CompareOpen")?.SetMargin(Thickness {
@@ -41,9 +41,8 @@ impl Screen {
     pub(crate) fn show_simulation(&self) -> Result<()> {
         use naui_winui3::Microsoft::UI::Xaml::FrameworkElement;
         // The sensor drawing grows with the robot's labels.
-        get::<FrameworkElement>(&self.root, "Twin")?.SetHeight(
-            sweepersim_gui_shared::diagrams::twin_height(&self.sim.geometry).max(218.),
-        )?;
+        get::<FrameworkElement>(&self.root, "Twin")?
+            .SetHeight(sweepersim_gui_shared::drawing::twin_height(&self.sim.geometry).max(218.))?;
         self.block(
             "RobotTitle",
             &format!(

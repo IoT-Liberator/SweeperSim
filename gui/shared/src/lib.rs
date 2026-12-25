@@ -4,7 +4,7 @@ pub mod background;
 pub mod catalog;
 pub mod choices;
 mod consoles;
-pub mod diagrams;
+pub mod drawing;
 mod electrical;
 mod engine_run;
 pub mod geometry;

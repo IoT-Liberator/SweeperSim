@@ -428,14 +428,14 @@ fn canvases(ui: &Ui, root: &Grid, canvas: &Canvas) -> Result<(Canvas, Canvas)> {
         let _ = access(|s| {
             let (w, h) = (p.width(), p.height());
             if s.view == 0 {
-                sweepersim_gui_shared::diagrams::twin(
+                sweepersim_gui_shared::drawing::twin(
                     &mut scene_canvas::Fluent(p, s.dark()),
                     &s.sim,
                     w,
                     h,
                 )
             } else if s.view == 1 {
-                sweepersim_gui_shared::diagrams::scene(
+                sweepersim_gui_shared::drawing::scene(
                     &mut scene_canvas::Fluent(p, s.dark()),
                     &s.sim,
                     Default::default(),
@@ -477,7 +477,7 @@ fn compare_maps(ui: &Ui, root: &Grid) -> Result<[Canvas; 3]> {
             let _ = access(|s| {
                 let (w, h) = (p.width(), p.height());
                 let dark = s.dark();
-                sweepersim_gui_shared::diagrams::compare(
+                sweepersim_gui_shared::drawing::compare(
                     &mut scene_canvas::Fluent(p, dark),
                     &s.sim,
                     pane,

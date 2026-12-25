@@ -409,7 +409,7 @@ impl Ui {
                 detail.set_tooltip_text(Some(&secondary));
             }
             twin.set_content_height(
-                sweepersim_gui_shared::diagrams::twin_height(&e.geometry) as i32
+                sweepersim_gui_shared::drawing::twin_height(&e.geometry) as i32
             );
             twin.update_property(&[gtk::accessible::Property::Label(&e.sensor_summary())]);
             joints.set_label(&e.report(0, s.cursor));

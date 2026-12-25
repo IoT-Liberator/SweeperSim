@@ -5,7 +5,7 @@ use crate::scene_canvas;
 use crate::{get, Screen};
 use naui_core::Painter;
 use naui_winui3::Microsoft::UI::Xaml::Controls::ComboBox;
-use sweepersim_gui_shared::diagrams;
+use sweepersim_gui_shared::drawing;
 use sweepersim_gui_shared::HZ;
 use windows_core::Result;
 
@@ -45,7 +45,7 @@ impl Screen {
         let plots = self
             .sim
             .plots(self.history, 5 * HZ as u64, w.max(2.) as usize);
-        diagrams::history(&mut scene_canvas::Fluent(p, self.dark()), &plots, w, h)
+        drawing::history(&mut scene_canvas::Fluent(p, self.dark()), &plots, w, h)
     }
 }
 impl Screen {

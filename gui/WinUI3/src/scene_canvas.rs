@@ -2,7 +2,7 @@
 use super::*;
 use naui_core::Bitmap;
 use sweepersim_gui_shared::{
-    diagrams::{self, Ink, Surface, P},
+    drawing::{self, Ink, Surface, P},
     scene_overlay,
     scene_view::{Projection, SceneView},
 };
@@ -140,7 +140,7 @@ impl SceneCanvas {
         }
         let solid = mesh && self.cache.is_some();
         f.solid = solid;
-        diagrams::scene(&mut Fluent(p, dark), s, f, w, h, solid);
+        drawing::scene(&mut Fluent(p, dark), s, f, w, h, solid);
         if !self.error.is_empty() {
             p.set_opacity(1.);
             p.text(&self.error, Point::new(14., h - 40.), 12., ink);

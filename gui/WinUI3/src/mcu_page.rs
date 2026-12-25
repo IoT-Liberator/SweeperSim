@@ -5,13 +5,13 @@ use crate::scene_canvas;
 use crate::{get, Screen};
 use naui_core::Painter;
 use naui_winui3::Microsoft::UI::Xaml::Controls::ListView;
-use sweepersim_gui_shared::diagrams;
+use sweepersim_gui_shared::drawing;
 use windows_core::Result;
 
 impl Screen {
     pub(crate) fn wiring(&self, p: &mut Painter) {
         let (w, h) = (p.width(), p.height());
-        diagrams::wiring(
+        drawing::wiring(
             &mut scene_canvas::Fluent(p, self.dark()),
             &self.sim,
             w,

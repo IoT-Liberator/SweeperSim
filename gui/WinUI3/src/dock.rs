@@ -10,7 +10,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::ScrollViewer;
 use naui_winui3::Microsoft::UI::Xaml::Controls::Slider;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBox;
-use sweepersim_gui_shared::diagrams;
+use sweepersim_gui_shared::drawing;
 use windows::Foundation::IReference;
 use windows::Foundation::PropertyValue;
 use windows_core::Interface;
@@ -110,7 +110,7 @@ impl Screen {
         (end, span): (f64, f64),
     ) {
         let (w, h) = (p.width(), p.height());
-        diagrams::logic(
+        drawing::logic(
             &mut scene_canvas::Fluent(p, self.dark()),
             lanes,
             w,

@@ -516,7 +516,7 @@ impl Session {
         self.paused |= halted;
     }
 
-    /// The counters of a board, and what its diagrams say beside them.
+    /// The counters of a board, and what its drawings say beside them.
     fn counted(&self) -> BTreeMap<String, String> {
         let mut core = BTreeMap::new();
         if self.config.board() {

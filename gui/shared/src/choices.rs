@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the apps' lists offer and the colours all three share, from `data/`.
-use crate::{diagrams::Rgb, strings as s, HZ};
+use crate::{drawing::Rgb, strings as s, HZ};
 use serde::Deserialize;
 use std::sync::OnceLock;
 

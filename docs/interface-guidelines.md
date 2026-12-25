@@ -33,7 +33,7 @@ Every app has **Simulation**, **MCU Focus** and **Mechanics**, and session setti
 - Controls, backgrounds, text and accent come from the platform: system colours and Liquid Glass on macOS, theme resources and Mica on Windows, libadwaita styles on Fedora.
 - Light and dark follow the system. Fedora can force either.
 - macOS adds three meaning colours (success, alert, Linux domain); the MCU domain uses the accent. They are in `gui/SwiftUI/panels/Chrome.swift`.
-- Drawings shared by Windows and Fedora use the named colours in `gui/shared/src/diagrams.rs`, with a light and a dark value each. A test requires 4.5:1 for text colours and 3:1 for graphic colours on the data backgrounds. Add a colour there, not in a front end.
+- Drawings shared by Windows and Fedora use the named colours in `gui/shared/src/drawing/ink.rs`, with a light and a dark value each. A test requires 4.5:1 for text colours and 3:1 for graphic colours on the data backgrounds. Add a colour there, not in a front end.
 - Fonts are the system's: monospaced system font for values and consoles on macOS, Cascadia Mono with Consolas as fallback on Windows, Adwaita on Fedora.
 - A toggle's state must be visible without colour (a check mark or the native control).
 
