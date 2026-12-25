@@ -32,7 +32,7 @@ Layers differ:
 
 | App | Layers |
 | --- | --- |
-| macOS | Trail, main brush, side brush, lidar, robot map. **Contacts** and **Zones** are listed but disabled. |
+| macOS | Trail, main brush, side brush, lidar, robot map. |
 | Windows | Trail, LiDAR rays, contacts, zones, brush coverage, robot map |
 | Fedora | Robot trail, LiDAR rays, contacts, zones, brush coverage |
 

@@ -338,8 +338,6 @@ private struct LayerChips: View {
 
   @ViewBuilder private var otherLayers: some View {
     Toggle(L.layerLidar, isOn: $ui.showLidar)
-    Toggle(L.layerContacts, isOn: .constant(false)).disabled(true).help(L.sceneNoContacts)
-    Toggle(L.layerZones, isOn: .constant(false)).disabled(true).help(L.sceneNoZones)
   }
 
   @ViewBuilder private var mapLayer: some View {

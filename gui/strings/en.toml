@@ -209,8 +209,6 @@ more = "More scene controls"
 name = { args = { view = "str", pose = "str" }, text = "Scene, {view} view. Robot: {pose}.", comment = "Accessibility description of the 3D view" }
 loading = "Loading the scene…"
 pose = { args = { x = "str", y = "str", deg = "str" }, text = "X {x} m · Y {y} m · yaw {deg}°" }
-no_contacts = "The engine does not report contacts yet."
-no_zones = "The engine does not report cleaned zones yet."
 choose_robot = { text = "Choose robot", title = "Choose Robot" }
 hint = "Scene · drag to pan, scroll to zoom"
 
