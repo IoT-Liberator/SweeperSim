@@ -30,7 +30,7 @@ const PREVIEW: u32 = 4;
 const LAST: u32 = 8;
 
 #[derive(Default)]
-pub struct McuHalf {
+pub struct Bench {
     rays: Vec<Ray>,
     preview: bool,
     position: Option<(f64, f64)>,
@@ -48,11 +48,11 @@ pub struct Scan {
     beams: *const Ray,
 }
 #[no_mangle]
-pub extern "C" fn sweepersim_native_view_bench_create_v1() -> *mut McuHalf {
-    Box::into_raw(Box::new(McuHalf::default()))
+pub extern "C" fn sweepersim_native_view_bench_create_v1() -> *mut Bench {
+    Box::into_raw(Box::new(Bench::default()))
 }
 #[no_mangle]
-pub unsafe extern "C" fn sweepersim_native_view_bench_free_v1(handle: *mut McuHalf) {
+pub unsafe extern "C" fn sweepersim_native_view_bench_free_v1(handle: *mut Bench) {
     if !handle.is_null() {
         drop(Box::from_raw(handle));
     }
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_free_v1(handle: *mut McuHa
 
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
-    handle: *mut McuHalf,
+    handle: *mut Bench,
     mode: u32,
     x: f64,
     y: f64,
@@ -144,7 +144,7 @@ pub unsafe extern "C" fn sweepersim_native_view_bench_scan_v1(
 
 #[no_mangle]
 pub unsafe extern "C" fn sweepersim_native_view_bench_csv_v1(
-    handle: *const McuHalf,
+    handle: *const Bench,
     format: u32,
     write: Option<WriteChunk>,
     ctx: *mut c_void,

@@ -220,7 +220,8 @@ impl Robot for LibraryRobot {
     fn advance(&mut self, _until: u64, out: &mut Vec<Happening>) -> Result<Advanced, String> {
         let report = self.engine.tick()?;
         self.duty = report.duty;
-        self.told.after(&report, &self.floors, self.sample_ms, self.trace, out);
+        let traced = self.trace && self.readouts.posted.traced_events();
+        self.told.after(&report, &self.floors, self.sample_ms, traced, out);
         if self.readouts.posted.is_kept() {
             self.drawing.after_tick(&report, self.trace, &self.readouts.posted);
         }

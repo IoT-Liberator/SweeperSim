@@ -103,6 +103,12 @@ impl Posted {
         self.kept.load(Relaxed)
     }
 
+    /// Whether what tracing adds is an event too. An app takes it from the
+    /// rows and the text, so that its recording is the untraced run's.
+    pub(crate) fn traced_events(&self) -> bool {
+        !self.is_kept()
+    }
+
     /// The state to post into, if anything is kept.
     fn kept(&self) -> Option<MutexGuard<'_, State>> {
         self.is_kept().then(|| self.lock())

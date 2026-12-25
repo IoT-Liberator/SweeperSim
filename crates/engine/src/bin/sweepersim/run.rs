@@ -142,7 +142,8 @@ fn check_times(spec: &RunSpec) -> Result<(), Exit> {
     let sends = spec.send.iter().filter_map(|sent| sent.at.map(|at| ("--send", at)));
     let press = spec.press_start_at.map(|at| ("--press-start-at", at));
     for (option, at) in sends.chain(press) {
-        if at.0 >= end.0 {
+        // An input lands at the next whole millisecond.
+        if at.0.div_ceil(1_000_000) * 1_000_000 >= end.0 {
             return Err(config_error(format!("{option} at {:.3} s is not before the end of --for", at.0 as f64 / 1e9)));
         }
     }

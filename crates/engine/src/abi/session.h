@@ -10,9 +10,9 @@
    Ownership and threads: open makes a session that the caller owns until
    close. command may be called from any thread, one call at a time; wait and
    read from one thread of their own, also while a command is in progress. open,
-   command, wait, read and close may wait for the run, so never call them on a
-   thread that draws or answers input. close only when no other call is in
-   progress: the "stop" command ends a waiting wait or read.
+   command, wait and close may wait for the run, so never call them on a thread
+   that draws or answers input; read does not wait. close only when no other
+   call is in progress: the "stop" command ends a wait.
 
    An app lists the robots (catalog), opens a session for one, commands "start"
    and then "resume", draws what it reads, and commands "stop" before close.

@@ -31,6 +31,26 @@ struct TelemetryTile: Identifiable {
   var accessible: String { "\(value ?? unavailable), \(note)" }
 }
 
+/// What the views of the motion processor show of it: the bench's own state or,
+/// in a robot run, what the live sample carries.
+struct McuOutputs: Equatable {
+  var ticks: UInt64?
+  /// Left and right motor PWM, signed fractions.
+  var duty: [Double]?
+  /// Closed bumper switches, bit 0 left and bit 1 right.
+  var bumper: UInt32?
+
+  init() {}
+  init(bench: BenchState?, sample: RobotLiveV1?) {
+    if let bench {
+      ticks = bench.ticks
+      if bench.moves { (duty, bumper) = (bench.duty, bench.bumper) }
+    } else if let sample {
+      (ticks, duty, bumper) = (sample.ticks, [sample.dutyL, sample.dutyR], sample.bumper)
+    }
+  }
+}
+
 /// Both parts of the inspector use one sample. Without one, the position and
 /// scanner lines come from the run's poses and signals. Its history can outlive
 /// the run, so only accept it while the run is active.
@@ -101,10 +121,9 @@ struct RobotReadings {
     case .imu:
       guard state.moves else { return .notModelled }
       let gyro = state.gyro, accel = state.accel
-      let g = String(format: "%.4f %.4f %.4f", gyro[0], gyro[1], gyro[2])
-      let a = String(format: "%.4f %.4f %.4f", accel[0], accel[1], accel[2])
+      let g = Self.axes(gyro), a = Self.axes(accel)
       return TwinReading(
-        String(format: "ω z %.2f\na z %.1f", gyro[2], accel[2]),
+        "ω z \(Units.radiansPerSecond(gyro[2]))\na z \(Units.fixed(accel[2], 1))",
         detail: L.sensorValueGyro(gyro: g, accel: a) + ", " + L.sensorValueEdges(n: Int(clamping: state.edges)))
     }
   }
@@ -183,6 +202,10 @@ struct RobotReadings {
       detail: L.sensorValueRim(speed: speed, motion: motion, count: count, duty: command))
   }
 
+  private static func axes(_ vector: [Double]) -> String {
+    vector.map { Units.fixed($0, 4) }.joined(separator: " ")
+  }
+
   private static func imuReading(_ sample: SignalInfo?) -> TwinReading {
     guard let s = sample, s.imu != 0 else { return .none }
     let rate = "\(s.imuHz) Hz"
@@ -194,12 +217,12 @@ struct RobotReadings {
     func compact(_ symbol: String, _ vector: [Double]) -> String {
       let xyz = vector.map { x in
         let digits = abs(x) < 10 ? 2 : 1
-        return x.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(0...digits)))
+        return Units.unsignedZero(
+          x.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(0...digits))))
       }.joined(separator: " ")
       return symbol + (xyz.count > 16 ? "" : " ") + xyz
     }
-    let g = String(format: "%.4f %.4f %.4f", s.gyroX, s.gyroY, s.gyroZ)
-    let a = String(format: "%.4f %.4f %.4f", s.accelX, s.accelY, s.accelZ)
+    let g = axes(gyro), a = axes(accel)
     let detail = L.sensorValueGyro(gyro: g, accel: a) + ", " + rate
     let angular = compact("ω", gyro), linear = compact("a", accel)
     return TwinReading("\(angular)\n\(linear)", detail: detail, rate: rate)
