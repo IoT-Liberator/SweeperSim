@@ -32,7 +32,7 @@ private func bumperText(_ state: BenchState?) -> String? {
 }
 
 /// A CSV the bench recorded, written where the user chooses.
-@MainActor private func export(_ run: LinuxRun, name: String, text: () throws -> String) {
+@MainActor private func export(_ run: RobotRun, name: String, text: () throws -> String) {
   do {
     let csv = try text()
     let panel = NSSavePanel()
@@ -47,7 +47,7 @@ private func atLeast(_ n: Int) -> String { "≥ \(n) B" }
 
 /// Counts per peripheral, from the traced MCU transfers; nil without a source.
 @MainActor private struct Volumes {
-  let run: LinuxRun
+  let run: RobotRun
   private var traced: Bool { run.running || run.mcuTransfers > 0 }
   private func count(_ c: Channel) -> Int { run.mcuRecording.count(c) }
 
@@ -71,7 +71,7 @@ private func atLeast(_ n: Int) -> String { "≥ \(n) B" }
 
 struct McuFocusScreen: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
 
   var body: some View {
     HStack(spacing: 0) {
@@ -89,7 +89,7 @@ struct McuFocusScreen: View {
 
 private struct CpuColumn: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
 
   @State private var allRegisters = false
 
@@ -241,7 +241,7 @@ private struct BenchNode: Identifiable {
 
 private struct McuBench: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
 
   private var nodes: [BenchNode] {
     let v = Volumes(run: run)
@@ -434,7 +434,7 @@ private struct McuBench: View {
 
 private struct PeripheralColumn: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
 
   var body: some View {
     ScrollView {
@@ -456,7 +456,7 @@ private struct PeripheralColumn: View {
 
 private struct PeripheralInspector: View {
   let peripheral: McuPeripheral
-  let run: LinuxRun
+  let run: RobotRun
 
   private func n(_ c: Channel, _ unit: String = "B") -> String? {
     (run.running || run.mcuTransfers > 0) ? "\(run.mcuRecording.count(c)) \(unit)" : nil
@@ -517,7 +517,7 @@ private struct PeripheralInspector: View {
 /// A small top view around the robot: the trail and the lidar echoes, from
 /// the run's own position and scan. No contact marker: nothing reports one.
 private struct PhysicalContext: View {
-  let run: LinuxRun
+  let run: RobotRun
 
   var body: some View {
     ZStack {

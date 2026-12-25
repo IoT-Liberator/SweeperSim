@@ -248,7 +248,7 @@ extension SessionChecks {
     precondition(singleJob.0 == ["linux": ap.path])
 
     // The run takes the choices between runs and shows them.
-    let run = LinuxRun(bundled: full)
+    let run = RobotRun(bundled: full)
     precondition(run.hasBoard && run.hasLinux && !run.localMCU && run.mcuFile == "flash")
     var next = run.setup
     next.mcu = .library

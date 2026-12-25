@@ -20,7 +20,7 @@ struct SessionChecks {
     let linux = ((count - 512)..<count).map { "Linux \($0)" }
     let mcu = ((count - 512)..<count).map { "MCU \($0)" }
     precondition(told.linux.total == count && told.linux.lines == linux && told.mcu.lines == mcu)
-    let run = LinuxRun()
+    let run = RobotRun()
     run.apply(told)
     precondition(run.log == linux && run.mcuLog == mcu)
     precondition(run.logRevision == count && run.mcuLogRevision == count)
@@ -84,7 +84,7 @@ struct SessionChecks {
   /// The run hands the window an update every 50 ms. A view is built again for
   /// what it has read and for nothing else.
   @MainActor static func checkQuietRun(api: TraceLibrary) {
-    let run = LinuxRun(trace: api)
+    let run = RobotRun(trace: api)
     func pose() -> RunUpdate {
       var update = RunUpdate()
       update.pose = sweepersim_pose_v1(ns: 0, x: 1, y: 2, yaw: 0)
@@ -122,7 +122,7 @@ struct SessionChecks {
       ("ap.two.spi22", nil),
     ]
     for (name, channel) in named { precondition(RunTranslation.channel(name) == channel, name) }
-    let run = LinuxRun(trace: api)
+    let run = RobotRun(trace: api)
     var update = RunUpdate()
     update.transfers = [
       [100, 8, 1, 0], [200, 1, 65, 0], [300, 8, 0, 0], [700, 10, 76, 0], [790, 11, 13, 0], [3000, 12, 250, 22],
@@ -420,7 +420,7 @@ struct SessionChecks {
     none.status = SWEEPERSIM_MAP_NONE
     map.take(block: mapBlock(none))
     precondition(map.status == RobotMapStatus.none && map.grid == nil && map.pose == nil && map.fit == nil)
-    let run = LinuxRun()
+    let run = RobotRun()
     var told = RunUpdate()
     told.map = map
     run.apply(told)
@@ -630,7 +630,7 @@ struct SessionChecks {
       unicornLibrary: frameworks.appendingPathComponent("libunicorn.2.dylib"),
       shimDirectory: frameworks, seconds: 6)
     // The window of an app built with these images: it asks for the robot's map.
-    let run = LinuxRun(bundled: BundledImages(firmware: firmware, linuxRoot: root, frameworks: frameworks))
+    let run = RobotRun(bundled: BundledImages(firmware: firmware, linuxRoot: root, frameworks: frameworks))
     precondition(run.hasLinux)
     // The robot's own MCU reports its pins from the reset on.
     run.traceMCU = true
@@ -734,7 +734,7 @@ struct SessionChecks {
     try Data().write(to: desktop.appendingPathComponent("LinuxPanel.swift"))
     let bundled = BundledImages(firmware: nil, linuxRoot: nil, frameworks: libraries)
     for board in [false, true] {
-      let run = LinuxRun(bundled: bundled)
+      let run = RobotRun(bundled: bundled)
       precondition(run.physics.latest == nil && run.scanBeams.isEmpty)
       var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: bundled)
       if board { setup.wholeRobot = false }
@@ -770,7 +770,7 @@ struct SessionChecks {
     }
     // Every robot of the list drives on the example.
     for robot in RobotChoice.all {
-      let run = LinuxRun(bundled: bundled)
+      let run = RobotRun(bundled: bundled)
       run.apply(SessionSetup(robot: robot, bundled: bundled))
       var job = try run.setup.request(scene: scene, bundled: bundled)
       precondition(job.kind == .firmware)
@@ -799,7 +799,7 @@ struct SessionChecks {
     let room = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
     for (name, scene) in [("open", scratch.appendingPathComponent("no house")), ("load", room)] {
       let recordings = scratch.appendingPathComponent(name)
-      let run = LinuxRun()
+      let run = RobotRun()
       run.launch(
         SessionRequest(
           kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(empty)]),
@@ -823,7 +823,7 @@ struct SessionChecks {
     let library = runtime.deletingLastPathComponent().appendingPathComponent("libminimal_universal.dylib")
     for (name, seconds) in [("loading", 0.0), ("running", 0.5)] {
       let recordings = scratch.appendingPathComponent(name)
-      let run = LinuxRun()
+      let run = RobotRun()
       run.launch(
         SessionRequest(kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)]),
         library: runtime, recordings: recordings)
@@ -868,7 +868,7 @@ struct SessionChecks {
     precondition(
       update.samplesLost > 0 && update.samplesLost == steps - update.physics.count,
       "\(update.samplesLost) samples lost of \(steps), \(update.physics.count) here, \(update.eventsLost) events")
-    let run = LinuxRun()
+    let run = RobotRun()
     run.physics.attach(library: runtime)
     run.apply(update)
     run.apply(told)
@@ -900,7 +900,7 @@ struct SessionChecks {
       withUnsafeMutableBytes(of: &row.bytes) { $0.copyBytes(from: Array(text.utf8)) }
       return row
     }
-    let run = LinuxRun()
+    let run = RobotRun()
     var alone = RunTranslation(run: 1, byteTerminal: true)
     alone.take(names: [name("mcu.usart1.tx")][...])
     func tell(_ text: String) {
@@ -924,7 +924,7 @@ struct SessionChecks {
 
     var board = RunTranslation(run: 2)
     board.take(names: [name("mcu.usart1.tx")][...])
-    let boardRun = LinuxRun()
+    let boardRun = RobotRun()
     var update = RunUpdate()
     board.take(console: [line("ab", ends: false), line("cd\r\n", ends: true), line("ef", ends: false)], &update)
     boardRun.apply(update)
@@ -953,7 +953,7 @@ struct SessionChecks {
     try process.run()
     try await until { !process.isRunning }
     precondition(process.terminationStatus == 0, "the command line failed")
-    let run = LinuxRun()
+    let run = RobotRun()
     run.launch(
       SessionRequest(
         kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)], seconds: 2),
@@ -979,7 +979,7 @@ struct SessionChecks {
 
   // MARK: The MCU bench
 
-  @MainActor static func benchIdle(_ run: LinuxRun) async throws {
+  @MainActor static func benchIdle(_ run: RobotRun) async throws {
     // Loading, a step or a run in flight; a failed bench is not running.
     try await until { !run.running || (run.bench != nil && !run.benchBusy) }
   }
@@ -994,7 +994,7 @@ struct SessionChecks {
 
   /// Start the bench on `image` in the MCU's place, in `scene`.
   @MainActor static func launchBench(
-    _ run: LinuxRun, image: URL, scene: URL, library: URL
+    _ run: RobotRun, image: URL, scene: URL, library: URL
   ) {
     run.launch(
       SessionRequest(
@@ -1025,7 +1025,7 @@ struct SessionChecks {
 
     var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: BundledImages(bundle: .main))
     setup.choose(ap: .none)
-    let run = LinuxRun()
+    let run = RobotRun()
     run.apply(setup)
     precondition(run.isBench && run.hasBoard && !run.hasLinux)
     launchBench(run, image: flash, scene: house, library: runtime)
@@ -1129,7 +1129,7 @@ struct SessionChecks {
     let sceneFile = try SceneFile.read(from: house, runtime: runtime)
     var setup = SessionSetup(robot: .resolve("roborock_s50"), bundled: BundledImages(bundle: .main))
     setup.choose(ap: .none)
-    let run = LinuxRun()
+    let run = RobotRun()
     run.apply(setup)
     func start(at pose: [Double]? = nil) async throws {
       run.stop()

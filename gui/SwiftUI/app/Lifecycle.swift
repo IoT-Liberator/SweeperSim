@@ -3,7 +3,7 @@ import AppKit
 
 /// The app quits with its window, once the run has closed its files.
 final class Lifecycle: NSObject, NSApplicationDelegate {
-  var run: LinuxRun?
+  var run: RobotRun?
   /// Seconds after which the app quits though the run has not answered.
   private static let limit = 5.0
 

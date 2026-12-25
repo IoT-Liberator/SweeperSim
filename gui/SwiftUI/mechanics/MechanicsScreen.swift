@@ -8,7 +8,7 @@ private extension MechanicsModel {
 }
 
 struct MechanicsScreen: View {
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject private var history: PhysicsHistory
   @Environment(\.colorScheme) private var scheme
   @State private var preview: MechanicsModel?
@@ -19,7 +19,7 @@ struct MechanicsScreen: View {
   @State private var showJoints = false
   @State private var rig: MechanicsRig?
 
-  init(run: LinuxRun) {
+  init(run: RobotRun) {
     self.run = run
     history = run.physics
   }

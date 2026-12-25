@@ -89,7 +89,7 @@ struct ConsoleLog: View {
 }
 
 struct LinuxConsolePanel: View {
-  let run: LinuxRun
+  let run: RobotRun
   @State private var input = ""
   @FocusState private var typing: Bool
 
@@ -143,7 +143,7 @@ struct LinuxConsolePanel: View {
 }
 
 struct McuConsolePanel: View {
-  let run: LinuxRun
+  let run: RobotRun
 
   var body: some View {
     VStack(spacing: 0) {

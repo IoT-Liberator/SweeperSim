@@ -112,7 +112,7 @@ extension SessionChecks {
     precondition(abs(stopped.main - 0.1) < 1e-8 && stopped.side == 0)
     print("BRUSH_GEOMETRY_OK 3 models, 4 hubs, widths and offsets, pivot, 18 moving chords, independent drives")
 
-    let run = LinuxRun()
+    let run = RobotRun()
     run.physics.attach(library: runtime)
     run.brushes.attach(run.physics.shared)
     func key(_ name: String) { run.brushes.request(BrushRequest(channel: "panel.key." + name)!) }

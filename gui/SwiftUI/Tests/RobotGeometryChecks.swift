@@ -65,7 +65,7 @@ func checkDrawnSensors(runtime: URL) throws {
   defer { try? FileManager.default.removeItem(at: file) }
   let original = try String(contentsOfFile: "robots/s50/robot.sdf", encoding: .utf8)
   try Data(original.utf8).write(to: file)
-  let run = LinuxRun(bundled: BundledImages(firmware: nil, linuxRoot: nil, frameworks: nil))
+  let run = RobotRun(bundled: BundledImages(firmware: nil, linuxRoot: nil, frameworks: nil))
   var setup = run.setup
   setup.robot = RobotChoice.resolve(file.path)
   run.apply(setup)

@@ -50,7 +50,7 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
 
 /// Everything the window remembers apart from the run itself.
 @MainActor final class RobotUI: ObservableObject {
-  let run: LinuxRun
+  let run: RobotRun
   /// The scenes the app offers and the one in use.
   let scenes: SceneLibrary
 
@@ -95,8 +95,8 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   private static let dockHeightKey = "dockHeight"
 
   /// `scenes` defaults to the app's list (`SceneLibrary.shared`).
-  init(run: LinuxRun? = nil, scenes: SceneLibrary? = nil) {
-    let run = run ?? LinuxRun()
+  init(run: RobotRun? = nil, scenes: SceneLibrary? = nil) {
+    let run = run ?? RobotRun()
     let scenes = scenes ?? .shared
     self.run = run
     self.scenes = scenes
