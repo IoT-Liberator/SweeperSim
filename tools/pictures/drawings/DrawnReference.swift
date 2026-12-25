@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Independent SceneKit reference for offscreen checks and export only.
+// Independent SceneKit reference that the export checks its pose against.
 // The joint model built directly from the SDF link hierarchy, apart from the app's.
 import AppKit
 import SceneKit
@@ -15,8 +15,8 @@ private func transform(_ offset: V, _ turn: simd_quatf = simd_quatf(angle: 0, ax
   return t
 }
 
-@MainActor final class MechanicsReference {
-  private let rig: MechanicsRig
+@MainActor final class DrawnReference {
+  private let rig: DrawnRig
   private var root: SCNNode { rig.root }
   private var scanner: SCNNode? { rig.scanner }
   private var modelID: MechanicsModel { rig.modelID }
@@ -64,7 +64,7 @@ private func transform(_ offset: V, _ turn: simd_quatf = simd_quatf(angle: 0, ax
   private var mainBrush: Rotor?
   private var sideBrushes = [Rotor]()
 
-  init(_ rig: MechanicsRig) {
+  init(_ rig: DrawnRig) {
     self.rig = rig
     func node(_ name: String) -> SCNNode? { root.childNode(withName: name, recursively: true) }
     // All four SDFs define their joint frames at the child origin.

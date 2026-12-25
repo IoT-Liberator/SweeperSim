@@ -6,7 +6,7 @@ use std::sync::Arc;
 use sweepersim_gui_shared::robot_model::Image;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{
-    robot_model::{self, Camera, Mat4, Model, MAX_ID},
+    robot_model::{self, Camera, Mat4, Model},
     Result, Session,
 };
 
@@ -39,6 +39,8 @@ fn dx(e: windows_core::Error) -> String {
 pub struct Stage {
     gpu: Option<Renderer>,
     model: Option<Arc<Model>>,
+    /// The `--robot` value of `model`.
+    loaded: String,
     /// The scene last drawn lacks its robot, whose model is still being read.
     pub waiting: bool,
     pixels: Vec<u8>,
@@ -84,9 +86,9 @@ fn prepare(model: &Model) -> (Vec<u8>, Vec<Group>, Vec<&Image>) {
 }
 impl Stage {
     /// False while the model is still being read.
-    fn upload(&mut self, id: u32) -> Result<bool> {
+    fn upload(&mut self, value: &str) -> Result<bool> {
         self.model = None;
-        let Some(model) = robot_model::shared(id) else {
+        let Some(model) = robot_model::shared(value) else {
             return Ok(false);
         };
         let model = model?;
@@ -100,7 +102,12 @@ impl Stage {
             .upload(&bytes, &model.indices, groups, &images)
             .map_err(dx)?;
         self.model = Some(model);
+        self.loaded = value.to_string();
         Ok(true)
+    }
+    /// The robot shown in Mechanics has a rating plate.
+    pub fn has_plate(&self) -> bool {
+        self.model.as_ref().is_some_and(|m| m.plate.is_some())
     }
     pub fn render(
         &mut self,
@@ -122,12 +129,8 @@ impl Stage {
         );
         let c = self.camera;
         let m = s.motion.latest;
-        let id = if c.model != 0 {
-            c.model
-        } else {
-            m.model.clamp(1, MAX_ID)
-        };
-        if self.model.as_ref().is_none_or(|a| a.id != id) && !self.upload(id)? {
+        let value = robot_model::drawn(c, Some(s));
+        if (self.model.is_none() || self.loaded != value) && !self.upload(value)? {
             return Ok(());
         }
         let model = self.model.as_ref().unwrap();
@@ -166,7 +169,7 @@ impl Stage {
         self.variation = count;
         let image = Bitmap::from_pixels(w, h, &self.pixels).map_err(|e| e.to_string())?;
         p.draw_image(&image, Rect::new(0., 0., width, height));
-        self.drawn = id;
+        self.drawn = model.id;
         self.frames += 1;
         Ok(())
     }
@@ -174,9 +177,9 @@ impl Stage {
 impl Stage {
     /// The robot's joints in the scene, once its model is read.
     fn robot(&mut self, s: &Session) -> Result<Option<[[f32; 16]; 32]>> {
-        let id = s.motion.latest.model.clamp(1, MAX_ID);
-        if self.model.as_ref().is_none_or(|m| m.id != id) {
-            let Some(model) = robot_model::shared(id) else {
+        let value = s.config.robot_value();
+        if self.model.is_none() || self.loaded != value {
+            let Some(model) = robot_model::shared(value) else {
                 return Ok(None);
             };
             let model = model?;
@@ -190,6 +193,7 @@ impl Stage {
                 .upload_robot(&bytes, &model.indices, groups, &images)
                 .map_err(dx)?;
             self.model = Some(model);
+            self.loaded = value.to_string();
         }
         let links = self.model.as_ref().unwrap().in_scene(s)?;
         let mut joints = [[0.; 16]; 32];

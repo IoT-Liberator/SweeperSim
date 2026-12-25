@@ -12,7 +12,7 @@ use std::{
     ptr,
 };
 use sweepersim_gui_shared::{
-    robot_model::{self, Mat4, Model, Vec3, MAX_ID},
+    robot_model::{self, Mat4, Model, Vec3},
     scene_overlay,
     scene_view::{Projection, SceneView},
     PhysicsRow, Result, Session,
@@ -42,6 +42,8 @@ pub struct Renderer {
     ebo: u32,
     images: HashMap<usize, u32>,
     pub model: Option<Arc<Model>>,
+    /// The `--robot` value of `model`.
+    loaded: String,
     locations: HashMap<&'static str, i32>,
     mesh_version: u64,
     pub frames: u64,
@@ -108,6 +110,7 @@ impl Renderer {
                 ebo,
                 locations,
                 model: None,
+                loaded: String::new(),
                 images: Default::default(),
                 frames: 0,
                 mesh_version: 0,
@@ -202,7 +205,7 @@ impl Renderer {
             self.attributes(true);
             gl::DrawArrays(gl::TRIANGLES, 0, mesh.len() as i32);
             robot.bind();
-            let read = robot.load(run.motion.latest.model.clamp(1, MAX_ID))?;
+            let read = robot.load(run.config.robot_value())?;
             if let Some(model) = robot.model.as_ref().filter(|_| read) {
                 robot.draw(camera, projection.eye(), &model.in_scene(run)?);
             }
@@ -225,19 +228,15 @@ impl Renderer {
     pub fn stage(
         &mut self,
         c: Camera,
+        robot: &str,
         aspect: f32,
         p: &PhysicsRow,
         live: bool,
         time: [f64; 2],
     ) -> Result<bool> {
-        let id = if c.model != 0 {
-            c.model
-        } else {
-            p.model.clamp(1, MAX_ID)
-        };
         unsafe {
             self.begin();
-            let read = self.load(id)?;
+            let read = self.load(robot)?;
             if let Some(model) = self.model.as_ref().filter(|_| read) {
                 let frame = c.frame(model, aspect, p, live, time, true)?;
                 self.draw(frame.camera, frame.eye, &frame.links);
@@ -246,13 +245,13 @@ impl Renderer {
             Ok(read)
         }
     }
-    /// Puts robot `id` in this renderer's buffers, which must be bound, once
+    /// Puts the robot of `--robot value` in this renderer's buffers, which must be bound, once
     /// its model is read.
-    unsafe fn load(&mut self, id: u32) -> Result<bool> {
-        if self.model.as_ref().is_some_and(|m| m.id == id) {
+    unsafe fn load(&mut self, value: &str) -> Result<bool> {
+        if self.model.is_some() && self.loaded == value {
             return Ok(true);
         }
-        let Some(model) = robot_model::shared(id) else {
+        let Some(model) = robot_model::shared(value) else {
             return Ok(false);
         };
         let model = model?;
@@ -297,6 +296,7 @@ impl Renderer {
             gl::GenerateMipmap(gl::TEXTURE_2D);
         }
         self.model = Some(model);
+        self.loaded = value.to_string();
         Ok(true)
     }
     /// Draws the loaded robot's parts where `links` puts its joints.
@@ -394,10 +394,12 @@ pub(crate) fn gl_area(state: &Shared, scene: bool) -> gtk::GLArea {
                 .run
                 .as_ref()
                 .map_or([0.; 2], |e| st.preview.seconds(st.camera, e));
-            match renderer.stage(st.camera, w as f32 / h as f32, &p, live, seconds) {
+            let value = robot_model::drawn(st.camera, st.run.as_ref()).to_string();
+            match renderer.stage(st.camera, &value, w as f32 / h as f32, &p, live, seconds) {
                 Ok(true) => {
                     st.frames += 1;
-                    st.drawn = renderer.model.as_ref().unwrap().id;
+                    let model = renderer.model.as_ref().unwrap();
+                    (st.drawn, st.plate) = (model.id, model.plate.is_some());
                 }
                 Ok(false) => read = false,
                 Err(msg) => st.problem = msg,

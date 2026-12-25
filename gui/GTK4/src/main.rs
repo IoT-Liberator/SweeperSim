@@ -45,6 +45,8 @@ pub(crate) struct State {
     pub(crate) bus: usize,
     pub(crate) inspector: Option<(adw::Window, gtk::DropDown, gtk::Label)>,
     pub(crate) drawn: u32,
+    /// The robot shown in Mechanics has a rating plate.
+    pub(crate) plate: bool,
     pub(crate) frames: u64,
     pub(crate) mesh_frames: u64,
 }
@@ -75,6 +77,7 @@ impl State {
             bus: 2,
             inspector: None,
             drawn: 0,
+            plate: false,
             frames: 0,
             mesh_frames: 0,
         };

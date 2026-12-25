@@ -6,8 +6,8 @@ One directory per robot, holding everything about it:
 robots/NAME/
   robot.sdf     description: links, joints, motors, sensors and, in sim: elements, the rest
   dock.sdf      description of the station, for robots that have one (today only s50)
-  robot/        mesh of the robot: scene.json, mesh.bin, diffuse-N.png
-  dock/         mesh of the station, in the same format
+  robot/        mesh of the robot: scene.json, mesh.bin, diffuse-N.png (optional)
+  dock/         mesh of the station, in the same format (optional)
 ```
 
 | Directory | ID | Built-in name | Model |
@@ -98,26 +98,39 @@ Of the four panel lamp outputs, `lamp_0` to `lamp_3`, the MCU bench reports the 
 
 ## The list
 
-[`registry.tsv`](registry.tsv) names the built-in robots, one line each: the ID, the directory, the short name, the title and the title in the Mac app, separated by tabs. The first line is the default robot. The engine, the MCP server, the GTK4 and WinUI 3 apps, the Mac app, the mesh checks and the packages all take the list from there. The model name, the number of side brushes and the presence of a LiDAR turret are read from the robot's description.
+[`registry.tsv`](registry.tsv) names the built-in robots, one line each: the ID, the directory, the short name, the title and the title in the Mac app, separated by tabs. The first line is the default robot. The engine, the MCP server, the three apps, the mesh checks and the packages all take the list from there. The model name, the number of side brushes and the presence of a LiDAR turret are read from the robot's description.
 
 ## Adding a robot
 
-Take `s50/robot.sdf` as the template. The SDF file is the source of truth for links, inertia, joints, motor limits and sensors; the `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. Use SI units and the REP-103 frame (+X forward, +Y left, +Z up). Cite where each value comes from and mark what is estimated or unverified. Use public information and your own measurements, no firmware or material you may not share. Add the file to the model tests in `crates/engine/src/robot/mod.rs`.
+Take `s50/robot.sdf` as the template. The SDF file is the source of truth for links, inertia, joints, motor limits and sensors; the `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. Use SI units and the REP-103 frame (+X forward, +Y left, +Z up), with the origin at the centre of the shell at floor level. Cite where each value comes from and mark what is estimated or unverified. Use public information and your own measurements, no firmware or material you may not share.
 
-`NAME` is the directory, `name` the SDF model name.
-
-1. `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf` already loads it, without any code change. See `crates/engine/src/robot/mod.rs` for what is read.
-2. One line in `registry.tsv`, with an ID that was never used (1 to 5 are taken) and the same number as `sim:profile`. The robot is now built in: `--robot name`, the MCP server and its resources.
-3. Its drawing in the Mac app: a new `gui/SwiftUI/mechanics/NAMEModel.swift` with the robot's shape and its station, and a case with the registry's ID in `MechanicsModel`. The compiler names the places that need the case.
-4. Its meshes, exported from that drawing with `tools/build/export-mechanics.sh` (below). The GTK4 and WinUI 3 apps draw these; without them their preview of the robot fails to load, and so does `robots/test_meshes.py`.
+1. Write `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf`, or choosing that file in an app, already runs and draws it, without any code change. See `crates/engine/src/robot/mod.rs` for what is read.
+2. To make it built in, add one line to `registry.tsv`, with an ID that was never used (1 to 5 are taken) and the same number as `sim:profile`. Then `--robot name` and the MCP server know it. Add the file to the model tests in `crates/engine/src/robot/mod.rs`, and the robot to the tables here and in `README.md`, `docs/mcp.md` and `docs/firmware-interface.md`.
+3. Give it meshes, if you want it to look better than its collision shapes: see below.
 
 A board with its own electronics gets a class: a file in `crates/engine/src/robot_classes/` and its line in `CLASSES` there. Without one the robot runs firmware libraries.
 
-What stays specific, and only needs work if the new robot should have it: the sizes and figures the checks expect (`gui/SwiftUI/Tests/MechanicsChecks.swift`, the texture sizes in `robots/test_meshes.py` and `gui/shared/src/scene_check.rs`), the robot table in `README.md`, the built-in names in `docs/mcp.md` and `docs/firmware-interface.md`, and the table above.
+## How a robot is drawn
+
+All three apps draw a robot from the mesh files beside its description: `robot/` for the robot and, if there is one, `dock/` for its station. Without `robot/scene.json` the robot is drawn from the collision shapes of the description, in plain colours that tell the parts apart: bumper, scanner and its cap, wheels, castor, and the brushes that `sim:cleaning_mechanisms` places. Parts are told by the names of links (`front_bumper`, `lds_cap`, `hub_left`, `hub_right`, `wheel_left`, `wheel_right`, `caster_fork`, `caster_wheel`) and of shapes (`shell`, `turret`). No station is drawn then.
+
+The meshes do not take part in the simulation: change them freely.
+
+## Changing a robot's meshes
+
+A mesh is three kinds of file, described below, so any 3D tool with a script for them will do.
+
+1. Model the robot in millimetres, +X forward, +Y left, +Z up, with the origin of its description, all joints at rest. Give each part the bone it moves with (the table under "Pose contract"), and put each moving part where its link is in the description: that point is its pivot.
+2. Write `scene.json`, `mesh.bin` and the textures into `robots/NAME/robot/` (and `dock/`, with every part on the bone `Dock`).
+3. Look at it in an app, under Mechanics. For a built-in robot, check the files with the command below; it compares pivots with the description, triangle winding, normals and textures.
+
+```sh
+cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
+```
+
+The check also takes a directory laid out like `robots/`: append `-- /path/to/it`.
 
 ## Meshes, version 1
-
-`robot/` and `dock/` hold the two halves of one export, both in the neutral pose. The source of geometry is the Mac preview's SceneKit hierarchy, using the descriptions beside them. The meshes do not participate in simulation.
 
 | Directory | Vertices | Triangles | Parts | Materials | PNGs |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -128,28 +141,30 @@ What stays specific, and only needs work if the new robot should have it: the si
 | `mjstg1/robot` | 182996 | 207252 | 49 | 18 | 1 |
 | `mjstg1/dock` | 26842 | 41746 | 8 | 8 | 1 |
 
-## Rebuild and verify
-
-Run both commands from the project root. Exporting requires macOS with the Swift compiler, SceneKit and AppKit. The shared Rust validator runs on all supported desktop platforms.
-
-```sh
-bash tools/build/export-mechanics.sh
-cargo run --release --locked --manifest-path gui/shared/Cargo.toml --bin scene-check
-```
-
-To compare without overwriting the checked-in assets, pass a fresh output directory to the export script and append `-- /path/to/that/directory` to the Cargo command (the directory then needs each robot's `robot.sdf` copied into it). The compiler builds a temporary command-line tool in `.work`. It reads only the frame declaration from the physics interface and constructs the scene without opening a window. The script selects a nonexistent label file in its own temporary directory. The S50 uses its generic, geometry-based label. Mesh text and shapes are tessellated by SceneKit. Font or framework changes between macOS versions can change the tessellation and PNGs. For cross-platform comparison use the same generated files.
-
-The exporter tests every vertex after moving all joints together. It compares the position computed using the exported neutral pivot with the result from the live SceneKit hierarchy, leaving the station fixed. The Rust checker independently validates pivots against SDF poses, vertex and material fields, all triangle indices and winding, PNG chunks and texture references. It accepts a direct path to a directory laid out like `robots/`.
-
 ## File layout
 
-Each mesh directory numbers its vertices, materials and textures by itself. A reader loads `robot/`, adds `dock/` if it exists and keeps the parts in the order of their bone names (`gui/shared/src/assets.rs`).
+Each mesh directory numbers its vertices, materials and textures by itself. A reader loads `robot/`, adds `dock/` if it exists and keeps the parts in the order of their bone names (`gui/shared/src/assets.rs`, `gui/SwiftUI/mechanics/RobotMesh.swift`).
 
-- `scene.json` contains numeric `id`, `version`, `vertexCount`, `indexCount`, `parts`, `materials` and `pivots`.
+- `scene.json` contains numeric `id` (the robot's `sim:profile`), `version` (1), `vertexCount`, `indexCount`, `parts`, `materials` and `pivots`, and optionally `plate` and `backdrop`.
 - `mesh.bin` has no header. Read `vertexCount` little-endian records of eight float32 values each, in order x, y, z, nx, ny, nz, u, v. The remaining `indexCount` little-endian uint32 values are zero-based global vertex indices. Each triple is a counterclockwise triangle seen from the outside. Degenerate triangles are skipped.
 - Each part assigns a named `bone` and zero-based `material` to a range of indices. `firstIndex` counts indices from the beginning of the index array. Its byte position is `32 * vertexCount + 4 * firstIndex`. Draw `indexCount` indices from there.
 - Each material contains sRGB `color` (RGBA), `emission` (RGB), `metalness`, `roughness` and a relative PNG file name in `texture` or an explicit null. All values are normalized. Use top-left UV origin, clamp to edge and multiply the sampled color by the material color. The S50 lid UVs reach slightly beyond the edge. For transparent surfaces preserve alpha and draw after opaque surfaces.
-- Source Blinn materials use a roughness estimate of one minus shininess and zero metalness. Camera, light rig, dynamic lamp effects, studio reflections and floor shadows are renderer-specific. Text, logos and extrusions are part of the actual geometry or diffuse textures.
+- Roughness is one minus the shininess of a Blinn surface. Camera, light rig and floor shadows belong to each app. Text, logos and extrusions are part of the geometry or the textures.
+
+Optional, for the look; a reader may ignore all of it, as the GTK4 and WinUI 3 apps do:
+
+| Where | Field | Meaning |
+| --- | --- | --- |
+| material | `specular` | grey level of the highlight, 0 to 1 |
+| material | `reflection` | strength of a reflected photo studio, for glass and polished metal |
+| material | `softbox` | strength of two soft studio lamps reflected in the surface |
+| material | `lamp` | RGB emission while the scanner's lamp is lit, in place of `emission` |
+| part | `bristles` | true for the vanes of the main brush, which are flattened 1.8 mm above the floor as they pass it |
+| part | `plate` | true for a generic rating plate, left out where the user's own artwork is shown |
+| scene | `plate` | `{"center": [x, y, z], "size": [width, height]}` of the rating plate under the robot, mm |
+| scene | `backdrop` | three RGB colours of a lighter studio for the dark appearance, behind a black robot |
+
+The Mac app shows your own rating plate from the SVG file that `SWEEPERSIM_LABEL_SVG` or the `LabelSVG` user default names.
 
 ## Pose contract
 
@@ -168,4 +183,4 @@ Use right-handed coordinates in millimetres, with +X forward, +Y left and +Z up.
 | Scanner, Beam | Rotate around +Z at Scanner. Show Beam only in the live spinning state |
 | Dock | Independent station frame, apply only the renderer's station placement |
 
-The robot body rolls around X, then pitches around Y, then takes its display position. Multiply travel in metres by 1000 once. Brush angles are motor-on seconds times RPM times π/30 radians, using the respective SDF speeds. SideB exists only for a robot with two side brushes (model 4), whose SideA is on the left. Cap, Scanner and Beam exist only for models 1–3. Dock geometry already includes the local centring of the Mac stage, including the S50's 13 mm offset. Apply the display yaw and paired layout once.
+The robot body rolls around X, then pitches around Y, then takes its display position. Multiply travel in metres by 1000 once. Brush angles are motor-on seconds times RPM times π/30 radians, using the respective SDF speeds. SideB exists only for a robot with two side brushes, whose SideA is on the left. Cap, Scanner and Beam exist only for a robot with a scanner. The engine poses the joints for the renderers (`sweepersim_native_view_rig_v1`). Dock geometry already includes the local centring of the Mac stage, including the S50's 13 mm offset. Apply the display yaw and paired layout once.

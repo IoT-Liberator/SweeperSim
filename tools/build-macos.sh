@@ -94,13 +94,17 @@ install -m 644 scenes/default/{house.json,house.mesh,house.view,surfaces.xml,fur
 install -m 644 scenes/room.json "$app/Contents/Resources/scenes/"
 # The robot descriptions keep their places under robots/: the default scene
 # names its station as ../../robots/s50/dock.sdf. A reused bundle is emptied
-# of them first. The app draws its own meshes.
+# of them first. Beside each description lie its mesh files, which the app draws.
 rm -rf "$app/Contents/Resources/robots"
 mkdir -p "$app/Contents/Resources/robots"
 install -m 644 robots/registry.tsv "$app/Contents/Resources/robots/"
 for sdf in robots/*/*.sdf; do
   mkdir -p "$app/Contents/Resources/$(dirname "$sdf")"
   install -m 644 "$sdf" "$app/Contents/Resources/$sdf"
+done
+for mesh in robots/*/robot robots/*/dock; do
+  mkdir -p "$app/Contents/Resources/$mesh"
+  install -m 644 "$mesh"/* "$app/Contents/Resources/$mesh/"
 done
 source tools/unicorn/version.env
 rm -rf "$app/Contents/Resources/Licenses"

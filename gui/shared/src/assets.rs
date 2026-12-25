@@ -40,6 +40,16 @@ pub struct Material {
     pub metalness: f32,
     pub roughness: f32,
     pub texture: Option<String>,
+    /// The look the Mac app adds: highlight level, reflected studio, softbox
+    /// highlights, and the emission while the scanner's lamp is lit.
+    #[serde(default)]
+    pub specular: f32,
+    #[serde(default)]
+    pub reflection: f32,
+    #[serde(default)]
+    pub softbox: f32,
+    #[serde(default)]
+    pub lamp: Option<[f32; 3]>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -48,6 +58,12 @@ pub struct Part {
     pub material: usize,
     pub first_index: usize,
     pub index_count: usize,
+    /// The bristles of the main brush, which bend at the floor.
+    #[serde(default)]
+    pub bristles: bool,
+    /// The generic rating plate.
+    #[serde(default)]
+    pub plate: bool,
     #[serde(skip)]
     pub joint: usize,
 }
@@ -61,6 +77,18 @@ struct Metadata {
     parts: Vec<Part>,
     materials: Vec<Material>,
     pivots: BTreeMap<String, [f32; 3]>,
+    #[serde(default)]
+    plate: Option<Plate>,
+    #[serde(default, rename = "backdrop")]
+    _backdrop: Option<[[f32; 3]; 3]>,
+}
+/// Where a robot's rating plate is, millimetres.
+#[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct Plate {
+    pub center: [f32; 3],
+    #[serde(rename = "size")]
+    pub _size: [f32; 2],
 }
 pub struct Image {
     pub path: PathBuf,
@@ -69,7 +97,11 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 pub struct Model {
+    /// The number the run's samples of this robot carry.
     pub id: u32,
+    pub plate: Option<Plate>,
+    /// There is a station beside the robot.
+    pub station: bool,
     pub vertices: Vec<u8>,
     pub indices: Vec<u8>,
     pub parts: Vec<Part>,
@@ -115,7 +147,8 @@ fn png(path: &Path) -> Result<Image> {
     })
 }
 /// One exported mesh: the robot, or its station.
-struct Mesh {
+pub struct Mesh {
+    plate: Option<Plate>,
     vertices: Vec<u8>,
     indices: Vec<u8>,
     parts: Vec<Part>,
@@ -123,14 +156,18 @@ struct Mesh {
     images: BTreeMap<usize, Image>,
     pivots: BTreeMap<String, [f32; 3]>,
 }
-fn mesh(folder: &Path, id: u32) -> Result<Mesh> {
-    let mut meta: Metadata =
-        serde_json::from_slice(&fs::read(folder.join("scene.json")).map_err(err)?).map_err(err)?;
-    let mut vertices = fs::read(folder.join("mesh.bin")).map_err(err)?;
+/// The mesh in `folder`.
+fn mesh(folder: &Path) -> Result<Mesh> {
+    let manifest = fs::read(folder.join("scene.json")).map_err(err)?;
+    let data = fs::read(folder.join("mesh.bin")).map_err(err)?;
+    parse(&manifest, data, folder)
+}
+/// A mesh from its manifest and data, its textures in `folder`.
+pub fn parse(manifest: &[u8], mut vertices: Vec<u8>, folder: &Path) -> Result<Mesh> {
+    let mut meta: Metadata = serde_json::from_slice(manifest).map_err(err)?;
     let n = meta.vertex_count;
     let k = meta.index_count;
     if meta.version != 1
-        || meta.id != id
         || n == 0
         || k == 0
         || n > 5000000
@@ -182,6 +219,7 @@ fn mesh(folder: &Path, id: u32) -> Result<Mesh> {
         }
     }
     Ok(Mesh {
+        plate: meta.plate,
         vertices,
         indices,
         parts: meta.parts,
@@ -225,14 +263,22 @@ impl Model {
     /// Read a robot's directory: the mesh in `robot/` and, where there is
     /// one, the station's mesh in `dock/`.
     pub fn read(folder: &Path, id: u32, figures: Figures) -> Result<Self> {
-        let mut meta = mesh(&folder.join("robot"), id)?;
+        let robot = mesh(&folder.join("robot"))?;
         let dock = folder.join("dock");
-        if dock.is_dir() {
-            meta.join(mesh(&dock, id)?);
+        let station = dock.is_dir().then(|| mesh(&dock)).transpose()?;
+        Ok(Self::new(id, robot, station, figures))
+    }
+    /// The robot's mesh with its station's, if it has one.
+    pub fn new(id: u32, mut meta: Mesh, station: Option<Mesh>, figures: Figures) -> Self {
+        let has_station = station.is_some();
+        if let Some(station) = station {
+            meta.join(station);
         }
         let pivots = BONES.map(|key| meta.pivots.get(key).copied().unwrap_or_default());
-        Ok(Self {
+        Self {
             id,
+            plate: meta.plate,
+            station: has_station,
             vertices: meta.vertices,
             indices: meta.indices,
             parts: meta.parts,
@@ -240,7 +286,7 @@ impl Model {
             images: meta.images,
             pivots,
             figures,
-        })
+        }
     }
 }
 pub fn ray_index(index: Option<u64>, samples: usize) -> Option<usize> {

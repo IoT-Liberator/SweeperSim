@@ -1293,11 +1293,13 @@ struct SessionChecks {
     try checkLidarDepth()
     try checkSmoothing()
     checkPhysicsPanel()
-    try checkMechanics()
+    if let viewLibrary {
+      try checkMechanics(runtime: viewLibrary)
+      try checkRobotNobodyNamed(runtime: viewLibrary)
+    }
     checkMapContrast()
     let args = CommandLine.arguments
     if args.count >= 2 { checkSharedView(runtime: URL(fileURLWithPath: args[1])) }
-    if args.count >= 2 { try checkRigSymbol(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkPhysicsHistory(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkSoftSkin(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkScenes(runtime: URL(fileURLWithPath: args[1])) }

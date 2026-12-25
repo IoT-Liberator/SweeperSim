@@ -75,9 +75,6 @@ fn invalid_arguments_preserve_entire_output() {
             -1
         )
     };
-    for model in [0, 5] {
-        bad(model, &f, 0, piv, 1., 1., 0., 0., out, 18);
-    }
     bad(1, &f, 2, piv, 1., 1., 0., 0., out, 18);
     bad(1, &f, 0, ptr::null(), 1., 1., 0., 0., out, 18);
     bad(1, &f, 0, piv, 1., 1., 0., 0., ptr::null_mut(), 18);
@@ -213,4 +210,15 @@ fn neutral_preview_brush_direction_then_body_rotation_and_static_dock() {
     point(&m[10], [95., 108., 8.], [107., -8., -94.]);
     assert_eq!(&m[12..15], &[ID; 3]);
     assert_eq!(m[15], m[0]);
+}
+
+#[test]
+fn a_robot_of_any_number_is_posed() {
+    for model in [0, 5, 77] {
+        let mut f = row(model);
+        f.bumper = -0.005;
+        let (rc, out) = apply(model, &f, &[[0.; 3]; 18], false);
+        assert_eq!(rc, 0);
+        point(&out[1], [0.; 3], [-5., 0., 0.]);
+    }
 }

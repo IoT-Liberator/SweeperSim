@@ -118,7 +118,7 @@ pub fn rig_pose(
     seconds: [f64; 2],
 ) -> Option<([[f32; 16]; 18], bool)> {
     let [main, side] = [0, 1].map(|i| seconds[i] * rpm[i] * PI / 30.);
-    if !(1..=sweepersim_robots::MAX_ID).contains(&model) || !main.is_finite() || !side.is_finite() {
+    if !main.is_finite() || !side.is_finite() {
         return None;
     }
     posed(model, Some(&PhysicsV1::from(frame)), live, pivots, main, side)
@@ -145,8 +145,7 @@ pub unsafe extern "C" fn sweepersim_native_view_rig_v1(
     out: *mut f32,
     capacity: u32,
 ) -> i32 {
-    if !(1..=sweepersim_robots::MAX_ID).contains(&model)
-        || live > 1
+    if live > 1
         || pivots.is_null()
         || out.is_null()
         || capacity < COUNT as u32

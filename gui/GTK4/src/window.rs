@@ -22,7 +22,6 @@ use std::time::Instant;
 use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::refresh::{Pace, Shown};
 use sweepersim_gui_shared::robot_model;
-use sweepersim_gui_shared::robot_model::MAX_ID;
 use sweepersim_gui_shared::shortcuts;
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::Settings;
@@ -378,7 +377,7 @@ impl Ui {
             joints.set_label(&e.report(0, s.cursor));
             title.set_label(&format!(
                 "{}  ·  {}",
-                robot_model::title(e.motion.latest.model.clamp(1, MAX_ID)),
+                robot_model::name_of(e.config.robot_value()),
                 phase
             ));
             cpu.set_label(&format!("{}   ·   {}", e.mode_name(), phase));
@@ -399,7 +398,7 @@ impl Ui {
             recent.set_label(&e.transfers(s.bus));
             let preview = robot_model::Preview::active(s.camera, e);
             rollers.set_visible(preview && s.camera.subject != 2);
-            plate.set_sensitive(s.drawn == 1 && s.camera.subject != 2);
+            plate.set_sensitive(s.plate && s.camera.subject != 2);
             caption.set_label(&format!(
                 "{}   ·   {}   ·   {}   ·   {}",
                 if preview {
