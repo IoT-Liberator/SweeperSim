@@ -19,13 +19,13 @@ mod wiring;
 use super::{library::LibraryRobot, Class, ClassOptions, Processors, Robot as Session, SessionOption, Setup};
 use crate::{
     session::{SlotId, SlotImage},
-    observe::readouts::Readouts,
+    observe::{latest_io, readouts::Readouts},
     physics::disturbances::Disturbance,
     processor::{Happened, Level, Processor, Value},
     robot::{self, Robot},
     sensors::{
         battery::ChargeLimits,
-        lidar,
+        imu, lidar,
         switches_and_keys::{Contact, ContactState},
     },
     tick,
@@ -36,7 +36,7 @@ use sweepersim_chip_rockchip_rk3308 as chip;
 use wiring::Wiring;
 
 pub(super) const CLASS: Class =
-    Class { board: "switchbot_k10_plus", emulated: true, register_libraries: false, takes, open };
+    Class { board: "k10_plus_mainboard", emulated: true, register_libraries: false, takes, open };
 
 /// The one processor is virtualised: its body draws seeded noise and its
 /// samples come at the interval asked for.
@@ -86,6 +86,8 @@ pub(crate) struct Sensed {
     /// Rising edges of the wheels' encoders.
     pub pulses: [u64; 2],
     pub bumpers: [bool; 2],
+    /// A bit for each floor sensor without floor.
+    pub cliff: u32,
 }
 
 pub(crate) struct SwitchbotK10Plus {
@@ -103,6 +105,8 @@ pub(crate) struct SwitchbotK10Plus {
     truth: Truth,
     sensed: Sensed,
     floor_names: Vec<String>,
+    /// Where an app reads the body.
+    readouts: Arc<Readouts>,
     slices: u64,
     console: Vec<u8>,
     happened: Vec<Happened>,
@@ -173,7 +177,7 @@ impl SwitchbotK10Plus {
     ) -> Result<Self, String> {
         let wiring = Wiring::resolve(&robot, chip.as_ref(), processor)?;
         let mut world = World::new(robot.clone());
-        world.publish_to(readouts);
+        world.publish_to(readouts.clone());
         let surveyed = world.survey(0, room)?;
         if !surveyed.has_place_for(&robot) {
             return Err("scene start overlaps obstacle or boundary".into());
@@ -202,6 +206,7 @@ impl SwitchbotK10Plus {
             truth: Truth { pose: [room.at[0], room.at[1], room.at[2]], z_roll_pitch: [0.0; 3] },
             sensed: Sensed::default(),
             floor_names: robot.floor_names(),
+            readouts,
             slices: 0,
             console: Vec::new(),
             happened: Vec::new(),
@@ -270,6 +275,7 @@ impl SwitchbotK10Plus {
         self.tell(out);
         let now = ran?;
         self.body_to(now);
+        self.publish_live();
         Ok(now)
     }
 
@@ -346,6 +352,9 @@ impl SwitchbotK10Plus {
         }
         let bins = self.ranges.len();
         let step = 360.0 / bins as f64;
+        if supplied && !rays.is_empty() {
+            self.readouts.posted.scan(&rays);
+        }
         for ray in rays {
             // The beam's bearing, clockwise from forward, is the bin's.
             let degrees = lidar::PHASE.to_degrees() + ray.bin as f64 * step - self.wiring.scanner_zero;
@@ -357,6 +366,21 @@ impl SwitchbotK10Plus {
         if std::mem::take(&mut self.ranges_changed) {
             self.chip.set(self.wiring.scanner_ranges, Value::Numbers(self.ranges.clone()));
         }
+    }
+
+    /// Finish the row of the span under way with what the chip is shown. The
+    /// body has no wall sensor, no modelled station and no codes of its floor
+    /// sensors, and the row says nothing of them.
+    fn publish_live(&mut self) {
+        let Some(mut row) = self.world.take_live() else { return };
+        let body = self.sensed;
+        row.pulses = body.pulses;
+        row.bumper = u32::from(body.bumpers[0]) | u32::from(body.bumpers[1]) << 1;
+        row.cliff = body.cliff;
+        // The floor is told as floor or none, as a firmware library has it.
+        (row.raw_gyro, row.raw_accel) = imu::bosch_raw(body.accel, body.gyro);
+        row.flags |= latest_io::SIL | latest_io::IMU_VALID;
+        self.world.publish_live(row);
     }
 
     /// Put each change of the body at the chip's pins and parts.
@@ -374,6 +398,7 @@ impl SwitchbotK10Plus {
                     level(chip, w.bumpers[side], closed);
                 }
                 Change::Floor { sensor, missing } => {
+                    self.sensed.cliff = self.sensed.cliff & !(1 << sensor) | u32::from(missing) << sensor;
                     let (point, floor_v, dark_v) = w.floor[sensor];
                     chip.set(point, Value::Numbers(vec![if missing { dark_v } else { floor_v }]));
                 }

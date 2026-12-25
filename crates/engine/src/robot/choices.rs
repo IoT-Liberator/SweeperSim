@@ -31,6 +31,17 @@ pub(crate) fn board_refusal() -> String {
     Message::ProcessorBoardNotEmulated.text()
 }
 
+/// Why `robot`'s sets hold firmware libraries only, where they do: a wired
+/// board whose processor this computer cannot virtualise says that, any other
+/// that its board is not emulated.
+pub(crate) fn libraries_only(robot: &Robot) -> Option<String> {
+    let virtualised = |p: &&ProcessorSpec| known(&p.chip).is_some_and(|c| c.virtualised);
+    (!emulated(robot)).then(|| {
+        let refused = slots(&robot.processors).into_iter().filter(virtualised).find_map(|p| can_emulate(p).err());
+        refused.filter(|_| board_wired(robot)).map_or_else(board_refusal, |refusal| refusal.detail)
+    })
+}
+
 /// What is known of a chip: the one table that names chips.
 struct Chip {
     core: Option<&'static str>,
@@ -41,14 +52,25 @@ struct Chip {
     virtualised: bool,
 }
 
-const MCU_IMAGES: &[ImageForm] = &[ImageForm { files: &["flash"], warning: None, map_saving: false }];
+const MCU_IMAGES: &[ImageForm] = &[ImageForm { files: &["flash"], ..FORM }];
+/// The vendor software of the R16's board tells its map and takes commands.
 const R16_IMAGES: &[ImageForm] = &[
-    ImageForm { files: &["boot_directory", "kernel"], warning: None, map_saving: true },
-    ImageForm { files: &["flash_image"], warning: Some(Message::ImageChanges), map_saving: false },
+    ImageForm { files: &["boot_directory", "kernel"], map_saving: true, robot_map: true, console_input: true, ..FORM },
+    ImageForm {
+        files: &["flash_image"],
+        warning: Some(Message::ImageChanges),
+        robot_map: true,
+        console_input: true,
+        ..FORM
+    },
 ];
 
 const RK3308_IMAGES: &[ImageForm] =
-    &[ImageForm { files: &["flash_image"], warning: Some(Message::ImageChanges), map_saving: false }];
+    &[ImageForm { files: &["flash_image"], warning: Some(Message::ImageChanges), ..FORM }];
+
+/// A form that adds nothing to its files.
+const FORM: ImageForm =
+    ImageForm { files: &[], warning: None, map_saving: false, robot_map: false, console_input: false };
 
 /// Whether this computer's processor can run an ARM64 guest itself. Its
 /// permission to do so is found out when the guest starts.

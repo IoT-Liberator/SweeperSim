@@ -171,6 +171,8 @@ pub struct RobotDescriptor {
     pub choices: Vec<BTreeMap<SlotId, ImageKind>>,
     /// Why the robot's sets hold firmware libraries only.
     pub libraries_only: Option<String>,
+    /// The panel keys it has, of `start`, `dock` and `spot`.
+    pub buttons: Vec<&'static str>,
 }
 
 /// What an app shows of one processor slot.
@@ -198,6 +200,10 @@ pub struct ImageForm {
     pub warning: Option<crate::messages::Message<'static>>,
     /// Whether "Map saving" goes with it.
     pub map_saving: bool,
+    /// Whether a run tells the robot's own map and the path it believes.
+    pub robot_map: bool,
+    /// Whether the run's Linux console takes what is typed.
+    pub console_input: bool,
 }
 
 /// Resolved scene asset and initial placement.

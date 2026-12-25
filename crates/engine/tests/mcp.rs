@@ -269,13 +269,13 @@ fn discovery_and_policy_need_no_session() {
     let catalog = c.call("sim_catalog", json!({}));
     assert!(catalog["slots"] == json!({"all":"minimal_universal"}) || catalog["slots"]["ap"] == "sweep_s50");
     assert_eq!(
-        c.call("sim_catalog", json!({"model":"switchbot_k10_plus"}))["error"]["code"],
+        c.call("sim_catalog", json!({"model":"no_such_robot"}))["error"]["code"],
         "invalid_argument"
     );
     assert_eq!(
         c.call(
             "session_create",
-            json!({"model":"switchbot_k10_plus","scene":"room","slots":{"ap":"CANNOT_ECHO"}})
+            json!({"model":"no_such_robot","scene":"room","slots":{"ap":"CANNOT_ECHO"}})
         )["error"]["code"],
         "invalid_argument"
     );

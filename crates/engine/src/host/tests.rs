@@ -535,8 +535,10 @@ fn the_catalog_lists_every_robot_with_its_geometry() {
     let file = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../robots/s50/robot.sdf"));
     let listed = EngineHost::new(HostSettings::default()).catalog(std::slice::from_ref(&file)).unwrap();
     let ids: Vec<&str> = listed.iter().map(|r| r.model.id.as_str()).collect();
-    assert_eq!(ids, ["roborock_s50", "roborock_s6_pure", "xiaomi_mijia_g1_mjstg1", "roborock_s50"]);
-    assert_eq!(listed[3].model.sdf, file);
+    let built_in = crate::robot::builtin_model_ids();
+    assert_eq!(ids[..built_in.len()], *built_in);
+    assert_eq!(ids[built_in.len()..], ["roborock_s50"]);
+    assert_eq!(listed[built_in.len()].model.sdf, file);
     let s50 = &listed[0].geometry;
     assert_eq!(s50.imu, Some([0.11, 0.0, 0.077]));
     assert_eq!((s50.radius, s50.wheels[0].position, s50.wheels[0].ticks_per_rev), (0.1765, [0.0, 0.1195, 0.035], 262.0));
@@ -659,7 +661,7 @@ fn a_virtualised_processor_offers_its_keys_and_no_cap_fault() {
     let mut virtualised = config(None);
     let flash = SlotImage::Vendor { artifacts: ImageArtifacts::FlashImage("flash".into()) };
     virtualised.slots = [(SlotId("linux".into()), flash)].into();
-    let capabilities = super::images_for(&virtualised);
+    let capabilities = super::images_for(&virtualised, &["start", "dock"]);
     assert!(!capabilities.fault_kinds.contains("cap_pressed"));
     assert!(capabilities.fault_kinds.contains("bin_removed"), "{:?}", capabilities.fault_kinds);
     assert_eq!(capabilities.buttons, ["dock", "start"].map(String::from).into());
@@ -745,4 +747,30 @@ fn an_option_nothing_reads_is_refused_by_name() {
     request_board_features(&mut board, true, VirtualTime(20 * MS));
     assert!(board.board.board_access && board.board.start_press_at.is_some());
     let _ = std::fs::remove_file(scene);
+}
+
+/// What an app reads of a robot besides its drawing: the keys its board
+/// wires, and what a run of each form of an image tells of itself.
+#[test]
+fn the_catalog_tells_the_keys_and_what_an_image_shows() {
+    let catalog = EngineHost::new(Default::default()).catalog(&[]).unwrap();
+    let of = |name: &str| catalog.iter().find(|robot| robot.model.id == name).expect(name);
+    let k10 = of("switchbot_k10_plus");
+    assert_eq!(k10.buttons, ["start", "dock"]);
+    assert_eq!(of("roborock_s50").buttons, ["start", "dock", "spot"]);
+    // A board that wires no key takes all three.
+    assert_eq!(of("roborock_s6_pure").buttons, ["start", "dock", "spot"]);
+    let ap = of("roborock_s50").processors.iter().find(|p| p.role == "navigation").unwrap();
+    assert!(ap.images.iter().all(|form| form.robot_map && form.console_input));
+    assert_eq!(k10.processors.len(), 1, "the radio is no processor to fill");
+    let forms = k10.processors[0].images;
+    if crate::robot::virtualises_arm64() {
+        assert_eq!(forms.len(), 1);
+        assert_eq!((forms[0].files, forms[0].robot_map, forms[0].console_input), (&["flash_image"][..], false, false));
+        assert_eq!(k10.libraries_only, None);
+    } else {
+        assert!(forms.is_empty());
+        let why = k10.libraries_only.as_deref().expect("why no image is offered");
+        assert!(why.contains("RK3308") && why.contains("ARM64"), "{why}");
+    }
 }

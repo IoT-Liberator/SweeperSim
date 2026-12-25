@@ -18,7 +18,7 @@ fn one_library_runs_a_one_processor_robot_from_its_description() {
     let described =
         std::fs::read_to_string(checkout.join("crates/engine/tests/firmware_sessions/synthetic-direct-ap.sdf"))
             .unwrap()
-            .replacen("<sim:processors", "<sim:board>switchbot_k10_plus</sim:board>\n    <sim:processors", 1)
+            .replacen("<sim:processors", "<sim:board>k10_plus_mainboard</sim:board>\n    <sim:processors", 1)
             // and a small body: one that brushes the wall if the clearance is cut short
             .replacen("<radius>0.172</radius>", "<radius>0.1336</radius>", 1);
     let (robot, output) = (folder.join("robot.sdf"), folder.join("run.ndjson"));

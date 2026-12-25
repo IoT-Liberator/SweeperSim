@@ -47,7 +47,8 @@ typedef struct sweepersim_session sweepersim_session;
    libraries the caller brings, or NULL. out receives
    {"version":1,"robots":[...]} once.
    A robot: name, sdf, geometry, profile, libraries_only (why it takes no
-   emulated processor, or null), processors, choices and offered:
+   emulated processor, or null), buttons (the panel keys it has, of start,
+   dock and spot), processors, choices and offered:
    an object from slot to the library of examples_json that the robot is
    offered first, each library saying itself what it is for.
    geometry, in metres and radians of the model frame: radius, height,
@@ -59,7 +60,9 @@ typedef struct sweepersim_session sweepersim_session;
    A processor slot: slot, role (navigation, motion or both), chip, core and
    linux (each null where unknown), and images: the forms its image comes in,
    each with files (flash, boot_directory, kernel, flash_image; the first is
-   needed), warning (or null) and map_saving. A choice is one permitted set:
+   needed), warning (or null), map_saving, robot_map (a run tells the robot's
+   own map and path) and console_input (its Linux console takes what is
+   typed). A choice is one permitted set:
    an object from slot to image, register_library or firmware_library. A set
    that leaves the navigation slot out runs the MCU alone, on the bench. */
 int32_t sweepersim_catalog_v1(const char *extra_json, const char *examples_json,

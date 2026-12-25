@@ -74,7 +74,8 @@ fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Valu
     let processors: Vec<Value> = r.processors.iter()
         .map(|p| json!({"slot": p.slot.0, "role": p.role, "chip": p.chip, "core": p.core, "linux": p.linux,
             "images": p.images.iter().map(|i| json!({"files": i.files, "warning": i.warning.as_ref().map(|w| w.text()),
-                "map_saving": i.map_saving})).collect::<Vec<_>>()}))
+                "map_saving": i.map_saving, "robot_map": i.robot_map, "console_input": i.console_input}))
+                .collect::<Vec<_>>()}))
         .collect();
     let choices: Vec<serde_json::Map<String, Value>> = r.choices.iter().map(|set| {
         set.iter().map(|(slot, kind)| {
@@ -88,7 +89,7 @@ fn robot(r: &RobotDescriptor, examples: &[crate::host::ExampleFirmware]) -> Valu
     }).collect();
     json!({"name": r.model.id, "sdf": r.model.sdf.to_string_lossy(), "geometry": geometry(&r.geometry),
         "profile": r.profile, "processors": processors, "choices": choices,
-        "libraries_only": r.libraries_only, "offered": offered})
+        "libraries_only": r.libraries_only, "buttons": r.buttons, "offered": offered})
 }
 
 fn geometry(g: &Geometry) -> Value {

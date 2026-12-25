@@ -10,7 +10,7 @@
 <sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
   <model name="switchbot_k10_plus">
     <sim:profile>5</sim:profile>
-    <sim:board>switchbot_k10_plus</sim:board>
+    <sim:board>k10_plus_mainboard</sim:board>
     <sim:processors tightly_coupled="false">
       <sim:processor name="linux" chip="RK3308" role="both"/>
       <sim:processor name="radio" chip="RTL8762C" role="neither"/>
