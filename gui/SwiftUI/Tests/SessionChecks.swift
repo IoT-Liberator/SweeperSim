@@ -2,6 +2,7 @@
 import AppKit
 import Combine
 import Foundation
+import Synchronization
 import Observation
 import simd
 
@@ -1309,6 +1310,7 @@ struct SessionChecks {
     // With the runtime library alone, only the checks that need no firmware.
     guard args.count >= 3 else {
       print("SKIPPED the board and MCU firmware checks: SWEEPERSIM_FIRMWARE is not set")
+      if let viewLibrary { try await checkHungLibrary(runtime: viewLibrary) }
       return
     }
     if args.count == 7 {
@@ -1319,5 +1321,51 @@ struct SessionChecks {
     try await checkBenchFirmware(
       runtime: URL(fileURLWithPath: args[1]), image: URL(fileURLWithPath: args[2]),
       house: URL(fileURLWithPath: ProcessInfo.processInfo.environment["SWEEPERSIM_SCENE"]!))
+    // Last: the system's loader is held from here on.
+    if let viewLibrary { try await checkHungLibrary(runtime: viewLibrary) }
+  }
+
+  /// A firmware library that never returns from its constructor is named, and
+  /// the next run starts all the same.
+  @MainActor static func checkHungLibrary(runtime: URL) async throws {
+    let temp = FileManager.default.temporaryDirectory.appendingPathComponent("hung-\(getpid())")
+    try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: temp) }
+    let source = temp.appendingPathComponent("hangs.c")
+    try "#include <unistd.h>\n__attribute__((constructor)) static void hang(void) { for (;;) pause(); }\n"
+      .write(to: source, atomically: true, encoding: .utf8)
+    let library = temp.appendingPathComponent("hangs.dylib")
+    let compiler = Process()
+    compiler.executableURL = URL(fileURLWithPath: "/usr/bin/cc")
+    compiler.arguments = ["-shared", "-o", library.path, source.path]
+    try compiler.run()
+    compiler.waitUntilExit()
+    precondition(compiler.terminationStatus == 0)
+    // A chip that halts at once.
+    let image = temp.appendingPathComponent("mcu.bin")
+    try Data([0, 0, 1, 0x20, 9, 0, 0, 8, 0, 0x20, 0, 0x47]).write(to: image)
+
+    let scene = URL(fileURLWithPath: "scenes/room.json").standardizedFileURL
+    let hung = SessionRequest(
+      kind: .firmware, robot: "roborock_s50", scene: scene, slots: ["all": .firmwareLibrary(library)], seconds: 1)
+    let next = SessionRequest(
+      kind: .bench, robot: "roborock_s50", scene: scene, slots: ["mcu": .image(image)], seconds: 0)
+    let done = Mutex<String?>(nil)
+    Thread.detachNewThread {
+      do {
+        let first = try EngineSession(NativeRuntime.open(library: runtime), configuration: hung.configuration(pace: 0, record: nil))
+        var why = "started"
+        do { try first.command(.start) } catch { why = error.localizedDescription }
+        try first.command(.stop)
+        let second = try EngineSession(NativeRuntime.open(library: runtime), configuration: next.configuration(pace: 0, record: nil))
+        try second.command(.start)
+        try second.command(.stop)
+        done.withLock { $0 = why }
+      } catch { done.withLock { $0 = "failed: \(error)" } }
+    }
+    try await until(within: 90) { done.withLock { $0 } != nil }
+    let why = done.withLock { $0 }!
+    precondition(why.contains(library.path) && why.contains("still loading"), why)
+    print("HUNG_LIBRARY_OK named, and the next run starts")
   }
 }

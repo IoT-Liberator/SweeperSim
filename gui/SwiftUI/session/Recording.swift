@@ -72,7 +72,6 @@ final class TraceLibrary: @unchecked Sendable {
     var console: UnsafePointer<UInt8>?
     var bytes: UInt64 = 0
   }
-  private let library: UnsafeMutableRawPointer
   typealias Write = @convention(c) (UnsafeMutableRawPointer, UnsafePointer<UInt8>, UInt32) -> Void
   let benchCreate: @convention(c) () -> OpaquePointer
   let benchFree: @convention(c) (OpaquePointer) -> Void
@@ -92,7 +91,7 @@ final class TraceLibrary: @unchecked Sendable {
   }
 
   private init?(_ url: URL) {
-    guard let handle = dlopen(url.path, RTLD_LOCAL | RTLD_NOW) else { return nil }
+    guard let handle = AppLibrary.handle(url) else { return nil }
     func symbol<T>(_ name: String) throws -> T {
       guard let p = dlsym(handle, "sweepersim_native_view_\(name)_v1") else { throw CocoaError(.executableLink) }
       return unsafeBitCast(p, to: T.self)
@@ -107,10 +106,8 @@ final class TraceLibrary: @unchecked Sendable {
       free = try symbol("trace_free")
       push = try symbol("trace_push")
       csv = try symbol("trace_csv")
-    } catch { dlclose(handle); return nil }
-    self.library = handle
+    } catch { return nil }
   }
-  deinit { dlclose(library) }
 
   private func render(_ publish: (Write, UnsafeMutableRawPointer) -> Int32) throws -> String {
     var text = ""

@@ -40,7 +40,6 @@ import Foundation
     var revision: UInt64 = 0, first: UInt64 = 0, end: UInt64 = 0
   }
 
-  private let library: UnsafeMutableRawPointer
   private let view: OpaquePointer
   private let free: Free
   private let reset: Command
@@ -56,7 +55,7 @@ import Foundation
 
   init?(library engine: URL, packaged: URL? = ViewRuntime.bundled) {
     let url = packaged ?? engine
-    guard url.isFileURL, let lib = dlopen(url.path, RTLD_LOCAL | RTLD_NOW) else { return nil }
+    guard let lib = AppLibrary.handle(url) else { return nil }
     func symbol<T>(_ name: String, _ type: T.Type) -> T? {
       dlsym(lib, "sweepersim_native_view_" + name + "_v1").map { unsafeBitCast($0, to: T.self) }
     }
@@ -64,8 +63,7 @@ import Foundation
           let reset = symbol("reset", Command.self), let push = symbol("push", Push.self),
           let history = symbol("history", History.self), let cursor = symbol("cursor", Cursor.self),
           let stats = symbol("stats", Read.self), let handle = create()
-    else { dlclose(lib); return nil }
-    self.library = lib
+    else { return nil }
     self.view = handle
     self.free = free
     self.reset = reset
@@ -82,7 +80,6 @@ import Foundation
 
   deinit {
     free(view)
-    dlclose(library)
   }
 
   private(set) var summary = Stats()
