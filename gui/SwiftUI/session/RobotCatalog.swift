@@ -74,11 +74,28 @@ enum RobotCatalog {
   }
   /// One form of an emulated processor's image.
   struct Form: Decodable, Hashable {
-    /// The files it takes, the first of them needed.
+    /// The files it takes, the first of them needed; none where this app does
+    /// not know the needed one.
     let files: [SetupFile]
     /// What to show for a chosen file.
     let warning: String?
     let mapSaving: Bool
+    /// A run tells the robot's own map and path.
+    let robotMap: Bool
+    /// The run's Linux console takes what is typed.
+    let consoleInput: Bool
+
+    private enum Key: CodingKey { case files, warning, mapSaving, robotMap, consoleInput }
+
+    init(from decoder: Decoder) throws {
+      let values = try decoder.container(keyedBy: Key.self)
+      let names = try values.decode([String].self, forKey: .files)
+      files = names.first.flatMap(SetupFile.init) == nil ? [] : names.compactMap(SetupFile.init)
+      warning = try values.decodeIfPresent(String.self, forKey: .warning)
+      mapSaving = try values.decode(Bool.self, forKey: .mapSaving)
+      robotMap = try values.decode(Bool.self, forKey: .robotMap)
+      consoleInput = try values.decode(Bool.self, forKey: .consoleInput)
+    }
   }
   /// The description's words: `both` navigates and drives.
   enum Role: String, Decodable { case navigation, motion, both }
@@ -99,6 +116,8 @@ enum RobotCatalog {
     /// Every set of processors a session may fill, by slot.
     let choices: [[String: Kind]]
     let librariesOnly: String?
+    /// The panel keys, of `start`, `dock` and `spot`.
+    let buttons: [String]
     /// The example libraries the robot is offered first, by slot.
     let offered: [String: String]
   }

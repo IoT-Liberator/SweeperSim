@@ -249,7 +249,7 @@ impl Screen {
             }
             "Top" => self.stage.camera.preset(1),
             "Under" => self.stage.camera.preset(2),
-            "Label" => {
+            "Label" if self.stage.has_plate() => {
                 get::<ComboBox>(&self.root, "Subject")?.SetSelectedIndex(0)?;
                 self.stage.camera.preset(3);
             }
@@ -323,18 +323,27 @@ impl Screen {
         self.shown_run = Stands::of(&self.sim);
         self.update_panels()?;
         self.refresh_panels()?;
-        self.block("Notice", self.warning())?;
+        self.block("Notice", &self.warning())?;
         self.show("Notice", !self.warning().is_empty())?;
         self.show_title();
         Ok(())
     }
     /// What went wrong, if anything did.
-    fn warning(&self) -> &str {
-        if self.problem.is_empty() {
+    fn warning(&self) -> std::borrow::Cow<'_, str> {
+        use sweepersim_gui_shared::robot_model;
+        let said = if self.problem.is_empty() {
             &self.sim.error
         } else {
             &self.problem
+        };
+        if !said.is_empty() {
+            return said.into();
         }
+        // A robot drawn without its mesh files.
+        robot_model::fault(self.sim.config.robot_value())
+            .or_else(|| robot_model::fault(robot_model::drawn(self.stage.camera, Some(&self.sim))))
+            .unwrap_or_default()
+            .into()
     }
     /// Starts the session that waits for the stopped one and shows the one
     /// that has started.

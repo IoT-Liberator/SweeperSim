@@ -36,16 +36,11 @@ Fragment vs(Vertex v) {
   o.pos=mul(w,vp);
   o.uv=v.uv;
   o.color=lengthOfPart>0 ? paint : v.color;
-  o.normal=o.color.w < -1 ? v.normal : mul(float4(v.normal,0),bone[slot]).xyz;
+  o.normal=mul(float4(v.normal,0),bone[slot]).xyz;
   return o;
 }
 float4 ps(Fragment input) : SV_TARGET {
   float3 base=input.color.rgb;
-  if (input.color.a < -1) {
-    float a=saturate(1-dot(input.normal.xy,input.normal.xy));
-    clip(a-.008);
-    return float4(background.rgb*(1-.32*a*a),1);
-  }
   if (input.color.a < 0) return float4(base,1);
   float opacity=lengthOfPart>0 ? input.color.a : 1;
   if (image>=0) {

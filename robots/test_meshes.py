@@ -16,6 +16,7 @@ SIZES = {
     "s50": ([(768, 768)], [(768, 192)]),
     "s6-pure": ([(936, 261), (1170, 378)], [(768, 192)]),
     "mjstg1": ([(720, 240)], [(720, 240)]),
+    "k10-plus": ([(720, 240)], [(720, 240)]),
 }
 # Robot directory and sizes by id, from the registry.
 MODELS = {
@@ -75,10 +76,37 @@ def check_png(path, size):
     assert len(pixels) == (1 + size[0] * 4) * size[1] and any(pixels)
 
 
+def check_colour(value, size):
+    assert isinstance(value, list) and len(value) == size and all(0 <= v <= 1 for v in value), value
+
+
+def check_look(scene):
+    """The optional keys: the look of a material or part, the plate and the backdrop."""
+    for mat in scene["materials"]:
+        for key in ("specular", "reflection", "softbox"):
+            assert 0 <= mat.get(key, 0) <= 1, (key, mat[key])
+        if "lamp" in mat:
+            check_colour(mat["lamp"], 3)
+    for part in scene["parts"]:
+        assert part.get("bristles", True) is True and (not part.get("bristles") or part["bone"] == "Main")
+        # A generic plate is part of the body, and says where it is.
+        assert part.get("plate", True) is True and (not part.get("plate") or (part["bone"] == "Case" and "plate" in scene))
+    if "plate" in scene:
+        plate = scene["plate"]
+        assert set(plate) == {"center", "size"}
+        assert len(plate["center"]) == 3 and all(map(math.isfinite, plate["center"]))
+        assert len(plate["size"]) == 2 and all(v > 0 for v in plate["size"])
+    if "backdrop" in scene:
+        assert len(scene["backdrop"]) == 3
+        for colour in scene["backdrop"]:
+            check_colour(colour, 3)
+
+
 def check_mesh(folder, number, name, sizes):
     """One mesh directory. Returns its pivots and its vertex and triangle counts."""
     scene = json.loads((folder / "scene.json").read_bytes())
-    assert set(scene) == {"version", "id", "vertexCount", "indexCount", "parts", "materials", "pivots"}
+    always = {"version", "id", "vertexCount", "indexCount", "parts", "materials", "pivots"}
+    assert always <= set(scene) <= always | {"plate", "backdrop"}
     assert scene["version"] == 1 and scene["id"] == number
     assert scene["pivots"].keys() == {p["bone"] for p in scene["parts"]}
 
@@ -91,7 +119,8 @@ def check_mesh(folder, number, name, sizes):
         check_png(folder / filename, size)
     materials = scene["materials"]
     for mat in materials:
-        assert set(mat) == {"color", "emission", "roughness", "metalness", "texture"}
+        always = {"color", "emission", "roughness", "metalness", "texture"}
+        assert always <= set(mat) <= always | {"specular", "reflection", "softbox", "lamp"}
         assert len(mat["color"]) == 4 and len(mat["emission"]) == 3
         assert all(0 <= v <= 1 for v in mat["color"] + mat["emission"] + [mat["roughness"], mat["metalness"]])
         assert mat["texture"] is None or mat["texture"] in textures
@@ -107,11 +136,13 @@ def check_mesh(folder, number, name, sizes):
     for v in vertices:
         assert all(map(math.isfinite, v))
         assert abs(v[3] ** 2 + v[4] ** 2 + v[5] ** 2 - 1) < 1e-5
+    check_look(scene)
     cursor = 0
     used = set()
     seen = set()
     for part in scene["parts"]:
-        assert set(part) == {"bone", "material", "firstIndex", "indexCount"}
+        always = {"bone", "material", "firstIndex", "indexCount"}
+        assert always <= set(part) <= always | {"bristles", "plate"}
         assert part["firstIndex"] == cursor and part["indexCount"] > 0 and part["indexCount"] % 3 == 0
         end = cursor + part["indexCount"]
         used.add(part["material"])

@@ -1,4 +1,21 @@
 {
+  "backdrop" : [
+    [
+      0.6117647,
+      0.6627451,
+      0.7254902
+    ],
+    [
+      0.3882353,
+      0.4509804,
+      0.5294118
+    ],
+    [
+      0.16862746,
+      0.22352941,
+      0.30588236
+    ]
+  ],
   "id" : 2,
   "indexCount" : 677574,
   "materials" : [
@@ -16,6 +33,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.62,
+      "specular" : 0.044999987,
       "texture" : null
     },
     {
@@ -32,6 +50,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.62,
+      "specular" : 0.11999998,
       "texture" : null
     },
     {
@@ -48,6 +67,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.62,
+      "specular" : 0.8,
       "texture" : null
     },
     {
@@ -64,6 +84,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.62,
+      "specular" : 0.06000001,
       "texture" : null
     },
     {
@@ -80,6 +101,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.62,
+      "specular" : 0.11999998,
       "texture" : null
     },
     {
@@ -95,7 +117,10 @@
         0
       ],
       "metalness" : 0,
+      "reflection" : 0.022,
       "roughness" : 0.48000002,
+      "softbox" : 0.12,
+      "specular" : 0.22999999,
       "texture" : null
     },
     {
@@ -112,6 +137,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.48000002,
+      "specular" : 0.16,
       "texture" : null
     },
     {
@@ -127,7 +153,10 @@
         0
       ],
       "metalness" : 0,
+      "reflection" : 0.48,
       "roughness" : 0.48000002,
+      "softbox" : 0.38,
+      "specular" : 0.62,
       "texture" : null
     },
     {
@@ -143,7 +172,10 @@
         0
       ],
       "metalness" : 0,
+      "reflection" : 0.19,
       "roughness" : 0.48000002,
+      "softbox" : 0.12,
+      "specular" : 0.47999996,
       "texture" : null
     },
     {
@@ -160,6 +192,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.7,
+      "specular" : 0.23999995,
       "texture" : null
     },
     {
@@ -176,6 +209,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.48000002,
+      "specular" : 0.34000003,
       "texture" : null
     },
     {
@@ -190,8 +224,14 @@
         0,
         0
       ],
+      "lamp" : [
+        1,
+        1,
+        1
+      ],
       "metalness" : 0,
       "roughness" : 0.48000002,
+      "specular" : 0.45,
       "texture" : null
     },
     {
@@ -208,6 +248,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.48000002,
+      "specular" : 0.16,
       "texture" : null
     },
     {
@@ -224,6 +265,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.48000002,
+      "specular" : 0.16,
       "texture" : null
     },
     {
@@ -240,6 +282,8 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "softbox" : 0.036,
+      "specular" : 0.16999996,
       "texture" : null
     },
     {
@@ -256,6 +300,8 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "softbox" : 0.17,
+      "specular" : 0.45999998,
       "texture" : null
     },
     {
@@ -272,6 +318,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "specular" : 0.03,
       "texture" : null
     },
     {
@@ -288,6 +335,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "specular" : 0.13999999,
       "texture" : null
     },
     {
@@ -304,6 +352,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "specular" : 0.13999999,
       "texture" : null
     },
     {
@@ -320,6 +369,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "specular" : 0.13999999,
       "texture" : null
     },
     {
@@ -336,6 +386,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.48000002,
+      "specular" : 0.16,
       "texture" : null
     },
     {
@@ -352,6 +403,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.62,
+      "specular" : 0.11999998,
       "texture" : null
     },
     {
@@ -368,6 +420,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "specular" : 0.13999999,
       "texture" : null
     },
     {
@@ -384,6 +437,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "specular" : 0.09000001,
       "texture" : null
     },
     {
@@ -400,6 +454,8 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "softbox" : 0.35,
+      "specular" : 0.8,
       "texture" : null
     },
     {
@@ -416,6 +472,8 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "softbox" : 0.16,
+      "specular" : 0.47999996,
       "texture" : null
     },
     {
@@ -432,6 +490,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "specular" : 0.035,
       "texture" : "diffuse-0.png"
     },
     {
@@ -448,6 +507,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "specular" : 0.035,
       "texture" : "diffuse-1.png"
     },
     {
@@ -464,6 +524,7 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "specular" : 0.19999999,
       "texture" : null
     },
     {
@@ -480,6 +541,8 @@
       ],
       "metalness" : 0,
       "roughness" : 0.53999996,
+      "softbox" : 0.38,
+      "specular" : 0.62,
       "texture" : null
     }
   ],
@@ -744,12 +807,14 @@
     },
     {
       "bone" : "Main",
+      "bristles" : true,
       "firstIndex" : 627132,
       "indexCount" : 3456,
       "material" : 3
     },
     {
       "bone" : "Main",
+      "bristles" : true,
       "firstIndex" : 630588,
       "indexCount" : 3456,
       "material" : 21

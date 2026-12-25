@@ -331,7 +331,7 @@ impl Posted {
         self.lock().reports.read(after, out)
     }
 
-    pub(super) fn read_scan(&self, after: u64, out: &mut [RayRow]) -> Option<Taken> {
+    pub(crate) fn read_scan(&self, after: u64, out: &mut [RayRow]) -> Option<Taken> {
         self.lock().scan.read(after, out, Vec::as_slice)
     }
 

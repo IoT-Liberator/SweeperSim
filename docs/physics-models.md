@@ -206,3 +206,5 @@ What the simulated robots do differently from real ones. Each line is a place to
 - The K10+'s software may read a full pack as low, and then refuse to start.
 - The K10+'s docking and charging are not modelled.
 - Two runs of the same input differ on the K10+: its processor runs on the computer's own cores, in real time.
+- The K10+'s image runs only on a Mac with Apple silicon: the packages for Linux and Windows carry no virtualisation helper.
+- The K10+'s run tells no robot map, its console takes no typing and its transfers are not traced.

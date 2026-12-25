@@ -26,7 +26,7 @@ strip --strip-debug "$bin"/{sweepersim-gtk,sweepersim-unicorn-worker,*.so} "$bin
 shopt -s nullglob
 # Each robot's directory as in the checkout: descriptions and meshes.
 for robot in $(awk -F'\t' '!/^#/ && NF {print $2}' robots/registry.tsv); do
- for f in robots/"$robot"/{*.sdf,robot/{scene.json,mesh.bin,diffuse-*.png},dock/{scene.json,mesh.bin,diffuse-*.png}}; do
+ for f in robots/"$robot"/{*.sdf,robot/*,dock/*}; do
   mkdir -p "$bin/${f%/*}"
   install -m 644 "$f" "$bin/$f"
  done

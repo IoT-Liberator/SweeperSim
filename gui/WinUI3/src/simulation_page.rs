@@ -48,13 +48,7 @@ impl Screen {
             "RobotTitle",
             &format!(
                 "{}  ·  {}",
-                sweepersim_gui_shared::robot_model::title(
-                    self.sim
-                        .motion
-                        .latest
-                        .model
-                        .clamp(1, sweepersim_gui_shared::robot_model::MAX_ID)
-                ),
+                sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value()),
                 self.sim.phase()
             ),
         )?;
@@ -62,6 +56,8 @@ impl Screen {
             &get::<Grid>(&self.root, "Twin")?,
             &HSTRING::from(self.sim.sensor_summary()),
         )?;
+        let titles = sweepersim_gui_shared::readouts::tile_titles(self.sim.parts.motor_controller);
+        self.block("ImuTitle", &titles[4])?;
         for (i, (a, b)) in self.sim.tiles().iter().enumerate() {
             self.block(&format!("Value{i}"), a)?;
             self.block(&format!("Detail{i}"), b)?;

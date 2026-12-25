@@ -28,7 +28,7 @@ for file in gui/SwiftUI/mechanics/*.swift; do
 done
 swiftc -parse-as-library -module-cache-path "$PWD/.work/swift" -import-objc-header crates/engine/src/abi/session.h \
   gui/SwiftUI/session/{BenchState,EngineSession,Recording,RunRecording,Rows,RunReader,Snapshots,NativeRuntime,NativeView,RobotRun,Consoles,TraceGaps,SessionSetup,PoseSource,RobotData,RobotCatalog,RobotLive,RobotLiveFormatting,PhysicsHistory,Units}.swift \
-  gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,ReferenceScan,SceneCamera,BrushControls,BrushSamples,BrushFloor,BrushLayer}.swift \
+  gui/SwiftUI/scene/{SceneFile,SceneLibrary,LidarScan,LidarDepth,SceneProjection,SceneTheme,SceneMeshes,SceneRenderer,SceneViewport,SoftSkin,SceneRobot,ReferenceScan,SceneCamera,BrushControls,BrushSamples,BrushFloor,BrushLayer}.swift \
   gui/SwiftUI/panels/{FrameLayout,PhysicsPanelData,Chrome,RobotTwin}.swift \
   "${drawings[@]}" \
   gui/SwiftUI/map/{RobotMapModel,RobotMapLayer,RobotMapView,RobotMapComparison}.swift .work/strings/{Strings,SharedData}.swift gui/SwiftUI/drawing/ShellCanvasDrawing.swift \
@@ -43,6 +43,17 @@ runtime="$contents/Frameworks/libsweepersim_engine.dylib"
 [ -f "$runtime" ] || { echo "Build the app first: tools/build-macos.sh (missing $runtime)" >&2; exit 1; }
 # The checks are not the app's executable, so name the bundle's R16 worker.
 export SWEEPERSIM_UNICORN_WORKER="$contents/MacOS/sweepersim-unicorn-worker"
+# The bundle's virtualisation helper starts a guest of a few instructions.
+if [ "$(sysctl -n kern.hv_support 2>/dev/null || echo 0)" = 1 ]; then
+  cargo run --release --locked -p sweepersim-hypervisor-worker --example synthetic_guest -- "$out/guest"
+  SWEEPERSIM_HYPERVISOR_WORKER="$contents/MacOS/sweepersim-hypervisor-worker" "$SWEEPERSIM_CLI" run \
+    --robot switchbot_k10_plus --linux-image "$out/guest/Image" --device-tree "$out/guest/tree.dtb" \
+    --scene scenes/room.json --for 1s --output "$out/guest/events"
+  grep -q '"text":"ready"' "$out/guest/events" || { echo "the bundle's hypervisor worker did not run the guest" >&2; exit 1; }
+  echo "HYPERVISOR_WORKER_OK"
+else
+  echo "This computer cannot virtualise: the bundle's hypervisor worker was not started."
+fi
 if [ -z "${SWEEPERSIM_FIRMWARE:-}" ]; then
   # The bundle's runtime library only: nothing here needs a vendor image.
   .work/session-checks "$runtime" | tee "$out/session.log"

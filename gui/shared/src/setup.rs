@@ -8,7 +8,10 @@ use crate::{
     catalog::{Form, Processor, Robot},
     Result, Settings,
 };
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 use sweepersim_engine::host::ImageKind;
 
 /// A file a row asks for.
@@ -124,6 +127,8 @@ pub struct Setup {
     value: String,
     /// The user's description file, listed after the built-in robots.
     own: Option<String>,
+    /// The Linux image of each robot that was left, by its `--robot` value.
+    images: BTreeMap<String, PathBuf>,
     /// The choices, also while the robot does not offer them.
     fills: [Fill; 2],
     /// One library for the whole robot, where the robot offers it; `None` as
@@ -155,6 +160,7 @@ impl Setup {
             },
             library_board: cfg.board() && cfg.linux_library && cfg.flash.as_os_str().is_empty(),
             map_saving: cfg.map_saving,
+            images: cfg.other_images.clone(),
             examples: crate::output(),
         };
         if !cfg.flash.as_os_str().is_empty() {
@@ -214,6 +220,7 @@ impl Setup {
             Change::RobotFile(file) => Some(file.to_owned()),
         };
         // A refused robot changes nothing; another one keeps the choices.
+        let mut image = None;
         if let Some(value) = robot {
             self.robot = crate::catalog::robot(&value)?;
             // With no library of the reader's, one for the whole robot or two
@@ -232,7 +239,15 @@ impl Setup {
             if sweepersim_robots::by_name(&value).is_none() {
                 self.own = Some(value.clone());
             }
-            self.value = value;
+            if value != self.value {
+                let left = path(File::LinuxImage);
+                let chosen = self.images.remove(&value).unwrap_or_default();
+                if chosen != left {
+                    image = Some((File::LinuxImage, chosen));
+                }
+                self.images
+                    .insert(std::mem::replace(&mut self.value, value), left);
+            }
         }
         if before
             == (
@@ -244,7 +259,7 @@ impl Setup {
         {
             return Ok(Vec::new());
         }
-        Ok(self.suggestions(path))
+        Ok(image.into_iter().chain(self.suggestions(path)).collect())
     }
 
     fn processor(&self, slot: usize) -> Option<&Processor> {
@@ -305,7 +320,14 @@ impl Setup {
             options.push((Fill::Library, s::settings_native_library()));
         }
         if has(Fill::Image(0)) {
-            for (i, form) in self.forms(slot).iter().enumerate() {
+            // A form whose needed file this app does not know is not offered.
+            let known = |form: &Form| form.files.first().is_some_and(|f| File::of(f).is_some());
+            for (i, form) in self
+                .forms(slot)
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| known(f))
+            {
                 let linux = form.files.iter().any(|f| f == "boot_directory");
                 let title = if linux {
                     s::settings_emulated_cpu()
@@ -490,6 +512,7 @@ impl Setup {
             let shown = self.shows(file);
             shown.then(|| path(file)).unwrap_or_default()
         });
+        cfg.other_images = self.images.clone();
         cfg.robot = self.value.clone();
         cfg.linux_library = self.effective()[LINUX] == Fill::Library && self.is_board();
         cfg.map_saving = self.map_saving && self.offers_map_saving();

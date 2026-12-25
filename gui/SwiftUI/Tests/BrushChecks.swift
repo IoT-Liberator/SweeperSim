@@ -13,24 +13,24 @@ extension SessionChecks {
       return BrushTruth(run: 1, sequence: ticks / 180_000 + 1, ticks: ticks, x: x, y: 0.4,
                      yaw: yaw, z: 0.01, floorZ: 0.25)
     }
-    let models = try MechanicsModel.allCases.map {
-      try BrushModel(url: URL(fileURLWithPath: "robots/\($0.file)/robot.sdf"))
-    }
-    let expected: [MechanicsModel: (Double, Double, Double, Double, Double, Double, Double)] = [
-      .s50: (0, 0.168, 0.103, 0.114, 0.075, 130, 330),
-      .s6Pure: (0.015, 0.168, 0.095, 0.105, 0.075, 130, 330),
-      .mjstg1: (0.035, 0.16, 0.094, 0.108, 0.072, 130, 280),
+    let records = RobotRecord.all
+    let models = try records.map { try BrushModel(url: $0.description) }
+    let expected: [String: (Double, Double, Double, Double, Double, Double, Double)] = [
+      "s50": (0, 0.168, 0.103, 0.114, 0.075, 130, 330),
+      "s6-pure": (0.015, 0.168, 0.095, 0.105, 0.075, 130, 330),
+      "mjstg1": (0.035, 0.16, 0.094, 0.108, 0.072, 130, 280),
+      "k10-plus": (-0.065, 0.125, 0.074, 0.072, 0.062, 140, 310),
     ]
     let both = BrushDrive(main: true, side: true)
     for (i, model) in models.enumerated() {
-      let id = MechanicsModel.allCases[i]
-      let controls = BrushControls(try RobotCatalog.robot(id.record.name).geometry)
+      let id = records[i].directory
+      let controls = BrushControls(try RobotCatalog.robot(records[i].name).geometry)
       precondition(controls.main == (model.main != nil))
       precondition(controls.side == model.sides.contains { $0.normalRPM != nil })
       let (dx, width, x, y, radius, normal, wall) = expected[id]!
-      precondition(model.sides.count == (id == .mjstg1 ? 2 : 1))
+      precondition(model.sides.count == (id == "mjstg1" ? 2 : 1))
       for (j, hub) in model.sides.enumerated() {
-        precondition(hub.position.x == x && hub.position.y == (id == .mjstg1 && j == 0 ? y : -y))
+        precondition(hub.position.x == x && hub.position.y == (id == "mjstg1" && j == 0 ? y : -y))
         precondition(hub.radius == radius && hub.normalRPM == normal && hub.wallRPM == wall)
       }
       var path = BrushPath()

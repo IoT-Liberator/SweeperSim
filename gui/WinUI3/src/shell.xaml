@@ -169,7 +169,7 @@
   <TextBlock x:Name="Detail3" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
 <Grid Grid.Column="1" Grid.Row="1" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5" Padding="8,4">
-  <StackPanel><TextBlock Text="$(sensor.imu) · SPI2" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+  <StackPanel><TextBlock x:Name="ImuTitle" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
   <TextBlock x:Name="Value4" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="Detail4" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
   </Grid>
@@ -224,7 +224,7 @@
  </NavigationView>
  <Grid Grid.Row="2" RowSpacing="4" x:Name="SessionDock">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <ComboBox x:Name="DockPage" SelectedIndex="0" Visibility="Collapsed" AutomationProperties.Name="$(panel.dock)"><ComboBoxItem Content="$(term.linux_cpu)"/><ComboBoxItem Content="$(term.mcu)"/><ComboBoxItem Content="$(panel.analyzer)"/><ComboBoxItem Content="$(panel.hide)"/></ComboBox>
+    <ComboBox x:Name="DockPage" SelectedIndex="0" Visibility="Collapsed" AutomationProperties.Name="$(panel.dock)"><ComboBoxItem Content="$(term.linux_cpu)"/><ComboBoxItem x:Name="DockMcu" Content="$(term.mcu)"/><ComboBoxItem x:Name="DockAnalyzer" Content="$(panel.analyzer)"/><ComboBoxItem Content="$(panel.hide)"/></ComboBox>
   <Grid Grid.Row="1" x:Name="Dock" Height="282" ColumnSpacing="3">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="1.5*"/></Grid.ColumnDefinitions>
     <Grid x:Name="LinuxPanel" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="8,4,8,6" RowSpacing="4">

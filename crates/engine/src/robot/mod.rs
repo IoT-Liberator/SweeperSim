@@ -21,6 +21,8 @@ use std::sync::OnceLock;
 
 mod choices;
 mod geometry;
+mod mesh;
+pub(crate) mod mesh_file;
 mod selection;
 mod sdf;
 pub use choices::*;
@@ -71,6 +73,20 @@ pub struct Robot {
     pub tightly_coupled: Option<bool>,
     /// The full mechanical model.
     pub model: Model,
+}
+
+impl Robot {
+    /// The panel keys it has, of `start`, `dock` and `spot`: those its board
+    /// wires, and all three for a description that wires none.
+    pub(crate) fn buttons(&self) -> Vec<&'static str> {
+        let keys = [("start", "key_start"), ("dock", "key_home"), ("spot", "key_spot")];
+        let wired: Vec<_> = keys.iter().filter(|(_, wire)| self.wires.contains_key(*wire)).map(|k| k.0).collect();
+        if wired.is_empty() {
+            keys.map(|key| key.0).to_vec()
+        } else {
+            wired
+        }
+    }
 }
 
 /// One `sim:wire`.

@@ -12,7 +12,8 @@ struct RobotChoice: Hashable {
   /// The SDF model name.
   let model: String
   let title: String
-  let drawing: MechanicsModel
+  /// The description's file, beside which its mesh files lie.
+  let description: URL
   /// What the engine lists for it; nil when its description cannot be read,
   /// with the engine's reason.
   let engine: RobotCatalog.Robot?
@@ -26,7 +27,7 @@ struct RobotChoice: Hashable {
     self.value = value ?? record.name
     model = record.name
     title = record.title
-    drawing = MechanicsModel(rawValue: record.id) ?? .s50
+    description = record.description
     engine = listed.first { $0.name == record.name }
     key = record.name
   }
@@ -41,7 +42,7 @@ struct RobotChoice: Hashable {
     } catch { problem = error.localizedDescription }
     engine = listed
     model = listed?.name ?? value
-    drawing = listed.flatMap { MechanicsModel(rawValue: $0.profile) } ?? .s50
+    description = URL(fileURLWithPath: value)
     title = URL(fileURLWithPath: value).lastPathComponent
     key = value
   }
@@ -65,6 +66,8 @@ struct RobotChoice: Hashable {
 
   /// The navigating processor, and the one that only drives, if there is one.
   var linux: RobotCatalog.Processor? { engine?.processors.first { $0.role != .motion } }
+  /// The forms of the Linux processor's image this app knows.
+  var linuxImages: [RobotCatalog.Form] { (linux?.images ?? []).filter { !$0.files.isEmpty } }
   var motion: RobotCatalog.Processor? { engine?.processors.first { $0.role == .motion } }
 
   /// The engine's sets as the screen's two pickers show them. One that leaves the
@@ -183,7 +186,8 @@ struct SessionSetup: Equatable {
   private var mcuImage: URL?
   private var bootDirectory: URL?
   private var kernel: URL?
-  private var linuxImage: URL?
+  /// The Linux image chosen, per robot: an image is a robot's own.
+  private var linuxImage = [RobotChoice: URL]()
   /// The form of the Linux image chosen; nil takes the engine's first.
   private var linuxForm: RobotCatalog.Form?
   /// Register libraries on the emulated board.
@@ -231,12 +235,13 @@ struct SessionSetup: Equatable {
     return ApSource.allCases.filter { source in offered.contains { $0.ap == source } }
       .flatMap { source in
         source == .emulated
-          ? (robot.linux?.images ?? []).map { LinuxOption(source: source, form: $0) }
+          ? robot.linuxImages.map { LinuxOption(source: source, form: $0) }
           : [LinuxOption(source: source)]
       }
   }
   private var linuxChoice: RobotCatalog.Form? {
-    guard effectiveAP == .emulated, let images = robot.linux?.images else { return nil }
+    guard effectiveAP == .emulated else { return nil }
+    let images = robot.linuxImages
     return images.first { $0 == linuxForm } ?? images.first
   }
   var linuxOption: LinuxOption { LinuxOption(source: effectiveAP, form: linuxChoice) }
@@ -290,7 +295,7 @@ struct SessionSetup: Equatable {
       case .navigationLibrary: usesFirmware ? navigationFirmware[robot] : apNode
       case .mcuImage: mcuImage
       case .bootDirectory: bootDirectory
-      case .linuxImage: linuxImage
+      case .linuxImage: linuxImage[robot]
       case .kernel: kernel
       }
     }
@@ -302,7 +307,7 @@ struct SessionSetup: Equatable {
         if usesFirmware { navigationFirmware[robot] = newValue } else { apNode = newValue }
       case .mcuImage: mcuImage = newValue
       case .bootDirectory: bootDirectory = newValue
-      case .linuxImage: linuxImage = newValue
+      case .linuxImage: linuxImage[robot] = newValue
       case .kernel: kernel = newValue
       }
     }

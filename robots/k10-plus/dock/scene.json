@@ -1,0 +1,303 @@
+{
+  "id" : 5,
+  "indexCount" : 215064,
+  "materials" : [
+    {
+      "color" : [
+        0.4117647,
+        0.44313726,
+        0.49019608,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.45999998,
+      "specular" : 0.19,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.5882353,
+        0.6156863,
+        0.6431373,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.45999998,
+      "specular" : 0.19,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.9254902,
+        0.93333334,
+        0.94509804,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.45999998,
+      "specular" : 0.19,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.03137255,
+        0.047058824,
+        0.078431375,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "reflection" : 0.34,
+      "roughness" : 0.45999998,
+      "softbox" : 0.1496,
+      "specular" : 0.36,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.58431375,
+        0.6156863,
+        0.6666667,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "reflection" : 0.4,
+      "roughness" : 0.45999998,
+      "softbox" : 0.176,
+      "specular" : 0.36,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.14117648,
+        0.14901961,
+        0.19215687,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.45999998,
+      "specular" : 0.19,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.8156863,
+        0.8352941,
+        0.85490197,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.45999998,
+      "specular" : 0.19,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.9529412,
+        0.95686275,
+        0.95686275,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "reflection" : 0.045,
+      "roughness" : 0.45999998,
+      "softbox" : 0.0198,
+      "specular" : 0.36,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.7411765,
+        0.9137255,
+        1,
+        1
+      ],
+      "emission" : [
+        0.7411765,
+        0.9137255,
+        1
+      ],
+      "metalness" : 0,
+      "roughness" : 0.45999998,
+      "specular" : 0.19,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.77254903,
+        0.6,
+        0.38039216,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "reflection" : 0.32,
+      "roughness" : 0.45999998,
+      "softbox" : 0.1408,
+      "specular" : 0.36,
+      "texture" : null
+    },
+    {
+      "color" : [
+        0.08235294,
+        0.11372549,
+        0.16862746,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "reflection" : 0.12,
+      "roughness" : 0.45999998,
+      "softbox" : 0.0528,
+      "specular" : 0.36,
+      "texture" : null
+    },
+    {
+      "color" : [
+        1,
+        1,
+        1,
+        1
+      ],
+      "emission" : [
+        0,
+        0,
+        0
+      ],
+      "metalness" : 0,
+      "roughness" : 0.45999998,
+      "specular" : 0.19,
+      "texture" : "diffuse-0.png"
+    }
+  ],
+  "parts" : [
+    {
+      "bone" : "Dock",
+      "firstIndex" : 0,
+      "indexCount" : 31200,
+      "material" : 0
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 31200,
+      "indexCount" : 7536,
+      "material" : 1
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 38736,
+      "indexCount" : 82764,
+      "material" : 2
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 121500,
+      "indexCount" : 16662,
+      "material" : 3
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 138162,
+      "indexCount" : 1608,
+      "material" : 4
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 139770,
+      "indexCount" : 17736,
+      "material" : 5
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 157506,
+      "indexCount" : 47184,
+      "material" : 6
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 204690,
+      "indexCount" : 7332,
+      "material" : 7
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 212022,
+      "indexCount" : 1932,
+      "material" : 8
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 213954,
+      "indexCount" : 648,
+      "material" : 9
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 214602,
+      "indexCount" : 312,
+      "material" : 10
+    },
+    {
+      "bone" : "Dock",
+      "firstIndex" : 214914,
+      "indexCount" : 150,
+      "material" : 11
+    }
+  ],
+  "pivots" : {
+    "Dock" : [
+      0,
+      0,
+      0
+    ]
+  },
+  "version" : 1,
+  "vertexCount" : 63330
+}

@@ -26,6 +26,7 @@ struct RobotWindow: View {
   var body: some View {
     // Read here, so that the window is told when the run fails.
     let failure = run.failure
+    let meshFault = run.meshFault
     VStack(spacing: 0) {
       ZStack {
         SimulationScreen(ui: ui, run: run)
@@ -45,8 +46,8 @@ struct RobotWindow: View {
     .navigationSubtitle(sceneStatus(ui.sceneFile?.name, run.phase))
     .toolbar(removing: .title)
     .toolbar { RobotToolbar(ui: ui, run: run) }
-    .onChange(of: run.hasBoard) {
-      if !run.hasBoard && ui.screen == .mcuFocus { ui.screen = .simulation }
+    .onChange(of: run.hasMCUViews) {
+      if !run.hasMCUViews && ui.screen == .mcuFocus { ui.screen = .simulation }
     }
     .inspector(isPresented: inspectorBinding) {
       InspectorColumn(ui: ui, run: run)
@@ -65,6 +66,14 @@ struct RobotWindow: View {
       Button(L.btnOk) { run.failure = nil }
     } message: {
       Text(failure ?? "")
+    }
+    .alert(
+      L.errorModel,
+      isPresented: Binding(get: { meshFault != nil }, set: { if !$0 { run.meshFault = nil } })
+    ) {
+      Button(L.btnOk) { run.meshFault = nil }
+    } message: {
+      Text(meshFault ?? "")
     }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
       // Below this width the scene would be squeezed out: the inspector goes.
@@ -155,7 +164,7 @@ struct RobotToolbar: ToolbarContent {
 
     ToolbarItem(placement: .principal) {
       Picker("", selection: $ui.screen) {
-        ForEach(RobotScreen.allCases.filter { $0 != .mcuFocus || run.hasBoard }) { screen in
+        ForEach(RobotScreen.allCases.filter { $0 != .mcuFocus || run.hasMCUViews }) { screen in
           Text(screen.title).tag(screen)
         }
       }
@@ -267,8 +276,13 @@ struct SyncChip: View {
       .padding(.horizontal, 6)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(Text(L.mcuNotSimulatedCpu))
-    } else {
+    } else if run.motorController {
       robotRun
+    } else {
+      // One processor: there is nothing to be in step with.
+      if run.running, let speed = run.shownSpeed {
+        Text(String(format: "%.2f×", speed)).font(.caption).monospacedDigit().bold().padding(.horizontal, 6)
+      }
     }
   }
 
@@ -345,14 +359,18 @@ struct StatusBar: View {
         Text("T+")
         if let t = run.virtualSeconds { Text(formatClock(t)).monospacedDigit() } else { NoSignal() }
       }
-      Divider().frame(height: 12)
-      HStack(spacing: 4) {
-        Text(L.mcuTick)
-        RunTick(run: run, live: run.robotLive)
+      if run.motorController {
+        Divider().frame(height: 12)
+        HStack(spacing: 4) {
+          Text(L.mcuTick)
+          RunTick(run: run, live: run.robotLive)
+        }
       }
       Spacer()
-      Text(L.statusModelledTime(clock: "72"))
-      Divider().frame(height: 12)
+      if run.motorController {
+        Text(L.statusModelledTime(clock: "72"))
+        Divider().frame(height: 12)
+      }
       Text(scene ?? L.statusNoScene)
     }
     .font(.callout).foregroundStyle(.secondary)

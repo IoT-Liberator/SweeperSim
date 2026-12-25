@@ -767,6 +767,10 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
     if h < 40. || w < 40. {
         return;
     }
+    let f = SceneView {
+        map: s.parts.map_mode(f.map),
+        ..f
+    };
     let pr = Projection::new(s, f, w, h);
     let flat = |x, y| pr.at(x, y, 0.);
     if f.map == 1 {
@@ -951,7 +955,7 @@ pub fn scene(p: &mut impl Surface, s: &Session, f: SceneView, w: f64, h: f64, me
 }
 /// Where the robot map inset lies in a scene of this size.
 pub fn inset(s: &Session, w: f64, h: f64) -> Option<(f64, f64, f64, f64)> {
-    (w > 535. && h > 310.).then(|| {
+    (s.parts.robot_map && w > 535. && h > 310.).then(|| {
         let width = (w * 0.29).clamp(190., 268.);
         let height = if s.map.grid.is_empty() {
             79.

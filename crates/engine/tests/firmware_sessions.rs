@@ -68,6 +68,20 @@ fn linked(c: &mut Client, link: Value) -> Value {
     create(c, json!({"model":S50,"scene":"room","slots":{"ap":"fw","mcu":"fw"},"link":link}))
 }
 
+/// A station's parts that only stand in are no station of the K10+'s.
+#[test]
+fn the_k10s_stand_in_parts_are_not_told_as_modelled() {
+    let mut c = Client::new(&["--robot", "switchbot_k10_plus"]);
+    let catalog = c.ok("sim_catalog", json!({"model":"switchbot_k10_plus"}));
+    let k10 = catalog["robots"].as_array().unwrap().iter().find(|r| r["id"] == "switchbot_k10_plus").unwrap();
+    assert_eq!(k10["charging"], false, "{k10}");
+    let missing = k10["not_modelled"].as_array().unwrap();
+    for what in ["charger and charging station", "dock infrared"] {
+        assert!(missing.iter().any(|v| v == what), "{k10}");
+    }
+    assert!(!missing.iter().any(|v| v == "battery, charger and charging station"), "{k10}");
+}
+
 #[test]
 fn a_direct_ap_robot_from_a_file_has_the_same_tools_and_says_what_is_not_modelled() {
     let ws = Scratch::new("direct");

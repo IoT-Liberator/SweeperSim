@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "id": 1,
+ "vertexCount": 96,
+ "indexCount": 144,
+ "parts": [
+  {"bone": "Case", "material": 0, "firstIndex": 0, "indexCount": 36},
+  {"bone": "Bumper", "material": 1, "firstIndex": 36, "indexCount": 36},
+  {"bone": "Left", "material": 2, "firstIndex": 72, "indexCount": 36},
+  {"bone": "Right", "material": 2, "firstIndex": 108, "indexCount": 36}
+ ],
+ "materials": [
+  {"color": [0.85, 0.87, 0.9, 1], "emission": [0, 0, 0], "metalness": 0, "roughness": 0.6, "texture": null},
+  {"color": [0.23, 0.27, 0.33, 1], "emission": [0, 0, 0], "metalness": 0, "roughness": 0.6, "texture": null},
+  {"color": [0.12, 0.13, 0.15, 1], "emission": [0, 0, 0], "metalness": 0, "roughness": 0.6, "texture": null}
+ ],
+ "pivots": {"Case": [0, 0, 0], "Bumper": [0, 0, 0], "Left": [0, 119.5, 35], "Right": [0, -119.5, 35]}
+}

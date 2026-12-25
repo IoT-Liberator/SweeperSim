@@ -80,6 +80,7 @@ and a turn on the spot takes more than straight driving, so start above the figu
 | `roborock_s50` | 0.15 (at 15.6 V) |
 | `roborock_s6_pure` | 0.15 |
 | `xiaomi_mijia_g1_mjstg1` | 0.15 |
+| `switchbot_k10_plus` | 0.13 (at 14.4 V) |
 
 ## The wall sensor
 
@@ -91,3 +92,4 @@ nothing to see reads lower than a wall at the far end of the range.
 | `roborock_s50` | 64 degrees to the right of straight ahead | 3415 | 1188 at 55 mm from the shell | 1023 |
 | `roborock_s6_pure` | no wall sensor | | | |
 | `xiaomi_mijia_g1_mjstg1` | no wall sensor | | | |
+| `switchbot_k10_plus` | no wall sensor | | | |

@@ -104,7 +104,7 @@ fn the_command_line_wins_over_the_environment() {
     assert_eq!(id(&["s50"], None).unwrap(), "roborock_s50");
     assert_eq!(id(&["s50"], Some(OsStr::new(""))).unwrap(), "roborock_s50");
     assert_eq!(id(&["s50", "--live"], Some(OsStr::new("roborock-s6-pure"))).unwrap(), "roborock_s6_pure");
-    assert!(id(&["s50", "--robot", "switchbot-k10-plus"], None).is_err());
+    assert_eq!(id(&["s50", "--robot", "switchbot-k10-plus"], None).unwrap(), "switchbot_k10_plus");
     assert!(id(&["s50", "--robot", "nonsense"], env).is_err());
     assert!(id(&["s50", "--robot"], env).unwrap_err().contains("needs a value"));
     assert!(id(&["s50"], Some(OsStr::new("nonsense"))).is_err());
@@ -597,8 +597,19 @@ fn every_built_in_states_its_profile_board_and_processors() {
         assert_eq!(robot.model.profile, entry.id, "{}", entry.name);
         let board = robot.board.as_deref().expect(entry.name);
         assert!(sweepersim_robots::by_name(board).is_none(), "{board} is a robot's name");
-        assert_eq!((robot.slot(Role::Navigation), robot.slot(Role::Motion)), (Some("ap"), Some("mcu")), "{}", entry.name);
+        // One processor that navigates and drives, or one for each.
+        let pair = (robot.slot(Role::Navigation), robot.slot(Role::Motion));
+        assert!(robot.slot(Role::Both).is_some() || pair == (Some("ap"), Some("mcu")), "{}", entry.name);
     }
+}
+
+/// The K10+ is a built-in robot, chosen by its model's name like the others.
+#[test]
+fn the_k10_plus_is_built_in() {
+    let entry = sweepersim_robots::by_name("switchbot_k10_plus").expect("in the registry");
+    assert_eq!((entry.id, entry.dir, entry.side_brushes, entry.turret), (5, "k10-plus", 1, true));
+    let chosen = resolve_value("switchbot_k10_plus").unwrap();
+    assert_eq!(chosen.source, "builtin:switchbot_k10_plus");
 }
 
 #[test]

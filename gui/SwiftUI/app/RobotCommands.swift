@@ -51,7 +51,7 @@ struct RobotCommands: Commands {
         .keyboardShortcut("1", modifiers: .command)
       Button(L.screenMcuFocus) { ui.screen = .mcuFocus }
         .keyboardShortcut("2", modifiers: .command)
-        .disabled(!run.hasBoard)
+        .disabled(!run.hasMCUViews)
       Button(L.screenMechanics) { ui.screen = .mechanics }
         .keyboardShortcut("3", modifiers: .command)
       Divider()
@@ -62,8 +62,10 @@ struct RobotCommands: Commands {
       .disabled(ui.screen != .simulation)
       Toggle(L.menuShowMcuChannels, isOn: $analyzer.showMCU)
         .keyboardShortcut("m", modifiers: [.command, .option])
+        .disabled(!run.motorController)
       Toggle(L.menuShowLinuxChannels, isOn: $analyzer.showLinux)
         .keyboardShortcut("l", modifiers: [.command, .option])
+        .disabled(!run.motorController)
     }
   }
 }

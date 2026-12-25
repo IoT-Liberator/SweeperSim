@@ -14,12 +14,11 @@ fn a_board_has_its_class() {
         ("roborock_s50", "s50_mainboard"),
         ("roborock_s6_pure", "s6_pure_mainboard"),
         ("xiaomi_mijia_g1_mjstg1", "g1_mainboard"),
+        ("switchbot_k10_plus", "k10_plus_mainboard"),
     ] {
         let robot = crate::robot::resolve_value(name).unwrap().robot;
         assert_eq!(class_of(robot.board.as_deref()).board, board, "{name}");
     }
-    let k10 = crate::robot::Robot::parse(include_str!("../../../../robots/k10-plus/robot.sdf")).unwrap();
-    assert_eq!(class_of(k10.board.as_deref()).board, "switchbot_k10_plus");
     for unknown in [Some("my_board"), None] {
         assert_eq!(class_of(unknown).board, "");
     }
@@ -133,7 +132,12 @@ fn every_model_has_its_class() {
                 _ => Processors::Images { robot: robot.clone(), images, seed: 0 },
             };
             let class = class_of(robot.board.as_deref());
-            let opened = (class.open)(setup(processors));
+            let mut setup = setup(processors);
+            // The S50 board's options are not another robot's.
+            if robot.topology() == crate::robot::Topology::Direct {
+                setup.options = ClassOptions::None;
+            }
+            let opened = (class.open)(setup);
             if let Err(why) = opened {
                 assert!(why.contains("/no/such/image") || why.contains("worker"), "{model} {set:?}: {why}");
             }

@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The model of a robot as an app draws it. */
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* `description` is the path of a robot.sdf. `output` is called first with a
+ * JSON text: {"profile", "radius", "height" (mm), "rpm": [main, side],
+ * "fault": text or null, "meshes": [...]}, the robot's mesh first and its
+ * station's second. A mesh is the fields of scene.json (robots/README.md),
+ * checked, and "textures": the file names. Then for each mesh, in order: its
+ * vertices followed by its indices, and the file of each texture in the order
+ * of its names. A mesh file that cannot be drawn is not an error: the mesh is
+ * made from the collision shapes, or the station left out, and "fault" says
+ * why. Returns 0; 1 after handing over why there is no model.
+ */
+int32_t sweepersim_native_view_model_v1(const char *description,
+    void (*output)(void *user, const uint8_t *bytes, size_t count), void *user);
+#ifdef __cplusplus
+}
+#endif

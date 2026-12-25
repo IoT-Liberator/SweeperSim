@@ -208,7 +208,8 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
   private var onScreen = true
   private var watch: Timer?
 
-  init(sceneFile: SceneFile, theme: SceneTheme, geometry: RobotGeometry?) {
+  init(sceneFile: SceneFile, theme: SceneTheme, geometry: RobotGeometry?, robot: URL?,
+       meshFault: (@MainActor (String?) -> Void)? = nil) {
     chassis = sceneRobot(geometry)
     self.sceneFile = sceneFile
     self.theme = theme
@@ -240,6 +241,12 @@ private func sin_cos(_ a: Double) -> (Double, Double) { (sin(a), cos(a)) }
     }
     root.addChildNode(chassis)
     root.addChildNode(robotMap.root)
+    if let robot, let library = ViewRuntime.bundled, let place = chassis.childNodes.first {
+      SceneRobot.show(robot, in: place, lights: root, dark: theme.background == SceneTheme.night.background, library: library) { [weak self] fault in
+        meshFault?(fault)
+        self?.needsDisplay = true
+      }
+    }
     for (i, n) in layers.enumerated() {
       n.renderingOrder = [3, 4, 5, 7, 1, 2, 6][i]
       root.addChildNode(n)

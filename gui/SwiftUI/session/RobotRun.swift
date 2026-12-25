@@ -41,6 +41,20 @@ final class RobotRun {
   var robot: RobotChoice { setup.robot }
   var hasBoard: Bool { !setup.usesFirmware }
   var hasLinux: Bool { hasBoard && setup.effectiveAP == .emulated }
+  /// A processor of its own drives, with its console, clock and diagram. A
+  /// view of something the robot does not have is not shown.
+  var motorController: Bool { robot.motion != nil }
+  /// The emulated board has that processor, and the views of it.
+  var hasMCUViews: Bool { hasBoard && motorController }
+  private var linuxForm: RobotCatalog.Form? { hasLinux ? setup.linuxOption.form : nil }
+  /// The run tells the robot's own map.
+  var tellsMap: Bool { linuxForm?.robotMap == true }
+  /// The Linux console takes what is typed.
+  var consoleTakesInput: Bool { hasBoard && (setup.effectiveAP == .library || linuxForm?.consoleInput == true) }
+  /// The panel keys the robot has, each with the key that presses it.
+  var panelKeys: [PanelKey] {
+    PanelKey.all.filter { key in robot.engine?.buttons.contains(key.id) ?? true }
+  }
   /// The STM32 alone, driven one command at a time.
   var isBench: Bool { setup.isBench }
   var localMCU: Bool { hasBoard && setup.effectiveMCU == .library }
@@ -49,6 +63,15 @@ final class RobotRun {
     return setup.file(localMCU ? .mcuLibrary : .mcuImage, bundled)?.lastPathComponent
   }
   var modelName: String { robot.value }
+  /// Why a mesh file of a robot that was drawn is not, until it is read.
+  var meshFault: String?
+  @ObservationIgnored private var toldFaults = [String: String]()
+  /// `robot` was read for drawing: each reason is told once.
+  func drew(_ robot: String, meshFault fault: String?) {
+    guard toldFaults[robot] != fault else { return }
+    toldFaults[robot] = fault
+    if let fault { meshFault = fault }
+  }
   /// The drawn figures of the chosen robot, taken when it is chosen and again
   /// for every session.
   private(set) var geometry: Result<RobotGeometry, Error>
@@ -707,8 +730,7 @@ final class RobotRun {
   }
 
   func sendRobotKey(_ key: String) {
-    let buttons = ["A": "start", "B": "dock", "C": "spot"]
-    guard commandable, !isBenchRun, let button = buttons[key] else { return }
+    guard commandable, !isBenchRun, let button = panelKeys.first(where: { $0.key == key })?.id else { return }
     // A firmware session acknowledges a duration only. Keep the key of one
     // that was taken. The board reports its own key and acknowledgement.
     send(.button(button), reply: { [self] _ in

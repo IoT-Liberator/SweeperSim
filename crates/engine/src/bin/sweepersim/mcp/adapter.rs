@@ -473,8 +473,9 @@ fn not_modelled(f: &RobotFacts) -> Vec<&'static str> {
     let mut list = vec!["floor receiver ADC codes", "wall sensor ADC code", "scanner motor control", "brushes and fan in the physics",
         "processor link (one processor)", "board sessions", "magnetometer", "breakpoints"];
     for (missing, what) in [
-        (!f.charging, "battery, charger and charging station"),
-        (!f.charging, "dock infrared"),
+        (!f.battery, "battery"),
+        (!f.charging, "charger and charging station"),
+        (!f.dock_ir, "dock infrared"),
         (!f.wheel_currents, "wheel motor currents"),
         (!f.fan_tach, "fan tachometer"),
         (!f.bin_switch, "dust bin switch"),

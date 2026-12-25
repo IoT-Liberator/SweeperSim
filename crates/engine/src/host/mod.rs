@@ -122,8 +122,8 @@ fn signal(id: &str, layer: SignalLayer, unit: &str) -> SignalDescriptor {
     SignalDescriptor { id: SignalId(id.into()), layer, unit: unit.into() }
 }
 
-fn buttons() -> BTreeSet<String> {
-    ["start", "dock", "spot"].into_iter().map(String::from).collect()
+fn buttons(keys: &[&str]) -> BTreeSet<String> {
+    keys.iter().map(|&key| key.into()).collect()
 }
 
 /// The emulated board's channels and signals are named after its Linux
@@ -193,7 +193,7 @@ fn native_for(robot: &Robot) -> Capabilities {
         sync_step: true,
         native_tick: true,
         // The turret cap's switch is an input of firmware sessions only.
-        buttons: buttons().into_iter().chain(["cap".into()]).collect(),
+        buttons: buttons(&robot.buttons()).into_iter().chain(["cap".into()]).collect(),
         fault_kinds: all_faults(),
         drive: false,
         milestones: BTreeSet::new(),
@@ -244,7 +244,7 @@ fn emulated_for(names: &[String; 2], start_press_at: Option<VirtualTime>) -> Cap
         focus_mcu: Some(SlotId(names[1].clone())),
         sync_step: false,
         native_tick: false,
-        buttons: buttons(),
+        buttons: buttons(&["start", "dock", "spot"]),
         // The processor link and halts belong to firmware sessions.
         fault_kinds: all_faults().into_iter().filter(|k| !k.starts_with("link_") && k != "processor_halt").collect(),
         drive: false,
@@ -296,7 +296,7 @@ fn alone_for(names: &[String; 2], image: &SlotImage, stand_in: bool) -> Capabili
 
 /// What a session of one virtualised processor implements. Its own image's
 /// registers and memory can be read.
-fn images_for(config: &SessionConfig) -> Capabilities {
+fn images_for(config: &SessionConfig, keys: &[&str]) -> Capabilities {
     use SessionOperation::*;
     let slot = |image: &SlotImage| SlotCapabilities {
         execution: Execution::Emulated,
@@ -324,7 +324,7 @@ fn images_for(config: &SessionConfig) -> Capabilities {
         focus_mcu: None,
         sync_step: true,
         native_tick: false,
-        buttons: crate::robot_classes::IMAGE_BUTTONS.into_iter().map(String::from).collect(),
+        buttons: buttons(keys),
         // One processor: no link, nothing to halt, and no switch under the
         // scanner's cap.
         fault_kinds: all_faults()
@@ -386,7 +386,10 @@ pub struct RobotFacts {
     pub lidar: Option<(u64, f64, f64)>,
     /// Their names, in the description's order.
     pub floor_sensors: Vec<String>,
+    pub battery: bool,
+    /// A station charges it, through contacts of its own.
     pub charging: bool,
+    pub dock_ir: bool,
     pub bin_switch: bool,
     pub cap_switch: bool,
     pub wheel_currents: bool,
@@ -411,7 +414,9 @@ pub fn robot_facts(value: &str) -> Result<RobotFacts, String> {
         radius_m: robot.radius,
         lidar: robot.lidar.map(|l| (l.bins, l.range, l.hz)),
         floor_sensors: robot.floor_names(),
-        charging: robot.charging.is_some(),
+        battery: robot.charging.is_some(),
+        charging: crate::library_runner::names::contacts(robot),
+        dock_ir: crate::library_runner::names::receivers(robot),
         bin_switch: robot.switches.is_some(),
         cap_switch: robot.model.lds_cap_trigger.is_some(),
         wheel_currents: robot.model.wheel_motor.is_some(),
@@ -746,7 +751,7 @@ impl EngineHost {
         let (capabilities, backend) = if alone {
             (alone_for(&names, &config.slots[&SlotId(names[1].clone())], !without_stand_in), "emulated")
         } else {
-            (images_for(config), "robot")
+            (images_for(config, &robot.buttons()), "robot")
         };
         let processors = robot.processors.clone();
         let floors = robot.floor_names();
@@ -1029,7 +1034,8 @@ fn describe(model: RobotModel, robot: &Robot) -> RobotDescriptor {
             .into_iter()
             .map(|set| set.into_iter().map(|(slot, kind)| (SlotId(slot.into()), kind)).collect())
             .collect(),
-        libraries_only: (!crate::robot::emulated(robot)).then(crate::robot::board_refusal),
+        libraries_only: crate::robot::libraries_only(robot),
+        buttons: robot.buttons(),
     }
 }
 

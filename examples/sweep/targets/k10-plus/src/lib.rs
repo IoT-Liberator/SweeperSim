@@ -34,4 +34,4 @@ impl Firmware for K10Plus {
     }
 }
 
-firmware!(K10Plus, name: "sweep", boards: "switchbot_k10_plus", processors: "all linux");
+firmware!(K10Plus, name: "sweep", boards: "k10_plus_mainboard", processors: "all linux");

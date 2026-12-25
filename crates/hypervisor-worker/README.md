@@ -71,6 +71,9 @@ built for arm only), so an AArch64 guest is virtualised or not run.
 
 On macOS a program that creates a VM must carry the
 `com.apple.security.hypervisor` entitlement; an ad hoc signature is enough.
+The Mac app carries the worker, signed so, beside its executable.
+`examples/synthetic_guest.rs` writes a guest of a few instructions, with which
+`tools/test-macos.sh` starts the app's worker once.
 
 ```sh
 cargo build --release -p sweepersim-hypervisor-worker

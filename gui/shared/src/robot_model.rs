@@ -6,47 +6,159 @@ use crate::{background::Pending, root, Result};
 pub use glam::{Mat4, Vec3};
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, MutexGuard, Weak,
+    },
+    time::SystemTime,
 };
-use sweepersim_engine::{host::PhysicsRow, view::rig_pose};
+use sweepersim_engine::{
+    host::PhysicsRow,
+    view::{rig_pose, robot_model},
+};
 
-enum Slot {
-    Reading(Pending<Result<Arc<Model>>>),
-    Read(Result<Arc<Model>>),
+/// The files a model is read from, with their sizes and times.
+type Stamp = Vec<(PathBuf, u64, Option<SystemTime>)>;
+
+fn stamp(description: &Path) -> Stamp {
+    let folder = description.parent().unwrap_or(Path::new(""));
+    let mut files = vec![description.to_path_buf()];
+    for mesh in ["robot", "dock"] {
+        if let Ok(entries) = std::fs::read_dir(folder.join(mesh)) {
+            files.extend(entries.flatten().map(|e| e.path()));
+        }
+    }
+    files.sort();
+    files
+        .into_iter()
+        .filter_map(|file| {
+            let found = std::fs::metadata(&file).ok()?;
+            Some((file, found.len(), found.modified().ok()))
+        })
+        .collect()
 }
 
-/// The model of robot `id`, read off the thread that draws and kept: `None`
-/// until it is there. The first call starts the reading.
-pub fn shared(id: u32) -> Option<Result<Arc<Model>>> {
-    static MODELS: Mutex<BTreeMap<u32, Slot>> = Mutex::new(BTreeMap::new());
-    let mut models = MODELS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let slot = models
-        .entry(id)
-        .or_insert_with(|| Slot::Reading(Pending::run(move || Model::load(id).map(Arc::new))));
-    if let Slot::Reading(reading) = slot {
-        *slot = Slot::Read(reading.take()?);
+/// What is known of one `--robot` value. The model itself belongs to whoever
+/// draws it, and goes with the last of them.
+#[derive(Default)]
+struct Slot {
+    /// The count of [`read_again`] at the last look at the files.
+    at: u64,
+    stamp: Stamp,
+    read: Option<Result<Weak<Model>>>,
+    reading: Option<Pending<(Stamp, Result<Arc<Model>>)>>,
+}
+
+impl Slot {
+    fn held(&self) -> Option<Result<Arc<Model>>> {
+        match self.read.as_ref()? {
+            Ok(model) => model.upgrade().map(Ok),
+            Err(why) => Some(Err(why.clone())),
+        }
     }
-    match slot {
-        Slot::Read(model) => Some(model.clone()),
-        Slot::Reading(_) => None,
+}
+
+static AGAIN: AtomicU64 = AtomicU64::new(0);
+
+fn slots() -> MutexGuard<'static, BTreeMap<String, Slot>> {
+    static SLOTS: Mutex<BTreeMap<String, Slot>> = Mutex::new(BTreeMap::new());
+    SLOTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Look at the files of every model again when it is next asked for: a session
+/// starts.
+pub fn read_again() {
+    AGAIN.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The model of the robot that `--robot value` selects: `None` until it is
+/// there. Files are looked at and read off the thread that draws; while a
+/// changed one is read, the model before it is returned.
+pub fn shared(value: &str) -> Option<Result<Arc<Model>>> {
+    let mut slots = slots();
+    let slot = slots.entry(value.to_string()).or_default();
+    if let Some((stamp, model)) = slot.reading.as_ref().and_then(Pending::take) {
+        slot.reading = None;
+        slot.stamp = stamp;
+        slot.read = Some(model.as_ref().map(Arc::downgrade).map_err(String::clone));
+        return Some(model);
+    }
+    let held = slot.held();
+    let now = AGAIN.load(Ordering::Relaxed);
+    if slot.reading.is_none() && (held.is_none() || slot.at != now) {
+        slot.at = now;
+        let (key, before, kept) = (value.to_string(), slot.stamp.clone(), held.clone());
+        slot.reading = Some(Pending::run(move || {
+            let found = stamp(&description(&key));
+            let model = match kept {
+                Some(kept) if found == before => kept,
+                _ => Model::load(&key).map(Arc::new),
+            };
+            (found, model)
+        }));
+    }
+    held
+}
+
+/// Why a mesh file of the robot that `--robot value` selects is not drawn, of
+/// a model that is drawn now.
+pub fn fault(value: &str) -> Option<String> {
+    let held = slots().get(value)?.held()?;
+    held.ok()?.fault.clone()
+}
+
+/// The built-in robot that `--robot value` names.
+fn built_in(value: &str) -> Option<&'static Entry> {
+    let key = |name: &str| name.to_ascii_lowercase().replace('_', "-");
+    ROBOTS.iter().find(|r| key(r.name) == key(value))
+}
+
+/// The description's file of the robot that `--robot value` selects.
+fn description(value: &str) -> PathBuf {
+    match built_in(value) {
+        Some(robot) => root().join("robots").join(robot.dir).join("robot.sdf"),
+        None => PathBuf::from(value),
+    }
+}
+
+/// What the robot that `--robot value` selects is called.
+pub fn name_of(value: &str) -> String {
+    match built_in(value) {
+        Some(robot) => robot.title.to_string(),
+        None => description(value)
+            .file_name()
+            .map_or_else(|| value.to_string(), |n| n.to_string_lossy().into_owned()),
+    }
+}
+
+/// The robot a view shows: the one picked in the list, else the run's.
+pub fn drawn<'a>(camera: Camera, run: Option<&'a crate::Session>) -> &'a str {
+    match by_id(camera.model) {
+        Some(picked) => picked.name,
+        None => run.map_or(sweepersim_robots::default_robot().name, |s| {
+            s.config.robot_value()
+        }),
     }
 }
 
 impl Model {
-    pub fn load(id: u32) -> Result<Self> {
-        let robot = by_id(id).ok_or(s::error_unknown_model())?;
-        let geometry = crate::catalog::robot(robot.name)?.geometry;
+    pub fn load(value: &str) -> Result<Self> {
+        let found = robot_model(&description(value))?;
         let figures = Figures {
-            rpm: [
-                geometry.main_brush.map_or(0., |b| b.rpm),
-                geometry.side_brushes.first().map_or(0., |b| b.rpm_normal),
-            ],
-            radius: (geometry.radius * 1000.) as f32,
-            height: (geometry.height * 1000.) as f32,
+            rpm: found.rpm,
+            radius: found.radius as f32,
+            height: found.height as f32,
         };
-        Self::read(&root().join("robots").join(robot.dir), id, figures)
+        Ok(Self::new(
+            found.profile,
+            found.robot,
+            found.station,
+            figures,
+            found.fault,
+        ))
     }
     pub fn pose(
         &self,
@@ -154,32 +266,58 @@ impl Camera {
         time: [f64; 2],
         gl_depth: bool,
     ) -> Result<Frame> {
-        let c = self;
-        let id = model.id;
+        let mut c = self;
+        if model.station.is_none() {
+            c.subject = 0;
+        }
+        let plate = model
+            .plate
+            .map_or(Vec3::ZERO, |p| Vec3::from_array(p.center));
         let (poses, beam) = model.pose(p, live, time)?;
         let (s, k) = c.yaw.sin_cos();
         let right = Vec3::new(-s, k, 0.);
         let front = Vec3::new(k, s, 0.);
         let eye = front * c.tilt.cos() + Vec3::Z * c.tilt.sin();
-        let tower = id == 3;
         let (a, b) = (c.tilt.cos().abs(), c.tilt.sin().abs());
         let (w, h, z) = match c.subject {
-            1 if tower => (710., 364. * a + 352. * b, 146.),
             1 => (640., 209. * a + 460. * b, 45.),
             0 => (
                 model.figures.radius * 2.7,
                 138. * a + model.figures.radius * 2.46 * b,
                 model.figures.height / 2.,
             ),
-            _ if tower => (387., 370. * a + 375. * b, 158.),
             _ => (244., 151. * a + 245. * b, 48.),
         };
-        let height = (w / aspect).max(h).max(140.) / c.zoom;
-        let target = if c.plate {
-            Vec3::new(-84.5, 0., 14.5)
+        let stand = Mat4::from_translation(if c.subject == 1 {
+            -right * 106.
         } else {
-            Vec3::Z * z
-        };
+            Vec3::ZERO
+        });
+        let dock = Mat4::from_translation(if c.subject == 1 {
+            right * 196. - front * 88.
+        } else {
+            Vec3::ZERO
+        }) * Mat4::from_rotation_z(PI - 1.42);
+        let mut height = (w / aspect).max(h).max(140.);
+        let mut target = if c.plate { plate } else { Vec3::Z * z };
+        if let Some(station) = model.station.filter(|_| c.subject != 0 && !c.plate) {
+            // The picture's height that holds the station, seen from 1300 mm.
+            let need = |target: Vec3| {
+                (0..8).fold(0f32, |most, corner| {
+                    let at = std::array::from_fn(|k| station[corner >> k & 1][k]);
+                    let from = dock.transform_point3(Vec3::from_array(at)) - target;
+                    let across = from.dot(right).abs() / aspect;
+                    let along = from.dot(eye.cross(right)).abs().max(across);
+                    most.max(2. * along * 1300. / (1300. - from.dot(eye)))
+                }) * 1.05
+            };
+            // One that does not fit is looked at higher up, and from as far as it needs.
+            if need(target) > height {
+                target.z = target.z.max(station[1].z / 2.);
+                height = height.max(need(target));
+            }
+        }
+        let height = height / c.zoom;
         let projection = if gl_depth {
             Mat4::perspective_rh_gl
         } else {
@@ -187,17 +325,6 @@ impl Camera {
         };
         let camera = projection(2. * (height / 2600.).atan(), aspect, 300., 3200.)
             * Mat4::look_at_rh(target + eye * 1300., target, eye.cross(right));
-        let stand = Mat4::from_translation(if c.subject == 1 {
-            -right * if tower { 182. } else { 106. }
-        } else {
-            Vec3::ZERO
-        });
-        let dock = Mat4::from_translation(if c.subject == 1 {
-            right * if tower { 170. } else { 196. } - front * if tower { 38. } else { 88. }
-        } else {
-            Vec3::ZERO
-        }) * Mat4::from_rotation_z(PI - 1.42);
-
         let links = std::array::from_fn(|j| {
             if (c.subject != 1 && (j == 12) != (c.subject == 2)) || (!beam && matches!(j, 4 | 15)) {
                 None
@@ -266,5 +393,183 @@ impl Preview {
         } else {
             [s.motion.stats().brush_seconds; 2]
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How far the parts of `bone` reach ahead, mm.
+    fn reach(model: &Model, bone: &str) -> f32 {
+        let mut far = f32::MIN;
+        for part in model.parts.iter().filter(|p| p.bone == bone) {
+            let start = part.first_index * 4;
+            for index in model.indices[start..start + part.index_count * 4].chunks_exact(4) {
+                let at = u32::from_le_bytes(index.try_into().unwrap()) as usize * 32;
+                far = far.max(f32::from_le_bytes(
+                    model.vertices[at..at + 4].try_into().unwrap(),
+                ));
+            }
+        }
+        far
+    }
+
+    #[test]
+    fn a_robot_of_ones_own_is_drawn_from_its_shapes() {
+        let folder = std::env::temp_dir().join(format!("sweepersim-drawn-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("nobody.sdf");
+        let sdf = ROBOTS[0]
+            .sdf
+            .replace("<model name=\"roborock_s50\">", "<model name=\"nobody\">")
+            .replace("<radius>0.1765</radius>", "<radius>0.19</radius>");
+        std::fs::write(&file, sdf).unwrap();
+        let own = Model::load(file.to_str().unwrap()).unwrap();
+        // A robot with one processor and no scanner cap of the S50's kind.
+        let k10 = folder.join("k10.sdf");
+        std::fs::write(
+            &k10,
+            ROBOTS.iter().find(|r| r.dir == "k10-plus").unwrap().sdf,
+        )
+        .unwrap();
+        let k10 = Model::load(k10.to_str().unwrap()).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(own.station.is_none() && own.plate.is_none());
+        assert!((reach(&own, "Bumper") - 190.3).abs() < 1.);
+        assert_eq!(name_of(file.to_str().unwrap()), "nobody.sdf");
+
+        let robots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots");
+        let shipped = Model::load(robots.join("s50/robot.sdf").to_str().unwrap()).unwrap();
+        assert!(shipped.station.is_some() && shipped.plate.is_some() && !shipped.images.is_empty());
+        for bone in ["Bumper", "Scanner", "Left", "Right", "SideA", "Main"] {
+            assert!(k10.parts.iter().any(|p| p.bone == bone), "no {bone}");
+        }
+    }
+
+    fn shipped_model(dir: &str) -> Model {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../robots")
+            .join(dir)
+            .join("robot.sdf");
+        Model::load(file.to_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn every_view_holds_the_station_whole() {
+        for robot in &ROBOTS {
+            let model = shipped_model(robot.dir);
+            if model.station.is_none() {
+                continue;
+            }
+            for (subject, mode, aspect) in [1, 2]
+                .iter()
+                .flat_map(|&s| [0, 1, 2].map(move |m| (s, m)))
+                .flat_map(|(s, m)| [1., 1.6, 2.2].map(move |a| (s, m, a)))
+            {
+                let mut camera = Camera {
+                    subject,
+                    ..Default::default()
+                };
+                camera.preset(mode);
+                let frame = camera
+                    .frame(&model, aspect, &Default::default(), false, [0.; 2], false)
+                    .unwrap();
+                for part in model
+                    .parts
+                    .iter()
+                    .filter(|p| ["Dock", "Case"].contains(&p.bone.as_str()))
+                {
+                    let joint = BONES.iter().position(|b| *b == part.bone).unwrap();
+                    let Some(link) = frame.links[joint] else {
+                        continue;
+                    };
+                    let place = frame.camera * link;
+                    let start = part.first_index * 4;
+                    for index in model.indices[start..start + part.index_count * 4].chunks_exact(4)
+                    {
+                        let at = u32::from_le_bytes(index.try_into().unwrap()) as usize * 32;
+                        let point = std::array::from_fn(|k| {
+                            let from = at + 4 * k;
+                            f32::from_le_bytes(model.vertices[from..from + 4].try_into().unwrap())
+                        });
+                        let seen = place.project_point3(Vec3::from_array(point));
+                        assert!(
+                            seen.x.abs() <= 1. && seen.y.abs() <= 1.,
+                            "{}: subject {subject}, view {mode}, aspect {aspect}: {seen}",
+                            robot.name
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A robot of the user's own: the S50's description beside a mesh of one
+    /// triangle, `x` millimetres ahead.
+    fn own_robot(name: &str, x: f32) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("sweepersim-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("robot")).unwrap();
+        std::fs::write(folder.join("robot.sdf"), ROBOTS[0].sdf).unwrap();
+        let manifest = r#"{"version": 1, "id": 1, "vertexCount": 3, "indexCount": 3,
+            "parts": [{"bone": "Case", "material": 0, "firstIndex": 0, "indexCount": 3}],
+            "materials": [{"color": [1, 1, 1, 1], "emission": [0, 0, 0], "metalness": 0, "roughness": 1, "texture": null}],
+            "pivots": {"Case": [0, 0, 0]}}"#;
+        std::fs::write(folder.join("robot/scene.json"), manifest).unwrap();
+        triangle_file(&folder, x);
+        folder.join("robot.sdf")
+    }
+
+    fn triangle_file(folder: &std::path::Path, x: f32) {
+        let mut data = Vec::new();
+        for at in [[x, 0., 0.], [x, 1., 0.], [x, 0., 1.]] {
+            data.extend(
+                at.into_iter()
+                    .chain([1., 0., 0., 0., 0.])
+                    .flat_map(f32::to_le_bytes),
+            );
+        }
+        data.extend([0u32, 1, 2].into_iter().flat_map(u32::to_le_bytes));
+        std::fs::write(folder.join("robot/mesh.bin"), data).unwrap();
+    }
+
+    fn until_read(value: &str) -> Result<Arc<Model>> {
+        for _ in 0..1000 {
+            if let Some(model) = shared(value) {
+                return model;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the model was not read");
+    }
+
+    #[test]
+    fn a_broken_mesh_of_ones_own_leaves_the_robot_drawn_from_its_shapes() {
+        let file = own_robot("broken", 100.);
+        let folder = file.parent().unwrap();
+        std::fs::write(folder.join("robot/mesh.bin"), b"short").unwrap();
+        let model = Model::load(file.to_str().unwrap());
+        std::fs::remove_dir_all(folder).unwrap();
+        let model = model.unwrap_or_else(|why| panic!("no model: {why}"));
+        assert!(reach(&model, "Bumper") > 170.);
+    }
+
+    #[test]
+    fn a_changed_mesh_is_read_again_and_what_nothing_shows_is_let_go() {
+        let file = own_robot("changed", 100.);
+        let folder = file.parent().unwrap();
+        let value = file.to_str().unwrap();
+        let first = until_read(value).unwrap();
+        assert!((reach(&first, "Case") - 100.).abs() < 0.01);
+        let held = Arc::downgrade(&first);
+        drop(first);
+        assert!(
+            held.upgrade().is_none(),
+            "a model that nothing shows is kept"
+        );
+        triangle_file(folder, 200.);
+        let second = until_read(value).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+        assert!((reach(&second, "Case") - 200.).abs() < 0.01);
     }
 }

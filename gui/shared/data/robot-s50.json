@@ -1,8 +1,0 @@
-{
-  "_note": "The panel keys of the Roborock S50 (roborock_s50), which its SDF does not have; they come from the product owner. Geometry and sensors come from the SDF.",
-  "physical_buttons": [
-    { "id": "start", "key": "A", "domain": "mcu" },
-    { "id": "dock", "key": "B", "domain": "mcu" },
-    { "id": "spot", "key": "C", "domain": "mcu" }
-  ]
-}

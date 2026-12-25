@@ -70,7 +70,8 @@ impl Consoles {
             name.strip_suffix(pin)
                 .is_some_and(|slot| slot.is_empty() || slot.ends_with('.'))
         };
-        if pin("uart0.tx") {
+        // A processor's console by its pin, or by itself.
+        if pin("uart0.tx") || pin("console") {
             Some(&mut self.linux)
         } else if pin("usart1.tx") {
             Some(&mut self.stm)
@@ -120,7 +121,8 @@ mod tests {
             row.bytes[..text.len()].copy_from_slice(text);
             row
         };
-        let channels = ["engine", "ap.uart0.tx", "mcu.usart1.tx"].map(String::from);
+        let channels =
+            ["engine", "ap.uart0.tx", "mcu.usart1.tx", "linux.console"].map(String::from);
         let mut consoles = Consoles::default();
         consoles.take(
             &[
@@ -128,6 +130,7 @@ mod tests {
                 row(2, b"m\r", 1),
                 row(0, b"x", 1),
                 row(1, b"cd", 1),
+                row(3, b"k", 1),
             ],
             &channels,
         );
@@ -136,7 +139,7 @@ mod tests {
         }
         assert_eq!(
             (shown(&consoles.linux), shown(&consoles.stm)),
-            (vec!["abcd".into()], vec!["m".into()])
+            (vec!["abcd".into(), "k".into()], vec!["m".into()])
         );
     }
 }

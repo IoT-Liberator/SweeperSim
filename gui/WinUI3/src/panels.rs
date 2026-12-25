@@ -88,10 +88,15 @@ impl Screen {
             mini.Clear()?;
             twin.Append(&detail)?
         }
+        let parts = self.sim.parts;
+        self.show("Focus", parts.motor_controller)?;
+        if self.view == 1 && !parts.motor_controller {
+            self.view = 0;
+            self.select_view()?;
+        }
         let (sim, focus, mech) = (self.view == 0, self.view == 1, self.view == 2);
         let width = self.root.ActualWidth()?;
         self.show("FloorBar", sim)?;
-        self.show("SyncBadge", width >= 1100.)?;
         self.show("DiagramTitle", focus)?;
         self.show("StatsPanel", mech)?;
         if mech {
@@ -101,13 +106,21 @@ impl Screen {
         self.show("Telemetry", sim)?;
         self.show("Activity", focus)?;
         self.show("BenchStep", self.sim.config.bench())?;
-        self.show("Overlays", self.scene_view.map != 1)?;
+        let map = parts.map_mode(self.pick("MapMode")? as u32);
+        self.show("Overlays", map != 1)?;
         self.place_compare(sim)?;
         if !sim {
             self.show("Extras", false)?
         }
         self.block("Zoom", &format!("{:.0}%", 100. * self.scene_view.zoom))?;
-        self.block("Sync", &self.sim.sync_line())?;
+        let sync = self.sim.sync_line();
+        self.show("SyncBadge", width >= 1100. && !sync.is_empty())?;
+        self.block("Sync", &sync)?;
+        self.show("MapMode", parts.robot_map)?;
+        self.show("McuDomain", parts.motor_controller)?;
+        self.show("DockMcu", parts.motor_controller)?;
+        self.show("DockAnalyzer", parts.analyzer)?;
+        self.show("RobotLayer", parts.robot_map)?;
         if sim {
             self.show_simulation()?;
         }
@@ -130,7 +143,7 @@ impl Screen {
             .set_tracing(docked || self.view == 1 || self.analyzer.is_some());
 
         self.chart = self.pick("ChartMode")? == 1;
-        self.scene_view.map = self.pick("MapMode")? as u32;
+        self.scene_view.map = map;
         self.scene_view.iso = self.checked("Iso")?;
         self.scene_view.trail = self.checked("Trail")?;
         self.scene_view.rays = self.checked("LiDAR")?;
@@ -146,17 +159,17 @@ impl Screen {
         let bench = self.sim.config.bench();
         self.show("Bench", bench && running)?;
         self.show("RobotKeys", !bench)?;
-        let model = self
-            .sim
-            .motion
-            .latest
-            .model
-            .clamp(1, sweepersim_gui_shared::robot_model::MAX_ID);
-        let name = sweepersim_gui_shared::robot_model::title(model);
+        for (name, shown) in ["Start", "Home", "Spot"].into_iter().zip(parts.keys) {
+            self.show(name, shown)?;
+        }
+        for name in ["Input", "Send"] {
+            self.show(name, parts.console_input)?;
+        }
+        let name = sweepersim_gui_shared::robot_model::name_of(self.sim.config.robot_value());
         get::<TextBlock>(&self.root, "RobotName")?.SetText(&HSTRING::from(name))?;
         for (name, enabled) in [
             ("Step", !board && running),
-            ("Send", board && running),
+            ("Send", parts.console_input && running),
             ("UntilReply", bench && running),
             ("UntilImu", bench && running),
             ("Start", !bench && running),

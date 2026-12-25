@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Offline cross-platform check. Uses the production asset reader without loading the engine.
-#[allow(dead_code, unused_imports)]
-mod assets;
-mod strings;
-use assets::{Model, BONES, ROBOTS};
+//! Offline cross-platform check of the built-in robots' meshes, through the
+//! reader the apps use.
 use glam::DVec3;
 use roxmltree::Node;
 use std::{
@@ -11,6 +8,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use sweepersim_gui_shared::robot_model::{Model, BONES, ROBOTS};
 
 fn pose(n: Node<'_, '_>, key: &str) -> DVec3 {
     let Some(s) = n.children().find(|c| c.tag_name().name() == key) else {
@@ -126,14 +124,18 @@ fn files(folder: &Path, sizes: &[(u32, u32)]) {
     );
     let mut named = BTreeSet::new();
     for m in scene["materials"].as_array().unwrap() {
-        assert_eq!(m.as_object().unwrap().len(), 5);
+        const ALWAYS: [&str; 5] = ["color", "emission", "metalness", "roughness", "texture"];
+        const LOOK: [&str; 4] = ["specular", "reflection", "softbox", "lamp"];
+        let m = m.as_object().unwrap();
+        assert!(ALWAYS.iter().all(|k| m.contains_key(*k)));
+        assert!(m.keys().all(|k| ALWAYS.iter().chain(&LOOK).any(|a| a == k)));
         if let Some(name) = m["texture"].as_str() {
             named.insert(name.to_string());
         }
     }
     assert_eq!(tex, named);
 }
-fn check(folder: &Path, id: u32, name: &str, sizes: Option<[&[(u32, u32)]; 2]>) {
+fn check(folder: &Path, name: &str, sizes: Option<[&[(u32, u32)]; 2]>) {
     let sdf = folder.join("robot.sdf");
     let mut pivots_in_files = BTreeSet::new();
     for (i, part) in ["robot", "dock"].into_iter().enumerate() {
@@ -148,7 +150,8 @@ fn check(folder: &Path, id: u32, name: &str, sizes: Option<[&[(u32, u32)]; 2]>) 
             assert_eq!(key == "Dock", part == "dock", "{name} / {key} in {part}");
         }
     }
-    let model = Model::read(folder, id, Default::default()).unwrap();
+    let model = Model::load(sdf.to_str().unwrap()).unwrap();
+    assert_eq!(model.fault, None, "{name}");
     let expected = pivots(&sdf);
     assert_eq!(pivots_in_files.len(), expected.len());
     assert_eq!(
@@ -247,22 +250,17 @@ fn main() {
         .nth(1)
         .map(PathBuf::from)
         .unwrap_or_else(|| base.join("robots"));
-    // Texture sizes of the robot's mesh and of the station's.
     // Texture sizes of the robot's mesh and of the station's, for the meshes
     // whose sizes are known here.
     type Sizes = [&'static [(u32, u32)]; 2];
-    let sizes: [(&str, Sizes); 3] = [
+    let sizes: [(&str, Sizes); 4] = [
         ("s50", [&[(768, 768)], &[(768, 192)]]),
         ("s6-pure", [&[(936, 261), (1170, 378)], &[(768, 192)]]),
         ("mjstg1", [&[(720, 240)], &[(720, 240)]]),
+        ("k10-plus", [&[(720, 240)], &[(720, 240)]]),
     ];
     for robot in &ROBOTS {
         let known = sizes.iter().find(|(dir, _)| *dir == robot.dir);
-        check(
-            &robots.join(robot.dir),
-            robot.id,
-            robot.dir,
-            known.map(|k| k.1),
-        );
+        check(&robots.join(robot.dir), robot.dir, known.map(|k| k.1));
     }
 }

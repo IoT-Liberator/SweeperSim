@@ -4,6 +4,7 @@ use crate::setup::File;
 use crate::strings as s;
 use crate::{err, example, library, recording, root, Result};
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -17,6 +18,10 @@ pub struct Settings {
     pub kernel: PathBuf,
     /// A flash image the emulated Linux boots in place of its boot directory.
     pub linux_image: PathBuf,
+    /// The `linux_image` last chosen for each other robot, by its `--robot`
+    /// value: an image is a robot's own.
+    #[serde(skip)]
+    pub other_images: BTreeMap<String, PathBuf>,
     /// The navigation library takes the Linux processor's place on the
     /// emulated board.
     pub linux_library: bool,

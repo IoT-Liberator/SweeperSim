@@ -12,6 +12,7 @@ use crate::{
     map::RobotMap,
     mcu_live,
     motion::Motion,
+    parts::Parts,
     reading::{self, Inbox, News},
     recording::Capture,
     reference::Reference,
@@ -47,6 +48,8 @@ pub struct Session {
     /// What the run came to, once the control thread has said.
     ending: Option<Option<String>>,
     pub config: Settings,
+    /// What of the window this run has.
+    pub parts: Parts,
     pub(crate) capture: Capture,
     pub geometry: Geometry,
     pub scene: Scene,
@@ -154,6 +157,7 @@ impl Session {
             news,
             read_out: false,
             ending: None,
+            parts: Parts::of(&robot, &config),
             config,
             capture,
             geometry,
@@ -290,12 +294,15 @@ impl Session {
         if self.config.bench() {
             return;
         }
-        let button = match key {
-            'A' => "start",
-            'B' => "dock",
-            'C' => "spot",
+        let (at, button) = match key {
+            'A' => (0, "start"),
+            'B' => (1, "dock"),
+            'C' => (2, "spot"),
             _ => return,
         };
+        if !self.parts.keys[at] {
+            return;
+        }
         self.send(Command::Input(Input::Button {
             id: button.into(),
             hold: KEY_HOLD,
@@ -303,7 +310,7 @@ impl Session {
     }
 
     pub fn uart(&mut self, text: &str) {
-        if self.config.board() {
+        if self.parts.console_input {
             self.send(Command::Type(format!("{text}\r").into_bytes()));
         }
     }
@@ -562,7 +569,7 @@ impl Session {
     }
 
     pub fn refresh_view(&mut self, f: SceneView, tick: u64) {
-        if f.map == 3 {
+        if self.parts.map_mode(f.map) == 3 {
             self.request_reference()
         }
         if f.coverage {

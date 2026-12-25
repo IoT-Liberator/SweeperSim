@@ -24,7 +24,7 @@ the server finds beside its executable.
 
 | Option | Effect |
 | --- | --- |
-| `--robot ID` or `--robot FILE.sdf` | At least one; repeatable. `ID` is one built-in robot (`roborock_s50`, `roborock_s6_pure`, `xiaomi_mijia_g1_mjstg1`). A file is your own robot, offered under its model name. |
+| `--robot ID` or `--robot FILE.sdf` | At least one; repeatable. `ID` is one built-in robot (`roborock_s50`, `roborock_s6_pure`, `xiaomi_mijia_g1_mjstg1`, `switchbot_k10_plus`). A file is your own robot, offered under its model name. |
 | `--workspace DIR` | The only directory a client can read or write. Paths in tool calls are relative to it. |
 | `--allow-code` | With a workspace: the client may register and run its own builds. |
 | `--processor SLOT=library:FILE` | The owner's firmware libraries, repeatable, offered as `owner_SLOT`. |
@@ -205,9 +205,10 @@ libraries runs 10000 ms without `for_ms` and checks every 10 ms. A board takes o
 
 `roborock_s50` is the reference: boards, the demo libraries and the dock are its
 own. `roborock_s6_pure` and `xiaomi_mijia_g1_mjstg1` run your `firmware_library`
-artifacts. An owner's robot with one processor takes that slot only;
-`sim_catalog` lists what it does not model. A non-zero `seed` re-draws the IMU
-noise (off in the built-in robots) and is told to the libraries.
+artifacts. A robot with one processor, such as `switchbot_k10_plus`, takes that
+slot only; `sim_catalog` lists what it does not model. A non-zero `seed`
+re-draws the IMU noise (on in `switchbot_k10_plus`, off in the other built-in
+robots) and is told to the libraries.
 
 An option the chosen robot does not use is refused by name: a non-zero `seed` on
 an emulated S50, `sync: "serial"` on a K10+ or on an S50 whose microcontroller
@@ -322,7 +323,7 @@ of these, and each result says what was `seen`.
 | `{console, op?, value?, from_ms?, to_ms?}` | the count of printed lines holding the text, by default at least 1 |
 | `{still_after_ms, tolerance_m?}` | from then to the end it moves at most 0.01 m and turns at most 0.05 rad; the run must go on past that time |
 | `{pose_within: {x, y, radius_m, yaw?, yaw_tolerance_rad?}}` | it ends there |
-| `{docked: true}`, `{charging: true}` | the dock contacts or the charger are so at the end; fails on a robot without a charging side |
+| `{docked: true}`, `{charging: true}` | the dock contacts or the charger are so at the end; fails on a robot without charging contacts of its own |
 | `{phase_order: [names]}` | the `@phase` lines appear in this order (others may lie between) |
 
 ### Batches

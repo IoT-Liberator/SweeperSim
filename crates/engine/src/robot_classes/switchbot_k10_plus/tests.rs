@@ -116,6 +116,11 @@ fn open() -> (SwitchbotK10Plus, Script) {
 
 /// The same, its console sending these bytes.
 fn open_sending(sends: Vec<(u64, u8)>) -> (SwitchbotK10Plus, Script) {
+    open_read(sends, Default::default())
+}
+
+/// The same, publishing what a viewer reads to `readouts`.
+fn open_read(sends: Vec<(u64, u8)>, readouts: Arc<Readouts>) -> (SwitchbotK10Plus, Script) {
     let robot = Arc::new(Robot::parse(DESCRIPTION).unwrap());
     let script = Script::default();
     let chip = StandIn { script: script.clone(), sends, now: 0, until: 0 };
@@ -123,7 +128,7 @@ fn open_sending(sends: Vec<(u64, u8)>) -> (SwitchbotK10Plus, Script) {
     let grid = wall.clone() + &format!("#{}#", ".".repeat(78)).repeat(58) + &wall;
     let ground = Default::default();
     let room = Room { width: 80, height: 60, cell: 0.05, at: [2., 1.5, 0.], grid: &grid, edge: None, ground: &ground };
-    let class = SwitchbotK10Plus::open(robot, Box::new(chip), "linux", &room, None, Default::default()).unwrap();
+    let class = SwitchbotK10Plus::open(robot, Box::new(chip), "linux", &room, None, readouts).unwrap();
     (class, script)
 }
 
@@ -255,24 +260,20 @@ fn a_key_is_at_its_pin_for_as_long_as_it_is_held() {
     assert_eq!(script.seen("GPIO0_A6"), Value::Level(true));
 }
 
-/// Firmware written for the K10+ is given its dock, battery, charger, bin and
-/// wheel currents.
+/// Firmware written for the K10+ is given its battery, bin and wheel currents,
+/// and nothing of a station: the places of its contacts and receivers only
+/// stand in.
 #[test]
-fn firmware_libraries_are_given_the_station_the_pack_and_the_motors() {
+fn firmware_libraries_are_given_the_pack_and_the_motors() {
     use crate::library_runner::names;
     let robot = Robot::parse(DESCRIPTION).unwrap();
     let inputs: Vec<_> = names::inputs(&robot, Role::Both).into_iter().map(|i| i.name.to_string()).collect();
-    for name in [
-        "dock.present", "dock.pilot", "dock_ir.left.level", "dock_ir.top.level", "dock_ir.right.level",
-        "battery.voltage", "adapter.voltage", "charger.charging", "bin.removed", "wheel.left.current",
-        "wheel.right.current",
-    ] {
+    for name in ["battery.voltage", "bin.removed", "wheel.left.current", "wheel.right.current"] {
         assert!(inputs.iter().any(|i| i == name), "{name}");
     }
-    let outputs: Vec<_> = names::outputs(&robot, Role::Both).into_iter().map(|o| o.name.to_string()).collect();
-    for name in ["charger.gate", "charger.current"] {
-        assert!(outputs.iter().any(|o| o == name), "{name}");
-    }
+    let outputs = names::outputs(&robot, Role::Both).into_iter().map(|o| o.name.to_string());
+    let station = |name: &String| ["dock", "adapter.", "charger."].iter().any(|part| name.starts_with(part));
+    assert_eq!(inputs.into_iter().chain(outputs).find(station), None);
 }
 
 /// The engine offers the processor its flash image, where this computer can
@@ -281,10 +282,44 @@ fn firmware_libraries_are_given_the_station_the_pack_and_the_motors() {
 fn the_engine_offers_the_image_or_libraries() {
     use crate::robot::{choices, image_forms, ImageKind};
     let robot = Robot::parse(DESCRIPTION).unwrap();
-    assert_eq!(crate::robot_classes::class_of(robot.board.as_deref()).board, "switchbot_k10_plus");
+    assert_eq!(crate::robot_classes::class_of(robot.board.as_deref()).board, "k10_plus_mainboard");
     let sets = choices(&robot);
     let offered = |kind| sets.iter().any(|set| set.get("linux") == Some(&kind));
     assert_eq!(offered(ImageKind::Image), !image_forms("RK3308").is_empty());
     assert!(offered(ImageKind::FirmwareLibrary));
     assert!(!offered(ImageKind::RegisterLibrary));
+}
+
+/// An app is given the body's live values and the scanner's samples, and
+/// nothing the class has no knowledge of.
+#[test]
+fn an_app_is_shown_the_body_and_the_scan() {
+    use crate::observe::latest_io::*;
+    let readouts: Arc<Readouts> = Default::default();
+    readouts.posted.keep();
+    let (mut class, script) = open_read(Vec::new(), readouts.clone());
+    script.put("GPIO1_A2", Value::Level(true));
+    drive(&script, 0.6, 0.6);
+    run(&mut class, 1.0);
+    let row = readouts.live().expect("a live row");
+    assert!(row.pulses.iter().all(|&pulses| pulses > 100), "{:?}", row.pulses);
+    assert!(row.duty.iter().all(|duty| (duty - 0.6).abs() < 1e-9), "{:?}", row.duty);
+    assert!(row.rim.iter().all(|&rim| rim > 0.05) && row.velocity[0] > 0.05, "{:?} {:?}", row.rim, row.velocity);
+    // Every fitted floor sensor, over floor.
+    assert_eq!((row.flags & 0xf00, row.cliff), (0xf00, 0));
+    assert!(row.flags & IMU_VALID != 0 && row.raw_accel[2].unsigned_abs() > 1000, "{:?}", row.raw_accel);
+    assert_eq!(row.flags & (HAS_WALL | HAS_DOCK_IR | HAS_DOCK_POWER | CLIFF_ADC), 0);
+    let mut rays = vec![Default::default(); crate::host::SCAN_RAYS];
+    let taken = readouts.posted.read_scan(0, &mut rays).expect("a scan");
+    assert!(taken.count > 300, "{}", taken.count);
+}
+
+/// The switches that close are in the live row, one bit a side.
+#[test]
+fn a_closed_bumper_is_in_the_live_row() {
+    let readouts: Arc<Readouts> = Default::default();
+    let (mut class, script) = open_read(Vec::new(), readouts.clone());
+    drive(&script, 0.8, 0.8);
+    run(&mut class, 9.0);
+    assert_ne!(readouts.live().expect("a live row").bumper, 0);
 }

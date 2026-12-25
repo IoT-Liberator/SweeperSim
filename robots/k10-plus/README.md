@@ -2,6 +2,22 @@
 
 [`robot.sdf`](robot.sdf) describes the K10+ for the simulator. This page says how its figures are obtained and what each rests on, so that any owner can repeat the measurements on their own robot and improve them. The purpose is interoperability: running the robot's own software, and other software, against a faithful model of the body. What the simulated robot does differently is in the [known limits](../../docs/physics-models.md#known-limits).
 
+The look of the robot and of its station in the apps (`robot/`, `dock/`) is estimated from published pictures and manuals, not measured. The station is only drawn: nothing simulates it.
+
+## In an app
+
+Choose **SwitchBot K10+** in the session settings. Its one processor, the RK3308, takes a firmware library, such as the [sweep example](../../examples/sweep/), or your robot's flash image. The image needs a computer that can virtualise an ARM64 processor, such as a Mac with Apple silicon. Elsewhere only libraries are offered.
+
+The flash image is a file of 276,824,064 bytes: the pages of the 256 MiB NAND chip in order, each with its spare bytes. A dump from a chip reader is laid out differently. Make the file from a logical image with `nand-image`:
+
+```sh
+cargo run --release -p sweepersim-rockchip-nand --bin nand-image -- LOGICAL-IMAGE NEW-RAW-IMAGE
+```
+
+The robot probably changes the file while it runs: choose a copy, and keep the original. Choose **Emulated, from a flash image**, pick the file, start the session and press **A · Start / Clean**. The panel has two keys, start and home. The image holds what is personal to your robot and home; so do the run's recordings.
+
+From a terminal: `sweepersim run --robot switchbot_k10_plus --scene ROOM.json --flash COPY`. In a build from source, `sweepersim` runs the image through `sweepersim-hypervisor-worker` beside it, which you build and, on a Mac, sign yourself: [how](../../crates/hypervisor-worker/README.md#running-it).
+
 ## Method
 
 1. **Parts.** Photograph the board and look its chips up in their data sheets. The maker's specification gives mass, size, battery and suction.

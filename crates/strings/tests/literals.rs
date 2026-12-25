@@ -15,12 +15,9 @@ const LOGS: [&str; 11] = [
     "print(", "println!", "eprint", "panic!", "fatalError(", "precondition", "assert", ".expect(", "NSLog(",
     "R16_NATIVE_ERROR", "\\(error) ",
 ];
-/// Files without UI text: the printed labels of the 3D models, and the programs
-/// that check scene files from a terminal.
-const NOT_UI: [&str; 6] = [
-    "MJSTG1Model.swift", "S50Dock.swift", "S50Housing.swift", "S50Underside.swift", "S6PureModel.swift",
-    "scene_check.rs",
-];
+/// Files without UI text: bone names and shader source of the 3D models, and
+/// the programs that check scene files from a terminal.
+const NOT_UI: [&str; 4] = ["MechanicsRig.swift", "RobotNodes.swift", "StudioFinish.swift", "scene_check.rs"];
 /// The names XAML gives its elements, which the code finds them by.
 fn element_names() -> BTreeSet<String> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gui/WinUI3/src");

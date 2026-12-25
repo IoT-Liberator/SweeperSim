@@ -79,8 +79,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
   @Published private(set) var planProblem: String?
   private var sceneWatch: AnyCancellable?
 
-  private let panel: Result<RobotPanel, Error>
-  var panelButtons: [RobotPanel.PhysicalButton] { (try? panel.get().physicalButtons) ?? [] }
   /// The drawn figures of the chosen robot.
   var geometry: Result<RobotGeometry, Error> { run.geometry }
   var brushControls: BrushControls? {
@@ -100,7 +98,6 @@ enum AnalyzerTab: String, CaseIterable, Identifiable {
     let scenes = scenes ?? .shared
     self.run = run
     self.scenes = scenes
-    panel = SpecData.load("robot-s50")
     run.brushes.controls = (try? run.geometry.get()).map(BrushControls.init)
     let stored = UserDefaults.standard.double(forKey: Self.dockHeightKey)
     dockHeight = stored > 0 ? stored : Self.defaultDockHeight

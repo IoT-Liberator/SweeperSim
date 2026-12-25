@@ -277,7 +277,7 @@ impl Adapter {
             }
             None => None,
         };
-        if args.get("battery_soc").is_some() && !self.model(&args["model"])?.facts.charging {
+        if args.get("battery_soc").is_some() && !self.model(&args["model"])?.facts.battery {
             return Err(invalid("This robot models no battery: battery_soc would have no effect."));
         }
         let scene_id = args["scene"].as_str().unwrap_or("");

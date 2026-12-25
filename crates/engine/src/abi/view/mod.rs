@@ -5,6 +5,7 @@
 //! the call. Outputs carry abi=1 and the caller initializes size before each request.
 mod bench;
 mod electrical;
+mod model;
 mod rig;
 mod scan;
 mod signals;
@@ -14,6 +15,7 @@ use crate::host::PhysicsRow;
 use crate::observe::physics_history::{PhysicsV1, SIZE};
 use electrical::Stream;
 pub use electrical::{Compass, Electrical};
+pub use model::{robot_model, Image, Manifest, Material, Mesh, Part, Plate, RobotModel, BONES};
 pub use rig::rig_pose;
 pub use scan::reference_slice;
 pub use signals::Signals;

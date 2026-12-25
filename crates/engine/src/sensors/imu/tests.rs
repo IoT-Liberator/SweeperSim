@@ -32,18 +32,23 @@ fn tick(n: u64) -> u64 {
 }
 
 #[test]
-fn every_model_ships_with_noise_and_vibration_off() {
+fn every_model_ships_with_vibration_off_and_noise_where_its_programs_need_it() {
     for text in MODELS {
         let f = figures_of(text);
-        assert!(!f.noise_enabled && !f.vibration.enabled);
+        // The programs of the robot with this part wait for ever on readings
+        // of exactly zero.
+        assert_eq!(f.noise_enabled, text.contains("imu icm43600"));
+        assert!(!f.vibration.enabled);
         // Assumed amplitudes from the experiment of 2026-12-20: 100 mg
         // while an actuator runs, 2 mg at rest.
         assert_eq!(f.vibration.active_rms, 0.980665);
         assert_eq!(f.vibration.rest_rms, 0.0196133);
-        let off = Noise::new(Some(f), 7);
-        assert!(!off.enabled && !off.vibration);
-        let sample = ([0.1, -0.2, GRAVITY], [0.01, 0.0, -0.3]);
-        assert_eq!(off.apply(tick(5), ACTIVE, sample.0, sample.1), sample);
+        let shipped = Noise::new(Some(f), 7);
+        assert!(!shipped.vibration);
+        if !f.noise_enabled {
+            let sample = ([0.1, -0.2, GRAVITY], [0.01, 0.0, -0.3]);
+            assert_eq!(shipped.apply(tick(5), ACTIVE, sample.0, sample.1), sample);
+        }
     }
 }
 

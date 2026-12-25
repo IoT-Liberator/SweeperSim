@@ -10,12 +10,8 @@ use std::{fs, path::Path};
 /// caller that names none: one in the engine, one in the Mac app.
 const ALLOWED: [(&str, &str); 2] = [
     ("robots/src/lib.rs", "&ROBOTS[0]"),
-    ("mechanics/MechanicsModel.swift", "RobotRecord.all[0]"),
+    ("mechanics/RobotRecord.swift", "RobotRecord.all[0]"),
 ];
-/// The Mac's hand-written drawings, one for each built-in robot, until the
-/// meshes replace them.
-const DRAWINGS: &str = "gui/SwiftUI/mechanics/";
-
 fn decides(line: &str) -> bool {
     // A whole name anywhere; the start of one where the line compares.
     let compares = ["==", "!=", "starts_with", "ends_with", "hasPrefix", "hasSuffix", "contains"]
@@ -88,8 +84,7 @@ fn visit(dir: &Path, found: &mut Vec<String>) {
         } else if [".rs", ".swift", ".cs"].iter().any(|kind| name.ends_with(kind)) && !name.ends_with("tests.rs") {
             let file = path.to_string_lossy().replace('\\', "/");
             for (number, code) in found_in(&fs::read_to_string(&path).unwrap()) {
-                let drawing = file.contains(DRAWINGS) && !code.contains("RobotRecord.all[");
-                if !drawing && !ALLOWED.iter().any(|(at, what)| file.ends_with(at) && code.contains(what)) {
+                if !ALLOWED.iter().any(|(at, what)| file.ends_with(at) && code.contains(what)) {
                     found.push(format!("{file}:{number}: {code}"));
                 }
             }

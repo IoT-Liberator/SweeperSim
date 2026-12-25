@@ -330,3 +330,68 @@ fn another_robot_starts_with_the_library_made_for_it() {
     setup.change(Change::Robot(0), full).unwrap();
     assert_eq!(setup.whole, Some(false));
 }
+
+#[test]
+fn a_one_processor_robot_takes_a_library_or_its_image_and_no_mcu_file() {
+    let mut k10 = of("switchbot_k10_plus");
+    let rows = k10.rows();
+    assert_eq!(rows.len(), 1);
+    assert!(!k10.shows(File::McuImage) && !k10.shows(File::McuLibrary));
+    // Where the computer cannot run its processor there is no image to choose,
+    // and the screen says why.
+    let Some(form) = k10.forms(LINUX).first().cloned() else {
+        assert_eq!(rows[0].options.len(), 1);
+        assert!(k10.libraries_only().is_some());
+        return;
+    };
+    assert_eq!(rows[0].options.len(), 2);
+    choose(&mut k10, 0, 1);
+    assert_eq!(shown(&k10)[0].2, [File::LinuxImage]);
+    assert!(rows[0].title.contains("RK3308"), "{}", rows[0].title);
+    let empty = k10.apply(&mut Settings::default(), none);
+    assert_eq!(empty.unwrap_err(), "Choose a Linux flash image.");
+    assert_eq!(k10.warning(full).map(str::to_owned), form.warning);
+    let cfg = applied(&k10);
+    assert!(cfg.board() && !cfg.linux_library && cfg.flash.as_os_str().is_empty());
+}
+
+#[test]
+fn a_form_with_a_file_the_app_does_not_know_is_not_offered() {
+    let mut s50 = built_in();
+    let before = s50.rows()[1].options.len();
+    let linux = s50
+        .robot
+        .processors
+        .iter_mut()
+        .find(|p| p.role == "navigation")
+        .unwrap();
+    let mut unknown = linux.images[0].clone();
+    unknown.files = vec!["a_new_kind".into()];
+    linux.images.insert(0, unknown);
+    assert_eq!(s50.rows()[1].options.len(), before);
+}
+
+#[test]
+fn a_linux_image_stays_with_its_robot() {
+    let line = |name| ROBOTS.iter().position(|r| r.name == name).unwrap();
+    let (s50, k10) = (line("roborock_s50"), line("switchbot_k10_plus"));
+    // The image's field holds `text`, the others nothing.
+    let holds = |text: &'static str| {
+        move |file| match file {
+            File::LinuxImage => PathBuf::from(text),
+            _ => PathBuf::new(),
+        }
+    };
+    let image = |text: &str| (File::LinuxImage, PathBuf::from(text));
+    let mut setup = built_in();
+    let to_k10 = setup.change(Change::Robot(k10), holds("s50.img")).unwrap();
+    assert!(to_k10.contains(&image("")));
+    let back = setup.change(Change::Robot(s50), holds("k10.img")).unwrap();
+    assert!(back.contains(&image("s50.img")));
+    // The settings keep it for the next time the screen is opened.
+    let mut cfg = Settings::default();
+    let _ = setup.apply(&mut cfg, holds("s50.img"));
+    let mut again = Setup::new(&cfg).unwrap();
+    let to_k10 = again.change(Change::Robot(k10), holds("s50.img")).unwrap();
+    assert!(to_k10.contains(&image("k10.img")));
+}

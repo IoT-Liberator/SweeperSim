@@ -93,7 +93,7 @@ struct LinuxConsolePanel: View {
   @State private var input = ""
   @FocusState private var typing: Bool
 
-  private var canSend: Bool { run.hasBoard && !run.isBench && run.running && !run.paused }
+  private var canSend: Bool { run.consoleTakesInput && !run.isBench && run.running && !run.paused }
   /// The bench has a Linux console in the layout, and nothing behind it.
   private var title: String {
     run.hasLinux || run.isBench || run.hasBoard ? L.panelLinuxConsole : L.panelFirmwareConsole
@@ -129,14 +129,17 @@ struct LinuxConsolePanel: View {
       ConsoleLog(
         lines: run.log, revision: run.logRevision,
         placeholder: run.isBench ? L.mcuNotSimulatedCpu : run.hasLinux ? (run.running ? L.consoleStarting : L.consoleEmpty) : L.sensorValueNoSignal, color: LineColors.linux)
-      HStack(spacing: 8) {
-        TextField(L.consoleCommand, text: $input)
-          .textFieldStyle(.roundedBorder).focused($typing)
-          .onSubmit(send)
-        Button(L.consoleSend, action: send).disabled(input.isEmpty)
+      // A console that takes nothing has no field to type into.
+      if run.consoleTakesInput || run.isBench {
+        HStack(spacing: 8) {
+          TextField(L.consoleCommand, text: $input)
+            .textFieldStyle(.roundedBorder).focused($typing)
+            .onSubmit(send)
+          Button(L.consoleSend, action: send).disabled(input.isEmpty)
+        }
+        .padding(8).disabled(!canSend)
+        .help(canSend ? "" : run.isBench ? L.mcuNotSimulatedCpu : L.consoleCannotSend)
       }
-      .padding(8).disabled(!canSend)
-      .help(canSend ? "" : run.isBench ? L.mcuNotSimulatedCpu : L.consoleCannotSend)
     }
     .focusedSceneValue(\.textEntryActive, typing)
   }

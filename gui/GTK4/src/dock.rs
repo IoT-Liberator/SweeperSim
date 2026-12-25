@@ -21,6 +21,8 @@ pub(crate) struct Consoles {
     pub(crate) stm: gtk::TextView,
     pub(crate) stm_lines: gtk::Label,
     pub(crate) uart: gtk::Entry,
+    /// The field to type into and its button.
+    pub(crate) typing: gtk::Box,
 }
 
 /// The two serial consoles.
@@ -57,6 +59,7 @@ pub(crate) fn consoles(state: &Shared) -> Consoles {
         stm,
         stm_lines,
         uart,
+        typing: tx,
     }
 }
 
@@ -66,6 +69,8 @@ pub(crate) struct Analyzer {
     pub(crate) bytes: gtk::TextView,
     pub(crate) review: gtk::Scale,
     pub(crate) cursor: gtk::Label,
+    /// The choice of the MCU's lanes.
+    pub(crate) mcu: gtk::CheckButton,
 }
 
 /// The logic analyzer and the bytes it recorded.
@@ -78,7 +83,8 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
     analyzer.add_css_class("caption-heading");
     logic_header.append(&analyzer);
     logic_header.append(&flex());
-    logic_header.append(&check_button(state, "MCU", true, |s, b| s.mcu = b));
+    let mcu = check_button(state, "MCU", true, |s, b| s.mcu = b);
+    logic_header.append(&mcu);
     logic_header.append(&check_button(state, &s::term_linux_cpu(), true, |s, b| {
         s.linux = b
     }));
@@ -123,6 +129,7 @@ pub(crate) fn analyzer(state: &Shared, areas: &mut Vec<gtk::DrawingArea>) -> Ana
         bytes,
         review,
         cursor,
+        mcu,
     }
 }
 
