@@ -679,7 +679,6 @@ run_failed = "The simulation stopped"
 output = { args = { detail = "str" }, text = "The run's output cannot be read: {detail}" }
 library = { args = { detail = "str" }, text = "The library cannot be loaded: {detail}" }
 soft_bodies = { args = { detail = "str" }, text = "The soft bodies cannot be shown ({detail})." }
-data = { args = { name = "str" }, text = "A data file is missing or damaged: {name}." }
 unknown_model = "Unknown model"
 csv = { args = { detail = "str" }, text = "The CSV export failed: {detail}" }
 graphics = { args = { detail = "str" }, text = "The 3D view cannot start: {detail}" }
