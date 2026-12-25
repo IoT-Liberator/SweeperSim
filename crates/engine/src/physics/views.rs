@@ -91,11 +91,11 @@ impl Worker {
                 | u32::from(s.wheels[1].slipping) << 3
                 | u32::from(s.lds_cap.is_some()) << 4
                 | u32::from(roller.is_some()) << 5
-                | u32::from(!viewer.live) * history::BENCH,
+                | u32::from(viewer.bench) * history::BENCH,
             model: self.fit.model,
         };
         viewer.readouts.history.publish(row);
-        if viewer.live {
+        {
             let live = latest_io::RobotLiveV1 {
                 abi: 1,
                 size: latest_io::SIZE,
@@ -121,7 +121,7 @@ impl Worker {
                 ..Default::default()
             };
             viewer.boundary = Some(live);
-            if viewer.recording && record_step(row.sequence) {
+            if !viewer.bench && viewer.recording && record_step(row.sequence) {
                 viewer.captured = Some(Box::new(Captured { physics: row, truth: published, live }));
             }
         }
@@ -177,6 +177,7 @@ impl Worker {
                 .map(|sp| sp.events.iter().filter(|e| e.tick >= tick).copied().collect())
                 .unwrap_or_default(),
             lidar_json,
+            rays: self.lidar.as_ref().filter(|_| describe).map(|scan| scan.delta().to_vec()).unwrap_or_default(),
         }
     }
 }

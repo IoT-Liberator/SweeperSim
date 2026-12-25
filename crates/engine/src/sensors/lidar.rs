@@ -1015,6 +1015,11 @@ impl Lidar {
         out.push(']');
     }
 
+    /// The samples since the scan was last cleared.
+    pub(crate) fn delta(&self) -> &[Ray] {
+        &self.delta
+    }
+
     pub fn describe(&self, out: &mut String) {
         write!(
             out,

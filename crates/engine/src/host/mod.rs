@@ -9,13 +9,27 @@
 //! robot, with a process-wide limit on the map dump directory.
 
 mod app_session;
+pub(crate) mod derived_state;
+mod event_file;
+mod feed;
 mod handle;
+mod history;
+pub(crate) mod lag;
+mod latest;
+mod pulse;
+mod rows;
+pub(crate) mod trail;
 pub mod json;
 mod options;
+mod posted;
 mod session_loop;
 mod store;
 
 pub use app_session::{AppSession, Recording, RunState};
+pub use event_file::{verdict, Closing, EventFile};
+pub use history::Taken;
+pub use rows::*;
+pub(crate) use posted::Posted;
 pub(crate) use handle::Command;
 pub(crate) use crate::robot_classes::roborock_s50::MapRequest;
 pub(crate) use session_loop::{drive, Commands, Done, Manner};
@@ -24,6 +38,7 @@ pub use crate::processor::allwinner_r16::ApSpeed;
 pub use crate::scene::grid_boxes::MagneticField;
 pub use crate::robot::ImageKind;
 
+use crate::derived::Berth;
 use crate::session::*;
 use crate::robot::{ProcessorSpec, Role, Robot, Topology};
 use crate::robot_classes::{roborock_s50, ClassOptions, RAW_MCU_IMAGE_ONLY};
@@ -514,6 +529,14 @@ pub fn scene_station(asset: &Path) -> SessionResult<Option<(String, [f64; 3])>> 
     spec.ground.dock.map(read).transpose()
 }
 
+/// Where the robot `robot` names stands seated in the scene's station, if the
+/// scene has one and the robot has charging contacts.
+pub fn scene_berth(asset: &Path, robot: &str) -> Result<Option<Berth>, String> {
+    let ahead = robot_facts(robot)?.contacts_ahead_m;
+    let station = scene_station(asset).map_err(|e| e.to_string())?;
+    station.zip(ahead).map(|((description, at), ahead)| Berth::new(&description, at, ahead)).transpose()
+}
+
 fn existing(path: &Path, what: &str) -> SessionResult<()> {
     if path.exists() {
         Ok(())
@@ -893,7 +916,8 @@ impl EngineHost {
         config: SessionConfig,
         observer: Option<Box<dyn Write + Send>>,
     ) -> SessionResult<Arc<dyn Session>> {
-        self.create_attached(role, config, Attach { observer, ..Default::default() }).map(|(session, _)| session)
+        let (session, _) = self.create_attached(role, config, Attach { observer, ..Default::default() })?;
+        Ok(session)
     }
 
     /// `create` with everything a caller can put on a session; also whether it
@@ -903,7 +927,7 @@ impl EngineHost {
         role: SessionRole,
         config: SessionConfig,
         attach: Attach,
-    ) -> SessionResult<(Arc<dyn Session>, bool)> {
+    ) -> SessionResult<(Arc<Handle>, bool)> {
         let built = self.build(&config, &attach)?;
         let mut registry = self.registry();
         if role == SessionRole::Application && registry.application.is_some() {
@@ -937,7 +961,7 @@ impl EngineHost {
             observer: attach.observer,
             telemetry: attach.telemetry,
             readouts: match role {
-                SessionRole::Application => crate::observe::readouts::application(built.mcu_alone),
+                SessionRole::Application => crate::observe::readouts::open_application(built.mcu_alone),
                 SessionRole::Independent => Default::default(),
             },
             processors: built.processors,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The five C functions of `src/abi/session.h` as a test calls them.
+//! The C functions of `src/abi/session.h` as a test calls them.
 use serde_json::Value;
 use std::{
     ffi::{c_char, c_int, c_void, CString},
@@ -15,6 +15,7 @@ extern "C" {
     fn sweepersim_open_v1(config: *const c_char, session: *mut *mut c_void, refusal: Option<Write>, user: *mut c_void) -> c_int;
     fn sweepersim_command_v1(session: *mut c_void, command: *const c_char, reply: Option<Write>, user: *mut c_void) -> c_int;
     fn sweepersim_read_v1(session: *mut c_void, kind: u32, after: u64, rows: *mut c_void, capacity: u32, next: *mut u64) -> c_int;
+    fn sweepersim_wait_v1(session: *mut c_void, after: u64, now: *mut u64) -> c_int;
     fn sweepersim_close_v1(session: *mut c_void);
 }
 
@@ -75,8 +76,51 @@ impl Session {
         (!text.is_empty()).then_some(text)
     }
 
+    /// Wait for something new after `after`; `None` once the run has ended.
+    #[allow(dead_code)]
+    pub fn wait(&self, after: u64) -> Option<u64> {
+        let mut now = after;
+        match unsafe { sweepersim_wait_v1(self.raw, after, &mut now) } {
+            1 => Some(now),
+            0 => None,
+            failed => panic!("wait failed: {failed}"),
+        }
+    }
+
+    /// Every row of a history of `kind`.
+    #[allow(dead_code)]
+    pub fn history<T: Copy>(&self, kind: u32, empty: T) -> Vec<T> {
+        let mut rows = vec![empty; 512];
+        let (mut all, mut cursor) = (Vec::new(), 0);
+        loop {
+            let (count, next) = self.take(kind, cursor, &mut rows).expect("a history");
+            if count == 0 {
+                return all;
+            }
+            all.extend_from_slice(&rows[..count]);
+            cursor = next;
+        }
+    }
+
+    /// Rows of `kind` after the cursor `after`; how many, or `None` when the
+    /// engine refuses the call.
+    #[allow(dead_code)]
+    pub fn read_rows<T>(&self, kind: u32, after: u64, rows: &mut [T]) -> Option<usize> {
+        self.take(kind, after, rows).map(|(count, _)| count)
+    }
+
+    /// [`read_rows`](Self::read_rows), with the cursor or revision it gave.
+    #[allow(dead_code)]
+    pub fn take<T>(&self, kind: u32, after: u64, rows: &mut [T]) -> Option<(usize, u64)> {
+        let mut next = after;
+        let count = unsafe {
+            sweepersim_read_v1(self.raw, kind, after, rows.as_mut_ptr().cast(), rows.len() as u32, &mut next)
+        };
+        usize::try_from(count).ok().map(|count| (count, next))
+    }
+
     /// The lines of the run's text from here on, read on a thread of their
-    /// own as an app does: a text nobody reads holds the run and its commands.
+    /// own as an app does.
     #[allow(dead_code)]
     pub fn lines(&mut self) -> mpsc::Receiver<String> {
         assert!(self.reader.is_none(), "a text has one reader");

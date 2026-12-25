@@ -2,7 +2,7 @@
 //! The exports a viewer reads while a run is going.
 
 use super::*;
-use crate::observe::readouts::application;
+use crate::observe::readouts::{application, latest_application};
 
 /// A caller's `write` callback as a writer.
 #[derive(Clone, Copy)]
@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sweepersim_native_truth_v1(out: *mut crate::observe::tr
         if out.size != crate::observe::true_pose::SIZE {
             return ERROR;
         }
-        match application(false).truth() {
+        match latest_application().truth() {
             Some(t) => {
                 *out = t;
                 OK

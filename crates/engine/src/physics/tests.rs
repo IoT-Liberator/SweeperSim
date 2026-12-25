@@ -248,7 +248,7 @@ fn the_true_state_is_published_at_every_step_and_changes_nothing() {
 /// Has `w` publish to `readouts`, as a robot's worker or as an MCU alone's.
 fn start_viewer(w: &mut Worker, readouts: &std::sync::Arc<Readouts>, bench: bool) {
     w.truth = true_pose::Writer::begin(readouts.truth.clone());
-    w.viewer = Some(Viewer::new(readouts.clone(), w.truth.identity().0, !bench));
+    w.viewer = Some(Viewer::new(readouts.clone(), w.truth.identity().0, bench));
 }
 
 #[test]
@@ -326,13 +326,13 @@ fn robot_live_tracks_native_inputs_and_does_not_change_tick_replies() {
     let last = slot.read().unwrap();
     assert_eq!((last.sequence, last.epoch, last.ticks), (sequence + 1, 1, 0));
 
-    // An independent desktop bench never supplies an inspector row.
+    // An MCU alone beside it supplies its own rows and none of this robot's.
     start_viewer(&mut quiet, &Default::default(), true);
     let Reply::Step(step) = quiet.handle(Request::Step {
         supply_v: None,
         now: 21 * SPAN, duty: [0.; 2], illuminated: true,
     }) else { panic!() };
-    assert_eq!(step.live, None);
+    assert!(step.live.is_some());
     assert_eq!(slot.read(), Some(last));
 }
 

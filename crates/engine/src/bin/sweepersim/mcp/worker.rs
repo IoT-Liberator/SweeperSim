@@ -211,6 +211,8 @@ fn keep(entry: &EventEntry, tickets: &[(String, InjectionTicket)]) -> Option<Val
             json!({"kind":"estimate","estimate":{"sampled_ns":map["sampled_ns"],"pose":map["pose"]}})
         }
         Event::Signal { .. } | Event::Contact(_) | Event::Truth(_) | Event::State(_) => return None,
+        // An agent asks for these itself.
+        Event::Tracing(_) | Event::Key { .. } => return None,
     };
     v["t_ns"] = json!(t);
     Some(v)

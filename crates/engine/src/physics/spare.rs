@@ -43,7 +43,7 @@ impl Waiting {
                 };
                 worker.cleaning = robot.motor_feedback.as_ref().and_then(|m| m.cleaning);
                 worker.truth = true_pose::Writer::begin(readouts.truth.clone());
-                worker.viewer = Some(Viewer::new(readouts, worker.truth.identity().0, !bench));
+                worker.viewer = Some(Viewer::new(readouts, worker.truth.identity().0, bench));
                 loop {
                     let Ok(req) = requests.recv() else { break };
                     let shutdown = matches!(req, Request::Shutdown);

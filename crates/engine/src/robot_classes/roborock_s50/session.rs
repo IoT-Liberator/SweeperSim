@@ -5,6 +5,7 @@
 
 use super::{events::Reader, halves::Halves, link::Mcu, mcu::thread::McuThread, BUTTONS};
 use crate::{
+    observe::readouts::Readouts,
     processor::{allwinner_r16::AP_CLOCK, Inspect, Inspected},
     robot_classes::{
         roborock_s50::{MapRequest, Options},
@@ -34,11 +35,16 @@ struct Told {
     show: bool,
     /// The scheduled press that could not be made, until it is told.
     refused: Option<(u64, String)>,
+    /// What an app reads beside the events.
+    readouts: Arc<Readouts>,
+    /// The AP and MCU tick of the instant the link opened, once known.
+    epochs: Option<(u64, u64)>,
 }
 
 impl Told {
     fn report(&mut self, ap_ticks: u64, report: &Report, out: &mut Vec<Happening>) -> Result<(), String> {
         let outcome = self.reader.read(ap_ticks, report);
+        self.post(report);
         // The board view is published as signals only.
         if let (Some(observer), false) = (&mut self.observer, matches!(report, Report::Sense { .. })) {
             linux::apps_write(observer, report)?;
@@ -63,6 +69,27 @@ impl Told {
             }
         }
         Ok(())
+    }
+
+    /// Post what an app draws and the events do not carry.
+    fn post(&mut self, report: &Report) {
+        match report {
+            Report::McuEvents { rows, epochs } => {
+                self.epochs = *epochs;
+                self.pins(rows);
+            }
+            Report::LinuxEvents(rows) => self.pins(rows),
+            Report::Scan(rays) => self.readouts.posted.scan(rays),
+            Report::Scanner { change: linux::Scanner::Data { on: false, .. }, .. } => self.readouts.posted.no_scan(),
+            Report::Progress(progress) => self.readouts.posted.gap(progress.sync_gap_us / 1e3),
+            Report::MapRead(read) => self.readouts.posted.map(read),
+            _ => {}
+        }
+    }
+
+    fn pins(&self, rows: &[[u64; 4]]) {
+        let epochs = self.epochs;
+        self.readouts.posted.pins(rows, |at| linux::moment(epochs, at).map_or(0, tick::ns));
     }
 
     fn counters(&self) -> Vec<(String, u64)> {
@@ -207,6 +234,8 @@ impl Running {
                 progress: Vec::new(),
                 show: false,
                 refused: None,
+                readouts: setup.readouts.clone(),
+                epochs: None,
             },
             opening: Vec::new(),
             end: setup.end,

@@ -41,7 +41,7 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
   s.rawAY = 1024
   s.rawAZ = 16384
 
-  let pose = (x: 2.0, y: 3.0, yaw: 0.0, rays: 10)
+  let pose = (x: 2.0, y: 3.0, yaw: 0.0)
   let live = RobotReadings(api: api, running: true, sample: s, pose: pose, scanner: .turning(rpm: 120), rays: 91)
   let byName = values(live)
   precondition(byName["Cliff front-left"]?.text == "floor · ADC 2300")

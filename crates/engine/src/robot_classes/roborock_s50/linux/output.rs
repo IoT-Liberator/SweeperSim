@@ -41,6 +41,7 @@ impl LinuxHalf {
                 Ok(info) => Ok((grid, info)),
             },
         };
+        self.tell(out, Report::MapRead(Box::new(MapRead::of(tick::ns(AP_CLOCK.tick(now)), &read))))?;
         let Some(map) = self.robot_map.as_mut() else { return Ok(()) };
         for line in map.lines(now as f64 / HZ as f64, read) {
             self.tell(out, Report::RobotMap(line))?;

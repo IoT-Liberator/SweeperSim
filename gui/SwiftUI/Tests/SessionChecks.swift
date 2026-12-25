@@ -31,7 +31,6 @@ struct SessionChecks {
     var raw = Data()
     for i in 0..<count {
       raw.append(contentsOf: "Linux \(i)\r\nSTM32 MCU \(i)\n".utf8)
-      raw.append(contentsOf: "POSE x=\(i) y=0 yaw=0 rays=\(i)\n".utf8)
       if i % 10 == 0 {
         raw.append(contentsOf: "CORE virtual=\(Double(i) / 50) wall=\(Double(i) / 100)\n".utf8)
       }
@@ -49,16 +48,11 @@ struct SessionChecks {
     let mcu = ((count - 512)..<count).map { "MCU \($0)" }
     precondition(batch.linux.lines == linux && batch.mcu.lines == mcu)
     precondition(batch.core?["wall"] == "1000.0" && batch.speed == 2)
-    precondition(batch.trail.count <= LinuxTrail.limit && batch.trail.first == .zero)
-    let recent = ((count - 1024)..<count).map { CGPoint(x: CGFloat($0), y: 0) }
-    precondition(batch.trail.suffix(1024).elementsEqual(recent))
-
     let run = LinuxRun()
     run.apply(batch)
     precondition(run.log == linux && run.mcuLog == mcu)
     precondition(run.logRevision == count + 1 && run.mcuLogRevision == count)
     precondition(run.effectiveSpeed == 2 && run.counters["wall"] == "1000.0")
-    precondition(run.livePose?.rays == count - 1 && run.poseTrail.suffix(1024).elementsEqual(recent))
     output.consume("next")
     output.consume("STM32 next MCU")
     run.apply(output.take())
@@ -73,13 +67,13 @@ struct SessionChecks {
     let liveReader = pipe.fileHandleForReading
     let liveArchive = try TraceArchive(api: api, recordings: directory.appendingPathComponent("recordings"))
     DispatchQueue.global().async { live.read(liveReader, archive: liveArchive) }
-    try pipe.fileHandleForWriting.write(contentsOf: Data("POSE x=1 y=2 yaw=0 rays=360\nboot\n".utf8))
+    try pipe.fileHandleForWriting.write(contentsOf: Data("boot\n".utf8))
     var early = live.take()
     for _ in 0..<200 where early.linux.total == 0 {
       Thread.sleep(forTimeInterval: 0.005)
       early = live.take()
     }
-    precondition(early.linux.lines == ["boot"] && early.pose?.x == 1 && !early.finished)
+    precondition(early.linux.lines == ["boot"] && !early.finished)
     try pipe.fileHandleForWriting.close()
     var late = live.take()
     for _ in 0..<200 where !late.finished {
@@ -87,7 +81,7 @@ struct SessionChecks {
       late = live.take()
     }
     precondition(late.finished && late.failure == nil && late.linux.total == 0)
-    print("LINUX_OUTPUT_OK \(count) poses, 512 lines/channel, \(archived.count) raw bytes, live delivery")
+    print("LINUX_OUTPUT_OK \(count) lines, 512 lines/channel, \(archived.count) raw bytes, live delivery")
 
     // The scanner follows the board: its speed is shown, and the last sweep
     // leaves the screen when it stops.
@@ -431,6 +425,8 @@ struct SessionChecks {
     precondition(MemoryLayout<TruthV1>.offset(of: \.scannerX) == 80 && MemoryLayout<TruthV1>.offset(of: \.bin) == 112)
     precondition(MemoryLayout<TruthV1>.offset(of: \.scannerZ) == 120 && MemoryLayout<TruthV1>.offset(of: \.floorZ) == 128)
     precondition(MemoryLayout<TruthV1>.offset(of: \.flags) == 136 && TruthV1().size == 144)
+    precondition(MemoryLayout<PoseRow>.stride == 32 && MemoryLayout<PoseRow>.offset(of: \.x) == 8)
+    precondition(MemoryLayout<PoseRow>.offset(of: \.yaw) == 24)
 
     // A pose every 0.2 s of wall time: shown one sample behind, gliding.
     var glide = PoseGlide()
@@ -870,7 +866,7 @@ struct SessionChecks {
     }
     // Nothing has started the scanner's motor this early, so it measures nothing.
     precondition(virtual() >= 6 && run.livePose != nil)
-    precondition(run.scanner == .stopped && run.scanBeams.isEmpty && run.livePose?.rays == 0)
+    precondition(run.scanner == .stopped && run.scanBeams.isEmpty)
     precondition(!run.mcuLog.isEmpty && run.liveLedPwmPct != nil)
     let traced = run.mcuRecording
     precondition(text.contains("CONTROL_TRACE on\n") && run.mcuTransfers == traced.total)
@@ -971,7 +967,7 @@ struct SessionChecks {
       let hits = run.scanBeams.filter { $0.distance > 0 }.count
       print(String(
         format: "ROBOT_DEMO %@ moved %.3f m, rays %d, beams %d, hits %d, scanner %@", robot.value, moved,
-        run.livePose?.rays ?? 0, run.scanBeams.count, hits, String(describing: run.scanner)))
+        run.scanBeams.count, hits, String(describing: run.scanner)))
       precondition(moved > 0.05, "\(robot.value) does not drive")
     }
   }
@@ -1315,7 +1311,7 @@ struct SessionChecks {
       try checkTraceRetention(api: trace)
       try checkBenchView(api: trace)
       try checkBrushes(api: trace, runtime: viewLibrary)
-      checkTrailShape(api: trace)
+      checkTrailShape()
     }
     if let viewLibrary { try checkRobotMap(runtime: viewLibrary) }
     checkSceneCamera()

@@ -121,6 +121,8 @@ pub(crate) fn line(report: &Report) -> String {
         | Report::Milestone(line)
         | Report::RobotMap(line)
         | Report::Notice(line) => line.clone(),
+        // Told as values only.
+        Report::MapRead(_) => String::new(),
         Report::Console(text) => format!("UART0 {text}"),
         Report::McuConsole { text, .. } => format!("STM32 {text}"),
         Report::McuReset { source, ticks, count, .. } => {
@@ -302,6 +304,9 @@ pub(crate) fn line(report: &Report) -> String {
 /// Write `report` as its line, in one write: the reader may be a callback into
 /// another runtime.
 pub(crate) fn write(out: &mut dyn std::io::Write, report: &Report) -> Result<(), String> {
+    if matches!(report, Report::MapRead(_)) {
+        return Ok(());
+    }
     let mut text = line(report);
     text.push('\n');
     out.write_all(text.as_bytes()).map_err(|e| e.to_string())

@@ -2,6 +2,7 @@
 //! The robot's own map, read from guest memory and worded for the apps.
 
 use super::*;
+use crate::host::{MAP_EMPTY, MAP_NONE, MAP_OK, MAP_UNREADABLE};
 
 pub(super) struct MapDump {
     pub(super) dir: PathBuf,
@@ -118,6 +119,102 @@ pub(super) struct RobotMap {
     pub(super) rooms: String,
 }
 
+/// A period's read of the robot's map as values.
+pub(crate) struct MapRead {
+    pub ns: u64,
+    /// `host::MAP_*`.
+    pub status: u32,
+    /// Whether the application holds its pose valid, and the pose in m and rad.
+    pub pose: Option<(bool, [f64; 3])>,
+    pub grid: Option<MapGrid>,
+    /// The path in metres.
+    pub path: Option<Vec<[f64; 2]>>,
+}
+
+/// The box of known cells: its lower left corner and, for each cell row by row
+/// from the lowest, its class and its room.
+pub(crate) struct MapGrid {
+    pub left: f64,
+    pub bottom: f64,
+    pub cell: f64,
+    pub width: u32,
+    pub height: u32,
+    pub cells: Vec<u8>,
+}
+
+/// Side of a cell, m.
+const CELL: f64 = 0.05;
+
+impl MapRead {
+    /// `read` as [`RobotMap::lines`] takes it.
+    pub(super) fn of(ns: u64, read: &Result<(Vec<u8>, Vec<u8>), (&str, &str)>) -> Self {
+        let mut map = Self { ns, status: MAP_UNREADABLE, pose: None, grid: None, path: None };
+        let (grid, info) = match read {
+            Ok((grid, info)) if grid.len() == GRID * GRID && info.len() >= INFO_PATH => (grid, info),
+            Err((_, "absent")) => return Self { status: MAP_NONE, ..map },
+            _ => return map,
+        };
+        map.status = MAP_EMPTY;
+        if let Some([x0, x1, y0, y1]) = known_box(grid) {
+            map.status = MAP_OK;
+            let segmented = info.get(ROOMS_VALID).is_some_and(|&valid| valid != 0);
+            let plane = info.get(ROOMS_PLANE..ROOMS_PLANE + GRID * GRID).filter(|_| segmented);
+            let cells = (y0..=y1)
+                .flat_map(|y| (x0..=x1).map(move |x| y * GRID + x))
+                .flat_map(|at| [class(grid[at]), plane.map_or(0, |plane| room(grid, plane, at))])
+                .collect();
+            let edge = |cell: usize| (cell as f64 - (GRID / 2) as f64) * CELL;
+            let (width, height) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
+            map.grid = Some(MapGrid { left: edge(x0), bottom: edge(y0), cell: CELL, width, height, cells });
+        }
+        let (valid, [x, y], yaw, count) = believed(info);
+        map.pose = Some((valid, [f64::from(x) / 1e3, f64::from(y) / 1e3, yaw]));
+        let points = info[INFO_PATH..INFO_PATH + 4 * count].chunks_exact(4).map(point);
+        map.path = Some(points.map(|[x, y]| [f64::from(x) / 1e3, f64::from(y) / 1e3]).collect());
+        map
+    }
+}
+
+/// The pose the application believes (valid, millimetres, radians) and the
+/// number of points of its path.
+fn believed(info: &[u8]) -> (bool, [i16; 2], f64, usize) {
+    let half = |at: usize| i16::from_le_bytes([info[at], info[at + 1]]);
+    let yaw = f32::from_le_bytes([info[8], info[9], info[10], info[11]]);
+    let count = u32::from_le_bytes([info[0x18], info[0x19], info[0x1a], info[0x1b]]) as usize;
+    (info[0] != 0, [half(4), half(6)], f64::from(yaw), count.min((info.len() - INFO_PATH) / 4))
+}
+
+/// A point of the path, mm.
+fn point(bytes: &[u8]) -> [i16; 2] {
+    [i16::from_le_bytes([bytes[0], bytes[1]]), i16::from_le_bytes([bytes[2], bytes[3]])]
+}
+
+/// The columns and rows of the first and last known cells: `[x0, x1, y0, y1]`.
+fn known_box(grid: &[u8]) -> Option<[usize; 4]> {
+    let (mut x0, mut x1, mut y0, mut y1) = (GRID, 0, GRID, 0);
+    for (y, row) in grid.chunks_exact(GRID).enumerate() {
+        if let (Some(first), Some(last)) = (row.iter().position(|&c| c != 0), row.iter().rposition(|&c| c != 0)) {
+            (x0, x1, y0, y1) = (x0.min(first), x1.max(last), y0.min(y), y);
+        }
+    }
+    (x0 != GRID).then_some([x0, x1, y0, y1])
+}
+
+/// 0 unknown, 1 wall, 2 free, 3 any other value of a grid cell.
+fn class(cell: u8) -> u8 {
+    match cell {
+        0 => 0,
+        1 => 1,
+        255 => 2,
+        _ => 3,
+    }
+}
+
+/// The room of the floor cell `at`; 0 for none, and for what is not floor.
+fn room(grid: &[u8], plane: &[u8], at: usize) -> u8 {
+    if grid[at] > 1 { plane[at] & 31 } else { 0 }
+}
+
 /// Host time spent publishing the robot's map. Diagnostic only.
 #[derive(Default)]
 pub(super) struct PublishCost {
@@ -193,24 +290,19 @@ impl RobotMap {
             }
             _ => {}
         }
-        let half = |at: usize| i16::from_le_bytes([info[at], info[at + 1]]);
-        let yaw = f32::from_le_bytes([info[8], info[9], info[10], info[11]]);
-        let count = u32::from_le_bytes([info[0x18], info[0x19], info[0x1a], info[0x1b]]) as usize;
-        let count = count.min((info.len() - INFO_PATH) / 4);
+        let (valid, [x, y], yaw, count) = believed(&info);
         lines.push(format!(
             "ROBOT_MAP_POSE t={at:.3} valid={} x_mm={} y_mm={} yaw={:.4} path={count}",
-            u8::from(info[0] != 0),
-            half(4),
-            half(6),
-            f64::from(yaw),
+            u8::from(valid),
+            x,
+            y,
+            yaw,
         ));
         let path = &info[INFO_PATH..INFO_PATH + 4 * count];
         if path != self.path.as_slice() {
             let from = if path.starts_with(&self.path) { self.path.len() / 4 } else { 0 };
             let mut line = format!("ROBOT_MAP_PATH t={at:.3} from={from} to={count} pts=");
-            for (i, point) in path[4 * from..].chunks_exact(4).enumerate() {
-                let x = i16::from_le_bytes([point[0], point[1]]);
-                let y = i16::from_le_bytes([point[2], point[3]]);
+            for (i, [x, y]) in path[4 * from..].chunks_exact(4).map(point).enumerate() {
                 let _ = write!(line, "{}{x},{y}", if i == 0 { "" } else { ";" });
             }
             lines.push(line);
@@ -223,26 +315,13 @@ impl RobotMap {
 /// The box of known cells of `grid` and its runs, as `ROBOT_MAP_GRID` words
 /// them, or `None` while no cell is known.
 pub(super) fn encode_grid(grid: &[u8]) -> Option<String> {
-    let (mut x0, mut x1, mut y0, mut y1) = (GRID, 0, GRID, 0);
-    for (y, row) in grid.chunks_exact(GRID).enumerate() {
-        if let (Some(first), Some(last)) = (row.iter().position(|&c| c != 0), row.iter().rposition(|&c| c != 0)) {
-            (x0, x1, y0, y1) = (x0.min(first), x1.max(last), y0.min(y), y);
-        }
-    }
-    if x0 == GRID {
-        return None;
-    }
+    let [x0, x1, y0, y1] = known_box(grid)?;
     let (mut walls, mut free) = (0usize, 0usize);
     let mut runs = Vec::new();
     let mut run: Option<(u8, u8)> = None;
     for y in y0..=y1 {
         for &cell in &grid[y * GRID + x0..=y * GRID + x1] {
-            let class = match cell {
-                0 => 0u8,
-                1 => 1,
-                255 => 2,
-                _ => 3,
-            };
+            let class = class(cell);
             walls += usize::from(class == 1);
             free += usize::from(class == 2);
             run = match run {
@@ -270,7 +349,7 @@ pub(super) fn encode_grid(grid: &[u8]) -> Option<String> {
 /// The floor cells of `grid` that `plane` gives a room, as `ROBOT_MAP_ROOMS`
 /// words them, or `None` while no floor cell has one.
 pub(super) fn encode_rooms(grid: &[u8], plane: &[u8]) -> Option<String> {
-    let room = |i: usize| if grid[i] > 1 { plane[i] & 31 } else { 0 };
+    let room = |i: usize| room(grid, plane, i);
     let (mut x0, mut x1, mut y0, mut y1) = (GRID, 0, GRID, 0);
     let (mut seen, mut cells) = (0u32, 0usize);
     for i in 0..grid.len() {

@@ -89,6 +89,11 @@ impl Slot {
         self.stamp.store(stamp(run, epoch), Relaxed);
     }
 
+    /// Changes with every publication.
+    pub(crate) fn revision(&self) -> u64 {
+        self.generation.load(Acquire)
+    }
+
     pub(crate) fn read(&self, run: u32, epoch: u32, out: &mut [f32]) -> i32 {
         let g = self.generation.load(Acquire);
         if g & 1 != 0 || self.stamp.load(Relaxed) != stamp(run, epoch) {

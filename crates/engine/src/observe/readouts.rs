@@ -9,7 +9,7 @@ use super::{
     soft_skin,
     true_pose::{self, TruthV1},
 };
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 #[derive(Default)]
 pub struct Readouts {
@@ -17,6 +17,7 @@ pub struct Readouts {
     pub(crate) history: History,
     pub(crate) skin: soft_skin::Slot,
     pub(crate) live: latest_io::Slot,
+    pub(crate) posted: crate::host::Posted,
 }
 
 impl Readouts {
@@ -37,6 +38,19 @@ impl Readouts {
         self.history.read(run, after, capacity, copy)
     }
 
+    /// The soft bodies' triangles of the newest step, if published since the
+    /// revision `after`.
+    pub(crate) fn soft_skin_since(&self, after: u64, out: &mut [[f32; 10]]) -> Option<crate::host::Taken> {
+        let unchanged = crate::host::Taken { count: 0, next: after };
+        let revision = self.skin.revision();
+        let Some(truth) = self.truth().filter(|_| revision != after) else { return Some(unchanged) };
+        match self.skin.read(truth.run, truth.epoch, out.as_flattened_mut()) {
+            -2 => None,
+            count if count < 0 => Some(unchanged),
+            count => Some(crate::host::Taken { count: count as usize, next: revision }),
+        }
+    }
+
     /// The soft bodies' triangles of the step (`run`, `epoch`), as
     /// `sweepersim_native_soft_v1` describes.
     pub fn soft_skin(&self, run: u32, epoch: u32, out: &mut [f32]) -> i32 {
@@ -47,15 +61,40 @@ impl Readouts {
     }
 }
 
-/// The readouts of the program's own session, which the C readers show: a
-/// robot's, and the MCU bench's. The two show one true state, that of the run
-/// that began last.
+/// What the C readers without a session show: the readouts of the runs an
+/// application opened last, a robot's and the MCU bench's.
+#[derive(Default)]
+struct Shown {
+    robot: Arc<Readouts>,
+    bench: Arc<Readouts>,
+    /// The bench was opened after the robot.
+    bench_last: bool,
+}
+
+fn shown() -> &'static RwLock<Shown> {
+    static SHOWN: OnceLock<RwLock<Shown>> = OnceLock::new();
+    SHOWN.get_or_init(Default::default)
+}
+
+/// Readouts for a new run of the program's own, which the C readers show from
+/// now on.
+pub(crate) fn open_application(bench: bool) -> Arc<Readouts> {
+    let readouts = Arc::<Readouts>::default();
+    let mut shown = shown().write().unwrap_or_else(PoisonError::into_inner);
+    shown.bench_last = bench;
+    let held = if bench { &mut shown.bench } else { &mut shown.robot };
+    *held = readouts.clone();
+    readouts
+}
+
+/// What the C readers show of a robot's run, or the bench's.
 pub(crate) fn application(bench: bool) -> Arc<Readouts> {
-    static APPLICATION: OnceLock<[Arc<Readouts>; 2]> = OnceLock::new();
-    let both = APPLICATION.get_or_init(|| {
-        let robot = Readouts::default();
-        let bench = Readouts { truth: robot.truth.clone(), ..Readouts::default() };
-        [Arc::new(robot), Arc::new(bench)]
-    });
-    both[usize::from(bench)].clone()
+    let shown = shown().read().unwrap_or_else(PoisonError::into_inner);
+    if bench { shown.bench.clone() } else { shown.robot.clone() }
+}
+
+/// What the C readers show of the run opened last.
+pub(crate) fn latest_application() -> Arc<Readouts> {
+    let bench = shown().read().unwrap_or_else(PoisonError::into_inner).bench_last;
+    application(bench)
 }
