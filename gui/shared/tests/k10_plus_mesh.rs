@@ -3,8 +3,8 @@
 //! sizes of the moving parts hold to a millimetre; places taken from
 //! photographs to the 8 mm that `robots/k10-plus/README.md` gives.
 use roxmltree::{Document, Node};
-use serde_json::Value;
 use std::{fs, path::Path};
+use sweepersim_engine::view::Mesh;
 
 const PLACE: f64 = 8.;
 const SIZE: f64 = 1.;
@@ -21,23 +21,21 @@ struct Vertex {
 }
 
 fn mesh(folder: &Path) -> Vec<Vertex> {
-    let scene: Value =
-        serde_json::from_slice(&fs::read(folder.join("scene.json")).unwrap()).unwrap();
-    let data = fs::read(folder.join("mesh.bin")).unwrap();
-    let count = scene["vertexCount"].as_u64().unwrap() as usize;
-    let word = |byte: usize| <[u8; 4]>::try_from(&data[byte..byte + 4]).unwrap();
+    let mesh = Mesh::read(folder, 5).unwrap();
+    let word = |bytes: &[u8], at: usize| <[u8; 4]>::try_from(&bytes[at..at + 4]).unwrap();
     let mut out = Vec::new();
-    for part in scene["parts"].as_array().unwrap() {
-        let material = &scene["materials"][part["material"].as_u64().unwrap() as usize];
-        let colour = (0..3).fold(0, |all, i| {
-            all << 8 | (material["color"][i].as_f64().unwrap() * 255.).round() as u32
-        });
-        let first = part["firstIndex"].as_u64().unwrap() as usize;
-        for i in first..first + part["indexCount"].as_u64().unwrap() as usize {
-            let index = u32::from_le_bytes(word(32 * count + 4 * i)) as usize;
+    for part in &mesh.manifest.parts {
+        let colour = mesh.manifest.materials[part.material].color;
+        let colour = colour[..3]
+            .iter()
+            .fold(0, |all, &c| all << 8 | (c * 255.).round() as u32);
+        for i in part.first_index..part.first_index + part.index_count {
+            let index = u32::from_le_bytes(word(mesh.indices(), 4 * i)) as usize;
             out.push(Vertex {
-                at: std::array::from_fn(|k| f32::from_le_bytes(word(32 * index + 4 * k)).into()),
-                bone: part["bone"].as_str().unwrap().into(),
+                at: std::array::from_fn(|k| {
+                    f32::from_le_bytes(word(mesh.vertices(), 32 * index + 4 * k)).into()
+                }),
+                bone: part.bone.clone(),
                 colour,
             });
         }
