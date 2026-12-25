@@ -99,25 +99,25 @@ fn the_mcu_alone_tells_its_state_after_every_command() {
     let temp = Scratch::new();
     let mut session = Session::open(&alone(&temp)).unwrap();
     session.command(&json!("start")).unwrap();
-    let mut text = String::new();
-    let mut state = |session: &mut Session| -> Value {
-        serde_json::from_str(&line(session, &mut text, |_| true)).unwrap()
+    let lines = session.lines();
+    let state = || -> Value {
+        serde_json::from_str(&lines.recv_timeout(Duration::from_secs(60)).expect("no more states")).unwrap()
     };
-    let first = state(&mut session);
+    let first = state();
     assert_eq!((&first["ticks"], &first["error"]), (&json!(0), &Value::Null));
     assert_eq!(first["regs"].as_array().unwrap().len(), 23);
     // To the tick: one, then what makes a millisecond.
     session.command(&json!({"step": 13})).unwrap();
-    let one = state(&mut session)["ticks"].as_u64().unwrap();
+    let one = state()["ticks"].as_u64().unwrap();
     assert!((1..20).contains(&one), "{one}");
     session.command(&json!({"step": 1_000_000})).unwrap();
-    let millisecond = state(&mut session)["ticks"].as_u64().unwrap();
+    let millisecond = state()["ticks"].as_u64().unwrap();
     assert!((72_000..72_100).contains(&millisecond), "{millisecond}");
     // Nothing but states, also around a pause.
     session.command(&json!("resume")).unwrap();
     session.command(&json!("pause")).unwrap();
     session.command(&json!({"input": {"place": [1.0, 1.0, 0.0]}})).unwrap();
-    while state(&mut session)["lidar"]["pose"] != json!([1.0, 1.0, 0.0]) {}
+    while state()["lidar"]["pose"] != json!([1.0, 1.0, 0.0]) {}
     let ended = session.command(&json!("stop")).unwrap();
     assert_eq!(ended["error"], Value::Null);
 }
@@ -146,6 +146,7 @@ fn an_mcu_alone_runs_until_its_imu_is_read_or_it_is_paused() {
     let temp = Scratch::new();
     let mut session = Session::open(&alone(&temp)).unwrap();
     session.command(&json!("start")).unwrap();
+    let _lines = session.lines();
     assert_eq!(session.command(&json!("resume")).unwrap()["state"], "running");
     assert_eq!(session.command(&json!({"pace": 1.0})).unwrap()["state"], "running");
     // The talker never reads an IMU: this waits until it is paused.

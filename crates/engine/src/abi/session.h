@@ -102,7 +102,8 @@ int32_t sweepersim_command_v1(sweepersim_session *session, const char *command_j
    follow the cursor `after`, which is 0 at first and then the value the last
    call stored in *next. Waits until there are some. Returns how many, 0 when
    the run has ended and everything was read, -1 for invalid arguments, -2 if
-   the engine panicked. A text that is not read holds the run back. */
+   the engine panicked. A text that is not read holds the run back, and with
+   it a command that waits for the run, such as "pause". */
 int32_t sweepersim_read_v1(sweepersim_session *session, uint32_t kind, uint64_t after,
     void *rows, uint32_t capacity, uint64_t *next);
 
