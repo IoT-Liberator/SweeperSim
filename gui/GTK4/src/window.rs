@@ -465,7 +465,7 @@ fn shell(state: &Shared, win: &adw::ApplicationWindow) -> Shell {
     let step = action(state, &s::cmd_step(), State::advance);
     let stop = action(state, &s::cmd_stop(), State::stop);
     stop.set_icon_name("media-playback-stop-symbolic");
-    let reset = action(state, "↻", |s| s.restart(s.settings.clone()));
+    let reset = action(state, "↻", |s| s.again());
     play.set_icon_name("media-playback-start-symbolic");
     step.set_icon_name("media-skip-forward-symbolic");
     reset.set_icon_name("view-refresh-symbolic");

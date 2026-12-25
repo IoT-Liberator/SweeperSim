@@ -151,7 +151,7 @@ impl Screen {
         let changed = now != self.setup_house.get();
         match changed.then(|| house_path(&houses, now, &text)).flatten() {
             Some(house) => path.SetText(&HSTRING::from(house.as_os_str()))?,
-            // "Other scene file" stays chosen until a path is typed or browsed.
+            // The list says which house the path is: "Other scene file" for none.
             None => self.select("House", house_of(&houses, &text))?,
         }
         self.setup_house.set(self.pick("House")?);

@@ -248,6 +248,10 @@ impl Session {
     }
 
     pub fn toggle(&mut self) {
+        // A halted chip does not go on; Reset starts it again.
+        if self.mcu.flags & MCU_HALTED != 0 {
+            return;
+        }
         // A run's marks say whether it is paused; the bench's do not.
         let pause = !self.paused;
         if self.config.bench() {

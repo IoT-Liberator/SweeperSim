@@ -137,14 +137,20 @@ impl State {
             self.start(opts)
         }
     }
+    /// Start over, with the settings that wait for the run to end if any do.
+    pub(crate) fn again(&mut self) {
+        let next = self.pending.take();
+        self.restart(next.unwrap_or_else(|| self.settings.clone()));
+    }
     pub(crate) fn play(&mut self) {
-        match play(self.opening.as_ref(), self.run.as_ref()) {
+        let next = self.pending.is_some() || self.closing;
+        match play(self.opening.as_ref(), self.run.as_ref(), next) {
             Play::Toggle => {
                 if let Some(e) = &mut self.run {
                     e.toggle()
                 }
             }
-            Play::Next => self.restart(self.settings.clone()),
+            Play::Next => self.again(),
             Play::Nothing => {}
         }
     }

@@ -122,6 +122,18 @@ struct Held {
     ended: bool,
 }
 
+/// Says that nothing follows when the reader goes, also when it fails: a run
+/// that seemed to go on would keep its window from closing.
+struct End<'a>(&'a Weak<Mutex<Held>>);
+
+impl Drop for End<'_> {
+    fn drop(&mut self) {
+        if let Some(held) = self.0.upgrade() {
+            lock(&held).ended = true;
+        }
+    }
+}
+
 /// The place the reading thread adds to and the drawing thread empties. The
 /// reader goes when this does.
 #[derive(Default)]
@@ -257,6 +269,7 @@ impl Reader {
     }
 
     fn follow(mut self, run: &AppSession, held: &Weak<Mutex<Held>>) {
+        let _end = End(held);
         let mut seen = 0;
         loop {
             let now = run.wait(seen);
@@ -322,6 +335,18 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reader_that_fails_ends_what_it_reads() {
+        let inbox = Inbox::default();
+        let held = Arc::downgrade(&inbox.0);
+        let failed = thread::spawn(move || {
+            let _end = End(&held);
+            panic!("as a reader may");
+        });
+        assert!(failed.join().is_err());
+        assert!(inbox.take().1);
+    }
 
     #[test]
     fn what_waits_is_joined_bounded_and_counted() {
