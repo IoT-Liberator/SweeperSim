@@ -723,7 +723,6 @@ size = "unexpected map size"
 [analyzer.channel]
 encoder_left = "PE9 · Left"
 encoder_right = "PE11 · Right"
-keys = "Panel keys"
 bumper = "Bumper"
 scanner = "LiDAR UART"
 drdy = "IMU · DRDY"
@@ -795,6 +794,7 @@ outdated = { args = { file = "str" }, text = "{file} was built for a firmware in
 recording_outdated = "This recording has a format that SweeperSim no longer reads. Record the run again."
 unknown = { args = { file = "str" }, text = "{file} does not export sweepersim_firmware, so it is not a firmware library." }
 load = { args = { file = "str", why = "str" }, text = "{file} could not be loaded: {why}. A firmware library must be one complete file." }
+loading = { args = { file = "str", seconds = "int" }, text = "{file} is still loading after {seconds} seconds, so the run was not started. A library that never finishes also keeps other libraries from loading until SweeperSim is restarted." }
 version = { args = { file = "str", version = "int", own = "int" }, text = "{file} was built for version {version} of the firmware interface; this SweeperSim has version {own}." }
 board = { args = { file = "str", boards = "str", has = "str" }, text = "{file} is for the board {boards}; this robot has {has}." }
 processor = { args = { file = "str", can = "str", processor = "str" }, text = "{file} can be {can}, not {processor}." }

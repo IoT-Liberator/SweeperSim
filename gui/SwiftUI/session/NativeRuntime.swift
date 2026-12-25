@@ -22,6 +22,34 @@ final class Awake {
   deinit { hold(false) }
 }
 
+/// The app's own libraries, each opened once and never closed. A firmware
+/// library that hangs while it loads holds the system's loader for good, and
+/// whoever asks it to open or close anything after that waits with it.
+enum AppLibrary {
+  private struct File: Hashable {
+    let path: String
+    let inode: ino_t
+    let seconds: Int
+    let nanoseconds: Int
+  }
+
+  private static let lock = NSLock()
+  nonisolated(unsafe) private static var held = [File: UnsafeMutableRawPointer]()
+
+  /// The handle of the library at `url`; nil if the loader refuses it.
+  static func handle(_ url: URL) -> UnsafeMutableRawPointer? {
+    var info = stat()
+    guard url.isFileURL, stat(url.path, &info) == 0 else { return nil }
+    let file = File(
+      path: url.path, inode: info.st_ino, seconds: info.st_mtimespec.tv_sec,
+      nanoseconds: info.st_mtimespec.tv_nsec)
+    if let handle = lock.withLock({ held[file] }) { return handle }
+    guard let handle = dlopen(url.path, RTLD_NOW | RTLD_LOCAL) else { return nil }
+    lock.withLock { held[file] = handle }
+    return handle
+  }
+}
+
 /// The engine's library, loaded: the symbols a session and a soft scene take.
 final class NativeRuntime: @unchecked Sendable {
   private struct RuntimeError: LocalizedError {
@@ -60,14 +88,12 @@ final class NativeRuntime: @unchecked Sendable {
     self.library = library
   }
 
-  deinit { dlclose(library) }
-
   /// Pass the app bundle's `Frameworks/libsweepersim_engine.dylib`.
   static func open(library: URL) throws -> NativeRuntime {
     guard library.isFileURL else {
       throw RuntimeError(message: L.errorLibraryPath)
     }
-    guard let handle = dlopen(library.path, RTLD_NOW | RTLD_LOCAL) else {
+    guard let handle = AppLibrary.handle(library) else {
       let detail = dlerror().map { String(cString: $0) } ?? library.path
       throw RuntimeError(message: L.errorLibrary(detail: detail))
     }
@@ -123,10 +149,9 @@ final class NativeRuntime: @unchecked Sendable {
     }
 
     init(library url: URL, file: URL) throws {
-      guard url.isFileURL, let handle = dlopen(url.path, RTLD_NOW | RTLD_LOCAL) else {
+      guard let handle = AppLibrary.handle(url) else {
         throw RuntimeError(message: L.errorLibrary(detail: "\(file.path): \(url.path)"))
       }
-      defer { dlclose(handle) }
       xml = Version(file.path)
       runtime = Version.image(handle)
       triangles = try NativeRuntime.preview(in: handle, file: file)

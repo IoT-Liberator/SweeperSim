@@ -274,25 +274,19 @@ private extension XMLElement {
   }
 }
 
-/// Holds the library for the lifetime of the scene, including before a run and
-/// after the session closes. No native session or simulation is created here.
+/// The rig's function, for before a run and after the session closes. No native
+/// session or simulation is created here.
 private final class RigFunction {
   typealias Call = @convention(c) (UInt32, UnsafeRawPointer?, UInt32, UnsafePointer<Float>?,
     Double, Double, Double, Double, UnsafeMutablePointer<Float>?, UInt32) -> Int32
-  private let library: UnsafeMutableRawPointer
   let call: Call
 
   init?(_ url: URL) {
-    guard url.isFileURL, let handle = dlopen(url.path, RTLD_LOCAL | RTLD_NOW) else { return nil }
-    guard let address = dlsym(handle, "sweepersim_native_view_rig_v1") else {
-      dlclose(handle)
-      return nil
-    }
-    library = handle
+    guard let handle = AppLibrary.handle(url),
+      let address = dlsym(handle, "sweepersim_native_view_rig_v1")
+    else { return nil }
     call = unsafeBitCast(address, to: Call.self)
   }
-
-  deinit { dlclose(library) }
 }
 
 /// Place SceneKit nodes from the same world-space deltas as the other

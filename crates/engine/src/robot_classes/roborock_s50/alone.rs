@@ -177,7 +177,7 @@ impl Alone {
             self.readouts.posted.scan(&snapshot.rays);
         }
         // What no report has told yet: the rows take it now.
-        self.readouts.posted.pins(&half.events[bench.told..], tick::ns);
+        self.readouts.posted.pins(&half.events[bench.told..]);
         post_reports(&self.readouts.posted, half);
         bench.looked = Some(half.ticks);
         bench.told = 0;
@@ -318,7 +318,7 @@ impl Alone {
                 std::mem::take(&mut half.events)
             }
         };
-        self.readouts.posted.pins(&rows, tick::ns);
+        self.readouts.posted.pins(&rows);
         let console = u64::from(half.pinout.service_console.number);
         for &[at, channel, byte, _] in &rows {
             if let Some(text) = (channel == console).then(|| self.console.push(byte as u8)).flatten() {

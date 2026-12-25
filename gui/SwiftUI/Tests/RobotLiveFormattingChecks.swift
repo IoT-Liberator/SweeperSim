@@ -132,8 +132,7 @@ func checkRobotLiveFormatting(api: TraceLibrary, runtime: URL) throws {
     Units.degrees(-348 * .pi / 180), Units.degrees(-.pi), Units.degrees(3 * .pi / 2),
     Units.millimetresPerSecond(-0.0001), Units.millimetresPerSecond(-0.0001, signed: true),
     Units.percent(-0.0001), Units.radiansPerSecond(-0.001), Units.metres(-0.001),
-    Units.millimetresPerSecond(-0.012), Units.analyzerMilliseconds(72_000, zero: 72_001),
-    Units.analyzerMilliseconds(180_036_000, zero: 179_964_000),
+    Units.millimetresPerSecond(-0.012), Units.analyzerMilliseconds(0), Units.analyzerMilliseconds(72_000),
   ]
   precondition(shown == ["12.0", "180.0", "-90.0", "0", "+0", "0.0", "0.00", "0.00", "-12", "0.000", "1.000"], "\(shown)")
 

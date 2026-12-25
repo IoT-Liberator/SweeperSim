@@ -199,7 +199,7 @@ typedef struct {
                           millivolts, 0 for off */
 #define SWEEPERSIM_READ_PINS 6u
 typedef struct {
-    uint64_t ns;      /* 0 while the time of `tick` is not known */
+    uint64_t ns;      /* 0 for what happened before the start */
     uint64_t tick;    /* the motion processor's clock */
     uint32_t channel;
     uint32_t value;

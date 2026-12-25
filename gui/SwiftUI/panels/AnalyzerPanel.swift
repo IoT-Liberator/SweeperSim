@@ -21,10 +21,10 @@ extension Channel {
 }
 
 
-private func gapText(_ gap: TraceGaps.Gap, zero: Int64) -> String {
-  func time(_ tick: UInt64) -> String { Units.analyzerMilliseconds(tick, zero: zero) }
-  guard let to = gap.to else { return L.analyzerStoppedAt(time: time(gap.from)) }
-  return L.analyzerNotRecordedRange(from: time(gap.from), to: time(to))
+private func gapText(_ gap: TraceGaps.Gap) -> String {
+  guard let to = gap.to else { return L.analyzerStoppedAt(time: Units.analyzerMilliseconds(gap.from)) }
+  return L.analyzerNotRecordedRange(
+    from: Units.analyzerMilliseconds(gap.from), to: Units.analyzerMilliseconds(to))
 }
 
 private func spanText(_ n: UInt64) -> String {
@@ -151,15 +151,13 @@ struct AnalyzerPanel: View {
       if !run.hasBoard || state.tab == .physics {
         PhysicsPanel(
           history: history, cursor: $state.cursor, span: state.span,
-          transfer: recording.all.last?.tick, nameWidth: nameWidth, rowHeight: rowHeight,
-          zero: run.sessionZero)
+          transfer: recording.all.last?.tick, nameWidth: nameWidth, rowHeight: rowHeight)
       } else {
         if state.tab == .logic { logic(lanes) } else { bytes(lanes) }
         Divider()
         AnalyzerPlayback(
           cursor: $state.cursor, span: state.span, last: last,
-          empty: recording.all.isEmpty ? (run.running ? L.analyzerEmpty : L.analyzerStarts) : nil,
-          zero: run.sessionZero)
+          empty: recording.all.isEmpty ? (run.running ? L.analyzerEmpty : L.analyzerStarts) : nil)
       }
     }
   }
@@ -243,9 +241,7 @@ struct AnalyzerPanel: View {
     }
   }
 
-  private var ruler: AnalyzerRuler {
-    AnalyzerRuler(start: start, span: state.span, zero: run.sessionZero)
-  }
+  private var ruler: AnalyzerRuler { AnalyzerRuler(start: start, span: state.span) }
 }
 
 /// The tabs, the time span and the channel chips. A view of its own: what the
@@ -305,8 +301,6 @@ private struct AnalyzerHeader: View {
 /// Both timelines use the same tick-to-pixel scale and marks.
 struct AnalyzerRuler: View {
   let start, span: UInt64
-  /// The MCU's tick at which the run's time began.
-  let zero: Int64
 
   // Use one format for the entire axis and measure the widest endpoint label
   // in the actual monospaced-digit font before selecting a 1-2-5 step.
@@ -315,8 +309,8 @@ struct AnalyzerRuler: View {
     let span = Double(span)
     let unit = span < Double(ticksPerMS) ? 72.0 : 72_000.0
     let suffix = unit == 72 ? "µs" : "ms"
-    let lo = (Double(start) - Double(zero)) / unit
-    let hi = lo + span / unit
+    let lo = Double(start) / unit
+    let hi = (Double(start) + span) / unit
     let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
     var step = pow(10.0, floor(log10((hi - lo) / 5)))
     for _ in 0..<40 {
@@ -489,7 +483,7 @@ extension AnalyzerPanel {
                   }
                   let printable = t.a >= 32 && t.a <= 126 && src.channel != .spi && !t.channel.level
                   byteRow(
-                    Units.analyzerMilliseconds(t.tick, zero: run.sessionZero),
+                    Units.analyzerMilliseconds(t.tick),
                     hexByte[Int(t.a)],
                     src.channel == .spi ? hexByte[Int(t.b)] : t.channel.burst ? String(t.b)
                       : src.more.isEmpty ? "" : (t.channel == .uart0Tx ? "TX" : "RX"),
@@ -514,7 +508,7 @@ extension AnalyzerPanel {
   }
 
   private func gapRow(_ gap: TraceGaps.Gap) -> some View {
-    Text(gapText(gap, zero: run.sessionZero)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+    Text(gapText(gap)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
       .frame(maxWidth: .infinity).frame(height: 18).background(Color.secondary.opacity(0.16))
   }
 
@@ -539,8 +533,6 @@ struct AnalyzerPlayback: View {
   let span, last: UInt64
   let empty: String?
   var physics = false
-  /// The MCU's tick at which the run's time began.
-  let zero: Int64
   private var end: UInt64 { min(cursor ?? last, max(last, 1)) }
 
   var body: some View {
@@ -567,7 +559,7 @@ struct AnalyzerPlayback: View {
         if let empty {
           Text(empty).foregroundStyle(.secondary)
         } else {
-          Text(Units.analyzerMilliseconds(end, zero: zero) + " ms").monospacedDigit()
+          Text(Units.analyzerMilliseconds(end) + " ms").monospacedDigit()
         }
       }
       .font(.caption).lineLimit(1)

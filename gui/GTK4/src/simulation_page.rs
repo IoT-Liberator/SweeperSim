@@ -263,7 +263,8 @@ pub(crate) fn telemetry_card(
         cell.append(&label(&key, "caption"));
         cell.append(&value);
         cell.append(&detail);
-        grid.attach(&cell, i as i32 % 3, i as i32 / 3, 1, 1);
+        // Two a row: a pair of signed values has one line.
+        grid.attach(&cell, i as i32 % 2, i as i32 / 2, 1, 1);
         values.push((value, detail));
     }
     telemetry.append(&grid);

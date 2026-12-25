@@ -194,7 +194,7 @@ extension CpuColumn {
         Button(L.latestExportTransfers) {
           export(run, name: "S50-transfers") {
             guard let api = run.mcuRecording.api else { throw CocoaError(.executableLink) }
-            return try api.transfersCSV(run.mcuRecording.all)
+            return try api.transfersCSV(run.mcuRecording.all, gaps: run.traceGaps)
           }
         }
         .disabled(run.mcuRecording.all.isEmpty)

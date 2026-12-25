@@ -5,13 +5,17 @@
 
 use super::{HostCost, RaySample};
 
-/// The half's moment of the MCU tick `mcu`, in simulator ticks, given the AP
-/// and MCU tick of the instant the link opened; unknown before that. `at` in a
-/// report is this moment.
-pub(crate) fn moment(epochs: Option<(u64, u64)>, mcu: u64) -> Option<u64> {
+/// How far the MCU's clock is ahead of the half's, in simulator ticks, given
+/// the AP and MCU tick of the instant the link opened; unknown before that.
+pub(crate) fn lead(epochs: Option<(u64, u64)>) -> Option<i64> {
     let (ap_epoch, mcu_epoch) = epochs?;
-    let ticks = i128::from(super::AP_CLOCK.tick(ap_epoch)) + i128::from(mcu) - i128::from(mcu_epoch);
-    Some(ticks.max(0) as u64)
+    Some(mcu_epoch as i64 - super::AP_CLOCK.tick(ap_epoch) as i64)
+}
+
+/// The half's moment of the MCU tick `mcu`, in simulator ticks, as [`lead`]
+/// knows it. `at` in a report is this moment.
+pub(crate) fn moment(epochs: Option<(u64, u64)>, mcu: u64) -> Option<u64> {
+    Some((mcu as i64 - lead(epochs)?).max(0) as u64)
 }
 
 /// Whoever listens to a run.

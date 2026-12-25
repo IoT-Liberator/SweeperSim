@@ -93,7 +93,7 @@ impl RegisterLibrary {
     /// The caller trusts this in-process library to implement the declared
     /// function signatures and respect all pointer lifetimes.
     pub unsafe fn load(path: &Path, profile: u32, role: u32) -> Result<Self, String> {
-        let library = Library::open(path)?;
+        let library = Library::open(path, path, |why| why)?;
         unsafe {
             let Ok(supports) = library.symbol(b"sweepersim_register_library_v1_supports\0") else {
                 return Err(other_kind(&library, path));

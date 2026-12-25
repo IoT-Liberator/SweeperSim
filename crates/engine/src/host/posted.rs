@@ -12,15 +12,15 @@ use super::{
 };
 use crate::{derived::{room_labels, PoseFit}, library_runner::engine::SceneSpec, robot_classes::roborock_s50::linux::MapRead, sensors::lidar::Ray, tick};
 use std::sync::{
-    atomic::{AtomicBool, Ordering::Relaxed},
+    atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
     Mutex, MutexGuard,
 };
 
-fn merge(held: &mut Vec<RayRow>, rays: &[Ray], preview: bool) -> bool {
+fn merge(held: &mut Vec<RayRow>, rays: &[Ray], preview: bool, ns: impl Fn(u64) -> u64) -> bool {
     let mut changed = false;
     for ray in rays {
         let row = RayRow {
-            ns: tick::ns(ray.tick),
+            ns: ns(ray.tick),
             bin: ray.bin as u32,
             preview: u32::from(preview),
             from: ray.origin,
@@ -68,6 +68,8 @@ pub(crate) struct State {
 
 pub(crate) struct Posted {
     kept: AtomicBool,
+    /// The tick of the body's clock at which the run began.
+    began_at: AtomicI64,
     state: Mutex<State>,
 }
 
@@ -89,7 +91,7 @@ impl Default for Posted {
             gap_ms: None,
             driven: None,
         };
-        Self { kept: AtomicBool::new(false), state: Mutex::new(state) }
+        Self { kept: AtomicBool::new(false), began_at: AtomicI64::new(0), state: Mutex::new(state) }
     }
 }
 
@@ -97,6 +99,25 @@ impl Posted {
     /// An app reads this session.
     pub(crate) fn keep(&self) {
         self.kept.store(true, Relaxed);
+    }
+
+    /// The body's clock read `tick` when the run began: a board's motion
+    /// processor starts before the run does.
+    pub(crate) fn run_began_at(&self, tick: i64) {
+        self.began_at.store(tick, Relaxed);
+    }
+
+    /// The run's time, in nanoseconds, at a tick of the body's clock; none for
+    /// a tick from before the run.
+    pub(crate) fn since_start(&self, tick: u64) -> Option<u64> {
+        let since = (tick as i64).checked_sub(self.began_at.load(Relaxed))?;
+        u64::try_from(since).ok().map(tick::ns)
+    }
+
+    /// [`since_start`](Self::since_start), with what came before the run at its
+    /// start.
+    pub(crate) fn run_ns(&self, tick: u64) -> u64 {
+        self.since_start(tick).unwrap_or(0)
     }
 
     pub(crate) fn is_kept(&self) -> bool {
@@ -120,12 +141,12 @@ impl Posted {
 
     /// Transfers as `[tick, number, value, reply]`, with `number` as
     /// [`PIN_CHANNELS`](crate::robot_classes::roborock_s50::PIN_CHANNELS)
-    /// counts them, and `ns` the time of a tick.
-    pub(crate) fn pins(&self, rows: &[[u64; 4]], ns: impl Fn(u64) -> u64) {
+    /// counts them.
+    pub(crate) fn pins(&self, rows: &[[u64; 4]]) {
         let Some(mut state) = self.kept() else { return };
         for &[tick, number, value, reply] in rows {
             let row = PinRow {
-                ns: ns(tick),
+                ns: self.run_ns(tick),
                 tick,
                 channel: number as u32,
                 value: value as u32,
@@ -149,7 +170,7 @@ impl Posted {
             state.preview = false;
             state.scan.set(Vec::new());
         }
-        state.scan.update(|held| merge(held, rays, false));
+        state.scan.update(|held| merge(held, rays, false, |tick| self.run_ns(tick)));
     }
 
     /// A full turn drawn while the turntable stands: the scan until it turns.
@@ -157,7 +178,7 @@ impl Posted {
         let Some(mut state) = self.kept() else { return };
         state.preview = true;
         let mut turn = Vec::new();
-        merge(&mut turn, rays, true);
+        merge(&mut turn, rays, true, |tick| self.run_ns(tick));
         state.scan.set(turn);
     }
 
