@@ -13,7 +13,7 @@ use crate::{
     host::{rows::*, verdict, Closing, EventFile, PhysicsV1, RobotLiveV1, TruthV1},
     host::{board_slots, derived_state::Derived, feed::Feed, handle::Handle, latest::Latest, Attach, EngineHost, HostSettings, Taken},
     observe::readouts::Readouts,
-    observe::telemetry,
+    observe::{telemetry, true_pose},
     robot_classes::roborock_s50::{
         linux::{self, Report},
         PIN_CHANNELS,
@@ -219,7 +219,7 @@ struct States {
     progress: Latest<ProgressRow>,
     counters: Latest<Vec<ValueRow>>,
     derived: Latest<DerivedRow>,
-    /// Made on the first read of the derived values.
+    /// What the derived values need of the scene, made on their first read.
     sums: Option<Derived>,
 }
 
@@ -470,6 +470,11 @@ impl AppSession {
 
     /// The newest sample of every bearing of the scanner: a latest state.
     pub fn scan(&self, after: u64, out: &mut [RayRow]) -> Option<Taken> {
+        // A scanner that stands sees nothing, whoever sampled it last.
+        let stands = |flags| flags & (true_pose::FLAG_HEAD | true_pose::FLAG_SPINNING) == true_pose::FLAG_HEAD;
+        if self.readouts.truth().is_some_and(|truth| stands(truth.flags)) {
+            self.readouts.posted.no_scan();
+        }
         self.readouts.posted.read_scan(after, out)
     }
 
@@ -536,7 +541,7 @@ impl AppSession {
     }
 
     /// Distance, speed, slip, swept floor and the way to the station: a latest
-    /// state. The first call reads the scene.
+    /// state, summed as the run goes. The first call reads the scene.
     pub fn derived(&self, after: u64, out: &mut [DerivedRow]) -> Option<Taken> {
         let mut states = lock(&self.latest);
         if states.sums.is_none() {
@@ -545,16 +550,10 @@ impl AppSession {
         }
         let States { sums, derived, .. } = &mut *states;
         if let Some(sums) = sums {
-            let mut poses = [PoseRow::default(); 64];
-            loop {
-                let taken = lock(&self.feed).poses(&self.session.shared().store, sums.pose_after, &mut poses)?;
-                poses[..taken.count].iter().for_each(|pose| sums.pose(pose));
-                sums.pose_after = taken.next;
-                if taken.count < poses.len() {
-                    break;
-                }
+            let slipped = self.readouts.history.slipped();
+            if let Some(row) = self.readouts.posted.driven(|driven| sums.row(driven, slipped)) {
+                derived.set(row);
             }
-            derived.set(sums.row(&self.readouts));
         }
         derived.read(after, out, std::slice::from_ref)
     }

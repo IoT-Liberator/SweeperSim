@@ -28,6 +28,11 @@ impl Travel {
         Self { last: (0.0, start[0], start[1]), distance_m: 0.0, speed_m_s: 0.0, top_speed_m_s: 0.0, stationary_s: 0.0, duty_seconds: 0.0 }
     }
 
+    /// The robot is put at `(x, y)`, which it did not drive to.
+    pub fn place(&mut self, x: f64, y: f64) {
+        (self.last.1, self.last.2) = (x, y);
+    }
+
     /// The robot is at `(x, y)` at `t_ms`, its drives at `duty`.
     pub fn to(&mut self, t_ms: f64, x: f64, y: f64, duty: Option<[f64; 2]>) {
         let step = (x - self.last.1).hypot(y - self.last.2);
@@ -54,8 +59,17 @@ pub struct Slip {
 }
 
 impl Slip {
+    /// Of `rows` rows in which a wheel slipped.
+    pub(crate) fn of(rows: u64) -> Self {
+        Self { rows }
+    }
+
+    pub(crate) fn slips(row: &PhysicsV1) -> bool {
+        row.flags & SLIPPING != 0
+    }
+
     pub fn row(&mut self, row: &PhysicsV1) {
-        self.rows += u64::from(row.flags & SLIPPING != 0);
+        self.rows += u64::from(Self::slips(row));
     }
 
     pub fn seconds(&self) -> f64 {

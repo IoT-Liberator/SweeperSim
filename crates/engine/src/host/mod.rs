@@ -9,7 +9,7 @@
 //! robot, with a process-wide limit on the map dump directory.
 
 mod app_session;
-mod derived_state;
+pub(crate) mod derived_state;
 mod event_file;
 mod feed;
 mod handle;

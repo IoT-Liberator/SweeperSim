@@ -4,12 +4,13 @@
 //! lock and waits for no reader.
 
 use super::{
+    derived_state::Driven,
     history::{History, Taken},
     lag::Lag,
     latest::Latest,
     rows::*,
 };
-use crate::{robot_classes::roborock_s50::linux::MapRead, sensors::lidar::Ray, tick};
+use crate::{library_runner::engine::SceneSpec, robot_classes::roborock_s50::linux::MapRead, sensors::lidar::Ray, tick};
 use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
     Mutex, MutexGuard,
@@ -32,6 +33,8 @@ pub(crate) struct State {
     registers: Latest<Vec<ValueRow>>,
     lag: Lag,
     gap_ms: Option<f64>,
+    /// What the true poses add up to, from the run's start.
+    driven: Option<Driven>,
 }
 
 pub(crate) struct Posted {
@@ -52,6 +55,7 @@ impl Default for Posted {
             registers: Latest::default(),
             lag: Lag::default(),
             gap_ms: None,
+            driven: None,
         };
         Self { kept: AtomicBool::new(false), state: Mutex::new(state) }
     }
@@ -175,6 +179,33 @@ impl Posted {
                 changed
             });
         }
+    }
+
+    /// Sum the poses of a run that begins at `spec`'s start, of a robot of
+    /// `radius`.
+    pub(crate) fn follow(&self, spec: &SceneSpec, radius: f64) {
+        if let Some(mut state) = self.kept() {
+            state.driven = Some(Driven::new(spec, radius));
+        }
+    }
+
+    /// The robot truly is at `pose` (x, y, heading).
+    pub(crate) fn drove(&self, ns: u64, pose: [f64; 3]) {
+        if let Some(driven) = self.kept().as_mut().and_then(|state| state.driven.as_mut()) {
+            driven.to(ns, pose);
+        }
+    }
+
+    /// The robot is put at `(x, y)`, which it did not drive to.
+    pub(crate) fn placed(&self, x: f64, y: f64) {
+        if let Some(driven) = self.kept().as_mut().and_then(|state| state.driven.as_mut()) {
+            driven.place(x, y);
+        }
+    }
+
+    /// Read the sums of the poses, once the run has begun.
+    pub(super) fn driven<R>(&self, read: impl FnOnce(&mut Driven) -> R) -> Option<R> {
+        self.lock().driven.as_mut().map(read)
     }
 
     pub(crate) fn mcu(&self, row: McuRow, registers: Vec<ValueRow>) {
