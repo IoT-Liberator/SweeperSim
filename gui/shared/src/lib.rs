@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Portable desktop session and view adapters for Rust frontends.
-mod assets;
 pub mod background;
 pub mod catalog;
 pub mod choices;
@@ -10,6 +9,7 @@ mod electrical;
 mod engine_run;
 pub mod geometry;
 mod inspector;
+mod joined_meshes;
 mod launch;
 pub mod map;
 mod mcu_live;

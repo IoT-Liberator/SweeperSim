@@ -1119,7 +1119,7 @@ mod tests {
 
     #[test]
     fn no_line_runs_through_the_word_front() {
-        for robot in crate::assets::ROBOTS {
+        for robot in crate::robot_model::ROBOTS {
             let geometry = crate::geometry::read(robot.name).unwrap();
             let mut drawn = Recorded::default();
             let height = twin_height(&geometry);
@@ -1141,7 +1141,7 @@ mod tests {
     }
     #[test]
     fn the_drawing_is_tall_enough_for_its_labels() {
-        for robot in crate::assets::ROBOTS {
+        for robot in crate::robot_model::ROBOTS {
             let geometry = crate::geometry::read(robot.name).unwrap();
             let callouts = geometry.callouts();
             let left = callouts.iter().filter(|c| c.left).count();

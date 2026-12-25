@@ -63,8 +63,9 @@ The two halves of an emulated S50 exchange one report for each interval, and onl
 | `crates/s50-serial-link` | `sweepersim-s50-serial-link`: the serial protocol between the two processors. |
 | `crates/strings` | Turns `gui/strings/en.toml` into each app's and the engine's form. |
 | `crates/licences` | Writes a package's licence folder, with the worker's sources. |
+| `crates/compare-runs` | Compares what two builds record on the reference runs ([CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)). |
 
-Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interface and programs for the emulated chips), `gui/` (the desktop apps), `crates/compare-runs` (the program that compares two builds on the reference runs, see [CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)).
+Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interface and programs for the emulated chips), `gui/` (the desktop apps).
 
 ## Folders of `crates/engine/src`
 

@@ -50,14 +50,14 @@ impl Frame {
 }
 
 #[derive(Default)]
-struct Mesh {
+struct Builder {
     /// Position in millimetres and normal.
     vertices: Vec<[f32; 6]>,
     /// One list of triangles per bone and colour, in the order of the bones.
     parts: std::collections::BTreeMap<(&'static str, u32), Vec<u32>>,
 }
 
-impl Mesh {
+impl Builder {
     /// A flat or smooth patch: each corner with its normal, counterclockwise
     /// seen from outside.
     fn face(&mut self, bone: &'static str, colour: u32, frame: Frame, corners: &[(V, V)]) {
@@ -200,7 +200,7 @@ fn bone(link: &str) -> &'static str {
 impl Model {
     /// The manifest and the data of a mesh of this robot.
     pub(crate) fn mesh(&self) -> (Value, Vec<u8>) {
-        let mut mesh = Mesh::default();
+        let mut mesh = Builder::default();
         let mut pivots = serde_json::Map::new();
         let mut pivot = |bone: &str, at: V| {
             pivots.entry(bone.to_string()).or_insert_with(|| json!(at.map(|v| v * 1000.0)));
