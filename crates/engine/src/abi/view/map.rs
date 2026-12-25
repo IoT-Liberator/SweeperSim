@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Transactional robot-map decoder and rigid alignment. Map positions are mm,
 //! scene and fit positions are metres. Poses are matched on the MCU clock.
-use std::collections::VecDeque;
+use crate::derived::{room_labels as labels, Fit, PoseFit, RoomLabel};
 use std::mem::size_of;
 
 #[repr(C)]
@@ -42,17 +42,6 @@ pub struct RoomsInfo {
     revision: u64,
 }
 
-/// One room: its number, a cell of it near its middle (column and row of the
-/// room box) for a label, and how many cells it has.
-#[repr(C)]
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct RoomLabel {
-    pub id: u32,
-    pub column: u32,
-    pub row: u32,
-    pub cells: u32,
-}
-
 #[derive(Default)]
 pub(super) struct Map {
     info: MapInfo,
@@ -61,19 +50,28 @@ pub(super) struct Map {
     pub labels: Vec<RoomLabel>,
     pub cells: Vec<u8>,
     pub route: Vec<[f32; 2]>,
-    recent: VecDeque<(f64, f64, f64)>,
-    pairs: VecDeque<[f64; 4]>,
-    last: Option<f64>,
+    poses: PoseFit,
 }
 
 impl Map {
     pub fn info(&self) -> MapInfo {
-        MapInfo {
+        let info = MapInfo {
             abi: 1,
             size: size_of::<MapInfo>() as u32,
             points: self.route.len() as u32,
-            pairs: self.pairs.len() as u32,
+            pairs: self.poses.pairs() as u32,
             ..self.info
+        };
+        let fit = self.poses.fit();
+        let Fit { angle, tx, ty, rms, peak } = fit.unwrap_or_default();
+        MapInfo {
+            flags: info.flags | u32::from(fit.is_some()) * 4,
+            angle,
+            tx,
+            ty,
+            rms,
+            peak,
+            ..info
         }
     }
     pub fn rooms(&self) -> RoomsInfo {
@@ -94,84 +92,7 @@ impl Map {
         self.rooms = RoomsInfo { x, y, w, h, revision: self.rooms.revision + 1, ..self.rooms };
     }
     pub fn remember(&mut self, t: f64, x: f64, y: f64) {
-        if self.recent.back().is_some_and(|p| p.0 > t) {
-            self.recent.clear();
-            self.forget();
-        }
-        if self.recent.back().is_some_and(|p| p.0 == t) {
-            return;
-        }
-        self.recent.push_back((t, x, y));
-        while self.recent.len() > 4096 || self.recent.front().is_some_and(|p| p.0 < t - 12.) {
-            self.recent.pop_front();
-        }
-    }
-    fn forget(&mut self) {
-        self.pairs.clear();
-        self.last = None;
-        self.info.flags &= !4;
-        self.info.rms = 0.;
-        self.info.peak = 0.;
-    }
-    fn pair(&mut self, t: f64) {
-        if self.last.is_some_and(|last| last >= t) {
-            return;
-        }
-        let at = t - 0.7;
-        let i = self.recent.partition_point(|p| p.0 <= at);
-        if i == 0 || i == self.recent.len() {
-            return;
-        }
-        let (ta, xa, ya) = self.recent[i - 1];
-        let (tb, xb, yb) = self.recent[i];
-        if tb - ta > 0.4 || tb <= ta {
-            return;
-        }
-        let f = (at - ta) / (tb - ta);
-        if self.pairs.len() == 4096 {
-            self.pairs.pop_front();
-        }
-        self.pairs.push_back([
-            self.info.x_mm / 1000.,
-            self.info.y_mm / 1000.,
-            xa + f * (xb - xa),
-            ya + f * (yb - ya),
-        ]);
-        self.last = Some(t);
-        if self.pairs.len() < 5 {
-            return;
-        }
-        let n = self.pairs.len() as f64;
-        let [a, b, c, d] = [0, 1, 2, 3].map(|i| self.pairs.iter().map(|p| p[i]).sum::<f64>() / n);
-        let (mut dot, mut cross, mut xx, mut xy, mut yy) = (0., 0., 0., 0., 0.);
-        for &[x, y, u, v] in &self.pairs {
-            let (x, y, u, v) = (x - a, y - b, u - c, v - d);
-            dot += x * u + y * v;
-            cross += x * v - y * u;
-            xx += u * u;
-            xy += u * v;
-            yy += v * v;
-        }
-        let m = &mut self.info;
-        m.flags &= !4;
-        if ((xx + yy + (xx - yy).hypot(2. * xy)) / (2. * n)).sqrt() < 0.25
-            || dot.hypot(cross) < 1e-12
-        {
-            return;
-        }
-        m.angle = cross.atan2(dot);
-        let (s, k) = m.angle.sin_cos();
-        m.tx = c - a * k + b * s;
-        m.ty = d - a * s - b * k;
-        m.rms = 0.;
-        m.peak = 0.;
-        for &[x, y, u, v] in &self.pairs {
-            let r = (x * k - y * s + m.tx - u).hypot(x * s + y * k + m.ty - v);
-            m.rms += r * r;
-            m.peak = m.peak.max(r);
-        }
-        m.rms = (m.rms / n).sqrt();
-        m.flags |= 4;
+        self.poses.remember(t, x, y);
     }
     pub fn parse(&mut self, line: &str) -> Option<()> {
         let mut words = line.split_ascii_whitespace();
@@ -195,7 +116,7 @@ impl Map {
                     _ => 0,
                 };
                 if state == 1 || state == 2 {
-                    self.forget();
+                    self.poses.forget();
                     self.set_rooms([0; 4], Vec::new());
                     self.cells.clear();
                     self.info.w = 0;
@@ -218,7 +139,7 @@ impl Map {
                     self.info.flags |= 1;
                     if num("path").unwrap_or(0) >= 5 {
                         if let Some(t) = val("t") {
-                            self.pair(t)
+                            self.poses.pair(t, x / 1000., y / 1000.)
                         }
                     }
                 }
@@ -244,7 +165,7 @@ impl Map {
                 if start == 0 {
                     self.info.flags &= !2;
                     if end < self.route.len() {
-                        self.forget()
+                        self.poses.forget()
                     }
                 } else if start != self.route.len() {
                     self.info.flags |= 2;
@@ -299,37 +220,6 @@ impl Map {
         }
         Some(())
     }
-}
-
-/// Middle cell of each room, by ascending number: the room's cell nearest to
-/// the mean of its cells, so that a label never falls outside its room.
-fn labels(cells: &[u8], width: usize) -> Vec<RoomLabel> {
-    let mut sums = [(0u64, 0u64, 0u64); 32];
-    for (i, &id) in cells.iter().enumerate() {
-        let sum = &mut sums[(id & 31) as usize];
-        *sum = (sum.0 + (i % width.max(1)) as u64, sum.1 + (i / width.max(1)) as u64, sum.2 + 1);
-    }
-    let mut best = [(u64::MAX, 0usize); 32];
-    for (i, &id) in cells.iter().enumerate() {
-        let (sx, sy, n) = sums[(id & 31) as usize];
-        // Distances scaled by n, in integers.
-        let dx = ((i % width.max(1)) as u64 * n).abs_diff(sx);
-        let dy = ((i / width.max(1)) as u64 * n).abs_diff(sy);
-        let distance = dx * dx + dy * dy;
-        let slot = &mut best[(id & 31) as usize];
-        if distance < slot.0 {
-            *slot = (distance, i);
-        }
-    }
-    (1..32)
-        .filter(|&id| sums[id].2 != 0)
-        .map(|id| RoomLabel {
-            id: id as u32,
-            column: (best[id].1 % width.max(1)) as u32,
-            row: (best[id].1 / width.max(1)) as u32,
-            cells: sums[id].2 as u32,
-        })
-        .collect()
 }
 
 /// Standard base64 with padding; nil beyond `limit` bytes.

@@ -20,10 +20,11 @@ LAYOUT(sweepersim_live_v1, 168);
 LAYOUT(sweepersim_physics_v1, 216);
 LAYOUT(sweepersim_triangle_v1, 40);
 LAYOUT(sweepersim_ray_v1, 56);
-LAYOUT(sweepersim_map_v1, 72);
+LAYOUT(sweepersim_map_v1, 160);
+LAYOUT(sweepersim_room_v1, 16);
 LAYOUT(sweepersim_progress_v1, 40);
 LAYOUT(sweepersim_value_v1, 64);
-LAYOUT(sweepersim_mcu_v1, 280);
+LAYOUT(sweepersim_mcu_v1, 448);
 LAYOUT(sweepersim_report_v1, 112);
 LAYOUT(sweepersim_derived_v1, 80);
 
@@ -37,12 +38,16 @@ AT(sweepersim_live_v1, cliff_adc, 136);
 AT(sweepersim_live_v1, rays, 160);
 AT(sweepersim_physics_v1, flags, 208);
 AT(sweepersim_map_v1, left, 40);
+AT(sweepersim_map_v1, angle, 88);
+AT(sweepersim_ray_v1, preview, 12);
 AT(sweepersim_mcu_v1, lamp_pct, 80);
+AT(sweepersim_mcu_v1, pose, 120);
+AT(sweepersim_mcu_v1, why, 288);
 AT(sweepersim_pin_v1, tick_hz, 28);
 AT(sweepersim_mcu_v1, tick_hz, 72);
 _Static_assert(SWEEPERSIM_MARK_LOSS == 9u, "the marks");
 
-_Static_assert(SWEEPERSIM_MAP_BYTES == sizeof(sweepersim_map_v1) + 2u * 1024u * 1024u, "a whole map");
+_Static_assert(SWEEPERSIM_MAP_BYTES == sizeof(sweepersim_map_v1) + 2u * 1024u * 1024u + 31u * sizeof(sweepersim_room_v1), "a whole map");
 
 _Static_assert(SWEEPERSIM_TRIANGLES == 32768u && SWEEPERSIM_TRAIL_POINTS == 16384u, "the longest states");
 

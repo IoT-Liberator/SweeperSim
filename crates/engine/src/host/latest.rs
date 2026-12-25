@@ -11,6 +11,10 @@ pub(crate) struct Latest<T> {
 }
 
 impl<T> Latest<T> {
+    pub(crate) fn peek(&self) -> &T {
+        &self.value
+    }
+
     /// Change the value in place; `change` says whether it did.
     pub(crate) fn update(&mut self, change: impl FnOnce(&mut T) -> bool) {
         if change(&mut self.value) {

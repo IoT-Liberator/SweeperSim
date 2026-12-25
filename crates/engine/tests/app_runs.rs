@@ -359,3 +359,27 @@ fn why_holds_what_the_last_command_was_refused_for() {
     assert_eq!(why(&session), "");
     session.command(&json!("stop")).unwrap();
 }
+
+/// An MCU alone tells where it stands and what moves, and shows a turn of its
+/// scanner while the turntable stands; after a placing its trail is anew.
+#[test]
+fn an_mcu_alone_tells_what_moves_and_previews_its_scan() {
+    use sweepersim_engine::host::{RayRow, MCU_MOVES};
+    let temp = Scratch::new();
+    let config = alone_with(&temp, "maximum", vec![0, 0x50, 0, 0x20, 9, 0, 0, 8, 0xfe, 0xe7]);
+    let mut session = Session::open(&config).unwrap();
+    session.command(&json!("start")).unwrap();
+    let mut rays = vec![RayRow::default(); 4096];
+    let count = session.take(13, 0, &mut rays).unwrap().0;
+    assert!(count > 0 && rays[..count].iter().all(|ray| ray.preview == 1), "{count}");
+    let row = mcu(&session);
+    assert!(row.flags & MCU_MOVES != 0 && row.scanner_rpm > 0.0 && row.reported == [-1; 4], "{row:?}");
+    let start = row.pose;
+    session.command(&json!({"step": 100_000_000})).unwrap();
+    assert!(session.take(3, 0, &mut vec![[0.0f64; 2]; 16384]).unwrap().0 >= 1);
+    session.command(&json!({"input": {"place": [start[0], start[1], 1.0]}})).unwrap();
+    assert_eq!(session.take(3, 0, &mut vec![[0.0f64; 2]; 16384]).unwrap().0, 0);
+    assert!((mcu(&session).pose[2] - 1.0).abs() < 1e-9);
+    let count = session.take(13, 0, &mut rays).unwrap().0;
+    assert!(count > 0 && rays[..count].iter().all(|ray| ray.preview == 1), "{count}");
+}
