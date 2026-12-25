@@ -86,8 +86,6 @@ impl Sensor {
     /// [`Sensor::beam_angle_at`], which gives exactly the angle that
     /// `Lidar` casts with; `yaw + beam_angle(..)` may differ from it by rounding
     /// (a few ulps of the angle: under 2e-15 rad for headings within a turn) because the additions come in another order.
-    // Public geometry for the recording header and the scan matcher, which
-    // are not in this binary yet; `beam_angle_at` is its one implementation.
     pub fn beam_angle(&self, bin: u64, spin: f64) -> f64 {
         self.beam_angle_at(0.0, bin, spin)
     }

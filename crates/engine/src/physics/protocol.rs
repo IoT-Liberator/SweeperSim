@@ -101,13 +101,6 @@ pub struct Snapshot {
     pub z: f64,
     pub roll: f64,
     pub pitch: f64,
-    // `duty`, `returns`, `wheel_drop` and `lds_cap` are part of the snapshot
-    // contract and are checked against the model by physics/dynamics, but no
-    // consumer in any target reads them yet; `pending` is read only by this
-    // module's tests (the MCU thread takes its events from `Reply::Step`).
-    /// Duties held over the current span.
-    #[allow(dead_code)]
-    pub duty: [f64; 2],
     /// Rim speeds of the left and right wheel, m/s.
     pub wheels: [f64; 2],
     /// Rising encoder edges before this instant.
@@ -120,19 +113,15 @@ pub struct Snapshot {
     pub cliff: u8,
     /// Shell displacement seen by the left and right switch, mm.
     pub compression: [f64; 2],
-    /// Floor sensors that see their light return: floor below and the
-    /// emitters on (as at the latest step).
-    #[allow(dead_code)]
-    pub returns: [bool; 4],
     /// Wheels hanging past their drop switch trigger.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub wheel_drop: [bool; 2],
     /// The LDS cap pressed past its trigger; absent without a cap.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub lds_cap: Option<bool>,
-    /// Events of the current span from this instant on: what the MCU
-    /// thread still has to apply at the end of an interval.
-    #[allow(dead_code)]
+    /// Events of the current span from this instant on, as an interval
+    /// still has them to apply.
+    #[cfg(test)]
     pub pending: Vec<Event>,
     /// The samples since the scan was last cleared.
     pub rays: Vec<lidar::Ray>,

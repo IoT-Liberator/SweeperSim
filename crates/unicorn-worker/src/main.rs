@@ -9,7 +9,7 @@
 //! `tools/unicorn/speed.patch`.
 //!
 //! `sweepersim-unicorn-worker --shm NAME --session HEX [--wake pipe|address]
-//! [--spin-us N] --unicorn-library FILE --shim-dir DIR`
+//! [--spin-us N] --unicorn-library FILE --shim-dir DIR [--sid-file FILE]`
 //!
 //! The worker never writes to stdout: with the `pipe` channel stdout carries
 //! its wake-ups to the host. It ends when its stdin reaches end of file.
@@ -321,7 +321,7 @@ fn serve(worker: &mut Worker, opts: &Options) -> Result<(), IpcError> {
                 worker.mark_exited();
                 return Ok(());
             }
-            // Debug operations are reserved (design note, section 7); any
+            // Debug operations are reserved; any
             // other opcode is unknown. Neither ends the worker.
             _ => worker.reply_empty(status::UNSUPPORTED)?,
         }

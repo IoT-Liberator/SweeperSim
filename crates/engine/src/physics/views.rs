@@ -157,16 +157,17 @@ impl Worker {
             z: body.z,
             roll: body.roll,
             pitch: body.pitch,
-            duty: self.span.as_ref().map_or([0.0; 2], |sp| sp.duty),
             wheels: self.span.as_ref().map_or([0.0; 2], |sp| sp.wheels),
             pulses,
             contact: touch.contact,
             bumper,
             cliff,
             compression,
-            returns: std::array::from_fn(|i| cliff & (1 << i) == 0 && self.illuminated),
+            #[cfg(test)]
             wheel_drop: touch.wheel_drop,
+            #[cfg(test)]
             lds_cap: touch.lds_cap,
+            #[cfg(test)]
             pending: self
                 .span
                 .as_ref()

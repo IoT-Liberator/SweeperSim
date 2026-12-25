@@ -151,7 +151,7 @@ pub mod op {
     /// What stands on the point of a [`super::PointValue`].
     pub const GET_POINT: u32 = 0x0042;
 
-    // Reserved, not implemented by worker ABI 1.0: see the design note.
+    // Reserved, not implemented by worker ABI 1.0.
     pub const DEBUG_READ_REGS_ALL: u32 = 0x0100;
     pub const DEBUG_WRITE_REGS: u32 = 0x0101;
     pub const DEBUG_CP15: u32 = 0x0102;
