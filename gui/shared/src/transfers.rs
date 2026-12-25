@@ -10,7 +10,7 @@ use sweepersim_engine::{host::PinRow, view::events_csv};
 /// produces tens of thousands a second.
 const HISTORY: usize = 2_000_000;
 
-/// One transfer: the MCU tick, the analyzer's channel, the value and the reply.
+/// One transfer: the run's tick, the analyzer's channel, the value and the reply.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Event(pub u64, pub usize, pub u64, pub u64);
 
@@ -19,7 +19,7 @@ pub(crate) struct Transfers {
     pub events: VecDeque<Event>,
     /// Transfers of each channel since the start.
     pub counts: [u64; CHANNEL_COUNT],
-    /// The spans (MCU ticks) in which the run was not asked for transfers.
+    /// The spans (the run's ticks) in which the run was not asked for transfers.
     pub gaps: Vec<(u64, Option<u64>)>,
 }
 
@@ -67,12 +67,16 @@ impl Transfers {
             if self.events.len() == HISTORY {
                 self.events.pop_front();
             }
-            self.events
-                .push_back(Event(row.tick, channel, row.value.into(), row.reply.into()));
+            self.events.push_back(Event(
+                crate::ticks(row.ns),
+                channel,
+                row.value.into(),
+                row.reply.into(),
+            ));
         }
     }
 
-    /// Note that transfers are asked for from the MCU tick `now`, or no more.
+    /// Note that transfers are asked for from the tick `now` on, or no more.
     pub(crate) fn mark_tracing(&mut self, on: bool, now: u64) {
         match self.gaps.last_mut() {
             Some(gap) if on && gap.1.is_none() => gap.1 = Some(now.max(gap.0)),
@@ -113,8 +117,8 @@ mod tests {
     #[test]
     fn pins_are_counted_and_listed_by_the_channel_they_are_on() {
         let channels = ["mcu.usart1.tx", "ap.scanner", "ap.supply", "bumpers"].map(String::from);
-        let row = |tick, channel, value, reply| PinRow {
-            tick,
+        let row = |ns, channel, value, reply| PinRow {
+            ns,
             channel,
             value,
             reply,
@@ -139,6 +143,8 @@ mod tests {
             (1, 127, 1)
         );
         assert_eq!(transfers.events.len(), 3);
+        // The run's tick, not the processor's: 3 ns are no whole tick.
+        assert_eq!(transfers.events.back().map(|e| e.0), Some(1));
         let text = csv(transfers.events.iter());
         assert_eq!(text.lines().count(), 4);
         assert!(text.contains("LiDAR UART,1,127") && !text.contains("3300"));
