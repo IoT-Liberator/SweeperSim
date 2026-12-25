@@ -18,11 +18,11 @@ Then press **A · Start / Clean**. The physical keys work only while a session r
 
 - **Simulation.** The house, the robot and the scanner. Below: the Linux UART0 console, the STM32 USART1 console (read-only) and the logic analyzer. At the side: the robot's sensors, its keys and six telemetry tiles.
 - **MCU Focus.** The STM32: registers, peripherals, the wiring diagram and recent transfers. On macOS it is hidden when firmware libraries run without an emulated board.
-A screen shows what the robot and the chosen processors have. A robot with one processor, such as the [K10+](../robots/k10-plus/README.md), has no MCU Focus, MCU console, MCU lanes or MCU clock, and its keys are the ones its description names. The robot map and typing at the Linux console need a run that offers them: the S50's emulated Linux does, the K10+'s does not.
-
 - **Mechanics.** The 3D robot and dock: orbit, zoom, top, underside and label views, brush preview. Robots and their models are listed in [`robots/`](../robots/README.md).
 
 Physics history (wheel speed, suspension, wheel load, roll and pitch, sampled at 400 Hz) is the **Physics** tab of the analyzer on macOS and a view on the Mechanics screen on Windows and Fedora.
+
+A screen shows what the robot and the chosen processors have. A robot with one processor, such as the [K10+](../robots/k10-plus/README.md), has no MCU Focus, MCU console, MCU lanes or MCU clock, and its keys are the ones its description names. The robot map and typing at the Linux console need a run that offers them: the S50's emulated Linux does, the K10+'s does not.
 
 ### Scene controls
 

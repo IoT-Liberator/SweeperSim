@@ -4,7 +4,7 @@
 
 ## In an app
 
-Choose **SwitchBot K10+** in the session settings. Its one processor, the RK3308, takes a firmware library, such as the [sweep example](../../examples/sweep/), or your robot's flash image. The image needs a computer that can virtualise an ARM64 processor: today a Mac with Apple silicon. Elsewhere only libraries are offered.
+Choose **SwitchBot K10+** in the session settings. Its one processor, the RK3308, takes a firmware library, such as the [sweep example](../../examples/sweep/), or your robot's flash image. The image needs a computer that can virtualise an ARM64 processor, such as a Mac with Apple silicon. Elsewhere only libraries are offered.
 
 The flash image is a file of 276,824,064 bytes: the pages of the 256 MiB NAND chip in order, each with its spare bytes. A dump from a chip reader is laid out differently. Make the file from a logical image with `nand-image`:
 
