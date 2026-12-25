@@ -136,22 +136,9 @@ impl Worker {
     pub(super) fn view(&self, describe: bool) -> Snapshot {
         let tick = self.clock;
         let body = self.path().at(tick);
-        let (pulses, bumper, cliff, touch) = self.inputs_at(tick);
-        // Shell displacement at this instant, seen by the switches on the
-        // side of the contact.
-        let b1 = self.reading.bumper;
-        let b0 = self.span.as_ref().map_or(b1, |sp| sp.reading.bumper);
-        let f = self.span.as_ref().map_or(1.0, |sp| {
-            (tick.saturating_sub(sp.path.start) as f64 / SPAN as f64).min(1.0)
-        });
-        let shell = (b0 + f * (b1 - b0)).max(0.0) * 1000.0;
-        let compression = match self.reading.side {
-            Some(y) => [
-                if y >= -CENTRE_BAND { shell } else { 0.0 },
-                if y <= CENTRE_BAND { shell } else { 0.0 },
-            ],
-            None => [0.0; 2],
-        };
+        let (pulses, bumper, cliff, _) = self.inputs_at(tick);
+        #[cfg(test)]
+        let touch = self.inputs_at(tick).3;
         Snapshot {
             pose: body.pose,
             z: body.z,
@@ -159,10 +146,12 @@ impl Worker {
             pitch: body.pitch,
             wheels: self.span.as_ref().map_or([0.0; 2], |sp| sp.wheels),
             pulses,
+            #[cfg(test)]
             contact: touch.contact,
             bumper,
             cliff,
-            compression,
+            #[cfg(test)]
+            compression: self.compression_at(tick),
             #[cfg(test)]
             wheel_drop: touch.wheel_drop,
             #[cfg(test)]
@@ -177,6 +166,25 @@ impl Worker {
             preview: self.lidar.as_ref().filter(|_| describe).map(|scan| scan.preview_rays()).unwrap_or_default(),
             scene_pose: self.lidar.as_ref().map_or(body.pose, |scan| scan.to_scene(body.pose)),
             scanner_hz: self.lidar.as_ref().map(|scan| scan.hz()),
+        }
+    }
+
+    /// Shell displacement at `tick`, seen by the switches on the side of the
+    /// contact, mm.
+    #[cfg(test)]
+    fn compression_at(&self, tick: u64) -> [f64; 2] {
+        let b1 = self.reading.bumper;
+        let b0 = self.span.as_ref().map_or(b1, |sp| sp.reading.bumper);
+        let f = self.span.as_ref().map_or(1.0, |sp| {
+            (tick.saturating_sub(sp.path.start) as f64 / SPAN as f64).min(1.0)
+        });
+        let shell = (b0 + f * (b1 - b0)).max(0.0) * 1000.0;
+        match self.reading.side {
+            Some(y) => [
+                if y >= -CENTRE_BAND { shell } else { 0.0 },
+                if y <= CENTRE_BAND { shell } else { 0.0 },
+            ],
+            None => [0.0; 2],
         }
     }
 }

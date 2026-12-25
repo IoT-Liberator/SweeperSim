@@ -1889,10 +1889,8 @@ fn tick_gives_the_physics_of_the_separate_requests_bit_for_bit() {
             scene_pose: pose,
             wheels: snap.wheels,
             pulses: snap.pulses,
-            contact: snap.contact,
             bumper: snap.bumper,
             cliff: snap.cliff,
-            compression: snap.compression,
             rays: seen,
         };
         edges += want.stimuli.events.len();

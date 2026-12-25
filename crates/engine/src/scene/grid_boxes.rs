@@ -444,7 +444,7 @@ fn subtract(a: Rect, b: Rect) -> Vec<Rect> {
 
 // Point queries: the tests check the boxes with them; the engine hands the
 // boxes to the dynamics and asks it instead.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 impl Slab {
     /// Whether a map point lies inside the footprint (half-open, so two
     /// touching slabs never both claim a point).
@@ -488,7 +488,7 @@ impl Scene {
     }
 
     /// Top height and kind of the highest slab under a map point.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn surface_at(&self, x: f64, y: f64) -> Option<(f64, Kind)> {
         self.slabs
             .iter()
@@ -498,7 +498,7 @@ impl Scene {
     }
 
     /// True inside a wall or unknown footprint: space the robot cannot enter.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn blocked(&self, x: f64, y: f64) -> bool {
         self.slabs
             .iter()

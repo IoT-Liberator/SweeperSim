@@ -106,12 +106,14 @@ pub struct Snapshot {
     /// Rising encoder edges before this instant.
     pub pulses: [u64; 2],
     /// Some part of the robot touches a wall or unknown space.
+    #[cfg(test)]
     pub contact: bool,
     /// Bumper switches (bit 0 left) and floor sensors without floor (bit i
     /// for rank i) before this instant.
     pub bumper: u8,
     pub cliff: u8,
     /// Shell displacement seen by the left and right switch, mm.
+    #[cfg(test)]
     pub compression: [f64; 2],
     /// Wheels hanging past their drop switch trigger.
     #[cfg(test)]
@@ -202,7 +204,7 @@ pub enum Request {
     /// Advance the LiDAR clock through the inclusive tick.
     // Sent only by this module's tests; the engine flushes with
     // `LidarFlushSnapshot` or `Observe`.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     LidarFlush(u64),
     /// Flush LiDAR through the inclusive tick and return a full snapshot.
     LidarFlushSnapshot(u64),
@@ -221,7 +223,7 @@ pub enum Request {
     /// Return a full snapshot for JSON.
     // Sent only by this module's tests; the engine takes its snapshots with
     // `LidarFlushSnapshot` and `Tick`.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     Snapshot,
     /// Reset worker state. `keep` keeps the robot where it is and as it
     /// moves, with the span schedule, for a board that restarted; the
@@ -239,11 +241,8 @@ pub enum Request {
 #[derive(Debug, Default)]
 pub struct TickReply {
     pub captured: Option<Box<Captured>>,
-    // `stimuli` exists only in test builds and `pose` is read only by this
-    // module's tests (the `sweepersim` binary takes events and pose from other
-    // replies), `contact` and
-    // `compression` by no consumer yet: native mode adopts them with the rest
-    // of the reply.
+    // What exists only in test builds is what this module's tests compare with
+    // a [`Snapshot`]: the engine takes it from other replies.
     /// Input changes of the step taken in this tick; empty when none was.
     #[cfg(test)]
     pub stimuli: Stimuli,
@@ -251,7 +250,7 @@ pub struct TickReply {
     pub imu: Option<(([i16; 3], [i16; 3]), [f64; 3], [f64; 3])>,
     /// Axle pose in the robot's own frame, as [`Snapshot::pose`], height of
     /// the axle point, roll and pitch.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub pose: [f64; 3],
     pub z: f64,
     pub roll: f64,
@@ -262,15 +261,9 @@ pub struct TickReply {
     /// Rim speeds, m/s, and rising encoder edges so far.
     pub wheels: [f64; 2],
     pub pulses: [u64; 2],
-    /// Some part of the robot touches a wall or unknown space.
-    #[allow(dead_code)]
-    pub contact: bool,
     /// Bumper switches (bit 0 left) and floor sensors without floor.
     pub bumper: u8,
     pub cliff: u8,
-    /// Shell displacement seen by the left and right switch, mm.
-    #[allow(dead_code)]
-    pub compression: [f64; 2],
     /// Rays acquired through `now` and not yet taken, in scene coordinates.
     pub rays: Vec<lidar::Ray>,
 }

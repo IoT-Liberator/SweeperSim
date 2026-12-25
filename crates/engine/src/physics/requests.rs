@@ -149,6 +149,7 @@ impl Worker {
             #[cfg(test)]
             stimuli: Stimuli { events },
             imu,
+            #[cfg(test)]
             pose: snap.pose,
             z: snap.z,
             roll: snap.roll,
@@ -156,10 +157,8 @@ impl Worker {
             scene_pose,
             wheels,
             pulses: snap.pulses,
-            contact: snap.contact,
             bumper: snap.bumper,
             cliff: snap.cliff,
-            compression: snap.compression,
             rays,
         }
     }
@@ -280,6 +279,7 @@ impl Worker {
                 }
                 Reply::Ok
             }
+            #[cfg(test)]
             Request::LidarFlush(tick) => {
                 self.flush(tick);
                 Reply::Ok
@@ -325,6 +325,7 @@ impl Worker {
                 Reply::Ok
             }
             Request::ContactUpdate(now) => Reply::ContactUpdate(self.contact_update(now)),
+            #[cfg(test)]
             Request::Snapshot => Reply::Snapshot(self.snapshot()),
             Request::Reset { keep, edge } => {
                 if keep {
