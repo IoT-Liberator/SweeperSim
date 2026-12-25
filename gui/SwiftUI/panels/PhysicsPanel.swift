@@ -65,7 +65,7 @@ struct PhysicsPanel: View {
         VStack(spacing: 0) {
           if samples.isEmpty {
             VStack(spacing: 4) {
-              if history.dropped > 0 { dropped }
+              losses
               Text(window.end < oldest.ticks ? L.physicsHistoryFrom(time: String(format: "%.3f", Double(oldest.ticks) / Double(ticksPerMS))) : L.physicsEmptyWindow)
             }
             .foregroundStyle(.secondary)
@@ -88,9 +88,12 @@ struct PhysicsPanel: View {
         .onKeyPress(.escape) { focused = false; return .handled }
         .accessibilityHint(Text(L.physicsKeys))
       } else {
-        Text(L.physicsEmpty).foregroundStyle(.secondary)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .background(Theme.wellBackground)
+        VStack(spacing: 4) {
+          losses
+          Text(L.physicsEmpty).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.wellBackground)
       }
       Divider()
       AnalyzerPlayback(
@@ -99,9 +102,13 @@ struct PhysicsPanel: View {
     }
   }
 
-  private var dropped: some View {
-    Label(L.physicsSamplesLost(n: Int(clamping: history.dropped)), systemImage: "exclamationmark.triangle")
-      .foregroundStyle(Theme.danger)
+  @ViewBuilder private var losses: some View {
+    if history.dropped > 0 { loss(L.physicsSamplesLost(n: Int(clamping: history.dropped))) }
+    if history.eventsLost > 0 { loss(L.inspectorEventsLost(n: Int(clamping: history.eventsLost))) }
+  }
+
+  private func loss(_ text: String) -> some View {
+    Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger)
   }
 
   private func plots(_ samples: [PhysicsV1], window: PhysicsWindow) -> some View {
@@ -112,9 +119,7 @@ struct PhysicsPanel: View {
       VStack(alignment: .leading, spacing: 0) {
         HStack {
           Text(L.physicsLegend).foregroundStyle(.secondary)
-          if history.dropped > 0 {
-            dropped
-          }
+          losses
         }
         .font(.caption).padding(.leading, 6).padding(.vertical, 3)
         .help(L.physicsHelp).accessibilityHint(Text(L.physicsHelp))

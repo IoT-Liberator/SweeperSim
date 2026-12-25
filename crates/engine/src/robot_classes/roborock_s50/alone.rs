@@ -301,10 +301,6 @@ impl Alone {
             .into_iter()
             .map(|(name, value)| ValueRow::new(name, value))
             .collect();
-        let regs = half.chip.mcu.live_regs();
-        for (name, at) in [("msp", 20), ("psp", 21), ("basepri", 22)] {
-            registers.extend(regs.get(at).map(|&value| ValueRow::new(name, u64::from(value))));
-        }
         registers.push(ValueRow::new("vtor", u64::from(half.chip.mcu.periph_read(0xe000_ed08, 4))));
         for (name, value) in state_text::peripheral_words(half, true) {
             registers.extend(value.map(|value| ValueRow::new(&name, u64::from(value))));

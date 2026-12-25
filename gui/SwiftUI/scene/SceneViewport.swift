@@ -15,7 +15,7 @@ struct SceneViewport: NSViewRepresentable {
   /// Where the robot, the follow camera and the scanner's beam come from at
   /// the display's rate. Without one the scene draws the sample it is given.
   var source: PoseSource?
-  var softReader: PhysicsReader?
+  var softReader: Snapshots?
   /// The drawn figures of the robot. Its scanner height stands in for a run
   /// that has no measured one.
   var geometry: RobotGeometry?

@@ -8,9 +8,9 @@ extension SessionChecks {
   @MainActor static func checkBrushes(api: TraceLibrary, runtime: URL) throws {
     typealias P = SIMD3<Double>
     func near(_ a: P, _ b: P) { precondition(simd_distance(a, b) < 1e-8, "\(a) vs \(b)") }
-    func pose(_ t: Double, _ x: Double, yaw: Double = 0) -> TruthV1 {
+    func pose(_ t: Double, _ x: Double, yaw: Double = 0) -> BrushTruth {
       let ticks = UInt64((t * 72_000_000).rounded())
-      return TruthV1(abi: 1, run: 1, sequence: ticks / 180_000 + 1, ticks: ticks, x: x, y: 0.4,
+      return BrushTruth(run: 1, sequence: ticks / 180_000 + 1, ticks: ticks, x: x, y: 0.4,
                      yaw: yaw, z: 0.01, floorZ: 0.25)
     }
     let models = try MechanicsModel.allCases.map {
@@ -35,7 +35,7 @@ extension SessionChecks {
       }
       var path = BrushPath()
       var marks = [BrushPath.Mark]()
-      func push(_ sample: TruthV1, _ drive: BrushDrive = both) {
+      func push(_ sample: BrushTruth, _ drive: BrushDrive = both) {
         path.append(sample, drive: drive, model: model) { marks.append($0) }
       }
       push(pose(0, 0.1))
@@ -70,7 +70,7 @@ extension SessionChecks {
       push(pose(0.8, 0.55))
       push(pose(2, 0.6))
       var reset = pose(2.1, 0.7)
-      reset.epoch += 1
+      reset.run += 1
       push(reset)
       precondition(marks.isEmpty)
     }
@@ -112,26 +112,20 @@ extension SessionChecks {
     precondition(abs(stopped.main - 0.1) < 1e-8 && stopped.side == 0)
     print("BRUSH_GEOMETRY_OK 3 models, 4 hubs, widths and offsets, pivot, 18 moving chords, independent drives")
 
-    let run = LinuxRun(), output = LinuxOutput(trace: api)
+    let run = RobotRun()
     run.physics.attach(library: runtime)
     run.brushes.attach(run.physics.shared)
-    func line(_ value: String) {
-      output.consume(value)
-      run.apply(output.take())
-      precondition(run.log.last == value)
-    }
-    line("CONTROL_KEY key=A ack=false")
-    precondition(!run.brushes.requested)
-    line("CONTROL_KEY key=A ack=true")
+    func key(_ name: String) { run.brushes.request(BrushRequest(channel: "panel.key." + name)!) }
+    precondition(!run.brushes.requested && BrushRequest(channel: "panel.key.cap") == nil)
+    key("start")
     precondition(run.brushes.requested)
-    line("CONTROL_KEY key=A ack=true")
+    key("start")
     precondition(!run.brushes.requested)
-    line("CONTROL_KEY key=C ack=true")
+    key("spot")
     precondition(run.brushes.requested)
-    line("CONTROL_KEY key=B ack=true")
+    key("dock")
     precondition(!run.brushes.requested)
-    line("EXPLORE_BUTTON t_abs=120.000000 acked=True btn_field={}")
-    precondition(run.brushes.requested)
+    key("start")
     var wheels = PhysicsV1()
     precondition(BrushDrive.estimate(cleanRequested: true, wheels: wheels) == .off)
     wheels.rimL = -0.2

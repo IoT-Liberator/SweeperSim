@@ -15,8 +15,6 @@ import Foundation
   private typealias SetFlag = @convention(c) (OpaquePointer, UInt32) -> Int32
   private typealias Observe3D = @convention(c) (
     OpaquePointer, Double, Double, Double, Double, Double, Double, Double) -> Int32
-  private typealias Send = @convention(c) (OpaquePointer, UnsafePointer<UInt8>, UInt32) -> Int32
-  private typealias Receive = @convention(c) (OpaquePointer, UnsafeMutableRawPointer, UInt32) -> Int32
   private typealias Sweeps = @convention(c) (
     OpaquePointer, UInt64, UInt32, UInt64, UnsafeMutableRawPointer?, UInt32, UnsafeMutableRawPointer) -> Int32
 
@@ -24,14 +22,6 @@ import Foundation
     var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride), count: UInt32 = 0, model: UInt32 = 0
     var firstTick: UInt64 = 0, lastTick: UInt64 = 0, dropped: UInt64 = 0, sequence: UInt64 = 0
     var brushSeconds = 0.0
-  }
-
-  struct Map {
-    var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride), state: UInt32 = 0, flags: UInt32 = 0
-    var x: UInt32 = 0, y: UInt32 = 0, width: UInt32 = 0, height: UInt32 = 0
-    var routeCount: UInt32 = 0, pairCount: UInt32 = 0
-    var gridRevision: UInt64 = 0
-    var xMM = 0.0, yMM = 0.0, yaw = 0.0, angle = 0.0, tx = 0.0, ty = 0.0, rms = 0.0, peak = 0.0
   }
 
   struct Sweep {
@@ -50,37 +40,6 @@ import Foundation
     var revision: UInt64 = 0, first: UInt64 = 0, end: UInt64 = 0
   }
 
-  struct Compass {
-    var tick: UInt64 = 0, ap: UInt64 = 0
-    var gain = 0.0
-    var x: Int16 = 0, y: Int16 = 0, z: Int16 = 0
-    var addr: UInt8 = 0, meta: UInt8 = 0
-  }
-
-  struct Electrical {
-    var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride), epoch: UInt32 = 0, flags: UInt32 = 0
-    var powerCount: UInt32 = 0, available: UInt32 = 0
-    var powerTick: UInt64 = 0
-    private var values: (Float,Float,Float,Float,Float,Float,Float,Float,Float,
-                         Float,Float,Float,Float,Float,Float,Float,Float,Float)
-      = (0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
-    var first = Compass(), second = Compass()
-    var power: [Float] { withUnsafeBytes(of: values) { Array($0.bindMemory(to: Float.self)) } }
-  }
-
-  /// `SweeperSimViewRoomsV1` and `SweeperSimViewRoomLabelV1` (view.h).
-  struct Rooms {
-    var abi: UInt32 = 1, size = UInt32(MemoryLayout<Self>.stride)
-    var x: UInt32 = 0, y: UInt32 = 0, width: UInt32 = 0, height: UInt32 = 0, count: UInt32 = 0, reserved: UInt32 = 0
-    var revision: UInt64 = 0
-  }
-  struct RoomLabel {
-    var id: UInt32 = 0, column: UInt32 = 0, row: UInt32 = 0, cells: UInt32 = 0
-  }
-  private typealias ReadRooms = @convention(c) (
-    OpaquePointer, UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>?, UInt32, UnsafeMutableRawPointer?, UInt32
-  ) -> Int32
-
   private let library: UnsafeMutableRawPointer
   private let view: OpaquePointer
   private let free: Free
@@ -94,12 +53,6 @@ import Foundation
   private let observe3D: Observe3D?
   private let sweeps: Sweeps?
   private let brushTime: Cursor?
-  private let mapLine, clockLine: Send?
-  private let map: Read?
-  private let cells, route: Receive?
-  private let mapRoomsCall: ReadRooms?
-  private let telemetry: Send?
-  private let electrical: Read?
 
   init?(library engine: URL, packaged: URL? = ViewRuntime.bundled) {
     let url = packaged ?? engine
@@ -125,14 +78,6 @@ import Foundation
     observe3D = symbol("observe_3d", Observe3D.self)
     sweeps = symbol("sweeps", Sweeps.self)
     brushTime = symbol("brush_time", Cursor.self)
-    mapLine = symbol("map_line", Send.self)
-    clockLine = symbol("clock_line", Send.self)
-    map = symbol("map", Read.self)
-    cells = symbol("cells", Receive.self)
-    route = symbol("route", Receive.self)
-    mapRoomsCall = symbol("map_rooms", ReadRooms.self)
-    telemetry = symbol("telemetry", Send.self)
-    electrical = symbol("electrical", Read.self)
   }
 
   deinit {
@@ -188,7 +133,7 @@ import Foundation
   var hasBrushes: Bool { cleaning != nil && cleanCommand != nil && observe3D != nil && sweeps != nil && brushTime != nil }
   @discardableResult func command(_ code: UInt32 = 0) -> Bool { cleanCommand?(view, code) == 1 }
   func request(_ enabled: Bool) { _ = cleaning?(view, enabled ? 1 : 0) }
-  func observe(_ sample: TruthV1) {
+  func observe(_ sample: BrushTruth) {
     _ = observe3D?(view, Double(sample.ticks) / 72_000_000, sample.x, sample.y, sample.yaw,
                    sample.floorZ + sample.z, sample.roll, sample.pitch)
   }
@@ -203,61 +148,5 @@ import Foundation
     range = SweepRange()
     let capacity = UInt32(buffer.count)
     return Int(sweeps(view, tick, UInt32(side), offset, &buffer, capacity, &range))
-  }
-
-  var hasMap: Bool { mapLine != nil && clockLine != nil && map != nil && cells != nil && route != nil }
-  @discardableResult func line(_ value: String, clock: Bool = false) -> Bool {
-    guard let send = clock ? clockLine : mapLine else { return false }
-    var text = value
-    return text.withUTF8 { bytes in
-      guard let address = bytes.baseAddress else { return false }
-      return send(view, address, UInt32(bytes.count)) >= 0
-    }
-  }
-  func mapState() -> Map? {
-    var value = Map()
-    guard let map, map(view, &value) >= 0, value.abi == 1 else { return nil }
-    return value
-  }
-  func grid(count: Int) -> [UInt8]? {
-    guard let cells, count > 0 else { return nil }
-    var result = [UInt8](repeating: 0, count: count)
-    return cells(view, &result, UInt32(count)) == count ? result : nil
-  }
-  /// The robot's rooms: their box and, when `after` is not the current
-  /// revision, the cells and the labels. nil when the library has none.
-  func rooms(after revision: UInt64) -> (info: Rooms, cells: [UInt8], labels: [RoomLabel])? {
-    guard let mapRoomsCall else { return nil }
-    var info = Rooms()
-    guard mapRoomsCall(view, &info, nil, 0, nil, 0) == 0, info.abi == 1 else { return nil }
-    guard info.revision != revision, info.count > 0, info.width <= 1024, info.height <= 1024, info.count <= 31
-    else { return (info, [], []) }
-    var cells = [UInt8](repeating: 0, count: Int(info.width) * Int(info.height))
-    var labels = [RoomLabel](repeating: RoomLabel(), count: Int(info.count))
-    let capacity = UInt32(cells.count), labelCapacity = UInt32(labels.count)
-    let status = labels.withUnsafeMutableBytes { bytes in
-      mapRoomsCall(view, &info, &cells, capacity, bytes.baseAddress, labelCapacity)
-    }
-    return status == 0 ? (info, cells, labels) : nil
-  }
-  func path(count: Int) -> [SIMD2<Double>]? {
-    guard count > 0 else { return [] }
-    guard let route else { return nil }
-    var result = [SIMD2<Float>](repeating: .zero, count: count)
-    guard route(view, &result, UInt32(count)) == count else { return nil }
-    return result.map { SIMD2<Double>($0) }
-  }
-
-  /// Explicitly supplied local archive bytes. No file is opened by the view.
-  func ingest(_ data: Data) -> Electrical? {
-    guard let telemetry, let electrical else { return nil }
-    if !data.isEmpty {
-      guard let count = UInt32(exactly: data.count), data.withUnsafeBytes({ bytes in
-        telemetry(view, bytes.baseAddress!.assumingMemoryBound(to: UInt8.self), count)
-      }) >= 0 else { return nil }
-    }
-    var state = Electrical()
-    guard electrical(view, &state) >= 0, state.abi == 1 else { return nil }
-    return state
   }
 }

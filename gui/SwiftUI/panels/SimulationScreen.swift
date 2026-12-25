@@ -5,7 +5,7 @@ import SwiftUI
 /// dock below. The right column is the window's inspector.
 struct SimulationScreen: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
 
   private let minDock = 120.0
   @State private var dragStart: Double?
@@ -60,7 +60,7 @@ struct SimulationScreen: View {
 
 struct ScenePane: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject var lens: SceneCamera
   /// Where the robot, the follow camera and the scanner's beam are drawn from.
   @State private var source = PoseSource()
@@ -83,7 +83,7 @@ private func clampZoom(_ z: Double) -> Double { min(6, max(0.65, z)) }
 
 /// Freeze the view where the render loop last put it. The POSE sample alone can
 /// be several frames behind the robot on screen.
-@MainActor private func displayedCentre(_ run: LinuxRun, _ source: PoseSource) -> SIMD2<Double>? {
+@MainActor private func displayedCentre(_ run: RobotRun, _ source: PoseSource) -> SIMD2<Double>? {
   guard let p = run.livePose else { return nil }
   return source.presented.map { SIMD2($0.x, $0.y) } ?? SIMD2(p.x, p.y)
 }
@@ -92,7 +92,7 @@ private func clampZoom(_ z: Double) -> Double { min(6, max(0.65, z)) }
 /// built for every sample of the robot and its scanner.
 private struct SceneContent: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject var lens: SceneCamera
   let source: PoseSource
   @GestureState private var drag = CGSize.zero
@@ -106,7 +106,7 @@ private struct SceneContent: View {
   var body: some View {
     if let sceneFile = ui.sceneFile {
       GeometryReader { proxy in
-        let _ = source.attach(run.truth)
+        let _ = source.attach(run.snapshots)
         let _ = source.push(pose, scene: "\(sceneFile.source) \(run.robot.value)")
         let at = pose ?? sceneFile.start
         let camera = camera(sceneFile, proxy.size)
@@ -119,7 +119,7 @@ private struct SceneContent: View {
             emitted: history.last?.tick ?? 0,
             showRays: ui.showLidar, showHits: ui.showLidar, showTrail: ui.showTrail,
             active: ui.screen == .simulation, source: source,
-            softReader: run.physicsReader, geometry: try? ui.geometry.get(),
+            softReader: run.snapshots, geometry: try? ui.geometry.get(),
             robotMap: ui.showRobotMap ? .init(model: run.robotMap, revision: run.robotMapRevision) : nil,
             brushes: run.brushes, showMainBrush: ui.showMainBrush, showSideBrush: ui.showSideBrush
           )
@@ -223,7 +223,7 @@ private struct SceneContent: View {
 /// the robot's own map.
 private struct SceneOverlays: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject var lens: SceneCamera
   let source: PoseSource
 
@@ -292,7 +292,7 @@ private struct SceneOverlays: View {
 
 private struct LayerChips: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
 
   var body: some View {
     GlassEffectContainer(spacing: 6) {
@@ -354,7 +354,7 @@ private struct LayerChips: View {
 }
 
 private struct ZoomControls: View {
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject var lens: SceneCamera
   let source: PoseSource
 
@@ -425,7 +425,7 @@ private struct ZoomControls: View {
 /// with the scene.
 struct RobotMapInset: View {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
   @State private var comparing = false
 
   var body: some View {

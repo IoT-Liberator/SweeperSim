@@ -57,7 +57,7 @@ struct SessionRequest: Equatable, Sendable {
   /// The bench samples this often, in virtual milliseconds.
   private static let benchSample = 20
 
-  func configuration(pace: Double, recordDescriptor: Int32?) throws -> Data {
+  func configuration(pace: Double, record: RunRecording?) throws -> Data {
     var json: [String: Any] = [
       "robot": robot, "scene": scene.path, "slots": slots.mapValues(\.json),
       "pace": pace == 0 ? "maximum" : pace as Any, "map_saving": mapSaving,
@@ -68,16 +68,10 @@ struct SessionRequest: Equatable, Sendable {
     json["host"] = host
     if seconds > 0 { json["end_ns"] = UInt64(seconds * 1e9) }
     if kind == .bench { json["signal_interval_ms"] = Self.benchSample }
-    json["record_descriptor"] = recordDescriptor
+    json["record_descriptor"] = record?.telemetryDescriptor
+    json["events_descriptor"] = record?.eventsDescriptor
     return try JSONSerialization.data(withJSONObject: json)
   }
-}
-
-/// A `sweepersim_pose_v1` row: where the robot truly is, in scene metres and
-/// radians at a virtual time.
-struct PoseRow: Equatable, Sendable {
-  var ns: UInt64 = 0
-  var x = 0.0, y = 0.0, yaw = 0.0
 }
 
 /// Where a run stands, as every command replies.
@@ -127,9 +121,9 @@ private struct EngineRefusal: LocalizedError {
   let errorDescription: String?
 }
 
-/// One run of the engine, through the five functions of `session.h`. Commands
-/// come from one thread at a time and the text from another; both may wait, so
-/// neither is the main thread.
+/// One run of the engine, through the functions of `session.h`. Commands come
+/// from one thread at a time, `wait` and `read` from a thread of their own;
+/// all may wait, so none is the main thread.
 final class EngineSession: @unchecked Sendable {
   private typealias Write = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int) -> Void
   private typealias Open = @convention(c) (
@@ -138,6 +132,7 @@ final class EngineSession: @unchecked Sendable {
   private typealias Command = @convention(c) (
     OpaquePointer, UnsafePointer<CChar>, Write, UnsafeMutableRawPointer?
   ) -> Int32
+  private typealias Wait = @convention(c) (OpaquePointer, UInt64, UnsafeMutablePointer<UInt64>) -> Int32
   private typealias Read = @convention(c) (
     OpaquePointer, UInt32, UInt64, UnsafeMutableRawPointer, UInt32, UnsafeMutablePointer<UInt64>
   ) -> Int32
@@ -152,17 +147,14 @@ final class EngineSession: @unchecked Sendable {
   private let library: NativeRuntime
   private let handle: OpaquePointer
   private let commandCall: Command
+  private let waitCall: Wait
   private let readCall: Read
   private let closeCall: Close
-  private var cursor: UInt64 = 0
-  private var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-  private var poseCursor: UInt64 = 0, trailRevision: UInt64 = 0
-  private var poseRows = [PoseRow](repeating: PoseRow(), count: 256)
-  private lazy var trailRows = [CGPoint](repeating: .zero, count: LinuxTrail.limit)
 
   init(_ library: NativeRuntime, configuration: Data) throws {
     let open = try library.symbol("sweepersim_open_v1", as: Open.self)
     commandCall = try library.symbol("sweepersim_command_v1", as: Command.self)
+    waitCall = try library.symbol("sweepersim_wait_v1", as: Wait.self)
     readCall = try library.symbol("sweepersim_read_v1", as: Read.self)
     closeCall = try library.symbol("sweepersim_close_v1", as: Close.self)
     var made: OpaquePointer?
@@ -194,41 +186,50 @@ final class EngineSession: @unchecked Sendable {
     return try JSONDecoder().decode(SessionReply.self, from: reply)
   }
 
-  /// Rows of `kind` after `cursor`, which moves on. `rows` holds them.
-  private func fill<Row>(_ kind: UInt32, _ cursor: inout UInt64, _ rows: inout [Row]) throws -> Int {
+  /// Wait until there may be something new; false once the run has ended and
+  /// nothing has come since. `news` is 0 at first.
+  func wait(_ news: inout UInt64) throws -> Bool {
+    var now = news
+    let status = waitCall(handle, news, &now)
+    guard status >= 0 else { throw EngineRefusal(errorDescription: L.errorLiveStream) }
+    news = now
+    return status == 1
+  }
+
+  /// One read of `kind` after `cursor`, which moves on: how many rows are in
+  /// `rows`, and how many of a history were lost before them.
+  private func read<Row>(_ kind: UInt32, _ cursor: inout UInt64, _ rows: inout [Row]) throws -> (count: Int, lost: Int) {
     var next = cursor
     let count = rows.withUnsafeMutableBytes {
       readCall(handle, kind, cursor, $0.baseAddress!, UInt32($0.count / MemoryLayout<Row>.stride), &next)
     }
     guard count >= 0 else { throw EngineRefusal(errorDescription: L.errorLiveStream) }
+    let lost = next >= cursor &+ UInt64(count) ? Int(next - cursor - UInt64(count)) : 0
     cursor = next
-    return Int(count)
+    return (Int(count), lost)
   }
 
-  /// The newest pose the run has told since the last call, without waiting.
-  func newestPose() throws -> PoseRow? {
-    var newest: PoseRow?
-    while true {
-      let count = try fill(2, &poseCursor, &poseRows)
-      if count > 0 { newest = poseRows[count - 1] }
-      if count < poseRows.count { return newest }
+  /// Every row of a history since the last call, a buffer at a time, and how
+  /// many were lost. It ends where the history stood, more or less: a run that
+  /// writes on does not hold the reader here.
+  func history<Row>(_ kind: UInt32, _ cursor: inout UInt64, _ buffer: inout [Row], _ take: (ArraySlice<Row>) -> Void)
+    throws -> Int
+  {
+    var lost = 0
+    for _ in 0..<64 {
+      let taken = try read(kind, &cursor, &buffer)
+      lost += taken.lost
+      if taken.count > 0 { take(buffer[..<taken.count]) }
+      if taken.count < buffer.count { break }
     }
+    return lost
   }
 
-  /// The whole trail of the poses if it has changed since the last call.
-  func changedTrail() throws -> [CGPoint]? {
-    let count = try fill(3, &trailRevision, &trailRows)
-    return count > 0 ? Array(trailRows[..<count]) : nil
-  }
-
-  /// The next part of the run's text, waiting for it; nil once it has ended.
-  func read() throws -> Data? {
-    var next = cursor
-    let count = buffer.withUnsafeMutableBytes {
-      readCall(handle, 1, cursor, $0.baseAddress!, UInt32($0.count), &next)
-    }
-    guard count >= 0 else { throw EngineRefusal(errorDescription: L.errorLiveStream) }
-    cursor = next
-    return count == 0 ? nil : Data(buffer[..<Int(count)])
+  /// A latest state if it has changed since `revision`: its rows, none
+  /// included; nil while it has not.
+  func latest<Row>(_ kind: UInt32, _ revision: inout UInt64, _ buffer: inout [Row]) throws -> ArraySlice<Row>? {
+    let before = revision
+    let taken = try read(kind, &revision, &buffer)
+    return revision == before ? nil : buffer[..<taken.count]
   }
 }

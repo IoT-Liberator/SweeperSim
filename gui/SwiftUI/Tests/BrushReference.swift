@@ -22,7 +22,7 @@ struct BrushPath {
 
   private struct Pose {
     let origin, forward, left: Point
-    init(_ a: TruthV1, _ b: TruthV1, _ f: Double) {
+    init(_ a: BrushTruth, _ b: BrushTruth, _ f: Double) {
       func mix(_ x: Double, _ y: Double) -> Double { x + (y - x) * f }
       let yaw = mix(a.yaw, b.yaw), roll = mix(a.roll, b.roll), pitch = mix(a.pitch, b.pitch)
       let x = Point(cos(yaw), sin(yaw), 0), y = Point(-x.y, x.x, 0), z = Point(0, 0, 1)
@@ -45,14 +45,14 @@ struct BrushPath {
     }
   }
 
-  private var previous: TruthV1?
+  private var previous: BrushTruth?
   private var drive = BrushDrive.off
   private var elapsed = (main: 0.0, side: 0.0)
 
   /// Project the floor trace's motor-on clock to the latest display sample.
   /// A completed span is counted by append, never by the render loop.
   func brushTimes(at frame: PhysicsV1) -> (main: Double, side: Double) {
-    guard let previous, frame.run == previous.run, frame.epoch == previous.epoch,
+    guard let previous, frame.run == previous.run,
       frame.ticks > previous.ticks else { return elapsed }
     let next = BrushDrive.estimate(cleanRequested: true, wheels: frame)
     let dt = Double(frame.ticks - previous.ticks) / 72_000_000
@@ -66,9 +66,9 @@ struct BrushPath {
   }
 
   mutating func append(
-    _ b: TruthV1, drive next: BrushDrive, model: BrushModel, emit: (Mark) -> Void
+    _ b: BrushTruth, drive next: BrushDrive, model: BrushModel, emit: (Mark) -> Void
   ) {
-    guard let a = previous, a.run == b.run, a.epoch == b.epoch else {
+    guard let a = previous, a.run == b.run else {
       previous = b
       drive = next
       return

@@ -17,7 +17,10 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-use sweepersim_engine::{host::EngineHost, session::*};
+use sweepersim_engine::{
+    host::{AppSession, EngineHost, ValueRow},
+    session::*,
+};
 
 const MS: u64 = 1_000_000;
 
@@ -336,4 +339,28 @@ fn without_the_stand_in_the_link_carries_only_what_is_sent() {
     assert_eq!(code, Some(0), "{said}");
     assert_eq!(heard(&events), 1, "{said}");
     assert!(events.contains("\"channel\":\"mcu.usart2.tx\",\"bytes\":\"c3\""), "{said}");
+}
+
+#[test]
+fn the_row_of_registers_gives_addresses() {
+    let temp = Scratch::new();
+    let image = temp.0.join("mcu.bin");
+    fs::write(&image, echo()).unwrap();
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/room.json");
+    let slots = [(SlotId("mcu".into()), SlotImage::Custom { artifacts: ImageArtifacts::Raw(image) })].into();
+    let config = AppSession::config("roborock_s50", scene, slots).unwrap();
+    let run = AppSession::open(config, Default::default(), None).unwrap();
+    run.start().unwrap();
+    let mut rows = vec![ValueRow::default(); 64];
+    let count = run.registers(0, &mut rows).unwrap().count;
+    let registers: Vec<(String, u64)> = rows[..count]
+        .iter()
+        .map(|row| (row.name.iter().take_while(|&&c| c != 0).map(|&c| c as u8 as char).collect(), row.value))
+        .collect();
+    let value = |name: &str| registers.iter().find(|(n, _)| n == name).map(|(_, value)| *value);
+    // The echo's reset vector is 0x0800_0009: its first instruction, in Thumb state.
+    assert_eq!((value("pc"), value("sp"), value("msp")), (Some(0x0800_0008), Some(0x2001_0000), Some(0x2001_0000)));
+    let core: Vec<&str> = registers[..23].iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(core[13..], ["sp", "lr", "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri"]);
+    run.stop().unwrap();
 }

@@ -16,7 +16,7 @@ extension FocusedValues {
 /// view switching and the analyzer's domain toggles.
 struct RobotCommands: Commands {
   @ObservedObject var ui: RobotUI
-  let run: LinuxRun
+  let run: RobotRun
   @ObservedObject var analyzer: AnalyzerState
   @FocusedValue(\.textEntryActive) private var typing
 
@@ -76,7 +76,7 @@ struct SceneCommands: Commands {
   @ObservedObject var scenes: SceneLibrary
   /// Nil while the app is still reading the robots. The items are there all the
   /// same: a menu that starts empty is not shown later either.
-  let run: LinuxRun?
+  let run: RobotRun?
   private var fixed: Bool { run?.running != false }
 
   private var choice: Binding<URL?> {
