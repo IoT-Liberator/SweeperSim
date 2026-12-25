@@ -4,14 +4,14 @@
 
 use super::options::{Origin, RunSpec, START_PRESS_AT};
 use super::{exit, Exit};
-use sweepersim_engine::host::{json, offered_firmware, read_firmware, robot_facts, scene_berth, request_board_features, robot_model, EngineHost, HostSettings};
+use sweepersim_engine::host::{json, verdict, Closing, EventFile, offered_firmware, read_firmware, robot_facts, scene_berth, request_board_features, robot_model, EngineHost, HostSettings};
 use sweepersim_engine::session::*;
 use sweepersim_engine::derived::{Berth, Travel};
 use std::{
     collections::BTreeMap,
     fs::File,
     io::{self, BufWriter, Write},
-    num::{NonZeroU64, NonZeroUsize},
+    num::NonZeroU64,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -129,10 +129,7 @@ fn create_file(path: &PathBuf) -> Result<BufWriter<File>, Exit> {
 }
 
 struct Output {
-    out: Box<dyn Write>,
-    cursor: Option<Cursor>,
-    written: u64,
-    skipped: u64,
+    file: EventFile<Box<dyn Write>>,
     moved: Moved,
 }
 
@@ -158,36 +155,20 @@ impl Moved {
     }
 }
 
-impl Output {
-    fn line(&mut self, text: &str) -> Result<(), Exit> {
-        writeln!(self.out, "{text}").map_err(|e| exit(3, format!("run failure: writing events: {e}")))
-    }
+fn failure(why: impl std::fmt::Display) -> Exit {
+    exit(3, format!("run failure: {why}"))
+}
 
+impl Output {
     /// Write every event published since the last call.
     fn drain(&mut self, session: &dyn Session, key: SessionKey) -> Result<(), Exit> {
-        loop {
-            let query = EventQuery {
-                since: self.cursor,
-                from: None,
-                before: None,
-                filter: EventFilter::default(),
-                limit: NonZeroUsize::new(4096).unwrap(),
-                max_bytes: NonZeroUsize::new(64 << 20).unwrap(),
-            };
-            let page = session.events(key, query).map_err(|e| exit(3, format!("run failure: reading events: {e}")))?;
-            self.skipped += page.skipped;
-            for entry in &page.items {
-                if let Event::Truth(truth) = &entry.event {
-                    self.moved.to(entry.stamp.time, truth.pose);
-                }
-                self.line(&json::event(entry))?;
-                self.written += 1;
+        let moved = &mut self.moved;
+        let seen = |entry: &EventEntry| {
+            if let Event::Truth(truth) = &entry.event {
+                moved.to(entry.stamp.time, truth.pose);
             }
-            self.cursor = Some(page.next);
-            if !page.more {
-                return Ok(());
-            }
-        }
+        };
+        self.file.take(session, key, seen).map_err(failure)
     }
 }
 
@@ -216,44 +197,34 @@ fn run_inner(spec: RunSpec) -> Result<Exit, Exit> {
     let (host, session) = open_session(&spec, &config, observer)?;
     let info = session.info().map_err(admission)?;
     let key = info.key;
-    let mut output = Output { out, cursor: None, written: 0, skipped: 0, moved: moved(&config, session.as_ref(), key)? };
-    let header = header_line(&config, &info, end);
-    output.line(&header)?;
+    let moved = moved(&config, session.as_ref(), key)?;
+    let file = EventFile::begin(out, &info).map_err(|e| failure(format!("writing events: {e}")))?;
+    let mut output = Output { file, moved };
 
     let result = drive(&spec, session.as_ref(), key, end, &mut output);
     // Whatever happened, publish what was recorded and close the session.
     let drained = output.drain(session.as_ref(), key);
-    let final_info = session.info().ok();
-    let whole = session.metrics(key, MetricsQuery::Run).ok();
-    let last = session.metrics(key, MetricsQuery::Latest).ok();
+    let closing = Closing::of(session.as_ref(), key);
     let _ = host.destroy(key);
+    let (written, skipped) = output.file.counts();
     let (code, message, report) = match (result, drained) {
         (Err(exit), _) | (Ok(_), Err(exit)) => (exit.code, exit.message, None),
-        (Ok(report), Ok(())) => classify(&report, end, output.skipped),
+        (Ok(report), Ok(())) => {
+            let (code, message) = verdict(&report, end, skipped);
+            (code, message, Some(report))
+        }
     };
+    let _ = output.file.end(key, &closing, report.as_ref(), (code, &message));
+    let Closing { info: last_info, whole, .. } = closing;
     let wall = whole.as_ref().map_or(0.0, |m| m.wall_ns as f64 / 1e9);
-    let virtual_s = final_info.as_ref().map_or(0.0, |i| i.clock.committed.0 as f64 / 1e9);
-    let ratio = whole.as_ref().and_then(|m| m.real_time_ratio);
-    let summary = summary_line(&Ended {
-        key,
-        info: final_info.as_ref(),
-        report: report.as_ref(),
-        whole: whole.as_ref(),
-        last: last.as_ref(),
-        output: &output,
-        code,
-        message: &message,
-    });
-    let _ = output.line(&summary);
-    let _ = output.out.flush();
-    let rate = ratio.map_or("n/a".into(), |r| format!("{r:.2}x"));
+    let virtual_s = last_info.as_ref().map_or(0.0, |i| i.clock.committed.0 as f64 / 1e9);
+    let rate = whole.as_ref().and_then(|m| m.real_time_ratio).map_or("n/a".into(), |r| format!("{r:.2}x"));
     eprintln!(
-        "sweepersim: {} session {}: {}; {virtual_s:.3} s virtual in {wall:.3} s wall ({rate}); {}; {} events; exit {code}: {message}",
-        final_info.as_ref().map_or("?", |i| json::mode(i.mode)),
+        "sweepersim: {} session {}: {}; {virtual_s:.3} s virtual in {wall:.3} s wall ({rate}); {}; {written} events; exit {code}: {message}",
+        last_info.as_ref().map_or("?", |i| json::mode(i.mode)),
         key.id.serial(),
         report.as_ref().map_or_else(|| "no stop report".into(), stop_summary),
         output.moved.words(),
-        output.written,
     );
     Ok(Exit { code, message })
 }
@@ -313,71 +284,6 @@ fn with_options(error: SessionError, spec: &RunSpec) -> Exit {
         };
     }
     refused
-}
-
-/// The first output record: what the session is.
-fn header_line(config: &SessionConfig, info: &SessionInfo, end: Option<VirtualTime>) -> String {
-    let key = info.key;
-    json::Object::new()
-        .str("record", "session")
-        .int("id", key.id.serial())
-        .int("generation", key.generation.0)
-        .str("mode", json::mode(info.mode))
-        .str("robot", &config.robot.id)
-        .str("scene", &config.scene.asset.to_string_lossy())
-        .opt("end_ns", end.map(|t| t.0.to_string()))
-        .raw("pace", &json::pace(config.pace))
-        .str("coupling", if config.coupling == Coupling::Serial { "serial" } else { "parallel" })
-        .int("seed", config.seed)
-        .raw("capabilities", &json::capabilities(&info.capabilities))
-        .finish()
-}
-
-/// What a finished run left for its last record.
-struct Ended<'a> {
-    key: SessionKey,
-    info: Option<&'a SessionInfo>,
-    report: Option<&'a StopReport>,
-    whole: Option<&'a MetricsInterval>,
-    last: Option<&'a MetricsInterval>,
-    output: &'a Output,
-    code: i32,
-    message: &'a str,
-}
-
-/// The last output record.
-fn summary_line(ended: &Ended) -> String {
-    let &Ended { key, info: final_info, report, whole, last, output, code, message } = ended;
-    let wall = whole.map_or(0.0, |m| m.wall_ns as f64 / 1e9);
-    let virtual_s = final_info.map_or(0.0, |i| i.clock.committed.0 as f64 / 1e9);
-    let ratio = whole.and_then(|m| m.real_time_ratio);
-    json::Object::new()
-        .str("record", "summary")
-        .int("id", key.id.serial())
-        .str("state", final_info.map_or("unknown", |i| json::state(i.state)))
-        .opt("stop", report.map(json::stop))
-        .num("virtual_s", virtual_s)
-        .num("wall_s", wall)
-        .opt("real_time_ratio", ratio.map(json::number))
-        .opt("run", whole.map(json::metrics))
-        .opt("last_interval", last.map(json::metrics))
-        .int("events_written", output.written)
-        .int("events_skipped", output.skipped)
-        .int("exit_code", code)
-        .str("exit", message)
-        .finish()
-}
-
-fn classify(report: &StopReport, end: Option<VirtualTime>, skipped: u64) -> (i32, String, Option<StopReport>) {
-    let reached = matches!(report.reason, StopReason::End | StopReason::Deadline)
-        && end.is_none_or(|end| report.clock.committed >= end);
-    let (code, message) = match &report.reason {
-        StopReason::Failed(error) => (3, format!("run failure: {error}")),
-        _ if skipped > 0 => (3, format!("run failure: {skipped} events were evicted before they were written")),
-        _ if reached => (0, "success".into()),
-        reason => (1, format!("deadline not reached: {}", json::stop_reason(reason))),
-    };
-    (code, message, Some(report.clone()))
 }
 
 /// Start, run to the deadline, and return the final stop report.

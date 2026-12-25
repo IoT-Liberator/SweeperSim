@@ -10,7 +10,7 @@
 //! and a run waits for none of them.
 
 use crate::{
-    host::{rows::*, PhysicsV1, RobotLiveV1, TruthV1},
+    host::{rows::*, verdict, Closing, EventFile, PhysicsV1, RobotLiveV1, TruthV1},
     host::{board_slots, derived_state::Derived, feed::Feed, handle::Handle, latest::Latest, Attach, EngineHost, HostSettings, Taken},
     observe::readouts::Readouts,
     observe::telemetry,
@@ -31,6 +31,7 @@ use std::{
         atomic::{AtomicBool, AtomicU32, Ordering},
         Arc, Condvar, Mutex, MutexGuard,
     },
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
@@ -186,6 +187,25 @@ impl Drop for RunText {
     }
 }
 
+/// Write the run's events into `file` as they come, and its end.
+fn record(
+    mut file: EventFile<Box<dyn Write + Send>>,
+    session: &Handle,
+    key: SessionKey,
+    end: Option<VirtualTime>,
+) -> Result<(), String> {
+    let mut news = 0;
+    while let Some(now) = session.shared().pulse.wait(news) {
+        news = now;
+        file.take(session, key, |_| {})?;
+    }
+    file.take(session, key, |_| {})?;
+    let closing = Closing::of(session, key);
+    let report = closing.info.as_ref().and_then(|info| info.last_stop.clone()).ok_or("the run ended without a report")?;
+    let (code, message) = verdict(&report, end, file.counts().1);
+    file.end(key, &closing, Some(&report), (code, &message)).map_err(|e| format!("writing events: {e}"))
+}
+
 /// The latest states that the session makes when they are read.
 #[derive(Default)]
 struct States {
@@ -231,6 +251,8 @@ pub struct AppSession {
     config: SessionConfig,
     map: crate::host::MapRequest,
     telemetry: Mutex<Option<telemetry::Writer>>,
+    /// Writes the recording of the run's events.
+    events: Mutex<Option<JoinHandle<Result<(), String>>>>,
     /// Where the run stood when it was stopped.
     ended: Mutex<Option<RunState>>,
     /// The run towards a [`Milestone`], while one may be under way.
@@ -330,6 +352,7 @@ impl AppSession {
             feed: Mutex::new(feed),
             map,
             telemetry: Mutex::new(writer),
+            events: Mutex::new(None),
             ended: Mutex::new(None),
             awaited: Mutex::new(None),
             trace_from_start: AtomicBool::new(false),
@@ -552,6 +575,23 @@ impl AppSession {
         Ok(RunState { state: info.state, ns: info.clock.committed.0, error })
     }
 
+    /// Record the run into `out`, as the command line writes its output. It is
+    /// asked before the start, and closed by [`stop`](Self::stop).
+    pub fn record_events(&self, out: Box<dyn Write + Send>) -> Result<(), String> {
+        let info = self.info()?;
+        if info.state != SessionState::Created {
+            return Err("a run is recorded from its start".into());
+        }
+        let file = EventFile::begin(out, &info).map_err(|e| format!("writing events: {e}"))?;
+        let (session, key, end) = (self.session.clone(), info.key, info.config.end);
+        let writer = std::thread::Builder::new()
+            .name("sweepersim-events".into())
+            .spawn(move || record(file, &session, key, end))
+            .map_err(|e| e.to_string())?;
+        *lock(&self.events) = Some(writer);
+        Ok(())
+    }
+
     /// Load the robot and stand paused at time zero.
     pub fn start(&self) -> Result<(), String> {
         let key = self.info()?.key;
@@ -710,11 +750,18 @@ impl AppSession {
         Ok(ended)
     }
 
-    /// Destroy the session and close the recording it was writing.
+    /// Destroy the session, which has stopped, and close the recordings it was
+    /// writing.
     fn finish(&self, key: SessionKey) -> Result<(), String> {
+        // Nothing follows: the recording takes what there is and ends.
+        self.session.shared().pulse.end();
+        let writer = lock(&self.events).take();
+        let events = writer.map_or(Ok(()), |writer| {
+            writer.join().unwrap_or_else(|_| Err("the events' writer panicked".into()))
+        });
         self.host.destroy(key).sentence()?;
         let writer = lock(&self.telemetry).take();
-        writer.map_or(Ok(()), telemetry::Writer::finish)
+        writer.map_or(Ok(()), telemetry::Writer::finish).and(events)
     }
 }
 
@@ -724,6 +771,7 @@ impl Drop for AppSession {
         self.text.set(|held| held.abandoned = true);
         if let Ok(info) = self.session.info() {
             if self.host.session(info.key.id).is_ok() {
+                let _ = self.session.stop(info.key);
                 let _ = self.finish(info.key);
             }
         }

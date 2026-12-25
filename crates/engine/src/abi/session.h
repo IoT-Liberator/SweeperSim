@@ -80,7 +80,9 @@ int32_t sweepersim_catalog_v1(const char *extra_json, const char *examples_json,
      "end_ns": virtual time at which the run ends (optional),
      "signal_interval_ms": interval of samples (optional),
      "record_descriptor": writable file descriptor for telemetry, duplicated
-             before the call returns (optional, not on Windows)
+             before the call returns (optional, not on Windows),
+     "events_descriptor": the same for the recording of the run: the lines of
+             JSON the command line writes, complete once "stop" has answered
    } */
 int32_t sweepersim_open_v1(const char *config_json, sweepersim_session **session,
     sweepersim_write refusal, void *user);

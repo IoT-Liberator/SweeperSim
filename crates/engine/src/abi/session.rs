@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     ffi::{c_char, c_int, c_void, CStr},
+    fs::File,
+    io::BufWriter,
     num::NonZeroU64,
     panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
@@ -96,24 +98,29 @@ fn pace(value: &Value) -> Result<Pace, String> {
     }
 }
 
-/// The caller's file to record into, where one is given.
-fn recording(config: &Value, board: bool) -> Result<Option<Recording>, String> {
-    let Some(descriptor) = config["record_descriptor"].as_i64() else { return Ok(None) };
+/// The caller's file named by `key` of the configuration, where one is given.
+fn descriptor(config: &Value, key: &str) -> Result<Option<File>, String> {
+    let Some(descriptor) = config[key].as_i64() else { return Ok(None) };
     #[cfg(unix)]
     {
         use std::os::fd::BorrowedFd;
         let descriptor = i32::try_from(descriptor).ok().filter(|d| *d >= 0).ok_or("no such file")?;
         // SAFETY: the caller lends an open descriptor for this call.
         let file = unsafe { BorrowedFd::borrow_raw(descriptor) }.try_clone_to_owned().map_err(|e| e.to_string())?;
-        // Power is recorded from an emulated board, where the launch asks.
-        let power = board && std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1");
-        Ok(Some(Recording { file: file.into(), power }))
+        Ok(Some(file.into()))
     }
     #[cfg(not(unix))]
     {
-        let _ = (descriptor, board);
+        let _ = descriptor;
         Err("this system takes no descriptor to record into".into())
     }
+}
+
+/// The telemetry file, where one is given.
+fn recording(config: &Value, board: bool) -> Result<Option<Recording>, String> {
+    // Power is recorded from an emulated board, where the launch asks.
+    let power = board && std::env::var_os("SWEEPERSIM_TELEMETRY_POWER").is_some_and(|v| v == "1");
+    Ok(descriptor(config, "record_descriptor")?.map(|file| Recording { file, power }))
 }
 
 fn open(config: &Value) -> Result<AppSession, String> {
@@ -137,7 +144,12 @@ fn open(config: &Value) -> Result<AppSession, String> {
         unicorn_worker: optional("unicorn_worker"),
     };
     let record = recording(config, session.mode() != Some(RunMode::Native))?;
-    AppSession::open(session, host, record)
+    let events = descriptor(config, "events_descriptor")?;
+    let session = AppSession::open(session, host, record)?;
+    if let Some(file) = events {
+        session.record_events(Box::new(BufWriter::new(file)))?;
+    }
+    Ok(session)
 }
 
 fn reply(session: &AppSession, state: &RunState) -> Value {
