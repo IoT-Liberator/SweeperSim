@@ -19,6 +19,7 @@ extension SessionChecks {
       "s50": (0, 0.168, 0.103, 0.114, 0.075, 130, 330),
       "s6-pure": (0.015, 0.168, 0.095, 0.105, 0.075, 130, 330),
       "mjstg1": (0.035, 0.16, 0.094, 0.108, 0.072, 130, 280),
+      "k10-plus": (-0.065, 0.125, 0.074, 0.072, 0.062, 140, 310),
     ]
     let both = BrushDrive(main: true, side: true)
     for (i, model) in models.enumerated() {
