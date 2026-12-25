@@ -24,7 +24,7 @@ ln -s libunicorn.so.2 "$bin/worker/libunicorn.so"
 ln -s libunicorn.so.2 "$bin/worker/libunicorn.2.dylib"
 strip --strip-debug "$bin"/{sweepersim-gtk,sweepersim-unicorn-worker,*.so} "$bin"/worker/{libunicorn.so.2,dispatch.so,quantum.so,timer.so}
 shopt -s nullglob
-# Each robot's directory as in the checkout: descriptions and, where it has them, meshes.
+# Each robot's directory as in the checkout: descriptions and meshes.
 for robot in $(awk -F'\t' '!/^#/ && NF {print $2}' robots/registry.tsv); do
  for f in robots/"$robot"/{*.sdf,robot/*,dock/*}; do
   mkdir -p "$bin/${f%/*}"

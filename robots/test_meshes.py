@@ -16,6 +16,7 @@ SIZES = {
     "s50": ([(768, 768)], [(768, 192)]),
     "s6-pure": ([(936, 261), (1170, 378)], [(768, 192)]),
     "mjstg1": ([(720, 240)], [(720, 240)]),
+    "k10-plus": ([(720, 240)], [(720, 240)]),
 }
 # Robot directory and sizes by id, from the registry.
 MODELS = {
@@ -186,6 +187,4 @@ if __name__ == "__main__":
     parser.add_argument("robots", nargs="?", type=Path, default=ROOT / "robots")
     args = parser.parse_args()
     for number, (name, *sizes) in MODELS.items():
-        # Without mesh files the robot is drawn from the shapes of its description.
-        if (args.robots / name / "robot").is_dir():
-            check_model(args.robots / name, number, name, *sizes)
+        check_model(args.robots / name, number, name, *sizes)

@@ -250,21 +250,16 @@ fn main() {
         .nth(1)
         .map(PathBuf::from)
         .unwrap_or_else(|| base.join("robots"));
-    // Texture sizes of the robot's mesh and of the station's.
     // Texture sizes of the robot's mesh and of the station's, for the meshes
     // whose sizes are known here.
     type Sizes = [&'static [(u32, u32)]; 2];
-    let sizes: [(&str, Sizes); 3] = [
+    let sizes: [(&str, Sizes); 4] = [
         ("s50", [&[(768, 768)], &[(768, 192)]]),
         ("s6-pure", [&[(936, 261), (1170, 378)], &[(768, 192)]]),
         ("mjstg1", [&[(720, 240)], &[(720, 240)]]),
+        ("k10-plus", [&[(720, 240)], &[(720, 240)]]),
     ];
     for robot in &ROBOTS {
-        // Without mesh files the robot is drawn from the shapes of its description.
-        if !robots.join(robot.dir).join("robot").is_dir() {
-            println!("PASS {}  drawn from its shapes, no mesh files", robot.dir);
-            continue;
-        }
         let known = sizes.iter().find(|(dir, _)| *dir == robot.dir);
         check(&robots.join(robot.dir), robot.dir, known.map(|k| k.1));
     }

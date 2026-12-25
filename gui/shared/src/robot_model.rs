@@ -409,6 +409,14 @@ mod tests {
             .replace("<radius>0.1765</radius>", "<radius>0.19</radius>");
         std::fs::write(&file, sdf).unwrap();
         let own = Model::load(file.to_str().unwrap()).unwrap();
+        // A robot with one processor and no scanner cap of the S50's kind.
+        let k10 = folder.join("k10.sdf");
+        std::fs::write(
+            &k10,
+            ROBOTS.iter().find(|r| r.dir == "k10-plus").unwrap().sdf,
+        )
+        .unwrap();
+        let k10 = Model::load(k10.to_str().unwrap()).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         assert!(!own.station && own.plate.is_none());
         assert!((reach(&own, "Bumper") - 190.3).abs() < 1.);
@@ -417,8 +425,6 @@ mod tests {
         let robots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../robots");
         let shipped = Model::load(robots.join("s50/robot.sdf").to_str().unwrap()).unwrap();
         assert!(shipped.station && shipped.plate.is_some() && !shipped.images.is_empty());
-        let k10 = robots.join("k10-plus/robot.sdf");
-        let k10 = Model::load(k10.to_str().unwrap()).unwrap();
         for bone in ["Bumper", "Scanner", "Left", "Right", "SideA", "Main"] {
             assert!(k10.parts.iter().any(|p| p.bone == bone), "no {bone}");
         }
