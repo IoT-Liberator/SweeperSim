@@ -16,9 +16,12 @@ private struct Failure: Error, CustomStringConvertible {
 private struct Material: Encodable, Hashable {
   let color: [Float], emission: [Float], metalness: Float, roughness: Float
   let texture: String?
+  let specular: Float
+  let reflection, softbox: Float?
+  let lamp: [Float]?
 
   // The format requires an explicit null for an untextured surface.
-  enum Keys: CodingKey { case color, emission, metalness, roughness, texture }
+  enum Keys: CodingKey { case color, emission, metalness, roughness, texture, specular, reflection, softbox, lamp }
   func encode(to encoder: Encoder) throws {
     var c = encoder.container(keyedBy: Keys.self)
     try c.encode(color, forKey: .color)
@@ -26,12 +29,17 @@ private struct Material: Encodable, Hashable {
     try c.encode(metalness, forKey: .metalness)
     try c.encode(roughness, forKey: .roughness)
     try c.encode(texture, forKey: .texture)
+    try c.encode(specular, forKey: .specular)
+    try c.encodeIfPresent(reflection, forKey: .reflection)
+    try c.encodeIfPresent(softbox, forKey: .softbox)
+    try c.encodeIfPresent(lamp, forKey: .lamp)
   }
 }
 
 private struct Part: Encodable {
   let bone: String
   let material, firstIndex, indexCount: Int
+  let bristles, plate: Bool?
 }
 
 private struct Manifest: Encodable {
@@ -39,6 +47,12 @@ private struct Manifest: Encodable {
   let id: UInt32
   let vertexCount, indexCount: Int
   let parts: [Part], materials: [Material], pivots: [String: [Float]]
+  let plate: Plate?
+  let backdrop: [[Float]]?
+}
+
+private struct Plate: Encodable {
+  let center, size: [Float]
 }
 
 private struct Vertex {
@@ -104,11 +118,16 @@ private func rgb(_ color: NSColor) throws -> [Float] {
 private struct Group: Hashable {
   let bone: String
   let material: Int
+  let bristles, plate: Bool
 }
 
 @MainActor private final class Export {
-  let rig: MechanicsRig
-  let stage: MechanicsStage
+  let rig: DrawnRig
+  /// Held so that its parts keep their place under it.
+  private let station: SCNNode
+  /// The emission of the materials that the scanner's lamp changes.
+  private var lit = [ObjectIdentifier: [Float]]()
+  private var onPlate = false
   var vertices: [Vertex] = []
   var materials: [Material] = []
   var textures: [Data] = []
@@ -120,13 +139,21 @@ private struct Group: Hashable {
   var stationStart = 0
 
   init(_ input: URL, model: MechanicsModel) throws {
-    rig = try MechanicsRig(url: input, dark: false)
+    rig = try DrawnRig(url: input, dark: false)
     guard rig.modelID == model else { throw Failure("Unexpected robot ID") }
-    stage = MechanicsStage(rig: rig, dark: false)
+    station = rig.station()
     // Commit lazy SCNShape/SCNText tessellation and primitive dimensions.
     SCNTransaction.flush()
-    guard let stand = stage.scene.rootNode.childNode(withName: "dock_stand", recursively: false),
-      let station = stand.childNodes.first else { throw Failure("Missing station") }
+    // Read what the lamp changes, then put it out again.
+    var surfaces = [SCNMaterial]()
+    rig.root.enumerateHierarchy { node, _ in surfaces += node.geometry?.materials ?? [] }
+    let unlit = try surfaces.map { try rgb($0.emission.contents as? NSColor ?? .black) }
+    rig.illuminate(true)
+    for (m, off) in zip(surfaces, unlit) {
+      let on = try rgb(m.emission.contents as? NSColor ?? .black)
+      if on != off { lit[ObjectIdentifier(m)] = Array(on.prefix(3)) }
+    }
+    rig.illuminate(false)
     pivots["Case"] = .zero
     pivots["Dock"] = .zero
     try visit(rig.root, parent: "Case")
@@ -137,6 +164,9 @@ private struct Group: Hashable {
 
   private func visit(_ node: SCNNode, parent: String) throws {
     var bone = parent
+    let outerPlate = onPlate
+    defer { onPlate = outerPlate }
+    if node.name == "label_plate" { onPlate = true }
     switch node.name {
     case "front_bumper": bone = "Bumper"
     case "lds_cap": bone = "Cap"
@@ -182,8 +212,11 @@ private struct Group: Hashable {
     let glow = try rgb(m.emission.contents as? NSColor ?? .black)
     // The source is Blinn. A reflective studio map is a lighting effect.
     let roughness = Float(1 - min(1, max(0, m.shininess)))
+    let specular = try rgb(m.specular.contents as? NSColor ?? .black)[0]
+    let reflection = m.reflective.contents is NSImage ? Float(m.reflective.intensity) : nil
     let entry = Material(color: color, emission: Array(glow.prefix(3)), metalness: 0,
-                         roughness: roughness, texture: texture)
+                         roughness: roughness, texture: texture, specular: specular, reflection: reflection,
+                         softbox: m.value(forKey: StudioFinish.softboxKey) as? Float, lamp: lit[ObjectIdentifier(m)])
     if let i = materials.firstIndex(of: entry) { return i }
     materials.append(entry)
     return materials.count - 1
@@ -215,7 +248,8 @@ private struct Group: Hashable {
       guard element.primitiveCount > 0 else { continue }
       let index = try material(g.materials[number % g.materials.count])
       guard tex != nil || materials[index].texture == nil else { throw Failure("Missing texture coordinates") }
-      let group = Group(bone: bone, material: index)
+      let bristles = g.shaderModifiers?[.geometry] != nil
+      let group = Group(bone: bone, material: index, bristles: bristles, plate: onPlate)
       var block = [UInt32]()
       block.reserveCapacity(element.primitiveCount * 3)
       try element.data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
@@ -273,7 +307,7 @@ private extension Export {
     frame.cap = -0.001
     frame.head = 0.4
     let time = (main: 0.013, side: 0.065)
-    let oracle = MechanicsReference(rig)
+    let oracle = DrawnReference(rig)
     guard oracle.apply(frame, running: true), oracle.setBrushes(time) else {
       throw Failure("Pose not accepted")
     }
@@ -341,7 +375,8 @@ private extension Export {
     -> (parts: Int, indices: Int) {
     let groups = buckets.keys.filter { ($0.bone == "Dock") == station && !buckets[$0]!.isEmpty }.sorted {
       if $0.bone != $1.bone { return $0.bone < $1.bone }
-      return $0.material < $1.material
+      if $0.material != $1.material { return $0.material < $1.material }
+      return ($0.plate ? 1 : 0, $0.bristles ? 1 : 0) < ($1.plate ? 1 : 0, $1.bristles ? 1 : 0)
     }
     guard !groups.isEmpty else { return (0, 0) }
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -355,7 +390,8 @@ private extension Export {
         "diffuse-\(images.firstIndex { name == "diffuse-\($0).png" }!).png"
       }
       return Material(color: m.color, emission: m.emission, metalness: m.metalness,
-                      roughness: m.roughness, texture: texture)
+                      roughness: m.roughness, texture: texture, specular: m.specular,
+                      reflection: m.reflection, softbox: m.softbox, lamp: m.lamp)
     }
     var words = [UInt32]()
     words.reserveCapacity(own.count * 8 + groups.reduce(0) { $0 + buckets[$1]!.count })
@@ -373,12 +409,17 @@ private extension Export {
         throw Failure("Robot and station share a vertex")
       }
       parts.append(Part(bone: group.bone, material: used.firstIndex(of: group.material)!,
-                        firstIndex: words.count - base, indexCount: indices.count))
+                        firstIndex: words.count - base, indexCount: indices.count,
+                        bristles: group.bristles ? true : nil, plate: group.plate ? true : nil))
       words.append(contentsOf: indices.map { ($0 - UInt32(own.lowerBound)).littleEndian })
     }
     let scene = Manifest(id: rig.modelID.rawValue, vertexCount: own.count, indexCount: words.count - base,
                          parts: parts, materials: local,
-                         pivots: pivots.filter { ($0.key == "Dock") == station }.mapValues { [$0.x,$0.y,$0.z] })
+                         pivots: pivots.filter { ($0.key == "Dock") == station }.mapValues { [$0.x,$0.y,$0.z] },
+                         plate: !station && rig.modelID == .s50 ? Plate(center: [-84.5, 0, 14.5], size: [99, 29]) : nil,
+                         // A lighter studio keeps the black fingers of the S6's station in view.
+                         backdrop: !station && rig.modelID == .s6Pure
+                           ? [0x9ca9b9, 0x637387, 0x2b394e].map { rgb in [16, 8, 0].map { Float(rgb >> $0 & 255) / 255 } } : nil)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
     for (i, image) in images.enumerated() {
@@ -396,9 +437,8 @@ private extension Export {
       guard CommandLine.arguments.count == 3,
         let path = ProcessInfo.processInfo.environment["SWEEPERSIM_LABEL_SVG"],
         !FileManager.default.fileExists(atPath: path),
-        S50Underside.artwork == nil
+        RatingPlate.artwork == nil
       else { throw Failure("Use tools/build/export-mechanics.sh for public models only") }
-      RobotCatalog.library = ProcessInfo.processInfo.environment["SWEEPERSIM_ENGINE"].map { URL(fileURLWithPath: $0) }
       NSApplication.shared.setActivationPolicy(.prohibited)
       let input = URL(fileURLWithPath: CommandLine.arguments[1])
       let output = URL(fileURLWithPath: CommandLine.arguments[2])
