@@ -68,7 +68,9 @@ pub fn name_of(value: &str) -> String {
 pub fn drawn<'a>(camera: Camera, run: Option<&'a crate::Session>) -> &'a str {
     match by_id(camera.model) {
         Some(picked) => picked.name,
-        None => run.map_or(ROBOTS[0].name, |s| s.config.robot_value()),
+        None => run.map_or(sweepersim_robots::default_robot().name, |s| {
+            s.config.robot_value()
+        }),
     }
 }
 
