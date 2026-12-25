@@ -6,6 +6,8 @@
 
 **The repository contains no vendor firmware, and none may be added.** Users supply images dumped from their own devices. Do not put firmware, flash or memory dumps, Linux images, keys, serial numbers, tokens or maps of a private home in a commit, an issue, a pull request, a screenshot or a log. Use generated or invented data in tests and examples. A pull request that adds such material will be closed, and the history may need to be rewritten.
 
+A source note that says *interoperability analysis* (`[analysis]` in the robot descriptions) means that the figure was established by analysing how a robot's firmware and configuration use its hardware, so that software can work with a model of it. No vendor code or bytes come with it.
+
 ## Build and test
 
 See [Build on Windows](docs/build-windows.md) and [Build on Fedora](docs/build-fedora.md). Where things are: [architecture](docs/architecture.md). Rules for the apps: [interface guidelines](docs/interface-guidelines.md).

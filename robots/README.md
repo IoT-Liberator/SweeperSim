@@ -17,7 +17,7 @@ robots/NAME/
 | `mjstg1` | 4 | `xiaomi_mijia_g1_mjstg1` | Xiaomi Mijia G1 (MJSTG1) |
 | [`k10-plus`](k10-plus/README.md) | 5 | `switchbot_k10_plus` | SwitchBot K10+ |
 
-The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is taken: never reuse it.
+The directory name is only a path. `--robot`, the C interfaces and the MCP server use the built-in name or the ID. A built-in robot's `sim:profile` equals its ID. ID 3 is reserved: never use it.
 
 The S6 Pure, the MJSTG1 and the K10+ have a station mesh, drawn beside them in Mechanics, but no `dock.sdf`: nothing simulates their stations. The look of the K10+ and of its station is estimated from published pictures and manuals, not measured.
 
@@ -107,8 +107,8 @@ Of the four panel lamp outputs, `lamp_0` to `lamp_3`, the MCU bench reports the 
 Take `s50/robot.sdf` as the template. The SDF file is the source of truth for links, inertia, joints, motor limits and sensors; the `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. Use SI units and the REP-103 frame (+X forward, +Y left, +Z up), with the origin at the centre of the shell at floor level. Cite where each value comes from and mark what is estimated or unverified. Use public information and your own measurements, no firmware or material you may not share.
 
 1. Write `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf`, or choosing that file in an app, already runs and draws it, without any code change. See `crates/engine/src/robot/mod.rs` for what is read.
-2. To make it built in, add one line to `registry.tsv`, with an ID that was never used (1 to 5 are taken) and the same number as `sim:profile`. Then `--robot name` and the MCP server know it. Add the file to the model tests in `crates/engine/src/robot/mod.rs`, and the robot to the tables here and in `README.md`, `docs/mcp.md` and `docs/firmware-interface.md`.
-3. Give it meshes, if you want it to look better than its collision shapes: see below.
+2. To make it built in, add one line to `registry.tsv`, with an ID that no robot has had (1 to 5 are not free) and the same number as `sim:profile`. Then `--robot name` and the MCP server know it. Add the file to `MODELS` in `crates/engine/src/robot/tests.rs`, the robot to the sentence that names the built-in ones to an MCP client (`INSTRUCTIONS` in `crates/engine/src/bin/sweepersim/mcp/mod.rs`), and the robot to the tables here and in `README.md`, `docs/mcp.md` and `docs/firmware-interface.md`.
+3. Give it meshes, if you want it to look better than its collision shapes: see below. Their texture sizes go into `gui/shared/src/scene_check.rs` and `robots/test_meshes.py`, which check them.
 
 A board with its own electronics gets a class: a file in `crates/engine/src/robot_classes/` and its line in `CLASSES` there. Without one the robot runs firmware libraries.
 

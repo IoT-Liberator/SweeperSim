@@ -65,7 +65,7 @@ The two halves of an emulated S50 exchange one report for each interval, and onl
 | `crates/licences` | Writes a package's licence folder, with the worker's sources. |
 | `crates/compare-runs` | Compares what two builds record on the reference runs ([CONTRIBUTING](../CONTRIBUTING.md#same-recordings-before-and-after)). |
 
-Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interface and programs for the emulated chips), `gui/` (the desktop apps).
+Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interface and programs for the emulated chips) and `gui/` (the desktop apps): `SwiftUI/`, `GTK4/` and `WinUI3/` are the apps; `shared/` is the Rust that the GTK and WinUI apps share, and its `data/` also feeds the Mac app; `strings/` holds the text of all three apps and of the engine, which the program in `crates/strings` turns into each one's form.
 
 ## Folders of `crates/engine/src`
 

@@ -28,8 +28,8 @@ ignores members it does not know.
 | `view` | [display file](#display-file) of the mesh; `<mesh>.view` if absent | apps |
 | `name` | name shown in the apps; else the file name | apps |
 | `segments` | rooms: `id`, `name`, `x`, `y` | apps |
-| `start` | `[x, y, yaw]`, where the Mac bench places the robot; else `dockApproach`, else the middle of the grid | Mac app |
-| `wall`, `stairs` | probe poses `[x, y, yaw]` of the Mac bench | Mac app |
+| `start` | `[x, y, yaw]`, where the [MCU bench](user-guide.md#mcu-bench) of the Mac app places the robot; else `dockApproach`, else the middle of the grid | Mac app |
+| `wall`, `stairs` | poses `[x, y, yaw]` from which the checks of the Mac app drive the MCU bench into a wall and over a step | Mac app |
 
 Paths are absolute or relative to the scene file's directory.
 [scenes/dock-room.json](../scenes/dock-room.json) is a small grid scene with a

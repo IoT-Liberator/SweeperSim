@@ -1,6 +1,6 @@
 # The built-in robots. One line each, fields separated by one tab:
 # id	directory	short name	title	title with the model code
-# The id is the number recordings and the C interfaces carry: never reuse one (3 is taken).
+# The id is the number recordings and the C interfaces carry: never reuse one (3 is reserved).
 # The model name and everything about the hardware come from <directory>/robot.sdf.
 # The first line is the default robot.
 1	s50	S50	Roborock S50	Roborock S50
