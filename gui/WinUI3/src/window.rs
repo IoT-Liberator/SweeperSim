@@ -273,7 +273,6 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
     let native = win.native_window().cast::<naui_winui3::IWindowNative>()?;
     // SAFETY: the window made above lives.
     let owner = unsafe { native.WindowHandle()? };
-    centre(owner)?;
     STARTING.with(|slot| {
         slot.replace(Some(Starting {
             opening: Opening::new(cfg),
@@ -283,6 +282,8 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         }))
     });
     win.show();
+    // Only now it has its size.
+    centre(owner)?;
     timer.Start()
 }
 
