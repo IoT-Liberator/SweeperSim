@@ -1,4 +1,4 @@
-# SweeperSim as an MCP server: a test bench for robot firmware(default 10; boards get six times that). A start gets 30 s more, the time a library may take to load. A start gets 30 s more, the time a library may take to load. |
+# SweeperSim as an MCP server: a test bench for robot firmware
 
 `sweepersim mcp` lets an AI agent, or any MCP client, develop robot vacuum
 firmware: build and load libraries, drive simulated time, read what the firmware
@@ -6,7 +6,7 @@ sees, judge the result against ground truth and keep a regression suite. It runs
 headless on the same engine as `sweepersim run` and the apps. The contract of a
 firmware library (inputs, outputs, timing, the link between processors,
 recording and replay) is [firmware-interface.md](firmware-interface.md)
-(resource `sweepersim:(default 10; boards get six times that). A start gets 30 s more, the time a library may take to load. |/firmware-interface`).
+(resource `sweepersim://firmware-interface`).
 
 Over MCP this page is resource `sweepersim://guide`.
 
