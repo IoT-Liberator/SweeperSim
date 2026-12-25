@@ -299,12 +299,12 @@ impl Processor for F103 {
     }
 
     fn registers(&self) -> Vec<(&'static str, u64)> {
-        const NAMES: [&str; 20] = ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12",
-            "sp", "lr", "pc", "xpsr", "primask", "control", "ipsr"];
+        const NAMES: [&str; 23] = ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12",
+            "sp", "lr", "pc", "xpsr", "primask", "control", "ipsr", "msp", "psp", "basepri"];
         if !self.runs_image() {
             return Vec::new();
         }
-        NAMES.into_iter().zip(self.mcu.rustcpu_regs().into_iter().map(u64::from)).collect()
+        NAMES.into_iter().zip(self.mcu.live_regs().into_iter().map(u64::from)).collect()
     }
 
     fn read(&self, from: u64, bytes: usize) -> Result<Cow<'_, [u8]>, String> {
