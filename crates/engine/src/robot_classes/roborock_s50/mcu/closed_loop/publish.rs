@@ -9,10 +9,10 @@ impl McuHalf {
     pub(crate) fn board_signals(&self) -> Vec<crate::library_runner::names::Published> {
         let Some(m) = &self.motion else { return Vec::new() };
         let motors = &self.world.motors;
-        let view = crate::s50_wiring::view::view(
+        let view = crate::robot_classes::roborock_s50::wiring::view::view(
             self, m.wall.code, motors.winding_a.unwrap_or_default(), motors.fan_hz,
         );
-        let led = crate::s50_wiring::lamps::high_pct(&self.chip, &self.pinout).map(|p| p.unwrap_or(0.0) / 100.0);
+        let led = crate::robot_classes::roborock_s50::wiring::lamps::high_pct(&self.chip, &self.pinout).map(|p| p.unwrap_or(0.0) / 100.0);
         let pulses = self.world.charging.as_ref().map_or([0; 3], |c| c.ir.falls);
         crate::library_runner::names::published(&self.robot, &view, motors.auxiliary, led, pulses)
     }
@@ -27,7 +27,7 @@ impl McuHalf {
         row.cliff = m.inputs.cliff().into();
         // The analog source array is passive. Reading an ADC register
         // instead could acknowledge a conversion. Rank order LF RF LB RB.
-        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = crate::s50_wiring::floor::readings(&self.chip, &self.pinout, &self.robot) {
+        if let [Some(lf), Some(rf), Some(lb), Some(rb)] = crate::robot_classes::roborock_s50::wiring::floor::readings(&self.chip, &self.pinout, &self.robot) {
             row.cliff_adc = [lf, rf, lb, rb];
             row.flags |= latest_io::CLIFF_ADC;
         }

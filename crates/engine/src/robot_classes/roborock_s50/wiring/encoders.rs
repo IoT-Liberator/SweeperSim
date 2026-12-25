@@ -5,7 +5,7 @@
 //! masks.
 use crate::{
     processor::{Processor, Value},
-    s50_wiring::pinout::Pinout,
+    robot_classes::roborock_s50::wiring::pinout::Pinout,
 };
 
 /// Drive both inputs low before any pulses are scheduled.

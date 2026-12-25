@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Optional bench terminal on the service console's serial port, separate from
 //! the application processor's cable.
-use crate::{processor::Processor, s50_wiring::pinout::Serial};
+use crate::{processor::Processor, robot_classes::roborock_s50::wiring::pinout::Serial};
 use std::collections::VecDeque;
 
 #[derive(Default)]

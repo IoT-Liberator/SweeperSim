@@ -4,7 +4,7 @@
 use crate::{
     processor::{Processor, Reading, Value},
     processor::Level,
-    s50_wiring::pinout::Pinout,
+    robot_classes::roborock_s50::wiring::pinout::Pinout,
 };
 
 fn forward(chip: &dyn Processor, direction: Level) -> bool {

@@ -248,8 +248,8 @@ impl Alone {
             | u32::from(half.ready.is_some()) * MCU_READY
             | u32::from(half.version) * MCU_VERSION
             | u32::from(self.halted.is_some()) * MCU_HALTED;
-        let lamp = crate::s50_wiring::lamps::first_compare_pct(&half.chip, &half.pinout);
-        let lamps = crate::s50_wiring::lamps::high_pct(&half.chip, &half.pinout);
+        let lamp = crate::robot_classes::roborock_s50::wiring::lamps::first_compare_pct(&half.chip, &half.pinout);
+        let lamps = crate::robot_classes::roborock_s50::wiring::lamps::high_pct(&half.chip, &half.pinout);
         let mut row = McuRow {
             ns: tick::ns(half.ticks),
             tick: half.ticks,
@@ -364,7 +364,7 @@ impl Alone {
             self.truth.pose = Pose { position_m: [x, y, 0.0], rpy_rad: [0.0, 0.0, yaw] };
             out.push(Happening::at(at, Event::Truth(self.truth.clone())));
         }
-        let pct = crate::s50_wiring::lamps::first_compare_pct(&half.chip, &half.pinout);
+        let pct = crate::robot_classes::roborock_s50::wiring::lamps::first_compare_pct(&half.chip, &half.pinout);
         if let Some(pct) = pct.filter(|_| pct != self.led) {
             self.led = Some(pct);
             let report = Report::Lamp { pct, mcu_ticks: half.ticks, at: Some(half.ticks) };

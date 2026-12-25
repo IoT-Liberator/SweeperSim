@@ -7,7 +7,7 @@
 use crate::description::{Robot, Role};
 use std::collections::BTreeMap;
 use crate::pins::{self as io, Board, Sensors};
-use crate::s50_wiring::floor;
+use crate::robot_classes::roborock_s50::wiring::floor;
 
 /// Name, unit and value of one published signal.
 pub(crate) type Published = (std::sync::Arc<str>, &'static str, f64);

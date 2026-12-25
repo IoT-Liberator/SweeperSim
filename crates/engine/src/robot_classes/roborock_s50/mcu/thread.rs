@@ -309,12 +309,12 @@ fn execute(bench: &mut McuHalf, opts: &Options, command: Command) -> Result<From
     // Physics samples during motion. Flush the remainder at the inclusive
     // frame deadline without adding an MCU batch or recasting previous rays.
     let (pose, z_roll_pitch, rays) = bench.world.observe(bench.ticks);
-    let led_pwm_pct = crate::s50_wiring::lamps::first_compare_pct(&bench.chip, &bench.pinout);
+    let led_pwm_pct = crate::robot_classes::roborock_s50::wiring::lamps::first_compare_pct(&bench.chip, &bench.pinout);
     // Sample at an existing batch boundary. This observer is independent
     // of TIM2 initialization, so GPIO use in the loader remains visible.
     let panel_pct = (bench.ticks >= bench.next_panel).then(|| {
         bench.next_panel = bench.ticks.saturating_add(100 * crate::tick::PER_MS);
-        crate::s50_wiring::lamps::high_pct(&bench.chip, &bench.pinout)
+        crate::robot_classes::roborock_s50::wiring::lamps::high_pct(&bench.chip, &bench.pinout)
     });
     Ok(FromMcu {
         ticks: bench.ticks,

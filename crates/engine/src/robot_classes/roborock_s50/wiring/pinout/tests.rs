@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::{physics, description::Robot, McuHalf};
 
-const S50: &str = include_str!("../../../../../robots/s50/robot.sdf");
+const S50: &str = include_str!("../../../../../../../robots/s50/robot.sdf");
 
 #[test]
 fn swapped_encoder_pins_swap_the_wheels() {

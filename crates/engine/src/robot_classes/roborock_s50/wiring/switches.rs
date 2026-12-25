@@ -6,7 +6,7 @@
 use crate::{
     processor::{Point, Processor, Reading, Value},
     description::Robot,
-    s50_wiring::pinout::Pinout,
+    robot_classes::roborock_s50::wiring::pinout::Pinout,
     sensors::switches_and_keys::{SwitchesAndKeys, ContactState, Contact},
 };
 

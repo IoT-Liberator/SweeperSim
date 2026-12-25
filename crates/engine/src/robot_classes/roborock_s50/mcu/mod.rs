@@ -20,7 +20,7 @@ use crate::{
     world::World,
     observe::latest_io,
     observe::telemetry,
-    s50_wiring,
+    robot_classes::roborock_s50::wiring,
     tick,
 };
 use std::{path::PathBuf, sync::Arc};
@@ -55,9 +55,9 @@ pub struct Options {
 pub(crate) struct McuHalf {
     pub(crate) robot: Arc<description::Robot>,
     /// Where the robot's signals meet the MCU, from its description.
-    pub(crate) pinout: Arc<s50_wiring::pinout::Pinout>,
+    pub(crate) pinout: Arc<wiring::pinout::Pinout>,
     /// What the circuits beside the chip publish.
-    pub(crate) points: s50_wiring::circuits::Points,
+    pub(crate) points: wiring::circuits::Points,
     pub(crate) recording: Option<telemetry::Recorder>,
     pub(crate) ticks: u64,
     pub(crate) wire: Decoder,
@@ -79,7 +79,7 @@ pub(crate) struct McuHalf {
     pub(crate) motion: Option<closed_loop::Motion>,
     /// The body in its room and the parts no chip holds.
     pub(crate) world: World,
-    pub(crate) power: Option<s50_wiring::power::PowerSection>,
+    pub(crate) power: Option<wiring::power::PowerSection>,
     /// The IMU's interrupt line at the last look.
     pub(crate) imu_level: bool,
     pub(crate) events: Vec<[u64; 4]>,
@@ -121,7 +121,7 @@ impl McuHalf {
         for circuit in bench.pinout.circuits.iter().filter(|c| c.part != "bmi160") {
             bench.chip.attach(circuit)?;
         }
-        bench.points = s50_wiring::circuits::Points::of(&bench.chip, &bench.pinout.circuits);
+        bench.points = wiring::circuits::Points::of(&bench.chip, &bench.pinout.circuits);
         Ok(bench)
     }
 
@@ -129,7 +129,7 @@ impl McuHalf {
         let chip = F103::default();
         Ok(Self {
             points: Default::default(),
-            pinout: Arc::new(s50_wiring::pinout::Pinout::resolve(&robot)?),
+            pinout: Arc::new(wiring::pinout::Pinout::resolve(&robot)?),
             recording: Default::default(),
             ticks: Default::default(),
             wire: Default::default(),
@@ -175,7 +175,7 @@ impl McuHalf {
         for circuit in self.pinout.circuits.iter().filter(|c| c.part == "bmi160") {
             self.chip.attach(circuit)?;
         }
-        self.points = s50_wiring::circuits::Points::of(&self.chip, &self.pinout.circuits);
+        self.points = wiring::circuits::Points::of(&self.chip, &self.pinout.circuits);
         self.chip.boot(flash, opts.ram_kib);
         self.drive_board();
         Ok(())
@@ -183,7 +183,7 @@ impl McuHalf {
 
     /// What the board holds its chip's pins at after power-up or a reset.
     fn drive_board(&mut self) {
-        s50_wiring::switches::restore(&mut self.chip, &self.pinout, &self.robot, &self.world.switches);
+        wiring::switches::restore(&mut self.chip, &self.pinout, &self.robot, &self.world.switches);
         if let Some(level) = self.ap_idle {
             self.chip.set(self.pinout.application_idle, Value::Level(level));
         }
@@ -255,8 +255,8 @@ impl McuHalf {
     /// the bench drives its pin high.
     pub(crate) fn watch_pins(&mut self) {
         let chip = &self.chip;
-        let keys = if self.ready.is_some() { s50_wiring::switches::pressed_keys(chip, &self.pinout) } else { 0 };
-        let bumpers = s50_wiring::switches::bumpers(chip, &self.pinout);
+        let keys = if self.ready.is_some() { wiring::switches::pressed_keys(chip, &self.pinout) } else { 0 };
+        let bumpers = wiring::switches::bumpers(chip, &self.pinout);
         if let (Some(rec), Some(m)) = (&mut self.recording, &self.motion) {
             // Use applied levels only, including encoder transitions between
             // two physics boundaries. Several edges can share the same tick.
@@ -344,7 +344,7 @@ impl McuHalf {
 
     fn processor_ready(&mut self, opts: &Options, at: u64) {
         self.ready = Some(at);
-        s50_wiring::switches::idle_keys(&mut self.chip, &self.pinout);
+        wiring::switches::idle_keys(&mut self.chip, &self.pinout);
         if !opts.external {
             self.asking = Some((at + tick::PER_MS, ASKS));
         }

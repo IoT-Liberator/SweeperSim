@@ -5,7 +5,7 @@ use crate::{
     dock::Charging,
     processor::Processor,
     description,
-    s50_wiring::{analog_switch, circuits::Points, pinout::Pinout, power::PowerSection},
+    robot_classes::roborock_s50::wiring::{analog_switch, circuits::Points, pinout::Pinout, power::PowerSection},
 };
 
 /// What the wall receiver shows the analog switch it shares with the battery

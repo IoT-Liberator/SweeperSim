@@ -187,7 +187,7 @@ impl Recorder {
         ticks: u64,
         duty: [f64; 2],
         motors: &crate::sensors::motors::Feedback,
-        board: Option<(&crate::s50_wiring::power::PowerSection, &crate::dock::Charging)>,
+        board: Option<(&crate::robot_classes::roborock_s50::wiring::power::PowerSection, &crate::dock::Charging)>,
         chip: &dyn crate::processor::Processor,
     ) {
         if !self.power_enabled || self.failure.is_some() {
@@ -204,7 +204,7 @@ impl Recorder {
             if let Some(scales) = model.current_ma {
                 flags |= CURRENTS;
                 for i in 0..5 {
-                    values[5 + i] = f64::from(crate::s50_wiring::code(motors.sense[i])) * scales[i] / 4096. / 1000.;
+                    values[5 + i] = f64::from(crate::robot_classes::roborock_s50::wiring::code(motors.sense[i])) * scales[i] / 4096. / 1000.;
                 }
                 if let Some(amps) = motors.winding_a {
                     flags |= WINDING;

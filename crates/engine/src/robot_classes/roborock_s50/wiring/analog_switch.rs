@@ -6,7 +6,7 @@
 use crate::{
     dock::Charging,
     processor::{stm32f103::VDDA, Processor, Value},
-    s50_wiring::{circuits::Points, power::PowerSection},
+    robot_classes::roborock_s50::wiring::{circuits::Points, power::PowerSection},
 };
 
 /// Put `wall` on the inputs of its select phase and the battery board's sources

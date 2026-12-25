@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Robot models. One SDF 1.9 file per robot in `robots/` is the source of
+//! Robot descriptions. One SDF 1.9 file per robot in `robots/` is the source of
 //! truth: links with their inertia, joints with their springs and motor
 //! limits, sensors, and `sim:` elements for what SDF has no place for. The
 //! model frame is the geometric centre of the shell at floor level, +X
@@ -63,7 +63,7 @@ pub struct Robot {
     /// `sim:processors`, in the file's order.
     pub processors: Vec<ProcessorSpec>,
     /// The figures of the S50's charging circuit, on its board only.
-    pub(crate) power_circuit: Option<crate::s50_wiring::power::PowerCircuit>,
+    pub(crate) power_circuit: Option<crate::robot_classes::roborock_s50::wiring::power::PowerCircuit>,
     /// `sim:circuits`: the parts beside a processor, each with its slot.
     pub circuits: Vec<(String, sweepersim_worker_link::circuit::Circuit)>,
     /// `sim:wires`: where each signal of the board meets a processor.

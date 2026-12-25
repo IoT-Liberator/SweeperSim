@@ -3,7 +3,7 @@
 
 use crate::{
     processor::{stm32f103::F103, Processor, Reading, Value},
-    s50_wiring::{motors, pinout::Pinout, power::PowerSection},
+    robot_classes::roborock_s50::wiring::{motors, pinout::Pinout, power::PowerSection},
     sensors::battery::ChargeLimits,
     world::Outputs,
 };

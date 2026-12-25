@@ -50,7 +50,7 @@ fn run(locked: bool, target: f32) {
         }
         let raw = b.chip.mcu.sys().p.gpio.borrow().analog_pin_value(2, 2).unwrap();
         let ma = u32::from(raw) * 1320 / 4096;
-        let duty = crate::s50_wiring::motors::read_drive(&b.chip, &b.pinout);
+        let duty = crate::robot_classes::roborock_s50::wiring::motors::read_drive(&b.chip, &b.pinout);
         if ms >= 5000 {
             samples += 1;
             high += u32::from(ma >= 780);

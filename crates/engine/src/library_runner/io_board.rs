@@ -4,7 +4,7 @@
 //! and what it reads of the parts.
 use crate::{
     description,
-    s50_wiring::{code, floor, power::{self, PowerCircuit}},
+    robot_classes::roborock_s50::wiring::{code, floor, power::{self, PowerCircuit}},
     sensors::{
         board_view::{self, ChargingSide, Readings, Switched},
         battery::ChargeLimits,

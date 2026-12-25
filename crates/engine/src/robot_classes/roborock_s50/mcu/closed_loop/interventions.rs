@@ -16,7 +16,7 @@ impl McuHalf {
             if self.power.is_none() {
                 // The description was checked against the pinout when read.
                 self.power = self.points.charger.and_then(|charger| {
-                    crate::s50_wiring::power::PowerSection::new(&side.power, circuit.clone(), &self.pinout, charger).ok()
+                    crate::robot_classes::roborock_s50::wiring::power::PowerSection::new(&side.power, circuit.clone(), &self.pinout, charger).ok()
                 });
                 if let Some(board) = &self.power {
                     board.fit_clock(&mut self.chip);
@@ -29,7 +29,7 @@ impl McuHalf {
             let board = self.power.as_ref().zip(self.world.charging.as_ref());
             Wall::for_robot(&self.robot).update(&mut self.chip, &self.pinout, &self.points, board);
         } else {
-            crate::s50_wiring::power::connect_without_pack(&mut self.chip, &self.pinout);
+            crate::robot_classes::roborock_s50::wiring::power::connect_without_pack(&mut self.chip, &self.pinout);
         }
     }
 

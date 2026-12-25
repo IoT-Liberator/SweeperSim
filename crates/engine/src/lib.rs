@@ -23,7 +23,6 @@ mod physics;
 mod pins;
 mod processor;
 mod robot_classes;
-mod s50_wiring;
 mod scene;
 mod sensors;
 pub mod session;

@@ -5,7 +5,7 @@
 use crate::{
     dock,
     processor::{stm32f103::F103, Point, Processor, Reading, Value},
-    s50_wiring::{circuits::ChargerPoints, code, pinout::Pinout},
+    robot_classes::roborock_s50::wiring::{circuits::ChargerPoints, code, pinout::Pinout},
     sensors::battery::{self, ChargeLimits},
 };
 use roxmltree::Node;

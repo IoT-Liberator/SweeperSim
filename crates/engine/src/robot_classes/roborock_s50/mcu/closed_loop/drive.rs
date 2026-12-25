@@ -4,12 +4,12 @@
 
 use super::*;
 use crate::processor::{Processor, Value};
-use crate::{s50_wiring::outputs::Driven, world::{Change, Readings, Room}};
+use crate::{robot_classes::roborock_s50::wiring::outputs::Driven, world::{Change, Readings, Room}};
 
 impl McuHalf {
     /// What the chip drives, for the world to ask.
     pub(crate) fn outputs<'a>(
-        chip: &'a F103, pinout: &'a s50_wiring::pinout::Pinout, power: &'a Option<s50_wiring::power::PowerSection>,
+        chip: &'a F103, pinout: &'a wiring::pinout::Pinout, power: &'a Option<wiring::power::PowerSection>,
     ) -> Driven<'a> {
         Driven { chip, pinout, power: power.as_ref() }
     }
@@ -17,8 +17,8 @@ impl McuHalf {
     pub fn drive(&mut self, v: f32, w: f32) {
         if self.motion.is_none() {
             if self.power.is_none() { self.connect_power(); }
-            s50_wiring::encoders::init(&mut self.chip, &self.pinout);
-            s50_wiring::switches::restore(&mut self.chip, &self.pinout, &self.robot, &self.world.switches);
+            wiring::encoders::init(&mut self.chip, &self.pinout);
+            wiring::switches::restore(&mut self.chip, &self.pinout, &self.robot, &self.world.switches);
             let changes = self.world.start(self.ticks, &Self::outputs(&self.chip, &self.pinout, &self.power));
             self.show(changes);
             self.motion = Some(Motion::new(Wall::for_robot(&self.robot)));
@@ -53,8 +53,8 @@ impl McuHalf {
     pub fn restart_motion(&mut self) {
         let Some(old) = self.motion.take() else { return self.drive(0.0, 0.0) };
         if self.power.is_none() { self.connect_power(); }
-        s50_wiring::encoders::init(&mut self.chip, &self.pinout);
-        s50_wiring::switches::restore(&mut self.chip, &self.pinout, &self.robot, &self.world.switches);
+        wiring::encoders::init(&mut self.chip, &self.pinout);
+        wiring::switches::restore(&mut self.chip, &self.pinout, &self.robot, &self.world.switches);
         let changes = self.world.rewired(self.ticks, &Self::outputs(&self.chip, &self.pinout, &self.power));
         self.show(changes);
         let mut motion = Motion::new(Wall::for_robot(&self.robot));
@@ -92,22 +92,22 @@ impl McuHalf {
                     if m.levels[wheel] != high {
                         m.levels[wheel] = high;
                         m.pulses[wheel] += u64::from(high);
-                        s50_wiring::encoders::set_level(&mut self.chip, &self.pinout, wheel, high);
+                        wiring::encoders::set_level(&mut self.chip, &self.pinout, wheel, high);
                         self.events.push([now, 6 + wheel as u64, high.into(), 0]);
                     }
                 }
                 Change::Bumper { side, closed } => {
                     if let Some(m) = &mut self.motion { m.inputs.set_bumper(side, closed); }
-                    s50_wiring::switches::set_bumper(&mut self.chip, &self.pinout, side, closed);
+                    wiring::switches::set_bumper(&mut self.chip, &self.pinout, side, closed);
                 }
                 Change::Floor { sensor, missing } => {
                     if let Some(m) = &mut self.motion { m.inputs.set_cliff(sensor, missing); }
                 }
                 Change::Wall { level } => {
-                    if let Some(m) = &mut self.motion { m.wall.set(s50_wiring::code(level)); }
+                    if let Some(m) = &mut self.motion { m.wall.set(wiring::code(level)); }
                 }
                 Change::CapPressed(_) => {}
-                Change::Contact(change) => s50_wiring::switches::apply(&mut self.chip, &self.pinout, [change]),
+                Change::Contact(change) => wiring::switches::apply(&mut self.chip, &self.pinout, [change]),
                 Change::Supply { contact } => {
                     if let (Some(power), Some(charging)) = (&self.power, &self.world.charging) {
                         power.show(&mut self.chip, charging, contact);
@@ -141,7 +141,7 @@ impl McuHalf {
     fn show_floor(&mut self, before: Option<u8>) {
         let (Some(m), Some(cliff)) = (&mut self.motion, before) else { return };
         if m.inputs.cliff() != cliff {
-            s50_wiring::floor::update(&mut self.chip, &self.pinout, &mut m.floor, m.inputs.ground());
+            wiring::floor::update(&mut self.chip, &self.pinout, &mut m.floor, m.inputs.ground());
         }
     }
 
@@ -160,7 +160,7 @@ impl McuHalf {
             }
         }
         let Some(m) = &mut self.motion else { return };
-        s50_wiring::floor::update(&mut self.chip, &self.pinout, &mut m.floor, m.inputs.ground());
+        wiring::floor::update(&mut self.chip, &self.pinout, &mut m.floor, m.inputs.ground());
         // Real firmware initialization and speed commands. No Linux process.
         if !span || external || !answered {
             return;

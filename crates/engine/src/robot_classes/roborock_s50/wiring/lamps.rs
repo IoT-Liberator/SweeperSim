@@ -3,7 +3,7 @@
 //! Never read an advancing timer or infer LED colour or optical brightness.
 use crate::{
     processor::{Processor, Value},
-    s50_wiring::pinout::Pinout,
+    robot_classes::roborock_s50::wiring::pinout::Pinout,
 };
 
 pub(crate) fn high_pct(chip: &dyn Processor, pinout: &Pinout) -> [Option<f64>; 4] {

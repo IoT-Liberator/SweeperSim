@@ -98,7 +98,7 @@ fn board_pairs_actual_ticks_with_power_only_when_requested() {
 fn signed_windings_shunts_and_reset_order_are_preserved() {
     let mut chip = crate::processor::stm32f103::F103::default();
     chip.mcu.init();
-    let pinout = crate::s50_wiring::pinout::Pinout::resolve(crate::description::s50()).unwrap();
+    let pinout = crate::robot_classes::roborock_s50::wiring::pinout::Pinout::resolve(crate::description::s50()).unwrap();
     let mut feedback = crate::sensors::motors::Feedback::new(crate::description::s50().clone(), 0);
     chip.mcu.periph_write(0x4002_1018, 4, 1 << 6);
     chip.mcu.periph_write(0x4001_180c, 4, 4);
@@ -111,7 +111,7 @@ fn signed_windings_shunts_and_reset_order_are_preserved() {
     let load = crate::sensors::motors::Load { winding_a: Some([-0.8, 0.3]), ..Default::default() };
     let drive = crate::sensors::motors::Drive {
         wheels: duty,
-        cleaning: crate::s50_wiring::motors::cleaning(&chip, &pinout),
+        cleaning: crate::robot_classes::roborock_s50::wiring::motors::cleaning(&chip, &pinout),
         fan_powered: true,
     };
     feedback.sample(&drive, &load).expect("the S50 senses its motors");
@@ -127,7 +127,7 @@ fn signed_windings_shunts_and_reset_order_are_preserved() {
     let (flags, v) = power_row(&data[32..]);
     assert_eq!(flags, FEEDBACK | CURRENTS | WINDING);
     assert_eq!(&v[..7], &[-0.5, 0.25, 0.5, 0., 0., -0.8, 0.3]);
-    assert_eq!(v[7], (f64::from(crate::s50_wiring::code(feedback.sense[2])) * 2.64 / 4096.) as f32);
+    assert_eq!(v[7], (f64::from(crate::robot_classes::roborock_s50::wiring::code(feedback.sense[2])) * 2.64 / 4096.) as f32);
     assert_eq!(v[10], feedback.fan_hz as f32);
     assert!(v[10] > 0. && v[10] < 900.);
     // The shunt sees winding magnitude, while the rail sees PWM draw.

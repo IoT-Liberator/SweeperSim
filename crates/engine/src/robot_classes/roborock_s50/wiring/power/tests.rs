@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 use crate::{
-    s50_wiring::circuits::{s50_chip, ChargerPoints},
+    robot_classes::roborock_s50::wiring::circuits::{s50_chip, ChargerPoints},
 };
 use s50_stm32::Mcu;
 use crate::{dock::{self, fixture, Dock}, processor::{stm32f103::F103, Processor, ResetCause}, description};
@@ -80,7 +80,7 @@ fn parse(xml: &str) -> Result<PowerCircuit, String> {
 
 #[test]
 fn board_profile_controls_pins_and_phases() {
-    const S50: &str = include_str!("../../../../../robots/s50/robot.sdf");
+    const S50: &str = include_str!("../../../../../../../robots/s50/robot.sdf");
     let xml = S50
         .replace("\"pack_voltage\">mcu:PA6<", "\"pack_voltage\">mcu:PA1<")
         .replace("<sim:id_phase>0 1", "<sim:id_phase>1 0");

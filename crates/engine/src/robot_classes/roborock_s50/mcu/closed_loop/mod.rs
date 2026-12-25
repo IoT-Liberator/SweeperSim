@@ -7,7 +7,7 @@
 //! LiDAR ray-casting) runs on the persistent `sweepersim-physics` worker thread.
 //! This module keeps the MCU-side bookkeeping: sequence numbers and TLV
 //! reports.
-//! The chip is written only on the MCU thread, by `s50_wiring`, never by the
+//! The chip is written only on the MCU thread, by `wiring`, never by the
 //! worker.
 //!
 //! The body and what it computes ahead are the world's (`crate::world`); the
@@ -17,7 +17,7 @@ use crate::physics;
 use crate::{
     observe::latest_io,
     processor::stm32f103::F103,
-    s50_wiring,
+    robot_classes::roborock_s50::wiring,
     McuHalf,
     tick::PER_MS,
 };
@@ -30,7 +30,7 @@ mod speed_command;
 mod drive;
 mod interventions;
 mod publish;
-pub use crate::s50_wiring::wall::Wall;
+pub use crate::robot_classes::roborock_s50::wiring::wall::Wall;
 
 pub struct Motion {
     pub command: [f32; 2],
@@ -39,7 +39,7 @@ pub struct Motion {
     pub levels: [bool; 2],
     #[cfg(test)]
     pub(crate) unplug_encoder: [bool; 2],
-    floor: s50_wiring::floor::Floor,
+    floor: wiring::floor::Floor,
     pub wall: Wall,
     pub inputs: crate::robot_classes::roborock_s50::mcu::switch_inputs::Inputs,
     /// First boundary at or after the firmware answered for its version: the

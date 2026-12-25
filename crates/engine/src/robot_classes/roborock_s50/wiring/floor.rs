@@ -3,7 +3,7 @@
 use crate::{
     processor::{Processor, Value},
     description::Robot,
-    s50_wiring::{code, pinout::Pinout},
+    robot_classes::roborock_s50::wiring::{code, pinout::Pinout},
 };
 use sweepersim_parts::Reflective;
 

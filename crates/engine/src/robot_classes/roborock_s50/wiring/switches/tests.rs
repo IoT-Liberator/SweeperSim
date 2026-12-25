@@ -2,7 +2,7 @@
 use super::*;
 use crate::processor::stm32f103::F103;
 
-const S50: &str = include_str!("../../../../../robots/s50/robot.sdf");
+const S50: &str = include_str!("../../../../../../../robots/s50/robot.sdf");
 
 #[test]
 fn revision_strap_drives_both_levels_and_leaves_an_unwired_profile_alone() {

@@ -4,7 +4,7 @@
 
 use crate::{
     processor::{Processor, Reading, Value},
-    s50_wiring::circuits::ImuPoints,
+    robot_classes::roborock_s50::wiring::circuits::ImuPoints,
     McuHalf,
 };
 

@@ -2,7 +2,7 @@
 //! The board view as an emulated run has it: read from the peripheral block
 //! that the firmware drives.
 use crate::{
-    s50_wiring::floor,
+    robot_classes::roborock_s50::wiring::floor,
     sensors::board_view::{self, ChargingSide, Readings, Switched},
     McuHalf,
 };
