@@ -19,7 +19,7 @@ jobs:
           path: |
             .work/cargo/registry
             .work/unicorn
-            target
+            target/release
           key: package-macos-${{ hashFiles('Cargo.lock', 'examples/sweep/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
           restore-keys: package-macos-
       - run: brew install xcodegen ninja pkg-config
@@ -34,19 +34,22 @@ jobs:
           SWEEPERSIM_UNICORN_DIR="$PWD/.work/unicorn/macos" \
             cargo test --release --locked -p sweepersim-engine --lib the_r16_ -- --ignored --test-threads=1
       - name: Verify the bundle and make the disk image
+        id: dmg
         run: |
           codesign --verify --deep --strict --verbose=2 dist/SweeperSim.app
           cmp scenes/default/house.mesh dist/SweeperSim.app/Contents/Resources/scenes/default/house.mesh
           test -s dist/SweeperSim.app/Contents/Resources/Licenses/worker-source.tar.gz
+          version=$(cat VERSION)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           mkdir -p target/dist target/dmg
           ditto dist/SweeperSim.app target/dmg/SweeperSim.app
           ln -s /Applications target/dmg/Applications
           hdiutil create -volname SweeperSim -srcfolder target/dmg -ov -format UDZO \
-            "target/dist/SweeperSim-$(cat VERSION)-macos-arm64.dmg"
+            "target/dist/SweeperSim-$version-macos-arm64.dmg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-macos
-          path: target/dist/*.dmg
+          path: target/dist/SweeperSim-${{ steps.dmg.outputs.version }}-macos-arm64.dmg
           if-no-files-found: error
 
   windows:
@@ -68,8 +71,11 @@ jobs:
           key: package-windows-${{ hashFiles('Cargo.lock', 'examples/sweep/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
           restore-keys: package-windows-
       - name: Build WinUI and the MSI
+        id: msi
         shell: pwsh
-        run: ./tools/build-windows.ps1 -Package
+        run: |
+          ./tools/build-windows.ps1 -Package
+          "version=$(Get-Content -LiteralPath VERSION)" >> $env:GITHUB_OUTPUT
       - name: Test the worker on the built Unicorn
         shell: pwsh
         run: |
@@ -79,7 +85,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-windows
-          path: target/dist/rust/*.msi
+          path: target/dist/rust/SweeperSim-${{ steps.msi.outputs.version }}-win-x64.msi
           if-no-files-found: error
 
   linux:
@@ -103,7 +109,7 @@ jobs:
           path: |
             ~/.cargo/registry
             .work/unicorn
-            target
+            target/release
           key: package-linux-${{ hashFiles('Cargo.lock', 'examples/sweep/Cargo.lock', 'gui/*/Cargo.lock', 'tools/unicorn/**') }}
           restore-keys: package-linux-
       - name: Build the GTK4 app
@@ -137,13 +143,15 @@ jobs:
           SUMS
           chmod +x target/tools/appimagetool
       - name: Build the AppImage
+        id: linux
         run: |
           APPIMAGETOOL="$PWD/target/tools/appimagetool" APPIMAGE_RUNTIME="$PWD/target/tools/runtime-x86_64" \
             bash tools/build-appimage.sh
+          echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux
           path: |
-            target/dist/*.flatpak
-            target/dist/*.AppImage
+            target/dist/SweeperSim-${{ steps.linux.outputs.version }}-linux-x86_64.flatpak
+            target/dist/SweeperSim-${{ steps.linux.outputs.version }}-linux-x86_64.AppImage
           if-no-files-found: error
