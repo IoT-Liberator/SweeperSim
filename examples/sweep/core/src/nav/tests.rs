@@ -338,3 +338,25 @@ fn a_robot_that_finds_no_way_home_stops_and_says_it_is_stuck() {
     let asked = events.iter().filter(|&&e| e == "home_unreachable").count();
     assert!(events.contains(&"stuck") && asked <= 5, "{asked}: {events:?}");
 }
+
+/// Where a round body is at its widest, something just inside its width is
+/// still far from it: the way on leads past it.
+#[test]
+fn something_beside_the_body_does_not_hold_the_robot() {
+    let mut ap = robot(0.1765, 0.0);
+    floor(&mut ap, -1.0, -1.0, 2.0, 1.0);
+    ap.now = 1_000_000;
+    ap.slam.pose = Pose { x: 0.025, y: 0.025, th: 0.0 };
+    // a thin obstacle 35 to 42 degrees to the right, in the map and in sight
+    for (k, (x, y)) in [(0.192, -0.161), (0.193, -0.147), (0.200, -0.139), (0.214, -0.136)].into_iter().enumerate() {
+        let (x, y) = ap.slam.pose.apply(x, y);
+        ap.map.lo[cell_at(x, y)] = 46;
+        ap.slam.live[k] = (x, y, ap.now);
+    }
+    // the way on bears a little to the left
+    for k in 0..12 {
+        ap.plan.path[k] = cell_at(0.025 + k as f32 * RES, if k < 4 { 0.025 } else { 0.075 }) as u32;
+    }
+    (ap.plan.path_len, ap.goal_deadline) = (12, u64::MAX);
+    assert!(ap.follow() == Follow::Running && ap.cmd_v > 0.0, "v {}", ap.cmd_v);
+}

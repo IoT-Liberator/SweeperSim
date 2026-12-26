@@ -72,8 +72,9 @@ impl Ap {
         }
     }
 
-    /// Smallest forward distance to a fresh return inside the body's corridor.
-    pub(super) fn front_range(&self) -> f32 {
+    /// How far the robot can drive straight on before its round outline meets
+    /// a fresh return.
+    pub(super) fn room_ahead(&self) -> f32 {
         let p = self.slam.pose;
         let mut best = 9.0f32;
         for &(x, y, t) in self.slam.live.iter() {
@@ -81,8 +82,9 @@ impl Ap {
                 continue;
             }
             let (rx, ry) = p.inverse(x, y);
-            if rx > 0.08 && fabsf(ry) < self.body.radius - 0.011 && rx < best {
-                best = rx;
+            if rx > 0.08 && fabsf(ry) < self.body.radius - 0.011 {
+                let edge = self.body.x + sqrtf(self.body.radius * self.body.radius - ry * ry);
+                best = best.min(rx - edge);
             }
         }
         best
@@ -143,11 +145,11 @@ impl Ap {
         if p.dist(end.0, end.1) < 0.2 {
             v = v.min(0.1);
         }
-        let front = self.front_range();
-        if front < self.body.front() + 0.1235 {
+        let ahead = self.room_ahead();
+        if ahead < 0.1235 {
             v = v.min(0.09);
         }
-        if front < self.body.front() + 0.04 && v > 0.0 {
+        if ahead < 0.04 && v > 0.0 {
             // something in the way: if the path bends, turn first
             if fabsf(err) < 0.3 {
                 return Follow::Blocked;
