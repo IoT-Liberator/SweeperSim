@@ -59,8 +59,8 @@ A description of your own states its processors in `sim:processors`; see
 ## Running it
 
 ```sh
-sweepersim run --robot roborock_s50 --processor all=library:FILE
-sweepersim run --robot roborock_s50 --processor ap=library:FILE --processor mcu=library:FILE
+sweepersim run --robot roborock_s50 --processor all=library:FILE --scene scenes/room.json --for 10s --press-start-at 1s
+sweepersim run --robot roborock_s50 --processor ap=library:FILE --processor mcu=library:FILE --scene scenes/room.json --for 10s --press-start-at 1s
 ```
 
 In the apps choose the library in the robot's processor rows, or one library for
@@ -70,7 +70,7 @@ the whole robot. Over MCP (`sweepersim mcp --robot roborock_s50 --workspace DIR
 on Linux, `.dll` without `lib` on Windows) and create the session with
 `"slots":{"all":"mine"}` or one id for each processor. The server's own build of
 the examples is offered too; [mcp.md](mcp.md) has the tools. `sweepersim mcp
---processor SLOT=library:FILE` offers the owner's libraries.
+--robot roborock_s50 --processor SLOT=library:FILE` offers the owner's libraries.
 
 The command line runs and records; it judges nothing. Its summary says how far
 and how fast the robot drove, not how often it bumped, what it covered or how

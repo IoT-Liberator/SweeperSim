@@ -44,7 +44,7 @@ server speaks only over standard input and output and opens no network listener.
    `sweepersim://abi/sweepersim_firmware.h` (`resource_read` if the client has no
    resources).
 2. `firmware_template {"directory":"fw"}` writes a starter crate. Build it with
-   `cargo build --release`.
+   `cargo build --release --manifest-path fw/Cargo.toml` from the workspace root.
 3. `firmware_register {"id":"mine","kind":"firmware_library","path":"fw/target/release/libmy_firmware.dylib"}`
    (`.so` on Linux, `my_firmware.dll` on Windows).
 4. `session_create {"model":"roborock_s50","scene":"room","slots":{"all":"mine"}}`.

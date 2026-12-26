@@ -1,7 +1,7 @@
 ## What is new
 
 - **SwitchBot K10+.** A fourth built-in robot, drawn in all three apps, with firmware libraries on every system and a target in the demo firmware. On a Mac with Apple silicon it also runs the robot's original programs from a flash image of your own.
-- **Runs start at once.** The apps make parts of the next run ready ahead. In a house with the example firmware on a Mac with Apple silicon, the engine needs about 0.1 s to start a run right after Stop, and about 0.4 s for the first one of a launch. Not measured on Windows or Linux.
+- **Session startup.** The apps prepare the next run in the background so you can keep using the window while the engine loads.
 - **Windows that answer.** A window hands its work to other threads instead of waiting for the engine, a file or a library. A firmware library that does not finish loading is named after 30 s; restart SweeperSim then.
 - **Recordings that say what happened.** A run's events are typed records with exact times and full poses. The apps write the same event file as the command line, and what a reader lost is counted.
 - **One command line.** `sweepersim` runs headless, replays, lists a robot's names and serves MCP. The S50's microcontroller alone is a session like any other.
