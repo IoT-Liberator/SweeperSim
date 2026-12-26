@@ -220,7 +220,7 @@ mod tests {
             "build.sh",
             "build.ps1",
             "version.env",
-            "speed.patch",
+            "unicorn.patch",
             "shims/timer.rs",
         ] {
             assert!(tree.join("tools/unicorn").join(file).is_file(), "{file}");

@@ -1,5 +1,5 @@
 SPDX-License-Identifier: GPL-2.0-only
-Speed patch for Unicorn 2.1.4 as used by SweeperSim (apply with -p1
+Changes to Unicorn 2.1.4 as used by SweeperSim (apply with -p1
 inside the sdist's src/ directory; tools/unicorn/build.sh does it).
 
 1. Stores to RAM pages that hold no translated code take the fast path even
@@ -10,8 +10,11 @@ inside the sdist's src/ directory; tools/unicorn/build.sh does it).
 2. uc_set_block_budget(): the host's code-byte budget is counted and tested
    in generated code at the head of each block, in the order and with the
    effect of a UC_HOOK_BLOCK callback followed by check_exit_request.
+3. Windows: the last piece of the buffer of translated code is committed up to
+   the buffer's end and not beyond it, which failed and ended the process once
+   1 GiB of code had been translated.
 
-Neither changes what the guest computes: the serial run still reproduces the
+The first two are for speed. None changes what the guest computes: the serial run still reproduces the
 reference log line for line.
 
 diff -ruN a/include/uc_priv.h b/include/uc_priv.h
@@ -112,6 +115,15 @@ diff -ruN a/qemu/accel/tcg/tcg-runtime.h b/qemu/accel/tcg/tcg-runtime.h
 diff -ruN a/qemu/accel/tcg/translate-all.c b/qemu/accel/tcg/translate-all.c
 --- a/qemu/accel/tcg/translate-all.c
 +++ b/qemu/accel/tcg/translate-all.c
+@@ -887,7 +887,7 @@
+             uint8_t* base_end = base + COMMIT_COUNT * 4096;
+             uint32_t size = COMMIT_COUNT * 4096;
+             if (base_end >= right) {
+-                size = base_end - base;
++                size = right - base;
+                 // whoops, we are almost run out of memory! Commit all instead
+             }
+             if (VirtualAlloc(base, size, MEM_COMMIT, PAGE_EXECUTE_READWRITE)) {
 @@ -2016,6 +2016,14 @@
   *
   * Call with all @pages in the range [@start, @start + len[ locked.

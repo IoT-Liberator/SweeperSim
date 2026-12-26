@@ -39,7 +39,7 @@ timer() { rustc --edition=2021 --crate-type=cdylib -O -C panic=abort "$here/shim
 
 if [ "$(uname -s)" = Darwin ]; then
   out=$work/macos
-  want=$(cmake -E sha256sum "$here/speed.patch" | cut -d' ' -f1)
+  want=$(cmake -E sha256sum "$here/unicorn.patch" | cut -d' ' -f1)
   if [ ! -f "$out/libunicorn.2.dylib" ] || [ "$(cat "$out/patch.sha256" 2>/dev/null)" != "$want" ]; then
     rm -rf "$out/src" "$out/build" "$work/config"
     mkdir -p "$out/build/arm-softmmu" "$work/config"
@@ -58,7 +58,7 @@ if [ "$(uname -s)" = Darwin ]; then
       done
     )
     cp -R "$work/$release/src" "$out/src"
-    patch -p1 -s -d "$out/src" < "$here/speed.patch"
+    patch -p1 -s -d "$out/src" < "$here/unicorn.patch"
     generator=()
     if command -v ninja >/dev/null; then generator=(-G Ninja); fi
     cmake -S "$out/src" -B "$out/build" ${generator[@]+"${generator[@]}"} -DCMAKE_BUILD_TYPE=Release \
@@ -76,14 +76,14 @@ if [ "$(uname -s)" = Darwin ]; then
 else
   case $PWD in *[\ :]*) echo "Unicorn cannot be configured in a path with spaces or colons: $PWD" >&2; exit 1 ;; esac
   out=$work/linux
-  key=$(cat "$here/speed.patch" "$here/build.sh" | sha256sum | cut -c1-16)
+  key=$(cat "$here/unicorn.patch" "$here/build.sh" | sha256sum | cut -c1-16)
   base=$work/linux-$key
   q=$base/src
   b=$base/build
   if [ ! -f "$base/patched" ]; then
     mkdir -p "$base"
     tar -xzf "$archive" -C "$base" --strip-components=1 "$release/src"
-    patch -p1 -s -d "$q" < "$here/speed.patch"
+    patch -p1 -s -d "$q" < "$here/unicorn.patch"
     touch "$base/patched"
   fi
   mkdir -p "$out"
