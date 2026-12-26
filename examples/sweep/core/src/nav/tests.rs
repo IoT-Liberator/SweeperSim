@@ -402,3 +402,22 @@ fn targets_that_fail_in_turn_are_skipped() {
     }
     assert_eq!(said(&mut ap), ["skip_target", "skip_target"]);
 }
+
+#[test]
+fn a_clean_that_gains_no_floor_ends_and_goes_home() {
+    let mut ap = robot(0.176, 0.0);
+    floor(&mut ap, -3.0, -3.0, 3.0, 3.0);
+    ap.state = State::Lanes;
+    let minute = |ap: &mut Ap| (0..6_000).for_each(|_| ap.progress());
+    // half a square metre of new floor every other minute is a clean at work
+    for k in 0..20 {
+        if k % 2 == 0 {
+            ap.map.mark_disc(-2.5 + k as f32 * 0.25, 0.0, 0.4, COVERED);
+        }
+        minute(&mut ap);
+    }
+    assert_eq!(ap.state, State::Lanes);
+    (0..20).for_each(|_| minute(&mut ap));
+    assert_eq!(ap.state, State::Home);
+    assert!(ap.finished);
+}
