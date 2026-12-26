@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A small MCP client over the server's standard input and output, shared by
-//! the MCP integration tests. It checks every reply against the published schemas.
+//! the MCP integration tests. Tool replies must agree with their JSON text,
+//! carry the right error flag and contain only declared output fields.
 #![allow(dead_code)]
 
 use serde_json::{json, Value};
@@ -128,7 +129,7 @@ impl Client {
         for text in &self.forbidden {
             // The documents are public files that name library suffixes and
             // options; only run output is held to the rule.
-            assert!(!raw.contains(text.as_str()) || raw.contains("\"contents\""), "leaked {text}: {}", &raw[..raw.len().min(600)]);
+            assert!(!raw.contains(text.as_str()) || raw.contains("\"contents\""), "leaked {text}: {}", String::from_utf8_lossy(&raw.as_bytes()[..raw.len().min(600)]));
         }
         let value = serde_json::from_str(&raw).unwrap();
         self.received.push(raw);

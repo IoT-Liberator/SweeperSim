@@ -22,8 +22,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MODERN: &str = "2026-07-28";
-const LEGACY: &str = "2025-11-25";
+const DISCOVERY_REVISION: &str = "2026-07-28";
+const HANDSHAKE_REVISION: &str = "2025-11-25";
 const VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPS: &str = "io.modelcontextprotocol/clientCapabilities";
 const MAX_LINE: usize = 64 * 1024;
@@ -273,12 +273,12 @@ impl Server {
             return Some(error(id, INVALID));
         }
         let meta = &p["_meta"];
-        let modern = meta.get(VERSION).is_some();
-        if modern {
+        let uses_request_metadata = meta.get(VERSION).is_some();
+        if uses_request_metadata {
             let Some(revision) = meta[VERSION].as_str() else {
                 return Some(error(id, INVALID));
             };
-            if revision != MODERN {
+            if revision != DISCOVERY_REVISION {
                 // Only a date-shaped revision is echoed into a version error.
                 if revision.len() != 10
                     || !revision.bytes().enumerate().all(|(i, b)| {
@@ -292,7 +292,7 @@ impl Server {
                     return Some(error(id, INVALID));
                 }
                 let mut e = error(id, -32022);
-                e["error"]["data"] = json!({"supported":[MODERN,LEGACY],"requested":revision});
+                e["error"]["data"] = json!({"supported":[DISCOVERY_REVISION,HANDSHAKE_REVISION],"requested":revision});
                 return Some(e);
             }
             if !meta[CAPS].is_object() {
@@ -303,7 +303,7 @@ impl Server {
         }
         let paged = p.get("cursor").is_some();
         let result = match method {
-            "initialize" if !modern && self.handshake == Handshake::New => {
+            "initialize" if !uses_request_metadata && self.handshake == Handshake::New => {
                 if !p["protocolVersion"].is_string()
                     || !p["capabilities"].is_object()
                     || !p["clientInfo"]["name"].is_string()
@@ -312,10 +312,10 @@ impl Server {
                     return Some(error(id, INVALID));
                 }
                 self.handshake = Handshake::Initialized;
-                json!({"protocolVersion":LEGACY,"serverInfo":info(),"capabilities":capabilities(),"instructions":INSTRUCTIONS})
+                json!({"protocolVersion":HANDSHAKE_REVISION,"serverInfo":info(),"capabilities":capabilities(),"instructions":INSTRUCTIONS})
             }
-            "server/discover" if modern => {
-                json!({"supportedVersions":[MODERN,LEGACY],"capabilities":capabilities(),"instructions":INSTRUCTIONS,
+            "server/discover" if uses_request_metadata => {
+                json!({"supportedVersions":[DISCOVERY_REVISION,HANDSHAKE_REVISION],"capabilities":capabilities(),"instructions":INSTRUCTIONS,
                 "_meta":{"io.modelcontextprotocol/serverInfo":info()}})
             }
             "ping" => json!({}),
@@ -347,7 +347,7 @@ impl Server {
             _ => return Some(error(id, -32601)),
         };
         let mut reply = json!({"jsonrpc":"2.0","id":id,"result":result});
-        if modern {
+        if uses_request_metadata {
             reply["result"]["resultType"] = json!("complete")
         }
         Some(reply)

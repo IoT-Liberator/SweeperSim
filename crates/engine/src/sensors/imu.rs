@@ -14,9 +14,8 @@ pub use sweepersim_parts::bmi160::counts as bosch_raw;
 /// so it is not running in any sense the firmware can see.
 pub const DRIVE_TURNING: f64 = 0.001;
 
-/// What runs in the robot and shakes the chassis. Only the drive wheels
-/// are tracked so far; the brush and the fan are here for whoever models
-/// them, and join [`Activity::any`] without anything else changing.
+/// Actuator activity that shakes the chassis. The engine derives activity
+/// from the drive wheels. [`Activity::any`] combines all actuator flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Activity {
     pub drive: bool,
@@ -43,10 +42,9 @@ impl Activity {
 /// sample gives the same bits whatever was asked before, after a pause or
 /// a snapshot, in any run.
 ///
-/// Both parts are off in the shipped models: whether and how the firmware
-/// needs them is the owner's decision, and an ideal sensor is the reference
-/// until then. A run switches them on with a copy of the model file
-/// (`--robot`), `sim:noise_enabled` and `sim:vibration/sim:enabled`.
+/// Shipped models disable vibration. The K10+ enables measurement noise
+/// and bias. Set `sim:noise_enabled` and `sim:vibration/sim:enabled` in a
+/// model file to configure the two independently.
 pub struct Noise {
     /// The gaussian noise and bias figures apply.
     pub enabled: bool,

@@ -88,8 +88,7 @@ impl Worker {
             .to_world(start);
         let friction = |kind: grid_boxes::Kind| match kind {
             grid_boxes::Kind::Wall | grid_boxes::Kind::Unknown => WALL_FRICTION,
-            // Every zone is the first named surface until zones get their
-            // own.
+            // Grid floors and pits share the first named surface's friction.
             grid_boxes::Kind::Floor { .. } | grid_boxes::Kind::Pit => self.fit.floor_friction,
         };
         let block = |slab: &grid_boxes::Slab| dynamics::Block {
@@ -121,7 +120,7 @@ impl Worker {
             .collect();
         let uniform = floors.windows(2).all(|w| friction(w[0].kind) == friction(w[1].kind));
         match edge {
-            // One plane under everything, the same collider as before.
+            // A uniform floor without an open edge uses one plane collider.
             None if uniform => self.dynamics.set_floor(None),
             Some(edge) if uniform => {
                 let open = grid_boxes::Scene {

@@ -141,7 +141,7 @@ The headless tools are separate: `sweepersim --help`, [MCP](mcp.md) and the [fir
 | `SWEEPERSIM_SCENE` | Scene to offer first, if the build recorded no other |
 | `SWEEPERSIM_RECORDINGS_DIR` | Recording folder |
 | `SWEEPERSIM_TELEMETRY_POWER=1` | Add electrical channels to board recordings |
-| `SWEEPERSIM_LABEL_SVG` | Your own artwork for the S50's label plate; without it there is no **Label** button |
+| `SWEEPERSIM_LABEL_SVG` | SVG artwork for the S50's label plate. The `LabelSVG` user default can also supply the file. |
 
 Start the executable inside the bundle to pass these:
 

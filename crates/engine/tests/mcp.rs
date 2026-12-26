@@ -133,24 +133,24 @@ fn native_s50_session_has_the_same_stdio_contract_in_both_protocol_versions() {
     let spec: Value = serde_json::from_str(include_str!("mcp/contract.json")).unwrap();
     let plan = &spec["test"];
     for model in plan["models"].as_array().unwrap() {
-        for modern in [true, false] {
-            let alias = (!modern).then(|| Alias::new());
+        for uses_request_metadata in [true, false] {
+            let alias = (!uses_request_metadata).then(|| Alias::new());
             let mut c = Client::launch(model.as_str().unwrap(), alias.as_ref());
-            if modern {
+            if uses_request_metadata {
                 let discover: Value =
                     serde_json::from_str(include_str!("mcp/2026-07-28/discover.json")).unwrap();
                 c.meta = discover["params"]["_meta"].clone();
                 let result = c.rpc(discover);
                 assert_eq!(
                     result["result"]["supportedVersions"][0],
-                    spec["modern"]["version"]
+                    spec["discovery"]["version"]
                 );
             } else {
                 let init =
                     serde_json::from_str(include_str!("mcp/2025-11-25/initialize.json")).unwrap();
                 assert_eq!(
                     c.rpc(init)["result"]["protocolVersion"],
-                    spec["legacy"]["version"]
+                    spec["handshake"]["version"]
                 );
                 c.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
             }
@@ -249,7 +249,7 @@ fn native_s50_session_has_the_same_stdio_contract_in_both_protocol_versions() {
                 distance > 0.01,
                 "the command did not move the robot on the floor"
             );
-            println!("model={model} modern={modern} displacement={distance:.6} m");
+            println!("model={model} request_metadata={uses_request_metadata} displacement={distance:.6} m");
             assert_eq!(c.call("session_close", key)["state"], "stopped");
             assert_eq!(
                 c.call("robot_state", read)["error"]["code"],

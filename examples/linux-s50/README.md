@@ -17,14 +17,18 @@ yourself. SweeperSim ships no kernel and no binaries.
 | `package.sh` | Makes the boot directory from a program and `board.dtb` |
 | `init/` | The example PID 1; its control logic is [`driver/`](driver) |
 
-## Three steps
+## Build the boot directory
+
+Run these commands from the repository root in a POSIX shell. Build the
+kernel on Linux, then build PID 1 and package it on a host with Rust.
 
 ```sh
 # 1. The kernel, on a Linux host with gcc-arm-linux-gnueabihf, make, flex,
 #    bison, bc, xz and curl.
 examples/linux-s50/build-kernel.sh /path/to/work
 
-# 2. PID 1, on any host.
+# 2. PID 1.
+rustup target add armv7-unknown-linux-musleabihf
 init=$(examples/linux-s50/build-init.sh)
 
 # 3. The boot directory.
@@ -79,6 +83,6 @@ sim_run           {..., "for_ms":8000}
 input_send        {..., "kind":"uart","text":"poweroff\n"}
 ```
 
-The shims must be built from this tree (`tools/unicorn/build.sh`): an older
-`dispatch` shim has no generic timer and the run stops with a message saying so.
+Build the Unicorn shims with `tools/unicorn/build.sh` from the same checkout
+as the simulator. The guest kernel needs the dispatch shim's generic timer.
 The same flow is the ignored test `crates/engine/tests/linux_boot.rs`.

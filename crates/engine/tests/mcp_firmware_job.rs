@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A client that knows only what the server tells it does the first half of
-//! a firmware job: discover, take the starter crate, add odometry and phase
-//! reports, build it with cargo, drive, evaluate, compare and keep a small
-//! regression suite. Set SWEEPERSIM_TRANSCRIPT=FILE to record the exchange.
+//! Discovers a starter crate over MCP, adds odometry and phase reports,
+//! builds it offline and evaluates a drive. After a rebuild, resetting the
+//! session loads the new firmware and batch runs check the Start button. Set SWEEPERSIM_TRANSCRIPT=FILE to record the exchange.
 
 #[path = "common/mcp_client.rs"]
 mod client;
@@ -67,7 +66,7 @@ fn transcript(c: &Client) -> String {
 
 #[test]
 fn discovered_firmware_template_builds_runs_and_evaluates_over_mcp() {
-    let ws = Scratch::new("dream");
+    let ws = Scratch::new("firmware-template");
     let mut c = Client::new(&["--workspace", ws.0.to_str().unwrap(), "--allow-code"]);
 
     // Discover.
@@ -159,7 +158,7 @@ impl Minimal {
     assert_eq!(compare["identical"], false);
     c.ok("session_close", with(&key, json!({})));
 
-    // The regression suite.
+    // Pressing Start moves the robot in both scenes. Without Start it waits.
     let press_start = json!([{"at_ms":0,"button":"start","hold_ms":200}]);
     let suite = c.ok("batch_run", json!({"slots":{"all":"mine"},"scenarios":[
         {"name":"room moves","scene":"room","duration_ms":30000,"inputs":press_start,

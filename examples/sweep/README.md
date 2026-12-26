@@ -12,30 +12,21 @@ It is one core with a target for each robot:
 | `targets/s50` | Roborock S50 | one library for both: application processor (AP) with the lidar and a motor controller (MCU) with everything else, joined by a serial line |
 | `targets/k10-plus` | SwitchBot K10+ | one Linux processor does everything, so one library is the whole robot |
 
-The commands and the client below are for the S50. The K10+ is run without the
-client; `--press-start-at` is its Start key, without which it waits for ever:
-
-```sh
-target/release/sweepersim run --robot robots/k10-plus/robot.sdf --scene scenes/default/house.json \
-  --processor all=library:target/release/libsweep_k10plus.dylib \
-  --press-start-at 1s --for 600s --output k10.ndjson
-```
-
-The library is `libsweep_k10plus.so` on Linux and `sweep_k10plus.dll` on
-Windows. The console lines in `k10.ndjson` say what the robot is doing.
-
-
 ## From a fresh clone to a robot that cleans and docks
 
 You need a Rust toolchain and what the simulator itself needs to build (see the
 [top-level README](../../README.md); the first build downloads crates and
-takes several minutes). In the root of the clone:
+takes several minutes). Build both targets from the repository root:
 
 ```sh
-cargo build --release -p sweepersim-engine --bin sweepersim
-cargo build --release --manifest-path examples/sweep/Cargo.toml --target-dir target
-target/release/sweep-client quickstart
+cargo build --release --locked -p sweepersim-engine --bin sweepersim
+cargo build --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target
 ```
+
+### Roborock S50 with the MCP client
+
+Run `target/release/sweep-client quickstart` on macOS or Linux, or
+`.\target\release\sweep-client.exe quickstart` in PowerShell.
 
 `quickstart` starts the server, loads the firmware, leaves the dock, cleans for
 a minute, presses Dock and waits until the robot charges. Then:
@@ -57,6 +48,30 @@ Pictures of a run in the default house:
 | Where it went | What it mapped |
 |---|---|
 | ![coverage](images/house_coverage.png) | ![map](images/house_map.png) |
+
+### SwitchBot K10+ with the command line
+
+Use the libraries built above. `--press-start-at` presses the robot's Start
+button. The console events in `k10.ndjson` show what the firmware is doing.
+
+Run this in Bash on macOS or Linux:
+
+```sh
+case "$(uname -s)" in
+  Darwin) fw=target/release/libsweep_k10plus.dylib ;;
+  Linux)  fw=target/release/libsweep_k10plus.so ;;
+esac
+target/release/sweepersim run --robot switchbot_k10_plus --scene scenes/default/house.json \
+  --processor "all=library:$fw" --press-start-at 1s --for 600s --output k10.ndjson
+```
+
+On Windows, run this in PowerShell:
+
+```powershell
+$fw = (Resolve-Path .\target\release\sweep_k10plus.dll).Path
+.\target\release\sweepersim.exe run --robot switchbot_k10_plus --scene scenes/default/house.json `
+  --processor "all=library:$fw" --press-start-at 1s --for 600s --output k10.ndjson
+```
 
 ## What is where
 

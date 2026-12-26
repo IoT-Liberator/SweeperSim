@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Drive firmware for the MCP tests with `--cfg kind="..."`. Every
-// variant drives forward; the faulty ones fail after 500 ms.
+// Firmware for MCP tests, selected with `--cfg kind="..."`. The motor
+// controller commands forward motion, and the navigation processor reports
+// a phase and map. Failure variants refuse at startup or fail at 500 ms.
 use sweepersim_firmware::{firmware, Firmware, Input, Output, Port, Refusal, Robot, Step};
 
 struct Bench {
@@ -57,7 +58,7 @@ impl Firmware for Bench {
         step.set(wheels[1], duty);
         if ms >= 500 {
             if cfg!(kind = "crash") {
-                eprintln!("about to touch address zero");
+                eprintln!("about to trigger the planned firmware crash");
                 unsafe { std::ptr::write_volatile(std::hint::black_box(8 as *mut u32), 1) };
             }
             if cfg!(kind = "panic") {

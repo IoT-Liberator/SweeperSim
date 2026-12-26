@@ -59,10 +59,10 @@ fn no_power_evidence_from_pose_ir_or_a_silent_row() {
     assert_eq!(absent.ir, 0);
     assert_eq!(absent.dock, [0; 4]);
     row.flags = 0x0231_1000;
-    let legacy = signals(&row);
-    assert_eq!(legacy.masks, [1, 3, 2]);
-    assert_eq!(legacy.beams[1], [1, 1, 0, 0]);
-    assert_eq!(legacy.dock, [0; 4]);
+    let ir_without_power = signals(&row);
+    assert_eq!(ir_without_power.masks, [1, 3, 2]);
+    assert_eq!(ir_without_power.beams[1], [1, 1, 0, 0]);
+    assert_eq!(ir_without_power.dock, [0; 4]);
     row.flags = 0x0000_3000;
     let dark = signals(&row);
     assert_eq!(dark.ir, 1);

@@ -10,8 +10,7 @@ use crate::ext_devices::ExtDevices;
 /// (name, cs, clk, miso, mosi).
 pub type QueuedSoftwareSpi = (String, Option<String>, String, String, String);
 
-/// What a re-init does not touch. All of this used to be process-wide, so it
-/// outlived `init()`; an MCU that is re-initialized keeps it the same way.
+/// Per-MCU state carried across reinitialization of the system.
 pub struct Kept {
     /// Text the guest wrote to its USARTs.
     pub uart_output: String,

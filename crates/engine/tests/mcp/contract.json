@@ -1,13 +1,13 @@
 {
   "transport": "stdio",
-  "modern": {
+  "discovery": {
     "version": "2026-07-28",
     "method": "server/discover",
     "requiredMeta": ["io.modelcontextprotocol/protocolVersion", "io.modelcontextprotocol/clientCapabilities"],
     "resultType": "complete",
     "schema": "https://modelcontextprotocol.io/specification/2026-07-28/schema"
   },
-  "legacy": {
+  "handshake": {
     "version": "2025-11-25",
     "method": "initialize",
     "notification": "notifications/initialized",

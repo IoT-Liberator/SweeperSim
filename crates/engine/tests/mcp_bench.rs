@@ -183,7 +183,7 @@ fn run_conditions_async_runs_and_the_turret_cap() {
 
 /// The same calls give the same bytes, across server processes.
 #[test]
-fn determinism() {
+fn separate_servers_and_replay_produce_matching_run_data() {
     let script = |c: &mut Client| {
         let key = c.demo("house");
         let s = key["session"].clone();
@@ -280,7 +280,7 @@ fn client_firmware_crashes_are_contained() {
         if id == "crash" {
             assert!(failure["message"].as_str().unwrap().contains("after 0.500 s"), "{failure}");
             let tail = failure["details"]["console_tail"].to_string();
-            assert!(tail.contains("address zero"), "{tail}");
+            assert!(tail.contains("planned firmware crash"), "{tail}");
             // No build-machine path, thread number or stack address.
             assert!(!tail.contains("/Users") && !tail.contains("crates/") && !tail.contains("0x1"), "{tail}");
         }
@@ -428,7 +428,7 @@ fn workspace_limits_and_scenes() {
 
 /// The other public models drive a client's library with no chip emulated.
 #[test]
-fn other_public_models() {
+fn library_firmware_drives_s6_pure_and_mijia_g1() {
     let ws = Scratch::new("models");
     let mut c = open_server(&ws);
     let file = compile(&ws.0, "good");
@@ -445,7 +445,7 @@ fn other_public_models() {
 }
 
 #[test]
-fn the_mcu_alone_runs_and_steps() {
+fn standalone_mcu_run_and_step_advance_the_requested_time() {
     let ws = Scratch::new("alone");
     std::fs::write(ws.0.join("echo.bin"), echo_image::echo()).unwrap();
     let mut c = open_server(&ws);
@@ -487,7 +487,7 @@ fn the_mcu_alone_is_driven_and_given_bytes() {
 
 /// Processor slots chosen one by one: register libraries and an emulated MCU image.
 #[test]
-fn board_sessions() {
+fn board_slots_accept_a_register_library_or_an_mcu_image() {
     let ws = Scratch::new("board");
     std::fs::write(ws.0.join("echo.bin"), echo_image::echo()).unwrap();
     let mut c = open_server(&ws);
