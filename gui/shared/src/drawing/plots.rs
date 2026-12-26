@@ -16,14 +16,27 @@ pub fn logic(p: &mut impl Surface, lanes: &[Lane], w: f64, h: f64, end: f64, spa
     let x = 132.;
     let len = w - x - 8.;
     let step = ((h - 18.) / (lanes.len() + 2) as f64).clamp(13., 20.);
-    for i in 0..=4 {
-        let frac = i as f64 / 4.;
+    let time = |frac: f64| format!("{:.1} ms", 1000. * ((end - span).max(0.) + frac * span));
+    // A time at every quarter, every half or only the ends, else the last one
+    // alone: the end ones lie inside the axis, so their neighbour needs room
+    // for one and a half.
+    let widest = p.width(&time(1.), 12.);
+    let apart = |every: u32| {
+        let needed = if every == 4 { 2. } else { 1.5 };
+        len * f64::from(every) / 4. >= needed * widest + 8.
+    };
+    let usual = if len > 340. { 1 } else { 2 };
+    let every = [usual, 2 * usual, 4]
+        .into_iter()
+        .find(|&every| every <= 4 && apart(every));
+    for i in 0..=4_u32 {
+        let frac = f64::from(i) / 4.;
         let a = x + len * frac;
         p.line((a, 17.), (a, h), Grid, 1.);
-        if i % 2 == 0 || len > 340. {
+        if every.map_or(i == 4, |every| i % every == 0) {
             p.text(
                 (a, 0.),
-                &format!("{:.1} ms", 1000. * ((end - span).max(0.) + frac * span)),
+                &time(frac),
                 12.,
                 Muted,
                 if i == 0 {
@@ -223,6 +236,41 @@ pub fn laser(p: &mut impl Surface, s: &Session, w: f64, h: f64, range: f64) {
 mod tests {
     use super::*;
     use crate::drawing::{Ink, P};
+    #[test]
+    fn the_analyzers_times_stay_apart_after_a_long_run() {
+        /// The left and right end of every time above the lanes.
+        struct Times(Vec<(f64, f64)>);
+        impl Surface for Times {
+            fn line(&mut self, _: P, _: P, _: Ink, _: f64) {}
+            fn rect(&mut self, _: P, _: f64, _: f64, _: Ink) {}
+            fn disc(&mut self, _: P, _: f64, _: Ink) {}
+            fn polygon(&mut self, _: &[P], _: Ink) {}
+            fn text(&mut self, (x, y): P, text: &str, size: f64, _: Ink, align: f64) {
+                if y == 0. {
+                    let width = self.width(text, size);
+                    self.0.push((x - width * align, x + width * (1. - align)));
+                }
+            }
+            fn width(&mut self, text: &str, size: f64) -> f64 {
+                text.chars().count() as f64 * size * 0.6
+            }
+        }
+        for seconds in [0.5, 1087.71, 86_400.] {
+            for w in 170..1400 {
+                let mut drawn = Times(Vec::new());
+                logic(&mut drawn, &[], f64::from(w), 200., seconds, 0.02);
+                assert!(!drawn.0.is_empty(), "no time at {w} px");
+                for pair in drawn.0.windows(2) {
+                    assert!(
+                        pair[0].1 < pair[1].0,
+                        "{seconds} s at {w} px: {:?}",
+                        drawn.0
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_history_names_its_lines_and_its_time() {
         struct Texts(Vec<String>);
