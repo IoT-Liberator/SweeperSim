@@ -9,7 +9,7 @@ use gtk::Orientation::Horizontal as H;
 use gtk::Orientation::Vertical as V;
 use std::cell::Cell;
 use std::rc::Rc;
-use sweepersim_gui_shared::Session;
+use sweepersim_gui_shared::{consoles, Session};
 
 /// Do `work` off the thread that draws, then `then` with its value on it.
 pub(crate) fn off_thread<T: Send + 'static>(
@@ -232,14 +232,26 @@ pub(crate) fn console(title: &str) -> (gtk::Box, gtk::TextView, gtk::Label) {
     (panel, view, count)
 }
 
+/// Shows `text`. Lines that stay are left as they are: GTK lays out each line it
+/// is given, and a whole console ten times a second is more than it gets done
+/// beside a moving run.
 pub(crate) fn update_text(w: &gtk::TextView, text: &str) {
     let b = w.buffer();
     let (a, z) = b.bounds();
-    if b.text(&a, &z, false).as_str() != text {
+    let shown = b.text(&a, &z, false);
+    if shown != text {
         let bottom = w
             .vadjustment()
             .is_none_or(|a| a.value() + a.page_size() + 24. >= a.upper());
-        b.set_text(text);
+        if let Some((gone, new)) = consoles::moved_on(&shown, text) {
+            b.set_enable_undo(false);
+            if let Some(mut first) = b.iter_at_line(gone as i32) {
+                b.delete(&mut b.start_iter(), &mut first);
+            }
+            b.insert(&mut b.end_iter(), new);
+        } else {
+            b.set_text(text);
+        }
         if bottom {
             w.scroll_to_iter(&mut b.end_iter(), 0., false, 0., 0.);
         }

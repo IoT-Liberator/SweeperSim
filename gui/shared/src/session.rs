@@ -83,8 +83,6 @@ pub struct Session {
     /// The MCU alone and its registers.
     pub(crate) mcu: McuRow,
     pub(crate) registers: Vec<ValueRow>,
-    /// Why the MCU alone last halted or refused, as its row says it.
-    why: String,
     /// The sentence of the last refused command, gone once another succeeds.
     refused: String,
     /// Whether the run is asked for the MCU's transfers.
@@ -183,7 +181,6 @@ impl Session {
             led: None,
             mcu: McuRow::default(),
             registers: Vec::new(),
-            why: String::new(),
             refused: String::new(),
             tracing: true,
             begun: false,
@@ -494,25 +491,26 @@ impl Session {
         self.core = self.counted();
     }
 
-    /// The state of an MCU alone. Why it halted or refused is told when it is
-    /// new and goes when it says so no more; a halted chip pauses however often
-    /// it says so.
+    /// The state of an MCU alone. A row tells why the chip halted, and the
+    /// first one why the robot could not be put into its scene. A command's
+    /// refusal is told by its answer alone: the row that says it too may be read
+    /// after the next command has succeeded.
     fn take_mcu(&mut self, row: McuRow) {
-        self.mcu = row;
         let halted = row.flags & MCU_HALTED != 0;
+        let tells = if halted {
+            self.mcu.flags & MCU_HALTED == 0
+        } else {
+            // No row has been taken yet.
+            self.mcu.tick_hz == 0
+        };
         let why = text(&row.why);
-        if why != self.why {
-            let gone = std::mem::replace(&mut self.why, why.into_owned());
-            if !self.why.is_empty() {
-                self.error.clone_from(&self.why);
-                if !halted {
-                    self.refused.clone_from(&self.why);
-                }
-            } else if self.error == gone {
-                self.error.clear();
-                self.refused.clear();
+        if tells && !why.is_empty() {
+            self.error = why.into_owned();
+            if !halted {
+                self.refused.clone_from(&self.error);
             }
         }
+        self.mcu = row;
         self.paused |= halted;
     }
 

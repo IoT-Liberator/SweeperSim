@@ -18,10 +18,10 @@ use gtk::Orientation::Vertical as V;
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use sweepersim_gui_shared::choices;
 use sweepersim_gui_shared::parts::Parts;
-use sweepersim_gui_shared::refresh::{Pace, Shown};
+use sweepersim_gui_shared::refresh::{Due, Pace, Shown};
 use sweepersim_gui_shared::robot_model;
 use sweepersim_gui_shared::shortcuts;
 use sweepersim_gui_shared::strings as s;
@@ -112,6 +112,45 @@ pub(super) fn build(app: &adw::Application, opts: Settings, iso: bool, check: Op
     ui.run(state, win, check);
 }
 
+/// A pause in drawing, once a second while a run moves, for what GTK leaves for
+/// an idle moment. Where frames take longer than the screen's, as without a
+/// graphics driver, that moment would not come before the run stops, and what
+/// waits to be freed would pile up.
+#[derive(Default)]
+struct Rest {
+    /// When the latest pause began, or the run began to move.
+    since: Cell<Option<Instant>>,
+    waiting: Rc<Cell<bool>>,
+}
+
+impl Rest {
+    const EVERY: Duration = Duration::from_secs(1);
+    /// The longest the picture may stand still.
+    const LONGEST: Duration = Duration::from_millis(100);
+
+    fn wanted(&self, moving: bool, now: Instant) -> bool {
+        if !moving {
+            self.since.set(None);
+            return false;
+        }
+        let since = self.since.get().unwrap_or(now);
+        self.since.set(Some(since));
+        if now - since < Self::EVERY {
+            return self.waiting.get() && now - since < Self::LONGEST;
+        }
+        self.since.set(Some(now));
+        if !self.waiting.replace(true) {
+            let waiting = self.waiting.clone();
+            // After everything else that waits for an idle moment.
+            glib::idle_add_local_full(glib::Priority::LOW, move || {
+                waiting.set(false);
+                glib::ControlFlow::Break
+            });
+        }
+        true
+    }
+}
+
 /// The widgets the timer reads and refreshes.
 pub(crate) struct Ui {
     shell: Shell,
@@ -151,6 +190,7 @@ impl Ui {
                 self.mech.plate.clone(),
             )
         });
+        let rest = Rest::default();
         // True while the run moves.
         let turn = Rc::new(RefCell::new(move || {
             let Some(win) = weak.upgrade() else {
@@ -172,8 +212,13 @@ impl Ui {
                     return None;
                 }
                 self.enable(&mut s);
-                let choices = Choices::of(&s, &self, compact.get() == Some(true));
-                let due = pace.due(choices, s.run.as_ref().map(Shown::of), now);
+                let moving = s.run.as_ref().is_some_and(|e| e.running() && !e.paused);
+                let due = if rest.wanted(moving, now) {
+                    Due::default()
+                } else {
+                    let choices = Choices::of(&s, &self, compact.get() == Some(true));
+                    pace.due(choices, s.run.as_ref().map(Shown::of), now)
+                };
                 if due.scene {
                     self.pane.mesh_area.queue_render();
                     self.pane.canvas.queue_draw();
@@ -190,7 +235,7 @@ impl Ui {
                     }
                     self.refresh(&s);
                 }
-                s.run.as_ref().is_some_and(|e| e.running() && !e.paused)
+                moving
             };
             if let Some(test) = &mut self_test {
                 test.tick(&state, &win);
@@ -199,7 +244,7 @@ impl Ui {
         }));
         let window = win.downgrade();
         let ticking = Rc::new(Cell::new(false));
-        glib::timeout_add_local(std::time::Duration::from_millis(32), move || {
+        glib::timeout_add_local(Duration::from_millis(32), move || {
             let Some(moving) = (turn.borrow_mut())() else {
                 return glib::ControlFlow::Break;
             };

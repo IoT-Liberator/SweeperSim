@@ -20,7 +20,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - The station's pad and spring places, pilot voltage, infrared beam sectors and timing are estimates, and the layout of the receivers is a hypothesis.
 - The station's infrared has no carrier, reflections or gain control.
 - The emulated Allwinner R16 has one core; the real one has four.
-- Its original programs run slower than the robot: 0.74 of real time on an Apple M2 Max, about 0.3 on a Windows PC.
+- Its original programs run slower than the robot: on an Apple M2 Max 0.74 of real time over 4 minutes and 0.56 over 20, on a Windows PC about 0.3. The worker that runs them takes about 1.2 GB of memory.
 - With the microcontroller alone and the stand-in for Linux, the original firmware may go on pushing after a bump and ignore commands to stop or back off. The cause is not known.
 
 ## SwitchBot K10+
