@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     robot_classes::roborock_s50::wiring::circuits::{s50_chip, ChargerPoints},
 };
-use s50_stm32::Mcu;
+use cortexsim_core::Mcu;
 use crate::{dock::{self, fixture, Dock}, processor::{stm32f103::F103, Processor, ResetCause}, description};
 use rapier3d_f64::prelude::Pose;
 

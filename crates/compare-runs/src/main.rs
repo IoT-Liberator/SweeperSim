@@ -160,11 +160,14 @@ mod tests {
     use super::*;
     use crate::{compare::compare, files::Scratch};
 
-    /// The S50's first library run, recorded in a directory of its own with
-    /// the release build beside this test.
-    fn l_run(shared: &Scratch, seed: u64) -> (Run, Scratch) {
+    /// Records the headless S50 room scenario with a native firmware library.
+    fn record_s50_library_run(shared: &Scratch, seed: u64) -> (Run, Scratch) {
         let build = crate::files::build_dir();
-        let run = rows(&shared.0, seed).unwrap().remove(0);
+        let run = rows(&shared.0, seed)
+            .unwrap()
+            .into_iter()
+            .find(|run| run.name == "L-roborock_s50-room")
+            .expect("the reference matrix includes a headless S50 library run in the room");
         let dir = Scratch::new();
         record(&run, &build, &dir.0).unwrap();
         (run, dir)
@@ -174,8 +177,11 @@ mod tests {
     #[ignore = "needs a release build of the programs and example libraries"]
     fn a_changed_seed_is_reported() {
         let shared = Scratch::new();
-        let ((mut run, a), (_, b), (_, c)) =
-            (l_run(&shared, 1), l_run(&shared, 1), l_run(&shared, 2));
+        let ((mut run, a), (_, b), (_, c)) = (
+            record_s50_library_run(&shared, 1),
+            record_s50_library_run(&shared, 1),
+            record_s50_library_run(&shared, 2),
+        );
         // The event stream states the seed in its first line; the input recording shows
         // that the noise reached the run.
         run.files = &["rec"];
@@ -190,7 +196,10 @@ mod tests {
     #[ignore = "needs a release build of the programs and example libraries"]
     fn a_changed_missing_or_truncated_recording_is_never_the_same() {
         let shared = Scratch::new();
-        let ((run, a), (_, b)) = (l_run(&shared, 0), l_run(&shared, 0));
+        let ((run, a), (_, b)) = (
+            record_s50_library_run(&shared, 0),
+            record_s50_library_run(&shared, 0),
+        );
         let file = |dir: &Scratch| dir.0.join(format!("{}.out", run.name));
         let good = fs::read_to_string(file(&b)).unwrap();
         assert_eq!(compare(&run, &a.0, &b.0), Ok(None));

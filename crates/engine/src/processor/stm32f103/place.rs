@@ -2,7 +2,7 @@
 //! The STM32F103's places by name, and how a [`Point`] holds one.
 
 use crate::processor::{Point, PointKind};
-use s50_stm32::peripherals::gpio::parse_pin_name;
+use cortexsim_core::peripherals::gpio::parse_pin_name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Pin {

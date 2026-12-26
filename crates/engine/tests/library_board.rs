@@ -31,7 +31,7 @@ fn a_library_run_builds_no_chip() {
         libraries: Default::default(),
         end: Some(end),
     };
-    let before = s50_stm32::mcus_built();
+    let before = cortexsim_core::mcus_built();
     let host = EngineHost::new(HostSettings::default());
     let session = host.create(SessionRole::Independent, config).unwrap();
     let key = session.info().unwrap().key;
@@ -53,5 +53,5 @@ fn a_library_run_builds_no_chip() {
     };
     let events = session.events(key, query).unwrap().items;
     assert!(events.iter().any(|e| format!("{:?}", e.event).contains("battery.voltage")));
-    assert_eq!(s50_stm32::mcus_built(), before);
+    assert_eq!(cortexsim_core::mcus_built(), before);
 }

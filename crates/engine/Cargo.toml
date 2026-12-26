@@ -21,7 +21,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 sweepersim-chip-allwinner-r16 = { path = "../chip-allwinner-r16" }
 sweepersim-chip-rockchip-rk3308 = { path = "../chip-rockchip-rk3308" }
-s50-stm32 = { package = "cortexsim-core", path = "../cortexsim-core" }
+cortexsim-core = { path = "../cortexsim-core" }
 sweepersim-s50-serial-link = { path = "../s50-serial-link" }
 sweepersim-worker-link = { path = "../worker-link" }
 sweepersim-firmware = { path = "../firmware" }

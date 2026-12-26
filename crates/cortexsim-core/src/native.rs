@@ -269,11 +269,8 @@ impl Mcu {
         if sys.swd.take_xfer_pending() {
             debug_do_transfer(sys, &mut emu.cpu);
         }
-        // Honor live PRIMASK (not the stale mask snapshot): the dispatch
-        // below consults the copied masks, and a batch ending inside a noInterrupts()
-        // critical section must not dispatch into it (real HW blocks on live
-        // PRIMASK). Stale snapshots broke the EXTI SWIER-vs-PR race once the
-        // SysTick phase fix moved the alignment onto the window.
+        // Refresh the masks from the CPU before dispatch. A batch that ends
+        // with interrupts masked must leave those interrupts pending.
         sys.set_intr_masks(emu.cpu.regs.primask, emu.cpu.regs.basepri);
         let mut n = 0u32;
         loop {

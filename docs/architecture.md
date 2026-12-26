@@ -13,7 +13,7 @@ flowchart LR
   R <-->|"duty, sensor values"| L["LibraryRunner: firmware built for this computer"]
 ```
 
-- **Description** (`description/`) holds every fact about a robot: mechanics, sensors, processors and their roles, board, pins and serial lines. It is data only.
+- **Description** (`description/`) loads the model's mechanical parts, sensors, processor roles and board wiring from the SDF.
 - **World** (`world/`) is the body in its room. It works in values, so a run without chips builds no chip.
 - **Processor** (`processor/`) is one chip: it runs up to a moment, takes and shows values at named points and talks over serial ports. A circuit that must answer the firmware at once lives beside the chip and publishes points too.
 - **LibraryRunner** (`library_runner/`) calls firmware libraries every millisecond. It is an engine, not a robot.
@@ -54,12 +54,12 @@ The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapView.swift) on ma
 | --- | --- |
 | `crates/engine` | The engine: library `sweepersim_engine` and the programs `sweepersim` (command line and MCP) and `sweepersim-slam-replay`. |
 | `crates/firmware` | The firmware interface: the C headers, their types, a safe Rust layer, the recording format and the register library's types. The engine and firmware are both built against it. |
-| `crates/cortexsim-core` | Vendored Cortex-M emulator (STM32F103), changed [upstream](../crates/cortexsim-core/UPSTREAM.md). |
+| `crates/cortexsim-core` | Vendored Cortex-M interpreter and peripheral models for the STM32F103. See [upstream and local changes](../crates/cortexsim-core/UPSTREAM.md). |
 | `crates/chip-allwinner-r16` | The application processor's peripherals. |
 | `crates/chip-rockchip-rk3308` | The peripherals of another application processor, for virtualised guests. |
 | `crates/rockchip-nand` | Raw NAND images of a logical disk, as the RK3308's flash translation layer keeps them (`nand-image`). |
 | `crates/unicorn-worker` | The process that runs the ARM Linux guest on Unicorn. GPL-2.0-only; a separate program on purpose. |
-| `crates/worker-link` | The messages between the engine and that process. |
+| `crates/worker-link` | The shared-memory protocol and endpoints between the engine and its worker processes. |
 | `crates/cpu` | What a board needs from its CPU, and the choice between emulation and virtualisation. |
 | `crates/hypervisor-worker` | Runs an ARM guest on the host's hypervisor ([README](../crates/hypervisor-worker/README.md)): the K10+'s processor in a session. |
 | `crates/parts` | The parts on the boards that answer in physical values: sensors, chargers, scanners. They know no chip. |
@@ -76,14 +76,15 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 | Folder | Contents |
 | --- | --- |
 | `abi/` | The C interface of the desktop apps: the robots, a session through five functions (`session.h`), `soft_preview.rs`, a scene's soft bodies before a run, `view/` presentation state. |
-| `bin/` | The command line in `sweepersim/`, the MCP server in `sweepersim/mcp/` (step requests in `adapter/stepping.rs`) and the SLAM replay program in `sweepersim-slam-replay.rs`. |
-| `processor/` | Emulated chips behind one interface, `Processor`: time, named points, serial ports, registers and memory; `stm32f103/` is the S50's motor MCU, `allwinner_r16/` its Linux chip, emulated or stood in for by a firmware library; `rk3308/` the K10+'s, virtualised; `worker_client.rs` the client of a chip that runs in its own process. |
+| `bin/` | The command line in `sweepersim/`, the MCP server in `sweepersim/mcp/` and the `sweepersim-slam-replay.rs` entry point to `slam_replay/`. |
+| `processor/` | The `Processor` interface covers time, named points, serial ports, registers and memory. `stm32f103/` and `allwinner_r16/` serve the S50's MCU and Linux processor. `rk3308/` serves the K10+'s virtualised processor. `worker_client.rs` talks to a chip running in a separate process. |
 | `derived/` | What is worked out from a run's published data, the same for every caller: distance, speed, slip, floor swept, map and odometry error, docking error. |
 | `dock/` | The charging station: contacts, charger, infrared and its paths. |
 | `host/` | Runs sessions on their own threads, behind the contract of `session/`; `session_loop.rs` drives a robot class. |
 | `robot_classes/` | One class for each robot model, opened by the board its description names and driven through `Robot`; `custom.rs` is the one for a board no class knows; a class that needs the wiring of its board has it in a folder of its own (`roborock_s50/wiring/`). |
 | `observe/` | Read-only outputs of a run: true pose, latest inputs and outputs, physics history, telemetry. |
 | `physics/` | The physics thread: `dynamics/` (rigid bodies, drive motors, contacts), soft bodies, disturbances, duty replay. |
+| `pins.rs` | Step measurements and the S50 board values that the firmware library runner reads and drives. |
 | `world/` | The robot's body in its room and the parts no chip holds (switches, battery, motor sense), in values: what the electronics drive goes in, what changed comes out. |
 | `description/` | Robot descriptions read from SDF, and which one is selected. |
 | `scene/` | The static world: grid walls, meshes, floor relief, scene files. |
@@ -91,15 +92,15 @@ Outside `crates`: `robots/` (SDF models), `examples/` (firmware for the interfac
 | `session/` | The contract of a session: types and traits, no backend. |
 | `library_runner/` | Firmware libraries as a robot's processors with no emulated chip (`engine.rs`), the link, recording and replay; register libraries. |
 | `slam/` | The simulator's own odometry, scan matching and mapping. |
+| `tick.rs` | Conversion between the engine's 72 MHz clock, nanoseconds and processor cycles. |
+| `warmup.rs` | The desktop session switch for preparing the next physics worker and firmware library copies. |
 
-## One simulated step
+## How a step advances
 
-Virtual time is the only clock. The world advances in the same way for every kind of processor:
+Each robot class coordinates firmware and the shared world on the session timeline.
 
-1. The processor side runs up to the next step boundary: the S50's emulated MCU (`robot_classes/roborock_s50/mcu/`, clocked by `cortexsim-core`), the S50's Linux half (`robot_classes/roborock_s50/linux/`, around the R16 that `sweepersim-unicorn-worker` emulates) with the MCU half beside it, or one 1 ms call into each firmware library (`library_runner`).
-2. The world is asked to run to that moment (`world::World`, which reads what the electronics drive) and sends the physics thread the time and the wheel duties (`physics::PhysicsHandle`).
-3. The physics thread applies the drive motors, steps the rigid and soft bodies against the `scene` and the `dock`, and samples the scanner and IMU (`physics`, `sensors`).
-4. The reply carries plain data: encoder edges, scanner returns, IMU samples, bumper, cliff and dock state.
-5. The processor side commits them to its pins (`sensors`) at their own ticks, and `observe` publishes what a viewer may see.
+1. The processor runs to the next scheduling point. The S50 class coordinates the MCU and the Linux processor. The K10+ class runs its RK3308 guest in the hypervisor worker. The library runner calls each firmware library every 1 ms.
+2. The world advances with the actuator settings. At each 2.5 ms boundary, the physics worker steps rigid and soft bodies against the scene and dock. It timestamps sensor changes within that span.
+3. The world returns measurements and changes, including encoder edges, LiDAR rays, IMU samples and the bumper, cliff and dock states. The robot class applies pin changes at their ticks or supplies measurements at the library's next call. The `observe` modules publish state for viewers and recordings.
 
-Wall time can delay a step, never change its result, except with a processor that runs on the computer's own cores (`rk3308/`): it follows the real clock, and its runs differ from one another.
+Wall time can delay a virtual step. A virtualised RK3308 guest follows the host clock, so its steps can vary between runs.

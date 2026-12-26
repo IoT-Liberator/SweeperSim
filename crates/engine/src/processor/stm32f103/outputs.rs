@@ -4,7 +4,7 @@
 
 use super::place::{Pin, TimerOut};
 use crate::processor::Value;
-use s50_stm32::Mcu;
+use cortexsim_core::Mcu;
 
 const APB2: u32 = 0x4002_1018;
 const APB1: u32 = APB2 + 4;

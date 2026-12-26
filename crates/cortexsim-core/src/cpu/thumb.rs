@@ -293,7 +293,7 @@ fn shift_op(v: u32, typ: u32, amt: u32, ci: u32) -> (u32, u32) {
 
 // Kill-switches for differential testing, one set per test thread. When
 // FUSION_OFF is set, template checks never fire and every pair takes the
-// legacy sequential path; HOIST_OFF and BULK_OFF do the same for the hoists
+// sequential path; HOIST_OFF and BULK_OFF do the same for the hoists
 // and the bulk transfers. Tests run snippets both ways and compare full
 // state. Production code has none of them: the fast paths are always on.
 #[cfg(test)]
@@ -304,7 +304,7 @@ thread_local! {
 }
 
 /// Hoist kill-switch (same differential role as FUSION_OFF): when set, the
-/// exec32 push.w/pop.w hoists never fire and those shapes take the legacy
+/// exec32 push.w/pop.w hoists never fire and those shapes take the full
 /// nested path. Checked last in each guard so production cost is ~zero.
 #[cfg(test)]
 pub(crate) fn hoist_off(on: bool) {
@@ -312,7 +312,7 @@ pub(crate) fn hoist_off(on: bool) {
 }
 
 /// Bulk-transfer kill-switch (same differential role): when set, the
-/// multi-word fast paths take the legacy per-word loop. Checked in the
+/// multi-word fast paths take the word-by-word loop. Checked in the
 /// bulk guards (cold path only — the guard itself runs either way).
 #[cfg(test)]
 pub(crate) fn bulk_off(on: bool) {
@@ -335,7 +335,7 @@ fn bulk_live() -> bool {
 /// Shared bulk gate: MPU off (no per-word data checks possible) AND no
 /// watchpoints armed (no per-word watch checks) AND the whole transfer in
 /// contiguous RAM AND the differential switch allows it. Anything else
-/// takes the legacy per-word loop with identical semantics.
+/// takes the word-by-word loop with identical semantics.
 #[inline(always)]
 fn bulk_ok(mem: &FlatMemory, base: u32, nwords: u32) -> bool {
     !mem.sys.mpu_gate_on()
@@ -391,16 +391,15 @@ fn is_cmp_shape(o2: u32) -> bool {
     ((o2 & 0xFC00) == 0x4000 && ((o2 >> 6) & 0xF) == 10) || (o2 & 0xF800) == 0x2800
 }
 
-/// CBZ/CBNZ-shape probe for fused branch-tails (T1/T2 triples): the CBZ
-/// range contains no traps (DF00/DE00 mask to 0xD1/0xD0, never 0xB1),
-/// so unlike Bcc no DF00/DE00 exclusion is needed.
+/// Check the CBZ and CBNZ encoding used in fused triples. Its prefix
+/// excludes the SVC and UDF encodings.
 #[inline(always)]
 fn is_cbz_shape(o3: u32) -> bool {
     (o3 & 0xF500) == 0xB100
 }
 
 /// Raw multi-store for fused PUSH first-bodies (bulk path): identical
-/// order and values to the legacy per-word loop (r0-r7 in list order,
+/// order and values to the word-by-word loop (r0-r7 in list order,
 /// then LR); caller guarantees bulk_ok() (contiguous RAM, MPU off, no
 /// watch). Read-only regs + raw RAM writes, no branches on data.
 fn push_bulk(cpu: &Cpu, mem: &mut FlatMemory, sp: u32, list: u32, lr: bool) {
@@ -511,7 +510,7 @@ fn fused_bcc_tail(
     2
 }
 
-/// Mid-triple stop check (T1/T2): boundary = address of the op that may
+/// Stop check within a fused triple: boundary = address of the op that may
 /// have just faulted (stays there, retires 0) or just completed into a
 /// halt (advances past it, retires retired+1); retired = ops fully done
 /// before the boundary (r15 still at the triple start). Generalizes
@@ -534,10 +533,10 @@ fn fused_interlock_at(cpu: &mut Cpu, sys: &WasmSystem, pc: u32, boundary: u32, r
     None
 }
 
-/// Fused (PUSH, LDRlit, CBZ) triple (T1, dfu leaf-helper shape): push +
+/// Fused (PUSH, LDRlit, CBZ) triple: push +
 /// literal load complete, then the CBZ decides — taken branches (all
 /// three retired), untaken falls through past all three. Counts match
-/// legacy exactly (3/3); CBZ targets are always odd non-EXC_RETURN, so
+/// sequential execution (3/3); CBZ targets are always odd non-EXC_RETURN, so
 /// the taken branch cannot fault (same argument as the B/CBZ tails).
 fn fused_push_lit_cbz(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, o3: u32, pc: u32,
@@ -588,10 +587,9 @@ fn fused_push_lit_cbz(
     3
 }
 
-/// Fused (LDRlit, CBZ, LDRlit) triple (T2): literal load, CBZ decides —
-/// taken branches (two retired, third skipped), untaken executes the
-/// second literal (all three retired). Counts match legacy exactly
-/// (2 taken / 3 untaken); same no-fault argument as T1 for the branch.
+/// Fused (LDRlit, CBZ, LDRlit) triple: the first literal load always runs.
+/// A taken CBZ retires two instructions, skipping the second load. An
+/// untaken CBZ retires all three. CBZ targets cannot themselves fault.
 fn fused_lit_cbz_lit(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, o3: u32, pc: u32,
 ) -> u32 {
@@ -648,7 +646,7 @@ fn fused_cmp_bcc(
 /// SUBS-imm3 (0x1E00), SUBS-imm8 (0x3800) or ALU SUBS-reg (sop 6);
 /// o2 is CMP-reg (sop 10) or CMP-imm (0x2800); o3 is Bcc (never SVC/UDF).
 /// No interlock is needed between ops: all three are pure ALU/branch —
-/// none can fault, sleep or halt (compare T1/T2, whose loads/stores can).
+/// none can fault, sleep or halt, unlike triples with loads or stores.
 fn fused_subs_cmp_bcc(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, o3: u32, pc: u32,
 ) -> u32 {
@@ -702,7 +700,7 @@ fn fused_subs_cmp_bcc(
     3
 }
 
-/// Inter-op stop check for fused pairs (v1 AND v2): op1 may have faulted
+/// Stop check between two fused instructions: op1 may have faulted
 /// (MPU data denial) or tripped a debug halt (watchpoint store). Legacy
 /// retires op1 alone — fault: PC stays at op1 with count 0 (run loop
 /// records the fault); halt/sleep: op1 completed so advance one slot with
@@ -721,7 +719,7 @@ fn fused_interlock(cpu: &mut Cpu, sys: &WasmSystem, pc: u32) -> Option<u32> {
     None
 }
 
-/// Branch-tail completion for fused pairs: legacy retires op1 (count 1),
+/// Branch-tail completion for fused pairs: sequential execution retires op1 (count 1),
 /// then op2's branch (count 1 — or 0 with a pc2 fault record when the
 /// branch itself stops: even BX target, BLX-validated faults, or a failed
 /// EXC_RETURN reshape). Returns the fused count. Without the b == 0 arm a
@@ -742,7 +740,7 @@ fn fused_branch_done(cpu: &mut Cpu, b: u32, o2: u32, pc: u32, pc2: u32) -> u32 {
     2
 }
 
-/// Shared second-op tails for v2 fusion pairs: each executes the o2 body
+/// Shared second-instruction helpers for fused pairs: each executes o2
 /// at pc+2 (verbatim from its arm, sequential order preserved) with a
 /// single pc+4 advance. Callers guarantee it_n == 0 and both shapes.
 #[inline(always)]
@@ -858,9 +856,8 @@ fn fused_tail_cbz(
     2
 }
 
-/// HI-MOV shape probe (shared by v3 HI-first/STR/LDRB seconds): h == 2
-/// (MOV) but never MOV-pc — rd == 15 branches, so fusing it would execute
-/// the fallthrough after a taken branch.
+/// Match high-register MOV with a destination other than PC. Writing PC
+/// would branch, so the next halfword would no longer be the next instruction.
 #[inline(always)]
 fn is_himov(o2: u32) -> bool {
     (o2 & 0xFC00) == 0x4400 && ((o2 >> 8) & 3) == 2 && ((o2 & 7) | ((o2 >> 4) & 8)) != 15
@@ -938,8 +935,7 @@ fn fused_tail_bx(
     fused_branch_done(cpu, b, o2, pc, pc2)
 }
 
-// ---- v4 tails: SP-relative second-ops (word-size; the alleged halfword
-// pair turned out to be SP-relative — 0x90/0x98, verified via Capstone) ----
+// Second instruction of an SP-relative store/load pair: word load.
 fn fused_tail_ldrsp(cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o2: u32, pc: u32) -> u32 {
     if let Some(stops) = fused_interlock(cpu, sys, pc) {
         return stops;
@@ -950,7 +946,7 @@ fn fused_tail_ldrsp(cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o2: u
     2
 }
 
-// ---- v2 fused pairs (first-body verbatim from its arm + shared tail) ----
+// Fused pairs execute their first instruction, then call a shared helper.
 fn fused_str_ldri(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1099,9 +1095,7 @@ fn fused_subsi_cmp(
     fused_tail_cmp(cpu, sys, mem, o2, pc)
 }
 
-// ---- v4 fused pairs (tail sweep: leftovers with measured weight) ----
-// A: (LDR-imm, STR-imm) — skipped in v2 at 137 static, vindicated by the
-// dynamic census at 2.3% coremark. Uses the shared STR tail.
+// Load a word from a register-relative address, then store a word.
 fn fused_ldri_str(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1111,7 +1105,7 @@ fn fused_ldri_str(
     fused_tail_str(cpu, sys, mem, o2, pc)
 }
 
-// B: (PUSH, HI-MOV) — save regs then shuffle (~350 static).
+// (PUSH, HI-MOV) — save regs then shuffle.
 fn fused_push_himov(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1135,7 +1129,7 @@ fn fused_push_himov(
     fused_tail_himov(cpu, sys, mem, o2, pc)
 }
 
-// C: (PUSH, LDR-imm) — save regs then fill (~170 static).
+// (PUSH, LDR-imm) — save regs then fill.
 fn fused_push_ldri(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1159,7 +1153,7 @@ fn fused_push_ldri(
     fused_tail_ldri(cpu, sys, mem, o2, pc)
 }
 
-// D: (STR-sp, LDR-sp) — stack spill/fill (~450 static, ex-halfword).
+// (STR-sp, LDR-sp) — stack spill/fill.
 fn fused_strsp_ldrsp(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1168,8 +1162,7 @@ fn fused_strsp_ldrsp(
     fused_tail_ldrsp(cpu, sys, mem, o2, pc)
 }
 
-// ---- v3 fused pairs (dynamic-census driven; same fallback discipline) ----
-// A: (CMP-reg, Bcc) — hot compare-then-loop-test (12.5% oled/showcase).
+// Compare two registers and branch using the resulting flags.
 fn fused_cmpr_bcc(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1179,7 +1172,7 @@ fn fused_cmpr_bcc(
     fused_bcc_tail(cpu, sys, mem, o2, pc)
 }
 
-// C: (HI-MOV, HI-MOV) — register shuffling in prologues (2.9% coremark).
+// (HI-MOV, HI-MOV) — register shuffling in prologues.
 fn fused_himov_himov(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1190,7 +1183,7 @@ fn fused_himov_himov(
     fused_tail_himov(cpu, sys, mem, o2, pc)
 }
 
-// E: (STR-imm, HI-MOV) — spill then shuffle (2.3% coremark).
+// (STR-imm, HI-MOV) — spill then shuffle.
 fn fused_str_himov(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1200,7 +1193,7 @@ fn fused_str_himov(
     fused_tail_himov(cpu, sys, mem, o2, pc)
 }
 
-// F: (HI-MOV, ADDS-imm8) — shuffle then bump (2.1% coremark).
+// (HI-MOV, ADDS-imm8) — shuffle then bump.
 fn fused_himov_adds(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1211,7 +1204,7 @@ fn fused_himov_adds(
     fused_tail_adds(cpu, sys, mem, o2, pc)
 }
 
-// G: (PUSH, LDRlit) — save regs then load constant (10% dfu memcpy loop).
+// (PUSH, LDRlit) — save regs then load constant.
 fn fused_push_lit(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1237,15 +1230,15 @@ fn fused_push_lit(
     fused_tail_lit(cpu, sys, mem, o2, pc)
 }
 
-// H: (POP-noPC, LSL-imm) — restore then shift (10% dfu). Guard proves R == 0
-// (no return branch), so the fallthrough is the only path.
+// Pop registers, then shift. The guard excludes loading PC,
+// so execution falls through to the shift.
 fn fused_pop_lsl(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
     let list = o1 & 0xFF;
     let mut sp = cpu.regs.r[13];
     // Bulk loads when eligible (guard proves R == 0, so no return
-    // branch can intervene); legacy loop stays byte-intact below.
+    // branch can intervene); the word-by-word loop handles other addresses.
     if bulk_ok(mem, sp, list.count_ones()) {
         sp = pop_bulk(cpu, mem, sp, list);
     } else {
@@ -1260,7 +1253,7 @@ fn fused_pop_lsl(
     fused_tail_lsl(cpu, sys, mem, o2, pc)
 }
 
-// I: (LDR-imm, BX/BLX) — load target then return/call (12.9% oled/showcase).
+// (LDR-imm, BX/BLX) — load target then return/call.
 fn fused_ldri_bx(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1270,7 +1263,7 @@ fn fused_ldri_bx(
     fused_tail_bx(cpu, sys, mem, o2, pc)
 }
 
-// J: (LDRlit, CBZ/CBNZ) — null-check after literal load (10% dfu).
+// (LDRlit, CBZ/CBNZ) — null-check after literal load.
 fn fused_lit_cbz(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1280,7 +1273,7 @@ fn fused_lit_cbz(
     fused_tail_cbz(cpu, sys, mem, o2, pc)
 }
 
-// K: (ADDS-imm8, CBZ/CBNZ) — bump then null-check (2.1% coremark).
+// (ADDS-imm8, CBZ/CBNZ) — bump then null-check.
 fn fused_adds_cbz(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1290,7 +1283,7 @@ fn fused_adds_cbz(
     fused_tail_cbz(cpu, sys, mem, o2, pc)
 }
 
-// L: (LDRB, HI-MOV) — byte load then shuffle (2.1% coremark).
+// (LDRB, HI-MOV) — byte load then shuffle.
 fn fused_ldrb_himov(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1300,8 +1293,8 @@ fn fused_ldrb_himov(
     fused_tail_himov(cpu, sys, mem, o2, pc)
 }
 
-// M: (ADD-hi, Bcc) — high-reg add then loop-test (2.2% coremark). Guard
-// proves rd != 15 (ADD-pc branches, never falls through).
+// Add to a high register, then test the branch condition. The guard
+// excludes PC as the destination because an add to PC branches.
 fn fused_hiadd_bcc(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1312,7 +1305,7 @@ fn fused_hiadd_bcc(
     fused_bcc_tail(cpu, sys, mem, o2, pc)
 }
 
-// N: (EXTEND, Bcc) — unpack then loop-test (1.8% coremark).
+// (EXTEND, Bcc) — unpack then loop-test.
 fn fused_ext_bcc(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32,
 ) -> u32 {
@@ -1541,14 +1534,10 @@ fn high_byte_table_matches_all_thumb16_opcodes() {
     }
 }
 
-/// Fast-path tag shortcut for the hottest first-ops (dynamic census):
-/// chain-top arms beat a table load + jump on tight loops. Returns None
-/// when the table must serve the opcode. Proven equal to classify16 by
-/// the exhaustive fast_tag_matches_classify test below — the SVC/UDF
-/// exclusion mirrors chain order (DF00/DE00 precede Bcc). Second wave:
-/// LSL/MOV/B/CBZ/PUSH/POP/STR firsts are all hot somewhere (periph spin
-/// loop, dfu memcpy loop, loop back-edges); shapes verified disjoint
-/// from earlier guards (the exhaustive test proves it).
+/// Classify opcodes handled directly before the decoder table lookup.
+/// Return None when dispatch needs the table. The exhaustive test in
+/// optimized_execution_tests compares these tags with classify16, including
+/// the SVC and UDF encodings excluded from the conditional branch prefix.
 #[cfg(test)]
 pub(crate) fn fast_tag(o: u32) -> Option<u8> {
     if o & 0xFC00 == 0x4400 {
@@ -1576,22 +1565,22 @@ pub(crate) fn fast_tag(o: u32) -> Option<u8> {
     } else if o & 0xF800 == 0x6000  {
         Some(ARM_STR)
     } else if o & 0xFE00 == 0x1A00 {
-        // SUBS-reg (v1 pair first; 12.5% oled/showcase with CMP-reg).
+        // SUBS with a register operand.
         Some(ARM_SUB_REG)
     } else if o & 0xF800 == 0x3000 {
-        // ADDS-imm8 (2.1% coremark into CBZ + disassembly presence).
+        // ADDS with an 8-bit immediate.
         Some(ARM_ADDS_IMM8)
     } else if o & 0xF800 == 0x7800 {
-        // LDRB (2.1% coremark into HI-MOV).
+        // Byte load.
         Some(ARM_LDRB)
     } else if o & 0xF800 == 0x7000 {
-        // STRB (dfu leaf-helper stores).
+        // Byte store.
         Some(ARM_STRB)
     } else if o & 0xF800 == 0x9800 {
-        // LDR-sp (v4 static spill/fill + HAL spill plausibility).
+        // Load relative to SP.
         Some(ARM_LDR_SP)
     } else if o & 0xF800 == 0x9000 {
-        // STR-sp (v4 static spill/fill).
+        // Store relative to SP.
         Some(ARM_STR_SP)
     } else {
         None
@@ -1648,9 +1637,9 @@ pub fn exec16(
     let tag = OPCODE_TAG[usize::from(op >> 8)];
     match tag {
         ARM_HI_BX => {
-            // v3 fusion, dynamic-census driven (fusion_live() last each line):
+            // Pairs beginning with a high-register move or add:
             // (HI-MOV, HI-MOV) register shuffling, (HI-MOV, ADDS-imm8),
-            // (ADD-hi rd!=15, Bcc). BX/CMP-hi firsts take the legacy path.
+            // (ADD-hi rd!=15, Bcc). BX/CMP-hi firsts use the full decoder.
             if cpu.it_n == 0 && ((o >> 8) & 3) == 2 && ((o & 7) | ((o >> 4) & 8)) != 15 && is_himov(q) && fusion_live() {
                 return fused_himov_himov(cpu, sys, mem, o, q, pc);
             }
@@ -1742,14 +1731,14 @@ pub fn exec16(
             if cpu.it_n == 0 && (q & 0xF800) == 0x6800 && fusion_live() {
                 return fused_ldr_ldr(cpu, sys, mem, o, q, pc);
             }
-            // v2 fusion: double-literal + literal-then-spill idioms.
+            // double-literal + literal-then-spill idioms.
             if cpu.it_n == 0 && (q & 0xF800) == 0x4800 && fusion_live() {
                 return fused_lit_lit(cpu, sys, mem, o, q, pc);
             }
             if cpu.it_n == 0 && (q & 0xF800) == 0x6000 && fusion_live() {
                 return fused_lit_str(cpu, sys, mem, o, q, pc);
             }
-            // T2 triple (LDRlit, CBZ, LDRlit) subsumes the pair below:
+            // Triple (LDRlit, CBZ, LDRlit) subsumes the pair below:
             // check first, fall back to the pair when o3 isn't LDRlit.
             if cpu.it_n == 0 && (q & 0xF500) == 0xB100 {
                 let r = mem.fetch_third(pc);
@@ -1757,11 +1746,11 @@ pub fn exec16(
                     return fused_lit_cbz_lit(cpu, sys, mem, o, q, r as u32, pc);
                 }
             }
-            // v3 fusion: (LDRlit, CBZ/CBNZ) null-check after load (10% dfu).
+            // (LDRlit, CBZ/CBNZ) null-check after load.
             if cpu.it_n == 0 && (q & 0xF500) == 0xB100 && fusion_live() {
                 return fused_lit_cbz(cpu, sys, mem, o, q, pc);
             }
-            // T2 triple (LDRlit, CBZ, LDRlit): literal, branch-or-second-
+            // Triple (LDRlit, CBZ, LDRlit): literal, branch-or-second-
             // literal. o3 from the contained fetch; sentinel matches nothing.
             if cpu.it_n == 0 && (q & 0xF500) == 0xB100 {
                 let r = mem.fetch_third(pc);
@@ -1776,10 +1765,10 @@ pub fn exec16(
             return 1;
         },
         ARM_LDRI => {
-            // v2 fusion: LDR-fed shift/compare/branch/double-load idioms.
+            // LDR-fed shift/compare/branch/double-load idioms.
             // q != 0: the edge-fallback lookahead is 0, and 0x0000 is the ONLY
             // second-shape that matches it — without this, an LSL at a region
-            // edge would fuse against a halfword the legacy path never read.
+            // edge would fuse against a halfword sequential execution would skip.
             // (Real 0x0000 seconds in mapped regions still fuse via fetch32.)
             if cpu.it_n == 0 && q != 0 && (q & 0xF800) == 0x0000 && fusion_live() {
                 return fused_ldri_lsl(cpu, sys, mem, o, q, pc);
@@ -1796,11 +1785,11 @@ pub fn exec16(
             if cpu.it_n == 0 && is_bcc_shape(q) && fusion_live() {
                 return fused_ldri_bcc(cpu, sys, mem, o, q, pc);
             }
-            // v3 fusion: (LDR-imm, BX/BLX) load-then-return (12.9% oled).
+            // (LDR-imm, BX/BLX) load-then-return.
             if cpu.it_n == 0 && is_bx_shape(q) && fusion_live() {
                 return fused_ldri_bx(cpu, sys, mem, o, q, pc);
             }
-            // v4 fusion: (LDR-imm, STR-imm) load-then-spill (2.3% coremark).
+            // (LDR-imm, STR-imm) load-then-spill.
             if cpu.it_n == 0 && (q & 0xF800) == 0x6000 && fusion_live() {
                 return fused_ldri_str(cpu, sys, mem, o, q, pc);
             }
@@ -1812,7 +1801,7 @@ pub fn exec16(
         },
         // ALU ops
         ARM_ALU => {
-            // v3 fusion: (CMP-reg, Bcc) hot compare-then-loop-test.
+            // Branch using the register comparison flags.
             if cpu.it_n == 0 && ((o >> 6) & 0xF) == 10 && is_bcc_shape(q) && fusion_live() {
                 return fused_cmpr_bcc(cpu, sys, mem, o, q, pc);
             }
@@ -1970,7 +1959,7 @@ pub fn exec16(
             if cpu.it_n == 0 && is_bcc_shape(q) && fusion_live() {
                 return fused_lsl_bcc(cpu, sys, mem, o, q, pc);
             }
-            // v2 fusion: shift-then-MOV / double-shift idioms.
+            // shift-then-MOV / double-shift idioms.
             if cpu.it_n == 0 && (q & 0xF800) == 0x2000 && fusion_live() {
                 return fused_lsl_mov(cpu, sys, mem, o, q, pc);
             }
@@ -2022,7 +2011,7 @@ pub fn exec16(
         },
         // PUSH / POP
         ARM_PUSH => {
-            // T1 triple (PUSH, LDRlit, CBZ) subsumes the pair below: check
+            // Triple (PUSH, LDRlit, CBZ) subsumes the pair below: check
             // first, fall back to pairs when the third halfword isn't CBZ.
             // o3 comes from a contained fetch (sentinel 0 matches nothing).
             if cpu.it_n == 0 && (q & 0xF800) == 0x4800 {
@@ -2031,12 +2020,12 @@ pub fn exec16(
                     return fused_push_lit_cbz(cpu, sys, mem, o, q, r as u32, pc);
                 }
             }
-            // v3 fusion: (PUSH, LDRlit) save-then-constant (dfu memcpy loop).
+            // (PUSH, LDRlit) save-then-constant.
             // PUSH never branches, so the fallthrough is the only path.
             if cpu.it_n == 0 && (q & 0xF800) == 0x4800 && fusion_live() {
                 return fused_push_lit(cpu, sys, mem, o, q, pc);
             }
-            // v4 fusion: (PUSH, HI-MOV) and (PUSH, LDR-imm) prologue pairs.
+            // (PUSH, HI-MOV) and (PUSH, LDR-imm) prologue pairs.
             if cpu.it_n == 0 && is_himov(q) && fusion_live() {
                 return fused_push_himov(cpu, sys, mem, o, q, pc);
             }
@@ -2048,7 +2037,7 @@ pub fn exec16(
             let mut sp = cpu.regs.r[13].wrapping_sub(nl * 4);
             cpu.regs.r[13] = sp;
             // Bulk fast path (same gating as ldm_stm_body): raw stores in
-            // order; the legacy loop below stays byte-intact as fallback.
+            // order; the the word-by-word loop handles other addresses.
             if bulk_ok(mem, sp, nl) {
                 let base = (sp - mem.ram_base) as usize;
                 let mut wo = base;
@@ -2089,7 +2078,7 @@ pub fn exec16(
             return 1;
         },
         ARM_POP => {
-            // v3 fusion: (POP-noPC, LSL-imm). Guard proves R == 0 (no return
+            // Pop registers and shift. The guard excludes loading PC (no return
             // branch), so the fallthrough is the only path.
             if cpu.it_n == 0 && (o & 0x100) == 0 && (q & 0xF800) == 0x0000 && q != 0 && fusion_live() {
                 return fused_pop_lsl(cpu, sys, mem, o, q, pc);
@@ -2157,7 +2146,7 @@ pub fn exec16(
             return 1;
         },
         ARM_ADDS_IMM8 => {
-            // v3 fusion: (ADDS-imm8, CBZ/CBNZ) bump-then-null-check.
+            // (ADDS-imm8, CBZ/CBNZ) bump-then-null-check.
             if cpu.it_n == 0 && (q & 0xF500) == 0xB100 && fusion_live() {
                 return fused_adds_cbz(cpu, sys, mem, o, q, pc);
             }
@@ -2168,7 +2157,7 @@ pub fn exec16(
             return 1;
         },
         ARM_STR => {
-            // v2 fusion: spill/fill (STR,LDR), STR+MOV, STR+B, STR+LDRlit.
+            // spill/fill (STR,LDR), STR+MOV, STR+B, STR+LDRlit.
             // fusion_live() checked LAST (atomic load only on shape match).
             if cpu.it_n == 0 && (q & 0xF800) == 0x6800 && fusion_live() {
                 return fused_str_ldri(cpu, sys, mem, o, q, pc);
@@ -2182,7 +2171,7 @@ pub fn exec16(
             if cpu.it_n == 0 && (q & 0xF800) == 0x4800 && fusion_live() {
                 return fused_str_lit(cpu, sys, mem, o, q, pc);
             }
-            // v3 fusion: (STR-imm, HI-MOV) spill-then-shuffle (2.3% coremark).
+            // (STR-imm, HI-MOV) spill-then-shuffle.
             if cpu.it_n == 0 && is_himov(q) && fusion_live() {
                 return fused_str_himov(cpu, sys, mem, o, q, pc);
             }
@@ -2193,7 +2182,7 @@ pub fn exec16(
             return 1;
         },
         ARM_LDRB => {
-            // v3 fusion: (LDRB, HI-MOV) byte-load-then-shuffle.
+            // (LDRB, HI-MOV) byte-load-then-shuffle.
             if cpu.it_n == 0 && is_himov(q) && fusion_live() {
                 return fused_ldrb_himov(cpu, sys, mem, o, q, pc);
             }
@@ -2205,7 +2194,7 @@ pub fn exec16(
         },
         // SXTH/SXTB/UXTH/UXTB (B200-B2FF)
         ARM_EXTEND => {
-            // v3 fusion: (EXTEND, Bcc) unpack-then-loop-test.
+            // (EXTEND, Bcc) unpack-then-loop-test.
             if cpu.it_n == 0 && is_bcc_shape(q) && fusion_live() {
                 return fused_ext_bcc(cpu, sys, mem, o, q, pc);
             }
@@ -2222,7 +2211,7 @@ pub fn exec16(
         },
         // MOVS/CMP/ADDS/SUBS imm8
         ARM_MOV_IMM => {
-            // v2 fusion: MOV-fed branch/literal/double-mov/spill/fill idioms.
+            // MOV-fed branch/literal/double-mov/spill/fill idioms.
             if cpu.it_n == 0 && (q & 0xF800) == 0xE000 && fusion_live() {
                 return fused_mov_b(cpu, sys, mem, o, q, pc);
             }
@@ -2259,7 +2248,7 @@ pub fn exec16(
                     return fused_subs_cmp_bcc(cpu, sys, mem, o, q, r as u32, pc);
                 }
             }
-            // v2 fusion: SUBS-imm loop-decrement + CMP-imm test idiom.
+            // SUBS-imm loop-decrement + CMP-imm test idiom.
             if cpu.it_n == 0 && (q & 0xF800) == 0x2800 && fusion_live() {
                 return fused_subsi_cmp(cpu, sys, mem, o, q, pc);
             }
@@ -2368,7 +2357,7 @@ pub fn exec16(
         },
         // SP-relative + ADR
         ARM_STR_SP => {
-            // v4 fusion: (STR-sp, LDR-sp) stack spill/fill.
+            // (STR-sp, LDR-sp) stack spill/fill.
             if cpu.it_n == 0 && (q & 0xF800) == 0x9800 && fusion_live() {
                 return fused_strsp_ldrsp(cpu, sys, mem, o, q, pc);
             }
@@ -2657,8 +2646,8 @@ fn alu_op(
 
 /// Shared LDM/STM multiple-transfer body (T3, E8/E9 space). Extracted
 /// verbatim from the exec32 chain so the dfu-hot push.w/pop.w hoists
-/// below and the legacy path execute literally the same code — no drift.
-/// Callers guarantee the shape already entered this block in legacy
+/// below and the full decoder use the same implementation.
+/// Callers guarantee the shape already entered this block in the full decoder
 /// dispatch ((o1 & 0x0E40) == 0x0800 with all earlier exclusions).
 fn ldm_stm_body(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory,
@@ -2703,7 +2692,7 @@ fn ldm_stm_body(
         // watchpoints — one range check above replaces per-word
         // region/MPU/watch/peripheral gates. Order, values, writeback and
         // branching below are shared (only the per-word accessors differ
-        // from the legacy loop). Offsets are unchecked: ram_range_ok
+        // from the word-by-word loop). Offsets are unchecked: ram_range_ok
         // proves base..base+4n-1 inside the single RAM vec (same
         // containment argument as fetch32_raw/mem read/write paths).
         let base = (a - mem.ram_base) as usize;
@@ -2776,7 +2765,7 @@ fn ldm_stm_body(
 }
 
 /// Shared B.W target computation (pure): S/J1/J2/imm10/imm11 bit-twiddle
-/// verbatim from the exec32 branch decoder. Used by the legacy B.W arm and
+/// verbatim from the exec32 branch decoder. Used by the full decoder and
 /// the B.W hoist below — one implementation, no drift.
 fn bw_off(o1: u32, o2: u32) -> u32 {
     let s = (o1 >> 10) & 1;
@@ -2790,7 +2779,7 @@ fn bw_off(o1: u32, o2: u32) -> u32 {
 }
 
 /// Shared Bcc.W body (cond in o1[9:6], J1=o2[11]/J2=o2[13] direct, cc==0xF
-/// faults). Extracted verbatim so the hoist and the legacy arm execute
+/// faults). Extracted verbatim so the hoist and the full decoder execute
 /// literally the same code.
 fn bccw_body(
     cpu: &mut Cpu, sys: &WasmSystem, mem: &mut FlatMemory, o1: u32, o2: u32, pc: u32, op1: u16, op2: u16,
@@ -2848,13 +2837,9 @@ pub fn exec32(
             adv(cpu, pc, 4);
             return 1;
         }
-        // Hot 32-bit hoists (dynamic census): BL (13-24% of every
-        // workload's 32-bit stream), B.W, Bcc.W. Each guard is provably
-        // inside the legacy path (F300/USAT block needs F3xx firsts;
-        // MRS/MSR need F3E0/F380; the o2<0x8000 subtree needs o2[15]==0;
-        // the branch/BL groups split o2[15:14] 10/11 disjointly) and the
-        // shared bodies execute — hoist_live() gates for the differential
-        // suites, checked last.
+        // Dispatch common wide branches before the full decoder. The high
+        // bits of the second halfword separate BL from B.W and Bcc.W, and
+        // the conditional branch guard excludes the overlapping F300 forms.
         if (o1 & 0xF800) == 0xF000 && (o2 & 0xD000) == 0xD000 && hoist_live() {
             return bl_body(cpu, sys, mem, o1, o2, pc, op1, op2);
         }
@@ -2867,25 +2852,18 @@ pub fn exec32(
             && !is_f300_hit(o1, o2) && hoist_live() {
             return bccw_body(cpu, sys, mem, o1, o2, pc, op1, op2);
         }
-        // Hot 32-bit hoists (dfu main-loop rotation, dynamic census):
-        // push.w (E92D/41xx) and pop.w-pc (E8BD/81xx) each retire ~1.25M
-        // per 20M window but sit 7th in the else-if chain behind deep
-        // nesting. Guards are exact observed shapes provably inside the
-        // legacy LDM/STM block ((o1&0x0E40)==0x0800 path with all earlier
-        // exclusions missed: TBB/LDREX/STREX/STRD need different o1
-        // nibbles; n>=2 and bit13==0 hold for the full hi-cells so the
-        // block's fault arms can't fire); the shared body executes.
+        // Dispatch PUSH.W with LR and POP.W with PC directly to the shared
+        // multiple-register transfer. These encodings have at least two
+        // registers and exclude SP from the register list.
         if o1 == 0xE92D && (o2 >> 8) == 0x41 && hoist_live() {
             return ldm_stm_body(cpu, sys, mem, o1, o2, pc, op1, op2, (o1 & 0xF) as usize);
         }
         if o1 == 0xE8BD && (o2 >> 8) == 0x81 && hoist_live() {
             return ldm_stm_body(cpu, sys, mem, o1, o2, pc, op1, op2, (o1 & 0xF) as usize);
         }
-        // F8 T2-imm12 word transfers (ldr.w/str.w, c 12/13): the other
-        // dfu-rotation family behind the F800 block's class/addressing
-        // maze. Guard is the exact valid subfamily — c from a single mask
-        // ((o1&0xFFC0)==0xF8C0), Rn/Rt != 15 (else the literal/PLD/branch
-        // paths, which stay legacy). Body verbatim for word/unsigned.
+        // Dispatch wide word transfers with an unsigned 12-bit offset
+        // directly. PC operands use the full decoder for literal loads,
+        // prefetch hints and branches.
         if (o1 & 0xFFC0) == 0xF8C0 && (o1 & 0xF) != 15 && ((o2 >> 12) & 0xF) != 15 && hoist_live() {
             let rn = (o1 & 0xF) as usize;
             let rt = ((o2 >> 12) & 0xF) as usize;

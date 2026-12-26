@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! Differential-execution worker for tests/fuzz_diff.py (Unicorn oracle).
+//! Execute supplied Thumb instruction cases for comparison with a reference
+//! emulator such as Unicorn.
 //!
-//! Protocol v2 (all plain text, no new dependencies):
+//! Input and output use line-based text files:
 //! - reads cases from the path in env FUZZ_CASES, one per line:
 //!     `ncode h1 h2 ... r0..r12 sp lr xpsr itc itm itn itx steps`
 //!   ncode = number of code halfwords (1, 2 or 4); regs hex;
@@ -10,8 +11,7 @@
 //!     `R0..R12 SP LR XPSR ITC ITM ITN ITX MEMHASH FAULT`
 //!   MEMHASH = FNV-1a/64 over flash+RAM after execution; FAULT = 1 when the
 //!   core faulted instead of executing.
-//! - exits 0 silently when FUZZ_CASES is missing (plain `cargo test` stays
-//!   green without the fuzzer driver).
+//! - without `FUZZ_CASES`, no external cases are run.
 //!
 //! The sterile image is deterministic: flash/RAM filled with an
 //! address-derived pattern (odd words, so valid indirect branches land in
@@ -53,22 +53,17 @@ fn mem_hash(mem: &FlatMemory) -> u64 {
 fn diffuzz_exec() {
     let cases_path = match std::env::var("FUZZ_CASES") {
         Ok(p) => p,
-        Err(_) => return, // no driver: stay green
+        Err(_) => return, // No external cases were supplied.
     };
     let out_path = std::env::var("FUZZ_OUT").unwrap();
     let text = std::fs::read_to_string(&cases_path).unwrap();
     let _held = crate::test_util::lock();
     init();
     let sys = sys();
-    // Fusion OFF for the oracle comparison: cases budget steps assuming one
-    // retired instruction per step, and the sterile pattern padding happens
-    // to form fusable shapes (e.g. 0x2323 is MOV-imm) — a fused pair would
-    // retire 2 ops in one step and outrun the oracle's exact stop count.
-    // Fusion equivalence is proven separately by the fused_*_matches_legacy
-    // differential suites (fused vs fusion_off, full-state compare), so the
-    // oracle gate stays valid as legacy-vs-silicon-truth (transitively:
-    // fused == legacy == oracle). Same rationale as run_snippet in
-    // isa_tests.rs.
+    // The supplied step budget counts one retired instruction per step.
+    // Padding bytes can decode to fusible instructions, so disable fusion to
+    // keep the stop PC comparable with the reference emulator.
+    // The optimized execution tests compare fused and sequential runs.
     super::thumb::fusion_off(true);
     let mut out = String::new();
     for line in text.lines() {

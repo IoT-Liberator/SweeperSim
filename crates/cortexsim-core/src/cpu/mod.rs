@@ -3,17 +3,13 @@
 // ARMv7-M Thumb-2 interpreter core + guest memory.
 // Provenance: first prototyped in danish9661/stm32F4-emulator
 // (stm32-periph-wasm/src/cpu/) and ported M4→M3 here by the same author.
-// All original work, MIT like the rest of the repo (see docs/PATH_B.md).
+// See crates/cortexsim-core/NOTICE for provenance and licence information.
 pub mod regs;
 pub mod mem;
 pub(crate) mod thumb;
 mod v6m;
 pub(crate) mod fpu;
 pub(crate) mod dsp;
-// NOTE: the vendored F407 `tests` module is deleted (it needed F407 SVD,
-// firmware images and harness shims that don't exist in this tree). Its
-// portable core — the SVC roundtrip + ISA snippet probes — lives in
-// `isa_tests.rs` on a firmware-free harness instead.
 #[cfg(test)]
 mod smoke;
 #[cfg(test)]
@@ -22,6 +18,8 @@ mod board_tests;
 mod core_tests;
 #[cfg(test)]
 mod isa_tests;
+#[cfg(test)]
+mod optimized_execution_tests;
 #[cfg(test)]
 mod census;
 #[cfg(test)]

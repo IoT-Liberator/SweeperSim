@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! World authoring and reading, assertions, map error in metres, parallel
-//! batches, the version 2 template, docking figures and the rejection of
+//! batches, the offline-buildable firmware template, docking figures and the rejection of
 //! arguments nothing uses. Build the public firmware artifacts into the same
 //! target directory first (docs/mcp.md, Tests).
 
-#[path = "mcp_bench/client.rs"]
+#[path = "common/mcp_client.rs"]
 mod client;
 
 use client::{with, Client, Scratch};
@@ -12,9 +12,9 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
 
-/// A library of `mcp_bench/faulty.rs`: `good` drives straight ahead for ever.
+/// Builds the drive firmware. The `good` variant drives straight ahead indefinitely.
 fn compile(dir: &Path, kind: &str) -> String {
-    client::compile_firmware(dir, "mcp_bench/faulty.rs", kind, Some(&format!("kind=\"{kind}\"")))
+    client::compile_firmware(dir, "fixtures/mcp_drive_firmware.rs", kind, Some(&format!("kind=\"{kind}\"")))
 }
 
 fn server(ws: &Scratch, kinds: &[&str]) -> Client {

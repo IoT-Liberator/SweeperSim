@@ -3,7 +3,7 @@
 //! robot given by file, the processor link and its faults, and recording and
 //! replay.
 
-#[path = "mcp_bench/client.rs"]
+#[path = "common/mcp_client.rs"]
 mod client;
 
 use client::{compile_firmware, with, Client, Scratch};

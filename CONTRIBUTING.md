@@ -30,8 +30,10 @@ The tests that need no image, as CI runs them:
 
 ```sh
 source ./env.sh
-# The MCP tests of the workspace load these example libraries.
-cargo test --release --locked --workspace
+# The engine's dev-dependencies give the workspace tests the minimal example.
+cargo test --release --locked --workspace --no-fail-fast
+# The sweep client tests start the simulator and load the sweep libraries.
+cargo build --release --locked -p sweepersim-engine --bin sweepersim
 cargo build --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target
 cargo test --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
 ```
@@ -68,21 +70,21 @@ cargo run --release --locked -p sweepersim-compare-runs -- target/base/release t
 
 On macOS, the linker embeds the build path in the library by default. The Darwin block gives both reference libraries the same install name and leaves out debug data so that identical sources give the same fingerprint.
 
-Both builds are driven by the same caller, `examples/same-call.rs`. Each build loads its own libraries: the reference firmware beside the tool
+Both builds use the [same desktop interface caller](crates/engine/examples/same-call.rs). Each build loads its own libraries: the reference firmware beside the tool
 (`crates/compare-runs/firmware`), which uses every output unevenly and
 charges, and the two register libraries.
 
-| Run | What it covers | What it does not |
+| Scenario | Trailer selector | What it compares |
 | --- | --- | --- |
-| L | Library firmware on the S50, S6 Pure and Mijia G1: driving a room, and the dock example at a station. IMU noise is on in the `sweepersim run` half | |
-| N | Register libraries in both S50 processor slots, serial and parallel | The robot moves only 4 cm |
-| M | A free echo image as the S50's MCU, a register library as Linux, serial and parallel | Motors and IMU stay at 0: nothing about driving, charging or infrared on an emulated MCU |
-| B | The S50's MCU alone with the same image | As M |
-| D | The committed duty recording replayed through physics, every pose | |
+| Native firmware | `L` | Room driving and docking on the S50, S6 Pure and Mijia G1. Compares CLI events, console and library inputs and outputs, plus desktop API events and telemetry. The CLI runs enable IMU noise. |
+| Two S50 register libraries | `N` | Command line and desktop API runs. The robot moves only 4 cm. |
+| Emulated S50 MCU with a register library on the application processor | `M` | The same runs with echo firmware on the MCU. Motors and IMU stay idle. |
+| Standalone S50 MCU bench | `B` | Desktop API events, final chip state and registers with the same echo firmware. |
+| Recorded wheel duties | `D` | Every pose from replaying the committed wheel duty recording through physics. |
 
-L, N and M compare the events of `sweepersim run`, L also the values each library got and returned and what it printed; L, N, M and B the events and telemetry of a run through the C functions the Mac app calls, B also the chip's last state and registers. Host times are left out. A run that fails or records only part is reported and never counts as the same.
+The two S50 board scenarios compare command-line events in serial and parallel modes, plus events and telemetry from the desktop API. The comparator omits host times and reports both failed and incomplete runs.
 
-CI does this on every pull request. If a change is meant to alter recordings, say so in a commit trailer, `Recordings-change: L D (why)`: it accepts differences in the rows it names and no others; runs that fail are never accepted.
+CI compares these runs on every pull request. To allow an intended recording difference, use the selectors in a commit trailer such as `Recordings-change: L D (why)`. That example permits differences in native firmware and recorded wheel duty runs. Failed runs still fail CI.
 
 ## Licence of contributions
 

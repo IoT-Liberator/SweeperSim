@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-mod offline;
+mod slam_replay;
 
 fn main() -> Result<(), String> {
-    offline::run().map_err(|e| e.to_string())
+    slam_replay::run().map_err(|e| e.to_string())
 }

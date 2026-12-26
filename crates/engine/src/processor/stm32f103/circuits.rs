@@ -12,7 +12,7 @@ use crate::{
     processor::{Circuit, Point, Value},
     tick,
 };
-use s50_stm32::{
+use cortexsim_core::{
     ext_devices::{ExtDevice, I2cDeviceEntry, SpiSlave},
     peripherals::gpio::AnalogMux,
     system::WasmSystem,
@@ -382,7 +382,7 @@ impl F103 {
 }
 
 /// Put the part's interrupt line on its pin, when it changed.
-fn drive_line(mcu: &s50_stm32::Mcu, hung: &mut Hung) {
+fn drive_line(mcu: &cortexsim_core::Mcu, hung: &mut Hung) {
     let Hung::Spi { part, ready: Some(ready), driven, .. } = hung else { return };
     let line = part.0.borrow().line();
     if *driven != line {

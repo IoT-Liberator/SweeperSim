@@ -9,7 +9,7 @@ use crate::{
     sensors::battery::{self, ChargeLimits},
 };
 use roxmltree::Node;
-use s50_stm32::peripherals::rtc::BackupDomain;
+use cortexsim_core::peripherals::rtc::BackupDomain;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PowerCircuit {

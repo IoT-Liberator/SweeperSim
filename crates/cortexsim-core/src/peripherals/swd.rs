@@ -4,13 +4,9 @@ use crate::system::System;
 
 /// Transaction-level ARM debug-port slice (SWD + JTAG-DP + Cortex debug).
 ///
-/// Scope decision (see sprint notes): NO GPIO tristate / clocked-edge
-/// modeling. GPIO here is push-pull only, and pin-level tracing would emit
-/// ~1B wire events per run for zero behavioral gain — so the probe speaks to
-/// the DP register file directly through the `swd_*` exports (the same level
-/// Wokwi virtual peripherals use). The V8 hot path stays untouched: the CPU
-/// run loop sees one `DEBUG_HALT` flag load, and the memory paths see one
-/// `WATCH_ON` load, both plain-static mirrors synced on config writes.
+/// The `swd_*` functions expose the DP registers directly, bypassing GPIO
+/// voltage and clock edges. The CPU loop reads a halt flag and memory access
+/// reads a watchpoint flag. Debug configuration writes update both flags.
 ///
 /// Contents:
 /// - SWD DPv1 (DPIDR `0x2BA01477` Cortex-M3, CTRL/STAT, SELECT, RDBUFF)

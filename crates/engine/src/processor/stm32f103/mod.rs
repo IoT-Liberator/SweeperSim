@@ -17,7 +17,7 @@ use crate::{
     library_runner::register_library::{PeripheralBus, RegisterLibrary},
     tick,
 };
-use s50_stm32::{peripherals::rtc::BackupDomain, system::VmEvent, Mcu};
+use cortexsim_core::{peripherals::rtc::BackupDomain, system::VmEvent, Mcu};
 use std::borrow::Cow;
 
 pub(crate) const FLASH: u32 = 0x0800_0000;

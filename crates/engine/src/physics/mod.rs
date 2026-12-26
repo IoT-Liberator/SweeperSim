@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Persistent `sweepersim-physics` worker thread. Owns the robot's 3D rigid-body
-//! dynamics ([`dynamics::Dynamics`], Rapier), the static scene built from
-//! the floor plan, and optionally the LiDAR's optical model
-//! ([`lidar::Lidar`]). It never calls `s50_stm32`: everything the MCU should
-//! see comes back as plain data for the MCU thread to commit.
+//! The `sweepersim-physics` worker owns the robot's 3D dynamics
+//! ([`dynamics::Dynamics`], Rapier), the scene built from the floor plan and
+//! the optional LiDAR model ([`lidar::Lidar`]). It returns measurements and
+//! timestamped changes as data. The world and processor code apply them.
 //!
 //! Communication is a bounded (capacity-0) synchronous `mpsc` channel pair,
 //! so every request blocks until the worker replies: no free-running clock,
@@ -11,19 +10,18 @@
 //!
 //! # Time and causality
 //!
-//! The dynamics advances in spans of [`SPAN`] board ticks (2.5 ms), one
-//! Rapier step each, on a grid fixed by the first step. At a boundary `T`
-//! the MCU thread reads the bridge duties and sends [`Request::Step`]; the
-//! worker integrates `[T, T + SPAN)` with those duties held and returns
-//! every input change of that span with its own tick, `T <= tick < T +
-//! SPAN`. The MCU thread queues them and applies each at its tick. A change
-//! is stamped with the tick in which it happens, found by interpolating
-//! the quantity behind it (wheel angle, shell displacement, floor range)
-//! linearly over the span, as the integrator moves the bodies.
+//! The worker advances in spans of [`SPAN`] board ticks (2.5 ms), one Rapier
+//! step each. At a boundary `T` it integrates `[T, T + SPAN)` with the wheel
+//! duties held constant. It timestamps changes within the span by linear
+//! interpolation of the underlying quantities, such as wheel angle, bumper
+//! displacement and floor range.
 //!
-//! Observations at an instant inside a span (`Observe`, `Snapshot`,
-//! `LidarFlush`) see the robot interpolated to that instant, never the end
-//! of the span the worker has already computed.
+//! For a board driven through pins, the world sends [`Request::Step`] at each
+//! boundary and applies the returned changes at their ticks. For a firmware
+//! library, the world sends [`Request::Tick`] to sample the robot at a control
+//! tick and to start a new span at a boundary. Measurements within a span,
+//! including observations from [`Request::Observe`], are interpolated to the
+//! requested instant.
 
 pub(crate) mod disturbances;
 pub(crate) mod duty_replay;
@@ -93,7 +91,7 @@ impl PhysicsHandle {
         let waiting = spare::SPARE.take_or_spawn(&robot.model);
         let model = robot.model.clone();
         let join = waiting.run(spare::Run { robot, readouts, bench, requests: req_rx, replies: rep_tx });
-        if crate::ahead::on() {
+        if crate::warmup::enabled() {
             spare::SPARE.prepare(model);
         }
 

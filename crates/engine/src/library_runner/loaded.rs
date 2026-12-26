@@ -332,7 +332,7 @@ impl Ahead {
             }
         };
         let loaded = Loaded::load(copy, path)?;
-        if crate::ahead::on() {
+        if crate::warmup::enabled() {
             let processors = loaded.made_for().1;
             let named = processors
                 .split_whitespace()

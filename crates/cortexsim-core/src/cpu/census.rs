@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! Decoder census: execute every 16-bit opcode (and a structured sample of
-//! the 32-bit space) in a sterile CPU and record defined-vs-fault. The dump
-//! (optional S50_CENSUS_DIR output) is diffed against
-//! Capstone (M-class Thumb) by `tests/census_16.py` — any encoding Capstone
-//! accepts but we fault on is a decoder gap; anything we execute but
-//! Capstone rejects is an over-accept. Known-trapping encodings (SVC/BKPT/UDF)
-//! fault by design and are bucketed as defined on both sides.
+//! Classify every 16-bit opcode and a structured sample of 32-bit opcodes
+//! with a fresh CPU per opcode. Set `S50_CENSUS_DIR` to an existing directory
+//! to write classifications for comparison with a Thumb disassembler such as
+//! Capstone. The 16-bit scan marks SVC, BKPT and UDF as deliberate traps,
+//! separately from opcodes that fail to decode.
 //!
 //! Sterile state per opcode: all regs odd (BX/BLX/POP-PC take the Thumb path
 //! instead of faulting on ARM-state entry), SP in RAM, privileged thread
@@ -65,7 +63,7 @@ fn census_dump_16() {
     let sys = sys();
     let mut out = String::with_capacity(65536);
     for op in 0..=0xFFFFu32 {
-        // 32-bit prefixes belong to the census-32 job (len routes them).
+        // Mark 32-bit prefixes separately from 16-bit instructions.
         if op & 0xF800 >= 0xE800 {
             out.push('3');
             continue;

@@ -776,7 +776,7 @@ coupled = { args = { first = "str", second = "str" }, text = "{first} and {secon
 coupling_unknown = { args = { first = "str", second = "str" }, text = "It is not known how tightly {first} and {second} of this robot are coupled, so they must run the same way: emulate both or give both a register library." }
 
 [engine.library]
-outdated = { args = { file = "str" }, text = "{file} was built for a firmware interface that SweeperSim no longer has. Rebuild it as docs/firmware-interface.md describes under \"Moving older firmware\"." }
+outdated = { args = { file = "str" }, text = "{file} was built for a firmware interface that SweeperSim no longer has. See docs/moving-older-firmware.md for the rebuild steps." }
 recording_outdated = "This recording has a format that SweeperSim no longer reads. Record the run again."
 unknown = { args = { file = "str" }, text = "{file} does not export sweepersim_firmware, so it is not a firmware library." }
 load = { args = { file = "str", why = "str" }, text = "{file} could not be loaded: {why}. A firmware library must be one complete file." }

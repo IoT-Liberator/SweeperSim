@@ -53,7 +53,7 @@ Open them from the robot's name (macOS, Windows), the **Simulation** menu (macOS
 1. **Scene:** Default scene, Small room (example) or another scene file ([scene format](scene-format.md)).
 2. **Robot:** a built-in model, or a robot description (`.sdf`) of your own: **Browse…** beside the list on Windows and Fedora, `--robot FILE` on macOS. The description decides what can be emulated.
 3. **Processors:**
-   - A robot with one processor (the K10+'s RK3308): a firmware library, or **Emulated, from a flash image**, on a computer that can virtualise an ARM64 processor. It has no MCU file.
+   - A robot with one processor (the K10+'s RK3308): a firmware library, or **Emulated, from a flash image**, on a Mac with Apple silicon. It has no MCU file.
    - The MCU (STM32F103 on the S50): a firmware library or a register library, or **Emulated, from a flash image**.
    - The Linux processor (Allwinner R16 on the S50): a firmware library or a register library, **Emulated, from a Linux boot directory** or **from a flash image**, or **Not simulated (MCU bench)**.
 

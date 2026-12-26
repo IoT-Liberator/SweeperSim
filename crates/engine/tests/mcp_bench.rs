@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Every tool of `sweepersim mcp` through the protocol, its limits, crash
-//! containment and determinism. Build the public firmware artifacts into the
+//! MCP discovery, run control, telemetry and export, with checks for
+//! deterministic runs, resource limits and firmware failure containment. Build the public firmware artifacts into the
 //! same target directory first (docs/mcp.md, Tests).
 
-#[path = "mcp_bench/client.rs"]
+#[path = "common/mcp_client.rs"]
 mod client;
 #[path = "common/echo.rs"]
 mod echo_image;
@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 fn compile(dir: &Path, kind: &str) -> String {
-    client::compile_firmware(dir, "mcp_bench/faulty.rs", kind, Some(&format!("kind=\"{kind}\"")))
+    client::compile_firmware(dir, "fixtures/mcp_drive_firmware.rs", kind, Some(&format!("kind=\"{kind}\"")))
 }
 
 fn register(c: &mut Client, id: &str, kind: &str, path: &str) {

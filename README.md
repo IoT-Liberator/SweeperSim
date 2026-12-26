@@ -120,19 +120,20 @@ To write a controller, start from one of these:
 | --- | --- |
 | [`examples/minimal-universal`](examples/minimal-universal/) | The smallest firmware, in Rust and in C, for any robot: start here ([how](examples/README.md)) |
 | [`examples/sweep`](examples/sweep/) | A complete cleaning robot, for the S50's two processors and the K10+'s one, with tests |
-| [`examples/linux-s50`](examples/linux-s50/) | Your own Linux program on the emulated application processor |
+| [`examples/linux-s50`](examples/linux-s50/) | Your own Linux program on the S50's emulated application processor |
+| [`examples/linux-k10plus`](examples/linux-k10plus/) | A minimal Linux guest on a generic virtual ARM64 board |
 | `firmware_template` in [MCP](docs/mcp.md) | A new crate of your own, written for you |
 
 Firmware written for SweeperSim 0.1: [moving it to 0.2.0](docs/moving-older-firmware.md).
 
 ## Supported robots
 
-| Robot | Native firmware libraries | Emulated MCU | Emulated Linux |
+| Robot | Native firmware libraries | Emulated motor MCU | Linux processor |
 | --- | --- | --- | --- |
-| Roborock S50 | Yes | Yes | Yes |
-| Roborock S6 Pure | Yes | No | No |
-| Xiaomi Mijia G1 | Yes | No | No |
-| SwitchBot K10+ | Yes | It has no MCU | On a Mac with Apple silicon, from your flash image |
+| Roborock S50 | Yes | Yes | Allwinner R16 emulation |
+| Roborock S6 Pure | Yes | No | No processor emulation |
+| Xiaomi Mijia G1 | Yes | No | No processor emulation |
+| SwitchBot K10+ | Yes | No separate motor MCU | RK3308 virtualisation on a Mac with Apple silicon, from your flash image |
 
 Each robot has its own directory in [`robots/`](robots/README.md): description, meshes, processors and how to add one.
 

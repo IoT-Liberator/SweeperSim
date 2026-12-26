@@ -7,7 +7,6 @@ compile_error!("the simulator runs on macOS, Linux and Windows");
 
 // The desktop apps' C interface.
 mod abi;
-mod ahead;
 pub mod derived;
 mod description;
 mod dock;
@@ -30,6 +29,7 @@ pub mod session;
 mod library_runner;
 pub mod slam;
 mod tick;
+mod warmup;
 mod world;
 #[cfg(test)]
 #[path = "../tests/common/files.rs"]

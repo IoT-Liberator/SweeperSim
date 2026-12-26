@@ -274,7 +274,7 @@ fn a_corrupt_tail_is_reported_not_taken_for_a_full_ring() {
     assert_eq!(waiting, 36);
     host.tx().drain(|_| {}).unwrap();
     assert_eq!(host.call_empty(CORRUPT_TAIL).unwrap().status, status::OK);
-    // DRAIN used to answer OK with 36 waiting for ever.
+    // A corrupt tail must fail DRAIN even when the worker still has queued events.
     let reply = host.call_empty(op::DRAIN).unwrap();
     assert_eq!(reply.status, status::BAD_REQUEST);
     assert!(reply.text().contains("inconsistent"), "{}", reply.text());

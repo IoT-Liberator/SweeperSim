@@ -8,7 +8,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-const FIXTURE: &str = include_str!("fixtures/slam-invented.rec");
+const FIXTURE: &str = include_str!("fixtures/sparse-circle-scan.rec");
 
 struct Scratch(PathBuf);
 
@@ -41,7 +41,7 @@ fn replay(input: &Path, trace: &Path) -> Output {
 }
 
 #[test]
-fn fixed_input_checks_status_grid_and_no_truth_dependency() {
+fn sparse_circle_scan_seeds_grid_and_ignores_simulator_truth() {
     let events = slam_record::read(FIXTURE).unwrap();
     assert_eq!(
         (

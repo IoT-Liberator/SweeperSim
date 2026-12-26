@@ -3,7 +3,7 @@
 //! loop and on a board with register libraries, and who may read back an
 //! emulated processor. Build the firmware artifacts first (docs/mcp.md).
 
-#[path = "mcp_bench/client.rs"]
+#[path = "common/mcp_client.rs"]
 mod client;
 
 use client::{with, Client, Scratch};

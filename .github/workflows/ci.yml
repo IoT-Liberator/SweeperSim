@@ -50,7 +50,7 @@ jobs:
           key: test-${{ matrix.os }}-${{ hashFiles('Cargo.lock', 'examples/sweep/Cargo.lock') }}
           restore-keys: test-${{ matrix.os }}-
       # No test here needs a vendor image; those that do are ignored.
-      # The MCP tests load the example libraries beside the binary.
+      # The workspace builds minimal-universal for the MCP integration tests.
       - name: Rust workspace
         run: cargo test --release --locked --workspace --no-fail-fast
       # A change records what origin/main records on the reference runs, unless

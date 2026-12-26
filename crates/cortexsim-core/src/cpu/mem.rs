@@ -539,13 +539,10 @@ impl FlatMemory {
         }
         None
     }
-    /// Third-halfword fetch for triple templates (T1/T2): replicates the
-    /// fetch32 containment discipline for pc+4 (single non-peripheral
-    /// region, else 0 — and 0 matches no triple-second shape). Never
-    /// speculative in practice (a reached pair with a non-branching
-    /// second always fetches pc+4 next), but the gate keeps region edges
-    /// and peripheral windows exact. Outlined like fetch32_raw: run() is
-    /// already huge.
+    /// Inspect the third halfword of a candidate fused instruction triple.
+    /// Read at PC + 4 when both bytes lie within one non-peripheral region.
+    /// Return zero for other addresses.
+    /// Zero matches no supported third instruction.
     #[inline(never)]
     pub(crate) fn fetch_third(&self, pc: u32) -> u16 {
         let a = pc.wrapping_add(4);

@@ -4,7 +4,7 @@
 //! reports, build it with cargo, drive, evaluate, compare and keep a small
 //! regression suite. Set SWEEPERSIM_TRANSCRIPT=FILE to record the exchange.
 
-#[path = "mcp_bench/client.rs"]
+#[path = "common/mcp_client.rs"]
 mod client;
 
 use client::{press, with, Client, Scratch};
@@ -66,7 +66,7 @@ fn transcript(c: &Client) -> String {
 }
 
 #[test]
-fn the_first_half_of_the_job_through_the_protocol_alone() {
+fn discovered_firmware_template_builds_runs_and_evaluates_over_mcp() {
     let ws = Scratch::new("dream");
     let mut c = Client::new(&["--workspace", ws.0.to_str().unwrap(), "--allow-code"]);
 

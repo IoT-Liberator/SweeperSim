@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 use crate::{processor::stm32f103::F103, description, robot_classes::roborock_s50::wiring::circuits::{s50_chip, Points}};
-use s50_stm32::Mcu;
+use cortexsim_core::Mcu;
 
 const GPIOD_CRH: u32 = 0x4001_1404;
 const GPIOD_BSRR: u32 = 0x4001_1410;

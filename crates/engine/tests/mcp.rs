@@ -129,7 +129,7 @@ fn the_version_is_the_one_in_the_version_file() {
 }
 
 #[test]
-fn stdio_both_revisions_of_the_native_s50() {
+fn native_s50_session_has_the_same_stdio_contract_in_both_protocol_versions() {
     let spec: Value = serde_json::from_str(include_str!("mcp/contract.json")).unwrap();
     let plan = &spec["test"];
     for model in plan["models"].as_array().unwrap() {

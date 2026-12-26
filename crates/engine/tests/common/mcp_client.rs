@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A small MCP client over the server's standard input and output, shared by
-//! the bench tests. It checks every reply against the published schemas.
+//! the MCP integration tests. It checks every reply against the published schemas.
 #![allow(dead_code)]
 
 use serde_json::{json, Value};
@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-#[path = "../common/files.rs"]
+#[path = "files.rs"]
 mod files;
 
 pub struct Scratch(pub PathBuf);

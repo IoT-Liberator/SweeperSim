@@ -49,7 +49,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 ## Linux examples
 
 - `linux-s50`: `poweroff` is untested. The one run that reached stopping ended with PID 1 taking an illegal instruction and a kernel panic; the cause is not known.
-- `linux-k10plus`: `build-kernel.sh` with `kernel.config` is untested; the guest has been booted with a distribution's ARM64 kernel (Debian 13, 6.12).
+- `linux-k10plus`: the generic virtual ARM64 guest has booted Debian 13's 6.12 kernel. The `build-kernel.sh` script and its `kernel.config` have not been tested together.
 
 ## Apps
 

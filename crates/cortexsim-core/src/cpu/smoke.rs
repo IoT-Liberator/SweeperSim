@@ -3,7 +3,7 @@
 // 1ac029b74482a3dd74ccddd6b42fd2a18dc96741. Demo .ino.bin files are the
 // flash PT_LOAD segments of site/arduino_*.elf, with EEPROM and SPI flash
 // images from site/ and the linker map from tests/. From the workspace root:
-// S50_STM32_FIXTURES="$PWD/.work/upstream-fixtures" cargo test -p s50-stm32 --lib cpu::smoke:: -- --ignored
+// S50_STM32_FIXTURES="$PWD/.work/upstream-fixtures" cargo test -p cortexsim-core --lib cpu::smoke:: -- --ignored
 
 use super::{Cpu, mem::{FlatMemory, Memory}};
 use crate::{init, sys, step_batch, set_intr_masks, get_uart_output, gpio_read_output, uart_rx_byte};
@@ -18,10 +18,9 @@ fn fixture(relative: &str) -> Vec<u8> {
 
 /// Run one handler (IRQ or SVC) to exception return, capped like the JS
 /// handler runs. Returns false if the handler itself faulted or hung.
-/// Single-steps (budget 1) so a handler return never overshoots into thread
-/// code: `run(1000)` keeps executing past `bx lr` for the rest of the budget,
-/// running ~1000 thread instructions unticked — from an SPI2 print that
-/// overshoot reaches testSVC and faults on `svc #2` (seen 2026-09-04).
+/// Step one instruction at a time so the handler ends at exception return.
+/// A larger budget can execute thread instructions after `bx lr` without
+/// advancing the peripherals, which can reach the next SVC too early.
 fn run_handler_to_return(cpu: &mut Cpu, mem: &mut FlatMemory) -> bool {
     let sys = sys();
     let mut hdone = 0u32;
@@ -35,11 +34,8 @@ fn run_handler_to_return(cpu: &mut Cpu, mem: &mut FlatMemory) -> bool {
 /// Dispatch all pending interrupts within the shared per-batch budget.
 fn dispatch_interrupts(cpu: &mut Cpu, mem: &mut FlatMemory) -> bool {
     let sys = sys();
-    // Re-sync the mask statics from live CPU state: intr_next() consults
-    // them, and they were snapshotted at slice start — a slice ending inside
-    // a noInterrupts() critical section would otherwise dispatch into it
-    // (real HW blocks on live PRIMASK). This exact shape broke the EXTI
-    // SWIER-vs-PR race once SysTick phase made the alignment land there.
+    // intr_next() reads the copied masks. Refresh PRIMASK before dispatch
+    // so a batch ending in a critical section leaves interrupts pending.
     crate::set_intr_masks(cpu.regs.primask, 0);
     loop {
         let irq = intr_next();

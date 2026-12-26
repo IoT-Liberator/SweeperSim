@@ -6,7 +6,7 @@ The look of the robot and of its station in the apps (`robot/`, `dock/`) is esti
 
 ## In an app
 
-Choose **SwitchBot K10+** in the session settings. Its one processor, the RK3308, takes a firmware library, such as the [sweep example](../../examples/sweep/), or your robot's flash image. The image needs a computer that can virtualise an ARM64 processor, such as a Mac with Apple silicon. Elsewhere only libraries are offered.
+Choose **SwitchBot K10+** in the session settings. Its one processor, the RK3308, takes a firmware library, such as the [sweep example](../../examples/sweep/), or your robot's flash image. The desktop app runs the flash image on a Mac with Apple silicon. All three apps run firmware libraries.
 
 The flash image is a file of 276,824,064 bytes: the pages of the 256 MiB NAND chip in order, each with its spare bytes. A dump from a chip reader is laid out differently. Make the file from a logical image with `nand-image`:
 

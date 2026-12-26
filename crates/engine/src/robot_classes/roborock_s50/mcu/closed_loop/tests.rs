@@ -4,7 +4,7 @@ mod duty_trace;
 use duty_trace::DutyTrace;
 
 /// Bridges on, both wheels forward at `duty` of TIM3's period.
-fn power(mcu: &s50_stm32::Mcu, duty: f64) {
+fn power(mcu: &cortexsim_core::Mcu, duty: f64) {
     mcu.periph_write(0x4002_1018, 4, mcu.periph_read(0x4002_1018, 4) | (1 << 2) | (1 << 6));
     mcu.periph_write(0x4002_101c, 4, mcu.periph_read(0x4002_101c, 4) | (1 << 1));
     mcu.periph_write(0x4001_080c, 4, 1 << 11);
@@ -227,7 +227,7 @@ fn fan_pulses_reach_tim8_and_reset_between_spans() {
             b.chip.mcu.step_batch((next - b.ticks) as u32);
             b.ticks = next;
             b.chip.mcu.take_events_into(&mut events);
-            pulses += events.iter().filter(|e| matches!(e, s50_stm32::system::VmEvent::TimCapture { tim: 8, ch: 3, .. })).count();
+            pulses += events.iter().filter(|e| matches!(e, cortexsim_core::system::VmEvent::TimCapture { tim: 8, ch: 3, .. })).count();
         }
         pulses
     };

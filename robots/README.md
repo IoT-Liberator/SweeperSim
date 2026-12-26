@@ -109,7 +109,7 @@ The S50's board needs the first three beside its motion processor. A pin that a 
 | Roborock S50 | STM32F103 (motion), Allwinner R16 running Linux (navigation) | emulated by this simulator |
 | Roborock S6 Pure | STM32F103VCT6, Allwinner R16 (quad-core Cortex-A7) | draft, see its SDF |
 | Xiaomi Mijia G1, also sold as Mi Robot Vacuum-Mop Essential | AM308S and ESP-WROOM-32D | reported, not confirmed; the SDF says `unknown` |
-| SwitchBot K10+ | RK3308 running Linux (motion and navigation) and RTL8762C (radio) | RK3308 virtualised on an ARM64 computer; the radio is not emulated |
+| SwitchBot K10+ | RK3308 running Linux (motion and navigation) and RTL8762C (radio) | RK3308 virtualised on a Mac with Apple silicon; the radio is not emulated |
 
 ## S50 MCU pins without a settled meaning
 

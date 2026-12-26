@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Replay a recorded sensor stream through the simulator's SLAM algorithm.
 use sweepersim_engine::{
     slam::{self, Config, Estimate, GridView, Input, Matcher, Motion, AP_HZ, SIZE},
     slam_record::{self, Record},

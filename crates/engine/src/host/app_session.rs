@@ -173,7 +173,7 @@ impl AppSession {
     /// Make and validate a session, without starting it.
     pub fn open(config: SessionConfig, host: HostSettings, record: Option<Recording>) -> Result<Self, String> {
         stuck_library::check()?;
-        crate::ahead::turn_on();
+        crate::warmup::enable();
         let robot = config.robot.id.clone();
         let host = EngineHost::new(host);
         let map = crate::host::MapRequest::default();

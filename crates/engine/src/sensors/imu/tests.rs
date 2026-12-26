@@ -39,8 +39,7 @@ fn every_model_ships_with_vibration_off_and_noise_where_its_programs_need_it() {
         // of exactly zero.
         assert_eq!(f.noise_enabled, text.contains("imu icm43600"));
         assert!(!f.vibration.enabled);
-        // Assumed amplitudes from the experiment of 2026-12-20: 100 mg
-        // while an actuator runs, 2 mg at rest.
+        // The model uses 100 mg RMS while an actuator runs and 2 mg at rest.
         assert_eq!(f.vibration.active_rms, 0.980665);
         assert_eq!(f.vibration.rest_rms, 0.0196133);
         let shipped = Noise::new(Some(f), 7);
@@ -53,9 +52,8 @@ fn every_model_ships_with_vibration_off_and_noise_where_its_programs_need_it() {
 }
 
 #[test]
-fn the_seed_is_a_model_element_that_defaults_to_the_old_constant() {
-    // The S50 file states it, the others rely on the default: the same
-    // 0x5EED the code had as a constant, so no output changes.
+fn model_seed_defaults_to_0x5eed_and_accepts_unsigned_overrides() {
+    // An omitted seed produces the same stream as an explicit 0x5EED seed.
     assert!(MODELS[0].contains("<sim:noise_seed>24301</sim:noise_seed>"));
     for text in MODELS {
         assert_eq!(figures_of(text).seed, 0x5EED);

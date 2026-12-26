@@ -74,8 +74,8 @@ cores (RK3308, under [Firmware](#firmware)) is the exception.
 | `firmware_template` | `directory` | Write a starter crate into the workspace. |
 | `firmware_register` | `id`, `kind`, `path`, `kernel?` | Register a build. The file is read again at every new session. |
 | `scene_register` | `id`, and `scene` or `path` | Add a world. |
-| `session_create` | `model`, `scene`, `slots`, `start_now?` (true), `start_pose?`, `seed?` (0), `battery_soc?`, `link?`, `record_inputs?`; boards: `duration_ms?` (60000), `sync?` `parallel` (default) or `serial` | Open the one session, paused at time 0. |
-| `session_start` | `session`, `generation` | Start a session made with `start_now:false`. |
+| `session_create` | `model`, `scene`, `slots`, `start_now?` (true), `start_pose?`, `seed?` (0), `battery_soc?`, `link?`, `record_inputs?`; boards: `duration_ms?` (60000), `sync?` `parallel` (default) or `serial` | Open a session at time 0. By default it is initialized and paused. Set `start_now:false` to defer initialization. |
+| `session_start` | `session`, `generation` | Initialize a session created with `start_now:false`. It remains paused at time 0. |
 | `session_status` | `session?`, `input_tickets?`, `wait_ms?` (at most 60000) | The open session and kept runs; with `session`, its state, digest, last stop and failure. |
 | `session_reset` | `session`, `generation` | Same session at time 0 with the current builds, as a new generation. Persistent storage survives. |
 | `session_replay` | `session` or `run`, `upto_ms?` | The same inputs on a new session. A given `session` is closed and kept first. |
