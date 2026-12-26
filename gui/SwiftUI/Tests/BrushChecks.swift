@@ -112,7 +112,8 @@ extension SessionChecks {
     inclined.interrupt()
     let stopped = inclined.brushTimes(at: driving)
     precondition(abs(stopped.main - 0.1) < 1e-8 && stopped.side == 0)
-    print("BRUSH_GEOMETRY_OK 3 models, 4 hubs, widths and offsets, pivot, 18 moving chords, independent drives")
+    let hubs = models.reduce(0) { $0 + $1.sides.count }
+    print("BRUSH_GEOMETRY_OK \(models.count) models, \(hubs) hubs, widths and offsets, pivot, independent drives")
 
     let run = RobotRun()
     run.physics.attach(library: runtime)
