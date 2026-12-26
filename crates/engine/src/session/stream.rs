@@ -242,6 +242,8 @@ pub struct EventPage {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LossCounts {
     pub producer: u64,
+    /// Events the session no longer holds in memory. The file of a run has
+    /// them: what it lacks is its summary's `events_skipped`.
     pub recorder: u64,
     pub subscriber: u64,
 }

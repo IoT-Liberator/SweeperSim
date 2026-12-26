@@ -71,6 +71,15 @@ pub fn reading(r: LiveRow, part: Part) -> String {
         Part::Cliff(_) | Part::Proximity => s::sensor_value_not_modelled(),
     }
 }
+/// A count, from a million on in millions: a card has room for two of six digits.
+fn short_count(n: u64) -> String {
+    if n < 1_000_000 {
+        n.to_string()
+    } else {
+        format!("{:.2} M", n as f64 / 1e6)
+    }
+}
+
 impl Session {
     pub fn phase(&self) -> String {
         if !self.running() {
@@ -185,10 +194,7 @@ impl Session {
                 ),
                 s::telemetry_left_right(),
             ),
-            (
-                format!("{} / {}", r.pulses[0], r.pulses[1]),
-                s::telemetry_pulses(),
-            ),
+            (r.pulses.map(short_count).join(" / "), s::telemetry_pulses()),
             (
                 reading(r, Part::Imu),
                 self.bench_figure(self.mcu.imu_edges)
@@ -321,5 +327,11 @@ mod tests {
         assert_eq!(reading(row, Part::Cliff(0)), s::sensor_value_drop());
         row.sequence = 0;
         assert_eq!(reading(row, Part::Cliff(0)), s::sensor_value_no_signal());
+    }
+    #[test]
+    fn two_counts_fit_a_card_however_long_the_run() {
+        assert_eq!(short_count(999_999), "999999");
+        assert_eq!(short_count(1_234_567), "1.23 M");
+        assert!(short_count(99_999_999).len() <= "100.00 M".len());
     }
 }

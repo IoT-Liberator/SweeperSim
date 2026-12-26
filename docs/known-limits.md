@@ -25,7 +25,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 ## SwitchBot K10+
 
 - It loiters at walls and corners, and may stop there with a fault.
-- It does not drive back out of a shower over a sill 13 mm above the shower's floor, which a real one crosses.
+- It drives over a 9 mm rubber sill at 60 % of its motors' duty, but not at 35 %, and over no sill of 13 mm.
 - Its inertial sensor is quieter than the robot's: vertical acceleration spreads over 9.8 to 10.2 m/s², not 9.1 to 11.0, and the gyro has almost no bias.
 - Its software may read a full pack as low, and then refuse to start.
 - Docking and charging are not modelled.
