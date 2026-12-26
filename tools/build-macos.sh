@@ -87,7 +87,9 @@ xcrun actool gui/SwiftUI/Assets.xcassets --compile "$app/Contents/Resources" --p
 xcrun xcstringstool compile "$PWD/.work/strings/Localizable.xcstrings" --output-directory "$app/Contents/Resources"
 
 mkdir -p "$app/Contents/Resources/scenes/default"
-install -m 644 scenes/default/* "$app/Contents/Resources/scenes/default/"
+while IFS= read -r asset; do
+  install -m 644 "scenes/default/$asset" "$app/Contents/Resources/scenes/default/"
+done < scenes/packaged-files.txt
 # "Small room (example)" of the session screen.
 install -m 644 scenes/room.json "$app/Contents/Resources/scenes/"
 # The robot descriptions keep their places under robots/: the default scene

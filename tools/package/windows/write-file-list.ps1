@@ -15,6 +15,7 @@ $xml = [Text.StringBuilder]::new()
 function Add-Line([string]$Line) { $null = $xml.AppendLine($Line) }
 Add-Line '<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Fragment>'
 $files = @(Get-ChildItem -LiteralPath $Payload -Recurse -File -Force | Sort-Object FullName)
+$defaultScene = Get-Content -LiteralPath "$PSScriptRoot\..\..\..\scenes\packaged-files.txt" | ForEach-Object { "scenes\default\$_" }
 $folders = @{}
 foreach ($directory in Get-ChildItem -LiteralPath $Payload -Directory -Recurse -Force | Sort-Object FullName) {
     $name = $directory.FullName.Substring($Payload.Length+1)
@@ -35,7 +36,7 @@ foreach ($file in $files) {
         $name -match '^robots\\[\w-]+\\(robot|dock)\\(scene\.json|mesh\.bin|diffuse-[0-9]+\.png)$' -or
         $name -match '^naui-winappsdk\.manifest$' -or
         $name -match '^robots\\[\w-]+\\[\w-]+\.sdf$' -or
-        $name -match '^scenes\\default\\[^\\]+$' -or
+        $name -in $defaultScene -or
         $name -match '^scenes\\room\.json$' -or
         $name -match '^Viewer\\telemetry-view\.(html|js)$' -or
         $name -match '^worker\\(unicorn|timer)\.dll$' -or

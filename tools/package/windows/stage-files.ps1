@@ -26,7 +26,9 @@ if($IncludeAssets){
     }
     $defaultScene = "$Destination\scenes\default"
     $null=New-Item -ItemType Directory -Force -Path $defaultScene
-    Get-ChildItem -LiteralPath "$root\scenes\default" -File | Copy-Item -Destination $defaultScene -Force
+    Get-Content -LiteralPath "$root\scenes\packaged-files.txt" | ForEach-Object {
+        Copy-Item -LiteralPath "$root\scenes\default\$_" -Destination $defaultScene -Force
+    }
     Copy-Item -LiteralPath "$root\scenes\room.json" -Destination "$Destination\scenes" -Force
     Copy-Item -LiteralPath "$root\tools\telemetry\telemetry-view.html","$root\tools\telemetry\telemetry-view.js" -Destination "$Destination\Viewer" -Force
 }

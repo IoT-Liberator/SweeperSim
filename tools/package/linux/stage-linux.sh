@@ -33,7 +33,9 @@ for robot in $(awk -F'\t' '!/^#/ && NF {print $2}' robots/registry.tsv); do
  done
 done
 mkdir -p "$bin/scenes/default"
-install -m 644 scenes/default/* "$bin/scenes/default/"
+while IFS= read -r asset; do
+  install -m 644 "scenes/default/$asset" "$bin/scenes/default/"
+done < scenes/packaged-files.txt
 install -m 644 scenes/room.json "$bin/scenes/"
 install -m 644 tools/telemetry/telemetry-view.{html,js} "$bin/tools/telemetry/"
 cargo run --release --locked -p sweepersim-licences -- "$licenses"

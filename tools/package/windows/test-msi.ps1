@@ -46,7 +46,7 @@ try {
     }
     $checkout = (Resolve-Path "$PSScriptRoot\..\..\..").Path
     $libraries = Get-Content -LiteralPath "$checkout\examples\packaged-libraries.txt" | Where-Object { $_ -and $_ -notmatch '^#' } | ForEach-Object { "$_.dll" }
-    $defaultScene = Get-ChildItem -LiteralPath "$checkout\scenes\default" -File | ForEach-Object { "scenes\default\$($_.Name)" }
+    $defaultScene = Get-Content -LiteralPath "$checkout\scenes\packaged-files.txt" | ForEach-Object { "scenes\default\$_" }
     foreach ($file in @('SweeperSim.exe','sweepersim-unicorn-worker.exe','worker\unicorn.dll',
         'worker\timer.dll','naui-winappsdk.manifest','robots\s50\dock.sdf','Licenses\worker-source.tar.gz','Viewer\telemetry-view.js') + @($libraries) + @($defaultScene)) {
         if (!(Test-Path -LiteralPath "$appDir\$file")) { throw "Missing $file" }

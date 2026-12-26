@@ -1,0 +1,5 @@
+furniture.xml
+house.json
+house.mesh
+house.view
+surfaces.xml
