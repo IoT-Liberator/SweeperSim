@@ -14,6 +14,7 @@ use naui_winui3::Microsoft::UI::Xaml::Controls::Grid;
 use naui_winui3::Microsoft::UI::Xaml::Controls::TextBlock;
 use naui_winui3::Microsoft::UI::Xaml::Markup::XamlReader;
 use std::{cell::RefCell, time::Instant};
+use sweepersim_gui_shared::background::Pending;
 use sweepersim_gui_shared::self_test::{Script, Test};
 use sweepersim_gui_shared::strings as s;
 use sweepersim_gui_shared::{leave_if_library_stuck, Opened, Opening, Settings};
@@ -123,9 +124,15 @@ pub(crate) fn refresh_now() -> Result<()> {
     redraw()
 }
 
+/// Only start a session once the selected profile has finished loading.
+enum Startup {
+    Settings(Pending<sweepersim_gui_shared::Result<Settings>>),
+    Session(Opening),
+}
+
 /// The window before its first session has started.
 struct Starting {
-    opening: Opening,
+    startup: Startup,
     /// The window was asked to close: it does once the session is over.
     closing: bool,
     /// The window, which a message about the start belongs to.
@@ -139,7 +146,17 @@ thread_local! {static STARTING: RefCell<Option<Starting>> = const{RefCell::new(N
 fn start() -> Result<()> {
     let taken = STARTING.with(|slot| {
         let mut slot = slot.borrow_mut();
-        let (_, opened) = slot.as_ref()?.opening.take()?;
+        let starting = slot.as_mut()?;
+        let opened = match &starting.startup {
+            Startup::Settings(pending) => match pending.take()? {
+                Ok(cfg) => {
+                    starting.startup = Startup::Session(Opening::new(cfg));
+                    return None;
+                }
+                Err(why) => Err(why),
+            },
+            Startup::Session(opening) => opening.take()?.1,
+        };
         let starting = slot.take()?;
         Some((starting.screen, starting.closing, starting.owner, opened))
     });
@@ -250,10 +267,16 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
         // Nor does it go while its first session starts.
         if !held {
             STARTING.with(|slot| {
-                if let Some(starting) = slot.borrow_mut().as_mut() {
-                    starting.closing = true;
-                    starting.opening.stop();
-                    held = true;
+                let mut slot = slot.borrow_mut();
+                if let Some(starting) = slot.as_mut() {
+                    if let Startup::Session(opening) = &mut starting.startup {
+                        starting.closing = true;
+                        opening.stop();
+                        held = true;
+                    } else {
+                        // Only the profile is loading. Closing can discard its reply.
+                        slot.take();
+                    }
                 }
             });
         }
@@ -263,8 +286,9 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
             naui_core::CloseResponse::Close
         }
     });
-    let cfg = session_settings(test)?;
     let test = test.map(str::to_owned);
+    let mode = test.clone();
+    let settings = Pending::run(move || session_settings(mode.as_deref()));
     let (ui, window, started) = (ui.clone(), win.clone(), timer.clone());
     let screen = Box::new(move |opened: Opened| {
         let parts = Parts {
@@ -284,7 +308,7 @@ pub(crate) fn build(ui: &Ui, win: Window, canvas: Canvas, test: Option<&str>) ->
     let owner = unsafe { native.WindowHandle()? };
     STARTING.with(|slot| {
         slot.replace(Some(Starting {
-            opening: Opening::new(cfg),
+            startup: Startup::Settings(settings),
             closing: false,
             owner,
             screen,
@@ -492,22 +516,22 @@ fn compare_maps(ui: &Ui, root: &Grid) -> Result<[Canvas; 3]> {
 }
 
 /// The session the window opens with.
-fn session_settings(test: Option<&str>) -> Result<Settings> {
+fn session_settings(test: Option<&str>) -> sweepersim_gui_shared::Result<Settings> {
     Ok(match test {
         Some("board") => {
             let location = std::env::var_os("SWEEPERSIM_BOARD_TEST_PROFILE")
-                .ok_or_else(|| fail(&s::error_choose_preset()))?;
-            let mut cfg = Settings::load(std::path::Path::new(&location)).map_err(fail)?;
+                .ok_or_else(s::error_choose_preset)?;
+            let mut cfg = Settings::load(std::path::Path::new(&location))?;
             cfg.record = std::env::var_os("SWEEPERSIM_BOARD_TEST_OUTPUT")
-                .ok_or_else(|| fail(&s::error_new_recording()))?
+                .ok_or_else(s::error_new_recording)?
                 .into();
             cfg.power = true;
             cfg
         }
-        Some(mode) => sweepersim_gui_shared::settings::fixture(mode).map_err(fail)?,
+        Some(mode) => sweepersim_gui_shared::settings::fixture(mode)?,
         // `--profile FILE` starts with saved board paths.
         None => match std::env::args_os().skip_while(|a| a != "--profile").nth(1) {
-            Some(file) => Settings::load(std::path::Path::new(&file)).map_err(fail)?,
+            Some(file) => Settings::load(std::path::Path::new(&file))?,
             None => Settings::default_scene(),
         },
     })
@@ -525,17 +549,21 @@ pub(crate) fn density(root: &Grid) -> f64 {
 /// The icon and the version in Settings → About.
 fn about(root: &Grid) -> Result<()> {
     use naui_winui3::Microsoft::UI::Xaml::{Controls::Image, Media::Imaging::BitmapImage};
+    use windows::Storage::Streams::IRandomAccessStream;
+    use windows::Win32::System::WinRT::{CreateRandomAccessStreamOverStream, BSOS_DEFAULT};
+    use windows::Win32::UI::Shell::SHCreateMemStream;
     get::<TextBlock>(root, "AboutName")?.SetText(&HSTRING::from(format!(
         "SweeperSim {}",
         sweepersim_gui_shared::VERSION
     )))?;
-    let file = std::env::temp_dir().join("sweepersim-about.png");
     let icon =
         include_bytes!("../../GTK4/icons/hicolor/128x128/apps/org.iot_liberator.SweeperSim.png");
-    if std::fs::write(&file, icon).is_ok() {
-        let uri = windows::Foundation::Uri::CreateUri(&HSTRING::from(file.as_os_str()))?;
+    // SAFETY: the PNG bytes are static and the stream lives through decoding.
+    if let Some(bytes) = unsafe { SHCreateMemStream(Some(icon)) } {
+        let stream: IRandomAccessStream =
+            unsafe { CreateRandomAccessStreamOverStream(&bytes, BSOS_DEFAULT)? };
         let image = BitmapImage::new()?;
-        image.SetUriSource(&uri)?;
+        image.SetSource(&stream)?;
         get::<Image>(root, "AboutIcon")?.SetSource(&image)?;
     }
     Ok(())

@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 /// app run outside a bundle (the command-line checks) takes `SWEEPERSIM_SCENE`
 /// as its default scene.
 @MainActor final class SceneLibrary: ObservableObject {
-  struct Entry: Identifiable, Hashable {
+  struct Entry: Identifiable, Hashable, Sendable {
     let url: URL
     /// Configured into the bundle, or opened by the user.
     let configured: Bool
@@ -18,11 +18,9 @@ import UniformTypeIdentifiers
     let title: String
     var id: String { url.path }
 
-    init(url: URL, configured: Bool) {
+    nonisolated init(url: URL, configured: Bool, name: String? = nil) {
       self.url = url
       self.configured = configured
-      let members = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
-      let name = (members as? [String: Any])?["name"] as? String
       title = name.flatMap { $0.isEmpty ? nil : $0 } ?? url.deletingPathExtension().lastPathComponent
     }
   }
@@ -35,6 +33,7 @@ import UniformTypeIdentifiers
 
   @Published private(set) var entries = [Entry]()
   @Published private(set) var current: URL?
+  private(set) var refresh: Task<Void, Never>?
   private let configured: [URL]
   private let defaults: UserDefaults
 
@@ -46,7 +45,7 @@ import UniformTypeIdentifiers
     var list = [URL]()
     func add(_ path: String?) {
       guard let path, !path.isEmpty else { return }
-      let url = URL(fileURLWithPath: path).standardizedFileURL
+      let url = URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL
       if !list.contains(url) { list.append(url) }
     }
     if let path = bundle.object(forInfoDictionaryKey: "DefaultScene") as? String, !path.isEmpty {
@@ -58,25 +57,45 @@ import UniformTypeIdentifiers
     for path in bundle.object(forInfoDictionaryKey: "SceneReferences") as? [String] ?? [] { add(path) }
     configured = list
     rebuild()
-    let remembered = defaults.string(forKey: Self.currentKey).map { URL(fileURLWithPath: $0) }
-    if let remembered, entries.contains(where: { $0.url == remembered }),
-      FileManager.default.fileExists(atPath: remembered.path)
-    {
-      current = remembered
-    } else {
-      current = configured.first
-    }
+    let remembered = defaults.string(forKey: Self.currentKey).map { URL(fileURLWithPath: $0, isDirectory: false) }
+    current = remembered.flatMap { url in entries.contains { $0.url == url } ? url : nil } ?? configured.first
   }
 
   private var opened: [URL] {
-    (defaults.stringArray(forKey: Self.openedKey) ?? []).map { URL(fileURLWithPath: $0) }
+    (defaults.stringArray(forKey: Self.openedKey) ?? []).map { URL(fileURLWithPath: $0, isDirectory: false) }
   }
 
   private func rebuild() {
-    entries =
-      configured.map { Entry(url: $0, configured: true) }
-      + opened.filter { !configured.contains($0) && FileManager.default.fileExists(atPath: $0.path) }
-      .map { Entry(url: $0, configured: false) }
+    refresh?.cancel()
+    let list = configured.map { Entry(url: $0, configured: true) }
+      + opened.filter { !configured.contains($0) }.map { Entry(url: $0, configured: false) }
+    entries = list
+    // A remembered path can point to a sleeping network volume. Present
+    // filenames immediately and discard late updates after a list change.
+    refresh = Task { [weak self] in
+      let result = await Task.detached(priority: .utility) {
+        var available = Set<URL>()
+        var items = [Entry]()
+        for entry in list {
+          let url = entry.url
+          guard FileManager.default.fileExists(atPath: url.path) else {
+            if entry.configured { items.append(entry) }
+            continue
+          }
+          available.insert(url)
+          let members = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+          let name = (members as? [String: Any])?["name"] as? String
+          items.append(Entry(url: url, configured: entry.configured, name: name))
+        }
+        return (items, available)
+      }.value
+      guard !Task.isCancelled, let self else { return }
+      entries = result.0
+      if let current, !result.1.contains(current) {
+        let fallback = configured.first ?? entries.first?.url
+        if current != fallback { self.current = fallback }
+      }
+    }
   }
 
   func select(_ url: URL) {
@@ -102,7 +121,10 @@ import UniformTypeIdentifiers
     guard !configured.contains(url) else { return }
     defaults.set(opened.map(\.path).filter { $0 != url.path }, forKey: Self.openedKey)
     rebuild()
-    if current == url, let first = configured.first ?? entries.first?.url { select(first) }
+    if current == url {
+      if let first = entries.first?.url { select(first) }
+      else { current = nil; defaults.removeObject(forKey: Self.currentKey) }
+    }
   }
 
   /// Open Scene…: a file panel for a scene JSON.

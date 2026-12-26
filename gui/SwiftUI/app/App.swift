@@ -21,6 +21,7 @@ struct SweeperSimApp: App {
       arguments: process.arguments, environment: process.environment["SWEEPERSIM_ROBOT"])
     let read = await Task.detached(priority: .userInitiated) {
       let builtIn = RobotCatalog.builtIn
+      if case .success = builtIn { _ = RobotRecord.all }
       if let chosen { _ = try? RobotCatalog.robot(chosen) }
       return builtIn
     }.value

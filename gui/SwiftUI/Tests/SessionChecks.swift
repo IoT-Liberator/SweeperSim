@@ -459,7 +459,7 @@ struct SessionChecks {
   /// runtime library, a start pose of the app's own, the scene list with
   /// Open Scene… remembered, and the engine's refusal shown. Needs the runtime
   /// library, no firmware image.
-  @MainActor static func checkScenes(runtime: URL) throws {
+  @MainActor static func checkScenes(runtime: URL) async throws {
     let fm = FileManager.default
     let directory = fm.temporaryDirectory.appendingPathComponent("scene checks \(UUID().uuidString)")
     try fm.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -537,7 +537,11 @@ struct SessionChecks {
     let paths = { (lib: SceneLibrary) in lib.entries.map(\.url.path) }
     precondition(paths(library) == [gridScene.path, meshScene.path] && library.current?.path == gridScene.path)
     precondition(library.entries.map(\.title) == ["grid", "mesh scene"])
-    precondition(SceneLibrary.Entry(url: viewedScene, configured: false).title == "Named house")
+    library.open(viewedScene)
+    precondition(library.entries.last?.title == viewedScene.deletingPathExtension().lastPathComponent)
+    await library.refresh?.value
+    precondition(library.entries.last?.title == "Named house")
+    library.remove(viewedScene)
     let opened = directory.appendingPathComponent("bare.json")
     library.open(opened)
     precondition(library.current?.path == opened.path && library.entries.count == 3 && !library.entries[2].configured)
@@ -548,6 +552,16 @@ struct SessionChecks {
     again.open(opened)
     again.remove(opened)
     precondition(again.current?.path == gridScene.path && again.entries.count == 2)
+    let unavailable = directory.appendingPathComponent("unavailable.json")
+    again.open(unavailable)
+    let restored = SceneLibrary(bundle: bundle, defaults: defaults, environment: [:])
+    await restored.refresh?.value
+    precondition(restored.current == gridScene && !paths(restored).contains(unavailable.path))
+    again.open(viewedScene)
+    again.remove(viewedScene)
+    again.select(meshScene)
+    await again.refresh?.value
+    precondition(again.current == meshScene && !paths(again).contains(viewedScene.path))
     // Outside a bundle (these checks), the environment names the default.
     let empty = directory.appendingPathComponent("Empty.bundle")
     try fm.createDirectory(at: empty.appendingPathComponent("Contents"), withIntermediateDirectories: true)
@@ -1329,7 +1343,7 @@ struct SessionChecks {
     if args.count >= 2 { checkSharedView(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkPhysicsHistory(runtime: URL(fileURLWithPath: args[1])) }
     if args.count >= 2 { try checkSoftSkin(runtime: URL(fileURLWithPath: args[1])) }
-    if args.count >= 2 { try checkScenes(runtime: URL(fileURLWithPath: args[1])) }
+    if args.count >= 2 { try await checkScenes(runtime: URL(fileURLWithPath: args[1])) }
     try checkSessionSetup()
     if let viewLibrary { try checkEveryChoiceOpens(runtime: viewLibrary) }
     if let viewLibrary { try await checkProcessorSelection(runtime: viewLibrary) }

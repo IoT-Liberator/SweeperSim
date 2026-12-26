@@ -11,7 +11,7 @@ pub fn root() -> PathBuf {
     ROOT.get_or_init(|| {
         let program = std::env::current_exe().unwrap();
         let beside = program.parent().unwrap();
-        if beside.join("robots/s50/robot").is_dir() {
+        if beside.join("scenes/default/house.json").is_file() {
             return beside.to_owned();
         }
         // In a build tree: target/<profile>/<program>.
