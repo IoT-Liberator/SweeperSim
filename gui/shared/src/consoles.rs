@@ -24,6 +24,16 @@ fn line(bytes: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(&bytes[..end])
 }
 
+/// How a console's text went on from `old` to `new`: the lines gone at its
+/// start, and what came at its end. None if nothing of `old` is left.
+pub fn moved_on<'a>(old: &str, new: &'a str) -> Option<(usize, &'a str)> {
+    let starts = std::iter::once(0).chain(old.match_indices('\n').map(|(at, _)| at + 1));
+    starts
+        .enumerate()
+        .filter(|&(_, at)| at < old.len())
+        .find_map(|(gone, at)| Some((gone, new.strip_prefix(&old[at..])?)))
+}
+
 impl Console {
     fn push(&mut self, bytes: &[u8], ends: bool) {
         self.waiting.extend_from_slice(bytes);
@@ -108,6 +118,21 @@ impl Consoles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_console_that_goes_on_keeps_the_lines_it_has() {
+        assert_eq!(moved_on("a\nb", "a\nb\nc"), Some((0, "\nc")));
+        assert_eq!(moved_on("a\nb\nc", "b\nc\nd"), Some((1, "\nd")));
+        assert_eq!(moved_on("a\npro", "a\nprompt"), Some((0, "mpt")));
+        assert_eq!(moved_on("a\nb", "x\ny"), None);
+        assert_eq!(moved_on("", "a"), None);
+        // A full console: of its lines one goes and one comes.
+        let full = |from: usize| {
+            let lines: Vec<_> = (from..from + LINES).map(|n| n.to_string()).collect();
+            lines.join("\n")
+        };
+        assert_eq!(moved_on(&full(0), &full(1)), Some((1, "\n500")));
+    }
 
     #[test]
     fn a_long_line_comes_whole_and_others_do_not_show() {
