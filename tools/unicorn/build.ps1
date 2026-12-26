@@ -8,7 +8,7 @@ $pin = ConvertFrom-StringData (Get-Content -Raw "$PSScriptRoot\version.env")
 $release = "unicorn-$($pin.UNICORN_VERSION)"
 $archive = Join-Path $work "$release.tar.gz"
 $expected = $pin.UNICORN_SHA256
-$patch = Join-Path $PSScriptRoot 'speed.patch'
+$patch = Join-Path $PSScriptRoot 'unicorn.patch'
 $key = (Get-FileHash $patch).Hash.Substring(0,10) + (Get-FileHash $PSCommandPath).Hash.Substring(0,8)
 $source = Join-Path $work "win-$key"
 $tree = Join-Path $source "$release\src"
@@ -23,7 +23,8 @@ if (!(Test-Path "$source\patched")) {
         Move-Item -LiteralPath "$archive.part" -Destination $archive
     }
     if ((Get-FileHash $archive).Hash -ne $expected) { throw "Incorrect SHA-256 for $archive" }
-    tar.exe -xzf $archive -C $source
+    # Windows' own: a GNU tar found first, as from Git Bash, takes C: for a host.
+    & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $source
     if ($LASTEXITCODE) { throw 'Unicorn extraction failed' }
     Push-Location $tree
     try {

@@ -29,7 +29,7 @@ crates/hypervisor-worker (virtualised guests, a separate program) is licensed un
 the Apache License 2.0; it contains no Unicorn and no GPL code.
 
 crates/unicorn-worker, the shims it loads (tools/unicorn/shims/), the patch to
-Unicorn (tools/unicorn/speed.patch) and the script that builds them on macOS and
+Unicorn (tools/unicorn/unicorn.patch) and the script that builds them on macOS and
 Linux (tools/unicorn/build.sh) are licensed under
 the GNU General Public License, version 2 only (GPL-2.0-only). The licence
 text is in crates/unicorn-worker/LICENSE.
@@ -41,7 +41,7 @@ GPL-2.0-only. Only the separate worker process, sweepersim-unicorn-worker, loads
 and its shims. The application and the engine start the worker and talk to it
 over shared memory and pipes; no Unicorn code is linked into them. Unicorn is
 built from the source archive of release 2.1.4 with the patch in
-tools/unicorn/speed.patch. Packages that carry the worker also
+tools/unicorn/unicorn.patch. Packages that carry the worker also
 carry its sources (worker-source.tar.gz in the licences folder).
 
 THIRD-PARTY SOFTWARE

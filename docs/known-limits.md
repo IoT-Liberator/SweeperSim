@@ -20,6 +20,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - The station's pad and spring places, pilot voltage, infrared beam sectors and timing are estimates, and the layout of the receivers is a hypothesis.
 - The station's infrared has no carrier, reflections or gain control.
 - The emulated Allwinner R16 has one core; the real one has four.
+- Its original programs run slower than the robot: 0.74 of real time on an Apple M2 Max, about 0.3 on a Windows PC.
 - With the microcontroller alone and the stand-in for Linux, the original firmware may go on pushing after a bump and ignore commands to stop or back off. The cause is not known.
 
 ## SwitchBot K10+
@@ -45,6 +46,7 @@ Where the simulator differs from real robots, or stops short. Each line is a pla
 - A clamped wheel and a lost encoder look the same to it. Only a completely blind lidar is detected.
 - It takes the direction of a wheel from the motor command.
 - Resuming after a charge is tested on the desk only. The K10+ target has no client of its own.
+- On the K10+ it does not read the battery's voltage: in the default house the pack runs empty after about 68 minutes, and it says `motor_fault` where it stands.
 
 ## Linux examples
 
