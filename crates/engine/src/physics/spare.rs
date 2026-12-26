@@ -4,6 +4,7 @@
 //! model used last is settled ahead.
 
 use super::*;
+use crate::library_runner::stuck_library;
 use std::sync::Mutex;
 
 /// What a run gives the thread that will be its physics.
@@ -24,12 +25,11 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
-    pub(super) fn spawn(model: description::Model) -> Self {
+    pub(super) fn spawn(model: description::Model) -> std::io::Result<Self> {
         let (run, given) = mpsc::channel::<Run>();
         let of = model.clone();
-        let thread = thread::Builder::new()
-            .name("sweepersim-physics".into())
-            .spawn(move || {
+        let builder = thread::Builder::new().name("sweepersim-physics".into());
+        let thread = stuck_library::spawn_beside_load(builder, move || {
                 let mut worker = Worker::with_model(&of);
                 let Ok(Run {
                     robot,
@@ -52,9 +52,8 @@ impl Waiting {
                         break;
                     }
                 }
-            })
-            .expect("failed to spawn sweepersim-physics thread");
-        Self { model, run, thread }
+        })?;
+        Ok(Self { model, run, thread })
     }
 
     /// Give the thread its run.
@@ -85,7 +84,7 @@ impl Spare {
         self.take(model).unwrap_or_else(|| {
             #[cfg(test)]
             COLD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            Waiting::spawn(model.clone())
+            Waiting::spawn(model.clone()).expect("failed to spawn sweepersim-physics thread")
         })
     }
 
@@ -101,7 +100,8 @@ impl Spare {
     pub(super) fn prepare(&self, model: description::Model) {
         let mut waiting = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if waiting.as_ref().map_or(true, |w| w.model != model) {
-            *waiting = Some(Waiting::spawn(model));
+            // Without the thread the next run makes its own.
+            *waiting = Waiting::spawn(model).ok();
         }
     }
 }

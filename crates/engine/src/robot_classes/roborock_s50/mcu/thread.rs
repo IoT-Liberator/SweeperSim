@@ -12,6 +12,7 @@ use crate::{
     sensors::lidar::Table,
     McuHalf, Options,
 };
+use crate::library_runner::stuck_library;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
@@ -60,9 +61,8 @@ impl McuThread {
         let (tx, commands) = mpsc::sync_channel(1);
         let (replies, rx) = mpsc::sync_channel(1);
         let (startup, started) = mpsc::sync_channel(0);
-        let join = thread::Builder::new()
-            .name("sweepersim-stm32".into())
-            .spawn(move || {
+        let builder = thread::Builder::new().name("sweepersim-stm32".into());
+        let join = stuck_library::spawn_beside_load(builder, move || {
                 let mut bench = match initialize(&opts, library.as_deref(), &scene, robot, readouts) {
                     Ok(bench) => bench,
                     Err(error) => {

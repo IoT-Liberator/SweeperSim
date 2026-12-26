@@ -109,8 +109,12 @@ impl Library {
     /// [`stuck_library`] is left to its thread.
     pub(crate) fn open(path: &Path, shown: &Path, refused: impl FnOnce(String) -> String) -> Result<Self, String> {
         stuck_library::check()?;
+        // The wait below has a limit only on a thread that is ready.
+        stuck_library::ready_for_a_load();
         let (done, loaded) = mpsc::channel();
         let path = path.to_owned();
+        #[cfg(test)]
+        stuck_library::order::note("load");
         std::thread::Builder::new()
             .name("sweepersim-loader".into())
             .spawn(move || done.send(Self::load(&path)))

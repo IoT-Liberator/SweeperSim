@@ -4,13 +4,20 @@
 //! threads do not start and ending ones do not get through. So there is one
 //! rule once a load has passed its limit: no run starts in this process, nothing
 //! is unloaded, and the process leaves without running its exit handlers.
+//!
+//! glibc holds the loader's lock while a library's constructors run, and takes
+//! it to register a thread-local destructor. Rust's std registers one as a
+//! thread begins and another at a thread's first wait on a channel: a thread
+//! which has yet to do either when a load hangs is stopped for good. So whoever
+//! has to get on beside a load does both before the load begins.
 
 use crate::messages::Message;
 use std::{
+    io,
     path::Path,
     sync::{
-        atomic::{AtomicU64, Ordering},
-        OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc, Arc, OnceLock,
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -82,6 +89,86 @@ pub fn leave_if_library_stuck(code: i32) {
         std::process::abort();
     }
 }
+
+/// Ready this thread for going on while a library loads. It has to be called
+/// before the load begins.
+pub(crate) fn ready_for_a_load() {
+    // A rendezvous with nobody there waits, however short the limit: the
+    // thread's first wait on a channel is over here.
+    let (_sender, receiver) = mpsc::sync_channel::<()>(0);
+    let _ = receiver.recv_timeout(Duration::ZERO);
+    #[cfg(test)]
+    order::note(&format!("ready {}", thread::current().name().unwrap_or_default()));
+}
+
+/// Start a thread which lives beside a load, and give it once it is ready for
+/// one. None is started, and none is waited for, where a library is stuck.
+pub(crate) fn spawn_beside_load<T: Send + 'static>(
+    builder: thread::Builder,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> io::Result<JoinHandle<T>> {
+    check().map_err(io::Error::other)?;
+    let ready = Arc::new(AtomicBool::new(false));
+    let (begun, starter) = (ready.clone(), thread::current());
+    #[cfg(test)]
+    let log = order::log();
+    let handle = builder.spawn(move || {
+        #[cfg(test)]
+        order::follow_late(log);
+        ready_for_a_load();
+        begun.store(true, Ordering::Release);
+        starter.unpark();
+        work()
+    })?;
+    while !ready.load(Ordering::Acquire) {
+        // Another session's load may hang meanwhile.
+        check().map_err(io::Error::other)?;
+        thread::park_timeout(Duration::from_millis(1));
+    }
+    #[cfg(test)]
+    order::note(&format!("started {}", handle.thread().name().unwrap_or_default()));
+    Ok(handle)
+}
+
+/// What the threads of a test do about a load, in order. A thread started by one
+/// that is followed is followed too, and is late.
+#[cfg(test)]
+pub(crate) mod order {
+    use std::{
+        cell::RefCell,
+        sync::{Arc, Mutex},
+        thread,
+        time::Duration,
+    };
+
+    pub(crate) type Log = Arc<Mutex<Vec<String>>>;
+
+    thread_local!(static LOG: RefCell<Option<Log>> = const { RefCell::new(None) });
+
+    pub(crate) fn log() -> Option<Log> {
+        LOG.with(|log| log.borrow().clone())
+    }
+
+    pub(crate) fn follow(log: Option<Log>) {
+        LOG.with(|own| *own.borrow_mut() = log);
+    }
+
+    pub(super) fn follow_late(log: Option<Log>) {
+        if log.is_some() {
+            follow(log);
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    pub(crate) fn note(line: &str) {
+        if let Some(log) = log() {
+            log.lock().unwrap().push(line.into());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
 
 /// Wait until `thread` has done its work; `None` if its result cannot be had.
 /// With a stuck library a thread that ends may never get through the loader, so

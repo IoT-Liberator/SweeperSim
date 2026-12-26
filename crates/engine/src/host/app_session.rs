@@ -448,9 +448,8 @@ impl AppSession {
         }
         let file = EventFile::begin(out, &info).map_err(|e| format!("writing events: {e}"))?.untraced();
         let (session, key, end) = (self.session.clone(), info.key, info.config.end);
-        let writer = std::thread::Builder::new()
-            .name("sweepersim-events".into())
-            .spawn(move || record(file, &session, key, end))
+        let builder = std::thread::Builder::new().name("sweepersim-events".into());
+        let writer = stuck_library::spawn_beside_load(builder, move || record(file, &session, key, end))
             .map_err(|e| e.to_string())?;
         *lock(&self.events) = Some(writer);
         Ok(())
