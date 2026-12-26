@@ -172,6 +172,8 @@ dist/SweeperSim.app/Contents/MacOS/SweeperSim --robot s6-pure
 target/release/sweepersim-gtk --scene ROOM.json --flash STM32.bin --boot BOOT_DIR
 ```
 
+On a computer without a graphics driver, such as a virtual machine or WSL, start it with `GSK_RENDERER=cairo`: measured on Fedora in WSL, it took about 110 MB less memory and answered **Pause** in 0.1 s instead of 0.18 s.
+
 ### Windows (`SweeperSim.exe`)
 
 | Option | Meaning |
