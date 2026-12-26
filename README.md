@@ -59,17 +59,33 @@ The demo uses the default house in [`scenes/default`](scenes/default/) and runs 
 
 It needs [Rust](https://rustup.rs) and the linker Rust uses (on a Mac, `xcode-select --install`), and builds the engine, the `sweepersim` command line and the demo firmware. The first build downloads Rust crates.
 
+On macOS or Linux, run these commands in Bash from the repository root.
+
 ```sh
 source ./env.sh
 cargo build --release --locked -p sweepersim-engine --lib --bin sweepersim
 cargo build --release --locked --manifest-path examples/sweep/Cargo.toml -p sweep-s50 --target-dir target
-fw=target/release/libsweep_s50.dylib
+case "$(uname -s)" in
+  Darwin) fw=target/release/libsweep_s50.dylib ;;
+  Linux)  fw=target/release/libsweep_s50.so ;;
+esac
 target/release/sweepersim run --scene scenes/default/house.json \
   --processor ap=library:$fw --processor mcu=library:$fw \
   --for 20s --press-start-at 200ms --pace max --output demo.ndjson
 ```
 
-The last line of `demo.ndjson` is the run's summary. The same run works on Linux with `libsweep_s50.so` and on Windows with `target\release\sweepersim.exe` and `sweep_s50.dll`.
+On Windows, run these commands in PowerShell from the repository root.
+
+```powershell
+cargo build --release --locked -p sweepersim-engine --lib --bin sweepersim
+cargo build --release --locked --manifest-path examples/sweep/Cargo.toml -p sweep-s50 --target-dir target
+$fw = (Resolve-Path .\target\release\sweep_s50.dll).Path
+.\target\release\sweepersim.exe run --scene scenes/default/house.json `
+  --processor "ap=library:$fw" --processor "mcu=library:$fw" `
+  --for 20s --press-start-at 200ms --pace max --output demo.ndjson
+```
+
+The last line of `demo.ndjson` is the run's summary.
 
 ### macOS (Apple silicon, macOS 26 or later)
 

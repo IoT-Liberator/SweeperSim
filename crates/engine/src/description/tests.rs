@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 
-const MODELS: [&str; 3] = [
-    BUILT_IN,
-    include_str!("../../../../robots/mjstg1/robot.sdf"),
-    include_str!("../../../../robots/s6-pure/robot.sdf"),
-];
+// These three fixtures have known mass distributions and the same floor surfaces.
+// The registry-wide checks iterate BUILT_INS instead.
+const MJSTG1: &str = include_str!("../../../../robots/mjstg1/robot.sdf");
+const S6_PURE: &str = include_str!("../../../../robots/s6-pure/robot.sdf");
+const CHASSIS_FIXTURES: [&str; 3] = [BUILT_IN, MJSTG1, S6_PURE];
 
 fn args(list: &[&str]) -> Vec<OsString> {
     list.iter().map(OsString::from).collect()
@@ -188,7 +188,7 @@ fn wheel_current_and_torque_match_both_drive_joints_at_reference_voltage() {
 
 #[test]
 fn wheel_motor_parameters_come_from_the_description_and_measured_counts_stand_without_one() {
-    for text in &MODELS[1..] {
+    for text in [MJSTG1, S6_PURE] {
         assert!(Robot::parse(text).unwrap().model.wheel_motor.is_none());
     }
     let custom = BUILT_IN.replace("resistance_ohm>12<", "resistance_ohm>10<");
@@ -216,7 +216,7 @@ fn cleaning_parameters_are_optional_and_reject_invalid_loads() {
     assert!(Robot::parse(&bad).unwrap_err().contains("rotor_dynamics"));
     let bad = BUILT_IN.replace("stall_a>3.0", "stall_a>0.1");
     assert!(Robot::parse(&bad).unwrap_err().contains("rotor_dynamics"));
-    for text in &MODELS[1..] {
+    for text in [MJSTG1, S6_PURE] {
         assert!(Robot::parse(text).unwrap().motor_feedback.and_then(|m| m.cleaning).is_none());
     }
 }
@@ -231,7 +231,7 @@ fn switches_follow_the_board_description_and_joint_travel() {
     assert_eq!(robot.model.wheel_drop_trigger, [-0.010; 2]);
     assert_eq!(robot.model.lds_cap_trigger, Some(0.002));
     assert!(Robot::parse(&BUILT_IN.replace("PC13", "PC16")).is_err());
-    for text in &MODELS[1..] {
+    for text in [MJSTG1, S6_PURE] {
         assert!(Robot::parse(text).unwrap().switches.is_none());
     }
 }
@@ -246,7 +246,7 @@ fn only_the_s50_wires_the_wall_follow_sensor_to_the_mcu() {
     assert_eq!((response.spacing, response.miss, response.near), (5.0, 1023.0 as u16, 3415));
     assert_eq!(response.edge_radius, Some(0.175));
     assert_eq!(sensor.pose[..2], [0.03918, -0.16021]);
-    for text in &MODELS[1..] {
+    for text in [MJSTG1, S6_PURE] {
         assert!(Robot::parse(text).unwrap().model.sensors.iter().all(|s| s.wall.is_none()));
     }
     // A curve that does not fall is refused.
@@ -274,14 +274,14 @@ fn qmc_characteristics_and_seed_are_per_sensor() {
     assert!(Robot::parse(&bad_seed).unwrap_err().contains("0x and hex digits"));
     let no_noise = custom.replace("1 2 3</sim:noise_rms_ut>", "0 0 0</sim:noise_rms_ut>");
     assert!(Robot::parse(&no_noise).unwrap_err().contains("positive noise"));
-    for text in &MODELS[1..] {
+    for text in [MJSTG1, S6_PURE] {
         assert!(Robot::parse(text).unwrap().model.sensors.iter().all(|s| s.qmc.is_none()));
     }
 }
 
 #[test]
-fn every_model_loads_and_is_self_consistent() {
-    for text in MODELS {
+fn chassis_fixtures_have_consistent_geometry_and_floor_surfaces() {
+    for text in CHASSIS_FIXTURES {
         let robot = Robot::parse(text).unwrap();
         assert!(robot.pitch > 0.0 && robot.pitch < 0.01, "{}", robot.name);
         assert!(robot.shell_x.abs() < 0.05);
@@ -299,11 +299,11 @@ fn every_model_loads_and_is_self_consistent() {
         // Every model names the same floor surfaces, so that a scene's
         // floor regions load whichever robot runs.
         let names = |r: &Robot| r.model.floor_friction.iter().map(|s| s.0.clone()).collect::<Vec<_>>();
-        assert_eq!(names(&robot), names(&Robot::parse(MODELS[0]).unwrap()), "{}", robot.name);
+        assert_eq!(names(&robot), names(&Robot::parse(BUILT_IN).unwrap()), "{}", robot.name);
         assert!(robot.model.floor_friction.iter().all(|(_, [s, k])| k <= s), "{}", robot.name);
     }
-    assert!(Robot::parse(MODELS[1]).unwrap().lidar.is_none());
-    assert!(!Robot::parse(MODELS[1]).unwrap().scanner().enabled);
+    assert!(Robot::parse(MJSTG1).unwrap().lidar.is_none());
+    assert!(!Robot::parse(MJSTG1).unwrap().scanner().enabled);
 }
 
 #[test]
@@ -329,7 +329,7 @@ fn joint<'a>(model: &'a Model, name: &str) -> &'a Joint {
 }
 
 #[test]
-fn every_full_model_adds_up_to_the_whole_robot() {
+fn chassis_fixture_masses_and_moments_add_up_to_the_whole_robot() {
     // Mass, centre of mass and principal moments of the whole robot, as
     // the chassis comment of each file gives them.
     let whole = [
@@ -337,7 +337,7 @@ fn every_full_model_adds_up_to_the_whole_robot() {
         (2.8, [0.015, 0.0, 0.038], [0.023, 0.023, 0.043]),
         (3.2, [0.020, 0.0, 0.044], [0.026514, 0.026514, 0.039314]),
     ];
-    for (text, (mass, com, moments)) in MODELS.into_iter().zip(whole) {
+    for (text, (mass, com, moments)) in CHASSIS_FIXTURES.into_iter().zip(whole) {
         let model = Model::parse(text).unwrap();
         let total: f64 = model.links.iter().map(|l| l.mass).sum();
         let centre = |l: &Link| [0, 1, 2].map(|i| l.pose[i] + l.inertial[i]);
@@ -493,7 +493,7 @@ fn the_s50_full_model_reads_every_value() {
     assert_eq!(cliff.lidar.map(|l| (l.samples, l.range)), Some((1, [0.005, 0.1])));
     assert_eq!(model.sensors[6].pose[5], -1.117011);
 
-    let xiaomi = Model::parse(MODELS[1]).unwrap();
+    let xiaomi = Model::parse(MJSTG1).unwrap();
     assert_eq!(xiaomi.lds_cap_trigger, None);
     assert!(xiaomi.sensors.iter().any(|s| s.fov == Some(0.349066)));
 }

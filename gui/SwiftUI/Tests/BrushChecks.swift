@@ -15,11 +15,11 @@ extension SessionChecks {
     }
     let records = RobotRecord.all
     let models = try records.map { try BrushModel(url: $0.description) }
-    let expected: [String: (Double, Double, Double, Double, Double, Double, Double)] = [
-      "s50": (0, 0.168, 0.103, 0.114, 0.075, 130, 330),
-      "s6-pure": (0.015, 0.168, 0.095, 0.105, 0.075, 130, 330),
-      "mjstg1": (0.035, 0.16, 0.094, 0.108, 0.072, 130, 280),
-      "k10-plus": (-0.065, 0.125, 0.074, 0.072, 0.062, 140, 310),
+    let expected: [String: (Double, Double, Double, [Double], Double, Double, Double)] = [
+      "s50": (0, 0.168, 0.103, [-0.114], 0.075, 130, 330),
+      "s6-pure": (0.015, 0.168, 0.095, [-0.105], 0.075, 130, 330),
+      "mjstg1": (0.035, 0.16, 0.094, [0.108, -0.108], 0.072, 130, 280),
+      "k10-plus": (-0.065, 0.125, 0.074, [-0.072], 0.062, 140, 310),
     ]
     let both = BrushDrive(main: true, side: true)
     for (i, model) in models.enumerated() {
@@ -27,10 +27,12 @@ extension SessionChecks {
       let controls = BrushControls(try RobotCatalog.robot(records[i].name).geometry)
       precondition(controls.main == (model.main != nil))
       precondition(controls.side == model.sides.contains { $0.normalRPM != nil })
-      let (dx, width, x, y, radius, normal, wall) = expected[id]!
-      precondition(model.sides.count == (id == "mjstg1" ? 2 : 1))
+      guard let (dx, width, x, sideY, radius, normal, wall) = expected[id] else {
+        preconditionFailure("Missing brush expectations for \(id)")
+      }
+      precondition(model.sides.count == sideY.count)
       for (j, hub) in model.sides.enumerated() {
-        precondition(hub.position.x == x && hub.position.y == (id == "mjstg1" && j == 0 ? y : -y))
+        precondition(hub.position.x == x && hub.position.y == sideY[j])
         precondition(hub.radius == radius && hub.normalRPM == normal && hub.wallRPM == wall)
       }
       var path = BrushPath()

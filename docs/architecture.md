@@ -44,6 +44,10 @@ The rule for every app: **a window never waits for the engine, a file or a libra
 
 The two halves of an emulated S50 exchange one report for each interval, and only the session thread publishes, so the order of events is a matter of virtual time, never of which thread was faster.
 
+The [worker client](../crates/engine/src/processor/worker_client.rs) uses the [IPC endpoint](../crates/worker-link/src/endpoint.rs) to talk to the [Unicorn worker](../crates/unicorn-worker/src/main.rs) or the [hypervisor worker](../crates/hypervisor-worker/src/main.rs).
+
+The robot map is drawn by [SwiftUI](../gui/SwiftUI/map/RobotMapView.swift) on macOS and by the [shared renderer](../gui/shared/src/drawing/robot_map.rs) on Windows and Linux.
+
 ## Crates
 
 | Crate | What it is |
