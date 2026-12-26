@@ -360,3 +360,45 @@ fn something_beside_the_body_does_not_hold_the_robot() {
     (ap.plan.path_len, ap.goal_deadline) = (12, u64::MAX);
     assert!(ap.follow() == Follow::Running && ap.cmd_v > 0.0, "v {}", ap.cmd_v);
 }
+
+/// Something in front whichever way the robot looks, that the map never gets to
+/// know, and wheels that take it nowhere.
+#[test]
+fn a_robot_that_cannot_get_anywhere_gives_up_after_a_few_tries() {
+    let mut ap = robot(0.176, 0.0);
+    floor(&mut ap, -1.5, -1.5, 1.5, 1.5);
+    ap.state = State::Select;
+    ap.home = Pose { x: 1.0, y: 0.0, th: 0.0 };
+    ap.home_known = true;
+    let mut events = std::vec::Vec::new();
+    for tick in 1..60_000u64 {
+        ap.now = tick * 10_000;
+        let (x, y) = ap.slam.pose.apply(0.19, 0.0);
+        ap.slam.live[0] = (x, y, ap.now);
+        (ap.cmd_v, ap.cmd_w) = (0.0, 0.0);
+        ap.control();
+        ap.slam.pose.th += ap.cmd_w * 0.01;
+        events.extend(said(&mut ap));
+        if ap.state == State::Fault {
+            break;
+        }
+    }
+    let count = |what| events.iter().filter(|&&e| e == what).count();
+    assert_eq!((ap.state, ap.failure), (State::Fault, Failure::Stuck), "{events:?}");
+    assert!(count("trapped_escape") <= 4 && count("skip_target") <= 10, "{events:?}");
+}
+
+/// Two places at opposite ends, each given up on the way to the other, are
+/// each given up for good all the same.
+#[test]
+fn targets_that_fail_in_turn_are_skipped() {
+    let mut ap = robot(0.176, 0.0);
+    for turn in 0..6 {
+        // the robot gets somewhere between the two
+        ap.slam.pose.x = turn as f32 * 0.5;
+        ap.goal = cell_at(if turn % 2 == 0 { -2.0 } else { 2.0 }, 0.0);
+        ap.blocked();
+        ap.flush();
+    }
+    assert_eq!(said(&mut ap), ["skip_target", "skip_target"]);
+}

@@ -200,7 +200,6 @@ impl Ap {
                 let (x, y) = centre(self.goal);
                 self.map.mark_disc(x, y, 0.08, COVERED);
                 self.goal = usize::MAX;
-                self.goal_fails = 0;
             }
             Follow::Blocked => self.blocked(),
         }

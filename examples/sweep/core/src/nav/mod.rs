@@ -35,6 +35,13 @@ const UNACKED_MAX: u16 = 30;
 const CUT_OFF_M2: f32 = 1.0;
 /// Times no way home is found before the robot gives up.
 const HOME_TRIES: u32 = 3;
+/// Routes that fail one after the other with the robot not having moved before
+/// it backs out.
+const STALLS: u32 = 4;
+/// Escapes from one place before the robot gives it up.
+const ESCAPE_TRIES: u32 = 2;
+/// Escapes this near each other are from the same place, m.
+const SAME_PLACE_M: f32 = 0.6;
 
 /// What the robot reports: a phase it enters, or something that happened.
 #[derive(Clone, Copy, Debug)]
@@ -158,8 +165,9 @@ pub struct Ap {
     path_k: usize,
     goal: usize,
     goal_deadline: u64,
-    goal_fails: u32,
-    last_goal: usize,
+    /// The latest targets no route reached; 0 is none, a cell of the border.
+    failed: [usize; 8],
+    failed_n: usize,
     pub room: u8,
     wall_start: Pose,
     wall_dist0: f32,
@@ -190,6 +198,12 @@ pub struct Ap {
     area_t: u64,
     crumbs: [(f32, f32); CRUMBS],
     crumb_n: usize,
+    /// Where routes last failed, and how often in a row from there.
+    stall_pose: Pose,
+    stalls: u32,
+    /// Where the escapes not yet left behind began, and how many.
+    escape_pose: Pose,
+    escapes: u32,
     bump_ms: [u32; 2],
     bump_prev: u8,
     cliff_prev: u8,
@@ -240,7 +254,7 @@ impl Ap {
         self.queue_len = 0;
         self.events = [Event { what: "", value: 0.0, phase: false }; EVENTS];
         self.goal = usize::MAX;
-        self.last_goal = usize::MAX;
+        self.failed = [0; 8];
     }
 
     /// The floor under the body is floor the lidar need not see.
@@ -510,6 +524,8 @@ impl Ap {
         self.resumed = false;
         self.low_battery = false;
         self.wall_tries = 0;
+        (self.stalls, self.escapes) = (0, 0);
+        self.failed = [0; 8];
         self.go(State::Survey);
     }
 

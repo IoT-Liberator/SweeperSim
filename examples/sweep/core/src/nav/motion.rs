@@ -171,22 +171,30 @@ impl Ap {
 
     /// A route failed: try again, but not for ever.
     pub(super) fn blocked(&mut self) {
-        let g = self.goal;
-        if g != usize::MAX {
-            if self.last_goal != usize::MAX
-                && hypotf(centre(g).0 - centre(self.last_goal).0, centre(g).1 - centre(self.last_goal).1) < 0.25
-            {
-                self.goal_fails += 1;
-            } else {
-                self.goal_fails = 1;
-            }
-            self.last_goal = g;
-            if self.goal_fails >= 3 {
-                let (x, y) = centre(g);
+        if self.goal != usize::MAX {
+            // the third failure at a place gives it up, whatever failed between
+            let (x, y) = centre(self.goal);
+            let here = |c: &usize| hypotf(centre(*c).0 - x, centre(*c).1 - y) < 0.25;
+            let third = self.failed.iter().filter(|c| here(c)).count() >= 2;
+            self.failed[self.failed_n % self.failed.len()] = self.goal;
+            self.failed_n += 1;
+            if third {
                 self.map.mark_disc(x, y, 0.12, SKIP);
-                self.goal_fails = 0;
+                self.failed.iter_mut().filter(|c| here(c)).for_each(|c| *c = 0);
                 self.say("skip_target", 0.0);
             }
+        }
+        // a way that fails again and again from the same spot fails for any goal
+        let p = self.slam.pose;
+        if p.dist(self.stall_pose.x, self.stall_pose.y) < 0.02 {
+            self.stalls += 1;
+        } else {
+            (self.stalls, self.stall_pose) = (1, p);
+        }
+        if self.stalls >= STALLS {
+            self.stalls = 0;
+            self.escape();
+            return;
         }
         self.goal = usize::MAX;
         self.plan.path_len = 0;
