@@ -63,7 +63,7 @@ const PERMITTED: &[(&str, &str)] = &[
     ("gui/WinUI3/src/main.rs", "UI"),
     // Known, not justified by the above: reference numbers recorded per
     // system and one mechanical test recorded on macOS only.
-    ("crates/engine/src/physics/tests.rs", "reference numbers"),
+    ("crates/engine/src/physics/tests/inertial.rs", "reference numbers"),
     ("crates/engine/src/physics/tests/mats.rs", "macOS test"),
     (
         "crates/engine/src/robot_classes/roborock_s50/mcu/closed_loop/tests.rs",
