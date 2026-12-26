@@ -35,6 +35,8 @@ const UNACKED_MAX: u16 = 30;
 const CUT_OFF_M2: f32 = 1.0;
 /// Times no way home is found before the robot gives up.
 const HOME_TRIES: u32 = 3;
+/// Times in one job the robot's own marks are dropped to open a way.
+const FORGETS: u32 = 3;
 /// So long a time of cleaning must bring this many cells of new floor, a
 /// quarter of a square metre, or the clean is over.
 const GAIN_MS: u32 = 600_000;
@@ -208,6 +210,7 @@ pub struct Ap {
     /// Where the escapes not yet left behind began, and how many.
     escape_pose: Pose,
     escapes: u32,
+    forgets: u32,
     /// Time cleaned since the covered floor was last counted, and that count.
     gain_ms: u32,
     covered: u32,
@@ -532,7 +535,7 @@ impl Ap {
         self.resumed = false;
         self.low_battery = false;
         self.wall_tries = 0;
-        (self.stalls, self.escapes) = (0, 0);
+        (self.stalls, self.escapes, self.forgets) = (0, 0, 0);
         (self.gain_ms, self.covered) = (0, 0);
         self.failed = [0; 8];
         self.go(State::Survey);

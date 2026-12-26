@@ -57,6 +57,13 @@ impl Ap {
         left as f32 * RES * RES
     }
 
+    /// Drop what contacts and escapes marked; drops stay.
+    pub(super) fn forget_marks(&mut self) {
+        for f in self.map.flags.iter_mut() {
+            *f &= !(NOGO | BUMP);
+        }
+    }
+
     /// Say that the job is over, or that floor is out of reach, and go home.
     pub(super) fn end_clean(&mut self) {
         let cut_off = self.cut_off();
@@ -108,6 +115,15 @@ impl Ap {
             if self.route(false, Self::frontier) {
                 self.go_keep(State::ToFrontier);
             } else {
+                let cut_off = self.cut_off();
+                if cut_off > CUT_OFF_M2 && self.forgets < FORGETS {
+                    self.forgets += 1;
+                    self.forget_marks();
+                    if self.cut_off() < cut_off - CUT_OFF_M2 {
+                        // the marks were in the way: choose again
+                        return;
+                    }
+                }
                 self.end_clean();
             }
             return;

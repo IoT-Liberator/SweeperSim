@@ -421,3 +421,17 @@ fn a_clean_that_gains_no_floor_ends_and_goes_home() {
     assert_eq!(ap.state, State::Home);
     assert!(ap.finished);
 }
+
+/// Marks of its own about the robot are not the end of the floor.
+#[test]
+fn a_robot_fenced_in_by_its_own_marks_forgets_them_and_cleans_on() {
+    let mut ap = two_rooms(0.8);
+    for k in 0..90 {
+        let a = k as f32 * 0.07;
+        ap.map.mark_disc(0.3 * cosf(a), 0.3 * sinf(a), 0.04, BUMP);
+    }
+    ap.select();
+    ap.select();
+    let events = said(&mut ap);
+    assert!(events.contains(&"room") && !events.contains(&"stuck"), "{events:?}");
+}
