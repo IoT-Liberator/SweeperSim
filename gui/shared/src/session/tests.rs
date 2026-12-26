@@ -392,6 +392,7 @@ impl Drop for Scratch {
 fn mcu_row(flags: u32, why: &str) -> News {
     let mut row = McuRow {
         flags,
+        tick_hz: HZ as u32,
         ..McuRow::default()
     };
     row.why[..why.len()].copy_from_slice(why.as_bytes());
@@ -710,6 +711,30 @@ fn a_refusal_goes_with_the_next_command_that_succeeds() {
     wait(&mut s, |s| !s.error.is_empty());
     s.toggle();
     wait(&mut s, |s| s.error.is_empty());
+    end(&mut s);
+}
+
+#[test]
+fn a_row_that_comes_late_neither_tells_nor_takes_back_a_refusal() {
+    let mut s = bench();
+    wait(&mut s, Session::has_registers);
+    let (answer, answers) = std::sync::mpsc::channel();
+    let engine = std::mem::replace(&mut s.engine.updates, answers);
+    let answered = |s: &mut Session, update| {
+        answer.send(update).unwrap();
+        s.take_updates();
+    };
+    let why = "that is a wall";
+    // The row of a refusal is read after the success of the next command.
+    answered(&mut s, Update::Refused(why.into()));
+    answered(&mut s, Update::Done);
+    s.take(mcu_row(0, why));
+    assert_eq!(s.error, "");
+    // A row read before a refusal is taken after its answer.
+    answered(&mut s, Update::Refused(why.into()));
+    s.take(mcu_row(0, ""));
+    assert_eq!(s.error, why);
+    s.engine.updates = engine;
     end(&mut s);
 }
 
