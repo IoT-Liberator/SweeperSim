@@ -128,8 +128,8 @@ A robot of your own needs no code and no line in this repository: give its descr
 To make it built in:
 
 1. Write `robots/NAME/robot.sdf`, with `<model name="name">`.
-2. Add one line to `registry.tsv`, with an ID that no robot has had (1 to 5 are not free) and the same number as `sim:profile`. Then `--robot name` and the MCP server know it. Add the file to `MODELS` in `crates/engine/src/description/tests.rs`, the robot to the sentence that names the built-in ones to an MCP client (`INSTRUCTIONS` in `crates/engine/src/bin/sweepersim/mcp/mod.rs`), and the robot to the tables here and in `README.md`, `docs/mcp.md` and `docs/firmware-interface.md`.
-3. Supply both `robot/` and `dock/` meshes for the built-in checks. Include the brush positions in `sim:cleaning_mechanisms` and list the texture sizes in `gui/shared/src/scene_check.rs` and `robots/test_meshes.py`. For a user-supplied description the meshes are optional. See [How a robot is drawn](#how-a-robot-is-drawn).
+2. Add one line to `registry.tsv`, with an ID that no robot has had (1 to 5 are not free) and the same number as `sim:profile`. Then `--robot name` and the MCP server know it. The catalogue tests read the registry automatically. Add the robot to the sentence that names the built-in ones to an MCP client (`INSTRUCTIONS` in `crates/engine/src/bin/sweepersim/mcp/mod.rs`), and the robot to the tables here and in `README.md`, `docs/mcp.md` and `docs/firmware-interface.md`.
+3. Supply both `robot/` and `dock/` meshes for the built-in checks. Include the brush positions in `sim:cleaning_mechanisms` and list the texture sizes in `gui/shared/src/scene_check.rs` and `robots/test_meshes.py`. In `gui/SwiftUI/Tests/BrushChecks.swift`, add the expected brush geometry and speeds and check the number and order of side brushes. For a user-supplied description the meshes are optional. See [How a robot is drawn](#how-a-robot-is-drawn).
 
 
 A board with its own electronics gets a class: a file in `crates/engine/src/robot_classes/` and its line in `CLASSES` there. Without one the robot runs firmware libraries.

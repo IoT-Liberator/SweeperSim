@@ -36,7 +36,7 @@ cargo build --release --locked --manifest-path examples/sweep/Cargo.toml --targe
 cargo test --release --locked --manifest-path examples/sweep/Cargo.toml --target-dir target -- --include-ignored
 ```
 
-Two physics fixture tests (the committed duty trace and the IMU sequence) were recorded with the release profile and are skipped in debug builds. The ignored tests need images that you dumped from your own robot, or a built Unicorn. They are never in the repository, and CI cannot supply them. In a pull request, say which tests you ran and which you could not.
+Two physics fixture tests (the committed duty trace and the IMU sequence) were recorded with the release profile and are skipped in debug builds. CI also runs the ignored tests for `sweepersim-compare-runs` and `examples/sweep` after building their binaries. Some other tests require a local build of Unicorn or images from your own robot. CI does not supply robot images. In a pull request, say which tests you ran and which you could not.
 
 CI checks the formatting of the examples, the app crates and several workspace crates; the `format` job in [`ci.yml`](.github/workflows/ci.yml) has the commands. After a dependency change, run `python3 tools/third-party-notices.py`.
 
