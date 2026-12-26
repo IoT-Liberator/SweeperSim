@@ -23,7 +23,8 @@ if (!(Test-Path "$source\patched")) {
         Move-Item -LiteralPath "$archive.part" -Destination $archive
     }
     if ((Get-FileHash $archive).Hash -ne $expected) { throw "Incorrect SHA-256 for $archive" }
-    tar.exe -xzf $archive -C $source
+    # Windows' own: a GNU tar found first, as from Git Bash, takes C: for a host.
+    & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $source
     if ($LASTEXITCODE) { throw 'Unicorn extraction failed' }
     Push-Location $tree
     try {
