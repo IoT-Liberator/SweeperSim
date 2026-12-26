@@ -135,10 +135,16 @@ impl Robot {
         let ticks = motor.sim("encoder")?.sim_num("ticks_per_wheel_revolution")?;
 
         let bumper = model.named("joint", "front_bumper_slide")?;
-        let radius = model
-            .named("link", "front_bumper")?
-            .named("collision", "shell")?
-            .num("geometry/cylinder/radius")?;
+        let shell = model.named("link", "front_bumper")?.named("collision", "shell")?;
+        let geometry = shell.child("geometry")?;
+        if let Some(other) = geometry.elements().find(|e| e.tag() != "cylinder") {
+            return Err(format!(
+                "{}: a {} is not taken for the bumper's shell, only a cylinder, whose radius is the robot's outline",
+                geometry.path,
+                other.tag()
+            ));
+        }
+        let radius = shell.num("geometry/cylinder/radius")?;
         let travel = -bumper.num("axis/limit/lower")?;
         let trigger = bumper.sim_num("trigger_displacement")?;
         for (what, value) in [

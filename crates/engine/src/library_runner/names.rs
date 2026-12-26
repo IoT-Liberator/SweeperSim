@@ -532,12 +532,15 @@ fn page() -> String {
 fn built_in(page: &mut String) {
     use std::fmt::Write as _;
     page.push_str(
-        "\n## The smallest duty that moves a wheel\n\n\
+        "\n## From duty to speed\n\n\
          A wheel stands still while the motor's torque is below the friction of its gearbox: below the duty\n\
          `friction × resistance / (torque per ampere × supply)`, or for a description without a motor model\n\
          `friction / stall torque`. Rolling, the casters and the floor add to that,\n\
-         and a turn on the spot takes more than straight driving, so start above the figure.\n\n\
-         | Robot | Gearbox friction alone |\n|---|---|\n",
+         and a turn on the spot takes more than straight driving, so start above the figure.\n\
+         From there to a duty of 1 the speed rises about evenly up to the top speed, which is measured by a\n\
+         run of the simulator, both wheels at 1, straight ahead on the default floor, with the battery as a session\n\
+         starts it. A real robot may differ.\n\n\
+         | Robot | Gearbox friction alone | Top speed at full duty |\n|---|---|---|\n",
     );
     let robots: Vec<_> = sweepersim_robot_catalog::ROBOTS
         .iter()
@@ -553,7 +556,11 @@ fn built_in(page: &mut String) {
             }
             None => drive.effort.map(|stall| format!("{:.2}", drive.friction / stall)),
         });
-        let _ = writeln!(page, "| `{name}` | {} |", figure.unwrap_or_else(|| "no drive".into()));
+        // The pack a session starts with feeds the motors, where there is one.
+        let pack = robot.charging.as_ref().map(|c| crate::sensors::battery::Battery::new(c.power.clone()).terminal_v);
+        let speed = crate::physics::dynamics::top_speed(&robot.model, pack);
+        let figure = figure.unwrap_or_else(|| "no drive".into());
+        let _ = writeln!(page, "| `{name}` | {figure} | {speed:.2} m/s |");
     }
     page.push_str(
         "\n## The wall sensor\n\n\

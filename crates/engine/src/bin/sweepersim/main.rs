@@ -98,6 +98,7 @@ sweepersim replay RECORDING --processor SLOT=library:FILE ... [--json]
   (exit 0 same, 1 differs, 3 it cannot be replayed).
 sweepersim names [--robot ID|FILE]
   The figures, inputs and outputs of the firmware interface that one robot has.
+  For a description file it also says why a mesh beside it is not drawn.
 sweepersim capabilities [--json]
   What each backend's adapter supports.
 sweepersim mcp --robot ID|FILE.sdf [--robot ID|FILE.sdf]... [--workspace DIR [--allow-code]] [--processor SLOT=library:FILE]...
@@ -121,10 +122,23 @@ fn names(args: &[String]) -> Exit {
     match sweepersim_engine::host::firmware_names(robot.as_deref()) {
         Ok(text) => {
             print!("{text}");
+            if let Some(fault) = mesh_fault(robot.as_deref()) {
+                eprintln!("sweepersim: {fault}");
+            }
             exit(0, "success")
         }
         Err(e) => exit(2, format!("configuration error: {e}")),
     }
+}
+
+/// Why a mesh beside the robot's description file is not drawn.
+fn mesh_fault(robot: Option<&str>) -> Option<String> {
+    let description = sweepersim_engine::host::robot_model(robot).ok()?.sdf;
+    // A built-in robot's source names no file.
+    if !description.is_file() {
+        return None;
+    }
+    sweepersim_engine::view::robot_model(&description).ok()?.fault
 }
 
 /// `SWEEPERSIM_ROBOT`, the robot of a command that names none.

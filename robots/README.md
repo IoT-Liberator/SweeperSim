@@ -23,6 +23,25 @@ The S6 Pure, the MJSTG1 and the K10+ have a station mesh, drawn beside them in M
 
 `sim:charging_contacts` and `sim:docking_ir_system` may say `stand_in="true"`: their places are another robot's, there for the body's sake. Such a robot shows no receivers and no distance to a station, and its firmware libraries are given no input or output that hangs on them: no `dock_ir.*`, or no `dock.*`, `adapter.*` and `charger.*`.
 
+## What a description must have
+
+[`examples/box-robot`](../examples/box-robot) is a robot of your own with nothing but this list, and its meshes: a box on two wheels, a skid and a bumper. It is read and checked as a whole, and an error names the element by its path, one at a time. The engine asks for:
+
+1. `<sdf>` with one `<model name="NAME">`.
+2. Links `wheel_left` and `wheel_right`, mirrored across the X axis (the same x, opposite y, the left one positive), each with a cylinder collision `tyre`.
+3. A joint `drive_left` with `sim:encoder`, which has `sim:ticks_per_wheel_revolution`.
+4. A joint `front_bumper_slide` and a link `front_bumper` with a collision `shell`. The shell is a cylinder around the whole robot, also on a square one: it touches as a circle, and its radius is the figure `body.radius`. The joint has `axis/limit/lower`, the travel backwards as a negative number, and `sim:trigger_displacement`, at most that travel.
+5. A link `chassis`, the first in the file and the root of the joints' tree.
+6. [`sim:processors`](#processors-board-and-profile).
+7. In every link an `inertial` with `mass` and `inertia` (`ixx`, `iyy`, `izz`; no products), all positive. A collision is a cylinder, a box or a sphere. Every joint has a `type`, `parent`, `child` and, unless fixed, `axis/xyz`; limits include 0, and a drive has none. The joints join all links into one tree.
+8. A revolute joint `caster_swivel`. Its child is a castor's fork, or for a skid a link with a sphere of low friction.
+9. In `front_bumper_slide` (prismatic): `sim:angular_coverage_rad`, the width of the front arc that moves, and `sim:left_switch_angle_range` and `sim:right_switch_angle_range`.
+10. Prismatic joints `suspension_left` and `suspension_right` from the chassis to the hubs that carry the wheels, each with `sim:wheel_drop_switch_trigger`.
+11. Revolute joints `drive_left` and `drive_right` from hub to wheel, each with `sim:encoder`, `sim:rotor_inertia`, a positive `axis/limit/effort` and a positive `axis/dynamics/damping`.
+12. `sim:floor_friction`, one element for each floor with `sim:mu_static` and `sim:mu_kinetic`. The first is used where a scene names no floor; a scene that names one the table lacks is refused.
+
+Sensors are optional: a robot lists only what it has ([names](../docs/firmware-names.md)). `sweepersim names --robot FILE` reads a description and its meshes and says what is wrong.
+
 ## Processors, board and profile
 
 Three `sim:` elements inside `<model>` say what the robot is made of:
@@ -104,11 +123,14 @@ Of the four panel lamp outputs, `lamp_0` to `lamp_3`, the MCU bench reports the 
 
 ## Adding a robot
 
-Take `s50/robot.sdf` as the template. The SDF file is the source of truth for links, inertia, joints, motor limits and sensors; the `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. Use SI units and the REP-103 frame (+X forward, +Y left, +Z up), with the origin at the centre of the shell at floor level. Cite where each value comes from and mark what is estimated or unverified. Use public information and your own measurements, no firmware or material you may not share.
+A robot of your own needs no code and no line in this repository: give its description to `--robot FILE`, or choose the file in an app. Start from [`examples/box-robot/robot.sdf`](../examples/box-robot/robot.sdf), which has [only what is required](#what-a-description-must-have); [`s50/robot.sdf`](s50/robot.sdf) shows everything else. The SDF file is the source of truth for links, inertia, joints, motor limits and sensors; the `sim:` elements (namespace `urn:iot-liberator:sim`) hold the rest. Use SI units and the REP-103 frame (+X forward, +Y left, +Z up), with the origin at the centre of the shell at floor level. Cite where each value comes from and mark what is estimated or unverified. Use public information and your own measurements, no firmware or material you may not share. See `crates/engine/src/description/mod.rs` for what is read.
 
-1. Write `robots/NAME/robot.sdf`, with `<model name="name">`. `--robot robots/NAME/robot.sdf`, or choosing that file in an app, already runs and draws it, without any code change. See `crates/engine/src/description/mod.rs` for what is read.
-2. To make it built in, add one line to `registry.tsv`, with an ID that no robot has had (1 to 5 are not free) and the same number as `sim:profile`. Then `--robot name` and the MCP server know it. Add the file to `MODELS` in `crates/engine/src/description/tests.rs`, the robot to the sentence that names the built-in ones to an MCP client (`INSTRUCTIONS` in `crates/engine/src/bin/sweepersim/mcp/mod.rs`), and the robot to the tables here and in `README.md`, `docs/mcp.md` and `docs/firmware-interface.md`.
+To make it built in:
+
+1. Write `robots/NAME/robot.sdf`, with `<model name="name">`.
+2. Add one line to `registry.tsv`, with an ID that no robot has had (1 to 5 are not free) and the same number as `sim:profile`. Then `--robot name` and the MCP server know it. Add the file to `MODELS` in `crates/engine/src/description/tests.rs`, the robot to the sentence that names the built-in ones to an MCP client (`INSTRUCTIONS` in `crates/engine/src/bin/sweepersim/mcp/mod.rs`), and the robot to the tables here and in `README.md`, `docs/mcp.md` and `docs/firmware-interface.md`.
 3. Give it meshes, if you want it to look better than its collision shapes: see below. Their texture sizes go into `gui/shared/src/scene_check.rs` and `robots/test_meshes.py`, which check them.
+
 
 A board with its own electronics gets a class: a file in `crates/engine/src/robot_classes/` and its line in `CLASSES` there. Without one the robot runs firmware libraries.
 
@@ -116,11 +138,11 @@ A board with its own electronics gets a class: a file in `crates/engine/src/robo
 
 All three apps draw a robot from the mesh files beside its description: `robot/` for the robot and, if there is one, `dock/` for its station. Without `robot/scene.json` the robot is drawn from the collision shapes of the description, in plain colours that tell the parts apart: bumper, scanner and its cap, wheels, castor, and the brushes that `sim:cleaning_mechanisms` places. Parts are told by the names of links (`front_bumper`, `lds_cap`, `hub_left`, `hub_right`, `wheel_left`, `wheel_right`, `caster_fork`, `caster_wheel`) and of shapes (`shell`, `turret`). No station is drawn then.
 
-The meshes do not take part in the simulation: change them freely. A mesh file that breaks a rule below is not used, and the app says which file and why: a broken `robot/` leaves the robot drawn from its collision shapes, a broken `dock/` leaves the station out. A changed file is read again when a session starts, and whenever the app reads the robot anew.
+The meshes do not take part in the simulation: change them freely. A mesh file that breaks a rule below is not used, and the app and `sweepersim names --robot FILE` say which file and why: a broken `robot/` leaves the robot drawn from its collision shapes, a broken `dock/` leaves the station out. A changed file is read again when a session starts, and whenever the app reads the robot anew.
 
 ## Changing a robot's meshes
 
-A mesh is a few files, described below, so any 3D tool with a script for them will do. [`examples/box-robot`](../examples/box-robot) is a small one to start from: a body, a bumper and two wheels, each a box. Copy its `robot/` beside a copy of `s50/robot.sdf`, whose `sim:profile` and pivots it has.
+A mesh is a few files, described below, so any 3D tool with a script for them will do. The meshes of [`examples/box-robot`](../examples/box-robot) are small ones to start from: a body, a bumper and two wheels, each a box. Its `robot.sdf` has the pivots and, in `sim:profile`, the `id` they carry.
 
 1. Model the robot in millimetres, +X forward, +Y left, +Z up, with the origin of its description, all joints at rest. Give each part the bone it moves with (under "Bones"), and put each moving part where its link is in the description: that point is its pivot.
 2. Write `scene.json`, `mesh.bin` and the textures into `robots/NAME/robot/` (and `dock/` for a station, with every part on the bone `Dock`).
@@ -191,7 +213,7 @@ The robot body rolls around X, then pitches around Y, then takes its display pos
 
 ## Checks of the built-in robots
 
-The meshes under `robots/` are held to more than the rules above:
+The meshes under `robots/` are held to more than the rules above. A robot of your own need not pass these checks, which ask for a station too:
 
 ```sh
 python3 robots/test_meshes.py

@@ -14,7 +14,7 @@ See [Build on Windows](docs/build-windows.md) and [Build on Fedora](docs/build-f
 
 On a Mac (macOS 26 or later) install what the [README](README.md#quick-start) lists; `ninja` is optional, `patch` is needed. The first build needs the network for Cargo crates and the Unicorn 2.1.4 source archive; offline builds reuse the source or the archive in `.work/unicorn/`.
 
-`env.sh` puts the Cargo cache and scratch files under `.work/` and build outputs under `target/` in the checkout, and names the variables for your own images. The demo needs no images. The app records runs in its Application Support folder; see [telemetry](docs/telemetry.md) to record elsewhere.
+`env.sh` puts scratch files under `.work/`, the Cargo cache too unless `CARGO_HOME` is set already, and build outputs under `target/` in the checkout, and names the variables for your own images. The demo needs no images. The app records runs in its Application Support folder; see [telemetry](docs/telemetry.md) to record elsewhere.
 
 | Script | What it does | What it needs |
 | --- | --- | --- |

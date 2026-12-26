@@ -1,8 +1,8 @@
 # Firmware interface
 
 Firmware is a dynamic library. SweeperSim runs it as one processor of a robot,
-or as the whole robot, and calls it every millisecond of simulated time. No chip
-is emulated. The contract is the C header
+or as the whole robot, and calls it every millisecond of simulated time. With such
+libraries no chip is emulated. The contract is the C header
 [`sweepersim_firmware.h`](../crates/firmware/include/sweepersim_firmware.h);
 the crate [`sweepersim-firmware`](../crates/firmware/src/lib.rs) is the same in
 safe Rust, with no dependencies. Every name a robot can list, with unit, sign
@@ -23,7 +23,7 @@ new line in a list, never a new field. What a robot lacks is not in the list.
 useful firmware, in Rust and in C, for any robot;
 [`examples/README.md`](../examples/README.md) builds and runs it.
 [`examples/sweep`](../examples/sweep/) is a complete cleaning robot: one core,
-and a target each for the S50's two processors and the K10+'s one.
+and a target each for the S50's two processors and the K10+'s `linux`.
 
 A library exports one function, `sweepersim_firmware` (Rust: the `firmware!`
 macro), which says what the library is and gives its `start`, `step` and `stop`.
@@ -50,8 +50,8 @@ processors have a port to each other, named after the other one.
 | `roborock_s50` | `s50_mainboard` | `ap`, `mcu` | both, or one in `all` |
 | `roborock_s6_pure` | `s6_pure_mainboard` | `ap`, `mcu` | both, or one in `all` |
 | `xiaomi_mijia_g1_mjstg1` | `g1_mainboard` | `ap`, `mcu` | both, or one in `all` |
-| `switchbot_k10_plus` | `k10_plus_mainboard` | one | that one |
-| a description of your own whose one application processor drives the wheels | its `sim:board` | one | that one |
+| `switchbot_k10_plus` | `k10_plus_mainboard` | `linux` | `linux`, or `all` |
+| a description of your own whose one application processor drives the wheels | its `sim:board` | one, by the name it gives | that one, or `all` |
 
 A description of your own states its processors in `sim:processors`; see
 [robots](../robots/README.md). Its slot names are the ones you give.
@@ -71,6 +71,20 @@ on Linux, `.dll` without `lib` on Windows) and create the session with
 `"slots":{"all":"mine"}` or one id for each processor. The server's own build of
 the examples is offered too; [mcp.md](mcp.md) has the tools. `sweepersim mcp
 --processor SLOT=library:FILE` offers the owner's libraries.
+
+The command line runs and records; it judges nothing. Its summary says how far
+and how fast the robot drove, not how often it bumped, what it covered or how
+good your pose estimate is: MCP's `run_evaluate` says that, and assertions are
+MCP's ([mcp.md](mcp.md)).
+
+The records go to standard output, or with `--output run.ndjson` to a file, one
+on each line. Look first at what the firmware printed and at what it bumped
+into, which the terminal does not show by itself:
+
+```sh
+grep '"type":"console"' run.ndjson
+grep '"sensor":"bumper' run.ndjson
+```
 
 ## Time, order and rules
 
@@ -171,8 +185,8 @@ with. On the command line `--storage DIR` keeps `DIR/SLOT.bin` between runs.
 ## Console and evaluation
 
 Bytes sent to the port `console` are stored with the processor and simulated
-time; standard error works too, without either. The evaluation reads these
-lines. All are optional. Coordinates are in your own odometry frame: origin at
+time; standard error works too, without either. MCP's `run_evaluate` reads
+these lines. All are optional. Coordinates are in your own odometry frame: origin at
 the start pose, x forward, y left, radians counterclockwise. Print them a few
 times a second at most.
 

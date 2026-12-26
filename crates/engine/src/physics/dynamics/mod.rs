@@ -549,3 +549,20 @@ pub(crate) mod rug_edge;
 
 #[cfg(test)]
 mod tests;
+
+/// The speed a robot reaches straight ahead at full duty on its default floor,
+/// m/s, its motors fed by `supply_v`, or by their reference voltage.
+#[cfg(test)]
+pub(crate) fn top_speed(model: &Model, supply_v: Option<f64>) -> f64 {
+    let mut dynamics = Dynamics::new(model, model.floor_friction.first().map_or(0.7, |f| f.1[0]));
+    for _ in 0..(3.0 * RATE) as usize {
+        match supply_v {
+            Some(volts) => {
+                dynamics.step_powered([1.0; 2], volts);
+            }
+            None => dynamics.step([1.0; 2]),
+        }
+    }
+    let velocity = dynamics.state().velocity;
+    velocity[0].hypot(velocity[1])
+}

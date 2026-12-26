@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A robot with nothing but what a description must have (robots/README.md):
+     a box on two wheels, a skid behind and a bumper in front. All values are
+     invented. -->
+<sdf version="1.9" xmlns:sim="urn:iot-liberator:sim">
+  <model name="box_robot">
+    <!-- The number the meshes beside this file carry. -->
+    <sim:profile>1</sim:profile>
+    <sim:processors tightly_coupled="false">
+      <sim:processor name="cpu" chip="unknown" role="both"/>
+    </sim:processors>
+
+    <link name="chassis">
+      <inertial>
+        <pose>0 0 0.05 0 0 0</pose>
+        <mass>2.0</mass>
+        <inertia><ixx>0.012</ixx><iyy>0.012</iyy><izz>0.022</izz></inertia>
+      </inertial>
+      <collision name="body"><pose>-0.02 0 0.055 0 0 0</pose><geometry><box><size>0.26 0.26 0.07</size></box></geometry></collision>
+    </link>
+
+    <!-- Each wheel hangs on a hub, which the suspension lets move up and down. -->
+    <link name="hub_left">
+      <pose>0 0.1195 0.035 0 0 0</pose>
+      <inertial><mass>0.05</mass><inertia><ixx>0.00003</ixx><iyy>0.00003</iyy><izz>0.00003</izz></inertia></inertial>
+    </link>
+    <joint name="suspension_left" type="prismatic">
+      <parent>chassis</parent><child>hub_left</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit><lower>-0.01</lower><upper>0.01</upper></limit>
+        <dynamics><spring_stiffness>600</spring_stiffness><spring_reference>-0.02</spring_reference><damping>20</damping></dynamics>
+      </axis>
+      <sim:wheel_drop_switch_trigger>-0.008</sim:wheel_drop_switch_trigger>
+    </joint>
+    <link name="wheel_left">
+      <pose>0 0.1195 0.035 0 0 0</pose>
+      <inertial><mass>0.1</mass><inertia><ixx>0.00004</ixx><iyy>0.00006</iyy><izz>0.00004</izz></inertia></inertial>
+      <collision name="tyre"><pose>0 0 0 1.570796 0 0</pose><geometry><cylinder><radius>0.035</radius><length>0.02</length></cylinder></geometry></collision>
+    </link>
+    <joint name="drive_left" type="revolute">
+      <parent>hub_left</parent><child>wheel_left</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit><effort>1.0</effort></limit>
+        <dynamics><damping>0.07</damping></dynamics>
+      </axis>
+      <sim:rotor_inertia>0.001</sim:rotor_inertia>
+      <sim:encoder><sim:ticks_per_wheel_revolution>300</sim:ticks_per_wheel_revolution></sim:encoder>
+    </joint>
+
+    <link name="hub_right">
+      <pose>0 -0.1195 0.035 0 0 0</pose>
+      <inertial><mass>0.05</mass><inertia><ixx>0.00003</ixx><iyy>0.00003</iyy><izz>0.00003</izz></inertia></inertial>
+    </link>
+    <joint name="suspension_right" type="prismatic">
+      <parent>chassis</parent><child>hub_right</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit><lower>-0.01</lower><upper>0.01</upper></limit>
+        <dynamics><spring_stiffness>600</spring_stiffness><spring_reference>-0.02</spring_reference><damping>20</damping></dynamics>
+      </axis>
+      <sim:wheel_drop_switch_trigger>-0.008</sim:wheel_drop_switch_trigger>
+    </joint>
+    <link name="wheel_right">
+      <pose>0 -0.1195 0.035 0 0 0</pose>
+      <inertial><mass>0.1</mass><inertia><ixx>0.00004</ixx><iyy>0.00006</iyy><izz>0.00004</izz></inertia></inertial>
+      <collision name="tyre"><pose>0 0 0 1.570796 0 0</pose><geometry><cylinder><radius>0.035</radius><length>0.02</length></cylinder></geometry></collision>
+    </link>
+    <joint name="drive_right" type="revolute">
+      <parent>hub_right</parent><child>wheel_right</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit><effort>1.0</effort></limit>
+        <dynamics><damping>0.07</damping></dynamics>
+      </axis>
+      <sim:rotor_inertia>0.001</sim:rotor_inertia>
+      <sim:encoder><sim:ticks_per_wheel_revolution>300</sim:ticks_per_wheel_revolution></sim:encoder>
+    </joint>
+
+    <!-- A skid: a ball that slides easily, on the joint a castor swivels on. -->
+    <link name="caster">
+      <pose>-0.12 0 0.01 0 0 0</pose>
+      <inertial><mass>0.02</mass><inertia><ixx>0.00001</ixx><iyy>0.00001</iyy><izz>0.00001</izz></inertia></inertial>
+      <collision name="ball"><geometry><sphere><radius>0.01</radius></sphere></geometry><surface><friction><ode><mu>0.05</mu></ode></friction></surface></collision>
+    </link>
+    <joint name="caster_swivel" type="revolute">
+      <parent>chassis</parent><child>caster</child>
+      <axis><xyz>0 0 1</xyz></axis>
+    </joint>
+
+    <!-- The cylinder's radius is the outline of the whole robot. -->
+    <link name="front_bumper">
+      <inertial><pose>0.12 0 0.055 0 0 0</pose><mass>0.1</mass><inertia><ixx>0.0006</ixx><iyy>0.0001</iyy><izz>0.0006</izz></inertia></inertial>
+      <collision name="shell"><pose>0 0 0.055 0 0 0</pose><geometry><cylinder><radius>0.155</radius><length>0.07</length></cylinder></geometry></collision>
+    </link>
+    <joint name="front_bumper_slide" type="prismatic">
+      <parent>chassis</parent><child>front_bumper</child>
+      <axis>
+        <xyz>1 0 0</xyz>
+        <limit><lower>-0.006</lower><upper>0</upper></limit>
+        <dynamics><spring_stiffness>600</spring_stiffness><spring_reference>0.001</spring_reference><damping>8</damping></dynamics>
+      </axis>
+      <sim:trigger_displacement>0.003</sim:trigger_displacement>
+      <sim:angular_coverage_rad>3.141593</sim:angular_coverage_rad>
+      <sim:left_switch_angle_range>0 1.570796</sim:left_switch_angle_range>
+      <sim:right_switch_angle_range>-1.570796 0</sim:right_switch_angle_range>
+    </joint>
+
+    <!-- The floors of the scenes; the first is the floor where a scene names none. -->
+    <sim:floor_friction>
+      <sim:laminate_wood><sim:mu_static>0.7</sim:mu_static><sim:mu_kinetic>0.6</sim:mu_kinetic></sim:laminate_wood>
+      <sim:dry_tile><sim:mu_static>0.8</sim:mu_static><sim:mu_kinetic>0.65</sim:mu_kinetic></sim:dry_tile>
+      <sim:low_pile_carpet><sim:mu_static>0.9</sim:mu_static><sim:mu_kinetic>0.8</sim:mu_kinetic></sim:low_pile_carpet>
+      <sim:metal><sim:mu_static>0.6</sim:mu_static><sim:mu_kinetic>0.5</sim:mu_kinetic></sim:metal>
+    </sim:floor_friction>
+  </model>
+</sdf>

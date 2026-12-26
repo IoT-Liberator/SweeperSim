@@ -11,7 +11,7 @@
 ## What it does
 
 - Drives a robot through a simulated house: physics, bumper, cliff sensors, wheel encoders, IMU and lidar come from the robot's model.
-- Runs open example firmware natively, with no emulator and no vendor image.
+- Runs open example firmware natively, as libraries built for your computer, with no emulator and no vendor image.
 - Includes [a complete demo firmware](examples/sweep/) that maps, cleans room by room, returns to its dock and charges, with its own test client.
 - Boots [a stock Linux kernel](examples/linux-s50/) on the emulated Allwinner R16.
 - Gives firmware developers and agents a test bench over [MCP](docs/mcp.md) and [one firmware interface](docs/firmware-interface.md).
@@ -53,20 +53,11 @@ git clone https://github.com/IoT-Liberator/SweeperSim.git
 cd SweeperSim
 ```
 
-The demo uses the default house in [`scenes/default`](scenes/default/) and runs the cleaning demo of [`examples/sweep`](examples/sweep/). It needs no image from any robot. The first build downloads Rust crates and the Unicorn source archive and takes several minutes.
+The demo uses the default house in [`scenes/default`](scenes/default/) and runs the cleaning demo of [`examples/sweep`](examples/sweep/). It needs no image from any robot.
 
-### macOS (Apple silicon, macOS 26 or later)
+### Without a window
 
-Install Xcode and [Homebrew](https://brew.sh), then `brew install rust xcodegen cmake ninja pkg-config`.
-
-```sh
-tools/build-macos.sh
-open dist/SweeperSim.app
-```
-
-Choose **Run**, then press **A · Start / Clean**.
-
-To run the same demo without the window:
+It needs [Rust](https://rustup.rs) and the linker Rust uses (on a Mac, `xcode-select --install`), and builds the engine, the `sweepersim` command line and the demo firmware. The first build downloads Rust crates.
 
 ```sh
 source ./env.sh
@@ -80,13 +71,26 @@ target/release/sweepersim run --scene scenes/default/house.json \
 
 The last line of `demo.ndjson` is the run's summary. The same run works on Linux with `libsweep_s50.so` and on Windows with `target\release\sweepersim.exe` and `sweep_s50.dll`.
 
+### macOS (Apple silicon, macOS 26 or later)
+
+Install Xcode and [Homebrew](https://brew.sh), then `brew install rust xcodegen cmake ninja pkg-config`. The first build of the app downloads Rust crates and the Unicorn source archive and takes several minutes.
+
+```sh
+tools/build-macos.sh
+open dist/SweeperSim.app
+```
+
+Choose **Run**, then press **A · Start / Clean**.
+
 ### Windows x64
 
-You need Rust, Visual Studio 2022 Build Tools and Git. Follow [Build on Windows](docs/build-windows.md). A session is running when the app opens: press **A · Start / Clean**.
+You need Rust, Visual Studio 2022 Build Tools and Git. Follow [Build on Windows](docs/build-windows.md).
 
 ### Fedora x86_64
 
-Install the packages listed in [Build on Fedora](docs/build-fedora.md), then run `bash tools/build-linux.sh` and `target/release/sweepersim-gtk`. A session is running when the app opens: press **A · Start / Clean**.
+Install the packages listed in [Build on Fedora](docs/build-fedora.md), then run `bash tools/build-linux.sh` and `target/release/sweepersim-gtk`.
+
+On Windows and Fedora a session is running when the app opens: press **A · Start / Clean**.
 
 The [user guide](docs/user-guide.md) describes all three apps.
 
