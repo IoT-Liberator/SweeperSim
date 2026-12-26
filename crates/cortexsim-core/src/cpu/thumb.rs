@@ -2037,7 +2037,7 @@ pub fn exec16(
             let mut sp = cpu.regs.r[13].wrapping_sub(nl * 4);
             cpu.regs.r[13] = sp;
             // Bulk fast path (same gating as ldm_stm_body): raw stores in
-            // order; the the word-by-word loop handles other addresses.
+            // order; the word-by-word loop handles other addresses.
             if bulk_ok(mem, sp, nl) {
                 let base = (sp - mem.ram_base) as usize;
                 let mut wo = base;
